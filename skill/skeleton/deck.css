@@ -1,0 +1,82 @@
+/* deck-skeleton 骨架样式。稿子里不要改这个文件：版式和配色写在稿子的 theme.css，出血线数值也在那里改。 */
+
+/* 出血线默认值。画布 1920×1080，数值是 html-svg-to-pptx 那套 1280×720 网格乘 1.5。
+   背景可以铺满整页，文字和图不越过这些线。稿子要改就在 theme.css 的 :root 里覆盖同名变量。 */
+:root{
+  --bleed-x:75px;         /* 左右出血线：内容在 x=75 到 x=1845 之间 */
+  --title-top:68px;       /* 标题带上沿 */
+  --title-bottom:130px;   /* 一行标题的下沿 */
+  --title2-bottom:204px;  /* 两行标题的下沿，标题不超过两行 */
+  --body-top:294px;       /* 内容区上沿 */
+  --body-bottom:995px;    /* 内容区下沿，不可越 */
+  --foot-top:1005px;      /* 页脚带 */
+  --foot-bottom:1041px;
+  --title-size:56px;
+  --title-align:left;     /* 整稿的标题对齐：left、center、right */
+}
+
+html,body{margin:0;height:100%;overflow:hidden;background:#000}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
+
+.slide{position:absolute;left:0;top:0;width:1920px;height:1080px;box-sizing:border-box;overflow:hidden;display:none;
+  background:#fff;color:#1a1a1a;font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;font-size:28px;line-height:1.5}
+.slide.on{display:block}
+.slide *{box-sizing:border-box}
+
+/* 带位：标题、内容区、页脚。封面和章节页可以不用 .body 自由排，但文字和图仍不越左右出血线。 */
+.slide .ttl{position:absolute;left:var(--bleed-x);right:var(--bleed-x);top:var(--title-top);margin:0;
+  font-size:var(--title-size);line-height:1.1;font-weight:700;text-align:var(--title-align)}
+.slide[data-title="left"]{--title-align:left}
+.slide[data-title="center"]{--title-align:center}
+.slide[data-title="right"]{--title-align:right}
+.slide .body{position:absolute;left:var(--bleed-x);right:var(--bleed-x);top:var(--body-top);height:calc(var(--body-bottom) - var(--body-top))}
+.slide .foot{position:absolute;left:var(--bleed-x);right:var(--bleed-x);top:var(--foot-top);height:calc(var(--foot-bottom) - var(--foot-top));
+  margin:0;font-size:18px;line-height:36px;color:#777}
+.slide .pgno{position:absolute;right:40px;top:var(--foot-top);margin:0;font-size:18px;line-height:36px;color:#777}
+
+/* 工具条 */
+#bar{position:fixed;right:14px;bottom:12px;display:flex;align-items:center;gap:2px;padding:3px 6px;border-radius:8px;
+  background:rgba(20,20,20,.72);color:#fff;font:13px/1 -apple-system,"PingFang SC",sans-serif;opacity:.4;transition:opacity .15s;z-index:20}
+#bar:hover{opacity:1}
+#bar button{all:unset;cursor:pointer;min-width:26px;height:26px;padding:0 4px;text-align:center;border-radius:5px;font-size:14px;line-height:26px;box-sizing:border-box}
+#bar button:hover{background:rgba(255,255,255,.18)}
+#bar #n{padding:0 8px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#bar .tch{display:none;font-size:20px}
+@media (hover:none){#bar{opacity:.85}#bar .tch{display:block}}
+body.bare #bar{display:none}
+
+/* 总览 */
+#ov{position:fixed;left:0;top:0;right:0;bottom:0;display:none;overflow:auto;background:#161616;z-index:30;padding:20px 28px 40px;box-sizing:border-box}
+#ov.open{display:flex;flex-wrap:wrap;align-content:flex-start;gap:18px}
+#ov .hint{flex:0 0 100%;margin:0;color:#999;font:13px/1.4 -apple-system,"PingFang SC",sans-serif}
+#ov .thumb{position:relative;width:384px;height:216px;overflow:hidden;cursor:pointer;border-radius:4px;outline:2px solid transparent}
+#ov .thumb.cur{outline-color:#4c9aff}
+#ov .thumb .slide{display:block;transform:scale(.2);transform-origin:0 0;pointer-events:none}
+#ov .thumb b{position:absolute;left:6px;bottom:6px;padding:2px 7px;border-radius:4px;background:rgba(0,0,0,.6);color:#fff;font:12px/1.4 -apple-system,sans-serif}
+
+/* 快捷键说明和提示条 */
+#kbp{position:fixed;right:14px;bottom:52px;display:none;min-width:250px;padding:14px 16px;border-radius:10px;background:rgba(20,20,20,.92);color:#fff;
+  font:13px/1.5 -apple-system,"PingFang SC",sans-serif;z-index:25}
+#kbp.open{display:block}
+#kbp b{display:block;margin-bottom:6px}
+#kbp p{display:flex;gap:12px;margin:4px 0}
+#kbp kbd{flex:0 0 92px;font:inherit;color:#bbb}
+#toast{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);display:none;padding:8px 16px;border-radius:8px;background:rgba(20,20,20,.9);color:#fff;
+  font:14px/1.4 -apple-system,"PingFang SC",sans-serif;white-space:nowrap;z-index:40}
+#toast.open{display:block}
+
+/*<dev>*/
+/* 出血线：按 G 显示。只在工作版里有，交付版（--final）不带。 */
+#guides{position:absolute;left:0;top:0;width:1920px;height:1080px;pointer-events:none;display:none;z-index:10}
+body.guides #guides{display:block}
+#guides i{position:absolute;box-sizing:border-box;font-style:normal}
+#guides b{position:absolute;right:6px;top:2px;font:400 14px/1.2 -apple-system,"PingFang SC",sans-serif;color:#e0218a}
+#guides .gl,#guides .gr{top:0;bottom:0;width:0;border-left:2px solid #e0218a}
+#guides .gl{left:var(--bleed-x)}
+#guides .gr{right:var(--bleed-x)}
+#guides .gt,#guides .gt2,#guides .gb,#guides .gf{left:var(--bleed-x);right:var(--bleed-x);border-top:1px solid #e0218a;border-bottom:1px solid #e0218a}
+#guides .gt{top:var(--title-top);height:calc(var(--title-bottom) - var(--title-top))}
+#guides .gt2{top:var(--title-bottom);height:calc(var(--title2-bottom) - var(--title-bottom));border-top:0;border-bottom:1px dashed #e0218a}
+#guides .gb{top:var(--body-top);height:calc(var(--body-bottom) - var(--body-top))}
+#guides .gf{top:var(--foot-top);height:calc(var(--foot-bottom) - var(--foot-top))}
+/*</dev>*/
