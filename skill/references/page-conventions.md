@@ -74,10 +74,13 @@
   ```
 
   - `type`：`column` 竖柱、`bar` 横条、`line` 折线、`pie` 饼、`doughnut` 环。竖柱、横条、折线可以有多组 `series`，会带图例；饼和环只能一组。
+  - 多组数默认并排。要叠成一根（看占比、看构成）加 `"stacked":true`，只用于竖柱和横条。
+  - 竖柱、横条、折线可以有负数（如同比 -5），零线自动移到相应位置。饼、环、堆叠的图不能有负数。
   - 可选：`prefix`、`suffix` 是数字前后的单位（`"suffix":"%"`）；`highlight` 列出要强调的类别名，其余变灰；`"labels":false` 不标数字。
-  - 颜色和字号在 `theme.css` 的 `:root` 里改：`--chart-1` 到 `--chart-6` 是系列色，`--chart-mute` 是变灰的颜色，`--chart-sep` 是饼和环每块之间的分隔线（设成页面底色），`--chart-axis`、`--chart-label-size`、`--chart-value-size`、`--chart-gap`、`--chart-bar-max`、`--chart-name-width`。
-  - 数字不能是负数。容器里不要自己写内容。
-  - 可以破：骨架画不出的图（瀑布图、带注释的示意图）自己画，容器上标 `data-ppt="raster"`。它在 PPT 里是一张图，不能改数。
+  - 颜色和字号在 `theme.css` 的 `:root` 里改：`--chart-1` 到 `--chart-6` 是系列色，`--chart-mute` 是变灰的颜色，`--chart-sep` 是饼和环每块之间的分隔线（设成页面底色），`--chart-on` 是堆叠时写在柱子里面的数字的颜色，`--chart-value-room` 是横条旁边给数字留的宽度，`--chart-axis`、`--chart-label-size`、`--chart-value-size`、`--chart-gap`、`--chart-bar-max`、`--chart-name-width`。
+  - 容器里不要自己写内容。
+  - 现在画不了的：柱和线叠在一张图上、刻度轴和网格线、瀑布图。
+  - 可以破：骨架画不出的图自己画，容器上标 `data-ppt="raster"`。它在 PPT 里是一张图，不能改数。
 
 ## 形状和编组
 
