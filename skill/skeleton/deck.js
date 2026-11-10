@@ -1,0 +1,194 @@
+/* deck-skeleton 放映脚本。稿子里不要改这个文件：要改去骨架仓库改，发新版后升级稿子的 skeleton/。 */
+(function () {
+  'use strict';
+  var D = window.DECK, LANGS = D.langs;
+  function $(id) { return document.getElementById(id); }
+  var stage = $('stage'), ov = $('ov'), kbp = $('kbp'), toastEl = $('toast');
+
+  // 每种语言一组页面，各组页数和顺序相同（拼装脚本保证），所以切语言就是换组不换页号
+  var pages = {};
+  LANGS.forEach(function (l) {
+    pages[l] = [].slice.call(stage.querySelectorAll('.slide[lang="' + l + '"]'));
+  });
+  var lang = LANGS[0], i = 0;
+
+  var TEXT = {
+    zh: {
+      ov: '点哪页跳哪页｜Esc 关闭', bare: '辅助按钮已隐藏，按 H 显示', unbare: '辅助按钮已显示',
+      jump: '跳到第 {n} 页，回车确认', kb: '快捷键',
+      keys: [['← →', '翻页'], ['数字 + 回车', '跳到那一页'], ['Esc', '总览，点哪页跳哪页'], ['F', '全屏'], ['L', '切换语言'],
+        ['H', '隐藏或显示辅助按钮'], /*<dev>*/['G', '显示或隐藏出血线'], /*</dev>*/['?', '打开或关闭这张说明']]
+    },
+    en: {
+      ov: 'Click a slide to open it | Esc to close', bare: 'Controls hidden. Press H to show', unbare: 'Controls shown',
+      jump: 'Go to slide {n}, press Enter', kb: 'Keyboard shortcuts',
+      keys: [['← →', 'Previous / next slide'], ['Number + Enter', 'Go to that slide'], ['Esc', 'Overview of all slides'], ['F', 'Full screen'], ['L', 'Switch language'],
+        ['H', 'Hide or show controls'], /*<dev>*/['G', 'Show or hide bleed guides'], /*</dev>*/['?', 'Open or close this list']]
+    }
+  };
+  function ui() { return /^zh/.test(lang) ? TEXT.zh : TEXT.en; }
+  function label(l) { return /^zh/.test(l) ? '中' : l.toUpperCase(); }
+
+  // 画布 1920×1080，按窗口等比缩放居中
+  function fit() {
+    var k = Math.min(innerWidth / 1920, innerHeight / 1080);
+    stage.style.transform = 'scale(' + k + ')';
+    stage.style.left = ((innerWidth - 1920 * k) / 2) + 'px';
+    stage.style.top = ((innerHeight - 1080 * k) / 2) + 'px';
+  }
+
+  function show(j, l) {
+    if (l) lang = l;
+    var list = pages[lang];
+    i = Math.max(0, Math.min(list.length - 1, j));
+    [].forEach.call(stage.querySelectorAll('.slide.on'), function (s) { s.classList.remove('on'); });
+    list[i].classList.add('on');
+    $('n').textContent = (i + 1) + ' / ' + list.length + (LANGS.length > 1 ? ' ' + label(lang) : '');
+    document.documentElement.lang = lang;
+    document.title = D.titles[lang];
+    // 地址记下页号，刷新不丢页。第一种语言只写 #页号，其他语言写 #页号/语言
+    try { history.replaceState(null, '', '#' + (i + 1) + (lang === LANGS[0] ? '' : '/' + lang)); } catch (e) {}
+  }
+  function fromHash() {
+    var m = /^#(\d+)(?:\/(.+))?$/.exec(location.hash || '');
+    if (!m) { show(0); return; }
+    show(parseInt(m[1], 10) - 1, LANGS.indexOf(m[2]) >= 0 ? m[2] : LANGS[0]);
+  }
+  function switchLang() {
+    if (LANGS.length < 2) return;
+    show(i, LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]);
+    if (ov.classList.contains('open')) openOv();
+  }
+
+  // 总览：当前语言的全部页，点哪页跳哪页
+  function openOv() {
+    ov.innerHTML = '';
+    var hint = document.createElement('p');
+    hint.className = 'hint';
+    hint.textContent = ui().ov;
+    ov.appendChild(hint);
+    pages[lang].forEach(function (s, k) {
+      var w = document.createElement('div'), c = s.cloneNode(true), b = document.createElement('b');
+      w.className = 'thumb' + (k === i ? ' cur' : '');
+      c.removeAttribute('id');
+      c.classList.add('on');
+      b.textContent = k + 1;
+      w.appendChild(c);
+      w.appendChild(b);
+      w.onclick = function () { closeOv(); show(k); };
+      ov.appendChild(w);
+    });
+    ov.classList.add('open');
+    var cur = ov.querySelector('.cur');
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'center' });
+  }
+  function closeOv() { ov.classList.remove('open'); ov.innerHTML = ''; }
+  function toggleOv() { if (ov.classList.contains('open')) closeOv(); else openOv(); }
+
+  function toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+      else document.exitFullscreen();
+    } catch (e) {}
+  }
+
+  // 提示条
+  var toastTimer;
+  function toast(msg, ms) {
+    clearTimeout(toastTimer);
+    toastEl.textContent = msg;
+    toastEl.classList.add('open');
+    if (ms) toastTimer = setTimeout(hideToast, ms);
+  }
+  function hideToast() { clearTimeout(toastTimer); toastEl.classList.remove('open'); }
+
+  // 输入页号再回车，直接跳到那一页；三秒不按回车就作废
+  var buf = '', bufTimer;
+  function typeDigit(d) {
+    buf += d;
+    toast(ui().jump.replace('{n}', buf));
+    clearTimeout(bufTimer);
+    bufTimer = setTimeout(clearBuf, 3000);
+  }
+  function clearBuf() { buf = ''; clearTimeout(bufTimer); hideToast(); }
+
+  // 按 H 隐藏所有辅助按钮（投屏用），提示两秒
+  function toggleBare() {
+    var bare = document.body.classList.toggle('bare');
+    toast(bare ? ui().bare : ui().unbare, 2000);
+  }
+
+  // 快捷键说明，跟着当前语言显示
+  function toggleKb() {
+    if (kbp.classList.contains('open')) { kbp.classList.remove('open'); return; }
+    kbp.innerHTML = '';
+    var h = document.createElement('b');
+    h.textContent = ui().kb;
+    kbp.appendChild(h);
+    ui().keys.forEach(function (r) {
+      if (r[0] === 'L' && LANGS.length < 2) return;
+      var p = document.createElement('p'), k = document.createElement('kbd'), s = document.createElement('span');
+      k.textContent = r[0];
+      s.textContent = r[1];
+      p.appendChild(k);
+      p.appendChild(s);
+      kbp.appendChild(p);
+    });
+    kbp.classList.add('open');
+  }
+
+  addEventListener('resize', fit);
+  addEventListener('hashchange', fromHash);
+  addEventListener('keydown', function (e) {
+    // 带 Cmd、Ctrl、Alt 的组合键留给浏览器；在输入框里打字时不翻页
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
+    var k = e.key;
+    if (k === 'Escape') {
+      e.preventDefault();
+      if (buf) clearBuf();
+      else if (kbp.classList.contains('open')) kbp.classList.remove('open');
+      else toggleOv();
+      return;
+    }
+    if (k === '?' || k === '？') { e.preventDefault(); toggleKb(); return; }
+    if (k === 'l' || k === 'L') { switchLang(); return; }
+    if (k === 'f' || k === 'F') { toggleFullscreen(); return; }
+    if (k === 'o' || k === 'O') { toggleOv(); return; }
+    if (ov.classList.contains('open')) return;
+    if (/^[0-9]$/.test(k)) { typeDigit(k); return; }
+    if (k === 'Enter' && buf) { e.preventDefault(); var n = parseInt(buf, 10); clearBuf(); show(n - 1); return; }
+    if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === 'Enter' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); show(i + 1); }
+    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace' || (k === ' ' && e.shiftKey)) { e.preventDefault(); show(i - 1); }
+    else if (k === 'Home') show(0);
+    else if (k === 'End') show(pages[lang].length - 1);
+    else if (k === 'h' || k === 'H') toggleBare();
+    /*<dev>*/else if (k === 'g' || k === 'G') document.body.classList.toggle('guides');/*</dev>*/
+  });
+
+  // 触屏：左右滑动翻页。点页面不翻页
+  var tx = null, ty = 0;
+  addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1 || ov.classList.contains('open')) { tx = null; return; }
+    tx = e.touches[0].clientX;
+    ty = e.touches[0].clientY;
+  }, { passive: true });
+  addEventListener('touchend', function (e) {
+    if (tx === null) return;
+    var t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+    tx = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) show(i + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+
+  $('prev').onclick = function () { show(i - 1); };
+  $('next').onclick = function () { show(i + 1); };
+  $('ovb').onclick = toggleOv;
+  $('fs').onclick = toggleFullscreen;
+  $('kb').onclick = function (e) { e.stopPropagation(); toggleKb(); };
+  document.addEventListener('click', function (e) { if (!kbp.contains(e.target)) kbp.classList.remove('open'); });
+  if (LANGS.length > 1) { $('lang').textContent = LANGS.map(label).join(' / '); $('lang').onclick = switchLang; }
+  else $('lang').style.display = 'none';
+
+  fit();
+  fromHash();
+})();

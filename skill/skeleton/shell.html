@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="{{LANG}}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+{{FAVICON}}<title>{{TITLE}}</title>
+<style>
+{{FONTS}}{{STYLE}}
+{{THEME}}
+</style></head><body>
+<div id="stage">
+{{PAGES}}
+<!--<dev>--><div id="guides"><i class="gl"></i><i class="gr"></i><i class="gt"><b>标题</b></i><i class="gt2"></i><i class="gb"><b>内容</b></i><i class="gf"><b>页脚</b></i></div><!--</dev>-->
+</div>
+<div id="ov"></div>
+<div id="kbp"></div>
+<div id="toast"></div>
+<div id="bar"><button id="prev" class="tch" aria-label="上一页">‹</button><span id="n"></span><button id="next" class="tch" aria-label="下一页">›</button><button id="ovb" title="Esc" aria-label="总览">▦</button><button id="lang" title="L"></button><button id="fs" title="F" aria-label="全屏">⛶</button><button id="kb" aria-label="快捷键">?</button></div>
+<script>
+window.DECK={{CONFIG}};
+{{SCRIPT}}
+</script></body></html>
