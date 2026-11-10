@@ -8,7 +8,7 @@
   // 每种语言一组页面，各组页数和顺序相同（拼装脚本保证），所以切语言就是换组不换页号
   var pages = {};
   LANGS.forEach(function (l) {
-    pages[l] = [].slice.call(stage.querySelectorAll('.slide[lang="' + l + '"]'));
+    pages[l] = [].slice.call(stage.querySelectorAll('.slide:not(.old)[lang="' + l + '"]'));
   });
   var lang = LANGS[0], i = 0;
 
@@ -29,11 +29,11 @@
   function ui() { return /^zh/.test(lang) ? TEXT.zh : TEXT.en; }
   function label(l) { return /^zh/.test(l) ? '中' : l.toUpperCase(); }
 
-  // 画布 1920×1080，按窗口等比缩放居中
+  // 画布 1920×1080，按窗口等比缩放居中。右边开着审稿栏时，把它占的宽度让出来，页面不被盖住
   function fit() {
-    var k = Math.min(innerWidth / 1920, innerHeight / 1080);
+    var w = innerWidth - (D.sideWidth || 0), k = Math.min(w / 1920, innerHeight / 1080);
     stage.style.transform = 'scale(' + k + ')';
-    stage.style.left = ((innerWidth - 1920 * k) / 2) + 'px';
+    stage.style.left = ((w - 1920 * k) / 2) + 'px';
     stage.style.top = ((innerHeight - 1080 * k) / 2) + 'px';
   }
 
@@ -48,7 +48,9 @@
     document.title = D.titles[lang];
     // 地址记下页号，刷新不丢页。第一种语言只写 #页号，其他语言写 #页号/语言
     try { history.replaceState(null, '', '#' + (i + 1) + (lang === LANGS[0] ? '' : '/' + lang)); } catch (e) {}
+    document.dispatchEvent(new CustomEvent('deck:show', { detail: current() }));
   }
+  function current() { var el = pages[lang][i]; return { index: i, lang: lang, el: el, name: el.getAttribute('data-page') }; }
   function fromHash() {
     var m = /^#(\d+)(?:\/(.+))?$/.exec(location.hash || '');
     if (!m) { show(0); return; }
@@ -125,7 +127,7 @@
     var h = document.createElement('b');
     h.textContent = ui().kb;
     kbp.appendChild(h);
-    ui().keys.forEach(function (r) {
+    ui().keys.concat((D.extraKeys || []).map(function (r) { return [r[0], /^zh/.test(lang) ? r[1] : r[2]]; })).forEach(function (r) {
       if (r[0] === 'L' && LANGS.length < 2) return;
       var p = document.createElement('p'), k = document.createElement('kbd'), s = document.createElement('span');
       k.textContent = r[0];
@@ -188,6 +190,12 @@
   document.addEventListener('click', function (e) { if (!kbp.contains(e.target)) kbp.classList.remove('open'); });
   if (LANGS.length > 1) { $('lang').textContent = LANGS.map(label).join(' / '); $('lang').onclick = switchLang; }
   else $('lang').style.display = 'none';
+
+  // 给审稿栏用的接口
+  D.current = current;
+  D.show = show;
+  D.toast = toast;
+  D.fit = fit;
 
   fit();
   fromHash();

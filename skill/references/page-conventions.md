@@ -29,7 +29,7 @@
 - **能用变量改的先用变量**：`--bleed-x`、`--title-top`、`--title-bottom`、`--title2-bottom`、`--body-top`、`--body-bottom`、`--foot-top`、`--foot-bottom`、`--title-size`、`--title-lh`、`--title-align`、`--letterbox`（窗口不是 16:9 时画布外面那圈的颜色，默认黑）。在 `theme.css` 的 `:root` 里覆盖，出血线的显示会跟着变。
 - **`.slide` 的默认值**：宽高 1920×1080，白底，字号 28px，行高 1.5，系统黑体。页面里所有元素是 `box-sizing:border-box`（宽高含内边距和边框）。字体、字色、底色在 `theme.css` 里用 `.slide{…}` 改。
 - **当前显示的那一页**带 class `on`（`.slide.on`）。进场动画挂在它上面。
-- **骨架占用的 id**：`stage`、`ov`（总览）、`bar`（工具条）、`kbp`（快捷键说明）、`toast`、`guides`。页面里不要用这些 id，`theme.css` 也不要改它们的样式。工具条在底边正中。
+- **骨架占用的 id**：`stage`、`ov`（总览）、`bar`（工具条）、`kbp`（快捷键说明）、`toast`、`guides`，以及 `rv` 开头的（审稿栏）。页面里不要用这些 id，`theme.css` 也不要改它们的样式。工具条在底边正中。
 
 ## 出血线
 
@@ -106,6 +106,19 @@
 
 - **页面上默认不印页码**，工具条上有。要印就把 `deck.json` 的 `pageNumber` 改成 `true`，拼装时加在页脚带右侧。
 - **浏览器标签图标**：`deck.json` 的 `favicon` 指向 `assets/` 里的一张图。
+
+## deck.json 里的设置
+
+| 键 | 作用 |
+|---|---|
+| `title` | 稿子标题。双语时可以写成 `{"zh-Hans":"…","en":"…"}` |
+| `langs` | 语言，第一种是默认语言 |
+| `pageNumber` | `true` 时页脚带右侧印页码 |
+| `favicon` | 浏览器标签图标，指向 `assets/` 里的图 |
+| `fonts` | 要内嵌的字体，见上 |
+| `output` | 交付版的文件名，带 `.html`；留空用目录名 |
+| `compare` | 稿子 git 里的一个标签或提交。填了以后工作版带上那一版的页面，放映时按 Tab 对比。旧版页面用现在的 `theme.css` 显示 |
+| `keepCJK` | 英文页里允许留下的中文（账号名之类），一个字符串数组。不在里面的中文，拼装时会提示漏翻 |
 
 ## 样式写在哪
 
