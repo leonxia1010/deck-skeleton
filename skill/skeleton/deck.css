@@ -19,6 +19,8 @@
   --chart-1:#2457d6;--chart-2:#12a594;--chart-3:#f59f00;--chart-4:#e5484d;--chart-5:#8e4ec6;--chart-6:#6b7280;
   --chart-mute:#c9ced6;--chart-axis:#1a1a1a;
   --chart-sep:#fff;         /* 饼和环每块之间的分隔线，设成页面底色 */
+  --chart-on:#fff;          /* 堆叠时写在柱子里面的数字的颜色 */
+  --chart-value-room:130px; /* 横条旁边给数字留多宽 */
   --chart-label-size:26px;--chart-value-size:30px;
   --chart-gap:60px;         /* 竖柱之间的空 */
   --chart-bar-max:72px;     /* 横条最粗多少 */
@@ -45,31 +47,53 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--letterbox)}
 .slide .pgno{position:absolute;right:40px;top:var(--foot-top);margin:0;font-size:18px;line-height:36px;color:#777}
 
 /* 图表：拼装时由 skeleton/charts.py 按 data-chart 里的数字画出来，撑满图表容器。颜色和字号在 theme.css 里改 --chart-* 变量 */
-.ch{display:flex;flex-direction:column;width:100%;height:100%;font-size:var(--chart-label-size);line-height:1.3}
-.ch p{margin:0;font-size:inherit;line-height:1.3}
-.ch .ch-val{font-size:var(--chart-value-size);font-weight:700;white-space:nowrap}
-.ch-plot{position:relative;flex:1;min-height:0;display:flex;border-bottom:2px solid var(--chart-axis)}
+.ch{display:flex;flex-direction:column;width:100%;height:100%;font-size:var(--chart-label-size);line-height:1.3;
+  --chart-val-gap:8px;--chart-val-room:calc(var(--chart-value-size)*1.3 + var(--chart-val-gap))}
+/* 图里的字不跟稿子给 p 定的边距和字号走（如 .body p），所以这三条带 !important */
+.ch p{margin:0 !important;font-size:inherit !important;line-height:1.3 !important}
+.ch .ch-val{position:absolute;font-size:var(--chart-value-size) !important;font-weight:700;white-space:nowrap}
+.ch .ch-val.ch-in{font-size:var(--chart-label-size) !important;color:var(--chart-on)}
+.ch-plot{position:relative;flex:1;min-height:0}
+.ch-area{position:absolute;left:0;right:0;top:0;bottom:0}
+.ch-zero{position:absolute;background:var(--chart-axis)}
+.ch-bar{position:absolute}
+.ch-col{position:relative;flex:1;min-width:0;min-height:0}
 .ch-cats{display:flex;padding-top:10px}
 .ch-cats p{flex:1;min-width:0;text-align:center}
 .ch-legend{display:flex;justify-content:center;gap:36px;padding-top:16px}
 .ch-legend p,.ch-key p{display:flex;align-items:center;gap:10px}
 .ch-legend i,.ch-key i{flex:none;width:.7em;height:.7em;border-radius:2px}
-.ch-cat{flex:1;min-width:0;display:flex;gap:6px;padding:0 calc(var(--chart-gap)/2)}
-.ch-col{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end}
-.ch-col .ch-val{height:calc(var(--chart-value-size)*1.3);margin-bottom:8px;text-align:center}
-.ch-column .ch-bar{height:calc((100% - var(--chart-value-size)*1.3 - 8px)*var(--r))}
-.ch-rows{flex:1;min-height:0;display:flex;flex-direction:column}
-.ch-row{flex:1;min-height:0;display:flex;gap:20px}
-.ch-name{flex:0 0 var(--chart-name-width);align-self:center;text-align:right}
-.ch-tracks{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:6px;border-left:2px solid var(--chart-axis)}
-.ch-track{flex:1;min-height:0;max-height:var(--chart-bar-max);display:flex;align-items:center;gap:14px}
-.ch-hbar .ch-bar{align-self:stretch;width:calc((100% - 7em)*var(--r))}
+/* 竖柱和折线：上面给数字留位置，有负数时下面也留 */
+.ch-column .ch-area,.ch-line .ch-area{top:var(--chart-val-room)}
+.ch-column.ch-neg .ch-area,.ch-line.ch-neg .ch-area{bottom:var(--chart-val-room)}
+.ch-column .ch-zero,.ch-line .ch-zero{left:0;right:0;height:2px;margin-bottom:-2px}
+.ch-column .ch-area{display:flex}
+.ch-column .ch-cat{flex:1;min-width:0;display:flex;padding:0 calc(var(--chart-gap)/2)}
+.ch-column .ch-cols{flex:1;min-width:0;display:flex;gap:6px}
+.ch-column .ch-bar{left:0;right:0}
+.ch-column .ch-val{left:50%;transform:translateX(-50%)}
+.ch-column .ch-val.ch-in{transform:translate(-50%,50%)}
+/* 横条：右边给数字留位置，有负数时左边也留 */
+.ch-hbar .ch-plot{display:flex;flex-direction:column}
+.ch-hbar .ch-cat{flex:1;min-height:0;display:flex;align-items:center;gap:20px}
+.ch-name{flex:0 0 var(--chart-name-width);text-align:right}
+.ch-hbar .ch-cols{flex:1;min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:center;gap:6px;margin-right:var(--chart-value-room)}
+.ch-hbar.ch-neg .ch-cols{margin-left:var(--chart-value-room)}
+.ch-hbar .ch-col{max-height:var(--chart-bar-max)}
+.ch-hbar .ch-bar{top:0;bottom:0}
+.ch-hbar .ch-val{top:50%;transform:translateY(-50%)}
+.ch-hbar .ch-val.ch-in{transform:translate(-50%,-50%)}
+.ch-hbar .ch-area{left:calc(var(--chart-name-width) + 20px);right:var(--chart-value-room);pointer-events:none}
+.ch-hbar.ch-neg .ch-area{left:calc(var(--chart-name-width) + 20px + var(--chart-value-room))}
+.ch-hbar .ch-zero{top:0;bottom:0;width:2px;margin-left:-2px}
+/* 折线 */
 .ch-line svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
 .ch-line polyline{fill:none;stroke-width:4;vector-effect:non-scaling-stroke;stroke-linejoin:round}
 .ch-pt{position:absolute;width:0;height:0}
 .ch-pt i{position:absolute;left:-8px;top:-8px;width:16px;height:16px;border-radius:50%}
-.ch-pt .ch-val{position:absolute;left:0;bottom:14px;transform:translateX(-50%)}
+.ch-pt .ch-val{left:0;bottom:14px;transform:translateX(-50%)}
 .ch-pt.ch-below .ch-val{bottom:auto;top:14px}
+/* 饼和环 */
 .ch-pie{flex-direction:row;align-items:center;gap:6%}
 .ch-pie svg{flex:0 1 auto;min-width:0;height:100%;aspect-ratio:1}
 .ch-pie path{stroke:var(--chart-sep);stroke-width:.02;stroke-linejoin:round}
@@ -77,6 +101,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--letterbox)}
 .ch-key{flex:none;display:flex;flex-direction:column;gap:14px}
 .ch-key p{white-space:nowrap}
 .ch-key b{margin-left:14px;font-size:var(--chart-value-size)}
+/* 颜色 */
 .ch-s1{background:var(--chart-1)}.ch-s2{background:var(--chart-2)}.ch-s3{background:var(--chart-3)}.ch-s4{background:var(--chart-4)}.ch-s5{background:var(--chart-5)}.ch-s6{background:var(--chart-6)}
 .ch-f1{fill:var(--chart-1)}.ch-f2{fill:var(--chart-2)}.ch-f3{fill:var(--chart-3)}.ch-f4{fill:var(--chart-4)}.ch-f5{fill:var(--chart-5)}.ch-f6{fill:var(--chart-6)}
 .ch-l1{stroke:var(--chart-1)}.ch-l2{stroke:var(--chart-2)}.ch-l3{stroke:var(--chart-3)}.ch-l4{stroke:var(--chart-4)}.ch-l5{stroke:var(--chart-5)}.ch-l6{stroke:var(--chart-6)}

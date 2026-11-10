@@ -5,7 +5,12 @@
 
 网页上的图和以后转 PPT 的原生图表都从这一份数字来。容器的位置和大小由页面的样式定，画出来的图撑满容器。
 type：column 竖柱、bar 横条、line 折线、pie 饼、doughnut 环。
-可选：prefix / suffix（数字前后的单位）、highlight（要强调的类别名，其余变灰）、labels（false 不标数字）。
+可选：
+  stacked    true 时多组数叠成一根（只用于竖柱和横条，不能有负数）
+  prefix / suffix   数字前后的单位
+  highlight  要强调的类别名，其余变灰
+  labels     false 不标数字
+竖柱、横条、折线可以有负数，零线自动移到相应位置。饼和环不行。
 颜色和字号用 theme.css 里的 --chart-* 变量改，见 deck.css。
 """
 import html
@@ -26,7 +31,8 @@ def check(spec, where):
     def bad(msg):
         raise SystemExit(f"{where} 的图表：{msg}")
 
-    if spec.get("type") not in TYPES:
+    kind = spec.get("type")
+    if kind not in TYPES:
         bad(f"type 要是 {'、'.join(TYPES)} 之一")
     cats, series = spec.get("categories"), spec.get("series")
     if not cats or not series:
@@ -35,15 +41,36 @@ def check(spec, where):
         vals = s.get("values", [])
         if len(vals) != len(cats):
             bad(f"「{s.get('name', '')}」有 {len(vals)} 个数，类别有 {len(cats)} 个，要一样多")
-        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 for v in vals):
-            bad("values 里只能是不小于 0 的数字")
-    if spec["type"] in ("pie", "doughnut") and len(series) != 1:
-        bad("饼和环只能有一组数")
-    if max(v for s in series for v in s["values"]) == 0:
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in vals):
+            bad("values 里只能是数字")
+    values = [v for s in series for v in s["values"]]
+    if kind in ("pie", "doughnut"):
+        if len(series) != 1:
+            bad("饼和环只能有一组数")
+        if min(values) < 0:
+            bad("饼和环不能有负数")
+    if spec.get("stacked"):
+        if kind not in ("column", "bar"):
+            bad("stacked 只用于竖柱和横条")
+        if min(values) < 0:
+            bad("堆叠的图不能有负数")
+    if not any(values):
         bad("数字不能全是 0")
     for name in spec.get("highlight", []):
         if name not in cats:
             bad(f"highlight 里的「{name}」不在 categories 里")
+
+
+def scale(spec):
+    """返回 (把数值换成 0 到 100 的位置的函数, 有没有负数)。0 一定在刻度里。"""
+    series = spec["series"]
+    if spec.get("stacked"):
+        tops = [sum(s["values"][i] for s in series) for i in range(len(spec["categories"]))]
+        lo, hi = 0, max(tops)
+    else:
+        values = [v for s in series for v in s["values"]]
+        lo, hi = min(0, min(values)), max(0, max(values))
+    return (lambda v: (v - lo) / (hi - lo) * 100), lo < 0
 
 
 def dim(spec, cat):
@@ -57,53 +84,84 @@ def legend(spec):
     return f'<div class="ch-legend">{items}</div>'
 
 
-def value(v, spec):
-    return f'<p class="ch-val">{fmt(v, spec)}</p>' if spec.get("labels", True) else ""
+def cat_names(spec):
+    return '<div class="ch-cats">' + "".join(f"<p>{html.escape(c)}</p>" for c in spec["categories"]) + "</div>"
 
 
-def column(spec, top):
+def segments(spec, i, pos):
+    """一个类别里要画的每一段：(系列序号, 这段从哪到哪的位置, 数值)。堆叠时一段接一段，否则都从 0 起。"""
+    out, base = [], 0
+    for k, s in enumerate(spec["series"]):
+        v = s["values"][i]
+        if spec.get("stacked"):
+            out.append((k, pos(base), pos(base + v), v))
+            base += v
+        else:
+            out.append((k, pos(0), pos(v), v))
+    return out
+
+
+def bars(spec, vertical):
+    """竖柱和横条是同一种画法，只是换了方向：a 是起点那一侧（竖柱的 bottom、横条的 left），b 是另一侧。"""
+    pos, neg = scale(spec)
+    start, size, far = ("bottom", "height", "top") if vertical else ("left", "width", "right")
+    labels, stacked = spec.get("labels", True), spec.get("stacked")
     groups = []
     for i, cat in enumerate(spec["categories"]):
-        cols = "".join(f'<div class="ch-col">{value(s["values"][i], spec)}<div class="ch-bar ch-s{k % 6 + 1}" style="--r:{s["values"][i] / top:.4f}"></div></div>'
-                       for k, s in enumerate(spec["series"]))
-        groups.append(f'<div class="ch-cat{dim(spec, cat)}">{cols}</div>')
-    names = "".join(f"<p>{html.escape(c)}</p>" for c in spec["categories"])
-    return f'<div class="ch ch-column"><div class="ch-plot">{"".join(groups)}</div><div class="ch-cats">{names}</div>{legend(spec)}</div>'
+        parts = []
+        for k, p0, p1, v in segments(spec, i, pos):
+            a, b = min(p0, p1), max(p0, p1)
+            bar = f'<div class="ch-bar ch-s{k % 6 + 1}" style="{start}:{a:.2f}%;{size}:{b - a:.2f}%"></div>'
+            text = ""
+            if labels and stacked:
+                # 堆叠：数字写在这一段中间；这一段太短就不写
+                if b - a >= 7:
+                    text = f'<p class="ch-val ch-in" style="{start}:{(a + b) / 2:.2f}%">{fmt(v, spec)}</p>'
+            elif labels and v < 0:
+                text = f'<p class="ch-val ch-under" style="{far}:calc({100 - a:.2f}% + var(--chart-val-gap))">{fmt(v, spec)}</p>'
+            elif labels:
+                text = f'<p class="ch-val" style="{start}:calc({b:.2f}% + var(--chart-val-gap))">{fmt(v, spec)}</p>'
+            if stacked:
+                parts.append(bar + text)
+            else:
+                parts.append(f'<div class="ch-col">{bar}{text}</div>')
+        inner = f'<div class="ch-col">{"".join(parts)}</div>' if stacked else "".join(parts)
+        name = "" if vertical else f'<p class="ch-name">{html.escape(cat)}</p>'
+        groups.append(f'<div class="ch-cat{dim(spec, cat)}">{name}<div class="ch-cols">{inner}</div></div>')
+    zero = f'<i class="ch-zero" style="{start}:{pos(0):.2f}%"></i>'
+    cls = ("ch-column" if vertical else "ch-hbar") + (" ch-neg" if neg else "")
+    if vertical:
+        return f'<div class="ch {cls}"><div class="ch-plot"><div class="ch-area">{zero}{"".join(groups)}</div></div>{cat_names(spec)}{legend(spec)}</div>'
+    return f'<div class="ch {cls}"><div class="ch-plot">{"".join(groups)}<div class="ch-area">{zero}</div></div>{legend(spec)}</div>'
 
 
-def bar(spec, top):
-    rows = []
-    for i, cat in enumerate(spec["categories"]):
-        tracks = "".join(f'<div class="ch-track"><div class="ch-bar ch-s{k % 6 + 1}" style="--r:{s["values"][i] / top:.4f}"></div>{value(s["values"][i], spec)}</div>'
-                         for k, s in enumerate(spec["series"]))
-        rows.append(f'<div class="ch-row{dim(spec, cat)}"><p class="ch-name">{html.escape(cat)}</p><div class="ch-tracks">{tracks}</div></div>')
-    return f'<div class="ch ch-hbar"><div class="ch-rows">{"".join(rows)}</div>{legend(spec)}</div>'
-
-
-def line(spec, top):
+def line(spec):
+    pos, neg = scale(spec)
     n = len(spec["categories"])
     lines, marks = [], []
     for k, s in enumerate(spec["series"]):
-        pts = [((i + 0.5) / n * 100, (1 - v / top * 0.82) * 100) for i, v in enumerate(s["values"])]
-        lines.append(f'<polyline class="ch-l{k % 6 + 1}" points="{" ".join(f"{x:.2f},{y:.2f}" for x, y in pts)}"/>')
+        pts = [((i + 0.5) / n * 100, pos(v)) for i, v in enumerate(s["values"])]
+        lines.append(f'<polyline class="ch-l{k % 6 + 1}" points="{" ".join(f"{x:.2f},{100 - y:.2f}" for x, y in pts)}"/>')
         for i, ((x, y), v) in enumerate(zip(pts, s["values"])):
-            # 多条线时，同一个类别上只有数最大的那条把数字标在点的上方，其余标在下方，免得叠在一起；太靠近横轴的仍标上方
-            below = " ch-below" if y < 85 and v < max(t["values"][i] for t in spec["series"]) else ""
-            marks.append(f'<div class="ch-pt{below}" style="left:{x:.2f}%;top:{y:.2f}%"><i class="ch-s{k % 6 + 1}"></i>{value(v, spec)}</div>')
-    names = "".join(f"<p>{html.escape(c)}</p>" for c in spec["categories"])
-    return (f'<div class="ch ch-line"><div class="ch-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none">{"".join(lines)}</svg>{"".join(marks)}</div>'
-            f'<div class="ch-cats">{names}</div>{legend(spec)}</div>')
+            # 数字默认标在点的上方。负数标在下方，免得压住零线；多条线时同一个类别上只有数最大的那条标上方，其余标下方，
+            # 免得叠在一起（太靠近底边的仍标上方）
+            below = " ch-below" if v < 0 or (y > 15 and v < max(t["values"][i] for t in spec["series"])) else ""
+            text = f'<p class="ch-val">{fmt(v, spec)}</p>' if spec.get("labels", True) else ""
+            marks.append(f'<div class="ch-pt{below}" style="left:{x:.2f}%;bottom:{y:.2f}%"><i class="ch-s{k % 6 + 1}"></i>{text}</div>')
+    zero = f'<i class="ch-zero" style="bottom:{pos(0):.2f}%"></i>'
+    return (f'<div class="ch ch-line{" ch-neg" if neg else ""}"><div class="ch-plot"><div class="ch-area">{zero}'
+            f'<svg viewBox="0 0 100 100" preserveAspectRatio="none">{"".join(lines)}</svg>{"".join(marks)}</div></div>{cat_names(spec)}{legend(spec)}</div>')
 
 
 def pie(spec, hole):
     vals = spec["series"][0]["values"]
     total = sum(vals)
+    solo = " ch-solo" if sum(1 for v in vals if v) == 1 else ""  # 只有一块时不画分隔线
 
     def at(frac, r):
         a = 2 * math.pi * frac - math.pi / 2
         return f"{r * math.cos(a):.4f} {r * math.sin(a):.4f}"
 
-    solo = " ch-solo" if sum(1 for v in vals if v) == 1 else ""  # 只有一块时不画分隔线
     paths, rows, start = [], [], 0.0
     for k, (cat, v) in enumerate(zip(spec["categories"], vals)):
         cls = f'ch-f{k % 6 + 1}{dim(spec, cat)}'
@@ -123,14 +181,11 @@ def pie(spec, hole):
 
 def draw(spec, where):
     check(spec, where)
-    top = max(v for s in spec["series"] for v in s["values"])
     kind = spec["type"]
-    if kind == "column":
-        return column(spec, top)
-    if kind == "bar":
-        return bar(spec, top)
+    if kind in ("column", "bar"):
+        return bars(spec, kind == "column")
     if kind == "line":
-        return line(spec, top)
+        return line(spec)
     return pie(spec, 0.58 if kind == "doughnut" else 0)
 
 
