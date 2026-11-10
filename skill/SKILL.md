@@ -1,6 +1,6 @@
 ---
 name: deck-skeleton
-description: HTML 演示稿（网页当 PPT 放）的骨架：一条命令新建稿子，一页一个文件拼成断网可放的单文件，自带翻页、触屏、全屏、中英切换、总览、出血线、标题三种对齐，以及一套以后能转 PPT 的页面写法约定。新建 HTML 演示稿、html ppt、网页幻灯片、提案页、比稿稿子，或在用本骨架建的稿子（目录里有 skeleton/VERSION）里写页面、拼装、升级骨架时使用。不管故事线、文案和视觉风格。
+description: HTML 演示稿（网页当 PPT 放）的骨架：一条命令新建稿子，一页一个文件拼成断网可放的单文件，自带翻页、触屏、全屏、中英切换、总览、出血线、标题三种对齐、按数字画图表，以及一套以后能转 PPT 的页面写法约定。新建 HTML 演示稿、html ppt、网页幻灯片、提案页、比稿稿子，或在用本骨架建的稿子（目录里有 skeleton/VERSION）里写页面、拼装、升级骨架时使用。不管故事线、文案和视觉风格。
 ---
 
 # deck-skeleton
@@ -25,7 +25,7 @@ python3 -I ${CLAUDE_SKILL_DIR}/scripts/new_deck.py --upgrade <稿子目录>
 
 ## 写页面之前
 
-先读 `references/page-conventions.md`。它规定一页的结构、出血线、标题对齐、文字和表格图表的写法、编组标记。照着写，以后转 PPT 不用返工。
+先读 `references/page-conventions.md`。它规定一页的结构、出血线、标题对齐、文字和表格的写法、图表怎么只写一份数字、编组标记。照着写，以后转 PPT 不用返工。
 
 ## 做稿子的规矩
 

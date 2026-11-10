@@ -67,15 +67,17 @@
 
 - **表格用 `<table>`**。格子里只放文字和行内标签，不合并单元格（不用 `colspan`、`rowspan`）。
 - **列表用 `<ul>`、`<ol>` 和 `<li>`**，项目符号用浏览器自带的。不用图片或符号字符冒充项目符号。
-- **图表**：容器上写 `data-ppt-chart`，里面是图表的类型和数字。网页上怎么画随意，转 PPT 时按这份数字重画成原生图表。
+- **图表只写一份数字**：写一个空容器，`data-chart` 里放图表的类型和数字（用单引号包住 JSON）。图由骨架在拼装时画出来，撑满容器；以后转 PPT 也按这份数字出原生图表。容器的位置和大小在 `theme.css` 里定。
 
   ```html
-  <div class="chart" data-ppt-chart='{"type":"column","categories":["甲","乙"],"series":[{"name":"销量","values":[10,20]}]}'>…</div>
+  <div class="chart" data-chart='{"type":"column","categories":["甲","乙"],"series":[{"name":"销量","values":[10,20]}]}'></div>
   ```
 
-  - `type` 取 `column`（竖柱）、`bar`（横条）、`line`、`pie`、`doughnut`。
-  - 画面上的数字和属性里的数字是两份，改一处要同时改另一处。
-  - 容器外面给网页用的坐标轴标签、图例，标 `data-ppt="skip"`，原生图表自己带这些。
+  - `type`：`column` 竖柱、`bar` 横条、`line` 折线、`pie` 饼、`doughnut` 环。竖柱、横条、折线可以有多组 `series`，会带图例；饼和环只能一组。
+  - 可选：`prefix`、`suffix` 是数字前后的单位（`"suffix":"%"`）；`highlight` 列出要强调的类别名，其余变灰；`"labels":false` 不标数字。
+  - 颜色和字号在 `theme.css` 的 `:root` 里改：`--chart-1` 到 `--chart-6` 是系列色，`--chart-mute` 是变灰的颜色，`--chart-sep` 是饼和环每块之间的分隔线（设成页面底色），`--chart-axis`、`--chart-label-size`、`--chart-value-size`、`--chart-gap`、`--chart-bar-max`、`--chart-name-width`。
+  - 数字不能是负数。容器里不要自己写内容。
+  - 可以破：骨架画不出的图（瀑布图、带注释的示意图）自己画，容器上标 `data-ppt="raster"`。它在 PPT 里是一张图，不能改数。
 
 ## 形状和编组
 

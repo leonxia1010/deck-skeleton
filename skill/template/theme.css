@@ -23,14 +23,10 @@
 .body th,.body td{padding:18px 20px;text-align:left;border-bottom:1px solid #d9d9d9}
 .body th{font-weight:700;border-bottom:2px solid #1a1a1a}
 
-/* 柱状图：柱子是带底色的块，高度写在 style 里；数字来源写在容器的 data-ppt-chart 里 */
-.chart{position:absolute;left:0;top:0;width:1100px;height:620px;display:flex;align-items:flex-end;gap:80px;padding:0 60px;border-bottom:2px solid #1a1a1a}
-.chart .col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
-.chart .val{margin:0 0 10px;font-size:32px;line-height:1.2;font-weight:700}
-.chart .bar{width:100%;background:var(--accent)}
-.chart-labels{position:absolute;left:0;top:636px;width:1100px;display:flex;gap:80px;padding:0 60px}
-.chart-labels p{flex:1;margin:0;text-align:center;font-size:26px;line-height:1.4}
-.chart-note{position:absolute;left:1200px;top:0;width:570px;margin:0;font-size:30px;line-height:1.6}
+/* 图表：容器只定位置和大小，图由骨架按 data-chart 里的数字画。颜色字号用 --chart-* 变量改 */
+.chart{position:absolute;top:0;height:640px}
+.chart.c1{left:0;width:980px}
+.chart.c2{left:1100px;width:670px}
 
 /* 卡片组和胶囊 */
 .cards{display:flex;gap:40px}

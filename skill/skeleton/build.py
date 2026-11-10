@@ -14,6 +14,7 @@
 规则：
   - deck.json 的 langs 列了几种语言，每页文件里就要有几个 <section lang="…">；没列的语言不进成品。
   - 隐藏某页：页面文件第一行写 <!-- hidden -->。
+  - 带 data-chart 的空容器是图表，拼的时候按里面的数字画出来（见 charts.py）。
   - 页面里引用 assets/ 下的文件，拼的时候全部内嵌。deck.json 里列的字体按稿子用到的字截取后内嵌（要 fonttools 和 brotli）。
 """
 import base64
@@ -26,6 +27,9 @@ import sys
 from pathlib import Path
 
 SKEL = Path(__file__).resolve().parent
+sys.path.insert(0, str(SKEL))  # 用 -I 跑时脚本所在目录不在搜索路径里
+sys.dont_write_bytecode = True  # 不在稿子的 skeleton/ 里留 __pycache__
+import charts  # noqa: E402
 ROOT = SKEL.parent
 DEV_BLOCK = re.compile(r"/\*<dev>\*/.*?/\*</dev>\*/|<!--<dev>-->.*?<!--</dev>-->", re.S)
 
@@ -63,7 +67,7 @@ def load_pages(langs, page_number):
             head += f' data-page="{name}"'
             if page_number:
                 rest = rest[: rest.rindex("</section>")] + f'<p class="pgno">{len(shown)}</p>\n</section>'
-            by_lang[l].append(head + ">" + rest)
+            by_lang[l].append(charts.render(head + ">" + rest, page.name))
     if not shown:
         sys.exit("pages/ 里没有可显示的页面")
     return by_lang, shown, hidden
