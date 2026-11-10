@@ -1,27 +1,17 @@
 <section class="slide" lang="zh-Hans">
-  <h2 class="ttl">图表的数字写在容器上，转 PPT 时按数字重画成原生图表</h2>
+  <h2 class="ttl">图表只写一份数字，网页上的图和 PPT 里的图都从它来</h2>
   <div class="body">
-    <div class="chart" data-ppt-chart='{"type":"column","categories":["甲","乙","丙"],"series":[{"name":"示例数据","values":[10,20,30]}]}'>
-      <div class="col"><p class="val">10</p><div class="bar" style="height:160px"></div></div>
-      <div class="col"><p class="val">20</p><div class="bar" style="height:320px"></div></div>
-      <div class="col"><p class="val">30</p><div class="bar" style="height:480px"></div></div>
-    </div>
-    <div class="chart-labels" data-ppt="skip"><p>甲</p><p>乙</p><p>丙</p></div>
-    <p class="chart-note">柱子在网页上是画出来的，数字另写一份在容器的属性里。两处要一致。</p>
+    <div class="chart c1" data-chart='{"type":"column","categories":["甲","乙","丙"],"series":[{"name":"示例数据","values":[10,20,30]}],"highlight":["丙"]}'></div>
+    <div class="chart c2" data-chart='{"type":"doughnut","categories":["甲","乙","丙"],"series":[{"name":"示例数据","values":[20,30,50]}],"suffix":"%"}'></div>
   </div>
   <p class="foot">示例数据，不是真实数字。</p>
 </section>
 
 <section class="slide" lang="en">
-  <h2 class="ttl">Chart numbers live on the container so the export can redraw a native chart</h2>
+  <h2 class="ttl">Write chart numbers once and both the web chart and the PowerPoint chart use them</h2>
   <div class="body">
-    <div class="chart" data-ppt-chart='{"type":"column","categories":["A","B","C"],"series":[{"name":"Sample data","values":[10,20,30]}]}'>
-      <div class="col"><p class="val">10</p><div class="bar" style="height:160px"></div></div>
-      <div class="col"><p class="val">20</p><div class="bar" style="height:320px"></div></div>
-      <div class="col"><p class="val">30</p><div class="bar" style="height:480px"></div></div>
-    </div>
-    <div class="chart-labels" data-ppt="skip"><p>A</p><p>B</p><p>C</p></div>
-    <p class="chart-note">The bars are drawn on the page, and the numbers are written again on the container. Keep the two in sync.</p>
+    <div class="chart c1" data-chart='{"type":"column","categories":["A","B","C"],"series":[{"name":"Sample data","values":[10,20,30]}],"highlight":["C"]}'></div>
+    <div class="chart c2" data-chart='{"type":"doughnut","categories":["A","B","C"],"series":[{"name":"Sample data","values":[20,30,50]}],"suffix":"%"}'></div>
   </div>
   <p class="foot">Sample data, not real figures.</p>
 </section>
