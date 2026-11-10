@@ -12,10 +12,12 @@
   --foot-top:1005px;      /* 页脚带 */
   --foot-bottom:1041px;
   --title-size:56px;
+  --title-lh:1.1;         /* 标题行高 */
   --title-align:left;     /* 整稿的标题对齐：left、center、right */
+  --letterbox:#000;       /* 窗口不是 16:9 时，画布外面那圈的颜色 */
 }
 
-html,body{margin:0;height:100%;overflow:hidden;background:#000}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--letterbox)}
 #stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
 
 .slide{position:absolute;left:0;top:0;width:1920px;height:1080px;box-sizing:border-box;overflow:hidden;display:none;
@@ -25,7 +27,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
 
 /* 带位：标题、内容区、页脚。封面和章节页可以不用 .body 自由排，但文字和图仍不越左右出血线。 */
 .slide .ttl{position:absolute;left:var(--bleed-x);right:var(--bleed-x);top:var(--title-top);margin:0;
-  font-size:var(--title-size);line-height:1.1;font-weight:700;text-align:var(--title-align)}
+  font-size:var(--title-size);line-height:var(--title-lh);font-weight:700;text-align:var(--title-align)}
 .slide[data-title="left"]{--title-align:left}
 .slide[data-title="center"]{--title-align:center}
 .slide[data-title="right"]{--title-align:right}
@@ -34,8 +36,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
   margin:0;font-size:18px;line-height:36px;color:#777}
 .slide .pgno{position:absolute;right:40px;top:var(--foot-top);margin:0;font-size:18px;line-height:36px;color:#777}
 
-/* 工具条 */
-#bar{position:fixed;right:14px;bottom:12px;display:flex;align-items:center;gap:2px;padding:3px 6px;border-radius:8px;
+/* 工具条：放在底边正中，不压右下角的页码和 logo */
+#bar{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;display:flex;align-items:center;gap:2px;padding:3px 6px;border-radius:8px;
   background:rgba(20,20,20,.72);color:#fff;font:13px/1 -apple-system,"PingFang SC",sans-serif;opacity:.4;transition:opacity .15s;z-index:20}
 #bar:hover{opacity:1}
 #bar button{all:unset;cursor:pointer;min-width:26px;height:26px;padding:0 4px;text-align:center;border-radius:5px;font-size:14px;line-height:26px;box-sizing:border-box}
@@ -55,13 +57,13 @@ body.bare #bar{display:none}
 #ov .thumb b{position:absolute;left:6px;bottom:6px;padding:2px 7px;border-radius:4px;background:rgba(0,0,0,.6);color:#fff;font:12px/1.4 -apple-system,sans-serif}
 
 /* 快捷键说明和提示条 */
-#kbp{position:fixed;right:14px;bottom:52px;display:none;min-width:250px;padding:14px 16px;border-radius:10px;background:rgba(20,20,20,.92);color:#fff;
+#kbp{position:fixed;left:50%;transform:translateX(-50%);bottom:52px;display:none;min-width:250px;padding:14px 16px;border-radius:10px;background:rgba(20,20,20,.92);color:#fff;
   font:13px/1.5 -apple-system,"PingFang SC",sans-serif;z-index:25}
 #kbp.open{display:block}
 #kbp b{display:block;margin-bottom:6px}
 #kbp p{display:flex;gap:12px;margin:4px 0}
 #kbp kbd{flex:0 0 92px;font:inherit;color:#bbb}
-#toast{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);display:none;padding:8px 16px;border-radius:8px;background:rgba(20,20,20,.9);color:#fff;
+#toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);display:none;padding:8px 16px;border-radius:8px;background:rgba(20,20,20,.9);color:#fff;
   font:14px/1.4 -apple-system,"PingFang SC",sans-serif;white-space:nowrap;z-index:40}
 #toast.open{display:block}
 

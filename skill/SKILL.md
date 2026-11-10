@@ -30,6 +30,8 @@ python3 -I ${CLAUDE_SKILL_DIR}/scripts/new_deck.py --upgrade <稿子目录>
 ## 做稿子的规矩
 
 - 页面写在 `pages/`，版式和配色写在 `theme.css`，图片和字体放 `assets/`，设置在 `deck.json`。
+- 新稿子自带六页示范页。看懂写法后，写自己的页面前把示范页、`theme.css` 里的示范样式、`assets/mark.svg` 都删掉，并改掉 `deck.json` 的 `favicon`。
+- `deck.json` 的 `output` 是交付版的文件名，带 `.html`；留空就用目录名。`index.html` 和交付版都提交进稿子的 git。
 - `skeleton/` 不手改。骨架有问题，告诉用户去骨架的开发仓库改。
 - 每改一轮就拼一次，拼完打开到改的那一页给用户看：`index.html#页号`。其他语言是 `#页号/en`。
 - 拼装输出里的「注意」和报错要处理完再交。
