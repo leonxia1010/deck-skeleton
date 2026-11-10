@@ -1,0 +1,54 @@
+/* deck-skeleton 审稿栏的样式。只在工作版里有。 */
+#rv{position:fixed;right:0;top:0;bottom:0;width:340px;display:none;flex-direction:column;gap:10px;padding:14px 16px 18px;overflow:auto;box-sizing:border-box;
+  background:#1c1c1e;color:#f2f2f2;font:13px/1.5 -apple-system,"PingFang SC",sans-serif;z-index:35;box-shadow:-8px 0 24px rgba(0,0,0,.25)}
+#rv.open{display:flex}
+body.bare #rv,body.bare #rv-pop,body.bare #rv-badge{display:none}
+body.rv-open #bar,body.rv-open #kbp,body.rv-open #toast,body.rv-open #rv-badge{left:calc((100% - 340px)/2)}
+#rv *{box-sizing:border-box;font:inherit}
+#rv button{all:unset;cursor:pointer;box-sizing:border-box}
+#rv p{margin:0}
+#rv .rv-head{display:flex;align-items:center;justify-content:space-between}
+#rv .rv-head b{font-weight:600;font-size:14px}
+#rv .rv-x{width:22px;height:22px;text-align:center;line-height:22px;border-radius:5px;color:#aaa;font-size:16px}
+#rv .rv-x:hover{background:rgba(255,255,255,.14);color:#fff}
+#rv .rv-chips{display:flex;gap:6px}
+#rv .rv-chips button{padding:3px 12px;border-radius:999px;border:1px solid #555;color:#ccc}
+#rv .rv-chips button.on{background:#f2f2f2;border-color:#f2f2f2;color:#111}
+#rv textarea,#rv input{width:100%;padding:7px 9px;border:1px solid #444;border-radius:7px;background:#2a2a2d;color:#f2f2f2;outline:none;resize:vertical}
+#rv textarea{min-height:72px}
+#rv textarea:focus,#rv input:focus{border-color:#888}
+#rv .rv-marks{display:flex;flex-direction:column;gap:8px}
+#rv .rv-mark{padding:8px;border-radius:8px;background:#26262a;display:flex;flex-direction:column;gap:6px}
+#rv .rv-mark.done,#rv .rv-mark.other{opacity:.5}
+#rv .rv-mark-top{display:flex;align-items:flex-start;gap:8px}
+#rv .rv-quote{flex:1;min-width:0;color:#bbb;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#rv .rv-btn{padding:7px 10px;border-radius:7px;border:1px solid #555;text-align:center}
+#rv .rv-btn:hover{background:rgba(255,255,255,.1)}
+#rv .rv-btn.rv-main{background:#f2f2f2;border-color:#f2f2f2;color:#111;font-weight:600;margin-top:4px}
+#rv .rv-hint{color:#888;font-size:12px}
+#rv .rv-sub{color:#aaa;margin-top:6px}
+
+/* 四种标记的颜色：审稿栏里的小标签、划选文字后弹出的按钮、页面上圈出来的框都用它 */
+#rv .rv-tag{flex:none;padding:1px 9px;border-radius:999px;color:#fff;font-size:12px;line-height:1.6;white-space:nowrap;background:#e0218a}
+#rv .rv-tag[data-tag="keep"]{background:#12a594}
+#rv .rv-tag[data-tag="ask"]{background:#d98a00}
+#rv .rv-tag[data-tag="risk"]{background:#e5484d}
+#rv-pop{position:fixed;display:none;gap:6px;padding:6px;border-radius:9px;background:#1c1c1e;z-index:36;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+#rv-pop.open{display:flex}
+#rv-pop button{all:unset;cursor:pointer;padding:3px 11px;border-radius:999px;color:#fff;font:13px/1.6 -apple-system,"PingFang SC",sans-serif;white-space:nowrap}
+#rv-pop button{background:#e0218a}
+#rv-pop button[data-tag="keep"]{background:#12a594}
+#rv-pop button[data-tag="ask"]{background:#d98a00}
+#rv-pop button[data-tag="risk"]{background:#e5484d}
+.rv-marked{outline:4px dashed #e0218a;outline-offset:4px}
+.rv-marked[data-rv-tag="keep"]{outline-color:#12a594}
+.rv-marked[data-rv-tag="ask"]{outline-color:#d98a00}
+.rv-marked[data-rv-tag="risk"]{outline-color:#e5484d}
+.rv-hot{outline:4px solid #4c9aff !important;outline-offset:4px}
+body.rv-pick #stage{cursor:crosshair}
+.rv-hover{outline:4px solid #4c9aff;outline-offset:2px}
+#rv-badge{position:fixed;left:50%;top:12px;transform:translateX(-50%);display:none;padding:6px 14px;border-radius:8px;background:#d98a00;color:#fff;
+  font:13px/1.4 -apple-system,"PingFang SC",sans-serif;z-index:20}
+#rv-badge.open{display:block}
+/* 旧版页面只在按 Tab 对比时显示，总览里不出现 */
+.slide.old{z-index:1}
