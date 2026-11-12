@@ -8,13 +8,14 @@
 存下来的两个文件：
   review/comments.json   全部意见的原始数据，由审稿的页面写，别手改
   review/review.md       整理好的文字版，给人和 AI 读。只列还没处理的，每条标记后面有编号
-在页面上拖出血线时，位置写进 deck.json 的 grid，并自动重拼。
+在页面上拖出血线、在母版视图里拖元素时，位置写进 deck.json 的 grid 和 master，并自动重拼。
 改稿的人自己写的一个文件：
   review/done.json       处理完的标记编号，如 ["mabc123", "mdef456"]。重拼后这些标记在审稿栏里变灰，不再进 review.md
 它只发 index.html，不发稿子目录里的别的文件。
 """
 import argparse
 import json
+import re
 import socket
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +27,10 @@ sys.path.insert(0, str(SKEL))  # 用 -I 跑时脚本所在目录不在搜索路�
 sys.dont_write_bytecode = True
 import build  # noqa: E402
 REVIEW = ROOT / "review"
+
+
+def is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -54,40 +59,59 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, b"not found", "text/plain")
 
     def do_PUT(self):
-        if self.path not in ("/api/review", "/api/grid"):
+        if self.path not in ("/api/review", "/api/grid", "/api/master"):
             self.reply(404, b"not found", "text/plain")
             return
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/grid":
             self.put_grid(data.get("name"), data.get("value"))
             return
+        if self.path == "/api/master":
+            self.put_master(data.get("name"), data.get("box"))
+            return
         REVIEW.mkdir(exist_ok=True)
         (REVIEW / "comments.json").write_text(json.dumps(data["state"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (REVIEW / "review.md").write_text(data["md"], encoding="utf-8")
         self.reply(200, b"ok", "text/plain")
 
-    def put_grid(self, name, value):
-        """拖了一条出血线：把位置写进 deck.json 的 grid（value 是 None 就去掉这一条，回到原值），重拼，回新成品的修改时间。"""
-        if name not in build.GRID_KEYS or isinstance(value, bool) or not (value is None or isinstance(value, (int, float))):
-            self.reply(400, "不认识的出血线".encode(), "text/plain; charset=utf-8")
-            return
-        path = ROOT / "deck.json"
-        cfg = json.loads(path.read_text(encoding="utf-8"))
-        grid = cfg.get("grid") or {}
-        if value is None:
-            grid.pop(name, None)
-        else:
-            grid[name] = round(value)
-        cfg["grid"] = grid
-        if not grid:
-            del cfg["grid"]
-        path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    def save_and_build(self, cfg):
+        """写回 deck.json，重拼，回新成品的修改时间（页面拿它判断这次重拼是不是自己触发的）。"""
+        (ROOT / "deck.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         try:
             build.main()
         except SystemExit as e:
             self.reply(500, f"位置存了，但重拼失败：{e}".encode(), "text/plain; charset=utf-8")
             return
         self.reply(200, str((ROOT / "index.html").stat().st_mtime_ns).encode(), "text/plain")
+
+    def put_setting(self, key, name, value):
+        """把 deck.json 里 key 下面的 name 设成 value；value 是 None 就去掉这一条，回到原值。"""
+        cfg = json.loads((ROOT / "deck.json").read_text(encoding="utf-8"))
+        group = cfg.get(key) or {}
+        if value is None:
+            group.pop(name, None)
+        else:
+            group[name] = value
+        cfg[key] = group
+        if not group:
+            del cfg[key]
+        self.save_and_build(cfg)
+
+    def put_grid(self, name, value):
+        """拖了一条出血线。"""
+        if name not in build.GRID_KEYS or not (value is None or is_number(value)):
+            self.reply(400, "不认识的出血线".encode(), "text/plain; charset=utf-8")
+            return
+        self.put_setting("grid", name, None if value is None else round(value))
+
+    def put_master(self, name, box):
+        """在母版视图里拖了一个元素：box 是 {x, y, w}，不是图片的还有 h。"""
+        ok = isinstance(name, str) and re.fullmatch(r"[\w-]+", name) and (
+            box is None or (isinstance(box, dict) and {"x", "y", "w"} <= set(box) <= {"x", "y", "w", "h"} and all(is_number(v) for v in box.values())))
+        if not ok:
+            self.reply(400, "母版元素的名字或位置不对".encode(), "text/plain; charset=utf-8")
+            return
+        self.put_setting("master", name, None if box is None else {k: round(v) for k, v in box.items()})
 
     def log_message(self, *args):
         pass

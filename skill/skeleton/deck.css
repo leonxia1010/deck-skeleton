@@ -46,6 +46,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--letterbox)}
   margin:0;font-size:18px;line-height:36px;color:#777}
 .slide .pgno{position:absolute;right:40px;top:var(--foot-top);margin:0;font-size:18px;line-height:36px;color:#777}
 
+/* 母版：master.html 里的东西拼装时放进每一页，垫在页面内容下面。位置和大小可以在母版视图里拖 */
+.slide .master{display:contents}
+.slide [data-m]{position:absolute;margin:0}
+
 /* 图表：拼装时由 skeleton/charts.py 按 data-chart 里的数字画出来，撑满图表容器。颜色和字号在 theme.css 里改 --chart-* 变量 */
 .ch{display:flex;flex-direction:column;width:100%;height:100%;font-size:var(--chart-label-size);line-height:1.3;
   --chart-val-gap:8px;--chart-val-room:calc(var(--chart-value-size)*1.3 + var(--chart-val-gap))}

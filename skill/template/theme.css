@@ -7,6 +7,9 @@
   /* 出血线要改就在这里覆盖，变量名见 skeleton/deck.css 开头 */
 }
 
+/* 母版里的东西（master.html）。这里给初始位置；在母版视图里拖过以后，位置以 deck.json 的 master 为准 */
+[data-m="logo"]{left:1797px;top:1001px;width:48px}
+
 /* 封面：自由排，但文字仍在左右出血线以内 */
 .cover .mark{position:absolute;left:var(--bleed-x);top:120px;width:96px;height:96px}
 .cover h1{position:absolute;left:var(--bleed-x);right:var(--bleed-x);top:400px;margin:0;font-size:104px;line-height:1.15}
