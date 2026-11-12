@@ -16,6 +16,7 @@
   - 隐藏某页：页面文件第一行写 <!-- hidden -->。
   - 带 data-chart 的空容器是图表，拼的时候按里面的数字画出来（见 charts.py）。
   - 页面里引用 assets/ 下的文件，拼的时候全部内嵌。deck.json 里列的字体按稿子用到的字截取后内嵌（要 fonttools 和 brotli）。
+  - deck.json 的 grid 是出血线的位置（在浏览器里拖出来的），排在 theme.css 后面，以它为准。
   - deck.json 的 compare 填了稿子 git 里的一个标签或提交，工作版就带上那一版的页面，放映时按 Tab 对比。
 """
 import base64
@@ -34,12 +35,22 @@ sys.dont_write_bytecode = True  # 不在稿子的 skeleton/ 里留 __pycache__
 import charts  # noqa: E402
 ROOT = SKEL.parent
 DEV_BLOCK = re.compile(r"/\*<dev>\*/.*?/\*</dev>\*/|<!--<dev>-->.*?<!--</dev>-->", re.S)
+GRID_KEYS = ("bleed-x", "title-top", "title-bottom", "title2-bottom", "body-top", "body-bottom", "foot-top", "foot-bottom")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]+")
 
 
 def skeleton_file(name, final):
     text = (SKEL / name).read_text(encoding="utf-8").rstrip("\n")
     return DEV_BLOCK.sub("", text) if final else text
+
+
+def grid_css(cfg):
+    """deck.json 的 grid（在浏览器里拖出血线时写进来的位置）变成样式，排在 theme.css 后面，所以它说了算。"""
+    grid = cfg.get("grid") or {}
+    bad = [k for k in grid if k not in GRID_KEYS]
+    if bad:
+        sys.exit(f"deck.json 的 grid 里有不认识的键：{'、'.join(bad)}（能用的：{'、'.join(GRID_KEYS)}）")
+    return "\n:root{" + "".join(f"--{k}:{grid[k]}px;" for k in grid) + "}" if grid else ""
 
 
 def git(*args):
@@ -188,11 +199,11 @@ def main():
         ("{{FAVICON}}", favicon),
         ("{{TITLE}}", html_lib.escape(titles[langs[0]])),
         ("{{STYLE}}", skeleton_file("deck.css", final)),
-        ("{{REVIEW_STYLE}}", "" if final else skeleton_file("review.css", final)),
-        ("{{THEME}}", (ROOT / "theme.css").read_text(encoding="utf-8").rstrip("\n")),
+        ("{{REVIEW_STYLE}}", "" if final else skeleton_file("review.css", final) + "\n" + skeleton_file("grid.css", final)),
+        ("{{THEME}}", (ROOT / "theme.css").read_text(encoding="utf-8").rstrip("\n") + grid_css(cfg)),
         ("{{CONFIG}}", json.dumps(config, ensure_ascii=False).replace("</", "<\\/")),
         ("{{SCRIPT}}", skeleton_file("deck.js", final)),
-        ("{{REVIEW_SCRIPT}}", "" if final else skeleton_file("review.js", final)),
+        ("{{REVIEW_SCRIPT}}", "" if final else skeleton_file("review.js", final) + "\n" + skeleton_file("grid.js", final)),
         ("{{PAGES}}", "\n".join([s for l in langs for s in by_lang[l]] + old)),
     ]:
         out = out.replace(key, value)

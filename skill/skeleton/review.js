@@ -355,6 +355,7 @@
     setInterval(function () {
       fetch('api/mtime').then(function (r) { return r.text(); }).then(function (v) {
         if (mtime === null) mtime = v;
+        else if (v === D.knownMtime) mtime = v;  // 拖出血线触发的重拼，页面已经是新的
         else if (v !== mtime) (dirty ? flush() : Promise.resolve()).then(function () { location.reload(); });
       }).catch(function () {});
     }, 1000);
