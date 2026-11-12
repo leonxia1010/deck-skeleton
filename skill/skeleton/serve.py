@@ -8,6 +8,7 @@
 存下来的两个文件：
   review/comments.json   全部意见的原始数据，由审稿的页面写，别手改
   review/review.md       整理好的文字版，给人和 AI 读。只列还没处理的，每条标记后面有编号
+在页面上拖出血线时，位置写进 deck.json 的 grid，并自动重拼。
 改稿的人自己写的一个文件：
   review/done.json       处理完的标记编号，如 ["mabc123", "mdef456"]。重拼后这些标记在审稿栏里变灰，不再进 review.md
 它只发 index.html，不发稿子目录里的别的文件。
@@ -15,10 +16,15 @@
 import argparse
 import json
 import socket
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+SKEL = Path(__file__).resolve().parent
+ROOT = SKEL.parent
+sys.path.insert(0, str(SKEL))  # 用 -I 跑时脚本所在目录不在搜索路径里
+sys.dont_write_bytecode = True
+import build  # noqa: E402
 REVIEW = ROOT / "review"
 
 
@@ -48,14 +54,40 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, b"not found", "text/plain")
 
     def do_PUT(self):
-        if self.path != "/api/review":
+        if self.path not in ("/api/review", "/api/grid"):
             self.reply(404, b"not found", "text/plain")
             return
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/grid":
+            self.put_grid(data.get("name"), data.get("value"))
+            return
         REVIEW.mkdir(exist_ok=True)
         (REVIEW / "comments.json").write_text(json.dumps(data["state"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (REVIEW / "review.md").write_text(data["md"], encoding="utf-8")
         self.reply(200, b"ok", "text/plain")
+
+    def put_grid(self, name, value):
+        """拖了一条出血线：把位置写进 deck.json 的 grid（value 是 None 就去掉这一条，回到原值），重拼，回新成品的修改时间。"""
+        if name not in build.GRID_KEYS or isinstance(value, bool) or not (value is None or isinstance(value, (int, float))):
+            self.reply(400, "不认识的出血线".encode(), "text/plain; charset=utf-8")
+            return
+        path = ROOT / "deck.json"
+        cfg = json.loads(path.read_text(encoding="utf-8"))
+        grid = cfg.get("grid") or {}
+        if value is None:
+            grid.pop(name, None)
+        else:
+            grid[name] = round(value)
+        cfg["grid"] = grid
+        if not grid:
+            del cfg["grid"]
+        path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        try:
+            build.main()
+        except SystemExit as e:
+            self.reply(500, f"位置存了，但重拼失败：{e}".encode(), "text/plain; charset=utf-8")
+            return
+        self.reply(200, str((ROOT / "index.html").stat().st_mtime_ns).encode(), "text/plain")
 
     def log_message(self, *args):
         pass

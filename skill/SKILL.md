@@ -37,6 +37,7 @@ python3 -I ${CLAUDE_SKILL_DIR}/scripts/new_deck.py --upgrade <稿子目录>
 - 拼装输出里的「注意」和报错要处理完再交。
 - 稿子目录是独立的 git 仓库。试大改动之前先提交，不行就还原。
 - 放映快捷键在页面上按 `?` 看。
+- 用户想自己调出血线：起 `skeleton/serve.py`，让他按 `G` 后直接拖线。位置写进 `deck.json` 的 `grid`，以它为准，这之后不要再在 `theme.css` 里改同名变量。
 
 ## 收审稿意见
 

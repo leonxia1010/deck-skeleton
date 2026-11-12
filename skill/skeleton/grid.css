@@ -1,0 +1,12 @@
+/* 出血线的拖动手柄。只在工作版里有。 */
+#guides .gh{position:absolute;pointer-events:auto;z-index:2}
+#guides .gh-y{left:0;width:1920px;height:10px;margin-top:-5px;cursor:ns-resize}
+#guides .gh-x{top:0;height:1080px;width:10px;margin-left:-5px;cursor:ew-resize}
+#guides .gh::after{content:"";position:absolute;background:#e0218a;opacity:0}
+#guides .gh-y::after{left:0;right:0;top:3px;height:4px}
+#guides .gh-x::after{top:0;bottom:0;left:3px;width:4px}
+#guides .gh span{position:absolute;padding:2px 10px;border-radius:5px;background:#e0218a;color:#fff;font:400 22px/1.5 -apple-system,"PingFang SC",sans-serif;white-space:nowrap;opacity:0;pointer-events:none}
+#guides .gh-y span{left:110px;bottom:10px}
+#guides .gh-x span{top:14px;left:16px}
+#guides .gh-xr span{left:auto;right:16px}
+#guides .gh:hover::after,#guides .gh.drag::after,#guides .gh:hover span,#guides .gh.drag span{opacity:1}
