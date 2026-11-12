@@ -29,7 +29,7 @@
 - **能用变量改的先用变量**：`--bleed-x`、`--title-top`、`--title-bottom`、`--title2-bottom`、`--body-top`、`--body-bottom`、`--foot-top`、`--foot-bottom`、`--title-size`、`--title-lh`、`--title-align`、`--letterbox`（窗口不是 16:9 时画布外面那圈的颜色，默认黑）。在 `theme.css` 的 `:root` 里覆盖，出血线的显示会跟着变。
 - **`.slide` 的默认值**：宽高 1920×1080，白底，字号 28px，行高 1.5，系统黑体。页面里所有元素是 `box-sizing:border-box`（宽高含内边距和边框）。字体、字色、底色在 `theme.css` 里用 `.slide{…}` 改。
 - **当前显示的那一页**带 class `on`（`.slide.on`）。进场动画挂在它上面。
-- **骨架占用的 id**：`stage`、`ov`（总览）、`bar`（工具条）、`kbp`（快捷键说明）、`toast`、`guides`，以及 `rv` 开头的（审稿栏）。页面里不要用这些 id，`theme.css` 也不要改它们的样式。工具条在底边正中。
+- **骨架占用的 id**：`stage`、`ov`（总览）、`bar`（工具条）、`kbp`（快捷键说明）、`toast`、`guides`，以及 `rv` 开头的（审稿栏）、`m-` 开头的（母版视图）。`data-m`、`data-master`、`data-chart`、`data-ppt` 这几个属性有固定含义。页面里不要用这些 id，`theme.css` 也不要改它们的样式。工具条在底边正中。
 
 ## 出血线
 
@@ -103,6 +103,27 @@
   `family` 要和样式里的 `font-family` 一致。可变字体的 `weight` 写范围，普通字体一个字重登记一条。不登记字体就用系统字体，换一台电脑字形可能不同。
 - 不从网上加载字体、样式、脚本。拼装时发现了会提示。
 
+## 母版
+
+母版管每一页都出现的东西：logo、每页都有的一行字、装饰条。作用和 PPT 的母版一样，改一处全稿变。
+
+- **写在稿子目录的 `master.html` 里**，和页面一样每种语言一个 `<section lang="…">`。里面每样东西带一个 `data-m="名字"`，名字只用字母、数字、横线：
+
+  ```html
+  <section lang="zh-Hans">
+    <img data-m="logo" src="assets/logo.png" alt="">
+    <p data-m="note">仅供内部讨论</p>
+  </section>
+  ```
+
+- 拼装时这些东西放进每一页，垫在页面内容下面。某一页不要母版（封面、章节页），在那页的 `<section>` 上写 `data-master="none"`。
+- **初始位置和样式写在 `theme.css`**，如 `[data-m="logo"]{left:1700px;top:1000px;width:140px}`。母版里的东西都是绝对定位，不要用 `transform` 定位。
+- **用户可以自己拖**：用 `skeleton/serve.py` 打开，按 `M`（或工具条上的 ▣）进母版视图。拖元素改位置，拖右下角的圆点改大小，方向键微调，双击恢复原值。拖的时候会贴到出血线和页面中线。位置和大小写进 `deck.json` 的 `master`，以它为准。
+- 图片按比例缩放。不是图片的只改框的宽高，里面的字号不跟着变。要整体缩放的组合（图标加字的 logo）做成一张图。
+- 标题、内容区、页脚的位置不在母版里拖，用出血线调。
+- 每页内容不同、位置相同的东西（如板块名）不放母版，写在页面里，位置在 `theme.css` 里统一定。
+- 不用伪元素（`::before` 的 `content`）给每页加 logo 或文字，那样转不成 PPT 的母版。
+
 ## 页码和标签图标
 
 - **页面上默认不印页码**，工具条上有。要印就把 `deck.json` 的 `pageNumber` 改成 `true`，拼装时加在页脚带右侧。
@@ -119,6 +140,7 @@
 | `fonts` | 要内嵌的字体，见上 |
 | `output` | 交付版的文件名，带 `.html`；留空用目录名 |
 | `compare` | 稿子 git 里的一个标签或提交。填了以后工作版带上那一版的页面，放映时按 Tab 对比。旧版页面用现在的 `theme.css` 显示 |
+| `master` | 母版里各样东西的位置和大小，如 `{"logo":{"x":1700,"y":1000,"w":140}}`。在母版视图里拖的时候自动写入 |
 | `grid` | 出血线的位置，单位是像素，如 `{"bleed-x":90,"body-top":320}`。在浏览器里拖出血线时自动写入，也可以手改。能用的键：`bleed-x`、`title-top`、`title-bottom`、`title2-bottom`、`body-top`、`body-bottom`、`foot-top`、`foot-bottom` |
 | `keepCJK` | 英文页里允许留下的中文（账号名之类），一个字符串数组。不在里面的中文，拼装时会提示漏翻 |
 

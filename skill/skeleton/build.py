@@ -16,6 +16,8 @@
   - 隐藏某页：页面文件第一行写 <!-- hidden -->。
   - 带 data-chart 的空容器是图表，拼的时候按里面的数字画出来（见 charts.py）。
   - 页面里引用 assets/ 下的文件，拼的时候全部内嵌。deck.json 里列的字体按稿子用到的字截取后内嵌（要 fonttools 和 brotli）。
+  - 稿子目录里有 master.html 的话，它里面的东西放进每一页（页面的 <section> 上写 data-master="none" 的除外）。
+    deck.json 的 master 是这些东西的位置和大小（在母版视图里拖出来的），以它为准。
   - deck.json 的 grid 是出血线的位置（在浏览器里拖出来的），排在 theme.css 后面，以它为准。
   - deck.json 的 compare 填了稿子 git 里的一个标签或提交，工作版就带上那一版的页面，放映时按 Tab 对比。
 """
@@ -78,8 +80,8 @@ def parse(file_name, text, langs):
     return name, text.lstrip().startswith("<!-- hidden -->"), secs
 
 
-def dress(section, name, lang, langs, where, old=False):
-    """给 <section> 补上 lang、id、data-page，画好里面的图表。旧版页面加 class old、不带 id。"""
+def dress(section, name, lang, langs, where, old=False, master=""):
+    """给 <section> 补上 lang、id、data-page，放进母版的内容，画好里面的图表。旧版页面加 class old、不带 id。"""
     head, rest = section.split(">", 1)
     if not re.search(r"\blang=", head):
         head += f' lang="{lang}"'
@@ -88,10 +90,43 @@ def dress(section, name, lang, langs, where, old=False):
         head = re.sub(r'\bclass="', 'class="old ', head, count=1)
     elif not re.search(r"\bid=", head):
         head += f' id="{name if lang == langs[0] else name + "-" + lang}"'
+    if master and not re.search(r'\bdata-master="none"', head):
+        rest = f'\n<div class="master" data-ppt="master">{master}</div>' + rest
     return charts.render(head + f' data-page="{name}">' + rest, where)
 
 
-def load_pages(langs, page_number):
+def load_master(langs):
+    """master.html 里每种语言一个 <section>，里面是每页都要有的东西。返回 {语言: 里面的内容}，没有这个文件就是空的。"""
+    path = ROOT / "master.html"
+    if not path.exists():
+        return {}
+    _, _, secs = parse("master.html", path.read_text(encoding="utf-8"), langs)
+    out = {}
+    for l in langs:
+        if l not in secs:
+            sys.exit(f'master.html 缺 lang="{l}" 的 <section>')
+        out[l] = secs[l].split(">", 1)[1].rsplit("</section>", 1)[0].strip()
+    return out
+
+
+def master_css(cfg):
+    """deck.json 的 master（在母版视图里拖出来的位置和大小）变成样式，排在 theme.css 后面。和 master.js 的 rule() 写法一样。"""
+    out = []
+    for name, b in (cfg.get("master") or {}).items():
+        if not re.fullmatch(r"[\w-]+", name):
+            sys.exit(f"deck.json 的 master 里名字不对：{name}")
+        height = f'{b["h"]}px' if "h" in b else "auto"
+        out.append(f'.slide [data-m="{name}"]{{left:{b["x"]}px;top:{b["y"]}px;right:auto;bottom:auto;width:{b["w"]}px;height:{height}}}')
+    return "\n" + "\n".join(out) if out else ""
+
+
+def master_views(master):
+    """母版视图用的页面（只进工作版）：母版的内容，加上标题和页脚的示意。"""
+    return [f'<section class="slide master-view" data-lang="{l}">\n<div class="master" data-ppt="master">{inner}</div>\n'
+            f'<h2 class="ttl">标题在这里</h2><p class="foot">页脚在这里</p>\n</section>' for l, inner in master.items()]
+
+
+def load_pages(langs, page_number, master):
     """返回 ({语言: [section…]}, 显示的页面名字, 隐藏的页面名字, {(页面名字, 语言): 没加工的 section})。"""
     by_lang = {l: [] for l in langs}
     shown, hidden, raw = [], [], {}
@@ -107,7 +142,7 @@ def load_pages(langs, page_number):
             if l not in secs:
                 sys.exit(f'{file_name} 缺 lang="{l}" 的 <section>')
             raw[(name, l)] = secs[l]
-            sec = dress(secs[l], name, l, langs, file_name)
+            sec = dress(secs[l], name, l, langs, file_name, master=master.get(l, ""))
             if page_number:
                 sec = sec[: sec.rindex("</section>")] + f'<p class="pgno">{len(shown)}</p>\n</section>'
             by_lang[l].append(sec)
@@ -116,14 +151,14 @@ def load_pages(langs, page_number):
     return by_lang, shown, hidden, raw
 
 
-def old_pages(ref, langs, raw):
+def old_pages(ref, langs, raw, master):
     """从稿子 git 的 ref 版本里取出和现在不一样的页面，按页面名字对上。返回 ([section…], 有旧版的页面名字)。"""
     out, names = [], []
     for file_name, text in page_files(ref):
         name, _, secs = parse(file_name, text, langs)
         for l in langs:
             if l in secs and (name, l) in raw and secs[l].strip() != raw[(name, l)].strip():
-                out.append(dress(secs[l], name, l, langs, f"{ref} 版的 {file_name}", old=True))
+                out.append(dress(secs[l], name, l, langs, f"{ref} 版的 {file_name}", old=True, master=master.get(l, "")))
                 if name not in names:
                     names.append(name)
     return out, names
@@ -187,9 +222,11 @@ def main():
     langs = cfg["langs"]
     title = cfg["title"]
     titles = title if isinstance(title, dict) else {l: title for l in langs}
-    by_lang, shown, hidden, raw = load_pages(langs, cfg.get("pageNumber", False))
+    master = load_master(langs)
+    by_lang, shown, hidden, raw = load_pages(langs, cfg.get("pageNumber", False), master)
     ref = None if final else (cfg.get("compare") or None)
-    old, old_names = old_pages(ref, langs, raw) if ref else ([], [])
+    old, old_names = old_pages(ref, langs, raw, master) if ref else ([], [])
+    views = [] if final else master_views(master)
 
     favicon = f'<link rel="icon" href="{cfg["favicon"]}">\n' if cfg.get("favicon") else ""
     config = {"id": ROOT.name, "langs": langs, "titles": titles, "pages": shown, "compare": ref, "old": old_names}
@@ -199,12 +236,12 @@ def main():
         ("{{FAVICON}}", favicon),
         ("{{TITLE}}", html_lib.escape(titles[langs[0]])),
         ("{{STYLE}}", skeleton_file("deck.css", final)),
-        ("{{REVIEW_STYLE}}", "" if final else skeleton_file("review.css", final) + "\n" + skeleton_file("grid.css", final)),
-        ("{{THEME}}", (ROOT / "theme.css").read_text(encoding="utf-8").rstrip("\n") + grid_css(cfg)),
+        ("{{REVIEW_STYLE}}", "" if final else skeleton_file("review.css", final) + "\n" + skeleton_file("grid.css", final) + "\n" + skeleton_file("master.css", final)),
+        ("{{THEME}}", (ROOT / "theme.css").read_text(encoding="utf-8").rstrip("\n") + grid_css(cfg) + master_css(cfg)),
         ("{{CONFIG}}", json.dumps(config, ensure_ascii=False).replace("</", "<\\/")),
         ("{{SCRIPT}}", skeleton_file("deck.js", final)),
-        ("{{REVIEW_SCRIPT}}", "" if final else skeleton_file("review.js", final) + "\n" + skeleton_file("grid.js", final)),
-        ("{{PAGES}}", "\n".join([s for l in langs for s in by_lang[l]] + old)),
+        ("{{REVIEW_SCRIPT}}", "" if final else skeleton_file("review.js", final) + "\n" + skeleton_file("grid.js", final) + "\n" + skeleton_file("master.js", final)),
+        ("{{PAGES}}", "\n".join([s for l in langs for s in by_lang[l]] + old + views)),
     ]:
         out = out.replace(key, value)
     out = out.replace("{{FONTS}}", font_faces(out, cfg["fonts"]) if cfg.get("fonts") else "")
