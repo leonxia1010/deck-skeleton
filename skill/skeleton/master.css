@@ -1,4 +1,5 @@
 /* 母版视图的样式。只在工作版里有。 */
+body.m-mode #mb{background:rgba(255,255,255,.3)}
 body.m-mode .master-view [data-m]{cursor:move;outline:3px dashed rgba(76,154,255,.7);outline-offset:3px}
 #m-sel{position:absolute;display:none;box-sizing:border-box;outline:4px solid #4c9aff;outline-offset:3px;pointer-events:none;z-index:5}
 #m-sel.open{display:block}

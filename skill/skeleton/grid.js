@@ -1,5 +1,5 @@
 /* deck-skeleton 出血线拖动。只在工作版里有，交付版（--final）不带。稿子里不要改这个文件。
-   按 G（或工具条上的 ┼）显示出血线后，拖任意一条线改它的位置；双击一条线恢复原值。
+   按 G（或工具条上的「出血线」）显示出血线后，拖任意一条线改它的位置；双击一条线恢复原值。
    用 skeleton/serve.py 打开时，改动写进 deck.json 的 grid 并重拼；直接双击 index.html 打开时只是预览，存不下来。 */
 (function () {
   'use strict';
@@ -68,11 +68,12 @@
 
   var btn = document.createElement('button');
   btn.id = 'gdb';
-  btn.textContent = '┼';
-  btn.title = 'G';
-  btn.setAttribute('aria-label', '出血线');
+  btn.setAttribute('data-zh', '出血线');
+  btn.setAttribute('data-en', 'Guides');
+  btn.setAttribute('data-key', 'G');
   btn.onclick = function () { document.body.classList.toggle('guides'); };
   document.getElementById('bar').appendChild(btn);
+  D.labels();
 
   // 刷新后保持显示状态。sessionStorage 只管这一个标签页
   try { if (sessionStorage.getItem('deck-guides')) document.body.classList.add('guides'); } catch (e) {}
