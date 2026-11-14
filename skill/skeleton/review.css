@@ -4,6 +4,11 @@
 #rv.open{display:flex}
 body.bare #rv,body.bare #rv-pop,body.bare #rv-badge{display:none}
 body.rv-open #bar,body.rv-open #kbp,body.rv-open #toast,body.rv-open #rv-badge{left:calc((100% - 340px)/2)}
+body.rv-open #bar{max-width:calc(100vw - 356px)}
+/* 做稿人用的三个按钮（审稿、出血线、母版）和前面看稿用的按钮之间隔一道细线 */
+#bar #rvb{position:relative;margin-left:9px}
+#bar #rvb::before{content:"";position:absolute;left:-6px;top:6px;bottom:6px;width:1px;background:rgba(255,255,255,.35)}
+body.rv-open #rvb{background:rgba(255,255,255,.3)}
 #rv *{box-sizing:border-box;font:inherit}
 #rv button{all:unset;cursor:pointer;box-sizing:border-box}
 #rv p{margin:0}

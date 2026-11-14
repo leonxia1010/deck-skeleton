@@ -28,6 +28,17 @@
   };
   function ui() { return /^zh/.test(lang) ? TEXT.zh : TEXT.en; }
   function label(l) { return /^zh/.test(l) ? '中' : l.toUpperCase(); }
+  // 工具条按钮上写的是字，不是符号，字跟着当前语言走；鼠标停上去显示名字和快捷键。
+  // 带 data-icon 的（‹ › ? 和语言切换）保留原来的显示，只补提示
+  function labels() {
+    var zh = /^zh/.test(lang);
+    [].forEach.call(document.querySelectorAll('#bar [data-zh]'), function (b) {
+      var name = b.getAttribute(zh ? 'data-zh' : 'data-en'), key = b.getAttribute('data-key');
+      if (!b.hasAttribute('data-icon')) b.textContent = name;
+      b.title = key ? name + (zh ? '（' + key + '）' : ' (' + key + ')') : name;
+      b.setAttribute('aria-label', name);
+    });
+  }
 
   // 画布 1920×1080，按窗口等比缩放居中。右边开着审稿栏时，把它占的宽度让出来，页面不被盖住
   function fit() {
@@ -48,6 +59,7 @@
     document.title = D.titles[lang];
     // 地址记下页号，刷新不丢页。第一种语言只写 #页号，其他语言写 #页号/语言
     try { history.replaceState(null, '', '#' + (i + 1) + (lang === LANGS[0] ? '' : '/' + lang)); } catch (e) {}
+    labels();
     document.dispatchEvent(new CustomEvent('deck:show', { detail: current() }));
   }
   function current() { var el = pages[lang][i]; return { index: i, lang: lang, el: el, name: el.getAttribute('data-page') }; }
@@ -196,6 +208,7 @@
   D.show = show;
   D.toast = toast;
   D.fit = fit;
+  D.labels = labels;
 
   fit();
   fromHash();

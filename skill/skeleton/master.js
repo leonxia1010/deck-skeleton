@@ -1,6 +1,6 @@
 /* deck-skeleton 母版视图。只在工作版里有，交付版（--final）不带。稿子里不要改这个文件。
    母版是稿子目录里的 master.html：里面带 data-m 的东西（logo、每页都有的一行字）拼装时放进每一页。
-   按 M（或工具条上的 ▣）进母版视图：拖元素改位置，拖右下角的圆点改大小，方向键微调（加 Shift 一次 10），双击恢复原值。
+   按 M（或工具条上的「母版」）进母版视图：拖元素改位置，拖右下角的圆点改大小，方向键微调（加 Shift 一次 10），双击恢复原值。
    拖的时候会贴到出血线和页面中线上。用 skeleton/serve.py 打开时改动存进 deck.json 的 master 并重拼；直接双击打开只是预览。 */
 (function () {
   'use strict';
@@ -165,11 +165,12 @@
 
   var btn = document.createElement('button');
   btn.id = 'mb';
-  btn.textContent = '▣';
-  btn.title = 'M';
-  btn.setAttribute('aria-label', '母版');
+  btn.setAttribute('data-zh', '母版');
+  btn.setAttribute('data-en', 'Master');
+  btn.setAttribute('data-key', 'M');
   btn.onclick = toggle;
   document.getElementById('bar').appendChild(btn);
+  D.labels();
   (D.extraKeys = D.extraKeys || []).push(['M', '母版：拖每页都有的东西的位置和大小', 'Master: move and resize shared elements']);
 
   try { if (has && sessionStorage.getItem('deck-master')) enter(); } catch (e) {}

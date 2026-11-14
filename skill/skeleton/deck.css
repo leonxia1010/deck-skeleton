@@ -114,13 +114,19 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--letterbox)}
 
 /* 工具条：放在底边正中，不压右下角的页码和 logo */
 #bar{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;display:flex;align-items:center;gap:2px;padding:3px 6px;border-radius:8px;
-  background:rgba(20,20,20,.72);color:#fff;font:13px/1 -apple-system,"PingFang SC",sans-serif;opacity:.4;transition:opacity .15s;z-index:20}
-#bar:hover{opacity:1}
-#bar button{all:unset;cursor:pointer;min-width:26px;height:26px;padding:0 4px;text-align:center;border-radius:5px;font-size:14px;line-height:26px;box-sizing:border-box}
+  max-width:calc(100vw - 16px);overflow-x:auto;box-sizing:border-box;
+  background:rgba(20,20,20,.6);color:rgba(255,255,255,.9);font:13px/1 -apple-system,"PingFang SC",sans-serif;transition:background .15s;z-index:20}
+/* 平时只把底色调淡，字不调淡：压在白色页面上也要看得清字 */
+#bar:hover{background:rgba(20,20,20,.88);color:#fff}
+#bar button{all:unset;flex:none;cursor:pointer;min-width:26px;height:26px;padding:0 8px;text-align:center;border-radius:5px;font-size:13px;line-height:26px;white-space:nowrap;box-sizing:border-box}
 #bar button:hover{background:rgba(255,255,255,.18)}
+/* 开着的功能，按钮是亮的 */
+:root:fullscreen #fs{background:rgba(255,255,255,.3)}
 #bar #n{padding:0 8px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #bar .tch{display:none;font-size:20px}
-@media (hover:none){#bar{opacity:.85}#bar .tch{display:block}}
+@media (hover:none){#bar{background:rgba(20,20,20,.8)}#bar .tch{display:block}}
+/* 手机这么窄的屏上，按钮收紧一点，尽量一行放下 */
+@media (max-width:480px){#bar button{padding:0 5px}#bar #n{padding:0 4px}}
 body.bare #bar{display:none}
 
 /* 总览 */

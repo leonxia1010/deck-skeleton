@@ -167,6 +167,7 @@
     var head = el('div', 'rv-head');
     head.appendChild(el('b', '', (c.index + 1) + '  ' + c.name));
     var close = el('button', 'rv-x', '×');
+    close.title = t('收起审稿栏（C）', 'Close the review panel (C)');
     close.onclick = toggle;
     head.appendChild(close);
     panel.appendChild(head);
@@ -197,6 +198,7 @@
       top.appendChild(tag);
       top.appendChild(el('span', 'rv-quote', (D.langs.length > 1 && m.lang !== c.lang ? '[' + m.lang + '] ' : '') + m.quote));
       var del = el('button', 'rv-x', '×');
+      del.title = t('删掉这条标记', 'Delete this tag');
       del.onclick = function () { p.marks.splice(p.marks.indexOf(m), 1); save(); render(); };
       top.appendChild(del);
       row.appendChild(top);
@@ -336,12 +338,14 @@
     if (isOpen) render();
   });
 
-  var btn = el('button', '', '✎');
+  var btn = el('button');
   btn.id = 'rvb';
-  btn.title = 'C';
-  btn.setAttribute('aria-label', '审稿');
+  btn.setAttribute('data-zh', '审稿');
+  btn.setAttribute('data-en', 'Review');
+  btn.setAttribute('data-key', 'C');
   btn.onclick = toggle;
   bar.appendChild(btn);
+  D.labels();
   D.extraKeys = [['C', '审稿栏：写意见、打标记', 'Review panel: comments and tags']];
   if (D.compare) D.extraKeys.push(['Tab', '和旧版 ' + D.compare + ' 对比', 'Compare with old ' + D.compare]);
 
