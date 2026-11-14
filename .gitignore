@@ -1,3 +1,7 @@
 .DS_Store
 node_modules/
 __pycache__/
+# 从浏览器数据文件里找回的 Leon 的数据，不进仓库
+.recover/
+# 给 Leon 试用的示范稿，地址要活得过重启，不进仓库
+playground/
