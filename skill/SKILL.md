@@ -30,14 +30,15 @@ python3 -I ${CLAUDE_SKILL_DIR}/scripts/new_deck.py --upgrade <稿子目录>
 ## 做稿子的规矩
 
 - 页面写在 `pages/`，版式和配色写在 `theme.css`，图片和字体放 `assets/`，设置在 `deck.json`。
-- 新稿子自带六页示范页。看懂写法后，写自己的页面前把示范页、`theme.css` 里的示范样式、`assets/mark.svg` 都删掉，并改掉 `deck.json` 的 `favicon`。
+- 新稿子自带六页示范页。看懂写法后，写自己的页面前把示范页、`theme.css` 里的示范样式、`assets/mark.svg` 都删掉，并改掉 `deck.json` 的 `favicon`。`theme.css` 里的 `.cover .mark`、`.num`、`.cap`、`.src` 和图表容器的样式留着，`.cover .mark` 换成自己的 logo 文件。
 - `deck.json` 的 `output` 是交付版的文件名，带 `.html`；留空就用目录名。`index.html` 和交付版都提交进稿子的 git。
 - `skeleton/` 不手改。骨架有问题，告诉用户去骨架的开发仓库改。
 - 每改一轮就拼一次，拼完打开到改的那一页给用户看：`index.html#页号`。其他语言是 `#页号/en`。
 - 拼装输出里的「注意」和报错要处理完再交。
 - 稿子目录是独立的 git 仓库。试大改动之前先提交，不行就还原。
 - 放映快捷键在页面上按 `?` 看。
-- 每页都有的东西（logo、每页一行字）写进 `master.html`，不要在每页重复写，也不要用伪元素。写法见页面写法约定的「母版」一节。
+- 每页都有的东西（每页一行字、留存稿的 logo 落款）写进 `master.html`，不要在每页重复写，也不要用伪元素。写法见页面写法约定的「母版」一节。
+- logo 默认只放封面左上和结束页，内页不放；比稿不放客户 logo，客户名写成字。按场景怎么放，见页面写法约定的「logo」一节。
 - 用户想自己调母版：起 `skeleton/serve.py`，让他按 `M` 进母版视图拖。位置写进 `deck.json` 的 `master`，以它为准。
 - 用户想自己调出血线：起 `skeleton/serve.py`，让他按 `G` 后直接拖线。位置写进 `deck.json` 的 `grid`，以它为准，这之后不要再在 `theme.css` 里改同名变量。
 

@@ -105,7 +105,7 @@ def load_master(langs):
     for l in langs:
         if l not in secs:
             sys.exit(f'master.html 缺 lang="{l}" 的 <section>')
-        out[l] = secs[l].split(">", 1)[1].rsplit("</section>", 1)[0].strip()
+        out[l] = re.sub(r"<!--.*?-->", "", secs[l].split(">", 1)[1].rsplit("</section>", 1)[0], flags=re.S).strip()  # 注释掉的东西不进页面
     return out
 
 
@@ -143,7 +143,7 @@ def load_pages(langs, page_number, master):
                 sys.exit(f'{file_name} 缺 lang="{l}" 的 <section>')
             raw[(name, l)] = secs[l]
             sec = dress(secs[l], name, l, langs, file_name, master=master.get(l, ""))
-            if page_number:
+            if page_number and not re.search(r'\bdata-master="none"', secs[l].split(">", 1)[0]):  # 封面、章节页不印页码
                 sec = sec[: sec.rindex("</section>")] + f'<p class="pgno">{len(shown)}</p>\n</section>'
             by_lang[l].append(sec)
     if not shown:

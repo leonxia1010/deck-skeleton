@@ -43,6 +43,10 @@ def check(spec, where):
             bad(f"「{s.get('name', '')}」有 {len(vals)} 个数，类别有 {len(cats)} 个，要一样多")
         if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in vals):
             bad("values 里只能是数字")
+    many = len(cats) if kind in ("pie", "doughnut") else len(series)
+    if many > 6:
+        unit = "块" if kind in ("pie", "doughnut") else "组数"
+        bad(f"有 {many} {unit}，系列色只有 6 种，颜色会重复。合并成「其他」，或者拆成两张图")
     values = [v for s in series for v in s["values"]]
     if kind in ("pie", "doughnut"):
         if len(series) != 1:

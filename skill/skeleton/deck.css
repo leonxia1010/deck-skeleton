@@ -43,8 +43,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--letterbox)}
 .slide[data-title="right"]{--title-align:right}
 .slide .body{position:absolute;left:var(--bleed-x);right:var(--bleed-x);top:var(--body-top);height:calc(var(--body-bottom) - var(--body-top))}
 .slide .foot{position:absolute;left:var(--bleed-x);right:var(--bleed-x);top:var(--foot-top);height:calc(var(--foot-bottom) - var(--foot-top));
-  margin:0;font-size:18px;line-height:36px;color:#777}
-.slide .pgno{position:absolute;right:40px;top:var(--foot-top);margin:0;font-size:18px;line-height:36px;color:#777}
+  margin:0;font-size:18px;line-height:36px;color:#767676}
+.slide .pgno{position:absolute;right:var(--bleed-x);top:calc(var(--foot-bottom) - 36px);margin:0;font-size:18px;line-height:36px;color:#767676}
+/* 页脚右侧有页码或 logo 落款时，页脚的字往左让，不叠在一起 */
+.slide:has(.pgno) .foot,.slide:has([data-m="logo"]) .foot{right:calc(var(--bleed-x) + 140px)}
 
 /* 母版：master.html 里的东西拼装时放进每一页，垫在页面内容下面。位置和大小可以在母版视图里拖 */
 .slide .master{display:contents}
