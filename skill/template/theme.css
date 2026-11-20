@@ -7,11 +7,13 @@
   /* 出血线要改就在这里覆盖，变量名见 skeleton/deck.css 开头 */
 }
 
-/* 母版里的东西（master.html）。这里给初始位置；在母版视图里拖过以后，位置以 deck.json 的 master 为准 */
-[data-m="logo"]{left:1797px;top:1001px;width:48px}
+/* 母版里的东西（master.html）。这里给初始位置；在母版视图里拖过以后，位置以 deck.json 的 master 为准。
+   logo 默认不进母版；留存稿要每页落款时，它在页脚带右侧、页码左边，高 32，放在页脚带里 */
+[data-m="logo"]{left:1753px;top:1007px;width:32px}
 
 /* 封面：自由排，但文字仍在左右出血线以内 */
-.cover .mark{position:absolute;left:var(--bleed-x);top:120px;width:96px;height:96px}
+/* 封面 logo：左边对齐左出血线，上沿对齐标题带上沿。方形图标宽 96，横版字标改成 height:48px;width:auto */
+.cover .mark{position:absolute;left:var(--bleed-x);top:var(--title-top);width:96px;height:96px}
 .cover h1{position:absolute;left:var(--bleed-x);right:var(--bleed-x);top:400px;margin:0;font-size:104px;line-height:1.15}
 .cover .by{position:absolute;left:var(--bleed-x);top:680px;margin:0;font-size:32px;line-height:1.5;color:#666}
 
@@ -25,9 +27,14 @@
 .body table{width:100%;border-collapse:collapse;font-size:28px;line-height:1.5}
 .body th,.body td{padding:18px 20px;text-align:left;border-bottom:1px solid #d9d9d9}
 .body th{font-weight:700;border-bottom:2px solid #1a1a1a}
+.body th.num,.body td.num{text-align:right}  /* 数字列右对齐 */
+
+/* 图上方的口径和单位、图下方的来源，各一行，贴着内容区的上沿和下沿 */
+.slide .cap{position:absolute;left:0;right:0;top:0;margin:0;font-size:24px;line-height:1.4;color:#555}
+.slide .src{position:absolute;left:0;right:0;bottom:0;margin:0;font-size:16px;line-height:1.5;color:#767676}
 
 /* 图表：容器只定位置和大小，图由骨架按 data-chart 里的数字画。颜色字号用 --chart-* 变量改 */
-.chart{position:absolute;top:0;height:640px}
+.chart{position:absolute;top:56px;height:600px}  /* 上下给口径行和来源行让位 */
 .chart.c1{left:0;width:980px}
 .chart.c2{left:1100px;width:670px}
 
