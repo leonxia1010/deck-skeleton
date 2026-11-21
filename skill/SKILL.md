@@ -44,7 +44,7 @@ python3 -I ${CLAUDE_SKILL_DIR}/scripts/new_deck.py --upgrade <稿子目录>
 
 ## 收审稿意见
 
-1. 在稿子目录里后台起服务：`python3 -I skeleton/serve.py`。平板也要看就加 `--lan`。
+1. 在稿子目录里后台起服务：`python3 -I skeleton/serve.py`。手机、平板也要看就加 `--lan`。
 2. 把它打印的地址给用户（默认 `http://127.0.0.1:8765/#页号`）。用户按 `C` 打开审稿栏：按页打标、写本页意见、划选文字或点选元素打标记、写整体意见。
 3. 用户说看完了，读 `review/review.md`。里面只有还没处理的意见，每条标记后面有编号。
 4. 逐条改 `pages/` 和 `theme.css`。每处理完一条标记，把它的编号加进 `review/done.json`（一个字符串数组，如 `["mabc123"]`）。`review/comments.json` 由页面写，不要手改。本页意见和整体意见没有编号，处理完告诉用户，由用户自己清。

@@ -5,6 +5,7 @@
 body.bare #rv,body.bare #rv-pop,body.bare #rv-badge{display:none}
 body.rv-open #bar,body.rv-open #kbp,body.rv-open #toast,body.rv-open #rv-badge{left:calc((100% - 340px)/2)}
 body.rv-open #bar{max-width:calc(100vw - 356px)}
+body.rv-open #toast{max-width:calc(100vw - 372px)}
 /* 做稿人用的三个按钮（审稿、出血线、母版）和前面看稿用的按钮之间隔一道细线 */
 #bar #rvb{position:relative;margin-left:9px}
 #bar #rvb::before{content:"";position:absolute;left:-6px;top:6px;bottom:6px;width:1px;background:rgba(255,255,255,.35)}
@@ -55,5 +56,22 @@ body.rv-pick #stage{cursor:crosshair}
 #rv-badge{position:fixed;left:50%;top:12px;transform:translateX(-50%);display:none;padding:6px 14px;border-radius:8px;background:#d98a00;color:#fff;
   font:13px/1.4 -apple-system,"PingFang SC",sans-serif;z-index:20}
 #rv-badge.open{display:block}
+/* 手机竖屏：审稿栏从下面拉上来占下半屏，页面和工具条挪到上半屏 */
+@media (max-width:640px){
+  #rv{left:0;top:auto;width:auto;height:50%;border-radius:12px 12px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,.25)}
+  body.rv-open #bar,body.rv-open #kbp,body.rv-open #toast,body.rv-open #rv-badge{left:50%}
+  body.rv-open #bar{max-width:calc(100vw - 16px);bottom:calc(50% + 8px)}
+  body.rv-open #kbp{bottom:calc(50% + 56px)}
+  body.rv-open #toast{bottom:calc(50% + 64px);max-width:calc(100vw - 32px)}
+}
+/* 手机上不放出血线和母版按钮：要拖线、要按键，在电脑上调 */
+@media (hover:none) and (max-width:640px),(hover:none) and (max-height:500px){#bar #gdb,#bar #mb{display:none}}
+/* 触屏：输入框用 16px 字，iPhone 聚焦小于 16px 的输入框会把整页放大；按钮加大到手指好点 */
+@media (hover:none){
+  #rv textarea,#rv input{font-size:16px}
+  #rv .rv-x{width:32px;height:32px;line-height:32px}
+  #rv .rv-chips button{padding:6px 14px}
+  #rv-pop button{padding:6px 13px}
+}
 /* 旧版页面只在按 Tab 对比时显示，总览里不出现 */
 .slide.old{z-index:1}

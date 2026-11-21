@@ -15,12 +15,16 @@
   var TEXT = {
     zh: {
       ov: '点哪页跳哪页｜Esc 关闭', bare: '辅助按钮已隐藏，按 H 显示', unbare: '辅助按钮已显示',
+      touch: '左右滑，或点屏幕左右两侧翻页',
+      nofs: '这个浏览器不支持网页全屏。手机横过来看，或在分享菜单里「添加到主屏幕」，从桌面打开就没有地址栏',
       jump: '跳到第 {n} 页，回车确认', kb: '快捷键',
       keys: [['← →', '翻页'], ['数字 + 回车', '跳到那一页'], ['Esc', '总览，点哪页跳哪页'], ['F', '全屏'], ['L', '切换语言'],
         ['H', '隐藏或显示辅助按钮'], /*<dev>*/['G', '显示或隐藏出血线'], /*</dev>*/['?', '打开或关闭这张说明']]
     },
     en: {
       ov: 'Click a slide to open it | Esc to close', bare: 'Controls hidden. Press H to show', unbare: 'Controls shown',
+      touch: 'Swipe, or tap the left or right side to turn slides',
+      nofs: 'This browser can’t go full screen. Turn the phone sideways, or use Share, Add to Home Screen and open it from there',
       jump: 'Go to slide {n}, press Enter', kb: 'Keyboard shortcuts',
       keys: [['← →', 'Previous / next slide'], ['Number + Enter', 'Go to that slide'], ['Esc', 'Overview of all slides'], ['F', 'Full screen'], ['L', 'Switch language'],
         ['H', 'Hide or show controls'], /*<dev>*/['G', 'Show or hide bleed guides'], /*</dev>*/['?', 'Open or close this list']]
@@ -40,12 +44,15 @@
     });
   }
 
-  // 画布 1920×1080，按窗口等比缩放居中。右边开着审稿栏时，把它占的宽度让出来，页面不被盖住
+  // 画布 1920×1080，按窗口等比缩放居中。开着审稿栏时，把它占的地方让出来（右边或下边），页面不被盖住。
+  // 窗口大小量 html 的 clientWidth/clientHeight：手机上双指放大时它不变，页面不会跟着重排
   function fit() {
-    var w = innerWidth - (D.sideWidth || 0), k = Math.min(w / 1920, innerHeight / 1080);
+    var de = document.documentElement, side = D.insets ? D.insets() : [0, 0];
+    var w = de.clientWidth - side[0], h = de.clientHeight - side[1], k = Math.min(w / 1920, h / 1080);
     stage.style.transform = 'scale(' + k + ')';
     stage.style.left = ((w - 1920 * k) / 2) + 'px';
-    stage.style.top = ((innerHeight - 1080 * k) / 2) + 'px';
+    stage.style.top = ((h - 1080 * k) / 2) + 'px';
+    if (ov.classList.contains('open')) sizeOv();
   }
 
   function show(j, l) {
@@ -54,7 +61,8 @@
     i = Math.max(0, Math.min(list.length - 1, j));
     [].forEach.call(stage.querySelectorAll('.slide.on'), function (s) { s.classList.remove('on'); });
     list[i].classList.add('on');
-    $('n').textContent = (i + 1) + ' / ' + list.length + (LANGS.length > 1 ? ' ' + label(lang) : '');
+    $('n').textContent = (i + 1) + ' / ' + list.length;
+    if (LANGS.length > 1) { var nl = document.createElement('span'); nl.className = 'nl'; nl.textContent = ' ' + label(lang); $('n').appendChild(nl); }
     document.documentElement.lang = lang;
     document.title = D.titles[lang];
     // 地址记下页号，刷新不丢页。第一种语言只写 #页号，其他语言写 #页号/语言
@@ -93,17 +101,30 @@
       ov.appendChild(w);
     });
     ov.classList.add('open');
+    sizeOv();
     var cur = ov.querySelector('.cur');
     if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'center' });
+  }
+  // 缩略图宽度按屏宽算：宽屏照旧 384，窄屏一行至少放两张
+  function sizeOv() {
+    var cs = getComputedStyle(ov), gap = parseFloat(cs.columnGap) || 18;
+    var w = ov.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    var cols = Math.max(2, Math.floor((w + gap) / (384 + gap))), tw = Math.min(384, Math.floor((w - (cols - 1) * gap) / cols));
+    ov.style.setProperty('--tw', tw + 'px');
+    ov.style.setProperty('--ts', tw / 1920);
   }
   function closeOv() { ov.classList.remove('open'); ov.innerHTML = ''; }
   function toggleOv() { if (ov.classList.contains('open')) closeOv(); else openOv(); }
 
+  // iPhone 的浏览器不支持网页全屏（没有这个接口），点了给提示，不是没反应
   function toggleFullscreen() {
+    var de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
+    var exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (!req) { toast(ui().nofs, 5000); return; }
     try {
-      if (!document.fullscreenElement) document.documentElement.requestFullscreen();
-      else document.exitFullscreen();
-    } catch (e) {}
+      var r = (document.fullscreenElement || document.webkitFullscreenElement) ? exit.call(document) : req.call(de);
+      if (r && r.catch) r.catch(function () { toast(ui().nofs, 5000); });
+    } catch (e) { toast(ui().nofs, 5000); }
   }
 
   // 提示条
@@ -180,18 +201,28 @@
     /*<dev>*/else if (k === 'g' || k === 'G') document.body.classList.toggle('guides');/*</dev>*/
   });
 
-  // 触屏：左右滑动翻页。点页面不翻页
-  var tx = null, ty = 0;
+  // 触屏：左右滑动翻页；点页面左边三分之一回上一页，右边三分之一到下一页，点中间不翻。
+  // 这些时候不翻：在工具条、审稿栏、总览上操作，双指放大着，选着字，审稿栏在点选元素，点的是链接或输入框
+  var tx = null, ty = 0, tt = 0;
+  function selecting() { var s = getSelection(); return !!(s && String(s).trim()); }
   addEventListener('touchstart', function (e) {
-    if (e.touches.length !== 1 || ov.classList.contains('open')) { tx = null; return; }
+    var vv = window.visualViewport;
+    if (e.touches.length !== 1 || ov.classList.contains('open') || (vv && vv.scale > 1.05) || selecting() ||
+      (e.target.closest && e.target.closest('#bar,#kbp,#rv,#rv-pop,#toast'))) { tx = null; return; }
     tx = e.touches[0].clientX;
     ty = e.touches[0].clientY;
+    tt = Date.now();
   }, { passive: true });
   addEventListener('touchend', function (e) {
     if (tx === null) return;
-    var t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+    var t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty, dt = Date.now() - tt;
     tx = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) show(i + (dx < 0 ? 1 : -1));
+    if (selecting() || document.body.classList.contains('rv-pick')) return;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 800) { show(i + (dx < 0 ? 1 : -1)); return; }
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10 || dt > 500 || (e.target.closest && e.target.closest('a,button,input,textarea,select,[contenteditable]'))) return;
+    var r = stage.getBoundingClientRect();
+    if (t.clientX < r.left + r.width / 3) show(i - 1);
+    else if (t.clientX > r.right - r.width / 3) show(i + 1);
   }, { passive: true });
 
   $('prev').onclick = function () { show(i - 1); };
@@ -212,4 +243,11 @@
 
   fit();
   fromHash();
+  // 触屏第一次打开，提示怎么翻页（手机上没有翻页按钮）
+  try {
+    if (matchMedia('(hover:none)').matches && !sessionStorage.getItem('deck-touch-hint')) {
+      sessionStorage.setItem('deck-touch-hint', '1');
+      toast(ui().touch, 3000);
+    }
+  } catch (e) {}
 })();
