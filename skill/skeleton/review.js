@@ -256,12 +256,21 @@
     isOpen = !isOpen;
     panel.classList.toggle('open', isOpen);
     document.body.classList.toggle('rv-open', isOpen);
-    D.sideWidth = isOpen ? panel.offsetWidth : 0;  // 页面缩到审稿栏左边，不被盖住
-    D.fit();
+    D.fit();  // 页面缩到审稿栏旁边，不被盖住
     try { sessionStorage.setItem('rv-open', isOpen ? '1' : ''); } catch (e) {}
     if (isOpen) render();
     else { setPick(false); pop.classList.remove('open'); decorate(); }
   }
+
+  // 审稿栏占了哪边、占多少，放映脚本按这个让位：[右边宽, 下边高]。
+  // 宽屏在右边；手机竖屏在下半屏，连工具条一起让开（工具条在审稿栏上沿）
+  D.insets = function () {
+    if (!isOpen) return [0, 0];
+    var r = panel.getBoundingClientRect();
+    if (r.left > 1) return [r.width, 0];
+    var b = bar.getBoundingClientRect(), H = document.documentElement.clientHeight;
+    return [0, H - Math.min(r.top, b.height ? b.top - 8 : r.top)];
+  };
 
   /* ---------- 点选元素 ---------- */
   function setPick(on) {
@@ -287,17 +296,26 @@
   }, true);
 
   /* ---------- 划选文字 ---------- */
+  // keep：选区空了也不收起按钮。触屏上点按钮时选区可能先没了，按钮要留着让它点到
+  function checkSel(keep) {
+    var sel = getSelection(), text = sel.toString().trim(), c = D.current();
+    if (!text || !sel.rangeCount || !c.el.contains(sel.anchorNode)) { if (!keep) { pop.classList.remove('open'); pending = null; } return; }
+    var range = sel.getRangeAt(0), box = range.getBoundingClientRect(), node = range.commonAncestorContainer;
+    pending = { quote: text.length > 200 ? text.slice(0, 200) + '…' : text, node: node.nodeType === 1 ? node : node.parentElement };
+    pop.style.left = Math.max(8, Math.min(box.left, innerWidth - 330)) + 'px';
+    pop.style.top = Math.min(box.bottom + 8, innerHeight - 48) + 'px';
+    pop.classList.add('open');
+  }
   document.addEventListener('mouseup', function (e) {
     if (!isOpen || picking || pop.contains(e.target) || panel.contains(e.target)) return;
-    setTimeout(function () {
-      var sel = getSelection(), text = sel.toString().trim(), c = D.current();
-      if (!text || !sel.rangeCount || !c.el.contains(sel.anchorNode)) { pop.classList.remove('open'); pending = null; return; }
-      var range = sel.getRangeAt(0), box = range.getBoundingClientRect(), node = range.commonAncestorContainer;
-      pending = { quote: text.length > 200 ? text.slice(0, 200) + '…' : text, node: node.nodeType === 1 ? node : node.parentElement };
-      pop.style.left = Math.max(8, Math.min(box.left, innerWidth - 330)) + 'px';
-      pop.style.top = Math.min(box.bottom + 8, innerHeight - 48) + 'px';
-      pop.classList.add('open');
-    }, 0);
+    setTimeout(function () { checkSel(false); }, 0);
+  });
+  // 触屏上长按选字不触发 mouseup，改听选区变化，选完停一下再弹按钮
+  var selTimer;
+  if (matchMedia('(hover:none)').matches) document.addEventListener('selectionchange', function () {
+    if (!isOpen || picking) return;
+    clearTimeout(selTimer);
+    selTimer = setTimeout(function () { checkSel(true); }, 300);
   });
 
   /* ---------- 新旧版对比 ---------- */

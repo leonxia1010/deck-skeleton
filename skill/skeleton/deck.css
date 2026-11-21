@@ -27,8 +27,11 @@
   --chart-name-width:18%;   /* 横条左边类别名占多宽 */
 }
 
-html,body{margin:0;height:100%;overflow:hidden;background:var(--letterbox)}
-#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
+/* 连点不触发双击放大，双指缩放照常 */
+html,body{margin:0;height:100%;overflow:hidden;background:var(--letterbox);touch-action:manipulation}
+/* 画布用 fixed，不算进网页的内容宽度。用 absolute 时，手机浏览器看到 1920 宽的内容会把视口撑大，
+   放映脚本量到的窗口跟着变大，页面缩不下来，跑到屏幕外面 */
+#stage{position:fixed;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
 
 .slide{position:absolute;left:0;top:0;width:1920px;height:1080px;box-sizing:border-box;overflow:hidden;display:none;
   background:#fff;color:#1a1a1a;font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;font-size:28px;line-height:1.5}
@@ -126,19 +129,25 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--letterbox)}
 :root:fullscreen #fs{background:rgba(255,255,255,.3)}
 #bar #n{padding:0 8px;font-variant-numeric:tabular-nums;white-space:nowrap}
 #bar .tch{display:none;font-size:20px}
-@media (hover:none){#bar{background:rgba(20,20,20,.8)}#bar .tch{display:block}}
+/* 触屏：显示上一页、下一页，按钮加大到手指好点 */
+@media (hover:none){#bar{background:rgba(20,20,20,.8)}#bar .tch{display:block}#bar button{min-width:36px;height:36px;line-height:36px}}
 /* 手机这么窄的屏上，按钮收紧一点，尽量一行放下 */
 @media (max-width:480px){#bar button{padding:0 5px}#bar #n{padding:0 4px}}
+/* 手机（竖屏窄、横屏矮）：工具条要一行放下。点屏幕两侧就能翻页，不放 ‹ ›；没有键盘，不放快捷键说明；
+   页码后面不写语言（语言按钮上有）；按钮收紧 */
+@media (hover:none) and (max-width:640px),(hover:none) and (max-height:500px){#bar .tch,#bar #kb,#n .nl{display:none}#bar button{padding:0 5px}}
 body.bare #bar{display:none}
 
 /* 总览 */
 #ov{position:fixed;left:0;top:0;right:0;bottom:0;display:none;overflow:auto;background:#161616;z-index:30;padding:20px 28px 40px;box-sizing:border-box}
 #ov.open{display:flex;flex-wrap:wrap;align-content:flex-start;gap:18px}
 #ov .hint{flex:0 0 100%;margin:0;color:#999;font:13px/1.4 -apple-system,"PingFang SC",sans-serif}
-#ov .thumb{position:relative;width:384px;height:216px;overflow:hidden;cursor:pointer;border-radius:4px;outline:2px solid transparent}
+/* 缩略图的宽度 --tw 和缩放 --ts 由放映脚本按屏宽算，手机上一行至少放两张 */
+#ov .thumb{position:relative;width:var(--tw,384px);height:calc(var(--tw,384px)*9/16);overflow:hidden;cursor:pointer;border-radius:4px;outline:2px solid transparent}
 #ov .thumb.cur{outline-color:#4c9aff}
-#ov .thumb .slide{display:block;transform:scale(.2);transform-origin:0 0;pointer-events:none}
+#ov .thumb .slide{display:block;transform:scale(var(--ts,.2));transform-origin:0 0;pointer-events:none}
 #ov .thumb b{position:absolute;left:6px;bottom:6px;padding:2px 7px;border-radius:4px;background:rgba(0,0,0,.6);color:#fff;font:12px/1.4 -apple-system,sans-serif}
+@media (max-width:480px){#ov{padding:14px 12px 40px}#ov.open{gap:10px}}
 
 /* 快捷键说明和提示条 */
 #kbp{position:fixed;left:50%;transform:translateX(-50%);bottom:52px;display:none;min-width:250px;padding:14px 16px;border-radius:10px;background:rgba(20,20,20,.92);color:#fff;
@@ -148,7 +157,7 @@ body.bare #bar{display:none}
 #kbp p{display:flex;gap:12px;margin:4px 0}
 #kbp kbd{flex:0 0 92px;font:inherit;color:#bbb}
 #toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);display:none;padding:8px 16px;border-radius:8px;background:rgba(20,20,20,.9);color:#fff;
-  font:14px/1.4 -apple-system,"PingFang SC",sans-serif;white-space:nowrap;z-index:40}
+  font:14px/1.4 -apple-system,"PingFang SC",sans-serif;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;text-align:center;z-index:40}
 #toast.open{display:block}
 
 /*<dev>*/
