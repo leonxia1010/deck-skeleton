@@ -44,7 +44,7 @@
     });
   }
 
-  // 画布 1920×1080，按窗口等比缩放居中。开着审稿栏、备注框时，把它们占的地方让出来（右边或下边），页面不被盖住。
+  // 画布 1920×1080，按窗口等比缩放居中。开着侧栏（如审稿栏）时，把它们占的地方让出来（右边或下边），页面不被盖住。
   // 每个侧栏往 D.insets 里放一个函数，返回 [右边宽, 下边高]，几个同时开时每边取最大的。按 H 隐藏辅助按钮时不让位。
   // 窗口大小量 html 的 clientWidth/clientHeight：手机上双指放大时它不变，页面不会跟着重排
   D.insets = [];
@@ -212,7 +212,7 @@
   addEventListener('touchstart', function (e) {
     var vv = window.visualViewport;
     if (e.touches.length !== 1 || ov.classList.contains('open') || (vv && vv.scale > 1.05) || selecting() ||
-      (e.target.closest && e.target.closest('#bar,#kbp,#rv,#rv-pop,#toast,#nt'))) { tx = null; return; }
+      (e.target.closest && e.target.closest('#bar,#kbp,#rv,#rv-pop,#toast'))) { tx = null; return; }
     tx = e.touches[0].clientX;
     ty = e.touches[0].clientY;
     tt = Date.now();

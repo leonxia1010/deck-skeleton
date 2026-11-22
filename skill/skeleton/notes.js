@@ -66,6 +66,8 @@
   panel.appendChild(head);
   panel.appendChild(body);
   document.body.appendChild(panel);
+  // 在备注框里点、滑（滚动讲稿）不翻页：触摸不往上传，放映脚本收不到
+  panel.addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true });
   var isOpen = false;
 
   function render() {
