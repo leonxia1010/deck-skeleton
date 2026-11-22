@@ -44,10 +44,13 @@
     });
   }
 
-  // 画布 1920×1080，按窗口等比缩放居中。开着审稿栏时，把它占的地方让出来（右边或下边），页面不被盖住。
+  // 画布 1920×1080，按窗口等比缩放居中。开着审稿栏、备注框时，把它们占的地方让出来（右边或下边），页面不被盖住。
+  // 每个侧栏往 D.insets 里放一个函数，返回 [右边宽, 下边高]，几个同时开时每边取最大的。按 H 隐藏辅助按钮时不让位。
   // 窗口大小量 html 的 clientWidth/clientHeight：手机上双指放大时它不变，页面不会跟着重排
+  D.insets = [];
   function fit() {
-    var de = document.documentElement, side = D.insets ? D.insets() : [0, 0];
+    var de = document.documentElement, side = [0, 0];
+    if (!document.body.classList.contains('bare')) D.insets.forEach(function (f) { var s = f(); side = [Math.max(side[0], s[0]), Math.max(side[1], s[1])]; });
     var w = de.clientWidth - side[0], h = de.clientHeight - side[1], k = Math.min(w / 1920, h / 1080);
     stage.style.transform = 'scale(' + k + ')';
     stage.style.left = ((w - 1920 * k) / 2) + 'px';
@@ -150,6 +153,7 @@
   // 按 H 隐藏所有辅助按钮（投屏用），提示两秒
   function toggleBare() {
     var bare = document.body.classList.toggle('bare');
+    fit();
     toast(bare ? ui().bare : ui().unbare, 2000);
   }
 
@@ -208,7 +212,7 @@
   addEventListener('touchstart', function (e) {
     var vv = window.visualViewport;
     if (e.touches.length !== 1 || ov.classList.contains('open') || (vv && vv.scale > 1.05) || selecting() ||
-      (e.target.closest && e.target.closest('#bar,#kbp,#rv,#rv-pop,#toast'))) { tx = null; return; }
+      (e.target.closest && e.target.closest('#bar,#kbp,#rv,#rv-pop,#toast,#nt'))) { tx = null; return; }
     tx = e.touches[0].clientX;
     ty = e.touches[0].clientY;
     tt = Date.now();

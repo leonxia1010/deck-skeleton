@@ -1,0 +1,65 @@
+/* deck-skeleton 讲者备注框和讲者视图的样式。工作版和讲者版里有，交付版不带。 */
+/* 备注框的高：宽屏在下边，占三成高；手机竖屏占下半屏 */
+:root{--nt-h:clamp(150px,30vh,300px)}
+#nt{position:fixed;left:0;right:0;bottom:0;height:var(--nt-h);display:none;flex-direction:column;box-sizing:border-box;
+  background:#1c1c1e;color:#f2f2f2;font:16px/1.6 -apple-system,"PingFang SC",sans-serif;z-index:34;box-shadow:0 -8px 24px rgba(0,0,0,.25)}
+#nt.open{display:flex}
+#nt *{box-sizing:border-box}
+#nt button{all:unset;cursor:pointer;box-sizing:border-box}
+#nt .nt-head{flex:none;display:flex;align-items:center;gap:8px;padding:8px 12px 4px 16px}
+#nt .nt-head b{flex:1;font-size:13px;font-weight:600;color:#aaa}
+#nt .nt-btn{padding:2px 10px;border:1px solid #555;border-radius:6px;font-size:12px;line-height:1.6;color:#ddd}
+#nt .nt-btn:hover{background:rgba(255,255,255,.1)}
+#nt .nt-x{width:24px;height:24px;line-height:24px;text-align:center;border-radius:5px;color:#aaa;font-size:16px}
+#nt .nt-x:hover{background:rgba(255,255,255,.14);color:#fff}
+#nt .nt-body{flex:1;min-height:0;overflow:auto;padding:0 16px 14px;-webkit-overflow-scrolling:touch}
+#nt .nt-body>*:first-child{margin-top:0}
+#nt .nt-body p,#nt .nt-body ul,#nt .nt-body ol{margin:0 0 .6em}
+#nt .nt-body ul,#nt .nt-body ol{padding-left:1.4em}
+#nt .nt-empty{color:#888}
+/* 按 H 隐藏辅助按钮（投屏）时备注框也藏起来，讲稿不会投到大屏上 */
+body.bare #nt{display:none}
+/* 工具条、快捷键说明、提示条挪到备注框上面 */
+body.nt-open #bar{bottom:calc(var(--nt-h) + 12px)}
+body.nt-open #kbp{bottom:calc(var(--nt-h) + 52px)}
+body.nt-open #toast{bottom:calc(var(--nt-h) + 100px)}
+body.nt-open #ntb{background:rgba(255,255,255,.3)}
+/* 审稿栏也开着时（宽屏），备注框让出右边审稿栏那一条 */
+body.rv-open #nt{right:340px}
+/* 手机竖屏：和审稿栏一样从下面拉上来，占下半屏 */
+@media (max-width:640px){
+  :root{--nt-h:50%}
+  #nt{border-radius:12px 12px 0 0}
+}
+/* 手机横屏这种矮屏：放右边，和审稿栏一样宽，工具条留在底边 */
+@media (max-height:500px) and (min-width:641px){
+  #nt{left:auto;top:0;width:340px;height:auto;box-shadow:-8px 0 24px rgba(0,0,0,.25)}
+  body.nt-open #bar{bottom:12px;max-width:calc(100vw - 356px)}
+  body.nt-open #kbp{bottom:52px}
+  body.nt-open #toast{bottom:100px;max-width:calc(100vw - 372px)}
+  body.nt-open #bar,body.nt-open #kbp,body.nt-open #toast{left:calc((100% - 340px)/2)}
+}
+/* 手机上不放讲者视图按钮：要开第二个窗口，在电脑上用 */
+@media (max-width:640px),(max-height:500px){#nt .nt-btn{display:none}}
+@media (hover:none){#nt .nt-x{width:32px;height:32px;line-height:32px}}
+
+/* 讲者视图（按 P 开的第二个窗口）：左边当前页，右边下一页和讲稿，下边页码和计时 */
+body.pv #bar,body.pv #nt,body.pv #rv,body.pv #rv-pop,body.pv #rv-badge,body.pv #guides,body.pv #kbp{display:none !important}
+#pv{font:15px/1.5 -apple-system,"PingFang SC",sans-serif;color:#eee}
+#pv *{box-sizing:border-box}
+#pv button{all:unset;cursor:pointer;box-sizing:border-box;padding:7px 14px;border:1px solid #444;border-radius:8px;font-size:14px;line-height:1.2;white-space:nowrap}
+#pv button:hover{background:rgba(255,255,255,.1)}
+#pv .pv-side{position:fixed;right:0;top:0;bottom:64px;width:clamp(300px,36vw,640px);display:flex;flex-direction:column;gap:8px;padding:16px 20px;background:#141414;z-index:20}
+#pv .pv-label{margin:4px 0 0;color:#888;font-size:13px}
+#pv .pv-next{position:relative;flex:none;overflow:hidden;border-radius:4px;background:#000;cursor:pointer}
+#pv .pv-next .slide{display:block;transform-origin:0 0;pointer-events:none}
+#pv .pv-end{position:absolute;left:0;top:0;right:0;bottom:0;margin:0;display:flex;align-items:center;justify-content:center;color:#888}
+#pv .pv-notes{flex:1;min-height:0;overflow:auto;font-size:22px;line-height:1.6}
+#pv .pv-notes p,#pv .pv-notes ul,#pv .pv-notes ol{margin:0 0 .6em}
+#pv .pv-notes ul,#pv .pv-notes ol{padding-left:1.3em}
+#pv .pv-notes .nt-empty{color:#777}
+#pv .pv-foot{position:fixed;left:0;right:0;bottom:0;height:64px;display:flex;align-items:center;gap:12px;padding:0 20px;background:#0c0c0c;z-index:20}
+#pv .pv-n{min-width:72px;text-align:center;font-size:18px;font-variant-numeric:tabular-nums}
+#pv .pv-time{margin-left:16px;font-size:30px;font-weight:600;font-variant-numeric:tabular-nums}
+#pv.pv-paused .pv-time{color:#d98a00}
+#pv .pv-clock{margin-left:auto;color:#aaa;font-size:20px;font-variant-numeric:tabular-nums}

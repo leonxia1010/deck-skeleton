@@ -1,6 +1,6 @@
 ---
 name: deck-skeleton
-description: HTML 演示稿（网页当 PPT 放）的骨架：一条命令新建稿子，一页一个文件拼成断网可放的单文件，自带翻页、触屏、全屏、中英切换、总览、能拖的出血线和母版、标题三种对齐、按数字画图表、审稿栏和新旧版对比，以及一套以后能转 PPT 的页面写法约定。新建 HTML 演示稿、html ppt、网页幻灯片、提案页、比稿稿子，或在用本骨架建的稿子（目录里有 skeleton/VERSION）里写页面、拼装、收审稿意见、升级骨架时使用。不管故事线、文案和视觉风格。
+description: HTML 演示稿（网页当 PPT 放）的骨架：一条命令新建稿子，一页一个文件拼成断网可放的单文件，自带翻页、触屏、全屏、中英切换、总览、能拖的出血线和母版、标题三种对齐、按数字画图表、审稿栏和新旧版对比、讲者备注和讲者视图，以及一套以后能转 PPT 的页面写法约定。新建 HTML 演示稿、html ppt、网页幻灯片、提案页、比稿稿子，或在用本骨架建的稿子（目录里有 skeleton/VERSION）里写页面、拼装、收审稿意见、升级骨架时使用。不管故事线、文案和视觉风格。
 ---
 
 # deck-skeleton
@@ -16,8 +16,11 @@ python3 -I ${CLAUDE_SKILL_DIR}/scripts/new_deck.py <稿子目录> --title "标�
 # 拼工作版 index.html（在稿子目录里跑；带出血线和审稿栏）
 python3 -I skeleton/build.py
 
-# 拼交付版（不带出血线、审稿栏、旧版对比），文件名取 deck.json 的 output，没填就用目录名
+# 拼交付版（不带出血线、审稿栏、旧版对比、讲者备注），文件名取 deck.json 的 output，没填就用目录名
 python3 -I skeleton/build.py --final
+
+# 拼讲者版：交付版加上讲者备注，给讲的人用。文件名是 output 后面加 -presenter（如 deck-presenter.html）
+python3 -I skeleton/build.py --presenter
 
 # 把稿子的骨架换成本技能当前的版本（只换 skeleton/）
 python3 -I ${CLAUDE_SKILL_DIR}/scripts/new_deck.py --upgrade <稿子目录>
@@ -39,6 +42,8 @@ python3 -I ${CLAUDE_SKILL_DIR}/scripts/new_deck.py --upgrade <稿子目录>
 - 放映快捷键在页面上按 `?` 看。
 - 每页都有的东西（每页一行字、留存稿的 logo 落款）写进 `master.html`，不要在每页重复写，也不要用伪元素。写法见页面写法约定的「母版」一节。
 - logo 默认只放封面左上和结束页，内页不放；比稿不放客户 logo，客户名写成字。按场景怎么放，见页面写法约定的「logo」一节。
+- **讲者备注**写在每种语言的 `<section>` 里，用 `<aside class="notes">`，写法见页面写法约定的「讲者备注」一节。放映时按 `N` 看这页的讲稿，按 `P` 开讲者视图（第二个窗口：讲稿、下一页、计时，两个窗口一起翻页）。
+- **写了讲稿的稿子，工作版 `index.html` 和讲者版只给自己人**：两个文件的源码里都有讲稿，按 `N` 就能看到。`serve.py --lan` 开的地址也是工作版。发给客户的只用 `--final` 拼的交付版，交付版一个讲稿的字都不带。
 - 用户想自己调母版：起 `skeleton/serve.py`，让他按 `M` 进母版视图拖。位置写进 `deck.json` 的 `master`，以它为准。
 - 用户想自己调出血线：起 `skeleton/serve.py`，让他按 `G` 后直接拖线。位置写进 `deck.json` 的 `grid`，以它为准，这之后不要再在 `theme.css` 里改同名变量。
 
@@ -51,7 +56,7 @@ python3 -I ${CLAUDE_SKILL_DIR}/scripts/new_deck.py --upgrade <稿子目录>
 5. 重拼。用户开着的页面会自己刷新，停在原来那页，处理完的标记变灰。
 
 - **新旧版对比**：把 `deck.json` 的 `compare` 填成稿子 git 里的一个标签或提交（如 `"v2"`），重拼。用户按 `Tab` 在同一页切换新旧版，在审稿栏里逐页选用哪一版，选择会写进 `review.md`。对比完把 `compare` 清空。
-- **稿子发给别人收意见**：发工作版 `index.html`。对方双击打开，按 `C` 写意见，点「复制全部意见」把文字发回来。
+- **稿子发给别人收意见**：发工作版 `index.html`。对方双击打开，按 `C` 写意见，点「复制全部意见」把文字发回来。稿子里写了讲稿时，工作版不发给客户，先问用户：要么把讲稿删掉再拼工作版，要么只发交付版、意见让客户直接说。
 - **意见按页面名字存**。调顺序不影响，改页面文件名（数字后面那段）会让那页的意见对不上。
 - 测试时不要清浏览器的存储（`localStorage.clear()` 之类）。本地网页共用一个存储，会清掉用户别的稿子里的意见。
 
