@@ -258,19 +258,24 @@
     document.body.classList.toggle('rv-open', isOpen);
     D.fit();  // 页面缩到审稿栏旁边，不被盖住
     try { sessionStorage.setItem('rv-open', isOpen ? '1' : ''); } catch (e) {}
-    if (isOpen) render();
+    if (isOpen) { render(); document.dispatchEvent(new CustomEvent('deck:panel', { detail: 'rv' })); }
     else { setPick(false); pop.classList.remove('open'); decorate(); }
   }
 
   // 审稿栏占了哪边、占多少，放映脚本按这个让位：[右边宽, 下边高]。
   // 宽屏在右边；手机竖屏在下半屏，连工具条一起让开（工具条在审稿栏上沿）
-  D.insets = function () {
+  D.insets.push(function () {
     if (!isOpen) return [0, 0];
     var r = panel.getBoundingClientRect();
+    if (!r.width) return [0, 0];  // 审稿栏被藏起来了（讲者视图里）
     if (r.left > 1) return [r.width, 0];
     var b = bar.getBoundingClientRect(), H = document.documentElement.clientHeight;
     return [0, H - Math.min(r.top, b.height ? b.top - 8 : r.top)];
-  };
+  });
+  // 手机上审稿栏和备注框占同一块地方，开一个就关另一个
+  document.addEventListener('deck:panel', function (e) {
+    if (e.detail !== 'rv' && isOpen && matchMedia('(max-width:640px),(max-height:500px)').matches) toggle();
+  });
 
   /* ---------- 点选元素 ---------- */
   function setPick(on) {

@@ -9,11 +9,13 @@
 
 用法：
   python3 -I skeleton/build.py            拼工作版 index.html（带出血线和审稿栏）
-  python3 -I skeleton/build.py --final    拼交付版（不带出血线、审稿栏、旧版对比），文件名取 deck.json 的 output
+  python3 -I skeleton/build.py --final    拼交付版（不带出血线、审稿栏、旧版对比、讲者备注），文件名取 deck.json 的 output
+  python3 -I skeleton/build.py --presenter  拼讲者版：交付版加上讲者备注（按 N 看备注，按 P 开讲者视图），文件名是 output 后面加 -presenter
 
 规则：
   - deck.json 的 langs 列了几种语言，每页文件里就要有几个 <section lang="…">；没列的语言不进成品。
   - 隐藏某页：页面文件第一行写 <!-- hidden -->。
+  - 讲者备注写在每个 <section> 里的 <aside class="notes">…</aside>。拼的时候从页面上摘下来，工作版和讲者版另外存一份给备注框用，交付版一个字都不带。
   - 带 data-chart 的空容器是图表，拼的时候按里面的数字画出来（见 charts.py）。
   - 页面里引用 assets/ 下的文件，拼的时候全部内嵌。deck.json 里列的字体按稿子用到的字截取后内嵌（要 fonttools 和 brotli）。
   - 稿子目录里有 master.html 的话，它里面的东西放进每一页（页面的 <section> 上写 data-master="none" 的除外）。
@@ -39,6 +41,7 @@ ROOT = SKEL.parent
 DEV_BLOCK = re.compile(r"/\*<dev>\*/.*?/\*</dev>\*/|<!--<dev>-->.*?<!--</dev>-->", re.S)
 GRID_KEYS = ("bleed-x", "title-top", "title-bottom", "title2-bottom", "body-top", "body-bottom", "foot-top", "foot-bottom")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]+")
+NOTES = re.compile(r"""<aside\b[^>]*\bclass=["'][^"']*\bnotes\b[^"']*["'][^>]*>(.*?)</aside>\s*""", re.S)
 
 
 def skeleton_file(name, final):
@@ -71,13 +74,18 @@ def page_files(ref=None):
 
 
 def parse(file_name, text, langs):
-    """一个页面文件 → (页面名字, 是否隐藏, {语言: <section>…</section>})。没写 lang 的 section 算第一种语言。"""
+    """一个页面文件 → (页面名字, 是否隐藏, {语言: <section>…</section>}, {语言: 讲者备注})。没写 lang 的 section 算第一种语言。
+    讲者备注在这里就从 section 里摘掉，后面拼页面、和旧版比、查漏翻都看不到它。"""
     name = re.sub(r"^\d+[-_]", "", Path(file_name).stem)
-    secs = {}
+    secs, notes = {}, {}
     for s in re.findall(r"<section\b.*?</section>", text, re.S):
         m = re.search(r'\blang="([^"]+)"', s[: s.index(">")])
-        secs[m.group(1) if m else langs[0]] = s
-    return name, text.lstrip().startswith("<!-- hidden -->"), secs
+        l = m.group(1) if m else langs[0]
+        found = [n.strip() for n in NOTES.findall(s)]
+        secs[l] = NOTES.sub("", s)
+        if any(found):
+            notes[l] = "\n".join(n for n in found if n)
+    return name, text.lstrip().startswith("<!-- hidden -->"), secs, notes
 
 
 def dress(section, name, lang, langs, where, old=False, master=""):
@@ -100,7 +108,7 @@ def load_master(langs):
     path = ROOT / "master.html"
     if not path.exists():
         return {}
-    _, _, secs = parse("master.html", path.read_text(encoding="utf-8"), langs)
+    _, _, secs, _ = parse("master.html", path.read_text(encoding="utf-8"), langs)
     out = {}
     for l in langs:
         if l not in secs:
@@ -127,17 +135,20 @@ def master_views(master):
 
 
 def load_pages(langs, page_number, master):
-    """返回 ({语言: [section…]}, 显示的页面名字, 隐藏的页面名字, {(页面名字, 语言): 没加工的 section})。"""
+    """返回 ({语言: [section…]}, 显示的页面名字, 隐藏的页面名字, {(页面名字, 语言): 没加工的 section}, {页面名字: {语言: 讲者备注}})。"""
     by_lang = {l: [] for l in langs}
-    shown, hidden, raw = [], [], {}
+    shown, hidden, raw, notes = [], [], {}, {}
     for file_name, text in page_files():
-        name, is_hidden, secs = parse(file_name, text, langs)
+        name, is_hidden, secs, page_notes = parse(file_name, text, langs)
         if is_hidden:
             hidden.append(name)
             continue
         if name in shown:
             sys.exit(f"页面名字重复：{name}（文件名去掉开头的数字后要各不相同）")
         shown.append(name)
+        page_notes = {l: n for l, n in page_notes.items() if l in langs}
+        if page_notes:
+            notes[name] = page_notes
         for l in langs:
             if l not in secs:
                 sys.exit(f'{file_name} 缺 lang="{l}" 的 <section>')
@@ -148,14 +159,14 @@ def load_pages(langs, page_number, master):
             by_lang[l].append(sec)
     if not shown:
         sys.exit("pages/ 里没有可显示的页面")
-    return by_lang, shown, hidden, raw
+    return by_lang, shown, hidden, raw, notes
 
 
 def old_pages(ref, langs, raw, master):
     """从稿子 git 的 ref 版本里取出和现在不一样的页面，按页面名字对上。返回 ([section…], 有旧版的页面名字)。"""
     out, names = [], []
     for file_name, text in page_files(ref):
-        name, _, secs = parse(file_name, text, langs)
+        name, _, secs, _ = parse(file_name, text, langs)
         for l in langs:
             if l in secs and (name, l) in raw and secs[l].strip() != raw[(name, l)].strip():
                 out.append(dress(secs[l], name, l, langs, f"{ref} 版的 {file_name}", old=True, master=master.get(l, "")))
@@ -217,19 +228,24 @@ def inline_assets(text, ref=None):
 
 
 def main():
-    final = "--final" in sys.argv[1:]
+    presenter = "--presenter" in sys.argv[1:]
+    final = "--final" in sys.argv[1:] or presenter  # 讲者版和交付版一样不带做稿用的东西，只多讲者备注
+    work = not final
     cfg = json.loads((ROOT / "deck.json").read_text(encoding="utf-8"))
     langs = cfg["langs"]
     title = cfg["title"]
     titles = title if isinstance(title, dict) else {l: title for l in langs}
     master = load_master(langs)
-    by_lang, shown, hidden, raw = load_pages(langs, cfg.get("pageNumber", False), master)
+    by_lang, shown, hidden, raw, notes = load_pages(langs, cfg.get("pageNumber", False), master)
     ref = None if final else (cfg.get("compare") or None)
     old, old_names = old_pages(ref, langs, raw, master) if ref else ([], [])
     views = [] if final else master_views(master)
+    with_notes = work or presenter  # 交付版不带讲者备注：不带备注框的代码，备注的字也不进源码
 
     favicon = f'<link rel="icon" href="{cfg["favicon"]}">\n' if cfg.get("favicon") else ""
     config = {"id": ROOT.name, "langs": langs, "titles": titles, "pages": shown, "compare": ref, "old": old_names}
+    if with_notes:
+        config["notes"] = notes
     out = skeleton_file("shell.html", final)
     for key, value in [
         ("{{LANG}}", langs[0]),
@@ -237,19 +253,31 @@ def main():
         ("{{TITLE}}", html_lib.escape(titles[langs[0]])),
         ("{{STYLE}}", skeleton_file("deck.css", final)),
         ("{{REVIEW_STYLE}}", "" if final else skeleton_file("review.css", final) + "\n" + skeleton_file("grid.css", final) + "\n" + skeleton_file("master.css", final)),
+        ("{{NOTES_STYLE}}", skeleton_file("notes.css", final) if with_notes else ""),
         ("{{THEME}}", (ROOT / "theme.css").read_text(encoding="utf-8").rstrip("\n") + grid_css(cfg) + master_css(cfg)),
         ("{{CONFIG}}", json.dumps(config, ensure_ascii=False).replace("</", "<\\/")),
         ("{{SCRIPT}}", skeleton_file("deck.js", final)),
         ("{{REVIEW_SCRIPT}}", "" if final else skeleton_file("review.js", final) + "\n" + skeleton_file("grid.js", final) + "\n" + skeleton_file("master.js", final)),
+        ("{{NOTES_SCRIPT}}", skeleton_file("notes.js", final) if with_notes else ""),
         ("{{PAGES}}", "\n".join([s for l in langs for s in by_lang[l]] + old + views)),
     ]:
         out = out.replace(key, value)
     out = out.replace("{{FONTS}}", font_faces(out, cfg["fonts"]) if cfg.get("fonts") else "")
     out = inline_assets(out, ref)
+    if not with_notes and re.search(r"<aside\b[^>]*\bnotes\b|deck-notes|id=\"nt\"", out):
+        sys.exit(f"交付版里还留着讲者备注的东西，没写 {cfg.get('output') or ROOT.name + '.html'}。备注块要写成 <aside class=\"notes\">…</aside>，放在 <section> 里面")
 
-    name = (cfg.get("output") or ROOT.name + ".html") if final else "index.html"
+    if presenter:
+        base = cfg.get("output") or ROOT.name + ".html"
+        name = (base[:-5] if base.endswith(".html") else base) + "-presenter.html"
+    else:
+        name = (cfg.get("output") or ROOT.name + ".html") if final else "index.html"
     (ROOT / name).write_text(out, encoding="utf-8")
     print(f"已拼好 {name}：{len(shown)} 页 × {len(langs)} 种语言，{len(out.encode()) // 1024} KB，骨架 {(SKEL / 'VERSION').read_text().strip()}")
+    if with_notes:
+        print(f"讲者备注：{len(notes)} 页有" + ("，没写的：" + "  ".join(n for n in shown if n not in notes) if len(notes) < len(shown) else ""))
+        if notes:
+            print(f"注意，{name} 里带着讲稿，按 N 就能看到，只给自己人。发给客户的用 --final 拼的交付版")
     print("页号：" + "  ".join(f"{k}={n}" for k, n in enumerate(shown, 1)))
     if hidden:
         print("隐藏：" + "  ".join(hidden))
@@ -269,6 +297,11 @@ def main():
                 left = CJK.findall(body)
                 if left:
                     print(f"注意，英文第 {k} 页（{shown[k - 1]}）还有中文：{' '.join(left)}")
+            if with_notes:
+                for k, name in enumerate(shown, 1):
+                    left = CJK.findall(re.sub(r"<[^>]+>", " ", notes.get(name, {}).get(l, "")))
+                    if left:
+                        print(f"注意，英文第 {k} 页（{name}）的讲者备注里有中文：{' '.join(left)}")
 
 
 if __name__ == "__main__":

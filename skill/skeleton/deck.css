@@ -36,6 +36,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--letterbox);touch
 .slide{position:absolute;left:0;top:0;width:1920px;height:1080px;box-sizing:border-box;overflow:hidden;display:none;
   background:#fff;color:#1a1a1a;font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;font-size:28px;line-height:1.5}
 .slide.on{display:block}
+/* 讲者备注拼装时就从页面上摘掉了。这条只是保险：万一没摘掉，也不显示在画面上 */
+.slide aside.notes{display:none !important}
 .slide *{box-sizing:border-box}
 
 /* 带位：标题、内容区、页脚。封面和章节页可以不用 .body 自由排，但文字和图仍不越左右出血线。 */
