@@ -25,6 +25,9 @@ python3 -I skeleton/build.py --presenter
 # 转成可编辑的 PPTX：一种语言一个文件，放在稿子目录。只出一种加 --lang en，换位置加 -o
 python3 -I skeleton/topptx.py
 
+# 转讲者版 PPTX：讲稿放进每页的备注栏，文件名加 -presenter。只给自己人
+python3 -I skeleton/topptx.py --presenter
+
 # 把稿子的骨架换成本技能当前的版本（只换 skeleton/）
 python3 -I ${CLAUDE_SKILL_DIR}/scripts/new_deck.py --upgrade <稿子目录>
 ```
@@ -68,8 +71,9 @@ python3 -I ${CLAUDE_SKILL_DIR}/scripts/new_deck.py --upgrade <稿子目录>
 1. 转之前先拼一次，把拼装的「注意」处理完。
 2. 有客户或公司的 PPT 底版时，在 `deck.json` 的 `pptx` 里写底版、每页用哪个版式、参考线，写法见页面写法约定的「转 PPTX」。写了底版，母版里的 logo 这类东西交给底版的版式，不画到页上。
 3. 跑 `python3 -I skeleton/topptx.py`。要本机有 Chrome 和 pptx-forge（`--forge` 指它的目录，或设环境变量 `PPTX_FORGE`）。找不到时如实告诉用户缺哪样。
-4. 看命令打印的「注意」：哪些变成了图片、哪些和网页不完全一样。要能改的，按提示换写法再转。校验没过的不交。
-5. 交之前在 PowerPoint 里打开看一眼。LibreOffice 没有微软雅黑这类字体，折行和网页对不上，不能拿它判断对不对。
+4. 看命令打印的「注意」：哪些变成了图片、哪些和网页不完全一样、哪段字被形状盖住了。要能改的，按提示换写法再转。校验没过的不交。
+5. 讲的人要在 PowerPoint 里看讲稿时，另转一份 `--presenter`。讲者版带讲稿，只给自己人；给客户的是不加 `--presenter` 的那份。
+6. 交之前在 PowerPoint 里打开看一眼。LibreOffice 没有微软雅黑这类字体，折行和网页对不上，不能拿它判断对不对。
 
 ## 这一版没有的
 
