@@ -561,7 +561,7 @@
     op *= num(cs.opacity);
     if (op <= 0.004) return;
     var hidden = cs.visibility !== 'visible';
-    var r = rect(el), it;
+    var r = rect(el), it, extra;
     if (!hidden) {
       if (ppt === 'raster') { if ((it = rasterItem(el, '', 'all'))) out.push(it); return; }
       var why = needsRaster(el, cs);
@@ -579,18 +579,69 @@
     var isList = (tag === 'ul' || tag === 'ol') && listLike(el);
     var ps = isList ? [] : parts(el, /flex|grid/.test(cs.display));
     var onlyText = !isList && ps.length === 1 && !!ps[0].text;
-    var shape = hidden || r.w <= 0 || r.h <= 0 ? null : ownBox(el, cs, op, r, target, onlyText);
+    // 只有一个子块，子块里只有字（一段字或一个列表）：也能放进这个元素的形状
+    var block = !isList && !hidden && ps.length === 1 && ps[0].el ? textBlock(ps[0].el, op) : null;
+    var shape = hidden || r.w <= 0 || r.h <= 0 ? null : ownBox(el, cs, op, r, target, onlyText || !!block);
     if (isList) {
       var lb = hidden ? null : listBlock(el, cs, op);
       if (lb) { target.push(textItem(lb)); lb.images.forEach(function (img) { walk(img, op, target); }); }
-    } else if (onlyText && shape && !hidden) {
+    } else if ((onlyText || block) && shape && !hidden) {
       // 只含文字的色块：字放进这个形状
-      var extra = [];
-      var t = measureText(el, ps[0].text, op, extra);
-      if (t) shape.text = textInShape(t, cs, r);
-      extra.forEach(function (img) { walk(img, op, target); });
+      var t = onlyText ? measureText(el, ps[0].text, op, extra = []) : block();
+      if (t && onlyText) t.images = extra;
+      if (t) shape.text = textInShape(t, contentBox(cs, r), shape.box);
+      (t && t.images || []).forEach(function (img) { walk(img, op, target); });
+    } else if (!shape && !hidden && plated(el, cs, op, r, ps, target)) {
+      // 底形状加一段字，已经放好
     } else emitParts(el, op, ps, target, hidden);
     if (group && group.items.length) out.push(ppt === 'arrow' ? arrowOf(group, el) : group);
+  }
+
+  // 一个子块是不是「只有字」：自己不画东西（没底色、边框、阴影、背景图、伪元素），不是图、表、图表，没标 data-ppt，
+  // 里面只有一段行内的字，或者是一个列表。是的话返回量它的函数，量出来是 { region, paras, nowrap, images }
+  function textBlock(c, op) {
+    var tag = c.tagName.toLowerCase(), ccs = getComputedStyle(c);
+    if (REPLACED[tag] || tag === 'table' || c.hasAttribute('data-chart') || c.getAttribute('data-ppt') || ccs.visibility !== 'visible' ||
+        needsRaster(c, ccs) || hasPseudo(c) || ccs.backgroundImage !== 'none' || color(ccs.backgroundColor) || ccs.boxShadow !== 'none' ||
+        borders(c, ccs, op).some(Boolean)) return null;
+    var cop = op * num(ccs.opacity);
+    if ((tag === 'ul' || tag === 'ol') && listLike(c)) return function () { return listBlock(c, ccs, cop); };
+    var ps = parts(c, /flex|grid/.test(ccs.display));
+    if (ps.length !== 1 || !ps[0].text) return null;
+    return function () {
+      var images = [], t = measureText(c, ps[0].text, cop, images);
+      if (t) t.images = images;
+      return t;
+    };
+  }
+  // 元素里放字的地方（去掉边框和内边距），页面坐标
+  function contentBox(cs, r) {
+    return {
+      x: r.x + num(cs.borderLeftWidth) + num(cs.paddingLeft), y: r.y + num(cs.borderTopWidth) + num(cs.paddingTop),
+      r: r.x + r.w - num(cs.borderRightWidth) - num(cs.paddingRight), b: r.y + r.h - num(cs.borderBottomWidth) - num(cs.paddingBottom)
+    };
+  }
+  // 「底」加一段字：元素自己不画东西，第一个子元素是没有字的底（.plate 这类框，或 svg 画的折角箭头），盖满这个元素、画在字下面；
+  // 第二个子元素只有字。PPT 里字放进底的形状，跟在 PowerPoint 里往形状里打字一样。认不出时返回 false，照常一个一个画
+  function plated(el, cs, op, r, ps, out) {
+    if (ps.length !== 2 || !ps[0].el || !ps[1].el) return false;
+    var base = ps[0].el, tb = textBlock(ps[1].el, op);
+    if (!tb || hasText([].slice.call(base.childNodes)) || (base.firstElementChild && base.tagName.toLowerCase() !== 'svg')) return false;
+    var tmp = [];
+    walk(base, op, tmp);
+    var s = tmp[0], g = s && s.geom;
+    if (tmp.length === 1 && s.type === 'rect' && !s.text && !(g && (g.rot || g.flip)) &&
+        Math.abs(s.box.x - r.x) <= 1.5 && Math.abs(s.box.y - r.y) <= 1.5 && Math.abs(s.box.w - r.w) <= 3 && Math.abs(s.box.h - r.h) <= 3) {
+      var t = tb();
+      if (t) s.text = textInShape(t, contentBox(cs, r), s.box);
+      out.push(s);
+      (t && t.images || []).forEach(function (img) { walk(img, op, out); });
+      return true;
+    }
+    // 不是：底照它量出来的放，字照常
+    tmp.forEach(function (x) { out.push(x); });
+    walk(ps[1].el, op, out);
+    return true;
   }
 
   // data-ppt="arrow"：一条线，一头或两头各有一个三角（箭头头）。PPT 里是一条带箭头的线，箭头头是线的端点样式，不是单独的形状
@@ -640,11 +691,8 @@
     return { type: 'text', box: t.region, paras: t.paras, wrap: !t.nowrap && t.paras.some(function (p) { return p.wraps > 0; }) };
   }
   // 带字的形状：字在形状里怎么摆
-  function textInShape(t, cs, r) {
-    var c = {
-      x: r.x + num(cs.borderLeftWidth) + num(cs.paddingLeft), y: r.y + num(cs.borderTopWidth) + num(cs.paddingTop),
-      r: r.x + r.w - num(cs.borderRightWidth) - num(cs.paddingRight), b: r.y + r.h - num(cs.borderBottomWidth) - num(cs.paddingBottom)
-    };
+  // c 是放字的地方，r 是 PPT 里这个形状的框（带边框的已经往里收了半个边框宽）。内边距从形状的框量起
+  function textInShape(t, c, r) {
     var g = t.region, ins = { l: c.x - r.x, r: r.x + r.w - c.r, t: c.y - r.y, b: r.y + r.h - c.b };
     var dl = g.x - c.x, dr = c.r - (g.x + g.w), dt = g.y - c.y, db = c.b - (g.y + g.h);
     var al = null;
@@ -665,6 +713,7 @@
     else if (db <= 0.5 && dt > 0.5) anchor = 'bottom';
     else ins.t += Math.max(0, dt);
     if (al) t.paras.forEach(function (p) { p.align = al; });
+    Object.keys(ins).forEach(function (k) { ins[k] = Math.max(0, ins[k]); });
     return { paras: t.paras, inset: ins, anchor: anchor, wrap: !t.nowrap && t.paras.some(function (p) { return p.wraps > 0; }) };
   }
 
