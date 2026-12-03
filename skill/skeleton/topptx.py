@@ -40,6 +40,7 @@ import build  # noqa: E402
 
 ROOT = SKEL.parent
 PT = 0.5  # 1 像素 = 0.5 磅：1920 像素宽的页面是 960 磅（13.333 英寸）
+FONT = "lt+ea+cs:"  # 字体写在拉丁、东亚、复杂文种三处
 LANG = {"zh-Hans": "zh-CN", "zh": "zh-CN", "zh-Hant": "zh-TW", "en": "en-US", "ja": "ja-JP", "ko": "ko-KR",
         "fr": "fr-FR", "de": "de-DE", "es": "es-ES"}
 CHROMES = [
@@ -203,7 +204,7 @@ def paint(c, keep_alpha=True):
 def st(run):
     parts = []
     if run.get("font"):
-        parts.append("lt+ea:" + run["font"])
+        parts.append(FONT + run["font"])
     parts.append(f"{pt(run['size']):g}pt")
     if run.get("color"):
         parts.append(paint(run["color"]))
@@ -258,7 +259,7 @@ class Writer:
             first = next((r for r in p["runs"] if not r.get("br")), {})
             marker = []
             if b.get("font") and b["font"] != first.get("font"):
-                marker.append("lt+ea:" + b["font"])
+                marker.append(FONT + b["font"])
             if b.get("color"):
                 marker.append(paint(b["color"]))
             if b.get("size") and abs(b["size"] - first.get("size", b["size"])) > 0.01:
@@ -407,7 +408,7 @@ class Writer:
         pre, suf = spec.get("prefix", ""), spec.get("suffix", "")
         fmt = (f'"{pre}"' if pre else "") + "General" + (f'"{suf}"' if suf else "")
         high = spec.get("highlight") or []
-        font = f"lt+ea:{it['font']}, " if it.get("font") else ""
+        font = f"{FONT}{it['font']}, " if it.get("font") else ""
         value_st = f"{font}{pt(it['valueSize']):g}pt, bold, #{it['color']}"
         label_st = f"{font}{pt(it['labelSize']):g}pt, #{it['color']}"
         colors = ["#" + (c or "888888") for c in it["colors"]]
