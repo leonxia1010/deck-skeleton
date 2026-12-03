@@ -8,6 +8,7 @@
   python3 -I skeleton/topptx.py --lang en       只出一种语言
   python3 -I skeleton/topptx.py -o 某处/x.pptx   换输出位置（只出一种语言时）
   python3 -I skeleton/topptx.py --keep          留下中间文件（.forge 和截的图），打印在哪
+  python3 -I skeleton/topptx.py --presenter     讲者版：讲稿放进每页的备注，文件名加 -presenter。只给自己人，发客户用不加它转的
 
 要的东西：
   - Google Chrome（或 Chromium、Edge）。不在默认位置时用环境变量 CHROME 指过去。
@@ -22,9 +23,11 @@ deck.json 的 pptx（都可以不写）：
 """
 import argparse
 import base64
+import html as htmllib
 import json
 import math
 import os
+import re
 import select
 import shutil
 import subprocess
@@ -138,7 +141,7 @@ def find_chrome():
 
 def measure(cfg, langs, work, template):
     """拼一份交付版（图片不内嵌），在 Chrome 里量每种语言的每一页。截好要变成图片的元素。返回 {语言: 量出来的}。"""
-    html, _ = build.assemble(cfg, final=True, inline=False)
+    html, info = build.assemble(cfg, final=True, inline=False)
     base = ROOT.as_uri() + "/"
     html = html.replace("<head>", f'<head><base href="{base}">', 1)
     page = work / "measure.html"
@@ -172,6 +175,7 @@ def measure(cfg, langs, work, template):
                     shots[r["id"]] = str(f)
                 chrome.call("Emulation.setDefaultBackgroundColorOverride", {}, s)
             data["shots"] = shots
+            data["notes"] = {name: n[lang] for name, n in info["notes"].items() if n.get(lang)}  # 讲稿：交付版的网页里没有，从页面文件里拿
             out[lang] = data
     finally:
         chrome.close()
@@ -452,11 +456,13 @@ class Writer:
             chart["axes"] = {"x": {"show": True, "stroke": "#" + (it.get("axis") or "1A1A1A"), "labels": {"st": label_st}}, "y": {"show": False}}
         return {"chart": chart, "chart_engine": "mso", "bbox": self.bbox(it["box"], o)}
 
-    def panel(self, page, shots, layout, template):
+    def panel(self, page, shots, layout, template, memo):
         hoisted = []
         blocks = self.blocks(page["items"], (0, 0), shots, False, hoisted)
         blocks += self.blocks(hoisted, (0, 0), shots, False, None)
         out = {"title": page["title"], "blocks": blocks}
+        if memo:
+            out["memo"] = memo
         if layout:
             out["layout"] = layout
         if not template and page.get("bg") and page["bg"]["hex"] != "FFFFFF":
@@ -464,7 +470,17 @@ class Writer:
         return out
 
 
-def forge_doc(cfg, lang, data, work, warn):
+def note_text(html):
+    """讲稿的网页写法 → 备注栏的字：p、li 这些块一块一段，<br> 是段内换行，标签去掉"""
+    s = re.sub(r"<br\s*/?>", "\x01", html, flags=re.I)
+    s = re.sub(r"</(p|li|h[1-6]|div|blockquote)\s*>", "\x00", s, flags=re.I)
+    s = htmllib.unescape(re.sub(r"<[^>]+>", "", s))
+    s = re.sub(r"\s+", " ", s)
+    paras = [" \x01 ".join(x.strip() for x in p.split("\x01")).strip() for p in s.split("\x00")]
+    return "\n".join(re.sub(r" ?\x01 ?", "\v", p) for p in paras if p.strip("\x01 "))
+
+
+def forge_doc(cfg, lang, data, work, warn, presenter=False):
     px = cfg.get("pptx") or {}
     template = px.get("template")
     doc = {"schema_version": "forge.v1", "unit": "pt", "width": 960, "height": 540, "margin": [0, 0, 0, 0],
@@ -486,7 +502,9 @@ def forge_doc(cfg, lang, data, work, warn):
     for name in layouts:
         if name not in names:
             warn(f"deck.json 的 pptx.layouts 里的页面「{name}」不在稿子里")
-    doc["panels"] = [w.panel(p, data["shots"], (layouts.get(p["name"]) or px.get("layout")) if template else None, template) for p in data["pages"]]
+    notes = data.get("notes", {}) if presenter else {}
+    doc["panels"] = [w.panel(p, data["shots"], (layouts.get(p["name"]) or px.get("layout")) if template else None, template,
+                             note_text(notes[p["name"]]) if p["name"] in notes else None) for p in data["pages"]]
     return doc
 
 
@@ -529,6 +547,7 @@ def main():
     ap.add_argument("-o", "--out", type=Path, help="输出文件（只出一种语言时）")
     ap.add_argument("--forge", help="pptx-forge 的目录或程序")
     ap.add_argument("--keep", action="store_true", help="留下中间文件（.forge 和截的图）")
+    ap.add_argument("--presenter", action="store_true", help="讲者版：每页的讲稿放进 PPT 的备注，文件名加 -presenter。只给自己人")
     a = ap.parse_args()
     cfg = json.loads((ROOT / "deck.json").read_text(encoding="utf-8"))
     langs = [a.lang] if a.lang else cfg["langs"]
@@ -545,12 +564,17 @@ def main():
         base = base[:-5] if base.endswith(".html") else base
         for lang in langs:
             notes = []
-            doc = forge_doc(cfg, lang, measured[lang], work, notes.append)
+            doc = forge_doc(cfg, lang, measured[lang], work, notes.append, a.presenter)
             forge_file = work / f"{lang}.forge"
             forge_file.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-            out = a.out or ROOT / (base + ("" if lang == cfg["langs"][0] else "-" + lang) + ".pptx")
+            out = a.out or ROOT / (base + ("" if lang == cfg["langs"][0] else "-" + lang) + ("-presenter" if a.presenter else "") + ".pptx")
             res = render(cmd, forge_file, out)
             print(f"已转好 {out}：{len(doc['panels'])} 页（{lang}）")
+            with_notes = sum(1 for p in doc["panels"] if p.get("memo"))
+            if a.presenter:
+                print(f"讲稿：{with_notes} 页放进了备注。注意，这个文件带着讲稿，只给自己人；发客户用不加 --presenter 转的那份")
+            elif measured[lang]["notes"]:
+                print("讲稿没放进这份（发客户用的）。要带讲稿的加 --presenter，出 …-presenter.pptx，只给自己人")
             for m in measured[lang]["warnings"] + notes:
                 print("注意，" + m)
             for m in res.get("warnings", []):
