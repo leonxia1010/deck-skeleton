@@ -83,11 +83,12 @@
     });
   }
   // 网页能画、PPT 画不出的效果：整块变成图片
+  var CLIP = '有裁切路径（clip-path），切出来的不是 PPT 认得的三角、菱形、五边形箭头、折角箭头';
   function needsRaster(el, cs) {
     if (transformed(cs)) return '有旋转、缩放或斜切';
     if (cs.filter !== 'none') return '有滤镜（filter）';
     if (cs.backdropFilter && cs.backdropFilter !== 'none') return '有背景滤镜（backdrop-filter）';
-    if (cs.clipPath && cs.clipPath !== 'none') return '有裁切路径（clip-path）';
+    if (cs.clipPath && cs.clipPath !== 'none') return CLIP;
     if ((cs.maskImage || cs.webkitMaskImage || 'none') !== 'none') return '有遮罩（mask）';
     if (cs.mixBlendMode !== 'normal') return '有混合模式（mix-blend-mode）';
     return '';
@@ -357,6 +358,114 @@
     if (old) st.setProperty('zoom', old, pri); else st.removeProperty('zoom');
     return ws;
   }
+
+  // ---------- 三角、菱形、五边形箭头、折角箭头：认出来画成 PPT 的预设形状 ----------
+  // 预设形状在它自己的框里的顶点（0 到 1）。d 是尖的深度占框宽的比例
+  var PRESETS = [
+    { name: 'triangle', pts: function () { return [[0.5, 0], [1, 1], [0, 1]]; } },
+    { name: 'diamond', pts: function () { return [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]; } },
+    { name: 'home_plate', depth: true, pts: function (d) { return [[0, 0], [1 - d, 0], [1, 0.5], [1 - d, 1], [0, 1]]; } },
+    { name: 'chevron', depth: true, pts: function (d) { return [[0, 0], [1 - d, 0], [1, 0.5], [1 - d, 1], [0, 1], [d, 0.5]]; } }
+  ];
+  // 页面上的一个多边形（点是页面坐标）→ { preset, rot, flip, depth, box, points }。
+  // PPT 的形状先在自己的框里水平翻转，再绕中心顺时针转 rot 度；box 是转之前的框，points 是预设顶点落在页面上的位置
+  function matchPreset(pts) {
+    var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+    var B = { x: Math.min.apply(null, xs), y: Math.min.apply(null, ys) };
+    B.w = Math.max.apply(null, xs) - B.x; B.h = Math.max.apply(null, ys) - B.y;
+    if (B.w < 1 || B.h < 1) return null;
+    var tol = 1.5;  // 像素
+    function toPage(u, v, rot, flip) {
+      if (flip) u = 1 - u;
+      var s = rot === 0 ? [u, v] : rot === 90 ? [1 - v, u] : rot === 180 ? [1 - u, 1 - v] : [v, 1 - u];
+      return [B.x + s[0] * B.w, B.y + s[1] * B.h];
+    }
+    function toLocal(p, rot, flip) {
+      var s = (p[0] - B.x) / B.w, t = (p[1] - B.y) / B.h;
+      var l = rot === 0 ? [s, t] : rot === 90 ? [t, 1 - s] : rot === 180 ? [1 - s, 1 - t] : [1 - t, s];
+      if (flip) l[0] = 1 - l[0];
+      return l;
+    }
+    // 顶点按顺序一个对一个（可以从任何一个起，顺着或倒着走）
+    function same(a, b) {
+      if (a.length !== b.length) return false;
+      var n = a.length;
+      for (var k = 0; k < n; k++) for (var dir = -1; dir <= 1; dir += 2) {
+        var ok = true;
+        for (var i = 0; i < n && ok; i++) {
+          var p = a[((k + dir * i) % n + n) % n];
+          ok = Math.abs(p[0] - b[i][0]) <= tol && Math.abs(p[1] - b[i][1]) <= tol;
+        }
+        if (ok) return true;
+      }
+      return false;
+    }
+    for (var i = 0; i < PRESETS.length; i++) {
+      var pre = PRESETS[i];
+      if (pre.pts(0.25).length !== pts.length) continue;
+      for (var rot = 0; rot < 360; rot += 90) for (var f = 0; f < 2; f++) {
+        var d = 0;
+        if (pre.depth) {
+          // 尖的深度：上边那条线的右端离框右边多远
+          var W = rot % 180 ? B.h : B.w;
+          var top = pts.map(function (p) { return toLocal(p, rot, f); }).filter(function (l) { return Math.abs(l[1]) * (rot % 180 ? B.w : B.h) <= tol; });
+          if (!top.length) continue;
+          d = 1 - Math.max.apply(null, top.map(function (l) { return l[0]; }));
+          if (d <= 0.01 || d >= 0.99) continue;
+          d = Math.round(d * W * 1000) / 1000 / W;
+        }
+        var want = pre.pts(d).map(function (l) { return toPage(l[0], l[1], rot, f); });
+        if (!same(pts, want)) continue;
+        var w = rot % 180 ? B.h : B.w, h = rot % 180 ? B.w : B.h;
+        return { preset: pre.name, rot: rot, flip: !!f, depth: pre.depth ? d : null, points: want,
+                 box: { x: B.x + B.w / 2 - w / 2, y: B.y + B.h / 2 - h / 2, w: w, h: h } };
+      }
+    }
+    return null;
+  }
+  // clip-path: polygon(…) 切出来的纯色块（没字、没边框、没阴影）→ 预设形状。认不出就返回 null，照旧截成图
+  function clipShape(el, cs, op, r) {
+    var m = /^polygon\((.*)\)$/.exec(cs.clipPath);
+    if (!m || el.firstElementChild || /\S/.test(el.textContent) || hasPseudo(el) || cs.backgroundImage !== 'none' ||
+        cs.boxShadow !== 'none' || borders(el, cs, op).some(Boolean)) return null;
+    var fill = color(cs.backgroundColor, op);
+    if (!fill) return null;
+    function len(v, size) {
+      if (/^-?[\d.]+%$/.test(v)) return parseFloat(v) / 100 * size;
+      if (/^-?[\d.]+(px)?$/.test(v)) return parseFloat(v);
+      return null;
+    }
+    var pts = [];
+    var ok = m[1].replace(/^(nonzero|evenodd)\s*,\s*/, '').split(',').every(function (pair) {
+      var v = pair.trim().split(/\s+/), x = len(v[0], r.w), y = len(v[1] || '', r.h);
+      if (v.length !== 2 || x === null || y === null) return false;
+      pts.push([r.x + x, r.y + y]);
+      return true;
+    });
+    var g = ok && matchPreset(pts);
+    return g ? { type: 'rect', box: g.box, geom: g, fill: fill, name: label(el) } : null;
+  }
+  // 只画了一个多边形的 svg（填色、描边都行）→ 预设形状。PPT 的边线和 svg 的描边一样骑在边上，不用往里收
+  function svgShape(el, op) {
+    var drawn = el.querySelectorAll('polygon,polyline,path,rect,circle,ellipse,line,text,image,use,foreignObject');
+    if (drawn.length !== 1 || drawn[0].tagName !== 'polygon') return null;
+    var poly = drawn[0], pcs = getComputedStyle(poly), ctm = poly.getScreenCTM();
+    if (!ctm || Math.abs(ctm.b) > 1e-6 || Math.abs(ctm.c) > 1e-6 || Math.abs(ctm.a - ctm.d) > 1e-6 * Math.abs(ctm.a)) return null;
+    if (/url\(/.test(pcs.fill + pcs.stroke) || (pcs.strokeDasharray && pcs.strokeDasharray !== 'none')) return null;
+    var pts = [].map.call(poly.points, function (p) {
+      var q = new DOMPoint(p.x, p.y).matrixTransform(ctm);
+      return [q.x - O.x, q.y - O.y];
+    });
+    var g = pts.length >= 3 && matchPreset(pts);
+    if (!g) return null;
+    var po = op * opa(pcs, 'opacity');
+    function opa(c, k) { var v = c.getPropertyValue(k); return v === '' ? 1 : num(v); }
+    var fill = pcs.fill === 'none' ? null : color(pcs.fill, po * opa(pcs, 'fill-opacity'));
+    var sw = num(pcs.strokeWidth) * Math.abs(ctm.a), sc = pcs.stroke === 'none' ? null : color(pcs.stroke, po * opa(pcs, 'stroke-opacity'));
+    var stroke = sc && sw > 0 ? { w: sw, color: sc, dash: null } : null;
+    if (!fill && !stroke) return null;
+    return { type: 'rect', box: g.box, geom: g, fill: fill, stroke: stroke, name: label(el) };
+  }
   function sameBorder(a, b) { return a && b && a.w === b.w && a.color.hex === b.color.hex && a.color.a === b.color.a && a.dash === b.dash; }
 
   function bgImages(el, cs) {
@@ -456,10 +565,12 @@
     if (!hidden) {
       if (ppt === 'raster') { if ((it = rasterItem(el, '', 'all'))) out.push(it); return; }
       var why = needsRaster(el, cs);
+      if (why === CLIP && (it = clipShape(el, cs, op, r))) { out.push(it); return; }
       if (why) { if ((it = rasterItem(el, why, 'all'))) out.push(it); return; }
       if (el.hasAttribute('data-chart')) { if ((it = chartItem(el, cs, r))) out.push(it); return; }
       if (tag === 'img') { pushImage(el, cs, op, r, out); return; }
       if (tag === 'table') { out.push(tableItem(el, cs, op, r)); return; }
+      if (tag === 'svg' && (it = svgShape(el, op))) { out.push(it); return; }
       if (REPLACED[tag]) { if ((it = rasterItem(el, tag + ' 转不成 PPT 里能改的东西', 'all'))) out.push(it); return; }
     } else if (REPLACED[tag] || tag === 'table' || el.hasAttribute('data-chart')) return;
 

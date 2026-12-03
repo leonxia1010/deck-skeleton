@@ -308,7 +308,19 @@ class Writer:
         return {"group": kids, "local_coord": True, "bbox": [pt(x - o[0]), pt(y - o[1]), pt(w), pt(h)]}
 
     def b_rect(self, it, o, shots, hoisted):
-        out = {"rect": [self.para(p) for p in it["text"]["paras"]] if it.get("text") else "", "bbox": self.bbox(it["box"], o)}
+        text = [self.para(p) for p in it["text"]["paras"]] if it.get("text") else ""
+        g = it.get("geom")
+        if not g:
+            out = {"rect": text}
+        elif g["preset"] in ("chevron", "home_plate"):
+            out = {g["preset"]: text, "tip_depth": round(g["depth"], 5)}
+        else:
+            out = {"preset": g["preset"], "text": text}
+        if g and g["rot"]:
+            out["rot"] = g["rot"]
+        if g and g["flip"]:
+            out["flip"] = "h"
+        out["bbox"] = self.bbox(it["box"], o)
         f, s = it.get("fill"), it.get("stroke")
         if f and f["a"] < 0.9999 and (not s or s["color"]["a"] == f["a"]):
             # 透明度用 opacity 写，pptx 里是准确的百分数（#AARRGGBB 只有 256 级）
