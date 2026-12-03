@@ -336,12 +336,26 @@
     if (!col) return null;
     return { x: x, y: y, blur: blur, color: col };
   }
-  function borders(cs, op) {
-    return ['Top', 'Right', 'Bottom', 'Left'].map(function (side) {
-      var st = cs['border' + side + 'Style'], w = num(cs['border' + side + 'Width']);
+  var SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+  function borders(el, cs, op) {
+    var ws = borderWidths(el, cs);
+    return SIDES.map(function (side, i) {
+      var st = cs['border' + side + 'Style'], w = ws[i];
       var c = color(cs['border' + side + 'Color'], op);
       return st === 'none' || st === 'hidden' || !w || !c ? null : { w: w, color: c, dash: st === 'dashed' ? 'dashed' : st === 'dotted' ? 'dotted' : null };
     });
+  }
+  // 边框宽：浏览器把 1 像素以上的边框往下取成整像素（1.5px 画成、量出来都是 1px）。
+  // 把元素临时放大 64 倍再读，读到的是样式里写的宽（精确到 1/64 像素），读完还原
+  function borderWidths(el, cs) {
+    var ws = SIDES.map(function (s) { return num(cs['border' + s + 'Width']); });
+    if (!ws.some(Boolean)) return ws;
+    var st = el.style, old = st.getPropertyValue('zoom'), pri = st.getPropertyPriority('zoom');
+    st.setProperty('zoom', '64', 'important');
+    var z = getComputedStyle(el);
+    ws = SIDES.map(function (s) { return num(z['border' + s + 'Width']); });
+    if (old) st.setProperty('zoom', old, pri); else st.removeProperty('zoom');
+    return ws;
   }
   function sameBorder(a, b) { return a && b && a.w === b.w && a.color.hex === b.color.hex && a.color.a === b.color.a && a.dash === b.dash; }
 
@@ -515,7 +529,7 @@
   // 元素自己的框画成什么。返回能装字的那个形状（没有就是 null）
   function ownBox(el, cs, op, r, out, onlyText) {
     var fill = color(cs.backgroundColor, op);
-    var bs = borders(cs, op), uniform = !!bs[0] && bs.every(function (b) { return sameBorder(b, bs[0]); });
+    var bs = borders(el, cs, op), uniform = !!bs[0] && bs.every(function (b) { return sameBorder(b, bs[0]); });
     var rad = radius(cs, r), sh = shadow(cs, op);
     var bg = bgImages(el, cs);
     if (bg === 'raster' || hasPseudo(el)) {
@@ -606,7 +620,7 @@
         var runs = collectRuns(nodes, op, [], images);
         var p = paragraph(null, c, runs);
         var fill = color(c.backgroundColor, op) || color(getComputedStyle(tr).backgroundColor, op);
-        var bs = borders(c, op);
+        var bs = borders(td, c, op);
         cells.push({
           para: p, fill: fill, borders: bs,
           pad: [num(c.paddingLeft), num(c.paddingRight), num(c.paddingTop), num(c.paddingBottom)],
