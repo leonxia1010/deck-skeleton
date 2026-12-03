@@ -575,7 +575,7 @@
     } else if (REPLACED[tag] || tag === 'table' || el.hasAttribute('data-chart')) return;
 
     var target = out, group = null;
-    if (ppt === 'group') { group = { type: 'group', items: [], name: label(el) }; target = group.items; }
+    if (ppt === 'group' || ppt === 'arrow') { group = { type: 'group', items: [], name: label(el) }; target = group.items; }
     var isList = (tag === 'ul' || tag === 'ol') && listLike(el);
     var ps = isList ? [] : parts(el, /flex|grid/.test(cs.display));
     var onlyText = !isList && ps.length === 1 && !!ps[0].text;
@@ -590,7 +590,38 @@
       if (t) shape.text = textInShape(t, cs, r);
       extra.forEach(function (img) { walk(img, op, target); });
     } else emitParts(el, op, ps, target, hidden);
-    if (group && group.items.length) out.push(group);
+    if (group && group.items.length) out.push(ppt === 'arrow' ? arrowOf(group, el) : group);
+  }
+
+  // data-ppt="arrow"：一条线，一头或两头各有一个三角（箭头头）。PPT 里是一条带箭头的线，箭头头是线的端点样式，不是单独的形状
+  function arrowOf(group, el) {
+    var items = group.items, line = items.filter(function (x) { return x.type === 'line'; });
+    var heads = items.filter(function (x) { return x.type === 'rect' && x.geom && x.geom.preset === 'triangle' && !x.text; });
+    if (line.length !== 1 || !heads.length || heads.length + 1 !== items.length) {
+      warn('标了 data-ppt="arrow"，里面要是一条线和一两个三角（clip-path 切的），这里不是，按组合放', el);
+      return group;
+    }
+    var l = line[0], ends = [null, null];
+    var ok = heads.every(function (h) {
+      var tip = h.geom.points[0], b1 = h.geom.points[1], b2 = h.geom.points[2];
+      var base = [(b1[0] + b2[0]) / 2, (b1[1] + b2[1]) / 2];
+      var p = [[l.x1, l.y1], [l.x2, l.y2]];
+      var d = p.map(function (q) { return Math.hypot(q[0] - tip[0], q[1] - tip[1]); });
+      var k = d[0] <= d[1] ? 0 : 1, other = p[1 - k];
+      // 尖落在线的一头、朝外
+      if (d[k] > 2 + l.w || Math.hypot(base[0] - other[0], base[1] - other[1]) >= Math.hypot(tip[0] - other[0], tip[1] - other[1]) || ends[k]) return false;
+      ends[k] = 'triangle';
+      var len = Math.hypot(tip[0] - base[0], tip[1] - base[1]), wid = Math.hypot(b1[0] - b2[0], b1[1] - b2[1]);
+      if (Math.abs(len / l.w - 3) > 0.5 || Math.abs(wid / l.w - 3) > 0.5)
+        warn('箭头头的长和宽要是线宽的 3 倍（PPT 的中号箭头），这里是 ' + (len / l.w).toFixed(1) + ' 倍长、' + (wid / l.w).toFixed(1) + ' 倍宽，PPT 里按 3 倍画', el);
+      if (h.fill && (h.fill.hex !== l.color.hex || Math.abs(h.fill.a - l.color.a) > 0.01)) warn('箭头头和线的颜色不一样，PPT 里跟线一个颜色', el);
+      return true;
+    });
+    if (!ok) {
+      warn('标了 data-ppt="arrow"，但三角的尖没落在线的一头，按组合放', el);
+      return group;
+    }
+    return Object.assign({}, l, { ends: ends });
   }
   function emitParts(el, op, ps, out, hidden) {
     ps.forEach(function (p) {

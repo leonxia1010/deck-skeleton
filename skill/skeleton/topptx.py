@@ -364,6 +364,8 @@ class Writer:
             out["opacity"] = c["a"]
         if it.get("dash"):
             out["dash"] = it["dash"]
+        if it.get("ends"):
+            out["line_ends"] = [e or "none" for e in it["ends"]]  # 起点、终点的箭头头
         return out
 
     def b_image(self, it, o, shots, hoisted):
