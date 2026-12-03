@@ -158,10 +158,18 @@ def shapes(z, part, tree, tf=(0, 0, 0, 0, 1, 1), out=None, depth=0):
         if sppr is not None:
             geom = sppr.find(q("a:prstGeom"))
             item["geom"] = geom.get("prst") if geom is not None else ("cust" if sppr.find(q("a:custGeom")) is not None else None)
+            if geom is not None:
+                item["adj"] = {g.get("name"): int(g.get("fmla").split()[1]) for g in geom.iter(q("a:gd"))}
+            if xfrm is not None:
+                item["rot"] = int(xfrm.get("rot", 0)) / 60000
+                item["flip"] = ("h" if xfrm.get("flipH") == "1" else "") + ("v" if xfrm.get("flipV") == "1" else "")
             item["fill"] = color(sppr.find(q("a:solidFill")))
             ln = sppr.find(q("a:ln"))
             if ln is not None:
                 item["line"] = (int(ln.get("w")) / EMU if ln.get("w") else None, color(ln.find(q("a:solidFill"))))
+                # 箭头头：(起点, 终点)，没写大小就是中号
+                item["ends"] = tuple((e.get("type"), e.get("w", "med"), e.get("len", "med")) if e is not None and e.get("type", "none") != "none" else None
+                                     for e in (ln.find(q("a:headEnd")), ln.find(q("a:tailEnd"))))
         if tag == "sp":
             nvsp = el.find(q("p:nvSpPr"))
             item["textbox"] = nvsp.find(q("p:cNvSpPr")).get("txBox") == "1"
@@ -201,7 +209,15 @@ def read(path):
         layout_part = next(v for k, v in rels(z, part).items() if "slideLayout" in v)
         layout = ET.fromstring(z.read(layout_part)).find(q("p:cSld")).get("name")
         tree = root.find(q("p:cSld")).find(q("p:spTree"))
-        deck["slides"].append({"part": part, "layout": layout, "shapes": shapes(z, part, tree)})
+        notes = next((v for k, v in rels(z, part).items() if "notesSlide" in v), None)
+        memo = ""
+        if notes:
+            for sp in ET.fromstring(z.read(notes)).iter(q("p:sp")):
+                ph = sp.find(".//" + q("p:ph"))
+                if ph is not None and ph.get("type") == "body":
+                    memo = "\n".join(p["text"] for p in paragraphs(sp.find(q("p:txBody"))))
+        deck["slides"].append({"part": part, "layout": layout, "hidden": root.get("show") == "0", "notes": memo.strip(),
+                               "shapes": shapes(z, part, tree)})
     return deck
 
 
@@ -248,6 +264,11 @@ def text_style(paras):
 def compare(ref_path, out_path, tol=0.5):
     ref, out = read(ref_path), read(out_path)
     lines = []
+    hidden = [i for i, s in enumerate(ref["slides"], 1) if s["hidden"]]
+    if hidden:
+        # 网页稿只还原不隐藏的页：对照里的隐藏页不比
+        lines.append(f"对照的第 {'、'.join(map(str, hidden))} 页是隐藏页，不比")
+        ref = dict(ref, slides=[s for s in ref["slides"] if not s["hidden"]])
     lines.append(f"页面尺寸：对照 {ref['size']}，转出来 {out['size']}")
     lines.append(f"参考线：对照 {ref['guides']}（显示={ref.get('showGuides')}），转出来 {out['guides']}（显示={out.get('showGuides')}）")
     bad = 0
@@ -286,6 +307,13 @@ def compare(ref_path, out_path, tol=0.5):
                 lines.append(f"      填充：对照 {r.get('fill')}  转出来 {o.get('fill')}")
             if kind(r) == "line" and r.get("line") != o.get("line"):
                 lines.append(f"      线：对照 {r.get('line')}  转出来 {o.get('line')}")
+            for msg in shape_diff(r, o):
+                lines.append("    ! " + msg)
+                bad += 1
+            if kind(r) == "shape" and r.get("text"):
+                br, bo = body(r), body(o)
+                if br != bo:
+                    lines.append(f"      字的位置（对齐、左右上下内边距，磅）：对照 {br}  转出来 {bo}")
             if kind(r) == "picture":
                 if r.get("image") != o.get("image"):
                     lines.append(f"      图片文件不一样：对照 {r.get('image')}  转出来 {o.get('image')}")
@@ -295,7 +323,47 @@ def compare(ref_path, out_path, tol=0.5):
                     lines.append(f"      裁切（%）：对照 {cr}  转出来 {co}")
         for s in extra:
             lines.append(f"  多：{kind(s)} {s['name']!r} {norm(s.get('text'))[:30]!r} 在 ({s['x']:.2f}, {s['y']:.2f})")
+        if any(s["notes"] for s in out["slides"]) and squash(rs["notes"]) != squash(os_["notes"]):
+            lines.append(f"  ! 讲稿不一样：对照 {rs['notes'][:40]!r}…  转出来 {os_['notes'][:40]!r}…")
+            bad += 1
+    if not any(s["notes"] for s in out["slides"]):
+        lines.append("\n转出来的没有讲稿，讲稿不比" + ("（对照里有）" if any(s["notes"] for s in ref["slides"]) else ""))
     return "\n".join(lines), bad
+
+
+# 预设形状没写调整值时的默认值（ECMA-376 presetShapeDefinitions）
+ADJ = {"triangle": {"adj": 50000}, "chevron": {"adj": 50000}, "homePlate": {"adj": 50000}, "roundRect": {"adj": 16667}}
+
+
+def shape_diff(r, o):
+    """形状、旋转、调整值、边线、箭头头不一样的地方"""
+    out = []
+    if kind(r) == "shape" and r.get("geom") != o.get("geom"):
+        out.append(f"形状：对照 {r.get('geom')}  转出来 {o.get('geom')}")
+    elif kind(r) == "shape":
+        a, b = dict(ADJ.get(r.get("geom"), {}), **r.get("adj", {})), dict(ADJ.get(o.get("geom"), {}), **o.get("adj", {}))
+        if any(abs(a.get(k, 0) - b.get(k, 0)) > 100 for k in set(a) | set(b)):
+            out.append(f"调整值：对照 {a}  转出来 {b}")
+        if (r.get("rot", 0) % 360, r.get("flip", "")) != (o.get("rot", 0) % 360, o.get("flip", "")):
+            out.append(f"旋转翻转：对照 {r.get('rot')} {r.get('flip')!r}  转出来 {o.get('rot')} {o.get('flip')!r}")
+    if kind(r) in ("shape", "line"):
+        lr, lo = r.get("line") or (None, None), o.get("line") or (None, None)
+        if (lr[1] is None) != (lo[1] is None) or (lr[1] and abs((lr[0] or 0.75) - (lo[0] or 0.75)) > 0.01):
+            out.append(f"边线（宽、颜色）：对照 {lr}  转出来 {lo}")
+    if kind(r) == "line" and (r.get("ends") or (None, None)) != (o.get("ends") or (None, None)):
+        out.append(f"箭头头（起点、终点）：对照 {r.get('ends')}  转出来 {o.get('ends')}")
+    return out
+
+
+def body(s):
+    """形状里字的对齐和内边距（磅），没写的照 PowerPoint 的默认值"""
+    b = s.get("body", {})
+    ins = [round(int(b.get(k, d)) / EMU, 2) for k, d in (("lIns", 91440), ("rIns", 91440), ("tIns", 45720), ("bIns", 45720))]
+    return b.get("anchor", "t"), ins
+
+
+def squash(text):
+    return re.sub(r"\s+", "", text or "")
 
 
 if __name__ == "__main__":
@@ -309,4 +377,4 @@ if __name__ == "__main__":
     else:
         text, bad = compare(sys.argv[2], sys.argv[3])
         print(text)
-        print(f"\n超过 0.5 磅或缺的：{bad} 处")
+        print(f"\n超过 0.5 磅、缺的，或形状、边线、箭头头、讲稿不一样的（行首 !）：{bad} 处")

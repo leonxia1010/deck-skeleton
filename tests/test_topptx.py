@@ -1,10 +1,12 @@
 """转 PPTX 的测试。只用标准库：python3 -m unittest discover -s tests -v（在仓库根目录跑）
 
-三组，缺东西的那组自动跳过：
-  MeasureTest  要 Chrome。新建一份测试稿（示范页加 tests/fixtures/50-pptx.html），量完写成 .forge，查写出来的东西
-  RenderTest   还要 pptx-forge。整条命令跑一遍，读出 pptx 查语言标记、参考线、原图、组合、项目符号、校验
-  SampleTest   还要验收样本和对照 pptx（环境变量 DECK_PPTX_SAMPLE、DECK_PPTX_REF 可以换位置）。拷一份样本，
+四组，缺东西的那组自动跳过：
+  MeasureTest  要 Chrome。新建一份测试稿（示范页加 tests/fixtures/ 里的两页），量完写成 .forge，查写出来的东西
+  RenderTest   还要 pptx-forge。整条命令跑一遍，读出 pptx 查语言标记、参考线、原图、组合、项目符号、预设形状、箭头头、讲稿、校验
+  SampleTest   还要验收样本和对照 pptx（环境变量 DECK_PPTX_SAMPLE、DECK_PPTX_REF 可以换位置）。拷一份报价稿，
                升级骨架，转出来和对照 pptx 逐个形状比
+  Round1Test   第一轮方向研讨稿（DECK_PPTX_ROUND1、DECK_PPTX_ROUND1_REF）。拷一份，升级骨架，照 CHANGELOG v0.7.0 改页面，
+               转讲者版，和 v1.1 的 pptx 比：几何形状、箭头头、边线、带几段字的形状、讲稿
 
 pptx-forge 的位置照 topptx.py 的找法：环境变量 PPTX_FORGE，或 PATH 上的 pptx-forge，或 ~/Documents/DevSpace/Projects/pptx-forge。
 """
@@ -12,6 +14,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -31,6 +34,10 @@ SAMPLE = Path(os.environ.get("DECK_PPTX_SAMPLE") or
               "~/Documents/DevSpace/Projects/presentation/客户 A品牌策略全案/2026-12-02-报价及scope说明/html").expanduser()
 REF = Path(os.environ.get("DECK_PPTX_REF") or
            "~/Documents/DevSpace/Projects/presentation/客户 A品牌策略全案/2026-12-02-报价及scope说明/客户 A报价及Scope说明.pptx").expanduser()
+ROUND1 = Path(os.environ.get("DECK_PPTX_ROUND1") or
+              "~/Documents/DevSpace/Projects/presentation/客户 A品牌策略全案/2026-11-27-初步方向研讨/html").expanduser()
+ROUND1_REF = Path(os.environ.get("DECK_PPTX_ROUND1_REF") or
+                  "~/Documents/DevSpace/Projects/presentation/客户 A品牌策略全案/2026-11-27-初步方向研讨/客户 A品牌战略方向.pptx").expanduser()
 SAMPLE_PPTX = {"template": "assets/tpl/公司底版.pptx", "layout": "公司内页",
                "layouts": {"cover": "标题幻灯片", "thanks": "标题和内容"},
                "guides": {"x": [99, 1821], "y": [26, 104, 208, 964, 984]}}
@@ -75,6 +82,7 @@ def make_deck(where):
     subprocess.run([sys.executable, "-I", str(NEW_DECK), str(deck), "--title", "测试", "--langs", "zh-Hans,en"],
                    check=True, capture_output=True)
     shutil.copy(HERE / "fixtures" / "50-pptx.html", deck / "pages")
+    shutil.copy(HERE / "fixtures" / "51-pptx-shapes.html", deck / "pages")
     png(deck / "assets" / "t-photo.png", 800, 200)
     master = deck / "master.html"
     text = master.read_text(encoding="utf-8").replace('<!-- <img data-m="logo" src="assets/mark.svg" alt=""> -->',
@@ -91,7 +99,7 @@ def walk(blocks):
 
 
 def texts(block):
-    paras = block.get("tbox") or (block.get("rect") if isinstance(block.get("rect"), list) else [])
+    paras = next((block[k] for k in ("tbox", "rect", "text", "chevron", "home_plate") if isinstance(block.get(k), list)), [])
     return ["".join(r["text"] for r in p["runs"]) for p in paras]
 
 
@@ -123,19 +131,21 @@ class MeasureTest(unittest.TestCase):
         cls.notes = []
         cls.docs = {lang: cls.mod.forge_doc(cfg, lang, cls.data[lang], cls.work, cls.notes.append) for lang in ("zh-Hans", "en")}
         cls.zh = panel(cls.docs["zh-Hans"], "转 PPT 的测试页")
+        cls.shapes = panel(cls.docs["zh-Hans"], "转 PPT 的形状测试页")
+        cls.presenter = cls.mod.forge_doc(cfg, "zh-Hans", cls.data["zh-Hans"], cls.work, cls.notes.append, True)
         work2 = tmp / "work-template"
         work2.mkdir()
         cls.with_template = cls.mod.measure(cfg, ["zh-Hans"], work2, True)["zh-Hans"]
 
     def test_one_slide_per_shown_page(self):
         for doc in self.docs.values():
-            self.assertEqual(len(doc["panels"]), 6)
+            self.assertEqual(len(doc["panels"]), 7)
         self.assertNotIn("隐藏的备用页", json.dumps(self.docs["zh-Hans"], ensure_ascii=False))
 
     def test_lang_of_each_file(self):
         self.assertEqual(self.docs["zh-Hans"]["lang"], "zh-CN")
         self.assertEqual(self.docs["en"]["lang"], "en-US")
-        self.assertEqual(self.docs["en"]["panels"][-1]["title"], "A test page for PPTX export")
+        self.assertEqual(self.docs["en"]["panels"][-2]["title"], "A test page for PPTX export")
 
     def test_default_guides_follow_the_grid(self):
         g = self.data["zh-Hans"]["grid"]
@@ -203,6 +213,50 @@ class MeasureTest(unittest.TestCase):
         self.assertEqual(logos(self.data["zh-Hans"]["pages"][1]["items"]), 1)
         self.assertEqual(logos(self.with_template["pages"][1]["items"]), 0)
 
+    def test_border_width_as_written(self):
+        # 1.5 像素的边框，浏览器画成、量出来都是 1 像素。PPT 里照写的 0.75 磅，形状往里收半个边框宽
+        box = next(b for b in self.shapes["blocks"] if b.get("rect") == "" and b.get("fill") == "#FFFFFF")
+        self.assertEqual(box["line_width"], 0.75)
+        self.assertEqual(box["bbox"][2:], [149.25, 49.25])
+
+    def test_preset_shapes(self):
+        pres = [b for b in walk(self.shapes["blocks"]) if "preset" in b]
+        # 箭头头算进线里，不单独出三角
+        self.assertEqual([(b["preset"], b.get("rot", 0)) for b in pres], [("triangle", 0), ("diamond", 0), ("triangle", 90)])
+        self.assertEqual(pres[0]["fill"], "#132555")
+        self.assertEqual(pres[2]["bbox"][2:], [50, 30])  # 朝右的三角：转 90 度，转之前的框宽高对调（网页上 60×100 像素）
+        warns = "\n".join(self.data["zh-Hans"]["warnings"])
+        self.assertIn("切出来的不是 PPT 认得的", warns)  # 尖不在正中的三角照旧截成图
+
+    def test_text_goes_into_shapes(self):
+        blocks = list(walk(self.shapes["blocks"]))
+        chev = next(b for b in blocks if "chevron" in b)
+        self.assertEqual(texts(chev), ["诊断", "洞察"])
+        self.assertAlmostEqual(chev["tip_depth"], 75 / 360, places=4)
+        self.assertEqual((chev["line_width"], chev["v_alignment"], chev["margin"][:2]), (0.75, "center", [4, 4]))
+        dark = next(b for b in blocks if texts(b) == ["后期", "解决方案"])
+        self.assertEqual((dark["fill"], dark["margin"][:2]), ("#132555", [10, 10]))
+        plate = next(b for b in blocks if texts(b) == ["前期", "清洁机器人"])
+        self.assertEqual((plate["fill"], plate["line_width"], plate["bbox"][2:]), ("#FFFFFF", 0.75, [200, 75]))
+        self.assertFalse([b for b in blocks if "tbox" in b and set(texts(b)) & {"诊断", "后期", "前期"}])
+
+    def test_covered_text_warns(self):
+        warns = [w for w in self.data["zh-Hans"]["warnings"] if "盖住" in w]
+        self.assertEqual(len(warns), 1, warns)
+        self.assertIn("被盖住的字", warns[0])
+
+    def test_arrow_heads_are_line_ends(self):
+        blocks = self.shapes["blocks"]
+        lines = {tuple(b["line_ends"]): b for b in blocks if "line_ends" in b}
+        self.assertEqual(sorted(lines), [("none", "triangle"), ("triangle", "triangle")])
+        self.assertEqual((lines["triangle", "triangle"]["line"], lines["triangle", "triangle"]["line_width"]), ("0,0->100.0,0.0", 1.25))
+        self.assertEqual(lines["none", "triangle"]["line"], "0,0->0.0,60.0")
+        self.assertFalse([b for b in blocks if "group" in b])
+
+    def test_notes_only_for_presenter(self):
+        self.assertFalse([p for d in self.docs.values() for p in d["panels"] if p.get("memo")])
+        self.assertEqual(panel(self.presenter, "转 PPT 的形状测试页")["memo"], "第一段讲稿，有 粗体 和 & 号。\n第二段\v换了一行。")
+
     def test_table_and_charts(self):
         blocks = [b for p in self.docs["zh-Hans"]["panels"] for b in walk(p["blocks"])]
         self.assertTrue(any("table" in b for b in blocks))
@@ -221,6 +275,10 @@ class RenderTest(unittest.TestCase):
         assert r.returncode == 0, cls.log
         cls.zh = pptx_shapes.read(deck / "deck.pptx")
         cls.en = pptx_shapes.read(deck / "deck-en.pptx")
+        r = subprocess.run([sys.executable, "-I", "skeleton/topptx.py", "--presenter", "--lang", "zh-Hans"], cwd=deck, capture_output=True, text=True)
+        cls.log += r.stdout + r.stderr
+        assert r.returncode == 0, cls.log
+        cls.presenter = pptx_shapes.read(deck / "deck-presenter.pptx")
 
     def runs(self, d):
         for s in d["slides"]:
@@ -253,9 +311,27 @@ class RenderTest(unittest.TestCase):
         for p in sh["paras"]:
             self.assertEqual(p.get("buChar"), "•")
 
+    def test_preset_shapes(self):
+        got = [(sh["geom"], sh.get("rot"), sh["line"][0] if sh.get("line") else None) for sh in self.zh["slides"][6]["shapes"]
+               if sh.get("geom") in ("triangle", "diamond", "chevron")]
+        self.assertEqual(got, [("triangle", 0, None), ("diamond", 0, None), ("triangle", 90, None), ("chevron", 0, 0.75)])
+        chev = next(sh for sh in self.zh["slides"][6]["shapes"] if sh.get("geom") == "chevron")
+        self.assertEqual(chev["text"], "诊断\n洞察")
+        self.assertAlmostEqual(chev["adj"]["adj"], 75 / 150 * 100000, delta=10)
+
+    def test_arrow_heads(self):
+        ends = [sh["ends"] for sh in self.zh["slides"][6]["shapes"] if sh["kind"] == "cxnSp" and any(sh["ends"])]
+        med = ("triangle", "med", "med")
+        self.assertCountEqual(ends, [(None, med), (med, med)])
+
+    def test_notes_only_in_presenter_file(self):
+        self.assertFalse([s for d in (self.zh, self.en) for s in d["slides"] if s["notes"]])
+        self.assertEqual(self.presenter["slides"][6]["notes"], "第一段讲稿，有 粗体 和 & 号。\n第二段\n换了一行。")
+        self.assertIn("只给自己人", self.log)
+
     @unittest.skipUnless(HAS_OFFICECLI, "没有 officecli")
     def test_validate(self):
-        self.assertEqual(self.log.count("Validation passed"), 2, self.log)
+        self.assertEqual(self.log.count("Validation passed"), 3, self.log)
 
 
 @unittest.skipUnless(HAS_CHROME and HAS_FORGE and SAMPLE.is_dir() and REF.is_file(), "没有 Chrome、pptx-forge 或验收样本")
@@ -264,34 +340,19 @@ class SampleTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.tmp = Path(tempfile.mkdtemp(prefix="deck-pptx-sample-"))
-        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)  # 准备到一半出错也删
-        copy = cls.tmp / "sample"
-        shutil.copytree(SAMPLE, copy, ignore=shutil.ignore_patterns(".DS_Store"))
-        git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com"]
-        if not (copy / ".git").exists():
-            subprocess.run(git[:1] + ["init", "-q"], cwd=copy, check=True)
-        subprocess.run(git + ["add", "-A"], cwd=copy, check=True)
-        subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "test"], cwd=copy, check=True)
-        subprocess.run([sys.executable, "-I", str(NEW_DECK), "--upgrade", str(copy)], check=True, capture_output=True)
-        cfg_path = copy / "deck.json"
-        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        cfg["pptx"] = SAMPLE_PPTX
-        cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-        out = cls.tmp / "out.pptx"
-        r = subprocess.run([sys.executable, "-I", "skeleton/topptx.py", "-o", str(out), "--lang", cfg["langs"][0]],
-                           cwd=copy, capture_output=True, text=True)
-        cls.log = r.stdout + r.stderr
-        assert r.returncode == 0, cls.log
-        cls.out_path = out
-        cls.ref, cls.out = pptx_shapes.read(REF), pptx_shapes.read(out)
+        def prepare(copy):
+            cfg_path = copy / "deck.json"
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cfg["pptx"] = SAMPLE_PPTX
+            cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        sample_setup(cls, SAMPLE, REF, prepare, [])
 
     def pairs(self):
         for rs, os_ in zip(self.ref["slides"], self.out["slides"]):
             yield from pptx_shapes.match(rs["shapes"], os_["shapes"])[0]
 
     def test_positions_within_half_point(self):
-        report, bad = pptx_shapes.compare(REF, self.out_path)
+        report, bad = pptx_shapes.compare(self.ref_path, self.out_path)
         self.assertEqual(bad, 0, report)
 
     def test_layouts_and_guides(self):
@@ -334,6 +395,93 @@ class SampleTest(unittest.TestCase):
             self.assertEqual(r["image"], o["image"])
             for k in set(r["crop"]) | set(o["crop"]):
                 self.assertAlmostEqual(r["crop"].get(k, 0), o["crop"].get(k, 0), delta=0.05)
+
+    @unittest.skipUnless(HAS_OFFICECLI, "没有 officecli")
+    def test_validate(self):
+        self.assertIn("Validation passed", self.log)
+
+
+def sample_setup(cls, src, ref, prepare, args, ignore=shutil.ignore_patterns(".DS_Store")):
+    """拷一份样本，升级骨架，prepare 改一改，转第一种语言，读出转出来的和对照的"""
+    cls.tmp = Path(tempfile.mkdtemp(prefix="deck-pptx-sample-"))
+    cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)  # 准备到一半出错也删
+    copy = cls.tmp / "sample"
+    shutil.copytree(src, copy, ignore=ignore)
+    git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com"]
+    if not (copy / ".git").exists():
+        subprocess.run(git[:1] + ["init", "-q"], cwd=copy, check=True)
+    subprocess.run(git + ["add", "-A"], cwd=copy, check=True)
+    subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "test"], cwd=copy, check=True)
+    subprocess.run([sys.executable, "-I", str(NEW_DECK), "--upgrade", str(copy)], check=True, capture_output=True)
+    prepare(copy)
+    cfg = json.loads((copy / "deck.json").read_text(encoding="utf-8"))
+    out = cls.tmp / "out.pptx"
+    r = subprocess.run([sys.executable, "-I", "skeleton/topptx.py", "-o", str(out), "--lang", cfg["langs"][0]] + args,
+                       cwd=copy, capture_output=True, text=True)
+    cls.log = r.stdout + r.stderr
+    assert r.returncode == 0, cls.log
+    cls.out_path, cls.ref_path = out, ref
+    cls.ref, cls.out = pptx_shapes.read(ref), pptx_shapes.read(out)
+
+
+def upgrade_round1(deck):
+    """第一轮网页稿升到 v0.7.0 要改的页面，和 CHANGELOG 里写的一样"""
+    for name in ("02-brief", "06-method", "07-houses", "08-mxt", "13-roadmap"):
+        page = deck / "pages" / f"{name}.html"
+        text = page.read_text(encoding="utf-8").replace(' data-ppt="raster"', "")
+        text = re.sub(r'(class="arrow[^"]*"[^>]*) data-ppt="group"', r'\1 data-ppt="arrow"', text)
+        page.write_text(text, encoding="utf-8")
+    with open(deck / "theme.css", "a", encoding="utf-8") as f:
+        f.write("\n.box>.paras{position:relative}\n.arrow>b{margin:0}\n")
+
+
+@unittest.skipUnless(HAS_CHROME and HAS_FORGE and ROUND1.is_dir() and ROUND1_REF.is_file(), "没有 Chrome、pptx-forge 或第一轮样本")
+class Round1Test(unittest.TestCase):
+    """第一轮方向研讨稿：几何形状、箭头头、边线、带几段字的形状、讲稿和 v1.1 一样"""
+
+    @classmethod
+    def setUpClass(cls):
+        def ignore(d, names):
+            # 稿子目录里拼好的网页和转出来的 pptx 不用拷
+            top = Path(d).resolve() == ROUND1.resolve()
+            return {n for n in names if n == ".DS_Store" or (top and (n.endswith(".pptx") or (n.endswith(".html") and n != "master.html")))}
+        sample_setup(cls, ROUND1, ROUND1_REF, upgrade_round1, ["--presenter"], ignore)
+        cls.report, cls.bad = pptx_shapes.compare(ROUND1_REF, cls.out_path)
+        cls.ref = dict(cls.ref, slides=[s for s in cls.ref["slides"] if not s["hidden"]])
+
+    def pairs(self):
+        for rs, os_ in zip(self.ref["slides"], self.out["slides"]):
+            yield from pptx_shapes.match(rs["shapes"], os_["shapes"])[0]
+
+    def test_shapes_lines_and_arrow_heads_same(self):
+        # 第 13 页的编号圆点：v1.1 是椭圆，转出来是圆角矩形（圆角是边长一半），看上去一样，这一轮不管
+        left = [l for l in self.report.splitlines() if l.startswith("    ! ") and "ellipse" not in l]
+        self.assertEqual(left, [], self.report)
+
+    def test_presets_and_arrows_present(self):
+        geoms = [o.get("geom") for r, o in self.pairs() if r.get("geom") in ("triangle", "diamond", "chevron", "homePlate")]
+        self.assertEqual(sorted(geoms), ["chevron"] * 4 + ["diamond"] * 4 + ["homePlate"] + ["triangle"] * 4)
+        ends = [o.get("ends") for r, o in self.pairs() if r["kind"] == "cxnSp" and any(r.get("ends") or ())]
+        self.assertEqual(len(ends), 13)  # 13 根线 14 个箭头头（第 6 页那根两头都有）
+        self.assertNotIn(None, ends)
+
+    def test_multi_paragraph_shapes_are_one_shape(self):
+        n = 0
+        for r, o in self.pairs():
+            if pptx_shapes.kind(r) == "shape" and len([p for p in r["paras"] if p["text"].strip()]) >= 2 and r.get("fill"):
+                n += 1
+                self.assertIsNotNone(o, r["name"])
+                self.assertEqual(pptx_shapes.kind(o), "shape", r["name"])
+                self.assertEqual(o["text"], r["text"])
+        self.assertEqual(n, 21)
+
+    def test_notes(self):
+        self.assertEqual([pptx_shapes.squash(s["notes"]) for s in self.out["slides"]],
+                         [pptx_shapes.squash(s["notes"]) for s in self.ref["slides"]])
+        self.assertEqual(len([s for s in self.out["slides"] if s["notes"]]), 9)
+
+    def test_no_text_under_shapes(self):
+        self.assertNotIn("盖住", self.log)
 
     @unittest.skipUnless(HAS_OFFICECLI, "没有 officecli")
     def test_validate(self):
