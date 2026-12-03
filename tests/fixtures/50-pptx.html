@@ -1,0 +1,33 @@
+<section class="slide" lang="zh-Hans">
+  <h2 class="ttl">转 PPT 的测试页</h2>
+  <div class="body" style="display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start">
+    <div style="width:400px;height:120px;display:flex;align-items:center;justify-content:center;background:linear-gradient(90deg,#2457d6,#12a594);color:#fff;font-size:32px">渐变底上的字</div>
+    <div data-ppt="raster" style="width:300px;height:120px;background:#eeeeee"><p style="margin:0;font-size:28px">整块截成图</p></div>
+    <p style="margin:0;width:260px;font-size:28px;transform:rotate(-8deg)">斜着放的字</p>
+    <p data-ppt="skip" style="margin:0">这段不进 PPT</p>
+    <div data-ppt="group" style="display:flex;gap:20px;padding:20px;background:#f4f5f7;border:2px solid #d0d4da;border-radius:12px">
+      <div data-ppt="group" style="padding:12px;background:#ffffff"><span class="pill">里层</span><p style="margin:8px 0 0;font-size:24px">组里的组</p></div>
+      <p style="margin:0;font-size:24px">外层的字</p>
+    </div>
+    <img src="assets/t-photo.png" alt="横图" style="width:400px;height:200px;object-fit:cover">
+    <div style="width:600px;height:1.5px;background:#1a1a1a"></div>
+    <ul style="margin:0;width:600px"><li>第一条</li><li>第二条</li></ul>
+  </div>
+</section>
+
+<section class="slide" lang="en">
+  <h2 class="ttl">A test page for PPTX export</h2>
+  <div class="body" style="display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start">
+    <div style="width:400px;height:120px;display:flex;align-items:center;justify-content:center;background:linear-gradient(90deg,#2457d6,#12a594);color:#fff;font-size:32px">Text on a gradient</div>
+    <div data-ppt="raster" style="width:300px;height:120px;background:#eeeeee"><p style="margin:0;font-size:28px">One picture</p></div>
+    <p style="margin:0;width:260px;font-size:28px;transform:rotate(-8deg)">Tilted text</p>
+    <p data-ppt="skip" style="margin:0">Not in the PPTX</p>
+    <div data-ppt="group" style="display:flex;gap:20px;padding:20px;background:#f4f5f7;border:2px solid #d0d4da;border-radius:12px">
+      <div data-ppt="group" style="padding:12px;background:#ffffff"><span class="pill">Inner</span><p style="margin:8px 0 0;font-size:24px">A group in a group</p></div>
+      <p style="margin:0;font-size:24px">Outer text</p>
+    </div>
+    <img src="assets/t-photo.png" alt="Wide photo" style="width:400px;height:200px;object-fit:cover">
+    <div style="width:600px;height:1.5px;background:#1a1a1a"></div>
+    <ul style="margin:0;width:600px"><li>First</li><li>Second</li></ul>
+  </div>
+</section>
