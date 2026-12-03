@@ -1,0 +1,704 @@
+/* deck-skeleton 转 PPTX 用的测量脚本。只在转 pptx 时由 topptx.py 注进拼好的交付版，不进成品。
+   在浏览器里一页一页量出每个元素的位置、字和样式，交回 topptx.py 写成 .forge。
+   坐标单位是像素，原点是页面左上角（1920×1080）。 */
+(function () {
+  'use strict';
+  var O = { x: 0, y: 0 };          // 当前这页左上角在窗口里的位置
+  var opt = {}, warnings = [], rasters = [], fonts = {};
+  var page = '';
+  var REPLACED = { img: 1, svg: 1, canvas: 1, video: 1, iframe: 1, object: 1, embed: 1, input: 1, textarea: 1, select: 1, button: 1, audio: 1, picture: 1, math: 1 };
+  var GENERIC = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[\w-]+|-apple-system|blinkmacsystemfont|emoji|math|fangsong)$/i;
+  var ctx2d = document.createElement('canvas').getContext('2d');
+
+  function warn(msg, el) { warnings.push('第 ' + page + ' 页' + (el ? '（' + label(el) + '）' : '') + '：' + msg); }
+  function label(el) {
+    var s = el.tagName.toLowerCase();
+    if (el.classList && el.classList.length) s += '.' + [].slice.call(el.classList).join('.');
+    var t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    return t ? s + ' 「' + (t.length > 16 ? t.slice(0, 16) + '…' : t) + '」' : s;
+  }
+  function box(r) { return { x: r.left - O.x, y: r.top - O.y, w: r.width, h: r.height }; }
+  function rect(el) { return box(el.getBoundingClientRect()); }
+  function num(v) { var n = parseFloat(v); return isFinite(n) ? n : 0; }
+
+  // 颜色：rgb()/rgba() 直接读（透明度不失真），其他写法让画布换算
+  function color(str, op) {
+    if (!str || str === 'transparent') return null;
+    var m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(str), r, g, b, a;
+    if (m) {
+      r = +m[1]; g = +m[2]; b = +m[3];
+      a = m[4] === undefined ? 1 : (/%$/.test(m[4]) ? parseFloat(m[4]) / 100 : +m[4]);
+    } else {
+      ctx2d.clearRect(0, 0, 1, 1); ctx2d.fillStyle = '#000'; ctx2d.fillStyle = str; ctx2d.fillRect(0, 0, 1, 1);
+      var d = ctx2d.getImageData(0, 0, 1, 1).data; r = d[0]; g = d[1]; b = d[2]; a = d[3] / 255;
+    }
+    a *= (op === undefined ? 1 : op);
+    if (a <= 0.004) return null;
+    function h(v) { return ('0' + Math.round(v).toString(16)).slice(-2); }
+    return { hex: (h(r) + h(g) + h(b)).toUpperCase(), a: Math.round(a * 10000) / 10000 };
+  }
+
+  // 字体：取 font-family 里第一个不是通用名的
+  function family(list) {
+    var parts = list.match(/"[^"]*"|'[^']*'|[^,]+/g) || [];
+    for (var i = 0; i < parts.length; i++) {
+      var f = parts[i].trim().replace(/^["']|["']$/g, '');
+      if (f && !GENERIC.test(f)) return f;
+    }
+    return null;
+  }
+  // 这种字体「一行」有多高（line-height:normal 的高度 ÷ 字号）。PowerPoint 的单倍行距就是这个高
+  function lineRatio(cs) {
+    var key = cs.fontFamily + '|' + cs.fontWeight + '|' + cs.fontStyle;
+    if (fonts[key]) return fonts[key];
+    var p = document.createElement('div');
+    p.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;white-space:nowrap;line-height:normal;font-size:1000px;' +
+      'font-family:' + cs.fontFamily + ';font-weight:' + cs.fontWeight + ';font-style:' + cs.fontStyle;
+    p.textContent = 'A';  // 只用拉丁字母：拼装时内嵌的字体只截了用到的字，别的字会换成后备字体，量不准
+    document.body.appendChild(p);
+    var v = p.getBoundingClientRect().height / 1000;
+    p.remove();
+    return (fonts[key] = v);
+  }
+  function lineHeight(cs) {
+    var lh = cs.lineHeight, fs = num(cs.fontSize);
+    if (lh === 'normal') return lineRatio(cs) * fs;
+    if (/px$/.test(lh)) return num(lh);
+    return num(lh) * fs;
+  }
+
+  // 只做平移的 transform 不算；旋转、缩放、斜切算
+  function transformed(cs) {
+    var t = cs.transform;
+    if (!t || t === 'none') return false;
+    var m = /^matrix\(([^)]+)\)$/.exec(t);
+    if (!m) return true;
+    var v = m[1].split(',').map(Number);
+    return Math.abs(v[0] - 1) > 1e-6 || Math.abs(v[1]) > 1e-6 || Math.abs(v[2]) > 1e-6 || Math.abs(v[3] - 1) > 1e-6;
+  }
+  function hasPseudo(el) {
+    return ['::before', '::after'].some(function (p) {
+      var s = getComputedStyle(el, p);
+      return s.content && s.content !== 'none' && s.content !== 'normal' && s.display !== 'none';
+    });
+  }
+  // 网页能画、PPT 画不出的效果：整块变成图片
+  function needsRaster(el, cs) {
+    if (transformed(cs)) return '有旋转、缩放或斜切';
+    if (cs.filter !== 'none') return '有滤镜（filter）';
+    if (cs.backdropFilter && cs.backdropFilter !== 'none') return '有背景滤镜（backdrop-filter）';
+    if (cs.clipPath && cs.clipPath !== 'none') return '有裁切路径（clip-path）';
+    if ((cs.maskImage || cs.webkitMaskImage || 'none') !== 'none') return '有遮罩（mask）';
+    if (cs.mixBlendMode !== 'normal') return '有混合模式（mix-blend-mode）';
+    return '';
+  }
+
+  function skipped(el) {
+    var t = el.tagName.toLowerCase();
+    return t === 'script' || t === 'style' || t === 'template' || t === 'noscript' || t === 'link' || t === 'meta' ||
+      el.getAttribute('data-ppt') === 'skip' || (t === 'aside' && el.classList.contains('notes'));
+  }
+
+  // ---------- 字 ----------
+  function runStyle(el, op) {
+    var cs = getComputedStyle(el), a = el.closest('a[href]');
+    var deco = cs.textDecorationLine || '';
+    var va = cs.verticalAlign;
+    return {
+      font: family(cs.fontFamily), size: num(cs.fontSize), bold: num(cs.fontWeight) >= 600,
+      italic: cs.fontStyle !== 'normal', color: color(cs.color, op),
+      underline: deco.indexOf('underline') >= 0, strike: deco.indexOf('line-through') >= 0,
+      spacing: cs.letterSpacing === 'normal' ? 0 : num(cs.letterSpacing),
+      href: a && /^(https?:|mailto:)/.test(a.getAttribute('href') || '') ? a.href : null,
+      baseline: va === 'super' ? 'super' : va === 'sub' ? 'sub' : null,
+      lh: lineHeight(cs), ratio: lineRatio(cs)
+    };
+  }
+  function transformText(t, cs) {
+    if (cs.textTransform === 'uppercase') return t.toUpperCase();
+    if (cs.textTransform === 'lowercase') return t.toLowerCase();
+    if (cs.textTransform === 'capitalize') return t.replace(/(^|\s)(\S)/g, function (m, a, b) { return a + b.toUpperCase(); });
+    return t;
+  }
+  // 按 CSS 的规矩收空白：连续空白并成一个，段首、段尾、换行前后的空格去掉
+  function collectRuns(nodes, op, out, images) {
+    nodes.forEach(function (n) {
+      if (n.nodeType === 3) {
+        var p = n.parentElement, cs = getComputedStyle(p), ws = cs.whiteSpace, t = n.data;
+        var keep = /^(pre|pre-wrap|break-spaces)$/.test(ws);
+        if (!keep) t = ws === 'pre-line' ? t.replace(/[ \t\r\f]*\n[ \t\r\f]*/g, '\n').replace(/[ \t\r\f]+/g, ' ') : t.replace(/[ \t\n\r\f]+/g, ' ');
+        t = transformText(t, cs);
+        var st = runStyle(p, op);
+        t.split('\n').forEach(function (piece, i) {
+          if (i) out.push({ br: true, style: st });
+          if (piece) out.push({ text: piece, style: st, keep: keep });
+        });
+        return;
+      }
+      if (n.nodeType !== 1 || skipped(n)) return;
+      var ecs = getComputedStyle(n);
+      if (ecs.display === 'none') return;
+      var tag = n.tagName.toLowerCase();
+      if (tag === 'br') { out.push({ br: true, style: runStyle(n.parentElement, op) }); return; }
+      if (tag === 'wbr') return;
+      if (REPLACED[tag]) { if (images) images.push(n); return; }
+      collectRuns([].slice.call(n.childNodes), op * num(ecs.opacity), out, images);
+    });
+    // 收空白
+    var res = [], atStart = true;
+    out.forEach(function (r) {
+      if (r.br) { trimEnd(res); res.push(r); atStart = true; return; }
+      var t = r.text;
+      if (!r.keep && atStart) t = t.replace(/^ +/, '');
+      if (!t) return;
+      res.push({ text: t, style: r.style, keep: r.keep });
+      atStart = !r.keep && / $/.test(t);
+    });
+    trimEnd(res);
+    return res.filter(function (r) { return r.br || r.text; });
+  }
+  function trimEnd(res) {
+    for (var i = res.length - 1; i >= 0 && !res[i].br; i--) {
+      if (res[i].keep) return;
+      res[i].text = res[i].text.replace(/ +$/, '');
+      if (res[i].text) return;
+    }
+  }
+
+  // 一段字里有几行是浏览器自己折的（不算 <br>）
+  function softWraps(container, runs) {
+    var range = document.createRange();
+    range.selectNodeContents(container);
+    var rects = [].slice.call(range.getClientRects()).filter(function (r) { return r.width > 0 && r.height > 0; });
+    rects.sort(function (a, b) { return a.top - b.top; });
+    var lines = 0, bottom = -1e9;
+    rects.forEach(function (r) { if (r.top >= bottom - 1) { lines++; bottom = r.bottom; } else bottom = Math.max(bottom, r.bottom); });
+    var brs = runs.filter(function (r) { return r.br; }).length;
+    return Math.max(0, lines - 1 - brs);
+  }
+
+  function align(cs) {
+    var a = cs.textAlign;
+    if (a === 'center' || a === '-webkit-center') return 'center';
+    if (a === 'right' || a === '-webkit-right' || (a === 'end' && cs.direction === 'ltr') || (a === 'start' && cs.direction === 'rtl')) return 'right';
+    if (a === 'justify') return 'justify';
+    return 'left';
+  }
+
+  // 一段：字、行距、对齐
+  function paragraph(container, cs, runs) {
+    var lh = lineHeight(cs), size = 0, ratio = lineRatio(cs);
+    runs.forEach(function (r) {
+      if (r.style.lh > lh) lh = r.style.lh;
+      if (!r.br && r.style.size > size) { size = r.style.size; ratio = r.style.ratio; }
+    });
+    if (!size) size = num(cs.fontSize);
+    return {
+      runs: runs.map(function (r) { var o = Object.assign({}, r.style); delete o.lh; delete o.ratio; if (r.br) o.br = true; else o.text = r.text; return o; }),
+      align: align(cs), lh: lh, size: size, ratio: ratio, wraps: container ? softWraps(container, runs) : 0
+    };
+  }
+
+  // 把一串行内节点包进一个块里量：包住以后排版不变，这个块的框就是字占的地方
+  function measureText(parent, nodes, op, extra) {
+    var w = document.createElement('pptx-wrap');
+    w.style.display = 'block';
+    parent.insertBefore(w, nodes[0]);
+    nodes.forEach(function (n) { w.appendChild(n); });
+    var images = [];
+    var runs = collectRuns(nodes, op, [], images);
+    var cs = getComputedStyle(w);
+    var res = runs.length ? { region: rect(w), paras: [paragraph(w, cs, runs)], nowrap: /^(nowrap|pre)$/.test(cs.whiteSpace) } : null;
+    images.forEach(function (img) { extra.push(img); });
+    nodes.forEach(function (n) { parent.insertBefore(n, w); });
+    w.remove();
+    return res;
+  }
+
+  // ---------- 列表 ----------
+  var MARKS = { disc: '•', circle: '◦', square: '▪', 'disclosure-closed': '▸', 'disclosure-open': '▾' };
+  function listLike(el) {
+    return [].every.call(el.children, function (c) { return c.tagName === 'LI' || skipped(c) || getComputedStyle(c).display === 'none'; });
+  }
+  function markerText(type) {
+    if (/^["']/.test(type)) return type.slice(1, -1).replace(/\\([0-9a-fA-F]{1,6}) ?/g, function (m, h) { return String.fromCodePoint(parseInt(h, 16)); }).replace(/\\(.)/g, '$1');
+    return null;
+  }
+  function textWidth(text, cs) {
+    var s = document.createElement('span');
+    s.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font-family:' + cs.fontFamily + ';font-size:' + cs.fontSize +
+      ';font-weight:' + cs.fontWeight + ';font-style:' + cs.fontStyle + ';letter-spacing:' + cs.letterSpacing;
+    s.textContent = text;
+    document.body.appendChild(s);
+    var w = s.getBoundingClientRect().width;
+    s.remove();
+    return w;
+  }
+  function firstCharLeft(li) {
+    var tw = document.createTreeWalker(li, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) { return n.parentElement.closest('ul,ol') === li.parentElement || n.parentElement === li ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT; }
+    });
+    var n, range = document.createRange();
+    while ((n = tw.nextNode())) {
+      var i = n.data.search(/\S/);
+      if (i < 0) continue;
+      range.setStart(n, i); range.setEnd(n, i + 1);
+      var r = range.getClientRects()[0];
+      if (r) return r.left - O.x;
+    }
+    return null;
+  }
+  function listItems(list, op, level, out, extra) {
+    var ordered = list.tagName === 'OL';
+    [].forEach.call(list.children, function (li) {
+      if (li.tagName !== 'LI' || skipped(li)) return;
+      var cs = getComputedStyle(li);
+      if (cs.display === 'none') return;
+      var inline = [], nested = [];
+      [].forEach.call(li.childNodes, function (n) { (n.nodeType === 1 && /^(UL|OL)$/.test(n.tagName) ? nested : inline).push(n); });
+      var runs = collectRuns(inline, op * num(cs.opacity), [], extra);
+      var r = rect(li);
+      var content = {
+        x: r.x + num(cs.borderLeftWidth) + num(cs.paddingLeft), y: r.y + num(cs.borderTopWidth) + num(cs.paddingTop),
+        w: r.w - num(cs.borderLeftWidth) - num(cs.paddingLeft) - num(cs.borderRightWidth) - num(cs.paddingRight)
+      };
+      // 有子列表时，这一项自己的字只到子列表上面
+      var bottom = r.y + r.h - num(cs.borderBottomWidth) - num(cs.paddingBottom);
+      if (nested.length) bottom = rect(nested[0]).y - num(getComputedStyle(nested[0]).marginTop);
+      var p = paragraph(null, cs, runs);
+      p.wraps = softWrapsOf(li, inline, runs);
+      p.top = content.y; p.bottom = bottom; p.left = content.x; p.width = content.w; p.level = level; p.mb = num(cs.marginBottom);
+      var type = cs.listStyleType, mark = null;
+      if (type !== 'none') {
+        var ms = getComputedStyle(li, '::marker');
+        var text = markerText(type);
+        var start = firstCharLeft(li);
+        var mtext = text !== null ? text : (ordered ? (li.value || 1) + '. ' : (MARKS[type] || '•') + ' ');
+        var mw = textWidth(mtext, ms);
+        var outside = cs.listStylePosition === 'outside';
+        var mx = outside ? content.x - mw : content.x;
+        if (start === null) start = mx + mw;
+        var ch = (text !== null ? text : MARKS[type] || '•').replace(/[\s ]+/g, '');
+        if (ordered && text === null) {
+          mark = { ordered: true, type: type, x: mx, text: start };
+        } else if (ch) {
+          mark = { char: ch, x: mx, text: start, color: color(ms.color, op), font: family(ms.fontFamily), size: num(ms.fontSize) };
+        }
+        if (!outside && p.wraps) warn('列表项折成了几行。网页里第二行从圆点下面起，PPT 里从字下面起，折行的位置可能不一样', li);
+      }
+      p.bullet = mark;
+      if (runs.length || mark) out.push(p);
+      nested.forEach(function (sub) { listItems(sub, op, level + 1, out, extra); });
+    });
+  }
+  function softWrapsOf(li, nodes, runs) {
+    if (!nodes.length) return 0;
+    var range = document.createRange();
+    range.setStartBefore(nodes[0]); range.setEndAfter(nodes[nodes.length - 1]);
+    var rects = [].slice.call(range.getClientRects()).filter(function (r) { return r.width > 0 && r.height > 0; });
+    rects.sort(function (a, b) { return a.top - b.top; });
+    var lines = 0, bottom = -1e9;
+    rects.forEach(function (r) { if (r.top >= bottom - 1) { lines++; bottom = r.bottom; } else bottom = Math.max(bottom, r.bottom); });
+    return Math.max(0, lines - 1 - runs.filter(function (r) { return r.br; }).length);
+  }
+  function listBlock(el, cs, op) {
+    var paras = [], extra = [];
+    listItems(el, op, 0, paras, extra);
+    if (!paras.length) return null;
+    var left = Math.min.apply(null, paras.map(function (p) { return p.bullet ? p.bullet.x : p.left; }));
+    var right = Math.max.apply(null, paras.map(function (p) { return p.left + p.width; }));
+    var top = paras[0].top, bottom = paras[paras.length - 1].bottom;
+    paras.forEach(function (p, i) {
+      p.after = i < paras.length - 1 ? Math.max(0, paras[i + 1].top - p.bottom) : p.mb;
+      if (p.bullet) { p.bullet.indent = p.bullet.x - p.bullet.text; p.bullet.marL = p.bullet.text - left; delete p.bullet.x; delete p.bullet.text; }
+      else p.marL = p.left - left;
+      delete p.top; delete p.bottom; delete p.left; delete p.width; delete p.mb;
+    });
+    return { region: { x: left, y: top, w: right - left, h: bottom - top }, paras: paras, nowrap: /^(nowrap|pre)$/.test(cs.whiteSpace), images: extra };
+  }
+
+  // ---------- 一个元素自己的框：底色、边框、圆角、阴影、背景图 ----------
+  function radius(cs, r) {
+    function one(v, size) { return /%$/.test(v) ? num(v) / 100 * size : num(v); }
+    var rs = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map(function (v) {
+      return Math.min(one(v.split(' ')[0], r.w), r.w / 2, r.h / 2);
+    });
+    return rs;
+  }
+  function shadow(cs, op) {
+    var s = cs.boxShadow;
+    if (!s || s === 'none' || /inset/.test(s)) return null;
+    var c = /(rgba?\([^)]*\)|#[0-9a-f]+)/i.exec(s);
+    var nums = s.replace(/rgba?\([^)]*\)/, '').match(/-?[\d.]+px/g) || [];
+    if (!c || nums.length < 2) return null;
+    var x = num(nums[0]), y = num(nums[1]), blur = num(nums[2] || 0);
+    var col = color(c[1], op);
+    if (!col) return null;
+    return { x: x, y: y, blur: blur, color: col };
+  }
+  function borders(cs, op) {
+    return ['Top', 'Right', 'Bottom', 'Left'].map(function (side) {
+      var st = cs['border' + side + 'Style'], w = num(cs['border' + side + 'Width']);
+      var c = color(cs['border' + side + 'Color'], op);
+      return st === 'none' || st === 'hidden' || !w || !c ? null : { w: w, color: c, dash: st === 'dashed' ? 'dashed' : st === 'dotted' ? 'dotted' : null };
+    });
+  }
+  function sameBorder(a, b) { return a && b && a.w === b.w && a.color.hex === b.color.hex && a.color.a === b.color.a && a.dash === b.dash; }
+
+  function bgImages(el, cs) {
+    var img = cs.backgroundImage;
+    if (!img || img === 'none') return null;
+    if (/gradient\(/.test(img) || (img.match(/url\(/g) || []).length > 1) return 'raster';
+    var m = /url\(["']?([^"')]+)["']?\)/.exec(img);
+    if (!m) return 'raster';
+    var url = m[1];
+    if (cs.backgroundRepeat !== 'no-repeat' && !/^(cover|contain|100% 100%)$/.test(cs.backgroundSize)) return 'raster';
+    return { src: url, size: cs.backgroundSize, pos: cs.backgroundPosition, clip: cs.backgroundClip };
+  }
+
+  // 图片：按 object-fit 算出整张图摆在哪，露出来的窗口就是元素的框
+  function imagePlacement(win, nw, nh, fit, pos) {
+    if (!nw || !nh || fit === 'fill' || fit === '100% 100%') return win;
+    var s;
+    if (fit === 'cover') s = Math.max(win.w / nw, win.h / nh);
+    else if (fit === 'contain') s = Math.min(win.w / nw, win.h / nh);
+    else if (fit === 'scale-down') s = Math.min(1, win.w / nw, win.h / nh);
+    else s = 1;
+    var w = nw * s, h = nh * s, p = (pos || '50% 50%').split(' ');
+    function at(v, free) { return /%$/.test(v) ? num(v) / 100 * free : v === 'left' || v === 'top' ? 0 : v === 'right' || v === 'bottom' ? free : v === 'center' ? free / 2 : num(v); }
+    return { x: win.x + at(p[0], win.w - w), y: win.y + at(p[1] || '50%', win.h - h), w: w, h: h };
+  }
+
+  function rasterItem(el, why, mode) {
+    var id = rasters.length + 1;
+    el.setAttribute('data-pptx-raster', id);
+    var r = rect(el);
+    if (mode !== 'bg') {
+      // 把露出框外的子元素也算进来
+      [].forEach.call(el.querySelectorAll('*'), function (c) {
+        var b = rect(c);
+        if (b.w && b.h) {
+          var x2 = Math.max(r.x + r.w, b.x + b.w), y2 = Math.max(r.y + r.h, b.y + b.h);
+          r.x = Math.min(r.x, b.x); r.y = Math.min(r.y, b.y); r.w = x2 - r.x; r.h = y2 - r.y;
+        }
+      });
+    }
+    var x2 = Math.min(1920, r.x + r.w), y2 = Math.min(1080, r.y + r.h);
+    r.x = Math.max(0, r.x); r.y = Math.max(0, r.y); r.w = x2 - r.x; r.h = y2 - r.y;
+    var item = { type: 'raster', id: id, page: page, box: r, mode: mode || 'all', alt: el.getAttribute('aria-label') || el.getAttribute('alt') || '' };
+    rasters.push(item);
+    if (why) warn(why + '，PPT 里是一张图片' + (mode === 'bg' ? '（只是底，上面的字还能改）' : '，字不能改') + '。要能改就换写法；本来就要图片，在元素上标 data-ppt="raster"', el);
+    return r.w > 0 && r.h > 0 ? item : null;
+  }
+
+  // ---------- 走一遍 ----------
+  function paintLayer(el) {
+    var cs = getComputedStyle(el), z = cs.zIndex === 'auto' ? 0 : parseInt(cs.zIndex, 10);
+    if (cs.position === 'static') return z < 0 ? z : 0;
+    return z < 0 ? z : z === 0 ? 1 : 1 + z;
+  }
+  // 把子节点分成两种：一串行内的字（一个文本框），和单独的元素。弹性盒和网格里每个子元素、每段散字各自成块
+  function parts(el, isFlex) {
+    var out = [], cur = null;
+    function flush() { if (cur) { out.push({ text: cur, layer: 0 }); cur = null; } }
+    [].forEach.call(el.childNodes, function (n) {
+      if (n.nodeType === 3) {
+        if (isFlex) { if (n.data.trim()) { flush(); out.push({ text: [n], layer: 0 }); } return; }
+        (cur = cur || []).push(n); return;
+      }
+      if (n.nodeType !== 1 || skipped(n)) return;
+      var ncs = getComputedStyle(n);
+      if (ncs.display === 'none') return;
+      if (!isFlex && ncs.display === 'inline' && !REPLACED[n.tagName.toLowerCase()]) { (cur = cur || []).push(n); return; }
+      flush();
+      out.push({ el: n, layer: paintLayer(n) });
+    });
+    flush();
+    out = out.filter(function (p) { return p.el || hasText(p.text); });
+    // 绘制顺序：先画 z-index 小的，同一层按页面里的先后
+    out.forEach(function (p, i) { p.i = i; });
+    out.sort(function (a, b) { return a.layer - b.layer || a.i - b.i; });
+    return out;
+  }
+  function hasText(nodes) {
+    return nodes.some(function (n) {
+      if (n.nodeType === 3) return /\S/.test(n.data);
+      if (n.nodeType !== 1 || skipped(n) || getComputedStyle(n).display === 'none') return false;
+      return n.tagName === 'BR' || REPLACED[n.tagName.toLowerCase()] || hasText([].slice.call(n.childNodes));
+    });
+  }
+
+  function walk(el, op, out) {
+    if (skipped(el)) return;
+    var tag = el.tagName.toLowerCase(), ppt = el.getAttribute('data-ppt');
+    if (ppt === 'master' && opt.template) return;
+    var cs = getComputedStyle(el);
+    if (cs.display === 'none') return;
+    if (cs.display === 'contents') { emitParts(el, op, parts(el, false), out, false); return; }
+    op *= num(cs.opacity);
+    if (op <= 0.004) return;
+    var hidden = cs.visibility !== 'visible';
+    var r = rect(el), it;
+    if (!hidden) {
+      if (ppt === 'raster') { if ((it = rasterItem(el, '', 'all'))) out.push(it); return; }
+      var why = needsRaster(el, cs);
+      if (why) { if ((it = rasterItem(el, why, 'all'))) out.push(it); return; }
+      if (el.hasAttribute('data-chart')) { if ((it = chartItem(el, cs, r))) out.push(it); return; }
+      if (tag === 'img') { pushImage(el, cs, op, r, out); return; }
+      if (tag === 'table') { out.push(tableItem(el, cs, op, r)); return; }
+      if (REPLACED[tag]) { if ((it = rasterItem(el, tag + ' 转不成 PPT 里能改的东西', 'all'))) out.push(it); return; }
+    } else if (REPLACED[tag] || tag === 'table' || el.hasAttribute('data-chart')) return;
+
+    var target = out, group = null;
+    if (ppt === 'group') { group = { type: 'group', items: [], name: label(el) }; target = group.items; }
+    var isList = (tag === 'ul' || tag === 'ol') && listLike(el);
+    var ps = isList ? [] : parts(el, /flex|grid/.test(cs.display));
+    var onlyText = !isList && ps.length === 1 && !!ps[0].text;
+    var shape = hidden || r.w <= 0 || r.h <= 0 ? null : ownBox(el, cs, op, r, target, onlyText);
+    if (isList) {
+      var lb = hidden ? null : listBlock(el, cs, op);
+      if (lb) { target.push(textItem(lb)); lb.images.forEach(function (img) { walk(img, op, target); }); }
+    } else if (onlyText && shape && !hidden) {
+      // 只含文字的色块：字放进这个形状
+      var extra = [];
+      var t = measureText(el, ps[0].text, op, extra);
+      if (t) shape.text = textInShape(t, cs, r);
+      extra.forEach(function (img) { walk(img, op, target); });
+    } else emitParts(el, op, ps, target, hidden);
+    if (group && group.items.length) out.push(group);
+  }
+  function emitParts(el, op, ps, out, hidden) {
+    ps.forEach(function (p) {
+      if (p.el) { walk(p.el, op, out); return; }
+      if (hidden) return;
+      var extra = [];
+      var t = measureText(el, p.text, op, extra);
+      // 这个元素只有这一段字：段后距跟它的下边距走（只在文本框里写，带字的形状不写，免得字在形状里上下挪）
+      if (t && ps.length === 1) t.paras[0].after = num(getComputedStyle(el).marginBottom);
+      if (t) out.push(textItem(t));
+      extra.forEach(function (img) { walk(img, op, out); });
+    });
+  }
+
+  function textItem(t) {
+    return { type: 'text', box: t.region, paras: t.paras, wrap: !t.nowrap && t.paras.some(function (p) { return p.wraps > 0; }) };
+  }
+  // 带字的形状：字在形状里怎么摆
+  function textInShape(t, cs, r) {
+    var c = {
+      x: r.x + num(cs.borderLeftWidth) + num(cs.paddingLeft), y: r.y + num(cs.borderTopWidth) + num(cs.paddingTop),
+      r: r.x + r.w - num(cs.borderRightWidth) - num(cs.paddingRight), b: r.y + r.h - num(cs.borderBottomWidth) - num(cs.paddingBottom)
+    };
+    var g = t.region, ins = { l: c.x - r.x, r: r.x + r.w - c.r, t: c.y - r.y, b: r.y + r.h - c.b };
+    var dl = g.x - c.x, dr = c.r - (g.x + g.w), dt = g.y - c.y, db = c.b - (g.y + g.h);
+    var al = null;
+    if (dl > 0.5 || dr > 0.5) {
+      if (Math.abs(dl - dr) <= 1) al = 'center';
+      else if (dr <= 0.5) al = 'right';
+      else { ins.l += dl; ins.r += Math.max(0, dr); }
+    }
+    var single = t.paras.length === 1 && !t.paras[0].wraps && !t.paras[0].runs.some(function (x) { return x.br; });
+    var anchor = 'top';
+    if (single) {
+      // 只有一行：字落在哪只看这一行的中线，和行高无关。PPT 里上下居中、单倍行距，字落在同一个地方。
+      // 这一行本来就在内边距里上下居中时，内边距照网页写；不居中时，用内边距把居中的范围收到这一行上
+      anchor = 'center';
+      if (Math.abs(dt - db) > 1) { ins.t = g.y - r.y; ins.b = r.y + r.h - (g.y + g.h); }
+      t.paras[0].single = true;
+    } else if (Math.abs(dt - db) <= 1 && dt > 0.5) anchor = 'center';
+    else if (db <= 0.5 && dt > 0.5) anchor = 'bottom';
+    else ins.t += Math.max(0, dt);
+    if (al) t.paras.forEach(function (p) { p.align = al; });
+    return { paras: t.paras, inset: ins, anchor: anchor, wrap: !t.nowrap && t.paras.some(function (p) { return p.wraps > 0; }) };
+  }
+
+  // 元素自己的框画成什么。返回能装字的那个形状（没有就是 null）
+  function ownBox(el, cs, op, r, out, onlyText) {
+    var fill = color(cs.backgroundColor, op);
+    var bs = borders(cs, op), uniform = !!bs[0] && bs.every(function (b) { return sameBorder(b, bs[0]); });
+    var rad = radius(cs, r), sh = shadow(cs, op);
+    var bg = bgImages(el, cs);
+    if (bg === 'raster' || hasPseudo(el)) {
+      var it = rasterItem(el, bg === 'raster' ? '背景是渐变或平铺的图' : '有 ::before 或 ::after 伪元素', 'bg');
+      if (it) out.push(it);
+      return null;
+    }
+    // 细于 3 像素、没有字没有边框的色块是一条线
+    if (fill && !bs.some(Boolean) && !rad.some(Boolean) && !bg && !el.firstElementChild && !/\S/.test(el.textContent) &&
+        Math.min(r.w, r.h) <= 3 && Math.max(r.w, r.h) >= 4 * Math.min(r.w, r.h)) {
+      var hz = r.w >= r.h;
+      out.push({ type: 'line', x1: r.x + (hz ? 0 : r.w / 2), y1: r.y + (hz ? r.h / 2 : 0), x2: r.x + (hz ? r.w : r.w / 2), y2: r.y + (hz ? r.h / 2 : r.h), w: hz ? r.h : r.w, color: fill });
+      return null;
+    }
+    // 网页的边框画在框里面，PPT 的边线一半在里一半在外，所以形状往里收半个边框宽
+    var inset = uniform ? bs[0].w / 2 : 0;
+    var b = { x: r.x + inset, y: r.y + inset, w: r.w - 2 * inset, h: r.h - 2 * inset };
+    var base = { type: 'rect', box: b, radius: rad.some(Boolean) ? rad : null, name: label(el) };
+    var shape = null;
+    if (bg) {
+      // 背景图：底色在下，图在中间，边框和字在上
+      if (fill || sh) out.push(Object.assign({}, base, { fill: fill, shadow: sh }));
+      var nat = natural[bg.src] || [0, 0];
+      var size = bg.size === '100% 100%' ? 'fill' : bg.size;
+      out.push({ type: 'image', src: bg.src, box: imagePlacement(r, nat[0], nat[1], size, bg.pos), win: r, alt: '', radius: base.radius, opacity: op });
+      if (uniform || onlyText) { shape = Object.assign({}, base, { stroke: uniform ? bs[0] : null }); out.push(shape); }
+    } else if (fill || uniform || sh) {
+      shape = Object.assign({}, base, { fill: fill, stroke: uniform ? bs[0] : null, shadow: sh });
+      out.push(shape);
+    }
+    // 四边不一样的边框：每条边画一条线
+    if (!uniform) bs.forEach(function (s, i) {
+      if (!s) return;
+      var l = { type: 'line', w: s.w, color: s.color, dash: s.dash };
+      if (i === 0 || i === 2) { l.x1 = r.x; l.x2 = r.x + r.w; l.y1 = l.y2 = i === 0 ? r.y + s.w / 2 : r.y + r.h - s.w / 2; }
+      else { l.y1 = r.y; l.y2 = r.y + r.h; l.x1 = l.x2 = i === 3 ? r.x + s.w / 2 : r.x + r.w - s.w / 2; }
+      out.push(l);
+    });
+    return shape;
+  }
+  var natural = {};
+  function preload(slides) {
+    var urls = {};
+    slides.forEach(function (s) {
+      [s].concat([].slice.call(s.querySelectorAll('*'))).forEach(function (e) {
+        var m = /url\(["']?([^"')]+)["']?\)/.exec(getComputedStyle(e).backgroundImage);
+        if (m) urls[m[1]] = 1;
+      });
+    });
+    return Promise.all(Object.keys(urls).map(function (u) {
+      return new Promise(function (ok) {
+        var im = new Image();
+        im.onload = function () { natural[u] = [im.naturalWidth, im.naturalHeight]; ok(); };
+        im.onerror = function () { ok(); };
+        im.src = u;
+      });
+    }));
+  }
+
+  function pushImage(el, cs, op, r, out) {
+    var bl = num(cs.borderLeftWidth) + num(cs.paddingLeft), bt = num(cs.borderTopWidth) + num(cs.paddingTop);
+    var win = { x: r.x + bl, y: r.y + bt, w: r.w - bl - num(cs.borderRightWidth) - num(cs.paddingRight), h: r.h - bt - num(cs.borderBottomWidth) - num(cs.paddingBottom) };
+    if (win.w <= 0 || win.h <= 0) return;
+    var shape = ownBox(el, cs, op, r, out, false);
+    var src = el.currentSrc || el.src;
+    if (!src) return;
+    var rad = radius(cs, r);
+    out.push({
+      type: 'image', src: src, win: win, alt: el.getAttribute('alt') || '', opacity: op,
+      box: imagePlacement(win, el.naturalWidth, el.naturalHeight, cs.objectFit, cs.objectPosition),
+      radius: shape && shape.radius || (rad.some(Boolean) ? rad : null)
+    });
+  }
+
+  // ---------- 表格 ----------
+  function tableItem(el, cs, op, r) {
+    var rows = [], colW = [], rowH = [];
+    [].forEach.call(el.rows, function (tr, i) {
+      var rr = rect(tr);
+      rowH.push(rr.h);
+      var cells = [];
+      [].forEach.call(tr.cells, function (td, j) {
+        var c = getComputedStyle(td), cr = rect(td);
+        if (td.colSpan > 1 || td.rowSpan > 1) warn('表格里有合并的格子，PPT 里不合并', td);
+        if (i === 0) colW.push(cr.w);
+        var images = [];
+        var nodes = [].slice.call(td.childNodes);
+        var runs = collectRuns(nodes, op, [], images);
+        var p = paragraph(null, c, runs);
+        var fill = color(c.backgroundColor, op) || color(getComputedStyle(tr).backgroundColor, op);
+        var bs = borders(c, op);
+        cells.push({
+          para: p, fill: fill, borders: bs,
+          pad: [num(c.paddingLeft), num(c.paddingRight), num(c.paddingTop), num(c.paddingBottom)],
+          valign: c.verticalAlign === 'middle' ? 'center' : c.verticalAlign === 'bottom' ? 'bottom' : 'top'
+        });
+        if (images.length) warn('表格的格子里有图片，PPT 里不带', td);
+      });
+      rows.push(cells);
+    });
+    return { type: 'table', box: r, rows: rows, colW: colW, rowH: rowH };
+  }
+
+  // ---------- 图表 ----------
+  function chartItem(el, cs, r) {
+    var spec = JSON.parse(el.getAttribute('data-chart'));
+    var v = function (n) { return cs.getPropertyValue(n).trim(); };
+    var col = function (n) { var c = color(v(n)); return c ? c.hex : null; };
+    var ch = el.querySelector('.ch') || el;
+    var ccs = getComputedStyle(ch);
+    var item = {
+      type: 'chart', box: r, spec: spec,
+      colors: [1, 2, 3, 4, 5, 6].map(function (i) { return col('--chart-' + i); }),
+      mute: col('--chart-mute'), axis: col('--chart-axis'),
+      font: family(ccs.fontFamily), color: (color(ccs.color) || { hex: '1A1A1A' }).hex,
+      labelSize: num(v('--chart-label-size')) || num(ccs.fontSize), valueSize: num(v('--chart-value-size')) || num(ccs.fontSize)
+    };
+    // 横条和堆叠 PPT 这边还画不出原生的，先截成图片
+    if (spec.type === 'bar' || spec.stacked) {
+      return rasterItem(el, spec.type === 'bar' ? '横条图还转不成原生图表' : '堆叠图还转不成原生图表', 'all');
+    }
+    // 竖柱：柱子之间的空按网页量，折成 PPT 的「间隙宽度」（占一根柱宽的百分之几）
+    var cat = ch.querySelector('.ch-cat'), cols = ch.querySelector('.ch-cols'), bar = ch.querySelector('.ch-bar');
+    if (spec.type === 'column' && cat && cols && bar && bar.getBoundingClientRect().width > 0) {
+      var bw = bar.getBoundingClientRect().width;
+      item.gap = Math.max(0, Math.min(500, Math.round((cat.getBoundingClientRect().width - cols.getBoundingClientRect().width) / bw * 100)));
+    }
+    return item;
+  }
+
+  // ---------- 入口 ----------
+  function slidesOf(lang) {
+    return [].slice.call(document.getElementById('stage').querySelectorAll('.slide:not(.old):not(.master-view)[lang="' + lang + '"]'));
+  }
+  window.__deckMeasure = async function (o) {
+    opt = o || {};
+    // 页面藏着的时候它用的字体不会加载，先把登记过的字体全加载上，不然量到的是后备字体
+    var faces = [];
+    document.fonts.forEach(function (f) { faces.push(f.load().catch(function () {})); });
+    await Promise.all(faces);
+    await document.fonts.ready;
+    var stage = document.getElementById('stage');
+    stage.style.transform = 'none'; stage.style.left = '0px'; stage.style.top = '0px';
+    document.body.classList.add('bare');
+    var css = document.createElement('style');
+    css.textContent = '*,*::before,*::after{animation:none!important;transition:none!important}';
+    document.head.appendChild(css);
+    var slides = slidesOf(opt.lang);
+    await preload(slides);
+    slides.forEach(function (s) { s.classList.remove('on'); });
+    var pages = [];
+    for (var k = 0; k < slides.length; k++) {
+      var s = slides[k];
+      page = String(k + 1);
+      s.classList.add('on');
+      var sr = s.getBoundingClientRect();
+      O = { x: sr.left, y: sr.top };
+      var scs = getComputedStyle(s), items = [], it;
+      var sbg = bgImages(s, scs), all = { x: 0, y: 0, w: 1920, h: 1080 };
+      if (sbg === 'raster') { if ((it = rasterItem(s, '页面底色是渐变或平铺的图', 'bg'))) items.push(it); }
+      else if (sbg) {
+        var nat = natural[sbg.src] || [0, 0];
+        items.push({ type: 'image', src: sbg.src, win: all, alt: '', box: imagePlacement(all, nat[0], nat[1], sbg.size === '100% 100%' ? 'fill' : sbg.size, sbg.pos) });
+      }
+      emitParts(s, 1, parts(s, false), items, false);
+      var ttl = s.querySelector('.ttl, h1');
+      pages.push({ name: s.getAttribute('data-page'), title: ttl ? ttl.textContent.replace(/\s+/g, ' ').trim() : '', bg: color(scs.backgroundColor), items: items });
+      s.classList.remove('on');
+    }
+    return { pages: pages, warnings: warnings, rasters: rasters.map(function (x) { return { id: x.id, page: +x.page, box: x.box, mode: x.mode }; }) };
+  };
+
+  // 截图前：只露出要截的那个元素，别的都藏起来，底是透明的
+  window.__deckIsolate = function (pageNo, id, mode) {
+    slidesOf(opt.lang).forEach(function (s, i) { s.classList.toggle('on', i === pageNo - 1); });
+    [].forEach.call(document.querySelectorAll('[data-pptx-iso]'), function (e) { e.removeAttribute('data-pptx-iso'); });
+    document.querySelector('[data-pptx-raster="' + id + '"]').setAttribute('data-pptx-iso', mode);
+    var css = document.getElementById('pptx-iso');
+    if (!css) { css = document.createElement('style'); css.id = 'pptx-iso'; document.head.appendChild(css); }
+    css.textContent = 'html,body,#stage{background:transparent!important}' +
+      '.slide.on,.slide.on *{visibility:hidden!important}' +
+      '.slide.on[data-pptx-iso],.slide.on [data-pptx-iso],.slide.on [data-pptx-iso="all"] *{visibility:visible!important}' +
+      '.slide.on[data-pptx-iso="bg"],.slide.on [data-pptx-iso="bg"]{color:transparent!important;text-shadow:none!important}';
+    return true;
+  };
+})();
