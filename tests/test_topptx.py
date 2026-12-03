@@ -107,12 +107,8 @@ def setUpModule():
     global tmp, deck
     if HAS_CHROME:
         tmp = Path(tempfile.mkdtemp(prefix="deck-pptx-test-"))
+        unittest.addModuleCleanup(shutil.rmtree, tmp, ignore_errors=True)  # 新建测试稿出错也删
         deck = make_deck(tmp)
-
-
-def tearDownModule():
-    if tmp:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 @unittest.skipUnless(HAS_CHROME, "没有 Chrome")
@@ -269,6 +265,7 @@ class SampleTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp(prefix="deck-pptx-sample-"))
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)  # 准备到一半出错也删
         copy = cls.tmp / "sample"
         shutil.copytree(SAMPLE, copy, ignore=shutil.ignore_patterns(".DS_Store"))
         git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com"]
@@ -288,10 +285,6 @@ class SampleTest(unittest.TestCase):
         assert r.returncode == 0, cls.log
         cls.out_path = out
         cls.ref, cls.out = pptx_shapes.read(REF), pptx_shapes.read(out)
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def pairs(self):
         for rs, os_ in zip(self.ref["slides"], self.out["slides"]):
