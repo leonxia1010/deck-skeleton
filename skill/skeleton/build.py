@@ -230,8 +230,23 @@ def inline_assets(text, ref=None):
 def main():
     presenter = "--presenter" in sys.argv[1:]
     final = "--final" in sys.argv[1:] or presenter  # 讲者版和交付版一样不带做稿用的东西，只多讲者备注
-    work = not final
     cfg = json.loads((ROOT / "deck.json").read_text(encoding="utf-8"))
+    out, info = assemble(cfg, final, presenter)
+    if not info["with_notes"] and re.search(r"<aside\b[^>]*\bnotes\b|deck-notes|id=\"nt\"", out):
+        sys.exit(f"交付版里还留着讲者备注的东西，没写 {cfg.get('output') or ROOT.name + '.html'}。备注块要写成 <aside class=\"notes\">…</aside>，放在 <section> 里面")
+
+    if presenter:
+        base = cfg.get("output") or ROOT.name + ".html"
+        name = (base[:-5] if base.endswith(".html") else base) + "-presenter.html"
+    else:
+        name = (cfg.get("output") or ROOT.name + ".html") if final else "index.html"
+    (ROOT / name).write_text(out, encoding="utf-8")
+    report(name, out, cfg, info)
+
+
+def assemble(cfg, final=False, presenter=False, inline=True):
+    """拼成一个网页，返回 (网页, 拼装信息)。inline=False 时 assets/ 下的文件不内嵌，留相对路径（转 pptx 时量页面用）。"""
+    work = not final
     langs = cfg["langs"]
     title = cfg["title"]
     titles = title if isinstance(title, dict) else {l: title for l in langs}
@@ -263,16 +278,16 @@ def main():
     ]:
         out = out.replace(key, value)
     out = out.replace("{{FONTS}}", font_faces(out, cfg["fonts"]) if cfg.get("fonts") else "")
-    out = inline_assets(out, ref)
-    if not with_notes and re.search(r"<aside\b[^>]*\bnotes\b|deck-notes|id=\"nt\"", out):
-        sys.exit(f"交付版里还留着讲者备注的东西，没写 {cfg.get('output') or ROOT.name + '.html'}。备注块要写成 <aside class=\"notes\">…</aside>，放在 <section> 里面")
+    if inline:
+        out = inline_assets(out, ref)
+    return out, {"shown": shown, "hidden": hidden, "notes": notes, "with_notes": with_notes,
+                 "by_lang": by_lang, "ref": ref, "old_names": old_names}
 
-    if presenter:
-        base = cfg.get("output") or ROOT.name + ".html"
-        name = (base[:-5] if base.endswith(".html") else base) + "-presenter.html"
-    else:
-        name = (cfg.get("output") or ROOT.name + ".html") if final else "index.html"
-    (ROOT / name).write_text(out, encoding="utf-8")
+
+def report(name, out, cfg, info):
+    """拼完以后打印页号、讲者备注、断网和漏翻检查。"""
+    langs, shown, hidden, notes, with_notes = cfg["langs"], info["shown"], info["hidden"], info["notes"], info["with_notes"]
+    by_lang, ref, old_names = info["by_lang"], info["ref"], info["old_names"]
     print(f"已拼好 {name}：{len(shown)} 页 × {len(langs)} 种语言，{len(out.encode()) // 1024} KB，骨架 {(SKEL / 'VERSION').read_text().strip()}")
     if with_notes:
         print(f"讲者备注：{len(notes)} 页有" + ("，没写的：" + "  ".join(n for n in shown if n not in notes) if len(notes) < len(shown) else ""))
