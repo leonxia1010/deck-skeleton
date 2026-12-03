@@ -851,6 +851,22 @@
     return item;
   }
 
+  // 字被后面画的不透明矩形整个盖住：网页上就看不到，PPT 里也一样，提醒一句
+  function covered(items) {
+    var flat = [];
+    (function f(xs) { xs.forEach(function (x) { if (x.type === 'group') f(x.items); else flat.push(x); }); })(items);
+    flat.forEach(function (a, i) {
+      var paras = a.type === 'text' ? a.paras : a.type === 'rect' && a.text ? a.text.paras : null, b = a.box;
+      if (!paras || !flat.slice(i + 1).some(function (c) {
+        return c.type === 'rect' && !c.geom && c.fill && c.fill.a >= 0.999 && c.box.x <= b.x + 1 && c.box.y <= b.y + 1 &&
+          c.box.x + c.box.w >= b.x + b.w - 1 && c.box.y + c.box.h >= b.y + b.h - 1;
+      })) return;
+      var s = paras.map(function (p) { return p.runs.map(function (r) { return r.text || ''; }).join(''); }).join(' ');
+      warnings.push('第 ' + page + ' 页（「' + (s.length > 16 ? s.slice(0, 16) + '…' : s) + '」）：这段字被后面画的不透明形状整个盖住了，网页上看不到，PPT 里也一样。' +
+        '要露出来，让字画在形状上面，比如给字所在的块加 position:relative');
+    });
+  }
+
   // ---------- 入口 ----------
   function slidesOf(lang) {
     return [].slice.call(document.getElementById('stage').querySelectorAll('.slide:not(.old):not(.master-view)[lang="' + lang + '"]'));
@@ -886,6 +902,7 @@
         items.push({ type: 'image', src: sbg.src, win: all, alt: '', box: imagePlacement(all, nat[0], nat[1], sbg.size === '100% 100%' ? 'fill' : sbg.size, sbg.pos) });
       }
       emitParts(s, 1, parts(s, false), items, false);
+      covered(items);
       var ttl = s.querySelector('.ttl, h1');
       pages.push({ name: s.getAttribute('data-page'), title: ttl ? ttl.textContent.replace(/\s+/g, ' ').trim() : '', bg: color(scs.backgroundColor), items: items });
       s.classList.remove('on');
