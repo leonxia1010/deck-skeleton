@@ -64,8 +64,8 @@ def why_unavailable():
     return ""
 
 
-def staged_sources():
-    index = own_git_dir() / "deck-archive.index"
+def staged_sources(git_dir):
+    index = git_dir / "deck-archive.index"
     here = [p for p in SOURCES if (ROOT / p).exists()]
     gone = [p for p in SOURCES if p not in here]
     if here:
@@ -79,8 +79,8 @@ def newest():
     return git("rev-parse", "-q", "--verify", ARCHIVE_LINE, tolerate=(1,))
 
 
-def keep(kept_at):
-    index = staged_sources()
+def keep(kept_at, git_dir=None):
+    index = staged_sources(git_dir or own_git_dir())
     tree, parent = git("write-tree", index=index), newest()
     if parent and git("rev-parse", parent + "^{tree}") == tree:
         return None
@@ -90,7 +90,11 @@ def keep(kept_at):
 
 
 def keep_if_available(kept_at):
-    return None if why_unavailable() else keep(kept_at)
+    try:
+        git_dir = own_git_dir()
+    except ArchiveError:
+        return None
+    return keep(kept_at, git_dir)
 
 
 def page_name(path):
@@ -124,7 +128,7 @@ def on_the_line(sha):
 
 
 def differs_from_now(sha):
-    return touched(paths_from("diff", "--cached", "--name-only", on_the_line(sha), index=staged_sources()))
+    return touched(paths_from("diff", "--cached", "--name-only", on_the_line(sha), index=staged_sources(own_git_dir())))
 
 
 def compare_with(sha):
@@ -148,14 +152,14 @@ def comparing():
 
 
 def restore(sha, page=None):
-    own_git_dir()
+    git_dir = own_git_dir()
     on_the_line(sha)
-    keep(KEPT_BEFORE_RESTORE)
-    return restore_page(sha, page) if page is not None else restore_all(sha)
+    keep(KEPT_BEFORE_RESTORE, git_dir)
+    return restore_page(sha, page) if page is not None else restore_all(sha, git_dir)
 
 
-def restore_all(sha):
-    index = staged_sources()
+def restore_all(sha, git_dir):
+    index = staged_sources(git_dir)
     now, then = set(paths_from("ls-files", index=index)), set(paths_from("ls-tree", "-r", "--name-only", sha))
     changed = paths_from("diff", "--cached", "--name-only", sha, index=index)
     git("read-tree", sha, index=index)

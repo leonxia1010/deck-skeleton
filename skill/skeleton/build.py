@@ -54,6 +54,7 @@ FONT_CACHE_KEEP = 40
 DEV_BLOCK = re.compile(r"/\*<dev>\*/.*?/\*</dev>\*/|<!--<dev>-->.*?<!--</dev>-->", re.S)
 GRID_KEYS = ("bleed-x", "title-top", "title-bottom", "title2-bottom", "body-top", "body-bottom", "foot-top", "foot-bottom")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]+")
+EMBEDDED_DATA = re.compile(r"(?<=;base64,)[A-Za-z0-9+/=]{64,}")
 NOTES = re.compile(r"""<aside\b[^>]*\bclass=["'][^"']*\bnotes\b[^"']*["'][^>]*>(.*?)</aside>\s*""", re.S)
 PAGE_FOR = re.compile(r"<!--\s*for:\s*([\w\- ]+?)\s*-->")
 FOR_ATTR = re.compile(r"""\s+data-for\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""")
@@ -618,7 +619,7 @@ def report(name, out, cfg, info):
     if ref:
         print(f"对比 {ref}：" + ("  ".join(old_names) if old_names else "没有哪一页和它不一样"))
     # 断网检查：除了 <a> 链接，成品里不该再有要联网才能加载的东西
-    remote = re.findall(r"""<(?!a\b)[^>]*?\b(?:src|href)="(https?://[^"]+)"|url\(['"]?(https?://[^'")]+)|@import\s+['"](https?://[^'"]+)""", out)
+    remote = re.findall(r"""<(?!a\b)[^>]*?\b(?:src|href)="(https?://[^"]+)"|url\(['"]?(https?://[^'")]+)|@import\s+['"](https?://[^'"]+)""", EMBEDDED_DATA.sub("", out))
     for url in sorted({u for group in remote for u in group if u}):
         print(f"注意，断网时加载不了：{url}")
     # 漏翻检查：英文页里不该还有中文。确实要留的（账号名之类）列在 deck.json 的 keepCJK 里
