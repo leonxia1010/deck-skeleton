@@ -91,7 +91,7 @@
       ['对比', [{ label: '新旧版对比', title: '这一页换成旧版看一眼，再点换回来', run: function () { D.compareOld(); }, when: function () { return !!D.compare; } }]],
       ['批注', [{ label: '新建批注', title: '新建批注（⇧⌘M）。选中了东西就挂在它上面；没选就点页面上一处或拖一个框（C）', run: function () { D.newComment(); }, on: function () { return has('rv-pick'); } },
         { label: '批注栏', title: '显示或收起右栏', run: function () { toggleRight('rv'); }, on: function () { return has('rv-open'); } }]],
-      ['历史', [{ label: '改动历史', run: right('hi') }, { label: '存档', run: right('hi') }]],
+      ['历史', [{ label: '改动历史和存档', run: right('hi') }]],
       ['合稿', [{ label: '收稿', run: right('in') }, { label: '交给同事', run: handDlg }]]
     ]],
     ['视图', [
@@ -323,13 +323,77 @@
     row(g, '圆角', ph('未定', '10', '圆角', 'sh-num'));
     row(g, '线宽', ph('未定', '10', '线宽', 'sh-num'));
   }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function clock(ts) {
+    var d = new Date(ts * 1000), day = d.toDateString() === new Date().toDateString() ? '今天' : (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日';
+    return day + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
+  }
+  function pageNos(names) {
+    var nos = names.map(function (n) { return D.pages.indexOf(n) + 1; }).filter(Boolean).sort(function (x, y) { return x - y; }), gone = names.length - nos.length;
+    return (nos.length ? '第 ' + nos.join('、') + ' 页' : '') + (gone ? (nos.length ? '、' : '') + gone + ' 个现在没有的页' : '');
+  }
+  function archive(body) {
+    return fetch('api/archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j.error || '没做成'; return j; }); })
+      .then(function () { location.reload(); }, function (e) { tip(String(e)); });
+  }
   D.archiveUI = function (into) {
     if (view !== 'edit') return;
-    var g = sec(into, '存档', '03');
-    hint(g, '还没有存档');
-    row(g, '', [ph('看那时的样子', '03'), ph('和现在对比', '03')]);
-    row(g, '', [ph('整份退回', '03'), ph('只退这一页', '03')]);
+    var g = sec(into, '存档'), all = false;
     sec(into, '改动记录和全部替换');
+    function draw(j) {
+      while (g.children.length > 1) g.removeChild(g.lastChild);
+      if (j.off || !j.list.length) { hint(g, j.off || '还没有存档，下一次拼装时留第一份'); return; }
+      if (j.comparing) {
+        var bar = row(g, '', [el('span', 'sh-item', '正在对比' + (D.compareName || '') + '：' + (D.old.length ? pageNos(D.old) + '不一样' : '没有哪一页不一样'))]);
+        bar.classList.add('sh-cmp');
+        var flip = keep(el('button', 'sh-cmd', '这一页换着看')), end = keep(el('button', 'sh-cmd', '结束对比'));
+        flip.onclick = function () { D.compareOld(); };
+        end.onclick = function () { archive({ compare: null }); };
+        row(g, '', [flip, end]);
+      }
+      var groups = [];
+      j.list.forEach(function (a) {
+        var last = groups[groups.length - 1];
+        if (last && last[last.length - 1].ts - a.ts < 600) last.push(a); else groups.push([a]);
+      });
+      groups.slice(0, all ? groups.length : 30).forEach(function (grp) {
+        var rest = el('div', 'sh-more');
+        grp.forEach(function (a, k) {
+          var what = a.first ? '第一份' : '改了' + [pageNos(a.pages)].concat(a.other).filter(Boolean).join('、');
+          var cmp = keep(el('button', 'sh-cmd', '对比')), back = keep(el('button', 'sh-cmd', '退回 ▾'));
+          var line = row(k ? rest : g, '', [el('span', 'sh-item' + (j.comparing === a.id ? ' on' : ''), clock(a.ts) + '　' + what), cmp, back]);
+          line.title = a.note;
+          cmp.title = '这一份和现在哪几页不一样，换着看';
+          cmp.onclick = function () { archive({ compare: a.id, name: ' ' + clock(a.ts) + ' 的存档' }); };
+          back.onclick = function () {
+            if (D.unsaved && D.unsaved()) { tip('有没保存的改动，先保存或放弃再退回'); return; }
+            var c = D.current(), sure = '';
+            function ask(label, body) {
+              return [label, function () {
+                if (sure === label) { archive(body); return; }
+                sure = label;
+                [].forEach.call(menu.children, function (b) { if (b.firstChild.data === label) b.firstChild.data = '再点一次：' + label + '（现在的会先留一份）'; });
+                return true;
+              }];
+            }
+            under(back, [ask('整份退回到这一份', { restore: a.id }), ask('只退第 ' + (c.index + 1) + ' 页', { restore: a.id, page: c.name })]);
+          };
+        });
+        if (grp.length > 1) {
+          var more = keep(el('button', 'sh-fold', '这十分钟里还有 ' + (grp.length - 1) + ' 份'));
+          more.onclick = function () { rest.classList.toggle('open'); };
+          g.appendChild(more);
+          g.appendChild(rest);
+        }
+      });
+      if (!all && groups.length > 30) {
+        var older = keep(el('button', 'sh-fold', '更早的 ' + (groups.length - 30) + ' 组'));
+        older.onclick = function () { all = true; draw(j); };
+        g.appendChild(older);
+      }
+    }
+    fetch('api/archives').then(function (r) { return r.json(); }).then(draw).catch(function () { hint(g, '读不到存档：本地服务停了'); });
   };
   function inEdit() { return view === 'edit'; }
   D.rightTabs = [{ key: 'fm', zh: '格式', en: 'Format', at: 1, when: inEdit, draw: drawFormat },
@@ -505,7 +569,7 @@
       row.oncontextmenu = function (e) {
         e.preventDefault();
         D.show(k);
-        openMenu(e.clientX, e.clientY, [['从这一页放映', function () { play(false); }], ['新建页', '06'], ['复制这一页', '06'], ['隐藏这一页', '06'], ['只给自己人', '06'], ['只给客户', '06'], ['这一页退回存档', '03']]);
+        openMenu(e.clientX, e.clientY, [['从这一页放映', function () { play(false); }], ['新建页', '06'], ['复制这一页', '06'], ['隐藏这一页', '06'], ['只给自己人', '06'], ['只给客户', '06'], ['这一页退回存档…', function () { openRight('hi'); }]]);
       };
       left.appendChild(row);
       if (io) io.observe(row); else paint(row);

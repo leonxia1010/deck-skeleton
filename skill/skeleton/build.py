@@ -45,6 +45,7 @@ from pathlib import Path
 SKEL = Path(__file__).resolve().parent
 sys.path.insert(0, str(SKEL))  # 用 -I 跑时脚本所在目录不在搜索路径里
 sys.dont_write_bytecode = True  # 不在稿子的 skeleton/ 里留 __pycache__
+import archive  # noqa: E402
 import charts  # noqa: E402
 import htmltree  # noqa: E402
 ROOT = SKEL.parent
@@ -485,15 +486,25 @@ def main(argv=None):
     ap.add_argument("--version", help="拼发出去的某一种版本，如 external、presenter、internal，或 deck.json 的 versions 里自己加的")
     ap.add_argument("--final", action="store_true", help="同 --version external：对外版")
     ap.add_argument("--presenter", action="store_true", help="同 --version presenter：讲者版")
+    ap.add_argument("--compare", help="这一次拼工作版时和稿子 git 里的哪一版对比，盖过 deck.json 的 compare")
+    ap.add_argument("--compare-name", help="对比的那一版在页面上叫什么")
     a = ap.parse_args(sys.argv[1:] if argv is None else argv)
     vid = a.version or ("presenter" if a.presenter else "external" if a.final else None)
     cfg = json.loads((ROOT / "deck.json").read_text(encoding="utf-8"))
     name = output_name(cfg, vid) if vid else "index.html"
+    if a.compare:
+        cfg["compare"], cfg["compareName"] = a.compare, a.compare_name or a.compare
     out, info = assemble(cfg, vid)
     if not info["with_notes"] and re.search(r"<aside\b[^>]*\bnotes\b|deck-notes|id=\"nt\"", out):
         sys.exit(f"这一版不带讲稿，但拼出来的网页里还留着讲者备注的东西，没写 {name}。备注块要写成 <aside class=\"notes\">…</aside>，放在 <section> 里面")
     (ROOT / name).write_text(out, encoding="utf-8")
     report(name, out, cfg, info)
+    if vid is None:
+        try:
+            if archive.snapshot():
+                print("存档：源文件和上一份不一样，留了一份")
+        except (archive.Off, OSError) as e:
+            print(f"注意，存档没留上：{e}")
     return info
 
 
@@ -529,6 +540,8 @@ def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
 
     favicon = f'<link rel="icon" href="{cfg["favicon"]}">\n' if cfg.get("favicon") else ""
     config = {"id": ROOT.name, "langs": langs, "titles": titles, "pages": shown, "compare": ref, "old": old_names}
+    if ref and cfg.get("compareName"):
+        config["compareName"] = cfg["compareName"]
     if with_notes:
         config["notes"] = notes
     if work:
