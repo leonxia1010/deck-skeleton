@@ -8,8 +8,8 @@
   skeleton/     骨架（本文件所在目录），不手改
 
 用法：
-  python3 -I skeleton/build.py            拼工作版 index.html（带出血线和审稿栏）
-  python3 -I skeleton/build.py --version external   拼发出去的某一种版本（不带出血线、审稿栏、旧版对比，别的版本的内容不进源码）
+  python3 -I skeleton/build.py            拼工作版 index.html（带出血线和批注）
+  python3 -I skeleton/build.py --version external   拼发出去的某一种版本（不带出血线、批注、旧版对比，别的版本的内容不进源码）
   python3 -I skeleton/build.py --final      同 --version external：对外版，不带讲稿，文件名取 deck.json 的 output
   python3 -I skeleton/build.py --presenter  同 --version presenter：讲者版，页面和对外版一样，加上讲稿，文件名是 output 后面加 -presenter
 

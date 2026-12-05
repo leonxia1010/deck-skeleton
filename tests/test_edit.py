@@ -110,7 +110,7 @@ class Stamp(DeckCase):
         with contextlib.redirect_stdout(io.StringIO()):
             work, _ = self.build.assemble(self.cfg())
             final, _ = self.build.assemble(self.cfg(), "external")
-        for mark in ("sh-top", "deck:dirty", "api/save"):
+        for mark in ("sh-top", "deck:dirty", "api/save", "sh-dlg", "rv-card", "rv-pins"):
             self.assertIn(mark, work)
             self.assertNotIn(mark, final)
         self.assertIn("D.viewport", final)
@@ -685,6 +685,25 @@ class Served(DeckCase):
         self.assertEqual(code, 200)
         self.assertIn("<li>不用图片或符号字符冒充项目符号</li>", self.read("text"))
         self.assertEqual(self.call("/api/changes")[1]["changes"], [])
+
+    def test_comments_and_replies_live_in_separate_files(self):
+        section = self.shown("text", ZH)
+        at, _ = self.page_at(section, self.find(section, "不用图片或符号字符冒充项目符号")[0])
+        thread = {"id": "mabc", "kind": "el", "lang": ZH, "quote": "", "at": at, "msgs": [{"by": "小王", "ts": "2026-01-01T00:00:00Z", "text": "换个说法"}]}
+        state = {"v": 2, "deck": "", "choices": {}, "all": [], "pages": {"text": {"marks": [thread]}}}
+        replies = {"mabc": [{"by": "AI", "ts": "2026-01-01T01:00:00Z", "text": "改了"}]}
+        (self.deck / "review").mkdir(exist_ok=True)
+        (self.deck / "review" / "replies.json").write_text(json.dumps(replies, ensure_ascii=False), encoding="utf-8")
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/review", data=json.dumps({"state": state, "md": "# 批注\n"}).encode(),
+                                     headers={"Content-Type": "application/json"}, method="PUT")
+        with urllib.request.urlopen(req, timeout=30) as r:
+            self.assertEqual(r.status, 200)
+        code, out = self.call("/api/review")
+        self.assertEqual(code, 200)
+        self.assertEqual(out["state"], state)
+        self.assertEqual(out["replies"], replies)
+        self.assertEqual(out["where"], {"mabc": at["e"]})
+        self.assertEqual(json.loads((self.deck / "review" / "replies.json").read_text(encoding="utf-8")), replies)
 
     def test_conflict_comes_back_with_current_content(self):
         body = self.payload("我打的字")
