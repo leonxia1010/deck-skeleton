@@ -5,3 +5,5 @@ __pycache__/
 .recover/
 # 给 Leon 试用的示范稿，地址要活得过重启，不进仓库
 playground/
+# 验收样本（真稿子）在本机的位置，不进仓库
+tests/samples.local.json
