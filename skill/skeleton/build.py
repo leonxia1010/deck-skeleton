@@ -37,6 +37,7 @@ import mimetypes
 import re
 import subprocess
 import sys
+import tempfile
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -44,7 +45,9 @@ SKEL = Path(__file__).resolve().parent
 sys.path.insert(0, str(SKEL))  # 用 -I 跑时脚本所在目录不在搜索路径里
 sys.dont_write_bytecode = True  # 不在稿子的 skeleton/ 里留 __pycache__
 import charts  # noqa: E402
+import htmltree  # noqa: E402
 ROOT = SKEL.parent
+FONT_CACHE = Path(tempfile.gettempdir()) / "deck-skeleton-fonts"  # 截好的字体存在这里，稿子用到的字没变就不重截
 DEV_BLOCK = re.compile(r"/\*<dev>\*/.*?/\*</dev>\*/|<!--<dev>-->.*?<!--</dev>-->", re.S)
 GRID_KEYS = ("bleed-x", "title-top", "title-bottom", "title2-bottom", "body-top", "body-bottom", "foot-top", "foot-bottom")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]+")
@@ -310,11 +313,13 @@ def select(pages, view):
 
 
 def dress_pages(pages, langs, page_number, master, work):
-    """{语言: [加工好的 section…]}。印页码时，页码是这一版里的第几页。"""
+    """{语言: [加工好的 section…]}。印页码时，页码是这一版里的第几页。
+    工作版里每个元素带着它在源文件里的编号（data-e），能在页面上改的一段字另带 data-t，见 htmltree.py。母版里的东西、页码、画出来的图表不带。"""
     by_lang = {l: [] for l in langs}
     for k, p in enumerate(pages, 1):
         for l in langs:
-            sec = dress(p["secs"][l], p["name"], l, langs, p["file"], master=master.get(l, ""), page_for=p["for"] if work else None)
+            sec = dress(htmltree.stamp(p["secs"][l]) if work else p["secs"][l], p["name"], l, langs, p["file"],
+                        master=master.get(l, ""), page_for=p["for"] if work else None)
             if page_number and not re.search(r'\bdata-master="none"', p["secs"][l].split(">", 1)[0]):  # 封面、章节页不印页码
                 sec = sec[: sec.rindex("</section>")] + f'<p class="pgno">{k}</p>\n</section>'
             by_lang[l].append(sec)
@@ -353,25 +358,119 @@ def old_pages(ref, langs, raw, master):
     return out, names
 
 
-def font_faces(text, fonts):
-    """把稿子里出现的字（外加基本拉丁字符和常用标点）从每套字体里截出来，生成内嵌的 @font-face。"""
+def subset_font(path, chars):
+    """从一套字体里截出 chars 这些字，返回 woff2 的 base64。截一次要几秒，结果按「字体文件、要哪些字」存起来，下次一样就直接拿。"""
+    st = path.stat()
+    key = hashlib.sha1(json.dumps([str(path), st.st_mtime_ns, st.st_size, sorted(chars)]).encode()).hexdigest()
+    cached = FONT_CACHE / key
+    if cached.is_file():
+        return cached.read_text(encoding="ascii")
     from fontTools import subset
 
-    chars = {ord(c) for c in text} | set(range(0x20, 0x7F)) | set(range(0xA0, 0x100)) | {ord(c) for c in "‘’“”–…×→←"}
-    out = []
-    for f in fonts:
-        opts = subset.Options()
-        opts.flavor, opts.layout_features, opts.name_IDs = "woff2", ["*"], ["*"]
-        font = subset.load_font(str(ROOT / f["file"]), opts)
+    opts = subset.Options()
+    opts.flavor, opts.layout_features, opts.name_IDs = "woff2", ["*"], ["*"]
+    font = subset.load_font(str(path), opts)
+    try:
         sub = subset.Subsetter(opts)
         sub.populate(unicodes=chars & set(font.getBestCmap()))
         sub.subset(font)
         buf = io.BytesIO()
         subset.save_font(font, buf, opts)
-        data = base64.b64encode(buf.getvalue()).decode()
+    finally:
+        font.close()
+    data = base64.b64encode(buf.getvalue()).decode()
+    try:  # 存不上不要紧，下次再截
+        FONT_CACHE.mkdir(exist_ok=True)
+        tmp = FONT_CACHE / (key + ".tmp")
+        tmp.write_text(data, encoding="ascii")
+        tmp.replace(cached)
+        for old in sorted(FONT_CACHE.iterdir(), key=lambda p: p.stat().st_mtime)[:-40]:  # 只留最近 40 份
+            old.unlink()
+    except OSError:
+        pass
+    return data
+
+
+def font_faces(text, fonts):
+    """把稿子里出现的字（外加基本拉丁字符和常用标点）从每套字体里截出来，生成内嵌的 @font-face。"""
+    chars = {ord(c) for c in text} | set(range(0x20, 0x7F)) | set(range(0xA0, 0x100)) | {ord(c) for c in "‘’“”–…×→←"}
+    out = []
+    for f in fonts:
+        data = subset_font(ROOT / f["file"], chars)
         out.append(f"@font-face{{font-family:'{f['family']}';src:url(data:font/woff2;base64,{data}) format('woff2');"
                    f"font-weight:{f.get('weight', '400')};font-style:{f.get('style', 'normal')};font-display:block}}")
     return "\n".join(out) + "\n"
+
+
+def theme_colors():
+    """这份稿子 theme.css 的 :root 里定义的颜色：{变量名: 色值}。页面上改字时，上色只能从这里挑。"""
+    text = re.sub(r"/\*.*?\*/", "", (ROOT / "theme.css").read_text(encoding="utf-8"), flags=re.S)
+    out = {}
+    for block in re.findall(r":root\s*\{(.*?)\}", text, re.S):
+        for name, value in re.findall(r"--([\w-]+)\s*:\s*([^;}]+)", block):
+            if re.fullmatch(r"#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([^()]*\)", value.strip()):
+                out[name] = value.strip()
+    return out
+
+
+def work_page(cfg, name):
+    """工作版里的一页，按源文件现拼：{secs: {语言: section}, notes: {语言: 讲稿}}。页面上改完一处，服务拿它把这一页换成新的。
+    稿子里没有这一页（或它是隐藏的）就返回 None。"""
+    langs = cfg["langs"]
+    pages, _, _ = read_pages(langs)
+    k = next((k for k, p in enumerate(pages) if p["name"] == name), None)
+    if k is None:
+        return None
+    by_lang = dress_pages(pages, langs, cfg.get("pageNumber", False), load_master(langs), True)
+    return {"secs": {l: inline_assets(by_lang[l][k]) for l in langs}, "notes": pages[k]["notes"]}
+
+
+def lint_page(file_name, text):
+    """读源文件就能查的写法毛病：[(第几行, 一句话)]。只提示，不拦着；不评版面好不好看。
+    字和别的块混在一起、用了约定以外的行内标签、没写结束标签（这三样在页面上改不了，转 PPT 也容易散）；
+    表格合并了格子；行高写成 normal；页面上会出现 undefined、NaN（多半是生成页面的脚本漏了数）。"""
+    out = []
+    for m in re.finditer(r"<section\b.*?</section>", text, re.S):
+        sec = htmltree.Section(m.group(0))
+        if not sec.top:
+            continue
+
+        def say(node, msg):
+            out.append((text.count("\n", 0, m.start() + node.start) + 1, msg))
+
+        def short(node):
+            s = htmltree.norm(node.text())
+            return f"<{node.tag}>「{s[:16]}{'…' if len(s) > 16 else ''}」"
+
+        def walk(node, inside_unit):
+            for c in node.children:
+                if isinstance(c, str) or c.is_notes() or c.tag in htmltree.OPAQUE:
+                    continue
+                unit = inside_unit or sec.index.get(id(c)) in sec.units
+                loose = [x for x in c.children if isinstance(x, str) and htmltree.norm(x)]
+                for x in loose:
+                    bad = re.search(r"\b(undefined|NaN)\b", x)
+                    if bad:
+                        say(c, f"{short(c)} 里有 {bad.group(1)}，多半是生成页面时漏了数")
+                if loose and not unit:  # 直接带着字，却不算一段字：说出是哪一种
+                    kids = [x for x in c.walk()]
+                    odd = next((x.tag for x in kids if x.tag not in htmltree.INLINE and x.tag not in htmltree.BLOCKS
+                                and x.tag not in ("li", "img", "td", "th", "tr", "dt", "dd") and x.tag not in htmltree.OPAQUE), None)
+                    if c.tag not in VOID and c.close_start == c.end:
+                        say(c, f"{short(c)} 没写结束标签，这一段在页面上改不了")
+                    elif any(x.tag in htmltree.BLOCKS or x.tag in ("li", "td", "th", "tr", "dt", "dd") for x in kids):
+                        say(c, f"{short(c)} 里字和别的块混在一起。散着的字各包进一个 p，不然在页面上改不了，转 PPT 也容易散")
+                    elif odd:
+                        say(c, f"{short(c)} 里的 <{odd}> 不是约定里的行内标签，这一段在页面上改不了")
+                a = dict(c.attrs)
+                if c.tag in ("td", "th") and any((a.get(k) or "1").strip() not in ("", "1") for k in ("colspan", "rowspan")):
+                    say(c, f"{short(c)} 合并了格子，转成 PPT 以后不合并")
+                if re.search(r"line-height\s*:\s*normal", a.get("style") or ""):
+                    say(c, f"{short(c)} 的行高写成了 normal，要写数值（如 1.5），不然转 PPT 的行距算不准")
+                walk(c, unit)
+
+        walk(sec.top, False)
+    return out
 
 
 def inline_assets(text, ref=None):
@@ -419,6 +518,7 @@ def main(argv=None):
         sys.exit(f"这一版不带讲稿，但拼出来的网页里还留着讲者备注的东西，没写 {name}。备注块要写成 <aside class=\"notes\">…</aside>，放在 <section> 里面")
     (ROOT / name).write_text(out, encoding="utf-8")
     report(name, out, cfg, info)
+    return info
 
 
 def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
@@ -460,12 +560,13 @@ def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
         config["notes"] = notes
     if work:
         config["versions"] = listing
+        config["colors"] = theme_colors()
     config_json = json.dumps(config, ensure_ascii=False).replace("</", "<\\/")
     pages_html = "\n".join([s for l in langs for s in by_lang[l]] + old + views)
     if final and re.search(r"\bdata-for\s*=", pages_html + config_json):
         sys.exit("这一版拼出来的网页里还留着版本标记（data-for），没出文件。常见原因：标记写在了注释掉的内容里，或写在骨架认不出的地方")
-    dev_style = ["review.css", "grid.css", "master.css", "versions.css"]
-    dev_script = ["review.js", "grid.js", "master.js", "versions.js"]
+    dev_style = ["review.css", "edit.css", "grid.css", "master.css", "versions.css"]
+    dev_script = ["edit.js", "review.js", "grid.js", "master.js", "versions.js"]
     out = skeleton_file("shell.html", final)
     for key, value in [
         ("{{LANG}}", langs[0]),
@@ -482,10 +583,11 @@ def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
         ("{{PAGES}}", pages_html),
     ]:
         out = out.replace(key, value)
-    out = out.replace("{{FONTS}}", font_faces(out, cfg["fonts"]) if cfg.get("fonts") else "")
+    fonts = font_faces(out, cfg["fonts"]) if cfg.get("fonts") else ""
+    out = out.replace("{{FONTS}}", fonts)
     if inline:
         out = inline_assets(out, ref)
-    return out, {"shown": shown, "hidden": hidden, "notes": notes, "with_notes": with_notes,
+    return out, {"shown": shown, "hidden": hidden, "notes": notes, "with_notes": with_notes, "fonts": fonts,
                  "by_lang": by_lang, "ref": ref, "old_names": old_names,
                  "vid": vid, "view": view, "versions": listing, "used": used,
                  "left_out": [p["name"] for p in all_pages if p["name"] not in shown]}
@@ -525,6 +627,12 @@ def report(name, out, cfg, info):
         if notes:
             print(f"注意，{name} 里带着讲稿，按 N 就能看到，只给自己人。发给客户的用 --final 拼的对外版")
     print("页号：" + "  ".join(f"{k}={n}" for k, n in enumerate(shown, 1)))
+    # 写法检查：读源文件就能查出来的毛病。只提示
+    for file_name, text in page_files():
+        for line, msg in lint_page(file_name, text):
+            print(f"注意，{file_name} 第 {line} 行：{msg}")
+    if re.search(r"line-height\s*:\s*normal", re.sub(r"/\*.*?\*/", "", (ROOT / "theme.css").read_text(encoding="utf-8"), flags=re.S)):
+        print("注意，theme.css 里有行高写成了 normal，要写数值（如 1.5），不然转 PPT 的行距算不准")
     if hidden:
         print("隐藏：" + "  ".join(hidden))
     if ref:
