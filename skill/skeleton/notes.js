@@ -81,11 +81,11 @@
     close.title = t('收起讲稿（N）', 'Close notes (N)');
     fill(body, c);
   }
-  function setOpen(on) {
+  function setOpen(on, keep) {  // keep：不记进浏览器。编辑视图的讲稿栏用，不改放映视图下次打开时备注框开不开
     isOpen = on;
     panel.classList.toggle('open', on);
     document.body.classList.toggle('nt-open', on);
-    try { localStorage.setItem(KEY, on ? '1' : ''); } catch (e) {}
+    if (!keep) try { localStorage.setItem(KEY, on ? '1' : ''); } catch (e) {}
     if (on) { render(); document.dispatchEvent(new CustomEvent('deck:panel', { detail: 'nt' })); }
     D.fit();  // 页面缩到备注框上面（或旁边），不被盖住
   }
@@ -96,6 +96,7 @@
     return true;
   }
   function toggle() { if (!off()) setOpen(!isOpen); }
+  D.setNotes = function (on) { if (on && off()) return; if (on !== isOpen) setOpen(on, true); };  // 给壳用
   document.addEventListener('deck:panel', function (e) { if (e.detail !== 'nt' && isOpen && small()) setOpen(false); });
   document.addEventListener('deck:show', function () { if (isOpen) render(); });
   close.onclick = toggle;
