@@ -3,7 +3,7 @@
 四组，缺东西的那组自动跳过：
   MeasureTest  要 Chrome。新建一份测试稿（示范页加 tests/fixtures/ 里的两页），量完写成 .forge，查写出来的东西
   RenderTest   还要 pptx-forge。整条命令跑一遍，读出 pptx 查语言标记、参考线、原图、组合、项目符号、预设形状、箭头头、讲稿、校验
-  SampleTest   还要验收样本和对照 pptx（环境变量 DECK_PPTX_SAMPLE、DECK_PPTX_REF 可以换位置）。拷一份报价稿，
+  SampleTest   还要验收样本和对照 pptx（位置写在 tests/samples.local.json，或环境变量 DECK_PPTX_SAMPLE、DECK_PPTX_REF）。拷一份报价稿，
                升级骨架，转出来和对照 pptx 逐个形状比
   Round1Test   第一轮方向研讨稿（DECK_PPTX_ROUND1、DECK_PPTX_ROUND1_REF）。拷一份，升级骨架，照 CHANGELOG v0.7.0 改页面，
                转讲者版，和 v1.1 的 pptx 比：几何形状、箭头头、边线、带几段字的形状、讲稿
@@ -30,17 +30,22 @@ NEW_DECK = REPO / "skill" / "scripts" / "new_deck.py"
 sys.path.insert(0, str(HERE))
 import pptx_shapes  # noqa: E402
 
-SAMPLE = Path(os.environ.get("DECK_PPTX_SAMPLE") or
-              "~/Documents/DevSpace/Projects/presentation/客户 A品牌策略全案/2026-12-02-报价及scope说明/html").expanduser()
-REF = Path(os.environ.get("DECK_PPTX_REF") or
-           "~/Documents/DevSpace/Projects/presentation/客户 A品牌策略全案/2026-12-02-报价及scope说明/客户 A报价及Scope说明.pptx").expanduser()
-ROUND1 = Path(os.environ.get("DECK_PPTX_ROUND1") or
-              "~/Documents/DevSpace/Projects/presentation/客户 A品牌策略全案/2026-11-27-初步方向研讨/html").expanduser()
-ROUND1_REF = Path(os.environ.get("DECK_PPTX_ROUND1_REF") or
-                  "~/Documents/DevSpace/Projects/presentation/客户 A品牌策略全案/2026-11-27-初步方向研讨/客户 A品牌战略方向.pptx").expanduser()
-SAMPLE_PPTX = {"template": "assets/tpl/公司底版.pptx", "layout": "公司内页",
-               "layouts": {"cover": "标题幻灯片", "thanks": "标题和内容"},
-               "guides": {"x": [99, 1821], "y": [26, 104, 208, 964, 984]}}
+# 验收样本是真稿子，位置和底版的名字不写在仓库里。
+# 本机的 tests/samples.local.json（不进仓库）里写，环境变量可以盖掉；都没有就跳过那两组。
+_LOCAL_FILE = HERE / "samples.local.json"
+LOCAL = json.loads(_LOCAL_FILE.read_text(encoding="utf-8")) if _LOCAL_FILE.is_file() else {}
+
+
+def sample_path(env, key):
+    value = os.environ.get(env) or LOCAL.get(key)
+    return Path(value).expanduser() if value else HERE / "没有样本"
+
+
+SAMPLE = sample_path("DECK_PPTX_SAMPLE", "sample")
+REF = sample_path("DECK_PPTX_REF", "ref")
+ROUND1 = sample_path("DECK_PPTX_ROUND1", "round1")
+ROUND1_REF = sample_path("DECK_PPTX_ROUND1_REF", "round1_ref")
+SAMPLE_PPTX = LOCAL.get("sample_pptx", {})
 
 
 def load_topptx(deck):
@@ -336,7 +341,7 @@ class RenderTest(unittest.TestCase):
 
 @unittest.skipUnless(HAS_CHROME and HAS_FORGE and SAMPLE.is_dir() and REF.is_file(), "没有 Chrome、pptx-forge 或验收样本")
 class SampleTest(unittest.TestCase):
-    """客户 A报价稿：转出来要和交付的 pptx 逐个形状对上"""
+    """报价稿样本：转出来要和交付的 pptx 逐个形状对上"""
 
     @classmethod
     def setUpClass(cls):
