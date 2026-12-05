@@ -82,7 +82,7 @@
       ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: function () { openRight('hi', true); } }]]
     ]],
     ['插入', [
-      ['页', [{ label: '新建页', run: newPageDlg }]], ['图片', [{ label: '换图', run: right('fm') }]], ['表格', [todo('加一行', '05'), todo('删一行', '05')]], ['图表', [{ label: '改数', run: right('fm') }]]
+      ['页', [{ label: '新建页', run: newPageDlg }]], ['图片', [{ label: '换图', title: '选中一张图再点；双击图片也行', run: function () { if (!sel || sel.tagName !== 'IMG') tip('先点一下要换的那张图'); else if (ownImage(sel)) pickImage(sel); } }]], ['表格', [todo('加一行', '05'), todo('删一行', '05')]], ['图表', [{ label: '改数', run: right('fm') }]]
     ]],
     ['设计', [
       ['风格', [{ label: '换一套风格', run: right('st') }, { label: '配色字号', run: right('st') }]],
@@ -208,12 +208,143 @@
   function brief(n, len) { var s = (n.textContent || '').replace(/\s+/g, ' ').trim(); return s ? (s.length > len ? s.slice(0, len) + '…' : s) : '（空）'; }
   function forWhom() { return choice(['都给', '只给自己人', '只给客户'], '06', '给谁看'); }
 
+  function cssPx(name) { return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--' + name)); }
+  D.snapLines = {
+    x: function () { var b = cssPx('bleed-x'); return [b, 960, 1920 - b]; },
+    y: function () { return [cssPx('title-top'), cssPx('body-top'), cssPx('body-bottom'), cssPx('foot-top'), cssPx('foot-bottom'), 540]; }
+  };
+  D.snap = function (start, size, lines) {
+    var best = null;
+    lines.forEach(function (line) {
+      (size ? [0, size / 2, size] : [0]).forEach(function (off) {
+        var d = line - (start + off);
+        if (Math.abs(d) <= 6 && (best === null || Math.abs(d) < Math.abs(best))) best = d;
+      });
+    });
+    return best === null ? start : start + best;
+  };
+  function zoom() { var page = D.current().el; return page.getBoundingClientRect().width / page.offsetWidth; }
+  function onSlide(node) {
+    var o = D.current().el.getBoundingClientRect(), a = node.getBoundingClientRect(), k = zoom();
+    return { x: (a.left - o.left) / k, y: (a.top - o.top) / k, w: a.width / k, h: a.height / k };
+  }
+  function movable(node) {
+    var page = D.current().el;
+    for (var n = node; n && n !== page && page.contains(n); n = n.parentElement) if (n.hasAttribute('data-e') && getComputedStyle(n).position === 'absolute') return n;
+    return null;
+  }
+  var CANNOT_MOVE = '这个东西是跟着版式排的，位置和大小拖不了。要动就写一条批注让 AI 改';
+  function grab(node) {
+    var target = movable(node);
+    if (!target) { tip(CANNOT_MOVE); return null; }
+    if (target !== node) { select(target); tip('这一块排在外面的框里，动的是外面的框'); }
+    return target;
+  }
+  function nudge(node, prop, by) {
+    if (Math.abs(by) < 0.5) return;
+    var now = parseFloat(getComputedStyle(node)[prop]);
+    node.style[prop] = Math.round((isNaN(now) ? (prop === 'left' ? node.offsetLeft : prop === 'top' ? node.offsetTop : prop === 'width' ? node.offsetWidth : node.offsetHeight) : now) + by) + 'px';
+  }
+  function reshape(node, to) {
+    var now = onSlide(node);
+    nudge(node, 'left', to.x - now.x);
+    nudge(node, 'top', to.y - now.y);
+    nudge(node, 'width', to.w - now.w);
+    nudge(node, 'height', to.h - now.h);
+    now = onSlide(node);
+    if (Math.abs(to.w - now.w) > 1) nudge(node, 'width', to.w - now.w);
+    if (Math.abs(to.h - now.h) > 1) nudge(node, 'height', to.h - now.h);
+  }
+  function reshaped(node, change, joinLast) {
+    var before = D.ed.box(node);
+    change();
+    if (D.ed.box(node) !== before) D.ed.set('box', node, D.ed.box(node), before, { joinLast: joinLast });
+    placeBox();
+  }
+  var justDragged = false;
+  addEventListener('click', function (e) {
+    if (!justDragged) return;
+    justDragged = false;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  }, true);
+  function dragBox(e, node, handle) {
+    var target = null, before, s, sx = e.clientX, sy = e.clientY, k = zoom(), moved = false, xl = D.snapLines.x(), yl = D.snapLines.y();
+    function pulls(side) { return handle.indexOf(side) >= 0; }
+    function move(ev) {
+      var dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
+      if (!moved) {
+        if (Math.abs(dx) + Math.abs(dy) < 3) return;
+        target = grab(node);
+        if (!target) { end(); return; }
+        moved = true;
+        before = D.ed.box(target);
+        s = onSlide(target);
+        getSelection().removeAllRanges();
+        document.body.classList.add('sh-dragging');
+      }
+      var b = { x: s.x, y: s.y, w: s.w, h: s.h };
+      if (!handle) { b.x = D.snap(s.x + dx, s.w, xl); b.y = D.snap(s.y + dy, s.h, yl); }
+      if (pulls('e')) b.w = Math.max(10, D.snap(s.x + s.w + dx, 0, xl) - s.x);
+      if (pulls('w')) { b.x = Math.min(D.snap(s.x + dx, 0, xl), s.x + s.w - 10); b.w = s.x + s.w - b.x; }
+      if (pulls('s')) b.h = Math.max(10, D.snap(s.y + s.h + dy, 0, yl) - s.y);
+      if (pulls('n')) { b.y = Math.min(D.snap(s.y + dy, 0, yl), s.y + s.h - 10); b.h = s.y + s.h - b.y; }
+      if (target.tagName === 'IMG' && handle.length === 2) { b.h = b.w * s.h / s.w; if (pulls('n')) b.y = s.y + s.h - b.h; }
+      reshape(target, b);
+      placeBox();
+    }
+    function end() {
+      document.removeEventListener('mousemove', move);
+      document.removeEventListener('mouseup', end);
+      document.body.classList.remove('sh-dragging');
+      if (!moved) return;
+      justDragged = true;
+      setTimeout(function () { justDragged = false; }, 0);
+      if (D.ed.box(target) !== before) D.ed.set('box', target, D.ed.box(target), before);
+      placeBox();
+    }
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', end);
+  }
   function geometry(into, node) {
-    var page = D.current().el, o = page.getBoundingClientRect(), a = node.getBoundingClientRect(), k = o.width / page.offsetWidth;
-    function n(v, name) { return ph(String(Math.round(v / k)), '05', name, 'sh-num'); }
-    var g = sec(into, '位置和大小', '05');
-    row(g, '位置', [el('span', 'sh-unit', '横'), n(a.left - o.left, '横向位置'), el('span', 'sh-unit', '竖'), n(a.top - o.top, '竖向位置')]);
-    row(g, '大小', [el('span', 'sh-unit', '宽'), n(a.width, '宽'), el('span', 'sh-unit', '高'), n(a.height, '高')]);
+    var target = movable(node), now = onSlide(target || node);
+    function field(prop, title) {
+      var i = el('input', 'sh-num');
+      i.type = 'number';
+      i.title = title;
+      i.value = Math.round(now[prop]);
+      if (!target) i.disabled = true;
+      i.onchange = function () {
+        var to = onSlide(target);
+        to[prop] = +i.value;
+        reshaped(target, function () { reshape(target, to); });
+      };
+      return i;
+    }
+    var g = sec(into, '位置和大小');
+    row(g, '位置', [el('span', 'sh-unit', '横'), field('x', '横向位置'), el('span', 'sh-unit', '竖'), field('y', '竖向位置')]);
+    row(g, '大小', [el('span', 'sh-unit', '宽'), field('w', '宽'), el('span', 'sh-unit', '高'), field('h', '高')]);
+    if (!target) hint(g, CANNOT_MOVE);
+    else if (target !== node) hint(g, '这一块排在外面的框里，这里是外面那个框的位置和大小');
+  }
+  var picker = el('input'), pickFor = null;
+  picker.type = 'file';
+  picker.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
+  picker.style.display = 'none';
+  document.body.appendChild(picker);
+  function useImage(img, file) {
+    if (!file) return;
+    if (!/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type)) { tip('图片只能是 png、jpg、gif、webp、svg'); return; }
+    var reader = new FileReader();
+    reader.onload = function () { D.ed.set('image', img, reader.result, img.getAttribute('src'), { file: file.name }); select(img); };
+    reader.readAsDataURL(file);
+  }
+  picker.onchange = function () { useImage(pickFor, picker.files[0]); picker.value = ''; };
+  function pickImage(img) { pickFor = img; picker.click(); }
+  function ownImage(img) {
+    if (img.hasAttribute('data-e')) return true;
+    tip('这张图是母版里的，到母版视图里换');
+    return false;
   }
   function itemRows(into, name, list, add) {
     var g = sec(into, name + '，' + list.length + (add === '加一行' ? ' 行' : ' 条'), '05');
@@ -276,8 +407,10 @@
     } else if (node.hasAttribute('data-chart')) chartPanel(into, node);
     else if (node.tagName === 'TABLE') itemRows(into, '这张表', [].slice.call(node.rows), '加一行');
     else if (node.tagName === 'IMG') {
-      g = sec(into, '图片', '05');
-      row(g, '', ph('换一张图…', '05', '换图'));
+      g = sec(into, '图片');
+      var change = keep(el('button', 'sh-cmd', '换一张图…'));
+      change.onclick = function () { if (ownImage(node)) pickImage(node); };
+      row(g, '', change);
         row(g, '给谁看', forWhom());
     }
     geometry(into, node);
@@ -498,7 +631,7 @@
     box.innerHTML = '';
     ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(function (d) {
       var h = el('i', 'sh-h-' + d);
-      h.onmousedown = function (e) { e.preventDefault(); e.stopPropagation(); tip('拖动改大小要等切片 05'); };
+      h.onmousedown = function (e) { e.preventDefault(); e.stopPropagation(); dragBox(e, sel, d); };
       box.appendChild(h);
     });
     if (sel.tagName === 'TABLE') [].forEach.call(sel.rows, function (tr) {
@@ -628,8 +761,32 @@
     var here = D.current().el;
     if (!here.contains(e.target)) { select(null); return; }
     if (e.target.closest('[data-t]')) { select(null); return; }
-    var thing = e.target.closest('img,svg,[data-chart],table');
-    select(thing && here.contains(thing) ? thing : null);
+    select(thingAt(e.target));
+  });
+  function thingAt(target) {
+    var here = D.current().el, thing = target.closest('img,svg,[data-chart],table');
+    return thing && here.contains(thing) ? thing : movable(target);
+  }
+  stage.addEventListener('mousedown', function (e) {
+    if (view !== 'edit' || e.button || has('m-mode') || has('rv-pick') || ed() || !D.current().el.contains(e.target)) return;
+    var held = sel && sel.contains(e.target) ? sel : e.target.closest('[data-t]') ? null : thingAt(e.target);
+    if (!held) return;
+    if (held !== sel) select(held);
+    dragBox(e, held, '');
+  });
+  stage.addEventListener('dblclick', function (e) {
+    if (view !== 'edit' || has('m-mode') || has('rv-pick') || e.target.tagName !== 'IMG' || !D.current().el.contains(e.target)) return;
+    select(e.target);
+    if (ownImage(e.target)) pickImage(e.target);
+  });
+  stage.addEventListener('dragover', function (e) {
+    if (view === 'edit' && e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
+  });
+  stage.addEventListener('drop', function (e) {
+    if (view !== 'edit' || !e.dataTransfer || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    var img = e.target.tagName === 'IMG' && D.current().el.contains(e.target) ? e.target : null;
+    if (!img) tip('把图片拖到要换的那张图上'); else if (ownImage(img)) useImage(img, e.dataTransfer.files[0]);
   });
   document.addEventListener('mousedown', function (e) {
     if (view === 'edit' && e.target === document.body) select(null);
@@ -639,6 +796,7 @@
   function help() {
     var kbp = $('kbp'), rows = [['单击一段字', '进去打字'], ['Esc', '退出打字，选中这一段；再按一次什么都不选'], ['回车', '选中一段时进去打字并全选，再打字就换掉原来的字'], ['打字', '选中一段时：接在这一段后面打'],
       ['Tab　⇧Tab', '选下一段、上一段；打字时跳到下一段'], ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B', '加粗'], ['⌘F', '查找替换和改动历史'], ['⇧⌘M', '新建批注：挂在选中的东西或选中的字上'],
+      ['拖', '选中的东西拖着挪位置，拖八个圆点改大小，会贴出血线和中线'], ['方向键', '选中时：挪一像素，按住 Shift 挪十像素'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
       ['↑　↓', '没选中时：上一页、下一页'], ['F6', '在页面、缩略图、讲稿之间转'], ['⌘↩　⇧⌘↩', '从这一页放映、从头放映；Esc 回来']];
     Object.keys(PASS).forEach(function (k) { if (k !== 'l' || D.langs.length > 1) rows.push([k.toUpperCase(), '没选中时：' + PASS[k]]); });
     if (kbp.classList.contains('open')) { kbp.classList.remove('open'); return; }
@@ -703,7 +861,16 @@
     if (k === 'Delete' || k === 'Backspace') { stop(e); if (sel) tip('删掉这一条要等切片 05'); return; }
     if (/^Arrow/.test(k)) {
       stop(e);
-      if (sel && document.activeElement !== left) { tip('用方向键挪位置要等切片 05'); return; }
+      if (sel && document.activeElement !== left) {
+        var held = grab(sel), step = e.shiftKey ? 10 : 1;
+        if (held) reshaped(held, function () {
+          var to = onSlide(held);
+          to.x += k === 'ArrowLeft' ? -step : k === 'ArrowRight' ? step : 0;
+          to.y += k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0;
+          reshape(held, to);
+        }, true);
+        return;
+      }
       D.show(D.current().index + (k === 'ArrowDown' || k === 'ArrowRight' ? 1 : -1));
       return;
     }

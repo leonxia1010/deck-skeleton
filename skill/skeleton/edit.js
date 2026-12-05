@@ -201,7 +201,35 @@
 
   var pend = {}, past = [], future = [], showing = null;
   function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return r.html !== r.base; }); }
-  function nodeOf(r) { var sec = slide(r.page, r.lang); return (sec && unitsOf(sec)[r.unit]) || null; }
+  var BOX = ['left', 'top', 'width', 'height'];
+  function isWhole(r) { return r.kind === 'box' || r.kind === 'image'; }
+  function nodeOf(r) {
+    var sec = slide(r.page, r.lang);
+    return (sec && (isWhole(r) ? sec.querySelector('[data-e="' + r.e + '"]') : unitsOf(sec)[r.unit])) || null;
+  }
+  function boxOf(node) { return JSON.stringify(BOX.map(function (p) { return node.style[p]; })); }
+  function showWhole(r, value) {
+    var node = nodeOf(r);
+    if (!node) return;
+    if (r.kind === 'image') { node.setAttribute('src', value); return; }
+    JSON.parse(value).forEach(function (v, k) { node.style[BOX[k]] = v; });
+    if (!node.getAttribute('style')) node.removeAttribute('style');
+  }
+  function setWhole(kind, node, value, before, more) {
+    var c = D.current(), key = c.name + '|' + c.lang + '|' + kind + '|' + node.getAttribute('data-e'), last = past[past.length - 1];
+    var r = pend[key] || (pend[key] = { key: key, kind: kind, page: c.name, lang: c.lang, e: +node.getAttribute('data-e'), base: before, html: before, files: {} });
+    if (more && more.file) r.files[value] = more.file;
+    if (more && more.joinLast && last && last.key === key && last.joins) last.after = value;
+    else past.push({ key: key, before: r.html, after: value, joins: !!(more && more.joinLast) });
+    future = [];
+    put(r, value);
+  }
+  function wholeEdit(r, node) {
+    if (r.kind === 'image') return { page: r.page, lang: r.lang, at: at(node), image: { name: r.files[r.html] || 'image.png', data: r.html } };
+    var was = JSON.parse(r.base), now = JSON.parse(r.html), box = {};
+    BOX.forEach(function (p, k) { if (now[k] && now[k] !== was[k]) box[p] = now[k]; });
+    return { page: r.page, lang: r.lang, at: at(node), box: box };
+  }
   function alive(x) { return !!pend[x.key]; }
   function forget(page, all) {
     Object.keys(pend).forEach(function (k) { if (pend[k].page === page && (all || pend[k].html === pend[k].base)) delete pend[k]; });
@@ -217,7 +245,8 @@
   function put(r, html) {
     r.html = html;
     if (html === r.base) delete r.clash;
-    if (r.kind === 'notes') {
+    if (isWhole(r)) showWhole(r, html);
+    else if (r.kind === 'notes') {
       if (D.notes) { var n = D.notes[r.page] = D.notes[r.page] || {}; if (html) n[r.lang] = html; else delete n[r.lang]; }
       if (D.current().name === r.page) document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));
     } else {
@@ -283,10 +312,12 @@
       if (r.kind === 'notes') return { page: r.page, lang: r.lang, notes: true, text: textOf(r.base), html: r.html };
       var k = r.page + '|' + r.lang;
       if (!clean[k]) {
-        var copy = clean[k] = unitsOf(slide(r.page, r.lang).cloneNode(true));
+        var root = slide(r.page, r.lang).cloneNode(true), copy = unitsOf(root);
+        clean[k] = { root: root, units: copy };
         Object.keys(pend).forEach(function (x) { x = pend[x]; if (x.kind === 'text' && x.page === r.page && x.lang === r.lang && copy[x.unit]) copy[x.unit].innerHTML = x.base; });
       }
-      return { page: r.page, lang: r.lang, at: r.at || at(clean[k][r.unit]), html: r.html };
+      if (isWhole(r)) return wholeEdit(r, clean[k].root.querySelector('[data-e="' + r.e + '"]'));
+      return { page: r.page, lang: r.lang, at: r.at || at(clean[k].units[r.unit]), html: r.html };
     });
     sending = true;
     emit();
@@ -305,13 +336,16 @@
     var failed = {}, lost = [];
     if (b.token) D.applied[b.token] = 1;
     b.failed.forEach(function (f) { failed[f.i] = f; });
-    list.forEach(function (r, i) { if (failed[i] && !b.pages[r.page]) { lost.push([r, failed[i].error]); delete pend[r.key]; } });
+    list.forEach(function (r, i) {
+      if (isWhole(r)) { delete pend[r.key]; if (failed[i]) D.toast(failed[i].error, 5000); }
+      else if (failed[i] && !b.pages[r.page]) { lost.push([r, failed[i].error]); delete pend[r.key]; }
+    });
     Object.keys(b.pages).forEach(function (name) {
       var page = b.pages[name], had = counts(name);
       apply(name, page);
       var moved = had !== counts(name);
       list.forEach(function (r, i) {
-        if (r.page !== name) return;
+        if (r.page !== name || isWhole(r)) return;
         var f = failed[i], node = r.kind === 'text' ? nodeOf(r) : null;
         if (!f) {
           r.base = r.html = r.kind === 'notes' ? (page.notes && page.notes[r.lang]) || '' : node ? node.innerHTML : r.html;
@@ -331,6 +365,8 @@
       if (moved) forget(name, false);
       Object.keys(pend).forEach(function (k) { if (pend[k].page === name && pend[k].html !== pend[k].base) put(pend[k], pend[k].html); });
     });
+    past = past.filter(alive);
+    future = future.filter(alive);
     var n = list.length - b.failed.length, msg = n ? t('已保存 ' + n + ' 处', 'Saved ' + n + (n > 1 ? ' changes' : ' change')) : '';
     if (b.warn && b.warn.length) msg += (msg ? t('。', '. ') : '') + t('注意：', 'Note: ') + b.warn.join(t('；', '; '));
     if (msg) D.toast(msg, b.warn && b.warn.length ? 6000 : 1500);
@@ -465,12 +501,12 @@
         }
         var lost = j.gone.indexOf(c.id) >= 0;
         var row = el('div', 'rv-mark' + (j.done.indexOf(c.id) >= 0 || lost ? ' done' : '')), top = el('div', 'rv-mark-top');
-        top.appendChild(el('span', 'rv-quote', '「' + (plain(c.old, 40) || t('（空）', '(empty)')) + '」→「' + (plain(c.new, 40) || t('（空）', '(empty)')) + '」'));
+        top.appendChild(el('span', 'rv-quote', c.label ? c.what + '　' + c.label : '「' + (plain(c.old, 40) || t('（空）', '(empty)')) + '」→「' + (plain(c.new, 40) || t('（空）', '(empty)')) + '」'));
         var back = el('button', 'rv-btn', t('撤掉', 'Undo'));
         back.onclick = function (e) { e.stopPropagation(); undo(c.id); };
         if (!lost) top.appendChild(back);
         row.appendChild(top);
-        row.appendChild(el('p', 'rv-hint', (D.pages.indexOf(c.page) + 1 || '?') + '  ' + c.page + (D.langs.length > 1 ? '　' + c.lang : '') + '　' + (c.batch ? '' : c.what + '　') +
+        row.appendChild(el('p', 'rv-hint', (D.pages.indexOf(c.page) + 1 || '?') + '  ' + c.page + (D.langs.length > 1 ? '　' + c.lang : '') + '　' + (c.batch || c.label ? '' : c.what + '　') +
           (c.by ? c.by + '　' : '') + when(c.ts) + (lost ? t('　后来又改过', '　changed again since')
             : c.sync.length && j.done.indexOf(c.id) < 0 ? t('　待同步 ', '　to sync: ') + c.sync.join(t('、', ', ')) : '')));
         row.onclick = function () {
@@ -536,7 +572,7 @@
   }
   D.history = history;
   D.unsaved = function () { return dirty().length; };
-  D.ed = { start: start, commit: commit, mode: setMode, cur: function () { return cur; }, save: save, discard: discard,
+  D.ed = { start: start, commit: commit, mode: setMode, cur: function () { return cur; }, save: save, discard: discard, box: boxOf, set: setWhole,
     undo: function () { return go(past, future, 'before'); }, redo: function () { return go(future, past, 'after'); },
     bold: function () { document.execCommand('bold'); }, sup: function () { document.execCommand('superscript'); }, link: askLink, colour: colour, uncolour: uncolour };
 

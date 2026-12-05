@@ -64,20 +64,7 @@
       });
   }
 
-  // 贴线：元素的边或中线离某条线 6 像素以内就贴上去
-  function cssVar(n) { return parseFloat(getComputedStyle(root).getPropertyValue('--' + n)); }
-  function xLines() { var b = cssVar('bleed-x'); return [b, 960, 1920 - b]; }
-  function yLines() { return [cssVar('title-top'), cssVar('body-top'), cssVar('body-bottom'), cssVar('foot-top'), cssVar('foot-bottom'), 540]; }
-  function snap(start, size, lines) {
-    var best = null;
-    lines.forEach(function (line) {
-      (size ? [0, size / 2, size] : [0]).forEach(function (off) {
-        var d = line - (start + off);
-        if (Math.abs(d) <= 6 && (best === null || Math.abs(d) < Math.abs(best))) best = d;
-      });
-    });
-    return best === null ? start : start + best;
-  }
+  var snap = D.snap, xLines = D.snapLines.x, yLines = D.snapLines.y;
 
   function drag(e, mode) {
     e.preventDefault();

@@ -1,0 +1,106 @@
+import base64
+import json
+
+import test_edit as base
+
+ZH = base.ZH
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+PNG_URL = "data:image/png;base64," + base64.b64encode(PNG).decode()
+
+
+class Layout(base.DeckCase):
+    def at(self, page, text, tag, lang=ZH):
+        section = self.shown(page, lang)
+        return self.page_at(section, self.find(section, text, tag)[0])[0]
+
+    def image_at(self, lang=ZH):
+        section = self.shown("cover", lang)
+        top = next(c for c in self.tree.tree(section).children if not isinstance(c, str))
+        e = next(int(dict(n.attrs)["data-e"]) for n in top.walk() if n.tag == "img")
+        return self.page_at(section, e)[0]
+
+    def save(self, *edits):
+        return self.edit.save_many(self.cfg(), list(edits), "小王")
+
+    def changes(self):
+        return json.loads((self.deck / "review" / "changes.json").read_text(encoding="utf-8"))
+
+    def test_moving_writes_only_the_position_into_that_element(self):
+        before = self.read("text")
+        out = self.save({"page": "text", "lang": ZH, "at": self.at("text", "页脚带放出处和口径。", "p"), "box": {"left": "120px", "top": "300px"}})
+        self.assertEqual((out["saved"], out["failed"]), ([0], []))
+        after = self.read("text")
+        self.assertEqual(after, before.replace('<p class="foot">页脚带放出处和口径。</p>', '<p class="foot" style="left:120px;top:300px">页脚带放出处和口径。</p>', 1))
+        self.assertEqual(after.count("left:120px"), 1)
+        c = self.changes()[-1]
+        self.assertEqual((c["kind"], c["what"], c["label"], c["sync"]), ("box", "挪位置", "横 120，竖 300", ["en"]))
+
+    def test_an_existing_style_keeps_everything_else(self):
+        self.swap("text", '<p class="foot">', '<p style="position:absolute; left: 10px;color:red" class="foot">')
+        self.save({"page": "text", "lang": ZH, "at": self.at("text", "页脚带放出处和口径。", "p"), "box": {"left": "44px", "width": "500px"}})
+        self.assertIn('<p style="position:absolute; left: 44px;color:red;width:500px" class="foot">', self.read("text"))
+        self.assertEqual((self.changes()[-1]["what"], self.changes()[-1]["label"]), ("改大小", "横 10→44，宽 500"))
+
+    def test_two_moves_of_one_thing_are_one_change_and_undo_puts_the_file_back(self):
+        before = self.read("text")
+        self.save({"page": "text", "lang": ZH, "at": self.at("text", "页脚带放出处和口径。", "p"), "box": {"left": "120px", "top": "300px"}})
+        self.save({"page": "text", "lang": ZH, "at": self.at("text", "页脚带放出处和口径。", "p"), "box": {"left": "150px"}})
+        mine = [c for c in self.changes() if c["kind"] == "box"]
+        self.assertEqual([c["label"] for c in mine], ["横 150，竖 300"])
+        self.edit.undo(self.cfg(), mine[0]["id"])
+        self.assertEqual(self.read("text"), before)
+
+    def test_moving_and_retyping_the_same_block_in_one_save_both_land(self):
+        at = self.at("text", "页脚带放出处和口径。", "p")
+        out = self.save({"page": "text", "lang": ZH, "at": at, "html": "页脚改过。"}, {"page": "text", "lang": ZH, "at": at, "box": {"top": "900px"}})
+        self.assertEqual((out["saved"], out["failed"]), ([0, 1], []))
+        self.assertIn('<p class="foot" style="top:900px">页脚改过。</p>', self.read("text"))
+
+    def test_a_position_that_is_not_pixels_is_refused(self):
+        before = self.read("text")
+        for bad in ({"left": "10%"}, {"left": "10px;color:red"}, {"color": "10px"}, {}):
+            out = self.save({"page": "text", "lang": ZH, "at": self.at("text", "页脚带放出处和口径。", "p"), "box": bad})
+            self.assertEqual(len(out["failed"]), 1, bad)
+        self.assertEqual(self.read("text"), before)
+
+    def test_a_new_image_lands_in_assets_and_only_that_src_changes(self):
+        before = self.read("cover")
+        out = self.save({"page": "cover", "lang": ZH, "at": self.image_at(), "image": {"name": "新 标志.PNG", "data": PNG_URL}})
+        self.assertEqual(out["failed"], [])
+        self.assertEqual((self.deck / "assets" / "新-标志.png").read_bytes(), PNG)
+        self.assertEqual(self.read("cover"), before.replace('src="assets/mark.svg"', 'src="assets/新-标志.png"', 1))
+        self.assertIn((self.deck / "assets" / "新-标志.png").resolve(), [f.resolve() for f in out["files"]])
+        c = self.changes()[-1]
+        self.assertEqual((c["kind"], c["what"], c["label"]), ("image", "换图", "mark.svg → 新-标志.png"))
+        self.edit.undo(self.cfg(), c["id"])
+        self.assertEqual(self.read("cover"), before)
+
+    def test_a_name_already_taken_by_another_picture_gets_a_number(self):
+        (self.deck / "assets" / "a.png").write_bytes(b"other")
+        self.save({"page": "cover", "lang": ZH, "at": self.image_at(), "image": {"name": "a.png", "data": PNG_URL}})
+        self.assertIn('src="assets/a-2.png"', self.read("cover"))
+        self.assertEqual((self.deck / "assets" / "a.png").read_bytes(), b"other")
+        self.save({"page": "cover", "lang": "en", "at": self.image_at("en"), "image": {"name": "a-2.png", "data": PNG_URL}})
+        self.assertEqual(self.read("cover").count('src="assets/a-2.png"'), 2)
+        self.assertFalse((self.deck / "assets" / "a-3.png").exists())
+
+    def test_what_is_not_a_picture_is_refused(self):
+        before = self.read("cover")
+        tries = [{"name": "a.exe", "data": PNG_URL}, {"name": "a.png", "data": "data:text/html;base64,PGI+"}, {"name": "a.png", "data": "没有逗号"}, {"name": "../a.png", "data": PNG_URL}]
+        results = [self.save({"page": "cover", "lang": ZH, "at": self.image_at(), "image": t}) for t in tries]
+        self.assertEqual([len(r["failed"]) for r in results], [1, 1, 1, 0])
+        self.assertTrue((self.deck / "assets" / "a.png").exists())
+        self.assertFalse((self.deck / "a.png").exists())
+        self.undo_all()
+        self.assertEqual(self.read("cover"), before)
+        text_at = self.at("text", "页脚带放出处和口径。", "p")
+        self.assertEqual(len(self.save({"page": "text", "lang": ZH, "at": text_at, "image": {"name": "a.png", "data": PNG_URL}})["failed"]), 1)
+
+    def undo_all(self):
+        for c in reversed(self.changes()):
+            self.edit.undo(self.cfg(), c["id"])
+
+    def test_the_text_version_of_the_record_says_what_moved(self):
+        self.save({"page": "text", "lang": ZH, "at": self.at("text", "页脚带放出处和口径。", "p"), "box": {"left": "120px"}})
+        md = (self.deck / "review" / "changes.md").read_text(encoding="utf-8")
+        self.assertIn(f"- [挪位置] {ZH} 横 120，在「页脚带放出处和口径。」上（待同步：en，", md)

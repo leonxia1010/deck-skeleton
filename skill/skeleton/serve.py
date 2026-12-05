@@ -231,6 +231,7 @@ class Handler(BaseHTTPRequestHandler):
             before.setdefault(e["page"], (path, path.read_text(encoding="utf-8")))
         out = edit.save_many(cfg, edits, str(data.get("by") or "")[:40])
         warn = [m for path, old in before.values() for m in edit.new_warnings(path.name, old, path.read_text(encoding="utf-8"))]
+        warn += [f"新图存成了 {f.relative_to(ROOT).as_posix()}，记得在 assets/来源.md 补上它的来源" for f in out["files"] if f.suffix != ".html"]
         return {"token": wrote(out["files"]) if out["files"] else None, "saved": out["saved"], "failed": out["failed"], "warn": warn,
                 "pages": {name: build.work_page(cfg, name) for name in before}}
 
