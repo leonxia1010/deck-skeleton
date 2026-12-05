@@ -1,3 +1,4 @@
+import base64
 import datetime
 import html as html_lib
 import itertools
@@ -237,7 +238,8 @@ def changes_md(changes, cfg):
                     continue
                 who = f"，{c['by']} 改" if c.get("by") else ""
                 wait = "这一段后来又改过，以文件里现在的为准，" if c["id"] in lost else f"待同步：{'、'.join(c['sync'])}，" if c.get("sync") else ""
-                out.append(f"- [{c['what']}] {c['lang']}「{_short(c['old']) or '（空）'}」→「{_short(c['new']) or '（空）'}」"
+                did = f" {c['label']}，在「{_short(c['at']['text'], 20) or c['at']['tag']}」上" if c.get("label") else f"「{_short(c['old']) or '（空）'}」→「{_short(c['new']) or '（空）'}」"
+                out.append(f"- [{c['what']}] {c['lang']}{did}"
                            f"（{wait}编号 {c['id']}{who}，{c['ts'][:16].replace('T', ' ')}）")
             out.append("")
         return out
@@ -337,6 +339,124 @@ def _write_texts(cfg, page, path, src, plans, by, changes):
     return out, [entries[id(p)] for p in plans]
 
 
+BOX_PROPS = ("left", "top", "width", "height")
+BOX_NAMES = {"left": "横", "top": "竖", "width": "宽", "height": "高"}
+IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
+ATTRIBUTE = re.compile(r"""\s+([^\s=>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?""")
+
+
+def attribute(open_tag, name):
+    for m in ATTRIBUTE.finditer(open_tag, open_tag.index("<") + 1):
+        if m.group(1).lower() == name:
+            return m
+    return None
+
+
+def attribute_value(open_tag, name):
+    m = attribute(open_tag, name)
+    return html_lib.unescape(m.group(2).strip("\"'")) if m and m.group(2) else ""
+
+
+def with_attribute(open_tag, name, value):
+    m, written = attribute(open_tag, name), f'{name}="{esc_attr(value)}"'
+    if m:
+        return open_tag[:m.start(1)] + written + open_tag[m.end():]
+    cut = len(open_tag) - (2 if open_tag.endswith("/>") else 1)
+    return open_tag[:cut].rstrip() + " " + written + open_tag[cut:]
+
+
+def declared(style, prop):
+    return re.search(rf"(?:^|;)\s*{prop}\s*:\s*([^;]*)", style)
+
+
+def with_box(open_tag, box):
+    style = attribute_value(open_tag, "style")
+    for prop, value in box.items():
+        m = declared(style, prop)
+        style = style[:m.start(1)] + value + style[m.end(1):] if m else style.rstrip().rstrip(";") + (";" if style.strip() else "") + f"{prop}:{value}"
+    return with_attribute(open_tag, "style", style)
+
+
+def box_label(old_tag, new_tag):
+    def px(tag, prop):
+        m = declared(attribute_value(tag, "style"), prop)
+        return m.group(1).strip().removesuffix("px") if m else ""
+
+    return "，".join(f"{BOX_NAMES[p]} {px(old_tag, p) + '→' if px(old_tag, p) else ''}{px(new_tag, p)}" for p in BOX_PROPS if px(old_tag, p) != px(new_tag, p))
+
+
+def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes):
+    a, b = section_span(src, lang, cfg["langs"], path.name)
+    sec = Section(src[a:b])
+    k = locate(sec, at)
+    node = sec.els[k]
+    pos, end = a + node.start, a + node.open_end
+    old = src[pos:end]
+    new, label = rewrite(node, old)
+    if new == old:
+        return src
+    out = src[:pos] + new + src[end:]
+    a2, b2 = section_span(out, lang, cfg["langs"], path.name)
+    entry = _entry(kind, what(old, new), page, path, lang, old, new, Section(out[a2:b2]).at(k), by, None, cfg)
+    entry["label"] = label
+    kept = _record(changes, entry, src, a, b, pos)
+    if kept and kept is not entry:
+        kept["label"] = box_label(kept["old"], kept["new"]) if kind == "box" else label
+    return out
+
+
+def move_box(cfg, page, path, src, lang, at, box, by, changes):
+    if not box or any(p not in BOX_PROPS or not re.fullmatch(r"-?\d+(\.\d+)?px", str(v)) for p, v in box.items()):
+        raise Conflict("位置和大小要写成像素")
+
+    def rewrite(node, old):
+        new = with_box(old, box)
+        return new, box_label(old, new)
+
+    def what(old, new):
+        return "改大小" if any(p in box for p in ("width", "height")) else "挪位置"
+
+    return _retag(cfg, page, path, src, lang, at, "box", what, rewrite, by, changes)
+
+
+def stored_image(old_src, name, data):
+    stem, ext = os.path.splitext(Path(name).name)
+    stem = re.sub(r"[^\w一-鿿.-]+", "-", stem).strip("-.") or "image"
+    if ext.lower() not in IMAGE_TYPES:
+        raise Conflict("图片只能是 png、jpg、gif、webp、svg")
+    folder = Path(old_src).parent if old_src.startswith("assets/") and ".." not in Path(old_src).parts else Path("assets")
+    for n in itertools.count(1):
+        rel = folder / f"{stem}{'' if n == 1 else f'-{n}'}{ext.lower()}"
+        if not (ROOT / rel).exists():
+            (ROOT / rel).parent.mkdir(parents=True, exist_ok=True)
+            (ROOT / rel).write_bytes(data)
+            return rel
+        if (ROOT / rel).read_bytes() == data:
+            return rel
+
+
+def swap_image(cfg, page, path, src, lang, at, image, by, changes):
+    try:
+        head, payload = image["data"].split(",", 1)
+        data = base64.b64decode(payload, validate=True)
+    except (KeyError, ValueError, AttributeError):
+        raise Conflict("这张图没传上来，再选一次")
+    if not head.startswith("data:image/") or not data:
+        raise Conflict("选的不是图片")
+    stored = []
+
+    def rewrite(node, old):
+        if node.tag != "img":
+            raise Conflict("这里不是一张图，换不了")
+        old_src = attribute_value(old, "src")
+        rel = stored_image(old_src, image.get("name") or "image.png", data)
+        stored.append(ROOT / rel)
+        return with_attribute(old, "src", rel.as_posix()), f"{Path(old_src).name or '（没有图）'} → {rel.name}"
+
+    out = _retag(cfg, page, path, src, lang, at, "image", lambda old, new: "换图", rewrite, by, changes)
+    return out, stored
+
+
 def edit_text(cfg, page, lang, at, new_html, by=""):
     path = page_file(page)
     src = path.read_text(encoding="utf-8")
@@ -421,8 +541,21 @@ def save_many(cfg, edits, by=""):
             for i, _ in items:
                 miss(i, x)
             continue
-        src = path.read_text(encoding="utf-8")
-        text_edits = [(i, e) for i, e in items if not e.get("notes")]
+        before = src = path.read_text(encoding="utf-8")
+        for i, e in items:
+            try:
+                if e.get("box"):
+                    src = move_box(cfg, page, path, src, e["lang"], e["at"], e["box"], by, changes)
+                elif e.get("image"):
+                    src, stored = swap_image(cfg, page, path, src, e["lang"], e["at"], e["image"], by, changes)
+                    files += stored
+                else:
+                    continue
+            except Conflict as x:
+                miss(i, x)
+                continue
+            saved.append(i)
+        text_edits = [(i, e) for i, e in items if not (e.get("notes") or e.get("box") or e.get("image"))]
         notes_edits = [(i, e) for i, e in items if e.get("notes")]
         plans = []
         for i, e in text_edits:
@@ -444,7 +577,7 @@ def save_many(cfg, edits, by=""):
                 miss(i, x)
                 continue
             saved.append(i)
-        if out != src:
+        if out != before:
             _write(path, out)
             files.append(path)
     if files:
