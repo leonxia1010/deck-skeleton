@@ -9,6 +9,8 @@
   python3 -I skeleton/topptx.py -o 某处/x.pptx   换输出位置（只出一种语言时）
   python3 -I skeleton/topptx.py --keep          留下中间文件（.forge 和截的图），打印在哪
   python3 -I skeleton/topptx.py --presenter     讲者版：讲稿放进每页的备注，文件名加 -presenter。只给自己人，发客户用不加它转的
+  python3 -I skeleton/topptx.py --version internal  转某一种版本（deck.json 的 versions 里的，或默认的 internal、external、presenter）。
+                                                不加就是 external：对外版。一种版本一个文件，别的版本的内容不进这个文件
 
 要的东西：
   - Google Chrome（或 Chromium、Edge）。不在默认位置时用环境变量 CHROME 指过去。
@@ -139,9 +141,10 @@ def find_chrome():
 
 # ---------- 量页面 ----------
 
-def measure(cfg, langs, work, template):
-    """拼一份交付版（图片不内嵌），在 Chrome 里量每种语言的每一页。截好要变成图片的元素。返回 {语言: 量出来的}。"""
-    html, info = build.assemble(cfg, final=True, inline=False)
+def measure(cfg, langs, work, template, audience="external", notes="internal"):
+    """拼一份给 audience 看的版本（图片不内嵌，网页里不放讲稿），在 Chrome 里量每种语言的每一页。截好要变成图片的元素。
+    notes 是讲稿按谁筛，False 是不要讲稿。返回 {语言: 量出来的}。"""
+    html, info = build.assemble(cfg, view={"audience": audience, "notes": notes}, inline=False, notes_ui=False)
     base = ROOT.as_uri() + "/"
     html = html.replace("<head>", f'<head><base href="{base}">', 1)
     page = work / "measure.html"
@@ -175,7 +178,7 @@ def measure(cfg, langs, work, template):
                     shots[r["id"]] = str(f)
                 chrome.call("Emulation.setDefaultBackgroundColorOverride", {}, s)
             data["shots"] = shots
-            data["notes"] = {name: n[lang] for name, n in info["notes"].items() if n.get(lang)}  # 讲稿：交付版的网页里没有，从页面文件里拿
+            data["notes"] = {name: n[lang] for name, n in info["notes"].items() if n.get(lang)}  # 讲稿：量的那份网页里没有，从页面文件里拿
             out[lang] = data
     finally:
         chrome.close()
@@ -548,8 +551,15 @@ def main():
     ap.add_argument("--forge", help="pptx-forge 的目录或程序")
     ap.add_argument("--keep", action="store_true", help="留下中间文件（.forge 和截的图）")
     ap.add_argument("--presenter", action="store_true", help="讲者版：每页的讲稿放进 PPT 的备注，文件名加 -presenter。只给自己人")
+    ap.add_argument("--version", help="转哪一种版本，不加就是 external。--presenter 同 --version presenter")
     a = ap.parse_args()
     cfg = json.loads((ROOT / "deck.json").read_text(encoding="utf-8"))
+    versions = build.load_versions(cfg)
+    vid = a.version or ("presenter" if a.presenter else "external")
+    if vid not in versions:
+        sys.exit(f"这份稿子没有叫 {vid} 的版本。有的是：{'、'.join(versions)}")
+    view = versions[vid]
+    with_notes = view["notes"] is not False
     langs = [a.lang] if a.lang else cfg["langs"]
     if a.lang and a.lang not in cfg["langs"]:
         sys.exit(f"deck.json 的 langs 里没有 {a.lang}")
@@ -559,20 +569,21 @@ def main():
     template = bool((cfg.get("pptx") or {}).get("template"))
     work = Path(tempfile.mkdtemp(prefix="deck-pptx-"))
     try:
-        measured = measure(cfg, langs, work, template)
+        # 不带讲稿的版本也把讲稿读出来，只用来提示「这份稿子有讲稿，没放进这个文件」
+        measured = measure(cfg, langs, work, template, view["audience"], view["notes"] or "internal")
         base = cfg.get("output") or ROOT.name
         base = base[:-5] if base.endswith(".html") else base
         for lang in langs:
             notes = []
-            doc = forge_doc(cfg, lang, measured[lang], work, notes.append, a.presenter)
+            doc = forge_doc(cfg, lang, measured[lang], work, notes.append, with_notes)
             forge_file = work / f"{lang}.forge"
             forge_file.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-            out = a.out or ROOT / (base + ("" if lang == cfg["langs"][0] else "-" + lang) + ("-presenter" if a.presenter else "") + ".pptx")
+            out = a.out or ROOT / (base + ("" if lang == cfg["langs"][0] else "-" + lang) + ("" if vid == "external" else "-" + vid) + ".pptx")
             res = render(cmd, forge_file, out)
             print(f"已转好 {out}：{len(doc['panels'])} 页（{lang}）")
-            with_notes = sum(1 for p in doc["panels"] if p.get("memo"))
-            if a.presenter:
-                print(f"讲稿：{with_notes} 页放进了备注。注意，这个文件带着讲稿，只给自己人；发客户用不加 --presenter 转的那份")
+            print(f"版本：{view['name'].get('zh') or vid}")
+            if with_notes:
+                print(f"讲稿：{sum(1 for p in doc['panels'] if p.get('memo'))} 页放进了备注。注意，这个文件带着讲稿，只给自己人；发客户用不加 --presenter 转的那份")
             elif measured[lang]["notes"]:
                 print("讲稿没放进这份（发客户用的）。要带讲稿的加 --presenter，出 …-presenter.pptx，只给自己人")
             for m in measured[lang]["warnings"] + notes:

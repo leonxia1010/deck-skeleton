@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var D = window.DECK, NOTES = D.notes || {};
-  var bar = document.getElementById('bar'), stage = document.getElementById('stage');
+  var bar = document.getElementById('bar');
   // 直接双击打开的本地网页共用同一个浏览器存储，键里带上文件路径，两份稿子互不影响
   var KEY = 'deck-notes:' + location.pathname;
   // 讲者视图窗口的名字。窗口名字刷新后还在，所以讲者视图刷新后还是讲者视图
@@ -24,6 +24,7 @@
   // 放备注的地方：有备注就放备注，没有就写一句没写
   function fill(box, c) {
     var n = noteOf(c.name, c.lang);
+    if (D.noteFilter) n = D.noteFilter(n);  // 工作版里切换版本时，只留这一版的讲稿
     box.innerHTML = n;
     if (!n) box.appendChild(el('p', 'nt-empty', t('这一页没写讲稿', 'No notes for this slide')));
     box.scrollTop = 0;
@@ -38,7 +39,7 @@
   function send(type) {
     if (!peer || peer.closed) return;
     var c = D.current();
-    try { peer.postMessage({ kind: 'deck-pv', deck: D.id, type: type, index: c.index, lang: c.lang }, '*'); } catch (e) {}
+    try { peer.postMessage({ kind: 'deck-pv', deck: D.id, type: type, index: c.index, lang: c.lang, ver: D.version ? D.version() : null }, '*'); } catch (e) {}
   }
   addEventListener('message', function (e) {
     var m = e.data;
@@ -47,6 +48,7 @@
     peer = e.source;
     if (m.type === 'hello' || (m.type === 'ping' && fresh)) { send('go'); return; }  // 讲者视图刚打开，或主窗口刷新过：把自己这页告诉对方
     if (m.type !== 'go') return;
+    if (m.ver && D.setVersion) D.setVersion(m.ver);  // 两个窗口看同一种版本
     remote = m.index + '/' + m.lang;
     if (here() !== remote) D.show(m.index, m.lang);
   });
@@ -54,6 +56,7 @@
   document.addEventListener('deck:show', function () {
     if (here() !== remote) { remote = here(); send('go'); }
   });
+  document.addEventListener('deck:version', function () { remote = here(); send('go'); });
 
   if (presenter) { presenterView(); return; }
 
@@ -72,7 +75,7 @@
 
   function render() {
     var c = D.current();
-    title.textContent = t('讲稿', 'Notes') + '　' + (c.index + 1) + ' / ' + D.pages.length;
+    title.textContent = t('讲稿', 'Notes') + '　' + (c.index + 1) + ' / ' + D.list().length;
     pvb.textContent = t('讲者视图', 'Presenter view');
     pvb.title = t('开第二个窗口：这页的讲稿、下一页、计时（P）', 'Open a second window with notes, next slide and timer (P)');
     close.title = t('收起讲稿（N）', 'Close notes (N)');
@@ -86,7 +89,13 @@
     if (on) { render(); document.dispatchEvent(new CustomEvent('deck:panel', { detail: 'nt' })); }
     D.fit();  // 页面缩到备注框上面（或旁边），不被盖住
   }
-  function toggle() { setOpen(!isOpen); }
+  // 工作版里切到不带讲稿的版本时，备注框和按钮都收起来（versions.css），按键给一句提示
+  function off() {
+    if (!document.body.classList.contains('v-nonotes')) return false;
+    D.toast(t('这个版本不带讲稿', 'This version has no speaker notes'), 2000);
+    return true;
+  }
+  function toggle() { if (!off()) setOpen(!isOpen); }
   document.addEventListener('deck:panel', function (e) { if (e.detail !== 'nt' && isOpen && small()) setOpen(false); });
   document.addEventListener('deck:show', function () { if (isOpen) render(); });
   close.onclick = toggle;
@@ -106,6 +115,7 @@
   /* ---------- 开讲者视图 ---------- */
   // 要在按键或点按钮的那一下里开，不然浏览器当成弹窗拦掉
   function openPresenter() {
+    if (off()) return;
     var w = window.open(location.href, PV, 'popup,width=1280,height=800');
     if (!w) { D.toast(t('浏览器拦下了新窗口。允许这个网页弹出窗口，再按 P', 'The browser blocked the new window. Allow pop-ups for this page, then press P again'), 5000); return; }
     peer = w;
@@ -173,7 +183,7 @@
     fwd.onclick = next.onclick = function () { D.show(D.current().index + 1); };
 
     function render() {
-      var c = D.current(), list = stage.querySelectorAll('.slide:not(.old)[lang="' + c.lang + '"]'), n = list[c.index + 1];
+      var c = D.current(), list = D.list(c.lang), n = list[c.index + 1];
       document.title = t('讲者视图', 'Presenter view') + '｜' + D.titles[c.lang];
       nextLabel.textContent = t('下一页', 'Next slide');
       notesLabel.textContent = t('讲稿', 'Notes');
