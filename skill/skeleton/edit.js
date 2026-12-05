@@ -1,18 +1,16 @@
 /* deck-skeleton 页面上直接改。只在工作版里有，发出去的版本不带。稿子里不要改这个文件。
-   能改的是「一段字」（拼装时标了 data-t 的元素）和讲稿。改完直接写进 pages/ 里的源文件，由 skeleton/serve.py 写（见 edit.py），
+   能改的是「一段字」（拼装时标了 data-t 的元素）和讲稿。只在编辑视图里改（壳在 shell.js，手势和按键的规则也在那里）。
+   改的东西先留在页面上，按保存才写进 pages/ 里的源文件，由 skeleton/serve.py 写（见 edit.py）。
    所以要用它打开才能改，并且只能在开着它的那台电脑上改；直接双击 index.html 打开时只能看。
-   怎么进去改：双击一段字；或者按 E（工具条上的「编辑」）以后单击；审稿栏开着时，选中字后弹出的那一条里点「直接改」。
-   点别处或按 Esc 就写进去，和 PowerPoint 一样不丢字。回车是换行。Cmd+Z：还在这段字里时撤销刚打的字，写进去以后撤掉刚才那一处。
-   页面只把「哪一页、哪种语言、这个元素的位置信息、改成了什么」交给服务。位置信息见 at()；认是不是原来那一个、清理内容都在服务里做。 */
+   撤销、重做只动页面上还没保存的样子，不碰文件。回车是换行。
+   保存时页面把「哪一页、哪种语言、这个元素的位置信息、改成了什么」交给服务。位置信息见 at()；认是不是原来那一个、清理内容都在服务里做。 */
 (function () {
   'use strict';
-  var D = window.DECK, stage = document.getElementById('stage'), bar = document.getElementById('bar');
+  var D = window.DECK, stage = document.getElementById('stage');
   var presenter = window.name === 'deck-pv:' + D.id;  // 讲者视图里不改
   var NAME = 'deck-editor-name';  // 改的人的名字，记在这台电脑的浏览器里，各份稿子共用
-  var served = false, local = false, mode = false, sending = false, asking = false;
-  var cur = null;    // 正在改的那一处：{kind: 'text' | 'notes', el, orig, at 或 text, page, lang}
-  var queued = null; // 上一处还在写的时候又点了一段字：写完接着改它（记的是它的编号）
-  var undoStack = [], COLORS = D.colors || {};
+  var served = false, local = false, mode = false, sending = false;
+  var cur = null;    // 正在改的那一处：{kind: 'text' | 'notes', el, orig, key, page, lang}
   D.applied = {};    // 这个窗口已经换上的改动。后台重拼出来的 index.html 里只有这些改动时，页面不用刷新（见 review.js）
 
   function zh() { return /^zh/.test(document.documentElement.lang); }
@@ -27,7 +25,6 @@
   function norm(s) { return s.replace(/[ \t\n\r\f]+/g, ' ').replace(/^ | $/g, ''); }
   function textOf(html) { var d = document.createElement('div'); d.innerHTML = html; return d.textContent; }
   function who() { try { return localStorage.getItem(NAME) || ''; } catch (e) { return ''; } }
-  function full() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
   function post(path, body) {
     return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { return { code: r.status, body: j }; }); });
@@ -46,9 +43,9 @@
     return { e: +node.getAttribute('data-e'), tag: node.tagName.toLowerCase(), text: node.textContent, before: norm(before).slice(-30), after: norm(after).slice(0, 30) };
   }
   D.at = at;
-  D.busy = function () { return !!cur || sending; };  // 正在改或正在写：这时候稿子被别人重拼了，页面等这一处写完再刷新
+  D.busy = function () { return !!cur || sending; };  // 正在打字或正在保存
 
-  /* ---------- 小浮层：格式条、对不上时的选择、改不了的提示、问名字、版面提示 ---------- */
+  /* ---------- 小浮层：填链接地址的框、保存时对不上的选择、版面提示 ---------- */
   var tools = el('div'), box = el('div'), warn = el('div');
   tools.id = 'ed-bar';
   box.id = 'ed-box';
@@ -75,44 +72,13 @@
     near(box, rect, true);
   }
   document.addEventListener('mousedown', function (e) {
-    if (box.classList.contains('open') && !box.contains(e.target) && !(cur && cur.clash)) closeBox();
+    if (box.classList.contains('open') && !box.contains(e.target) && !showing) closeBox();
     if (!warn.contains(e.target)) warn.classList.remove('open');
   });
 
-  /* ---------- 格式条：加粗、上标、链接、上色 ---------- */
+  /* ---------- 格式：加粗、上标、链接、上色。按钮在壳的命令区里，这里只管做 ---------- */
   var linkInput = el('input'), savedRange = null;
-  function keepFocus(b) { b.onmousedown = function (e) { e.preventDefault(); }; return b; }
-  function buildTools() {
-    tools.innerHTML = '';
-    var b = keepFocus(el('button', 'ed-b', 'B')), sup = keepFocus(el('button', '', 'x²')), link = keepFocus(el('button', '', t('链接', 'Link')));
-    b.title = t('加粗（Cmd+B）', 'Bold (Cmd+B)');
-    sup.title = t('上标', 'Superscript');
-    b.onclick = function () { document.execCommand('bold'); };
-    sup.onclick = function () { document.execCommand('superscript'); };
-    link.onclick = askLink;
-    [b, sup, link].forEach(function (n) { tools.appendChild(n); });
-    Object.keys(COLORS).forEach(function (name) {
-      var sw = keepFocus(el('button', 'ed-sw'));
-      sw.style.background = COLORS[name];
-      sw.title = t('上色：', 'Colour: ') + name;
-      sw.onclick = function () { colour(name); };
-      tools.appendChild(sw);
-    });
-    if (Object.keys(COLORS).length) {
-      var none = keepFocus(el('button', 'ed-sw ed-none'));
-      none.title = t('去掉颜色', 'Remove colour');
-      none.onclick = uncolour;
-      tools.appendChild(none);
-    }
-    linkInput.placeholder = t('链接地址，回车确认；留空是去掉链接', 'Link address, Enter to confirm; empty removes the link');
-    tools.appendChild(linkInput);
-  }
-  function showTools() {
-    buildTools();
-    tools.classList.remove('linking');
-    tools.classList.add('open');
-    near(tools, cur.el.getBoundingClientRect(), false);
-  }
+  tools.appendChild(linkInput);
   function selRange() {
     var s = getSelection();
     return s.rangeCount && cur && cur.el.contains(s.getRangeAt(0).commonAncestorContainer) ? s.getRangeAt(0) : null;
@@ -125,8 +91,10 @@
     savedRange = selRange();
     if (!savedRange || savedRange.collapsed) { D.toast(t('先选中要加链接的字', 'Select the text to link first'), 2000); return; }
     var a = (savedRange.startContainer.parentElement || cur.el).closest('a');
+    linkInput.placeholder = t('链接地址，回车确认；留空是去掉链接', 'Link address, Enter to confirm; empty removes the link');
     linkInput.value = a && cur.el.contains(a) ? a.getAttribute('href') : 'https://';
-    tools.classList.add('linking');
+    tools.classList.add('open');
+    near(tools, cur.el.getBoundingClientRect(), false);
     linkInput.focus();
   }
   linkInput.onkeydown = function (e) {
@@ -134,14 +102,14 @@
     if (e.key !== 'Enter' && e.key !== 'Escape') return;
     e.preventDefault();
     var url = linkInput.value.trim();
-    tools.classList.remove('linking');
+    tools.classList.remove('open');
     restoreSel();
     if (e.key === 'Escape') return;
     if (!url || url === 'https://') document.execCommand('unlink');
     else if (/^(https?:\/\/|mailto:|#)/.test(url)) document.execCommand('createLink', false, url);
     else D.toast(t('链接要以 https://、http://、mailto: 或 # 开头', 'A link must start with https://, http://, mailto: or #'), 3000);
   };
-  linkInput.onblur = function () { if (cur && tools.classList.contains('linking')) { tools.classList.remove('linking'); restoreSel(); } };
+  linkInput.onblur = function () { if (cur && tools.classList.contains('open')) { tools.classList.remove('open'); restoreSel(); } };
   // 上色：把选中的字包进 <span style="color:var(--名字)">。名字只能是这份稿子 theme.css 里定义的颜色，服务写之前还会再查一遍
   function colour(name) {
     var r = selRange();
@@ -168,10 +136,11 @@
   function why() {
     if (!served) return t('要在页面上改，先在稿子目录里启动本地服务：python3 -I skeleton/serve.py', 'To edit here, start the local server in the deck folder first: python3 -I skeleton/serve.py');
     if (!local) return t('只能在开着本地服务的那台电脑上改。这里能看、能提意见', 'Editing only works on the computer that runs the local server. Here you can view and comment');
-    if (full()) return t('全屏放映时不能改，先退出全屏', 'No editing in full screen. Leave full screen first');
+    if (!mode) return t('在编辑视图里才能改', 'Editing works in the edit view');
     if (document.body.classList.contains('m-mode')) return t('母版视图里不改字', 'No text editing in the master view');
     return '';
   }
+  function unitsOf(sec) { return [].slice.call(sec.querySelectorAll('[data-t]')); }
   function unitOf(node) {
     var u = node && node.closest && node.closest('[data-t]');
     return u && D.current().el.contains(u) ? u : null;
@@ -191,12 +160,13 @@
     node.addEventListener('drop', noDrop);
     node.addEventListener('blur', onBlur);
     node.focus();
-    showTools();
   }
   function start(node, x, y) {
     if (why()) return;
-    if (cur || sending) { queued = node.getAttribute('data-e'); return; }
-    begin('text', node, { at: at(node) });
+    if (cur) commit();
+    var c = D.current(), u = unitsOf(c.el).indexOf(node), key = c.name + '|' + c.lang + '|' + u;
+    if (pend[key] && pend[key].clash) { showClash(pend[key]); return; }  // 这一段保存时没对上：先选怎么办
+    begin('text', node, { key: key, u: u });
     // 光标放在点的地方
     var r = x == null ? null : document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y)
       : document.caretPositionFromPoint ? (function (p) { if (!p) return null; var g = document.createRange(); g.setStart(p.offsetNode, p.offset); return g; })(document.caretPositionFromPoint(x, y)) : null;
@@ -209,7 +179,7 @@
     ['keydown', 'paste', 'drop', 'blur'].forEach(function (name, k) { s.el.removeEventListener(name, [onKey, onPaste, noDrop, onBlur][k]); });
     s.el.removeAttribute('contenteditable');
     s.el.removeAttribute('spellcheck');
-    s.el.classList.remove('ed-cur', 'ed-clash');
+    s.el.classList.remove('ed-cur');
     if (!s.el.getAttribute('class')) s.el.removeAttribute('class');
     document.body.classList.remove('ed-on');
     tools.classList.remove('open');
@@ -239,61 +209,159 @@
   function noDrop(e) { e.preventDefault(); }
   function onBlur() {
     setTimeout(function () {
-      if (!cur || asking || cur.clash || tools.contains(document.activeElement) || document.activeElement === cur.el) return;
+      if (!cur || tools.contains(document.activeElement) || document.activeElement === cur.el) return;
       commit();
     }, 0);
   }
 
-  /* ---------- 写进源文件 ---------- */
-  function payload(s, html) {
-    var p = { page: s.page, lang: s.lang, html: html, by: who() };
-    if (s.kind === 'notes') { p.notes = true; p.text = s.text; } else p.at = s.at;
-    return p;
+  /* ---------- 没保存的改动：留在页面上，按保存才写进文件 ----------
+     一处一条：{key, kind, page, lang, u: 这一页里的第几段字, base: 文件里的样子, html: 页面上现在的样子,
+     clash: 保存时没对上（服务回的那句话）, at: 没对上以后文件里那一段的位置信息}。html 和 base 不一样就是没保存。
+     past、future 是撤销和重做的两摞：{key, before, after}。 */
+  var pend = {}, past = [], future = [], showing = null;
+  function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return r.html !== r.base; }); }
+  function nodeOf(r) { var sec = slide(r.page, r.lang); return (sec && unitsOf(sec)[r.u]) || null; }
+  function alive(x) { return !!pend[x.key]; }
+  function forget(page, all) {  // 这一页按文件重画了：它的记录不作数了。all 为假时留着还没保存的
+    Object.keys(pend).forEach(function (k) { if (pend[k].page === page && (all || pend[k].html === pend[k].base)) delete pend[k]; });
+    past = past.filter(function (x) { return alive(x) && pend[x.key].page !== page; });
+    future = future.filter(function (x) { return alive(x) && pend[x.key].page !== page; });
   }
+  // 告诉壳：有几处没保存、几处没存上、哪几页有。page 是刚动过的那一页（缩略图要重画）
+  function emit(page) {
+    var d = dirty(), pages = {}, c = D.current(), body = document.querySelector('#nt .nt-body'), n = pend[c.name + '|' + c.lang + '|n'];
+    d.forEach(function (r) { pages[r.page] = 1; });
+    if (body) body.classList.toggle('ed-dirty', !!n && n.html !== n.base);
+    document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length, failed: d.filter(function (r) { return r.clash; }).length, saving: sending, pages: pages, page: page } }));
+  }
+  function put(r, html) {
+    r.html = html;
+    if (html === r.base) delete r.clash;
+    if (r.kind === 'notes') {
+      if (D.notes) { var n = D.notes[r.page] = D.notes[r.page] || {}; if (html) n[r.lang] = html; else delete n[r.lang]; }
+      if (D.current().name === r.page) document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));  // 讲稿栏照新的重画
+    } else {
+      var node = nodeOf(r);
+      if (node) {
+        if (node.innerHTML !== html) node.innerHTML = html;
+        node.classList.toggle('ed-dirty', html !== r.base && !r.clash);
+        node.classList.toggle('ed-clash', !!r.clash);
+        if (!node.getAttribute('class')) node.removeAttribute('class');
+      }
+    }
+    emit(r.page);
+  }
+  function goTo(r) {
+    var list = D.list(r.lang), c = D.current();
+    for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-page') === r.page && (k !== c.index || r.lang !== c.lang)) D.show(k, r.lang);
+  }
+  // 退出打字：改了就记一条，字留在页面上
   function commit() {
     var s = cur;
-    if (!s || sending || s.clash) return;
-    var html = s.el.innerHTML;
-    if (html === s.orig) { done(s); return; }
-    if (!who()) { askName(commit); return; }  // 第一次改，问一次名字
-    send(s, payload(s, html));
-  }
-  function send(s, body) {
-    sending = true;
-    s.el.contentEditable = 'false';
-    post('api/edit', body).then(function (r) {
-      sending = false;
-      if (r.code === 200) { finish(); wrote(r.body, t('已存', 'Saved')); }
-      else if (r.code === 409) clash(s, body, r.body);
-      else reopen(s, r.body.error || t('没存上', 'Not saved'));
-    }).catch(function () { sending = false; reopen(s, t('没存上：本地服务停了。字还在，服务起来以后再点别处', 'Not saved: the local server stopped. Your text is still here')); });
-  }
-  function reopen(s, msg) {
-    D.toast(msg, 5000);
-    s.el.contentEditable = 'true';
-    s.el.focus();
-  }
-  // 没改：原样放回去（讲稿框要回到按版本筛过的样子）
-  function done(s) {
+    if (!s) return;
+    var html = s.el.innerHTML, before = s.kind === 'notes' ? s.src : s.orig;
     finish();
-    if (s.kind === 'notes') document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));
-    next();
+    if (s.kind === 'notes') html = html === s.orig ? before : norm(textOf(html)) ? html : '';
+    else if (!norm(s.el.textContent)) {
+      s.el.innerHTML = html = s.orig;
+      D.toast(t('一段字不能留空，放回原来的字了', 'A block can’t be left empty. The text was put back'), 3000);
+    }
+    if (html === before) {
+      if (s.kind === 'notes') document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));  // 讲稿栏回到按版本筛过的样子
+      return;
+    }
+    var r = pend[s.key] || (pend[s.key] = { key: s.key, kind: s.kind, page: s.page, lang: s.lang, u: s.u, base: before, html: before });
+    past.push({ key: s.key, before: before, after: html });
+    future = [];
+    put(r, html);
+    if (s.kind === 'text') measure(s.el);
   }
-  function next() {
-    var e = queued, node = e == null ? null : D.current().el.querySelector('[data-t][data-e="' + e + '"]');
-    queued = null;
-    if (node) start(node);
+  // 撤销、重做：正在打字时退的是刚打的字；不然在两摞之间挪一条，把那一处换成当时的样子
+  function go(from, to, which) {
+    if (cur) { document.execCommand(which === 'before' ? 'undo' : 'redo'); return true; }
+    var x = from.pop();
+    while (x && !alive(x)) x = from.pop();
+    if (!x) return false;
+    to.push(x);
+    goTo(pend[x.key]);
+    put(pend[x.key], x[which]);
+    return true;
   }
-  // 服务写完带回这一页按源文件现拼的样子，换上。这样页面上看到的一定是源文件里的
-  function wrote(body, msg) {
-    if (body.token) D.applied[body.token] = 1;
-    var c = body.change;
-    if (c) { undoStack = undoStack.filter(function (id) { return id !== c.id; }); undoStack.push(c.id); }
-    apply(body.name, body.page);
-    if (body.warn && body.warn.length) D.toast(msg + t('。注意：', '. Note: ') + body.warn.join(t('；', '; ')), 6000); else D.toast(msg, 1200);
-    if (c && c.kind === 'text') measure(slide(c.page, c.lang), c.at.e);
-    next();
+  function discard() {
+    if (cur) { cur.el.innerHTML = cur.orig; finish(); }
+    var pages = {};
+    dirty().forEach(function (r) { pages[r.page] = 1; });
+    pend = {}; past = []; future = []; showing = null;
+    closeBox();
+    return Promise.all(Object.keys(pages).map(reload)).then(function () { emit(); });
   }
+
+  /* ---------- 保存：没保存的几处一次交给服务 ---------- */
+  function save() {
+    if (cur) commit();
+    if (sending) return;
+    var list = dirty().filter(function (r) { return !r.clash; }), clean = {};
+    if (!list.length) { if (dirty().length) showClash(dirty()[0]); else emit(); return; }
+    var edits = list.map(function (r) {
+      if (r.kind === 'notes') return { page: r.page, lang: r.lang, notes: true, text: textOf(r.base), html: r.html };
+      var k = r.page + '|' + r.lang;
+      if (!clean[k]) {  // 位置信息要对着文件里的样子取：拿这一页的拷贝，把没保存的几段放回原样再数
+        var copy = clean[k] = unitsOf(slide(r.page, r.lang).cloneNode(true));
+        Object.keys(pend).forEach(function (x) { x = pend[x]; if (x.kind === 'text' && x.page === r.page && x.lang === r.lang && copy[x.u]) copy[x.u].innerHTML = x.base; });
+      }
+      return { page: r.page, lang: r.lang, at: r.at || at(clean[k][r.u]), html: r.html };
+    });
+    sending = true;
+    emit();
+    post('api/save', { by: who(), edits: edits }).then(function (res) {
+      sending = false;
+      if (res.code === 200) saved(list, res.body);
+      else { D.toast(res.body.error || t('没存上', 'Not saved'), 5000); emit(); }
+    }, function () {
+      sending = false;
+      emit();
+      D.toast(t('没存上：本地服务停了。改的字还在页面上，服务起来以后再按保存', 'Not saved: the local server stopped. Your changes are still on the page'), 6000);
+    });
+  }
+  function counts(name) { return D.langs.map(function (l) { var s = slide(name, l); return s ? unitsOf(s).length : 0; }).join(); }
+  // 服务写完，带回动到的每一页按源文件现拼的样子：换上。没存上的那几处，把打的字放回去，等人选
+  function saved(list, b) {
+    var failed = {}, lost = [];
+    if (b.token) D.applied[b.token] = 1;
+    b.failed.forEach(function (f) { failed[f.i] = f; });
+    list.forEach(function (r, i) { if (failed[i] && !b.pages[r.page]) { lost.push([r, failed[i].error]); delete pend[r.key]; } });  // 整页都没了
+    Object.keys(b.pages).forEach(function (name) {
+      var page = b.pages[name], had = counts(name);
+      apply(name, page);
+      var moved = had !== counts(name);
+      list.forEach(function (r, i) {
+        if (r.page !== name) return;
+        var f = failed[i], node = r.kind === 'text' ? nodeOf(r) : null;
+        if (!f) {  // 写进去了：文件里的样子就是现在页面上的
+          r.base = r.html = r.kind === 'notes' ? (page.notes && page.notes[r.lang]) || '' : node ? node.innerHTML : r.html;
+          delete r.at;
+        } else if (r.kind === 'notes') {
+          r.base = (page.notes && page.notes[r.lang]) || '';
+          r.clash = f.error;
+        } else {
+          var sec = slide(name, r.lang), now = f.current && f.current.at && sec && sec.querySelector('[data-e="' + f.current.at.e + '"]'), u = now ? unitsOf(sec).indexOf(now) : -1;
+          delete pend[r.key];
+          if (u < 0) { lost.push([r, f.error]); return; }  // 文件里认不出这一段了
+          r.u = u; r.key = name + '|' + r.lang + '|' + u; r.base = now.innerHTML; r.at = f.current.at; r.clash = f.error;
+          pend[r.key] = r;
+          moved = true;
+        }
+      });
+      if (moved) forget(name, false);
+      Object.keys(pend).forEach(function (k) { if (pend[k].page === name && pend[k].html !== pend[k].base) put(pend[k], pend[k].html); });
+    });
+    var n = list.length - b.failed.length, msg = n ? t('已保存 ' + n + ' 处', 'Saved ' + n + (n > 1 ? ' changes' : ' change')) : '';
+    if (b.warn && b.warn.length) msg += (msg ? t('。', '. ') : '') + t('注意：', 'Note: ') + b.warn.join(t('；', '; '));
+    if (msg) D.toast(msg, b.warn && b.warn.length ? 6000 : 1500);
+    emit();
+    if (lost.length) tellLost(lost); else if (dirty().length) showClash(dirty()[0]);
+  }
+
   function slide(name, lang) {
     var list = stage.querySelectorAll('.slide:not(.old)[lang="' + lang + '"]');
     for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-page') === name) return list[k];
@@ -326,54 +394,36 @@
     return fetch('api/page?name=' + encodeURIComponent(name)).then(function (r) { return r.json(); }).then(function (page) { if (page.secs) apply(name, page); });
   }
 
-  /* ---------- 对不上的时候：打的字留在原处，旁边显示文件里现在的内容，由人选 ---------- */
-  function clash(s, body, r) {
-    var mine = body.html, now = r.current;
-    s.clash = true;
-    s.el.classList.add('ed-clash');
-    tools.classList.remove('open');
-    function end() { closeBox(); finish(); }
-    var buttons = [];
-    if (now) buttons.push([t('用我的', 'Use mine'), function () {
-      s.clash = false;
-      closeBox();
-      if (s.kind === 'notes') s.text = textOf(now.html); else s.at = now.at;
-      send(s, payload(s, mine));
-    }, true]);
-    buttons.push([t('用文件里的', 'Use the file’s'), function () { end(); reload(s.page).then(next); }]);
-    if (D.addMark) buttons.push([t('写成一条意见给 AI', 'Turn it into a comment'), function () {
-      end();
-      reload(s.page).then(function () {
-        var sec = slide(s.page, s.lang), node = now && now.at ? sec.querySelector('[data-e="' + now.at.e + '"]') : null;
-        D.addMark('element', 'fix', norm(node ? node.textContent : s.kind === 'notes' ? t('讲稿', 'Notes') : s.at.text).slice(0, 40), node || sec,
-          t('我在页面上想改成：', 'I wanted this to read: ') + norm(textOf(mine)));
-      });
-    }]);
-    openBox(s.el.getBoundingClientRect(), [[r.error], [now ? t('文件里现在是：', 'The file now says: ') + norm(textOf(now.html)) : t('这一段在文件里找不到了', 'This block is no longer in the file'), 'ed-now']], buttons);
+  /* ---------- 保存时对不上：打的字留在原处，旁边显示文件里现在的内容，由人选 ---------- */
+  function comment(r, mine) {
+    var sec = slide(r.page, r.lang), node = r.kind === 'text' ? nodeOf(r) : null;
+    if (D.addMark && sec) D.addMark('element', 'fix', norm(node ? node.textContent : t('讲稿', 'Notes')).slice(0, 40), node || sec, t('我在页面上想改成：', 'I wanted this to read: ') + norm(textOf(mine)));
+  }
+  function clashes() { return dirty().filter(function (x) { return x.clash; }); }
+  function showClash(r) {
+    goTo(r);
+    var node = r.kind === 'text' ? nodeOf(r) : document.querySelector('#nt .nt-body'), mine = r.html, now = norm(textOf(r.base));
+    showing = r;
+    function end(then) { showing = null; closeBox(); if (then) then(); else if (clashes().length) showClash(clashes()[0]); }
+    var buttons = [[t('用我的', 'Use mine'), function () { delete r.clash; put(r, mine); end(save); }, true],
+      [t('用文件里的', 'Use the file’s'), function () { put(r, r.base); end(); }]];
+    if (D.addMark) buttons.push([t('写成一条意见给 AI', 'Turn it into a comment'), function () { put(r, r.base); comment(r, mine); end(); }]);
+    openBox((node || stage).getBoundingClientRect(), [[r.clash], [now ? t('文件里现在是：', 'The file now says: ') + now : t('文件里现在是空的', 'The file has nothing here now'), 'ed-now']], buttons);
+  }
+  // 文件里连这一段都找不到了：打的字放不回页面，列出来，可以写成意见
+  function tellLost(lost) {
+    var lines = [];
+    lost.forEach(function (x) { lines.push([x[1]], [t('你改成的是：', 'Your text: ') + norm(textOf(x[0].html)), 'ed-now']); });
+    showing = lost;
+    function end() { showing = null; closeBox(); if (clashes().length) showClash(clashes()[0]); }
+    openBox(stage.getBoundingClientRect(), lines, (D.addMark ? [[t('写成意见给 AI', 'Turn into comments'), function () { lost.forEach(function (x) { comment(x[0], x[0].html); }); end(); }, true]] : [])
+      .concat([[t('不要了', 'Drop them'), end]]));
   }
 
-  /* ---------- 第一次改，问一次名字 ---------- */
-  function askName(then) {
-    asking = true;
-    var input = el('input');
-    input.placeholder = t('你的名字', 'Your name');
-    openBox(cur.el.getBoundingClientRect(), [[t('第一次在页面上改。改动记录里要写是谁改的，只问这一次', 'First edit on this computer. The change log records who made each change. Asked once')]], []);
-    box.insertBefore(input, box.lastChild);
-    input.onkeydown = function (e) {
-      e.stopPropagation();
-      if (e.key !== 'Enter' || !input.value.trim()) return;
-      try { localStorage.setItem(NAME, input.value.trim().slice(0, 40)); } catch (x) {}
-      asking = false;
-      closeBox();
-      if (who()) then(); else D.toast(t('这个浏览器存不了名字，没存上', 'This browser can’t store your name. Not saved'), 4000);
-    };
-    input.focus();
-  }
-
-  /* ---------- 改完当场量这一段：字超出框、被截断、超出画布 ---------- */
-  function measure(sec, e) {
-    var node = sec && sec.classList.contains('on') && sec.querySelector('[data-e="' + e + '"]');
-    if (!node) return;
+  /* ---------- 退出打字时当场量这一段：字超出框、被截断、超出画布 ---------- */
+  function measure(node) {
+    var sec = node.closest('.slide');
+    if (!sec || !sec.classList.contains('on')) return;
     var s = stage.getBoundingClientRect(), r = document.createRange(), found = [];
     r.selectNodeContents(node);
     var text = r.getBoundingClientRect(), own = node.getBoundingClientRect(), cs = getComputedStyle(node);
@@ -391,19 +441,26 @@
     near(warn, own, false);
   }
 
-  /* ---------- 撤掉 ---------- */
-  // step：只退一步（Cmd+Z）。这一处连着改过几次的，退回上一次的样子；不带 step 是整条退回最初（历史里的「撤掉」）
-  function undo(id, step) {
-    if (sending) return;
+  /* ---------- 历史里的「撤掉」和「全部替换」：直接改文件的命令。有没保存的改动时先不让用 ---------- */
+  function blocked() {
+    if (cur) commit();
+    if (!dirty().length) return false;
+    D.toast(t('先保存（⌘S）或放弃没保存的改动，再用这个', 'Save (⌘S) or discard your unsaved changes first'), 4000);
+    return true;
+  }
+  function undo(id) {
+    if (sending || blocked()) return;
     sending = true;
-    post('api/undo', { id: id, step: !!step }).then(function (r) {
+    post('api/undo', { id: id }).then(function (r) {
       sending = false;
-      undoStack = undoStack.filter(function (x) { return x !== id; });
       if (r.code !== 200) { D.toast(r.body.error || t('没撤掉', 'Not undone'), 5000); return; }
-      var list = D.list();
-      for (var j = 0; j < list.length; j++) if (list[j].getAttribute('data-page') === r.body.name && j !== D.current().index) D.show(j);
-      wrote(r.body, t('已撤掉', 'Undone'));
-    }).catch(function () { sending = false; D.toast(t('没撤掉：本地服务停了', 'Not undone: the local server stopped'), 4000); });
+      var b = r.body, list = D.list();
+      for (var j = 0; j < list.length; j++) if (list[j].getAttribute('data-page') === b.name && j !== D.current().index) D.show(j);
+      if (b.token) D.applied[b.token] = 1;
+      forget(b.name, true);
+      apply(b.name, b.page);
+      D.toast(t('已撤掉', 'Undone'), 1200);
+    }, function () { sending = false; D.toast(t('没撤掉：本地服务停了', 'Not undone: the local server stopped'), 4000); });
   }
 
   /* ---------- 历史：页面上改过的地方，能单独撤掉；全部替换也在这里 ---------- */
@@ -424,6 +481,7 @@
           head.appendChild(el('span', '', c.what + t('，' + n + ' 处', ', ' + n + ' places')));
           var all = el('button', 'rv-btn', t('整批撤掉', 'Undo all'));
           all.onclick = function () {
+            if (blocked()) return;
             post('api/undo', { batch: c.batch }).then(function (r) {
               if (r.code !== 200) { D.toast(r.body.error, 5000); return; }
               if (r.body.left.length) D.toast(t(r.body.left.length + ' 处后来又改过，没撤', r.body.left.length + ' places changed since and were left'), 5000);
@@ -484,7 +542,7 @@
         if (!r.body.hits.length) { out.appendChild(el('p', 'rv-hint', t('没找到', 'Nothing found'))); return; }
         var ok = el('button', 'rv-btn rv-main', t('换掉这 ' + r.body.hits.length + ' 处', 'Replace these ' + r.body.hits.length));
         ok.onclick = function () {
-          if (!who()) { D.toast(t('先在页面上改一处字，留下名字，再用全部替换', 'Edit one block first so your name is recorded, then replace all'), 4000); return; }
+          if (blocked()) return;
           post('api/replace', body(true)).then(function (w) { if (w.code === 200) location.reload(); else D.toast(w.body.error, 5000); });
         };
         out.appendChild(ok);
@@ -496,25 +554,15 @@
   D.history = history;
   D.edit = function (node) { var u = unitOf(node); if (u && !why()) { start(u); return true; } return false; };
   D.editable = function (node) { return !why() && !!unitOf(node); };
+  D.unsaved = function () { return dirty().length; };  // 有没保存的改动时，稿子被别人重拼了也不自动刷新（见 review.js）
+  // 给壳用的
+  D.ed = { start: start, commit: commit, mode: setMode, cur: function () { return cur; }, save: save, discard: discard,
+    undo: function () { return go(past, future, 'before'); }, redo: function () { return go(future, past, 'after'); },
+    bold: function () { document.execCommand('bold'); }, sup: function () { document.execCommand('superscript'); }, link: askLink, colour: colour, uncolour: uncolour };
 
   if (presenter) return;
 
-  /* ---------- 手势：双击改；编辑开着时单击改；讲稿在备注框里点进去改 ---------- */
-  stage.addEventListener('dblclick', function (e) {
-    if (cur || mode || document.body.classList.contains('rv-open') || document.body.classList.contains('m-mode')) return;
-    if (!served || !local || full() || !D.current().el.contains(e.target)) return;  // 没开本地服务时双击没有反应，只看的人不会点出提示
-    var u = unitOf(e.target);
-    if (u) { getSelection().removeAllRanges(); start(u, e.clientX, e.clientY); return; }
-    cant(e.target);
-  });
-  // 双击了改不了的东西（母版、页码、图表、图片，或字和别的块混在一起的地方）：给一个出口
-  function cant(node) {
-    var looks = node.closest('.master,.pgno,[data-chart],img,svg,video') || [].some.call(node.childNodes, function (n) { return n.nodeType === 3 && norm(n.data); });
-    if (!looks) return;
-    var rect = node.getBoundingClientRect(), fixed = node.closest('.master,.pgno');
-    openBox(rect, [[fixed ? t('这是每页都有的东西，不在这一页里改', 'This appears on every slide and isn’t edited here') : t('这里在页面上改不了', 'This can’t be edited on the page')]],
-      D.addMark && !fixed ? [[t('写成一条意见给 AI', 'Turn it into a comment'), function () { closeBox(); D.addMark('element', 'fix', norm(node.textContent).slice(0, 40) || '<' + node.tagName.toLowerCase() + '>', node); }]] : []);
-  }
+  /* ---------- 编辑视图里：单击一段字就改；讲稿在讲稿栏里点进去改 ---------- */
   stage.addEventListener('click', function (e) {
     if (!mode || cur && cur.el.contains(e.target) || document.body.classList.contains('rv-pick') || !D.current().el.contains(e.target)) return;
     var u = unitOf(e.target);
@@ -526,42 +574,18 @@
   document.addEventListener('click', function (e) {
     var body = e.target.closest && e.target.closest('#nt .nt-body');
     if (!body || cur || sending || why() || document.body.classList.contains('v-nonotes')) return;
-    var c = D.current(), html = (D.notes && D.notes[c.name] && D.notes[c.name][c.lang]) || '';
+    var c = D.current(), key = c.name + '|' + c.lang + '|n', html = (D.notes && D.notes[c.name] && D.notes[c.name][c.lang]) || '';
+    if (pend[key] && pend[key].clash) { showClash(pend[key]); return; }
     body.innerHTML = html || '<p><br></p>';  // 改的时候显示这一页全部的讲稿，带版本标记的段落有记号
-    begin('notes', body, { text: textOf(html) });
+    begin('notes', body, { key: key, src: html });
   });
-
   function setMode(on) {
-    if (on && why()) { D.toast(why(), 5000); return; }
+    if (!on && cur) commit();
     mode = on;
     document.body.classList.toggle('ed-mode', on);
   }
-  document.addEventListener('fullscreenchange', function () { if (full()) { if (cur) commit(); setMode(false); } });
-  addEventListener('keydown', function (e) {
-    if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === 'z' || e.key === 'Z')) {  // 撤掉刚才那一处
-      if (!undoStack.length) return;
-      e.preventDefault();
-      undo(undoStack[undoStack.length - 1], true);
-      return;
-    }
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === 'e' || e.key === 'E') { e.preventDefault(); setMode(!mode); }
-  });
-
-  // 「编辑」按钮排在「审稿」后面：等别的脚本把按钮都放好再插
-  document.addEventListener('DOMContentLoaded', function () {
-    var btn = el('button'), rvb = document.getElementById('rvb');
-    btn.id = 'edb';
-    btn.setAttribute('data-zh', '编辑');
-    btn.setAttribute('data-en', 'Edit');
-    btn.setAttribute('data-key', 'E');
-    btn.onclick = function () { setMode(!mode); };
-    bar.insertBefore(btn, rvb ? rvb.nextSibling : null);
-    D.labels();
-    (D.extraKeys = D.extraKeys || []).push(['E', '编辑：开着时单击一段字就改；不开也可以双击改', 'Edit: click a text block to change it; double-click works without it'],
-      ['Cmd+Z', '撤掉刚才在页面上改的那一处', 'Undo the last change made on the page']);
-  });
+  document.addEventListener('deck:show', function () { emit(); });  // 换页了：讲稿栏上「没保存」的记号跟着换
+  addEventListener('beforeunload', function (e) { if (dirty().length) { e.preventDefault(); e.returnValue = ''; } });  // 有没保存的：浏览器问一句
 
   fetch('api/changes').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) {
     served = true;
