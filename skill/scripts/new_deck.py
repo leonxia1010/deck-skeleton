@@ -43,8 +43,8 @@ def create(deck, title, langs):
     cfg["langs"] = langs
     cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (deck / ".gitignore").write_text(".DS_Store\n__pycache__/\n")
-    build(deck)
     run(["git", "init", "-q"], deck)
+    build(deck)
     run(["git", "add", "-A"], deck)
     run(["git", "commit", "-q", "-m", f"建稿：骨架 {VERSION}，带示范页"], deck)
     print(f"稿子建好了：{deck}\n打开 {deck / 'index.html'} 看示范页。写页面前先读技能里的 references/page-conventions.md。")
