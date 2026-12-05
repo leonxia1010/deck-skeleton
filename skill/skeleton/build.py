@@ -481,19 +481,15 @@ def inline_assets(text, ref=None):
     return text
 
 
-def main(argv=None):
+def main(argv=None, kept_at=archive.KEPT_AT_BUILD):
     ap = argparse.ArgumentParser(description="把 pages/ 拼成一个断网可放的单文件。不加参数拼工作版 index.html")
     ap.add_argument("--version", help="拼发出去的某一种版本，如 external、presenter、internal，或 deck.json 的 versions 里自己加的")
     ap.add_argument("--final", action="store_true", help="同 --version external：对外版")
     ap.add_argument("--presenter", action="store_true", help="同 --version presenter：讲者版")
-    ap.add_argument("--compare", help="这一次拼工作版时和稿子 git 里的哪一版对比，盖过 deck.json 的 compare")
-    ap.add_argument("--compare-name", help="对比的那一版在页面上叫什么")
     a = ap.parse_args(sys.argv[1:] if argv is None else argv)
     vid = a.version or ("presenter" if a.presenter else "external" if a.final else None)
     cfg = json.loads((ROOT / "deck.json").read_text(encoding="utf-8"))
     name = output_name(cfg, vid) if vid else "index.html"
-    if a.compare:
-        cfg["compare"], cfg["compareName"] = a.compare, a.compare_name or a.compare
     out, info = assemble(cfg, vid)
     if not info["with_notes"] and re.search(r"<aside\b[^>]*\bnotes\b|deck-notes|id=\"nt\"", out):
         sys.exit(f"这一版不带讲稿，但拼出来的网页里还留着讲者备注的东西，没写 {name}。备注块要写成 <aside class=\"notes\">…</aside>，放在 <section> 里面")
@@ -501,9 +497,9 @@ def main(argv=None):
     report(name, out, cfg, info)
     if vid is None:
         try:
-            if archive.snapshot():
+            if archive.keep_if_available(kept_at):
                 print("存档：源文件和上一份不一样，留了一份")
-        except (archive.Off, OSError) as e:
+        except (archive.ArchiveError, OSError) as e:
             print(f"注意，存档没留上：{e}")
     return info
 
@@ -532,7 +528,8 @@ def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
     by_lang = dress_pages(pages, langs, cfg.get("pageNumber", False), master, work)
     shown = [p["name"] for p in pages]
     notes = {p["name"]: p["notes"] for p in pages if p["notes"]}
-    ref = None if final else (cfg.get("compare") or None)
+    archived = None if final else archive.comparing()
+    ref = None if final else (archived["id"] if archived else cfg.get("compare") or None)
     raw = {(p["name"], l): sec for p in all_pages for l, sec in p["secs"].items()}
     old, old_names = old_pages(ref, langs, raw, master) if ref else ([], [])
     views = [] if final else master_views(master)
@@ -540,8 +537,8 @@ def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
 
     favicon = f'<link rel="icon" href="{cfg["favicon"]}">\n' if cfg.get("favicon") else ""
     config = {"id": ROOT.name, "langs": langs, "titles": titles, "pages": shown, "compare": ref, "old": old_names}
-    if ref and cfg.get("compareName"):
-        config["compareName"] = cfg["compareName"]
+    if archived:
+        config["compareArchive"] = archived["ts"]
     if with_notes:
         config["notes"] = notes
     if work:

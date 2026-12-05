@@ -442,11 +442,13 @@
     into.appendChild(replaceForm(into));
     var list = el('div', 'rv-marks');
     into.appendChild(list);
-    fetch('api/changes').then(function (r) { return r.json(); }).then(function (j) {
-      var seen = {};
+    Promise.all([fetch('api/changes').then(function (r) { return r.json(); }), D.archiveEntries ? D.archiveEntries() : { entries: [] }]).then(function (got) {
+      var j = got[0], entries = got[1].entries.slice(), batches = {};
       j.changes.slice().reverse().forEach(function (c) {
-        if (c.batch && !seen[c.batch]) {
-          seen[c.batch] = 1;
+        var ts = Date.parse(c.ts) / 1000, home = c.batch && batches[c.batch];
+        if (c.batch && !home) {
+          home = batches[c.batch] = el('div', 'rv-marks');
+          entries.push({ ts: ts, node: home });
           var n = j.changes.filter(function (x) { return x.batch === c.batch; }).length, head = el('div', 'ed-batch');
           head.appendChild(el('span', '', c.what + t('，' + n + ' 处', ', ' + n + ' places')));
           var all = el('button', 'rv-btn', t('整批撤掉', 'Undo all'));
@@ -459,7 +461,7 @@
             });
           };
           head.appendChild(all);
-          list.appendChild(head);
+          home.appendChild(head);
         }
         var lost = j.gone.indexOf(c.id) >= 0;
         var row = el('div', 'rv-mark' + (j.done.indexOf(c.id) >= 0 || lost ? ' done' : '')), top = el('div', 'rv-mark-top');
@@ -475,9 +477,20 @@
           var list2 = D.list(c.lang);
           for (var k = 0; k < list2.length; k++) if (list2[k].getAttribute('data-page') === c.page) D.show(k, c.lang);
         };
-        list.appendChild(row);
+        if (home) home.appendChild(row); else entries.push({ ts: ts, node: row });
       });
-      if (!j.changes.length) list.appendChild(el('p', 'rv-hint', t('还没有在页面上改过东西', 'Nothing has been edited on the page yet')));
+      entries.sort(function (x, y) { return y.ts - x.ts; });
+      if (got[1].top) list.appendChild(got[1].top);
+      var older = el('button', 'rv-btn');
+      function more() {
+        entries.splice(0, 200).forEach(function (e) { list.insertBefore(e.node, older); });
+        older.textContent = t('更早的 ' + entries.length + ' 条', entries.length + ' earlier');
+        if (!entries.length) older.remove();
+      }
+      older.onclick = more;
+      list.appendChild(older);
+      if (!entries.length && !got[1].top) list.appendChild(el('p', 'rv-hint', t('还没有存档，也还没有在页面上改过东西', 'No archives and nothing edited on the page yet')));
+      more();
     }).catch(function () {});
   }
   function replaceForm(into) {

@@ -453,7 +453,7 @@
       var box = el('div', 'rv-marks');
       panel.appendChild(box);
       if (mine[3]) mine[3](box);
-      else { if (D.archiveUI) { var arch = el('div'); panel.insertBefore(arch, box); D.archiveUI(arch); } D.history(box); }
+      else D.history(box);
       drawPins();
       drawCard();
       return;
@@ -520,7 +520,7 @@
     if (!rows.length) list.appendChild(el('p', 'rv-hint', scope === 'page' ? t('这一页没有批注', 'No comments on this slide') : t('没有批注', 'No comments')));
     panel.appendChild(list);
 
-    if (D.compare && !D.compareName && D.old.indexOf(c.name) >= 0) {
+    if (D.compare && !D.compareArchive && D.old.indexOf(c.name) >= 0) {
       panel.appendChild(el('p', 'rv-sub', t('这一页用哪版（Tab 对比）', 'Which version to use (Tab to compare)')));
       panel.appendChild(chips([['new', '新版', 'New'], ['old', '旧版 ' + D.compare, 'Old ' + D.compare]], state.choices[c.name] || '', function (v) {
         if (v) state.choices[c.name] = v; else delete state.choices[c.name];
@@ -639,13 +639,14 @@
     for (var k = 0; k < olds.length; k++) if (olds[k].getAttribute('data-page') === c.name) return olds[k];
     return null;
   }
+  function oldVersion() { return D.compareArchive ? D.clock(D.compareArchive) + t(' 的存档', ' archive') : D.compare; }
   function compare() {
     var c = D.current(), o = oldOf(c);
-    if (!o) { D.toast(t('这一页和' + (D.compareName || ' ' + D.compare + ' ') + '一样', 'This slide is the same as ' + (D.compareName || D.compare)), 1500); return; }
+    if (!o) { D.toast(t('这一页和 ' + oldVersion() + ' 一样', 'This slide is the same as ' + oldVersion()), 1500); return; }
     showingOld = !showingOld;
     c.el.classList.toggle('on', !showingOld);
     o.classList.toggle('on', showingOld);
-    badge.textContent = (D.compareName ? D.compareName.trim() : t('旧版 ', 'Old ') + D.compare) + (document.body.classList.contains('sh') ? '' : t('｜Tab 回新版', ' | Tab for new'));
+    badge.textContent = t('旧版 ', 'Old ') + oldVersion() + (document.body.classList.contains('sh') ? '' : t('｜Tab 回新版', ' | Tab for new'));
     badge.classList.toggle('open', showingOld);
     drawPins();
   }
@@ -689,7 +690,7 @@
   bar.appendChild(btn);
   D.labels();
   D.extraKeys = [['C', '批注：点一处或拖一个框，写一句', 'Comment: click a spot or drag a box']];
-  if (D.compare) D.extraKeys.push(['Tab', '和' + (D.compareName || '旧版 ' + D.compare) + '对比', 'Compare with ' + (D.compareName || 'old ' + D.compare)]);
+  if (D.compare) D.extraKeys.push(['Tab', '和旧版 ' + oldVersion() + ' 对比', 'Compare with old ' + oldVersion()]);
 
   function onlyOurEdits(j) {
     return j.mtime === D.knownMtime || (j.tokens && j.tokens.every(function (x) { return D.applied && D.applied[x]; }));
