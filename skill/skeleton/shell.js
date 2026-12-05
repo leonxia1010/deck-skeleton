@@ -273,10 +273,13 @@
     sel = null;
     select(n);
   }
-  function editAll(node) {
+  function editAll(node, atEnd) {
     select(null);
     D.ed.start(node);
-    if (ed() && ed().el === node) getSelection().selectAllChildren(node);
+    if (!ed() || ed().el !== node) return;
+    var s = getSelection();
+    s.selectAllChildren(node);
+    if (atEnd) s.collapseToEnd();
   }
   function leave() {
     var node = ed().el;
@@ -298,7 +301,7 @@
 
   var PASS = { v: '换给谁看', l: '换语言', c: '审稿栏', n: '讲稿栏', g: '出血线', o: '总览' };
   function help() {
-    var kbp = $('kbp'), rows = [['单击一段字', '进去打字'], ['Esc', '退出打字，选中这一段；再按一次什么都不选'], ['回车', '选中一段时进去打字，直接打字就换掉原来的字'],
+    var kbp = $('kbp'), rows = [['单击一段字', '进去打字'], ['Esc', '退出打字，选中这一段；再按一次什么都不选'], ['回车', '选中一段时进去打字并全选，再打字就换掉原来的字'], ['打字', '选中一段时：接在这一段后面打'],
       ['Tab　⇧Tab', '选下一段、上一段；打字时跳到下一段'], ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B', '加粗'], ['⌘F', '查找替换和改动历史'],
       ['↑　↓', '没选中时：上一页、下一页'], ['F6', '在页面、缩略图、讲稿之间转'], ['⌘↩　⇧⌘↩', '从这一页放映、从头放映；Esc 回来']];
     Object.keys(PASS).forEach(function (k) { if (k !== 'l' || D.langs.length > 1) rows.push([k.toUpperCase(), '没选中时：' + PASS[k]]); });
@@ -370,7 +373,7 @@
     }
     if (k === 'PageUp' || k === 'PageDown' || k === 'Home' || k === 'End') return;
     if (k.length === 1) {
-      if (sel && sel.hasAttribute('data-t')) { stop(e, true); editAll(sel); }
+      if (sel && sel.hasAttribute('data-t')) { stop(e, true); editAll(sel, true); }
       else if (!sel && (k === '?' || k === '？')) { stop(e); help(); }
       else if (!sel && low === 'n') { stop(e); if (has('v-nonotes')) $('ntb').click(); else toggleNotes(); }
       else if (!sel && PASS[low]) setTimeout(function () { D.fit(); refresh(); }, 80);
