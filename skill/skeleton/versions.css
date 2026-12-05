@@ -1,0 +1,5 @@
+/* deck-skeleton 版本切换的样式。只在工作版里有，发出去的版本不带。
+   哪些内容在哪个版本里不显示，由拼装脚本按 deck.json 的 versions 生成，接在这个文件后面。 */
+/* 切到不带讲稿的版本：备注框和「讲稿」按钮收起来 */
+body.v-nonotes #nt,body.v-nonotes #ntb{display:none !important}
+#bar #verb{font-weight:600}

@@ -9,8 +9,9 @@
 
 用法：
   python3 -I skeleton/build.py            拼工作版 index.html（带出血线和审稿栏）
-  python3 -I skeleton/build.py --final    拼交付版（不带出血线、审稿栏、旧版对比、讲者备注），文件名取 deck.json 的 output
-  python3 -I skeleton/build.py --presenter  拼讲者版：交付版加上讲者备注（按 N 看备注，按 P 开讲者视图），文件名是 output 后面加 -presenter
+  python3 -I skeleton/build.py --version external   拼发出去的某一种版本（不带出血线、审稿栏、旧版对比，别的版本的内容不进源码）
+  python3 -I skeleton/build.py --final      同 --version external：对外版，不带讲稿，文件名取 deck.json 的 output
+  python3 -I skeleton/build.py --presenter  同 --version presenter：讲者版，页面和对外版一样，加上讲稿，文件名是 output 后面加 -presenter
 
 规则：
   - deck.json 的 langs 列了几种语言，每页文件里就要有几个 <section lang="…">；没列的语言不进成品。
@@ -22,8 +23,13 @@
     deck.json 的 master 是这些东西的位置和大小（在母版视图里拖出来的），以它为准。
   - deck.json 的 grid 是出血线的位置（在浏览器里拖出来的），排在 theme.css 后面，以它为准。
   - deck.json 的 compare 填了稿子 git 里的一个标签或提交，工作版就带上那一版的页面，放映时按 Tab 对比。
+  - 版本：一种版本 = 页面内容给谁看（audience）+ 带不带讲稿、讲稿按谁筛（notes）。默认三种，见 DEFAULT_VERSIONS；deck.json 的 versions 可以改。
+    只给某一类人看的内容这样标：整页在页面文件开头写 <!-- for: internal -->；一块或几个字在元素上写 data-for="internal"；讲稿里的段落同样写 data-for。
+    没标的内容每个版本都有。工作版带着全部内容，在页面上切换着看；发出去的版本里，别的版本的内容和这些标记都不进源码。
 """
+import argparse
 import base64
+import hashlib
 import html as html_lib
 import io
 import json
@@ -31,6 +37,7 @@ import mimetypes
 import re
 import subprocess
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 SKEL = Path(__file__).resolve().parent
@@ -42,11 +49,126 @@ DEV_BLOCK = re.compile(r"/\*<dev>\*/.*?/\*</dev>\*/|<!--<dev>-->.*?<!--</dev>-->
 GRID_KEYS = ("bleed-x", "title-top", "title-bottom", "title2-bottom", "body-top", "body-bottom", "foot-top", "foot-bottom")
 CJK = re.compile(r"[　-〿一-鿿＀-￯]+")
 NOTES = re.compile(r"""<aside\b[^>]*\bclass=["'][^"']*\bnotes\b[^"']*["'][^>]*>(.*?)</aside>\s*""", re.S)
+PAGE_FOR = re.compile(r"<!--\s*for:\s*([\w\- ]+?)\s*-->")
+FOR_ATTR = re.compile(r"""\s+data-for\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""")
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+# 默认的三种版本。audience：页面内容给谁看；notes：讲稿按谁筛，False 是不带讲稿。
+# 讲者版的页面和对外版一样（上台时屏幕上只有客户该看的），讲稿是完整的
+DEFAULT_VERSIONS = {
+    "internal": {"name": {"zh": "对内", "en": "Internal"}, "audience": "internal", "notes": "internal"},
+    "external": {"name": {"zh": "对外", "en": "External"}, "audience": "external", "notes": False},
+    "presenter": {"name": {"zh": "讲者", "en": "Presenter"}, "audience": "external", "notes": "internal"},
+}
 
 
 def skeleton_file(name, final):
     text = (SKEL / name).read_text(encoding="utf-8").rstrip("\n")
     return DEV_BLOCK.sub("", text) if final else text
+
+
+def load_versions(cfg):
+    """deck.json 的 versions（没写就用默认三种）→ {版本名: {name, audience, notes}}，顺序就是切换器里的顺序。"""
+    raw = cfg.get("versions") or DEFAULT_VERSIONS
+    out = {}
+    for vid, v in raw.items():
+        if not re.fullmatch(r"[\w-]+", vid):
+            sys.exit(f"deck.json 的 versions 里版本名不对：{vid}（只用字母、数字、横线，它会进文件名）")
+        aud, notes = v.get("audience"), v.get("notes", False)
+        if not (isinstance(aud, str) and re.fullmatch(r"[\w-]+", aud)):
+            sys.exit(f"deck.json 的 versions.{vid}.audience 要写这一版给谁看，如 \"internal\"、\"external\"")
+        if not (notes is False or (isinstance(notes, str) and re.fullmatch(r"[\w-]+", notes))):
+            sys.exit(f"deck.json 的 versions.{vid}.notes 写 false（不带讲稿），或写讲稿按谁筛，如 \"internal\"")
+        name = v.get("name") or vid
+        out[vid] = {"name": name if isinstance(name, dict) else {"zh": name, "en": name}, "audience": aud, "notes": notes}
+    return out
+
+
+def output_name(cfg, vid):
+    """发出去的文件叫什么：external 用 deck.json 的 output（没填就用目录名），别的版本在后面加 -版本名。"""
+    base = cfg.get("output") or ROOT.name + ".html"
+    stem = base[:-5] if base.endswith(".html") else base
+    return stem + ("" if vid == "external" else "-" + vid) + ".html"
+
+
+class _Marks(HTMLParser):
+    """找出一段 HTML 里带 data-for 的元素：[(元素开头, 元素结尾, 开始标签结尾, data-for 的值, 标签名)]。位置是这段文字里的下标。"""
+
+    def __init__(self, text):
+        super().__init__(convert_charrefs=True)
+        self.text = text
+        self.lines = [0] + [m.end() for m in re.finditer("\n", text)]
+        self.stack, self.found, self.unclosed = [], [], []
+
+    def here(self):
+        line, col = self.getpos()
+        return self.lines[line - 1] + col
+
+    def open(self, tag, attrs):
+        start = self.here()
+        return [tag, start, start + len(self.get_starttag_text()), dict(attrs).get("data-for")]
+
+    def handle_starttag(self, tag, attrs):
+        el = self.open(tag, attrs)
+        if tag in VOID:
+            self.single(el)
+        else:
+            self.stack.append(el)
+
+    def handle_startendtag(self, tag, attrs):
+        self.single(self.open(tag, attrs))
+
+    def single(self, el):
+        if el[3] is not None:
+            self.found.append((el[1], el[2], el[2], el[3], el[0]))
+
+    def handle_endtag(self, tag):
+        if tag in VOID or not any(el[0] == tag for el in self.stack):
+            return
+        end = self.text.index(">", self.here()) + 1
+        while True:
+            el = self.stack.pop()
+            if el[0] == tag:
+                break
+            if el[3] is not None:  # 标了版本的元素没写结束标签，不知道它到哪为止
+                self.unclosed.append(el[0])
+        if el[3] is not None:
+            self.found.append((el[1], end, el[2], el[3], el[0]))
+
+    def close(self):
+        super().close()
+        self.unclosed += [el[0] for el in self.stack if el[3] is not None]
+
+
+def marks(text, where):
+    """这段 HTML 里的版本标记。写法不对就停：空的 data-for、标了版本的元素没闭合。"""
+    p = _Marks(text)
+    p.feed(text)
+    p.close()
+    if p.unclosed:
+        sys.exit(f"{where}：标了 data-for 的 <{p.unclosed[0]}> 没写结束标签，不知道哪一段只给这个版本")
+    for _, _, _, value, tag in p.found:
+        if not value.split():
+            sys.exit(f"{where}：<{tag}> 的 data-for 是空的，写上给谁看，如 data-for=\"internal\"")
+    return sorted(p.found)
+
+
+def only_for(text, audience, where):
+    """只留给 audience 看的内容：data-for 里没有它的元素整个去掉，留下的元素去掉 data-for 这个属性。"""
+    out, pos = [], 0
+    for start, end, tag_end, value, _ in marks(text, where):
+        if start < pos:  # 在已经去掉的元素里面
+            continue
+        out.append(text[pos:start])
+        if audience in value.split():
+            out.append(FOR_ATTR.sub("", text[start:tag_end]))
+            pos = tag_end
+        else:
+            pos = end
+    return "".join(out) + text[pos:]
+
+
+def audiences_in(text, where):
+    return {a for _, _, _, value, _ in marks(text, where) for a in value.split()}
 
 
 def grid_css(cfg):
@@ -74,9 +196,14 @@ def page_files(ref=None):
 
 
 def parse(file_name, text, langs):
-    """一个页面文件 → (页面名字, 是否隐藏, {语言: <section>…</section>}, {语言: 讲者备注})。没写 lang 的 section 算第一种语言。
-    讲者备注在这里就从 section 里摘掉，后面拼页面、和旧版比、查漏翻都看不到它。"""
+    """一个页面文件 → (页面名字, 是否隐藏, 整页只给谁看, {语言: <section>…</section>}, {语言: 讲者备注})。没写 lang 的 section 算第一种语言。
+    讲者备注在这里就从 section 里摘掉，后面拼页面、和旧版比、查漏翻都看不到它。
+    隐藏标记 <!-- hidden --> 和整页的版本标记 <!-- for: internal --> 写在第一个 <section> 前面。"""
     name = re.sub(r"^\d+[-_]", "", Path(file_name).stem)
+    head = text.split("<section", 1)[0]
+    page_for = PAGE_FOR.search(head)
+    if not page_for and re.search(r"<!--\s*for\b", head):
+        sys.exit(f"{file_name}：整页的版本标记写成 <!-- for: internal -->（冒号后面是给谁看，几类人用空格隔开）")
     secs, notes = {}, {}
     for s in re.findall(r"<section\b.*?</section>", text, re.S):
         m = re.search(r'\blang="([^"]+)"', s[: s.index(">")])
@@ -85,11 +212,12 @@ def parse(file_name, text, langs):
         secs[l] = NOTES.sub("", s)
         if any(found):
             notes[l] = "\n".join(n for n in found if n)
-    return name, text.lstrip().startswith("<!-- hidden -->"), secs, notes
+    return name, "<!-- hidden -->" in head, page_for.group(1).split() if page_for else None, secs, notes
 
 
-def dress(section, name, lang, langs, where, old=False, master=""):
-    """给 <section> 补上 lang、id、data-page，放进母版的内容，画好里面的图表。旧版页面加 class old、不带 id。"""
+def dress(section, name, lang, langs, where, old=False, master="", page_for=None):
+    """给 <section> 补上 lang、id、data-page，放进母版的内容，画好里面的图表。旧版页面加 class old、不带 id。
+    page_for 是整页只给谁看（只在工作版里传），写成 section 上的 data-for，页面上的版本切换器靠它跳过这一页。"""
     head, rest = section.split(">", 1)
     if not re.search(r"\blang=", head):
         head += f' lang="{lang}"'
@@ -100,6 +228,8 @@ def dress(section, name, lang, langs, where, old=False, master=""):
         head += f' id="{name if lang == langs[0] else name + "-" + lang}"'
     if master and not re.search(r'\bdata-master="none"', head):
         rest = f'\n<div class="master" data-ppt="master">{master}</div>' + rest
+    if page_for:
+        head += f' data-for="{" ".join(page_for)}"'
     return charts.render(head + f' data-page="{name}">' + rest, where)
 
 
@@ -108,7 +238,7 @@ def load_master(langs):
     path = ROOT / "master.html"
     if not path.exists():
         return {}
-    _, _, secs, _ = parse("master.html", path.read_text(encoding="utf-8"), langs)
+    _, _, _, secs, _ = parse("master.html", path.read_text(encoding="utf-8"), langs)
     out = {}
     for l in langs:
         if l not in secs:
@@ -134,39 +264,87 @@ def master_views(master):
             f'<h2 class="ttl">标题在这里</h2><p class="foot">页脚在这里</p>\n</section>' for l, inner in master.items()]
 
 
-def load_pages(langs, page_number, master):
-    """返回 ({语言: [section…]}, 显示的页面名字, 隐藏的页面名字, {(页面名字, 语言): 没加工的 section}, {页面名字: {语言: 讲者备注}})。"""
-    by_lang = {l: [] for l in langs}
-    shown, hidden, raw, notes = [], [], {}, {}
+def read_pages(langs):
+    """读 pages/。返回 (没加工的页面, 隐藏的页面名字, 稿子里用到的版本标记)。
+    一页是 {name, file, for: 整页只给谁看, secs: {语言: section}, notes: {语言: 讲者备注}}。"""
+    pages, hidden, used = [], [], set()
     for file_name, text in page_files():
-        name, is_hidden, secs, page_notes = parse(file_name, text, langs)
+        name, is_hidden, page_for, secs, notes = parse(file_name, text, langs)
         if is_hidden:
             hidden.append(name)
             continue
-        if name in shown:
+        if any(p["name"] == name for p in pages):
             sys.exit(f"页面名字重复：{name}（文件名去掉开头的数字后要各不相同）")
-        shown.append(name)
-        page_notes = {l: n for l, n in page_notes.items() if l in langs}
-        if page_notes:
-            notes[name] = page_notes
         for l in langs:
             if l not in secs:
                 sys.exit(f'{file_name} 缺 lang="{l}" 的 <section>')
-            raw[(name, l)] = secs[l]
-            sec = dress(secs[l], name, l, langs, file_name, master=master.get(l, ""))
-            if page_number and not re.search(r'\bdata-master="none"', secs[l].split(">", 1)[0]):  # 封面、章节页不印页码
-                sec = sec[: sec.rindex("</section>")] + f'<p class="pgno">{len(shown)}</p>\n</section>'
-            by_lang[l].append(sec)
-    if not shown:
+            if re.search(r"\bdata-for\s*=", secs[l].split(">", 1)[0]):
+                sys.exit(f"{file_name}：整页只给某个版本时，不在 <section> 上写 data-for，在文件开头写一行 <!-- for: internal -->")
+            used |= audiences_in(secs[l], file_name)
+        notes = {l: n for l, n in notes.items() if l in langs}
+        for n in notes.values():
+            used |= audiences_in(n, file_name + " 的讲者备注")
+        used |= set(page_for or [])
+        pages.append({"name": name, "file": file_name, "for": page_for, "secs": {l: secs[l] for l in langs}, "notes": notes})
+    if not pages:
         sys.exit("pages/ 里没有可显示的页面")
-    return by_lang, shown, hidden, raw, notes
+    return pages, hidden, used
+
+
+def select(pages, view):
+    """这一版里有的页面和内容。view 是 None（工作版）时原样返回：全部内容，标记留着，由页面上的切换器管显示。
+    否则 view 是 {audience, notes}：别的版本的页、块、讲稿段落都去掉，标记和页面里的注释也去掉，不进源码。"""
+    if view is None:
+        return pages
+    out = []
+    for p in pages:
+        if p["for"] and view["audience"] not in p["for"]:
+            continue
+        secs = {l: re.sub(r"<!--.*?-->", "", only_for(sec, view["audience"], p["file"]), flags=re.S) for l, sec in p["secs"].items()}
+        notes = {}
+        if view["notes"] is not False:
+            notes = {l: only_for(n, view["notes"], p["file"] + " 的讲者备注").strip() for l, n in p["notes"].items()}
+            notes = {l: n for l, n in notes.items() if re.sub(r"<[^>]+>|\s", "", n)}
+        out.append(dict(p, secs=secs, notes=notes))
+    return out
+
+
+def dress_pages(pages, langs, page_number, master, work):
+    """{语言: [加工好的 section…]}。印页码时，页码是这一版里的第几页。"""
+    by_lang = {l: [] for l in langs}
+    for k, p in enumerate(pages, 1):
+        for l in langs:
+            sec = dress(p["secs"][l], p["name"], l, langs, p["file"], master=master.get(l, ""), page_for=p["for"] if work else None)
+            if page_number and not re.search(r'\bdata-master="none"', p["secs"][l].split(">", 1)[0]):  # 封面、章节页不印页码
+                sec = sec[: sec.rindex("</section>")] + f'<p class="pgno">{k}</p>\n</section>'
+            by_lang[l].append(sec)
+    return by_lang
+
+
+def compare_versions(versions, pages, master, langs):
+    """每种版本拼出来是什么，两两比一遍。返回给页面上的切换器用的清单：
+    [{id, name, audience, notes, count: 页数, body: 页面内容和它一样的第一个版本, same: 连讲稿都一样的第一个版本}]。
+    稿子里没有版本标记时，对内和讲者一模一样，切换器把它们并成一项。"""
+    def sha(x):
+        return hashlib.sha1(json.dumps(x, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+    out, seen_body, seen_all = [], {}, {}
+    for vid, v in versions.items():
+        sel = select(pages, v)
+        if not sel:
+            sys.exit(f"版本 {vid} 里一页都没有：所有页面都标成了只给别的版本看")
+        body = sha([[p["name"], p["secs"]] for p in sel] + [only_for(master.get(l, ""), v["audience"], "master.html") for l in langs])
+        whole = sha([body, [[p["name"], p["notes"]] for p in sel if p["notes"]]])
+        out.append({"id": vid, "name": v["name"], "audience": v["audience"], "notes": v["notes"], "count": len(sel),
+                    "body": seen_body.setdefault(body, vid), "same": seen_all.setdefault(whole, vid)})
+    return out
 
 
 def old_pages(ref, langs, raw, master):
     """从稿子 git 的 ref 版本里取出和现在不一样的页面，按页面名字对上。返回 ([section…], 有旧版的页面名字)。"""
     out, names = [], []
     for file_name, text in page_files(ref):
-        name, _, secs, _ = parse(file_name, text, langs)
+        name, _, _, secs, _ = parse(file_name, text, langs)
         for l in langs:
             if l in secs and (name, l) in raw and secs[l].strip() != raw[(name, l)].strip():
                 out.append(dress(secs[l], name, l, langs, f"{ref} 版的 {file_name}", old=True, master=master.get(l, "")))
@@ -227,72 +405,125 @@ def inline_assets(text, ref=None):
     return text
 
 
-def main():
-    presenter = "--presenter" in sys.argv[1:]
-    final = "--final" in sys.argv[1:] or presenter  # 讲者版和交付版一样不带做稿用的东西，只多讲者备注
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="把 pages/ 拼成一个断网可放的单文件。不加参数拼工作版 index.html")
+    ap.add_argument("--version", help="拼发出去的某一种版本，如 external、presenter、internal，或 deck.json 的 versions 里自己加的")
+    ap.add_argument("--final", action="store_true", help="同 --version external：对外版")
+    ap.add_argument("--presenter", action="store_true", help="同 --version presenter：讲者版")
+    a = ap.parse_args(sys.argv[1:] if argv is None else argv)
+    vid = a.version or ("presenter" if a.presenter else "external" if a.final else None)
     cfg = json.loads((ROOT / "deck.json").read_text(encoding="utf-8"))
-    out, info = assemble(cfg, final, presenter)
+    name = output_name(cfg, vid) if vid else "index.html"
+    out, info = assemble(cfg, vid)
     if not info["with_notes"] and re.search(r"<aside\b[^>]*\bnotes\b|deck-notes|id=\"nt\"", out):
-        sys.exit(f"交付版里还留着讲者备注的东西，没写 {cfg.get('output') or ROOT.name + '.html'}。备注块要写成 <aside class=\"notes\">…</aside>，放在 <section> 里面")
-
-    if presenter:
-        base = cfg.get("output") or ROOT.name + ".html"
-        name = (base[:-5] if base.endswith(".html") else base) + "-presenter.html"
-    else:
-        name = (cfg.get("output") or ROOT.name + ".html") if final else "index.html"
+        sys.exit(f"这一版不带讲稿，但拼出来的网页里还留着讲者备注的东西，没写 {name}。备注块要写成 <aside class=\"notes\">…</aside>，放在 <section> 里面")
     (ROOT / name).write_text(out, encoding="utf-8")
     report(name, out, cfg, info)
 
 
-def assemble(cfg, final=False, presenter=False, inline=True):
-    """拼成一个网页，返回 (网页, 拼装信息)。inline=False 时 assets/ 下的文件不内嵌，留相对路径（转 pptx 时量页面用）。"""
-    work = not final
+def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
+    """拼成一个网页，返回 (网页, 拼装信息)。
+    vid 是版本名（deck.json 的 versions 里的，或默认三种之一）；不给就拼工作版。也可以直接给 view = {audience, notes}（转 pptx 时用）。
+    inline=False 时 assets/ 下的文件不内嵌，留相对路径；notes_ui=False 时网页里不放讲稿和备注框，讲稿只在拼装信息里（转 pptx 时量页面用）。"""
+    versions = load_versions(cfg)
+    if vid is not None:
+        if vid not in versions:
+            sys.exit(f"这份稿子没有叫 {vid} 的版本。有的是：{'、'.join(versions)}")
+        view = versions[vid]
+    work = view is None
+    final = not work
     langs = cfg["langs"]
     title = cfg["title"]
     titles = title if isinstance(title, dict) else {l: title for l in langs}
+    all_pages, hidden, used = read_pages(langs)
     master = load_master(langs)
-    by_lang, shown, hidden, raw, notes = load_pages(langs, cfg.get("pageNumber", False), master)
+    for l, inner in master.items():
+        used |= audiences_in(inner, "master.html")
+    listing = compare_versions(versions, all_pages, master, langs)
+    if final:
+        master = {l: only_for(inner, view["audience"], "master.html") for l, inner in master.items()}
+    pages = select(all_pages, view)
+    if not pages:
+        sys.exit("这一版里一页都没有：所有页面都标成了只给别的版本看")
+    by_lang = dress_pages(pages, langs, cfg.get("pageNumber", False), master, work)
+    shown = [p["name"] for p in pages]
+    notes = {p["name"]: p["notes"] for p in pages if p["notes"]}
     ref = None if final else (cfg.get("compare") or None)
+    raw = {(p["name"], l): sec for p in all_pages for l, sec in p["secs"].items()}
     old, old_names = old_pages(ref, langs, raw, master) if ref else ([], [])
     views = [] if final else master_views(master)
-    with_notes = work or presenter  # 交付版不带讲者备注：不带备注框的代码，备注的字也不进源码
+    with_notes = notes_ui and (work or view["notes"] is not False)  # 不带讲稿的版本：不带备注框的代码，备注的字也不进源码
 
     favicon = f'<link rel="icon" href="{cfg["favicon"]}">\n' if cfg.get("favicon") else ""
     config = {"id": ROOT.name, "langs": langs, "titles": titles, "pages": shown, "compare": ref, "old": old_names}
     if with_notes:
         config["notes"] = notes
+    if work:
+        config["versions"] = listing
+    config_json = json.dumps(config, ensure_ascii=False).replace("</", "<\\/")
+    pages_html = "\n".join([s for l in langs for s in by_lang[l]] + old + views)
+    if final and re.search(r"\bdata-for\s*=", pages_html + config_json):
+        sys.exit("这一版拼出来的网页里还留着版本标记（data-for），没出文件。常见原因：标记写在了注释掉的内容里，或写在骨架认不出的地方")
+    dev_style = ["review.css", "grid.css", "master.css", "versions.css"]
+    dev_script = ["review.js", "grid.js", "master.js", "versions.js"]
     out = skeleton_file("shell.html", final)
     for key, value in [
         ("{{LANG}}", langs[0]),
         ("{{FAVICON}}", favicon),
         ("{{TITLE}}", html_lib.escape(titles[langs[0]])),
         ("{{STYLE}}", skeleton_file("deck.css", final)),
-        ("{{REVIEW_STYLE}}", "" if final else skeleton_file("review.css", final) + "\n" + skeleton_file("grid.css", final) + "\n" + skeleton_file("master.css", final)),
+        ("{{REVIEW_STYLE}}", "" if final else "\n".join(skeleton_file(f, final) for f in dev_style) + audience_css(versions)),
         ("{{NOTES_STYLE}}", skeleton_file("notes.css", final) if with_notes else ""),
         ("{{THEME}}", (ROOT / "theme.css").read_text(encoding="utf-8").rstrip("\n") + grid_css(cfg) + master_css(cfg)),
-        ("{{CONFIG}}", json.dumps(config, ensure_ascii=False).replace("</", "<\\/")),
+        ("{{CONFIG}}", config_json),
         ("{{SCRIPT}}", skeleton_file("deck.js", final)),
-        ("{{REVIEW_SCRIPT}}", "" if final else skeleton_file("review.js", final) + "\n" + skeleton_file("grid.js", final) + "\n" + skeleton_file("master.js", final)),
+        ("{{REVIEW_SCRIPT}}", "" if final else "\n".join(skeleton_file(f, final) for f in dev_script)),
         ("{{NOTES_SCRIPT}}", skeleton_file("notes.js", final) if with_notes else ""),
-        ("{{PAGES}}", "\n".join([s for l in langs for s in by_lang[l]] + old + views)),
+        ("{{PAGES}}", pages_html),
     ]:
         out = out.replace(key, value)
     out = out.replace("{{FONTS}}", font_faces(out, cfg["fonts"]) if cfg.get("fonts") else "")
     if inline:
         out = inline_assets(out, ref)
     return out, {"shown": shown, "hidden": hidden, "notes": notes, "with_notes": with_notes,
-                 "by_lang": by_lang, "ref": ref, "old_names": old_names}
+                 "by_lang": by_lang, "ref": ref, "old_names": old_names,
+                 "vid": vid, "view": view, "versions": listing, "used": used,
+                 "left_out": [p["name"] for p in all_pages if p["name"] not in shown]}
+
+
+def audience_css(versions):
+    """工作版里切换版本用的样式：页面的 body 上写着现在看的是给谁的版本，标了只给别人看的内容不显示。"""
+    return "\n" + "\n".join(f'body[data-aud="{a}"] [data-for]:not([data-for~="{a}"]){{display:none !important}}'
+                            for a in dict.fromkeys(v["audience"] for v in versions.values()))
+
+
+def zh_name(v):
+    return v["name"].get("zh") or v["id"]
 
 
 def report(name, out, cfg, info):
-    """拼完以后打印页号、讲者备注、断网和漏翻检查。"""
+    """拼完以后打印页号、版本、讲者备注、断网和漏翻检查。"""
     langs, shown, hidden, notes, with_notes = cfg["langs"], info["shown"], info["hidden"], info["notes"], info["with_notes"]
     by_lang, ref, old_names = info["by_lang"], info["ref"], info["old_names"]
     print(f"已拼好 {name}：{len(shown)} 页 × {len(langs)} 种语言，{len(out.encode()) // 1024} KB，骨架 {(SKEL / 'VERSION').read_text().strip()}")
+    listing = info["versions"]
+    if info["view"] is None:
+        groups = {}
+        for v in listing:
+            groups.setdefault(v["same"], []).append(v)
+        print("版本：" + "；".join("、".join(zh_name(v) for v in g) + f" {g[0]['count']} 页" + ("" if g[0]["notes"] else "，不带讲稿") for g in groups.values())
+              + ("。名字写在一起的几种现在拼出来一模一样" if len(groups) < len(listing) else ""))
+    else:
+        this = next((v for v in listing if v["id"] == info["vid"]), None)
+        print(f"版本：{zh_name(this) if this else '（转 pptx 用）'}" + ("，带讲稿" if info["view"]["notes"] else "，不带讲稿")
+              + ("。别的版本才有的页没进来：" + "  ".join(info["left_out"]) if info["left_out"] else ""))
+    known = {v["audience"] for v in listing} | {v["notes"] for v in listing if v["notes"]}
+    for a in sorted(info["used"] - known):
+        print(f"注意，稿子里标了 data-for=\"{a}\"（或 <!-- for: {a} -->），但没有哪个版本是给 {a} 看的，这些内容哪个版本都不出现")
     if with_notes:
         print(f"讲者备注：{len(notes)} 页有" + ("，没写的：" + "  ".join(n for n in shown if n not in notes) if len(notes) < len(shown) else ""))
         if notes:
-            print(f"注意，{name} 里带着讲稿，按 N 就能看到，只给自己人。发给客户的用 --final 拼的交付版")
+            print(f"注意，{name} 里带着讲稿，按 N 就能看到，只给自己人。发给客户的用 --final 拼的对外版")
     print("页号：" + "  ".join(f"{k}={n}" for k, n in enumerate(shown, 1)))
     if hidden:
         print("隐藏：" + "  ".join(hidden))

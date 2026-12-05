@@ -18,6 +18,7 @@
 - **每种语言一个 `<section>`**，写上 `lang`。`deck.json` 的 `langs` 列了几种，每页就要有几个，顺序随意。没列的语言不进成品，所以英文可以先不写，等要出双语了再把 `en` 加进 `langs`。
 - **`<section>` 上不写 `id`**，拼装时自动加。页面里面不要再套 `<section>` 标签。
 - **隐藏一页**：文件第一行写 `<!-- hidden -->`。
+- **整页只给某个版本**：文件开头写 `<!-- for: internal -->`，见「版本」一节。
 - **三个带位**：`.ttl` 是标题，`.body` 是内容区，`.foot` 是页脚。位置由骨架按出血线定好，页面里不用再写它们的坐标。
   - 可以破：封面、章节页、大字页不用 `.body`，自由排。
 
@@ -29,7 +30,7 @@
 - **能用变量改的先用变量**：`--bleed-x`、`--title-top`、`--title-bottom`、`--title2-bottom`、`--body-top`、`--body-bottom`、`--foot-top`、`--foot-bottom`、`--title-size`、`--title-lh`、`--title-align`、`--letterbox`（窗口不是 16:9 时画布外面那圈的颜色，默认黑）。在 `theme.css` 的 `:root` 里覆盖，出血线的显示会跟着变。
 - **`.slide` 的默认值**：宽高 1920×1080，白底，字号 28px，行高 1.5，系统黑体。页面里所有元素是 `box-sizing:border-box`（宽高含内边距和边框）。字体、字色、底色在 `theme.css` 里用 `.slide{…}` 改。
 - **当前显示的那一页**带 class `on`（`.slide.on`）。进场动画挂在它上面。
-- **骨架占用的 id**：`stage`、`ov`（总览）、`bar`（工具条）、`kbp`（快捷键说明）、`toast`、`guides`，`nt`、`ntb`（讲者备注框和按钮）、`pv`（讲者视图），以及 `rv` 开头的（审稿栏）、`m-` 开头的（母版视图）。`data-m`、`data-master`、`data-chart`、`data-ppt` 这几个属性有固定含义。页面里不要用这些 id，`theme.css` 也不要改它们的样式。工具条在底边正中。
+- **骨架占用的 id**：`stage`、`ov`（总览）、`bar`（工具条）、`kbp`（快捷键说明）、`toast`、`guides`，`nt`、`ntb`（讲者备注框和按钮）、`pv`（讲者视图）、`verb`（版本切换按钮），以及 `rv` 开头的（审稿栏）、`m-` 开头的（母版视图）。`data-m`、`data-master`、`data-chart`、`data-ppt`、`data-for` 这几个属性有固定含义。页面里不要用这些 id，`theme.css` 也不要改它们的样式。工具条在底边正中。
 
 ## 出血线
 
@@ -210,10 +211,55 @@
 
 - 里面写 `p`、`ul`、`ol`、`b` 这些就够了，不放图片，不再套 `aside`。一页只写一个备注块。
 - 拼装时备注从页面上摘下来，不在画面上显示，也不算进总览、审稿标记和转 PPT 的页面内容。
-- **工作版和讲者版带备注，交付版（`--final`）不带**：备注框的代码和备注的字都不进交付版的源码。备注写在 `<section>` 外面、或者写法不对时，交付版会拼不过。
+- **工作版和讲者版带备注，对外版（`--final`）不带**：备注框的代码和备注的字都不进对外版的源码。备注写在 `<section>` 外面、或者写法不对时，对外版会拼不过。带不带讲稿按版本定，见「版本」一节。
+- **讲稿里只给自己人的段落**：在那一段上写 `data-for="internal"`。带讲稿又要给客户的版本里，这一段不出现。
 - **转 PPT 也一样**：默认转出来的 pptx 不带讲稿，可以给客户；加 `--presenter` 转的讲者版，讲稿放进每页的备注栏，只给自己人。见「转 PPTX」。
 - 放映时按 `N`（工具条上的「讲稿」）打开备注框：宽屏在页面下面，手机竖屏占下半屏，手机横屏在右边。按 `P` 开讲者视图：第二个窗口里是这页的讲稿、下一页和计时，两个窗口一起翻页。
 - 英文页的备注里有中文，拼装时会提示，和页面里的漏翻检查一样。
+
+## 版本
+
+同一份稿子可以出几种版本，给不同的人看。作用和 PowerPoint 里另存几份、各删几页一样，但源头只有一份。
+
+- **默认三种**：
+
+  | 版本名 | 页面内容 | 讲稿 | 文件名 | 给谁 |
+  |---|---|---|---|---|
+  | `internal` 对内 | 全部，包括只给自己人的 | 完整 | 交付版文件名加 `-internal` | 自己人过稿 |
+  | `external` 对外 | 客户能看的 | 不带 | 交付版文件名（`deck.json` 的 `output`） | 发客户 |
+  | `presenter` 讲者 | 和对外一样 | 完整 | 交付版文件名加 `-presenter` | 自己人上台讲 |
+
+- **没标的内容每个版本都有**。只给某一类人看的才标，标的是「给谁看」：`internal` 是自己人，`external` 是客户。
+  - **整页**：页面文件开头、第一个 `<section>` 前面写一行 `<!-- for: internal -->`。别的版本里没有这一页，页号和印在页上的页码重排。和 `<!-- hidden -->` 可以同时写，各占一行。不在 `<section>` 上写 `data-for`。
+  - **一块**（一个框、表格的一行、一条脚注、一张图）：在那个元素上写 `data-for="internal"`。
+  - **几个字**：用 `<span data-for="internal">…</span>` 包住。
+  - **同一个位置两版写得不一样**：写两份，一份标 `internal`，一份标 `external`，位置和样式一样。
+
+    ```html
+    <p data-for="internal">成本 30 万，毛利四成</p>
+    <p data-for="external">报价 50 万</p>
+    ```
+
+  - **讲稿里的段落**：同样写 `data-for`。
+  - 要给几类人看，用空格隔开：`data-for="internal partner"`。
+- **标了版本的元素要写结束标签**（`<li data-for="internal">…</li>`），不然不知道哪一段只给这个版本，拼装会停下来。
+- **工作版装着全部内容**，在页面上按 `V`（工具条上显示当前版本）换着看每种版本：这一版没有的页跳过，没有的块不显示，讲稿和页码跟着变。所以工作版只给自己人。
+  - 稿子里没有版本标记时，对内和讲者一模一样，切换器只有「带讲稿」「不带讲稿」两项。
+- **发出去的文件一种版本一个**：`python3 -I skeleton/build.py --version internal`（`--final` 就是 `external`，`--presenter` 就是 `presenter`）。别的版本的页、块、讲稿段落，连同 `data-for` 标记和页面里的 HTML 注释，都不进这个文件的源码。拼完会查一遍，还留着标记就不出文件。
+  - `theme.css` 整份进每个版本。不要在样式和它的注释里写只给自己人看的字。
+- **加版本、改名字**：在 `deck.json` 写 `versions`。写了就以它为准，默认三种要留的也得写上。`audience` 是页面内容给谁看；`notes` 是讲稿按谁筛，`false` 是不带讲稿；`name` 是切换器上显示的名字。版本名只用字母、数字、横线，它会进文件名。
+
+  ```json
+  "versions": {
+    "internal":  {"name": "对内", "audience": "internal", "notes": "internal"},
+    "external":  {"name": "对外", "audience": "external", "notes": false},
+    "presenter": {"name": "讲者", "audience": "external", "notes": "internal"},
+    "handout":   {"name": "客户讲者", "audience": "external", "notes": "external"}
+  }
+  ```
+
+  上面的 `handout` 是给客户自己去讲用的：页面和对外一样，讲稿只留没标 `internal` 的段落。
+- 标了一类人、但没有哪个版本是给这类人看的，拼装时会提示：这些内容哪个版本都不出现。
 
 ## 页码、页脚和出处
 
@@ -239,9 +285,11 @@ python3 -I skeleton/topptx.py                         # 每种语言一个 pptx�
 python3 -I skeleton/topptx.py --lang en               # 只出一种语言
 python3 -I skeleton/topptx.py --lang zh-Hans -o x.pptx  # 只出一种语言时可以换输出位置
 python3 -I skeleton/topptx.py --presenter             # 讲者版：讲稿放进每页的备注栏，文件名加 -presenter
+python3 -I skeleton/topptx.py --version internal      # 转某一种版本，不加就是 external（对外）
 ```
 
-- **文件名**：交付版的文件名把 `.html` 换成 `.pptx`。第一种语言不加后缀，其他语言加 `-en` 这类后缀。讲者版再加 `-presenter`。
+- **文件名**：交付版的文件名把 `.html` 换成 `.pptx`。第一种语言不加后缀，其他语言加 `-en` 这类后缀。对外版以外的版本再加版本名，如 `-presenter`、`-internal`。
+- **一种版本一个文件**：别的版本的页和内容不进这个文件。PowerPoint 的「自定义放映」能在一个文件里存几套页面顺序，但别的页还在文件里，所以不用它来分版本。
 - **讲稿**：默认不带，转出来的可以给客户。`--presenter` 把每页的 `<aside class="notes">` 放进 PPT 的备注栏：`p`、`li` 一块一段，`<br>` 是段内换行，粗体这类样式不带。讲者版只给自己人。
 - **要的东西**：本机的 Chrome（不在默认位置时用环境变量 `CHROME` 指过去），和 pptx-forge（`--forge` 指它的目录，或环境变量 `PPTX_FORGE`）。pptx-forge 要是带底版、版式、参考线、语言标记的那一版（2026-12 加的）。装了 officecli 就顺手校验。
 - **怎么转的**：拼一份交付版，在 Chrome 里按 1920×1080 打开，一页一页量出每个元素的位置、字和样式，交给 pptx-forge 画。网页上东西在哪，PPT 里就在哪。1 像素是 0.5 磅，页面是 PowerPoint 的宽屏（13.333×7.5 英寸，960×540 磅）。
@@ -344,6 +392,7 @@ python3 -I skeleton/topptx.py --presenter             # 讲者版：讲稿放进
 | `master` | 母版里各样东西的位置和大小，如 `{"logo":{"x":1753,"y":1007,"w":32}}`。在母版视图里拖的时候自动写入 |
 | `grid` | 出血线的位置，单位是像素，如 `{"bleed-x":90,"body-top":320}`。在浏览器里拖出血线时自动写入，也可以手改。能用的键：`bleed-x`、`title-top`、`title-bottom`、`title2-bottom`、`body-top`、`body-bottom`、`foot-top`、`foot-bottom` |
 | `keepCJK` | 英文页里允许留下的中文（账号名之类），一个字符串数组。不在里面的中文，拼装时会提示漏翻 |
+| `versions` | 这份稿子有哪几种版本，见「版本」。不写就是默认三种：对内、对外、讲者 |
 | `pptx` | 转 PPTX 用的底版、版式和参考线，见「转 PPTX」 |
 
 ## 样式写在哪

@@ -78,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
         """写回 deck.json，重拼，回新成品的修改时间（页面拿它判断这次重拼是不是自己触发的）。"""
         (ROOT / "deck.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         try:
-            build.main()
+            build.main([])
         except SystemExit as e:
             self.reply(500, f"位置存了，但重拼失败：{e}".encode(), "text/plain; charset=utf-8")
             return

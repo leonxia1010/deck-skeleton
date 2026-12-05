@@ -10,6 +10,10 @@
   LANGS.forEach(function (l) {
     pages[l] = [].slice.call(stage.querySelectorAll('.slide:not(.old)[lang="' + l + '"]'));
   });
+  // live 是现在放映的那些页：平时就是全部；工作版里切换版本时，只留这一版有的页（见 D.setFilter）
+  var live = {}, keep = null;
+  function relist() { LANGS.forEach(function (l) { live[l] = keep ? pages[l].filter(keep) : pages[l]; }); }
+  relist();
   var lang = LANGS[0], i = 0;
 
   var TEXT = {
@@ -60,7 +64,7 @@
 
   function show(j, l) {
     if (l) lang = l;
-    var list = pages[lang];
+    var list = live[lang];
     i = Math.max(0, Math.min(list.length - 1, j));
     [].forEach.call(stage.querySelectorAll('.slide.on'), function (s) { s.classList.remove('on'); });
     list[i].classList.add('on');
@@ -73,7 +77,7 @@
     labels();
     document.dispatchEvent(new CustomEvent('deck:show', { detail: current() }));
   }
-  function current() { var el = pages[lang][i]; return { index: i, lang: lang, el: el, name: el.getAttribute('data-page') }; }
+  function current() { var el = live[lang][i]; return { index: i, lang: lang, el: el, name: el.getAttribute('data-page') }; }
   function fromHash() {
     var m = /^#(\d+)(?:\/(.+))?$/.exec(location.hash || '');
     if (!m) { show(0); return; }
@@ -92,7 +96,7 @@
     hint.className = 'hint';
     hint.textContent = ui().ov;
     ov.appendChild(hint);
-    pages[lang].forEach(function (s, k) {
+    live[lang].forEach(function (s, k) {
       var w = document.createElement('div'), c = s.cloneNode(true), b = document.createElement('b');
       w.className = 'thumb' + (k === i ? ' cur' : '');
       c.removeAttribute('id');
@@ -200,7 +204,7 @@
     if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === 'Enter' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); show(i + 1); }
     else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace' || (k === ' ' && e.shiftKey)) { e.preventDefault(); show(i - 1); }
     else if (k === 'Home') show(0);
-    else if (k === 'End') show(pages[lang].length - 1);
+    else if (k === 'End') show(live[lang].length - 1);
     else if (k === 'h' || k === 'H') toggleBare();
     /*<dev>*/else if (k === 'g' || k === 'G') document.body.classList.toggle('guides');/*</dev>*/
   });
@@ -238,6 +242,18 @@
   if (LANGS.length > 1) { $('lang').textContent = LANGS.map(label).join(' / '); $('lang').onclick = switchLang; }
   else $('lang').style.display = 'none';
 
+  // 只放映一部分页：fn 拿到一页的 <section>，回答留不留。换完尽量停在原来那一页，那一页不在了就停在它前面最近的一页
+  D.setFilter = function (fn) {
+    var at = pages[lang].indexOf(live[lang][i]);
+    keep = fn;
+    relist();
+    var j = 0;
+    live[lang].forEach(function (s, k) { if (pages[lang].indexOf(s) <= at) j = k; });
+    show(j);
+    if (ov.classList.contains('open')) openOv();
+  };
+  D.list = function (l) { return live[l || lang]; };
+  D.fromHash = fromHash;
   // 给审稿栏用的接口
   D.current = current;
   D.show = show;
