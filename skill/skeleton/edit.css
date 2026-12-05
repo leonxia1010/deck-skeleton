@@ -1,0 +1,53 @@
+/* deck-skeleton 页面上直接改的样式。只在工作版里有。 */
+/* 正在改的那一段 */
+.ed-cur{outline:3px solid #4c9aff !important;outline-offset:4px;cursor:text}
+.ed-cur.ed-clash{outline-color:#d98a00 !important}
+/* 编辑开着：能改的一段字，鼠标停上去有框 */
+body.ed-mode .slide.on [data-t]{cursor:text}
+body.ed-mode .slide.on [data-t]:hover{outline:2px dashed #4c9aff;outline-offset:4px}
+body.ed-mode #edb{background:rgba(255,255,255,.3)}
+/* 一段里夹着当前版本看不到的内容：进去改时显示出来，灰色，前面带着它是给谁看的。这样全选重打不会悄悄把它删掉 */
+body[data-aud] .ed-cur[contenteditable] [data-for][data-for]{display:inline !important;opacity:.45;text-decoration:underline dashed}
+body[data-aud] .ed-cur[contenteditable] [data-for][data-for]::before{content:"〔" attr(data-for) "〕";font-size:.7em}
+/* 讲稿框里改：带版本标记的段落前面有记号 */
+#nt .nt-body.ed-cur{outline-offset:-3px}
+#nt .nt-body.ed-cur [data-for]::before{content:"〔" attr(data-for) "〕";color:#d98a00;font-size:.8em;margin-right:4px}
+body.ed-can #nt .nt-body{cursor:text}
+
+#ed-bar,#ed-box,#ed-warn{position:fixed;display:none;box-sizing:border-box;border-radius:9px;background:#1c1c1e;color:#f2f2f2;
+  font:13px/1.5 -apple-system,"PingFang SC",sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.3);z-index:37}
+#ed-bar.open{display:flex;align-items:center;gap:4px;padding:5px 6px}
+#ed-bar button{all:unset;cursor:pointer;box-sizing:border-box;min-width:26px;height:26px;padding:0 7px;border-radius:5px;text-align:center;line-height:26px}
+#ed-bar button:hover{background:rgba(255,255,255,.16)}
+#ed-bar .ed-b{font-weight:700}
+#ed-bar .ed-sw{min-width:18px;width:18px;height:18px;padding:0;border-radius:50%;margin:0 3px;border:1px solid rgba(255,255,255,.5)}
+#ed-bar .ed-none{background:linear-gradient(135deg,transparent 45%,#e5484d 45%,#e5484d 55%,transparent 55%)}
+#ed-bar input{display:none;width:300px;padding:4px 8px;border:1px solid #555;border-radius:6px;background:#2a2a2d;color:#f2f2f2;font:inherit;outline:none}
+#ed-bar.linking button{display:none}
+#ed-bar.linking input{display:block}
+#ed-box.open{display:flex;flex-direction:column;gap:8px;max-width:420px;padding:12px 14px}
+#ed-box p{margin:0}
+#ed-box .ed-now{color:#bbb;max-height:6em;overflow:auto}
+#ed-box .ed-row{display:flex;flex-wrap:wrap;gap:8px}
+#ed-box .ed-row:empty{display:none}
+#ed-box button{all:unset;cursor:pointer;padding:4px 12px;border-radius:7px;border:1px solid #555}
+#ed-box button:hover{background:rgba(255,255,255,.1)}
+#ed-box button.ed-main{background:#f2f2f2;border-color:#f2f2f2;color:#111;font-weight:600}
+#ed-box input{padding:6px 9px;border:1px solid #444;border-radius:7px;background:#2a2a2d;color:#f2f2f2;font:inherit;outline:none}
+#ed-warn{background:#d98a00;color:#fff;padding:4px 12px;cursor:pointer}
+#ed-warn.open{display:block}
+body.bare #ed-bar,body.bare #ed-box,body.bare #ed-warn{display:none}
+
+/* 审稿栏里的两个标签页，和「历史」里的东西 */
+#rv .rv-tabs{display:flex;gap:4px}
+#rv .rv-tabs button{padding:3px 12px;border-radius:7px;color:#aaa}
+#rv .rv-tabs button.on{background:#333336;color:#fff;font-weight:600}
+#rv .ed-replace{display:flex;flex-direction:column;gap:6px;padding-bottom:10px;border-bottom:1px solid #333}
+#rv .ed-replace label{display:flex;align-items:center;gap:4px}
+#rv .ed-replace input[type=checkbox]{width:auto}
+#rv .ed-batch{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#aaa;margin-top:4px}
+#rv .rv-mark .rv-btn{flex:none;padding:1px 9px;font-size:12px}
+#rv .rv-mark.lost{border:1px dashed #d98a00}
+#rv-pop .rv-edit{background:#f2f2f2;color:#111;font-weight:600}
+/* 手机上不放「编辑」按钮：改字在电脑上做 */
+@media (hover:none) and (max-width:640px),(hover:none) and (max-height:500px){#bar #edb{display:none}}
