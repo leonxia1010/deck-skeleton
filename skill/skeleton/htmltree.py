@@ -1,25 +1,14 @@
-"""把一段 HTML 读成树，每个元素记着它在这段文字里的位置。build.py（给元素打编号）和 edit.py（找到要改的那一段）共用。
-稿子里不要改这个文件。
-
-元素的编号：一个 <section> 里的元素按出现的先后从 0 数，<section> 自己不算，讲稿块（<aside class="notes">）和它里面的不算。
-拼工作版时把这个编号写在元素上（data-e），页面靠它告诉服务改的是哪一个。两边用的是这里的同一段代码，所以数出来一样。
-
-一段字：里面只有字和行内标签的元素，页面上双击就能改的最小单位。拼工作版时在它上面写 data-t，页面不用自己判断。
-"""
 import re
 from html.parser import HTMLParser
 
-WS = re.compile(r"[ \t\n\r\f]+")  # 和 edit.js 的 norm() 一样：只折 HTML 的空白，全角空格、不换行空格照留
+WS = re.compile(r"[ \t\n\r\f]+")
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 # 开一个新的块时，前面没写结束标签的这些元素算是到此为止（浏览器也是这么读的）
 BLOCKS = {"address", "article", "aside", "blockquote", "div", "dl", "fieldset", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6",
           "header", "hr", "main", "nav", "ol", "p", "pre", "section", "table", "ul"}
-# 行内标签。一段字里面只能有这些
 INLINE = {"a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "del", "dfn", "em", "i", "ins", "kbd", "mark", "q", "s", "samp", "small", "span",
           "strong", "sub", "sup", "time", "u", "var", "wbr"}
-# 用来装别的块的标签：自己直接带着字才算一段字，不然往里找（一排标签各改各的，不连成一段）
 CONTAINERS = {"article", "aside", "div", "dl", "figure", "footer", "header", "main", "nav", "ol", "section", "table", "tbody", "tfoot", "thead", "tr", "ul"}
-# 这些里面的东西不在页面上改
 OPAQUE = {"math", "script", "style", "svg", "template"}
 
 
@@ -28,12 +17,10 @@ def norm(text):
 
 
 class Node:
-    """一个元素。start..open_end 是开始标签，close_start..end 是结束标签（没写结束标签时两个数相等）。"""
-
     def __init__(self, tag, attrs, start, open_end, raw, parent):
         self.tag, self.attrs, self.start, self.open_end, self.raw, self.parent = tag, attrs, start, open_end, raw, parent
         self.close_start = self.end = open_end
-        self.children = []  # Node 或 str（一段字）
+        self.children = []
 
     def text(self):
         return "".join(c if isinstance(c, str) else c.text() for c in self.children)
@@ -45,8 +32,10 @@ class Node:
                 yield from c.walk()
 
     def sig(self):
-        """认「是不是原来就有的那个元素」用：标签加属性。页面上才有的编号不算。"""
         return self.tag, tuple(sorted((k, v or "") for k, v in self.attrs if k not in ("data-e", "data-t")))
+
+    def inlined_by_build(self):
+        return any((v or "").startswith("assets/") for _, v in self.attrs)
 
     def classes(self):
         return (dict(self.attrs).get("class") or "").split()
@@ -73,7 +62,6 @@ class _Tree(HTMLParser):
         self.cur = node.parent
 
     def implied(self, tag, pos):
-        """开 tag 之前，把按规矩该结束的元素结束掉：li 遇到下一个 li，p 遇到下一个块，格子遇到下一个格子或下一行。"""
         def nearest(names, stop):
             n = self.cur
             while n is not self.root and n.tag not in stop:
@@ -139,8 +127,6 @@ def tree(text):
 
 
 class Section:
-    """一个 <section>…</section> 的源码读成树。els 是带编号的元素（下标就是编号），units 是其中算「一段字」的编号。"""
-
     def __init__(self, text):
         self.text = text
         self.top = next((c for c in tree(text).children if isinstance(c, Node)), None)
@@ -165,12 +151,12 @@ class Section:
 
     @staticmethod
     def is_unit(n):
-        if n.tag in VOID or n.close_start == n.end or not norm(n.text()):  # 没写结束标签的不知道它到哪为止
+        if n.tag in VOID or n.close_start == n.end or not norm(n.text()):
             return False
         inside = list(n.walk())
         if any(c.tag not in INLINE for c in inside):
             return False
-        if any((v or "").startswith("assets/") for c in inside for _, v in c.attrs):  # 拼的时候会换成内嵌数据，页面交回来的认不出
+        if any(c.inlined_by_build() for c in inside):
             return False
         return n.tag not in CONTAINERS or any(isinstance(c, str) and norm(c) for c in n.children)
 
@@ -181,7 +167,6 @@ class Section:
         return self.text[node.open_end: node.close_start]
 
     def around(self, node):
-        """这个元素前面、后面的字（讲稿不算），折过空白。认「是不是原来那一个」时用。"""
         before, after, seen = [], [], False
 
         def go(n):
@@ -198,13 +183,11 @@ class Section:
         return norm("".join(before)), norm("".join(after))
 
     def at(self, k):
-        """第 k 个元素的位置信息，和页面交来的是同一组：编号、标签、里面的字、前面和后面各一小段字。"""
         n = self.els[k]
         before, after = self.around(n)
         return {"e": k, "tag": n.tag, "text": norm(n.text()), "before": before[-30:], "after": after[:30]}
 
     def text_ranges(self, node, deep=True):
-        """这个元素里面是字的那些区间（在这段源码里的起止位置），标签不算。deep=False 只要直接在它里面的。"""
         out, pos = [], node.open_end
         for c in node.children:
             if isinstance(c, Node):
@@ -217,7 +200,6 @@ class Section:
 
 
 def stamp(section_text):
-    """给每个元素的开始标签加上 data-e="编号"，算一段字的再加 data-t。只在拼工作版时用。"""
     sec = Section(section_text)
     out, pos = [], 0
     for k, n in enumerate(sec.els):

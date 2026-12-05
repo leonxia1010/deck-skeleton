@@ -1,5 +1,3 @@
-/* deck-skeleton 工作版的壳（shell.js）的样式。只在编辑视图（body.sh）里起作用；放映视图里这些都不显示，画面和原来一样。
-   壳自己的重置规则用 :where()，不加权重：稿子的 theme.css 盖不到壳，壳也不去盖稿子。 */
 :root{--sh-top:128px;--sh-left:196px;--sh-right:0px;--sh-notes:92px;--sh-status:26px;
   --sh-bg:#f3f3f3;--sh-line:#d6d6d6;--sh-ink:#1f1f1f;--sh-dim:#6b6b6b;--sh-accent:#c43e1c;--sh-work:#e8e8e8}
 body.sh{background:var(--sh-work)}
@@ -13,7 +11,6 @@ body.sh #sh-left{display:block}
 body.sh #bar,body.sh #rv-badge{display:none}
 body.sh #stage{box-shadow:0 1px 4px rgba(0,0,0,.25)}
 
-/* 标题栏、页签、命令区 */
 #sh-top{left:0;top:0;right:0;height:var(--sh-top);flex-direction:column;background:var(--sh-bg);border-bottom:1px solid var(--sh-line)}
 .sh-title{flex:none;height:38px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#e9e9e9;border-bottom:1px solid var(--sh-line)}
 .sh-title .sh-name{font-weight:600;max-width:36vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -48,7 +45,6 @@ body.sh #stage{box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .sh-cmd.sh-todo{color:#a9a9a9;border:1px dashed #d0d0d0;padding:3px 8px}
 .sh-cmd.sh-todo:hover{background:none}
 
-/* 缩略图栏 */
 #sh-left{left:0;top:var(--sh-top);bottom:var(--sh-status);width:var(--sh-left);overflow-y:auto;overflow-x:hidden;padding:10px 0 20px;background:var(--sh-bg);border-right:1px solid var(--sh-line);outline:none}
 .sh-th{position:relative;display:flex;gap:6px;padding:5px 12px 5px 6px;cursor:default}
 .sh-th>i{flex:none;width:22px;text-align:right;font-style:normal;font-size:12px;color:var(--sh-dim);padding-top:2px}
@@ -59,7 +55,6 @@ body.sh #stage{box-shadow:0 1px 4px rgba(0,0,0,.25)}
 .sh-th.dirty>i::after{content:"";display:block;width:7px;height:7px;margin:6px 0 0 auto;border-radius:50%;background:#d98a00}
 .sh-th .slide{display:block !important;transform:scale(.078125);transform-origin:0 0;pointer-events:none}
 
-/* 右栏：审稿栏套进壳里，换成浅色 */
 body.sh #rv{top:var(--sh-top);bottom:var(--sh-status);width:320px;z-index:19;background:var(--sh-bg);color:var(--sh-ink);border-left:1px solid var(--sh-line);box-shadow:none}
 body.sh #rv .rv-x{color:var(--sh-dim)}
 body.sh #rv .rv-x:hover{background:rgba(0,0,0,.08);color:var(--sh-ink)}
@@ -78,14 +73,12 @@ body.sh #rv .rv-tabs button{color:#555}
 body.sh #rv .rv-tabs button.on{background:#dcdcdc;color:var(--sh-ink)}
 body.sh #rv .ed-replace{border-bottom-color:var(--sh-line)}
 body.sh #rv .ed-batch{color:#555}
-/* 讲稿栏：讲稿框套进壳里，常开，放在页面下面 */
 body.sh #nt{left:var(--sh-left);right:var(--sh-right);bottom:var(--sh-status);height:var(--sh-notes);background:#fff;color:var(--sh-ink);border-top:1px solid var(--sh-line);border-radius:0;box-shadow:none;z-index:18;font-size:13px}
 body.sh #nt .nt-head{display:none}
 body.sh #nt .nt-body{padding:8px 16px;font-size:13px;line-height:1.6;cursor:text}
 body.sh #nt .nt-empty{color:#9a9a9a}
 body.sh #toast{left:calc(var(--sh-left) + (100% - var(--sh-left) - var(--sh-right))/2);bottom:calc(var(--sh-status) + var(--sh-notes) + 12px)}
 
-/* 状态栏 */
 #sh-status{left:0;right:0;bottom:0;height:var(--sh-status);align-items:center;gap:14px;padding:0 10px;background:#e9e9e9;border-top:1px solid var(--sh-line);font-size:12px;color:#444}
 #sh-status .sh-gap{flex:1}
 #sh-status .sh-tip{color:var(--sh-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -104,12 +97,10 @@ body.sh #toast{left:calc(var(--sh-left) + (100% - var(--sh-left) - var(--sh-righ
 #sh-status .sh-zoom{color:var(--sh-dim);min-width:30px;text-align:right}
 #sh-status .sh-help{border:1px solid #a8a8a8;background:#fff}
 
-/* 页面上：能改的地方、选中、正在打字 */
 body.sh .slide.on [data-t]{cursor:text}
 body.sh:not(.ed-on) .slide.on [data-t]:hover{outline:1px solid rgba(196,62,28,.45);outline-offset:3px}
 body.sh .slide.on .sh-sel{outline:2px solid #8a8a8a !important;outline-offset:3px}
 
-/* 右键菜单 */
 #sh-menu{z-index:60;min-width:168px;padding:5px;border-radius:8px;background:#fff;border:1px solid var(--sh-line);box-shadow:0 8px 24px rgba(0,0,0,.18)}
 #sh-menu.open{display:block}
 #sh-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:5px 10px;border-radius:5px}
@@ -119,7 +110,6 @@ body.sh .slide.on .sh-sel{outline:2px solid #8a8a8a !important;outline-offset:3p
 #sh-menu button span{margin-left:auto;padding-left:14px;color:#a9a9a9;font-size:11px}
 #sh-menu{max-height:70vh;overflow:auto}
 #sh-menu .sh-dot{flex:none;width:14px;height:14px;border-radius:50%;border:1px solid rgba(0,0,0,.2);background:linear-gradient(135deg,#fff 44%,#d33 46%,#d33 54%,#fff 56%)}
-/* 窗口窄、右栏又开着：缩略图栏先收起来，把地方让给页面（1250 宽的窗口里，页面从 36% 回到 46%） */
 @media (max-width:1400px){body.sh.rv-open{--sh-left:0px}body.sh.rv-open #sh-left{display:none}}
 body.sh #kbp{bottom:calc(var(--sh-status) + 14px);z-index:61}
 body.sh #kbp kbd{flex-basis:110px}

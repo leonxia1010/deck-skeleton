@@ -1,13 +1,9 @@
-/* deck-skeleton 页面上直接改的样式。只在工作版里有。 */
-/* 正在打字的那一段：虚线框。改了还没保存的：左边一条色条。保存时没对上的：橙色框 */
 .ed-cur{outline:2px dashed #8a8a8a !important;outline-offset:3px;cursor:text}
 .slide .ed-dirty{box-shadow:-5px 0 0 0 #d98a00}
 #nt .nt-body.ed-dirty{box-shadow:inset 4px 0 0 0 #d98a00}
 .slide .ed-clash{outline:2px solid #d98a00 !important;outline-offset:3px}
-/* 一段里夹着当前版本看不到的内容：进去改时显示出来，灰色，前面带着它是给谁看的。这样全选重打不会悄悄把它删掉 */
-body[data-aud] .ed-cur[contenteditable] [data-for][data-for]{display:inline !important;opacity:.45;text-decoration:underline dashed}
-body[data-aud] .ed-cur[contenteditable] [data-for][data-for]::before{content:"〔" attr(data-for) "〕";font-size:.7em}
-/* 讲稿框里改：带版本标记的段落前面有记号 */
+body[data-aud] .ed-cur[contenteditable] [data-for]{display:inline !important;opacity:.45;text-decoration:underline dashed}
+body[data-aud] .ed-cur[contenteditable] [data-for]::before{content:"〔" attr(data-for) "〕";font-size:.7em}
 #nt .nt-body.ed-cur{outline-offset:-3px}
 #nt .nt-body.ed-cur [data-for]::before{content:"〔" attr(data-for) "〕";color:#d98a00;font-size:.8em;margin-right:4px}
 body.ed-can #nt .nt-body{cursor:text}
@@ -29,7 +25,6 @@ body.ed-can #nt .nt-body{cursor:text}
 #ed-warn.open{display:block}
 body.bare #ed-bar,body.bare #ed-box,body.bare #ed-warn{display:none}
 
-/* 审稿栏里的两个标签页，和「历史」里的东西 */
 #rv .rv-tabs{display:flex;gap:4px}
 #rv .rv-tabs button{padding:3px 12px;border-radius:7px;color:#aaa}
 #rv .rv-tabs button.on{background:#333336;color:#fff;font-weight:600}

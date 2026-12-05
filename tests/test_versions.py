@@ -1,8 +1,3 @@
-"""分版本的测试：一份稿子按 deck.json 的 versions 拼出几种版本，别的版本的内容不进发出去的文件。
-
-跑法（在仓库根目录）：python3 -m unittest discover -s tests -p "test_versions.py"
-不用 Chrome。每个测试用 new_deck.py 新建一份稿子，改几页，再调这份稿子自己的 skeleton/build.py。
-"""
 import contextlib
 import importlib.util
 import io
@@ -19,7 +14,6 @@ NEW_DECK = REPO / "skill" / "scripts" / "new_deck.py"
 
 
 def load_build(deck):
-    """载入某份稿子里的 build.py。它的 ROOT 跟着文件走。"""
     sys.modules.pop("build", None)
     sys.modules.pop("charts", None)
     spec = importlib.util.spec_from_file_location("build_under_test", deck / "skeleton" / "build.py")
@@ -49,7 +43,6 @@ class DeckCase(unittest.TestCase):
         return cfg
 
     def mark(self):
-        """给示范页加上各种版本标记：整页、一块、同一位置两版、几个字、讲稿里的一段、注释。"""
         pages = self.deck / "pages"
         table = pages / "03-table.html"
         table.write_text("<!-- for: internal -->\n" + table.read_text(encoding="utf-8"), encoding="utf-8")
@@ -66,7 +59,7 @@ class NoMarks(DeckCase):
         same = {v["id"]: v["same"] for v in info["versions"]}
         body = {v["id"]: v["body"] for v in info["versions"]}
         self.assertEqual(same, {"internal": "internal", "external": "external", "presenter": "internal"})
-        self.assertEqual(set(body.values()), {"internal"})  # 页面内容三种都一样，只差讲稿
+        self.assertEqual(set(body.values()), {"internal"})
 
     def test_final_is_external_without_notes(self):
         out, info = self.build.assemble(self.cfg(), "external")
@@ -95,7 +88,7 @@ class WithMarks(DeckCase):
         self.assertEqual(info["shown"], ["cover", "text", "chart", "group"])
         self.assertEqual(info["left_out"], ["table"])
         self.assertIn('"pages": ["cover", "text", "chart", "group"]', out)
-        self.assertIn('<p class="pgno">4</p>', out)   # 页码按这一版重排，表格页不占号
+        self.assertIn('<p class="pgno">4</p>', out)
         self.assertNotIn('<p class="pgno">5</p>', out)
 
     def test_presenter_is_external_pages_with_all_notes(self):

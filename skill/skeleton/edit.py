@@ -1,18 +1,3 @@
-"""页面上改的东西写回 pages/ 里的源文件。由 serve.py 调用，稿子里不要改这个文件。
-
-做四件事：
-  1. 找位置：页面交来一组位置信息（编号、标签、原来的字、前面和后面各一小段字），在源文件里找到这个元素。
-     编号对得上就用它；文件在页面打开以后变过，就按标签、原来的字、前后文再找，只认得准一处才写。
-     认不准就不写，回「对不上」和文件里现在的内容，由人选。
-  2. 换内容：只换这个元素里面的内容，开始标签、结束标签和文件的其余部分一个字不动。
-     交来的内容先清一遍：新加的行内标签只许约定里的几种，原来就有的元素原样留着。
-  3. 记一条：每处改动记进 review/changes.json（给程序读）和 review/changes.md（给人和 AI 读）。
-     一条里有「旧的一段源码」和「新的一段源码」。撤掉只有一条路：在源文件里找到新的一段，换回旧的一段。
-     同一处接着改的并成一条，中间每一步的样子留在这一条的 steps 里：Cmd+Z 退一步，历史里点「撤掉」整条退回最初。
-  4. 全部替换：只换文字，不碰标签和属性；一批记同一个批次号。
-
-讲稿整块换：<aside class="notes"> 里面的内容，没有就新建，清空了就去掉。
-"""
 import datetime
 import html as html_lib
 import itertools
@@ -20,6 +5,7 @@ import json
 import os
 import re
 import sys
+from collections import namedtuple
 from pathlib import Path
 
 SKEL = Path(__file__).resolve().parent
@@ -32,11 +18,10 @@ from htmltree import Node, Section, VOID, norm, tree  # noqa: E402
 ROOT = build.ROOT
 REVIEW = ROOT / "review"
 _seq = itertools.count()
+Job = namedtuple("Job", "start end new kind k")
 
 
 class Conflict(Exception):
-    """页面上看到的和文件里的对不上，或交来的内容不能写。带一句给人看的话；current 是文件里现在的那一段（认得出时）。"""
-
     def __init__(self, message, current=None):
         super().__init__(message)
         self.current = current
@@ -51,14 +36,11 @@ def esc_attr(value):
 
 
 def plain(source):
-    """一段源码里的字：去掉标签，实体还原，折空白。"""
     return norm(html_lib.unescape(re.sub(r"<[^>]+>", "", source)))
 
 
-# ---------- 清理交来的内容 ----------
 
 def _known(old_inner):
-    """原来这一段里已有的元素：{(标签, 属性): 原来的开始标签}。这些原样留着，哪怕不是约定里的写法。"""
     return {n.sig(): n.raw for n in tree(old_inner).walk()}
 
 
@@ -67,7 +49,6 @@ def _href_ok(v):
 
 
 def _open(node, known, blocks, colors):
-    """这个元素留不留。留就返回要写出来的开始标签，不留返回 None（去掉标签，里面的内容留着）。"""
     if node.sig() in known:
         return known[node.sig()]
     a = dict(node.attrs)
@@ -78,7 +59,7 @@ def _open(node, known, blocks, colors):
         return f'<a href="{esc_attr(a["href"])}">'
     if tag == "span":
         m = re.fullmatch(r"color:var\(--([\w-]+)\);?", re.sub(r"\s", "", a.get("style") or ""))
-        if m and m.group(1) in colors:  # 上色只能用这份稿子 theme.css 里定义的颜色
+        if m and m.group(1) in colors:
             return f'<span style="color:var(--{m.group(1)})">'
     return None
 
@@ -97,7 +78,7 @@ def _render(node, known, blocks, colors, plain_spaces):
             out.append(inner)
         elif c.tag in VOID:
             out.append(head)
-        elif inner or c.sig() in known:  # 新加的标签里面空了就不留
+        elif inner or c.sig() in known:
             out.append(head + inner + "</" + re.match(r"<([\w-]+)", head).group(1) + ">")
     return "".join(out)
 
@@ -108,7 +89,6 @@ def _check(new_html):
 
 
 def _canon(source, loose=False):
-    """两段源码是不是一回事：标签、属性、字都一样就算（&quot; 和 " 这类写法不同不算改动）。loose：换行缩进不同也不算。"""
     def go(node):
         out = [c if isinstance(c, str) else (c.sig(), go(c)) for c in node.children]
         return [norm(c) if isinstance(c, str) else c for c in out if not isinstance(c, str) or norm(c)] if loose else out
@@ -117,7 +97,6 @@ def _canon(source, loose=False):
 
 
 def clean_inline(new_html, old_inner, colors):
-    """一段字的新内容。新加的标签只留 b、sup、br、带地址的 a、上色的 span；原来就有的元素原样留着。"""
     _check(new_html)
     spaces = "\xa0" not in html_lib.unescape(old_inner)  # 浏览器在可编辑的地方会自己塞不换行空格，原来没有就还原成普通空格
     out = _render(tree(new_html), _known(old_inner), set(), colors, spaces)
@@ -127,7 +106,6 @@ def clean_inline(new_html, old_inner, colors):
 
 
 def clean_notes(new_html, old_inner, indent, colors):
-    """讲稿的新内容：一段一个 p，列表用 ul、ol、li。散在外面的字包进 p。每个块一行，缩进 indent。"""
     _check(new_html)
     known = _known(old_inner)
     spaces = "\xa0" not in html_lib.unescape(old_inner)
@@ -155,7 +133,6 @@ def clean_notes(new_html, old_inner, indent, colors):
     return "\n".join(indent + b for b in blocks)
 
 
-# ---------- 找位置 ----------
 
 def page_name(file_name):
     return re.sub(r"^\d+[-_]", "", Path(file_name).stem)
@@ -169,7 +146,6 @@ def page_file(page):
 
 
 def section_span(text, lang, langs, where):
-    """这种语言的 <section> 在文件里的起止位置。和 build.parse 的认法一样。"""
     for m in re.finditer(r"<section\b.*?</section>", text, re.S):
         got = re.search(r'\blang="([^"]+)"', m.group(0)[: m.group(0).index(">")])
         if (got.group(1) if got else langs[0]) == lang:
@@ -178,19 +154,16 @@ def section_span(text, lang, langs, where):
 
 
 def _fits(sec, k, at):
-    """第 k 个元素的前后文和交来的对上几样（0、1、2）。"""
     before, after = sec.around(sec.els[k])
     want_before, want_after = norm(at.get("before") or ""), norm(at.get("after") or "")
     return (before.endswith(want_before) if want_before else not before) + (after.startswith(want_after) if want_after else not after)
 
 
 def _current(sec, k):
-    """文件里现在的那一段：它的位置信息（选「用我的」时拿它当原文再交一次）和里面的内容。"""
     return {"at": sec.at(k), "html": sec.inner(sec.els[k])}
 
 
 def locate(sec, at):
-    """交来的位置信息指的是这个 <section> 里的第几个元素。认不准就抛 Conflict。"""
     tag, want, e = at.get("tag"), norm(at.get("text") or ""), at.get("e")
     in_range = isinstance(e, int) and not isinstance(e, bool) and 0 <= e < len(sec.els)
 
@@ -199,7 +172,6 @@ def locate(sec, at):
 
     if in_range and same(e) and _fits(sec, e, at) == 2:
         return e
-    # 编号对不上：文件在页面打开以后变过。按标签、原来的字、前后文再找
     twins = [k for k in range(len(sec.els)) if same(k)]
     if len(twins) > 1:
         score = {k: _fits(sec, k, at) for k in twins}
@@ -207,7 +179,6 @@ def locate(sec, at):
         twins = [k for k in twins if score[k] == best] if best else []
     if len(twins) == 1:
         return twins[0]
-    # 那段字已经不是原来的字了。猜它现在是哪一个：标签一样、前后文都对得上的那一个；不然看编号上的那个
     near = [k for k in range(len(sec.els)) if sec.els[k].tag == tag and _fits(sec, k, at) == 2]
     guess = near[0] if len(near) == 1 else e if in_range and sec.els[e].tag == tag and _fits(sec, e, at) else None
     raise Conflict("这一段在文件里已经变了（可能 AI 刚改过），没写", _current(sec, guess) if guess is not None else None)
@@ -219,7 +190,6 @@ def _write(path, text):
     os.replace(tmp, path)
 
 
-# ---------- 改动记录 ----------
 
 def _load():
     f = REVIEW / "changes.json"
@@ -237,7 +207,6 @@ def _short(source, n=60):
 
 
 def gone(changes, cfg):
-    """这些改动的「新的一段」在文件里已经找不到了（那一段后来又被改过，或那一页没了）：返回它们的编号。"""
     files = {page_name(n): (n, src) for n, src in build.page_files()}
     out = set()
     for c in changes:
@@ -252,8 +221,6 @@ def gone(changes, cfg):
 
 
 def changes_md(changes, cfg):
-    """给人和 AI 读的那一份，固定用中文。待同步的列到处理完为止；别的只列最近 20 条，不用回执。
-    那一段后来又被改过的不算待同步：文件里已经不是页面上改成的样子了，照着同步反而错。"""
     done, langs, lost = set(_done()), cfg["langs"], gone(changes, cfg)
     title = cfg["title"] if isinstance(cfg["title"], str) else cfg["title"][langs[0]]
     order = [page_name(n) for n, _ in build.page_files()]
@@ -292,7 +259,6 @@ def _save(changes, cfg):
 
 
 def listing(cfg):
-    """页面上的历史要的东西。顺手把 changes.md 按 done.json 的最新情况重写一遍。"""
     changes = _load()
     if changes:
         _save(changes, cfg)
@@ -300,7 +266,6 @@ def listing(cfg):
 
 
 def _where(src, a, b, c):
-    """这条改动「新的一段」现在在文件 a..b 这个 <section> 里的位置。找不到，或有几处一样又认不准是哪一处，就是 None。"""
     hits = [m.start() for m in re.finditer(re.escape(c["new"]), src[a:b])]
     if len(hits) > 1 and c.get("at"):
         sec = Section(src[a:b])
@@ -320,15 +285,13 @@ def _entry(kind, what, page, path, lang, old, new, at, by, batch, cfg):
 
 
 def _record(changes, entry, src, a, b, pos):
-    """记一条。同一处接着改的并进上一条；改回原样了，这一条就不要了。src 是改之前的文件，pos 是旧的一段在里面的位置。
-    返回留下来的那一条（并没了就是 None）。"""
     if not entry["batch"]:
         done = set(_done())
         for c in reversed(changes):
             if (c["id"] in done or c.get("batch") or (c["page"], c["lang"], c["kind"]) != (entry["page"], entry["lang"], entry["kind"])
                     or c["new"] != entry["old"] or _where(src, a, b, c) != pos):
                 continue
-            c.setdefault("steps", []).append({"new": c["new"], "at": c["at"]})  # 中间这一步留着，Cmd+Z 能退回来
+            c.setdefault("steps", []).append({"new": c["new"], "at": c["at"]})
             c.update(new=entry["new"], at=entry["at"], ts=entry["ts"], by=entry["by"])
             if c["new"] == c["old"]:
                 changes.remove(c)
@@ -338,10 +301,8 @@ def _record(changes, entry, src, a, b, pos):
     return entry
 
 
-# ---------- 改一段字 ----------
 
 def _text_plan(cfg, src, path, lang, at, new_html):
-    """对着 src 认出要改的那一段，算出换成什么。不写文件。内容没变就是 None。"""
     a, b = section_span(src, lang, cfg["langs"], path.name)
     sec = Section(src[a:b])
     k = locate(sec, at)
@@ -360,13 +321,12 @@ def _text_plan(cfg, src, path, lang, at, new_html):
 
 
 def _write_texts(cfg, page, path, src, plans, by, changes):
-    """把几处改字一起换进 src（位置都是对着 src 认的），各记一条。返回 (新的全文, 留下来的改动，和 plans 一一对应)。"""
     out = src
     for p in sorted(plans, key=lambda p: -p["pos"]):
         out = out[:p["pos"]] + p["new"] + out[p["end"]:]
     secs, shift, entries = {}, 0, {}
     for p in sorted(plans, key=lambda p: p["pos"]):
-        start = p["pos"] + shift  # 这一段在新全文里的位置：前面几处改长改短了多少，就挪多少
+        start = p["pos"] + shift
         shift += len(p["new"]) - (p["end"] - p["pos"])
         if p["lang"] not in secs:
             a2, b2 = section_span(out, p["lang"], cfg["langs"], path.name)
@@ -378,7 +338,6 @@ def _write_texts(cfg, page, path, src, plans, by, changes):
 
 
 def edit_text(cfg, page, lang, at, new_html, by=""):
-    """改一段字。返回 (文件变没变, 这一条改动)。内容没变时什么都不写；改回了原样，文件变了但那条改动没了。"""
     path = page_file(page)
     src = path.read_text(encoding="utf-8")
     plan = _text_plan(cfg, src, path, lang, at, new_html)
@@ -392,15 +351,12 @@ def edit_text(cfg, page, lang, at, new_html, by=""):
 
 
 def new_warnings(file_name, before, after):
-    """这次改动新带出来的写法毛病（原来就有的不重复说）。"""
     had = {msg for _, msg in build.lint_page(file_name, before)}
     return [msg for _, msg in build.lint_page(file_name, after) if msg not in had]
 
 
-# ---------- 讲稿 ----------
 
 def _notes(src, a, b):
-    """这个 <section> 里的讲稿块：(这一行的开头, aside 开头, 里面内容开头, 里面内容结尾, aside 结尾)，没有就是 None。"""
     asides = Section(src[a:b]).notes()
     if len(asides) > 1:
         raise Conflict("这一页写了不止一个讲稿块，在页面上改不了，写成一条意见让 AI 并成一个")
@@ -412,7 +368,6 @@ def _notes(src, a, b):
 
 
 def _notes_change(cfg, page, path, src, lang, text, new_html, by, changes):
-    """对着 src 改一种语言的讲稿，记一条。不写文件。返回 (新的全文, 这一条改动)；内容没变时全文原样、改动是 None。"""
     a, b = section_span(src, lang, cfg["langs"], path.name)
     span = _notes(src, a, b)
     old_inner = src[span[2]: span[3]] if span else ""
@@ -424,13 +379,13 @@ def _notes_change(cfg, page, path, src, lang, text, new_html, by, changes):
         return src, None
     new_inner = "\n" + body + "\n" + indent
     close = src.rindex("</section>", a, b)
-    if span and body:  # 改：换 aside 里面的内容
+    if span and body:
         pos, end = span[1], span[4]
         new = src[span[1]: span[2]] + new_inner + src[span[3]: span[4]]
-    elif span:  # 清空：连块一起去掉。旧的一段从讲稿块那一行到 </section>，这样撤掉时找得到地方
+    elif span:
         pos, end = span[0], b
         new = src[span[4] + (src[span[4]: span[4] + 1] == "\n"): b]
-    else:  # 新建：放在 </section> 前面
+    else:
         pos, end = close, b
         new = ("" if src[:close].endswith("\n") else "\n") + '  <aside class="notes">' + new_inner + "</aside>\n" + src[close:b]
     entry = _record(changes, _entry("notes", "改讲稿", page, path, lang, src[pos:end], new, None, by, None, cfg), src, a, b, pos)
@@ -438,7 +393,6 @@ def _notes_change(cfg, page, path, src, lang, text, new_html, by, changes):
 
 
 def edit_notes(cfg, page, lang, text, new_html, by=""):
-    """改一页一种语言的讲稿。text 是页面上原来讲稿的字，用来查文件有没有变过。返回 (文件变没变, 这一条改动)。"""
     path = page_file(page)
     src = path.read_text(encoding="utf-8")
     changes = _load()
@@ -450,12 +404,8 @@ def edit_notes(cfg, page, lang, text, new_html, by=""):
     return True, entry
 
 
-# ---------- 保存：页面上攒的几处改动一次写进去 ----------
 
 def save_many(cfg, edits, by=""):
-    """edits 的每一项是 {page, lang, at, html}（一段字）或 {page, lang, notes: True, text, html}（讲稿）。
-    一页的文件只读一次、写一次；认位置都对着保存前的文件。认不上的那几处不写，别的照写。
-    返回 {files: 写了的文件, saved: 写进去或本来就一样的是第几项, failed: [{i, error, current}]}。"""
     by_page, files, saved, failed = {}, [], [], []
     for i, e in enumerate(edits):
         by_page.setdefault(e["page"], []).append((i, e))
@@ -472,10 +422,10 @@ def save_many(cfg, edits, by=""):
                 miss(i, x)
             continue
         src = path.read_text(encoding="utf-8")
+        text_edits = [(i, e) for i, e in items if not e.get("notes")]
+        notes_edits = [(i, e) for i, e in items if e.get("notes")]
         plans = []
-        for i, e in items:
-            if e.get("notes"):
-                continue
+        for i, e in text_edits:
             try:
                 plan = _text_plan(cfg, src, path, e["lang"], e["at"], e.get("html") or "")
                 if plan and any(plan["pos"] < p["end"] and p["pos"] < plan["end"] for p in plans):
@@ -487,9 +437,7 @@ def save_many(cfg, edits, by=""):
             if plan:
                 plans.append(plan)
         out, _ = _write_texts(cfg, page, path, src, plans, by, changes)
-        for i, e in items:  # 讲稿在字都换完以后再改：清空讲稿时动到的那一段一直到 </section>，会和后面的字叠上
-            if not e.get("notes"):
-                continue
+        for i, e in notes_edits:
             try:
                 out, _ = _notes_change(cfg, page, path, out, e["lang"], e.get("text"), e.get("html") or "", by, changes)
             except Conflict as x:
@@ -504,13 +452,11 @@ def save_many(cfg, edits, by=""):
     return {"files": files, "saved": sorted(saved), "failed": failed}
 
 
-# ---------- 撤掉 ----------
 
 GONE = "这一段后来又改过，和这条对不上了，没撤。要退回去就到存档里找"
 
 
 def _undo(cfg, c, back=None):
-    """把这条改动「新的一段」换回 back（不给就是最初那一段）。"""
     path = page_file(c["page"])
     src = path.read_text(encoding="utf-8")
     a, b = section_span(src, c["lang"], cfg["langs"], path.name)
@@ -521,8 +467,6 @@ def _undo(cfg, c, back=None):
 
 
 def undo(cfg, change_id, step=False):
-    """撤掉一条：在源文件里找到它「新的一段」，换回「旧的一段」。那一段后来又变过就不撤。
-    step=True 只退一步：这一处连着改过几次的，退回上一次的样子，这条记录还在。返回 (这一页的名字, 还留着的这一条或 None)。"""
     changes = _load()
     c = next((x for x in changes if x["id"] == change_id), None)
     if not c:
@@ -538,7 +482,6 @@ def undo(cfg, change_id, step=False):
 
 
 def undo_batch(cfg, batch):
-    """撤掉一批（一次全部替换）。撤得掉的都撤，撤不掉的留在记录里。返回 (撤掉的, 没撤掉的)。"""
     changes = _load()
     undone, left = [], []
     for c in [x for x in reversed(changes) if x.get("batch") == batch]:
@@ -555,13 +498,11 @@ def undo_batch(cfg, batch):
     return undone, left
 
 
-# ---------- 全部替换 ----------
 
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 
 def _swap(text, ranges, find, to):
-    """把 text 里这些区间（都是字，不是标签）中的 find 换成 to，注释里的不换。区间按先后排好、互不重叠。"""
     out, pos = [], 0
     for x, y in ranges:
         parts = COMMENT.split(text[x:y])
@@ -573,9 +514,6 @@ def _swap(text, ranges, find, to):
 
 
 def replace_all(cfg, find, to, langs=None, by="", dry=True):
-    """把稿子里的 find 全换成 to：页面上的一段段字和讲稿都换，标签和属性里的不碰。
-    dry=True 只列出会改到哪些地方。返回 {hits: 会改（改了）的地方, skipped: 换不了的地方, batch: 批次号, changes: 记下的改动}。
-    换不了的：字散在别的块中间、不算单独一段字的地方，列出来让人写成意见给 AI。"""
     if not find:
         raise Conflict("要查找的字是空的")
     find_src, to_src = esc(find), esc(to)
@@ -596,13 +534,13 @@ def replace_all(cfg, find, to, langs=None, by="", dry=True):
             sec = Section(out[a:b])
             if not sec.top:
                 continue
-            for n in [sec.top] + sec.els:  # 不算一段字的地方：只查直接在它里面的字
+            for n in [sec.top] + sec.els:
                 if any(sec.index.get(id(p)) in sec.units or p.tag in htmltree.OPAQUE for p in _chain(n)):
                     continue
                 for x, y in sec.text_ranges(n, deep=False):
                     if find_src in COMMENT.sub("", sec.text[x:y]):
                         skipped.append({"page": page, "lang": lang, "text": _short(sec.text[x:y])})
-            jobs = []  # (起, 止, 新的一段, 种类, 编号)
+            jobs = []
             for k in sorted(sec.units):
                 n = sec.els[k]
                 new = _swap(sec.text[n.start: n.end], [(x - n.start, y - n.start) for x, y in sec.text_ranges(n)], find_src, to_src)
@@ -610,21 +548,22 @@ def replace_all(cfg, find, to, langs=None, by="", dry=True):
                     if not plain(new):
                         skipped.append({"page": page, "lang": lang, "text": _short(sec.text[n.start: n.end])})
                         continue
-                    jobs.append((n.start, n.end, new, "text", k))
+                    jobs.append(Job(n.start, n.end, new, "text", k))
             for n in sec.notes()[:1]:
                 new = _swap(sec.text[n.start: n.end], [(x - n.start, y - n.start) for x, y in sec.text_ranges(n)], find_src, to_src)
                 if new != sec.text[n.start: n.end]:
-                    jobs.append((n.start, n.end, new, "notes", None))
+                    jobs.append(Job(n.start, n.end, new, "notes", None))
             if not jobs:
                 continue
             text = sec.text
-            for x, y, new, kind, k in sorted(jobs, reverse=True):
-                text = text[:x] + new + text[y:]
+            for j in sorted(jobs, reverse=True):
+                text = text[:j.start] + j.new + text[j.end:]
             after = Section(text)
-            for x, y, new, kind, k in jobs:
-                hits.append({"page": page, "lang": lang, "kind": kind, "old": _short(sec.text[x:y], 120), "new": _short(new, 120)})
-                entries.append(_entry(kind, f"全部替换：{find} → {to}", page, path, lang, sec.text[x:y], new,
-                                      after.at(k) if kind == "text" else None, by, batch, cfg))
+            for j in jobs:
+                old = sec.text[j.start:j.end]
+                hits.append({"page": page, "lang": lang, "kind": j.kind, "old": _short(old, 120), "new": _short(j.new, 120)})
+                entries.append(_entry(j.kind, f"全部替换：{find} → {to}", page, path, lang, old, j.new,
+                                      after.at(j.k) if j.kind == "text" else None, by, batch, cfg))
             out = out[:a] + text + out[b:]
         if out != src and not dry:
             _write(path, out)
@@ -636,18 +575,13 @@ def replace_all(cfg, find, to, langs=None, by="", dry=True):
 
 
 def _chain(node):
-    """这个元素和它上面的各层。"""
     while node is not None:
         yield node
         node = node.parent
 
 
-# ---------- 审稿标记指的是哪个元素 ----------
 
 def resolve_marks(cfg, state):
-    """审稿标记（review/comments.json 里的）现在各指着哪个元素：{标记编号: 元素编号}，指不上的是 None。
-    标记带着和改字同一组位置信息（at）。那段字改过、但标记引的那句话还在同样标签的唯一一个元素里，也算指得上。
-    没带位置信息的旧标记这里不管，页面按它原来记的路径找。"""
     out, cache = {}, {}
     for page, p in (state.get("pages") or {}).items():
         for m in p.get("marks") or []:

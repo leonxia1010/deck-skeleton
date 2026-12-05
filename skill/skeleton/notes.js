@@ -24,7 +24,7 @@
   // 放备注的地方：有备注就放备注，没有就写一句没写
   function fill(box, c) {
     var n = noteOf(c.name, c.lang);
-    if (D.noteFilter) n = D.noteFilter(n);  // 工作版里切换版本时，只留这一版的讲稿
+    if (D.noteFilter) n = D.noteFilter(n);
     box.innerHTML = n;
     if (!n) box.appendChild(el('p', 'nt-empty', t('这一页没写讲稿', 'No notes for this slide')));
     box.scrollTop = 0;
@@ -48,7 +48,7 @@
     peer = e.source;
     if (m.type === 'hello' || (m.type === 'ping' && fresh)) { send('go'); return; }  // 讲者视图刚打开，或主窗口刷新过：把自己这页告诉对方
     if (m.type !== 'go') return;
-    if (m.ver && D.setVersion) D.setVersion(m.ver);  // 两个窗口看同一种版本
+    if (m.ver && D.setVersion) D.setVersion(m.ver);
     remote = m.index + '/' + m.lang;
     if (here() !== remote) D.show(m.index, m.lang);
   });
@@ -81,7 +81,7 @@
     close.title = t('收起讲稿（N）', 'Close notes (N)');
     fill(body, c);
   }
-  function setOpen(on, keep) {  // keep：不记进浏览器。编辑视图的讲稿栏用，不改放映视图下次打开时备注框开不开
+  function setOpen(on, keep) {
     isOpen = on;
     panel.classList.toggle('open', on);
     document.body.classList.toggle('nt-open', on);
@@ -89,14 +89,13 @@
     if (on) { render(); document.dispatchEvent(new CustomEvent('deck:panel', { detail: 'nt' })); }
     D.fit();  // 页面缩到备注框上面（或旁边），不被盖住
   }
-  // 工作版里切到不带讲稿的版本时，备注框和按钮都收起来（versions.css），按键给一句提示
   function off() {
     if (!document.body.classList.contains('v-nonotes')) return false;
     D.toast(t('这个版本不带讲稿', 'This version has no speaker notes'), 2000);
     return true;
   }
   function toggle() { if (!off()) setOpen(!isOpen); }
-  D.setNotes = function (on) { if (on && off()) return; if (on !== isOpen) setOpen(on, true); };  // 给壳用
+  D.setNotes = function (on) { if (on && off()) return; if (on !== isOpen) setOpen(on, true); };
   document.addEventListener('deck:panel', function (e) { if (e.detail !== 'nt' && isOpen && small()) setOpen(false); });
   document.addEventListener('deck:show', function () { if (isOpen) render(); });
   close.onclick = toggle;
