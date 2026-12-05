@@ -565,8 +565,8 @@ def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
     pages_html = "\n".join([s for l in langs for s in by_lang[l]] + old + views)
     if final and re.search(r"\bdata-for\s*=", pages_html + config_json):
         sys.exit("这一版拼出来的网页里还留着版本标记（data-for），没出文件。常见原因：标记写在了注释掉的内容里，或写在骨架认不出的地方")
-    dev_style = ["review.css", "edit.css", "grid.css", "master.css", "versions.css"]
-    dev_script = ["edit.js", "review.js", "grid.js", "master.js", "versions.js"]
+    dev_style = ["review.css", "edit.css", "grid.css", "master.css", "versions.css", "shell.css"]
+    dev_script = ["shell.js", "edit.js", "review.js", "grid.js", "master.js", "versions.js"]
     out = skeleton_file("shell.html", final)
     for key, value in [
         ("{{LANG}}", langs[0]),

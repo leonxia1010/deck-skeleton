@@ -171,8 +171,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, b"not found", "text/plain")
 
     def do_POST(self):
-        """改源文件的三个接口：改一段字或讲稿、撤掉、全部替换。只许这台电脑。"""
-        action = {"/api/edit": self.post_edit, "/api/undo": self.post_undo, "/api/replace": self.post_replace}.get(self.path)
+        """改源文件的三个接口：保存（页面上攒的改字、改讲稿）、撤掉、全部替换。只许这台电脑。"""
+        action = {"/api/save": self.post_save, "/api/undo": self.post_undo, "/api/replace": self.post_replace}.get(self.path)
         if not action:
             self.reply(404, b"not found", "text/plain")
             return
@@ -200,16 +200,22 @@ class Handler(BaseHTTPRequestHandler):
         token = wrote([edit.page_file(page)]) if changed else None
         return {"token": token, "change": change, "name": page, "page": build.work_page(cfg, page)}
 
-    def post_edit(self, cfg, data):
-        by = str(data.get("by") or "")[:40]
-        path = edit.page_file(data["page"])
-        before = path.read_text(encoding="utf-8")
-        if data.get("notes"):
-            changed, change = edit.edit_notes(cfg, data["page"], data["lang"], data.get("text"), data.get("html") or "", by)
-        else:
-            changed, change = edit.edit_text(cfg, data["page"], data["lang"], data["at"], data.get("html") or "", by)
-        # warn：这次改动新带出来的写法毛病，只提示
-        return dict(self.one_page(cfg, data["page"], changed, change), warn=edit.new_warnings(path.name, before, path.read_text(encoding="utf-8")))
+    def post_save(self, cfg, data):
+        """页面上按了保存：攒的几处改动一次写进去。对不上的那几处不写，放在 failed 里带回去（带着文件里现在的样子）。
+        动到的每一页都按源文件现拼一份带回去，页面当场换上。"""
+        edits = data["edits"]
+        before = {}
+        for e in edits:
+            try:
+                path = edit.page_file(e["page"])
+            except edit.Conflict:
+                continue
+            before.setdefault(e["page"], (path, path.read_text(encoding="utf-8")))
+        out = edit.save_many(cfg, edits, str(data.get("by") or "")[:40])
+        # warn：这次保存新带出来的写法毛病，只提示
+        warn = [m for path, old in before.values() for m in edit.new_warnings(path.name, old, path.read_text(encoding="utf-8"))]
+        return {"token": wrote(out["files"]) if out["files"] else None, "saved": out["saved"], "failed": out["failed"], "warn": warn,
+                "pages": {name: build.work_page(cfg, name) for name in before}}
 
     def post_undo(self, cfg, data):
         if data.get("batch"):

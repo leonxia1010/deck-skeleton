@@ -436,6 +436,8 @@
     badge.classList.toggle('open', showingOld);
   }
 
+  D.compareOld = compare;  // 编辑视图里 Tab 是选下一段，对比从「审阅」页签点（shell.js）
+
   /* ---------- 按键：C 开关审稿栏，Tab 对比旧版。比放映脚本先拿到按键 ---------- */
   addEventListener('keydown', function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -477,7 +479,7 @@
     flush();  // review/done.json 里新标了已处理的，review.md 跟着更新
     // 稿子重拼后自动刷新。意见已经存在 review/ 里，页号在地址里，刷新后都还在。
     // 这几种重拼不用刷新，页面已经是新的：拖出血线、拖母版触发的；只拼进了这个窗口自己在页面上改的那几处的（见 edit.js）。
-    // 正在页面上改字时不打断，等这一处写完再刷新。字体重截过（打了稿子里原来没有的字），只把新字体换上
+    // 正在页面上改字、或有改了还没保存的，不打断：等保存或放弃以后再刷新。字体重截过（打了稿子里原来没有的字），只把新字体换上
     setInterval(function () {
       fetch('api/mtime').then(function (r) { return r.json(); }).then(function (j) {
         if (mtime === null) { mtime = j.mtime; fonts = j.fonts; return; }
@@ -488,7 +490,7 @@
         }
         if (j.error && j.error !== D.buildError) D.toast(t('写进去了，但重拼失败：', 'Saved, but the rebuild failed: ') + j.error, 8000);
         D.buildError = j.error;
-        if (needReload) { if (!(D.busy && D.busy())) (dirty ? flush() : Promise.resolve()).then(function () { location.reload(); }); return; }
+        if (needReload) { if (!(D.busy && D.busy()) && !(D.unsaved && D.unsaved())) (dirty ? flush() : Promise.resolve()).then(function () { location.reload(); }); return; }
         if (j.fonts !== fonts) {
           fonts = j.fonts;
           fetch('api/fonts').then(function (r) { return r.text(); }).then(function (css) {

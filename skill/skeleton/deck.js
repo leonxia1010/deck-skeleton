@@ -55,10 +55,12 @@
   function fit() {
     var de = document.documentElement, side = [0, 0];
     if (!document.body.classList.contains('bare')) D.insets.forEach(function (f) { var s = f(); side = [Math.max(side[0], s[0]), Math.max(side[1], s[1])]; });
-    var w = de.clientWidth - side[0], h = de.clientHeight - side[1], k = Math.min(w / 1920, h / 1080);
+    var box = D.viewport && D.viewport();  // 工作版的编辑视图（shell.js）说页面该放在哪个框里；别的时候占满窗口
+    if (!box) box = { x: 0, y: 0, w: de.clientWidth - side[0], h: de.clientHeight - side[1] };
+    var k = Math.min(box.w / 1920, box.h / 1080);
     stage.style.transform = 'scale(' + k + ')';
-    stage.style.left = ((w - 1920 * k) / 2) + 'px';
-    stage.style.top = ((h - 1080 * k) / 2) + 'px';
+    stage.style.left = (box.x + (box.w - 1920 * k) / 2) + 'px';
+    stage.style.top = (box.y + (box.h - 1080 * k) / 2) + 'px';
     if (ov.classList.contains('open')) sizeOv();
   }
 

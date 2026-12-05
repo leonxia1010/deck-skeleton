@@ -340,10 +340,8 @@ def _record(changes, entry, src, a, b, pos):
 
 # ---------- 改一段字 ----------
 
-def edit_text(cfg, page, lang, at, new_html, by=""):
-    """改一段字。返回 (文件变没变, 这一条改动)。内容没变时什么都不写；改回了原样，文件变了但那条改动没了。"""
-    path = page_file(page)
-    src = path.read_text(encoding="utf-8")
+def _text_plan(cfg, src, path, lang, at, new_html):
+    """对着 src 认出要改的那一段，算出换成什么。不写文件。内容没变就是 None。"""
     a, b = section_span(src, lang, cfg["langs"], path.name)
     sec = Section(src[a:b])
     k = locate(sec, at)
@@ -355,19 +353,42 @@ def edit_text(cfg, page, lang, at, new_html, by=""):
     if not plain(new_inner):
         raise Conflict("这一段不能留空")
     if _canon(new_inner) == _canon(old_inner):
-        return False, None
+        return None
     pos = a + node.start
-    old = src[pos: a + node.end]
-    new = src[pos: a + node.open_end] + new_inner + src[a + node.close_start: a + node.end]
-    out = src[:pos] + new + src[a + node.end:]
-    a2, b2 = section_span(out, lang, cfg["langs"], path.name)
-    after = Section(out[a2:b2])
-    at2 = after.at(next(n for n, x in enumerate(after.els) if x.start == node.start))
+    return {"lang": lang, "a": a, "b": b, "pos": pos, "end": a + node.end, "old": src[pos: a + node.end],
+            "new": src[pos: a + node.open_end] + new_inner + src[a + node.close_start: a + node.end]}
+
+
+def _write_texts(cfg, page, path, src, plans, by, changes):
+    """把几处改字一起换进 src（位置都是对着 src 认的），各记一条。返回 (新的全文, 留下来的改动，和 plans 一一对应)。"""
+    out = src
+    for p in sorted(plans, key=lambda p: -p["pos"]):
+        out = out[:p["pos"]] + p["new"] + out[p["end"]:]
+    secs, shift, entries = {}, 0, {}
+    for p in sorted(plans, key=lambda p: p["pos"]):
+        start = p["pos"] + shift  # 这一段在新全文里的位置：前面几处改长改短了多少，就挪多少
+        shift += len(p["new"]) - (p["end"] - p["pos"])
+        if p["lang"] not in secs:
+            a2, b2 = section_span(out, p["lang"], cfg["langs"], path.name)
+            secs[p["lang"]] = a2, Section(out[a2:b2])
+        a2, after = secs[p["lang"]]
+        at2 = after.at(next(n for n, x in enumerate(after.els) if x.start == start - a2))
+        entries[id(p)] = _record(changes, _entry("text", "改字", page, path, p["lang"], p["old"], p["new"], at2, by, None, cfg), src, p["a"], p["b"], p["pos"])
+    return out, [entries[id(p)] for p in plans]
+
+
+def edit_text(cfg, page, lang, at, new_html, by=""):
+    """改一段字。返回 (文件变没变, 这一条改动)。内容没变时什么都不写；改回了原样，文件变了但那条改动没了。"""
+    path = page_file(page)
+    src = path.read_text(encoding="utf-8")
+    plan = _text_plan(cfg, src, path, lang, at, new_html)
+    if not plan:
+        return False, None
     changes = _load()
-    entry = _record(changes, _entry("text", "改字", page, path, lang, old, new, at2, by, None, cfg), src, a, b, pos)
+    out, entries = _write_texts(cfg, page, path, src, [plan], by, changes)
     _write(path, out)
     _save(changes, cfg)
-    return True, entry
+    return True, entries[0]
 
 
 def new_warnings(file_name, before, after):
@@ -390,10 +411,8 @@ def _notes(src, a, b):
     return (line if not src[line: a + n.start].strip() else a + n.start), a + n.start, a + n.open_end, a + n.close_start, a + n.end
 
 
-def edit_notes(cfg, page, lang, text, new_html, by=""):
-    """改一页一种语言的讲稿。text 是页面上原来讲稿的字，用来查文件有没有变过。返回 (文件变没变, 这一条改动)。"""
-    path = page_file(page)
-    src = path.read_text(encoding="utf-8")
+def _notes_change(cfg, page, path, src, lang, text, new_html, by, changes):
+    """对着 src 改一种语言的讲稿，记一条。不写文件。返回 (新的全文, 这一条改动)；内容没变时全文原样、改动是 None。"""
     a, b = section_span(src, lang, cfg["langs"], path.name)
     span = _notes(src, a, b)
     old_inner = src[span[2]: span[3]] if span else ""
@@ -402,7 +421,7 @@ def edit_notes(cfg, page, lang, text, new_html, by=""):
     indent = src[span[0]: span[1]] if span and not src[span[0]: span[1]].strip() else "  "
     body = clean_notes(new_html, old_inner, indent + "  ", build.theme_colors())
     if _canon(body, True) == _canon(old_inner, True):
-        return False, None
+        return src, None
     new_inner = "\n" + body + "\n" + indent
     close = src.rindex("</section>", a, b)
     if span and body:  # 改：换 aside 里面的内容
@@ -414,12 +433,75 @@ def edit_notes(cfg, page, lang, text, new_html, by=""):
     else:  # 新建：放在 </section> 前面
         pos, end = close, b
         new = ("" if src[:close].endswith("\n") else "\n") + '  <aside class="notes">' + new_inner + "</aside>\n" + src[close:b]
-    old = src[pos:end]
+    entry = _record(changes, _entry("notes", "改讲稿", page, path, lang, src[pos:end], new, None, by, None, cfg), src, a, b, pos)
+    return src[:pos] + new + src[end:], entry
+
+
+def edit_notes(cfg, page, lang, text, new_html, by=""):
+    """改一页一种语言的讲稿。text 是页面上原来讲稿的字，用来查文件有没有变过。返回 (文件变没变, 这一条改动)。"""
+    path = page_file(page)
+    src = path.read_text(encoding="utf-8")
     changes = _load()
-    entry = _record(changes, _entry("notes", "改讲稿", page, path, lang, old, new, None, by, None, cfg), src, a, b, pos)
-    _write(path, src[:pos] + new + src[end:])
+    out, entry = _notes_change(cfg, page, path, src, lang, text, new_html, by, changes)
+    if out == src:
+        return False, None
+    _write(path, out)
     _save(changes, cfg)
     return True, entry
+
+
+# ---------- 保存：页面上攒的几处改动一次写进去 ----------
+
+def save_many(cfg, edits, by=""):
+    """edits 的每一项是 {page, lang, at, html}（一段字）或 {page, lang, notes: True, text, html}（讲稿）。
+    一页的文件只读一次、写一次；认位置都对着保存前的文件。认不上的那几处不写，别的照写。
+    返回 {files: 写了的文件, saved: 写进去或本来就一样的是第几项, failed: [{i, error, current}]}。"""
+    by_page, files, saved, failed = {}, [], [], []
+    for i, e in enumerate(edits):
+        by_page.setdefault(e["page"], []).append((i, e))
+    changes = _load()
+
+    def miss(i, x):
+        failed.append({"i": i, "error": str(x), "current": x.current})
+
+    for page, items in by_page.items():
+        try:
+            path = page_file(page)
+        except Conflict as x:
+            for i, _ in items:
+                miss(i, x)
+            continue
+        src = path.read_text(encoding="utf-8")
+        plans = []
+        for i, e in items:
+            if e.get("notes"):
+                continue
+            try:
+                plan = _text_plan(cfg, src, path, e["lang"], e["at"], e.get("html") or "")
+                if plan and any(plan["pos"] < p["end"] and p["pos"] < plan["end"] for p in plans):
+                    raise Conflict("同一段字交了两次，只写了前一次")
+            except Conflict as x:
+                miss(i, x)
+                continue
+            saved.append(i)
+            if plan:
+                plans.append(plan)
+        out, _ = _write_texts(cfg, page, path, src, plans, by, changes)
+        for i, e in items:  # 讲稿在字都换完以后再改：清空讲稿时动到的那一段一直到 </section>，会和后面的字叠上
+            if not e.get("notes"):
+                continue
+            try:
+                out, _ = _notes_change(cfg, page, path, out, e["lang"], e.get("text"), e.get("html") or "", by, changes)
+            except Conflict as x:
+                miss(i, x)
+                continue
+            saved.append(i)
+        if out != src:
+            _write(path, out)
+            files.append(path)
+    if files:
+        _save(changes, cfg)
+    return {"files": files, "saved": sorted(saved), "failed": failed}
 
 
 # ---------- 撤掉 ----------
