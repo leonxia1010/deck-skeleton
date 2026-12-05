@@ -62,7 +62,7 @@
   }
   function relayout() { setTimeout(function () { D.fit(); refresh(); }, 60); }  // 栏开了关了：页面重新摆，按钮上的勾跟着变
   function toggleRight(k) { if (has('rv-open')) { $('rvb').click(); relayout(); } else openRight(k); }
-  function toggleNotes() { if ($('ntb')) $('ntb').click(); relayout(); }
+  function toggleNotes() { if (D.setNotes) D.setNotes(!has('nt-open')); relayout(); }
   function toggleGuides() { document.body.classList.toggle('guides'); }
   function mark(tag) {
     return function () {
@@ -389,6 +389,7 @@
     if (k.length === 1) {
       if (sel && sel.hasAttribute('data-t')) { stop(e, true); editAll(sel); }  // 选中一段字时打字：进去改，换掉原来的字
       else if (!sel && (k === '?' || k === '？')) { stop(e); help(); }
+      else if (!sel && low === 'n') { stop(e); if (has('v-nonotes')) $('ntb').click(); else toggleNotes(); }  // 讲稿栏：不记进浏览器；不带讲稿的版本照旧给一句提示
       else if (!sel && PASS[low]) setTimeout(function () { D.fit(); refresh(); }, 80);  // 没选中时这几个键照旧，交给原来管它的脚本
       else stop(e);  // 别的单字母键（全屏、母版、讲者视图、数字跳页）在编辑视图里不用：误按的代价大，命令在页签上
     }
@@ -396,13 +397,21 @@
   document.addEventListener('selectionchange', refresh);
 
   /* ---------- 两个视图 ---------- */
+  // 编辑视图的讲稿栏、右栏借的是放映视图的备注框和审稿栏。进放映时收起来（照 PowerPoint：放映只有页面，讲稿不投到大屏），回来时照原样打开
+  var editPanes = { nt: true, rv: false };
   function setView(v) {
+    if (v === 'show' && view === 'edit') {
+      editPanes = { nt: has('nt-open'), rv: has('rv-open') };
+      if (D.setNotes) D.setNotes(false);
+      if (editPanes.rv) $('rvb').click();
+    }
     view = v;
     document.body.classList.toggle('sh', v === 'edit');
     if (v === 'edit') {
       cameFromEdit = false;
       D.ed.mode(true);
-      if ($('ntb') && !has('nt-open') && !has('v-nonotes')) $('ntb').click();
+      if (D.setNotes && !has('v-nonotes')) D.setNotes(editPanes.nt);
+      if (editPanes.rv && !has('rv-open') && $('rvb')) $('rvb').click();
       buildThumbs();
       drawRibbon();
     } else {
