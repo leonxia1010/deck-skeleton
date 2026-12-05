@@ -6,15 +6,16 @@
   python3 -I skeleton/serve.py --port 9000  换端口
 
 存下来的文件：
-  review/comments.json   全部意见的原始数据，由审稿的页面写，别手改
-  review/review.md       整理好的文字版，给人和 AI 读。只列还没处理的，每条标记后面有编号
+  review/comments.json   全部批注的原始数据，由页面写，别手改
+  review/review.md       整理好的文字版，给人和 AI 读。只列还等着回的，每条带编号
   review/changes.json    在页面上直接改过的地方（改字、改讲稿、全部替换），一处一条，能撤掉。别手改
   review/changes.md      上面那份的文字版，给人和 AI 读
 在页面上拖出血线、在母版视图里拖元素时，位置写进 deck.json 的 grid 和 master，并自动重拼。
 在页面上改字、改讲稿时，直接写进 pages/ 里的源文件（见 edit.py），这一页当场换成新的，整份工作版在后台重拼。
 改源文件只许这台电脑：用 --lan 打开时，别的设备能看、能提意见，不能改。
-改稿的人自己写的一个文件：
-  review/done.json       处理完的编号，如 ["mabc123", "e19a2b3c"]。m 开头是审稿标记，e 开头是页面上的改动（另一种语言同步好了）
+改稿的人（AI 或同事）自己写的两个文件，页面只读不改：
+  review/replies.json    对批注的回复，如 {"mabc123": [{"by": "AI", "ts": "2026-01-01T09:00:00Z", "text": "标题缩成一行了"}]}
+  review/done.json       处理完的编号，如 ["e19a2b3c"]。e 开头是页面上的改动（另一种语言同步好了）；旧稿子里 m 开头的是处理完的批注
 它只发 index.html，不发稿子目录里的别的文件。
 """
 import argparse
@@ -138,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
                 return json.loads(f.read_text(encoding="utf-8")) if f.exists() else empty
 
             state = read("comments.json", {})
-            self.json(200, {"state": state, "done": read("done.json", []), "where": edit.resolve_marks(cfg_now(), state)})
+            self.json(200, {"state": state, "done": read("done.json", []), "replies": read("replies.json", {}), "where": edit.resolve_marks(cfg_now(), state)})
         elif path == "/api/mtime":
             with BUILD:
                 m = index_mtime()

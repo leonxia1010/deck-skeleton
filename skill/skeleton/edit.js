@@ -522,8 +522,6 @@
     return form;
   }
   D.history = history;
-  D.edit = function (node) { var u = unitOf(node); if (u && !why()) { start(u); return true; } return false; };
-  D.editable = function (node) { return !why() && !!unitOf(node); };
   D.unsaved = function () { return dirty().length; };
   D.ed = { start: start, commit: commit, mode: setMode, cur: function () { return cur; }, save: save, discard: discard,
     undo: function () { return go(past, future, 'before'); }, redo: function () { return go(future, past, 'after'); },

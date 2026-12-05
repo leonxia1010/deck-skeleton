@@ -34,4 +34,3 @@ body.bare #ed-bar,body.bare #ed-box,body.bare #ed-warn{display:none}
 #rv .ed-batch{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#aaa;margin-top:4px}
 #rv .rv-mark .rv-btn{flex:none;padding:1px 9px;font-size:12px}
 #rv .rv-mark.lost{border:1px dashed #d98a00}
-#rv-pop .rv-edit{background:#f2f2f2;color:#111;font-weight:600}

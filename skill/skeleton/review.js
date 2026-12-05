@@ -1,41 +1,59 @@
-/* deck-skeleton 审稿栏。只在工作版里有，交付版（--final）不带。稿子里不要改这个文件。
-   意见按页面名字存，不按页号存：调顺序、插页、删页都不会错位。
-   用 skeleton/serve.py 打开时，意见存进稿子的 review/ 目录，稿子重拼后页面自动刷新；
-   直接双击 index.html 打开时，意见存在这台电脑的浏览器里，用「复制全部」带走。 */
+/* deck-skeleton 批注。只在工作版里有，交付版（--final）不带。稿子里不要改这个文件。
+   批注按页面名字存，不按页号存：调顺序、插页、删页都不会错位。
+   用 skeleton/serve.py 打开时，批注存进稿子的 review/ 目录，稿子重拼后页面自动刷新；
+   直接双击 index.html 打开时，批注存在这台电脑的浏览器里，用「复制全部」带走。
+   一条批注是一串对话：挂在一个元素、一块区域、一整页或整份稿子上。页面只写 review/comments.json；
+   AI 和同事的回复写在 review/replies.json，页面只读它，两边不会互相盖掉。 */
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage'), bar = document.getElementById('bar');
   // 直接双击打开的本地网页共用同一个浏览器存储，键里带上文件路径，两份稿子不会撞
   var KEY = 'deck-review:' + location.pathname;
-  var TAGS = [['fix', '要改', 'Change'], ['keep', '保留', 'Keep'], ['ask', '有疑问', 'Question'], ['risk', '有风险', 'Risk']];
-  var STATUS = [['ok', '过', 'OK'], ['revise', '要改', 'Revise'], ['drop', '删', 'Drop']];
-  var state = { deck: '', pages: {}, choices: {} }, doneIds = [], dirty = false;
-  var served = false, isOpen = false, picking = false, hover = null, showingOld = false, pending = null, mtime = null;
+  var state = { v: 2, deck: '', pages: {}, all: [], choices: {} }, doneIds = [], replies = {}, dirty = false;
+  var served = false, isOpen = false, mode = false, hover = null, showingOld = false, mtime = null;
   var serverTarget = {}, legacyLost = {}, tab = 'rv', needReload = false, fonts = null;
+  var scope = 'page', showResolved = false, openId = null, draft = null, seq = 0, drag = null, lastBox = '';
 
   function zh() { return /^zh/.test(document.documentElement.lang); }
   function t(a, b) { return zh() ? a : b; }
-  function nameOf(list, key, forceZh) {
-    for (var k = 0; k < list.length; k++) if (list[k][0] === key) return forceZh || zh() ? list[k][1] : list[k][2];
-    return key;
-  }
   function el(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
     if (text != null) e.textContent = text;
     return e;
   }
-  // 哪些标记已经处理完，记在 review/done.json 里，由改稿的人（或 AI）写；这个页面只读它，不会把它盖掉
-  function isDone(m) { return doneIds.indexOf(m.id) >= 0; }
-  function page(name, create) {
+  function me() { try { return (localStorage.getItem('deck-editor-name') || '').trim(); } catch (e) { return ''; } }
+  function newId() { return 'm' + Date.now().toString(36) + (seq++ ? seq.toString(36) : ''); }
+  function marksOf(name, create) {
     var p = state.pages[name];
-    if (!p && create) p = state.pages[name] = { status: '', note: '', marks: [] };
-    return p || { status: '', note: '', marks: [] };
+    if (!p && create) p = state.pages[name] = { marks: [] };
+    return p ? p.marks : [];
   }
+  function each(fn) {
+    state.all.forEach(function (th) { fn(th, ''); });
+    Object.keys(state.pages).forEach(function (n) { state.pages[n].marks.forEach(function (th) { fn(th, n); }); });
+  }
+  function byId(id) {
+    var hit = null;
+    each(function (th, n) { if (th.id === id) hit = { th: th, page: n }; });
+    return hit;
+  }
+  // 一串对话里的话：页面上写的，加上 review/replies.json 里别人回的，按时间排
+  function msgs(th) {
+    var own = th.msgs.map(function (m) { return { by: m.by, ts: m.ts, text: m.text, mine: true }; });
+    var theirs = (replies[th.id] || []).map(function (r) { return { by: r.by || 'AI', ts: r.ts || '', text: String(r.text || ''), mine: false }; });
+    return own.concat(theirs).sort(function (a, b) { return (a.ts || '9') < (b.ts || '9') ? -1 : (a.ts || '9') > (b.ts || '9') ? 1 : 0; });
+  }
+  // 解决了没有：页面上点过「解决」的；旧稿子里 review/done.json 标过处理完、后来没再重新打开的
+  function closed(th) { return th.resolved === true || (th.resolved == null && doneIds.indexOf(th.id) >= 0); }
+  function waiting(th) { var all = msgs(th); return !closed(th) && all.length && all[all.length - 1].mine; }
+  function count(name) { return marksOf(name).filter(function (th) { return !closed(th); }).length; }
+  D.commentCount = count;
+  function changed() { document.dispatchEvent(new CustomEvent('deck:comments')); }
 
   /* ---------- 存和取 ---------- */
   var saveTimer;
-  function save() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 300); }
+  function save() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 300); changed(); }
   function flush() {
     clearTimeout(saveTimer);
     dirty = false;
@@ -47,47 +65,74 @@
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
     return Promise.resolve();
   }
+  // 旧稿子的意见文件：每条旧标记变成一串对话的第一句，「要改」「删」和这一页的意见变成挂在整页上的一条，整体意见变成对整份稿子的一条
+  var OLD_TAG = { fix: '要改', keep: '保留', ask: '有疑问', risk: '有风险' };
   function adopt(s) {
     s = s || {};
-    state = { deck: s.deck || '', pages: s.pages || {}, choices: s.choices || {} };
+    if (s.v === 2) { state = { v: 2, deck: '', pages: s.pages || {}, all: s.all || [], choices: s.choices || {} }; return false; }
+    var out = { v: 2, deck: '', pages: {}, all: [], choices: s.choices || {} }, lang = D.langs[0], any = false;
+    function first(text, ts) { return [{ by: '', ts: ts || new Date().toISOString(), text: text }]; }
+    if ((s.deck || '').trim()) { out.all.push({ id: newId(), kind: 'deck', lang: lang, quote: '', msgs: first(s.deck.trim()) }); any = true; }
+    Object.keys(s.pages || {}).forEach(function (name) {
+      var p = s.pages[name], marks = [], verdict = p.status === 'revise' ? '要改' : p.status === 'drop' ? '删掉这一页' : '';
+      var whole = [verdict, (p.note || '').trim()].filter(Boolean).join('：');
+      if (whole) marks.push({ id: newId(), kind: 'page', lang: lang, quote: '', msgs: first(whole) });
+      (p.marks || []).forEach(function (m) {
+        var th = { id: m.id, kind: 'el', lang: m.lang, quote: m.quote || '', msgs: first([OLD_TAG[m.tag], (m.note || '').trim()].filter(Boolean).join('：') || '（没写）', m.ts) };
+        if (m.at) th.at = m.at; else if (m.selector) th.selector = m.selector; else th.kind = 'page';
+        marks.push(th);
+      });
+      if (marks.length) { out.pages[name] = { marks: marks }; any = true; }
+    });
+    state = out;
+    return any;
   }
   function load(done) {
     fetch('api/review').then(function (r) { if (!r.ok) throw 0; return r.json(); })
-      .then(function (s) { served = true; adopt(s.state); doneIds = s.done || []; serverTarget = s.where || {}; done(); })
+      .then(function (s) { served = true; var moved = adopt(s.state); doneIds = s.done || []; replies = s.replies || {}; serverTarget = s.where || {}; if (moved) dirty = true; done(); })
       .catch(function () {
-        try { adopt(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+        try { if (adopt(JSON.parse(localStorage.getItem(KEY) || '{}'))) flush(); } catch (e) {}
         done();
       });
   }
 
-  /* ---------- 意见整理成一段文字（给 AI 和人读，固定用中文） ---------- */
+  /* ---------- 批注整理成一段文字（给 AI 和人读，固定用中文）。只列还等着回的 ---------- */
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function stamp(ts) { var d = new Date(ts); return isNaN(d) ? '' : two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()); }
+  function partial(th) { return th.kind === 'el' && !!th.quote && !!th.at && squash(th.quote.replace(/…$/, '')) !== squash(th.at.text) && th.quote !== snippet2(th.at.text); }
+  function snippet2(text) { var x = squash(text); return x.length > 40 ? x.slice(0, 40) + '…' : x; }
+  function spotMd(th) {
+    if (th.kind === 'area') return '一块区域（左 ' + th.area.x + '，上 ' + th.area.y + '，宽 ' + th.area.w + '，高 ' + th.area.h + '，页面 ' + th.area.W + '×' + th.area.H + '）';
+    if (th.kind !== 'el') return '整页';
+    return th.at ? (th.chart ? '图表 ' : '') + '<' + th.at.tag + '>' + (th.at.text.trim() ? '「' + short(th.at.text) + '」' : '') + (lost(th) ? '（现在的稿子里找不到这个位置了）' : '') : th.selector || '整页';
+  }
+  function threadMd(th, withSpot) {
+    var out = ['- 编号 ' + th.id + (withSpot ? '｜' + (D.langs.length > 1 ? th.lang + '，' : '') + '位置：' + spotMd(th) + (partial(th) ? '｜选中的字「' + th.quote + '」' : '') : '')];
+    msgs(th).forEach(function (m) { out.push('  - ' + (m.by || '没署名') + (stamp(m.ts) ? '（' + stamp(m.ts) + '）' : '') + '：' + m.text.replace(/\s*\n\s*/g, ' ')); });
+    return out;
+  }
   function pageMd(name, title) {
-    var p = page(name), pick = state.choices[name];
-    var open = p.marks.filter(function (m) { return !isDone(m); });
-    if (!p.status && !p.note.trim() && !open.length && !pick) return [];
-    var out = [title + (p.status ? '｜' + nameOf(STATUS, p.status, true) : ''), ''];
-    if (p.note.trim()) out.push('本页意见：' + p.note.trim(), '');
+    var open = marksOf(name).filter(waiting), pick = state.choices[name];
+    if (!open.length && !pick) return [];
+    var out = [title, ''];
     if (pick) out.push('这一页用：' + (pick === 'old' ? '旧版（' + D.compare + '）' : '新版'), '');
-    open.forEach(function (m) {
-      var spot = m.at ? '<' + m.at.tag + '>' + (m.at.text.trim() ? '「' + short(m.at.text) + '」' : '') + (lost(m) ? '（现在的稿子里找不到这个位置了）' : '') : m.selector || '整页';
-      out.push('- [' + nameOf(TAGS, m.tag, true) + '] ' + (m.kind === 'text' ? '文字' : '元素') + '「' + m.quote + '」' + (m.note.trim() ? ' → ' + m.note.trim() : '') +
-        '（' + (D.langs.length > 1 ? m.lang + '，' : '') + '位置：' + spot + '，编号 ' + m.id + '）');
-    });
+    open.forEach(function (th) { out = out.concat(threadMd(th, true)); });
     if (open.length) out.push('');
     return out;
   }
   function toMd() {
-    var out = [];
-    if (state.deck.trim()) out.push('## 整体', '', state.deck.trim(), '');
+    var out = [], deck = state.all.filter(waiting);
+    if (deck.length) { out.push('## 整份稿子', ''); deck.forEach(function (th) { out = out.concat(threadMd(th, false)); }); out.push(''); }
     D.pages.forEach(function (name, k) { out = out.concat(pageMd(name, '## 第 ' + (k + 1) + ' 页 ' + name)); });
     Object.keys(state.pages).forEach(function (name) {
       if (D.pages.indexOf(name) < 0) out = out.concat(pageMd(name, '## 现在稿子里没有的页面 ' + name));
     });
-    return '# 审稿意见：' + D.titles[D.langs[0]] + '\n\n' + (out.length ? out.join('\n') : '（还没有意见）\n');
+    return '# 批注：' + D.titles[D.langs[0]] + '\n\n' + (out.length ? out.join('\n') : '（没有等着回的批注）\n') +
+      '\n回复不要改这个文件，也不要改 comments.json。写进 review/replies.json，一个编号下一串回复：\n{"编号": [{"by": "AI", "ts": "2026-01-01T09:00:00Z", "text": "怎么改的，一两句"}]}\n';
   }
   function copyAll() {
     var md = toMd();
-    function ok() { D.toast(t('已复制全部意见', 'All comments copied'), 2000); }
+    function ok() { D.toast(t('已复制全部批注', 'All comments copied'), 2000); }
     function fallback() {
       var ta = el('textarea');
       ta.value = md;
@@ -133,7 +178,7 @@
   function upgrade(m, root) {
     if (m.at || !m.selector || !D.at) return;
     var n = bySelector(m, root), quote = squash(m.quote.replace(/…$/, ''));
-    if (!n || !n.hasAttribute('data-e') || (m.kind === 'text' ? squash(n.textContent).indexOf(quote) < 0 : snippet(n) !== m.quote)) { legacyLost[m.id] = true; return; }
+    if (!n || !n.hasAttribute('data-e') || squash(n.textContent).indexOf(quote) < 0 && snippet(n) !== m.quote) { legacyLost[m.id] = true; return; }
     m.at = D.at(n);
     delete m.selector;
     if (served) serverTarget[m.id] = m.at.e;
@@ -142,7 +187,7 @@
   function refreshWhere() {
     if (!served) return;
     (dirty ? flush() : Promise.resolve()).then(function () { return fetch('api/review'); }).then(function (r) { return r.json(); })
-      .then(function (s) { serverTarget = s.where || {}; doneIds = s.done || []; if (isOpen) render(); else decorate(); }).catch(function () {});
+      .then(function (s) { serverTarget = s.where || {}; doneIds = s.done || []; replies = s.replies || {}; redraw(); changed(); }).catch(function () {});
   }
   document.addEventListener('deck:swap', refreshWhere);
   function snippet(node) {
@@ -151,57 +196,223 @@
     return '<' + node.tagName.toLowerCase() + (node.className && typeof node.className === 'string' ? '.' + node.className.trim().split(/\s+/).join('.') : '') + '>';
   }
 
-  /* ---------- 审稿栏 ---------- */
-  var panel = el('div'), pop = el('div'), badge = el('div');
-  panel.id = 'rv';
-  pop.id = 'rv-pop';
-  badge.id = 'rv-badge';
-  document.body.appendChild(panel);
-  document.body.appendChild(pop);
-  document.body.appendChild(badge);
-  TAGS.forEach(function (tag) {
-    var b = el('button', 'rv-tag');
-    b.setAttribute('data-tag', tag[0]);
-    b.onmousedown = function (e) { e.preventDefault(); };  // 不让选中的文字丢掉
-    b.onclick = function () {
-      if (pending) addMark(pending.kind, tag[0], pending.quote, pending.node);
-      closePop();
-    };
-    pop.appendChild(b);
-  });
-  var direct = el('button', 'rv-edit');
-  direct.onmousedown = function (e) { e.preventDefault(); };
-  direct.onclick = function () {
-    var node = pending && pending.node;
-    closePop();
-    if (node) D.edit(node);
-  };
-  pop.appendChild(direct);
-  function closePop() {
-    pending = null;
-    pop.classList.remove('open');
-    getSelection().removeAllRanges();
+  /* ---------- 挂在哪 ---------- */
+  var KIND = { h1: ['标题', 'Title'], h2: ['标题', 'Title'], h3: ['小标题', 'Heading'], li: ['列表里的一条', 'List item'], td: ['表格里的一格', 'Table cell'], th: ['表头的一格', 'Header cell'],
+    p: ['一段字', 'Paragraph'], img: ['图片', 'Image'], table: ['表格', 'Table'], svg: ['图', 'Graphic'] };
+  function whereOf(th, name) {
+    var pg = name ? t('第 ' + (D.pages.indexOf(name) + 1 || '?') + ' 页', 'Slide ' + (D.pages.indexOf(name) + 1 || '?')) : t('整份稿子', 'Whole deck');
+    if (!name) return pg;
+    var tag = th.at ? th.at.tag : th.selector ? (/([a-z0-9]+):nth-of-type\(\d+\)$/.exec(th.selector) || [])[1] : '';
+    var what = th.kind === 'area' ? t('一块区域', 'An area') : th.kind !== 'el' ? t('整页', 'Whole slide') : th.chart ? t('图表', 'Chart') : KIND[tag] ? t(KIND[tag][0], KIND[tag][1]) : t('一个块', 'A block');
+    return pg + '　' + what + (th.kind === 'el' && th.quote ? '「' + short(th.quote).slice(0, 16) + '」' : '') + (D.langs.length > 1 && th.lang !== D.current().lang ? ' [' + th.lang + ']' : '');
   }
-  function openPop(box) {
-    direct.style.display = D.editable && D.editable(pending.node) ? '' : 'none';
-    pop.classList.add('open');
-    pop.style.left = Math.max(8, Math.min(box.left, innerWidth - pop.offsetWidth - 8)) + 'px';
-    pop.style.top = Math.min(box.bottom + 8, innerHeight - 48) + 'px';
+  function ago(ts) {
+    var d = (Date.now() - new Date(ts).getTime()) / 60000;
+    if (!ts || isNaN(d)) return '';
+    if (d < 1) return t('刚刚', 'just now');
+    if (d < 60) return Math.floor(d) + t(' 分钟前', ' min ago');
+    if (d < 1440) return Math.floor(d / 60) + t(' 小时前', ' h ago');
+    if (d < 43200) return Math.floor(d / 1440) + t(' 天前', ' d ago');
+    return ts.slice(0, 10);
+  }
+  // 一条批注要挂的地方：有编号的元素记「哪种标签、原文、前后文」，没编号的记路径，点在空白处就是整页
+  function anchorOf(node, c) {
+    var numbered = node && node !== c.el && D.at && node.closest('[data-e]');
+    if (numbered && c.el.contains(numbered)) return { kind: 'el', at: D.at(numbered), node: numbered, chart: numbered.hasAttribute('data-chart') || !!(node.closest('[data-chart]') && c.el.contains(node.closest('[data-chart]'))) };
+    if (!node || node === c.el || !c.el.contains(node)) return { kind: 'page' };
+    return { kind: 'el', selector: pathOf(node, c.el), node: node };
+  }
+
+  /* ---------- 右栏、图钉、对话卡片 ---------- */
+  var panel = el('div'), pins = el('div'), card = el('div'), areaBox = el('div'), badge = el('div');
+  panel.id = 'rv';
+  pins.id = 'rv-pins';
+  card.id = 'rv-card';
+  areaBox.id = 'rv-area';
+  badge.id = 'rv-badge';
+  [panel, areaBox, pins, card, badge].forEach(function (n) { document.body.appendChild(n); });
+
+  function slideBox() { var c = D.current(), r = c.el.getBoundingClientRect(); return { r: r, k: r.width / c.el.offsetWidth || 1 }; }
+  function pointOf(th, c, b, corner) {
+    if (th.kind === 'area') return { x: b.r.left + (th.area.x + th.area.w) * b.k, y: b.r.top + th.area.y * b.k };
+    var n = th.kind === 'el' && find(th, c.el), a = n && n !== c.el ? n.getBoundingClientRect() : null;
+    if (a) return th.pin ? { x: a.left + th.pin.x * a.width, y: a.top + th.pin.y * a.height } : { x: a.right, y: a.top };
+    if (th.kind === 'page' && th.pin) return { x: b.r.left + th.pin.x * b.k, y: b.r.top + th.pin.y * b.k };
+    return { x: b.r.right - 22 - 30 * corner.n++, y: b.r.top + 22 };
+  }
+  function pinsOn() { return document.body.classList.contains('sh') || isOpen || mode; }
+  function here() { var c = D.current(); return marksOf(c.name).filter(function (th) { return th.lang === c.lang; }); }
+  function drawPins() {
+    pins.innerHTML = '';
+    areaBox.style.display = 'none';
+    [].forEach.call(stage.querySelectorAll('.rv-hot'), function (n) { n.classList.remove('rv-hot'); });
+    if (!pinsOn() || showingOld) return;
+    var c = D.current(), b = slideBox(), corner = { n: 0 };
+    here().forEach(function (th) {
+      if (closed(th) && !showResolved && th.id !== openId) return;
+      var at = pointOf(th, c, b, corner), all = msgs(th), who = (all[0] && all[0].by || '').trim();
+      var pin = el('button', 'rv-pin' + (closed(th) ? ' done' : '') + (th.id === openId ? ' on' : '') + (all.length && !all[all.length - 1].mine && !closed(th) ? ' new' : ''), closed(th) ? '✓' : who ? who.slice(0, 1).toUpperCase() : '…');
+      pin.style.left = at.x + 'px';
+      pin.style.top = at.y + 'px';
+      pin.title = (all[0] ? all[0].text : '').slice(0, 60);
+      pin.onclick = function (e) { e.stopPropagation(); if (openId === th.id) closeCard(); else openCard(th.id); };
+      pin.onmouseenter = function () { glow(th, true); };
+      pin.onmouseleave = function () { if (openId !== th.id) glow(th, false); };
+      pins.appendChild(pin);
+      if (th.id === openId) glow(th, true);
+    });
+    if (draft && draft.area) showArea(draft.area, b);
+  }
+  function showArea(a, b) {
+    areaBox.style.cssText = 'display:block;left:' + (b.r.left + a.x * b.k) + 'px;top:' + (b.r.top + a.y * b.k) + 'px;width:' + a.w * b.k + 'px;height:' + a.h * b.k + 'px';
+  }
+  function glow(th, on) {
+    var c = D.current();
+    if (th.lang !== c.lang || marksOf(c.name).indexOf(th) < 0) return;
+    if (th.kind === 'area') { if (on) showArea(th.area, slideBox()); else areaBox.style.display = 'none'; return; }
+    var n = th.kind === 'el' && find(th, c.el);
+    if (n && n !== c.el) n.classList.toggle('rv-hot', on);
+  }
+
+  function closeCard() {
+    if (!openId && !draft) return false;
+    openId = null;
+    draft = null;
+    card.classList.remove('open');
+    redraw();
+    return true;
+  }
+  function openCard(id) {
+    var hit = byId(id);
+    if (!hit) return;
+    draft = null;
+    openId = id;
+    if (hit.page) {
+      var list = D.list(hit.th.lang), c = D.current();
+      if (c.name !== hit.page || c.lang !== hit.th.lang) for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-page') === hit.page) D.show(k, hit.th.lang);
+    }
+    openId = id;
+    redraw();
+    var box = card.querySelector('textarea');
+    if (box) box.focus();
+  }
+  function start(a, quote, pt) {
+    var c = D.current();
+    openId = null;
+    draft = { kind: a.kind, page: c.name, lang: c.lang, at: a.at, selector: a.selector, area: a.area, pin: a.pin, chart: a.chart, quote: a.chart ? '' : quote || '', pt: pt };
+    if (a.node && !pt) { var r = a.node.getBoundingClientRect(); draft.pt = { x: r.right, y: r.top }; }
+    if (tab !== 'rv') tab = 'rv';
+    if (!isOpen) toggle(); else redraw();
+    var box = card.querySelector('textarea');
+    if (box) box.focus();
+  }
+  function post(text) {
+    text = text.trim();
+    if (!text) return;
+    var m = { by: me(), ts: new Date().toISOString(), text: text };
+    if (draft) {
+      var th = { id: newId(), kind: draft.kind, lang: draft.lang, quote: draft.quote, msgs: [m] };
+      ['at', 'selector', 'area', 'pin', 'chart'].forEach(function (k) { if (draft[k]) th[k] = draft[k]; });
+      if (th.kind === 'deck') state.all.push(th); else marksOf(draft.page, true).push(th);
+      if (th.at && served) serverTarget[th.id] = th.at.e;
+      draft = null;
+      openId = th.id;
+    } else {
+      var hit = byId(openId);
+      if (!hit) return;
+      hit.th.msgs.push(m);
+      if (closed(hit.th)) hit.th.resolved = false;
+    }
+    save();
+    redraw();
+    var box = card.querySelector('textarea');
+    if (box) box.focus();
+  }
+  function field(placeholder, send) {
+    var ta = el('textarea');
+    ta.placeholder = placeholder;
+    ta.rows = 1;
+    ta.oninput = function () { ta.style.height = 'auto'; ta.style.overflowY = ta.scrollHeight > 158 ? 'auto' : 'hidden'; ta.style.height = Math.min(ta.scrollHeight + 2, 160) + 'px'; };
+    ta.onkeydown = function (e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); send(ta.value); }
+    };
+    return ta;
+  }
+  function drawCard() {
+    var hit = openId && byId(openId), th = hit && hit.th;
+    card.innerHTML = '';
+    if (!th && !draft) { card.classList.remove('open'); openId = null; return; }
+    var head = el('div', 'rv-chead'), x = el('button', 'rv-x', '×');
+    head.appendChild(el('span', '', th ? whereOf(th, hit.page) : whereOf(draft, draft.kind === 'deck' ? '' : draft.page)));
+    x.title = t('关掉（Esc）', 'Close (Esc)');
+    x.onclick = closeCard;
+    if (th) {
+      var more = el('button', 'rv-x', '⋯'), menu = el('div', 'rv-menu'), sure = false;
+      var flip = el('button', '', closed(th) ? t('重新打开', 'Reopen') : t('解决', 'Resolve')), del = el('button', '', t('删掉这一串', 'Delete thread'));
+      flip.onclick = function () { th.resolved = !closed(th); save(); if (closed(th)) closeCard(); else redraw(); };
+      del.onclick = function () {
+        if (!sure) { sure = true; del.textContent = t('再点一次就删掉', 'Click again to delete'); return; }
+        var list = hit.page ? marksOf(hit.page) : state.all;
+        list.splice(list.indexOf(th), 1);
+        save();
+        closeCard();
+      };
+      menu.appendChild(flip);
+      menu.appendChild(del);
+      more.title = t('更多', 'More');
+      more.onclick = function () { menu.classList.toggle('open'); };
+      head.appendChild(more);
+      head.appendChild(menu);
+    }
+    head.appendChild(x);
+    card.appendChild(head);
+    if (partial(th || draft)) card.appendChild(el('p', 'rv-cquote', short((th || draft).quote)));
+    if (th) {
+      var list = el('div', 'rv-msgs');
+      msgs(th).forEach(function (m) {
+        var row = el('div', 'rv-msg' + (m.mine ? '' : ' theirs')), top = el('p', 'rv-who');
+        top.appendChild(el('b', '', m.by || t('没署名', 'No name')));
+        top.appendChild(el('span', '', ago(m.ts)));
+        row.appendChild(top);
+        row.appendChild(el('p', 'rv-text', m.text));
+        list.appendChild(row);
+      });
+      card.appendChild(list);
+      if (lost(th) || th.kind === 'el' && th.lang === D.current().lang && !find(th, D.current().el)) card.appendChild(el('p', 'rv-hint', t('原来挂的地方现在找不到了', 'The place it was attached to is gone')));
+    }
+    var foot = el('div', 'rv-cfoot'), ta = field(th ? t('回复，回车发出', 'Reply, Enter to send') : t('写批注，回车发出', 'Comment, Enter to send'), post);
+    foot.appendChild(ta);
+    if (th) {
+      var ok = el('button', 'rv-btn', closed(th) ? t('重新打开', 'Reopen') : t('解决', 'Resolve'));
+      ok.onclick = function () { th.resolved = !closed(th); save(); if (closed(th)) closeCard(); else redraw(); };
+      foot.appendChild(ok);
+    }
+    card.appendChild(foot);
+    card.classList.add('open');
+    placeCard();
+    var all = card.querySelector('.rv-msgs');
+    if (all) all.scrollTop = all.scrollHeight;
+  }
+  function placeCard() {
+    if (!card.classList.contains('open')) return;
+    var hit = openId && byId(openId), th = hit && hit.th, c = D.current(), pt = draft && draft.pt, W = card.offsetWidth, H = card.offsetHeight;
+    if (th && hit.page === c.name && th.lang === c.lang) pt = pointOf(th, c, slideBox(), { n: 0 });
+    if (draft && draft.area) { var b = slideBox(); pt = { x: b.r.left + (draft.area.x + draft.area.w) * b.k, y: b.r.top + draft.area.y * b.k }; }
+    if (!pt) { var pr = panel.getBoundingClientRect(); pt = { x: (isOpen && pr.left > 1 ? pr.left : innerWidth) - W - 30, y: 150 }; }
+    var x = pt.x + 18, y = pt.y - 12, edge = isOpen && panel.getBoundingClientRect().left > 1 ? panel.getBoundingClientRect().left : innerWidth;
+    if (x + W > edge - 8) x = pt.x - W - 18;
+    card.style.left = Math.max(8, x) + 'px';
+    card.style.top = Math.max(8, Math.min(y, innerHeight - H - 8)) + 'px';
   }
 
   function addMark(kind, tag, quote, node, note) {
-    var c = D.current(), id = 'm' + Date.now().toString(36), m = { id: id, lang: c.lang, kind: kind, tag: tag, quote: quote, note: note || '', ts: new Date().toISOString() };
-    var numbered = node !== c.el && D.at && node.closest('[data-e]');
-    if (numbered && c.el.contains(numbered)) { m.at = D.at(numbered); if (served) serverTarget[id] = m.at.e; }
-    else m.selector = pathOf(node, c.el);
-    page(c.name, true).marks.push(m);
-    save();
-    tab = 'rv';
-    if (!isOpen) toggle(); else render();
-    var input = panel.querySelector('[data-mark="' + id + '"] input');
-    if (input && !note) input.focus();
+    var c = D.current(), a = anchorOf(node, c);
+    start(a, a.kind === 'el' ? quote : '');
+    if (note) post(note);
   }
   D.addMark = addMark;
+  D.right = { open: function (k) { tab = k; if (isOpen) render(); else toggle(); }, tab: function () { return tab; }, redraw: function () { if (isOpen) render(); } };
+  D.rvEsc = function () { return closeCard(); };
 
   function chips(list, value, onPick) {
     var row = el('div', 'rv-chips');
@@ -212,97 +423,102 @@
     });
     return row;
   }
+  function redraw() { if (isOpen) render(); else { drawPins(); drawCard(); } }
 
   function render() {
-    var c = D.current(), p = page(c.name);
+    var c = D.current();
     panel.innerHTML = '';
-    [].forEach.call(pop.children, function (b) { b.textContent = nameOf(TAGS, b.getAttribute('data-tag')); });
-
-    direct.textContent = t('直接改', 'Edit it');
     var head = el('div', 'rv-head');
-    head.appendChild(el('b', '', (c.index + 1) + '  ' + c.name));
+    head.appendChild(el('b', '', t('第 ' + (c.index + 1) + ' 页', 'Slide ' + (c.index + 1))));
     var close = el('button', 'rv-x', '×');
-    close.title = t('收起审稿栏（C）', 'Close the review panel (C)');
+    close.title = t('收起右栏', 'Close the panel');
     close.onclick = toggle;
     head.appendChild(close);
     panel.appendChild(head);
-    if (D.history) {
+    var all = [['rv', '批注', 'Comments']];
+    if (D.history) all.push(['hi', '历史', 'History']);
+    (D.rightTabs || []).forEach(function (x) { if (x.when()) all.splice(x.at, 0, [x.key, x.zh, x.en, x.draw]); });
+    var mine = all.filter(function (x) { return x[0] === tab; })[0] || all[0];
+    tab = mine[0];
+    if (all.length > 1) {
       var tabs = el('div', 'rv-tabs');
-      [['rv', '审稿', 'Review'], ['hi', '历史', 'History']].forEach(function (x) {
+      all.forEach(function (x) {
         var b = el('button', tab === x[0] ? 'on' : '', zh() ? x[1] : x[2]);
         b.onclick = function () { tab = x[0]; render(); };
         tabs.appendChild(b);
       });
       panel.appendChild(tabs);
-      if (tab === 'hi') { var hist = el('div', 'rv-marks'); panel.appendChild(hist); D.history(hist); decorate(); return; }
     }
-    p.marks.forEach(function (m) { if (m.lang === c.lang) upgrade(m, c.el); });
+    if (tab !== 'rv') {
+      var box = el('div', 'rv-marks');
+      panel.appendChild(box);
+      if (mine[3]) mine[3](box);
+      else { if (D.archiveUI) { var arch = el('div'); panel.insertBefore(arch, box); D.archiveUI(arch); } D.history(box); }
+      drawPins();
+      drawCard();
+      return;
+    }
+    marksOf(c.name).forEach(function (th) { if (th.lang === c.lang) upgrade(th, c.el); });
 
-    panel.appendChild(chips(STATUS, p.status, function (v) { page(c.name, true).status = v; save(); render(); }));
+    var bar2 = el('div', 'rv-bar'), seg = el('div', 'rv-seg'), res = el('label', 'rv-check'), box2 = el('input'), more = el('button', 'rv-x', '⋯'), menu = el('div', 'rv-menu');
+    [['page', t('这一页', 'This slide')], ['all', t('全部', 'All')]].forEach(function (x) {
+      var n = 0;
+      each(function (th, name) { if (!closed(th) && (x[0] === 'all' || name === c.name)) n++; });
+      var b = el('button', scope === x[0] ? 'on' : '', x[1] + (n ? ' ' + n : ''));
+      b.onclick = function () { scope = x[0]; render(); };
+      seg.appendChild(b);
+    });
+    box2.type = 'checkbox';
+    box2.checked = showResolved;
+    box2.onchange = function () { showResolved = box2.checked; render(); };
+    res.appendChild(box2);
+    res.appendChild(document.createTextNode(t('显示已解决', 'Show resolved')));
+    var copy = el('button', '', t('复制全部批注', 'Copy all comments'));
+    copy.onclick = function () { menu.classList.remove('open'); copyAll(); };
+    menu.appendChild(copy);
+    more.title = t('更多', 'More');
+    more.onclick = function () { menu.classList.toggle('open'); };
+    [seg, res, more, menu].forEach(function (n) { bar2.appendChild(n); });
+    panel.appendChild(bar2);
 
-    var note = el('textarea');
-    note.placeholder = t('这一页的意见', 'Comments on this slide');
-    note.value = p.note;
-    note.oninput = function () { page(c.name, true).note = note.value; save(); };
-    panel.appendChild(note);
+    var add = el('button', 'rv-btn rv-new' + (mode ? ' on' : ''), mode ? t('点页面上一处，或拖一个框', 'Click a spot or drag a box') : t('＋ 新建批注', '+ New comment'));
+    add.title = t('新建批注（C）', 'New comment (C)');
+    add.onclick = function () { newComment(); };
+    panel.appendChild(add);
+    var whole = field(t('对整份稿子说一句，回车发出', 'Say something about the whole deck, Enter to send'), function (v) {
+      if (!v.trim()) return;
+      state.all.push({ id: newId(), kind: 'deck', lang: c.lang, quote: '', msgs: [{ by: me(), ts: new Date().toISOString(), text: v.trim() }] });
+      scope = 'all';
+      save();
+      render();
+    });
+    whole.className = 'rv-whole';
+    panel.appendChild(whole);
 
-    var list = el('div', 'rv-marks');
-    p.marks.forEach(function (m) {
-      var gone = !isDone(m) && (lost(m) || (m.lang === c.lang && !find(m, c.el)));
-      var row = el('div', 'rv-mark' + (isDone(m) ? ' done' : '') + (m.lang !== c.lang ? ' other' : '') + (gone ? ' lost' : ''));
-      row.setAttribute('data-mark', m.id);
-      var top = el('div', 'rv-mark-top');
-      var tag = el('button', 'rv-tag', (isDone(m) ? '✓ ' : '') + nameOf(TAGS, m.tag));
-      tag.setAttribute('data-tag', m.tag);
-      tag.title = t('点一下换一种', 'Click to change');
-      tag.onclick = function () {
-        var k = 0;
-        TAGS.forEach(function (x, n) { if (x[0] === m.tag) k = n; });
-        m.tag = TAGS[(k + 1) % TAGS.length][0];
-        save();
-        render();
-      };
-      top.appendChild(tag);
-      top.appendChild(el('span', 'rv-quote', (gone ? t('〔对不上〕', '[lost] ') : '') + (D.langs.length > 1 && m.lang !== c.lang ? '[' + m.lang + '] ' : '') + m.quote));
-      var del = el('button', 'rv-x', '×');
-      del.title = t('删掉这条标记', 'Delete this tag');
-      del.onclick = function () { p.marks.splice(p.marks.indexOf(m), 1); save(); render(); };
-      top.appendChild(del);
-      row.appendChild(top);
-      var input = el('input');
-      input.placeholder = t('怎么改', 'What to change');
-      input.value = m.note;
-      input.oninput = function () { m.note = input.value; save(); };
-      row.appendChild(input);
-      row.onmouseenter = function () { var n = m.lang === c.lang && find(m, c.el); if (n) n.classList.add('rv-hot'); };
-      row.onmouseleave = function () { [].forEach.call(stage.querySelectorAll('.rv-hot'), function (n) { n.classList.remove('rv-hot'); }); };
+    var rows = [];
+    each(function (th, name) {
+      if (scope === 'page' && name !== c.name) return;
+      if (closed(th) && !showResolved) return;
+      var m = msgs(th);
+      rows.push({ th: th, name: name, m: m, last: m.length ? m[m.length - 1].ts || '' : '' });
+    });
+    rows.sort(function (a, b) { return a.last < b.last ? 1 : a.last > b.last ? -1 : 0; });
+    var list = el('div', 'rv-list');
+    rows.forEach(function (x) {
+      var th = x.th, m = x.m, gone = !closed(th) && (lost(th) || legacyLost[th.id] || th.kind === 'el' && x.name === c.name && th.lang === c.lang && !find(th, c.el));
+      var row = el('button', 'rv-th' + (closed(th) ? ' done' : '') + (th.id === openId ? ' on' : ''));
+      row.appendChild(el('span', 'rv-where', (closed(th) ? '✓ ' : '') + whereOf(th, x.name) + (gone ? t('　找不到原位置', '  place lost') : '')));
+      row.appendChild(el('span', 'rv-text', m[0] ? m[0].text : ''));
+      var meta = el('span', 'rv-meta', ((m[0] && m[0].by) || t('没署名', 'No name')) + '　' + ago(x.last) + (m.length > 1 ? '　' + (m.length - 1) + t(' 条回复', m.length > 2 ? ' replies' : ' reply') : ''));
+      if (m.length && !m[m.length - 1].mine && !closed(th)) meta.appendChild(el('i', '', t('有新回复', 'New reply')));
+      row.appendChild(meta);
+      row.onclick = function () { openCard(th.id); };
+      row.onmouseenter = function () { glow(th, true); };
+      row.onmouseleave = function () { if (openId !== th.id) glow(th, false); };
       list.appendChild(row);
     });
+    if (!rows.length) list.appendChild(el('p', 'rv-hint', scope === 'page' ? t('这一页没有批注', 'No comments on this slide') : t('没有批注', 'No comments')));
     panel.appendChild(list);
-
-    var pick = el('button', 'rv-btn', t('点选一个元素', 'Pick an element'));
-    pick.onclick = function () { setPick(!picking); };
-    panel.appendChild(pick);
-    panel.appendChild(el('p', 'rv-hint', t('划选页面上的文字也能加标记', 'Or select text on the slide to tag it')));
-
-    var off = [];
-    D.pages.forEach(function (name) { page(name).marks.forEach(function (m) { if (!isDone(m) && (lost(m) || legacyLost[m.id])) off.push([name, m]); }); });
-    if (off.length) {
-      panel.appendChild(el('p', 'rv-sub', t('对不上：标的地方现在找不到了（' + off.length + ' 条）', 'Lost: the tagged place can’t be found now (' + off.length + ')')));
-      var offList = el('div', 'rv-marks');
-      off.forEach(function (x) {
-        var row = el('div', 'rv-mark lost'), top = el('div', 'rv-mark-top');
-        top.appendChild(el('span', 'rv-quote', (D.pages.indexOf(x[0]) + 1) + '  ' + x[0] + '：' + x[1].quote + (x[1].note.trim() ? ' → ' + x[1].note.trim() : '')));
-        row.appendChild(top);
-        row.style.cursor = 'pointer';
-        row.onclick = function () {
-          var list2 = D.list(x[1].lang);
-          for (var k = 0; k < list2.length; k++) if (list2[k].getAttribute('data-page') === x[0]) D.show(k, x[1].lang);
-        };
-        offList.appendChild(row);
-      });
-      panel.appendChild(offList);
-    }
 
     if (D.compare && D.old.indexOf(c.name) >= 0) {
       panel.appendChild(el('p', 'rv-sub', t('这一页用哪版（Tab 对比）', 'Which version to use (Tab to compare)')));
@@ -312,102 +528,109 @@
         render();
       }));
     }
-
-    panel.appendChild(el('p', 'rv-sub', t('整体意见', 'Overall comments')));
-    var deck = el('textarea');
-    deck.value = state.deck;
-    deck.oninput = function () { state.deck = deck.value; save(); };
-    panel.appendChild(deck);
-
-    var copy = el('button', 'rv-btn rv-main', t('复制全部意见', 'Copy all comments'));
-    copy.onclick = copyAll;
-    panel.appendChild(copy);
-    panel.appendChild(el('p', 'rv-hint', served ? t('意见存在稿子的 review/ 目录里', 'Comments are saved in the deck’s review/ folder')
-      : t('意见只存在这台电脑的浏览器里，要带走请复制', 'Comments stay in this browser only. Copy them to share')));
-    decorate();
-  }
-
-  /* 审稿栏开着时，把这一页上被标记的元素圈出来 */
-  function decorate() {
-    [].forEach.call(stage.querySelectorAll('.rv-marked'), function (n) { n.classList.remove('rv-marked'); n.removeAttribute('data-rv-tag'); });
-    if (!isOpen) return;
-    var c = D.current();
-    page(c.name).marks.forEach(function (m) {
-      var n = !isDone(m) && m.lang === c.lang && find(m, c.el);
-      if (n && n !== c.el) { n.classList.add('rv-marked'); n.setAttribute('data-rv-tag', m.tag); }
-    });
+    if (!served) panel.appendChild(el('p', 'rv-hint', t('批注只存在这台电脑的浏览器里，要带走请点 ⋯ 复制', 'Comments stay in this browser only. Use ⋯ to copy them')));
+    drawPins();
+    drawCard();
   }
 
   function toggle() {
     isOpen = !isOpen;
     panel.classList.toggle('open', isOpen);
     document.body.classList.toggle('rv-open', isOpen);
-    D.fit();  // 页面缩到审稿栏旁边，不被盖住
+    D.fit();  // 页面缩到右栏旁边，不被盖住
     try { sessionStorage.setItem('rv-open', isOpen ? '1' : ''); } catch (e) {}
     if (isOpen) { render(); document.dispatchEvent(new CustomEvent('deck:panel', { detail: 'rv' })); }
-    else { setPick(false); pop.classList.remove('open'); decorate(); }
+    else { if (mode) setMode(false); redraw(); }
   }
 
-  // 审稿栏占了哪边、占多少，放映脚本按这个让位：[右边宽, 下边高]。
-  // 宽屏在右边；手机竖屏在下半屏，连工具条一起让开（工具条在审稿栏上沿）
+  // 右栏占了哪边、占多少，放映脚本按这个让位：[右边宽, 下边高]。
+  // 宽屏在右边；手机竖屏在下半屏，连工具条一起让开（工具条在右栏上沿）
   D.insets.push(function () {
     if (!isOpen) return [0, 0];
     var r = panel.getBoundingClientRect();
-    if (!r.width) return [0, 0];  // 审稿栏被藏起来了（讲者视图里）
+    if (!r.width) return [0, 0];  // 右栏被藏起来了（讲者视图里）
     if (r.left > 1) return [r.width, 0];
     var b = bar.getBoundingClientRect(), H = document.documentElement.clientHeight;
     return [0, H - Math.min(r.top, b.height ? b.top - 8 : r.top)];
   });
-  // 手机上审稿栏和备注框占同一块地方，开一个就关另一个
+  // 手机上右栏和备注框占同一块地方，开一个就关另一个
   document.addEventListener('deck:panel', function (e) {
     if (e.detail !== 'rv' && isOpen && matchMedia('(max-width:640px),(max-height:500px)').matches) toggle();
   });
+  // 页面挪了地方或变了大小（开关讲稿栏、右栏、换视图），图钉和卡片跟过去
+  setInterval(function () {
+    var r = D.current().el.getBoundingClientRect(), key = [r.left, r.top, r.width, pinsOn()].join();
+    if (key === lastBox) return;
+    lastBox = key;
+    drawPins();
+    placeCard();
+  }, 200);
 
-  /* ---------- 点选元素 ---------- */
-  function setPick(on) {
-    picking = on;
+  /* ---------- 批注模式：点一处，或拖一个框 ---------- */
+  function setMode(on) {
+    mode = on;
+    drag = null;
     document.body.classList.toggle('rv-pick', on);
     if (hover) { hover.classList.remove('rv-hover'); hover = null; }
-    if (on) D.toast(t('点页面上的一个元素｜Esc 取消', 'Click an element on the slide | Esc to cancel'), 3000);
+    if (on) {
+      closeCard();
+      tab = 'rv';
+      if (!isOpen) toggle(); else render();
+      D.toast(t('点页面上一处，或拖一个框｜回车批注整页｜Esc 退出', 'Click a spot or drag a box | Enter for the whole slide | Esc to leave'), 3500);
+    } else redraw();
   }
+  function newComment() {
+    var c = D.current(), s = getSelection(), txt = String(s).trim(), n = s.rangeCount ? s.anchorNode : null, u = n && (n.nodeType === 1 ? n : n.parentElement);
+    var picked = D.shell && D.shell.sel && D.shell.sel();
+    if (txt && u && c.el.contains(u)) { var box = s.getRangeAt(0).getBoundingClientRect(); start(anchorOf(u, c), txt.length > 200 ? txt.slice(0, 200) + '…' : txt, { x: box.right, y: box.top }); }
+    else if (picked && c.el.contains(picked)) start(anchorOf(picked, c), snippet(picked));
+    else setMode(!mode);
+  }
+  D.newComment = newComment;
+  function inPage(e) { var b = slideBox(); return { x: Math.round((e.clientX - b.r.left) / b.k), y: Math.round((e.clientY - b.r.top) / b.k), b: b }; }
   stage.addEventListener('mouseover', function (e) {
-    if (!picking || !D.current().el.contains(e.target)) return;
+    if (!mode || drag && drag.moved) return;
     if (hover) hover.classList.remove('rv-hover');
-    hover = e.target;
-    hover.classList.add('rv-hover');
+    hover = D.current().el.contains(e.target) && e.target !== D.current().el ? e.target.closest('[data-e]') || e.target : null;
+    if (hover) hover.classList.add('rv-hover');
   });
-  stage.addEventListener('click', function (e) {
-    if (!picking) return;
+  stage.addEventListener('mousedown', function (e) {
+    if (!mode || e.button || !D.current().el.contains(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
-    var node = e.target;
-    if (!D.current().el.contains(node)) return;
-    setPick(false);
-    pending = { kind: 'element', quote: snippet(node), node: node };
-    openPop(node.getBoundingClientRect());
+    if (draft) closeCard();
+    drag = { x: e.clientX, y: e.clientY, from: inPage(e), target: e.target, moved: false };
   }, true);
-
-  /* ---------- 划选文字 ---------- */
-  // keep：选区空了也不收起按钮。触屏上点按钮时选区可能先没了，按钮要留着让它点到
-  function checkSel(keep) {
-    var sel = getSelection(), text = sel.toString().trim(), c = D.current();
-    if (!text || !sel.rangeCount || !c.el.contains(sel.anchorNode)) { if (!keep && !(pending && pending.kind === 'element')) { pop.classList.remove('open'); pending = null; } return; }
-    var range = sel.getRangeAt(0), box = range.getBoundingClientRect(), node = range.commonAncestorContainer;
-    pending = { kind: 'text', quote: text.length > 200 ? text.slice(0, 200) + '…' : text, node: node.nodeType === 1 ? node : node.parentElement };
-    openPop(box);
-  }
-  document.addEventListener('mousedown', function (e) { if (pending && pending.kind === 'element' && !pop.contains(e.target)) closePop(); });
-  document.addEventListener('mouseup', function (e) {
-    if (!isOpen || picking || pop.contains(e.target) || panel.contains(e.target)) return;
-    if (D.busy && D.busy()) return;
-    setTimeout(function () { checkSel(false); }, 0);
-  });
-  // 触屏上长按选字不触发 mouseup，改听选区变化，选完停一下再弹按钮
-  var selTimer;
-  if (matchMedia('(hover:none)').matches) document.addEventListener('selectionchange', function () {
-    if (!isOpen || picking) return;
-    clearTimeout(selTimer);
-    selTimer = setTimeout(function () { checkSel(true); }, 300);
+  addEventListener('mousemove', function (e) {
+    if (!drag) return;
+    if (!drag.moved && Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 8) return;
+    drag.moved = true;
+    if (hover) { hover.classList.remove('rv-hover'); hover = null; }
+    var p = inPage(e), c = D.current().el, W = c.offsetWidth, H = c.offsetHeight;
+    var x1 = Math.max(0, Math.min(drag.from.x, p.x)), y1 = Math.max(0, Math.min(drag.from.y, p.y)), x2 = Math.min(W, Math.max(drag.from.x, p.x)), y2 = Math.min(H, Math.max(drag.from.y, p.y));
+    drag.area = { x: x1, y: y1, w: x2 - x1, h: y2 - y1, W: W, H: H };
+    showArea(drag.area, p.b);
+  }, true);
+  addEventListener('mouseup', function (e) {
+    if (!drag) return;
+    var d = drag, c = D.current();
+    drag = null;
+    if (d.moved) { if (d.area.w > 12 && d.area.h > 12) start({ kind: 'area', area: d.area }, ''); else areaBox.style.display = 'none'; return; }
+    var a = anchorOf(d.target === c.el ? null : d.target.closest('[data-e]') || d.target, c);
+    if (a.kind === 'el') { var r = a.node.getBoundingClientRect(); a.pin = { x: +((e.clientX - r.left) / r.width).toFixed(3), y: +((e.clientY - r.top) / r.height).toFixed(3) }; }
+    else a.pin = { x: d.from.x, y: d.from.y };
+    start(a, a.kind === 'el' ? snippet(a.node) : '', { x: e.clientX, y: e.clientY });
+  }, true);
+  stage.addEventListener('click', function (e) {
+    if (!mode) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  document.addEventListener('mousedown', function (e) {
+    [].forEach.call(document.querySelectorAll('.rv-menu.open'), function (m) { if (!m.contains(e.target) && !(m.previousElementSibling && m.previousElementSibling.contains(e.target))) m.classList.remove('open'); });
+    if (mode || !card.classList.contains('open') || card.contains(e.target) || pins.contains(e.target) || panel.contains(e.target)) return;
+    var ta = card.querySelector('textarea');
+    if (!ta || !ta.value.trim()) closeCard();
   });
 
   /* ---------- 新旧版对比 ---------- */
@@ -424,41 +647,48 @@
     o.classList.toggle('on', showingOld);
     badge.textContent = t('旧版 ', 'Old ') + D.compare + t('｜Tab 回新版', ' | Tab for new');
     badge.classList.toggle('open', showingOld);
+    drawPins();
   }
 
   D.compareOld = compare;
 
-  /* ---------- 按键：C 开关审稿栏，Tab 对比旧版。比放映脚本先拿到按键 ---------- */
+  /* ---------- 按键：C 新建批注，Tab 对比旧版。比放映脚本先拿到按键 ---------- */
   addEventListener('keydown', function (e) {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
     var field = e.target.closest && e.target.closest('input,textarea,select,[contenteditable]');
     function stop() { e.preventDefault(); e.stopImmediatePropagation(); }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && (e.key === 'm' || e.key === 'M')) { stop(); newComment(); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // 焦点在右栏或卡片的按钮上时，回车和空格是按这个按钮，不翻页
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('#rv button,#rv-card button')) { e.stopImmediatePropagation(); return; }
     if (e.key === 'Escape') {
-      if (picking) { setPick(false); stop(); }
+      if (closeCard()) stop();
+      else if (mode) { setMode(false); stop(); }
       else if (field && panel.contains(field)) { field.blur(); stop(); }
       return;
     }
     if (field) return;
-    if (e.key === 'c' || e.key === 'C') { toggle(); stop(); }
-    else if (e.key === 'Tab' && D.compare) { compare(); stop(); }
+    if (mode && e.key === 'Enter') { stop(); start({ kind: 'page' }, ''); }
+    else if (e.key === 'c' || e.key === 'C') { newComment(); stop(); }
+    else if (e.key === 'Tab' && D.compare && !mode) { compare(); stop(); }
   }, true);
 
   document.addEventListener('deck:show', function () {
     showingOld = false;
     badge.classList.remove('open');
-    pop.classList.remove('open');
-    if (isOpen) render();
+    var hit = openId && byId(openId), c = D.current();
+    if (draft || hit && hit.page && (hit.page !== c.name || hit.th.lang !== c.lang)) { openId = null; draft = null; }
+    redraw();
   });
 
   var btn = el('button');
   btn.id = 'rvb';
-  btn.setAttribute('data-zh', '审稿');
-  btn.setAttribute('data-en', 'Review');
+  btn.setAttribute('data-zh', '批注');
+  btn.setAttribute('data-en', 'Comments');
   btn.setAttribute('data-key', 'C');
   btn.onclick = toggle;
   bar.appendChild(btn);
   D.labels();
-  D.extraKeys = [['C', '审稿栏：写意见、打标记', 'Review panel: comments and tags']];
+  D.extraKeys = [['C', '批注：点一处或拖一个框，写一句', 'Comment: click a spot or drag a box']];
   if (D.compare) D.extraKeys.push(['Tab', '和旧版 ' + D.compare + ' 对比', 'Compare with old ' + D.compare]);
 
   function onlyOurEdits(j) {
@@ -469,9 +699,10 @@
   load(function () {
     var was = '';
     try { was = sessionStorage.getItem('rv-open'); } catch (e) {}
-    if (was) toggle();
+    if (was) toggle(); else drawPins();
+    changed();
     if (!served) return;
-    flush();  // review/done.json 里新标了已处理的，review.md 跟着更新
+    flush();  // 别人在 review/replies.json 里回了话，review.md 跟着更新
     setInterval(function () {
       fetch('api/mtime').then(function (r) { return r.json(); }).then(function (j) {
         if (mtime === null) { mtime = j.mtime; fonts = j.fonts; return; }
