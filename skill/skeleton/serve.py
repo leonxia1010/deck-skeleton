@@ -11,7 +11,6 @@
   review/review.md       整理好的文字版，给人和 AI 读。只列还等着回的，每条带编号
   review/changes.json    在页面上直接改过的地方（改字、改讲稿、全部替换），一处一条，能撤掉。别手改
   review/changes.md      上面那份的文字版，给人和 AI 读
-每次重拼工作版时，源文件和上一份存档不一样就留一份存档（见 archive.py），在页面的「历史」里能对比、整份或单页退回。
 在页面上拖出血线、在母版视图里拖元素时，位置写进 deck.json 的 grid 和 master，并自动重拼。
 在页面上改字、改讲稿时，直接写进 pages/ 里的源文件（见 edit.py），这一页当场换成新的，整份工作版在后台重拼。
 改源文件只许这台电脑：用 --lan 打开时，别的设备能看、能提意见，不能改。
@@ -44,10 +43,10 @@ import edit  # noqa: E402
 REVIEW = ROOT / "review"
 LOCAL = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 WRITE = threading.Lock()
-BUILD = threading.Lock()
+BUILD = threading.RLock()
 WAKE = threading.Event()
 START = format(int(time.time() * 1000), "x")
-STATE = {"seen": {}, "builds": {}, "pending": [], "fonts": "", "error": "", "n": 0, "compare": None}
+STATE = {"seen": {}, "builds": {}, "pending": [], "fonts": "", "error": "", "n": 0}
 
 
 def cfg_now():
@@ -74,15 +73,14 @@ def sources():
     return stat_of(files + [p for p in (ROOT / "assets").rglob("*") if p.is_file()])
 
 
-def rebuild(tokens, quiet=False):
+def rebuild(tokens, quiet=False, kept_at=archive.KEPT_AT_PAGE_SAVE):
     with BUILD:
         now = sources()
         ours = tokens is not None and now == STATE["seen"]
         STATE["seen"] = now
         try:
             with contextlib.redirect_stdout(io.StringIO()) if quiet else contextlib.nullcontext():
-                cmp = STATE["compare"]
-                info = build.main(["--compare", cmp["id"], "--compare-name", cmp["name"]] if cmp else [])
+                info = build.main([], kept_at)
         except SystemExit as e:
             STATE["error"] = str(e)
             raise
@@ -129,6 +127,14 @@ def keep_old_comments(new):
         kept.write_bytes(now.read_bytes())
 
 
+def archives():
+    reason = archive.why_unavailable()
+    if reason:
+        return {"unavailable": reason, "timeline": [], "comparing": None}
+    held = archive.comparing()
+    return {"unavailable": "", "timeline": archive.timeline(), "comparing": held and dict(held, differs=archive.differs_from_now(held["id"]))}
+
+
 def is_number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
@@ -169,11 +175,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/fonts":
             self.reply(200, STATE["fonts"].encode(), "text/css; charset=utf-8")
         elif path == "/api/archives":
-            try:
-                body = archive.listing()
-            except archive.Off as e:
-                body = {"off": str(e), "list": []}
-            self.json(200, dict(body, comparing=STATE["compare"] and STATE["compare"]["id"]))
+            self.json(200, archives())
+        elif path == "/api/archive/view":
+            self.archive_view((parse_qs(url.query).get("id") or [""])[0])
         elif path == "/api/changes":
             self.json(200, dict(edit.listing(cfg_now()), local=self.client_address[0] in LOCAL))
         elif path == "/api/page":
@@ -187,7 +191,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, b"not found", "text/plain")
 
     def do_POST(self):
-        action = {"/api/save": self.post_save, "/api/undo": self.post_undo, "/api/replace": self.post_replace, "/api/archive": self.post_archive}.get(self.path)
+        action = {"/api/save": self.post_save, "/api/undo": self.post_undo, "/api/replace": self.post_replace, "/api/archive/compare": self.post_archive_compare, "/api/archive/restore": self.post_archive_restore}.get(self.path)
         if not action:
             self.reply(404, b"not found", "text/plain")
             return
@@ -203,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = action(cfg_now(), data)
         except edit.Conflict as e:
             self.json(409, {"error": str(e), "current": e.current})
-        except archive.Off as e:
+        except archive.ArchiveError as e:
             self.json(409, {"error": str(e)})
         except SystemExit as e:
             self.json(500, {"error": f"写进去了，但重拼失败：{e}"})
@@ -244,16 +248,27 @@ class Handler(BaseHTTPRequestHandler):
         del out["changes"]
         return out
 
-    def post_archive(self, cfg, data):
-        """和某一份存档对比（compare 给编号，给 None 是结束对比），或退回某一份（restore 给编号，page 给了只退这一页）。"""
-        if "compare" in data:
-            sha = data["compare"]
-            STATE["compare"] = {"id": archive.known(sha), "name": str(data.get("name") or "存档")[:40]} if sha else None
-            changed = []
+    def post_archive_compare(self, cfg, data):
+        if data.get("id"):
+            archive.compare_with(data["id"])
         else:
-            changed = archive.restore(data["restore"], data.get("page"))
-            STATE["compare"] = None
-        return {"changed": changed, "mtime": rebuild(None, quiet=True)}
+            archive.stop_comparing()
+        return {"mtime": rebuild(None, quiet=True, kept_at=archive.KEPT_AT_BUILD)}
+
+    def post_archive_restore(self, cfg, data):
+        with BUILD:
+            changed = archive.restore(data["id"], data.get("page"))
+            archive.stop_comparing()
+            return {"changed": changed, "mtime": rebuild(None, quiet=True, kept_at=archive.KEPT_AFTER_RESTORE)}
+
+    def archive_view(self, sha):
+        if self.client_address[0] not in LOCAL:
+            self.reply(403, "只在这台电脑上能看".encode(), "text/plain; charset=utf-8")
+            return
+        try:
+            self.reply(200, archive.rendered(sha).read_bytes(), "text/html; charset=utf-8")
+        except archive.ArchiveError as e:
+            self.reply(409, str(e).encode(), "text/plain; charset=utf-8")
 
     def do_PUT(self):
         if self.path not in ("/api/review", "/api/grid", "/api/master"):
@@ -337,6 +352,7 @@ def main():
     STATE["seen"] = now if all(m <= index.stat().st_mtime_ns for m, _ in now.values()) else {}
     fonts = re.search(r"<style>\n((?:@font-face\{[^}]*\}\n)*)", index.read_text(encoding="utf-8"))
     STATE["fonts"] = fonts.group(1) if fonts else ""
+    archive.stop_comparing()
     threading.Thread(target=rebuild_later, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0" if a.lan else "127.0.0.1", a.port), Handler)
     print(f"审稿地址：http://127.0.0.1:{a.port}/", flush=True)

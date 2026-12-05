@@ -32,7 +32,7 @@
       if (it[2] !== undefined) { var dot = el('i', 'sh-dot'); if (it[2]) dot.style.background = it[2]; b.appendChild(dot); }
       b.appendChild(document.createTextNode(it[0]));
       if (typeof it[1] === 'string') { b.setAttribute('disabled', ''); if (it[1]) b.appendChild(el('span', '', '切片 ' + it[1])); }
-      else b.onclick = function () { if (it[1]() !== true) closeMenu(); };
+      else b.onclick = function () { if (it[1](b) !== true) closeMenu(); };
       menu.appendChild(b);
     });
     menu.classList.add('open');
@@ -40,6 +40,14 @@
     menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
   }
   function closeMenu() { menu.classList.remove('open'); }
+  function twice(label, again, run) {
+    return [label, function (b) {
+      if (b.armed) { run(); return; }
+      b.armed = true;
+      b.lastChild.data = again;
+      return true;
+    }];
+  }
   function under(btn, items) { var r = btn.getBoundingClientRect(); openMenu(r.left, r.bottom + 4, items); }
   document.addEventListener('mousedown', function (e) { if (!menu.contains(e.target)) closeMenu(); });
 
@@ -127,14 +135,8 @@
   saveB.title = '保存（⌘S）：没保存的改动写进文件';
   saveB.onclick = function () { D.ed.save(); };
   saveEl.onclick = function () {
-    var sure = false;
     under(saveEl, [['保存　⌘S', state.unsaved ? function () { D.ed.save(); } : ''],
-      [state.unsaved ? '放弃 ' + state.unsaved + ' 处没保存的改动' : '放弃没保存的改动', state.unsaved ? function () {
-        if (sure) { D.ed.discard(); select(null); return; }
-        sure = true;
-        menu.lastChild.firstChild.data = '再点一次：这 ' + state.unsaved + ' 处改动就没了';
-        return true;
-      } : '']]);
+      state.unsaved ? twice('放弃 ' + state.unsaved + ' 处没保存的改动', '再点一次：这 ' + state.unsaved + ' 处改动就没了', function () { D.ed.discard(); select(null); }) : ['放弃没保存的改动', '']]);
   };
   verP.title = '换给谁看（V）';
   verP.onclick = function () { if ($('verb')) $('verb').click(); refresh(); };
@@ -323,77 +325,81 @@
     row(g, '圆角', ph('未定', '10', '圆角', 'sh-num'));
     row(g, '线宽', ph('未定', '10', '线宽', 'sh-num'));
   }
-  function two(n) { return (n < 10 ? '0' : '') + n; }
-  function clock(ts) {
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  D.clock = function (ts) {
     var d = new Date(ts * 1000), day = d.toDateString() === new Date().toDateString() ? '今天' : (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日';
-    return day + ' ' + two(d.getHours()) + ':' + two(d.getMinutes());
-  }
+    return day + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  };
   function pageNos(names) {
     var nos = names.map(function (n) { return D.pages.indexOf(n) + 1; }).filter(Boolean).sort(function (x, y) { return x - y; }), gone = names.length - nos.length;
     return (nos.length ? '第 ' + nos.join('、') + ' 页' : '') + (gone ? (nos.length ? '、' : '') + gone + ' 个现在没有的页' : '');
   }
-  function archive(body) {
-    return fetch('api/archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j.error || '没做成'; return j; }); })
+  function touched(t) { return [pageNos(t.pages)].concat(t.other).filter(Boolean).join('、'); }
+  var KEPT_AT = { 'build': '拼装时留的', 'page-save': '页面上保存时留的', 'before-restore': '退回之前留的', 'after-restore': '退回后留的' };
+  function archiveCall(path, body) {
+    return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j.error || '没做成'; }); })
       .then(function () { location.reload(); }, function (e) { tip(String(e)); });
   }
-  D.archiveUI = function (into) {
-    if (view !== 'edit') return;
-    var g = sec(into, '存档'), all = false;
-    sec(into, '改动记录和全部替换');
-    function draw(j) {
-      while (g.children.length > 1) g.removeChild(g.lastChild);
-      if (j.off || !j.list.length) { hint(g, j.off || '还没有存档，下一次拼装时留第一份'); return; }
-      if (j.comparing) {
-        var bar = row(g, '', [el('span', 'sh-item', '正在对比' + (D.compareName || '') + '：' + (D.old.length ? pageNos(D.old) + '不一样' : '没有哪一页不一样'))]);
-        bar.classList.add('sh-cmp');
-        var flip = keep(el('button', 'sh-cmd', '这一页换着看')), end = keep(el('button', 'sh-cmd', '结束对比'));
-        flip.onclick = function () { D.compareOld(); };
-        end.onclick = function () { archive({ compare: null }); };
-        row(g, '', [flip, end]);
-      }
-      var groups = [];
-      j.list.forEach(function (a) {
-        var last = groups[groups.length - 1];
-        if (last && last[last.length - 1].ts - a.ts < 600) last.push(a); else groups.push([a]);
+  function archiveButton(label, title, run) {
+    var b = keep(el('button', 'rv-btn', label));
+    b.title = title;
+    b.onclick = function (e) { e.stopPropagation(); run(b); };
+    return b;
+  }
+  function lookButton(id) { return archiveButton('看', '看那时的样子（新标签页）', function () { window.open('api/archive/view?id=' + id, '_blank'); }); }
+  function restoreMenu(a, btn) {
+    if (D.unsaved && D.unsaved()) { tip('有没保存的改动，先保存或放弃再退回'); return; }
+    var c = D.current(), whole = '整份退回到这一份', one = '只退第 ' + (c.index + 1) + ' 页';
+    under(btn, [twice(whole, '再点一次：' + whole + '（现在的会先留一份）', function () { archiveCall('api/archive/restore', { id: a.id }); }),
+      twice(one, '再点一次：' + one + '（现在的会先留一份）', function () { archiveCall('api/archive/restore', { id: a.id, page: c.name }); })]);
+  }
+  function archiveRow(a, comparingId) {
+    var node = el('div', 'rv-mark sh-arch' + (a.id === comparingId ? ' on' : '')), top = el('div', 'rv-mark-top');
+    top.appendChild(el('span', 'rv-quote', '存档　' + D.clock(a.ts)));
+    top.appendChild(lookButton(a.id));
+    top.appendChild(archiveButton('对比', '这一份和现在差在哪，换着看', function () { archiveCall('api/archive/compare', { id: a.id }); }));
+    top.appendChild(archiveButton('退回 ▾', '整份退回，或只退当前这一页', function (b) { restoreMenu(a, b); }));
+    node.appendChild(top);
+    node.appendChild(el('p', 'rv-hint', (a.first ? '第一份' : '改了' + touched(a)) + '　' + (KEPT_AT[a.kept_at] || a.kept_at)));
+    return node;
+  }
+  function archiveGroup(group, comparingId) {
+    var newest = archiveRow(group[0], comparingId);
+    if (group.length === 1) return newest;
+    var node = el('div', 'rv-marks'), rest = el('div', 'rv-marks sh-arch-rest'), fold = keep(el('button', 'sh-fold', '这十分钟里还有 ' + (group.length - 1) + ' 份'));
+    group.slice(1).forEach(function (a) { rest.appendChild(archiveRow(a, comparingId)); });
+    fold.onclick = function () { rest.classList.toggle('open'); };
+    [newest, fold, rest].forEach(function (n) { node.appendChild(n); });
+    return node;
+  }
+  function comparingBar(held) {
+    var bar = el('div', 'rv-mark sh-arch on'), top = el('div', 'rv-mark-top'), differs = touched(held.differs);
+    var bodyOnly = !held.differs.other.length && held.differs.pages.every(function (p) { return D.old.indexOf(p) >= 0; });
+    top.appendChild(el('span', 'rv-quote', '正在和 ' + D.clock(held.ts) + ' 的存档对比'));
+    top.appendChild(archiveButton('结束', '结束对比', function () { archiveCall('api/archive/compare', { id: null }); }));
+    bar.appendChild(top);
+    bar.appendChild(el('p', 'rv-hint', differs ? '和现在不一样的：' + differs : '和现在一样'));
+    if (!bodyOnly) bar.appendChild(el('p', 'rv-hint', '换着看只换页面上的内容。母版、配色、图、讲稿，加了或删了的页，点「看」'));
+    var act = el('div', 'rv-mark-top');
+    act.appendChild(archiveButton('这一页换着看', '这一页在那一份和现在之间切', function () { D.compareOld(); }));
+    act.appendChild(lookButton(held.id));
+    bar.appendChild(act);
+    return bar;
+  }
+  D.archiveEntries = function () {
+    if (view !== 'edit') return Promise.resolve({ entries: [] });
+    return fetch('api/archives').then(function (r) { return r.json(); }).then(function (j) {
+      var groups = [], comparingId = j.comparing && j.comparing.id;
+      j.timeline.forEach(function (a) {
+        var open = groups[groups.length - 1];
+        if (open && open[0].ts - a.ts < 600) open.push(a); else groups.push([a]);
       });
-      groups.slice(0, all ? groups.length : 30).forEach(function (grp) {
-        var rest = el('div', 'sh-more');
-        grp.forEach(function (a, k) {
-          var what = a.first ? '第一份' : '改了' + [pageNos(a.pages)].concat(a.other).filter(Boolean).join('、');
-          var cmp = keep(el('button', 'sh-cmd', '对比')), back = keep(el('button', 'sh-cmd', '退回 ▾'));
-          var line = row(k ? rest : g, '', [el('span', 'sh-item' + (j.comparing === a.id ? ' on' : ''), clock(a.ts) + '　' + what), cmp, back]);
-          line.title = a.note;
-          cmp.title = '这一份和现在哪几页不一样，换着看';
-          cmp.onclick = function () { archive({ compare: a.id, name: ' ' + clock(a.ts) + ' 的存档' }); };
-          back.onclick = function () {
-            if (D.unsaved && D.unsaved()) { tip('有没保存的改动，先保存或放弃再退回'); return; }
-            var c = D.current(), sure = '';
-            function ask(label, body) {
-              return [label, function () {
-                if (sure === label) { archive(body); return; }
-                sure = label;
-                [].forEach.call(menu.children, function (b) { if (b.firstChild.data === label) b.firstChild.data = '再点一次：' + label + '（现在的会先留一份）'; });
-                return true;
-              }];
-            }
-            under(back, [ask('整份退回到这一份', { restore: a.id }), ask('只退第 ' + (c.index + 1) + ' 页', { restore: a.id, page: c.name })]);
-          };
-        });
-        if (grp.length > 1) {
-          var more = keep(el('button', 'sh-fold', '这十分钟里还有 ' + (grp.length - 1) + ' 份'));
-          more.onclick = function () { rest.classList.toggle('open'); };
-          g.appendChild(more);
-          g.appendChild(rest);
-        }
-      });
-      if (!all && groups.length > 30) {
-        var older = keep(el('button', 'sh-fold', '更早的 ' + (groups.length - 30) + ' 组'));
-        older.onclick = function () { all = true; draw(j); };
-        g.appendChild(older);
-      }
-    }
-    fetch('api/archives').then(function (r) { return r.json(); }).then(draw).catch(function () { hint(g, '读不到存档：本地服务停了'); });
+      return {
+        top: j.unavailable ? el('p', 'rv-hint', j.unavailable) : j.comparing ? comparingBar(j.comparing) : null,
+        entries: groups.map(function (g) { return { ts: g[0].ts, node: archiveGroup(g, comparingId) }; })
+      };
+    }, function () { return { entries: [] }; });
   };
   function inEdit() { return view === 'edit'; }
   D.rightTabs = [{ key: 'fm', zh: '格式', en: 'Format', at: 1, when: inEdit, draw: drawFormat },

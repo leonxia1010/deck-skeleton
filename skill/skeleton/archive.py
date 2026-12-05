@@ -1,163 +1,208 @@
-"""存档：每次拼工作版时，稿子的源文件和上一份存档不一样，就留一份。能看那时的样子，整份或单页退回。
-
-存在稿子自己的 git 里，一条不在任何分支上的记录线（refs/deck-archive/main）。
-留存档不动正常的提交、暂存区和工作区，git status 和 git log 看不出来。
-管的是源文件：pages/、assets/、master.html、theme.css、deck.json。.gitignore 里排除的文件不存。批注和改动记录不跟着退。
-稿子目录不是自己的 git 仓库（嵌在别的仓库里，或没建仓库）时不存。
-"""
+import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-REF = "refs/deck-archive/main"
-PATHS = ("pages", "assets", "master.html", "theme.css", "deck.json")
-WHO = {"GIT_AUTHOR_NAME": "deck-skeleton", "GIT_AUTHOR_EMAIL": "deck-skeleton@localhost",
-       "GIT_COMMITTER_NAME": "deck-skeleton", "GIT_COMMITTER_EMAIL": "deck-skeleton@localhost"}
-LABEL = {"master.html": "母版", "theme.css": "配色和字号", "deck.json": "设置"}
+ARCHIVE_LINE = "refs/deck-archive/main"
+COMPARING = "refs/deck-archive/comparing"
+SOURCES = ("pages", "assets", "master.html", "theme.css", "deck.json")
+COMMITTER = {"GIT_AUTHOR_NAME": "deck-skeleton", "GIT_AUTHOR_EMAIL": "deck-skeleton@localhost",
+             "GIT_COMMITTER_NAME": "deck-skeleton", "GIT_COMMITTER_EMAIL": "deck-skeleton@localhost"}
+SOURCE_LABEL = {"master.html": "母版", "theme.css": "配色和字号", "deck.json": "设置"}
+KEPT_AT_BUILD, KEPT_AT_PAGE_SAVE, KEPT_BEFORE_RESTORE, KEPT_AFTER_RESTORE = "build", "page-save", "before-restore", "after-restore"
+RENDERED = Path(tempfile.gettempdir()) / "deck-skeleton-archive"
 
 
-class Off(Exception):
-    """存不了或退不了，原因写给用户看。"""
+class ArchiveError(Exception):
+    pass
 
 
-def git(*args, index=None, ok=(0,)):
-    env = dict(os.environ, **WHO)
+def git_bytes(*args, index=None, tolerate=()):
+    env = dict(os.environ, **COMMITTER)
     if index:
-        env["GIT_INDEX_FILE"] = index
-    r = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, env=env)
-    if r.returncode not in ok:
-        raise Off(f"git {' '.join(args)} 失败：{r.stderr.decode(errors='replace').strip()}")
-    return r.stdout.decode(errors="replace").strip() if r.returncode == 0 else None
+        env["GIT_INDEX_FILE"] = str(index)
+    r = subprocess.run(["git", "-C", str(ROOT), "-c", "core.quotepath=false", *args], capture_output=True, env=env)
+    if r.returncode == 0:
+        return r.stdout
+    if r.returncode in tolerate:
+        return None
+    raise ArchiveError(f"git {' '.join(args)} 失败：{r.stderr.decode(errors='replace').strip()}")
 
 
-def why_off():
-    """能存就回空字符串，不能存就回原因。"""
+def git(*args, **how):
+    out = git_bytes(*args, **how)
+    return None if out is None else out.decode(errors="replace").strip()
+
+
+def paths_from(*args, **how):
+    return [p for p in git(*args, "-z", **how).split("\0") if p]
+
+
+def own_git_dir():
     try:
-        top = git("rev-parse", "--show-toplevel", ok=(0, 128))
-    except (Off, OSError):
-        return "这台电脑上没有 git，留不了存档"
-    if top is None:
-        return "稿子目录还不是 git 仓库，留不了存档。在稿子目录里跑一次 git init 就有了"
+        found = git("rev-parse", "--show-toplevel", "--absolute-git-dir", tolerate=(128,))
+    except OSError:
+        raise ArchiveError("这台电脑上没有 git，留不了存档")
+    if found is None:
+        raise ArchiveError("稿子目录还不是 git 仓库，留不了存档。在稿子目录里跑一次 git init 就有了")
+    top, git_dir = found.splitlines()
     if Path(top).resolve() != ROOT.resolve():
-        return "稿子目录嵌在别的 git 仓库里，没有自己的仓库，留不了存档"
+        raise ArchiveError("稿子目录嵌在别的 git 仓库里，没有自己的仓库，留不了存档")
+    return Path(git_dir)
+
+
+def why_unavailable():
+    try:
+        own_git_dir()
+    except ArchiveError as e:
+        return str(e)
     return ""
 
 
-def with_index(fn):
-    fd, path = tempfile.mkstemp(prefix="deck-archive-")
-    os.close(fd)
-    os.unlink(path)
-    try:
-        return fn(path)
-    finally:
-        if os.path.exists(path):
-            os.unlink(path)
-
-
-def stage_now(index):
-    here = [p for p in PATHS if (ROOT / p).exists()]
+def staged_sources():
+    index = own_git_dir() / "deck-archive.index"
+    here = [p for p in SOURCES if (ROOT / p).exists()]
+    gone = [p for p in SOURCES if p not in here]
     if here:
         git("add", "-A", "--", *here, index=index)
+    if gone:
+        git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", *gone, index=index)
+    return index
 
 
-def head():
-    return git("rev-parse", "-q", "--verify", REF, ok=(0, 1))
+def newest():
+    return git("rev-parse", "-q", "--verify", ARCHIVE_LINE, tolerate=(1,))
 
 
-def snapshot(note=""):
-    """留一份。和上一份一样就不留，回 None；留了回这一份的编号。"""
-    reason = why_off()
-    if reason:
+def keep(kept_at):
+    index = staged_sources()
+    tree, parent = git("write-tree", index=index), newest()
+    if parent and git("rev-parse", parent + "^{tree}") == tree:
         return None
+    commit = git("commit-tree", tree, *(["-p", parent] if parent else []), "-m", kept_at)
+    git("update-ref", ARCHIVE_LINE, commit, *([parent] if parent else []))
+    return commit
 
-    def run(index):
-        stage_now(index)
-        tree, last = git("write-tree", index=index), head()
-        if last and git("rev-parse", last + "^{tree}") == tree:
-            return None
-        commit = git("commit-tree", tree, *(["-p", last] if last else []), "-m", note or "拼装时留的")
-        git("update-ref", REF, commit, *([last] if last else []))
-        return commit
 
-    return with_index(run)
+def keep_if_available(kept_at):
+    return None if why_unavailable() else keep(kept_at)
 
 
 def page_name(path):
     return re.sub(r"^\d+[-_]", "", Path(path).stem)
 
 
-def listing(limit=300):
-    """新的在前。每一份：编号、时间、是不是第一份、和它前一份比变了哪些页和别的什么。"""
-    reason = why_off()
-    if reason or not head():
-        return {"off": reason, "list": []}
-    out, cur = [], None
-    for line in git("log", f"-n{limit}", "--root", "--name-only", "--format=@%H%x09%ct%x09%P%x09%s", REF).splitlines():
-        if line.startswith("@"):
-            sha, ts, parent, note = line[1:].split("\t", 3)
-            cur = {"id": sha, "ts": int(ts), "note": note, "first": not parent, "pages": [], "other": []}
-            out.append(cur)
-        elif line.strip() and cur is not None:
-            path = line.strip().strip('"')
-            if path.startswith("pages/"):
-                name = page_name(path)
-                if name not in cur["pages"]:
-                    cur["pages"].append(name)
-            else:
-                what = "图" if path.startswith("assets/") else LABEL.get(path, path)
-                if what not in cur["other"]:
-                    cur["other"].append(what)
-    return {"off": "", "list": out}
+def touched(paths):
+    pages, other = [], []
+    for path in paths:
+        into, what = (pages, page_name(path)) if path.startswith("pages/") else (other, "图" if path.startswith("assets/") else SOURCE_LABEL.get(path, path))
+        if what not in into:
+            into.append(what)
+    return {"pages": pages, "other": other}
 
 
-def known(sha):
-    if not re.fullmatch(r"[0-9a-f]{40}", sha or "") or not head():
-        raise Off("没有这一份存档")
-    if git("merge-base", "--is-ancestor", sha, REF, ok=(0, 1, 128)) is None:
-        raise Off("没有这一份存档")
+def timeline():
+    if not newest():
+        return []
+    out = []
+    for entry in git("log", "--root", "--name-only", "--format=%x00%H%x09%ct%x09%P%x09%s", ARCHIVE_LINE).split("\0")[1:]:
+        head, *paths = entry.strip("\n").split("\n")
+        sha, ts, parent, kept_at = head.split("\t")
+        out.append({"id": sha, "ts": int(ts), "kept_at": kept_at, "first": not parent, **touched(p for p in paths if p)})
+    return out
+
+
+def on_the_line(sha):
+    if not re.fullmatch(r"[0-9a-f]{40}", sha or "") or not newest() or git("merge-base", "--is-ancestor", sha, ARCHIVE_LINE, tolerate=(1, 128)) is None:
+        raise ArchiveError("没有这一份存档")
     return sha
 
 
-def files_in(sha):
-    return [n for n in git("ls-tree", "-r", "-z", "--name-only", sha).split("\0") if n]
+def differs_from_now(sha):
+    return touched(paths_from("diff", "--cached", "--name-only", on_the_line(sha), index=staged_sources()))
+
+
+def compare_with(sha):
+    git("update-ref", COMPARING, on_the_line(sha))
+
+
+def stop_comparing():
+    if not why_unavailable():
+        git("update-ref", "-d", COMPARING)
+
+
+def comparing():
+    try:
+        found = git("log", "-1", "--format=%H %ct", COMPARING, "--", tolerate=(128,))
+    except OSError:
+        return None
+    if not found:
+        return None
+    sha, ts = found.split()
+    return {"id": sha, "ts": int(ts)}
 
 
 def restore(sha, page=None):
-    """退回某一份。page 给了就只退这一页，别的不动。退之前先把现在的留一份，退错了还能退回来。回动过的文件。"""
-    reason = why_off()
-    if reason:
-        raise Off(reason)
-    known(sha)
-    snapshot("退回之前留的")
-    if page is not None:
-        return restore_page(sha, page)
+    own_git_dir()
+    on_the_line(sha)
+    keep(KEPT_BEFORE_RESTORE)
+    return restore_page(sha, page) if page is not None else restore_all(sha)
 
-    def run(index):
-        stage_now(index)
-        now = set(n for n in git("ls-files", "-z", index=index).split("\0") if n)
-        then = set(files_in(sha))
-        changed = [n for n in git("diff", "--name-only", "-z", "--cached", sha, index=index).split("\0") if n]
-        git("read-tree", sha, index=index)
-        git("checkout-index", "-a", "-f", index=index)
-        for gone in sorted(now - then):
-            (ROOT / gone).unlink(missing_ok=True)
-        return changed
 
-    return with_index(run)
+def restore_all(sha):
+    index = staged_sources()
+    now, then = set(paths_from("ls-files", index=index)), set(paths_from("ls-tree", "-r", "--name-only", sha))
+    changed = paths_from("diff", "--cached", "--name-only", sha, index=index)
+    git("read-tree", sha, index=index)
+    git("checkout-index", "-a", "-f", index=index)
+    for dropped in sorted(now - then):
+        (ROOT / dropped).unlink(missing_ok=True)
+    return changed
 
 
 def restore_page(sha, page):
-    then = [n for n in files_in(sha) if n.startswith("pages/") and n.endswith(".html") and page_name(n) == page]
+    then = [p for p in paths_from("ls-tree", "-r", "--name-only", sha) if p.startswith("pages/") and p.endswith(".html") and page_name(p) == page]
     if not then:
-        raise Off("那一份存档里没有这一页")
-    old = subprocess.run(["git", "-C", str(ROOT), "show", f"{sha}:{then[0]}"], capture_output=True, check=True).stdout
+        raise ArchiveError("那一份存档里没有这一页")
+    old = git_bytes("show", f"{sha}:{then[0]}")
     now = [p for p in sorted((ROOT / "pages").glob("*.html")) if page_name(p.name) == page]
     target = now[0] if now else ROOT / then[0]
     if now and target.read_bytes() == old:
-        raise Off("这一页现在和那一份存档里的一样")
+        raise ArchiveError("这一页现在和那一份存档里的一样")
     target.parent.mkdir(exist_ok=True)
     target.write_bytes(old)
     return [str(target.relative_to(ROOT))]
+
+
+def rendered(sha):
+    out = RENDERED / f"{on_the_line(sha)}.html"
+    if out.is_file():
+        return out
+    with tempfile.TemporaryDirectory() as tmp:
+        deck = Path(tmp) / "deck"
+        deck.mkdir()
+        index = Path(tmp) / "index"
+        git("read-tree", sha, index=index)
+        git("checkout-index", "-a", f"--prefix={deck}/", index=index)
+        shutil.copytree(ROOT / "skeleton", deck / "skeleton", ignore=shutil.ignore_patterns("__pycache__"))
+        cfg = json.loads((deck / "deck.json").read_text(encoding="utf-8"))
+        for font in cfg.get("fonts") or []:
+            there, here = deck / font["file"], ROOT / font["file"]
+            if not there.exists() and here.is_file():
+                there.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(here, there)
+        versions = cfg.get("versions") or {"internal": 1}
+        version = "internal" if "internal" in versions else next(iter(versions))
+        before = set(deck.glob("*.html"))
+        built = subprocess.run([sys.executable, "-I", "skeleton/build.py", "--version", version], cwd=deck, capture_output=True, text=True)
+        made = sorted(set(deck.glob("*.html")) - before)
+        if built.returncode or not made:
+            raise ArchiveError("那一份用现在的骨架拼不出来：" + ((built.stderr or built.stdout).strip().splitlines() or ["没有输出"])[-1])
+        RENDERED.mkdir(exist_ok=True)
+        shutil.move(made[0], out)
+    return out

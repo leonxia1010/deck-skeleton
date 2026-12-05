@@ -20,7 +20,7 @@ ZH, EN = "zh-Hans", "en"
 
 
 def load(deck, name):
-    for m in ("build", "charts", "htmltree", "edit"):
+    for m in ("build", "charts", "htmltree", "edit", "archive"):
         sys.modules.pop(m, None)
     spec = importlib.util.spec_from_file_location(name + "_under_test", deck / "skeleton" / (name + ".py"))
     mod = importlib.util.module_from_spec(spec)
