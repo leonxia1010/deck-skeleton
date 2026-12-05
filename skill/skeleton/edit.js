@@ -1,17 +1,11 @@
-/* deck-skeleton 页面上直接改。只在工作版里有，发出去的版本不带。稿子里不要改这个文件。
-   能改的是「一段字」（拼装时标了 data-t 的元素）和讲稿。只在编辑视图里改（壳在 shell.js，手势和按键的规则也在那里）。
-   改的东西先留在页面上，按保存才写进 pages/ 里的源文件，由 skeleton/serve.py 写（见 edit.py）。
-   所以要用它打开才能改，并且只能在开着它的那台电脑上改；直接双击 index.html 打开时只能看。
-   撤销、重做只动页面上还没保存的样子，不碰文件。回车是换行。
-   保存时页面把「哪一页、哪种语言、这个元素的位置信息、改成了什么」交给服务。位置信息见 at()；认是不是原来那一个、清理内容都在服务里做。 */
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage');
-  var presenter = window.name === 'deck-pv:' + D.id;  // 讲者视图里不改
-  var NAME = 'deck-editor-name';  // 改的人的名字，记在这台电脑的浏览器里，各份稿子共用
+  var presenter = window.name === 'deck-pv:' + D.id;
+  var NAME = 'deck-editor-name';
   var served = false, local = false, mode = false, sending = false;
-  var cur = null;    // 正在改的那一处：{kind: 'text' | 'notes', el, orig, key, page, lang}
-  D.applied = {};    // 这个窗口已经换上的改动。后台重拼出来的 index.html 里只有这些改动时，页面不用刷新（见 review.js）
+  var cur = null;
+  D.applied = {};
 
   function zh() { return /^zh/.test(document.documentElement.lang); }
   function t(a, b) { return zh() ? a : b; }
@@ -21,7 +15,6 @@
     if (text != null) e.textContent = text;
     return e;
   }
-  // 和 htmltree.py 的 norm() 一样：只折 HTML 的空白，全角空格、不换行空格照留
   function norm(s) { return s.replace(/[ \t\n\r\f]+/g, ' ').replace(/^ | $/g, ''); }
   function textOf(html) { var d = document.createElement('div'); d.innerHTML = html; return d.textContent; }
   function who() { try { return localStorage.getItem(NAME) || ''; } catch (e) { return ''; } }
@@ -30,8 +23,6 @@
       .then(function (r) { return r.json().then(function (j) { return { code: r.status, body: j }; }); });
   }
 
-  /* ---------- 位置信息：编号、标签、里面的字，前面和后面各一小段字 ----------
-     前后的字只数带编号的元素里的（母版、页码、画出来的图表不在源文件里，不数），这样和服务从源文件里数出来的一样 */
   function at(node) {
     var sec = node.closest('.slide'), before = '', after = '', w = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT), n, p;
     while ((n = w.nextNode())) {
@@ -43,9 +34,8 @@
     return { e: +node.getAttribute('data-e'), tag: node.tagName.toLowerCase(), text: node.textContent, before: norm(before).slice(-30), after: norm(after).slice(0, 30) };
   }
   D.at = at;
-  D.busy = function () { return !!cur || sending; };  // 正在打字或正在保存
+  D.busy = function () { return !!cur || sending; };
 
-  /* ---------- 小浮层：填链接地址的框、保存时对不上的选择、版面提示 ---------- */
   var tools = el('div'), box = el('div'), warn = el('div');
   tools.id = 'ed-bar';
   box.id = 'ed-box';
@@ -76,7 +66,6 @@
     if (!warn.contains(e.target)) warn.classList.remove('open');
   });
 
-  /* ---------- 格式：加粗、上标、链接、上色。按钮在壳的命令区里，这里只管做 ---------- */
   var linkInput = el('input'), savedRange = null;
   tools.appendChild(linkInput);
   function selRange() {
@@ -110,14 +99,13 @@
     else D.toast(t('链接要以 https://、http://、mailto: 或 # 开头', 'A link must start with https://, http://, mailto: or #'), 3000);
   };
   linkInput.onblur = function () { if (cur && tools.classList.contains('open')) { tools.classList.remove('open'); restoreSel(); } };
-  // 上色：把选中的字包进 <span style="color:var(--名字)">。名字只能是这份稿子 theme.css 里定义的颜色，服务写之前还会再查一遍
   function colour(name) {
     var r = selRange();
     if (!r || r.collapsed) { D.toast(t('先选中要上色的字', 'Select the text to colour first'), 2000); return; }
     var span = document.createElement('span');
     span.setAttribute('style', 'color:var(--' + name + ')');
     span.appendChild(r.extractContents());
-    [].forEach.call(span.querySelectorAll('span[style]'), function (s) { if (isColour(s)) unwrap(s); });  // 里面原来上过的色不叠着
+    [].forEach.call(span.querySelectorAll('span[style]'), function (s) { if (isColour(s)) unwrap(s); });
     r.insertNode(span);
     getSelection().selectAllChildren(span);
   }
@@ -132,7 +120,6 @@
     hit.forEach(function (s) { if (s.parentNode) unwrap(s); });
   }
 
-  /* ---------- 进去改 ---------- */
   function why() {
     if (!served) return t('要在页面上改，先在稿子目录里启动本地服务：python3 -I skeleton/serve.py', 'To edit here, start the local server in the deck folder first: python3 -I skeleton/serve.py');
     if (!local) return t('只能在开着本地服务的那台电脑上改。这里能看、能提意见', 'Editing only works on the computer that runs the local server. Here you can view and comment');
@@ -164,10 +151,9 @@
   function start(node, x, y) {
     if (why()) return;
     if (cur) commit();
-    var c = D.current(), u = unitsOf(c.el).indexOf(node), key = c.name + '|' + c.lang + '|' + u;
-    if (pend[key] && pend[key].clash) { showClash(pend[key]); return; }  // 这一段保存时没对上：先选怎么办
-    begin('text', node, { key: key, u: u });
-    // 光标放在点的地方
+    var c = D.current(), unit = unitsOf(c.el).indexOf(node), key = c.name + '|' + c.lang + '|' + unit;
+    if (pend[key] && pend[key].clash) { showClash(pend[key]); return; }
+    begin('text', node, { key: key, unit: unit });
     var r = x == null ? null : document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y)
       : document.caretPositionFromPoint ? (function (p) { if (!p) return null; var g = document.createRange(); g.setStart(p.offsetNode, p.offset); return g; })(document.caretPositionFromPoint(x, y)) : null;
     if (r && node.contains(r.startContainer)) { r.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
@@ -191,12 +177,11 @@
     if (e.key === 'Escape') { e.preventDefault(); commit(); return; }
     if (e.key === 'Tab') { e.preventDefault(); return; }
     if ((e.metaKey || e.ctrlKey) && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); document.execCommand('bold'); return; }
-    if (e.key === 'Enter' && cur.kind === 'text') {  // 回车是换行，不新开一段
+    if (e.key === 'Enter' && cur.kind === 'text') {
       e.preventDefault();
       document.execCommand('insertLineBreak');
     }
   }
-  // 粘贴只留字。别处拷来的格式、图片都不带进来
   function onPaste(e) {
     e.preventDefault();
     var text = (e.clipboardData || window.clipboardData).getData('text/plain').replace(/\r\n?/g, '\n');
@@ -214,20 +199,15 @@
     }, 0);
   }
 
-  /* ---------- 没保存的改动：留在页面上，按保存才写进文件 ----------
-     一处一条：{key, kind, page, lang, u: 这一页里的第几段字, base: 文件里的样子, html: 页面上现在的样子,
-     clash: 保存时没对上（服务回的那句话）, at: 没对上以后文件里那一段的位置信息}。html 和 base 不一样就是没保存。
-     past、future 是撤销和重做的两摞：{key, before, after}。 */
   var pend = {}, past = [], future = [], showing = null;
   function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return r.html !== r.base; }); }
-  function nodeOf(r) { var sec = slide(r.page, r.lang); return (sec && unitsOf(sec)[r.u]) || null; }
+  function nodeOf(r) { var sec = slide(r.page, r.lang); return (sec && unitsOf(sec)[r.unit]) || null; }
   function alive(x) { return !!pend[x.key]; }
-  function forget(page, all) {  // 这一页按文件重画了：它的记录不作数了。all 为假时留着还没保存的
+  function forget(page, all) {
     Object.keys(pend).forEach(function (k) { if (pend[k].page === page && (all || pend[k].html === pend[k].base)) delete pend[k]; });
     past = past.filter(function (x) { return alive(x) && pend[x.key].page !== page; });
     future = future.filter(function (x) { return alive(x) && pend[x.key].page !== page; });
   }
-  // 告诉壳：有几处没保存、几处没存上、哪几页有。page 是刚动过的那一页（缩略图要重画）
   function emit(page) {
     var d = dirty(), pages = {}, c = D.current(), body = document.querySelector('#nt .nt-body'), n = pend[c.name + '|' + c.lang + '|n'];
     d.forEach(function (r) { pages[r.page] = 1; });
@@ -239,7 +219,7 @@
     if (html === r.base) delete r.clash;
     if (r.kind === 'notes') {
       if (D.notes) { var n = D.notes[r.page] = D.notes[r.page] || {}; if (html) n[r.lang] = html; else delete n[r.lang]; }
-      if (D.current().name === r.page) document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));  // 讲稿栏照新的重画
+      if (D.current().name === r.page) document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));
     } else {
       var node = nodeOf(r);
       if (node) {
@@ -255,7 +235,6 @@
     var list = D.list(r.lang), c = D.current();
     for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-page') === r.page && (k !== c.index || r.lang !== c.lang)) D.show(k, r.lang);
   }
-  // 退出打字：改了就记一条，字留在页面上
   function commit() {
     var s = cur;
     if (!s) return;
@@ -267,16 +246,15 @@
       D.toast(t('一段字不能留空，放回原来的字了', 'A block can’t be left empty. The text was put back'), 3000);
     }
     if (html === before) {
-      if (s.kind === 'notes') document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));  // 讲稿栏回到按版本筛过的样子
+      if (s.kind === 'notes') document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));
       return;
     }
-    var r = pend[s.key] || (pend[s.key] = { key: s.key, kind: s.kind, page: s.page, lang: s.lang, u: s.u, base: before, html: before });
+    var r = pend[s.key] || (pend[s.key] = { key: s.key, kind: s.kind, page: s.page, lang: s.lang, unit: s.unit, base: before, html: before });
     past.push({ key: s.key, before: before, after: html });
     future = [];
     put(r, html);
     if (s.kind === 'text') measure(s.el);
   }
-  // 撤销、重做：正在打字时退的是刚打的字；不然在两摞之间挪一条，把那一处换成当时的样子
   function go(from, to, which) {
     if (cur) { document.execCommand(which === 'before' ? 'undo' : 'redo'); return true; }
     var x = from.pop();
@@ -296,7 +274,6 @@
     return Promise.all(Object.keys(pages).map(reload)).then(function () { emit(); });
   }
 
-  /* ---------- 保存：没保存的几处一次交给服务 ---------- */
   function save() {
     if (cur) commit();
     if (sending) return;
@@ -305,11 +282,11 @@
     var edits = list.map(function (r) {
       if (r.kind === 'notes') return { page: r.page, lang: r.lang, notes: true, text: textOf(r.base), html: r.html };
       var k = r.page + '|' + r.lang;
-      if (!clean[k]) {  // 位置信息要对着文件里的样子取：拿这一页的拷贝，把没保存的几段放回原样再数
+      if (!clean[k]) {
         var copy = clean[k] = unitsOf(slide(r.page, r.lang).cloneNode(true));
-        Object.keys(pend).forEach(function (x) { x = pend[x]; if (x.kind === 'text' && x.page === r.page && x.lang === r.lang && copy[x.u]) copy[x.u].innerHTML = x.base; });
+        Object.keys(pend).forEach(function (x) { x = pend[x]; if (x.kind === 'text' && x.page === r.page && x.lang === r.lang && copy[x.unit]) copy[x.unit].innerHTML = x.base; });
       }
-      return { page: r.page, lang: r.lang, at: r.at || at(clean[k][r.u]), html: r.html };
+      return { page: r.page, lang: r.lang, at: r.at || at(clean[k][r.unit]), html: r.html };
     });
     sending = true;
     emit();
@@ -324,12 +301,11 @@
     });
   }
   function counts(name) { return D.langs.map(function (l) { var s = slide(name, l); return s ? unitsOf(s).length : 0; }).join(); }
-  // 服务写完，带回动到的每一页按源文件现拼的样子：换上。没存上的那几处，把打的字放回去，等人选
   function saved(list, b) {
     var failed = {}, lost = [];
     if (b.token) D.applied[b.token] = 1;
     b.failed.forEach(function (f) { failed[f.i] = f; });
-    list.forEach(function (r, i) { if (failed[i] && !b.pages[r.page]) { lost.push([r, failed[i].error]); delete pend[r.key]; } });  // 整页都没了
+    list.forEach(function (r, i) { if (failed[i] && !b.pages[r.page]) { lost.push([r, failed[i].error]); delete pend[r.key]; } });
     Object.keys(b.pages).forEach(function (name) {
       var page = b.pages[name], had = counts(name);
       apply(name, page);
@@ -337,17 +313,17 @@
       list.forEach(function (r, i) {
         if (r.page !== name) return;
         var f = failed[i], node = r.kind === 'text' ? nodeOf(r) : null;
-        if (!f) {  // 写进去了：文件里的样子就是现在页面上的
+        if (!f) {
           r.base = r.html = r.kind === 'notes' ? (page.notes && page.notes[r.lang]) || '' : node ? node.innerHTML : r.html;
           delete r.at;
         } else if (r.kind === 'notes') {
           r.base = (page.notes && page.notes[r.lang]) || '';
           r.clash = f.error;
         } else {
-          var sec = slide(name, r.lang), now = f.current && f.current.at && sec && sec.querySelector('[data-e="' + f.current.at.e + '"]'), u = now ? unitsOf(sec).indexOf(now) : -1;
+          var sec = slide(name, r.lang), now = f.current && f.current.at && sec && sec.querySelector('[data-e="' + f.current.at.e + '"]'), unit = now ? unitsOf(sec).indexOf(now) : -1;
           delete pend[r.key];
-          if (u < 0) { lost.push([r, f.error]); return; }  // 文件里认不出这一段了
-          r.u = u; r.key = name + '|' + r.lang + '|' + u; r.base = now.innerHTML; r.at = f.current.at; r.clash = f.error;
+          if (unit < 0) { lost.push([r, f.error]); return; }
+          r.unit = unit; r.key = name + '|' + r.lang + '|' + unit; r.base = now.innerHTML; r.at = f.current.at; r.clash = f.error;
           pend[r.key] = r;
           moved = true;
         }
@@ -380,21 +356,19 @@
       sec.textContent = '';
       while (fresh.firstChild) sec.appendChild(fresh.firstChild);
       pg = sec.querySelector(':scope > .pgno');
-      if (pg && num) pg.textContent = num;  // 页码是当前版本里的第几页，留着原来的
+      if (pg && num) pg.textContent = num;
     });
-    // 同一张图在一页里用了几次，数据只带一份
     var src = {};
     [].forEach.call(document.querySelectorAll('[data-k]'), function (n) { src[n.getAttribute('data-k')] = n.src; });
     [].forEach.call(document.querySelectorAll('[data-dup]'), function (n) { if (!n.getAttribute('src')) n.src = src[n.getAttribute('data-dup')]; });
     if (D.notes) { if (Object.keys(page.notes || {}).length) D.notes[name] = page.notes; else delete D.notes[name]; }
     document.dispatchEvent(new CustomEvent('deck:swap', { detail: name }));
-    document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));  // 审稿栏、备注框照新的重画
+    document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));
   }
   function reload(name) {
     return fetch('api/page?name=' + encodeURIComponent(name)).then(function (r) { return r.json(); }).then(function (page) { if (page.secs) apply(name, page); });
   }
 
-  /* ---------- 保存时对不上：打的字留在原处，旁边显示文件里现在的内容，由人选 ---------- */
   function comment(r, mine) {
     var sec = slide(r.page, r.lang), node = r.kind === 'text' ? nodeOf(r) : null;
     if (D.addMark && sec) D.addMark('element', 'fix', norm(node ? node.textContent : t('讲稿', 'Notes')).slice(0, 40), node || sec, t('我在页面上想改成：', 'I wanted this to read: ') + norm(textOf(mine)));
@@ -410,7 +384,6 @@
     if (D.addMark) buttons.push([t('写成一条意见给 AI', 'Turn it into a comment'), function () { put(r, r.base); comment(r, mine); end(); }]);
     openBox((node || stage).getBoundingClientRect(), [[r.clash], [now ? t('文件里现在是：', 'The file now says: ') + now : t('文件里现在是空的', 'The file has nothing here now'), 'ed-now']], buttons);
   }
-  // 文件里连这一段都找不到了：打的字放不回页面，列出来，可以写成意见
   function tellLost(lost) {
     var lines = [];
     lost.forEach(function (x) { lines.push([x[1]], [t('你改成的是：', 'Your text: ') + norm(textOf(x[0].html)), 'ed-now']); });
@@ -420,7 +393,6 @@
       .concat([[t('不要了', 'Drop them'), end]]));
   }
 
-  /* ---------- 退出打字时当场量这一段：字超出框、被截断、超出画布 ---------- */
   function measure(node) {
     var sec = node.closest('.slide');
     if (!sec || !sec.classList.contains('on')) return;
@@ -441,7 +413,6 @@
     near(warn, own, false);
   }
 
-  /* ---------- 历史里的「撤掉」和「全部替换」：直接改文件的命令。有没保存的改动时先不让用 ---------- */
   function blocked() {
     if (cur) commit();
     if (!dirty().length) return false;
@@ -463,7 +434,6 @@
     }, function () { sending = false; D.toast(t('没撤掉：本地服务停了', 'Not undone: the local server stopped'), 4000); });
   }
 
-  /* ---------- 历史：页面上改过的地方，能单独撤掉；全部替换也在这里 ---------- */
   function when(ts) { return ts.slice(5, 16).replace('T', ' '); }
   function plain(src, n) { var s = norm(textOf(src.replace(/<[^>]+>/g, ' '))); return s.length > n ? s.slice(0, n) + '…' : s; }
   function history(into) {
@@ -491,7 +461,7 @@
           head.appendChild(all);
           list.appendChild(head);
         }
-        var lost = j.gone.indexOf(c.id) >= 0;  // 这一段后来又被改过，撤不回去了
+        var lost = j.gone.indexOf(c.id) >= 0;
         var row = el('div', 'rv-mark' + (j.done.indexOf(c.id) >= 0 || lost ? ' done' : '')), top = el('div', 'rv-mark-top');
         top.appendChild(el('span', 'rv-quote', '「' + (plain(c.old, 40) || t('（空）', '(empty)')) + '」→「' + (plain(c.new, 40) || t('（空）', '(empty)')) + '」'));
         var back = el('button', 'rv-btn', t('撤掉', 'Undo'));
@@ -554,20 +524,18 @@
   D.history = history;
   D.edit = function (node) { var u = unitOf(node); if (u && !why()) { start(u); return true; } return false; };
   D.editable = function (node) { return !why() && !!unitOf(node); };
-  D.unsaved = function () { return dirty().length; };  // 有没保存的改动时，稿子被别人重拼了也不自动刷新（见 review.js）
-  // 给壳用的
+  D.unsaved = function () { return dirty().length; };
   D.ed = { start: start, commit: commit, mode: setMode, cur: function () { return cur; }, save: save, discard: discard,
     undo: function () { return go(past, future, 'before'); }, redo: function () { return go(future, past, 'after'); },
     bold: function () { document.execCommand('bold'); }, sup: function () { document.execCommand('superscript'); }, link: askLink, colour: colour, uncolour: uncolour };
 
   if (presenter) return;
 
-  /* ---------- 编辑视图里：单击一段字就改；讲稿在讲稿栏里点进去改 ---------- */
   stage.addEventListener('click', function (e) {
     if (!mode || cur && cur.el.contains(e.target) || document.body.classList.contains('rv-pick') || !D.current().el.contains(e.target)) return;
     var u = unitOf(e.target);
     if (!u) return;
-    e.preventDefault();  // 点的是链接也不跳走
+    e.preventDefault();
     if (why()) { D.toast(why(), 4000); return; }
     start(u, e.clientX, e.clientY);
   });
@@ -576,7 +544,7 @@
     if (!body || cur || sending || why() || document.body.classList.contains('v-nonotes')) return;
     var c = D.current(), key = c.name + '|' + c.lang + '|n', html = (D.notes && D.notes[c.name] && D.notes[c.name][c.lang]) || '';
     if (pend[key] && pend[key].clash) { showClash(pend[key]); return; }
-    body.innerHTML = html || '<p><br></p>';  // 改的时候显示这一页全部的讲稿，带版本标记的段落有记号
+    body.innerHTML = html || '<p><br></p>';
     begin('notes', body, { key: key, src: html });
   });
   function setMode(on) {
@@ -584,8 +552,8 @@
     mode = on;
     document.body.classList.toggle('ed-mode', on);
   }
-  document.addEventListener('deck:show', function () { emit(); });  // 换页了：讲稿栏上「没保存」的记号跟着换
-  addEventListener('beforeunload', function (e) { if (dirty().length) { e.preventDefault(); e.returnValue = ''; } });  // 有没保存的：浏览器问一句
+  document.addEventListener('deck:show', function () { emit(); });
+  addEventListener('beforeunload', function (e) { if (dirty().length) { e.preventDefault(); e.returnValue = ''; } });
 
   fetch('api/changes').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) {
     served = true;

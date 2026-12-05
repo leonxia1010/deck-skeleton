@@ -1,9 +1,3 @@
-"""页面上直接改（改字、改讲稿、撤掉、全部替换）的测试，不开浏览器。
-
-跑法（在仓库根目录）：python3 -m unittest discover -s tests -p "test_edit.py"
-每个测试用 new_deck.py 新建一份中英两种语言的稿子，调这份稿子自己的 skeleton/ 里的代码。
-页面那一半（edit.js）交给服务的东西，这里用 page_at() 照着它的做法从拼好的工作版里取。
-"""
 import contextlib
 import importlib.util
 import io
@@ -26,7 +20,6 @@ ZH, EN = "zh-Hans", "en"
 
 
 def load(deck, name):
-    """载入某份稿子 skeleton/ 里的一个文件，连它用到的几个一起换成这份稿子的。"""
     for m in ("build", "charts", "htmltree", "edit"):
         sys.modules.pop(m, None)
     spec = importlib.util.spec_from_file_location(name + "_under_test", deck / "skeleton" / (name + ".py"))
@@ -61,14 +54,11 @@ class DeckCase(unittest.TestCase):
         self.file(page).write_text(text.replace(old, new, count), encoding="utf-8")
 
     def shown(self, page, lang):
-        """拼好的工作版里这一页的 <section>，就是浏览器里看到的那一份。"""
         with contextlib.redirect_stdout(io.StringIO()):
             _, info = self.build.assemble(self.cfg())
         return info["by_lang"][lang][info["shown"].index(page)]
 
     def page_at(self, section, e):
-        """照 edit.js 的做法取位置信息：编号、标签、里面的字，前后各一小段字（只数带编号的元素里的字，画出来的图表不数）。
-        返回 (位置信息, 这个元素在页面上的 innerHTML)。"""
         top = next(c for c in self.tree.tree(section).children if not isinstance(c, str))
         found, before, after = [], [], []
 
@@ -91,20 +81,23 @@ class DeckCase(unittest.TestCase):
                 section[node.open_end: node.close_start])
 
     def find(self, section, text, tag=None):
-        """页面上里面的字是 text 的那个元素的编号。"""
         top = next(c for c in self.tree.tree(section).children if not isinstance(c, str))
         hits = [int(dict(n.attrs)["data-e"]) for n in top.walk()
                 if "data-e" in dict(n.attrs) and self.tree.norm(n.text()) == text and (tag is None or n.tag == tag)]
         return hits
 
     def change(self, page, lang, text, new_html=None, tag=None, nth=0, section=None, **more):
-        """在页面上把里面的字是 text 的那一段改成 new_html（不给就交原样）。section 是页面上看到的那一份，不给就现拼。"""
         section = section or self.shown(page, lang)
         at, inner = self.page_at(section, self.find(section, text, tag)[nth])
         return self.edit.edit_text(self.cfg(), page, lang, at, inner if new_html is None else new_html, **more)
 
 
 class Stamp(DeckCase):
+    def test_page_and_server_fold_whitespace_the_same_way(self):
+        js = (self.deck / "skeleton" / "edit.js").read_text(encoding="utf-8")
+        page = re.search(r"function norm\(s\) \{ return s\.replace\(/(.+?)/g", js).group(1)
+        self.assertEqual(page, self.tree.WS.pattern)
+
     def test_work_version_numbers_elements_and_final_does_not(self):
         with contextlib.redirect_stdout(io.StringIO()):
             work, _ = self.build.assemble(self.cfg())
@@ -117,10 +110,10 @@ class Stamp(DeckCase):
         with contextlib.redirect_stdout(io.StringIO()):
             work, _ = self.build.assemble(self.cfg())
             final, _ = self.build.assemble(self.cfg(), "external")
-        for mark in ("sh-top", "deck:dirty", "api/save"):  # 壳、没保存的改动、保存接口
+        for mark in ("sh-top", "deck:dirty", "api/save"):
             self.assertIn(mark, work)
             self.assertNotIn(mark, final)
-        self.assertIn("D.viewport", final)  # 放映脚本里问壳的那一处两边都有；没有壳时不起作用
+        self.assertIn("D.viewport", final)
 
     def test_what_counts_as_a_text_block(self):
         sec = self.tree.Section(
@@ -129,7 +122,7 @@ class Stamp(DeckCase):
             '<svg><text>图里的字</text></svg><div data-chart=\'{}\'></div><p>没写结束<aside class="notes"><p>讲稿</p></aside></section>')
         units = [(sec.els[k].tag, self.tree.norm(sec.els[k].text())) for k in sorted(sec.units)]
         self.assertEqual(units, [("h2", "标题"), ("span", "甲"), ("span", "乙"), ("div", "散字 加粗"), ("li", "一条"), ("li", "里层")])
-        self.assertFalse(any(n.is_notes() or (n.parent and n.parent.is_notes()) for n in sec.els))  # 讲稿不编号
+        self.assertFalse(any(n.is_notes() or (n.parent and n.parent.is_notes()) for n in sec.els))
 
     def test_master_page_number_and_drawn_chart_are_not_numbered(self):
         (self.deck / "master.html").write_text(f'<section lang="{ZH}"><p data-m="tag">母版的字</p></section>\n<section lang="{EN}"><p data-m="tag">Master</p></section>\n',
@@ -142,7 +135,6 @@ class Stamp(DeckCase):
         drawn = re.search(r"data-chart='[^']*'[^>]*>(.*?)</div>\s*<div class=\"chart c2\"", chart, re.S).group(1)
         self.assertTrue(drawn.strip())
         self.assertNotIn("data-e=", drawn)
-        # 页面上多出来的这些东西不影响取位置：图表后面那一段照样改得到
         changed, entry = self.change("chart", ZH, "来源：示例数据，2026 年 11 月", "来源：内部统计", section=chart)
         self.assertTrue(changed)
         self.assertIn('<p class="src">来源：内部统计</p>', self.read("chart"))
@@ -176,7 +168,7 @@ class EditText(DeckCase):
         self.assertEqual(self.read("table"), before.replace("<td>一堆小方块拼的</td><td>一样</td>", "<td>一堆小方块拼的</td><td>第二个</td>"))
 
     def test_file_changed_elsewhere_still_lands_on_the_right_block(self):
-        section = self.shown("text", ZH)  # 页面是这时候打开的
+        section = self.shown("text", ZH)
         self.swap("text", "    <ul>", "    <p>AI 后来在前面插了一段。</p>\n    <ul>")
         self.swap("text", "<p>这一段是一个独立的 p", "<p>AI 改过的 p")
         changed, _ = self.change("text", ZH, "不用图片或符号字符冒充项目符号", "改到了对的那一条", section=section)
@@ -188,7 +180,7 @@ class EditText(DeckCase):
         self.swap("table", "<td>表格</td>", "<td>一样</td>")
         self.swap("table", "<td>看着也像表格</td>", "<td>一样</td>")
         section = self.shown("table", ZH)
-        self.swap("table", "<table>", "<p>插进来的一段</p>\n    <table>")  # 编号全往后挪一个
+        self.swap("table", "<table>", "<p>插进来的一段</p>\n    <table>")
         before = self.read("table")
         self.change("table", ZH, "一样", "第一个", nth=0, section=section)
         self.assertEqual(self.read("table"), before.replace("<td>table 标签</td><td>一样</td>", "<td>table 标签</td><td>第一个</td>"))
@@ -201,7 +193,6 @@ class EditText(DeckCase):
             self.change("text", ZH, "不用图片或符号字符冒充项目符号", "我打的字", section=section)
         self.assertEqual(self.read("text"), before)
         self.assertEqual(ctx.exception.current["html"], "AI 把这一条<b>改了</b>")
-        # 选「用我的」：拿文件里现在的那一段当原文再交一次
         self.edit.edit_text(self.cfg(), "text", ZH, ctx.exception.current["at"], "我打的字")
         self.assertIn("<li>我打的字</li>", self.read("text"))
 
@@ -237,7 +228,7 @@ class EditText(DeckCase):
                   '<li>前 <em class="k" data-x="1">原有的</em> <span data-for="internal">只给内部</span><br/>后</li>')
         section = self.shown("text", ZH)
         at, inner = self.page_at(section, self.find(section, "前 原有的 只给内部后")[0])
-        self.assertIn("data-e=", inner)  # 页面上的行内元素带着编号，写回去不能带
+        self.assertIn("data-e=", inner)
         self.edit.edit_text(self.cfg(), "text", ZH, at, inner.replace("前 ", "前面 "))
         self.assertIn('<li>前面 <em class="k" data-x="1">原有的</em> <span data-for="internal">只给内部</span><br/>后</li>', self.read("text"))
 
@@ -249,7 +240,7 @@ class EditText(DeckCase):
 
     def test_not_a_text_block_is_refused(self):
         section = self.shown("text", ZH)
-        at, _ = self.page_at(section, 1)  # div.body，里面是几个块
+        at, _ = self.page_at(section, 1)
         with self.assertRaises(self.edit.Conflict):
             self.edit.edit_text(self.cfg(), "text", ZH, at, "整块换掉")
 
@@ -265,7 +256,7 @@ class Undo(DeckCase):
         before = self.read("text")
         _, first = self.change("text", ZH, "不用图片或符号字符冒充项目符号", "改一")
         _, second = self.change("text", ZH, "页脚带放出处和口径。", "改二")
-        self.edit.undo(self.cfg(), first["id"])  # 隔了一处，单独撤前面那一处
+        self.edit.undo(self.cfg(), first["id"])
         self.assertIn("<li>不用图片或符号字符冒充项目符号</li>", self.read("text"))
         self.assertIn('<p class="foot">改二</p>', self.read("text"))
         self.edit.undo(self.cfg(), second["id"])
@@ -308,21 +299,19 @@ class Undo(DeckCase):
         _, a = self.change("text", ZH, "不用图片或符号字符冒充项目符号", "改一")
         self.change("text", ZH, "改一", "改<b>二</b>")
         self.change("text", ZH, "改二", "改三")
-        page, left = self.edit.undo(self.cfg(), a["id"], step=True)  # Cmd+Z：只退刚才那一步
+        page, left = self.edit.undo(self.cfg(), a["id"], step=True)
         self.assertIn("<li>改<b>二</b></li>", self.read("text"))
         self.assertEqual((page, left["new"], left["old"]), ("text", "<li>改<b>二</b></li>", "<li>不用图片或符号字符冒充项目符号</li>"))
         self.edit.undo(self.cfg(), a["id"], step=True)
         self.assertIn("<li>改一</li>", self.read("text"))
         self.change("text", ZH, "改一", "改四")
-        page, left = self.edit.undo(self.cfg(), a["id"])  # 历史里的「撤掉」：整条退回最初
+        page, left = self.edit.undo(self.cfg(), a["id"])
         self.assertIsNone(left)
         self.assertEqual(self.read("text"), before)
         self.assertEqual(self.edit.listing(self.cfg())["changes"], [])
 
 
 class SaveMany(DeckCase):
-    """页面上按一次保存：几处一起写。位置都是对着保存前的文件认的。"""
-
     def edits(self, *pairs):
         zh, en = self.shown("text", ZH), self.shown("text", "en")
         out = []
@@ -337,7 +326,7 @@ class SaveMany(DeckCase):
         edits = self.edits((ZH, "列表用 ul 和 li 写，转出来是带项目符号的段落", "第一条改长了很多很多很多很多很多很多很多很多"),
                            (ZH, "不用图片或符号字符冒充项目符号", "第二条"),
                            ("en", "Do not fake bullets with images or symbol characters", "Second"))
-        edits.append({"page": "text", "lang": ZH, "notes": True, "html": "",
+        edits.insert(0, {"page": "text", "lang": ZH, "notes": True, "html": "",
                       "text": "讲者备注写在这里：这页怎么讲、停在哪、要问对方什么。放映时按 N 看，按 P 开讲者视图。交付版不带。"})
         out = self.edit.save_many(self.cfg(), edits, "小王")
         self.assertEqual((out["saved"], out["failed"], [f.name for f in out["files"]]), ([0, 1, 2, 3], [], [self.file("text").name]))
@@ -345,10 +334,10 @@ class SaveMany(DeckCase):
         for want in ("<li>第一条改长了很多很多很多很多很多很多很多很多</li>", "<li>第二条</li>", "<li>Second</li>"):
             self.assertIn(want, now)
         self.assertNotIn("讲者备注写在这里", now)
-        self.assertIn("Speaker notes go here", now)  # 另一种语言的讲稿没动
+        self.assertIn("Speaker notes go here", now)
         changes = self.edit.listing(self.cfg())["changes"]
         self.assertEqual(sorted(c["what"] for c in changes), ["改字", "改字", "改字", "改讲稿"])
-        for c in changes:  # 每一条都能单独撤掉，撤完和原来一字不差
+        for c in changes:
             self.edit.undo(self.cfg(), c["id"])
         self.assertEqual(self.read("text"), before)
 
@@ -387,7 +376,7 @@ class Notes(DeckCase):
         self.assertEqual(self.read("text"), before)
 
     def test_notes_from_nothing_then_cleared(self):
-        before = self.read("table")  # 这一页没有讲稿
+        before = self.read("table")
         changed, entry = self.edit.edit_notes(self.cfg(), "table", ZH, "", "<p>新写的讲稿</p>")
         self.assertTrue(changed)
         zh, en = re.findall(r"<section\b.*?</section>", self.read("table"), re.S)
@@ -396,7 +385,6 @@ class Notes(DeckCase):
         with contextlib.redirect_stdout(io.StringIO()):
             _, info = self.build.assemble(self.cfg())
         self.assertEqual(info["notes"]["table"], {ZH: "<p>新写的讲稿</p>"})
-        # 清空：讲稿块去掉，文件回到原样，这条记录也没了
         changed, gone = self.edit.edit_notes(self.cfg(), "table", ZH, "新写的讲稿", "<p><br></p>")
         self.assertEqual((changed, gone), (True, None))
         self.assertEqual(self.read("table"), before)
@@ -442,7 +430,7 @@ class ReplaceAll(DeckCase):
     def test_listed_places_are_the_places_changed_and_batch_undo_restores(self):
         before = {n: self.read(n) for n in ("cover", "text", "table", "chart", "group", "backup")}
         listed = self.edit.replace_all(self.cfg(), "PPT", "幻灯片", [ZH], dry=True)
-        self.assertEqual({n: self.read(n) for n in before}, before)  # 只列不写
+        self.assertEqual({n: self.read(n) for n in before}, before)
         self.assertFalse((self.deck / "review" / "changes.json").exists())
         done = self.edit.replace_all(self.cfg(), "PPT", "幻灯片", [ZH], by="测试的人", dry=False)
         self.assertEqual(done["hits"], listed["hits"])
@@ -450,7 +438,6 @@ class ReplaceAll(DeckCase):
         self.assertTrue(listed["hits"])
         zh_now = "".join(re.findall(r"<section\b.*?</section>", self.read(n), re.S)[0] for n in before)
         zh_was = "".join(re.findall(r"<section\b.*?</section>", before[n], re.S)[0] for n in before)
-        # 该换的都换了；换不了的（散在别的块中间的字）、注释、属性里的没动，并且列了出来
         self.assertEqual(zh_now.count("PPT"), 4)
         self.assertIn('<div class="mix">散在外面的 PPT<p>里面一段</p></div>', zh_now)
         self.assertIn("<!-- 注释里的 PPT -->", zh_now)
@@ -458,7 +445,7 @@ class ReplaceAll(DeckCase):
         self.assertEqual([s["text"] for s in done["skipped"]], ["散在外面的 PPT"])
         self.assertEqual(zh_now.count("幻灯片"), zh_was.count("PPT") - 4)
         self.assertIn("讲者备注写在这里，幻灯片 也提一句", zh_now)
-        for n in before:  # 英文没碰
+        for n in before:
             self.assertEqual(re.findall(r"<section\b.*?</section>", self.read(n), re.S)[1], re.findall(r"<section\b.*?</section>", before[n], re.S)[1])
         changes = self.edit.listing(self.cfg())["changes"]
         self.assertEqual(len(changes), len(done["hits"]))
@@ -544,7 +531,7 @@ class ReviewMarks(DeckCase):
         m1 = self.mark("不用图片或符号字符冒充项目符号")
         m2 = self.mark("页脚带放出处和口径。")
         self.swap("text", "    <ul>", "    <p>在前面插一段</p>\n    <ul>")
-        text = self.read("text")  # 把列表挪到两段话前面
+        text = self.read("text")
         ul = re.search(r"    <ul>.*?</ul>\n", text, re.S).group(0)
         self.file("text").write_text(text.replace(ul, "", 1).replace('  <div class="body">\n', '  <div class="body">\n' + ul, 1), encoding="utf-8")
         where = self.where(m1, m2)
@@ -567,7 +554,7 @@ class ReviewMarks(DeckCase):
     def test_old_comments_file_still_reads(self):
         old = {"id": "mold1", "lang": ZH, "kind": "text", "tag": "fix", "quote": "冒充", "selector": "div:nth-of-type(1) > ul:nth-of-type(1) > li:nth-of-type(2)",
                "note": "旧版记的", "ts": "2026-11-01T00:00:00.000Z"}
-        self.assertEqual(self.where(old), {})  # 没带位置信息的旧标记，服务不猜，页面按它原来记的路径找
+        self.assertEqual(self.where(old), {})
         gone_page = {"deck": "", "choices": {}, "pages": {"稿子里没有的页": {"status": "", "note": "", "marks": [self.mark("页脚带放出处和口径。")]}}}
         self.assertEqual(list(self.edit.resolve_marks(self.cfg(), gone_page).values()), [None])
 
@@ -592,7 +579,7 @@ class Lint(DeckCase):
         self.assertIn("没写结束标签，这一段在页面上改不了", text)
         self.assertIn("03-table.html 第 6 行：<td>「合并的格子」 合并了格子", text)
         self.assertIn("注意，theme.css 里有行高写成了 normal", text)
-        self.assertEqual(len([l for l in said if "02-text.html" in l]), 5)  # 英文那一半没动，不多报
+        self.assertEqual(len([l for l in said if "02-text.html" in l]), 5)
 
     def test_clean_sample_pages_report_nothing(self):
         out = io.StringIO()
@@ -640,13 +627,11 @@ class FontCache(DeckCase):
 
         subset.Subsetter = boom
         self.assertEqual(self.build.subset_font(self.FONT, chars), first)
-        with self.assertRaises(AssertionError):  # 多了一个字就要重截
+        with self.assertRaises(AssertionError):
             self.build.subset_font(self.FONT, chars | {ord("W")})
 
 
 class Served(DeckCase):
-    """起真的本地服务，走一遍接口。"""
-
     def setUp(self):
         super().setUp()
         with socket.socket() as s:
@@ -686,14 +671,14 @@ class Served(DeckCase):
         self.assertEqual((out["saved"], out["failed"]), ([0], []))
         change = self.call("/api/changes")[1]["changes"][0]
         self.assertEqual(change["by"], "小王")
-        self.assertIn('data-t>页面上改的</li>', out["pages"]["text"]["secs"][ZH])  # 这一页按源文件现拼好带回来
+        self.assertIn('data-t>页面上改的</li>', out["pages"]["text"]["secs"][ZH])
         self.assertIn("<li>页面上改的</li>", self.read("text"))
-        for _ in range(100):  # 等后台重拼完
+        for _ in range(100):
             _, now = self.call("/api/mtime")
             if now["mtime"] != first["mtime"]:
                 break
             time.sleep(0.1)
-        self.assertEqual(now["tokens"], [out["token"]])  # 这次重拼里只有页面上的这一处，开着的页面不用刷新
+        self.assertEqual(now["tokens"], [out["token"]])
         self.assertEqual(now["error"], "")
         self.assertIn('data-t>页面上改的</li>', (self.deck / "index.html").read_text(encoding="utf-8"))
         code, back = self.call("/api/undo", {"id": change["id"]})
@@ -705,7 +690,7 @@ class Served(DeckCase):
         body = self.payload("我打的字")
         self.swap("text", "<li>不用图片或符号字符冒充项目符号</li>", "<li>AI 改了</li>")
         code, out = self.call("/api/save", body)
-        self.assertEqual(code, 200)  # 一次保存里别的照写，所以不整个算失败；没写的这一处带着文件里现在的样子回来
+        self.assertEqual(code, 200)
         self.assertEqual(out["saved"], [])
         self.assertEqual((out["failed"][0]["i"], out["failed"][0]["current"]["html"]), (0, "AI 改了"))
         self.assertIsNone(out["token"])
@@ -734,7 +719,7 @@ class Served(DeckCase):
 
     def test_a_build_by_someone_else_is_not_tagged_as_ours(self):
         self.call("/api/mtime")
-        self.swap("table", "<td>表格</td>", "<td>AI 改的</td>")  # AI 改了别的页，没重拼
+        self.swap("table", "<td>表格</td>", "<td>AI 改的</td>")
         _, first = self.call("/api/mtime")
         code, out = self.call("/api/save", self.payload("页面上改的"))
         for _ in range(100):
@@ -742,7 +727,7 @@ class Served(DeckCase):
             if now["mtime"] != first["mtime"]:
                 break
             time.sleep(0.1)
-        self.assertIsNone(now["tokens"])  # 这次拼进去的不只有页面上的改动，页面要刷新
+        self.assertIsNone(now["tokens"])
 
     def test_other_devices_can_look_but_not_edit(self):
         if not self.lan or self.lan.startswith("127."):

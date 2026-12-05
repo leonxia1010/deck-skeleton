@@ -39,13 +39,10 @@ import build  # noqa: E402
 import edit  # noqa: E402
 REVIEW = ROOT / "review"
 LOCAL = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
-WRITE = threading.Lock()  # 改源文件，一次只一个
-BUILD = threading.Lock()  # 拼工作版，一次只跑一个
+WRITE = threading.Lock()
+BUILD = threading.Lock()
 WAKE = threading.Event()
 START = format(int(time.time() * 1000), "x")
-# seen：上次拼的时候各个源文件的样子，用来看两次拼之间有没有别人（AI）动过源文件
-# builds：{拼出来的 index.html 的修改时间: 这次拼进去的是页面上的哪几处改动}。None 是说不清，页面要刷新
-# pending：页面上改了、还没拼进 index.html 的改动
 STATE = {"seen": {}, "builds": {}, "pending": [], "fonts": "", "error": "", "n": 0}
 
 
@@ -74,8 +71,6 @@ def sources():
 
 
 def rebuild(tokens, quiet=False):
-    """拼工作版，返回新 index.html 的修改时间。tokens 是这次拼进去的页面上的改动；
-    要是上次拼完以后源文件还被别人动过，这次就不算「只有页面上的改动」，开着的页面会刷新。"""
     with BUILD:
         now = sources()
         ours = tokens is not None and now == STATE["seen"]
@@ -95,7 +90,6 @@ def rebuild(tokens, quiet=False):
 
 
 def rebuild_later():
-    """在后台重拼。页面上连着改几处时，拼完一次再拼下一次，不叠着跑。"""
     while True:
         WAKE.wait()
         WAKE.clear()
@@ -105,11 +99,10 @@ def rebuild_later():
             try:
                 rebuild(tokens, quiet=True)
             except SystemExit:
-                pass  # 原因记在 STATE["error"] 里，页面会显示
+                pass
 
 
 def wrote(paths):
-    """页面上的一处改动写进源文件了：记下这些文件现在的样子（是我们自己改的），排一次后台重拼，返回这处改动的记号。"""
     STATE["seen"].update(stat_of(paths))
     STATE["n"] += 1
     token = f"{START}-{STATE['n']}"
@@ -145,12 +138,11 @@ class Handler(BaseHTTPRequestHandler):
                 return json.loads(f.read_text(encoding="utf-8")) if f.exists() else empty
 
             state = read("comments.json", {})
-            # where：带着位置信息的审稿标记现在各指着哪个元素，指不上的是 null
             self.json(200, {"state": state, "done": read("done.json", []), "where": edit.resolve_marks(cfg_now(), state)})
         elif path == "/api/mtime":
-            with BUILD:  # 正在拼就等它拼完：index.html 写好了、还没记下是谁拼的那一小会儿，不能当成别人拼的
+            with BUILD:
                 m = index_mtime()
-                if m not in STATE["builds"]:  # 不是这个服务拼的（AI 自己跑了 build.py）：页面要刷新；源文件以现在的为准
+                if m not in STATE["builds"]:
                     STATE["builds"][m] = None
                     STATE["seen"] = sources()
                 body = {"mtime": m, "tokens": STATE["builds"][m], "error": STATE["error"],
@@ -159,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/fonts":
             self.reply(200, STATE["fonts"].encode(), "text/css; charset=utf-8")
         elif path == "/api/changes":
-            self.json(200, dict(edit.listing(cfg_now()), local=self.client_address[0] in LOCAL))  # local：这个请求是不是这台电脑发的
+            self.json(200, dict(edit.listing(cfg_now()), local=self.client_address[0] in LOCAL))
         elif path == "/api/page":
             try:
                 page = build.work_page(cfg_now(), (parse_qs(url.query).get("name") or [""])[0])
@@ -171,7 +163,6 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, b"not found", "text/plain")
 
     def do_POST(self):
-        """改源文件的三个接口：保存（页面上攒的改字、改讲稿）、撤掉、全部替换。只许这台电脑。"""
         action = {"/api/save": self.post_save, "/api/undo": self.post_undo, "/api/replace": self.post_replace}.get(self.path)
         if not action:
             self.reply(404, b"not found", "text/plain")
@@ -196,13 +187,10 @@ class Handler(BaseHTTPRequestHandler):
             self.json(200, body)
 
     def one_page(self, cfg, page, changed, change):
-        """改了一页里的一处：排后台重拼，把这一页按源文件现拼一份带回去，页面当场换上。"""
         token = wrote([edit.page_file(page)]) if changed else None
         return {"token": token, "change": change, "name": page, "page": build.work_page(cfg, page)}
 
     def post_save(self, cfg, data):
-        """页面上按了保存：攒的几处改动一次写进去。对不上的那几处不写，放在 failed 里带回去（带着文件里现在的样子）。
-        动到的每一页都按源文件现拼一份带回去，页面当场换上。"""
         edits = data["edits"]
         before = {}
         for e in edits:
@@ -212,7 +200,6 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             before.setdefault(e["page"], (path, path.read_text(encoding="utf-8")))
         out = edit.save_many(cfg, edits, str(data.get("by") or "")[:40])
-        # warn：这次保存新带出来的写法毛病，只提示
         warn = [m for path, old in before.values() for m in edit.new_warnings(path.name, old, path.read_text(encoding="utf-8"))]
         return {"token": wrote(out["files"]) if out["files"] else None, "saved": out["saved"], "failed": out["failed"], "warn": warn,
                 "pages": {name: build.work_page(cfg, name) for name in before}}
@@ -306,7 +293,6 @@ def main():
     a = ap.parse_args()
     if not (ROOT / "index.html").exists():
         raise SystemExit("还没有 index.html，先跑 python3 -I skeleton/build.py")
-    # 现在这份 index.html 是谁拼的不知道；它要是比源文件旧，下一次拼出来的就不只有页面上的改动
     index = ROOT / "index.html"
     now = sources()
     STATE["builds"][index_mtime()] = None

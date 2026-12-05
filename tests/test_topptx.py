@@ -30,8 +30,6 @@ NEW_DECK = REPO / "skill" / "scripts" / "new_deck.py"
 sys.path.insert(0, str(HERE))
 import pptx_shapes  # noqa: E402
 
-# 验收样本是真稿子，位置和底版的名字不写在仓库里。
-# 本机的 tests/samples.local.json（不进仓库）里写，环境变量可以盖掉；都没有就跳过那两组。
 _LOCAL_FILE = HERE / "samples.local.json"
 LOCAL = json.loads(_LOCAL_FILE.read_text(encoding="utf-8")) if _LOCAL_FILE.is_file() else {}
 
@@ -341,8 +339,6 @@ class RenderTest(unittest.TestCase):
 
 @unittest.skipUnless(HAS_CHROME and HAS_FORGE and SAMPLE.is_dir() and REF.is_file(), "没有 Chrome、pptx-forge 或验收样本")
 class SampleTest(unittest.TestCase):
-    """报价稿样本：转出来要和交付的 pptx 逐个形状对上"""
-
     @classmethod
     def setUpClass(cls):
         def prepare(copy):

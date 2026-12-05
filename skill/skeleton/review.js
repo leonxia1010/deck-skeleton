@@ -1,8 +1,5 @@
 /* deck-skeleton 审稿栏。只在工作版里有，交付版（--final）不带。稿子里不要改这个文件。
    意见按页面名字存，不按页号存：调顺序、插页、删页都不会错位。
-   标记记的是它指的那个元素的位置信息（编号、标签、里面的字、前后文，和页面上改字用的是同一组，见 edit.js 的 at()）。
-   用 serve.py 打开时由服务按源文件认它现在指着谁（edit.py 的 resolve_marks）；指不上的不猜，列在「对不上」里。
-   以前的版本记的是「第几个同类标签」的路径（selector），这样的旧标记照样能读：找得到、引的字也对得上，就换成新的记法。
    用 skeleton/serve.py 打开时，意见存进稿子的 review/ 目录，稿子重拼后页面自动刷新；
    直接双击 index.html 打开时，意见存在这台电脑的浏览器里，用「复制全部」带走。 */
 (function () {
@@ -14,7 +11,7 @@
   var STATUS = [['ok', '过', 'OK'], ['revise', '要改', 'Revise'], ['drop', '删', 'Drop']];
   var state = { deck: '', pages: {}, choices: {} }, doneIds = [], dirty = false;
   var served = false, isOpen = false, picking = false, hover = null, showingOld = false, pending = null, mtime = null;
-  var where = {}, lostOld = {}, tab = 'rv', needReload = false, fonts = null;  // where：服务认出来的 {标记编号: 元素编号}；lostOld：对不上的旧记法标记
+  var serverTarget = {}, legacyLost = {}, tab = 'rv', needReload = false, fonts = null;
 
   function zh() { return /^zh/.test(document.documentElement.lang); }
   function t(a, b) { return zh() ? a : b; }
@@ -56,7 +53,7 @@
   }
   function load(done) {
     fetch('api/review').then(function (r) { if (!r.ok) throw 0; return r.json(); })
-      .then(function (s) { served = true; adopt(s.state); doneIds = s.done || []; where = s.where || {}; done(); })
+      .then(function (s) { served = true; adopt(s.state); doneIds = s.done || []; serverTarget = s.where || {}; done(); })
       .catch(function () {
         try { adopt(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
         done();
@@ -120,7 +117,6 @@
   }
   function squash(s) { return s.replace(/[ \t\n\r\f]+/g, ' ').trim(); }
   function short(s) { s = squash(s); return s.length > 40 ? s.slice(0, 40) + '…' : s; }
-  // 没开本地服务时自己认：编号上的元素标签和字都对得上就是它；不然看整页里是不是只有一个这样的元素
   function byAt(a, root) {
     function same(n) { return n.tagName.toLowerCase() === a.tag && squash(n.textContent) === squash(a.text); }
     var n = root.querySelector('[data-e="' + a.e + '"]');
@@ -128,28 +124,25 @@
     var hits = [].filter.call(root.querySelectorAll('[data-e]'), same);
     return hits.length === 1 ? hits[0] : null;
   }
-  // 这条标记现在指着页面上的哪个元素。指不上就是 null
   function find(mark, root) {
-    if (!mark.at) return lostOld[mark.id] ? null : bySelector(mark, root);  // 路径上有东西但引的字不在里面：不算指着它
-    if (!served || !(mark.id in where)) return byAt(mark.at, root);  // 刚打的标记服务还没见过，先自己认
-    return where[mark.id] == null ? null : root.querySelector('[data-e="' + where[mark.id] + '"]');
+    if (!mark.at) return legacyLost[mark.id] ? null : bySelector(mark, root);
+    if (!served || !(mark.id in serverTarget)) return byAt(mark.at, root);
+    return serverTarget[mark.id] == null ? null : root.querySelector('[data-e="' + serverTarget[mark.id] + '"]');
   }
-  // 服务说指不上的标记。旧记法的标记要翻到那一页才知道，见 upgrade()
-  function lost(m) { return !!m.at && served && m.id in where && where[m.id] == null; }
-  // 旧记法的标记：按路径找得到元素，引的字也在它里面，就换成新的记法；不然留着原样，算对不上
+  function lost(m) { return !!m.at && served && m.id in serverTarget && serverTarget[m.id] == null; }
   function upgrade(m, root) {
     if (m.at || !m.selector || !D.at) return;
     var n = bySelector(m, root), quote = squash(m.quote.replace(/…$/, ''));
-    if (!n || !n.hasAttribute('data-e') || (m.kind === 'text' ? squash(n.textContent).indexOf(quote) < 0 : snippet(n) !== m.quote)) { lostOld[m.id] = true; return; }
+    if (!n || !n.hasAttribute('data-e') || (m.kind === 'text' ? squash(n.textContent).indexOf(quote) < 0 : snippet(n) !== m.quote)) { legacyLost[m.id] = true; return; }
     m.at = D.at(n);
     delete m.selector;
-    if (served) where[m.id] = m.at.e;
+    if (served) serverTarget[m.id] = m.at.e;
     save();
   }
   function refreshWhere() {
     if (!served) return;
     (dirty ? flush() : Promise.resolve()).then(function () { return fetch('api/review'); }).then(function (r) { return r.json(); })
-      .then(function (s) { where = s.where || {}; doneIds = s.done || []; if (isOpen) render(); else decorate(); }).catch(function () {});
+      .then(function (s) { serverTarget = s.where || {}; doneIds = s.done || []; if (isOpen) render(); else decorate(); }).catch(function () {});
   }
   document.addEventListener('deck:swap', refreshWhere);
   function snippet(node) {
@@ -176,7 +169,6 @@
     };
     pop.appendChild(b);
   });
-  // 审稿栏开着时不靠双击改字（双击会选中一个词，和提意见的手势抢）：弹出的这一条里多一个「直接改」
   var direct = el('button', 'rv-edit');
   direct.onmousedown = function (e) { e.preventDefault(); };
   direct.onclick = function () {
@@ -197,11 +189,10 @@
     pop.style.top = Math.min(box.bottom + 8, innerHeight - 48) + 'px';
   }
 
-  // node 是标记指的元素。它带着编号就记位置信息；母版、页码这些不在源文件这一页里的东西没有编号，还按路径记
   function addMark(kind, tag, quote, node, note) {
     var c = D.current(), id = 'm' + Date.now().toString(36), m = { id: id, lang: c.lang, kind: kind, tag: tag, quote: quote, note: note || '', ts: new Date().toISOString() };
     var numbered = node !== c.el && D.at && node.closest('[data-e]');
-    if (numbered && c.el.contains(numbered)) { m.at = D.at(numbered); if (served) where[id] = m.at.e; }
+    if (numbered && c.el.contains(numbered)) { m.at = D.at(numbered); if (served) serverTarget[id] = m.at.e; }
     else m.selector = pathOf(node, c.el);
     page(c.name, true).marks.push(m);
     save();
@@ -294,9 +285,8 @@
     panel.appendChild(pick);
     panel.appendChild(el('p', 'rv-hint', t('划选页面上的文字也能加标记', 'Or select text on the slide to tag it')));
 
-    // 对不上：标的那句话在现在的稿子里找不到了。不猜它指哪，列出来由人看
     var off = [];
-    D.pages.forEach(function (name) { page(name).marks.forEach(function (m) { if (!isDone(m) && (lost(m) || lostOld[m.id])) off.push([name, m]); }); });
+    D.pages.forEach(function (name) { page(name).marks.forEach(function (m) { if (!isDone(m) && (lost(m) || legacyLost[m.id])) off.push([name, m]); }); });
     if (off.length) {
       panel.appendChild(el('p', 'rv-sub', t('对不上：标的地方现在找不到了（' + off.length + ' 条）', 'Lost: the tagged place can’t be found now (' + off.length + ')')));
       var offList = el('div', 'rv-marks');
@@ -393,7 +383,7 @@
     var node = e.target;
     if (!D.current().el.contains(node)) return;
     setPick(false);
-    pending = { kind: 'element', quote: snippet(node), node: node };  // 弹出四种标记和「直接改」，点哪个算哪个
+    pending = { kind: 'element', quote: snippet(node), node: node };
     openPop(node.getBoundingClientRect());
   }, true);
 
@@ -409,7 +399,7 @@
   document.addEventListener('mousedown', function (e) { if (pending && pending.kind === 'element' && !pop.contains(e.target)) closePop(); });
   document.addEventListener('mouseup', function (e) {
     if (!isOpen || picking || pop.contains(e.target) || panel.contains(e.target)) return;
-    if (D.busy && D.busy()) return;  // 正在页面上改字：选字是在改，不是在提意见
+    if (D.busy && D.busy()) return;
     setTimeout(function () { checkSel(false); }, 0);
   });
   // 触屏上长按选字不触发 mouseup，改听选区变化，选完停一下再弹按钮
@@ -436,7 +426,7 @@
     badge.classList.toggle('open', showingOld);
   }
 
-  D.compareOld = compare;  // 编辑视图里 Tab 是选下一段，对比从「审阅」页签点（shell.js）
+  D.compareOld = compare;
 
   /* ---------- 按键：C 开关审稿栏，Tab 对比旧版。比放映脚本先拿到按键 ---------- */
   addEventListener('keydown', function (e) {
@@ -471,26 +461,27 @@
   D.extraKeys = [['C', '审稿栏：写意见、打标记', 'Review panel: comments and tags']];
   if (D.compare) D.extraKeys.push(['Tab', '和旧版 ' + D.compare + ' 对比', 'Compare with old ' + D.compare]);
 
+  function onlyOurEdits(j) {
+    return j.mtime === D.knownMtime || (j.tokens && j.tokens.every(function (x) { return D.applied && D.applied[x]; }));
+  }
+  function editing() { return (D.busy && D.busy()) || (D.unsaved && D.unsaved()); }
+
   load(function () {
     var was = '';
     try { was = sessionStorage.getItem('rv-open'); } catch (e) {}
     if (was) toggle();
     if (!served) return;
     flush();  // review/done.json 里新标了已处理的，review.md 跟着更新
-    // 稿子重拼后自动刷新。意见已经存在 review/ 里，页号在地址里，刷新后都还在。
-    // 这几种重拼不用刷新，页面已经是新的：拖出血线、拖母版触发的；只拼进了这个窗口自己在页面上改的那几处的（见 edit.js）。
-    // 正在页面上改字、或有改了还没保存的，不打断：等保存或放弃以后再刷新。字体重截过（打了稿子里原来没有的字），只把新字体换上
     setInterval(function () {
       fetch('api/mtime').then(function (r) { return r.json(); }).then(function (j) {
         if (mtime === null) { mtime = j.mtime; fonts = j.fonts; return; }
         if (j.mtime !== mtime) {
           mtime = j.mtime;
-          var ours = j.mtime === D.knownMtime || (j.tokens && j.tokens.every(function (x) { return D.applied && D.applied[x]; }));
-          if (!ours) needReload = true;
+          if (!onlyOurEdits(j)) needReload = true;
         }
         if (j.error && j.error !== D.buildError) D.toast(t('写进去了，但重拼失败：', 'Saved, but the rebuild failed: ') + j.error, 8000);
         D.buildError = j.error;
-        if (needReload) { if (!(D.busy && D.busy()) && !(D.unsaved && D.unsaved())) (dirty ? flush() : Promise.resolve()).then(function () { location.reload(); }); return; }
+        if (needReload) { if (!editing()) (dirty ? flush() : Promise.resolve()).then(function () { location.reload(); }); return; }
         if (j.fonts !== fonts) {
           fonts = j.fonts;
           fetch('api/fonts').then(function (r) { return r.text(); }).then(function (css) {

@@ -142,8 +142,6 @@ def find_chrome():
 # ---------- 量页面 ----------
 
 def measure(cfg, langs, work, template, audience="external", notes="internal"):
-    """拼一份给 audience 看的版本（图片不内嵌，网页里不放讲稿），在 Chrome 里量每种语言的每一页。截好要变成图片的元素。
-    notes 是讲稿按谁筛，False 是不要讲稿。返回 {语言: 量出来的}。"""
     html, info = build.assemble(cfg, view={"audience": audience, "notes": notes}, inline=False, notes_ui=False)
     base = ROOT.as_uri() + "/"
     html = html.replace("<head>", f'<head><base href="{base}">', 1)
@@ -178,7 +176,7 @@ def measure(cfg, langs, work, template, audience="external", notes="internal"):
                     shots[r["id"]] = str(f)
                 chrome.call("Emulation.setDefaultBackgroundColorOverride", {}, s)
             data["shots"] = shots
-            data["notes"] = {name: n[lang] for name, n in info["notes"].items() if n.get(lang)}  # 讲稿：量的那份网页里没有，从页面文件里拿
+            data["notes"] = {name: n[lang] for name, n in info["notes"].items() if n.get(lang)}
             out[lang] = data
     finally:
         chrome.close()
@@ -569,7 +567,6 @@ def main():
     template = bool((cfg.get("pptx") or {}).get("template"))
     work = Path(tempfile.mkdtemp(prefix="deck-pptx-"))
     try:
-        # 不带讲稿的版本也把讲稿读出来，只用来提示「这份稿子有讲稿，没放进这个文件」
         measured = measure(cfg, langs, work, template, view["audience"], view["notes"] or "internal")
         base = cfg.get("output") or ROOT.name
         base = base[:-5] if base.endswith(".html") else base

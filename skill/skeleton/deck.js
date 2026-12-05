@@ -10,7 +10,6 @@
   LANGS.forEach(function (l) {
     pages[l] = [].slice.call(stage.querySelectorAll('.slide:not(.old)[lang="' + l + '"]'));
   });
-  // live 是现在放映的那些页：平时就是全部；工作版里切换版本时，只留这一版有的页（见 D.setFilter）
   var live = {}, keep = null;
   function relist() { LANGS.forEach(function (l) { live[l] = keep ? pages[l].filter(keep) : pages[l]; }); }
   relist();
@@ -55,7 +54,7 @@
   function fit() {
     var de = document.documentElement, side = [0, 0];
     if (!document.body.classList.contains('bare')) D.insets.forEach(function (f) { var s = f(); side = [Math.max(side[0], s[0]), Math.max(side[1], s[1])]; });
-    var box = D.viewport && D.viewport();  // 工作版的编辑视图（shell.js）说页面该放在哪个框里；别的时候占满窗口
+    var box = D.viewport && D.viewport();
     if (!box) box = { x: 0, y: 0, w: de.clientWidth - side[0], h: de.clientHeight - side[1] };
     var k = Math.min(box.w / 1920, box.h / 1080);
     stage.style.transform = 'scale(' + k + ')';
@@ -244,7 +243,6 @@
   if (LANGS.length > 1) { $('lang').textContent = LANGS.map(label).join(' / '); $('lang').onclick = switchLang; }
   else $('lang').style.display = 'none';
 
-  // 只放映一部分页：fn 拿到一页的 <section>，回答留不留。换完尽量停在原来那一页，那一页不在了就停在它前面最近的一页
   D.setFilter = function (fn) {
     var at = pages[lang].indexOf(live[lang][i]);
     keep = fn;
