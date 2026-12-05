@@ -705,6 +705,25 @@ class Served(DeckCase):
         self.assertEqual(out["where"], {"mabc": at["e"]})
         self.assertEqual(json.loads((self.deck / "review" / "replies.json").read_text(encoding="utf-8")), replies)
 
+    def test_the_old_comments_file_is_kept_when_the_page_rewrites_it(self):
+        def put(state):
+            req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/review", data=json.dumps({"state": state, "md": ""}).encode(),
+                                         headers={"Content-Type": "application/json"}, method="PUT")
+            urllib.request.urlopen(req, timeout=30).close()
+
+        review = self.deck / "review"
+        put({"v": 2, "deck": "", "choices": {}, "all": [], "pages": {}})
+        self.assertFalse((review / "comments.v1.json").exists())
+        old = '{"deck": "整体意见", "choices": {}, "pages": {"text": {"status": "revise", "note": "", "marks": []}}}'
+        (review / "comments.json").write_text(old, encoding="utf-8")
+        put({"deck": "整体意见改了", "choices": {}, "pages": {}})
+        self.assertFalse((review / "comments.v1.json").exists())
+        (review / "comments.json").write_text(old, encoding="utf-8")
+        put({"v": 2, "deck": "", "choices": {}, "all": [{"id": "m1"}], "pages": {}})
+        self.assertEqual((review / "comments.v1.json").read_text(encoding="utf-8"), old)
+        put({"v": 2, "deck": "", "choices": {}, "all": [], "pages": {}})
+        self.assertEqual((review / "comments.v1.json").read_text(encoding="utf-8"), old)
+
     def test_conflict_comes_back_with_current_content(self):
         body = self.payload("我打的字")
         self.swap("text", "<li>不用图片或符号字符冒充项目符号</li>", "<li>AI 改了</li>")

@@ -7,6 +7,7 @@
 
 存下来的文件：
   review/comments.json   全部批注的原始数据，由页面写，别手改
+  review/comments.v1.json  v0.9 以前的意见文件，页面把它搬成新格式时原样留的一份。要装回旧版骨架时，把它改名回 comments.json
   review/review.md       整理好的文字版，给人和 AI 读。只列还等着回的，每条带编号
   review/changes.json    在页面上直接改过的地方（改字、改讲稿、全部替换），一处一条，能撤掉。别手改
   review/changes.md      上面那份的文字版，给人和 AI 读
@@ -110,6 +111,19 @@ def wrote(paths):
     STATE["pending"].append(token)
     WAKE.set()
     return token
+
+
+def keep_old_comments(new):
+    """页面第一次把旧格式的意见文件搬成批注的新格式时，把旧的那份原样留一份。装回旧版骨架时把它改回 comments.json 就行。"""
+    now, kept = REVIEW / "comments.json", REVIEW / "comments.v1.json"
+    if kept.exists() or not now.exists() or new.get("v") != 2:
+        return
+    try:
+        old = json.loads(now.read_text(encoding="utf-8"))
+    except ValueError:
+        old = None
+    if not isinstance(old, dict) or (old and old.get("v") != 2):
+        kept.write_bytes(now.read_bytes())
 
 
 def is_number(v):
@@ -231,6 +245,7 @@ class Handler(BaseHTTPRequestHandler):
             self.put_master(data.get("name"), data.get("box"))
             return
         REVIEW.mkdir(exist_ok=True)
+        keep_old_comments(data["state"])
         (REVIEW / "comments.json").write_text(json.dumps(data["state"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (REVIEW / "review.md").write_text(data["md"], encoding="utf-8")
         self.reply(200, b"ok", "text/plain")
