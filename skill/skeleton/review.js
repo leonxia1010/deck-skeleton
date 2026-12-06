@@ -52,14 +52,81 @@
   function changed() { document.dispatchEvent(new CustomEvent('deck:comments')); }
 
   /* ---------- 存和取 ---------- */
-  var saveTimer;
+  var saveTimer, base = blank(), rev = '', syncing = Promise.resolve(), drawLater = false;
+  function blank() { return { v: 2, deck: '', pages: {}, all: [], choices: {} }; }
+  function copy(x) { return JSON.parse(JSON.stringify(x)); }
+  function canon(x) {
+    return JSON.stringify(x, function (k, v) {
+      return v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce(function (o, key) { o[key] = v[key]; return o; }, {}) : v;
+    });
+  }
+  function threadsOf(s) {
+    var out = {};
+    (s.all || []).forEach(function (th) { out[th.id] = { th: th, page: '' }; });
+    Object.keys(s.pages || {}).forEach(function (n) { (s.pages[n].marks || []).forEach(function (th) { out[th.id] = { th: th, page: n }; }); });
+    return out;
+  }
+  function merge(file) {
+    if (!file || file.v !== 2) file = blank();
+    var was = threadsOf(base), mine = threadsOf(state), theirs = threadsOf(file), moved = false;
+    Object.keys(theirs).forEach(function (id) {
+      var o = was[id], m = mine[id], f = theirs[id];
+      if (o && !m) return;
+      if (m && (!o || canon(m.th) !== canon(o.th))) {
+        f.th.msgs.forEach(function (x) {
+          if (m.th.msgs.some(function (y) { return y.ts === x.ts && y.text === x.text; })) return;
+          m.th.msgs.push(copy(x));
+          moved = true;
+        });
+        return;
+      }
+      if (m && canon(m.th) === canon(f.th)) return;
+      if (m) { Object.keys(m.th).forEach(function (k) { delete m.th[k]; }); Object.assign(m.th, copy(f.th)); }
+      else (f.page ? marksOf(f.page, true) : state.all).push(copy(f.th));
+      moved = true;
+    });
+    Object.keys(mine).forEach(function (id) {
+      if (theirs[id] || !was[id] || canon(mine[id].th) !== canon(was[id].th)) return;
+      var list = mine[id].page ? marksOf(mine[id].page) : state.all;
+      list.splice(list.indexOf(mine[id].th), 1);
+      moved = true;
+    });
+    var fc = file.choices || {}, bc = base.choices || {};
+    Object.keys(Object.assign({}, bc, fc)).forEach(function (k) {
+      if (state.choices[k] !== bc[k] || state.choices[k] === fc[k]) return;
+      if (fc[k] == null) delete state.choices[k]; else state.choices[k] = fc[k];
+      moved = true;
+    });
+    return moved;
+  }
+  function busyTyping() {
+    return !!typed() || isOpen && [].some.call(panel.querySelectorAll('textarea'), function (x) { return x === document.activeElement || x.value.trim(); });
+  }
+  function sync(force) {
+    return fetch('api/review').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (s) {
+      var mine = canon(state) !== canon(base);
+      doneIds = s.done || [];
+      replies = s.replies || {};
+      Object.assign(serverTarget, s.where || {});
+      if (merge(s.state)) { if (busyTyping()) drawLater = true; else { redraw(); changed(); } }
+      base = s.state && s.state.v === 2 ? s.state : blank();
+      rev = s.rev;
+      if (!mine && !force) return;
+      var body = JSON.stringify({ state: state, md: toMd(), rev: s.rev }), sent = JSON.parse(body).state;
+      return fetch('api/review', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: body }).then(function (r) {
+        if (r.status === 409) return sync(force);
+        if (!r.ok) throw 0;
+        base = sent;
+        return r.json().then(function (j) { rev = j.rev; }, function () {});
+      });
+    });
+  }
   function save() { dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 300); changed(); }
-  function flush() {
+  function flush(force) {
     clearTimeout(saveTimer);
     dirty = false;
     if (served) {
-      return fetch('api/review', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ state: state, md: toMd() }) })
-        .then(function (r) { if (!r.ok) throw 0; })
+      return syncing = syncing.then(function () { return sync(force === true); })
         .catch(function () { D.toast(t('没存上：本地服务停了', 'Not saved: the local server stopped'), 4000); });
     }
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
@@ -89,7 +156,7 @@
   }
   function load(done) {
     fetch('api/review').then(function (r) { if (!r.ok) throw 0; return r.json(); })
-      .then(function (s) { served = true; var moved = adopt(s.state); doneIds = s.done || []; replies = s.replies || {}; serverTarget = s.where || {}; if (moved) dirty = true; done(); })
+      .then(function (s) { served = true; var moved = adopt(s.state); base = moved || !s.state || s.state.v !== 2 ? blank() : copy(s.state); rev = s.rev; doneIds = s.done || []; replies = s.replies || {}; serverTarget = s.where || {}; if (moved) dirty = true; done(); })
       .catch(function () {
         try { if (adopt(JSON.parse(localStorage.getItem(KEY) || '{}'))) flush(); } catch (e) {}
         done();
@@ -184,11 +251,7 @@
     if (served) serverTarget[m.id] = m.at.e;
     save();
   }
-  function refreshWhere() {
-    if (!served) return;
-    (dirty ? flush() : Promise.resolve()).then(function () { return fetch('api/review'); }).then(function (r) { return r.json(); })
-      .then(function (s) { serverTarget = s.where || {}; doneIds = s.done || []; replies = s.replies || {}; redraw(); changed(); }).catch(function () {});
-  }
+  function refreshWhere() { if (served) flush().then(function () { redraw(); changed(); }); }
   document.addEventListener('deck:swap', refreshWhere);
   function snippet(node) {
     var s = node.textContent.trim().replace(/\s+/g, ' ');
@@ -719,7 +782,7 @@
     if (was) toggle(); else drawPins();
     changed();
     if (!served) return;
-    flush();  // 别人在 review/replies.json 里回了话，review.md 跟着更新
+    flush(true);  // 别人在 review/replies.json 里回了话，review.md 跟着更新
     setInterval(function () {
       fetch('api/mtime').then(function (r) { return r.json(); }).then(function (j) {
         if (mtime === null) { mtime = j.mtime; fonts = j.fonts; return; }
@@ -730,6 +793,8 @@
         if (j.error && j.error !== D.buildError) D.toast(t('写进去了，但重拼失败：', 'Saved, but the rebuild failed: ') + j.error, 8000);
         D.buildError = j.error;
         if (needReload) { if (!editing()) (dirty ? flush() : Promise.resolve()).then(function () { location.reload(); }); return; }
+        if (j.review !== rev && !dirty) flush();
+        else if (drawLater && !busyTyping()) { drawLater = false; redraw(); changed(); }
         if (j.fonts !== fonts) {
           fonts = j.fonts;
           fetch('api/fonts').then(function (r) { return r.text(); }).then(function (css) {
