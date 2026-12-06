@@ -68,11 +68,10 @@ class Arrange(base.DeckCase):
         self.assertEqual(len(out["failed"]), 1)
         self.assertIn("空的", out["failed"][0]["error"])
 
-    def test_only_items_paragraphs_and_rows_can_be_removed_or_added(self):
+    def test_only_items_paragraphs_and_rows_can_be_added(self):
         before = self.read("text")
         paragraphs = [{"at": at} for at in self.all_of("text", "p") if at["text"] != "页脚带放出处和口径。"]
         blocks = [{"at": self.all_of("text", "div")[1]}, {"at": self.all_of("text", "ul")[0]}]
-        self.assertEqual(len(self.save(self.kids("text", "div", blocks[:1]))["failed"]), 1)
         self.assertEqual(len(self.save(self.kids("text", "div", blocks + [{"like": blocks[1]["at"], "html": "x"}]))["failed"]), 1)
         self.assertEqual(self.read("text"), before)
         self.assertEqual(self.save(self.kids("text", "div", [paragraphs[0], {"like": paragraphs[0]["at"], "html": "中间加一段"}], nth=1))["failed"], [])
@@ -80,6 +79,49 @@ class Arrange(base.DeckCase):
         self.assertIn("自己折行。</p>\n      <p>中间加一段</p>\n    </div>", after)
         self.assertNotIn("要在固定位置断行", after.split('lang="en"')[0])
         self.assertEqual(self.changes()[-1]["what"], "改段落")
+
+    def test_a_whole_block_is_removed_with_its_lines_and_undo_puts_it_back(self):
+        before = self.read("text")
+        en_before = before.split('lang="en"')[1]
+        block = before.split("  <div class=\"body\">\n", 1)[1].split(LIST, 1)[0]
+        out = self.save(self.kids("text", "div", [{"at": self.all_of("text", "ul")[0]}]))
+        self.assertEqual(out["failed"], [])
+        self.assertEqual(self.read("text"), before.replace(block, "", 1))
+        self.assertEqual(self.read("text").split('lang="en"')[1], en_before)
+        c = self.changes()[-1]
+        self.assertEqual((c["what"], c["label"][:13], c["sync"]), ("删一样", "删「这一段是一个独立的 p", ["en"]))
+        self.edit.undo(self.cfg(), c["id"])
+        self.assertEqual(self.read("text"), before)
+
+    def test_two_cards_go_in_one_save_and_the_one_left_stays_as_written(self):
+        before = self.read("group")
+        cards = [{"at": at} for at in self.all_of("group", "div")[1:]]
+        zh = before.split('lang="en"')[0]
+        kept = zh[zh.index("    <div class=\"card\" data-ppt=\"group\" style=\"position:absolute;left:603px"):]
+        kept = kept[:kept.index("</div>\n") + 7]
+        self.assertEqual(self.save(self.kids("group", "div", cards[1:2]))["failed"], [])
+        after = self.read("group")
+        self.assertEqual(after.split('lang="en"')[1], before.split('lang="en"')[1])
+        self.assertIn("  <div class=\"body\">\n" + kept + "  </div>", after.split('lang="en"')[0])
+        self.assertEqual(after.split('lang="en"')[0].count("class=\"card\""), 1)
+        self.assertEqual(self.changes()[-1]["what"], "删 2 样")
+
+    def test_a_picture_in_its_own_frame_is_named_as_a_picture(self):
+        self.swap("text", LIST, LIST + '    <div style="position:absolute;left:0;top:400px;width:200px"><img src="assets/mark.svg" alt=""></div>\n')
+        before = self.read("text")
+        body = self.all_of("text", "div")[0]
+        keep = [{"at": at} for at in self.all_of("text", "div")[1:2]] + [{"at": self.all_of("text", "ul")[0]}]
+        self.assertEqual(self.save({"page": "text", "lang": ZH, "at": body, "kids": keep})["failed"], [])
+        self.assertNotIn("assets/mark.svg", self.read("text").split('lang="en"')[0])
+        self.assertEqual(self.changes()[-1]["label"], "删「一张图」")
+        self.edit.undo(self.cfg(), self.changes()[-1]["id"])
+        self.assertEqual(self.read("text"), before)
+
+    def test_a_box_cannot_be_emptied_and_the_refusal_says_to_take_the_whole_box(self):
+        before = self.read("group")
+        out = self.save(self.kids("group", "div", [], nth=1))
+        self.assertIn("选中整个框", out["failed"][0]["error"])
+        self.assertEqual(self.read("group"), before)
 
     def test_something_that_is_not_a_child_of_that_box_is_refused(self):
         foot = next(at for at in self.all_of("text", "p") if at["text"] == "页脚带放出处和口径。")
