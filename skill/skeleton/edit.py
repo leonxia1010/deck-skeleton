@@ -226,7 +226,7 @@ def changes_md(changes, cfg):
     title = cfg["title"] if isinstance(cfg["title"], str) else cfg["title"][langs[0]]
     order = [page_name(n) for n, _ in build.page_files()]
     todo = [c for c in changes if c["id"] not in done]
-    sync = [c for c in todo if c.get("sync") and c["id"] not in lost]
+    sync = [c for c in todo if c.get("sync") and (c["id"] not in lost or c["kind"] == "kids")]
     rest = [c for c in todo if c not in sync][-20:]
 
     def lines(items):
@@ -237,7 +237,7 @@ def changes_md(changes, cfg):
                 if c["page"] != page:
                     continue
                 who = f"，{c['by']} 改" if c.get("by") else ""
-                wait = "这一段后来又改过，以文件里现在的为准，" if c["id"] in lost else f"待同步：{'、'.join(c['sync'])}，" if c.get("sync") else ""
+                wait = "这一段后来又改过，以文件里现在的为准，" if c["id"] in lost and c not in sync else f"待同步：{'、'.join(c['sync'])}，" if c.get("sync") else ""
                 did = f" {c['label']}，在「{_short(c['at']['text'], 20) or c['at']['tag']}」{c.get('place', '上')}" if c.get("label") else f"「{_short(c['old']) or '（空）'}」→「{_short(c['new']) or '（空）'}」"
                 out.append(f"- [{c['what']}] {c['lang']}{did}"
                            f"（{wait}编号 {c['id']}{who}，{c['ts'][:16].replace('T', ' ')}）")
@@ -268,6 +268,8 @@ def listing(cfg):
 
 
 def _where(src, a, b, c):
+    if c.get("spot"):
+        return _spot_at(src, a, b, c)
     hits = [m.start() for m in re.finditer(re.escape(c["new"]), src[a:b])]
     if len(hits) > 1 and c.get("at"):
         sec = Section(src[a:b])
@@ -446,10 +448,49 @@ def _rendered(src, lo, hi, plans):
     return "".join(out + [src[pos:hi]]), marks
 
 
+def _kid_nodes(node):
+    return [c for c in node.children if isinstance(c, Node)]
+
+
+def _between(text, parent, kids, lo, hi):
+    return text[kids[lo - 1].end if lo else parent.open_end: kids[hi].start if hi < len(kids) else parent.close_start]
+
+
+def _spot(old, after, node):
+    was = next(c for c in tree(old).children if isinstance(c, Node))
+    then, now = _kid_nodes(was), _kid_nodes(node)
+    olds, news = [old[c.start:c.end] for c in then], [after.text[c.start:c.end] for c in now]
+    lo = 0
+    while lo < min(len(olds), len(news)) and olds[lo] == news[lo]:
+        lo += 1
+    same = 0
+    while same < min(len(olds), len(news)) - lo and olds[-1 - same] == news[-1 - same]:
+        same += 1
+    path, n = [], node
+    while n is not after.top:
+        path.insert(0, next(k for k, c in enumerate(_kid_nodes(n.parent)) if c is n))
+        n = n.parent
+    spot = {"path": path, "tags": [c.tag for c in now], "from": lo, "to": len(news) - same}
+    return _between(old, was, then, lo, len(olds) - same), _between(after.text, node, now, lo, len(news) - same), spot
+
+
+def _spot_at(src, a, b, c):
+    sec, spot = Section(src[a:b]), c["spot"]
+    node = sec.top
+    for k in spot["path"]:
+        kids = _kid_nodes(node) if node else []
+        node = kids[k] if k < len(kids) else None
+    kids = _kid_nodes(node) if node else []
+    if node is None or node.tag != c["at"]["tag"] or [n.tag for n in kids] != spot["tags"]:
+        return None
+    x = kids[spot["from"] - 1].end if spot["from"] else node.open_end
+    return a + x if _between(sec.text, node, kids, spot["from"], spot["to"]) == c["new"] else None
+
+
 def _write_plans(cfg, page, path, src, plans, by, changes):
     out, marks = _rendered(src, 0, len(src), plans)
     landed, secs, entries = {id(p): off for p, off in marks}, {}, {}
-    for p in sorted(plans, key=lambda p: p["pos"]):
+    for p in sorted(plans, key=lambda p: (p.get("kind") == "kids", -p["pos"] if p.get("kind") == "kids" else p["pos"])):
         if id(p) not in landed:
             entries[id(p)] = LOST
             continue
@@ -460,8 +501,9 @@ def _write_plans(cfg, page, path, src, plans, by, changes):
         k = next(n for n, x in enumerate(after.els) if x.start == landed[id(p)] - a2)
         if p.get("kind") == "kids":
             old = src[p["pos"]: p["open_end"]] + _rendered(src, p["open_end"], p["close_start"], plans)[0] + src[p["close_start"]: p["end"]]
-            entry = _entry("kids", p["what"], page, path, p["lang"], old, out[a2 + after.els[k].start: a2 + after.els[k].end], after.at(k), by, None, cfg)
-            entry.update(label=p["label"], place="里")
+            was, now, spot = _spot(old, after, after.els[k])
+            entry = _entry("kids", p["what"], page, path, p["lang"], was, now, after.at(k), by, None, cfg)
+            entry.update(label=p["label"], place="里", spot=spot)
             changes.append(entry)
             entries[id(p)] = entry
         else:
