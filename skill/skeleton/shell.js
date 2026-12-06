@@ -258,7 +258,8 @@
   function grab(node) {
     var target = movable(node);
     if (!target) { tip(CANNOT_MOVE); return null; }
-    if (target !== node) { select(target); tip('这一块排在外面的框里，动的是外面的框'); }
+    if (target !== sel) select(target);
+    if (target !== node) tip('这一块排在外面的框里，动的是外面的框');
     return target;
   }
   function nudge(node, prop, by) {
@@ -295,7 +296,7 @@
     function move(ev) {
       var dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
       if (!moved) {
-        if (Math.abs(dx) + Math.abs(dy) < 3) return;
+        if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
         target = grab(node);
         if (!target) { end(); return; }
         moved = true;
@@ -707,6 +708,8 @@
     syncRight();
   }
   document.addEventListener('deck:dirty', function (e) {
+    fmKey = null;
+    setTimeout(refresh, 0);
     var d = state = e.detail, rest = d.unsaved - d.failed;
     saveEl.textContent = d.saving ? '正在保存…' : d.failed ? d.failed + ' 处没存上' + (rest ? '，' + rest + ' 处没保存' : '') : d.unsaved ? '有 ' + d.unsaved + ' 处没保存' : '已保存';
     saveEl.setAttribute('data-s', d.saving ? 'saving' : d.failed ? 'failed' : d.unsaved ? 'dirty' : 'ok');
@@ -807,9 +810,10 @@
   }
   stage.addEventListener('mousedown', function (e) {
     if (view !== 'edit' || e.button || has('m-mode') || has('rv-pick') || ed() || !D.current().el.contains(e.target)) return;
-    var held = sel && sel.contains(e.target) ? sel : e.target.closest('[data-t]') ? null : thingAt(e.target);
+    var words = e.target.closest('[data-t]'), held = sel && sel.contains(e.target) ? sel : words ? movable(words) && words : thingAt(e.target);
     if (!held) return;
-    if (held !== sel) select(held);
+    if (words) e.preventDefault();
+    else if (held !== sel) select(held);
     dragBox(e, held, '');
   });
   stage.addEventListener('dblclick', function (e) {
@@ -835,7 +839,7 @@
     var kbp = $('kbp'), rows = [['单击一段字', '进去打字'], ['Esc', '退出打字，选中这一段；再按一次什么都不选'], ['回车', '选中一段时进去打字并全选，再打字就换掉原来的字'], ['打字', '选中一段时：接在这一段后面打'],
       ['Tab　⇧Tab', '选下一段、上一段；打字时跳到下一段'], ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B', '加粗'], ['⌘F', '查找替换和改动历史'], ['⇧⌘M', '新建批注：挂在选中的东西或选中的字上'],
       ['回车（打字时）', '列表里的一条、一段字：从光标处拆出新的一条。标题、表格格子和单独摆位置的字里是换行'], ['⇧回车', '打字时换行'], ['退格　Delete', '空的一条上按退格：删掉这一条。选中一条或一段时按 Delete：删掉它'],
-      ['拖', '选中的东西拖着挪位置，拖八个圆点改大小，会贴出血线和中线'], ['方向键', '选中时：挪一像素，按住 Shift 挪十像素'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
+      ['拖', '按住字、图、框直接拖着挪位置；点一下字是进去打字。选中后拖八个圆点改大小，会贴出血线和中线'], ['方向键', '选中时：挪一像素，按住 Shift 挪十像素'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
       ['↑　↓', '没选中时：上一页、下一页'], ['F6', '在页面、缩略图、讲稿之间转'], ['⌘↩　⇧⌘↩', '从这一页放映、从头放映；Esc 回来']];
     Object.keys(PASS).forEach(function (k) { if (k !== 'l' || D.langs.length > 1) rows.push([k.toUpperCase(), '没选中时：' + PASS[k]]); });
     if (kbp.classList.contains('open')) { kbp.classList.remove('open'); return; }
