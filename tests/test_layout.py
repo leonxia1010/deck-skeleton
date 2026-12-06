@@ -6,6 +6,7 @@ import test_edit as base
 ZH = base.ZH
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
 PNG_URL = "data:image/png;base64," + base64.b64encode(PNG).decode()
+JPG_URL = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff\xe0jfif").decode()
 
 
 class Layout(base.DeckCase):
@@ -166,9 +167,15 @@ class Layout(base.DeckCase):
         self.assertEqual(self.read("cover").count('src="assets/a-2.png"'), 2)
         self.assertFalse((self.deck / "assets" / "a-3.png").exists())
 
+    def test_the_file_type_decides_the_ending_not_the_file_name(self):
+        self.save({"page": "cover", "lang": ZH, "at": self.image_at(), "image": {"name": "照片.jfif", "data": JPG_URL}})
+        self.save({"page": "cover", "lang": "en", "at": self.image_at("en"), "image": {"name": "photo.JPEG", "data": JPG_URL}})
+        self.assertEqual([c["label"] for c in self.changes()[-2:]], ["mark.svg → 照片.jpg", "mark.svg → photo.jpeg"])
+        self.assertTrue((self.deck / "assets" / "照片.jpg").exists())
+
     def test_what_is_not_a_picture_is_refused(self):
         before = self.read("cover")
-        tries = [{"name": "a.exe", "data": PNG_URL}, {"name": "a.png", "data": "data:text/html;base64,PGI+"}, {"name": "a.png", "data": "没有逗号"}, {"name": "../a.png", "data": PNG_URL}]
+        tries = [{"name": "a.bmp", "data": "data:image/bmp;base64,Qk0="}, {"name": "a.png", "data": "data:text/html;base64,PGI+"}, {"name": "a.png", "data": "没有逗号"}, {"name": "../a.png", "data": PNG_URL}]
         results = [self.save({"page": "cover", "lang": ZH, "at": self.image_at(), "image": t}) for t in tries]
         self.assertEqual([len(r["failed"]) for r in results], [1, 1, 1, 0])
         self.assertTrue((self.deck / "assets" / "a.png").exists())
