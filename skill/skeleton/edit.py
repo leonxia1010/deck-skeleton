@@ -498,7 +498,13 @@ def with_box(open_tag, box):
     style = attribute_value(open_tag, "style")
     for prop, value in box.items():
         m = declared(style, prop)
-        style = style[:m.start(1)] + value + style[m.end(1):] if m else style.rstrip().rstrip(";") + (";" if style.strip() else "") + f"{prop}:{value}"
+        if value is None:
+            style = (style[:m.start()] + style[m.end():]).strip().strip(";") if m else style
+        else:
+            style = style[:m.start(1)] + value + style[m.end(1):] if m else style.rstrip().rstrip(";") + (";" if style.strip() else "") + f"{prop}:{value}"
+    written = attribute(open_tag, "style")
+    if not style.strip() and written:
+        return open_tag[:written.start()] + open_tag[written.end():]
     return with_attribute(open_tag, "style", style)
 
 
@@ -507,7 +513,7 @@ def box_label(old_tag, new_tag):
         m = declared(attribute_value(tag, "style"), prop)
         return m.group(1).strip().removesuffix("px") if m else ""
 
-    return "，".join(f"{BOX_NAMES[p]} {px(old_tag, p) + '→' if px(old_tag, p) else ''}{px(new_tag, p)}" for p in BOX_PROPS if px(old_tag, p) != px(new_tag, p))
+    return "，".join(f"{BOX_NAMES[p]} {px(old_tag, p) + '→' if px(old_tag, p) else ''}{px(new_tag, p) or '不写'}" for p in BOX_PROPS if px(old_tag, p) != px(new_tag, p))
 
 
 def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes):
@@ -531,7 +537,7 @@ def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes):
 
 
 def move_box(cfg, page, path, src, lang, at, box, by, changes):
-    if not box or any(p not in BOX_PROPS or not re.fullmatch(r"-?\d+(\.\d+)?px", str(v)) for p, v in box.items()):
+    if not box or any(p not in BOX_PROPS or v is not None and not re.fullmatch(r"-?\d+(\.\d+)?px", str(v)) for p, v in box.items()):
         raise Conflict("位置和大小要写成像素")
 
     def rewrite(node, old):

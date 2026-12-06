@@ -56,6 +56,19 @@ class Layout(base.DeckCase):
         self.assertEqual((out["saved"], out["failed"]), ([0, 1], []))
         self.assertIn('<p class="foot" style="top:900px">页脚改过。</p>', self.read("text"))
 
+    def test_taking_the_position_off_again_puts_the_file_back(self):
+        before = self.read("text")
+        self.save({"page": "text", "lang": ZH, "at": self.at("text", "页脚带放出处和口径。", "p"), "box": {"left": "120px", "top": "300px"}})
+        self.save({"page": "text", "lang": ZH, "at": self.at("text", "页脚带放出处和口径。", "p"), "box": {"left": None, "top": None}})
+        self.assertEqual(self.read("text"), before)
+
+    def test_taking_one_value_off_keeps_the_rest_of_the_style(self):
+        self.swap("text", '<p class="foot">', '<p style="color:red; left: 10px; top:5px" class="foot">')
+        out = self.save({"page": "text", "lang": ZH, "at": self.at("text", "页脚带放出处和口径。", "p"), "box": {"left": None, "top": "8px"}})
+        self.assertEqual((out["saved"], out["failed"]), ([0], []))
+        self.assertIn('<p style="color:red; top:8px" class="foot">', self.read("text"))
+        self.assertEqual(self.changes()[-1]["label"], "横 10→不写，竖 5→8")
+
     def test_a_position_that_is_not_pixels_is_refused(self):
         before = self.read("text")
         for bad in ({"left": "10%"}, {"left": "10px;color:red"}, {"color": "10px"}, {}):

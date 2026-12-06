@@ -235,7 +235,7 @@
     }, 0);
   }
 
-  var pend = {}, past = [], future = [], showing = null;
+  var pend = {}, past = [], future = [], showing = null, beyond = false;
   function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return r.html !== r.base; }); }
   var BOX = ['left', 'top', 'width', 'height'], BLOCK = /^(LI|P)$/, WRAPPER = /^T(BODY|HEAD|FOOT)$/, NOUN = { LI: ['条', 'item'], P: ['段', 'paragraph'], TR: ['行', 'row'] }, made = 0;
   function isWhole(r) { return r.kind === 'box' || r.kind === 'image' || r.kind === 'kids'; }
@@ -268,7 +268,7 @@
     }
     if (r.kind === 'image') return { page: r.page, lang: r.lang, at: at(node), image: { name: r.files[r.html] || 'image.png', data: r.html } };
     var was = JSON.parse(r.base), now = JSON.parse(r.html), box = {};
-    BOX.forEach(function (p, k) { if (now[k] && now[k] !== was[k]) box[p] = now[k]; });
+    BOX.forEach(function (p, k) { if (now[k] !== was[k]) box[p] = now[k] || null; });
     return { page: r.page, lang: r.lang, at: at(node), box: box };
   }
   function own(n) { return n.hasAttribute('data-e') || n.hasAttribute('data-add'); }
@@ -560,11 +560,11 @@
   }
   function counts(name) { return D.langs.map(function (l) { var s = slide(name, l); return s ? unitsOf(s).length : 0; }).join(); }
   function saved(list, b) {
-    var failed = {}, lost = [], refused = [];
+    var failed = {}, lost = [], refused = [], boxes = [];
     if (b.token) D.applied[b.token] = 1;
     b.failed.forEach(function (f) { failed[f.i] = f; });
     list.forEach(function (r, i) {
-      if (isWhole(r)) { if (failed[i]) { refused.push(failed[i].error); put(r, r.base); } delete pend[r.key]; }
+      if (isWhole(r)) { if (failed[i]) { refused.push(failed[i].error); put(r, r.base); } if (r.kind === 'box' && !failed[i]) boxes.push(r); else delete pend[r.key]; }
       else if (failed[i] && !b.pages[r.page]) { lost.push([r, failed[i].error]); delete pend[r.key]; }
     });
     Object.keys(b.pages).forEach(function (name) {
@@ -592,6 +592,11 @@
       if (moved) forget(name, false);
       Object.keys(pend).forEach(function (k) { if (pend[k].page === name && pend[k].html !== pend[k].base) put(pend[k], pend[k].html); });
     });
+    boxes.forEach(function (r) {
+      var renumbered = list.some(function (o) { return o.page === r.page && o.kind === 'kids'; }), node = !renumbered && nodeOf(r);
+      if (node && boxOf(node) === r.html) r.base = r.html; else delete pend[r.key];
+    });
+    if (past.some(function (x) { return !alive(x); })) beyond = true;
     past = past.filter(alive);
     future = future.filter(alive);
     var n = list.length - b.failed.length, msg = n ? t('已保存 ' + n + ' 处', 'Saved ' + n + (n > 1 ? ' changes' : ' change')) : '';
@@ -801,16 +806,30 @@
   }
   D.history = history;
   D.unsaved = function () { return dirty().length; };
+  function hollow(n, x, y) {
+    var c = getComputedStyle(n);
+    if (c.position !== 'absolute' || n.firstElementChild || n.textContent.trim() || n.closest('[data-t],svg') || /^(IMG|VIDEO|CANVAS|IFRAME)$/.test(n.tagName)) return false;
+    if (c.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(c.backgroundColor)) return false;
+    var r = n.getBoundingClientRect(), edge = Math.max(5, parseFloat(c.borderTopWidth) * r.width / (n.offsetWidth || r.width) + 3);
+    return x > r.left + edge && x < r.right - edge && y > r.top + edge && y < r.bottom - edge;
+  }
+  D.pointed = function (e) {
+    var page = D.current().el, pile = document.elementsFromPoint(e.clientX, e.clientY), i = pile.indexOf(e.target);
+    if (i < 0 || !page.contains(e.target)) return e.target;
+    for (; i < pile.length && pile[i] !== page && page.contains(pile[i]); i++) if (!hollow(pile[i], e.clientX, e.clientY)) return pile[i];
+    return e.target;
+  };
+
   D.ed = { start: start, commit: commit, mode: setMode, cur: function () { return cur; }, save: save, discard: discard, box: boxOf, set: setWhole,
     kids: { of: kidFrom, why: kidWhy, add: addBlank, drop: function (n) { if (cur) commit(); return dropKid(n); }, move: moveKid, copy: copyKid },
-    undo: function () { return go(past, future, 'before'); }, redo: function () { return go(future, past, 'after'); },
+    undo: function () { return go(past, future, 'before'); }, beyond: function () { return beyond; }, redo: function () { return go(future, past, 'after'); },
     bold: function () { document.execCommand('bold'); }, sup: function () { document.execCommand('superscript'); }, link: askLink, colour: colour, uncolour: uncolour };
 
   if (presenter) return;
 
   stage.addEventListener('click', function (e) {
     if (!mode || cur && cur.el.contains(e.target) || document.body.classList.contains('rv-pick') || !D.current().el.contains(e.target)) return;
-    var u = unitOf(e.target);
+    var u = unitOf(D.pointed(e));
     if (!u) return;
     e.preventDefault();
     if (why()) { D.toast(why(), 4000); return; }
