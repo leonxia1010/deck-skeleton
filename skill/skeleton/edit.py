@@ -323,7 +323,7 @@ def _text_plan(cfg, src, path, lang, at, new_html):
 
 
 KID_NOUN = {"li": "条", "p": "段", "tr": "行"}
-KID_HOME = {"条": "列表", "段": "段落", "行": "表格"}
+KID_HOME = {"条": "列表", "段": "段落", "行": "表格", "样": "框里的东西"}
 LOST = object()
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 
@@ -331,6 +331,11 @@ COMMENT = re.compile(r"<!--.*?-->", re.S)
 def without_id(open_tag):
     m = attribute(open_tag, "id")
     return open_tag[:m.start()] + open_tag[m.end():] if m else open_tag
+
+
+def _named(node):
+    pictured = node.tag == "img" or any(x.tag == "img" for x in node.walk())
+    return _short(norm(node.text()), 20) or ("一张图" if pictured else "空的一" + KID_NOUN.get(node.tag, "样"))
 
 
 def _new_kid(src, a, like, spec, colors):
@@ -393,19 +398,17 @@ def _kids_plan(cfg, src, path, lang, at, kids):
             order.append((n, None))
             kept.append(n)
     removed = [c for c in children if not any(c is k for k in kept)]
-    if any(c.tag not in KID_NOUN for c in removed):
-        raise Conflict("页面上只能删列表里的一条、一段字或表格的一行，别的写成一条意见让 AI 改")
     if not order:
-        raise Conflict("不能把这个框里的东西删光。要去掉整个框，写成一条意见让 AI 改")
+        raise Conflict("不能把这个框里的东西删光。要删整个框，选中整个框再删")
     stayed = [c for c in children if any(c is k for k in kept)]
     moved = any(x is not y for x, y in zip(kept, stayed))
     if not (added or removed or moved):
         return None
-    nouns = [n for n, _ in added] + [KID_NOUN[c.tag] for c in removed] + [KID_NOUN.get(c.tag) for c in kept if moved]
-    noun = next((n for n in nouns if n), None)
-    if not noun:
+    if moved and not any(c.tag in KID_NOUN for c in kept):
         raise Conflict("页面上只能调列表里的条、段落和表格行的顺序，别的写成一条意见让 AI 改")
-    did = [f"加「{_short(t, 20) or '空的一' + n}」" for n, t in added] + [f"删「{_short(norm(c.text()), 20) or '空的一' + KID_NOUN[c.tag]}」" for c in removed] + ["调了顺序"] * moved
+    counted = [n for n, _ in added] + [KID_NOUN.get(c.tag, "样") for c in removed]
+    noun = (counted[0] if len(set(counted)) == 1 else "样") if counted else next(KID_NOUN[c.tag] for c in kept if c.tag in KID_NOUN)
+    did = [f"加「{_short(t, 20) or '空的一' + n}」" for n, t in added] + [f"删「{_named(c)}」" for c in removed] + ["调了顺序"] * moved
     kinds = bool(added) + bool(removed) + moved
     what = f"改{KID_HOME[noun]}" if kinds > 1 else "调顺序" if moved else ("加" if added else "删") + (f"一{noun}" if len(added + removed) == 1 else f" {len(added + removed)} {noun}")
     return {"kind": "kids", "lang": lang, "a": a, "b": b, "pos": a + parent.start, "end": a + parent.end, "open_end": a + parent.open_end,
