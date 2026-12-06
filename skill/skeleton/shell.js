@@ -92,12 +92,27 @@
   function pickColour(btn) {
     under(btn, colours.map(function (name) { return [name, function () { D.ed.colour(name); }, D.colors[name]]; }).concat([['去掉颜色', function () { D.ed.uncolour(); }, '']]));
   }
+  var PLAIN = [['白', '#ffffff'], ['浅灰', '#f2f2f2']];
+  function fillable() {
+    var c = ed(), node = c && c.kind === 'text' ? c.el : sel;
+    return node && D.current().el.contains(node) && node.hasAttribute('data-e') && node.tagName !== 'IMG' && !node.closest('svg,[data-chart]') && !(node.tagName !== 'TABLE' && node.closest('table')) ? node : null;
+  }
+  function fillWith(node, v) {
+    var before = D.ed.box(node);
+    node.style.background = v;
+    if (D.ed.box(node) !== before) D.ed.set('box', node, D.ed.box(node), before);
+  }
+  function pickFill(btn) {
+    var node = fillable();
+    under(btn, colours.map(function (name) { return [name, function () { fillWith(node, D.colors[name]); }, D.colors[name]]; }).concat(PLAIN.map(function (c) { return [c[0], function () { fillWith(node, c[1]); }, c[1]]; }), [['无填充', function () { fillWith(node, 'transparent'); }, ''], ['更多颜色…', right('fm')]]));
+  }
   var TABS = [
     ['开始', [
       ['撤销', [{ label: '↶ 撤销', title: '撤销（⌘Z）', run: undo }, { label: '↷ 重做', title: '重做（⇧⌘Z）', run: redo }]],
       ['页', [{ label: '新建页', run: newPageDlg }, todo('复制页', '06'), todo('隐藏页', '06'), { label: '版式', run: right('fm') }]],
       ['字', [fmt('B', 'sh-b', function () { D.ed.bold(); }, '加粗（⌘B）'), fmt('x²', '', function () { D.ed.sup(); }, '上标'), fmt('链接', '', function () { D.ed.link(); }, '给选中的字加链接')]
         .concat(colours.length ? [fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')] : [])],
+      ['填充', [{ label: '填充 ▾', title: '给选中的框、卡片或一段字换底色', run: pickFill, when: function () { return !!fillable(); } }]],
       ['段落', kidCommands(ITEM, ['加一条', '在这一条下面加一条。打字时按回车也行'], ['删这一条', '删掉这一条。选中它按 Delete 也行'])],
       ['给谁看', [todo('都给', '06'), todo('只给自己人', '06'), todo('只给客户', '06'), todo('两版分开写', '06')]],
       ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: function () { openRight('hi', true); } }]]
@@ -250,11 +265,11 @@
     var o = D.current().el.getBoundingClientRect(), a = node.getBoundingClientRect(), k = zoom();
     return { x: (a.left - o.left) / k, y: (a.top - o.top) / k, w: a.width / k, h: a.height / k };
   }
+  function boxed(n) { var page = D.current().el; return !!n && n !== page && page.contains(n) && n.hasAttribute('data-e') && getComputedStyle(n).position === 'absolute'; }
   function movable(node) {
     var page = D.current().el;
-    function fixed(n) { return n && n !== page && page.contains(n) && n.hasAttribute('data-e') && getComputedStyle(n).position === 'absolute'; }
-    for (var n = node; n && n !== page && page.contains(n); n = n.parentElement) if (fixed(n)) {
-      while (fixed(n.parentElement) && wraps(n.parentElement, n)) n = n.parentElement;
+    for (var n = node; n && n !== page && page.contains(n); n = n.parentElement) if (boxed(n)) {
+      while (boxed(n.parentElement) && wraps(n.parentElement, n)) n = n.parentElement;
       return n;
     }
     return null;
@@ -264,6 +279,69 @@
     return Math.abs(a.left - b.left) < 2 && Math.abs(a.top - b.top) < 2 && Math.abs(a.width - b.width) < 2 && Math.abs(a.height - b.height) < 2;
   }
   var CANNOT_MOVE = '这个东西是跟着版式排的，位置和大小拖不了。要动就写一条批注让 AI 改';
+  var LIFTED = '这个框里的几样东西原地定住了，以后各动各的，不再自动往下排';
+  function stuck(n) {
+    if (n.tagName === 'LI') return '列表里的一条不单独动，动的是整个列表';
+    if (/^(TR|TD|TH|THEAD|TBODY|TFOOT|CAPTION)$/.test(n.tagName)) return '表格里的一行一格不单独动，动的是整张表';
+    if (n.parentElement.closest('[data-t]')) return '一段字里的一部分不单独动，动的是这一整段';
+    if (getComputedStyle(n).display === 'inline' && !/^(img|svg|video|canvas)$/i.test(n.tagName) || [].some.call(n.parentNode.childNodes, function (c) { return c.nodeType === 3 && c.data.trim(); })) return '夹在一行字中间的不单独动，动的是外面这一块';
+    return n.hasAttribute('data-e') ? '' : '动的是它所在的框';
+  }
+  function mover(node) {
+    var page = D.current().el, m = node, why = '';
+    for (var n = node; n && n !== page && page.contains(n); n = n.parentElement) {
+      if (boxed(n)) return m !== n && wraps(n, m) ? { node: movable(n), why: '' } : { node: m, why: why };
+      var r = stuck(n);
+      if (r) { m = n.parentElement; why = r; }
+    }
+    return null;
+  }
+  function snap(n) { return [n, D.ed.box(n), n.getAttribute('style')]; }
+  function flows(c) { return !/absolute|fixed/.test(getComputedStyle(c).position) && c.getClientRects().length > 0; }
+  function lift(x) {
+    var levels = [], pins = [], n;
+    if (getComputedStyle(x).position !== 'absolute') for (n = x.parentElement; n; n = boxed(n) ? null : n.parentElement) levels.unshift(n);
+    levels.forEach(function (lv) {
+      var stretched = /flex|grid/.test(getComputedStyle(lv).display);
+      [].filter.call(lv.children, flows).forEach(function (c) {
+        var mark = levels.indexOf(c) < 0 && [].filter.call(c.children, flows)[0] || c, w = parseFloat(getComputedStyle(c).width);
+        pins.push({ el: c, mark: mark, at: onSlide(mark), h: stretched ? onSlide(c).h : null, w: Math.ceil(Math.round((isNaN(w) ? onSlide(c).w : w) * 100) / 100) });
+      });
+    });
+    if (pins.some(function (p) { return !p.el.hasAttribute('data-e'); })) return '这个框里有刚加的、还没保存的东西，先保存（⌘S）再单独挪';
+    var tall = levels.map(function (lv) { return onSlide(lv).h; });
+    var list = levels.concat(pins.map(function (p) { return p.el; })).filter(function (m) { return m !== x; }).concat([x]).map(snap);
+    pins.forEach(function (p) { var s = p.el.style; s.position = 'absolute'; s.left = s.top = '0px'; s.width = p.w + 'px'; });
+    pins.forEach(function (p) {
+      var now = onSlide(p.mark);
+      nudge(p.el, 'left', p.at.x - now.x);
+      nudge(p.el, 'top', p.at.y - now.y);
+      if (p.h !== null) nudge(p.el, 'height', p.h - onSlide(p.el).h);
+    });
+    levels.forEach(function (lv, i) { nudge(lv, 'height', tall[i] - onSlide(lv).h); });
+    if (pins.length) say(LIFTED);
+    return list;
+  }
+  function take(node) {
+    var m = mover(node);
+    if (!m) { say(CANNOT_MOVE); return null; }
+    if (m.why) tip(m.why);
+    if (m.node !== sel && !(sel === node && wraps(m.node, node))) select(m.node);
+    var list = lift(m.node);
+    if (typeof list === 'string') { say(list); return null; }
+    return list;
+  }
+  function settle(list, joinLast) {
+    var last = list[list.length - 1], first = true;
+    list.forEach(function (t) {
+      var now = D.ed.box(t[0]);
+      if (now === t[1]) return;
+      D.ed.set('box', t[0], now, t[1], { joinLast: joinLast && t === last, tied: !first });
+      first = false;
+    });
+    if (D.ed.box(last[0]) !== last[1]) warn(last[0]);
+  }
+  function restore(list) { list.forEach(function (t) { if (t[2] === null) t[0].removeAttribute('style'); else t[0].setAttribute('style', t[2]); }); }
   function grab(node) {
     var target = movable(node);
     if (!target) { say(CANNOT_MOVE); return null; }
@@ -289,15 +367,16 @@
     if (Math.abs(to.h - now.h) > 1) nudge(node, 'height', to.h - now.h);
   }
   function reshaped(node, change, joinLast) {
-    var before = D.ed.box(node);
-    change();
-    if (D.ed.box(node) !== before) { D.ed.set('box', node, D.ed.box(node), before, { joinLast: joinLast }); warn(node); }
+    var list = take(node);
+    if (!list) return;
+    change(list[list.length - 1][0]);
+    settle(list, joinLast);
     placeBox();
   }
   function warn(node) {
-    var a = onSlide(node), page = D.current().el;
+    var a = onSlide(node), page = D.current().el, slack = Math.max(1, parseFloat(getComputedStyle(node).fontSize) / 2);
     if (a.x + a.w <= 0 || a.y + a.h <= 0 || a.x >= page.offsetWidth || a.y >= page.offsetHeight) say('挪到页面外面了，放映和导出都看不见。⌘Z 撤回');
-    else if (node.tagName !== 'IMG' && (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1)) say('框比里面的东西小，里面的东西露到框外面了');
+    else if (node.tagName !== 'IMG' && (node.scrollHeight > node.clientHeight + slack || node.scrollWidth > node.clientWidth + slack)) say('框比里面的东西小，里面的东西露到框外面了');
   }
   var cancelDrag = null;
   var justDragged = false;
@@ -307,19 +386,19 @@
     e.stopImmediatePropagation();
     e.preventDefault();
   }, true);
-  function dragBox(e, node, handle) {
-    var target = null, before, was, dropped = false, s, sx = e.clientX, sy = e.clientY, k = zoom(), moved = false, xl = D.snapLines.x(), yl = D.snapLines.y();
+  function dragBox(e, node, handle, alone) {
+    var target = null, list = null, dropped = false, s, sx = e.clientX, sy = e.clientY, k = zoom(), moved = false, xl = D.snapLines.x(), yl = D.snapLines.y();
     function pulls(side) { return handle.indexOf(side) >= 0; }
     function move(ev) {
       var dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
       if (dropped) return;
       if (!moved) {
         if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
-        target = grab(node);
-        if (!target) { end(); return; }
+        target = alone ? null : grab(node);
+        list = alone ? take(node) : target && [snap(target)];
+        if (!list) { end(); return; }
+        target = list[list.length - 1][0];
         moved = true;
-        before = D.ed.box(target);
-        was = target.getAttribute('style');
         s = onSlide(target);
         getSelection().removeAllRanges();
         document.body.classList.add('sh-dragging');
@@ -342,13 +421,13 @@
       if (!moved) return;
       justDragged = true;
       setTimeout(function () { justDragged = false; }, 0);
-      if (D.ed.box(target) !== before) { D.ed.set('box', target, D.ed.box(target), before); warn(target); }
+      settle(list);
       placeBox();
     }
     cancelDrag = function () {
       if (!moved || dropped) return;
       dropped = true;
-      if (was === null) target.removeAttribute('style'); else target.setAttribute('style', was);
+      restore(list);
       document.body.classList.remove('sh-dragging');
       placeBox();
     };
@@ -356,25 +435,23 @@
     document.addEventListener('mouseup', end);
   }
   function geometry(into, node) {
-    var target = movable(node), now = onSlide(target || node);
+    var m = mover(node), now = onSlide(m ? m.node : node);
     function field(prop, title) {
       var i = el('input', 'sh-num');
       i.type = 'number';
       i.title = title;
       i.value = Math.round(now[prop]);
-      if (!target) i.disabled = true;
+      if (!m) i.disabled = true;
       i.onchange = function () {
-        var to = onSlide(target);
-        to[prop] = +i.value;
-        reshaped(target, function () { reshape(target, to); });
+        reshaped(node, function (target) { var to = onSlide(target); to[prop] = +i.value; reshape(target, to); });
       };
       return i;
     }
     var g = sec(into, '位置和大小');
     row(g, '位置', [el('span', 'sh-unit', '横'), field('x', '横向位置'), el('span', 'sh-unit', '竖'), field('y', '竖向位置')]);
     row(g, '大小', [el('span', 'sh-unit', '宽'), field('w', '宽'), el('span', 'sh-unit', '高'), field('h', '高')]);
-    if (!target) hint(g, CANNOT_MOVE);
-    else if (target !== node) hint(g, '这一块排在外面的框里，这里是外面那个框的位置和大小');
+    if (!m) hint(g, CANNOT_MOVE);
+    else if (m.why) hint(g, m.why);
   }
   var picker = el('input'), pickFor = null;
   picker.type = 'file';
@@ -474,6 +551,7 @@
       row(g, '', change);
         row(g, '给谁看', forWhom());
     }
+    if (fillable() === node) fill(into, node);
     geometry(into, node);
   }
   function drawInbox(into) {
@@ -487,6 +565,29 @@
       r.classList.add('sh-empty');
     });
     row(g, '', [ph('一次收完', '04'), ph('都不收', '04')]);
+  }
+  function hex(c) {
+    var m = /rgba?\((\d+), (\d+), (\d+)(, ([\d.]+))?\)/.exec(c);
+    return m && m[5] !== '0' ? '#' + m.slice(1, 4).map(function (x) { return ('0' + (+x).toString(16)).slice(-2); }).join('') : '#ffffff';
+  }
+  function fill(into, node) {
+    var g = sec(into, '填充'), grid = el('div', 'sh-sw'), custom = el('input');
+    function swatch(name, v) {
+      var b = keep(el('button')), dot = el('i');
+      if (v) dot.style.background = v;
+      b.appendChild(dot);
+      b.appendChild(document.createTextNode(name));
+      b.onclick = function () { fillWith(node, v || 'transparent'); };
+      grid.appendChild(b);
+    }
+    colours.forEach(function (name) { swatch(name, D.colors[name]); });
+    PLAIN.forEach(function (c) { swatch(c[0], c[1]); });
+    swatch('无填充', '');
+    custom.type = 'color';
+    custom.value = hex(getComputedStyle(node).backgroundColor);
+    custom.onchange = function () { fillWith(node, custom.value); };
+    grid.appendChild(custom);
+    g.appendChild(grid);
   }
   function swatches(into, slice) {
     var box = el('div', 'sh-sw');
@@ -684,15 +785,25 @@
   box.id = 'sh-box';
   document.body.appendChild(box);
   function placeBox() {
-    var show = view === 'edit' && sel && !ed() && document.body.contains(sel) && !has('m-mode');
+    var c = ed(), words = typing() && D.current().el.contains(c.el) ? c.el : null, n = words || !c && sel;
+    var show = view === 'edit' && !!n && document.body.contains(n) && !has('m-mode');
     box.style.display = show ? 'block' : 'none';
     if (!show) return;
-    var a = sel.getBoundingClientRect();
+    var a = n.getBoundingClientRect();
     box.style.cssText = 'display:block;left:' + (a.left - 4) + 'px;top:' + (a.top - 4) + 'px;width:' + (a.width + 8) + 'px;height:' + (a.height + 8) + 'px';
+    box.className = words ? 'sh-typing' : '';
     box.innerHTML = '';
+    if (words) {
+      ['n', 'e', 's', 'w'].forEach(function (d) {
+        var h = el('b', 'sh-edge-' + d);
+        h.onmousedown = function (e) { if (e.button) return; e.preventDefault(); e.stopPropagation(); leave(); dragBox(e, words, '', true); };
+        box.appendChild(h);
+      });
+      return;
+    }
     ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(function (d) {
       var h = el('i', 'sh-h-' + d);
-      h.onmousedown = function (e) { e.preventDefault(); e.stopPropagation(); dragBox(e, sel, d); };
+      h.onmousedown = function (e) { e.preventDefault(); e.stopPropagation(); dragBox(e, sel, d, true); };
       box.appendChild(h);
     });
     if (sel.tagName === 'TABLE') [].forEach.call(sel.rows, function (tr) {
@@ -843,12 +954,13 @@
   }
   stage.addEventListener('mousedown', function (e) {
     if (view !== 'edit' || e.button || has('m-mode') || has('rv-pick') || ed() || !D.current().el.contains(e.target)) return;
-    var on = D.pointed(e), words = on.closest('[data-t]'), held = sel && sel.contains(on) ? sel : words ? movable(words) && words : thingAt(on);
+    var on = D.pointed(e), words = on.closest('[data-t]'), mine = !!sel && sel.contains(on), held = mine ? sel : words ? movable(words) && words : thingAt(on);
     if (!held) return;
     if (words) e.preventDefault();
     else if (held !== sel) select(held);
-    dragBox(e, held, '');
+    dragBox(e, held, '', mine);
   });
+  stage.addEventListener('dragstart', function (e) { if (view === 'edit') e.preventDefault(); });
   stage.addEventListener('dblclick', function (e) {
     var on = D.current().el.contains(e.target) && D.pointed(e);
     if (view !== 'edit' || has('m-mode') || has('rv-pick') || !on || on.tagName !== 'IMG') return;
@@ -873,7 +985,7 @@
     var kbp = $('kbp'), rows = [['单击一段字', '进去打字'], ['Esc', '退出打字，选中这一段；再按一次什么都不选'], ['回车', '选中一段时进去打字并全选，再打字就换掉原来的字'], ['打字', '选中一段时：接在这一段后面打'],
       ['Tab　⇧Tab', '选下一段、上一段；打字时跳到下一段'], ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B', '加粗'], ['⌘F', '查找替换和改动历史'], ['⇧⌘M', '新建批注：挂在选中的东西或选中的字上'],
       ['回车（打字时）', '列表里的一条、一段字：从光标处拆出新的一条。标题、表格格子和单独摆位置的字里是换行'], ['⇧回车', '打字时换行'], ['退格　Delete', '空的一条上按退格：删掉这一条。选中一条或一段时按 Delete：删掉它'],
-      ['拖', '按住字、图、框直接拖着挪位置，拖到一半按 Esc 不挪了；点一下字是进去打字。选中后拖八个圆点改大小，会贴出血线和中线'], ['方向键', '选中时：挪一像素，按住 Shift 挪十像素'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
+      ['拖', '按住字、图、框直接拖，动的是它所在的框；先选中再拖，只动选中的这一样；打字时拖虚线框的边，只动这一段。拖到一半按 Esc 不挪了；点一下字是进去打字。选中后拖八个圆点改大小，会贴出血线和中线'], ['方向键', '选中时：挪一像素，按住 Shift 挪十像素'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
       ['↑　↓', '没选中时：上一页、下一页'], ['F6', '在页面、缩略图、讲稿之间转'], ['⌘↩　⇧⌘↩', '从这一页放映、从头放映；Esc 回来']];
     Object.keys(PASS).forEach(function (k) { if (k !== 'l' || D.langs.length > 1) rows.push([k.toUpperCase(), '没选中时：' + PASS[k]]); });
     if (kbp.classList.contains('open')) { kbp.classList.remove('open'); return; }
@@ -946,8 +1058,8 @@
     if (/^Arrow/.test(k)) {
       stop(e);
       if (sel && document.activeElement !== left) {
-        var held = grab(sel), step = e.shiftKey ? 10 : 1;
-        if (held) reshaped(held, function () {
+        var step = e.shiftKey ? 10 : 1;
+        reshaped(sel, function (held) {
           var to = onSlide(held);
           to.x += k === 'ArrowLeft' ? -step : k === 'ArrowRight' ? step : 0;
           to.y += k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0;

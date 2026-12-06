@@ -86,6 +86,40 @@ class Layout(base.DeckCase):
             self.assertEqual(len(out["failed"]), 1, bad)
         self.assertEqual(self.read("text"), before)
 
+    def test_lifting_a_block_out_writes_its_position_and_taking_it_off_puts_the_file_back(self):
+        before = self.read("group")
+        pill = lambda: self.at("group", "第一步", "span")
+        out = self.save({"page": "group", "lang": ZH, "at": pill(), "box": {"position": "absolute", "left": "36px", "top": "37px", "width": "106px"}})
+        self.assertEqual((out["saved"], out["failed"]), ([0], []))
+        self.assertIn('<span class="pill" style="position:absolute;left:36px;top:37px;width:106px">第一步</span>', self.read("group"))
+        self.assertEqual((self.changes()[-1]["what"], self.changes()[-1]["label"]), ("定住位置", "横 36，竖 37，宽 106"))
+        self.save({"page": "group", "lang": ZH, "at": pill(), "box": {"position": None, "left": None, "top": None, "width": None}})
+        self.assertEqual(self.read("group"), before)
+
+    def test_a_fill_lands_as_a_hex_colour_and_reads_as_a_fill_in_the_history(self):
+        before = self.read("group")
+        card = lambda: self.at("group", "第二步 胶囊和里面的字 只含文字的色块会合成一个带字的形状，不用另外标。", "div")
+        self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": "rgb(36, 87, 214)"}})
+        self.assertEqual(self.read("group"), before.replace("left:603px;top:0;width:564px;height:360px", "left:603px;top:0;width:564px;height:360px;background:#2457d6", 1))
+        self.assertEqual((self.changes()[-1]["what"], self.changes()[-1]["label"]), ("改填充", "填充 #2457d6"))
+        self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": "transparent"}})
+        self.assertIn("height:360px;background:transparent", self.read("group"))
+        self.assertEqual(self.changes()[-1]["label"], "填充 无")
+        self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": "rgba(0, 0, 0, 0.5)"}})
+        self.assertIn("height:360px;background:rgba(0, 0, 0, 0.5)", self.read("group"))
+        self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": None}})
+        self.assertEqual(self.read("group"), before)
+
+    def test_other_positioning_other_styles_and_fills_that_are_not_one_colour_are_refused(self):
+        before = self.read("group")
+        pill = self.at("group", "第一步", "span")
+        bad = [{"position": "fixed"}, {"position": "relative"}, {"margin": "0"}, {"color": "red"}, {"background": "url(x)"}, {"background": "linear-gradient(red, blue)"},
+               {"background": "#fff;color:red"}, {"background": "rgb(300, 0, 0)"}, {"background": "red"}]
+        results = [self.save({"page": "group", "lang": ZH, "at": pill, "box": b}) for b in bad]
+        self.assertEqual([len(r["failed"]) for r in results], [1] * len(bad))
+        self.assertEqual([r["failed"][0]["error"] for r in results[:3]], ["定位只能写 absolute", "定位只能写 absolute", "位置和大小要写成像素或百分比"])
+        self.assertEqual(self.read("group"), before)
+
     def test_a_new_image_lands_in_assets_and_only_that_src_changes(self):
         before = self.read("cover")
         out = self.save({"page": "cover", "lang": ZH, "at": self.image_at(), "image": {"name": "新 标志.PNG", "data": PNG_URL}})

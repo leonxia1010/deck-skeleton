@@ -49,6 +49,24 @@ class Check(unittest.TestCase):
         self.assertIn("<div.card>「第一步 标了组的容器 这张卡片转…」 里面的东西比框大，露到框外面了", out)
         self.assertIn("<div.card>「第二步 胶囊和里面的字 只含文字…」 超出内容区下沿 159 像素", out)
 
+    LIFTED = ('<span class="pill" style="position:absolute;left:36px;top:37px;width:106px">第二步</span>\n'
+              '      <h3 style="position:absolute;left:36px;top:82px;width:490px">胶囊和里面的字</h3>\n'
+              '      <p style="position:absolute;left:36px;top:158px;width:490px">只含文字的色块会合成一个带字的形状，不用另外标。</p>')
+
+    def lift_second_card(self):
+        self.swap("group", '<span class="pill">第二步</span>\n      <h3>胶囊和里面的字</h3>\n      <p>只含文字的色块会合成一个带字的形状，不用另外标。</p>', self.LIFTED)
+
+    def test_a_card_whose_blocks_were_just_pinned_in_place_is_clean(self):
+        self.lift_second_card()
+        self.assertEqual(self.said().strip(), "版面查完：没有叠住、超出、没写位置的")
+
+    def test_a_pinned_title_that_grows_onto_the_paragraph_below_is_named(self):
+        self.lift_second_card()
+        self.swap("group", ">胶囊和里面的字</h3>", ">胶囊和里面的字，再加长到要折成好几行才放得下的一个小标题</h3>")
+        out = self.said()
+        self.assertIn("注意，group（zh-Hans）：<h3>「胶囊和里面的字，再加长到要折成好…」 和 <p>「只含文字的色块会合成一个带字的形…」 叠在一起了", out)
+        self.assertIn("版面查完：1 处要看", out)
+
     def test_words_over_a_picture_are_not_reported(self):
         self.swap("text", '    <ul style="position:absolute;left:0;top:240px;width:100%">', '    <img src="assets/mark.svg" alt="" style="position:absolute;left:0;top:0;width:400px;height:400px">\n    <ul style="position:absolute;left:0;top:240px;width:100%">')
         self.assertNotIn("text（zh-Hans）", self.said())
