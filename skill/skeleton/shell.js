@@ -52,6 +52,27 @@
   document.addEventListener('mousedown', function (e) { if (!menu.contains(e.target)) closeMenu(); });
 
   function todo(label, slice) { return { label: label, todo: slice }; }
+  var ITEM = /^(LI|P)$/, ROW = /^TR$/;
+  function heldKid(tags) {
+    var c = ed(), n = D.ed.kids.of(c && c.kind === 'text' ? c.el : sel);
+    return n && tags.test(n.tagName) ? n : null;
+  }
+  function addBelow(n) {
+    var why = D.ed.kids.why(n);
+    if (why) { tip(why); return; }
+    select(null);
+    D.ed.kids.add(n);
+  }
+  function drop(n) {
+    var why = D.ed.kids.why(n, true);
+    if (why) { tip(why); return; }
+    if (sel && n.contains(sel)) select(null);
+    D.ed.kids.drop(n);
+  }
+  function kidCommands(tags, add, remove) {
+    function held() { return !!heldKid(tags); }
+    return [{ label: add[0], title: add[1], run: function () { addBelow(heldKid(tags)); }, when: held }, { label: remove[0], title: remove[1], run: function () { drop(heldKid(tags)); }, when: held }];
+  }
   function fmt(label, cls, run, title) { return { label: label, cls: cls, run: run, when: typing, title: title }; }
   function press(id) { return function () { var b = $(id); if (b) b.click(); }; }
   function openRight(k, focus) {
@@ -77,12 +98,12 @@
       ['页', [{ label: '新建页', run: newPageDlg }, todo('复制页', '06'), todo('隐藏页', '06'), { label: '版式', run: right('fm') }]],
       ['字', [fmt('B', 'sh-b', function () { D.ed.bold(); }, '加粗（⌘B）'), fmt('x²', '', function () { D.ed.sup(); }, '上标'), fmt('链接', '', function () { D.ed.link(); }, '给选中的字加链接')]
         .concat(colours.length ? [fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')] : [])],
-      ['段落', [todo('加一条', '05'), todo('删这一条', '05')]],
+      ['段落', kidCommands(ITEM, ['加一条', '在这一条下面加一条。打字时按回车也行'], ['删这一条', '删掉这一条。选中它按 Delete 也行'])],
       ['给谁看', [todo('都给', '06'), todo('只给自己人', '06'), todo('只给客户', '06'), todo('两版分开写', '06')]],
       ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: function () { openRight('hi', true); } }]]
     ]],
     ['插入', [
-      ['页', [{ label: '新建页', run: newPageDlg }]], ['图片', [{ label: '换图', title: '选中一张图再点；双击图片也行', run: function () { if (!sel || sel.tagName !== 'IMG') tip('先点一下要换的那张图'); else if (ownImage(sel)) pickImage(sel); } }]], ['表格', [todo('加一行', '05'), todo('删一行', '05')]], ['图表', [{ label: '改数', run: right('fm') }]]
+      ['页', [{ label: '新建页', run: newPageDlg }]], ['图片', [{ label: '换图', title: '选中一张图再点；双击图片也行', run: function () { if (!sel || sel.tagName !== 'IMG') tip('先点一下要换的那张图'); else if (ownImage(sel)) pickImage(sel); } }]], ['表格', kidCommands(ROW, ['加一行', '在点着的这一行下面加一行'], ['删一行', '删掉点着的这一行'])], ['图表', [{ label: '改数', run: right('fm') }]]
     ]],
     ['设计', [
       ['风格', [{ label: '换一套风格', run: right('st') }, { label: '配色字号', run: right('st') }]],
@@ -347,11 +368,23 @@
     return false;
   }
   function itemRows(into, name, list, add) {
-    var g = sec(into, name + '，' + list.length + (add === '加一行' ? ' 行' : ' 条'), '05');
+    var K = D.ed.kids, noun = add === '加一行' ? '行' : '条';
+    list = list.filter(function (n) { return !n.hasAttribute('data-gone'); });
+    var g = sec(into, name + '，' + list.length + ' ' + noun);
+    function act(label, title, run) {
+      var b = keep(el('button', 'sh-cmd sh-mini', label));
+      b.title = title;
+      b.onclick = function () { run(); D.right.redraw(); placeBox(); };
+      return b;
+    }
+    function shift(n, by) {
+      return function () { var why = K.why(n); if (why) tip(why); else if (!K.move(n, by)) tip(by < 0 ? '已经在最上面了' : '已经在最下面了'); };
+    }
     list.forEach(function (n, k) {
-      row(g, '', [el('span', 'sh-item', (k + 1) + '　' + brief(n, 12)), ph('↑', '05', '上移'), ph('↓', '05', '下移'), ph('复制', '05'), ph('删', '05', '删掉这一' + (add === '加一行' ? '行' : '条'))]);
+      row(g, '', [el('span', 'sh-item', (k + 1) + '　' + brief(n, 12)), act('↑', '上移', shift(n, -1)), act('↓', '下移', shift(n, 1)),
+        act('复制', '在下面复制一' + noun, function () { var why = K.why(n); if (why) tip(why); else K.copy(n); }), act('删', '删掉这一' + noun, function () { drop(n); })]);
     });
-    row(g, '', ph('＋ ' + add, '05', add));
+    row(g, '', act('＋ ' + add, '在最后' + add, function () { addBelow(list[list.length - 1]); }));
   }
   var KINDS = { column: '竖柱', bar: '横条', line: '折线', pie: '饼', doughnut: '环' };
   function chartPanel(into, node) {
@@ -637,8 +670,13 @@
     if (sel.tagName === 'TABLE') [].forEach.call(sel.rows, function (tr) {
       var r = tr.getBoundingClientRect(), g = el('span', 'sh-rowbtn');
       g.style.top = (r.top - a.top + 4 + r.height / 2 - 9) + 'px';
-      g.appendChild(ph('＋', '05', '在下面加一行'));
-      g.appendChild(ph('−', '05', '删掉这一行'));
+      if (tr.hasAttribute('data-gone')) return;
+      [['＋', '在下面加一行', addBelow], ['−', '删掉这一行', drop]].forEach(function (c) {
+        var b = keep(el('button', '', c[0]));
+        b.title = c[1];
+        b.onclick = function (e) { e.stopPropagation(); c[2](tr); placeBox(); };
+        g.appendChild(b);
+      });
       box.appendChild(g);
     });
   }
@@ -730,7 +768,7 @@
     if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
   }
 
-  function units() { return [].slice.call(D.current().el.querySelectorAll('[data-t]')); }
+  function units() { return [].filter.call(D.current().el.querySelectorAll('[data-t]'), function (n) { return !n.closest('[data-gone]'); }); }
   function select(node) {
     if (sel) { sel.classList.remove('sh-sel'); if (!sel.getAttribute('class')) sel.removeAttribute('class'); }
     sel = node || null;
@@ -796,6 +834,7 @@
   function help() {
     var kbp = $('kbp'), rows = [['单击一段字', '进去打字'], ['Esc', '退出打字，选中这一段；再按一次什么都不选'], ['回车', '选中一段时进去打字并全选，再打字就换掉原来的字'], ['打字', '选中一段时：接在这一段后面打'],
       ['Tab　⇧Tab', '选下一段、上一段；打字时跳到下一段'], ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B', '加粗'], ['⌘F', '查找替换和改动历史'], ['⇧⌘M', '新建批注：挂在选中的东西或选中的字上'],
+      ['回车（打字时）', '列表里的一条、一段字：从光标处拆出新的一条。标题、表格格子和单独摆位置的字里是换行'], ['⇧回车', '打字时换行'], ['退格　Delete', '空的一条上按退格：删掉这一条。选中一条或一段时按 Delete：删掉它'],
       ['拖', '选中的东西拖着挪位置，拖八个圆点改大小，会贴出血线和中线'], ['方向键', '选中时：挪一像素，按住 Shift 挪十像素'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
       ['↑　↓', '没选中时：上一页、下一页'], ['F6', '在页面、缩略图、讲稿之间转'], ['⌘↩　⇧⌘↩', '从这一页放映、从头放映；Esc 回来']];
     Object.keys(PASS).forEach(function (k) { if (k !== 'l' || D.langs.length > 1) rows.push([k.toUpperCase(), '没选中时：' + PASS[k]]); });
@@ -858,7 +897,13 @@
       return;
     }
     if (k === 'Enter') { stop(e); if (sel && sel.hasAttribute('data-t')) editAll(sel); return; }
-    if (k === 'Delete' || k === 'Backspace') { stop(e); if (sel) tip('删掉这一条要等切片 05'); return; }
+    if (k === 'Delete' || k === 'Backspace') {
+      stop(e);
+      if (!sel) return;
+      if (D.ed.kids.of(sel) === sel) drop(sel);
+      else tip(sel.closest('td,th') ? '要删这一行，点「插入」里的「删一行」' : '这个在页面上删不了，写一条批注让 AI 改');
+      return;
+    }
     if (/^Arrow/.test(k)) {
       stop(e);
       if (sel && document.activeElement !== left) {

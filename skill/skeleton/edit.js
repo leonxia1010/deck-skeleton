@@ -127,7 +127,7 @@
     if (document.body.classList.contains('m-mode')) return t('母版视图里不改字', 'No text editing in the master view');
     return '';
   }
-  function unitsOf(sec) { return [].slice.call(sec.querySelectorAll('[data-t]')); }
+  function unitsOf(sec) { return [].slice.call(sec.querySelectorAll('[data-t][data-e]')).sort(function (x, y) { return x.getAttribute('data-e') - y.getAttribute('data-e'); }); }
   function unitOf(node) {
     var u = node && node.closest && node.closest('[data-t]');
     return u && D.current().el.contains(u) ? u : null;
@@ -151,9 +151,10 @@
   function start(node, x, y) {
     if (why()) return;
     if (cur) commit();
-    var c = D.current(), unit = unitsOf(c.el).indexOf(node), key = c.name + '|' + c.lang + '|' + unit;
+    var c = D.current(), unit = unitsOf(c.el).indexOf(node), key = c.name + '|' + c.lang + '|' + unit, added = node.closest('[data-add]');
     if (pend[key] && pend[key].clash) { showClash(pend[key]); return; }
-    begin('text', node, { key: key, unit: unit });
+    if (added) begin('text', node, { key: kidsRecord(ownerOf(added)).key, add: added.getAttribute('data-add'), cell: node === added ? null : +node.getAttribute('data-cell') });
+    else begin('text', node, { key: key, unit: unit });
     var r = x == null ? null : document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y)
       : document.caretPositionFromPoint ? (function (p) { if (!p) return null; var g = document.createRange(); g.setStart(p.offsetNode, p.offset); return g; })(document.caretPositionFromPoint(x, y)) : null;
     if (r && node.contains(r.startContainer)) { r.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
@@ -179,8 +180,43 @@
     if ((e.metaKey || e.ctrlKey) && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); document.execCommand('bold'); return; }
     if (e.key === 'Enter' && cur.kind === 'text') {
       e.preventDefault();
-      document.execCommand('insertLineBreak');
+      if (!e.shiftKey && BLOCK.test(cur.el.tagName) && !kidWhy(cur.el)) breakHere();
+      else document.execCommand('insertLineBreak');
+      return;
     }
+    if (e.key === 'Backspace' && cur.kind === 'text' && BLOCK.test(cur.el.tagName) && !norm(cur.el.textContent) && (cur.add || !kidWhy(cur.el, true))) {
+      e.preventDefault();
+      var up = cur.el.previousElementSibling;
+      commit();
+      if (up && up.hasAttribute('data-t') && !up.hasAttribute('data-gone')) { start(up); getSelection().selectAllChildren(up); getSelection().collapseToEnd(); }
+    }
+  }
+  function htmlOf(fragment) {
+    var d = el('div');
+    d.appendChild(fragment);
+    return norm(d.textContent) ? unmarked(d.innerHTML) : '';
+  }
+  function breakHere() {
+    var node = cur.el, s = getSelection(), r = s.rangeCount && node.contains(s.getRangeAt(0).commonAncestorContainer) ? s.getRangeAt(0) : null, tail = '', above = false;
+    if (r) r.deleteContents();
+    if (!norm(node.textContent)) { commit(); return; }
+    if (r) {
+      var rest = document.createRange(), front = document.createRange();
+      rest.selectNodeContents(node);
+      rest.setStart(r.endContainer, r.endOffset);
+      front.selectNodeContents(node);
+      front.setEnd(r.startContainer, r.startOffset);
+      if (norm(rest.toString())) { if (norm(front.toString())) tail = htmlOf(rest.extractContents()); else above = true; }
+    }
+    var mark = past.length;
+    commit();
+    var fresh = addKid(node, above, tail, !tail);
+    if (!fresh) return;
+    if (tail && past.length - mark === 2) {
+      var b = past.pop(), a = past.pop();
+      past.push(a.key === b.key ? { key: b.key, before: a.before, after: b.after } : { key: b.key, before: b.before, after: b.after, more: [a] });
+    }
+    start(fresh);
   }
   function onPaste(e) {
     e.preventDefault();
@@ -201,8 +237,8 @@
 
   var pend = {}, past = [], future = [], showing = null;
   function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return r.html !== r.base; }); }
-  var BOX = ['left', 'top', 'width', 'height'];
-  function isWhole(r) { return r.kind === 'box' || r.kind === 'image'; }
+  var BOX = ['left', 'top', 'width', 'height'], BLOCK = /^(LI|P)$/, WRAPPER = /^T(BODY|HEAD|FOOT)$/, NOUN = { LI: ['条', 'item'], P: ['段', 'paragraph'], TR: ['行', 'row'] }, made = 0;
+  function isWhole(r) { return r.kind === 'box' || r.kind === 'image' || r.kind === 'kids'; }
   function nodeOf(r) {
     var sec = slide(r.page, r.lang);
     return (sec && (isWhole(r) ? sec.querySelector('[data-e="' + r.e + '"]') : unitsOf(sec)[r.unit])) || null;
@@ -211,6 +247,7 @@
   function showWhole(r, value) {
     var node = nodeOf(r);
     if (!node) return;
+    if (r.kind === 'kids') { layKids(node, JSON.parse(value)); return; }
     if (r.kind === 'image') { node.setAttribute('src', value); return; }
     JSON.parse(value).forEach(function (v, k) { node.style[BOX[k]] = v; });
     if (!node.getAttribute('style')) node.removeAttribute('style');
@@ -225,10 +262,170 @@
     put(r, value);
   }
   function wholeEdit(r, node) {
+    if (r.kind === 'kids') {
+      var root = node.closest('.slide'), where = function (e) { return at(root.querySelector('[data-e="' + e + '"]')); };
+      return { page: r.page, lang: r.lang, at: at(node), kids: JSON.parse(r.html).map(function (i) { return !i.add ? { at: where(i.e) } : i.cells ? { like: where(i.like), cells: i.cells } : { like: where(i.like), html: i.html }; }) };
+    }
     if (r.kind === 'image') return { page: r.page, lang: r.lang, at: at(node), image: { name: r.files[r.html] || 'image.png', data: r.html } };
     var was = JSON.parse(r.base), now = JSON.parse(r.html), box = {};
     BOX.forEach(function (p, k) { if (now[k] && now[k] !== was[k]) box[p] = now[k]; });
     return { page: r.page, lang: r.lang, at: at(node), box: box };
+  }
+  function own(n) { return n.hasAttribute('data-e') || n.hasAttribute('data-add'); }
+  function ownerOf(node) {
+    var home = node.parentElement;
+    if (!home || home.hasAttribute('data-e')) return home;
+    return WRAPPER.test(home.tagName) && home.parentElement.hasAttribute('data-e') ? home.parentElement : null;
+  }
+  function kidsIn(owner) {
+    var out = [];
+    [].forEach.call(owner.children, function (c) {
+      if (own(c)) out.push(c);
+      else if (WRAPPER.test(c.tagName)) [].forEach.call(c.children, function (x) { if (own(x)) out.push(x); });
+    });
+    return out;
+  }
+  function itemOf(n) { return n.hasAttribute('data-add') ? { add: n.getAttribute('data-add') } : { e: +n.getAttribute('data-e') }; }
+  function indexIn(items, n) {
+    var mine = itemOf(n);
+    for (var k = 0; k < items.length; k++) if (mine.add ? items[k].add === mine.add : !items[k].add && items[k].e === mine.e) return k;
+    return -1;
+  }
+  function kidsRecord(owner) {
+    var sec = owner.closest('.slide'), page = sec.getAttribute('data-page'), lang = sec.getAttribute('lang'), key = page + '|' + lang + '|kids|' + owner.getAttribute('data-e');
+    if (!pend[key]) {
+      var base = JSON.stringify(kidsIn(owner).map(itemOf));
+      pend[key] = { key: key, kind: 'kids', page: page, lang: lang, e: +owner.getAttribute('data-e'), base: base, html: base };
+    }
+    return pend[key];
+  }
+  var MARKS = ['data-e', 'data-t', 'data-add', 'data-cell', 'data-gone', 'contenteditable', 'spellcheck'];
+  function unmark(root) {
+    [].forEach.call(root.querySelectorAll('[data-gone]'), function (n) { n.remove(); });
+    [].forEach.call(root.querySelectorAll('*'), function (n) {
+      MARKS.forEach(function (a) { n.removeAttribute(a); });
+      n.classList.remove('sh-sel', 'ed-cur', 'ed-dirty', 'ed-clash');
+      if (!n.getAttribute('class')) n.removeAttribute('class');
+    });
+    return root;
+  }
+  function unmarked(html) { var d = el('div'); d.innerHTML = html; return unmark(d).innerHTML; }
+  function copyOf(node, deep) {
+    var d = el('div');
+    d.appendChild(node.cloneNode(deep));
+    unmark(d).firstChild.removeAttribute('id');
+    return d.firstChild;
+  }
+  function makeKid(owner, item) {
+    var like = owner.querySelector('[data-e="' + item.like + '"]'), node = copyOf(like, item.html === null);
+    if (item.cells) [].forEach.call(like.children, function (cell, k) { node.appendChild(copyOf(cell, item.cells[k] === null)); });
+    node.setAttribute('data-add', item.add);
+    return node;
+  }
+  function fillKid(node, item) {
+    function set(n, html) { if (n.innerHTML !== html) n.innerHTML = html; n.setAttribute('data-t', ''); }
+    if (item.cells) item.cells.forEach(function (html, k) { if (html !== null && node.children[k]) { set(node.children[k], html); node.children[k].setAttribute('data-cell', k); } });
+    else if (item.html !== null) set(node, item.html);
+  }
+  function gapBefore(n) { var p = n.previousSibling; return p && p.nodeType === 3 && !norm(p.data) ? p : null; }
+  function layKids(owner, items) {
+    var homes = [], placed = [], gaps = kidsIn(owner).map(function (n) { return [n, gapBefore(n)]; });
+    function gap(n) { for (var k = 0; k < gaps.length; k++) if (gaps[k][0] === n) return gaps[k][1]; return null; }
+    function home(at) {
+      for (var k = 0; k < homes.length; k++) if (homes[k].el === at) return homes[k].nodes;
+      homes.push({ el: at, nodes: [] });
+      return homes[homes.length - 1].nodes;
+    }
+    items.forEach(function (item) {
+      var like = item.add && owner.querySelector('[data-e="' + item.like + '"]'), node = item.add ? owner.querySelector('[data-add="' + item.add + '"]') : owner.querySelector('[data-e="' + item.e + '"]');
+      var fresh = !node && like;
+      if (fresh) {
+        node = makeKid(owner, item);
+        gaps.push([node, gap(like) && gap(like).cloneNode()]);
+      }
+      if (!node) return;
+      if (item.add) fillKid(node, item);
+      node.removeAttribute('data-gone');
+      home(fresh ? like.parentNode : node.parentNode).push(node);
+      placed.push(node);
+    });
+    kidsIn(owner).forEach(function (n) {
+      if (placed.indexOf(n) >= 0) return;
+      if (!n.hasAttribute('data-add')) { n.setAttribute('data-gone', ''); home(n.parentNode).push(n); return; }
+      if (gap(n)) gap(n).remove();
+      n.remove();
+    });
+    homes.forEach(function (h) {
+      var first = kidsIn(owner).filter(function (n) { return n.parentNode === h.el; })[0], mark = document.createComment('');
+      h.el.insertBefore(mark, gap(first) || first);
+      h.nodes.forEach(function (n) {
+        if (gap(n)) h.el.insertBefore(gap(n), mark);
+        h.el.insertBefore(n, mark);
+      });
+      mark.remove();
+    });
+  }
+  function rearrange(owner, change, more) {
+    if (sending) { D.toast(t('正在保存，等一下再动', 'Saving. Try again in a moment'), 2000); return null; }
+    var r = kidsRecord(owner), items = JSON.parse(r.html);
+    if (change(items) === false) return null;
+    var after = JSON.stringify(items);
+    if (after === r.html) return null;
+    var step = { key: r.key, before: r.html, after: after, more: more || [] };
+    past.push(step);
+    future = [];
+    step.more.forEach(function (m) { put(pend[m.key], m.after); });
+    put(r, after);
+    return step;
+  }
+  function kidFrom(node) {
+    var n = node && node.closest && node.closest('li,p,tr');
+    return n && D.current().el.contains(n) && own(n) ? n : null;
+  }
+  function kidWhy(n, removing) {
+    if (!n) return t('这里不是列表里的一条、一段字或表格的一行', 'This is not a list item, a paragraph or a table row');
+    var owner = ownerOf(n), noun = NOUN[n.tagName];
+    if (!owner) return t('这一块直接放在页面上，在页面上加删不了。写一条批注让 AI 改', 'This block sits directly on the slide and can’t be added to or removed here. Leave a comment for the AI');
+    if (n.tagName === 'TR' && (n.parentElement.tagName === 'THEAD' || n.children.length && ![].some.call(n.children, function (c) { return c.tagName !== 'TH'; }))) return t('表头这一行不能加、删、挪。要在最上面加一行，先在下面加，再点上移', 'The header row can’t be added to, removed or moved. To add a row at the top, add one below and move it up');
+    if (n.tagName !== 'TR' && /absolute|fixed/.test(getComputedStyle(n).position)) return t('这一段是单独摆位置的，不在一串里。要换行按 Shift 加回车', 'This block is placed on its own, not in a run. Press Shift+Enter for a line break');
+    if (removing && !kidsIn(owner).some(function (x) { return x !== n && x.tagName === n.tagName && x.parentNode === n.parentNode && !x.hasAttribute('data-gone'); }))
+      return t('只剩这一' + noun[0] + '了，不能删光。要整个去掉，写一条批注让 AI 改', 'This is the last ' + noun[1] + '. To remove the whole thing, leave a comment for the AI');
+    return '';
+  }
+  function addKid(n, above, content, blank) {
+    var id = 'a' + (++made), step = rearrange(ownerOf(n), function (items) {
+      var k = indexIn(items, n), item = { add: id, like: items[k].add ? items[k].like : items[k].e };
+      if (n.tagName === 'TR') item.cells = content || [].map.call(n.children, function () { return ''; }); else item.html = content;
+      items.splice(k + (above ? 0 : 1), 0, item);
+    });
+    if (!step) return null;
+    if (blank && n.tagName !== 'TR') step.blank = id;
+    return ownerOf(n).querySelector('[data-add="' + id + '"]');
+  }
+  function dropKid(n) {
+    var more = [];
+    Object.keys(pend).forEach(function (k) { var x = pend[k]; if (x.kind === 'text' && x.html !== x.base && !x.clash && n.contains(nodeOf(x))) more.push({ key: k, before: x.html, after: x.base }); });
+    return !!rearrange(ownerOf(n), function (items) { items.splice(indexIn(items, n), 1); }, more);
+  }
+  function moveKid(n, by) {
+    var owner = ownerOf(n);
+    return !!rearrange(owner, function (items) {
+      var k = indexIn(items, n), other = items[k + by] && (items[k + by].add ? owner.querySelector('[data-add="' + items[k + by].add + '"]') : owner.querySelector('[data-e="' + items[k + by].e + '"]'));
+      if (!other || other.tagName !== n.tagName || other.parentNode !== n.parentNode) return false;
+      items.splice(k + by, 0, items.splice(k, 1)[0]);
+    });
+  }
+  function copyKid(n) {
+    var items = JSON.parse(kidsRecord(ownerOf(n)).html), mine = items[indexIn(items, n)];
+    if (mine.add) return addKid(n, false, mine.cells ? mine.cells.slice() : mine.html);
+    if (n.tagName === 'TR') return addKid(n, false, [].map.call(n.children, function (c) { return c.hasAttribute('data-t') ? unmarked(c.innerHTML) : c.firstChild ? null : ''; }));
+    return addKid(n, false, n.hasAttribute('data-t') ? unmarked(n.innerHTML) : null);
+  }
+  function addBlank(n, above) {
+    if (cur) commit();
+    var fresh = addKid(n, above, n.tagName === 'TR' ? null : '', true);
+    if (fresh) start(fresh.tagName === 'TR' ? fresh.querySelector('[data-t]') || fresh : fresh);
+    return fresh;
   }
   function alive(x) { return !!pend[x.key]; }
   function forget(page, all) {
@@ -264,13 +461,35 @@
     var list = D.list(r.lang), c = D.current();
     for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-page') === r.page && (k !== c.index || r.lang !== c.lang)) D.show(k, r.lang);
   }
+  function commitAdded(s, html) {
+    var r = pend[s.key], items = JSON.parse(r.html), item = items.filter(function (i) { return i.add === s.add; })[0], last = past[past.length - 1];
+    if (!item) return;
+    if (s.cell == null && !html) {
+      if (last && last.blank === s.add) { past.pop(); put(r, last.before); return; }
+      items.splice(items.indexOf(item), 1);
+    } else if (s.cell == null) item.html = html;
+    else item.cells[s.cell] = html;
+    var after = JSON.stringify(items);
+    if (after === r.html) return;
+    past.push({ key: r.key, before: r.html, after: after });
+    future = [];
+    put(r, after);
+    var node = html && nodeOf(r) && nodeOf(r).querySelector('[data-add="' + s.add + '"]');
+    if (node) measure(s.cell == null ? node : node.children[s.cell], true);
+  }
   function commit() {
     var s = cur;
     if (!s) return;
-    var html = s.el.innerHTML, before = s.kind === 'notes' ? s.src : s.orig;
+    var html = s.el.innerHTML, before = s.kind === 'notes' ? s.src : s.orig, empty = s.kind === 'text' && !norm(s.el.textContent);
     finish();
+    if (s.add) { commitAdded(s, empty ? '' : unmarked(html)); return; }
     if (s.kind === 'notes') html = html === s.orig ? before : norm(textOf(html)) ? html : '';
-    else if (!norm(s.el.textContent)) {
+    else if (empty && /^T[DH]$/.test(s.el.tagName)) s.el.innerHTML = html = '';
+    else if (empty && !kidWhy(kidFrom(s.el) === s.el ? s.el : null, true)) {
+      s.el.innerHTML = s.orig;
+      if (dropKid(s.el)) D.toast(t('这一' + NOUN[s.el.tagName][0] + '删掉了，⌘Z 能撤销', 'Removed this ' + NOUN[s.el.tagName][1] + '. ⌘Z brings it back'), 3000);
+      return;
+    } else if (empty) {
       s.el.innerHTML = html = s.orig;
       D.toast(t('一段字不能留空，放回原来的字了', 'A block can’t be left empty. The text was put back'), 3000);
     }
@@ -291,6 +510,7 @@
     if (!x) return false;
     to.push(x);
     goTo(pend[x.key]);
+    (x.more || []).forEach(function (m) { if (pend[m.key]) put(pend[m.key], m[which]); });
     put(pend[x.key], x[which]);
     return true;
   }
@@ -312,7 +532,14 @@
       if (r.kind === 'notes') return { page: r.page, lang: r.lang, notes: true, text: textOf(r.base), html: r.html };
       var k = r.page + '|' + r.lang;
       if (!clean[k]) {
-        var root = slide(r.page, r.lang).cloneNode(true), copy = unitsOf(root);
+        var root = slide(r.page, r.lang).cloneNode(true);
+        [].forEach.call(root.querySelectorAll('[data-add]'), function (n) { n.remove(); });
+        Object.keys(pend).forEach(function (x) {
+          x = pend[x];
+          var owner = x.kind === 'kids' && x.page === r.page && x.lang === r.lang && root.querySelector('[data-e="' + x.e + '"]');
+          if (owner) layKids(owner, JSON.parse(x.base));
+        });
+        var copy = unitsOf(root);
         clean[k] = { root: root, units: copy };
         Object.keys(pend).forEach(function (x) { x = pend[x]; if (x.kind === 'text' && x.page === r.page && x.lang === r.lang && copy[x.unit]) copy[x.unit].innerHTML = x.base; });
       }
@@ -333,11 +560,11 @@
   }
   function counts(name) { return D.langs.map(function (l) { var s = slide(name, l); return s ? unitsOf(s).length : 0; }).join(); }
   function saved(list, b) {
-    var failed = {}, lost = [];
+    var failed = {}, lost = [], refused = [];
     if (b.token) D.applied[b.token] = 1;
     b.failed.forEach(function (f) { failed[f.i] = f; });
     list.forEach(function (r, i) {
-      if (isWhole(r)) { delete pend[r.key]; if (failed[i]) D.toast(failed[i].error, 5000); }
+      if (isWhole(r)) { if (failed[i]) { refused.push(failed[i].error); put(r, r.base); } delete pend[r.key]; }
       else if (failed[i] && !b.pages[r.page]) { lost.push([r, failed[i].error]); delete pend[r.key]; }
     });
     Object.keys(b.pages).forEach(function (name) {
@@ -369,7 +596,8 @@
     future = future.filter(alive);
     var n = list.length - b.failed.length, msg = n ? t('已保存 ' + n + ' 处', 'Saved ' + n + (n > 1 ? ' changes' : ' change')) : '';
     if (b.warn && b.warn.length) msg += (msg ? t('。', '. ') : '') + t('注意：', 'Note: ') + b.warn.join(t('；', '; '));
-    if (msg) D.toast(msg, b.warn && b.warn.length ? 6000 : 1500);
+    if (refused.length) msg += (msg ? t('。', '. ') : '') + t('有 ' + refused.length + ' 处没写进去：', refused.length + ' not written: ') + refused.join(t('；', '; '));
+    if (msg) D.toast(msg, refused.length ? 8000 : b.warn && b.warn.length ? 6000 : 1500);
     emit();
     if (lost.length) tellLost(lost); else if (dirty().length) showClash(dirty()[0]);
   }
@@ -429,7 +657,7 @@
       .concat([[t('不要了', 'Drop them'), end]]));
   }
 
-  function measure(node) {
+  function measure(node, strict) {
     var sec = node.closest('.slide');
     if (!sec || !sec.classList.contains('on')) return;
     var s = stage.getBoundingClientRect(), r = document.createRange(), found = [];
@@ -442,6 +670,7 @@
     else for (var p = node.parentElement; p && p !== sec; p = p.parentElement) {
       var pc = getComputedStyle(p);
       if ((pc.overflowX !== 'visible' || pc.overflowY !== 'visible') && out(own, p.getBoundingClientRect())) { found.push(t('被截断了', 'is cut off')); break; }
+      if (strict && pc.position === 'absolute' && out(own, p.getBoundingClientRect())) { found.push(t('挤出了外面的框', 'pushes out of its box')); break; }
     }
     if (!found.length) return;
     warn.textContent = t('这一段的字', 'This text ') + found.join(t('，', ', '));
@@ -573,6 +802,7 @@
   D.history = history;
   D.unsaved = function () { return dirty().length; };
   D.ed = { start: start, commit: commit, mode: setMode, cur: function () { return cur; }, save: save, discard: discard, box: boxOf, set: setWhole,
+    kids: { of: kidFrom, why: kidWhy, add: addBlank, drop: function (n) { if (cur) commit(); return dropKid(n); }, move: moveKid, copy: copyKid },
     undo: function () { return go(past, future, 'before'); }, redo: function () { return go(future, past, 'after'); },
     bold: function () { document.execCommand('bold'); }, sup: function () { document.execCommand('superscript'); }, link: askLink, colour: colour, uncolour: uncolour };
 

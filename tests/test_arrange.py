@@ -1,0 +1,180 @@
+import json
+
+import test_edit as base
+
+ZH = base.ZH
+FIRST, SECOND = "列表用 ul 和 li 写，转出来是带项目符号的段落", "不用图片或符号字符冒充项目符号"
+LIST = f"    <ul>\n      <li>{FIRST}</li>\n      <li>{SECOND}</li>\n    </ul>\n"
+
+
+class Arrange(base.DeckCase):
+    def all_of(self, page, tag, lang=ZH):
+        section = self.shown(page, lang)
+        top = next(c for c in self.tree.tree(section).children if not isinstance(c, str))
+        return [self.page_at(section, int(dict(n.attrs)["data-e"]))[0] for n in top.walk() if n.tag == tag and "data-e" in dict(n.attrs)]
+
+    def save(self, *edits):
+        return self.edit.save_many(self.cfg(), list(edits), "小王")
+
+    def kids(self, page, parent_tag, order, lang=ZH, nth=0):
+        return {"page": page, "lang": lang, "at": self.all_of(page, parent_tag, lang)[nth], "kids": order}
+
+    def items(self, lang=ZH):
+        return [{"at": at} for at in self.all_of("text", "li", lang)]
+
+    def rows(self):
+        return [{"at": at} for at in self.all_of("table", "tr")]
+
+    def changes(self):
+        return json.loads((self.deck / "review" / "changes.json").read_text(encoding="utf-8"))
+
+    def test_a_new_item_goes_in_after_its_neighbour_with_the_same_indent_and_nothing_else_moves(self):
+        before = self.read("text")
+        first, second = self.items()
+        out = self.save(self.kids("text", "ul", [first, {"like": first["at"], "html": "新加的<b>一条</b>"}, second]))
+        self.assertEqual((out["saved"], out["failed"]), ([0], []))
+        self.assertEqual(self.read("text"), before.replace(f"      <li>{FIRST}</li>\n", f"      <li>{FIRST}</li>\n      <li>新加的<b>一条</b></li>\n", 1))
+        c = self.changes()[-1]
+        self.assertEqual((c["kind"], c["what"], c["label"], c["sync"]), ("kids", "加一条", "加「新加的一条」", ["en"]))
+        self.edit.undo(self.cfg(), c["id"])
+        self.assertEqual(self.read("text"), before)
+
+    def test_removing_the_first_item_takes_its_line_with_it_and_undo_puts_it_back(self):
+        before = self.read("text")
+        out = self.save(self.kids("text", "ul", self.items()[1:]))
+        self.assertEqual(out["failed"], [])
+        self.assertEqual(self.read("text"), before.replace(LIST, f"    <ul>\n      <li>{SECOND}</li>\n    </ul>\n", 1))
+        c = self.changes()[-1]
+        self.assertEqual((c["what"], c["label"]), ("删一条", f"删「{FIRST[:20]}…」"))
+        self.edit.undo(self.cfg(), c["id"])
+        self.assertEqual(self.read("text"), before)
+
+    def test_swapping_two_items_only_swaps_their_lines(self):
+        before = self.read("text")
+        self.save(self.kids("text", "ul", self.items()[::-1]))
+        self.assertEqual(self.read("text"), before.replace(LIST, f"    <ul>\n      <li>{SECOND}</li>\n      <li>{FIRST}</li>\n    </ul>\n", 1))
+        self.assertEqual((self.changes()[-1]["what"], self.changes()[-1]["label"]), ("调顺序", "调了顺序"))
+
+    def test_a_list_cannot_be_emptied_and_the_same_order_writes_nothing(self):
+        before = self.read("text")
+        self.assertEqual(len(self.save(self.kids("text", "ul", []))["failed"]), 1)
+        self.assertEqual(self.save(self.kids("text", "ul", self.items())), {"files": [], "saved": [0], "failed": []})
+        self.assertEqual(self.read("text"), before)
+        self.assertFalse((self.deck / "review" / "changes.json").exists())
+
+    def test_an_empty_new_item_is_refused(self):
+        first, second = self.items()
+        out = self.save(self.kids("text", "ul", [first, second, {"like": second["at"], "html": " <br>"}]))
+        self.assertEqual(len(out["failed"]), 1)
+        self.assertIn("空的", out["failed"][0]["error"])
+
+    def test_only_items_paragraphs_and_rows_can_be_removed_or_added(self):
+        before = self.read("text")
+        body = [{"at": at} for tag in ("p", "ul") for at in self.all_of("text", tag) if at["text"] != "页脚带放出处和口径。"]
+        self.assertEqual(len(self.save(self.kids("text", "div", body[:2]))["failed"]), 1)
+        self.assertEqual(len(self.save(self.kids("text", "div", body + [{"like": body[2]["at"], "html": "x"}]))["failed"]), 1)
+        self.assertEqual(self.read("text"), before)
+        self.assertEqual(self.save(self.kids("text", "div", [body[0], {"like": body[0]["at"], "html": "中间加一段"}, body[2]]))["failed"], [])
+        after = self.read("text")
+        self.assertIn("自己折行。</p>\n    <p>中间加一段</p>\n    <ul>", after)
+        self.assertNotIn("要在固定位置断行", after.split('lang="en"')[0])
+        self.assertEqual(self.changes()[-1]["what"], "改段落")
+
+    def test_something_that_is_not_a_child_of_that_box_is_refused(self):
+        foot = next(at for at in self.all_of("text", "p") if at["text"] == "页脚带放出处和口径。")
+        out = self.save(self.kids("text", "ul", self.items() + [{"at": foot}]))
+        self.assertEqual(len(out["failed"]), 1)
+
+    def test_retyping_one_item_and_reordering_in_one_save_both_land_and_each_undoes(self):
+        before = self.read("text")
+        first, second = self.items()
+        out = self.save({"page": "text", "lang": ZH, "at": first["at"], "html": "第一条改了"}, self.kids("text", "ul", [second, first, {"like": first["at"], "html": "第三条"}]))
+        self.assertEqual((out["saved"], out["failed"]), ([0, 1], []))
+        self.assertEqual(self.read("text"), before.replace(LIST, f"    <ul>\n      <li>{SECOND}</li>\n      <li>第一条改了</li>\n      <li>第三条</li>\n    </ul>\n", 1))
+        text, kids = sorted(self.changes(), key=lambda c: c["kind"] == "kids")
+        self.assertEqual((text["at"]["text"], text["at"]["before"][-len(SECOND):]), ("第一条改了", SECOND))
+        self.edit.undo(self.cfg(), kids["id"])
+        self.assertEqual(self.read("text"), before.replace(FIRST, "第一条改了", 1))
+        self.edit.undo(self.cfg(), text["id"])
+        self.assertEqual(self.read("text"), before)
+
+    def test_text_typed_into_an_item_removed_in_the_same_save_is_reported_not_written(self):
+        first, second = self.items()
+        out = self.save({"page": "text", "lang": ZH, "at": first["at"], "html": "改了又删"}, self.kids("text", "ul", [second]))
+        self.assertEqual((out["saved"], [f["i"] for f in out["failed"]]), ([1], [0]))
+        self.assertNotIn("改了又删", self.read("text"))
+
+    def test_a_new_row_keeps_the_shape_of_its_neighbour_and_may_be_empty(self):
+        before = self.read("table")
+        head, one, two = self.rows()
+        self.save(self.kids("table", "table", [head, one, {"like": one["at"], "cells": ["甲", "", "丙<i>斜</i>"]}, two, {"like": two["at"], "cells": []}]))
+        self.assertEqual(self.read("table"), before.replace(
+            "<tr><td>一堆小方块拼的</td><td>看着也像表格</td><td>一堆散的文本框</td></tr>\n",
+            "<tr><td>甲</td><td></td><td>丙斜</td></tr>\n      <tr><td>一堆小方块拼的</td><td>看着也像表格</td><td>一堆散的文本框</td></tr>\n      <tr><td></td><td></td><td></td></tr>\n", 1))
+        c = self.changes()[-1]
+        self.assertEqual((c["what"], c["label"]), ("加 2 行", "加「甲 丙斜」；加「空的一行」"))
+        self.edit.undo(self.cfg(), c["id"])
+        self.assertEqual(self.read("table"), before)
+
+    def test_an_empty_cell_can_be_typed_into_and_emptied_again(self):
+        head, one, two = self.rows()
+        self.save(self.kids("table", "table", [head, one, two, {"like": two["at"], "cells": []}]))
+        empty = [at for at in self.all_of("table", "td") if not at["text"]]
+        self.assertEqual(len(empty), 3)
+        self.assertEqual(self.save({"page": "table", "lang": ZH, "at": empty[1], "html": "补上"})["failed"], [])
+        self.assertIn("<tr><td></td><td>补上</td><td></td></tr>", self.read("table"))
+        filled = next(at for at in self.all_of("table", "td") if at["text"] == "补上")
+        self.assertEqual(self.save({"page": "table", "lang": ZH, "at": filled, "html": ""})["failed"], [])
+        self.assertIn("<tr><td></td><td></td><td></td></tr>", self.read("table"))
+        self.assertEqual(len(self.save({"page": "text", "lang": ZH, "at": self.items()[0]["at"], "html": ""})["failed"]), 1)
+
+    def test_a_copy_of_something_with_blocks_inside_is_taken_from_the_file_as_it_will_be(self):
+        self.swap("text", f"<li>{SECOND}</li>", f'<li id="x" class="k"><span class="tag">标</span><ul>\n        <li>里面的</li>\n      </ul></li>')
+        first, outer, inner = self.all_of("text", "li")
+        out = self.save({"page": "text", "lang": ZH, "at": inner, "html": "里面改了"},
+                        self.kids("text", "ul", [{"at": first}, {"at": outer}, {"like": outer, "html": None}]))
+        self.assertEqual(out["failed"], [])
+        block = '<span class="tag">标</span><ul>\n        <li>里面改了</li>\n      </ul></li>'
+        self.assertIn(f'      <li id="x" class="k">{block}\n      <li class="k">{block}\n    </ul>', self.read("text"))
+
+    def test_loose_text_between_the_children_is_left_to_the_ai(self):
+        self.swap("text", f"<li>{FIRST}</li>", f"散着的字<li>{FIRST}</li>")
+        out = self.save(self.kids("text", "ul", self.items()[::-1]))
+        self.assertIn("散着的字", out["failed"][0]["error"])
+
+    def test_comments_and_blank_lines_travel_with_the_item_below_them(self):
+        self.swap("text", f"      <li>{SECOND}</li>", f"\n      <!-- 第二条的注 -->\n      <li>{SECOND}</li>")
+        self.save(self.kids("text", "ul", self.items()[::-1]))
+        self.assertIn(f"    <ul>\n\n      <!-- 第二条的注 -->\n      <li>{SECOND}</li>\n      <li>{FIRST}</li>\n    </ul>", self.read("text"))
+
+    def test_the_other_language_is_untouched_and_the_text_record_says_where(self):
+        en_before = self.read("text").split('lang="en"')[1]
+        first, second = self.items()
+        self.save(self.kids("text", "ul", [first, second, {"like": second["at"], "html": "第三条"}]))
+        self.assertEqual(self.read("text").split('lang="en"')[1], en_before)
+        md = (self.deck / "review" / "changes.md").read_text(encoding="utf-8")
+        self.assertIn(f"- [加一条] {ZH} 加「第三条」，在「{(FIRST + ' ' + SECOND)[:20]}…」里（待同步：en，", md)
+
+    def test_a_later_edit_inside_the_list_blocks_the_undo_until_it_is_undone_first(self):
+        before = self.read("text")
+        first, second = self.items()
+        self.save(self.kids("text", "ul", [first, second, {"like": second["at"], "html": "第三条"}]))
+        added = self.changes()[-1]
+        self.save({"page": "text", "lang": ZH, "at": self.items()[0]["at"], "html": "后来改的"})
+        with self.assertRaises(self.edit.Conflict):
+            self.edit.undo(self.cfg(), added["id"])
+        self.assertIn(added["id"], self.edit.listing(self.cfg())["gone"])
+        self.edit.undo(self.cfg(), self.changes()[-1]["id"])
+        self.edit.undo(self.cfg(), added["id"])
+        self.assertEqual(self.read("text"), before)
+
+    def test_a_review_mark_still_points_at_its_sentence_after_items_are_added_and_removed_around_it(self):
+        self.swap("text", f"<li>{SECOND}</li>", f"<li>{SECOND}</li>\n      <li>第三条</li>\n      <li>{SECOND}</li>")
+        first, second, third, twin = self.all_of("text", "li")
+        state = {"pages": {"text": {"marks": [{"id": "m1", "lang": ZH, "kind": "element", "at": third, "quote": "第三条"}, {"id": "m2", "lang": ZH, "kind": "element", "at": twin, "quote": SECOND}]}}}
+        self.assertEqual(self.edit.resolve_marks(self.cfg(), state), {"m1": third["e"], "m2": twin["e"]})
+        self.save(self.kids("text", "ul", [{"at": second}, {"like": second, "html": "插在前面的"}, {"at": third}, {"at": twin}]))
+        now = {at["e"]: at["text"] for at in self.all_of("text", "li")}
+        found = self.edit.resolve_marks(self.cfg(), state)
+        self.assertEqual((now[found["m1"]], now[found["m2"]]), ("第三条", SECOND))
+        self.assertEqual(found["m2"], max(now))

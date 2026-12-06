@@ -238,7 +238,7 @@ def changes_md(changes, cfg):
                     continue
                 who = f"，{c['by']} 改" if c.get("by") else ""
                 wait = "这一段后来又改过，以文件里现在的为准，" if c["id"] in lost else f"待同步：{'、'.join(c['sync'])}，" if c.get("sync") else ""
-                did = f" {c['label']}，在「{_short(c['at']['text'], 20) or c['at']['tag']}」上" if c.get("label") else f"「{_short(c['old']) or '（空）'}」→「{_short(c['new']) or '（空）'}」"
+                did = f" {c['label']}，在「{_short(c['at']['text'], 20) or c['at']['tag']}」{c.get('place', '上')}" if c.get("label") else f"「{_short(c['old']) or '（空）'}」→「{_short(c['new']) or '（空）'}」"
                 out.append(f"- [{c['what']}] {c['lang']}{did}"
                            f"（{wait}编号 {c['id']}{who}，{c['ts'][:16].replace('T', ' ')}）")
             out.append("")
@@ -313,7 +313,7 @@ def _text_plan(cfg, src, path, lang, at, new_html):
         raise Conflict("这里不是单独的一段字（里面还有别的块，或没写结束标签），在页面上改不了，写成一条意见让 AI 改")
     old_inner = sec.inner(node)
     new_inner = clean_inline(new_html, old_inner, build.theme_colors())
-    if not plain(new_inner):
+    if not plain(new_inner) and node.tag not in htmltree.CELLS:
         raise Conflict("这一段不能留空")
     if _canon(new_inner) == _canon(old_inner):
         return None
@@ -322,20 +322,145 @@ def _text_plan(cfg, src, path, lang, at, new_html):
             "new": src[pos: a + node.open_end] + new_inner + src[a + node.close_start: a + node.end]}
 
 
-def _write_texts(cfg, page, path, src, plans, by, changes):
-    out = src
-    for p in sorted(plans, key=lambda p: -p["pos"]):
-        out = out[:p["pos"]] + p["new"] + out[p["end"]:]
-    secs, shift, entries = {}, 0, {}
+KID_NOUN = {"li": "条", "p": "段", "tr": "行"}
+KID_HOME = {"条": "列表", "段": "段落", "行": "表格"}
+LOST = object()
+COMMENT = re.compile(r"<!--.*?-->", re.S)
+
+
+def without_id(open_tag):
+    m = attribute(open_tag, "id")
+    return open_tag[:m.start()] + open_tag[m.end():] if m else open_tag
+
+
+def _new_kid(src, a, like, spec, colors):
+    if like.tag not in KID_NOUN:
+        raise Conflict("页面上只能加列表里的一条、一段字或表格的一行，别的写成一条意见让 AI 改")
+    noun, head = KID_NOUN[like.tag], without_id(like.raw)
+    if like.tag == "tr":
+        given = spec.get("cells") if isinstance(spec.get("cells"), list) else []
+        pieces, pos, said = [head], like.open_end, []
+        for k, cell in enumerate(c for c in like.children if isinstance(c, Node) and c.tag in htmltree.CELLS):
+            html = given[k] if k < len(given) else ""
+            pieces.append(src[a + pos: a + cell.start])
+            if html is None:
+                pieces.append((a + cell.start, a + cell.end))
+                said.append(norm(cell.text()))
+            else:
+                inner = clean_inline(str(html), src[a + cell.open_end: a + cell.close_start], colors)
+                pieces += [without_id(cell.raw), inner, src[a + cell.close_start: a + cell.end]]
+                said.append(plain(inner))
+            pos = cell.end
+        pieces.append(src[a + pos: a + like.end])
+        return pieces, noun, " ".join(x for x in said if x)
+    if spec.get("html") is None:
+        return [head, (a + like.open_end, a + like.end)], noun, norm(like.text())
+    inner = clean_inline(str(spec["html"]), src[a + like.open_end: a + like.close_start], colors)
+    if not plain(inner):
+        raise Conflict(f"新加的这一{noun}是空的，没写")
+    return [head, inner, f"</{like.tag}>"], noun, plain(inner)
+
+
+def _kids_plan(cfg, src, path, lang, at, kids):
+    a, b = section_span(src, lang, cfg["langs"], path.name)
+    sec = Section(src[a:b])
+    parent = sec.els[locate(sec, at)]
+    children = [c for c in parent.children if isinstance(c, Node)]
+    gaps, prev = {}, parent.open_end
+    for c in children:
+        gaps[id(c)] = src[a + prev: a + c.start]
+        prev = c.end
+    if any(norm(COMMENT.sub("", g)) for g in list(gaps.values()) + [src[a + prev: a + parent.close_start]]):
+        raise Conflict("这个框里有散着的字（没包在标签里），在页面上加删不了，写成一条意见让 AI 改")
+
+    def child(where):
+        n = sec.els[locate(sec, where)] if isinstance(where, dict) else None
+        if n is None or n.parent is not parent:
+            raise Conflict("这一块在文件里已经不在原来的框里了（可能 AI 刚改过），没写")
+        return n
+
+    colors, order, kept, added = build.theme_colors(), [], [], []
+    for kid in kids if isinstance(kids, list) else []:
+        if "like" in kid:
+            like = child(kid["like"])
+            pieces, noun, said = _new_kid(src, a, like, kid, colors)
+            order.append((like, pieces))
+            added.append((noun, said))
+        else:
+            n = child(kid.get("at"))
+            if any(n is k for k in kept):
+                raise Conflict("同一块交了两次，没写")
+            order.append((n, None))
+            kept.append(n)
+    removed = [c for c in children if not any(c is k for k in kept)]
+    if any(c.tag not in KID_NOUN for c in removed):
+        raise Conflict("页面上只能删列表里的一条、一段字或表格的一行，别的写成一条意见让 AI 改")
+    if not order:
+        raise Conflict("不能把这个框里的东西删光。要去掉整个框，写成一条意见让 AI 改")
+    stayed = [c for c in children if any(c is k for k in kept)]
+    moved = any(x is not y for x, y in zip(kept, stayed))
+    if not (added or removed or moved):
+        return None
+    nouns = [n for n, _ in added] + [KID_NOUN[c.tag] for c in removed] + [KID_NOUN.get(c.tag) for c in kept if moved]
+    noun = next((n for n in nouns if n), None)
+    if not noun:
+        raise Conflict("页面上只能调列表里的条、段落和表格行的顺序，别的写成一条意见让 AI 改")
+    did = [f"加「{_short(t, 20) or '空的一' + n}」" for n, t in added] + [f"删「{_short(norm(c.text()), 20) or '空的一' + KID_NOUN[c.tag]}」" for c in removed] + ["调了顺序"] * moved
+    kinds = bool(added) + bool(removed) + moved
+    what = f"改{KID_HOME[noun]}" if kinds > 1 else "调顺序" if moved else ("加" if added else "删") + (f"一{noun}" if len(added + removed) == 1 else f" {len(added + removed)} {noun}")
+    return {"kind": "kids", "lang": lang, "a": a, "b": b, "pos": a + parent.start, "end": a + parent.end, "open_end": a + parent.open_end,
+            "close_start": a + parent.close_start, "order": order, "gaps": gaps, "tail": src[a + prev: a + parent.close_start],
+            "what": what, "label": "；".join(did)}
+
+
+def _kids_text(src, plan, plans):
+    out, marks, size = [src[plan["pos"]: plan["open_end"]]], [], plan["open_end"] - plan["pos"]
+    for node, pieces in plan["order"]:
+        lead = plan["gaps"][id(node)]
+        if pieces is None:
+            text, inner = _rendered(src, plan["a"] + node.start, plan["a"] + node.end, plans)
+            marks += [(p, size + len(lead) + off) for p, off in inner]
+        else:
+            text = "".join(x if isinstance(x, str) else _rendered(src, x[0], x[1], plans)[0] for x in pieces)
+        out += [lead, text]
+        size += len(lead) + len(text)
+    return "".join(out + [plan["tail"], src[plan["close_start"]: plan["end"]]]), marks
+
+
+def _rendered(src, lo, hi, plans):
+    out, marks, pos, size = [], [], lo, 0
+    for p in sorted((p for p in plans if lo <= p["pos"] and p["end"] <= hi), key=lambda p: (p["pos"], -p["end"])):
+        if p["pos"] < pos:
+            continue
+        text, inner = _kids_text(src, p, plans) if p.get("kind") == "kids" else (p["new"], [])
+        size += p["pos"] - pos
+        marks += [(p, size)] + [(q, size + off) for q, off in inner]
+        out += [src[pos: p["pos"]], text]
+        size += len(text)
+        pos = p["end"]
+    return "".join(out + [src[pos:hi]]), marks
+
+
+def _write_plans(cfg, page, path, src, plans, by, changes):
+    out, marks = _rendered(src, 0, len(src), plans)
+    landed, secs, entries = {id(p): off for p, off in marks}, {}, {}
     for p in sorted(plans, key=lambda p: p["pos"]):
-        start = p["pos"] + shift
-        shift += len(p["new"]) - (p["end"] - p["pos"])
+        if id(p) not in landed:
+            entries[id(p)] = LOST
+            continue
         if p["lang"] not in secs:
             a2, b2 = section_span(out, p["lang"], cfg["langs"], path.name)
             secs[p["lang"]] = a2, Section(out[a2:b2])
         a2, after = secs[p["lang"]]
-        at2 = after.at(next(n for n, x in enumerate(after.els) if x.start == start - a2))
-        entries[id(p)] = _record(changes, _entry("text", "改字", page, path, p["lang"], p["old"], p["new"], at2, by, None, cfg), src, p["a"], p["b"], p["pos"])
+        k = next(n for n, x in enumerate(after.els) if x.start == landed[id(p)] - a2)
+        if p.get("kind") == "kids":
+            old = src[p["pos"]: p["open_end"]] + _rendered(src, p["open_end"], p["close_start"], plans)[0] + src[p["close_start"]: p["end"]]
+            entry = _entry("kids", p["what"], page, path, p["lang"], old, out[a2 + after.els[k].start: a2 + after.els[k].end], after.at(k), by, None, cfg)
+            entry.update(label=p["label"], place="里")
+            changes.append(entry)
+            entries[id(p)] = entry
+        else:
+            entries[id(p)] = _record(changes, _entry("text", "改字", page, path, p["lang"], p["old"], p["new"], after.at(k), by, None, cfg), src, p["a"], p["b"], p["pos"])
     return out, [entries[id(p)] for p in plans]
 
 
@@ -464,7 +589,7 @@ def edit_text(cfg, page, lang, at, new_html, by=""):
     if not plan:
         return False, None
     changes = _load()
-    out, entries = _write_texts(cfg, page, path, src, [plan], by, changes)
+    out, entries = _write_plans(cfg, page, path, src, [plan], by, changes)
     _write(path, out)
     _save(changes, cfg)
     return True, entries[0]
@@ -555,21 +680,27 @@ def save_many(cfg, edits, by=""):
                 miss(i, x)
                 continue
             saved.append(i)
-        text_edits = [(i, e) for i, e in items if not (e.get("notes") or e.get("box") or e.get("image"))]
+        kids_edits = [(i, e) for i, e in items if "kids" in e]
+        text_edits = [(i, e) for i, e in items if not (e.get("notes") or e.get("box") or e.get("image") or "kids" in e)]
         notes_edits = [(i, e) for i, e in items if e.get("notes")]
         plans = []
-        for i, e in text_edits:
+        for i, e in kids_edits + text_edits:
             try:
-                plan = _text_plan(cfg, src, path, e["lang"], e["at"], e.get("html") or "")
-                if plan and any(plan["pos"] < p["end"] and p["pos"] < plan["end"] for p in plans):
+                plan = _kids_plan(cfg, src, path, e["lang"], e["at"], e["kids"]) if "kids" in e else _text_plan(cfg, src, path, e["lang"], e["at"], e.get("html") or "")
+                if plan and any(plan["pos"] == p["pos"] for p in plans):
                     raise Conflict("同一段字交了两次，只写了前一次")
             except Conflict as x:
                 miss(i, x)
                 continue
             saved.append(i)
             if plan:
+                plan["i"] = i
                 plans.append(plan)
-        out, _ = _write_texts(cfg, page, path, src, plans, by, changes)
+        out, entries = _write_plans(cfg, page, path, src, plans, by, changes)
+        for plan, entry in zip(plans, entries):
+            if entry is LOST:
+                saved.remove(plan["i"])
+                miss(plan["i"], Conflict("这一段所在的那一块在这次保存里删掉了，字没写"))
         for i, e in notes_edits:
             try:
                 out, _ = _notes_change(cfg, page, path, out, e["lang"], e.get("text"), e.get("html") or "", by, changes)
@@ -630,9 +761,6 @@ def undo_batch(cfg, batch):
     _save(changes, cfg)
     return undone, left
 
-
-
-COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 
 def _swap(text, ranges, find, to):

@@ -34,3 +34,6 @@ body.bare #ed-bar,body.bare #ed-box,body.bare #ed-warn{display:none}
 #rv .ed-batch{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#aaa;margin-top:4px}
 #rv .rv-mark .rv-btn{flex:none;padding:1px 9px;font-size:12px}
 #rv .rv-mark.lost{border:1px dashed #d98a00}
+.slide [data-gone]{display:none !important}
+.slide :is(li,p,tr)[data-add]{box-shadow:-5px 0 0 0 #d98a00}
+.ed-cur:empty::before{content:"\200b"}
