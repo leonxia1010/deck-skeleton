@@ -520,7 +520,7 @@ BOX_RULES = {
     "background": (THEMED.pattern + r"|#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent|" + RGB.pattern, "填充只能是一个颜色：主题色、# 开头的色值、rgb()、rgba() 或 transparent"),
 }
 BOX_NAMES = {"left": "横", "top": "竖", "width": "宽", "height": "高", "background": "填充"}
-IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
+IMAGE_TYPES = {"image/png": (".png",), "image/jpeg": (".jpg", ".jpeg"), "image/gif": (".gif",), "image/webp": (".webp",), "image/svg+xml": (".svg",)}
 ATTRIBUTE = re.compile(r"""\s+([^\s=>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?""")
 
 
@@ -620,11 +620,12 @@ def move_box(cfg, page, path, src, lang, at, box, by, changes, synced=()):
     return _retag(cfg, page, path, src, lang, at, "box", what, rewrite, by, changes, synced if set(box) == {"background"} else ())
 
 
-def stored_image(old_src, name, data):
+def stored_image(old_src, name, kind, data):
     stem, ext = os.path.splitext(Path(name).name)
     stem = re.sub(r"[^\w一-鿿.-]+", "-", stem).strip("-.") or "image"
-    if ext.lower() not in IMAGE_TYPES:
+    if kind not in IMAGE_TYPES:
         raise Conflict("图片只能是 png、jpg、gif、webp、svg")
+    ext = ext if ext.lower() in IMAGE_TYPES[kind] else IMAGE_TYPES[kind][0]
     folder = Path(old_src).parent if old_src.startswith("assets/") and ".." not in Path(old_src).parts else Path("assets")
     for n in itertools.count(1):
         rel = folder / f"{stem}{'' if n == 1 else f'-{n}'}{ext.lower()}"
@@ -650,7 +651,7 @@ def swap_image(cfg, page, path, src, lang, at, image, by, changes):
         if node.tag != "img":
             raise Conflict("这里不是一张图，换不了")
         old_src = attribute_value(old, "src")
-        rel = stored_image(old_src, image.get("name") or "image.png", data)
+        rel = stored_image(old_src, image.get("name") or "image.png", head[5:].split(";")[0], data)
         stored.append(ROOT / rel)
         return with_attribute(old, "src", rel.as_posix()), f"{Path(old_src).name or '（没有图）'} → {rel.name}"
 
