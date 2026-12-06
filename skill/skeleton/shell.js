@@ -367,7 +367,7 @@
     if (!list.length) return null;
     var top = list[0], deep = list[list.length - 1], u = isLine(deep) ? deep : null, i = one() ? list.indexOf(one()) : -1;
     if (e.shiftKey) return { tap: 'toggle', list: list, u: u, move: [], lasso: !u && !media(deep) && !solid(deep) };
-    if (list.length === 1 && u) return { tap: 'type', u: u, move: [{ node: u }] };
+    if (list.length === 1 && u) return { tap: 'type', u: u, move: [{ node: u, alone: one() === u }] };
     var mine = typing() ? [ed().el] : sels, blk = u && outer(u);
     if (blk && list.indexOf(blk) >= 0 && mine.length && mine.indexOf(u) < 0 && mine.every(function (n) { return isLine(n) && outer(n) === blk; })) return { tap: typing() ? 'type' : 'pick', it: u, u: u, move: [{ node: u, alone: true }] };
     if (i >= 0) return { tap: i < list.length - 1 ? 'pick' : u ? 'type' : 'keep', it: list[i + 1], u: u, move: [{ node: one(), alone: true }] };
