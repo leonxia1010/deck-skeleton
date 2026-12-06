@@ -366,7 +366,7 @@
     var list = e.target === page ? [] : chain(D.pointed(e), e);
     if (!list.length) return null;
     var top = list[0], deep = list[list.length - 1], u = isLine(deep) ? deep : null, i = one() ? list.indexOf(one()) : -1;
-    if (e.shiftKey) return { tap: 'toggle', list: list, u: u, move: [] };
+    if (e.shiftKey) return { tap: 'toggle', list: list, u: u, move: [], lasso: !u && !media(deep) && !solid(deep) };
     if (list.length === 1 && u) return { tap: 'type', u: u, move: [{ node: u }] };
     if (i >= 0) return { tap: i < list.length - 1 ? 'pick' : u ? 'type' : 'keep', it: list[i + 1], u: u, move: [{ node: one(), alone: true }] };
     if (!u && !media(deep) && !solid(deep)) return { tap: 'pick', it: top, anchor: null, lasso: true, move: [] };
