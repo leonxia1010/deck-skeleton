@@ -402,7 +402,7 @@ def _kids_plan(cfg, src, path, lang, at, kids):
             order.append((n, None))
             kept.append(n)
     removed = [c for c in children if not any(c is k for k in kept)]
-    if not order:
+    if not order and not (parent.parent is sec.top and "body" in parent.classes()):
         raise Conflict("不能把这个框里的东西删光。要删整个框，选中整个框再删")
     stayed = [c for c in children if any(c is k for k in kept)]
     moved = any(x is not y for x, y in zip(kept, stayed))
