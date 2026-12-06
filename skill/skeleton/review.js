@@ -274,8 +274,11 @@
     if (n && n !== c.el) n.classList.toggle('rv-hot', on);
   }
 
+  function typed() { var ta = card.classList.contains('open') && card.querySelector('textarea'); return ta ? ta.value.trim() : ''; }
+  function keepTyped() { var text = typed(); if (text) post(text, true); }
   function closeCard() {
     if (!openId && !draft) return false;
+    keepTyped();
     openId = null;
     draft = null;
     card.classList.remove('open');
@@ -285,6 +288,7 @@
   function openCard(id) {
     var hit = byId(id);
     if (!hit) return;
+    keepTyped();
     draft = null;
     openId = id;
     if (hit.page) {
@@ -297,6 +301,7 @@
     if (box) box.focus();
   }
   function start(a, quote, pt) {
+    keepTyped();
     var c = D.current();
     openId = null;
     draft = { kind: a.kind, page: c.name, lang: c.lang, at: a.at, selector: a.selector, area: a.area, pin: a.pin, chart: a.chart, quote: a.chart ? '' : quote || '', pt: pt };
@@ -306,10 +311,11 @@
     var box = card.querySelector('textarea');
     if (box) box.focus();
   }
-  function post(text) {
+  function post(text, quiet) {
     text = text.trim();
     if (!text) return;
-    var m = { by: me(), ts: new Date().toISOString(), text: text };
+    var m = { by: me(), ts: new Date().toISOString(), text: text }, was = card.querySelector('textarea');
+    if (was) was.value = '';
     if (draft) {
       var th = { id: newId(), kind: draft.kind, lang: draft.lang, quote: draft.quote, msgs: [m] };
       ['at', 'selector', 'area', 'pin', 'chart'].forEach(function (k) { if (draft[k]) th[k] = draft[k]; });
@@ -324,6 +330,7 @@
       if (closed(hit.th)) hit.th.resolved = false;
     }
     save();
+    if (quiet) return;
     redraw();
     var box = card.querySelector('textarea');
     if (box) box.focus();
@@ -339,8 +346,10 @@
     return ta;
   }
   function drawCard() {
-    var hit = openId && byId(openId), th = hit && hit.th;
+    var hit = openId && byId(openId), th = hit && hit.th, was = card.querySelector('textarea'), owner = card._for;
+    var keep = was ? was.value : '', focused = !!was && document.activeElement === was;
     card.innerHTML = '';
+    card._for = th ? th.id : draft;
     if (!th && !draft) { card.classList.remove('open'); openId = null; return; }
     var head = el('div', 'rv-chead'), x = el('button', 'rv-x', '×');
     head.appendChild(el('span', '', th ? whereOf(th, hit.page) : whereOf(draft, draft.kind === 'deck' ? '' : draft.page)));
@@ -349,7 +358,7 @@
     if (th) {
       var more = el('button', 'rv-x', '⋯'), menu = el('div', 'rv-menu'), sure = false;
       var flip = el('button', '', closed(th) ? t('重新打开', 'Reopen') : t('解决', 'Resolve')), del = el('button', '', t('删掉这一串', 'Delete thread'));
-      flip.onclick = function () { th.resolved = !closed(th); save(); if (closed(th)) closeCard(); else redraw(); };
+      flip.onclick = function () { var to = !closed(th); keepTyped(); th.resolved = to; save(); if (closed(th)) closeCard(); else redraw(); };
       del.onclick = function () {
         if (!sure) { sure = true; del.textContent = t('再点一次就删掉', 'Click again to delete'); return; }
         var list = hit.page ? marksOf(hit.page) : state.all;
@@ -381,15 +390,20 @@
       if (lost(th) || th.kind === 'el' && th.lang === D.current().lang && !find(th, D.current().el)) card.appendChild(el('p', 'rv-hint', t('原来挂的地方现在找不到了', 'The place it was attached to is gone')));
     }
     var foot = el('div', 'rv-cfoot'), ta = field(th ? t('回复，回车发出', 'Reply, Enter to send') : t('写批注，回车发出', 'Comment, Enter to send'), post);
+    if (card._for === owner) { ta.value = keep; if (keep) ta.oninput(); }
     foot.appendChild(ta);
+    var send = el('button', 'rv-btn', t('发出', 'Send'));
+    send.onclick = function () { post(ta.value); };
+    foot.appendChild(send);
     if (th) {
       var ok = el('button', 'rv-btn', closed(th) ? t('重新打开', 'Reopen') : t('解决', 'Resolve'));
-      ok.onclick = function () { th.resolved = !closed(th); save(); if (closed(th)) closeCard(); else redraw(); };
+      ok.onclick = function () { var to = !closed(th); keepTyped(); th.resolved = to; save(); if (closed(th)) closeCard(); else redraw(); };
       foot.appendChild(ok);
     }
     card.appendChild(foot);
     card.classList.add('open');
     placeCard();
+    if (focused && card._for === owner) ta.focus();
     var all = card.querySelector('.rv-msgs');
     if (all) all.scrollTop = all.scrollHeight;
   }
@@ -662,6 +676,7 @@
     // 焦点在右栏或卡片的按钮上时，回车和空格是按这个按钮，不翻页
     if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('#rv button,#rv-card button')) { e.stopImmediatePropagation(); return; }
     if (e.key === 'Escape') {
+      if (e.isComposing || e.keyCode === 229) return;
       if (closeCard()) stop();
       else if (mode) { setMode(false); stop(); }
       else if (field && panel.contains(field)) { field.blur(); stop(); }
@@ -676,6 +691,7 @@
   document.addEventListener('deck:show', function () {
     showingOld = false;
     badge.classList.remove('open');
+    keepTyped();
     var hit = openId && byId(openId), c = D.current();
     if (draft || hit && hit.page && (hit.page !== c.name || hit.th.lang !== c.lang)) { openId = null; draft = null; }
     redraw();
@@ -695,7 +711,7 @@
   function onlyOurEdits(j) {
     return j.mtime === D.knownMtime || (j.tokens && j.tokens.every(function (x) { return D.applied && D.applied[x]; }));
   }
-  function editing() { return (D.busy && D.busy()) || (D.unsaved && D.unsaved()); }
+  function editing() { return (D.busy && D.busy()) || (D.unsaved && D.unsaved()) || !!typed(); }
 
   load(function () {
     var was = '';
