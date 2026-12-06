@@ -368,6 +368,8 @@
     var top = list[0], deep = list[list.length - 1], u = isLine(deep) ? deep : null, i = one() ? list.indexOf(one()) : -1;
     if (e.shiftKey) return { tap: 'toggle', list: list, u: u, move: [], lasso: !u && !media(deep) && !solid(deep) };
     if (list.length === 1 && u) return { tap: 'type', u: u, move: [{ node: u }] };
+    var mine = typing() ? [ed().el] : sels, blk = u && outer(u);
+    if (blk && list.indexOf(blk) >= 0 && mine.length && mine.indexOf(u) < 0 && mine.every(function (n) { return isLine(n) && outer(n) === blk; })) return { tap: typing() ? 'type' : 'pick', it: u, u: u, move: [{ node: u, alone: true }] };
     if (i >= 0) return { tap: i < list.length - 1 ? 'pick' : u ? 'type' : 'keep', it: list[i + 1], u: u, move: [{ node: one(), alone: true }] };
     if (!u && !media(deep) && !solid(deep)) return { tap: 'pick', it: top, anchor: null, lasso: true, move: [] };
     return { tap: 'pick', it: top, anchor: u, move: [{ node: top }] };
@@ -1235,7 +1237,7 @@
 
   var PASS = { v: '换给谁看', l: '换语言', c: '新建批注', n: '讲稿栏', g: '出血线', o: '总览' };
   function help() {
-    var kbp = $('kbp'), rows = [['点一下', '选中整块：卡片、框、图。再点里面的一行，选中这一行；再点一下进去打字。不在框里的字点一下就打字'], ['双击字', '进去打字'],
+    var kbp = $('kbp'), rows = [['点一下', '选中整块：卡片、框、图。再点里面的一行，选中这一行；再点一下进去打字。选着一行或打字时点同一块的另一行，直接选中那一行或在那一行打字。不在框里的字点一下就打字'], ['双击字', '进去打字'],
       ['⇧ 点', '多选：同一块里的几行，或别的整块'], ['从空白处拉框', '框住的整块和几行都选上，按住 ⇧ 是加选'], ['Esc', '往外退一层：打字、这一行、整块、什么都不选'], ['回车', '选中一段时进去打字并全选，再打字就换掉原来的字'], ['打字', '选中一段时：接在这一段后面打'],
       ['Tab　⇧Tab', '选下一段、上一段；打字时跳到下一段'], ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B', '加粗'], ['⌘F', '查找替换和改动历史'], ['⇧⌘M', '新建批注：挂在选中的东西或选中的字上'],
       ['回车（打字时）', '列表里的一条、一段字：从光标处拆出新的一条。标题、表格格子和单独摆位置的字里是换行'], ['⇧回车', '打字时换行'], ['退格　Delete', '空的一条上按退格：删掉这一条。选中了东西按 Delete：一起删掉，⌘Z 能撤销'],
