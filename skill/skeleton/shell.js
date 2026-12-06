@@ -336,7 +336,7 @@
     return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
   }
   function frame(n) {
-    if (isLine(n)) return ink(n);
+    if (isLine(n)) return solid(n) ? n.getBoundingClientRect() : ink(n);
     return hull([n].concat([].slice.call(n.querySelectorAll('[data-e],[data-add]'))).map(function (x) { return x.getBoundingClientRect(); })) || n.getBoundingClientRect();
   }
   function seen(n) {
@@ -345,15 +345,15 @@
     [].forEach.call(n.querySelectorAll('*'), function (x) {
       var up = x.parentElement.closest('[data-t],svg,[data-chart]');
       if (up && n.contains(up)) return;
-      if (isLine(x)) rs.push(ink(x)); else if (media(x) || solid(x)) rs.push(x.getBoundingClientRect());
+      if (isLine(x)) rs.push(frame(x)); else if (media(x) || solid(x)) rs.push(x.getBoundingClientRect());
     });
     return hull(rs) || frame(n);
   }
   function near(r, e) { return e.clientX >= r.left - 4 && e.clientX <= r.right + 4 && e.clientY >= r.top - 4 && e.clientY <= r.bottom + 4; }
   function chain(on, e) {
     var page = D.current().el, list = [], n, u = on.closest('[data-t]');
-    for (n = on; n && n !== page && page.contains(n); n = n.parentElement) if (level(n) && !(isLine(n) && !near(ink(n), e))) list.unshift(n);
-    if (u && page.contains(u) && list.indexOf(u) < 0 && near(ink(u), e)) list.push(u);
+    for (n = on; n && n !== page && page.contains(n); n = n.parentElement) if (level(n) && !(isLine(n) && !near(frame(n), e))) list.unshift(n);
+    if (u && page.contains(u) && list.indexOf(u) < 0 && near(frame(u), e)) list.push(u);
     else if (!u && on !== page && on !== list[list.length - 1] && on.hasAttribute('data-e') && solid(on) && !on.querySelector('[data-t]')) list.push(on);
     return list.filter(function (x) { return !x.closest('[data-gone]'); });
   }
@@ -499,7 +499,7 @@
   function fit(x) {
     var lim = room(x), r = onSlide(x), s = toSlide(seen(x)), c = getComputedStyle(x), had = x.getAttribute('style');
     if (r.x >= lim.x - 0.5 && r.x + r.w <= lim.x + lim.w + 0.5) return;
-    var inked = isLine(x) || !media(x) && !solid(x), padL = inked ? parseFloat(c.paddingLeft) + parseFloat(c.borderLeftWidth) : 0, padR = inked ? parseFloat(c.paddingRight) + parseFloat(c.borderRightWidth) + 1 : 0;
+    var inked = !media(x) && !solid(x), padL = inked ? parseFloat(c.paddingLeft) + parseFloat(c.borderLeftWidth) : 0, padR = inked ? parseFloat(c.paddingRight) + parseFloat(c.borderRightWidth) + 1 : 0;
     var l = Math.max(r.x, Math.min(lim.x, s.x - padL)), rr = Math.min(r.x + r.w, Math.max(lim.x + lim.w, s.x + s.w + padR));
     if (c.textAlign === 'center') {
       var mid = s.x + s.w / 2, half = Math.max(Math.min(mid - l, rr - mid), (s.w + padL + padR) / 2);
@@ -610,7 +610,7 @@
     function stop() { lassoEl.style.cssText = ''; cancelDrag = null; }
     cancelDrag = function () { dropped = true; stop(); select(before); };
     var blocks = [].filter.call(page.querySelectorAll('[data-e]'), function (n) { return !n.closest('[data-gone]') && level(n); });
-    var whole = blocks.map(function (n) { return [n, seen(n)]; }), lines = units().filter(function (u) { return blocks.indexOf(u) < 0 && !u.closest('td,th'); }).map(function (u) { return [u, ink(u)]; });
+    var whole = blocks.map(function (n) { return [n, seen(n)]; }), lines = units().filter(function (u) { return blocks.indexOf(u) < 0 && !u.closest('td,th'); }).map(function (u) { return [u, frame(u)]; });
     return {
       move: function (ev) {
         if (dropped) return;
@@ -1206,7 +1206,7 @@
     if (view !== 'edit' || has('m-mode') || has('rv-pick') || e.shiftKey || !on) return;
     if (on.tagName === 'IMG') { select(on); if (ownImage(on)) pickImage(on); return; }
     var u = on.closest('[data-t]'), c = ed();
-    if (u && !u.closest('[data-gone]') && near(ink(u), e) && !(c && c.el === u)) typeAt(u, e);
+    if (u && !u.closest('[data-gone]') && near(frame(u), e) && !(c && c.el === u)) typeAt(u, e);
   });
   stage.addEventListener('dragover', function (e) {
     if (view === 'edit' && e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
