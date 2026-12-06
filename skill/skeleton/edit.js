@@ -24,14 +24,14 @@
   }
 
   function at(node) {
-    var sec = node.closest('.slide'), before = '', after = '', w = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT), n, p;
+    var sec = node.closest('.slide'), text = '', before = '', after = '', w = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT), n, p;
     while ((n = w.nextNode())) {
-      if (node.contains(n)) continue;
       p = n.parentElement;
-      if (p !== sec && (!p.hasAttribute('data-e') || p.hasAttribute('data-chart'))) continue;
-      if (node.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) after += n.data; else before += n.data;
+      if (p.closest('[data-chart]') || p !== sec && !p.closest('[data-e]')) continue;
+      if (node.contains(n)) text += n.data;
+      else if (node.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) after += n.data; else before += n.data;
     }
-    return { e: +node.getAttribute('data-e'), tag: node.tagName.toLowerCase(), text: node.textContent, before: norm(before).slice(-30), after: norm(after).slice(0, 30) };
+    return { e: +node.getAttribute('data-e'), tag: node.tagName.toLowerCase(), text: text, before: norm(before).slice(-30), after: norm(after).slice(0, 30) };
   }
   D.at = at;
   D.busy = function () { return !!cur || sending; };
@@ -231,7 +231,7 @@
     }, 0);
   }
 
-  var pend = {}, past = [], future = [], showing = null, beyond = false;
+  var pend = {}, past = [], future = [], showing = null, beyond = false, dropped = 0;
   function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return r.html !== r.base; }); }
   var BOX = ['position', 'left', 'top', 'width', 'height', 'background'], BLOCK = /^(LI|P)$/, WRAPPER = /^T(BODY|HEAD|FOOT)$/, NOUN = { LI: ['条', 'item'], P: ['段', 'paragraph'], TR: ['行', 'row'] }, made = 0;
   function isWhole(r) { return r.kind === 'box' || r.kind === 'image' || r.kind === 'kids'; }
@@ -499,7 +499,7 @@
     var d = dirty(), pages = {}, c = D.current(), body = document.querySelector('#nt .nt-body'), n = pend[c.name + '|' + c.lang + '|n'];
     d.forEach(function (r) { pages[r.page] = 1; });
     if (body) body.classList.toggle('ed-dirty', !!n && n.html !== n.base);
-    document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length, failed: d.filter(function (r) { return r.clash; }).length, saving: sending, pages: pages, page: page } }));
+    document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length, failed: d.filter(function (r) { return r.clash; }).length, dropped: dropped, saving: sending, pages: pages, page: page } }));
   }
   function put(r, html) {
     r.html = html;
@@ -585,7 +585,7 @@
     if (cur) { cur.el.innerHTML = cur.orig; finish(); }
     var pages = {};
     dirty().forEach(function (r) { pages[r.page] = 1; });
-    pend = {}; past = []; future = []; showing = null;
+    pend = {}; past = []; future = []; showing = null; dropped = 0;
     closeBox();
     return Promise.all(Object.keys(pages).map(reload)).then(function () { emit(); });
   }
@@ -614,6 +614,7 @@
       return { page: r.page, lang: r.lang, at: r.at || at(clean[k].units[r.unit]), html: r.html };
     });
     sending = true;
+    dropped = 0;
     emit();
     post('api/save', { by: who(), edits: edits }).then(function (res) {
       sending = false;
@@ -627,9 +628,10 @@
   }
   function counts(name) { return D.langs.map(function (l) { var s = slide(name, l); return s ? unitsOf(s).length : 0; }).join(); }
   function saved(list, b) {
-    var failed = {}, lost = [], refused = [], boxes = [];
+    var failed = {}, lost = [], refused = [], boxes = [], wrote = {};
     if (b.token) D.applied[b.token] = 1;
     b.failed.forEach(function (f) { failed[f.i] = f; });
+    list.forEach(function (r, i) { if (!failed[i]) wrote[r.key] = 1; });
     list.forEach(function (r, i) {
       if (isWhole(r)) { if (failed[i]) { refused.push(failed[i].error); put(r, r.base); } if (r.kind === 'box' && !failed[i]) boxes.push(r); else delete pend[r.key]; }
       else if (failed[i] && !b.pages[r.page]) { lost.push([r, failed[i].error]); delete pend[r.key]; }
@@ -663,7 +665,8 @@
       var renumbered = list.some(function (o) { return o.page === r.page && o.kind === 'kids'; }), node = !renumbered && nodeOf(r);
       if (node && boxOf(node) === r.html) r.base = r.html; else delete pend[r.key];
     });
-    if (past.some(function (x) { return !alive(x); })) beyond = true;
+    if (past.some(function (x) { return !alive(x) && wrote[x.key]; })) beyond = true;
+    dropped = refused.length + lost.length;
     past = past.filter(alive);
     future = future.filter(alive);
     var n = list.length - b.failed.length, msg = n ? t('已保存 ' + n + ' 处', 'Saved ' + n + (n > 1 ? ' changes' : ' change')) : '';

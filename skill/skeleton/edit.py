@@ -334,8 +334,10 @@ def without_id(open_tag):
 
 
 def _named(node):
-    pictured = node.tag == "img" or any(x.tag == "img" for x in node.walk())
-    return _short(norm(node.text()), 20) or ("一张图" if pictured else "空的一" + KID_NOUN.get(node.tag, "样"))
+    inside = [node, *node.walk()]
+    pictured = any(x.tag == "img" for x in inside)
+    charted = any("data-chart" in dict(x.attrs) for x in inside)
+    return _short(norm(node.text()), 20) or ("一张图表" if charted else "一张图" if pictured else "空的一" + KID_NOUN.get(node.tag, "样"))
 
 
 def _new_kid(src, a, like, spec, colors):
