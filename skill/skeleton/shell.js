@@ -600,14 +600,14 @@
   function lasso(e) {
     var sx = e.clientX, sy = e.clientY, keep = e.shiftKey ? sels.slice() : [], page = D.current().el;
     stopTyping();
-    var tops = [].filter.call(page.querySelectorAll('[data-e]'), function (n) { return !n.closest('[data-gone]') && level(n) && !outer(n); });
-    var whole = tops.map(function (n) { return [n, seen(n)]; }), lines = units().filter(function (u) { return tops.indexOf(u) < 0 && !u.closest('td,th'); }).map(function (u) { return [u, ink(u)]; });
+    var blocks = [].filter.call(page.querySelectorAll('[data-e]'), function (n) { return !n.closest('[data-gone]') && level(n); });
+    var whole = blocks.map(function (n) { return [n, seen(n)]; }), lines = units().filter(function (u) { return blocks.indexOf(u) < 0 && !u.closest('td,th'); }).map(function (u) { return [u, ink(u)]; });
     return {
       move: function (ev) {
         var r = { left: Math.min(sx, ev.clientX), top: Math.min(sy, ev.clientY), right: Math.max(sx, ev.clientX), bottom: Math.max(sy, ev.clientY) };
         lassoEl.style.cssText = 'display:block;left:' + r.left + 'px;top:' + r.top + 'px;width:' + (r.right - r.left) + 'px;height:' + (r.bottom - r.top) + 'px';
         function within(p) { var q = p[1]; return (q.width || q.height) && q.left >= r.left - 1 && q.top >= r.top - 1 && q.right <= r.right + 1 && q.bottom <= r.bottom + 1; }
-        var got = whole.filter(within).map(function (p) { return p[0]; });
+        var got = whole.filter(within).map(function (p) { return p[0]; }).filter(function (n, k, all) { return !all.some(function (b) { return b !== n && b.contains(n); }); });
         var more = lines.filter(function (p) { return within(p) && !got.some(function (b) { return b.contains(p[0]); }); }).map(function (p) { return p[0]; });
         select(keep.concat(got.concat(more).filter(function (n) { return keep.indexOf(n) < 0; })));
       },
@@ -1153,10 +1153,11 @@
     if (!ed() && D.ed.why()) D.toast(D.ed.why(), 4000);
   }
   function toggle(t) {
-    var c = ed(), base = c && c.kind === 'text' ? [c.el] : sels.slice(), s = t.list.length > 1 ? t.list[0] : null, u = t.u, it = s || t.list[0], next;
+    var c = ed(), base = c && c.kind === 'text' ? [c.el] : sels.slice(), u = t.u, s = u && t.list.length > 1 ? t.list[t.list.length - 2] : null, next;
+    var it = t.list.filter(function (x) { return !base.some(function (n) { return n !== x && x.contains(n); }); })[0] || t.list[t.list.length - 1];
     stopTyping();
-    if (u && s && base.length === 1 && base[0] === s) next = anchor && anchor !== u && s.contains(anchor) ? [anchor, u] : [u];
-    else if (u && s && base.length && base.every(function (n) { return isLine(n) && n !== s && s.contains(n); })) next = base.indexOf(u) >= 0 ? base.filter(function (n) { return n !== u; }) : base.concat([u]);
+    if (u && base.length === 1 && base[0] !== u && t.list.indexOf(base[0]) >= 0) next = anchor && anchor !== u && base[0].contains(anchor) ? [anchor, u] : [u];
+    else if (s && base.length && base.every(function (n) { return isLine(n) && n !== s && s.contains(n); })) next = base.indexOf(u) >= 0 ? base.filter(function (n) { return n !== u; }) : base.concat([u]);
     else {
       next = base.indexOf(it) >= 0 ? base.filter(function (n) { return n !== it; }) : base.concat([it]);
       anchor = u;
