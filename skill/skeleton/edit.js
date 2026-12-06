@@ -257,12 +257,13 @@
         mine = mine.children[k];
         if (twin && twin.tagName !== mine.tagName) twin = null;
       });
-      return twin && twin.hasAttribute('data-e') && classes(twin) === classes(node) && overlaps(spot(placed(twin)), spot(placed(node))) ? twin : null;
+      return twin && twin.hasAttribute('data-e') && classes(twin) === classes(node) && together(node, twin) ? twin : null;
     }).filter(Boolean);
   }
-  function placed(n) {
-    while (!n.classList.contains('slide') && getComputedStyle(n).position !== 'absolute') n = n.parentElement;
-    return n;
+  function together(a, b) {
+    function fixed(n) { return n.classList.contains('slide') || getComputedStyle(n).position === 'absolute'; }
+    while (!(fixed(a) && fixed(b))) { a = a.parentElement; b = b.parentElement; }
+    return overlaps(spot(a), spot(b));
   }
   function spot(n) {
     var sec = n.closest('.slide'), shown = getComputedStyle(sec).display !== 'none', had = sec.getAttribute('style');
