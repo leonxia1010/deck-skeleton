@@ -268,7 +268,8 @@
     var target = movable(node);
     if (!target) { say(CANNOT_MOVE); return null; }
     var same = target === node || wraps(target, node), held = same ? node : target;
-    if (!same) say('这一块跟着外面的框排，动的是外面整个框');
+    if (!same && target.matches('.slide > .body')) say('这一块没有自己的位置，动的是整个内容区。要单独挪，写一条批注让 AI 给它定位置');
+    else if (!same) tip('动的是它所在的框');
     if (held !== sel) select(held);
     return target;
   }
