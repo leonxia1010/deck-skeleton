@@ -1122,7 +1122,7 @@
   function refs() { return sels.map(ref); }
   function select(x) {
     sels.forEach(function (n) { n.classList.remove('sh-sel'); if (!n.getAttribute('class')) n.removeAttribute('class'); });
-    sels = [].concat(x || []).filter(Boolean);
+    sels = [].concat(x || []).filter(Boolean).reduceRight(function (out, n) { if (!out.some(function (m) { return m.contains(n) || n.contains(m); })) out.unshift(n); return out; }, []);
     picked = refs();
     pickedOn = D.current().name;
     sels.forEach(function (n) { n.classList.add('sh-sel'); });
@@ -1158,7 +1158,7 @@
     if (u && s && base.length === 1 && base[0] === s) next = anchor && anchor !== u && s.contains(anchor) ? [anchor, u] : [u];
     else if (u && s && base.length && base.every(function (n) { return isLine(n) && n !== s && s.contains(n); })) next = base.indexOf(u) >= 0 ? base.filter(function (n) { return n !== u; }) : base.concat([u]);
     else {
-      next = base.indexOf(it) >= 0 ? base.filter(function (n) { return n !== it; }) : base.filter(function (n) { return !it.contains(n) && !n.contains(it); }).concat([it]);
+      next = base.indexOf(it) >= 0 ? base.filter(function (n) { return n !== it; }) : base.concat([it]);
       anchor = u;
     }
     select(next);
