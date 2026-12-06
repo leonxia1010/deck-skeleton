@@ -107,7 +107,7 @@ class Archive(base.DeckCase):
 
     def test_the_offline_check_still_sees_remote_things_next_to_embedded_pictures(self):
         (self.deck / "assets" / "big.png").write_bytes(bytes(range(256)) * 400)
-        self.swap("text", "<ul>", '<img src="assets/big.png" alt=""><img src="https://example.com/far.png" alt=""><a href="https://example.com/link">链</a>\n    <ul>')
+        self.swap("text", "<ul ", '<img src="assets/big.png" alt=""><img src="https://example.com/far.png" alt=""><a href="https://example.com/link">链</a>\n    <ul ')
         (self.deck / "theme.css").write_text((self.deck / "theme.css").read_text(encoding="utf-8") + "\n.x{background:url(https://example.com/bg.png)}\n", encoding="utf-8")
         said = self.build_work()
         self.assertIn("注意，断网时加载不了：https://example.com/far.png", said)
