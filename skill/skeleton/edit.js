@@ -244,6 +244,22 @@
     return (sec && (isWhole(r) ? sec.querySelector('[data-e="' + r.e + '"]') : unitsOf(sec)[r.unit])) || null;
   }
   function boxOf(node) { return JSON.stringify(BOX.map(function (p) { return node.style[p]; })); }
+  function pageOf(node) { return node.closest('.slide').getAttribute('data-page'); }
+  function langOf(node) { return node.closest('.slide').getAttribute('lang'); }
+  function classes(n) { return [].filter.call(n.classList, function (c) { return !/^(sh|ed)-/.test(c); }).join(' '); }
+  function twins(node) {
+    var sec = node.closest('.slide'), path = [], n;
+    for (n = node; n !== sec; n = n.parentElement) path.unshift([].indexOf.call(n.parentElement.children, n));
+    return D.langs.map(function (l) {
+      var mine = sec, twin = l !== langOf(node) && slide(pageOf(node), l);
+      path.forEach(function (k) {
+        twin = twin && twin.children.length === mine.children.length && twin.children[k];
+        mine = mine.children[k];
+        if (twin && twin.tagName !== mine.tagName) twin = null;
+      });
+      return twin && twin.hasAttribute('data-e') && classes(twin) === classes(node) ? twin : null;
+    }).filter(Boolean);
+  }
   function showWhole(r, value) {
     var node = nodeOf(r);
     if (!node) return;
@@ -253,8 +269,8 @@
     if (!node.getAttribute('style')) node.removeAttribute('style');
   }
   function setWhole(kind, node, value, before, more) {
-    var c = D.current(), key = c.name + '|' + c.lang + '|' + kind + '|' + node.getAttribute('data-e'), last = past[past.length - 1];
-    var r = pend[key] || (pend[key] = { key: key, kind: kind, page: c.name, lang: c.lang, e: +node.getAttribute('data-e'), base: before, html: before, files: {} });
+    var page = pageOf(node), lang = langOf(node), key = page + '|' + lang + '|' + kind + '|' + node.getAttribute('data-e'), last = past[past.length - 1];
+    var r = pend[key] || (pend[key] = { key: key, kind: kind, page: page, lang: lang, e: +node.getAttribute('data-e'), base: before, html: before, files: {} });
     if (more && more.file) r.files[value] = more.file;
     if (more && more.joinLast && last && last.key === key && last.joins) last.after = value;
     else past.push({ key: key, before: r.html, after: value, joins: !!(more && more.joinLast), tied: !!(more && more.tied) });
@@ -269,7 +285,7 @@
     if (r.kind === 'image') return { page: r.page, lang: r.lang, at: at(node), image: { name: r.files[r.html] || 'image.png', data: r.html } };
     var was = JSON.parse(r.base), now = JSON.parse(r.html), box = {};
     BOX.forEach(function (p, k) { if (now[k] !== was[k]) box[p] = now[k] || null; });
-    return { page: r.page, lang: r.lang, at: at(node), box: box };
+    return { page: r.page, lang: r.lang, at: at(node), box: box, synced: twins(node).filter(function (n) { return n.style.background === node.style.background; }).map(langOf) };
   }
   function own(n) { return n.hasAttribute('data-e') || n.hasAttribute('data-add'); }
   function ownerOf(node) {
@@ -513,7 +529,7 @@
     } while (x && (which === 'before' ? x.tied : from.length && from[from.length - 1].tied));
     run.forEach(function (x) {
       to.push(x);
-      goTo(pend[x.key]);
+      if (!x.tied) goTo(pend[x.key]);
       (x.more || []).forEach(function (m) { if (pend[m.key]) put(pend[m.key], m[which]); });
       put(pend[x.key], x[which]);
     });
@@ -825,7 +841,7 @@
     return e.target;
   };
 
-  D.ed = { start: start, commit: commit, mode: setMode, cur: function () { return cur; }, save: save, discard: discard, box: boxOf, set: setWhole,
+  D.ed = { start: start, commit: commit, mode: setMode, cur: function () { return cur; }, save: save, discard: discard, box: boxOf, set: setWhole, twins: twins,
     kids: { of: kidFrom, why: kidWhy, add: addBlank, drop: function (n) { if (cur) commit(); return dropKid(n); }, move: moveKid, copy: copyKid },
     undo: function () { return go(past, future, 'before'); }, beyond: function () { return beyond; }, redo: function () { return go(future, past, 'after'); },
     bold: function () { document.execCommand('bold'); }, sup: function () { document.execCommand('superscript'); }, link: askLink, colour: colour, uncolour: uncolour };

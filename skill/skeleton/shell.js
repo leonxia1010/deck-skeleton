@@ -98,9 +98,12 @@
     return node && D.current().el.contains(node) && node.hasAttribute('data-e') && node.tagName !== 'IMG' && !node.closest('svg,[data-chart]') && !(node.tagName !== 'TABLE' && node.closest('table')) ? node : null;
   }
   function fillWith(node, v) {
-    var before = D.ed.box(node);
-    node.style.background = v;
-    if (D.ed.box(node) !== before) D.ed.set('box', node, D.ed.box(node), before);
+    var changed = 0;
+    [node].concat(D.ed.twins(node)).forEach(function (n) {
+      var before = D.ed.box(n);
+      n.style.background = v;
+      if (D.ed.box(n) !== before) D.ed.set('box', n, D.ed.box(n), before, { tied: changed++ > 0 });
+    });
   }
   function pickFill(btn) {
     var node = fillable();
