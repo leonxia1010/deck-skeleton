@@ -128,10 +128,6 @@
     return '';
   }
   function unitsOf(sec) { return [].slice.call(sec.querySelectorAll('[data-t][data-e]')).sort(function (x, y) { return x.getAttribute('data-e') - y.getAttribute('data-e'); }); }
-  function unitOf(node) {
-    var u = node && node.closest && node.closest('[data-t]');
-    return u && D.current().el.contains(u) ? u : null;
-  }
   function begin(kind, node, more) {
     var c = D.current();
     cur = { kind: kind, el: node, orig: node.innerHTML, page: c.name, lang: c.lang };
@@ -439,6 +435,40 @@
     Object.keys(pend).forEach(function (k) { var x = pend[k]; if (x.kind === 'text' && x.html !== x.base && !x.clash && n.contains(nodeOf(x))) more.push({ key: k, before: x.html, after: x.base }); });
     return !!rearrange(ownerOf(n), function (items) { items.splice(indexIn(items, n), 1); }, more);
   }
+  function live(owner) { return kidsIn(owner).filter(function (x) { return !x.hasAttribute('data-gone'); }); }
+  function climb(n) {
+    for (var up = n.parentElement; up && own(up) && ownerOf(up) && !/absolute|fixed/.test(getComputedStyle(up).position) && !live(up).some(function (x) { return x !== n; }); up = n.parentElement) n = up;
+    return n;
+  }
+  function inside(n) {
+    var more = [];
+    Object.keys(pend).forEach(function (k) {
+      var x = pend[k], node = x.kind !== 'notes' && x.html !== x.base && !x.clash && nodeOf(x);
+      if (node && n.contains(node)) more.push({ key: k, before: x.html, after: x.base });
+    });
+    return more;
+  }
+  function cutWhy(n) {
+    var owner = ownerOf(n);
+    if (!owner) return t('这一样直接放在页面上，不在内容区里，在页面上删不了。写一条批注让 AI 删', 'This sits directly on the slide, outside the content area, and can’t be removed here. Leave a comment for the AI');
+    if (n.tagName === 'TR') return kidWhy(n, true);
+    if (!live(owner).some(function (x) { return x !== n; })) return t('这是这里剩下的最后一样，删不了。要删整个框，选中整个框再删', 'This is the last thing left here. To remove the whole box, select the box and delete it');
+    return '';
+  }
+  function cut(nodes) {
+    if (cur) commit();
+    var first = past.length, why = [], gone = 0;
+    nodes.forEach(function (n) {
+      if (n.closest('[data-gone]') || !n.isConnected) return;
+      var x = climb(n), w = cutWhy(x);
+      if (w) { why.push(w); return; }
+      var step = rearrange(ownerOf(x), function (items) { items.splice(indexIn(items, x), 1); }, inside(x));
+      if (!step) return;
+      step.tied = past.indexOf(step) > first;
+      gone++;
+    });
+    return { gone: gone, why: why };
+  }
   function moveKid(n, by) {
     var owner = ownerOf(n);
     return !!rearrange(owner, function (items) {
@@ -549,7 +579,7 @@
       (x.more || []).forEach(function (m) { if (pend[m.key]) put(pend[m.key], m[which]); });
       put(pend[x.key], x[which]);
     });
-    return run.length > 0;
+    return run.length > 0 && run;
   }
   function discard() {
     if (cur) { cur.el.innerHTML = cur.orig; finish(); }
@@ -857,21 +887,14 @@
     return e.target;
   };
 
-  D.ed = { start: start, commit: commit, mode: setMode, cur: function () { return cur; }, save: save, discard: discard, box: boxOf, set: setWhole, twins: twins,
-    kids: { of: kidFrom, why: kidWhy, add: addBlank, drop: function (n) { if (cur) commit(); return dropKid(n); }, move: moveKid, copy: copyKid },
+  D.ed = { start: start, commit: commit, mode: setMode, cur: function () { return cur; }, why: why, save: save, discard: discard, box: boxOf, set: setWhole, twins: twins,
+    depth: function () { return past.length; }, tag: function (mark, picks) { if (past.length > mark) past[mark].picks = picks; },
+    kids: { of: kidFrom, why: kidWhy, add: addBlank, drop: function (n) { if (cur) commit(); return dropKid(n); }, move: moveKid, copy: copyKid, cut: cut },
     undo: function () { return go(past, future, 'before'); }, beyond: function () { return beyond; }, redo: function () { return go(future, past, 'after'); },
     bold: function () { document.execCommand('bold'); }, sup: function () { document.execCommand('superscript'); }, link: askLink, colour: colour, uncolour: uncolour };
 
   if (presenter) return;
 
-  stage.addEventListener('click', function (e) {
-    if (!mode || cur && cur.el.contains(e.target) || document.body.classList.contains('rv-pick') || !D.current().el.contains(e.target)) return;
-    var u = unitOf(D.pointed(e));
-    if (!u) return;
-    e.preventDefault();
-    if (why()) { D.toast(why(), 4000); return; }
-    start(u, e.clientX, e.clientY);
-  });
   document.addEventListener('click', function (e) {
     var body = e.target.closest && e.target.closest('#nt .nt-body');
     if (!body || cur || sending || why() || document.body.classList.contains('v-nonotes')) return;

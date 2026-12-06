@@ -206,6 +206,10 @@ body.sh #rv .sh-arch.on{border-color:var(--sh-accent)}
 #rv .sh-arch .rv-quote{font-weight:600}
 body.sh-dragging,body.sh-dragging *{user-select:none !important;cursor:move !important}
 body.sh-movable #stage{cursor:move}
+body.sh-oversel .slide.on,body.sh-oversel .slide.on *{cursor:move !important}
+#sh-marks i{position:fixed;z-index:17;pointer-events:none;border:1px solid #8a8a8a}
+#sh-lasso{display:none;position:fixed;z-index:18;pointer-events:none;border:1px dashed #2457d6;background:rgba(36,87,214,.08)}
+#sh-guides i{display:none;position:fixed;z-index:18;pointer-events:none;background:#e0245e}
 :is(#rv,#sh-dlg) input.sh-num{width:56px;padding:2px 6px;border:1px solid #c4c4c4;border-radius:5px;background:#fff;color:inherit;font:inherit;font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
 :is(#rv,#sh-dlg) input.sh-num:disabled{background:#f1f1f1;color:#9a9a9a}
 #rv .sh-cmd.sh-mini{padding:2px 6px;min-width:22px}
