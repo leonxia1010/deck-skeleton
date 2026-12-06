@@ -86,7 +86,7 @@
   function toggleRight(k) { if (has('rv-open')) { $('rvb').click(); relayout(); } else openRight(k); }
   function toggleNotes() { if (D.setNotes) D.setNotes(!has('nt-open')); relayout(); }
   function toggleGuides() { document.body.classList.toggle('guides'); }
-  function undo() { if (!D.ed.undo()) tip('没有可以撤销的'); }
+  function undo() { if (!D.ed.undo()) say(D.ed.beyond() ? '再往前的换图和加删已经保存了，到「改动历史」里撤（⌘F）' : '没有可以撤销的'); }
   function redo() { if (!D.ed.redo()) tip('没有可以重做的'); }
   var colours = Object.keys(D.colors || {});
   function pickColour(btn) {
@@ -198,6 +198,7 @@
   helpB.title = '快捷键说明（?）'; helpB.onclick = function (e) { e.stopPropagation(); help(); };
   [vEdit, vOv, vShow].forEach(function (b) { seg.appendChild(b); });
   [pageEl, tipEl, el('span', 'sh-gap'), notesB, rightB, el('i', 'sh-sep'), seg, el('i', 'sh-sep'), zoomEl, helpB].forEach(function (n) { status.appendChild(n); });
+  function say(msg) { tip(msg); D.toast(msg, 3500); }
   function tip(msg) { clearTimeout(tipTimer); tipEl.textContent = msg; tipTimer = setTimeout(function () { tipEl.textContent = ''; }, 4000); }
 
   function ph(label, slice, name, cls) {
@@ -251,15 +252,24 @@
   }
   function movable(node) {
     var page = D.current().el;
-    for (var n = node; n && n !== page && page.contains(n); n = n.parentElement) if (n.hasAttribute('data-e') && getComputedStyle(n).position === 'absolute') return n;
+    function fixed(n) { return n && n !== page && page.contains(n) && n.hasAttribute('data-e') && getComputedStyle(n).position === 'absolute'; }
+    for (var n = node; n && n !== page && page.contains(n); n = n.parentElement) if (fixed(n)) {
+      while (fixed(n.parentElement) && wraps(n.parentElement, n)) n = n.parentElement;
+      return n;
+    }
     return null;
+  }
+  function wraps(outer, inner) {
+    var a = outer.getBoundingClientRect(), b = inner.getBoundingClientRect();
+    return Math.abs(a.left - b.left) < 2 && Math.abs(a.top - b.top) < 2 && Math.abs(a.width - b.width) < 2 && Math.abs(a.height - b.height) < 2;
   }
   var CANNOT_MOVE = '这个东西是跟着版式排的，位置和大小拖不了。要动就写一条批注让 AI 改';
   function grab(node) {
     var target = movable(node);
-    if (!target) { tip(CANNOT_MOVE); return null; }
-    if (target !== sel) select(target);
-    if (target !== node) tip('这一块排在外面的框里，动的是外面的框');
+    if (!target) { say(CANNOT_MOVE); return null; }
+    var same = target === node || wraps(target, node), held = same ? node : target;
+    if (!same) say('这一块跟着外面的框排，动的是外面整个框');
+    if (held !== sel) select(held);
     return target;
   }
   function nudge(node, prop, by) {
@@ -280,9 +290,15 @@
   function reshaped(node, change, joinLast) {
     var before = D.ed.box(node);
     change();
-    if (D.ed.box(node) !== before) D.ed.set('box', node, D.ed.box(node), before, { joinLast: joinLast });
+    if (D.ed.box(node) !== before) { D.ed.set('box', node, D.ed.box(node), before, { joinLast: joinLast }); warn(node); }
     placeBox();
   }
+  function warn(node) {
+    var a = onSlide(node), page = D.current().el;
+    if (a.x + a.w <= 0 || a.y + a.h <= 0 || a.x >= page.offsetWidth || a.y >= page.offsetHeight) say('挪到页面外面了，放映和导出都看不见。⌘Z 撤回');
+    else if (node.tagName !== 'IMG' && (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1)) say('框比里面的东西小，里面的东西露到框外面了');
+  }
+  var cancelDrag = null;
   var justDragged = false;
   addEventListener('click', function (e) {
     if (!justDragged) return;
@@ -291,16 +307,18 @@
     e.preventDefault();
   }, true);
   function dragBox(e, node, handle) {
-    var target = null, before, s, sx = e.clientX, sy = e.clientY, k = zoom(), moved = false, xl = D.snapLines.x(), yl = D.snapLines.y();
+    var target = null, before, was, dropped = false, s, sx = e.clientX, sy = e.clientY, k = zoom(), moved = false, xl = D.snapLines.x(), yl = D.snapLines.y();
     function pulls(side) { return handle.indexOf(side) >= 0; }
     function move(ev) {
       var dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
+      if (dropped) return;
       if (!moved) {
         if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
         target = grab(node);
         if (!target) { end(); return; }
         moved = true;
         before = D.ed.box(target);
+        was = target.getAttribute('style');
         s = onSlide(target);
         getSelection().removeAllRanges();
         document.body.classList.add('sh-dragging');
@@ -311,7 +329,7 @@
       if (pulls('w')) { b.x = Math.min(D.snap(s.x + dx, 0, xl), s.x + s.w - 10); b.w = s.x + s.w - b.x; }
       if (pulls('s')) b.h = Math.max(10, D.snap(s.y + s.h + dy, 0, yl) - s.y);
       if (pulls('n')) { b.y = Math.min(D.snap(s.y + dy, 0, yl), s.y + s.h - 10); b.h = s.y + s.h - b.y; }
-      if (target.tagName === 'IMG' && handle.length === 2) { b.h = b.w * s.h / s.w; if (pulls('n')) b.y = s.y + s.h - b.h; }
+      if ((target.tagName === 'IMG' || node.tagName === 'IMG') && handle.length === 2) { b.h = b.w * s.h / s.w; if (pulls('n')) b.y = s.y + s.h - b.h; }
       reshape(target, b);
       placeBox();
     }
@@ -319,12 +337,20 @@
       document.removeEventListener('mousemove', move);
       document.removeEventListener('mouseup', end);
       document.body.classList.remove('sh-dragging');
+      cancelDrag = null;
       if (!moved) return;
       justDragged = true;
       setTimeout(function () { justDragged = false; }, 0);
-      if (D.ed.box(target) !== before) D.ed.set('box', target, D.ed.box(target), before);
+      if (D.ed.box(target) !== before) { D.ed.set('box', target, D.ed.box(target), before); warn(target); }
       placeBox();
     }
+    cancelDrag = function () {
+      if (!moved || dropped) return;
+      dropped = true;
+      if (was === null) target.removeAttribute('style'); else target.setAttribute('style', was);
+      document.body.classList.remove('sh-dragging');
+      placeBox();
+    };
     document.addEventListener('mousemove', move);
     document.addEventListener('mouseup', end);
   }
@@ -801,8 +827,14 @@
     if (view !== 'edit' || has('m-mode') || has('rv-pick')) return;
     var here = D.current().el;
     if (!here.contains(e.target)) { select(null); return; }
-    if (e.target.closest('[data-t]')) { select(null); return; }
-    select(thingAt(e.target));
+    var on = D.pointed(e);
+    if (on.closest('[data-t]')) { select(null); return; }
+    select(thingAt(on));
+  });
+  stage.addEventListener('mouseover', function (e) {
+    var page = D.current().el, on = view === 'edit' && !ed() && !has('m-mode') && !has('rv-pick') && page.contains(e.target) && e.target !== page && D.pointed(e);
+    var thing = on && !on.closest('[data-t]') && thingAt(on);
+    document.body.classList.toggle('sh-movable', !!(thing && movable(thing)));
   });
   function thingAt(target) {
     var here = D.current().el, thing = target.closest('img,svg,[data-chart],table');
@@ -810,16 +842,17 @@
   }
   stage.addEventListener('mousedown', function (e) {
     if (view !== 'edit' || e.button || has('m-mode') || has('rv-pick') || ed() || !D.current().el.contains(e.target)) return;
-    var words = e.target.closest('[data-t]'), held = sel && sel.contains(e.target) ? sel : words ? movable(words) && words : thingAt(e.target);
+    var on = D.pointed(e), words = on.closest('[data-t]'), held = sel && sel.contains(on) ? sel : words ? movable(words) && words : thingAt(on);
     if (!held) return;
     if (words) e.preventDefault();
     else if (held !== sel) select(held);
     dragBox(e, held, '');
   });
   stage.addEventListener('dblclick', function (e) {
-    if (view !== 'edit' || has('m-mode') || has('rv-pick') || e.target.tagName !== 'IMG' || !D.current().el.contains(e.target)) return;
-    select(e.target);
-    if (ownImage(e.target)) pickImage(e.target);
+    var on = D.current().el.contains(e.target) && D.pointed(e);
+    if (view !== 'edit' || has('m-mode') || has('rv-pick') || !on || on.tagName !== 'IMG') return;
+    select(on);
+    if (ownImage(on)) pickImage(on);
   });
   stage.addEventListener('dragover', function (e) {
     if (view === 'edit' && e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
@@ -827,7 +860,7 @@
   stage.addEventListener('drop', function (e) {
     if (view !== 'edit' || !e.dataTransfer || !e.dataTransfer.files.length) return;
     e.preventDefault();
-    var img = e.target.tagName === 'IMG' && D.current().el.contains(e.target) ? e.target : null;
+    var on = D.current().el.contains(e.target) && D.pointed(e), img = on && on.tagName === 'IMG' ? on : null;
     if (!img) tip('把图片拖到要换的那张图上'); else if (ownImage(img)) useImage(img, e.dataTransfer.files[0]);
   });
   document.addEventListener('mousedown', function (e) {
@@ -839,7 +872,7 @@
     var kbp = $('kbp'), rows = [['单击一段字', '进去打字'], ['Esc', '退出打字，选中这一段；再按一次什么都不选'], ['回车', '选中一段时进去打字并全选，再打字就换掉原来的字'], ['打字', '选中一段时：接在这一段后面打'],
       ['Tab　⇧Tab', '选下一段、上一段；打字时跳到下一段'], ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B', '加粗'], ['⌘F', '查找替换和改动历史'], ['⇧⌘M', '新建批注：挂在选中的东西或选中的字上'],
       ['回车（打字时）', '列表里的一条、一段字：从光标处拆出新的一条。标题、表格格子和单独摆位置的字里是换行'], ['⇧回车', '打字时换行'], ['退格　Delete', '空的一条上按退格：删掉这一条。选中一条或一段时按 Delete：删掉它'],
-      ['拖', '按住字、图、框直接拖着挪位置；点一下字是进去打字。选中后拖八个圆点改大小，会贴出血线和中线'], ['方向键', '选中时：挪一像素，按住 Shift 挪十像素'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
+      ['拖', '按住字、图、框直接拖着挪位置，拖到一半按 Esc 不挪了；点一下字是进去打字。选中后拖八个圆点改大小，会贴出血线和中线'], ['方向键', '选中时：挪一像素，按住 Shift 挪十像素'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
       ['↑　↓', '没选中时：上一页、下一页'], ['F6', '在页面、缩略图、讲稿之间转'], ['⌘↩　⇧⌘↩', '从这一页放映、从头放映；Esc 回来']];
     Object.keys(PASS).forEach(function (k) { if (k !== 'l' || D.langs.length > 1) rows.push([k.toUpperCase(), '没选中时：' + PASS[k]]); });
     if (kbp.classList.contains('open')) { kbp.classList.remove('open'); return; }
@@ -851,6 +884,7 @@
 
   addEventListener('keydown', function (e) {
     var k = e.key, mod = e.metaKey || e.ctrlKey, low = k.length === 1 ? k.toLowerCase() : k;
+    if (k === 'Escape' && cancelDrag) { stop(e); cancelDrag(); return; }
     if (view !== 'edit') {
       if (k === 'Escape' && cameFromEdit && !full() && !$('ov').classList.contains('open')) { stop(e); setView('edit'); }
       return;
