@@ -1041,9 +1041,9 @@
   document.addEventListener('deck:dirty', function (e) {
     fmKey = null;
     setTimeout(refresh, 0);
-    var d = state = e.detail, rest = d.unsaved - d.failed;
-    saveEl.textContent = d.saving ? '正在保存…' : d.failed ? d.failed + ' 处没存上' + (rest ? '，' + rest + ' 处没保存' : '') : d.unsaved ? '有 ' + d.unsaved + ' 处没保存' : '已保存';
-    saveEl.setAttribute('data-s', d.saving ? 'saving' : d.failed ? 'failed' : d.unsaved ? 'dirty' : 'ok');
+    var d = state = e.detail, rest = d.unsaved - d.failed, bad = d.failed + d.dropped;
+    saveEl.textContent = d.saving ? '正在保存…' : bad ? bad + ' 处没存上' + (rest ? '，' + rest + ' 处没保存' : '') : d.unsaved ? '有 ' + d.unsaved + ' 处没保存' : '已保存';
+    saveEl.setAttribute('data-s', d.saving ? 'saving' : bad ? 'failed' : d.unsaved ? 'dirty' : 'ok');
     saveB.classList.toggle('sh-need', d.unsaved > 0);
     [].forEach.call(left.children, function (r) {
       var name = r._s.getAttribute('data-page');

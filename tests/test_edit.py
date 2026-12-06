@@ -60,24 +60,25 @@ class DeckCase(unittest.TestCase):
 
     def page_at(self, section, e):
         top = next(c for c in self.tree.tree(section).children if not isinstance(c, str))
-        found, before, after = [], [], []
+        found, text, before, after = [], [], [], []
 
-        def go(node, counted):
+        def go(node, counted, stamped, drawn, inside):
             for c in node.children:
                 if isinstance(c, str):
                     if counted:
-                        (after if found else before).append(c)
+                        (text if inside else after if found else before).append(c)
                     continue
                 a = dict(c.attrs)
-                if a.get("data-e") == str(e):
+                hit = a.get("data-e") == str(e)
+                if hit:
                     found.append(c)
-                else:
-                    go(c, "data-e" in a and "data-chart" not in a)
+                now_stamped, now_drawn = stamped or "data-e" in a, drawn or "data-chart" in a
+                go(c, now_stamped and not now_drawn, now_stamped, now_drawn, inside or hit)
 
-        go(top, True)
+        go(top, True, False, False, False)
         node = found[0]
         norm = self.tree.norm
-        return ({"e": e, "tag": node.tag, "text": node.text(), "before": norm("".join(before))[-30:], "after": norm("".join(after))[:30]},
+        return ({"e": e, "tag": node.tag, "text": "".join(text), "before": norm("".join(before))[-30:], "after": norm("".join(after))[:30]},
                 section[node.open_end: node.close_start])
 
     def find(self, section, text, tag=None):

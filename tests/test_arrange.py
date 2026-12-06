@@ -1,4 +1,5 @@
 import json
+import re
 
 import test_edit as base
 
@@ -116,6 +117,42 @@ class Arrange(base.DeckCase):
         self.assertEqual(self.changes()[-1]["label"], "删「一张图」")
         self.edit.undo(self.cfg(), self.changes()[-1]["id"])
         self.assertEqual(self.read("text"), before)
+
+    def test_on_a_chart_page_a_chart_or_a_line_beside_it_is_removed_and_a_chart_moves(self):
+        before = self.read("chart")
+        body, column, ring = self.all_of("chart", "div")
+        cap, src, _ = self.all_of("chart", "p")
+        self.assertEqual((body["text"].split(), column["text"]), (["销量，单位：万件", "来源：示例数据，2026", "年", "11", "月"], ""))
+        self.assertEqual(self.save(self.kids("chart", "div", [{"at": cap}, {"at": ring}, {"at": src}]))["failed"], [])
+        self.assertEqual(self.read("chart"), re.sub(r"\n    <div class=\"chart c1\"[^\n]*", "", before, count=1))
+        c = self.changes()[-1]
+        self.assertEqual((c["what"], c["label"], c["sync"]), ("删一样", "删「一张图表」", ["en"]))
+        self.edit.undo(self.cfg(), c["id"])
+        self.assertEqual(self.read("chart"), before)
+        body, column, ring = self.all_of("chart", "div")
+        self.assertEqual(self.save(self.kids("chart", "div", [{"at": column}, {"at": ring}, {"at": self.all_of("chart", "p")[1]}]))["failed"], [])
+        self.assertNotIn("销量，单位：万件", self.read("chart").split('lang="en"')[0])
+        self.assertEqual(self.changes()[-1]["label"], "删「销量，单位：万件」")
+        out = self.save({"page": "chart", "lang": ZH, "at": self.all_of("chart", "div")[1], "box": {"left": "40px"}},
+                        {"page": "chart", "lang": ZH, "at": self.all_of("chart", "p")[0], "html": "来源：内部统计"})
+        self.assertEqual(out["failed"], [])
+        zh = self.read("chart").split('lang="en"')[0]
+        self.assertIn('<div class="chart c1" data-chart=\'{"type":"column","categories":["甲","乙","丙"],"series":[{"name":"示例数据","values":[10,20,30]}],"highlight":["丙"]}\' style="left:40px"></div>', zh)
+        self.assertIn('<p class="src">来源：内部统计</p>', zh)
+        for c in reversed(self.changes()):
+            self.edit.undo(self.cfg(), c["id"])
+        self.assertEqual(self.read("chart"), before)
+
+    def test_speaker_notes_inside_the_content_area_do_not_stop_a_card_from_being_removed(self):
+        self.swap("group", "<h3>标了组的容器</h3>", '<h3>标了组的容器</h3>\n      <aside class="notes"><p>这张卡片的讲稿</p></aside>')
+        before = self.read("group")
+        body, first, second, third = self.all_of("group", "div")
+        self.assertNotIn("讲稿", body["text"])
+        self.assertEqual(self.save(self.kids("group", "div", [{"at": first}, {"at": third}]))["failed"], [])
+        self.assertNotIn("胶囊和里面的字", self.read("group").split('lang="en"')[0])
+        self.assertIn("这张卡片的讲稿", self.read("group"))
+        self.edit.undo(self.cfg(), self.changes()[-1]["id"])
+        self.assertEqual(self.read("group"), before)
 
     def test_a_box_cannot_be_emptied_and_the_refusal_says_to_take_the_whole_box(self):
         before = self.read("group")

@@ -24,7 +24,7 @@ class Node:
         self.children = []
 
     def text(self):
-        return "".join(c if isinstance(c, str) else c.text() for c in self.children)
+        return "".join(c if isinstance(c, str) else "" if c.is_notes() else c.text() for c in self.children)
 
     def walk(self):
         for c in self.children:
