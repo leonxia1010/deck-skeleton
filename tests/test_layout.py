@@ -69,9 +69,19 @@ class Layout(base.DeckCase):
         self.assertIn('<p style="color:red; top:8px" class="foot">', self.read("text"))
         self.assertEqual(self.changes()[-1]["label"], "横 10→不写，竖 5→8")
 
+    def test_a_width_can_go_back_to_a_share_of_the_body(self):
+        self.swap("text", '<p class="foot">', '<p class="foot" style="width:100%">')
+        before = self.read("text")
+        foot = lambda: self.at("text", "页脚带放出处和口径。", "p")
+        self.save({"page": "text", "lang": ZH, "at": foot(), "box": {"width": "900px"}})
+        self.assertIn('<p class="foot" style="width:900px">', self.read("text"))
+        out = self.save({"page": "text", "lang": ZH, "at": foot(), "box": {"width": "100%"}})
+        self.assertEqual(out["failed"], [])
+        self.assertEqual(self.read("text"), before)
+
     def test_a_position_that_is_not_pixels_is_refused(self):
         before = self.read("text")
-        for bad in ({"left": "10%"}, {"left": "10px;color:red"}, {"color": "10px"}, {}):
+        for bad in ({"left": "10em"}, {"left": "10px;color:red"}, {"color": "10px"}, {}):
             out = self.save({"page": "text", "lang": ZH, "at": self.at("text", "页脚带放出处和口径。", "p"), "box": bad})
             self.assertEqual(len(out["failed"]), 1, bad)
         self.assertEqual(self.read("text"), before)

@@ -4,7 +4,7 @@ import test_edit as base
 
 ZH = base.ZH
 FIRST, SECOND = "列表用 ul 和 li 写，转出来是带项目符号的段落", "不用图片或符号字符冒充项目符号"
-LIST = f"    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">\n      <li>{FIRST}</li>\n      <li>{SECOND}</li>\n    </ul>\n"
+LIST = f"    <ul style=\"position:absolute;left:0;top:240px;width:100%\">\n      <li>{FIRST}</li>\n      <li>{SECOND}</li>\n    </ul>\n"
 
 
 class Arrange(base.DeckCase):
@@ -43,7 +43,7 @@ class Arrange(base.DeckCase):
         before = self.read("text")
         out = self.save(self.kids("text", "ul", self.items()[1:]))
         self.assertEqual(out["failed"], [])
-        self.assertEqual(self.read("text"), before.replace(LIST, f"    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">\n      <li>{SECOND}</li>\n    </ul>\n", 1))
+        self.assertEqual(self.read("text"), before.replace(LIST, f"    <ul style=\"position:absolute;left:0;top:240px;width:100%\">\n      <li>{SECOND}</li>\n    </ul>\n", 1))
         c = self.changes()[-1]
         self.assertEqual((c["what"], c["label"]), ("删一条", f"删「{FIRST[:20]}…」"))
         self.edit.undo(self.cfg(), c["id"])
@@ -52,7 +52,7 @@ class Arrange(base.DeckCase):
     def test_swapping_two_items_only_swaps_their_lines(self):
         before = self.read("text")
         self.save(self.kids("text", "ul", self.items()[::-1]))
-        self.assertEqual(self.read("text"), before.replace(LIST, f"    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">\n      <li>{SECOND}</li>\n      <li>{FIRST}</li>\n    </ul>\n", 1))
+        self.assertEqual(self.read("text"), before.replace(LIST, f"    <ul style=\"position:absolute;left:0;top:240px;width:100%\">\n      <li>{SECOND}</li>\n      <li>{FIRST}</li>\n    </ul>\n", 1))
         self.assertEqual((self.changes()[-1]["what"], self.changes()[-1]["label"]), ("调顺序", "调了顺序"))
 
     def test_a_list_cannot_be_emptied_and_the_same_order_writes_nothing(self):
@@ -91,7 +91,7 @@ class Arrange(base.DeckCase):
         first, second = self.items()
         out = self.save({"page": "text", "lang": ZH, "at": first["at"], "html": "第一条改了"}, self.kids("text", "ul", [second, first, {"like": first["at"], "html": "第三条"}]))
         self.assertEqual((out["saved"], out["failed"]), ([0, 1], []))
-        self.assertEqual(self.read("text"), before.replace(LIST, f"    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">\n      <li>{SECOND}</li>\n      <li>第一条改了</li>\n      <li>第三条</li>\n    </ul>\n", 1))
+        self.assertEqual(self.read("text"), before.replace(LIST, f"    <ul style=\"position:absolute;left:0;top:240px;width:100%\">\n      <li>{SECOND}</li>\n      <li>第一条改了</li>\n      <li>第三条</li>\n    </ul>\n", 1))
         text, kids = sorted(self.changes(), key=lambda c: c["kind"] == "kids")
         self.assertEqual((text["at"]["text"], text["at"]["before"][-len(SECOND):]), ("第一条改了", SECOND))
         self.edit.undo(self.cfg(), kids["id"])
@@ -146,7 +146,7 @@ class Arrange(base.DeckCase):
     def test_comments_and_blank_lines_travel_with_the_item_below_them(self):
         self.swap("text", f"      <li>{SECOND}</li>", f"\n      <!-- 第二条的注 -->\n      <li>{SECOND}</li>")
         self.save(self.kids("text", "ul", self.items()[::-1]))
-        self.assertIn(f"    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">\n\n      <!-- 第二条的注 -->\n      <li>{SECOND}</li>\n      <li>{FIRST}</li>\n    </ul>", self.read("text"))
+        self.assertIn(f"    <ul style=\"position:absolute;left:0;top:240px;width:100%\">\n\n      <!-- 第二条的注 -->\n      <li>{SECOND}</li>\n      <li>{FIRST}</li>\n    </ul>", self.read("text"))
 
     def test_the_other_language_is_untouched_and_the_text_record_says_where(self):
         en_before = self.read("text").split('lang="en"')[1]

@@ -169,7 +169,7 @@ class EditText(DeckCase):
 
     def test_file_changed_elsewhere_still_lands_on_the_right_block(self):
         section = self.shown("text", ZH)
-        self.swap("text", "    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">", "    <p>AI 后来在前面插了一段。</p>\n    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">")
+        self.swap("text", "    <ul style=\"position:absolute;left:0;top:240px;width:100%\">", "    <p>AI 后来在前面插了一段。</p>\n    <ul style=\"position:absolute;left:0;top:240px;width:100%\">")
         self.swap("text", "<p>这一段是一个独立的 p", "<p>AI 改过的 p")
         changed, _ = self.change("text", ZH, "不用图片或符号字符冒充项目符号", "改到了对的那一条", section=section)
         self.assertTrue(changed)
@@ -180,7 +180,7 @@ class EditText(DeckCase):
         self.swap("table", "<td>表格</td>", "<td>一样</td>")
         self.swap("table", "<td>看着也像表格</td>", "<td>一样</td>")
         section = self.shown("table", ZH)
-        self.swap("table", "<table style=\"position:absolute;left:0;top:0;width:1770px\">", "<p>插进来的一段</p>\n    <table style=\"position:absolute;left:0;top:0;width:1770px\">")
+        self.swap("table", "<table style=\"position:absolute;left:0;top:0;width:100%\">", "<p>插进来的一段</p>\n    <table style=\"position:absolute;left:0;top:0;width:100%\">")
         before = self.read("table")
         self.change("table", ZH, "一样", "第一个", nth=0, section=section)
         self.assertEqual(self.read("table"), before.replace("<td>table 标签</td><td>一样</td>", "<td>table 标签</td><td>第一个</td>"))
@@ -424,7 +424,7 @@ class ReplaceAll(DeckCase):
     def setUp(self):
         super().setUp()
         self.swap("text", "讲者备注写在这里", "讲者备注写在这里，PPT 也提一句")
-        self.swap("text", "    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">", '    <div class="mix">散在外面的 PPT<p>里面一段</p></div>\n    <!-- 注释里的 PPT -->\n    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">')
+        self.swap("text", "    <ul style=\"position:absolute;left:0;top:240px;width:100%\">", '    <div class="mix">散在外面的 PPT<p>里面一段</p></div>\n    <!-- 注释里的 PPT -->\n    <ul style=\"position:absolute;left:0;top:240px;width:100%\">')
         self.swap("text", '<p class="foot">页脚带放出处和口径。</p>', '<p class="foot" title="PPT">页脚带放出处和口径。<!-- PPT --></p>')
 
     def test_listed_places_are_the_places_changed_and_batch_undo_restores(self):
@@ -530,9 +530,9 @@ class ReviewMarks(DeckCase):
     def test_marks_follow_their_sentence_when_things_move(self):
         m1 = self.mark("不用图片或符号字符冒充项目符号")
         m2 = self.mark("页脚带放出处和口径。")
-        self.swap("text", "    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">", "    <p>在前面插一段</p>\n    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">")
+        self.swap("text", "    <ul style=\"position:absolute;left:0;top:240px;width:100%\">", "    <p>在前面插一段</p>\n    <ul style=\"position:absolute;left:0;top:240px;width:100%\">")
         text = self.read("text")
-        ul = re.search(r"    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">.*?</ul>\n", text, re.S).group(0)
+        ul = re.search(r"    <ul style=\"position:absolute;left:0;top:240px;width:100%\">.*?</ul>\n", text, re.S).group(0)
         self.file("text").write_text(text.replace(ul, "", 1).replace('  <div class="body">\n', '  <div class="body">\n' + ul, 1), encoding="utf-8")
         where = self.where(m1, m2)
         self.assertEqual(self.text_of(where[m1["id"]]), "不用图片或符号字符冒充项目符号")
@@ -561,8 +561,8 @@ class ReviewMarks(DeckCase):
 
 class Lint(DeckCase):
     def test_each_kind_of_slip_is_reported_with_file_and_line(self):
-        self.swap("text", "    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">", '    <div class="mix">散在外面的字<p>里面一段</p></div>\n    <p>用了<font color="red">老标签</font></p>\n'
-                  '    <p style="line-height: normal">行高没写数值</p>\n    <p>合计 undefined 万，同比 NaN%</p>\n    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">')
+        self.swap("text", "    <ul style=\"position:absolute;left:0;top:240px;width:100%\">", '    <div class="mix">散在外面的字<p>里面一段</p></div>\n    <p>用了<font color="red">老标签</font></p>\n'
+                  '    <p style="line-height: normal">行高没写数值</p>\n    <p>合计 undefined 万，同比 NaN%</p>\n    <ul style=\"position:absolute;left:0;top:240px;width:100%\">')
         self.swap("table", "<td>表格</td>", '<td colspan="2">合并的格子</td>')
         self.swap("text", "<li>不用图片或符号字符冒充项目符号</li>", "<li>没写结束标签的一条")
         (self.deck / "theme.css").write_text((self.deck / "theme.css").read_text(encoding="utf-8") + "\n.body p{line-height:normal}\n", encoding="utf-8")
@@ -600,7 +600,7 @@ class Lint(DeckCase):
         self.assertIn("04-chart.html", str(ctx.exception))
 
     def test_an_edit_reports_only_what_it_newly_brings(self):
-        self.swap("text", "    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">", "    <p>原来就有 undefined</p>\n    <ul style=\"position:absolute;left:0;top:240px;width:1770px\">")
+        self.swap("text", "    <ul style=\"position:absolute;left:0;top:240px;width:100%\">", "    <p>原来就有 undefined</p>\n    <ul style=\"position:absolute;left:0;top:240px;width:100%\">")
         before = self.read("text")
         self.change("text", ZH, "不用图片或符号字符冒充项目符号", "合计 NaN 万")
         self.assertEqual(self.edit.new_warnings("02-text.html", before, self.read("text")), ["<li>「合计 NaN 万」 里有 NaN，多半是生成页面时漏了数"])

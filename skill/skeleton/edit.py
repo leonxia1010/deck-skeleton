@@ -537,8 +537,8 @@ def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes):
 
 
 def move_box(cfg, page, path, src, lang, at, box, by, changes):
-    if not box or any(p not in BOX_PROPS or v is not None and not re.fullmatch(r"-?\d+(\.\d+)?px", str(v)) for p, v in box.items()):
-        raise Conflict("位置和大小要写成像素")
+    if not box or any(p not in BOX_PROPS or v is not None and not re.fullmatch(r"-?\d+(\.\d+)?(px|%)", str(v)) for p, v in box.items()):
+        raise Conflict("位置和大小要写成像素或百分比")
 
     def rewrite(node, old):
         new = with_box(old, box)
