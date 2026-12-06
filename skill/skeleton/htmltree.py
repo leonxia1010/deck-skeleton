@@ -10,6 +10,7 @@ INLINE = {"a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "del", "dfn", "e
           "strong", "sub", "sup", "time", "u", "var", "wbr"}
 CONTAINERS = {"article", "aside", "div", "dl", "figure", "footer", "header", "main", "nav", "ol", "section", "table", "tbody", "tfoot", "thead", "tr", "ul"}
 OPAQUE = {"math", "script", "style", "svg", "template"}
+CELLS = {"td", "th"}
 
 
 def norm(text):
@@ -151,7 +152,7 @@ class Section:
 
     @staticmethod
     def is_unit(n):
-        if n.tag in VOID or n.close_start == n.end or not norm(n.text()):
+        if n.tag in VOID or n.close_start == n.end or not (norm(n.text()) or n.tag in CELLS):
             return False
         inside = list(n.walk())
         if any(c.tag not in INLINE for c in inside):
