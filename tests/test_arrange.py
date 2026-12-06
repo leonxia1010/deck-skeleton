@@ -50,6 +50,11 @@ class Arrange(base.DeckCase):
         self.edit.undo(self.cfg(), c["id"])
         self.assertEqual(self.read("text"), before)
 
+    def test_a_removal_made_in_both_languages_is_not_left_to_sync(self):
+        zh, en = dict(self.kids("text", "ul", self.items()[1:]), synced=["en"]), dict(self.kids("text", "ul", self.items("en")[1:], "en"), synced=[ZH])
+        self.assertEqual(self.save(zh, en)["failed"], [])
+        self.assertEqual(sorted((c["lang"], c["what"], c["sync"]) for c in self.changes()), [("en", "删一条", []), (ZH, "删一条", [])])
+
     def test_swapping_two_items_only_swaps_their_lines(self):
         before = self.read("text")
         self.save(self.kids("text", "ul", self.items()[::-1]))
