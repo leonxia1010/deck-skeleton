@@ -470,7 +470,7 @@
     placeBox();
   }
   function nudgeAll(dx, dy) {
-    moveAll(function (g) { g.targets.forEach(function (x) { var to = onSlide(x); to.x += dx; to.y += dy; reshape(x, to); }); });
+    moveAll(function (g) { g.targets.forEach(function (x) { var to = onSlide(x); to.x += dx; to.y += dy; reshape(x, to); fit(x); }); });
   }
   function align(a) {
     var X = /^(l|cx|r|dx)$/.test(a), key = X ? 'x' : 'y', len = X ? 'w' : 'h', spread = a === 'dx' || a === 'dy';
@@ -478,7 +478,7 @@
     moveAll(function (g) {
       var rs = sels.map(function (n, j) { return { to: g.each[j], r: toSlide(seen(n)) }; }), done = [];
       var lo = Math.min.apply(null, rs.map(function (p) { return p.r[key]; })), hi = Math.max.apply(null, rs.map(function (p) { return p.r[key] + p.r[len]; }));
-      function shove(p, d) { if (done.indexOf(p.to) >= 0) return; done.push(p.to); var to = onSlide(p.to); to[key] += d; reshape(p.to, to); trim(p.to); }
+      function shove(p, d) { if (done.indexOf(p.to) >= 0) return; done.push(p.to); var to = onSlide(p.to); to[key] += d; reshape(p.to, to); fit(p.to); }
       if (spread) {
         rs.sort(function (p, q) { return p.r[key] - q.r[key]; });
         var gap = (hi - lo - rs.reduce(function (sum, p) { return sum + p.r[len]; }, 0)) / (rs.length - 1), at = lo;
@@ -486,10 +486,24 @@
       } else rs.forEach(function (p) { shove(p, /^(l|t)$/.test(a) ? lo - p.r[key] : /^(r|b)$/.test(a) ? hi - p.r[key] - p.r[len] : (lo + hi - p.r[len]) / 2 - p.r[key]); });
     });
   }
-  function trim(x) {
-    if (!isLine(x)) return;
-    var box = outer(x), lim = box ? onSlide(box) : null, right = lim ? lim.x + lim.w : D.snapLines.x()[2], r = onSlide(x), t = toSlide(ink(x));
-    if (r.x + r.w > right + 0.5) nudge(x, 'width', Math.max(Math.ceil(t.x + t.w) + 1, right) - r.x - r.w);
+  function room(x) {
+    var box = outer(x) || x.closest('.slide > .body'), b = D.snapLines.x();
+    return box ? onSlide(box) : { x: b[0], w: b[2] - b[0] };
+  }
+  function fit(x) {
+    var lim = room(x), r = onSlide(x), s = toSlide(seen(x)), c = getComputedStyle(x), had = x.getAttribute('style');
+    if (r.x >= lim.x - 0.5 && r.x + r.w <= lim.x + lim.w + 0.5) return;
+    var inked = isLine(x) || !media(x) && !solid(x), padL = inked ? parseFloat(c.paddingLeft) + parseFloat(c.borderLeftWidth) : 0, padR = inked ? parseFloat(c.paddingRight) + parseFloat(c.borderRightWidth) + 1 : 0;
+    var l = Math.max(r.x, Math.min(lim.x, s.x - padL)), rr = Math.min(r.x + r.w, Math.max(lim.x + lim.w, s.x + s.w + padR));
+    if (c.textAlign === 'center') {
+      var mid = s.x + s.w / 2, half = Math.max(Math.min(mid - l, rr - mid), (s.w + padL + padR) / 2);
+      l = mid - half; rr = mid + half;
+    }
+    reshape(x, { x: l, y: r.y, w: rr - l, h: r.h });
+    var now = toSlide(seen(x));
+    nudge(x, 'left', s.x - now.x);
+    now = toSlide(seen(x));
+    if (Math.abs(now.x - s.x) > 1 || Math.abs(now.w - s.w) > 1 || Math.abs(now.h - s.h) > 1) { if (had === null) x.removeAttribute('style'); else x.setAttribute('style', had); }
   }
   function warn(node) {
     var a = onSlide(node), page = D.current().el, slack = Math.max(1, parseFloat(getComputedStyle(node).fontSize) / 2);
@@ -1284,7 +1298,7 @@
       stop(e);
       if (sels.length && document.activeElement !== left) {
         var step = e.shiftKey ? 10 : 1, dx = k === 'ArrowLeft' ? -step : k === 'ArrowRight' ? step : 0, dy = k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0;
-        if (one()) reshaped(one(), function (held) { var to = onSlide(held); to.x += dx; to.y += dy; reshape(held, to); }, true);
+        if (one()) reshaped(one(), function (held) { var to = onSlide(held); to.x += dx; to.y += dy; reshape(held, to); fit(held); }, true);
         else nudgeAll(dx, dy);
         return;
       }
