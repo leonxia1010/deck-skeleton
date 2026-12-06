@@ -237,7 +237,7 @@
 
   var pend = {}, past = [], future = [], showing = null, beyond = false;
   function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return r.html !== r.base; }); }
-  var BOX = ['left', 'top', 'width', 'height'], BLOCK = /^(LI|P)$/, WRAPPER = /^T(BODY|HEAD|FOOT)$/, NOUN = { LI: ['条', 'item'], P: ['段', 'paragraph'], TR: ['行', 'row'] }, made = 0;
+  var BOX = ['position', 'left', 'top', 'width', 'height', 'background'], BLOCK = /^(LI|P)$/, WRAPPER = /^T(BODY|HEAD|FOOT)$/, NOUN = { LI: ['条', 'item'], P: ['段', 'paragraph'], TR: ['行', 'row'] }, made = 0;
   function isWhole(r) { return r.kind === 'box' || r.kind === 'image' || r.kind === 'kids'; }
   function nodeOf(r) {
     var sec = slide(r.page, r.lang);
@@ -257,7 +257,7 @@
     var r = pend[key] || (pend[key] = { key: key, kind: kind, page: c.name, lang: c.lang, e: +node.getAttribute('data-e'), base: before, html: before, files: {} });
     if (more && more.file) r.files[value] = more.file;
     if (more && more.joinLast && last && last.key === key && last.joins) last.after = value;
-    else past.push({ key: key, before: r.html, after: value, joins: !!(more && more.joinLast) });
+    else past.push({ key: key, before: r.html, after: value, joins: !!(more && more.joinLast), tied: !!(more && more.tied) });
     future = [];
     put(r, value);
   }
@@ -505,14 +505,19 @@
   }
   function go(from, to, which) {
     if (cur) { document.execCommand(which === 'before' ? 'undo' : 'redo'); return true; }
-    var x = from.pop();
-    while (x && !alive(x)) x = from.pop();
-    if (!x) return false;
-    to.push(x);
-    goTo(pend[x.key]);
-    (x.more || []).forEach(function (m) { if (pend[m.key]) put(pend[m.key], m[which]); });
-    put(pend[x.key], x[which]);
-    return true;
+    var run = [], x;
+    do {
+      x = from.pop();
+      while (x && !alive(x)) x = from.pop();
+      if (x) run.push(x);
+    } while (x && (which === 'before' ? x.tied : from.length && from[from.length - 1].tied));
+    run.forEach(function (x) {
+      to.push(x);
+      goTo(pend[x.key]);
+      (x.more || []).forEach(function (m) { if (pend[m.key]) put(pend[m.key], m[which]); });
+      put(pend[x.key], x[which]);
+    });
+    return run.length > 0;
   }
   function discard() {
     if (cur) { cur.el.innerHTML = cur.orig; finish(); }

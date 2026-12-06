@@ -25,6 +25,19 @@
   }
   function cross(a, b) { return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2; }
   function kids(el) { return [].filter.call(el.children, function (c) { return seen(c) && !c.matches('[data-m],.pgno,.notes,script,style'); }); }
+  function spills(c, out) { var more = spill(c); if (more.down || more.across) out.push(named(c) + ' 里面的东西比框大，露到框外面了'); }
+  function overlaps(boxes, out) {
+    var texts = boxes.filter(worded).map(function (c) { return [c, reach(c)]; });
+    texts.forEach(function (a, i) {
+      texts.slice(i + 1).forEach(function (b) { if (cross(a[1], b[1])) out.push(named(a[0]) + ' 和 ' + named(b[0]) + ' 叠在一起了'); });
+    });
+  }
+  function inside(box, out) {
+    if (box.matches(HOLDS)) return;
+    var mine = kids(box).filter(fixed);
+    mine.forEach(function (c) { spills(c, out); inside(c, out); });
+    overlaps(mine, out);
+  }
   function look(slide) {
     var out = [], body = slide.querySelector(':scope > .body'), page = slide.getBoundingClientRect(), boxes = [];
     kids(slide).forEach(function (c) { if (c !== body && fixed(c)) boxes.push(c); });
@@ -39,14 +52,12 @@
       });
     }
     boxes.forEach(function (c) {
-      var r = reach(c), more = spill(c);
+      var r = reach(c);
       if (r.left >= page.right || r.right <= page.left || r.top >= page.bottom || r.bottom <= page.top) out.push(named(c) + ' 整个在页面外面');
-      if (more.down || more.across) out.push(named(c) + ' 里面的东西比框大，露到框外面了');
+      spills(c, out);
     });
-    var texts = boxes.filter(worded).map(function (c) { return [c, reach(c)]; });
-    texts.forEach(function (a, i) {
-      texts.slice(i + 1).forEach(function (b) { if (cross(a[1], b[1])) out.push(named(a[0]) + ' 和 ' + named(b[0]) + ' 叠在一起了'); });
-    });
+    overlaps(boxes, out);
+    boxes.forEach(function (c) { inside(c, out); });
     return out;
   }
   window.__deckLayout = async function (lang) {

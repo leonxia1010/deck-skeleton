@@ -464,8 +464,14 @@ def _write_plans(cfg, page, path, src, plans, by, changes):
     return out, [entries[id(p)] for p in plans]
 
 
-BOX_PROPS = ("left", "top", "width", "height")
-BOX_NAMES = {"left": "横", "top": "竖", "width": "宽", "height": "高"}
+SIZE = (r"-?\d+(\.\d+)?(px|%)", "位置和大小要写成像素或百分比")
+RGB = re.compile(r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(0|1|0?\.\d+)\s*)?\)")
+BOX_RULES = {
+    "left": SIZE, "top": SIZE, "width": SIZE, "height": SIZE,
+    "position": (r"absolute", "定位只能写 absolute"),
+    "background": (r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent|" + RGB.pattern, "填充只能是一个颜色：# 开头的色值、rgb()、rgba() 或 transparent"),
+}
+BOX_NAMES = {"left": "横", "top": "竖", "width": "宽", "height": "高", "background": "填充"}
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
 ATTRIBUTE = re.compile(r"""\s+([^\s=>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?""")
 
@@ -511,9 +517,20 @@ def with_box(open_tag, box):
 def box_label(old_tag, new_tag):
     def px(tag, prop):
         m = declared(attribute_value(tag, "style"), prop)
-        return m.group(1).strip().removesuffix("px") if m else ""
+        return m.group(1).strip().removesuffix("px").replace("transparent", "无") if m else ""
 
-    return "，".join(f"{BOX_NAMES[p]} {px(old_tag, p) + '→' if px(old_tag, p) else ''}{px(new_tag, p) or '不写'}" for p in BOX_PROPS if px(old_tag, p) != px(new_tag, p))
+    return "，".join(f"{BOX_NAMES[p]} {px(old_tag, p) + '→' if px(old_tag, p) else ''}{px(new_tag, p) or '不写'}" for p in BOX_NAMES if px(old_tag, p) != px(new_tag, p))
+
+
+def box_value(prop, value):
+    if prop not in BOX_RULES or value is not None and not re.fullmatch(BOX_RULES[prop][0], str(value)):
+        raise Conflict(BOX_RULES.get(prop, SIZE)[1])
+    m = value and RGB.fullmatch(value)
+    if not m:
+        return value
+    if any(int(c) > 255 for c in m.groups()[:3]):
+        raise Conflict(BOX_RULES[prop][1])
+    return value if m[4] not in (None, "1") else "#" + "".join(f"{int(c):02x}" for c in m.groups()[:3])
 
 
 def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes):
@@ -537,15 +554,16 @@ def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes):
 
 
 def move_box(cfg, page, path, src, lang, at, box, by, changes):
-    if not box or any(p not in BOX_PROPS or v is not None and not re.fullmatch(r"-?\d+(\.\d+)?(px|%)", str(v)) for p, v in box.items()):
-        raise Conflict("位置和大小要写成像素或百分比")
+    if not box:
+        raise Conflict(SIZE[1])
+    box = {p: box_value(p, v) for p, v in box.items()}
 
     def rewrite(node, old):
         new = with_box(old, box)
         return new, box_label(old, new)
 
     def what(old, new):
-        return "改大小" if any(p in box for p in ("width", "height")) else "挪位置"
+        return "定住位置" if box.get("position") else "改大小" if any(p in box for p in ("width", "height")) else "改填充" if set(box) == {"background"} else "挪位置"
 
     return _retag(cfg, page, path, src, lang, at, "box", what, rewrite, by, changes)
 
