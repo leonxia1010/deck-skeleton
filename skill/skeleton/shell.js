@@ -3,7 +3,7 @@
   var D = window.DECK, stage = document.getElementById('stage');
   if (window.name === 'deck-pv:' + D.id) return;
   var Q = new URLSearchParams(location.search), PT_PER_PX = 0.5;
-  var view = 'show', cameFromEdit = false, sel = null, selE = null, tab = 0, lastList = null, tipTimer, state = { unsaved: 0, failed: 0, pages: {} };
+  var view = 'show', cameFromEdit = false, sels = [], picked = [], anchor = null, tab = 0, lastList = null, tipTimer, state = { unsaved: 0, failed: 0, pages: {} };
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function full() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
@@ -54,7 +54,7 @@
   function todo(label, slice) { return { label: label, todo: slice }; }
   var ITEM = /^(LI|P)$/, ROW = /^TR$/;
   function heldKid(tags) {
-    var c = ed(), n = D.ed.kids.of(c && c.kind === 'text' ? c.el : sel);
+    var c = ed(), n = D.ed.kids.of(c && c.kind === 'text' ? c.el : one());
     return n && tags.test(n.tagName) ? n : null;
   }
   function addBelow(n) {
@@ -66,7 +66,7 @@
   function drop(n) {
     var why = D.ed.kids.why(n, true);
     if (why) { tip(why); return; }
-    if (sel && n.contains(sel)) select(null);
+    if (sels.some(function (x) { return n.contains(x); })) select(null);
     D.ed.kids.drop(n);
   }
   function kidCommands(tags, add, remove) {
@@ -86,29 +86,42 @@
   function toggleRight(k) { if (has('rv-open')) { $('rvb').click(); relayout(); } else openRight(k); }
   function toggleNotes() { if (D.setNotes) D.setNotes(!has('nt-open')); relayout(); }
   function toggleGuides() { document.body.classList.toggle('guides'); }
-  function undo() { if (!D.ed.undo()) say(D.ed.beyond() ? '再往前的换图和加删已经保存了，到「改动历史」里撤（⌘F）' : '没有可以撤销的'); }
-  function redo() { if (!D.ed.redo()) tip('没有可以重做的'); }
+  function back(run) { var p = Array.isArray(run) && run.filter(function (x) { return x.picks; })[0]; if (p) reselect(p.picks); }
+  function undo() { var run = D.ed.undo(); if (!run) say(D.ed.beyond() ? '再往前的换图和加删已经保存了，到「改动历史」里撤（⌘F）' : '没有可以撤销的'); else back(run); }
+  function redo() { var run = D.ed.redo(); if (!run) tip('没有可以重做的'); else back(run); }
   var colours = Object.keys(D.colors || {});
   function pickColour(btn) {
     under(btn, colours.map(function (name) { return [name, function () { D.ed.colour(name); }, D.colors[name]]; }).concat([['去掉颜色', function () { D.ed.uncolour(); }, '']]));
   }
   var FILLS = colours.map(function (name) { return [name, D.colors[name], 'var(--' + name + ')']; }).concat([['白', '#ffffff', '#ffffff'], ['浅灰', '#f2f2f2', '#f2f2f2'], ['无填充', '', 'transparent']]);
-  function fillable() {
-    var c = ed(), node = c && c.kind === 'text' ? c.el : sel;
-    return node && D.current().el.contains(node) && node.hasAttribute('data-e') && node.tagName !== 'IMG' && !node.closest('svg,[data-chart]') && !(node.tagName !== 'TABLE' && node.closest('table')) ? node : null;
-  }
-  function fillWith(node, v) {
-    var changed = 0, twins = D.ed.twins(node);
-    [node].concat(twins).forEach(function (n) {
-      var before = D.ed.box(n);
-      n.style.background = v;
-      if (D.ed.box(n) !== before) D.ed.set('box', n, D.ed.box(n), before, { tied: changed++ > 0 });
+  function fills() {
+    var c = ed();
+    return (c && c.kind === 'text' ? [c.el] : sels).filter(function (node) {
+      return D.current().el.contains(node) && node.hasAttribute('data-e') && node.tagName !== 'IMG' && !node.closest('svg,[data-chart]') && !(node.tagName !== 'TABLE' && node.closest('table'));
     });
-    if (changed && twins.length < D.langs.length - 1) say('另一种语言那页对不上这一个，只换了这一页，记进了「待同步」');
+  }
+  function fillWith(nodes, v) {
+    var mark = D.ed.depth(), changed = 0, short = false;
+    nodes.forEach(function (node) {
+      var twins = D.ed.twins(node);
+      [node].concat(twins).forEach(function (n) {
+        var before = D.ed.box(n);
+        n.style.background = v;
+        if (D.ed.box(n) !== before) D.ed.set('box', n, D.ed.box(n), before, { tied: changed++ > 0 });
+      });
+      if (twins.length < D.langs.length - 1) short = true;
+    });
+    if (changed && sels.length) D.ed.tag(mark, refs());
+    if (changed && short) say('另一种语言那页对不上这一个，只换了这一页，记进了「待同步」');
   }
   function pickFill(btn) {
-    var node = fillable();
-    under(btn, FILLS.map(function (f) { return [f[0], function () { fillWith(node, f[2]); }, f[1]]; }).concat([['更多颜色…', right('fm')]]));
+    var nodes = fills();
+    under(btn, FILLS.map(function (f) { return [f[0], function () { fillWith(nodes, f[2]); }, f[1]]; }).concat([['更多颜色…', right('fm')]]));
+  }
+  function pickAlign(btn) {
+    under(btn, [['左对齐', 'l'], ['水平居中', 'cx'], ['右对齐', 'r'], ['顶对齐', 't'], ['垂直居中', 'cy'], ['底对齐', 'b'], ['横向等距', 'dx'], ['纵向等距', 'dy']].map(function (a) {
+      return [a[0], /^d/.test(a[1]) && sels.length < 3 ? '' : function () { align(a[1]); }];
+    }));
   }
   var TABS = [
     ['开始', [
@@ -116,13 +129,14 @@
       ['页', [{ label: '新建页', run: newPageDlg }, todo('复制页', '06'), todo('隐藏页', '06'), { label: '版式', run: right('fm') }]],
       ['字', [fmt('B', 'sh-b', function () { D.ed.bold(); }, '加粗（⌘B）'), fmt('x²', '', function () { D.ed.sup(); }, '上标'), fmt('链接', '', function () { D.ed.link(); }, '给选中的字加链接')]
         .concat(colours.length ? [fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')] : [])],
-      ['填充', [{ label: '填充 ▾', title: '给选中的框、卡片或一段字换底色', run: pickFill, when: function () { return !!fillable(); } }]],
+      ['填充', [{ label: '填充 ▾', title: '给选中的框、卡片或一段字换底色', run: pickFill, when: function () { return fills().length > 0; } }]],
+      ['对齐', [{ label: '对齐 ▾', title: '选中两样以上：靠左、靠右、居中；三样以上能等距', run: pickAlign, when: function () { return sels.length >= 2; } }]],
       ['段落', kidCommands(ITEM, ['加一条', '在这一条下面加一条。打字时按回车也行'], ['删这一条', '删掉这一条。选中它按 Delete 也行'])],
       ['给谁看', [todo('都给', '06'), todo('只给自己人', '06'), todo('只给客户', '06'), todo('两版分开写', '06')]],
       ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: function () { openRight('hi', true); } }]]
     ]],
     ['插入', [
-      ['页', [{ label: '新建页', run: newPageDlg }]], ['图片', [{ label: '换图', title: '选中一张图再点；双击图片也行', run: function () { if (!sel || sel.tagName !== 'IMG') tip('先点一下要换的那张图'); else if (ownImage(sel)) pickImage(sel); } }]], ['表格', kidCommands(ROW, ['加一行', '在点着的这一行下面加一行'], ['删一行', '删掉点着的这一行'])], ['图表', [{ label: '改数', run: right('fm') }]]
+      ['页', [{ label: '新建页', run: newPageDlg }]], ['图片', [{ label: '换图', title: '选中一张图再点；双击图片也行', run: function () { var n = one(); if (!n || n.tagName !== 'IMG') tip('先点一下要换的那张图'); else if (ownImage(n)) pickImage(n); } }]], ['表格', kidCommands(ROW, ['加一行', '在点着的这一行下面加一行'], ['删一行', '删掉点着的这一行'])], ['图表', [{ label: '改数', run: right('fm') }]]
     ]],
     ['设计', [
       ['风格', [{ label: '换一套风格', run: right('st') }, { label: '配色字号', run: right('st') }]],
@@ -206,7 +220,7 @@
     refresh();
   }
 
-  var pageEl = el('span'), tipEl = el('span', 'sh-tip'), notesB = el('button', 'sh-chk', '讲稿栏'), rightB = el('button', 'sh-chk', '批注'), seg = el('span', 'sh-seg'), zoomEl = el('span', 'sh-zoom');
+  var pageEl = el('span'), pickEl = el('span'), tipEl = el('span', 'sh-tip'), notesB = el('button', 'sh-chk', '讲稿栏'), rightB = el('button', 'sh-chk', '批注'), seg = el('span', 'sh-seg'), zoomEl = el('span', 'sh-zoom');
   var vEdit = el('button', 'on', '编辑'), vOv = el('button', '', '总览'), vShow = el('button', '', '放映'), helpB = el('button', 'sh-help', '? 快捷键');
   notesB.title = '显示或收起页面下面的讲稿栏（N）'; notesB.onclick = toggleNotes;
   rightB.title = '显示或收起右栏'; rightB.onclick = function () { toggleRight('rv'); };
@@ -216,7 +230,7 @@
   zoomEl.title = '缩放：适应窗口，跟着窗口大小变。100% 是转成 PPT 后的实际大小';
   helpB.title = '快捷键说明（?）'; helpB.onclick = function (e) { e.stopPropagation(); help(); };
   [vEdit, vOv, vShow].forEach(function (b) { seg.appendChild(b); });
-  [pageEl, tipEl, el('span', 'sh-gap'), notesB, rightB, el('i', 'sh-sep'), seg, el('i', 'sh-sep'), zoomEl, helpB].forEach(function (n) { status.appendChild(n); });
+  [pageEl, pickEl, tipEl, el('span', 'sh-gap'), notesB, rightB, el('i', 'sh-sep'), seg, el('i', 'sh-sep'), zoomEl, helpB].forEach(function (n) { status.appendChild(n); });
   function say(msg) { tip(msg); D.toast(msg, 3500); }
   function tip(msg) { clearTimeout(tipTimer); tipEl.textContent = msg; tipTimer = setTimeout(function () { tipEl.textContent = ''; }, 4000); }
 
@@ -265,10 +279,11 @@
     return best === null ? start : start + best;
   };
   function zoom() { var page = D.current().el; return page.getBoundingClientRect().width / page.offsetWidth; }
-  function onSlide(node) {
-    var o = D.current().el.getBoundingClientRect(), a = node.getBoundingClientRect(), k = zoom();
+  function toSlide(a) {
+    var o = D.current().el.getBoundingClientRect(), k = zoom();
     return { x: (a.left - o.left) / k, y: (a.top - o.top) / k, w: a.width / k, h: a.height / k };
   }
+  function onSlide(node) { return toSlide(node.getBoundingClientRect()); }
   function boxed(n) { var page = D.current().el; return !!n && n !== page && page.contains(n) && n.hasAttribute('data-e') && getComputedStyle(n).position === 'absolute'; }
   function movable(node) {
     var page = D.current().el;
@@ -300,6 +315,63 @@
     }
     return null;
   }
+  function isLine(n) { return n.hasAttribute('data-t'); }
+  function media(n) { return /^(img|svg|video|canvas|table)$/i.test(n.tagName) || n.hasAttribute('data-chart'); }
+  function level(n) { return !n.matches('.slide > .body') && (boxed(n) || n.hasAttribute('data-e') && media(n)); }
+  function outer(n) {
+    for (var x = n.parentElement, page = D.current().el; x && x !== page && page.contains(x); x = x.parentElement) if (level(x)) return x;
+    return null;
+  }
+  function solid(n) {
+    var c = getComputedStyle(n);
+    return c.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0\))$/.test(c.backgroundColor) ||
+      ['Top', 'Right', 'Bottom', 'Left'].some(function (s) { return parseFloat(c['border' + s + 'Width']) > 0 && c['border' + s + 'Style'] !== 'none'; });
+  }
+  function ink(n) { var g = document.createRange(); g.selectNodeContents(n); var r = g.getBoundingClientRect(); return r.width || r.height ? r : n.getBoundingClientRect(); }
+  function hull(rs) {
+    rs = rs.filter(function (r) { return r.width || r.height; });
+    if (!rs.length) return null;
+    var l = Math.min.apply(null, rs.map(function (r) { return r.left; })), t = Math.min.apply(null, rs.map(function (r) { return r.top; }));
+    var r = Math.max.apply(null, rs.map(function (q) { return q.right; })), b = Math.max.apply(null, rs.map(function (q) { return q.bottom; }));
+    return { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t };
+  }
+  function frame(n) {
+    if (isLine(n)) return ink(n);
+    return hull([n].concat([].slice.call(n.querySelectorAll('[data-e],[data-add]'))).map(function (x) { return x.getBoundingClientRect(); })) || n.getBoundingClientRect();
+  }
+  function seen(n) {
+    if (isLine(n) || media(n) || solid(n)) return frame(n);
+    var rs = [];
+    [].forEach.call(n.querySelectorAll('*'), function (x) {
+      var up = x.parentElement.closest('[data-t],svg,[data-chart]');
+      if (up && n.contains(up)) return;
+      if (isLine(x)) rs.push(ink(x)); else if (media(x) || solid(x)) rs.push(x.getBoundingClientRect());
+    });
+    return hull(rs) || frame(n);
+  }
+  function near(r, e) { return e.clientX >= r.left - 4 && e.clientX <= r.right + 4 && e.clientY >= r.top - 4 && e.clientY <= r.bottom + 4; }
+  function chain(on, e) {
+    var page = D.current().el, list = [], n, u = on.closest('[data-t]');
+    for (n = on; n && n !== page && page.contains(n); n = n.parentElement) if (level(n) && !(isLine(n) && !near(ink(n), e))) list.unshift(n);
+    if (u && page.contains(u) && list.indexOf(u) < 0 && near(ink(u), e)) list.push(u);
+    else if (!u && on !== page && on !== list[list.length - 1] && on.hasAttribute('data-e') && solid(on) && !on.querySelector('[data-t]')) list.push(on);
+    return list.filter(function (x) { return !x.closest('[data-gone]'); });
+  }
+  function inSel(e) { return sels.filter(function (n) { return document.body.contains(n) && near(frame(n), e); })[0] || null; }
+  function target(e) {
+    var page = D.current().el;
+    if (!page.contains(e.target)) return null;
+    var held = sels.length > 1 && !e.shiftKey && inSel(e);
+    if (held) return { tap: 'pick', it: held, move: sels.map(function (n) { return { node: n, alone: true }; }) };
+    var list = e.target === page ? [] : chain(D.pointed(e), e);
+    if (!list.length) return null;
+    var top = list[0], deep = list[list.length - 1], u = isLine(deep) ? deep : null, i = one() ? list.indexOf(one()) : -1;
+    if (e.shiftKey) return { tap: 'toggle', list: list, u: u, move: [] };
+    if (list.length === 1 && u) return { tap: 'type', u: u, move: [{ node: u }] };
+    if (i >= 0) return { tap: i < list.length - 1 ? 'pick' : u ? 'type' : 'keep', it: list[i + 1], u: u, move: [{ node: one(), alone: true }] };
+    if (!u && !media(deep) && !solid(deep)) return { tap: 'pick', it: top, anchor: null, lasso: true, move: [] };
+    return { tap: 'pick', it: top, anchor: u, move: [{ node: top }] };
+  }
   function snap(n) { return [n, D.ed.box(n), n.getAttribute('style')]; }
   function flows(c) { return !/absolute|fixed/.test(getComputedStyle(c).position) && c.getClientRects().length > 0; }
   function lift(x) {
@@ -330,31 +402,42 @@
     var m = mover(node);
     if (!m) { say(CANNOT_MOVE); return null; }
     if (m.why) tip(m.why);
-    if (m.node !== sel && !(sel === node && wraps(m.node, node))) select(m.node);
     var list = lift(m.node);
     if (typeof list === 'string') { say(list); return null; }
-    return list;
+    return { list: list, show: m.node === node || wraps(m.node, node) ? node : m.node };
   }
-  function settle(list, joinLast) {
-    var last = list[list.length - 1], first = true;
+  function grab(node) {
+    var target = movable(node);
+    if (!target) { say(CANNOT_MOVE); return null; }
+    var same = target === node || wraps(target, node);
+    if (!same && target.matches('.slide > .body')) say('这一块没有自己的位置，动的是整个内容区。要单独挪，写一条批注让 AI 给它定位置');
+    else if (!same) tip('动的是它所在的框');
+    return { list: [snap(target)], show: same ? node : target };
+  }
+  function gather(items) {
+    var got = [], all = [], targets = [];
+    for (var i = 0; i < items.length; i++) {
+      var g = items[i].alone ? take(items[i].node) : grab(items[i].node);
+      if (!g) { got.reverse().forEach(function (x) { restore(x.list); }); return null; }
+      got.push(g);
+    }
+    got.forEach(function (g) { g.list.forEach(function (s) { if (!all.some(function (a) { return a[0] === s[0]; })) all.push(s); }); });
+    var each = got.map(function (g) { return g.list[g.list.length - 1][0]; });
+    each.forEach(function (x) { if (targets.indexOf(x) < 0) targets.push(x); });
+    return { all: all, each: each, shown: got.map(function (g) { return g.show; }), targets: targets.filter(function (x) { return !targets.some(function (y) { return y !== x && y.contains(x); }); }) };
+  }
+  function settle(list, joinLast, targets) {
+    var last = list[list.length - 1], first = true, moved = [];
     list.forEach(function (t) {
       var now = D.ed.box(t[0]);
       if (now === t[1]) return;
       D.ed.set('box', t[0], now, t[1], { joinLast: joinLast && t === last, tied: !first });
       first = false;
+      moved.push(t[0]);
     });
-    if (D.ed.box(last[0]) !== last[1]) warn(last[0]);
+    (targets || [last[0]]).filter(function (n) { return moved.indexOf(n) >= 0; }).some(warn);
   }
   function restore(list) { list.forEach(function (t) { if (t[2] === null) t[0].removeAttribute('style'); else t[0].setAttribute('style', t[2]); }); }
-  function grab(node) {
-    var target = movable(node);
-    if (!target) { say(CANNOT_MOVE); return null; }
-    var same = target === node || wraps(target, node), held = same ? node : target;
-    if (!same && target.matches('.slide > .body')) say('这一块没有自己的位置，动的是整个内容区。要单独挪，写一条批注让 AI 给它定位置');
-    else if (!same) tip('动的是它所在的框');
-    if (held !== sel) select(held);
-    return target;
-  }
   function nudge(node, prop, by) {
     if (Math.abs(by) < 0.5) return;
     var now = parseFloat(getComputedStyle(node)[prop]);
@@ -371,16 +454,77 @@
     if (Math.abs(to.h - now.h) > 1) nudge(node, 'height', to.h - now.h);
   }
   function reshaped(node, change, joinLast) {
-    var list = take(node);
-    if (!list) return;
-    change(list[list.length - 1][0]);
-    settle(list, joinLast);
+    var g = take(node);
+    if (!g) return;
+    change(g.list[g.list.length - 1][0]);
+    settle(g.list, joinLast);
+    if (g.show !== node) select(g.show);
     placeBox();
+  }
+  function moveAll(change) {
+    var mark = D.ed.depth(), picks = refs(), g = gather(sels.map(function (n) { return { node: n, alone: true }; }));
+    if (!g) return;
+    change(g);
+    settle(g.all, false, g.targets);
+    D.ed.tag(mark, picks);
+    placeBox();
+  }
+  function nudgeAll(dx, dy) {
+    moveAll(function (g) { g.targets.forEach(function (x) { var to = onSlide(x); to.x += dx; to.y += dy; reshape(x, to); }); });
+  }
+  function align(a) {
+    var X = /^(l|cx|r|dx)$/.test(a), key = X ? 'x' : 'y', len = X ? 'w' : 'h', spread = a === 'dx' || a === 'dy';
+    if (sels.length < (spread ? 3 : 2)) return;
+    moveAll(function (g) {
+      var rs = sels.map(function (n, j) { return { to: g.each[j], r: toSlide(seen(n)) }; }), done = [];
+      var lo = Math.min.apply(null, rs.map(function (p) { return p.r[key]; })), hi = Math.max.apply(null, rs.map(function (p) { return p.r[key] + p.r[len]; }));
+      function shove(p, d) { if (done.indexOf(p.to) >= 0) return; done.push(p.to); var to = onSlide(p.to); to[key] += d; reshape(p.to, to); }
+      if (spread) {
+        rs.sort(function (p, q) { return p.r[key] - q.r[key]; });
+        var gap = (hi - lo - rs.reduce(function (sum, p) { return sum + p.r[len]; }, 0)) / (rs.length - 1), at = lo;
+        rs.forEach(function (p) { shove(p, at - p.r[key]); at += p.r[len] + gap; });
+      } else rs.forEach(function (p) { shove(p, /^(l|t)$/.test(a) ? lo - p.r[key] : /^(r|b)$/.test(a) ? hi - p.r[key] - p.r[len] : (lo + hi - p.r[len]) / 2 - p.r[key]); });
+    });
   }
   function warn(node) {
     var a = onSlide(node), page = D.current().el, slack = Math.max(1, parseFloat(getComputedStyle(node).fontSize) / 2);
-    if (a.x + a.w <= 0 || a.y + a.h <= 0 || a.x >= page.offsetWidth || a.y >= page.offsetHeight) say('挪到页面外面了，放映和导出都看不见。⌘Z 撤回');
-    else if (node.tagName !== 'IMG' && (node.scrollHeight > node.clientHeight + slack || node.scrollWidth > node.clientWidth + slack)) say('框比里面的东西小，里面的东西露到框外面了');
+    if (a.x + a.w <= 0 || a.y + a.h <= 0 || a.x >= page.offsetWidth || a.y >= page.offsetHeight) { say('挪到页面外面了，放映和导出都看不见。⌘Z 撤回'); return true; }
+    if (node.tagName !== 'IMG' && (node.scrollHeight > node.clientHeight + slack || node.scrollWidth > node.clientWidth + slack)) { say('框比里面的东西小，里面的东西露到框外面了'); return true; }
+    return false;
+  }
+  var guides = el('div'), guideX = el('i'), guideY = el('i'), lassoEl = el('div');
+  guides.id = 'sh-guides';
+  lassoEl.id = 'sh-lasso';
+  guides.appendChild(guideX);
+  guides.appendChild(guideY);
+  document.body.appendChild(guides);
+  document.body.appendChild(lassoEl);
+  function guide(gx, gy) {
+    var o = D.current().el.getBoundingClientRect(), k = zoom();
+    guideX.style.cssText = gx == null ? '' : 'display:block;left:' + (o.left + gx * k) + 'px;top:' + o.top + 'px;width:1px;height:' + o.height + 'px';
+    guideY.style.cssText = gy == null ? '' : 'display:block;top:' + (o.top + gy * k) + 'px;left:' + o.left + 'px;height:1px;width:' + o.width + 'px';
+  }
+  function nearest(start, size, lines, k) {
+    var best = null;
+    lines.forEach(function (line) {
+      [0, size / 2, size].forEach(function (off) {
+        var d = line - (start + off);
+        if (Math.abs(d) <= 8 / k && (!best || Math.abs(d) < Math.abs(best.d))) best = { d: d, at: line };
+      });
+    });
+    return best;
+  }
+  function others(moving) {
+    var page = D.current().el, x = D.snapLines.x(), y = D.snapLines.y();
+    [].forEach.call(page.querySelectorAll('[data-e]'), function (n) {
+      if (n.closest('[data-gone]') || !level(n) || outer(n) || moving.some(function (m) { return m.contains(n) || n.contains(m); })) return;
+      var r = seen(n);
+      if (!r.width && !r.height) return;
+      r = toSlide(r);
+      x.push(r.x, r.x + r.w / 2, r.x + r.w);
+      y.push(r.y, r.y + r.h / 2, r.y + r.h);
+    });
+    return { x: x, y: y };
   }
   var cancelDrag = null;
   var justDragged = false;
@@ -390,53 +534,81 @@
     e.stopImmediatePropagation();
     e.preventDefault();
   }, true);
-  function dragBox(e, node, handle, alone) {
-    var target = null, list = null, dropped = false, s, sx = e.clientX, sy = e.clientY, k = zoom(), moved = false, xl = D.snapLines.x(), yl = D.snapLines.y();
-    function pulls(side) { return handle.indexOf(side) >= 0; }
-    function move(ev) {
-      var dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
-      if (dropped) return;
-      if (!moved) {
-        if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
-        target = alone ? null : grab(node);
-        list = alone ? take(node) : target && [snap(target)];
-        if (!list) { end(); return; }
-        target = list[list.length - 1][0];
-        moved = true;
-        s = onSlide(target);
-        getSelection().removeAllRanges();
-        document.body.classList.add('sh-dragging');
+  function carry(e, items, handle) {
+    stopTyping();
+    var k = zoom(), sx = e.clientX, sy = e.clientY, mark = D.ed.depth(), g = gather(items), dropped = false;
+    if (!g) return null;
+    select(g.shown);
+    var picks = refs(), starts = g.targets.map(onSlide), all = toSlide(hull(g.targets.map(seen)) || g.targets[0].getBoundingClientRect());
+    var lines = handle ? null : others(g.targets), xl = D.snapLines.x(), yl = D.snapLines.y(), node = items[0].node;
+    getSelection().removeAllRanges();
+    document.body.classList.add('sh-dragging');
+    function stop() { document.body.classList.remove('sh-dragging'); guide(); cancelDrag = null; placeBox(); }
+    cancelDrag = function () { if (dropped) return; dropped = true; restore(g.all); stop(); };
+    return {
+      move: function (ev) {
+        if (dropped) return;
+        var dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k, gx = null, gy = null;
+        if (handle) {
+          var s = starts[0], b = { x: s.x, y: s.y, w: s.w, h: s.h };
+          if (handle.indexOf('e') >= 0) b.w = Math.max(10, D.snap(s.x + s.w + dx, 0, xl) - s.x);
+          if (handle.indexOf('w') >= 0) { b.x = Math.min(D.snap(s.x + dx, 0, xl), s.x + s.w - 10); b.w = s.x + s.w - b.x; }
+          if (handle.indexOf('s') >= 0) b.h = Math.max(10, D.snap(s.y + s.h + dy, 0, yl) - s.y);
+          if (handle.indexOf('n') >= 0) { b.y = Math.min(D.snap(s.y + dy, 0, yl), s.y + s.h - 10); b.h = s.y + s.h - b.y; }
+          if ((g.targets[0].tagName === 'IMG' || node.tagName === 'IMG') && handle.length === 2) { b.h = b.w * s.h / s.w; if (handle.indexOf('n') >= 0) b.y = s.y + s.h - b.h; }
+          reshape(g.targets[0], b);
+        } else {
+          gx = nearest(all.x + dx, all.w, lines.x, k);
+          gy = nearest(all.y + dy, all.h, lines.y, k);
+          if (gx) dx += gx.d;
+          if (gy) dy += gy.d;
+          g.targets.forEach(function (x, j) { reshape(x, { x: starts[j].x + dx, y: starts[j].y + dy, w: starts[j].w, h: starts[j].h }); });
+        }
+        guide(gx ? gx.at : null, gy ? gy.at : null);
+        placeBox();
+      },
+      end: function () {
+        if (dropped) return;
+        stop();
+        justDragged = true;
+        setTimeout(function () { justDragged = false; }, 0);
+        settle(g.all, false, g.targets);
+        D.ed.tag(mark, picks);
+        placeBox();
       }
-      var b = { x: s.x, y: s.y, w: s.w, h: s.h };
-      if (!handle) { b.x = D.snap(s.x + dx, s.w, xl); b.y = D.snap(s.y + dy, s.h, yl); }
-      if (pulls('e')) b.w = Math.max(10, D.snap(s.x + s.w + dx, 0, xl) - s.x);
-      if (pulls('w')) { b.x = Math.min(D.snap(s.x + dx, 0, xl), s.x + s.w - 10); b.w = s.x + s.w - b.x; }
-      if (pulls('s')) b.h = Math.max(10, D.snap(s.y + s.h + dy, 0, yl) - s.y);
-      if (pulls('n')) { b.y = Math.min(D.snap(s.y + dy, 0, yl), s.y + s.h - 10); b.h = s.y + s.h - b.y; }
-      if ((target.tagName === 'IMG' || node.tagName === 'IMG') && handle.length === 2) { b.h = b.w * s.h / s.w; if (pulls('n')) b.y = s.y + s.h - b.h; }
-      reshape(target, b);
-      placeBox();
-    }
-    function end() {
-      document.removeEventListener('mousemove', move);
-      document.removeEventListener('mouseup', end);
-      document.body.classList.remove('sh-dragging');
-      cancelDrag = null;
-      if (!moved) return;
-      justDragged = true;
-      setTimeout(function () { justDragged = false; }, 0);
-      settle(list);
-      placeBox();
-    }
-    cancelDrag = function () {
-      if (!moved || dropped) return;
-      dropped = true;
-      restore(list);
-      document.body.classList.remove('sh-dragging');
-      placeBox();
     };
+  }
+  function lasso(e) {
+    var sx = e.clientX, sy = e.clientY, keep = e.shiftKey ? sels.slice() : [], page = D.current().el;
+    stopTyping();
+    var tops = [].filter.call(page.querySelectorAll('[data-e]'), function (n) { return !n.closest('[data-gone]') && level(n) && !outer(n); });
+    var whole = tops.map(function (n) { return [n, seen(n)]; }), lines = units().filter(function (u) { return tops.indexOf(u) < 0 && !u.closest('td,th'); }).map(function (u) { return [u, ink(u)]; });
+    return {
+      move: function (ev) {
+        var r = { left: Math.min(sx, ev.clientX), top: Math.min(sy, ev.clientY), right: Math.max(sx, ev.clientX), bottom: Math.max(sy, ev.clientY) };
+        lassoEl.style.cssText = 'display:block;left:' + r.left + 'px;top:' + r.top + 'px;width:' + (r.right - r.left) + 'px;height:' + (r.bottom - r.top) + 'px';
+        function within(p) { var q = p[1]; return (q.width || q.height) && q.left >= r.left - 1 && q.top >= r.top - 1 && q.right <= r.right + 1 && q.bottom <= r.bottom + 1; }
+        var got = whole.filter(within).map(function (p) { return p[0]; });
+        var more = lines.filter(function (p) { return within(p) && !got.some(function (b) { return b.contains(p[0]); }); }).map(function (p) { return p[0]; });
+        select(keep.concat(got.concat(more).filter(function (n) { return keep.indexOf(n) < 0; })));
+      },
+      end: function () { lassoEl.style.cssText = ''; }
+    };
+  }
+  function follow(e, begin, onTap) {
+    var sx = e.clientX, sy = e.clientY, run = null, done = false;
+    function move(ev) {
+      if (done) return;
+      if (run) { run.move(ev); return; }
+      if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
+      run = begin();
+      if (!run) { off(); return; }
+      run.move(ev);
+    }
+    function up() { off(); if (run) run.end(); else if (onTap) onTap(); }
+    function off() { done = true; document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); }
     document.addEventListener('mousemove', move);
-    document.addEventListener('mouseup', end);
+    document.addEventListener('mouseup', up);
   }
   function geometry(into, node) {
     var m = mover(node), now = onSlide(m ? m.node : node);
@@ -522,7 +694,12 @@
     row(g, '强调', hi);
   }
   function drawFormat(into) {
-    var c = ed(), node = c && c.kind === 'text' ? c.el : sel, here = D.current(), g;
+    var c = ed(), node = c && c.kind === 'text' ? c.el : one(), here = D.current(), g;
+    if (!c && sels.length > 1) {
+      sec(into, '选中 ' + sels.length + ' 样');
+      if (fills().length) fill(into, fills());
+      return;
+    }
     if (!node || !here.el.contains(node)) {
       g = sec(into, '这一页');
       row(g, '名字', el('span', 'sh-val', here.name));
@@ -555,7 +732,7 @@
       row(g, '', change);
         row(g, '给谁看', forWhom());
     }
-    if (fillable() === node) fill(into, node);
+    if (fills()[0] === node) fill(into, [node]);
     geometry(into, node);
   }
   function drawInbox(into) {
@@ -574,19 +751,19 @@
     var m = /rgba?\((\d+), (\d+), (\d+)(, ([\d.]+))?\)/.exec(c);
     return m && m[5] !== '0' ? '#' + m.slice(1, 4).map(function (x) { return ('0' + (+x).toString(16)).slice(-2); }).join('') : '#ffffff';
   }
-  function fill(into, node) {
+  function fill(into, nodes) {
     var g = sec(into, '填充'), grid = el('div', 'sh-sw'), custom = el('input');
     FILLS.forEach(function (f) {
       var b = keep(el('button')), dot = el('i');
       if (f[1]) dot.style.background = f[1];
       b.appendChild(dot);
       b.appendChild(document.createTextNode(f[0]));
-      b.onclick = function () { fillWith(node, f[2]); };
+      b.onclick = function () { fillWith(nodes, f[2]); };
       grid.appendChild(b);
     });
     custom.type = 'color';
-    custom.value = hex(getComputedStyle(node).backgroundColor);
-    custom.onchange = function () { fillWith(node, custom.value); };
+    custom.value = hex(getComputedStyle(nodes[0]).backgroundColor);
+    custom.onchange = function () { fillWith(nodes, custom.value); };
     grid.appendChild(custom);
     g.appendChild(grid);
   }
@@ -776,38 +953,47 @@
     });
   }
 
-  var box = el('div'), fmKey = '';
+  var box = el('div'), marks = el('div'), fmKey = '';
   function syncRight() {
     placeBox();
     if (!D.right || !has('rv-open') || D.right.tab() !== 'fm') return;
-    var c = ed(), n = c && c.kind === 'text' ? c.el : sel, key = D.current().name + '|' + D.current().lang + '|' + (n ? n.getAttribute('data-e') || n.tagName : '') + '|' + typing();
+    var c = ed(), n = c && c.kind === 'text' ? c.el : one(), key = D.current().name + '|' + D.current().lang + '|' + (n ? n.getAttribute('data-e') || n.tagName : refs().join()) + '|' + typing();
     if (key !== fmKey) { fmKey = key; D.right.redraw(); }
   }
   box.id = 'sh-box';
+  marks.id = 'sh-marks';
   document.body.appendChild(box);
+  document.body.appendChild(marks);
   function placeBox() {
-    var c = ed(), words = typing() && D.current().el.contains(c.el) ? c.el : null, n = words || !c && sel;
+    var c = ed(), words = typing() && D.current().el.contains(c.el) ? c.el : null, n = words || !c && one();
     var show = view === 'edit' && !!n && document.body.contains(n) && !has('m-mode');
+    marks.innerHTML = '';
+    if (view === 'edit' && !has('m-mode') && sels.length > 1) sels.forEach(function (x) {
+      if (!document.body.contains(x)) return;
+      var r = frame(x), i = el('i');
+      i.style.cssText = 'left:' + (r.left - 4) + 'px;top:' + (r.top - 4) + 'px;width:' + (r.width + 8) + 'px;height:' + (r.height + 8) + 'px';
+      marks.appendChild(i);
+    });
     box.style.display = show ? 'block' : 'none';
     if (!show) return;
-    var a = n.getBoundingClientRect();
+    var a = words ? n.getBoundingClientRect() : frame(n);
     box.style.cssText = 'display:block;left:' + (a.left - 4) + 'px;top:' + (a.top - 4) + 'px;width:' + (a.width + 8) + 'px;height:' + (a.height + 8) + 'px';
     box.className = words ? 'sh-typing' : '';
     box.innerHTML = '';
     if (words) {
       ['n', 'e', 's', 'w'].forEach(function (d) {
         var h = el('b', 'sh-edge-' + d);
-        h.onmousedown = function (e) { if (e.button) return; e.preventDefault(); e.stopPropagation(); leave(); dragBox(e, words, '', true); };
+        h.onmousedown = function (e) { if (e.button) return; e.preventDefault(); e.stopPropagation(); leave(); follow(e, function () { return carry(e, [{ node: words, alone: true }], ''); }); };
         box.appendChild(h);
       });
       return;
     }
     ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(function (d) {
       var h = el('i', 'sh-h-' + d);
-      h.onmousedown = function (e) { e.preventDefault(); e.stopPropagation(); dragBox(e, sel, d, true); };
+      h.onmousedown = function (e) { if (e.button) return; e.preventDefault(); e.stopPropagation(); follow(e, function () { return carry(e, [{ node: n, alone: true }], d); }); };
       box.appendChild(h);
     });
-    if (sel.tagName === 'TABLE') [].forEach.call(sel.rows, function (tr) {
+    if (n.tagName === 'TABLE') [].forEach.call(n.rows, function (tr) {
       var r = tr.getBoundingClientRect(), g = el('span', 'sh-rowbtn');
       g.style.top = (r.top - a.top + 4 + r.height / 2 - 9) + 'px';
       if (tr.hasAttribute('data-gone')) return;
@@ -838,6 +1024,7 @@
     rightB.style.display = $('rvb') ? '' : 'none';
     var m = /scale\(([\d.]+)\)/.exec(stage.style.transform || '');
     zoomEl.textContent = m ? Math.round(m[1] / PT_PER_PX * 100) + '%' : '';
+    pickEl.textContent = sels.length > 1 ? '选中 ' + sels.length + ' 样' : '';
     [].forEach.call(ribbon.querySelectorAll('.sh-cmd'), function (b) {
       var k = b._c;
       if (k.todo != null) return;
@@ -911,17 +1098,20 @@
   }
 
   function units() { return [].filter.call(D.current().el.querySelectorAll('[data-t]'), function (n) { return !n.closest('[data-gone]'); }); }
-  function select(node) {
-    if (sel) { sel.classList.remove('sh-sel'); if (!sel.getAttribute('class')) sel.removeAttribute('class'); }
-    sel = node || null;
-    selE = sel ? sel.getAttribute('data-e') : null;
-    if (sel) { sel.classList.add('sh-sel'); if (!ed()) getSelection().removeAllRanges(); }
+  function one() { return sels.length === 1 ? sels[0] : null; }
+  function ref(n) { return n.hasAttribute('data-add') ? '[data-add="' + n.getAttribute('data-add') + '"]' : '[data-e="' + n.getAttribute('data-e') + '"]'; }
+  function refs() { return sels.map(ref); }
+  function select(x) {
+    sels.forEach(function (n) { n.classList.remove('sh-sel'); if (!n.getAttribute('class')) n.removeAttribute('class'); });
+    sels = [].concat(x || []).filter(Boolean);
+    picked = refs();
+    sels.forEach(function (n) { n.classList.add('sh-sel'); });
+    if (sels.length && !ed()) getSelection().removeAllRanges();
     refresh();
   }
-  function reselect() {
-    var e = selE, n = e == null ? null : D.current().el.querySelector('[data-e="' + e + '"]');
-    sel = null;
-    select(n);
+  function reselect(list) {
+    var page = D.current().el;
+    select((list || picked).map(function (q) { return page.querySelector(q); }).filter(function (n) { return n && !n.closest('[data-gone]'); }));
   }
   function editAll(node, atEnd) {
     select(null);
@@ -936,37 +1126,56 @@
     D.ed.commit();
     select(node);
   }
-  stage.addEventListener('click', function (e) {
-    if (view !== 'edit' || has('m-mode') || has('rv-pick')) return;
-    var here = D.current().el;
-    if (!here.contains(e.target)) { select(null); return; }
-    var on = D.pointed(e);
-    if (on.closest('[data-t]')) { select(null); return; }
-    select(thingAt(on));
-  });
-  stage.addEventListener('mouseover', function (e) {
-    var page = D.current().el, on = view === 'edit' && !ed() && !has('m-mode') && !has('rv-pick') && page.contains(e.target) && e.target !== page && D.pointed(e);
-    var thing = on && !on.closest('[data-t]') && thingAt(on);
-    document.body.classList.toggle('sh-movable', !!(thing && movable(thing)));
-  });
-  function thingAt(target) {
-    var here = D.current().el, thing = target.closest('img,svg,[data-chart],table');
-    return thing && here.contains(thing) ? thing : movable(target);
+  function stopTyping() { if (ed()) D.ed.commit(); }
+  function typeAt(u, e) {
+    select(null);
+    D.ed.start(u, e.clientX, e.clientY);
+    if (!ed() && D.ed.why()) D.toast(D.ed.why(), 4000);
   }
-  stage.addEventListener('mousedown', function (e) {
-    if (view !== 'edit' || e.button || has('m-mode') || has('rv-pick') || ed() || !D.current().el.contains(e.target)) return;
-    var on = D.pointed(e), words = on.closest('[data-t]'), mine = !!sel && sel.contains(on), held = mine ? sel : words ? movable(words) && words : thingAt(on);
-    if (!held) return;
-    if (words) e.preventDefault();
-    else if (held !== sel) select(held);
-    dragBox(e, held, '', mine);
+  function toggle(t) {
+    var c = ed(), base = c && c.kind === 'text' ? [c.el] : sels.slice(), s = t.list.length > 1 ? t.list[0] : null, u = t.u, it = s || t.list[0], next;
+    stopTyping();
+    if (u && s && base.length === 1 && base[0] === s) next = anchor && anchor !== u && s.contains(anchor) ? [anchor, u] : [u];
+    else if (u && s && base.length && base.every(function (n) { return isLine(n) && n !== s && s.contains(n); })) next = base.indexOf(u) >= 0 ? base.filter(function (n) { return n !== u; }) : base.concat([u]);
+    else {
+      next = base.indexOf(it) >= 0 ? base.filter(function (n) { return n !== it; }) : base.filter(function (n) { return !it.contains(n) && !n.contains(it); }).concat([it]);
+      anchor = u;
+    }
+    select(next);
+  }
+  function tap(t, e) {
+    if (t.tap === 'type') { typeAt(t.u, e); return; }
+    if (t.tap === 'toggle') { toggle(t); return; }
+    if (t.tap === 'keep') return;
+    stopTyping();
+    if (t.anchor !== undefined) anchor = t.anchor;
+    select(t.it);
+  }
+  function press(e) {
+    if (view !== 'edit' || e.button || has('m-mode') || has('rv-pick')) return;
+    var c = ed(), a = document.activeElement;
+    if (c && c.el.contains(e.target)) return;
+    if (a && a !== document.body && !(c && a === c.el) && a.blur) a.blur();
+    var t = target(e);
+    e.preventDefault();
+    if (!t) { follow(e, function () { return lasso(e); }, function () { stopTyping(); if (!e.shiftKey) select(null); }); return; }
+    follow(e, function () { return t.lasso ? lasso(e) : t.move.length ? carry(e, t.move, '') : null; }, function () { tap(t, e); });
+  }
+  stage.addEventListener('mousedown', press);
+  document.addEventListener('mousedown', function (e) { if (e.target === document.body) press(e); });
+  document.addEventListener('mousemove', function (e) {
+    if (e.buttons || view !== 'edit') return;
+    var inside = stage.contains(e.target) && !ed() && !has('m-mode') && !has('rv-pick'), over = inside && sels.length > 1 && !!inSel(e), t = inside && !over && target(e);
+    document.body.classList.toggle('sh-oversel', over);
+    document.body.classList.toggle('sh-movable', !!(t && t.move.length && !t.u));
   });
   stage.addEventListener('dragstart', function (e) { if (view === 'edit') e.preventDefault(); });
   stage.addEventListener('dblclick', function (e) {
     var on = D.current().el.contains(e.target) && D.pointed(e);
-    if (view !== 'edit' || has('m-mode') || has('rv-pick') || !on || on.tagName !== 'IMG') return;
-    select(on);
-    if (ownImage(on)) pickImage(on);
+    if (view !== 'edit' || has('m-mode') || has('rv-pick') || e.shiftKey || !on) return;
+    if (on.tagName === 'IMG') { select(on); if (ownImage(on)) pickImage(on); return; }
+    var u = on.closest('[data-t]'), c = ed();
+    if (u && !u.closest('[data-gone]') && near(ink(u), e) && !(c && c.el === u)) typeAt(u, e);
   });
   stage.addEventListener('dragover', function (e) {
     if (view === 'edit' && e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
@@ -977,16 +1186,32 @@
     var on = D.current().el.contains(e.target) && D.pointed(e), img = on && on.tagName === 'IMG' ? on : null;
     if (!img) tip('把图片拖到要换的那张图上'); else if (ownImage(img)) useImage(img, e.dataTransfer.files[0]);
   });
-  document.addEventListener('mousedown', function (e) {
-    if (view === 'edit' && e.target === document.body) select(null);
-  });
+  function remove() {
+    if (!sels.length) return;
+    var no = [], go = sels.filter(function (n) {
+      var b = isLine(n) && outer(n);
+      if (n.matches('.slide > .ttl, .slide > h1, .slide > h2')) no.push('页面标题不删。要删整页，写一条批注让 AI 删');
+      else if (n.matches('td,th')) no.push('要删这一行，点「插入」里的「删一行」');
+      else if (b && units().filter(function (x) { return b.contains(x); }).every(function (x) { return sels.indexOf(x) >= 0; })) no.push('一个框里至少留一行，要删整个框就选中整个框');
+      else return true;
+      return false;
+    });
+    if (!go.length) { say(no[0]); return; }
+    var mark = D.ed.depth(), picks = refs(), r = D.ed.kids.cut(go);
+    no = no.concat(r.why);
+    select(null);
+    if (r.gone) D.ed.tag(mark, picks);
+    if (r.gone) say('删掉了 ' + r.gone + ' 样' + (no.length ? '；' + no[0] : '') + '，⌘Z 能撤销');
+    else if (no.length) say(no[0]);
+  }
 
   var PASS = { v: '换给谁看', l: '换语言', c: '新建批注', n: '讲稿栏', g: '出血线', o: '总览' };
   function help() {
-    var kbp = $('kbp'), rows = [['单击一段字', '进去打字'], ['Esc', '退出打字，选中这一段；再按一次什么都不选'], ['回车', '选中一段时进去打字并全选，再打字就换掉原来的字'], ['打字', '选中一段时：接在这一段后面打'],
+    var kbp = $('kbp'), rows = [['点一下', '选中整块：卡片、框、图。再点里面的一行，选中这一行；再点一下进去打字。不在框里的字点一下就打字'], ['双击字', '进去打字'],
+      ['⇧ 点', '多选：同一块里的几行，或别的整块'], ['从空白处拉框', '框住的整块和几行都选上，按住 ⇧ 是加选'], ['Esc', '往外退一层：打字、这一行、整块、什么都不选'], ['回车', '选中一段时进去打字并全选，再打字就换掉原来的字'], ['打字', '选中一段时：接在这一段后面打'],
       ['Tab　⇧Tab', '选下一段、上一段；打字时跳到下一段'], ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B', '加粗'], ['⌘F', '查找替换和改动历史'], ['⇧⌘M', '新建批注：挂在选中的东西或选中的字上'],
-      ['回车（打字时）', '列表里的一条、一段字：从光标处拆出新的一条。标题、表格格子和单独摆位置的字里是换行'], ['⇧回车', '打字时换行'], ['退格　Delete', '空的一条上按退格：删掉这一条。选中一条或一段时按 Delete：删掉它'],
-      ['拖', '按住字、图、框直接拖，动的是它所在的框；先选中再拖，只动选中的这一样；打字时拖虚线框的边，只动这一段。拖到一半按 Esc 不挪了；点一下字是进去打字。选中后拖八个圆点改大小，会贴出血线和中线'], ['方向键', '选中时：挪一像素，按住 Shift 挪十像素'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
+      ['回车（打字时）', '列表里的一条、一段字：从光标处拆出新的一条。标题、表格格子和单独摆位置的字里是换行'], ['⇧回车', '打字时换行'], ['退格　Delete', '空的一条上按退格：删掉这一条。选中了东西按 Delete：一起删掉，⌘Z 能撤销'],
+      ['拖', '按住没选中的东西拖，动的是它所在的整块；按住选中的拖，只动选中的，选中几样就一起动；打字时拖虚线框的边，只动这一段。靠近别的块的边、中线和出血线会吸过去，出红线。拖到一半按 Esc 不挪了。选中后拖八个圆点改大小'], ['对齐', '选中两样以上，点「开始」里的「对齐 ▾」：左右上下、居中；三样以上能等距'], ['方向键', '选中时：挪一像素，按住 Shift 挪十像素'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
       ['↑　↓', '没选中时：上一页、下一页'], ['F6', '在页面、缩略图、讲稿之间转'], ['⌘↩　⇧⌘↩', '从这一页放映、从头放映；Esc 回来']];
     Object.keys(PASS).forEach(function (k) { if (k !== 'l' || D.langs.length > 1) rows.push([k.toUpperCase(), '没选中时：' + PASS[k]]); });
     if (kbp.classList.contains('open')) { kbp.classList.remove('open'); return; }
@@ -1040,32 +1265,22 @@
       return;
     }
     if (mod || e.altKey) return;
-    if (k === 'Escape') { stop(e); if (dlg.classList.contains('open')) closeDlg(); else if (D.rvEsc && D.rvEsc()) return; else if (menu.classList.contains('open')) closeMenu(); else if ($('kbp').classList.contains('open')) $('kbp').classList.remove('open'); else select(null); return; }
+    if (k === 'Escape') { stop(e); if (dlg.classList.contains('open')) closeDlg(); else if (D.rvEsc && D.rvEsc()) return; else if (menu.classList.contains('open')) closeMenu(); else if ($('kbp').classList.contains('open')) $('kbp').classList.remove('open'); else select(one() && outer(one())); return; }
     if (k === 'Tab') {
       stop(e);
-      var us = units(), i = us.indexOf(sel);
+      var us = units(), i = us.indexOf(one());
       select(us[i < 0 ? (e.shiftKey ? us.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + us.length) % us.length]);
-      if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
+      if (one() && one().scrollIntoView) one().scrollIntoView({ block: 'nearest' });
       return;
     }
-    if (k === 'Enter') { stop(e); if (sel && sel.hasAttribute('data-t')) editAll(sel); return; }
-    if (k === 'Delete' || k === 'Backspace') {
-      stop(e);
-      if (!sel) return;
-      if (D.ed.kids.of(sel) === sel) drop(sel);
-      else tip(sel.closest('td,th') ? '要删这一行，点「插入」里的「删一行」' : '这个在页面上删不了，写一条批注让 AI 改');
-      return;
-    }
+    if (k === 'Enter') { stop(e); if (one() && isLine(one())) editAll(one()); return; }
+    if (k === 'Delete' || k === 'Backspace') { stop(e); remove(); return; }
     if (/^Arrow/.test(k)) {
       stop(e);
-      if (sel && document.activeElement !== left) {
-        var step = e.shiftKey ? 10 : 1;
-        reshaped(sel, function (held) {
-          var to = onSlide(held);
-          to.x += k === 'ArrowLeft' ? -step : k === 'ArrowRight' ? step : 0;
-          to.y += k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0;
-          reshape(held, to);
-        }, true);
+      if (sels.length && document.activeElement !== left) {
+        var step = e.shiftKey ? 10 : 1, dx = k === 'ArrowLeft' ? -step : k === 'ArrowRight' ? step : 0, dy = k === 'ArrowUp' ? -step : k === 'ArrowDown' ? step : 0;
+        if (one()) reshaped(one(), function (held) { var to = onSlide(held); to.x += dx; to.y += dy; reshape(held, to); }, true);
+        else nudgeAll(dx, dy);
         return;
       }
       D.show(D.current().index + (k === 'ArrowDown' || k === 'ArrowRight' ? 1 : -1));
@@ -1073,10 +1288,10 @@
     }
     if (k === 'PageUp' || k === 'PageDown' || k === 'Home' || k === 'End') return;
     if (k.length === 1) {
-      if (sel && sel.hasAttribute('data-t')) { stop(e, true); editAll(sel, true); }
-      else if (!sel && (k === '?' || k === '？')) { stop(e); help(); }
-      else if (!sel && low === 'n') { stop(e); if (has('v-nonotes')) $('ntb').click(); else toggleNotes(); }
-      else if (PASS[low] && (!sel || low === 'c')) setTimeout(function () { D.fit(); refresh(); }, 80);
+      if (one() && isLine(one())) { stop(e, true); editAll(one(), true); }
+      else if (!sels.length && (k === '?' || k === '？')) { stop(e); help(); }
+      else if (!sels.length && low === 'n') { stop(e); if (has('v-nonotes')) $('ntb').click(); else toggleNotes(); }
+      else if (PASS[low] && (!sels.length || low === 'c')) setTimeout(function () { D.fit(); refresh(); }, 80);
       else stop(e);
     }
   }, true);
@@ -1118,7 +1333,7 @@
   document.addEventListener('deck:show', function () {
     if (view !== 'edit') return;
     if (D.list() !== lastList) buildThumbs(); else markCur();
-    if (sel && !D.current().el.contains(sel)) reselect();
+    if (sels.some(function (n) { return !D.current().el.contains(n); })) reselect();
     refresh();
   });
   document.addEventListener('deck:swap', function (e) {
@@ -1139,5 +1354,5 @@
       if (!Q.has('show')) setTimeout(function () { setView('edit'); }, 0);
     }).catch(function () {});
   });
-  D.shell = { view: function () { return view; }, set: setView, select: select, sel: function () { return sel; } };
+  D.shell = { view: function () { return view; }, set: setView, select: select, sel: one };
 })();
