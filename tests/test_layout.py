@@ -122,6 +122,19 @@ class Layout(base.DeckCase):
         self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": None}})
         self.assertEqual(self.read("group"), before)
 
+    def test_a_fill_given_to_both_languages_is_not_left_to_sync_but_a_move_still_is(self):
+        card = lambda: self.at("group", "第二步 胶囊和里面的字 只含文字的色块会合成一个带字的形状，不用另外标。", "div")
+        self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": "var(--accent)"}})
+        self.assertEqual(self.changes()[-1]["sync"], ["en"])
+        self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": None}})
+        self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": "var(--accent)"}, "synced": ["en"]})
+        self.assertEqual(self.changes()[-1]["sync"], [])
+        self.assertNotIn("待同步", (self.deck / "review" / "changes.md").read_text(encoding="utf-8"))
+        self.save({"page": "group", "lang": ZH, "at": card(), "box": {"left": "610px"}, "synced": ["en"]})
+        self.assertEqual((len(self.changes()), self.changes()[-1]["sync"]), (1, ["en"]))
+        self.save({"page": "group", "lang": ZH, "at": self.at("group", "第一步", "span"), "box": {"left": "40px", "background": "#ffffff"}, "synced": ["en"]})
+        self.assertEqual(self.changes()[-1]["sync"], ["en"])
+
     def test_other_positioning_other_styles_and_fills_that_are_not_one_colour_are_refused(self):
         before = self.read("group")
         pill = self.at("group", "第一步", "span")

@@ -294,7 +294,7 @@ def _record(changes, entry, src, a, b, pos):
                     or c["new"] != entry["old"] or _where(src, a, b, c) != pos):
                 continue
             c.setdefault("steps", []).append({"new": c["new"], "at": c["at"]})
-            c.update(new=entry["new"], at=entry["at"], ts=entry["ts"], by=entry["by"])
+            c.update(new=entry["new"], at=entry["at"], ts=entry["ts"], by=entry["by"], sync=c.get("sync", []) + [l for l in entry["sync"] if l not in c.get("sync", [])])
             if c["new"] == c["old"]:
                 changes.remove(c)
                 return None
@@ -537,7 +537,7 @@ def box_value(prop, value):
     return value if m[4] not in (None, "1") else "#" + "".join(f"{int(c):02x}" for c in m.groups()[:3])
 
 
-def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes):
+def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes, synced=()):
     a, b = section_span(src, lang, cfg["langs"], path.name)
     sec = Section(src[a:b])
     k = locate(sec, at)
@@ -551,13 +551,14 @@ def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes):
     a2, b2 = section_span(out, lang, cfg["langs"], path.name)
     entry = _entry(kind, what(old, new), page, path, lang, old, new, Section(out[a2:b2]).at(k), by, None, cfg)
     entry["label"] = label
+    entry["sync"] = [l for l in entry["sync"] if l not in synced]
     kept = _record(changes, entry, src, a, b, pos)
     if kept and kept is not entry:
         kept["label"] = box_label(kept["old"], kept["new"]) if kind == "box" else label
     return out
 
 
-def move_box(cfg, page, path, src, lang, at, box, by, changes):
+def move_box(cfg, page, path, src, lang, at, box, by, changes, synced=()):
     if not box:
         raise Conflict(SIZE[1])
     box = {p: box_value(p, v) for p, v in box.items()}
@@ -569,7 +570,7 @@ def move_box(cfg, page, path, src, lang, at, box, by, changes):
     def what(old, new):
         return "定住位置" if box.get("position") else "改大小" if any(p in box for p in ("width", "height")) else "改填充" if set(box) == {"background"} else "挪位置"
 
-    return _retag(cfg, page, path, src, lang, at, "box", what, rewrite, by, changes)
+    return _retag(cfg, page, path, src, lang, at, "box", what, rewrite, by, changes, synced if set(box) == {"background"} else ())
 
 
 def stored_image(old_src, name, data):
@@ -698,7 +699,7 @@ def save_many(cfg, edits, by=""):
         for i, e in items:
             try:
                 if e.get("box"):
-                    src = move_box(cfg, page, path, src, e["lang"], e["at"], e["box"], by, changes)
+                    src = move_box(cfg, page, path, src, e["lang"], e["at"], e["box"], by, changes, e["synced"] if isinstance(e.get("synced"), list) else ())
                 elif e.get("image"):
                     src, stored = swap_image(cfg, page, path, src, e["lang"], e["at"], e["image"], by, changes)
                     files += stored
