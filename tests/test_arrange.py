@@ -235,17 +235,83 @@ class Arrange(base.DeckCase):
         md = (self.deck / "review" / "changes.md").read_text(encoding="utf-8")
         self.assertIn(f"- [加一条] {ZH} 加「第三条」，在「{(FIRST + ' ' + SECOND)[:20]}…」里（待同步：en，", md)
 
-    def test_a_later_edit_inside_the_list_blocks_the_undo_until_it_is_undone_first(self):
+    def test_a_later_edit_to_the_added_item_blocks_its_undo_until_it_is_undone_first_and_an_edit_elsewhere_does_not(self):
         before = self.read("text")
         first, second = self.items()
         self.save(self.kids("text", "ul", [first, second, {"like": second["at"], "html": "第三条"}]))
         added = self.changes()[-1]
         self.save({"page": "text", "lang": ZH, "at": self.items()[0]["at"], "html": "后来改的"})
+        self.assertNotIn(added["id"], self.edit.listing(self.cfg())["gone"])
+        self.save({"page": "text", "lang": ZH, "at": self.items()[2]["at"], "html": "第三条又改了"})
         with self.assertRaises(self.edit.Conflict):
             self.edit.undo(self.cfg(), added["id"])
         self.assertIn(added["id"], self.edit.listing(self.cfg())["gone"])
+        self.assertIn(f"（待同步：en，编号 {added['id']}", (self.deck / "review" / "changes.md").read_text(encoding="utf-8"))
         self.edit.undo(self.cfg(), self.changes()[-1]["id"])
         self.edit.undo(self.cfg(), added["id"])
+        self.assertEqual(self.read("text"), before.replace(FIRST, "后来改的", 1))
+        self.edit.undo(self.cfg(), self.changes()[-1]["id"])
+        self.assertEqual(self.read("text"), before)
+
+    def test_a_removed_card_stays_to_sync_and_undoes_after_its_neighbour_is_retyped_and_moved(self):
+        before = self.read("group")
+        _, first, second, third = self.all_of("group", "div")
+        self.save(self.kids("group", "div", [{"at": first}, {"at": third}]))
+        cut = self.changes()[-1]
+        self.assertEqual(self.save({"page": "group", "lang": ZH, "at": self.all_of("group", "p")[1], "html": "后来改了第三张卡片的字"})["failed"], [])
+        self.assertEqual(self.save({"page": "group", "lang": ZH, "at": self.all_of("group", "div")[2], "box": {"left": "900px"}})["failed"], [])
+        self.assertNotIn(cut["id"], self.edit.listing(self.cfg())["gone"])
+        md = (self.deck / "review" / "changes.md").read_text(encoding="utf-8")
+        self.assertIn(f"- [删一样] {ZH} 删「第二步 胶囊和里面的字 只含文字的色块会…」，在", md.split("## 别的改动")[0])
+        self.assertIn(f"（待同步：en，编号 {cut['id']}", md)
+        self.edit.undo(self.cfg(), cut["id"])
+        self.assertEqual(self.read("group"), before.replace(
+            '<p>这页的 section 上写了 data-title="center"，别的页跟整稿的默认走。</p>', "<p>后来改了第三张卡片的字</p>", 1).replace("left:1206px", "left:900px", 1))
+        for c in reversed(self.changes()):
+            self.edit.undo(self.cfg(), c["id"])
+        self.assertEqual(self.read("group"), before)
+
+    def test_a_removal_next_to_another_removal_waits_for_that_one_to_be_undone_and_stays_to_sync(self):
+        before = self.read("group")
+        _, first, second, third = self.all_of("group", "div")
+        self.save(self.kids("group", "div", [{"at": first}, {"at": third}]))
+        older = self.changes()[-1]
+        _, first, third = self.all_of("group", "div")
+        self.save(self.kids("group", "div", [{"at": third}]))
+        with self.assertRaises(self.edit.Conflict):
+            self.edit.undo(self.cfg(), older["id"])
+        md = (self.deck / "review" / "changes.md").read_text(encoding="utf-8")
+        self.assertNotIn("## 别的改动", md)
+        self.assertIn(f"（待同步：en，编号 {older['id']}", md)
+        self.edit.undo(self.cfg(), self.changes()[-1]["id"])
+        self.edit.undo(self.cfg(), older["id"])
+        self.assertEqual(self.read("group"), before)
+
+    def test_one_save_that_removes_a_card_retypes_fills_and_moves_undoes_newest_first_back_to_the_start(self):
+        before = self.read("group")
+        _, first, second, third = self.all_of("group", "div")
+        paragraphs = self.all_of("group", "p")
+        out = self.save(self.kids("group", "div", [{"at": second}, {"at": third}]),
+                        {"page": "group", "lang": ZH, "at": paragraphs[1], "html": "改过的第二张卡片的字"},
+                        {"page": "group", "lang": ZH, "at": third, "box": {"background": "#ffffff"}},
+                        {"page": "group", "lang": ZH, "at": second, "box": {"left": "500px"}})
+        self.assertEqual(out["failed"], [])
+        zh = self.read("group").split('lang="en"')[0]
+        self.assertNotIn("标了组的容器", zh)
+        self.assertIn("left:500px", zh)
+        self.assertIn("<p>改过的第二张卡片的字</p>", zh)
+        self.assertIn("height:360px;background:#ffffff", zh)
+        self.assertEqual([c["what"] for c in self.changes()], ["改填充", "挪位置", "改字", "删一样"])
+        for c in reversed(self.changes()):
+            self.edit.undo(self.cfg(), c["id"])
+        self.assertEqual(self.read("group"), before)
+
+    def test_reordering_and_retyping_an_item_in_one_save_undoes_newest_first_back_to_the_start(self):
+        before = self.read("text")
+        first, second = self.items()
+        self.save({"page": "text", "lang": ZH, "at": first["at"], "html": "第一条改了"}, self.kids("text", "ul", [second, first]))
+        for c in reversed(self.changes()):
+            self.edit.undo(self.cfg(), c["id"])
         self.assertEqual(self.read("text"), before)
 
     def test_a_review_mark_still_points_at_its_sentence_after_items_are_added_and_removed_around_it(self):
