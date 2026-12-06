@@ -598,12 +598,16 @@
     };
   }
   function lasso(e) {
-    var sx = e.clientX, sy = e.clientY, keep = e.shiftKey ? sels.slice() : [], page = D.current().el;
+    var sx = e.clientX, sy = e.clientY, keep = e.shiftKey ? sels.slice() : [], page = D.current().el, dropped = false;
     stopTyping();
+    var before = sels.slice();
+    function stop() { lassoEl.style.cssText = ''; cancelDrag = null; }
+    cancelDrag = function () { dropped = true; stop(); select(before); };
     var blocks = [].filter.call(page.querySelectorAll('[data-e]'), function (n) { return !n.closest('[data-gone]') && level(n); });
     var whole = blocks.map(function (n) { return [n, seen(n)]; }), lines = units().filter(function (u) { return blocks.indexOf(u) < 0 && !u.closest('td,th'); }).map(function (u) { return [u, ink(u)]; });
     return {
       move: function (ev) {
+        if (dropped) return;
         var r = { left: Math.min(sx, ev.clientX), top: Math.min(sy, ev.clientY), right: Math.max(sx, ev.clientX), bottom: Math.max(sy, ev.clientY) };
         lassoEl.style.cssText = 'display:block;left:' + r.left + 'px;top:' + r.top + 'px;width:' + (r.right - r.left) + 'px;height:' + (r.bottom - r.top) + 'px';
         function within(p) { var q = p[1]; return (q.width || q.height) && q.left >= r.left - 1 && q.top >= r.top - 1 && q.right <= r.right + 1 && q.bottom <= r.bottom + 1; }
@@ -611,7 +615,7 @@
         var more = lines.filter(function (p) { return within(p) && !got.some(function (b) { return b.contains(p[0]); }); }).map(function (p) { return p[0]; });
         select(keep.concat(got.concat(more).filter(function (n) { return keep.indexOf(n) < 0; })));
       },
-      end: function () { lassoEl.style.cssText = ''; }
+      end: stop
     };
   }
   function follow(e, begin, onTap) {
