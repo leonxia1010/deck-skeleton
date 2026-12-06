@@ -478,13 +478,18 @@
     moveAll(function (g) {
       var rs = sels.map(function (n, j) { return { to: g.each[j], r: toSlide(seen(n)) }; }), done = [];
       var lo = Math.min.apply(null, rs.map(function (p) { return p.r[key]; })), hi = Math.max.apply(null, rs.map(function (p) { return p.r[key] + p.r[len]; }));
-      function shove(p, d) { if (done.indexOf(p.to) >= 0) return; done.push(p.to); var to = onSlide(p.to); to[key] += d; reshape(p.to, to); }
+      function shove(p, d) { if (done.indexOf(p.to) >= 0) return; done.push(p.to); var to = onSlide(p.to); to[key] += d; reshape(p.to, to); trim(p.to); }
       if (spread) {
         rs.sort(function (p, q) { return p.r[key] - q.r[key]; });
         var gap = (hi - lo - rs.reduce(function (sum, p) { return sum + p.r[len]; }, 0)) / (rs.length - 1), at = lo;
         rs.forEach(function (p) { shove(p, at - p.r[key]); at += p.r[len] + gap; });
       } else rs.forEach(function (p) { shove(p, /^(l|t)$/.test(a) ? lo - p.r[key] : /^(r|b)$/.test(a) ? hi - p.r[key] - p.r[len] : (lo + hi - p.r[len]) / 2 - p.r[key]); });
     });
+  }
+  function trim(x) {
+    if (!isLine(x)) return;
+    var box = outer(x), lim = box ? onSlide(box) : null, right = lim ? lim.x + lim.w : D.snapLines.x()[2], r = onSlide(x), t = toSlide(ink(x));
+    if (r.x + r.w > right + 0.5) nudge(x, 'width', Math.max(Math.ceil(t.x + t.w) + 1, right) - r.x - r.w);
   }
   function warn(node) {
     var a = onSlide(node), page = D.current().el, slack = Math.max(1, parseFloat(getComputedStyle(node).fontSize) / 2);
