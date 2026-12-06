@@ -3,7 +3,7 @@
   var D = window.DECK, stage = document.getElementById('stage');
   if (window.name === 'deck-pv:' + D.id) return;
   var Q = new URLSearchParams(location.search), PT_PER_PX = 0.5;
-  var view = 'show', cameFromEdit = false, sels = [], picked = [], anchor = null, tab = 0, lastList = null, tipTimer, state = { unsaved: 0, failed: 0, pages: {} };
+  var view = 'show', cameFromEdit = false, sels = [], picked = [], pickedOn = null, anchor = null, tab = 0, lastList = null, tipTimer, state = { unsaved: 0, failed: 0, pages: {} };
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function full() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
@@ -1124,6 +1124,7 @@
     sels.forEach(function (n) { n.classList.remove('sh-sel'); if (!n.getAttribute('class')) n.removeAttribute('class'); });
     sels = [].concat(x || []).filter(Boolean);
     picked = refs();
+    pickedOn = D.current().name;
     sels.forEach(function (n) { n.classList.add('sh-sel'); });
     if (sels.length && !ed()) getSelection().removeAllRanges();
     refresh();
@@ -1352,7 +1353,8 @@
   document.addEventListener('deck:show', function () {
     if (view !== 'edit') return;
     if (D.list() !== lastList) buildThumbs(); else markCur();
-    if (sels.some(function (n) { return !D.current().el.contains(n); })) reselect();
+    if (pickedOn !== D.current().name) select(null);
+    else if (sels.some(function (n) { return !D.current().el.contains(n); })) reselect();
     refresh();
   });
   document.addEventListener('deck:swap', function (e) {
