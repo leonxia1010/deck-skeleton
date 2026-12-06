@@ -57,6 +57,11 @@ def index_mtime():
     return str((ROOT / "index.html").stat().st_mtime_ns)
 
 
+def review_rev():
+    f = REVIEW / "comments.json"
+    return hashlib.sha1(f.read_bytes()).hexdigest()[:12] if f.exists() else ""
+
+
 def stat_of(paths):
     out = {}
     for p in paths:
@@ -162,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
                 return json.loads(f.read_text(encoding="utf-8")) if f.exists() else empty
 
             state = read("comments.json", {})
-            self.json(200, {"state": state, "done": read("done.json", []), "replies": read("replies.json", {}), "where": edit.resolve_marks(cfg_now(), state)})
+            self.json(200, {"state": state, "rev": review_rev(), "done": read("done.json", []), "replies": read("replies.json", {}), "where": edit.resolve_marks(cfg_now(), state)})
         elif path == "/api/mtime":
             with BUILD:
                 m = index_mtime()
@@ -170,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
                     STATE["builds"][m] = None
                     STATE["seen"] = sources()
                 body = {"mtime": m, "tokens": STATE["builds"][m], "error": STATE["error"],
-                        "fonts": hashlib.sha1(STATE["fonts"].encode()).hexdigest()[:12]}
+                        "fonts": hashlib.sha1(STATE["fonts"].encode()).hexdigest()[:12], "review": review_rev()}
             self.json(200, body)
         elif path == "/api/fonts":
             self.reply(200, STATE["fonts"].encode(), "text/css; charset=utf-8")
@@ -282,11 +287,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/master":
             self.put_master(data.get("name"), data.get("box"))
             return
-        REVIEW.mkdir(exist_ok=True)
-        keep_old_comments(data["state"])
-        (REVIEW / "comments.json").write_text(json.dumps(data["state"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        (REVIEW / "review.md").write_text(data["md"], encoding="utf-8")
-        self.reply(200, b"ok", "text/plain")
+        with WRITE:
+            if "rev" in data and data["rev"] != review_rev():
+                self.json(409, {"error": "批注在别的标签里改过了"})
+                return
+            REVIEW.mkdir(exist_ok=True)
+            keep_old_comments(data["state"])
+            (REVIEW / "comments.json").write_text(json.dumps(data["state"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            (REVIEW / "review.md").write_text(data["md"], encoding="utf-8")
+            self.json(200, {"rev": review_rev()})
 
     def save_and_build(self, cfg):
         """写回 deck.json，重拼，回新成品的修改时间（页面拿它判断这次重拼是不是自己触发的）。"""

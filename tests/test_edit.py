@@ -706,6 +706,32 @@ class Served(DeckCase):
         self.assertEqual(out["where"], {"mabc": at["e"]})
         self.assertEqual(json.loads((self.deck / "review" / "replies.json").read_text(encoding="utf-8")), replies)
 
+    def test_a_tab_holding_old_comments_cannot_overwrite_newer_ones(self):
+        def put(state, rev):
+            req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/review", data=json.dumps({"state": state, "md": "", "rev": rev}).encode(),
+                                         headers={"Content-Type": "application/json"}, method="PUT")
+            try:
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    return r.status, json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read())
+
+        def state(*ids):
+            return {"v": 2, "deck": "", "choices": {}, "all": [{"id": i, "kind": "deck", "msgs": []} for i in ids], "pages": {}}
+
+        opened = self.call("/api/review")[1]["rev"]
+        self.assertEqual(self.call("/api/mtime")[1]["review"], opened)
+        code, out = put(state("a"), opened)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.call("/api/mtime")[1]["review"], out["rev"])
+        self.assertNotEqual(out["rev"], opened)
+        code, _ = put(state("b"), opened)
+        self.assertEqual(code, 409)
+        self.assertEqual(self.call("/api/review")[1]["state"], state("a"))
+        code, _ = put(state("a", "b"), out["rev"])
+        self.assertEqual(code, 200)
+        self.assertEqual(self.call("/api/review")[1]["state"], state("a", "b"))
+
     def test_the_old_comments_file_is_kept_when_the_page_rewrites_it(self):
         def put(state):
             req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/review", data=json.dumps({"state": state, "md": ""}).encode(),
