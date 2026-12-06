@@ -205,7 +205,7 @@ body.sh #rv .sh-arch{background:#f3f6fb}
 body.sh #rv .sh-arch.on{border-color:var(--sh-accent)}
 #rv .sh-arch .rv-quote{font-weight:600}
 body.sh-dragging,body.sh-dragging *{user-select:none !important;cursor:move !important}
-body.sh-movable #stage{cursor:move}
+body.sh-movable #stage,body.sh-movable #stage .slide.on *{cursor:move}
 body.sh-oversel .slide.on,body.sh-oversel .slide.on *{cursor:move !important}
 #sh-marks i{position:fixed;z-index:17;pointer-events:none;border:1px solid #8a8a8a}
 #sh-lasso{display:none;position:fixed;z-index:18;pointer-events:none;border:1px dashed #2457d6;background:rgba(36,87,214,.08)}

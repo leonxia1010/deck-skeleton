@@ -1199,7 +1199,7 @@
     if (e.buttons || view !== 'edit') return;
     var inside = stage.contains(e.target) && !ed() && !has('m-mode') && !has('rv-pick'), over = inside && sels.length > 1 && !!inSel(e), t = inside && !over && target(e);
     document.body.classList.toggle('sh-oversel', over);
-    document.body.classList.toggle('sh-movable', !!(t && t.move.length && !t.u));
+    document.body.classList.toggle('sh-movable', !!(t && t.move.length && t.tap !== 'type'));
   });
   stage.addEventListener('dragstart', function (e) { if (view === 'edit') e.preventDefault(); });
   stage.addEventListener('dblclick', function (e) {
