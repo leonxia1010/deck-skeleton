@@ -39,7 +39,7 @@ class Check(unittest.TestCase):
         self.assertIn("版面查完：1 处要看", out)
 
     def test_a_block_left_to_flow_in_the_body_is_named(self):
-        self.swap("table", '<table style="position:absolute;left:0;top:0;width:1770px">', "<table>")
+        self.swap("table", '<table style="position:absolute;left:0;top:0;width:100%">', "<table>")
         self.assertIn("注意，table（zh-Hans）：<table>「写法网页上的样子转成 PPT 以…」 没写位置", self.said())
 
     def test_a_block_below_the_body_and_one_too_small_for_its_words_are_named(self):
@@ -50,7 +50,7 @@ class Check(unittest.TestCase):
         self.assertIn("<div.card>「第二步 胶囊和里面的字 只含文字…」 超出内容区下沿 159 像素", out)
 
     def test_words_over_a_picture_are_not_reported(self):
-        self.swap("text", '    <ul style="position:absolute;left:0;top:240px;width:1770px">', '    <img src="assets/mark.svg" alt="" style="position:absolute;left:0;top:0;width:400px;height:400px">\n    <ul style="position:absolute;left:0;top:240px;width:1770px">')
+        self.swap("text", '    <ul style="position:absolute;left:0;top:240px;width:100%">', '    <img src="assets/mark.svg" alt="" style="position:absolute;left:0;top:0;width:400px;height:400px">\n    <ul style="position:absolute;left:0;top:240px;width:100%">')
         self.assertNotIn("text（zh-Hans）", self.said())
 
 
