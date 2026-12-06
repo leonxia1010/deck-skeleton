@@ -452,12 +452,12 @@
     var owner = ownerOf(n);
     if (!owner) return t('这一样直接放在页面上，不在内容区里，在页面上删不了。写一条批注让 AI 删', 'This sits directly on the slide, outside the content area, and can’t be removed here. Leave a comment for the AI');
     if (n.tagName === 'TR') return kidWhy(n, true);
-    if (!live(owner).some(function (x) { return x !== n; })) return t('这是这里剩下的最后一样，删不了。要删整个框，选中整个框再删', 'This is the last thing left here. To remove the whole box, select the box and delete it');
+    if (!owner.matches('.slide > .body') && !live(owner).some(function (x) { return x !== n; })) return t('这是这里剩下的最后一样，删不了。要删整个框，选中整个框再删', 'This is the last thing left here. To remove the whole box, select the box and delete it');
     return '';
   }
   function cut(nodes) {
     if (cur) commit();
-    var first = past.length, why = [], gone = 0;
+    var first = past.length, later = future, why = [], gone = 0;
     nodes.forEach(function (n) {
       if (n.closest('[data-gone]') || !n.isConnected) return;
       var x = climb(n), w = cutWhy(x);
@@ -467,6 +467,14 @@
       step.tied = past.indexOf(step) > first;
       gone++;
     });
+    if (why.length && gone) {
+      past.splice(first).reverse().forEach(function (x) {
+        put(pend[x.key], x.before);
+        (x.more || []).forEach(function (m) { put(pend[m.key], m.before); });
+      });
+      future = later;
+      gone = 0;
+    }
     return { gone: gone, why: why };
   }
   function moveKid(n, by) {

@@ -107,6 +107,16 @@ class Arrange(base.DeckCase):
         self.assertEqual(after.split('lang="en"')[0].count("class=\"card\""), 1)
         self.assertEqual(self.changes()[-1]["what"], "删 2 样")
 
+    def test_the_content_area_can_be_emptied_and_undo_puts_everything_back(self):
+        before = self.read("group")
+        self.assertEqual(self.save(self.kids("group", "div", []))["failed"], [])
+        after = self.read("group")
+        self.assertIn("  <div class=\"body\">\n  </div>", after.split('lang="en"')[0])
+        self.assertEqual(after.split('lang="en"')[1], before.split('lang="en"')[1])
+        self.assertEqual(self.changes()[-1]["what"], "删 3 样")
+        self.edit.undo(self.cfg(), self.changes()[-1]["id"])
+        self.assertEqual(self.read("group"), before)
+
     def test_a_picture_in_its_own_frame_is_named_as_a_picture(self):
         self.swap("text", LIST, LIST + '    <div style="position:absolute;left:0;top:400px;width:200px"><img src="assets/mark.svg" alt=""></div>\n')
         before = self.read("text")

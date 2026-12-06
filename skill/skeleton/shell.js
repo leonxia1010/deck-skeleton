@@ -1225,13 +1225,12 @@
       else return true;
       return false;
     });
-    if (!go.length) { say(no[0]); return; }
+    var none = sels.length > 1 ? '这 ' + sels.length + ' 样都没删：' : '';
+    if (no.length) { say(none + no[0]); return; }
     var mark = D.ed.depth(), picks = refs(), r = D.ed.kids.cut(go);
-    no = no.concat(r.why);
+    if (r.why.length) { say(none + r.why[0]); return; }
     select(null);
-    if (r.gone) D.ed.tag(mark, picks);
-    if (r.gone) say('删掉了 ' + r.gone + ' 样' + (no.length ? '；' + no[0] : '') + '，⌘Z 能撤销');
-    else if (no.length) say(no[0]);
+    if (r.gone) { D.ed.tag(mark, picks); say('删掉了 ' + r.gone + ' 样，⌘Z 能撤销'); }
   }
 
   var PASS = { v: '换给谁看', l: '换语言', c: '新建批注', n: '讲稿栏', g: '出血线', o: '总览' };
