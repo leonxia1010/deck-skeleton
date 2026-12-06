@@ -257,8 +257,12 @@
         mine = mine.children[k];
         if (twin && twin.tagName !== mine.tagName) twin = null;
       });
-      return twin && twin.hasAttribute('data-e') && classes(twin) === classes(node) && overlaps(spot(twin), spot(node)) ? twin : null;
+      return twin && twin.hasAttribute('data-e') && classes(twin) === classes(node) && overlaps(spot(placed(twin)), spot(placed(node))) ? twin : null;
     }).filter(Boolean);
+  }
+  function placed(n) {
+    while (!n.classList.contains('slide') && getComputedStyle(n).position !== 'absolute') n = n.parentElement;
+    return n;
   }
   function spot(n) {
     var sec = n.closest('.slide'), shown = getComputedStyle(sec).display !== 'none', had = sec.getAttribute('style');

@@ -98,12 +98,13 @@
     return node && D.current().el.contains(node) && node.hasAttribute('data-e') && node.tagName !== 'IMG' && !node.closest('svg,[data-chart]') && !(node.tagName !== 'TABLE' && node.closest('table')) ? node : null;
   }
   function fillWith(node, v) {
-    var changed = 0;
-    [node].concat(D.ed.twins(node)).forEach(function (n) {
+    var changed = 0, twins = D.ed.twins(node);
+    [node].concat(twins).forEach(function (n) {
       var before = D.ed.box(n);
       n.style.background = v;
       if (D.ed.box(n) !== before) D.ed.set('box', n, D.ed.box(n), before, { tied: changed++ > 0 });
     });
+    if (changed && twins.length < D.langs.length - 1) say('另一种语言那页对不上这一个，只换了这一页，记进了「待同步」');
   }
   function pickFill(btn) {
     var node = fillable();
