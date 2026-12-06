@@ -2,6 +2,7 @@
 #rv{position:fixed;right:0;top:0;bottom:0;width:340px;display:none;flex-direction:column;gap:10px;padding:14px 16px 18px;overflow:auto;box-sizing:border-box;
   background:#1c1c1e;color:#f2f2f2;font:13px/1.5 -apple-system,"PingFang SC",sans-serif;z-index:35;box-shadow:-8px 0 24px rgba(0,0,0,.25)}
 #rv.open{display:flex}
+#rv>*{flex-shrink:0}
 body.bare #rv,body.bare #rv-badge{display:none}
 body.rv-open #bar,body.rv-open #kbp,body.rv-open #toast,body.rv-open #rv-badge{left:calc((100% - 340px)/2)}
 body.rv-open #bar{max-width:calc(100vw - 356px)}
