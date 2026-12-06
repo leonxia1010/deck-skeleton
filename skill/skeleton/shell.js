@@ -424,7 +424,7 @@
     got.forEach(function (g) { g.list.forEach(function (s) { if (!all.some(function (a) { return a[0] === s[0]; })) all.push(s); }); });
     var each = got.map(function (g) { return g.list[g.list.length - 1][0]; });
     each.forEach(function (x) { if (targets.indexOf(x) < 0) targets.push(x); });
-    return { all: all, each: each, shown: got.map(function (g) { return g.show; }), targets: targets.filter(function (x) { return !targets.some(function (y) { return y !== x && y.contains(x); }); }) };
+    return { all: all, each: each, lists: got.map(function (g) { return g.list.map(function (s) { return s[0]; }); }), shown: got.map(function (g) { return g.show; }), targets: targets.filter(function (x) { return !targets.some(function (y) { return y !== x && y.contains(x); }); }) };
   }
   function settle(list, joinLast, targets) {
     var last = list[list.length - 1], first = true, moved = [];
@@ -464,8 +464,12 @@
   function moveAll(change) {
     var mark = D.ed.depth(), picks = refs(), g = gather(sels.map(function (n) { return { node: n, alone: true }; }));
     if (!g) return;
+    var was = g.each.map(onSlide);
     change(g);
-    settle(g.all, false, g.targets);
+    var moved = g.each.filter(function (x, j) { var a = was[j], b = onSlide(x); return Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.w - b.w) + Math.abs(a.h - b.h) >= 0.5; });
+    var held = [].concat.apply([], g.lists.filter(function (list) { return list.some(function (n) { return moved.indexOf(n) >= 0; }); }));
+    restore(g.all.filter(function (t) { return held.indexOf(t[0]) < 0; }));
+    settle(g.all.filter(function (t) { return held.indexOf(t[0]) >= 0; }), false, g.targets);
     D.ed.tag(mark, picks);
     placeBox();
   }
@@ -478,7 +482,7 @@
     moveAll(function (g) {
       var rs = sels.map(function (n, j) { return { to: g.each[j], r: toSlide(seen(n)) }; }), done = [];
       var lo = Math.min.apply(null, rs.map(function (p) { return p.r[key]; })), hi = Math.max.apply(null, rs.map(function (p) { return p.r[key] + p.r[len]; }));
-      function shove(p, d) { if (done.indexOf(p.to) >= 0) return; done.push(p.to); var to = onSlide(p.to); to[key] += d; reshape(p.to, to); fit(p.to); }
+      function shove(p, d) { if (done.indexOf(p.to) >= 0 || Math.abs(d) < 0.5) return; done.push(p.to); var to = onSlide(p.to); to[key] += d; reshape(p.to, to); fit(p.to); }
       if (spread) {
         rs.sort(function (p, q) { return p.r[key] - q.r[key]; });
         var gap = (hi - lo - rs.reduce(function (sum, p) { return sum + p.r[len]; }, 0)) / (rs.length - 1), at = lo;
