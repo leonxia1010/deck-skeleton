@@ -465,11 +465,12 @@ def _write_plans(cfg, page, path, src, plans, by, changes):
 
 
 SIZE = (r"-?\d+(\.\d+)?(px|%)", "位置和大小要写成像素或百分比")
+THEMED = re.compile(r"var\(--(?P<theme>[\w-]+)\)")
 RGB = re.compile(r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(0|1|0?\.\d+)\s*)?\)")
 BOX_RULES = {
     "left": SIZE, "top": SIZE, "width": SIZE, "height": SIZE,
     "position": (r"absolute", "定位只能写 absolute"),
-    "background": (r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent|" + RGB.pattern, "填充只能是一个颜色：# 开头的色值、rgb()、rgba() 或 transparent"),
+    "background": (THEMED.pattern + r"|#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent|" + RGB.pattern, "填充只能是一个颜色：主题色、# 开头的色值、rgb()、rgba() 或 transparent"),
 }
 BOX_NAMES = {"left": "横", "top": "竖", "width": "宽", "height": "高", "background": "填充"}
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
@@ -517,7 +518,7 @@ def with_box(open_tag, box):
 def box_label(old_tag, new_tag):
     def px(tag, prop):
         m = declared(attribute_value(tag, "style"), prop)
-        return m.group(1).strip().removesuffix("px").replace("transparent", "无") if m else ""
+        return THEMED.sub(r"\g<theme>", m.group(1).strip().removesuffix("px").replace("transparent", "无")) if m else ""
 
     return "，".join(f"{BOX_NAMES[p]} {px(old_tag, p) + '→' if px(old_tag, p) else ''}{px(new_tag, p) or '不写'}" for p in BOX_NAMES if px(old_tag, p) != px(new_tag, p))
 
@@ -525,6 +526,9 @@ def box_label(old_tag, new_tag):
 def box_value(prop, value):
     if prop not in BOX_RULES or value is not None and not re.fullmatch(BOX_RULES[prop][0], str(value)):
         raise Conflict(BOX_RULES.get(prop, SIZE)[1])
+    named = value and THEMED.fullmatch(value)
+    if named and named["theme"] not in build.theme_colors():
+        raise Conflict(BOX_RULES[prop][1])
     m = value and RGB.fullmatch(value)
     if not m:
         return value
