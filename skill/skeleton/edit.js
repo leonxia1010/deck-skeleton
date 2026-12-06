@@ -292,7 +292,8 @@
   function wholeEdit(r, node) {
     if (r.kind === 'kids') {
       var root = node.closest('.slide'), where = function (e) { return at(root.querySelector('[data-e="' + e + '"]')); };
-      return { page: r.page, lang: r.lang, at: at(node), kids: JSON.parse(r.html).map(function (i) { return !i.add ? { at: where(i.e) } : i.cells ? { like: where(i.like), cells: i.cells } : { like: where(i.like), html: i.html }; }) };
+      return { page: r.page, lang: r.lang, at: at(node), kids: JSON.parse(r.html).map(function (i) { return !i.add ? { at: where(i.e) } : i.cells ? { like: where(i.like), cells: i.cells } : { like: where(i.like), html: i.html }; }),
+        synced: twins(nodeOf(r)).filter(function (n) { var x = pend[r.page + '|' + langOf(n) + '|kids|' + n.getAttribute('data-e')]; return x && kept(x) === kept(r); }).map(langOf) };
     }
     if (r.kind === 'image') return { page: r.page, lang: r.lang, at: at(node), image: { name: r.files[r.html] || 'image.png', data: r.html } };
     var was = JSON.parse(r.base), now = JSON.parse(r.html), box = {};
@@ -312,6 +313,10 @@
       else if (WRAPPER.test(c.tagName)) [].forEach.call(c.children, function (x) { if (own(x)) out.push(x); });
     });
     return out;
+  }
+  function kept(r) {
+    var base = JSON.parse(r.base).map(function (i) { return i.e; });
+    return JSON.stringify(JSON.parse(r.html).map(function (i) { return i.add ? i.add : base.indexOf(i.e); }));
   }
   function itemOf(n) { return n.hasAttribute('data-add') ? { add: n.getAttribute('data-add') } : { e: +n.getAttribute('data-e') }; }
   function indexIn(items, n) {
@@ -431,9 +436,21 @@
     return ownerOf(n).querySelector('[data-add="' + id + '"]');
   }
   function dropKid(n) {
-    var more = [];
+    var more = [], ys = alike(n);
     Object.keys(pend).forEach(function (k) { var x = pend[k]; if (x.kind === 'text' && x.html !== x.base && !x.clash && n.contains(nodeOf(x))) more.push({ key: k, before: x.html, after: x.base }); });
-    return !!rearrange(ownerOf(n), function (items) { items.splice(indexIn(items, n), 1); }, more);
+    if (!rearrange(ownerOf(n), function (items) { items.splice(indexIn(items, n), 1); }, more)) return null;
+    return mirror(ys) ? '' : alone();
+  }
+  function alone() { return t('另一种语言那页对不上，那边没删，记进了「待同步」', 'The other language’s slide doesn’t match, so it was left as is and marked to sync'); }
+  function alike(x) { return x.hasAttribute('data-e') ? twins(x) : null; }
+  function mirror(ys) {
+    if (!ys) return true;
+    return ys.filter(function (y) {
+      if (climb(y) !== y || cutWhy(y)) return false;
+      var step = rearrange(ownerOf(y), function (items) { items.splice(indexIn(items, y), 1); }, inside(y));
+      if (step) step.tied = true;
+      return !!step;
+    }).length === D.langs.length - 1;
   }
   function live(owner) { return kidsIn(owner).filter(function (x) { return !x.hasAttribute('data-gone'); }); }
   function climb(n) {
@@ -457,14 +474,15 @@
   }
   function cut(nodes) {
     if (cur) commit();
-    var first = past.length, later = future, why = [], gone = 0;
+    var first = past.length, later = future, why = [], gone = 0, short = false;
     nodes.forEach(function (n) {
       if (n.closest('[data-gone]') || !n.isConnected) return;
       var x = climb(n), w = cutWhy(x);
       if (w) { why.push(w); return; }
-      var step = rearrange(ownerOf(x), function (items) { items.splice(indexIn(items, x), 1); }, inside(x));
+      var ys = alike(x), step = rearrange(ownerOf(x), function (items) { items.splice(indexIn(items, x), 1); }, inside(x));
       if (!step) return;
       step.tied = past.indexOf(step) > first;
+      if (!mirror(ys)) short = true;
       gone++;
     });
     if (why.length && gone) {
@@ -475,7 +493,7 @@
       future = later;
       gone = 0;
     }
-    return { gone: gone, why: why };
+    return { gone: gone, why: why, alone: gone > 0 && short ? alone() : '' };
   }
   function moveKid(n, by) {
     var owner = ownerOf(n);
@@ -557,7 +575,8 @@
     else if (empty && /^T[DH]$/.test(s.el.tagName)) s.el.innerHTML = html = '';
     else if (empty && !kidWhy(kidFrom(s.el) === s.el ? s.el : null, true)) {
       s.el.innerHTML = s.orig;
-      if (dropKid(s.el)) D.toast(t('这一' + NOUN[s.el.tagName][0] + '删掉了，⌘Z 能撤销', 'Removed this ' + NOUN[s.el.tagName][1] + '. ⌘Z brings it back'), 3000);
+      var said = dropKid(s.el);
+      if (said !== null) D.toast(t('这一' + NOUN[s.el.tagName][0] + '删掉了，⌘Z 能撤销', 'Removed this ' + NOUN[s.el.tagName][1] + '. ⌘Z brings it back') + (said && t('。', '. ') + said), said ? 4000 : 3000);
       return;
     } else if (empty) {
       s.el.innerHTML = html = s.orig;

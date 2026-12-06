@@ -67,7 +67,8 @@
     var why = D.ed.kids.why(n, true);
     if (why) { tip(why); return; }
     if (sels.some(function (x) { return n.contains(x); })) select(null);
-    D.ed.kids.drop(n);
+    var said = D.ed.kids.drop(n);
+    if (said) say(said);
   }
   function kidCommands(tags, add, remove) {
     function held() { return !!heldKid(tags); }
@@ -1232,7 +1233,7 @@
     var mark = D.ed.depth(), picks = refs(), r = D.ed.kids.cut(go);
     if (r.why.length) { say(none + r.why[0]); return; }
     select(null);
-    if (r.gone) { D.ed.tag(mark, picks); say('删掉了 ' + r.gone + ' 样，⌘Z 能撤销'); }
+    if (r.gone) { D.ed.tag(mark, picks); say('删掉了 ' + r.gone + ' 样，⌘Z 能撤销' + (r.alone ? '。' + r.alone : '')); }
   }
 
   var PASS = { v: '换给谁看', l: '换语言', c: '新建批注', n: '讲稿栏', g: '出血线', o: '总览' };

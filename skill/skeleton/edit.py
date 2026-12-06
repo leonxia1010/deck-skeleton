@@ -503,7 +503,7 @@ def _write_plans(cfg, page, path, src, plans, by, changes):
             old = src[p["pos"]: p["open_end"]] + _rendered(src, p["open_end"], p["close_start"], plans)[0] + src[p["close_start"]: p["end"]]
             was, now, spot = _spot(old, after, after.els[k])
             entry = _entry("kids", p["what"], page, path, p["lang"], was, now, after.at(k), by, None, cfg)
-            entry.update(label=p["label"], place="里", spot=spot)
+            entry.update(label=p["label"], place="里", spot=spot, sync=[l for l in entry["sync"] if l not in p.get("synced", ())])
             changes.append(entry)
             entries[id(p)] = entry
         else:
@@ -772,6 +772,7 @@ def save_many(cfg, edits, by=""):
             saved.append(i)
             if plan:
                 plan["i"] = i
+                plan["synced"] = e["synced"] if isinstance(e.get("synced"), list) else ()
                 plans.append(plan)
         out, entries = _write_plans(cfg, page, path, src, plans, by, changes)
         for plan, entry in zip(plans, entries):
