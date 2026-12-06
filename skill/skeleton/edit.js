@@ -257,8 +257,19 @@
         mine = mine.children[k];
         if (twin && twin.tagName !== mine.tagName) twin = null;
       });
-      return twin && twin.hasAttribute('data-e') && classes(twin) === classes(node) ? twin : null;
+      return twin && twin.hasAttribute('data-e') && classes(twin) === classes(node) && overlaps(spot(twin), spot(node)) ? twin : null;
     }).filter(Boolean);
+  }
+  function spot(n) {
+    var sec = n.closest('.slide'), shown = getComputedStyle(sec).display !== 'none', had = sec.getAttribute('style');
+    if (!shown) { sec.style.display = 'block'; sec.style.visibility = 'hidden'; }
+    var o = sec.getBoundingClientRect(), a = n.getBoundingClientRect(), k = o.width / sec.offsetWidth;
+    if (!shown) { if (had === null) sec.removeAttribute('style'); else sec.setAttribute('style', had); }
+    return { x: (a.left - o.left) / k, y: (a.top - o.top) / k, w: a.width / k, h: a.height / k };
+  }
+  function overlaps(a, b) {
+    function holds(r, x, y) { return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }
+    return holds(a, b.x + b.w / 2, b.y + b.h / 2) && holds(b, a.x + a.w / 2, a.y + a.h / 2);
   }
   function showWhole(r, value) {
     var node = nodeOf(r);
@@ -285,7 +296,7 @@
     if (r.kind === 'image') return { page: r.page, lang: r.lang, at: at(node), image: { name: r.files[r.html] || 'image.png', data: r.html } };
     var was = JSON.parse(r.base), now = JSON.parse(r.html), box = {};
     BOX.forEach(function (p, k) { if (now[k] !== was[k]) box[p] = now[k] || null; });
-    return { page: r.page, lang: r.lang, at: at(node), box: box, synced: twins(node).filter(function (n) { return n.style.background === node.style.background; }).map(langOf) };
+    return { page: r.page, lang: r.lang, at: at(node), box: box, synced: twins(nodeOf(r)).filter(function (n) { return n.style.background === nodeOf(r).style.background; }).map(langOf) };
   }
   function own(n) { return n.hasAttribute('data-e') || n.hasAttribute('data-add'); }
   function ownerOf(node) {
