@@ -110,11 +110,23 @@ class Layout(base.DeckCase):
         self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": None}})
         self.assertEqual(self.read("group"), before)
 
+    def test_a_theme_colour_fill_lands_as_its_name_so_it_follows_the_theme(self):
+        before = self.read("group")
+        card = lambda: self.at("group", "第二步 胶囊和里面的字 只含文字的色块会合成一个带字的形状，不用另外标。", "div")
+        self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": "var(--accent)"}})
+        self.assertIn("height:360px;background:var(--accent)", self.read("group"))
+        self.assertEqual((self.changes()[-1]["what"], self.changes()[-1]["label"]), ("改填充", "填充 accent"))
+        refused = self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": "var(--nope)"}})
+        self.assertEqual(len(refused["failed"]), 1)
+        self.assertIn("height:360px;background:var(--accent)", self.read("group"))
+        self.save({"page": "group", "lang": ZH, "at": card(), "box": {"background": None}})
+        self.assertEqual(self.read("group"), before)
+
     def test_other_positioning_other_styles_and_fills_that_are_not_one_colour_are_refused(self):
         before = self.read("group")
         pill = self.at("group", "第一步", "span")
         bad = [{"position": "fixed"}, {"position": "relative"}, {"margin": "0"}, {"color": "red"}, {"background": "url(x)"}, {"background": "linear-gradient(red, blue)"},
-               {"background": "#fff;color:red"}, {"background": "rgb(300, 0, 0)"}, {"background": "red"}]
+               {"background": "#fff;color:red"}, {"background": "rgb(300, 0, 0)"}, {"background": "red"}, {"left": "var(--accent)"}]
         results = [self.save({"page": "group", "lang": ZH, "at": pill, "box": b}) for b in bad]
         self.assertEqual([len(r["failed"]) for r in results], [1] * len(bad))
         self.assertEqual([r["failed"][0]["error"] for r in results[:3]], ["定位只能写 absolute", "定位只能写 absolute", "位置和大小要写成像素或百分比"])

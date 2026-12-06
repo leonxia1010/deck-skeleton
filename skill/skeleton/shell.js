@@ -92,7 +92,7 @@
   function pickColour(btn) {
     under(btn, colours.map(function (name) { return [name, function () { D.ed.colour(name); }, D.colors[name]]; }).concat([['去掉颜色', function () { D.ed.uncolour(); }, '']]));
   }
-  var PLAIN = [['白', '#ffffff'], ['浅灰', '#f2f2f2']];
+  var FILLS = colours.map(function (name) { return [name, D.colors[name], 'var(--' + name + ')']; }).concat([['白', '#ffffff', '#ffffff'], ['浅灰', '#f2f2f2', '#f2f2f2'], ['无填充', '', 'transparent']]);
   function fillable() {
     var c = ed(), node = c && c.kind === 'text' ? c.el : sel;
     return node && D.current().el.contains(node) && node.hasAttribute('data-e') && node.tagName !== 'IMG' && !node.closest('svg,[data-chart]') && !(node.tagName !== 'TABLE' && node.closest('table')) ? node : null;
@@ -104,7 +104,7 @@
   }
   function pickFill(btn) {
     var node = fillable();
-    under(btn, colours.map(function (name) { return [name, function () { fillWith(node, D.colors[name]); }, D.colors[name]]; }).concat(PLAIN.map(function (c) { return [c[0], function () { fillWith(node, c[1]); }, c[1]]; }), [['无填充', function () { fillWith(node, 'transparent'); }, ''], ['更多颜色…', right('fm')]]));
+    under(btn, FILLS.map(function (f) { return [f[0], function () { fillWith(node, f[2]); }, f[1]]; }).concat([['更多颜色…', right('fm')]]));
   }
   var TABS = [
     ['开始', [
@@ -572,17 +572,14 @@
   }
   function fill(into, node) {
     var g = sec(into, '填充'), grid = el('div', 'sh-sw'), custom = el('input');
-    function swatch(name, v) {
+    FILLS.forEach(function (f) {
       var b = keep(el('button')), dot = el('i');
-      if (v) dot.style.background = v;
+      if (f[1]) dot.style.background = f[1];
       b.appendChild(dot);
-      b.appendChild(document.createTextNode(name));
-      b.onclick = function () { fillWith(node, v || 'transparent'); };
+      b.appendChild(document.createTextNode(f[0]));
+      b.onclick = function () { fillWith(node, f[2]); };
       grid.appendChild(b);
-    }
-    colours.forEach(function (name) { swatch(name, D.colors[name]); });
-    PLAIN.forEach(function (c) { swatch(c[0], c[1]); });
-    swatch('无填充', '');
+    });
     custom.type = 'color';
     custom.value = hex(getComputedStyle(node).backgroundColor);
     custom.onchange = function () { fillWith(node, custom.value); };
