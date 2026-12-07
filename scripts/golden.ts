@@ -28,6 +28,7 @@ const { values } = parseArgs({
     "build-only": { type: "boolean", default: false },
     "archive-only": { type: "boolean", default: false },
     "edit-only": { type: "boolean", default: false },
+    "pages-only": { type: "boolean", default: false },
   },
 });
 
@@ -36,7 +37,9 @@ const impl = (raw: string): Impl => {
   return raw;
 };
 
-if ([values["build-only"], values["archive-only"], values["edit-only"]].filter(Boolean).length > 1) throw new Error("--build-only、--archive-only、--edit-only 只能选一个");
+if ([values["build-only"], values["archive-only"], values["edit-only"], values["pages-only"]].filter(Boolean).length > 1) {
+  throw new Error("--build-only、--archive-only、--edit-only、--pages-only 只能选一个");
+}
 
 const say = (line: string) => console.error(`[${new Date().toTimeString().slice(0, 8)}] ${line}`);
 
@@ -436,6 +439,106 @@ async function editFlow(side: Side): Promise<void> {
   await s.stop();
 }
 
+type Listed = ReturnType<typeof pageList>;
+type Wanted = { name: string; hidden: boolean; for: string[] | null; from: { copy: string } | { blank: true } | null };
+
+function moved<T>(list: T[], from: number, to: number): T[] {
+  const [item] = list.splice(from, 1);
+  list.splice(to, 0, item!);
+  return list;
+}
+
+function changed(list: Wanted[], name: string, more: Partial<Wanted>): Wanted[] {
+  return list.map(w => (w.name === name ? { ...w, ...more } : w));
+}
+
+async function pagesFlow(side: Side): Promise<void> {
+  const deck = side.deck;
+  const cfg = builtConfig(deck.read("index.html"));
+  const langs: string[] = cfg.langs, lang = langs[0]!;
+  say(`${side.label} ${side.impl}：本地服务上只走页面操作`);
+  const s = await deck.serve();
+  const shas = new Map<string, string>();
+  const step = async (name: string, call: Promise<{ status: number; body: any }>) => {
+    const r = await call;
+    await settled(s);
+    await reply(side, name, Promise.resolve({ status: r.status, body: withoutShas(r.body, shas) }));
+    return r.body;
+  };
+  const save = (name: string, change: (list: Wanted[]) => Wanted[], more: { edits?: unknown[]; from?: Listed } = {}) => {
+    const now = more.from ?? pageList(deck);
+    const want = change(now.was.map(w => ({ ...w })));
+    return step(name, s.post("/api/save", { by: "金样", edits: more.edits ?? [], pages: { base: now.files, was: now.was, want } }));
+  };
+  const at = (name: string) => pageList(deck).was.findIndex(w => w.name === name);
+
+  const taken = new Set<string>((await step("01 用过的名字", s.get("/api/pages"))).taken);
+  const start = pageList(deck).was.map(w => w.name);
+  const [a, b, c] = [start[1]!, start[2]!, start[3]!];
+  await save("02 隐藏一页", l => changed(l, a, { hidden: true }));
+  await save("03 取消隐藏", l => changed(l, a, { hidden: false }));
+  await save("04 整页只给自己人", l => changed(l, b, { for: ["internal"] }));
+  await save("05 整页改回都给", l => changed(l, b, { for: null }));
+  await save("06 挪一页", l => moved(l, at(a), at(a) + 2));
+  await save("07 同一页再挪一次", l => moved(l, at(a), at(a) + 1));
+  await save("08 几页一起挪到最前", l => {
+    const front = [l[2]!, l[4]!];
+    return [...front, ...l.filter(w => !front.includes(w))];
+  });
+  const copied = freeName(`${a}-2`, taken), blank = freeName("page", taken);
+  const hit = await first(s, [a], lang, ["h2", "h1", "p", "li"], x => x.at.text.trim().length >= 2 && !x.inner.includes("<"));
+  await save("09 复制一页，新页上改字", l => {
+    l.splice(at(a) + 1, 0, { name: copied, hidden: false, for: null, from: { copy: a } });
+    return l;
+  }, { edits: hit ? [{ page: copied, lang, at: hit.at, html: hit.inner + "改" }] : [] });
+  await save("10 新建空白页", l => {
+    l.splice(1, 0, { name: blank, hidden: false, for: null, from: { blank: true } });
+    return l;
+  });
+  await save("11 删一页", l => l.filter(w => w.name !== c));
+  const kept: string = (await step("12 存档列表", s.get("/api/archives"))).timeline.find((x: any) => x.kept_at === "before-page-ops").id;
+  await step("13 存档里删掉的页", s.get(`/api/archive/pages?id=${kept}`));
+  await step("14 从存档退回删掉的页", s.post("/api/archive/restore", { id: kept, page: c, deleted: true }));
+  await step("15 再退回一次", s.post("/api/archive/restore", { id: kept, page: c, deleted: true }));
+  await step("16 存档编号不对", s.get("/api/archive/pages?id=0"));
+
+  await save("17 不让存：最后一页也删", () => []);
+  await save("18 不让存：全部隐藏", l => l.map(w => ({ ...w, hidden: true })));
+  await save("19 不让存：名字用过了", l => [...l.filter(w => w.name !== a), { name: a, hidden: false, for: null, from: { blank: true } }]);
+  await save("20 不让存：要复制的页不在", l => [...l, { name: freeName("gone", taken), hidden: false, for: null, from: { copy: "没有这一页" } }]);
+  const loaded = pageList(deck);
+  deck.write("pages/99-golden-extra.html", deck.read(`pages/${loaded.files[1]}`));
+  await save("21 载入后多了一页", l => moved(l, 1, 0), { from: loaded });
+  deck.remove("pages/99-golden-extra.html");
+  const again = pageList(deck), other = `pages/${again.files[2]}`, text = deck.read(other);
+  deck.write(other, "<!-- hidden -->\n" + text);
+  await save("22 载入后别处隐藏了", l => moved(l, 1, 0), { from: again });
+  deck.write(other, text);
+  deck.write("pages/98-golden-half.html", `<!-- hidden -->\n<section class="slide" lang="${lang}">\n</section>\n`);
+  await save("23 缺语言的页取消隐藏", l => changed(l, "golden-half", { hidden: false }));
+  deck.remove(deck.pageFile("golden-half"));
+  const locked = deck.path(`pages/${pageList(deck).files[1]}`);
+  sh(["chflags", "uchg", locked], deck.dir);
+  try {
+    await save("24 改文件名出错，全部退回", l => moved(l, 2, 0));
+  } finally {
+    sh(["chflags", "nouchg", locked], deck.dir);
+  }
+  const twin = `pages/97-${a}.html`;
+  deck.write(twin, deck.read(`pages/${pageList(deck).files[0]}`));
+  await save("25 两页同名", l => changed(l, a, { hidden: true }));
+  deck.remove(twin);
+
+  const all: any[] = (await step("26 改动列表", s.get("/api/changes"))).changes;
+  for (const [k, x] of all.filter(x => ["hide", "unhide", "delete", "reorder", "copy", "new", "page-for"].includes(x.kind)).reverse().entries()) {
+    await step(`27 撤销第${String(k + 1).padStart(2, "0")}条 ${x.kind}`, s.post("/api/undo", { id: x.id }));
+  }
+  await step("28 用过的名字（结束）", s.get("/api/pages"));
+  await step("29 改动列表（结束）", s.get("/api/changes"));
+  putHtml(side, "成品网页", "index.html（本地服务重拼的）", normalize(side, deck.read("index.html")));
+  await s.stop();
+}
+
 async function onePass(input: Input, side: Side, source: string | undefined): Promise<void> {
   const deck = side.deck;
   mkdirSync(join(deck.tmp, "t"), { recursive: true });
@@ -454,12 +557,13 @@ async function onePass(input: Input, side: Side, source: string | undefined): Pr
     run(side, "build", "--version", "internal");
   } else if (values["archive-only"]) await archiveFlow(side);
   else if (values["edit-only"]) await editFlow(side);
+  else if (values["pages-only"]) await pagesFlow(side);
   else await everythingElse(side);
   files(deck.dir, rel => rel === ".git" || rel === "skeleton").forEach(rel => putFile(side, deck.dir, rel, groupOf(rel)));
   archive(side);
   const cfg = deck.config();
   const output: string = cfg.output || `${input.name}.html`;
-  const shown = values["build-only"] ? [output, output.replace(/\.html$/, "") + "-presenter.html", "index.html"] : values["archive-only"] || values["edit-only"] ? [] : [output];
+  const shown = values["build-only"] ? [output, output.replace(/\.html$/, "") + "-presenter.html", "index.html"] : values["archive-only"] || values["edit-only"] || values["pages-only"] ? [] : [output];
   chrome ??= await Chrome.open(join(root, "chrome"));
   for (const file of shown) {
     say(`${side.label} ${side.impl}：截图 ${file}`);
