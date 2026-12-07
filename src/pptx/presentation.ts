@@ -1,7 +1,7 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { elements, find, findAll, insertBefore, is, iter, make, remove, sub, type Tag, walk } from "./oxml.ts";
+import { elements, find, findAll, insertBefore, is, iter, make, remove, sub, type Tag, walk, xmlCompatible } from "./oxml.ts";
 import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./package.ts";
 import { ValueError } from "./python.ts";
 
@@ -211,6 +211,128 @@ export class Presentation {
     this.pkg.relate(slide.part, REL.notesSlide, part);
     return notes;
   }
+}
+
+const COORDINATE = [-27273042329600n, 27273042316900n] as const;
+const POSITIVE_COORDINATE = [0n, 27273042316900n] as const;
+const SHAPE_STYLE = (line: number, fill: number, effect: number, font: string) =>
+  `<p:style><a:lnRef idx="${line}"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="${fill}"><a:schemeClr val="accent1"/></a:fillRef>` +
+  `<a:effectRef idx="${effect}"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="${font}"/></a:fontRef></p:style>`;
+
+type Box = readonly [x: number, y: number, cx: number, cy: number];
+
+function int(value: number | bigint): string {
+  return BigInt(value).toString();
+}
+
+function nextShapeId(tree: Element): number {
+  return Math.max(0, ...allIds(tree.ownerDocument!.documentElement!)) + 1;
+}
+
+function firstFreeId(tree: Element): number {
+  const used = new Set(allIds(tree.ownerDocument!.documentElement!));
+  let id = 1;
+  while (used.has(id)) id += 1;
+  return id;
+}
+
+function frame(shape: Element): Element | undefined {
+  if (is(shape, "p:graphicFrame")) return find(shape, "p:xfrm");
+  const properties = find(shape, "p:spPr") ?? find(shape, "p:grpSpPr");
+  return properties && find(properties, "a:xfrm");
+}
+
+function inRange(value: bigint, [low, high]: readonly [bigint, bigint]): string {
+  if (value < low || value > high) throw new ValueError(`value must be in range ${low} to ${high} inclusive, got ${value}`);
+  return value.toString();
+}
+
+function setPoint(transform: Element, tag: Tag, names: readonly [string, string], values: readonly [bigint, bigint], range: readonly [bigint, bigint]): void {
+  const point = find(transform, tag)!;
+  names.forEach((name, index) => point.setAttribute(name, inRange(values[index]!, range)));
+}
+
+function recalculateExtents(group: Element): void {
+  if (!is(group, "p:grpSp")) return;
+  const frames = elements(group).filter(isShape).flatMap(shape => frame(shape) ?? []);
+  const read = (transform: Element, tag: Tag, name: string) => BigInt(find(transform, tag)!.getAttribute(name)!);
+  const lefts = frames.map(transform => read(transform, "a:off", "x"));
+  const tops = frames.map(transform => read(transform, "a:off", "y"));
+  const rights = frames.map((transform, index) => lefts[index]! + read(transform, "a:ext", "cx"));
+  const bottoms = frames.map((transform, index) => tops[index]! + read(transform, "a:ext", "cy"));
+  const least = (values: bigint[]) => values.reduce((a, b) => (b < a ? b : a), values[0] ?? 0n);
+  const most = (values: bigint[]) => values.reduce((a, b) => (b > a ? b : a), values[0] ?? 0n);
+  const x = least(lefts);
+  const y = least(tops);
+  const transform = find(find(group, "p:grpSpPr")!, "a:xfrm")!;
+  for (const [tag, name, value] of [["a:chOff", "x", x], ["a:off", "x", x], ["a:chOff", "y", y], ["a:off", "y", y]] as const) setPoint(transform, tag, [name, name], [value, value], COORDINATE);
+  const cx = most(rights) - x;
+  const cy = most(bottoms) - y;
+  for (const [tag, name, value] of [["a:chExt", "cx", cx], ["a:ext", "cx", cx], ["a:chExt", "cy", cy], ["a:ext", "cy", cy]] as const) setPoint(transform, tag, [name, name], [value, value], POSITIVE_COORDINATE);
+  recalculateExtents(group.parentNode as Element);
+}
+
+function addShapeXml(tree: Element, xml: string): Element {
+  const shape = insertBefore(tree, fragment(tree.ownerDocument!, xml), ["p:extLst"]);
+  recalculateExtents(tree);
+  return shape;
+}
+
+export function addTextbox(tree: Element, [x, y, cx, cy]: Box): Element {
+  const id = nextShapeId(tree);
+  return addShapeXml(
+    tree,
+    `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name="TextBox ${id - 1}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${int(cx)}" cy="${int(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>` +
+      `<p:txBody><a:bodyPr wrap="none"><a:spAutoFit/></a:bodyPr><a:lstStyle/><a:p/></p:txBody></p:sp>`,
+  );
+}
+
+export function addRectangle(tree: Element, [x, y, cx, cy]: Box): Element {
+  const id = nextShapeId(tree);
+  return addShapeXml(
+    tree,
+    `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name="Rectangle ${id - 1}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
+      `<p:spPr><a:xfrm><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${int(cx)}" cy="${int(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
+      `${SHAPE_STYLE(1, 3, 2, "lt1")}<p:txBody><a:bodyPr rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/></a:p></p:txBody></p:sp>`,
+  );
+}
+
+export function addConnector(tree: Element, beginX: number, beginY: number, endX: number, endY: number): Element {
+  const id = nextShapeId(tree);
+  const flip = (beginX > endX ? ' flipH="1"' : "") + (beginY > endY ? ' flipV="1"' : "");
+  const [x, y] = [Math.min(beginX, endX), Math.min(beginY, endY)];
+  const [cx, cy] = [BigInt(endX) - BigInt(beginX), BigInt(endY) - BigInt(beginY)].map(value => (value < 0n ? -value : value));
+  return addShapeXml(
+    tree,
+    `<p:cxnSp ${DECLARE}><p:nvCxnSpPr><p:cNvPr id="${id}" name="Connector ${id - 1}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>` +
+      `<p:spPr><a:xfrm${flip}><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom></p:spPr>` +
+      `${SHAPE_STYLE(2, 0, 1, "tx1")}</p:cxnSp>`,
+  );
+}
+
+export function addGroupShape(tree: Element): Element {
+  const id = firstFreeId(tree);
+  return insertBefore(
+    tree,
+    fragment(
+      tree.ownerDocument!,
+      `<p:grpSp ${DECLARE}><p:nvGrpSpPr><p:cNvPr id="${id}" name="Group ${id - 1}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+        `<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:grpSp>`,
+    ),
+    ["p:extLst"],
+  );
+}
+
+export function setGroupFrame(group: Element, [x, y, cx, cy]: Box): void {
+  const transform = find(find(group, "p:grpSpPr")!, "a:xfrm")!;
+  setPoint(transform, "a:off", ["x", "y"], [BigInt(x), BigInt(y)], COORDINATE);
+  setPoint(transform, "a:chOff", ["x", "y"], [0n, 0n], COORDINATE);
+  for (const tag of ["a:ext", "a:chExt"] as const) setPoint(transform, tag, ["cx", "cy"], [BigInt(cx), BigInt(cy)], POSITIVE_COORDINATE);
+}
+
+export function setShapeName(shape: Element, name: string): void {
+  find(elements(shape)[0]!, "p:cNvPr")!.setAttribute("name", xmlCompatible(name));
 }
 
 export function setCoreProperty(root: Element, tag: Tag, value: string): Element {

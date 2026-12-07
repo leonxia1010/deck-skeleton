@@ -1,6 +1,6 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { NS } from "./package.ts";
-import { roundInt } from "./python.ts";
+import { roundInt, UnicodeEncodeError, ValueError } from "./python.ts";
 
 export const EMU_PER_PT = 12700;
 
@@ -8,10 +8,41 @@ export const FILL_TAGS = ["a:noFill", "a:solidFill", "a:gradFill", "a:blipFill",
 
 type Prefix = keyof typeof NS;
 export type Tag = `${Prefix}:${string}`;
-type Attrs = Readonly<Record<string, string | number>>;
+type Attrs = Readonly<Record<string, string | number | bigint>>;
+
+const NOT_XML_CHAR = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
+const SURROGATE = /^[\ud800-\udfff]$/;
 
 export function emu(points: number): number {
   return roundInt(points * EMU_PER_PT);
+}
+
+export function xmlCompatible(value: string): string {
+  const chars = [...value];
+  const start = chars.findIndex(char => SURROGATE.test(char));
+  if (start >= 0) {
+    let end = start + 1;
+    while (end < chars.length && SURROGATE.test(chars[end]!)) end += 1;
+    const what = end - start === 1 ? `character '\\u${chars[start]!.charCodeAt(0).toString(16)}' in position ${start}` : `characters in position ${start}-${end - 1}`;
+    throw new UnicodeEncodeError(`'utf-8' codec can't encode ${what}: surrogates not allowed`);
+  }
+  if (NOT_XML_CHAR.test(value)) throw new ValueError("All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters");
+  return value;
+}
+
+export function xmlValue(value: string | number | bigint): string {
+  if (typeof value === "string") return xmlCompatible(value);
+  return typeof value === "number" && Number.isInteger(value) ? BigInt(value).toString() : String(value);
+}
+
+export function setText(element: Element, value: string): void {
+  while (element.firstChild) element.removeChild(element.firstChild);
+  element.appendChild(element.ownerDocument!.createTextNode(xmlCompatible(value)));
+}
+
+export function clear(element: Element): void {
+  while (element.firstChild) element.removeChild(element.firstChild);
+  for (const attribute of [...Array.from(element.attributes)]) element.removeAttributeNode(attribute);
 }
 
 function namespace(tag: Tag): string {
@@ -28,7 +59,7 @@ export function is(node: Element, tag: Tag): boolean {
 
 export function make(doc: Document, tag: Tag, attrs: Attrs = {}): Element {
   const element = doc.createElementNS(namespace(tag), tag);
-  for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, String(value));
+  for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, xmlValue(value));
   return element;
 }
 

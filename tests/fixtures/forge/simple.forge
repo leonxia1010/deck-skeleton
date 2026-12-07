@@ -1,0 +1,51 @@
+{
+  "schema_version": "forge.v1",
+  "source_mime": "pptx",
+  "unit": "pt",
+  "width": 960,
+  "height": 540,
+  "margin": [0, 0, 0, 0],
+  "panels": [
+    {
+      "title": "Cover",
+      "bg_color": "#051C2C",
+      "blocks": [
+        {"tbox": "Company Presentation", "bbox": [80, 180, 800, 80], "st": "Georgia, 44pt, bold, #FFFFFF", "alignment": "center"},
+        {"tbox": "Q4 2024 Review", "bbox": [80, 270, 800, 40], "st": "Arial, 24pt, #AAAAAA", "alignment": "center"},
+        {"rect": "", "bbox": [380, 330, 200, 3], "fill": "#7AA9D6"}
+      ]
+    },
+    {
+      "title": "Key Metrics",
+      "blocks": [
+        {"tbox": "Key Metrics", "bbox": [58, 30, 844, 40], "st": "Georgia, 28pt, bold, #051C2C"},
+        {"rect": "", "bbox": [58, 75, 100, 3], "fill": "#7AA9D6"},
+        {"rect": "Revenue\n$12.5M", "bbox": [58, 110, 260, 120], "fill": "#F2F2F2", "corner_radius": 8, "alignment": "center", "v_alignment": "center", "st": "Arial, 20pt, #333333"},
+        {"rect": "Growth\n+34%", "bbox": [338, 110, 260, 120], "fill": "#F2F2F2", "corner_radius": 8, "alignment": "center", "v_alignment": "center", "st": "Arial, 20pt, #333333"},
+        {"rect": "Users\n2.1M", "bbox": [618, 110, 260, 120], "fill": "#F2F2F2", "corner_radius": 8, "alignment": "center", "v_alignment": "center", "st": "Arial, 20pt, #333333"},
+        {"table": [
+          {"tr": [{"text": "Quarter", "st": "bold"}, {"text": "Revenue", "st": "bold"}, {"text": "Growth", "st": "bold"}]},
+          {"tr": ["Q1", "$2.8M", "+28%"]},
+          {"tr": ["Q2", "$3.1M", "+31%"]},
+          {"tr": ["Q3", "$3.2M", "+33%"]},
+          {"tr": ["Q4", "$3.4M", "+34%"]}
+        ], "bbox": [58, 260, 844, 200], "col_widths": [281, 281, 282]}
+      ]
+    },
+    {
+      "title": "Process",
+      "blocks": [
+        {"tbox": "Our Process", "bbox": [58, 30, 844, 40], "st": "Georgia, 28pt, bold, #051C2C"},
+        {
+          "$for": "$items, row",
+          "items": ["Discover", "Design", "Develop", "Deploy"],
+          "bbox": [58, 120, 844, 80],
+          "gap": 16,
+          "block": {"rect": "$items", "fill": "$fills", "st": "Arial, 18pt, bold, #FFFFFF", "alignment": "center", "v_alignment": "center", "corner_radius": 8},
+          "fills": ["#051C2C", "#1A3A5C", "#34587C", "#7AA9D6"]
+        },
+        {"line": "0,0->844,0", "bbox": [58, 220, 844, 1], "stroke": "#CCCCCC", "line_width": 0.5}
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import { toFloat } from "./python.ts";
 import type { Placed } from "./qc.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { mergeStyle, parseSt, type Style } from "./style.ts";
+import type { TextDefaults } from "./text.ts";
 
 export const INHERITED_PROPS = [
   "fill",
@@ -61,6 +62,23 @@ const BOX_KEYS = ["left", "top", "width", "height"] as const;
 export function child(ctx: Context, node: JsonObject, path?: string): Context {
   const own = Object.fromEntries(INHERITED_PROPS.filter(key => Object.hasOwn(node, key)).map(key => [key, node[key]!]));
   return { ...ctx, style: mergeStyle(ctx.style, parseSt(node.st)), props: { ...ctx.props, ...own }, path: path ?? ctx.path };
+}
+
+export function get(ctx: Context, key: InheritedProp): Json {
+  return ctx.props[key] ?? null;
+}
+
+export function textDefaults(ctx: Context): TextDefaults {
+  return {
+    style: ctx.style,
+    alignment: get(ctx, "alignment"),
+    lineSpacing: get(ctx, "line_spacing"),
+    spaceBefore: get(ctx, "space_before"),
+    spaceAfter: get(ctx, "space_after"),
+    charSpacing: get(ctx, "char_spacing"),
+    pageNumber: ctx.pageNumber,
+    link: ctx.link,
+  };
 }
 
 export function paint(ctx: Context, key: InheritedProp): Paint | null {

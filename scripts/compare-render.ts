@@ -3,14 +3,15 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULT_TEMPLATE } from "../src/pptx/presentation.ts";
 import { renderFiles } from "../src/pptx/renderer.ts";
+import { blockType, isObject, type Json } from "../src/pptx/schema.ts";
 import { cleanUp, spawn, tempDir } from "../tests/harness.ts";
 import { forgeDir, keptForges, SAMPLES, stopResidents } from "./decks.ts";
-import { deriveTemplates, edgeCases, PREP, type RenderCase } from "./render-cases.ts";
+import { blockCases, deriveTemplates, edgeCases, PREP, type RenderCase } from "./render-cases.ts";
 
 type Outcome = { ok: true; slides: number; warnings: readonly string[] } | { ok: false; error: string };
 type Job = { render?: { inputs: string[]; output: string }[]; compare?: [string, string][] };
 type Answer = { render: Outcome[]; compare: { diff: string | null }[] };
-type Tally = { cases: number; rejected: number; diffs: number; invalid: number };
+type Tally = { cases: number; rejected: number; diffs: number; invalid: number; inherited: number };
 
 const BRIDGE = join(import.meta.dir, "render_bridge.py");
 
@@ -25,10 +26,22 @@ function bridge(forge: string, job: Job): Answer {
   return JSON.parse(done.stdout.toString()) as Answer;
 }
 
-function withoutBlocks(text: string): string {
-  const data = JSON.parse(text) as { panels?: unknown };
-  if (Array.isArray(data.panels)) data.panels = data.panels.map(panel => (panel && typeof panel === "object" && !Array.isArray(panel) ? { ...panel, blocks: [] } : panel));
-  return JSON.stringify(data);
+const LATER = new Set(["table", "image", "chart"]);
+
+function later(value: Json): boolean {
+  if (!isObject(value)) return false;
+  const kind = blockType(value);
+  return (kind !== null && LATER.has(kind)) || (kind === "$for" && later(value.block ?? null));
+}
+
+function withoutLater(value: Json): Json {
+  if (Array.isArray(value)) return value.filter(item => !later(item)).map(withoutLater);
+  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutLater(item)]));
+  return value;
+}
+
+function withoutLaterBlocks(text: string): string {
+  return JSON.stringify(withoutLater(JSON.parse(text) as Json));
 }
 
 function withoutTemplate(text: string): string {
@@ -39,7 +52,7 @@ function withoutTemplate(text: string): string {
 function fixtures(forge: string): RenderCase[] {
   const dir = join(forge, "tests", "fixtures");
   const names = ["simple.forge", "chart.forge", "macros.forge"].filter(name => existsSync(join(dir, name)));
-  const files = Object.fromEntries(names.map(name => [name, withoutBlocks(readFileSync(join(dir, name), "utf8"))]));
+  const files = Object.fromEntries(names.map(name => [name, withoutLaterBlocks(readFileSync(join(dir, name), "utf8"))]));
   return [
     ...names.map(name => ({ group: "pptx-forge 的样例", name, files: { [name]: files[name]! }, inputs: [name] })),
     { group: "pptx-forge 的样例", name: names.join(" + "), files, inputs: names },
@@ -52,7 +65,7 @@ function realCases(work: string, forge: string, samples: string): { cases: Rende
   mkdirSync(join(work, "real"));
   for (const { key, presenter, name, path } of keptForges(join(work, "real"), forge, samples)) {
     const label = `${key === "sample" ? "报价稿" : "研讨稿"}${presenter ? " 讲者版" : ""} ${name}`;
-    const text = withoutBlocks(readFileSync(path, "utf8"));
+    const text = withoutLaterBlocks(readFileSync(path, "utf8"));
     const given = (JSON.parse(text) as { template?: unknown }).template;
     if (typeof given === "string") template ??= given;
     cases.push({ group: typeof given === "string" ? "真稿子 自己的底版" : "真稿子 没写底版", name: label, files: { "in.forge": text }, inputs: ["in.forge"] });
@@ -124,7 +137,7 @@ const work = tempDir("render-compare-");
 try {
   const real = values["no-real"] ? { cases: [] } : realCases(work, forge, values.samples);
   const templates = prepareTemplates(work, forge, real.template);
-  const cases = [...fixtures(forge), ...real.cases, ...edgeCases(templates)];
+  const cases = [...fixtures(forge), ...real.cases, ...edgeCases(templates), ...blockCases()];
   const dirs = cases.map((item, index) => place(work, index, item));
   const ours = cases.map((item, index) => renderTs(dirs[index]!.ts, item));
   const theirs = bridge(forge, { render: cases.map((item, index) => ({ inputs: item.inputs.map(name => join(dirs[index]!.py, name)), output: join(dirs[index]!.py, "out.pptx") })) }).render;
@@ -143,7 +156,7 @@ try {
       known.push(`${same ? "竟然一样" : "不同"}  ${item.group} ${item.name}：${item.differs}${invalid ? `\n      新的出的文件有问题：${invalid}` : ""}`);
       return;
     }
-    const tally = tallies.get(item.group) ?? { cases: 0, rejected: 0, diffs: 0, invalid: 0 };
+    const tally = tallies.get(item.group) ?? { cases: 0, rejected: 0, diffs: 0, invalid: 0, inherited: 0 };
     tallies.set(item.group, tally);
     tally.cases += 1;
     const py = theirs[index]!;
@@ -163,7 +176,9 @@ try {
       if (item.inputs.length > 1 && !sameMerged(dirs[index]!.py, dirs[index]!.ts)) problems.push("merged.forge 内容不同");
       if (values.validate) {
         const invalid = validate(join(dirs[index]!.ts, "out.pptx"));
-        if (invalid) {
+        const inherited = invalid !== null && validate(join(dirs[index]!.py, "out.pptx")) === invalid;
+        if (inherited) tally.inherited += 1;
+        else if (invalid) {
           tally.invalid += 1;
           problems.push(`officecli validate 没过：${invalid}`);
         }
@@ -174,7 +189,7 @@ try {
       if (shown.length < Number(values.show)) shown.push(`${item.group} ${item.name}\n    ${problems.join("\n    ")}`);
     }
   });
-  console.table([...tallies].map(([group, t]) => ({ 类别: group, 输入: t.cases, 两边都拒绝: t.rejected, 差异: t.diffs, ...(values.validate ? { 校验没过: t.invalid } : {}) })));
+  console.table([...tallies].map(([group, t]) => ({ 类别: group, 输入: t.cases, 两边都拒绝: t.rejected, 差异: t.diffs, ...(values.validate ? { 校验没过: t.invalid, "Python 一样没过": t.inherited } : {}) })));
   shown.forEach(line => console.log(line));
   if (values.rejects) rejects.forEach(line => console.log(line));
   if (known.length) console.log(`已知不同 ${known.length} 个：\n  ${known.join("\n  ")}`);
