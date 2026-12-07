@@ -4,7 +4,9 @@ import { basename, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { deflateSync } from "node:zlib";
-import { builtConfig, cleanUp, Deck, locate, makingFor, REPO, spawn, upgrade, type Command, type Done, type Impl, type Server } from "../tests/harness.ts";
+import { isElement, textOf, tree, walk, type Element } from "../src/deck/html.ts";
+import { norm } from "../src/deck/text.ts";
+import { builtConfig, cleanUp, Deck, locate, makingFor, REPO, spawn, upgrade, type At, type Command, type Done, type Impl, type Server } from "../tests/harness.ts";
 import { Chrome, screenshots } from "./chrome.ts";
 import { commitAll, copyDeck, deckFromTemplate, realDecks, SAMPLES, sh, stopResidents } from "./decks.ts";
 import { diff, digest, masked, masker, type Glyphs, type Item } from "./golden-diff.ts";
@@ -25,6 +27,7 @@ const { values } = parseArgs({
     samples: { type: "string", default: SAMPLES },
     "build-only": { type: "boolean", default: false },
     "archive-only": { type: "boolean", default: false },
+    "edit-only": { type: "boolean", default: false },
   },
 });
 
@@ -33,7 +36,7 @@ const impl = (raw: string): Impl => {
   return raw;
 };
 
-if (values["build-only"] && values["archive-only"]) throw new Error("--build-only 和 --archive-only 只能选一个");
+if ([values["build-only"], values["archive-only"], values["edit-only"]].filter(Boolean).length > 1) throw new Error("--build-only、--archive-only、--edit-only 只能选一个");
 
 const say = (line: string) => console.error(`[${new Date().toTimeString().slice(0, 8)}] ${line}`);
 
@@ -263,6 +266,176 @@ async function archiveFlow(side: Side): Promise<void> {
   await s.stop();
 }
 
+type Spot = { page: string; at: At; inner: string; tag: string; nth: number };
+
+function stampedOf(section: string, ...tags: string[]) {
+  const top = tree(section).children.find(isElement);
+  const all = top ? [...walk(top)].filter(n => n.attrs.some(([k]) => k === "data-e")) : [];
+  return tags.map(tag => all.filter(n => n.tag === tag));
+}
+
+async function spotsOf(s: Server, page: string, lang: string, tag: string): Promise<Spot[]> {
+  const section = await s.section(page, lang);
+  return stampedOf(section, tag)[0]!.map((_, nth) => ({ page, tag, nth, ...locate(section, { tag, nth }) }));
+}
+
+async function first(s: Server, pages: string[], lang: string, tags: string[], ok: (x: Spot) => boolean = () => true): Promise<Spot | null> {
+  for (const tag of tags)
+    for (const page of pages)
+      for (const x of await spotsOf(s, page, lang, tag)) if (ok(x)) return x;
+  return null;
+}
+
+async function again(s: Server, x: Spot, lang: string): Promise<Spot> {
+  return { ...x, ...locate(await s.section(x.page, lang), { tag: x.tag, nth: x.nth }) };
+}
+
+async function listsOf(s: Server, page: string, lang: string, parentTag: string, childTag: string): Promise<{ at: At; kids: At[] }[]> {
+  const section = await s.section(page, lang);
+  const [parents, children] = stampedOf(section, parentTag, childTag) as [Element[], Element[]];
+  return parents.map((p, nth) => ({
+    at: locate(section, { tag: parentTag, nth }).at,
+    kids: children.flatMap((c, k) => (c.parent === p ? [locate(section, { tag: childTag, nth: k }).at] : [])),
+  }));
+}
+
+async function firstList(s: Server, pages: string[], lang: string, parentTag: string, childTag: string, least: number) {
+  for (const page of pages) {
+    const nth = (await listsOf(s, page, lang, parentTag, childTag)).findIndex(l => l.kids.length >= least);
+    if (nth >= 0) return { page, nth, parentTag };
+  }
+  return null;
+}
+
+async function editFlow(side: Side): Promise<void> {
+  const deck = side.deck;
+  const cfg = builtConfig(deck.read("index.html"));
+  const langs: string[] = cfg.langs, lang = langs[0]!, pages: string[] = cfg.pages;
+  const others = langs.slice(1);
+  say(`${side.label} ${side.impl}：本地服务上只走改稿`);
+  const s = await deck.serve();
+  const step = async (name: string, call: Promise<{ status: number; body: any }>) => {
+    const body = await reply(side, name, call);
+    await settled(s);
+    return body;
+  };
+  const save = (name: string, ...edits: unknown[]) => step(name, s.post("/api/save", { by: "金样", edits }));
+  const undo = (name: string, body: unknown) => step(name, s.post("/api/undo", body));
+  const recorded = async (): Promise<any[]> => (await s.get("/api/changes")).body.changes;
+  const notesOf = async (page: string): Promise<string> => (await s.get(`/api/page?name=${encodeURIComponent(page)}`)).body.notes?.[lang] ?? "";
+  const plainOf = (html: string) => norm(textOf(tree(html)));
+
+  const hit = await first(s, pages.slice(1), lang, ["h2", "h1", "p", "li"], x => x.at.text.trim().length >= 2 && !x.inner.includes("<"));
+  if (!hit) throw new Error("找不到能改字的地方");
+  await save("01 改字", { page: hit.page, lang, at: hit.at, html: hit.inner + "改" });
+  const edited = await again(s, hit, lang);
+  await save("02 同一段再改一次", { page: hit.page, lang, at: edited.at, html: edited.inner + "<b>二</b>" });
+  const twice = await again(s, hit, lang);
+  await save("03 交了没变的字", { page: hit.page, lang, at: twice.at, html: twice.inner });
+  await save("04 字对不上", { page: hit.page, lang, at: { ...twice.at, text: "对不上的字" }, html: "x" });
+  await save("05 页面不在", { page: "没有这一页", lang, at: twice.at, html: "x" });
+
+  let bare: string | undefined, noted: string | undefined;
+  for (const page of pages) {
+    if (await notesOf(page)) noted ??= page;
+    else bare ??= page;
+  }
+  if (bare) {
+    await save("06 加讲稿", { page: bare, lang, notes: true, text: "", html: "<p>金样讲稿</p><div>第二段&nbsp;字</div>" });
+    await save("07 删讲稿", { page: bare, lang, notes: true, text: plainOf(await notesOf(bare)), html: "" });
+  }
+  if (noted) {
+    await save("08 改讲稿", { page: noted, lang, notes: true, text: plainOf(await notesOf(noted)), html: "<p>金样改过的讲稿</p>" });
+    await save("09 讲稿对不上", { page: noted, lang, notes: true, text: "对不上的讲稿", html: "<p>x</p>" });
+  }
+
+  const find = hit.at.text.trim().slice(0, 2), to = [...find].reverse().join("");
+  await step("10 全部替换（只看）", s.post("/api/replace", { find, to, by: "金样" }));
+  const replaced = await step("11 全部替换", s.post("/api/replace", { find, to, by: "金样", langs: [lang], write: true }));
+  await step("12 替换成空白", s.post("/api/replace", { find, to: "  " }));
+
+  const block = await first(s, pages.slice(1), lang, ["p", "h2", "li"], x => x.page !== hit.page);
+  if (block) {
+    const box = async (name: string, value: unknown, more: object = {}) =>
+      save(name, { page: block.page, lang, at: (await again(s, block, lang)).at, box: value, ...more });
+    await box("13 挪位置", { left: "40px", top: "100px" });
+    await box("14 改大小", { width: "50%" });
+    await box("15 换填充（rgb 写法）", { background: "rgb(10, 20, 30)" }, { synced: others });
+    await box("16 半透明填充", { background: "rgba(10, 20, 30, .5)" });
+    await box("17 去掉横坐标", { left: null });
+    await box("18 定住位置", { position: "absolute" });
+    await box("19 位置写错", { left: "40" });
+  }
+
+  const img = await first(s, pages, lang, ["img"]);
+  if (img) {
+    const data = "data:image/png;base64," + photo(4, 4).toString("base64");
+    await save("20 换图", { page: img.page, lang, at: img.at, image: { name: "新 标志.PNG", data } });
+    await save("21 同一张图再换一次", { page: img.page, lang, at: (await again(s, img, lang)).at, image: { name: "新 标志.PNG", data } });
+    await save("22 选的不是图片", { page: img.page, lang, at: (await again(s, img, lang)).at, image: { name: "a.txt", data: "data:text/plain;base64,aGk=" } });
+  }
+
+  const ul = await firstList(s, pages, lang, "ul", "li", 2);
+  if (ul) {
+    const list = async () => (await listsOf(s, ul.page, lang, "ul", "li"))[ul.nth]!;
+    let l = await list();
+    await save("23 列表调顺序", { page: ul.page, lang, at: l.at, kids: [...l.kids].reverse().map(at => ({ at })) });
+    l = await list();
+    await save("24 列表加一条", { page: ul.page, lang, at: l.at, kids: [...l.kids.map(at => ({ at })), { like: l.kids.at(-1), html: "金样新加的一条" }], synced: others });
+    l = await list();
+    await save("25 列表删一条", { page: ul.page, lang, at: l.at, kids: l.kids.slice(1).map(at => ({ at })) });
+  }
+  const table = (await firstList(s, pages, lang, "tbody", "tr", 1)) ?? (await firstList(s, pages, lang, "table", "tr", 1));
+  if (table) {
+    const t = (await listsOf(s, table.page, lang, table.parentTag, "tr"))[table.nth]!;
+    await save("26 表格加一行", { page: table.page, lang, at: t.at, kids: [...t.kids.map(at => ({ at })), { like: t.kids.at(-1), cells: ["金样", null] }] });
+  }
+
+  const marked = await first(s, pages.slice(1), lang, ["ul", "p"], x => x.page !== hit.page && x.page !== block?.page);
+  let tied: string | null = null;
+  if (marked) {
+    const twin = others.length ? await again(s, marked, others[0]!).catch(() => null) : null;
+    if (twin) {
+      await save("27 两种语言一起标版本",
+        { page: marked.page, lang, at: (await again(s, marked, lang)).at, for: ["internal"], synced: [others[0]], tie: "金样|mark|1" },
+        { page: marked.page, lang: others[0], at: twin.at, for: ["internal"], synced: [lang], tie: "金样|mark|1" });
+      tied = (await recorded()).at(-1)?.batch ?? null;
+    } else await save("27 标版本", { page: marked.page, lang, at: (await again(s, marked, lang)).at, for: ["internal"] });
+    await save("28 不认识的人", { page: marked.page, lang, at: (await again(s, marked, lang)).at, for: ["没有这类人"] });
+  }
+
+  const cut = await first(s, pages.slice(1), lang, ["p", "div"], x => x.page !== marked?.page && x.page !== block?.page && x.page !== ul?.page);
+  if (cut) {
+    const later = (await spotsOf(s, cut.page, lang, "p")).at(-1) ?? cut;
+    const state = { v: 2, pages: { [cut.page]: { marks: [{ id: "m1", lang, kind: "text", quote: later.at.text.slice(0, 10), at: later.at }, { id: "m2", lang, kind: "box", at: cut.at }] } } };
+    await step("29 写批注", s.put("/api/review", { state, md: "" }));
+    await step("30 批注位置（分开写之前）", s.get("/api/review"));
+    await save("31 两版分开写", { page: cut.page, lang, at: (await again(s, cut, lang)).at, split: "internal" });
+    await step("32 批注位置（分开写之后）", s.get("/api/review"));
+  }
+
+  const all = await recorded();
+  if (replaced.batch) await undo("33 撤销全部替换", { batch: replaced.batch });
+  const text = all.find(c => c.kind === "text" && c.steps?.length);
+  if (text) {
+    await undo("34 撤销改字的上一步", { id: text.id, step: true });
+    await undo("35 撤销改字整条", { id: text.id });
+    await undo("36 再撤一次同一条", { id: text.id });
+  }
+  for (const [k, c] of all.filter(c => c.kind === "kids").reverse().entries()) await undo(`37 撤销加删 第${k + 1}条`, { id: c.id });
+  const boxDone = all.find(c => c.kind === "box");
+  if (boxDone) await undo("38 撤销挪位置", { id: boxDone.id });
+  if (tied) await undo("39 撤销一起标的版本", { batch: tied });
+  const split = all.find(c => c.kind === "split");
+  if (split) await undo("40 撤销两版分开写", { id: split.id });
+  await undo("41 撤销不在记录里的", { id: "e0" });
+  await undo("42 撤销不在记录里的一批", { batch: "b0" });
+  await step("43 改动列表", s.get("/api/changes"));
+  await step("44 批注位置", s.get("/api/review"));
+  putHtml(side, "成品网页", "index.html（本地服务重拼的）", normalize(side, deck.read("index.html")));
+  await s.stop();
+}
+
 async function onePass(input: Input, side: Side, source: string | undefined): Promise<void> {
   const deck = side.deck;
   mkdirSync(join(deck.tmp, "t"), { recursive: true });
@@ -280,12 +453,13 @@ async function onePass(input: Input, side: Side, source: string | undefined): Pr
     run(side, "build", "--final");
     run(side, "build", "--version", "internal");
   } else if (values["archive-only"]) await archiveFlow(side);
+  else if (values["edit-only"]) await editFlow(side);
   else await everythingElse(side);
   files(deck.dir, rel => rel === ".git" || rel === "skeleton").forEach(rel => putFile(side, deck.dir, rel, groupOf(rel)));
   archive(side);
   const cfg = deck.config();
   const output: string = cfg.output || `${input.name}.html`;
-  const shown = values["build-only"] ? [output, output.replace(/\.html$/, "") + "-presenter.html", "index.html"] : values["archive-only"] ? [] : [output];
+  const shown = values["build-only"] ? [output, output.replace(/\.html$/, "") + "-presenter.html", "index.html"] : values["archive-only"] || values["edit-only"] ? [] : [output];
   chrome ??= await Chrome.open(join(root, "chrome"));
   for (const file of shown) {
     say(`${side.label} ${side.impl}：截图 ${file}`);
