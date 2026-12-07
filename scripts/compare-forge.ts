@@ -32,7 +32,7 @@ function fixtures(forge: string): Input[] {
 }
 
 function realForges(work: string, forge: string, samples: string): Input[] {
-  return keptForges(work, forge, samples).flatMap(({ key, presenter, name, path }) => {
+  return keptForges(work, samples).flatMap(({ key, presenter, name, path }) => {
     const label = `${key}${presenter ? " 讲者版" : ""} ${name}`;
     const zipped = `${path}.gz`;
     writeFileSync(zipped, Bun.gzipSync(readFileSync(path)));

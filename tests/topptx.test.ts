@@ -14,16 +14,7 @@ const DEFAULT_GUIDES = [["v", 37.5], ["v", 922.5], ["h", 34], ["h", 147], ["h", 
 const GRID = { "bleed-x": 100, "title-top": 60, "body-top": 300, "body-bottom": 980, "foot-top": 1000 };
 const MED = ["triangle", "med", "med"];
 
-function hasPptxForge(): boolean {
-  const named = [process.env.PPTX_FORGE, Bun.which("pptx-forge"), join(homedir(), "Documents/DevSpace/Projects/pptx-forge")];
-  return named.some(c => {
-    if (!c || !existsSync(c)) return false;
-    if (statSync(c).isFile()) return true;
-    return existsSync(join(c, "pyproject.toml")) && !!Bun.which("uv");
-  });
-}
-
-const READY = hasChrome() && hasPptxForge();
+const READY = hasChrome();
 
 type Samples = { sample?: string; ref?: string; round1?: string; round1_ref?: string; sample_pptx?: Record<string, unknown> };
 
@@ -320,6 +311,33 @@ describe.skipIf(!READY)("Render", () => {
 
   test.skipIf(!Bun.which("officecli"))("三个文件都过校验", () => {
     expect(log().split("Validation passed")).toHaveLength(4);
+  });
+
+  test("底版里没有的版式名，转的时候提醒这页用了空白版式", () => {
+    m.deck.setConfig({ pptx: { template: "template.pptx", layout: "没有这个版式" } });
+    const out = m.deck.runOk("pptx", "--lang", ZH, "-o", join(m.deck.tmp, "no-layout.pptx"));
+    m.deck.setConfig({ pptx: { template: "template.pptx" } });
+    const told = out.split("\n").filter(l => l.startsWith("转 PPTX 时注意，"));
+    expect(told).toHaveLength(SHOWN_PAGES);
+    expect(told[0]).toBe("转 PPTX 时注意，[slide 1] layout '没有这个版式' not found; used the blank layout");
+  });
+
+  test("底版打不开，报一句话，退出码 1，不出文件", () => {
+    m.deck.write("broken.pptx", "不是 PPTX");
+    m.deck.setConfig({ pptx: { template: "broken.pptx" } });
+    const out = join(m.deck.tmp, "broken-out.pptx");
+    const done = m.deck.run("pptx", "--lang", ZH, "-o", out);
+    m.deck.setConfig({ pptx: { template: "template.pptx" } });
+    expect(done.code).toBe(1);
+    expect(done.err).toStartWith("转 PPTX 出错：cannot open template ");
+    expect(done.err).not.toContain("    at ");
+    expect(existsSync(out)).toBe(false);
+  });
+
+  test("不认 --forge", () => {
+    const done = m.deck.run("pptx", "--forge", "x");
+    expect(done.code).toBe(2);
+    expect(done.err).toContain("--forge");
   });
 });
 

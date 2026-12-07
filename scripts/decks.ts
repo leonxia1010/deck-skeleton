@@ -28,7 +28,7 @@ export function forgeDir(given: string | undefined, samples: string): string {
 
 export type KeptForge = { key: RealKey; presenter: boolean; name: string; path: string };
 
-export function keptForges(work: string, forge: string, samples: string): KeptForge[] {
+export function keptForges(work: string, samples: string): KeptForge[] {
   const decks = realDecks(samples);
   const found: KeptForge[] = [];
   for (const key of REAL_KEYS) {
@@ -41,7 +41,7 @@ export function keptForges(work: string, forge: string, samples: string): KeptFo
     if (upgraded.code !== 0) throw new Error(`${key} 升级失败：${upgraded.err || upgraded.out}`);
     for (const presenter of [false, true]) {
       const flags = presenter ? ["--presenter"] : [];
-      const done = spawn(commandFor(CLI, "pptx", ["--keep", "--forge", forge, ...flags]), deck, { ...process.env, TMPDIR: work });
+      const done = spawn(commandFor(CLI, "pptx", ["--keep", ...flags]), deck, { ...process.env, TMPDIR: work });
       const kept = /中间文件在 (.+)$/m.exec(done.out)?.[1];
       if (done.code !== 0 || !kept) throw new Error(`${key} 转 PPT${flags.join(" ")} 失败：${done.err || done.out}`);
       for (const name of readdirSync(kept).filter(n => n.endsWith(".forge")).sort()) {

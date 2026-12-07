@@ -1,7 +1,9 @@
 import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { round } from "../pptx/python.ts";
+import { renderFiles } from "../pptx/renderer.ts";
+import { ForgeError } from "../pptx/schema.ts";
 import { parseArgs } from "./args.ts";
 import { assemble, loadVersions, readConfig, readText } from "./build.ts";
 import { S, strip } from "./chars.ts";
@@ -46,10 +48,9 @@ const FONT = "lt+ea+cs:";
 const LANG: Record<string, string> = {
   "zh-Hans": "zh-CN", zh: "zh-CN", "zh-Hant": "zh-TW", en: "en-US", ja: "ja-JP", ko: "ko-KR", fr: "fr-FR", de: "de-DE", es: "es-ES",
 };
-const FORGE_DIR = "~/Documents/DevSpace/Projects/pptx-forge";
 const IMAGE_EXT: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/svg+xml": ".svg", "image/webp": ".webp" };
 
-const HELP = `usage: pptx [-h] [--lang LANG] [-o OUT] [--forge FORGE] [--keep] [--presenter]
+const HELP = `usage: pptx [-h] [--lang LANG] [-o OUT] [--keep] [--presenter]
             [--version VERSION]
 
 把稿子转成可编辑的 pptx，一种语言一个文件
@@ -58,12 +59,9 @@ options:
   -h, --help         show this help message and exit
   --lang LANG        只出这一种语言
   -o OUT, --out OUT  输出文件（只出一种语言时）
-  --forge FORGE      pptx-forge 的目录或程序
   --keep             留下中间文件（.forge 和截的图）
   --presenter        讲者版：每页的讲稿放进 PPT 的备注，文件名加 -presenter。只给自己人
   --version VERSION  转哪一种版本，不加就是 external。--presenter 同 --version presenter`;
-
-export const expandUser = (path: string) => path.replace(/^~(?=\/|$)/, homedir());
 
 export function purePath(path: string): string {
   const parts = path.split("/").filter(p => p && p !== ".");
@@ -84,10 +82,6 @@ function unquote(text: string): string {
 
 function isFile(path: string): boolean {
   return existsSync(path) && statSync(path).isFile();
-}
-
-function isDir(path: string): boolean {
-  return existsSync(path) && statSync(path).isDirectory();
 }
 
 function asPython(value: unknown): Json {
@@ -477,27 +471,12 @@ function forgeDoc(root: string, cfg: Obj, lang: string, data: Measured, work: st
   return doc;
 }
 
-function forgeCmd(arg: string | undefined): string[] {
-  for (const c of [arg, process.env.PPTX_FORGE, Bun.which("pptx-forge"), FORGE_DIR]) {
-    if (!c) continue;
-    const p = purePath(expandUser(c));
-    if (isDir(p) && isFile(join(p, "pyproject.toml"))) {
-      if (!Bun.which("uv")) throw new DeckError("跑 pptx-forge 要 uv，本机没有");
-      return ["uv", "run", "--quiet", "--project", p, "pptx-forge"];
-    }
-    if (isFile(p)) return [p];
-  }
-  throw new DeckError("找不到 pptx-forge。用 --forge 指它的目录，或设环境变量 PPTX_FORGE");
-}
-
-function render(cmd: string[], forgeFile: string, out: string): { warnings?: Json[] } {
-  const r = Bun.spawnSync([...cmd, forgeFile, "-o", out, "--json"], { stdout: "pipe", stderr: "pipe" });
-  const stdout = r.stdout.toString(), stderr = r.stderr.toString();
-  if (r.exitCode) throw new DeckError(`pptx-forge 出错：\n${stderr || stdout}`);
+function render(forgeFile: string, out: string): readonly string[] {
   try {
-    return JSON.parse(stdout);
-  } catch {
-    return { warnings: [] };
+    return renderFiles([forgeFile], out).warnings;
+  } catch (e) {
+    if (!(e instanceof ForgeError)) throw e;
+    throw new DeckError(`转 PPTX 出错：${e.message}`);
   }
 }
 
@@ -509,7 +488,7 @@ function validate(out: string): string {
 
 export async function main(root: string, argv: string[]): Promise<void> {
   const a = parseArgs(HELP, [
-    { long: "--lang", takes: true }, { long: "--out", short: "-o", takes: true }, { long: "--forge", takes: true },
+    { long: "--lang", takes: true }, { long: "--out", short: "-o", takes: true },
     { long: "--keep", takes: false }, { long: "--presenter", takes: false }, { long: "--version", takes: true },
   ], argv);
   if (a === null) {
@@ -528,7 +507,6 @@ export async function main(root: string, argv: string[]): Promise<void> {
   const langs = lang ? [lang] : all;
   if (lang && !all.includes(lang)) throw new DeckError(`deck.json 的 langs 里没有 ${lang}`);
   if (outArg !== undefined && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
-  const cmd = forgeCmd(a.get("--forge") as string | undefined);
   const template = truthy(isObj(cfg.pptx) ? cfg.pptx.template : undefined);
   const work = mkdtempSync(join(tmpdir(), "deck-pptx-"));
   try {
@@ -542,7 +520,7 @@ export async function main(root: string, argv: string[]): Promise<void> {
       const forgeFile = join(work, `${l}.forge`);
       writeFileSync(forgeFile, dump(doc, { indent: 1 }));
       const out = outArg !== undefined ? purePath(outArg) : join(root, base + (l === all[0] ? "" : "-" + l) + (vid === "external" ? "" : "-" + vid) + ".pptx");
-      const res = render(cmd, forgeFile, out);
+      const warnings = render(forgeFile, out);
       const panels = doc.panels as Obj[];
       console.log(`已转好 ${out}：${panels.length} 页（${l}）`);
       console.log(`版本：${truthy(view.name.zh) ? str(view.name.zh) : vid}`);
@@ -550,7 +528,7 @@ export async function main(root: string, argv: string[]): Promise<void> {
         console.log(`讲稿：${panels.filter(p => p.memo).length} 页放进了备注。注意，这个文件带着讲稿，只给自己人；发客户用不加 --presenter 转的那份`);
       } else if (data.notes.size) console.log("讲稿没放进这份（发客户用的）。要带讲稿的加 --presenter，出 …-presenter.pptx，只给自己人");
       for (const m of [...data.warnings, ...notes]) console.log("注意，" + m);
-      for (const m of res.warnings ?? []) console.log("pptx-forge：" + str(m));
+      for (const m of warnings) console.log("转 PPTX 时注意，" + m);
       console.log("校验：" + validate(out));
     }
     if (keep) console.log(`中间文件在 ${work}`);
