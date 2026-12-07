@@ -213,8 +213,11 @@ export class Presentation {
   }
 }
 
-const COORDINATE = [-27273042329600n, 27273042316900n] as const;
-const POSITIVE_COORDINATE = [0n, 27273042316900n] as const;
+export const COORDINATE = [-27273042329600n, 27273042316900n] as const;
+export const POSITIVE_COORDINATE = [0n, 27273042316900n] as const;
+const TABLE_URI = "http://schemas.openxmlformats.org/drawingml/2006/table";
+const CHART_URI = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+const DEFAULT_TABLE_STYLE = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
 const SHAPE_STYLE = (line: number, fill: number, effect: number, font: string) =>
   `<p:style><a:lnRef idx="${line}"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="${fill}"><a:schemeClr val="accent1"/></a:fillRef>` +
   `<a:effectRef idx="${effect}"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="${font}"/></a:fontRef></p:style>`;
@@ -242,7 +245,7 @@ function frame(shape: Element): Element | undefined {
   return properties && find(properties, "a:xfrm");
 }
 
-function inRange(value: bigint, [low, high]: readonly [bigint, bigint]): string {
+export function inRange(value: bigint, [low, high]: readonly [bigint, bigint]): string {
   if (value < low || value > high) throw new ValueError(`value must be in range ${low} to ${high} inclusive, got ${value}`);
   return value.toString();
 }
@@ -309,6 +312,61 @@ export function addConnector(tree: Element, beginX: number, beginY: number, endX
       `<p:spPr><a:xfrm${flip}><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom></p:spPr>` +
       `${SHAPE_STYLE(2, 0, 1, "tx1")}</p:cxnSp>`,
   );
+}
+
+function floorDiv(value: bigint, divisor: bigint): bigint {
+  const quotient = value / divisor;
+  return quotient * divisor !== value && value < 0n !== divisor < 0n ? quotient - 1n : quotient;
+}
+
+function graphicFrame(id: number, name: string, [x, y, cx, cy]: Box, uri: string, content: string): string {
+  return (
+    `<p:graphicFrame ${DECLARE}><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${name}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>` +
+    `<p:xfrm><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${int(cx)}" cy="${int(cy)}"/></p:xfrm><a:graphic><a:graphicData uri="${uri}">${content}</a:graphicData></a:graphic></p:graphicFrame>`
+  );
+}
+
+export function addTable(tree: Element, rows: number, columns: number, box: Box): Element {
+  const id = nextShapeId(tree);
+  const [width, height] = [BigInt(box[2]), BigInt(box[3])];
+  const [rowCount, columnCount] = [BigInt(rows), BigInt(columns)];
+  const columnWidth = floorDiv(width, columnCount);
+  const rowHeight = floorDiv(height, rowCount);
+  const gridColumns = Array.from({ length: columns }, (_, index) => {
+    const w = index === columns - 1 ? width - (columnCount - 1n) * columnWidth : columnWidth;
+    return `<a:gridCol w="${inRange(w, COORDINATE)}"/>`;
+  });
+  const cell = "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>";
+  const tableRows = Array.from({ length: rows }, (_, index) => {
+    const h = index === rows - 1 ? height - (rowCount - 1n) * rowHeight : rowHeight;
+    return `<a:tr h="${inRange(h, COORDINATE)}">${cell.repeat(columns)}</a:tr>`;
+  });
+  const table = `<a:tbl><a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>${DEFAULT_TABLE_STYLE}</a:tableStyleId></a:tblPr><a:tblGrid>${gridColumns.join("")}</a:tblGrid>${tableRows.join("")}</a:tbl>`;
+  return insertBefore(tree, fragment(tree.ownerDocument!, graphicFrame(id, `Table ${id - 1}`, box, TABLE_URI, table)), ["p:extLst"]);
+}
+
+export function addChartFrame(tree: Element, relationshipId: string, box: Box): Element {
+  const id = nextShapeId(tree);
+  const chart = `<c:chart xmlns:c="${NS.c}" r:id="${relationshipId}"/>`;
+  const frame = tree.appendChild(fragment(tree.ownerDocument!, graphicFrame(id, `Chart ${id - 1}`, box, CHART_URI, chart))) as Element;
+  recalculateExtents(tree);
+  return frame;
+}
+
+export function addPicture(tree: Element, relationshipId: string, description: string, box: Box): Element {
+  const id = nextShapeId(tree);
+  const [x, y, cx, cy] = box;
+  const picture = fragment(
+    tree.ownerDocument!,
+    `<p:pic ${DECLARE}><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id - 1}" descr=""/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
+      `<p:blipFill><a:blip r:embed="${relationshipId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
+      `<p:spPr><a:xfrm><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${int(cx)}" cy="${int(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
+  );
+  if (description.includes('"') || NOT_XML_CHAR.test(description)) throw new Error(`the picture template cannot hold the file name ${description}`);
+  find(find(picture, "p:nvPicPr")!, "p:cNvPr")!.setAttribute("descr", description);
+  insertBefore(tree, picture, ["p:extLst"]);
+  recalculateExtents(tree);
+  return picture;
 }
 
 export function addGroupShape(tree: Element): Element {

@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { colorElement, fillElement, parseColor } from "../color.ts";
-import { type BBox, type Context, get, margin, paint, record, resolveBbox, textDefaults, warn } from "../context.ts";
+import { type BBox, type Context, child, get, margin, paint, record, resolveBbox, textDefaults, warn } from "../context.ts";
 import { elements, emu, FILL_TAGS, find, insert, make, removeChildren, sub, type Tag } from "../oxml.ts";
 import { addRectangle, addTextbox, setShapeName } from "../presentation.ts";
 import { lookup, mod, repr, roundInt, str, strip, toFloat, truthy } from "../python.ts";
@@ -16,6 +16,8 @@ const GEOMETRY_TAGS: readonly Tag[] = ["a:prstGeom", "a:custGeom"];
 const DASHES: Readonly<Record<string, string>> = { dashed: "dash", dotted: "sysDot" };
 const LINE_ENDS: Readonly<Record<string, true>> = { triangle: true, stealth: true, diamond: true, oval: true, arrow: true };
 const ARROWS: Readonly<Record<string, string>> = { right: "rightArrow", left: "leftArrow", up: "upArrow", down: "downArrow" };
+const PLACEHOLDER = { fill: "#F2F2F2", stroke: "#999999", line_width: 0.75, dash: "dashed", st: "Arial, 10pt, #666666" } as const;
+const PLACEHOLDER_TEXT = { alignment: "center", lineSpacing: null, spaceBefore: null, spaceAfter: null, charSpacing: null, pageNumber: 1, link: null } as const;
 const UNSUPPORTED = ["reflection", "3d", "image_fill", "transform"];
 
 export function renderShape(shapes: ShapeTree, block: Block, kind: string, ctx: Context): void {
@@ -45,11 +47,23 @@ export function renderShape(shapes: ShapeTree, block: Block, kind: string, ctx: 
   finish(element, block, kind, bbox, ctx, strip(plainText(content)) !== "");
 }
 
+export function drawPlaceholder(shapes: ShapeTree, block: Block, kind: string, bbox: BBox, label: string, ctx: Context): void {
+  const [left, top, width, height] = bbox;
+  const element = addRectangle(shapes.tree, [emu(left), emu(top), emu(width), emu(height)]);
+  stripThemeStyle(element);
+  const plain = child(ctx, PLACEHOLDER);
+  applyAppearance(find(element, "p:spPr")!, {}, plain);
+  const txBody = find(element, "p:txBody")!;
+  configureBody(txBody, { margin: [2, 2, 2, 2], vAlignment: "center" });
+  writeText(txBody, label, { ...PLACEHOLDER_TEXT, style: plain.style });
+  finish(element, block, kind, bbox, ctx);
+}
+
 export function stripThemeStyle(element: Element): void {
   removeChildren(element, ["p:style"]);
 }
 
-function setPresetGeometry(spPr: Element, preset: string, adjustments: Adjustments): void {
+export function setPresetGeometry(spPr: Element, preset: string, adjustments: Adjustments): void {
   let geometry = find(spPr, "a:prstGeom");
   if (!geometry) {
     geometry = make(spPr.ownerDocument!, "a:prstGeom");
@@ -125,7 +139,7 @@ export function finish(shape: Element, block: Block, kind: string, bbox: BBox, c
   if (ignored.length) warn(ctx, `unsupported properties ignored on ${kind}: ${ignored.join(", ")}`);
 }
 
-function opacityOf(block: Block): number {
+export function opacityOf(block: Block): number {
   const value = block.opacity;
   if (typeof value !== "number" && typeof value !== "boolean") return 1;
   const raised = 0 > Number(value) ? 0 : Number(value);

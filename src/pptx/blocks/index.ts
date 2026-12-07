@@ -6,8 +6,10 @@ import type { Presentation } from "../presentation.ts";
 import { KeyError, OSError, repr, str, truthy, ValueError } from "../python.ts";
 import { type Block, blockType, SOURCE_KEY } from "../schema.ts";
 import { renderGroup } from "./group.ts";
+import { renderImage } from "./image.ts";
 import { renderLine, renderLines, renderPath } from "./line.ts";
 import { renderShape } from "./shapes.ts";
+import { renderTable } from "./table.ts";
 import { renderTbox } from "./tbox.ts";
 
 export type ShapeTree = Readonly<{ presentation: Presentation; part: PartName; tree: Element }>;
@@ -17,6 +19,8 @@ const AUTO_SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_
 
 export const RENDERERS: Readonly<Record<string, Renderer>> = {
   tbox: renderTbox,
+  table: renderTable,
+  image: renderImage,
   line: renderLine,
   lines: renderLines,
   path: renderPath,
