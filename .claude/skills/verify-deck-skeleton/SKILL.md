@@ -33,6 +33,7 @@ sh ${CLAUDE_SKILL_DIR}/scripts/launch.sh <名字> <端口>
 - **改了骨架代码以后重跑同一条命令**。它会重新同步、重拼、重启服务，稿子里已经保存的改动留着。
 - 要在真稿子的拷贝上验：第三个参数给稿子目录，`launch.sh <名字> <端口> <稿子目录>`。它拷一份再升级骨架，不动原稿。真稿子的位置在 `tests/samples.local.json` 里（键 `sample`、`round1`），从那个路径往上找到有 `deck.json` 的那一层。
 - `VERIFY_HOME` 不设时用 `$TMPDIR/verify-deck-skeleton`。
+- 要验 TypeScript 写的新程序：前面加 `DECK_IMPL=bun`，和测试一样，不写是 `python`。它把仓库现在的 `src/` 打包成 `cli.js`（加一个截字体用的 `.wasm`）放进稿子的 `skeleton/`，用 `bun skeleton/cli.js build` 拼装、`bun skeleton/cli.js serve` 起服务。打包而不是直接跑 `src/cli.ts`，是因为同事拿到的稿子里就是这样跑的，也不靠仓库的 `node_modules`。改了 `src/` 以后重跑同一条命令。新建、升级、查版面、转 PPT 新程序还没有，照旧走 Python。
 
 ## Doctor：这份稿子值不值得操作
 
@@ -40,7 +41,7 @@ sh ${CLAUDE_SKILL_DIR}/scripts/launch.sh <名字> <端口>
 sh ${CLAUDE_SKILL_DIR}/scripts/doctor.sh <名字>
 ```
 
-只读。查五样：稿子在、服务进程在跑、端口是这个进程的、地址有回应、稿子里的骨架和仓库现在的一样。有一样不行就退出码 1，并说怎么办。页面行为和你刚改的代码对不上时，先跑它。
+只读。查五样：稿子在、服务进程在跑、端口是这个进程的、地址有回应、稿子里的骨架和仓库现在的一样（用新程序时还查 `cli.js` 不比 `src/` 旧）。有一样不行就退出码 1，并说怎么办。页面行为和你刚改的代码对不上时，先跑它。
 
 ## Drive：在浏览器里操作
 
@@ -123,7 +124,7 @@ JS
 sh ${CLAUDE_SKILL_DIR}/scripts/cleanup.sh <名字>
 ```
 
-只停 `launch.sh` 记下的那个进程（先核对它确实是 `skeleton/serve.py`），删掉稿子和日志。**证据目录留着**，命令最后会列出里面的文件。脚本里忘了 `done()` 留下的标签页，用 `ego-browser` 的任务空间关掉，不要关用户的标签页。
+只停 `launch.sh` 记下的那个进程（先核对它确实是 `skeleton/serve.py` 或 `skeleton/cli.js serve`），删掉稿子和日志。**证据目录留着**，命令最后会列出里面的文件。脚本里忘了 `done()` 留下的标签页，用 `ego-browser` 的任务空间关掉，不要关用户的标签页。
 
 ## Helpers
 
