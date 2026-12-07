@@ -19,7 +19,7 @@ if [ -f "$HOME_DIR/serve.pid" ] && kill -0 "$(cat "$HOME_DIR/serve.pid")" 2>/dev
   kill "$(cat "$HOME_DIR/serve.pid")"
   sleep 0.5
 fi
-if lsof -ti ":$PORT" >/dev/null 2>&1; then
+if lsof -ti ":$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
   echo "端口 $PORT 已经被别的程序占着（不是这次验证起的），换一个端口" >&2
   exit 1
 fi
