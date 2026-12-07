@@ -127,6 +127,9 @@ export async function screenshots(chrome: Chrome, file: string, langs: string[])
       await chrome.evaluate(sessionId, `(async()=>{location.hash=${JSON.stringify(`#${page}${k === 0 ? "" : "/" + lang}`)};`
         + `await new Promise(r=>setTimeout(r,50));await document.fonts.ready;`
         + `await Promise.all([...document.images].map(i=>i.decode().catch(()=>{})));`
+        + `await Promise.all([...document.querySelectorAll('video')].filter(v=>v.checkVisibility()).map(v=>new Promise((r,j)=>{`
+        + `v.pause();v.preload='auto';v.addEventListener('error',r,{once:true});setTimeout(()=>j(new Error('视频 10 秒没画出第一帧：'+v.currentSrc)),10000);`
+        + `v.requestVideoFrameCallback(()=>r());v.currentTime=0})));`
         + `await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})()`);
       shots.push({ lang, page, png: await steady(chrome, sessionId) });
     }
