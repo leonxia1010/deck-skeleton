@@ -17,7 +17,7 @@ export function emu(points: number): number {
   return roundInt(points * EMU_PER_PT);
 }
 
-export function xmlCompatible(value: string): string {
+export function encodable(value: string): string {
   const chars = [...value];
   const start = chars.findIndex(char => SURROGATE.test(char));
   if (start >= 0) {
@@ -26,7 +26,16 @@ export function xmlCompatible(value: string): string {
     const what = end - start === 1 ? `character '\\u${chars[start]!.charCodeAt(0).toString(16)}' in position ${start}` : `characters in position ${start}-${end - 1}`;
     throw new UnicodeEncodeError(`'utf-8' codec can't encode ${what}: surrogates not allowed`);
   }
-  if (NOT_XML_CHAR.test(value)) throw new ValueError("All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters");
+  return value;
+}
+
+export function isXmlText(value: string): boolean {
+  return !NOT_XML_CHAR.test(value);
+}
+
+export function xmlCompatible(value: string): string {
+  encodable(value);
+  if (!isXmlText(value)) throw new ValueError("All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters");
   return value;
 }
 
@@ -103,6 +112,10 @@ export function insert(parent: Element, index: number, node: Element): void {
 export function insertBefore(parent: Element, node: Element, successors: readonly Tag[]): Element {
   parent.insertBefore(node, elements(parent).find(sibling => successors.some(tag => is(sibling, tag))) ?? null);
   return node;
+}
+
+export function getOrAdd(parent: Element, tag: Tag, successors: readonly Tag[] = []): Element {
+  return find(parent, tag) ?? insertBefore(parent, make(parent.ownerDocument!, tag), successors);
 }
 
 export function remove(node: Element): void {

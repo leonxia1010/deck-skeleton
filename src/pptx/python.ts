@@ -155,7 +155,11 @@ export function toFloat(value: Json): number {
 }
 
 export function toInt(value: Json): bigint {
-  if (typeof value === "number") return BigInt(Math.trunc(value));
+  if (typeof value === "number") {
+    if (Number.isNaN(value)) throw new ValueError("cannot convert float NaN to integer");
+    if (!Number.isFinite(value)) throw new OverflowError("cannot convert float infinity to integer");
+    return BigInt(Math.trunc(value));
+  }
   if (typeof value === "boolean") return value ? 1n : 0n;
   if (typeof value !== "string") throw new TypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(value)}'`);
   const ascii = asciiNumber(value);
@@ -211,19 +215,43 @@ export function mod(value: number, divisor: number): number {
   return rest < 0 !== divisor < 0 ? rest + divisor : rest;
 }
 
-export function formatG(value: number): string {
+function exactDigits(value: number): readonly [digits: string, exponent: number] {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, Math.abs(value));
+  const bits = view.getBigUint64(0);
+  const biased = Number(bits >> 52n);
+  const fraction = bits & 0xfffffffffffffn;
+  const mantissa = biased ? fraction | 0x10000000000000n : fraction;
+  const power = Math.max(biased, 1) - 1075;
+  return power >= 0 ? [(mantissa << BigInt(power)).toString(), 0] : [(mantissa * 5n ** BigInt(-power)).toString(), power];
+}
+
+export function formatGeneral(value: number, precision: number): string {
   if (!Number.isFinite(value)) return Number.isNaN(value) ? "nan" : value > 0 ? "inf" : "-inf";
-  if (value === 0) return Object.is(value, -0) ? "-0" : "0";
-  let exponent = Math.floor(Math.log10(Math.abs(value)));
-  if (exponent >= -4 && exponent < 6) {
-    const rounded = round(value, 5 - exponent);
-    if (Math.abs(rounded) < 10 ** (exponent + 1)) return String(rounded);
-    exponent += 1;
-    if (exponent < 6) return String(round(value, 5 - exponent));
+  const sign = value < 0 || Object.is(value, -0) ? "-" : "";
+  if (value === 0) return `${sign}0`;
+  let [digits, exponent] = exactDigits(value);
+  if (digits.length > precision) {
+    const rest = digits.slice(precision);
+    let head = BigInt(digits.slice(0, precision));
+    if (rest[0]! > "5" || (rest[0] === "5" && (/[1-9]/.test(rest.slice(1)) || head % 2n === 1n))) head += 1n;
+    exponent += digits.length - precision;
+    digits = head.toString();
   }
-  const [mantissa, power] = value.toExponential(5).split("e") as [string, string];
-  const digits = mantissa.replace(/\.?0+$/, "");
-  return `${digits}e${power.startsWith("-") ? "-" : "+"}${power.replace(/^[+-]/, "").padStart(2, "0")}`;
+  const trimmed = digits.replace(/0+$/, "");
+  exponent += digits.length - trimmed.length;
+  const leading = trimmed.length - 1 + exponent;
+  if (leading < -4 || leading >= precision) {
+    const mantissa = trimmed.length > 1 ? `${trimmed[0]}.${trimmed.slice(1)}` : trimmed;
+    return `${sign}${mantissa}e${leading < 0 ? "-" : "+"}${String(Math.abs(leading)).padStart(2, "0")}`;
+  }
+  if (exponent >= 0) return sign + trimmed + "0".repeat(exponent);
+  const whole = trimmed.length + exponent;
+  return sign + (whole > 0 ? `${trimmed.slice(0, whole)}.${trimmed.slice(whole)}` : `0.${"0".repeat(-whole)}${trimmed}`);
+}
+
+export function formatG(value: number): string {
+  return formatGeneral(value, 6);
 }
 
 function floatRepr(value: number): string {
