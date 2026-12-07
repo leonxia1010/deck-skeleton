@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFi
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
-import { cleanUp, spawn, tempDir, upgrade } from "../tests/harness.ts";
+import { cleanUp, CLI, commandFor, spawn, tempDir, upgrade } from "../tests/harness.ts";
 import { type Case, boundaryCases } from "./forge-cases.ts";
 import { snapshot } from "./forge-snapshot.ts";
 import { copyDeck, REAL_KEYS, realDecks, SAMPLES } from "./decks.ts";
@@ -48,10 +48,10 @@ function realForges(work: string, forge: string, samples: string): Input[] {
     const deck = join(work, key, basename(source));
     mkdirSync(join(work, key));
     copyDeck(source, deck);
-    const upgraded = upgrade(deck, "python");
+    const upgraded = upgrade(deck);
     if (upgraded.code !== 0) throw new Error(`${key} 升级失败：${upgraded.err || upgraded.out}`);
     for (const flags of [[], ["--presenter"]]) {
-      const done = spawn(["python3", "-I", "skeleton/topptx.py", "--keep", "--forge", forge, ...flags], deck, { ...process.env, TMPDIR: work });
+      const done = spawn(commandFor(CLI, "pptx", ["--keep", "--forge", forge, ...flags]), deck, { ...process.env, TMPDIR: work });
       const kept = /中间文件在 (.+)$/m.exec(done.out)?.[1];
       if (done.code !== 0 || !kept) throw new Error(`${key} 转 PPT${flags.join(" ")} 失败：${done.err || done.out}`);
       for (const name of readdirSync(kept).filter(n => n.endsWith(".forge")).sort()) {

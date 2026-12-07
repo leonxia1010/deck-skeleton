@@ -20,7 +20,9 @@ function version(): string {
 }
 
 function skillRoot(): string {
-  return basename(import.meta.dir) === "skeleton" ? dirname(import.meta.dir) : join(dirname(import.meta.dir), "skill");
+  const skill = basename(import.meta.dir) === "skeleton" ? dirname(import.meta.dir) : join(dirname(import.meta.dir), "skill");
+  if (!existsSync(join(skill, "template"))) throw new DeckError(`新建、升级要用技能目录里的 cli.js：bun <技能目录>/skeleton/cli.js new 或 upgrade。${skill} 不是技能目录（没有 template/）`);
+  return skill;
 }
 
 function deckRoot(): string {

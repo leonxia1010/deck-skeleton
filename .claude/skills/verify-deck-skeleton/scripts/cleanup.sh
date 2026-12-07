@@ -4,7 +4,7 @@ BASE=${VERIFY_HOME:-${TMPDIR:-/tmp}/verify-deck-skeleton}
 RUN=${1:?用法：cleanup.sh <名字>}
 HOME_DIR=$BASE/$RUN
 PID=$(cat "$HOME_DIR/serve.pid" 2>/dev/null || true)
-if [ -n "$PID" ] && ps -p "$PID" -o command= 2>/dev/null | grep -Eq "skeleton/serve.py|skeleton/cli.js serve"; then
+if [ -n "$PID" ] && ps -p "$PID" -o command= 2>/dev/null | grep -q "skeleton/cli.js serve"; then
   kill "$PID"
   echo "停了本地服务，进程 $PID"
 fi

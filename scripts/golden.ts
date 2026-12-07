@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -6,12 +6,12 @@ import { parseArgs } from "node:util";
 import { deflateSync } from "node:zlib";
 import { isElement, textOf, tree, walk, type Element } from "../src/deck/html.ts";
 import { norm } from "../src/deck/text.ts";
-import { builtConfig, cleanUp, Deck, locate, makingFor, REPO, spawn, upgrade, type At, type Command, type Done, type Impl, type Server } from "../tests/harness.ts";
+import { builtConfig, cleanUp, CLI, commandFor, Deck, locate, REPO, spawn, upgrade, type At, type Command, type Done, type Server } from "../tests/harness.ts";
 import { openChrome, screenshots, type Chrome } from "./chrome.ts";
 import { commitAll, copyDeck, deckFromTemplate, realDecks, SAMPLES, sh, stopResidents } from "./decks.ts";
 import { diff, digest, masked, masker, type Glyphs, type Item } from "./golden-diff.ts";
 
-type Side = { label: "A" | "B"; impl: Impl; deck: Deck; items: Map<string, Item & { group: string }>; paths: [string, string][] };
+type Side = { label: "A" | "B"; ref: string; deck: Deck; items: Map<string, Item & { group: string }>; paths: [string, string][] };
 type Input = { key: string; name: string; source?: () => string; make?: (side: Side) => Done };
 type Row = { 稿子: string; 比的东西: string; 项数: number; 不同: number; 结果: string; 差在哪: string };
 
@@ -21,8 +21,8 @@ const PAGE_FOR = /<!--\s*for:\s*([\w\- ]+?)\s*-->/;
 
 const { values } = parseArgs({
   options: {
-    a: { type: "string", default: "python" },
-    b: { type: "string", default: "bun" },
+    a: { type: "string", default: "HEAD" },
+    b: { type: "string", default: "." },
     only: { type: "string" },
     samples: { type: "string", default: SAMPLES },
     "build-only": { type: "boolean", default: false },
@@ -32,10 +32,6 @@ const { values } = parseArgs({
   },
 });
 
-const impl = (raw: string): Impl => {
-  if (raw !== "python" && raw !== "bun") throw new Error(`--a、--b 只认 python 或 bun，现在是「${raw}」`);
-  return raw;
-};
 
 const ONLY = (["build", "archive", "edit", "pages"] as const).filter(flow => values[`${flow}-only`]);
 if (ONLY.length > 1) throw new Error("--build-only、--archive-only、--edit-only、--pages-only 只能选一个");
@@ -116,7 +112,7 @@ function groupOf(rel: string): string {
 }
 
 function run(side: Side, name: Command, ...args: string[]): Done {
-  say(`${side.label} ${side.impl}：${name} ${args.join(" ")}`);
+  say(`${side.label} ${side.ref}：${name} ${args.join(" ")}`);
   const done = side.deck.run(name, ...args);
   putDone(side, [name, ...args].join(" "), done);
   return done;
@@ -186,7 +182,7 @@ async function edits(side: Side): Promise<void> {
   const deck = side.deck;
   const cfg = builtConfig(deck.read("index.html"));
   const lang: string = cfg.langs[0], pages: string[] = cfg.pages;
-  say(`${side.label} ${side.impl}：本地服务上改稿`);
+  say(`${side.label} ${side.ref}：本地服务上改稿`);
   const s = await deck.serve();
   const change = async (name: string, call: Promise<{ status: number; body: any }>) => {
     const body = await reply(side, name, call);
@@ -251,7 +247,7 @@ async function archiveFlow(side: Side): Promise<void> {
   const deck = side.deck;
   const pages: string[] = builtConfig(deck.read("index.html")).pages;
   const page = pages[1] ?? pages[0]!;
-  say(`${side.label} ${side.impl}：本地服务上留底、比、退回`);
+  say(`${side.label} ${side.ref}：本地服务上留底、比、退回`);
   const s = await deck.serve();
   const shas = new Map<string, string>();
   const step = async (name: string, call: Promise<{ status: number; body: any }>) => {
@@ -324,7 +320,7 @@ async function editFlow(side: Side): Promise<void> {
   const cfg = builtConfig(deck.read("index.html"));
   const langs: string[] = cfg.langs, lang = langs[0]!, pages: string[] = cfg.pages;
   const others = langs.slice(1);
-  say(`${side.label} ${side.impl}：本地服务上只走改稿`);
+  say(`${side.label} ${side.ref}：本地服务上只走改稿`);
   const s = await deck.serve();
   const step = async (name: string, call: Promise<{ status: number; body: any }>) => {
     const body = await reply(side, name, call);
@@ -465,7 +461,7 @@ async function pagesFlow(side: Side): Promise<void> {
   const deck = side.deck;
   const cfg = builtConfig(deck.read("index.html"));
   const langs: string[] = cfg.langs, lang = langs[0]!;
-  say(`${side.label} ${side.impl}：本地服务上只走页面操作`);
+  say(`${side.label} ${side.ref}：本地服务上只走页面操作`);
   const s = await deck.serve();
   const shas = new Map<string, string>();
   const step = async (name: string, call: Promise<{ status: number; body: any }>) => {
@@ -555,8 +551,8 @@ async function onePass(input: Input, side: Side, source: string | undefined, flo
   if (input.make) putDone(side, "新建", input.make(side));
   else {
     copyDeck(source!, deck.dir);
-    say(`${side.label} ${side.impl}：升级骨架`);
-    putDone(side, "升级", upgrade(deck.dir, side.impl, deck.env));
+    say(`${side.label} ${side.ref}：升级骨架`);
+    putDone(side, "升级", upgrade(deck.dir, deck.env, deck.cli));
   }
   run(side, "build");
   putHtml(side, "成品网页", "index.html（改稿前）", normalize(side, deck.read("index.html")));
@@ -575,7 +571,7 @@ async function onePass(input: Input, side: Side, source: string | undefined, flo
   const shown = flow === "build" ? [output, output.replace(/\.html$/, "") + "-presenter.html", "index.html"] : flow === "full" ? [output] : [];
   chrome ??= openChrome(join(root, "chrome"));
   for (const file of shown) {
-    say(`${side.label} ${side.impl}：截图 ${file}`);
+    say(`${side.label} ${side.ref}：截图 ${file}`);
     for (const shot of await screenshots(chrome, deck.path(file), cfg.langs))
       put(side, "截图", `${file} ${shot.lang} 第${String(shot.page).padStart(2, "0")}页`, { kind: "png", data: shot.png });
   }
@@ -587,7 +583,7 @@ async function everythingElse(side: Side): Promise<void> {
   run(side, "build", "--presenter");
   run(side, "build", "--final");
   run(side, "check");
-  say(`${side.label} ${side.impl}：pptx --keep`);
+  say(`${side.label} ${side.ref}：pptx --keep`);
   const pptx = side.deck.run("pptx", "--keep");
   stopResidents(root);
   const kept = /中间文件在 (.+)$/m.exec(pptx.out)?.[1];
@@ -645,7 +641,7 @@ function inputs(): Input[] {
   const missing = ["sample", "round1"].filter(k => !(k in real));
   if (missing.length) say(`真稿子清单 ${values.samples} 里没有 ${missing.join("、")}（或清单不在），这几份不比`);
   const all: Input[] = [
-    { key: "demo", name: "示范稿", make: side => spawn(makingFor(side.impl, "new", [side.deck.dir, "--title", "示范稿", "--langs", LANGS]), side.deck.tmp, side.deck.env) },
+    { key: "demo", name: "示范稿", make: side => spawn(commandFor(side.deck.cli, "new", [side.deck.dir, "--title", "示范稿", "--langs", LANGS]), side.deck.tmp, side.deck.env) },
     { key: "template", name: "模板", source: templateSource },
     { key: "fixtures", name: "测试稿", source: fixturesSource },
     ...Object.entries(real).map(([key, path]) => ({ key, name: basename(path), source: () => path })),
@@ -685,9 +681,23 @@ function compare(key: string, a: Side, b: Side, glyphs: Map<string, Glyphs>): { 
   return { rows, details: [...groups].flatMap(([group, g]) => g.diffs.map(d => `${key} ${group} ${d}`)) };
 }
 
+function program(ref: string): string {
+  if (ref === ".") return CLI;
+  const commit = sh(["git", "rev-parse", "--verify", `${ref}^{commit}`], REPO).trim();
+  const dir = join(root, "programs", commit);
+  if (!existsSync(dir)) {
+    say(`取出 ${ref}（${commit.slice(0, 7)}）`);
+    mkdirSync(dir, { recursive: true });
+    sh(["git", "archive", "-o", join(dir, "src.tar"), commit], REPO);
+    sh(["tar", "-xf", "src.tar"], dir);
+    sh([process.execPath, "install", "--frozen-lockfile"], dir);
+  }
+  return join(dir, "src", "cli.ts");
+}
+
 async function main(): Promise<number> {
-  const [implA, implB] = [impl(values.a!), impl(values.b!)];
-  say(`A=${implA}，B=${implB}，临时目录 ${root}`);
+  const [cliA, cliB] = [program(values.a!), program(values.b!)];
+  say(`A=${values.a}，B=${values.b}，临时目录 ${root}`);
   const rows: Row[] = [], details: string[] = [];
   for (const input of inputs()) {
     const source = input.source?.();
@@ -696,7 +706,7 @@ async function main(): Promise<number> {
       const sides = (["A", "B"] as const).map((label, k): Side => {
         const tmp = join(root, input.key, flow, label);
         mkdirSync(tmp, { recursive: true });
-        return { label, impl: k ? implB : implA, deck: new Deck(join(tmp, input.name), tmp, k ? implB : implA), items: new Map(), paths: [] };
+        return { label, ref: k ? values.b! : values.a!, deck: new Deck(join(tmp, input.name), tmp, k ? cliB : cliA), items: new Map(), paths: [] };
       });
       say(key);
       for (const side of sides) await onePass(input, side, source, flow);
