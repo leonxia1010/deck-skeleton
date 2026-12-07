@@ -1,28 +1,24 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { strFromU8, strToU8, unzipSync } from "fflate";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULT_TEMPLATE } from "../src/pptx/presentation.ts";
-import { renderFiles } from "../src/pptx/renderer.ts";
-import { cleanUp, spawn, tempDir } from "../tests/harness.ts";
-import { forgeDir, keptForges, SAMPLES, stopResidents } from "./decks.ts";
+import { cleanUp, REPO, spawn, tempDir } from "../tests/harness.ts";
+import { keptForges, SAMPLES, sourceAt, stopResidents } from "./decks.ts";
+import { boundaryCases } from "./forge-cases.ts";
 import { blockCases, deriveTemplates, edgeCases, PREP, type RenderCase } from "./render-cases.ts";
 
 type Outcome = { ok: true; slides: number; warnings: readonly string[] } | { ok: false; error: string };
-type Job = { render?: { inputs: string[]; output: string }[]; compare?: [string, string][] };
-type Answer = { render: Outcome[]; compare: { diff: string | null }[] };
+type Render = (inputs: readonly string[], output: string) => { slideCount: number; warnings: readonly string[] };
 type Tally = { cases: number; rejected: number; diffs: number; invalid: number; inherited: number };
 
-const BRIDGE = join(import.meta.dir, "render_bridge.py");
+const FIXTURES = join(REPO, "tests", "fixtures", "forge");
+const TIMES = /<dcterms:(created|modified)[^>]*>[^<]*<\/dcterms:\1>/g;
+const FIELD_ID = /(<a:fld id=")\{[0-9A-F-]+\}"/g;
 
-function bridge(forge: string, job: Job): Answer {
-  const done = Bun.spawnSync(["uv", "run", "--quiet", "--project", forge, "python", "-I", BRIDGE], {
-    stdin: Buffer.from(JSON.stringify(job)),
-    env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (done.exitCode !== 0) throw new Error(`Python 桥出错：${done.stderr.toString()}`);
-  return JSON.parse(done.stdout.toString()) as Answer;
+async function programAt(ref: string, under: string): Promise<Render> {
+  const { renderFiles } = (await import(join(sourceAt(ref, under), "src", "pptx", "renderer.ts"))) as { renderFiles: Render };
+  return renderFiles;
 }
 
 function withoutTemplate(text: string): string {
@@ -30,17 +26,16 @@ function withoutTemplate(text: string): string {
   return JSON.stringify(rest);
 }
 
-function fixtures(forge: string): RenderCase[] {
-  const dir = join(forge, "tests", "fixtures");
-  const names = ["simple.forge", "chart.forge", "macros.forge"].filter(name => existsSync(join(dir, name)));
-  const files = Object.fromEntries(names.map(name => [name, readFileSync(join(dir, name), "utf8")]));
+function fixtures(): RenderCase[] {
+  const names = readdirSync(FIXTURES).filter(name => name.endsWith(".forge")).sort();
+  const files = Object.fromEntries(names.map(name => [name, readFileSync(join(FIXTURES, name), "utf8")]));
   return [
-    ...names.map(name => ({ group: "pptx-forge 的样例", name, files: { [name]: files[name]! }, inputs: [name] })),
-    { group: "pptx-forge 的样例", name: names.join(" + "), files, inputs: names },
+    ...names.map(name => ({ group: "示例 .forge", name, files: { [name]: files[name]! }, inputs: [name] })),
+    { group: "示例 .forge", name: names.join(" + "), files, inputs: names },
   ];
 }
 
-function realCases(work: string, forge: string, samples: string): { cases: RenderCase[]; template?: string } {
+function realCases(work: string, samples: string): { cases: RenderCase[]; template?: string } {
   const cases: RenderCase[] = [];
   let template: string | undefined;
   mkdirSync(join(work, "real"));
@@ -55,51 +50,70 @@ function realCases(work: string, forge: string, samples: string): { cases: Rende
   return { cases, template };
 }
 
-function prepareTemplates(work: string, forge: string, real?: string) {
+function readingCases(): RenderCase[] {
+  return boundaryCases().map(({ group, name, files }) => {
+    const named = files.map((content, k) => [`${k}.forge`, content] as const);
+    return { group: `读 .forge ${group}`, name, files: Object.fromEntries(named), inputs: named.map(([path]) => path) };
+  });
+}
+
+function prepareTemplates(work: string, render: Render, real?: string) {
   const dir = join(work, "templates");
   mkdirSync(dir);
-  const render = Object.entries(PREP).map(([name, text]) => {
+  for (const [name, text] of Object.entries(PREP)) {
     writeFileSync(join(dir, `${name}.forge`), text);
-    return { inputs: [join(dir, `${name}.forge`)], output: join(dir, `${name}.pptx`) };
-  });
-  const answer = bridge(forge, { render });
-  answer.render.forEach((outcome, index) => {
-    if (!outcome.ok) throw new Error(`做测试底版失败：${outcome.error}`);
-    if (!existsSync(render[index]!.output)) throw new Error("做测试底版失败：没出文件");
-  });
+    render([join(dir, `${name}.forge`)], join(dir, `${name}.pptx`));
+  }
   return deriveTemplates({ slides: join(dir, "slides.pptx"), plain: join(dir, "plain.pptx") }, dir, DEFAULT_TEMPLATE, real);
 }
 
-function place(work: string, index: number, item: RenderCase): { py: string; ts: string } {
+function place(work: string, index: number, item: RenderCase): { a: string; b: string } {
   const base = join(work, "cases", String(index));
+  mkdirSync(base, { recursive: true });
   for (const [name, content] of Object.entries(item.files)) {
     mkdirSync(join(base, name, ".."), { recursive: true });
     writeFileSync(join(base, name), content);
   }
-  const py = `${base}-py`;
-  const ts = `${base}-ts`;
-  cpSync(base, py, { recursive: true });
-  cpSync(base, ts, { recursive: true });
-  return { py, ts };
+  const [a, b] = [`${base}-a`, `${base}-b`];
+  cpSync(base, a, { recursive: true });
+  cpSync(base, b, { recursive: true });
+  return { a, b };
 }
 
-function renderTs(dir: string, item: RenderCase): Outcome {
+function run(render: Render, dir: string, item: RenderCase): Outcome {
+  const clean = (text: string) => text.replaceAll(realpathSync(dir), "<case>").replaceAll(dir, "<case>");
   try {
-    const result = renderFiles(item.inputs.map(name => join(dir, name)), join(dir, "out.pptx"));
-    return { ok: true, slides: result.slideCount, warnings: result.warnings };
+    const result = render(item.inputs.map(name => join(dir, name)), join(dir, "out.pptx"));
+    return { ok: true, slides: result.slideCount, warnings: result.warnings.map(clean) };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? `${error.name}: ${error.message}` : String(error) };
+    return { ok: false, error: clean(error instanceof Error ? `${error.name}: ${error.message}` : String(error)) };
   }
 }
 
-function normalized(warnings: readonly string[], dir: string): string[] {
-  const real = realpathSync(dir);
-  return warnings.map(line => line.replaceAll(real, "<case>").replaceAll(dir, "<case>").replace(/<_io\.BytesIO object at 0x[0-9a-f]+>/g, "<_io.BytesIO object>"));
+function parts(path: string): [string, Uint8Array][] {
+  return Object.entries(unzipSync(readFileSync(path))).map(([name, data]) =>
+    name.endsWith(".xml") ? [name, strToU8(strFromU8(data).replace(TIMES, "").replace(FIELD_ID, '$1{}"'))] : [name, data],
+  );
 }
 
-function sameMerged(py: string, ts: string): boolean {
-  const read = (dir: string) => (existsSync(join(dir, "merged.forge")) ? JSON.parse(readFileSync(join(dir, "merged.forge"), "utf8")) : null);
-  return Bun.deepEquals(read(py), read(ts));
+function pptxDiff(a: string, b: string): string | null {
+  const [x, y] = [parts(a), parts(b)];
+  const names = (list: [string, Uint8Array][]) => list.map(([name]) => name).join("\n");
+  if (names(x) !== names(y)) return `部件不同\n      A：${names(x).replaceAll("\n", " ")}\n      B：${names(y).replaceAll("\n", " ")}`;
+  for (const [k, [name, p]] of x.entries()) {
+    const q = y[k]![1];
+    if (Buffer.from(p).equals(Buffer.from(q))) continue;
+    const at = p.findIndex((byte, i) => byte !== q[i]);
+    const first = at === -1 ? Math.min(p.length, q.length) : at;
+    const show = (data: Uint8Array) => Buffer.from(data.subarray(Math.max(0, first - 120), first + 120)).toString("utf8");
+    return `${name} 第 ${first} 个字节起不同\n      A：${show(p)}\n      B：${show(q)}`;
+  }
+  return null;
+}
+
+function sameMerged(a: string, b: string): boolean {
+  const read = (dir: string) => (existsSync(join(dir, "merged.forge")) ? readFileSync(join(dir, "merged.forge"), "utf8") : null);
+  return read(a) === read(b);
 }
 
 function validate(path: string): string | null {
@@ -109,7 +123,8 @@ function validate(path: string): string | null {
 
 const { values } = parseArgs({
   options: {
-    forge: { type: "string" },
+    a: { type: "string", default: "HEAD" },
+    b: { type: "string", default: "." },
     samples: { type: "string", default: SAMPLES },
     "no-real": { type: "boolean", default: false },
     show: { type: "string", default: "20" },
@@ -119,53 +134,40 @@ const { values } = parseArgs({
   },
 });
 
-const forge = forgeDir(values.forge, values.samples);
 const work = tempDir("render-compare-");
 try {
-  const real = values["no-real"] ? { cases: [] } : realCases(work, forge, values.samples);
-  const templates = prepareTemplates(work, forge, real.template);
-  const cases = [...fixtures(forge), ...real.cases, ...edgeCases(templates), ...blockCases()].filter(item => !values.only || item.group === values.only);
+  const [renderA, renderB] = [await programAt(values.a!, join(work, "programs")), await programAt(values.b!, join(work, "programs"))];
+  console.error(`A=${values.a}，B=${values.b}`);
+  const real = values["no-real"] ? { cases: [] } : realCases(work, values.samples!);
+  const templates = prepareTemplates(work, renderA, real.template);
+  const cases = [...fixtures(), ...real.cases, ...readingCases(), ...edgeCases(templates), ...blockCases()].filter(item => !values.only || item.group === values.only);
   const dirs = cases.map((item, index) => place(work, index, item));
-  const ours = cases.map((item, index) => renderTs(dirs[index]!.ts, item));
-  const theirs = bridge(forge, { render: cases.map((item, index) => ({ inputs: item.inputs.map(name => join(dirs[index]!.py, name)), output: join(dirs[index]!.py, "out.pptx") })) }).render;
-  const both = cases.flatMap((_, index) => (ours[index]!.ok && theirs[index]!.ok ? [index] : []));
-  const xml = bridge(forge, { compare: both.map(index => [join(dirs[index]!.py, "out.pptx"), join(dirs[index]!.ts, "out.pptx")]) }).compare;
-  const diffs = new Map(both.map((index, k) => [index, xml[k]!.diff]));
+  const outcomes = cases.map((item, index) => [run(renderA, dirs[index]!.a, item), run(renderB, dirs[index]!.b, item)] as const);
 
   const tallies = new Map<string, Tally>();
   const shown: string[] = [];
   const rejects: string[] = [];
-  const known: string[] = [];
   cases.forEach((item, index) => {
-    if (item.differs) {
-      const checked = ours[index]!.ok ? validate(join(dirs[index]!.ts, "out.pptx")) : ours[index]!.error;
-      const invalid = checked !== null && theirs[index]!.ok && validate(join(dirs[index]!.py, "out.pptx")) === checked ? null : checked;
-      const same = theirs[index]!.ok && ours[index]!.ok && !diffs.get(index);
-      known.push(`${same ? "竟然一样" : "不同"}  ${item.group} ${item.name}：${item.differs}${invalid ? `\n      新的出的文件有问题：${invalid}` : ""}`);
-      return;
-    }
     const tally = tallies.get(item.group) ?? { cases: 0, rejected: 0, diffs: 0, invalid: 0, inherited: 0 };
     tallies.set(item.group, tally);
     tally.cases += 1;
-    const py = theirs[index]!;
-    const ts = ours[index]!;
+    const [x, y] = outcomes[index]!;
+    const { a, b } = dirs[index]!;
     const problems: string[] = [];
-    if (!py.ok && !ts.ok) {
+    if (!x.ok && !y.ok) {
       tally.rejected += 1;
-      rejects.push(`${item.group} ${item.name}\n      Python：${py.error}\n      新的：  ${ts.error}`);
-      return;
-    }
-    if (!py.ok || !ts.ok) problems.push(`只有一边出错：Python ${py.ok ? "成功" : py.error}；新的 ${ts.ok ? "成功" : ts.error}`);
+      rejects.push(`${item.group} ${item.name}\n      ${y.error}`);
+      if (x.error !== y.error) problems.push(`报错不同\n      A：${x.error}\n      B：${y.error}`);
+    } else if (!x.ok || !y.ok) problems.push(`只有一边出错：A ${x.ok ? "成功" : x.error}；B ${y.ok ? "成功" : y.error}`);
     else {
-      if (py.slides !== ts.slides) problems.push(`页数 ${py.slides} ≠ ${ts.slides}`);
-      if (!Bun.deepEquals(normalized(py.warnings, dirs[index]!.py), normalized(ts.warnings, dirs[index]!.ts))) problems.push(`警告不同\n      Python：${JSON.stringify(py.warnings).slice(0, 400)}\n      新的：  ${JSON.stringify(ts.warnings).slice(0, 400)}`);
-      const diff = diffs.get(index);
+      if (x.slides !== y.slides) problems.push(`页数 ${x.slides} ≠ ${y.slides}`);
+      if (!Bun.deepEquals(x.warnings, y.warnings)) problems.push(`警告不同\n      A：${JSON.stringify(x.warnings).slice(0, 400)}\n      B：${JSON.stringify(y.warnings).slice(0, 400)}`);
+      const diff = pptxDiff(join(a, "out.pptx"), join(b, "out.pptx"));
       if (diff) problems.push(diff);
-      if (item.inputs.length > 1 && !sameMerged(dirs[index]!.py, dirs[index]!.ts)) problems.push("merged.forge 内容不同");
+      if (item.inputs.length > 1 && !sameMerged(a, b)) problems.push("merged.forge 内容不同");
       if (values.validate) {
-        const invalid = validate(join(dirs[index]!.ts, "out.pptx"));
-        const inherited = invalid !== null && validate(join(dirs[index]!.py, "out.pptx")) === invalid;
-        if (inherited) tally.inherited += 1;
+        const invalid = validate(join(b, "out.pptx"));
+        if (invalid !== null && validate(join(a, "out.pptx")) === invalid) tally.inherited += 1;
         else if (invalid) {
           tally.invalid += 1;
           problems.push(`officecli validate 没过：${invalid}`);
@@ -177,11 +179,10 @@ try {
       if (shown.length < Number(values.show)) shown.push(`${item.group} ${item.name}\n    ${problems.join("\n    ")}`);
     }
   });
-  console.table([...tallies].map(([group, t]) => ({ 类别: group, 输入: t.cases, 两边都拒绝: t.rejected, 差异: t.diffs, ...(values.validate ? { 校验没过: t.invalid, "Python 一样没过": t.inherited } : {}) })));
+  console.table([...tallies].map(([group, t]) => ({ 类别: group, 输入: t.cases, 两边都拒绝: t.rejected, 差异: t.diffs, ...(values.validate ? { 校验没过: t.invalid, "A 一样没过": t.inherited } : {}) })));
   shown.forEach(line => console.log(line));
   if (values.rejects) rejects.forEach(line => console.log(line));
-  if (known.length) console.log(`已知不同 ${known.length} 个：\n  ${known.join("\n  ")}`);
-  process.exitCode = [...tallies.values()].every(t => t.diffs === 0) && known.every(line => line.startsWith("不同") && !line.includes("\n")) ? 0 : 1;
+  process.exitCode = [...tallies.values()].every(t => t.diffs === 0) ? 0 : 1;
 } finally {
   stopResidents(work);
   cleanUp();

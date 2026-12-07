@@ -94,7 +94,7 @@ try {
   timed("build");
   record("拼一次，走字体缓存", "起进程到进程退出（含启动）；先拼一次把缓存填上", Array.from({ length: runs }, () => timed("build")));
   record("本地服务改一个字到重拼完", "发出保存请求到 /api/mtime 报出这次保存的重拼已完成（服务已在跑，不含启动）", await serveEdit());
-  record("转一次 PPTX", "起进程到进程退出（含启动、Chrome、pptx-forge、officecli 校验）", Array.from({ length: runs }, () => {
+  record("转一次 PPTX", "起进程到进程退出（含启动、Chrome、画 PPTX、officecli 校验）", Array.from({ length: runs }, () => {
     const ms = timed("pptx");
     stopResidents(root);
     return ms;

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -6,9 +6,9 @@ import { parseArgs } from "node:util";
 import { deflateSync } from "node:zlib";
 import { isElement, textOf, tree, walk, type Element } from "../src/deck/html.ts";
 import { norm } from "../src/deck/text.ts";
-import { builtConfig, cleanUp, CLI, commandFor, Deck, locate, REPO, spawn, upgrade, type At, type Command, type Done, type Server } from "../tests/harness.ts";
+import { builtConfig, cleanUp, commandFor, Deck, locate, REPO, spawn, upgrade, type At, type Command, type Done, type Server } from "../tests/harness.ts";
 import { openChrome, screenshots, type Chrome } from "./chrome.ts";
-import { commitAll, copyDeck, deckFromTemplate, realDecks, SAMPLES, sh, stopResidents } from "./decks.ts";
+import { commitAll, copyDeck, deckFromTemplate, realDecks, SAMPLES, sh, sourceAt, stopResidents } from "./decks.ts";
 import { diff, digest, masked, masker, type Glyphs, type Item } from "./golden-diff.ts";
 
 type Side = { label: "A" | "B"; ref: string; deck: Deck; items: Map<string, Item & { group: string }>; paths: [string, string][] };
@@ -682,17 +682,7 @@ function compare(key: string, a: Side, b: Side, glyphs: Map<string, Glyphs>): { 
 }
 
 function program(ref: string): string {
-  if (ref === ".") return CLI;
-  const commit = sh(["git", "rev-parse", "--verify", `${ref}^{commit}`], REPO).trim();
-  const dir = join(root, "programs", commit);
-  if (!existsSync(dir)) {
-    say(`取出 ${ref}（${commit.slice(0, 7)}）`);
-    mkdirSync(dir, { recursive: true });
-    sh(["git", "archive", "-o", join(dir, "src.tar"), commit], REPO);
-    sh(["tar", "-xf", "src.tar"], dir);
-    sh([process.execPath, "install", "--frozen-lockfile"], dir);
-  }
-  return join(dir, "src", "cli.ts");
+  return join(sourceAt(ref, join(root, "programs")), "src", "cli.ts");
 }
 
 async function main(): Promise<number> {
