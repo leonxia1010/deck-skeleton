@@ -11,7 +11,7 @@
   function ed() { return D.ed && D.ed.cur(); }
   function typing() { var c = ed(); return !!c && c.kind === 'text'; }
   function stop(e, keepDefault) { e.stopImmediatePropagation(); if (!keepDefault) e.preventDefault(); }
-  function keep(b) { b.onmousedown = function (e) { e.preventDefault(); }; return b; }  // 点了不抢走页面上的光标
+  function keep(b) { b.onmousedown = function (e) { e.preventDefault(); }; return b; }
 
   var top = el('div'), left = el('div'), status = el('div'), menu = el('div');
   top.id = 'sh-top'; left.id = 'sh-left'; status.id = 'sh-status'; menu.id = 'sh-menu';

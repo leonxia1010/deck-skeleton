@@ -1,7 +1,4 @@
 #!/bin/sh
-# 把某个版本标签里的 skill/ 装到技能安装目录。
-# 用法：scripts/release.sh <版本标签> [--dry-run]
-# 安装目录只归这个脚本管，不手改。回上一版就是拿旧标签再跑一次。
 set -eu
 
 TAG="${1:-}"
@@ -23,7 +20,6 @@ if ! git -C "$REPO" cat-file -e "$TAG:skill/SKILL.md" 2>/dev/null; then
   exit 1
 fi
 
-# 已有内容的安装目录必须带本脚本写的 VERSION 文件，否则不碰。
 OLD="（无）"
 if [ -d "$INSTALL" ] && [ -n "$(ls -A "$INSTALL")" ]; then
   if [ ! -f "$INSTALL/VERSION" ]; then
@@ -67,11 +63,9 @@ if [ "$MODE" = "--dry-run" ]; then
 fi
 
 mkdir -p "$INSTALL"
-# 按内容比对，不看修改时间：同一秒内的两次提交、大小相同的文件也不会漏。
 rsync -a --checksum --delete "$TMP/skill/" "$INSTALL/"
 echo "已装 ${TAG}，原来是 ${OLD}，安装目录：${INSTALL}"
 
-# 软链只在不存在时新建，已有的不动。
 if [ -L "$LINK" ] || [ -e "$LINK" ]; then
   if [ "$(cd "$LINK" 2>/dev/null && pwd -P)" != "$(cd "$INSTALL" && pwd -P)" ]; then
     echo "注意：$LINK 已存在，但指向的不是安装目录，没有改它" >&2

@@ -1,7 +1,3 @@
-/* deck-skeleton 母版视图。只在工作版里有，交付版（--final）不带。稿子里不要改这个文件。
-   母版是稿子目录里的 master.html：里面带 data-m 的东西（logo、每页都有的一行字）拼装时放进每一页。
-   按 M（或工具条上的「母版」）进母版视图：拖元素改位置，拖右下角的圆点改大小，方向键微调（加 Shift 一次 10），双击恢复原值。
-   拖的时候会贴到出血线和页面中线上。用本地服务（bun skeleton/cli.js serve）打开时改动存进 deck.json 的 master 并重拼；直接双击打开只是预览。 */
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage'), root = document.documentElement;
@@ -21,7 +17,6 @@
 
   function nameOf(el) { return el.getAttribute('data-m'); }
   function rect(el) { return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }; }
-  // 和 src/deck/build.ts 的 masterCss 写出来的规则一样
   function rule(n, b) {
     return '.slide [data-m="' + n + '"]{left:' + b.x + 'px;top:' + b.y + 'px;right:auto;bottom:auto;width:' + b.w + 'px;height:' + (b.h == null ? 'auto' : b.h + 'px') + '}';
   }
@@ -37,7 +32,6 @@
     box.classList.toggle('m-low', b.y < 70);
     box.classList.add('open');
   }
-  // 当场生效：一条样式规则管住每一页上的这个元素。图片只存宽，高跟着比例走
   function apply(el, b) {
     var out = { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w) };
     if (el.tagName !== 'IMG') out.h = Math.round(b.h);
@@ -99,7 +93,7 @@
     if (el && view.contains(el)) { select(el); drag(e, 'move'); }
     else if (view.contains(e.target)) select(null);
   });
-  stage.addEventListener('dragstart', function (e) { if (on) e.preventDefault(); });  // 不让浏览器把图片当文件拖走
+  stage.addEventListener('dragstart', function (e) { if (on) e.preventDefault(); });
   stage.addEventListener('dblclick', function (e) {
     var el = on && e.target.closest && e.target.closest('[data-m]');
     if (el && view.contains(el)) put(nameOf(el), null);
@@ -128,7 +122,6 @@
     if (!has) { D.toast('这份稿子还没有母版：让 AI 在稿子目录里建一个 master.html', 3500); return; }
     if (on) exit(); else enter();
   }
-  // 在母版视图里翻了页，就算退出
   document.addEventListener('deck:show', function () { if (on) { view.classList.remove('on'); leave(); } });
 
   addEventListener('keydown', function (e) {
