@@ -20272,20 +20272,54 @@ function* walk2(root) {
   for (const node of elements(root))
     yield* walk2(node);
 }
+function dropBlankText(root) {
+  for (const element of walk2(root)) {
+    if (!elements(element).length)
+      continue;
+    for (let node = element.firstChild;node; ) {
+      const next = node.nextSibling;
+      if (node.nodeType === node.TEXT_NODE && !/[^ \t\n\r]/.test(node.nodeValue ?? ""))
+        element.removeChild(node);
+      node = next;
+    }
+  }
+  return root;
+}
 function* iter(root, tags) {
   for (const node of walk2(root))
     if (tags.some((tag) => is(node, tag)))
       yield node;
 }
+function declared(element, attribute) {
+  for (let node = element;node; node = node.parentNode?.nodeType === node.ELEMENT_NODE ? node.parentNode : null) {
+    if (node.hasAttribute(attribute))
+      return node.getAttribute(attribute);
+  }
+  return null;
+}
+function adopt(node) {
+  const parent = node.parentNode;
+  for (const attribute of Array.from(node.attributes)) {
+    if ((attribute.name === "xmlns" || attribute.name.startsWith("xmlns:")) && declared(parent, attribute.name) === attribute.value)
+      node.removeAttributeNode(attribute);
+  }
+  return node;
+}
+function append(parent, node) {
+  parent.appendChild(node);
+  return adopt(node);
+}
 function addNext(anchor, node) {
   anchor.parentNode.insertBefore(node, anchor.nextSibling);
+  adopt(node);
 }
 function insert(parent, index, node) {
   parent.insertBefore(node, elements(parent)[index] ?? null);
+  adopt(node);
 }
 function insertBefore(parent, node, successors) {
   parent.insertBefore(node, elements(parent).find((sibling) => successors.some((tag) => is(sibling, tag))) ?? null);
-  return node;
+  return adopt(node);
 }
 function getOrAdd(parent, tag, successors = []) {
   return find(parent, tag) ?? insertBefore(parent, make(parent.ownerDocument, tag), successors);
@@ -20757,7 +20791,9 @@ var NOT_XML_CHAR2 = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff
 var DECLARE = `xmlns:a="${NS.a}" xmlns:p="${NS.p}" xmlns:r="${NS.r}"`;
 var SLIDE_XML = `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` + `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 function template(name) {
-  return readFileSync4(join4(TEMPLATES, name), "utf8");
+  const doc = parseXml(readFileSync4(join4(TEMPLATES, name), "utf8"));
+  dropBlankText(doc.documentElement);
+  return doc;
 }
 function xmlText(value) {
   if (NOT_XML_CHAR2.test(value))
@@ -21034,7 +21070,7 @@ function addTable(tree, rows, columns, box) {
 function addChartFrame(tree, relationshipId, box) {
   const id = nextShapeId(tree);
   const chart = `<c:chart xmlns:c="${NS.c}" r:id="${relationshipId}"/>`;
-  const frame = tree.appendChild(fragment(tree.ownerDocument, graphicFrame(id, `Chart ${id - 1}`, box, CHART_URI, chart)));
+  const frame = append(tree, fragment(tree.ownerDocument, graphicFrame(id, `Chart ${id - 1}`, box, CHART_URI, chart)));
   recalculateExtents(tree);
   return frame;
 }
@@ -21090,7 +21126,7 @@ function clonePlaceholder(notes, ph) {
     if (value !== fallback)
       added.setAttribute(name, value);
   if (TEXT_PLACEHOLDERS.has(type))
-    shape.appendChild(fragment(doc, `<p:txBody ${DECLARE}><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>`));
+    append(shape, fragment(doc, `<p:txBody ${DECLARE}><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>`));
   insertBefore(find(find(notes, "p:cSld"), "p:spTree"), shape, ["p:extLst"]);
 }
 function allIds(root) {
@@ -21653,18 +21689,7 @@ function parseChart(xml, data) {
   encodable(xml);
   if (!isXmlText(xml) || !wellFormed(data))
     throw new Error("the chart XML is not well-formed");
-  const root = parseXml(xml).documentElement;
-  for (const element of walk2(root)) {
-    if (!elements(element).length)
-      continue;
-    for (let node = element.firstChild;node; ) {
-      const next = node.nextSibling;
-      if (node.nodeType === node.TEXT_NODE && !/[^ \t\n\r]/.test(node.nodeValue ?? ""))
-        element.removeChild(node);
-      node = next;
-    }
-  }
-  return root;
+  return dropBlankText(parseXml(xml).documentElement);
 }
 function addChart(pkg, slide, tree, kind, box, data) {
   const chartSpace = parseChart(chartXml(kind, data), data);
@@ -26189,13 +26214,13 @@ function withAttribute(openTag, name, value) {
   const cut = openTag.length - (openTag.endsWith("/>") ? 2 : 1);
   return rstrip(openTag.slice(0, cut)) + " " + written + openTag.slice(cut);
 }
-function declared(style, prop) {
+function declared2(style, prop) {
   return new RegExp(`(?:^|;)${S}*${prop}${S}*:${S}*([^;]*)`, "du").exec(style);
 }
 function withBox(openTag, box) {
   let style = attributeValue(openTag, "style");
   for (const [prop, value] of box) {
-    const m = declared(style, prop);
+    const m = declared2(style, prop);
     if (value === null)
       style = m ? strip(style.slice(0, m.index) + style.slice(m.index + m[0].length)).replace(/^;+|;+$/g, "") : style;
     else if (m)
@@ -26210,7 +26235,7 @@ function withBox(openTag, box) {
 }
 function boxLabel(oldTag, newTag) {
   const px = (tag, prop) => {
-    const m = declared(attributeValue(tag, "style"), prop);
+    const m = declared2(attributeValue(tag, "style"), prop);
     if (!m)
       return "";
     const v = strip(m[1]);

@@ -1,7 +1,7 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { elements, EMU_PER_PT, find, findAll, getOrAdd, insertBefore, is, iter, make, remove, sub, type Tag, walk, xmlCompatible } from "./oxml.ts";
+import { append, dropBlankText, elements, EMU_PER_PT, find, findAll, getOrAdd, insertBefore, is, iter, make, remove, sub, type Tag, walk, xmlCompatible } from "./oxml.ts";
 import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./package.ts";
 import { formatG, ValueError } from "./python.ts";
 import { ForgeError } from "./schema.ts";
@@ -31,8 +31,10 @@ const SLIDE_XML =
   `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
   `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 
-function template(name: string): string {
-  return readFileSync(join(TEMPLATES, name), "utf8");
+function template(name: string): Document {
+  const doc = parseXml(readFileSync(join(TEMPLATES, name), "utf8"));
+  dropBlankText(doc.documentElement!);
+  return doc;
 }
 
 function xmlText(value: string): string {
@@ -346,7 +348,7 @@ export function addTable(tree: Element, rows: number, columns: number, box: Box)
 export function addChartFrame(tree: Element, relationshipId: string, box: Box): Element {
   const id = nextShapeId(tree);
   const chart = `<c:chart xmlns:c="${NS.c}" r:id="${relationshipId}"/>`;
-  const frame = tree.appendChild(fragment(tree.ownerDocument!, graphicFrame(id, `Chart ${id - 1}`, box, CHART_URI, chart))) as Element;
+  const frame = append(tree, fragment(tree.ownerDocument!, graphicFrame(id, `Chart ${id - 1}`, box, CHART_URI, chart)));
   recalculateExtents(tree);
   return frame;
 }
@@ -414,7 +416,7 @@ function clonePlaceholder(notes: Element, ph: Element): void {
   const attrs = [["type", type, "obj"], ["idx", String(index), "0"], ["orient", orient, "horz"], ["sz", size, "full"]] as const;
   const added = sub(find(find(shape, "p:nvSpPr")!, "p:nvPr")!, "p:ph");
   for (const [name, value, fallback] of attrs) if (value !== fallback) added.setAttribute(name, value);
-  if (TEXT_PLACEHOLDERS.has(type)) shape.appendChild(fragment(doc, `<p:txBody ${DECLARE}><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>`));
+  if (TEXT_PLACEHOLDERS.has(type)) append(shape, fragment(doc, `<p:txBody ${DECLARE}><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>`));
   insertBefore(find(find(notes, "p:cSld")!, "p:spTree")!, shape, ["p:extLst"]);
 }
 

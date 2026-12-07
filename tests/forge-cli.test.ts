@@ -9,6 +9,13 @@ function deck(blocks: object[], header: object = {}): string {
 }
 
 describe("转 PPT 的整份文档", () => {
+  test("形状不重复声明页上已有的命名空间，讲稿页和讲稿母版里没有缩进用的空白", () => {
+    const rendered = renderSource(deck([{ tbox: "字", bbox: [0, 0, 100, 20] }, { rect: "", bbox: [0, 30, 50, 50] }, { group: [{ rect: "", bbox: [0, 0, 5, 5] }], bbox: [100, 100, 50, 50] }], { title: "t" }).replace('"panels":[{', '"panels":[{"memo":"讲稿",'));
+    const xml = (name: string) => new TextDecoder().decode(rendered.files[name]!).replace(/^<\?xml[^>]*\?>\n/, "");
+    expect(xml("ppt/slides/slide1.xml").match(/xmlns:/g)).toHaveLength(3);
+    for (const name of ["ppt/notesSlides/notesSlide1.xml", "ppt/notesMasters/notesMaster1.xml", "ppt/theme/theme2.xml"]) expect({ name, blank: />\s+</.test(xml(name)) }).toEqual({ name, blank: false });
+  });
+
   test("讲稿、隐藏页和切换效果", () => {
     const rendered = renderSource(
       JSON.stringify({

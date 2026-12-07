@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { elements, encodable, isXmlText, sub, walk } from "./oxml.ts";
+import { dropBlankText, encodable, isXmlText, sub } from "./oxml.ts";
 import { CONTENT_TYPE, NS, type Package, type PartName, parseXml, REL } from "./package.ts";
 import { addChartFrame } from "./presentation.ts";
 import { floatStr, IndexError, str, ValueError } from "./python.ts";
@@ -198,16 +198,7 @@ function wellFormed(data: ChartData): boolean {
 function parseChart(xml: string, data: ChartData): Element {
   encodable(xml);
   if (!isXmlText(xml) || !wellFormed(data)) throw new Error("the chart XML is not well-formed");
-  const root = parseXml(xml).documentElement!;
-  for (const element of walk(root)) {
-    if (!elements(element).length) continue;
-    for (let node = element.firstChild; node; ) {
-      const next = node.nextSibling;
-      if (node.nodeType === node.TEXT_NODE && !/[^ \t\n\r]/.test(node.nodeValue ?? "")) element.removeChild(node);
-      node = next;
-    }
-  }
-  return root;
+  return dropBlankText(parseXml(xml).documentElement!);
 }
 
 export function addChart(pkg: Package, slide: PartName, tree: Element, kind: ChartKind, box: Box, data: ChartData): Chart {

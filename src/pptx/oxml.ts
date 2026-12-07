@@ -97,21 +97,55 @@ export function* walk(root: Element): Generator<Element> {
   for (const node of elements(root)) yield* walk(node);
 }
 
+export function dropBlankText(root: Element): Element {
+  for (const element of walk(root)) {
+    if (!elements(element).length) continue;
+    for (let node = element.firstChild; node; ) {
+      const next = node.nextSibling;
+      if (node.nodeType === node.TEXT_NODE && !/[^ \t\n\r]/.test(node.nodeValue ?? "")) element.removeChild(node);
+      node = next;
+    }
+  }
+  return root;
+}
+
 export function* iter(root: Element, tags: readonly Tag[]): Generator<Element> {
   for (const node of walk(root)) if (tags.some(tag => is(node, tag))) yield node;
 }
 
+function declared(element: Element, attribute: string): string | null {
+  for (let node: Element | null = element; node; node = node.parentNode?.nodeType === node.ELEMENT_NODE ? (node.parentNode as Element) : null) {
+    if (node.hasAttribute(attribute)) return node.getAttribute(attribute);
+  }
+  return null;
+}
+
+export function adopt(node: Element): Element {
+  const parent = node.parentNode as Element;
+  for (const attribute of Array.from(node.attributes)) {
+    if ((attribute.name === "xmlns" || attribute.name.startsWith("xmlns:")) && declared(parent, attribute.name) === attribute.value) node.removeAttributeNode(attribute);
+  }
+  return node;
+}
+
+export function append(parent: Element, node: Element): Element {
+  parent.appendChild(node);
+  return adopt(node);
+}
+
 export function addNext(anchor: Element, node: Element): void {
   anchor.parentNode!.insertBefore(node, anchor.nextSibling);
+  adopt(node);
 }
 
 export function insert(parent: Element, index: number, node: Element): void {
   parent.insertBefore(node, elements(parent)[index] ?? null);
+  adopt(node);
 }
 
 export function insertBefore(parent: Element, node: Element, successors: readonly Tag[]): Element {
   parent.insertBefore(node, elements(parent).find(sibling => successors.some(tag => is(sibling, tag))) ?? null);
-  return node;
+  return adopt(node);
 }
 
 export function getOrAdd(parent: Element, tag: Tag, successors: readonly Tag[] = []): Element {
