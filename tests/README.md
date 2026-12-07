@@ -61,6 +61,7 @@ test("页面上改一个字", async () => {
 - `builtConfig(html)`：拼出来的网页里 `window.DECK` 那一行，解析好。
 - `hasChrome()`：本机有没有 Chrome，找法和 `topptx.py` 一样。要 Chrome 的测试用 `describe.skipIf(!hasChrome())`。
 - `upgrade(目录)`：升级一份稿子，回 `{ code, out, err }`。
+- 转 PPT：`pptx --keep` 会在输出里写「中间文件在 …」，那个目录里有每种语言的 `.forge`（JSON）和截的图。转出来的 PPTX 用 `tests/pptx.ts` 的 `readPptx` 读回每页的形状、字、讲稿和参考线。
 
 ## 从一个 Python 测试改过来
 
