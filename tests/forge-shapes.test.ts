@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { attrs, box, CANNOT_RUN, children, EMU, find, findAll, groupShapes, names, render, renderFixture, renderSource, type Rendered, rId, shapes, text } from "./forge.ts";
+import { attrs, box, CANNOT_RUN, children, EMU, find, findAll, groupShapes, names, parse, render, renderFixture, renderSource, type Rendered, rId, shapes, text } from "./forge.ts";
 
 const SQUARE = readFileSync(join(import.meta.dir, "fixtures", "images", "gray-progressive.jpg"));
 
@@ -16,7 +16,17 @@ describe.skipIf(CANNOT_RUN)("转 PPT 的示范稿", () => {
     simple = renderFixture("simple.forge");
   });
 
-  test("封面标题", () => {
+  test("页面大小、页数和版式", () => {
+    expect(simple.warnings).toEqual(["[slide 2] blocks/5: table has no row_heights; rows share the bbox height evenly"]);
+    const size = find(parse(simple.files["ppt/presentation.xml"]!), "p:sldSz")!;
+    expect([size.getAttribute("cx"), size.getAttribute("cy")]).toEqual(["12192000", "6858000"]);
+    expect(simple.slides).toHaveLength(3);
+    const layouts = [1, 2, 3].map(slide => Object.values(simple.rels(slide)).find(rel => rel.target.includes("slideLayout"))!.target.replace("../", "ppt/"));
+    expect(layouts.map(layout => find(parse(simple.files[layout]!), "p:cSld")!.getAttribute("name"))).toEqual(["Blank", "Blank", "Blank"]);
+  });
+
+  test("封面背景和标题", () => {
+    expect(find(simple.slides[0], "p:cSld/p:bg/p:bgPr/a:solidFill/a:srgbClr")!.getAttribute("val")).toBe("051C2C");
     const title = shapes(simple.slides[0]!)[0]!;
     expect(box(title)).toEqual([80, 180, 800, 80]);
     expect(text(title)).toBe("Company Presentation");
@@ -98,6 +108,12 @@ describe.skipIf(CANNOT_RUN)("转 PPT 的示范稿", () => {
     const outline = find(line, "p:spPr/a:ln")!;
     expect(outline.getAttribute("w")).toBe("6350");
     expect(find(outline, "a:solidFill/a:srgbClr")!.getAttribute("val")).toBe("CCCCCC");
+  });
+
+  test("空白模板是宽屏、主题字体是 Arial", () => {
+    expect(find(parse(simple.files["ppt/presentation.xml"]!), "p:sldSz")!.hasAttribute("type")).toBe(false);
+    const theme = parse(simple.files["ppt/theme/theme1.xml"]!);
+    expect(findAll(theme, "a:themeElements/a:fontScheme").flatMap(scheme => children(scheme).map(fonts => find(fonts, "a:latin")!.getAttribute("typeface")))).toEqual(["Arial", "Arial"]);
   });
 
   test("宏样例", () => {

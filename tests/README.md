@@ -20,8 +20,9 @@ DECK_IMPL=bun bun test
 | 升级 | `python3 -I skill/scripts/new_deck.py --upgrade <目录>` | `bun src/cli.ts upgrade <目录>` |
 | 拼装、查版面、转 PPT | 在稿子目录里 `python3 -I skeleton/build.py`、`check.py`、`topptx.py` | 在稿子目录里 `bun src/cli.ts build`、`check`、`pptx` |
 | 本地服务 | `python3 -I skeleton/serve.py --port N` | `bun src/cli.ts serve --port N` |
+| `.forge` 出 PPTX | `uv run --quiet --project <pptx-forge 目录> pptx-forge …` | `bun src/cli.ts forge …` |
 
-`python3` 用 PATH 上的那个。`DECK_IMPL` 写了别的值，一个测试都不跑，直接报错。
+`python3` 用 PATH 上的那个。pptx-forge 的目录照环境变量 `PPTX_FORGE`、`tests/samples.local.json` 的 `pptx_forge` 的顺序找；`DECK_IMPL=python` 时找不到，`forge-*.test.ts` 整组跳过。pptx-forge 的测试搬到了哪里见 `tests/forge-tests.md`。`DECK_IMPL` 写了别的值，一个测试都不跑，直接报错。
 
 ## 写一个黑盒测试
 
