@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join, relative } from "node:path";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
-import { GRID_KEYS, main as build } from "./build.ts";
-import { strip, WORD_CHARS } from "./chars.ts";
+import { GRID_KEYS, main as build, readConfig, readText, workPage } from "./build.ts";
+import { codePoints, strip, WORD_CHARS } from "./chars.ts";
+import * as edit from "./edit.ts";
 import { DeckError, UsageError } from "./error.ts";
-import { dump, isObj, parse, truthy, type Json, type Obj } from "./json.ts";
+import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
+import { Conflict } from "./pages.ts";
 
 type Stamp = Map<string, string>;
 type Token = string;
@@ -49,9 +51,10 @@ function json(status: number, body: Body): Response {
 
 function failed(e: unknown): Response {
   if (e instanceof NotMoved) return json(501, { error: e.message });
+  if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
   if (e instanceof ArchiveError) return json(409, { error: e.message });
-  if (e instanceof BuildFailed) return json(500, { error: `写进去了，但重拼失败：${e.message}` });
   if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
+  if (e instanceof DeckError && !(e instanceof UsageError)) return json(500, { error: `写进去了，但重拼失败：${e.message}` });
   throw e;
 }
 
@@ -113,6 +116,43 @@ function fields(data: Json): Obj {
 function need(data: Obj, key: string): Json {
   if (!(key in data)) throw new BadRequest(`缺 ${key}`);
   return data[key]!;
+}
+
+function textOrNothing(v: Json | undefined, what: string): void {
+  if (truthy(v) && typeof v !== "string") throw new BadRequest(`${what} 要是文字`);
+}
+
+function atIn(v: Json | undefined, what: string): void {
+  if (!isObj(v)) throw new BadRequest(`${what} 要是一个对象`);
+  for (const k of ["text", "before", "after"]) textOrNothing(v[k], `${what}.${k}`);
+}
+
+function editsIn(edits: Json): Obj[] {
+  if (!Array.isArray(edits)) throw new BadRequest("edits 要是一个列表");
+  for (const e of edits) {
+    if (!isObj(e)) throw new BadRequest("edits 里每一项要是一个对象");
+    if (typeof need(e, "page") !== "string") throw new BadRequest("page 要是文字");
+    if (typeof need(e, "lang") !== "string") throw new BadRequest("lang 要是文字");
+    const notes = truthy(e.notes);
+    const other = truthy(e.box) || truthy(e.image) || "kids" in e || "for" in e || truthy(e.split);
+    if (other || !notes) atIn(need(e, "at"), "at");
+    if (truthy(e.box) && !isObj(e.box)) throw new BadRequest("box 要是一个对象");
+    if (truthy(e.image)) {
+      if (!isObj(e.image)) throw new BadRequest("image 要是一个对象");
+      textOrNothing(e.image.name, "image.name");
+    }
+    for (const kid of Array.isArray(e.kids) ? e.kids : []) {
+      if (!isObj(kid)) throw new BadRequest("kids 里每一项要是一个对象");
+      for (const k of ["like", "at"]) if (isObj(kid[k])) atIn(kid[k], `kids.${k}`);
+    }
+    if (notes || !other) textOrNothing(e.html, "html");
+    if (notes) textOrNothing(e.text, "text");
+  }
+  return edits as Obj[];
+}
+
+function byIn(data: Obj): string {
+  return codePoints(truthy(data.by) ? str(data.by) : "", 0, 40);
 }
 
 function shaIn(v: Json): string {
@@ -200,9 +240,48 @@ export class Service {
   }
 
   private readonly posts: Record<string, Action> = {
-    "/api/save": later("7、8"),
-    "/api/undo": later("7、8"),
-    "/api/replace": later("7"),
+    "/api/save": async data => {
+      const raw = need(data, "edits");
+      if (truthy(data.pages)) return later("8")(data);
+      const edits = editsIn(raw), by = byIn(data), cfg = readConfig(this.root);
+      const before = new Map<string, [string, string]>();
+      for (const e of edits) {
+        try {
+          const path = edit.pageFile(this.root, e.page as string);
+          if (!before.has(e.page as string)) before.set(e.page as string, [path, readText(path)]);
+        } catch (x) {
+          if (!(x instanceof Conflict)) throw x;
+        }
+      }
+      const out = edit.saveMany(this.root, cfg, edits, by);
+      const warn = [...before.values()].flatMap(([path, old]) => edit.newWarnings(basename(path), old, readText(path)));
+      warn.push(...out.files.filter(f => !f.endsWith(".html")).map(f => `新图存成了 ${relative(this.root, f)}，记得在 assets/来源.md 补上它的来源`));
+      return {
+        token: out.files.length ? this.wrote(out.files) : null, saved: out.saved.map(BigInt), failed: out.failed, warn,
+        pages: new Map([...before.keys()].map(name => [name, workPage(this.root, cfg, name)])), files: null, pagesError: "",
+      };
+    },
+    "/api/undo": async data => {
+      const cfg = readConfig(this.root);
+      if (truthy(data.batch)) {
+        const [undone, left] = edit.undoBatch(this.root, cfg, data.batch!);
+        return { undone: BigInt(undone.length), left: left.map(c => c.id!), mtime: undone.length ? await this.rebuild(null) : null };
+      }
+      const id = need(data, "id");
+      if (edit.isPageRecord(this.root, id)) return later("8")(data);
+      const [page, left] = edit.undo(this.root, cfg, id, truthy(data.step));
+      return this.onePage(cfg, page, true, left);
+    },
+    "/api/replace": async data => {
+      const cfg = readConfig(this.root);
+      const dry = !truthy(data.write);
+      const find = need(data, "find"), to = data.to, langs = data.langs;
+      textOrNothing(find, "find");
+      textOrNothing(to, "to");
+      if (truthy(langs) && !Array.isArray(langs)) throw new BadRequest("langs 要是一个列表");
+      const out = edit.replaceAll(this.root, cfg, truthy(find) ? (find as string) : "", truthy(to) ? (to as string) : "", truthy(langs) ? (langs as Json[]) : null, byIn(data), dry);
+      return { hits: out.hits, skipped: out.skipped, batch: out.batch, mtime: out.changes.length ? await this.rebuild(null) : null };
+    },
     "/api/archive/compare": async data => {
       const id = data.id;
       if (truthy(id)) archive.compareWith(this.root, shaIn(id ?? null));
@@ -219,6 +298,10 @@ export class Service {
     },
   };
 
+  private onePage(cfg: Obj, page: string, changed: boolean, change: Obj | null): Body {
+    return { token: changed ? this.wrote([edit.pageFile(this.root, page)]) : null, change, name: page, page: workPage(this.root, cfg, page) };
+  }
+
   private readonly gets: Record<string, (url: URL, local: boolean) => Promise<Response> | Response> = {
     "/": () => reply(200, readFileSync(this.index), "text/html; charset=utf-8"),
     "/index.html": () => reply(200, readFileSync(this.index), "text/html; charset=utf-8"),
@@ -226,6 +309,7 @@ export class Service {
       const state = readJson(join(this.review, "comments.json"), {});
       return json(200, {
         state, rev: this.reviewRev(), done: readJson(join(this.review, "done.json"), []), replies: readJson(join(this.review, "replies.json"), {}),
+        where: isObj(state) ? edit.resolveMarks(this.root, readConfig(this.root), state) : new Map(),
       });
     },
     "/api/mtime": () => {
@@ -248,8 +332,18 @@ export class Service {
         return reply(409, e.message, "text/plain; charset=utf-8");
       }
     },
-    "/api/changes": () => json(501, { error: notMoved("7") }),
-    "/api/page": () => json(501, { error: notMoved("7") }),
+    "/api/changes": async (_, local) => json(200, { ...(await this.queued(() => edit.listing(this.root, readConfig(this.root)))), local }),
+    "/api/page": url => {
+      const cfg = readConfig(this.root);
+      let page;
+      try {
+        page = workPage(this.root, cfg, url.searchParams.get("name") ?? "");
+      } catch (e) {
+        if (!(e instanceof DeckError)) throw e;
+        return json(500, { error: e.message });
+      }
+      return page ? json(200, page) : json(404, { error: "稿子里没有这一页" });
+    },
     "/api/pages": () => json(501, { error: notMoved("8") }),
     "/api/archive/pages": () => json(501, { error: notMoved("8") }),
   };
