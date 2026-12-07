@@ -15,3 +15,4 @@
 | `test_versions.py` | 29 | 29 | 0 |
 | `test_layout.py` | 18 | 18 | 0 |
 | `test_check.py` | 7 | 7 | 0 |
+| `test_pages.py` | 34 | 34 | 0 |
