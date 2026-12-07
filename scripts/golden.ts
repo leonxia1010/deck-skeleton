@@ -24,6 +24,7 @@ const { values } = parseArgs({
     only: { type: "string" },
     samples: { type: "string", default: SAMPLES },
     "build-only": { type: "boolean", default: false },
+    "archive-only": { type: "boolean", default: false },
   },
 });
 
@@ -31,6 +32,8 @@ const impl = (raw: string): Impl => {
   if (raw !== "python" && raw !== "bun") throw new Error(`--a、--b 只认 python 或 bun，现在是「${raw}」`);
   return raw;
 };
+
+if (values["build-only"] && values["archive-only"]) throw new Error("--build-only 和 --archive-only 只能选一个");
 
 const say = (line: string) => console.error(`[${new Date().toTimeString().slice(0, 8)}] ${line}`);
 
@@ -221,6 +224,45 @@ function archive(side: Side): void {
   });
 }
 
+function withoutShas(value: unknown, shas: Map<string, string>): unknown {
+  const label = (sha: string) => shas.get(sha) ?? shas.set(sha, `<存档${shas.size + 1}>`).get(sha)!;
+  if (typeof value === "string") return value.replace(/\b[0-9a-f]{40}\b/g, label);
+  if (Array.isArray(value)) return value.map(v => withoutShas(v, shas));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([k]) => k !== "ts").map(([k, v]) => [k, withoutShas(v, shas)]));
+  return value;
+}
+
+async function archiveFlow(side: Side): Promise<void> {
+  const deck = side.deck;
+  const pages: string[] = builtConfig(deck.read("index.html")).pages;
+  const page = pages[1] ?? pages[0]!;
+  say(`${side.label} ${side.impl}：本地服务上留底、比、退回`);
+  const s = await deck.serve();
+  const shas = new Map<string, string>();
+  const step = async (name: string, call: Promise<{ status: number; body: any }>) => {
+    const r = await call;
+    await settled(s);
+    return reply(side, name, Promise.resolve({ status: r.status, body: withoutShas(r.body, shas) })).then(() => r.body);
+  };
+  const base: string = (await step("01 存档列表（开始）", s.get("/api/archives"))).timeline[0].id;
+  const file = deck.pageFile(page);
+  deck.write(file, deck.read(file) + "\n<!-- 金样 -->\n");
+  await step("02 拖出血线，留底", s.put("/api/grid", { name: "body-top", value: 333 }));
+  await step("03 和开始时比", s.post("/api/archive/compare", { id: base }));
+  const kept: string = (await step("04 存档列表（比着）", s.get("/api/archives"))).timeline.find((a: any) => a.kept_at === "page-save").id;
+  const view = await s.get(`/api/archive/view?id=${base}`);
+  put(side, "接口回复", "05 看开始时的样子", { kind: "json", data: { status: view.status } });
+  putHtml(side, "存档网页", "开始时的样子", normalize(side, view.body));
+  await step("06 退回一页", s.post("/api/archive/restore", { id: base, page }));
+  await step("07 再退回同一页", s.post("/api/archive/restore", { id: base, page }));
+  deck.write("theme.css", deck.read("theme.css") + "\n/* 金样 */\n");
+  await step("08 改了配色以后整份退回到留底那份", s.post("/api/archive/restore", { id: kept }));
+  await step("09 停止对比", s.post("/api/archive/compare", { id: null }));
+  await step("10 存档列表（结束）", s.get("/api/archives"));
+  putHtml(side, "成品网页", "index.html（本地服务重拼的）", normalize(side, deck.read("index.html")));
+  await s.stop();
+}
+
 async function onePass(input: Input, side: Side, source: string | undefined): Promise<void> {
   const deck = side.deck;
   mkdirSync(join(deck.tmp, "t"), { recursive: true });
@@ -237,12 +279,13 @@ async function onePass(input: Input, side: Side, source: string | undefined): Pr
     run(side, "build", "--presenter");
     run(side, "build", "--final");
     run(side, "build", "--version", "internal");
-  } else await everythingElse(side);
+  } else if (values["archive-only"]) await archiveFlow(side);
+  else await everythingElse(side);
   files(deck.dir, rel => rel === ".git" || rel === "skeleton").forEach(rel => putFile(side, deck.dir, rel, groupOf(rel)));
   archive(side);
   const cfg = deck.config();
   const output: string = cfg.output || `${input.name}.html`;
-  const shown = values["build-only"] ? [output, output.replace(/\.html$/, "") + "-presenter.html", "index.html"] : [output];
+  const shown = values["build-only"] ? [output, output.replace(/\.html$/, "") + "-presenter.html", "index.html"] : values["archive-only"] ? [] : [output];
   chrome ??= await Chrome.open(join(root, "chrome"));
   for (const file of shown) {
     say(`${side.label} ${side.impl}：截图 ${file}`);
