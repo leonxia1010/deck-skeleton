@@ -7,7 +7,7 @@ import { deflateSync } from "node:zlib";
 import { isElement, textOf, tree, walk, type Element } from "../src/deck/html.ts";
 import { norm } from "../src/deck/text.ts";
 import { builtConfig, cleanUp, Deck, locate, makingFor, REPO, spawn, upgrade, type At, type Command, type Done, type Impl, type Server } from "../tests/harness.ts";
-import { Chrome, screenshots } from "./chrome.ts";
+import { openChrome, screenshots, type Chrome } from "./chrome.ts";
 import { commitAll, copyDeck, deckFromTemplate, realDecks, SAMPLES, sh, stopResidents } from "./decks.ts";
 import { diff, digest, masked, masker, type Glyphs, type Item } from "./golden-diff.ts";
 
@@ -573,7 +573,7 @@ async function onePass(input: Input, side: Side, source: string | undefined, flo
   const cfg = deck.config();
   const output: string = cfg.output || `${input.name}.html`;
   const shown = flow === "build" ? [output, output.replace(/\.html$/, "") + "-presenter.html", "index.html"] : flow === "full" ? [output] : [];
-  chrome ??= await Chrome.open(join(root, "chrome"));
+  chrome ??= openChrome(join(root, "chrome"));
   for (const file of shown) {
     say(`${side.label} ${side.impl}：截图 ${file}`);
     for (const shot of await screenshots(chrome, deck.path(file), cfg.langs))
