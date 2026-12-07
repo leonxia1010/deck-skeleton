@@ -973,7 +973,7 @@
       row(body, '批注', ph('☐ 带上批注栏，收客户意见时才勾', '09', '带上批注栏'));
       var g = sec(body, '导出前检查', '07');
       ['字被截断', '字超出画布', '字压着字', '字号太小', '页码对不上'].forEach(function (x) { row(g, '', [el('span', 'sh-item', x), el('span', 'sh-unit', '没查')]); });
-      hint(body, '现在导出要在稿子目录里跑命令：网页是 python3 -I skeleton/build.py --final，PPT 是 python3 -I skeleton/topptx.py');
+      hint(body, '现在导出要在稿子目录里跑命令：网页是 bun skeleton/cli.js build --final，PPT 是 bun skeleton/cli.js pptx');
       foot.appendChild(ph('导出', '07', '导出', 'sh-pill sh-go'));
     });
   }

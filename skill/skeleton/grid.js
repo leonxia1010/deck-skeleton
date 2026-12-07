@@ -1,6 +1,6 @@
 /* deck-skeleton 出血线拖动。只在工作版里有，交付版（--final）不带。稿子里不要改这个文件。
    按 G（或工具条上的「出血线」）显示出血线后，拖任意一条线改它的位置；双击一条线恢复原值。
-   用 skeleton/serve.py 打开时，改动写进 deck.json 的 grid 并重拼；直接双击 index.html 打开时只是预览，存不下来。 */
+   用本地服务（bun skeleton/cli.js serve）打开时，改动写进 deck.json 的 grid 并重拼；直接双击 index.html 打开时只是预览，存不下来。 */
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage'), guides = document.getElementById('guides'), root = document.documentElement;
@@ -28,7 +28,7 @@
         D.toast(h.text + ' ' + value + '，已存进稿子', 1500);
       })
       .catch(function (e) {
-        D.toast(e instanceof TypeError ? '只是预览，存不下来：用 skeleton/serve.py 打开才能存' : '没存上：' + e.message, 4000);
+        D.toast(e instanceof TypeError ? '只是预览，存不下来：用 bun skeleton/cli.js serve 打开才能存' : '没存上：' + e.message, 4000);
       });
   }
 

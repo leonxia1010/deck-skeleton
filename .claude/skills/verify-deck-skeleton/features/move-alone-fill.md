@@ -58,7 +58,7 @@ await done();
 - 菜单是 `accent / 白 / 浅灰 / 无填充 / 更多颜色…`。
 - 保存后 `git diff -- pages` 只有这五行变了：中文那页的卡片多 `;background:var(--accent)`，胶囊、小标题、正文各多 `style="position:absolute;left:…;top:…;width:…"`（胶囊大约是 `left:248px;top:207px`，随吸附的落点变，v0.14.1 上是 `left:257px;top:200px`；没动过的小标题是 `left:36px;top:82px;width:490px`）；英文那页第一张卡片也多 `;background:var(--accent)`。改动记录是两条「改填充」（中英各一条，不带待同步），加上胶囊、小标题、正文三条「定住位置」（带「待同步：en」）。第二张卡拖了又撤回的那一下不进文件。
 
-老写法的页面示范稿里没有，要验 `lift-old-style`、`not-alone`、`framed-image`，先往稿子里加一页：`.body` 里直接放一段 `<p>`、一个 `display:flex` 的 `<div>` 里两张 `.card`（一张里带一个 `<img>`）、一个 `<ul>`、一个固定位置的 `<div>` 里套一张同样大小的 `<img>`，然后 `python3 -I skeleton/build.py`。
+老写法的页面示范稿里没有，要验 `lift-old-style`、`not-alone`、`framed-image`，先往稿子里加一页：`.body` 里直接放一段 `<p>`、一个 `display:flex` 的 `<div>` 里两张 `.card`（一张里带一个 `<img>`）、一个 `<ul>`、一个固定位置的 `<div>` 里套一张同样大小的 `<img>`，然后 `bun skeleton/cli.js build`。
 
 ## Gotchas
 
@@ -73,4 +73,4 @@ await done();
 - `ev()` 里的函数在页面里跑，页面的全局对象是 `window.DECK`，没有 `D`。
 - 提醒条显示 3.5 秒。连着做两步时读到的可能是上一步的提醒。
 - 右栏默认是收起的，「格式」里的填充和自选颜色要先点「更多颜色…」或状态栏的「批注」打开右栏。自选颜色是系统的取色窗口，脚本点不了，报「没验」。
-- 拿出来以后跑 `skeleton/check.py`，拖叠住的地方会报出来，这是对的。
+- 拿出来以后跑 `bun skeleton/cli.js check`，拖叠住的地方会报出来，这是对的。

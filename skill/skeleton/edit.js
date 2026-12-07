@@ -121,7 +121,7 @@
   }
 
   function why() {
-    if (!served) return t('要在页面上改，先在稿子目录里启动本地服务：python3 -I skeleton/serve.py', 'To edit here, start the local server in the deck folder first: python3 -I skeleton/serve.py');
+    if (!served) return t('要在页面上改，先在稿子目录里启动本地服务：bun skeleton/cli.js serve', 'To edit here, start the local server in the deck folder first: bun skeleton/cli.js serve');
     if (!local) return t('只能在开着本地服务的那台电脑上改。这里能看、能提意见', 'Editing only works on the computer that runs the local server. Here you can view and comment');
     if (!mode) return t('在编辑视图里才能改', 'Editing works in the edit view');
     if (document.body.classList.contains('m-mode')) return t('母版视图里不改字', 'No text editing in the master view');

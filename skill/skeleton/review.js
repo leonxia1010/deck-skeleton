@@ -1,6 +1,6 @@
 /* deck-skeleton 批注。只在工作版里有，交付版（--final）不带。稿子里不要改这个文件。
    批注按页面名字存，不按页号存：调顺序、插页、删页都不会错位。
-   用 skeleton/serve.py 打开时，批注存进稿子的 review/ 目录，稿子重拼后页面自动刷新；
+   用本地服务（bun skeleton/cli.js serve）打开时，批注存进稿子的 review/ 目录，稿子重拼后页面自动刷新；
    直接双击 index.html 打开时，批注存在这台电脑的浏览器里，用「复制全部」带走。
    一条批注是一串对话：挂在一个元素、一块区域、一整页或整份稿子上。页面只写 review/comments.json；
    AI 和同事的回复写在 review/replies.json，页面只读它，两边不会互相盖掉。 */

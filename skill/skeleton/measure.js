@@ -1,5 +1,5 @@
-/* deck-skeleton 转 PPTX 用的测量脚本。只在转 pptx 时由 topptx.py 注进拼好的交付版，不进成品。
-   在浏览器里一页一页量出每个元素的位置、字和样式，交回 topptx.py 写成 .forge。
+/* deck-skeleton 转 PPTX 用的测量脚本。只在转 pptx 时由 cli.js pptx 注进拼好的交付版，不进成品。
+   在浏览器里一页一页量出每个元素的位置、字和样式，交回 cli.js pptx 写成 .forge。
    坐标单位是像素，原点是页面左上角（1920×1080）。 */
 (function () {
   'use strict';
