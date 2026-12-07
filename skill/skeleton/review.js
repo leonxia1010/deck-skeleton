@@ -363,7 +363,13 @@
     var box = card.querySelector('textarea');
     if (box) box.focus();
   }
+  function unsavedPage() {
+    if (!D.ed || !D.ed.pages || !D.ed.pages.fresh(D.current().name)) return false;
+    D.toast(t('这一页是新的，还没保存。先保存（⌘S）再写批注', 'This slide is new and not saved yet. Save (⌘S) before commenting'), 4000);
+    return true;
+  }
   function start(a, quote, pt) {
+    if (unsavedPage()) return;
     keepTyped();
     var c = D.current();
     openId = null;
@@ -657,6 +663,7 @@
     } else redraw();
   }
   function newComment() {
+    if (unsavedPage()) return;
     var c = D.current(), s = getSelection(), txt = String(s).trim(), n = s.rangeCount ? s.anchorNode : null, u = n && (n.nodeType === 1 ? n : n.parentElement);
     var picked = D.shell && D.shell.sel && D.shell.sel();
     if (txt && u && c.el.contains(u)) { var box = s.getRangeAt(0).getBoundingClientRect(); start(anchorOf(u, c), txt.length > 200 ? txt.slice(0, 200) + '…' : txt, { x: box.right, y: box.top }); }

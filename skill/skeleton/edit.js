@@ -127,7 +127,7 @@
     if (document.body.classList.contains('m-mode')) return t('母版视图里不改字', 'No text editing in the master view');
     return '';
   }
-  function unitsOf(sec) { return [].slice.call(sec.querySelectorAll('[data-t][data-e]')).sort(function (x, y) { return x.getAttribute('data-e') - y.getAttribute('data-e'); }); }
+  function unitsOf(sec) { return [].filter.call(sec.querySelectorAll('[data-t][data-e]'), function (n) { return !n.closest('[data-split]'); }).sort(function (x, y) { return x.getAttribute('data-e') - y.getAttribute('data-e'); }); }
   function begin(kind, node, more) {
     var c = D.current();
     cur = { kind: kind, el: node, orig: node.innerHTML, page: c.name, lang: c.lang };
@@ -146,6 +146,7 @@
   }
   function start(node, x, y) {
     if (why()) return;
+    if (node.closest('[data-split]')) { D.toast(t('分出来的那一份保存以后才能改', 'Save first, then edit the split copy'), 3000); return; }
     if (cur) commit();
     var c = D.current(), unit = unitsOf(c.el).indexOf(node), key = c.name + '|' + c.lang + '|' + unit, added = node.closest('[data-add]');
     if (pend[key] && pend[key].clash) { showClash(pend[key]); return; }
@@ -232,9 +233,10 @@
   }
 
   var pend = {}, past = [], future = [], showing = null, beyond = false, dropped = 0;
-  function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return r.html !== r.base; }); }
+  function listed(r) { return r.kind === 'pages' || D.pages.indexOf(r.page) >= 0; }
+  function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return r.html !== r.base && listed(r); }); }
   var BOX = ['position', 'left', 'top', 'width', 'height', 'background'], BLOCK = /^(LI|P)$/, WRAPPER = /^T(BODY|HEAD|FOOT)$/, NOUN = { LI: ['条', 'item'], P: ['段', 'paragraph'], TR: ['行', 'row'] }, made = 0;
-  function isWhole(r) { return r.kind === 'box' || r.kind === 'image' || r.kind === 'kids'; }
+  function isWhole(r) { return r.kind === 'box' || r.kind === 'image' || r.kind === 'kids' || r.kind === 'mark' || r.kind === 'split'; }
   function nodeOf(r) {
     var sec = slide(r.page, r.lang);
     return (sec && (isWhole(r) ? sec.querySelector('[data-e="' + r.e + '"]') : unitsOf(sec)[r.unit])) || null;
@@ -277,6 +279,8 @@
     if (!node) return;
     if (r.kind === 'kids') { layKids(node, JSON.parse(value)); return; }
     if (r.kind === 'image') { node.setAttribute('src', value); return; }
+    if (r.kind === 'mark') { if (value) node.setAttribute('data-for', value); else node.removeAttribute('data-for'); return; }
+    if (r.kind === 'split') { splitShown(node, value); return; }
     JSON.parse(value).forEach(function (v, k) { node.style[BOX[k]] = v; });
     if (!node.getAttribute('style')) node.removeAttribute('style');
   }
@@ -296,6 +300,17 @@
         synced: twins(nodeOf(r)).filter(function (n) { var x = pend[r.page + '|' + langOf(n) + '|kids|' + n.getAttribute('data-e')]; return x && kept(x) === kept(r); }).map(langOf) };
     }
     if (r.kind === 'image') return { page: r.page, lang: r.lang, at: at(node), image: { name: r.files[r.html] || 'image.png', data: r.html } };
+    if (r.kind === 'mark' || r.kind === 'split') {
+      var pair = twins(nodeOf(r)).filter(function (n) { var x = pend[r.page + '|' + langOf(n) + '|' + r.kind + '|' + n.getAttribute('data-e')]; return x && x.html === r.html; });
+      var same = pair.map(langOf), lead = [nodeOf(r)].concat(pair).filter(function (n) { return langOf(n) === D.langs[0]; })[0] || nodeOf(r);
+      var tie = r.page + '|' + r.kind + '|' + lead.getAttribute('data-e');
+      if (r.kind === 'mark') return { page: r.page, lang: r.lang, at: at(node), for: r.html ? r.html.split(' ') : null, synced: same, tie: tie };
+      var copies = [].slice.call(node.closest('.slide').querySelectorAll('[data-split]')).map(function (c) { return [c, c.parentNode, c.nextSibling]; });
+      copies.forEach(function (c) { c[0].remove(); });
+      var where = at(node);
+      copies.reverse().forEach(function (c) { c[1].insertBefore(c[0], c[2]); });
+      return { page: r.page, lang: r.lang, at: where, split: r.html, synced: same, tie: tie };
+    }
     var was = JSON.parse(r.base), now = JSON.parse(r.html), box = {};
     BOX.forEach(function (p, k) { if (now[k] !== was[k]) box[p] = now[k] || null; });
     return { page: r.page, lang: r.lang, at: at(node), box: box, synced: twins(nodeOf(r)).filter(function (n) { return n.style.background === nodeOf(r).style.background; }).map(langOf) };
@@ -523,14 +538,15 @@
   }
   function emit(page) {
     var d = dirty(), pages = {}, c = D.current(), body = document.querySelector('#nt .nt-body'), n = pend[c.name + '|' + c.lang + '|n'];
-    d.forEach(function (r) { pages[r.page] = 1; });
+    d.forEach(function (r) { if (r.kind === 'pages') touchedPages(JSON.parse(r.base), JSON.parse(r.html)).forEach(function (name) { pages[name] = 1; }); else pages[r.page] = 1; });
     if (body) body.classList.toggle('ed-dirty', !!n && n.html !== n.base);
     document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length, failed: d.filter(function (r) { return r.clash; }).length, dropped: dropped, saving: sending, pages: pages, page: page } }));
   }
   function put(r, html) {
     r.html = html;
     if (html === r.base) delete r.clash;
-    if (isWhole(r)) showWhole(r, html);
+    if (r.kind === 'pages') layPages(JSON.parse(html));
+    else if (isWhole(r)) showWhole(r, html);
     else if (r.kind === 'notes') {
       if (D.notes) { var n = D.notes[r.page] = D.notes[r.page] || {}; if (html) n[r.lang] = html; else delete n[r.lang]; }
       if (D.current().name === r.page) document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));
@@ -546,6 +562,7 @@
     emit(r.page);
   }
   function goTo(r) {
+    if (r.kind === 'pages') return;
     var list = D.list(r.lang), c = D.current();
     for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-page') === r.page && (k !== c.index || r.lang !== c.lang)) D.show(k, r.lang);
   }
@@ -610,18 +627,20 @@
   }
   function discard() {
     if (cur) { cur.el.innerHTML = cur.orig; finish(); }
-    var pages = {};
+    var pages = {}, all = dirty().some(function (r) { return r.kind === 'pages'; });
     dirty().forEach(function (r) { pages[r.page] = 1; });
     pend = {}; past = []; future = []; showing = null; dropped = 0;
     closeBox();
+    if (all) { location.reload(); return Promise.resolve(); }
     return Promise.all(Object.keys(pages).map(reload)).then(function () { emit(); });
   }
 
   function save() {
     if (cur) commit();
     if (sending) return;
-    var list = dirty().filter(function (r) { return !r.clash; }), clean = {};
-    if (!list.length) { if (dirty().length) showClash(dirty()[0]); else emit(); return; }
+    var pr = pend[PK], ops = pr && pr.html !== pr.base ? { base: D.files, was: JSON.parse(pr.base), want: JSON.parse(pr.html) } : null;
+    var list = dirty().filter(function (r) { return !r.clash && r.kind !== 'pages'; }), clean = {};
+    if (!list.length && !ops) { if (dirty().length) showClash(dirty()[0]); else emit(); return; }
     var edits = list.map(function (r) {
       if (r.kind === 'notes') return { page: r.page, lang: r.lang, notes: true, text: textOf(r.base), html: r.html };
       var k = r.page + '|' + r.lang;
@@ -643,9 +662,9 @@
     sending = true;
     dropped = 0;
     emit();
-    post('api/save', { by: who(), edits: edits }).then(function (res) {
+    post('api/save', { by: who(), edits: edits, pages: ops }).then(function (res) {
       sending = false;
-      if (res.code === 200) saved(list, res.body);
+      if (res.code === 200) saved(list, res.body, ops);
       else { D.toast(res.body.error || t('没存上', 'Not saved'), 5000); emit(); }
     }, function () {
       sending = false;
@@ -654,12 +673,23 @@
     });
   }
   function counts(name) { return D.langs.map(function (l) { var s = slide(name, l); return s ? unitsOf(s).length : 0; }).join(); }
-  function saved(list, b) {
-    var failed = {}, lost = [], refused = [], boxes = [], wrote = {};
+  function saved(list, b, ops) {
+    var failed = {}, lost = [], refused = [], boxes = [], wrote = {}, fresh = {}, gone = [];
     if (b.token) D.applied[b.token] = 1;
     b.failed.forEach(function (f) { failed[f.i] = f; });
-    list.forEach(function (r, i) { if (!failed[i]) wrote[r.key] = 1; });
-    list.forEach(function (r, i) {
+    if (ops && b.pagesError) ops.want.forEach(function (p) { if (p.from) fresh[p.name] = 1; });
+    else if (ops) {
+      gone = JSON.parse(pend[PK].base).map(function (p) { return p.name; }).filter(function (n) { return D.pages.indexOf(n) < 0; });
+      D.files = b.files || D.files;
+      delete pend[PK];
+      wrote[PK] = 1;
+      gone.forEach(function (n) { forget(n, true); delete stash[n]; });
+      loadTaken();
+    }
+    list = list.filter(function (r, i) { if (fresh[r.page]) { delete failed[i]; return false; } r.i = i; return true; });
+    list.forEach(function (r) { if (!failed[r.i]) wrote[r.key] = 1; });
+    list.forEach(function (r) {
+      var i = r.i;
       if (isWhole(r)) { if (failed[i]) { refused.push(failed[i].error); put(r, r.base); } if (r.kind === 'box' && !failed[i]) boxes.push(r); else delete pend[r.key]; }
       else if (failed[i] && !b.pages[r.page]) { lost.push([r, failed[i].error]); delete pend[r.key]; }
     });
@@ -667,13 +697,13 @@
       var page = b.pages[name], had = counts(name);
       apply(name, page);
       var moved = had !== counts(name);
-      list.forEach(function (r, i) {
+      list.forEach(function (r) {
         if (r.page !== name || isWhole(r)) return;
-        var f = failed[i], node = r.kind === 'text' ? nodeOf(r) : null;
+        var f = failed[r.i], node = r.kind === 'text' ? nodeOf(r) : null;
         if (!f) {
           r.base = r.html = r.kind === 'notes' ? (page.notes && page.notes[r.lang]) || '' : node ? node.innerHTML : r.html;
           delete r.at;
-        } else if (r.kind === 'notes') {
+        } else if (r.kind === 'notes' && f.current) {
           r.base = (page.notes && page.notes[r.lang]) || '';
           r.clash = f.error;
         } else {
@@ -692,15 +722,17 @@
       var renumbered = list.some(function (o) { return o.page === r.page && o.kind === 'kids'; }), node = !renumbered && nodeOf(r);
       if (node && boxOf(node) === r.html) r.base = r.html; else delete pend[r.key];
     });
-    if (past.some(function (x) { return !alive(x) && wrote[x.key]; })) beyond = true;
+    if (past.some(function (x) { return !alive(x) && wrote[x.key]; })) beyond = wrote[PK] ? 'pages' : true;
     dropped = refused.length + lost.length;
     past = past.filter(alive);
     future = future.filter(alive);
-    var n = list.length - b.failed.length, msg = n ? t('已保存 ' + n + ' 处', 'Saved ' + n + (n > 1 ? ' changes' : ' change')) : '';
+    var n = list.filter(function (r) { return !failed[r.i]; }).length + (wrote[PK] ? 1 : 0), msg = n ? t('已保存 ' + n + ' 处', 'Saved ' + n + (n > 1 ? ' changes' : ' change')) : '';
+    if (ops && b.pagesError) msg = b.pagesError + (msg ? t('。别的页上', '. Elsewhere: ') + msg : '');
     if (b.warn && b.warn.length) msg += (msg ? t('。', '. ') : '') + t('注意：', 'Note: ') + b.warn.join(t('；', '; '));
     if (refused.length) msg += (msg ? t('。', '. ') : '') + t('有 ' + refused.length + ' 处没写进去：', refused.length + ' not written: ') + refused.join(t('；', '; '));
-    if (msg) D.toast(msg, refused.length ? 8000 : b.warn && b.warn.length ? 6000 : 1500);
+    if (msg) D.toast(msg, refused.length || ops && b.pagesError ? 8000 : b.warn && b.warn.length ? 6000 : 1500);
     emit();
+    if (wrote[PK]) document.dispatchEvent(new CustomEvent('deck:pages'));
     if (lost.length) tellLost(lost); else if (dirty().length) showClash(dirty()[0]);
   }
 
@@ -733,6 +765,170 @@
   }
   function reload(name) {
     return fetch('api/page?name=' + encodeURIComponent(name)).then(function (r) { return r.json(); }).then(function (page) { if (page.secs) apply(name, page); });
+  }
+
+  var PK = 'pages', stash = {}, ends = null, taken = [], noArchive = null;
+  function loadTaken() {
+    fetch('api/pages').then(function (r) { return r.json(); }).then(function (j) { taken = j.taken; noArchive = j.noArchive; }).catch(function () {});
+  }
+  function pageState() {
+    return D.pages.map(function (name) {
+      var s = slide(name, D.langs[0]), f = s && s.getAttribute('data-page-for');
+      return { name: name, hidden: !!s && s.hasAttribute('data-hidden'), for: f ? f.split(' ') : null, from: null };
+    });
+  }
+  function pagesNow() { return pend[PK] ? JSON.parse(pend[PK].html) : pageState(); }
+  function setPages(list) {
+    if (cur) commit();
+    var now = JSON.stringify(pagesNow()), after = JSON.stringify(list);
+    if (after === now) return false;
+    var r = pend[PK] || (pend[PK] = { key: PK, kind: 'pages', page: '', lang: '', base: now, html: now });
+    past.push({ key: PK, before: r.html, after: after });
+    future = [];
+    put(r, after);
+    return true;
+  }
+  function newPage(p, l) {
+    var s;
+    if (p.from.copy) {
+      s = (slide(p.from.copy, l) || stash[p.from.copy][l]).cloneNode(true);
+      [].forEach.call(s.querySelectorAll('[contenteditable],.sh-sel,.ed-cur,.ed-dirty'), function (n) { n.removeAttribute('contenteditable'); n.classList.remove('sh-sel', 'ed-cur', 'ed-dirty'); if (!n.getAttribute('class')) n.removeAttribute('class'); });
+      if (l === D.langs[0] && D.notes && D.notes[p.from.copy]) D.notes[p.name] = JSON.parse(JSON.stringify(D.notes[p.from.copy]));
+    } else {
+      s = el('section', 'slide');
+      s.setAttribute('lang', l);
+      var m = stage.querySelector('.master-view[data-lang="' + l + '"] > .master');
+      if (m) s.appendChild(m.cloneNode(true));
+      if (stage.querySelector('.slide > .pgno')) s.appendChild(el('p', 'pgno'));
+    }
+    s.classList.remove('on');
+    s.id = l === D.langs[0] ? p.name : p.name + '-' + l;
+    s.setAttribute('data-page', p.name);
+    (stash[p.name] = stash[p.name] || {})[l] = s;
+    return s;
+  }
+  function layPages(list) {
+    var names = list.map(function (p) { return p.name; }), was = D.current().name;
+    if (!ends) {
+      ends = {};
+      D.langs.forEach(function (l) { var all = D.all(l), last = all[all.length - 1]; ends[l] = document.createComment(''); last.parentNode.insertBefore(ends[l], last.nextSibling); });
+    }
+    D.pages.forEach(function (name) {
+      if (names.indexOf(name) >= 0) return;
+      stash[name] = {};
+      D.langs.forEach(function (l) { var s = slide(name, l); if (s) { s.classList.remove('on'); stash[name][l] = s; s.remove(); } });
+    });
+    list.forEach(function (p) {
+      D.langs.forEach(function (l) {
+        var s = slide(p.name, l) || stash[p.name] && stash[p.name][l] || newPage(p, l);
+        if (p.hidden) s.setAttribute('data-hidden', ''); else s.removeAttribute('data-hidden');
+        if (p.for) s.setAttribute('data-page-for', p.for.join(' ')); else s.removeAttribute('data-page-for');
+        ends[l].parentNode.insertBefore(s, ends[l]);
+      });
+    });
+    D.pages = names;
+    D.reread(names.indexOf(was) >= 0 ? was : null);
+    if (D.renumber) D.renumber();
+    document.dispatchEvent(new CustomEvent('deck:pages'));
+  }
+  function touchedPages(a, b) {
+    var was = {}, out = [];
+    a.forEach(function (p) { was[p.name] = JSON.stringify(p); });
+    b.forEach(function (p) { if (was[p.name] !== JSON.stringify(p)) out.push(p.name); });
+    var now = b.map(function (p) { return p.name; }).filter(function (n) { return was[n]; }), before = a.map(function (p) { return p.name; }).filter(function (n) { return now.indexOf(n) >= 0; });
+    now.forEach(function (n, k) { if (before[k] !== n && out.indexOf(n) < 0) out.push(n); });
+    return out;
+  }
+  function newName(base, also) {
+    var used = taken.concat(D.pages, Object.keys(stash), also || []), name = base, k = 1;
+    while (used.indexOf(name) >= 0) name = base + '-' + (++k);
+    return name;
+  }
+  function fresh(name) { return pagesNow().some(function (p) { return p.name === name && !!p.from; }); }
+  function unsavedOn(name) { return fresh(name) || dirty().some(function (r) { return r.page === name; }); }
+  function within(node) {
+    return dirty().some(function (r) {
+      if (r.kind === 'pages' || r.kind === 'notes') return false;
+      var n = nodeOf(r);
+      return n && (node.contains(n) || r.kind === 'kids' && n.contains(node));
+    }) || !!node.querySelector('[data-add]');
+  }
+  function audiences() { var out = []; (D.versions || []).forEach(function (v) { if (out.indexOf(v.audience) < 0) out.push(v.audience); }); return out; }
+  function langName(l) { return /^zh/.test(l) ? '中文' : /^en/.test(l) ? '英文' : l.toUpperCase(); }
+  function pairs(node, what) {
+    var all = [node].concat(twins(node));
+    if (all.length === D.langs.length) return all;
+    var miss = D.langs.filter(function (l) { return all.every(function (n) { return langOf(n) !== l; }); })[0];
+    return t(langName(miss) + '页对不上这一块，两种语言要一起' + what + '，写一条批注让 AI ' + what, 'The ' + miss + ' slide doesn’t match this block. Both languages change together, so leave a comment for the AI');
+  }
+  function outerFor(node) {
+    var up = node.parentElement && node.parentElement.closest('[data-for]'), sec = node.closest('.slide');
+    if (up && sec.contains(up) && up !== sec) return up.getAttribute('data-for').split(' ');
+    var f = sec.getAttribute('data-page-for');
+    return f ? f.split(' ') : null;
+  }
+  function placeWhy(node, what) {
+    if (node.closest('.master')) return t('母版里的东西不分版本，每一版都一样', 'Master items are the same in every version');
+    if (node.parentElement.closest('[data-chart]')) return t('图表里面的东西不能单独' + what + '，选中整个图表', 'Parts of a chart can’t be marked on their own. Select the whole chart');
+    if (!node.hasAttribute('data-e')) return t('刚加的、还没保存的东西，先保存（⌘S）再' + what, 'Save (⌘S) the new item first');
+    if (node.closest('[data-split]')) return t('分出来的那一份保存以后才能改', 'Save first, then edit the split copy');
+    return '';
+  }
+  function markWhy(node, who, whoName) {
+    var why = placeWhy(node, '标');
+    if (why) return why;
+    var r = pend[pageOf(node) + '|' + langOf(node) + '|split|' + node.getAttribute('data-e')];
+    if (r && r.html !== r.base) return t('这一块刚分成两版，保存以后再标', 'This block was just split. Save first');
+    var outer = outerFor(node);
+    if (who && outer && who.some(function (a) { return outer.indexOf(a) < 0; })) return t('外面一层已经' + whoName(outer) + '看，里面不能再标给另一类人，标了哪个版本都看不到', 'The block around it is already for another audience');
+    if (who && [].some.call(node.querySelectorAll('[data-for]'), function (n) { return n.getAttribute('data-for').split(' ').some(function (a) { return who.indexOf(a) < 0; }); }))
+      return t('里面已经有只给别的类人看的内容，外面不能再' + whoName(who) + '，标了那段内容哪个版本都看不到', 'Something inside is already for another audience');
+    return '';
+  }
+  function mark(nodes, who, whoName) {
+    if (cur) commit();
+    var value = who ? who.join(' ') : '', todo = [], why = '';
+    nodes.forEach(function (node) {
+      if (why) return;
+      why = markWhy(node, who, whoName);
+      var all = why ? null : pairs(node, '标');
+      if (typeof all === 'string') why = all;
+      else if (all) all.forEach(function (n) { if ((n.getAttribute('data-for') || '') !== value) todo.push(n); });
+    });
+    if (why) return why;
+    todo.forEach(function (n, k) { setWhole('mark', n, value, n.getAttribute('data-for') || '', { tied: k > 0 }); });
+    return '';
+  }
+  function otherThan(a) { return audiences().filter(function (x) { return x !== a; })[0]; }
+  function splitShown(node, keepFor) {
+    var next = node.nextElementSibling, copy = next && next.hasAttribute('data-split') ? next : null;
+    if (!keepFor) { if (copy) copy.remove(); node.removeAttribute('data-for'); return; }
+    node.setAttribute('data-for', keepFor);
+    if (copy) return;
+    copy = node.cloneNode(true);
+    copy.removeAttribute('id');
+    [copy].concat([].slice.call(copy.querySelectorAll('*'))).forEach(function (n) { n.classList.remove('sh-sel', 'ed-cur', 'ed-dirty', 'ed-clash'); if (!n.getAttribute('class')) n.removeAttribute('class'); });
+    copy.setAttribute('data-split', '');
+    copy.setAttribute('data-for', otherThan(keepFor));
+    node.parentNode.insertBefore(copy, node.nextSibling);
+  }
+  function styledById(id) {
+    var hit = new RegExp('#' + id.replace(/[^\w-]/g, '\\$&') + '(?![\\w-])');
+    return [].some.call(document.querySelectorAll('style'), function (s) { return hit.test(s.textContent); });
+  }
+  function split(node, keep) {
+    if (cur) commit();
+    if (audiences().length !== 2) return t('两版分开写只在 deck.json 里正好两类人时能用', 'Only works with exactly two audiences in deck.json');
+    var why = placeWhy(node, '分');
+    if (why) return why;
+    if (node.hasAttribute('data-for') || outerFor(node)) return t('这一块或外面一层已经标过版本了，不能再分', 'This block or the one around it is already marked');
+    if (node.querySelector('[data-for]')) return t('这一块里面有标过版本的内容，不能再分', 'Something inside is already marked');
+    if (node.id && styledById(node.id)) return t('这一块的样子写在 #' + node.id + ' 上，分开会丢样子，写一条批注让 AI 分', 'Its look is tied to #' + node.id + '. Leave a comment for the AI');
+    var all = pairs(node, '分');
+    if (typeof all === 'string') return all;
+    if (all.some(within)) return t('这一块有没保存的改动，先保存（⌘S）再分', 'Save (⌘S) this block first');
+    all.forEach(function (n, k) { setWhole('split', n, keep, '', { tied: k > 0 }); });
+    return '';
   }
 
   function comment(r, mine) {
@@ -792,6 +988,7 @@
     post('api/undo', { id: id }).then(function (r) {
       sending = false;
       if (r.code !== 200) { D.toast(r.body.error || t('没撤掉', 'Not undone'), 5000); return; }
+      if (r.body.reload) { location.reload(); return; }
       var b = r.body, list = D.list();
       for (var j = 0; j < list.length; j++) if (list[j].getAttribute('data-page') === b.name && j !== D.current().index) D.show(j);
       if (b.token) D.applied[b.token] = 1;
@@ -921,7 +1118,9 @@
     depth: function () { return past.length; }, tag: function (mark, picks) { if (past.length > mark) past[mark].picks = picks; },
     kids: { of: kidFrom, why: kidWhy, add: addBlank, drop: function (n) { if (cur) commit(); return dropKid(n); }, move: moveKid, copy: copyKid, cut: cut },
     undo: function () { return go(past, future, 'before'); }, beyond: function () { return beyond; }, redo: function () { return go(future, past, 'after'); },
-    bold: function () { document.execCommand('bold'); }, sup: function () { document.execCommand('superscript'); }, link: askLink, colour: colour, uncolour: uncolour };
+    bold: function () { document.execCommand('bold'); }, sup: function () { document.execCommand('superscript'); }, link: askLink, colour: colour, uncolour: uncolour,
+    pages: { now: pagesNow, set: setPages, fresh: fresh, unsaved: unsavedOn, name: newName, noArchive: function () { return noArchive; } },
+    audiences: audiences, mark: mark, split: split };
 
   if (presenter) return;
 
@@ -945,5 +1144,6 @@
     served = true;
     local = !!j.local;
     document.body.classList.toggle('ed-can', local);
+    if (local) loadTaken();
   }).catch(function () {});
 })();

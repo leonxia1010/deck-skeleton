@@ -9,7 +9,7 @@
   review/comments.json   全部批注的原始数据，由页面写，别手改
   review/comments.v1.json  v0.9 以前的意见文件，页面把它搬成新格式时原样留的一份。要装回旧版骨架时，把它改名回 comments.json
   review/review.md       整理好的文字版，给人和 AI 读。只列还等着回的，每条带编号
-  review/changes.json    在页面上直接改过的地方（改字、改讲稿、全部替换），一处一条，能撤掉。别手改
+  review/changes.json    在页面上直接改过的地方（改字、改讲稿、全部替换、页面操作、标版本），一处一条，能撤掉。别手改
   review/changes.md      上面那份的文字版，给人和 AI 读
 在页面上拖出血线、在母版视图里拖元素时，位置写进 deck.json 的 grid 和 master，并自动重拼。
 在页面上改字、改讲稿时，直接写进 pages/ 里的源文件（见 edit.py），这一页当场换成新的，整份工作版在后台重拼。
@@ -40,6 +40,7 @@ sys.dont_write_bytecode = True
 import archive  # noqa: E402
 import build  # noqa: E402
 import edit  # noqa: E402
+import pageops  # noqa: E402
 REVIEW = ROOT / "review"
 LOCAL = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 WRITE = threading.Lock()
@@ -185,6 +186,13 @@ class Handler(BaseHTTPRequestHandler):
             self.archive_view((parse_qs(url.query).get("id") or [""])[0])
         elif path == "/api/changes":
             self.json(200, dict(edit.listing(cfg_now()), local=self.client_address[0] in LOCAL))
+        elif path == "/api/pages":
+            self.json(200, {"taken": sorted(pageops.names_taken(edit.records())), "noArchive": archive.why_unavailable()})
+        elif path == "/api/archive/pages":
+            try:
+                self.json(200, {"pages": pageops.deleted_in((parse_qs(url.query).get("id") or [""])[0], edit.records())})
+            except archive.ArchiveError as e:
+                self.json(409, {"error": str(e)})
         elif path == "/api/page":
             try:
                 page = build.work_page(cfg_now(), (parse_qs(url.query).get("name") or [""])[0])
@@ -226,7 +234,17 @@ class Handler(BaseHTTPRequestHandler):
         return {"token": token, "change": change, "name": page, "page": build.work_page(cfg, page)}
 
     def post_save(self, cfg, data):
-        edits = data["edits"]
+        edits, by, ops = data["edits"], str(data.get("by") or "")[:40], data.get("pages")
+        refused, done = "", {"files": None, "made": set(), "changed": False}
+        if ops:
+            with BUILD:
+                archive.keep_if_available(archive.KEPT_BEFORE_PAGE_OPS)
+                try:
+                    done = edit.save_pages(cfg, ops["base"], ops["was"], ops["want"], by)
+                except edit.Conflict as e:
+                    refused = str(e)
+                if done["changed"]:
+                    STATE["seen"] = sources()
         before = {}
         for e in edits:
             try:
@@ -234,16 +252,23 @@ class Handler(BaseHTTPRequestHandler):
             except edit.Conflict:
                 continue
             before.setdefault(e["page"], (path, path.read_text(encoding="utf-8")))
-        out = edit.save_many(cfg, edits, str(data.get("by") or "")[:40])
+        out = edit.save_many(cfg, edits, by)
+        edit.settle_new_pages(cfg, done["made"])
         warn = [m for path, old in before.values() for m in edit.new_warnings(path.name, old, path.read_text(encoding="utf-8"))]
         warn += [f"新图存成了 {f.relative_to(ROOT).as_posix()}，记得在 assets/来源.md 补上它的来源" for f in out["files"] if f.suffix != ".html"]
-        return {"token": wrote(out["files"]) if out["files"] else None, "saved": out["saved"], "failed": out["failed"], "warn": warn,
-                "pages": {name: build.work_page(cfg, name) for name in before}}
+        shown = list(dict.fromkeys(list(before) + sorted(done["made"])))
+        return {"token": wrote(out["files"]) if out["files"] or done["changed"] else None, "saved": out["saved"], "failed": out["failed"], "warn": warn,
+                "pages": {name: build.work_page(cfg, name) for name in shown}, "files": done["files"], "pagesError": refused}
 
     def post_undo(self, cfg, data):
         if data.get("batch"):
             undone, left = edit.undo_batch(cfg, data["batch"])
             return {"undone": len(undone), "left": [c["id"] for c in left], "mtime": rebuild(None, quiet=True) if undone else None}
+        if edit.is_page_record(data["id"]):
+            with BUILD:
+                archive.keep_if_available(archive.KEPT_BEFORE_PAGE_OPS)
+                edit.undo(cfg, data["id"])
+                return {"reload": True, "mtime": rebuild(None, quiet=True)}
         page, left = edit.undo(cfg, data["id"], bool(data.get("step")))
         return self.one_page(cfg, page, True, left)
 
@@ -263,7 +288,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_archive_restore(self, cfg, data):
         with BUILD:
-            changed = archive.restore(data["id"], data.get("page"))
+            changed = pageops.bring_back(data["id"], data["page"]) if data.get("deleted") else archive.restore(data["id"], data.get("page"))
             archive.stop_comparing()
             return {"changed": changed, "mtime": rebuild(None, quiet=True, kept_at=archive.KEPT_AFTER_RESTORE)}
 

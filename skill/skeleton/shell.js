@@ -2,7 +2,7 @@
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage');
   if (window.name === 'deck-pv:' + D.id) return;
-  var Q = new URLSearchParams(location.search), PT_PER_PX = 0.5;
+  var Q = new URLSearchParams(location.search), PT_PER_PX = 0.5, startAt = location.hash;
   var view = 'show', cameFromEdit = false, sels = [], picked = [], pickedOn = null, anchor = null, tab = 0, lastList = null, tipTimer, state = { unsaved: 0, failed: 0, pages: {} };
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -52,6 +52,11 @@
   document.addEventListener('mousedown', function (e) { if (!menu.contains(e.target)) closeMenu(); });
 
   function todo(label, slice) { return { label: label, todo: slice }; }
+  var AUD_NAMES = { internal: '自己人', external: '客户' }, AUDS = [];
+  (D.versions || []).forEach(function (v) { if (AUDS.indexOf(v.audience) < 0) AUDS.push(v.audience); });
+  function audName(a) { var v = (D.versions || []).filter(function (x) { return x.audience === a; })[0]; return AUD_NAMES[a] || v && (v.name.zh || v.id) || a; }
+  function whoName(who) { return who && who.length ? '只给' + who.map(audName).join('、') : '都给'; }
+  var WHO = [null].concat(AUDS.map(function (a) { return [a]; }));
   var ITEM = /^(LI|P)$/, ROW = /^TR$/;
   function heldKid(tags) {
     var c = ed(), n = D.ed.kids.of(c && c.kind === 'text' ? c.el : one());
@@ -88,7 +93,7 @@
   function toggleNotes() { if (D.setNotes) D.setNotes(!has('nt-open')); relayout(); }
   function toggleGuides() { document.body.classList.toggle('guides'); }
   function back(run) { var p = Array.isArray(run) && run.filter(function (x) { return x.picks; })[0]; if (p) reselect(p.picks); }
-  function undo() { var run = D.ed.undo(); if (!run) say(D.ed.beyond() ? '再往前的换图和加删已经保存了，到「改动历史」里撤（⌘F）' : '没有可以撤销的'); else back(run); }
+  function undo() { var run = D.ed.undo(), b = D.ed.beyond(); if (!run) say(b === 'pages' ? '再往前的页面操作已经保存了，到改动历史里撤（⌘F）' : b ? '再往前的换图和加删已经保存了，到「改动历史」里撤（⌘F）' : '没有可以撤销的'); else back(run); }
   function redo() { var run = D.ed.redo(); if (!run) tip('没有可以重做的'); else back(run); }
   var colours = Object.keys(D.colors || {});
   function pickColour(btn) {
@@ -127,13 +132,17 @@
   var TABS = [
     ['开始', [
       ['撤销', [{ label: '↶ 撤销', title: '撤销（⌘Z）', run: undo }, { label: '↷ 重做', title: '重做（⇧⌘Z）', run: redo }]],
-      ['页', [{ label: '新建页', run: newPageDlg }, todo('复制页', '06'), todo('隐藏页', '06'), { label: '版式', run: right('fm') }]],
+      ['页', [{ label: '新建页', title: '在这一页后面新建一页（缩略图栏里按回车）', run: newPageDlg }, { label: '复制页', title: '复制选中的页，放在后面（缩略图栏里 ⌘D）', run: function () { copyPages(); } },
+        { label: '隐藏页', title: '放映和导出时跳过选中的页，再点一次取消隐藏', run: function () { hidePages(); }, on: function () { return chosen().every(hiddenPage); } }, { label: '版式', run: right('fm') }]],
       ['字', [fmt('B', 'sh-b', function () { D.ed.bold(); }, '加粗（⌘B）'), fmt('x²', '', function () { D.ed.sup(); }, '上标'), fmt('链接', '', function () { D.ed.link(); }, '给选中的字加链接')]
         .concat(colours.length ? [fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')] : [])],
       ['填充', [{ label: '填充 ▾', title: '给选中的框、卡片或一段字换底色', run: pickFill, when: function () { return fills().length > 0; } }]],
       ['对齐', [{ label: '对齐 ▾', title: '选中两样以上：靠左、靠右、居中；三样以上能等距', run: pickAlign, when: function () { return sels.length >= 2; } }]],
       ['段落', kidCommands(ITEM, ['加一条', '在这一条下面加一条。打字时按回车也行'], ['删这一条', '删掉这一条。选中它按 Delete 也行'])],
-      ['给谁看', [todo('都给', '06'), todo('只给自己人', '06'), todo('只给客户', '06'), todo('两版分开写', '06')]],
+      ['给谁看', WHO.map(function (who) {
+        return { label: whoName(who), title: '选中的页或块' + (who ? whoName(who) + '看' : '每个版本都有'), run: function () { markOn(forTarget(), who); }, when: function () { return !!forTarget(); }, off: '先选中一块，或在左边选中一页',
+          on: function () { return sameFor(forNow(forTarget()), who); } };
+      }).concat([{ label: '两版分开写', title: '选中的这一块分成两份，两个版本各写各的', run: splitIt, when: canSplit, off: AUDS.length === 2 ? '先在页面上选中一块' : '两版分开写只在 deck.json 里正好两类人时能用' }])],
       ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: function () { openRight('hi', true); } }]]
     ]],
     ['插入', [
@@ -262,7 +271,15 @@
   }
   function hint(into, text) { into.appendChild(el('p', 'sh-hint', text)); }
   function brief(n, len) { var s = (n.textContent || '').replace(/\s+/g, ' ').trim(); return s ? (s.length > len ? s.slice(0, len) + '…' : s) : '（空）'; }
-  function forWhom() { return choice(['都给', '只给自己人', '只给客户'], '06', '给谁看'); }
+  function forWhom(target) {
+    var box = el('span', 'sh-choice'), now = forNow(target);
+    WHO.forEach(function (who) {
+      var b = keep(el('button', 'sh-opt' + (sameFor(now, who) ? ' on' : ''), whoName(who)));
+      b.onclick = function () { markOn(target, who); if (D.right) D.right.redraw(); };
+      box.appendChild(b);
+    });
+    return box;
+  }
 
   function cssPx(name) { return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--' + name)); }
   D.snapLines = {
@@ -356,7 +373,7 @@
     for (n = on; n && n !== page && page.contains(n); n = n.parentElement) if (level(n) && !(isLine(n) && !near(frame(n), e))) list.unshift(n);
     if (u && page.contains(u) && list.indexOf(u) < 0 && near(frame(u), e)) list.push(u);
     else if (!u && on !== page && on !== list[list.length - 1] && on.hasAttribute('data-e') && solid(on) && !on.querySelector('[data-t]')) list.push(on);
-    return list.filter(function (x) { return !x.closest('[data-gone]'); });
+    return list.filter(function (x) { return !x.closest('[data-gone]') && shown(x); });
   }
   function inSel(e) { return sels.filter(function (n) { return document.body.contains(n) && near(frame(n), e); })[0] || null; }
   function target(e) {
@@ -610,7 +627,7 @@
     var before = sels.slice();
     function stop() { lassoEl.style.cssText = ''; cancelDrag = null; }
     cancelDrag = function () { dropped = true; stop(); select(before); };
-    var blocks = [].filter.call(page.querySelectorAll('[data-e]'), function (n) { return !n.closest('[data-gone]') && level(n); });
+    var blocks = [].filter.call(page.querySelectorAll('[data-e]'), function (n) { return !n.closest('[data-gone]') && shown(n) && level(n); });
     var whole = blocks.map(function (n) { return [n, seen(n)]; }), lines = units().filter(function (u) { return blocks.indexOf(u) < 0 && !u.closest('td,th'); }).map(function (u) { return [u, frame(u)]; });
     return {
       move: function (ev) {
@@ -733,8 +750,10 @@
     if (!node || !here.el.contains(node)) {
       g = sec(into, '这一页');
       row(g, '名字', el('span', 'sh-val', here.name));
-      row(g, '给谁看', forWhom());
-      row(g, '隐藏', ph('☐ 放映和导出时跳过这一页', '06', '隐藏这一页'));
+      row(g, '给谁看', forWhom({ pages: [here.name] }));
+      var hid = keep(el('button', 'sh-opt sh-box' + (hiddenPage(here.name) ? ' on' : ''), '放映和导出时跳过这一页'));
+      hid.onclick = function () { hidePages([here.name]); if (D.right) D.right.redraw(); };
+      row(g, '隐藏', hid);
       row(g, '版式', ph('选一种版式 ▾', '11', '版式'));
       row(g, '转场', choice(['跟整份的', '无', '淡入', '推入'], '13', '这一页的转场'));
       hint(into, '点页面上的字、图片、表格或图表，这里换成它能改的东西');
@@ -748,7 +767,7 @@
       bs.forEach(function (b) { if (!typing()) b.setAttribute('disabled', ''); });
       row(g, '格式', bs);
       if (!typing()) hint(g, '按回车进去，选中几个字，再点格式');
-      row(g, '给谁看', forWhom());
+      row(g, '给谁看', forWhom(blockTarget([node])));
       row(g, '逐项出现', choice(['一起出', '第 1 下', '第 2 下', '第 3 下'], '13', '逐项出现'));
       var list = node.closest('ul,ol'), cell = node.closest('table');
       if (list && here.el.contains(list)) itemRows(into, '这个列表', [].slice.call(list.children), '加一条');
@@ -760,8 +779,9 @@
       var change = keep(el('button', 'sh-cmd', '换一张图…'));
       change.onclick = function () { if (ownImage(node)) pickImage(node); };
       row(g, '', change);
-        row(g, '给谁看', forWhom());
+      row(g, '给谁看', forWhom(blockTarget([node])));
     }
+    if (!node.hasAttribute('data-t') && node.tagName !== 'IMG') row(sec(into, '给谁看'), '', forWhom(blockTarget([node])));
     if (fills()[0] === node) fill(into, [node]);
     geometry(into, node);
   }
@@ -838,7 +858,8 @@
     return (nos.length ? '第 ' + nos.join('、') + ' 页' : '') + (gone ? (nos.length ? '、' : '') + gone + ' 个现在没有的页' : '');
   }
   function touched(t) { return [pageNos(t.pages)].concat(t.other).filter(Boolean).join('、'); }
-  var KEPT_AT = { 'build': '拼装时留的', 'page-save': '页面上保存时留的', 'before-restore': '退回之前留的', 'after-restore': '退回后留的' };
+  function told(a) { return [touched(a) && '改了' + touched(a), a.reordered && '调了顺序'].filter(Boolean).join('，') || '和上一份一样'; }
+  var KEPT_AT = { 'build': '拼装时留的', 'page-save': '页面上保存时留的', 'before-restore': '退回之前留的', 'after-restore': '退回后留的', 'before-page-ops': '页面操作之前留的' };
   function archiveCall(path, body) {
     return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j.error || '没做成'; }); })
@@ -855,7 +876,15 @@
     if (D.unsaved && D.unsaved()) { tip('有没保存的改动，先保存或放弃再退回'); return; }
     var c = D.current(), whole = '整份退回到这一份', one = '只退第 ' + (c.index + 1) + ' 页';
     under(btn, [twice(whole, '再点一次：' + whole + '（现在的会先留一份）', function () { archiveCall('api/archive/restore', { id: a.id }); }),
-      twice(one, '再点一次：' + one + '（现在的会先留一份）', function () { archiveCall('api/archive/restore', { id: a.id, page: c.name }); })]);
+      twice(one, '再点一次：' + one + '（现在的会先留一份）', function () { archiveCall('api/archive/restore', { id: a.id, page: c.name }); }),
+      ['删掉的页 ▸', function () { deletedMenu(a, btn); return true; }]]);
+  }
+  function deletedMenu(a, btn) {
+    fetch('api/archive/pages?id=' + a.id).then(function (r) { return r.json(); }).then(function (j) {
+      var gone = j.pages || [];
+      if (!gone.length) { closeMenu(); tip(j.error || '那一份里的页现在都在'); return; }
+      under(btn, gone.map(function (n) { return twice('退回 ' + n, '再点一次：把 ' + n + ' 放回原来的位置（现在的会先留一份）', function () { archiveCall('api/archive/restore', { id: a.id, page: n, deleted: true }); }); }));
+    }, function () { tip('没拿到那一份的页'); });
   }
   function archiveRow(a, comparingId) {
     var node = el('div', 'rv-mark sh-arch' + (a.id === comparingId ? ' on' : '')), top = el('div', 'rv-mark-top');
@@ -864,7 +893,7 @@
     top.appendChild(archiveButton('对比', '这一份和现在差在哪，换着看', function () { archiveCall('api/archive/compare', { id: a.id }); }));
     top.appendChild(archiveButton('退回 ▾', '整份退回，或只退当前这一页', function (b) { restoreMenu(a, b); }));
     node.appendChild(top);
-    node.appendChild(el('p', 'rv-hint', (a.first ? '第一份' : '改了' + touched(a)) + '　' + (KEPT_AT[a.kept_at] || a.kept_at)));
+    node.appendChild(el('p', 'rv-hint', (a.first ? '第一份' : told(a)) + '　' + (KEPT_AT[a.kept_at] || a.kept_at)));
     return node;
   }
   function archiveGroup(group, comparingId) {
@@ -877,7 +906,7 @@
     return node;
   }
   function comparingBar(held) {
-    var bar = el('div', 'rv-mark sh-arch on'), top = el('div', 'rv-mark-top'), differs = touched(held.differs);
+    var bar = el('div', 'rv-mark sh-arch on'), top = el('div', 'rv-mark-top'), differs = [touched(held.differs)].concat(held.differs.reordered ? ['页的顺序'] : []).filter(Boolean).join('、');
     var bodyOnly = !held.differs.other.length && held.differs.pages.every(function (p) { return D.old.indexOf(p) >= 0; });
     top.appendChild(el('span', 'rv-quote', '正在和 ' + D.clock(held.ts) + ' 的存档对比'));
     top.appendChild(archiveButton('结束', '结束对比', function () { archiveCall('api/archive/compare', { id: null }); }));
@@ -975,11 +1004,14 @@
         if (!l[1]) pic.classList.add('sh-copy');
         b.appendChild(pic);
         b.appendChild(el('span', '', l[0]));
+        if (k > 1) { b.disabled = true; b.title = '还没做（切片 11）'; }
         b.onclick = function () { [].forEach.call(grid.children, function (o) { o.classList.toggle('on', o === b); }); };
         grid.appendChild(b);
       });
       body.appendChild(grid);
-      foot.appendChild(ph('新建', '06', '新建页', 'sh-pill sh-go'));
+      var go = el('button', 'sh-pill sh-go', '新建');
+      go.onclick = function () { var copy = grid.firstChild.classList.contains('on'); closeDlg(); if (copy) copyPages([D.current().name]); else blankPage(); };
+      foot.appendChild(go);
     });
   }
 
@@ -998,6 +1030,12 @@
     var c = ed(), words = typing() && D.current().el.contains(c.el) ? c.el : null, n = words || !c && one();
     var show = view === 'edit' && !!n && document.body.contains(n) && !has('m-mode');
     marks.innerHTML = '';
+    if (view === 'edit' && !has('m-mode')) [].forEach.call(D.current().el.querySelectorAll('[data-for]'), function (x) {
+      if (!shown(x) || !x.getClientRects().length) return;
+      var r = x.getBoundingClientRect(), tag = el('b', 'sh-for', whoName(x.getAttribute('data-for').split(' ')));
+      tag.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px';
+      marks.appendChild(tag);
+    });
     if (view === 'edit' && !has('m-mode') && sels.length > 1) sels.forEach(function (x) {
       if (!document.body.contains(x)) return;
       var r = frame(x), i = el('i');
@@ -1058,7 +1096,9 @@
     [].forEach.call(ribbon.querySelectorAll('.sh-cmd'), function (b) {
       var k = b._c;
       if (k.todo != null) return;
-      if (k.when && !k.when()) b.setAttribute('disabled', ''); else b.removeAttribute('disabled');
+      var off = k.when && !k.when();
+      if (off) b.setAttribute('disabled', ''); else b.removeAttribute('disabled');
+      if (k.off) b.title = off ? k.off : k.title || k.label;
       b.classList.toggle('on', !!(k.on && k.on()));
     });
     syncRight();
@@ -1070,7 +1110,7 @@
     saveEl.textContent = d.saving ? '正在保存…' : bad ? bad + ' 处没存上' + (rest ? '，' + rest + ' 处没保存' : '') : d.unsaved ? '有 ' + d.unsaved + ' 处没保存' : '已保存';
     saveEl.setAttribute('data-s', d.saving ? 'saving' : bad ? 'failed' : d.unsaved ? 'dirty' : 'ok');
     saveB.classList.toggle('sh-need', d.unsaved > 0);
-    [].forEach.call(left.children, function (r) {
+    rows().forEach(function (r) {
       var name = r._s.getAttribute('data-page');
       r.classList.toggle('dirty', !!d.pages[name]);
       if (name === d.page && r._done) paint(r);
@@ -1095,39 +1135,225 @@
     if (io) io.disconnect();
     left.innerHTML = '';
     list.forEach(function (s, k) {
-      var row = el('div', 'sh-th' + (state.pages[s.getAttribute('data-page')] ? ' dirty' : ''));
+      var name = s.getAttribute('data-page'), f = s.getAttribute('data-page-for');
+      var row = el('div', 'sh-th' + (state.pages[name] ? ' dirty' : '') + (D.inVersion && !D.inVersion(s) ? ' off' : ''));
       row.appendChild(el('i', '', k + 1));
+      if (f) row.appendChild(el('b', 'sh-tag', whoName(f.split(' '))));
       row.appendChild(el('div'));
       row._s = s;
-      row.onclick = function () { D.show(k); left.focus(); };
-      row.draggable = true;
-      row.ondragstart = function (e) { e.preventDefault(); tip('拖动调顺序要等切片 06'); };
+      row.onmousedown = function (e) { thumbDown(e, row); };
       row.oncontextmenu = function (e) {
         e.preventDefault();
-        D.show(k);
-        openMenu(e.clientX, e.clientY, [['从这一页放映', function () { play(false); }], ['新建页', '06'], ['复制这一页', '06'], ['隐藏这一页', '06'], ['只给自己人', '06'], ['只给客户', '06'], ['这一页退回存档…', function () { openRight('hi'); }]]);
+        if (picks.indexOf(name) < 0) { picks = [name]; D.show(D.list().indexOf(s)); }
+        left.focus();
+        var names = chosen(), many = names.length > 1 ? '这 ' + names.length + ' 页' : '这一页', hid = names.every(hiddenPage);
+        openMenu(e.clientX, e.clientY, [['从这一页放映', function () { play(false); }], ['新建页', function () { blankPage(); }], ['复制' + many, function () { copyPages(); }],
+          [(hid ? '取消隐藏' : '隐藏') + many, function () { hidePages(); }], ['删除' + many, function () { deletePages(); }]]
+          .concat(WHO.map(function (who) { return ['整页' + whoName(who), function () { pagesFor(chosen(), who); }]; }))
+          .concat([['这一页退回存档…', function () { openRight('hi'); }]]));
       };
       left.appendChild(row);
       if (io) io.observe(row); else paint(row);
     });
+    left.appendChild(dropLine);
     markCur();
     counts();
   }
   function counts() {
     [].forEach.call(left.children, function (r) {
+      if (!r._s) return;
       var n = D.commentCount ? D.commentCount(r._s.getAttribute('data-page')) : 0;
       if (n) r.setAttribute('data-c', n); else r.removeAttribute('data-c');
     });
   }
   document.addEventListener('deck:comments', counts);
   function markCur() {
-    var i = D.current().index;
-    [].forEach.call(left.children, function (r, k) { r.classList.toggle('cur', k === i); });
+    var i = D.current().index, name = D.current().name;
+    if (picks.indexOf(name) < 0) picks = [name];
+    [].forEach.call(left.children, function (r, k) {
+      if (!r._s) return;
+      r.classList.toggle('cur', k === i);
+      r.classList.toggle('pick', picks.length > 1 && picks.indexOf(r._s.getAttribute('data-page')) >= 0);
+    });
     var cur = left.children[i];
     if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'nearest' });
   }
 
-  function units() { return [].filter.call(D.current().el.querySelectorAll('[data-t]'), function (n) { return !n.closest('[data-gone]'); }); }
+  var picks = [], pickFrom = null, dropLine = el('div', 'sh-dropline');
+  function rows() { return [].filter.call(left.children, function (r) { return r._s; }); }
+  function chosen() { var c = D.current().name; return D.pages.filter(function (n) { return n === c || picks.indexOf(n) >= 0; }); }
+  function sectionOf(name) { return D.all(D.current().lang).filter(function (s) { return s.getAttribute('data-page') === name; })[0]; }
+  function hiddenPage(name) { var s = sectionOf(name); return !!s && s.hasAttribute('data-hidden'); }
+  function no(name) { return D.pages.indexOf(name) + 1; }
+  function entryOf(list, name) { return list.filter(function (p) { return p.name === name; })[0]; }
+  function thumbDown(e, row) {
+    if (e.button) return;
+    e.preventDefault();
+    var name = row._s.getAttribute('data-page'), at = function () { return D.list().indexOf(row._s); };
+    stopTyping();
+    select(null);
+    left.focus();
+    if (e.metaKey || e.ctrlKey) {
+      if (picks.indexOf(name) < 0) { picks.push(name); pickFrom = name; D.show(at()); }
+      else if (picks.length > 1) { picks = picks.filter(function (n) { return n !== name; }); if (D.current().name === name) D.show(D.list().indexOf(sectionOf(picks[picks.length - 1]))); }
+      markCur();
+      return;
+    }
+    if (e.shiftKey && pickFrom && D.pages.indexOf(pickFrom) >= 0) {
+      var a = D.pages.indexOf(pickFrom), b = D.pages.indexOf(name);
+      picks = D.pages.slice(Math.min(a, b), Math.max(a, b) + 1);
+      D.show(at());
+      markCur();
+      return;
+    }
+    follow(e, function () { return dragPages(name); }, function () { picks = [name]; pickFrom = name; D.show(at()); markCur(); });
+  }
+  function dragPages(name) {
+    if (picks.indexOf(name) < 0) { picks = [name]; pickFrom = name; D.show(D.list().indexOf(sectionOf(name))); }
+    var moving = chosen(), at = -1, done = false;
+    document.body.classList.add('sh-paging');
+    function stop() { done = true; dropLine.style.display = 'none'; document.body.classList.remove('sh-paging'); cancelDrag = null; }
+    cancelDrag = stop;
+    return {
+      move: function (ev) {
+        if (done) return;
+        var list = rows(), box = left.getBoundingClientRect(), y = ev.clientY;
+        if (y < box.top + 30) left.scrollTop -= 12; else if (y > box.bottom - 30) left.scrollTop += 12;
+        at = list.length;
+        for (var j = 0; j < list.length; j++) { var r = list[j].getBoundingClientRect(); if (y < r.top + r.height / 2) { at = j; break; } }
+        var edge = at < list.length ? list[at].getBoundingClientRect().top : list[list.length - 1].getBoundingClientRect().bottom;
+        dropLine.style.cssText = 'display:block;top:' + (edge - box.top + left.scrollTop - 1) + 'px';
+      },
+      end: function () {
+        if (done) return;
+        stop();
+        justDragged = true;
+        setTimeout(function () { justDragged = false; }, 0);
+        if (at >= 0) dropPages(moving, at);
+      }
+    };
+  }
+  function dupNames() {
+    var seen = {}, out = '';
+    D.pages.forEach(function (n, k) { if (!out && seen[n] != null) out = '第 ' + (seen[n] + 1) + ' 页和第 ' + (k + 1) + ' 页都叫 ' + n + '，先改掉一个名字'; else if (seen[n] == null) seen[n] = k; });
+    return out;
+  }
+  function emptyIn(list) {
+    var gone = (D.versions || []).filter(function (v) { return !list.some(function (p) { return !p.hidden && (!p.for || p.for.indexOf(v.audience) >= 0); }); });
+    return gone.length ? '这样' + gone.map(function (v) { return '「' + (v.name.zh || v.id) + '」'; }).join('') + '就一页都不剩了，没做' : '';
+  }
+  function layOut(list, msg) {
+    var why = dupNames() || (!list.length ? '至少要留一页，最后一页不能删' : '') || emptyIn(list);
+    if (why) { say(why); return false; }
+    if (!D.ed.pages.set(list)) return false;
+    if (msg) tip(msg);
+    return true;
+  }
+  function versionsFor(who) { return (D.versions || []).filter(function (v) { return who.indexOf(v.audience) >= 0; }).map(function (v) { return v.name.zh || v.id; }).join('、'); }
+  function unseen(who) { var a = document.body.getAttribute('data-aud'); return !!who && !!a && who.indexOf(a) < 0; }
+  function hidePages(names) {
+    names = names || chosen();
+    var list = D.ed.pages.now(), on = !names.every(hiddenPage);
+    if (!on) {
+      var bad = names.map(sectionOf).filter(function (s) { return s && s.getAttribute('data-broken'); })[0], b = bad && bad.getAttribute('data-broken');
+      if (b) { say(b + (/^这一页没有/.test(b) ? '，取消隐藏以后整份稿子拼不出来，先让 AI 补上' : '。取消隐藏以后整份稿子拼不出来，先让 AI 改好')); return; }
+    }
+    names.forEach(function (n) { entryOf(list, n).hidden = on; });
+    layOut(list, (on ? '隐藏了' : '取消隐藏了') + '第 ' + names.map(no).join('、') + ' 页，⌘Z 能撤销');
+  }
+  function deletePages() {
+    var names = chosen();
+    if (D.ed.pages.noArchive() && names.some(function (n) { return !D.ed.pages.fresh(n); })) { say('这份稿子留不了存档，删了就找不回来。先用隐藏；要能删，在稿子目录里跑一次 git init'); return; }
+    var nos = names.map(no);
+    if (layOut(D.ed.pages.now().filter(function (p) { return names.indexOf(p.name) < 0; }), '删掉了第 ' + nos.join('、') + ' 页，保存以后才真删；⌘Z 能撤销')) { picks = []; markCur(); }
+  }
+  function movePages(by) {
+    var list = D.ed.pages.now(), names = chosen(), idx = names.map(function (n) { return list.indexOf(entryOf(list, n)); });
+    if (by < 0 ? idx[0] === 0 : idx[idx.length - 1] === list.length - 1) { tip(by < 0 ? '已经在最前面了' : '已经在最后面了'); return; }
+    (by < 0 ? idx : idx.slice().reverse()).forEach(function (i) {
+      var j = i + by;
+      if (j < 0 || j >= list.length || names.indexOf(list[j].name) >= 0) return;
+      var x = list[i]; list[i] = list[j]; list[j] = x;
+    });
+    layOut(list, '挪到了第 ' + names.map(function (n) { return list.indexOf(entryOf(list, n)) + 1; }).join('、') + ' 页，⌘Z 能撤销');
+  }
+  function dropPages(names, at) {
+    var list = D.ed.pages.now(), moving = list.filter(function (p) { return names.indexOf(p.name) >= 0; }), rest = function (part) { return part.filter(function (p) { return names.indexOf(p.name) < 0; }); };
+    var next = rest(list.slice(0, at)).concat(moving, rest(list.slice(at)));
+    layOut(next, '挪到了第 ' + names.map(function (n) { return next.indexOf(entryOf(next, n)) + 1; }).join('、') + ' 页，⌘Z 能撤销');
+  }
+  function copyPages(names) {
+    names = names || chosen();
+    var list = D.ed.pages.now(), busy = names.filter(D.ed.pages.unsaved);
+    if (busy.length) { say((names.length > 1 ? '第 ' + busy.map(no).join('、') + ' 页' : '这一页') + '有没保存的改动，先保存再复制'); return; }
+    var made = [];
+    names.forEach(function (n) { var p = entryOf(list, n); made.push({ name: D.ed.pages.name(n, made.map(function (m) { return m.name; })), hidden: p.hidden, for: p.for, from: { copy: n } }); });
+    var last = list.indexOf(entryOf(list, names[names.length - 1]));
+    list.splice.apply(list, [last + 1, 0].concat(made));
+    if (!layOut(list, '复制了 ' + made.length + ' 页，⌘Z 能撤销')) return;
+    picks = made.map(function (m) { return m.name; });
+    D.show(D.pages.indexOf(made[0].name));
+  }
+  function blankPage() {
+    var list = D.ed.pages.now(), here = list.indexOf(entryOf(list, D.current().name)), p = { name: D.ed.pages.name('page', []), hidden: false, for: null, from: { blank: true } };
+    list.splice(here + 1, 0, p);
+    if (!layOut(list, '新建了一页空白页，⌘Z 能撤销')) return;
+    picks = [p.name];
+    D.show(D.pages.indexOf(p.name));
+  }
+  function pagesFor(names, who) {
+    var list = D.ed.pages.now(), inside = '';
+    names.forEach(function (n) {
+      var s = sectionOf(n), bad = who && s && [].some.call(document.querySelectorAll('.slide:not(.old)[data-page="' + n.replace(/["\\]/g, '\\$&') + '"] [data-for]'), function (x) { return x.getAttribute('data-for').split(' ').some(function (a) { return who.indexOf(a) < 0; }); });
+      if (bad && !inside) inside = '第 ' + no(n) + ' 页里面已经有只给别的类人看的内容，整页不能再' + whoName(who) + '，标了那段内容哪个版本都看不到';
+      entryOf(list, n).for = who ? who.slice() : null;
+    });
+    if (inside) { say(inside); return; }
+    if (!layOut(list)) return;
+    if (unseen(who)) say('已标成' + whoName(who) + '，在这一版里变灰，按 V 切到' + versionsFor(who) + '能看到');
+    else tip('已标成整页' + whoName(who) + '，⌘Z 能撤销');
+  }
+  function blockTarget(nodes) {
+    var page = D.current().el, out = [];
+    nodes.forEach(function (n) {
+      if (!n || !page.contains(n)) return;
+      var cell = n.closest('td,th'), x = cell && page.contains(cell) ? cell.parentElement : n;
+      if (out.indexOf(x) < 0) out.push(x);
+    });
+    return out.length ? { nodes: out } : null;
+  }
+  function forTarget() {
+    if (view !== 'edit') return null;
+    if (document.activeElement === left) return { pages: chosen() };
+    var c = ed();
+    return blockTarget(c && c.kind === 'text' ? [c.el] : sels);
+  }
+  function forNow(target) {
+    if (!target) return undefined;
+    var all = target.pages ? target.pages.map(function (n) { var s = sectionOf(n); return s && s.getAttribute('data-page-for'); }) : target.nodes.map(function (n) { return n.getAttribute('data-for'); });
+    return all.every(function (f) { return f === all[0]; }) ? all[0] ? all[0].split(' ') : null : undefined;
+  }
+  function sameFor(a, b) { return a !== undefined && (a || []).join(' ') === (b || []).join(' '); }
+  function markOn(target, who) {
+    if (!target) { tip('先选中一块，或在左边选中一页'); return; }
+    if (target.pages) { pagesFor(target.pages, who); return; }
+    var why = D.ed.mark(target.nodes, who, whoName);
+    if (why) { say(why); return; }
+    if (unseen(who)) { select(null); say('已标成' + whoName(who) + '，按 V 切到' + versionsFor(who) + '能看到'); }
+    else tip('已标成' + whoName(who) + '，⌘Z 能撤销');
+  }
+  function canSplit() { var t = forTarget(); return AUDS.length === 2 && !!t && !!t.nodes && t.nodes.length === 1; }
+  function splitIt() {
+    var t = forTarget(), aud = document.body.getAttribute('data-aud');
+    if (!t || !t.nodes || t.nodes.length !== 1) { tip('先在页面上选中一块'); return; }
+    var why = D.ed.split(t.nodes[0], aud), other = AUDS.filter(function (a) { return a !== aud; });
+    if (why) { say(why); return; }
+    select(t.nodes[0]);
+    say('分成了两份，这一份' + whoName([aud]) + '。' + whoName(other) + '的那一份按 ' + (isLine(t.nodes[0]) ? 'Esc 再按 V' : 'V') + ' 切到' + versionsFor(other) + '看，保存以后能改');
+  }
+  function shown(n) { var a = document.body.getAttribute('data-aud'); return !n.closest('[data-split]') && (!a || !n.closest('[data-for]:not([data-for~="' + a + '"])')); }
+
+  function units() { return [].filter.call(D.current().el.querySelectorAll('[data-t]'), function (n) { return !n.closest('[data-gone]') && shown(n); }); }
   function one() { return sels.length === 1 ? sels[0] : null; }
   function ref(n) { return n.hasAttribute('data-add') ? '[data-add="' + n.getAttribute('data-add') + '"]' : '[data-e="' + n.getAttribute('data-e') + '"]'; }
   function refs() { return sels.map(ref); }
@@ -1137,6 +1363,7 @@
     picked = refs();
     pickedOn = D.current().name;
     sels.forEach(function (n) { n.classList.add('sh-sel'); });
+    if (sels.length && document.activeElement === left) left.blur();
     if (sels.length && !ed()) getSelection().removeAllRanges();
     refresh();
   }
@@ -1187,6 +1414,7 @@
     if (view !== 'edit' || e.button || has('m-mode') || has('rv-pick')) return;
     var c = ed(), a = document.activeElement;
     if (c && c.el.contains(e.target)) return;
+    if (e.target.closest && e.target.closest('[data-split]')) { e.preventDefault(); say('分出来的那一份保存以后才能改'); return; }
     if (a && a !== document.body && !(c && a === c.el) && a.blur) a.blur();
     var t = target(e);
     e.preventDefault();
@@ -1285,6 +1513,13 @@
       else if (!inNotes && notes) notes.click();
       return;
     }
+    if (!c && document.activeElement === left && !e.altKey) {
+      if (mod && low === 'a') { stop(e); picks = D.pages.slice(); markCur(); return; }
+      if (mod && low === 'd') { stop(e); copyPages(); return; }
+      if (mod && (k === 'ArrowUp' || k === 'ArrowDown')) { stop(e); movePages(k === 'ArrowUp' ? -1 : 1); return; }
+      if (!mod && k === 'Enter') { stop(e); blankPage(); return; }
+      if (!mod && (k === 'Delete' || k === 'Backspace')) { stop(e); deletePages(); return; }
+    }
     if (c) {
       if (e.isComposing || e.keyCode === 229 || c.kind !== 'text') return;
       if (k === 'Escape') { stop(e); leave(); }
@@ -1322,7 +1557,7 @@
       if (one() && isLine(one())) { stop(e, true); editAll(one(), true); }
       else if (!sels.length && (k === '?' || k === '？')) { stop(e); help(); }
       else if (!sels.length && low === 'n') { stop(e); if (has('v-nonotes')) $('ntb').click(); else toggleNotes(); }
-      else if (PASS[low] && (!sels.length || low === 'c')) setTimeout(function () { D.fit(); refresh(); }, 80);
+      else if (PASS[low] && (!sels.length || low === 'c' || low === 'v')) setTimeout(function () { D.fit(); refresh(); }, 80);
       else stop(e);
     }
   }, true);
@@ -1337,6 +1572,7 @@
     }
     view = v;
     document.body.classList.toggle('sh', v === 'edit');
+    if (D.refilter) D.refilter();
     if (v === 'edit') {
       cameFromEdit = false;
       D.ed.mode(true);
@@ -1368,8 +1604,15 @@
     else if (sels.some(function (n) { return !D.current().el.contains(n); })) reselect();
     refresh();
   });
+  document.addEventListener('deck:pages', function () { if (view === 'edit') { buildThumbs(); refresh(); } });
+  document.addEventListener('deck:version', function () {
+    if (view !== 'edit') return;
+    buildThumbs();
+    if (sels.some(function (n) { return !shown(n); })) select(sels.filter(shown));
+    refresh();
+  });
   document.addEventListener('deck:swap', function (e) {
-    [].forEach.call(left.children, function (r) { if (r._s.getAttribute('data-page') === e.detail && r._done) paint(r); });
+    rows().forEach(function (r) { if (r._s.getAttribute('data-page') === e.detail && r._done) paint(r); });
     reselect();
   });
   addEventListener('resize', function () { setTimeout(refresh, 0); });
@@ -1383,7 +1626,12 @@
     fetch('api/changes').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) {
       if (!j.local) return;
       b.style.display = '';
-      if (!Q.has('show')) setTimeout(function () { setView('edit'); }, 0);
+      if (!Q.has('show')) setTimeout(function () {
+        setView('edit');
+        if (!startAt) return;
+        try { history.replaceState(null, '', startAt); } catch (e) {}
+        D.fromHash();
+      }, 0);
     }).catch(function () {});
   });
   D.shell = { view: function () { return view; }, set: setView, select: select, sel: one };

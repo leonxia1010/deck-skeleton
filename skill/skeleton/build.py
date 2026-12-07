@@ -198,8 +198,16 @@ def page_files(ref=None):
     return [(Path(n).name, git("show", f"{ref}:{n}").decode()) for n in sorted(names)]
 
 
+def page_name(file_name):
+    return re.sub(r"^\d+[-_]", "", Path(file_name).stem)
+
+
+def lang_name(lang):
+    return "中文" if lang.lower().startswith("zh") else "英文" if lang.lower().startswith("en") else lang
+
+
 def parse(file_name, text, langs):
-    name = re.sub(r"^\d+[-_]", "", Path(file_name).stem)
+    name = page_name(file_name)
     head = text.split("<section", 1)[0]
     page_for = PAGE_FOR.search(head)
     if not page_for and re.search(r"<!--\s*for\b", head):
@@ -215,7 +223,7 @@ def parse(file_name, text, langs):
     return name, "<!-- hidden -->" in head, page_for.group(1).split() if page_for else None, secs, notes
 
 
-def dress(section, name, lang, langs, where, old=False, master="", page_for=None):
+def dress(section, name, lang, langs, where, old=False, master="", extra=""):
     head, rest = section.split(">", 1)
     if not re.search(r"\blang=", head):
         head += f' lang="{lang}"'
@@ -226,9 +234,7 @@ def dress(section, name, lang, langs, where, old=False, master="", page_for=None
         head += f' id="{name if lang == langs[0] else name + "-" + lang}"'
     if master and not re.search(r'\bdata-master="none"', head):
         rest = f'\n<div class="master" data-ppt="master">{master}</div>' + rest
-    if page_for:
-        head += f' data-for="{" ".join(page_for)}"'
-    return charts.render(head + f' data-page="{name}">' + rest, where)
+    return charts.render(head + extra + f' data-page="{name}">' + rest, where)
 
 
 def load_master(langs):
@@ -262,29 +268,57 @@ def master_views(master):
             f'<h2 class="ttl">标题在这里</h2><p class="foot">页脚在这里</p>\n</section>' for l, inner in master.items()]
 
 
-def read_pages(langs):
-    pages, hidden, used = [], [], set()
-    for file_name, text in page_files():
-        name, is_hidden, page_for, secs, notes = parse(file_name, text, langs)
-        if is_hidden:
-            hidden.append(name)
-            continue
-        if any(p["name"] == name for p in pages):
-            sys.exit(f"页面名字重复：{name}（文件名去掉开头的数字后要各不相同）")
-        for l in langs:
-            if l not in secs:
+def is_hidden(text):
+    return "<!-- hidden -->" in text.split("<section", 1)[0]
+
+
+def blank_section(lang):
+    return f'<section class="slide" lang="{lang}"></section>'
+
+
+def read_page(file_name, text, langs):
+    name, hidden, page_for, secs, notes = parse(file_name, text, langs)
+    used, broken = set(page_for or []), ""
+    for l in langs:
+        if l not in secs:
+            if not hidden:
                 sys.exit(f'{file_name} 缺 lang="{l}" 的 <section>')
-            if re.search(r"\bdata-for\s*=", secs[l].split(">", 1)[0]):
-                sys.exit(f"{file_name}：整页只给某个版本时，不在 <section> 上写 data-for，在文件开头写一行 <!-- for: internal -->")
-            used |= audiences_in(secs[l], file_name)
-        notes = {l: n for l, n in notes.items() if l in langs}
-        for n in notes.values():
-            used |= audiences_in(n, file_name + " 的讲者备注")
-        used |= set(page_for or [])
-        pages.append({"name": name, "file": file_name, "for": page_for, "secs": {l: secs[l] for l in langs}, "notes": notes})
+            broken = broken or f"这一页没有{lang_name(l)}"
+            secs[l] = blank_section(l)
+            continue
+        if re.search(r"\bdata-for\s*=", secs[l].split(">", 1)[0]):
+            sys.exit(f"{file_name}：整页只给某个版本时，不在 <section> 上写 data-for，在文件开头写一行 <!-- for: internal -->")
+        used |= audiences_in(secs[l], file_name)
+    notes = {l: n for l, n in notes.items() if l in langs}
+    for n in notes.values():
+        used |= audiences_in(n, file_name + " 的讲者备注")
+    return {"name": name, "file": file_name, "for": page_for, "hidden": hidden, "broken": broken,
+            "secs": {l: secs[l] for l in langs}, "notes": notes, "used": used}
+
+
+def read_pages(langs):
+    pages, warns, used = [], [], set()
+    for file_name, text in page_files():
+        try:
+            p = read_page(file_name, text, langs)
+        except SystemExit as e:
+            if not is_hidden(text):
+                raise
+            head = PAGE_FOR.search(text.split("<section", 1)[0])
+            p = {"name": page_name(file_name), "file": file_name, "for": head.group(1).split() if head else None, "hidden": True, "broken": str(e),
+                 "secs": {l: blank_section(l) for l in langs}, "notes": {}, "used": set()}
+        twin = next((k for k, q in enumerate(pages) if q["name"] == p["name"]), None)
+        if twin is not None:
+            if not (p["hidden"] or pages[twin]["hidden"]):
+                sys.exit(f"页面名字重复：{p['name']}（文件名去掉开头的数字后要各不相同）")
+            warns.append(f"第 {twin + 1} 页和第 {len(pages) + 1} 页都叫 {p['name']}（{pages[twin]['file']}、{file_name}）。"
+                         "批注、改动记录、存档都靠名字认页，先改掉一个名字，页面上才能做页面操作")
+        if not p["hidden"]:
+            used |= p["used"]
+        pages.append(p)
     if not pages:
-        sys.exit("pages/ 里没有可显示的页面")
-    return pages, hidden, used
+        sys.exit("pages/ 里没有页面")
+    return pages, warns, used
 
 
 def select(pages, view):
@@ -292,7 +326,7 @@ def select(pages, view):
         return pages
     out = []
     for p in pages:
-        if p["for"] and view["audience"] not in p["for"]:
+        if p["hidden"] or p["for"] and view["audience"] not in p["for"]:
             continue
         secs = {l: re.sub(r"<!--.*?-->", "", only_for(sec, view["audience"], p["file"]), flags=re.S) for l, sec in p["secs"].items()}
         notes = {}
@@ -303,12 +337,23 @@ def select(pages, view):
     return out
 
 
+def work_marks(p):
+    return ((f' data-page-for="{" ".join(p["for"])}"' if p["for"] else "") + (" data-hidden" if p["hidden"] else "")
+            + (f' data-broken="{html_lib.escape(p["broken"])}"' if p["broken"] else ""))
+
+
 def dress_pages(pages, langs, page_number, master, work):
     by_lang = {l: [] for l in langs}
     for k, p in enumerate(pages, 1):
         for l in langs:
-            sec = dress(htmltree.stamp(p["secs"][l]) if work else p["secs"][l], p["name"], l, langs, p["file"],
-                        master=master.get(l, ""), page_for=p["for"] if work else None)
+            try:
+                sec = dress(htmltree.stamp(p["secs"][l]) if work else p["secs"][l], p["name"], l, langs, p["file"],
+                            master=master.get(l, ""), extra=work_marks(p) if work else "")
+            except SystemExit as e:
+                if not (work and p["hidden"]):
+                    raise
+                p.update(broken=p["broken"] or str(e), secs={x: blank_section(x) for x in langs})
+                sec = dress(p["secs"][l], p["name"], l, langs, p["file"], master=master.get(l, ""), extra=work_marks(p))
             if page_number and not re.search(r'\bdata-master="none"', p["secs"][l].split(">", 1)[0]):
                 sec = sec[: sec.rindex("</section>")] + f'<p class="pgno">{k}</p>\n</section>'
             by_lang[l].append(sec)
@@ -323,7 +368,7 @@ def compare_versions(versions, pages, master, langs):
     for vid, v in versions.items():
         sel = select(pages, v)
         if not sel:
-            sys.exit(f"版本 {vid} 里一页都没有：所有页面都标成了只给别的版本看")
+            sys.exit(f"版本 {vid} 里一页都没有：所有页面都隐藏了，或标成了只给别的版本看")
         body = sha([[p["name"], p["secs"]] for p in sel] + [only_for(master.get(l, ""), v["audience"], "master.html") for l in langs])
         whole = sha([body, [[p["name"], p["notes"]] for p in sel if p["notes"]]])
         out.append({"id": vid, "name": v["name"], "audience": v["audience"], "notes": v["notes"], "count": len(sel),
@@ -516,7 +561,8 @@ def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
     langs = cfg["langs"]
     title = cfg["title"]
     titles = title if isinstance(title, dict) else {l: title for l in langs}
-    all_pages, hidden, used = read_pages(langs)
+    all_pages, warns, used = read_pages(langs)
+    hidden = [p["name"] for p in all_pages if p["hidden"]]
     master = load_master(langs)
     for l, inner in master.items():
         used |= audiences_in(inner, "master.html")
@@ -527,11 +573,12 @@ def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
     if not pages:
         sys.exit("这一版里一页都没有：所有页面都标成了只给别的版本看")
     by_lang = dress_pages(pages, langs, cfg.get("pageNumber", False), master, work)
+    warns += [f"隐藏页 {p['file']}：{p['broken']}。拼装照常，取消隐藏前先改好" for p in pages if p["broken"]]
     shown = [p["name"] for p in pages]
     notes = {p["name"]: p["notes"] for p in pages if p["notes"]}
     archived = None if final else archive.comparing()
     ref = None if final else (archived["id"] if archived else cfg.get("compare") or None)
-    raw = {(p["name"], l): sec for p in all_pages for l, sec in p["secs"].items()}
+    raw = {(p["name"], l): sec for p in all_pages if not p["broken"] for l, sec in p["secs"].items()}
     old, old_names = old_pages(ref, langs, raw, master) if ref else ([], [])
     views = [] if final else master_views(master)
     with_notes = notes_ui and (work or view["notes"] is not False)
@@ -543,6 +590,7 @@ def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
     if with_notes:
         config["notes"] = notes
     if work:
+        config["files"] = [p["file"] for p in pages]
         config["versions"] = listing
         config["colors"] = theme_colors()
     config_json = json.dumps(config, ensure_ascii=False).replace("</", "<\\/")
@@ -572,9 +620,9 @@ def assemble(cfg, vid=None, inline=True, view=None, notes_ui=True):
     if inline:
         out = inline_assets(out, ref)
     return out, {"shown": shown, "hidden": hidden, "notes": notes, "with_notes": with_notes, "fonts": fonts,
-                 "by_lang": by_lang, "ref": ref, "old_names": old_names,
+                 "by_lang": by_lang, "ref": ref, "old_names": old_names, "warns": warns,
                  "vid": vid, "view": view, "versions": listing, "used": used,
-                 "left_out": [p["name"] for p in all_pages if p["name"] not in shown]}
+                 "left_out": [p["name"] for p in all_pages if p["name"] not in shown and not p["hidden"]]}
 
 
 def audience_css(versions):
@@ -608,7 +656,9 @@ def report(name, out, cfg, info):
         print(f"讲者备注：{len(notes)} 页有" + ("，没写的：" + "  ".join(n for n in shown if n not in notes) if len(notes) < len(shown) else ""))
         if notes:
             print(f"注意，{name} 里带着讲稿，按 N 就能看到，只给自己人。发给客户的用 --final 拼的对外版")
-    print("页号：" + "  ".join(f"{k}={n}" for k, n in enumerate(shown, 1)))
+    print("页号：" + "  ".join(f"{k}={n}" + ("（隐藏）" if info["view"] is None and n in hidden else "") for k, n in enumerate(shown, 1)))
+    for w in info["warns"]:
+        print("注意，" + w)
     for file_name, text in page_files():
         for line, msg in lint_page(file_name, text):
             print(f"注意，{file_name} 第 {line} 行：{msg}")
