@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { parentPort, Worker } from "node:worker_threads";
 import subsetFont from "subset-font";
 import { dump, str, type Json, type Obj } from "./json.ts";
 
@@ -29,12 +30,53 @@ function remember(key: string, data: string): void {
   } catch {}
 }
 
+type Ask = { id: number; path: string; text: string };
+type Answer = { id: number; woff2: Uint8Array } | { id: number; error: string };
+
+const asked = new Map<number, { resolve: (woff2: Uint8Array) => void; reject: (e: Error) => void }>();
+let helper: Worker | undefined;
+let lastId = 0;
+
+function inHelper(path: string, text: string): Promise<Uint8Array> {
+  if (!helper) {
+    const started = new Worker(Bun.main);
+    started.on("message", (data: Answer) => {
+      const waiting = asked.get(data.id)!;
+      asked.delete(data.id);
+      if (!asked.size) started.unref();
+      if ("error" in data) waiting.reject(new Error(data.error));
+      else waiting.resolve(data.woff2);
+    });
+    started.on("error", (e: Error) => {
+      for (const waiting of asked.values()) waiting.reject(e);
+      asked.clear();
+      helper = undefined;
+    });
+    helper = started;
+  }
+  const id = ++lastId;
+  helper.ref();
+  helper.postMessage({ id, path, text } satisfies Ask);
+  return new Promise((resolve, reject) => asked.set(id, { resolve, reject }));
+}
+
+export function answerSubsets(): void {
+  parentPort!.on("message", async (data: Ask) => {
+    try {
+      const woff2 = await subsetFont(readFileSync(data.path), data.text, { targetFormat: "woff2", preserveNameIds: ALL_NAME_IDS });
+      parentPort!.postMessage({ id: data.id, woff2: new Uint8Array(woff2) } satisfies Answer);
+    } catch (e) {
+      parentPort!.postMessage({ id: data.id, error: e instanceof Error ? e.message : String(e) } satisfies Answer);
+    }
+  });
+}
+
 async function subset(path: string, chars: number[]): Promise<string> {
   const st = statSync(path, { bigint: true });
   const key = createHash("sha1").update(dump([path, st.mtimeNs, st.size, chars], { ascii: true })).digest("hex");
   const cached = join(cacheDir(), key);
   if (existsSync(cached) && statSync(cached).isFile()) return readFileSync(cached, "ascii");
-  const woff2 = await subsetFont(readFileSync(path), chars.map(c => String.fromCodePoint(c)).join(""), { targetFormat: "woff2", preserveNameIds: ALL_NAME_IDS });
+  const woff2 = await inHelper(path, chars.map(c => String.fromCodePoint(c)).join(""));
   const data = Buffer.from(woff2).toString("base64");
   remember(key, data);
   return data;
