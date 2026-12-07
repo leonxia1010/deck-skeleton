@@ -9,8 +9,8 @@ import { ForgeError } from "./schema.ts";
 export type Layout = Readonly<{ part: PartName; name: string }>;
 export type Slide = Readonly<{ part: PartName; root: Element }>;
 
-const TEMPLATES = join(import.meta.dir, "templates");
-export const DEFAULT_TEMPLATE = join(TEMPLATES, "default.pptx");
+const DEFAULTS = join(import.meta.dir, "pptx-defaults");
+export const DEFAULT_TEMPLATE = join(DEFAULTS, "default.pptx");
 
 const MAIN_TYPES = [
   "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
@@ -32,7 +32,7 @@ const SLIDE_XML =
   `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 
 function template(name: string): Document {
-  const doc = parseXml(readFileSync(join(TEMPLATES, name), "utf8"));
+  const doc = parseXml(readFileSync(join(DEFAULTS, name), "utf8"));
   dropBlankText(doc.documentElement!);
   return doc;
 }

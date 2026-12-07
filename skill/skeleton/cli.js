@@ -20772,8 +20772,8 @@ function record(ctx, kind, bbox, hasText = false) {
 // src/pptx/presentation.ts
 import { readFileSync as readFileSync4 } from "fs";
 import { join as join4 } from "path";
-var TEMPLATES = join4(import.meta.dir, "templates");
-var DEFAULT_TEMPLATE = join4(TEMPLATES, "default.pptx");
+var DEFAULTS = join4(import.meta.dir, "pptx-defaults");
+var DEFAULT_TEMPLATE = join4(DEFAULTS, "default.pptx");
 var MAIN_TYPES = [
   "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
   "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"
@@ -20791,7 +20791,7 @@ var NOT_XML_CHAR2 = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff
 var DECLARE = `xmlns:a="${NS.a}" xmlns:p="${NS.p}" xmlns:r="${NS.r}"`;
 var SLIDE_XML = `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` + `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 function template(name) {
-  const doc = parseXml(readFileSync4(join4(TEMPLATES, name), "utf8"));
+  const doc = parseXml(readFileSync4(join4(DEFAULTS, name), "utf8"));
   dropBlankText(doc.documentElement);
   return doc;
 }

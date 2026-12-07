@@ -17,7 +17,7 @@ pptx-forge 的 106 个测试（`tests/test_*.py`，按函数算，参数化的�
 
 | Python 测试 | 新测试 | 备注 |
 |---|---|---|
-| `test_template_keeps_layouts_size_and_theme_and_drops_slides` | `forge-template.test.ts`：转 PPT 的底版 > 用底版：留下版式、页面大小和主题，去掉底版里的页 | 测试底版不用 python-pptx 做，拿 `src/pptx/templates/default.pptx`（python-pptx 自带的空白模板）改出一样的东西：800×450 磅、一页旧页、分节、一条参考线、改了名带一个形状的版式 |
+| `test_template_keeps_layouts_size_and_theme_and_drops_slides` | `forge-template.test.ts`：转 PPT 的底版 > 用底版：留下版式、页面大小和主题，去掉底版里的页 | 测试底版不用 python-pptx 做，拿 `src/pptx/pptx-defaults/default.pptx`（python-pptx 自带的空白模板）改出一样的东西：800×450 磅、一页旧页、分节、一条参考线、改了名带一个形状的版式 |
 | `test_template_size_wins_over_a_different_document_size` | 同上 > 文档写的宽和底版不同，用底版的 | |
 | `test_missing_template_is_an_error` | 同上 > 底版不存在就报错 | 报错看退出码 1 和标准错误，另查没出文件 |
 | `test_panel_layout_by_name_without_placeholders` | 同上 > 页按名字用版式，不带占位框 | |
