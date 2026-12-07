@@ -1,4 +1,6 @@
-import { repr, strip, toFloat, ValueError } from "./python.ts";
+import type { Document, Element } from "@xmldom/xmldom";
+import { make, sub } from "./oxml.ts";
+import { mod, repr, roundInt, strip, toFloat, ValueError } from "./python.ts";
 
 export type GradientKind = "linear" | "circle" | "rect" | "shape";
 export type Color = Readonly<{ rgb: string; alpha: number }>;
@@ -54,4 +56,36 @@ function gradient(stops: readonly Color[], spec: string, source: string): Gradie
     if (error instanceof ValueError) throw new ColorError(`invalid gradient direction in ${repr(source)}`);
     throw error;
   }
+}
+
+export function colorElement(doc: Document, color: Color, opacity = 1): Element {
+  const element = make(doc, "a:srgbClr", { val: color.rgb });
+  const alpha = color.alpha * opacity;
+  if (alpha < 1) sub(element, "a:alpha", { val: roundInt(Math.max(alpha, 0) * 100000) });
+  return element;
+}
+
+export function fillElement(doc: Document, paint: Paint | null, opacity = 1): Element {
+  if (paint === null) return make(doc, "a:noFill");
+  if (!isGradient(paint)) {
+    const solid = make(doc, "a:solidFill");
+    solid.appendChild(colorElement(doc, paint, opacity));
+    return solid;
+  }
+  const gradient = make(doc, "a:gradFill");
+  const stopList = sub(gradient, "a:gsLst");
+  const last = paint.stops.length - 1;
+  paint.stops.forEach((stop, index) => sub(stopList, "a:gs", { pos: roundInt((index / last) * 100000) }).appendChild(colorElement(doc, stop, opacity)));
+  if (paint.kind === "linear") {
+    sub(gradient, "a:lin", { ang: roundInt(mod(paint.angle, 360) * 60000), scaled: "0" });
+    return gradient;
+  }
+  const [cx, cy] = paint.center;
+  sub(sub(gradient, "a:path", { path: paint.kind }), "a:fillToRect", {
+    l: roundInt(cx * 1000),
+    t: roundInt(cy * 1000),
+    r: roundInt((100 - cx) * 1000),
+    b: roundInt((100 - cy) * 1000),
+  });
+  return gradient;
 }

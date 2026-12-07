@@ -1,5 +1,6 @@
 import { type Paint, parsePaint } from "./color.ts";
 import { toFloat } from "./python.ts";
+import type { Placed } from "./qc.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { mergeStyle, parseSt, type Style } from "./style.ts";
 
@@ -30,16 +31,29 @@ export type Margin = readonly [number, number, number, number];
 
 export const OOXML_DEFAULT_MARGIN: Margin = [7.2, 7.2, 3.6, 3.6];
 
+export type RenderEnv = Readonly<{
+  baseDir: string;
+  assetDirs: readonly string[];
+  slideWidth: number;
+  slideHeight: number;
+  warnings: string[];
+  placed: Placed[];
+}>;
+
 export type Context = Readonly<{
+  env: RenderEnv;
   slideNumber: number;
   pageNumber: number;
   style: Style;
   props: Props;
   offset: readonly [number, number];
   path: string;
+  link: ((url: string) => string) | null;
 }>;
 
-export const ROOT: Context = { slideNumber: 0, pageNumber: 0, style: {}, props: {}, offset: [0, 0], path: "blocks" };
+export function rootContext(env: RenderEnv): Context {
+  return { env, slideNumber: 0, pageNumber: 0, style: {}, props: {}, offset: [0, 0], path: "blocks", link: null };
+}
 
 const MARGIN_SIDES = ["margin_left", "margin_right", "margin_top", "margin_bottom"] as const;
 const BOX_KEYS = ["left", "top", "width", "height"] as const;
@@ -69,4 +83,13 @@ export function resolveBbox(block: Block): BBox | null {
   const values = BOX_KEYS.map((key, index) => (Object.hasOwn(block, key) ? block[key] : Array.isArray(bbox) && bbox.length === 4 ? bbox[index] : null));
   const numbers = values.filter(value => typeof value === "number");
   return numbers.length === 4 ? [numbers[0]!, numbers[1]!, numbers[2]!, numbers[3]!] : null;
+}
+
+export function warn(ctx: Context, message: string): void {
+  ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${ctx.path}: ${message}`);
+}
+
+export function record(ctx: Context, kind: string, bbox: BBox, hasText = false): void {
+  const onSlide = [bbox[0] + ctx.offset[0], bbox[1] + ctx.offset[1], bbox[2], bbox[3]] as const;
+  ctx.env.placed.push({ slide: ctx.slideNumber, path: ctx.path, kind, bbox: onSlide, hasText });
 }

@@ -87,7 +87,7 @@ function slideIdList(doc: Document): Element {
 }
 
 function addSlide(pkg: Package, pres: PartName, layout: PartName, shapes: (slide: PartName) => string): PartName {
-  const slide = pkg.freeName(number => `/ppt/slides/slide${number}.xml`);
+  const slide = pkg.nextPartname(number => `/ppt/slides/slide${number}.xml`);
   pkg.add(
     slide,
     CONTENT_TYPE.slide,
@@ -246,8 +246,8 @@ function chartXml(data: ChartData, workbookRel: string): string {
 }
 
 function addChart(pkg: Package, slide: PartName, id: number, box: Box, data: ChartData): string {
-  const chart = pkg.freeName(number => `/ppt/charts/chart${number}.xml`);
-  const embedding = pkg.freeName(number => `/ppt/embeddings/Microsoft_Excel_Sheet${number}.xlsx`);
+  const chart = pkg.nextPartname(number => `/ppt/charts/chart${number}.xml`);
+  const embedding = pkg.nextPartname(number => `/ppt/embeddings/Microsoft_Excel_Sheet${number}.xlsx`);
   pkg.add(embedding, CONTENT_TYPE.xlsx, workbook(data));
   pkg.add(chart, CONTENT_TYPE.chart, chartXml(data, pkg.relate(chart, REL.package, embedding)));
   const body = `<c:chart xmlns:c="${NS.c}" r:id="${pkg.relate(slide, REL.chart, chart)}"/>`;

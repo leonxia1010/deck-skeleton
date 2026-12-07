@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { isGradient, type Paint, parsePaint } from "../src/pptx/color.ts";
-import { type Context, child, margin, paint, resolveBbox, ROOT } from "../src/pptx/context.ts";
+import { type Context, child, margin, paint, resolveBbox, rootContext } from "../src/pptx/context.ts";
 import { expandBlocks } from "../src/pptx/macros.ts";
 import { loadDocument } from "../src/pptx/parser.ts";
 import { str, truthy, ValueError } from "../src/pptx/python.ts";
@@ -89,7 +90,8 @@ function walk(blocks: readonly Json[], ctx: Context): Out[] {
 export function snapshot(paths: readonly string[]): Out {
   try {
     const { document, raw } = loadDocument(paths);
-    const root = child(ROOT, dumpDocument(document));
+    const env = { baseDir: dirname(paths[0]!), assetDirs: [], slideWidth: document.width, slideHeight: document.height, warnings: [], placed: [] };
+    const root = child(rootContext(env), dumpDocument(document));
     let page = document.page_start;
     const panels = document.panels.map((panel, index) => {
       if (panel.page_start !== null) page = panel.page_start;
