@@ -1,7 +1,7 @@
 /* deck-skeleton 母版视图。只在工作版里有，交付版（--final）不带。稿子里不要改这个文件。
    母版是稿子目录里的 master.html：里面带 data-m 的东西（logo、每页都有的一行字）拼装时放进每一页。
    按 M（或工具条上的「母版」）进母版视图：拖元素改位置，拖右下角的圆点改大小，方向键微调（加 Shift 一次 10），双击恢复原值。
-   拖的时候会贴到出血线和页面中线上。用 skeleton/serve.py 打开时改动存进 deck.json 的 master 并重拼；直接双击打开只是预览。 */
+   拖的时候会贴到出血线和页面中线上。用本地服务（bun skeleton/cli.js serve）打开时改动存进 deck.json 的 master 并重拼；直接双击打开只是预览。 */
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage'), root = document.documentElement;
@@ -21,7 +21,7 @@
 
   function nameOf(el) { return el.getAttribute('data-m'); }
   function rect(el) { return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }; }
-  // 和 build.py 的 master_css 写出来的规则一样
+  // 和 src/deck/build.ts 的 masterCss 写出来的规则一样
   function rule(n, b) {
     return '.slide [data-m="' + n + '"]{left:' + b.x + 'px;top:' + b.y + 'px;right:auto;bottom:auto;width:' + b.w + 'px;height:' + (b.h == null ? 'auto' : b.h + 'px') + '}';
   }
@@ -60,7 +60,7 @@
         D.toast(n + ' 的位置已存进稿子', 1500);
       })
       .catch(function (e) {
-        D.toast(e instanceof TypeError ? '只是预览，存不下来：用 skeleton/serve.py 打开才能存' : '没存上：' + e.message, 4000);
+        D.toast(e instanceof TypeError ? '只是预览，存不下来：用 bun skeleton/cli.js serve 打开才能存' : '没存上：' + e.message, 4000);
       });
   }
 

@@ -1,16 +1,16 @@
 ---
 name: verify-deck-skeleton
-description: 在真浏览器里操作 deck-skeleton 的编辑视图（本地服务 serve.py 起的网页），像用户一样点、拖、打字、保存，再看页面和源文件，证明改动真的生效。改了 skill/skeleton/ 里的 shell.js、edit.js、edit.py、serve.py、build.py、check.py、layout.js，或改了 skill/template/ 的示范页之后，在说「做完了」之前用。也用于复现用户说的「页面上某个操作不对」。
+description: 在真浏览器里操作 deck-skeleton 的编辑视图（本地服务 `cli.js serve` 起的网页），像用户一样点、拖、打字、保存，再看页面和源文件，证明改动真的生效。改了 skill/skeleton/ 里的 shell.js、edit.js、layout.js，src/ 里的本地程序，或改了 skill/template/ 的示范页之后，在说「做完了」之前用。也用于复现用户说的「页面上某个操作不对」。
 ---
 
 # 验证 deck-skeleton
 
 deck-skeleton 是一套 HTML 演示稿的骨架。用户碰到的东西有两样：
 
-- **编辑视图**（主要）：在稿子目录里起 `skeleton/serve.py`，浏览器打开就是。样子照 PowerPoint，能改字、拖位置、改大小、换图、加删列表项和表格行、保存、撤销。
-- **命令行**：`new_deck.py` 建稿子，`build.py` 拼装，`check.py` 查版面，`topptx.py` 转 PPT。
+- **编辑视图**（主要）：在稿子目录里起 `bun skeleton/cli.js serve`，浏览器打开就是。样子照 PowerPoint，能改字、拖位置、改大小、换图、加删列表项和表格行、保存、撤销。
+- **命令行**：`bun <技能目录>/skeleton/cli.js new` 建稿子，在稿子里 `bun skeleton/cli.js build` 拼装、`check` 查版面、`pptx` 转 PPT。
 
-单元测试（`python3 -m unittest discover -s tests`）只证明「改源文件」那一半。页面上的手势、提示、撤销、选中框，只有在浏览器里走一遍才算数。
+黑盒测试（`bun test`）只证明「改源文件」那一半。页面上的手势、提示、撤销、选中框，只有在浏览器里走一遍才算数。
 
 先读 `features/README.md`，再照对应功能那一份做。
 
@@ -28,12 +28,12 @@ sh ${CLAUDE_SKILL_DIR}/scripts/launch.sh <名字> <端口>
 ```
 
 - `<名字>` 随便起，一次验证一个，比如 `drag`。`<端口>` 选一个没人用的，比如 8811。两次验证用不同的名字和端口就能同时跑。
-- 它做的事：没有稿子就用 `new_deck.py` 新建一份中英双语的示范稿；把仓库里现在的 `skill/skeleton/` 同步进稿子；拼装；把这时的样子提交成「验证起点」；起本地服务；等到 `/api/mtime` 有回应才算起好。
+- 它做的事：没有稿子就用 `bun src/cli.ts new` 新建一份中英双语的示范稿；把仓库里现在的 `skill/skeleton/` 同步进稿子，再把仓库现在的 `src/` 打包成 `cli.js`（加一个截字体用的 `.wasm`）放进去；用 `bun skeleton/cli.js build` 拼装；把这时的样子提交成「验证起点」；起本地服务；等到 `/api/mtime` 有回应才算起好。
 - 打印出「起好了」和四个位置（地址、稿子、证据、脚本开头）就是能用了。
 - **改了骨架代码以后重跑同一条命令**。它会重新同步、重拼、重启服务，稿子里已经保存的改动留着。
 - 要在真稿子的拷贝上验：第三个参数给稿子目录，`launch.sh <名字> <端口> <稿子目录>`。它拷一份再升级骨架，不动原稿。真稿子的位置在 `tests/samples.local.json` 里（键 `sample`、`round1`），从那个路径往上找到有 `deck.json` 的那一层。
 - `VERIFY_HOME` 不设时用 `$TMPDIR/verify-deck-skeleton`。
-- 要验 TypeScript 写的新程序：前面加 `DECK_IMPL=bun`，和测试一样，不写是 `python`。它把仓库现在的 `src/` 打包成 `cli.js`（加一个截字体用的 `.wasm`）放进稿子的 `skeleton/`，用 `bun skeleton/cli.js build` 拼装、`bun skeleton/cli.js serve` 起服务。打包而不是直接跑 `src/cli.ts`，是因为同事拿到的稿子里就是这样跑的，也不靠仓库的 `node_modules`。改了 `src/` 以后重跑同一条命令。新建、升级、查版面、转 PPT 新程序还没有，照旧走 Python。
+- 打包而不是直接跑 `src/cli.ts`，是因为同事拿到的稿子里就是这样跑的，也不靠仓库的 `node_modules`。改了 `src/` 以后重跑同一条命令。
 
 ## Doctor：这份稿子值不值得操作
 
@@ -124,7 +124,7 @@ JS
 sh ${CLAUDE_SKILL_DIR}/scripts/cleanup.sh <名字>
 ```
 
-只停 `launch.sh` 记下的那个进程（先核对它确实是 `skeleton/serve.py` 或 `skeleton/cli.js serve`），删掉稿子和日志。**证据目录留着**，命令最后会列出里面的文件。脚本里忘了 `done()` 留下的标签页，用 `ego-browser` 的任务空间关掉，不要关用户的标签页。
+只停 `launch.sh` 记下的那个进程（先核对它确实是 `skeleton/cli.js serve`），删掉稿子和日志。**证据目录留着**，命令最后会列出里面的文件。脚本里忘了 `done()` 留下的标签页，用 `ego-browser` 的任务空间关掉，不要关用户的标签页。
 
 ## Helpers
 

@@ -32,7 +32,7 @@ Preconditions:
   const thumbs = () => ev(() => [...document.querySelectorAll("#sh-left .sh-th")].map(r => r.querySelector("i").textContent + (r.classList.contains("off") ? "灰" : "") + ":" + r._s.getAttribute("data-page")).join(" "));
   ```
 
-- **(a) 隐藏。** `await click(await thumb(3)); await click(await ribbon("隐藏页"));` 之后第 3 张带「灰」，`saveState()` 是「有 1 处没保存」。`await save();` 后 `03-table.html` 第一行是 `<!-- hidden -->`。`python3 -I skeleton/build.py --version external` 打的「页号」少一页。
+- **(a) 隐藏。** `await click(await thumb(3)); await click(await ribbon("隐藏页"));` 之后第 3 张带「灰」，`saveState()` 是「有 1 处没保存」。`await save();` 后 `03-table.html` 第一行是 `<!-- hidden -->`。`bun skeleton/cli.js build --version external` 打的「页号」少一页。
 - **(b) 删页和退回。** 点一张缩略图按 `Delete`，保存。`⌘F` 打开历史，点每个 `.sh-fold` 展开，找 `.sh-arch` 里写着「页面操作之前留的」那一行，点它的「退回 ▾」，`menuItem` 点「删掉的页 ▸」，再点两次「退回 <名字>」。页面自己刷新；`cmp` 退回的文件和删之前留的拷贝。
 - **(c) 调顺序。** `dragTo(await thumb(4), await thumb(3, 0.1))` 把第 4 张拖到第 3 张前面。焦点在缩略图栏时 `key("Meta+ArrowDown")`。
 - **(d) 标版本。** 页面上 `point()` 选中一块，`ribbon("只给客户")`；当前版本看不到它时选中清掉，`toast()` 是「已标成只给客户，按 V 切到对外、讲者能看到」。保存后 `git diff` 两种语言的那一块都多了 `data-for`。点着表格格子标，`data-for` 写在 `tr` 上。

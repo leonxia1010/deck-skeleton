@@ -43,7 +43,7 @@
 - **位置是写好的数，上面一块变长，下面一块不会自己让开**。所以写完、改完字以后跑一次版面检查，它会报哪两块叠住了、哪一块超出了内容区、哪一块里面的字比框大、哪一块没写位置：
 
   ```sh
-  python3 -I skeleton/check.py
+  bun skeleton/cli.js check
   ```
 
   - 检查只看字、表格、图表之间有没有叠住。字压在图上、色块垫在字下面是常见的排法，不报。
@@ -73,7 +73,7 @@
 | 页脚带 | y=1005 到 1041 |
 
 - 工作版里按 G（或工具条上的「出血线」）显示出血线。
-- **出血线可以直接拖**：用 `skeleton/serve.py` 打开，显示出血线后拖任意一条，页面跟着变。位置写进 `deck.json` 的 `grid` 并自动重拼。双击一条线恢复原值。左右两条用同一个数，拖一条另一条跟着动。
+- **出血线可以直接拖**：用本地服务（`bun skeleton/cli.js serve`）打开，显示出血线后拖任意一条，页面跟着变。位置写进 `deck.json` 的 `grid` 并自动重拼。双击一条线恢复原值。左右两条用同一个数，拖一条另一条跟着动。
 - 也可以在 `theme.css` 的 `:root` 里覆盖同名变量（变量名见 `skeleton/deck.css` 开头）。两处都写了，以 `deck.json` 的 `grid` 为准。
 - 可以破：自由排的页不受标题带和内容区约束，但文字和图仍不越左右两条线。主体图示可以上探到 y=225，前提是标题只有一行。
 - 左右 75 落在电视画面两档安全区之间（四边留 3.5% 是 67，留 5% 是 96）。在显示器、平板电视和投影上放，不会被裁掉。
@@ -219,7 +219,7 @@
 
 - 拼装时这些东西放进每一页，垫在页面内容下面。某一页不要母版（封面、章节页），在那页的 `<section>` 上写 `data-master="none"`。这样的页也不印页码。
 - **初始位置和样式写在 `theme.css`**，如 `[data-m="note"]{left:75px;top:1005px}`。母版里的东西都是绝对定位，不要用 `transform` 定位。
-- **用户可以自己拖**：用 `skeleton/serve.py` 打开，按 `M`（或工具条上的「母版」）进母版视图。拖元素改位置，拖右下角的圆点改大小，方向键微调，双击恢复原值。拖的时候会贴到出血线和页面中线。位置和大小写进 `deck.json` 的 `master`，以它为准。
+- **用户可以自己拖**：用本地服务（`bun skeleton/cli.js serve`）打开，按 `M`（或工具条上的「母版」）进母版视图。拖元素改位置，拖右下角的圆点改大小，方向键微调，双击恢复原值。拖的时候会贴到出血线和页面中线。位置和大小写进 `deck.json` 的 `master`，以它为准。
 - 图片按比例缩放。不是图片的只改框的宽高，里面的字号不跟着变。要整体缩放的组合（图标加字的 logo）做成一张图。
 - 标题、内容区、页脚的位置不在母版里拖，用出血线调。
 - 每页内容不同、位置相同的东西（如板块名）不放母版，写在页面里，位置在 `theme.css` 里统一定。
@@ -280,7 +280,7 @@
 - **标了版本的元素要写结束标签**（`<li data-for="internal">…</li>`），不然不知道哪一段只给这个版本，拼装会停下来。
 - **工作版装着全部内容**，在页面上按 `V`（工具条上显示当前版本）换着看每种版本：这一版没有的页跳过，没有的块不显示，讲稿和页码跟着变。所以工作版只给自己人。
   - 稿子里没有版本标记时，对内和讲者一模一样，切换器只有「带讲稿」「不带讲稿」两项。
-- **发出去的文件一种版本一个**：`python3 -I skeleton/build.py --version internal`（`--final` 就是 `external`，`--presenter` 就是 `presenter`）。别的版本的页、块、讲稿段落，连同 `data-for` 标记和页面里的 HTML 注释，都不进这个文件的源码。拼完会查一遍，还留着标记就不出文件。
+- **发出去的文件一种版本一个**：`bun skeleton/cli.js build --version internal`（`--final` 就是 `external`，`--presenter` 就是 `presenter`）。别的版本的页、块、讲稿段落，连同 `data-for` 标记和页面里的 HTML 注释，都不进这个文件的源码。拼完会查一遍，还留着标记就不出文件。
   - `theme.css` 整份进每个版本。不要在样式和它的注释里写只给自己人看的字。
 - **加版本、改名字**：在 `deck.json` 写 `versions`。写了就以它为准，默认三种要留的也得写上。`audience` 是页面内容给谁看；`notes` 是讲稿按谁筛，`false` 是不带讲稿；`name` 是切换器上显示的名字。版本名只用字母、数字、横线，它会进文件名。
 
@@ -316,11 +316,11 @@
 在稿子目录里跑，一种语言出一个文件。PPT 没有整稿切换语言的功能。
 
 ```sh
-python3 -I skeleton/topptx.py                         # 每种语言一个 pptx，放在稿子目录
-python3 -I skeleton/topptx.py --lang en               # 只出一种语言
-python3 -I skeleton/topptx.py --lang zh-Hans -o x.pptx  # 只出一种语言时可以换输出位置
-python3 -I skeleton/topptx.py --presenter             # 讲者版：讲稿放进每页的备注栏，文件名加 -presenter
-python3 -I skeleton/topptx.py --version internal      # 转某一种版本，不加就是 external（对外）
+bun skeleton/cli.js pptx                         # 每种语言一个 pptx，放在稿子目录
+bun skeleton/cli.js pptx --lang en               # 只出一种语言
+bun skeleton/cli.js pptx --lang zh-Hans -o x.pptx  # 只出一种语言时可以换输出位置
+bun skeleton/cli.js pptx --presenter             # 讲者版：讲稿放进每页的备注栏，文件名加 -presenter
+bun skeleton/cli.js pptx --version internal      # 转某一种版本，不加就是 external（对外）
 ```
 
 - **文件名**：交付版的文件名把 `.html` 换成 `.pptx`。第一种语言不加后缀，其他语言加 `-en` 这类后缀。对外版以外的版本再加版本名，如 `-presenter`、`-internal`。
@@ -433,4 +433,4 @@ python3 -I skeleton/topptx.py --version internal      # 转某一种版本，不
 ## 样式写在哪
 
 - 这份稿子的版式和配色写在 `theme.css`。
-- `skeleton/` 整个目录不手改。要改骨架，去骨架的开发仓库改，发新版后用 `new_deck.py --upgrade` 换进来。
+- `skeleton/` 整个目录不手改。要改骨架，去骨架的开发仓库改，发新版后用技能目录里的 `bun skeleton/cli.js upgrade <稿子目录>` 换进来。
