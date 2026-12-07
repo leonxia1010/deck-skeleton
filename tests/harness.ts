@@ -33,10 +33,8 @@ const COMMAND_TIMEOUT = 110_000;
 const SOURCES = ["pages", "assets", "master.html", "theme.css", "deck.json"];
 const BUSY_PORTS = new Set([8765, 8805, 8820, 8821]);
 
-export const makingFor = (impl: Impl, verb: "new" | "upgrade", args: string[]) =>
-  impl === "python"
-    ? ["python3", "-I", join(REPO, "skill", "scripts", "new_deck.py"), ...(verb === "upgrade" ? ["--upgrade"] : []), ...args]
-    : [process.execPath, CLI, verb, ...args];
+export const makingFor = (_impl: Impl, verb: "new" | "upgrade", args: string[]) =>
+  ["python3", "-I", join(REPO, "skill", "scripts", "new_deck.py"), ...(verb === "upgrade" ? ["--upgrade"] : []), ...args];
 
 const making = (verb: "new" | "upgrade", args: string[]) => makingFor(IMPL, verb, args);
 
