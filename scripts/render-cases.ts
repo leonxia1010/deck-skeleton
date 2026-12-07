@@ -2,7 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export type RenderCase = { group: string; name: string; files: Record<string, string | Uint8Array>; inputs: string[]; differs?: string };
+export type RenderCase = { group: string; name: string; files: Record<string, string | Uint8Array>; inputs: string[] };
 export type Templates = Readonly<{
   slides: string;
   plain: string;
@@ -227,9 +227,6 @@ const TABLE_KEYS: Record<string, unknown[]> = {
 };
 
 const IMAGES = join(import.meta.dir, "..", "tests", "fixtures", "images");
-const IMAGE_DIFFERS: Readonly<Record<string, string>> = {
-  "jpeg-inside.webp": "后缀不是直通格式、里面是 JPEG 的图：Python 用 Pillow 转成 PNG，新的只会转 WebP，画占位框",
-};
 const PHOTO = "media/photo.png";
 const MANY_COLORS = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M2 2 22 22" stroke="currentColor"/><path d="M22 2 2 22" stroke = 'currentColor' fill="currentColor"/><circle cx="12" cy="12" r="5" fill="currentColor" stroke="currentColor"/></svg>`;
 const CLIPS: unknown[] = [
@@ -250,19 +247,18 @@ const IMAGE_KEYS: Record<string, unknown[]> = {
   st: ["bold, 20pt, #FF0000"],
 };
 
-function imageCase(name: string, blocks: unknown[], extra: Record<string, string | Uint8Array> = {}, differs?: string): RenderCase {
+function imageCase(name: string, blocks: unknown[], extra: Record<string, string | Uint8Array> = {}): RenderCase {
   const named = (file: string) => readFileSync(join(IMAGES, file));
   const files: Record<string, string | Uint8Array> = { "in.forge": doc({ margin: [0, 0, 0, 0] }, [{ blocks }]), ...extra };
   for (const file of readdirSync(IMAGES)) files[`media/${file}`] = named(file);
-  return { group: "图片", name, files, inputs: ["in.forge"], ...(differs ? { differs } : {}) };
+  return { group: "图片", name, files, inputs: ["in.forge"] };
 }
 
 function imageCases(): RenderCase[] {
   const cases: RenderCase[] = [];
   const boxes = [[10, 10, 80, 40], [100, 10, 0, 30], [200, 10, 50, 0], [300, 10, 0, 0], [10, 100, -40, 20], [10, 200, 300, 200]];
   for (const file of readdirSync(IMAGES).sort()) {
-    const differs = IMAGE_DIFFERS[file];
-    cases.push(imageCase(file, (differs ? boxes.slice(0, 1) : boxes).map(bbox => ({ image: `media/${file}`, bbox })), {}, differs));
+    cases.push(imageCase(file, boxes.map(bbox => ({ image: `media/${file}`, bbox }))));
   }
   for (const image of ["media/nope.png", "nope/a.b/c.webp", "", 5, null, [1], "media", "media/", "/nope/x.png", "~/nope/x.png", "media/./photo.png", "./media//photo.png", "media/../media/photo.png", "a\u0000b.png"]) {
     cases.push(imageCase(`image=${j(image)}`, [{ image, bbox: [10, 10, 80, 40] }, { image, bbox: [10, 60, 80, 40], desc: "占位", st: "bold, 16pt", fill: "#FFEEEE" }]));
@@ -516,10 +512,7 @@ export function edgeCases(t: Templates): RenderCase[] {
     add("其他", `${kind} 给了宽高`, { template: path, width: 960, height: 540 });
     add("其他", `${kind} 给了宽`, { template: path, width: 1000 });
   }
-  cases.push({
-    ...one("底版", "自定义放映引用了底版的页", { template: t.keptSlide }, [{}, {}, {}]),
-    differs: "Python 只删掉没被别处引用的页，留下的那页和新页同名，出的文件里有两个 slide2.xml，打不开；新的把底版的页全删掉",
-  });
+  cases.push(one("底版", "自定义放映引用了底版的页", { template: t.keptSlide }, [{}, {}, {}]));
   cases.push({ group: "底版", name: "相对路径", files: { "tpl/底版.pptx": readFileSync(t.plain), "in.forge": doc({ template: "tpl/底版.pptx" }) }, inputs: ["in.forge"] });
   add("底版", "文件不存在", { template: "/nonexistent/底版.pptx" });
   cases.push({ group: "底版", name: "不是 zip", files: { "bad.pptx": "not a zip", "in.forge": doc({ template: "bad.pptx" }) }, inputs: ["in.forge"] });

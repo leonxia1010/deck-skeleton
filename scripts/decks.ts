@@ -19,11 +19,18 @@ export function realDecks(samplesFile: string): Partial<Record<RealKey, string>>
   return out;
 }
 
-export function forgeDir(given: string | undefined, samples: string): string {
-  const fromSamples = existsSync(samples) ? (JSON.parse(readFileSync(samples, "utf8")) as Record<string, unknown>).pptx_forge : undefined;
-  const dir = given ?? process.env.PPTX_FORGE ?? (typeof fromSamples === "string" ? fromSamples : undefined);
-  if (!dir) throw new Error("不知道 pptx-forge 在哪：用 --forge 指它的目录，或设环境变量 PPTX_FORGE，或在 tests/samples.local.json 里写 pptx_forge");
-  return dir.replace(/^~(?=\/)/, homedir());
+export function sourceAt(ref: string, under: string): string {
+  if (ref === ".") return REPO;
+  const commit = sh(["git", "rev-parse", "--verify", `${ref}^{commit}`], REPO).trim();
+  const dir = join(under, commit);
+  if (!existsSync(dir)) {
+    console.error(`取出 ${ref}（${commit.slice(0, 7)}）`);
+    mkdirSync(dir, { recursive: true });
+    sh(["git", "archive", "-o", join(dir, "src.tar"), commit], REPO);
+    sh(["tar", "-xf", "src.tar"], dir);
+    sh([process.execPath, "install", "--frozen-lockfile"], dir);
+  }
+  return dir;
 }
 
 export type KeptForge = { key: RealKey; presenter: boolean; name: string; path: string };

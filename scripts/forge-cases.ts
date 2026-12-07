@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 
-export type Case = { group: string; name: string; files: (string | Uint8Array)[]; differs?: string };
+export type Case = { group: string; name: string; files: (string | Uint8Array)[] };
 
 const j = JSON.stringify;
 const doc = (fields: object, panels: object[] = [{ blocks: [] }]) => j({ ...fields, panels });
@@ -250,16 +250,16 @@ function merges(): Case[] {
   ];
 }
 
-function knownDifferences(): Case[] {
+function numbersAndKeys(): Case[] {
   return [
-    { name: "嵌进字里的 1.0", files: ['{"panels":[{"blocks":[{"$for":"$n","n":[1.0,2.0],"bbox":[0,0,10,10],"block":{"tbox":"No. $n"}}]}]}'], differs: "JSON 读进来 1.0 和 1 是同一个数，Python 嵌进字里写 1.0，新的写 1" },
-    { name: "NaN 字面量", files: ['{"panels":[{"blocks":[{"rect":"","bbox":[0,0,NaN,10]}]}]}'], differs: "NaN 不是 JSON。Python 的 json 收，新的拒绝" },
-    { name: "c\u017f 前缀", files: [blocks([rect({ st: "c\u017f:Arial" })])], differs: "Python 的正则忽略大小写时 \u017f 算 s，查字体位置时出 KeyError，块被跳过；新的当字体名" },
-    { name: "数字键对象嵌进字里", files: ['{"panels":[{"blocks":[{"$for":"$n","n":[{"b":1,"1":2}],"bbox":[0,0,10,10],"block":{"tbox":"$n!"}}]}]}'], differs: "JS 对象把像整数的键排到前面，Python 按写的顺序" },
-    { name: "超过 2^53 的整数", files: ['{"panels":[{"blocks":[{"$for":"$n","n":[9007199254740993],"bbox":[0,0,10,10],"block":{"tbox":"$n!"}}]}]}'], differs: "JS 的数存不下这么大的整数" },
-  ].map(item => ({ group: "已知不同", ...item }));
+    { name: "嵌进字里的 1.0", files: ['{"panels":[{"blocks":[{"$for":"$n","n":[1.0,2.0],"bbox":[0,0,10,10],"block":{"tbox":"No. $n"}}]}]}'] },
+    { name: "NaN 字面量", files: ['{"panels":[{"blocks":[{"rect":"","bbox":[0,0,NaN,10]}]}]}'] },
+    { name: "c\u017f 前缀", files: [blocks([rect({ st: "c\u017f:Arial" })])] },
+    { name: "数字键对象嵌进字里", files: ['{"panels":[{"blocks":[{"$for":"$n","n":[{"b":1,"1":2}],"bbox":[0,0,10,10],"block":{"tbox":"$n!"}}]}]}'] },
+    { name: "超过 2^53 的整数", files: ['{"panels":[{"blocks":[{"$for":"$n","n":[9007199254740993],"bbox":[0,0,10,10],"block":{"tbox":"$n!"}}]}]}'] },
+  ].map(item => ({ group: "数和键的边角", ...item }));
 }
 
 export function boundaryCases(): Case[] {
-  return [...envelope(), ...styles(), ...colors(), ...margins(), ...boxes(), ...macros(), ...gzipped(), ...broken(), ...merges(), ...knownDifferences()];
+  return [...envelope(), ...styles(), ...colors(), ...margins(), ...boxes(), ...macros(), ...gzipped(), ...broken(), ...merges(), ...numbersAndKeys()];
 }
