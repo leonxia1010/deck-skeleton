@@ -5,6 +5,7 @@ import { main as build } from "./deck/build.ts";
 import { main as check } from "./deck/check.ts";
 import { DeckError, UsageError } from "./deck/error.ts";
 import { answerSubsets } from "./deck/fonts.ts";
+import { create, upgrade } from "./deck/newdeck.ts";
 import { serve } from "./deck/serve.ts";
 import { main as pptx } from "./deck/topptx.ts";
 
@@ -16,6 +17,10 @@ function version(): string {
     if (existsSync(file)) return readFileSync(file, "utf8").trim();
   }
   return "dev";
+}
+
+function skillRoot(): string {
+  return basename(import.meta.dir) === "skeleton" ? dirname(import.meta.dir) : join(dirname(import.meta.dir), "skill");
 }
 
 function deckRoot(): string {
@@ -36,8 +41,10 @@ else {
     else if (command === "serve") await serve(deckRoot(), args);
     else if (command === "check") await check(deckRoot(), args);
     else if (command === "pptx") await pptx(deckRoot(), args);
+    else if (command === "new") await create(skillRoot(), args);
+    else if (command === "upgrade") await upgrade(skillRoot(), args);
     else {
-      console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter] | serve [--port 端口] [--lan] | check [--lang 语言] | pptx [--lang 语言] [-o 文件] [--version 版本] [--presenter] [--keep] [--forge 目录]");
+      console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter] | serve [--port 端口] [--lan] | check [--lang 语言] | pptx [--lang 语言] [-o 文件] [--version 版本] [--presenter] [--keep] [--forge 目录] | new 目录 [--title 标题] [--langs 语言] | upgrade 目录");
       process.exit(2);
     }
   } catch (e) {

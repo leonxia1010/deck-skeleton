@@ -5,7 +5,7 @@ export type Parsed = Map<string, string | true>;
 
 const HELP: Option = { long: "--help", short: "-h", takes: false };
 
-export function parseArgs(help: string, options: Option[], argv: string[]): Parsed | null {
+export function parseArgs(help: string, options: Option[], argv: string[], positional?: string): Parsed | null {
   const usage = help.slice(0, help.indexOf("\n\n"));
   const prog = usage.split(" ")[1];
   const fail = (msg: string) => new UsageError(`${usage}\n${prog}: error: ${msg}`);
@@ -32,7 +32,8 @@ export function parseArgs(help: string, options: Option[], argv: string[]): Pars
       if (option && arg.length > 2) inline = arg[2] === "=" ? arg.slice(3) : arg.slice(2);
     }
     if (!option) {
-      extras.push(arg);
+      if (positional !== undefined && !out.has(positional) && !arg.startsWith("-")) out.set(positional, arg);
+      else extras.push(arg);
       continue;
     }
     if (option === HELP) return null;
@@ -48,6 +49,7 @@ export function parseArgs(help: string, options: Option[], argv: string[]): Pars
     out.set(option.long, value);
     if (inline === null) k++;
   }
+  if (positional !== undefined && !out.has(positional)) throw fail(`the following arguments are required: ${positional}`);
   if (extras.length) throw fail(`unrecognized arguments: ${extras.join(" ")}`);
   return out;
 }
