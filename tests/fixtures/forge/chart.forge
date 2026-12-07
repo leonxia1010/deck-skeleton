@@ -1,0 +1,96 @@
+{
+  "schema_version": "forge.v1",
+  "source_mime": "pptx",
+  "unit": "pt",
+  "width": 960,
+  "height": 540,
+  "margin": [0, 0, 0, 0],
+  "panels": [
+    {
+      "title": "Charts",
+      "st": "Arial, 12pt, #333333",
+      "blocks": [
+        {"tbox": "Charts", "bbox": [58, 30, 844, 40], "st": "Georgia, 28pt, bold, #051C2C"},
+        {
+          "chart": {
+            "type": "bar",
+            "series": ["Revenue"],
+            "data": {
+              "table": [{"tr": ["Quarter", "Revenue"]}, {"tr": ["Q1", 12.5]}, {"tr": ["Q2", 18.2]}],
+              "col_types": ["text", "number"]
+            }
+          },
+          "chart_engine": "mso",
+          "bbox": [58, 100, 420, 180]
+        },
+        {
+          "chart": {
+            "type": "bar",
+            "bar_gap": 40,
+            "series": [
+              {
+                "value": "Heat",
+                "fill": "#211C3C",
+                "labels": {"position": "outside", "format": "0.0", "st": "Arial, 12pt, #666666, bold"},
+                "points": [{"index": 1, "fill": "#B087FD, #6526D8 @90"}]
+              }
+            ],
+            "axes": {
+              "x": {"show": true, "stroke": "none", "labels": {"st": "Arial, 10pt, #666666"}},
+              "y": {"show": false, "min": 0, "max": 25}
+            },
+            "legend": {"show": false},
+            "data": {
+              "table": [{"tr": ["Day", "Heat"]}, {"tr": ["Mon", 4.2]}, {"tr": ["Tue", 20.9]}, {"tr": ["Wed", 8.4]}],
+              "col_types": ["text", "number"],
+              "col_formats": ["", "0.0"]
+            }
+          },
+          "chart_engine": "mso",
+          "bbox": [498, 100, 404, 180]
+        },
+        {
+          "chart": {
+            "type": "doughnut",
+            "series": [
+              {
+                "value": "Share",
+                "labels": {"format": "0%", "st": "Arial, 11pt, #FFFFFF, bold"},
+                "points": [{"index": 0, "fill": "#8F5CF0"}, {"index": 1, "fill": "#05D9BE"}, {"index": 2, "fill": "#3A3466"}]
+              }
+            ],
+            "legend": {"show": true, "position": "right", "st": "Arial, 11pt, #333333"},
+            "data": {
+              "table": [{"tr": ["Region", "Share"]}, {"tr": ["China", 0.85]}, {"tr": ["Australia", 0.02]}, {"tr": ["Other", 0.13]}],
+              "col_types": ["text", "number"],
+              "col_formats": ["", "0%"]
+            }
+          },
+          "chart_engine": "mso",
+          "bbox": [58, 300, 300, 200]
+        },
+        {
+          "chart": {
+            "type": "line",
+            "series": [{"value": "2023", "fill": "#7AA9D6"}, {"value": "2024", "fill": "#051C2C"}],
+            "data": {
+              "table": [{"tr": ["Month", "2023", "2024"]}, {"tr": ["Jan", 3, 4]}, {"tr": ["Feb", 5, 7]}, {"tr": ["Mar", 4, 9]}]
+            }
+          },
+          "chart_engine": "mso",
+          "bbox": [378, 300, 300, 200]
+        },
+        {
+          "chart": {"mark": "bar", "data": {"values": [{"q": "Q1", "v": 4}]}, "encoding": {"x": {"field": "q"}, "y": {"field": "v"}}},
+          "chart_engine": "vega_lite",
+          "bbox": [698, 300, 204, 90]
+        },
+        {
+          "chart": {"layout": "lProcess2", "nodes": [{"text": "Discover", "children": [{"text": "Research"}]}]},
+          "chart_engine": "smartart",
+          "bbox": [698, 410, 204, 90]
+        }
+      ]
+    }
+  ]
+}

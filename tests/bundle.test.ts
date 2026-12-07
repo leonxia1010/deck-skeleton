@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { strFromU8, unzipSync } from "fflate";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,4 +46,26 @@ test("技能里的 cli.js 和 wasm 是现在的 src 打出来的；改了 src �
   const outputs = readdirSync(fresh, { recursive: true, encoding: "utf8" }).filter(f => statSync(join(fresh, f)).isFile()).sort();
   expect(outputs.length).toBeGreaterThan(0);
   for (const name of outputs) expect({ name, same: readFileSync(join(fresh, name)).equals(readFileSync(join(root, "skill", "skeleton", name))) }).toEqual({ name, same: true });
+});
+
+test("打包出的程序带着空白模板和画图的 wasm，出的 PPTX 和源码跑的一样", () => {
+  const deck = tempDeck();
+  bundleInto(join(deck, "skeleton"));
+  const icon = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" stroke="#000" fill="none"/></svg>';
+  writeFileSync(join(deck, "icon.svg"), icon);
+  const blocks = [{ tbox: "字", bbox: [0, 0, 100, 20] }, { image: "icon.svg", bbox: [0, 40, 48, 48] }];
+  writeFileSync(join(deck, "in.forge"), JSON.stringify({ width: 960, height: 540, panels: [{ memo: "讲稿", blocks }] }));
+  const bundled = cli(deck, "forge", "in.forge", "-o", "bundled.pptx");
+  const source = Bun.spawnSync([process.execPath, join(root, "src", "cli.ts"), "forge", "in.forge", "-o", "source.pptx"], { cwd: deck });
+  expect([bundled.exitCode, bundled.stderr.toString()]).toEqual([0, ""]);
+  expect([source.exitCode, source.stderr.toString()]).toEqual([0, ""]);
+  const entries = (name: string) => {
+    const files = unzipSync(readFileSync(join(deck, name)));
+    files["docProps/core.xml"] = new TextEncoder().encode(strFromU8(files["docProps/core.xml"]!).replace(/<dcterms:(created|modified)[^>]*>[^<]*<\/dcterms:\1>/g, ""));
+    return files;
+  };
+  const [ours, theirs] = [entries("bundled.pptx"), entries("source.pptx")];
+  expect(Object.keys(ours)).toContain("ppt/notesSlides/notesSlide1.xml");
+  expect(Object.keys(ours).some(name => name.startsWith("ppt/media/") && name.endsWith(".png"))).toBe(true);
+  expect(ours).toEqual(theirs);
 });

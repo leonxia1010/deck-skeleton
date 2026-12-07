@@ -1,0 +1,52 @@
+{
+  "schema_version": "forge.v1",
+  "source_mime": "pptx",
+  "unit": "pt",
+  "width": 960,
+  "height": 540,
+  "margin": [0, 0, 0, 0],
+  "panels": [
+    {
+      "title": "Row and column",
+      "blocks": [
+        {
+          "$for": "$items, row",
+          "items": ["Discover", "Design", "Deliver"],
+          "bbox": [58, 100, 800, 60],
+          "gap": 12,
+          "block": {"rect": "$items", "height": 60, "fill": "$fills", "alignment": "center", "v_alignment": "center"},
+          "fills": ["#051C2C", "#7AA9D6"],
+          "st": "Arial, 16pt, bold, #FFFFFF"
+        },
+        {
+          "$for": "$steps, column",
+          "steps": ["Plan", "Build", "Ship", "Learn"],
+          "bbox": [58, 200, 300, 280],
+          "gap": 8,
+          "block": {"rect": "Step: $steps", "fill": "#F2F2F2", "corner_radius": 6, "st": "Arial, 14pt, #333333"}
+        }
+      ]
+    },
+    {
+      "title": "Group template",
+      "blocks": [
+        {
+          "$for": "$labels, row",
+          "labels": ["One", "Two", "Three"],
+          "numbers": ["1", "2", "3"],
+          "bbox": [58, 100, 844, 120],
+          "block": {
+            "group": [
+              {"circle": "$numbers", "bbox": [0, 0, 40, 40], "fill": "#051C2C", "st": "Arial, 16pt, bold, #FFFFFF", "alignment": "center", "v_alignment": "center"},
+              {"tbox": "$labels", "bbox": [0, 52, 200, 24], "st": "Arial, 16pt, #333333"}
+            ],
+            "local_coord": true,
+            "width": 200,
+            "height": 120
+          }
+        },
+        {"$pyramid": ["Vision", "Strategy", "Execution"], "bbox": [200, 300, 560, 200]}
+      ]
+    }
+  ]
+}

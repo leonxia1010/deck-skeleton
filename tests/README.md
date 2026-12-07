@@ -14,8 +14,11 @@ bun test
 | 升级 | `bun src/cli.ts upgrade <目录>` |
 | 拼装、查版面、转 PPT | 在稿子目录里 `bun src/cli.ts build`、`check`、`pptx` |
 | 本地服务 | `bun src/cli.ts serve --port N` |
+| `.forge` 出 PPTX | `bun src/cli.ts forge …` |
 
 稿子里带的是打包好的 `skill/skeleton/cli.js`。`bundle.test.ts` 查它是不是现在的 `src/` 打出来的；改了 `src/` 以后跑 `bun scripts/bundle.ts skill/skeleton` 再提交。
+
+pptx-forge 的测试搬到了哪里见 `tests/forge-tests.md`。
 
 ## 写一个黑盒测试
 

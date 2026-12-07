@@ -19,3 +19,10 @@
 | `test_pages.py` | 34 | 34 | 0 |
 | `test_arrange.py` | 29 | 29 | 0 |
 | `test_topptx.py` | 39 | 39 | 0 |
+| pptx-forge 的 `test_template.py` | 10 | 10 | 0 |
+| pptx-forge 的 `test_render.py` | 37 | 37 | 0 |
+| pptx-forge 的 `test_macros.py` | 16 | 16 | 0 |
+| pptx-forge 的 `test_style.py` | 18 | 18 | 0 |
+| pptx-forge 的 `test_text.py` | 25 | 25 | 0 |
+
+pptx-forge 的测试逐个对到哪个新测试，见 `tests/forge-tests.md`。
