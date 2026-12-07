@@ -44,7 +44,7 @@ function realCases(work: string, forge: string, samples: string): { cases: Rende
   const cases: RenderCase[] = [];
   let template: string | undefined;
   mkdirSync(join(work, "real"));
-  for (const { key, presenter, name, path } of keptForges(join(work, "real"), forge, samples)) {
+  for (const { key, presenter, name, path } of keptForges(join(work, "real"), samples)) {
     const label = `${key === "sample" ? "报价稿" : "研讨稿"}${presenter ? " 讲者版" : ""} ${name}`;
     const text = readFileSync(path, "utf8");
     const given = (JSON.parse(text) as { template?: unknown }).template;
