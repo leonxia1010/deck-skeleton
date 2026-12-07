@@ -7833,9 +7833,5398 @@ var require_subset_font = __commonJS(function(exports, module) {
   module.exports = (...args) => limiter(() => subsetFont(...args));
 });
 
+// node_modules/@xmldom/xmldom/lib/conventions.js
+var require_conventions = __commonJS(function(exports) {
+  function find(list, predicate, ac) {
+    if (ac === undefined) {
+      ac = Array.prototype;
+    }
+    if (list && typeof ac.find === "function") {
+      return ac.find.call(list, predicate);
+    }
+    for (var i = 0;i < list.length; i++) {
+      if (hasOwn(list, i)) {
+        var item = list[i];
+        if (predicate.call(undefined, item, i, list)) {
+          return item;
+        }
+      }
+    }
+  }
+  function freeze(object, oc) {
+    if (oc === undefined) {
+      oc = Object;
+    }
+    if (oc && typeof oc.getOwnPropertyDescriptors === "function") {
+      object = oc.create(null, oc.getOwnPropertyDescriptors(object));
+    }
+    return oc && typeof oc.freeze === "function" ? oc.freeze(object) : object;
+  }
+  function hasOwn(object, key) {
+    return Object.prototype.hasOwnProperty.call(object, key);
+  }
+  function assign(target, source) {
+    if (target === null || typeof target !== "object") {
+      throw new TypeError("target is not an object");
+    }
+    for (var key in source) {
+      if (hasOwn(source, key)) {
+        target[key] = source[key];
+      }
+    }
+    return target;
+  }
+  var HTML_BOOLEAN_ATTRIBUTES = freeze({
+    allowfullscreen: true,
+    async: true,
+    autofocus: true,
+    autoplay: true,
+    checked: true,
+    controls: true,
+    default: true,
+    defer: true,
+    disabled: true,
+    formnovalidate: true,
+    hidden: true,
+    ismap: true,
+    itemscope: true,
+    loop: true,
+    multiple: true,
+    muted: true,
+    nomodule: true,
+    novalidate: true,
+    open: true,
+    playsinline: true,
+    readonly: true,
+    required: true,
+    reversed: true,
+    selected: true
+  });
+  function isHTMLBooleanAttribute(name) {
+    return hasOwn(HTML_BOOLEAN_ATTRIBUTES, name.toLowerCase());
+  }
+  var HTML_VOID_ELEMENTS = freeze({
+    area: true,
+    base: true,
+    br: true,
+    col: true,
+    embed: true,
+    hr: true,
+    img: true,
+    input: true,
+    link: true,
+    meta: true,
+    param: true,
+    source: true,
+    track: true,
+    wbr: true
+  });
+  function isHTMLVoidElement(tagName) {
+    return hasOwn(HTML_VOID_ELEMENTS, tagName.toLowerCase());
+  }
+  var HTML_RAW_TEXT_ELEMENTS = freeze({
+    script: false,
+    style: false,
+    textarea: true,
+    title: true
+  });
+  function isHTMLRawTextElement(tagName) {
+    var key = tagName.toLowerCase();
+    return hasOwn(HTML_RAW_TEXT_ELEMENTS, key) && !HTML_RAW_TEXT_ELEMENTS[key];
+  }
+  function isHTMLEscapableRawTextElement(tagName) {
+    var key = tagName.toLowerCase();
+    return hasOwn(HTML_RAW_TEXT_ELEMENTS, key) && HTML_RAW_TEXT_ELEMENTS[key];
+  }
+  function isHTMLMimeType(mimeType) {
+    return mimeType === MIME_TYPE.HTML;
+  }
+  function hasDefaultHTMLNamespace(mimeType) {
+    return isHTMLMimeType(mimeType) || mimeType === MIME_TYPE.XML_XHTML_APPLICATION;
+  }
+  var MIME_TYPE = freeze({
+    HTML: "text/html",
+    XML_APPLICATION: "application/xml",
+    XML_TEXT: "text/xml",
+    XML_XHTML_APPLICATION: "application/xhtml+xml",
+    XML_SVG_IMAGE: "image/svg+xml"
+  });
+  var _MIME_TYPES = Object.keys(MIME_TYPE).map(function(key) {
+    return MIME_TYPE[key];
+  });
+  function isValidMimeType(mimeType) {
+    return _MIME_TYPES.indexOf(mimeType) > -1;
+  }
+  var NAMESPACE = freeze({
+    HTML: "http://www.w3.org/1999/xhtml",
+    SVG: "http://www.w3.org/2000/svg",
+    XML: "http://www.w3.org/XML/1998/namespace",
+    XMLNS: "http://www.w3.org/2000/xmlns/"
+  });
+  exports.assign = assign;
+  exports.find = find;
+  exports.freeze = freeze;
+  exports.HTML_BOOLEAN_ATTRIBUTES = HTML_BOOLEAN_ATTRIBUTES;
+  exports.HTML_RAW_TEXT_ELEMENTS = HTML_RAW_TEXT_ELEMENTS;
+  exports.HTML_VOID_ELEMENTS = HTML_VOID_ELEMENTS;
+  exports.hasDefaultHTMLNamespace = hasDefaultHTMLNamespace;
+  exports.hasOwn = hasOwn;
+  exports.isHTMLBooleanAttribute = isHTMLBooleanAttribute;
+  exports.isHTMLRawTextElement = isHTMLRawTextElement;
+  exports.isHTMLEscapableRawTextElement = isHTMLEscapableRawTextElement;
+  exports.isHTMLMimeType = isHTMLMimeType;
+  exports.isHTMLVoidElement = isHTMLVoidElement;
+  exports.isValidMimeType = isValidMimeType;
+  exports.MIME_TYPE = MIME_TYPE;
+  exports.NAMESPACE = NAMESPACE;
+});
+
+// node_modules/@xmldom/xmldom/lib/errors.js
+var require_errors = __commonJS(function(exports) {
+  var conventions = require_conventions();
+  function extendError(constructor, writableName) {
+    constructor.prototype = Object.create(Error.prototype, {
+      constructor: { value: constructor },
+      name: { value: constructor.name, enumerable: true, writable: writableName }
+    });
+  }
+  var DOMExceptionName = conventions.freeze({
+    Error: "Error",
+    IndexSizeError: "IndexSizeError",
+    DomstringSizeError: "DomstringSizeError",
+    HierarchyRequestError: "HierarchyRequestError",
+    WrongDocumentError: "WrongDocumentError",
+    InvalidCharacterError: "InvalidCharacterError",
+    NoDataAllowedError: "NoDataAllowedError",
+    NoModificationAllowedError: "NoModificationAllowedError",
+    NotFoundError: "NotFoundError",
+    NotSupportedError: "NotSupportedError",
+    InUseAttributeError: "InUseAttributeError",
+    InvalidStateError: "InvalidStateError",
+    SyntaxError: "SyntaxError",
+    InvalidModificationError: "InvalidModificationError",
+    NamespaceError: "NamespaceError",
+    InvalidAccessError: "InvalidAccessError",
+    ValidationError: "ValidationError",
+    TypeMismatchError: "TypeMismatchError",
+    SecurityError: "SecurityError",
+    NetworkError: "NetworkError",
+    AbortError: "AbortError",
+    URLMismatchError: "URLMismatchError",
+    QuotaExceededError: "QuotaExceededError",
+    TimeoutError: "TimeoutError",
+    InvalidNodeTypeError: "InvalidNodeTypeError",
+    DataCloneError: "DataCloneError",
+    EncodingError: "EncodingError",
+    NotReadableError: "NotReadableError",
+    UnknownError: "UnknownError",
+    ConstraintError: "ConstraintError",
+    DataError: "DataError",
+    TransactionInactiveError: "TransactionInactiveError",
+    ReadOnlyError: "ReadOnlyError",
+    VersionError: "VersionError",
+    OperationError: "OperationError",
+    NotAllowedError: "NotAllowedError",
+    OptOutError: "OptOutError"
+  });
+  var DOMExceptionNames = Object.keys(DOMExceptionName);
+  function isValidDomExceptionCode(value) {
+    return typeof value === "number" && value >= 1 && value <= 25;
+  }
+  function endsWithError(value) {
+    return typeof value === "string" && value.substring(value.length - DOMExceptionName.Error.length) === DOMExceptionName.Error;
+  }
+  function DOMException(messageOrCode, nameOrMessage) {
+    if (isValidDomExceptionCode(messageOrCode)) {
+      this.name = DOMExceptionNames[messageOrCode];
+      this.message = nameOrMessage || "";
+    } else {
+      this.message = messageOrCode;
+      this.name = endsWithError(nameOrMessage) ? nameOrMessage : DOMExceptionName.Error;
+    }
+    if (Error.captureStackTrace)
+      Error.captureStackTrace(this, DOMException);
+  }
+  extendError(DOMException, true);
+  Object.defineProperties(DOMException.prototype, {
+    code: {
+      enumerable: true,
+      get: function() {
+        var code = DOMExceptionNames.indexOf(this.name);
+        if (isValidDomExceptionCode(code))
+          return code;
+        return 0;
+      }
+    }
+  });
+  var ExceptionCode = {
+    INDEX_SIZE_ERR: 1,
+    DOMSTRING_SIZE_ERR: 2,
+    HIERARCHY_REQUEST_ERR: 3,
+    WRONG_DOCUMENT_ERR: 4,
+    INVALID_CHARACTER_ERR: 5,
+    NO_DATA_ALLOWED_ERR: 6,
+    NO_MODIFICATION_ALLOWED_ERR: 7,
+    NOT_FOUND_ERR: 8,
+    NOT_SUPPORTED_ERR: 9,
+    INUSE_ATTRIBUTE_ERR: 10,
+    INVALID_STATE_ERR: 11,
+    SYNTAX_ERR: 12,
+    INVALID_MODIFICATION_ERR: 13,
+    NAMESPACE_ERR: 14,
+    INVALID_ACCESS_ERR: 15,
+    VALIDATION_ERR: 16,
+    TYPE_MISMATCH_ERR: 17,
+    SECURITY_ERR: 18,
+    NETWORK_ERR: 19,
+    ABORT_ERR: 20,
+    URL_MISMATCH_ERR: 21,
+    QUOTA_EXCEEDED_ERR: 22,
+    TIMEOUT_ERR: 23,
+    INVALID_NODE_TYPE_ERR: 24,
+    DATA_CLONE_ERR: 25
+  };
+  var entries = Object.entries(ExceptionCode);
+  for (i = 0;i < entries.length; i++) {
+    key = entries[i][0];
+    DOMException[key] = entries[i][1];
+  }
+  var key;
+  var i;
+  function ParseError(message, locator, cause) {
+    this.message = message;
+    this.locator = locator;
+    this.cause = cause;
+    if (Error.captureStackTrace)
+      Error.captureStackTrace(this, ParseError);
+  }
+  extendError(ParseError);
+  exports.DOMException = DOMException;
+  exports.DOMExceptionName = DOMExceptionName;
+  exports.ExceptionCode = ExceptionCode;
+  exports.ParseError = ParseError;
+});
+
+// node_modules/@xmldom/xmldom/lib/grammar.js
+var require_grammar = __commonJS(function(exports) {
+  function detectUnicodeSupport(RegExpImpl) {
+    try {
+      if (typeof RegExpImpl !== "function") {
+        RegExpImpl = RegExp;
+      }
+      var match = new RegExpImpl("\uD834\uDF06", "u").exec("\uD834\uDF06");
+      return !!match && match[0].length === 2;
+    } catch (error) {}
+    return false;
+  }
+  var UNICODE_SUPPORT = detectUnicodeSupport();
+  function chars(regexp) {
+    if (regexp.source[0] !== "[") {
+      throw new Error(regexp + " can not be used with chars");
+    }
+    return regexp.source.slice(1, regexp.source.lastIndexOf("]"));
+  }
+  function chars_without(regexp, search) {
+    if (regexp.source[0] !== "[") {
+      throw new Error("/" + regexp.source + "/ can not be used with chars_without");
+    }
+    if (!search || typeof search !== "string") {
+      throw new Error(JSON.stringify(search) + " is not a valid search");
+    }
+    if (regexp.source.indexOf(search) === -1) {
+      throw new Error('"' + search + '" is not is /' + regexp.source + "/");
+    }
+    if (search === "-" && regexp.source.indexOf(search) !== 1) {
+      throw new Error('"' + search + '" is not at the first postion of /' + regexp.source + "/");
+    }
+    return new RegExp(regexp.source.replace(search, ""), UNICODE_SUPPORT ? "u" : "");
+  }
+  function reg(args) {
+    var self2 = this;
+    return new RegExp(Array.prototype.slice.call(arguments).map(function(part) {
+      var isStr = typeof part === "string";
+      if (isStr && self2 === undefined && part === "|") {
+        throw new Error("use regg instead of reg to wrap expressions with `|`!");
+      }
+      return isStr ? part : part.source;
+    }).join(""), UNICODE_SUPPORT ? "u" : "");
+  }
+  function regg(args) {
+    if (arguments.length === 0) {
+      throw new Error("no parameters provided");
+    }
+    return reg.apply(regg, ["(?:"].concat(Array.prototype.slice.call(arguments), [")"]));
+  }
+  var UNICODE_REPLACEMENT_CHARACTER = "\uFFFD";
+  var Char = /[-\x09\x0A\x0D\x20-\x2C\x2E-\uD7FF\uE000-\uFFFD]/;
+  if (UNICODE_SUPPORT) {
+    Char = reg("[", chars(Char), "\\u{10000}-\\u{10FFFF}", "]");
+  }
+  var InvalidChar = new RegExp("[^" + chars(Char) + "]", UNICODE_SUPPORT ? "u" : "");
+  var _SChar = /[\x20\x09\x0D\x0A]/;
+  var SChar_s = chars(_SChar);
+  var S = reg(_SChar, "+");
+  var S_OPT = reg(_SChar, "*");
+  var NameStartChar = /[:_a-zA-Z\xC0-\xD6\xD8-\xF6\xF8-\u02FF\u0370-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD]/;
+  if (UNICODE_SUPPORT) {
+    NameStartChar = reg("[", chars(NameStartChar), "\\u{10000}-\\u{10FFFF}", "]");
+  }
+  var NameStartChar_s = chars(NameStartChar);
+  var NameChar = reg("[", NameStartChar_s, chars(/[-.0-9\xB7]/), chars(/[\u0300-\u036F\u203F-\u2040]/), "]");
+  var Name = reg(NameStartChar, NameChar, "*");
+  var Name_exact = reg("^", Name, "$");
+  var Nmtoken = reg(NameChar, "+");
+  var EntityRef = reg("&", Name, ";");
+  var CharRef = regg(/&#[0-9]+;|&#x[0-9a-fA-F]+;/);
+  var Reference = regg(EntityRef, "|", CharRef);
+  var PEReference = reg("%", Name, ";");
+  var EntityValue = regg(reg('"', regg(/[^%&"]/, "|", PEReference, "|", Reference), "*", '"'), "|", reg("'", regg(/[^%&']/, "|", PEReference, "|", Reference), "*", "'"));
+  var AttValue = regg('"', regg(/[^<&"]/, "|", Reference), "*", '"', "|", "'", regg(/[^<&']/, "|", Reference), "*", "'");
+  var NCNameStartChar = chars_without(NameStartChar, ":");
+  var NCNameChar = chars_without(NameChar, ":");
+  var NCName = reg(NCNameStartChar, NCNameChar, "*");
+  var NCName_exact = reg("^", NCName, "$");
+  var QName = reg(NCName, regg(":", NCName), "?");
+  var QName_exact = reg("^", QName, "$");
+  var QName_group = reg("(", QName, ")");
+  var SystemLiteral = regg(/"[^"]*"|'[^']*'/);
+  var PI = reg(/^<\?/, "(", Name, ")", regg(S, "(?!", _SChar, ")(", Char, "*?)"), "?", /\?>/);
+  var PubidChar = /[\x20\x0D\x0Aa-zA-Z0-9-'()+,./:=?;!*#@$_%]/;
+  var PubidLiteral = regg('"', PubidChar, '*"', "|", "'", chars_without(PubidChar, "'"), "*'");
+  var COMMENT_START = "<!--";
+  var COMMENT_END = "-->";
+  var Comment = reg(COMMENT_START, regg(chars_without(Char, "-"), "|", reg("-", chars_without(Char, "-"))), "*", COMMENT_END);
+  var PCDATA = "#PCDATA";
+  var Mixed = regg(reg(/\(/, S_OPT, PCDATA, regg(S_OPT, /\|/, S_OPT, QName), "*", S_OPT, /\)\*/), "|", reg(/\(/, S_OPT, PCDATA, S_OPT, /\)/));
+  var _children_quantity = /[?*+]?/;
+  var children = reg(/\([^>]+\)/, _children_quantity);
+  var contentspec = regg("EMPTY", "|", "ANY", "|", Mixed, "|", children);
+  var ELEMENTDECL_START = "<!ELEMENT";
+  var elementdecl = reg(ELEMENTDECL_START, S, regg(QName, "|", PEReference), S, regg(contentspec, "|", PEReference), S_OPT, ">");
+  var NotationType = reg("NOTATION", S, /\(/, S_OPT, Name, regg(S_OPT, /\|/, S_OPT, Name), "*", S_OPT, /\)/);
+  var Enumeration = reg(/\(/, S_OPT, Nmtoken, regg(S_OPT, /\|/, S_OPT, Nmtoken), "*", S_OPT, /\)/);
+  var EnumeratedType = regg(NotationType, "|", Enumeration);
+  var AttType = regg(/CDATA|ID|IDREF|IDREFS|ENTITY|ENTITIES|NMTOKEN|NMTOKENS/, "|", EnumeratedType);
+  var DefaultDecl = regg(/#REQUIRED|#IMPLIED/, "|", regg(regg("#FIXED", S), "?", AttValue));
+  var AttDef = regg(S, Name, S, AttType, S, DefaultDecl);
+  var ATTLIST_DECL_START = "<!ATTLIST";
+  var AttlistDecl = reg(ATTLIST_DECL_START, S, Name, AttDef, "*", S_OPT, ">");
+  var ABOUT_LEGACY_COMPAT = "about:legacy-compat";
+  var ABOUT_LEGACY_COMPAT_SystemLiteral = regg('"' + ABOUT_LEGACY_COMPAT + '"', "|", "'" + ABOUT_LEGACY_COMPAT + "'");
+  var SYSTEM = "SYSTEM";
+  var PUBLIC = "PUBLIC";
+  var ExternalID = regg(regg(SYSTEM, S, SystemLiteral), "|", regg(PUBLIC, S, PubidLiteral, S, SystemLiteral));
+  var ExternalID_match = reg("^", regg(regg(SYSTEM, S, "(?<SystemLiteralOnly>", SystemLiteral, ")"), "|", regg(PUBLIC, S, "(?<PubidLiteral>", PubidLiteral, ")", S, "(?<SystemLiteral>", SystemLiteral, ")")));
+  var PubidLiteral_match = reg("^", PubidLiteral, "$");
+  var SystemLiteral_match = reg("^", SystemLiteral, "$");
+  var NDataDecl = regg(S, "NDATA", S, Name);
+  var EntityDef = regg(EntityValue, "|", regg(ExternalID, NDataDecl, "?"));
+  var ENTITY_DECL_START = "<!ENTITY";
+  var GEDecl = reg(ENTITY_DECL_START, S, Name, S, EntityDef, S_OPT, ">");
+  var PEDef = regg(EntityValue, "|", ExternalID);
+  var PEDecl = reg(ENTITY_DECL_START, S, "%", S, Name, S, PEDef, S_OPT, ">");
+  var EntityDecl = regg(GEDecl, "|", PEDecl);
+  var PublicID = reg(PUBLIC, S, PubidLiteral);
+  var NotationDecl = reg("<!NOTATION", S, Name, S, regg(ExternalID, "|", PublicID), S_OPT, ">");
+  var Eq = reg(S_OPT, "=", S_OPT);
+  var VersionNum = /1[.]\d+/;
+  var VersionInfo = reg(S, "version", Eq, regg("'", VersionNum, "'", "|", '"', VersionNum, '"'));
+  var EncName = /[A-Za-z][-A-Za-z0-9._]*/;
+  var EncodingDecl = regg(S, "encoding", Eq, regg('"', EncName, '"', "|", "'", EncName, "'"));
+  var SDDecl = regg(S, "standalone", Eq, regg("'", regg("yes", "|", "no"), "'", "|", '"', regg("yes", "|", "no"), '"'));
+  var XMLDecl = reg(/^<\?xml/, VersionInfo, EncodingDecl, "?", SDDecl, "?", S_OPT, /\?>/);
+  var DOCTYPE_DECL_START = "<!DOCTYPE";
+  var CDATA_START = "<![CDATA[";
+  var CDATA_END = "]]>";
+  var CDStart = /<!\[CDATA\[/;
+  var CDEnd = /\]\]>/;
+  var CData = reg(Char, "*?", CDEnd);
+  var CDSect = reg(CDStart, CData);
+  exports.chars = chars;
+  exports.chars_without = chars_without;
+  exports.detectUnicodeSupport = detectUnicodeSupport;
+  exports.reg = reg;
+  exports.regg = regg;
+  exports.ABOUT_LEGACY_COMPAT = ABOUT_LEGACY_COMPAT;
+  exports.ABOUT_LEGACY_COMPAT_SystemLiteral = ABOUT_LEGACY_COMPAT_SystemLiteral;
+  exports.AttlistDecl = AttlistDecl;
+  exports.CDATA_START = CDATA_START;
+  exports.CDATA_END = CDATA_END;
+  exports.CDSect = CDSect;
+  exports.Char = Char;
+  exports.Comment = Comment;
+  exports.COMMENT_START = COMMENT_START;
+  exports.COMMENT_END = COMMENT_END;
+  exports.DOCTYPE_DECL_START = DOCTYPE_DECL_START;
+  exports.elementdecl = elementdecl;
+  exports.EntityDecl = EntityDecl;
+  exports.EntityValue = EntityValue;
+  exports.ExternalID = ExternalID;
+  exports.ExternalID_match = ExternalID_match;
+  exports.Name = Name;
+  exports.Name_exact = Name_exact;
+  exports.NCName_exact = NCName_exact;
+  exports.NotationDecl = NotationDecl;
+  exports.Reference = Reference;
+  exports.PEReference = PEReference;
+  exports.PI = PI;
+  exports.PUBLIC = PUBLIC;
+  exports.PubidLiteral = PubidLiteral;
+  exports.PubidLiteral_match = PubidLiteral_match;
+  exports.QName = QName;
+  exports.QName_exact = QName_exact;
+  exports.QName_group = QName_group;
+  exports.S = S;
+  exports.SChar_s = SChar_s;
+  exports.S_OPT = S_OPT;
+  exports.SYSTEM = SYSTEM;
+  exports.SystemLiteral = SystemLiteral;
+  exports.SystemLiteral_match = SystemLiteral_match;
+  exports.InvalidChar = InvalidChar;
+  exports.UNICODE_REPLACEMENT_CHARACTER = UNICODE_REPLACEMENT_CHARACTER;
+  exports.UNICODE_SUPPORT = UNICODE_SUPPORT;
+  exports.XMLDecl = XMLDecl;
+});
+
+// node_modules/@xmldom/xmldom/lib/dom.js
+var require_dom = __commonJS(function(exports) {
+  var conventions = require_conventions();
+  var find = conventions.find;
+  var hasDefaultHTMLNamespace = conventions.hasDefaultHTMLNamespace;
+  var hasOwn = conventions.hasOwn;
+  var isHTMLMimeType = conventions.isHTMLMimeType;
+  var isHTMLRawTextElement = conventions.isHTMLRawTextElement;
+  var isHTMLVoidElement = conventions.isHTMLVoidElement;
+  var MIME_TYPE = conventions.MIME_TYPE;
+  var NAMESPACE = conventions.NAMESPACE;
+  var PDC = Symbol();
+  var errors = require_errors();
+  var DOMException = errors.DOMException;
+  var DOMExceptionName = errors.DOMExceptionName;
+  var g = require_grammar();
+  function checkSymbol(symbol) {
+    if (symbol !== PDC) {
+      throw new TypeError("Illegal constructor");
+    }
+  }
+  function notEmptyString(input) {
+    return input !== "";
+  }
+  function splitOnASCIIWhitespace(input) {
+    return input ? input.split(/[\t\n\f\r ]+/).filter(notEmptyString) : [];
+  }
+  function orderedSetReducer(current, element) {
+    if (!hasOwn(current, element)) {
+      current[element] = true;
+    }
+    return current;
+  }
+  function toOrderedSet(input) {
+    if (!input)
+      return [];
+    var list = splitOnASCIIWhitespace(input);
+    return Object.keys(list.reduce(orderedSetReducer, {}));
+  }
+  function arrayIncludes(list) {
+    return function(element) {
+      return list && list.indexOf(element) !== -1;
+    };
+  }
+  function validateQualifiedName(qualifiedName) {
+    if (!g.QName_exact.test(qualifiedName)) {
+      throw new DOMException(DOMException.INVALID_CHARACTER_ERR, 'invalid character in qualified name "' + qualifiedName + '"');
+    }
+  }
+  function validateAndExtract(namespace, qualifiedName) {
+    validateQualifiedName(qualifiedName);
+    namespace = namespace || null;
+    var prefix = null;
+    var localName = qualifiedName;
+    if (qualifiedName.indexOf(":") >= 0) {
+      var splitResult = qualifiedName.split(":");
+      prefix = splitResult[0];
+      localName = splitResult[1];
+    }
+    if (prefix !== null && namespace === null) {
+      throw new DOMException(DOMException.NAMESPACE_ERR, "prefix is non-null and namespace is null");
+    }
+    if (prefix === "xml" && namespace !== conventions.NAMESPACE.XML) {
+      throw new DOMException(DOMException.NAMESPACE_ERR, 'prefix is "xml" and namespace is not the XML namespace');
+    }
+    if ((prefix === "xmlns" || qualifiedName === "xmlns") && namespace !== conventions.NAMESPACE.XMLNS) {
+      throw new DOMException(DOMException.NAMESPACE_ERR, 'either qualifiedName or prefix is "xmlns" and namespace is not the XMLNS namespace');
+    }
+    if (namespace === conventions.NAMESPACE.XMLNS && prefix !== "xmlns" && qualifiedName !== "xmlns") {
+      throw new DOMException(DOMException.NAMESPACE_ERR, 'namespace is the XMLNS namespace and neither qualifiedName nor prefix is "xmlns"');
+    }
+    return [namespace, prefix, localName];
+  }
+  function copy(src, dest) {
+    for (var p in src) {
+      if (hasOwn(src, p)) {
+        dest[p] = src[p];
+      }
+    }
+  }
+  function _extends(Class, Super) {
+    var pt = Class.prototype;
+    if (!(pt instanceof Super)) {
+      let t = function() {};
+      t.prototype = Super.prototype;
+      t = new t;
+      copy(pt, t);
+      Class.prototype = pt = t;
+    }
+    if (pt.constructor != Class) {
+      if (typeof Class != "function") {
+        console.error("unknown Class:" + Class);
+      }
+      pt.constructor = Class;
+    }
+  }
+  var NodeType = {};
+  var ELEMENT_NODE = NodeType.ELEMENT_NODE = 1;
+  var ATTRIBUTE_NODE = NodeType.ATTRIBUTE_NODE = 2;
+  var TEXT_NODE = NodeType.TEXT_NODE = 3;
+  var CDATA_SECTION_NODE = NodeType.CDATA_SECTION_NODE = 4;
+  var ENTITY_REFERENCE_NODE = NodeType.ENTITY_REFERENCE_NODE = 5;
+  var ENTITY_NODE = NodeType.ENTITY_NODE = 6;
+  var PROCESSING_INSTRUCTION_NODE = NodeType.PROCESSING_INSTRUCTION_NODE = 7;
+  var COMMENT_NODE = NodeType.COMMENT_NODE = 8;
+  var DOCUMENT_NODE = NodeType.DOCUMENT_NODE = 9;
+  var DOCUMENT_TYPE_NODE = NodeType.DOCUMENT_TYPE_NODE = 10;
+  var DOCUMENT_FRAGMENT_NODE = NodeType.DOCUMENT_FRAGMENT_NODE = 11;
+  var NOTATION_NODE = NodeType.NOTATION_NODE = 12;
+  var DocumentPosition = conventions.freeze({
+    DOCUMENT_POSITION_DISCONNECTED: 1,
+    DOCUMENT_POSITION_PRECEDING: 2,
+    DOCUMENT_POSITION_FOLLOWING: 4,
+    DOCUMENT_POSITION_CONTAINS: 8,
+    DOCUMENT_POSITION_CONTAINED_BY: 16,
+    DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32
+  });
+  function commonAncestor(a, b) {
+    if (b.length < a.length)
+      return commonAncestor(b, a);
+    var c = null;
+    for (var n in a) {
+      if (a[n] !== b[n])
+        return c;
+      c = a[n];
+    }
+    return c;
+  }
+  function docGUID(doc) {
+    if (!doc.guid)
+      doc.guid = Math.random();
+    return doc.guid;
+  }
+  function NodeList() {}
+  NodeList.prototype = {
+    length: 0,
+    item: function(index) {
+      return index >= 0 && index < this.length ? this[index] : null;
+    },
+    toString: function(options) {
+      var opts;
+      if (typeof options === "function") {
+        opts = { requireWellFormed: false, splitCDATASections: true, nodeFilter: options };
+      } else if (!!options) {
+        opts = {
+          requireWellFormed: !!options.requireWellFormed,
+          splitCDATASections: options.splitCDATASections !== false,
+          nodeFilter: options.nodeFilter || null
+        };
+      } else {
+        opts = { requireWellFormed: false, splitCDATASections: true, nodeFilter: null };
+      }
+      for (var buf = [], i = 0;i < this.length; i++) {
+        serializeToString(this[i], buf, null, opts);
+      }
+      return buf.join("");
+    },
+    filter: function(predicate) {
+      return Array.prototype.filter.call(this, predicate);
+    },
+    indexOf: function(item) {
+      return Array.prototype.indexOf.call(this, item);
+    }
+  };
+  NodeList.prototype[Symbol.iterator] = function() {
+    var me = this;
+    var index = 0;
+    return {
+      next: function() {
+        if (index < me.length) {
+          return {
+            value: me[index++],
+            done: false
+          };
+        } else {
+          return {
+            done: true
+          };
+        }
+      },
+      return: function() {
+        return {
+          done: true
+        };
+      }
+    };
+  };
+  function LiveNodeList(node, refresh) {
+    this._node = node;
+    this._refresh = refresh;
+    _updateLiveList(this);
+  }
+  function _updateLiveList(list) {
+    var inc = list._node._inc || list._node.ownerDocument._inc;
+    if (list._inc !== inc) {
+      var ls = list._refresh(list._node);
+      __set__(list, "length", ls.length);
+      if (!list.$$length || ls.length < list.$$length) {
+        for (var i = ls.length;i in list; i++) {
+          if (hasOwn(list, i)) {
+            delete list[i];
+          }
+        }
+      }
+      copy(ls, list);
+      list._inc = inc;
+    }
+  }
+  LiveNodeList.prototype.item = function(i) {
+    _updateLiveList(this);
+    return this[i] || null;
+  };
+  _extends(LiveNodeList, NodeList);
+  function NamedNodeMap() {
+    this._nsIndex = Object.create(null);
+    this._noNsIndex = Object.create(null);
+  }
+  function _findNodeIndex(list, node) {
+    var i = 0;
+    while (i < list.length) {
+      if (list[i] === node) {
+        return i;
+      }
+      i++;
+    }
+  }
+  function _nnmBucket(map, namespaceURI, create) {
+    if (!namespaceURI) {
+      return map._noNsIndex;
+    }
+    var bucket = map._nsIndex[namespaceURI];
+    if (!bucket && create) {
+      bucket = map._nsIndex[namespaceURI] = Object.create(null);
+    }
+    return bucket;
+  }
+  function _nnmIndexFind(map, namespaceURI, localName) {
+    var bucket = _nnmBucket(map, namespaceURI, false);
+    var found = bucket && bucket[localName];
+    return found ? found : null;
+  }
+  function _nnmIndexAdd(map, attr) {
+    _nnmBucket(map, attr.namespaceURI, true)[attr.localName] = attr;
+  }
+  function _nnmIndexRemove(map, attr) {
+    var bucket = _nnmBucket(map, attr.namespaceURI, false);
+    if (bucket) {
+      delete bucket[attr.localName];
+    }
+  }
+  function _addNamedNode(el, list, newAttr, oldAttr) {
+    if (oldAttr) {
+      list[_findNodeIndex(list, oldAttr)] = newAttr;
+    } else {
+      list[list.length] = newAttr;
+      list.length++;
+    }
+    _nnmIndexAdd(list, newAttr);
+    if (el) {
+      newAttr.ownerElement = el;
+      var doc = el.ownerDocument;
+      if (doc) {
+        oldAttr && _onRemoveAttribute(doc, el, oldAttr);
+        _onAddAttribute(doc, el, newAttr);
+      }
+    }
+  }
+  function _removeNamedNode(el, list, attr) {
+    var i = _findNodeIndex(list, attr);
+    if (i >= 0) {
+      var lastIndex = list.length - 1;
+      while (i <= lastIndex) {
+        list[i] = list[++i];
+      }
+      list.length = lastIndex;
+      _nnmIndexRemove(list, attr);
+      if (el) {
+        var doc = el.ownerDocument;
+        if (doc) {
+          _onRemoveAttribute(doc, el, attr);
+        }
+        attr.ownerElement = null;
+      }
+    }
+  }
+  NamedNodeMap.prototype = {
+    length: 0,
+    item: NodeList.prototype.item,
+    getNamedItem: function(localName) {
+      if (this._ownerElement && this._ownerElement._isInHTMLDocumentAndNamespace()) {
+        localName = localName.toLowerCase();
+      }
+      var i = 0;
+      while (i < this.length) {
+        var attr = this[i];
+        if (attr.nodeName === localName) {
+          return attr;
+        }
+        i++;
+      }
+      return null;
+    },
+    setNamedItem: function(attr) {
+      var el = attr.ownerElement;
+      if (el && el !== this._ownerElement) {
+        throw new DOMException(DOMException.INUSE_ATTRIBUTE_ERR);
+      }
+      var oldAttr = _nnmIndexFind(this, attr.namespaceURI, attr.localName);
+      if (oldAttr === attr) {
+        return attr;
+      }
+      _addNamedNode(this._ownerElement, this, attr, oldAttr);
+      return oldAttr;
+    },
+    setNamedItemNS: function(attr) {
+      return this.setNamedItem(attr);
+    },
+    removeNamedItem: function(localName) {
+      var attr = this.getNamedItem(localName);
+      if (!attr) {
+        throw new DOMException(DOMException.NOT_FOUND_ERR, localName);
+      }
+      _removeNamedNode(this._ownerElement, this, attr);
+      return attr;
+    },
+    removeNamedItemNS: function(namespaceURI, localName) {
+      var attr = this.getNamedItemNS(namespaceURI, localName);
+      if (!attr) {
+        throw new DOMException(DOMException.NOT_FOUND_ERR, namespaceURI ? namespaceURI + " : " + localName : localName);
+      }
+      _removeNamedNode(this._ownerElement, this, attr);
+      return attr;
+    },
+    getNamedItemNS: function(namespaceURI, localName) {
+      if (!namespaceURI) {
+        namespaceURI = null;
+      }
+      var i = 0;
+      while (i < this.length) {
+        var node = this[i];
+        if (node.localName === localName && node.namespaceURI === namespaceURI) {
+          return node;
+        }
+        i++;
+      }
+      return null;
+    }
+  };
+  NamedNodeMap.prototype[Symbol.iterator] = function() {
+    var me = this;
+    var index = 0;
+    return {
+      next: function() {
+        if (index < me.length) {
+          return {
+            value: me[index++],
+            done: false
+          };
+        } else {
+          return {
+            done: true
+          };
+        }
+      },
+      return: function() {
+        return {
+          done: true
+        };
+      }
+    };
+  };
+  function DOMImplementation() {}
+  DOMImplementation.prototype = {
+    hasFeature: function(feature, version) {
+      return true;
+    },
+    createDocument: function(namespaceURI, qualifiedName, doctype) {
+      var contentType = MIME_TYPE.XML_APPLICATION;
+      if (namespaceURI === NAMESPACE.HTML) {
+        contentType = MIME_TYPE.XML_XHTML_APPLICATION;
+      } else if (namespaceURI === NAMESPACE.SVG) {
+        contentType = MIME_TYPE.XML_SVG_IMAGE;
+      }
+      var doc = new Document(PDC, { contentType });
+      doc.implementation = this;
+      doc.childNodes = new NodeList;
+      doc.doctype = doctype || null;
+      if (doctype) {
+        doc.appendChild(doctype);
+      }
+      if (qualifiedName) {
+        var root = doc.createElementNS(namespaceURI, qualifiedName);
+        doc.appendChild(root);
+      }
+      return doc;
+    },
+    createDocumentType: function(qualifiedName, publicId, systemId, internalSubset) {
+      validateQualifiedName(qualifiedName);
+      var node = new DocumentType(PDC);
+      node.name = qualifiedName;
+      node.nodeName = qualifiedName;
+      node.publicId = publicId || "";
+      node.systemId = systemId || "";
+      node.internalSubset = internalSubset || "";
+      node.childNodes = new NodeList;
+      return node;
+    },
+    createHTMLDocument: function(title) {
+      var doc = new Document(PDC, { contentType: MIME_TYPE.HTML });
+      doc.implementation = this;
+      doc.childNodes = new NodeList;
+      if (title !== false) {
+        doc.doctype = this.createDocumentType("html");
+        doc.doctype.ownerDocument = doc;
+        doc.appendChild(doc.doctype);
+        var htmlNode = doc.createElement("html");
+        doc.appendChild(htmlNode);
+        var headNode = doc.createElement("head");
+        htmlNode.appendChild(headNode);
+        if (typeof title === "string") {
+          var titleNode = doc.createElement("title");
+          titleNode.appendChild(doc.createTextNode(title));
+          headNode.appendChild(titleNode);
+        }
+        htmlNode.appendChild(doc.createElement("body"));
+      }
+      return doc;
+    }
+  };
+  function Node(symbol) {
+    checkSymbol(symbol);
+  }
+  Node.prototype = {
+    firstChild: null,
+    lastChild: null,
+    previousSibling: null,
+    nextSibling: null,
+    parentNode: null,
+    get parentElement() {
+      return this.parentNode && this.parentNode.nodeType === this.ELEMENT_NODE ? this.parentNode : null;
+    },
+    childNodes: null,
+    ownerDocument: null,
+    nodeValue: null,
+    namespaceURI: null,
+    prefix: null,
+    localName: null,
+    baseURI: "about:blank",
+    get isConnected() {
+      var rootNode = this.getRootNode();
+      return rootNode && rootNode.nodeType === rootNode.DOCUMENT_NODE;
+    },
+    contains: function(other) {
+      if (!other)
+        return false;
+      var parent = other;
+      do {
+        if (this === parent)
+          return true;
+        parent = parent.parentNode;
+      } while (parent);
+      return false;
+    },
+    getRootNode: function(options) {
+      var parent = this;
+      do {
+        if (!parent.parentNode) {
+          return parent;
+        }
+        parent = parent.parentNode;
+      } while (parent);
+    },
+    isEqualNode: function(otherNode) {
+      if (!otherNode)
+        return false;
+      var stack = [{ node: this, other: otherNode }];
+      while (stack.length > 0) {
+        var pair = stack.pop();
+        var node = pair.node;
+        var other = pair.other;
+        if (node.nodeType !== other.nodeType)
+          return false;
+        switch (node.nodeType) {
+          case node.DOCUMENT_TYPE_NODE:
+            if (node.name !== other.name)
+              return false;
+            if (node.publicId !== other.publicId)
+              return false;
+            if (node.systemId !== other.systemId)
+              return false;
+            break;
+          case node.ELEMENT_NODE:
+            if (node.namespaceURI !== other.namespaceURI)
+              return false;
+            if (node.prefix !== other.prefix)
+              return false;
+            if (node.localName !== other.localName)
+              return false;
+            if (node.attributes.length !== other.attributes.length)
+              return false;
+            for (var i = 0;i < node.attributes.length; i++) {
+              var attr = node.attributes.item(i);
+              var otherAttr = other.getAttributeNodeNS(attr.namespaceURI, attr.localName);
+              if (!otherAttr)
+                return false;
+              stack.push({ node: attr, other: otherAttr });
+            }
+            break;
+          case node.ATTRIBUTE_NODE:
+            if (node.namespaceURI !== other.namespaceURI)
+              return false;
+            if (node.localName !== other.localName)
+              return false;
+            if (node.value !== other.value)
+              return false;
+            break;
+          case node.PROCESSING_INSTRUCTION_NODE:
+            if (node.target !== other.target || node.data !== other.data)
+              return false;
+            break;
+          case node.TEXT_NODE:
+          case node.CDATA_SECTION_NODE:
+          case node.COMMENT_NODE:
+            if (node.data !== other.data)
+              return false;
+            break;
+        }
+        if (node.childNodes.length !== other.childNodes.length)
+          return false;
+        for (var i = node.childNodes.length - 1;i >= 0; i--) {
+          stack.push({ node: node.childNodes[i], other: other.childNodes[i] });
+        }
+      }
+      return true;
+    },
+    isSameNode: function(otherNode) {
+      return this === otherNode;
+    },
+    insertBefore: function(newChild, refChild) {
+      return _insertBefore(this, newChild, refChild);
+    },
+    replaceChild: function(newChild, oldChild) {
+      _insertBefore(this, newChild, oldChild, assertPreReplacementValidityInDocument);
+      if (oldChild) {
+        this.removeChild(oldChild);
+      }
+    },
+    removeChild: function(oldChild) {
+      return _removeChild(this, oldChild);
+    },
+    appendChild: function(newChild) {
+      return this.insertBefore(newChild, null);
+    },
+    hasChildNodes: function() {
+      return this.firstChild != null;
+    },
+    cloneNode: function(deep) {
+      return cloneNode(this.ownerDocument || this, this, deep);
+    },
+    normalize: function() {
+      walkDOM(this, null, {
+        enter: function(node) {
+          var child = node.firstChild;
+          while (child) {
+            var next = child.nextSibling;
+            if (next !== null && next.nodeType === TEXT_NODE && child.nodeType === TEXT_NODE) {
+              var tail = [];
+              var sibling = next;
+              while (sibling !== null && sibling.nodeType === TEXT_NODE) {
+                tail.push(sibling.data);
+                sibling = sibling.nextSibling;
+              }
+              var removed = child.nextSibling;
+              while (removed !== sibling) {
+                var following = removed.nextSibling;
+                removed.parentNode = null;
+                removed.previousSibling = null;
+                removed.nextSibling = null;
+                removed = following;
+              }
+              child.nextSibling = sibling;
+              if (sibling !== null) {
+                sibling.previousSibling = child;
+              } else {
+                node.lastChild = child;
+              }
+              child.appendData(tail.join(""));
+              _onUpdateChild(node.ownerDocument, node);
+              child = sibling;
+            } else {
+              child = next;
+            }
+          }
+          return true;
+        }
+      });
+    },
+    isSupported: function(feature, version) {
+      return this.ownerDocument.implementation.hasFeature(feature, version);
+    },
+    lookupPrefix: function(namespaceURI) {
+      var el = this;
+      while (el) {
+        var map = el._nsMap;
+        if (map) {
+          for (var n in map) {
+            if (hasOwn(map, n) && map[n] === namespaceURI) {
+              return n;
+            }
+          }
+        }
+        el = el.nodeType == ATTRIBUTE_NODE ? el.ownerDocument : el.parentNode;
+      }
+      return null;
+    },
+    lookupNamespaceURI: function(prefix) {
+      var el = this;
+      while (el) {
+        var map = el._nsMap;
+        if (map) {
+          if (hasOwn(map, prefix)) {
+            return map[prefix];
+          }
+        }
+        el = el.nodeType == ATTRIBUTE_NODE ? el.ownerDocument : el.parentNode;
+      }
+      return null;
+    },
+    isDefaultNamespace: function(namespaceURI) {
+      var prefix = this.lookupPrefix(namespaceURI);
+      return prefix == null;
+    },
+    compareDocumentPosition: function(other) {
+      if (this === other)
+        return 0;
+      var node1 = other;
+      var node2 = this;
+      var attr1 = null;
+      var attr2 = null;
+      if (node1 instanceof Attr) {
+        attr1 = node1;
+        node1 = attr1.ownerElement;
+      }
+      if (node2 instanceof Attr) {
+        attr2 = node2;
+        node2 = attr2.ownerElement;
+        if (attr1 && node1 && node2 === node1) {
+          for (var i = 0, attr;attr = node2.attributes[i]; i++) {
+            if (attr === attr1)
+              return DocumentPosition.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC + DocumentPosition.DOCUMENT_POSITION_PRECEDING;
+            if (attr === attr2)
+              return DocumentPosition.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC + DocumentPosition.DOCUMENT_POSITION_FOLLOWING;
+          }
+        }
+      }
+      if (!node1 || !node2 || node2.ownerDocument !== node1.ownerDocument) {
+        return DocumentPosition.DOCUMENT_POSITION_DISCONNECTED + DocumentPosition.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC + (docGUID(node2.ownerDocument) > docGUID(node1.ownerDocument) ? DocumentPosition.DOCUMENT_POSITION_FOLLOWING : DocumentPosition.DOCUMENT_POSITION_PRECEDING);
+      }
+      if (attr2 && node1 === node2) {
+        return DocumentPosition.DOCUMENT_POSITION_CONTAINS + DocumentPosition.DOCUMENT_POSITION_PRECEDING;
+      }
+      if (attr1 && node1 === node2) {
+        return DocumentPosition.DOCUMENT_POSITION_CONTAINED_BY + DocumentPosition.DOCUMENT_POSITION_FOLLOWING;
+      }
+      var chain1 = [];
+      var ancestor1 = node1.parentNode;
+      while (ancestor1) {
+        if (!attr2 && ancestor1 === node2) {
+          return DocumentPosition.DOCUMENT_POSITION_CONTAINED_BY + DocumentPosition.DOCUMENT_POSITION_FOLLOWING;
+        }
+        chain1.push(ancestor1);
+        ancestor1 = ancestor1.parentNode;
+      }
+      chain1.reverse();
+      var chain2 = [];
+      var ancestor2 = node2.parentNode;
+      while (ancestor2) {
+        if (!attr1 && ancestor2 === node1) {
+          return DocumentPosition.DOCUMENT_POSITION_CONTAINS + DocumentPosition.DOCUMENT_POSITION_PRECEDING;
+        }
+        chain2.push(ancestor2);
+        ancestor2 = ancestor2.parentNode;
+      }
+      chain2.reverse();
+      var ca = commonAncestor(chain1, chain2);
+      for (var n in ca.childNodes) {
+        var child = ca.childNodes[n];
+        if (child === node2)
+          return DocumentPosition.DOCUMENT_POSITION_FOLLOWING;
+        if (child === node1)
+          return DocumentPosition.DOCUMENT_POSITION_PRECEDING;
+        if (chain2.indexOf(child) >= 0)
+          return DocumentPosition.DOCUMENT_POSITION_FOLLOWING;
+        if (chain1.indexOf(child) >= 0)
+          return DocumentPosition.DOCUMENT_POSITION_PRECEDING;
+      }
+      return 0;
+    }
+  };
+  function _xmlEncoder(c) {
+    return c == "<" && "&lt;" || c == ">" && "&gt;" || c == "&" && "&amp;" || c == '"' && "&quot;" || "&#" + c.charCodeAt() + ";";
+  }
+  copy(NodeType, Node);
+  copy(NodeType, Node.prototype);
+  copy(DocumentPosition, Node);
+  copy(DocumentPosition, Node.prototype);
+  function _visitNode(node, callback) {
+    walkDOM(node, null, {
+      enter: function(n) {
+        return callback(n) ? walkDOM.STOP : true;
+      }
+    });
+  }
+  function walkDOM(node, context, callbacks) {
+    var stack = [{ node, context, phase: walkDOM.ENTER }];
+    while (stack.length > 0) {
+      var frame = stack.pop();
+      if (frame.phase === walkDOM.ENTER) {
+        var childContext = callbacks.enter(frame.node, frame.context);
+        if (childContext === walkDOM.STOP) {
+          return walkDOM.STOP;
+        }
+        stack.push({ node: frame.node, context: childContext, phase: walkDOM.EXIT });
+        if (childContext === null || childContext === undefined) {
+          continue;
+        }
+        var child = frame.node.lastChild;
+        while (child) {
+          stack.push({ node: child, context: childContext, phase: walkDOM.ENTER });
+          child = child.previousSibling;
+        }
+      } else {
+        if (callbacks.exit) {
+          callbacks.exit(frame.node, frame.context);
+        }
+      }
+    }
+  }
+  walkDOM.STOP = Symbol("walkDOM.STOP");
+  walkDOM.ENTER = 0;
+  walkDOM.EXIT = 1;
+  function Document(symbol, options) {
+    checkSymbol(symbol);
+    var opt = options || {};
+    this.ownerDocument = this;
+    this.contentType = opt.contentType || MIME_TYPE.XML_APPLICATION;
+    this.type = isHTMLMimeType(this.contentType) ? "html" : "xml";
+  }
+  function _onAddAttribute(doc, el, newAttr) {
+    doc && doc._inc++;
+    var ns = newAttr.namespaceURI;
+    if (ns === NAMESPACE.XMLNS) {
+      el._nsMap[newAttr.prefix ? newAttr.localName : ""] = newAttr.value;
+    }
+  }
+  function _onRemoveAttribute(doc, el, newAttr, remove) {
+    doc && doc._inc++;
+    var ns = newAttr.namespaceURI;
+    if (ns === NAMESPACE.XMLNS) {
+      delete el._nsMap[newAttr.prefix ? newAttr.localName : ""];
+    }
+  }
+  function _onUpdateChild(doc, parent, newChild) {
+    if (doc && doc._inc) {
+      doc._inc++;
+      var childNodes = parent.childNodes;
+      if (newChild && !newChild.nextSibling) {
+        childNodes[childNodes.length++] = newChild;
+      } else {
+        var child = parent.firstChild;
+        var i = 0;
+        while (child) {
+          childNodes[i++] = child;
+          child = child.nextSibling;
+        }
+        childNodes.length = i;
+        delete childNodes[childNodes.length];
+      }
+    }
+  }
+  function _removeChild(parentNode, child) {
+    if (parentNode !== child.parentNode) {
+      throw new DOMException(DOMException.NOT_FOUND_ERR, "child's parent is not parent");
+    }
+    var oldPreviousSibling = child.previousSibling;
+    var oldNextSibling = child.nextSibling;
+    if (oldPreviousSibling) {
+      oldPreviousSibling.nextSibling = oldNextSibling;
+    } else {
+      parentNode.firstChild = oldNextSibling;
+    }
+    if (oldNextSibling) {
+      oldNextSibling.previousSibling = oldPreviousSibling;
+    } else {
+      parentNode.lastChild = oldPreviousSibling;
+    }
+    _onUpdateChild(parentNode.ownerDocument, parentNode);
+    child.parentNode = null;
+    child.previousSibling = null;
+    child.nextSibling = null;
+    return child;
+  }
+  function hasValidParentNodeType(node) {
+    return node && (node.nodeType === Node.DOCUMENT_NODE || node.nodeType === Node.DOCUMENT_FRAGMENT_NODE || node.nodeType === Node.ELEMENT_NODE);
+  }
+  function hasInsertableNodeType(node) {
+    return node && (node.nodeType === Node.CDATA_SECTION_NODE || node.nodeType === Node.COMMENT_NODE || node.nodeType === Node.DOCUMENT_FRAGMENT_NODE || node.nodeType === Node.DOCUMENT_TYPE_NODE || node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.PROCESSING_INSTRUCTION_NODE || node.nodeType === Node.TEXT_NODE);
+  }
+  function isDocTypeNode(node) {
+    return node && node.nodeType === Node.DOCUMENT_TYPE_NODE;
+  }
+  function isElementNode(node) {
+    return node && node.nodeType === Node.ELEMENT_NODE;
+  }
+  function isTextNode(node) {
+    return node && node.nodeType === Node.TEXT_NODE;
+  }
+  function isElementInsertionPossible(doc, child) {
+    var parentChildNodes = doc.childNodes || [];
+    if (find(parentChildNodes, isElementNode) || isDocTypeNode(child)) {
+      return false;
+    }
+    var docTypeNode = find(parentChildNodes, isDocTypeNode);
+    return !(child && docTypeNode && parentChildNodes.indexOf(docTypeNode) > parentChildNodes.indexOf(child));
+  }
+  function isElementReplacementPossible(doc, child) {
+    var parentChildNodes = doc.childNodes || [];
+    function hasElementChildThatIsNotChild(node) {
+      return isElementNode(node) && node !== child;
+    }
+    if (find(parentChildNodes, hasElementChildThatIsNotChild)) {
+      return false;
+    }
+    var docTypeNode = find(parentChildNodes, isDocTypeNode);
+    return !(child && docTypeNode && parentChildNodes.indexOf(docTypeNode) > parentChildNodes.indexOf(child));
+  }
+  function assertPreInsertionValidity1to5(parent, node, child) {
+    if (!hasValidParentNodeType(parent)) {
+      throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "Unexpected parent node type " + parent.nodeType);
+    }
+    if (child && child.parentNode !== parent) {
+      throw new DOMException(DOMException.NOT_FOUND_ERR, "child not in parent");
+    }
+    if (!hasInsertableNodeType(node) || isDocTypeNode(node) && parent.nodeType !== Node.DOCUMENT_NODE) {
+      throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "Unexpected node type " + node.nodeType + " for parent node type " + parent.nodeType);
+    }
+  }
+  function assertPreInsertionValidityInDocument(parent, node, child) {
+    var parentChildNodes = parent.childNodes || [];
+    var nodeChildNodes = node.childNodes || [];
+    if (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
+      var nodeChildElements = nodeChildNodes.filter(isElementNode);
+      if (nodeChildElements.length > 1 || find(nodeChildNodes, isTextNode)) {
+        throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "More than one element or text in fragment");
+      }
+      if (nodeChildElements.length === 1 && !isElementInsertionPossible(parent, child)) {
+        throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "Element in fragment can not be inserted before doctype");
+      }
+    }
+    if (isElementNode(node)) {
+      if (!isElementInsertionPossible(parent, child)) {
+        throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "Only one element can be added and only after doctype");
+      }
+    }
+    if (isDocTypeNode(node)) {
+      if (find(parentChildNodes, isDocTypeNode)) {
+        throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "Only one doctype is allowed");
+      }
+      var parentElementChild = find(parentChildNodes, isElementNode);
+      if (child && parentChildNodes.indexOf(parentElementChild) < parentChildNodes.indexOf(child)) {
+        throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "Doctype can only be inserted before an element");
+      }
+      if (!child && parentElementChild) {
+        throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "Doctype can not be appended since element is present");
+      }
+    }
+  }
+  function assertPreReplacementValidityInDocument(parent, node, child) {
+    var parentChildNodes = parent.childNodes || [];
+    var nodeChildNodes = node.childNodes || [];
+    if (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
+      var nodeChildElements = nodeChildNodes.filter(isElementNode);
+      if (nodeChildElements.length > 1 || find(nodeChildNodes, isTextNode)) {
+        throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "More than one element or text in fragment");
+      }
+      if (nodeChildElements.length === 1 && !isElementReplacementPossible(parent, child)) {
+        throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "Element in fragment can not be inserted before doctype");
+      }
+    }
+    if (isElementNode(node)) {
+      if (!isElementReplacementPossible(parent, child)) {
+        throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "Only one element can be added and only after doctype");
+      }
+    }
+    if (isDocTypeNode(node)) {
+      let hasDoctypeChildThatIsNotChild = function(node) {
+        return isDocTypeNode(node) && node !== child;
+      };
+      if (find(parentChildNodes, hasDoctypeChildThatIsNotChild)) {
+        throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "Only one doctype is allowed");
+      }
+      var parentElementChild = find(parentChildNodes, isElementNode);
+      if (child && parentChildNodes.indexOf(parentElementChild) < parentChildNodes.indexOf(child)) {
+        throw new DOMException(DOMException.HIERARCHY_REQUEST_ERR, "Doctype can only be inserted before an element");
+      }
+    }
+  }
+  function _insertBefore(parent, node, child, _inDocumentAssertion) {
+    assertPreInsertionValidity1to5(parent, node, child);
+    if (parent.nodeType === Node.DOCUMENT_NODE) {
+      (_inDocumentAssertion || assertPreInsertionValidityInDocument)(parent, node, child);
+    }
+    var cp = node.parentNode;
+    if (cp) {
+      cp.removeChild(node);
+    }
+    if (node.nodeType === DOCUMENT_FRAGMENT_NODE) {
+      var newFirst = node.firstChild;
+      if (newFirst == null) {
+        return node;
+      }
+      var newLast = node.lastChild;
+    } else {
+      newFirst = newLast = node;
+    }
+    var pre = child ? child.previousSibling : parent.lastChild;
+    newFirst.previousSibling = pre;
+    newLast.nextSibling = child;
+    if (pre) {
+      pre.nextSibling = newFirst;
+    } else {
+      parent.firstChild = newFirst;
+    }
+    if (child == null) {
+      parent.lastChild = newLast;
+    } else {
+      child.previousSibling = newLast;
+    }
+    do {
+      newFirst.parentNode = parent;
+    } while (newFirst !== newLast && (newFirst = newFirst.nextSibling));
+    _onUpdateChild(parent.ownerDocument || parent, parent, node);
+    if (node.nodeType == DOCUMENT_FRAGMENT_NODE) {
+      node.firstChild = node.lastChild = null;
+    }
+    return node;
+  }
+  Document.prototype = {
+    implementation: null,
+    nodeName: "#document",
+    nodeType: DOCUMENT_NODE,
+    doctype: null,
+    documentElement: null,
+    _inc: 1,
+    insertBefore: function(newChild, refChild) {
+      if (newChild.nodeType === DOCUMENT_FRAGMENT_NODE) {
+        var child = newChild.firstChild;
+        while (child) {
+          var next = child.nextSibling;
+          this.insertBefore(child, refChild);
+          child = next;
+        }
+        return newChild;
+      }
+      _insertBefore(this, newChild, refChild);
+      newChild.ownerDocument = this;
+      if (this.documentElement === null && newChild.nodeType === ELEMENT_NODE) {
+        this.documentElement = newChild;
+      }
+      return newChild;
+    },
+    removeChild: function(oldChild) {
+      var removed = _removeChild(this, oldChild);
+      if (removed === this.documentElement) {
+        this.documentElement = null;
+      }
+      return removed;
+    },
+    replaceChild: function(newChild, oldChild) {
+      _insertBefore(this, newChild, oldChild, assertPreReplacementValidityInDocument);
+      newChild.ownerDocument = this;
+      if (oldChild) {
+        this.removeChild(oldChild);
+      }
+      if (isElementNode(newChild)) {
+        this.documentElement = newChild;
+      }
+    },
+    importNode: function(importedNode, deep) {
+      return importNode(this, importedNode, deep);
+    },
+    getElementById: function(id) {
+      var rtv = null;
+      _visitNode(this.documentElement, function(node) {
+        if (node.nodeType == ELEMENT_NODE) {
+          if (node.getAttribute("id") == id) {
+            rtv = node;
+            return true;
+          }
+        }
+      });
+      return rtv;
+    },
+    createElement: function(tagName) {
+      var node = new Element(PDC);
+      node.ownerDocument = this;
+      if (this.type === "html") {
+        tagName = tagName.toLowerCase();
+      }
+      if (hasDefaultHTMLNamespace(this.contentType)) {
+        node.namespaceURI = NAMESPACE.HTML;
+      }
+      node.nodeName = tagName;
+      node.tagName = tagName;
+      node.localName = tagName;
+      node.childNodes = new NodeList;
+      var attrs = node.attributes = new NamedNodeMap;
+      attrs._ownerElement = node;
+      return node;
+    },
+    createDocumentFragment: function() {
+      var node = new DocumentFragment(PDC);
+      node.ownerDocument = this;
+      node.childNodes = new NodeList;
+      return node;
+    },
+    createTextNode: function(data) {
+      var node = new Text(PDC);
+      node.ownerDocument = this;
+      node.childNodes = new NodeList;
+      node.appendData(data);
+      return node;
+    },
+    createComment: function(data) {
+      var node = new Comment(PDC);
+      node.ownerDocument = this;
+      node.childNodes = new NodeList;
+      node.appendData(data);
+      return node;
+    },
+    createCDATASection: function(data) {
+      if (data.indexOf("]]>") !== -1) {
+        throw new DOMException(DOMException.INVALID_CHARACTER_ERR, 'data contains "]]>"');
+      }
+      var node = new CDATASection(PDC);
+      node.ownerDocument = this;
+      node.childNodes = new NodeList;
+      node.appendData(data);
+      return node;
+    },
+    createProcessingInstruction: function(target, data) {
+      var node = new ProcessingInstruction(PDC);
+      node.ownerDocument = this;
+      node.childNodes = new NodeList;
+      node.nodeName = node.target = target;
+      node.nodeValue = node.data = data;
+      return node;
+    },
+    createAttribute: function(name) {
+      if (!g.QName_exact.test(name)) {
+        throw new DOMException(DOMException.INVALID_CHARACTER_ERR, 'invalid character in name "' + name + '"');
+      }
+      if (this.type === "html") {
+        name = name.toLowerCase();
+      }
+      return this._createAttribute(name);
+    },
+    _createAttribute: function(name) {
+      var node = new Attr(PDC);
+      node.ownerDocument = this;
+      node.childNodes = new NodeList;
+      node.name = name;
+      node.nodeName = name;
+      node.localName = name;
+      node.specified = true;
+      return node;
+    },
+    createEntityReference: function(name) {
+      if (!g.Name_exact.test(name)) {
+        throw new DOMException(DOMException.INVALID_CHARACTER_ERR, 'not a valid xml name "' + name + '"');
+      }
+      if (this.type === "html") {
+        throw new DOMException("document is an html document", DOMExceptionName.NotSupportedError);
+      }
+      var node = new EntityReference(PDC);
+      node.ownerDocument = this;
+      node.childNodes = new NodeList;
+      node.nodeName = name;
+      return node;
+    },
+    createElementNS: function(namespaceURI, qualifiedName) {
+      var validated = validateAndExtract(namespaceURI, qualifiedName);
+      var node = new Element(PDC);
+      var attrs = node.attributes = new NamedNodeMap;
+      node.childNodes = new NodeList;
+      node.ownerDocument = this;
+      node.nodeName = qualifiedName;
+      node.tagName = qualifiedName;
+      node.namespaceURI = validated[0];
+      node.prefix = validated[1];
+      node.localName = validated[2];
+      attrs._ownerElement = node;
+      return node;
+    },
+    createAttributeNS: function(namespaceURI, qualifiedName) {
+      var validated = validateAndExtract(namespaceURI, qualifiedName);
+      var node = new Attr(PDC);
+      node.ownerDocument = this;
+      node.childNodes = new NodeList;
+      node.nodeName = qualifiedName;
+      node.name = qualifiedName;
+      node.specified = true;
+      node.namespaceURI = validated[0];
+      node.prefix = validated[1];
+      node.localName = validated[2];
+      return node;
+    }
+  };
+  _extends(Document, Node);
+  function Element(symbol) {
+    checkSymbol(symbol);
+    this._nsMap = Object.create(null);
+  }
+  Element.prototype = {
+    nodeType: ELEMENT_NODE,
+    attributes: null,
+    getQualifiedName: function() {
+      return this.prefix ? this.prefix + ":" + this.localName : this.localName;
+    },
+    _isInHTMLDocumentAndNamespace: function() {
+      return this.ownerDocument.type === "html" && this.namespaceURI === NAMESPACE.HTML;
+    },
+    hasAttributes: function() {
+      return !!(this.attributes && this.attributes.length);
+    },
+    hasAttribute: function(name) {
+      return !!this.getAttributeNode(name);
+    },
+    getAttribute: function(name) {
+      var attr = this.getAttributeNode(name);
+      return attr ? attr.value : null;
+    },
+    getAttributeNode: function(name) {
+      if (this._isInHTMLDocumentAndNamespace()) {
+        name = name.toLowerCase();
+      }
+      return this.attributes.getNamedItem(name);
+    },
+    setAttribute: function(name, value) {
+      if (this._isInHTMLDocumentAndNamespace()) {
+        name = name.toLowerCase();
+      }
+      var attr = this.getAttributeNode(name);
+      if (attr) {
+        attr.value = attr.nodeValue = "" + value;
+      } else {
+        attr = this.ownerDocument._createAttribute(name);
+        attr.value = attr.nodeValue = "" + value;
+        this.setAttributeNode(attr);
+      }
+    },
+    removeAttribute: function(name) {
+      var attr = this.getAttributeNode(name);
+      attr && this.removeAttributeNode(attr);
+    },
+    setAttributeNode: function(newAttr) {
+      return this.attributes.setNamedItem(newAttr);
+    },
+    setAttributeNodeNS: function(newAttr) {
+      return this.attributes.setNamedItemNS(newAttr);
+    },
+    removeAttributeNode: function(oldAttr) {
+      return this.attributes.removeNamedItem(oldAttr.nodeName);
+    },
+    removeAttributeNS: function(namespaceURI, localName) {
+      var old = this.getAttributeNodeNS(namespaceURI, localName);
+      old && this.removeAttributeNode(old);
+    },
+    hasAttributeNS: function(namespaceURI, localName) {
+      return this.getAttributeNodeNS(namespaceURI, localName) != null;
+    },
+    getAttributeNS: function(namespaceURI, localName) {
+      var attr = this.getAttributeNodeNS(namespaceURI, localName);
+      return attr ? attr.value : null;
+    },
+    setAttributeNS: function(namespaceURI, qualifiedName, value) {
+      var validated = validateAndExtract(namespaceURI, qualifiedName);
+      var localName = validated[2];
+      var attr = this.getAttributeNodeNS(namespaceURI, localName);
+      if (attr) {
+        attr.value = attr.nodeValue = "" + value;
+      } else {
+        attr = this.ownerDocument.createAttributeNS(namespaceURI, qualifiedName);
+        attr.value = attr.nodeValue = "" + value;
+        this.setAttributeNode(attr);
+      }
+    },
+    getAttributeNodeNS: function(namespaceURI, localName) {
+      return this.attributes.getNamedItemNS(namespaceURI, localName);
+    },
+    getElementsByClassName: function(classNames) {
+      var classNamesSet = toOrderedSet(classNames);
+      return new LiveNodeList(this, function(base) {
+        var ls = [];
+        if (classNamesSet.length > 0) {
+          _visitNode(base, function(node) {
+            if (node !== base && node.nodeType === ELEMENT_NODE) {
+              var nodeClassNames = node.getAttribute("class");
+              if (nodeClassNames) {
+                var matches = classNames === nodeClassNames;
+                if (!matches) {
+                  var nodeClassNamesSet = toOrderedSet(nodeClassNames);
+                  matches = classNamesSet.every(arrayIncludes(nodeClassNamesSet));
+                }
+                if (matches) {
+                  ls.push(node);
+                }
+              }
+            }
+          });
+        }
+        return ls;
+      });
+    },
+    getElementsByTagName: function(qualifiedName) {
+      var isHTMLDocument = (this.nodeType === DOCUMENT_NODE ? this : this.ownerDocument).type === "html";
+      var lowerQualifiedName = qualifiedName.toLowerCase();
+      return new LiveNodeList(this, function(base) {
+        var ls = [];
+        _visitNode(base, function(node) {
+          if (node === base || node.nodeType !== ELEMENT_NODE) {
+            return;
+          }
+          if (qualifiedName === "*") {
+            ls.push(node);
+          } else {
+            var nodeQualifiedName = node.getQualifiedName();
+            var matchingQName = isHTMLDocument && node.namespaceURI === NAMESPACE.HTML ? lowerQualifiedName : qualifiedName;
+            if (nodeQualifiedName === matchingQName) {
+              ls.push(node);
+            }
+          }
+        });
+        return ls;
+      });
+    },
+    getElementsByTagNameNS: function(namespaceURI, localName) {
+      return new LiveNodeList(this, function(base) {
+        var ls = [];
+        _visitNode(base, function(node) {
+          if (node !== base && node.nodeType === ELEMENT_NODE && (namespaceURI === "*" || node.namespaceURI === namespaceURI) && (localName === "*" || node.localName == localName)) {
+            ls.push(node);
+          }
+        });
+        return ls;
+      });
+    }
+  };
+  Document.prototype.getElementsByClassName = Element.prototype.getElementsByClassName;
+  Document.prototype.getElementsByTagName = Element.prototype.getElementsByTagName;
+  Document.prototype.getElementsByTagNameNS = Element.prototype.getElementsByTagNameNS;
+  _extends(Element, Node);
+  function Attr(symbol) {
+    checkSymbol(symbol);
+    this.namespaceURI = null;
+    this.prefix = null;
+    this.ownerElement = null;
+  }
+  Attr.prototype.nodeType = ATTRIBUTE_NODE;
+  _extends(Attr, Node);
+  function CharacterData(symbol) {
+    checkSymbol(symbol);
+  }
+  CharacterData.prototype = {
+    data: "",
+    substringData: function(offset, count) {
+      return this.data.substring(offset, offset + count);
+    },
+    appendData: function(text) {
+      text = this.data + text;
+      this.nodeValue = this.data = text;
+      this.length = text.length;
+    },
+    insertData: function(offset, text) {
+      this.replaceData(offset, 0, text);
+    },
+    deleteData: function(offset, count) {
+      this.replaceData(offset, count, "");
+    },
+    replaceData: function(offset, count, text) {
+      var start = this.data.substring(0, offset);
+      var end = this.data.substring(offset + count);
+      text = start + text + end;
+      this.nodeValue = this.data = text;
+      this.length = text.length;
+    }
+  };
+  _extends(CharacterData, Node);
+  function Text(symbol) {
+    checkSymbol(symbol);
+  }
+  Text.prototype = {
+    nodeName: "#text",
+    nodeType: TEXT_NODE,
+    splitText: function(offset) {
+      var text = this.data;
+      var newText = text.substring(offset);
+      text = text.substring(0, offset);
+      this.data = this.nodeValue = text;
+      this.length = text.length;
+      var newNode = this.ownerDocument.createTextNode(newText);
+      if (this.parentNode) {
+        this.parentNode.insertBefore(newNode, this.nextSibling);
+      }
+      return newNode;
+    }
+  };
+  _extends(Text, CharacterData);
+  function Comment(symbol) {
+    checkSymbol(symbol);
+  }
+  Comment.prototype = {
+    nodeName: "#comment",
+    nodeType: COMMENT_NODE
+  };
+  _extends(Comment, CharacterData);
+  function CDATASection(symbol) {
+    checkSymbol(symbol);
+  }
+  CDATASection.prototype = {
+    nodeName: "#cdata-section",
+    nodeType: CDATA_SECTION_NODE
+  };
+  _extends(CDATASection, Text);
+  function DocumentType(symbol) {
+    checkSymbol(symbol);
+  }
+  DocumentType.prototype.nodeType = DOCUMENT_TYPE_NODE;
+  _extends(DocumentType, Node);
+  function Notation(symbol) {
+    checkSymbol(symbol);
+  }
+  Notation.prototype.nodeType = NOTATION_NODE;
+  _extends(Notation, Node);
+  function Entity(symbol) {
+    checkSymbol(symbol);
+  }
+  Entity.prototype.nodeType = ENTITY_NODE;
+  _extends(Entity, Node);
+  function EntityReference(symbol) {
+    checkSymbol(symbol);
+  }
+  EntityReference.prototype.nodeType = ENTITY_REFERENCE_NODE;
+  _extends(EntityReference, Node);
+  function DocumentFragment(symbol) {
+    checkSymbol(symbol);
+  }
+  DocumentFragment.prototype.nodeName = "#document-fragment";
+  DocumentFragment.prototype.nodeType = DOCUMENT_FRAGMENT_NODE;
+  _extends(DocumentFragment, Node);
+  function ProcessingInstruction(symbol) {
+    checkSymbol(symbol);
+  }
+  ProcessingInstruction.prototype.nodeType = PROCESSING_INSTRUCTION_NODE;
+  _extends(ProcessingInstruction, CharacterData);
+  function XMLSerializer() {}
+  XMLSerializer.prototype.serializeToString = function(node, options) {
+    return nodeSerializeToString.call(node, options);
+  };
+  Node.prototype.toString = nodeSerializeToString;
+  function nodeSerializeToString(options) {
+    var opts;
+    if (typeof options === "function") {
+      opts = { requireWellFormed: false, splitCDATASections: true, nodeFilter: options };
+    } else if (options != null) {
+      opts = {
+        requireWellFormed: !!options.requireWellFormed,
+        splitCDATASections: options.splitCDATASections !== false,
+        nodeFilter: options.nodeFilter || null
+      };
+    } else {
+      opts = { requireWellFormed: false, splitCDATASections: true, nodeFilter: null };
+    }
+    var buf = [];
+    var refNode = this.nodeType === DOCUMENT_NODE && this.documentElement || this;
+    var prefix = refNode.prefix;
+    var uri = refNode.namespaceURI;
+    if (uri && prefix == null) {
+      var prefix = refNode.lookupPrefix(uri);
+      if (prefix == null) {
+        var visibleNamespaces = [
+          { namespace: uri, prefix: null }
+        ];
+      }
+    }
+    serializeToString(this, buf, visibleNamespaces, opts);
+    return buf.join("");
+  }
+  function needNamespaceDefine(node, isHTML, visibleNamespaces) {
+    var prefix = node.prefix || "";
+    var uri = node.namespaceURI;
+    if (!uri) {
+      return false;
+    }
+    if (prefix === "xml" && uri === NAMESPACE.XML || uri === NAMESPACE.XMLNS) {
+      return false;
+    }
+    var i = visibleNamespaces.length;
+    while (i--) {
+      var ns = visibleNamespaces[i];
+      if (ns.prefix === prefix) {
+        return ns.namespace !== uri;
+      }
+    }
+    return true;
+  }
+  function addSerializedAttribute(buf, qualifiedName, value, requireWellFormed) {
+    if (requireWellFormed && !g.QName_exact.test(qualifiedName)) {
+      throw new DOMException('The attribute name "' + qualifiedName + '" is not a valid XML QName', DOMExceptionName.InvalidStateError);
+    }
+    buf.push(" ", qualifiedName, '="', value.replace(/[<>&"\t\n\r]/g, _xmlEncoder), '"');
+  }
+  function serializeToString(node, buf, visibleNamespaces, opts) {
+    if (!visibleNamespaces) {
+      visibleNamespaces = [];
+    }
+    var nodeFilter = opts.nodeFilter;
+    var requireWellFormed = opts.requireWellFormed;
+    var splitCDATASections = opts.splitCDATASections;
+    var doc = node.nodeType === DOCUMENT_NODE ? node : node.ownerDocument;
+    var isHTML = doc.type === "html";
+    walkDOM(node, { ns: visibleNamespaces }, {
+      enter: function(n, ctx) {
+        var namespaces = ctx.ns;
+        if (nodeFilter) {
+          n = nodeFilter(n);
+          if (n) {
+            if (typeof n == "string") {
+              buf.push(n);
+              return null;
+            }
+          } else {
+            return null;
+          }
+        }
+        switch (n.nodeType) {
+          case ELEMENT_NODE:
+            var attrs = n.attributes;
+            var len = attrs.length;
+            var nodeName = n.tagName;
+            var prefixedNodeName = nodeName;
+            if (!isHTML && !n.prefix && n.namespaceURI) {
+              var defaultNS;
+              for (var ai = 0;ai < attrs.length; ai++) {
+                if (attrs.item(ai).name === "xmlns") {
+                  defaultNS = attrs.item(ai).value;
+                  break;
+                }
+              }
+              if (!defaultNS) {
+                for (var nsi = namespaces.length - 1;nsi >= 0; nsi--) {
+                  var nsEntry = namespaces[nsi];
+                  if (nsEntry.prefix === "" && nsEntry.namespace === n.namespaceURI) {
+                    defaultNS = nsEntry.namespace;
+                    break;
+                  }
+                }
+              }
+              if (defaultNS !== n.namespaceURI) {
+                for (var nsi = namespaces.length - 1;nsi >= 0; nsi--) {
+                  var nsEntry = namespaces[nsi];
+                  if (nsEntry.namespace === n.namespaceURI) {
+                    if (nsEntry.prefix) {
+                      prefixedNodeName = nsEntry.prefix + ":" + nodeName;
+                    }
+                    break;
+                  }
+                }
+              }
+            }
+            if (requireWellFormed && !g.QName_exact.test(prefixedNodeName)) {
+              throw new DOMException('The element name "' + prefixedNodeName + '" is not a valid XML QName', DOMExceptionName.InvalidStateError);
+            }
+            buf.push("<", prefixedNodeName);
+            var childNamespaces = namespaces.slice();
+            for (var i = 0;i < len; i++) {
+              var attr = attrs.item(i);
+              if (attr.prefix == "xmlns") {
+                childNamespaces.push({
+                  prefix: attr.localName,
+                  namespace: attr.value
+                });
+              } else if (attr.nodeName == "xmlns") {
+                childNamespaces.push({ prefix: "", namespace: attr.value });
+              }
+            }
+            for (var i = 0;i < len; i++) {
+              var attr = attrs.item(i);
+              if (needNamespaceDefine(attr, isHTML, childNamespaces)) {
+                var attrPrefix = attr.prefix || "";
+                var uri = attr.namespaceURI;
+                addSerializedAttribute(buf, attrPrefix ? "xmlns:" + attrPrefix : "xmlns", uri, requireWellFormed);
+                childNamespaces.push({ prefix: attrPrefix, namespace: uri });
+              }
+              var filteredAttr = nodeFilter ? nodeFilter(attr) : attr;
+              if (filteredAttr) {
+                if (typeof filteredAttr === "string") {
+                  buf.push(filteredAttr);
+                } else {
+                  addSerializedAttribute(buf, filteredAttr.name, filteredAttr.value, requireWellFormed);
+                }
+              }
+            }
+            if (nodeName === prefixedNodeName && needNamespaceDefine(n, isHTML, childNamespaces)) {
+              var nodePrefix = n.prefix || "";
+              var uri = n.namespaceURI;
+              addSerializedAttribute(buf, nodePrefix ? "xmlns:" + nodePrefix : "xmlns", uri, requireWellFormed);
+              childNamespaces.push({ prefix: nodePrefix, namespace: uri });
+            }
+            var canCloseTag = !n.firstChild;
+            if (canCloseTag && (isHTML || n.namespaceURI === NAMESPACE.HTML)) {
+              canCloseTag = isHTMLVoidElement(nodeName);
+            }
+            if (canCloseTag) {
+              buf.push("/>");
+              return null;
+            }
+            buf.push(">");
+            if (isHTML && isHTMLRawTextElement(nodeName)) {
+              var child = n.firstChild;
+              while (child) {
+                if (child.data) {
+                  buf.push(child.data);
+                } else {
+                  serializeToString(child, buf, childNamespaces.slice(), opts);
+                }
+                child = child.nextSibling;
+              }
+              buf.push("</", prefixedNodeName, ">");
+              return null;
+            }
+            return { ns: childNamespaces, tag: prefixedNodeName };
+          case DOCUMENT_NODE:
+          case DOCUMENT_FRAGMENT_NODE:
+            if (requireWellFormed && n.nodeType === DOCUMENT_NODE && n.documentElement == null) {
+              throw new DOMException("The Document has no documentElement", DOMExceptionName.InvalidStateError);
+            }
+            return { ns: namespaces };
+          case ATTRIBUTE_NODE:
+            addSerializedAttribute(buf, n.name, n.value, requireWellFormed);
+            return null;
+          case TEXT_NODE:
+            if (requireWellFormed && g.InvalidChar.test(n.data)) {
+              throw new DOMException("The Text node data contains characters outside the XML Char production", DOMExceptionName.InvalidStateError);
+            }
+            buf.push(n.data.replace(/[<&>]/g, _xmlEncoder));
+            return null;
+          case CDATA_SECTION_NODE:
+            if (requireWellFormed && n.data.indexOf("]]>") !== -1) {
+              throw new DOMException('The CDATASection data contains "]]>"', DOMExceptionName.InvalidStateError);
+            }
+            if (splitCDATASections) {
+              buf.push(g.CDATA_START, n.data.replace(/]]>/g, "]]]]><![CDATA[>"), g.CDATA_END);
+            } else {
+              buf.push(g.CDATA_START, n.data, g.CDATA_END);
+            }
+            return null;
+          case COMMENT_NODE:
+            if (requireWellFormed) {
+              if (g.InvalidChar.test(n.data)) {
+                throw new DOMException("The comment node data contains characters outside the XML Char production", DOMExceptionName.InvalidStateError);
+              }
+              if (n.data.indexOf("--") !== -1 || n.data[n.data.length - 1] === "-") {
+                throw new DOMException('The comment node data contains "--" or ends with "-"', DOMExceptionName.InvalidStateError);
+              }
+            }
+            buf.push(g.COMMENT_START, n.data, g.COMMENT_END);
+            return null;
+          case DOCUMENT_TYPE_NODE:
+            var pubid = n.publicId;
+            var sysid = n.systemId;
+            if (requireWellFormed) {
+              if (!g.Name_exact.test(n.name)) {
+                throw new DOMException('The doctype name "' + n.name + '" is not a valid XML Name', DOMExceptionName.InvalidStateError);
+              }
+              if (pubid && !g.PubidLiteral_match.test(pubid)) {
+                throw new DOMException("DocumentType publicId is not a valid PubidLiteral", DOMExceptionName.InvalidStateError);
+              }
+              if (sysid && sysid !== "." && !g.SystemLiteral_match.test(sysid)) {
+                throw new DOMException("DocumentType systemId is not a valid SystemLiteral", DOMExceptionName.InvalidStateError);
+              }
+              if (n.internalSubset && n.internalSubset.indexOf("]>") !== -1) {
+                throw new DOMException('DocumentType internalSubset contains "]>"', DOMExceptionName.InvalidStateError);
+              }
+            }
+            buf.push(g.DOCTYPE_DECL_START, " ", n.name);
+            if (pubid) {
+              buf.push(" ", g.PUBLIC, " ", pubid);
+              if (sysid && sysid !== ".") {
+                buf.push(" ", sysid);
+              }
+            } else if (sysid && sysid !== ".") {
+              buf.push(" ", g.SYSTEM, " ", sysid);
+            }
+            if (n.internalSubset) {
+              buf.push(" [", n.internalSubset, "]");
+            }
+            buf.push(">");
+            return null;
+          case PROCESSING_INSTRUCTION_NODE:
+            if (requireWellFormed) {
+              if (!g.NCName_exact.test(n.target) || n.target.toLowerCase() === "xml") {
+                throw new DOMException('The processing instruction target "' + n.target + '" is not a valid XML NCName or is reserved', DOMExceptionName.InvalidStateError);
+              }
+              if (g.InvalidChar.test(n.data)) {
+                throw new DOMException("The ProcessingInstruction data contains characters outside the XML Char production", DOMExceptionName.InvalidStateError);
+              }
+              if (n.data.indexOf("?>") !== -1) {
+                throw new DOMException('The ProcessingInstruction data contains "?>"', DOMExceptionName.InvalidStateError);
+              }
+            }
+            buf.push("<?", n.target, " ", n.data, "?>");
+            return null;
+          case ENTITY_REFERENCE_NODE:
+            if (requireWellFormed && !g.Name_exact.test(n.nodeName)) {
+              throw new DOMException('The entity reference name "' + n.nodeName + '" is not a valid XML Name', DOMExceptionName.InvalidStateError);
+            }
+            buf.push("&", n.nodeName, ";");
+            return null;
+          default:
+            buf.push("??", n.nodeName);
+            return null;
+        }
+      },
+      exit: function(n, childCtx) {
+        if (childCtx && childCtx.tag) {
+          buf.push("</", childCtx.tag, ">");
+        }
+      }
+    });
+  }
+  function importNode(doc, node, deep) {
+    var destRoot;
+    walkDOM(node, null, {
+      enter: function(srcNode, destParent) {
+        var destNode = srcNode.cloneNode(false);
+        destNode.ownerDocument = doc;
+        destNode.parentNode = null;
+        if (destParent === null) {
+          destRoot = destNode;
+        } else {
+          destParent.appendChild(destNode);
+        }
+        var shouldDeep = srcNode.nodeType === ATTRIBUTE_NODE || deep;
+        return shouldDeep ? destNode : null;
+      }
+    });
+    return destRoot;
+  }
+  function cloneNode(doc, node, deep) {
+    var destRoot;
+    walkDOM(node, null, {
+      enter: function(srcNode, destParent) {
+        var destNode = new srcNode.constructor(PDC);
+        for (var n in srcNode) {
+          if (hasOwn(srcNode, n)) {
+            var v = srcNode[n];
+            if (typeof v != "object") {
+              if (v != destNode[n]) {
+                destNode[n] = v;
+              }
+            }
+          }
+        }
+        if (srcNode.childNodes) {
+          destNode.childNodes = new NodeList;
+        }
+        destNode.ownerDocument = doc;
+        var shouldDeep = deep;
+        switch (destNode.nodeType) {
+          case ELEMENT_NODE:
+            var attrs = srcNode.attributes;
+            var attrs2 = destNode.attributes = new NamedNodeMap;
+            var len = attrs.length;
+            attrs2._ownerElement = destNode;
+            for (var i = 0;i < len; i++) {
+              destNode.setAttributeNode(cloneNode(doc, attrs.item(i), true));
+            }
+            break;
+          case ATTRIBUTE_NODE:
+            shouldDeep = true;
+        }
+        if (destParent !== null) {
+          destParent.appendChild(destNode);
+        } else {
+          destRoot = destNode;
+        }
+        return shouldDeep ? destNode : null;
+      }
+    });
+    return destRoot;
+  }
+  function __set__(object, key, value) {
+    object[key] = value;
+  }
+  function childrenRefresh(node) {
+    var ls = [];
+    var child = node.firstChild;
+    while (child) {
+      if (child.nodeType === ELEMENT_NODE) {
+        ls.push(child);
+      }
+      child = child.nextSibling;
+    }
+    return ls;
+  }
+  try {
+    if (Object.defineProperty) {
+      Object.defineProperty(LiveNodeList.prototype, "length", {
+        get: function() {
+          _updateLiveList(this);
+          return this.$$length;
+        }
+      });
+      Object.defineProperty(Node.prototype, "textContent", {
+        get: function() {
+          if (this.nodeType === ELEMENT_NODE || this.nodeType === DOCUMENT_FRAGMENT_NODE) {
+            var buf = [];
+            walkDOM(this, null, {
+              enter: function(n) {
+                if (n.nodeType === ELEMENT_NODE || n.nodeType === DOCUMENT_FRAGMENT_NODE) {
+                  return true;
+                }
+                if (n.nodeType === PROCESSING_INSTRUCTION_NODE || n.nodeType === COMMENT_NODE) {
+                  return null;
+                }
+                buf.push(n.nodeValue);
+              }
+            });
+            return buf.join("");
+          }
+          return this.nodeValue;
+        },
+        set: function(data) {
+          switch (this.nodeType) {
+            case ELEMENT_NODE:
+            case DOCUMENT_FRAGMENT_NODE:
+              while (this.firstChild) {
+                this.removeChild(this.firstChild);
+              }
+              if (data || String(data)) {
+                this.appendChild(this.ownerDocument.createTextNode(data));
+              }
+              break;
+            default:
+              this.data = data;
+              this.value = data;
+              this.nodeValue = data;
+          }
+        }
+      });
+      Object.defineProperty(CharacterData.prototype, "data", {
+        get: function() {
+          return this._data != null ? this._data : "";
+        },
+        set: function(v) {
+          this._data = v;
+          this.length = typeof v === "string" ? v.length : 0;
+        }
+      });
+      Object.defineProperty(CharacterData.prototype, "nodeValue", {
+        get: function() {
+          return this.data;
+        },
+        set: function(v) {
+          this.data = v;
+        },
+        enumerable: true,
+        configurable: true
+      });
+      Object.defineProperty(Element.prototype, "children", {
+        get: function() {
+          return new LiveNodeList(this, childrenRefresh);
+        }
+      });
+      Object.defineProperty(Document.prototype, "children", {
+        get: function() {
+          return new LiveNodeList(this, childrenRefresh);
+        }
+      });
+      Object.defineProperty(DocumentFragment.prototype, "children", {
+        get: function() {
+          return new LiveNodeList(this, childrenRefresh);
+        }
+      });
+      __set__ = function(object, key, value) {
+        object["$$" + key] = value;
+      };
+    }
+  } catch (e) {}
+  exports._updateLiveList = _updateLiveList;
+  exports.Attr = Attr;
+  exports.CDATASection = CDATASection;
+  exports.CharacterData = CharacterData;
+  exports.Comment = Comment;
+  exports.Document = Document;
+  exports.DocumentFragment = DocumentFragment;
+  exports.DocumentType = DocumentType;
+  exports.DOMImplementation = DOMImplementation;
+  exports.Element = Element;
+  exports.Entity = Entity;
+  exports.EntityReference = EntityReference;
+  exports.LiveNodeList = LiveNodeList;
+  exports.NamedNodeMap = NamedNodeMap;
+  exports.Node = Node;
+  exports.NodeList = NodeList;
+  exports.Notation = Notation;
+  exports.Text = Text;
+  exports.ProcessingInstruction = ProcessingInstruction;
+  exports.walkDOM = walkDOM;
+  exports.XMLSerializer = XMLSerializer;
+});
+
+// node_modules/@xmldom/xmldom/lib/entities.js
+var require_entities = __commonJS(function(exports) {
+  var freeze = require_conventions().freeze;
+  exports.XML_ENTITIES = freeze({
+    amp: "&",
+    apos: "'",
+    gt: ">",
+    lt: "<",
+    quot: '"'
+  });
+  exports.HTML_ENTITIES = freeze({
+    Aacute: "\xC1",
+    aacute: "\xE1",
+    Abreve: "\u0102",
+    abreve: "\u0103",
+    ac: "\u223E",
+    acd: "\u223F",
+    acE: "\u223E\u0333",
+    Acirc: "\xC2",
+    acirc: "\xE2",
+    acute: "\xB4",
+    Acy: "\u0410",
+    acy: "\u0430",
+    AElig: "\xC6",
+    aelig: "\xE6",
+    af: "\u2061",
+    Afr: "\uD835\uDD04",
+    afr: "\uD835\uDD1E",
+    Agrave: "\xC0",
+    agrave: "\xE0",
+    alefsym: "\u2135",
+    aleph: "\u2135",
+    Alpha: "\u0391",
+    alpha: "\u03B1",
+    Amacr: "\u0100",
+    amacr: "\u0101",
+    amalg: "\u2A3F",
+    AMP: "&",
+    amp: "&",
+    And: "\u2A53",
+    and: "\u2227",
+    andand: "\u2A55",
+    andd: "\u2A5C",
+    andslope: "\u2A58",
+    andv: "\u2A5A",
+    ang: "\u2220",
+    ange: "\u29A4",
+    angle: "\u2220",
+    angmsd: "\u2221",
+    angmsdaa: "\u29A8",
+    angmsdab: "\u29A9",
+    angmsdac: "\u29AA",
+    angmsdad: "\u29AB",
+    angmsdae: "\u29AC",
+    angmsdaf: "\u29AD",
+    angmsdag: "\u29AE",
+    angmsdah: "\u29AF",
+    angrt: "\u221F",
+    angrtvb: "\u22BE",
+    angrtvbd: "\u299D",
+    angsph: "\u2222",
+    angst: "\xC5",
+    angzarr: "\u237C",
+    Aogon: "\u0104",
+    aogon: "\u0105",
+    Aopf: "\uD835\uDD38",
+    aopf: "\uD835\uDD52",
+    ap: "\u2248",
+    apacir: "\u2A6F",
+    apE: "\u2A70",
+    ape: "\u224A",
+    apid: "\u224B",
+    apos: "'",
+    ApplyFunction: "\u2061",
+    approx: "\u2248",
+    approxeq: "\u224A",
+    Aring: "\xC5",
+    aring: "\xE5",
+    Ascr: "\uD835\uDC9C",
+    ascr: "\uD835\uDCB6",
+    Assign: "\u2254",
+    ast: "*",
+    asymp: "\u2248",
+    asympeq: "\u224D",
+    Atilde: "\xC3",
+    atilde: "\xE3",
+    Auml: "\xC4",
+    auml: "\xE4",
+    awconint: "\u2233",
+    awint: "\u2A11",
+    backcong: "\u224C",
+    backepsilon: "\u03F6",
+    backprime: "\u2035",
+    backsim: "\u223D",
+    backsimeq: "\u22CD",
+    Backslash: "\u2216",
+    Barv: "\u2AE7",
+    barvee: "\u22BD",
+    Barwed: "\u2306",
+    barwed: "\u2305",
+    barwedge: "\u2305",
+    bbrk: "\u23B5",
+    bbrktbrk: "\u23B6",
+    bcong: "\u224C",
+    Bcy: "\u0411",
+    bcy: "\u0431",
+    bdquo: "\u201E",
+    becaus: "\u2235",
+    Because: "\u2235",
+    because: "\u2235",
+    bemptyv: "\u29B0",
+    bepsi: "\u03F6",
+    bernou: "\u212C",
+    Bernoullis: "\u212C",
+    Beta: "\u0392",
+    beta: "\u03B2",
+    beth: "\u2136",
+    between: "\u226C",
+    Bfr: "\uD835\uDD05",
+    bfr: "\uD835\uDD1F",
+    bigcap: "\u22C2",
+    bigcirc: "\u25EF",
+    bigcup: "\u22C3",
+    bigodot: "\u2A00",
+    bigoplus: "\u2A01",
+    bigotimes: "\u2A02",
+    bigsqcup: "\u2A06",
+    bigstar: "\u2605",
+    bigtriangledown: "\u25BD",
+    bigtriangleup: "\u25B3",
+    biguplus: "\u2A04",
+    bigvee: "\u22C1",
+    bigwedge: "\u22C0",
+    bkarow: "\u290D",
+    blacklozenge: "\u29EB",
+    blacksquare: "\u25AA",
+    blacktriangle: "\u25B4",
+    blacktriangledown: "\u25BE",
+    blacktriangleleft: "\u25C2",
+    blacktriangleright: "\u25B8",
+    blank: "\u2423",
+    blk12: "\u2592",
+    blk14: "\u2591",
+    blk34: "\u2593",
+    block: "\u2588",
+    bne: "=\u20E5",
+    bnequiv: "\u2261\u20E5",
+    bNot: "\u2AED",
+    bnot: "\u2310",
+    Bopf: "\uD835\uDD39",
+    bopf: "\uD835\uDD53",
+    bot: "\u22A5",
+    bottom: "\u22A5",
+    bowtie: "\u22C8",
+    boxbox: "\u29C9",
+    boxDL: "\u2557",
+    boxDl: "\u2556",
+    boxdL: "\u2555",
+    boxdl: "\u2510",
+    boxDR: "\u2554",
+    boxDr: "\u2553",
+    boxdR: "\u2552",
+    boxdr: "\u250C",
+    boxH: "\u2550",
+    boxh: "\u2500",
+    boxHD: "\u2566",
+    boxHd: "\u2564",
+    boxhD: "\u2565",
+    boxhd: "\u252C",
+    boxHU: "\u2569",
+    boxHu: "\u2567",
+    boxhU: "\u2568",
+    boxhu: "\u2534",
+    boxminus: "\u229F",
+    boxplus: "\u229E",
+    boxtimes: "\u22A0",
+    boxUL: "\u255D",
+    boxUl: "\u255C",
+    boxuL: "\u255B",
+    boxul: "\u2518",
+    boxUR: "\u255A",
+    boxUr: "\u2559",
+    boxuR: "\u2558",
+    boxur: "\u2514",
+    boxV: "\u2551",
+    boxv: "\u2502",
+    boxVH: "\u256C",
+    boxVh: "\u256B",
+    boxvH: "\u256A",
+    boxvh: "\u253C",
+    boxVL: "\u2563",
+    boxVl: "\u2562",
+    boxvL: "\u2561",
+    boxvl: "\u2524",
+    boxVR: "\u2560",
+    boxVr: "\u255F",
+    boxvR: "\u255E",
+    boxvr: "\u251C",
+    bprime: "\u2035",
+    Breve: "\u02D8",
+    breve: "\u02D8",
+    brvbar: "\xA6",
+    Bscr: "\u212C",
+    bscr: "\uD835\uDCB7",
+    bsemi: "\u204F",
+    bsim: "\u223D",
+    bsime: "\u22CD",
+    bsol: "\\",
+    bsolb: "\u29C5",
+    bsolhsub: "\u27C8",
+    bull: "\u2022",
+    bullet: "\u2022",
+    bump: "\u224E",
+    bumpE: "\u2AAE",
+    bumpe: "\u224F",
+    Bumpeq: "\u224E",
+    bumpeq: "\u224F",
+    Cacute: "\u0106",
+    cacute: "\u0107",
+    Cap: "\u22D2",
+    cap: "\u2229",
+    capand: "\u2A44",
+    capbrcup: "\u2A49",
+    capcap: "\u2A4B",
+    capcup: "\u2A47",
+    capdot: "\u2A40",
+    CapitalDifferentialD: "\u2145",
+    caps: "\u2229\uFE00",
+    caret: "\u2041",
+    caron: "\u02C7",
+    Cayleys: "\u212D",
+    ccaps: "\u2A4D",
+    Ccaron: "\u010C",
+    ccaron: "\u010D",
+    Ccedil: "\xC7",
+    ccedil: "\xE7",
+    Ccirc: "\u0108",
+    ccirc: "\u0109",
+    Cconint: "\u2230",
+    ccups: "\u2A4C",
+    ccupssm: "\u2A50",
+    Cdot: "\u010A",
+    cdot: "\u010B",
+    cedil: "\xB8",
+    Cedilla: "\xB8",
+    cemptyv: "\u29B2",
+    cent: "\xA2",
+    CenterDot: "\xB7",
+    centerdot: "\xB7",
+    Cfr: "\u212D",
+    cfr: "\uD835\uDD20",
+    CHcy: "\u0427",
+    chcy: "\u0447",
+    check: "\u2713",
+    checkmark: "\u2713",
+    Chi: "\u03A7",
+    chi: "\u03C7",
+    cir: "\u25CB",
+    circ: "\u02C6",
+    circeq: "\u2257",
+    circlearrowleft: "\u21BA",
+    circlearrowright: "\u21BB",
+    circledast: "\u229B",
+    circledcirc: "\u229A",
+    circleddash: "\u229D",
+    CircleDot: "\u2299",
+    circledR: "\xAE",
+    circledS: "\u24C8",
+    CircleMinus: "\u2296",
+    CirclePlus: "\u2295",
+    CircleTimes: "\u2297",
+    cirE: "\u29C3",
+    cire: "\u2257",
+    cirfnint: "\u2A10",
+    cirmid: "\u2AEF",
+    cirscir: "\u29C2",
+    ClockwiseContourIntegral: "\u2232",
+    CloseCurlyDoubleQuote: "\u201D",
+    CloseCurlyQuote: "\u2019",
+    clubs: "\u2663",
+    clubsuit: "\u2663",
+    Colon: "\u2237",
+    colon: ":",
+    Colone: "\u2A74",
+    colone: "\u2254",
+    coloneq: "\u2254",
+    comma: ",",
+    commat: "@",
+    comp: "\u2201",
+    compfn: "\u2218",
+    complement: "\u2201",
+    complexes: "\u2102",
+    cong: "\u2245",
+    congdot: "\u2A6D",
+    Congruent: "\u2261",
+    Conint: "\u222F",
+    conint: "\u222E",
+    ContourIntegral: "\u222E",
+    Copf: "\u2102",
+    copf: "\uD835\uDD54",
+    coprod: "\u2210",
+    Coproduct: "\u2210",
+    COPY: "\xA9",
+    copy: "\xA9",
+    copysr: "\u2117",
+    CounterClockwiseContourIntegral: "\u2233",
+    crarr: "\u21B5",
+    Cross: "\u2A2F",
+    cross: "\u2717",
+    Cscr: "\uD835\uDC9E",
+    cscr: "\uD835\uDCB8",
+    csub: "\u2ACF",
+    csube: "\u2AD1",
+    csup: "\u2AD0",
+    csupe: "\u2AD2",
+    ctdot: "\u22EF",
+    cudarrl: "\u2938",
+    cudarrr: "\u2935",
+    cuepr: "\u22DE",
+    cuesc: "\u22DF",
+    cularr: "\u21B6",
+    cularrp: "\u293D",
+    Cup: "\u22D3",
+    cup: "\u222A",
+    cupbrcap: "\u2A48",
+    CupCap: "\u224D",
+    cupcap: "\u2A46",
+    cupcup: "\u2A4A",
+    cupdot: "\u228D",
+    cupor: "\u2A45",
+    cups: "\u222A\uFE00",
+    curarr: "\u21B7",
+    curarrm: "\u293C",
+    curlyeqprec: "\u22DE",
+    curlyeqsucc: "\u22DF",
+    curlyvee: "\u22CE",
+    curlywedge: "\u22CF",
+    curren: "\xA4",
+    curvearrowleft: "\u21B6",
+    curvearrowright: "\u21B7",
+    cuvee: "\u22CE",
+    cuwed: "\u22CF",
+    cwconint: "\u2232",
+    cwint: "\u2231",
+    cylcty: "\u232D",
+    Dagger: "\u2021",
+    dagger: "\u2020",
+    daleth: "\u2138",
+    Darr: "\u21A1",
+    dArr: "\u21D3",
+    darr: "\u2193",
+    dash: "\u2010",
+    Dashv: "\u2AE4",
+    dashv: "\u22A3",
+    dbkarow: "\u290F",
+    dblac: "\u02DD",
+    Dcaron: "\u010E",
+    dcaron: "\u010F",
+    Dcy: "\u0414",
+    dcy: "\u0434",
+    DD: "\u2145",
+    dd: "\u2146",
+    ddagger: "\u2021",
+    ddarr: "\u21CA",
+    DDotrahd: "\u2911",
+    ddotseq: "\u2A77",
+    deg: "\xB0",
+    Del: "\u2207",
+    Delta: "\u0394",
+    delta: "\u03B4",
+    demptyv: "\u29B1",
+    dfisht: "\u297F",
+    Dfr: "\uD835\uDD07",
+    dfr: "\uD835\uDD21",
+    dHar: "\u2965",
+    dharl: "\u21C3",
+    dharr: "\u21C2",
+    DiacriticalAcute: "\xB4",
+    DiacriticalDot: "\u02D9",
+    DiacriticalDoubleAcute: "\u02DD",
+    DiacriticalGrave: "`",
+    DiacriticalTilde: "\u02DC",
+    diam: "\u22C4",
+    Diamond: "\u22C4",
+    diamond: "\u22C4",
+    diamondsuit: "\u2666",
+    diams: "\u2666",
+    die: "\xA8",
+    DifferentialD: "\u2146",
+    digamma: "\u03DD",
+    disin: "\u22F2",
+    div: "\xF7",
+    divide: "\xF7",
+    divideontimes: "\u22C7",
+    divonx: "\u22C7",
+    DJcy: "\u0402",
+    djcy: "\u0452",
+    dlcorn: "\u231E",
+    dlcrop: "\u230D",
+    dollar: "$",
+    Dopf: "\uD835\uDD3B",
+    dopf: "\uD835\uDD55",
+    Dot: "\xA8",
+    dot: "\u02D9",
+    DotDot: "\u20DC",
+    doteq: "\u2250",
+    doteqdot: "\u2251",
+    DotEqual: "\u2250",
+    dotminus: "\u2238",
+    dotplus: "\u2214",
+    dotsquare: "\u22A1",
+    doublebarwedge: "\u2306",
+    DoubleContourIntegral: "\u222F",
+    DoubleDot: "\xA8",
+    DoubleDownArrow: "\u21D3",
+    DoubleLeftArrow: "\u21D0",
+    DoubleLeftRightArrow: "\u21D4",
+    DoubleLeftTee: "\u2AE4",
+    DoubleLongLeftArrow: "\u27F8",
+    DoubleLongLeftRightArrow: "\u27FA",
+    DoubleLongRightArrow: "\u27F9",
+    DoubleRightArrow: "\u21D2",
+    DoubleRightTee: "\u22A8",
+    DoubleUpArrow: "\u21D1",
+    DoubleUpDownArrow: "\u21D5",
+    DoubleVerticalBar: "\u2225",
+    DownArrow: "\u2193",
+    Downarrow: "\u21D3",
+    downarrow: "\u2193",
+    DownArrowBar: "\u2913",
+    DownArrowUpArrow: "\u21F5",
+    DownBreve: "\u0311",
+    downdownarrows: "\u21CA",
+    downharpoonleft: "\u21C3",
+    downharpoonright: "\u21C2",
+    DownLeftRightVector: "\u2950",
+    DownLeftTeeVector: "\u295E",
+    DownLeftVector: "\u21BD",
+    DownLeftVectorBar: "\u2956",
+    DownRightTeeVector: "\u295F",
+    DownRightVector: "\u21C1",
+    DownRightVectorBar: "\u2957",
+    DownTee: "\u22A4",
+    DownTeeArrow: "\u21A7",
+    drbkarow: "\u2910",
+    drcorn: "\u231F",
+    drcrop: "\u230C",
+    Dscr: "\uD835\uDC9F",
+    dscr: "\uD835\uDCB9",
+    DScy: "\u0405",
+    dscy: "\u0455",
+    dsol: "\u29F6",
+    Dstrok: "\u0110",
+    dstrok: "\u0111",
+    dtdot: "\u22F1",
+    dtri: "\u25BF",
+    dtrif: "\u25BE",
+    duarr: "\u21F5",
+    duhar: "\u296F",
+    dwangle: "\u29A6",
+    DZcy: "\u040F",
+    dzcy: "\u045F",
+    dzigrarr: "\u27FF",
+    Eacute: "\xC9",
+    eacute: "\xE9",
+    easter: "\u2A6E",
+    Ecaron: "\u011A",
+    ecaron: "\u011B",
+    ecir: "\u2256",
+    Ecirc: "\xCA",
+    ecirc: "\xEA",
+    ecolon: "\u2255",
+    Ecy: "\u042D",
+    ecy: "\u044D",
+    eDDot: "\u2A77",
+    Edot: "\u0116",
+    eDot: "\u2251",
+    edot: "\u0117",
+    ee: "\u2147",
+    efDot: "\u2252",
+    Efr: "\uD835\uDD08",
+    efr: "\uD835\uDD22",
+    eg: "\u2A9A",
+    Egrave: "\xC8",
+    egrave: "\xE8",
+    egs: "\u2A96",
+    egsdot: "\u2A98",
+    el: "\u2A99",
+    Element: "\u2208",
+    elinters: "\u23E7",
+    ell: "\u2113",
+    els: "\u2A95",
+    elsdot: "\u2A97",
+    Emacr: "\u0112",
+    emacr: "\u0113",
+    empty: "\u2205",
+    emptyset: "\u2205",
+    EmptySmallSquare: "\u25FB",
+    emptyv: "\u2205",
+    EmptyVerySmallSquare: "\u25AB",
+    emsp: "\u2003",
+    emsp13: "\u2004",
+    emsp14: "\u2005",
+    ENG: "\u014A",
+    eng: "\u014B",
+    ensp: "\u2002",
+    Eogon: "\u0118",
+    eogon: "\u0119",
+    Eopf: "\uD835\uDD3C",
+    eopf: "\uD835\uDD56",
+    epar: "\u22D5",
+    eparsl: "\u29E3",
+    eplus: "\u2A71",
+    epsi: "\u03B5",
+    Epsilon: "\u0395",
+    epsilon: "\u03B5",
+    epsiv: "\u03F5",
+    eqcirc: "\u2256",
+    eqcolon: "\u2255",
+    eqsim: "\u2242",
+    eqslantgtr: "\u2A96",
+    eqslantless: "\u2A95",
+    Equal: "\u2A75",
+    equals: "=",
+    EqualTilde: "\u2242",
+    equest: "\u225F",
+    Equilibrium: "\u21CC",
+    equiv: "\u2261",
+    equivDD: "\u2A78",
+    eqvparsl: "\u29E5",
+    erarr: "\u2971",
+    erDot: "\u2253",
+    Escr: "\u2130",
+    escr: "\u212F",
+    esdot: "\u2250",
+    Esim: "\u2A73",
+    esim: "\u2242",
+    Eta: "\u0397",
+    eta: "\u03B7",
+    ETH: "\xD0",
+    eth: "\xF0",
+    Euml: "\xCB",
+    euml: "\xEB",
+    euro: "\u20AC",
+    excl: "!",
+    exist: "\u2203",
+    Exists: "\u2203",
+    expectation: "\u2130",
+    ExponentialE: "\u2147",
+    exponentiale: "\u2147",
+    fallingdotseq: "\u2252",
+    Fcy: "\u0424",
+    fcy: "\u0444",
+    female: "\u2640",
+    ffilig: "\uFB03",
+    fflig: "\uFB00",
+    ffllig: "\uFB04",
+    Ffr: "\uD835\uDD09",
+    ffr: "\uD835\uDD23",
+    filig: "\uFB01",
+    FilledSmallSquare: "\u25FC",
+    FilledVerySmallSquare: "\u25AA",
+    fjlig: "fj",
+    flat: "\u266D",
+    fllig: "\uFB02",
+    fltns: "\u25B1",
+    fnof: "\u0192",
+    Fopf: "\uD835\uDD3D",
+    fopf: "\uD835\uDD57",
+    ForAll: "\u2200",
+    forall: "\u2200",
+    fork: "\u22D4",
+    forkv: "\u2AD9",
+    Fouriertrf: "\u2131",
+    fpartint: "\u2A0D",
+    frac12: "\xBD",
+    frac13: "\u2153",
+    frac14: "\xBC",
+    frac15: "\u2155",
+    frac16: "\u2159",
+    frac18: "\u215B",
+    frac23: "\u2154",
+    frac25: "\u2156",
+    frac34: "\xBE",
+    frac35: "\u2157",
+    frac38: "\u215C",
+    frac45: "\u2158",
+    frac56: "\u215A",
+    frac58: "\u215D",
+    frac78: "\u215E",
+    frasl: "\u2044",
+    frown: "\u2322",
+    Fscr: "\u2131",
+    fscr: "\uD835\uDCBB",
+    gacute: "\u01F5",
+    Gamma: "\u0393",
+    gamma: "\u03B3",
+    Gammad: "\u03DC",
+    gammad: "\u03DD",
+    gap: "\u2A86",
+    Gbreve: "\u011E",
+    gbreve: "\u011F",
+    Gcedil: "\u0122",
+    Gcirc: "\u011C",
+    gcirc: "\u011D",
+    Gcy: "\u0413",
+    gcy: "\u0433",
+    Gdot: "\u0120",
+    gdot: "\u0121",
+    gE: "\u2267",
+    ge: "\u2265",
+    gEl: "\u2A8C",
+    gel: "\u22DB",
+    geq: "\u2265",
+    geqq: "\u2267",
+    geqslant: "\u2A7E",
+    ges: "\u2A7E",
+    gescc: "\u2AA9",
+    gesdot: "\u2A80",
+    gesdoto: "\u2A82",
+    gesdotol: "\u2A84",
+    gesl: "\u22DB\uFE00",
+    gesles: "\u2A94",
+    Gfr: "\uD835\uDD0A",
+    gfr: "\uD835\uDD24",
+    Gg: "\u22D9",
+    gg: "\u226B",
+    ggg: "\u22D9",
+    gimel: "\u2137",
+    GJcy: "\u0403",
+    gjcy: "\u0453",
+    gl: "\u2277",
+    gla: "\u2AA5",
+    glE: "\u2A92",
+    glj: "\u2AA4",
+    gnap: "\u2A8A",
+    gnapprox: "\u2A8A",
+    gnE: "\u2269",
+    gne: "\u2A88",
+    gneq: "\u2A88",
+    gneqq: "\u2269",
+    gnsim: "\u22E7",
+    Gopf: "\uD835\uDD3E",
+    gopf: "\uD835\uDD58",
+    grave: "`",
+    GreaterEqual: "\u2265",
+    GreaterEqualLess: "\u22DB",
+    GreaterFullEqual: "\u2267",
+    GreaterGreater: "\u2AA2",
+    GreaterLess: "\u2277",
+    GreaterSlantEqual: "\u2A7E",
+    GreaterTilde: "\u2273",
+    Gscr: "\uD835\uDCA2",
+    gscr: "\u210A",
+    gsim: "\u2273",
+    gsime: "\u2A8E",
+    gsiml: "\u2A90",
+    Gt: "\u226B",
+    GT: ">",
+    gt: ">",
+    gtcc: "\u2AA7",
+    gtcir: "\u2A7A",
+    gtdot: "\u22D7",
+    gtlPar: "\u2995",
+    gtquest: "\u2A7C",
+    gtrapprox: "\u2A86",
+    gtrarr: "\u2978",
+    gtrdot: "\u22D7",
+    gtreqless: "\u22DB",
+    gtreqqless: "\u2A8C",
+    gtrless: "\u2277",
+    gtrsim: "\u2273",
+    gvertneqq: "\u2269\uFE00",
+    gvnE: "\u2269\uFE00",
+    Hacek: "\u02C7",
+    hairsp: "\u200A",
+    half: "\xBD",
+    hamilt: "\u210B",
+    HARDcy: "\u042A",
+    hardcy: "\u044A",
+    hArr: "\u21D4",
+    harr: "\u2194",
+    harrcir: "\u2948",
+    harrw: "\u21AD",
+    Hat: "^",
+    hbar: "\u210F",
+    Hcirc: "\u0124",
+    hcirc: "\u0125",
+    hearts: "\u2665",
+    heartsuit: "\u2665",
+    hellip: "\u2026",
+    hercon: "\u22B9",
+    Hfr: "\u210C",
+    hfr: "\uD835\uDD25",
+    HilbertSpace: "\u210B",
+    hksearow: "\u2925",
+    hkswarow: "\u2926",
+    hoarr: "\u21FF",
+    homtht: "\u223B",
+    hookleftarrow: "\u21A9",
+    hookrightarrow: "\u21AA",
+    Hopf: "\u210D",
+    hopf: "\uD835\uDD59",
+    horbar: "\u2015",
+    HorizontalLine: "\u2500",
+    Hscr: "\u210B",
+    hscr: "\uD835\uDCBD",
+    hslash: "\u210F",
+    Hstrok: "\u0126",
+    hstrok: "\u0127",
+    HumpDownHump: "\u224E",
+    HumpEqual: "\u224F",
+    hybull: "\u2043",
+    hyphen: "\u2010",
+    Iacute: "\xCD",
+    iacute: "\xED",
+    ic: "\u2063",
+    Icirc: "\xCE",
+    icirc: "\xEE",
+    Icy: "\u0418",
+    icy: "\u0438",
+    Idot: "\u0130",
+    IEcy: "\u0415",
+    iecy: "\u0435",
+    iexcl: "\xA1",
+    iff: "\u21D4",
+    Ifr: "\u2111",
+    ifr: "\uD835\uDD26",
+    Igrave: "\xCC",
+    igrave: "\xEC",
+    ii: "\u2148",
+    iiiint: "\u2A0C",
+    iiint: "\u222D",
+    iinfin: "\u29DC",
+    iiota: "\u2129",
+    IJlig: "\u0132",
+    ijlig: "\u0133",
+    Im: "\u2111",
+    Imacr: "\u012A",
+    imacr: "\u012B",
+    image: "\u2111",
+    ImaginaryI: "\u2148",
+    imagline: "\u2110",
+    imagpart: "\u2111",
+    imath: "\u0131",
+    imof: "\u22B7",
+    imped: "\u01B5",
+    Implies: "\u21D2",
+    in: "\u2208",
+    incare: "\u2105",
+    infin: "\u221E",
+    infintie: "\u29DD",
+    inodot: "\u0131",
+    Int: "\u222C",
+    int: "\u222B",
+    intcal: "\u22BA",
+    integers: "\u2124",
+    Integral: "\u222B",
+    intercal: "\u22BA",
+    Intersection: "\u22C2",
+    intlarhk: "\u2A17",
+    intprod: "\u2A3C",
+    InvisibleComma: "\u2063",
+    InvisibleTimes: "\u2062",
+    IOcy: "\u0401",
+    iocy: "\u0451",
+    Iogon: "\u012E",
+    iogon: "\u012F",
+    Iopf: "\uD835\uDD40",
+    iopf: "\uD835\uDD5A",
+    Iota: "\u0399",
+    iota: "\u03B9",
+    iprod: "\u2A3C",
+    iquest: "\xBF",
+    Iscr: "\u2110",
+    iscr: "\uD835\uDCBE",
+    isin: "\u2208",
+    isindot: "\u22F5",
+    isinE: "\u22F9",
+    isins: "\u22F4",
+    isinsv: "\u22F3",
+    isinv: "\u2208",
+    it: "\u2062",
+    Itilde: "\u0128",
+    itilde: "\u0129",
+    Iukcy: "\u0406",
+    iukcy: "\u0456",
+    Iuml: "\xCF",
+    iuml: "\xEF",
+    Jcirc: "\u0134",
+    jcirc: "\u0135",
+    Jcy: "\u0419",
+    jcy: "\u0439",
+    Jfr: "\uD835\uDD0D",
+    jfr: "\uD835\uDD27",
+    jmath: "\u0237",
+    Jopf: "\uD835\uDD41",
+    jopf: "\uD835\uDD5B",
+    Jscr: "\uD835\uDCA5",
+    jscr: "\uD835\uDCBF",
+    Jsercy: "\u0408",
+    jsercy: "\u0458",
+    Jukcy: "\u0404",
+    jukcy: "\u0454",
+    Kappa: "\u039A",
+    kappa: "\u03BA",
+    kappav: "\u03F0",
+    Kcedil: "\u0136",
+    kcedil: "\u0137",
+    Kcy: "\u041A",
+    kcy: "\u043A",
+    Kfr: "\uD835\uDD0E",
+    kfr: "\uD835\uDD28",
+    kgreen: "\u0138",
+    KHcy: "\u0425",
+    khcy: "\u0445",
+    KJcy: "\u040C",
+    kjcy: "\u045C",
+    Kopf: "\uD835\uDD42",
+    kopf: "\uD835\uDD5C",
+    Kscr: "\uD835\uDCA6",
+    kscr: "\uD835\uDCC0",
+    lAarr: "\u21DA",
+    Lacute: "\u0139",
+    lacute: "\u013A",
+    laemptyv: "\u29B4",
+    lagran: "\u2112",
+    Lambda: "\u039B",
+    lambda: "\u03BB",
+    Lang: "\u27EA",
+    lang: "\u27E8",
+    langd: "\u2991",
+    langle: "\u27E8",
+    lap: "\u2A85",
+    Laplacetrf: "\u2112",
+    laquo: "\xAB",
+    Larr: "\u219E",
+    lArr: "\u21D0",
+    larr: "\u2190",
+    larrb: "\u21E4",
+    larrbfs: "\u291F",
+    larrfs: "\u291D",
+    larrhk: "\u21A9",
+    larrlp: "\u21AB",
+    larrpl: "\u2939",
+    larrsim: "\u2973",
+    larrtl: "\u21A2",
+    lat: "\u2AAB",
+    lAtail: "\u291B",
+    latail: "\u2919",
+    late: "\u2AAD",
+    lates: "\u2AAD\uFE00",
+    lBarr: "\u290E",
+    lbarr: "\u290C",
+    lbbrk: "\u2772",
+    lbrace: "{",
+    lbrack: "[",
+    lbrke: "\u298B",
+    lbrksld: "\u298F",
+    lbrkslu: "\u298D",
+    Lcaron: "\u013D",
+    lcaron: "\u013E",
+    Lcedil: "\u013B",
+    lcedil: "\u013C",
+    lceil: "\u2308",
+    lcub: "{",
+    Lcy: "\u041B",
+    lcy: "\u043B",
+    ldca: "\u2936",
+    ldquo: "\u201C",
+    ldquor: "\u201E",
+    ldrdhar: "\u2967",
+    ldrushar: "\u294B",
+    ldsh: "\u21B2",
+    lE: "\u2266",
+    le: "\u2264",
+    LeftAngleBracket: "\u27E8",
+    LeftArrow: "\u2190",
+    Leftarrow: "\u21D0",
+    leftarrow: "\u2190",
+    LeftArrowBar: "\u21E4",
+    LeftArrowRightArrow: "\u21C6",
+    leftarrowtail: "\u21A2",
+    LeftCeiling: "\u2308",
+    LeftDoubleBracket: "\u27E6",
+    LeftDownTeeVector: "\u2961",
+    LeftDownVector: "\u21C3",
+    LeftDownVectorBar: "\u2959",
+    LeftFloor: "\u230A",
+    leftharpoondown: "\u21BD",
+    leftharpoonup: "\u21BC",
+    leftleftarrows: "\u21C7",
+    LeftRightArrow: "\u2194",
+    Leftrightarrow: "\u21D4",
+    leftrightarrow: "\u2194",
+    leftrightarrows: "\u21C6",
+    leftrightharpoons: "\u21CB",
+    leftrightsquigarrow: "\u21AD",
+    LeftRightVector: "\u294E",
+    LeftTee: "\u22A3",
+    LeftTeeArrow: "\u21A4",
+    LeftTeeVector: "\u295A",
+    leftthreetimes: "\u22CB",
+    LeftTriangle: "\u22B2",
+    LeftTriangleBar: "\u29CF",
+    LeftTriangleEqual: "\u22B4",
+    LeftUpDownVector: "\u2951",
+    LeftUpTeeVector: "\u2960",
+    LeftUpVector: "\u21BF",
+    LeftUpVectorBar: "\u2958",
+    LeftVector: "\u21BC",
+    LeftVectorBar: "\u2952",
+    lEg: "\u2A8B",
+    leg: "\u22DA",
+    leq: "\u2264",
+    leqq: "\u2266",
+    leqslant: "\u2A7D",
+    les: "\u2A7D",
+    lescc: "\u2AA8",
+    lesdot: "\u2A7F",
+    lesdoto: "\u2A81",
+    lesdotor: "\u2A83",
+    lesg: "\u22DA\uFE00",
+    lesges: "\u2A93",
+    lessapprox: "\u2A85",
+    lessdot: "\u22D6",
+    lesseqgtr: "\u22DA",
+    lesseqqgtr: "\u2A8B",
+    LessEqualGreater: "\u22DA",
+    LessFullEqual: "\u2266",
+    LessGreater: "\u2276",
+    lessgtr: "\u2276",
+    LessLess: "\u2AA1",
+    lesssim: "\u2272",
+    LessSlantEqual: "\u2A7D",
+    LessTilde: "\u2272",
+    lfisht: "\u297C",
+    lfloor: "\u230A",
+    Lfr: "\uD835\uDD0F",
+    lfr: "\uD835\uDD29",
+    lg: "\u2276",
+    lgE: "\u2A91",
+    lHar: "\u2962",
+    lhard: "\u21BD",
+    lharu: "\u21BC",
+    lharul: "\u296A",
+    lhblk: "\u2584",
+    LJcy: "\u0409",
+    ljcy: "\u0459",
+    Ll: "\u22D8",
+    ll: "\u226A",
+    llarr: "\u21C7",
+    llcorner: "\u231E",
+    Lleftarrow: "\u21DA",
+    llhard: "\u296B",
+    lltri: "\u25FA",
+    Lmidot: "\u013F",
+    lmidot: "\u0140",
+    lmoust: "\u23B0",
+    lmoustache: "\u23B0",
+    lnap: "\u2A89",
+    lnapprox: "\u2A89",
+    lnE: "\u2268",
+    lne: "\u2A87",
+    lneq: "\u2A87",
+    lneqq: "\u2268",
+    lnsim: "\u22E6",
+    loang: "\u27EC",
+    loarr: "\u21FD",
+    lobrk: "\u27E6",
+    LongLeftArrow: "\u27F5",
+    Longleftarrow: "\u27F8",
+    longleftarrow: "\u27F5",
+    LongLeftRightArrow: "\u27F7",
+    Longleftrightarrow: "\u27FA",
+    longleftrightarrow: "\u27F7",
+    longmapsto: "\u27FC",
+    LongRightArrow: "\u27F6",
+    Longrightarrow: "\u27F9",
+    longrightarrow: "\u27F6",
+    looparrowleft: "\u21AB",
+    looparrowright: "\u21AC",
+    lopar: "\u2985",
+    Lopf: "\uD835\uDD43",
+    lopf: "\uD835\uDD5D",
+    loplus: "\u2A2D",
+    lotimes: "\u2A34",
+    lowast: "\u2217",
+    lowbar: "_",
+    LowerLeftArrow: "\u2199",
+    LowerRightArrow: "\u2198",
+    loz: "\u25CA",
+    lozenge: "\u25CA",
+    lozf: "\u29EB",
+    lpar: "(",
+    lparlt: "\u2993",
+    lrarr: "\u21C6",
+    lrcorner: "\u231F",
+    lrhar: "\u21CB",
+    lrhard: "\u296D",
+    lrm: "\u200E",
+    lrtri: "\u22BF",
+    lsaquo: "\u2039",
+    Lscr: "\u2112",
+    lscr: "\uD835\uDCC1",
+    Lsh: "\u21B0",
+    lsh: "\u21B0",
+    lsim: "\u2272",
+    lsime: "\u2A8D",
+    lsimg: "\u2A8F",
+    lsqb: "[",
+    lsquo: "\u2018",
+    lsquor: "\u201A",
+    Lstrok: "\u0141",
+    lstrok: "\u0142",
+    Lt: "\u226A",
+    LT: "<",
+    lt: "<",
+    ltcc: "\u2AA6",
+    ltcir: "\u2A79",
+    ltdot: "\u22D6",
+    lthree: "\u22CB",
+    ltimes: "\u22C9",
+    ltlarr: "\u2976",
+    ltquest: "\u2A7B",
+    ltri: "\u25C3",
+    ltrie: "\u22B4",
+    ltrif: "\u25C2",
+    ltrPar: "\u2996",
+    lurdshar: "\u294A",
+    luruhar: "\u2966",
+    lvertneqq: "\u2268\uFE00",
+    lvnE: "\u2268\uFE00",
+    macr: "\xAF",
+    male: "\u2642",
+    malt: "\u2720",
+    maltese: "\u2720",
+    Map: "\u2905",
+    map: "\u21A6",
+    mapsto: "\u21A6",
+    mapstodown: "\u21A7",
+    mapstoleft: "\u21A4",
+    mapstoup: "\u21A5",
+    marker: "\u25AE",
+    mcomma: "\u2A29",
+    Mcy: "\u041C",
+    mcy: "\u043C",
+    mdash: "\u2014",
+    mDDot: "\u223A",
+    measuredangle: "\u2221",
+    MediumSpace: "\u205F",
+    Mellintrf: "\u2133",
+    Mfr: "\uD835\uDD10",
+    mfr: "\uD835\uDD2A",
+    mho: "\u2127",
+    micro: "\xB5",
+    mid: "\u2223",
+    midast: "*",
+    midcir: "\u2AF0",
+    middot: "\xB7",
+    minus: "\u2212",
+    minusb: "\u229F",
+    minusd: "\u2238",
+    minusdu: "\u2A2A",
+    MinusPlus: "\u2213",
+    mlcp: "\u2ADB",
+    mldr: "\u2026",
+    mnplus: "\u2213",
+    models: "\u22A7",
+    Mopf: "\uD835\uDD44",
+    mopf: "\uD835\uDD5E",
+    mp: "\u2213",
+    Mscr: "\u2133",
+    mscr: "\uD835\uDCC2",
+    mstpos: "\u223E",
+    Mu: "\u039C",
+    mu: "\u03BC",
+    multimap: "\u22B8",
+    mumap: "\u22B8",
+    nabla: "\u2207",
+    Nacute: "\u0143",
+    nacute: "\u0144",
+    nang: "\u2220\u20D2",
+    nap: "\u2249",
+    napE: "\u2A70\u0338",
+    napid: "\u224B\u0338",
+    napos: "\u0149",
+    napprox: "\u2249",
+    natur: "\u266E",
+    natural: "\u266E",
+    naturals: "\u2115",
+    nbsp: "\xA0",
+    nbump: "\u224E\u0338",
+    nbumpe: "\u224F\u0338",
+    ncap: "\u2A43",
+    Ncaron: "\u0147",
+    ncaron: "\u0148",
+    Ncedil: "\u0145",
+    ncedil: "\u0146",
+    ncong: "\u2247",
+    ncongdot: "\u2A6D\u0338",
+    ncup: "\u2A42",
+    Ncy: "\u041D",
+    ncy: "\u043D",
+    ndash: "\u2013",
+    ne: "\u2260",
+    nearhk: "\u2924",
+    neArr: "\u21D7",
+    nearr: "\u2197",
+    nearrow: "\u2197",
+    nedot: "\u2250\u0338",
+    NegativeMediumSpace: "\u200B",
+    NegativeThickSpace: "\u200B",
+    NegativeThinSpace: "\u200B",
+    NegativeVeryThinSpace: "\u200B",
+    nequiv: "\u2262",
+    nesear: "\u2928",
+    nesim: "\u2242\u0338",
+    NestedGreaterGreater: "\u226B",
+    NestedLessLess: "\u226A",
+    NewLine: `
+`,
+    nexist: "\u2204",
+    nexists: "\u2204",
+    Nfr: "\uD835\uDD11",
+    nfr: "\uD835\uDD2B",
+    ngE: "\u2267\u0338",
+    nge: "\u2271",
+    ngeq: "\u2271",
+    ngeqq: "\u2267\u0338",
+    ngeqslant: "\u2A7E\u0338",
+    nges: "\u2A7E\u0338",
+    nGg: "\u22D9\u0338",
+    ngsim: "\u2275",
+    nGt: "\u226B\u20D2",
+    ngt: "\u226F",
+    ngtr: "\u226F",
+    nGtv: "\u226B\u0338",
+    nhArr: "\u21CE",
+    nharr: "\u21AE",
+    nhpar: "\u2AF2",
+    ni: "\u220B",
+    nis: "\u22FC",
+    nisd: "\u22FA",
+    niv: "\u220B",
+    NJcy: "\u040A",
+    njcy: "\u045A",
+    nlArr: "\u21CD",
+    nlarr: "\u219A",
+    nldr: "\u2025",
+    nlE: "\u2266\u0338",
+    nle: "\u2270",
+    nLeftarrow: "\u21CD",
+    nleftarrow: "\u219A",
+    nLeftrightarrow: "\u21CE",
+    nleftrightarrow: "\u21AE",
+    nleq: "\u2270",
+    nleqq: "\u2266\u0338",
+    nleqslant: "\u2A7D\u0338",
+    nles: "\u2A7D\u0338",
+    nless: "\u226E",
+    nLl: "\u22D8\u0338",
+    nlsim: "\u2274",
+    nLt: "\u226A\u20D2",
+    nlt: "\u226E",
+    nltri: "\u22EA",
+    nltrie: "\u22EC",
+    nLtv: "\u226A\u0338",
+    nmid: "\u2224",
+    NoBreak: "\u2060",
+    NonBreakingSpace: "\xA0",
+    Nopf: "\u2115",
+    nopf: "\uD835\uDD5F",
+    Not: "\u2AEC",
+    not: "\xAC",
+    NotCongruent: "\u2262",
+    NotCupCap: "\u226D",
+    NotDoubleVerticalBar: "\u2226",
+    NotElement: "\u2209",
+    NotEqual: "\u2260",
+    NotEqualTilde: "\u2242\u0338",
+    NotExists: "\u2204",
+    NotGreater: "\u226F",
+    NotGreaterEqual: "\u2271",
+    NotGreaterFullEqual: "\u2267\u0338",
+    NotGreaterGreater: "\u226B\u0338",
+    NotGreaterLess: "\u2279",
+    NotGreaterSlantEqual: "\u2A7E\u0338",
+    NotGreaterTilde: "\u2275",
+    NotHumpDownHump: "\u224E\u0338",
+    NotHumpEqual: "\u224F\u0338",
+    notin: "\u2209",
+    notindot: "\u22F5\u0338",
+    notinE: "\u22F9\u0338",
+    notinva: "\u2209",
+    notinvb: "\u22F7",
+    notinvc: "\u22F6",
+    NotLeftTriangle: "\u22EA",
+    NotLeftTriangleBar: "\u29CF\u0338",
+    NotLeftTriangleEqual: "\u22EC",
+    NotLess: "\u226E",
+    NotLessEqual: "\u2270",
+    NotLessGreater: "\u2278",
+    NotLessLess: "\u226A\u0338",
+    NotLessSlantEqual: "\u2A7D\u0338",
+    NotLessTilde: "\u2274",
+    NotNestedGreaterGreater: "\u2AA2\u0338",
+    NotNestedLessLess: "\u2AA1\u0338",
+    notni: "\u220C",
+    notniva: "\u220C",
+    notnivb: "\u22FE",
+    notnivc: "\u22FD",
+    NotPrecedes: "\u2280",
+    NotPrecedesEqual: "\u2AAF\u0338",
+    NotPrecedesSlantEqual: "\u22E0",
+    NotReverseElement: "\u220C",
+    NotRightTriangle: "\u22EB",
+    NotRightTriangleBar: "\u29D0\u0338",
+    NotRightTriangleEqual: "\u22ED",
+    NotSquareSubset: "\u228F\u0338",
+    NotSquareSubsetEqual: "\u22E2",
+    NotSquareSuperset: "\u2290\u0338",
+    NotSquareSupersetEqual: "\u22E3",
+    NotSubset: "\u2282\u20D2",
+    NotSubsetEqual: "\u2288",
+    NotSucceeds: "\u2281",
+    NotSucceedsEqual: "\u2AB0\u0338",
+    NotSucceedsSlantEqual: "\u22E1",
+    NotSucceedsTilde: "\u227F\u0338",
+    NotSuperset: "\u2283\u20D2",
+    NotSupersetEqual: "\u2289",
+    NotTilde: "\u2241",
+    NotTildeEqual: "\u2244",
+    NotTildeFullEqual: "\u2247",
+    NotTildeTilde: "\u2249",
+    NotVerticalBar: "\u2224",
+    npar: "\u2226",
+    nparallel: "\u2226",
+    nparsl: "\u2AFD\u20E5",
+    npart: "\u2202\u0338",
+    npolint: "\u2A14",
+    npr: "\u2280",
+    nprcue: "\u22E0",
+    npre: "\u2AAF\u0338",
+    nprec: "\u2280",
+    npreceq: "\u2AAF\u0338",
+    nrArr: "\u21CF",
+    nrarr: "\u219B",
+    nrarrc: "\u2933\u0338",
+    nrarrw: "\u219D\u0338",
+    nRightarrow: "\u21CF",
+    nrightarrow: "\u219B",
+    nrtri: "\u22EB",
+    nrtrie: "\u22ED",
+    nsc: "\u2281",
+    nsccue: "\u22E1",
+    nsce: "\u2AB0\u0338",
+    Nscr: "\uD835\uDCA9",
+    nscr: "\uD835\uDCC3",
+    nshortmid: "\u2224",
+    nshortparallel: "\u2226",
+    nsim: "\u2241",
+    nsime: "\u2244",
+    nsimeq: "\u2244",
+    nsmid: "\u2224",
+    nspar: "\u2226",
+    nsqsube: "\u22E2",
+    nsqsupe: "\u22E3",
+    nsub: "\u2284",
+    nsubE: "\u2AC5\u0338",
+    nsube: "\u2288",
+    nsubset: "\u2282\u20D2",
+    nsubseteq: "\u2288",
+    nsubseteqq: "\u2AC5\u0338",
+    nsucc: "\u2281",
+    nsucceq: "\u2AB0\u0338",
+    nsup: "\u2285",
+    nsupE: "\u2AC6\u0338",
+    nsupe: "\u2289",
+    nsupset: "\u2283\u20D2",
+    nsupseteq: "\u2289",
+    nsupseteqq: "\u2AC6\u0338",
+    ntgl: "\u2279",
+    Ntilde: "\xD1",
+    ntilde: "\xF1",
+    ntlg: "\u2278",
+    ntriangleleft: "\u22EA",
+    ntrianglelefteq: "\u22EC",
+    ntriangleright: "\u22EB",
+    ntrianglerighteq: "\u22ED",
+    Nu: "\u039D",
+    nu: "\u03BD",
+    num: "#",
+    numero: "\u2116",
+    numsp: "\u2007",
+    nvap: "\u224D\u20D2",
+    nVDash: "\u22AF",
+    nVdash: "\u22AE",
+    nvDash: "\u22AD",
+    nvdash: "\u22AC",
+    nvge: "\u2265\u20D2",
+    nvgt: ">\u20D2",
+    nvHarr: "\u2904",
+    nvinfin: "\u29DE",
+    nvlArr: "\u2902",
+    nvle: "\u2264\u20D2",
+    nvlt: "<\u20D2",
+    nvltrie: "\u22B4\u20D2",
+    nvrArr: "\u2903",
+    nvrtrie: "\u22B5\u20D2",
+    nvsim: "\u223C\u20D2",
+    nwarhk: "\u2923",
+    nwArr: "\u21D6",
+    nwarr: "\u2196",
+    nwarrow: "\u2196",
+    nwnear: "\u2927",
+    Oacute: "\xD3",
+    oacute: "\xF3",
+    oast: "\u229B",
+    ocir: "\u229A",
+    Ocirc: "\xD4",
+    ocirc: "\xF4",
+    Ocy: "\u041E",
+    ocy: "\u043E",
+    odash: "\u229D",
+    Odblac: "\u0150",
+    odblac: "\u0151",
+    odiv: "\u2A38",
+    odot: "\u2299",
+    odsold: "\u29BC",
+    OElig: "\u0152",
+    oelig: "\u0153",
+    ofcir: "\u29BF",
+    Ofr: "\uD835\uDD12",
+    ofr: "\uD835\uDD2C",
+    ogon: "\u02DB",
+    Ograve: "\xD2",
+    ograve: "\xF2",
+    ogt: "\u29C1",
+    ohbar: "\u29B5",
+    ohm: "\u03A9",
+    oint: "\u222E",
+    olarr: "\u21BA",
+    olcir: "\u29BE",
+    olcross: "\u29BB",
+    oline: "\u203E",
+    olt: "\u29C0",
+    Omacr: "\u014C",
+    omacr: "\u014D",
+    Omega: "\u03A9",
+    omega: "\u03C9",
+    Omicron: "\u039F",
+    omicron: "\u03BF",
+    omid: "\u29B6",
+    ominus: "\u2296",
+    Oopf: "\uD835\uDD46",
+    oopf: "\uD835\uDD60",
+    opar: "\u29B7",
+    OpenCurlyDoubleQuote: "\u201C",
+    OpenCurlyQuote: "\u2018",
+    operp: "\u29B9",
+    oplus: "\u2295",
+    Or: "\u2A54",
+    or: "\u2228",
+    orarr: "\u21BB",
+    ord: "\u2A5D",
+    order: "\u2134",
+    orderof: "\u2134",
+    ordf: "\xAA",
+    ordm: "\xBA",
+    origof: "\u22B6",
+    oror: "\u2A56",
+    orslope: "\u2A57",
+    orv: "\u2A5B",
+    oS: "\u24C8",
+    Oscr: "\uD835\uDCAA",
+    oscr: "\u2134",
+    Oslash: "\xD8",
+    oslash: "\xF8",
+    osol: "\u2298",
+    Otilde: "\xD5",
+    otilde: "\xF5",
+    Otimes: "\u2A37",
+    otimes: "\u2297",
+    otimesas: "\u2A36",
+    Ouml: "\xD6",
+    ouml: "\xF6",
+    ovbar: "\u233D",
+    OverBar: "\u203E",
+    OverBrace: "\u23DE",
+    OverBracket: "\u23B4",
+    OverParenthesis: "\u23DC",
+    par: "\u2225",
+    para: "\xB6",
+    parallel: "\u2225",
+    parsim: "\u2AF3",
+    parsl: "\u2AFD",
+    part: "\u2202",
+    PartialD: "\u2202",
+    Pcy: "\u041F",
+    pcy: "\u043F",
+    percnt: "%",
+    period: ".",
+    permil: "\u2030",
+    perp: "\u22A5",
+    pertenk: "\u2031",
+    Pfr: "\uD835\uDD13",
+    pfr: "\uD835\uDD2D",
+    Phi: "\u03A6",
+    phi: "\u03C6",
+    phiv: "\u03D5",
+    phmmat: "\u2133",
+    phone: "\u260E",
+    Pi: "\u03A0",
+    pi: "\u03C0",
+    pitchfork: "\u22D4",
+    piv: "\u03D6",
+    planck: "\u210F",
+    planckh: "\u210E",
+    plankv: "\u210F",
+    plus: "+",
+    plusacir: "\u2A23",
+    plusb: "\u229E",
+    pluscir: "\u2A22",
+    plusdo: "\u2214",
+    plusdu: "\u2A25",
+    pluse: "\u2A72",
+    PlusMinus: "\xB1",
+    plusmn: "\xB1",
+    plussim: "\u2A26",
+    plustwo: "\u2A27",
+    pm: "\xB1",
+    Poincareplane: "\u210C",
+    pointint: "\u2A15",
+    Popf: "\u2119",
+    popf: "\uD835\uDD61",
+    pound: "\xA3",
+    Pr: "\u2ABB",
+    pr: "\u227A",
+    prap: "\u2AB7",
+    prcue: "\u227C",
+    prE: "\u2AB3",
+    pre: "\u2AAF",
+    prec: "\u227A",
+    precapprox: "\u2AB7",
+    preccurlyeq: "\u227C",
+    Precedes: "\u227A",
+    PrecedesEqual: "\u2AAF",
+    PrecedesSlantEqual: "\u227C",
+    PrecedesTilde: "\u227E",
+    preceq: "\u2AAF",
+    precnapprox: "\u2AB9",
+    precneqq: "\u2AB5",
+    precnsim: "\u22E8",
+    precsim: "\u227E",
+    Prime: "\u2033",
+    prime: "\u2032",
+    primes: "\u2119",
+    prnap: "\u2AB9",
+    prnE: "\u2AB5",
+    prnsim: "\u22E8",
+    prod: "\u220F",
+    Product: "\u220F",
+    profalar: "\u232E",
+    profline: "\u2312",
+    profsurf: "\u2313",
+    prop: "\u221D",
+    Proportion: "\u2237",
+    Proportional: "\u221D",
+    propto: "\u221D",
+    prsim: "\u227E",
+    prurel: "\u22B0",
+    Pscr: "\uD835\uDCAB",
+    pscr: "\uD835\uDCC5",
+    Psi: "\u03A8",
+    psi: "\u03C8",
+    puncsp: "\u2008",
+    Qfr: "\uD835\uDD14",
+    qfr: "\uD835\uDD2E",
+    qint: "\u2A0C",
+    Qopf: "\u211A",
+    qopf: "\uD835\uDD62",
+    qprime: "\u2057",
+    Qscr: "\uD835\uDCAC",
+    qscr: "\uD835\uDCC6",
+    quaternions: "\u210D",
+    quatint: "\u2A16",
+    quest: "?",
+    questeq: "\u225F",
+    QUOT: '"',
+    quot: '"',
+    rAarr: "\u21DB",
+    race: "\u223D\u0331",
+    Racute: "\u0154",
+    racute: "\u0155",
+    radic: "\u221A",
+    raemptyv: "\u29B3",
+    Rang: "\u27EB",
+    rang: "\u27E9",
+    rangd: "\u2992",
+    range: "\u29A5",
+    rangle: "\u27E9",
+    raquo: "\xBB",
+    Rarr: "\u21A0",
+    rArr: "\u21D2",
+    rarr: "\u2192",
+    rarrap: "\u2975",
+    rarrb: "\u21E5",
+    rarrbfs: "\u2920",
+    rarrc: "\u2933",
+    rarrfs: "\u291E",
+    rarrhk: "\u21AA",
+    rarrlp: "\u21AC",
+    rarrpl: "\u2945",
+    rarrsim: "\u2974",
+    Rarrtl: "\u2916",
+    rarrtl: "\u21A3",
+    rarrw: "\u219D",
+    rAtail: "\u291C",
+    ratail: "\u291A",
+    ratio: "\u2236",
+    rationals: "\u211A",
+    RBarr: "\u2910",
+    rBarr: "\u290F",
+    rbarr: "\u290D",
+    rbbrk: "\u2773",
+    rbrace: "}",
+    rbrack: "]",
+    rbrke: "\u298C",
+    rbrksld: "\u298E",
+    rbrkslu: "\u2990",
+    Rcaron: "\u0158",
+    rcaron: "\u0159",
+    Rcedil: "\u0156",
+    rcedil: "\u0157",
+    rceil: "\u2309",
+    rcub: "}",
+    Rcy: "\u0420",
+    rcy: "\u0440",
+    rdca: "\u2937",
+    rdldhar: "\u2969",
+    rdquo: "\u201D",
+    rdquor: "\u201D",
+    rdsh: "\u21B3",
+    Re: "\u211C",
+    real: "\u211C",
+    realine: "\u211B",
+    realpart: "\u211C",
+    reals: "\u211D",
+    rect: "\u25AD",
+    REG: "\xAE",
+    reg: "\xAE",
+    ReverseElement: "\u220B",
+    ReverseEquilibrium: "\u21CB",
+    ReverseUpEquilibrium: "\u296F",
+    rfisht: "\u297D",
+    rfloor: "\u230B",
+    Rfr: "\u211C",
+    rfr: "\uD835\uDD2F",
+    rHar: "\u2964",
+    rhard: "\u21C1",
+    rharu: "\u21C0",
+    rharul: "\u296C",
+    Rho: "\u03A1",
+    rho: "\u03C1",
+    rhov: "\u03F1",
+    RightAngleBracket: "\u27E9",
+    RightArrow: "\u2192",
+    Rightarrow: "\u21D2",
+    rightarrow: "\u2192",
+    RightArrowBar: "\u21E5",
+    RightArrowLeftArrow: "\u21C4",
+    rightarrowtail: "\u21A3",
+    RightCeiling: "\u2309",
+    RightDoubleBracket: "\u27E7",
+    RightDownTeeVector: "\u295D",
+    RightDownVector: "\u21C2",
+    RightDownVectorBar: "\u2955",
+    RightFloor: "\u230B",
+    rightharpoondown: "\u21C1",
+    rightharpoonup: "\u21C0",
+    rightleftarrows: "\u21C4",
+    rightleftharpoons: "\u21CC",
+    rightrightarrows: "\u21C9",
+    rightsquigarrow: "\u219D",
+    RightTee: "\u22A2",
+    RightTeeArrow: "\u21A6",
+    RightTeeVector: "\u295B",
+    rightthreetimes: "\u22CC",
+    RightTriangle: "\u22B3",
+    RightTriangleBar: "\u29D0",
+    RightTriangleEqual: "\u22B5",
+    RightUpDownVector: "\u294F",
+    RightUpTeeVector: "\u295C",
+    RightUpVector: "\u21BE",
+    RightUpVectorBar: "\u2954",
+    RightVector: "\u21C0",
+    RightVectorBar: "\u2953",
+    ring: "\u02DA",
+    risingdotseq: "\u2253",
+    rlarr: "\u21C4",
+    rlhar: "\u21CC",
+    rlm: "\u200F",
+    rmoust: "\u23B1",
+    rmoustache: "\u23B1",
+    rnmid: "\u2AEE",
+    roang: "\u27ED",
+    roarr: "\u21FE",
+    robrk: "\u27E7",
+    ropar: "\u2986",
+    Ropf: "\u211D",
+    ropf: "\uD835\uDD63",
+    roplus: "\u2A2E",
+    rotimes: "\u2A35",
+    RoundImplies: "\u2970",
+    rpar: ")",
+    rpargt: "\u2994",
+    rppolint: "\u2A12",
+    rrarr: "\u21C9",
+    Rrightarrow: "\u21DB",
+    rsaquo: "\u203A",
+    Rscr: "\u211B",
+    rscr: "\uD835\uDCC7",
+    Rsh: "\u21B1",
+    rsh: "\u21B1",
+    rsqb: "]",
+    rsquo: "\u2019",
+    rsquor: "\u2019",
+    rthree: "\u22CC",
+    rtimes: "\u22CA",
+    rtri: "\u25B9",
+    rtrie: "\u22B5",
+    rtrif: "\u25B8",
+    rtriltri: "\u29CE",
+    RuleDelayed: "\u29F4",
+    ruluhar: "\u2968",
+    rx: "\u211E",
+    Sacute: "\u015A",
+    sacute: "\u015B",
+    sbquo: "\u201A",
+    Sc: "\u2ABC",
+    sc: "\u227B",
+    scap: "\u2AB8",
+    Scaron: "\u0160",
+    scaron: "\u0161",
+    sccue: "\u227D",
+    scE: "\u2AB4",
+    sce: "\u2AB0",
+    Scedil: "\u015E",
+    scedil: "\u015F",
+    Scirc: "\u015C",
+    scirc: "\u015D",
+    scnap: "\u2ABA",
+    scnE: "\u2AB6",
+    scnsim: "\u22E9",
+    scpolint: "\u2A13",
+    scsim: "\u227F",
+    Scy: "\u0421",
+    scy: "\u0441",
+    sdot: "\u22C5",
+    sdotb: "\u22A1",
+    sdote: "\u2A66",
+    searhk: "\u2925",
+    seArr: "\u21D8",
+    searr: "\u2198",
+    searrow: "\u2198",
+    sect: "\xA7",
+    semi: ";",
+    seswar: "\u2929",
+    setminus: "\u2216",
+    setmn: "\u2216",
+    sext: "\u2736",
+    Sfr: "\uD835\uDD16",
+    sfr: "\uD835\uDD30",
+    sfrown: "\u2322",
+    sharp: "\u266F",
+    SHCHcy: "\u0429",
+    shchcy: "\u0449",
+    SHcy: "\u0428",
+    shcy: "\u0448",
+    ShortDownArrow: "\u2193",
+    ShortLeftArrow: "\u2190",
+    shortmid: "\u2223",
+    shortparallel: "\u2225",
+    ShortRightArrow: "\u2192",
+    ShortUpArrow: "\u2191",
+    shy: "\xAD",
+    Sigma: "\u03A3",
+    sigma: "\u03C3",
+    sigmaf: "\u03C2",
+    sigmav: "\u03C2",
+    sim: "\u223C",
+    simdot: "\u2A6A",
+    sime: "\u2243",
+    simeq: "\u2243",
+    simg: "\u2A9E",
+    simgE: "\u2AA0",
+    siml: "\u2A9D",
+    simlE: "\u2A9F",
+    simne: "\u2246",
+    simplus: "\u2A24",
+    simrarr: "\u2972",
+    slarr: "\u2190",
+    SmallCircle: "\u2218",
+    smallsetminus: "\u2216",
+    smashp: "\u2A33",
+    smeparsl: "\u29E4",
+    smid: "\u2223",
+    smile: "\u2323",
+    smt: "\u2AAA",
+    smte: "\u2AAC",
+    smtes: "\u2AAC\uFE00",
+    SOFTcy: "\u042C",
+    softcy: "\u044C",
+    sol: "/",
+    solb: "\u29C4",
+    solbar: "\u233F",
+    Sopf: "\uD835\uDD4A",
+    sopf: "\uD835\uDD64",
+    spades: "\u2660",
+    spadesuit: "\u2660",
+    spar: "\u2225",
+    sqcap: "\u2293",
+    sqcaps: "\u2293\uFE00",
+    sqcup: "\u2294",
+    sqcups: "\u2294\uFE00",
+    Sqrt: "\u221A",
+    sqsub: "\u228F",
+    sqsube: "\u2291",
+    sqsubset: "\u228F",
+    sqsubseteq: "\u2291",
+    sqsup: "\u2290",
+    sqsupe: "\u2292",
+    sqsupset: "\u2290",
+    sqsupseteq: "\u2292",
+    squ: "\u25A1",
+    Square: "\u25A1",
+    square: "\u25A1",
+    SquareIntersection: "\u2293",
+    SquareSubset: "\u228F",
+    SquareSubsetEqual: "\u2291",
+    SquareSuperset: "\u2290",
+    SquareSupersetEqual: "\u2292",
+    SquareUnion: "\u2294",
+    squarf: "\u25AA",
+    squf: "\u25AA",
+    srarr: "\u2192",
+    Sscr: "\uD835\uDCAE",
+    sscr: "\uD835\uDCC8",
+    ssetmn: "\u2216",
+    ssmile: "\u2323",
+    sstarf: "\u22C6",
+    Star: "\u22C6",
+    star: "\u2606",
+    starf: "\u2605",
+    straightepsilon: "\u03F5",
+    straightphi: "\u03D5",
+    strns: "\xAF",
+    Sub: "\u22D0",
+    sub: "\u2282",
+    subdot: "\u2ABD",
+    subE: "\u2AC5",
+    sube: "\u2286",
+    subedot: "\u2AC3",
+    submult: "\u2AC1",
+    subnE: "\u2ACB",
+    subne: "\u228A",
+    subplus: "\u2ABF",
+    subrarr: "\u2979",
+    Subset: "\u22D0",
+    subset: "\u2282",
+    subseteq: "\u2286",
+    subseteqq: "\u2AC5",
+    SubsetEqual: "\u2286",
+    subsetneq: "\u228A",
+    subsetneqq: "\u2ACB",
+    subsim: "\u2AC7",
+    subsub: "\u2AD5",
+    subsup: "\u2AD3",
+    succ: "\u227B",
+    succapprox: "\u2AB8",
+    succcurlyeq: "\u227D",
+    Succeeds: "\u227B",
+    SucceedsEqual: "\u2AB0",
+    SucceedsSlantEqual: "\u227D",
+    SucceedsTilde: "\u227F",
+    succeq: "\u2AB0",
+    succnapprox: "\u2ABA",
+    succneqq: "\u2AB6",
+    succnsim: "\u22E9",
+    succsim: "\u227F",
+    SuchThat: "\u220B",
+    Sum: "\u2211",
+    sum: "\u2211",
+    sung: "\u266A",
+    Sup: "\u22D1",
+    sup: "\u2283",
+    sup1: "\xB9",
+    sup2: "\xB2",
+    sup3: "\xB3",
+    supdot: "\u2ABE",
+    supdsub: "\u2AD8",
+    supE: "\u2AC6",
+    supe: "\u2287",
+    supedot: "\u2AC4",
+    Superset: "\u2283",
+    SupersetEqual: "\u2287",
+    suphsol: "\u27C9",
+    suphsub: "\u2AD7",
+    suplarr: "\u297B",
+    supmult: "\u2AC2",
+    supnE: "\u2ACC",
+    supne: "\u228B",
+    supplus: "\u2AC0",
+    Supset: "\u22D1",
+    supset: "\u2283",
+    supseteq: "\u2287",
+    supseteqq: "\u2AC6",
+    supsetneq: "\u228B",
+    supsetneqq: "\u2ACC",
+    supsim: "\u2AC8",
+    supsub: "\u2AD4",
+    supsup: "\u2AD6",
+    swarhk: "\u2926",
+    swArr: "\u21D9",
+    swarr: "\u2199",
+    swarrow: "\u2199",
+    swnwar: "\u292A",
+    szlig: "\xDF",
+    Tab: "\t",
+    target: "\u2316",
+    Tau: "\u03A4",
+    tau: "\u03C4",
+    tbrk: "\u23B4",
+    Tcaron: "\u0164",
+    tcaron: "\u0165",
+    Tcedil: "\u0162",
+    tcedil: "\u0163",
+    Tcy: "\u0422",
+    tcy: "\u0442",
+    tdot: "\u20DB",
+    telrec: "\u2315",
+    Tfr: "\uD835\uDD17",
+    tfr: "\uD835\uDD31",
+    there4: "\u2234",
+    Therefore: "\u2234",
+    therefore: "\u2234",
+    Theta: "\u0398",
+    theta: "\u03B8",
+    thetasym: "\u03D1",
+    thetav: "\u03D1",
+    thickapprox: "\u2248",
+    thicksim: "\u223C",
+    ThickSpace: "\u205F\u200A",
+    thinsp: "\u2009",
+    ThinSpace: "\u2009",
+    thkap: "\u2248",
+    thksim: "\u223C",
+    THORN: "\xDE",
+    thorn: "\xFE",
+    Tilde: "\u223C",
+    tilde: "\u02DC",
+    TildeEqual: "\u2243",
+    TildeFullEqual: "\u2245",
+    TildeTilde: "\u2248",
+    times: "\xD7",
+    timesb: "\u22A0",
+    timesbar: "\u2A31",
+    timesd: "\u2A30",
+    tint: "\u222D",
+    toea: "\u2928",
+    top: "\u22A4",
+    topbot: "\u2336",
+    topcir: "\u2AF1",
+    Topf: "\uD835\uDD4B",
+    topf: "\uD835\uDD65",
+    topfork: "\u2ADA",
+    tosa: "\u2929",
+    tprime: "\u2034",
+    TRADE: "\u2122",
+    trade: "\u2122",
+    triangle: "\u25B5",
+    triangledown: "\u25BF",
+    triangleleft: "\u25C3",
+    trianglelefteq: "\u22B4",
+    triangleq: "\u225C",
+    triangleright: "\u25B9",
+    trianglerighteq: "\u22B5",
+    tridot: "\u25EC",
+    trie: "\u225C",
+    triminus: "\u2A3A",
+    TripleDot: "\u20DB",
+    triplus: "\u2A39",
+    trisb: "\u29CD",
+    tritime: "\u2A3B",
+    trpezium: "\u23E2",
+    Tscr: "\uD835\uDCAF",
+    tscr: "\uD835\uDCC9",
+    TScy: "\u0426",
+    tscy: "\u0446",
+    TSHcy: "\u040B",
+    tshcy: "\u045B",
+    Tstrok: "\u0166",
+    tstrok: "\u0167",
+    twixt: "\u226C",
+    twoheadleftarrow: "\u219E",
+    twoheadrightarrow: "\u21A0",
+    Uacute: "\xDA",
+    uacute: "\xFA",
+    Uarr: "\u219F",
+    uArr: "\u21D1",
+    uarr: "\u2191",
+    Uarrocir: "\u2949",
+    Ubrcy: "\u040E",
+    ubrcy: "\u045E",
+    Ubreve: "\u016C",
+    ubreve: "\u016D",
+    Ucirc: "\xDB",
+    ucirc: "\xFB",
+    Ucy: "\u0423",
+    ucy: "\u0443",
+    udarr: "\u21C5",
+    Udblac: "\u0170",
+    udblac: "\u0171",
+    udhar: "\u296E",
+    ufisht: "\u297E",
+    Ufr: "\uD835\uDD18",
+    ufr: "\uD835\uDD32",
+    Ugrave: "\xD9",
+    ugrave: "\xF9",
+    uHar: "\u2963",
+    uharl: "\u21BF",
+    uharr: "\u21BE",
+    uhblk: "\u2580",
+    ulcorn: "\u231C",
+    ulcorner: "\u231C",
+    ulcrop: "\u230F",
+    ultri: "\u25F8",
+    Umacr: "\u016A",
+    umacr: "\u016B",
+    uml: "\xA8",
+    UnderBar: "_",
+    UnderBrace: "\u23DF",
+    UnderBracket: "\u23B5",
+    UnderParenthesis: "\u23DD",
+    Union: "\u22C3",
+    UnionPlus: "\u228E",
+    Uogon: "\u0172",
+    uogon: "\u0173",
+    Uopf: "\uD835\uDD4C",
+    uopf: "\uD835\uDD66",
+    UpArrow: "\u2191",
+    Uparrow: "\u21D1",
+    uparrow: "\u2191",
+    UpArrowBar: "\u2912",
+    UpArrowDownArrow: "\u21C5",
+    UpDownArrow: "\u2195",
+    Updownarrow: "\u21D5",
+    updownarrow: "\u2195",
+    UpEquilibrium: "\u296E",
+    upharpoonleft: "\u21BF",
+    upharpoonright: "\u21BE",
+    uplus: "\u228E",
+    UpperLeftArrow: "\u2196",
+    UpperRightArrow: "\u2197",
+    Upsi: "\u03D2",
+    upsi: "\u03C5",
+    upsih: "\u03D2",
+    Upsilon: "\u03A5",
+    upsilon: "\u03C5",
+    UpTee: "\u22A5",
+    UpTeeArrow: "\u21A5",
+    upuparrows: "\u21C8",
+    urcorn: "\u231D",
+    urcorner: "\u231D",
+    urcrop: "\u230E",
+    Uring: "\u016E",
+    uring: "\u016F",
+    urtri: "\u25F9",
+    Uscr: "\uD835\uDCB0",
+    uscr: "\uD835\uDCCA",
+    utdot: "\u22F0",
+    Utilde: "\u0168",
+    utilde: "\u0169",
+    utri: "\u25B5",
+    utrif: "\u25B4",
+    uuarr: "\u21C8",
+    Uuml: "\xDC",
+    uuml: "\xFC",
+    uwangle: "\u29A7",
+    vangrt: "\u299C",
+    varepsilon: "\u03F5",
+    varkappa: "\u03F0",
+    varnothing: "\u2205",
+    varphi: "\u03D5",
+    varpi: "\u03D6",
+    varpropto: "\u221D",
+    vArr: "\u21D5",
+    varr: "\u2195",
+    varrho: "\u03F1",
+    varsigma: "\u03C2",
+    varsubsetneq: "\u228A\uFE00",
+    varsubsetneqq: "\u2ACB\uFE00",
+    varsupsetneq: "\u228B\uFE00",
+    varsupsetneqq: "\u2ACC\uFE00",
+    vartheta: "\u03D1",
+    vartriangleleft: "\u22B2",
+    vartriangleright: "\u22B3",
+    Vbar: "\u2AEB",
+    vBar: "\u2AE8",
+    vBarv: "\u2AE9",
+    Vcy: "\u0412",
+    vcy: "\u0432",
+    VDash: "\u22AB",
+    Vdash: "\u22A9",
+    vDash: "\u22A8",
+    vdash: "\u22A2",
+    Vdashl: "\u2AE6",
+    Vee: "\u22C1",
+    vee: "\u2228",
+    veebar: "\u22BB",
+    veeeq: "\u225A",
+    vellip: "\u22EE",
+    Verbar: "\u2016",
+    verbar: "|",
+    Vert: "\u2016",
+    vert: "|",
+    VerticalBar: "\u2223",
+    VerticalLine: "|",
+    VerticalSeparator: "\u2758",
+    VerticalTilde: "\u2240",
+    VeryThinSpace: "\u200A",
+    Vfr: "\uD835\uDD19",
+    vfr: "\uD835\uDD33",
+    vltri: "\u22B2",
+    vnsub: "\u2282\u20D2",
+    vnsup: "\u2283\u20D2",
+    Vopf: "\uD835\uDD4D",
+    vopf: "\uD835\uDD67",
+    vprop: "\u221D",
+    vrtri: "\u22B3",
+    Vscr: "\uD835\uDCB1",
+    vscr: "\uD835\uDCCB",
+    vsubnE: "\u2ACB\uFE00",
+    vsubne: "\u228A\uFE00",
+    vsupnE: "\u2ACC\uFE00",
+    vsupne: "\u228B\uFE00",
+    Vvdash: "\u22AA",
+    vzigzag: "\u299A",
+    Wcirc: "\u0174",
+    wcirc: "\u0175",
+    wedbar: "\u2A5F",
+    Wedge: "\u22C0",
+    wedge: "\u2227",
+    wedgeq: "\u2259",
+    weierp: "\u2118",
+    Wfr: "\uD835\uDD1A",
+    wfr: "\uD835\uDD34",
+    Wopf: "\uD835\uDD4E",
+    wopf: "\uD835\uDD68",
+    wp: "\u2118",
+    wr: "\u2240",
+    wreath: "\u2240",
+    Wscr: "\uD835\uDCB2",
+    wscr: "\uD835\uDCCC",
+    xcap: "\u22C2",
+    xcirc: "\u25EF",
+    xcup: "\u22C3",
+    xdtri: "\u25BD",
+    Xfr: "\uD835\uDD1B",
+    xfr: "\uD835\uDD35",
+    xhArr: "\u27FA",
+    xharr: "\u27F7",
+    Xi: "\u039E",
+    xi: "\u03BE",
+    xlArr: "\u27F8",
+    xlarr: "\u27F5",
+    xmap: "\u27FC",
+    xnis: "\u22FB",
+    xodot: "\u2A00",
+    Xopf: "\uD835\uDD4F",
+    xopf: "\uD835\uDD69",
+    xoplus: "\u2A01",
+    xotime: "\u2A02",
+    xrArr: "\u27F9",
+    xrarr: "\u27F6",
+    Xscr: "\uD835\uDCB3",
+    xscr: "\uD835\uDCCD",
+    xsqcup: "\u2A06",
+    xuplus: "\u2A04",
+    xutri: "\u25B3",
+    xvee: "\u22C1",
+    xwedge: "\u22C0",
+    Yacute: "\xDD",
+    yacute: "\xFD",
+    YAcy: "\u042F",
+    yacy: "\u044F",
+    Ycirc: "\u0176",
+    ycirc: "\u0177",
+    Ycy: "\u042B",
+    ycy: "\u044B",
+    yen: "\xA5",
+    Yfr: "\uD835\uDD1C",
+    yfr: "\uD835\uDD36",
+    YIcy: "\u0407",
+    yicy: "\u0457",
+    Yopf: "\uD835\uDD50",
+    yopf: "\uD835\uDD6A",
+    Yscr: "\uD835\uDCB4",
+    yscr: "\uD835\uDCCE",
+    YUcy: "\u042E",
+    yucy: "\u044E",
+    Yuml: "\u0178",
+    yuml: "\xFF",
+    Zacute: "\u0179",
+    zacute: "\u017A",
+    Zcaron: "\u017D",
+    zcaron: "\u017E",
+    Zcy: "\u0417",
+    zcy: "\u0437",
+    Zdot: "\u017B",
+    zdot: "\u017C",
+    zeetrf: "\u2128",
+    ZeroWidthSpace: "\u200B",
+    Zeta: "\u0396",
+    zeta: "\u03B6",
+    Zfr: "\u2128",
+    zfr: "\uD835\uDD37",
+    ZHcy: "\u0416",
+    zhcy: "\u0436",
+    zigrarr: "\u21DD",
+    Zopf: "\u2124",
+    zopf: "\uD835\uDD6B",
+    Zscr: "\uD835\uDCB5",
+    zscr: "\uD835\uDCCF",
+    zwj: "\u200D",
+    zwnj: "\u200C"
+  });
+  exports.entityMap = exports.HTML_ENTITIES;
+});
+
+// node_modules/@xmldom/xmldom/lib/sax.js
+var require_sax = __commonJS(function(exports) {
+  var conventions = require_conventions();
+  var g = require_grammar();
+  var errors = require_errors();
+  var isHTMLEscapableRawTextElement = conventions.isHTMLEscapableRawTextElement;
+  var isHTMLMimeType = conventions.isHTMLMimeType;
+  var isHTMLRawTextElement = conventions.isHTMLRawTextElement;
+  var hasOwn = conventions.hasOwn;
+  var NAMESPACE = conventions.NAMESPACE;
+  var ParseError = errors.ParseError;
+  var DOMException = errors.DOMException;
+  var S_TAG = 0;
+  var S_ATTR = 1;
+  var S_ATTR_SPACE = 2;
+  var S_EQ = 3;
+  var S_ATTR_NOQUOT_VALUE = 4;
+  var S_ATTR_END = 5;
+  var S_TAG_SPACE = 6;
+  var S_TAG_CLOSE = 7;
+  function XMLReader() {}
+  XMLReader.prototype = {
+    parse: function(source, defaultNSMap, entityMap) {
+      var domBuilder = this.domBuilder;
+      domBuilder.startDocument();
+      _copy(defaultNSMap, defaultNSMap = Object.create(null));
+      parse(source, defaultNSMap, entityMap, domBuilder, this.errorHandler);
+      domBuilder.endDocument();
+    }
+  };
+  var ENTITY_REG = /&#?\w+;?/g;
+  function parse(source, defaultNSMapCopy, entityMap, domBuilder, errorHandler) {
+    var isHTML = isHTMLMimeType(domBuilder.mimeType);
+    if (source.indexOf(g.UNICODE_REPLACEMENT_CHARACTER) >= 0) {
+      errorHandler.warning("Unicode replacement character detected, source encoding issues?");
+    }
+    function fixedFromCharCode(code) {
+      if (code > 65535) {
+        code -= 65536;
+        var surrogate1 = 55296 + (code >> 10), surrogate2 = 56320 + (code & 1023);
+        return String.fromCharCode(surrogate1, surrogate2);
+      } else {
+        return String.fromCharCode(code);
+      }
+    }
+    function entityReplacer(a) {
+      var complete = a[a.length - 1] === ";" ? a : a + ";";
+      if (!isHTML && complete !== a) {
+        errorHandler.error("EntityRef: expecting ;");
+        return a;
+      }
+      var match = g.Reference.exec(complete);
+      if (!match || match[0].length !== complete.length) {
+        errorHandler.error("entity not matching Reference production: " + a);
+        return a;
+      }
+      var k = complete.slice(1, -1);
+      if (hasOwn(entityMap, k)) {
+        return entityMap[k];
+      } else if (k.charAt(0) === "#") {
+        return fixedFromCharCode(parseInt(k.substring(1).replace("x", "0x")));
+      } else {
+        errorHandler.error("entity not found:" + a);
+        return a;
+      }
+    }
+    function appendText(end) {
+      if (end > start) {
+        var xt = source.substring(start, end).replace(ENTITY_REG, entityReplacer);
+        locator && position(start);
+        domBuilder.characters(xt, 0, end - start);
+        start = end;
+      }
+    }
+    var lineStart = 0;
+    var lineEnd = 0;
+    var linePattern = /\r\n?|\n|$/g;
+    var locator = domBuilder.locator;
+    function position(p, m) {
+      while (p >= lineEnd && (m = linePattern.exec(source))) {
+        lineStart = lineEnd;
+        lineEnd = m.index + m[0].length;
+        locator.lineNumber++;
+      }
+      locator.columnNumber = p - lineStart + 1;
+    }
+    var parseStack = [{ currentNSMap: defaultNSMapCopy }];
+    var unclosedTags = [];
+    var start = 0;
+    while (true) {
+      try {
+        var tagStart = source.indexOf("<", start);
+        if (tagStart < 0) {
+          if (!isHTML && unclosedTags.length > 0) {
+            return errorHandler.fatalError("unclosed xml tag(s): " + unclosedTags.join(", "));
+          }
+          if (!source.substring(start).match(/^\s*$/)) {
+            var doc = domBuilder.doc;
+            var text = doc.createTextNode(source.substring(start));
+            if (doc.documentElement) {
+              return errorHandler.error("Extra content at the end of the document");
+            }
+            doc.appendChild(text);
+            domBuilder.currentElement = text;
+          }
+          return;
+        }
+        if (tagStart > start) {
+          var fromSource = source.substring(start, tagStart);
+          if (!isHTML && unclosedTags.length === 0) {
+            fromSource = fromSource.replace(new RegExp(g.S_OPT.source, "g"), "");
+            fromSource && errorHandler.error("Unexpected content outside root element: '" + fromSource + "'");
+          }
+          appendText(tagStart);
+        }
+        switch (source.charAt(tagStart + 1)) {
+          case "/":
+            var end = source.indexOf(">", tagStart + 2);
+            var tagNameRaw = source.substring(tagStart + 2, end > 0 ? end : undefined);
+            if (!tagNameRaw) {
+              return errorHandler.fatalError("end tag name missing");
+            }
+            var endTagNameStrict = g.reg("^", g.QName_group, g.S_OPT, "$");
+            var tagNameMatch = end > 0 && endTagNameStrict.exec(tagNameRaw);
+            if (!tagNameMatch) {
+              var leadingTagNameMatch = end > 0 && g.reg("^", g.QName_group).exec(tagNameRaw);
+              if (isHTML && leadingTagNameMatch) {
+                errorHandler.warning('end tag name contains invalid trailing characters: "' + tagNameRaw + '"');
+                tagNameMatch = leadingTagNameMatch;
+              } else if (leadingTagNameMatch && new RegExp(endTagNameStrict.source, endTagNameStrict.flags + "m").test(tagNameRaw)) {
+                errorHandler.error('end tag name is followed by a line break and trailing content: "' + tagNameRaw + '"');
+                tagNameMatch = leadingTagNameMatch;
+              } else {
+                return errorHandler.fatalError('end tag name contains invalid characters: "' + tagNameRaw + '"');
+              }
+            }
+            if (!domBuilder.currentElement && !domBuilder.doc.documentElement) {
+              return;
+            }
+            var currentTagName = unclosedTags[unclosedTags.length - 1] || domBuilder.currentElement.tagName || domBuilder.doc.documentElement.tagName || "";
+            if (currentTagName !== tagNameMatch[1]) {
+              var tagNameLower = tagNameMatch[1].toLowerCase();
+              if (!isHTML || currentTagName.toLowerCase() !== tagNameLower) {
+                return errorHandler.fatalError('Opening and ending tag mismatch: "' + currentTagName + '" != "' + tagNameRaw + '"');
+              }
+            }
+            var config = parseStack.pop();
+            unclosedTags.pop();
+            var localNSMap = config.localNSMap;
+            domBuilder.endElement(config.uri, config.localName, currentTagName);
+            if (localNSMap) {
+              for (var prefix in localNSMap) {
+                if (hasOwn(localNSMap, prefix)) {
+                  domBuilder.endPrefixMapping(prefix);
+                }
+              }
+            }
+            end++;
+            break;
+          case "?":
+            locator && position(tagStart);
+            end = parseProcessingInstruction(source, tagStart, domBuilder, errorHandler);
+            break;
+          case "!":
+            locator && position(tagStart);
+            end = parseDoctypeCommentOrCData(source, tagStart, domBuilder, errorHandler, isHTML);
+            break;
+          default:
+            locator && position(tagStart);
+            var el = new ElementAttributes;
+            var currentNSMap = parseStack[parseStack.length - 1].currentNSMap;
+            var end = parseElementStartPart(source, tagStart, el, currentNSMap, entityReplacer, errorHandler, isHTML);
+            var len = el.length;
+            if (!el.closed) {
+              if (isHTML && conventions.isHTMLVoidElement(el.tagName)) {
+                el.closed = true;
+              } else {
+                unclosedTags.push(el.tagName);
+              }
+            }
+            if (locator && len) {
+              var locator2 = copyLocator(locator, {});
+              for (var i = 0;i < len; i++) {
+                var a = el[i];
+                position(a.offset);
+                a.locator = copyLocator(locator, {});
+              }
+              domBuilder.locator = locator2;
+              if (appendElement(el, domBuilder, currentNSMap)) {
+                parseStack.push(el);
+              }
+              domBuilder.locator = locator;
+            } else {
+              if (appendElement(el, domBuilder, currentNSMap)) {
+                parseStack.push(el);
+              }
+            }
+            if (isHTML && !el.closed) {
+              end = parseHtmlSpecialContent(source, end, el.tagName, entityReplacer, domBuilder);
+            } else {
+              end++;
+            }
+        }
+      } catch (e) {
+        if (e instanceof ParseError) {
+          throw e;
+        } else if (e instanceof DOMException) {
+          return errorHandler.fatalError("Error constructing the DOM: " + e.name + ": " + e.message, e);
+        }
+        errorHandler.error("element parse error: " + e);
+        end = -1;
+      }
+      if (end > start) {
+        start = end;
+      } else {
+        appendText(Math.max(tagStart, start) + 1);
+      }
+    }
+  }
+  function copyLocator(f, t) {
+    t.lineNumber = f.lineNumber;
+    t.columnNumber = f.columnNumber;
+    return t;
+  }
+  function parseElementStartPart(source, start, el, currentNSMap, entityReplacer, errorHandler, isHTML) {
+    function addAttribute(qname, value, startIndex) {
+      if (hasOwn(el.attributeNames, qname)) {
+        return errorHandler.fatalError("Attribute " + qname + " redefined");
+      }
+      if (!isHTML && value.indexOf("<") >= 0) {
+        return errorHandler.fatalError("Unescaped '<' not allowed in attributes values");
+      }
+      el.addValue(qname, value.replace(/[\t\n\r]/g, " ").replace(ENTITY_REG, entityReplacer), startIndex);
+    }
+    var attrName;
+    var value;
+    var p = ++start;
+    var s = S_TAG;
+    while (true) {
+      var c = source.charAt(p);
+      if (s === S_TAG && c === "<") {
+        throw new Error("unexpected < in tag name: " + source.slice(start, p));
+      }
+      switch (c) {
+        case "=":
+          if (s === S_ATTR) {
+            attrName = source.slice(start, p);
+            s = S_EQ;
+          } else if (s === S_ATTR_SPACE) {
+            s = S_EQ;
+          } else {
+            throw new Error("attribute equal must after attrName");
+          }
+          break;
+        case "'":
+        case '"':
+          if (s === S_EQ || s === S_ATTR) {
+            if (s === S_ATTR) {
+              errorHandler.warning('attribute value must after "="');
+              attrName = source.slice(start, p);
+            }
+            start = p + 1;
+            p = source.indexOf(c, start);
+            if (p > 0) {
+              value = source.slice(start, p);
+              addAttribute(attrName, value, start - 1);
+              s = S_ATTR_END;
+            } else {
+              throw new Error("attribute value no end '" + c + "' match");
+            }
+          } else if (s == S_ATTR_NOQUOT_VALUE) {
+            value = source.slice(start, p);
+            addAttribute(attrName, value, start);
+            errorHandler.warning('attribute "' + attrName + '" missed start quot(' + c + ")!!");
+            start = p + 1;
+            s = S_ATTR_END;
+          } else {
+            throw new Error('attribute value must after "="');
+          }
+          break;
+        case "/":
+          switch (s) {
+            case S_TAG:
+              el.setTagName(source.slice(start, p));
+            case S_ATTR_END:
+            case S_TAG_SPACE:
+            case S_TAG_CLOSE:
+              s = S_TAG_CLOSE;
+              el.closed = true;
+            case S_ATTR_NOQUOT_VALUE:
+            case S_ATTR:
+              break;
+            case S_ATTR_SPACE:
+              el.closed = true;
+              break;
+            default:
+              throw new Error("attribute invalid close char('/')");
+          }
+          break;
+        case "":
+          errorHandler.error("unexpected end of input");
+          if (s == S_TAG) {
+            el.setTagName(source.slice(start, p));
+          }
+          return p;
+        case ">":
+          switch (s) {
+            case S_TAG:
+              el.setTagName(source.slice(start, p));
+            case S_ATTR_END:
+            case S_TAG_SPACE:
+            case S_TAG_CLOSE:
+              break;
+            case S_ATTR_NOQUOT_VALUE:
+            case S_ATTR:
+              value = source.slice(start, p);
+              if (value.slice(-1) === "/") {
+                el.closed = true;
+                value = value.slice(0, -1);
+              }
+            case S_ATTR_SPACE:
+              if (s === S_ATTR_SPACE) {
+                value = attrName;
+              }
+              if (s == S_ATTR_NOQUOT_VALUE) {
+                errorHandler.warning('attribute "' + value + '" missed quot(")!');
+                addAttribute(attrName, value, start);
+              } else {
+                if (!isHTML) {
+                  errorHandler.warning('attribute "' + value + '" missed value!! "' + value + '" instead!!');
+                }
+                addAttribute(value, value, start);
+              }
+              break;
+            case S_EQ:
+              if (!isHTML) {
+                return errorHandler.fatalError(`AttValue: ' or " expected`);
+              }
+          }
+          return p;
+        case "\x80":
+          c = " ";
+        default:
+          if (c <= " ") {
+            switch (s) {
+              case S_TAG:
+                el.setTagName(source.slice(start, p));
+                s = S_TAG_SPACE;
+                break;
+              case S_ATTR:
+                attrName = source.slice(start, p);
+                s = S_ATTR_SPACE;
+                break;
+              case S_ATTR_NOQUOT_VALUE:
+                var value = source.slice(start, p);
+                errorHandler.warning('attribute "' + value + '" missed quot(")!!');
+                addAttribute(attrName, value, start);
+              case S_ATTR_END:
+                s = S_TAG_SPACE;
+                break;
+            }
+          } else {
+            switch (s) {
+              case S_ATTR_SPACE:
+                if (!isHTML) {
+                  errorHandler.warning('attribute "' + attrName + '" missed value!! "' + attrName + '" instead2!!');
+                }
+                addAttribute(attrName, attrName, start);
+                start = p;
+                s = S_ATTR;
+                break;
+              case S_ATTR_END:
+                errorHandler.warning('attribute space is required"' + attrName + '"!!');
+              case S_TAG_SPACE:
+                s = S_ATTR;
+                start = p;
+                break;
+              case S_EQ:
+                s = S_ATTR_NOQUOT_VALUE;
+                start = p;
+                break;
+              case S_TAG_CLOSE:
+                throw new Error("elements closed character '/' and '>' must be connected to");
+            }
+          }
+      }
+      p++;
+    }
+  }
+  function appendElement(el, domBuilder, currentNSMap) {
+    var tagName = el.tagName;
+    var localNSMap = null;
+    var i = el.length;
+    while (i--) {
+      var a = el[i];
+      var qName = a.qName;
+      var value = a.value;
+      var nsp = qName.indexOf(":");
+      if (nsp > 0) {
+        var prefix = a.prefix = qName.slice(0, nsp);
+        var localName = qName.slice(nsp + 1);
+        var nsPrefix = prefix === "xmlns" && localName;
+      } else {
+        localName = qName;
+        prefix = null;
+        nsPrefix = qName === "xmlns" && "";
+      }
+      a.localName = localName;
+      if (nsPrefix !== false) {
+        if (localNSMap == null) {
+          localNSMap = Object.create(null);
+          currentNSMap = Object.create(currentNSMap);
+        }
+        currentNSMap[nsPrefix] = localNSMap[nsPrefix] = value;
+        a.uri = NAMESPACE.XMLNS;
+        domBuilder.startPrefixMapping(nsPrefix, value);
+      }
+    }
+    var i = el.length;
+    while (i--) {
+      a = el[i];
+      if (a.prefix) {
+        if (a.prefix === "xml") {
+          a.uri = NAMESPACE.XML;
+        }
+        if (a.prefix !== "xmlns") {
+          a.uri = currentNSMap[a.prefix];
+        }
+      }
+    }
+    var nsp = tagName.indexOf(":");
+    if (nsp > 0) {
+      prefix = el.prefix = tagName.slice(0, nsp);
+      localName = el.localName = tagName.slice(nsp + 1);
+    } else {
+      prefix = null;
+      localName = el.localName = tagName;
+    }
+    var ns = el.uri = currentNSMap[prefix || ""];
+    domBuilder.startElement(ns, localName, tagName, el);
+    if (el.closed) {
+      domBuilder.endElement(ns, localName, tagName);
+      if (localNSMap) {
+        for (prefix in localNSMap) {
+          if (hasOwn(localNSMap, prefix)) {
+            domBuilder.endPrefixMapping(prefix);
+          }
+        }
+      }
+    } else {
+      el.currentNSMap = currentNSMap;
+      el.localNSMap = localNSMap;
+      return true;
+    }
+  }
+  function parseHtmlSpecialContent(source, elStartEnd, tagName, entityReplacer, domBuilder) {
+    var isEscapableRaw = isHTMLEscapableRawTextElement(tagName);
+    if (isEscapableRaw || isHTMLRawTextElement(tagName)) {
+      var closeTag = new RegExp("</" + tagName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ">", "ig");
+      closeTag.lastIndex = elStartEnd;
+      var match = closeTag.exec(source);
+      var elEndStart = match ? match.index : -1;
+      if (elEndStart < 0) {
+        return elStartEnd + 1;
+      }
+      var text = source.substring(elStartEnd + 1, elEndStart);
+      if (isEscapableRaw) {
+        text = text.replace(ENTITY_REG, entityReplacer);
+      }
+      domBuilder.characters(text, 0, text.length);
+      return elEndStart;
+    }
+    return elStartEnd + 1;
+  }
+  function _copy(source, target) {
+    for (var n in source) {
+      if (hasOwn(source, n)) {
+        target[n] = source[n];
+      }
+    }
+  }
+  function parseUtils(source, start) {
+    var index = start;
+    function char(n) {
+      n = n || 0;
+      return source.charAt(index + n);
+    }
+    function skip(n) {
+      n = n || 1;
+      index += n;
+    }
+    function skipBlanks() {
+      var blanks = 0;
+      while (index < source.length) {
+        var c = char();
+        if (c !== " " && c !== `
+` && c !== "\t" && c !== "\r") {
+          return blanks;
+        }
+        blanks++;
+        skip();
+      }
+      return -1;
+    }
+    function substringFromIndex() {
+      return source.substring(index);
+    }
+    function substringStartsWith(text) {
+      return source.substring(index, index + text.length) === text;
+    }
+    function substringStartsWithCaseInsensitive(text) {
+      return source.substring(index, index + text.length).toUpperCase() === text.toUpperCase();
+    }
+    function getMatch(args) {
+      var expr = g.reg("^", args);
+      var match = expr.exec(substringFromIndex());
+      if (match) {
+        skip(match[0].length);
+        return match[0];
+      }
+      return null;
+    }
+    return {
+      char,
+      getIndex: function() {
+        return index;
+      },
+      getMatch,
+      getSource: function() {
+        return source;
+      },
+      skip,
+      skipBlanks,
+      substringFromIndex,
+      substringStartsWith,
+      substringStartsWithCaseInsensitive
+    };
+  }
+  function parseDoctypeInternalSubset(p, errorHandler) {
+    function parsePI(p, errorHandler) {
+      var match = g.PI.exec(p.substringFromIndex());
+      if (!match) {
+        return errorHandler.fatalError("processing instruction is not well-formed at position " + p.getIndex());
+      }
+      if (match[1].toLowerCase() === "xml") {
+        return errorHandler.fatalError("xml declaration is only allowed at the start of the document, but found at position " + p.getIndex());
+      }
+      p.skip(match[0].length);
+      return match[0];
+    }
+    var source = p.getSource();
+    if (p.char() === "[") {
+      p.skip(1);
+      var intSubsetStart = p.getIndex();
+      while (p.getIndex() < source.length) {
+        p.skipBlanks();
+        if (p.char() === "]") {
+          var internalSubset = source.substring(intSubsetStart, p.getIndex());
+          p.skip(1);
+          return internalSubset;
+        }
+        var current = null;
+        if (p.char() === "<" && p.char(1) === "!") {
+          switch (p.char(2)) {
+            case "E":
+              if (p.char(3) === "L") {
+                current = p.getMatch(g.elementdecl);
+              } else if (p.char(3) === "N") {
+                current = p.getMatch(g.EntityDecl);
+              }
+              break;
+            case "A":
+              current = p.getMatch(g.AttlistDecl);
+              break;
+            case "N":
+              current = p.getMatch(g.NotationDecl);
+              break;
+            case "-":
+              current = p.getMatch(g.Comment);
+              break;
+          }
+        } else if (p.char() === "<" && p.char(1) === "?") {
+          current = parsePI(p, errorHandler);
+        } else if (p.char() === "%") {
+          current = p.getMatch(g.PEReference);
+        } else {
+          return errorHandler.fatalError("Error detected in Markup declaration");
+        }
+        if (!current) {
+          return errorHandler.fatalError("Error in internal subset at position " + p.getIndex());
+        }
+      }
+      return errorHandler.fatalError("doctype internal subset is not well-formed, missing ]");
+    }
+  }
+  function parseDoctypeCommentOrCData(source, start, domBuilder, errorHandler, isHTML) {
+    var p = parseUtils(source, start);
+    switch (isHTML ? p.char(2).toUpperCase() : p.char(2)) {
+      case "-":
+        var comment = p.getMatch(g.Comment);
+        if (comment) {
+          domBuilder.comment(comment, g.COMMENT_START.length, comment.length - g.COMMENT_START.length - g.COMMENT_END.length);
+          return p.getIndex();
+        } else {
+          return errorHandler.fatalError("comment is not well-formed at position " + p.getIndex());
+        }
+      case "[":
+        var cdata = p.getMatch(g.CDSect);
+        if (cdata) {
+          if (!isHTML && !domBuilder.currentElement) {
+            return errorHandler.fatalError("CDATA outside of element");
+          }
+          domBuilder.startCDATA();
+          domBuilder.characters(cdata, g.CDATA_START.length, cdata.length - g.CDATA_START.length - g.CDATA_END.length);
+          domBuilder.endCDATA();
+          return p.getIndex();
+        } else {
+          return errorHandler.fatalError("Invalid CDATA starting at position " + start);
+        }
+      case "D": {
+        if (domBuilder.doc && domBuilder.doc.documentElement) {
+          return errorHandler.fatalError("Doctype not allowed inside or after documentElement at position " + p.getIndex());
+        }
+        if (isHTML ? !p.substringStartsWithCaseInsensitive(g.DOCTYPE_DECL_START) : !p.substringStartsWith(g.DOCTYPE_DECL_START)) {
+          return errorHandler.fatalError("Expected " + g.DOCTYPE_DECL_START + " at position " + p.getIndex());
+        }
+        p.skip(g.DOCTYPE_DECL_START.length);
+        if (p.skipBlanks() < 1) {
+          return errorHandler.fatalError("Expected whitespace after " + g.DOCTYPE_DECL_START + " at position " + p.getIndex());
+        }
+        var doctype = {
+          name: undefined,
+          publicId: undefined,
+          systemId: undefined,
+          internalSubset: undefined
+        };
+        doctype.name = p.getMatch(g.Name);
+        if (!doctype.name)
+          return errorHandler.fatalError("doctype name missing or contains unexpected characters at position " + p.getIndex());
+        if (isHTML && doctype.name.toLowerCase() !== "html") {
+          errorHandler.warning("Unexpected DOCTYPE in HTML document at position " + p.getIndex());
+        }
+        p.skipBlanks();
+        if (p.substringStartsWith(g.PUBLIC) || p.substringStartsWith(g.SYSTEM)) {
+          var match = g.ExternalID_match.exec(p.substringFromIndex());
+          if (!match) {
+            return errorHandler.fatalError("doctype external id is not well-formed at position " + p.getIndex());
+          }
+          if (match.groups.SystemLiteralOnly !== undefined) {
+            doctype.systemId = match.groups.SystemLiteralOnly;
+          } else {
+            doctype.systemId = match.groups.SystemLiteral;
+            doctype.publicId = match.groups.PubidLiteral;
+          }
+          p.skip(match[0].length);
+        } else if (isHTML && p.substringStartsWithCaseInsensitive(g.SYSTEM)) {
+          p.skip(g.SYSTEM.length);
+          if (p.skipBlanks() < 1) {
+            return errorHandler.fatalError("Expected whitespace after " + g.SYSTEM + " at position " + p.getIndex());
+          }
+          doctype.systemId = p.getMatch(g.ABOUT_LEGACY_COMPAT_SystemLiteral);
+          if (!doctype.systemId) {
+            return errorHandler.fatalError("Expected " + g.ABOUT_LEGACY_COMPAT + " in single or double quotes after " + g.SYSTEM + " at position " + p.getIndex());
+          }
+        }
+        if (isHTML && doctype.systemId && !g.ABOUT_LEGACY_COMPAT_SystemLiteral.test(doctype.systemId)) {
+          errorHandler.warning("Unexpected doctype.systemId in HTML document at position " + p.getIndex());
+        }
+        if (!isHTML) {
+          p.skipBlanks();
+          doctype.internalSubset = parseDoctypeInternalSubset(p, errorHandler);
+        }
+        p.skipBlanks();
+        if (p.char() !== ">") {
+          return errorHandler.fatalError("doctype not terminated with > at position " + p.getIndex());
+        }
+        p.skip(1);
+        domBuilder.startDTD(doctype.name, doctype.publicId, doctype.systemId, doctype.internalSubset);
+        domBuilder.endDTD();
+        return p.getIndex();
+      }
+      default:
+        return errorHandler.fatalError('Not well-formed XML starting with "<!" at position ' + start);
+    }
+  }
+  function parseProcessingInstruction(source, start, domBuilder, errorHandler) {
+    var match = source.substring(start).match(g.PI);
+    if (!match) {
+      return errorHandler.fatalError("Invalid processing instruction starting at position " + start);
+    }
+    if (match[1].toLowerCase() === "xml") {
+      if (start > 0) {
+        return errorHandler.fatalError("processing instruction at position " + start + " is an xml declaration which is only at the start of the document");
+      }
+      if (!g.XMLDecl.test(source.substring(start))) {
+        return errorHandler.fatalError("xml declaration is not well-formed");
+      }
+    }
+    domBuilder.processingInstruction(match[1], match[2]);
+    return start + match[0].length;
+  }
+  function ElementAttributes() {
+    this.attributeNames = Object.create(null);
+  }
+  ElementAttributes.prototype = {
+    setTagName: function(tagName) {
+      if (!g.QName_exact.test(tagName)) {
+        throw new Error("invalid tagName:" + tagName);
+      }
+      this.tagName = tagName;
+    },
+    addValue: function(qName, value, offset) {
+      if (!g.QName_exact.test(qName)) {
+        throw new Error("invalid attribute:" + qName);
+      }
+      this.attributeNames[qName] = this.length;
+      this[this.length++] = { qName, value, offset };
+    },
+    length: 0,
+    getLocalName: function(i) {
+      return this[i].localName;
+    },
+    getLocator: function(i) {
+      return this[i].locator;
+    },
+    getQName: function(i) {
+      return this[i].qName;
+    },
+    getURI: function(i) {
+      return this[i].uri;
+    },
+    getValue: function(i) {
+      return this[i].value;
+    }
+  };
+  exports.XMLReader = XMLReader;
+  exports.parseUtils = parseUtils;
+  exports.parseDoctypeCommentOrCData = parseDoctypeCommentOrCData;
+});
+
+// node_modules/@xmldom/xmldom/lib/dom-parser.js
+var require_dom_parser = __commonJS(function(exports) {
+  var conventions = require_conventions();
+  var dom = require_dom();
+  var errors = require_errors();
+  var entities = require_entities();
+  var sax = require_sax();
+  var DOMImplementation = dom.DOMImplementation;
+  var hasDefaultHTMLNamespace = conventions.hasDefaultHTMLNamespace;
+  var isHTMLMimeType = conventions.isHTMLMimeType;
+  var isValidMimeType = conventions.isValidMimeType;
+  var MIME_TYPE = conventions.MIME_TYPE;
+  var NAMESPACE = conventions.NAMESPACE;
+  var ParseError = errors.ParseError;
+  var XMLReader = sax.XMLReader;
+  function normalizeLineEndings(input) {
+    return input.replace(/\r[\n\u0085]/g, `
+`).replace(/[\r\u0085\u2028\u2029]/g, `
+`);
+  }
+  function DOMParser(options) {
+    options = options || {};
+    if (options.locator === undefined) {
+      options.locator = true;
+    }
+    this.assign = options.assign || conventions.assign;
+    this.domHandler = options.domHandler || DOMHandler;
+    this.onError = options.onError || options.errorHandler;
+    if (options.errorHandler && typeof options.errorHandler !== "function") {
+      throw new TypeError("errorHandler object is no longer supported, switch to onError!");
+    } else if (options.errorHandler) {
+      options.errorHandler("warning", "The `errorHandler` option has been deprecated, use `onError` instead!", this);
+    }
+    this.normalizeLineEndings = options.normalizeLineEndings || normalizeLineEndings;
+    this.locator = !!options.locator;
+    this.xmlns = this.assign(Object.create(null), options.xmlns);
+  }
+  DOMParser.prototype.parseFromString = function(source, mimeType) {
+    if (!isValidMimeType(mimeType)) {
+      throw new TypeError('DOMParser.parseFromString: the provided mimeType "' + mimeType + '" is not valid.');
+    }
+    var defaultNSMap = this.assign(Object.create(null), this.xmlns);
+    var entityMap = entities.XML_ENTITIES;
+    var defaultNamespace = defaultNSMap[""] || null;
+    if (hasDefaultHTMLNamespace(mimeType)) {
+      entityMap = entities.HTML_ENTITIES;
+      defaultNamespace = NAMESPACE.HTML;
+    } else if (mimeType === MIME_TYPE.XML_SVG_IMAGE) {
+      defaultNamespace = NAMESPACE.SVG;
+    }
+    defaultNSMap[""] = defaultNamespace;
+    defaultNSMap.xml = defaultNSMap.xml || NAMESPACE.XML;
+    var domBuilder = new this.domHandler({
+      mimeType,
+      defaultNamespace,
+      onError: this.onError
+    });
+    var locator = this.locator ? {} : undefined;
+    if (this.locator) {
+      domBuilder.setDocumentLocator(locator);
+    }
+    var sax = new XMLReader;
+    sax.errorHandler = domBuilder;
+    sax.domBuilder = domBuilder;
+    var isXml = !conventions.isHTMLMimeType(mimeType);
+    if (isXml && typeof source !== "string") {
+      sax.errorHandler.fatalError("source is not a string");
+    }
+    sax.parse(this.normalizeLineEndings(String(source)), defaultNSMap, entityMap);
+    if (!domBuilder.doc.documentElement) {
+      sax.errorHandler.fatalError("missing root element");
+    }
+    return domBuilder.doc;
+  };
+  function DOMHandler(options) {
+    var opt = options || {};
+    this.mimeType = opt.mimeType || MIME_TYPE.XML_APPLICATION;
+    this.defaultNamespace = opt.defaultNamespace || null;
+    this.cdata = false;
+    this.currentElement = undefined;
+    this.doc = undefined;
+    this.locator = undefined;
+    this.onError = opt.onError;
+  }
+  function position(locator, node) {
+    node.lineNumber = locator.lineNumber;
+    node.columnNumber = locator.columnNumber;
+  }
+  DOMHandler.prototype = {
+    startDocument: function() {
+      var impl = new DOMImplementation;
+      this.doc = isHTMLMimeType(this.mimeType) ? impl.createHTMLDocument(false) : impl.createDocument(this.defaultNamespace, "");
+    },
+    startElement: function(namespaceURI, localName, qName, attrs) {
+      var doc = this.doc;
+      var el = doc.createElementNS(namespaceURI, qName || localName);
+      var len = attrs.length;
+      appendElement(this, el);
+      this.currentElement = el;
+      this.locator && position(this.locator, el);
+      for (var i = 0;i < len; i++) {
+        var namespaceURI = attrs.getURI(i);
+        var value = attrs.getValue(i);
+        var qName = attrs.getQName(i);
+        var attr = doc.createAttributeNS(namespaceURI, qName);
+        this.locator && position(attrs.getLocator(i), attr);
+        attr.value = attr.nodeValue = value;
+        el.setAttributeNode(attr);
+      }
+    },
+    endElement: function(namespaceURI, localName, qName) {
+      this.currentElement = this.currentElement.parentNode;
+    },
+    startPrefixMapping: function(prefix, uri) {},
+    endPrefixMapping: function(prefix) {},
+    processingInstruction: function(target, data) {
+      var ins = this.doc.createProcessingInstruction(target, data);
+      this.locator && position(this.locator, ins);
+      appendElement(this, ins);
+    },
+    ignorableWhitespace: function(ch, start, length) {},
+    characters: function(chars, start, length) {
+      chars = _toString.apply(this, arguments);
+      if (chars) {
+        if (this.cdata) {
+          var charNode = this.doc.createCDATASection(chars);
+        } else {
+          var charNode = this.doc.createTextNode(chars);
+        }
+        if (this.currentElement) {
+          this.currentElement.appendChild(charNode);
+        } else if (/^\s*$/.test(chars)) {
+          this.doc.appendChild(charNode);
+        }
+        this.locator && position(this.locator, charNode);
+      }
+    },
+    skippedEntity: function(name) {},
+    endDocument: function() {
+      this.doc.normalize();
+    },
+    setDocumentLocator: function(locator) {
+      if (locator) {
+        locator.lineNumber = 0;
+      }
+      this.locator = locator;
+    },
+    comment: function(chars, start, length) {
+      chars = _toString.apply(this, arguments);
+      var comm = this.doc.createComment(chars);
+      this.locator && position(this.locator, comm);
+      appendElement(this, comm);
+    },
+    startCDATA: function() {
+      this.cdata = true;
+    },
+    endCDATA: function() {
+      this.cdata = false;
+    },
+    startDTD: function(name, publicId, systemId, internalSubset) {
+      var impl = this.doc.implementation;
+      if (impl && impl.createDocumentType) {
+        var dt = impl.createDocumentType(name, publicId, systemId, internalSubset);
+        this.locator && position(this.locator, dt);
+        appendElement(this, dt);
+        this.doc.doctype = dt;
+      }
+    },
+    reportError: function(level, message) {
+      if (typeof this.onError === "function") {
+        try {
+          this.onError(level, message, this);
+        } catch (e) {
+          throw new ParseError("Reporting " + level + ' "' + message + '" caused ' + e, this.locator);
+        }
+      } else {
+        console.error("[xmldom " + level + "]\t" + message, _locator(this.locator));
+      }
+    },
+    warning: function(message) {
+      this.reportError("warning", message);
+    },
+    error: function(message) {
+      this.reportError("error", message);
+    },
+    fatalError: function(message, cause) {
+      this.reportError("fatalError", message);
+      throw new ParseError(message, this.locator, cause);
+    }
+  };
+  function _locator(l) {
+    if (l) {
+      return `
+@#[line:` + l.lineNumber + ",col:" + l.columnNumber + "]";
+    }
+  }
+  function _toString(chars, start, length) {
+    if (typeof chars == "string") {
+      return chars.substr(start, length);
+    } else {
+      if (chars.length >= start + length || start) {
+        return new java.lang.String(chars, start, length) + "";
+      }
+      return chars;
+    }
+  }
+  "endDTD,startEntity,endEntity,attributeDecl,elementDecl,externalEntityDecl,internalEntityDecl,resolveEntity,getExternalSubset,notationDecl,unparsedEntityDecl".replace(/\w+/g, function(key) {
+    DOMHandler.prototype[key] = function() {
+      return null;
+    };
+  });
+  function appendElement(handler, node) {
+    if (!handler.currentElement) {
+      handler.doc.appendChild(node);
+    } else {
+      handler.currentElement.appendChild(node);
+    }
+  }
+  function onErrorStopParsing(level) {
+    if (level === "error")
+      throw "onErrorStopParsing";
+  }
+  function onWarningStopParsing() {
+    throw "onWarningStopParsing";
+  }
+  exports.__DOMHandler = DOMHandler;
+  exports.DOMParser = DOMParser;
+  exports.normalizeLineEndings = normalizeLineEndings;
+  exports.onErrorStopParsing = onErrorStopParsing;
+  exports.onWarningStopParsing = onWarningStopParsing;
+});
+
 // src/cli.ts
-import { existsSync as existsSync10, readFileSync as readFileSync8, realpathSync as realpathSync4 } from "fs";
-import { basename as basename8, dirname as dirname4, join as join10 } from "path";
+import { existsSync as existsSync10, readFileSync as readFileSync14, realpathSync as realpathSync7 } from "fs";
+import { basename as basename8, dirname as dirname5, join as join13 } from "path";
 import { isMainThread } from "worker_threads";
 
 // src/deck/build.ts
@@ -13172,9 +18561,208 @@ import { homedir as homedir2, tmpdir as tmpdir3 } from "os";
 import { basename as basename3, join as join4, resolve } from "path";
 
 // src/pptx/python.ts
+class ValueError extends Error {
+  name = "ValueError";
+}
+
+class OverflowError extends Error {
+  name = "OverflowError";
+}
+
+class ZeroDivisionError extends Error {
+  name = "ZeroDivisionError";
+}
+
+class KeyError extends Error {
+  name = "KeyError";
+}
+
+class OSError extends Error {
+  name = "OSError";
+}
+var ERRNO = {
+  ENOENT: ["FileNotFoundError", "No such file or directory"],
+  EACCES: ["PermissionError", "Permission denied"],
+  EPERM: ["PermissionError", "Operation not permitted"],
+  EISDIR: ["IsADirectoryError", "Is a directory"],
+  ENOTDIR: ["NotADirectoryError", "Not a directory"],
+  ENAMETOOLONG: ["OSError", "File name too long"]
+};
+function strerror(error) {
+  return error.code !== undefined && Object.hasOwn(ERRNO, error.code) ? ERRNO[error.code][1] : undefined;
+}
+function osError(error, path) {
+  const { code, errno } = error ?? {};
+  if (code === undefined || errno === undefined || !Object.hasOwn(ERRNO, code))
+    return error;
+  const [name, text] = ERRNO[code];
+  const translated = new OSError(`[Errno ${Math.abs(errno)}] ${text}: ${repr(path)}`);
+  translated.name = name;
+  return translated;
+}
+
+class UnicodeEncodeError extends ValueError {
+  name = "UnicodeEncodeError";
+}
+
+class UnicodeDecodeError extends ValueError {
+  name = "UnicodeDecodeError";
+}
+function continuation(byte) {
+  return byte !== undefined && byte >= 128 && byte <= 191;
+}
+function utf8Step(bytes, at) {
+  const lead = bytes[at];
+  if (lead < 128)
+    return { size: 1, error: null };
+  if (lead < 194 || lead > 244)
+    return { size: 1, error: "invalid start byte" };
+  const left = bytes.length - at;
+  const size = lead < 224 ? 2 : lead < 240 ? 3 : 4;
+  const low = lead === 224 ? 160 : lead === 240 ? 144 : 128;
+  const high = lead === 237 ? 159 : lead === 244 ? 143 : 191;
+  for (let offset = 1;offset < size; offset += 1) {
+    if (offset >= left)
+      return { size: left, error: "unexpected end of data" };
+    const byte = bytes[at + offset];
+    const valid = offset === 1 ? byte >= low && byte <= high : continuation(byte);
+    if (!valid)
+      return { size: offset, error: "invalid continuation byte" };
+  }
+  return { size, error: null };
+}
+function decodeUtf8(bytes) {
+  for (let at = 0;at < bytes.length; ) {
+    const { size, error } = utf8Step(bytes, at);
+    if (error !== null) {
+      const where = size === 1 ? `byte 0x${bytes[at].toString(16).padStart(2, "0")} in position ${at}` : `bytes in position ${at}-${at + size - 1}`;
+      throw new UnicodeDecodeError(`'utf-8' codec can't decode ${where}: ${error}`);
+    }
+    at += size;
+  }
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+}
+
+class IndexError extends Error {
+  name = "IndexError";
+}
+function len(value) {
+  if (typeof value === "string")
+    return [...value].length;
+  if (Array.isArray(value))
+    return value.length;
+  if (typeof value === "object" && value !== null)
+    return Object.keys(value).length;
+  throw new TypeError(`object of type '${typeName(value)}' has no len()`);
+}
+function item(value, index) {
+  if (typeof value === "string")
+    return [...value][index];
+  if (Array.isArray(value))
+    return value[index];
+  throw new KeyError(String(index));
+}
+function at2(items, index) {
+  const found = items[index < 0 ? items.length + index : index];
+  if (index < -items.length || found === undefined)
+    throw new IndexError("list index out of range");
+  return found;
+}
 var SPACE2 = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 var EDGE_SPACE = new RegExp(`^[${SPACE2}]+|[${SPACE2}]+$`, "g");
 var IS_SPACE = new RegExp(`^[${SPACE2}]$`);
+var NOT_PRINTABLE = /^[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]$/u;
+var DIGIT2 = /^\p{Nd}$/u;
+var DECIMAL = /^[+-]?(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$/;
+var SPECIAL = /^([+-]?)(inf|infinity|nan)$/i;
+function strip2(text) {
+  return text.replace(EDGE_SPACE, "");
+}
+function truthy2(value) {
+  if (value === null || value === undefined)
+    return false;
+  if (typeof value === "object")
+    return Array.isArray(value) ? value.length > 0 : Object.keys(value).length > 0;
+  return Boolean(value);
+}
+function digitValue(char) {
+  let start = char.codePointAt(0);
+  while (DIGIT2.test(String.fromCodePoint(start - 1)))
+    start -= 1;
+  return (char.codePointAt(0) - start) % 10;
+}
+function typeName(value) {
+  if (value === null)
+    return "NoneType";
+  if (typeof value === "boolean")
+    return "bool";
+  if (typeof value === "number")
+    return Number.isInteger(value) ? "int" : "float";
+  if (typeof value === "string")
+    return "str";
+  return Array.isArray(value) ? "list" : "dict";
+}
+function asciiNumber(value) {
+  return [...value].map((char) => char.codePointAt(0) < 128 ? char : DIGIT2.test(char) ? String(digitValue(char)) : IS_SPACE.test(char) ? " " : char).join("").replace(/^[ \t-\r]+|[ \t-\r]+$/g, "");
+}
+function toFloat(value) {
+  if (typeof value === "number")
+    return value;
+  if (typeof value === "boolean")
+    return value ? 1 : 0;
+  if (typeof value !== "string")
+    throw new TypeError(`float() argument must be a string or a real number, not '${typeName(value)}'`);
+  const ascii = asciiNumber(value);
+  const special = SPECIAL.exec(ascii);
+  if (special)
+    return special[2].toLowerCase() === "nan" ? NaN : special[1] === "-" ? -Infinity : Infinity;
+  if (!DECIMAL.test(ascii))
+    throw new ValueError(`could not convert string to float: ${repr(value)}`);
+  return Number(ascii.replaceAll("_", ""));
+}
+function toInt(value) {
+  if (typeof value === "number") {
+    if (Number.isNaN(value))
+      throw new ValueError("cannot convert float NaN to integer");
+    if (!Number.isFinite(value))
+      throw new OverflowError("cannot convert float infinity to integer");
+    return BigInt(Math.trunc(value));
+  }
+  if (typeof value === "boolean")
+    return value ? 1n : 0n;
+  if (typeof value !== "string")
+    throw new TypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(value)}'`);
+  const ascii = asciiNumber(value);
+  if (!/^[+-]?\d(?:_?\d)*$/.test(ascii))
+    throw new ValueError(`invalid literal for int() with base 10: ${repr(value)}`);
+  return BigInt(ascii.replaceAll("_", ""));
+}
+function scaled(value, factor) {
+  if (typeof value === "number")
+    return roundInt(value * factor);
+  if (typeof value === "boolean")
+    return value ? factor : 0;
+  if (typeof value === "string" || Array.isArray(value))
+    throw new TypeError(`type ${typeName(value)} doesn't define __round__ method`);
+  throw new TypeError(`unsupported operand type(s) for *: '${typeName(value)}' and 'int'`);
+}
+function lookup(table, key) {
+  if (typeof key === "object" && key !== null)
+    throw new TypeError(`unhashable type: '${typeName(key)}'`);
+  return typeof key === "string" && Object.hasOwn(table, key) ? table[key] : undefined;
+}
+function iterate(value) {
+  if (Array.isArray(value))
+    return [...value];
+  if (typeof value === "string")
+    return [...value];
+  if (typeof value === "object" && value !== null)
+    return Object.keys(value);
+  throw new TypeError(`'${typeName(value)}' object is not iterable`);
+}
+function splitWhitespace(text) {
+  return text.split(new RegExp(`[${SPACE2}]+`)).filter((part) => part);
+}
 function round(value, digits) {
   if (!Number.isFinite(value) || Math.abs(value) >= 1000000000000000000000)
     return value;
@@ -13187,6 +18775,135 @@ function round(value, digits) {
   const text = scaled.toString().padStart(digits + 1, "0");
   const magnitude = Number(`${text.slice(0, text.length - digits)}.${text.slice(text.length - digits)}`);
   return value < 0 || Object.is(value, -0) ? -magnitude : magnitude;
+}
+function roundInt(value) {
+  if (Number.isNaN(value))
+    throw new ValueError("cannot convert float NaN to integer");
+  if (!Number.isFinite(value))
+    throw new OverflowError("cannot convert float infinity to integer");
+  return round(value, 0) + 0;
+}
+function mod(value, divisor) {
+  const rest = value % divisor;
+  if (rest === 0)
+    return divisor < 0 ? -0 : 0;
+  return rest < 0 !== divisor < 0 ? rest + divisor : rest;
+}
+function exactDigits(value) {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, Math.abs(value));
+  const bits = view.getBigUint64(0);
+  const biased = Number(bits >> 52n);
+  const fraction = bits & 0xfffffffffffffn;
+  const mantissa = biased ? fraction | 0x10000000000000n : fraction;
+  const power = Math.max(biased, 1) - 1075;
+  return power >= 0 ? [(mantissa << BigInt(power)).toString(), 0] : [(mantissa * 5n ** BigInt(-power)).toString(), power];
+}
+function formatGeneral(value, precision) {
+  if (!Number.isFinite(value))
+    return Number.isNaN(value) ? "nan" : value > 0 ? "inf" : "-inf";
+  const sign = value < 0 || Object.is(value, -0) ? "-" : "";
+  if (value === 0)
+    return `${sign}0`;
+  let [digits, exponent] = exactDigits(value);
+  if (digits.length > precision) {
+    const rest = digits.slice(precision);
+    let head = BigInt(digits.slice(0, precision));
+    if (rest[0] > "5" || rest[0] === "5" && (/[1-9]/.test(rest.slice(1)) || head % 2n === 1n))
+      head += 1n;
+    exponent += digits.length - precision;
+    digits = head.toString();
+  }
+  const trimmed = digits.replace(/0+$/, "");
+  exponent += digits.length - trimmed.length;
+  const leading = trimmed.length - 1 + exponent;
+  if (leading < -4 || leading >= precision) {
+    const mantissa = trimmed.length > 1 ? `${trimmed[0]}.${trimmed.slice(1)}` : trimmed;
+    return `${sign}${mantissa}e${leading < 0 ? "-" : "+"}${String(Math.abs(leading)).padStart(2, "0")}`;
+  }
+  if (exponent >= 0)
+    return sign + trimmed + "0".repeat(exponent);
+  const whole = trimmed.length + exponent;
+  return sign + (whole > 0 ? `${trimmed.slice(0, whole)}.${trimmed.slice(whole)}` : `0.${"0".repeat(-whole)}${trimmed}`);
+}
+function formatG(value) {
+  return formatGeneral(value, 6);
+}
+function floatRepr2(value) {
+  if (Number.isNaN(value))
+    return "nan";
+  if (!Number.isFinite(value))
+    return value > 0 ? "inf" : "-inf";
+  if (value === 0 || Math.abs(value) >= 0.0001)
+    return String(value);
+  const [mantissa, exponent] = value.toExponential().split("e");
+  const sign = exponent.startsWith("-") ? "-" : "+";
+  return `${mantissa}e${sign}${exponent.replace(/^[+-]/, "").padStart(2, "0")}`;
+}
+function floatStr(value) {
+  if (Number.isNaN(value))
+    return "nan";
+  if (!Number.isFinite(value))
+    return value > 0 ? "inf" : "-inf";
+  const magnitude = Math.abs(value);
+  if (magnitude !== 0 && (magnitude < 0.0001 || magnitude >= 10000000000000000)) {
+    const [mantissa, exponent] = value.toExponential().split("e");
+    return `${mantissa}e${exponent.startsWith("-") ? "-" : "+"}${exponent.replace(/^[+-]/, "").padStart(2, "0")}`;
+  }
+  const text = Object.is(value, -0) ? "-0" : String(value);
+  return Number.isInteger(value) ? `${text}.0` : text;
+}
+function fixed2(value, digits) {
+  if (Number.isNaN(value))
+    return "nan";
+  if (!Number.isFinite(value))
+    return value > 0 ? "inf" : "-inf";
+  const rounded = round(value, digits);
+  if (rounded === 0 && (value < 0 || Object.is(value, -0)))
+    return `-${0 .toFixed(digits)}`;
+  if (Math.abs(rounded) < 1000000000000000000000)
+    return rounded.toFixed(digits);
+  return `${BigInt(rounded)}.${"0".repeat(digits)}`;
+}
+function numberRepr(value) {
+  return Number.isInteger(value) ? BigInt(value).toString() : floatRepr2(value);
+}
+function escape2(char, quote) {
+  if (char === quote || char === "\\")
+    return `\\${char}`;
+  if (char === "\t")
+    return "\\t";
+  if (char === `
+`)
+    return "\\n";
+  if (char === "\r")
+    return "\\r";
+  const code = char.codePointAt(0);
+  if (code === 32 || !NOT_PRINTABLE.test(char))
+    return char;
+  if (code <= 255)
+    return `\\x${code.toString(16).padStart(2, "0")}`;
+  if (code <= 65535)
+    return `\\u${code.toString(16).padStart(4, "0")}`;
+  return `\\U${code.toString(16).padStart(8, "0")}`;
+}
+function repr(value) {
+  if (typeof value === "string") {
+    const quote = value.includes("'") && !value.includes('"') ? '"' : "'";
+    return quote + [...value].map((char) => escape2(char, quote)).join("") + quote;
+  }
+  if (value === null)
+    return "None";
+  if (typeof value === "boolean")
+    return value ? "True" : "False";
+  if (typeof value === "number")
+    return numberRepr(value);
+  if (Array.isArray(value))
+    return `[${value.map(repr).join(", ")}]`;
+  return `{${Object.entries(value).map(([key, item]) => `${repr(key)}: ${repr(item)}`).join(", ")}}`;
+}
+function str2(value) {
+  return typeof value === "string" ? value : repr(value);
 }
 
 // src/deck/topptx.ts
@@ -13254,7 +18971,7 @@ function pyMod(x, m) {
   const r = x % m;
   return r && r < 0 !== m < 0 ? r + m : r || 0;
 }
-function formatG(x) {
+function formatG2(x) {
   const exp = Number(x.toExponential(5).split("e")[1]);
   if (exp < -4 || exp >= 6)
     return x.toExponential(5).replace(/\.?0+e/, "e").replace(/e([+-])(\d)$/, "e$10$2");
@@ -13273,7 +18990,7 @@ function st(run) {
   const parts = [];
   if (run.font)
     parts.push(FONT + run.font);
-  parts.push(`${formatG(pt(run.size))}pt`);
+  parts.push(`${formatG2(pt(run.size))}pt`);
   if (run.color)
     parts.push(paint(run.color));
   parts.push(run.bold ? "bold" : "-bold");
@@ -13395,7 +19112,7 @@ class Writer {
       if (b.color)
         marker.push(paint(b.color));
       if (b.size && Math.abs(b.size - (first.size ?? b.size)) > 0.01)
-        marker.push(`${formatG(pt(b.size))}pt`);
+        marker.push(`${formatG2(pt(b.size))}pt`);
       out.list = { type: "bullet", level: asPython(p.level ?? 0), list_indent: pt(-b.indent), marker: { text: b.char, st: marker.join(", ") } };
       if (p.level && Math.abs(b.marL - -b.indent * (p.level + 1)) > 1)
         this.warn("\u591A\u5C42\u5217\u8868\u7684\u7F29\u8FDB\u548C\u7F51\u9875\u4E0D\u5B8C\u5168\u4E00\u6837");
@@ -13575,8 +19292,8 @@ class Writer {
     const fmt = (truthy(asPython(pre)) ? `"${str(asPython(pre))}"` : "") + "General" + (truthy(asPython(suf)) ? `"${str(asPython(suf))}"` : "");
     const high = truthy(asPython(spec.highlight)) ? spec.highlight : [];
     const font = it.font ? `${FONT}${it.font}, ` : "";
-    const valueSt = `${font}${formatG(pt(it.valueSize))}pt, bold, #${it.color}`;
-    const labelSt = `${font}${formatG(pt(it.labelSize))}pt, #${it.color}`;
+    const valueSt = `${font}${formatG2(pt(it.valueSize))}pt, bold, #${it.color}`;
+    const labelSt = `${font}${formatG2(pt(it.labelSize))}pt, #${it.color}`;
     const colors = it.colors.map((c) => "#" + (c || "888888"));
     const mute = "#" + (it.mute || "C9CED6");
     const outSeries = series.map((s, k) => {
@@ -14066,7 +19783,7 @@ function putBack(dir, snap) {
 function isSystemError(e) {
   return e instanceof Error && typeof e.errno === "number";
 }
-function strerror(e) {
+function strerror2(e) {
   const said = getSystemErrorMessage(e.errno);
   return said ? said[0].toUpperCase() + said.slice(1) : String(e);
 }
@@ -14094,7 +19811,7 @@ function writeList(root, items) {
     if (!isSystemError(e))
       throw e;
     putBack(dir, snap);
-    throw new Conflict(`\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\uFF1A\u300C${step}\u300D\u8FD9\u4E00\u6B65\u6CA1\u505A\u6210\uFF08${strerror(e)}\uFF09\uFF0C\u5DF2\u7ECF\u5168\u90E8\u9000\u56DE\u4FDD\u5B58\u4E4B\u524D\u7684\u6837\u5B50`);
+    throw new Conflict(`\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\uFF1A\u300C${step}\u300D\u8FD9\u4E00\u6B65\u6CA1\u505A\u6210\uFF08${strerror2(e)}\uFF09\uFF0C\u5DF2\u7ECF\u5168\u90E8\u9000\u56DE\u4FDD\u5B58\u4E4B\u524D\u7684\u6837\u5B50`);
   }
   return target;
 }
@@ -16268,24 +21985,5565 @@ async function serve(root, argv) {
   process.on("SIGINT", () => process.exit(0));
 }
 
+// src/pptx/cli.ts
+import { realpathSync as realpathSync6 } from "fs";
+import { parseArgs as parseArgs4 } from "util";
+
+// src/pptx/renderer.ts
+import { mkdirSync as mkdirSync5, readFileSync as readFileSync13, realpathSync as realpathSync5, writeFileSync as writeFileSync10 } from "fs";
+import { homedir as homedir6 } from "os";
+import { dirname as dirname4, isAbsolute as isAbsolute2, join as join12 } from "path";
+
+// node_modules/@xmldom/xmldom/lib/index.js
+var conventions = require_conventions();
+var $assign = conventions.assign;
+var $hasDefaultHTMLNamespace = conventions.hasDefaultHTMLNamespace;
+var $isHTMLMimeType = conventions.isHTMLMimeType;
+var $isValidMimeType = conventions.isValidMimeType;
+var $MIME_TYPE = conventions.MIME_TYPE;
+var $NAMESPACE = conventions.NAMESPACE;
+var errors = require_errors();
+var $DOMException = errors.DOMException;
+var $DOMExceptionName = errors.DOMExceptionName;
+var $ExceptionCode = errors.ExceptionCode;
+var $ParseError = errors.ParseError;
+var dom = require_dom();
+var $Attr = dom.Attr;
+var $CDATASection = dom.CDATASection;
+var $CharacterData = dom.CharacterData;
+var $Comment = dom.Comment;
+var $Document = dom.Document;
+var $DocumentFragment = dom.DocumentFragment;
+var $DocumentType = dom.DocumentType;
+var $DOMImplementation = dom.DOMImplementation;
+var $Element = dom.Element;
+var $Entity = dom.Entity;
+var $EntityReference = dom.EntityReference;
+var $LiveNodeList = dom.LiveNodeList;
+var $NamedNodeMap = dom.NamedNodeMap;
+var $Node = dom.Node;
+var $NodeList = dom.NodeList;
+var $Notation = dom.Notation;
+var $ProcessingInstruction = dom.ProcessingInstruction;
+var $Text = dom.Text;
+var $XMLSerializer = dom.XMLSerializer;
+var domParser = require_dom_parser();
+var $DOMParser = domParser.DOMParser;
+var $normalizeLineEndings = domParser.normalizeLineEndings;
+var $onErrorStopParsing = domParser.onErrorStopParsing;
+var $onWarningStopParsing = domParser.onWarningStopParsing;
+
+// node_modules/fflate/esm/index.mjs
+import { createRequire } from "module";
+var require2 = createRequire("/");
+var _a;
+var Worker2;
+var isMarkedAsUntransferable;
+try {
+  _a = require2("worker_threads"), Worker2 = _a.Worker, isMarkedAsUntransferable = _a.isMarkedAsUntransferable;
+} catch (e) {}
+var u8 = Uint8Array;
+var u16 = Uint16Array;
+var i32 = Int32Array;
+var fleb = new u8([0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0, 0, 0, 0]);
+var fdeb = new u8([0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 0, 0]);
+var clim = new u8([16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]);
+var freb = function(eb, start) {
+  var b = new u16(31);
+  for (var i = 0;i < 31; ++i) {
+    b[i] = start += 1 << eb[i - 1];
+  }
+  var r = new i32(b[30]);
+  for (var i = 1;i < 30; ++i) {
+    for (var j = b[i];j < b[i + 1]; ++j) {
+      r[j] = j - b[i] << 5 | i;
+    }
+  }
+  return { b, r };
+};
+var _a = freb(fleb, 2);
+var fl = _a.b;
+var revfl = _a.r;
+fl[28] = 258, revfl[258] = 28;
+var _b = freb(fdeb, 0);
+var fd = _b.b;
+var revfd = _b.r;
+var rev = new u16(32768);
+for (i = 0;i < 32768; ++i) {
+  x = (i & 43690) >> 1 | (i & 21845) << 1;
+  x = (x & 52428) >> 2 | (x & 13107) << 2;
+  x = (x & 61680) >> 4 | (x & 3855) << 4;
+  rev[i] = ((x & 65280) >> 8 | (x & 255) << 8) >> 1;
+}
+var x;
+var i;
+var hMap = function(cd, mb, r) {
+  var s = cd.length;
+  var i = 0;
+  var l = new u16(mb);
+  for (;i < s; ++i) {
+    if (cd[i])
+      ++l[cd[i] - 1];
+  }
+  var le = new u16(mb);
+  for (i = 1;i < mb; ++i) {
+    le[i] = le[i - 1] + l[i - 1] << 1;
+  }
+  var co;
+  if (r) {
+    co = new u16(1 << mb);
+    var rvb = 15 - mb;
+    for (i = 0;i < s; ++i) {
+      if (cd[i]) {
+        var sv = i << 4 | cd[i];
+        var r_1 = mb - cd[i];
+        var v = le[cd[i] - 1]++ << r_1;
+        for (var m = v | (1 << r_1) - 1;v <= m; ++v) {
+          co[rev[v] >> rvb] = sv;
+        }
+      }
+    }
+  } else {
+    co = new u16(s);
+    for (i = 0;i < s; ++i) {
+      if (cd[i]) {
+        co[i] = rev[le[cd[i] - 1]++] >> 15 - cd[i];
+      }
+    }
+  }
+  return co;
+};
+var flt = new u8(288);
+for (i = 0;i < 144; ++i)
+  flt[i] = 8;
+var i;
+for (i = 144;i < 256; ++i)
+  flt[i] = 9;
+var i;
+for (i = 256;i < 280; ++i)
+  flt[i] = 7;
+var i;
+for (i = 280;i < 288; ++i)
+  flt[i] = 8;
+var i;
+var fdt = new u8(32);
+for (i = 0;i < 32; ++i)
+  fdt[i] = 5;
+var i;
+var flm = /* @__PURE__ */ hMap(flt, 9, 0);
+var flrm = /* @__PURE__ */ hMap(flt, 9, 1);
+var fdm = /* @__PURE__ */ hMap(fdt, 5, 0);
+var fdrm = /* @__PURE__ */ hMap(fdt, 5, 1);
+var max2 = function(a) {
+  var m = a[0];
+  for (var i = 1;i < a.length; ++i) {
+    if (a[i] > m)
+      m = a[i];
+  }
+  return m;
+};
+var bits = function(d, p, m) {
+  var o = p / 8 | 0;
+  return (d[o] | d[o + 1] << 8) >> (p & 7) & m;
+};
+var bits16 = function(d, p) {
+  var o = p / 8 | 0;
+  return (d[o] | d[o + 1] << 8 | d[o + 2] << 16) >> (p & 7);
+};
+var shft = function(p) {
+  return (p + 7) / 8 | 0;
+};
+var slc = function(v, s, e) {
+  if (s == null || s < 0)
+    s = 0;
+  if (e == null || e > v.length)
+    e = v.length;
+  return new u8(v.subarray(s, e));
+};
+var ec = [
+  "unexpected EOF",
+  "invalid block type",
+  "invalid length/literal",
+  "invalid distance",
+  "stream finished",
+  "no stream handler",
+  ,
+  "no callback",
+  "invalid UTF-8 data",
+  "extra field too long",
+  "date not in range 1980-2099",
+  "filename too long",
+  "stream finishing",
+  "invalid zip data"
+];
+var err = function(ind, msg, nt) {
+  var e = new Error(msg || ec[ind]);
+  e.code = ind;
+  if (Error.captureStackTrace)
+    Error.captureStackTrace(e, err);
+  if (!nt)
+    throw e;
+  return e;
+};
+var inflt = function(dat, st, buf, dict) {
+  var sl = dat.length, dl = dict ? dict.length : 0;
+  if (!sl || st.f && !st.l)
+    return buf || new u8(0);
+  var noBuf = !buf;
+  var resize = noBuf || st.i != 2;
+  var noSt = st.i;
+  if (noBuf)
+    buf = new u8(sl * 3);
+  var cbuf = function(l) {
+    var bl = buf.length;
+    if (l > bl) {
+      var nbuf = new u8(Math.max(bl * 2, l));
+      nbuf.set(buf);
+      buf = nbuf;
+    }
+  };
+  var final = st.f || 0, pos = st.p || 0, bt = st.b || 0, { l: lm, d: dm, m: lbt, n: dbt } = st;
+  var tbts = sl * 8;
+  do {
+    if (!lm) {
+      final = bits(dat, pos, 1);
+      var type = bits(dat, pos + 1, 3);
+      pos += 3;
+      if (!type) {
+        var s = shft(pos) + 4, l = dat[s - 4] | dat[s - 3] << 8, t = s + l;
+        if (t > sl) {
+          if (noSt)
+            err(0);
+          break;
+        }
+        if (resize)
+          cbuf(bt + l);
+        buf.set(dat.subarray(s, t), bt);
+        st.b = bt += l, st.p = pos = t * 8, st.f = final;
+        continue;
+      } else if (type == 1)
+        lm = flrm, dm = fdrm, lbt = 9, dbt = 5;
+      else if (type == 2) {
+        var hLit = bits(dat, pos, 31) + 257, hcLen = bits(dat, pos + 10, 15) + 4;
+        var tl = hLit + bits(dat, pos + 5, 31) + 1;
+        pos += 14;
+        var ldt = new u8(tl);
+        var clt = new u8(19);
+        for (var i = 0;i < hcLen; ++i) {
+          clt[clim[i]] = bits(dat, pos + i * 3, 7);
+        }
+        pos += hcLen * 3;
+        var clb = max2(clt), clbmsk = (1 << clb) - 1;
+        var clm = hMap(clt, clb, 1);
+        for (var i = 0;i < tl; ) {
+          var r = clm[bits(dat, pos, clbmsk)];
+          pos += r & 15;
+          var s = r >> 4;
+          if (s < 16) {
+            ldt[i++] = s;
+          } else {
+            var c = 0, n = 0;
+            if (s == 16)
+              n = 3 + bits(dat, pos, 3), pos += 2, c = ldt[i - 1];
+            else if (s == 17)
+              n = 3 + bits(dat, pos, 7), pos += 3;
+            else if (s == 18)
+              n = 11 + bits(dat, pos, 127), pos += 7;
+            while (n--)
+              ldt[i++] = c;
+          }
+        }
+        var lt = ldt.subarray(0, hLit), dt = ldt.subarray(hLit);
+        lbt = max2(lt);
+        dbt = max2(dt);
+        lm = hMap(lt, lbt, 1);
+        dm = hMap(dt, dbt, 1);
+      } else
+        err(1);
+      if (pos > tbts) {
+        if (noSt)
+          err(0);
+        break;
+      }
+    }
+    if (resize)
+      cbuf(bt + 131072);
+    var lms = (1 << lbt) - 1, dms = (1 << dbt) - 1;
+    var lpos = pos;
+    for (;; lpos = pos) {
+      var c = lm[bits16(dat, pos) & lms], sym = c >> 4;
+      pos += c & 15;
+      if (pos > tbts) {
+        if (noSt)
+          err(0);
+        break;
+      }
+      if (!c)
+        err(2);
+      if (sym < 256)
+        buf[bt++] = sym;
+      else if (sym == 256) {
+        lpos = pos, lm = null;
+        break;
+      } else {
+        var add = sym - 254;
+        if (sym > 264) {
+          var i = sym - 257, b = fleb[i];
+          add = bits(dat, pos, (1 << b) - 1) + fl[i];
+          pos += b;
+        }
+        var d = dm[bits16(dat, pos) & dms], dsym = d >> 4;
+        if (!d)
+          err(3);
+        pos += d & 15;
+        var dt = fd[dsym];
+        if (dsym > 3) {
+          var b = fdeb[dsym];
+          dt += bits16(dat, pos) & (1 << b) - 1, pos += b;
+        }
+        if (pos > tbts) {
+          if (noSt)
+            err(0);
+          break;
+        }
+        if (resize)
+          cbuf(bt + 131072);
+        var end = bt + add;
+        if (bt < dt) {
+          var shift = dl - dt, dend = Math.min(dt, end);
+          if (shift + bt < 0)
+            err(3);
+          for (;bt < dend; ++bt)
+            buf[bt] = dict[shift + bt];
+        }
+        for (;bt < end; ++bt)
+          buf[bt] = buf[bt - dt];
+      }
+    }
+    st.l = lm, st.p = lpos, st.b = bt, st.f = final;
+    if (lm)
+      final = 1, st.m = lbt, st.d = dm, st.n = dbt;
+  } while (!final);
+  return bt != buf.length && noBuf ? slc(buf, 0, bt) : buf.subarray(0, bt);
+};
+var wbits = function(d, p, v) {
+  v <<= p & 7;
+  var o = p / 8 | 0;
+  d[o] |= v;
+  d[o + 1] |= v >> 8;
+};
+var wbits16 = function(d, p, v) {
+  v <<= p & 7;
+  var o = p / 8 | 0;
+  d[o] |= v;
+  d[o + 1] |= v >> 8;
+  d[o + 2] |= v >> 16;
+};
+var hTree = function(d, mb) {
+  var t = [];
+  for (var i = 0;i < d.length; ++i) {
+    if (d[i])
+      t.push({ s: i, f: d[i] });
+  }
+  var s = t.length;
+  var t2 = t.slice();
+  if (!s)
+    return { t: et, l: 0 };
+  if (s == 1) {
+    var v = new u8(t[0].s + 1);
+    v[t[0].s] = 1;
+    return { t: v, l: 1 };
+  }
+  t.sort(function(a, b) {
+    return a.f - b.f;
+  });
+  t.push({ s: -1, f: 25001 });
+  var l = t[0], r = t[1], i0 = 0, i1 = 1, i2 = 2;
+  t[0] = { s: -1, f: l.f + r.f, l, r };
+  while (i1 != s - 1) {
+    l = t[t[i0].f < t[i2].f ? i0++ : i2++];
+    r = t[i0 != i1 && t[i0].f < t[i2].f ? i0++ : i2++];
+    t[i1++] = { s: -1, f: l.f + r.f, l, r };
+  }
+  var maxSym = t2[0].s;
+  for (var i = 1;i < s; ++i) {
+    if (t2[i].s > maxSym)
+      maxSym = t2[i].s;
+  }
+  var tr = new u16(maxSym + 1);
+  var mbt = ln(t[i1 - 1], tr, 0);
+  if (mbt > mb) {
+    var i = 0, dt = 0;
+    var lft = mbt - mb, cst = 1 << lft;
+    t2.sort(function(a, b) {
+      return tr[b.s] - tr[a.s] || a.f - b.f;
+    });
+    for (;i < s; ++i) {
+      var i2_1 = t2[i].s;
+      if (tr[i2_1] > mb) {
+        dt += cst - (1 << mbt - tr[i2_1]);
+        tr[i2_1] = mb;
+      } else
+        break;
+    }
+    dt >>= lft;
+    while (dt > 0) {
+      var i2_2 = t2[i].s;
+      if (tr[i2_2] < mb)
+        dt -= 1 << mb - tr[i2_2]++ - 1;
+      else
+        ++i;
+    }
+    for (;i >= 0 && dt; --i) {
+      var i2_3 = t2[i].s;
+      if (tr[i2_3] == mb) {
+        --tr[i2_3];
+        ++dt;
+      }
+    }
+    mbt = mb;
+  }
+  return { t: new u8(tr), l: mbt };
+};
+var ln = function(n, l, d) {
+  return n.s == -1 ? Math.max(ln(n.l, l, d + 1), ln(n.r, l, d + 1)) : l[n.s] = d;
+};
+var lc = function(c) {
+  var s = c.length;
+  while (s && !c[--s])
+    ;
+  var cl = new u16(++s);
+  var cli = 0, cln = c[0], cls = 1;
+  var w = function(v) {
+    cl[cli++] = v;
+  };
+  for (var i = 1;i <= s; ++i) {
+    if (c[i] == cln && i != s)
+      ++cls;
+    else {
+      if (!cln && cls > 2) {
+        for (;cls > 138; cls -= 138)
+          w(32754);
+        if (cls > 2) {
+          w(cls > 10 ? cls - 11 << 5 | 28690 : cls - 3 << 5 | 12305);
+          cls = 0;
+        }
+      } else if (cls > 3) {
+        w(cln), --cls;
+        for (;cls > 6; cls -= 6)
+          w(8304);
+        if (cls > 2)
+          w(cls - 3 << 5 | 8208), cls = 0;
+      }
+      while (cls--)
+        w(cln);
+      cls = 1;
+      cln = c[i];
+    }
+  }
+  return { c: cl.subarray(0, cli), n: s };
+};
+var clen = function(cf, cl) {
+  var l = 0;
+  for (var i = 0;i < cl.length; ++i)
+    l += cf[i] * cl[i];
+  return l;
+};
+var wfblk = function(out, pos, dat) {
+  var s = dat.length;
+  var o = shft(pos + 2);
+  out[o] = s & 255;
+  out[o + 1] = s >> 8;
+  out[o + 2] = out[o] ^ 255;
+  out[o + 3] = out[o + 1] ^ 255;
+  for (var i = 0;i < s; ++i)
+    out[o + i + 4] = dat[i];
+  return (o + 4 + s) * 8;
+};
+var wblk = function(dat, out, final, syms, lf, df, eb, li, bs, bl, p) {
+  wbits(out, p++, final);
+  ++lf[256];
+  var _a = hTree(lf, 15), { t: dlt, l: mlb } = _a;
+  var _b = hTree(df, 15), { t: ddt, l: mdb } = _b;
+  var _c = lc(dlt), { c: lclt, n: nlc } = _c;
+  var _d = lc(ddt), { c: lcdt, n: ndc } = _d;
+  var lcfreq = new u16(19);
+  for (var i = 0;i < lclt.length; ++i)
+    ++lcfreq[lclt[i] & 31];
+  for (var i = 0;i < lcdt.length; ++i)
+    ++lcfreq[lcdt[i] & 31];
+  var _e = hTree(lcfreq, 7), { t: lct, l: mlcb } = _e;
+  var nlcc = 19;
+  for (;nlcc > 4 && !lct[clim[nlcc - 1]]; --nlcc)
+    ;
+  var flen = bl + 5 << 3;
+  var ftlen = clen(lf, flt) + clen(df, fdt) + eb;
+  var dtlen = clen(lf, dlt) + clen(df, ddt) + eb + 14 + 3 * nlcc + clen(lcfreq, lct) + 2 * lcfreq[16] + 3 * lcfreq[17] + 7 * lcfreq[18];
+  if (bs >= 0 && flen <= ftlen && flen <= dtlen)
+    return wfblk(out, p, dat.subarray(bs, bs + bl));
+  var lm, ll, dm, dl;
+  wbits(out, p, 1 + (dtlen < ftlen)), p += 2;
+  if (dtlen < ftlen) {
+    lm = hMap(dlt, mlb, 0), ll = dlt, dm = hMap(ddt, mdb, 0), dl = ddt;
+    var llm = hMap(lct, mlcb, 0);
+    wbits(out, p, nlc - 257);
+    wbits(out, p + 5, ndc - 1);
+    wbits(out, p + 10, nlcc - 4);
+    p += 14;
+    for (var i = 0;i < nlcc; ++i)
+      wbits(out, p + 3 * i, lct[clim[i]]);
+    p += 3 * nlcc;
+    var lcts = [lclt, lcdt];
+    for (var it = 0;it < 2; ++it) {
+      var clct = lcts[it];
+      for (var i = 0;i < clct.length; ++i) {
+        var len = clct[i] & 31;
+        wbits(out, p, llm[len]), p += lct[len];
+        if (len > 15)
+          wbits(out, p, clct[i] >> 5 & 127), p += clct[i] >> 12;
+      }
+    }
+  } else {
+    lm = flm, ll = flt, dm = fdm, dl = fdt;
+  }
+  for (var i = 0;i < li; ++i) {
+    var sym = syms[i];
+    if (sym > 255) {
+      var len = sym >> 18 & 31;
+      wbits16(out, p, lm[len + 257]), p += ll[len + 257];
+      if (len > 7)
+        wbits(out, p, sym >> 23 & 31), p += fleb[len];
+      var dst = sym & 31;
+      wbits16(out, p, dm[dst]), p += dl[dst];
+      if (dst > 3)
+        wbits16(out, p, sym >> 5 & 8191), p += fdeb[dst];
+    } else {
+      wbits16(out, p, lm[sym]), p += ll[sym];
+    }
+  }
+  wbits16(out, p, lm[256]);
+  return p + ll[256];
+};
+var deo = /* @__PURE__ */ new i32([65540, 131080, 131088, 131104, 262176, 1048704, 1048832, 2114560, 2117632]);
+var et = /* @__PURE__ */ new u8(0);
+var dflt = function(dat, lvl, plvl, pre, post, st) {
+  var s = st.z || dat.length;
+  var o = new u8(pre + s + 5 * (1 + Math.ceil(s / 7000)) + post);
+  var w = o.subarray(pre, o.length - post);
+  var lst = st.l;
+  var pos = (st.r || 0) & 7;
+  if (lvl) {
+    if (pos)
+      w[0] = st.r >> 3;
+    var opt = deo[lvl - 1];
+    var n = opt >> 13, c = opt & 8191;
+    var msk_1 = (1 << plvl) - 1;
+    var prev = st.p || new u16(32768), head = st.h || new u16(msk_1 + 1);
+    var bs1_1 = Math.ceil(plvl / 3), bs2_1 = 2 * bs1_1;
+    var hsh = function(i) {
+      return (dat[i] ^ dat[i + 1] << bs1_1 ^ dat[i + 2] << bs2_1) & msk_1;
+    };
+    var syms = new i32(25000);
+    var lf = new u16(288), df = new u16(32);
+    var lc_1 = 0, eb = 0, i = st.i || 0, li = 0, wi = st.w || 0, bs = 0;
+    for (;i + 2 < s; ++i) {
+      var hv = hsh(i);
+      var imod = i & 32767, pimod = head[hv];
+      prev[imod] = pimod;
+      head[hv] = imod;
+      if (wi <= i) {
+        var rem = s - i;
+        if ((lc_1 > 7000 || li > 24576) && (rem > 423 || !lst)) {
+          pos = wblk(dat, w, 0, syms, lf, df, eb, li, bs, i - bs, pos);
+          li = lc_1 = eb = 0, bs = i;
+          for (var j = 0;j < 286; ++j)
+            lf[j] = 0;
+          for (var j = 0;j < 30; ++j)
+            df[j] = 0;
+        }
+        var l = 2, d = 0, ch_1 = c, dif = imod - pimod & 32767;
+        if (rem > 2 && hv == hsh(i - dif)) {
+          var maxn = Math.min(n, rem) - 1;
+          var maxd = Math.min(32767, i);
+          var ml = Math.min(258, rem);
+          while (dif <= maxd && --ch_1 && imod != pimod) {
+            if (dat[i + l] == dat[i + l - dif]) {
+              var nl = 0;
+              for (;nl < ml && dat[i + nl] == dat[i + nl - dif]; ++nl)
+                ;
+              if (nl > l) {
+                l = nl, d = dif;
+                if (nl > maxn)
+                  break;
+                var mmd = Math.min(dif, nl - 2);
+                var md = 0;
+                for (var j = 0;j < mmd; ++j) {
+                  var ti = i - dif + j & 32767;
+                  var pti = prev[ti];
+                  var cd = ti - pti & 32767;
+                  if (cd > md)
+                    md = cd, pimod = ti;
+                }
+              }
+            }
+            imod = pimod, pimod = prev[imod];
+            dif += imod - pimod & 32767;
+          }
+        }
+        if (d) {
+          syms[li++] = 268435456 | revfl[l] << 18 | revfd[d];
+          var lin = revfl[l] & 31, din = revfd[d] & 31;
+          eb += fleb[lin] + fdeb[din];
+          ++lf[257 + lin];
+          ++df[din];
+          wi = i + l;
+          ++lc_1;
+        } else {
+          syms[li++] = dat[i];
+          ++lf[dat[i]];
+        }
+      }
+    }
+    for (i = Math.max(i, wi);i < s; ++i) {
+      syms[li++] = dat[i];
+      ++lf[dat[i]];
+    }
+    pos = wblk(dat, w, lst, syms, lf, df, eb, li, bs, i - bs, pos);
+    if (!lst) {
+      st.r = pos & 7 | w[pos / 8 | 0] << 3;
+      pos -= 7;
+      st.h = head, st.p = prev, st.i = i, st.w = wi;
+    }
+  } else {
+    for (var i = st.w || 0;i < s + lst; i += 65535) {
+      var e = i + 65535;
+      if (e >= s) {
+        w[pos / 8 | 0] = lst;
+        e = s;
+      }
+      pos = wfblk(w, pos + 1, dat.subarray(i, e));
+    }
+    st.i = s;
+  }
+  return slc(o, 0, pre + shft(pos) + post);
+};
+var crct = /* @__PURE__ */ function() {
+  var t = new Int32Array(256);
+  for (var i = 0;i < 256; ++i) {
+    var c = i, k = 9;
+    while (--k)
+      c = (c & 1 && -306674912) ^ c >>> 1;
+    t[i] = c;
+  }
+  return t;
+}();
+var crc = function() {
+  var c = -1;
+  return {
+    p: function(d) {
+      var cr = c;
+      for (var i = 0;i < d.length; ++i)
+        cr = crct[cr & 255 ^ d[i]] ^ cr >>> 8;
+      c = cr;
+    },
+    d: function() {
+      return ~c;
+    }
+  };
+};
+var dopt = function(dat, opt, pre, post, st) {
+  if (!st) {
+    st = { l: 1 };
+    if (opt.dictionary) {
+      var dict = opt.dictionary.subarray(-32768);
+      var newDat = new u8(dict.length + dat.length);
+      newDat.set(dict);
+      newDat.set(dat, dict.length);
+      dat = newDat;
+      st.w = dict.length;
+    }
+  }
+  return dflt(dat, opt.level == null ? 6 : opt.level, opt.mem == null ? st.l ? Math.ceil(Math.max(8, Math.min(13, Math.log(dat.length))) * 1.5) : 20 : 12 + opt.mem, pre, post, st);
+};
+var mrg = function(a, b) {
+  var o = {};
+  for (var k in a)
+    o[k] = a[k];
+  for (var k in b)
+    o[k] = b[k];
+  return o;
+};
+var b2 = function(d, b) {
+  return d[b] | d[b + 1] << 8;
+};
+var b4 = function(d, b) {
+  return (d[b] | d[b + 1] << 8 | d[b + 2] << 16 | d[b + 3] << 24) >>> 0;
+};
+var b8 = function(d, b) {
+  return b4(d, b) + b4(d, b + 4) * 4294967296;
+};
+var wbytes = function(d, b, v) {
+  for (;v; ++b)
+    d[b] = v, v >>>= 8;
+};
+function deflateSync(data, opts) {
+  return dopt(data, opts || {}, 0, 0);
+}
+function inflateSync(data, opts) {
+  return inflt(data, { i: 2 }, opts && opts.out, opts && opts.dictionary);
+}
+var fltn = function(d, p, t, o) {
+  for (var k in d) {
+    var val = d[k], n = p + k, op = o;
+    if (Array.isArray(val))
+      op = mrg(o, val[1]), val = val[0];
+    if (ArrayBuffer.isView(val))
+      t[n] = [val, op];
+    else {
+      t[n += "/"] = [new u8(0), op];
+      fltn(val, n, t, o);
+    }
+  }
+};
+var te = typeof TextEncoder != "undefined" && /* @__PURE__ */ new TextEncoder;
+var td = typeof TextDecoder != "undefined" && /* @__PURE__ */ new TextDecoder;
+var tds = 0;
+try {
+  td.decode(et, { stream: true });
+  tds = 1;
+} catch (e) {}
+var dutf8 = function(d) {
+  for (var r = "", i = 0;; ) {
+    var c = d[i++];
+    var eb = (c > 127) + (c > 223) + (c > 239);
+    if (i + eb > d.length)
+      return { s: r, r: slc(d, i - 1) };
+    if (!eb)
+      r += String.fromCharCode(c);
+    else if (eb == 3) {
+      c = ((c & 15) << 18 | (d[i++] & 63) << 12 | (d[i++] & 63) << 6 | d[i++] & 63) - 65536, r += String.fromCharCode(55296 | c >> 10, 56320 | c & 1023);
+    } else if (eb & 1)
+      r += String.fromCharCode((c & 31) << 6 | d[i++] & 63);
+    else
+      r += String.fromCharCode((c & 15) << 12 | (d[i++] & 63) << 6 | d[i++] & 63);
+  }
+};
+function strToU8(str, latin1) {
+  if (latin1) {
+    var ar_1 = new u8(str.length);
+    for (var i = 0;i < str.length; ++i)
+      ar_1[i] = str.charCodeAt(i);
+    return ar_1;
+  }
+  if (te)
+    return te.encode(str);
+  var l = str.length;
+  var ar = new u8(str.length + (str.length >> 1));
+  var ai = 0;
+  var w = function(v) {
+    ar[ai++] = v;
+  };
+  for (var i = 0;i < l; ++i) {
+    if (ai + 5 > ar.length) {
+      var n = new u8(ai + 8 + (l - i << 1));
+      n.set(ar);
+      ar = n;
+    }
+    var c = str.charCodeAt(i);
+    if (c < 128 || latin1)
+      w(c);
+    else if (c < 2048)
+      w(192 | c >> 6), w(128 | c & 63);
+    else if (c > 55295 && c < 57344)
+      c = 65536 + (c & 1023 << 10) | str.charCodeAt(++i) & 1023, w(240 | c >> 18), w(128 | c >> 12 & 63), w(128 | c >> 6 & 63), w(128 | c & 63);
+    else
+      w(224 | c >> 12), w(128 | c >> 6 & 63), w(128 | c & 63);
+  }
+  return slc(ar, 0, ai);
+}
+function strFromU8(dat, latin1) {
+  if (latin1) {
+    var r = "";
+    for (var i = 0;i < dat.length; i += 16384)
+      r += String.fromCharCode.apply(null, dat.subarray(i, i + 16384));
+    return r;
+  } else if (td) {
+    return td.decode(dat);
+  } else {
+    var _a = dutf8(dat), { s, r } = _a;
+    if (r.length)
+      err(8);
+    return s;
+  }
+}
+var slzh = function(d, b) {
+  return b + 30 + b2(d, b + 26) + b2(d, b + 28);
+};
+var zh = function(d, b, z) {
+  var fnl = b2(d, b + 28), efl = b2(d, b + 30), fn = strFromU8(d.subarray(b + 46, b + 46 + fnl), !(b2(d, b + 8) & 2048)), es = b + 46 + fnl;
+  var _a = z64hs(d, es, efl, z, b4(d, b + 20), b4(d, b + 24), b4(d, b + 42)), sc = _a[0], su = _a[1], off = _a[2];
+  return [b2(d, b + 10), sc, su, fn, es + efl + b2(d, b + 32), off];
+};
+var z64hs = function(d, b, l, z, sc, su, off) {
+  var nsc = sc == 4294967295, nsu = su == 4294967295, noff = off == 4294967295, e = b + l;
+  var nf = nsc + nsu + noff;
+  if (z && nf) {
+    for (;b + 4 < e; b += 4 + b2(d, b + 2)) {
+      if (b2(d, b) == 1) {
+        return [
+          nsc ? b8(d, b + 4 + 8 * nsu) : sc,
+          nsu ? b8(d, b + 4) : su,
+          noff ? b8(d, b + 4 + 8 * (nsu + nsc)) : off,
+          1
+        ];
+      }
+    }
+    if (z < 2)
+      err(13);
+  }
+  return [sc, su, off, 0];
+};
+var exfl = function(ex) {
+  var le = 0;
+  if (ex) {
+    for (var k in ex) {
+      var l = ex[k].length;
+      if (l > 65535)
+        err(9);
+      le += l + 4;
+    }
+  }
+  return le;
+};
+var wzh = function(d, b, f, fn, u, c, ce, co) {
+  var fl = fn.length, ex = f.extra, col = co && co.length;
+  var exl = exfl(ex);
+  wbytes(d, b, ce != null ? 33639248 : 67324752), b += 4;
+  if (ce != null)
+    d[b++] = 20, d[b++] = f.os;
+  d[b] = 20, b += 2;
+  d[b++] = f.flag << 1 | (c < 0 && 8), d[b++] = u && 8;
+  d[b++] = f.compression & 255, d[b++] = f.compression >> 8;
+  var dt = new Date(f.mtime == null ? Date.now() : f.mtime), y = dt.getFullYear() - 1980;
+  if (y < 0 || y > 119)
+    err(10);
+  wbytes(d, b, y << 25 | dt.getMonth() + 1 << 21 | dt.getDate() << 16 | dt.getHours() << 11 | dt.getMinutes() << 5 | dt.getSeconds() >> 1), b += 4;
+  if (c != -1) {
+    wbytes(d, b, f.crc);
+    wbytes(d, b + 4, c < 0 ? -c - 2 : c);
+    wbytes(d, b + 8, f.size);
+  }
+  wbytes(d, b + 12, fl);
+  wbytes(d, b + 14, exl), b += 16;
+  if (ce != null) {
+    wbytes(d, b, col);
+    wbytes(d, b + 6, f.attrs);
+    wbytes(d, b + 10, ce), b += 14;
+  }
+  d.set(fn, b);
+  b += fl;
+  if (exl) {
+    for (var k in ex) {
+      var exf = ex[k], l = exf.length;
+      wbytes(d, b, +k);
+      wbytes(d, b + 2, l);
+      d.set(exf, b + 4), b += 4 + l;
+    }
+  }
+  if (col)
+    d.set(co, b), b += col;
+  return b;
+};
+var wzf = function(o, b, c, d, e) {
+  wbytes(o, b, 101010256);
+  wbytes(o, b + 8, c);
+  wbytes(o, b + 10, c);
+  wbytes(o, b + 12, d);
+  wbytes(o, b + 16, e);
+};
+function zipSync(data, opts) {
+  if (!opts)
+    opts = {};
+  var r = {};
+  var files = [];
+  fltn(data, "", r, opts);
+  var o = 0;
+  var tot = 0;
+  for (var fn in r) {
+    var _a = r[fn], file = _a[0], p = _a[1];
+    var compression = p.level == 0 ? 0 : 8;
+    var f = strToU8(fn), s = f.length;
+    var com = p.comment, m = com && strToU8(com), ms = m && m.length;
+    var exl = exfl(p.extra);
+    if (s > 65535)
+      err(11);
+    var d = compression ? deflateSync(file, p) : file, l = d.length;
+    var c = crc();
+    c.p(file);
+    files.push(mrg(p, {
+      size: file.length,
+      crc: c.d(),
+      c: d,
+      f,
+      m,
+      u: s != fn.length || m && com.length != ms,
+      o,
+      compression
+    }));
+    o += 30 + s + exl + l;
+    tot += 76 + 2 * (s + exl) + (ms || 0) + l;
+  }
+  var out = new u8(tot + 22), oe = o, cdl = tot - o;
+  for (var i = 0;i < files.length; ++i) {
+    var f = files[i];
+    wzh(out, f.o, f, f.f, f.u, f.c.length);
+    var badd = 30 + f.f.length + exfl(f.extra);
+    out.set(f.c, f.o + badd);
+    wzh(out, o, f, f.f, f.u, f.c.length, f.o, f.m), o += 16 + badd + (f.m ? f.m.length : 0);
+  }
+  wzf(out, o, files.length, cdl, oe);
+  return out;
+}
+function unzipSync(data, opts) {
+  var files = {};
+  var e = data.length - 22;
+  for (;b4(data, e) != 101010256; --e) {
+    if (!e || data.length - e > 65558)
+      err(13);
+  }
+  var c = b2(data, e + 8);
+  if (!c)
+    return {};
+  var o = b4(data, e + 16);
+  var z = b4(data, e - 20) == 117853008;
+  if (z) {
+    var ze = b4(data, e - 12);
+    z = b4(data, ze) == 101075792;
+    if (z) {
+      c = b4(data, ze + 32);
+      o = b4(data, ze + 48);
+    }
+  }
+  var fltr = opts && opts.filter;
+  for (var i = 0;i < c; ++i) {
+    var _a = zh(data, o, z), c_2 = _a[0], sc = _a[1], su = _a[2], fn = _a[3], no = _a[4], off = _a[5], b = slzh(data, off);
+    o = no;
+    if (!fltr || fltr({
+      name: fn,
+      size: sc,
+      originalSize: su,
+      compression: c_2
+    })) {
+      if (!c_2)
+        files[fn] = slc(data, b, b + sc);
+      else if (c_2 == 8)
+        files[fn] = inflateSync(data.subarray(b, b + sc), { out: new u8(su) });
+      else
+        err(14, "unknown compression type " + c_2);
+    }
+  }
+  return files;
+}
+
+// src/pptx/package.ts
+import { posix } from "path";
+var NS = {
+  a: "http://schemas.openxmlformats.org/drawingml/2006/main",
+  p: "http://schemas.openxmlformats.org/presentationml/2006/main",
+  r: "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+  c: "http://schemas.openxmlformats.org/drawingml/2006/chart",
+  p15: "http://schemas.microsoft.com/office/powerpoint/2012/main",
+  ss: "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+  rels: "http://schemas.openxmlformats.org/package/2006/relationships",
+  types: "http://schemas.openxmlformats.org/package/2006/content-types",
+  cp: "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
+  dc: "http://purl.org/dc/elements/1.1/",
+  dcterms: "http://purl.org/dc/terms/",
+  xsi: "http://www.w3.org/2001/XMLSchema-instance",
+  xmlns: "http://www.w3.org/2000/xmlns/"
+};
+var OFFICE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+var REL = {
+  officeDocument: `${OFFICE_REL}/officeDocument`,
+  slide: `${OFFICE_REL}/slide`,
+  slideLayout: `${OFFICE_REL}/slideLayout`,
+  slideMaster: `${OFFICE_REL}/slideMaster`,
+  viewProps: `${OFFICE_REL}/viewProps`,
+  theme: `${OFFICE_REL}/theme`,
+  notesMaster: `${OFFICE_REL}/notesMaster`,
+  notesSlide: `${OFFICE_REL}/notesSlide`,
+  hyperlink: `${OFFICE_REL}/hyperlink`,
+  image: `${OFFICE_REL}/image`,
+  coreProperties: "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
+  chart: `${OFFICE_REL}/chart`,
+  package: `${OFFICE_REL}/package`,
+  worksheet: `${OFFICE_REL}/worksheet`,
+  styles: `${OFFICE_REL}/styles`,
+  sharedStrings: `${OFFICE_REL}/sharedStrings`
+};
+var CONTENT_TYPE = {
+  rels: "application/vnd.openxmlformats-package.relationships+xml",
+  xml: "application/xml",
+  slide: "application/vnd.openxmlformats-officedocument.presentationml.slide+xml",
+  notesSlide: "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml",
+  notesMaster: "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml",
+  theme: "application/vnd.openxmlformats-officedocument.theme+xml",
+  coreProperties: "application/vnd.openxmlformats-package.core-properties+xml",
+  chart: "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  workbook: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+  worksheet: "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml",
+  styles: "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml",
+  sharedStrings: "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
+};
+var IMAGE = { bmp: "image/bmp", gif: "image/gif", jpeg: "image/jpeg", png: "image/png", tiff: "image/tiff" };
+var PRINTER_SETTINGS = ["presentationml", "spreadsheetml", "wordprocessingml"].map((kind) => `application/vnd.openxmlformats-officedocument.${kind}.printerSettings`);
+var DEFAULT_TYPES = new Map([
+  ["bin", PRINTER_SETTINGS],
+  ["bmp", [IMAGE.bmp]],
+  ["emf", ["image/x-emf"]],
+  ["fntdata", ["application/x-fontdata"]],
+  ["gif", [IMAGE.gif]],
+  ["jpe", [IMAGE.jpeg]],
+  ["jpeg", [IMAGE.jpeg]],
+  ["jpg", [IMAGE.jpeg]],
+  ["mov", ["video/quicktime"]],
+  ["mp4", ["video/mp4"]],
+  ["mpg", ["video/mpeg"]],
+  ["png", [IMAGE.png]],
+  ["rels", [CONTENT_TYPE.rels]],
+  ["tif", [IMAGE.tiff]],
+  ["tiff", [IMAGE.tiff]],
+  ["vid", ["video/unknown"]],
+  ["wdp", ["image/vnd.ms-photo"]],
+  ["wmf", ["image/x-wmf"]],
+  ["wmv", ["video/x-ms-wmv"]],
+  ["xlsx", [CONTENT_TYPE.xlsx]],
+  ["xml", [CONTENT_TYPE.xml]]
+]);
+var ROOT = "/";
+var TYPES_ENTRY = "[Content_Types].xml";
+var DECLARATION = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+`;
+var ZIP_TIME = new Date(1980, 0, 1);
+function parseXml(text) {
+  return new $DOMParser({ onError: $onErrorStopParsing }).parseFromString(text, "application/xml");
+}
+function serializeXml(doc) {
+  return DECLARATION + new $XMLSerializer().serializeToString(doc.documentElement).replaceAll("\r", "&#13;");
+}
+function children(parent, ns, localName) {
+  const found = [];
+  for (let node = parent.firstChild;node; node = node.nextSibling) {
+    if (node.nodeType === node.ELEMENT_NODE) {
+      const element = node;
+      if (element.namespaceURI === ns && element.localName === localName)
+        found.push(element);
+    }
+  }
+  return found;
+}
+function escapeXml(text) {
+  return text.replace(/[<>&"\t\n\r]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "\t": "&#9;", "\n": "&#10;", "\r": "&#13;" })[ch]);
+}
+function extension(name) {
+  return posix.extname(name).slice(1).toLowerCase();
+}
+function stem2(name) {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && /[^.]/.test(name.slice(0, dot)) ? name.slice(0, dot) : name;
+}
+function relsName(source) {
+  const dir = posix.dirname(source);
+  return posix.join(dir, "_rels", `${source === ROOT ? "" : posix.basename(source)}.rels`);
+}
+function sourceOf(rels) {
+  const dir = posix.dirname(posix.dirname(rels));
+  const base = posix.basename(rels).slice(0, -".rels".length);
+  return base ? posix.join(dir, base) : ROOT;
+}
+function resolve3(source, target) {
+  return target.startsWith("/") ? posix.normalize(target) : posix.join(posix.dirname(source), target);
+}
+function parseRels(source, text) {
+  const root = parseXml(text).documentElement;
+  return children(root, NS.rels, "Relationship").map((node) => {
+    const external = node.getAttribute("TargetMode") === "External";
+    const target = node.getAttribute("Target") ?? "";
+    return {
+      id: node.getAttribute("Id") ?? "",
+      type: node.getAttribute("Type") ?? "",
+      target: external ? target : resolve3(source, target),
+      external
+    };
+  });
+}
+function byKey(a, b) {
+  return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+}
+function rIdNumber(id) {
+  return /^rId\d+$/.test(id) ? Number(id.slice(3)) : 0;
+}
+function writeRels(source, rels) {
+  const ordered = rels.map((rel) => [rIdNumber(rel.id), rel.id, rel]).sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+  const items = ordered.map(([, , rel]) => {
+    const target = rel.external ? rel.target : posix.relative(posix.dirname(source), rel.target);
+    const mode = rel.external ? ' TargetMode="External"' : "";
+    return `<Relationship Id="${escapeXml(rel.id)}" Type="${escapeXml(rel.type)}" Target="${escapeXml(xmlCompatible(target))}"${mode}/>`;
+  });
+  return `${DECLARATION}<Relationships xmlns="${NS.rels}">${items.join("")}</Relationships>`;
+}
+
+class Package {
+  parts;
+  relations;
+  constructor(parts, relations) {
+    this.parts = parts;
+    this.relations = relations;
+  }
+  static create() {
+    return new Package(new Map, new Map);
+  }
+  static open(bytes) {
+    const entries = unzipSync(bytes);
+    const typesEntry = entries[TYPES_ENTRY];
+    if (!typesEntry)
+      throw new Error(`not an OPC package: ${TYPES_ENTRY} is missing`);
+    const types = parseXml(strFromU8(typesEntry)).documentElement;
+    const defaults = new Map(children(types, NS.types, "Default").map((node) => [
+      (node.getAttribute("Extension") ?? "").toLowerCase(),
+      node.getAttribute("ContentType") ?? ""
+    ]));
+    const overrides = new Map(children(types, NS.types, "Override").map((node) => [
+      (node.getAttribute("PartName") ?? "").toLowerCase(),
+      node.getAttribute("ContentType") ?? ""
+    ]));
+    const parts = new Map;
+    const relations = new Map;
+    for (const [entry, data] of Object.entries(entries)) {
+      if (entry === TYPES_ENTRY || entry.endsWith("/"))
+        continue;
+      const name = `/${entry}`;
+      if (name.endsWith(".rels")) {
+        const source = sourceOf(name);
+        relations.set(source, parseRels(source, strFromU8(data)));
+        continue;
+      }
+      const contentType = overrides.get(name.toLowerCase()) ?? defaults.get(extension(name));
+      if (contentType)
+        parts.set(name, { contentType, data });
+    }
+    for (const [source, rels] of relations)
+      relations.set(source, rels.filter((rel) => rel.external || parts.has(rel.target)));
+    return new Package(parts, relations);
+  }
+  has(name) {
+    return this.parts.has(name);
+  }
+  contentType(name) {
+    return this.part(name).contentType;
+  }
+  xml(name) {
+    const part = this.part(name);
+    if (part.data instanceof Uint8Array)
+      part.data = parseXml(strFromU8(part.data));
+    return part.data;
+  }
+  add(name, contentType, data) {
+    if (this.parts.has(name))
+      throw new Error(`part ${name} already exists`);
+    this.parts.set(name, { contentType, data: typeof data === "string" ? parseXml(data) : data });
+  }
+  nextPartname(pattern) {
+    const prefix = pattern(42).slice(0, pattern(42).indexOf("42"));
+    const taken = [...this.parts.keys()].filter((name) => name.startsWith(prefix));
+    for (let number = taken.length + 1;number > 0; number--) {
+      const name = pattern(number);
+      if (!taken.includes(name))
+        return name;
+    }
+    throw new Error(`no free part name like ${pattern(1)}`);
+  }
+  data(name) {
+    const data = this.part(name).data;
+    return data instanceof Uint8Array ? data : strToU8(serializeXml(data));
+  }
+  *iterRels() {
+    const visited = new Set;
+    const walk = function* (pkg, source) {
+      for (const rel of pkg.rels(source)) {
+        yield { source, rel };
+        const target = rel.target;
+        if (rel.external || visited.has(target))
+          continue;
+        visited.add(target);
+        yield* walk(pkg, target);
+      }
+    };
+    yield* walk(this, ROOT);
+  }
+  nextImagePartname(ext) {
+    const taken = [...this.parts.keys()].filter((name) => name.startsWith("/ppt/media/image")).flatMap((name) => {
+      const index = /^[a-zA-Z]+([1-9][0-9]*)?/.exec(stem2(posix.basename(name)))?.[1];
+      return index ? [Number(index)] : [];
+    }).sort((a, b) => a - b);
+    const free = taken.findIndex((used, index) => index + 1 < used);
+    return `/ppt/media/image${free < 0 ? taken.length + 1 : free + 1}.${ext}`;
+  }
+  rels(source) {
+    return this.relations.get(source) ?? [];
+  }
+  rel(source, id) {
+    const found = this.rels(source).find((rel) => rel.id === id);
+    if (!found)
+      throw new Error(`${source} has no relationship ${id}`);
+    return found;
+  }
+  related(source, type) {
+    return this.rels(source).filter((rel) => rel.type === type && !rel.external).map((rel) => rel.target);
+  }
+  relate(source, type, target, external = false) {
+    const rels = this.relations.get(source) ?? [];
+    const existing = rels.find((rel) => rel.type === type && rel.target === target && rel.external === external);
+    if (existing)
+      return existing.id;
+    const taken = new Set(rels.map((rel) => rel.id));
+    let number = rels.length + 1;
+    while (taken.has(`rId${number}`))
+      number--;
+    const id = `rId${number}`;
+    this.relations.set(source, [...rels, { id, type, target, external }]);
+    return id;
+  }
+  unrelate(source, id) {
+    this.relations.set(source, this.rels(source).filter((rel) => rel.id !== id));
+  }
+  prune() {
+    const reached = new Set([ROOT]);
+    const queue = [ROOT];
+    for (let source = queue.pop();source; source = queue.pop()) {
+      for (const rel of this.rels(source)) {
+        const target = rel.target;
+        if (rel.external || reached.has(target) || !this.parts.has(target))
+          continue;
+        reached.add(target);
+        queue.push(target);
+      }
+    }
+    for (const name of this.parts.keys())
+      if (!reached.has(name))
+        this.parts.delete(name);
+    for (const source of this.relations.keys())
+      if (!reached.has(source))
+        this.relations.delete(source);
+  }
+  save() {
+    this.prune();
+    const defaults = new Map([["rels", CONTENT_TYPE.rels], ["xml", CONTENT_TYPE.xml]]);
+    const overrides = new Map;
+    for (const [name, part] of this.parts) {
+      const ext = extension(name);
+      if (DEFAULT_TYPES.get(ext)?.includes(part.contentType))
+        defaults.set(ext, part.contentType);
+      else
+        overrides.set(name, part.contentType);
+    }
+    const typeItems = [
+      ...[...defaults].sort(byKey).map(([ext, type]) => `<Default Extension="${escapeXml(ext)}" ContentType="${escapeXml(type)}"/>`),
+      ...[...overrides].sort(byKey).map(([name, type]) => `<Override PartName="${escapeXml(name)}" ContentType="${escapeXml(type)}"/>`)
+    ];
+    const files = {
+      [TYPES_ENTRY]: strToU8(`${DECLARATION}<Types xmlns="${NS.types}">${typeItems.join("")}</Types>`)
+    };
+    for (const [source, rels] of this.relations) {
+      if (rels.length)
+        files[relsName(source).slice(1)] = strToU8(writeRels(source, rels));
+    }
+    for (const [name, part] of this.parts) {
+      files[name.slice(1)] = part.data instanceof Uint8Array ? part.data : strToU8(serializeXml(part.data));
+    }
+    return zipSync(files, { mtime: ZIP_TIME });
+  }
+  part(name) {
+    const found = this.parts.get(name);
+    if (!found)
+      throw new Error(`no part ${name}`);
+    return found;
+  }
+}
+
+// src/pptx/oxml.ts
+var EMU_PER_PT = 12700;
+var FILL_TAGS = ["a:noFill", "a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill", "a:grpFill"];
+var NOT_XML_CHAR = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
+var SURROGATE = /^[\ud800-\udfff]$/;
+function emu(points) {
+  return roundInt(points * EMU_PER_PT);
+}
+function encodable(value) {
+  const chars = [...value];
+  const start = chars.findIndex((char) => SURROGATE.test(char));
+  if (start >= 0) {
+    let end = start + 1;
+    while (end < chars.length && SURROGATE.test(chars[end]))
+      end += 1;
+    const what = end - start === 1 ? `character '\\u${chars[start].charCodeAt(0).toString(16)}' in position ${start}` : `characters in position ${start}-${end - 1}`;
+    throw new UnicodeEncodeError(`'utf-8' codec can't encode ${what}: surrogates not allowed`);
+  }
+  return value;
+}
+function isXmlText(value) {
+  return !NOT_XML_CHAR.test(value);
+}
+function xmlCompatible(value) {
+  encodable(value);
+  if (!isXmlText(value))
+    throw new ValueError("All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters");
+  return value;
+}
+function xmlValue(value) {
+  if (typeof value === "string")
+    return xmlCompatible(value);
+  return typeof value === "number" && Number.isInteger(value) ? BigInt(value).toString() : String(value);
+}
+function setText(element, value) {
+  while (element.firstChild)
+    element.removeChild(element.firstChild);
+  element.appendChild(element.ownerDocument.createTextNode(xmlCompatible(value)));
+}
+function clear(element) {
+  while (element.firstChild)
+    element.removeChild(element.firstChild);
+  for (const attribute of [...Array.from(element.attributes)])
+    element.removeAttributeNode(attribute);
+}
+function namespace(tag) {
+  return NS[tag.slice(0, tag.indexOf(":"))];
+}
+function localName(tag) {
+  return tag.slice(tag.indexOf(":") + 1);
+}
+function is(node, tag) {
+  return node.namespaceURI === namespace(tag) && node.localName === localName(tag);
+}
+function make(doc, tag, attrs = {}) {
+  const element = doc.createElementNS(namespace(tag), tag);
+  for (const [name, value] of Object.entries(attrs))
+    element.setAttribute(name, xmlValue(value));
+  return element;
+}
+function sub(parent, tag, attrs = {}) {
+  const element = make(parent.ownerDocument, tag, attrs);
+  parent.appendChild(element);
+  return element;
+}
+function elements(parent) {
+  const found = [];
+  for (let node = parent.firstChild;node; node = node.nextSibling)
+    if (node.nodeType === node.ELEMENT_NODE)
+      found.push(node);
+  return found;
+}
+function findAll(parent, tag) {
+  return elements(parent).filter((node) => is(node, tag));
+}
+function find(parent, tag) {
+  return elements(parent).find((node) => is(node, tag));
+}
+function* walk2(root) {
+  yield root;
+  for (const node of elements(root))
+    yield* walk2(node);
+}
+function* iter(root, tags) {
+  for (const node of walk2(root))
+    if (tags.some((tag) => is(node, tag)))
+      yield node;
+}
+function addNext(anchor, node) {
+  anchor.parentNode.insertBefore(node, anchor.nextSibling);
+}
+function insert(parent, index, node) {
+  parent.insertBefore(node, elements(parent)[index] ?? null);
+}
+function insertBefore(parent, node, successors) {
+  parent.insertBefore(node, elements(parent).find((sibling) => successors.some((tag) => is(sibling, tag))) ?? null);
+  return node;
+}
+function getOrAdd(parent, tag, successors = []) {
+  return find(parent, tag) ?? insertBefore(parent, make(parent.ownerDocument, tag), successors);
+}
+function remove(node) {
+  node.parentNode?.removeChild(node);
+}
+function removeChildren(parent, tags) {
+  for (const tag of tags)
+    findAll(parent, tag).forEach(remove);
+}
+
+// src/pptx/color.ts
+class ColorError extends ValueError {
+  name = "ColorError";
+}
+var HEX = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
+var PATH_KINDS = { c: "circle", r: "rect", s: "shape" };
+var CENTER = [50, 50];
+function isGradient(paint) {
+  return "stops" in paint;
+}
+function parseColor(value) {
+  const text = strip2(value);
+  if (text.toLowerCase() === "none")
+    return null;
+  if (!HEX.test(text))
+    throw new ColorError(`invalid colour ${repr(value)}`);
+  const digits = text.slice(1).toUpperCase();
+  return digits.length === 8 ? { rgb: digits.slice(2), alpha: parseInt(digits.slice(0, 2), 16) / 255 } : { rgb: digits, alpha: 1 };
+}
+function parsePaint(value) {
+  const at = value.indexOf("@");
+  const stopsText = at < 0 ? value : value.slice(0, at);
+  const spec = at < 0 ? "" : value.slice(at + 1);
+  const parts = stopsText.split(",").map(strip2).filter((part) => part);
+  if (parts.length === 1 && !spec)
+    return parseColor(parts[0]);
+  const stops = parts.map(gradientStop);
+  if (stops.length < 2)
+    throw new ColorError(`a gradient needs at least two stops: ${repr(value)}`);
+  return gradient(stops, strip2(spec), value);
+}
+function gradientStop(text) {
+  const color = parseColor(text);
+  if (color === null)
+    throw new ColorError("`none` cannot be used as a gradient stop");
+  return color;
+}
+function gradient(stops, spec, source) {
+  if (!spec)
+    return { stops, kind: "linear", angle: 0, center: CENTER };
+  const kind = PATH_KINDS[spec[0].toLowerCase()];
+  try {
+    if (kind === undefined)
+      return { stops, kind: "linear", angle: toFloat(spec), center: CENTER };
+    const numbers = spec.slice(1).split(",").map(toFloat);
+    if (numbers.length !== 2)
+      throw new ValueError("expected two numbers");
+    return { stops, kind, angle: 0, center: [numbers[0], numbers[1]] };
+  } catch (error) {
+    if (error instanceof ValueError)
+      throw new ColorError(`invalid gradient direction in ${repr(source)}`);
+    throw error;
+  }
+}
+function colorElement(doc, color, opacity = 1) {
+  const element = make(doc, "a:srgbClr", { val: color.rgb });
+  const alpha = color.alpha * opacity;
+  if (alpha < 1)
+    sub(element, "a:alpha", { val: roundInt(Math.max(alpha, 0) * 1e5) });
+  return element;
+}
+function fillElement(doc, paint, opacity = 1) {
+  if (paint === null)
+    return make(doc, "a:noFill");
+  if (!isGradient(paint)) {
+    const solid = make(doc, "a:solidFill");
+    solid.appendChild(colorElement(doc, paint, opacity));
+    return solid;
+  }
+  const gradient = make(doc, "a:gradFill");
+  const stopList = sub(gradient, "a:gsLst");
+  const last = paint.stops.length - 1;
+  paint.stops.forEach((stop, index) => sub(stopList, "a:gs", { pos: roundInt(index / last * 1e5) }).appendChild(colorElement(doc, stop, opacity)));
+  if (paint.kind === "linear") {
+    sub(gradient, "a:lin", { ang: roundInt(mod(paint.angle, 360) * 60000), scaled: "0" });
+    return gradient;
+  }
+  const [cx, cy] = paint.center;
+  sub(sub(gradient, "a:path", { path: paint.kind }), "a:fillToRect", {
+    l: roundInt(cx * 1000),
+    t: roundInt(cy * 1000),
+    r: roundInt((100 - cx) * 1000),
+    b: roundInt((100 - cy) * 1000)
+  });
+  return gradient;
+}
+
+// src/pptx/schema.ts
+var SCHEMA_VERSION = "forge.v1";
+var SCHEMA_VERSIONS = [SCHEMA_VERSION, "krl.v1.4"];
+var BLOCK_TYPES = [
+  "tbox",
+  "image",
+  "table",
+  "rect",
+  "circle",
+  "ellipse",
+  "trapezoid",
+  "chevron",
+  "home_plate",
+  "arrow",
+  "arc",
+  "barc",
+  "pie",
+  "preset",
+  "line",
+  "lines",
+  "path",
+  "chart",
+  "embedded",
+  "group"
+];
+var MACRO_TYPES = ["$for", "$grid", "$pyramid", "$connector"];
+var SOURCE_KEY = "$source";
+
+class ForgeError extends Error {
+  name = "ForgeError";
+}
+function blockType(block) {
+  return [...MACRO_TYPES, ...BLOCK_TYPES].find((name) => Object.hasOwn(block, name)) ?? null;
+}
+function isObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+class Invalid extends Error {
+  loc;
+  constructor(loc, message) {
+    super(message);
+    this.loc = loc;
+  }
+}
+var RUST_SPACE = /^[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t-\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
+var RUST_FLOAT = /^[+-]?(?:inf|infinity|nan|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)$/i;
+var RUST_INT = /^[+-]?\d+$/;
+var I64_MAX = 2 ** 63;
+var TRUE_WORDS = new Set(["1", "on", "t", "true", "y", "yes"]);
+var FALSE_WORDS = new Set(["0", "off", "f", "false", "n", "no"]);
+function withoutUnderscores(text) {
+  return text.startsWith("_") || text.endsWith("_") || text.includes("__") ? null : text.replaceAll("_", "");
+}
+function rustFloat(text) {
+  if (!RUST_FLOAT.test(text))
+    return null;
+  const lowered = text.toLowerCase().replace(/^\+/, "");
+  if (/^-?inf(inity)?$/.test(lowered))
+    return lowered.startsWith("-") ? -Infinity : Infinity;
+  return /nan$/.test(lowered) ? NaN : Number(text);
+}
+var text = (value, loc) => {
+  if (typeof value !== "string")
+    throw new Invalid(loc, "Input should be a valid string");
+  return value;
+};
+var float = (value, loc) => {
+  if (typeof value === "number")
+    return value;
+  if (typeof value === "boolean")
+    return value ? 1 : 0;
+  if (typeof value !== "string")
+    throw new Invalid(loc, "Input should be a valid number");
+  const stripped = withoutUnderscores(value);
+  const parsed = rustFloat(value.replace(RUST_SPACE, "")) ?? (stripped === null ? null : rustFloat(stripped));
+  if (parsed === null)
+    throw new Invalid(loc, "Input should be a valid number, unable to parse string as a number");
+  return parsed;
+};
+var positive = (value, loc) => {
+  const number = float(value, loc);
+  if (!(number > 0))
+    throw new Invalid(loc, "Input should be greater than 0");
+  return number;
+};
+function intFromText(raw) {
+  const trimmed = raw.replace(RUST_SPACE, "");
+  const plain = (candidate) => {
+    const stripped = withoutUnderscores(candidate);
+    const digits = RUST_INT.test(candidate) ? candidate : stripped !== null && RUST_INT.test(stripped) ? stripped : null;
+    return digits === null ? null : Number(digits) + 0;
+  };
+  const point = trimmed.indexOf(".");
+  return plain(trimmed) ?? (point >= 0 && /^0+$/.test(trimmed.slice(point + 1)) ? plain(trimmed.slice(0, point)) : null);
+}
+var int = (value, loc) => {
+  if (typeof value === "boolean")
+    return value ? 1 : 0;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value))
+      throw new Invalid(loc, "Input should be a finite number");
+    if (!Number.isInteger(value))
+      throw new Invalid(loc, "Input should be a valid integer, got a number with a fractional part");
+    if (Math.abs(value) >= I64_MAX)
+      throw new Invalid(loc, "Unable to parse input string as an integer, exceeded maximum size");
+    return value + 0;
+  }
+  if (typeof value !== "string")
+    throw new Invalid(loc, "Input should be a valid integer");
+  const parsed = intFromText(value);
+  if (parsed === null)
+    throw new Invalid(loc, "Input should be a valid integer, unable to parse string as an integer");
+  return parsed;
+};
+var bool = (value, loc) => {
+  if (typeof value === "boolean")
+    return value;
+  if (value === 0 || value === 1)
+    return value === 1;
+  if (typeof value === "string") {
+    const lowered = value.toLowerCase();
+    if (TRUE_WORDS.has(lowered))
+      return true;
+    if (FALSE_WORDS.has(lowered))
+      return false;
+  }
+  const parsing = typeof value === "string" || typeof value === "number" && Number.isInteger(value);
+  throw new Invalid(loc, parsing ? "Input should be a valid boolean, unable to interpret input" : "Input should be a valid boolean");
+};
+var textOrFlag = (value, loc) => {
+  if (typeof value === "string" || typeof value === "boolean")
+    return value;
+  if (value === 0 || value === 1)
+    return value === 1;
+  throw new Invalid(loc, "Input should be a valid string");
+};
+var object = (value, loc) => {
+  if (!isObject(value))
+    throw new Invalid(loc, "Input should be a valid dictionary");
+  return value;
+};
+var list = (value, loc) => {
+  if (!Array.isArray(value))
+    throw new Invalid(loc, "Input should be a valid list");
+  return value;
+};
+var listOf = (item) => (value, loc) => list(value, loc).map((entry, index) => item(entry, `${loc}/${index}`));
+var optional = (read) => (value, loc) => value === null ? null : read(value, loc);
+var literal = (options) => (value, loc) => {
+  const found = options.find((option) => option === value);
+  if (found === undefined) {
+    const names = options.map((option) => `'${option}'`);
+    throw new Invalid(loc, `Input should be ${names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}` : names[0]}`);
+  }
+  return found;
+};
+function model(value, loc, name) {
+  if (!isObject(value))
+    throw new Invalid(loc, `Input should be a valid dictionary or instance of ${name}`);
+  return value;
+}
+function field(source, key, loc, read, fallback) {
+  const here = loc ? `${loc}/${key}` : key;
+  if (!Object.hasOwn(source, key)) {
+    if (fallback === undefined)
+      throw new Invalid(here, "Field required");
+    return fallback;
+  }
+  return read(source[key], here);
+}
+function extras(source, declared) {
+  return Object.fromEntries(Object.entries(source).filter(([key]) => !declared.includes(key)));
+}
+var GUIDE_FIELDS = ["orient", "pos"];
+var guide = (value, loc) => {
+  const source = model(value, loc, "Guide");
+  const unknown = Object.keys(source).find((key) => !GUIDE_FIELDS.includes(key));
+  if (unknown !== undefined)
+    throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  return { orient: field(source, "orient", loc, literal(["v", "h"]), undefined), pos: field(source, "pos", loc, float, undefined) };
+};
+var PANEL_FIELDS = ["title", "layout", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
+var panel = (value, loc) => {
+  const source = model(value, loc, "Panel");
+  const at = (key, read, fallback) => field(source, key, loc, read, fallback);
+  return {
+    title: at("title", optional(text), null),
+    layout: at("layout", optional(text), null),
+    bg_color: at("bg_color", optional(text), null),
+    st: at("st", optional(text), null),
+    hidden: at("hidden", bool, false),
+    memo: at("memo", optional(text), null),
+    page_number: at("page_number", optional(textOrFlag), null),
+    page_start: at("page_start", optional(int), null),
+    transition: at("transition", optional(object), null),
+    blocks: at("blocks", listOf(object), []),
+    extra: extras(source, PANEL_FIELDS)
+  };
+};
+var DOCUMENT_FIELDS = ["schema_version", "template", "source_mime", "unit", "width", "height", "st", "margin", "page_start", "lang", "guides", "panels", "sections"];
+function parseDocument(raw) {
+  const at = (key, read, fallback) => field(raw, key, "", read, fallback);
+  try {
+    return {
+      schema_version: at("schema_version", literal(SCHEMA_VERSIONS), SCHEMA_VERSION),
+      template: at("template", optional(text), null),
+      source_mime: at("source_mime", text, "pptx"),
+      unit: at("unit", literal(["pt"]), "pt"),
+      width: at("width", positive, 960),
+      height: at("height", positive, 540),
+      st: at("st", optional(text), null),
+      margin: at("margin", optional(listOf(float)), null),
+      page_start: at("page_start", int, 1),
+      lang: at("lang", optional(text), null),
+      guides: at("guides", optional(listOf(guide)), null),
+      panels: at("panels", listOf(panel), undefined),
+      sections: at("sections", list, []),
+      extra: extras(raw, DOCUMENT_FIELDS),
+      given: { width: Object.hasOwn(raw, "width"), height: Object.hasOwn(raw, "height") }
+    };
+  } catch (error) {
+    if (error instanceof Invalid)
+      throw new ForgeError(`schema validation failed: ${error.loc}: ${error.message}`);
+    throw error;
+  }
+}
+function dumpPanel(panel) {
+  const { blocks: _, extra, ...fields } = panel;
+  return { ...fields, ...extra };
+}
+function dumpDocument(document2) {
+  const { panels: _, extra, given: __, ...fields } = document2;
+  return { ...fields, ...extra };
+}
+
+// src/pptx/style.ts
+var SIZE2 = /^(\p{Nd}+(?:\.\p{Nd}+)?)pt$/iu;
+var FLAGS = ["bold", "italic", "underline", "strike"];
+var FONT_SLOTS = { lt: "font", ea: "eaFont", cs: "csFont" };
+var FONT_PREFIX = /^((?:lt|ea|cs)(?:\+(?:lt|ea|cs))*):/i;
+function mergeStyle(parent, child) {
+  return { ...parent, ...child };
+}
+function parseSt(st) {
+  if (!truthy2(st))
+    return {};
+  if (typeof st !== "string")
+    throw new ForgeError(`st must be a string, not ${JSON.stringify(st)}`);
+  const values = {};
+  for (const token of st.split(",").map(strip2)) {
+    if (!token)
+      continue;
+    const lowered = token.toLowerCase();
+    const prefix = FONT_PREFIX.exec(token);
+    const size = SIZE2.exec(token);
+    if (prefix) {
+      const slots = new Set(prefix[1].toLowerCase().split("+"));
+      const name = strip2(token.slice(prefix[0].length));
+      const cleared = name.toLowerCase() === "none" && !slots.has("lt");
+      for (const slot of slots)
+        values[FONT_SLOTS[slot]] = cleared ? "" : name;
+    } else if (size) {
+      values.sizePt = toFloat(size[1]);
+    } else if (token.startsWith("#")) {
+      values.color = parseColor(token);
+    } else if (FLAGS.includes(lowered)) {
+      values[lowered] = true;
+    } else if (lowered.startsWith("-") && FLAGS.includes(lowered.slice(1))) {
+      values[lowered.slice(1)] = false;
+    } else {
+      values.font = token;
+    }
+  }
+  return values;
+}
+
+// src/pptx/context.ts
+var INHERITED_PROPS = [
+  "fill",
+  "stroke",
+  "line_width",
+  "dash",
+  "alignment",
+  "v_alignment",
+  "line_spacing",
+  "space_before",
+  "space_after",
+  "char_spacing",
+  "margin",
+  "margin_left",
+  "margin_right",
+  "margin_top",
+  "margin_bottom",
+  "word_wrap",
+  "autofit"
+];
+var OOXML_DEFAULT_MARGIN = [7.2, 7.2, 3.6, 3.6];
+function rootContext(env) {
+  return { env, slideNumber: 0, pageNumber: 0, style: {}, props: {}, offset: [0, 0], path: "blocks", link: null };
+}
+var MARGIN_SIDES = ["margin_left", "margin_right", "margin_top", "margin_bottom"];
+var BOX_KEYS2 = ["left", "top", "width", "height"];
+function child(ctx, node, path) {
+  const own = Object.fromEntries(INHERITED_PROPS.filter((key) => Object.hasOwn(node, key)).map((key) => [key, node[key]]));
+  return { ...ctx, style: mergeStyle(ctx.style, parseSt(node.st)), props: { ...ctx.props, ...own }, path: path ?? ctx.path };
+}
+function get2(ctx, key) {
+  return ctx.props[key] ?? null;
+}
+function textDefaults(ctx) {
+  return {
+    style: ctx.style,
+    alignment: get2(ctx, "alignment"),
+    lineSpacing: get2(ctx, "line_spacing"),
+    spaceBefore: get2(ctx, "space_before"),
+    spaceAfter: get2(ctx, "space_after"),
+    charSpacing: get2(ctx, "char_spacing"),
+    pageNumber: ctx.pageNumber,
+    link: ctx.link
+  };
+}
+function paint2(ctx, key) {
+  const value = ctx.props[key];
+  return typeof value === "string" ? parsePaint(value) : null;
+}
+function margin(ctx) {
+  const base = ctx.props.margin;
+  const given = Array.isArray(base) && base.length === 4;
+  const overrides = MARGIN_SIDES.map((side) => ctx.props[side] ?? null);
+  if (!given && overrides.every((override) => override === null))
+    return null;
+  const sides = given ? base : OOXML_DEFAULT_MARGIN;
+  const [left, right, top, bottom] = sides.map((side, index) => toFloat(overrides[index] ?? side));
+  return [left, right, top, bottom];
+}
+function resolveBbox(block) {
+  const bbox = block.bbox;
+  const values = BOX_KEYS2.map((key, index) => Object.hasOwn(block, key) ? block[key] : Array.isArray(bbox) && bbox.length === 4 ? bbox[index] : null);
+  const numbers = values.filter((value) => typeof value === "number");
+  return numbers.length === 4 ? [numbers[0], numbers[1], numbers[2], numbers[3]] : null;
+}
+function warn(ctx, message) {
+  ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${ctx.path}: ${message}`);
+}
+function record2(ctx, kind, bbox, hasText = false) {
+  const onSlide = [bbox[0] + ctx.offset[0], bbox[1] + ctx.offset[1], bbox[2], bbox[3]];
+  ctx.env.placed.push({ slide: ctx.slideNumber, path: ctx.path, kind, bbox: onSlide, hasText });
+}
+
+// src/pptx/presentation.ts
+import { readFileSync as readFileSync8 } from "fs";
+import { join as join10 } from "path";
+var TEMPLATES = join10(import.meta.dir, "templates");
+var DEFAULT_TEMPLATE = join10(TEMPLATES, "default.pptx");
+var MAIN_TYPES = [
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+  "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"
+];
+var SLIDE_SIZE_RANGE = [914400, 51206400];
+var FIRST_SLIDE_ID = 256;
+var SHAPE_TAGS = ["p:sp", "p:grpSp", "p:graphicFrame", "p:cxnSp", "p:pic", "p:contentPart"];
+var NOTES_PLACEHOLDER_NAMES = {
+  sldImg: "Slide Image Placeholder",
+  body: "Notes Placeholder",
+  sldNum: "Slide Number Placeholder"
+};
+var TEXT_PLACEHOLDERS = new Set(["title", "ctrTitle", "subTitle", "body", "obj"]);
+var NOT_XML_CHAR2 = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff}]/u;
+var DECLARE = `xmlns:a="${NS.a}" xmlns:p="${NS.p}" xmlns:r="${NS.r}"`;
+var SLIDE_XML = `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` + `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+function template(name) {
+  return readFileSync8(join10(TEMPLATES, name), "utf8");
+}
+function xmlText(value) {
+  if (NOT_XML_CHAR2.test(value))
+    throw new ValueError("All strings must be XML compatible: Unicode or ASCII, no NULL bytes or control characters");
+  return value;
+}
+function setText2(element, value) {
+  while (element.firstChild)
+    element.removeChild(element.firstChild);
+  if (value)
+    element.appendChild(element.ownerDocument.createTextNode(xmlText(value)));
+}
+function fragment(doc, xml) {
+  return doc.importNode(parseXml(xml).documentElement, true);
+}
+function isShape(element) {
+  return SHAPE_TAGS.some((tag) => is(element, tag));
+}
+function rId(element) {
+  return element.getAttributeNS(NS.r, "id") ?? "";
+}
+function escapeControls(text) {
+  return text.replace(/[\x00-\x08\x0b-\x1f]/g, (char) => `_x${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`);
+}
+function placeholder(shape) {
+  const first = elements(shape)[0];
+  const properties = first && find(first, "p:nvPr");
+  return properties && find(properties, "p:ph");
+}
+function setParagraphs(body, text) {
+  findAll(body, "a:p").forEach(remove);
+  for (const line of text.split(`
+`)) {
+    const paragraph = sub(body, "a:p");
+    line.split("\v").forEach((piece, index) => {
+      if (index > 0)
+        sub(paragraph, "a:br");
+      if (piece)
+        setText2(sub(sub(paragraph, "a:r"), "a:t"), escapeControls(piece));
+    });
+  }
+}
+
+class Presentation {
+  pkg;
+  part;
+  slides = [];
+  constructor(pkg, part) {
+    this.pkg = pkg;
+    this.part = part;
+  }
+  static open(bytes, path) {
+    const pkg = Package.open(bytes);
+    const part = pkg.related("/", REL.officeDocument)[0];
+    if (part === undefined)
+      throw new Error(`${path} has no main document part`);
+    const type = pkg.contentType(part);
+    if (!MAIN_TYPES.includes(type))
+      throw new ValueError(`file '${path}' is not a PowerPoint file, content type is '${type}'`);
+    return new Presentation(pkg, part);
+  }
+  get root() {
+    return this.pkg.xml(this.part).documentElement;
+  }
+  slideIdList() {
+    return getOrAdd(this.root, "p:sldIdLst", ["p:sldSz", "p:notesSz"]);
+  }
+  slideSize() {
+    const size = find(this.root, "p:sldSz");
+    if (!size)
+      throw new TypeError("unsupported operand type(s) for /: 'NoneType' and 'int'");
+    return [Number(size.getAttribute("cx")), Number(size.getAttribute("cy"))];
+  }
+  setSlideSize(width, height) {
+    const size = getOrAdd(this.root, "p:sldSz", ["p:notesSz"]);
+    for (const [name, side, value] of [["cx", "width", width], ["cy", "height", height]]) {
+      if (value < SLIDE_SIZE_RANGE[0] || value > SLIDE_SIZE_RANGE[1]) {
+        const [low, high] = SLIDE_SIZE_RANGE.map((emu) => formatG(emu / EMU_PER_PT));
+        throw new ForgeError(`slide ${side} ${formatG(value / EMU_PER_PT)}pt is outside the ${low}-${high}pt PowerPoint allows`);
+      }
+      size.setAttribute(name, String(value));
+    }
+  }
+  layouts() {
+    const masters = getOrAdd(this.root, "p:sldMasterIdLst", ["p:notesMasterIdLst", "p:handoutMasterIdLst", "p:sldIdLst", "p:sldSz", "p:notesSz"]);
+    return findAll(masters, "p:sldMasterId").flatMap((entry) => {
+      const master = this.pkg.rel(this.part, rId(entry)).target;
+      const list = find(this.pkg.xml(master).documentElement, "p:sldLayoutIdLst");
+      return (list ? findAll(list, "p:sldLayoutId") : []).map((item) => {
+        const part = this.pkg.rel(master, rId(item)).target;
+        const data = find(this.pkg.xml(part).documentElement, "p:cSld");
+        return { part, name: data?.getAttribute("name") ?? "" };
+      });
+    });
+  }
+  addSlide(layout) {
+    const list = this.slideIdList();
+    const part = `/ppt/slides/slide${findAll(list, "p:sldId").length + 1}.xml`;
+    this.pkg.add(part, CONTENT_TYPE.slide, SLIDE_XML);
+    this.pkg.relate(part, REL.slideLayout, layout.part);
+    const id = this.pkg.relate(this.part, REL.slide, part);
+    const used = findAll(list, "p:sldId").map((entry) => Number(entry.getAttribute("id")));
+    const entry = sub(list, "p:sldId", { id: Math.max(FIRST_SLIDE_ID - 1, ...used) + 1 });
+    entry.setAttributeNS(NS.r, "r:id", id);
+    const slide = { part, root: this.pkg.xml(part).documentElement };
+    this.slides.push(slide);
+    return slide;
+  }
+  notes(slide) {
+    const part = this.pkg.related(slide.part, REL.notesSlide)[0];
+    return part && this.pkg.xml(part).documentElement;
+  }
+  setNotes(slide, text) {
+    const notes = this.notes(slide) ?? this.addNotes(slide);
+    const tree = find(find(notes, "p:cSld"), "p:spTree");
+    const body = elements(tree).find((shape) => isShape(shape) && placeholder(shape)?.getAttribute("type") === "body");
+    if (!body)
+      throw new TypeError("'NoneType' object has no attribute 'text'");
+    const txBody = find(body, "p:txBody") ?? insertBefore(body, fragment(notes.ownerDocument, `<p:txBody ${DECLARE}><a:bodyPr/><a:p/></p:txBody>`), ["p:extLst"]);
+    setParagraphs(txBody, text);
+  }
+  coreProperties() {
+    const found = this.pkg.related("/", REL.coreProperties);
+    if (found.length > 1)
+      throw new ValueError(`multiple relationships of type '${REL.coreProperties}' in collection`);
+    if (found[0])
+      return this.pkg.xml(found[0]).documentElement;
+    const part = "/docProps/core.xml";
+    this.pkg.add(part, CONTENT_TYPE.coreProperties, `<cp:coreProperties xmlns:cp="${NS.cp}" xmlns:dc="${NS.dc}" xmlns:dcterms="${NS.dcterms}"/>`);
+    const root = this.pkg.xml(part).documentElement;
+    setCoreProperty(root, "dc:title", "PowerPoint Presentation");
+    setCoreProperty(root, "cp:lastModifiedBy", "python-pptx");
+    setCoreProperty(root, "cp:revision", "1");
+    root.setAttributeNS(NS.xmlns, "xmlns:xsi", NS.xsi);
+    setCoreProperty(root, "dcterms:modified", new Date().toISOString().replace(/\.\d+Z$/, "Z")).setAttributeNS(NS.xsi, "xsi:type", "dcterms:W3CDTF");
+    this.pkg.relate("/", REL.coreProperties, part);
+    return root;
+  }
+  save() {
+    return this.pkg.save();
+  }
+  notesMaster() {
+    const found = this.pkg.related(this.part, REL.notesMaster);
+    if (found.length > 1)
+      throw new ValueError(`multiple relationships of type '${REL.notesMaster}' in collection`);
+    if (found[0])
+      return found[0];
+    const master = "/ppt/notesMasters/notesMaster1.xml";
+    this.pkg.add(master, CONTENT_TYPE.notesMaster, template("notesMaster.xml"));
+    const theme = this.pkg.nextPartname((number) => `/ppt/theme/theme${number}.xml`);
+    this.pkg.add(theme, CONTENT_TYPE.theme, template("theme.xml"));
+    this.pkg.relate(master, REL.theme, theme);
+    this.pkg.relate(this.part, REL.notesMaster, master);
+    return master;
+  }
+  addNotes(slide) {
+    const master = this.notesMaster();
+    const part = this.pkg.nextPartname((number) => `/ppt/notesSlides/notesSlide${number}.xml`);
+    this.pkg.add(part, CONTENT_TYPE.notesSlide, template("notes.xml"));
+    this.pkg.relate(part, REL.notesMaster, master);
+    this.pkg.relate(part, REL.slide, slide.part);
+    const notes = this.pkg.xml(part).documentElement;
+    const masterTree = find(find(this.pkg.xml(master).documentElement, "p:cSld"), "p:spTree");
+    for (const shape of elements(masterTree)) {
+      const ph = isShape(shape) ? placeholder(shape) : undefined;
+      if (ph && Object.hasOwn(NOTES_PLACEHOLDER_NAMES, ph.getAttribute("type") ?? "obj"))
+        clonePlaceholder(notes, ph);
+    }
+    this.pkg.relate(slide.part, REL.notesSlide, part);
+    return notes;
+  }
+}
+var COORDINATE = [-27273042329600n, 27273042316900n];
+var POSITIVE_COORDINATE = [0n, 27273042316900n];
+var TABLE_URI = "http://schemas.openxmlformats.org/drawingml/2006/table";
+var CHART_URI = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+var DEFAULT_TABLE_STYLE = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
+var SHAPE_STYLE = (line, fill, effect, font) => `<p:style><a:lnRef idx="${line}"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="${fill}"><a:schemeClr val="accent1"/></a:fillRef>` + `<a:effectRef idx="${effect}"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="${font}"/></a:fontRef></p:style>`;
+function int2(value) {
+  return BigInt(value).toString();
+}
+function nextShapeId(tree) {
+  return Math.max(0, ...allIds(tree.ownerDocument.documentElement)) + 1;
+}
+function firstFreeId(tree) {
+  const used = new Set(allIds(tree.ownerDocument.documentElement));
+  let id = 1;
+  while (used.has(id))
+    id += 1;
+  return id;
+}
+function frame(shape) {
+  if (is(shape, "p:graphicFrame"))
+    return find(shape, "p:xfrm");
+  const properties = find(shape, "p:spPr") ?? find(shape, "p:grpSpPr");
+  return properties && find(properties, "a:xfrm");
+}
+function inRange(value, [low, high]) {
+  if (value < low || value > high)
+    throw new ValueError(`value must be in range ${low} to ${high} inclusive, got ${value}`);
+  return value.toString();
+}
+function setPoint(transform, tag, names, values, range) {
+  const point = find(transform, tag);
+  names.forEach((name, index) => point.setAttribute(name, inRange(values[index], range)));
+}
+function recalculateExtents(group) {
+  if (!is(group, "p:grpSp"))
+    return;
+  const frames = elements(group).filter(isShape).flatMap((shape) => frame(shape) ?? []);
+  const read = (transform, tag, name) => BigInt(find(transform, tag).getAttribute(name));
+  const lefts = frames.map((transform) => read(transform, "a:off", "x"));
+  const tops = frames.map((transform) => read(transform, "a:off", "y"));
+  const rights = frames.map((transform, index) => lefts[index] + read(transform, "a:ext", "cx"));
+  const bottoms = frames.map((transform, index) => tops[index] + read(transform, "a:ext", "cy"));
+  const least = (values) => values.reduce((a, b) => b < a ? b : a, values[0] ?? 0n);
+  const most = (values) => values.reduce((a, b) => b > a ? b : a, values[0] ?? 0n);
+  const x = least(lefts);
+  const y = least(tops);
+  const transform = find(find(group, "p:grpSpPr"), "a:xfrm");
+  for (const [tag, name, value] of [["a:chOff", "x", x], ["a:off", "x", x], ["a:chOff", "y", y], ["a:off", "y", y]])
+    setPoint(transform, tag, [name, name], [value, value], COORDINATE);
+  const cx = most(rights) - x;
+  const cy = most(bottoms) - y;
+  for (const [tag, name, value] of [["a:chExt", "cx", cx], ["a:ext", "cx", cx], ["a:chExt", "cy", cy], ["a:ext", "cy", cy]])
+    setPoint(transform, tag, [name, name], [value, value], POSITIVE_COORDINATE);
+  recalculateExtents(group.parentNode);
+}
+function addShapeXml(tree, xml) {
+  const shape = insertBefore(tree, fragment(tree.ownerDocument, xml), ["p:extLst"]);
+  recalculateExtents(tree);
+  return shape;
+}
+function addTextbox(tree, [x, y, cx, cy]) {
+  const id = nextShapeId(tree);
+  return addShapeXml(tree, `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name="TextBox ${id - 1}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>` + `<p:spPr><a:xfrm><a:off x="${int2(x)}" y="${int2(y)}"/><a:ext cx="${int2(cx)}" cy="${int2(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>` + `<p:txBody><a:bodyPr wrap="none"><a:spAutoFit/></a:bodyPr><a:lstStyle/><a:p/></p:txBody></p:sp>`);
+}
+function addRectangle(tree, [x, y, cx, cy]) {
+  const id = nextShapeId(tree);
+  return addShapeXml(tree, `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name="Rectangle ${id - 1}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` + `<p:spPr><a:xfrm><a:off x="${int2(x)}" y="${int2(y)}"/><a:ext cx="${int2(cx)}" cy="${int2(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` + `${SHAPE_STYLE(1, 3, 2, "lt1")}<p:txBody><a:bodyPr rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/></a:p></p:txBody></p:sp>`);
+}
+function addConnector(tree, beginX, beginY, endX, endY) {
+  const id = nextShapeId(tree);
+  const flip = (beginX > endX ? ' flipH="1"' : "") + (beginY > endY ? ' flipV="1"' : "");
+  const [x, y] = [Math.min(beginX, endX), Math.min(beginY, endY)];
+  const [cx, cy] = [BigInt(endX) - BigInt(beginX), BigInt(endY) - BigInt(beginY)].map((value) => value < 0n ? -value : value);
+  return addShapeXml(tree, `<p:cxnSp ${DECLARE}><p:nvCxnSpPr><p:cNvPr id="${id}" name="Connector ${id - 1}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>` + `<p:spPr><a:xfrm${flip}><a:off x="${int2(x)}" y="${int2(y)}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="line"><a:avLst/></a:prstGeom></p:spPr>` + `${SHAPE_STYLE(2, 0, 1, "tx1")}</p:cxnSp>`);
+}
+function floorDiv(value, divisor) {
+  const quotient = value / divisor;
+  return quotient * divisor !== value && value < 0n !== divisor < 0n ? quotient - 1n : quotient;
+}
+function graphicFrame(id, name, [x, y, cx, cy], uri, content) {
+  return `<p:graphicFrame ${DECLARE}><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${name}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>` + `<p:xfrm><a:off x="${int2(x)}" y="${int2(y)}"/><a:ext cx="${int2(cx)}" cy="${int2(cy)}"/></p:xfrm><a:graphic><a:graphicData uri="${uri}">${content}</a:graphicData></a:graphic></p:graphicFrame>`;
+}
+function addTable(tree, rows, columns, box) {
+  const id = nextShapeId(tree);
+  const [width, height] = [BigInt(box[2]), BigInt(box[3])];
+  const [rowCount, columnCount] = [BigInt(rows), BigInt(columns)];
+  const columnWidth = floorDiv(width, columnCount);
+  const rowHeight = floorDiv(height, rowCount);
+  const gridColumns = Array.from({ length: columns }, (_, index) => {
+    const w = index === columns - 1 ? width - (columnCount - 1n) * columnWidth : columnWidth;
+    return `<a:gridCol w="${inRange(w, COORDINATE)}"/>`;
+  });
+  const cell = "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>";
+  const tableRows = Array.from({ length: rows }, (_, index) => {
+    const h = index === rows - 1 ? height - (rowCount - 1n) * rowHeight : rowHeight;
+    return `<a:tr h="${inRange(h, COORDINATE)}">${cell.repeat(columns)}</a:tr>`;
+  });
+  const table = `<a:tbl><a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>${DEFAULT_TABLE_STYLE}</a:tableStyleId></a:tblPr><a:tblGrid>${gridColumns.join("")}</a:tblGrid>${tableRows.join("")}</a:tbl>`;
+  return insertBefore(tree, fragment(tree.ownerDocument, graphicFrame(id, `Table ${id - 1}`, box, TABLE_URI, table)), ["p:extLst"]);
+}
+function addChartFrame(tree, relationshipId, box) {
+  const id = nextShapeId(tree);
+  const chart = `<c:chart xmlns:c="${NS.c}" r:id="${relationshipId}"/>`;
+  const frame = tree.appendChild(fragment(tree.ownerDocument, graphicFrame(id, `Chart ${id - 1}`, box, CHART_URI, chart)));
+  recalculateExtents(tree);
+  return frame;
+}
+function addPicture(tree, relationshipId, description, box) {
+  const id = nextShapeId(tree);
+  const [x, y, cx, cy] = box;
+  const picture = fragment(tree.ownerDocument, `<p:pic ${DECLARE}><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id - 1}" descr=""/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` + `<p:blipFill><a:blip r:embed="${relationshipId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` + `<p:spPr><a:xfrm><a:off x="${int2(x)}" y="${int2(y)}"/><a:ext cx="${int2(cx)}" cy="${int2(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`);
+  if (description.includes('"') || NOT_XML_CHAR2.test(description))
+    throw new Error(`the picture template cannot hold the file name ${description}`);
+  find(find(picture, "p:nvPicPr"), "p:cNvPr").setAttribute("descr", description);
+  insertBefore(tree, picture, ["p:extLst"]);
+  recalculateExtents(tree);
+  return picture;
+}
+function addGroupShape(tree) {
+  const id = firstFreeId(tree);
+  return insertBefore(tree, fragment(tree.ownerDocument, `<p:grpSp ${DECLARE}><p:nvGrpSpPr><p:cNvPr id="${id}" name="Group ${id - 1}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` + `<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:grpSp>`), ["p:extLst"]);
+}
+function setGroupFrame(group, [x, y, cx, cy]) {
+  const transform = find(find(group, "p:grpSpPr"), "a:xfrm");
+  setPoint(transform, "a:off", ["x", "y"], [BigInt(x), BigInt(y)], COORDINATE);
+  setPoint(transform, "a:chOff", ["x", "y"], [0n, 0n], COORDINATE);
+  for (const tag of ["a:ext", "a:chExt"])
+    setPoint(transform, tag, ["cx", "cy"], [BigInt(cx), BigInt(cy)], POSITIVE_COORDINATE);
+}
+function setShapeName(shape, name) {
+  find(elements(shape)[0], "p:cNvPr").setAttribute("name", xmlCompatible(name));
+}
+function setCoreProperty(root, tag, value) {
+  if ([...value].length > 255)
+    throw new ForgeError(`the document ${tag.split(":")[1]} is ${[...value].length} characters long; PowerPoint allows 255`);
+  const element = getOrAdd(root, tag);
+  setText2(element, value);
+  return element;
+}
+function clonePlaceholder(notes, ph) {
+  const type = ph.getAttribute("type") ?? "obj";
+  const orient = ph.getAttribute("orient") ?? "horz";
+  const size = ph.getAttribute("sz") ?? "full";
+  const index = Number(ph.getAttribute("idx") ?? 0);
+  const id = Math.max(0, ...allIds(notes)) + 1;
+  const base = `${orient === "vert" ? "Vertical " : ""}${NOTES_PLACEHOLDER_NAMES[type]}`;
+  const names = new Set([...iter(notes, ["p:cNvPr"])].map((node) => node.getAttribute("name")));
+  let number = id - 1;
+  while (names.has(`${base} ${number}`))
+    number += 1;
+  const doc = notes.ownerDocument;
+  const shape = fragment(doc, `<p:sp ${DECLARE}><p:nvSpPr><p:cNvPr id="${id}" name=""/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr><p:spPr/></p:sp>`);
+  find(find(shape, "p:nvSpPr"), "p:cNvPr").setAttribute("name", `${base} ${number}`);
+  const attrs = [["type", type, "obj"], ["idx", String(index), "0"], ["orient", orient, "horz"], ["sz", size, "full"]];
+  const added = sub(find(find(shape, "p:nvSpPr"), "p:nvPr"), "p:ph");
+  for (const [name, value, fallback] of attrs)
+    if (value !== fallback)
+      added.setAttribute(name, value);
+  if (TEXT_PLACEHOLDERS.has(type))
+    shape.appendChild(fragment(doc, `<p:txBody ${DECLARE}><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>`));
+  insertBefore(find(find(notes, "p:cSld"), "p:spTree"), shape, ["p:extLst"]);
+}
+function allIds(root) {
+  return [...walk2(root)].map((element) => element.getAttribute("id")).flatMap((id) => id !== null && /^\d+$/.test(id) ? [Number(id)] : []);
+}
+
+// src/pptx/xlsx.ts
+var DECLARATION2 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+`;
+var LAST_ROW = 1048575;
+var LAST_COLUMN = 16383;
+var MAX_STRING = 32767;
+var MAX_URL = 2079;
+var MAX_URLS = 65530;
+var FIRST_CUSTOM_FORMAT = 164;
+var CATEGORY_COLUMN_WIDTH = 10.7109375;
+var GENERAL = "General";
+var DYNAMIC_FUNCTIONS = [
+  "ANCHORARRAY",
+  "BYCOL",
+  "BYROW",
+  "CHOOSECOLS",
+  "CHOOSEROWS",
+  "DROP",
+  "EXPAND",
+  "FILTER",
+  "HSTACK",
+  "LAMBDA",
+  "MAKEARRAY",
+  "MAP",
+  "RANDARRAY",
+  "REDUCE",
+  "SCAN",
+  "SINGLE",
+  "SEQUENCE",
+  "SORT",
+  "SORTBY",
+  "SWITCH",
+  "TAKE",
+  "TEXTSPLIT",
+  "TOCOL",
+  "TOROW",
+  "UNIQUE",
+  "VSTACK",
+  "WRAPCOLS",
+  "WRAPROWS",
+  "XLOOKUP"
+];
+var WORD_START = "(?<![\\p{L}\\p{N}_])";
+var DYNAMIC = new RegExp(`${WORD_START}(?:${DYNAMIC_FUNCTIONS.join("|")})\\(`, "u");
+var PREFIXED = DYNAMIC_FUNCTIONS.map((name) => {
+  const pattern = name === "SINGLE" ? "\\SINGLE\\(" : `${WORD_START}${name}\\(`;
+  const prefix = name === "FILTER" || name === "SORT" ? "_xlfn._xlws." : "_xlfn.";
+  return [new RegExp(pattern, "gu"), `${prefix}${name}(`];
+});
+var URL2 = /^(?:(?:ftp|http)s?:\/\/|mailto:|(?:in|ex)ternal:|file:\/\/)/;
+var EDGE_SPACE2 = new RegExp(`^[${SPACE2}]|[${SPACE2}]$`);
+function truncated(text) {
+  if (text.length <= MAX_STRING)
+    return text;
+  let length = 0;
+  let end = 0;
+  for (const char of text) {
+    length += char.length;
+    if (length > MAX_STRING)
+      break;
+    end += char.length;
+  }
+  return text.slice(0, end);
+}
+function columnName(index) {
+  let name = "";
+  for (let rest = index + 1;rest > 0; rest = Math.floor((rest - 1) / 26))
+    name = String.fromCharCode(65 + (rest - 1) % 26) + name;
+  return name;
+}
+function preparedFormula(text) {
+  let formula = text.startsWith("{") ? text.slice(1) : text;
+  if (formula.startsWith("="))
+    formula = formula.slice(1);
+  if (formula.endsWith("}"))
+    formula = formula.slice(0, -1);
+  if (formula.includes("_xlfn."))
+    return formula;
+  return PREFIXED.reduce((current, [pattern, replacement]) => current.replace(pattern, replacement), formula);
+}
+function relativePath(path) {
+  if (path.startsWith("\\\\"))
+    return false;
+  if (!path.length)
+    throw new IndexError("string index out of range");
+  if (/^\p{L}/u.test(path)) {
+    if (path.length < 2)
+      throw new IndexError("string index out of range");
+    if (path[1] === ":")
+      return false;
+  }
+  return true;
+}
+function linkText(url) {
+  if (url.startsWith("mailto:"))
+    return url.replace("mailto:", "");
+  if (url.startsWith("internal:"))
+    return url.replace("internal:", "");
+  if (url.startsWith("file://") || url.startsWith("external:")) {
+    const path = url.replace("external:", "file:///").replace("file:///", "").replace("file://", "").replaceAll("/", "\\");
+    relativePath(path);
+    return path;
+  }
+  return url;
+}
+function escapeControls2(text) {
+  return text.replace(/(_x[0-9a-fA-F]{4}_)/g, "_x005F$1").replace(/[\x00-\x08\x0b-\x1f]/g, (char) => `_x${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`).replaceAll("\uFFFE", "_xFFFE_").replaceAll("\uFFFF", "_xFFFF_");
+}
+function escapeText(text) {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+function escapeAttribute(text) {
+  return escapeText(text).replaceAll('"', "&quot;").replaceAll(`
+`, "&#xA;");
+}
+
+class Sheet {
+  rows = new Map;
+  strings = [];
+  indexes = new Map;
+  formats = [];
+  links = 0;
+  widened = false;
+  format(numberFormat) {
+    return this.formats.push(numberFormat) - 1;
+  }
+  widenFirstColumn() {
+    this.widened = true;
+  }
+  write(row, column, token, format) {
+    if (token === null)
+      return this.blank(row, column, format);
+    if (typeof token === "number")
+      return this.number(row, column, token, format);
+    if (token === "")
+      return this.blank(row, column, format);
+    if (token.startsWith("=") || token.startsWith("{=") && token.endsWith("}"))
+      return this.formula(row, column, token, format);
+    if (token.includes(":") && URL2.test(token))
+      return this.url(row, column, token, format);
+    return this.string(row, column, token, format);
+  }
+  writeColumn(row, column, tokens, format) {
+    for (const [offset, token] of tokens.entries())
+      if (this.write(row + offset, column, token, format))
+        return;
+  }
+  save() {
+    const ids = this.formatIds();
+    const xfs = [0n, ...new Set(ids.filter((id) => id !== null))];
+    const style = (format) => format === null ? null : xfs.indexOf(ids[format]);
+    const book = Package.create();
+    book.add("/xl/workbook.xml", CONTENT_TYPE.workbook, strToU8(this.workbookXml()));
+    book.add("/xl/worksheets/sheet1.xml", CONTENT_TYPE.worksheet, strToU8(this.sheetXml(style)));
+    book.add("/xl/styles.xml", CONTENT_TYPE.styles, strToU8(this.stylesXml(xfs, ids)));
+    book.relate("/", REL.officeDocument, "/xl/workbook.xml");
+    book.relate("/xl/workbook.xml", REL.worksheet, "/xl/worksheets/sheet1.xml");
+    book.relate("/xl/workbook.xml", REL.styles, "/xl/styles.xml");
+    if (this.strings.length) {
+      book.add("/xl/sharedStrings.xml", CONTENT_TYPE.sharedStrings, strToU8(this.sharedStringsXml()));
+      book.relate("/xl/workbook.xml", REL.sharedStrings, "/xl/sharedStrings.xml");
+    }
+    return book.save();
+  }
+  outside(row, column) {
+    return row > LAST_ROW || column > LAST_COLUMN;
+  }
+  put(row, column, content, format) {
+    if (this.outside(row, column))
+      return -1;
+    const cells = this.rows.get(row) ?? new Map;
+    this.rows.set(row, cells.set(column, { content, format }));
+    return 0;
+  }
+  blank(row, column, format) {
+    return format === null ? 0 : this.put(row, column, { kind: "blank" }, format);
+  }
+  number(row, column, value, format) {
+    if (!Number.isFinite(value))
+      throw new TypeError("NAN/INF not supported in write_number() without 'nan_inf_to_errors' Workbook() option");
+    return this.put(row, column, { kind: "number", text: formatGeneral(value, 16).toUpperCase() }, format);
+  }
+  formula(row, column, text, format) {
+    if (this.outside(row, column))
+      return -1;
+    const array = DYNAMIC.test(text) || text.startsWith("{") && text.endsWith("}");
+    return this.put(row, column, { kind: "formula", formula: preparedFormula(text), array }, format);
+  }
+  url(row, column, url, format) {
+    if (this.outside(row, column))
+      return -1;
+    const hash = url.indexOf("#");
+    const [link, anchor] = hash < 0 ? [url, ""] : [url.slice(0, hash), url.slice(hash + 1)];
+    if (link.length > MAX_URL || anchor.length > MAX_URL)
+      return -3;
+    const text = linkText(url);
+    this.links += 1;
+    if (this.links > MAX_URLS)
+      return -4;
+    return this.string(row, column, text, format);
+  }
+  string(row, column, text, format) {
+    if (this.outside(row, column))
+      return -1;
+    const kept = truncated(text);
+    let index = this.indexes.get(kept);
+    if (index === undefined) {
+      index = this.strings.push(kept) - 1;
+      this.indexes.set(kept, index);
+    }
+    this.put(row, column, { kind: "string", index }, format);
+    return kept === text ? 0 : -2;
+  }
+  formatIds() {
+    const used = new Set([...this.rows.values()].flatMap((cells) => [...cells.values()].map((cell) => cell.format)));
+    const custom = new Map;
+    return this.formats.map((numberFormat, index) => {
+      if (!used.has(index))
+        return null;
+      if (typeof numberFormat !== "string") {
+        if (typeof numberFormat === "object" && numberFormat !== null)
+          throw new TypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(numberFormat)}'`);
+        const id = toInt(numberFormat);
+        return id === 0n ? 1n : id;
+      }
+      if (numberFormat === "0")
+        return 1n;
+      if (numberFormat === GENERAL)
+        return 0n;
+      const id = custom.get(numberFormat) ?? BigInt(FIRST_CUSTOM_FORMAT + custom.size);
+      custom.set(numberFormat, id);
+      return id;
+    });
+  }
+  workbookXml() {
+    return `${DECLARATION2}<workbook xmlns="${NS.ss}" xmlns:r="${NS.r}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+  }
+  sheetXml(style) {
+    const columns = this.widened ? `<cols><col min="1" max="1" width="${CATEGORY_COLUMN_WIDTH}" customWidth="1"/></cols>` : "";
+    const rows = [...this.rows.entries()].sort(([a], [b]) => a - b).map(([row, cells]) => {
+      const body = [...cells.entries()].sort(([a], [b]) => a - b).map(([column, cell]) => this.cellXml(`${columnName(column)}${row + 1}`, cell, style(cell.format))).join("");
+      return `<row r="${row + 1}">${body}</row>`;
+    });
+    return `${DECLARATION2}<worksheet xmlns="${NS.ss}">${columns}<sheetData>${rows.join("")}</sheetData></worksheet>`;
+  }
+  cellXml(ref, cell, style) {
+    const attributes = `r="${ref}"${style === null ? "" : ` s="${style}"`}`;
+    const content = cell.content;
+    if (content.kind === "number")
+      return `<c ${attributes}><v>${content.text}</v></c>`;
+    if (content.kind === "string")
+      return `<c ${attributes} t="s"><v>${content.index}</v></c>`;
+    if (content.kind === "blank")
+      return `<c ${attributes}/>`;
+    const array = content.array ? ` t="array" ref="${ref}"` : "";
+    return `<c ${attributes}><f${array}>${escapeText(content.formula)}</f><v>0</v></c>`;
+  }
+  stylesXml(xfs, ids) {
+    const custom = [...new Set(ids.filter((id) => id !== null && id >= FIRST_CUSTOM_FORMAT))];
+    const codes = custom.map((id) => `<numFmt numFmtId="${id}" formatCode="${escapeAttribute(this.formats[ids.indexOf(id)])}"/>`);
+    const numberFormats = codes.length ? `<numFmts count="${codes.length}">${codes.join("")}</numFmts>` : "";
+    const cellFormats = xfs.map((id) => `<xf numFmtId="${id}" fontId="0" fillId="0" borderId="0" xfId="0"${id ? ' applyNumberFormat="1"' : ""}/>`);
+    return `${DECLARATION2}<styleSheet xmlns="${NS.ss}">${numberFormats}<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>` + `<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>` + `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>` + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` + `<cellXfs count="${cellFormats.length}">${cellFormats.join("")}</cellXfs>` + `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  }
+  sharedStringsXml() {
+    const items = this.strings.map((text) => {
+      const escaped = escapeControls2(text);
+      if (escaped.startsWith("<r>") && escaped.endsWith("</r>"))
+        return `<si>${escaped}</si>`;
+      const preserve = EDGE_SPACE2.test(escaped) ? ' xml:space="preserve"' : "";
+      return `<si><t${preserve}>${escapeText(escaped)}</t></si>`;
+    });
+    return `${DECLARATION2}<sst xmlns="${NS.ss}" count="${this.strings.length}" uniqueCount="${this.strings.length}">${items.join("")}</sst>`;
+  }
+}
+function categoryWorkbook(categories, series) {
+  const sheet = new Sheet;
+  const categoryFormat = sheet.format(GENERAL);
+  const depth = categories.length ? 1 : 0;
+  if (depth) {
+    sheet.widenFirstColumn();
+    categories.forEach((label, offset) => sheet.write(offset + 1, 0, label, categoryFormat));
+  }
+  series.forEach((column, index) => {
+    const format = sheet.format(column.numberFormat);
+    sheet.write(0, index + depth, column.name, null);
+    sheet.writeColumn(1, index + depth, column.values, format);
+  });
+  return sheet.save();
+}
+
+// src/pptx/chart.ts
+var HEAD = `<?xml version='1.0' encoding='UTF-8' standalone='yes'?>
+` + `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+`;
+var TEXT_PROPERTIES = (end) => `  <c:txPr>
+    <a:bodyPr/>
+    <a:lstStyle/>
+    <a:p>
+      <a:pPr>
+` + `        <a:defRPr sz="1800"/>
+` + `      </a:pPr>
+      ${end}
+    </a:p>
+  </c:txPr>
+</c:chartSpace>
+`;
+var LEGEND = `    <c:legend>
+      <c:legendPos val="r"/>
+      <c:layout/>
+      <c:overlay val="0"/>
+    </c:legend>
+`;
+var NO_LABELS = `        <c:dLbls>
+` + `          <c:showLegendKey val="0"/>
+          <c:showVal val="0"/>
+          <c:showCatName val="0"/>
+` + `          <c:showSerName val="0"/>
+          <c:showPercent val="0"/>
+          <c:showBubbleSize val="0"/>
+`;
+var WELL_FORMED_TEXT = /^(?:[^<&]|&(?:amp|lt|gt|quot|apos);|&#[0-9]+;|&#x[0-9a-fA-F]+;)*$/;
+var CHARACTER_REFERENCE = /&#(x[0-9a-fA-F]+|[0-9]+);/g;
+function escape3(text) {
+  return text.replaceAll("&", "&amp;").replaceAll(">", "&gt;").replaceAll("<", "&lt;");
+}
+function columnReference(number) {
+  if (number < 1 || number > 16384)
+    throw new ValueError("column_number must be in range 1-16384");
+  let reference = "";
+  for (let rest = number;rest; rest = Math.floor((rest - 1) / 26))
+    reference = String.fromCharCode(64 + (rest % 26 || 26)) + reference;
+  return reference;
+}
+function categoriesReference(data) {
+  if (!data.categories.length)
+    throw new ValueError("chart data contains no categories");
+  return `Sheet1!$A$2:$A$${data.categories.length + 1}`;
+}
+function seriesXml(data, index, between, after = "") {
+  const series = data.series[index];
+  const column = columnReference(1 + (data.categories.length ? 1 : 0) + index);
+  const tx = `          <c:tx>
+            <c:strRef>
+` + `              <c:f>Sheet1!$${column}$1</c:f>
+` + `              <c:strCache>
+                <c:ptCount val="1"/>
+                <c:pt idx="0">
+` + `                  <c:v>${escape3(series.name)}</c:v>
+` + `                </c:pt>
+              </c:strCache>
+            </c:strRef>
+          </c:tx>
+`;
+  const reference = categoriesReference(data);
+  const categoryPoints = data.categories.map((label, at) => `                <c:pt idx="${at}">
+                  <c:v>${escape3(label)}</c:v>
+                </c:pt>
+`).join("");
+  const cat = `          <c:cat>
+            <c:strRef>
+` + `              <c:f>${reference}</c:f>
+` + `              <c:strCache>
+                <c:ptCount val="${data.categories.length}"/>
+` + `${categoryPoints}              </c:strCache>
+            </c:strRef>
+          </c:cat>
+`;
+  const valuePoints = series.values.map((value, at) => value === null ? "" : `                <c:pt idx="${at}">
+                  <c:v>${floatStr(value)}</c:v>
+                </c:pt>
+`).join("");
+  const val = `          <c:val>
+            <c:numRef>
+` + `              <c:f>Sheet1!$${column}$2:$${column}$${series.values.length + 1}</c:f>
+` + `              <c:numCache>
+                <c:formatCode>${str2(series.numberFormat)}</c:formatCode>
+` + `                <c:ptCount val="${series.values.length}"/>
+` + `${valuePoints}              </c:numCache>
+            </c:numRef>
+          </c:val>
+`;
+  return `        <c:ser>
+          <c:idx val="${index}"/>
+          <c:order val="${index}"/>
+${tx}${between}${cat}${val}${after}        </c:ser>
+`;
+}
+function allSeries(data, between = "", after = "") {
+  return data.series.map((_, index) => seriesXml(data, index, between, after)).join("");
+}
+function categoryAxis(id, cross, numberFormat) {
+  return `      <c:catAx>
+` + `        <c:axId val="${id}"/>
+` + `        <c:scaling>
+          <c:orientation val="minMax"/>
+        </c:scaling>
+` + `        <c:delete val="0"/>
+        <c:axPos val="b"/>
+` + (numberFormat ? `        <c:numFmt formatCode="General" sourceLinked="1"/>
+` : "") + `        <c:majorTickMark val="out"/>
+        <c:minorTickMark val="none"/>
+        <c:tickLblPos val="nextTo"/>
+` + `        <c:crossAx val="${cross}"/>
+` + `        <c:crosses val="autoZero"/>
+        <c:auto val="1"/>
+        <c:lblAlgn val="ctr"/>
+` + `        <c:lblOffset val="100"/>
+        <c:noMultiLvlLbl val="0"/>
+      </c:catAx>
+`;
+}
+function valueAxis(id, cross, scaling, numberFormat, crossBetween) {
+  return `      <c:valAx>
+` + `        <c:axId val="${id}"/>
+${scaling}` + `        <c:delete val="0"/>
+        <c:axPos val="l"/>
+        <c:majorGridlines/>
+` + numberFormat + `        <c:majorTickMark val="out"/>
+        <c:minorTickMark val="none"/>
+        <c:tickLblPos val="nextTo"/>
+` + `        <c:crossAx val="${cross}"/>
+` + `        <c:crosses val="autoZero"/>
+${crossBetween}      </c:valAx>
+`;
+}
+function columnXml(data) {
+  const series = allSeries(data);
+  return `${HEAD}  <c:date1904 val="0"/>
+  <c:chart>
+    <c:autoTitleDeleted val="0"/>
+    <c:plotArea>
+      <c:barChart>
+` + `        <c:barDir val="col"/>
+        <c:grouping val="clustered"/>
+` + `${series}        <c:axId val="-2068027336"/>
+        <c:axId val="-2113994440"/>
+      </c:barChart>
+` + categoryAxis("-2068027336", "-2113994440", false) + valueAxis("-2113994440", "-2068027336", `        <c:scaling/>
+`, "", "") + `    </c:plotArea>
+    <c:dispBlanksAs val="gap"/>
+  </c:chart>
+` + TEXT_PROPERTIES('<a:endParaRPr lang="en-US"/>');
+}
+function areaXml(data) {
+  const series = allSeries(data);
+  return `${HEAD}  <c:date1904 val="0"/>
+  <c:roundedCorners val="0"/>
+  <c:chart>
+    <c:autoTitleDeleted val="0"/>
+` + `    <c:plotArea>
+      <c:layout/>
+      <c:areaChart>
+        <c:grouping val="standard"/>
+        <c:varyColors val="0"/>
+` + `${series}${NO_LABELS}        </c:dLbls>
+` + `        <c:axId val="-2101159928"/>
+        <c:axId val="-2100718248"/>
+      </c:areaChart>
+` + categoryAxis("-2101159928", "-2100718248", true) + valueAxis("-2100718248", "-2101159928", `        <c:scaling>
+          <c:orientation val="minMax"/>
+        </c:scaling>
+`, `        <c:numFmt formatCode="General" sourceLinked="1"/>
+`, `        <c:crossBetween val="midCat"/>
+`) + `    </c:plotArea>
+${LEGEND}` + `    <c:plotVisOnly val="1"/>
+    <c:dispBlanksAs val="zero"/>
+    <c:showDLblsOverMax val="0"/>
+  </c:chart>
+` + TEXT_PROPERTIES("<a:endParaRPr/>");
+}
+function lineXml(data) {
+  const series = allSeries(data, `          <c:marker>
+            <c:symbol val="none"/>
+          </c:marker>
+`, `          <c:smooth val="0"/>
+`);
+  return `${HEAD}  <c:date1904 val="0"/>
+  <c:chart>
+    <c:autoTitleDeleted val="0"/>
+    <c:plotArea>
+      <c:lineChart>
+` + `        <c:grouping val="standard"/>
+        <c:varyColors val="0"/>
+` + `${series}        <c:marker val="1"/>
+        <c:smooth val="0"/>
+` + `        <c:axId val="2118791784"/>
+        <c:axId val="2140495176"/>
+      </c:lineChart>
+` + categoryAxis("2118791784", "2140495176", false) + valueAxis("2140495176", "2118791784", `        <c:scaling/>
+`, "", "") + `    </c:plotArea>
+${LEGEND}` + `    <c:plotVisOnly val="1"/>
+    <c:dispBlanksAs val="gap"/>
+    <c:showDLblsOverMax val="0"/>
+  </c:chart>
+` + TEXT_PROPERTIES('<a:endParaRPr lang="en-US"/>');
+}
+function pieXml(data) {
+  if (!data.series.length)
+    throw new IndexError("list index out of range");
+  return `${HEAD}  <c:chart>
+    <c:autoTitleDeleted val="0"/>
+    <c:plotArea>
+      <c:pieChart>
+        <c:varyColors val="1"/>
+` + `${seriesXml(data, 0, "")}      </c:pieChart>
+    </c:plotArea>
+    <c:dispBlanksAs val="gap"/>
+  </c:chart>
+` + TEXT_PROPERTIES('<a:endParaRPr lang="en-US"/>');
+}
+function doughnutXml(data) {
+  const series = allSeries(data);
+  return `${HEAD}  <c:date1904 val="0"/>
+  <c:roundedCorners val="0"/>
+  <c:chart>
+    <c:autoTitleDeleted val="0"/>
+` + `    <c:plotArea>
+      <c:layout/>
+      <c:doughnutChart>
+        <c:varyColors val="1"/>
+` + `${series}${NO_LABELS}          <c:showLeaderLines val="1"/>
+        </c:dLbls>
+` + `        <c:firstSliceAng val="0"/>
+        <c:holeSize val="50"/>
+      </c:doughnutChart>
+` + `    </c:plotArea>
+${LEGEND}` + `    <c:plotVisOnly val="1"/>
+    <c:dispBlanksAs val="gap"/>
+    <c:showDLblsOverMax val="0"/>
+  </c:chart>
+` + TEXT_PROPERTIES("<a:endParaRPr/>");
+}
+var WRITERS = {
+  column: columnXml,
+  line: lineXml,
+  area: areaXml,
+  pie: pieXml,
+  doughnut: doughnutXml
+};
+function chartXml(kind, data) {
+  return WRITERS[kind](data);
+}
+function wellFormed(data) {
+  return data.series.every((series) => {
+    const text = str2(series.numberFormat);
+    if (!WELL_FORMED_TEXT.test(text) || text.includes("]]>"))
+      return false;
+    const referenced = [...text.matchAll(CHARACTER_REFERENCE)].map(([, code]) => Number.parseInt(code.startsWith("x") ? code.slice(1) : code, code.startsWith("x") ? 16 : 10));
+    return referenced.every((code) => code <= 1114111 && isXmlText(String.fromCodePoint(code)));
+  });
+}
+function parseChart(xml, data) {
+  encodable(xml);
+  if (!isXmlText(xml) || !wellFormed(data))
+    throw new Error("the chart XML is not well-formed");
+  const root = parseXml(xml).documentElement;
+  for (const element of walk2(root)) {
+    if (!elements(element).length)
+      continue;
+    for (let node = element.firstChild;node; ) {
+      const next = node.nextSibling;
+      if (node.nodeType === node.TEXT_NODE && !/[^ \t\n\r]/.test(node.nodeValue ?? ""))
+        element.removeChild(node);
+      node = next;
+    }
+  }
+  return root;
+}
+function addChart(pkg, slide, tree, kind, box, data) {
+  const chartSpace = parseChart(chartXml(kind, data), data);
+  const workbook = categoryWorkbook(data.categories, data.series);
+  const chartPart = pkg.nextPartname((number) => `/ppt/charts/chart${number}.xml`);
+  pkg.add(chartPart, CONTENT_TYPE.chart, chartSpace.ownerDocument);
+  const workbookPart = pkg.nextPartname((number) => `/ppt/embeddings/Microsoft_Excel_Sheet${number}.xlsx`);
+  pkg.add(workbookPart, CONTENT_TYPE.xlsx, workbook);
+  const external = sub(chartSpace, "c:externalData");
+  sub(external, "c:autoUpdate", { val: "0" });
+  external.setAttributeNS(NS.r, "r:id", pkg.relate(chartPart, REL.package, workbookPart));
+  const frame = addChartFrame(tree, pkg.relate(slide, REL.chart, chartPart), box);
+  return { frame, chartSpace };
+}
+
+// src/pptx/text.ts
+var LATIN_LANG = "en-US";
+var CJK_LANG = "zh-CN";
+var DEFAULT_LIST_INDENT = 18;
+var BOLD_WEIGHT = 600;
+var CJK2 = /[\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF]/;
+var INVALID_XML = /[\x00-\x08\x0c\x0e-\x1f]/g;
+var LIST_HEAD = /^(ul|ol)(\p{Nd})?$/u;
+var ALIGN = { left: "l", center: "ctr", right: "r", justify: "just", distributed: "dist" };
+var ANCHOR = { top: "t", center: "ctr", middle: "ctr", bottom: "b" };
+var VERTICAL = { vert: "eaVert", cw: "vert", ccw: "vert270", stacked: "wordArtVert" };
+var FIELDS = { page: "slidenum", date: "datetime1", datetime: "datetime1" };
+var NUMBER_BASE = { "1": "arabic", a: "alphaLc", A: "alphaUc", i: "romanLc", I: "romanUc" };
+var NUMBER_SUFFIX = { "{}.": "Period", "{})": "ParenR", "({})": "ParenBoth", "{}": "Plain" };
+var HYPERLINK_COLOR_EXT = "{A12FA001-AC4F-418D-AE19-62706E023703}";
+var HYPERLINK_COLOR_NS = "http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor";
+var EMPTY_PARAGRAPH = { runs: [], style: {}, alignment: null, lineSpacing: null, spaceBefore: null, spaceAfter: null, charSpacing: null, bullet: null };
+var LIST_DEFAULTS = { ordered: false, level: 0n, marker: "\u2022", numberType: "arabicPeriod", font: null, color: null, sizePt: null };
+function get3(node, key, fallback = null) {
+  return Object.hasOwn(node, key) ? node[key] : fallback;
+}
+function partition(text, separator) {
+  const at = text.indexOf(separator);
+  return at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at + separator.length)];
+}
+function isUnset(style) {
+  return Object.values(style).every((value) => value === undefined);
+}
+function isEmptyParagraph(spec) {
+  return spec.runs.length === 0 && isUnset(spec.style) && [spec.alignment, spec.lineSpacing, spec.spaceBefore, spec.spaceAfter, spec.charSpacing, spec.bullet].every((value) => value === null);
+}
+function parseList(value, indent) {
+  if (value === null || value === false)
+    return null;
+  const baseIndent = indent === null ? DEFAULT_LIST_INDENT : toFloat(indent);
+  if (isObject(value))
+    return listFromObject(value, baseIndent);
+  if (typeof value !== "string")
+    throw new ValueError(`invalid list spec ${repr(value)}`);
+  const [head, rest] = partition(value, ",");
+  const match = LIST_HEAD.exec(strip2(head));
+  if (!match)
+    throw new ValueError(`invalid list spec ${repr(value)}`);
+  const level = match[2] ? toInt(match[2]) : 0n;
+  const [rawMarker, rawExtra] = partition(rest, "@");
+  const marker = strip2(rawMarker);
+  const extra = strip2(rawExtra);
+  if (match[1] === "ul")
+    return { ...LIST_DEFAULTS, level, marker: marker || "\u2022", font: extra || null, indent: baseIndent };
+  const base = lookup(NUMBER_BASE, marker || "1") ?? "arabic";
+  let suffix = lookup(NUMBER_SUFFIX, extra || "{}.") ?? "Period";
+  if (suffix === "Plain" && base !== "arabic")
+    suffix = "Period";
+  return { ...LIST_DEFAULTS, ordered: true, level, numberType: base + suffix, indent: baseIndent };
+}
+function listFromObject(value, indent) {
+  const marker = get3(value, "marker");
+  const markerText = isObject(marker) ? get3(marker, "text") : marker;
+  const markerStyle = isObject(marker) ? parseSt(get3(marker, "st")) : {};
+  const type = get3(value, "type");
+  const ordered = type === "number" || type === "ordered" || type === "ol";
+  const level = toInt(get3(value, "level", 0));
+  const text = truthy2(markerText) ? str2(markerText) : "\u2022";
+  return {
+    ordered,
+    level,
+    marker: text,
+    numberType: LIST_DEFAULTS.numberType,
+    font: markerStyle.font ?? null,
+    color: markerStyle.color && !isGradient(markerStyle.color) ? markerStyle.color : null,
+    sizePt: markerStyle.sizePt ?? null,
+    indent: toFloat(get3(value, "list_indent", indent))
+  };
+}
+function parseParagraphs(content) {
+  if (content === null)
+    return [EMPTY_PARAGRAPH];
+  if (Array.isArray(content)) {
+    const paragraphs = content.flatMap(parseParagraphs);
+    return paragraphs.length ? paragraphs : [EMPTY_PARAGRAPH];
+  }
+  if (isObject(content))
+    return paragraphsFromObject(content);
+  return str2(content).split(`
+`).map((line) => ({ ...EMPTY_PARAGRAPH, runs: runs(line) }));
+}
+function plainText(content) {
+  return parseParagraphs(content).map((paragraph) => paragraph.runs.map((run) => run.lineBreak ? `
+` : run.text).join("")).join(`
+`);
+}
+function runs(text, style = {}, fieldName = null, charSpacing = null, href = null) {
+  const lang = CJK2.test(text) ? CJK_LANG : LATIN_LANG;
+  const found = [];
+  text.split(/[\v\n]/).forEach((piece, index) => {
+    if (index)
+      found.push({ text: "", style, fieldName: null, lineBreak: true, charSpacing, lang, href: null });
+    const cleaned = piece.replace(INVALID_XML, "");
+    if (cleaned || truthy2(fieldName))
+      found.push({ text: cleaned, style, fieldName, lineBreak: false, charSpacing, lang, href });
+  });
+  return found;
+}
+function styled(node) {
+  let style = parseSt(get3(node, "st"));
+  const color = get3(node, "color");
+  if (typeof color === "string") {
+    const paint = parsePaint(color);
+    if (paint !== null)
+      style = mergeStyle(style, { color: paint });
+  }
+  const weight = get3(node, "weight");
+  if ((typeof weight === "number" || typeof weight === "boolean") && style.bold === undefined)
+    style = mergeStyle(style, { bold: Number(weight) >= BOLD_WEIGHT });
+  return style;
+}
+function paragraphsFromObject(node) {
+  const shared = {
+    style: styled(node),
+    alignment: get3(node, "alignment"),
+    lineSpacing: get3(node, "line_spacing"),
+    spaceBefore: get3(node, "space_before"),
+    spaceAfter: get3(node, "space_after"),
+    charSpacing: get3(node, "char_spacing"),
+    bullet: parseList(get3(node, "list"), get3(node, "list_indent"))
+  };
+  if (Object.hasOwn(node, "runs")) {
+    const found = iterate(node.runs).flatMap((item) => {
+      if (!isObject(item))
+        return runs(str2(item));
+      const href = get3(item, "href");
+      return runs(str2(get3(item, "text", "")), styled(item), get3(item, "field"), get3(item, "char_spacing"), typeof href === "string" && href ? href : null);
+    });
+    return [{ ...shared, runs: found }];
+  }
+  return str2(get3(node, "text", "")).split(`
+`).map((line) => ({ ...shared, runs: runs(line) }));
+}
+function writeText(txBody, content, defaults, bareWhenEmpty = true) {
+  findAll(txBody, "a:p").forEach(remove);
+  const paragraphs = parseParagraphs(content);
+  if (bareWhenEmpty && paragraphs.length === 1 && isEmptyParagraph(paragraphs[0])) {
+    sub(sub(txBody, "a:p"), "a:endParaRPr");
+    return;
+  }
+  for (const spec of paragraphs)
+    txBody.appendChild(paragraphElement(txBody, spec, defaults));
+  const body = find(txBody, "a:bodyPr");
+  if (body && (truthy2(defaults.spaceBefore) || truthy2(defaults.spaceAfter)))
+    body.setAttribute("spcFirstLastPara", "1");
+}
+function atLeastTwo(columns) {
+  if (typeof columns === "number" || typeof columns === "boolean")
+    return Number(columns) >= 2;
+  throw new TypeError(`'>=' not supported between instances of '${typeName(columns)}' and 'int'`);
+}
+function configureBody(txBody, options) {
+  let body = find(txBody, "a:bodyPr");
+  if (!body) {
+    body = make(txBody.ownerDocument, "a:bodyPr");
+    insert(txBody, 0, body);
+  }
+  clear(body);
+  if (options.margin !== null)
+    ["lIns", "rIns", "tIns", "bIns"].forEach((name, index) => body.setAttribute(name, xmlValue(emu(options.margin[index]))));
+  body.setAttribute("wrap", options.wordWrap === false ? "none" : "square");
+  const anchor = options.vAlignment ?? null;
+  body.setAttribute("anchor", lookup(ANCHOR, truthy2(anchor) ? anchor : "top") ?? "t");
+  const vertical = lookup(VERTICAL, options.textDir ?? null);
+  if (vertical)
+    body.setAttribute("vert", vertical);
+  const columns = options.columns ?? null;
+  if (truthy2(columns) && atLeastTwo(columns)) {
+    body.setAttribute("numCol", BigInt(Math.trunc(Number(columns))).toString());
+    const gap = options.columnGap ?? null;
+    if (gap !== null)
+      body.setAttribute("spcCol", xmlValue(scaled(gap, 12700)));
+  }
+  if (options.autofit === "shape")
+    sub(body, "a:spAutoFit");
+  else if (options.autofit === "text")
+    sub(body, "a:normAutofit");
+}
+function first(...values) {
+  return values.find((value) => value !== null);
+}
+function paragraphElement(txBody, spec, defaults) {
+  const style = mergeStyle(defaults.style, spec.style);
+  const spacing = spec.charSpacing === null ? defaults.charSpacing : spec.charSpacing;
+  const alignment = truthy2(spec.alignment) ? spec.alignment : truthy2(defaults.alignment) ? defaults.alignment : "left";
+  const paragraph = make(txBody.ownerDocument, "a:p");
+  const properties = sub(paragraph, "a:pPr", { algn: lookup(ALIGN, alignment) ?? "l", rtl: "0" });
+  const bullet = spec.bullet;
+  if (bullet) {
+    properties.setAttribute("marL", xmlValue(emu(bullet.indent * Number(bullet.level + 1n))));
+    properties.setAttribute("indent", xmlValue(-emu(bullet.indent)));
+    if (bullet.level)
+      properties.setAttribute("lvl", (bullet.level < 8n ? bullet.level : 8n).toString());
+  }
+  const lineSpacing = spec.lineSpacing === null ? defaults.lineSpacing : spec.lineSpacing;
+  if (lineSpacing !== null)
+    spacingElement(properties, "a:lnSpc", lineSpacing, true);
+  spacingElement(properties, "a:spcBef", first(spec.spaceBefore, defaults.spaceBefore, 0), false);
+  spacingElement(properties, "a:spcAft", first(spec.spaceAfter, defaults.spaceAfter, 0), false);
+  if (bullet)
+    bulletProperties(properties, bullet);
+  let endStyle = style;
+  let endLang = LATIN_LANG;
+  for (const run of spec.runs) {
+    const runStyle = mergeStyle(style, run.style);
+    const runSpacing = run.charSpacing === null ? spacing : run.charSpacing;
+    endStyle = runStyle;
+    endLang = run.lang;
+    if (run.lineBreak) {
+      sub(paragraph, "a:br").appendChild(runProperties(paragraph, "a:rPr", runStyle, run.lang, runSpacing));
+      continue;
+    }
+    const fieldType = lookup(FIELDS, truthy2(run.fieldName) ? run.fieldName : "");
+    const text = run.fieldName === "page" ? String(defaults.pageNumber) : run.text;
+    const holder = fieldType ? sub(paragraph, "a:fld", { id: `{${crypto.randomUUID().toUpperCase()}}`, type: fieldType }) : sub(paragraph, "a:r");
+    const runElement = runProperties(paragraph, "a:rPr", runStyle, run.lang, runSpacing);
+    if (run.href && defaults.link !== null)
+      runElement.appendChild(hyperlink(paragraph, defaults.link(run.href)));
+    holder.appendChild(runElement);
+    setText(sub(holder, "a:t"), text);
+  }
+  paragraph.appendChild(runProperties(paragraph, "a:endParaRPr", endStyle, endLang, spacing));
+  return paragraph;
+}
+function markLanguage(root, lang) {
+  for (const holder of [...iter(root, ["a:r", "a:br", "a:fld"])]) {
+    if (!find(holder, "a:rPr"))
+      insert(holder, 0, make(root.ownerDocument, "a:rPr"));
+  }
+  for (const properties of [...iter(root, ["a:rPr", "a:endParaRPr", "a:defRPr"])]) {
+    properties.setAttribute("lang", lang);
+    properties.setAttribute("altLang", LATIN_LANG);
+  }
+}
+function hyperlink(near, relationshipId) {
+  const doc = near.ownerDocument;
+  const link = make(doc, "a:hlinkClick");
+  link.setAttributeNS(NS.r, "r:id", relationshipId);
+  const extension = sub(sub(link, "a:extLst"), "a:ext", { uri: HYPERLINK_COLOR_EXT });
+  const color = doc.createElementNS(HYPERLINK_COLOR_NS, "ahyp:hlinkClr");
+  color.setAttribute("val", "tx");
+  extension.appendChild(color);
+  return link;
+}
+function points(value) {
+  if (typeof value === "string" && strip2(value).toLowerCase().endsWith("pt"))
+    return toFloat(strip2(value).slice(0, -2));
+  return null;
+}
+function spacingElement(properties, tag, value, asMultiple) {
+  const holder = sub(properties, tag);
+  const given = points(value);
+  if (given === null && asMultiple)
+    sub(holder, "a:spcPct", { val: roundInt(toFloat(value) * 1e5) });
+  else
+    sub(holder, "a:spcPts", { val: roundInt((given === null ? toFloat(value) : given) * 100) });
+}
+function bulletProperties(properties, bullet) {
+  if (bullet.color)
+    sub(properties, "a:buClr").appendChild(colorElement(properties.ownerDocument, bullet.color));
+  if (bullet.sizePt)
+    sub(properties, "a:buSzPts", { val: roundInt(bullet.sizePt * 100) });
+  if (bullet.font)
+    sub(properties, "a:buFont", { typeface: bullet.font });
+  if (bullet.ordered)
+    sub(properties, "a:buAutoNum", { type: bullet.numberType });
+  else
+    sub(properties, "a:buChar", { char: bullet.marker });
+}
+function runProperties(near, tag, style, lang, charSpacing) {
+  const spc = scaled(truthy2(charSpacing) ? charSpacing : 0, 100);
+  const element = make(near.ownerDocument, tag, {
+    lang,
+    b: style.bold ? "1" : "0",
+    i: style.italic ? "1" : "0",
+    u: style.underline ? "sng" : "none",
+    strike: style.strike ? "sngStrike" : "noStrike",
+    spc
+  });
+  if (style.sizePt)
+    element.setAttribute("sz", xmlValue(roundInt(style.sizePt * 100)));
+  if (style.color)
+    element.appendChild(fillElement(near.ownerDocument, style.color));
+  if (style.font)
+    sub(element, "a:latin", { typeface: style.font });
+  if (style.eaFont)
+    sub(element, "a:ea", { typeface: style.eaFont });
+  if (style.csFont)
+    sub(element, "a:cs", { typeface: style.csFont });
+  return element;
+}
+
+// src/pptx/blocks/geometry.ts
+var CORNERS = ["lt", "rt", "rb", "lb"];
+var KAPPA = 4 / 3 * (Math.sqrt(2) - 1);
+var PATH_TOKEN = /[MLHVQCAZmlhvqcaz]|[-+]?(?:\p{Nd}+\.?\p{Nd}*|\.\p{Nd}+)(?:[eE][-+]?\p{Nd}+)?/gu;
+var ARITY = { M: 2, L: 2, H: 1, V: 1, Q: 4, C: 6, A: 7, Z: 0 };
+var SEGMENT_TAGS = { M: "a:moveTo", L: "a:lnTo", Q: "a:quadBezTo", C: "a:cubicBezTo" };
+function cornerAdjustment(radius, width, height) {
+  const shorter = height < width ? height : width;
+  if (shorter <= 0)
+    return 0;
+  const share = radius / shorter;
+  return roundInt((0.5 < share ? 0.5 : share) * 1e5);
+}
+function roundedCorners(node) {
+  const listed = node.rcorners;
+  if (!Array.isArray(listed))
+    return null;
+  const chosen = new Set(listed.filter((corner) => typeof corner === "string" && CORNERS.includes(corner)));
+  return chosen.size === CORNERS.length ? null : chosen;
+}
+function least(...values) {
+  return values.reduce((a, b) => b < a ? b : a);
+}
+function roundedRectSegments(width, height, given, corners) {
+  const capped = least(given, width / 2, height / 2);
+  const radius = 0 > capped ? 0 : capped;
+  const [lt, rt, rb, lb] = CORNERS.map((corner) => corners.has(corner) ? radius : 0);
+  const handle = radius * KAPPA;
+  const segments = [
+    ["M", [[lt, 0]]],
+    ["L", [[width - rt, 0]]]
+  ];
+  if (rt)
+    segments.push(["C", [[width - rt + handle, 0], [width, rt - handle], [width, rt]]]);
+  segments.push(["L", [[width, height - rb]]]);
+  if (rb)
+    segments.push(["C", [[width, height - rb + handle], [width - rb + handle, height], [width - rb, height]]]);
+  segments.push(["L", [[lb, height]]]);
+  if (lb)
+    segments.push(["C", [[lb - handle, height], [0, height - lb + handle], [0, height - lb]]]);
+  segments.push(["L", [[0, lt]]]);
+  if (lt)
+    segments.push(["C", [[0, lt - handle], [lt - handle, 0], [lt, 0]]]);
+  segments.push(["Z", []]);
+  return segments;
+}
+function customGeometry(doc, segments, width, height, filled = true) {
+  const geometry = make(doc, "a:custGeom");
+  for (const tag of ["a:avLst", "a:gdLst", "a:ahLst", "a:cxnLst"])
+    sub(geometry, tag);
+  sub(geometry, "a:rect", { l: "0", t: "0", r: "r", b: "b" });
+  const path = sub(sub(geometry, "a:pathLst"), "a:path", { w: Math.max(emu(width), 1), h: Math.max(emu(height), 1) });
+  if (!filled)
+    path.setAttribute("fill", "none");
+  for (const [command, points] of segments) {
+    if (command === "Z") {
+      sub(path, "a:close");
+      continue;
+    }
+    const holder = sub(path, SEGMENT_TAGS[command]);
+    for (const [x, y] of points)
+      sub(holder, "a:pt", { x: emu(x), y: emu(y) });
+  }
+  return geometry;
+}
+function parseSvgPath(data) {
+  const tokens = [...data.matchAll(PATH_TOKEN)].map((match) => match[0]);
+  const segments = [];
+  let current = [0, 0];
+  let start = [0, 0];
+  let command = "";
+  let index = 0;
+  while (index < tokens.length) {
+    if (/^[A-Za-z]$/.test(tokens[index])) {
+      command = tokens[index];
+      index += 1;
+    } else if (!command) {
+      throw new ValueError("path data must start with a command");
+    }
+    const upper = command.toUpperCase();
+    const relative = command !== upper;
+    const arity = ARITY[upper];
+    if (upper === "Z") {
+      segments.push(["Z", []]);
+      current = start;
+      command = "";
+      continue;
+    }
+    const values = tokens.slice(index, index + arity).map((token) => toFloat(token));
+    if (values.length < arity)
+      throw new ValueError(`path command ${repr(command)} is missing coordinates`);
+    index += arity;
+    const [baseX, baseY] = relative ? current : [0, 0];
+    const target = upper === "H" ? [baseX + values[0], current[1]] : upper === "V" ? [current[0], baseY + values[0]] : [baseX + values.at(-2), baseY + values.at(-1)];
+    if (upper === "M") {
+      segments.push(["M", [target]]);
+      start = target;
+      command = relative ? "l" : "L";
+    } else if (upper === "L" || upper === "H" || upper === "V") {
+      segments.push(["L", [target]]);
+    } else if (upper === "Q") {
+      segments.push(["Q", [[baseX + values[0], baseY + values[1]], target]]);
+    } else if (upper === "C") {
+      segments.push(["C", [[baseX + values[0], baseY + values[1]], [baseX + values[2], baseY + values[3]], target]]);
+    } else {
+      segments.push(...arcToCubics(current, values, target));
+    }
+    current = target;
+  }
+  return segments;
+}
+function square(value) {
+  const result = value ** 2;
+  if (!Number.isFinite(result) && Number.isFinite(value))
+    throw new OverflowError("(34, 'Result too large')");
+  return result;
+}
+function divide(numerator, denominator) {
+  if (denominator === 0)
+    throw new ZeroDivisionError("float division by zero");
+  return numerator / denominator;
+}
+function trig(fn, angle) {
+  if (angle === Infinity || angle === -Infinity)
+    throw new ValueError("math domain error");
+  return fn(angle);
+}
+function ceil(value) {
+  if (Number.isNaN(value))
+    throw new ValueError("cannot convert float NaN to integer");
+  if (!Number.isFinite(value))
+    throw new OverflowError("cannot convert float infinity to integer");
+  return Math.ceil(value);
+}
+function arcToCubics(start, values, end) {
+  let radiusX = Math.abs(values[0]);
+  let radiusY = Math.abs(values[1]);
+  const rotation = values[2] * (Math.PI / 180);
+  const largeArc = values[3] !== 0;
+  const sweep = values[4] !== 0;
+  if (start[0] === end[0] && start[1] === end[1])
+    return [];
+  if (radiusX === 0 || radiusY === 0)
+    return [["L", [end]]];
+  const cosR = trig(Math.cos, rotation);
+  const sinR = trig(Math.sin, rotation);
+  const halfX = (start[0] - end[0]) / 2;
+  const halfY = (start[1] - end[1]) / 2;
+  const x1 = cosR * halfX + sinR * halfY;
+  const y1 = -sinR * halfX + cosR * halfY;
+  const scale = divide(x1 * x1, radiusX * radiusX) + divide(y1 * y1, radiusY * radiusY);
+  if (scale > 1) {
+    radiusX = radiusX * Math.sqrt(scale);
+    radiusY = radiusY * Math.sqrt(scale);
+  }
+  const numerator = square(radiusX) * square(radiusY) - square(radiusX) * square(y1) - square(radiusY) * square(x1);
+  const denominator = square(radiusX) * square(y1) + square(radiusY) * square(x1);
+  const ratio = divide(numerator, denominator);
+  const factor = Math.sqrt(0 > ratio ? 0 : ratio) * (largeArc === sweep ? -1 : 1);
+  const centreX1 = divide(factor * radiusX * y1, radiusY);
+  const centreY1 = divide(-factor * radiusY * x1, radiusX);
+  const centreX = cosR * centreX1 - sinR * centreY1 + (start[0] + end[0]) / 2;
+  const centreY = sinR * centreX1 + cosR * centreY1 + (start[1] + end[1]) / 2;
+  const angle1 = Math.atan2(divide(y1 - centreY1, radiusY), divide(x1 - centreX1, radiusX));
+  const angle2 = Math.atan2(divide(-y1 - centreY1, radiusY), divide(-x1 - centreX1, radiusX));
+  let delta = angle2 - angle1;
+  if (sweep && delta < 0)
+    delta += 2 * Math.PI;
+  else if (!sweep && delta > 0)
+    delta -= 2 * Math.PI;
+  const onEllipse = (angle) => {
+    const x = radiusX * trig(Math.cos, angle);
+    const y = radiusY * trig(Math.sin, angle);
+    return [centreX + cosR * x - sinR * y, centreY + sinR * x + cosR * y];
+  };
+  const tangent = (angle) => {
+    const x = -radiusX * trig(Math.sin, angle);
+    const y = radiusY * trig(Math.cos, angle);
+    return [cosR * x - sinR * y, sinR * x + cosR * y];
+  };
+  const pieces = Math.max(ceil(Math.abs(delta) / (Math.PI / 2) - 0.000000001), 1);
+  const step = delta / pieces;
+  const handle = 4 / 3 * trig(Math.tan, step / 4);
+  const segments = [];
+  for (let piece = 0;piece < pieces; piece += 1) {
+    const fromAngle = angle1 + piece * step;
+    const toAngle = angle1 + (piece + 1) * step;
+    const from = onEllipse(fromAngle);
+    const to = onEllipse(toAngle);
+    const fromTangent = tangent(fromAngle);
+    const toTangent = tangent(toAngle);
+    const control1 = [from[0] + handle * fromTangent[0], from[1] + handle * fromTangent[1]];
+    const control2 = [to[0] - handle * toTangent[0], to[1] - handle * toTangent[1]];
+    segments.push(["C", [control1, control2, piece === pieces - 1 ? end : to]]);
+  }
+  return segments;
+}
+
+// src/pptx/blocks/presets.ts
+var PRESETS = new Set([
+  "accentBorderCallout1",
+  "accentBorderCallout2",
+  "accentBorderCallout3",
+  "accentCallout1",
+  "accentCallout2",
+  "accentCallout3",
+  "actionButtonBackPrevious",
+  "actionButtonBeginning",
+  "actionButtonBlank",
+  "actionButtonDocument",
+  "actionButtonEnd",
+  "actionButtonForwardNext",
+  "actionButtonHelp",
+  "actionButtonHome",
+  "actionButtonInformation",
+  "actionButtonMovie",
+  "actionButtonReturn",
+  "actionButtonSound",
+  "arc",
+  "bentArrow",
+  "bentUpArrow",
+  "bevel",
+  "blockArc",
+  "borderCallout1",
+  "borderCallout2",
+  "borderCallout3",
+  "bracePair",
+  "bracketPair",
+  "callout1",
+  "callout2",
+  "callout3",
+  "can",
+  "chartPlus",
+  "chartStar",
+  "chartX",
+  "chevron",
+  "chord",
+  "circularArrow",
+  "cloud",
+  "cloudCallout",
+  "corner",
+  "cornerTabs",
+  "cube",
+  "curvedDownArrow",
+  "curvedLeftArrow",
+  "curvedRightArrow",
+  "curvedUpArrow",
+  "decagon",
+  "diagStripe",
+  "diamond",
+  "dodecagon",
+  "donut",
+  "doubleWave",
+  "downArrow",
+  "downArrowCallout",
+  "ellipse",
+  "ellipseRibbon",
+  "ellipseRibbon2",
+  "flowChartAlternateProcess",
+  "flowChartCollate",
+  "flowChartConnector",
+  "flowChartDecision",
+  "flowChartDelay",
+  "flowChartDisplay",
+  "flowChartDocument",
+  "flowChartExtract",
+  "flowChartInputOutput",
+  "flowChartInternalStorage",
+  "flowChartMagneticDisk",
+  "flowChartMagneticDrum",
+  "flowChartMagneticTape",
+  "flowChartManualInput",
+  "flowChartManualOperation",
+  "flowChartMerge",
+  "flowChartMultidocument",
+  "flowChartOfflineStorage",
+  "flowChartOffpageConnector",
+  "flowChartOnlineStorage",
+  "flowChartOr",
+  "flowChartPredefinedProcess",
+  "flowChartPreparation",
+  "flowChartProcess",
+  "flowChartPunchedCard",
+  "flowChartPunchedTape",
+  "flowChartSort",
+  "flowChartSummingJunction",
+  "flowChartTerminator",
+  "foldedCorner",
+  "frame",
+  "funnel",
+  "gear6",
+  "gear9",
+  "halfFrame",
+  "heart",
+  "heptagon",
+  "hexagon",
+  "homePlate",
+  "horizontalScroll",
+  "irregularSeal1",
+  "irregularSeal2",
+  "leftArrow",
+  "leftArrowCallout",
+  "leftBrace",
+  "leftBracket",
+  "leftCircularArrow",
+  "leftRightArrow",
+  "leftRightArrowCallout",
+  "leftRightCircularArrow",
+  "leftRightRibbon",
+  "leftRightUpArrow",
+  "leftUpArrow",
+  "lightningBolt",
+  "lineInv",
+  "mathDivide",
+  "mathEqual",
+  "mathMinus",
+  "mathMultiply",
+  "mathNotEqual",
+  "mathPlus",
+  "moon",
+  "noSmoking",
+  "nonIsoscelesTrapezoid",
+  "notchedRightArrow",
+  "octagon",
+  "parallelogram",
+  "pentagon",
+  "pie",
+  "pieWedge",
+  "plaque",
+  "plaqueTabs",
+  "plus",
+  "quadArrow",
+  "quadArrowCallout",
+  "rect",
+  "ribbon",
+  "ribbon2",
+  "rightArrow",
+  "rightArrowCallout",
+  "rightBrace",
+  "rightBracket",
+  "round1Rect",
+  "round2DiagRect",
+  "round2SameRect",
+  "roundRect",
+  "rtTriangle",
+  "smileyFace",
+  "snip1Rect",
+  "snip2DiagRect",
+  "snip2SameRect",
+  "snipRoundRect",
+  "squareTabs",
+  "star10",
+  "star12",
+  "star16",
+  "star24",
+  "star32",
+  "star4",
+  "star5",
+  "star6",
+  "star7",
+  "star8",
+  "stripedRightArrow",
+  "sun",
+  "swooshArrow",
+  "teardrop",
+  "trapezoid",
+  "triangle",
+  "upArrow",
+  "upArrowCallout",
+  "upDownArrow",
+  "upDownArrowCallout",
+  "uturnArrow",
+  "verticalScroll",
+  "wave",
+  "wedgeEllipseCallout",
+  "wedgeRectCallout",
+  "wedgeRoundRectCallout"
+]);
+
+// src/pptx/blocks/shapes.ts
+var GEOMETRY_TAGS = ["a:prstGeom", "a:custGeom"];
+var DASHES = { dashed: "dash", dotted: "sysDot" };
+var LINE_ENDS = { triangle: true, stealth: true, diamond: true, oval: true, arrow: true };
+var ARROWS = { right: "rightArrow", left: "leftArrow", up: "upArrow", down: "downArrow" };
+var PLACEHOLDER = { fill: "#F2F2F2", stroke: "#999999", line_width: 0.75, dash: "dashed", st: "Arial, 10pt, #666666" };
+var PLACEHOLDER_TEXT = { alignment: "center", lineSpacing: null, spaceBefore: null, spaceAfter: null, charSpacing: null, pageNumber: 1, link: null };
+var UNSUPPORTED = ["reflection", "3d", "image_fill", "transform"];
+function renderShape(shapes, block, kind, ctx) {
+  const bbox = resolveBbox(block);
+  if (bbox === null) {
+    warn(ctx, `${kind} has no usable bbox; skipped`);
+    return;
+  }
+  const [left, top, width, height] = bbox;
+  const box = [emu(left), emu(top), emu(width), emu(height)];
+  const element = kind === "tbox" ? addTextbox(shapes.tree, box) : addRectangle(shapes.tree, box);
+  stripThemeStyle(element);
+  const spPr = find(element, "p:spPr");
+  const radius = number(block, "corner_radius") || 0;
+  const partial = kind === "rect" && radius > 0 ? roundedCorners(block) : null;
+  if (partial !== null) {
+    const outline = roundedRectSegments(width, height, radius, partial);
+    spPr.replaceChild(customGeometry(spPr.ownerDocument, outline, width, height), find(spPr, "a:prstGeom"));
+  } else {
+    const [preset, adjustments] = kind === "tbox" ? ["rect", []] : geometry(kind, block, width, height, ctx);
+    setPresetGeometry(spPr, preset, adjustments);
+  }
+  applyAppearance(spPr, block, ctx);
+  applyTransform(spPr, block);
+  const content = kind === "preset" ? block.text ?? null : block[kind];
+  applyText(find(element, "p:txBody"), content, block, ctx);
+  finish(element, block, kind, bbox, ctx, strip2(plainText(content)) !== "");
+}
+function drawPlaceholder(shapes, block, kind, bbox, label, ctx) {
+  const [left, top, width, height] = bbox;
+  const element = addRectangle(shapes.tree, [emu(left), emu(top), emu(width), emu(height)]);
+  stripThemeStyle(element);
+  const plain = child(ctx, PLACEHOLDER);
+  applyAppearance(find(element, "p:spPr"), {}, plain);
+  const txBody = find(element, "p:txBody");
+  configureBody(txBody, { margin: [2, 2, 2, 2], vAlignment: "center" });
+  writeText(txBody, label, { ...PLACEHOLDER_TEXT, style: plain.style });
+  finish(element, block, kind, bbox, ctx);
+}
+function stripThemeStyle(element) {
+  removeChildren(element, ["p:style"]);
+}
+function setPresetGeometry(spPr, preset, adjustments) {
+  let geometry = find(spPr, "a:prstGeom");
+  if (!geometry) {
+    geometry = make(spPr.ownerDocument, "a:prstGeom");
+    insert(spPr, geometrySlot(spPr), geometry);
+  }
+  removeChildren(geometry, ["a:avLst"]);
+  geometry.setAttribute("prst", preset);
+  const guides = sub(geometry, "a:avLst");
+  for (const [name, value] of adjustments)
+    sub(guides, "a:gd", { name, fmla: `val ${BigInt(value)}` });
+}
+function applyAppearance(spPr, block, ctx, fill = true) {
+  removeChildren(spPr, [...FILL_TAGS, "a:ln", "a:effectLst"]);
+  const opacity = opacityOf(block);
+  const slot = geometrySlot(spPr);
+  const parts = [lineElement(spPr, block, ctx, opacity)];
+  if (fill)
+    parts.unshift(fillElement(spPr.ownerDocument, paint2(ctx, "fill"), opacity));
+  const shadow = block.shadow;
+  if (isObject(shadow))
+    parts.push(shadowElement(spPr, shadow));
+  parts.forEach((part, index) => insert(spPr, slot + index, part));
+}
+function lineElement(near, block, ctx, opacity) {
+  const line = make(near.ownerDocument, "a:ln");
+  const stroke = paint2(ctx, "stroke");
+  if (stroke === null) {
+    sub(line, "a:noFill");
+    return line;
+  }
+  const width = get2(ctx, "line_width");
+  if (width !== null)
+    line.setAttribute("w", BigInt(emu(toFloat(width))).toString());
+  const given = block.line_ends;
+  const ends = Array.isArray(given) ? given : [];
+  if (ends.includes("round"))
+    line.setAttribute("cap", "rnd");
+  line.appendChild(fillElement(near.ownerDocument, stroke, opacity));
+  const dash = get2(ctx, "dash");
+  const dashValue = lookup(DASHES, truthy2(dash) ? dash : "");
+  if (dashValue)
+    sub(line, "a:prstDash", { val: dashValue });
+  ["a:headEnd", "a:tailEnd"].forEach((tag, index) => {
+    if (index < ends.length && lookup(LINE_ENDS, ends[index]))
+      sub(line, tag, { type: ends[index] });
+  });
+  return line;
+}
+function applyTransform(properties, block) {
+  const transform = find(properties, "a:xfrm");
+  if (!transform)
+    return;
+  const rotation = block.rot;
+  if ((typeof rotation === "number" || typeof rotation === "boolean") && rotation)
+    transform.setAttribute("rot", BigInt(roundInt(mod(Number(rotation), 360) * 60000)).toString());
+  const flip = block.flip;
+  if (flip === "h")
+    transform.setAttribute("flipH", "1");
+  else if (flip === "v")
+    transform.setAttribute("flipV", "1");
+}
+function applyText(txBody, content, block, ctx) {
+  configureBody(txBody, {
+    margin: margin(ctx),
+    vAlignment: get2(ctx, "v_alignment"),
+    wordWrap: get2(ctx, "word_wrap"),
+    autofit: get2(ctx, "autofit"),
+    columns: block.columns ?? null,
+    columnGap: block.column_gap ?? null,
+    textDir: block.text_dir ?? null
+  });
+  writeText(txBody, content, textDefaults(ctx));
+}
+function finish(shape, block, kind, bbox, ctx, hasText = false) {
+  const id = block.id;
+  if (typeof id === "string" && id)
+    setShapeName(shape, id);
+  record2(ctx, kind, bbox, hasText);
+  const ignored = UNSUPPORTED.filter((key) => Object.hasOwn(block, key));
+  if (ignored.length)
+    warn(ctx, `unsupported properties ignored on ${kind}: ${ignored.join(", ")}`);
+}
+function opacityOf(block) {
+  const value = block.opacity;
+  if (typeof value !== "number" && typeof value !== "boolean")
+    return 1;
+  const raised = 0 > Number(value) ? 0 : Number(value);
+  return 1 < raised ? 1 : raised;
+}
+function geometrySlot(spPr) {
+  for (const tag of [...GEOMETRY_TAGS, "a:xfrm"]) {
+    const found = find(spPr, tag);
+    if (found)
+      return elements(spPr).indexOf(found) + 1;
+  }
+  return 0;
+}
+function shadowValue(shadow, key, fallback) {
+  return Object.hasOwn(shadow, key) ? shadow[key] : fallback;
+}
+function shadowElement(near, shadow) {
+  const effects = make(near.ownerDocument, "a:effectLst");
+  const outer = sub(effects, "a:outerShdw", {
+    blurRad: emu(toFloat(shadowValue(shadow, "blur", 4))),
+    dist: emu(toFloat(shadowValue(shadow, "dist", 3))),
+    dir: roundInt(mod(toFloat(shadowValue(shadow, "angle", 90)), 360) * 60000),
+    algn: "ctr",
+    rotWithShape: "0"
+  });
+  const color = parseColor(str2(shadowValue(shadow, "color", "#40000000")));
+  if (color !== null)
+    outer.appendChild(colorElement(near.ownerDocument, color));
+  return effects;
+}
+function number(block, key) {
+  const value = block[key];
+  return typeof value === "number" ? value : null;
+}
+function geometry(kind, block, width, height, ctx) {
+  const shorter = (height < width ? height : width) || 1;
+  if (kind === "rect") {
+    const radius = number(block, "corner_radius");
+    if (radius && radius > 0)
+      return ["roundRect", [["adj", cornerAdjustment(radius, width, height)]]];
+    return ["rect", []];
+  }
+  if (kind === "circle" || kind === "ellipse")
+    return ["ellipse", []];
+  if (kind === "trapezoid") {
+    const topRatio = number(block, "top_ratio");
+    if (topRatio === null)
+      return ["trapezoid", []];
+    return ["trapezoid", [["adj", roundInt((1 - topRatio) * width / (2 * shorter) * 1e5)]]];
+  }
+  if (kind === "chevron" || kind === "home_plate") {
+    const preset = kind === "chevron" ? "chevron" : "homePlate";
+    const depth = number(block, "tip_depth");
+    return [preset, depth === null ? [] : [["adj", roundInt(depth * width / shorter * 1e5)]]];
+  }
+  if (kind === "arrow") {
+    const direction = Object.hasOwn(block, "direction") ? block.direction : "right";
+    let preset = lookup(ARROWS, direction) ?? "";
+    if (!preset) {
+      warn(ctx, `unknown arrow direction ${repr(direction)}; drawn pointing right`);
+      preset = "rightArrow";
+    }
+    const length = preset === "rightArrow" || preset === "leftArrow" ? width : height;
+    const adjustments = [];
+    const shaft = number(block, "shaft_width");
+    const head = number(block, "head_length");
+    if (shaft !== null)
+      adjustments.push(["adj1", roundInt(shaft * 1e5)]);
+    if (head !== null)
+      adjustments.push(["adj2", roundInt(head * length / shorter * 1e5)]);
+    return [preset, adjustments];
+  }
+  if (kind === "arc" || kind === "pie" || kind === "barc") {
+    const angles = [];
+    const start = number(block, "start_angle");
+    const sweep = number(block, "sweep_angle");
+    if (start !== null || sweep !== null) {
+      const from = start ?? 270;
+      const end = from + (sweep ?? 90);
+      angles.push(["adj1", roundInt(mod(from, 360) * 60000)], ["adj2", roundInt(mod(end, 360) * 60000)]);
+    }
+    const thickness = number(block, "thickness");
+    if (kind === "barc" && thickness !== null) {
+      const raised = 0 > thickness ? 0 : thickness;
+      angles.push(["adj3", roundInt((1 < raised ? 1 : raised) * 50000)]);
+    }
+    return [kind === "barc" ? "blockArc" : kind, angles];
+  }
+  const given = Object.hasOwn(block, "preset") ? block.preset : "";
+  const text = str2(given);
+  const name = text.startsWith("ppt.") ? text.slice(4) : text;
+  if (!name || !PRESETS.has(name)) {
+    warn(ctx, `unknown preset shape ${repr(block.preset ?? null)}; drawn as a rectangle`);
+    return ["rect", []];
+  }
+  return [name, []];
+}
+
+// src/pptx/blocks/chart.ts
+var TYPES2 = { bar: "column", column: "column", line: "line", area: "area", pie: "pie", doughnut: "doughnut" };
+var ROUND2 = new Set(["pie", "doughnut"]);
+var POSITIONED_LABELS = new Set(["bar", "column", "pie"]);
+var LEGEND_POSITIONS = { right: "r", left: "l", top: "t", bottom: "b" };
+var LABEL_POSITIONS = { outside: "outEnd", inside: "inEnd", center: "ctr" };
+var LEGEND_RIGHT = "r";
+var DEFAULT_GAP = 150n;
+var GAP_RANGE = [0n, 500n];
+var FONT_SIZE_RANGE = [100n, 400000n];
+var POINT_INDEX_RANGE = [0n, 4294967295n];
+var EMU_PER_POINT = 12700;
+var EMU_PER_CENTIPOINT = 127n;
+var LINE_WIDTH = 2.25;
+var FIRST_AXIS_ID = 100001;
+var PLOT_TAGS = ["c:barChart", "c:lineChart", "c:areaChart", "c:pieChart", "c:doughnutChart"];
+var CHART_SEQUENCE = ["c:title", "c:autoTitleDeleted", "c:pivotFmts", "c:view3D", "c:floor", "c:sideWall", "c:backWall", "c:plotArea", "c:legend", "c:plotVisOnly", "c:dispBlanksAs", "c:showDLblsOverMax", "c:extLst"];
+var SERIES_SEQUENCE = ["c:idx", "c:order", "c:tx", "c:spPr", "c:invertIfNegative", "c:pictureOptions", "c:marker", "c:explosion", "c:dPt", "c:dLbls", "c:trendline", "c:errBars", "c:cat", "c:val", "c:xVal", "c:yVal", "c:shape", "c:smooth", "c:bubbleSize", "c:bubble3D", "c:extLst"];
+var POINT_SEQUENCE = ["c:idx", "c:invertIfNegative", "c:marker", "c:bubble3D", "c:explosion", "c:spPr", "c:pictureOptions", "c:extLst"];
+var LABELS_SEQUENCE = ["c:dLbl", "c:numFmt", "c:spPr", "c:txPr", "c:dLblPos", "c:showLegendKey", "c:showVal", "c:showCatName", "c:showSerName", "c:showPercent", "c:showBubbleSize", "c:separator", "c:showLeaderLines", "c:leaderLines", "c:extLst"];
+var BAR_SEQUENCE = ["c:barDir", "c:grouping", "c:varyColors", "c:ser", "c:dLbls", "c:gapWidth", "c:overlap", "c:serLines", "c:axId", "c:extLst"];
+var AXIS_HEAD = ["c:axId", "c:scaling", "c:delete", "c:axPos", "c:majorGridlines", "c:minorGridlines", "c:title", "c:numFmt", "c:majorTickMark", "c:minorTickMark", "c:tickLblPos", "c:spPr", "c:txPr", "c:crossAx", "c:crosses", "c:crossesAt"];
+var CATEGORY_AXIS_SEQUENCE = [...AXIS_HEAD, "c:auto", "c:lblAlgn", "c:lblOffset", "c:tickLblSkip", "c:tickMarkSkip", "c:noMultiLvlLbl", "c:extLst"];
+var VALUE_AXIS_SEQUENCE = [...AXIS_HEAD, "c:crossBetween", "c:majorUnit", "c:minorUnit", "c:dispUnits", "c:extLst"];
+var SCALING_SEQUENCE = ["c:logBase", "c:orientation", "c:max", "c:min", "c:extLst"];
+var LEGEND_SEQUENCE = ["c:legendPos", "c:legendEntry", "c:layout", "c:overlay", "c:spPr", "c:txPr", "c:extLst"];
+var SHAPE_SEQUENCE = ["a:xfrm", "a:custGeom", "a:prstGeom", ...FILL_TAGS, "a:ln", "a:effectLst", "a:effectDag", "a:scene3d", "a:sp3d", "a:extLst"];
+var LINE_SEQUENCE = ["a:noFill", "a:solidFill", "a:gradFill", "a:pattFill", "a:prstDash", "a:custDash", "a:round", "a:bevel", "a:miter", "a:headEnd", "a:tailEnd", "a:extLst"];
+var LINE_FILLS = LINE_SEQUENCE.slice(0, 4);
+var RUN_SEQUENCE = [...FILL_TAGS, "a:effectLst", "a:effectDag", "a:highlight", "a:uLnTx", "a:uLn", "a:uFillTx", "a:uFill", "a:latin", "a:ea", "a:cs", "a:sym", "a:hlinkClick", "a:hlinkMouseOver", "a:rtl", "a:extLst"];
+var COLOR_TAGS = ["a:scrgbClr", "a:srgbClr", "a:hslClr", "a:sysClr", "a:schemeClr", "a:prstClr"];
+function after(sequence, tag) {
+  return sequence.slice(sequence.indexOf(tag) + 1);
+}
+function getOrAddIn(parent, tag, sequence) {
+  return getOrAdd(parent, tag, after(sequence, tag));
+}
+function renderChart(shapes, block, ctx) {
+  const bbox = resolveBbox(block);
+  if (bbox === null) {
+    warn(ctx, "chart has no usable bbox; skipped");
+    return;
+  }
+  const spec = block.chart;
+  if (!isObject(spec))
+    throw new ValueError("chart payload must be an object");
+  const engine = truthy2(block.chart_engine) ? block.chart_engine : guessEngine(spec);
+  if (engine !== "mso") {
+    warn(ctx, `chart engine ${repr(engine)} is not supported yet; a placeholder was drawn instead`);
+    drawPlaceholder(shapes, block, "chart", bbox, `chart (${str2(engine)})`, ctx);
+    return;
+  }
+  const kind = Object.hasOwn(spec, "type") ? str2(spec.type) : "bar";
+  if (!Object.hasOwn(TYPES2, kind)) {
+    warn(ctx, `chart type ${repr(kind)} is not supported yet; a placeholder was drawn instead`);
+    drawPlaceholder(shapes, block, "chart", bbox, `chart (${kind})`, ctx);
+    return;
+  }
+  const [header, rows, formats] = table(spec.data);
+  const seriesSpecs = resolveSeries(spec.series, header);
+  const categories = rows.map((row) => row.length ? label(row[0]) : "");
+  const columns = seriesSpecs.map(({ name, column }) => ({
+    name,
+    values: rows.map((row) => column < row.length ? number2(row[column]) : null),
+    numberFormat: formats.get(column) ?? "General"
+  }));
+  const [left, top, width, height] = bbox;
+  const box = [emu(left), emu(top), emu(width), emu(height)];
+  const { frame, chartSpace } = addChart(shapes.presentation.pkg, shapes.part, shapes.tree, TYPES2[kind], box, { categories, series: columns });
+  const chart = find(chartSpace, "c:chart");
+  renumberAxes(chartSpace);
+  removeChildren(chart, ["c:title"]);
+  getOrAddIn(chart, "c:autoTitleDeleted", CHART_SEQUENCE).setAttribute("val", "1");
+  applyFont(defaultRunProperties(find(chartSpace, "c:txPr")), ctx.style);
+  const plot = elements(find(chart, "c:plotArea")).find(isPlot);
+  findAll(plot, "c:ser").slice(0, seriesSpecs.length).forEach((series, index) => styleSeries(series, seriesSpecs[index].spec, kind));
+  const gap = spec.bar_gap;
+  if ((kind === "bar" || kind === "column") && (typeof gap === "number" || typeof gap === "boolean"))
+    setGapWidth(plot, toInt(gap));
+  if (!ROUND2.has(kind))
+    styleAxes(chart, spec.axes);
+  styleLegend(chart, spec.legend, ROUND2.has(kind) || seriesSpecs.length > 1);
+  finish(frame, block, "chart", bbox, ctx);
+}
+function isPlot(node) {
+  return PLOT_TAGS.some((tag) => is(node, tag));
+}
+function guessEngine(spec) {
+  if (Object.hasOwn(spec, "mark") || Object.hasOwn(spec, "encoding"))
+    return "vega_lite";
+  if (Object.hasOwn(spec, "layout") || Object.hasOwn(spec, "nodes"))
+    return "smartart";
+  return "mso";
+}
+function table(data) {
+  if (!isObject(data) || !Array.isArray(data.table) || !data.table.length)
+    throw new ValueError("an mso chart needs `data.table` with a header row");
+  const rows = data.table.map((row) => isObject(row) ? iterate(Object.hasOwn(row, "tr") ? row.tr : []) : iterate(row));
+  const given = data.col_formats;
+  const formats = new Map;
+  if (Array.isArray(given))
+    given.forEach((text, index) => truthy2(text) && formats.set(index, text));
+  return [rows[0], rows.slice(1), formats];
+}
+function resolveSeries(given, header) {
+  const names = header.map(label);
+  const items = Array.isArray(given) && given.length ? given : names.slice(1);
+  return items.map((item, position) => {
+    const spec = isObject(item) ? item : {};
+    const name = label(isObject(item) ? Object.hasOwn(item, "value") ? item.value : "" : item);
+    const column = names.slice(1).includes(name) ? names.indexOf(name) : position + 1;
+    if (column >= names.length)
+      throw new ValueError(`series ${repr(name)} has no column in data.table`);
+    return { name: name || names[column], column, spec };
+  });
+}
+function label(value) {
+  return typeof value === "number" && Number.isInteger(value) ? BigInt(value).toString() : str2(value);
+}
+function number2(value) {
+  return typeof value === "number" ? value : null;
+}
+function paintOf(value) {
+  return typeof value === "string" ? parsePaint(value) : null;
+}
+function renumberAxes(chartSpace) {
+  const renamed = new Map;
+  for (const tag of ["c:axId", "c:crossAx"]) {
+    for (const node of iter(chartSpace, [tag])) {
+      const old = node.getAttribute("val") ?? "";
+      if (!renamed.has(old))
+        renamed.set(old, String(FIRST_AXIS_ID + renamed.size));
+      node.setAttribute("val", renamed.get(old));
+    }
+  }
+}
+function setFill(holder, sequence, paint, asLine) {
+  const properties = getOrAddIn(holder, "c:spPr", sequence);
+  const doc = holder.ownerDocument;
+  if (asLine) {
+    removeChildren(properties, ["a:ln"]);
+    sub(properties, "a:ln", { w: emu(LINE_WIDTH), cap: "rnd" }).appendChild(fillElement(doc, paint));
+  } else {
+    removeChildren(properties, FILL_TAGS);
+    insert(properties, 0, fillElement(doc, paint));
+  }
+}
+function pointFor(series, index) {
+  const wanted = toInt(index).toString();
+  const existing = findAll(series, "c:dPt").find((point) => find(point, "c:idx")?.getAttribute("val") === wanted);
+  if (existing)
+    return existing;
+  const point = insertBefore(series, make(series.ownerDocument, "c:dPt"), after(SERIES_SEQUENCE, "c:dPt"));
+  const idx = sub(point, "c:idx");
+  const value = inRange(toInt(index), POINT_INDEX_RANGE);
+  idx.setAttribute("val", typeof index === "boolean" ? index ? "True" : "False" : value);
+  return point;
+}
+function newDataLabels(series) {
+  const labels = make(series.ownerDocument, "c:dLbls");
+  for (const tag of ["c:showLegendKey", "c:showVal", "c:showCatName", "c:showSerName", "c:showPercent", "c:showBubbleSize"])
+    sub(labels, tag, { val: "0" });
+  sub(labels, "c:showLeaderLines", { val: "1" });
+  return insertBefore(series, labels, after(SERIES_SEQUENCE, "c:dLbls"));
+}
+function newTextProperties(parent, successors) {
+  const properties = make(parent.ownerDocument, "c:txPr");
+  sub(properties, "a:bodyPr");
+  sub(properties, "a:lstStyle");
+  sub(sub(sub(properties, "a:p"), "a:pPr"), "a:defRPr");
+  return insertBefore(parent, properties, successors);
+}
+function textProperties(parent, successors) {
+  return find(parent, "c:txPr") ?? newTextProperties(parent, successors);
+}
+function defaultRunProperties(properties) {
+  const paragraph = find(properties, "a:p");
+  const paragraphProperties = getOrAdd(paragraph, "a:pPr", ["a:r", "a:br", "a:fld", "a:endParaRPr"]);
+  return getOrAdd(paragraphProperties, "a:defRPr", ["a:extLst"]);
+}
+function styleSeries(series, spec, kind) {
+  const asLine = kind === "line";
+  const fill = paintOf(spec.fill);
+  if (fill !== null)
+    setFill(series, SERIES_SEQUENCE, fill, asLine);
+  const points = spec.points;
+  for (const point of Array.isArray(points) ? points : []) {
+    const pointFill = isObject(point) ? paintOf(point.fill) : null;
+    const index = isObject(point) ? point.index : undefined;
+    if (pointFill !== null && (typeof index === "number" && Number.isInteger(index) || typeof index === "boolean")) {
+      setFill(pointFor(series, index), POINT_SEQUENCE, pointFill, asLine);
+    }
+  }
+  if (!truthy2(spec.labels))
+    return;
+  const labels = isObject(spec.labels) ? spec.labels : {};
+  const dataLabels = find(series, "c:dLbls") ?? newDataLabels(series);
+  getOrAddIn(dataLabels, "c:showVal", LABELS_SEQUENCE).setAttribute("val", "1");
+  if (truthy2(labels.format)) {
+    const numberFormat = getOrAddIn(dataLabels, "c:numFmt", LABELS_SEQUENCE);
+    numberFormat.setAttribute("formatCode", xmlValue(str2(labels.format)));
+    numberFormat.setAttribute("sourceLinked", "0");
+  }
+  const position = lookup(LABEL_POSITIONS, Object.hasOwn(labels, "position") ? labels.position : "");
+  if (position !== undefined && POSITIONED_LABELS.has(kind))
+    getOrAddIn(dataLabels, "c:dLblPos", LABELS_SEQUENCE).setAttribute("val", position);
+  const font = defaultRunProperties(textProperties(dataLabels, after(LABELS_SEQUENCE, "c:txPr")));
+  applyFont(font, parseSt(labels.st));
+}
+function setGapWidth(plot, gap) {
+  const gapWidth = getOrAddIn(plot, "c:gapWidth", BAR_SEQUENCE);
+  if (gap === DEFAULT_GAP)
+    gapWidth.removeAttribute("val");
+  else
+    gapWidth.setAttribute("val", inRange(gap, GAP_RANGE));
+}
+function axisSequence(axis) {
+  return is(axis, "c:catAx") ? CATEGORY_AXIS_SEQUENCE : VALUE_AXIS_SEQUENCE;
+}
+function axisLine(axis) {
+  return getOrAddIn(getOrAddIn(axis, "c:spPr", axisSequence(axis)), "a:ln", SHAPE_SEQUENCE);
+}
+function changeTo(parent, tag, choices, successors) {
+  const existing = find(parent, tag);
+  if (existing)
+    return existing;
+  removeChildren(parent, choices);
+  return insertBefore(parent, make(parent.ownerDocument, tag), successors);
+}
+function setSolidColor(parent, choices, successors, rgb) {
+  const solid = changeTo(parent, "a:solidFill", choices, successors);
+  changeTo(solid, "a:srgbClr", COLOR_TAGS, []).setAttribute("val", rgb);
+}
+function styleAxes(chart, axes) {
+  const given = isObject(axes) ? axes : {};
+  const plotArea = find(chart, "c:plotArea");
+  const valueAxis = find(plotArea, "c:valAx");
+  const categoryAxis = find(plotArea, "c:catAx") ?? find(plotArea, "c:dateAx") ?? valueAxis;
+  removeChildren(valueAxis, ["c:majorGridlines"]);
+  for (const [key, axis] of [["x", categoryAxis], ["y", valueAxis]]) {
+    const spec = given[key];
+    if (!isObject(spec))
+      continue;
+    if (Object.hasOwn(spec, "show")) {
+      const deleted = getOrAddIn(axis, "c:delete", axisSequence(axis));
+      if (truthy2(spec.show))
+        deleted.setAttribute("val", "0");
+      else
+        deleted.removeAttribute("val");
+    }
+    const stroke = spec.stroke;
+    if (stroke === "none") {
+      changeTo(axisLine(axis), "a:noFill", LINE_FILLS, after(LINE_SEQUENCE, "a:pattFill"));
+    } else {
+      const color = paintOf(stroke);
+      if (color !== null && !isGradient(color))
+        setSolidColor(axisLine(axis), LINE_FILLS, after(LINE_SEQUENCE, "a:pattFill"), color.rgb);
+    }
+    const labels = spec.labels;
+    if (isObject(labels) && truthy2(labels.st)) {
+      const font = defaultRunProperties(textProperties(axis, after(axisSequence(axis), "c:txPr")));
+      applyFont(font, parseSt(labels.st));
+    }
+    if (key === "y") {
+      const scaling = find(axis, "c:scaling");
+      for (const [name, tag] of [["min", "c:min"], ["max", "c:max"]]) {
+        const value = spec[name];
+        if (typeof value !== "number" && typeof value !== "boolean")
+          continue;
+        removeChildren(scaling, [tag]);
+        insertBefore(scaling, make(scaling.ownerDocument, tag, { val: floatStr(Number(value)) }), after(SCALING_SEQUENCE, tag));
+      }
+    }
+  }
+}
+function styleLegend(chart, legend, shownByDefault) {
+  const given = isObject(legend) ? legend : {};
+  if (!truthy2(Object.hasOwn(given, "show") ? given.show : shownByDefault)) {
+    removeChildren(chart, ["c:legend"]);
+    return;
+  }
+  const element = find(chart, "c:legend") ?? insertBefore(chart, make(chart.ownerDocument, "c:legend"), after(CHART_SEQUENCE, "c:legend"));
+  getOrAddIn(element, "c:overlay", LEGEND_SEQUENCE).setAttribute("val", "0");
+  const position = lookup(LEGEND_POSITIONS, Object.hasOwn(given, "position") ? given.position : "");
+  if (position !== undefined) {
+    const legendPosition = getOrAddIn(element, "c:legendPos", LEGEND_SEQUENCE);
+    if (position === LEGEND_RIGHT)
+      legendPosition.removeAttribute("val");
+    else
+      legendPosition.setAttribute("val", position);
+  }
+  const font = defaultRunProperties(textProperties(element, after(LEGEND_SEQUENCE, "c:txPr")));
+  applyFont(font, parseSt(given.st));
+}
+function applyFont(properties, style) {
+  if (style.sizePt) {
+    const centipoints = toInt(style.sizePt * EMU_PER_POINT) / EMU_PER_CENTIPOINT;
+    properties.setAttribute("sz", inRange(centipoints, FONT_SIZE_RANGE));
+  }
+  if (style.bold !== undefined)
+    properties.setAttribute("b", style.bold ? "1" : "0");
+  if (style.italic !== undefined)
+    properties.setAttribute("i", style.italic ? "1" : "0");
+  if (style.color && !isGradient(style.color))
+    setSolidColor(properties, FILL_TAGS, after(RUN_SEQUENCE, "a:grpFill"), style.color.rgb);
+  if (style.font)
+    getOrAddIn(properties, "a:latin", RUN_SEQUENCE).setAttribute("typeface", xmlValue(style.font));
+  if (style.eaFont)
+    setTypeface(properties, "a:ea", style.eaFont, ["a:latin"]);
+  if (style.csFont)
+    setTypeface(properties, "a:cs", style.csFont, ["a:ea", "a:latin"]);
+}
+function setTypeface(properties, tag, typeface, anchors) {
+  removeChildren(properties, [tag]);
+  const element = make(properties.ownerDocument, tag, { typeface });
+  const anchor = anchors.map((name) => find(properties, name)).find((found) => found !== undefined);
+  if (anchor === undefined)
+    properties.appendChild(element);
+  else
+    addNext(anchor, element);
+}
+
+// src/pptx/blocks/group.ts
+function children2(value) {
+  if (!Array.isArray(value))
+    throw new TypeError(`'${typeName(value)}' object is not iterable`);
+  return value;
+}
+function renderGroup(shapes, block, ctx) {
+  const members = block.group;
+  const childCtx = { ...ctx, path: `${ctx.path}/group` };
+  if (!truthy2(block.local_coord ?? null)) {
+    renderBlocks(shapes, children2(members), childCtx);
+    return;
+  }
+  const bbox = resolveBbox(block);
+  if (bbox === null) {
+    warn(ctx, "a local_coord group needs a bbox; its children were placed as if it had none");
+    renderBlocks(shapes, children2(members), childCtx);
+    return;
+  }
+  const group = addGroupShape(shapes.tree);
+  const origin = [ctx.offset[0] + bbox[0], ctx.offset[1] + bbox[1]];
+  renderBlocks({ ...shapes, tree: group }, children2(members), { ...childCtx, offset: origin });
+  setGroupFrame(group, [emu(bbox[0]), emu(bbox[1]), emu(bbox[2]), emu(bbox[3])]);
+  applyTransform(find(group, "p:grpSpPr"), block);
+  const id = block.id;
+  if (typeof id === "string" && id)
+    setShapeName(group, id);
+}
+
+// src/pptx/blocks/image.ts
+import { readFileSync as readFileSync10, statSync as statSync8 } from "fs";
+import { homedir as homedir5 } from "os";
+
+// src/pptx/image-file.ts
+var PNG_MAGIC = [137, 80, 78, 71, 13, 10, 26, 10];
+var CHUNK_ID = /^\w{4}$/;
+var SOF = new Set([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207]);
+var BMP_HEADERS = new Set([40, 52, 56, 64, 108, 124]);
+var ULTRA_HDR = new TextEncoder().encode(' hdrgm:Version="');
+var DEFAULT_DPI = 72;
+
+class Unidentified extends Error {
+}
+function startsWith(bytes, prefix, at = 0) {
+  return prefix.every((byte, index) => bytes[at + index] === byte);
+}
+function ascii(bytes, from, to) {
+  return String.fromCharCode(...bytes.subarray(from, to));
+}
+function reader(bytes, little) {
+  const need = (at, size) => {
+    if (at < 0 || at + size > bytes.length)
+      throw new Unidentified;
+  };
+  return {
+    u8: (at) => (need(at, 1), bytes[at]),
+    u16: (at) => (need(at, 2), little ? bytes[at] | bytes[at + 1] << 8 : bytes[at] << 8 | bytes[at + 1]),
+    u32: (at) => {
+      need(at, 4);
+      const [a, b, c, d] = little ? [bytes[at + 3], bytes[at + 2], bytes[at + 1], bytes[at]] : [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]];
+      return (a << 24 | b << 16 | c << 8 | d) >>> 0;
+    }
+  };
+}
+function safeRead(bytes, at, size) {
+  if (size <= 0)
+    return new Uint8Array;
+  if (at + size > bytes.length)
+    throw new OSError("Truncated File Read");
+  return bytes.subarray(at, at + size);
+}
+function png(bytes) {
+  const read = reader(bytes, false);
+  let size = null;
+  let dpi = null;
+  for (let at = 8;; ) {
+    const length = read.u32(at);
+    const id = ascii(bytes, at + 4, at + 8);
+    if (!CHUNK_ID.test(id))
+      throw new Unidentified;
+    if (id === "IDAT" || id === "IEND" || id === "fdAT")
+      break;
+    const data = safeRead(bytes, at + 8, length);
+    if (Bun.hash.crc32(bytes.subarray(at + 4, at + 8 + length)) !== read.u32(at + 8 + length))
+      throw new Unidentified;
+    const chunk = reader(data, false);
+    if (id === "IHDR")
+      size = [chunk.u32(0), chunk.u32(4)];
+    if (id === "pHYs" && chunk.u8(8) === 1)
+      dpi = [chunk.u32(0) * 0.0254, chunk.u32(4) * 0.0254];
+    at += 12 + length;
+  }
+  if (!size || size[0] <= 0 || size[1] <= 0)
+    throw new Unidentified;
+  return { format: "PNG", width: size[0], height: size[1], dpi };
+}
+function ifd(data, at, read) {
+  const entries = new Map;
+  const count = read.u16(at);
+  for (let index = 0;index < count; index += 1) {
+    const entry = at + 2 + index * 12;
+    const [tag, type, items] = [read.u16(entry), read.u16(entry + 2), read.u32(entry + 4)];
+    const width = { 1: 1, 3: 2, 4: 4, 5: 8, 7: 1 }[type];
+    if (!width)
+      continue;
+    const start = width * items <= 4 ? entry + 8 : read.u32(entry + 8);
+    if (start + width * items > data.length)
+      continue;
+    const values = Array.from({ length: items }, (_, k) => {
+      const offset = start + k * width;
+      if (type === 1 || type === 7)
+        return read.u8(offset);
+      if (type === 3)
+        return read.u16(offset);
+      if (type === 4)
+        return read.u32(offset);
+      return { numerator: read.u32(offset), denominator: read.u32(offset + 4) };
+    });
+    if (values.length === 1)
+      entries.set(tag, values[0]);
+    else if (values.every((value) => typeof value === "number"))
+      entries.set(tag, values);
+  }
+  return entries;
+}
+function tiffDirectory(data) {
+  const little = startsWith(data, [73, 73, 42, 0]);
+  if (!little && !startsWith(data, [77, 77, 0, 42]))
+    throw new Unidentified;
+  const read = reader(data, little);
+  return ifd(data, read.u32(4), read);
+}
+function asFloat(value) {
+  if (typeof value === "number")
+    return value;
+  if ("numerator" in value)
+    return value.denominator === 0 ? NaN : value.numerator / value.denominator;
+  return NaN;
+}
+function exifDpi(exif) {
+  try {
+    const tags = tiffDirectory(exif);
+    const unit = tags.get(296);
+    const resolution = tags.get(282);
+    if (unit === undefined || resolution === undefined)
+      return [DEFAULT_DPI, DEFAULT_DPI];
+    let dpi = Array.isArray(resolution) ? resolution[0] / resolution[1] : asFloat(resolution);
+    if (Number.isNaN(dpi))
+      return [DEFAULT_DPI, DEFAULT_DPI];
+    if (unit === 3)
+      dpi *= 2.54;
+    return [dpi, dpi];
+  } catch {
+    return [DEFAULT_DPI, DEFAULT_DPI];
+  }
+}
+function multiPicture(mp) {
+  try {
+    const tags = tiffDirectory(mp);
+    const count = tags.get(45057);
+    const entries = tags.get(45058);
+    return typeof count === "number" && count > 1 && Array.isArray(entries) && entries.length >= count * 16;
+  } catch {
+    return false;
+  }
+}
+function jpeg(bytes) {
+  const read = reader(bytes, false);
+  let size = null;
+  let dpi = null;
+  let exif = null;
+  let mp = null;
+  const app1 = [];
+  let at = 3;
+  let current = 255;
+  for (;; ) {
+    if (current !== 255) {
+      current = read.u8(at++);
+      continue;
+    }
+    const marker = read.u8(at++);
+    if (marker === 255)
+      continue;
+    if (marker === 0) {
+      current = read.u8(at++);
+      continue;
+    }
+    if (marker < 192)
+      throw new Unidentified;
+    if (marker >= 208 && marker <= 217) {
+      current = read.u8(at++);
+      continue;
+    }
+    const length = read.u16(at) - 2;
+    const data = safeRead(bytes, at + 2, length);
+    at += 2 + Math.max(length, 0);
+    if (SOF.has(marker)) {
+      const segment = reader(data, false);
+      size = [segment.u16(3), segment.u16(1)];
+      if (segment.u8(0) !== 8 || ![1, 3, 4].includes(segment.u8(5)))
+        throw new Unidentified;
+    }
+    if (marker >= 224 && marker <= 239) {
+      if (marker === 224 && startsWith(data, [74, 70, 73, 70])) {
+        if (data.length < 7)
+          throw new Unidentified;
+        if (data.length >= 12) {
+          const segment = reader(data, false);
+          const density = [segment.u16(8), segment.u16(10)];
+          if (data[7] === 1)
+            dpi = density;
+          else if (data[7] === 2)
+            dpi = [density[0] * 2.54, density[1] * 2.54];
+        }
+      } else if (marker === 225 && startsWith(data, [69, 120, 105, 102, 0, 0])) {
+        exif = exif === null ? data.subarray(6) : new Uint8Array([...exif, ...data.subarray(6)]);
+      } else if (marker === 226 && startsWith(data, [77, 80, 70, 0])) {
+        mp = data.subarray(4);
+      }
+      if (marker === 225)
+        app1.push(data);
+      if (dpi === null && exif !== null)
+        dpi = exifDpi(exif);
+    }
+    if (marker === 218)
+      break;
+    current = read.u8(at++);
+  }
+  if (!size || size[0] <= 0 || size[1] <= 0)
+    throw new Unidentified;
+  const hdr = app1.some((data) => data.some((_, index) => startsWith(data, ULTRA_HDR, index)));
+  const format = mp !== null && multiPicture(mp) && !hdr ? "MPO" : "JPEG";
+  return { format, width: size[0], height: size[1], dpi };
+}
+function gif(bytes) {
+  const read = reader(bytes, true);
+  read.u8(12);
+  return { format: "GIF", width: read.u16(6), height: read.u16(8), dpi: null };
+}
+function bmp(bytes) {
+  const read = reader(bytes, true);
+  const headerSize = read.u32(14);
+  const header = safeRead(bytes, 18, headerSize - 4);
+  const fields = reader(header, true);
+  if (headerSize === 12)
+    return { format: "BMP", width: fields.u16(0), height: fields.u16(2), dpi: null };
+  if (!BMP_HEADERS.has(headerSize))
+    throw new OSError(`Unsupported BMP header type (${headerSize})`);
+  const flipped = header[7] === 255;
+  const height = flipped ? 2 ** 32 - fields.u32(4) : fields.u32(4);
+  const dpi = [fields.u32(20) / 39.3701, fields.u32(24) / 39.3701];
+  return { format: "BMP", width: fields.u32(0), height, dpi: dpi[0] === 0 && dpi[1] === 0 ? null : dpi };
+}
+function tiff(bytes) {
+  const tags = tiffDirectory(bytes);
+  const width = tags.get(256);
+  const height = tags.get(257);
+  if (typeof width !== "number" || typeof height !== "number" || width <= 0 || height <= 0)
+    throw new Unidentified;
+  const xres = asFloat(tags.get(282) ?? 1);
+  const yres = asFloat(tags.get(283) ?? 1);
+  const unit = tags.get(296);
+  let dpi = null;
+  if (xres !== 0 && yres !== 0) {
+    if (unit === 2 || unit === undefined)
+      dpi = [xres, yres];
+    else if (unit === 3)
+      dpi = [xres * 2.54, yres * 2.54];
+  }
+  return { format: "TIFF", width, height, dpi };
+}
+function webp(bytes) {
+  const read = reader(bytes, true);
+  const kind = ascii(bytes, 12, 16);
+  if (kind === "VP8 ")
+    return { format: "WEBP", width: read.u16(26) & 16383, height: read.u16(28) & 16383, dpi: null };
+  if (kind === "VP8L") {
+    const bits = read.u32(21);
+    return { format: "WEBP", width: (bits & 16383) + 1, height: (bits >>> 14 & 16383) + 1, dpi: null };
+  }
+  if (kind === "VP8X") {
+    const width = (read.u16(24) | read.u8(26) << 16) + 1;
+    return { format: "WEBP", width, height: (read.u16(27) | read.u8(29) << 16) + 1, dpi: null };
+  }
+  throw new Unidentified;
+}
+function detect(bytes) {
+  if (startsWith(bytes, PNG_MAGIC))
+    return png;
+  if (startsWith(bytes, [255, 216, 255]))
+    return jpeg;
+  if (ascii(bytes, 0, 6) === "GIF87a" || ascii(bytes, 0, 6) === "GIF89a")
+    return gif;
+  if (startsWith(bytes, [66, 77]))
+    return bmp;
+  if (startsWith(bytes, [73, 73, 42, 0]) || startsWith(bytes, [77, 77, 0, 42]))
+    return tiff;
+  if (ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WEBP")
+    return webp;
+  return null;
+}
+function identify(bytes) {
+  const parse = detect(bytes);
+  if (!parse)
+    return null;
+  try {
+    const info = parse(bytes);
+    return info.width > 0 && info.height > 0 ? info : null;
+  } catch (error) {
+    if (error instanceof Unidentified)
+      return null;
+    throw error;
+  }
+}
+function intDpi(value) {
+  if (!Number.isFinite(value))
+    return DEFAULT_DPI;
+  const rounded = roundInt(value);
+  return rounded < 1 || rounded > 2048 ? DEFAULT_DPI : rounded;
+}
+function dotsPerInch(info) {
+  return info.dpi === null ? [DEFAULT_DPI, DEFAULT_DPI] : [intDpi(info.dpi[0]), intDpi(info.dpi[1])];
+}
+
+// src/pptx/media.ts
+class UnidentifiedImageError extends OSError {
+  name = "UnidentifiedImageError";
+}
+var EXTENSIONS = { BMP: "bmp", GIF: "gif", JPEG: "jpg", PNG: "png", TIFF: "tiff", WMF: "wmf" };
+var CONTENT_TYPES = {
+  bmp: "image/bmp",
+  gif: "image/gif",
+  jpg: "image/jpeg",
+  png: "image/png",
+  tiff: "image/tiff",
+  wmf: "image/x-wmf"
+};
+var EMU_PER_INCH = 914400;
+var descriptions = new WeakMap;
+function sha12(bytes) {
+  return new Bun.CryptoHasher("sha1").update(bytes).digest("hex");
+}
+function imageInfo(blob) {
+  const info = identify(blob);
+  if (info === null)
+    throw new UnidentifiedImageError("cannot identify image file <_io.BytesIO object>");
+  return info;
+}
+function extension2(info) {
+  const ext = EXTENSIONS[info.format];
+  if (ext === undefined) {
+    const expected = Object.keys(EXTENSIONS).map((key) => `'${key}'`).join(", ");
+    throw new ValueError(`unsupported image format, expected one of: dict_keys([${expected}]), got '${info.format}'`);
+  }
+  return ext;
+}
+function findBySha1(pkg, digest) {
+  const seen = new Set;
+  for (const { rel } of pkg.iterRels()) {
+    const target = rel.target;
+    if (rel.external || rel.type !== REL.image || seen.has(target))
+      continue;
+    seen.add(target);
+    if (sha12(pkg.data(target)) === digest)
+      return target;
+  }
+  return;
+}
+function description(pkg, part) {
+  return descriptions.get(pkg)?.get(part) ?? `image.${part.slice(part.lastIndexOf(".") + 1)}`;
+}
+function addImagePart(pkg, slide, blob, filename) {
+  let part = findBySha1(pkg, sha12(blob));
+  if (part === undefined) {
+    const ext = extension2(imageInfo(blob));
+    part = pkg.nextImagePartname(ext);
+    pkg.add(part, CONTENT_TYPES[ext], blob);
+    if (filename !== null) {
+      const known = descriptions.get(pkg) ?? new Map;
+      descriptions.set(pkg, known.set(part, filename));
+    }
+  }
+  const rId = pkg.relate(slide, REL.image, part);
+  return { part, rId, description: description(pkg, part), info: imageInfo(pkg.data(part)) };
+}
+function scaledSize(info, width, height) {
+  const [horizontal, vertical] = dotsPerInch(info);
+  const native = [Math.trunc(EMU_PER_INCH * info.width / horizontal), Math.trunc(EMU_PER_INCH * info.height / vertical)];
+  if (width && height)
+    return [width, height];
+  if (width)
+    return [width, roundInt(native[1] * (width / native[0]))];
+  if (height)
+    return [roundInt(native[0] * (height / native[1])), height];
+  return native;
+}
+
+// src/pptx/raster.ts
+import { readdirSync as readdirSync7, readFileSync as readFileSync9, realpathSync as realpathSync4, statSync as statSync7 } from "fs";
+import { homedir as homedir4 } from "os";
+import { join as join11 } from "path";
+var WASM = join11(import.meta.dir, "raster.wasm");
+var FONT_FILE = /\.(?:ttf|ttc|otf|otc|TTF|TTC|OTF|OTC)$/;
+var MAX_WIDTH = 2 ** 32 - 1;
+var loaded = null;
+var fontFiles = null;
+function wasm() {
+  if (loaded)
+    return loaded;
+  const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync9(WASM)), {
+    env: {
+      font_size: (id) => statSync7(fontFiles[id]).size,
+      font_read: (id, pointer) => new Uint8Array(wasm().memory.buffer).set(readFileSync9(fontFiles[id]), pointer)
+    }
+  });
+  loaded = instance.exports;
+  return loaded;
+}
+function put(bytes) {
+  const exports = wasm();
+  const pointer = exports.alloc(bytes.length);
+  new Uint8Array(exports.memory.buffer, pointer, bytes.length).set(bytes);
+  return [pointer, bytes.length];
+}
+function output() {
+  const exports = wasm();
+  return new Uint8Array(exports.memory.buffer, exports.output_pointer(), exports.output_len()).slice();
+}
+function entries(dir) {
+  try {
+    return readdirSync7(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+function collectFonts(dir, seen, found) {
+  for (const entry of entries(dir)) {
+    const path = join11(dir, entry.name);
+    if (entry.isFile()) {
+      if (FONT_FILE.test(entry.name))
+        found.push(path);
+    } else if (entry.isDirectory()) {
+      collectFonts(path, seen, found);
+    } else if (entry.isSymbolicLink()) {
+      let real;
+      try {
+        real = realpathSync4(path);
+      } catch {
+        continue;
+      }
+      if (seen.has(real))
+        continue;
+      seen.add(real);
+      const kind = statSync7(real, { throwIfNoEntry: false });
+      if (kind?.isFile() && FONT_FILE.test(real))
+        found.push(real);
+      else if (kind?.isDirectory())
+        collectFonts(real, seen, found);
+    }
+  }
+}
+function systemFontDirs() {
+  if (process.platform === "darwin") {
+    const assets = "/System/Library/AssetsV2";
+    const mobile = entries(assets).filter((entry) => entry.name.startsWith("com_apple_MobileAsset_Font")).map((entry) => join11(assets, entry.name));
+    return ["/Library/Fonts", "/System/Library/Fonts", ...mobile, "/Network/Library/Fonts", join11(homedir4(), "Library", "Fonts")];
+  }
+  return ["/usr/share/fonts", "/usr/local/share/fonts", join11(homedir4(), ".fonts"), join11(homedir4(), ".local", "share", "fonts")];
+}
+function loadFonts() {
+  if (fontFiles)
+    return;
+  const seen = new Set;
+  const found = [];
+  for (const dir of systemFontDirs())
+    collectFonts(dir, seen, found);
+  fontFiles = found;
+  const exports = wasm();
+  found.forEach((path, id) => exports.add_font(id, ...put(readFileSync9(path))));
+}
+function svgToPng(markup, width) {
+  if (width > MAX_WIDTH)
+    throw new Error("out of range integral type conversion attempted");
+  const exports = wasm();
+  const svg = new TextEncoder().encode(markup);
+  const [pointer, length] = put(svg);
+  if (exports.has_text(pointer, length))
+    loadFonts();
+  const status = exports.render(...put(svg), width, process.platform === "linux" ? 1 : 0);
+  const result = output();
+  if (status !== 0)
+    throw new ValueError(new TextDecoder().decode(result));
+  return result;
+}
+function webpToPng(bytes) {
+  const status = wasm().webp_to_png(...put(bytes));
+  const result = output();
+  if (status !== 0)
+    throw new ValueError(new TextDecoder().decode(result));
+  return result;
+}
+
+// src/pptx/blocks/image.ts
+var SVG_PIXELS_PER_POINT = 8 / 3;
+var SVG_MIN_PIXELS = 256;
+var DISTORTION_LIMIT = 1.05;
+var PASS_THROUGH = new Set([".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"]);
+var IGNORED_STAT_ERRORS = new Set(["ENOENT", "ENOTDIR", "EBADF", "ELOOP", "ERR_INVALID_ARG_VALUE", "ERR_INVALID_ARG_TYPE"]);
+var PERCENTAGE = [-21474.83648, 21474.83647];
+var CROP_SIDES = ["l", "t", "r", "b"];
+function renderImage(shapes, block, ctx) {
+  const bbox = resolveBbox(block);
+  if (bbox === null) {
+    warn(ctx, "image has no usable bbox; skipped");
+    return;
+  }
+  const source = block.image;
+  const path = typeof source === "string" && source ? resolve4(source, ctx) : null;
+  if (path === null) {
+    warn(ctx, `image not found: ${repr(source)}; a placeholder was drawn instead`);
+    drawPlaceholder(shapes, block, "image", bbox, label2(block), ctx);
+    return;
+  }
+  let loaded;
+  try {
+    loaded = load3(path, bbox, paint2(ctx, "stroke"), paint2(ctx, "fill"));
+  } catch (error) {
+    if (!(error instanceof OSError || error instanceof ValueError))
+      throw error;
+    warn(ctx, `image ${repr(source)} could not be read (${error.message}); a placeholder was drawn instead`);
+    drawPlaceholder(shapes, block, "image", bbox, label2(block), ctx);
+    return;
+  }
+  const clip = isObject(block.clip) ? block.clip : {};
+  const frame = resolveBbox(clip) ?? bbox;
+  const [left, top, width, height] = frame;
+  const blob = loaded.blob ?? readBytes(loaded.path);
+  const image = addImagePart(shapes.presentation.pkg, shapes.part, blob, loaded.path === null ? null : baseName(loaded.path));
+  const [cx, cy] = scaledSize(image.info, emu(width), emu(height));
+  const picture = addPicture(shapes.tree, image.rId, image.description, [emu(left), emu(top), cx, cy]);
+  checkDistortion([image.info.width, image.info.height], bbox, source, ctx);
+  const nameProperties = find(find(picture, "p:nvPicPr"), "p:cNvPr");
+  nameProperties.removeAttribute("descr");
+  if (truthy2(block.desc))
+    nameProperties.setAttribute("descr", xmlCompatible(str2(block.desc)));
+  const blipFill = find(picture, "p:blipFill");
+  if (frame.some((value, index) => value !== bbox[index]))
+    crop(blipFill, bbox, frame);
+  const spPr = find(picture, "p:spPr");
+  clipGeometry(spPr, clip, width, height);
+  const opacity = opacityOf(block);
+  if (opacity < 1)
+    sub(find(blipFill, "a:blip"), "a:alphaModFix", { amt: roundInt(opacity * 1e5) });
+  applyTransform(spPr, block);
+  finish(picture, block, "image", frame, ctx);
+}
+function checkDistortion(pixels, bbox, source, ctx) {
+  if (Math.min(...pixels) <= 0 || bbox[2] <= 0 || bbox[3] <= 0)
+    return;
+  const natural = pixels[0] / pixels[1];
+  const placed = bbox[2] / bbox[3];
+  const distortion = Math.max(natural / placed, placed / natural);
+  if (distortion > DISTORTION_LIMIT) {
+    warn(ctx, `image ${repr(source)} changes aspect ratio from ${fixed2(natural, 2)} to ${fixed2(placed, 2)} ` + `(${fixed2(distortion, 2)}x distortion); adjust width/height to match the source ratio or add a clip window`);
+  }
+}
+function purePath2(text) {
+  const parts = text.split("/").filter((part) => part && part !== ".");
+  const root = text.startsWith("/") ? "/" : "";
+  return root + parts.join("/") || ".";
+}
+function baseName(text) {
+  return text.slice(text.lastIndexOf("/") + 1);
+}
+function label2(block) {
+  const desc = block.desc ?? null;
+  if (truthy2(desc))
+    return str2(desc);
+  const name = baseName(purePath2(str2(block.image)));
+  return name === "." ? "" : name;
+}
+function suffix(path) {
+  const name = baseName(path);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && dot < name.length - 1 ? name.slice(dot) : "";
+}
+function expandUser3(text) {
+  return text === "~" || text.startsWith("~/") ? homedir5() + text.slice(1) : text;
+}
+function isFile3(path) {
+  try {
+    return statSync8(path).isFile();
+  } catch (error) {
+    if (IGNORED_STAT_ERRORS.has(error.code ?? ""))
+      return false;
+    throw osError(error, path);
+  }
+}
+function resolve4(source, ctx) {
+  const path = expandUser3(source);
+  const candidates = path.startsWith("/") ? [purePath2(path)] : [ctx.env.baseDir, ...ctx.env.assetDirs].map((root) => purePath2(`${root}/${path}`));
+  return candidates.find(isFile3) ?? null;
+}
+function readBytes(path) {
+  try {
+    return readFileSync10(path);
+  } catch (error) {
+    throw osError(error, path);
+  }
+}
+function recolor(markup, stroke, fill) {
+  const strokeHex = stroke !== null && !isGradient(stroke) ? `#${stroke.rgb}` : null;
+  const fillHex = fill !== null && !isGradient(fill) ? `#${fill.rgb}` : null;
+  let text = markup;
+  if (strokeHex)
+    text = text.replace(new RegExp(`(stroke[${SPACE2}]*=[${SPACE2}]*["'])currentColor`, "g"), `$1${strokeHex}`);
+  if (fillHex)
+    text = text.replace(new RegExp(`(fill[${SPACE2}]*=[${SPACE2}]*["'])currentColor`, "g"), `$1${fillHex}`);
+  const fallback = strokeHex ?? fillHex;
+  return fallback ? text.replaceAll("currentColor", fallback) : text;
+}
+function convert(path) {
+  const bytes = readBytes(path);
+  const info = identify(bytes);
+  if (info === null)
+    throw new OSError(`cannot identify image file ${repr(path)}`);
+  if (info.format !== "WEBP")
+    throw new OSError(`converting ${info.format} images to PNG is not supported`);
+  return webpToPng(bytes);
+}
+function load3(path, bbox, stroke, fill) {
+  const kind = suffix(path).toLowerCase();
+  if (PASS_THROUGH.has(kind))
+    return { path, blob: null };
+  if (kind === ".svg") {
+    const markup = recolor(decodeUtf8(readBytes(path)).replace(/\r\n?/g, `
+`), stroke, fill);
+    const pixels = Math.max(roundInt(Math.max(bbox[2], bbox[3]) * SVG_PIXELS_PER_POINT), SVG_MIN_PIXELS);
+    return { path: null, blob: svgToPng(markup, pixels) };
+  }
+  return { path: null, blob: convert(path) };
+}
+function sourceRect(blipFill) {
+  return find(blipFill, "a:srcRect") ?? insertBefore(blipFill, make(blipFill.ownerDocument, "a:srcRect"), ["a:tile", "a:stretch"]);
+}
+function crop(blipFill, imageBox, window2) {
+  const [left, top, width, height] = imageBox;
+  const [windowLeft, windowTop, windowWidth, windowHeight] = window2;
+  if (width <= 0 || height <= 0)
+    return;
+  const values = [
+    (windowLeft - left) / width,
+    (windowTop - top) / height,
+    (left + width - windowLeft - windowWidth) / width,
+    (top + height - windowTop - windowHeight) / height
+  ];
+  values.forEach((value, index) => {
+    const rect = sourceRect(blipFill);
+    const name = CROP_SIDES[index];
+    if (value === 0) {
+      rect.removeAttribute(name);
+      return;
+    }
+    if (value < PERCENTAGE[0] || value > PERCENTAGE[1]) {
+      throw new ValueError(`value must be in range ${PERCENTAGE[0]} to ${PERCENTAGE[1]} inclusive, got ${floatStr(value)}`);
+    }
+    rect.setAttribute(name, String(roundInt(value * 1e5)));
+  });
+}
+function clipGeometry(spPr, clip, width, height) {
+  const preset = find(spPr, "a:prstGeom");
+  if (Object.hasOwn(clip, "circle") || Object.hasOwn(clip, "ellipse")) {
+    setPresetGeometry(spPr, "ellipse", []);
+  } else if (Object.hasOwn(clip, "path")) {
+    spPr.replaceChild(customGeometry(spPr.ownerDocument, parseSvgPath(str2(clip.path)), width, height), preset);
+  } else if (Object.hasOwn(clip, "rect")) {
+    const radius = clip.corner_radius;
+    if (typeof radius !== "number" && typeof radius !== "boolean" || Number(radius) <= 0)
+      return;
+    const partial = roundedCorners(clip);
+    if (partial === null)
+      setPresetGeometry(spPr, "roundRect", [["adj", cornerAdjustment(Number(radius), width, height)]]);
+    else
+      spPr.replaceChild(customGeometry(spPr.ownerDocument, roundedRectSegments(width, height, Number(radius), partial), width, height), preset);
+  }
+}
+
+// src/pptx/blocks/line.ts
+var DEFAULT_STROKE = "#000000";
+function least2(a, b) {
+  return b < a ? b : a;
+}
+function renderLine(shapes, block, ctx) {
+  const [start, end] = linePoints(block.line);
+  const bbox = resolveBbox(block);
+  const [originX, originY] = bbox ? [bbox[0], bbox[1]] : [0, 0];
+  const [beginX, beginY] = [originX + start[0], originY + start[1]];
+  const [endX, endY] = [originX + end[0], originY + end[1]];
+  const connector = addConnector(shapes.tree, emu(beginX), emu(beginY), emu(endX), emu(endY));
+  stripThemeStyle(connector);
+  applyAppearance(find(connector, "p:spPr"), block, stroked(ctx), false);
+  const drawn = [least2(beginX, endX), least2(beginY, endY), Math.abs(endX - beginX), Math.abs(endY - beginY)];
+  finish(connector, block, "line", drawn, ctx);
+}
+function renderLines(shapes, block, ctx) {
+  const points = splitWhitespace(str2(block.lines)).map(point);
+  if (points.length < 2) {
+    warn(ctx, "lines needs at least two points; skipped");
+    return;
+  }
+  const segments = [["M", [points[0]]], ...points.slice(1).map((item) => ["L", [item]])];
+  renderFreeform(shapes, block, "lines", segments, stroked(ctx), Object.hasOwn(block, "fill"));
+}
+function renderPath(shapes, block, ctx) {
+  const segments = parseSvgPath(str2(block.path));
+  if (!segments.length) {
+    warn(ctx, "path has no drawable commands; skipped");
+    return;
+  }
+  renderFreeform(shapes, block, "path", segments, ctx, true);
+}
+function renderFreeform(shapes, block, kind, segments, ctx, filled) {
+  const bbox = resolveBbox(block) ?? extent(segments);
+  const [left, top, width, height] = bbox;
+  const element = addRectangle(shapes.tree, [emu(left), emu(top), emu(width), emu(height)]);
+  stripThemeStyle(element);
+  const spPr = find(element, "p:spPr");
+  spPr.replaceChild(customGeometry(spPr.ownerDocument, segments, width, height, filled), find(spPr, "a:prstGeom"));
+  applyAppearance(spPr, block, ctx);
+  applyTransform(spPr, block);
+  const content = Object.hasOwn(block, "text") ? block.text : "";
+  applyText(find(element, "p:txBody"), content, block, ctx);
+  finish(element, block, kind, bbox, ctx, strip2(plainText(content)) !== "");
+}
+function stroked(ctx) {
+  return get2(ctx, "stroke") !== null ? ctx : child(ctx, { stroke: DEFAULT_STROKE });
+}
+function most(values) {
+  return values.length ? values.reduce((a, b) => b > a ? b : a) : 0;
+}
+function extent(segments) {
+  const points = segments.flatMap(([, group]) => group);
+  return [0, 0, most(points.map(([x]) => x)), most(points.map(([, y]) => y))];
+}
+function point(text) {
+  const parts = text.split(",");
+  if (parts.length > 2)
+    throw new ValueError("too many values to unpack (expected 2)");
+  if (parts.length < 2)
+    throw new ValueError(`not enough values to unpack (expected 2, got ${parts.length})`);
+  return [toFloat(parts[0]), toFloat(parts[1])];
+}
+function linePoints(value) {
+  const text = str2(value);
+  const at = text.indexOf("->");
+  if (at < 0)
+    throw new ValueError(`invalid line ${repr(value)}; expected 'x1,y1->x2,y2'`);
+  return [point(text.slice(0, at)), point(text.slice(at + 2))];
+}
+
+// src/pptx/blocks/table.ts
+var SIDES = [
+  ["left", "a:lnL"],
+  ["right", "a:lnR"],
+  ["top", "a:lnT"],
+  ["bottom", "a:lnB"]
+];
+var NEIGHBOURS = [
+  ["left", 0, -1, "right"],
+  ["right", 0, 1, "left"],
+  ["top", -1, 0, "bottom"],
+  ["bottom", 1, 0, "top"]
+];
+var ANCHOR2 = { top: "t", center: "ctr", middle: "ctr", bottom: "b" };
+var DEFAULT_BORDER = { rgb: "000000", alpha: 1 };
+var MARGIN_NAMES = ["marL", "marR", "marT", "marB"];
+var MERGED = "range contains one or more merged cells";
+var position = (row, column) => `${row},${column}`;
+function renderTable(shapes, block, ctx) {
+  const bbox = resolveBbox(block);
+  if (bbox === null) {
+    warn(ctx, "table has no usable bbox; skipped");
+    return;
+  }
+  const rows = iterate(block.table).map((node) => isObject(node) ? [Object.hasOwn(node, "tr") ? node.tr : [], node] : [node, {}]);
+  const rowCount = rows.length;
+  const columnCount = rows.reduce((most, [cells]) => Math.max(most, len(cells)), 0);
+  if (!rowCount || !columnCount) {
+    warn(ctx, "table has no cells; skipped");
+    return;
+  }
+  if (is(shapes.tree, "p:grpSp")) {
+    warn(ctx, "a table cannot be placed inside a PowerPoint group; skipped");
+    return;
+  }
+  const [left, top, width, height] = bbox;
+  const frame = addTable(shapes.tree, rowCount, columnCount, [emu(left), emu(top), emu(width), emu(height)]);
+  const table = find(find(find(frame, "a:graphic"), "a:graphicData"), "a:tbl");
+  clear(find(table, "a:tblPr"));
+  const extent = find(find(frame, "p:xfrm"), "a:ext");
+  const gridColumns = findAll(find(table, "a:tblGrid"), "a:gridCol");
+  sizes(block, "col_widths", columnCount, width, ctx).forEach((size, index) => {
+    gridColumns[index].setAttribute("w", inRange(BigInt(emu(size)), COORDINATE));
+    extent.setAttribute("cx", inRange(total(gridColumns, "w"), POSITIVE_COORDINATE));
+  });
+  if (!Object.hasOwn(block, "row_heights"))
+    warn(ctx, "table has no row_heights; rows share the bbox height evenly");
+  const tableRows = findAll(table, "a:tr");
+  sizes(block, "row_heights", rowCount, height, ctx).forEach((size, index) => {
+    tableRows[index].setAttribute("h", inRange(BigInt(emu(size)), COORDINATE));
+    extent.setAttribute("cy", inRange(total(tableRows, "h"), POSITIVE_COORDINATE));
+  });
+  const grid = tableRows.map((row) => findAll(row, "a:tc"));
+  const cells = new Map;
+  const tableWidths = borderWidths(block);
+  rows.forEach(([values, rowNode], rowIndex) => {
+    const rowCtx = child(ctx, rowNode, `${ctx.path}/table/${rowIndex}`);
+    const rowWidths = { ...tableWidths, ...borderWidths(rowNode) };
+    for (let columnIndex = 0;columnIndex < columnCount; columnIndex += 1) {
+      const value = columnIndex < len(values) ? item(values, columnIndex) : "";
+      const node = isObject(value) ? value : {};
+      if (truthy2(node.merged))
+        continue;
+      const cellCtx = child(rowCtx, node, `${rowCtx.path}/tr/${columnIndex}`);
+      const stroke = paint2(cellCtx, "stroke") ?? DEFAULT_BORDER;
+      const widths = { ...rowWidths, ...borderWidths(node) };
+      const borders = Object.fromEntries(SIDES.map(([side]) => [side, [widths[side] ?? 0, stroke]]));
+      const tc = grid[rowIndex][columnIndex];
+      const [rowSpan, columnSpan] = merge(grid, node, rowIndex, columnIndex, rowCount, columnCount, cellCtx);
+      cells.set(position(rowIndex, columnIndex), { tc, content: content(value), ctx: cellCtx, borders, rowSpan, columnSpan });
+    }
+  });
+  const owners = new Map;
+  for (const [origin, cell] of cells) {
+    const [row, column] = coordinates(origin);
+    for (let rowOffset = 0;rowOffset < cell.rowSpan; rowOffset += 1) {
+      for (let columnOffset = 0;columnOffset < cell.columnSpan; columnOffset += 1)
+        owners.set(position(row + rowOffset, column + columnOffset), origin);
+    }
+  }
+  for (const [origin, cell] of cells)
+    writeCell(cell, sharedBorders(cells, owners, origin));
+  finish(frame, block, "table", bbox, ctx, true);
+}
+function coordinates(origin) {
+  const [row, column] = origin.split(",").map(Number);
+  return [row, column];
+}
+function total(nodes, name) {
+  return nodes.reduce((sum, node) => sum + BigInt(node.getAttribute(name)), 0n);
+}
+function isNumber2(value) {
+  return typeof value === "number" || typeof value === "boolean";
+}
+function sizes(block, name, count, whole, ctx) {
+  const given = block[name] ?? null;
+  if (Array.isArray(given) && given.length === count && given.every(isNumber2))
+    return given.map(Number);
+  if (given !== null)
+    warn(ctx, `${name} must list ${count} numbers; an even split was used instead`);
+  return Array.from({ length: count }, () => whole / count);
+}
+function borderWidths(node) {
+  return Object.fromEntries(SIDES.flatMap(([side]) => {
+    const value = node[`bw_${side}`];
+    return isNumber2(value) ? [[side, Number(value)]] : [];
+  }));
+}
+function content(value) {
+  if (!isObject(value))
+    return value;
+  if (Object.hasOwn(value, "runs"))
+    return { runs: value.runs };
+  return Object.hasOwn(value, "text") ? value.text : "";
+}
+function span(node, name) {
+  return Number(Object.hasOwn(node, name) ? toInt(node[name]) : 1n);
+}
+function isMerged(tc) {
+  return ["gridSpan", "rowSpan"].some((name) => Number(tc.getAttribute(name) || 1) > 1) || ["hMerge", "vMerge"].some((name) => tc.getAttribute(name) === "1");
+}
+function setSpan(tc, name, value) {
+  if (value === 1)
+    tc.removeAttribute(name);
+  else
+    tc.setAttribute(name, String(value));
+}
+function place(grid, tc) {
+  const row = grid.findIndex((cells) => cells.includes(tc));
+  return [row, grid[row].indexOf(tc)];
+}
+function merge(grid, node, row, column, rowCount, columnCount, ctx) {
+  const rowSpan = span(node, "rowspan");
+  const columnSpan = span(node, "colspan");
+  if (rowSpan <= 1 && columnSpan <= 1)
+    return [1, 1];
+  const lastRow = row + rowSpan - 1;
+  const lastColumn = column + columnSpan - 1;
+  if (lastRow >= rowCount || lastColumn >= columnCount) {
+    warn(ctx, "rowspan/colspan reaches outside the table; the cell was left unmerged");
+    return [1, 1];
+  }
+  const [originRow, originColumn] = place(grid, at2(at2(grid, row), column));
+  const [otherRow, otherColumn] = place(grid, at2(at2(grid, lastRow), lastColumn));
+  const [top, bottom] = [Math.min(originRow, otherRow), Math.max(originRow, otherRow) + 1];
+  const [first, after] = [Math.min(originColumn, otherColumn), Math.max(originColumn, otherColumn) + 1];
+  const range = grid.slice(top, bottom).map((cells) => cells.slice(first, after));
+  if (range.flat().some(isMerged)) {
+    warn(ctx, `cells could not be merged: ${MERGED}`);
+    return [1, 1];
+  }
+  range[0].forEach((tc) => setSpan(tc, "rowSpan", bottom - top));
+  range.forEach((cells) => setSpan(cells[0], "gridSpan", after - first));
+  range.forEach((cells) => cells.slice(1).forEach((tc) => tc.setAttribute("hMerge", "1")));
+  range.slice(1).forEach((cells) => cells.forEach((tc) => tc.setAttribute("vMerge", "1")));
+  return [rowSpan, columnSpan];
+}
+function sharedBorders(cells, owners, origin) {
+  const [row, column] = coordinates(origin);
+  const cell = cells.get(origin);
+  const borders = { ...cell.borders };
+  for (const [side, rowStep, columnStep, opposite] of NEIGHBOURS) {
+    const reachRow = row + (rowStep > 0 ? cell.rowSpan : rowStep);
+    const reachColumn = column + (columnStep > 0 ? cell.columnSpan : columnStep);
+    const owner = owners.get(position(reachRow, reachColumn));
+    const neighbour = owner === undefined ? undefined : cells.get(owner);
+    if (neighbour && neighbour.borders[opposite][0] > borders[side][0])
+      borders[side] = neighbour.borders[opposite];
+  }
+  return borders;
+}
+function writeCell(cell, borders) {
+  const { ctx, tc } = cell;
+  const margin2 = margin(ctx);
+  const vAlignment = get2(ctx, "v_alignment");
+  const txBody = find(tc, "a:txBody");
+  configureBody(txBody, { margin: margin2, vAlignment });
+  writeText(txBody, cell.content, textDefaults(ctx), false);
+  const properties = find(tc, "a:tcPr");
+  clear(properties);
+  if (margin2 !== null)
+    MARGIN_NAMES.forEach((name, index) => properties.setAttribute(name, xmlValue(emu(margin2[index]))));
+  properties.setAttribute("anchor", lookup(ANCHOR2, truthy2(vAlignment) ? vAlignment : "top") ?? "t");
+  for (const [side, tag] of SIDES) {
+    const [width, stroke] = borders[side];
+    const line = sub(properties, tag, { w: emu(width), cmpd: "sng" });
+    if (width <= 0)
+      sub(line, "a:noFill");
+    else
+      line.appendChild(fillElement(tc.ownerDocument, stroke));
+  }
+  const fill = paint2(ctx, "fill");
+  if (fill !== null)
+    properties.appendChild(fillElement(tc.ownerDocument, fill));
+}
+
+// src/pptx/blocks/tbox.ts
+function renderTbox(shapes, block, ctx) {
+  renderShape(shapes, block, "tbox", ctx);
+}
+
+// src/pptx/blocks/index.ts
+var AUTO_SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"];
+var RENDERERS = {
+  tbox: renderTbox,
+  table: renderTable,
+  image: renderImage,
+  chart: renderChart,
+  line: renderLine,
+  lines: renderLines,
+  path: renderPath,
+  group: renderGroup,
+  ...Object.fromEntries(AUTO_SHAPES.map((kind) => [kind, (shapes, block, ctx) => renderShape(shapes, block, kind, ctx)]))
+};
+function renderBlocks(shapes, blocks, ctx) {
+  blocks.forEach((block, index) => {
+    const source = block[SOURCE_KEY];
+    renderBlock(shapes, block, ctx, source !== undefined && truthy2(source) ? str2(source) : `${ctx.path}/${index}`);
+  });
+}
+function renderBlock(shapes, block, ctx, path) {
+  const kind = blockType(block);
+  const renderer = Object.hasOwn(RENDERERS, kind ?? "") ? RENDERERS[kind] : undefined;
+  const here = child(ctx, {}, path);
+  if (!renderer) {
+    const keys = Object.keys(block).filter((key) => key !== SOURCE_KEY).sort();
+    const reason = kind ? `block type ${repr(kind)} is not supported yet` : `no known block type among ${repr(keys)}`;
+    warn(here, `${reason}; skipped`);
+    return;
+  }
+  const before = elements(shapes.tree).length;
+  try {
+    renderer(shapes, block, child(ctx, block, path));
+  } catch (error) {
+    if (!(error instanceof ValueError || error instanceof TypeError || error instanceof KeyError || error instanceof OSError))
+      throw error;
+    elements(shapes.tree).slice(before).forEach(remove);
+    warn(here, `${kind} could not be rendered (${error.name}: ${error.message}); skipped`);
+  }
+}
+
+// src/pptx/guides.ts
+var GUIDES_EXT_URI = "{EFAFB233-063F-42B5-8137-9DF3F51BA10A}";
+var GUIDE_COLOR = "A4A3A4";
+var GUIDE_UNITS_PER_PT = 8;
+function writeGuides(presentation, guides) {
+  const positions = guides.map((guide) => [guide.orient === "h", roundInt(guide.pos * GUIDE_UNITS_PER_PT)]);
+  const guideList = presentationGuideList(presentation.root);
+  elements(guideList).forEach(remove);
+  positions.forEach(([horizontal, pos], index) => {
+    const guide = sub(guideList, "p15:guide", { id: index + 1, pos, userDrawn: "1" });
+    if (horizontal)
+      guide.setAttribute("orient", "horz");
+    sub(sub(guide, "p15:clr"), "a:srgbClr", { val: GUIDE_COLOR });
+  });
+  const viewPart = presentation.pkg.related(presentation.part, REL.viewProps)[0];
+  if (viewPart === undefined)
+    throw new Error(`no relationship of type '${REL.viewProps}' in collection`);
+  const slideView = slideViewOf(presentation.pkg.xml(viewPart).documentElement);
+  slideView.setAttribute("showGuides", "1");
+  let viewList = find(slideView, "p:guideLst");
+  if (!viewList) {
+    viewList = make(slideView.ownerDocument, "p:guideLst");
+    addNext(find(slideView, "p:cViewPr"), viewList);
+  }
+  elements(viewList).forEach(remove);
+  for (const [horizontal, pos] of positions) {
+    const guide = sub(viewList, "p:guide", { pos });
+    if (horizontal)
+      guide.setAttribute("orient", "horz");
+  }
+}
+function presentationGuideList(root) {
+  const extensions = find(root, "p:extLst") ?? sub(root, "p:extLst");
+  const existing = findAll(extensions, "p:ext").find((extension) => extension.getAttribute("uri") === GUIDES_EXT_URI);
+  if (existing)
+    return find(existing, "p15:sldGuideLst");
+  return sub(sub(extensions, "p:ext", { uri: GUIDES_EXT_URI }), "p15:sldGuideLst");
+}
+function slideViewOf(view) {
+  const outer = find(view, "p:slideViewPr");
+  const common = outer && find(outer, "p:cSldViewPr");
+  if (common)
+    return common;
+  const slideView = make(view.ownerDocument, "p:slideViewPr");
+  const normal = find(view, "p:normalViewPr");
+  if (normal)
+    addNext(normal, slideView);
+  else
+    insert(view, 0, slideView);
+  const created = sub(slideView, "p:cSldViewPr");
+  const zoom = sub(sub(created, "p:cViewPr"), "p:scale");
+  sub(zoom, "a:sx", { n: 100, d: 100 });
+  sub(zoom, "a:sy", { n: 100, d: 100 });
+  sub(find(created, "p:cViewPr"), "p:origin", { x: 0, y: 0 });
+  return created;
+}
+
+// src/pptx/macros.ts
+var TOKEN = /\$([A-Za-z_][A-Za-z0-9_]*)/g;
+var WHOLE_TOKEN = /^\$([A-Za-z_][A-Za-z0-9_]*)$/;
+var NOT_DATA = new Set(["bbox", "margin", "line_ends", "rcorners", "transform"]);
+var SHARED = [...INHERITED_PROPS, "st"];
+var LAYOUTS = ["row", "column"];
+var BOX_KEYS3 = new Set(["left", "top", "width", "height"]);
+function expandBlocks(blocks, warn, where = "blocks") {
+  return blocks.flatMap((block, index) => expandOne(block, warn, `${where}/${index}`));
+}
+function expandOne(block, warn, here) {
+  if (!isObject(block))
+    throw new ForgeError(`${here}: a block must be a JSON object`);
+  const macro = MACRO_TYPES.find((name) => Object.hasOwn(block, name));
+  if (macro === "$for")
+    return expandFor(block, warn, here);
+  if (macro !== undefined) {
+    warn(here, `macro ${macro} is not supported yet; skipped`);
+    return [];
+  }
+  const group = block.group;
+  return [{ ...block, [SOURCE_KEY]: here, ...Array.isArray(group) ? { group: expandBlocks(group, warn, `${here}/group`) } : {} }];
+}
+function expandFor(macro, warn, here) {
+  const spec = str2(macro.$for);
+  const comma = spec.indexOf(",");
+  const source = strip2(comma < 0 ? spec : spec.slice(0, comma));
+  const layout = strip2(comma < 0 ? "" : spec.slice(comma + 1)) || "row";
+  if (!source.startsWith("$")) {
+    warn(here, `$for source ${repr(source)} is not supported yet (only \`$array\` sources); skipped`);
+    return [];
+  }
+  const name = source.slice(1);
+  const items = Object.hasOwn(macro, name) ? macro[name] : null;
+  const template = macro.block;
+  const bbox = macro.bbox;
+  if (!Array.isArray(items) || !items.length) {
+    warn(here, `$for needs a non-empty array named ${repr(name)}; skipped`);
+    return [];
+  }
+  if (!isObject(template)) {
+    warn(here, "$for needs a `block` template; skipped");
+    return [];
+  }
+  if (!LAYOUTS.includes(layout)) {
+    warn(here, `$for layout ${repr(layout)} is not supported yet (only row and column); skipped`);
+    return [];
+  }
+  if (!isBox(bbox)) {
+    warn(here, "$for needs a bbox of four numbers; skipped");
+    return [];
+  }
+  const arrays = new Map(Object.entries(macro).filter((entry) => Array.isArray(entry[1]) && entry[1].length > 0 && !NOT_DATA.has(entry[0])));
+  const generated = slots(bbox, items.length, macro.gap, template, layout === "row").flatMap((slot, index) => {
+    const filled = substitute(template, arrays, index);
+    const placed = { ...Object.fromEntries(Object.entries(filled).filter(([key]) => !BOX_KEYS3.has(key))), bbox: slot.map((value) => round(value, 4)) };
+    return expandOne(placed, warn, `${here}/block[${index}]`);
+  });
+  const shared = Object.fromEntries(SHARED.filter((key) => Object.hasOwn(macro, key)).map((key) => [key, macro[key]]));
+  const fill = shared.fill;
+  if (typeof fill === "string" && fill.includes(",")) {
+    warn(here, "splitting a $for gradient fill across items is not supported yet; each item gets the whole gradient");
+  }
+  return Object.keys(shared).length ? [{ group: generated, ...shared, [SOURCE_KEY]: here }] : generated;
+}
+function isNumber3(value) {
+  return typeof value === "number";
+}
+function isBox(value) {
+  return Array.isArray(value) && value.length === 4 && value.every(isNumber3);
+}
+function templateSize(template, key, index) {
+  const own = template[key];
+  const value = (own === undefined || own === null) && isBox(template.bbox) ? template.bbox[index] : own;
+  return isNumber3(value) ? value : null;
+}
+function slots(bbox, count, gap, template, horizontal) {
+  const [left, top, width, height] = bbox;
+  const [length, across] = horizontal ? [width, height] : [height, width];
+  const fixed = templateSize(template, horizontal ? "width" : "height", horizontal ? 2 : 3);
+  const cross = templateSize(template, horizontal ? "height" : "width", horizontal ? 3 : 2) ?? across;
+  const given = isNumber3(gap) ? gap : null;
+  const size = fixed ?? (length - (given || 0) * (count - 1)) / count;
+  const spacing = fixed === null ? given || 0 : given ?? (count > 1 ? (length - count * size) / (count - 1) : 0);
+  return Array.from({ length: count }, (_, index) => {
+    const start = index * (size + spacing);
+    return horizontal ? [left + start, top, size, cross] : [left, top + start, cross, size];
+  });
+}
+function substitute(value, arrays, index) {
+  if (typeof value === "string") {
+    const whole = WHOLE_TOKEN.exec(value);
+    const items = whole ? arrays.get(whole[1]) : undefined;
+    if (items)
+      return items[index % items.length];
+    return value.replace(TOKEN, (match, name) => {
+      const source = arrays.get(name);
+      return source ? str2(source[index % source.length]) : match;
+    });
+  }
+  if (Array.isArray(value))
+    return value.map((item) => substitute(item, arrays, index));
+  if (isObject(value))
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key.startsWith("$") ? item : substitute(item, arrays, index)]));
+  return value;
+}
+
+// src/pptx/parser.ts
+import { readFileSync as readFileSync11 } from "fs";
+import { getSystemErrorMessage as getSystemErrorMessage2 } from "util";
+import { gunzipSync } from "zlib";
+var utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+function reason(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+function readForge(path) {
+  let raw;
+  try {
+    raw = readFileSync11(path);
+  } catch (error) {
+    const { errno } = error;
+    throw new ForgeError(`cannot read ${path}: ${strerror(error) ?? (errno === undefined ? reason(error) : getSystemErrorMessage2(errno))}`);
+  }
+  if (raw[0] === 31 && raw[1] === 139) {
+    try {
+      raw = gunzipSync(raw);
+    } catch (error) {
+      throw new ForgeError(`${path} is not valid gzip: ${reason(error)}`);
+    }
+  }
+  let data;
+  try {
+    data = JSON.parse(utf8.decode(raw));
+  } catch (error) {
+    throw new ForgeError(`${path} is not valid JSON: ${reason(error)}`);
+  }
+  if (!isObject(data))
+    throw new ForgeError(`${path}: the top level must be a JSON object`);
+  return data;
+}
+function mergeDocuments(documents) {
+  if (!documents.length)
+    throw new ForgeError("no input file given");
+  const panels = documents.flatMap((document2, index) => {
+    const own = document2.panels;
+    if (!Array.isArray(own))
+      throw new ForgeError(`input #${index + 1}: \`panels\` is missing or not a list`);
+    return own;
+  });
+  return { ...documents[0], panels };
+}
+function validateDocument(raw) {
+  const document2 = parseDocument(raw);
+  document2.panels.forEach((panel, index) => checkBlocks(panel.blocks, `panels/${index}/blocks`));
+  return document2;
+}
+function checkBlocks(blocks, where) {
+  blocks.forEach((block, index) => {
+    const here = `${where}/${index}`;
+    if (!isObject(block))
+      throw new ForgeError(`${here}: a block must be a JSON object`);
+    const children = block.group;
+    if (children !== undefined && children !== null) {
+      if (!Array.isArray(children))
+        throw new ForgeError(`${here}/group: must be a list of blocks`);
+      checkBlocks(children, `${here}/group`);
+    }
+    const template = block.block;
+    if (template !== undefined && template !== null)
+      checkBlocks([template], `${here}/block`);
+  });
+}
+function loadDocument(paths) {
+  const raw = mergeDocuments(paths.map(readForge));
+  return { document: validateDocument(raw), raw };
+}
+
+// src/pptx/qc.ts
+function checkBounds(placed, width, height, tolerance = 0.5) {
+  const warnings = [];
+  for (const item of placed) {
+    if (!item.hasText)
+      continue;
+    const [left, top, itemWidth, itemHeight] = item.bbox;
+    const outside = left < -tolerance || top < -tolerance || left + itemWidth > width + tolerance || top + itemHeight > height + tolerance;
+    if (outside) {
+      const box = item.bbox.map(formatG).join(", ");
+      warnings.push(`[slide ${item.slide}] ${item.path}: ${item.kind} at bbox [${box}]pt extends beyond the ${formatG(width)}x${formatG(height)}pt slide`);
+    }
+  }
+  return warnings;
+}
+
+// src/pptx/template.ts
+import { readFileSync as readFileSync12 } from "fs";
+var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
+var BLANK_LAYOUT_INDEX = 6;
+var SECTIONS_EXT_URI = "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}";
+function openTemplate(path) {
+  let presentation;
+  try {
+    presentation = Presentation.open(readFileSync12(path), path);
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof ValueError)
+      throw error;
+    throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const root = presentation.root;
+  for (const entry of findAll(presentation.slideIdList(), "p:sldId")) {
+    presentation.pkg.unrelate(presentation.part, entry.getAttributeNS(NS.r, "id") ?? "");
+    remove(entry);
+  }
+  findAll(root, "p:custShowLst").forEach(remove);
+  const extensions = find(root, "p:extLst");
+  if (extensions)
+    findAll(extensions, "p:ext").filter((ext) => ext.getAttribute("uri") === SECTIONS_EXT_URI).forEach(remove);
+  presentation.pkg.prune();
+  return presentation;
+}
+function findLayout(presentation, name) {
+  return presentation.layouts().find((layout) => layout.name === name);
+}
+function blankLayout(presentation) {
+  for (const name of BLANK_LAYOUT_NAMES) {
+    const layout = findLayout(presentation, name);
+    if (layout)
+      return layout;
+  }
+  const every = presentation.layouts();
+  const layout = every[Math.min(BLANK_LAYOUT_INDEX, every.length - 1)];
+  if (!layout)
+    throw new RangeError("list index out of range");
+  return layout;
+}
+
+// src/pptx/renderer.ts
+var MERGED_NAME = "merged.forge";
+var THEME_LATIN_FONT = "Arial";
+var THEME_SCRIPT_FONTS = { Jpan: "\u6E38\u30B4\u30B7\u30C3\u30AF", Hans: "\u5FAE\u8F6F\u96C5\u9ED1", Hant: "\u5FAE\u8EDF\u6B63\u9ED1\u9AD4" };
+var TRANSITIONS = new Set([
+  "blinds",
+  "checker",
+  "circle",
+  "comb",
+  "cover",
+  "cut",
+  "diamond",
+  "dissolve",
+  "fade",
+  "newsflash",
+  "plus",
+  "pull",
+  "push",
+  "random",
+  "randomBar",
+  "split",
+  "strips",
+  "wedge",
+  "wheel",
+  "wipe",
+  "zoom"
+]);
+function renderFiles(inputs, output, assetDirs = []) {
+  const { document: document2, raw } = loadDocument(inputs);
+  const baseDir = dirname4(realpathSync5(inputs[0]));
+  const mergedPath = join12(baseDir, MERGED_NAME);
+  if (inputs.length > 1 && !inputs.some((path) => realpathSync5(path) === mergedPath))
+    writeFileSync10(mergedPath, JSON.stringify(raw));
+  return renderDocument(document2, output, baseDir, assetDirs);
+}
+function renderDocument(given, output, baseDir, assetDirs = []) {
+  const warnings = [];
+  let document2 = given;
+  let presentation;
+  if (document2.template) {
+    presentation = openTemplate(templatePath(document2.template, baseDir));
+    const [width, height] = presentation.slideSize().map((size) => size / EMU_PER_PT);
+    for (const [key, size] of [["width", width], ["height", height]]) {
+      if (document2.given[key] && Math.abs(document2[key] - size) > 0.01) {
+        warnings.push(`${key} ${formatG(document2[key])} differs from the template's ${formatG(size)}; the template's is used`);
+      }
+    }
+    document2 = { ...document2, width, height };
+  } else {
+    presentation = Presentation.open(readFileSync13(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
+    presentation.setSlideSize(emu(document2.width), emu(document2.height));
+    prepareTemplate(presentation);
+  }
+  const blank = blankLayout(presentation);
+  const env = { baseDir, assetDirs, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [] };
+  const root = child(rootContext(env), dumpDocument(document2));
+  let pageNumber = document2.page_start;
+  document2.panels.forEach((panel, index) => {
+    if (panel.page_start !== null)
+      pageNumber = panel.page_start;
+    let layout = panel.layout ? findLayout(presentation, panel.layout) : blank;
+    if (!layout) {
+      warnings.push(`[slide ${index + 1}] layout ${repr(panel.layout)} not found; used the blank layout`);
+      layout = blank;
+    }
+    const slide = presentation.addSlide(layout);
+    renderPanel(presentation, slide, panel, { ...root, slideNumber: index + 1, pageNumber });
+    pageNumber += 1;
+  });
+  if (document2.lang) {
+    for (const slide of presentation.slides) {
+      markLanguage(slide.root, document2.lang);
+      const notes = presentation.notes(slide);
+      if (notes)
+        markLanguage(notes, document2.lang);
+    }
+  }
+  if (document2.guides !== null)
+    writeGuides(presentation, document2.guides);
+  if (document2.sections.length)
+    warnings.push("sections are not supported yet; the deck was written without them");
+  warnings.push(...checkBounds(env.placed, document2.width, document2.height));
+  const titles = document2.panels.flatMap((panel) => panel.title ? [panel.title] : []);
+  const extraTitle = document2.extra.title;
+  const properties = presentation.coreProperties();
+  setCoreProperty(properties, "dc:title", str2(extraTitle !== undefined && truthy2(extraTitle) ? extraTitle : titles[0] ?? ""));
+  setCoreProperty(properties, "dc:creator", "");
+  setCoreProperty(properties, "cp:lastModifiedBy", "");
+  mkdirSync5(dirname4(output), { recursive: true });
+  writeFileSync10(output, presentation.save());
+  return { output, slideCount: document2.panels.length, warnings };
+}
+function templatePath(value, baseDir) {
+  const path = value.replace(/^~(?=\/|$)/, homedir6());
+  return isAbsolute2(path) ? path : join12(baseDir, path);
+}
+function prepareTemplate(presentation) {
+  find(presentation.root, "p:sldSz").removeAttribute("type");
+  const themePart = presentation.pkg.related(presentation.part, REL.theme)[0];
+  const theme = presentation.pkg.xml(themePart).documentElement;
+  for (const fonts of iter(theme, ["a:majorFont", "a:minorFont"])) {
+    find(fonts, "a:latin").setAttribute("typeface", THEME_LATIN_FONT);
+    for (const font of findAll(fonts, "a:font")) {
+      const replacement = THEME_SCRIPT_FONTS[font.getAttribute("script") ?? ""];
+      if (replacement)
+        font.setAttribute("typeface", replacement);
+    }
+  }
+}
+function renderPanel(presentation, slide, panel, base) {
+  const link = (url) => presentation.pkg.relate(slide.part, REL.hyperlink, url, true);
+  const ctx = child({ ...base, link }, dumpPanel(panel));
+  const macroWarning = (path, message) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
+  background(slide, panel.bg_color, ctx);
+  const tree = find(find(slide.root, "p:cSld"), "p:spTree");
+  renderBlocks({ presentation, part: slide.part, tree }, expandBlocks(panel.blocks, macroWarning), ctx);
+  if (panel.memo)
+    presentation.setNotes(slide, panel.memo);
+  if (panel.hidden)
+    slide.root.setAttribute("show", "0");
+  transition(slide, panel.transition, ctx);
+  if (truthy2(panel.page_number))
+    warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
+}
+function background(slide, bgColor, ctx) {
+  if (!bgColor)
+    return;
+  let paint;
+  try {
+    paint = parsePaint(bgColor);
+  } catch (error) {
+    if (!(error instanceof ColorError))
+      throw error;
+    warn(ctx, `bg_color ignored (${error.message})`);
+    return;
+  }
+  if (paint === null)
+    return;
+  const data = find(slide.root, "p:cSld");
+  const properties = backgroundProperties(data);
+  removeChildren(properties, FILL_TAGS);
+  insert(properties, 0, fillElement(slide.root.ownerDocument, paint));
+}
+function backgroundProperties(data) {
+  const existing = find(data, "p:bg");
+  const found = existing && find(existing, "p:bgPr");
+  if (found)
+    return found;
+  if (existing)
+    data.removeChild(existing);
+  const bg = make(data.ownerDocument, "p:bg");
+  data.insertBefore(bg, find(data, "p:spTree") ?? null);
+  const properties = sub(bg, "p:bgPr");
+  sub(properties, "a:noFill");
+  sub(properties, "a:effectLst");
+  return properties;
+}
+function transition(slide, value, ctx) {
+  const effect = value?.effect;
+  if (effect === undefined || !truthy2(effect) || effect === "none")
+    return;
+  if (typeof effect === "object")
+    throw new TypeError(`unhashable type: '${Array.isArray(effect) ? "list" : "dict"}'`);
+  if (typeof effect !== "string" || !TRANSITIONS.has(effect)) {
+    warn(ctx, `transition effect ${repr(effect)} is not supported; skipped`);
+    return;
+  }
+  const node = make(slide.root.ownerDocument, "p:transition", { spd: "fast" });
+  sub(node, `p:${effect}`);
+  addNext(find(slide.root, "p:clrMapOvr") ?? find(slide.root, "p:cSld"), node);
+}
+
+// src/pptx/cli.ts
+var USAGE = "\u7528\u6CD5\uFF1Abun cli.js forge <\u8F93\u5165.forge>... -o <\u8F93\u51FA.pptx> [--asset-dir \u76EE\u5F55]... [--json]";
+function pathText(path) {
+  const lead = /^\/\/(?!\/)/.test(path) ? "//" : path.startsWith("/") ? "/" : "";
+  return lead + path.split("/").filter((part) => part && part !== ".").join("/") || ".";
+}
+function dumps(value) {
+  if (Array.isArray(value))
+    return `[${value.map(dumps).join(", ")}]`;
+  if (value !== null && typeof value === "object")
+    return `{${Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}: ${dumps(item)}`).join(", ")}}`;
+  return JSON.stringify(value);
+}
+function parse2(argv) {
+  try {
+    const { values, positionals } = parseArgs4({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        output: { type: "string", short: "o" },
+        "asset-dir": { type: "string", multiple: true, default: [] },
+        json: { type: "boolean", default: false },
+        help: { type: "boolean", short: "h", default: false }
+      }
+    });
+    if (values.help)
+      return "help";
+    if (!positionals.length || values.output === undefined)
+      return `\u7F3A\u53C2\u6570\uFF1A${[!positionals.length && "\u8F93\u5165.forge", values.output === undefined && "-o/--output"].filter(Boolean).join("\u3001")}`;
+    return { inputs: positionals, output: values.output, assetDirs: values["asset-dir"], json: values.json };
+  } catch (error) {
+    if (!(error instanceof TypeError))
+      throw error;
+    return error.message;
+  }
+}
+function main4(argv) {
+  const args = parse2(argv);
+  if (args === "help") {
+    console.log(USAGE);
+    return 0;
+  }
+  if (typeof args === "string") {
+    console.error(`${USAGE}
+${args}`);
+    return 2;
+  }
+  let result;
+  try {
+    result = renderFiles(args.inputs, args.output, args.assetDirs);
+  } catch (error) {
+    if (!(error instanceof ForgeError))
+      throw error;
+    if (args.json)
+      console.log(dumps({ ok: false, error: error.message }));
+    else
+      console.error(`error: ${error.message}`);
+    return 1;
+  }
+  if (args.json) {
+    const data = { op: "render", pptxPath: realpathSync6(result.output), title: "", slideCount: result.slideCount, changes: [], warnings: result.warnings, changeCount: 0 };
+    console.log(dumps({ ok: true, data }));
+  } else {
+    console.log(`wrote ${pathText(result.output)} (${result.slideCount} slides)`);
+    result.warnings.forEach((warning) => console.error(`warning: ${warning}`));
+  }
+  return 0;
+}
+
 // src/cli.ts
 var MIN_BUN = "1.4.5";
 function version() {
-  for (const dir of [import.meta.dir, dirname4(import.meta.dir)]) {
-    const file = join10(dir, "VERSION");
+  for (const dir of [import.meta.dir, dirname5(import.meta.dir)]) {
+    const file = join13(dir, "VERSION");
     if (existsSync10(file))
-      return readFileSync8(file, "utf8").trim();
+      return readFileSync14(file, "utf8").trim();
   }
   return "dev";
 }
 function skillRoot() {
-  const skill = basename8(import.meta.dir) === "skeleton" ? dirname4(import.meta.dir) : join10(dirname4(import.meta.dir), "skill");
-  if (!existsSync10(join10(skill, "template")))
+  const skill = basename8(import.meta.dir) === "skeleton" ? dirname5(import.meta.dir) : join13(dirname5(import.meta.dir), "skill");
+  if (!existsSync10(join13(skill, "template")))
     throw new DeckError(`\u65B0\u5EFA\u3001\u5347\u7EA7\u8981\u7528\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.js new \u6216 upgrade\u3002${skill} \u4E0D\u662F\u6280\u80FD\u76EE\u5F55\uFF08\u6CA1\u6709 template/\uFF09`);
   return skill;
 }
 function deckRoot() {
-  return realpathSync4(basename8(import.meta.dir) === "skeleton" ? dirname4(import.meta.dir) : process.cwd());
+  return realpathSync7(basename8(import.meta.dir) === "skeleton" ? dirname5(import.meta.dir) : process.cwd());
 }
 if (!isMainThread)
   answerSubsets();
@@ -16310,8 +27568,10 @@ else {
       await create(skillRoot(), args);
     else if (command === "upgrade")
       await upgrade(skillRoot(), args);
+    else if (command === "forge")
+      process.exitCode = main4(args);
     else {
-      console.error("\u7528\u6CD5\uFF1Abun cli.js --version | build [--version \u7248\u672C] [--final] [--presenter] | serve [--port \u7AEF\u53E3] [--lan] | check [--lang \u8BED\u8A00] | pptx [--lang \u8BED\u8A00] [-o \u6587\u4EF6] [--version \u7248\u672C] [--presenter] [--keep] [--forge \u76EE\u5F55] | new \u76EE\u5F55 [--title \u6807\u9898] [--langs \u8BED\u8A00] | upgrade \u76EE\u5F55");
+      console.error("\u7528\u6CD5\uFF1Abun cli.js --version | build [--version \u7248\u672C] [--final] [--presenter] | serve [--port \u7AEF\u53E3] [--lan] | check [--lang \u8BED\u8A00] | pptx [--lang \u8BED\u8A00] [-o \u6587\u4EF6] [--version \u7248\u672C] [--presenter] [--keep] [--forge \u76EE\u5F55] | new \u76EE\u5F55 [--title \u6807\u9898] [--langs \u8BED\u8A00] | upgrade \u76EE\u5F55 | forge <\u8F93\u5165.forge>... -o <\u8F93\u51FA.pptx> [--asset-dir \u76EE\u5F55]... [--json]");
       process.exit(2);
     }
   } catch (e) {

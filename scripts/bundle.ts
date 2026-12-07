@@ -1,3 +1,4 @@
+import { cpSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -40,3 +41,4 @@ for (const output of result.outputs) {
     process.exit(1);
   }
 }
+for (const name of ["templates", "raster.wasm"]) cpSync(join(root, "src", "pptx", name), join(outdir, name), { recursive: true });

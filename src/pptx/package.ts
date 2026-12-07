@@ -1,6 +1,7 @@
 import { DOMParser, XMLSerializer, onErrorStopParsing, type Document, type Element } from "@xmldom/xmldom";
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { posix } from "node:path";
+import { xmlCompatible } from "./oxml.ts";
 
 export const NS = {
   a: "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -11,6 +12,11 @@ export const NS = {
   ss: "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
   rels: "http://schemas.openxmlformats.org/package/2006/relationships",
   types: "http://schemas.openxmlformats.org/package/2006/content-types",
+  cp: "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
+  dc: "http://purl.org/dc/elements/1.1/",
+  dcterms: "http://purl.org/dc/terms/",
+  xsi: "http://www.w3.org/2001/XMLSchema-instance",
+  xmlns: "http://www.w3.org/2000/xmlns/",
 } as const;
 
 const OFFICE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -21,6 +27,12 @@ export const REL = {
   slideLayout: `${OFFICE_REL}/slideLayout`,
   slideMaster: `${OFFICE_REL}/slideMaster`,
   viewProps: `${OFFICE_REL}/viewProps`,
+  theme: `${OFFICE_REL}/theme`,
+  notesMaster: `${OFFICE_REL}/notesMaster`,
+  notesSlide: `${OFFICE_REL}/notesSlide`,
+  hyperlink: `${OFFICE_REL}/hyperlink`,
+  image: `${OFFICE_REL}/image`,
+  coreProperties: "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
   chart: `${OFFICE_REL}/chart`,
   package: `${OFFICE_REL}/package`,
   worksheet: `${OFFICE_REL}/worksheet`,
@@ -32,6 +44,10 @@ export const CONTENT_TYPE = {
   rels: "application/vnd.openxmlformats-package.relationships+xml",
   xml: "application/xml",
   slide: "application/vnd.openxmlformats-officedocument.presentationml.slide+xml",
+  notesSlide: "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml",
+  notesMaster: "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml",
+  theme: "application/vnd.openxmlformats-officedocument.theme+xml",
+  coreProperties: "application/vnd.openxmlformats-package.core-properties+xml",
   chart: "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   workbook: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
@@ -39,6 +55,34 @@ export const CONTENT_TYPE = {
   styles: "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml",
   sharedStrings: "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml",
 } as const;
+
+const IMAGE = { bmp: "image/bmp", gif: "image/gif", jpeg: "image/jpeg", png: "image/png", tiff: "image/tiff" } as const;
+const PRINTER_SETTINGS = ["presentationml", "spreadsheetml", "wordprocessingml"].map(
+  kind => `application/vnd.openxmlformats-officedocument.${kind}.printerSettings`,
+);
+const DEFAULT_TYPES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["bin", PRINTER_SETTINGS],
+  ["bmp", [IMAGE.bmp]],
+  ["emf", ["image/x-emf"]],
+  ["fntdata", ["application/x-fontdata"]],
+  ["gif", [IMAGE.gif]],
+  ["jpe", [IMAGE.jpeg]],
+  ["jpeg", [IMAGE.jpeg]],
+  ["jpg", [IMAGE.jpeg]],
+  ["mov", ["video/quicktime"]],
+  ["mp4", ["video/mp4"]],
+  ["mpg", ["video/mpeg"]],
+  ["png", [IMAGE.png]],
+  ["rels", [CONTENT_TYPE.rels]],
+  ["tif", [IMAGE.tiff]],
+  ["tiff", [IMAGE.tiff]],
+  ["vid", ["video/unknown"]],
+  ["wdp", ["image/vnd.ms-photo"]],
+  ["wmf", ["image/x-wmf"]],
+  ["wmv", ["video/x-ms-wmv"]],
+  ["xlsx", [CONTENT_TYPE.xlsx]],
+  ["xml", [CONTENT_TYPE.xml]],
+]);
 
 export type PartName = `/${string}`;
 
@@ -64,7 +108,7 @@ export function parseXml(text: string): Document {
 }
 
 export function serializeXml(doc: Document): string {
-  return DECLARATION + new XMLSerializer().serializeToString(doc.documentElement!);
+  return DECLARATION + new XMLSerializer().serializeToString(doc.documentElement!).replaceAll("\r", "&#13;");
 }
 
 export function children(parent: Element, ns: string, localName: string): Element[] {
@@ -95,11 +139,16 @@ export function sub(parent: Element, ns: string, qualifiedName: string, attrs: R
 }
 
 export function escapeXml(text: string): string {
-  return text.replace(/[<>&"]/g, ch => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[ch]!);
+  return text.replace(/[<>&"\t\n\r]/g, ch => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "\t": "&#9;", "\n": "&#10;", "\r": "&#13;" })[ch]!);
 }
 
 function extension(name: string): string {
   return posix.extname(name).slice(1).toLowerCase();
+}
+
+function stem(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && /[^.]/.test(name.slice(0, dot)) ? name.slice(0, dot) : name;
 }
 
 function relsName(source: PartName): PartName {
@@ -131,11 +180,20 @@ function parseRels(source: PartName, text: string): Rel[] {
   });
 }
 
+function byKey(a: readonly [string, string], b: readonly [string, string]): number {
+  return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+}
+
+function rIdNumber(id: string): number {
+  return /^rId\d+$/.test(id) ? Number(id.slice(3)) : 0;
+}
+
 function writeRels(source: PartName, rels: readonly Rel[]): string {
-  const items = rels.map(rel => {
+  const ordered = rels.map(rel => [rIdNumber(rel.id), rel.id, rel] as const).sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+  const items = ordered.map(([, , rel]) => {
     const target = rel.external ? rel.target : posix.relative(posix.dirname(source), rel.target);
     const mode = rel.external ? ' TargetMode="External"' : "";
-    return `<Relationship Id="${escapeXml(rel.id)}" Type="${escapeXml(rel.type)}" Target="${escapeXml(target)}"${mode}/>`;
+    return `<Relationship Id="${escapeXml(rel.id)}" Type="${escapeXml(rel.type)}" Target="${escapeXml(xmlCompatible(target))}"${mode}/>`;
   });
   return `${DECLARATION}<Relationships xmlns="${NS.rels}">${items.join("")}</Relationships>`;
 }
@@ -143,12 +201,11 @@ function writeRels(source: PartName, rels: readonly Rel[]): string {
 export class Package {
   private constructor(
     private readonly parts: Map<PartName, Part>,
-    private readonly defaults: Map<string, string>,
     private readonly relations: Map<PartName, Rel[]>,
   ) {}
 
   static create(): Package {
-    return new Package(new Map(), new Map([["rels", CONTENT_TYPE.rels], ["xml", CONTENT_TYPE.xml]]), new Map());
+    return new Package(new Map(), new Map());
   }
 
   static open(bytes: Uint8Array): Package {
@@ -181,7 +238,8 @@ export class Package {
       const contentType = overrides.get(name.toLowerCase()) ?? defaults.get(extension(name));
       if (contentType) parts.set(name, { contentType, data });
     }
-    return new Package(parts, defaults, relations);
+    for (const [source, rels] of relations) relations.set(source, rels.filter(rel => rel.external || parts.has(rel.target as PartName)));
+    return new Package(parts, relations);
   }
 
   has(name: PartName): boolean {
@@ -203,11 +261,45 @@ export class Package {
     this.parts.set(name, { contentType, data: typeof data === "string" ? parseXml(data) : data });
   }
 
-  freeName(pattern: (number: number) => PartName): PartName {
-    for (let number = 1; ; number++) {
+  nextPartname(pattern: (number: number) => PartName): PartName {
+    const prefix = pattern(42).slice(0, pattern(42).indexOf("42"));
+    const taken = [...this.parts.keys()].filter(name => name.startsWith(prefix));
+    for (let number = taken.length + 1; number > 0; number--) {
       const name = pattern(number);
-      if (!this.parts.has(name)) return name;
+      if (!taken.includes(name)) return name;
     }
+    throw new Error(`no free part name like ${pattern(1)}`);
+  }
+
+  data(name: PartName): Uint8Array {
+    const data = this.part(name).data;
+    return data instanceof Uint8Array ? data : strToU8(serializeXml(data));
+  }
+
+  *iterRels(): Generator<Readonly<{ source: PartName; rel: Rel }>> {
+    const visited = new Set<PartName>();
+    const walk = function* (pkg: Package, source: PartName): Generator<Readonly<{ source: PartName; rel: Rel }>> {
+      for (const rel of pkg.rels(source)) {
+        yield { source, rel };
+        const target = rel.target as PartName;
+        if (rel.external || visited.has(target)) continue;
+        visited.add(target);
+        yield* walk(pkg, target);
+      }
+    };
+    yield* walk(this, ROOT);
+  }
+
+  nextImagePartname(ext: string): PartName {
+    const taken = [...this.parts.keys()]
+      .filter(name => name.startsWith("/ppt/media/image"))
+      .flatMap(name => {
+        const index = /^[a-zA-Z]+([1-9][0-9]*)?/.exec(stem(posix.basename(name)))?.[1];
+        return index ? [Number(index)] : [];
+      })
+      .sort((a, b) => a - b);
+    const free = taken.findIndex((used, index) => index + 1 < used);
+    return `/ppt/media/image${free < 0 ? taken.length + 1 : free + 1}.${ext}`;
   }
 
   rels(source: PartName): readonly Rel[] {
@@ -231,8 +323,8 @@ export class Package {
     const existing = rels.find(rel => rel.type === type && rel.target === target && rel.external === external);
     if (existing) return existing.id;
     const taken = new Set(rels.map(rel => rel.id));
-    let number = 1;
-    while (taken.has(`rId${number}`)) number++;
+    let number = rels.length + 1;
+    while (taken.has(`rId${number}`)) number--;
     const id = `rId${number}`;
     this.relations.set(source, [...rels, { id, type, target, external }]);
     return id;
@@ -259,18 +351,16 @@ export class Package {
 
   save(): Uint8Array {
     this.prune();
-    const defaults = new Map(this.defaults);
+    const defaults = new Map([["rels", CONTENT_TYPE.rels as string], ["xml", CONTENT_TYPE.xml as string]]);
     const overrides = new Map<PartName, string>();
     for (const [name, part] of this.parts) {
       const ext = extension(name);
-      const given = defaults.get(ext);
-      if (given === part.contentType) continue;
-      if (given === undefined && ext !== "xml") defaults.set(ext, part.contentType);
+      if (DEFAULT_TYPES.get(ext)?.includes(part.contentType)) defaults.set(ext, part.contentType);
       else overrides.set(name, part.contentType);
     }
     const typeItems = [
-      ...[...defaults].map(([ext, type]) => `<Default Extension="${escapeXml(ext)}" ContentType="${escapeXml(type)}"/>`),
-      ...[...overrides].map(([name, type]) => `<Override PartName="${escapeXml(name)}" ContentType="${escapeXml(type)}"/>`),
+      ...[...defaults].sort(byKey).map(([ext, type]) => `<Default Extension="${escapeXml(ext)}" ContentType="${escapeXml(type)}"/>`),
+      ...[...overrides].sort(byKey).map(([name, type]) => `<Override PartName="${escapeXml(name)}" ContentType="${escapeXml(type)}"/>`),
     ];
     const files: Zippable = {
       [TYPES_ENTRY]: strToU8(`${DECLARATION}<Types xmlns="${NS.types}">${typeItems.join("")}</Types>`),

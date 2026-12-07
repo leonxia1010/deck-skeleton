@@ -1,0 +1,21 @@
+[package]
+name = "deck-raster"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "lib.rs"
+
+[dependencies]
+resvg = { version = "=0.48.1", default-features = false, features = ["raster-images", "text"] }
+image-webp = "=0.2.4"
+zlib-rs = { version = "=0.6.9", default-features = false, features = ["rust-allocator"] }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = "z"
+strip = true
+panic = "abort"

@@ -1,0 +1,186 @@
+import type { Element } from "@xmldom/xmldom";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
+import { renderBlocks } from "./blocks/index.ts";
+import { ColorError, fillElement, parsePaint } from "./color.ts";
+import { type Context, child, type RenderEnv, rootContext, warn } from "./context.ts";
+import { writeGuides } from "./guides.ts";
+import { expandBlocks } from "./macros.ts";
+import { addNext, EMU_PER_PT, emu, find, findAll, FILL_TAGS, insert, iter, make, removeChildren, sub } from "./oxml.ts";
+import { REL } from "./package.ts";
+import { loadDocument } from "./parser.ts";
+import { DEFAULT_TEMPLATE, Presentation, setCoreProperty, type Slide } from "./presentation.ts";
+import { formatG, repr, str, truthy } from "./python.ts";
+import { checkBounds } from "./qc.ts";
+import { type Document, dumpDocument, dumpPanel, type Json, type JsonObject, type Panel } from "./schema.ts";
+import { blankLayout, findLayout, openTemplate } from "./template.ts";
+import { markLanguage } from "./text.ts";
+
+export const MERGED_NAME = "merged.forge";
+export const THEME_LATIN_FONT = "Arial";
+const THEME_SCRIPT_FONTS: Readonly<Record<string, string>> = { Jpan: "游ゴシック", Hans: "微软雅黑", Hant: "微軟正黑體" };
+const TRANSITIONS = new Set([
+  "blinds",
+  "checker",
+  "circle",
+  "comb",
+  "cover",
+  "cut",
+  "diamond",
+  "dissolve",
+  "fade",
+  "newsflash",
+  "plus",
+  "pull",
+  "push",
+  "random",
+  "randomBar",
+  "split",
+  "strips",
+  "wedge",
+  "wheel",
+  "wipe",
+  "zoom",
+]);
+
+export type RenderResult = Readonly<{ output: string; slideCount: number; warnings: readonly string[] }>;
+
+export function renderFiles(inputs: readonly string[], output: string, assetDirs: readonly string[] = []): RenderResult {
+  const { document, raw } = loadDocument(inputs);
+  const baseDir = dirname(realpathSync(inputs[0]!));
+  const mergedPath = join(baseDir, MERGED_NAME);
+  if (inputs.length > 1 && !inputs.some(path => realpathSync(path) === mergedPath)) writeFileSync(mergedPath, JSON.stringify(raw));
+  return renderDocument(document, output, baseDir, assetDirs);
+}
+
+export function renderDocument(given: Document, output: string, baseDir: string, assetDirs: readonly string[] = []): RenderResult {
+  const warnings: string[] = [];
+  let document = given;
+  let presentation: Presentation;
+  if (document.template) {
+    presentation = openTemplate(templatePath(document.template, baseDir));
+    const [width, height] = presentation.slideSize().map(size => size / EMU_PER_PT) as [number, number];
+    for (const [key, size] of [["width", width], ["height", height]] as const) {
+      if (document.given[key] && Math.abs(document[key] - size) > 0.01) {
+        warnings.push(`${key} ${formatG(document[key])} differs from the template's ${formatG(size)}; the template's is used`);
+      }
+    }
+    document = { ...document, width, height };
+  } else {
+    presentation = Presentation.open(readFileSync(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
+    presentation.setSlideSize(emu(document.width), emu(document.height));
+    prepareTemplate(presentation);
+  }
+  const blank = blankLayout(presentation);
+  const env: RenderEnv = { baseDir, assetDirs, slideWidth: document.width, slideHeight: document.height, warnings, placed: [] };
+  const root = child(rootContext(env), dumpDocument(document));
+
+  let pageNumber = document.page_start;
+  document.panels.forEach((panel, index) => {
+    if (panel.page_start !== null) pageNumber = panel.page_start;
+    let layout = panel.layout ? findLayout(presentation, panel.layout) : blank;
+    if (!layout) {
+      warnings.push(`[slide ${index + 1}] layout ${repr(panel.layout)} not found; used the blank layout`);
+      layout = blank;
+    }
+    const slide = presentation.addSlide(layout);
+    renderPanel(presentation, slide, panel, { ...root, slideNumber: index + 1, pageNumber });
+    pageNumber += 1;
+  });
+
+  if (document.lang) {
+    for (const slide of presentation.slides) {
+      markLanguage(slide.root, document.lang);
+      const notes = presentation.notes(slide);
+      if (notes) markLanguage(notes, document.lang);
+    }
+  }
+  if (document.guides !== null) writeGuides(presentation, document.guides);
+  if (document.sections.length) warnings.push("sections are not supported yet; the deck was written without them");
+  warnings.push(...checkBounds(env.placed, document.width, document.height));
+
+  const titles = document.panels.flatMap(panel => (panel.title ? [panel.title] : []));
+  const extraTitle = document.extra.title;
+  const properties = presentation.coreProperties();
+  setCoreProperty(properties, "dc:title", str(extraTitle !== undefined && truthy(extraTitle) ? extraTitle : (titles[0] ?? "")));
+  setCoreProperty(properties, "dc:creator", "");
+  setCoreProperty(properties, "cp:lastModifiedBy", "");
+  mkdirSync(dirname(output), { recursive: true });
+  writeFileSync(output, presentation.save());
+  return { output, slideCount: document.panels.length, warnings };
+}
+
+function templatePath(value: string, baseDir: string): string {
+  const path = value.replace(/^~(?=\/|$)/, homedir());
+  return isAbsolute(path) ? path : join(baseDir, path);
+}
+
+function prepareTemplate(presentation: Presentation): void {
+  find(presentation.root, "p:sldSz")!.removeAttribute("type");
+  const themePart = presentation.pkg.related(presentation.part, REL.theme)[0]!;
+  const theme = presentation.pkg.xml(themePart).documentElement!;
+  for (const fonts of iter(theme, ["a:majorFont", "a:minorFont"])) {
+    find(fonts, "a:latin")!.setAttribute("typeface", THEME_LATIN_FONT);
+    for (const font of findAll(fonts, "a:font")) {
+      const replacement = THEME_SCRIPT_FONTS[font.getAttribute("script") ?? ""];
+      if (replacement) font.setAttribute("typeface", replacement);
+    }
+  }
+}
+
+function renderPanel(presentation: Presentation, slide: Slide, panel: Panel, base: Context): void {
+  const link = (url: string) => presentation.pkg.relate(slide.part, REL.hyperlink, url, true);
+  const ctx = child({ ...base, link }, dumpPanel(panel));
+  const macroWarning = (path: string, message: string) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
+  background(slide, panel.bg_color, ctx);
+  const tree = find(find(slide.root, "p:cSld")!, "p:spTree")!;
+  renderBlocks({ presentation, part: slide.part, tree }, expandBlocks(panel.blocks, macroWarning), ctx);
+  if (panel.memo) presentation.setNotes(slide, panel.memo);
+  if (panel.hidden) slide.root.setAttribute("show", "0");
+  transition(slide, panel.transition, ctx);
+  if (truthy(panel.page_number)) warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
+}
+
+function background(slide: Slide, bgColor: string | null, ctx: Context): void {
+  if (!bgColor) return;
+  let paint;
+  try {
+    paint = parsePaint(bgColor);
+  } catch (error) {
+    if (!(error instanceof ColorError)) throw error;
+    warn(ctx, `bg_color ignored (${error.message})`);
+    return;
+  }
+  if (paint === null) return;
+  const data = find(slide.root, "p:cSld")!;
+  const properties = backgroundProperties(data);
+  removeChildren(properties, FILL_TAGS);
+  insert(properties, 0, fillElement(slide.root.ownerDocument!, paint));
+}
+
+function backgroundProperties(data: Element): Element {
+  const existing = find(data, "p:bg");
+  const found = existing && find(existing, "p:bgPr");
+  if (found) return found;
+  if (existing) data.removeChild(existing);
+  const bg = make(data.ownerDocument!, "p:bg");
+  data.insertBefore(bg, find(data, "p:spTree") ?? null);
+  const properties = sub(bg, "p:bgPr");
+  sub(properties, "a:noFill");
+  sub(properties, "a:effectLst");
+  return properties;
+}
+
+function transition(slide: Slide, value: JsonObject | null, ctx: Context): void {
+  const effect: Json | undefined = value?.effect;
+  if (effect === undefined || !truthy(effect) || effect === "none") return;
+  if (typeof effect === "object") throw new TypeError(`unhashable type: '${Array.isArray(effect) ? "list" : "dict"}'`);
+  if (typeof effect !== "string" || !TRANSITIONS.has(effect)) {
+    warn(ctx, `transition effect ${repr(effect)} is not supported; skipped`);
+    return;
+  }
+  const node = make(slide.root.ownerDocument!, "p:transition", { spd: "fast" });
+  sub(node, `p:${effect}`);
+  addNext(find(slide.root, "p:clrMapOvr") ?? find(slide.root, "p:cSld")!, node);
+}

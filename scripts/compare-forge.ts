@@ -1,23 +1,15 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { cleanUp, CLI, commandFor, spawn, tempDir, upgrade } from "../tests/harness.ts";
+import { cleanUp, tempDir } from "../tests/harness.ts";
 import { type Case, boundaryCases } from "./forge-cases.ts";
 import { snapshot } from "./forge-snapshot.ts";
-import { copyDeck, REAL_KEYS, realDecks, SAMPLES } from "./decks.ts";
+import { forgeDir, keptForges, SAMPLES } from "./decks.ts";
 
 type Input = Case & { paths: string[] };
 type Tally = { cases: number; rejected: number; diffs: number; blocks: number };
 
 const BRIDGE = join(import.meta.dir, "forge_bridge.py");
-
-function forgeDir(given: string | undefined, samples: string): string {
-  const fromSamples = existsSync(samples) ? (JSON.parse(readFileSync(samples, "utf8")) as Record<string, unknown>).pptx_forge : undefined;
-  const dir = given ?? process.env.PPTX_FORGE ?? (typeof fromSamples === "string" ? fromSamples : undefined);
-  if (!dir) throw new Error("不知道 pptx-forge 在哪：用 --forge 指它的目录，或设环境变量 PPTX_FORGE，或在 tests/samples.local.json 里写 pptx_forge");
-  return dir.replace(/^~(?=\/)/, homedir());
-}
 
 function written(cases: Case[], work: string): Input[] {
   const dir = join(work, "cases");
@@ -40,32 +32,15 @@ function fixtures(forge: string): Input[] {
 }
 
 function realForges(work: string, forge: string, samples: string): Input[] {
-  const decks = realDecks(samples);
-  const found: Input[] = [];
-  for (const key of REAL_KEYS) {
-    const source = decks[key];
-    if (!source) continue;
-    const deck = join(work, key, basename(source));
-    mkdirSync(join(work, key));
-    copyDeck(source, deck);
-    const upgraded = upgrade(deck);
-    if (upgraded.code !== 0) throw new Error(`${key} 升级失败：${upgraded.err || upgraded.out}`);
-    for (const flags of [[], ["--presenter"]]) {
-      const done = spawn(commandFor(CLI, "pptx", ["--keep", "--forge", forge, ...flags]), deck, { ...process.env, TMPDIR: work });
-      const kept = /中间文件在 (.+)$/m.exec(done.out)?.[1];
-      if (done.code !== 0 || !kept) throw new Error(`${key} 转 PPT${flags.join(" ")} 失败：${done.err || done.out}`);
-      for (const name of readdirSync(kept).filter(n => n.endsWith(".forge")).sort()) {
-        const path = join(work, `${key}${flags.join("")}-${name}`);
-        copyFileSync(join(kept, name), path);
-        const label = `${key}${flags.length ? " 讲者版" : ""} ${name}`;
-        found.push({ group: "真稿子", name: label, files: [], paths: [path] });
-        const zipped = `${path}.gz`;
-        writeFileSync(zipped, Bun.gzipSync(readFileSync(path)));
-        found.push({ group: "真稿子", name: `${label} gzip`, files: [], paths: [zipped] });
-      }
-    }
-  }
-  return found;
+  return keptForges(work, forge, samples).flatMap(({ key, presenter, name, path }) => {
+    const label = `${key}${presenter ? " 讲者版" : ""} ${name}`;
+    const zipped = `${path}.gz`;
+    writeFileSync(zipped, Bun.gzipSync(readFileSync(path)));
+    return [
+      { group: "真稿子", name: label, files: [], paths: [path] },
+      { group: "真稿子", name: `${label} gzip`, files: [], paths: [zipped] },
+    ];
+  });
 }
 
 function python(forge: string, inputs: Input[]): unknown[] {
