@@ -1,0 +1,93 @@
+import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { parseArgs } from "./args.ts";
+import { main as build } from "./build.ts";
+import { strip } from "./chars.ts";
+import { DeckError } from "./error.ts";
+import { dump, isObj, parse } from "./json.ts";
+
+const NEW_HELP = `usage: new [-h] [--title TITLE] [--langs LANGS] deck
+
+新建演示稿：带示范页、自己的 git 仓库和第一次提交，index.html 已经拼好
+
+positional arguments:
+  deck           稿子目录，必须不存在或是空的
+
+options:
+  -h, --help     show this help message and exit
+  --title TITLE  稿子标题，默认用目录名
+  --langs LANGS  语言，逗号分隔，第一种是默认语言。例：zh-Hans,en`;
+
+const UPGRADE_HELP = `usage: upgrade [-h] deck
+
+把稿子的 skeleton/ 换成当前版本，不碰 pages/、theme.css、assets/、deck.json
+
+positional arguments:
+  deck        稿子目录
+
+options:
+  -h, --help  show this help message and exit`;
+
+const SKIP = new Set(["__pycache__", ".DS_Store"]);
+
+function resolved(raw: string): string {
+  const full = resolve(raw === "~" || raw.startsWith("~/") ? homedir() + raw.slice(1) : raw);
+  let known = full;
+  while (!existsSync(known)) known = dirname(known);
+  return join(realpathSync(known), full.slice(known.length));
+}
+
+function versionOf(skill: string): string {
+  const file = join(skill, "VERSION");
+  return existsSync(file) ? strip(readFileSync(file, "utf8")) : "dev";
+}
+
+function run(args: string[], cwd: string): void {
+  const done = Bun.spawnSync(args, { cwd, stdout: "inherit", stderr: "inherit" });
+  if (done.exitCode !== 0) throw new DeckError(`${args.join(" ")} 失败，退出码 ${done.exitCode}`);
+}
+
+function copySkeleton(skill: string, deck: string): void {
+  cpSync(join(skill, "skeleton"), join(deck, "skeleton"), { recursive: true, filter: src => !SKIP.has(basename(src)) });
+  writeFileSync(join(deck, "skeleton", "VERSION"), versionOf(skill) + "\n");
+}
+
+export async function create(skill: string, argv: string[]): Promise<void> {
+  const a = parseArgs(NEW_HELP, [{ long: "--title", takes: true }, { long: "--langs", takes: true }], argv, "deck");
+  if (a === null) return console.log(NEW_HELP);
+  const deck = resolved(a.get("deck") as string);
+  const title = a.get("--title") as string | undefined;
+  const langs = ((a.get("--langs") as string | undefined) ?? "zh-Hans").split(",").map(strip).filter(Boolean);
+  if (existsSync(deck) && readdirSync(deck).length) throw new DeckError(`目录已有内容，不覆盖：${deck}`);
+  cpSync(join(skill, "template"), deck, { recursive: true, filter: src => !SKIP.has(basename(src)) });
+  copySkeleton(skill, deck);
+  const cfgPath = join(deck, "deck.json");
+  const cfg = parse(readFileSync(cfgPath, "utf8"));
+  if (!isObj(cfg)) throw new DeckError(`${cfgPath} 不是一个对象`);
+  cfg.title = title || basename(deck);
+  cfg.langs = langs;
+  writeFileSync(cfgPath, dump(cfg, { indent: 2 }) + "\n");
+  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n__pycache__/\n");
+  run(["git", "init", "-q"], deck);
+  await build(deck, []);
+  run(["git", "add", "-A"], deck);
+  run(["git", "commit", "-q", "-m", `建稿：骨架 ${versionOf(skill)}，带示范页`], deck);
+  console.log(`稿子建好了：${deck}\n打开 ${join(deck, "index.html")} 看示范页。写页面前先读技能里的 references/page-conventions.md。`);
+}
+
+export async function upgrade(skill: string, argv: string[]): Promise<void> {
+  const a = parseArgs(UPGRADE_HELP, [], argv, "deck");
+  if (a === null) return console.log(UPGRADE_HELP);
+  const deck = resolved(a.get("deck") as string);
+  const skel = join(deck, "skeleton");
+  if (!existsSync(join(skel, "VERSION"))) throw new DeckError(`这不是用本骨架建的稿子（没有 skeleton/VERSION）：${deck}`);
+  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
+  if (status.exitCode !== 0) throw new DeckError(`稿子目录不是 git 仓库，不升级：${deck}`);
+  if (strip(status.stdout.toString())) throw new DeckError("skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString());
+  const old = strip(readFileSync(join(skel, "VERSION"), "utf8"));
+  rmSync(skel, { recursive: true, force: true });
+  copySkeleton(skill, deck);
+  await build(deck, []);
+  console.log(`骨架 ${old} → ${versionOf(skill)}，index.html 已重拼。打开看一眼，没问题再提交。`);
+}
