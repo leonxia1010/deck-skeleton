@@ -56,6 +56,7 @@ test("页面上改一个字", async () => {
   - `s.save(edits, by)` 发 `/api/save`，不是 200 就报错。
   - `s.find(page, lang, { text, tag, nth })` 照浏览器的算法算出改字要带的 `at`，再给出那个元素里面的源码 `inner`。`s.at(...)` 只要 `at`。都从 `/api/page` 拿当前的页面。
   - `s.log()` 是服务到现在为止的输出。`s.stop()` 可以提前停。
+- `stamped(页面源码)`：`/api/page` 拿到的一页里带编号的元素，按顺序给出编号 `e`、标签、折好空白的字、是不是能在页面上改的一段字（`data-t`）、在不在讲稿里。
 - `until("说明", async () => 值或 false)`：等后台的事做完，默认 10 秒，超时报错。
 - `builtConfig(html)`：拼出来的网页里 `window.DECK` 那一行，解析好。
 - `hasChrome()`：本机有没有 Chrome，找法和 `topptx.py` 一样。要 Chrome 的测试用 `describe.skipIf(!hasChrome())`。
