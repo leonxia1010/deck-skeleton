@@ -37,9 +37,10 @@ const impl = (raw: string): Impl => {
   return raw;
 };
 
-if ([values["build-only"], values["archive-only"], values["edit-only"], values["pages-only"]].filter(Boolean).length > 1) {
-  throw new Error("--build-only、--archive-only、--edit-only、--pages-only 只能选一个");
-}
+const ONLY = (["build", "archive", "edit", "pages"] as const).filter(flow => values[`${flow}-only`]);
+if (ONLY.length > 1) throw new Error("--build-only、--archive-only、--edit-only、--pages-only 只能选一个");
+type Flow = (typeof ONLY)[number] | "full";
+const FLOWS: Flow[] = ONLY.length ? ONLY : ["full", "archive", "edit", "pages"];
 
 const say = (line: string) => console.error(`[${new Date().toTimeString().slice(0, 8)}] ${line}`);
 
@@ -539,7 +540,7 @@ async function pagesFlow(side: Side): Promise<void> {
   await s.stop();
 }
 
-async function onePass(input: Input, side: Side, source: string | undefined): Promise<void> {
+async function onePass(input: Input, side: Side, source: string | undefined, flow: Flow): Promise<void> {
   const deck = side.deck;
   mkdirSync(join(deck.tmp, "t"), { recursive: true });
   side.paths = [[deck.dir, "<稿子>"], [join(deck.tmp, "t"), "<临时>"], [deck.tmp, "<根>"]];
@@ -551,19 +552,19 @@ async function onePass(input: Input, side: Side, source: string | undefined): Pr
   }
   run(side, "build");
   putHtml(side, "成品网页", "index.html（改稿前）", normalize(side, deck.read("index.html")));
-  if (values["build-only"]) {
+  if (flow === "build") {
     run(side, "build", "--presenter");
     run(side, "build", "--final");
     run(side, "build", "--version", "internal");
-  } else if (values["archive-only"]) await archiveFlow(side);
-  else if (values["edit-only"]) await editFlow(side);
-  else if (values["pages-only"]) await pagesFlow(side);
+  } else if (flow === "archive") await archiveFlow(side);
+  else if (flow === "edit") await editFlow(side);
+  else if (flow === "pages") await pagesFlow(side);
   else await everythingElse(side);
   files(deck.dir, rel => rel === ".git" || rel === "skeleton").forEach(rel => putFile(side, deck.dir, rel, groupOf(rel)));
   archive(side);
   const cfg = deck.config();
   const output: string = cfg.output || `${input.name}.html`;
-  const shown = values["build-only"] ? [output, output.replace(/\.html$/, "") + "-presenter.html", "index.html"] : values["archive-only"] || values["edit-only"] || values["pages-only"] ? [] : [output];
+  const shown = flow === "build" ? [output, output.replace(/\.html$/, "") + "-presenter.html", "index.html"] : flow === "full" ? [output] : [];
   chrome ??= await Chrome.open(join(root, "chrome"));
   for (const file of shown) {
     say(`${side.label} ${side.impl}：截图 ${file}`);
@@ -681,21 +682,24 @@ async function main(): Promise<number> {
   say(`A=${implA}，B=${implB}，临时目录 ${root}`);
   const rows: Row[] = [], details: string[] = [];
   for (const input of inputs()) {
-    const sides = (["A", "B"] as const).map((label, k): Side => {
-      const tmp = join(root, input.key, label);
-      mkdirSync(tmp, { recursive: true });
-      return { label, impl: k ? implB : implA, deck: new Deck(join(tmp, input.name), tmp, k ? implB : implA), items: new Map(), paths: [] };
-    });
     const source = input.source?.();
-    for (const side of sides) await onePass(input, side, source);
-    const out = compare(input.key, sides[0]!, sides[1]!, await glyphsOf(sides));
-    rows.push(...out.rows);
-    details.push(...out.details);
-    rmSync(join(root, input.key), { recursive: true, force: true, maxRetries: 5 });
+    for (const flow of FLOWS) {
+      const key = FLOWS.length > 1 ? `${input.key} ${flow}` : input.key;
+      const sides = (["A", "B"] as const).map((label, k): Side => {
+        const tmp = join(root, input.key, flow, label);
+        mkdirSync(tmp, { recursive: true });
+        return { label, impl: k ? implB : implA, deck: new Deck(join(tmp, input.name), tmp, k ? implB : implA), items: new Map(), paths: [] };
+      });
+      say(key);
+      for (const side of sides) await onePass(input, side, source, flow);
+      const out = compare(key, sides[0]!, sides[1]!, await glyphsOf(sides));
+      rows.push(...out.rows);
+      details.push(...out.details);
+      rmSync(join(root, input.key, flow), { recursive: true, force: true, maxRetries: 5 });
+    }
   }
   console.table(rows);
-  details.slice(0, 40).forEach(d => console.log(d));
-  if (details.length > 40) console.log(`……另有 ${details.length - 40} 处`);
+  details.forEach(d => console.log(d));
   console.log(details.length ? `共 ${details.length} 处不同` : "全部一致");
   return details.length ? 1 : 0;
 }
