@@ -5,7 +5,7 @@
 | Python 测试 | 为什么从外面看不到 | 由什么兜着 |
 |---|---|---|
 
-「由什么兜着」只写两种：金样对比（`scripts/golden.ts`，第 4 块）或解析器比对（`scripts/compare-parser.ts`、`tests/parser.test.ts`）。
+「由什么兜着」只写两种：金样对比（`scripts/golden.ts`，第 4 块）或解析器比对（`tests/parser.test.ts`，对的是 Python 当时给的结果，钉在 `tests/parser-expected.json`）。左边这些 Python 测试在第 11 块删了，要看原文去 v0.15.0 标签。
 
 ## 已经改完的文件
 

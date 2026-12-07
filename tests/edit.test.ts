@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { builtConfig, EN, IMPL, locate, newDeck, stamped, until, ZH, type At, type Deck, type Server } from "./harness.ts";
+import { builtConfig, EN, locate, newDeck, stamped, until, ZH, type At, type Deck, type Server } from "./harness.ts";
 
 const LINE = "不用图片或符号字符冒充项目符号";
 const FIRST = "列表用 ul 和 li 写，转出来是带项目符号的段落";
@@ -713,9 +713,8 @@ describe("Lint", () => {
 });
 
 const ARIAL = "/System/Library/Fonts/Supplemental/Arial.ttf";
-const noSubsetter = IMPL === "python" && Bun.spawnSync(["python3", "-I", "-c", "import fontTools.subset, brotli"]).exitCode !== 0;
 
-describe.skipIf(!existsSync(ARIAL) || noSubsetter)("FontCache", () => {
+describe.skipIf(!existsSync(ARIAL))("FontCache", () => {
   const files = (dir: string): string[] =>
     readdirSync(dir).flatMap(f => (statSync(join(dir, f)).isDirectory() ? files(join(dir, f)) : [join(dir, f)]));
   const fontData = (html: string) => html.match(/src:url\(data:font\/woff2;base64,([^)]+)\)/)![1]!;

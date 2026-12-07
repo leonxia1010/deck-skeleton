@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
-import { builtConfig, Deck, IMPL, makingFor, newDeck, REPO, spawn, tempDir, upgrade, ZH, EN } from "./harness.ts";
+import { builtConfig, CLI, commandFor, Deck, newDeck, REPO, spawn, tempDir, upgrade, ZH, EN } from "./harness.ts";
 
 const SKILL_SKELETON = join(REPO, "skill", "skeleton");
 const SKILL_VERSION = existsSync(join(REPO, "skill", "VERSION")) ? readFileSync(join(REPO, "skill", "VERSION"), "utf8").trim() : "dev";
@@ -30,7 +30,7 @@ function expectSkeletonFromSkill(deck: string): void {
 function make(dir: string, ...args: string[]) {
   const tmp = join(dir, "..", "t");
   mkdirSync(tmp, { recursive: true });
-  return spawn(makingFor(IMPL, "new", [dir, ...args]), join(dir, ".."), { ...process.env, TMPDIR: tmp });
+  return spawn(commandFor(CLI, "new", [dir, ...args]), join(dir, ".."), { ...process.env, TMPDIR: tmp });
 }
 
 function git(dir: string, ...args: string[]): string {
@@ -94,7 +94,7 @@ describe("升级", () => {
     await using deck = oldDeck();
     const before = deck.sources();
     deck.remove("index.html");
-    const done = upgrade(deck.dir, IMPL, deck.env);
+    const done = upgrade(deck.dir, deck.env);
     expect(done.code).toBe(0);
     expect(done.out).toContain(`骨架 v0.0.1 → ${SKILL_VERSION}，index.html 已重拼。`);
     expect(deck.has("skeleton/old.py")).toBe(false);
@@ -106,7 +106,7 @@ describe("升级", () => {
   test("没有 skeleton/VERSION 的不是本骨架建的稿子，不升级", async () => {
     await using deck = oldDeck();
     deck.remove("skeleton/VERSION");
-    const done = upgrade(deck.dir, IMPL, deck.env);
+    const done = upgrade(deck.dir, deck.env);
     expect(done.code).not.toBe(0);
     expect(done.err).toContain(`这不是用本骨架建的稿子（没有 skeleton/VERSION）：${deck.dir}`);
     expect(deck.has("skeleton/old.py")).toBe(true);
@@ -115,7 +115,7 @@ describe("升级", () => {
   test("稿子目录不是 git 仓库，不升级", async () => {
     await using deck = oldDeck();
     deck.remove(".git");
-    const done = upgrade(deck.dir, IMPL, deck.env);
+    const done = upgrade(deck.dir, deck.env);
     expect(done.code).not.toBe(0);
     expect(done.err).toContain(`稿子目录不是 git 仓库，不升级：${deck.dir}`);
     expect(deck.has("skeleton/old.py")).toBe(true);
@@ -124,7 +124,7 @@ describe("升级", () => {
   test("skeleton/ 里有没提交的改动，不升级，改动还在", async () => {
     await using deck = oldDeck();
     deck.write("skeleton/old.py", "print('改过')\n");
-    const done = upgrade(deck.dir, IMPL, deck.env);
+    const done = upgrade(deck.dir, deck.env);
     expect(done.code).not.toBe(0);
     expect(done.err).toContain("skeleton/ 里有没提交的改动，先提交或还原再升级：");
     expect(done.err).toContain("skeleton/old.py");
@@ -133,8 +133,36 @@ describe("升级", () => {
 
   test("给相对路径也认", async () => {
     await using deck = oldDeck();
-    const done = spawn(makingFor(IMPL, "upgrade", [basename(deck.dir)]), deck.tmp, deck.env);
+    const done = spawn(commandFor(CLI, "upgrade", [basename(deck.dir)]), deck.tmp, deck.env);
     expect(done.code).toBe(0);
     expect(deck.has("skeleton/old.py")).toBe(false);
+  });
+
+  test("升级以后稿子里的 cli.js 自己就能拼，不靠仓库", async () => {
+    await using deck = oldDeck();
+    expect(upgrade(deck.dir, deck.env).code).toBe(0);
+    deck.remove("index.html");
+    const done = spawn([process.execPath, "skeleton/cli.js", "build"], deck.dir, deck.env);
+    expect(done.code).toBe(0);
+    expect(builtConfig(deck.read("index.html")).langs).toEqual([ZH, EN]);
+  });
+});
+
+describe("稿子里的 cli.js 不新建、不升级", () => {
+  test("拿它升级自己的稿子，拒绝，skeleton/ 不动", async () => {
+    await using deck = newDeck();
+    const before = filesIn(deck.path("skeleton"));
+    const done = spawn([process.execPath, "skeleton/cli.js", "upgrade", "."], deck.dir, deck.env);
+    expect(done.code).toBe(1);
+    expect(done.err).toContain("用技能目录里的 cli.js");
+    expect(filesIn(deck.path("skeleton"))).toEqual(before);
+  });
+
+  test("拿它新建，拒绝，不建目录", async () => {
+    await using deck = newDeck();
+    const done = spawn([process.execPath, "skeleton/cli.js", "new", join(deck.tmp, "另一份")], deck.dir, deck.env);
+    expect(done.code).toBe(1);
+    expect(done.err).toContain("用技能目录里的 cli.js");
+    expect(existsSync(join(deck.tmp, "另一份"))).toBe(false);
   });
 });

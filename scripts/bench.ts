@@ -2,26 +2,23 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
-import { builtConfig, cleanUp, Deck, locate, upgrade, type Command, type Impl } from "../tests/harness.ts";
+import { builtConfig, cleanUp, Deck, locate, upgrade, type Command } from "../tests/harness.ts";
 import { copyDeck, median, realDecks, SAMPLES, stopResidents, type RealKey } from "./decks.ts";
 
 const { values } = parseArgs({
   options: {
-    impl: { type: "string", default: "python" },
     deck: { type: "string", default: "sample" },
     runs: { type: "string", default: "5" },
     samples: { type: "string", default: SAMPLES },
   },
 });
 
-if (values.impl !== "python" && values.impl !== "bun") throw new Error(`--impl 只认 python 或 bun，现在是「${values.impl}」`);
-const impl: Impl = values.impl;
 const runs = Number(values.runs);
 const source = realDecks(values.samples)[values.deck as RealKey];
 if (!source) throw new Error(`${values.samples} 里没有 ${values.deck}`);
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "dk-bench-")));
-const deck = new Deck(join(root, basename(source)), root, impl);
+const deck = new Deck(join(root, basename(source)), root);
 const results: { 量的是: string; 从哪到哪: string; 每次毫秒: string; 中间值: number }[] = [];
 
 function finish(): void {
@@ -85,9 +82,9 @@ async function serveEdit(): Promise<number[]> {
 
 try {
   mkdirSync(join(root, "t"));
-  console.error(`${impl}，稿子 ${values.deck}，每项 ${runs} 次`);
+  console.error(`稿子 ${values.deck}，每项 ${runs} 次`);
   copyDeck(source, deck.dir);
-  const up = upgrade(deck.dir, impl, deck.env);
+  const up = upgrade(deck.dir, deck.env);
   if (up.code !== 0) throw new Error(`升级失败：${up.err || up.out}`);
   const cold = Array.from({ length: runs }, () => {
     rmSync(join(root, "t", "deck-skeleton-fonts"), { recursive: true, force: true });

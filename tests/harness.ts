@@ -10,47 +10,24 @@ export const ZH = "zh-Hans";
 export const EN = "en";
 export type { At };
 
-const IMPLS = ["python", "bun"] as const;
-export type Impl = (typeof IMPLS)[number];
-export const IMPL: Impl = pickImpl(process.env.DECK_IMPL ?? "python");
-
-function pickImpl(raw: string): Impl {
-  const found = IMPLS.find(i => i === raw);
-  if (!found) throw new Error(`DECK_IMPL 只认 python 或 bun，现在是「${raw}」`);
-  return found;
-}
-
 export type Command = "build" | "check" | "pptx";
+type Verb = Command | "serve" | "new" | "upgrade";
 export type Done = { code: number; out: string; err: string };
 export type Reply = { status: number; body: any };
 export type Find = { text?: string; tag?: string; nth?: number };
 export type How = { kind?: string; host?: string };
 export type DeckOptions = { title?: string; langs?: string; name?: string };
 
-const CLI = join(REPO, "src", "cli.ts");
-const PYTHON_SCRIPT: Record<Command, string> = { build: "build", check: "check", pptx: "topptx" };
+export const CLI = join(REPO, "src", "cli.ts");
 const COMMAND_TIMEOUT = 110_000;
 const SOURCES = ["pages", "assets", "master.html", "theme.css", "deck.json"];
 const BUSY_PORTS = new Set([8765, 8805, 8820, 8821]);
 
-export const makingFor = (impl: Impl, verb: "new" | "upgrade", args: string[]) =>
-  impl === "python"
-    ? ["python3", "-I", join(REPO, "skill", "scripts", "new_deck.py"), ...(verb === "upgrade" ? ["--upgrade"] : []), ...args]
-    : [process.execPath, CLI, verb, ...args];
-
-const making = (verb: "new" | "upgrade", args: string[]) => makingFor(IMPL, verb, args);
-
-export const commandFor = (impl: Impl, name: Command, args: string[]) =>
-  impl === "python" ? ["python3", "-I", `skeleton/${PYTHON_SCRIPT[name]}.py`, ...args] : [process.execPath, CLI, name, ...args];
-
-export const servingFor = (impl: Impl, port: number, lan: boolean) => {
-  const flags = ["--port", String(port), ...(lan ? ["--lan"] : [])];
-  return impl === "python" ? ["python3", "-I", "skeleton/serve.py", ...flags] : [process.execPath, CLI, "serve", ...flags];
-};
+export const commandFor = (cli: string, verb: Verb, args: string[]) => [process.execPath, cli, verb, ...args];
 
 export function spawn(cmd: string[], cwd: string, env: Record<string, string | undefined> = process.env): Done {
   const r = Bun.spawnSync(cmd, { cwd, env, stdout: "pipe", stderr: "pipe", timeout: COMMAND_TIMEOUT, killSignal: "SIGKILL" });
-  if (r.exitedDueToTimeout) throw new Error(`DECK_IMPL=${IMPL}：${cmd.join(" ")} 跑了 ${COMMAND_TIMEOUT / 1000} 秒还没完，杀掉了`);
+  if (r.exitedDueToTimeout) throw new Error(`${cmd.join(" ")} 跑了 ${COMMAND_TIMEOUT / 1000} 秒还没完，杀掉了`);
   return { code: r.exitCode ?? -1, out: r.stdout.toString(), err: r.stderr.toString() };
 }
 
@@ -91,8 +68,8 @@ function pristineDeck(title: string, langs: string, name: string): string {
   if (known) return known;
   scratch ??= tempDir("dk-cache-");
   const dir = join(mkdtempSync(join(scratch, "d-")), name);
-  const done = spawn(making("new", [dir, "--title", title, "--langs", langs]), scratch, { ...process.env, TMPDIR: scratch });
-  if (done.code !== 0) throw new Error(`DECK_IMPL=${IMPL}：新建稿子失败，退出码 ${done.code}\n${done.err || done.out}`);
+  const done = spawn(commandFor(CLI, "new", [dir, "--title", title, "--langs", langs]), scratch, { ...process.env, TMPDIR: scratch });
+  if (done.code !== 0) throw new Error(`新建稿子失败，退出码 ${done.code}\n${done.err || done.out}`);
   pristine.set(key, dir);
   return dir;
 }
@@ -107,14 +84,14 @@ export function newDeck(options: DeckOptions = {}): Deck {
   return new Deck(join(tmp, name), tmp);
 }
 
-export function upgrade(dir: string, impl: Impl = IMPL, env: Record<string, string | undefined> = process.env): Done {
-  return spawn(makingFor(impl, "upgrade", [dir]), dirname(dir), env);
+export function upgrade(dir: string, env: Record<string, string | undefined> = process.env, cli = CLI): Done {
+  return spawn(commandFor(cli, "upgrade", [dir]), dirname(dir), env);
 }
 
 export class Deck {
   private readonly servers: Server[] = [];
 
-  constructor(readonly dir: string, readonly tmp: string, readonly impl: Impl = IMPL) {}
+  constructor(readonly dir: string, readonly tmp: string, readonly cli = CLI) {}
 
   get env(): Record<string, string | undefined> {
     return { ...process.env, TMPDIR: join(this.tmp, "t") };
@@ -182,12 +159,12 @@ export class Deck {
   }
 
   run(name: Command, ...args: string[]): Done {
-    return spawn(commandFor(this.impl, name, args), this.dir, this.env);
+    return spawn(commandFor(this.cli, name, args), this.dir, this.env);
   }
 
   runOk(name: Command, ...args: string[]): string {
     const done = this.run(name, ...args);
-    if (done.code !== 0) throw new Error(`DECK_IMPL=${this.impl}：${name} ${args.join(" ")} 退出码 ${done.code}\n${done.err || done.out}`);
+    if (done.code !== 0) throw new Error(`${name} ${args.join(" ")} 退出码 ${done.code}\n${done.err || done.out}`);
     return done.out;
   }
 
@@ -241,18 +218,18 @@ export class Server {
     const port = await freePort();
     const logFile = join(deck.tmp, `serve-${port}.log`);
     const fd = openSync(logFile, "a");
-    const proc = Bun.spawn(servingFor(deck.impl, port, lan), { cwd: deck.dir, env: deck.env, stdout: fd, stderr: fd });
+    const proc = Bun.spawn(commandFor(deck.cli, "serve", ["--port", String(port), ...(lan ? ["--lan"] : [])]), { cwd: deck.dir, env: deck.env, stdout: fd, stderr: fd });
     closeSync(fd);
     live.add(proc);
     const server = new Server(port, proc, logFile);
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
-      if (proc.exitCode !== null) throw new Error(`DECK_IMPL=${IMPL}：本地服务没起来，退出码 ${proc.exitCode}\n${server.log()}`);
+      if (proc.exitCode !== null) throw new Error(`本地服务没起来，退出码 ${proc.exitCode}\n${server.log()}`);
       if (await fetch(`${server.url}/api/mtime`, { signal: AbortSignal.timeout(2_000) }).then(() => true, () => false)) return server;
       await Bun.sleep(50);
     }
     await server.stop();
-    throw new Error(`DECK_IMPL=${IMPL}：本地服务 20 秒还没应答\n${server.log()}`);
+    throw new Error(`本地服务 20 秒还没应答\n${server.log()}`);
   }
 
   get url(): string {

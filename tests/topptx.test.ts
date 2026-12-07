@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } f
 import { homedir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { Deck, hasChrome, IMPL, newDeck, REPO, tempDir, upgrade, ZH, EN } from "./harness.ts";
+import { Deck, hasChrome, newDeck, REPO, tempDir, upgrade, ZH, EN } from "./harness.ts";
 import { compare, kind, norm, pairs, readPptx, squash, textStyle, zip, type Pptx, type Shape } from "./pptx.ts";
 
 const SHOWN_PAGES = 7;
@@ -23,7 +23,7 @@ function hasPptxForge(): boolean {
   });
 }
 
-const READY = hasChrome() && (IMPL !== "python" || hasPptxForge());
+const READY = hasChrome() && hasPptxForge();
 
 type Samples = { sample?: string; ref?: string; round1?: string; round1_ref?: string; sample_pptx?: Record<string, unknown> };
 
@@ -338,12 +338,12 @@ function convertSample(src: string, refPath: string, skip: (rel: string) => bool
   git("add", "-A");
   git("commit", "-q", "--allow-empty", "-m", "test");
   const up = upgrade(deck.dir);
-  if (up.code !== 0) throw new Error(`DECK_IMPL=${IMPL}：升级骨架失败，退出码 ${up.code}\n${up.err || up.out}`);
+  if (up.code !== 0) throw new Error(`升级骨架失败，退出码 ${up.code}\n${up.err || up.out}`);
   prepare(deck);
   const outPath = join(tmp, "out.pptx");
   const done = deck.run("pptx", "-o", outPath, "--lang", deck.config().langs[0], ...args);
   const log = done.out + done.err;
-  if (done.code !== 0) throw new Error(`DECK_IMPL=${IMPL}：转 PPT 退出码 ${done.code}\n${log}`);
+  if (done.code !== 0) throw new Error(`转 PPT 退出码 ${done.code}\n${log}`);
   return { deck, log, ref: readPptx(refPath), out: readPptx(outPath) };
 }
 
