@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { getSystemErrorMessage } from "node:util";
 import { gunzipSync } from "node:zlib";
+import { strerror } from "./python.ts";
 import { type Document, ForgeError, isObject, type Json, type JsonObject, parseDocument } from "./schema.ts";
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -14,8 +15,8 @@ export function readForge(path: string): JsonObject {
   try {
     raw = readFileSync(path);
   } catch (error) {
-    const errno = (error as NodeJS.ErrnoException).errno;
-    throw new ForgeError(`cannot read ${path}: ${errno === undefined ? reason(error) : getSystemErrorMessage(errno)}`);
+    const { errno } = error as NodeJS.ErrnoException;
+    throw new ForgeError(`cannot read ${path}: ${strerror(error as NodeJS.ErrnoException) ?? (errno === undefined ? reason(error) : getSystemErrorMessage(errno))}`);
   }
   if (raw[0] === 0x1f && raw[1] === 0x8b) {
     try {

@@ -29,6 +29,10 @@ const ERRNO: Readonly<Record<string, readonly [string, string]>> = {
   ENAMETOOLONG: ["OSError", "File name too long"],
 };
 
+export function strerror(error: NodeJS.ErrnoException): string | undefined {
+  return error.code !== undefined && Object.hasOwn(ERRNO, error.code) ? ERRNO[error.code]![1] : undefined;
+}
+
 export function osError(error: unknown, path: string): unknown {
   const { code, errno } = (error ?? {}) as { code?: string; errno?: number };
   if (code === undefined || errno === undefined || !Object.hasOwn(ERRNO, code)) return error;

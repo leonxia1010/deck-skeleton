@@ -3,7 +3,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { forgeDir, SAMPLES } from "../scripts/decks.ts";
-import { IMPL, REPO, spawn, tempDir } from "./harness.ts";
+import { type Done, IMPL, REPO, spawn, tempDir } from "./harness.ts";
 
 export const EMU = 12700;
 const NS: Readonly<Record<string, string>> = {
@@ -29,8 +29,9 @@ export const CANNOT_RUN = IMPL === "python" && FORGE === undefined;
 
 export type Rendered = Readonly<{ slides: Element[]; warnings: string[]; rels: (slide: number) => Record<string, { target: string; external: boolean }>; files: Record<string, Uint8Array> }>;
 
-function command(input: string, output: string): string[] {
-  return IMPL === "python" ? ["uv", "run", "--quiet", "--project", FORGE!, "pptx-forge", input, "-o", output] : [process.execPath, join(REPO, "scripts", "forge-render.ts"), input, "-o", output];
+export function forge(args: readonly string[], cwd: string): Done {
+  const program = IMPL === "python" ? ["uv", "run", "--quiet", "--project", FORGE!, "pptx-forge"] : [process.execPath, join(REPO, "src", "cli.ts"), "forge"];
+  return spawn([...program, ...args], cwd);
 }
 
 export function parse(bytes: Uint8Array): Element {
@@ -39,22 +40,37 @@ export function parse(bytes: Uint8Array): Element {
 
 let root: string | undefined;
 
-function workdir(): string {
+export function workdir(): string {
   if (root === undefined || !existsSync(root)) root = tempDir("forge-");
   return mkdtempSync(join(root, "render-"));
 }
 
-export function renderSource(source: string, assets: Readonly<Record<string, Uint8Array | string>> = {}): Rendered {
+type Assets = Readonly<Record<string, Uint8Array | string>>;
+
+function place(source: string, assets: Assets) {
   const dir = workdir();
   const input = join(dir, "in.forge");
-  const output = join(dir, "out.pptx");
   writeFileSync(input, source);
   for (const [name, content] of Object.entries(assets)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), content);
   }
-  const done = spawn(command(input, output), dir);
+  return { dir, input, output: join(dir, "out.pptx") };
+}
+
+export function attempt(source: string, assets: Assets = {}): Done & { wrote: boolean } {
+  const { dir, input, output } = place(source, assets);
+  return { ...forge([input, "-o", output], dir), wrote: existsSync(output) };
+}
+
+export function renderSource(source: string, assets: Assets = {}): Rendered {
+  const { dir, input, output } = place(source, assets);
+  const done = forge([input, "-o", output], dir);
   if (done.code !== 0) throw new Error(`DECK_IMPL=${IMPL} 出 PPTX 失败：${done.err || done.out}`);
+  return readRendered(output, done);
+}
+
+export function readRendered(output: string, done: Done): Rendered {
   const files = unzipSync(readFileSync(output));
   const slides = Object.keys(files)
     .filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name))
@@ -72,7 +88,7 @@ export function renderFixture(name: string): Rendered {
   return renderSource(readFileSync(join(FIXTURES, name), "utf8"));
 }
 
-export function render(blocks: unknown[], header: Record<string, unknown> = {}, assets: Readonly<Record<string, Uint8Array | string>> = {}): Rendered & { slide: Element } {
+export function render(blocks: unknown[], header: Record<string, unknown> = {}, assets: Assets = {}): Rendered & { slide: Element } {
   const document = { schema_version: "forge.v1", unit: "pt", width: 960, height: 540, margin: [0, 0, 0, 0], ...header, panels: [{ blocks }] };
   const rendered = renderSource(JSON.stringify(document), assets);
   return { ...rendered, slide: rendered.slides[0]! };
