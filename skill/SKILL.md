@@ -9,7 +9,7 @@ description: HTML 演示稿（网页当 PPT 放）的骨架：一条命令新建
 
 ## 命令
 
-命令都用 Bun 跑（要 1.4.5 或更新，没装就 `brew install bun`）。稿子的 `skeleton/` 里有 `cli.js` 就用下面这些；只有 `.py`、没有 `cli.js` 的是 v0.16.0 以前的骨架，这些命令用不了：先问用户要不要升级骨架（`upgrade`，见下）；不升级，就照那版骨架原来的命令跑 `skeleton/` 里的 `.py`。
+命令都用 Bun 跑（要 1.4.5 或更新，没装就 `brew install bun`）。新建稿子还要 git，查版面和转 PPT 还要 Chrome。稿子的 `skeleton/` 里有 `cli.js` 就用下面这些；只有 `.py`、没有 `cli.js` 的是 v0.16.0 以前的骨架，这些命令用不了：先问用户要不要升级骨架（`upgrade`，见下）；不升级，就照那版骨架原来的命令跑 `skeleton/` 里的 `.py`。
 
 ```sh
 # 新建稿子（目录必须不存在或是空的）。双语稿加 --langs zh-Hans,en
