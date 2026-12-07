@@ -3,7 +3,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { isElement, textOf, tree, walk, type Element } from "../src/deck/html.ts";
+import { isElement, isNotes, textOf, tree, walk, type Element } from "../src/deck/html.ts";
 import { norm, type At } from "../src/deck/text.ts";
 
 setDefaultTimeout(120_000);
@@ -330,6 +330,17 @@ export function locate(section: string, query: Find): { at: At; inner: string } 
     at: { e: Number(attr(node, "data-e")), tag: node.tag, text: text.join(""), before: norm(before.join("")).slice(-30), after: norm(after.join("")).slice(0, 30) },
     inner: section.slice(node.openEnd, node.closeStart),
   };
+}
+
+export type Stamped = { e: number; tag: string; text: string; unit: boolean; inNotes: boolean };
+
+export function stamped(section: string): Stamped[] {
+  const top = tree(section).children.find(isElement);
+  if (!top) return [];
+  const inNotes = (n: Element | null): boolean => n !== null && (isNotes(n) || inNotes(n.parent));
+  return [...walk(top)]
+    .filter(n => has(n, "data-e"))
+    .map(n => ({ e: Number(attr(n, "data-e")), tag: n.tag, text: norm(textOf(n)), unit: has(n, "data-t"), inNotes: inNotes(n) }));
 }
 
 export async function until<T>(what: string, check: () => Promise<T | undefined | null | false>, seconds = 10): Promise<T> {
