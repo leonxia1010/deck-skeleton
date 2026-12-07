@@ -1,5 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { main as build } from "./deck/build.ts";
+import { DeckError, UsageError } from "./deck/error.ts";
 
 const MIN_BUN = "1.4.5";
 
@@ -11,15 +13,25 @@ function version(): string {
   return "dev";
 }
 
+function deckRoot(): string {
+  return realpathSync(basename(import.meta.dir) === "skeleton" ? dirname(import.meta.dir) : process.cwd());
+}
+
 if (!Bun.semver.satisfies(Bun.version, `>=${MIN_BUN}`)) {
   console.error(`Bun 版本太旧：现在是 ${Bun.version}，要 ${MIN_BUN} 或更新。升级：brew upgrade bun`);
   process.exit(1);
 }
 
-const [command] = process.argv.slice(2);
-if (command === "--version") {
-  console.log(version());
-} else {
-  console.error("用法：bun cli.js --version");
-  process.exit(2);
+const [command, ...args] = process.argv.slice(2);
+try {
+  if (command === "--version") console.log(version());
+  else if (command === "build") await build(deckRoot(), args);
+  else {
+    console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter]");
+    process.exit(2);
+  }
+} catch (e) {
+  if (!(e instanceof DeckError)) throw e;
+  console.error(e.message);
+  process.exit(e instanceof UsageError ? 2 : 1);
 }

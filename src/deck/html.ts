@@ -1,3 +1,4 @@
+import { S, SPACE, strip, words } from "./chars.ts";
 import { norm } from "./text.ts";
 import entityTable from "./entities.json";
 
@@ -44,26 +45,22 @@ const IMPLIED_END: ReadonlyMap<string, readonly [closes: ReadonlySet<string>, wi
   ["tr", [set("tr"), set("table", "tbody", "thead", "tfoot")]],
 ]);
 
-const PY_SPACE = String.raw`\t\n\x0b\x0c\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000`;
-const SP = `[${PY_SPACE}]`;
 const TAG_NAME = String.raw`[a-zA-Z][^\t\n\r\f />\x00]*`;
-const GAP = `(?:${SP}|/(?!>))*`;
-const ATTR_NAME = `(?<=['"${PY_SPACE}/])[^${PY_SPACE}/>][^${PY_SPACE}/=>]*`;
-const ATTR_VALUE = `('[^']*'|"[^"]*"|(?!['"])[^>${PY_SPACE}]*)`;
+const GAP = `(?:${S}|/(?!>))*`;
+const ATTR_NAME = `(?<=['"${SPACE}/])[^${SPACE}/>][^${SPACE}/=>]*`;
+const ATTR_VALUE = `('[^']*'|"[^"]*"|(?!['"])[^>${SPACE}]*)`;
 const anchored = (source: string, flags = "") => new RegExp(source, "y" + flags);
 const searching = (source: string, flags = "") => new RegExp(source, "g" + flags);
 
 const TAG_FIND = anchored(`(${TAG_NAME})${GAP}`);
-const ATTR_FIND = anchored(`(${ATTR_NAME})(${SP}*=+${SP}*${ATTR_VALUE})?${GAP}`);
-const START_TAG_END = anchored(`<${TAG_NAME}(?:[${PY_SPACE}/]*(?:${ATTR_NAME}(?:${SP}*=+${SP}*${ATTR_VALUE}${SP}*)?${GAP})*)?${SP}*`);
-const END_TAG_FIND = anchored(`</${SP}*([a-zA-Z][-.a-zA-Z0-9:_]*)${SP}*>`);
-const DECL_NAME = anchored(`[a-zA-Z][-_.a-zA-Z0-9]*${SP}*`);
-const COMMENT_CLOSE = searching(`--${SP}*>`);
-const SECTION_CLOSE = searching(String.raw`\]${SP}*\]${SP}*>`);
-const MS_SECTION_CLOSE = searching(String.raw`\]${SP}*>`);
-const RAW_TEXT_END: ReadonlyMap<string, RegExp> = new Map(["script", "style"].map(tag => [tag, searching(`</${SP}*${tag}${SP}*>`, "iu")]));
-const PY_STRIP = searching(`^${SP}+|${SP}+$`);
-const PY_SPLIT = new RegExp(`${SP}+`);
+const ATTR_FIND = anchored(`(${ATTR_NAME})(${S}*=+${S}*${ATTR_VALUE})?${GAP}`);
+const START_TAG_END = anchored(`<${TAG_NAME}(?:[${SPACE}/]*(?:${ATTR_NAME}(?:${S}*=+${S}*${ATTR_VALUE}${S}*)?${GAP})*)?${S}*`);
+const END_TAG_FIND = anchored(`</${S}*([a-zA-Z][-.a-zA-Z0-9:_]*)${S}*>`);
+const DECL_NAME = anchored(`[a-zA-Z][-_.a-zA-Z0-9]*${S}*`);
+const COMMENT_CLOSE = searching(`--${S}*>`);
+const SECTION_CLOSE = searching(String.raw`\]${S}*\]${S}*>`);
+const MS_SECTION_CLOSE = searching(String.raw`\]${S}*>`);
+const RAW_TEXT_END: ReadonlyMap<string, RegExp> = new Map(["script", "style"].map(tag => [tag, searching(`</${S}*${tag}${S}*>`, "iu")]));
 const MARKED_SECTIONS: ReadonlyMap<string, RegExp> = new Map([
   ...["temp", "cdata", "ignore", "include", "rcdata"].map(name => [name, SECTION_CLOSE] as const),
   ...["if", "else", "endif"].map(name => [name, MS_SECTION_CLOSE] as const),
@@ -94,12 +91,8 @@ function charref(ref: string): string {
   return "&" + ref;
 }
 
-function unescape(text: string): string {
+export function unescape(text: string): string {
   return text.includes("&") ? text.replace(CHARREF, (_, ref: string) => charref(ref)) : text;
-}
-
-function pyStrip(text: string): string {
-  return text.replace(PY_STRIP, "");
 }
 
 function search(re: RegExp, src: string, from: number): RegExpExecArray | null {
@@ -143,7 +136,7 @@ function tokens(src: string): Token[] {
       attrs.push([m[1]!.toLowerCase(), attrValue(m[2], m[3])]);
       k = ATTR_FIND.lastIndex;
     }
-    const close = pyStrip(src.slice(k, endpos));
+    const close = strip(src.slice(k, endpos));
     if (close !== ">" && close !== "/>") {
       data(raw);
       return endpos;
@@ -185,7 +178,7 @@ function tokens(src: string): Token[] {
     const m = search(DECL_NAME, src, at);
     if (!m) throw new Error(`<![ 后面不是名字：${src.slice(i, i + 20)}`);
     if (at + m[0].length === n) return -1;
-    const name = pyStrip(m[0]).toLowerCase();
+    const name = strip(m[0]).toLowerCase();
     const close = MARKED_SECTIONS.get(name);
     if (!close) throw new Error(`不认识的 <![${name}`);
     return matchEnd(search(close, src, at));
@@ -346,7 +339,7 @@ export function inlinedByBuild(node: Element): boolean {
 }
 
 export function classes(node: Element): string[] {
-  return (lastValue(node.attrs, "class") ?? "").split(PY_SPLIT).filter(Boolean);
+  return words(lastValue(node.attrs, "class") ?? "");
 }
 
 export function isNotes(node: Element): boolean {
