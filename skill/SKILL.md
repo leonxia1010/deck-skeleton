@@ -9,7 +9,7 @@ description: HTML 演示稿（网页当 PPT 放）的骨架：一条命令新建
 
 ## 命令
 
-命令都用 Bun 跑（要 1.4.5 或更新，没装就 `brew install bun`）。稿子的 `skeleton/` 里有 `cli.js` 就用下面这些；只有 `.py`、没有 `cli.js` 的是 v0.16.0 以前的骨架，先问用户要不要升级骨架，不升级就照旧用 `python3 -I skeleton/build.py` 这类命令。
+命令都用 Bun 跑（要 1.4.5 或更新，没装就 `brew install bun`）。稿子的 `skeleton/` 里有 `cli.js` 就用下面这些；只有 `.py`、没有 `cli.js` 的是 v0.16.0 以前的骨架，这些命令用不了：先问用户要不要升级骨架（`upgrade`，见下）；不升级，就照那版骨架原来的命令跑 `skeleton/` 里的 `.py`。
 
 ```sh
 # 新建稿子（目录必须不存在或是空的）。双语稿加 --langs zh-Hans,en
@@ -102,7 +102,7 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 
 1. 转之前先拼一次，把拼装的「注意」处理完。
 2. 有客户或公司的 PPT 底版时，在 `deck.json` 的 `pptx` 里写底版、每页用哪个版式、参考线，写法见页面写法约定的「转 PPTX」。写了底版，母版里的 logo 这类东西交给底版的版式，不画到页上。
-3. 跑 `bun skeleton/cli.js pptx`。要本机有 Chrome 和 pptx-forge（`--forge` 指它的目录，或设环境变量 `PPTX_FORGE`）。找不到时如实告诉用户缺哪样。
+3. 跑 `bun skeleton/cli.js pptx`。要本机有 Chrome，找不到时如实告诉用户。装了 officecli 会顺手校验。
 4. 看命令打印的「注意」：哪些变成了图片、哪些和网页不完全一样、哪段字被形状盖住了。要能改的，按提示换写法再转。校验没过的不交。
 5. 讲的人要在 PowerPoint 里看讲稿时，另转一份 `--presenter`。讲者版带讲稿，只给自己人；给客户的是不加 `--presenter` 的那份。自己人要带内部内容的 PPT 时转 `--version internal`。
 6. 交之前在 PowerPoint 里打开看一眼。LibreOffice 没有微软雅黑这类字体，折行和网页对不上，不能拿它判断对不对。
