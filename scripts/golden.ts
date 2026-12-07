@@ -23,6 +23,7 @@ const { values } = parseArgs({
     b: { type: "string", default: "bun" },
     only: { type: "string" },
     samples: { type: "string", default: SAMPLES },
+    "build-only": { type: "boolean", default: false },
   },
 });
 
@@ -231,26 +232,37 @@ async function onePass(input: Input, side: Side, source: string | undefined): Pr
   }
   run(side, "build");
   putHtml(side, "成品网页", "index.html（改稿前）", normalize(side, deck.read("index.html")));
+  if (values["build-only"]) {
+    run(side, "build", "--presenter");
+    run(side, "build", "--final");
+    run(side, "build", "--version", "internal");
+  } else await everythingElse(side);
+  files(deck.dir, rel => rel === ".git" || rel === "skeleton").forEach(rel => putFile(side, deck.dir, rel, groupOf(rel)));
+  archive(side);
+  const cfg = deck.config();
+  const output: string = cfg.output || `${input.name}.html`;
+  const shown = values["build-only"] ? [output, output.replace(/\.html$/, "") + "-presenter.html", "index.html"] : [output];
+  chrome ??= await Chrome.open(join(root, "chrome"));
+  for (const file of shown) {
+    say(`${side.label} ${side.impl}：截图 ${file}`);
+    for (const shot of await screenshots(chrome, deck.path(file), cfg.langs))
+      put(side, "截图", `${file} ${shot.lang} 第${String(shot.page).padStart(2, "0")}页`, { kind: "png", data: shot.png });
+  }
+}
+
+async function everythingElse(side: Side): Promise<void> {
   await edits(side);
   run(side, "build");
   run(side, "build", "--presenter");
   run(side, "build", "--final");
   run(side, "check");
   say(`${side.label} ${side.impl}：pptx --keep`);
-  const pptx = deck.run("pptx", "--keep");
+  const pptx = side.deck.run("pptx", "--keep");
   stopResidents(root);
   const kept = /中间文件在 (.+)$/m.exec(pptx.out)?.[1];
   if (kept) side.paths.unshift([kept, "<中间文件>"]);
   putDone(side, "pptx --keep", pptx);
   if (kept) files(kept, rel => rel === "chrome").forEach(rel => putFile(side, kept, rel, ".forge 等中间文件"));
-  files(deck.dir, rel => rel === ".git" || rel === "skeleton").forEach(rel => putFile(side, deck.dir, rel, groupOf(rel)));
-  archive(side);
-  const cfg = deck.config();
-  const output = cfg.output || `${input.name}.html`;
-  say(`${side.label} ${side.impl}：截图 ${output}`);
-  chrome ??= await Chrome.open(join(root, "chrome"));
-  for (const shot of await screenshots(chrome, deck.path(output), cfg.langs))
-    put(side, "截图", `${output} ${shot.lang} 第${String(shot.page).padStart(2, "0")}页`, { kind: "png", data: shot.png });
 }
 
 function fixturesSource(): string {
