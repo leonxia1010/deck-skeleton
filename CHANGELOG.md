@@ -11,7 +11,7 @@
 - **转 PPT 只要 Bun 和 Chrome**。画 PPTX 那一步原来调外面的 pptx-forge（要 Python 和 uv），现在由 `cli.js` 自己画。装了 officecli 照旧顺手校验。整套工具不再要 Python。
 - 稿子的 `skeleton/` 里多了两样，升级时跟着 `cli.js` 一起换：
   - `raster.wasm`：把 SVG 图标画成 PNG。
-  - `templates/`：没写底版时用的空白 PPTX 和讲稿页模板，来自 python-pptx 1.0.2，MIT 许可证，许可证原文在同一个目录里。这不是稿子的底版，稿子的底版照旧写在 `deck.json` 的 `pptx.template`。
+  - `pptx-defaults/`：没写底版时用的空白 PPTX 和讲稿页模板，来自 python-pptx 1.0.2，MIT 许可证，许可证原文在同一个目录里。稿子的底版照旧写在 `deck.json` 的 `pptx.template`。
 - `pptx` 不再认 `--forge`，写了报参数不对，退出码 2。环境变量 `PPTX_FORGE` 不再看。
 - 画 PPTX 时的提醒现在会打出来，每条以「转 PPTX 时注意，」开头。比如 `deck.json` 写的版式名在底版里找不到、东西伸出了页面。原来这些提醒读错了位置，一条都没打过。
 - 画 PPTX 出错时打一句「转 PPTX 出错：…」，退出码 1，不出文件。原来打的是 pptx-forge 的原话。
@@ -34,7 +34,7 @@
 - 画 PPTX 的部分，Python 版和新的各画一次再逐个部件比（不先规范化命名空间和空白）：1860 个输入差异 0；其中 78 个怪输入（负的宽高、超大的字距这类）两边出的文件同样过不了 officecli 校验，没有只有新的过不了的。两份真稿子留下的 4 个 `.forge` 也一样。另有两处早就知道的不同，都只在写坏或少见的输入上：底版的页被自定义放映引用时，Python 版出的文件打不开，新的能打开；后缀是 webp、里面是 JPEG 的图，Python 版转成 PNG，新的画占位框。这次比出并修掉了两处只在字面上不同的地方：形状上重复声明的命名空间、讲稿页里的缩进空白。
 - 照没装 Python 的样子试：PATH 里只留 bun、officecli 和去掉 `python3`、`pip3` 的系统目录，HOME 换成空目录，用技能目录里的 `cli.js` 新建、拼装、拼成品、查版面、转中英文 PPT 和讲者版、起本地服务，都过了，PPTX 过了 officecli 校验。
 - 速度，转一次 PPT（含 Chrome 量页面和 officecli 校验），新旧交替各 5 次取中间值，负载 2.4 到 5.5：报价稿新 2123、旧 2237 毫秒；研讨稿新 2765、旧 2728 毫秒。大头在两边共用的 Chrome 和 officecli。
-- 打包结果 `cli.js`、两个 wasm、`templates/` 里没有本机路径。
+- 打包结果 `cli.js`、两个 wasm、`pptx-defaults/` 里没有本机路径。
 
 **没验的**
 

@@ -41,4 +41,4 @@ for (const output of result.outputs) {
     process.exit(1);
   }
 }
-for (const name of ["templates", "raster.wasm"]) cpSync(join(root, "src", "pptx", name), join(outdir, name), { recursive: true });
+for (const name of ["pptx-defaults", "raster.wasm"]) cpSync(join(root, "src", "pptx", name), join(outdir, name), { recursive: true });

@@ -11,7 +11,7 @@ const P14 = "http://schemas.microsoft.com/office/powerpoint/2010/main";
 const P15 = "http://schemas.microsoft.com/office/powerpoint/2012/main";
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const INNER_LAYOUT = "品牌内页";
-const EMPTY_TEMPLATE = join(REPO, "src", "pptx", "templates", "default.pptx");
+const EMPTY_TEMPLATE = join(REPO, "src", "pptx", "pptx-defaults", "default.pptx");
 const DECLARE = `xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${REL}" xmlns:p="${P}"`;
 
 type Edits = Readonly<Record<string, (text: string) => string>>;
