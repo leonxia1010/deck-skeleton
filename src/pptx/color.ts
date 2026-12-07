@@ -1,0 +1,57 @@
+import { repr, strip, toFloat, ValueError } from "./python.ts";
+
+export type GradientKind = "linear" | "circle" | "rect" | "shape";
+export type Color = Readonly<{ rgb: string; alpha: number }>;
+export type Gradient = Readonly<{ stops: readonly Color[]; kind: GradientKind; angle: number; center: readonly [number, number] }>;
+export type Paint = Color | Gradient;
+
+export class ColorError extends ValueError {
+  override name = "ColorError";
+}
+
+const HEX = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
+const PATH_KINDS: Readonly<Record<string, GradientKind>> = { c: "circle", r: "rect", s: "shape" };
+const CENTER: readonly [number, number] = [50, 50];
+
+export function isGradient(paint: Paint): paint is Gradient {
+  return "stops" in paint;
+}
+
+export function parseColor(value: string): Color | null {
+  const text = strip(value);
+  if (text.toLowerCase() === "none") return null;
+  if (!HEX.test(text)) throw new ColorError(`invalid colour ${repr(value)}`);
+  const digits = text.slice(1).toUpperCase();
+  return digits.length === 8 ? { rgb: digits.slice(2), alpha: parseInt(digits.slice(0, 2), 16) / 255 } : { rgb: digits, alpha: 1 };
+}
+
+export function parsePaint(value: string): Paint | null {
+  const at = value.indexOf("@");
+  const stopsText = at < 0 ? value : value.slice(0, at);
+  const spec = at < 0 ? "" : value.slice(at + 1);
+  const parts = stopsText.split(",").map(strip).filter(part => part);
+  if (parts.length === 1 && !spec) return parseColor(parts[0]!);
+  const stops = parts.map(gradientStop);
+  if (stops.length < 2) throw new ColorError(`a gradient needs at least two stops: ${repr(value)}`);
+  return gradient(stops, strip(spec), value);
+}
+
+function gradientStop(text: string): Color {
+  const color = parseColor(text);
+  if (color === null) throw new ColorError("`none` cannot be used as a gradient stop");
+  return color;
+}
+
+function gradient(stops: readonly Color[], spec: string, source: string): Gradient {
+  if (!spec) return { stops, kind: "linear", angle: 0, center: CENTER };
+  const kind = PATH_KINDS[spec[0]!.toLowerCase()];
+  try {
+    if (kind === undefined) return { stops, kind: "linear", angle: toFloat(spec), center: CENTER };
+    const numbers = spec.slice(1).split(",").map(toFloat);
+    if (numbers.length !== 2) throw new ValueError("expected two numbers");
+    return { stops, kind, angle: 0, center: [numbers[0]!, numbers[1]!] };
+  } catch (error) {
+    if (error instanceof ValueError) throw new ColorError(`invalid gradient direction in ${repr(source)}`);
+    throw error;
+  }
+}
