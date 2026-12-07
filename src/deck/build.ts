@@ -46,7 +46,7 @@ const MIME: Record<string, string> = mimeTypes;
 const DUP_SCRIPT = "<script>\n(function(){var m={};document.querySelectorAll('[data-k]').forEach(function(e){m[e.dataset.k]=e.src});"
   + "document.querySelectorAll('[data-dup]').forEach(function(e){e.src=m[e.dataset.dup]})})();\n";
 
-function readText(path: string): string {
+export function readText(path: string): string {
   return readFileSync(path, "utf8").replace(/\r\n?/g, "\n");
 }
 
@@ -405,7 +405,7 @@ export function lintPage(fileName: string, text: string): [number, string][] {
   return out;
 }
 
-function splitext(path: string): [string, string] {
+export function splitext(path: string): [string, string] {
   const dot = path.lastIndexOf("."), sep = path.lastIndexOf("/");
   if (dot > sep && path.slice(sep + 1, dot).replace(/^\.+/, "") !== "") return [path.slice(0, dot), path.slice(dot)];
   return [path, ""];
