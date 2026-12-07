@@ -4,11 +4,11 @@ import { basename, join, relative } from "node:path";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
 import { GRID_KEYS, main as build, readConfig, readText, workPage } from "./build.ts";
-import { codePoints, strip, WORD_CHARS } from "./chars.ts";
+import { byCodePoint, codePoints, SPACE, strip, WORD_CHARS } from "./chars.ts";
 import * as edit from "./edit.ts";
-import { DeckError, UsageError } from "./error.ts";
+import { BadRequest, DeckError, UsageError } from "./error.ts";
 import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
-import { Conflict } from "./pages.ts";
+import { bringBack, Conflict, deletedIn, namesTaken, type From, type PageOps, type Want } from "./pages.ts";
 
 type Stamp = Map<string, string>;
 type Token = string;
@@ -16,12 +16,11 @@ type State = { seen: Stamp; builds: Map<string, Token[] | null>; pending: Token[
 type Body = Parameters<typeof dump>[0];
 type Action = (data: Obj) => Promise<Body>;
 
-class BadRequest extends DeckError {}
 class BuildFailed extends DeckError {}
-class NotMoved extends DeckError {}
 
 const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-const MASTER_NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
+const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
+const PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
 const BOX_KEYS = ["x", "y", "w", "h"];
 const KEEP_BUILDS = 50;
 const quiet = () => {};
@@ -33,9 +32,6 @@ options:
   -h, --help   show this help message and exit
   --port PORT
   --lan        让同一个网络里的其他设备也能看`;
-
-const notMoved = (block: string) => `这个接口还没搬到新程序，第 ${block} 块搬`;
-const later = (block: string): Action => () => Promise.reject(new NotMoved(notMoved(block)));
 
 function headers(kind: string): HeadersInit {
   return { "Content-Type": kind, "Cache-Control": "no-store" };
@@ -50,7 +46,6 @@ function json(status: number, body: Body): Response {
 }
 
 function failed(e: unknown): Response {
-  if (e instanceof NotMoved) return json(501, { error: e.message });
   if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
   if (e instanceof ArchiveError) return json(409, { error: e.message });
   if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
@@ -161,6 +156,31 @@ function shaIn(v: Json): string {
   return v;
 }
 
+function fromIn(src: Json | undefined): From | null {
+  if (src === undefined || src === null) return null;
+  if (isObj(src) && src.copy !== undefined && src.copy !== null) {
+    if (typeof src.copy === "string") return { copy: src.copy };
+  } else if (isObj(src) && src.blank === true) return { blank: true };
+  throw new BadRequest("页面清单里新页的来源不对");
+}
+
+function wantIn(raw: Json): Want {
+  if (!isObj(raw) || typeof raw.name !== "string" || !PAGE_NAME.test(raw.name)) throw new BadRequest("页面清单里的一项不对");
+  const who = raw.for;
+  if (who !== undefined && who !== null && !(Array.isArray(who) && who.length && who.every(a => typeof a === "string" && NAME.test(a)))) {
+    throw new BadRequest("页面清单里「给谁看」不对");
+  }
+  return { name: raw.name, hidden: truthy(raw.hidden), for: (who ?? null) as string[] | null, from: fromIn(raw.from) };
+}
+
+function opsIn(ops: Json): PageOps {
+  if (!isObj(ops)) throw new BadRequest("pages 要是一个对象");
+  const base = need(ops, "base"), was = need(ops, "was"), want = need(ops, "want");
+  if (!Array.isArray(base) || !base.every(f => typeof f === "string")) throw new BadRequest("pages.base 要是文件名的列表");
+  if (!Array.isArray(was) || !Array.isArray(want)) throw new BadRequest("pages.was 和 pages.want 要是列表");
+  return { base: base as string[], was: was.map(wantIn), want: want.map(wantIn) };
+}
+
 export class Service {
   private readonly state: State = { seen: new Map(), builds: new Map(), pending: [], fonts: "", error: "", n: 0 };
   private readonly start = Date.now().toString(16);
@@ -241,9 +261,19 @@ export class Service {
 
   private readonly posts: Record<string, Action> = {
     "/api/save": async data => {
-      const raw = need(data, "edits");
-      if (truthy(data.pages)) return later("8")(data);
-      const edits = editsIn(raw), by = byIn(data), cfg = readConfig(this.root);
+      const edits = editsIn(need(data, "edits")), by = byIn(data), cfg = readConfig(this.root);
+      const ops = truthy(data.pages) ? opsIn(data.pages!) : null;
+      let refused = "", done: { files: string[] | null; made: ReadonlySet<string>; changed: boolean } = { files: null, made: new Set(), changed: false };
+      if (ops) {
+        archive.keepIfAvailable(this.root, archive.KEPT_BEFORE_PAGE_OPS);
+        try {
+          done = edit.savePages(this.root, cfg, ops, by);
+        } catch (e) {
+          if (!(e instanceof Conflict)) throw e;
+          refused = e.message;
+        }
+        if (done.changed) this.state.seen = sources(this.root);
+      }
       const before = new Map<string, [string, string]>();
       for (const e of edits) {
         try {
@@ -254,11 +284,13 @@ export class Service {
         }
       }
       const out = edit.saveMany(this.root, cfg, edits, by);
+      edit.settleNewPages(this.root, cfg, done.made);
       const warn = [...before.values()].flatMap(([path, old]) => edit.newWarnings(basename(path), old, readText(path)));
       warn.push(...out.files.filter(f => !f.endsWith(".html")).map(f => `新图存成了 ${relative(this.root, f)}，记得在 assets/来源.md 补上它的来源`));
+      const shown = new Set([...before.keys(), ...[...done.made].sort(byCodePoint)]);
       return {
-        token: out.files.length ? this.wrote(out.files) : null, saved: out.saved.map(BigInt), failed: out.failed, warn,
-        pages: new Map([...before.keys()].map(name => [name, workPage(this.root, cfg, name)])), files: null, pagesError: "",
+        token: out.files.length || done.changed ? this.wrote(out.files) : null, saved: out.saved.map(BigInt), failed: out.failed, warn,
+        pages: new Map([...shown].map(name => [name, workPage(this.root, cfg, name)])), files: done.files, pagesError: refused,
       };
     },
     "/api/undo": async data => {
@@ -268,7 +300,11 @@ export class Service {
         return { undone: BigInt(undone.length), left: left.map(c => c.id!), mtime: undone.length ? await this.rebuild(null) : null };
       }
       const id = need(data, "id");
-      if (edit.isPageRecord(this.root, id)) return later("8")(data);
+      if (edit.isPageRecord(this.root, id)) {
+        archive.keepIfAvailable(this.root, archive.KEPT_BEFORE_PAGE_OPS);
+        edit.undo(this.root, cfg, id, false);
+        return { reload: true, mtime: await this.rebuild(null) };
+      }
       const [page, left] = edit.undo(this.root, cfg, id, truthy(data.step));
       return this.onePage(cfg, page, true, left);
     },
@@ -289,10 +325,11 @@ export class Service {
       return { mtime: await this.rebuild(null, archive.KEPT_AT_BUILD) };
     },
     "/api/archive/restore": async data => {
-      if (truthy(data.deleted)) return later("8")(data);
-      const page = data.page ?? null;
-      if (page !== null && typeof page !== "string") throw new BadRequest("页名要是文字");
-      const changed = archive.restore(this.root, shaIn(need(data, "id")), page);
+      const deleted = truthy(data.deleted);
+      const page = deleted ? need(data, "page") : data.page ?? null;
+      if ((deleted || page !== null) && typeof page !== "string") throw new BadRequest("页名要是文字");
+      const sha = shaIn(need(data, "id"));
+      const changed = deleted ? bringBack(this.root, sha, page as string) : archive.restore(this.root, sha, page as string | null);
       archive.stopComparing(this.root);
       return { changed, mtime: await this.rebuild(null, archive.KEPT_AFTER_RESTORE) };
     },
@@ -344,8 +381,17 @@ export class Service {
       }
       return page ? json(200, page) : json(404, { error: "稿子里没有这一页" });
     },
-    "/api/pages": () => json(501, { error: notMoved("8") }),
-    "/api/archive/pages": () => json(501, { error: notMoved("8") }),
+    "/api/pages": async () => json(200, await this.queued(() => ({
+      taken: [...namesTaken(this.root, edit.records(this.root))].sort(byCodePoint), noArchive: archive.whyUnavailable(this.root),
+    }))),
+    "/api/archive/pages": async url => {
+      try {
+        return json(200, { pages: await this.queued(() => deletedIn(this.root, url.searchParams.get("id") ?? "", edit.records(this.root))) });
+      } catch (e) {
+        if (!(e instanceof ArchiveError)) throw e;
+        return json(409, { error: e.message });
+      }
+    },
   };
 
   private async post(req: Request, path: string, local: boolean): Promise<Response> {
@@ -410,7 +456,7 @@ export class Service {
     const keys = isObj(box) ? Object.keys(box) : [];
     const boxOk = box === null || box === undefined
       || (isObj(box) && ["x", "y", "w"].every(k => keys.includes(k)) && keys.every(k => BOX_KEYS.includes(k)) && Object.values(box).every(isNumber));
-    if (typeof name !== "string" || !MASTER_NAME.test(name) || !boxOk) return reply(400, "母版元素的名字或位置不对", "text/plain; charset=utf-8");
+    if (typeof name !== "string" || !NAME.test(name) || !boxOk) return reply(400, "母版元素的名字或位置不对", "text/plain; charset=utf-8");
     const rounded = isObj(box) ? Object.fromEntries(Object.entries(box).map(([k, v]) => [k, pyRound(v as number | bigint)])) : null;
     return this.putSetting("master", name, rounded);
   }
