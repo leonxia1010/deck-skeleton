@@ -1,5 +1,9 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { attrs, box, CANNOT_RUN, children, EMU, find, findAll, groupShapes, names, render, renderFixture, renderSource, type Rendered, rId, shapes, text } from "./forge.ts";
+
+const SQUARE = readFileSync(join(import.meta.dir, "fixtures", "images", "gray-progressive.jpg"));
 
 function geometry(shape: Parameters<typeof find>[0]) {
   const preset = find(shape, "p:spPr/a:prstGeom")!;
@@ -54,6 +58,27 @@ describe.skipIf(CANNOT_RUN)("转 PPT 的示范稿", () => {
     expect(find(card, "p:spPr/a:ln/a:noFill")).toBeDefined();
     expect(find(card, "p:txBody/a:bodyPr")!.getAttribute("anchor")).toBe("ctr");
     expect(findAll(card, "p:txBody/a:p/a:r/a:t").map(node => node.textContent)).toEqual(["Revenue", "$12.5M"]);
+  });
+
+  test("示范稿里的表格", () => {
+    expect(simple.warnings).toEqual(["[slide 2] blocks/5: table has no row_heights; rows share the bbox height evenly"]);
+    const frame = shapes(simple.slides[1]!)[5]!;
+    const table = find(frame, "a:graphic/a:graphicData/a:tbl")!;
+    expect(box(frame)).toEqual([58, 260, 844, 200]);
+    expect(findAll(table, "a:tblGrid/a:gridCol").map(column => Number(column.getAttribute("w")) / EMU)).toEqual([281, 281, 282]);
+    expect(findAll(table, "a:tr").map(row => Number(row.getAttribute("h")) / EMU)).toEqual([40, 40, 40, 40, 40]);
+    const cells = findAll(table, "a:tr").map(row => findAll(row, "a:tc"));
+    expect(cells.slice(0, 2).map(row => row.map(cell => findAll(cell, "a:txBody/a:p/a:r/a:t").map(node => node.textContent).join("")))).toEqual([
+      ["Quarter", "Revenue", "Growth"],
+      ["Q1", "$2.8M", "+28%"],
+    ]);
+    const properties = find(table, "a:tblPr")!;
+    expect([attrs(properties), names(properties)]).toEqual([{}, []]);
+    expect(find(cells[0]![0], "a:txBody/a:p/a:r/a:rPr")!.getAttribute("b")).toBe("1");
+    expect(find(cells[1]![0], "a:txBody/a:p/a:r/a:rPr")!.getAttribute("b")).toBe("0");
+    const borders = findAll(cells[1]![1], "a:tcPr").flatMap(children);
+    expect(borders.map(border => border.localName)).toEqual(["lnL", "lnR", "lnT", "lnB"]);
+    expect(borders.every(border => find(border, "a:noFill") !== undefined)).toBe(true);
   });
 
   test("$for 排的一行和一条线", () => {
@@ -290,13 +315,16 @@ describe.skipIf(CANNOT_RUN)("转 PPT 的形状", () => {
     const blocks = [
       { tbox: "off the edge", bbox: [900, 500, 100, 100] },
       { rect: "label", bbox: [-20, 10, 100, 40] },
+      { table: [{ tr: ["a"] }], bbox: [900, 0, 100, 20], row_heights: [20] },
       { rect: "", bbox: [900, 500, 100, 100], fill: "#000000" },
+      { image: "square.jpg", bbox: [900, 480, 100, 100] },
       { line: "0,0->200,0", bbox: [900, 10, 200, 1] },
       { tbox: "fits", bbox: [0, 0, 960, 540] },
     ];
-    expect(render(blocks).warnings).toEqual([
+    expect(render(blocks, {}, { "square.jpg": SQUARE }).warnings).toEqual([
       "[slide 1] blocks/0: tbox at bbox [900, 500, 100, 100]pt extends beyond the 960x540pt slide",
       "[slide 1] blocks/1: rect at bbox [-20, 10, 100, 40]pt extends beyond the 960x540pt slide",
+      "[slide 1] blocks/2: table at bbox [900, 0, 100, 20]pt extends beyond the 960x540pt slide",
     ]);
   });
 
@@ -319,23 +347,33 @@ describe.skipIf(CANNOT_RUN)("转 PPT 的形状", () => {
     expect(warnings).toEqual(["[slide 1] blocks/1: rect has no usable bbox; skipped"]);
   });
 
-  test("文字框里的链接成了页上的外部关系", () => {
+  test("文字框和表格格子里的链接成了页上的外部关系", () => {
     const runs = [{ text: "Source: " }, { text: "report", href: "https://example.com/report" }];
-    const rendered = render([{ tbox: [{ runs }], bbox: [0, 0, 300, 20] }]);
+    const blocks = [
+      { tbox: [{ runs }], bbox: [0, 0, 300, 20] },
+      { table: [{ tr: [{ runs }] }], bbox: [0, 40, 300, 20], row_heights: [20] },
+    ];
+    const rendered = render(blocks);
     expect(rendered.warnings).toEqual([]);
     const clicks = findAll(rendered.slide, ".//a:hlinkClick");
-    expect(clicks).toHaveLength(1);
-    expect(rendered.rels(1)[rId(clicks[0])!]).toEqual({ target: "https://example.com/report", external: true });
+    expect(clicks).toHaveLength(2);
+    for (const click of clicks) expect(rendered.rels(1)[rId(click)!]).toEqual({ target: "https://example.com/report", external: true });
   });
 
   test("哪层都没给边距，就不写，留给 PowerPoint", () => {
     const blocks = [
       { tbox: "plain", bbox: [0, 0, 100, 20] },
       { tbox: "one side", bbox: [0, 30, 100, 20], margin_left: 10 },
+      { table: [{ tr: ["a"] }], bbox: [0, 60, 100, 20] },
+      { table: [{ tr: ["b"] }], bbox: [0, 90, 100, 20], margin: [5, 5, 2, 2] },
     ];
-    const [plain, oneSide] = shapes(renderSource(JSON.stringify({ width: 960, height: 540, panels: [{ blocks }] })).slides[0]!);
+    const [plain, oneSide, bareTable, paddedTable] = shapes(renderSource(JSON.stringify({ width: 960, height: 540, panels: [{ blocks }] })).slides[0]!);
     const insets = ["lIns", "rIns", "tIns", "bIns"];
     expect(insets.map(name => find(plain, "p:txBody/a:bodyPr")!.getAttribute(name))).toEqual([null, null, null, null]);
     expect(insets.map(name => find(oneSide, "p:txBody/a:bodyPr")!.getAttribute(name))).toEqual(["127000", "91440", "45720", "45720"]);
+    const margins = ["marL", "marR", "marT", "marB"];
+    const cellProperties = (frame: Parameters<typeof find>[0]) => find(frame, "a:graphic/a:graphicData/a:tbl/a:tr/a:tc/a:tcPr")!;
+    expect(margins.map(name => cellProperties(bareTable).getAttribute(name))).toEqual([null, null, null, null]);
+    expect(margins.map(name => cellProperties(paddedTable).getAttribute(name))).toEqual(["63500", "63500", "25400", "25400"]);
   });
 });

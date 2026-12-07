@@ -1,13 +1,14 @@
 import { DOMParser, type Element } from "@xmldom/xmldom";
 import { strFromU8, unzipSync } from "fflate";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { forgeDir, SAMPLES } from "../scripts/decks.ts";
 import { IMPL, REPO, spawn, tempDir } from "./harness.ts";
 
 export const EMU = 12700;
 const NS: Readonly<Record<string, string>> = {
   a: "http://schemas.openxmlformats.org/drawingml/2006/main",
+  c: "http://schemas.openxmlformats.org/drawingml/2006/chart",
   p: "http://schemas.openxmlformats.org/presentationml/2006/main",
   r: "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
   rels: "http://schemas.openxmlformats.org/package/2006/relationships",
@@ -32,7 +33,7 @@ function command(input: string, output: string): string[] {
   return IMPL === "python" ? ["uv", "run", "--quiet", "--project", FORGE!, "pptx-forge", input, "-o", output] : [process.execPath, join(REPO, "scripts", "forge-render.ts"), input, "-o", output];
 }
 
-function parse(bytes: Uint8Array): Element {
+export function parse(bytes: Uint8Array): Element {
   return new DOMParser().parseFromString(strFromU8(bytes), "application/xml").documentElement!;
 }
 
@@ -43,11 +44,15 @@ function workdir(): string {
   return mkdtempSync(join(root, "render-"));
 }
 
-export function renderSource(source: string): Rendered {
+export function renderSource(source: string, assets: Readonly<Record<string, Uint8Array | string>> = {}): Rendered {
   const dir = workdir();
   const input = join(dir, "in.forge");
   const output = join(dir, "out.pptx");
   writeFileSync(input, source);
+  for (const [name, content] of Object.entries(assets)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), content);
+  }
   const done = spawn(command(input, output), dir);
   if (done.code !== 0) throw new Error(`DECK_IMPL=${IMPL} 出 PPTX 失败：${done.err || done.out}`);
   const files = unzipSync(readFileSync(output));
@@ -67,9 +72,9 @@ export function renderFixture(name: string): Rendered {
   return renderSource(readFileSync(join(FIXTURES, name), "utf8"));
 }
 
-export function render(blocks: unknown[], header: Record<string, unknown> = {}): Rendered & { slide: Element } {
+export function render(blocks: unknown[], header: Record<string, unknown> = {}, assets: Readonly<Record<string, Uint8Array | string>> = {}): Rendered & { slide: Element } {
   const document = { schema_version: "forge.v1", unit: "pt", width: 960, height: 540, margin: [0, 0, 0, 0], ...header, panels: [{ blocks }] };
-  const rendered = renderSource(JSON.stringify(document));
+  const rendered = renderSource(JSON.stringify(document), assets);
   return { ...rendered, slide: rendered.slides[0]! };
 }
 
@@ -116,7 +121,7 @@ export function groupShapes(group: Element): Element[] {
 }
 
 function transform(shape: Element): Element | undefined {
-  return find(shape, "p:spPr/a:xfrm") ?? find(shape, "p:grpSpPr/a:xfrm");
+  return find(shape, "p:spPr/a:xfrm") ?? find(shape, "p:grpSpPr/a:xfrm") ?? find(shape, "p:xfrm");
 }
 
 export function box(shape: Element): number[] {
