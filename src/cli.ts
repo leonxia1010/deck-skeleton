@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { main as build } from "./deck/build.ts";
 import { DeckError, UsageError } from "./deck/error.ts";
+import { serve } from "./deck/serve.ts";
 
 const MIN_BUN = "1.4.5";
 
@@ -26,8 +27,9 @@ const [command, ...args] = process.argv.slice(2);
 try {
   if (command === "--version") console.log(version());
   else if (command === "build") await build(deckRoot(), args);
+  else if (command === "serve") await serve(deckRoot(), args);
   else {
-    console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter]");
+    console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter] | serve [--port 端口] [--lan]");
     process.exit(2);
   }
 } catch (e) {
