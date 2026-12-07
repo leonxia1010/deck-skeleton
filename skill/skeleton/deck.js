@@ -7,9 +7,12 @@
 
   // 每种语言一组页面，各组页数和顺序相同（拼装脚本保证），所以切语言就是换组不换页号
   var pages = {};
-  LANGS.forEach(function (l) {
-    pages[l] = [].slice.call(stage.querySelectorAll('.slide:not(.old)[lang="' + l + '"]'));
-  });
+  function collect() {
+    LANGS.forEach(function (l) {
+      pages[l] = [].slice.call(stage.querySelectorAll('.slide:not(.old)[lang="' + l + '"]'));
+    });
+  }
+  collect();
   var live = {}, keep = null;
   function relist() { LANGS.forEach(function (l) { live[l] = keep ? pages[l].filter(keep) : pages[l]; }); }
   relist();
@@ -253,6 +256,16 @@
     if (ov.classList.contains('open')) openOv();
   };
   D.list = function (l) { return live[l || lang]; };
+  D.all = function (l) { return pages[l || lang]; };
+  D.reread = function (name) {
+    var was = live[lang][i], want = name || (was && was.getAttribute('data-page'));
+    collect();
+    relist();
+    var j = -1;
+    live[lang].forEach(function (s, k) { if (s.getAttribute('data-page') === want) j = k; });
+    show(j < 0 ? Math.min(i, live[lang].length - 1) : j);
+    if (ov.classList.contains('open')) openOv();
+  };
   D.fromHash = fromHash;
   // 给审稿栏用的接口
   D.current = current;

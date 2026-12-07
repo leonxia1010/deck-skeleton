@@ -112,7 +112,8 @@ class WithMarks(DeckCase):
         out, info = self.build.assemble(self.cfg())
         for word in ("成本价 30 万", "报价 50 万", "内部口径", "底价是 40 万"):
             self.assertIn(word, out)
-        self.assertRegex(out, r'<section[^>]*data-for="internal"[^>]*data-page="table"')
+        self.assertRegex(out, r'<section[^>]*data-page-for="internal"[^>]*data-page="table"')
+        self.assertNotRegex(out, r'<section[^>]*\sdata-for=')
         self.assertEqual({v["id"]: v["same"] for v in info["versions"]}, {"internal": "internal", "external": "external", "presenter": "presenter"})
         self.assertEqual({v["id"]: v["count"] for v in info["versions"]}, {"internal": 5, "external": 4, "presenter": 4})
 
@@ -178,6 +179,86 @@ class BadMarks(DeckCase):
     def test_bad_versions_in_deck_json(self):
         self.assertIn("audience", self.fails(versions={"a": {"notes": False}}))
         self.assertIn("版本名不对", self.fails(versions={"对 外": {"audience": "external"}}))
+
+
+class HiddenPages(DeckCase):
+    def hide(self, file_name):
+        path = self.deck / "pages" / file_name
+        path.write_text("<!-- hidden -->\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+
+    def said(self, out, info):
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            self.build.report("index.html", out, self.cfg(), info)
+        return text.getvalue()
+
+    def test_the_work_build_keeps_hidden_pages_in_place_with_a_marker(self):
+        self.hide("03-table.html")
+        out, info = self.build.assemble(self.cfg(pageNumber=True))
+        self.assertEqual(info["shown"], ["cover", "text", "table", "chart", "group", "backup"])
+        self.assertEqual(info["hidden"], ["table", "backup"])
+        self.assertIn('"files": ["01-cover.html", "02-text.html", "03-table.html", "04-chart.html", "05-group.html", "06-backup.html"]', out)
+        self.assertRegex(out, r'<section[^>]*data-hidden[^>]*data-page="table"')
+        self.assertNotRegex(out, r'<section[^>]*data-hidden[^>]*data-page="text"')
+        self.assertIn("3=table（隐藏）", self.said(out, info))
+
+    def test_outputs_leave_hidden_pages_out_and_number_without_them(self):
+        self.hide("02-text.html")
+        out, info = self.build.assemble(self.cfg(pageNumber=True), "external")
+        self.assertEqual(info["shown"], ["cover", "table", "chart", "group"])
+        self.assertEqual(info["left_out"], [])
+        self.assertNotIn("data-hidden", out)
+        self.assertIn('<p class="pgno">4</p>', out)
+        self.assertNotIn('<p class="pgno">5</p>', out)
+
+    def test_a_whole_page_for_one_audience_is_not_blanked_in_the_work_build(self):
+        self.mark()
+        out, _ = self.build.assemble(self.cfg())
+        css = self.build.audience_css(self.build.DEFAULT_VERSIONS)
+        self.assertIn('[data-for]:not([data-for~="external"])', css)
+        self.assertRegex(out, r'<section[^>]*data-page-for="internal"[^>]*data-page="table"')
+
+    def test_a_hidden_page_missing_a_language_warns_and_builds(self):
+        path = self.deck / "pages" / "06-backup.html"
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text[: text.index('<section class="slide" lang="en"')].rstrip() + "\n", encoding="utf-8")
+        out, info = self.build.assemble(self.cfg())
+        self.assertRegex(out, r'<section[^>]*lang="en"[^>]*data-broken="这一页没有英文"[^>]*data-page="backup"')
+        self.assertIn("这一页没有英文", self.said(out, info))
+        shown = self.build.assemble(self.cfg(), "external")[1]["shown"]
+        self.assertNotIn("backup", shown)
+
+    def test_a_shown_page_missing_a_language_still_stops_the_build(self):
+        path = self.deck / "pages" / "02-text.html"
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text[: text.index('<section class="slide" lang="en"')].rstrip() + "\n", encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            self.build.assemble(self.cfg())
+
+    def test_a_hidden_page_with_a_taken_name_warns_and_two_shown_ones_still_stop(self):
+        shutil.copy(self.deck / "pages" / "06-backup.html", self.deck / "pages" / "07-text.html")
+        out, info = self.build.assemble(self.cfg())
+        self.assertIn("第 2 页和第 7 页都叫 text", self.said(out, info))
+        self.assertEqual(info["shown"].count("text"), 2)
+        shutil.copy(self.deck / "pages" / "02-text.html", self.deck / "pages" / "08-text.html")
+        with self.assertRaises(SystemExit) as e:
+            self.build.assemble(self.cfg())
+        self.assertIn("页面名字重复", str(e.exception))
+
+    def test_a_hidden_page_with_broken_marks_warns_instead_of_stopping(self):
+        self.hide("02-text.html")
+        edit(self.deck / "pages" / "02-text.html", "<p>要在固定位置断行", '<p data-for="">要在固定位置断行')
+        out, info = self.build.assemble(self.cfg())
+        self.assertIn("data-for 是空的", self.said(out, info))
+        self.assertNotIn("text", self.build.assemble(self.cfg(), "external")[1]["shown"])
+
+    def test_hiding_every_page_of_a_version_stops_the_build(self):
+        for f in (self.deck / "pages").glob("*.html"):
+            if not f.name.startswith("06"):
+                f.write_text("<!-- hidden -->\n" + f.read_text(encoding="utf-8"), encoding="utf-8")
+        with self.assertRaises(SystemExit) as e:
+            self.build.assemble(self.cfg())
+        self.assertIn("一页都没有", str(e.exception))
 
 
 class OnlyFor(unittest.TestCase):

@@ -129,12 +129,12 @@ class Archive(base.DeckCase):
     def test_what_differs_from_now_counts_everything_a_restore_would_change(self):
         self.archive.keep("build")
         first = self.ids()[0]
-        self.assertEqual(self.archive.differs_from_now(first), {"pages": [], "other": []})
+        self.assertEqual(self.archive.differs_from_now(first), {"pages": [], "other": [], "reordered": False})
         (self.deck / "theme.css").write_text((self.deck / "theme.css").read_text(encoding="utf-8") + "\n", encoding="utf-8")
         (self.deck / "assets" / "new.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
         (self.deck / "pages" / "07-extra.html").write_text(self.read("text"), encoding="utf-8")
         (self.deck / "pages" / "03-table.html").unlink()
-        self.assertEqual(self.archive.differs_from_now(first), {"pages": ["table", "extra"], "other": ["图", "配色和字号"]})
+        self.assertEqual(self.archive.differs_from_now(first), {"pages": ["table", "extra"], "other": ["图", "配色和字号"], "reordered": False})
         self.assertEqual(self.ids(), [first])
 
     def test_a_command_line_build_keeps_the_comparison_the_page_asked_for(self):
@@ -187,7 +187,7 @@ class ServedArchive(base.Served):
         html = (self.deck / "index.html").read_text(encoding="utf-8")
         self.assertIn('"old": ["text"]', html)
         held = self.archives()["comparing"]
-        self.assertEqual((held["id"], held["differs"]), (first, {"pages": ["text"], "other": ["母版"]}))
+        self.assertEqual((held["id"], held["differs"]), (first, {"pages": ["text"], "other": ["母版"], "reordered": False}))
         self.assertNotIn("compare", json.loads((self.deck / "deck.json").read_text(encoding="utf-8")))
         code, out = self.call("/api/archive/restore", {"id": first, "page": "text"})
         self.assertEqual((code, out["changed"]), (200, ["pages/02-text.html"]))

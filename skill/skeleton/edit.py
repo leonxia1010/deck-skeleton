@@ -14,18 +14,14 @@ sys.path.insert(0, str(SKEL))
 sys.dont_write_bytecode = True
 import build  # noqa: E402
 import htmltree  # noqa: E402
+import pageops  # noqa: E402
 from htmltree import Node, Section, VOID, norm, tree  # noqa: E402
+from pageops import Conflict  # noqa: E402
 
 ROOT = build.ROOT
 REVIEW = ROOT / "review"
 _seq = itertools.count()
 Job = namedtuple("Job", "start end new kind k")
-
-
-class Conflict(Exception):
-    def __init__(self, message, current=None):
-        super().__init__(message)
-        self.current = current
 
 
 def esc(text):
@@ -140,9 +136,12 @@ def page_name(file_name):
 
 
 def page_file(page):
-    for name, _ in build.page_files():
-        if page_name(name) == page:
-            return ROOT / "pages" / name
+    files = pageops.files_now()
+    found = [k for k, name in enumerate(files, 1) if page_name(name) == page]
+    if len(found) > 1:
+        raise Conflict(f"第 {found[0]} 页和第 {found[1]} 页都叫 {page}，先改掉一个名字")
+    if found:
+        return ROOT / "pages" / files[found[0] - 1]
     raise Conflict(f"稿子里没有叫 {page} 的页面了，刷新页面再看")
 
 
@@ -197,6 +196,14 @@ def _load():
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
 
 
+def records():
+    return _load()
+
+
+def is_page_record(change_id):
+    return any(c["id"] == change_id and c["kind"] in pageops.WHAT for c in _load())
+
+
 def _done():
     f = REVIEW / "done.json"
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
@@ -211,6 +218,10 @@ def gone(changes, cfg):
     files = {page_name(n): (n, src) for n, src in build.page_files()}
     out = set()
     for c in changes:
+        if c["kind"] in pageops.WHAT:
+            if not pageops.still(c):
+                out.add(c["id"])
+            continue
         try:
             name, src = files[c["page"]]
             a, b = section_span(src, c["lang"], cfg["langs"], name)
@@ -237,9 +248,10 @@ def changes_md(changes, cfg):
                 if c["page"] != page:
                     continue
                 who = f"，{c['by']} 改" if c.get("by") else ""
-                wait = "这一段后来又改过，以文件里现在的为准，" if c["id"] in lost and c not in sync else f"待同步：{'、'.join(c['sync'])}，" if c.get("sync") else ""
-                did = f" {c['label']}，在「{_short(c['at']['text'], 20) or c['at']['tag']}」{c.get('place', '上')}" if c.get("label") else f"「{_short(c['old']) or '（空）'}」→「{_short(c['new']) or '（空）'}」"
-                out.append(f"- [{c['what']}] {c['lang']}{did}"
+                wait = ("" if c["kind"] in pageops.WHAT else "这一段") + "后来又改过，以文件里现在的为准，" if c["id"] in lost and c not in sync else f"待同步：{'、'.join(c['sync'])}，" if c.get("sync") else ""
+                did = (f" {c['label']}" if not c.get("at") else f" {c['label']}，在「{_short(c['at']['text'], 20) or c['at']['tag']}」{c.get('place', '上')}") if c.get("label") \
+                    else f"「{_short(c['old']) or '（空）'}」→「{_short(c['new']) or '（空）'}」"
+                out.append(f"- [{c['what']}] {c['lang']}{did if c['lang'] else did.lstrip()}"
                            f"（{wait}编号 {c['id']}{who}，{c['ts'][:16].replace('T', ' ')}）")
             out.append("")
         return out
@@ -306,6 +318,13 @@ def _record(changes, entry, src, a, b, pos):
 
 
 
+OLD_MARKS = "这里有只给某类人的字，在页面上改会丢，写成意见给 AI"
+
+
+def _drops_marks(old, new):
+    return len(build.FOR_ATTR.findall(COMMENT.sub("", old))) > len(build.FOR_ATTR.findall(COMMENT.sub("", new)))
+
+
 def _text_plan(cfg, src, path, lang, at, new_html):
     a, b = section_span(src, lang, cfg["langs"], path.name)
     sec = Section(src[a:b])
@@ -315,6 +334,8 @@ def _text_plan(cfg, src, path, lang, at, new_html):
         raise Conflict("这里不是单独的一段字（里面还有别的块，或没写结束标签），在页面上改不了，写成一条意见让 AI 改")
     old_inner = sec.inner(node)
     new_inner = clean_inline(new_html, old_inner, build.theme_colors())
+    if _drops_marks(old_inner, new_inner):
+        raise Conflict(OLD_MARKS)
     if not plain(new_inner) and node.tag not in htmltree.CELLS:
         raise Conflict("这一段不能留空")
     if _canon(new_inner) == _canon(old_inner):
@@ -584,7 +605,7 @@ def box_value(prop, value):
     return value if m[4] not in (None, "1") else "#" + "".join(f"{int(c):02x}" for c in m.groups()[:3])
 
 
-def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes, synced=()):
+def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes, synced=(), batch=None):
     a, b = section_span(src, lang, cfg["langs"], path.name)
     sec = Section(src[a:b])
     k = locate(sec, at)
@@ -596,7 +617,7 @@ def _retag(cfg, page, path, src, lang, at, kind, what, rewrite, by, changes, syn
         return src
     out = src[:pos] + new + src[end:]
     a2, b2 = section_span(out, lang, cfg["langs"], path.name)
-    entry = _entry(kind, what(old, new), page, path, lang, old, new, Section(out[a2:b2]).at(k), by, None, cfg)
+    entry = _entry(kind, what(old, new), page, path, lang, old, new, Section(out[a2:b2]).at(k), by, batch, cfg)
     entry["label"] = label
     entry["sync"] = [l for l in entry["sync"] if l not in synced]
     kept = _record(changes, entry, src, a, b, pos)
@@ -659,6 +680,126 @@ def swap_image(cfg, page, path, src, lang, at, image, by, changes):
     return out, stored
 
 
+def audiences(cfg):
+    return list(dict.fromkeys(v["audience"] for v in build.load_versions(cfg).values()))
+
+
+def _for_of(node):
+    value = dict(node.attrs).get("data-for")
+    return value.split() if value is not None else None
+
+
+def _outer_for(node, src):
+    n = node.parent
+    while n is not None and n.tag != "section":
+        if _for_of(n) is not None:
+            return _for_of(n)
+        n = n.parent
+    return pageops.for_of(src)
+
+
+def _inner_fors(node):
+    out, stack = [], [c for c in node.children if isinstance(c, Node)]
+    while stack:
+        n = stack.pop()
+        if n.is_notes():
+            continue
+        if _for_of(n) is not None:
+            out.append(_for_of(n))
+        stack += [c for c in n.children if isinstance(c, Node)]
+    return out
+
+
+def _markable(node, what):
+    n = node.parent
+    while n is not None:
+        if "data-chart" in dict(n.attrs):
+            raise Conflict(f"图表里面的东西不能单独{what}，整张图表能{what}")
+        n = n.parent
+
+
+def mark_block(cfg, page, path, src, lang, at, who, by, changes, synced=(), batch=None):
+    who = who or None
+    if who is not None and not (isinstance(who, list) and set(who) <= set(audiences(cfg))):
+        raise Conflict("不认识这一类人，按钮按 deck.json 里的版本生成")
+
+    def rewrite(node, old):
+        _markable(node, "标")
+        outer = _outer_for(node, src)
+        if who and outer and any(a not in outer for a in who):
+            raise Conflict(f"外面一层已经{pageops.who_name(cfg, outer)}看，里面不能再标给另一类人，标了哪个版本都看不到")
+        if who and any(any(a not in who for a in inner) for inner in _inner_fors(node)):
+            raise Conflict(f"里面已经有只给别的类人看的内容，外面不能再{pageops.who_name(cfg, who)}，标了那段内容哪个版本都看不到")
+        m = attribute(old, "data-for")
+        new = with_attribute(old, "data-for", " ".join(who)) if who else old[:m.start()] + old[m.end():] if m else old
+        return new, pageops.who_name(cfg, who)
+
+    return _retag(cfg, page, path, src, lang, at, "mark", lambda old, new: "标版本", rewrite, by, changes, synced, batch)
+
+
+def _styled_by_id(path, src, ident):
+    pattern = re.compile(r"#" + re.escape(ident) + r"(?![\w-])")
+    return bool(pattern.search((ROOT / "theme.css").read_text(encoding="utf-8")) or pattern.search(COMMENT.sub("", src)))
+
+
+def split_block(cfg, page, path, src, lang, at, keep, by, changes, synced=(), moved=None, batch=None):
+    kinds = audiences(cfg)
+    if len(kinds) != 2:
+        raise Conflict("两版分开写只在 deck.json 里正好两类人时能用")
+    if keep not in kinds:
+        raise Conflict("不认识这一类人，按钮按 deck.json 里的版本生成")
+    other = next(a for a in kinds if a != keep)
+    a, b = section_span(src, lang, cfg["langs"], path.name)
+    sec = Section(src[a:b])
+    k = locate(sec, at)
+    node = sec.els[k]
+    _markable(node, "分")
+    if _for_of(node) is not None or _outer_for(node, src) is not None:
+        raise Conflict("这一块或外面一层已经标过版本了，不能再分")
+    if _inner_fors(node):
+        raise Conflict("这一块里面有标过版本的内容，不能再分")
+    ident = dict(node.attrs).get("id")
+    if ident and _styled_by_id(path, src, ident):
+        raise Conflict(f"这一块的样子写在 #{ident} 上，分开会丢样子，写一条批注让 AI 分")
+    pos, end = a + node.start, a + node.end
+    line = src.rfind("\n", 0, pos) + 1
+    indent = src[line:pos] if not src[line:pos].strip() else ""
+    old_open = src[pos: a + node.open_end]
+    rest = src[a + node.open_end: end]
+    new = with_attribute(old_open, "data-for", keep) + rest + "\n" + indent + with_attribute(without_id(old_open), "data-for", other) + rest
+    out = src[:pos] + new + src[end:]
+    a2, b2 = section_span(out, lang, cfg["langs"], path.name)
+    after = Section(out[a2:b2])
+    entry = _entry("split", "两版分开写", page, path, lang, src[pos:end], new, after.at(k), by, batch, cfg)
+    entry["label"] = f"分成{pageops.who_name(cfg, [keep])}和{pageops.who_name(cfg, [other])}两份"
+    entry["sync"] = [l for l in entry["sync"] if l not in synced]
+    changes.append(entry)
+    if moved is not None:
+        size = 1 + sum(1 for _ in Section(src[pos:end]).els)
+        moved.append((page, lang, sec, after, k, size))
+    return out
+
+
+def _marks_after_splits(moved):
+    f = REVIEW / "comments.json"
+    if not moved or not f.exists():
+        return
+    state = json.loads(f.read_text(encoding="utf-8"))
+    touched = False
+    for page, lang, before, after, k, size in moved:
+        for m in ((state.get("pages") or {}).get(page) or {}).get("marks") or []:
+            if m.get("lang") != lang or not isinstance(m.get("at"), dict):
+                continue
+            try:
+                j = locate(before, m["at"])
+            except Conflict:
+                continue
+            m["at"] = after.at(j if j < k + size else j + size)
+            touched = True
+    if touched:
+        _write(f, json.dumps(state, ensure_ascii=False, indent=2) + "\n")
+
+
 def edit_text(cfg, page, lang, at, new_html, by=""):
     path = page_file(page)
     src = path.read_text(encoding="utf-8")
@@ -697,6 +838,8 @@ def _notes_change(cfg, page, path, src, lang, text, new_html, by, changes):
         raise Conflict("这一页的讲稿在文件里已经变了（可能 AI 刚改过），没写", {"html": old_inner.strip()})
     indent = src[span[0]: span[1]] if span and not src[span[0]: span[1]].strip() else "  "
     body = clean_notes(new_html, old_inner, indent + "  ", build.theme_colors())
+    if _drops_marks(old_inner, body):
+        raise Conflict(OLD_MARKS)
     if _canon(body, True) == _canon(old_inner, True):
         return src, None
     new_inner = "\n" + body + "\n" + indent
@@ -727,8 +870,13 @@ def edit_notes(cfg, page, lang, text, new_html, by=""):
 
 
 
+def _tie(stamp, e):
+    return f"t{stamp}|{e['tie']}" if isinstance(e.get("tie"), str) and e.get("synced") else None
+
+
 def save_many(cfg, edits, by=""):
-    by_page, files, saved, failed = {}, [], [], []
+    by_page, files, saved, failed, moved = {}, [], [], [], []
+    stamp = format(int(datetime.datetime.now().timestamp() * 1000), "x")
     for i, e in enumerate(edits):
         by_page.setdefault(e["page"], []).append((i, e))
     changes = _load()
@@ -751,6 +899,10 @@ def save_many(cfg, edits, by=""):
                 elif e.get("image"):
                     src, stored = swap_image(cfg, page, path, src, e["lang"], e["at"], e["image"], by, changes)
                     files += stored
+                elif "for" in e:
+                    src = mark_block(cfg, page, path, src, e["lang"], e["at"], e["for"], by, changes, e["synced"] if isinstance(e.get("synced"), list) else (), _tie(stamp, e))
+                elif e.get("split"):
+                    src = split_block(cfg, page, path, src, e["lang"], e["at"], e["split"], by, changes, e["synced"] if isinstance(e.get("synced"), list) else (), moved, _tie(stamp, e))
                 else:
                     continue
             except Conflict as x:
@@ -758,7 +910,7 @@ def save_many(cfg, edits, by=""):
                 continue
             saved.append(i)
         kids_edits = [(i, e) for i, e in items if "kids" in e]
-        text_edits = [(i, e) for i, e in items if not (e.get("notes") or e.get("box") or e.get("image") or "kids" in e)]
+        text_edits = [(i, e) for i, e in items if not (e.get("notes") or e.get("box") or e.get("image") or "kids" in e or "for" in e or e.get("split"))]
         notes_edits = [(i, e) for i, e in items if e.get("notes")]
         plans = []
         for i, e in kids_edits + text_edits:
@@ -791,11 +943,13 @@ def save_many(cfg, edits, by=""):
             files.append(path)
     if files:
         _save(changes, cfg)
+    _marks_after_splits(moved)
     return {"files": files, "saved": sorted(saved), "failed": failed}
 
 
 
 GONE = "这一段后来又改过，和这条对不上了，没撤。要退回去就到存档里找"
+TIED = "另一种语言的那一块后来又改过，两种语言要一起撤，没撤。要退回去就到存档里找"
 
 
 def _undo(cfg, c, back=None):
@@ -808,12 +962,36 @@ def _undo(cfg, c, back=None):
     _write(path, src[:pos] + (c["old"] if back is None else back) + src[pos + len(c["new"]):])
 
 
+def _still_there(cfg, c):
+    path = page_file(c["page"])
+    src = path.read_text(encoding="utf-8")
+    a, b = section_span(src, c["lang"], cfg["langs"], path.name)
+    return _where(src, a, b, c) is not None
+
+
+def _undo_tied(cfg, changes, c):
+    group = [x for x in changes if x.get("batch") == c["batch"]]
+    if not _still_there(cfg, c):
+        raise Conflict(GONE)
+    if not all(_still_there(cfg, x) for x in group):
+        raise Conflict(TIED)
+    for x in reversed(group):
+        _undo(cfg, x)
+        changes.remove(x)
+    return group
+
+
 def undo(cfg, change_id, step=False):
     changes = _load()
     c = next((x for x in changes if x["id"] == change_id), None)
     if not c:
         raise Conflict("这条改动已经不在记录里了，刷新页面再看")
-    if step and c.get("steps"):
+    if c["kind"] in pageops.WHAT:
+        pageops.undo(cfg, c)
+        changes.remove(c)
+    elif c["kind"] in ("mark", "split") and c.get("batch"):
+        _undo_tied(cfg, changes, c)
+    elif step and c.get("steps"):
         _undo(cfg, c, c["steps"][-1]["new"])
         c.update(c["steps"].pop())
     else:
@@ -823,8 +1001,47 @@ def undo(cfg, change_id, step=False):
     return c["page"], c if c in changes else None
 
 
+def save_pages(cfg, base, was, want, by=""):
+    changes = _load()
+    events, files, made = pageops.save(cfg, base, was, want, changes)
+    done = set(_done())
+    for ev in events:
+        entry = _entry(ev["kind"], pageops.WHAT[ev["kind"]], ev["page"], Path(ev["file"]), "", ev["old"], ev["new"], None, by, None, cfg)
+        entry.update(sync=[], label=ev["label"], **{k: ev[k] for k in ("prev", "moved") if k in ev})
+        last = changes[-1] if changes else None
+        if (ev["kind"] == "reorder" and last and last["kind"] == "reorder" and last["id"] not in done
+                and last["new"] == ev["old"] and last.get("moved") == ev["moved"]):
+            last.update(new=ev["new"], ts=entry["ts"], by=entry["by"])
+            if last["new"] == last["old"]:
+                changes.remove(last)
+            continue
+        changes.append(entry)
+    if events:
+        _save(changes, cfg)
+    return {"files": files, "made": made, "changed": bool(events)}
+
+
+def settle_new_pages(cfg, made):
+    if not made:
+        return
+    changes = _load()
+    for c in list(changes):
+        if c["page"] not in made:
+            continue
+        if c["kind"] in ("copy", "new"):
+            c["new"] = page_file(c["page"]).read_bytes().decode("utf-8")
+        else:
+            changes.remove(c)
+    _save(changes, cfg)
+
+
 def undo_batch(cfg, batch):
     changes = _load()
+    tied = next((x for x in changes if x.get("batch") == batch and x["kind"] in ("mark", "split")), None)
+    if tied:
+        undone = _undo_tied(cfg, changes, tied)
+        _save(changes, cfg)
+        return undone, []
     undone, left = [], []
     for c in [x for x in reversed(changes) if x.get("batch") == batch]:
         try:

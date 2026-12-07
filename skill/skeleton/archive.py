@@ -15,6 +15,7 @@ COMMITTER = {"GIT_AUTHOR_NAME": "deck-skeleton", "GIT_AUTHOR_EMAIL": "deck-skele
              "GIT_COMMITTER_NAME": "deck-skeleton", "GIT_COMMITTER_EMAIL": "deck-skeleton@localhost"}
 SOURCE_LABEL = {"master.html": "母版", "theme.css": "配色和字号", "deck.json": "设置"}
 KEPT_AT_BUILD, KEPT_AT_PAGE_SAVE, KEPT_BEFORE_RESTORE, KEPT_AFTER_RESTORE = "build", "page-save", "before-restore", "after-restore"
+KEPT_BEFORE_PAGE_OPS = "before-page-ops"
 RENDERED = Path(tempfile.gettempdir()) / "deck-skeleton-archive"
 
 
@@ -82,7 +83,7 @@ def newest():
 def keep(kept_at, git_dir=None):
     index = staged_sources(git_dir or own_git_dir())
     tree, parent = git("write-tree", index=index), newest()
-    if parent and git("rev-parse", parent + "^{tree}") == tree:
+    if parent and git("rev-parse", parent + "^{tree}") == tree and (kept_at != KEPT_BEFORE_PAGE_OPS or git("log", "-1", "--format=%s", parent) == kept_at):
         return None
     commit = git("commit-tree", tree, *(["-p", parent] if parent else []), "-m", kept_at)
     git("update-ref", ARCHIVE_LINE, commit, *([parent] if parent else []))
@@ -101,24 +102,48 @@ def page_name(path):
     return re.sub(r"^\d+[-_]", "", Path(path).stem)
 
 
-def touched(paths):
-    pages, other = [], []
-    for path in paths:
-        into, what = (pages, page_name(path)) if path.startswith("pages/") else (other, "图" if path.startswith("assets/") else SOURCE_LABEL.get(path, path))
-        if what not in into:
-            into.append(what)
-    return {"pages": pages, "other": other}
+def touched(statuses):
+    pages, other, moves = [], [], []
+    for status, *paths in statuses:
+        if status.startswith("R") and len(paths) == 2 and paths[0].startswith("pages/") and page_name(paths[0]) == page_name(paths[1]):
+            moves.append(paths)
+            continue
+        for path in paths:
+            into, what = (pages, page_name(path)) if path.startswith("pages/") else (other, "图" if path.startswith("assets/") else SOURCE_LABEL.get(path, path))
+            if what not in into:
+                into.append(what)
+    return {"pages": pages, "other": other, "reordered": sorted(moves) != sorted(moves, key=lambda m: m[1])}
+
+
+def statuses(text):
+    fields = [f for f in text.split("\0") if f]
+    out, k = [], 0
+    while k < len(fields):
+        width = 3 if fields[k][0] in "RC" else 2
+        out.append(fields[k:k + width])
+        k += width
+    return out
 
 
 def timeline():
     if not newest():
         return []
     out = []
-    for entry in git("log", "--root", "--name-only", "--format=%x00%H%x09%ct%x09%P%x09%s", ARCHIVE_LINE).split("\0")[1:]:
-        head, *paths = entry.strip("\n").split("\n")
+    for entry in git("log", "--root", "-z", "--name-status", "--find-renames=100%", "--format=%x01%H%x09%ct%x09%P%x09%s", ARCHIVE_LINE).split("\x01")[1:]:
+        head, _, rest = entry.partition("\0")
         sha, ts, parent, kept_at = head.split("\t")
-        out.append({"id": sha, "ts": int(ts), "kept_at": kept_at, "first": not parent, **touched(p for p in paths if p)})
+        out.append({"id": sha, "ts": int(ts), "kept_at": kept_at, "first": not parent, **touched(statuses(rest.lstrip("\n")))})
     return out
+
+
+def page_files_in(sha):
+    return sorted(p for p in git("ls-tree", "-r", "-z", "--name-only", on_the_line(sha), "pages/").split("\0") if p.endswith(".html"))
+
+
+def names_ever():
+    if why_unavailable() or not newest():
+        return set()
+    return {page_name(p) for p in git("log", "--format=", "--name-only", ARCHIVE_LINE, "--", "pages/").splitlines() if p.endswith(".html")}
 
 
 def on_the_line(sha):
@@ -128,7 +153,7 @@ def on_the_line(sha):
 
 
 def differs_from_now(sha):
-    return touched(paths_from("diff", "--cached", "--name-only", on_the_line(sha), index=staged_sources(own_git_dir())))
+    return touched(statuses(git("diff", "--cached", "-z", "--name-status", "--find-renames=100%", on_the_line(sha), index=staged_sources(own_git_dir()))))
 
 
 def compare_with(sha):
