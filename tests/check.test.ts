@@ -1,0 +1,65 @@
+import { describe, expect, test } from "bun:test";
+import { hasChrome, newDeck, type Deck } from "./harness.ts";
+
+const CLEAN = "版面查完：没有叠住、超出、没写位置的";
+const LIFTED = '<span class="pill" style="position:absolute;left:36px;top:37px;width:106px">第二步</span>\n'
+  + '      <h3 style="position:absolute;left:36px;top:82px;width:490px">胶囊和里面的字</h3>\n'
+  + '      <p style="position:absolute;left:36px;top:158px;width:490px">只含文字的色块会合成一个带字的形状，不用另外标。</p>';
+
+const opened = () => newDeck({ title: "示范稿", name: "deck" });
+const said = (deck: Deck) => deck.runOk("check");
+const liftSecondCard = (deck: Deck) =>
+  deck.swap("group", '<span class="pill">第二步</span>\n      <h3>胶囊和里面的字</h3>\n      <p>只含文字的色块会合成一个带字的形状，不用另外标。</p>', LIFTED);
+
+describe.skipIf(!hasChrome())("Check", () => {
+  test("示范页两种语言都干净", async () => {
+    await using deck = opened();
+    expect(said(deck).trim()).toBe(CLEAN);
+  });
+
+  test("两段字叠在一起时点名", async () => {
+    await using deck = opened();
+    deck.swap("text", "top:240px", "top:120px");
+    const out = said(deck);
+    expect(out).toContain("注意，text（zh-Hans）：<div>「这一段是一个独立的 p，里面只放…」 和 <ul>「列表用 ul 和 li 写，转出…」 叠在一起了");
+    expect(out).not.toContain("text（en）");
+    expect(out).toContain("版面查完：1 处要看");
+  });
+
+  test("留在正文里随排的块会点名", async () => {
+    await using deck = opened();
+    deck.swap("table", '<table style="position:absolute;left:0;top:0;width:100%">', "<table>");
+    expect(said(deck)).toContain("注意，table（zh-Hans）：<table>「写法网页上的样子转成 PPT 以…」 没写位置");
+  });
+
+  test("超出正文下沿的块和装不下字的块都点名", async () => {
+    await using deck = opened();
+    deck.swap("group", "left:0;top:0;width:564px;height:360px", "left:0;top:0;width:564px;height:160px");
+    deck.swap("group", "left:603px;top:0;", "left:603px;top:500px;");
+    const out = said(deck);
+    expect(out).toContain("<div.card>「第一步 标了组的容器 这张卡片转…」 里面的东西比框大，露到框外面了");
+    expect(out).toContain("<div.card>「第二步 胶囊和里面的字 只含文字…」 超出内容区下沿 159 像素");
+  });
+
+  test("刚把里面的块定住位置的卡片是干净的", async () => {
+    await using deck = opened();
+    liftSecondCard(deck);
+    expect(said(deck).trim()).toBe(CLEAN);
+  });
+
+  test("定住位置的标题变长压到下面的段落会点名", async () => {
+    await using deck = opened();
+    liftSecondCard(deck);
+    deck.swap("group", ">胶囊和里面的字</h3>", ">胶囊和里面的字，再加长到要折成好几行才放得下的一个小标题</h3>");
+    const out = said(deck);
+    expect(out).toContain("注意，group（zh-Hans）：<h3>「胶囊和里面的字，再加长到要折成好…」 和 <p>「只含文字的色块会合成一个带字的形…」 叠在一起了");
+    expect(out).toContain("版面查完：1 处要看");
+  });
+
+  test("压在图上的字不报", async () => {
+    await using deck = opened();
+    deck.swap("text", '    <ul style="position:absolute;left:0;top:240px;width:100%">',
+      '    <img src="assets/mark.svg" alt="" style="position:absolute;left:0;top:0;width:400px;height:400px">\n    <ul style="position:absolute;left:0;top:240px;width:100%">');
+    expect(said(deck)).not.toContain("text（zh-Hans）");
+  });
+});
