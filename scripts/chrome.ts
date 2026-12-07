@@ -45,7 +45,7 @@ export class Chrome {
     mkdirSync(profile, { recursive: true });
     const proc = Bun.spawn([findChrome(), "--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run",
       "--no-default-browser-check", "--disable-extensions", "--hide-scrollbars", "--mute-audio", "--force-color-profile=srgb",
-      "--disable-background-networking", "about:blank"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+      "--disable-background-networking", "--disable-gpu-rasterization", "about:blank"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
     const portFile = join(profile, "DevToolsActivePort");
     const deadline = Date.now() + 20_000;
     while (!existsSync(portFile) || readFileSync(portFile, "utf8").split("\n").length < 2) {
