@@ -1,0 +1,185 @@
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { DEFAULT_TEMPLATE } from "../src/pptx/presentation.ts";
+import { renderFiles } from "../src/pptx/renderer.ts";
+import { cleanUp, spawn, tempDir } from "../tests/harness.ts";
+import { forgeDir, keptForges, SAMPLES, stopResidents } from "./decks.ts";
+import { deriveTemplates, edgeCases, PREP, type RenderCase } from "./render-cases.ts";
+
+type Outcome = { ok: true; slides: number; warnings: readonly string[] } | { ok: false; error: string };
+type Job = { render?: { inputs: string[]; output: string }[]; compare?: [string, string][] };
+type Answer = { render: Outcome[]; compare: { diff: string | null }[] };
+type Tally = { cases: number; rejected: number; diffs: number; invalid: number };
+
+const BRIDGE = join(import.meta.dir, "render_bridge.py");
+
+function bridge(forge: string, job: Job): Answer {
+  const done = Bun.spawnSync(["uv", "run", "--quiet", "--project", forge, "python", "-I", BRIDGE], {
+    stdin: Buffer.from(JSON.stringify(job)),
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (done.exitCode !== 0) throw new Error(`Python 桥出错：${done.stderr.toString()}`);
+  return JSON.parse(done.stdout.toString()) as Answer;
+}
+
+function withoutBlocks(text: string): string {
+  const data = JSON.parse(text) as { panels?: unknown };
+  if (Array.isArray(data.panels)) data.panels = data.panels.map(panel => (panel && typeof panel === "object" && !Array.isArray(panel) ? { ...panel, blocks: [] } : panel));
+  return JSON.stringify(data);
+}
+
+function withoutTemplate(text: string): string {
+  const { template: _, ...rest } = JSON.parse(text) as Record<string, unknown>;
+  return JSON.stringify(rest);
+}
+
+function fixtures(forge: string): RenderCase[] {
+  const dir = join(forge, "tests", "fixtures");
+  const names = ["simple.forge", "chart.forge", "macros.forge"].filter(name => existsSync(join(dir, name)));
+  const files = Object.fromEntries(names.map(name => [name, withoutBlocks(readFileSync(join(dir, name), "utf8"))]));
+  return [
+    ...names.map(name => ({ group: "pptx-forge 的样例", name, files: { [name]: files[name]! }, inputs: [name] })),
+    { group: "pptx-forge 的样例", name: names.join(" + "), files, inputs: names },
+  ];
+}
+
+function realCases(work: string, forge: string, samples: string): { cases: RenderCase[]; template?: string } {
+  const cases: RenderCase[] = [];
+  let template: string | undefined;
+  mkdirSync(join(work, "real"));
+  for (const { key, presenter, name, path } of keptForges(join(work, "real"), forge, samples)) {
+    const label = `${key === "sample" ? "报价稿" : "研讨稿"}${presenter ? " 讲者版" : ""} ${name}`;
+    const text = withoutBlocks(readFileSync(path, "utf8"));
+    const given = (JSON.parse(text) as { template?: unknown }).template;
+    if (typeof given === "string") template ??= given;
+    cases.push({ group: typeof given === "string" ? "真稿子 自己的底版" : "真稿子 没写底版", name: label, files: { "in.forge": text }, inputs: ["in.forge"] });
+    if (typeof given === "string") cases.push({ group: "真稿子 空白模板", name: label, files: { "in.forge": withoutTemplate(text) }, inputs: ["in.forge"] });
+  }
+  return { cases, template };
+}
+
+function prepareTemplates(work: string, forge: string, real?: string) {
+  const dir = join(work, "templates");
+  mkdirSync(dir);
+  const render = Object.entries(PREP).map(([name, text]) => {
+    writeFileSync(join(dir, `${name}.forge`), text);
+    return { inputs: [join(dir, `${name}.forge`)], output: join(dir, `${name}.pptx`) };
+  });
+  const answer = bridge(forge, { render });
+  answer.render.forEach((outcome, index) => {
+    if (!outcome.ok) throw new Error(`做测试底版失败：${outcome.error}`);
+    if (!existsSync(render[index]!.output)) throw new Error("做测试底版失败：没出文件");
+  });
+  return deriveTemplates({ slides: join(dir, "slides.pptx"), plain: join(dir, "plain.pptx") }, dir, DEFAULT_TEMPLATE, real);
+}
+
+function place(work: string, index: number, item: RenderCase): { py: string; ts: string } {
+  const base = join(work, "cases", String(index));
+  for (const [name, content] of Object.entries(item.files)) {
+    mkdirSync(join(base, name, ".."), { recursive: true });
+    writeFileSync(join(base, name), content);
+  }
+  const py = `${base}-py`;
+  const ts = `${base}-ts`;
+  cpSync(base, py, { recursive: true });
+  cpSync(base, ts, { recursive: true });
+  return { py, ts };
+}
+
+function renderTs(dir: string, item: RenderCase): Outcome {
+  try {
+    const result = renderFiles(item.inputs.map(name => join(dir, name)), join(dir, "out.pptx"));
+    return { ok: true, slides: result.slideCount, warnings: result.warnings };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? `${error.name}: ${error.message}` : String(error) };
+  }
+}
+
+function sameMerged(py: string, ts: string): boolean {
+  const read = (dir: string) => (existsSync(join(dir, "merged.forge")) ? JSON.parse(readFileSync(join(dir, "merged.forge"), "utf8")) : null);
+  return Bun.deepEquals(read(py), read(ts));
+}
+
+function validate(path: string): string | null {
+  const done = spawn(["officecli", "validate", path], join(path, ".."));
+  return done.code === 0 && /Validation passed/.test(done.out) ? null : (done.out + done.err).trim().slice(0, 300);
+}
+
+const { values } = parseArgs({
+  options: {
+    forge: { type: "string" },
+    samples: { type: "string", default: SAMPLES },
+    "no-real": { type: "boolean", default: false },
+    show: { type: "string", default: "20" },
+    rejects: { type: "boolean", default: false },
+    validate: { type: "boolean", default: false },
+  },
+});
+
+const forge = forgeDir(values.forge, values.samples);
+const work = tempDir("render-compare-");
+try {
+  const real = values["no-real"] ? { cases: [] } : realCases(work, forge, values.samples);
+  const templates = prepareTemplates(work, forge, real.template);
+  const cases = [...fixtures(forge), ...real.cases, ...edgeCases(templates)];
+  const dirs = cases.map((item, index) => place(work, index, item));
+  const ours = cases.map((item, index) => renderTs(dirs[index]!.ts, item));
+  const theirs = bridge(forge, { render: cases.map((item, index) => ({ inputs: item.inputs.map(name => join(dirs[index]!.py, name)), output: join(dirs[index]!.py, "out.pptx") })) }).render;
+  const both = cases.flatMap((_, index) => (ours[index]!.ok && theirs[index]!.ok ? [index] : []));
+  const xml = bridge(forge, { compare: both.map(index => [join(dirs[index]!.py, "out.pptx"), join(dirs[index]!.ts, "out.pptx")]) }).compare;
+  const diffs = new Map(both.map((index, k) => [index, xml[k]!.diff]));
+
+  const tallies = new Map<string, Tally>();
+  const shown: string[] = [];
+  const rejects: string[] = [];
+  const known: string[] = [];
+  cases.forEach((item, index) => {
+    if (item.differs) {
+      const invalid = ours[index]!.ok ? validate(join(dirs[index]!.ts, "out.pptx")) : ours[index]!.error;
+      const same = theirs[index]!.ok && ours[index]!.ok && !diffs.get(index);
+      known.push(`${same ? "竟然一样" : "不同"}  ${item.group} ${item.name}：${item.differs}${invalid ? `\n      新的出的文件有问题：${invalid}` : ""}`);
+      return;
+    }
+    const tally = tallies.get(item.group) ?? { cases: 0, rejected: 0, diffs: 0, invalid: 0 };
+    tallies.set(item.group, tally);
+    tally.cases += 1;
+    const py = theirs[index]!;
+    const ts = ours[index]!;
+    const problems: string[] = [];
+    if (!py.ok && !ts.ok) {
+      tally.rejected += 1;
+      rejects.push(`${item.group} ${item.name}\n      Python：${py.error}\n      新的：  ${ts.error}`);
+      return;
+    }
+    if (!py.ok || !ts.ok) problems.push(`只有一边出错：Python ${py.ok ? "成功" : py.error}；新的 ${ts.ok ? "成功" : ts.error}`);
+    else {
+      if (py.slides !== ts.slides) problems.push(`页数 ${py.slides} ≠ ${ts.slides}`);
+      if (!Bun.deepEquals(py.warnings, ts.warnings)) problems.push(`警告不同\n      Python：${JSON.stringify(py.warnings).slice(0, 400)}\n      新的：  ${JSON.stringify(ts.warnings).slice(0, 400)}`);
+      const diff = diffs.get(index);
+      if (diff) problems.push(diff);
+      if (item.inputs.length > 1 && !sameMerged(dirs[index]!.py, dirs[index]!.ts)) problems.push("merged.forge 内容不同");
+      if (values.validate) {
+        const invalid = validate(join(dirs[index]!.ts, "out.pptx"));
+        if (invalid) {
+          tally.invalid += 1;
+          problems.push(`officecli validate 没过：${invalid}`);
+        }
+      }
+    }
+    if (problems.length) {
+      tally.diffs += 1;
+      if (shown.length < Number(values.show)) shown.push(`${item.group} ${item.name}\n    ${problems.join("\n    ")}`);
+    }
+  });
+  console.table([...tallies].map(([group, t]) => ({ 类别: group, 输入: t.cases, 两边都拒绝: t.rejected, 差异: t.diffs, ...(values.validate ? { 校验没过: t.invalid } : {}) })));
+  shown.forEach(line => console.log(line));
+  if (values.rejects) rejects.forEach(line => console.log(line));
+  if (known.length) console.log(`已知不同 ${known.length} 个：\n  ${known.join("\n  ")}`);
+  process.exitCode = [...tallies.values()].every(t => t.diffs === 0) && known.every(line => line.startsWith("不同") && !line.includes("\n")) ? 0 : 1;
+} finally {
+  stopResidents(work);
+  cleanUp();
+}

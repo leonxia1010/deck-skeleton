@@ -4,6 +4,10 @@ export class ValueError extends Error {
   override name = "ValueError";
 }
 
+export class OverflowError extends Error {
+  override name = "OverflowError";
+}
+
 const SPACE = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 const EDGE_SPACE = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g");
 const IS_SPACE = new RegExp(`^[${SPACE}]$`);
@@ -57,6 +61,33 @@ export function round(value: number, digits: number): number {
   const text = scaled.toString().padStart(digits + 1, "0");
   const magnitude = Number(`${text.slice(0, text.length - digits)}.${text.slice(text.length - digits)}`);
   return value < 0 || Object.is(value, -0) ? -magnitude : magnitude;
+}
+
+export function roundInt(value: number): number {
+  if (Number.isNaN(value)) throw new ValueError("cannot convert float NaN to integer");
+  if (!Number.isFinite(value)) throw new OverflowError("cannot convert float infinity to integer");
+  return round(value, 0) + 0;
+}
+
+export function mod(value: number, divisor: number): number {
+  const rest = value % divisor;
+  if (rest === 0) return divisor < 0 ? -0 : 0;
+  return rest < 0 !== divisor < 0 ? rest + divisor : rest;
+}
+
+export function formatG(value: number): string {
+  if (!Number.isFinite(value)) return Number.isNaN(value) ? "nan" : value > 0 ? "inf" : "-inf";
+  if (value === 0) return Object.is(value, -0) ? "-0" : "0";
+  let exponent = Math.floor(Math.log10(Math.abs(value)));
+  if (exponent >= -4 && exponent < 6) {
+    const rounded = round(value, 5 - exponent);
+    if (Math.abs(rounded) < 10 ** (exponent + 1)) return String(rounded);
+    exponent += 1;
+    if (exponent < 6) return String(round(value, 5 - exponent));
+  }
+  const [mantissa, power] = value.toExponential(5).split("e") as [string, string];
+  const digits = mantissa.replace(/\.?0+$/, "");
+  return `${digits}e${power.startsWith("-") ? "-" : "+"}${power.replace(/^[+-]/, "").padStart(2, "0")}`;
 }
 
 function floatRepr(value: number): string {
