@@ -415,6 +415,20 @@ export function blockCases(): RenderCase[] {
     { tbox: "off the edge", bbox: [900, 500, 100, 100] }, { rect: "label", bbox: [-20, 10, 100, 40] }, { rect: "", bbox: [900, 500, 100, 100] },
     { line: "0,0->200,0", bbox: [900, 10, 200, 1] }, { path: "M 0 0 L 2000 0", text: "p" }, { tbox: "fits", bbox: [0, 0, 960, 540] }, { tbox: " ", bbox: [2000, 0, 5, 5] },
   ]);
+  const near = (bbox: number[]) => ({ tbox: "边", bbox });
+  add("越界", "离边 0.5 磅以内不报", [near([-0.5, 0, 10, 10]), near([0, -0.5, 10, 10]), near([950.5, 0, 10, 10]), near([0, 530.5, 10, 10])]);
+  add("越界", "离边超过 0.5 磅就报", [near([-0.51, 0, 10, 10]), near([0, -0.51, 10, 10]), near([950.51, 0, 10, 10]), near([0, 530.51, 10, 10])]);
+  add("越界", "数字的写法", [near([1e-7, -3, 1e6, 10]), near([0.1 + 0.2, 0, 1e21, 1]), near([-123456789, 1.5, 2.25, 3]), near([959.9999999, 0, 1, 1]), near([-1e-5, 0, 1, 1])]);
+  add("越界", "各种带字的块", [
+    { rect: "字", bbox: [950, 0, 20, 10] }, { circle: "字", bbox: [-20, 0, 40, 40] }, { arrow: "字", bbox: [0, 530, 40, 40] }, { preset: "star5", text: "星", bbox: [940, 520, 40, 40] },
+    { lines: "0,0 30,30", text: "折", bbox: [950, 0, 30, 30] }, { line: "0,0->30,30", bbox: [950, 0, 30, 30] }, { rect: [""], bbox: [950, 0, 30, 30] }, { rect: { runs: [] }, bbox: [950, 0, 30, 30] },
+  ]);
+  add("越界", "组和宏里的路径", [
+    { group: [{ group: [near([800, 0, 100, 10])], local_coord: true, bbox: [100, 0, 300, 100] }], local_coord: true, bbox: [50, 0, 400, 100] },
+    { group: [near([950, 0, 20, 10])], st: "bold" },
+    { $for: "$items, row", items: ["a", "b", "c"], bbox: [700, 0, 300, 10], block: { tbox: "$items" } },
+  ]);
+  add("越界", "不是默认大小的页", [near([990, 0, 20, 10]), near([0, 330, 10, 10])], { width: 1000.5, height: 333.25 });
   LINES.forEach(line => add("线", `line ${j(line)}`, [{ line, bbox: [10, 10, 100, 50] }, { line, stroke: "#FF0000", line_ends: ["round", "triangle"] }]));
   POLYLINES.forEach(lines => add("线", `lines ${j(lines)}`, [{ lines, bbox: [10, 10, 100, 50] }, { lines, fill: "#FF0000", text: "折线" }, { lines, stroke: "#00FF00", line_width: 3 }]));
   PATHS.forEach(path => add("路径", j(path), [{ path, bbox: [10, 10, 100, 50] }, { path, stroke: "#000000", text: { runs: [{ text: "路" }] } }]));
@@ -517,6 +531,8 @@ export function edgeCases(t: Templates): RenderCase[] {
 
   BG.forEach(bg => add("背景", `${j(bg)}`, {}, [{ bg_color: bg }, { bg_color: bg, hidden: true }]));
   if (t.real) add("背景", "真底版 渐变", { template: t.real }, [{ bg_color: "#FF0000,#0000FF@45" }]);
+  if (t.real) add("越界", "真底版的页大小", { template: t.real, width: 300 }, [{ blocks: [{ tbox: "边", bbox: [950, 0, 20, 10] }, { tbox: "边", bbox: [0, 535, 10, 10] }] }, { blocks: [{ tbox: "第二页", bbox: [-5, 0, 10, 10] }] }]);
+  add("越界", "多页", {}, [{ blocks: [{ tbox: "一", bbox: [955, 0, 10, 10] }] }, { blocks: [] }, { blocks: [{ tbox: "三", bbox: [0, 0, 10, 600] }] }]);
 
   add("隐藏页", "隐藏混着", {}, [{ hidden: true }, { hidden: false }, { hidden: "yes", memo: "藏着的讲稿" }, { hidden: 0 }]);
   MEMOS.forEach(memo => add("讲稿", `空白模板 ${j(memo)}`, {}, [{ memo }, {}]));
