@@ -4,7 +4,7 @@ import { FOR_ATTR, lintPage, loadVersions, pageFiles, pageName, readText, splite
 import { byCodePoint, DIGIT, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
 import { CELLS, classes, isElement, isNotes, OPAQUE, Section, sig, textOf, tree, unescape, VOID, walk, type Element, type Node } from "./html.ts";
 import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
-import { Conflict, filesNow, forOf, isPageKind, still, whoName } from "./pages.ts";
+import { Conflict, filesNow, forOf, isPageKind, save as savePageList, still, undo as undoPageOp, WHAT, whoName, type PageOps } from "./pages.ts";
 import { at as atOf, norm } from "./text.ts";
 
 type Colors = ReadonlyMap<string, string>;
@@ -372,7 +372,7 @@ function where(src: string, a: number, b: number, c: Obj): number | null {
   return hits.length === 1 ? a + hits[0]! : null;
 }
 
-function entry(ctx: Ctx, kind: string, what: string, lang: string, old: string, now: string, at: Json, batch: string | null): Obj {
+function entry(ctx: Ctx, kind: string, what: string, lang: string, old: Json, now: Json, at: Json, batch: string | null): Obj {
   const d = new Date();
   return {
     id: "e" + d.getTime().toString(16) + (seq++ % 1296).toString(16), ts: isoSeconds(d), by: ctx.by || "", kind, what, page: ctx.page, file: ctx.file,
@@ -1038,7 +1038,10 @@ export function undo(root: string, cfg: Obj, id: Json, step: boolean): [string, 
   const changes = load(root);
   const c = changes.find(x => x.id === id);
   if (!c) throw new Conflict("这条改动已经不在记录里了，刷新页面再看");
-  if ((c.kind === "mark" || c.kind === "split") && truthy(c.batch)) undoTied(root, cfg, changes, c);
+  if (isPageKind(c.kind)) {
+    undoPageOp(root, cfg, c);
+    changes.splice(changes.indexOf(c), 1);
+  } else if ((c.kind === "mark" || c.kind === "split") && truthy(c.batch)) undoTied(root, cfg, changes, c);
   else if (step && truthy(c.steps)) {
     const steps = c.steps as Obj[];
     undoOne(root, cfg, c, steps.at(-1)!.new as string);
@@ -1049,6 +1052,42 @@ export function undo(root: string, cfg: Obj, id: Json, step: boolean): [string, 
   }
   save(root, changes, cfg);
   return [c.page as string, changes.includes(c) ? c : null];
+}
+
+export function savePages(root: string, cfg: Obj, ops: PageOps, by: string): { files: string[]; made: Set<string>; changed: boolean } {
+  const changes = load(root);
+  const [events, files, made] = savePageList(root, cfg, ops, changes);
+  const doneIds = new Set(done(root));
+  const same = (a: Json | undefined, b: Json | undefined) => dump(a ?? null) === dump(b ?? null);
+  for (const ev of events) {
+    const e = entry({ root, cfg, page: ev.page, file: basename(ev.file!), by, changes }, ev.kind, WHAT[ev.kind]!, "", ev.old, ev.new, null, null);
+    e.sync = [];
+    e.label = ev.label;
+    if ("prev" in ev) e.prev = ev.prev ?? null;
+    if ("moved" in ev) e.moved = ev.moved ?? null;
+    const last = changes.at(-1);
+    if (ev.kind === "reorder" && last && last.kind === "reorder" && !doneIds.has(last.id!) && same(last.new, ev.old) && same(last.moved, ev.moved)) {
+      last.new = ev.new;
+      last.ts = e.ts!;
+      last.by = e.by!;
+      if (same(last.new, last.old)) changes.splice(changes.indexOf(last), 1);
+      continue;
+    }
+    changes.push(e);
+  }
+  if (events.length) save(root, changes, cfg);
+  return { files, made, changed: events.length > 0 };
+}
+
+export function settleNewPages(root: string, cfg: Obj, made: ReadonlySet<string>): void {
+  if (!made.size) return;
+  const changes = load(root);
+  for (const c of [...changes]) {
+    if (!made.has(c.page as string)) continue;
+    if (c.kind === "copy" || c.kind === "new") c.new = readFileSync(pageFile(root, c.page as string), "utf8");
+    else changes.splice(changes.indexOf(c), 1);
+  }
+  save(root, changes, cfg);
 }
 
 export function undoBatch(root: string, cfg: Obj, batch: Json): [Obj[], Obj[]] {
