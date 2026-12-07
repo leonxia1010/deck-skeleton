@@ -1,11 +1,7 @@
-/* deck-skeleton 出血线拖动。只在工作版里有，交付版（--final）不带。稿子里不要改这个文件。
-   按 G（或工具条上的「出血线」）显示出血线后，拖任意一条线改它的位置；双击一条线恢复原值。
-   用本地服务（bun skeleton/cli.js serve）打开时，改动写进 deck.json 的 grid 并重拼；直接双击 index.html 打开时只是预览，存不下来。 */
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage'), guides = document.getElementById('guides'), root = document.documentElement;
   if (!guides) return;
-  // [变量名, 方向, 叫法]。左右两条线用同一个数，拖哪条另一条都跟着动
   var LINES = [['bleed-x', 'x', '左边距'], ['bleed-x', 'xr', '右边距'], ['title-top', 'y', '标题上沿'], ['title-bottom', 'y', '一行标题下沿'],
     ['title2-bottom', 'y', '两行标题下沿'], ['body-top', 'y', '内容区上沿'], ['body-bottom', 'y', '内容区下沿'], ['foot-top', 'y', '页脚上沿'], ['foot-bottom', 'y', '页脚下沿']];
   var handles = [];
@@ -24,7 +20,7 @@
       .then(function (r) { return r.text().then(function (t) { if (!r.ok) throw new Error(t); return t; }); })
       .then(function (t) {
         if (value === null) { location.reload(); return; }
-        D.knownMtime = t;  // 这次重拼是自己触发的，页面上已经是新位置，不用刷新
+        D.knownMtime = t;
         D.toast(h.text + ' ' + value + '，已存进稿子', 1500);
       })
       .catch(function (e) {
@@ -75,7 +71,6 @@
   document.getElementById('bar').appendChild(btn);
   D.labels();
 
-  // 刷新后保持显示状态。sessionStorage 只管这一个标签页
   try { if (sessionStorage.getItem('deck-guides')) document.body.classList.add('guides'); } catch (e) {}
   var was = document.body.classList.contains('guides');
   new MutationObserver(function () {

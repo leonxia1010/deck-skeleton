@@ -2,7 +2,6 @@
   'use strict';
   var D = window.DECK, V = D.versions || [], bar = document.getElementById('bar');
   if (!V.length) return;
-  // 直接双击打开的本地网页共用同一个浏览器存储，键里带上文件路径，两份稿子互不影响
   var KEY = 'deck-version:' + location.pathname;
   function zh() { return /^zh/.test(document.documentElement.lang); }
 

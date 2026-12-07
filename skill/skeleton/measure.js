@@ -1,9 +1,6 @@
-/* deck-skeleton 转 PPTX 用的测量脚本。只在转 pptx 时由 cli.js pptx 注进拼好的交付版，不进成品。
-   在浏览器里一页一页量出每个元素的位置、字和样式，交回 cli.js pptx 写成 .forge。
-   坐标单位是像素，原点是页面左上角（1920×1080）。 */
 (function () {
   'use strict';
-  var O = { x: 0, y: 0 };          // 当前这页左上角在窗口里的位置
+  var O = { x: 0, y: 0 };
   var opt = {}, warnings = [], rasters = [], fonts = {};
   var page = '';
   var REPLACED = { img: 1, svg: 1, canvas: 1, video: 1, iframe: 1, object: 1, embed: 1, input: 1, textarea: 1, select: 1, button: 1, audio: 1, picture: 1, math: 1 };
@@ -21,7 +18,6 @@
   function rect(el) { return box(el.getBoundingClientRect()); }
   function num(v) { var n = parseFloat(v); return isFinite(n) ? n : 0; }
 
-  // 颜色：rgb()/rgba() 直接读（透明度不失真），其他写法让画布换算
   function color(str, op) {
     if (!str || str === 'transparent') return null;
     var m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(str), r, g, b, a;
@@ -38,7 +34,6 @@
     return { hex: (h(r) + h(g) + h(b)).toUpperCase(), a: Math.round(a * 10000) / 10000 };
   }
 
-  // 字体：取 font-family 里第一个不是通用名的
   function family(list) {
     var parts = list.match(/"[^"]*"|'[^']*'|[^,]+/g) || [];
     for (var i = 0; i < parts.length; i++) {
@@ -47,14 +42,13 @@
     }
     return null;
   }
-  // 这种字体「一行」有多高（line-height:normal 的高度 ÷ 字号）。PowerPoint 的单倍行距就是这个高
   function lineRatio(cs) {
     var key = cs.fontFamily + '|' + cs.fontWeight + '|' + cs.fontStyle;
     if (fonts[key]) return fonts[key];
     var p = document.createElement('div');
     p.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;white-space:nowrap;line-height:normal;font-size:1000px;' +
       'font-family:' + cs.fontFamily + ';font-weight:' + cs.fontWeight + ';font-style:' + cs.fontStyle;
-    p.textContent = 'A';  // 只用拉丁字母：拼装时内嵌的字体只截了用到的字，别的字会换成后备字体，量不准
+    p.textContent = 'A';
     document.body.appendChild(p);
     var v = p.getBoundingClientRect().height / 1000;
     p.remove();
@@ -67,7 +61,6 @@
     return num(lh) * fs;
   }
 
-  // 只做平移的 transform 不算；旋转、缩放、斜切算
   function transformed(cs) {
     var t = cs.transform;
     if (!t || t === 'none') return false;
@@ -82,7 +75,6 @@
       return s.content && s.content !== 'none' && s.content !== 'normal' && s.display !== 'none';
     });
   }
-  // 网页能画、PPT 画不出的效果：整块变成图片
   var CLIP = '有裁切路径（clip-path），切出来的不是 PPT 认得的三角、菱形、五边形箭头、折角箭头';
   function needsRaster(el, cs) {
     if (transformed(cs)) return '有旋转、缩放或斜切';
@@ -100,7 +92,6 @@
       el.getAttribute('data-ppt') === 'skip' || (t === 'aside' && el.classList.contains('notes'));
   }
 
-  // ---------- 字 ----------
   function runStyle(el, op) {
     var cs = getComputedStyle(el), a = el.closest('a[href]');
     var deco = cs.textDecorationLine || '';
@@ -121,7 +112,6 @@
     if (cs.textTransform === 'capitalize') return t.replace(/(^|\s)(\S)/g, function (m, a, b) { return a + b.toUpperCase(); });
     return t;
   }
-  // 按 CSS 的规矩收空白：连续空白并成一个，段首、段尾、换行前后的空格去掉
   function collectRuns(nodes, op, out, images) {
     nodes.forEach(function (n) {
       if (n.nodeType === 3) {
@@ -145,7 +135,6 @@
       if (REPLACED[tag]) { if (images) images.push(n); return; }
       collectRuns([].slice.call(n.childNodes), op * num(ecs.opacity), out, images);
     });
-    // 收空白
     var res = [], atStart = true;
     out.forEach(function (r) {
       if (r.br) { trimEnd(res); res.push(r); atStart = true; return; }
@@ -166,7 +155,6 @@
     }
   }
 
-  // 一段字里有几行是浏览器自己折的（不算 <br>）
   function softWraps(container, runs) {
     var range = document.createRange();
     range.selectNodeContents(container);
@@ -186,7 +174,6 @@
     return 'left';
   }
 
-  // 一段：字、行距、对齐
   function paragraph(container, cs, runs) {
     var lh = lineHeight(cs), size = 0, ratio = lineRatio(cs);
     runs.forEach(function (r) {
@@ -200,7 +187,6 @@
     };
   }
 
-  // 把一串行内节点包进一个块里量：包住以后排版不变，这个块的框就是字占的地方
   function measureText(parent, nodes, op, extra) {
     var w = document.createElement('pptx-wrap');
     w.style.display = 'block';
@@ -216,7 +202,6 @@
     return res;
   }
 
-  // ---------- 列表 ----------
   var MARKS = { disc: '•', circle: '◦', square: '▪', 'disclosure-closed': '▸', 'disclosure-open': '▾' };
   function listLike(el) {
     return [].every.call(el.children, function (c) { return c.tagName === 'LI' || skipped(c) || getComputedStyle(c).display === 'none'; });
@@ -263,7 +248,6 @@
         x: r.x + num(cs.borderLeftWidth) + num(cs.paddingLeft), y: r.y + num(cs.borderTopWidth) + num(cs.paddingTop),
         w: r.w - num(cs.borderLeftWidth) - num(cs.paddingLeft) - num(cs.borderRightWidth) - num(cs.paddingRight)
       };
-      // 有子列表时，这一项自己的字只到子列表上面
       var bottom = r.y + r.h - num(cs.borderBottomWidth) - num(cs.paddingBottom);
       if (nested.length) bottom = rect(nested[0]).y - num(getComputedStyle(nested[0]).marginTop);
       var p = paragraph(null, cs, runs);
@@ -318,7 +302,6 @@
     return { region: { x: left, y: top, w: right - left, h: bottom - top }, paras: paras, nowrap: /^(nowrap|pre)$/.test(cs.whiteSpace), images: extra };
   }
 
-  // ---------- 一个元素自己的框：底色、边框、圆角、阴影、背景图 ----------
   function radius(cs, r) {
     function one(v, size) { return /%$/.test(v) ? num(v) / 100 * size : num(v); }
     var rs = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map(function (v) {
@@ -346,8 +329,6 @@
       return st === 'none' || st === 'hidden' || !w || !c ? null : { w: w, color: c, dash: st === 'dashed' ? 'dashed' : st === 'dotted' ? 'dotted' : null };
     });
   }
-  // 边框宽：浏览器把 1 像素以上的边框往下取成整像素（1.5px 画成、量出来都是 1px）。
-  // 把元素临时放大 64 倍再读，读到的是样式里写的宽（精确到 1/64 像素），读完还原
   function borderWidths(el, cs) {
     var ws = SIDES.map(function (s) { return num(cs['border' + s + 'Width']); });
     if (!ws.some(Boolean)) return ws;
@@ -359,22 +340,18 @@
     return ws;
   }
 
-  // ---------- 三角、菱形、五边形箭头、折角箭头：认出来画成 PPT 的预设形状 ----------
-  // 预设形状在它自己的框里的顶点（0 到 1）。d 是尖的深度占框宽的比例
   var PRESETS = [
     { name: 'triangle', pts: function () { return [[0.5, 0], [1, 1], [0, 1]]; } },
     { name: 'diamond', pts: function () { return [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]; } },
     { name: 'home_plate', depth: true, pts: function (d) { return [[0, 0], [1 - d, 0], [1, 0.5], [1 - d, 1], [0, 1]]; } },
     { name: 'chevron', depth: true, pts: function (d) { return [[0, 0], [1 - d, 0], [1, 0.5], [1 - d, 1], [0, 1], [d, 0.5]]; } }
   ];
-  // 页面上的一个多边形（点是页面坐标）→ { preset, rot, flip, depth, box, points }。
-  // PPT 的形状先在自己的框里水平翻转，再绕中心顺时针转 rot 度；box 是转之前的框，points 是预设顶点落在页面上的位置
   function matchPreset(pts) {
     var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
     var B = { x: Math.min.apply(null, xs), y: Math.min.apply(null, ys) };
     B.w = Math.max.apply(null, xs) - B.x; B.h = Math.max.apply(null, ys) - B.y;
     if (B.w < 1 || B.h < 1) return null;
-    var tol = 1.5;  // 像素
+    var tol = 1.5;
     function toPage(u, v, rot, flip) {
       if (flip) u = 1 - u;
       var s = rot === 0 ? [u, v] : rot === 90 ? [1 - v, u] : rot === 180 ? [1 - u, 1 - v] : [v, 1 - u];
@@ -386,7 +363,6 @@
       if (flip) l[0] = 1 - l[0];
       return l;
     }
-    // 顶点按顺序一个对一个（可以从任何一个起，顺着或倒着走）
     function same(a, b) {
       if (a.length !== b.length) return false;
       var n = a.length;
@@ -406,7 +382,6 @@
       for (var rot = 0; rot < 360; rot += 90) for (var f = 0; f < 2; f++) {
         var d = 0;
         if (pre.depth) {
-          // 尖的深度：上边那条线的右端离框右边多远
           var W = rot % 180 ? B.h : B.w;
           var top = pts.map(function (p) { return toLocal(p, rot, f); }).filter(function (l) { return Math.abs(l[1]) * (rot % 180 ? B.w : B.h) <= tol; });
           if (!top.length) continue;
@@ -423,7 +398,6 @@
     }
     return null;
   }
-  // clip-path: polygon(…) 切出来的纯色块（没字、没边框、没阴影）→ 预设形状。认不出就返回 null，照旧截成图
   function clipShape(el, cs, op, r) {
     var m = /^polygon\((.*)\)$/.exec(cs.clipPath);
     if (!m || el.firstElementChild || /\S/.test(el.textContent) || hasPseudo(el) || cs.backgroundImage !== 'none' ||
@@ -445,7 +419,6 @@
     var g = ok && matchPreset(pts);
     return g ? { type: 'rect', box: g.box, geom: g, fill: fill, name: label(el) } : null;
   }
-  // 只画了一个多边形的 svg（填色、描边都行）→ 预设形状。PPT 的边线和 svg 的描边一样骑在边上，不用往里收
   function svgShape(el, op) {
     var drawn = el.querySelectorAll('polygon,polyline,path,rect,circle,ellipse,line,text,image,use,foreignObject');
     if (drawn.length !== 1 || drawn[0].tagName !== 'polygon') return null;
@@ -479,7 +452,6 @@
     return { src: url, size: cs.backgroundSize, pos: cs.backgroundPosition, clip: cs.backgroundClip };
   }
 
-  // 图片：按 object-fit 算出整张图摆在哪，露出来的窗口就是元素的框
   function imagePlacement(win, nw, nh, fit, pos) {
     if (!nw || !nh || fit === 'fill' || fit === '100% 100%') return win;
     var s;
@@ -497,7 +469,6 @@
     el.setAttribute('data-pptx-raster', id);
     var r = rect(el);
     if (mode !== 'bg') {
-      // 把露出框外的子元素也算进来
       [].forEach.call(el.querySelectorAll('*'), function (c) {
         var b = rect(c);
         if (b.w && b.h) {
@@ -514,13 +485,11 @@
     return r.w > 0 && r.h > 0 ? item : null;
   }
 
-  // ---------- 走一遍 ----------
   function paintLayer(el) {
     var cs = getComputedStyle(el), z = cs.zIndex === 'auto' ? 0 : parseInt(cs.zIndex, 10);
     if (cs.position === 'static') return z < 0 ? z : 0;
     return z < 0 ? z : z === 0 ? 1 : 1 + z;
   }
-  // 把子节点分成两种：一串行内的字（一个文本框），和单独的元素。弹性盒和网格里每个子元素、每段散字各自成块
   function parts(el, isFlex) {
     var out = [], cur = null;
     function flush() { if (cur) { out.push({ text: cur, layer: 0 }); cur = null; } }
@@ -538,7 +507,6 @@
     });
     flush();
     out = out.filter(function (p) { return p.el || hasText(p.text); });
-    // 绘制顺序：先画 z-index 小的，同一层按页面里的先后
     out.forEach(function (p, i) { p.i = i; });
     out.sort(function (a, b) { return a.layer - b.layer || a.i - b.i; });
     return out;
@@ -579,26 +547,20 @@
     var isList = (tag === 'ul' || tag === 'ol') && listLike(el);
     var ps = isList ? [] : parts(el, /flex|grid/.test(cs.display));
     var onlyText = !isList && ps.length === 1 && !!ps[0].text;
-    // 只有一个子块，子块里只有字（一段字或一个列表）：也能放进这个元素的形状
     var block = !isList && !hidden && ps.length === 1 && ps[0].el ? textBlock(ps[0].el, op) : null;
     var shape = hidden || r.w <= 0 || r.h <= 0 ? null : ownBox(el, cs, op, r, target, onlyText || !!block);
     if (isList) {
       var lb = hidden ? null : listBlock(el, cs, op);
       if (lb) { target.push(textItem(lb)); lb.images.forEach(function (img) { walk(img, op, target); }); }
     } else if ((onlyText || block) && shape && !hidden) {
-      // 只含文字的色块：字放进这个形状
       var t = onlyText ? measureText(el, ps[0].text, op, extra = []) : block();
       if (t && onlyText) t.images = extra;
       if (t) shape.text = textInShape(t, contentBox(cs, r), shape.box);
       (t && t.images || []).forEach(function (img) { walk(img, op, target); });
-    } else if (!shape && !hidden && plated(el, cs, op, r, ps, target)) {
-      // 底形状加一段字，已经放好
-    } else emitParts(el, op, ps, target, hidden);
+    } else if (!shape && !hidden && plated(el, cs, op, r, ps, target)) {} else emitParts(el, op, ps, target, hidden);
     if (group && group.items.length) out.push(ppt === 'arrow' ? arrowOf(group, el) : group);
   }
 
-  // 一个子块是不是「只有字」：自己不画东西（没底色、边框、阴影、背景图、伪元素），不是图、表、图表，没标 data-ppt，
-  // 里面只有一段行内的字，或者是一个列表。是的话返回量它的函数，量出来是 { region, paras, nowrap, images }
   function textBlock(c, op) {
     var tag = c.tagName.toLowerCase(), ccs = getComputedStyle(c);
     if (REPLACED[tag] || tag === 'table' || c.hasAttribute('data-chart') || c.getAttribute('data-ppt') || ccs.visibility !== 'visible' ||
@@ -614,15 +576,12 @@
       return t;
     };
   }
-  // 元素里放字的地方（去掉边框和内边距），页面坐标
   function contentBox(cs, r) {
     return {
       x: r.x + num(cs.borderLeftWidth) + num(cs.paddingLeft), y: r.y + num(cs.borderTopWidth) + num(cs.paddingTop),
       r: r.x + r.w - num(cs.borderRightWidth) - num(cs.paddingRight), b: r.y + r.h - num(cs.borderBottomWidth) - num(cs.paddingBottom)
     };
   }
-  // 「底」加一段字：元素自己不画东西，第一个子元素是没有字的底（.plate 这类框，或 svg 画的折角箭头），盖满这个元素、画在字下面；
-  // 第二个子元素只有字。PPT 里字放进底的形状，跟在 PowerPoint 里往形状里打字一样。认不出时返回 false，照常一个一个画
   function plated(el, cs, op, r, ps, out) {
     if (ps.length !== 2 || !ps[0].el || !ps[1].el) return false;
     var base = ps[0].el, tb = textBlock(ps[1].el, op);
@@ -638,13 +597,11 @@
       (t && t.images || []).forEach(function (img) { walk(img, op, out); });
       return true;
     }
-    // 不是：底照它量出来的放，字照常
     tmp.forEach(function (x) { out.push(x); });
     walk(ps[1].el, op, out);
     return true;
   }
 
-  // data-ppt="arrow"：一条线，一头或两头各有一个三角（箭头头）。PPT 里是一条带箭头的线，箭头头是线的端点样式，不是单独的形状
   function arrowOf(group, el) {
     var items = group.items, line = items.filter(function (x) { return x.type === 'line'; });
     var heads = items.filter(function (x) { return x.type === 'rect' && x.geom && x.geom.preset === 'triangle' && !x.text; });
@@ -659,7 +616,6 @@
       var p = [[l.x1, l.y1], [l.x2, l.y2]];
       var d = p.map(function (q) { return Math.hypot(q[0] - tip[0], q[1] - tip[1]); });
       var k = d[0] <= d[1] ? 0 : 1, other = p[1 - k];
-      // 尖落在线的一头、朝外
       if (d[k] > 2 + l.w || Math.hypot(base[0] - other[0], base[1] - other[1]) >= Math.hypot(tip[0] - other[0], tip[1] - other[1]) || ends[k]) return false;
       ends[k] = 'triangle';
       var len = Math.hypot(tip[0] - base[0], tip[1] - base[1]), wid = Math.hypot(b1[0] - b2[0], b1[1] - b2[1]);
@@ -680,7 +636,6 @@
       if (hidden) return;
       var extra = [];
       var t = measureText(el, p.text, op, extra);
-      // 这个元素只有这一段字：段后距跟它的下边距走（只在文本框里写，带字的形状不写，免得字在形状里上下挪）
       if (t && ps.length === 1) t.paras[0].after = num(getComputedStyle(el).marginBottom);
       if (t) out.push(textItem(t));
       extra.forEach(function (img) { walk(img, op, out); });
@@ -690,8 +645,6 @@
   function textItem(t) {
     return { type: 'text', box: t.region, paras: t.paras, wrap: !t.nowrap && t.paras.some(function (p) { return p.wraps > 0; }) };
   }
-  // 带字的形状：字在形状里怎么摆
-  // c 是放字的地方，r 是 PPT 里这个形状的框（带边框的已经往里收了半个边框宽）。内边距从形状的框量起
   function textInShape(t, c, r) {
     var g = t.region, ins = { l: c.x - r.x, r: r.x + r.w - c.r, t: c.y - r.y, b: r.y + r.h - c.b };
     var dl = g.x - c.x, dr = c.r - (g.x + g.w), dt = g.y - c.y, db = c.b - (g.y + g.h);
@@ -704,8 +657,6 @@
     var single = t.paras.length === 1 && !t.paras[0].wraps && !t.paras[0].runs.some(function (x) { return x.br; });
     var anchor = 'top';
     if (single) {
-      // 只有一行：字落在哪只看这一行的中线，和行高无关。PPT 里上下居中、单倍行距，字落在同一个地方。
-      // 这一行本来就在内边距里上下居中时，内边距照网页写；不居中时，用内边距把居中的范围收到这一行上
       anchor = 'center';
       if (Math.abs(dt - db) > 1) { ins.t = g.y - r.y; ins.b = r.y + r.h - (g.y + g.h); }
       t.paras[0].single = true;
@@ -717,7 +668,6 @@
     return { paras: t.paras, inset: ins, anchor: anchor, wrap: !t.nowrap && t.paras.some(function (p) { return p.wraps > 0; }) };
   }
 
-  // 元素自己的框画成什么。返回能装字的那个形状（没有就是 null）
   function ownBox(el, cs, op, r, out, onlyText) {
     var fill = color(cs.backgroundColor, op);
     var bs = borders(el, cs, op), uniform = !!bs[0] && bs.every(function (b) { return sameBorder(b, bs[0]); });
@@ -728,20 +678,17 @@
       if (it) out.push(it);
       return null;
     }
-    // 细于 3 像素、没有字没有边框的色块是一条线
     if (fill && !bs.some(Boolean) && !rad.some(Boolean) && !bg && !el.firstElementChild && !/\S/.test(el.textContent) &&
         Math.min(r.w, r.h) <= 3 && Math.max(r.w, r.h) >= 4 * Math.min(r.w, r.h)) {
       var hz = r.w >= r.h;
       out.push({ type: 'line', x1: r.x + (hz ? 0 : r.w / 2), y1: r.y + (hz ? r.h / 2 : 0), x2: r.x + (hz ? r.w : r.w / 2), y2: r.y + (hz ? r.h / 2 : r.h), w: hz ? r.h : r.w, color: fill });
       return null;
     }
-    // 网页的边框画在框里面，PPT 的边线一半在里一半在外，所以形状往里收半个边框宽
     var inset = uniform ? bs[0].w / 2 : 0;
     var b = { x: r.x + inset, y: r.y + inset, w: r.w - 2 * inset, h: r.h - 2 * inset };
     var base = { type: 'rect', box: b, radius: rad.some(Boolean) ? rad : null, name: label(el) };
     var shape = null;
     if (bg) {
-      // 背景图：底色在下，图在中间，边框和字在上
       if (fill || sh) out.push(Object.assign({}, base, { fill: fill, shadow: sh }));
       var nat = natural[bg.src] || [0, 0];
       var size = bg.size === '100% 100%' ? 'fill' : bg.size;
@@ -751,7 +698,6 @@
       shape = Object.assign({}, base, { fill: fill, stroke: uniform ? bs[0] : null, shadow: sh });
       out.push(shape);
     }
-    // 四边不一样的边框：每条边画一条线
     if (!uniform) bs.forEach(function (s, i) {
       if (!s) return;
       var l = { type: 'line', w: s.w, color: s.color, dash: s.dash };
@@ -795,7 +741,6 @@
     });
   }
 
-  // ---------- 表格 ----------
   function tableItem(el, cs, op, r) {
     var rows = [], colW = [], rowH = [];
     [].forEach.call(el.rows, function (tr, i) {
@@ -824,7 +769,6 @@
     return { type: 'table', box: r, rows: rows, colW: colW, rowH: rowH };
   }
 
-  // ---------- 图表 ----------
   function chartItem(el, cs, r) {
     var spec = JSON.parse(el.getAttribute('data-chart'));
     var v = function (n) { return cs.getPropertyValue(n).trim(); };
@@ -838,11 +782,9 @@
       font: family(ccs.fontFamily), color: (color(ccs.color) || { hex: '1A1A1A' }).hex,
       labelSize: num(v('--chart-label-size')) || num(ccs.fontSize), valueSize: num(v('--chart-value-size')) || num(ccs.fontSize)
     };
-    // 横条和堆叠 PPT 这边还画不出原生的，先截成图片
     if (spec.type === 'bar' || spec.stacked) {
       return rasterItem(el, spec.type === 'bar' ? '横条图还转不成原生图表' : '堆叠图还转不成原生图表', 'all');
     }
-    // 竖柱：柱子之间的空按网页量，折成 PPT 的「间隙宽度」（占一根柱宽的百分之几）
     var cat = ch.querySelector('.ch-cat'), cols = ch.querySelector('.ch-cols'), bar = ch.querySelector('.ch-bar');
     if (spec.type === 'column' && cat && cols && bar && bar.getBoundingClientRect().width > 0) {
       var bw = bar.getBoundingClientRect().width;
@@ -851,7 +793,6 @@
     return item;
   }
 
-  // 字被后面画的不透明矩形整个盖住：网页上就看不到，PPT 里也一样，提醒一句
   function covered(items) {
     var flat = [];
     (function f(xs) { xs.forEach(function (x) { if (x.type === 'group') f(x.items); else flat.push(x); }); })(items);
@@ -867,13 +808,11 @@
     });
   }
 
-  // ---------- 入口 ----------
   function slidesOf(lang) {
     return [].slice.call(document.getElementById('stage').querySelectorAll('.slide:not(.old):not(.master-view)[lang="' + lang + '"]'));
   }
   window.__deckMeasure = async function (o) {
     opt = o || {};
-    // 页面藏着的时候它用的字体不会加载，先把登记过的字体全加载上，不然量到的是后备字体
     var faces = [];
     document.fonts.forEach(function (f) { faces.push(f.load().catch(function () {})); });
     await Promise.all(faces);
@@ -910,7 +849,6 @@
     return { pages: pages, warnings: warnings, rasters: rasters.map(function (x) { return { id: x.id, page: +x.page, box: x.box, mode: x.mode }; }) };
   };
 
-  // 截图前：只露出要截的那个元素，别的都藏起来，底是透明的
   window.__deckIsolate = function (pageNo, id, mode) {
     slidesOf(opt.lang).forEach(function (s, i) { s.classList.toggle('on', i === pageNo - 1); });
     [].forEach.call(document.querySelectorAll('[data-pptx-iso]'), function (e) { e.removeAttribute('data-pptx-iso'); });

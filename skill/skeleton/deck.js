@@ -1,11 +1,9 @@
-/* deck-skeleton 放映脚本。稿子里不要改这个文件：要改去骨架仓库改，发新版后升级稿子的 skeleton/。 */
 (function () {
   'use strict';
   var D = window.DECK, LANGS = D.langs;
   function $(id) { return document.getElementById(id); }
   var stage = $('stage'), ov = $('ov'), kbp = $('kbp'), toastEl = $('toast');
 
-  // 每种语言一组页面，各组页数和顺序相同（拼装脚本保证），所以切语言就是换组不换页号
   var pages = {};
   function collect() {
     LANGS.forEach(function (l) {
@@ -38,8 +36,6 @@
   };
   function ui() { return /^zh/.test(lang) ? TEXT.zh : TEXT.en; }
   function label(l) { return /^zh/.test(l) ? '中' : l.toUpperCase(); }
-  // 工具条按钮上写的是字，不是符号，字跟着当前语言走；鼠标停上去显示名字和快捷键。
-  // 带 data-icon 的（‹ › ? 和语言切换）保留原来的显示，只补提示
   function labels() {
     var zh = /^zh/.test(lang);
     [].forEach.call(document.querySelectorAll('#bar [data-zh]'), function (b) {
@@ -50,9 +46,6 @@
     });
   }
 
-  // 画布 1920×1080，按窗口等比缩放居中。开着侧栏（如审稿栏）时，把它们占的地方让出来（右边或下边），页面不被盖住。
-  // 每个侧栏往 D.insets 里放一个函数，返回 [右边宽, 下边高]，几个同时开时每边取最大的。按 H 隐藏辅助按钮时不让位。
-  // 窗口大小量 html 的 clientWidth/clientHeight：手机上双指放大时它不变，页面不会跟着重排
   D.insets = [];
   function fit() {
     var de = document.documentElement, side = [0, 0];
@@ -76,7 +69,6 @@
     if (LANGS.length > 1) { var nl = document.createElement('span'); nl.className = 'nl'; nl.textContent = ' ' + label(lang); $('n').appendChild(nl); }
     document.documentElement.lang = lang;
     document.title = D.titles[lang];
-    // 地址记下页号，刷新不丢页。第一种语言只写 #页号，其他语言写 #页号/语言
     try { history.replaceState(null, '', '#' + (i + 1) + (lang === LANGS[0] ? '' : '/' + lang)); } catch (e) {}
     labels();
     document.dispatchEvent(new CustomEvent('deck:show', { detail: current() }));
@@ -93,7 +85,6 @@
     if (ov.classList.contains('open')) openOv();
   }
 
-  // 总览：当前语言的全部页，点哪页跳哪页
   function openOv() {
     ov.innerHTML = '';
     var hint = document.createElement('p');
@@ -116,7 +107,6 @@
     var cur = ov.querySelector('.cur');
     if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: 'center' });
   }
-  // 缩略图宽度按屏宽算：宽屏照旧 384，窄屏一行至少放两张
   function sizeOv() {
     var cs = getComputedStyle(ov), gap = parseFloat(cs.columnGap) || 18;
     var w = ov.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
@@ -127,7 +117,6 @@
   function closeOv() { ov.classList.remove('open'); ov.innerHTML = ''; }
   function toggleOv() { if (ov.classList.contains('open')) closeOv(); else openOv(); }
 
-  // iPhone 的浏览器不支持网页全屏（没有这个接口），点了给提示，不是没反应
   function toggleFullscreen() {
     var de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
     var exit = document.exitFullscreen || document.webkitExitFullscreen;
@@ -138,7 +127,6 @@
     } catch (e) { toast(ui().nofs, 5000); }
   }
 
-  // 提示条
   var toastTimer;
   function toast(msg, ms) {
     clearTimeout(toastTimer);
@@ -148,7 +136,6 @@
   }
   function hideToast() { clearTimeout(toastTimer); toastEl.classList.remove('open'); }
 
-  // 输入页号再回车，直接跳到那一页；三秒不按回车就作废
   var buf = '', bufTimer;
   function typeDigit(d) {
     buf += d;
@@ -158,14 +145,12 @@
   }
   function clearBuf() { buf = ''; clearTimeout(bufTimer); hideToast(); }
 
-  // 按 H 隐藏所有辅助按钮（投屏用），提示两秒
   function toggleBare() {
     var bare = document.body.classList.toggle('bare');
     fit();
     toast(bare ? ui().bare : ui().unbare, 2000);
   }
 
-  // 快捷键说明，跟着当前语言显示
   function toggleKb() {
     if (kbp.classList.contains('open')) { kbp.classList.remove('open'); return; }
     kbp.innerHTML = '';
@@ -187,7 +172,6 @@
   addEventListener('resize', fit);
   addEventListener('hashchange', fromHash);
   addEventListener('keydown', function (e) {
-    // 带 Cmd、Ctrl、Alt 的组合键留给浏览器；在输入框里打字时不翻页
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
     var k = e.key;
@@ -213,8 +197,6 @@
     /*<dev>*/else if (k === 'g' || k === 'G') document.body.classList.toggle('guides');/*</dev>*/
   });
 
-  // 触屏：左右滑动翻页；点页面左边三分之一回上一页，右边三分之一到下一页，点中间不翻。
-  // 这些时候不翻：在工具条、审稿栏、总览上操作，双指放大着，选着字，审稿栏在点选元素，点的是链接或输入框
   var tx = null, ty = 0, tt = 0;
   function selecting() { var s = getSelection(); return !!(s && String(s).trim()); }
   addEventListener('touchstart', function (e) {
@@ -267,7 +249,6 @@
     if (ov.classList.contains('open')) openOv();
   };
   D.fromHash = fromHash;
-  // 给审稿栏用的接口
   D.current = current;
   D.show = show;
   D.toast = toast;
@@ -276,7 +257,6 @@
 
   fit();
   fromHash();
-  // 触屏第一次打开，提示怎么翻页（手机上没有翻页按钮）
   try {
     if (matchMedia('(hover:none)').matches && !sessionStorage.getItem('deck-touch-hint')) {
       sessionStorage.setItem('deck-touch-hint', '1');

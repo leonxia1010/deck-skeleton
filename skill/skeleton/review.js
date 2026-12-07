@@ -1,13 +1,6 @@
-/* deck-skeleton 批注。只在工作版里有，交付版（--final）不带。稿子里不要改这个文件。
-   批注按页面名字存，不按页号存：调顺序、插页、删页都不会错位。
-   用本地服务（bun skeleton/cli.js serve）打开时，批注存进稿子的 review/ 目录，稿子重拼后页面自动刷新；
-   直接双击 index.html 打开时，批注存在这台电脑的浏览器里，用「复制全部」带走。
-   一条批注是一串对话：挂在一个元素、一块区域、一整页或整份稿子上。页面只写 review/comments.json；
-   AI 和同事的回复写在 review/replies.json，页面只读它，两边不会互相盖掉。 */
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage'), bar = document.getElementById('bar');
-  // 直接双击打开的本地网页共用同一个浏览器存储，键里带上文件路径，两份稿子不会撞
   var KEY = 'deck-review:' + location.pathname;
   var state = { v: 2, deck: '', pages: {}, all: [], choices: {} }, doneIds = [], replies = {}, dirty = false;
   var served = false, isOpen = false, mode = false, hover = null, showingOld = false, mtime = null;
@@ -38,20 +31,17 @@
     each(function (th, n) { if (th.id === id) hit = { th: th, page: n }; });
     return hit;
   }
-  // 一串对话里的话：页面上写的，加上 review/replies.json 里别人回的，按时间排
   function msgs(th) {
     var own = th.msgs.map(function (m) { return { by: m.by, ts: m.ts, text: m.text, mine: true }; });
     var theirs = (replies[th.id] || []).map(function (r) { return { by: r.by || 'AI', ts: r.ts || '', text: String(r.text || ''), mine: false }; });
     return own.concat(theirs).sort(function (a, b) { return (a.ts || '9') < (b.ts || '9') ? -1 : (a.ts || '9') > (b.ts || '9') ? 1 : 0; });
   }
-  // 解决了没有：页面上点过「解决」的；旧稿子里 review/done.json 标过处理完、后来没再重新打开的
   function closed(th) { return th.resolved === true || (th.resolved == null && doneIds.indexOf(th.id) >= 0); }
   function waiting(th) { var all = msgs(th); return !closed(th) && all.length && all[all.length - 1].mine; }
   function count(name) { return marksOf(name).filter(function (th) { return !closed(th); }).length; }
   D.commentCount = count;
   function changed() { document.dispatchEvent(new CustomEvent('deck:comments')); }
 
-  /* ---------- 存和取 ---------- */
   var saveTimer, base = blank(), rev = '', syncing = Promise.resolve(), drawLater = false;
   function blank() { return { v: 2, deck: '', pages: {}, all: [], choices: {} }; }
   function copy(x) { return JSON.parse(JSON.stringify(x)); }
@@ -132,7 +122,6 @@
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
     return Promise.resolve();
   }
-  // 旧稿子的意见文件：每条旧标记变成一串对话的第一句，「要改」「删」和这一页的意见变成挂在整页上的一条，整体意见变成对整份稿子的一条
   var OLD_TAG = { fix: '要改', keep: '保留', ask: '有疑问', risk: '有风险' };
   function adopt(s) {
     s = s || {};
@@ -163,7 +152,6 @@
       });
   }
 
-  /* ---------- 批注整理成一段文字（给 AI 和人读，固定用中文）。只列还等着回的 ---------- */
   function two(n) { return (n < 10 ? '0' : '') + n; }
   function stamp(ts) { var d = new Date(ts); return isNaN(d) ? '' : two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()); }
   function partial(th) { return th.kind === 'el' && !!th.quote && !!th.at && squash(th.quote.replace(/…$/, '')) !== squash(th.at.text) && th.quote !== snippet2(th.at.text); }
@@ -212,7 +200,6 @@
     else fallback();
   }
 
-  /* ---------- 元素定位：从这一页往下的路径 ---------- */
   function pathOf(node, root) {
     var parts = [];
     while (node && node !== root) {
@@ -259,7 +246,6 @@
     return '<' + node.tagName.toLowerCase() + (node.className && typeof node.className === 'string' ? '.' + node.className.trim().split(/\s+/).join('.') : '') + '>';
   }
 
-  /* ---------- 挂在哪 ---------- */
   var KIND = { h1: ['标题', 'Title'], h2: ['标题', 'Title'], h3: ['小标题', 'Heading'], li: ['列表里的一条', 'List item'], td: ['表格里的一格', 'Table cell'], th: ['表头的一格', 'Header cell'],
     p: ['一段字', 'Paragraph'], img: ['图片', 'Image'], table: ['表格', 'Table'], svg: ['图', 'Graphic'] };
   function whereOf(th, name) {
@@ -278,7 +264,6 @@
     if (d < 43200) return Math.floor(d / 1440) + t(' 天前', ' d ago');
     return ts.slice(0, 10);
   }
-  // 一条批注要挂的地方：有编号的元素记「哪种标签、原文、前后文」，没编号的记路径，点在空白处就是整页
   function anchorOf(node, c) {
     var numbered = node && node !== c.el && D.at && node.closest('[data-e]');
     if (numbered && c.el.contains(numbered)) return { kind: 'el', at: D.at(numbered), node: numbered, chart: numbered.hasAttribute('data-chart') || !!(node.closest('[data-chart]') && c.el.contains(node.closest('[data-chart]'))) };
@@ -286,7 +271,6 @@
     return { kind: 'el', selector: pathOf(node, c.el), node: node };
   }
 
-  /* ---------- 右栏、图钉、对话卡片 ---------- */
   var panel = el('div'), pins = el('div'), card = el('div'), areaBox = el('div'), badge = el('div');
   panel.id = 'rv';
   pins.id = 'rv-pins';
@@ -620,27 +604,23 @@
     isOpen = !isOpen;
     panel.classList.toggle('open', isOpen);
     document.body.classList.toggle('rv-open', isOpen);
-    D.fit();  // 页面缩到右栏旁边，不被盖住
+    D.fit();
     try { sessionStorage.setItem('rv-open', isOpen ? '1' : ''); } catch (e) {}
     if (isOpen) { render(); document.dispatchEvent(new CustomEvent('deck:panel', { detail: 'rv' })); }
     else { if (mode) setMode(false); redraw(); }
   }
 
-  // 右栏占了哪边、占多少，放映脚本按这个让位：[右边宽, 下边高]。
-  // 宽屏在右边；手机竖屏在下半屏，连工具条一起让开（工具条在右栏上沿）
   D.insets.push(function () {
     if (!isOpen) return [0, 0];
     var r = panel.getBoundingClientRect();
-    if (!r.width) return [0, 0];  // 右栏被藏起来了（讲者视图里）
+    if (!r.width) return [0, 0];
     if (r.left > 1) return [r.width, 0];
     var b = bar.getBoundingClientRect(), H = document.documentElement.clientHeight;
     return [0, H - Math.min(r.top, b.height ? b.top - 8 : r.top)];
   });
-  // 手机上右栏和备注框占同一块地方，开一个就关另一个
   document.addEventListener('deck:panel', function (e) {
     if (e.detail !== 'rv' && isOpen && matchMedia('(max-width:640px),(max-height:500px)').matches) toggle();
   });
-  // 页面挪了地方或变了大小（开关讲稿栏、右栏、换视图），图钉和卡片跟过去
   setInterval(function () {
     var r = D.current().el.getBoundingClientRect(), key = [r.left, r.top, r.width, pinsOn()].join();
     if (key === lastBox) return;
@@ -649,7 +629,6 @@
     placeCard();
   }, 200);
 
-  /* ---------- 批注模式：点一处，或拖一个框 ---------- */
   function setMode(on) {
     mode = on;
     drag = null;
@@ -717,7 +696,6 @@
     if (!ta || !ta.value.trim()) closeCard();
   });
 
-  /* ---------- 新旧版对比 ---------- */
   function oldOf(c) {
     var olds = stage.querySelectorAll('.slide.old[lang="' + c.lang + '"]');
     for (var k = 0; k < olds.length; k++) if (olds[k].getAttribute('data-page') === c.name) return olds[k];
@@ -737,13 +715,11 @@
 
   D.compareOld = compare;
 
-  /* ---------- 按键：C 新建批注，Tab 对比旧版。比放映脚本先拿到按键 ---------- */
   addEventListener('keydown', function (e) {
     var field = e.target.closest && e.target.closest('input,textarea,select,[contenteditable]');
     function stop() { e.preventDefault(); e.stopImmediatePropagation(); }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && (e.key === 'm' || e.key === 'M')) { stop(); newComment(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    // 焦点在右栏或卡片的按钮上时，回车和空格是按这个按钮，不翻页
     if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('#rv button,#rv-card button')) { e.stopImmediatePropagation(); return; }
     if (e.key === 'Escape') {
       if (e.isComposing || e.keyCode === 229) return;
@@ -789,7 +765,7 @@
     if (was) toggle(); else drawPins();
     changed();
     if (!served) return;
-    flush(true);  // 别人在 review/replies.json 里回了话，review.md 跟着更新
+    flush(true);
     setInterval(function () {
       fetch('api/mtime').then(function (r) { return r.json(); }).then(function (j) {
         if (mtime === null) { mtime = j.mtime; fonts = j.fonts; return; }

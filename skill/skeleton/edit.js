@@ -171,7 +171,7 @@
   }
   function onKey(e) {
     e.stopPropagation();
-    if (e.isComposing || e.keyCode === 229) return;  // 输入法正在选字
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { e.preventDefault(); commit(); return; }
     if (e.key === 'Tab') { e.preventDefault(); return; }
     if ((e.metaKey || e.ctrlKey) && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); document.execCommand('bold'); return; }
