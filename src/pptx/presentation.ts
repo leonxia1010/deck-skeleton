@@ -1,9 +1,10 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { elements, find, findAll, getOrAdd, insertBefore, is, iter, make, remove, sub, type Tag, walk, xmlCompatible } from "./oxml.ts";
+import { elements, EMU_PER_PT, find, findAll, getOrAdd, insertBefore, is, iter, make, remove, sub, type Tag, walk, xmlCompatible } from "./oxml.ts";
 import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./package.ts";
-import { ValueError } from "./python.ts";
+import { formatG, ValueError } from "./python.ts";
+import { ForgeError } from "./schema.ts";
 
 export type Layout = Readonly<{ part: PartName; name: string }>;
 export type Slide = Readonly<{ part: PartName; root: Element }>;
@@ -110,9 +111,10 @@ export class Presentation {
 
   setSlideSize(width: number, height: number): void {
     const size = getOrAdd(this.root, "p:sldSz", ["p:notesSz"]);
-    for (const [name, value] of [["cx", width], ["cy", height]] as const) {
+    for (const [name, side, value] of [["cx", "width", width], ["cy", "height", height]] as const) {
       if (value < SLIDE_SIZE_RANGE[0] || value > SLIDE_SIZE_RANGE[1]) {
-        throw new ValueError(`value must be in range(914400, 51206400) (1-56 inches), got ${value}`);
+        const [low, high] = SLIDE_SIZE_RANGE.map(emu => formatG(emu / EMU_PER_PT));
+        throw new ForgeError(`slide ${side} ${formatG(value / EMU_PER_PT)}pt is outside the ${low}-${high}pt PowerPoint allows`);
       }
       size.setAttribute(name, String(value));
     }
@@ -390,7 +392,7 @@ export function setShapeName(shape: Element, name: string): void {
 }
 
 export function setCoreProperty(root: Element, tag: Tag, value: string): Element {
-  if ([...value].length > 255) throw new ValueError(`exceeded 255 char limit for property, got:\n\n'${value}'`);
+  if ([...value].length > 255) throw new ForgeError(`the document ${tag.split(":")[1]} is ${[...value].length} characters long; PowerPoint allows 255`);
   const element = getOrAdd(root, tag);
   setText(element, value);
   return element;
