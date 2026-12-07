@@ -68,7 +68,8 @@ function putHtml(side: Side, group: string, name: string, text: string): void {
 }
 
 function putDone(side: Side, name: string, done: Done): void {
-  put(side, "命令输出", name, { kind: "text", data: normalize(side, `退出码 ${done.code}\n${done.out}${done.code ? "\n" + done.err : ""}`) });
+  const text = `退出码 ${done.code}\n${done.out}${done.code ? "\n" + done.err : ""}`;
+  put(side, "命令输出", name, { kind: "text", data: normalize(side, text).replace(/\d+ KB/g, "<大小> KB") });
 }
 
 function putFile(side: Side, base: string, rel: string, group: string): void {
