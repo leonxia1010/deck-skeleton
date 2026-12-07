@@ -181,10 +181,21 @@ function opsIn(ops: Json): PageOps {
   return { base: base as string[], was: was.map(wantIn), want: want.map(wantIn) };
 }
 
+class Line {
+  private tail: Promise<unknown> = Promise.resolve();
+
+  run<T>(job: () => Promise<T> | T): Promise<T> {
+    const run = this.tail.then(job);
+    this.tail = run.catch(() => {});
+    return run;
+  }
+}
+
 export class Service {
   private readonly state: State = { seen: new Map(), builds: new Map(), pending: [], fonts: "", error: "", n: 0 };
   private readonly start = Date.now().toString(16);
-  private tail: Promise<unknown> = Promise.resolve();
+  private readonly writes = new Line();
+  private readonly builds = new Line();
   private readonly review: string;
   private readonly index: string;
 
@@ -200,12 +211,6 @@ export class Service {
     archive.stopComparing(root);
   }
 
-  private queued<T>(job: () => Promise<T> | T): Promise<T> {
-    const run = this.tail.then(job);
-    this.tail = run.catch(() => {});
-    return run;
-  }
-
   private indexMtime(): string {
     return String(statSync(this.index, { bigint: true }).mtimeNs);
   }
@@ -215,7 +220,11 @@ export class Service {
     return existsSync(f) ? sha1(readFileSync(f)) : "";
   }
 
-  private async rebuild(tokens: Token[] | null, keptAt = archive.KEPT_AT_PAGE_SAVE, say: (line: string) => void = quiet): Promise<string> {
+  private rebuild(tokens: Token[] | null, keptAt = archive.KEPT_AT_PAGE_SAVE, say: (line: string) => void = quiet): Promise<string> {
+    return this.builds.run(() => this.rebuildNow(tokens, keptAt, say));
+  }
+
+  private async rebuildNow(tokens: Token[] | null, keptAt = archive.KEPT_AT_PAGE_SAVE, say: (line: string) => void = quiet): Promise<string> {
     const now = sources(this.root);
     const ours = tokens !== null && sameStamps(now, this.state.seen);
     this.state.seen = now;
@@ -239,11 +248,11 @@ export class Service {
     for (const [p, v] of stamps(paths)) this.state.seen.set(p, v);
     const token = `${this.start}-${++this.state.n}`;
     this.state.pending.push(token);
-    void this.queued(async () => {
+    void this.builds.run(async () => {
       await new Promise(resolve => setImmediate(resolve));
       const tokens = this.state.pending;
       this.state.pending = [];
-      if (tokens.length) await this.rebuild(tokens).catch(e => { if (!(e instanceof BuildFailed)) console.error(e); });
+      if (tokens.length) await this.rebuildNow(tokens).catch(e => { if (!(e instanceof BuildFailed)) console.error(e); });
     });
     return token;
   }
@@ -264,7 +273,7 @@ export class Service {
       const edits = editsIn(need(data, "edits")), by = byIn(data), cfg = readConfig(this.root);
       const ops = truthy(data.pages) ? opsIn(data.pages!) : null;
       let refused = "", done: { files: string[] | null; made: ReadonlySet<string>; changed: boolean } = { files: null, made: new Set(), changed: false };
-      if (ops) {
+      if (ops) await this.builds.run(() => {
         archive.keepIfAvailable(this.root, archive.KEPT_BEFORE_PAGE_OPS);
         try {
           done = edit.savePages(this.root, cfg, ops, by);
@@ -273,7 +282,7 @@ export class Service {
           refused = e.message;
         }
         if (done.changed) this.state.seen = sources(this.root);
-      }
+      });
       const before = new Map<string, [string, string]>();
       for (const e of edits) {
         try {
@@ -300,11 +309,11 @@ export class Service {
         return { undone: BigInt(undone.length), left: left.map(c => c.id!), mtime: undone.length ? await this.rebuild(null) : null };
       }
       const id = need(data, "id");
-      if (edit.isPageRecord(this.root, id)) {
+      if (edit.isPageRecord(this.root, id)) return this.builds.run(async () => {
         archive.keepIfAvailable(this.root, archive.KEPT_BEFORE_PAGE_OPS);
         edit.undo(this.root, cfg, id, false);
-        return { reload: true, mtime: await this.rebuild(null) };
-      }
+        return { reload: true, mtime: await this.rebuildNow(null) };
+      });
       const [page, left] = edit.undo(this.root, cfg, id, truthy(data.step));
       return this.onePage(cfg, page, true, left);
     },
@@ -329,9 +338,11 @@ export class Service {
       const page = deleted ? need(data, "page") : data.page ?? null;
       if ((deleted || page !== null) && typeof page !== "string") throw new BadRequest("页名要是文字");
       const sha = shaIn(need(data, "id"));
-      const changed = deleted ? bringBack(this.root, sha, page as string) : archive.restore(this.root, sha, page as string | null);
-      archive.stopComparing(this.root);
-      return { changed, mtime: await this.rebuild(null, archive.KEPT_AFTER_RESTORE) };
+      return this.builds.run(async () => {
+        const changed = deleted ? bringBack(this.root, sha, page as string) : archive.restore(this.root, sha, page as string | null);
+        archive.stopComparing(this.root);
+        return { changed, mtime: await this.rebuildNow(null, archive.KEPT_AFTER_RESTORE) };
+      });
     },
   };
 
@@ -358,18 +369,18 @@ export class Service {
       return json(200, { mtime: m, tokens: this.state.builds.get(m)!, error: this.state.error, fonts: sha1(this.state.fonts), review: this.reviewRev() });
     },
     "/api/fonts": () => reply(200, this.state.fonts, "text/css; charset=utf-8"),
-    "/api/archives": async () => json(200, await this.queued(() => this.archives())),
+    "/api/archives": async () => json(200, await this.writes.run(() => this.archives())),
     "/api/archive/view": async (url, local) => {
       if (!local) return reply(403, "只在这台电脑上能看", "text/plain; charset=utf-8");
       try {
-        const file = await this.queued(() => archive.rendered(this.root, url.searchParams.get("id") ?? ""));
+        const file = await this.writes.run(() => archive.rendered(this.root, url.searchParams.get("id") ?? ""));
         return reply(200, readFileSync(file), "text/html; charset=utf-8");
       } catch (e) {
         if (!(e instanceof ArchiveError)) throw e;
         return reply(409, e.message, "text/plain; charset=utf-8");
       }
     },
-    "/api/changes": async (_, local) => json(200, { ...(await this.queued(() => edit.listing(this.root, readConfig(this.root)))), local }),
+    "/api/changes": async (_, local) => json(200, { ...(await this.writes.run(() => edit.listing(this.root, readConfig(this.root)))), local }),
     "/api/page": url => {
       const cfg = readConfig(this.root);
       let page;
@@ -381,12 +392,12 @@ export class Service {
       }
       return page ? json(200, page) : json(404, { error: "稿子里没有这一页" });
     },
-    "/api/pages": async () => json(200, await this.queued(() => ({
+    "/api/pages": async () => json(200, await this.writes.run(() => ({
       taken: [...namesTaken(this.root, edit.records(this.root))].sort(byCodePoint), noArchive: archive.whyUnavailable(this.root),
     }))),
     "/api/archive/pages": async url => {
       try {
-        return json(200, { pages: await this.queued(() => deletedIn(this.root, url.searchParams.get("id") ?? "", edit.records(this.root))) });
+        return json(200, { pages: await this.writes.run(() => deletedIn(this.root, url.searchParams.get("id") ?? "", edit.records(this.root))) });
       } catch (e) {
         if (!(e instanceof ArchiveError)) throw e;
         return json(409, { error: e.message });
@@ -401,7 +412,7 @@ export class Service {
     if (strip((req.headers.get("Content-Type") ?? "").split(";")[0]!) !== "application/json") return json(415, { error: "请求的格式不对" });
     try {
       const data = fields(await body(req));
-      return json(200, await this.queued(() => action(data)));
+      return json(200, await this.writes.run(() => action(data)));
     } catch (e) {
       return failed(e);
     }
@@ -418,7 +429,7 @@ export class Service {
     }
     if (path === "/api/grid") return this.putGrid(data.name, data.value);
     if (path === "/api/master") return this.putMaster(data.name, data.box);
-    return this.queued(() => this.putReview(data)).catch(failed);
+    return this.writes.run(() => this.putReview(data)).catch(failed);
   }
 
   private putReview(data: Obj): Response {
@@ -462,7 +473,7 @@ export class Service {
   }
 
   private putSetting(key: string, name: string, value: Json): Promise<Response> {
-    return this.queued(async () => {
+    return this.writes.run(async () => {
       const file = join(this.root, "deck.json");
       const cfg = parse(readFileSync(file, "utf8")) as Obj;
       const group: Obj = isObj(cfg[key]) && truthy(cfg[key]) ? cfg[key] : {};

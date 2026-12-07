@@ -1,7 +1,9 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { isMainThread } from "node:worker_threads";
 import { main as build } from "./deck/build.ts";
 import { DeckError, UsageError } from "./deck/error.ts";
+import { answerSubsets } from "./deck/fonts.ts";
 import { serve } from "./deck/serve.ts";
 
 const MIN_BUN = "1.4.5";
@@ -18,22 +20,25 @@ function deckRoot(): string {
   return realpathSync(basename(import.meta.dir) === "skeleton" ? dirname(import.meta.dir) : process.cwd());
 }
 
-if (!Bun.semver.satisfies(Bun.version, `>=${MIN_BUN}`)) {
-  console.error(`Bun 版本太旧：现在是 ${Bun.version}，要 ${MIN_BUN} 或更新。升级：brew upgrade bun`);
-  process.exit(1);
-}
-
-const [command, ...args] = process.argv.slice(2);
-try {
-  if (command === "--version") console.log(version());
-  else if (command === "build") await build(deckRoot(), args);
-  else if (command === "serve") await serve(deckRoot(), args);
-  else {
-    console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter] | serve [--port 端口] [--lan]");
-    process.exit(2);
+if (!isMainThread) answerSubsets();
+else {
+  if (!Bun.semver.satisfies(Bun.version, `>=${MIN_BUN}`)) {
+    console.error(`Bun 版本太旧：现在是 ${Bun.version}，要 ${MIN_BUN} 或更新。升级：brew upgrade bun`);
+    process.exit(1);
   }
-} catch (e) {
-  if (!(e instanceof DeckError)) throw e;
-  console.error(e.message);
-  process.exit(e instanceof UsageError ? 2 : 1);
+
+  const [command, ...args] = process.argv.slice(2);
+  try {
+    if (command === "--version") console.log(version());
+    else if (command === "build") await build(deckRoot(), args);
+    else if (command === "serve") await serve(deckRoot(), args);
+    else {
+      console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter] | serve [--port 端口] [--lan]");
+      process.exit(2);
+    }
+  } catch (e) {
+    if (!(e instanceof DeckError)) throw e;
+    console.error(e.message);
+    process.exit(e instanceof UsageError ? 2 : 1);
+  }
 }
