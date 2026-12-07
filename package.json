@@ -1,0 +1,14 @@
+{
+  "name": "deck-skeleton",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bundle": "bun scripts/bundle.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}
