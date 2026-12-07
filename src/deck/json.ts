@@ -53,17 +53,22 @@ function quote(text: string, ascii: boolean): string {
   return `"${escaped}"`;
 }
 
-export function dump(value: Dumpable, how: { ascii?: boolean; sortKeys?: boolean } = {}): string {
-  const go = (v: Dumpable): string => {
+export function dump(value: Dumpable, how: { ascii?: boolean; sortKeys?: boolean; indent?: number } = {}): string {
+  const wrap = (open: string, items: string[], close: string, depth: number) => {
+    if (how.indent === undefined || !items.length) return `${open}${items.join(", ")}${close}`;
+    const pad = "\n" + " ".repeat(how.indent * (depth + 1));
+    return `${open}${pad}${items.join("," + pad)}\n${" ".repeat(how.indent * depth)}${close}`;
+  };
+  const go = (v: Dumpable, depth: number): string => {
     if (v === null || v === undefined) return "null";
     if (typeof v === "boolean") return v ? "true" : "false";
     if (typeof v === "bigint") return v.toString();
     if (typeof v === "number") return Number.isFinite(v) ? floatRepr(v) : Number.isNaN(v) ? "NaN" : v > 0 ? "Infinity" : "-Infinity";
     if (typeof v === "string") return quote(v, how.ascii ?? false);
-    if (Array.isArray(v)) return `[${v.map(go).join(", ")}]`;
+    if (Array.isArray(v)) return wrap("[", v.map(x => go(x, depth + 1)), "]", depth);
     const entries: [string, Dumpable][] = v instanceof Map ? [...v] : Object.entries(v);
     if (how.sortKeys) entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([k, x]) => `${quote(k, how.ascii ?? false)}: ${go(x)}`).join(", ")}}`;
+    return wrap("{", entries.map(([k, x]) => `${quote(k, how.ascii ?? false)}: ${go(x, depth + 1)}`), "}", depth);
   };
-  return go(value);
+  return go(value, 0);
 }

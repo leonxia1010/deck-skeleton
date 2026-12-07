@@ -523,10 +523,9 @@ function zhName(v: Listing): string {
   return truthy(v.name.zh) ? str(v.name.zh) : v.id;
 }
 
-function report(root: string, name: string, out: string, cfg: Obj, info: Info): void {
+function report(root: string, name: string, out: string, cfg: Obj, info: Info, say: (line: string) => void): void {
   const langs = cfg.langs as string[];
   const { shown, hidden, notes, withNotes, byLang, ref, oldNames } = info;
-  const say = (line: string) => console.log(line);
   say(`已拼好 ${name}：${shown.length} 页 × ${langs.length} 种语言，${Math.floor(Buffer.byteLength(out) / 1024)} KB，骨架 ${strip(readFileSync(join(root, "skeleton", "VERSION"), "utf8"))}`);
   const listing = info.versions;
   if (info.view === null) {
@@ -614,7 +613,7 @@ function parseArgs(argv: string[]): { version: string | null; final: boolean; pr
   return out;
 }
 
-export async function main(root: string, argv: string[], keptAt = KEPT_AT_BUILD): Promise<Info | null> {
+export async function main(root: string, argv: string[], keptAt = KEPT_AT_BUILD, say = (line: string) => console.log(line)): Promise<Info | null> {
   const a = parseArgs(argv);
   if (a === null) {
     console.log(HELP);
@@ -628,13 +627,13 @@ export async function main(root: string, argv: string[], keptAt = KEPT_AT_BUILD)
     throw new DeckError(`这一版不带讲稿，但拼出来的网页里还留着讲者备注的东西，没写 ${name}。备注块要写成 <aside class="notes">…</aside>，放在 <section> 里面`);
   }
   writeFileSync(join(root, name), out);
-  report(root, name, out, cfg, info);
+  report(root, name, out, cfg, info, say);
   if (vid === null) {
     try {
-      if (keepIfAvailable(root, keptAt)) console.log("存档：源文件和上一份不一样，留了一份");
+      if (keepIfAvailable(root, keptAt)) say("存档：源文件和上一份不一样，留了一份");
     } catch (e) {
       if (!(e instanceof ArchiveError || (e instanceof Error && "code" in e))) throw e;
-      console.log(`注意，存档没留上：${e.message}`);
+      say(`注意，存档没留上：${e.message}`);
     }
   }
   return info;
