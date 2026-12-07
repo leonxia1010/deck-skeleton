@@ -1,12 +1,9 @@
-import { setDefaultTimeout } from "bun:test";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { isElement, isNotes, textOf, tree, walk, type Element } from "../src/deck/html.ts";
 import { norm, type At } from "../src/deck/text.ts";
-
-setDefaultTimeout(120_000);
 
 export const REPO = join(import.meta.dir, "..");
 export const ZH = "zh-Hans";
@@ -59,21 +56,40 @@ export function spawn(cmd: string[], cwd: string, env: Record<string, string | u
 
 const live = new Set<Bun.Subprocess>();
 const pristine = new Map<string, string>();
+const temps = new Set<string>();
 let scratch: string | undefined;
 
 export function cleanUp(): void {
   live.forEach(p => p.kill("SIGKILL"));
   live.clear();
   pristine.clear();
-  if (scratch) rmSync(scratch, { recursive: true, force: true });
   scratch = undefined;
+  temps.forEach(removeTemp);
+}
+
+export function tempDir(prefix = "dk-"): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  temps.add(dir);
+  return dir;
+}
+
+function removeTemp(dir: string): void {
+  const ps = Bun.spawnSync(["ps", "-axww", "-o", "pid=,command="]).stdout.toString();
+  for (const [, pid, file] of ps.matchAll(/^\s*(\d+)\s+\S*officecli __resident-serve__ (.*)$/gm)) {
+    if (!file!.startsWith(`${dir}/`)) continue;
+    try {
+      process.kill(Number(pid), "SIGKILL");
+    } catch {}
+  }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  temps.delete(dir);
 }
 
 function pristineDeck(title: string, langs: string, name: string): string {
   const key = JSON.stringify([title, langs, name]);
   const known = pristine.get(key);
   if (known) return known;
-  scratch ??= realpathSync(mkdtempSync(join(tmpdir(), "dk-cache-")));
+  scratch ??= tempDir("dk-cache-");
   const dir = join(mkdtempSync(join(scratch, "d-")), name);
   const done = spawn(making("new", [dir, "--title", title, "--langs", langs]), scratch, { ...process.env, TMPDIR: scratch });
   if (done.code !== 0) throw new Error(`DECK_IMPL=${IMPL}：新建稿子失败，退出码 ${done.code}\n${done.err || done.out}`);
@@ -84,7 +100,7 @@ function pristineDeck(title: string, langs: string, name: string): string {
 export function newDeck(options: DeckOptions = {}): Deck {
   const { title = "测试", langs = `${ZH},${EN}`, name = "稿子" } = options;
   const source = pristineDeck(title, langs, name);
-  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "dk-")));
+  const tmp = tempDir();
   const copied = spawn(["cp", "-Rp", source, join(tmp, name)], tmp);
   if (copied.code !== 0) throw new Error(`复制稿子失败：${copied.err}`);
   mkdirSync(join(tmp, "t"));
@@ -200,7 +216,7 @@ export class Deck {
 
   async [Symbol.asyncDispose](): Promise<void> {
     await Promise.all(this.servers.map(s => s.stop()));
-    rmSync(this.tmp, { recursive: true, force: true, maxRetries: 5 });
+    removeTemp(this.tmp);
   }
 }
 

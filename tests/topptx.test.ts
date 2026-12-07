@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { hasChrome, IMPL, newDeck, REPO, ZH, EN, type Deck } from "./harness.ts";
-import { readPptx, type Pptx, type Shape } from "./pptx.ts";
+import { Deck, hasChrome, IMPL, newDeck, REPO, tempDir, upgrade, ZH, EN } from "./harness.ts";
+import { compare, kind, norm, pairs, readPptx, squash, textStyle, zip, type Pptx, type Shape } from "./pptx.ts";
 
 const SHOWN_PAGES = 7;
 const TEST_PAGE = "转 PPT 的测试页";
@@ -13,7 +13,6 @@ const LOGO = '<img data-m="logo" src="assets/mark.svg" alt="">';
 const DEFAULT_GUIDES = [["v", 37.5], ["v", 922.5], ["h", 34], ["h", 147], ["h", 497.5], ["h", 502.5]];
 const GRID = { "bleed-x": 100, "title-top": 60, "body-top": 300, "body-bottom": 980, "foot-top": 1000 };
 const MED = ["triangle", "med", "med"];
-const SETUP_TIMEOUT = 300_000;
 
 function hasPptxForge(): boolean {
   const named = [process.env.PPTX_FORGE, Bun.which("pptx-forge"), join(homedir(), "Documents/DevSpace/Projects/pptx-forge")];
@@ -25,6 +24,19 @@ function hasPptxForge(): boolean {
 }
 
 const READY = hasChrome() && (IMPL !== "python" || hasPptxForge());
+
+type Samples = { sample?: string; ref?: string; round1?: string; round1_ref?: string; sample_pptx?: Record<string, unknown> };
+
+const SAMPLES_FILE = join(REPO, "tests", "samples.local.json");
+const SAMPLES: Samples = existsSync(SAMPLES_FILE) ? JSON.parse(readFileSync(SAMPLES_FILE, "utf8")) : {};
+const onDisk = (p?: string) => (p ?? "").replace(/^~(?=\/|$)/, homedir());
+const isDir = (p: string) => !!p && existsSync(p) && statSync(p).isDirectory();
+const isFile = (p: string) => !!p && existsSync(p) && statSync(p).isFile();
+const SAMPLE = onDisk(SAMPLES.sample);
+const SAMPLE_REF = onDisk(SAMPLES.ref);
+const ROUND1 = onDisk(SAMPLES.round1);
+const ROUND1_REF = onDisk(SAMPLES.round1_ref);
+const ROUND1_PAGES = ["02-brief", "06-method", "07-houses", "08-mxt", "13-roadmap"];
 
 function png(w: number, h: number): Buffer {
   const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => [200, 80, 40]).flat())]);
@@ -106,7 +118,7 @@ describe.skipIf(!READY)("Measure", () => {
     m = setUp();
     zh = panel(m.plain.forge[ZH], TEST_PAGE);
     shapes = panel(m.plain.forge[ZH], SHAPES_PAGE);
-  }, SETUP_TIMEOUT);
+  });
 
   test("显示的页一页一张", () => {
     for (const doc of Object.values(m.plain.forge)) expect(doc.panels).toHaveLength(SHOWN_PAGES);
@@ -251,7 +263,7 @@ describe.skipIf(!READY)("Render", () => {
   let m: Made;
   beforeAll(() => {
     m = setUp();
-  }, SETUP_TIMEOUT);
+  });
 
   const runs = (d: Pptx) => d.slides.flatMap(s => s.shapes.flatMap(sh => (sh.paras ?? []).flatMap(p => p.runs.filter(r => r.text.trim()))));
   const slide = (d: Pptx, k: number): Shape[] => d.slides[k]!.shapes;
@@ -308,5 +320,140 @@ describe.skipIf(!READY)("Render", () => {
 
   test.skipIf(!Bun.which("officecli"))("三个文件都过校验", () => {
     expect(log().split("Validation passed")).toHaveLength(4);
+  });
+});
+
+type Sampled = { deck: Deck; log: string; ref: Pptx; out: Pptx };
+
+const junk = (rel: string) => basename(rel) === ".DS_Store";
+const builtOutputs = (rel: string) => junk(rel) || (!rel.includes("/") && (rel.endsWith(".pptx") || (rel.endsWith(".html") && rel !== "master.html")));
+
+function convertSample(src: string, refPath: string, skip: (rel: string) => boolean, prepare: (deck: Deck) => void, ...args: string[]): Sampled {
+  const tmp = tempDir();
+  mkdirSync(join(tmp, "t"));
+  cpSync(src, join(tmp, "sample"), { recursive: true, filter: from => !skip(relative(src, from)) });
+  const deck = new Deck(join(tmp, "sample"), tmp);
+  const git = (...more: string[]) => deck.git("-c", "user.name=test", "-c", "user.email=test@example.com", ...more);
+  if (!deck.has(".git")) git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "--allow-empty", "-m", "test");
+  const up = upgrade(deck.dir);
+  if (up.code !== 0) throw new Error(`DECK_IMPL=${IMPL}：升级骨架失败，退出码 ${up.code}\n${up.err || up.out}`);
+  prepare(deck);
+  const outPath = join(tmp, "out.pptx");
+  const done = deck.run("pptx", "-o", outPath, "--lang", deck.config().langs[0], ...args);
+  const log = done.out + done.err;
+  if (done.code !== 0) throw new Error(`DECK_IMPL=${IMPL}：转 PPT 退出码 ${done.code}\n${log}`);
+  return { deck, log, ref: readPptx(refPath), out: readPptx(outPath) };
+}
+
+function upgradeRound1(deck: Deck): void {
+  for (const name of ROUND1_PAGES) {
+    const file = `pages/${name}.html`;
+    deck.write(file, deck.read(file).replaceAll(' data-ppt="raster"', "").replace(/(class="arrow[^"]*"[^>]*) data-ppt="group"/g, '$1 data-ppt="arrow"'));
+  }
+  deck.write("theme.css", deck.read("theme.css") + "\n.box>.paras{position:relative}\n.arrow>b{margin:0}\n");
+}
+
+describe.skipIf(!READY || !isDir(SAMPLE) || !isFile(SAMPLE_REF))("Sample", () => {
+  let s: Sampled;
+  beforeAll(() => {
+    s = convertSample(SAMPLE, SAMPLE_REF, junk, deck => deck.setConfig({ pptx: SAMPLES.sample_pptx ?? {} }));
+  });
+
+  afterAll(async () => {
+    await s?.deck[Symbol.asyncDispose]();
+  });
+
+  test("每个形状和对照差不到半磅", () => {    expect(compare(s.ref, s.out)).toEqual([]);
+  });
+
+  test("版式和参考线和对照一样", () => {
+    expect(s.out.slides.map(x => x.layout)).toEqual(s.ref.slides.map(x => x.layout));
+    expect(s.out.guides).toEqual(s.ref.guides);
+    expect(s.out.showGuides).toBe("1");
+  });
+
+  test("字和对照一样", () => {
+    const paras = (d: Pptx) => d.slides.map(x => x.shapes.flatMap(sh => (sh.paras ?? []).filter(p => p.text.trim()).map(p => norm(p.text))).sort());
+    expect(paras(s.out)).toEqual(paras(s.ref));
+  });
+
+  test("字的样式和对照一样", () => {
+    const diffs = pairs(s.ref, s.out).flatMap(([r, o]) =>
+      !r.paras?.length || !o
+        ? []
+        : zip(textStyle(r.paras), textStyle(o.paras ?? [])).flatMap(([pa, pb]) => [
+            ...(pa.lnSpc && pa.lnSpc !== pb.lnSpc ? [{ text: pa.text, ref: pa.lnSpc, out: pb.lnSpc }] : []),
+            ...zip(pa.runs, pb.runs).filter(([ra, rb]) => !Bun.deepEquals(ra, rb)).map(([ra, rb]) => ({ text: pa.text, ref: ra, out: rb })),
+          ]));
+    expect(diffs).toEqual([]);
+  });
+
+  test("项目符号后的字从 12.9 磅开始", () => {
+    const bullets = s.out.slides.flatMap(x => x.shapes.flatMap(sh => (sh.paras ?? []).filter(p => p.buChar)));
+    expect(bullets.length).toBeGreaterThan(0);
+    for (const p of bullets) {
+      expect(Math.abs(Number(p.marL) / 12700 - 12.9)).toBeLessThanOrEqual(0.1);
+      expect(Number(p.indent)).toBe(-Number(p.marL));
+    }
+  });
+
+  test("图片用原文件，裁切和对照一样", () => {
+    for (const [r, o] of pairs(s.ref, s.out)) {
+      if (r.kind !== "pic") continue;
+      expect(o?.image).toBe(r.image);
+      for (const k of new Set([...Object.keys(r.crop ?? {}), ...Object.keys(o?.crop ?? {})])) {
+        expect(Math.abs((r.crop?.[k] ?? 0) - (o?.crop?.[k] ?? 0))).toBeLessThanOrEqual(0.05);
+      }
+    }
+  });
+
+  test.skipIf(!Bun.which("officecli"))("过校验", () => {
+    expect(s.log).toContain("Validation passed");
+  });
+});
+
+describe.skipIf(!READY || !isDir(ROUND1) || !isFile(ROUND1_REF))("Round1", () => {
+  let s: Sampled;
+  let ref: Pptx;
+  beforeAll(() => {
+    s = convertSample(ROUND1, ROUND1_REF, builtOutputs, upgradeRound1, "--presenter");
+    ref = { ...s.ref, slides: s.ref.slides.filter(x => !x.hidden) };
+  });
+
+  afterAll(async () => {
+    await s?.deck[Symbol.asyncDispose]();
+  });
+
+  test("形状、边线、箭头头和对照一样，对照里画成椭圆的编号圆点不比", () => {    expect(compare(s.ref, s.out).filter(p => p.kind === "形状" && !p.diff.includes("ellipse"))).toEqual([]);
+  });
+
+  test("预设形状和 13 根带箭头头的线都在", () => {
+    const matched = pairs(ref, s.out);
+    const geoms = matched.filter(([r]) => ["triangle", "diamond", "chevron", "homePlate"].includes(r.geom ?? "")).map(([, o]) => o?.geom);
+    expect(geoms.sort()).toEqual([...Array(4).fill("chevron"), ...Array(4).fill("diamond"), "homePlate", ...Array(4).fill("triangle")]);
+    const ends = matched.filter(([r]) => r.kind === "cxnSp" && (r.ends ?? []).some(Boolean)).map(([, o]) => o?.ends ?? null);
+    expect(ends).toHaveLength(13);
+    expect(ends).not.toContain(null);
+  });
+
+  test("带几段字的色块转出来是一个形状", () => {
+    const filled = pairs(ref, s.out).filter(([r]) => kind(r) === "shape" && (r.paras ?? []).filter(p => p.text.trim()).length >= 2 && r.fill);
+    expect(filled).toHaveLength(21);
+    for (const [r, o] of filled) expect([r.name, o && kind(o), o?.text]).toEqual([r.name, "shape", r.text]);
+  });
+
+  test("讲稿和对照一样", () => {
+    expect(s.out.slides.map(x => squash(x.notes))).toEqual(ref.slides.map(x => squash(x.notes)));
+    expect(s.out.slides.filter(x => x.notes)).toHaveLength(9);
+  });
+
+  test("没有字被形状盖住", () => {
+    expect(s.log).not.toContain("盖住");
+  });
+
+  test.skipIf(!Bun.which("officecli"))("过校验", () => {
+    expect(s.log).toContain("Validation passed");
   });
 });

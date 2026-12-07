@@ -44,6 +44,7 @@ test("页面上改一个字", async () => {
 - `await using deck = newDeck({ title, langs, name })`：在临时目录里建一份稿子，默认标题「测试」、语言 `zh-Hans,en`、目录名「稿子」。测试结束时停掉它的本地服务，删掉临时目录，测试失败也一样。
   - 每种参数只真正新建一次，之后每个测试拿一份拷贝。
   - `deck.tmp` 是稿子的上一层目录，测试自己用。
+  - 自己要临时目录用 `tempDir()`。删它之前先杀掉路径落在里面的 officecli 常驻进程（`officecli __resident-serve__`，校验 PPTX 后留下，`officecli close` 关不掉）。每个测试文件跑完，没删的也一起删。
   - 被测程序的 `TMPDIR` 指到 `deck.tmp` 下面，字体缓存、存档预览这些临时文件随稿子一起删。
 - 文件：`deck.read(rel)`、`deck.bytes(rel)`、`deck.write(rel, 内容)`、`deck.has(rel)`、`deck.remove(rel)`、`deck.rename(from, to)`、`deck.json(rel)`。
 - 页面按名字找：`deck.pageFile("text")` 给 `pages/02-text.html`，`deck.page("text")` 读它，`deck.swap("text", 旧, 新, 次数)` 换掉前几处，少于这个次数就报错。
@@ -61,7 +62,9 @@ test("页面上改一个字", async () => {
 - `builtConfig(html)`：拼出来的网页里 `window.DECK` 那一行，解析好。
 - `hasChrome()`：本机有没有 Chrome，找法和 `topptx.py` 一样。要 Chrome 的测试用 `describe.skipIf(!hasChrome())`。
 - `upgrade(目录)`：升级一份稿子，回 `{ code, out, err }`。
-- 转 PPT：`pptx --keep` 会在输出里写「中间文件在 …」，那个目录里有每种语言的 `.forge`（JSON）和截的图。转出来的 PPTX 用 `tests/pptx.ts` 的 `readPptx` 读回每页的形状、字、讲稿和参考线。
+- 转 PPT：`pptx --keep` 会在输出里写「中间文件在 …」，那个目录里有每种语言的 `.forge`（JSON）和截的图。转出来的 PPTX 用 `tests/pptx.ts` 的 `readPptx` 读回每页的形状、字、讲稿和参考线，`compare(对照, 转出来)` 逐个形状比，回差了的地方。
+- 真稿子：`topptx.test.ts` 的 `Sample` 和 `Round1` 从 `tests/samples.local.json`（不进仓库）读真稿子和对照 PPTX 在本机的位置。没有这个文件或文件不在，这两组跳过。真稿子先拷到临时目录再跑命令，原件不动。
+- 超时：每个测试和钩子默认 120 秒，`tests/setup.ts` 在每个测试文件开头加上，新文件不用自己设。
 
 ## 从一个 Python 测试改过来
 
