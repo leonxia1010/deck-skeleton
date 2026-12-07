@@ -20,11 +20,91 @@ export class OSError extends Error {
   override name = "OSError";
 }
 
+const ERRNO: Readonly<Record<string, readonly [string, string]>> = {
+  ENOENT: ["FileNotFoundError", "No such file or directory"],
+  EACCES: ["PermissionError", "Permission denied"],
+  EPERM: ["PermissionError", "Operation not permitted"],
+  EISDIR: ["IsADirectoryError", "Is a directory"],
+  ENOTDIR: ["NotADirectoryError", "Not a directory"],
+  ENAMETOOLONG: ["OSError", "File name too long"],
+};
+
+export function osError(error: unknown, path: string): unknown {
+  const { code, errno } = (error ?? {}) as { code?: string; errno?: number };
+  if (code === undefined || errno === undefined || !Object.hasOwn(ERRNO, code)) return error;
+  const [name, text] = ERRNO[code]!;
+  const translated = new OSError(`[Errno ${Math.abs(errno)}] ${text}: ${repr(path)}`);
+  translated.name = name;
+  return translated;
+}
+
 export class UnicodeEncodeError extends ValueError {
   override name = "UnicodeEncodeError";
 }
 
-const SPACE ="\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+export class UnicodeDecodeError extends ValueError {
+  override name = "UnicodeDecodeError";
+}
+
+function continuation(byte: number | undefined): boolean {
+  return byte !== undefined && byte >= 0x80 && byte <= 0xbf;
+}
+
+type Utf8Step = Readonly<{ size: number; error: string | null }>;
+
+function utf8Step(bytes: Uint8Array, at: number): Utf8Step {
+  const lead = bytes[at]!;
+  if (lead < 0x80) return { size: 1, error: null };
+  if (lead < 0xc2 || lead > 0xf4) return { size: 1, error: "invalid start byte" };
+  const left = bytes.length - at;
+  const size = lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+  const low = lead === 0xe0 ? 0xa0 : lead === 0xf0 ? 0x90 : 0x80;
+  const high = lead === 0xed ? 0x9f : lead === 0xf4 ? 0x8f : 0xbf;
+  for (let offset = 1; offset < size; offset += 1) {
+    if (offset >= left) return { size: left, error: "unexpected end of data" };
+    const byte = bytes[at + offset]!;
+    const valid = offset === 1 ? byte >= low && byte <= high : continuation(byte);
+    if (!valid) return { size: offset, error: "invalid continuation byte" };
+  }
+  return { size, error: null };
+}
+
+export function decodeUtf8(bytes: Uint8Array): string {
+  for (let at = 0; at < bytes.length; ) {
+    const { size, error } = utf8Step(bytes, at);
+    if (error !== null) {
+      const where = size === 1 ? `byte 0x${bytes[at]!.toString(16).padStart(2, "0")} in position ${at}` : `bytes in position ${at}-${at + size - 1}`;
+      throw new UnicodeDecodeError(`'utf-8' codec can't decode ${where}: ${error}`);
+    }
+    at += size;
+  }
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+}
+
+export class IndexError extends Error {
+  override name = "IndexError";
+}
+
+export function len(value: Json): number {
+  if (typeof value === "string") return [...value].length;
+  if (Array.isArray(value)) return value.length;
+  if (typeof value === "object" && value !== null) return Object.keys(value).length;
+  throw new TypeError(`object of type '${typeName(value)}' has no len()`);
+}
+
+export function item(value: Json, index: number): Json {
+  if (typeof value === "string") return [...value][index]!;
+  if (Array.isArray(value)) return value[index]!;
+  throw new KeyError(String(index));
+}
+
+export function at<T>(items: readonly T[], index: number): T {
+  const found = items[index < 0 ? items.length + index : index];
+  if (index < -items.length || found === undefined) throw new IndexError("list index out of range");
+  return found;
+}
+
+export const SPACE ="\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 const EDGE_SPACE = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g");
 const IS_SPACE = new RegExp(`^[${SPACE}]$`);
 const NOT_PRINTABLE = /^[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]$/u;
@@ -153,6 +233,27 @@ function floatRepr(value: number): string {
   const [mantissa, exponent] = value.toExponential().split("e") as [string, string];
   const sign = exponent.startsWith("-") ? "-" : "+";
   return `${mantissa}e${sign}${exponent.replace(/^[+-]/, "").padStart(2, "0")}`;
+}
+
+export function floatStr(value: number): string {
+  if (Number.isNaN(value)) return "nan";
+  if (!Number.isFinite(value)) return value > 0 ? "inf" : "-inf";
+  const magnitude = Math.abs(value);
+  if (magnitude !== 0 && (magnitude < 1e-4 || magnitude >= 1e16)) {
+    const [mantissa, exponent] = value.toExponential().split("e") as [string, string];
+    return `${mantissa}e${exponent.startsWith("-") ? "-" : "+"}${exponent.replace(/^[+-]/, "").padStart(2, "0")}`;
+  }
+  const text = Object.is(value, -0) ? "-0" : String(value);
+  return Number.isInteger(value) ? `${text}.0` : text;
+}
+
+export function fixed(value: number, digits: number): string {
+  if (Number.isNaN(value)) return "nan";
+  if (!Number.isFinite(value)) return value > 0 ? "inf" : "-inf";
+  const rounded = round(value, digits);
+  if (rounded === 0 && (value < 0 || Object.is(value, -0))) return `-${(0).toFixed(digits)}`;
+  if (Math.abs(rounded) < 1e21) return rounded.toFixed(digits);
+  return `${BigInt(rounded)}.${"0".repeat(digits)}`;
 }
 
 function numberRepr(value: number): string {

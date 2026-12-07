@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 export type RenderCase = { group: string; name: string; files: Record<string, string | Uint8Array>; inputs: string[]; differs?: string };
 export type Templates = Readonly<{
@@ -174,6 +175,112 @@ const PATHS: unknown[] = [
   "M 1 L 2 3", "M 0 0 H -5 V -5", 5, null, "M 0 0 L 1e999 1",
 ];
 
+const TABLE_BOX = [20, 20, 400, 200];
+const TABLES: unknown[] = [
+  [["a", "b"], ["c", "d"]], [["a"], ["b", "c", "d"]], [], [[]], [[], []], "ab", 5, null, true, { a: 1, b: 2 }, [5, "xyz"], [[1, 1.5, true, null, 1e21]],
+  [{ tr: ["a", "b"], fill: "#EEEEEE", bw_bottom: 1, st: "bold" }, { tr: ["c"] }], [{ tr: 5 }], [{ tr: null }], [{}, ["a"]], [{ tr: "ab" }], [{ a: 1 }], [{ tr: { a: 1 } }],
+  [["a", ["p1", "p2"], [["x"], "y"]]], Array.from({ length: 12 }, (_, row) => Array.from({ length: 9 }, (_, column) => `${row}-${column}`)),
+];
+const CELLS: unknown[] = [
+  { text: "x", fill: "#FF0000", stroke: "#00FF00", bw_left: 2 }, { runs: [{ text: "a", href: "https://x.test" }, { text: "b", bold: true }] }, { text: null }, { text: ["p1", "p2"] }, {},
+  { text: 5 }, { runs: [] }, { runs: "ab", text: "t" }, { merged: true }, { merged: 0, text: "m" }, { text: "x", stroke: "none", bw_top: 3 }, { text: "x", stroke: "#FF0000,#0000FF", bw_right: 1 },
+  { text: "x", fill: "#FF0000,#0000FF@45" }, { text: "x", fill: "none" }, { text: "x", fill: "bad" }, { text: "x", stroke: "bad", bw_left: 1 }, { text: "x", bw_left: "2" }, { text: "x", bw_left: true },
+  { text: "x", bw_left: -1 }, { text: "x", bw_left: 0.0001 }, { text: "x", v_alignment: "bottom" }, { text: "x", v_alignment: "middle" }, { text: "x", v_alignment: "bogus" }, { text: "x", v_alignment: [1] },
+  { text: "x", v_alignment: 0 }, { text: "x", margin: [1, 2, 3, 4] }, { text: "x", margin_left: 9 }, { text: "x", margin: "x" }, { text: "x", margin_top: "y" }, { text: "x", st: "Arial, 20pt, #FF0000, italic" },
+  { text: "x", alignment: "right", line_spacing: 1.5 }, { text: "", st: "20pt" }, { text: "x", color: "bad" }, { text: "x", list: "ul" }, { text: "a\nb\vc" },
+];
+const SPANS: [string, unknown[][]][] = [
+  ["横跨", [[{ text: "wide", colspan: 2 }, { merged: true }, "c"], ["d", "e", "f"], ["g", "h", "i"]]],
+  ["竖跨", [[{ text: "tall", rowspan: 2 }, "b", "c"], [{ merged: true }, "e", "f"], ["g", "h", "i"]]],
+  ["两向都跨", [[{ text: "big", rowspan: 2, colspan: 2, fill: "#EEEEEE", bw_bottom: 2 }, { merged: true }, "c"], [{ merged: true }, { merged: true }, "f"], ["g", "h", "i"]]],
+  ["跨出表外", [[{ text: "x", colspan: 5 }, "b", "c"], [{ text: "y", rowspan: 9 }, "e", "f"], ["g", "h", "i"]]],
+  ["被跨的格子还写了字", [[{ text: "w", colspan: 2 }, "covered", "c"], ["d", "e", "f"], ["g", "h", "i"]]],
+  ["重叠的合并", [[{ text: "a", colspan: 2 }, { merged: true }, "c"], [{ text: "b", rowspan: 2, colspan: 2 }, "e", "f"], ["g", "h", "i"]]],
+  ["后跨盖住前跨", [["a", { text: "b", rowspan: 2 }, "c"], [{ text: "d", colspan: 3 }, "e", "f"], ["g", "h", "i"]]],
+  ["跨度是字", [[{ text: "s", colspan: "2" }, { merged: true }, "c"], [{ text: "t", rowspan: " ٢ " }, "e", "f"], ["g", "h", "i"]]],
+  ["跨度不是数", [[{ text: "s", colspan: "x" }, "b", "c"], ["d", "e", "f"]]],
+  ["跨度是 null", [[{ text: "s", colspan: null }, "b", "c"], ["d", "e", "f"]]],
+  ["跨度是列表", [[{ text: "s", rowspan: [2] }, "b", "c"], ["d", "e", "f"]]],
+  ["跨度是小数", [[{ text: "s", colspan: 2.9 }, "b", "c"], ["d", "e", "f"]]],
+  ["跨度是 true", [[{ text: "s", colspan: true, rowspan: false }, "b", "c"], ["d", "e", "f"]]],
+  ["负跨度", [["a", "b", "c"], ["d", { text: "e", rowspan: -1, colspan: 2 }, "f"], ["g", "h", "i"]]],
+  ["零跨度在第一行", [[{ text: "a", rowspan: 0, colspan: 2 }, "b", "c"], ["d", "e", "f"], ["g", "h", "i"]]],
+  ["很负的跨度", [[{ text: "a", rowspan: -50, colspan: 2 }, "b", "c"], ["d", "e", "f"]]],
+  ["跨度很大", [[{ text: "a", rowspan: 1e300, colspan: 2 }, "b", "c"], ["d", "e", "f"]]],
+  ["边框粗的赢", [[{ text: "a", bw_right: 1, stroke: "#FF0000" }, { text: "b", bw_left: 3, stroke: "#0000FF" }], [{ text: "c", bw_top: 2 }, "d"]]],
+  ["跨格的边框", [[{ text: "a", rowspan: 2, bw_right: 2 }, "b", { text: "c", bw_left: 4 }], [{ merged: true }, { text: "e", bw_left: 1 }, "f"], [{ text: "g", bw_top: 5 }, "h", "i"]]],
+];
+const TABLE_KEYS: Record<string, unknown[]> = {
+  col_widths: [[100, 300], [100], "x", [100, "200"], [true, 1], [-10, 20], [1e12, 1], [0, 0], null, [1.5, 2.25], [], [100, 200, 300]],
+  row_heights: [[50, 150], [50], "x", [-10, 20], [1e12, 1], null, [0.5, 0.25], [true, false]],
+  bw_left: [1, "2", true, -1, null],
+  bw_bottom: [2.5, 0],
+  stroke: ["#FF0000", "none", "bad", 5],
+  fill: ["#EEEEEE", "bad"],
+  st: ["Arial, 9pt, #333333", "bold"],
+  v_alignment: ["bottom", "center"],
+  margin: [[1, 2, 3, 4], "x"],
+  alignment: ["center"],
+  id: ["表", 5],
+  rot: [30],
+  opacity: [0.5],
+};
+
+const IMAGES = join(import.meta.dir, "..", "tests", "fixtures", "images");
+const IMAGE_DIFFERS: Readonly<Record<string, string>> = {
+  "jpeg-inside.webp": "后缀不是直通格式、里面是 JPEG 的图：Python 用 Pillow 转成 PNG，新的只会转 WebP，画占位框",
+};
+const PHOTO = "media/photo.png";
+const CLIPS: unknown[] = [
+  { circle: "" }, { ellipse: 1 }, { path: "M 0 0 L 10 0 L 5 10 Z" }, { path: 5 }, { path: "bad" }, { path: "M 0 0 L 1e999 1" },
+  { rect: "", corner_radius: 10 }, { rect: "", corner_radius: true }, { rect: "", corner_radius: -1 }, { rect: "", corner_radius: "5" },
+  { rect: "", corner_radius: 10, rcorners: ["lt"] }, { rect: "", corner_radius: 10, rcorners: ["lt", "rt", "rb", "lb"] }, { rect: "" },
+  { bbox: [10, 10, 80, 40] }, { bbox: [20, 15, 40, 20] }, { bbox: [0, 0, 120, 60] }, { bbox: [10, 10, 80, 40], circle: "" }, { left: 30 },
+  { bbox: [1e7, 10, 80, 40] }, { bbox: [10.5, 10.25, 33.3, 20.1], rect: "", corner_radius: 4 }, { bbox: [10, 10, 0, 0] }, "x", [1], null,
+];
+const IMAGE_KEYS: Record<string, unknown[]> = {
+  desc: ["说明", "", 5, 0, null, "a\x01b", "\ud800", "a&<>\"b", [1]],
+  opacity: [0.5, 0, 1, true, -1, "0.5", 0.333333],
+  stroke: ["#FF0000", "#FF0000,#0000FF", "bad", "none", 5],
+  fill: ["#00FF00", "bad"],
+  rot: [30, -400],
+  flip: ["h", "v"],
+  id: ["图", 5],
+  st: ["bold, 20pt, #FF0000"],
+};
+
+function imageCase(name: string, blocks: unknown[], extra: Record<string, string | Uint8Array> = {}, differs?: string): RenderCase {
+  const named = (file: string) => readFileSync(join(IMAGES, file));
+  const files: Record<string, string | Uint8Array> = { "in.forge": doc({ margin: [0, 0, 0, 0] }, [{ blocks }]), ...extra };
+  for (const file of readdirSync(IMAGES)) files[`media/${file}`] = named(file);
+  return { group: "图片", name, files, inputs: ["in.forge"], ...(differs ? { differs } : {}) };
+}
+
+function imageCases(): RenderCase[] {
+  const cases: RenderCase[] = [];
+  const boxes = [[10, 10, 80, 40], [100, 10, 0, 30], [200, 10, 50, 0], [300, 10, 0, 0], [10, 100, -40, 20], [10, 200, 300, 200]];
+  for (const file of readdirSync(IMAGES).sort()) {
+    const differs = IMAGE_DIFFERS[file];
+    cases.push(imageCase(file, (differs ? boxes.slice(0, 1) : boxes).map(bbox => ({ image: `media/${file}`, bbox })), {}, differs));
+  }
+  for (const image of ["media/nope.png", "nope/a.b/c.webp", "", 5, null, [1], "media", "media/", "/nope/x.png", "~/nope/x.png", "media/./photo.png", "./media//photo.png", "media/../media/photo.png", "a\u0000b.png"]) {
+    cases.push(imageCase(`image=${j(image)}`, [{ image, bbox: [10, 10, 80, 40] }, { image, bbox: [10, 60, 80, 40], desc: "占位", st: "bold, 16pt", fill: "#FFEEEE" }]));
+  }
+  CLIPS.forEach(clip => cases.push(imageCase(`clip=${j(clip)}`, [{ image: PHOTO, bbox: [10, 10, 80, 40], clip }, { image: "media/icon.svg", bbox: [100, 10, 40, 40], clip }])));
+  for (const [key, values] of Object.entries(IMAGE_KEYS)) {
+    values.forEach(value => cases.push(imageCase(`${key}=${j(value)}`, [{ image: PHOTO, bbox: [10, 10, 80, 40], [key]: value }, { image: "media/icon.svg", bbox: [100, 10, 40, 40], [key]: value }])));
+  }
+  cases.push(imageCase("同一张图用三次", [{ image: PHOTO, bbox: [0, 0, 80, 40] }, { image: "media/copy-of-photo.png", bbox: [0, 50, 80, 40] }, { image: "media/UPPER.PNG", bbox: [0, 100, 80, 40] }, { image: "media/photo.webp", bbox: [0, 150, 80, 40] }, { image: "media/photo.webp", bbox: [0, 200, 80, 40] }]));
+  cases.push(imageCase("在组里", [{ group: [{ image: PHOTO, bbox: [10, 10, 80, 40] }, { image: "media/nope.png", bbox: [50, 50, 20, 20] }], local_coord: true, bbox: [100, 100, 300, 200] }]));
+  cases.push(imageCase("$for 出图", [{ $for: "$items, row", items: [PHOTO, "media/icon.svg", "media/nope.png"], bbox: [0, 0, 300, 90], block: { image: "$items" } }]));
+  cases.push(imageCase("很大的 svg", [{ image: "media/icon.svg", bbox: [0, 0, 960, 540] }, { image: "media/text.svg", bbox: [0, 0, 300, 100], fill: "#123456" }]));
+  cases.push(imageCase("越界的图", [{ image: PHOTO, bbox: [900, 500, 100, 100] }, { image: "media/nope.png", bbox: [-50, 0, 100, 100] }]));
+  cases.push(imageCase("文件名带引号", [{ image: "media/引号\".png", bbox: [10, 10, 80, 40] }], { 'media/引号".png': readFileSync(join(IMAGES, "photo.png")) }));
+  cases.push(imageCase("文件名带控制字", [{ image: "media/a\u0007b.png", bbox: [10, 10, 80, 40] }], { "media/a\u0007b.png": readFileSync(join(IMAGES, "photo.png")) }));
+  cases.push(imageCase("文件名带 & 和 <", [{ image: "media/a&<b>.png", bbox: [10, 10, 80, 40] }], { "media/a&<b>.png": readFileSync(join(IMAGES, "photo.png")) }));
+  return cases;
+}
+
 function blockCase(group: string, name: string, blocks: unknown[], fields: object = { margin: [0, 0, 0, 0] }): RenderCase {
   return one(group, name, fields, [{ blocks }]);
 }
@@ -237,10 +344,24 @@ export function blockCases(): RenderCase[] {
   ];
   groups.forEach(([name, block]) => add("组", name, [child(0), block, child(9)]));
   add("组", "id 在组的前后", [{ group: [child(1)], local_coord: true, bbox: [0, 0, 10, 10] }, { rect: "", bbox: BOX }, { group: [child(2)], local_coord: true, bbox: [0, 0, 10, 10] }]);
-  add("其他", "嵌入和不认识的块", [{ embedded: "x.xlsx", bbox: BOX }, { hexagon: "", bbox: BOX }, {}]);
+  TABLES.forEach(table => add("表格", `table=${j(table)?.slice(0, 60)}`, [{ table, bbox: TABLE_BOX, row_heights: null }]));
+  CELLS.forEach(cell => add("表格", `格子 ${j(cell)}`, [{ table: [[cell, "b"], ["c", "d"]], bbox: TABLE_BOX, row_heights: [100, 100] }]));
+  SPANS.forEach(([name, table]) => add("表格", name, [{ table, bbox: TABLE_BOX, row_heights: table.map(() => 50) }]));
+  for (const [key, values] of Object.entries(TABLE_KEYS)) {
+    values.forEach(value => add("表格", `${key}=${j(value)}`, [{ table: [["a", "b"], [{ text: "c", bw_top: 1 }, "d"]], bbox: TABLE_BOX, [key]: value }]));
+  }
+  for (const bbox of [null, [0, 0, 0, 0], [0, 0, -100, -50], [900, 500, 100, 100], [1e12, 0, 10, 10], [0, 0, 1e12, 10], [0.4, 0.6, 33.3, 33.3]]) {
+    add("表格", `bbox=${j(bbox)}`, [{ table: [["a", "b", "c"], ["d", "e", "f"]], bbox }]);
+  }
+  add("表格", "整份和页的设定往下传", [{ table: [["a", { text: "b", st: "-bold" }]], bbox: TABLE_BOX }], { st: "Arial, 14pt, #333333, bold", margin: [7.2, 7.2, 3.6, 3.6], stroke: "#00FF00", v_alignment: "bottom" });
+  add("表格", "整份没写 margin", [{ table: [["a", { text: "b", margin_left: 3 }]], bbox: TABLE_BOX }], {});
+  add("表格", "在组里", [{ group: [{ table: [["a"]], bbox: BOX }, { tbox: "后", bbox: BOX }], local_coord: true, bbox: [0, 0, 300, 300] }, { group: [{ table: [["a"]], bbox: BOX }] }]);
+  add("表格", "$for 出表格", [{ $for: "$items, row", items: [[["a"]], [["b", "c"]], 5], bbox: [0, 0, 300, 90], block: { table: "$items" } }]);
+  add("表格", "表格前后的 id", [{ rect: "", bbox: BOX }, { table: [["a"]], bbox: BOX }, { rect: "", bbox: BOX }, { table: [["b"]], bbox: BOX, id: "二" }]);
+  add("其他", "嵌入和不认识的块",[{ embedded: "x.xlsx", bbox: BOX }, { hexagon: "", bbox: BOX }, {}]);
   add("其他", "$for 出文字", [{ $for: "$items, column", items: ["a", 5, { runs: [{ text: "b", color: "nope" }] }], bbox: [0, 0, 300, 90], block: { tbox: "$items", fill: "#EEEEEE" } }]);
   add("其他", "很多块", Array.from({ length: 60 }, (_, k) => ({ [k % 2 ? "rect" : "tbox"]: `第 ${k} 个`, bbox: [k * 15, k * 8, 40, 20] })));
-  return [...cases, ...mixedCases(200)];
+  return [...cases, ...imageCases(), ...mixedCases(200)];
 }
 
 function mixedCases(count: number): RenderCase[] {

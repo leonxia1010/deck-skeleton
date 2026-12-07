@@ -31,6 +31,7 @@ export const REL = {
   notesMaster: `${OFFICE_REL}/notesMaster`,
   notesSlide: `${OFFICE_REL}/notesSlide`,
   hyperlink: `${OFFICE_REL}/hyperlink`,
+  image: `${OFFICE_REL}/image`,
   coreProperties: "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
   chart: `${OFFICE_REL}/chart`,
   package: `${OFFICE_REL}/package`,
@@ -143,6 +144,11 @@ export function escapeXml(text: string): string {
 
 function extension(name: string): string {
   return posix.extname(name).slice(1).toLowerCase();
+}
+
+function stem(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && /[^.]/.test(name.slice(0, dot)) ? name.slice(0, dot) : name;
 }
 
 function relsName(source: PartName): PartName {
@@ -263,6 +269,37 @@ export class Package {
       if (!taken.includes(name)) return name;
     }
     throw new Error(`no free part name like ${pattern(1)}`);
+  }
+
+  data(name: PartName): Uint8Array {
+    const data = this.part(name).data;
+    return data instanceof Uint8Array ? data : strToU8(serializeXml(data));
+  }
+
+  *iterRels(): Generator<Readonly<{ source: PartName; rel: Rel }>> {
+    const visited = new Set<PartName>();
+    const walk = function* (pkg: Package, source: PartName): Generator<Readonly<{ source: PartName; rel: Rel }>> {
+      for (const rel of pkg.rels(source)) {
+        yield { source, rel };
+        const target = rel.target as PartName;
+        if (rel.external || visited.has(target)) continue;
+        visited.add(target);
+        yield* walk(pkg, target);
+      }
+    };
+    yield* walk(this, ROOT);
+  }
+
+  nextImagePartname(ext: string): PartName {
+    const taken = [...this.parts.keys()]
+      .filter(name => name.startsWith("/ppt/media/image"))
+      .flatMap(name => {
+        const index = /^[a-zA-Z]+([1-9][0-9]*)?/.exec(stem(posix.basename(name)))?.[1];
+        return index ? [Number(index)] : [];
+      })
+      .sort((a, b) => a - b);
+    const free = taken.findIndex((used, index) => index + 1 < used);
+    return `/ppt/media/image${free < 0 ? taken.length + 1 : free + 1}.${ext}`;
   }
 
   rels(source: PartName): readonly Rel[] {
