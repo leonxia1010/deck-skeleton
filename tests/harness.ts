@@ -36,20 +36,22 @@ const COMMAND_TIMEOUT = 110_000;
 const SOURCES = ["pages", "assets", "master.html", "theme.css", "deck.json"];
 const BUSY_PORTS = new Set([8765, 8805, 8820, 8821]);
 
-const making = (verb: "new" | "upgrade", args: string[]) =>
-  IMPL === "python"
+export const makingFor = (impl: Impl, verb: "new" | "upgrade", args: string[]) =>
+  impl === "python"
     ? ["python3", "-I", join(REPO, "skill", "scripts", "new_deck.py"), ...(verb === "upgrade" ? ["--upgrade"] : []), ...args]
     : [process.execPath, CLI, verb, ...args];
 
-const command = (name: Command, args: string[]) =>
-  IMPL === "python" ? ["python3", "-I", `skeleton/${PYTHON_SCRIPT[name]}.py`, ...args] : [process.execPath, CLI, name, ...args];
+const making = (verb: "new" | "upgrade", args: string[]) => makingFor(IMPL, verb, args);
 
-const serving = (port: number, lan: boolean) => {
+export const commandFor = (impl: Impl, name: Command, args: string[]) =>
+  impl === "python" ? ["python3", "-I", `skeleton/${PYTHON_SCRIPT[name]}.py`, ...args] : [process.execPath, CLI, name, ...args];
+
+export const servingFor = (impl: Impl, port: number, lan: boolean) => {
   const flags = ["--port", String(port), ...(lan ? ["--lan"] : [])];
-  return IMPL === "python" ? ["python3", "-I", "skeleton/serve.py", ...flags] : [process.execPath, CLI, "serve", ...flags];
+  return impl === "python" ? ["python3", "-I", "skeleton/serve.py", ...flags] : [process.execPath, CLI, "serve", ...flags];
 };
 
-function spawn(cmd: string[], cwd: string, env: Record<string, string | undefined> = process.env): Done {
+export function spawn(cmd: string[], cwd: string, env: Record<string, string | undefined> = process.env): Done {
   const r = Bun.spawnSync(cmd, { cwd, env, stdout: "pipe", stderr: "pipe", timeout: COMMAND_TIMEOUT, killSignal: "SIGKILL" });
   if (r.exitedDueToTimeout) throw new Error(`DECK_IMPL=${IMPL}：${cmd.join(" ")} 跑了 ${COMMAND_TIMEOUT / 1000} 秒还没完，杀掉了`);
   return { code: r.exitCode ?? -1, out: r.stdout.toString(), err: r.stderr.toString() };
@@ -89,14 +91,14 @@ export function newDeck(options: DeckOptions = {}): Deck {
   return new Deck(join(tmp, name), tmp);
 }
 
-export function upgrade(dir: string): Done {
-  return spawn(making("upgrade", [dir]), dirname(dir));
+export function upgrade(dir: string, impl: Impl = IMPL, env: Record<string, string | undefined> = process.env): Done {
+  return spawn(makingFor(impl, "upgrade", [dir]), dirname(dir), env);
 }
 
 export class Deck {
   private readonly servers: Server[] = [];
 
-  constructor(readonly dir: string, readonly tmp: string) {}
+  constructor(readonly dir: string, readonly tmp: string, readonly impl: Impl = IMPL) {}
 
   get env(): Record<string, string | undefined> {
     return { ...process.env, TMPDIR: join(this.tmp, "t") };
@@ -164,12 +166,12 @@ export class Deck {
   }
 
   run(name: Command, ...args: string[]): Done {
-    return spawn(command(name, args), this.dir, this.env);
+    return spawn(commandFor(this.impl, name, args), this.dir, this.env);
   }
 
   runOk(name: Command, ...args: string[]): string {
     const done = this.run(name, ...args);
-    if (done.code !== 0) throw new Error(`DECK_IMPL=${IMPL}：${name} ${args.join(" ")} 退出码 ${done.code}\n${done.err || done.out}`);
+    if (done.code !== 0) throw new Error(`DECK_IMPL=${this.impl}：${name} ${args.join(" ")} 退出码 ${done.code}\n${done.err || done.out}`);
     return done.out;
   }
 
@@ -223,7 +225,7 @@ export class Server {
     const port = await freePort();
     const logFile = join(deck.tmp, `serve-${port}.log`);
     const fd = openSync(logFile, "a");
-    const proc = Bun.spawn(serving(port, lan), { cwd: deck.dir, env: deck.env, stdout: fd, stderr: fd });
+    const proc = Bun.spawn(servingFor(deck.impl, port, lan), { cwd: deck.dir, env: deck.env, stdout: fd, stderr: fd });
     closeSync(fd);
     live.add(proc);
     const server = new Server(port, proc, logFile);
