@@ -89,6 +89,188 @@ const MEMOS = ["一行", "两行\n第二行", "软换行\v同一段", "\n", "  "
 const TRANSITIONS = [{ effect: "fade" }, { effect: "randomBar" }, { effect: "none" }, { effect: "" }, { effect: "bogus" }, { effect: 5 }, { effect: true }, { effect: [1] }, { effect: { a: 1 } }, {}, { speed: "slow" }];
 const TITLES = ["整份的标题", 5, 1.5, true, [1, "a"], "", 0, "长".repeat(255), "长".repeat(256)];
 
+const BOX = [10, 10, 200, 60];
+const TEXTS: unknown[] = [
+  "", "a", "a\nb", "a\vb", "a\n\nb", "\n", "末尾\n", "中文", "ひらがな", "한국어", "mixed 中 en", "控制\x01\x0c\x0e\x1f\x7f字", "回车\r字", "tab\tx", "  ",
+  "￾", "\ud800", "前𐀀后", "\udc00\ud800", "\ud800\ud801x", 5, 5.5, 1e-7, 1e21, -0, true, false, null, [], [""], ["a", "b"], [["a"], "b"], [null], [5, 1.5],
+  {}, { text: "" }, { text: null }, { text: 5 }, { text: "a\nb", alignment: "right" }, { runs: [] }, { runs: "ab" }, { runs: 5 }, { runs: null }, { runs: true },
+  { runs: { k: 1, j: 2 } }, { runs: [{ text: "a" }, "b", 5, null, [1]] }, { runs: [{ text: "x", field: "page" }] }, { runs: [{ field: "page" }] },
+  { runs: [{ field: "date" }, { field: "datetime", text: "d" }] }, { runs: [{ field: [1], text: "f" }] }, { runs: [{ field: { a: 1 }, text: "f" }] },
+  { runs: [{ field: "bogus", text: "t" }] }, { runs: [{ field: 0 }] }, { runs: [{ text: "a\vb\nc", field: "page" }] }, { runs: [{ text: null }] },
+  { text: "x", st: "bold, 20pt, Arial, ea:SimSun, cs:Tahoma, #112233, italic, underline, strike" }, { text: "x", st: "lt:, ea:none, cs:none" },
+  { text: "x", st: "#XYZ" }, { text: "x", st: "-bold, 9.5pt" }, { text: "x", color: "#FF0000" }, { text: "x", color: "none" }, { text: "x", color: "bad" },
+  { text: "x", color: "#FF0000,#00FF00@45" }, { text: "x", color: 5 }, { text: "x", weight: 700 }, { text: "x", weight: 599 }, { text: "x", weight: 600 }, { text: "x", weight: 650 }, { text: "x", weight: true },
+  { text: "x", weight: "700" }, { text: "x", weight: 700, st: "-bold" },
+];
+const RUN_SPACINGS: unknown[] = [1.5, -2, 0, "2", "", [1], [], { a: 1 }, {}, true, false, null, 1e300];
+const HREFS: unknown[] = ["https://example.com/a", "", 5, null, "a\nb", "a\tb", "a\rb", "a\x01b", "\ud800", "a&b<c>\"d'", "中文链接"];
+const PARAGRAPH: Record<string, unknown[]> = {
+  alignment: ["center", "right", "justify", "distributed", "bogus", "", 0, 5, true, [1], { a: 1 }, null],
+  line_spacing: [1.2, 0, "18pt", " 18 PT ", "1.5", "pt", "abc", "nan", "inf", null, true, [1], { a: 1 }, -1],
+  space_before: [6, "6pt", "6", "x", 0, null, true, [1]],
+  space_after: [3.25, "2.5pt", "", false],
+  char_spacing: RUN_SPACINGS,
+  list: [
+    "ul", "ul,-", "ul1,l@Wingdings", "ul9,•", "ol", "ol2,i@{}.", "ol,a@({})", "ol,A@{})", "ol,1@{}", "ol,i@{}", "ol,x@y", "ul١", " ul , * @ Symbol ", "ul12",
+    "bullets", "", 5, true, false, null, [], {}, { type: "number" }, { type: "ordered", level: 3 }, { type: ["ol"] },
+    { type: "bullet", marker: { text: "•", st: "Arial, 10pt, #FF0000" }, list_indent: 11 }, { marker: { text: 5, st: "#80FF0000" } }, { marker: { st: "#FF0000,#00FF00" } },
+    { marker: "-" }, { marker: 5 }, { marker: "" }, { marker: { text: "" } }, { level: "2" }, { level: 2.7 }, { level: "x" }, { level: null }, { level: 20 }, { level: -1 },
+    { level: true }, { level: " ١٢ " }, { level: "1_0" }, { list_indent: null }, { list_indent: "x" }, { list_indent: "7.5" },
+  ],
+  list_indent: [10, "12", "x", null, [1]],
+};
+const BODY: Record<string, unknown[]> = {
+  margin: [[1, 2, 3, 4], [1, 2], "x", [1, "2", 3, 4], ["a", 1, 1, 1], [null, 1, 1, 1], [0.5, 0.25, 1e-9, -3]],
+  margin_left: [5, "x", null, "7"],
+  margin_bottom: [0, true],
+  v_alignment: ["middle", "center", "bottom", "top", "bogus", [1], 0, ""],
+  word_wrap: [false, 0, true, null, "no"],
+  autofit: ["shape", "text", "x", null],
+  alignment: ["center", [1]],
+  line_spacing: [1.5, "20pt"],
+  space_before: [6, 0],
+  space_after: [6, ""],
+  char_spacing: [2, "x"],
+};
+const BLOCK_TEXT: Record<string, unknown[]> = {
+  columns: [2, 3.7, 1, 0, -2, "3", "", [3], [], true, { a: 1 }, null, 1e20],
+  column_gap: [12, "x", "", true, false, [1], { a: 1 }, null, -1.5],
+  text_dir: ["vert", "cw", "ccw", "stacked", "x", [1], { a: 1 }, null, 5],
+};
+const SHAPES: [string, Record<string, unknown>][] = [
+  ["rect", {}], ["rect", { corner_radius: 10 }], ["rect", { corner_radius: 0 }], ["rect", { corner_radius: -5 }], ["rect", { corner_radius: 500 }],
+  ["rect", { corner_radius: "10" }], ["rect", { corner_radius: true }], ["rect", { corner_radius: 10, rcorners: ["lt"] }],
+  ["rect", { corner_radius: 10, rcorners: ["lt", "rt", "rb", "lb"] }], ["rect", { corner_radius: 10, rcorners: [] }], ["rect", { corner_radius: 10, rcorners: ["x", 1, [1], "rb"] }],
+  ["rect", { corner_radius: 10, rcorners: "lt" }], ["rect", { corner_radius: 80, rcorners: ["lt", "rb"] }], ["rect", { corner_radius: 10, rcorners: ["rt", "rb", "lb"], bbox: [0, 0, -50, 30] }],
+  ["circle", {}], ["ellipse", { bbox: [0, 0, 0, 30] }], ["trapezoid", { top_ratio: 0.5 }], ["trapezoid", { top_ratio: 2 }], ["trapezoid", { top_ratio: "x" }], ["trapezoid", {}],
+  ["chevron", { tip_depth: 0.25 }], ["chevron", { tip_depth: 0.3, bbox: [0, 0, 0, 0] }], ["home_plate", { tip_depth: 0.5 }], ["home_plate", {}],
+  ["arrow", {}], ["arrow", { direction: "left", shaft_width: 0.5, head_length: 0.3 }], ["arrow", { direction: "up", head_length: 0.3 }], ["arrow", { direction: "down", shaft_width: 1.2345678 }],
+  ["arrow", { direction: "x" }], ["arrow", { direction: null }], ["arrow", { direction: [1] }], ["arrow", { direction: 5 }],
+  ["arc", {}], ["arc", { start_angle: 270, sweep_angle: 90 }], ["arc", { start_angle: -30 }], ["arc", { sweep_angle: 400.5 }], ["pie", { start_angle: 0, sweep_angle: 120 }],
+  ["barc", { start_angle: 180, sweep_angle: 180, thickness: 0.5 }], ["barc", { thickness: -1 }], ["barc", { thickness: 2 }], ["barc", { thickness: "0.3" }],
+  ["preset", { preset: "ppt.star5", text: "星" }], ["preset", { preset: "star5" }], ["preset", { preset: "ppt." }], ["preset", { preset: "" }], ["preset", { preset: "nope" }],
+  ["preset", { preset: 5 }], ["preset", { preset: null }], ["preset", { preset: "ppt.ppt.rect" }], ["preset", { preset: "ppt.cloudCallout", text: { runs: [{ text: "a" }] } }],
+];
+const LOOKS: Record<string, unknown[]> = {
+  fill: ["#FF0000", "none", "#80FF0000", "#00FF0000", "#FF0000,#0000FF@45", "#FF0000,#0000FF@c50,50", "bad", 5, null, ""],
+  stroke: ["#000000", "#80123456", "#FF0000,#0000FF", "bad", 5, "none"],
+  line_width: [2, "3", "x", null, true, [1], 0.0001],
+  dash: ["dashed", "dotted", "x", [1], {}, { a: 1 }, 0, null],
+  line_ends: [["round", "triangle"], ["stealth", "oval"], ["diamond", "arrow", "triangle"], [[1]], [{ a: 1 }], "triangle", [null, 5], ["none", "round"]],
+  opacity: [0.5, -1, 2, true, false, "0.5", 0],
+  rot: [30, -30, 400, true, 0, "30", 1e20, 0.001],
+  flip: ["h", "v", "x", null],
+  shadow: [{}, { blur: 2, dist: 1, angle: -90, color: "#80FF0000" }, { color: "none" }, { color: "bad" }, { blur: "x" }, { blur: null }, { color: 5 }, [1], "x", { angle: "45" }],
+  id: ["名字", "", 5, "a\x01b", "\ud800", "a&<>\"b"],
+};
+const LINES: unknown[] = [
+  "0,0->100,50", "100,50->0,0", "0,50->100,0", "0,0->0,0", "nonsense", "1,2,3->4,5", "1->2,3", " 1 , 2 -> 3 , 4 ", 5, null, "a,b->c,d", "1,2->3,4->5,6", "1,2->,4", "١,٢->٣,٤",
+];
+const POLYLINES: unknown[] = ["0,0 10,10", "0,0 10,10 20,0 30,10", "0,0", "", "0,0　10,10", "0,0 a,b", "0,0 1,2,3", 5, "-1,-1\t\n5,5"];
+const PATHS: unknown[] = [
+  "M 0 0 L 10 10 Z", "m 0 0 l 10 10 h 5 v 5 z", "M0,0 Q 5 5 10 0", "M 0 0 C 1 2 3 4 5 6 c 1 1 1 1 1 1", "M 0 20 A 20 20 0 0 1 40 20", "M 0 0 A 0 5 0 0 1 10 10",
+  "M 0 0 A 5 5 30 1 0 10 0", "M 0 0 A 10 10 0 0 1 10 0", "M 0 0 A 10 10 0 1 1 10 0", "M 0 0 A 10 6 30 1 0 8 4","M 0 0 a 5 3 45 1 1 10 4", "M 10 10 A 1 1 0 0 1 10 10", "M 0 0 A 1 1 0 0 0 100 0", "M 0 0 a 1e-200 1e-200 0 0 1 1 1", "M 0 0 A 1e200 1e200 0 0 1 10 10",
+  "M 0 0 A 5 5 1e999 0 1 10 10", "", "Z", "10 10", "M 1", "M 1 L", "M 0 0 Z 5 5", "M١ ٢ L ٣ ٤", "M 1e2 .5 L -.5e1 +3", "M 0 0 L 1 2 3 4", "m 1 1 2 2", "M 1 1 Z L 2 2",
+  "M 1 L 2 3", "M 0 0 H -5 V -5", 5, null, "M 0 0 L 1e999 1",
+];
+
+function blockCase(group: string, name: string, blocks: unknown[], fields: object = { margin: [0, 0, 0, 0] }): RenderCase {
+  return one(group, name, fields, [{ blocks }]);
+}
+
+export function blockCases(): RenderCase[] {
+  const cases: RenderCase[] = [];
+  const add = (group: string, name: string, blocks: unknown[], fields?: object) => cases.push(blockCase(group, name, blocks, fields));
+  TEXTS.forEach(text => add("文字", j(text) ?? String(text), [{ tbox: text, bbox: BOX }]));
+  TEXTS.forEach(text => add("文字", `语言 ${j(text) ?? String(text)}`, [{ tbox: text, bbox: BOX }], { lang: "ja-JP" }));
+  RUN_SPACINGS.forEach(value => add("文字", `run char_spacing ${j(value)}`, [{ tbox: { runs: [{ text: "a", char_spacing: value }, { text: "b" }] }, bbox: BOX }]));
+  HREFS.forEach(href => add("文字", `href ${j(href)}`, [{ tbox: { runs: [{ text: "see " }, { text: "link", href }, { text: "again", href }] }, bbox: BOX }]));
+  add("文字", "两个块同一链接", [{ tbox: { runs: [{ text: "a", href: "https://x.test" }] }, bbox: BOX }, { rect: { runs: [{ text: "b", href: "https://x.test" }] }, bbox: BOX }]);
+  add("文字", "链接的块后来失败", [{ tbox: [{ runs: [{ text: "a", href: "https://y.test" }] }, { runs: [{ text: "b", color: "bad" }] }], bbox: BOX }]);
+  for (const [key, values] of Object.entries(PARAGRAPH)) {
+    values.forEach(value => add("段落", `${key}=${j(value)}`, [{ tbox: { text: "第一行\n二", [key]: value }, bbox: BOX }]));
+  }
+  for (const [key, values] of Object.entries(BODY)) {
+    values.forEach(value => add("块的字", `${key}=${j(value)}`, [{ tbox: ["一", "二"], bbox: BOX, [key]: value }, { rect: "", bbox: BOX, [key]: value }]));
+  }
+  for (const [key, values] of Object.entries(BLOCK_TEXT)) {
+    values.forEach(value => add("块的字", `${key}=${j(value)}`, [{ tbox: "x", bbox: BOX, [key]: value }]));
+  }
+  add("块的字", "页和整份的设定往下传", [{ tbox: { runs: [{ text: "a" }] }, bbox: BOX }], { st: "Arial, 14pt, #333333", margin: [7.2, 7.2, 3.6, 3.6], alignment: "right", line_spacing: 1.1 });
+  add("块的字", "整份没写 margin", [{ tbox: "plain", bbox: BOX }, { tbox: "one side", bbox: BOX, margin_left: 10 }], {});
+  add("块的字", "空字的形状保留字号", [{ rect: "", bbox: BOX, st: "20pt" }, { rect: [""], bbox: BOX, st: "20pt" }, { rect: { text: "", alignment: "center" }, bbox: BOX }]);
+  SHAPES.forEach(([kind, extra]) => add("形状", `${kind} ${j(extra)}`, [{ [kind]: "字", bbox: BOX, ...extra }]));
+  for (const [key, values] of Object.entries(LOOKS)) {
+    values.forEach(value => add("样子", `${key}=${j(value)}`, [{ rect: "x", bbox: BOX, stroke: "#000000", [key]: value }, { tbox: "y", bbox: BOX, [key]: value }]));
+  }
+  add("样子", "不支持的属性", [{ rect: "", bbox: BOX, reflection: 1, "3d": {}, image_fill: "x", transform: null }]);
+  for (const bbox of [[1, 2, 3, 4], [1, 2, 3], ["1", 2, 3, 4], [true, 1, 1, 1], [0, 0, -10, -10], [0.5, 1.5, 2.5, 3.5], [1e12, 0, 1, 1], [-1e300, 1e300, 1e300, 1], null, "x"]) {
+    add("位置", `bbox=${j(bbox)}`, [{ tbox: "t", bbox }, { rect: "r", bbox }, { line: "0,0->10,10", bbox }, { path: "M 0 0 L 5 5", bbox }]);
+  }
+  add("位置", "单独给边", [{ rect: "", bbox: [10, 10, 100, 50], left: 40, height: 20 }, { rect: "", left: 1, top: 2, width: 3, height: 4 }, { rect: "", bbox: [1, 2, 3, 4], width: null }, { rect: "" }]);
+  add("位置", "越界只报带字的", [
+    { tbox: "off the edge", bbox: [900, 500, 100, 100] }, { rect: "label", bbox: [-20, 10, 100, 40] }, { rect: "", bbox: [900, 500, 100, 100] },
+    { line: "0,0->200,0", bbox: [900, 10, 200, 1] }, { path: "M 0 0 L 2000 0", text: "p" }, { tbox: "fits", bbox: [0, 0, 960, 540] }, { tbox: " ", bbox: [2000, 0, 5, 5] },
+  ]);
+  LINES.forEach(line => add("线", `line ${j(line)}`, [{ line, bbox: [10, 10, 100, 50] }, { line, stroke: "#FF0000", line_ends: ["round", "triangle"] }]));
+  POLYLINES.forEach(lines => add("线", `lines ${j(lines)}`, [{ lines, bbox: [10, 10, 100, 50] }, { lines, fill: "#FF0000", text: "折线" }, { lines, stroke: "#00FF00", line_width: 3 }]));
+  PATHS.forEach(path => add("路径", j(path), [{ path, bbox: [10, 10, 100, 50] }, { path, stroke: "#000000", text: { runs: [{ text: "路" }] } }]));
+  const child = (n: number) => ({ tbox: `子${n}`, bbox: [n * 10, n * 5, 40, 20] });
+  const groups: [string, unknown][] = [
+    ["只分享样式", { group: [child(1), { rect: "", bbox: [0, 0, 5, 5] }], st: "Arial, ea:Kaiti SC, 8pt, #666666", fill: "#051C2C" }],
+    ["local_coord", { group: [child(1), child(2)], local_coord: true, bbox: [100, 100, 200, 120], id: "组", rot: 15, flip: "h" }],
+    ["local_coord 没有 bbox", { group: [child(1)], local_coord: true }],
+    ["嵌套", { group: [child(1), { group: [child(2), { line: "0,0->5,5" }], local_coord: 1, bbox: [5, 5, 50, 50] }], local_coord: "yes", bbox: [10, 20, 300, 200] }],
+    ["组里有负宽", { group: [{ rect: "", bbox: [100, 0, -50, 10] }], local_coord: true, bbox: [0, 0, 100, 100] }],
+    ["组里负宽有别的撑着", { group: [{ rect: "", bbox: [0, 0, 300, 10] }, { rect: "", bbox: [100, 0, -50, 10] }], local_coord: true, bbox: [0, 0, 100, 100] }],
+    ["组里坐标太大", { group: [{ rect: "", bbox: [3e9, 0, 1, 1] }, child(1)], local_coord: true, bbox: [0, 0, 100, 100] }],
+    ["组本身负宽", { group: [child(1)], local_coord: true, bbox: [0, 0, -100, 100] }],
+    ["组本身太大", { group: [child(1)], local_coord: true, bbox: [3e9, 0, 100, 100] }],
+    ["组里一个坏块", { group: [child(1), { line: "nonsense" }, { hexagon: "" }, child(2)], local_coord: true, bbox: [0, 0, 100, 100] }],
+    ["组里越界的字", { group: [{ tbox: "x", bbox: [900, 0, 100, 10] }], local_coord: true, bbox: [50, 0, 100, 100] }],
+    ["group=5", { group: 5, local_coord: true, bbox: [0, 0, 10, 10] }],
+    ["group=null", { group: null }],
+    ["group=null local_coord", { group: null, local_coord: true, bbox: [0, 0, 10, 10] }],
+    ["group=null local_coord 没 bbox", { group: null, local_coord: true }],
+    ["local_coord=0", { group: [child(1)], local_coord: 0, bbox: [0, 0, 10, 10] }],
+    ["local_coord=\"\"", { group: [child(1)], local_coord: "", bbox: [0, 0, 10, 10] }],
+  ];
+  groups.forEach(([name, block]) => add("组", name, [child(0), block, child(9)]));
+  add("组", "id 在组的前后", [{ group: [child(1)], local_coord: true, bbox: [0, 0, 10, 10] }, { rect: "", bbox: BOX }, { group: [child(2)], local_coord: true, bbox: [0, 0, 10, 10] }]);
+  add("其他", "嵌入和不认识的块", [{ embedded: "x.xlsx", bbox: BOX }, { hexagon: "", bbox: BOX }, {}]);
+  add("其他", "$for 出文字", [{ $for: "$items, column", items: ["a", 5, { runs: [{ text: "b", color: "nope" }] }], bbox: [0, 0, 300, 90], block: { tbox: "$items", fill: "#EEEEEE" } }]);
+  add("其他", "很多块", Array.from({ length: 60 }, (_, k) => ({ [k % 2 ? "rect" : "tbox"]: `第 ${k} 个`, bbox: [k * 15, k * 8, 40, 20] })));
+  return [...cases, ...mixedCases(200)];
+}
+
+function mixedCases(count: number): RenderCase[] {
+  let seed = 20261207;
+  const next = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
+  const pools: [string, unknown[]][] = [...Object.entries(BODY), ...Object.entries(BLOCK_TEXT), ...Object.entries(LOOKS), ...Object.entries(PARAGRAPH)];
+  const kinds = ["tbox", "rect", "circle", "trapezoid", "chevron", "arrow", "barc", "preset", "lines", "path", "line"];
+  const content = (kind: string) => (kind === "lines" ? pick(POLYLINES) : kind === "path" ? pick(PATHS) : kind === "line" ? pick(LINES) : pick(TEXTS));
+  const block = (depth: number): Record<string, unknown> => {
+    const kind = depth < 2 && next() < 0.15 ? "group" : pick(kinds);
+    const made: Record<string, unknown> = { [kind]: kind === "group" ? Array.from({ length: 2 }, () => block(depth + 1)) : content(kind), bbox: [next() * 900, next() * 500, next() * 300, next() * 200] };
+    if (kind === "group" && next() < 0.6) made.local_coord = true;
+    if (kind === "preset") made.preset = pick(["ppt.star5", "nope", "ppt.wave"]);
+    if (kind !== "group" && next() < 0.5) made.text = pick(TEXTS);
+    for (let k = Math.floor(next() * 5); k > 0; k -= 1) {
+      const [key, values] = pick(pools);
+      made[key] = pick(values);
+    }
+    if (next() < 0.3) made.st = pick(["Arial, 12pt", "bold, #FF0000", "ea:SimSun, 9pt, italic", "#80FF0000", "-bold, underline"]);
+    return made;
+  };
+  return Array.from({ length: count }, (_, index) =>
+    blockCase("混搭", String(index), Array.from({ length: 4 }, () => block(0)), { margin: pick([[0, 0, 0, 0], [5, 5, 2, 2]]), lang: pick([null, "zh-CN"]) }),
+  );
+}
+
 export function edgeCases(t: Templates): RenderCase[] {
   const cases: RenderCase[] = [];
   const add = (group: string, name: string, fields: object, panels?: object[]) => cases.push(one(group, name, fields, panels));

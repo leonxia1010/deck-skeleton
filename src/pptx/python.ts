@@ -8,7 +8,23 @@ export class OverflowError extends Error {
   override name = "OverflowError";
 }
 
-const SPACE = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+export class ZeroDivisionError extends Error {
+  override name = "ZeroDivisionError";
+}
+
+export class KeyError extends Error {
+  override name = "KeyError";
+}
+
+export class OSError extends Error {
+  override name = "OSError";
+}
+
+export class UnicodeEncodeError extends ValueError {
+  override name = "UnicodeEncodeError";
+}
+
+const SPACE ="\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 const EDGE_SPACE = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g");
 const IS_SPACE = new RegExp(`^[${SPACE}]$`);
 const NOT_PRINTABLE = /^[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]$/u;
@@ -32,22 +48,62 @@ function digitValue(char: string): number {
   return (char.codePointAt(0)! - start) % 10;
 }
 
-function typeName(value: Json): string {
-  return value === null ? "NoneType" : Array.isArray(value) ? "list" : "dict";
+export function typeName(value: Json): string {
+  if (value === null) return "NoneType";
+  if (typeof value === "boolean") return "bool";
+  if (typeof value === "number") return Number.isInteger(value) ? "int" : "float";
+  if (typeof value === "string") return "str";
+  return Array.isArray(value) ? "list" : "dict";
+}
+
+function asciiNumber(value: string): string {
+  return [...value]
+    .map(char => (char.codePointAt(0)! < 0x80 ? char : DIGIT.test(char) ? String(digitValue(char)) : IS_SPACE.test(char) ? " " : char))
+    .join("")
+    .replace(/^[ \t-\r]+|[ \t-\r]+$/g, "");
 }
 
 export function toFloat(value: Json): number {
   if (typeof value === "number") return value;
   if (typeof value === "boolean") return value ? 1 : 0;
   if (typeof value !== "string") throw new TypeError(`float() argument must be a string or a real number, not '${typeName(value)}'`);
-  const ascii = [...value]
-    .map(char => (char.codePointAt(0)! < 0x80 ? char : DIGIT.test(char) ? String(digitValue(char)) : IS_SPACE.test(char) ? " " : char))
-    .join("")
-    .replace(/^[ \t-\r]+|[ \t-\r]+$/g, "");
+  const ascii = asciiNumber(value);
   const special = SPECIAL.exec(ascii);
   if (special) return special[2]!.toLowerCase() === "nan" ? NaN : special[1] === "-" ? -Infinity : Infinity;
   if (!DECIMAL.test(ascii)) throw new ValueError(`could not convert string to float: ${repr(value)}`);
   return Number(ascii.replaceAll("_", ""));
+}
+
+export function toInt(value: Json): bigint {
+  if (typeof value === "number") return BigInt(Math.trunc(value));
+  if (typeof value === "boolean") return value ? 1n : 0n;
+  if (typeof value !== "string") throw new TypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(value)}'`);
+  const ascii = asciiNumber(value);
+  if (!/^[+-]?\d(?:_?\d)*$/.test(ascii)) throw new ValueError(`invalid literal for int() with base 10: ${repr(value)}`);
+  return BigInt(ascii.replaceAll("_", ""));
+}
+
+export function scaled(value: Json, factor: number): number {
+  if (typeof value === "number") return roundInt(value * factor);
+  if (typeof value === "boolean") return value ? factor : 0;
+  if (typeof value === "string" || Array.isArray(value)) throw new TypeError(`type ${typeName(value)} doesn't define __round__ method`);
+  throw new TypeError(`unsupported operand type(s) for *: '${typeName(value)}' and 'int'`);
+}
+
+export function lookup<T>(table: Readonly<Record<string, T>>, key: Json): T | undefined {
+  if (typeof key === "object" && key !== null) throw new TypeError(`unhashable type: '${typeName(key)}'`);
+  return typeof key === "string" && Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
+export function iterate(value: Json): Json[] {
+  if (Array.isArray(value)) return [...value];
+  if (typeof value === "string") return [...value];
+  if (typeof value === "object" && value !== null) return Object.keys(value);
+  throw new TypeError(`'${typeName(value)}' object is not iterable`);
+}
+
+export function splitWhitespace(text: string): string[] {
+  return text.split(new RegExp(`[${SPACE}]+`)).filter(part => part);
 }
 
 export function round(value: number, digits: number): number {

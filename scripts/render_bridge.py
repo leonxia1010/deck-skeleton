@@ -9,6 +9,7 @@ from lxml import etree  # noqa: E402
 from pptx_forge.renderer import render_files  # noqa: E402
 
 PARSER = etree.XMLParser(remove_blank_text=True, resolve_entities=False)
+FIELD = "{http://schemas.openxmlformats.org/drawingml/2006/main}fld"
 TIMES = {
     "{http://purl.org/dc/terms/}created",
     "{http://purl.org/dc/terms/}modified",
@@ -37,6 +38,8 @@ def normalized(path):
                 if name == "docProps/core.xml":
                     for child in [c for c in root if c.tag in TIMES]:
                         root.remove(child)
+                for field in root.iter(FIELD):
+                    field.set("id", "{FIELD}")
                 out[name] = etree.tostring(root, method="c14n").decode("utf-8")
             else:
                 out[name] = "sha256:" + hashlib.sha256(data).hexdigest()

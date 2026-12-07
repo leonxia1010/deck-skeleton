@@ -1,6 +1,7 @@
 import { DOMParser, XMLSerializer, onErrorStopParsing, type Document, type Element } from "@xmldom/xmldom";
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from "fflate";
 import { posix } from "node:path";
+import { xmlCompatible } from "./oxml.ts";
 
 export const NS = {
   a: "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -106,7 +107,7 @@ export function parseXml(text: string): Document {
 }
 
 export function serializeXml(doc: Document): string {
-  return DECLARATION + new XMLSerializer().serializeToString(doc.documentElement!);
+  return DECLARATION + new XMLSerializer().serializeToString(doc.documentElement!).replaceAll("\r", "&#13;");
 }
 
 export function children(parent: Element, ns: string, localName: string): Element[] {
@@ -137,7 +138,7 @@ export function sub(parent: Element, ns: string, qualifiedName: string, attrs: R
 }
 
 export function escapeXml(text: string): string {
-  return text.replace(/[<>&"]/g, ch => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[ch]!);
+  return text.replace(/[<>&"\t\n\r]/g, ch => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "\t": "&#9;", "\n": "&#10;", "\r": "&#13;" })[ch]!);
 }
 
 function extension(name: string): string {
@@ -186,7 +187,7 @@ function writeRels(source: PartName, rels: readonly Rel[]): string {
   const items = ordered.map(([, , rel]) => {
     const target = rel.external ? rel.target : posix.relative(posix.dirname(source), rel.target);
     const mode = rel.external ? ' TargetMode="External"' : "";
-    return `<Relationship Id="${escapeXml(rel.id)}" Type="${escapeXml(rel.type)}" Target="${escapeXml(target)}"${mode}/>`;
+    return `<Relationship Id="${escapeXml(rel.id)}" Type="${escapeXml(rel.type)}" Target="${escapeXml(xmlCompatible(target))}"${mode}/>`;
   });
   return `${DECLARATION}<Relationships xmlns="${NS.rels}">${items.join("")}</Relationships>`;
 }
