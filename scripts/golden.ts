@@ -165,7 +165,15 @@ async function target(s: Server, pages: string[], lang: string) {
   throw new Error("找不到能改字的地方");
 }
 
-async function settled(s: Server): Promise<void> {
+async function settled(s: Server, body: any): Promise<void> {
+  const token = typeof body?.token === "string" ? body.token : null;
+  const deadline = Date.now() + 60_000;
+  while (token) {
+    const now = (await s.get("/api/mtime")).body;
+    if (now.error || now.tokens?.includes(token)) break;
+    if (Date.now() > deadline) throw new Error(`等保存 ${token} 之后的重拼超过 60 秒`);
+    await Bun.sleep(50);
+  }
   let last = "", since = Date.now();
   while (Date.now() - since < 800) {
     const now = (await s.get("/api/mtime")).body.mtime;
@@ -182,7 +190,7 @@ async function edits(side: Side): Promise<void> {
   const s = await deck.serve();
   const change = async (name: string, call: Promise<{ status: number; body: any }>) => {
     const body = await reply(side, name, call);
-    await settled(s);
+    await settled(s, body);
     return body;
   };
   const hit = await target(s, pages, lang);
@@ -248,7 +256,7 @@ async function archiveFlow(side: Side): Promise<void> {
   const shas = new Map<string, string>();
   const step = async (name: string, call: Promise<{ status: number; body: any }>) => {
     const r = await call;
-    await settled(s);
+    await settled(s, r.body);
     return reply(side, name, Promise.resolve({ status: r.status, body: withoutShas(r.body, shas) })).then(() => r.body);
   };
   const base: string = (await step("01 存档列表（开始）", s.get("/api/archives"))).timeline[0].id;
@@ -320,7 +328,7 @@ async function editFlow(side: Side): Promise<void> {
   const s = await deck.serve();
   const step = async (name: string, call: Promise<{ status: number; body: any }>) => {
     const body = await reply(side, name, call);
-    await settled(s);
+    await settled(s, body);
     return body;
   };
   const save = (name: string, ...edits: unknown[]) => step(name, s.post("/api/save", { by: "金样", edits }));
@@ -462,7 +470,7 @@ async function pagesFlow(side: Side): Promise<void> {
   const shas = new Map<string, string>();
   const step = async (name: string, call: Promise<{ status: number; body: any }>) => {
     const r = await call;
-    await settled(s);
+    await settled(s, r.body);
     await reply(side, name, Promise.resolve({ status: r.status, body: withoutShas(r.body, shas) }));
     return r.body;
   };
