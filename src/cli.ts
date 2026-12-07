@@ -2,9 +2,11 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { isMainThread } from "node:worker_threads";
 import { main as build } from "./deck/build.ts";
+import { main as check } from "./deck/check.ts";
 import { DeckError, UsageError } from "./deck/error.ts";
 import { answerSubsets } from "./deck/fonts.ts";
 import { serve } from "./deck/serve.ts";
+import { main as pptx } from "./deck/topptx.ts";
 
 const MIN_BUN = "1.4.5";
 
@@ -32,8 +34,10 @@ else {
     if (command === "--version") console.log(version());
     else if (command === "build") await build(deckRoot(), args);
     else if (command === "serve") await serve(deckRoot(), args);
+    else if (command === "check") await check(deckRoot(), args);
+    else if (command === "pptx") await pptx(deckRoot(), args);
     else {
-      console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter] | serve [--port 端口] [--lan]");
+      console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter] | serve [--port 端口] [--lan] | check [--lang 语言] | pptx [--lang 语言] [-o 文件] [--version 版本] [--presenter] [--keep] [--forge 目录]");
       process.exit(2);
     }
   } catch (e) {
