@@ -1,7 +1,7 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { elements, find, findAll, insertBefore, is, iter, make, remove, sub, type Tag, walk, xmlCompatible } from "./oxml.ts";
+import { elements, find, findAll, getOrAdd, insertBefore, is, iter, make, remove, sub, type Tag, walk, xmlCompatible } from "./oxml.ts";
 import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./package.ts";
 import { ValueError } from "./python.ts";
 
@@ -42,10 +42,6 @@ function xmlText(value: string): string {
 function setText(element: Element, value: string): void {
   while (element.firstChild) element.removeChild(element.firstChild);
   if (value) element.appendChild(element.ownerDocument!.createTextNode(xmlText(value)));
-}
-
-function getOrAdd(parent: Element, tag: Tag, successors: readonly Tag[] = []): Element {
-  return find(parent, tag) ?? insertBefore(parent, make(parent.ownerDocument!, tag), successors);
 }
 
 function fragment(doc: Document, xml: string): Element {

@@ -231,6 +231,7 @@ const IMAGE_DIFFERS: Readonly<Record<string, string>> = {
   "jpeg-inside.webp": "后缀不是直通格式、里面是 JPEG 的图：Python 用 Pillow 转成 PNG，新的只会转 WebP，画占位框",
 };
 const PHOTO = "media/photo.png";
+const MANY_COLORS = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M2 2 22 22" stroke="currentColor"/><path d="M22 2 2 22" stroke = 'currentColor' fill="currentColor"/><circle cx="12" cy="12" r="5" fill="currentColor" stroke="currentColor"/></svg>`;
 const CLIPS: unknown[] = [
   { circle: "" }, { ellipse: 1 }, { path: "M 0 0 L 10 0 L 5 10 Z" }, { path: 5 }, { path: "bad" }, { path: "M 0 0 L 1e999 1" },
   { rect: "", corner_radius: 10 }, { rect: "", corner_radius: true }, { rect: "", corner_radius: -1 }, { rect: "", corner_radius: "5" },
@@ -274,10 +275,105 @@ function imageCases(): RenderCase[] {
   cases.push(imageCase("在组里", [{ group: [{ image: PHOTO, bbox: [10, 10, 80, 40] }, { image: "media/nope.png", bbox: [50, 50, 20, 20] }], local_coord: true, bbox: [100, 100, 300, 200] }]));
   cases.push(imageCase("$for 出图", [{ $for: "$items, row", items: [PHOTO, "media/icon.svg", "media/nope.png"], bbox: [0, 0, 300, 90], block: { image: "$items" } }]));
   cases.push(imageCase("很大的 svg", [{ image: "media/icon.svg", bbox: [0, 0, 960, 540] }, { image: "media/text.svg", bbox: [0, 0, 300, 100], fill: "#123456" }]));
-  cases.push(imageCase("越界的图", [{ image: PHOTO, bbox: [900, 500, 100, 100] }, { image: "media/nope.png", bbox: [-50, 0, 100, 100] }]));
+  cases.push(imageCase("svg 里几处 currentColor", [{ image: "media/many.svg", bbox: [0, 0, 40, 40], stroke: "#FF0000", fill: "#0000FF" }, { image: "media/many.svg", bbox: [50, 0, 40, 40] }], { "media/many.svg": MANY_COLORS }));
+  cases.push(imageCase("变形门槛附近", [[0, 0, 84, 40], [0, 50, 80, 42.2], [0, 100, 80, 38], [0, 150, 76, 40], [0, 200, 80, 40.5]].map(bbox => ({ image: PHOTO, bbox }))));
+  cases.push(imageCase("越界的图",[{ image: PHOTO, bbox: [900, 500, 100, 100] }, { image: "media/nope.png", bbox: [-50, 0, 100, 100] }]));
   cases.push(imageCase("文件名带引号", [{ image: "media/引号\".png", bbox: [10, 10, 80, 40] }], { 'media/引号".png': readFileSync(join(IMAGES, "photo.png")) }));
   cases.push(imageCase("文件名带控制字", [{ image: "media/a\u0007b.png", bbox: [10, 10, 80, 40] }], { "media/a\u0007b.png": readFileSync(join(IMAGES, "photo.png")) }));
   cases.push(imageCase("文件名带 & 和 <", [{ image: "media/a&<b>.png", bbox: [10, 10, 80, 40] }], { "media/a&<b>.png": readFileSync(join(IMAGES, "photo.png")) }));
+  return cases;
+}
+
+const CHART_BOX = [20, 20, 400, 240];
+const INFINITE = "__INFINITE__";
+const CHART_TABLE = [["x", "A", "B"], ["Q1", 1, 2], ["Q2", 3.5, null], ["Q3", -2, 0.25]];
+const CHART_KINDS = ["bar", "column", "line", "area", "pie", "doughnut"];
+const CHART_PAYLOADS: unknown[] = [
+  5, "x", null, [], {}, { type: "bar" }, { type: "scatter", data: { table: CHART_TABLE } }, { type: 5, data: { table: CHART_TABLE } }, { type: null, data: { table: CHART_TABLE } },
+  { mark: "bar", data: {} }, { encoding: {} }, { layout: "x" }, { nodes: [] }, { data: 5 }, { data: { table: [] } }, { data: { table: "x" } }, { data: { table: [[]] } },
+  { data: { table: [["x", "A"]] } }, { data: { table: [["x"], ["a"], ["b"]] } }, { data: { table: [{ tr: ["x", "A"] }, { tr: ["a", 1] }, { a: 1 }, { tr: "ab" }] } },
+  { data: { table: [["x", "A"], { tr: null }] } }, { data: { table: [["x", "A"], 5] } }, { data: { table: [["x", "A"], "ab"] } }, { data: { table: [["x", "A", "B"], ["a"], [], ["b", 1, 2, 3]] } },
+  { data: { table: [[1.5, 2, 1e20, true, null, { a: 1 }, [1]], ["a", 1, 2, 3, 4, 5, 6]] } }, { data: { table: [["x", "A"], [1.5, 1], [2, 2], [1e20, 3], [true, 4], [null, 5], [{ a: 1 }, 6], [-0.5, 7]] } },
+  { data: { table: [["x", "A"], ["a", true], ["b", "5"], ["c", null], ["d", { a: 1 }], ["e", 1e300], ["f", 1e-300], ["g", 0.1]] } },
+  { data: { table: [["x", "A"], ["a", 1 / 3], ["b", 1234567.890123456], ["c", 0.1 + 0.2], ["d", 2e-7 / 3], ["e", 9007199254740993], ["f", 123456789012345680000]] } },
+  { type: "pie", data: { table: [["x"], ["a"]] } }, { type: "doughnut", data: { table: [["x"], ["a"]] } }, { type: "line", data: { table: [["x"], ["a"]] } },
+  { type: "pie", data: { table: CHART_TABLE }, series: ["B", "A"] }, { data: { table: [["x", ...Array.from({ length: 30 }, (_, k) => `S${k}`)], ["a", ...Array.from({ length: 30 }, (_, k) => k)]] } },
+  { data: { table: [["x", "A"], ...Array.from({ length: 40 }, (_, k) => [`c${k}`, k * 1.5])] } },
+];
+const CHART_LABELS: unknown[] = [
+  "", "=SUM(1)", "=", "{=A1:A2}", "=LAMBDA(x,x)(1)", "=XSINGLE(1)", "=_xlfn.FILTER(A1)", "{=FILTER(A1,1)}", "http://x.test/a#b", "https://x.test/a b", "ftp://x", "mailto:a@b", "internal:Sheet1!A1",
+  "external:c:/x.xlsx#S!A1", "external:./rel", "file:///tmp/a", "file://", "external:", "external:a", "http:x", " sp", "sp ", "_x0041_", "a&<>\"'", "a\r\nb\rc", "\t", "<r>x</r>", "\u3000全角",
+  `http://x.test/${"a".repeat(2100)}`, "x".repeat(33000), "😀".repeat(16400), "\ud800", "a\u0001b", "\ufffe",
+];
+const CHART_SERIES: unknown[] = [
+  ["A"], ["B", "A"], ["nope"], [{ value: "B" }], [{ value: "Z" }, "A", "B"], [5], [true], [null], [], "A", 5, [{ value: 1 }], [{}], [{ value: "x" }], ["x", "x"], [{ value: "A" }, { value: "A" }],
+];
+const SERIES_STYLES: unknown[] = [
+  { fill: "#FF0000" }, { fill: "none" }, { fill: "bad" }, { fill: "#FF0000,#0000FF@45" }, { fill: "#80FF0000" }, { fill: 5 },
+  { points: [{ index: 0, fill: "#00FF00" }, { index: 2, fill: "#0000FF" }] }, { points: [{ index: true, fill: "#00FF00" }, { index: 1, fill: "#0000FF" }, { index: true, fill: "#FF00FF" }] },
+  { points: [{ index: -1, fill: "#00FF00" }] }, { points: [{ index: 1.5, fill: "#00FF00" }, { index: "1", fill: "#00FF00" }, { fill: "#00FF00" }, 5] }, { points: [{ index: 0, fill: "none" }] },
+  { points: [{ index: 0, fill: "#123456" }, { index: 0, fill: "#654321" }] }, { points: [{ index: 5e9, fill: "#00FF00" }] }, { points: [{ index: 0, fill: "bad" }] }, { points: "x" },
+  { labels: true }, { labels: {} }, { labels: 0 }, { labels: { format: "0.0" } }, { labels: { format: 5 } }, { labels: { format: "a\u0001" } }, { labels: { position: "outside" } },
+  { labels: { position: "inside" } }, { labels: { position: "center" } }, { labels: { position: "bogus" } }, { labels: { position: [1] } }, { labels: { position: null } },
+  { labels: { st: "Arial, 9pt, #FF0000, bold, italic, ea:SimSun, cs:Mangal" } }, { labels: { st: "0.5pt" } }, { labels: { st: "5000pt" } }, { labels: { st: "ea:SimSun" } },
+  { fill: "#FF0000", points: [{ index: 1, fill: "#00FF00" }], labels: { format: "0%", position: "outside", st: "8pt" } },
+];
+const CHART_KEYS: Record<string, unknown[]> = {
+  bar_gap: [40, 150, 0, 500, 600, -1, true, 2.7, "40", null],
+  axes: [
+    { x: { show: false }, y: { show: true } }, { x: { show: "" }, y: { show: 0 } }, { x: { stroke: "none" }, y: { stroke: "#FF0000" } }, { x: { stroke: "#80FF0000" }, y: { stroke: "#FF0000,#00FF00" } },
+    { x: { stroke: "NONE" }, y: { stroke: "bad" } }, { x: { stroke: 5 } }, { x: { labels: { st: "Arial, 9pt, #00FF00" } }, y: { labels: { st: "bold" } } }, { x: { labels: { st: "" } }, y: { labels: "x" } },
+    { y: { min: 0, max: 10 } }, { y: { min: -5.5, max: true } }, { y: { min: "5", max: null } }, { y: { min: 1e20, max: -1 } }, { x: { min: 0 } }, "x", { x: 5, y: [1] },
+    { x: { show: true, stroke: "#123456", labels: { st: "8pt" } }, y: { show: false, stroke: "none", min: 0, max: 25, labels: { st: "ea:SimSun, 7pt" } } },
+  ],
+  legend: [
+    { show: true }, { show: false }, { show: 0 }, { show: "" }, { position: "left" }, { position: "right" }, { position: "top", show: true }, { position: "bottom" }, { position: "bogus" },
+    { position: [1] }, { position: null }, { st: "Arial, 9pt, #FF0000, bold" }, { st: "0.5pt" }, "x", null,
+  ],
+};
+const CHART_FORMATS: unknown[] = [
+  ["", "0.0%"], ["", 2], ["", true], ["", { a: 1 }], ["", [1]], ["", "a<b"], ["", "a&amp;b&#65;"], ["", "&bogus;"], ["", "a]]>b"], ["", "\u0001"], ["", "&#1;"], "x", [0, "0", "0"],
+  ["", "General", "0.00"], ["", "0.00", "0.00"], ["", "a\tb\nc\rd \"e\""], ["", "\ud800"],
+];
+const CHART_BLOCK_KEYS: Record<string, unknown[]> = {
+  st: ["Arial, 9pt, #FF0000, bold, italic, ea:SimSun, cs:Mangal", "0.5pt", "ea:none", "-bold, -italic", "#80FF0000", "lt+ea:Georgia"],
+  chart_engine: ["mso", "vega_lite", "", 5, null, { a: 1 }],
+  id: ["图表", 5],
+  reflection: [1],
+  bbox: [null, [0, 0, -100, -50], [900, 500, 100, 100], [1e12, 0, 10, 10], [0.4, 0.6, 33.3, 33.3]],
+};
+
+function chartCase(name: string, blocks: unknown[], fields: object = { margin: [0, 0, 0, 0] }): RenderCase {
+  const text = doc(fields, [{ blocks }]).replaceAll(`"${INFINITE}"`, "1e400");
+  return { group: "图表", name, files: { "in.forge": text }, inputs: ["in.forge"] };
+}
+
+function chartCases(): RenderCase[] {
+  const cases: RenderCase[] = [];
+  const add = (name: string, blocks: unknown[], fields?: object) => cases.push(chartCase(name, blocks, fields));
+  const chart = (extra: object, kind = "bar") => ({ chart: { type: kind, data: { table: CHART_TABLE }, ...extra }, bbox: CHART_BOX });
+  for (const kind of CHART_KINDS) {
+    add(`${kind} 最简单`, [chart({}, kind)]);
+    SERIES_STYLES.forEach(style => add(`${kind} 系列 ${j(style)}`, [chart({ series: [{ value: "A", ...(style as object) }, "B"] }, kind)]));
+    for (const [key, values] of Object.entries(CHART_KEYS)) values.forEach(value => add(`${kind} ${key}=${j(value)}`, [chart({ [key]: value }, kind)]));
+    CHART_FORMATS.forEach(formats => add(`${kind} col_formats=${j(formats)}`, [chart({ data: { table: CHART_TABLE, col_formats: formats } }, kind)]));
+  }
+  CHART_PAYLOADS.forEach(payload => add(`chart=${j(payload)?.slice(0, 80)}`, [{ chart: payload, bbox: CHART_BOX }]));
+  CHART_LABELS.forEach(text => add(`类别 ${j(text)?.slice(0, 40)}`, [{ chart: { data: { table: [["x", "A"], [text, 1], ["b", 2]] } }, bbox: CHART_BOX }]));
+  CHART_LABELS.forEach(text => add(`系列名 ${j(text)?.slice(0, 40)}`, [{ chart: { data: { table: [["x", text, "B"], ["a", 1, 2]] } }, bbox: CHART_BOX }]));
+  CHART_SERIES.forEach(series => add(`series=${j(series)}`, [chart({ series })]));
+  for (const [key, values] of Object.entries(CHART_BLOCK_KEYS)) values.forEach(value => add(`${key}=${j(value)}`, [{ ...chart({}), [key]: value }]));
+  add("数是无穷大", [{ chart: { data: { table: [["x", "A"], ["a", INFINITE]] } }, bbox: CHART_BOX }]);
+  add("bar_gap 是无穷大", [chart({ bar_gap: INFINITE })]);
+  add("格式是无穷大", [chart({ data: { table: CHART_TABLE, col_formats: ["", INFINITE] } })]);
+  add("最小值是无穷大", [chart({ axes: { y: { min: INFINITE } } })]);
+  add("字号是无穷大", [{ ...chart({}), st: `${"9".repeat(400)}pt` }]);
+  add("三张图表", [chart({}), chart({}, "pie"), chart({}, "line")]);
+  add("坏图表夹在中间", [chart({}), chart({ bar_gap: 600 }), chart({ data: { table: [["x", "A"], ["a", INFINITE]] } }), chart({ series: [{ value: "A", points: [{ index: -1, fill: "#000000" }] }] }), chart({}, "doughnut")]);
+  add("在组里", [{ group: [chart({}), { tbox: "后", bbox: [0, 0, 50, 20] }], local_coord: true, bbox: [10, 10, 500, 300] }, { group: [chart({}, "pie")] }]);
+  add("$for 出图表", [{ $for: "$items, row", items: ["bar", "pie", "nope"], bbox: [0, 0, 900, 300], block: { chart: { type: "$items", data: { table: CHART_TABLE } } } }]);
+  add("页和整份的设定往下传", [chart({ series: [{ value: "A", labels: true }] })], { st: "Georgia, 11pt, #333333, ea:Kaiti SC", margin: [0, 0, 0, 0] });
+  add("图表前后的 id", [{ rect: "", bbox: BOX }, chart({}), { rect: "", bbox: BOX }, { ...chart({}), id: "二" }]);
   return cases;
 }
 
@@ -361,7 +457,7 @@ export function blockCases(): RenderCase[] {
   add("其他", "嵌入和不认识的块",[{ embedded: "x.xlsx", bbox: BOX }, { hexagon: "", bbox: BOX }, {}]);
   add("其他", "$for 出文字", [{ $for: "$items, column", items: ["a", 5, { runs: [{ text: "b", color: "nope" }] }], bbox: [0, 0, 300, 90], block: { tbox: "$items", fill: "#EEEEEE" } }]);
   add("其他", "很多块", Array.from({ length: 60 }, (_, k) => ({ [k % 2 ? "rect" : "tbox"]: `第 ${k} 个`, bbox: [k * 15, k * 8, 40, 20] })));
-  return [...cases, ...imageCases(), ...mixedCases(200)];
+  return [...cases, ...imageCases(), ...chartCases(), ...mixedCases(200)];
 }
 
 function mixedCases(count: number): RenderCase[] {

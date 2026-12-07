@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULT_TEMPLATE } from "../src/pptx/presentation.ts";
 import { renderFiles } from "../src/pptx/renderer.ts";
-import { blockType, isObject, type Json } from "../src/pptx/schema.ts";
 import { cleanUp, spawn, tempDir } from "../tests/harness.ts";
 import { forgeDir, keptForges, SAMPLES, stopResidents } from "./decks.ts";
 import { blockCases, deriveTemplates, edgeCases, PREP, type RenderCase } from "./render-cases.ts";
@@ -26,24 +25,6 @@ function bridge(forge: string, job: Job): Answer {
   return JSON.parse(done.stdout.toString()) as Answer;
 }
 
-const LATER = new Set(["chart"]);
-
-function later(value: Json): boolean {
-  if (!isObject(value)) return false;
-  const kind = blockType(value);
-  return (kind !== null && LATER.has(kind)) || (kind === "$for" && later(value.block ?? null));
-}
-
-function withoutLater(value: Json): Json {
-  if (Array.isArray(value)) return value.filter(item => !later(item)).map(withoutLater);
-  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutLater(item)]));
-  return value;
-}
-
-function withoutLaterBlocks(text: string): string {
-  return JSON.stringify(withoutLater(JSON.parse(text) as Json));
-}
-
 function withoutTemplate(text: string): string {
   const { template: _, ...rest } = JSON.parse(text) as Record<string, unknown>;
   return JSON.stringify(rest);
@@ -52,7 +33,7 @@ function withoutTemplate(text: string): string {
 function fixtures(forge: string): RenderCase[] {
   const dir = join(forge, "tests", "fixtures");
   const names = ["simple.forge", "chart.forge", "macros.forge"].filter(name => existsSync(join(dir, name)));
-  const files = Object.fromEntries(names.map(name => [name, withoutLaterBlocks(readFileSync(join(dir, name), "utf8"))]));
+  const files = Object.fromEntries(names.map(name => [name, readFileSync(join(dir, name), "utf8")]));
   return [
     ...names.map(name => ({ group: "pptx-forge 的样例", name, files: { [name]: files[name]! }, inputs: [name] })),
     { group: "pptx-forge 的样例", name: names.join(" + "), files, inputs: names },
@@ -65,7 +46,7 @@ function realCases(work: string, forge: string, samples: string): { cases: Rende
   mkdirSync(join(work, "real"));
   for (const { key, presenter, name, path } of keptForges(join(work, "real"), forge, samples)) {
     const label = `${key === "sample" ? "报价稿" : "研讨稿"}${presenter ? " 讲者版" : ""} ${name}`;
-    const text = withoutLaterBlocks(readFileSync(path, "utf8"));
+    const text = readFileSync(path, "utf8");
     const given = (JSON.parse(text) as { template?: unknown }).template;
     if (typeof given === "string") template ??= given;
     cases.push({ group: typeof given === "string" ? "真稿子 自己的底版" : "真稿子 没写底版", name: label, files: { "in.forge": text }, inputs: ["in.forge"] });

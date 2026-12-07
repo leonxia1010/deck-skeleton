@@ -5,6 +5,7 @@ import type { PartName } from "../package.ts";
 import type { Presentation } from "../presentation.ts";
 import { KeyError, OSError, repr, str, truthy, ValueError } from "../python.ts";
 import { type Block, blockType, SOURCE_KEY } from "../schema.ts";
+import { renderChart } from "./chart.ts";
 import { renderGroup } from "./group.ts";
 import { renderImage } from "./image.ts";
 import { renderLine, renderLines, renderPath } from "./line.ts";
@@ -21,6 +22,7 @@ export const RENDERERS: Readonly<Record<string, Renderer>> = {
   tbox: renderTbox,
   table: renderTable,
   image: renderImage,
+  chart: renderChart,
   line: renderLine,
   lines: renderLines,
   path: renderPath,

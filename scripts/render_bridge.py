@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import sys
 import zipfile
@@ -10,6 +11,7 @@ from pptx_forge.renderer import render_files  # noqa: E402
 
 PARSER = etree.XMLParser(remove_blank_text=True, resolve_entities=False)
 FIELD = "{http://schemas.openxmlformats.org/drawingml/2006/main}fld"
+SHEET = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 TIMES = {
     "{http://purl.org/dc/terms/}created",
     "{http://purl.org/dc/terms/}modified",
@@ -23,6 +25,36 @@ def render(case):
         return {"ok": True, "slides": result.slide_count, "warnings": result.warnings}
     except Exception as e:
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
+def workbook_cells(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        names = set(zf.namelist())
+
+        def read(name):
+            return etree.fromstring(zf.read(name), PARSER) if name in names else None
+
+        shared = read("xl/sharedStrings.xml")
+        strings = [] if shared is None else ["".join(t.text or "" for t in si.iter(SHEET + "t")) for si in shared.iter(SHEET + "si")]
+        styles = read("xl/styles.xml")
+        codes = {} if styles is None else {f.get("numFmtId"): f.get("formatCode") for f in styles.iter(SHEET + "numFmt")}
+        xfs = [] if styles is None or styles.find(SHEET + "cellXfs") is None else [xf.get("numFmtId", "0") for xf in styles.find(SHEET + "cellXfs")]
+        sheet = read("xl/worksheets/sheet1.xml")
+        lines = [f"col {dict(col.attrib)!r}" for col in sheet.iter(SHEET + "col")]
+        for cell in sheet.iter(SHEET + "c"):
+            style = int(cell.get("s", "0"))
+            number_format = (xfs[style], codes.get(xfs[style])) if style < len(xfs) else ("0", None)
+            formula, value = cell.find(SHEET + "f"), cell.find(SHEET + "v")
+            if formula is not None:
+                content = ("formula", formula.text or "", formula.get("t", ""))
+            elif value is None:
+                content = ("blank",)
+            elif cell.get("t") == "s":
+                content = ("string", strings[int(value.text)])
+            else:
+                content = (cell.get("t", "n"), value.text)
+            lines.append(f"{cell.get('r')} {content!r} {number_format!r}")
+    return "\n".join(lines)
 
 
 def normalized(path):
@@ -41,6 +73,8 @@ def normalized(path):
                 for field in root.iter(FIELD):
                     field.set("id", "{FIELD}")
                 out[name] = etree.tostring(root, method="c14n").decode("utf-8")
+            elif name.endswith(".xlsx"):
+                out[name] = workbook_cells(data)
             else:
                 out[name] = "sha256:" + hashlib.sha256(data).hexdigest()
     return out
