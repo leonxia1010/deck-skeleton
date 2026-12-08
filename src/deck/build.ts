@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ArchiveError, comparing, KEPT_AT_BUILD, keepIfAvailable } from "./archive.ts";
-import { byCodePoint, codePoints, DIGIT, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
+import { byCodePoint, codePoints, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
 import { escape, render } from "./charts.ts";
 import { outputName, readConfig, versionName, type Config, type Version, type View } from "./config.ts";
 import { DeckError, UsageError } from "./error.ts";
@@ -9,6 +9,7 @@ import { fontFaces } from "./fonts.ts";
 import { BLOCKS, INLINE, isElement, isNotes, marks as findMarks, OPAQUE, Section, stamp, textOf, VOID, walk, type Element, type Mark } from "./html.ts";
 import { dump, str, type Obj } from "./json.ts";
 import mimeTypes from "./mime.json";
+import { pageName } from "./names.ts";
 import { norm } from "./text.ts";
 
 export type Page = {
@@ -95,15 +96,6 @@ export function pageFiles(root: string, ref: string | null = null): [string, str
   }
   const names = git(root, ["ls-tree", "-z", "--name-only", ref, "pages/"]).toString().split("\0").filter(n => n.endsWith(".html"));
   return names.sort(byCodePoint).map(n => [basename(n), git(root, ["show", `${ref}:${n}`]).toString()]);
-}
-
-function stem(fileName: string): string {
-  const k = fileName.lastIndexOf(".");
-  return k > 0 && k < fileName.length - 1 ? fileName.slice(0, k) : fileName;
-}
-
-export function pageName(fileName: string): string {
-  return stem(basename(fileName)).replace(new RegExp(`^${DIGIT}+[-_]`, "u"), "");
 }
 
 export function langName(lang: string): string {

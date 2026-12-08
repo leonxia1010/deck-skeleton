@@ -2,11 +2,12 @@ import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFil
 import { basename, join } from "node:path";
 import { getSystemErrorMessage } from "node:util";
 import * as archive from "./archive.ts";
-import { audiencesIn, langName, PAGE_FOR, pageName, parsePage, readPage } from "./build.ts";
+import { audiencesIn, langName, PAGE_FOR, parsePage, readPage } from "./build.ts";
 import { versionName, type Config } from "./config.ts";
 import { byCodePoint, DIGIT, words } from "./chars.ts";
 import { BadRequest, DeckError } from "./error.ts";
 import { isObj, parse, truthy, type Json, type Obj } from "./json.ts";
+import { pageName } from "./names.ts";
 
 export class Conflict extends DeckError {
   constructor(message: string, readonly current: Json = null) {

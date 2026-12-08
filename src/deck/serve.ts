@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
 import { main as build, readText, workPage } from "./build.ts";
@@ -193,6 +194,58 @@ class Line {
   }
 }
 
+function topHtml(dir: string): string[] {
+  return readdirSync(dir).filter(f => f.endsWith(".html"));
+}
+
+async function rendered(root: string, sha: string): Promise<string> {
+  const cache = join(tmpdir(), "deck-skeleton-archive");
+  const skeleton = strip(readFileSync(join(root, "skeleton", "VERSION"), "utf8"));
+  const out = join(cache, `${archive.onTheLine(root, sha)}-${skeleton}.html`);
+  if (existsSync(out) && statSync(out).isFile()) return out;
+  const tmp = mkdtempSync(join(tmpdir(), "tmp"));
+  try {
+    const deck = join(tmp, "deck"), index = join(tmp, "index");
+    mkdirSync(deck);
+    archive.checkout(root, sha, deck, index);
+    cpSync(join(root, "skeleton"), join(deck, "skeleton"), { recursive: true });
+    let cfg: Config;
+    try {
+      cfg = readConfig(deck);
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      throw new ArchiveError("那一份用现在的骨架拼不出来：" + e.message);
+    }
+    for (const font of cfg.fonts) {
+      const there = join(deck, font.file), here = join(root, font.file);
+      if (!existsSync(there) && existsSync(here) && statSync(here).isFile()) {
+        mkdirSync(dirname(there), { recursive: true });
+        copyFileSync(here, there);
+      }
+    }
+    const version = cfg.versions.has("internal") ? "internal" : [...cfg.versions.keys()][0]!;
+    const before = new Set(topHtml(deck));
+    const said: string[] = [];
+    let failed = "";
+    try {
+      await build(deck, ["--version", version], archive.KEPT_AT_BUILD, line => said.push(line));
+    } catch (e) {
+      if (!(e instanceof Error)) throw e;
+      failed = e.message;
+    }
+    const made = topHtml(deck).filter(f => !before.has(f)).sort(byCodePoint);
+    if (failed || !made.length) {
+      const lines = strip(failed || said.join("\n")).split("\n").filter(Boolean);
+      throw new ArchiveError("那一份用现在的骨架拼不出来：" + (lines.at(-1) ?? "没有输出"));
+    }
+    mkdirSync(cache, { recursive: true });
+    renameSync(join(deck, made[0]!), out);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  return out;
+}
+
 export class Service {
   private readonly state: State = { seen: new Map(), builds: new Map(), pending: [], fonts: "", error: "", n: 0 };
   private readonly start = Date.now().toString(16);
@@ -380,7 +433,7 @@ export class Service {
     "/api/archive/view": async (url, local) => {
       if (!local) return reply(403, "只在这台电脑上能看", "text/plain; charset=utf-8");
       try {
-        const file = await this.writes.run(() => archive.rendered(this.root, url.searchParams.get("id") ?? ""));
+        const file = await this.writes.run(() => rendered(this.root, url.searchParams.get("id") ?? ""));
         return reply(200, readFileSync(file), "text/html; charset=utf-8");
       } catch (e) {
         if (!(e instanceof ArchiveError)) throw e;

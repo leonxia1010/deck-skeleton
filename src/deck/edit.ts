@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { FOR_ATTR, lintPage, pageFiles, pageName, readText, splitext, themeColors } from "./build.ts";
+import { FOR_ATTR, lintPage, pageFiles, readText, splitext, themeColors } from "./build.ts";
 import type { Config } from "./config.ts";
 import { byCodePoint, DIGIT, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
 import { BrokenFile } from "./error.ts";
 import { CELLS, classes, isElement, isNotes, OPAQUE, Section, sig, textOf, tree, unescape, VOID, walk, type Element, type Node } from "./html.ts";
 import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
+import { pageName } from "./names.ts";
 import { Conflict, filesNow, forOf, isPageKind, save as savePageList, still, undo as undoPageOp, WHAT, whoName, type PageOps } from "./pages.ts";
 import { at as atOf, norm } from "./text.ts";
 

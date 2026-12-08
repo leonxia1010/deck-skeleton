@@ -1,10 +1,8 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { main as build, pageName } from "./build.ts";
 import { byCodePoint, strip } from "./chars.ts";
-import { readConfig, type Config } from "./config.ts";
 import { DeckError } from "./error.ts";
+import { pageName } from "./names.ts";
 
 export const KEPT_AT_BUILD = "build";
 export const KEPT_AT_PAGE_SAVE = "page-save";
@@ -153,7 +151,7 @@ export function namesEver(root: string): Set<string> {
   return new Set(files.filter(p => p.endsWith(".html")).map(pageName));
 }
 
-function onTheLine(root: string, sha: string): string {
+export function onTheLine(root: string, sha: string): string {
   if (!SHA.test(sha) || !newest(root) || git(root, ["merge-base", "--is-ancestor", sha, ARCHIVE_LINE], { tolerate: [1, 128] }) === null) {
     throw new ArchiveError("没有这一份存档");
   }
@@ -217,55 +215,7 @@ function restorePage(root: string, sha: string, page: string): string[] {
   return [target];
 }
 
-function topHtml(dir: string): string[] {
-  return readdirSync(dir).filter(f => f.endsWith(".html"));
-}
-
-export async function rendered(root: string, sha: string): Promise<string> {
-  const cache = join(tmpdir(), "deck-skeleton-archive");
-  const skeleton = strip(readFileSync(join(root, "skeleton", "VERSION"), "utf8"));
-  const out = join(cache, `${onTheLine(root, sha)}-${skeleton}.html`);
-  if (existsSync(out) && statSync(out).isFile()) return out;
-  const tmp = mkdtempSync(join(tmpdir(), "tmp"));
-  try {
-    const deck = join(tmp, "deck"), index = join(tmp, "index");
-    mkdirSync(deck);
-    git(root, ["read-tree", sha], { index });
-    git(root, ["checkout-index", "-a", `--prefix=${deck}/`], { index });
-    cpSync(join(root, "skeleton"), join(deck, "skeleton"), { recursive: true });
-    let cfg: Config;
-    try {
-      cfg = readConfig(deck);
-    } catch (e) {
-      if (!(e instanceof DeckError)) throw e;
-      throw new ArchiveError("那一份用现在的骨架拼不出来：" + e.message);
-    }
-    for (const font of cfg.fonts) {
-      const there = join(deck, font.file), here = join(root, font.file);
-      if (!existsSync(there) && existsSync(here) && statSync(here).isFile()) {
-        mkdirSync(dirname(there), { recursive: true });
-        copyFileSync(here, there);
-      }
-    }
-    const version = cfg.versions.has("internal") ? "internal" : [...cfg.versions.keys()][0]!;
-    const before = new Set(topHtml(deck));
-    const said: string[] = [];
-    let failed = "";
-    try {
-      await build(deck, ["--version", version], KEPT_AT_BUILD, line => said.push(line));
-    } catch (e) {
-      if (!(e instanceof Error)) throw e;
-      failed = e.message;
-    }
-    const made = topHtml(deck).filter(f => !before.has(f)).sort(byCodePoint);
-    if (failed || !made.length) {
-      const lines = strip(failed || said.join("\n")).split("\n").filter(Boolean);
-      throw new ArchiveError("那一份用现在的骨架拼不出来：" + (lines.at(-1) ?? "没有输出"));
-    }
-    mkdirSync(cache, { recursive: true });
-    renameSync(join(deck, made[0]!), out);
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
-  return out;
+export function checkout(root: string, sha: string, into: string, index: string): void {
+  git(root, ["read-tree", onTheLine(root, sha)], { index });
+  git(root, ["checkout-index", "-a", `--prefix=${into}/`], { index });
 }
