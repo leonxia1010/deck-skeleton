@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -24,7 +24,7 @@ function remember(key: string, data: string): void {
   try {
     const dir = cacheDir();
     if (!existsSync(dir)) mkdirSync(dir);
-    const tmp = join(dir, key + ".tmp");
+    const tmp = join(dir, `${key}.${randomUUID()}.tmp`);
     writeFileSync(tmp, data, "ascii");
     renameSync(tmp, join(dir, key));
     const byAge = readdirSync(dir).map(f => join(dir, f)).map(f => [f, statSync(f).mtimeMs] as const).sort((a, b) => a[1] - b[1]);
