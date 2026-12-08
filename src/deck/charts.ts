@@ -1,7 +1,7 @@
 import { ENDS, S, STARTS, WORD } from "./chars.ts";
 import { DeckError } from "./error.ts";
 import { unescape } from "./html.ts";
-import { parse, str, truthy, type Json, type Obj } from "./json.ts";
+import { isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
 
 type Num = bigint | number;
 type Spec = Obj & { series: (Obj & { values: Num[] })[]; categories: Json[] };
@@ -87,11 +87,17 @@ function check(raw: Json, where: string): Spec {
   const bad = (msg: string): never => {
     throw new DeckError(`${where} 的图表：${msg}`);
   };
+  if (!isObj(raw)) bad(`data-chart 要写成 {"type": …, "categories": […], "series": […]}`);
   const spec = raw as Obj;
   const kind = spec.type;
   if (typeof kind !== "string" || !TYPES.includes(kind)) bad(`type 要是 ${TYPES.join("、")} 之一`);
   const cats = spec.categories, series = spec.series;
   if (!truthy(cats) || !truthy(series)) bad("要有 categories 和 series");
+  if (!Array.isArray(cats)) bad("categories 要写成类别名的列表，如 [\"甲\", \"乙\"]");
+  if (!Array.isArray(series) || !series.every(s => isObj(s) && Array.isArray(get(s, "values", [])))) {
+    bad("series 要写成每组数一项的列表，如 [{\"name\": \"销量\", \"values\": [10, 20]}]");
+  }
+  if ("highlight" in spec && !Array.isArray(spec.highlight)) bad("highlight 要写成类别名的列表");
   const list = series as Obj[], categories = cats as Json[];
   for (const s of list) {
     const vals = get(s, "values", []) as Json[];
