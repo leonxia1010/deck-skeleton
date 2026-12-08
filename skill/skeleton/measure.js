@@ -846,7 +846,10 @@
       pages.push({ name: s.getAttribute('data-page'), title: ttl ? ttl.textContent.replace(/\s+/g, ' ').trim() : '', bg: color(scs.backgroundColor), items: items });
       s.classList.remove('on');
     }
-    return { pages: pages, warnings: warnings, rasters: rasters.map(function (x) { return { id: x.id, page: +x.page, box: x.box, mode: x.mode }; }) };
+    var rcs = getComputedStyle(document.documentElement), ask = opt.tokens || { colors: [], fonts: [] }, tokens = { colors: {}, fonts: {} };
+    ask.colors.forEach(function (n) { tokens.colors[n] = color(rcs.getPropertyValue(n).trim()); });
+    ask.fonts.forEach(function (n) { tokens.fonts[n] = family(rcs.getPropertyValue(n)); });
+    return { pages: pages, warnings: warnings, tokens: tokens, rasters: rasters.map(function (x) { return { id: x.id, page: +x.page, box: x.box, mode: x.mode }; }) };
   };
 
   window.__deckIsolate = function (pageNo, id, mode) {
