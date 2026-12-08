@@ -1,5 +1,5 @@
 import { INHERITED_PROPS } from "./context.ts";
-import { repr, round, str, strip, truthy } from "./python.ts";
+import { repr, round, str, strip } from "./python.ts";
 import { type Block, ForgeError, isObject, type Json, type JsonObject, MACRO_TYPES, SOURCE_KEY } from "./schema.ts";
 
 export type Warn = (path: string, message: string) => void;

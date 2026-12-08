@@ -3,7 +3,6 @@ import { dropBlankText, sub, xmlCompatible } from "./oxml.ts";
 import { CONTENT_TYPE, NS, type Package, type PartName, parseXml, REL } from "./package.ts";
 import { addChartFrame } from "./presentation.ts";
 import { floatStr, IndexError, str, ValueError } from "./python.ts";
-import type { Json } from "./schema.ts";
 import { categoryWorkbook, type SeriesColumn } from "./xlsx.ts";
 
 export type ChartKind = "column" | "line" | "area" | "pie" | "doughnut";
