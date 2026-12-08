@@ -16,7 +16,12 @@ bun test
 | 本地服务 | `bun src/cli.ts serve --port N` |
 | `.forge` 出 PPTX | `bun src/cli.ts forge …` |
 
-稿子里带的是打包好的 `skill/skeleton/cli.js`。`bundle.test.ts` 查它是不是现在的 `src/` 打出来的；改了 `src/` 以后跑 `bun scripts/bundle.ts skill/skeleton` 再提交。
+稿子里带的是打包好的 `skill/skeleton/cli.js`。`bundle.test.ts` 查这几样：
+
+- 它是不是现在的 `src/` 打出来的。改了 `src/` 以后跑 `bun scripts/bundle.ts skill/skeleton` 再提交。
+- 用它新建一份稿子，再用稿子里的那份拼装，都不出错。
+- `skill/skeleton` 里有没有旧文件：打包不再产出、`src/` 里也没有哪里按名字读的，就算旧文件。
+- `package.json` 的 `packageManager` 是不是跑测试的这个 Bun。换了 Bun 重新打包时，一起改这一行。发版脚本靠它判断本机 Bun 和打包时的是不是同一个。
 
 pptx-forge 的测试搬到了哪里见 `tests/forge-tests.md`。
 

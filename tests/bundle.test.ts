@@ -49,6 +49,16 @@ test("技能里的 cli.js 和 wasm 是现在的 src 打出来的；改了 src �
   for (const name of outputs) expect({ name, same: readFileSync(join(fresh, name)).equals(readFileSync(join(root, "skill", "skeleton", name))) }).toEqual({ name, same: true });
 });
 
+test("用技能里打包好的 cli.js 新建稿子，再用稿子里的 cli.js 拼出网页", () => {
+  const tmp = tempDeck();
+  const deck = join(tmp, "稿子");
+  const made = Bun.spawnSync([process.execPath, join(root, "skill", "skeleton", "cli.js"), "new", deck, "--title", "测试", "--langs", "zh-Hans,en"], { cwd: tmp });
+  expect([made.exitCode, made.stderr.toString()]).toEqual([0, ""]);
+  const built = cli(deck, "build");
+  expect([built.exitCode, built.stderr.toString()]).toEqual([0, ""]);
+  expect(readFileSync(join(deck, "index.html"), "utf8")).toContain("window.DECK=");
+});
+
 test("package.json 的 packageManager 记着打包用的 Bun 版本；换了 Bun 重新打包时一起改", () => {
   const { packageManager } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   expect(packageManager).toBe(`bun@${Bun.version}`);
