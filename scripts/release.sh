@@ -36,7 +36,7 @@ if git -C "$REPO" cat-file -e "$TAG:skill/skeleton/cli.js" 2>/dev/null; then
   BUILT_WITH="$(git -C "$REPO" show "$TAG:package.json" | sed -n 's/^ *"packageManager": *"bun@\([^"]*\)".*/\1/p')"
   LOCAL_BUN="$(bun --version)"
   if [ -n "$BUILT_WITH" ] && [ "$BUILT_WITH" != "$LOCAL_BUN" ]; then
-    echo "注意：$TAG 的包是 Bun $BUILT_WITH 打的，本机是 Bun $LOCAL_BUN，没核对包和 src/ 对不对得上。要核对，先装 Bun $BUILT_WITH：curl -fsSL https://bun.com/install | bash -s \"bun-v$BUILT_WITH\"" >&2
+    echo "注意：${TAG} 的包是 Bun ${BUILT_WITH} 打的，本机是 Bun ${LOCAL_BUN}，没核对包和 src/ 对不对得上。要核对，先装 Bun ${BUILT_WITH}：curl -fsSL https://bun.com/install | bash -s \"bun-v${BUILT_WITH}\"" >&2
   else
     mkdir "$TMP/src" "$TMP/fresh"
     git -C "$REPO" archive "$TAG" | tar -x -C "$TMP/src"
