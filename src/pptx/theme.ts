@@ -1,0 +1,90 @@
+import type { Element } from "@xmldom/xmldom";
+import { elements, find, removeChildren, sub, type Tag } from "./oxml.ts";
+import { NS, Package, type PartName, REL } from "./package.ts";
+
+export const SCHEME_COLORS = ["tx1", "bg1", "tx2", "bg2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"] as const;
+export const THEME_FONTS = ["major", "minor"] as const;
+export type SchemeColor = (typeof SCHEME_COLORS)[number];
+export type ThemeFont = (typeof THEME_FONTS)[number];
+export type SchemeRgb = Readonly<Partial<Record<SchemeColor, string>>>;
+export type Theme = Readonly<{ colors: SchemeRgb; fonts: Readonly<Partial<Record<ThemeFont, string>>> }>;
+export type Typefaces = Readonly<{ latin: string; ea: string }>;
+export type ThemeRead = Readonly<{ colors: SchemeRgb; fonts: Readonly<Partial<Record<ThemeFont, Typefaces>>> }>;
+
+const STANDARD_SLOT: Readonly<Partial<Record<SchemeColor, string>>> = { tx1: "dk1", bg1: "lt1", tx2: "dk2", bg2: "lt2" };
+const COLOR_CHOICES: readonly Tag[] = ["a:scrgbClr", "a:srgbClr", "a:hslClr", "a:sysClr", "a:schemeClr", "a:prstClr"];
+const FONT_TAG: Readonly<Record<ThemeFont, Tag>> = { major: "a:majorFont", minor: "a:minorFont" };
+
+export class ThemeError extends Error {
+  override name = "ThemeError";
+}
+
+type Parts = Readonly<{ slot: (name: SchemeColor) => Element | undefined; font: (name: ThemeFont) => Element | undefined }>;
+
+function parts(pkg: Package, main: PartName): Parts {
+  const masters = find(pkg.xml(main).documentElement!, "p:sldMasterIdLst");
+  const first = masters && find(masters, "p:sldMasterId");
+  if (!first) throw new ThemeError("no slide master");
+  const master = pkg.rel(main, first.getAttributeNS(NS.r, "id") ?? "").target as PartName;
+  const themePart = pkg.related(master, REL.theme)[0];
+  const elementsOfTheme = themePart && find(pkg.xml(themePart).documentElement!, "a:themeElements");
+  if (!elementsOfTheme) throw new ThemeError("the slide master has no theme");
+  const map = find(pkg.xml(master).documentElement!, "p:clrMap");
+  const colors = find(elementsOfTheme, "a:clrScheme");
+  const fonts = find(elementsOfTheme, "a:fontScheme");
+  return {
+    slot: name => colors && find(colors, `a:${map?.getAttribute(name) || STANDARD_SLOT[name] || name}`),
+    font: name => fonts && find(fonts, FONT_TAG[name]),
+  };
+}
+
+function rgbIn(slot: Element): string | undefined {
+  const color = elements(slot)[0];
+  const value = color?.localName === "srgbClr" ? color.getAttribute("val") : color?.localName === "sysClr" ? color.getAttribute("lastClr") : null;
+  return value && /^[0-9A-Fa-f]{6}$/.test(value) ? value.toUpperCase() : undefined;
+}
+
+export function readTheme(pkg: Package, main: PartName): ThemeRead {
+  const { slot, font } = parts(pkg, main);
+  const colors: Partial<Record<SchemeColor, string>> = {};
+  for (const name of SCHEME_COLORS) {
+    const element = slot(name);
+    const rgb = element && rgbIn(element);
+    if (rgb) colors[name] = rgb;
+  }
+  const fonts: Partial<Record<ThemeFont, Typefaces>> = {};
+  for (const name of THEME_FONTS) {
+    const element = font(name);
+    const latin = element && find(element, "a:latin")?.getAttribute("typeface");
+    if (element && latin) fonts[name] = { latin, ea: find(element, "a:ea")?.getAttribute("typeface") ?? "" };
+  }
+  return { colors, fonts };
+}
+
+export function writeTheme(pkg: Package, main: PartName, theme: Theme): void {
+  const { slot, font } = parts(pkg, main);
+  for (const name of SCHEME_COLORS) {
+    const rgb = theme.colors[name];
+    const element = slot(name);
+    if (rgb === undefined || !element) continue;
+    removeChildren(element, COLOR_CHOICES);
+    sub(element, "a:srgbClr", { val: rgb });
+  }
+  for (const name of THEME_FONTS) {
+    const typeface = theme.fonts[name];
+    const element = font(name);
+    if (typeface !== undefined && element) find(element, "a:latin")?.setAttribute("typeface", typeface);
+  }
+}
+
+export function readThemeFile(bytes: Uint8Array): ThemeRead {
+  let pkg: Package;
+  try {
+    pkg = Package.open(bytes);
+  } catch (error) {
+    throw new ThemeError(error instanceof Error ? error.message : String(error));
+  }
+  const main = pkg.related("/", REL.officeDocument)[0];
+  if (main === undefined) throw new ThemeError("no main document part");
+  return readTheme(pkg, main);
+}

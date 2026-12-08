@@ -1,3 +1,5 @@
+import { SCHEME_COLORS, type Theme, THEME_FONTS } from "./theme.ts";
+
 export type Json = null | boolean | number | string | readonly Json[] | JsonObject;
 export type JsonObject = { readonly [key: string]: Json };
 export type Block = JsonObject;
@@ -46,6 +48,7 @@ export function isObject(value: Json | undefined): value is JsonObject {
 }
 
 export type Guide = Readonly<{ orient: "v" | "h"; pos: number }>;
+export type { Theme };
 
 export type Panel = Readonly<{
   title: string | null;
@@ -73,6 +76,7 @@ export type Document = Readonly<{
   page_start: number;
   lang: string | null;
   guides: readonly Guide[] | null;
+  theme: Theme | null;
   panels: readonly Panel[];
   sections: readonly Json[];
   extra: JsonObject;
@@ -230,6 +234,37 @@ const guide: Read<Guide> = (value, loc) => {
   return { orient: field(source, "orient", loc, literal(["v", "h"]), undefined), pos: field(source, "pos", loc, float, undefined) };
 };
 
+const THEME_FIELDS = ["colors", "fonts"];
+const THEME_RGB = /^#[0-9A-Fa-f]{6}$/;
+
+function named<K extends string, T>(source: JsonObject, key: string, loc: string, names: readonly K[], read: Read<T>): Partial<Record<K, T>> {
+  const given = field(source, key, loc, object, {});
+  const out: Partial<Record<K, T>> = {};
+  for (const [name, value] of Object.entries(given)) {
+    const known = names.find(candidate => candidate === name);
+    if (known === undefined) throw new Invalid(`${loc}/${key}/${name}`, `Input should be one of ${names.join(", ")}`);
+    out[known] = read(value, `${loc}/${key}/${name}`);
+  }
+  return out;
+}
+
+const themeRgb: Read<string> = (value, loc) => {
+  if (typeof value !== "string" || !THEME_RGB.test(value)) throw new Invalid(loc, "Input should be a colour written as #RRGGBB");
+  return value.slice(1).toUpperCase();
+};
+
+const typeface: Read<string> = (value, loc) => {
+  if (typeof value !== "string" || !value.trim()) throw new Invalid(loc, "Input should be a font name");
+  return value;
+};
+
+const theme: Read<Theme> = (value, loc) => {
+  const source = model(value, loc, "Theme");
+  const unknown = Object.keys(source).find(key => !THEME_FIELDS.includes(key));
+  if (unknown !== undefined) throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  return { colors: named(source, "colors", loc, SCHEME_COLORS, themeRgb), fonts: named(source, "fonts", loc, THEME_FONTS, typeface) };
+};
+
 const PANEL_FIELDS = ["title", "layout", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
 
 const panel: Read<Panel> = (value, loc) => {
@@ -250,7 +285,7 @@ const panel: Read<Panel> = (value, loc) => {
   };
 };
 
-const DOCUMENT_FIELDS = ["schema_version", "template", "source_mime", "unit", "width", "height", "st", "margin", "page_start", "lang", "guides", "panels", "sections"];
+const DOCUMENT_FIELDS = ["schema_version", "template", "source_mime", "unit", "width", "height", "st", "margin", "page_start", "lang", "guides", "theme", "panels", "sections"];
 
 export function parseDocument(raw: JsonObject): Document {
   const at = <T>(key: string, read: Read<T>, fallback: T | undefined) => field(raw, key, "", read, fallback);
@@ -267,6 +302,7 @@ export function parseDocument(raw: JsonObject): Document {
       page_start: at("page_start", int, 1),
       lang: at("lang", optional(text), null),
       guides: at("guides", optional(listOf(guide)), null),
+      theme: at("theme", optional(theme), null),
       panels: at("panels", listOf(panel), undefined),
       sections: at("sections", list, []),
       extra: extras(raw, DOCUMENT_FIELDS),
@@ -284,6 +320,6 @@ export function dumpPanel(panel: Panel): JsonObject {
 }
 
 export function dumpDocument(document: Document): JsonObject {
-  const { panels: _, extra, given: __, ...fields } = document;
+  const { panels: _, extra, given: __, theme: ___, ...fields } = document;
   return { ...fields, ...extra };
 }
