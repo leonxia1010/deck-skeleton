@@ -234,9 +234,10 @@ export class Service {
     try {
       info = await build(this.root, [], keptAt, say);
     } catch (e) {
-      if (!(e instanceof DeckError)) throw e;
-      this.state.error = e.message;
-      throw new BuildFailed(e.message);
+      const said = plainMessage(e);
+      if (said === null) console.error(e);
+      this.state.error = said ?? `拼装出错了：${e instanceof Error ? e.message : String(e)}`;
+      throw new BuildFailed(this.state.error);
     }
     this.state.error = "";
     this.state.fonts = info!.fonts;
@@ -254,7 +255,7 @@ export class Service {
       await new Promise(resolve => setImmediate(resolve));
       const tokens = this.state.pending;
       this.state.pending = [];
-      if (tokens.length) await this.rebuildNow(tokens).catch(e => { if (!(e instanceof BuildFailed)) console.error(e); });
+      if (tokens.length) await this.rebuildNow(tokens).catch(quiet);
     });
     return token;
   }
