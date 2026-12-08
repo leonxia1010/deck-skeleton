@@ -355,17 +355,15 @@ export function addChartFrame(tree: Element, relationshipId: string, box: Box): 
   return frame;
 }
 
-export function addPicture(tree: Element, relationshipId: string, description: string, box: Box): Element {
+export function addPicture(tree: Element, relationshipId: string, box: Box): Element {
   const id = nextShapeId(tree);
   const [x, y, cx, cy] = box;
   const picture = fragment(
     tree.ownerDocument!,
-    `<p:pic ${DECLARE}><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id - 1}" descr=""/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
+    `<p:pic ${DECLARE}><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id - 1}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
       `<p:blipFill><a:blip r:embed="${relationshipId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
       `<p:spPr><a:xfrm><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${int(cx)}" cy="${int(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
   );
-  if (description.includes('"') || NOT_XML_CHAR.test(description)) throw new Error(`the picture template cannot hold the file name ${description}`);
-  find(find(picture, "p:nvPicPr")!, "p:cNvPr")!.setAttribute("descr", description);
   insertBefore(tree, picture, ["p:extLst"]);
   recalculateExtents(tree);
   return picture;

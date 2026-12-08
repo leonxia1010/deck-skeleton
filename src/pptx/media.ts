@@ -2,7 +2,7 @@ import { dotsPerInch, identify, type ImageInfo } from "./image-file.ts";
 import { type Package, type PartName, REL } from "./package.ts";
 import { OSError, roundInt, ValueError } from "./python.ts";
 
-export type ImagePart = Readonly<{ part: PartName; rId: string; description: string; info: ImageInfo }>;
+export type ImagePart = Readonly<{ part: PartName; rId: string; info: ImageInfo }>;
 
 export class UnidentifiedImageError extends OSError {
   override name = "UnidentifiedImageError";
@@ -18,7 +18,6 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   wmf: "image/x-wmf",
 };
 const EMU_PER_INCH = 914400;
-const descriptions = new WeakMap<Package, Map<PartName, string>>();
 
 function sha1(bytes: Uint8Array): string {
   return new Bun.CryptoHasher("sha1").update(bytes).digest("hex");
@@ -50,23 +49,15 @@ function findBySha1(pkg: Package, digest: string): PartName | undefined {
   return undefined;
 }
 
-function description(pkg: Package, part: PartName): string {
-  return descriptions.get(pkg)?.get(part) ?? `image.${part.slice(part.lastIndexOf(".") + 1)}`;
-}
-
-export function addImagePart(pkg: Package, slide: PartName, blob: Uint8Array, filename: string | null): ImagePart {
+export function addImagePart(pkg: Package, slide: PartName, blob: Uint8Array): ImagePart {
   let part = findBySha1(pkg, sha1(blob));
   if (part === undefined) {
     const ext = extension(imageInfo(blob));
     part = pkg.nextImagePartname(ext);
     pkg.add(part, CONTENT_TYPES[ext]!, blob);
-    if (filename !== null) {
-      const known = descriptions.get(pkg) ?? new Map<PartName, string>();
-      descriptions.set(pkg, known.set(part, filename));
-    }
   }
   const rId = pkg.relate(slide, REL.image, part);
-  return { part, rId, description: description(pkg, part), info: imageInfo(pkg.data(part)) };
+  return { part, rId, info: imageInfo(pkg.data(part)) };
 }
 
 export function scaledSize(info: ImageInfo, width: number, height: number): readonly [number, number] {

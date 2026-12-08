@@ -51,13 +51,11 @@ export function renderImage(shapes: ShapeTree, block: Block, ctx: Context): void
   const frame = resolveBbox(clip) ?? bbox;
   const [left, top, width, height] = frame;
   const blob = loaded.blob ?? readBytes(loaded.path);
-  const image = addImagePart(shapes.presentation.pkg, shapes.part, blob, loaded.path === null ? null : baseName(loaded.path));
+  const image = addImagePart(shapes.presentation.pkg, shapes.part, blob);
   const [cx, cy] = scaledSize(image.info, emu(width), emu(height));
-  const picture = addPicture(shapes.tree, image.rId, image.description, [emu(left), emu(top), cx, cy]);
+  const picture = addPicture(shapes.tree, image.rId, [emu(left), emu(top), cx, cy]);
   checkDistortion([image.info.width, image.info.height], bbox, source as string, ctx);
-  const nameProperties = find(find(picture, "p:nvPicPr")!, "p:cNvPr")!;
-  nameProperties.removeAttribute("descr");
-  if (truthy(block.desc)) nameProperties.setAttribute("descr", xmlCompatible(str(block.desc!)));
+  if (truthy(block.desc)) find(find(picture, "p:nvPicPr")!, "p:cNvPr")!.setAttribute("descr", xmlCompatible(str(block.desc!)));
   const blipFill = find(picture, "p:blipFill")!;
   if (frame.some((value, index) => value !== bbox[index])) crop(blipFill, bbox, frame);
   const spPr = find(picture, "p:spPr")!;
