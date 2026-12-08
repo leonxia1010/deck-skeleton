@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ArchiveError, comparing, KEPT_AT_BUILD, keepIfAvailable } from "./archive.ts";
 import { byCodePoint, codePoints, DIGIT, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
@@ -582,7 +582,9 @@ export async function main(root: string, argv: string[], keptAt = KEPT_AT_BUILD,
   if (!info.withNotes && new RegExp(`<aside${ENDS}[^>]*${STARTS}notes${ENDS}|deck-notes|id="nt"`, "u").test(out)) {
     throw new DeckError(`这一版不带讲稿，但拼出来的网页里还留着讲者备注的东西，没写 ${name}。备注块要写成 <aside class="notes">…</aside>，放在 <section> 里面`);
   }
-  writeFileSync(join(root, name), out);
+  const tmp = join(root, `.${name}.tmp`);
+  writeFileSync(tmp, out);
+  renameSync(tmp, join(root, name));
   report(root, name, out, cfg, info, say);
   if (vid === null) {
     try {
