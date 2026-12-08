@@ -8,7 +8,7 @@ export class UnidentifiedImageError extends OSError {
   override name = "UnidentifiedImageError";
 }
 
-const EXTENSIONS: Readonly<Record<string, string>> = { BMP: "bmp", GIF: "gif", JPEG: "jpg", PNG: "png", TIFF: "tiff", WMF: "wmf" };
+const EXTENSIONS: Readonly<Record<string, string>> = { BMP: "bmp", GIF: "gif", JPEG: "jpg", MPO: "jpg", PNG: "png", TIFF: "tiff", WMF: "wmf" };
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   bmp: "image/bmp",
   gif: "image/gif",
