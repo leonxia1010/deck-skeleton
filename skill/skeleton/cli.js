@@ -19619,30 +19619,34 @@ function removeChildren(parent, tags) {
 // src/pptx/theme.ts
 var SCHEME_COLORS = ["tx1", "bg1", "tx2", "bg2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
 var THEME_FONTS = ["major", "minor"];
+var FACES = ["latin", "ea"];
 var STANDARD_SLOT = { tx1: "dk1", bg1: "lt1", tx2: "dk2", bg2: "lt2" };
 var COLOR_CHOICES = ["a:scrgbClr", "a:srgbClr", "a:hslClr", "a:sysClr", "a:schemeClr", "a:prstClr"];
 var FONT_TAG = { major: "a:majorFont", minor: "a:minorFont" };
+var FACE_TAG = { latin: "a:latin", ea: "a:ea" };
 
 class ThemeError extends Error {
   name = "ThemeError";
 }
-function parts(pkg, main) {
-  const masters = find(pkg.xml(main).documentElement, "p:sldMasterIdLst");
-  const first = masters && find(masters, "p:sldMasterId");
-  if (!first)
+function masters(pkg, main) {
+  const list = find(pkg.xml(main).documentElement, "p:sldMasterIdLst");
+  const ids = list ? findAll(list, "p:sldMasterId") : [];
+  if (!ids.length)
     throw new ThemeError("no slide master");
-  const master = pkg.rel(main, first.getAttributeNS(NS.r, "id") ?? "").target;
-  const themePart = pkg.related(master, REL.theme)[0];
-  const elementsOfTheme = themePart && find(pkg.xml(themePart).documentElement, "a:themeElements");
-  if (!elementsOfTheme)
-    throw new ThemeError("the slide master has no theme");
-  const map = find(pkg.xml(master).documentElement, "p:clrMap");
-  const colors = find(elementsOfTheme, "a:clrScheme");
-  const fonts = find(elementsOfTheme, "a:fontScheme");
-  return {
-    slot: (name) => colors && find(colors, `a:${map?.getAttribute(name) || STANDARD_SLOT[name] || name}`),
-    font: (name) => fonts && find(fonts, FONT_TAG[name])
-  };
+  return ids.map((id) => {
+    const master = pkg.rel(main, id.getAttributeNS(NS.r, "id") ?? "").target;
+    const themePart = pkg.related(master, REL.theme)[0];
+    const elementsOfTheme = themePart && find(pkg.xml(themePart).documentElement, "a:themeElements");
+    if (!elementsOfTheme)
+      throw new ThemeError("the slide master has no theme");
+    const map = find(pkg.xml(master).documentElement, "p:clrMap");
+    const colors = find(elementsOfTheme, "a:clrScheme");
+    const fonts = find(elementsOfTheme, "a:fontScheme");
+    return {
+      slot: (name) => colors && find(colors, `a:${map?.getAttribute(name) || STANDARD_SLOT[name] || name}`),
+      font: (name) => fonts && find(fonts, FONT_TAG[name])
+    };
+  });
 }
 function rgbIn(slot) {
   const color = elements(slot)[0];
@@ -19650,7 +19654,7 @@ function rgbIn(slot) {
   return value && /^[0-9A-Fa-f]{6}$/.test(value) ? value.toUpperCase() : undefined;
 }
 function readTheme(pkg, main) {
-  const { slot, font } = parts(pkg, main);
+  const { slot, font } = masters(pkg, main)[0];
   const colors = {};
   for (const name of SCHEME_COLORS) {
     const element = slot(name);
@@ -19661,27 +19665,33 @@ function readTheme(pkg, main) {
   const fonts = {};
   for (const name of THEME_FONTS) {
     const element = font(name);
-    const latin = element && find(element, "a:latin")?.getAttribute("typeface");
-    if (element && latin)
-      fonts[name] = { latin, ea: find(element, "a:ea")?.getAttribute("typeface") ?? "" };
+    const faces = FACES.flatMap((face) => {
+      const typeface = element && find(element, FACE_TAG[face])?.getAttribute("typeface");
+      return typeface ? [[face, typeface]] : [];
+    });
+    if (faces.length)
+      fonts[name] = Object.fromEntries(faces);
   }
   return { colors, fonts };
 }
 function writeTheme(pkg, main, theme) {
-  const { slot, font } = parts(pkg, main);
-  for (const name of SCHEME_COLORS) {
-    const rgb = theme.colors[name];
-    const element = slot(name);
-    if (rgb === undefined || !element)
-      continue;
-    removeChildren(element, COLOR_CHOICES);
-    sub(element, "a:srgbClr", { val: rgb });
-  }
-  for (const name of THEME_FONTS) {
-    const typeface = theme.fonts[name];
-    const element = font(name);
-    if (typeface !== undefined && element)
-      find(element, "a:latin")?.setAttribute("typeface", typeface);
+  for (const { slot, font } of masters(pkg, main)) {
+    for (const name of SCHEME_COLORS) {
+      const rgb = theme.colors[name];
+      const element = slot(name);
+      if (rgb === undefined || !element)
+        continue;
+      removeChildren(element, COLOR_CHOICES);
+      sub(element, "a:srgbClr", { val: rgb });
+    }
+    for (const name of THEME_FONTS) {
+      const element = font(name);
+      for (const face of FACES) {
+        const typeface = theme.fonts[name]?.[face];
+        if (typeface !== undefined && element)
+          find(element, FACE_TAG[face])?.setAttribute("typeface", typeface);
+      }
+    }
   }
 }
 function readThemeFile(bytes) {
@@ -19700,24 +19710,59 @@ function readThemeFile(bytes) {
 // src/deck/tokens.ts
 var TOKENS_FILE = "tokens.css";
 var COLOR_TOKENS = [
+  ["--accent", "accent1"],
+  ["--accent-2", "accent2"],
+  ["--accent-3", "accent3"],
+  ["--accent-4", "accent4"],
+  ["--accent-5", "accent5"],
+  ["--accent-6", "accent6"],
   ["--text", "tx1"],
   ["--bg", "bg1"],
   ["--text-2", "tx2"],
   ["--bg-2", "bg2"],
-  ["--accent", "accent1"],
-  ["--chart-2", "accent2"],
-  ["--chart-3", "accent3"],
-  ["--chart-4", "accent4"],
-  ["--chart-5", "accent5"],
-  ["--chart-6", "accent6"],
   ["--link", "hlink"],
   ["--link-visited", "folHlink"]
 ];
 var FONT_TOKENS = [["--font-heading", "major"], ["--font-body", "minor"]];
 var NEW_FILE = `:root{
   --chart-1:var(--accent);
+  --chart-2:var(--accent-2);
+  --chart-3:var(--accent-3);
+  --chart-4:var(--accent-4);
+  --chart-5:var(--accent-5);
+  --chart-6:var(--accent-6);
 }
 `;
+var YAHEI = "Microsoft YaHei";
+var CJK_FAMILIES = new Set([
+  "microsoft yahei",
+  "microsoft yahei ui",
+  "microsoft jhenghei",
+  "simsun",
+  "nsimsun",
+  "simhei",
+  "kaiti",
+  "fangsong",
+  "dengxian",
+  "dengxian light",
+  "stheiti",
+  "stsong",
+  "stkaiti",
+  "stfangsong",
+  "stxihei",
+  "source han sans",
+  "source han serif",
+  "yu gothic",
+  "yu mincho",
+  "meiryo",
+  "ms gothic",
+  "ms pgothic",
+  "ms mincho",
+  "malgun gothic",
+  "apple sd gothic neo"
+]);
+var CJK_NAME = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|\s(?:SC|TC|HK|CN|GB|JP|KR)$|\bCJK\b/u;
+var FACE_NAME = { latin: "\u897F\u6587\u5B57\u4F53", ea: "\u4E2D\u6587\u5B57\u4F53" };
 var HELP2 = `usage: tokens [-h] --from TEMPLATE
 
 \u628A\u5E95\u7248\u7684\u4E3B\u9898\u8272\u548C\u6807\u9898\u3001\u6B63\u6587\u5B57\u4F53\u8BFB\u8FDB tokens.css\u3002\u4E4B\u540E\u914D\u8272\u5B57\u4F53\u53EA\u8BA4 tokens.css
@@ -19762,21 +19807,37 @@ function palette(measured) {
         named.set(color.hex, slot);
     }
   }
-  for (const [name, family] of Object.entries(measured.fonts)) {
-    if (family)
-      fonts[FONT_TOKENS.find(([token]) => token === name)[1]] = family;
+  for (const [name, stack] of Object.entries(measured.fonts)) {
+    const faces = typefaces(stack);
+    if (Object.keys(faces).length)
+      fonts[FONT_TOKENS.find(([token]) => token === name)[1]] = faces;
   }
   return { theme: { colors, fonts }, named, asides };
+}
+function isCjk(family) {
+  return CJK_FAMILIES.has(family.toLowerCase()) || CJK_NAME.test(family);
+}
+function isYahei(family) {
+  return family.toLowerCase() === YAHEI.toLowerCase();
+}
+function typefaces(stack) {
+  const latin = stack.find((family) => !isCjk(family));
+  const ea = stack.some(isYahei) ? YAHEI : stack.find(isCjk);
+  return { ...latin && { latin }, ...ea && { ea } };
+}
+function stackOf({ latin, ea }) {
+  const order = latin && isCjk(latin) ? [ea, latin] : [latin, ea];
+  return [...new Set(order)].filter((family) => !!family && !(ea && family !== ea && isYahei(family)));
 }
 function againstTemplate(theme, template) {
   const colors = COLOR_TOKENS.flatMap(([name, slot]) => {
     const ours = theme.colors[slot], theirs = template.colors[slot];
     return ours && theirs && ours !== theirs ? [`${name} \u662F #${ours}\uFF0C\u5E95\u7248\u7684\u662F #${theirs}`] : [];
   });
-  const fonts = FONT_TOKENS.flatMap(([name, slot]) => {
-    const ours = theme.fonts[slot], theirs = template.fonts[slot]?.latin;
-    return ours && theirs && ours !== theirs ? [`${name} \u662F ${ours}\uFF0C\u5E95\u7248\u7684\u662F ${theirs}`] : [];
-  });
+  const fonts = FONT_TOKENS.flatMap(([name, slot]) => FACES.flatMap((face) => {
+    const ours = theme.fonts[slot]?.[face], theirs = template.fonts[slot]?.[face];
+    return ours && theirs && ours !== theirs ? [`${name} \u7684${FACE_NAME[face]}\u662F ${ours}\uFF0C\u5E95\u7248\u7684\u662F ${theirs}`] : [];
+  }));
   return [...colors, ...fonts];
 }
 function templateTheme(path) {
@@ -19794,11 +19855,8 @@ function quoted(family) {
 function fromTheme(theme) {
   const colors = COLOR_TOKENS.flatMap(([name, slot]) => theme.colors[slot] ? [[name, `#${theme.colors[slot]}`]] : []);
   const fonts = FONT_TOKENS.flatMap(([name, slot]) => {
-    const faces = theme.fonts[slot];
-    if (!faces)
-      return [];
-    const families = [faces.latin, ...faces.ea && faces.ea !== faces.latin ? [faces.ea] : []];
-    return [[name, [...families.map(quoted), "sans-serif"].join(",")]];
+    const families = stackOf(theme.fonts[slot] ?? {});
+    return families.length ? [[name, [...families.map(quoted), "sans-serif"].join(",")]] : [];
   });
   return [...colors, ...fonts];
 }
@@ -23386,14 +23444,13 @@ var guide = (value, loc) => {
 };
 var THEME_FIELDS = ["colors", "fonts"];
 var THEME_RGB = /^#[0-9A-Fa-f]{6}$/;
-function named2(source, key, loc, names, read) {
-  const given = field(source, key, loc, object, {});
+function named2(given, loc, names, read) {
   const out = {};
   for (const [name, value] of Object.entries(given)) {
     const known = names.find((candidate) => candidate === name);
     if (known === undefined)
-      throw new Invalid(`${loc}/${key}/${name}`, `Input should be one of ${names.join(", ")}`);
-    out[known] = read(value, `${loc}/${key}/${name}`);
+      throw new Invalid(`${loc}/${name}`, `Input should be one of ${names.join(", ")}`);
+    out[known] = read(value, `${loc}/${name}`);
   }
   return out;
 }
@@ -23407,12 +23464,14 @@ var typeface = (value, loc) => {
     throw new Invalid(loc, "Input should be a font name");
   return value;
 };
+var typefaces2 = (value, loc) => named2(object(value, loc), loc, FACES, typeface);
 var theme = (value, loc) => {
   const source = model(value, loc, "Theme");
   const unknown = Object.keys(source).find((key) => !THEME_FIELDS.includes(key));
   if (unknown !== undefined)
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
-  return { colors: named2(source, "colors", loc, SCHEME_COLORS, themeRgb), fonts: named2(source, "fonts", loc, THEME_FONTS, typeface) };
+  const part = (key, names, read) => named2(field(source, key, loc, object, {}), `${loc}/${key}`, names, read);
+  return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces2) };
 };
 var PANEL_FIELDS = ["title", "layout", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
 var panel = (value, loc) => {
