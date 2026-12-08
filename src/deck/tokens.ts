@@ -1,6 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { readThemeFile, type SchemeColor, type Theme, ThemeError, type ThemeFont, type ThemeRead } from "../pptx/theme.ts";
+import { parseArgs } from "./args.ts";
+import { DeckError } from "./error.ts";
 
 export const TOKENS_FILE = "tokens.css";
 export const COLOR_TOKENS: readonly (readonly [string, SchemeColor])[] = [
@@ -9,10 +11,19 @@ export const COLOR_TOKENS: readonly (readonly [string, SchemeColor])[] = [
   ["--link", "hlink"], ["--link-visited", "folHlink"],
 ];
 export const FONT_TOKENS: readonly (readonly [string, ThemeFont])[] = [["--font-heading", "major"], ["--font-body", "minor"]];
+const NEW_FILE = ":root{\n  --chart-1:var(--accent);\n}\n";
 
 export type Measured = { colors: Record<string, { hex: string; a: number } | null>; fonts: Record<string, string | null> };
 export type Asked = { colors: string[]; fonts: string[] };
 export type Palette = { theme: Theme; named: Map<string, SchemeColor>; asides: string[] };
+
+const HELP = `usage: tokens [-h] --from TEMPLATE
+
+把底版的主题色和标题、正文字体读进 tokens.css。之后配色字体只认 tokens.css
+
+options:
+  -h, --help       show this help message and exit
+  --from TEMPLATE  底版文件，.pptx 或 .potx`;
 
 export function tokensText(root: string): string | null {
   const path = join(root, TOKENS_FILE);
@@ -75,4 +86,57 @@ export function templateTheme(path: string): ThemeRead | string {
     if (!(e instanceof ThemeError)) throw e;
     return e.message;
   }
+}
+
+function quoted(family: string): string {
+  return `"${family.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+}
+
+function fromTheme(theme: ThemeRead): [string, string][] {
+  const colors = COLOR_TOKENS.flatMap(([name, slot]): [string, string][] => (theme.colors[slot] ? [[name, `#${theme.colors[slot]}`]] : []));
+  const fonts = FONT_TOKENS.flatMap(([name, slot]): [string, string][] => {
+    const faces = theme.fonts[slot];
+    if (!faces) return [];
+    const families = [faces.latin, ...(faces.ea && faces.ea !== faces.latin ? [faces.ea] : [])];
+    return [[name, [...families.map(quoted), "sans-serif"].join(",")]];
+  });
+  return [...colors, ...fonts];
+}
+
+function withValues(text: string, values: [string, string][]): string {
+  let out = text;
+  const missing: [string, string][] = [];
+  for (const [name, value] of values) {
+    const found = declarations(out).get(name);
+    if (found) out = out.slice(0, found.at) + value + out.slice(found.at + found.length);
+    else missing.push([name, value]);
+  }
+  if (!missing.length) return out;
+  const lines = missing.map(([name, value]) => `  ${name}:${value};\n`).join("");
+  const open = /:root\s*\{/.exec(blanked(out));
+  const close = open ? blanked(out).indexOf("}", open.index) : -1;
+  if (close < 0) return `${out}${out && !out.endsWith("\n") ? "\n" : ""}:root{\n${lines}}\n`;
+  const body = out.slice(0, close).trimEnd();
+  return `${body}${/[;{]$/.test(body) ? "" : ";"}\n${lines}${out.slice(close)}`;
+}
+
+export function main(root: string, argv: string[]): void {
+  const a = parseArgs(HELP, [{ long: "--from", takes: true }], argv);
+  if (a === null) return console.log(HELP);
+  const from = a.get("--from") as string | undefined;
+  if (from === undefined) throw new DeckError("要写从哪份底版读：bun skeleton/cli.js tokens --from <底版.pptx>");
+  const path = resolve(root, from);
+  if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`底版文件不存在：${from}`);
+  const theme = templateTheme(path);
+  if (typeof theme === "string") throw new DeckError(`读不出 ${from} 的主题：${theme}。要一个 PowerPoint 存出来的 .pptx 或 .potx`);
+  const values = fromTheme(theme);
+  if (!values.length) throw new DeckError(`${from} 的主题里没读到颜色和字体，没改 ${TOKENS_FILE}`);
+  const before = tokensText(root);
+  writeFileSync(join(root, TOKENS_FILE), withValues(before ?? NEW_FILE, values));
+  console.log(`${before === null ? "新建了" : "已更新"} ${TOKENS_FILE}：${values.length} 个变量来自 ${from}`);
+  for (const [name, value] of values) console.log(`  ${name}: ${value}`);
+  const absent = [...COLOR_TOKENS, ...FONT_TOKENS].map(([name]) => name).filter(name => !values.some(([given]) => given === name));
+  if (absent.length) console.log(`底版里没读到、没动的：${absent.join("  ")}`);
+  if (before === null) console.log(`注意，这份稿子以前没有 ${TOKENS_FILE}。有了它，页面的底色、字色、字体先按它走，theme.css 里写了的照旧盖过它`);
+  console.log("跑 bun skeleton/cli.js build 看网页，pptx 转出来的主题就是这一套");
 }
