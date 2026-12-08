@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { Chrome, evaluate, openPage } from "../src/deck/chrome.ts";
 import { hasChrome, newDeck, skipping, until, type Deck, type Server } from "./harness.ts";
 import { MADE, madePage, markInternal, pdfInfo, pdfText, SECRET } from "./made.ts";
 import { readPptx } from "./pptx.ts";
@@ -30,6 +31,27 @@ function stubOpen(deck: Deck, code = 0): { env: Record<string, string>; calls: (
   chmodSync(join(bin, "open"), 0o755);
   writeFileSync(log, "");
   return { env: { PATH: `${bin}:${process.env.PATH}` }, calls: () => readFileSync(log, "utf8") };
+}
+
+const NOTES = "讲者备注写在这里";
+
+async function whoInDialog(deck: Deck, s: Server): Promise<string[]> {
+  const chrome = Chrome.open(join(deck.tmp, "chrome"));
+  try {
+    const page = await openPage(chrome);
+    await chrome.call("Page.navigate", { url: s.url + "/" }, page);
+    await chrome.wait("Page.loadEventFired", page);
+    return await evaluate(chrome, page, `new Promise(function (ok) {
+      (function look() {
+        var b = [].find.call(document.querySelectorAll('button'), function (x) { return x.textContent === '导出' && !x.style.display; });
+        if (!b) return setTimeout(look, 50);
+        b.click();
+        ok([].map.call(document.querySelector('#sh-dlg .sh-choice').children, function (x) { return x.textContent; }));
+      })();
+    })`);
+  } finally {
+    await chrome.close();
+  }
 }
 
 const NAMES: Record<string, Record<string, string>> = {
@@ -111,6 +133,32 @@ describe.skipIf(!!SKIP.Export)("Export", () => {
     expect(JSON.stringify(inside)).not.toContain("叠在色块上的字");
     expect((await s.get("/api/check?version=external&lang=zh-Hans")).body).toEqual({ found: [] });
     expect((await s.get("/api/check?version=客户&lang=zh-Hans")).status).toBe(400);
+  });
+
+  test("没分内外的稿子只有带讲稿、不带讲稿两项，各出的文件名对", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve();
+    expect(await whoInDialog(deck, s)).toEqual(["带讲稿", "不带讲稿"]);
+    for (const format of ["html", "pptx", "pdf"]) {
+      const talk = await exported(s, "presenter", format), bare = await exported(s, "external", format);
+      expect([talk.name, talk.onlyOurs]).toEqual([`稿子-presenter.${format}`, format !== "pdf"]);
+      expect([bare.name, bare.onlyOurs]).toEqual([`稿子.${format}`, false]);
+      expect([format, contentOf(talk.file).includes(NOTES)]).toEqual([format, format !== "pdf"]);
+      expect(contentOf(bare.file)).not.toContain(NOTES);
+    }
+  });
+
+  test("在访达里显示的是刚导出的那个文件", async () => {
+    await using deck = newDeck();
+    const open = stubOpen(deck);
+    const s = await deck.serve({ env: open.env });
+    expect(await s.post("/api/export/reveal", {})).toEqual({ status: 409, body: { error: "还没有导出好的文件" } });
+    await exported(s, "external", "html");
+    expect(await s.post("/api/export/reveal", {})).toEqual({ status: 200, body: { shown: deck.path("稿子.html") } });
+    expect(open.calls()).toBe(`-R\n${deck.path("稿子.html")}\n`);
+    deck.remove("稿子.html");
+    expect(await s.post("/api/export/reveal", {})).toEqual({ status: 409, body: { error: "稿子.html 不在稿子目录里了" } });
+    expect(open.calls()).toBe(`-R\n${deck.path("稿子.html")}\n`);
   });
 
   test("访达没打开时说一句，不说打开了", async () => {
