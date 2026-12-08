@@ -1,6 +1,6 @@
 import { strToU8 } from "fflate";
 import { CONTENT_TYPE, NS, Package, REL } from "./package.ts";
-import { formatGeneral, IndexError, SPACE, toInt, typeName } from "./python.ts";
+import { formatGeneral, IndexError, PythonTypeError, SPACE, toInt, typeName } from "./python.ts";
 import type { Json } from "./schema.ts";
 
 export type SeriesColumn = Readonly<{ name: string; values: readonly (number | null)[]; numberFormat: Json }>;
@@ -162,7 +162,7 @@ class Sheet {
   }
 
   private number(row: number, column: number, value: number, format: number | null): number {
-    if (!Number.isFinite(value)) throw new TypeError("NAN/INF not supported in write_number() without 'nan_inf_to_errors' Workbook() option");
+    if (!Number.isFinite(value)) throw new PythonTypeError("NAN/INF not supported in write_number() without 'nan_inf_to_errors' Workbook() option");
     return this.put(row, column, { kind: "number", text: formatGeneral(value, 16).toUpperCase() }, format);
   }
 
@@ -201,7 +201,7 @@ class Sheet {
     return this.formats.map((numberFormat, index) => {
       if (!used.has(index)) return null;
       if (typeof numberFormat !== "string") {
-        if (typeof numberFormat === "object" && numberFormat !== null) throw new TypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(numberFormat)}'`);
+        if (typeof numberFormat === "object" && numberFormat !== null) throw new PythonTypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(numberFormat)}'`);
         const id = toInt(numberFormat);
         return id === 0n ? 1n : id;
       }

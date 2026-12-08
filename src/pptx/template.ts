@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { find, findAll, remove } from "./oxml.ts";
 import { NS } from "./package.ts";
 import { type Layout, Presentation } from "./presentation.ts";
-import { ValueError } from "./python.ts";
 import { ForgeError } from "./schema.ts";
 
 export const BLANK_LAYOUT_NAMES = ["空白", "Blank"] as const;
@@ -14,7 +13,6 @@ export function openTemplate(path: string): Presentation {
   try {
     presentation = Presentation.open(readFileSync(path), path);
   } catch (error) {
-    if (error instanceof TypeError || error instanceof ValueError) throw error;
     throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
   const root = presentation.root;

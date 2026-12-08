@@ -1,9 +1,9 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { append, dropBlankText, elements, EMU_PER_PT, find, findAll, getOrAdd, insertBefore, is, iter, make, remove, sub, type Tag, walk, xmlCompatible } from "./oxml.ts";
+import { append, dropBlankText, elements, EMU_PER_PT, find, findAll, getOrAdd, insertBefore, is, iter, remove, sub, type Tag, walk, xmlCompatible } from "./oxml.ts";
 import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./package.ts";
-import { formatG, ValueError } from "./python.ts";
+import { formatG, PythonTypeError, ValueError } from "./python.ts";
 import { ForgeError } from "./schema.ts";
 
 export type Layout = Readonly<{ part: PartName; name: string }>;
@@ -11,6 +11,8 @@ export type Slide = Readonly<{ part: PartName; root: Element }>;
 
 const DEFAULTS = join(import.meta.dir, "pptx-defaults");
 export const DEFAULT_TEMPLATE = join(DEFAULTS, "default.pptx");
+const DEFAULT_PARTS = ["notesMaster.xml", "notes.xml", "theme.xml"] as const;
+export const DEFAULT_FILES = [DEFAULT_TEMPLATE, ...DEFAULT_PARTS.map(name => join(DEFAULTS, name))];
 
 const MAIN_TYPES = [
   "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
@@ -31,7 +33,7 @@ const SLIDE_XML =
   `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
   `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 
-function template(name: string): Document {
+function template(name: (typeof DEFAULT_PARTS)[number]): Document {
   const doc = parseXml(readFileSync(join(DEFAULTS, name), "utf8"));
   dropBlankText(doc.documentElement!);
   return doc;
@@ -107,7 +109,7 @@ export class Presentation {
 
   slideSize(): readonly [number, number] {
     const size = find(this.root, "p:sldSz");
-    if (!size) throw new TypeError("unsupported operand type(s) for /: 'NoneType' and 'int'");
+    if (!size) throw new PythonTypeError("unsupported operand type(s) for /: 'NoneType' and 'int'");
     return [Number(size.getAttribute("cx")), Number(size.getAttribute("cy"))];
   }
 
@@ -158,7 +160,7 @@ export class Presentation {
     const notes = this.notes(slide) ?? this.addNotes(slide);
     const tree = find(find(notes, "p:cSld")!, "p:spTree")!;
     const body = elements(tree).find(shape => isShape(shape) && placeholder(shape)?.getAttribute("type") === "body");
-    if (!body) throw new TypeError("'NoneType' object has no attribute 'text'");
+    if (!body) throw new PythonTypeError("'NoneType' object has no attribute 'text'");
     const txBody = find(body, "p:txBody") ?? insertBefore(body, fragment(notes.ownerDocument!, `<p:txBody ${DECLARE}><a:bodyPr/><a:p/></p:txBody>`), ["p:extLst"]);
     setParagraphs(txBody, text);
   }
@@ -353,17 +355,15 @@ export function addChartFrame(tree: Element, relationshipId: string, box: Box): 
   return frame;
 }
 
-export function addPicture(tree: Element, relationshipId: string, description: string, box: Box): Element {
+export function addPicture(tree: Element, relationshipId: string, box: Box): Element {
   const id = nextShapeId(tree);
   const [x, y, cx, cy] = box;
   const picture = fragment(
     tree.ownerDocument!,
-    `<p:pic ${DECLARE}><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id - 1}" descr=""/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
+    `<p:pic ${DECLARE}><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id - 1}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>` +
       `<p:blipFill><a:blip r:embed="${relationshipId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>` +
       `<p:spPr><a:xfrm><a:off x="${int(x)}" y="${int(y)}"/><a:ext cx="${int(cx)}" cy="${int(cy)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
   );
-  if (description.includes('"') || NOT_XML_CHAR.test(description)) throw new Error(`the picture template cannot hold the file name ${description}`);
-  find(find(picture, "p:nvPicPr")!, "p:cNvPr")!.setAttribute("descr", description);
   insertBefore(tree, picture, ["p:extLst"]);
   recalculateExtents(tree);
   return picture;

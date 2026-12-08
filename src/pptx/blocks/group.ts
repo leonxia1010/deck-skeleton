@@ -1,13 +1,13 @@
 import { type Context, resolveBbox, warn } from "../context.ts";
 import { emu, find } from "../oxml.ts";
 import { addGroupShape, setGroupFrame, setShapeName } from "../presentation.ts";
-import { truthy, typeName } from "../python.ts";
+import { PythonTypeError, truthy, typeName } from "../python.ts";
 import type { Block, Json } from "../schema.ts";
 import { renderBlocks, type ShapeTree } from "./index.ts";
 import { applyTransform } from "./shapes.ts";
 
 function children(value: Json): readonly Block[] {
-  if (!Array.isArray(value)) throw new TypeError(`'${typeName(value)}' object is not iterable`);
+  if (!Array.isArray(value)) throw new PythonTypeError(`'${typeName(value)}' object is not iterable`);
   return value as readonly Block[];
 }
 

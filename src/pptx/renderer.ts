@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { renderBlocks } from "./blocks/index.ts";
@@ -10,10 +10,11 @@ import { expandBlocks } from "./macros.ts";
 import { addNext, EMU_PER_PT, emu, find, findAll, FILL_TAGS, insert, iter, make, removeChildren, sub } from "./oxml.ts";
 import { REL } from "./package.ts";
 import { loadDocument } from "./parser.ts";
-import { DEFAULT_TEMPLATE, Presentation, setCoreProperty, type Slide } from "./presentation.ts";
-import { formatG, repr, str, truthy } from "./python.ts";
+import { DEFAULT_FILES, DEFAULT_TEMPLATE, Presentation, setCoreProperty, type Slide } from "./presentation.ts";
+import { formatG, OSError, osError, PythonTypeError, repr, str, truthy } from "./python.ts";
 import { checkBounds } from "./qc.ts";
-import { type Document, dumpDocument, dumpPanel, type Json, type JsonObject, type Panel } from "./schema.ts";
+import { WASM } from "./raster.ts";
+import { type Document, dumpDocument, dumpPanel, ForgeError, type Json, type JsonObject, type Panel } from "./schema.ts";
 import { blankLayout, findLayout, openTemplate } from "./template.ts";
 import { markLanguage } from "./text.ts";
 
@@ -43,6 +44,15 @@ const TRANSITIONS = new Set([
   "wipe",
   "zoom",
 ]);
+const WRITE_PROBLEMS: Readonly<Record<string, string>> = {
+  EISDIR: "这是一个文件夹",
+  EACCES: "没有写权限",
+  EPERM: "没有写权限",
+  EROFS: "那里只能读不能写",
+  ENOTDIR: "上级路径里有一段是文件",
+  EEXIST: "上级路径里有一段是文件",
+  ENOSPC: "磁盘满了",
+};
 
 export type RenderResult = Readonly<{ output: string; slideCount: number; warnings: readonly string[] }>;
 
@@ -50,11 +60,25 @@ export function renderFiles(inputs: readonly string[], output: string, assetDirs
   const { document, raw } = loadDocument(inputs);
   const baseDir = dirname(realpathSync(inputs[0]!));
   const mergedPath = join(baseDir, MERGED_NAME);
-  if (inputs.length > 1 && !inputs.some(path => realpathSync(path) === mergedPath)) writeFileSync(mergedPath, JSON.stringify(raw));
-  return renderDocument(document, output, baseDir, assetDirs);
+  const notes = inputs.length > 1 && !inputs.some(path => realpathSync(path) === mergedPath) ? keepMerged(mergedPath, raw) : [];
+  const result = renderDocument(document, output, baseDir, assetDirs);
+  return { ...result, warnings: [...notes, ...result.warnings] };
+}
+
+function keepMerged(path: string, raw: JsonObject): string[] {
+  try {
+    writeFileSync(path, JSON.stringify(raw));
+    return [];
+  } catch (error) {
+    const translated = osError(error, path);
+    if (!(translated instanceof OSError)) throw error;
+    return [`the merged input was not kept: ${translated.message}`];
+  }
 }
 
 export function renderDocument(given: Document, output: string, baseDir: string, assetDirs: readonly string[] = []): RenderResult {
+  const missing = [WASM, ...DEFAULT_FILES].find(path => !existsSync(path));
+  if (missing) throw new ForgeError(`${missing} 不在，重装技能`);
   const warnings: string[] = [];
   let document = given;
   let presentation: Presentation;
@@ -106,9 +130,19 @@ export function renderDocument(given: Document, output: string, baseDir: string,
   setCoreProperty(properties, "dc:title", str(extraTitle !== undefined && truthy(extraTitle) ? extraTitle : (titles[0] ?? "")));
   setCoreProperty(properties, "dc:creator", "");
   setCoreProperty(properties, "cp:lastModifiedBy", "");
-  mkdirSync(dirname(output), { recursive: true });
-  writeFileSync(output, presentation.save());
+  write(output, presentation.save());
   return { output, slideCount: document.panels.length, warnings };
+}
+
+function write(output: string, bytes: Uint8Array): void {
+  try {
+    mkdirSync(dirname(output), { recursive: true });
+    writeFileSync(output, bytes);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === undefined) throw error;
+    throw new ForgeError(`写不了 ${output}：${WRITE_PROBLEMS[code] ?? code}，换一个输出路径`);
+  }
 }
 
 function templatePath(value: string, baseDir: string): string {
@@ -175,7 +209,7 @@ function backgroundProperties(data: Element): Element {
 function transition(slide: Slide, value: JsonObject | null, ctx: Context): void {
   const effect: Json | undefined = value?.effect;
   if (effect === undefined || !truthy(effect) || effect === "none") return;
-  if (typeof effect === "object") throw new TypeError(`unhashable type: '${Array.isArray(effect) ? "list" : "dict"}'`);
+  if (typeof effect === "object") throw new PythonTypeError(`unhashable type: '${Array.isArray(effect) ? "list" : "dict"}'`);
   if (typeof effect !== "string" || !TRANSITIONS.has(effect)) {
     warn(ctx, `transition effect ${repr(effect)} is not supported; skipped`);
     return;

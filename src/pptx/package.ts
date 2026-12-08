@@ -48,6 +48,7 @@ export const CONTENT_TYPE = {
   notesMaster: "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml",
   theme: "application/vnd.openxmlformats-officedocument.theme+xml",
   coreProperties: "application/vnd.openxmlformats-package.core-properties+xml",
+  viewProps: "application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml",
   chart: "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   workbook: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
@@ -57,6 +58,7 @@ export const CONTENT_TYPE = {
 } as const;
 
 const IMAGE = { bmp: "image/bmp", gif: "image/gif", jpeg: "image/jpeg", png: "image/png", tiff: "image/tiff" } as const;
+const ALREADY_COMPRESSED: ReadonlySet<string> = new Set([IMAGE.gif, IMAGE.jpeg, IMAGE.png]);
 const PRINTER_SETTINGS = ["presentationml", "spreadsheetml", "wordprocessingml"].map(
   kind => `application/vnd.openxmlformats-officedocument.${kind}.printerSettings`,
 );
@@ -369,7 +371,8 @@ export class Package {
       if (rels.length) files[relsName(source).slice(1)] = strToU8(writeRels(source, rels));
     }
     for (const [name, part] of this.parts) {
-      files[name.slice(1)] = part.data instanceof Uint8Array ? part.data : strToU8(serializeXml(part.data));
+      const bytes = part.data instanceof Uint8Array ? part.data : strToU8(serializeXml(part.data));
+      files[name.slice(1)] = ALREADY_COMPRESSED.has(part.contentType) ? [bytes, { level: 0 }] : bytes;
     }
     return zipSync(files, { mtime: ZIP_TIME });
   }

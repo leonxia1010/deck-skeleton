@@ -1,7 +1,12 @@
+import { getSystemErrorMessage } from "node:util";
 import type { Json } from "./schema.ts";
 
 export class ValueError extends Error {
   override name = "ValueError";
+}
+
+export class PythonTypeError extends Error {
+  override name = "TypeError";
 }
 
 export class OverflowError extends Error {
@@ -35,9 +40,9 @@ export function strerror(error: NodeJS.ErrnoException): string | undefined {
 
 export function osError(error: unknown, path: string): unknown {
   const { code, errno } = (error ?? {}) as { code?: string; errno?: number };
-  if (code === undefined || errno === undefined || !Object.hasOwn(ERRNO, code)) return error;
-  const [name, text] = ERRNO[code]!;
-  const translated = new OSError(`[Errno ${Math.abs(errno)}] ${text}: ${repr(path)}`);
+  if (code === undefined) return error;
+  const [name, text] = Object.hasOwn(ERRNO, code) ? ERRNO[code]! : ["OSError", errno === undefined ? code : getSystemErrorMessage(errno)];
+  const translated = new OSError(`${errno === undefined ? "" : `[Errno ${Math.abs(errno)}] `}${text}: ${repr(path)}`);
   translated.name = name;
   return translated;
 }
@@ -93,7 +98,7 @@ export function len(value: Json): number {
   if (typeof value === "string") return [...value].length;
   if (Array.isArray(value)) return value.length;
   if (typeof value === "object" && value !== null) return Object.keys(value).length;
-  throw new TypeError(`object of type '${typeName(value)}' has no len()`);
+  throw new PythonTypeError(`object of type '${typeName(value)}' has no len()`);
 }
 
 export function item(value: Json, index: number): Json {
@@ -150,7 +155,7 @@ function asciiNumber(value: string): string {
 export function toFloat(value: Json): number {
   if (typeof value === "number") return value;
   if (typeof value === "boolean") return value ? 1 : 0;
-  if (typeof value !== "string") throw new TypeError(`float() argument must be a string or a real number, not '${typeName(value)}'`);
+  if (typeof value !== "string") throw new PythonTypeError(`float() argument must be a string or a real number, not '${typeName(value)}'`);
   const ascii = asciiNumber(value);
   const special = SPECIAL.exec(ascii);
   if (special) return special[2]!.toLowerCase() === "nan" ? NaN : special[1] === "-" ? -Infinity : Infinity;
@@ -165,7 +170,7 @@ export function toInt(value: Json): bigint {
     return BigInt(Math.trunc(value));
   }
   if (typeof value === "boolean") return value ? 1n : 0n;
-  if (typeof value !== "string") throw new TypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(value)}'`);
+  if (typeof value !== "string") throw new PythonTypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(value)}'`);
   const ascii = asciiNumber(value);
   if (!/^[+-]?\d(?:_?\d)*$/.test(ascii)) throw new ValueError(`invalid literal for int() with base 10: ${repr(value)}`);
   return BigInt(ascii.replaceAll("_", ""));
@@ -174,12 +179,12 @@ export function toInt(value: Json): bigint {
 export function scaled(value: Json, factor: number): number {
   if (typeof value === "number") return roundInt(value * factor);
   if (typeof value === "boolean") return value ? factor : 0;
-  if (typeof value === "string" || Array.isArray(value)) throw new TypeError(`type ${typeName(value)} doesn't define __round__ method`);
-  throw new TypeError(`unsupported operand type(s) for *: '${typeName(value)}' and 'int'`);
+  if (typeof value === "string" || Array.isArray(value)) throw new PythonTypeError(`type ${typeName(value)} doesn't define __round__ method`);
+  throw new PythonTypeError(`unsupported operand type(s) for *: '${typeName(value)}' and 'int'`);
 }
 
 export function lookup<T>(table: Readonly<Record<string, T>>, key: Json): T | undefined {
-  if (typeof key === "object" && key !== null) throw new TypeError(`unhashable type: '${typeName(key)}'`);
+  if (typeof key === "object" && key !== null) throw new PythonTypeError(`unhashable type: '${typeName(key)}'`);
   return typeof key === "string" && Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
@@ -187,7 +192,7 @@ export function iterate(value: Json): Json[] {
   if (Array.isArray(value)) return [...value];
   if (typeof value === "string") return [...value];
   if (typeof value === "object" && value !== null) return Object.keys(value);
-  throw new TypeError(`'${typeName(value)}' object is not iterable`);
+  throw new PythonTypeError(`'${typeName(value)}' object is not iterable`);
 }
 
 export function splitWhitespace(text: string): string[] {

@@ -2,9 +2,6 @@ import { type Paint, parseColor } from "./color.ts";
 import { strip, toFloat, truthy } from "./python.ts";
 import { ForgeError, type Json } from "./schema.ts";
 
-export const EA_NONE = "";
-export const CS_NONE = "";
-
 export type Style = Readonly<{
   font?: string;
   eaFont?: string;

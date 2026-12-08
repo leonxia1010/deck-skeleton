@@ -2,13 +2,13 @@ import { dotsPerInch, identify, type ImageInfo } from "./image-file.ts";
 import { type Package, type PartName, REL } from "./package.ts";
 import { OSError, roundInt, ValueError } from "./python.ts";
 
-export type ImagePart = Readonly<{ part: PartName; rId: string; description: string; info: ImageInfo }>;
+export type ImagePart = Readonly<{ part: PartName; rId: string; info: ImageInfo }>;
 
 export class UnidentifiedImageError extends OSError {
   override name = "UnidentifiedImageError";
 }
 
-const EXTENSIONS: Readonly<Record<string, string>> = { BMP: "bmp", GIF: "gif", JPEG: "jpg", PNG: "png", TIFF: "tiff", WMF: "wmf" };
+const EXTENSIONS: Readonly<Record<string, string>> = { BMP: "bmp", GIF: "gif", JPEG: "jpg", MPO: "jpg", PNG: "png", TIFF: "tiff", WMF: "wmf" };
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   bmp: "image/bmp",
   gif: "image/gif",
@@ -18,7 +18,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   wmf: "image/x-wmf",
 };
 const EMU_PER_INCH = 914400;
-const descriptions = new WeakMap<Package, Map<PartName, string>>();
+const byDigest = new WeakMap<Package, Map<string, PartName>>();
 
 function sha1(bytes: Uint8Array): string {
   return new Bun.CryptoHasher("sha1").update(bytes).digest("hex");
@@ -39,34 +39,32 @@ function extension(info: ImageInfo): string {
   return ext;
 }
 
-function findBySha1(pkg: Package, digest: string): PartName | undefined {
-  const seen = new Set<PartName>();
-  for (const { rel } of pkg.iterRels()) {
-    const target = rel.target as PartName;
-    if (rel.external || rel.type !== REL.image || seen.has(target)) continue;
-    seen.add(target);
-    if (sha1(pkg.data(target)) === digest) return target;
+function knownImages(pkg: Package): Map<string, PartName> {
+  const cached = byDigest.get(pkg);
+  if (cached) return cached;
+  const targets = new Set<PartName>();
+  for (const { rel } of pkg.iterRels()) if (!rel.external && rel.type === REL.image) targets.add(rel.target as PartName);
+  const known = new Map<string, PartName>();
+  for (const target of targets) {
+    const digest = sha1(pkg.data(target));
+    if (!known.has(digest)) known.set(digest, target);
   }
-  return undefined;
+  byDigest.set(pkg, known);
+  return known;
 }
 
-function description(pkg: Package, part: PartName): string {
-  return descriptions.get(pkg)?.get(part) ?? `image.${part.slice(part.lastIndexOf(".") + 1)}`;
-}
-
-export function addImagePart(pkg: Package, slide: PartName, blob: Uint8Array, filename: string | null): ImagePart {
-  let part = findBySha1(pkg, sha1(blob));
+export function addImagePart(pkg: Package, slide: PartName, blob: Uint8Array): ImagePart {
+  const known = knownImages(pkg);
+  const digest = sha1(blob);
+  let part = known.get(digest);
   if (part === undefined) {
     const ext = extension(imageInfo(blob));
     part = pkg.nextImagePartname(ext);
     pkg.add(part, CONTENT_TYPES[ext]!, blob);
-    if (filename !== null) {
-      const known = descriptions.get(pkg) ?? new Map<PartName, string>();
-      descriptions.set(pkg, known.set(part, filename));
-    }
+    known.set(digest, part);
   }
   const rId = pkg.relate(slide, REL.image, part);
-  return { part, rId, description: description(pkg, part), info: imageInfo(pkg.data(part)) };
+  return { part, rId, info: imageInfo(pkg.data(part)) };
 }
 
 export function scaledSize(info: ImageInfo, width: number, height: number): readonly [number, number] {
