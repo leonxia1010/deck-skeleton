@@ -6,7 +6,7 @@ import { ArchiveError } from "./archive.ts";
 import { GRID_KEYS, main as build, readConfig, readText, workPage } from "./build.ts";
 import { byCodePoint, codePoints, SPACE, strip, WORD_CHARS } from "./chars.ts";
 import * as edit from "./edit.ts";
-import { BadRequest, DeckError, UsageError } from "./error.ts";
+import { BadRequest, DeckError, plainMessage, UsageError } from "./error.ts";
 import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
 import { bringBack, Conflict, deletedIn, namesTaken, type From, type PageOps, type Want } from "./pages.ts";
 
@@ -547,8 +547,9 @@ export async function serve(root: string, argv: string[]): Promise<void> {
       development: false,
       fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? ""),
       error: e => {
-        console.error(e);
-        return reply(500, "出错了", "text/plain; charset=utf-8");
+        const said = plainMessage(e);
+        console.error(said ?? e);
+        return reply(500, said ?? "出错了", "text/plain; charset=utf-8");
       },
     });
   } catch (e) {

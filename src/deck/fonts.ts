@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { parentPort, Worker } from "node:worker_threads";
 import subsetFont from "subset-font";
+import { DeckError } from "./error.ts";
 import { dump, str, type Json, type Obj } from "./json.ts";
 
 const KEEP = 40;
@@ -71,12 +72,19 @@ export function answerSubsets(): void {
   });
 }
 
-async function subset(path: string, chars: number[]): Promise<string> {
+async function subset(file: string, path: string, chars: number[]): Promise<string> {
+  if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`deck.json 的 fonts 里的字体文件不在：${file}。放回去，或改 deck.json 里的路径`);
   const st = statSync(path, { bigint: true });
   const key = createHash("sha1").update(dump([path, st.mtimeNs, st.size, chars], { ascii: true })).digest("hex");
   const cached = join(cacheDir(), key);
   if (existsSync(cached) && statSync(cached).isFile()) return readFileSync(cached, "ascii");
-  const woff2 = await inHelper(path, chars.map(c => String.fromCodePoint(c)).join(""));
+  let woff2: Uint8Array;
+  try {
+    woff2 = await inHelper(path, chars.map(c => String.fromCodePoint(c)).join(""));
+  } catch (e) {
+    const why = e instanceof Error ? e.message.split("\n")[0] : String(e);
+    throw new DeckError(`${file} 截不出字，多半不是字体文件（${why}）。换成 .ttf、.otf 或 .woff2 字体`);
+  }
   const data = Buffer.from(woff2).toString("base64");
   remember(key, data);
   return data;
@@ -90,7 +98,7 @@ export async function fontFaces(root: string, text: string, fonts: Json[]): Prom
   for (const raw of fonts) {
     const f = raw as Obj;
     const file = str(f.file);
-    const data = await subset(isAbsolute(file) ? file : join(root, file), chars);
+    const data = await subset(file, isAbsolute(file) ? file : join(root, file), chars);
     out.push(`@font-face{font-family:'${str(f.family)}';src:url(data:font/woff2;base64,${data}) format('woff2');`
       + `font-weight:${str("weight" in f ? f.weight : "400")};font-style:${str("style" in f ? f.style : "normal")};font-display:block}`);
   }

@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { isMainThread } from "node:worker_threads";
 import { main as build } from "./deck/build.ts";
 import { main as check } from "./deck/check.ts";
-import { DeckError, UsageError } from "./deck/error.ts";
+import { DeckError, plainMessage, UsageError } from "./deck/error.ts";
 import { answerSubsets } from "./deck/fonts.ts";
 import { create, upgrade } from "./deck/newdeck.ts";
 import { serve } from "./deck/serve.ts";
@@ -52,8 +52,9 @@ else {
       process.exit(2);
     }
   } catch (e) {
-    if (!(e instanceof DeckError)) throw e;
-    console.error(e.message);
+    const said = plainMessage(e);
+    if (said === null) throw e;
+    console.error(said);
     process.exit(e instanceof UsageError ? 2 : 1);
   }
 }
