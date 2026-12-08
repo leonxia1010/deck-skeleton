@@ -10,7 +10,7 @@ function filesIn(dir: string): string[] {
   const out: string[] = [];
   const walk = (at: string) => {
     for (const f of readdirSync(at).sort()) {
-      if (f === "__pycache__" || f === ".DS_Store") continue;
+      if (f === ".DS_Store") continue;
       const path = join(at, f);
       if (statSync(path).isDirectory()) walk(path);
       else out.push(relative(dir, path));

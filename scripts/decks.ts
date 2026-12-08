@@ -72,12 +72,12 @@ export function copyDeck(from: string, to: string): void {
 }
 
 function addSkeleton(deck: string): void {
-  cpSync(join(REPO, "skill", "skeleton"), join(deck, "skeleton"), { recursive: true, filter: src => !/(__pycache__|\.DS_Store)$/.test(src) });
+  cpSync(join(REPO, "skill", "skeleton"), join(deck, "skeleton"), { recursive: true, filter: src => !src.endsWith(".DS_Store") });
   writeFileSync(join(deck, "skeleton", "VERSION"), "dev\n");
 }
 
 export function commitAll(deck: string, message: string): void {
-  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n__pycache__/\n");
+  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n");
   sh(["git", "init", "-q"], deck);
   sh(["git", "add", "-A"], deck);
   sh(["git", "-c", "user.name=golden", "-c", "user.email=golden@localhost", "commit", "-q", "-m", message], deck);
