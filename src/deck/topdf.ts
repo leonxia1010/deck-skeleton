@@ -29,6 +29,7 @@ const PRINT = "@page{margin:0}"
   + "#stage>*:not(.pdf){display:none!important}"
   + ".slide.pdf{display:block!important;position:relative!important;break-inside:avoid}"
   + ".slide.pdf~.slide.pdf{break-before:page}"
+  + "[data-ppt=skip]{visibility:hidden!important}"
   + "*,*::before,*::after{animation:none!important;transition:none!important}";
 
 const lay = (lang: string) => `(async function(){
@@ -40,10 +41,11 @@ const lay = (lang: string) => `(async function(){
   var faces=[];document.fonts.forEach(function(f){faces.push(f.load().catch(function(){}))});
   await Promise.all(faces);await document.fonts.ready;
   await Promise.all([].map.call(document.images,function(i){return i.decode().catch(function(){})}));
-  await Promise.all([].filter.call(document.querySelectorAll('video'),function(v){return v.checkVisibility()}).map(function(v){return new Promise(function(r){
+  var shown=function(v){return v.checkVisibility({visibilityProperty:true})};
+  await Promise.all([].filter.call(document.querySelectorAll('video'),shown).map(function(v){return new Promise(function(r){
     v.pause();v.controls=false;v.preload='auto';v.addEventListener('error',r,{once:true});setTimeout(r,10000);v.requestVideoFrameCallback(function(){r()});v.currentTime=0})}));
   await new Promise(function(r){requestAnimationFrame(function(){requestAnimationFrame(r)})});
-  return slides.length})()`;
+  return {count:slides.length,videos:slides.map(function(s,k){return [].some.call(s.querySelectorAll('video'),shown)&&[k+1,s.getAttribute('data-page')]}).filter(Boolean)}})()`;
 
 export async function main(root: string, argv: string[]): Promise<void> {
   const a = parseArgs(HELP, [
@@ -75,7 +77,7 @@ export async function main(root: string, argv: string[]): Promise<void> {
       await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);
       for (const l of langs) {
         await load(chrome, s, page, l, "");
-        const count: number = await evaluate(chrome, s, lay(l));
+        const { count, videos }: { count: number; videos: [number, string][] } = await evaluate(chrome, s, lay(l));
         const pdf = await chrome.call("Page.printToPDF", {
           paperWidth: WIDE_IN[0], paperHeight: WIDE_IN[1], marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
           scale: 2 / 3, printBackground: true, preferCSSPageSize: false,
@@ -84,6 +86,7 @@ export async function main(root: string, argv: string[]): Promise<void> {
         writeFileSync(out + ".tmp", Buffer.from(pdf.data, "base64"));
         renameSync(out + ".tmp", out);
         console.log(`已转好 ${out}：${count} 页（${l}）`);
+        for (const [k, name] of videos) console.log(`注意，第 ${k} 页（${name}）的视频在 PDF 里是它的第一帧。要换成封面图，视频写 data-ppt="skip"，下面垫一张图`);
         console.log(`版本：${versionName(vid, view.name)}`);
         if (view.audience !== "external") console.log("注意，这一份带着只给自己人的内容，不要发给客户");
         if (view.notes !== false) console.log("讲稿不进 PDF。要带讲稿的用 pptx --presenter");
