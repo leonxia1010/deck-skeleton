@@ -1,5 +1,5 @@
 import { existsSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { formatG, mod, round, strip, truthy } from "../python.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
@@ -8,7 +8,7 @@ import { parseArgs } from "./args.ts";
 import { assemble, readText } from "./build.ts";
 import { S } from "./chars.ts";
 import { asUri, Chrome, evaluate, load, openPage, workDir } from "./chrome.ts";
-import { readConfig, versionName, type Config, type Num } from "./config.ts";
+import { exportName, readConfig, versionName, type Config, type Num } from "./config.ts";
 import { DeckError } from "./error.ts";
 import { unescape } from "./html.ts";
 import { asText, type Json, type Obj } from "./json.ts";
@@ -454,14 +454,12 @@ export async function main(root: string, argv: string[]): Promise<void> {
   const work = scratch.path;
   try {
     const measured = await measure(root, cfg, langs, work, template, view.audience, view.notes || "internal");
-    let base = cfg.output || basename(root);
-    base = base.endsWith(".html") ? base.slice(0, -5) : base;
     for (const l of langs) {
       const data = measured.get(l)!;
       const notes: string[] = [];
       const doc = forgeDoc(root, cfg, l, data, work, m => notes.push(m), withNotes);
       if (keep) writeFileSync(join(work, `${l}.forge`), JSON.stringify(doc, null, 1));
-      const out = outArg !== undefined ? purePath(outArg) : join(root, base + (l === all[0] ? "" : "-" + l) + (vid === "external" ? "" : "-" + vid) + ".pptx");
+      const out = outArg !== undefined ? purePath(outArg) : join(root, exportName(root, cfg, vid, l, ".pptx"));
       const warnings = render(doc, out, work);
       const panels = doc.panels as Obj[];
       console.log(`已转好 ${out}：${panels.length} 页（${l}）`);

@@ -27,7 +27,7 @@ bun skeleton/cli.js build --presenter
 # 拼别的版本：internal 是对内版（全部内容加讲稿），或 deck.json 的 versions 里自己加的。文件名加 -版本名
 bun skeleton/cli.js build --version internal
 
-# 查版面：哪些块叠在一起、超出内容区、字比框大、没写位置。只报不改，要本机有 Chrome
+# 查版面：哪些块叠在一起、超出内容区、字比框大、没写位置，还有字压着字、字超出画布、字号小于 16px、页码对不上。只报不改，要本机有 Chrome
 bun skeleton/cli.js check
 
 # 转成可编辑的 PPTX：一种语言一个文件，放在稿子目录。只出一种加 --lang en，换位置加 -o
@@ -38,6 +38,9 @@ bun skeleton/cli.js pptx --presenter
 
 # 转别的版本的 PPTX，文件名加 -版本名
 bun skeleton/cli.js pptx --version internal
+
+# 转 PDF：参数和 pptx 一样，每页是 PPT 宽屏大小，字能选能搜，链接点得开。PDF 里没有讲稿
+bun skeleton/cli.js pdf
 
 # 把稿子的骨架换成本技能当前的版本（只换 skeleton/）。先停掉这份稿子在跑的本地服务，升级完用 bun skeleton/cli.js serve 重开
 bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
@@ -97,6 +100,7 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 - **历史和全部替换**在右栏的「历史」标签页（`⌘F` 打开）：保存过的每条改动能撤掉；全部替换先列出会改到哪，确认了才换，换完能整批撤掉。撤掉是把那一段换回原样，那一段后来又被改过就不撤。这两样直接改文件，页面上有没保存的改动时先不让用。
 - **只有本机能改**。用 `--lan` 打开时，同一个网络里的手机、平板能看、能提意见，不能改。直接双击 `index.html` 打开的（没起服务）也不能改。
 - 保存后页面只换动到的那几页，整份 `index.html` 在后台重拼，用户不用等。
+- 开着本地服务时，工具条上有「导出」：选给谁、什么格式，先看导出前检查，再出网页、PPTX 或 PDF 到稿子目录，出完能在访达里显示。用户想自己出文件时让他点这里，和敲命令出的是同一份。
 
 ## 转 PPT
 
@@ -109,4 +113,4 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 
 ## 这一版没有的
 
-PDF、逐页截图还没做。转 PPT 时横条图、堆叠图是图片，上标下标按普通字放，标题是文本框不是标题占位符。用户要这些时如实说，不要临时往稿子里手写一套，也不要在转出来的 pptx 上另外打补丁。
+逐页截图还没做。转 PPT 时横条图、堆叠图是图片，上标下标按普通字放，标题是文本框不是标题占位符。用户要这些时如实说，不要临时往稿子里手写一套，也不要在转出来的 pptx 上另外打补丁。

@@ -7,8 +7,9 @@ import { parseArgs } from "./args.ts";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
 import { main as build, readText, workPage } from "./build.ts";
+import { inspect } from "./check.ts";
 import { byCodePoint, codePoints, WORD_CHARS } from "./chars.ts";
-import { GRID_KEYS, readConfig, readRaw, type Config } from "./config.ts";
+import { exportName, GRID_KEYS, outputName, readConfig, readRaw, type Config } from "./config.ts";
 import * as edit from "./edit.ts";
 import { BadRequest, BrokenFile, DeckError, plainMessage, UsageError } from "./error.ts";
 import { asText, dump, isObj, parse, type Json, type Obj } from "./json.ts";
@@ -19,14 +20,22 @@ type Token = string;
 type State = { seen: Stamp; builds: Map<string, Token[] | null>; pending: Token[]; fonts: string; error: string; n: number };
 type Body = Parameters<typeof dump>[0];
 type Action = (data: Obj) => Promise<Body>;
+type Format = (typeof FORMATS)[number];
+type Job = {
+  format: Format; version: string; lang: string; started: number;
+  state: "running" | "done" | "failed"; file: string; onlyOurs: boolean; error: string;
+};
 
 class BuildFailed extends DeckError {}
+
+class ExportRefused extends DeckError {}
 
 const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 const PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
 const BOX_KEYS = ["x", "y", "w", "h"];
 const KEEP_BUILDS = 50;
+const FORMATS = ["html", "pptx", "pdf"] as const;
 const quiet = () => {};
 const HELP = `usage: serve [-h] [--port PORT] [--lan]
 
@@ -51,7 +60,7 @@ function json(status: number, body: Body): Response {
 
 function failed(e: unknown): Response {
   if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
-  if (e instanceof ArchiveError || e instanceof BrokenFile) return json(409, { error: e.message });
+  if (e instanceof ArchiveError || e instanceof BrokenFile || e instanceof ExportRefused) return json(409, { error: e.message });
   if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
   if (e instanceof DeckError && !(e instanceof UsageError)) return json(500, { error: `写进去了，但重拼失败：${e.message}` });
   throw e;
@@ -251,6 +260,8 @@ export class Service {
   private readonly start = Date.now().toString(16);
   private readonly writes = new Line();
   private readonly builds = new Line();
+  private readonly checks = new Line();
+  private job: Job | null = null;
   private readonly review: string;
   private readonly index: string;
 
@@ -383,6 +394,14 @@ export class Service {
       const out = edit.replaceAll(this.root, cfg, truthy(find) ? (find as string) : "", truthy(to) ? (to as string) : "", truthy(langs) ? (langs as Json[]) : null, byIn(data), dry);
       return { hits: out.hits, skipped: out.skipped, batch: out.batch, mtime: out.changes.length ? await this.rebuild(null) : null };
     },
+    "/api/export": async data => this.startExport(data),
+    "/api/export/reveal": async () => {
+      const job = this.job;
+      if (!job || job.state !== "done") throw new ExportRefused("还没有导出好的文件");
+      if (!existsSync(job.file)) throw new ExportRefused(`${basename(job.file)} 不在稿子目录里了`);
+      if ((await Bun.spawn(["open", "-R", job.file], { stdout: "ignore", stderr: "ignore" }).exited) !== 0) throw new ExportRefused(`访达没打开 ${basename(job.file)}`);
+      return { shown: job.file };
+    },
     "/api/archive/compare": async data => {
       const id = data.id;
       if (truthy(id)) archive.compareWith(this.root, shaIn(id ?? null));
@@ -401,6 +420,57 @@ export class Service {
       });
     },
   };
+
+  private startExport(data: Obj): Body {
+    const cfg = readConfig(this.root);
+    const { format, version, lang } = data;
+    if (typeof format !== "string" || !(FORMATS as readonly string[]).includes(format)) throw new BadRequest(`格式要是 ${FORMATS.join("、")} 之一`);
+    if (typeof version !== "string" || !cfg.versions.has(version)) throw new BadRequest(`这份稿子没有叫 ${asText(version ?? null)} 的版本`);
+    if (typeof lang !== "string" || !cfg.langs.includes(lang)) throw new BadRequest(`deck.json 的 langs 里没有 ${asText(lang ?? null)}`);
+    const running = this.job?.state === "running" ? this.job : null;
+    if (running) throw new ExportRefused(`正在出 ${basename(running.file)}，出完再导出下一份`);
+    const view = cfg.versions.get(version)!;
+    const html = format === "html";
+    this.job = {
+      format: format as Format, version, lang, started: Date.now(), state: "running", error: "",
+      file: join(this.root, html ? outputName(this.root, cfg, version) : exportName(this.root, cfg, version, lang, "." + format)),
+      onlyOurs: view.audience !== "external" || (format !== "pdf" && view.notes !== false),
+    };
+    void this.runExport(this.job, html ? ["build", "--version", version] : [format, "--version", version, "--lang", lang]);
+    return this.exportState();
+  }
+
+  private async runExport(job: Job, args: string[]): Promise<void> {
+    const proc = Bun.spawn([process.execPath, Bun.main, ...args], { cwd: this.root, stdout: "inherit", stderr: "pipe" });
+    const said = strip(await new Response(proc.stderr).text()), code = await proc.exited;
+    if (code === 0 && existsSync(job.file)) job.state = "done";
+    else {
+      job.state = "failed";
+      job.error = said.split("\n").at(-1) || `没出来（退出码 ${code}）`;
+    }
+  }
+
+  private exportState(): Body {
+    const job = this.job;
+    if (!job) return { state: "idle" };
+    return {
+      state: job.state, format: job.format, version: job.version, lang: job.lang, seconds: BigInt(Math.floor((Date.now() - job.started) / 1000)),
+      file: job.file, name: basename(job.file), onlyOurs: job.onlyOurs, error: job.error,
+    };
+  }
+
+  private async check(url: URL): Promise<Response> {
+    const cfg = readConfig(this.root);
+    const view = cfg.versions.get(url.searchParams.get("version") ?? ""), lang = url.searchParams.get("lang") ?? "";
+    if (!view || !cfg.langs.includes(lang)) return json(400, { error: "没有这个版本或这种语言" });
+    try {
+      const found = await this.checks.run(() => inspect(this.root, cfg, [lang], [view.audience]));
+      return json(200, { found: found.map(f => ({ kind: f.kind, n: BigInt(f.n), page: f.page, text: f.text })) });
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      return json(500, { error: e.message });
+    }
+  }
 
   private onePage(cfg: Config, page: string, changed: boolean, change: Obj | null): Body {
     return { token: changed ? this.wrote([edit.pageFile(this.root, page)]) : null, change, name: page, page: workPage(this.root, cfg, page) };
@@ -428,6 +498,8 @@ export class Service {
       }
       return json(200, { mtime: m, tokens: this.state.builds.get(m)!, error: this.state.error, fonts: sha1(this.state.fonts), review: this.reviewRev() });
     },
+    "/api/export": (_, local) => (local ? json(200, this.exportState()) : json(403, { error: "只能在开着这个服务的那台电脑上导出" })),
+    "/api/check": (url, local) => (local ? this.check(url) : json(403, { error: "只能在开着这个服务的那台电脑上导出" })),
     "/api/fonts": () => reply(200, this.state.fonts, "text/css; charset=utf-8"),
     "/api/archives": async () => json(200, await this.writes.run(() => this.archives())),
     "/api/archive/view": async (url, local) => {

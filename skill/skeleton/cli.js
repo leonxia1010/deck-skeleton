@@ -13224,7 +13224,7 @@ var require_dom_parser = __commonJS(function(exports) {
 
 // src/cli.ts
 import { existsSync as existsSync12, readFileSync as readFileSync15, realpathSync as realpathSync7 } from "fs";
-import { basename as basename9, dirname as dirname6, join as join15 } from "path";
+import { basename as basename8, dirname as dirname6, join as join16 } from "path";
 import { isMainThread } from "worker_threads";
 
 // src/deck/build.ts
@@ -17036,6 +17036,9 @@ function outputName(root, cfg, vid) {
   const stem = base.endsWith(".html") ? base.slice(0, -5) : base;
   return stem + (vid === "external" ? "" : "-" + vid) + ".html";
 }
+function exportName(root, cfg, vid, lang, ext) {
+  return outputName(root, cfg, "external").slice(0, -5) + (lang === cfg.langs[0] ? "" : "-" + lang) + (vid === "external" ? "" : "-" + vid) + ext;
+}
 
 // src/deck/fonts.ts
 var import_subset_font = __toESM(require_subset_font(), 1);
@@ -18964,35 +18967,33 @@ async function load(chrome, session, page, lang, script) {
 // src/deck/check.ts
 var HELP3 = `usage: check [-h] [--lang LANG]
 
-\u67E5\u7248\u9762\uFF1A\u54EA\u4E9B\u5757\u53E0\u5728\u4E00\u8D77\u3001\u8D85\u51FA\u5185\u5BB9\u533A\u3001\u5B57\u6BD4\u6846\u5927\u3001\u6CA1\u5199\u4F4D\u7F6E\u3002\u53EA\u62A5\u51FA\u6765\uFF0C\u4E0D\u6539\u6587\u4EF6
+\u67E5\u7248\u9762\uFF1A\u5B57\u88AB\u622A\u65AD\u3001\u5B57\u8D85\u51FA\u753B\u5E03\u3001\u5B57\u538B\u7740\u5B57\u3001\u5B57\u53F7\u5C0F\u4E8E 16px\u3001\u9875\u7801\u548C\u5B9E\u9645\u987A\u5E8F\u5BF9\u4E0D\u4E0A\uFF0C\u8FD8\u6709\u54EA\u4E9B\u5757\u53E0\u5728\u4E00\u8D77\u3001\u8D85\u51FA\u5185\u5BB9\u533A\u3001\u6CA1\u5199\u4F4D\u7F6E\u3002\u53EA\u62A5\u51FA\u6765\uFF0C\u4E0D\u6539\u6587\u4EF6
 
 options:
   -h, --help   show this help message and exit
   --lang LANG  \u53EA\u67E5\u8FD9\u4E00\u79CD\u8BED\u8A00`;
-async function looked(root, cfg, langs, audiences, work) {
+async function inspect(root, cfg, langs, audiences) {
   const script = readText(join6(root, "skeleton", "layout.js"));
-  const chrome = Chrome.open(join6(work, "chrome"));
+  const work = workDir("deck-check-");
+  const chrome = Chrome.open(join6(work.path, "chrome"));
   const out = [];
   try {
     const s = await openPage(chrome);
     for (const audience of audiences) {
       const [html] = await assemble(root, cfg, { view: { audience, notes: "internal" }, inline: false, notesUi: false });
-      const page = join6(work, `check-${audience}.html`);
+      const page = join6(work.path, `check-${audience}.html`);
       writeFileSync4(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
       for (const lang of langs) {
         await load(chrome, s, page, lang, script);
         const pages = await evaluate(chrome, s, `window.__deckLayout(${JSON.stringify(lang)})`);
-        for (const p of pages) {
-          for (const found of p.found) {
-            const line = `${p.page}\uFF08${lang}\uFF09\uFF1A${found}`;
-            if (!out.includes(line))
-              out.push(line);
-          }
-        }
+        for (const p of pages)
+          for (const f of p.found)
+            out.push({ page: p.page, n: p.n, lang, ...f });
       }
     }
   } finally {
     await chrome.close();
+    work.close(false);
   }
   return out;
 }
@@ -19008,13 +19009,7 @@ async function main2(root, argv) {
   if (lang && !langs.includes(lang))
     throw new DeckError(`deck.json \u7684 langs \u91CC\u6CA1\u6709 ${lang}`);
   const audiences = [...new Set([...cfg.versions.values()].map((v) => v.audience))];
-  const work = workDir("deck-check-");
-  let found;
-  try {
-    found = await looked(root, cfg, lang ? [lang] : langs, audiences, work.path);
-  } finally {
-    work.close(false);
-  }
+  const found = [...new Set((await inspect(root, cfg, lang ? [lang] : langs, audiences)).map((f) => `${f.page}\uFF08${f.lang}\uFF09\uFF1A${f.text}`))];
   for (const line of found)
     console.log("\u6CE8\u610F\uFF0C" + line);
   console.log(found.length ? `\u7248\u9762\u67E5\u5B8C\uFF1A${found.length} \u5904\u8981\u770B` : "\u7248\u9762\u67E5\u5B8C\uFF1A\u6CA1\u6709\u53E0\u4F4F\u3001\u8D85\u51FA\u3001\u6CA1\u5199\u4F4D\u7F6E\u7684");
@@ -20893,11 +20888,15 @@ function resolveMarks(root, cfg, state) {
 // src/deck/serve.ts
 class BuildFailed extends DeckError {
 }
+
+class ExportRefused extends DeckError {
+}
 var LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 var NAME2 = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 var PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
 var BOX_KEYS = ["x", "y", "w", "h"];
 var KEEP_BUILDS = 50;
+var FORMATS = ["html", "pptx", "pdf"];
 var quiet = () => {};
 var HELP4 = `usage: serve [-h] [--port PORT] [--lan]
 
@@ -20919,7 +20918,7 @@ function json(status, body) {
 function failed(e) {
   if (e instanceof Conflict)
     return json(409, { error: e.message, current: e.current });
-  if (e instanceof ArchiveError || e instanceof BrokenFile)
+  if (e instanceof ArchiveError || e instanceof BrokenFile || e instanceof ExportRefused)
     return json(409, { error: e.message });
   if (e instanceof BadRequest)
     return json(400, { error: `\u8BF7\u6C42\u91CC\u7684\u5185\u5BB9\u4E0D\u5BF9\uFF1A${e.message}` });
@@ -21134,6 +21133,8 @@ class Service {
   start = Date.now().toString(16);
   writes = new Line;
   builds = new Line;
+  checks = new Line;
+  job = null;
   review;
   index;
   constructor(root) {
@@ -21275,6 +21276,17 @@ class Service {
       const out = replaceAll(this.root, cfg, truthy(find) ? find : "", truthy(to) ? to : "", truthy(langs) ? langs : null, byIn(data), dry);
       return { hits: out.hits, skipped: out.skipped, batch: out.batch, mtime: out.changes.length ? await this.rebuild(null) : null };
     },
+    "/api/export": async (data) => this.startExport(data),
+    "/api/export/reveal": async () => {
+      const job = this.job;
+      if (!job || job.state !== "done")
+        throw new ExportRefused("\u8FD8\u6CA1\u6709\u5BFC\u51FA\u597D\u7684\u6587\u4EF6");
+      if (!existsSync9(job.file))
+        throw new ExportRefused(`${basename7(job.file)} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u4E86`);
+      if (await Bun.spawn(["open", "-R", job.file], { stdout: "ignore", stderr: "ignore" }).exited !== 0)
+        throw new ExportRefused(`\u8BBF\u8FBE\u6CA1\u6253\u5F00 ${basename7(job.file)}`);
+      return { shown: job.file };
+    },
     "/api/archive/compare": async (data) => {
       const id = data.id;
       if (truthy(id))
@@ -21296,6 +21308,74 @@ class Service {
       });
     }
   };
+  startExport(data) {
+    const cfg = readConfig(this.root);
+    const { format, version, lang } = data;
+    if (typeof format !== "string" || !FORMATS.includes(format))
+      throw new BadRequest(`\u683C\u5F0F\u8981\u662F ${FORMATS.join("\u3001")} \u4E4B\u4E00`);
+    if (typeof version !== "string" || !cfg.versions.has(version))
+      throw new BadRequest(`\u8FD9\u4EFD\u7A3F\u5B50\u6CA1\u6709\u53EB ${asText(version ?? null)} \u7684\u7248\u672C`);
+    if (typeof lang !== "string" || !cfg.langs.includes(lang))
+      throw new BadRequest(`deck.json \u7684 langs \u91CC\u6CA1\u6709 ${asText(lang ?? null)}`);
+    const running = this.job?.state === "running" ? this.job : null;
+    if (running)
+      throw new ExportRefused(`\u6B63\u5728\u51FA ${basename7(running.file)}\uFF0C\u51FA\u5B8C\u518D\u5BFC\u51FA\u4E0B\u4E00\u4EFD`);
+    const view = cfg.versions.get(version);
+    const html = format === "html";
+    this.job = {
+      format,
+      version,
+      lang,
+      started: Date.now(),
+      state: "running",
+      error: "",
+      file: join10(this.root, html ? outputName(this.root, cfg, version) : exportName(this.root, cfg, version, lang, "." + format)),
+      onlyOurs: view.audience !== "external" || format !== "pdf" && view.notes !== false
+    };
+    this.runExport(this.job, html ? ["build", "--version", version] : [format, "--version", version, "--lang", lang]);
+    return this.exportState();
+  }
+  async runExport(job, args) {
+    const proc = Bun.spawn([process.execPath, Bun.main, ...args], { cwd: this.root, stdout: "inherit", stderr: "pipe" });
+    const said = strip(await new Response(proc.stderr).text()), code = await proc.exited;
+    if (code === 0 && existsSync9(job.file))
+      job.state = "done";
+    else {
+      job.state = "failed";
+      job.error = said.split(`
+`).at(-1) || `\u6CA1\u51FA\u6765\uFF08\u9000\u51FA\u7801 ${code}\uFF09`;
+    }
+  }
+  exportState() {
+    const job = this.job;
+    if (!job)
+      return { state: "idle" };
+    return {
+      state: job.state,
+      format: job.format,
+      version: job.version,
+      lang: job.lang,
+      seconds: BigInt(Math.floor((Date.now() - job.started) / 1000)),
+      file: job.file,
+      name: basename7(job.file),
+      onlyOurs: job.onlyOurs,
+      error: job.error
+    };
+  }
+  async check(url) {
+    const cfg = readConfig(this.root);
+    const view = cfg.versions.get(url.searchParams.get("version") ?? ""), lang = url.searchParams.get("lang") ?? "";
+    if (!view || !cfg.langs.includes(lang))
+      return json(400, { error: "\u6CA1\u6709\u8FD9\u4E2A\u7248\u672C\u6216\u8FD9\u79CD\u8BED\u8A00" });
+    try {
+      const found = await this.checks.run(() => inspect(this.root, cfg, [lang], [view.audience]));
+      return json(200, { found: found.map((f) => ({ kind: f.kind, n: BigInt(f.n), page: f.page, text: f.text })) });
+    } catch (e) {
+      if (!(e instanceof DeckError))
+        throw e;
+      return json(500, { error: e.message });
+    }
+  }
   onePage(cfg, page, changed, change) {
     return { token: changed ? this.wrote([pageFile(this.root, page)]) : null, change, name: page, page: workPage(this.root, cfg, page) };
   }
@@ -21324,6 +21404,8 @@ class Service {
       }
       return json(200, { mtime: m, tokens: this.state.builds.get(m), error: this.state.error, fonts: sha1(this.state.fonts), review: this.reviewRev() });
     },
+    "/api/export": (_, local) => local ? json(200, this.exportState()) : json(403, { error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u5BFC\u51FA" }),
+    "/api/check": (url, local) => local ? this.check(url) : json(403, { error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u5BFC\u51FA" }),
     "/api/fonts": () => reply(200, this.state.fonts, "text/css; charset=utf-8"),
     "/api/archives": async () => json(200, await this.writes.run(() => this.archives())),
     "/api/archive/view": async (url, local) => {
@@ -21521,9 +21603,13 @@ async function serve(root, argv) {
   process.on("SIGINT", () => process.exit(0));
 }
 
+// src/deck/topdf.ts
+import { renameSync as renameSync6, writeFileSync as writeFileSync11 } from "fs";
+import { join as join15 } from "path";
+
 // src/deck/topptx.ts
 import { existsSync as existsSync11, realpathSync as realpathSync5, statSync as statSync7, writeFileSync as writeFileSync10 } from "fs";
-import { basename as basename8, join as join14, resolve as resolve4 } from "path";
+import { join as join14, resolve as resolve4 } from "path";
 
 // src/pptx/parser.ts
 import { readFileSync as readFileSync9 } from "fs";
@@ -27509,15 +27595,13 @@ async function main3(root, argv) {
   const work = scratch.path;
   try {
     const measured = await measure(root, cfg, langs, work, template, view.audience, view.notes || "internal");
-    let base = cfg.output || basename8(root);
-    base = base.endsWith(".html") ? base.slice(0, -5) : base;
     for (const l of langs) {
       const data = measured.get(l);
       const notes = [];
       const doc = forgeDoc(root, cfg, l, data, work, (m) => notes.push(m), withNotes);
       if (keep)
         writeFileSync10(join14(work, `${l}.forge`), JSON.stringify(doc, null, 1));
-      const out = outArg !== undefined ? purePath2(outArg) : join14(root, base + (l === all[0] ? "" : "-" + l) + (vid === "external" ? "" : "-" + vid) + ".pptx");
+      const out = outArg !== undefined ? purePath2(outArg) : join14(root, exportName(root, cfg, vid, l, ".pptx"));
       const warnings = render3(doc, out, work);
       const panels = doc.panels;
       console.log(`\u5DF2\u8F6C\u597D ${out}\uFF1A${panels.length} \u9875\uFF08${l}\uFF09`);
@@ -27531,6 +27615,105 @@ async function main3(root, argv) {
       for (const m of warnings)
         console.log("\u8F6C PPTX \u65F6\u6CE8\u610F\uFF0C" + m);
       console.log("\u6821\u9A8C\uFF1A" + validate(out));
+    }
+    if (keep)
+      console.log(`\u4E2D\u95F4\u6587\u4EF6\u5728 ${work}`);
+  } finally {
+    scratch.close(keep);
+  }
+}
+
+// src/deck/topdf.ts
+var HELP6 = `usage: pdf [-h] [--lang LANG] [-o OUT] [--keep] [--presenter]
+           [--version VERSION]
+
+\u628A\u7A3F\u5B50\u8F6C\u6210 PDF\uFF0C\u5B57\u80FD\u9009\u80FD\u641C\uFF0C\u4E00\u79CD\u8BED\u8A00\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6BCF\u9875\u662F PPT \u5BBD\u5C4F\u5927\u5C0F
+
+options:
+  -h, --help         show this help message and exit
+  --lang LANG        \u53EA\u51FA\u8FD9\u4E00\u79CD\u8BED\u8A00
+  -o OUT, --out OUT  \u8F93\u51FA\u6587\u4EF6\uFF08\u53EA\u51FA\u4E00\u79CD\u8BED\u8A00\u65F6\uFF09
+  --keep             \u7559\u4E0B\u4E2D\u95F4\u6587\u4EF6\uFF08\u62FC\u51FA\u6765\u7684\u7F51\u9875\uFF09
+  --presenter        \u540C --version presenter\u3002PDF \u91CC\u6CA1\u6709\u8BB2\u7A3F\uFF0C\u6587\u4EF6\u540D\u52A0 -presenter
+  --version VERSION  \u51FA\u54EA\u4E00\u79CD\u7248\u672C\uFF0C\u4E0D\u52A0\u5C31\u662F external`;
+var WIDE_IN = [40 / 3, 7.5];
+var PRINT = "@page{margin:0}" + "html,body{margin:0!important;padding:0!important;width:1920px!important;height:auto!important;overflow:visible!important}" + "body>*:not(#stage){display:none!important}" + "#stage{position:static!important;transform:none!important;width:1920px!important;height:auto!important}" + "#stage>*:not(.pdf){display:none!important}" + ".slide.pdf{display:block!important;position:relative!important;break-inside:avoid}" + ".slide.pdf~.slide.pdf{break-before:page}" + "[data-ppt=skip]{visibility:hidden!important}" + "*,*::before,*::after{animation:none!important;transition:none!important}";
+var lay = (lang) => `(async function(){
+  var css=document.createElement('style');css.textContent=${JSON.stringify(PRINT)};document.head.appendChild(css);
+  document.documentElement.lang=${JSON.stringify(lang)};
+  var slides=[].slice.call(document.querySelectorAll('#stage>.slide[lang=${JSON.stringify(lang)}]'));
+  [].forEach.call(document.querySelectorAll('#stage>.slide.on'),function(s){s.classList.remove('on')});
+  slides.forEach(function(s){s.classList.add('pdf','on')});
+  var faces=[];document.fonts.forEach(function(f){faces.push(f.load().catch(function(){}))});
+  await Promise.all(faces);await document.fonts.ready;
+  await Promise.all([].map.call(document.images,function(i){return i.decode().catch(function(){})}));
+  var shown=function(v){return v.checkVisibility({visibilityProperty:true})};
+  await Promise.all([].filter.call(document.querySelectorAll('video'),shown).map(function(v){return new Promise(function(r){
+    v.pause();v.controls=false;v.preload='auto';v.addEventListener('error',r,{once:true});setTimeout(r,10000);v.requestVideoFrameCallback(function(){r()});v.currentTime=0})}));
+  await new Promise(function(r){requestAnimationFrame(function(){requestAnimationFrame(r)})});
+  return {count:slides.length,videos:slides.map(function(s,k){return [].some.call(s.querySelectorAll('video'),shown)&&[k+1,s.getAttribute('data-page')]}).filter(Boolean)}})()`;
+async function main4(root, argv) {
+  const a = parseArgs(HELP6, [
+    { long: "--lang", takes: true },
+    { long: "--out", short: "-o", takes: true },
+    { long: "--keep", takes: false },
+    { long: "--presenter", takes: false },
+    { long: "--version", takes: true }
+  ], argv);
+  if (a === null) {
+    console.log(HELP6);
+    return;
+  }
+  const lang = a.get("--lang"), outArg = a.get("--out");
+  const keep = a.has("--keep");
+  const cfg = readConfig(root);
+  const vid = a.get("--version") || (a.has("--presenter") ? "presenter" : "external");
+  const view = cfg.versions.get(vid);
+  if (!view)
+    throw new DeckError(`\u8FD9\u4EFD\u7A3F\u5B50\u6CA1\u6709\u53EB ${vid} \u7684\u7248\u672C\u3002\u6709\u7684\u662F\uFF1A${[...cfg.versions.keys()].join("\u3001")}`);
+  if (lang && !cfg.langs.includes(lang))
+    throw new DeckError(`deck.json \u7684 langs \u91CC\u6CA1\u6709 ${lang}`);
+  const langs = lang ? [lang] : cfg.langs;
+  if (outArg !== undefined && langs.length > 1)
+    throw new DeckError("-o \u53EA\u80FD\u548C --lang \u4E00\u8D77\u7528\uFF1A\u4E00\u79CD\u8BED\u8A00\u4E00\u4E2A\u6587\u4EF6");
+  const scratch = workDir("deck-pdf-");
+  const work = scratch.path;
+  try {
+    const [html] = await assemble(root, cfg, { vid, inline: false, notesUi: false });
+    const page = join15(work, "print.html");
+    writeFileSync11(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
+    const chrome = Chrome.open(join15(work, "chrome"));
+    try {
+      const s = await openPage(chrome);
+      await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);
+      for (const l of langs) {
+        await load(chrome, s, page, l, "");
+        const { count, videos } = await evaluate(chrome, s, lay(l));
+        const pdf = await chrome.call("Page.printToPDF", {
+          paperWidth: WIDE_IN[0],
+          paperHeight: WIDE_IN[1],
+          marginTop: 0,
+          marginBottom: 0,
+          marginLeft: 0,
+          marginRight: 0,
+          scale: 2 / 3,
+          printBackground: true,
+          preferCSSPageSize: false
+        }, s, 600);
+        const out = outArg !== undefined ? purePath2(outArg) : join15(root, exportName(root, cfg, vid, l, ".pdf"));
+        writeFileSync11(out + ".tmp", Buffer.from(pdf.data, "base64"));
+        renameSync6(out + ".tmp", out);
+        console.log(`\u5DF2\u8F6C\u597D ${out}\uFF1A${count} \u9875\uFF08${l}\uFF09`);
+        for (const [k, name] of videos)
+          console.log(`\u6CE8\u610F\uFF0C\u7B2C ${k} \u9875\uFF08${name}\uFF09\u7684\u89C6\u9891\u5728 PDF \u91CC\u662F\u5B83\u7684\u7B2C\u4E00\u5E27\u3002\u8981\u6362\u6210\u5C01\u9762\u56FE\uFF0C\u89C6\u9891\u5199 data-ppt="skip"\uFF0C\u4E0B\u9762\u57AB\u4E00\u5F20\u56FE`);
+        console.log(`\u7248\u672C\uFF1A${versionName(vid, view.name)}`);
+        if (view.audience !== "external")
+          console.log("\u6CE8\u610F\uFF0C\u8FD9\u4E00\u4EFD\u5E26\u7740\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u7684\u5185\u5BB9\uFF0C\u4E0D\u8981\u53D1\u7ED9\u5BA2\u6237");
+        if (view.notes !== false)
+          console.log("\u8BB2\u7A3F\u4E0D\u8FDB PDF\u3002\u8981\u5E26\u8BB2\u7A3F\u7684\u7528 pptx --presenter");
+      }
+    } finally {
+      await chrome.close();
     }
     if (keep)
       console.log(`\u4E2D\u95F4\u6587\u4EF6\u5728 ${work}`);
@@ -27577,7 +27760,7 @@ function parse2(argv) {
     return error.message;
   }
 }
-function main4(argv) {
+function main5(argv) {
   const args = parse2(argv);
   if (args === "help") {
     console.log(USAGE);
@@ -27614,23 +27797,23 @@ ${args}`);
 var MIN_BUN = "1.4.5";
 function version() {
   for (const dir of [import.meta.dir, dirname6(import.meta.dir)]) {
-    const file = join15(dir, "VERSION");
+    const file = join16(dir, "VERSION");
     if (existsSync12(file))
       return readFileSync15(file, "utf8").trim();
   }
   return "dev";
 }
 function skillRoot() {
-  const skill = basename9(import.meta.dir) === "skeleton" ? dirname6(import.meta.dir) : join15(dirname6(import.meta.dir), "skill");
-  if (!existsSync12(join15(skill, "template")))
+  const skill = basename8(import.meta.dir) === "skeleton" ? dirname6(import.meta.dir) : join16(dirname6(import.meta.dir), "skill");
+  if (!existsSync12(join16(skill, "template")))
     throw new DeckError(`\u65B0\u5EFA\u3001\u5347\u7EA7\u8981\u7528\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.js new \u6216 upgrade\u3002${skill} \u4E0D\u662F\u6280\u80FD\u76EE\u5F55\uFF08\u6CA1\u6709 template/\uFF09`);
   return skill;
 }
 function deckRoot(command) {
-  if (basename9(import.meta.dir) !== "skeleton")
+  if (basename8(import.meta.dir) !== "skeleton")
     return realpathSync7(process.cwd());
   const deck = dirname6(import.meta.dir);
-  if (existsSync12(join15(deck, "template")))
+  if (existsSync12(join16(deck, "template")))
     throw new DeckError(`\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js \u53EA\u7BA1\u65B0\u5EFA\u548C\u5347\u7EA7\u3002${command} \u7528\u7A3F\u5B50\u91CC\u7684\uFF1Abun <\u7A3F\u5B50\u76EE\u5F55>/skeleton/cli.js ${command}`);
   return realpathSync7(deck);
 }
@@ -27654,14 +27837,16 @@ else {
       await main2(deckRoot(command), args);
     else if (command === "pptx")
       await main3(deckRoot(command), args);
+    else if (command === "pdf")
+      await main4(deckRoot(command), args);
     else if (command === "new")
       await create(skillRoot(), args);
     else if (command === "upgrade")
       await upgrade(skillRoot(), args);
     else if (command === "forge")
-      process.exitCode = main4(args);
+      process.exitCode = main5(args);
     else {
-      console.error("\u7528\u6CD5\uFF1Abun cli.js --version | build [--version \u7248\u672C] [--final] [--presenter] | serve [--port \u7AEF\u53E3] [--lan] | check [--lang \u8BED\u8A00] | pptx [--lang \u8BED\u8A00] [-o \u6587\u4EF6] [--version \u7248\u672C] [--presenter] [--keep] | new \u76EE\u5F55 [--title \u6807\u9898] [--langs \u8BED\u8A00] | upgrade \u76EE\u5F55 | forge <\u8F93\u5165.forge>... -o <\u8F93\u51FA.pptx> [--asset-dir \u76EE\u5F55]... [--json]");
+      console.error("\u7528\u6CD5\uFF1Abun cli.js --version | build [--version \u7248\u672C] [--final] [--presenter] | serve [--port \u7AEF\u53E3] [--lan] | check [--lang \u8BED\u8A00] | pptx [--lang \u8BED\u8A00] [-o \u6587\u4EF6] [--version \u7248\u672C] [--presenter] [--keep] | pdf [--lang \u8BED\u8A00] [-o \u6587\u4EF6] [--version \u7248\u672C] [--presenter] [--keep] | new \u76EE\u5F55 [--title \u6807\u9898] [--langs \u8BED\u8A00] | upgrade \u76EE\u5F55 | forge <\u8F93\u5165.forge>... -o <\u8F93\u51FA.pptx> [--asset-dir \u76EE\u5F55]... [--json]");
       process.exit(2);
     }
   } catch (e) {

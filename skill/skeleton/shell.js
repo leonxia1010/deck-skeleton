@@ -209,7 +209,7 @@
   redoB.title = '重做（⇧⌘Z）'; redoB.onclick = redo;
   goB.title = '从这一页放映（⌘↩）'; goB.onclick = function () { play(false); };
   var handB = el('button', 'sh-pill', '交给同事'), exportB = el('button', 'sh-pill', '导出');
-  handB.onclick = handDlg; exportB.onclick = exportDlg;
+  handB.onclick = handDlg; exportB.onclick = exportDlg; exportB.style.display = 'none';
   [nameEl, saveB, saveEl, undoB, redoB, el('span', 'sh-gap'), who, verP, langP, handB, exportB, goB].forEach(function (n) { title.appendChild(n); });
   TABS.forEach(function (tb, k) {
     var b = el('button', '', tb[0]);
@@ -963,18 +963,97 @@
     });
     return box;
   }
+  var CHECKS = [['cut', '字被截断'], ['canvas', '字超出画布'], ['overlap', '字压着字'], ['small', '字号太小'], ['number', '页码对不上'], ['layout', '其他版面问题']];
+  var FORMATS = [['html', '网页 HTML'], ['pptx', 'PPTX'], ['pdf', 'PDF']];
+  function exportChoices() {
+    var V = D.versions || [], groups = [];
+    V.forEach(function (v) { var g = groups.filter(function (x) { return x[0].id === v.same; })[0]; if (g) g.push(v); else groups.push([v]); });
+    var plain = groups.length === 2 && V.every(function (v) { return v.body === V[0].body; }) && !groups[0][0].notes !== !groups[1][0].notes;
+    if (!plain) return V.map(function (v) { return { label: v.name.zh || v.id, id: v.id }; });
+    function prefer(g, id) { return g.some(function (v) { return v.id === id; }) ? id : g[0].id; }
+    var talk = groups[0][0].notes ? groups[0] : groups[1], bare = talk === groups[0] ? groups[1] : groups[0];
+    return [{ label: '带讲稿', id: prefer(talk, 'presenter') }, { label: '不带讲稿', id: prefer(bare, 'external') }];
+  }
+  function chooser(items, on, changed) {
+    var box = el('span', 'sh-choice'), now = items[on];
+    items.forEach(function (it) {
+      var b = el('button', it === now ? 'on' : '', it.label);
+      b.onclick = function () { now = it; [].forEach.call(box.children, function (o) { o.classList.toggle('on', o === b); }); if (changed) changed(it); };
+      box.appendChild(b);
+    });
+    return { node: box, get: function () { return now; } };
+  }
   function exportDlg() {
     dialog('导出', function (body, foot) {
-      var c = D.current();
-      var V = D.versions || [], plain = !V.length || /讲稿|notes/i.test($('verb') ? $('verb').textContent : '讲稿');
-      row(body, '给谁', pick(plain ? ['带讲稿', '不带讲稿'] : V.map(function (v) { return v.name.zh || v.id; }), 1));
-      row(body, '格式', pick(['网页 HTML', 'PPTX', 'PDF']));
-      row(body, '语言', el('span', 'sh-val', (/^zh/.test(c.lang) ? '中文' : c.lang.toUpperCase()) + '（跟现在看的走）'));
+      var lang = D.current().lang, asked = 0, polling = null;
+      var who = exportChoices(), start = Math.max(0, who.map(function (w) { return w.id; }).indexOf('external'));
+      var whom = chooser(who, start, check), format = chooser(FORMATS.map(function (f) { return { label: f[1], id: f[0] }; }), 0);
+      row(body, '给谁', whom.node);
+      row(body, '格式', format.node);
+      row(body, '语言', el('span', 'sh-val', (/^zh/.test(lang) ? '中文' : lang.toUpperCase()) + '（跟现在看的走）'));
       row(body, '批注', ph('☐ 带上批注栏，收客户意见时才勾', '09', '带上批注栏'));
-      var g = sec(body, '导出前检查', '07');
-      ['字被截断', '字超出画布', '字压着字', '字号太小', '页码对不上'].forEach(function (x) { row(g, '', [el('span', 'sh-item', x), el('span', 'sh-unit', '没查')]); });
-      hint(body, '现在导出要在稿子目录里跑命令：网页是 bun skeleton/cli.js build --final，PPT 是 bun skeleton/cli.js pptx');
-      foot.appendChild(ph('导出', '07', '导出', 'sh-pill sh-go'));
+      var g = sec(body, '导出前检查'), state = el('div', 'sh-export'), go = el('button', 'sh-pill sh-go', '导出'), reveal = el('button', 'sh-pill', '在访达里显示');
+      var counts = CHECKS.map(function (c) {
+        var r = row(g, '', [el('span', 'sh-item', c[1]), el('span', 'sh-unit', '没查')]), list = el('div', 'sh-found');
+        r.classList.add('sh-check');
+        r.onclick = function () { if (list.firstChild) list.classList.toggle('open'); };
+        g.appendChild(list);
+        if (c[0] === 'layout') r.style.display = 'none';
+        return { kind: c[0], row: r, unit: r.lastChild, list: list };
+      });
+      body.appendChild(state);
+      function check() {
+        var mine = ++asked;
+        counts.forEach(function (c) { c.unit.textContent = '在查'; c.list.innerHTML = ''; c.list.classList.remove('open'); c.row.classList.remove('sh-has'); });
+        fetch('api/check?version=' + encodeURIComponent(whom.get().id) + '&lang=' + encodeURIComponent(lang)).then(function (r) { return r.json(); }).then(function (j) {
+          if (mine !== asked) return;
+          counts.forEach(function (c) {
+            var found = (j.found || []).filter(function (f) { return f.kind === c.kind; });
+            c.unit.textContent = j.error ? '没查成' : found.length ? found.length + ' 处' : '没有';
+            c.row.classList.toggle('sh-has', found.length > 0);
+            if (c.kind === 'layout') c.row.style.display = found.length ? '' : 'none';
+            found.forEach(function (f) { c.list.appendChild(el('p', '', '第 ' + f.n + ' 页 ' + f.page + '：' + f.text)); });
+          });
+          if (j.error) state.textContent = '检查没跑成：' + j.error;
+        }, function () { if (mine === asked) counts.forEach(function (c) { c.unit.textContent = '没查成'; }); });
+      }
+      function show(j) {
+        state.innerHTML = '';
+        if (j.state === 'running') state.appendChild(el('p', '', '正在出 ' + j.name + '，' + j.seconds + ' 秒'));
+        if (j.state === 'failed') state.appendChild(el('p', 'sh-bad', '没出来：' + j.error));
+        if (j.state === 'done') {
+          state.appendChild(el('p', '', '出好了：' + j.name));
+          if (j.onlyOurs) state.appendChild(el('p', 'sh-bad', '这一份只给自己人'));
+        }
+        go.disabled = j.state === 'running';
+        reveal.style.display = j.state === 'done' ? '' : 'none';
+      }
+      function follow() {
+        fetch('api/export').then(function (r) { return r.json(); }).then(function (j) {
+          if (!dlg.contains(state)) return;
+          show(j);
+          if (j.state === 'running') polling = setTimeout(follow, 500);
+        });
+      }
+      go.onclick = function () {
+        if (go.disabled) return;
+        clearTimeout(polling);
+        show({ state: 'running', name: format.get().label, seconds: 0 });
+        fetch('api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: whom.get().id, format: format.get().id, lang: lang }) })
+          .then(function (r) { return r.json(); }).then(function (j) { if (j.error) { state.innerHTML = ''; state.appendChild(el('p', 'sh-bad', j.error)); return; } show(j); follow(); },
+            function () { state.textContent = '导出没发出去，本地服务还开着吗'; });
+      };
+      var missed = el('p', 'sh-bad');
+      reveal.onclick = function () {
+        missed.remove();
+        fetch('api/export/reveal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(function (r) { return r.json(); })
+          .then(function (j) { if (j.error) { missed.textContent = j.error; state.appendChild(missed); } }, function () { missed.textContent = '本地服务没有回应'; state.appendChild(missed); });
+      };
+      reveal.style.display = 'none';
+      foot.appendChild(go);
+      foot.appendChild(reveal);
+      check();
+      fetch('api/export').then(function (r) { return r.json(); }).then(function (j) { if (j.state === 'running') follow(); });
     });
   }
   function handDlg() {
@@ -1626,6 +1705,7 @@
     fetch('api/changes').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (j) {
       if (!j.local) return;
       b.style.display = '';
+      exportB.style.display = '';
       if (!Q.has('show')) setTimeout(function () {
         setView('edit');
         if (!startAt) return;
