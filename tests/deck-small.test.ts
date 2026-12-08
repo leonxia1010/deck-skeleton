@@ -28,10 +28,13 @@ describe("命令行", () => {
 });
 
 describe("页面写法", () => {
-  test.each(["<![foo bar]>", "<![123]>"])("不认识的 %s 当注释跳过，照常拼", async odd => {
+  test.each(["<![foo bar]>", "<![123]>"])("不认识的 %s 说一句，退出码 1", async odd => {
     await using deck = newDeck();
     deck.swap("text", "<h2", `${odd}\n    <h2`);
-    expect(deck.run("build").code).toBe(0);
+    const done = deck.run("build");
+    expect(done.code).toBe(1);
+    expect(done.err.trim().split("\n")).toHaveLength(1);
+    expect(done.err).toContain("<![");
   });
 });
 

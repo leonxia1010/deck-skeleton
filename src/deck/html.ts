@@ -1,4 +1,5 @@
 import { S, SPACE, strip, words } from "./chars.ts";
+import { DeckError } from "./error.ts";
 import { norm } from "./text.ts";
 import entityTable from "./entities.json";
 
@@ -176,11 +177,11 @@ function tokens(src: string): Token[] {
     const at = i + 3;
     if (at === n) return -1;
     const m = search(DECL_NAME, src, at);
-    if (!m) throw new Error(`<![ 后面不是名字：${src.slice(i, i + 20)}`);
+    if (!m) throw new DeckError(`页面里有骨架不认识的写法 ${src.slice(i, i + 20).split("\n", 1)[0]}，<![ 后面不是名字。删掉它，或改成注释 <!-- … -->`);
     if (at + m[0].length === n) return -1;
     const name = strip(m[0]).toLowerCase();
     const close = MARKED_SECTIONS.get(name);
-    if (!close) throw new Error(`不认识的 <![${name}`);
+    if (!close) throw new DeckError(`页面里有骨架不认识的写法 <![${name}，删掉它，或改成注释 <!-- … -->`);
     return matchEnd(search(close, src, at));
   };
 
