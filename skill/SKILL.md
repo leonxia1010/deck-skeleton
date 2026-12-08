@@ -39,7 +39,7 @@ bun skeleton/cli.js pptx --presenter
 # 转别的版本的 PPTX，文件名加 -版本名
 bun skeleton/cli.js pptx --version internal
 
-# 把稿子的骨架换成本技能当前的版本（只换 skeleton/）
+# 把稿子的骨架换成本技能当前的版本（只换 skeleton/）。先停掉这份稿子在跑的本地服务，升级完用 bun skeleton/cli.js serve 重开
 bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 ```
 
