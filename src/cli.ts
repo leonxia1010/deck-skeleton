@@ -26,8 +26,11 @@ function skillRoot(): string {
   return skill;
 }
 
-function deckRoot(): string {
-  return realpathSync(basename(import.meta.dir) === "skeleton" ? dirname(import.meta.dir) : process.cwd());
+function deckRoot(command: string): string {
+  if (basename(import.meta.dir) !== "skeleton") return realpathSync(process.cwd());
+  const deck = dirname(import.meta.dir);
+  if (existsSync(join(deck, "template"))) throw new DeckError(`技能目录里的 cli.js 只管新建和升级。${command} 用稿子里的：bun <稿子目录>/skeleton/cli.js ${command}`);
+  return realpathSync(deck);
 }
 
 if (!isMainThread) answerSubsets();
@@ -40,10 +43,10 @@ else {
   const [command, ...args] = process.argv.slice(2);
   try {
     if (command === "--version") console.log(version());
-    else if (command === "build") await build(deckRoot(), args);
-    else if (command === "serve") await serve(deckRoot(), args);
-    else if (command === "check") await check(deckRoot(), args);
-    else if (command === "pptx") await pptx(deckRoot(), args);
+    else if (command === "build") await build(deckRoot(command), args);
+    else if (command === "serve") await serve(deckRoot(command), args);
+    else if (command === "check") await check(deckRoot(command), args);
+    else if (command === "pptx") await pptx(deckRoot(command), args);
     else if (command === "new") await create(skillRoot(), args);
     else if (command === "upgrade") await upgrade(skillRoot(), args);
     else if (command === "forge") process.exitCode = forge(args);
