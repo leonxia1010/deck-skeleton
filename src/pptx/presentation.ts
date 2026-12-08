@@ -11,6 +11,8 @@ export type Slide = Readonly<{ part: PartName; root: Element }>;
 
 const DEFAULTS = join(import.meta.dir, "pptx-defaults");
 export const DEFAULT_TEMPLATE = join(DEFAULTS, "default.pptx");
+const DEFAULT_PARTS = ["notesMaster.xml", "notes.xml", "theme.xml"] as const;
+export const DEFAULT_FILES = [DEFAULT_TEMPLATE, ...DEFAULT_PARTS.map(name => join(DEFAULTS, name))];
 
 const MAIN_TYPES = [
   "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
@@ -31,7 +33,7 @@ const SLIDE_XML =
   `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
   `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 
-function template(name: string): Document {
+function template(name: (typeof DEFAULT_PARTS)[number]): Document {
   const doc = parseXml(readFileSync(join(DEFAULTS, name), "utf8"));
   dropBlankText(doc.documentElement!);
   return doc;

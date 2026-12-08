@@ -14,7 +14,7 @@ type Exports = Readonly<{
   webp_to_png: (pointer: number, length: number) => number;
 }>;
 
-const WASM = join(import.meta.dir, "raster.wasm");
+export const WASM = join(import.meta.dir, "raster.wasm");
 const FONT_FILE = /\.(?:ttf|ttc|otf|otc|TTF|TTC|OTF|OTC)$/;
 const MAX_WIDTH = 2 ** 32 - 1;
 
