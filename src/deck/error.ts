@@ -6,6 +6,8 @@ export class UsageError extends DeckError {}
 
 export class BadRequest extends DeckError {}
 
+export class BrokenFile extends DeckError {}
+
 type SystemError = Error & { code: string; syscall?: string; path?: string };
 
 const REASONS: Record<string, string> = {

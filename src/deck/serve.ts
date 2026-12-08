@@ -7,7 +7,7 @@ import { main as build, readText, workPage } from "./build.ts";
 import { byCodePoint, codePoints, SPACE, strip, WORD_CHARS } from "./chars.ts";
 import { GRID_KEYS, readConfig, readRaw, type Config } from "./config.ts";
 import * as edit from "./edit.ts";
-import { BadRequest, DeckError, plainMessage, UsageError } from "./error.ts";
+import { BadRequest, BrokenFile, DeckError, plainMessage, UsageError } from "./error.ts";
 import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
 import { bringBack, Conflict, deletedIn, namesTaken, type From, type PageOps, type Want } from "./pages.ts";
 
@@ -48,7 +48,7 @@ function json(status: number, body: Body): Response {
 
 function failed(e: unknown): Response {
   if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
-  if (e instanceof ArchiveError) return json(409, { error: e.message });
+  if (e instanceof ArchiveError || e instanceof BrokenFile) return json(409, { error: e.message });
   if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
   if (e instanceof DeckError && !(e instanceof UsageError)) return json(500, { error: `写进去了，但重拼失败：${e.message}` });
   throw e;
@@ -91,8 +91,9 @@ function pyRound(v: number | bigint): bigint {
   return BigInt(rest > 0.5 || (rest === 0.5 && floor % 2 !== 0) ? floor + 1 : floor);
 }
 
-function readJson(path: string, empty: Json): Json {
-  return existsSync(path) ? parse(readFileSync(path, "utf8")) : empty;
+function broken(e: unknown): Response {
+  if (e instanceof BrokenFile) return json(409, { error: e.message });
+  throw e;
 }
 
 async function body(req: Request): Promise<Json> {
@@ -355,11 +356,15 @@ export class Service {
     "/": () => reply(200, readFileSync(this.index), "text/html; charset=utf-8"),
     "/index.html": () => reply(200, readFileSync(this.index), "text/html; charset=utf-8"),
     "/api/review": () => {
-      const state = readJson(join(this.review, "comments.json"), {});
-      return json(200, {
-        state, rev: this.reviewRev(), done: readJson(join(this.review, "done.json"), []), replies: readJson(join(this.review, "replies.json"), {}),
-        where: isObj(state) ? edit.resolveMarks(this.root, readConfig(this.root), state) : new Map(),
-      });
+      try {
+        const state = edit.reviewFile(this.root, "comments.json") as Obj;
+        return json(200, {
+          state, rev: this.reviewRev(), done: edit.reviewFile(this.root, "done.json"), replies: edit.reviewFile(this.root, "replies.json"),
+          where: edit.resolveMarks(this.root, readConfig(this.root), state),
+        });
+      } catch (e) {
+        return broken(e);
+      }
     },
     "/api/mtime": () => {
       const m = this.indexMtime();
@@ -381,7 +386,7 @@ export class Service {
         return reply(409, e.message, "text/plain; charset=utf-8");
       }
     },
-    "/api/changes": async (_, local) => json(200, { ...(await this.writes.run(() => edit.listing(this.root, readConfig(this.root)))), local }),
+    "/api/changes": (_, local) => this.writes.run(() => edit.listing(this.root, readConfig(this.root))).then(found => json(200, { ...found, local }), broken),
     "/api/page": url => {
       const cfg = readConfig(this.root);
       let page;

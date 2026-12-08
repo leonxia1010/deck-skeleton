@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { FOR_ATTR, lintPage, pageFiles, pageName, readText, splitext, themeColors } from "./build.ts";
 import type { Config } from "./config.ts";
 import { byCodePoint, DIGIT, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
+import { BrokenFile } from "./error.ts";
 import { CELLS, classes, isElement, isNotes, OPAQUE, Section, sig, textOf, tree, unescape, VOID, walk, type Element, type Node } from "./html.ts";
 import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
 import { Conflict, filesNow, forOf, isPageKind, save as savePageList, still, undo as undoPageOp, WHAT, whoName, type PageOps } from "./pages.ts";
@@ -18,7 +19,7 @@ type KidsPlan = Base & {
 };
 type Plan = TextPlan | KidsPlan;
 type Moved = [page: string, lang: string, before: Section, after: Section, k: number, size: number];
-type Ctx = { root: string; cfg: Config; page: string; file: string; by: string; changes: Obj[] };
+type Ctx = { root: string; cfg: Config; page: string; file: string; by: string; changes: Obj[]; done: ReadonlySet<Json> };
 
 const LOST = Symbol("lost");
 const COMMENT = /<!--[\s\S]*?-->/g;
@@ -256,9 +257,30 @@ function write(path: string, text: string): void {
   renameSync(tmp, path);
 }
 
+const REVIEW_FILES = {
+  "changes.json": { empty: () => [], fits: (v: Json) => Array.isArray(v) && v.every(isObj), shape: "改动记录的列表 […]" },
+  "done.json": { empty: () => [], fits: (v: Json) => Array.isArray(v) && v.every(x => typeof x === "string"), shape: '编号的列表，如 ["e1a2b3"]' },
+  "comments.json": { empty: () => ({}), fits: isObj, shape: " {…}" },
+  "replies.json": { empty: () => ({}), fits: isObj, shape: " {…}" },
+} satisfies Record<string, { empty: () => Json; fits: (v: Json) => boolean; shape: string }>;
+
+export function reviewFile(root: string, name: keyof typeof REVIEW_FILES): Json {
+  const f = join(root, "review", name);
+  const { empty, fits, shape } = REVIEW_FILES[name];
+  if (!existsSync(f)) return empty();
+  let data: Json;
+  try {
+    data = parse(readText(f));
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    throw new BrokenFile(`review/${name} 写坏了，不是合法的 JSON（${e.message}）。改好以后再试`);
+  }
+  if (!fits(data)) throw new BrokenFile(`review/${name} 写坏了，要写成${shape}。改好以后再试`);
+  return data;
+}
+
 function load(root: string): Obj[] {
-  const f = join(root, "review", "changes.json");
-  return existsSync(f) ? (parse(readText(f)) as Obj[]) : [];
+  return reviewFile(root, "changes.json") as Obj[];
 }
 
 export const records = load;
@@ -268,8 +290,7 @@ export function isPageRecord(root: string, id: Json): boolean {
 }
 
 function done(root: string): Json[] {
-  const f = join(root, "review", "done.json");
-  return existsSync(f) ? (parse(readText(f)) as Json[]) : [];
+  return reviewFile(root, "done.json") as Json[];
 }
 
 function gone(root: string, changes: Obj[], cfg: Config): Set<string> {
@@ -384,9 +405,8 @@ function entry(ctx: Ctx, kind: string, what: string, lang: string, old: Json, no
 function record(ctx: Ctx, e: Obj, src: string, a: number, b: number, pos: number): Obj | null {
   const { changes } = ctx;
   if (!truthy(e.batch)) {
-    const doneIds = new Set(done(ctx.root));
     for (const c of [...changes].reverse()) {
-      if (doneIds.has(c.id!) || truthy(c.batch) || c.page !== e.page || c.lang !== e.lang || c.kind !== e.kind || c.new !== e.old || where(src, a, b, c) !== pos) continue;
+      if (ctx.done.has(c.id!) || truthy(c.batch) || c.page !== e.page || c.lang !== e.lang || c.kind !== e.kind || c.new !== e.old || where(src, a, b, c) !== pos) continue;
       if (!("steps" in c)) c.steps = [];
       (c.steps as Json[]).push({ new: c.new!, at: c.at! });
       const had = (c.sync ?? []) as Json[];
@@ -925,7 +945,7 @@ export function saveMany(root: string, cfg: Config, edits: Obj[], by: string): {
   const files: string[] = [], saved: number[] = [], failed: Obj[] = [], moved: Moved[] = [];
   const stamp = Date.now().toString(16);
   edits.forEach((e, i) => byPage.set(e.page as string, [...(byPage.get(e.page as string) ?? []), [i, e]]));
-  const changes = load(root);
+  const changes = load(root), finished = new Set(done(root));
   const miss = (i: number, x: Conflict) => failed.push({ i: BigInt(i), error: x.message, current: x.current });
   const syncedOf = (e: Obj) => (Array.isArray(e.synced) ? e.synced : []);
   const html = (e: Obj) => textIn(e.html);
@@ -939,7 +959,7 @@ export function saveMany(root: string, cfg: Config, edits: Obj[], by: string): {
       items.forEach(([i]) => miss(i, x));
       continue;
     }
-    const ctx: Ctx = { root, cfg, page, file: basename(path), by, changes };
+    const ctx: Ctx = { root, cfg, page, file: basename(path), by, changes, done: finished };
     const before = readText(path);
     let src = before;
     for (const [i, e] of items) {
@@ -1056,12 +1076,11 @@ export function undo(root: string, cfg: Config, id: Json, step: boolean): [strin
 }
 
 export function savePages(root: string, cfg: Config, ops: PageOps, by: string): { files: string[]; made: Set<string>; changed: boolean } {
-  const changes = load(root);
+  const changes = load(root), doneIds = new Set(done(root));
   const [events, files, made] = savePageList(root, cfg, ops, changes);
-  const doneIds = new Set(done(root));
   const same = (a: Json | undefined, b: Json | undefined) => dump(a ?? null) === dump(b ?? null);
   for (const ev of events) {
-    const e = entry({ root, cfg, page: ev.page, file: basename(ev.file!), by, changes }, ev.kind, WHAT[ev.kind]!, "", ev.old, ev.new, null, null);
+    const e = entry({ root, cfg, page: ev.page, file: basename(ev.file!), by, changes, done: doneIds }, ev.kind, WHAT[ev.kind]!, "", ev.old, ev.new, null, null);
     e.sync = [];
     e.label = ev.label;
     if ("prev" in ev) e.prev = ev.prev ?? null;
@@ -1142,10 +1161,10 @@ export function replaceAll(
   const langs = all.filter(l => (wanted?.length ? wanted : all).includes(l));
   const batch = "b" + Date.now().toString(16);
   const hits: Obj[] = [], skipped: Obj[] = [], entries: Obj[] = [];
-  const changes = load(root);
+  const changes = load(root), finished = new Set(done(root));
   for (const [fileName, src] of pageFiles(root)) {
     const page = pageName(fileName), path = join(root, "pages", fileName);
-    const ctx: Ctx = { root, cfg, page, file: fileName, by, changes };
+    const ctx: Ctx = { root, cfg, page, file: fileName, by, changes, done: finished };
     let out = src;
     for (const lang of langs) {
       let a: number, b: number;
