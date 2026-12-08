@@ -156,7 +156,7 @@ describe("转 PPT 的底版", () => {
       const name = "ppt/_rels/presentation.xml.rels";
       entries[name] = strToU8(strFromU8(entries[name]!).replace(/<Relationship [^>]*\/viewProps"[^>]*\/>/, ""));
     });
-    const rendered = renderSource(deck([], { template: "base.pptx", guides: [{ orient: "v", pos: 100 }] }), { "base.pptx": base });
+    const rendered = renderSource(deck([], { template: "base.pptx", width: 720, guides: [{ orient: "v", pos: 100 }] }), { "base.pptx": base });
     expect(rendered.warnings).toEqual([]);
     const view = parse(rendered.files["ppt/viewProps.xml"]!);
     const slideView = find(view, "p:slideViewPr/p:cSldViewPr")!;

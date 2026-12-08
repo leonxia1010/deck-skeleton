@@ -48,6 +48,7 @@ export const CONTENT_TYPE = {
   notesMaster: "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml",
   theme: "application/vnd.openxmlformats-officedocument.theme+xml",
   coreProperties: "application/vnd.openxmlformats-package.core-properties+xml",
+  viewProps: "application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml",
   chart: "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   workbook: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",

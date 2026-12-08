@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { addNext, elements, find, findAll, insert, make, remove, sub } from "./oxml.ts";
-import { REL } from "./package.ts";
+import { CONTENT_TYPE, NS, type PartName, REL } from "./package.ts";
 import type { Presentation } from "./presentation.ts";
 import { roundInt } from "./python.ts";
 import type { Guide } from "./schema.ts";
@@ -19,9 +19,7 @@ export function writeGuides(presentation: Presentation, guides: readonly Guide[]
     sub(sub(guide, "p15:clr"), "a:srgbClr", { val: GUIDE_COLOR });
   });
 
-  const viewPart = presentation.pkg.related(presentation.part, REL.viewProps)[0];
-  if (viewPart === undefined) throw new Error(`no relationship of type '${REL.viewProps}' in collection`);
-  const slideView = slideViewOf(presentation.pkg.xml(viewPart).documentElement!);
+  const slideView = slideViewOf(viewProperties(presentation));
   slideView.setAttribute("showGuides", "1");
   let viewList = find(slideView, "p:guideLst");
   if (!viewList) {
@@ -33,6 +31,15 @@ export function writeGuides(presentation: Presentation, guides: readonly Guide[]
     const guide = sub(viewList, "p:guide", { pos });
     if (horizontal) guide.setAttribute("orient", "horz");
   }
+}
+
+function viewProperties({ pkg, part }: Presentation): Element {
+  const found = pkg.related(part, REL.viewProps)[0];
+  if (found) return pkg.xml(found).documentElement!;
+  const created: PartName = "/ppt/viewProps.xml";
+  pkg.add(created, CONTENT_TYPE.viewProps, `<p:viewPr xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:p="${NS.p}"/>`);
+  pkg.relate(part, REL.viewProps, created);
+  return pkg.xml(created).documentElement!;
 }
 
 function presentationGuideList(root: Element): Element {
