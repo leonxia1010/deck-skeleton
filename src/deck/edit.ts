@@ -170,6 +170,10 @@ function check(newHtml: string): void {
   if (DATA_URL.test(newHtml)) throw new Conflict("这一段里有内嵌的文件（指向 assets/ 的链接或图片），在页面上改不了，写成一条意见让 AI 改");
 }
 
+function blank(inner: string): boolean {
+  return !plain(inner) && !/<(?!br\b)/i.test(inner);
+}
+
 function canon(source: string, loose = false): string {
   const go = (node: Element): Json[] => {
     const out: Json[] = node.children.map(c => (isElement(c) ? [sig(c), go(c)] : c));
@@ -444,7 +448,7 @@ function textPlan(ctx: Ctx, src: string, lang: string, at: Obj, newHtml: string)
   const newInner = cleanInline(newHtml, oldInner, themeColors(ctx.root));
   if (dropsMarks(oldInner, newInner)) throw new Conflict(OLD_MARKS);
   if (!plain(newInner) && !CELLS.has(node.tag)) throw new Conflict("这一段不能留空");
-  if (canon(newInner) === canon(oldInner)) return null;
+  if (canon(newInner) === canon(oldInner) || (blank(newInner) && blank(oldInner))) return null;
   const pos = a + node.start;
   return {
     kind: "text", lang, a, b, pos, end: a + node.end, old: src.slice(pos, a + node.end),
