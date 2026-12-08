@@ -21281,7 +21281,10 @@ class Service {
       const job = this.job;
       if (!job || job.state !== "done")
         throw new ExportRefused("\u8FD8\u6CA1\u6709\u5BFC\u51FA\u597D\u7684\u6587\u4EF6");
-      Bun.spawn(["open", "-R", job.file], { stdout: "ignore", stderr: "ignore" });
+      if (!existsSync9(job.file))
+        throw new ExportRefused(`${basename7(job.file)} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u4E86`);
+      if (await Bun.spawn(["open", "-R", job.file], { stdout: "ignore", stderr: "ignore" }).exited !== 0)
+        throw new ExportRefused(`\u8BBF\u8FBE\u6CA1\u6253\u5F00 ${basename7(job.file)}`);
       return { shown: job.file };
     },
     "/api/archive/compare": async (data) => {
@@ -21324,7 +21327,6 @@ class Service {
       version,
       lang,
       started: Date.now(),
-      lines: [],
       state: "running",
       error: "",
       file: join10(this.root, html ? outputName(this.root, cfg, version) : exportName(this.root, cfg, version, lang, "." + format)),
@@ -21334,19 +21336,8 @@ class Service {
     return this.exportState();
   }
   async runExport(job, args) {
-    const proc = Bun.spawn([process.execPath, Bun.main, ...args], { cwd: this.root, stdout: "pipe", stderr: "pipe" });
-    const err = new Response(proc.stderr).text();
-    const decoder = new TextDecoder;
-    let rest = "";
-    for await (const chunk of proc.stdout) {
-      const lines = (rest + decoder.decode(chunk, { stream: true })).split(`
-`);
-      rest = lines.pop();
-      job.lines.push(...lines.filter(Boolean));
-    }
-    if (rest)
-      job.lines.push(rest);
-    const code = await proc.exited, said = strip(await err);
+    const proc = Bun.spawn([process.execPath, Bun.main, ...args], { cwd: this.root, stdout: "inherit", stderr: "pipe" });
+    const said = strip(await new Response(proc.stderr).text()), code = await proc.exited;
     if (code === 0 && existsSync9(job.file))
       job.state = "done";
     else {
@@ -21365,7 +21356,6 @@ class Service {
       version: job.version,
       lang: job.lang,
       seconds: BigInt(Math.floor((Date.now() - job.started) / 1000)),
-      lines: job.lines,
       file: job.file,
       name: basename7(job.file),
       onlyOurs: job.onlyOurs,
@@ -27647,7 +27637,7 @@ options:
   --presenter        \u540C --version presenter\u3002PDF \u91CC\u6CA1\u6709\u8BB2\u7A3F\uFF0C\u6587\u4EF6\u540D\u52A0 -presenter
   --version VERSION  \u51FA\u54EA\u4E00\u79CD\u7248\u672C\uFF0C\u4E0D\u52A0\u5C31\u662F external`;
 var WIDE_IN = [40 / 3, 7.5];
-var PRINT = "@page{margin:0}" + "html,body{margin:0!important;padding:0!important;width:1920px!important;height:auto!important;overflow:visible!important}" + "body>*:not(#stage){display:none!important}" + "#stage{position:static!important;transform:none!important;width:1920px!important;height:auto!important}" + "#stage>*:not(.pdf){display:none!important}" + ".slide.pdf{display:block!important;position:relative!important;break-inside:avoid}" + ".slide.pdf~.slide.pdf{break-before:page}" + "*,*::before,*::after{animation:none!important;transition:none!important}";
+var PRINT = "@page{margin:0}" + "html,body{margin:0!important;padding:0!important;width:1920px!important;height:auto!important;overflow:visible!important}" + "body>*:not(#stage){display:none!important}" + "#stage{position:static!important;transform:none!important;width:1920px!important;height:auto!important}" + "#stage>*:not(.pdf){display:none!important}" + ".slide.pdf{display:block!important;position:relative!important;break-inside:avoid}" + ".slide.pdf~.slide.pdf{break-before:page}" + "[data-ppt=skip]{visibility:hidden!important}" + "*,*::before,*::after{animation:none!important;transition:none!important}";
 var lay = (lang) => `(async function(){
   var css=document.createElement('style');css.textContent=${JSON.stringify(PRINT)};document.head.appendChild(css);
   document.documentElement.lang=${JSON.stringify(lang)};
@@ -27657,10 +27647,11 @@ var lay = (lang) => `(async function(){
   var faces=[];document.fonts.forEach(function(f){faces.push(f.load().catch(function(){}))});
   await Promise.all(faces);await document.fonts.ready;
   await Promise.all([].map.call(document.images,function(i){return i.decode().catch(function(){})}));
-  await Promise.all([].filter.call(document.querySelectorAll('video'),function(v){return v.checkVisibility()}).map(function(v){return new Promise(function(r){
+  var shown=function(v){return v.checkVisibility({visibilityProperty:true})};
+  await Promise.all([].filter.call(document.querySelectorAll('video'),shown).map(function(v){return new Promise(function(r){
     v.pause();v.controls=false;v.preload='auto';v.addEventListener('error',r,{once:true});setTimeout(r,10000);v.requestVideoFrameCallback(function(){r()});v.currentTime=0})}));
   await new Promise(function(r){requestAnimationFrame(function(){requestAnimationFrame(r)})});
-  return slides.length})()`;
+  return {count:slides.length,videos:slides.map(function(s,k){return [].some.call(s.querySelectorAll('video'),shown)&&[k+1,s.getAttribute('data-page')]}).filter(Boolean)}})()`;
 async function main4(root, argv) {
   const a = parseArgs(HELP6, [
     { long: "--lang", takes: true },
@@ -27697,7 +27688,7 @@ async function main4(root, argv) {
       await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);
       for (const l of langs) {
         await load(chrome, s, page, l, "");
-        const count = await evaluate(chrome, s, lay(l));
+        const { count, videos } = await evaluate(chrome, s, lay(l));
         const pdf = await chrome.call("Page.printToPDF", {
           paperWidth: WIDE_IN[0],
           paperHeight: WIDE_IN[1],
@@ -27713,6 +27704,8 @@ async function main4(root, argv) {
         writeFileSync11(out + ".tmp", Buffer.from(pdf.data, "base64"));
         renameSync6(out + ".tmp", out);
         console.log(`\u5DF2\u8F6C\u597D ${out}\uFF1A${count} \u9875\uFF08${l}\uFF09`);
+        for (const [k, name] of videos)
+          console.log(`\u6CE8\u610F\uFF0C\u7B2C ${k} \u9875\uFF08${name}\uFF09\u7684\u89C6\u9891\u5728 PDF \u91CC\u662F\u5B83\u7684\u7B2C\u4E00\u5E27\u3002\u8981\u6362\u6210\u5C01\u9762\u56FE\uFF0C\u89C6\u9891\u5199 data-ppt="skip"\uFF0C\u4E0B\u9762\u57AB\u4E00\u5F20\u56FE`);
         console.log(`\u7248\u672C\uFF1A${versionName(vid, view.name)}`);
         if (view.audience !== "external")
           console.log("\u6CE8\u610F\uFF0C\u8FD9\u4E00\u4EFD\u5E26\u7740\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u7684\u5185\u5BB9\uFF0C\u4E0D\u8981\u53D1\u7ED9\u5BA2\u6237");
