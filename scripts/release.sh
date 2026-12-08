@@ -42,6 +42,11 @@ if git -C "$REPO" cat-file -e "$TAG:skill/skeleton/cli.js" 2>/dev/null; then
       exit 1
     fi
   done
+  if ! OLD_FILES="$(bun "$REPO/scripts/leftovers.ts" "$TMP/src/skill/skeleton" "$TMP/fresh" "$TMP/src/src")"; then
+    echo "$TAG 的 skill/skeleton 里有打包不再产出、程序也不读的旧文件，删掉再打标签：" >&2
+    echo "$OLD_FILES" >&2
+    exit 1
+  fi
   rm -rf "$TMP/src" "$TMP/fresh"
 fi
 git -C "$REPO" archive "$TAG" skill | tar -x -C "$TMP"
