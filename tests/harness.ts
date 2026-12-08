@@ -12,7 +12,7 @@ export const ZH = "zh-Hans";
 export const EN = "en";
 export type { At };
 
-export type Command = "build" | "check" | "pptx" | "pdf";
+export type Command = "build" | "check" | "pptx" | "pdf" | "tokens";
 type Verb = Command | "serve" | "new" | "upgrade";
 export type Done = { code: number; out: string; err: string };
 export type Reply = { status: number; body: any };
@@ -22,7 +22,7 @@ export type DeckOptions = { title?: string; langs?: string; name?: string };
 
 export const CLI = join(REPO, "src", "cli.ts");
 const COMMAND_TIMEOUT = 110_000;
-const SOURCES = ["pages", "assets", "master.html", "theme.css", "deck.json"];
+const SOURCES = ["pages", "assets", "master.html", "tokens.css", "theme.css", "deck.json"];
 const BUSY_PORTS = new Set([8765, 8805, 8820, 8821]);
 
 export const commandFor = (cli: string, verb: Verb, args: string[]) => [process.execPath, cli, verb, ...args];

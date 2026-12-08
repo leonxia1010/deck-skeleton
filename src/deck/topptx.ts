@@ -12,6 +12,7 @@ import { exportName, readConfig, versionName, type Config, type Num } from "./co
 import { DeckError } from "./error.ts";
 import { unescape } from "./html.ts";
 import { asText, type Json, type Obj } from "./json.ts";
+import { againstTemplate, asked, type Asked, type Measured as MeasuredTokens, type Palette, palette, templateTheme, tokensText } from "./tokens.ts";
 
 type Color = { hex: string; a: number };
 type Box = { x: number; y: number; w: number; h: number };
@@ -40,7 +41,7 @@ type Item =
       mute?: string | null; gap?: number | null; axis?: string | null };
 type Page = { name: string; title: Json; bg?: Color | null; items: Item[] };
 type Raster = { id: number; page: number; box: Box; mode: string };
-type Measured = { pages: Page[]; warnings: string[]; rasters: Raster[]; grid: Record<string, number>; shots: Map<number, string>; notes: Map<string, string> };
+type Measured = { pages: Page[]; warnings: string[]; tokens: MeasuredTokens; rasters: Raster[]; grid: Record<string, number>; shots: Map<number, string>; notes: Map<string, string> };
 type Warn = (msg: string) => void;
 type Origin = readonly [number, number];
 
@@ -79,25 +80,7 @@ function isFile(path: string): boolean {
 
 const pt = (v: number) => round(v * PT, 3);
 
-function paint(c: Color | null | undefined): string | null {
-  if (!c) return null;
-  if (c.a < 0.9999) return "#" + round(c.a * 255, 0).toString(16).toUpperCase().padStart(2, "0") + c.hex;
-  return "#" + c.hex;
-}
-
-function st(run: Run): string {
-  const parts: string[] = [];
-  if (run.font) parts.push(FONT + run.font);
-  parts.push(`${formatG(pt(run.size))}pt`);
-  if (run.color) parts.push(paint(run.color)!);
-  parts.push(run.bold ? "bold" : "-bold");
-  if (run.italic) parts.push("italic");
-  if (run.underline) parts.push("underline");
-  if (run.strike) parts.push("strike");
-  return parts.join(", ");
-}
-
-async function measure(root: string, cfg: Config, langs: string[], work: string, template: boolean, audience: string, notes: string): Promise<Map<string, Measured>> {
+async function measure(root: string, cfg: Config, langs: string[], work: string, template: boolean, audience: string, notes: string, tokens: Asked | null): Promise<Map<string, Measured>> {
   const [html, info] = await assemble(root, cfg, { view: { audience, notes }, inline: false, notesUi: false });
   const page = join(work, "measure.html");
   writeFileSync(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
@@ -108,7 +91,7 @@ async function measure(root: string, cfg: Config, langs: string[], work: string,
     const s = await openPage(chrome);
     for (const lang of langs) {
       await load(chrome, s, page, lang, script);
-      const data = await evaluate(chrome, s, `window.__deckMeasure(${JSON.stringify({ lang, template })})`);
+      const data = await evaluate(chrome, s, `window.__deckMeasure(${JSON.stringify({ lang, template, ...(tokens ? { tokens } : {}) })})`);
       data.grid = await evaluate(chrome, s, "(function(){var c=getComputedStyle(document.documentElement),o={};"
         + "['bleed-x','title-top','body-top','body-bottom','foot-top'].forEach(function(k){o[k]=parseFloat(c.getPropertyValue('--'+k))});return o})()");
       const shots = new Map<number, string>();
@@ -137,7 +120,29 @@ async function measure(root: string, cfg: Config, langs: string[], work: string,
 class Writer {
   private n = 0;
 
-  constructor(private readonly work: string, private readonly lang: string, private readonly warn: Warn) {}
+  constructor(private readonly work: string, private readonly lang: string, private readonly warn: Warn, private readonly named: ReadonlyMap<string, string>) {}
+
+  ink(hex: string): string {
+    return "#" + (this.named.get(hex) ?? hex);
+  }
+
+  paint(c: Color | null | undefined): string | null {
+    if (!c) return null;
+    if (c.a < 0.9999) return "#" + round(c.a * 255, 0).toString(16).toUpperCase().padStart(2, "0") + this.ink(c.hex).slice(1);
+    return this.ink(c.hex);
+  }
+
+  st(run: Run): string {
+    const parts: string[] = [];
+    if (run.font) parts.push(FONT + run.font);
+    parts.push(`${formatG(pt(run.size))}pt`);
+    if (run.color) parts.push(this.paint(run.color)!);
+    parts.push(run.bold ? "bold" : "-bold");
+    if (run.italic) parts.push("italic");
+    if (run.underline) parts.push("underline");
+    if (run.strike) parts.push("strike");
+    return parts.join(", ");
+  }
 
   imagePath(src: string): string | null {
     const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(src)?.[1]?.toLowerCase();
@@ -162,7 +167,7 @@ class Writer {
   para(p: Para): Obj {
     const runs: Obj[] = [];
     for (const r of p.runs) {
-      const run: Obj = { text: r.br ? "\v" : r.text, st: st(r) };
+      const run: Obj = { text: r.br ? "\v" : r.text, st: this.st(r) };
       if (r.spacing) run.char_spacing = pt(r.spacing);
       if (r.href) run.href = r.href;
       if (r.baseline && !r.br) this.warn(`「${r.text}」是上标或下标，pptx 里先按普通字放`);
@@ -176,7 +181,7 @@ class Writer {
       const first: Partial<Run> = p.runs.find(r => !r.br) ?? {};
       const marker: string[] = [];
       if (b.font && b.font !== first.font) marker.push(FONT + b.font);
-      if (b.color) marker.push(paint(b.color)!);
+      if (b.color) marker.push(this.paint(b.color)!);
       if (b.size && Math.abs(b.size - (first.size ?? b.size)) > 0.01) marker.push(`${formatG(pt(b.size))}pt`);
       out.list = { type: "bullet", level: p.level ?? 0, list_indent: pt(-b.indent), marker: { text: b.char, st: marker.join(", ") } };
       if (p.level && Math.abs(b.marL - -b.indent * (p.level + 1)) > 1) this.warn("多层列表的缩进和网页不完全一样");
@@ -231,7 +236,7 @@ class Writer {
         return { tbox: it.paras.map(p => this.para(p)), bbox: this.bbox(it.box, o), margin: [0, 0, 0, 0], v_alignment: "top", word_wrap: it.wrap, autofit: "shape" };
       case "line": {
         const out: Obj = { line: `0,0->${asText(pt(it.x2 - it.x1))},${asText(pt(it.y2 - it.y1))}`, bbox: [pt(it.x1 - o[0]), pt(it.y1 - o[1]), 0, 0], line_width: pt(it.w) };
-        out.stroke = "#" + it.color.hex;
+        out.stroke = this.ink(it.color.hex);
         if (it.color.a < 0.9999) out.opacity = it.color.a;
         if (it.dash) out.dash = it.dash;
         if (it.ends?.length) out.line_ends = it.ends!.map(e => e || "none");
@@ -280,9 +285,9 @@ class Writer {
       f = { ...f, a: 1 };
       s = s && { ...s, color: { ...s.color, a: 1 } };
     }
-    out.fill = paint(f) || "none";
+    out.fill = this.paint(f) || "none";
     if (s) {
-      out.stroke = paint(s.color);
+      out.stroke = this.paint(s.color);
       out.line_width = pt(s.w);
       if (s.dash) out.dash = s.dash;
     }
@@ -297,7 +302,7 @@ class Writer {
     if (sh) {
       out.shadow = {
         blur: pt(sh.blur), dist: pt(Math.hypot(sh.x, sh.y)),
-        angle: round(mod(Math.atan2(sh.y, sh.x) * (180 / Math.PI), 360), 1), color: paint(sh.color),
+        angle: round(mod(Math.atan2(sh.y, sh.x) * (180 / Math.PI), 360), 1), color: this.paint(sh.color),
       };
     }
     const tx = it.text;
@@ -314,12 +319,12 @@ class Writer {
       const tr: Obj[] = [];
       for (const c of cells) {
         const cell: Obj = { text: [this.para(c.para)], margin: c.pad.map(pt), v_alignment: c.valign };
-        if (c.fill) cell.fill = paint(c.fill);
+        if (c.fill) cell.fill = this.paint(c.fill);
         const sides = (["top", "right", "bottom", "left"] as const).slice(0, c.borders.length).map((side, k) => [side, c.borders[k]!] as const);
         let widest: Border = null;
         for (const [, b] of sides) if (b && (!widest || b.w > widest.w)) widest = b;
         for (const [side, b] of sides) cell["bw_" + side] = b ? pt(b.w) : 0;
-        if (widest) cell.stroke = paint(widest.color);
+        if (widest) cell.stroke = this.paint(widest.color);
         tr.push(cell);
       }
       rows.push({ tr });
@@ -337,10 +342,10 @@ class Writer {
     const fmt = (truthy(pre) ? `"${shown(pre)}"` : "") + "General" + (truthy(suf) ? `"${shown(suf)}"` : "");
     const high = (truthy(spec.highlight) ? spec.highlight! : []) as Json[];
     const font = it.font ? `${FONT}${it.font}, ` : "";
-    const valueSt = `${font}${formatG(pt(it.valueSize))}pt, bold, #${it.color}`;
-    const labelSt = `${font}${formatG(pt(it.labelSize))}pt, #${it.color}`;
-    const colors = it.colors.map(c => "#" + (c || "888888"));
-    const mute = "#" + (it.mute || "C9CED6");
+    const valueSt = `${font}${formatG(pt(it.valueSize))}pt, bold, ${this.ink(it.color)}`;
+    const labelSt = `${font}${formatG(pt(it.labelSize))}pt, ${this.ink(it.color)}`;
+    const colors = it.colors.map(c => this.ink(c || "888888"));
+    const mute = this.ink(it.mute || "C9CED6");
     const outSeries: Obj[] = series.map((s, k) => {
       const one: Obj = { value: s.name, fill: colors[k % 6]! };
       if ("labels" in spec ? truthy(spec.labels) : true) {
@@ -361,7 +366,7 @@ class Writer {
       },
     };
     if (it.gap !== undefined && it.gap !== null) chart.bar_gap = it.gap;
-    if (!round_) chart.axes = { x: { show: true, stroke: "#" + (it.axis || "1A1A1A"), labels: { st: labelSt } }, y: { show: false } };
+    if (!round_) chart.axes = { x: { show: true, stroke: this.ink(it.axis || "1A1A1A"), labels: { st: labelSt } }, y: { show: false } };
     return { chart, chart_engine: "mso", bbox: this.bbox(it.box, o) };
   }
 
@@ -372,7 +377,7 @@ class Writer {
     const out: Obj = { title: page.title, blocks };
     if (memo) out.memo = memo;
     if (truthy(layout)) out.layout = layout;
-    if (!template && page.bg && page.bg.hex !== "FFFFFF") out.bg_color = paint(page.bg);
+    if (!template && page.bg && page.bg.hex !== "FFFFFF") out.bg_color = this.paint(page.bg);
     return out;
   }
 }
@@ -386,7 +391,7 @@ export function noteText(html: string): string {
   return paras.filter(p => p.replace(/^[\x01 ]+|[\x01 ]+$/g, "")).map(p => p.replace(/ ?\x01 ?/g, "\v")).join("\n");
 }
 
-function forgeDoc(root: string, cfg: Config, lang: string, data: Measured, work: string, warn: Warn, presenter: boolean): Obj {
+function forgeDoc(root: string, cfg: Config, lang: string, data: Measured, work: string, warn: Warn, presenter: boolean, tokens: Palette | null): Obj {
   const px = cfg.pptx;
   const template = px.template;
   const doc: Obj = {
@@ -398,11 +403,18 @@ function forgeDoc(root: string, cfg: Config, lang: string, data: Measured, work:
     if (!isFile(path)) throw new DeckError(`deck.json 的 pptx.template 指的文件不存在：${template}`);
     doc.template = realpathSync(path);
   }
+  if (tokens) {
+    doc.theme = { colors: Object.fromEntries(Object.entries(tokens.theme.colors).map(([slot, hex]) => [slot, "#" + hex])), fonts: tokens.theme.fonts };
+    tokens.asides.forEach(warn);
+    const base = template ? templateTheme(doc.template as string) : null;
+    const differs = base && typeof base !== "string" ? againstTemplate(tokens.theme, base) : [];
+    if (differs.length) warn(`令牌和底版的主题不一样：${differs.join("；")}。转出的 PPT 按令牌。要跟底版一致，跑 bun skeleton/cli.js tokens --from ${template}`);
+  }
   const grid = data.grid;
   const g = px.guides ?? { x: [grid["bleed-x"]!, 1920 - grid["bleed-x"]!], y: [grid["title-top"]!, grid["body-top"]!, grid["body-bottom"]!, grid["foot-top"]!] };
   const axis = (orient: string, values: Num[]) => values.map(v => ({ orient, pos: pt(Number(v)) }));
   doc.guides = [...axis("v", g.x), ...axis("h", g.y)];
-  const w = new Writer(work, lang, warn);
+  const w = new Writer(work, lang, warn, tokens?.named ?? new Map());
   const names = data.pages.map(p => p.name);
   for (const name of px.layouts.keys()) if (!names.includes(name)) warn(`deck.json 的 pptx.layouts 里的页面「${name}」不在稿子里`);
   const notes = presenter ? data.notes : new Map<string, string>();
@@ -453,11 +465,12 @@ export async function main(root: string, argv: string[]): Promise<void> {
   const scratch = workDir("deck-pptx-");
   const work = scratch.path;
   try {
-    const measured = await measure(root, cfg, langs, work, template, view.audience, view.notes || "internal");
+    const declared = tokensText(root);
+    const measured = await measure(root, cfg, langs, work, template, view.audience, view.notes || "internal", declared === null ? null : asked(declared));
     for (const l of langs) {
       const data = measured.get(l)!;
       const notes: string[] = [];
-      const doc = forgeDoc(root, cfg, l, data, work, m => notes.push(m), withNotes);
+      const doc = forgeDoc(root, cfg, l, data, work, m => notes.push(m), withNotes, declared === null ? null : palette(data.tokens));
       if (keep) writeFileSync(join(work, `${l}.forge`), JSON.stringify(doc, null, 1));
       const out = outArg !== undefined ? purePath(outArg) : join(root, exportName(root, cfg, vid, l, ".pptx"));
       const warnings = render(doc, out, work);

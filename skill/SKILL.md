@@ -52,7 +52,7 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 
 ## 做稿子的规矩
 
-- 页面写在 `pages/`，版式和配色写在 `theme.css`，图片和字体放 `assets/`，设置在 `deck.json`。
+- 页面写在 `pages/`，版式写在 `theme.css`，颜色、字体、字号写在 `tokens.css`（变量名固定，见页面写法约定的「配色、字体、字号」；`theme.css` 和页面只引用这些变量），图片和字体放 `assets/`，设置在 `deck.json`。
 - 新稿子自带六页示范页。看懂写法后，写自己的页面前把示范页、`theme.css` 里的示范样式、`assets/mark.svg` 都删掉，并改掉 `deck.json` 的 `favicon`。`theme.css` 里的 `.cover .mark`、`.num`、`.cap`、`.src` 和图表容器的样式留着，`.cover .mark` 换成自己的 logo 文件。
 - `deck.json` 的 `output` 是交付版的文件名，带 `.html`；留空就用目录名。`index.html` 和交付版都提交进稿子的 git。
 - `skeleton/` 不手改。骨架有问题，告诉用户去骨架的开发仓库改。
@@ -105,7 +105,7 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 ## 转 PPT
 
 1. 转之前先拼一次，把拼装的「注意」处理完。
-2. 有客户或公司的 PPT 底版时，在 `deck.json` 的 `pptx` 里写底版、每页用哪个版式、参考线，写法见页面写法约定的「转 PPTX」。写了底版，母版里的 logo 这类东西交给底版的版式，不画到页上。
+2. 有客户或公司的 PPT 底版时，在 `deck.json` 的 `pptx` 里写底版、每页用哪个版式、参考线，写法见页面写法约定的「转 PPTX」。要沿用底版的配色字体，先跑一次 `bun skeleton/cli.js tokens --from <底版.pptx>` 读进 `tokens.css`，之后只改 `tokens.css`。写了底版，母版里的 logo 这类东西交给底版的版式，不画到页上。
 3. 跑 `bun skeleton/cli.js pptx`。要本机有 Chrome，找不到时如实告诉用户。装了 officecli 会顺手校验。
 4. 看命令打印的「注意」：哪些变成了图片、哪些和网页不完全一样、哪段字被形状盖住了。要能改的，按提示换写法再转。校验没过的不交。
 5. 讲的人要在 PowerPoint 里看讲稿时，另转一份 `--presenter`。讲者版带讲稿，只给自己人；给客户的是不加 `--presenter` 的那份。自己人要带内部内容的 PPT 时转 `--version internal`。

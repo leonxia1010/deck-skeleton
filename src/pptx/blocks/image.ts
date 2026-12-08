@@ -1,7 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { type Paint, isGradient } from "../color.ts";
+import { type Paint, isGradient, rgbOf } from "../color.ts";
 import { type BBox, type Context, paint, resolveBbox, warn } from "../context.ts";
 import { identify } from "../image-file.ts";
 import { addImagePart, scaledSize } from "../media.ts";
@@ -39,7 +39,7 @@ export function renderImage(shapes: ShapeTree, block: Block, ctx: Context): void
   }
   let loaded: Source;
   try {
-    loaded = load(path, bbox, paint(ctx, "stroke"), paint(ctx, "fill"));
+    loaded = load(path, bbox, solidHex(paint(ctx, "stroke"), ctx), solidHex(paint(ctx, "fill"), ctx));
   } catch (error) {
     if (!(error instanceof OSError || error instanceof ValueError)) throw error;
     warn(ctx, `image ${repr(source)} could not be read (${error.message}); a placeholder was drawn instead`);
@@ -130,9 +130,11 @@ function readBytes(path: string): Uint8Array {
   }
 }
 
-function recolor(markup: string, stroke: Paint | null, fill: Paint | null): string {
-  const strokeHex = stroke !== null && !isGradient(stroke) ? `#${stroke.rgb}` : null;
-  const fillHex = fill !== null && !isGradient(fill) ? `#${fill.rgb}` : null;
+function solidHex(given: Paint | null, ctx: Context): string | null {
+  return given !== null && !isGradient(given) ? `#${rgbOf(given, ctx.env.scheme)}` : null;
+}
+
+function recolor(markup: string, strokeHex: string | null, fillHex: string | null): string {
   let text = markup;
   if (strokeHex) text = text.replace(new RegExp(`(stroke[${SPACE}]*=[${SPACE}]*["'])currentColor`, "g"), `$1${strokeHex}`);
   if (fillHex) text = text.replace(new RegExp(`(fill[${SPACE}]*=[${SPACE}]*["'])currentColor`, "g"), `$1${fillHex}`);
@@ -148,7 +150,7 @@ function convert(path: string): Uint8Array {
   return webpToPng(bytes);
 }
 
-function load(path: string, bbox: BBox, stroke: Paint | null, fill: Paint | null): Source {
+function load(path: string, bbox: BBox, stroke: string | null, fill: string | null): Source {
   const kind = suffix(path).toLowerCase();
   if (PASS_THROUGH.has(kind)) return { path, blob: null };
   if (kind === ".svg") {

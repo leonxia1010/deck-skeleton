@@ -1,9 +1,12 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { make, sub } from "./oxml.ts";
 import { mod, repr, roundInt, strip, toFloat, ValueError } from "../python.ts";
+import { SCHEME_COLORS, type SchemeColor, type SchemeRgb } from "./theme.ts";
 
 export type GradientKind = "linear" | "circle" | "rect" | "shape";
-export type Color = Readonly<{ rgb: string; alpha: number }>;
+export type Rgb = Readonly<{ rgb: string; alpha: number }>;
+export type Scheme = Readonly<{ scheme: SchemeColor; alpha: number }>;
+export type Color = Rgb | Scheme;
 export type Gradient = Readonly<{ stops: readonly Color[]; kind: GradientKind; angle: number; center: readonly [number, number] }>;
 export type Paint = Color | Gradient;
 
@@ -12,6 +15,7 @@ export class ColorError extends ValueError {
 }
 
 const HEX = /^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/;
+const SCHEME = new RegExp(`^#([0-9A-Fa-f]{2})?(${SCHEME_COLORS.join("|")})$`);
 const PATH_KINDS: Readonly<Record<string, GradientKind>> = { c: "circle", r: "rect", s: "shape" };
 const CENTER: readonly [number, number] = [50, 50];
 
@@ -19,9 +23,19 @@ export function isGradient(paint: Paint): paint is Gradient {
   return "stops" in paint;
 }
 
+export function isScheme(color: Color): color is Scheme {
+  return "scheme" in color;
+}
+
+export function rgbOf(color: Color, scheme: SchemeRgb): string {
+  return isScheme(color) ? (scheme[color.scheme] ?? "000000") : color.rgb;
+}
+
 export function parseColor(value: string): Color | null {
   const text = strip(value);
   if (text.toLowerCase() === "none") return null;
+  const named = SCHEME.exec(text);
+  if (named) return { scheme: named[2] as SchemeColor, alpha: named[1] ? parseInt(named[1], 16) / 255 : 1 };
   if (!HEX.test(text)) throw new ColorError(`invalid colour ${repr(value)}`);
   const digits = text.slice(1).toUpperCase();
   return digits.length === 8 ? { rgb: digits.slice(2), alpha: parseInt(digits.slice(0, 2), 16) / 255 } : { rgb: digits, alpha: 1 };
@@ -59,7 +73,7 @@ function gradient(stops: readonly Color[], spec: string, source: string): Gradie
 }
 
 export function colorElement(doc: Document, color: Color, opacity = 1): Element {
-  const element = make(doc, "a:srgbClr", { val: color.rgb });
+  const element = isScheme(color) ? make(doc, "a:schemeClr", { val: color.scheme }) : make(doc, "a:srgbClr", { val: color.rgb });
   const alpha = color.alpha * opacity;
   if (alpha < 1) sub(element, "a:alpha", { val: roundInt(Math.max(alpha, 0) * 100000) });
   return element;
