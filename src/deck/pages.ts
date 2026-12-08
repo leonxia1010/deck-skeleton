@@ -3,10 +3,10 @@ import { basename, join } from "node:path";
 import { getSystemErrorMessage } from "node:util";
 import * as archive from "./archive.ts";
 import { audiencesIn, langName, PAGE_FOR, pageName, parsePage, readPage } from "./build.ts";
-import type { Config } from "./config.ts";
+import { versionName, type Config } from "./config.ts";
 import { byCodePoint, DIGIT, words } from "./chars.ts";
 import { BadRequest, DeckError } from "./error.ts";
-import { isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
+import { isObj, parse, truthy, type Json, type Obj } from "./json.ts";
 
 export class Conflict extends DeckError {
   constructor(message: string, readonly current: Json = null) {
@@ -94,10 +94,9 @@ function withFor(text: string, who: readonly string[] | null): string {
 
 export function whoName(cfg: Config, who: readonly string[] | null): string {
   if (!who?.length) return "都给";
-  const versions = [...cfg.versions.values()];
   const names = who.map(a => {
-    const v = versions.find(v => v.audience === a);
-    return AUDIENCE_NAMES.get(a) ?? (v ? (v.name.zh as string) : a);
+    const found = [...cfg.versions].find(([, v]) => v.audience === a);
+    return AUDIENCE_NAMES.get(a) ?? (found ? versionName(found[0], found[1].name) : a);
   });
   return "只给" + names.join("、");
 }
@@ -196,8 +195,8 @@ function stateOf(root: string, item: Item): [boolean, string[] | null] {
 function checkVersions(root: string, cfg: Config, items: Item[]): void {
   if (!items.length) throw new Conflict("至少要留一页，最后一页不能删");
   const shown = items.map(i => stateOf(root, i));
-  const empty = [...cfg.versions.values()].filter(v => !shown.some(([hidden, who]) => !hidden && (!who?.length || who.includes(v.audience))));
-  if (empty.length) throw new Conflict("这样" + empty.map(v => `「${truthy(v.name.zh) ? str(v.name.zh) : str(v.name)}」`).join("") + "就一页都不剩了，没做");
+  const empty = [...cfg.versions].filter(([, v]) => !shown.some(([hidden, who]) => !hidden && (!who?.length || who.includes(v.audience))));
+  if (empty.length) throw new Conflict("这样" + empty.map(([id, v]) => `「${versionName(id, v.name)}」`).join("") + "就一页都不剩了，没做");
 }
 
 function checkInside(cfg: Config, fileName: string, text: string, who: string[] | null): void {

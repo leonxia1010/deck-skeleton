@@ -3,11 +3,11 @@ import { basename, join } from "node:path";
 import { ArchiveError, comparing, KEPT_AT_BUILD, keepIfAvailable } from "./archive.ts";
 import { byCodePoint, codePoints, DIGIT, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
 import { escape, render } from "./charts.ts";
-import { outputName, readConfig, type Config, type Version, type View } from "./config.ts";
+import { outputName, readConfig, versionName, type Config, type Version, type View } from "./config.ts";
 import { DeckError, UsageError } from "./error.ts";
 import { fontFaces } from "./fonts.ts";
 import { BLOCKS, INLINE, isElement, isNotes, marks as findMarks, OPAQUE, Section, stamp, textOf, VOID, walk, type Element, type Mark } from "./html.ts";
-import { dump, str, truthy, type Obj } from "./json.ts";
+import { dump, str, type Obj } from "./json.ts";
 import mimeTypes from "./mime.json";
 import { norm } from "./text.ts";
 
@@ -476,10 +476,6 @@ export async function assemble(root: string, cfg: Config, how: { vid?: string | 
   }];
 }
 
-function zhName(v: Listing): string {
-  return truthy(v.name.zh) ? str(v.name.zh) : v.id;
-}
-
 function report(root: string, name: string, out: string, cfg: Config, info: Info, say: (line: string) => void): void {
   const langs = cfg.langs;
   const { shown, hidden, notes, withNotes, byLang, ref, oldNames } = info;
@@ -488,11 +484,11 @@ function report(root: string, name: string, out: string, cfg: Config, info: Info
   if (info.view === null) {
     const groups = new Map<string, Listing[]>();
     for (const v of listing) groups.set(v.same, [...(groups.get(v.same) ?? []), v]);
-    say("版本：" + [...groups.values()].map(g => g.map(zhName).join("、") + ` ${g[0]!.count} 页` + (g[0]!.notes ? "" : "，不带讲稿")).join("；")
+    say("版本：" + [...groups.values()].map(g => g.map(v => versionName(v.id, v.name)).join("、") + ` ${g[0]!.count} 页` + (g[0]!.notes ? "" : "，不带讲稿")).join("；")
       + (groups.size < listing.length ? "。名字写在一起的几种现在拼出来一模一样" : ""));
   } else {
     const self = listing.find(v => v.id === info.vid);
-    say(`版本：${self ? zhName(self) : "（转 pptx 用）"}` + (info.view.notes ? "，带讲稿" : "，不带讲稿")
+    say(`版本：${self ? versionName(self.id, self.name) : "（转 pptx 用）"}` + (info.view.notes ? "，带讲稿" : "，不带讲稿")
       + (info.leftOut.length ? "。别的版本才有的页没进来：" + info.leftOut.join("  ") : ""));
   }
   const known = new Set([...listing.map(v => v.audience), ...listing.flatMap(v => (v.notes ? [v.notes] : []))]);

@@ -150,6 +150,10 @@ export function readConfig(root: string): Config {
   };
 }
 
+export function versionName(id: string, name: Obj): string {
+  return truthy(name.zh) ? str(name.zh) : id;
+}
+
 export function outputName(root: string, cfg: Config, vid: string): string {
   const base = cfg.output || basename(root) + ".html";
   const stem = base.endsWith(".html") ? base.slice(0, -5) : base;

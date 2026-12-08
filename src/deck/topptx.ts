@@ -7,7 +7,7 @@ import { parseArgs } from "./args.ts";
 import { assemble, readText } from "./build.ts";
 import { S, strip } from "./chars.ts";
 import { Chrome, workDir } from "./chrome.ts";
-import { readConfig, type Config, type Num } from "./config.ts";
+import { readConfig, versionName, type Config, type Num } from "./config.ts";
 import { DeckError } from "./error.ts";
 import { unescape } from "./html.ts";
 import { dump, str, truthy, type Json, type Obj } from "./json.ts";
@@ -518,7 +518,7 @@ export async function main(root: string, argv: string[]): Promise<void> {
       const warnings = render(forgeFile, out);
       const panels = doc.panels as Obj[];
       console.log(`已转好 ${out}：${panels.length} 页（${l}）`);
-      console.log(`版本：${truthy(view.name.zh) ? str(view.name.zh) : vid}`);
+      console.log(`版本：${versionName(vid, view.name)}`);
       if (withNotes) {
         console.log(`讲稿：${panels.filter(p => p.memo).length} 页放进了备注。注意，这个文件带着讲稿，只给自己人；发客户用不加 --presenter 转的那份`);
       } else if (data.notes.size) console.log("讲稿没放进这份（发客户用的）。要带讲稿的加 --presenter，出 …-presenter.pptx，只给自己人");
