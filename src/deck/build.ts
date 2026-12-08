@@ -2,9 +2,10 @@ import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileS
 import { basename, join } from "node:path";
 import { ArchiveError, comparing, KEPT_AT_BUILD, keepIfAvailable } from "./archive.ts";
 import { byCodePoint, codePoints, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
+import { parseArgs } from "./args.ts";
 import { escape, render } from "./charts.ts";
 import { outputName, readConfig, versionName, type Config, type Version, type View } from "./config.ts";
-import { DeckError, UsageError } from "./error.ts";
+import { DeckError } from "./error.ts";
 import { fontFaces } from "./fonts.ts";
 import { BLOCKS, INLINE, isElement, isNotes, marks as findMarks, OPAQUE, Section, stamp, textOf, VOID, walk, type Element, type Mark } from "./html.ts";
 import { dump, str, type Obj } from "./json.ts";
@@ -531,39 +532,13 @@ options:
   --final            同 --version external：对外版
   --presenter        同 --version presenter：讲者版`;
 
-function parseArgs(argv: string[]): { version: string | null; final: boolean; presenter: boolean } | null {
-  const usage = (msg: string) => new UsageError(`${HELP.split("\n")[0]}\nbuild: error: ${msg}`);
-  const out = { version: null as string | null, final: false, presenter: false };
-  const options = ["--help", "--version", "--final", "--presenter"];
-  for (let k = 0; k < argv.length; k++) {
-    const arg = argv[k]!;
-    if (arg === "-h") return null;
-    if (!arg.startsWith("--") || arg === "--") throw usage(`unrecognized arguments: ${argv.slice(k).join(" ")}`);
-    const [flag, inline] = arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, null];
-    const matches = options.includes(flag) ? [flag] : options.filter(o => o.startsWith(flag));
-    if (matches.length > 1) throw usage(`ambiguous option: ${flag} could match ${matches.join(", ")}`);
-    const option = matches[0];
-    if (option === undefined) throw usage(`unrecognized arguments: ${arg}`);
-    if (option === "--help") return null;
-    if (option === "--version") {
-      const value = inline ?? argv[k + 1];
-      if (value === undefined || (inline === null && value.startsWith("-"))) throw usage("argument --version: expected one argument");
-      out.version = value;
-      if (inline === null) k++;
-    } else if (inline !== null) throw usage(`argument ${option}: ignored explicit argument '${inline}'`);
-    else if (option === "--final") out.final = true;
-    else out.presenter = true;
-  }
-  return out;
-}
-
 export async function main(root: string, argv: string[], keptAt = KEPT_AT_BUILD, say = (line: string) => console.log(line)): Promise<Info | null> {
-  const a = parseArgs(argv);
+  const a = parseArgs(HELP, [{ long: "--version", takes: true }, { long: "--final", takes: false }, { long: "--presenter", takes: false }], argv);
   if (a === null) {
     console.log(HELP);
     return null;
   }
-  const vid = a.version || (a.presenter ? "presenter" : a.final ? "external" : null);
+  const vid = (a.get("--version") as string | undefined) || (a.has("--presenter") ? "presenter" : a.has("--final") ? "external" : null);
   const cfg = readConfig(root);
   const name = vid ? outputName(root, cfg, vid) : "index.html";
   const [out, info] = await assemble(root, cfg, { vid });

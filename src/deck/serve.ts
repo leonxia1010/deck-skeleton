@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
+import { parseArgs } from "./args.ts";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
 import { main as build, readText, workPage } from "./build.ts";
@@ -565,24 +566,6 @@ export class Service {
   }
 }
 
-function parseArgs(argv: string[]): { port: number; lan: boolean } | null {
-  const usage = (msg: string) => new UsageError(`${HELP.split("\n")[0]}\nserve: error: ${msg}`);
-  const out = { port: 8765, lan: false };
-  for (let k = 0; k < argv.length; k++) {
-    const arg = argv[k]!;
-    if (arg === "-h" || arg === "--help") return null;
-    const [flag, inline] = arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, null];
-    if (flag === "--lan" && inline === null) out.lan = true;
-    else if (flag === "--port") {
-      const value = inline ?? argv[++k];
-      if (value === undefined || (inline === null && value.startsWith("-") && !/^-\d+$/.test(value))) throw usage("argument --port: expected one argument");
-      if (!/^\s*[+-]?\d+\s*$/.test(value)) throw usage(`argument --port: invalid int value: '${value}'`);
-      out.port = Number(value);
-    } else throw usage(`unrecognized arguments: ${argv.slice(k).join(" ")}`);
-  }
-  return out;
-}
-
 async function lanIp(): Promise<string> {
   const s = await Bun.udpSocket({ connect: { hostname: "10.255.255.255", port: 1 } });
   try {
@@ -593,17 +576,18 @@ async function lanIp(): Promise<string> {
 }
 
 export async function serve(root: string, argv: string[]): Promise<void> {
-  const a = parseArgs(argv);
+  const a = parseArgs(HELP, [{ long: "--port", takes: true, int: true }, { long: "--lan", takes: false }], argv);
   if (a === null) {
     console.log(HELP);
     return;
   }
+  const port = Number(a.get("--port") ?? 8765), lan = a.has("--lan");
   if (!existsSync(join(root, "index.html"))) throw new DeckError("还没有 index.html，先跑 bun skeleton/cli.js build");
   const service = new Service(root);
   try {
     Bun.serve({
-      hostname: a.lan ? "0.0.0.0" : "127.0.0.1",
-      port: a.port,
+      hostname: lan ? "0.0.0.0" : "127.0.0.1",
+      port,
       idleTimeout: 0,
       development: false,
       fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? ""),
@@ -614,11 +598,11 @@ export async function serve(root: string, argv: string[]): Promise<void> {
       },
     });
   } catch (e) {
-    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE") throw new DeckError(`端口 ${a.port} 已经有程序在用，换一个：--port 9000`);
+    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE") throw new DeckError(`端口 ${port} 已经有程序在用，换一个：--port 9000`);
     throw e;
   }
-  console.log(`审稿地址：http://127.0.0.1:${a.port}/`);
-  if (a.lan) console.log(`同一个网络里的其他设备：http://${await lanIp()}:${a.port}/`);
+  console.log(`审稿地址：http://127.0.0.1:${port}/`);
+  if (lan) console.log(`同一个网络里的其他设备：http://${await lanIp()}:${port}/`);
   console.log("意见存在 review/ 里；页面上改的字直接写进 pages/。按 Ctrl+C 停。");
   process.on("SIGINT", () => process.exit(0));
 }
