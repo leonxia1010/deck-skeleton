@@ -1,0 +1,116 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
+import { hasChrome, newDeck, skipping, until, type Server } from "./harness.ts";
+import { MADE, madePage, markInternal, pdfInfo, pdfText, SECRET } from "./made.ts";
+import { readPptx } from "./pptx.ts";
+
+const POPPLER = !!Bun.which("pdftotext") && !!Bun.which("pdfinfo");
+const SKIP = skipping("export.test.ts", { Export: !hasChrome() ? "没有 Chrome" : POPPLER ? "" : "没装 poppler（pdftotext、pdfinfo）" });
+
+async function exported(s: Server, version: string, format: string, lang = "zh-Hans"): Promise<any> {
+  const started = await s.post("/api/export", { version, format, lang });
+  expect(started.status).toBe(200);
+  return until(`导出 ${version} ${format}`, async () => {
+    const r = (await s.get("/api/export")).body;
+    return r.state === "running" ? false : r;
+  }, 100);
+}
+
+function contentOf(file: string): string {
+  if (file.endsWith(".pdf")) return pdfText(file);
+  if (file.endsWith(".pptx")) return JSON.stringify(readPptx(file));
+  return readFileSync(file, "utf8");
+}
+
+const NAMES: Record<string, Record<string, string>> = {
+  internal: { html: "稿子-internal.html", pptx: "稿子-internal.pptx", pdf: "稿子-internal.pdf" },
+  external: { html: "稿子.html", pptx: "稿子.pptx", pdf: "稿子.pdf" },
+  presenter: { html: "稿子-presenter.html", pptx: "稿子-presenter.pptx", pdf: "稿子-presenter.pdf" },
+};
+
+describe.skipIf(!!SKIP.Export)("Export", () => {
+  for (const version of Object.keys(NAMES)) {
+    test(`${version} 三种格式各出一份，名字对，对外的查不到内部的字，都没有导出按钮`, async () => {
+      await using deck = newDeck();
+      markInternal(deck);
+      const s = await deck.serve();
+      for (const format of ["html", "pptx", "pdf"]) {
+        const done = await exported(s, version, format);
+        expect([done.state, done.error, done.name, done.file]).toEqual(["done", "", NAMES[version]![format], deck.path(NAMES[version]![format]!)]);
+        expect(done.onlyOurs).toBe(version === "internal" || (version === "presenter" && format !== "pdf"));
+        const text = contentOf(done.file);
+        expect(text.includes(SECRET)).toBe(version === "internal");
+        expect(text).not.toContain("exportDlg");
+        expect(text).not.toContain("导出");
+        expect(text).toContain("一段字放一个块");
+      }
+      if (version === "internal") expect(pdfInfo(deck.path("稿子-internal.pdf"))).toEqual({ pages: 5, size: "960 x 540 pts" });
+    });
+  }
+
+  test("别的语言出自己的 PPTX 和 PDF，网页一份装着所有语言", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve();
+    expect((await exported(s, "external", "pdf", "en")).name).toBe("稿子-en.pdf");
+    expect(pdfText(deck.path("稿子-en.pdf"))).toContain("One block per paragraph");
+    expect((await exported(s, "external", "pptx", "en")).name).toBe("稿子-en.pptx");
+    expect((await exported(s, "external", "html", "en")).name).toBe("稿子.html");
+  });
+
+  test("一次只出一份；出完的输出给页面看", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve();
+    expect((await s.post("/api/export", { version: "external", format: "pptx", lang: "zh-Hans" })).status).toBe(200);
+    const second = await s.post("/api/export", { version: "external", format: "pdf", lang: "zh-Hans" });
+    expect(second).toEqual({ status: 409, body: { error: "正在出 稿子.pptx，出完再导出下一份" } });
+    const done = await until("PPTX 出完", async () => ((await s.get("/api/export")).body.state === "done" ? (await s.get("/api/export")).body : false), 100);
+    expect(done.lines[0]).toBe(`已转好 ${deck.path("稿子.pptx")}：5 页（zh-Hans）`);
+    expect(deck.has("稿子.pdf")).toBe(false);
+  });
+
+  test("参数不对的不出", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve();
+    expect((await s.post("/api/export", { version: "客户", format: "pdf", lang: "zh-Hans" })).status).toBe(400);
+    expect((await s.post("/api/export", { version: "external", format: "docx", lang: "zh-Hans" })).status).toBe(400);
+    expect((await s.post("/api/export", { version: "external", format: "pdf", lang: "fr" })).status).toBe(400);
+    expect((await s.get("/api/export")).body).toEqual({ state: "idle" });
+    expect((await s.post("/api/export/reveal", {})).status).toBe(409);
+  });
+
+  test("开 --lan 时，别的设备不能导出、不能看检查、不能在访达里显示", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve({ lan: true });
+    const host = { host: await until("服务打出局域网地址", async () => /其他设备：http:\/\/([^:/]+):/.exec(s.log())?.[1]) };
+    expect((await s.post("/api/export", { version: "external", format: "html", lang: "zh-Hans" }, host)).status).toBe(403);
+    expect((await s.get("/api/export", host)).status).toBe(403);
+    expect((await s.get("/api/check?version=external&lang=zh-Hans", host)).status).toBe(403);
+    expect((await s.post("/api/export/reveal", {}, host)).status).toBe(403);
+    expect(deck.has("稿子.html")).toBe(false);
+  });
+
+  test("导出前检查：报出截断的字和字压字，不报叠在色块上的字；对外版不查只给自己人的页", async () => {
+    await using deck = newDeck();
+    madePage(deck, "made", MADE);
+    deck.write("pages/07-made.html", "<!-- for: internal -->\n" + deck.read("pages/07-made.html"));
+    const s = await deck.serve();
+    const inside = (await s.get("/api/check?version=internal&lang=zh-Hans")).body.found;
+    const kinds = inside.map((f: any) => f.kind).sort();
+    expect(kinds).toEqual(["canvas", "cut", "number", "overlap", "small"]);
+    expect(inside.find((f: any) => f.kind === "cut")).toEqual({ kind: "cut", n: 6, page: "made", text: "<p.cut>「这一段字写得很长很长，框只有一行…」 里面的东西比框大，露到框外面了" });
+    expect(JSON.stringify(inside)).not.toContain("叠在色块上的字");
+    expect((await s.get("/api/check?version=external&lang=zh-Hans")).body).toEqual({ found: [] });
+    expect((await s.get("/api/check?version=客户&lang=zh-Hans")).status).toBe(400);
+  });
+
+  test("导出失败时把原因给页面", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve();
+    deck.swap("text", "<li>列表用 ul 和 li 写，转出来是带项目符号的段落</li>", '<li data-for="internal">没写结束标签');
+    const done = await exported(s, "external", "html");
+    expect(done.state).toBe("failed");
+    expect(done.error).toContain("data-for");
+    expect(basename(done.file)).toBe("稿子.html");
+  });
+});
