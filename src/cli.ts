@@ -51,7 +51,7 @@ else {
     else if (command === "upgrade") await upgrade(skillRoot(), args);
     else if (command === "forge") process.exitCode = forge(args);
     else {
-      console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter] | serve [--port 端口] [--lan] | check [--lang 语言] | pptx [--lang 语言] [-o 文件] [--version 版本] [--presenter] [--keep] [--forge 目录] | new 目录 [--title 标题] [--langs 语言] | upgrade 目录 | forge <输入.forge>... -o <输出.pptx> [--asset-dir 目录]... [--json]");
+      console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter] | serve [--port 端口] [--lan] | check [--lang 语言] | pptx [--lang 语言] [-o 文件] [--version 版本] [--presenter] [--keep] | new 目录 [--title 标题] [--langs 语言] | upgrade 目录 | forge <输入.forge>... -o <输出.pptx> [--asset-dir 目录]... [--json]");
       process.exit(2);
     }
   } catch (e) {
