@@ -22676,7 +22676,7 @@ function sources(root) {
   const inside = (dir, keep, recursive) => existsSync10(dir) ? readdirSync6(dir, { recursive }).map(String).filter(keep).map((rel) => join11(dir, rel)) : [];
   const pages = inside(join11(root, "pages"), (f) => f.endsWith(".html"), false);
   const assets = inside(join11(root, "assets"), () => true, true).filter((p) => statSync5(p).isFile());
-  return stamps([join11(root, "deck.json"), join11(root, "theme.css"), join11(root, "master.html"), ...pages, ...assets]);
+  return stamps([join11(root, "deck.json"), join11(root, "tokens.css"), join11(root, "theme.css"), join11(root, "master.html"), ...pages, ...assets]);
 }
 function isNumber(v) {
   return typeof v === "number" || typeof v === "bigint";

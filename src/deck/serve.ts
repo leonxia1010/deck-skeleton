@@ -90,7 +90,7 @@ function sources(root: string): Stamp {
     existsSync(dir) ? readdirSync(dir, { recursive }).map(String).filter(keep).map(rel => join(dir, rel)) : [];
   const pages = inside(join(root, "pages"), f => f.endsWith(".html"), false);
   const assets = inside(join(root, "assets"), () => true, true).filter(p => statSync(p).isFile());
-  return stamps([join(root, "deck.json"), join(root, "theme.css"), join(root, "master.html"), ...pages, ...assets]);
+  return stamps([join(root, "deck.json"), join(root, "tokens.css"), join(root, "theme.css"), join(root, "master.html"), ...pages, ...assets]);
 }
 
 function isNumber(v: Json | undefined): v is number | bigint {
