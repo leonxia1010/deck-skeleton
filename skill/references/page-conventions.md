@@ -433,4 +433,4 @@ bun skeleton/cli.js pptx --version internal      # 转某一种版本，不加�
 ## 样式写在哪
 
 - 这份稿子的版式和配色写在 `theme.css`。
-- `skeleton/` 整个目录不手改。要改骨架，去骨架的开发仓库改，发新版后用技能目录里的 `bun skeleton/cli.js upgrade <稿子目录>` 换进来。
+- `skeleton/` 整个目录不手改。要改骨架，去骨架的开发仓库改，发新版后照 SKILL.md 的升级命令 `bun <技能目录>/skeleton/cli.js upgrade <稿子目录>` 换进来。

@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { deflateSync } from "node:zlib";
+import * as hb from "harfbuzzjs";
+import { decompress } from "wawoff2";
 import { isElement, textOf, tree, walk, type Element } from "../src/deck/html.ts";
 import { norm } from "../src/deck/text.ts";
 import { builtConfig, cleanUp, commandFor, Deck, locate, REPO, spawn, upgrade, type At, type Command, type Done, type Server } from "../tests/harness.ts";
@@ -650,13 +653,20 @@ function inputs(): Input[] {
   return only ? all.filter(i => only.includes(i.key)) : all;
 }
 
+async function glyphsIn(woff2: string): Promise<Glyphs> {
+  const face = new hb.Face(new hb.Blob(await decompress(Buffer.from(woff2, "base64"))));
+  const font = new hb.Font(face);
+  const out: Glyphs = {};
+  for (const cp of face.collectUnicodes()) {
+    const glyph = font.nominalGlyph(cp)!;
+    out[cp] = [createHash("sha1").update(font.glyphToPath(glyph)).digest("hex").slice(0, 16), font.glyphHAdvance(glyph)];
+  }
+  return out;
+}
+
 async function glyphsOf(sides: Side[]): Promise<Map<string, Glyphs>> {
   const fonts = [...new Set(sides.flatMap(s => [...s.items.values()].flatMap(i => (i.kind === "font" ? [i.data.b64] : []))))];
-  if (!fonts.length) return new Map();
-  const r = Bun.spawnSync(["python3", "-I", join(import.meta.dir, "font_bridge.py")], { stdin: Buffer.from(JSON.stringify(fonts)) });
-  if (r.exitCode !== 0) throw new Error(`读字体失败：${r.stderr.toString()}`);
-  const parsed = JSON.parse(r.stdout.toString()) as Glyphs[];
-  return new Map(fonts.map((f, k) => [f, parsed[k]!]));
+  return new Map(await Promise.all(fonts.map(async f => [f, await glyphsIn(f)] as const)));
 }
 
 function compare(key: string, a: Side, b: Side, glyphs: Map<string, Glyphs>): { rows: Row[]; details: string[] } {

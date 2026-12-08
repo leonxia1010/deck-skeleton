@@ -3,6 +3,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { leftovers } from "../scripts/leftovers.ts";
 
 const root = join(import.meta.dir, "..");
 const made: string[] = [];
@@ -46,6 +47,29 @@ test("技能里的 cli.js 和 wasm 是现在的 src 打出来的；改了 src �
   const outputs = readdirSync(fresh, { recursive: true, encoding: "utf8" }).filter(f => statSync(join(fresh, f)).isFile()).sort();
   expect(outputs.length).toBeGreaterThan(0);
   for (const name of outputs) expect({ name, same: readFileSync(join(fresh, name)).equals(readFileSync(join(root, "skill", "skeleton", name))) }).toEqual({ name, same: true });
+});
+
+test("用技能里打包好的 cli.js 新建稿子，再用稿子里的 cli.js 拼出网页", () => {
+  const tmp = tempDeck();
+  const deck = join(tmp, "稿子");
+  const made = Bun.spawnSync([process.execPath, join(root, "skill", "skeleton", "cli.js"), "new", deck, "--title", "测试", "--langs", "zh-Hans,en"], { cwd: tmp });
+  expect([made.exitCode, made.stderr.toString()]).toEqual([0, ""]);
+  const built = cli(deck, "build");
+  expect([built.exitCode, built.stderr.toString()]).toEqual([0, ""]);
+  expect(readFileSync(join(deck, "index.html"), "utf8")).toContain("window.DECK=");
+});
+
+test("package.json 的 packageManager 记着打包用的 Bun 版本；换了 Bun 重新打包时一起改", () => {
+  const { packageManager } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  expect(packageManager).toBe(`bun@${Bun.version}`);
+});
+
+test("技能的 skeleton 里没有打包不再产出、程序也不读的旧文件", () => {
+  const fresh = tempDeck();
+  bundleInto(fresh);
+  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: join(root, "skill", "skeleton") }).stdout.toString().split("\0").filter(Boolean);
+  expect(tracked).toContain("shell.html");
+  expect(leftovers(tracked, fresh, join(root, "src"))).toEqual([]);
 });
 
 test("打包出的程序带着空白模板和画图的 wasm，出的 PPTX 和源码跑的一样", () => {
