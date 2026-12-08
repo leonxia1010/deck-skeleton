@@ -1,6 +1,6 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { main as build, pageName } from "./build.ts";
 import { byCodePoint, strip } from "./chars.ts";
 import { readConfig, type Config } from "./config.ts";
@@ -231,7 +231,7 @@ export async function rendered(root: string, sha: string): Promise<string> {
     mkdirSync(deck);
     git(root, ["read-tree", sha], { index });
     git(root, ["checkout-index", "-a", `--prefix=${deck}/`], { index });
-    cpSync(join(root, "skeleton"), join(deck, "skeleton"), { recursive: true, filter: p => basename(p) !== "__pycache__" });
+    cpSync(join(root, "skeleton"), join(deck, "skeleton"), { recursive: true });
     let cfg: Config;
     try {
       cfg = readConfig(deck);

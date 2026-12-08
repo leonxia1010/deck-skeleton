@@ -29,7 +29,7 @@ positional arguments:
 options:
   -h, --help  show this help message and exit`;
 
-const SKIP = new Set(["__pycache__", ".DS_Store"]);
+const SKIP = new Set([".DS_Store"]);
 
 function resolved(raw: string): string {
   const full = resolve(raw === "~" || raw.startsWith("~/") ? homedir() + raw.slice(1) : raw);
@@ -70,7 +70,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   cfg.title = title || basename(deck);
   cfg.langs = langs;
   writeFileSync(cfgPath, dump(cfg, { indent: 2 }) + "\n");
-  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n__pycache__/\n");
+  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n");
   run(["git", "init", "-q"], deck);
   await build(deck, []);
   run(["git", "add", "-A"], deck);
