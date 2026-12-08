@@ -49,6 +49,11 @@ test("技能里的 cli.js 和 wasm 是现在的 src 打出来的；改了 src �
   for (const name of outputs) expect({ name, same: readFileSync(join(fresh, name)).equals(readFileSync(join(root, "skill", "skeleton", name))) }).toEqual({ name, same: true });
 });
 
+test("package.json 的 packageManager 记着打包用的 Bun 版本；换了 Bun 重新打包时一起改", () => {
+  const { packageManager } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  expect(packageManager).toBe(`bun@${Bun.version}`);
+});
+
 test("技能的 skeleton 里没有打包不再产出、程序也不读的旧文件", () => {
   const fresh = tempDeck();
   bundleInto(fresh);

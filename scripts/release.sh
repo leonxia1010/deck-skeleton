@@ -33,21 +33,27 @@ TMP="$(mktemp -d)"
 trap 'st=$?; rm -rf "$TMP"; exit $st' EXIT
 
 if git -C "$REPO" cat-file -e "$TAG:skill/skeleton/cli.js" 2>/dev/null; then
-  mkdir "$TMP/src" "$TMP/fresh"
-  git -C "$REPO" archive "$TAG" | tar -x -C "$TMP/src"
-  (cd "$TMP/src" && bun install --frozen-lockfile >/dev/null && bun scripts/bundle.ts "$TMP/fresh")
-  for f in $(cd "$TMP/fresh" && find . -type f); do
-    if ! cmp -s "$TMP/fresh/$f" "$TMP/src/skill/skeleton/$f"; then
-      echo "$TAG 里的 skill/skeleton/${f#./} 不是这个标签的 src/ 打出来的。先跑 bun scripts/bundle.ts skill/skeleton，提交，再打标签" >&2
+  BUILT_WITH="$(git -C "$REPO" show "$TAG:package.json" | sed -n 's/^ *"packageManager": *"bun@\([^"]*\)".*/\1/p')"
+  LOCAL_BUN="$(bun --version)"
+  if [ -n "$BUILT_WITH" ] && [ "$BUILT_WITH" != "$LOCAL_BUN" ]; then
+    echo "注意：$TAG 的包是 Bun $BUILT_WITH 打的，本机是 Bun $LOCAL_BUN，没核对包和 src/ 对不对得上。要核对，先装 Bun $BUILT_WITH：curl -fsSL https://bun.com/install | bash -s \"bun-v$BUILT_WITH\"" >&2
+  else
+    mkdir "$TMP/src" "$TMP/fresh"
+    git -C "$REPO" archive "$TAG" | tar -x -C "$TMP/src"
+    (cd "$TMP/src" && bun install --frozen-lockfile >/dev/null && bun scripts/bundle.ts "$TMP/fresh")
+    for f in $(cd "$TMP/fresh" && find . -type f); do
+      if ! cmp -s "$TMP/fresh/$f" "$TMP/src/skill/skeleton/$f"; then
+        echo "$TAG 里的 skill/skeleton/${f#./} 不是这个标签的 src/ 打出来的。先跑 bun scripts/bundle.ts skill/skeleton，提交，再打标签" >&2
+        exit 1
+      fi
+    done
+    if ! OLD_FILES="$(bun "$REPO/scripts/leftovers.ts" "$TMP/src/skill/skeleton" "$TMP/fresh" "$TMP/src/src")"; then
+      echo "$TAG 的 skill/skeleton 里有打包不再产出、程序也不读的旧文件，删掉再打标签：" >&2
+      echo "$OLD_FILES" >&2
       exit 1
     fi
-  done
-  if ! OLD_FILES="$(bun "$REPO/scripts/leftovers.ts" "$TMP/src/skill/skeleton" "$TMP/fresh" "$TMP/src/src")"; then
-    echo "$TAG 的 skill/skeleton 里有打包不再产出、程序也不读的旧文件，删掉再打标签：" >&2
-    echo "$OLD_FILES" >&2
-    exit 1
+    rm -rf "$TMP/src" "$TMP/fresh"
   fi
-  rm -rf "$TMP/src" "$TMP/fresh"
 fi
 git -C "$REPO" archive "$TAG" skill | tar -x -C "$TMP"
 printf '%s\n' "$TAG" > "$TMP/skill/VERSION"
