@@ -2,10 +2,9 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "./args.ts";
 import { assemble, readText } from "./build.ts";
-import { Chrome, workDir } from "./chrome.ts";
+import { asUri, Chrome, evaluate, load, openPage, workDir } from "./chrome.ts";
 import { readConfig, type Config } from "./config.ts";
 import { DeckError } from "./error.ts";
-import { asUri, evaluate, load, openPage } from "./topptx.ts";
 
 const HELP = `usage: check [-h] [--lang LANG]
 

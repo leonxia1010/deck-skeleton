@@ -142,3 +142,35 @@ export class Chrome {
     this.fromChrome.destroy();
   }
 }
+
+function quote(text: string): string {
+  return [...Buffer.from(text, "utf8")].map(b => (/[A-Za-z0-9_.~\/-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0"))).join("");
+}
+
+export function asUri(path: string): string {
+  return "file://" + quote(path);
+}
+
+export async function evaluate(chrome: Chrome, session: string, expression: string): Promise<any> {
+  const r = await chrome.call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, session);
+  if (r.exceptionDetails) {
+    const d = r.exceptionDetails;
+    throw new DeckError(`量页面的脚本出错：${d.exception?.description || d.text}`);
+  }
+  return r.result?.value;
+}
+
+export async function openPage(chrome: Chrome): Promise<string> {
+  const { targetId } = await chrome.call("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await chrome.call("Target.attachToTarget", { targetId, flatten: true });
+  await chrome.call("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await chrome.call("Page.enable", {}, sessionId);
+  return sessionId;
+}
+
+export async function load(chrome: Chrome, session: string, page: string, lang: string, script: string): Promise<void> {
+  await chrome.call("Page.navigate", { url: `${asUri(page)}?${quote(lang)}` }, session);
+  await chrome.wait("Page.loadEventFired", session);
+  await evaluate(chrome, session, script);
+}
+
