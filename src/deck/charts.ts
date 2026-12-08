@@ -1,7 +1,8 @@
+import { fixed, formatGeneral, groupThousands, truthy } from "../python.ts";
 import { ENDS, S, STARTS, WORD } from "./chars.ts";
 import { DeckError } from "./error.ts";
 import { unescape } from "./html.ts";
-import { isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
+import { asText, isObj, parse, type Json, type Obj } from "./json.ts";
 
 type Num = bigint | number;
 type Spec = Obj & { series: (Obj & { values: Num[] })[]; categories: Json[] };
@@ -24,63 +25,9 @@ export function escape(text: string): string {
   return text.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;" })[c]!);
 }
 
-function decimal(x: number): { digits: string; point: number } {
-  const abs = Math.abs(x);
-  const [whole, frac = ""] = (abs < 1e21 ? abs.toFixed(100) : BigInt(abs).toString()).split(".") as [string, string?];
-  let digits = whole + frac, point = whole.length;
-  const lead = digits.length - digits.replace(/^0+/, "").length;
-  digits = digits.slice(lead).replace(/0+$/, "");
-  point -= lead;
-  return { digits, point };
-}
-
-function rounded(d: { digits: string; point: number }, keep: number): { digits: string; point: number } {
-  if (keep < 0) return { digits: "", point: d.point };
-  const head = d.digits.slice(0, keep), rest = d.digits.slice(keep);
-  const up = rest > "5" || (rest === "5" && Number(head.at(-1) ?? "0") % 2 === 1);
-  if (!up) return { digits: head.replace(/0+$/, ""), point: d.point };
-  const bumped = (BigInt(head || "0") + 1n).toString().padStart(keep, "0");
-  const grew = bumped.length > keep;
-  return { digits: bumped.replace(/0+$/, ""), point: d.point + (grew ? 1 : 0) };
-}
-
-function negative(x: number): boolean {
-  return x < 0 || Object.is(x, -0);
-}
-
-export function fixed(x: number, places: number): string {
-  const d = decimal(x);
-  const r = d.digits ? rounded(d, d.point + places) : d;
-  const all = r.digits.padEnd(r.point + places, "0");
-  const cut = all.length - places;
-  const whole = cut > 0 ? all.slice(0, cut) : "0";
-  const frac = cut >= 0 ? all.slice(cut) : "0".repeat(-cut) + all;
-  return `${negative(x) ? "-" : ""}${whole}${places ? "." + frac.slice(0, places).padEnd(places, "0") : ""}`;
-}
-
-function grouped(whole: string): string {
-  return whole.replace(/\B(?=(\d{3})+$)/g, ",");
-}
-
-function general(x: number, precision: number): string {
-  if (Number.isNaN(x)) return "nan";
-  if (!Number.isFinite(x)) return x > 0 ? "inf" : "-inf";
-  const sign = negative(x) ? "-" : "";
-  if (x === 0) return `${sign}0`;
-  const r = rounded(decimal(x), precision);
-  const exp = r.point - 1;
-  if (exp < -4 || exp >= precision) {
-    const head = r.digits.length > 1 ? `${r.digits[0]}.${r.digits.slice(1)}` : r.digits;
-    return `${sign}${head}e${exp < 0 ? "-" : "+"}${String(Math.abs(exp)).padStart(2, "0")}`;
-  }
-  if (exp < 0) return `${sign}0.${"0".repeat(-exp - 1)}${r.digits}`;
-  const whole = r.digits.slice(0, exp + 1).padEnd(exp + 1, "0"), frac = r.digits.slice(exp + 1);
-  return `${sign}${grouped(whole)}${frac ? "." + frac : ""}`;
-}
-
 function fmt(v: Num, spec: Obj): string {
-  const text = typeof v === "bigint" ? (v < 0n ? "-" + grouped((-v).toString()) : grouped(v.toString())) : general(v, 10);
-  return escape(`${str(get(spec, "prefix", ""))}${text}${str(get(spec, "suffix", ""))}`);
+  const text = groupThousands(typeof v === "bigint" ? v.toString() : formatGeneral(v, 10));
+  return escape(`${asText(get(spec, "prefix", ""))}${text}${asText(get(spec, "suffix", ""))}`);
 }
 
 function check(raw: Json, where: string): Spec {
@@ -101,7 +48,7 @@ function check(raw: Json, where: string): Spec {
   const list = series as Obj[], categories = cats as Json[];
   for (const s of list) {
     const vals = get(s, "values", []) as Json[];
-    if (vals.length !== categories.length) bad(`「${str(get(s, "name", ""))}」有 ${vals.length} 个数，类别有 ${categories.length} 个，要一样多`);
+    if (vals.length !== categories.length) bad(`「${asText(get(s, "name", ""))}」有 ${vals.length} 个数，类别有 ${categories.length} 个，要一样多`);
     if (vals.some(v => !isNum(v))) bad("values 里只能是数字");
   }
   const many = ROUND.has(kind as string) ? categories.length : list.length;
@@ -117,7 +64,7 @@ function check(raw: Json, where: string): Spec {
   }
   if (!values.some(v => truthy(v))) bad("数字不能全是 0");
   for (const name of get(spec, "highlight", []) as Iterable<Json>) {
-    if (!categories.includes(name)) bad(`highlight 里的「${str(name)}」不在 categories 里`);
+    if (!categories.includes(name)) bad(`highlight 里的「${asText(name)}」不在 categories 里`);
   }
   return spec as Spec;
 }
@@ -143,12 +90,12 @@ function dim(spec: Spec, cat: Json): string {
 
 function legend(spec: Spec): string {
   if (spec.series.length < 2) return "";
-  const items = spec.series.map((s, k) => `<p><i class="ch-s${(k % 6) + 1}"></i>${escape(str(s.name))}</p>`).join("");
+  const items = spec.series.map((s, k) => `<p><i class="ch-s${(k % 6) + 1}"></i>${escape(asText(s.name))}</p>`).join("");
   return `<div class="ch-legend">${items}</div>`;
 }
 
 function catNames(spec: Spec): string {
-  return '<div class="ch-cats">' + spec.categories.map(c => `<p>${escape(str(c))}</p>`).join("") + "</div>";
+  return '<div class="ch-cats">' + spec.categories.map(c => `<p>${escape(asText(c))}</p>`).join("") + "</div>";
 }
 
 function segments(spec: Spec, i: number, pos: (v: Num) => number): Segment[] {
@@ -180,7 +127,7 @@ function bars(spec: Spec, vertical: boolean): string {
       return stacked ? bar + text : `<div class="ch-col">${bar}${text}</div>`;
     });
     const inner = stacked ? `<div class="ch-col">${parts.join("")}</div>` : parts.join("");
-    const name = vertical ? "" : `<p class="ch-name">${escape(str(cat))}</p>`;
+    const name = vertical ? "" : `<p class="ch-name">${escape(asText(cat))}</p>`;
     return `<div class="ch-cat${dim(spec, cat)}">${name}<div class="ch-cols">${inner}</div></div>`;
   });
   const zero = `<i class="ch-zero" style="${start}:${fixed(pos(0n), 2)}%"></i>`;
@@ -232,7 +179,7 @@ function pie(spec: Spec, hole: string): string {
       paths.push(`<path class="${cls}${solo}" d="${d}"/>`);
     }
     const num = truthy(get(spec, "labels", true)) ? `<b>${fmt(v, spec)}</b>` : "";
-    rows.push(`<p class="${dim(spec, cat).trim()}"><i class="ch-s${(k % 6) + 1}"></i><span>${escape(str(cat))}</span>${num}</p>`);
+    rows.push(`<p class="${dim(spec, cat).trim()}"><i class="ch-s${(k % 6) + 1}"></i><span>${escape(asText(cat))}</span>${num}</p>`);
     start = end;
   });
   return `<div class="ch ch-pie"><svg viewBox="-1 -1 2 2">${paths.join("")}</svg><div class="ch-key">${rows.join("")}</div></div>`;

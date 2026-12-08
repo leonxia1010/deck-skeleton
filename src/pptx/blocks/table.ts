@@ -3,7 +3,7 @@ import { type Color, fillElement, type Paint } from "../color.ts";
 import { type Context, child, get, margin as marginOf, paint, resolveBbox, textDefaults, warn } from "../context.ts";
 import { clear, emu, find, findAll, is, sub, type Tag, xmlValue } from "../oxml.ts";
 import { addTable, COORDINATE, inRange, POSITIVE_COORDINATE } from "../presentation.ts";
-import { at, item, iterate, len, lookup, toInt, truthy } from "../python.ts";
+import { at, item, iterate, len, lookup, toInt, truthy } from "../../python.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../schema.ts";
 import { configureBody, writeText } from "../text.ts";
 import type { ShapeTree } from "./index.ts";

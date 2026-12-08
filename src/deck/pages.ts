@@ -1,12 +1,13 @@
 import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { getSystemErrorMessage } from "node:util";
+import { splitWhitespace, truthy } from "../python.ts";
 import * as archive from "./archive.ts";
 import { audiencesIn, langName, PAGE_FOR, parsePage, readPage } from "./build.ts";
 import { versionName, type Config } from "./config.ts";
-import { byCodePoint, DIGIT, words } from "./chars.ts";
+import { byCodePoint, DIGIT } from "./chars.ts";
 import { BadRequest, DeckError } from "./error.ts";
-import { isObj, parse, truthy, type Json, type Obj } from "./json.ts";
+import { isObj, parse, type Json, type Obj } from "./json.ts";
 import { pageName } from "./names.ts";
 
 export class Conflict extends DeckError {
@@ -64,7 +65,7 @@ export function forLine(text: string): string {
 
 export function forOf(text: string): string[] | null {
   const m = PAGE_FOR.exec(head(text));
-  return m ? words(m[1]!) : null;
+  return m ? splitWhitespace(m[1]!) : null;
 }
 
 function forComment(who: readonly string[] | null): string {
@@ -381,7 +382,7 @@ function undone(root: string, c: Obj, items: Item[]): Item[] {
   if (kind === "hide" || kind === "unhide" || kind === "page-for") {
     const i = items[k] as Kept;
     const text = read(root, i.file);
-    const now = kind !== "page-for" ? withHidden(text, kind === "unhide") : withFor(text, truthy(c.old) ? words(PAGE_FOR.exec(c.old as string)![1]!) : null);
+    const now = kind !== "page-for" ? withHidden(text, kind === "unhide") : withFor(text, truthy(c.old) ? splitWhitespace(PAGE_FOR.exec(c.old as string)![1]!) : null);
     items[k] = { kind: "rewritten", name: i.name, file: i.file, text: now, wasHidden: hiddenOf(text) };
   } else if (kind === "delete") {
     if (k >= 0) throw new Conflict(`现在有一页也叫 ${page}，先改掉那一页的名字或删掉它`);

@@ -1,4 +1,4 @@
-import { OSError, roundInt } from "./python.ts";
+import { OSError, roundInt } from "../python.ts";
 
 export type ImageFormat = "PNG" | "JPEG" | "MPO" | "GIF" | "BMP" | "TIFF" | "WEBP";
 export type ImageInfo = Readonly<{ format: ImageFormat; width: number; height: number; dpi: readonly [number, number] | null }>;

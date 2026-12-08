@@ -3,7 +3,7 @@ import { colorElement, fillElement, parseColor } from "../color.ts";
 import { type BBox, type Context, child, get, margin, paint, record, resolveBbox, textDefaults, warn } from "../context.ts";
 import { elements, emu, FILL_TAGS, find, insert, make, removeChildren, sub, type Tag } from "../oxml.ts";
 import { addRectangle, addTextbox, setShapeName } from "../presentation.ts";
-import { lookup, mod, repr, roundInt, str, strip, toFloat, truthy } from "../python.ts";
+import { lookup, mod, repr, roundInt, str, strip, toFloat, truthy } from "../../python.ts";
 import { type Block, isObject, type Json } from "../schema.ts";
 import { configureBody, plainText, writeText } from "../text.ts";
 import { cornerAdjustment, customGeometry, roundedCorners, roundedRectSegments } from "./geometry.ts";

@@ -1,14 +1,15 @@
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { SPACE, splitWhitespace, strip } from "../python.ts";
 import { ArchiveError, comparing, KEPT_AT_BUILD, keepIfAvailable } from "./archive.ts";
-import { byCodePoint, codePoints, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
+import { byCodePoint, codePoints, ENDS, S, STARTS, WORD_CHARS } from "./chars.ts";
 import { parseArgs } from "./args.ts";
 import { escape, render } from "./charts.ts";
 import { outputName, readConfig, versionName, type Config, type Version, type View } from "./config.ts";
 import { DeckError } from "./error.ts";
 import { fontFaces } from "./fonts.ts";
 import { BLOCKS, INLINE, isElement, isNotes, marks as findMarks, OPAQUE, Section, stamp, textOf, VOID, walk, type Element, type Mark } from "./html.ts";
-import { dump, str, type Obj } from "./json.ts";
+import { asText, dump, type Obj } from "./json.ts";
 import mimeTypes from "./mime.json";
 import { pageName } from "./names.ts";
 import { norm } from "./text.ts";
@@ -56,7 +57,7 @@ function skeletonFile(root: string, name: string, final: boolean): string {
 function marks(text: string, where: string): Mark[] {
   const { found, unclosed } = findMarks(text);
   if (unclosed.length) throw new DeckError(`${where}：标了 data-for 的 <${unclosed[0]}> 没写结束标签，不知道哪一段只给这个版本`);
-  const empty = found.find(m => !words(m.value).length);
+  const empty = found.find(m => !splitWhitespace(m.value).length);
   if (empty) throw new DeckError(`${where}：<${empty.tag}> 的 data-for 是空的，写上给谁看，如 data-for="internal"`);
   return found;
 }
@@ -67,7 +68,7 @@ function onlyFor(text: string, audience: string, where: string): string {
   for (const m of marks(text, where)) {
     if (m.start < pos) continue;
     out.push(text.slice(pos, m.start));
-    if (words(m.value).includes(audience)) {
+    if (splitWhitespace(m.value).includes(audience)) {
       out.push(text.slice(m.start, m.tagEnd).replace(FOR_ATTR, ""));
       pos = m.tagEnd;
     } else pos = m.end;
@@ -76,11 +77,11 @@ function onlyFor(text: string, audience: string, where: string): string {
 }
 
 export function audiencesIn(text: string, where: string): Set<string> {
-  return new Set(marks(text, where).flatMap(m => words(m.value)));
+  return new Set(marks(text, where).flatMap(m => splitWhitespace(m.value)));
 }
 
 function gridCss(cfg: Config): string {
-  return cfg.grid.size ? "\n:root{" + [...cfg.grid].map(([k, v]) => `--${k}:${str(v)}px;`).join("") + "}" : "";
+  return cfg.grid.size ? "\n:root{" + [...cfg.grid].map(([k, v]) => `--${k}:${asText(v)}px;`).join("") + "}" : "";
 }
 
 function git(root: string, args: string[]): Buffer {
@@ -120,7 +121,7 @@ export function parsePage(fileName: string, text: string, langs: string[]): Pars
     secs.set(l, s.replace(NOTES, ""));
     if (found.some(Boolean)) notes.set(l, found.filter(Boolean).join("\n"));
   }
-  return { name, hidden: head.includes("<!-- hidden -->"), pageFor: pageFor ? words(pageFor[1]!) : null, secs, notes };
+  return { name, hidden: head.includes("<!-- hidden -->"), pageFor: pageFor ? splitWhitespace(pageFor[1]!) : null, secs, notes };
 }
 
 function dress(section: string, name: string, lang: string, langs: string[], where: string, how: { old?: boolean; master?: string; extra?: string } = {}): string {
@@ -153,8 +154,8 @@ export function loadMaster(root: string, langs: string[]): Map<string, string> {
 function masterCss(cfg: Config): string {
   const out: string[] = [];
   for (const [name, b] of cfg.master) {
-    const height = b.h !== null ? `${str(b.h)}px` : "auto";
-    out.push(`.slide [data-m="${name}"]{left:${str(b.x)}px;top:${str(b.y)}px;right:auto;bottom:auto;width:${str(b.w)}px;height:${height}}`);
+    const height = b.h !== null ? `${asText(b.h)}px` : "auto";
+    out.push(`.slide [data-m="${name}"]{left:${asText(b.x)}px;top:${asText(b.y)}px;right:auto;bottom:auto;width:${asText(b.w)}px;height:${height}}`);
   }
   return out.length ? "\n" + out.join("\n") : "";
 }
@@ -205,7 +206,7 @@ function readPages(root: string, langs: string[]): { pages: Page[]; warns: strin
     } catch (e) {
       if (!(e instanceof DeckError) || !isHidden(text)) throw e;
       const head = PAGE_FOR.exec(headOf(text));
-      p = { name: pageName(fileName), file: fileName, for: head ? words(head[1]!) : null, hidden: true, broken: e.message, secs: blankSecs(langs), notes: new Map(), used: new Set() };
+      p = { name: pageName(fileName), file: fileName, for: head ? splitWhitespace(head[1]!) : null, hidden: true, broken: e.message, secs: blankSecs(langs), notes: new Map(), used: new Set() };
     }
     const twin = pages.findIndex(q => q.name === p.name);
     if (twin >= 0) {

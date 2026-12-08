@@ -1,6 +1,6 @@
 import { dotsPerInch, identify, type ImageInfo } from "./image-file.ts";
 import { type Package, type PartName, REL } from "./package.ts";
-import { OSError, roundInt, ValueError } from "./python.ts";
+import { OSError, roundInt, ValueError } from "../python.ts";
 
 export type ImagePart = Readonly<{ part: PartName; rId: string; info: ImageInfo }>;
 

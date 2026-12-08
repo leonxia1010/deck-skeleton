@@ -2,15 +2,16 @@ import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
+import { roundInt, SPACE, strip, truthy } from "../python.ts";
 import { parseArgs } from "./args.ts";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
 import { main as build, readText, workPage } from "./build.ts";
-import { byCodePoint, codePoints, SPACE, strip, WORD_CHARS } from "./chars.ts";
+import { byCodePoint, codePoints, WORD_CHARS } from "./chars.ts";
 import { GRID_KEYS, readConfig, readRaw, type Config } from "./config.ts";
 import * as edit from "./edit.ts";
 import { BadRequest, BrokenFile, DeckError, plainMessage, UsageError } from "./error.ts";
-import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
+import { asText, dump, isObj, parse, type Json, type Obj } from "./json.ts";
 import { bringBack, Conflict, deletedIn, namesTaken, type From, type PageOps, type Want } from "./pages.ts";
 
 type Stamp = Map<string, string>;
@@ -87,10 +88,8 @@ function isNumber(v: Json | undefined): v is number | bigint {
   return typeof v === "number" || typeof v === "bigint";
 }
 
-function pyRound(v: number | bigint): bigint {
-  if (typeof v === "bigint") return v;
-  const floor = Math.floor(v), rest = v - floor;
-  return BigInt(rest > 0.5 || (rest === 0.5 && floor % 2 !== 0) ? floor + 1 : floor);
+function roundToInt(v: number | bigint): bigint {
+  return typeof v === "bigint" ? v : BigInt(roundInt(v));
 }
 
 function broken(e: unknown): Response {
@@ -151,7 +150,7 @@ function editsIn(edits: Json): Obj[] {
 }
 
 function byIn(data: Obj): string {
-  return codePoints(truthy(data.by) ? str(data.by) : "", 0, 40);
+  return codePoints(truthy(data.by) ? asText(data.by) : "", 0, 40);
 }
 
 function shaIn(v: Json): string {
@@ -522,7 +521,7 @@ export class Service {
     if (typeof name !== "string" || !GRID_KEYS.includes(name) || !(value === null || value === undefined || isNumber(value))) {
       return reply(400, "不认识的出血线", "text/plain; charset=utf-8");
     }
-    return this.putSetting("grid", name, value === null || value === undefined ? null : pyRound(value));
+    return this.putSetting("grid", name, value === null || value === undefined ? null : roundToInt(value));
   }
 
   private putMaster(name: Json | undefined, box: Json | undefined): Promise<Response> | Response {
@@ -530,7 +529,7 @@ export class Service {
     const boxOk = box === null || box === undefined
       || (isObj(box) && ["x", "y", "w"].every(k => keys.includes(k)) && keys.every(k => BOX_KEYS.includes(k)) && Object.values(box).every(isNumber));
     if (typeof name !== "string" || !NAME.test(name) || !boxOk) return reply(400, "母版元素的名字或位置不对", "text/plain; charset=utf-8");
-    const rounded = isObj(box) ? Object.fromEntries(Object.entries(box).map(([k, v]) => [k, pyRound(v as number | bigint)])) : null;
+    const rounded = isObj(box) ? Object.fromEntries(Object.entries(box).map(([k, v]) => [k, roundToInt(v as number | bigint)])) : null;
     return this.putSetting("master", name, rounded);
   }
 

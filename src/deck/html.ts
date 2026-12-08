@@ -1,4 +1,5 @@
-import { S, SPACE, strip, words } from "./chars.ts";
+import { SPACE, splitWhitespace, strip } from "../python.ts";
+import { S } from "./chars.ts";
 import { DeckError } from "./error.ts";
 import { norm } from "./text.ts";
 import entityTable from "./entities.json";
@@ -340,7 +341,7 @@ export function inlinedByBuild(node: Element): boolean {
 }
 
 export function classes(node: Element): string[] {
-  return words(lastValue(node.attrs, "class") ?? "");
+  return splitWhitespace(lastValue(node.attrs, "class") ?? "");
 }
 
 export function isNotes(node: Element): boolean {

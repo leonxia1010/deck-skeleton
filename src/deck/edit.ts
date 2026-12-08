@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { lstrip, rstrip, SPACE, splitWhitespace, strip, truthy } from "../python.ts";
 import { FOR_ATTR, lintPage, pageFiles, readText, splitext, themeColors } from "./build.ts";
 import type { Config } from "./config.ts";
-import { byCodePoint, DIGIT, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
+import { byCodePoint, DIGIT, ENDS, S, STARTS, WORD_CHARS } from "./chars.ts";
 import { BrokenFile } from "./error.ts";
 import { CELLS, classes, isElement, isNotes, OPAQUE, Section, sig, textOf, tree, unescape, VOID, walk, type Element, type Node } from "./html.ts";
-import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
+import { asText, dump, isObj, parse, type Json, type Obj } from "./json.ts";
 import { pageName } from "./names.ts";
 import { Conflict, filesNow, forOf, isPageKind, save as savePageList, still, undo as undoPageOp, WHAT, whoName, type PageOps } from "./pages.ts";
 import { at as atOf, norm } from "./text.ts";
@@ -40,8 +41,6 @@ const HEAD_TAG = new RegExp(`^<([${WORD_CHARS}-]+)`, "u");
 const DATA_URL = new RegExp(`=${S}*["']?data:`, "u");
 const BR_END = new RegExp(`<br${S}*/?>${S}*$`, "u");
 const BR_TAIL = new RegExp(`<br>${S}*$`, "u");
-const LEFT_SPACE = new RegExp(`^${S}+`, "u");
-const RIGHT_SPACE = new RegExp(`${S}+$`, "u");
 const SECTION = new RegExp(`<section${ENDS}[\\s\\S]*?</section>`, "gu");
 const LANG_ATTR = new RegExp(`${STARTS}lang="([^"]+)"`, "u");
 const ATTRIBUTE = new RegExp(`${S}+([^${SPACE}=>/]+)(?:${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+))?`, "dgu");
@@ -70,8 +69,6 @@ let seq = 0;
 
 const esc = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const escAttr = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-const lstrip = (text: string) => text.replace(LEFT_SPACE, "");
-const rstrip = (text: string) => text.replace(RIGHT_SPACE, "");
 const textIn = (v: Json | undefined) => (typeof v === "string" ? v : "");
 const attr = (n: Element, name: string) => n.attrs.findLast(([k]) => k === name)?.[1] ?? null;
 const hasAttr = (n: Element, name: string) => n.attrs.some(([k]) => k === name);
@@ -224,7 +221,7 @@ function sectionSpan(text: string, lang: Json | undefined, langs: string[], wher
     const got = LANG_ATTR.exec(m[0].slice(0, m[0].indexOf(">")));
     if ((got ? got[1] : langs[0]) === lang) return [m.index, m.index + m[0].length];
   }
-  throw new Conflict(`${where} 里没有 lang="${str(lang ?? null)}" 的页面了，刷新页面再看`);
+  throw new Conflict(`${where} 里没有 lang="${asText(lang ?? null)}" 的页面了，刷新页面再看`);
 }
 
 function fits(sec: Section, k: number, at: Obj): number {
@@ -339,21 +336,21 @@ function changesMd(root: string, changes: Obj[], cfg: Config): string {
       out.push(order.includes(page) ? `### 第 ${order.indexOf(page) + 1} 页 ${page}` : `### 现在稿子里没有的页面 ${page}`, "");
       for (const c of items) {
         if (c.page !== page) continue;
-        const who = truthy(c.by) ? `，${str(c.by)} 改` : "";
+        const who = truthy(c.by) ? `，${asText(c.by)} 改` : "";
         const wait = lost.has(c.id as string) && !sync.includes(c) ? (isPageKind(c.kind) ? "" : "这一段") + "后来又改过，以文件里现在的为准，"
           : truthy(c.sync) ? `待同步：${(c.sync as string[]).join("、")}，` : "";
         const at = c.at as Obj | null;
         const did = !truthy(c.label) ? `「${short(c.old as string) || "（空）"}」→「${short(c.new as string) || "（空）"}」`
-          : !truthy(at) ? ` ${str(c.label)}`
-          : ` ${str(c.label)}，在「${short(at!.text as string, 20) || str(at!.tag)}」${"place" in c ? str(c.place) : "上"}`;
-        out.push(`- [${str(c.what)}] ${str(c.lang)}${truthy(c.lang) ? did : lstrip(did)}（${wait}编号 ${str(c.id)}${who}，${(c.ts as string).slice(0, 16).replaceAll("T", " ")}）`);
+          : !truthy(at) ? ` ${asText(c.label)}`
+          : ` ${asText(c.label)}，在「${short(at!.text as string, 20) || asText(at!.tag)}」${"place" in c ? asText(c.place) : "上"}`;
+        out.push(`- [${asText(c.what)}] ${asText(c.lang)}${truthy(c.lang) ? did : lstrip(did)}（${wait}编号 ${asText(c.id)}${who}，${(c.ts as string).slice(0, 16).replaceAll("T", " ")}）`);
       }
       out.push("");
     }
     return out;
   };
 
-  const out = [`# 页面上的改动：${str(title)}`, "", "在页面上直接改的地方，已经写进 pages/ 了，不用再改一遍。", ""];
+  const out = [`# 页面上的改动：${asText(title)}`, "", "在页面上直接改的地方，已经写进 pages/ 了，不用再改一遍。", ""];
   if (sync.length) out.push("## 待同步", "", "这些地方只改了一种语言。把别的语言跟着改好，再把编号写进 review/done.json（如 [\"e1a2b3\"]）。", "", ...lines(sync));
   if (rest.length) out.push("## 别的改动", "", "只是告诉你改过什么，不用处理。最多列最近 20 条。", "", ...lines(rest));
   if (!todo.length) out.push("（没有要看的改动）");
@@ -484,7 +481,7 @@ function newKid(src: string, a: number, like: Element, spec: Obj, colors: Colors
         pieces.push([a + cell.start, a + cell.end]);
         said.push(norm(textOf(cell)));
       } else {
-        const inner = cleanInline(str(html), src.slice(a + cell.openEnd, a + cell.closeStart), colors);
+        const inner = cleanInline(asText(html), src.slice(a + cell.openEnd, a + cell.closeStart), colors);
         pieces.push(withoutId(cell.raw), inner, src.slice(a + cell.closeStart, a + cell.end));
         said.push(plain(inner));
       }
@@ -494,7 +491,7 @@ function newKid(src: string, a: number, like: Element, spec: Obj, colors: Colors
     return [pieces, noun, said.filter(Boolean).join(" ")];
   }
   if (spec.html === null || spec.html === undefined) return [[head, [a + like.openEnd, a + like.end]], noun, norm(textOf(like))];
-  const inner = cleanInline(str(spec.html), src.slice(a + like.openEnd, a + like.closeStart), colors);
+  const inner = cleanInline(asText(spec.html), src.slice(a + like.openEnd, a + like.closeStart), colors);
   if (!plain(inner)) throw new Conflict(`新加的这一${noun}是空的，没写`);
   return [[head, inner, `</${like.tag}>`], noun, plain(inner)];
 }
@@ -696,7 +693,7 @@ function boxLabel(oldTag: string, newTag: string): string {
 
 function boxValue(root: string, prop: string, value: Json): string | null {
   const rule = BOX_RULES.get(prop);
-  if (!rule || (value !== null && !rule[0].test(str(value)))) throw new Conflict((rule ?? SIZE)[1]);
+  if (!rule || (value !== null && !rule[0].test(asText(value)))) throw new Conflict((rule ?? SIZE)[1]);
   const v = value as string | null;
   const named = v ? THEMED_WHOLE.exec(v) : null;
   if (named && !themeColors(root).has(named.groups!.theme!)) throw new Conflict(rule[1]);
@@ -788,7 +785,7 @@ function audiences(cfg: Config): string[] {
 
 function forOfNode(node: Element): string[] | null {
   const value = attr(node, "data-for");
-  return value !== null ? words(value) : null;
+  return value !== null ? splitWhitespace(value) : null;
 }
 
 function outerFor(node: Element, src: string): string[] | null {
@@ -1229,7 +1226,7 @@ export function resolveMarks(root: string, cfg: Config, state: Obj): Map<string,
     for (const m of (truthy((p as Obj).marks) ? (p as Obj).marks : []) as Obj[]) {
       const at = m.at;
       if (!isObj(at)) continue;
-      const key = `${page}\u0000${str(m.lang ?? null)}`;
+      const key = `${page}\u0000${asText(m.lang ?? null)}`;
       if (!cache.has(key)) {
         try {
           const path = pageFile(root, page);
@@ -1241,7 +1238,7 @@ export function resolveMarks(root: string, cfg: Config, state: Obj): Map<string,
           cache.set(key, null);
         }
       }
-      const sec = cache.get(key)!, id = str(m.id);
+      const sec = cache.get(key)!, id = asText(m.id);
       out.set(id, null);
       if (sec === null) continue;
       try {

@@ -1,9 +1,9 @@
 import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { strip } from "../python.ts";
 import { parseArgs } from "./args.ts";
 import { main as build } from "./build.ts";
-import { strip } from "./chars.ts";
 import { DeckError } from "./error.ts";
 import { dump, isObj, parse } from "./json.ts";
 

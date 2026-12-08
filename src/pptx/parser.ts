@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { getSystemErrorMessage } from "node:util";
 import { gunzipSync } from "node:zlib";
-import { strerror } from "./python.ts";
+import { strerror } from "../python.ts";
 import { type Document, ForgeError, isObject, type Json, type JsonObject, parseDocument } from "./schema.ts";
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });

@@ -4,7 +4,7 @@ import { fillElement, isGradient, type Paint, parsePaint } from "../color.ts";
 import { type Context, resolveBbox, warn } from "../context.ts";
 import { addNext, elements, emu, FILL_TAGS, find, findAll, getOrAdd, insert, insertBefore, is, iter, make, removeChildren, sub, type Tag, xmlValue } from "../oxml.ts";
 import { inRange } from "../presentation.ts";
-import { floatStr, iterate, lookup, repr, str, toInt, truthy, ValueError } from "../python.ts";
+import { floatStr, iterate, lookup, repr, str, toInt, truthy, ValueError } from "../../python.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../schema.ts";
 import { parseSt, type Style } from "../style.ts";
 import type { SeriesColumn } from "../xlsx.ts";

@@ -1,7 +1,7 @@
 import { type Context, resolveBbox, warn } from "../context.ts";
 import { emu, find } from "../oxml.ts";
 import { addGroupShape, setGroupFrame, setShapeName } from "../presentation.ts";
-import { PythonTypeError, truthy, typeName } from "../python.ts";
+import { PythonTypeError, truthy, typeName } from "../../python.ts";
 import type { Block, Json } from "../schema.ts";
 import { renderBlocks, type ShapeTree } from "./index.ts";
 import { applyTransform } from "./shapes.ts";

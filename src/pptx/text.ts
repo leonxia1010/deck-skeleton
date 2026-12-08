@@ -2,7 +2,7 @@ import type { Element } from "@xmldom/xmldom";
 import { type Color, colorElement, fillElement, isGradient, parsePaint } from "./color.ts";
 import { clear, emu, find, findAll, insert, iter, make, remove, setText, sub, xmlValue } from "./oxml.ts";
 import { NS } from "./package.ts";
-import { iterate, lookup, PythonTypeError, repr, roundInt, scaled, str, strip, toFloat, toInt, truthy, typeName, ValueError } from "./python.ts";
+import { iterate, lookup, PythonTypeError, repr, roundInt, scaled, str, strip, toFloat, toInt, truthy, typeName, ValueError } from "../python.ts";
 import { isObject, type Json, type JsonObject } from "./schema.ts";
 import { mergeStyle, parseSt, type Style } from "./style.ts";
 

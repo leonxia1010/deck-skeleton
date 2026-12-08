@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { byCodePoint, strip } from "./chars.ts";
+import { strip } from "../python.ts";
+import { byCodePoint } from "./chars.ts";
 import { DeckError } from "./error.ts";
 import { pageName } from "./names.ts";
 

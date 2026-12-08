@@ -1,4 +1,4 @@
-import { formatG } from "./python.ts";
+import { formatG } from "../python.ts";
 
 export type Placed = Readonly<{
   slide: number;
