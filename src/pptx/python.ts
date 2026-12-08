@@ -1,3 +1,4 @@
+import { getSystemErrorMessage } from "node:util";
 import type { Json } from "./schema.ts";
 
 export class ValueError extends Error {
@@ -35,9 +36,9 @@ export function strerror(error: NodeJS.ErrnoException): string | undefined {
 
 export function osError(error: unknown, path: string): unknown {
   const { code, errno } = (error ?? {}) as { code?: string; errno?: number };
-  if (code === undefined || errno === undefined || !Object.hasOwn(ERRNO, code)) return error;
-  const [name, text] = ERRNO[code]!;
-  const translated = new OSError(`[Errno ${Math.abs(errno)}] ${text}: ${repr(path)}`);
+  if (code === undefined) return error;
+  const [name, text] = Object.hasOwn(ERRNO, code) ? ERRNO[code]! : ["OSError", errno === undefined ? code : getSystemErrorMessage(errno)];
+  const translated = new OSError(`${errno === undefined ? "" : `[Errno ${Math.abs(errno)}] `}${text}: ${repr(path)}`);
   translated.name = name;
   return translated;
 }
