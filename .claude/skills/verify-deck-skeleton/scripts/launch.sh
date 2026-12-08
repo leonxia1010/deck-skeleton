@@ -26,7 +26,7 @@ if [ ! -d "$DECK" ]; then
     bun "$REPO/src/cli.ts" new "$DECK" --title 示范稿 --langs zh-Hans,en >/dev/null
   fi
 fi
-rsync -a --delete --exclude __pycache__ --exclude VERSION "$REPO/skill/skeleton/" "$DECK/skeleton/"
+rsync -a --delete --exclude VERSION "$REPO/skill/skeleton/" "$DECK/skeleton/"
 bun "$REPO/scripts/bundle.ts" "$DECK/skeleton"
 (cd "$DECK" && bun skeleton/cli.js build >"$HOME_DIR/build.log" 2>&1)
 git -C "$DECK" add -A >/dev/null
