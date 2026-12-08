@@ -3,15 +3,14 @@ import { basename, join } from "node:path";
 import { ArchiveError, comparing, KEPT_AT_BUILD, keepIfAvailable } from "./archive.ts";
 import { byCodePoint, codePoints, DIGIT, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
 import { escape, render } from "./charts.ts";
+import { outputName, readConfig, type Config, type Version, type View } from "./config.ts";
 import { DeckError, UsageError } from "./error.ts";
 import { fontFaces } from "./fonts.ts";
 import { BLOCKS, INLINE, isElement, isNotes, marks as findMarks, OPAQUE, Section, stamp, textOf, VOID, walk, type Element, type Mark } from "./html.ts";
-import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
+import { dump, str, truthy, type Obj } from "./json.ts";
 import mimeTypes from "./mime.json";
 import { norm } from "./text.ts";
 
-export type View = { audience: string; notes: string | false };
-export type Version = View & { name: Obj };
 export type Page = {
   name: string; file: string; for: string[] | null; hidden: boolean; broken: string;
   secs: Map<string, string>; notes: Map<string, string>; used: Set<string>;
@@ -24,7 +23,6 @@ export type Info = {
 };
 type Parsed = { name: string; hidden: boolean; pageFor: string[] | null; secs: Map<string, string>; notes: Map<string, string> };
 
-export const GRID_KEYS = ["bleed-x", "title-top", "title-bottom", "title2-bottom", "body-top", "body-bottom", "foot-top", "foot-bottom"];
 export const PAGE_FOR = new RegExp(`<!--${S}*for:${S}*([${WORD_CHARS}\\- ]+?)${S}*-->`, "u");
 export const FOR_ATTR = new RegExp(`${S}+data-for${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+)`, "g");
 const DEV_BLOCK = /\/\*<dev>\*\/[\s\S]*?\/\*<\/dev>\*\/|<!--<dev>-->[\s\S]*?<!--<\/dev>-->/g;
@@ -32,14 +30,8 @@ const CJK = /[　-〿一-鿿＀-￯]+/g;
 const EMBEDDED_DATA = /(?<=;base64,)[A-Za-z0-9+/=]{64,}/g;
 const NOTES = new RegExp(`<aside${ENDS}[^>]*${STARTS}class=["'][^"']*${STARTS}notes${ENDS}[^"']*["'][^>]*>([\\s\\S]*?)</aside>${S}*`, "gu");
 const SECTION = new RegExp(`<section${ENDS}[\\s\\S]*?</section>`, "gu");
-const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 const COMMENT = /<!--[\s\S]*?-->/g;
 const has = (pattern: string, text: string) => new RegExp(pattern, "u").test(text);
-const DEFAULT_VERSIONS: Obj = {
-  internal: { name: { zh: "对内", en: "Internal" }, audience: "internal", notes: "internal" },
-  external: { name: { zh: "对外", en: "External" }, audience: "external", notes: false },
-  presenter: { name: { zh: "讲者", en: "Presenter" }, audience: "external", notes: "internal" },
-};
 const SUFFIXES: Record<string, string> = { ".svgz": ".svg.gz", ".tgz": ".tar.gz", ".taz": ".tar.gz", ".tz": ".tar.gz", ".tbz2": ".tar.bz2", ".txz": ".tar.xz" };
 const ENCODINGS = new Set([".gz", ".Z", ".bz2", ".xz", ".br"]);
 const MIME: Record<string, string> = mimeTypes;
@@ -57,33 +49,6 @@ function isFile(path: string): boolean {
 function skeletonFile(root: string, name: string, final: boolean): string {
   const text = readText(join(root, "skeleton", name)).replace(/\n+$/, "");
   return final ? text.replace(DEV_BLOCK, "") : text;
-}
-
-export function readConfig(root: string): Obj {
-  return parse(readText(join(root, "deck.json"))) as Obj;
-}
-
-export function loadVersions(cfg: Obj): Map<string, Version> {
-  const raw = (truthy(cfg.versions) ? cfg.versions : DEFAULT_VERSIONS) as Obj;
-  const out = new Map<string, Version>();
-  for (const [vid, entry] of Object.entries(raw)) {
-    if (!NAME.test(vid)) throw new DeckError(`deck.json 的 versions 里版本名不对：${vid}（只用字母、数字、横线，它会进文件名）`);
-    const v = entry as Obj;
-    const aud = v.audience, notes = "notes" in v ? v.notes! : false;
-    if (!(typeof aud === "string" && NAME.test(aud))) throw new DeckError(`deck.json 的 versions.${vid}.audience 要写这一版给谁看，如 "internal"、"external"`);
-    if (!(notes === false || (typeof notes === "string" && NAME.test(notes)))) {
-      throw new DeckError(`deck.json 的 versions.${vid}.notes 写 false（不带讲稿），或写讲稿按谁筛，如 "internal"`);
-    }
-    const name = truthy(v.name) ? v.name! : vid;
-    out.set(vid, { name: isObj(name) ? name : { zh: name, en: name }, audience: aud, notes });
-  }
-  return out;
-}
-
-export function outputName(root: string, cfg: Obj, vid: string): string {
-  const base = truthy(cfg.output) ? (cfg.output as string) : basename(root) + ".html";
-  const stem = base.endsWith(".html") ? base.slice(0, -5) : base;
-  return stem + (vid === "external" ? "" : "-" + vid) + ".html";
 }
 
 function marks(text: string, where: string): Mark[] {
@@ -112,12 +77,8 @@ export function audiencesIn(text: string, where: string): Set<string> {
   return new Set(marks(text, where).flatMap(m => words(m.value)));
 }
 
-function gridCss(cfg: Obj): string {
-  const grid = (truthy(cfg.grid) ? cfg.grid : {}) as Obj;
-  const bad = Object.keys(grid).filter(k => !GRID_KEYS.includes(k));
-  if (bad.length) throw new DeckError(`deck.json 的 grid 里有不认识的键：${bad.join("、")}（能用的：${GRID_KEYS.join("、")}）`);
-  const keys = Object.keys(grid);
-  return keys.length ? "\n:root{" + keys.map(k => `--${k}:${str(grid[k])}px;`).join("") + "}" : "";
+function gridCss(cfg: Config): string {
+  return cfg.grid.size ? "\n:root{" + [...cfg.grid].map(([k, v]) => `--${k}:${str(v)}px;`).join("") + "}" : "";
 }
 
 function git(root: string, args: string[]): Buffer {
@@ -196,12 +157,10 @@ export function loadMaster(root: string, langs: string[]): Map<string, string> {
   return out;
 }
 
-function masterCss(cfg: Obj): string {
+function masterCss(cfg: Config): string {
   const out: string[] = [];
-  for (const [name, entry] of Object.entries((truthy(cfg.master) ? cfg.master : {}) as Obj)) {
-    if (!NAME.test(name)) throw new DeckError(`deck.json 的 master 里名字不对：${name}`);
-    const b = entry as Obj;
-    const height = "h" in b ? `${str(b.h)}px` : "auto";
+  for (const [name, b] of cfg.master) {
+    const height = b.h !== null ? `${str(b.h)}px` : "auto";
     out.push(`.slide [data-m="${name}"]{left:${str(b.x)}px;top:${str(b.y)}px;right:auto;bottom:auto;width:${str(b.w)}px;height:${height}}`);
   }
   return out.length ? "\n" + out.join("\n") : "";
@@ -353,12 +312,12 @@ export function themeColors(root: string): Map<string, string> {
   return out;
 }
 
-export function workPage(root: string, cfg: Obj, name: string): { secs: Map<string, string>; notes: Map<string, string> } | null {
-  const langs = cfg.langs as string[];
+export function workPage(root: string, cfg: Config, name: string): { secs: Map<string, string>; notes: Map<string, string> } | null {
+  const langs = cfg.langs;
   const { pages } = readPages(root, langs);
   const k = pages.findIndex(p => p.name === name);
   if (k < 0) return null;
-  const byLang = dressPages(pages, langs, truthy(cfg.pageNumber), loadMaster(root, langs), true);
+  const byLang = dressPages(pages, langs, cfg.pageNumber, loadMaster(root, langs), true);
   return { secs: new Map(langs.map(l => [l, inlineAssets(root, byLang.get(l)![k]!)])), notes: pages[k]!.notes };
 }
 
@@ -442,9 +401,9 @@ function audienceCss(versions: Map<string, Version>): string {
   return "\n" + audiences.map(a => `body[data-aud="${a}"] [data-for]:not([data-for~="${a}"]){display:none !important}`).join("\n");
 }
 
-export async function assemble(root: string, cfg: Obj, how: { vid?: string | null; inline?: boolean; view?: View | null; notesUi?: boolean } = {}): Promise<[string, Info]> {
+export async function assemble(root: string, cfg: Config, how: { vid?: string | null; inline?: boolean; view?: View | null; notesUi?: boolean } = {}): Promise<[string, Info]> {
   const vid = how.vid ?? null, inline = how.inline ?? true, notesUi = how.notesUi ?? true;
-  const versions = loadVersions(cfg);
+  const versions = cfg.versions;
   let view = how.view ?? null;
   if (vid !== null) {
     const chosen = versions.get(vid);
@@ -452,9 +411,7 @@ export async function assemble(root: string, cfg: Obj, how: { vid?: string | nul
     view = chosen;
   }
   const work = view === null, final = !work;
-  const langs = cfg.langs as string[];
-  const title = cfg.title!;
-  const titles = isObj(title) ? title : new Map(langs.map(l => [l, title]));
+  const langs = cfg.langs;
   const { pages: allPages, warns, used } = readPages(root, langs);
   const hidden = allPages.filter(p => p.hidden).map(p => p.name);
   let master = loadMaster(root, langs);
@@ -466,19 +423,19 @@ export async function assemble(root: string, cfg: Obj, how: { vid?: string | nul
   }
   const pages = select(allPages, view);
   if (!pages.length) throw new DeckError("这一版里一页都没有：所有页面都标成了只给别的版本看");
-  const byLang = dressPages(pages, langs, truthy(cfg.pageNumber), master, work);
+  const byLang = dressPages(pages, langs, cfg.pageNumber, master, work);
   warns.push(...pages.filter(p => p.broken).map(p => `隐藏页 ${p.file}：${p.broken}。拼装照常，取消隐藏前先改好`));
   const shown = pages.map(p => p.name);
   const notes = new Map(pages.filter(p => p.notes.size).map(p => [p.name, p.notes]));
   const archived = final ? null : comparing(root);
-  const ref = final ? null : archived ? archived.id : truthy(cfg.compare) ? (cfg.compare as string) : null;
+  const ref = final ? null : archived ? archived.id : cfg.compare || null;
   const raw = new Map(allPages.filter(p => !p.broken).flatMap(p => [...p.secs].map(([l, sec]) => [`${p.name}\0${l}`, sec] as const)));
   const [old, oldNames] = ref ? oldPages(root, ref, langs, raw, master) : [[], []];
   const views = final ? [] : masterViews(master);
   const withNotes = notesUi && (work || view!.notes !== false);
 
-  const favicon = truthy(cfg.favicon) ? `<link rel="icon" href="${str(cfg.favicon)}">\n` : "";
-  const config: Record<string, Parameters<typeof dump>[0]> = { id: basename(root), langs, titles, pages: shown, compare: ref, old: oldNames };
+  const favicon = cfg.favicon ? `<link rel="icon" href="${cfg.favicon}">\n` : "";
+  const config: Record<string, Parameters<typeof dump>[0]> = { id: basename(root), langs, titles: cfg.title, pages: shown, compare: ref, old: oldNames };
   if (archived) config.compareArchive = BigInt(archived.ts);
   if (withNotes) config.notes = notes;
   if (work) {
@@ -498,7 +455,7 @@ export async function assemble(root: string, cfg: Obj, how: { vid?: string | nul
   const parts: [string, string][] = [
     ["{{LANG}}", langs[0]!],
     ["{{FAVICON}}", favicon],
-    ["{{TITLE}}", escape(str(isObj(title) ? title[langs[0]!] : title))],
+    ["{{TITLE}}", escape(cfg.title.get(langs[0]!)!)],
     ["{{STYLE}}", file("deck.css")],
     ["{{REVIEW_STYLE}}", final ? "" : devStyle.map(file).join("\n") + audienceCss(versions)],
     ["{{NOTES_STYLE}}", withNotes ? file("notes.css") : ""],
@@ -510,7 +467,7 @@ export async function assemble(root: string, cfg: Obj, how: { vid?: string | nul
     ["{{PAGES}}", pagesHtml],
   ];
   for (const [key, value] of parts) out = out.replaceAll(key, () => value);
-  const fonts = truthy(cfg.fonts) ? await fontFaces(root, out, cfg.fonts as Json[]) : "";
+  const fonts = cfg.fonts.length ? await fontFaces(root, out, cfg.fonts) : "";
   out = out.replaceAll("{{FONTS}}", () => fonts);
   if (inline) out = inlineAssets(root, out, ref);
   return [out, {
@@ -523,8 +480,8 @@ function zhName(v: Listing): string {
   return truthy(v.name.zh) ? str(v.name.zh) : v.id;
 }
 
-function report(root: string, name: string, out: string, cfg: Obj, info: Info, say: (line: string) => void): void {
-  const langs = cfg.langs as string[];
+function report(root: string, name: string, out: string, cfg: Config, info: Info, say: (line: string) => void): void {
+  const langs = cfg.langs;
   const { shown, hidden, notes, withNotes, byLang, ref, oldNames } = info;
   say(`已拼好 ${name}：${shown.length} 页 × ${langs.length} 种语言，${Math.floor(Buffer.byteLength(out) / 1024)} KB，骨架 ${strip(readFileSync(join(root, "skeleton", "VERSION"), "utf8"))}`);
   const listing = info.versions;
@@ -559,12 +516,11 @@ function report(root: string, name: string, out: string, cfg: Obj, info: Info, s
   const remote = new RegExp(`<(?!a${ENDS})[^>]*?${STARTS}(?:src|href)="(https?://[^"]+)"|url\\(['"]?(https?://[^'")]+)|@import${S}+['"](https?://[^'"]+)`, "gu");
   const urls = new Set([...out.replace(EMBEDDED_DATA, "").matchAll(remote)].flatMap(m => m.slice(1).filter((u): u is string => !!u)));
   for (const url of [...urls].sort(byCodePoint)) say(`注意，断网时加载不了：${url}`);
-  const keepCjk = ("keepCJK" in cfg ? cfg.keepCJK : []) as string[];
   for (const l of langs) {
     if (!l.toLowerCase().startsWith("en")) continue;
     byLang.get(l)!.forEach((sec, k) => {
       let body = sec.replace(/<[^>]+>/g, " ");
-      for (const keep of keepCjk) body = body.replaceAll(keep, "");
+      for (const keep of cfg.keepCJK) body = body.replaceAll(keep, "");
       const left = body.match(CJK);
       if (left) say(`注意，英文第 ${k + 1} 页（${shown[k]}）还有中文：${left.join(" ")}`);
     });

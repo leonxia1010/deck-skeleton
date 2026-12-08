@@ -5,12 +5,13 @@ import { round } from "../pptx/python.ts";
 import { renderFiles } from "../pptx/renderer.ts";
 import { ForgeError } from "../pptx/schema.ts";
 import { parseArgs } from "./args.ts";
-import { assemble, loadVersions, readConfig, readText } from "./build.ts";
+import { assemble, readText } from "./build.ts";
 import { S, strip } from "./chars.ts";
 import { Chrome } from "./chrome.ts";
+import { readConfig, type Config, type Num } from "./config.ts";
 import { DeckError } from "./error.ts";
 import { unescape } from "./html.ts";
-import { dump, isObj, str, truthy, type Json, type Obj } from "./json.ts";
+import { dump, str, truthy, type Json, type Obj } from "./json.ts";
 
 type Color = { hex: string; a: number };
 type Box = { x: number; y: number; w: number; h: number };
@@ -150,7 +151,7 @@ export async function load(chrome: Chrome, session: string, page: string, lang: 
   await evaluate(chrome, session, script);
 }
 
-async function measure(root: string, cfg: Obj, langs: string[], work: string, template: boolean, audience: string, notes: string): Promise<Map<string, Measured>> {
+async function measure(root: string, cfg: Config, langs: string[], work: string, template: boolean, audience: string, notes: string): Promise<Map<string, Measured>> {
   const [html, info] = await assemble(root, cfg, { view: { audience, notes }, inline: false, notesUi: false });
   const page = join(work, "measure.html");
   writeFileSync(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
@@ -438,35 +439,29 @@ export function noteText(html: string): string {
   return paras.filter(p => p.replace(/^[\x01 ]+|[\x01 ]+$/g, "")).map(p => p.replace(/ ?\x01 ?/g, "\v")).join("\n");
 }
 
-function forgeDoc(root: string, cfg: Obj, lang: string, data: Measured, work: string, warn: Warn, presenter: boolean): Obj {
-  const px = (truthy(cfg.pptx) ? cfg.pptx : {}) as Obj;
+function forgeDoc(root: string, cfg: Config, lang: string, data: Measured, work: string, warn: Warn, presenter: boolean): Obj {
+  const px = cfg.pptx;
   const template = px.template;
-  const title = isObj(cfg.title) ? cfg.title[lang] : cfg.title;
   const doc: Obj = {
     schema_version: "forge.v1", unit: "pt", width: 960n, height: 540n, margin: [0n, 0n, 0n, 0n],
-    title: truthy(title) ? title! : "", lang: Object.hasOwn(LANG, lang) ? LANG[lang]! : lang,
+    title: cfg.title.get(lang)!, lang: Object.hasOwn(LANG, lang) ? LANG[lang]! : lang,
   };
-  if (truthy(template)) {
-    const path = resolve(root, template as string);
+  if (template) {
+    const path = resolve(root, template);
     if (!isFile(path)) throw new DeckError(`deck.json 的 pptx.template 指的文件不存在：${template}`);
     doc.template = realpathSync(path);
   }
-  let g = px.guides as Obj | null | undefined;
-  if (g === undefined || g === null) {
-    const grid = data.grid;
-    g = { x: [grid["bleed-x"]!, 1920 - grid["bleed-x"]!], y: [grid["title-top"]!, grid["body-top"]!, grid["body-bottom"]!, grid["foot-top"]!] };
-  }
-  const axis = (orient: string, values: Json | undefined) => ((values ?? []) as Json[]).map(v => ({ orient, pos: pt(Number(v)) }));
+  const grid = data.grid;
+  const g = px.guides ?? { x: [grid["bleed-x"]!, 1920 - grid["bleed-x"]!], y: [grid["title-top"]!, grid["body-top"]!, grid["body-bottom"]!, grid["foot-top"]!] };
+  const axis = (orient: string, values: Num[]) => values.map(v => ({ orient, pos: pt(Number(v)) }));
   doc.guides = [...axis("v", g.x), ...axis("h", g.y)];
   const w = new Writer(work, lang, warn);
-  const layouts = (truthy(px.layouts) ? px.layouts : {}) as Obj;
   const names = data.pages.map(p => p.name);
-  for (const name of Object.keys(layouts)) if (!names.includes(name)) warn(`deck.json 的 pptx.layouts 里的页面「${name}」不在稿子里`);
+  for (const name of px.layouts.keys()) if (!names.includes(name)) warn(`deck.json 的 pptx.layouts 里的页面「${name}」不在稿子里`);
   const notes = presenter ? data.notes : new Map<string, string>();
   doc.panels = data.pages.map(p => {
-    const own = Object.hasOwn(layouts, p.name) ? layouts[p.name] : undefined;
-    const layout = truthy(template) ? (truthy(own) ? own! : px.layout ?? null) : null;
-    return w.panel(p, data.shots, layout, truthy(template), notes.has(p.name) ? noteText(notes.get(p.name)!) : null);
+    const layout = template ? (px.layouts.get(p.name) || px.layout) : null;
+    return w.panel(p, data.shots, layout, !!template, notes.has(p.name) ? noteText(notes.get(p.name)!) : null);
   });
   return doc;
 }
@@ -498,20 +493,20 @@ export async function main(root: string, argv: string[]): Promise<void> {
   const lang = a.get("--lang") as string | undefined, outArg = a.get("--out") as string | undefined;
   const keep = a.has("--keep");
   const cfg = readConfig(root);
-  const versions = loadVersions(cfg);
+  const versions = cfg.versions;
   const vid = (a.get("--version") as string | undefined) || (a.has("--presenter") ? "presenter" : "external");
   const view = versions.get(vid);
   if (!view) throw new DeckError(`这份稿子没有叫 ${vid} 的版本。有的是：${[...versions.keys()].join("、")}`);
   const withNotes = view.notes !== false;
-  const all = cfg.langs as string[];
+  const all = cfg.langs;
   const langs = lang ? [lang] : all;
   if (lang && !all.includes(lang)) throw new DeckError(`deck.json 的 langs 里没有 ${lang}`);
   if (outArg !== undefined && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
-  const template = truthy(isObj(cfg.pptx) ? cfg.pptx.template : undefined);
+  const template = !!cfg.pptx.template;
   const work = mkdtempSync(join(tmpdir(), "deck-pptx-"));
   try {
     const measured = await measure(root, cfg, langs, work, template, view.audience, view.notes || "internal");
-    let base = truthy(cfg.output) ? (cfg.output as string) : basename(root);
+    let base = cfg.output || basename(root);
     base = base.endsWith(".html") ? base.slice(0, -5) : base;
     for (const l of langs) {
       const data = measured.get(l)!;

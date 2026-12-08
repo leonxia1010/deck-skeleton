@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { main as build, pageName } from "./build.ts";
 import { byCodePoint, strip } from "./chars.ts";
+import { readConfig, type Config } from "./config.ts";
 import { DeckError } from "./error.ts";
-import { isObj, parse, str, truthy, type Obj } from "./json.ts";
 
 export const KEPT_AT_BUILD = "build";
 export const KEPT_AT_PAGE_SAVE = "page-save";
@@ -232,16 +232,21 @@ export async function rendered(root: string, sha: string): Promise<string> {
     git(root, ["read-tree", sha], { index });
     git(root, ["checkout-index", "-a", `--prefix=${deck}/`], { index });
     cpSync(join(root, "skeleton"), join(deck, "skeleton"), { recursive: true, filter: p => basename(p) !== "__pycache__" });
-    const cfg = parse(readFileSync(join(deck, "deck.json"), "utf8")) as Obj;
-    for (const font of (truthy(cfg.fonts) ? cfg.fonts : []) as Obj[]) {
-      const there = join(deck, str(font.file)), here = join(root, str(font.file));
+    let cfg: Config;
+    try {
+      cfg = readConfig(deck);
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      throw new ArchiveError("那一份用现在的骨架拼不出来：" + e.message);
+    }
+    for (const font of cfg.fonts) {
+      const there = join(deck, font.file), here = join(root, font.file);
       if (!existsSync(there) && existsSync(here) && statSync(here).isFile()) {
         mkdirSync(dirname(there), { recursive: true });
         copyFileSync(here, there);
       }
     }
-    const versions = isObj(cfg.versions) && truthy(cfg.versions) ? cfg.versions : { internal: 1 };
-    const version = "internal" in versions ? "internal" : Object.keys(versions)[0]!;
+    const version = cfg.versions.has("internal") ? "internal" : [...cfg.versions.keys()][0]!;
     const before = new Set(topHtml(deck));
     const said: string[] = [];
     let failed = "";

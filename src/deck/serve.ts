@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { basename, join, relative } from "node:path";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
-import { GRID_KEYS, main as build, readConfig, readText, workPage } from "./build.ts";
+import { main as build, readText, workPage } from "./build.ts";
 import { byCodePoint, codePoints, SPACE, strip, WORD_CHARS } from "./chars.ts";
+import { GRID_KEYS, readConfig, readRaw, type Config } from "./config.ts";
 import * as edit from "./edit.ts";
 import { BadRequest, DeckError, plainMessage, UsageError } from "./error.ts";
 import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
@@ -346,7 +347,7 @@ export class Service {
     },
   };
 
-  private onePage(cfg: Obj, page: string, changed: boolean, change: Obj | null): Body {
+  private onePage(cfg: Config, page: string, changed: boolean, change: Obj | null): Body {
     return { token: changed ? this.wrote([edit.pageFile(this.root, page)]) : null, change, name: page, page: workPage(this.root, cfg, page) };
   }
 
@@ -475,7 +476,7 @@ export class Service {
   private putSetting(key: string, name: string, value: Json): Promise<Response> {
     return this.writes.run(async () => {
       const file = join(this.root, "deck.json");
-      const cfg = parse(readFileSync(file, "utf8")) as Obj;
+      const cfg = readRaw(this.root);
       const group: Obj = isObj(cfg[key]) && truthy(cfg[key]) ? cfg[key] : {};
       if (value === null) delete group[name];
       else group[name] = value;

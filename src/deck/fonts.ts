@@ -5,7 +5,8 @@ import { isAbsolute, join } from "node:path";
 import { parentPort, Worker } from "node:worker_threads";
 import subsetFont from "subset-font";
 import { DeckError } from "./error.ts";
-import { dump, str, type Json, type Obj } from "./json.ts";
+import type { Font } from "./config.ts";
+import { dump } from "./json.ts";
 
 const KEEP = 40;
 const ALL_NAME_IDS = Array.from({ length: 0x10000 }, (_, k) => k);
@@ -90,17 +91,15 @@ async function subset(file: string, path: string, chars: number[]): Promise<stri
   return data;
 }
 
-export async function fontFaces(root: string, text: string, fonts: Json[]): Promise<string> {
+export async function fontFaces(root: string, text: string, fonts: Font[]): Promise<string> {
   const seen = new Set<number>(ALWAYS);
   for (const c of text) seen.add(c.codePointAt(0)!);
   const chars = [...seen].sort((a, b) => a - b);
   const out: string[] = [];
-  for (const raw of fonts) {
-    const f = raw as Obj;
-    const file = str(f.file);
-    const data = await subset(file, isAbsolute(file) ? file : join(root, file), chars);
-    out.push(`@font-face{font-family:'${str(f.family)}';src:url(data:font/woff2;base64,${data}) format('woff2');`
-      + `font-weight:${str("weight" in f ? f.weight : "400")};font-style:${str("style" in f ? f.style : "normal")};font-display:block}`);
+  for (const f of fonts) {
+    const data = await subset(f.file, isAbsolute(f.file) ? f.file : join(root, f.file), chars);
+    out.push(`@font-face{font-family:'${f.family}';src:url(data:font/woff2;base64,${data}) format('woff2');`
+      + `font-weight:${f.weight};font-style:${f.style};font-display:block}`);
   }
   return out.join("\n") + "\n";
 }
