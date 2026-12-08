@@ -2,7 +2,7 @@ import type { Element } from "@xmldom/xmldom";
 import { addNext, elements, find, findAll, insert, make, remove, sub } from "./oxml.ts";
 import { CONTENT_TYPE, NS, type PartName, REL } from "./package.ts";
 import type { Presentation } from "./presentation.ts";
-import { roundInt } from "./python.ts";
+import { roundInt } from "../python.ts";
 import type { Guide } from "./schema.ts";
 
 const GUIDES_EXT_URI = "{EFAFB233-063F-42B5-8137-9DF3F51BA10A}";

@@ -11,7 +11,7 @@ import { addNext, EMU_PER_PT, emu, find, findAll, FILL_TAGS, insert, iter, make,
 import { REL } from "./package.ts";
 import { loadDocument } from "./parser.ts";
 import { DEFAULT_FILES, DEFAULT_TEMPLATE, Presentation, setCoreProperty, type Slide } from "./presentation.ts";
-import { formatG, OSError, osError, PythonTypeError, repr, str, truthy } from "./python.ts";
+import { formatG, OSError, osError, PythonTypeError, repr, str, truthy } from "../python.ts";
 import { checkBounds } from "./qc.ts";
 import { WASM } from "./raster.ts";
 import { type Document, dumpDocument, dumpPanel, ForgeError, type Json, type JsonObject, type Panel } from "./schema.ts";

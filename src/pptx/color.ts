@@ -1,6 +1,6 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { make, sub } from "./oxml.ts";
-import { mod, repr, roundInt, strip, toFloat, ValueError } from "./python.ts";
+import { mod, repr, roundInt, strip, toFloat, ValueError } from "../python.ts";
 
 export type GradientKind = "linear" | "circle" | "rect" | "shape";
 export type Color = Readonly<{ rgb: string; alpha: number }>;

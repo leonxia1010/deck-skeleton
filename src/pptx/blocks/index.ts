@@ -3,7 +3,7 @@ import { type Context, child, warn } from "../context.ts";
 import { elements, remove } from "../oxml.ts";
 import type { PartName } from "../package.ts";
 import type { Presentation } from "../presentation.ts";
-import { KeyError, OSError, PythonTypeError, repr, str, truthy, ValueError } from "../python.ts";
+import { KeyError, OSError, PythonTypeError, repr, str, truthy, ValueError } from "../../python.ts";
 import { type Block, blockType, SOURCE_KEY } from "../schema.ts";
 import { renderChart } from "./chart.ts";
 import { renderGroup } from "./group.ts";

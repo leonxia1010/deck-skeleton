@@ -1,6 +1,6 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { emu, make, sub } from "../oxml.ts";
-import { OverflowError, repr, roundInt, toFloat, ValueError, ZeroDivisionError } from "../python.ts";
+import { OverflowError, repr, roundInt, toFloat, ValueError, ZeroDivisionError } from "../../python.ts";
 import type { Json, JsonObject } from "../schema.ts";
 
 export type Point = readonly [number, number];

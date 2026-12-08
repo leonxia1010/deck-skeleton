@@ -1,7 +1,7 @@
 import { type BBox, type Context, child, get, resolveBbox, warn } from "../context.ts";
 import { emu, find } from "../oxml.ts";
 import { addConnector, addRectangle } from "../presentation.ts";
-import { repr, splitWhitespace, str, strip, toFloat, ValueError } from "../python.ts";
+import { repr, splitWhitespace, str, strip, toFloat, ValueError } from "../../python.ts";
 import type { Block, Json } from "../schema.ts";
 import { plainText } from "../text.ts";
 import { customGeometry, parseSvgPath, type Point, type Segment } from "./geometry.ts";

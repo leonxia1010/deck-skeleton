@@ -1,5 +1,5 @@
 import { getSystemErrorMessage } from "node:util";
-import type { Json } from "./schema.ts";
+import type { Json } from "./pptx/schema.ts";
 
 export class ValueError extends Error {
   override name = "ValueError";
@@ -113,8 +113,11 @@ export function at<T>(items: readonly T[], index: number): T {
   return found;
 }
 
-export const SPACE ="\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+export const SPACE = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 const EDGE_SPACE = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g");
+const LEFT_SPACE = new RegExp(`^[${SPACE}]+`);
+const RIGHT_SPACE = new RegExp(`[${SPACE}]+$`);
+const GAPS = new RegExp(`[${SPACE}]+`);
 const IS_SPACE = new RegExp(`^[${SPACE}]$`);
 const NOT_PRINTABLE = /^[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]$/u;
 const DIGIT = /^\p{Nd}$/u;
@@ -125,9 +128,18 @@ export function strip(text: string): string {
   return text.replace(EDGE_SPACE, "");
 }
 
-export function truthy(value: Json | undefined): boolean {
-  if (value === null || value === undefined) return false;
-  if (typeof value === "object") return Array.isArray(value) ? value.length > 0 : Object.keys(value).length > 0;
+export function lstrip(text: string): string {
+  return text.replace(LEFT_SPACE, "");
+}
+
+export function rstrip(text: string): string {
+  return text.replace(RIGHT_SPACE, "");
+}
+
+export function truthy(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === "object" && value !== null) return Object.keys(value).length > 0;
+  if (typeof value === "number") return value !== 0;
   return Boolean(value);
 }
 
@@ -196,20 +208,11 @@ export function iterate(value: Json): Json[] {
 }
 
 export function splitWhitespace(text: string): string[] {
-  return text.split(new RegExp(`[${SPACE}]+`)).filter(part => part);
+  return text.split(GAPS).filter(part => part);
 }
 
 export function round(value: number, digits: number): number {
-  if (!Number.isFinite(value) || Math.abs(value) >= 1e21) return value;
-  const [whole, fraction] = Math.abs(value).toFixed(100).split(".") as [string, string];
-  const kept = fraction.slice(0, digits);
-  const rest = fraction.slice(digits);
-  const last = Number(kept.at(-1) ?? whole.at(-1));
-  const up = rest[0]! > "5" || (rest[0] === "5" && (/[1-9]/.test(rest.slice(1)) || last % 2 === 1));
-  const scaled = BigInt(whole + kept) + (up ? 1n : 0n);
-  const text = scaled.toString().padStart(digits + 1, "0");
-  const magnitude = Number(`${text.slice(0, text.length - digits)}.${text.slice(text.length - digits)}`);
-  return value < 0 || Object.is(value, -0) ? -magnitude : magnitude;
+  return Number.isFinite(value) ? Number(fixed(value, digits)) : value;
 }
 
 export function roundInt(value: number): number {
@@ -235,17 +238,21 @@ function exactDigits(value: number): readonly [digits: string, exponent: number]
   return power >= 0 ? [(mantissa << BigInt(power)).toString(), 0] : [(mantissa * 5n ** BigInt(-power)).toString(), power];
 }
 
+function halfEven(digits: string, keep: number): bigint {
+  if (keep < 0) return 0n;
+  const head = BigInt(digits.slice(0, keep) || "0");
+  const rest = digits.slice(keep);
+  return rest[0]! > "5" || (rest[0] === "5" && (/[1-9]/.test(rest.slice(1)) || head % 2n === 1n)) ? head + 1n : head;
+}
+
 export function formatGeneral(value: number, precision: number): string {
   if (!Number.isFinite(value)) return Number.isNaN(value) ? "nan" : value > 0 ? "inf" : "-inf";
   const sign = value < 0 || Object.is(value, -0) ? "-" : "";
   if (value === 0) return `${sign}0`;
   let [digits, exponent] = exactDigits(value);
   if (digits.length > precision) {
-    const rest = digits.slice(precision);
-    let head = BigInt(digits.slice(0, precision));
-    if (rest[0]! > "5" || (rest[0] === "5" && (/[1-9]/.test(rest.slice(1)) || head % 2n === 1n))) head += 1n;
     exponent += digits.length - precision;
-    digits = head.toString();
+    digits = halfEven(digits, precision).toString();
   }
   const trimmed = digits.replace(/0+$/, "");
   exponent += digits.length - trimmed.length;
@@ -263,13 +270,8 @@ export function formatG(value: number): string {
   return formatGeneral(value, 6);
 }
 
-function floatRepr(value: number): string {
-  if (Number.isNaN(value)) return "nan";
-  if (!Number.isFinite(value)) return value > 0 ? "inf" : "-inf";
-  if (value === 0 || Math.abs(value) >= 1e-4) return String(value);
-  const [mantissa, exponent] = value.toExponential().split("e") as [string, string];
-  const sign = exponent.startsWith("-") ? "-" : "+";
-  return `${mantissa}e${sign}${exponent.replace(/^[+-]/, "").padStart(2, "0")}`;
+export function groupThousands(number: string): string {
+  return number.replace(/\d+/, whole => whole.replace(/\B(?=(\d{3})+$)/g, ","));
 }
 
 export function floatStr(value: number): string {
@@ -285,16 +287,17 @@ export function floatStr(value: number): string {
 }
 
 export function fixed(value: number, digits: number): string {
-  if (Number.isNaN(value)) return "nan";
-  if (!Number.isFinite(value)) return value > 0 ? "inf" : "-inf";
-  const rounded = round(value, digits);
-  if (rounded === 0 && (value < 0 || Object.is(value, -0))) return `-${(0).toFixed(digits)}`;
-  if (Math.abs(rounded) < 1e21) return rounded.toFixed(digits);
-  return `${BigInt(rounded)}.${"0".repeat(digits)}`;
+  if (!Number.isFinite(value)) return Number.isNaN(value) ? "nan" : value > 0 ? "inf" : "-inf";
+  const sign = value < 0 || Object.is(value, -0) ? "-" : "";
+  const [all, exponent] = exactDigits(value);
+  const shift = exponent + digits;
+  const scaled = shift >= 0 ? BigInt(all) * 10n ** BigInt(shift) : halfEven(all, all.length + shift);
+  const text = scaled.toString().padStart(digits + 1, "0");
+  return digits ? `${sign}${text.slice(0, -digits)}.${text.slice(-digits)}` : sign + text;
 }
 
 function numberRepr(value: number): string {
-  return Number.isInteger(value) ? BigInt(value).toString() : floatRepr(value);
+  return Number.isInteger(value) ? BigInt(value).toString() : floatStr(value);
 }
 
 function escape(char: string, quote: string): string {

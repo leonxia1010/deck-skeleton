@@ -1,7 +1,7 @@
 import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ValueError } from "./python.ts";
+import { ValueError } from "../python.ts";
 
 type Exports = Readonly<{
   memory: WebAssembly.Memory;

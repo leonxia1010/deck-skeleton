@@ -7,7 +7,7 @@ import { identify } from "../image-file.ts";
 import { addImagePart, scaledSize } from "../media.ts";
 import { emu, find, insertBefore, make, sub, xmlCompatible } from "../oxml.ts";
 import { addPicture } from "../presentation.ts";
-import { decodeUtf8, fixed, floatStr, OSError, osError, repr, roundInt, SPACE, str, truthy, ValueError } from "../python.ts";
+import { decodeUtf8, fixed, floatStr, OSError, osError, repr, roundInt, SPACE, str, truthy, ValueError } from "../../python.ts";
 import { svgToPng, webpToPng } from "../raster.ts";
 import { type Block, isObject, type JsonObject } from "../schema.ts";
 import { cornerAdjustment, customGeometry, parseSvgPath, roundedCorners, roundedRectSegments } from "./geometry.ts";

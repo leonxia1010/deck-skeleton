@@ -1,17 +1,17 @@
 import { existsSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { round } from "../pptx/python.ts";
+import { formatG, mod, round, strip, truthy } from "../python.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
 import { parseArgs } from "./args.ts";
 import { assemble, readText } from "./build.ts";
-import { S, strip } from "./chars.ts";
+import { S } from "./chars.ts";
 import { asUri, Chrome, evaluate, load, openPage, workDir } from "./chrome.ts";
 import { readConfig, versionName, type Config, type Num } from "./config.ts";
 import { DeckError } from "./error.ts";
 import { unescape } from "./html.ts";
-import { str, truthy, type Json, type Obj } from "./json.ts";
+import { asText, type Json, type Obj } from "./json.ts";
 
 type Color = { hex: string; a: number };
 type Box = { x: number; y: number; w: number; h: number };
@@ -75,18 +75,6 @@ function unquote(text: string): string {
 
 function isFile(path: string): boolean {
   return existsSync(path) && statSync(path).isFile();
-}
-
-function pyMod(x: number, m: number): number {
-  const r = x % m;
-  return r && r < 0 !== m < 0 ? r + m : r || 0;
-}
-
-function formatG(x: number): string {
-  const exp = Number(x.toExponential(5).split("e")[1]);
-  if (exp < -4 || exp >= 6) return x.toExponential(5).replace(/\.?0+e/, "e").replace(/e([+-])(\d)$/, "e$10$2");
-  const fixed = round(x, 5 - exp).toFixed(5 - exp);
-  return fixed.includes(".") ? fixed.replace(/0+$/, "").replace(/\.$/, "") : fixed;
 }
 
 const pt = (v: number) => round(v * PT, 3);
@@ -242,7 +230,7 @@ class Writer {
       case "text":
         return { tbox: it.paras.map(p => this.para(p)), bbox: this.bbox(it.box, o), margin: [0, 0, 0, 0], v_alignment: "top", word_wrap: it.wrap, autofit: "shape" };
       case "line": {
-        const out: Obj = { line: `0,0->${str(pt(it.x2 - it.x1))},${str(pt(it.y2 - it.y1))}`, bbox: [pt(it.x1 - o[0]), pt(it.y1 - o[1]), 0, 0], line_width: pt(it.w) };
+        const out: Obj = { line: `0,0->${asText(pt(it.x2 - it.x1))},${asText(pt(it.y2 - it.y1))}`, bbox: [pt(it.x1 - o[0]), pt(it.y1 - o[1]), 0, 0], line_width: pt(it.w) };
         out.stroke = "#" + it.color.hex;
         if (it.color.a < 0.9999) out.opacity = it.color.a;
         if (it.dash) out.dash = it.dash;
@@ -309,7 +297,7 @@ class Writer {
     if (sh) {
       out.shadow = {
         blur: pt(sh.blur), dist: pt(Math.hypot(sh.x, sh.y)),
-        angle: round(pyMod(Math.atan2(sh.y, sh.x) * (180 / Math.PI), 360), 1), color: paint(sh.color),
+        angle: round(mod(Math.atan2(sh.y, sh.x) * (180 / Math.PI), 360), 1), color: paint(sh.color),
       };
     }
     const tx = it.text;
@@ -345,7 +333,7 @@ class Writer {
     const cats = spec.categories, series = spec.series;
     const round_ = kind === "pie" || kind === "doughnut";
     const pre = "prefix" in spec ? spec.prefix : "", suf = "suffix" in spec ? spec.suffix : "";
-    const shown = (v: Json | undefined) => (typeof v === "number" ? String(v) : str(v));
+    const shown = (v: Json | undefined) => (typeof v === "number" ? String(v) : asText(v));
     const fmt = (truthy(pre) ? `"${shown(pre)}"` : "") + "General" + (truthy(suf) ? `"${shown(suf)}"` : "");
     const high = (truthy(spec.highlight) ? spec.highlight! : []) as Json[];
     const font = it.font ? `${FONT}${it.font}, ` : "";

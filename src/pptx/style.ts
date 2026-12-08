@@ -1,5 +1,5 @@
 import { type Paint, parseColor } from "./color.ts";
-import { strip, toFloat, truthy } from "./python.ts";
+import { strip, toFloat, truthy } from "../python.ts";
 import { ForgeError, type Json } from "./schema.ts";
 
 export type Style = Readonly<{

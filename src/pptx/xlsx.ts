@@ -1,6 +1,6 @@
 import { strToU8 } from "fflate";
 import { CONTENT_TYPE, NS, Package, REL } from "./package.ts";
-import { formatGeneral, IndexError, PythonTypeError, SPACE, toInt, typeName } from "./python.ts";
+import { formatGeneral, IndexError, PythonTypeError, SPACE, toInt, typeName } from "../python.ts";
 import type { Json } from "./schema.ts";
 
 export type SeriesColumn = Readonly<{ name: string; values: readonly (number | null)[]; numberFormat: Json }>;

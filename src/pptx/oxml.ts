@@ -1,6 +1,6 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { NS } from "./package.ts";
-import { roundInt, UnicodeEncodeError, ValueError } from "./python.ts";
+import { roundInt, UnicodeEncodeError, ValueError } from "../python.ts";
 
 export const EMU_PER_PT = 12700;
 

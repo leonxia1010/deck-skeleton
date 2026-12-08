@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { truthy } from "../python.ts";
 import { WORD_CHARS } from "./chars.ts";
 import { DeckError } from "./error.ts";
-import { isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
+import { asText, isObj, parse, type Json, type Obj } from "./json.ts";
 
 export type Num = number | bigint;
 export type View = { audience: string; notes: string | false };
@@ -89,7 +90,7 @@ function fontsIn(v: Json | undefined): Font[] {
     const f = group(raw, where);
     const file = text(f.file, `${where}.file`), family = text(f.family, `${where}.family`);
     if (!file || !family) bad(`的 ${where} 要写 file（字体文件）和 family（字体名）`);
-    return { file, family, weight: str("weight" in f ? f.weight : "400"), style: str("style" in f ? f.style : "normal") };
+    return { file, family, weight: asText("weight" in f ? f.weight : "400"), style: asText("style" in f ? f.style : "normal") };
   });
 }
 
@@ -151,7 +152,7 @@ export function readConfig(root: string): Config {
 }
 
 export function versionName(id: string, name: Obj): string {
-  return truthy(name.zh) ? str(name.zh) : id;
+  return truthy(name.zh) ? asText(name.zh) : id;
 }
 
 export function outputName(root: string, cfg: Config, vid: string): string {

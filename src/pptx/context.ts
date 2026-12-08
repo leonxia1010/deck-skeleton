@@ -1,5 +1,5 @@
 import { type Paint, parsePaint } from "./color.ts";
-import { toFloat } from "./python.ts";
+import { toFloat } from "../python.ts";
 import type { Placed } from "./qc.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { mergeStyle, parseSt, type Style } from "./style.ts";
