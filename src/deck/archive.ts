@@ -12,12 +12,12 @@ export const KEPT_AFTER_RESTORE = "after-restore";
 export const KEPT_BEFORE_PAGE_OPS = "before-page-ops";
 const ARCHIVE_LINE = "refs/deck-archive/main";
 const COMPARING = "refs/deck-archive/comparing";
-const SOURCES = ["pages", "assets", "master.html", "theme.css", "deck.json"];
+const SOURCES = ["pages", "assets", "master.html", "tokens.css", "theme.css", "deck.json"];
 const COMMITTER = {
   GIT_AUTHOR_NAME: "deck-skeleton", GIT_AUTHOR_EMAIL: "deck-skeleton@localhost",
   GIT_COMMITTER_NAME: "deck-skeleton", GIT_COMMITTER_EMAIL: "deck-skeleton@localhost",
 };
-const SOURCE_LABEL: Record<string, string> = { "master.html": "母版", "theme.css": "配色和字号", "deck.json": "设置" };
+const SOURCE_LABEL: Record<string, string> = { "master.html": "母版", "tokens.css": "整稿的配色字体", "theme.css": "配色和字号", "deck.json": "设置" };
 const SHA = /^[0-9a-f]{40}$/;
 
 export class ArchiveError extends DeckError {}

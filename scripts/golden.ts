@@ -107,7 +107,7 @@ function files(dir: string, skip: (rel: string) => boolean): string[] {
 }
 
 function groupOf(rel: string): string {
-  if (rel.startsWith("pages/") || rel.startsWith("assets/") || rel === "master.html" || rel === "theme.css") return "源文件";
+  if (rel.startsWith("pages/") || rel.startsWith("assets/") || rel === "master.html" || rel === "tokens.css" || rel === "theme.css") return "源文件";
   if (rel.endsWith(".pptx")) return "PPTX";
   if (rel.endsWith(".html")) return "成品网页";
   if (rel === "deck.json" || rel.startsWith("review/")) return "设置和记录";

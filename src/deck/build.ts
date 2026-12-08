@@ -13,6 +13,7 @@ import { asText, dump, type Obj } from "./json.ts";
 import mimeTypes from "./mime.json";
 import { pageName } from "./names.ts";
 import { norm } from "./text.ts";
+import { tokensText } from "./tokens.ts";
 
 export type Page = {
   name: string; file: string; for: string[] | null; hidden: boolean; broken: string;
@@ -296,7 +297,7 @@ function oldPages(root: string, ref: string, langs: string[], raw: Map<string, s
 }
 
 export function themeColors(root: string): Map<string, string> {
-  const text = readText(join(root, "theme.css")).replace(/\/\*[\s\S]*?\*\//g, "");
+  const text = ((tokensText(root) ?? "") + readText(join(root, "theme.css"))).replace(/\/\*[\s\S]*?\*\//g, "");
   const out = new Map<string, string>();
   for (const [, block] of text.matchAll(new RegExp(`:root${S}*\\{([\\s\\S]*?)\\}`, "g"))) {
     for (const [, name, value] of block!.matchAll(new RegExp(`--([${WORD_CHARS}-]+)${S}*:${S}*([^;}]+)`, "gu"))) {
@@ -445,6 +446,7 @@ export async function assemble(root: string, cfg: Config, how: { vid?: string | 
   const devStyle = ["review.css", "edit.css", "grid.css", "master.css", "versions.css", "shell.css"];
   const devScript = ["shell.js", "edit.js", "review.js", "grid.js", "master.js", "versions.js"];
   const file = (name: string) => skeletonFile(root, name, final);
+  const tokens = tokensText(root);
   let out = file("shell.html");
   const parts: [string, string][] = [
     ["{{LANG}}", langs[0]!],
@@ -453,7 +455,7 @@ export async function assemble(root: string, cfg: Config, how: { vid?: string | 
     ["{{STYLE}}", file("deck.css")],
     ["{{REVIEW_STYLE}}", final ? "" : devStyle.map(file).join("\n") + audienceCss(versions)],
     ["{{NOTES_STYLE}}", withNotes ? file("notes.css") : ""],
-    ["{{THEME}}", readText(join(root, "theme.css")).replace(/\n+$/, "") + gridCss(cfg) + masterCss(cfg)],
+    ["{{THEME}}", (tokens === null ? "" : `${file("deck-tokens.css").replace(/\n+$/, "")}\n${tokens.replace(/\n+$/, "")}\n`) + readText(join(root, "theme.css")).replace(/\n+$/, "") + gridCss(cfg) + masterCss(cfg)],
     ["{{CONFIG}}", configJson],
     ["{{SCRIPT}}", file("deck.js")],
     ["{{REVIEW_SCRIPT}}", final ? "" : devScript.map(file).join("\n")],
