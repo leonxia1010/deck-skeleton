@@ -2,16 +2,29 @@
 
 一句话：这里是骨架技能的开发仓库。`skill/` 里是装出去给 Claude Code 用的技能本体，其余是开发用的东西。
 
-状态：2026-11-10 出了 v0.1.0（建稿、放映、页面写法约定）、v0.2.1（图表按数字画，含负数和堆叠）、v0.3.0（审稿）、v0.3.1（出血线能拖）、v0.3.2（母版）、v0.3.3（工具条改成文字），各版本做了什么见 `CHANGELOG.md`，后面两版的范围见 `docs/功能对照表.md`。
+状态：现在是 v0.17.0（2026-12-08）。程序已从 Python 换成 TypeScript，用 Bun 跑，整套工具不再要 Python。各版本做了什么见 `CHANGELOG.md`。
 
 技能名 `deck-skeleton` 是暂名，Leon 可以改。改名要同时改 `scripts/release.sh` 里的两个默认路径。
 
 ## 目录
 
-- `skill/`：技能本体（`SKILL.md`、脚本、骨架代码）。发布时只装这一个目录。
+- `skill/`：技能本体（`SKILL.md`、骨架代码、打包好的 `skeleton/cli.js`）。发布时只装这一个目录。
+- `src/`：程序源码（TypeScript）。`bun scripts/bundle.ts skill/skeleton` 把它打包成 `skill/skeleton/cli.js`。
+- `native/raster/`：把 SVG 画成图片的 Rust 代码，编出 `src/pptx/raster.wasm`。
+- `tests/`：黑盒测试，怎么跑、怎么写见 `tests/README.md`。
 - `scripts/release.sh`：把某个版本装到安装目录。
 - `docs/`：功能对照表、设计记录。
 - `CHANGELOG.md`：每个版本改了什么。
+
+## 开发要装什么
+
+- **Bun**：版本写在 `package.json` 的 `packageManager`，现在是 1.4.5。不同版本的 Bun 打出的 `cli.js` 可能不一样，所以开发和打包都用这个版本。换 Bun 时重新打包，并一起改这一行。装好后在仓库里跑 `bun install`。
+- **git**：新建稿子要用。
+- **Chrome**：查版面、转 PPT 要用。测试里要 Chrome 的几组，没有 Chrome 就跳过，并打一行说跳过了哪几组。
+- **officecli**（可以不装）：装了，转 PPT 后顺手校验 PPTX，测试里校验那几项也会跑；没装就跳过。
+- **Rust 和 wasm32 目标**：只有改 `native/raster/` 才要。装好 Rust 后跑 `rustup target add wasm32-unknown-unknown`，再跑 `bun scripts/build-raster.ts`。它编出 `src/pptx/raster.wasm`，再打包一次才进 `skill/skeleton/`。
+
+跑测试：`bun test`。查类型：`bun run typecheck`。
 
 ## 版本管理
 
@@ -37,6 +50,14 @@ scripts/release.sh v0.2.0
 scripts/release.sh v0.1.0
 ```
 
-脚本的保护：标签不存在、标签里没有 `skill/SKILL.md`、安装目录有内容但不是它装的、标签里的 `skill/skeleton/cli.js` 不是这个标签的 `src/` 打出来的，这四种情况都直接拒绝。所以打标签前先跑 `bun scripts/bundle.ts skill/skeleton` 并提交。软链只在不存在时新建，已有的不动。
+脚本的保护，下面几种情况直接拒绝：
 
-2026-11-10 在临时目录里用假仓库测过：试跑、安装、升级、回退、三种拒绝、同一秒提交且文件大小相同的情况。没有在真的安装目录上跑过，因为还没有可发布的版本。
+- 标签不存在。
+- 标签里没有 `skill/SKILL.md`。
+- 安装目录有内容，但不是它装的。
+- 标签里的 `skill/skeleton/cli.js` 不是这个标签的 `src/` 打出来的。所以打标签前先跑 `bun scripts/bundle.ts skill/skeleton` 并提交。
+- 标签的 `skill/skeleton/` 里有旧文件：打包不再产出、`src/` 里也没有哪里按名字读的。
+
+标签里记着打包用的 Bun 版本（`package.json` 的 `packageManager`）。本机 Bun 和它不同时，逐字节核对做不了。脚本只提示包是哪个版本打的、要核对该装哪个版本，然后接着装，不拦。没记版本的旧标签照旧核对。
+
+软链只在不存在时新建，已有的不动。安装目录现在装的 v0.17.0 就是这个脚本装的。
