@@ -202,7 +202,7 @@ describe.skipIf(!!SKIP.Measure)("Measure", () => {
   });
 
   test("边框照写的宽度", () => {
-    const box = shapes.blocks.find((b: any) => b.rect === "" && b.fill === "#FFFFFF");
+    const box = shapes.blocks.find((b: any) => b.rect === "" && b.fill === "#bg1");
     expect(box.line_width).toBe(0.75);
     expect(box.bbox.slice(2)).toEqual([149.25, 49.25]);
   });
@@ -224,7 +224,7 @@ describe.skipIf(!!SKIP.Measure)("Measure", () => {
     const dark = blocks.find(b => JSON.stringify(texts(b)) === JSON.stringify(["后期", "解决方案"]));
     expect([dark.fill, dark.margin.slice(0, 2)]).toEqual(["#132555", [10, 10]]);
     const plate = blocks.find(b => JSON.stringify(texts(b)) === JSON.stringify(["前期", "清洁机器人"]));
-    expect([plate.fill, plate.line_width, plate.bbox.slice(2)]).toEqual(["#FFFFFF", 0.75, [200, 75]]);
+    expect([plate.fill, plate.line_width, plate.bbox.slice(2)]).toEqual(["#bg1", 0.75, [200, 75]]);
     expect(blocks.filter(b => "tbox" in b && texts(b).some(t => ["诊断", "后期", "前期"].includes(t)))).toEqual([]);
   });
 

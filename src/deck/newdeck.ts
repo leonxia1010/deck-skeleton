@@ -21,7 +21,7 @@ options:
 
 const UPGRADE_HELP = `usage: upgrade [-h] deck
 
-把稿子的 skeleton/ 换成当前版本，不碰 pages/、theme.css、assets/、deck.json
+把稿子的 skeleton/ 换成当前版本，不碰 pages/、tokens.css、theme.css、assets/、deck.json
 
 positional arguments:
   deck        稿子目录

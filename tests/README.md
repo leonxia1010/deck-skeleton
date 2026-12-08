@@ -51,10 +51,10 @@ test("页面上改一个字", async () => {
 - 文件：`deck.read(rel)`、`deck.bytes(rel)`、`deck.write(rel, 内容)`、`deck.has(rel)`、`deck.remove(rel)`、`deck.rename(from, to)`、`deck.json(rel)`。
 - 页面按名字找：`deck.pageFile("text")` 给 `pages/02-text.html`，`deck.page("text")` 读它，`deck.swap("text", 旧, 新, 次数)` 换掉前几处，少于这个次数就报错。
 - 设置：`deck.config()` 读 `deck.json`，`deck.setConfig({ pageNumber: true })` 合进去再写回。
-- 源文件快照：`deck.sources()`，`pages/`、`assets/`、`master.html`、`theme.css`、`deck.json` 逐字节，拿来比恢复前后。
-- 命令：`deck.run("build", "--final")` 回 `{ code, out, err }`，不管退出码；`deck.runOk("build")` 退出码不是 0 就报错，回标准输出。命令名：`build`、`check`、`pptx`。
+- 源文件快照：`deck.sources()`，`pages/`、`assets/`、`master.html`、`tokens.css`、`theme.css`、`deck.json` 逐字节，拿来比恢复前后。
+- 命令：`deck.run("build", "--final")` 回 `{ code, out, err }`，不管退出码；`deck.runOk("build")` 退出码不是 0 就报错，回标准输出。命令名：`build`、`check`、`pptx`、`tokens`。
 - `deck.git(...)` 在稿子目录里跑 git，回标准输出。
-- 本地服务：`const s = await deck.serve({ lan })`，端口自己找空的，能应答了才返回。
+- 本地服务：`const s = await deck.serve({ lan, env })`，端口自己找空的，能应答了才返回。`env` 合进服务的环境变量，比如把 `PATH` 指到一个假的 `open`。
   - `s.get(path)`、`s.post(path, body)`、`s.put(path, body)` 回 `{ status, body }`，回的是 JSON 就已经解析好。要换请求格式或主机，加第三个参数 `{ kind, host }`。
   - `s.save(edits, by)` 发 `/api/save`，不是 200 就报错。
   - `s.find(page, lang, { text, tag, nth })` 照浏览器的算法算出改字要带的 `at`，再给出那个元素里面的源码 `inner`。`s.at(...)` 只要 `at`。都从 `/api/page` 拿当前的页面。

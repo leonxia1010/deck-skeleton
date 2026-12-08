@@ -3,6 +3,7 @@ import { toFloat } from "../python.ts";
 import type { Placed } from "./qc.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { mergeStyle, parseSt, type Style } from "./style.ts";
+import type { SchemeRgb } from "./theme.ts";
 import type { TextDefaults } from "./text.ts";
 
 export const INHERITED_PROPS = [
@@ -39,6 +40,7 @@ export type RenderEnv = Readonly<{
   slideHeight: number;
   warnings: string[];
   placed: Placed[];
+  scheme: SchemeRgb;
 }>;
 
 export type Context = Readonly<{

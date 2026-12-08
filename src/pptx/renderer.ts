@@ -14,9 +14,10 @@ import { DEFAULT_FILES, DEFAULT_TEMPLATE, Presentation, setCoreProperty, type Sl
 import { formatG, OSError, osError, PythonTypeError, repr, str, truthy } from "../python.ts";
 import { checkBounds } from "./qc.ts";
 import { WASM } from "./raster.ts";
-import { type Document, dumpDocument, dumpPanel, ForgeError, type Json, type JsonObject, type Panel } from "./schema.ts";
+import { type Document, dumpDocument, dumpPanel, ForgeError, type Json, type JsonObject, type Panel, type Theme } from "./schema.ts";
 import { blankLayout, findLayout, openTemplate } from "./template.ts";
 import { markLanguage } from "./text.ts";
+import { readTheme, type SchemeRgb, ThemeError, writeTheme } from "./theme.ts";
 
 export const MERGED_NAME = "merged.forge";
 export const THEME_LATIN_FONT = "Arial";
@@ -97,7 +98,7 @@ export function renderDocument(given: Document, output: string, baseDir: string,
     prepareTemplate(presentation);
   }
   const blank = blankLayout(presentation);
-  const env: RenderEnv = { baseDir, assetDirs, slideWidth: document.width, slideHeight: document.height, warnings, placed: [] };
+  const env: RenderEnv = { baseDir, assetDirs, slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: scheme(presentation, document.theme) };
   const root = child(rootContext(env), dumpDocument(document));
 
   let pageNumber = document.page_start;
@@ -132,6 +133,17 @@ export function renderDocument(given: Document, output: string, baseDir: string,
   setCoreProperty(properties, "cp:lastModifiedBy", "");
   write(output, presentation.save());
   return { output, slideCount: document.panels.length, warnings };
+}
+
+function scheme(presentation: Presentation, theme: Theme | null): SchemeRgb {
+  try {
+    if (theme) writeTheme(presentation.pkg, presentation.part, theme);
+    return readTheme(presentation.pkg, presentation.part).colors;
+  } catch (error) {
+    if (!(error instanceof ThemeError)) throw error;
+    if (theme) throw new ForgeError(`cannot write the theme: ${error.message}`);
+    return {};
+  }
 }
 
 function write(output: string, bytes: Uint8Array): void {

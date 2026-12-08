@@ -873,6 +873,21 @@ describe("Served", () => {
     expect(now.tokens).toBeNull();
   });
 
+  test("外面改了 tokens.css，接着在页面上存，页面要整个刷新拿新配色", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve();
+    await s.get("/api/mtime");
+    deck.write("tokens.css", deck.read("tokens.css") + "\n:root{--accent:#00aa55}\n");
+    const first = (await s.get("/api/mtime")).body;
+    expect((await s.post("/api/save", await payload(s, "页面上改的"))).status).toBe(200);
+    const now = await until("后台重拼", async () => {
+      const got = (await s.get("/api/mtime")).body;
+      return got.mtime !== first.mtime && got;
+    });
+    expect(now.tokens).toBeNull();
+    expect(deck.read("index.html")).toContain("--accent:#00aa55");
+  });
+
   test.skipIf(!lanAddress)("别的设备能看不能改", async () => {
     await using deck = newDeck();
     const s = await deck.serve({ lan: true });

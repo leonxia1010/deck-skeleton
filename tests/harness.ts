@@ -12,7 +12,7 @@ export const ZH = "zh-Hans";
 export const EN = "en";
 export type { At };
 
-export type Command = "build" | "check" | "pptx";
+export type Command = "build" | "check" | "pptx" | "pdf" | "tokens";
 type Verb = Command | "serve" | "new" | "upgrade";
 export type Done = { code: number; out: string; err: string };
 export type Reply = { status: number; body: any };
@@ -22,7 +22,7 @@ export type DeckOptions = { title?: string; langs?: string; name?: string };
 
 export const CLI = join(REPO, "src", "cli.ts");
 const COMMAND_TIMEOUT = 110_000;
-const SOURCES = ["pages", "assets", "master.html", "theme.css", "deck.json"];
+const SOURCES = ["pages", "assets", "master.html", "tokens.css", "theme.css", "deck.json"];
 const BUSY_PORTS = new Set([8765, 8805, 8820, 8821]);
 
 export const commandFor = (cli: string, verb: Verb, args: string[]) => [process.execPath, cli, verb, ...args];
@@ -187,8 +187,8 @@ export class Deck {
     return out;
   }
 
-  async serve(options: { lan?: boolean } = {}): Promise<Server> {
-    const server = await Server.start(this, options.lan ?? false);
+  async serve(options: { lan?: boolean; env?: Record<string, string> } = {}): Promise<Server> {
+    const server = await Server.start(this, options.lan ?? false, options.env ?? {});
     this.servers.push(server);
     return server;
   }
@@ -216,11 +216,11 @@ async function freePort(): Promise<number> {
 export class Server {
   private constructor(readonly port: number, private readonly proc: Bun.Subprocess, private readonly logFile: string) {}
 
-  static async start(deck: Deck, lan: boolean): Promise<Server> {
+  static async start(deck: Deck, lan: boolean, env: Record<string, string>): Promise<Server> {
     const port = await freePort();
     const logFile = join(deck.tmp, `serve-${port}.log`);
     const fd = openSync(logFile, "a");
-    const proc = Bun.spawn(commandFor(deck.cli, "serve", ["--port", String(port), ...(lan ? ["--lan"] : [])]), { cwd: deck.dir, env: deck.env, stdout: fd, stderr: fd });
+    const proc = Bun.spawn(commandFor(deck.cli, "serve", ["--port", String(port), ...(lan ? ["--lan"] : [])]), { cwd: deck.dir, env: { ...deck.env, ...env }, stdout: fd, stderr: fd });
     closeSync(fd);
     live.add(proc);
     const server = new Server(port, proc, logFile);

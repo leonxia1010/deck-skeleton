@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { addChart, type ChartKind } from "../chart.ts";
-import { fillElement, isGradient, type Paint, parsePaint } from "../color.ts";
+import { type Color, fillElement, isGradient, isScheme, type Paint, parsePaint } from "../color.ts";
 import { type Context, resolveBbox, warn } from "../context.ts";
 import { addNext, elements, emu, FILL_TAGS, find, findAll, getOrAdd, insert, insertBefore, is, iter, make, removeChildren, sub, type Tag, xmlValue } from "../oxml.ts";
 import { inRange } from "../presentation.ts";
@@ -252,9 +252,10 @@ function changeTo(parent: Element, tag: Tag, choices: readonly Tag[], successors
   return insertBefore(parent, make(parent.ownerDocument!, tag), successors);
 }
 
-function setSolidColor(parent: Element, choices: readonly Tag[], successors: readonly Tag[], rgb: string): void {
+function setSolidColor(parent: Element, choices: readonly Tag[], successors: readonly Tag[], color: Color): void {
   const solid = changeTo(parent, "a:solidFill", choices, successors);
-  changeTo(solid, "a:srgbClr", COLOR_TAGS, []).setAttribute("val", rgb);
+  if (isScheme(color)) changeTo(solid, "a:schemeClr", COLOR_TAGS, []).setAttribute("val", color.scheme);
+  else changeTo(solid, "a:srgbClr", COLOR_TAGS, []).setAttribute("val", color.rgb);
 }
 
 function styleAxes(chart: Element, axes: Json | undefined): void {
@@ -276,7 +277,7 @@ function styleAxes(chart: Element, axes: Json | undefined): void {
       changeTo(axisLine(axis), "a:noFill", LINE_FILLS, after(LINE_SEQUENCE, "a:pattFill"));
     } else {
       const color = paintOf(stroke);
-      if (color !== null && !isGradient(color)) setSolidColor(axisLine(axis), LINE_FILLS, after(LINE_SEQUENCE, "a:pattFill"), color.rgb);
+      if (color !== null && !isGradient(color)) setSolidColor(axisLine(axis), LINE_FILLS, after(LINE_SEQUENCE, "a:pattFill"), color);
     }
     const labels = spec.labels;
     if (isObject(labels) && truthy(labels.st)) {
@@ -320,7 +321,7 @@ function applyFont(properties: Element, style: Style): void {
   }
   if (style.bold !== undefined) properties.setAttribute("b", style.bold ? "1" : "0");
   if (style.italic !== undefined) properties.setAttribute("i", style.italic ? "1" : "0");
-  if (style.color && !isGradient(style.color)) setSolidColor(properties, FILL_TAGS, after(RUN_SEQUENCE, "a:grpFill"), style.color.rgb);
+  if (style.color && !isGradient(style.color)) setSolidColor(properties, FILL_TAGS, after(RUN_SEQUENCE, "a:grpFill"), style.color);
   if (style.font) getOrAddIn(properties, "a:latin", RUN_SEQUENCE).setAttribute("typeface", xmlValue(style.font));
   if (style.eaFont) setTypeface(properties, "a:ea", style.eaFont, ["a:latin"]);
   if (style.csFont) setTypeface(properties, "a:cs", style.csFont, ["a:ea", "a:latin"]);
