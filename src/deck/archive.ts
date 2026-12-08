@@ -223,7 +223,8 @@ function topHtml(dir: string): string[] {
 
 export async function rendered(root: string, sha: string): Promise<string> {
   const cache = join(tmpdir(), "deck-skeleton-archive");
-  const out = join(cache, `${onTheLine(root, sha)}.html`);
+  const skeleton = strip(readFileSync(join(root, "skeleton", "VERSION"), "utf8"));
+  const out = join(cache, `${onTheLine(root, sha)}-${skeleton}.html`);
   if (existsSync(out) && statSync(out).isFile()) return out;
   const tmp = mkdtempSync(join(tmpdir(), "tmp"));
   try {
