@@ -78,6 +78,20 @@ describe.skipIf(!!SKIP.Check)("Check", () => {
     expect(said(deck).trim()).toBe(CLEAN);
   });
 
+  test("页码写成第 N 页、p.N、N/总数也认得，号和总数对不上都报", async () => {
+    await using deck = opened();
+    madePage(deck, "made", [
+      '<p class="zh" style="position:absolute;left:75px;top:1010px;margin:0">第 9 页</p>',
+      '<p class="en" style="position:absolute;left:600px;top:1010px;margin:0">p. 6</p>',
+      '<p class="of" style="position:absolute;right:75px;top:1010px;margin:0">06 / 9</p>',
+    ].join("\n"));
+    const out = said(deck);
+    expect(out).toContain("注意，made（zh-Hans）：<p.zh>「第 9 页」 页码印的是 9，这是第 6 页");
+    expect(out).toContain("注意，made（zh-Hans）：<p.of>「06 / 9」 印的总页数是 9，这一版有 6 页");
+    expect(out).not.toContain("<p.en>");
+    expect(out).toContain("版面查完：4 处要看");
+  });
+
   test("开了页码，隐藏页和只给自己人的页不占号，印的页码都对", async () => {
     await using deck = opened();
     deck.setConfig({ pageNumber: true });

@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   var HOLDS = 'img,svg,canvas,video,table,[data-chart]', MIN_PX = 16;
+  var PGNO = /^(?:p\.?\s*|第\s*)?0*(\d{1,3})(?:\s*页)?(?:\s*[\/／]\s*0*(\d{1,3}))?$/i;
   function named(el) {
     var s = el.tagName.toLowerCase() + (el.classList.length ? '.' + [].join.call(el.classList, '.') : ''), t = (el.textContent || '').replace(/\s+/g, ' ').trim();
     return '<' + s + '>' + (t ? '「' + (t.length > 16 ? t.slice(0, 16) + '…' : t) + '」' : '');
@@ -82,7 +83,7 @@
     mine.forEach(function (c) { spills(c, out); inside(c, out, pairs); });
     overlaps(mine, out, pairs);
   }
-  function look(slide, number) {
+  function look(slide, number, total) {
     var out = [], body = slide.querySelector(':scope > .body'), page = slide.getBoundingClientRect(), boxes = [], ws = words(slide), pairs = collisions(ws);
     kids(slide).forEach(function (c) { if (c !== body && fixed(c)) boxes.push(c); });
     if (body) {
@@ -110,13 +111,14 @@
       var beyond = w.rects.some(function (r) { return r.left < page.left - 2 || r.top < page.top - 2 || r.right > page.right + 2 || r.bottom > page.bottom + 2; });
       if (beyond && outside.indexOf(w.owner) < 0) outside.push(w.owner);
       if (px(w.el) < MIN_PX - 0.01 && small.indexOf(w.el) < 0) small.push(w.el);
-      if (numbers.indexOf(w.owner) < 0 && w.owner.getBoundingClientRect().top - page.top >= foot - 2 && /^\d{1,3}(\/\d{1,3})?$/.test(w.owner.textContent.replace(/\s+/g, ''))) numbers.push(w.owner);
+      if (numbers.indexOf(w.owner) < 0 && w.owner.getBoundingClientRect().top - page.top >= foot - 2 && PGNO.test(w.owner.textContent.replace(/\s+/g, ''))) numbers.push(w.owner);
     });
     outside.forEach(function (el) { out.push({ kind: 'canvas', text: named(el) + ' 的字有一部分在画布外面' }); });
     small.forEach(function (el) { var p = Math.round(px(el) * 10) / 10; out.push({ kind: 'small', text: named(el) + ' 字号 ' + p + 'px（' + p / 2 + ' 磅），小于 ' + MIN_PX + 'px（' + MIN_PX / 2 + ' 磅）' }); });
     numbers.forEach(function (el) {
-      var printed = parseInt(el.textContent.replace(/\s+/g, ''), 10);
-      if (printed !== number) out.push({ kind: 'number', text: named(el) + ' 页码印的是 ' + printed + '，这是第 ' + number + ' 页' });
+      var m = PGNO.exec(el.textContent.replace(/\s+/g, ''));
+      if (+m[1] !== number) out.push({ kind: 'number', text: named(el) + ' 页码印的是 ' + m[1] + '，这是第 ' + number + ' 页' });
+      if (m[2] && +m[2] !== total) out.push({ kind: 'number', text: named(el) + ' 印的总页数是 ' + m[2] + '，这一版有 ' + total + ' 页' });
     });
     return out;
   }
@@ -134,7 +136,7 @@
     slides.forEach(function (s) { s.classList.remove('on'); });
     return slides.map(function (s, k) {
       s.classList.add('on');
-      var found = look(s, k + 1);
+      var found = look(s, k + 1, slides.length);
       s.classList.remove('on');
       return { page: s.getAttribute('data-page') || String(k + 1), n: k + 1, found: found };
     });
