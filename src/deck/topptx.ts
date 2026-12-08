@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { round } from "../pptx/python.ts";
 import { renderFiles } from "../pptx/renderer.ts";
@@ -7,7 +6,7 @@ import { ForgeError } from "../pptx/schema.ts";
 import { parseArgs } from "./args.ts";
 import { assemble, readText } from "./build.ts";
 import { S, strip } from "./chars.ts";
-import { Chrome } from "./chrome.ts";
+import { Chrome, workDir } from "./chrome.ts";
 import { readConfig, type Config, type Num } from "./config.ts";
 import { DeckError } from "./error.ts";
 import { unescape } from "./html.ts";
@@ -503,7 +502,8 @@ export async function main(root: string, argv: string[]): Promise<void> {
   if (lang && !all.includes(lang)) throw new DeckError(`deck.json 的 langs 里没有 ${lang}`);
   if (outArg !== undefined && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
   const template = !!cfg.pptx.template;
-  const work = mkdtempSync(join(tmpdir(), "deck-pptx-"));
+  const scratch = workDir("deck-pptx-");
+  const work = scratch.path;
   try {
     const measured = await measure(root, cfg, langs, work, template, view.audience, view.notes || "internal");
     let base = cfg.output || basename(root);
@@ -528,7 +528,7 @@ export async function main(root: string, argv: string[]): Promise<void> {
     }
     if (keep) console.log(`中间文件在 ${work}`);
   } finally {
-    if (!keep) rmSync(work, { recursive: true, force: true });
+    scratch.close(keep);
   }
 }
 

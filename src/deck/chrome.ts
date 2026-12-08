@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { DeckError } from "./error.ts";
 
@@ -14,6 +15,26 @@ const CHROMES = [
 ];
 
 const expandUser = (path: string) => path.replace(/^~(?=\/|$)/, homedir());
+const running = new Set<ChildProcess>();
+
+export function workDir(prefix: string): { path: string; close(keep: boolean): void } {
+  const path = mkdtempSync(join(tmpdir(), prefix));
+  const interrupted = () => {
+    for (const proc of running) proc.kill("SIGKILL");
+    rmSync(path, { recursive: true, force: true, maxRetries: 5 });
+    process.exit(130);
+  };
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", interrupted);
+  return {
+    path,
+    close(keep) {
+      process.off("SIGINT", interrupted);
+      process.off("SIGTERM", interrupted);
+      if (!keep) rmSync(path, { recursive: true, force: true });
+    },
+  };
+}
 
 export function findChrome(): string {
   const named = ["google-chrome", "chromium", "chromium-browser", "microsoft-edge"].map(n => Bun.which(n));
@@ -58,6 +79,8 @@ export class Chrome {
       "--disable-extensions", "--hide-scrollbars", "--mute-audio", "--force-color-profile=srgb", "--disable-background-networking",
       ...more, "about:blank",
     ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+    running.add(proc);
+    proc.once("exit", () => running.delete(proc));
     return new Chrome(proc, proc.stdio[3] as Writable, proc.stdio[4] as Readable);
   }
 

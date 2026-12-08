@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "./args.ts";
 import { assemble, readText } from "./build.ts";
-import { Chrome } from "./chrome.ts";
+import { Chrome, workDir } from "./chrome.ts";
 import { readConfig, type Config } from "./config.ts";
 import { DeckError } from "./error.ts";
 import { asUri, evaluate, load, openPage } from "./topptx.ts";
@@ -54,12 +53,12 @@ export async function main(root: string, argv: string[]): Promise<void> {
   const langs = cfg.langs;
   if (lang && !langs.includes(lang)) throw new DeckError(`deck.json 的 langs 里没有 ${lang}`);
   const audiences = [...new Set([...cfg.versions.values()].map(v => v.audience))];
-  const work = mkdtempSync(join(tmpdir(), "deck-check-"));
+  const work = workDir("deck-check-");
   let found: string[];
   try {
-    found = await looked(root, cfg, lang ? [lang] : langs, audiences, work);
+    found = await looked(root, cfg, lang ? [lang] : langs, audiences, work.path);
   } finally {
-    rmSync(work, { recursive: true, force: true });
+    work.close(false);
   }
   for (const line of found) console.log("注意，" + line);
   console.log(found.length ? `版面查完：${found.length} 处要看` : "版面查完：没有叠住、超出、没写位置的");
