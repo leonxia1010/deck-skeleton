@@ -60,6 +60,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   const title = a.get("--title") as string | undefined;
   const langs = ((a.get("--langs") as string | undefined) ?? "zh-Hans").split(",").map(strip).filter(Boolean);
   if (existsSync(deck) && readdirSync(deck).length) throw new DeckError(`目录已有内容，不覆盖：${deck}`);
+  if (!Bun.which("git")) throw new DeckError("新建稿子要用 git，这台电脑上没找到。先装 git（macOS 上跑 xcode-select --install），再新建");
   cpSync(join(skill, "template"), deck, { recursive: true, filter: src => !SKIP.has(basename(src)) });
   copySkeleton(skill, deck);
   const cfgPath = join(deck, "deck.json");
