@@ -1,19 +1,26 @@
 :root{
+  --accent:#2457d6;
+  --accent-2:#12a594;
+  --accent-3:#f59f00;
+  --accent-4:#e5484d;
+  --accent-5:#8e4ec6;
+  --accent-6:#6b7280;
   --text:#1a1a1a;
   --bg:#ffffff;
-  --text-2:#666666;
+  --text-2:#555555;
   --bg-2:#f6f7f9;
-  --accent:#2457d6;
-  --chart-1:var(--accent);
-  --chart-2:#12a594;
-  --chart-3:#f59f00;
-  --chart-4:#e5484d;
-  --chart-5:#8e4ec6;
-  --chart-6:#6b7280;
   --link:var(--accent);
-  --link-visited:#6b7280;
-  --line-color:#d9d9d9;
+  --link-visited:var(--accent-5);
+  --text-3:#767676;
+  --border:#d9d9d9;
   --on-accent:#ffffff;
+
+  --chart-1:var(--accent);
+  --chart-2:var(--accent-2);
+  --chart-3:var(--accent-3);
+  --chart-4:var(--accent-4);
+  --chart-5:var(--accent-5);
+  --chart-6:var(--accent-6);
 
   --font-heading:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
   --font-body:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
@@ -22,14 +29,15 @@
   --title-size:56px;
   --heading-size:34px;
   --body-size:32px;
+  --table-size:28px;
   --small-size:26px;
-  --label-size:22px;
-  --note-size:18px;
+  --caption-size:24px;
+  --tag-size:22px;
+  --source-size:16px;
 
-  --radius-small:6px;
   --radius:16px;
   --radius-pill:999px;
 
-  --line:1px;
-  --line-strong:2px;
+  --border-width:1px;
+  --rule-width:2px;
 }

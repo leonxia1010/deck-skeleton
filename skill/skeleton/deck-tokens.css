@@ -1,4 +1,4 @@
 :root{--chart-axis:var(--text,#1a1a1a);--chart-sep:var(--bg,#fff);--chart-on:var(--on-accent,#fff);--chart-label-size:var(--small-size,26px)}
 .slide{background:var(--bg,#fff);color:var(--text,#1a1a1a);font-family:var(--font-body,sans-serif)}
 .slide .ttl,.slide h1,.slide h2,.slide h3{font-family:var(--font-heading,inherit)}
-.slide .foot,.slide .pgno{font-size:var(--note-size,18px);color:var(--text-2,#767676)}
+.slide .foot,.slide .pgno{color:var(--text-3,#767676)}

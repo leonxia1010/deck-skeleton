@@ -10,8 +10,8 @@ const BRAND = ["101820", "FFFDF8", "5B6770", "EEF1F4", "C8102E", "00857C", "F2A9
 export const BRAND_SLOTS = Object.fromEntries(SLOTS.map((slot, k) => [slot, BRAND[k]!]));
 const BRAND_FONTS = { major: ["Georgia", "Songti SC"], minor: ["Verdana", ""] } as const;
 export const NEW_DECK_SLOTS = {
-  dk1: "1A1A1A", lt1: "FFFFFF", dk2: "666666", lt2: "F6F7F9", accent1: "2457D6", accent2: "12A594",
-  accent3: "F59F00", accent4: "E5484D", accent5: "8E4EC6", accent6: "6B7280", hlink: "2457D6", folHlink: "6B7280",
+  dk1: "1A1A1A", lt1: "FFFFFF", dk2: "555555", lt2: "F6F7F9", accent1: "2457D6", accent2: "12A594",
+  accent3: "F59F00", accent4: "E5484D", accent5: "8E4EC6", accent6: "6B7280", hlink: "2457D6", folHlink: "8E4EC6",
 };
 
 type Template = { swapped?: boolean; asPotx?: boolean };

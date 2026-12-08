@@ -6,12 +6,19 @@ import { DeckError } from "./error.ts";
 
 export const TOKENS_FILE = "tokens.css";
 export const COLOR_TOKENS: readonly (readonly [string, SchemeColor])[] = [
-  ["--text", "tx1"], ["--bg", "bg1"], ["--text-2", "tx2"], ["--bg-2", "bg2"],
-  ["--accent", "accent1"], ["--chart-2", "accent2"], ["--chart-3", "accent3"], ["--chart-4", "accent4"], ["--chart-5", "accent5"], ["--chart-6", "accent6"],
-  ["--link", "hlink"], ["--link-visited", "folHlink"],
+  ["--accent", "accent1"], ["--accent-2", "accent2"], ["--accent-3", "accent3"], ["--accent-4", "accent4"], ["--accent-5", "accent5"], ["--accent-6", "accent6"],
+  ["--text", "tx1"], ["--bg", "bg1"], ["--text-2", "tx2"], ["--bg-2", "bg2"], ["--link", "hlink"], ["--link-visited", "folHlink"],
 ];
 export const FONT_TOKENS: readonly (readonly [string, ThemeFont])[] = [["--font-heading", "major"], ["--font-body", "minor"]];
-const NEW_FILE = ":root{\n  --chart-1:var(--accent);\n}\n";
+const NEW_FILE = `:root{
+  --chart-1:var(--accent);
+  --chart-2:var(--accent-2);
+  --chart-3:var(--accent-3);
+  --chart-4:var(--accent-4);
+  --chart-5:var(--accent-5);
+  --chart-6:var(--accent-6);
+}
+`;
 
 export type Measured = { colors: Record<string, { hex: string; a: number } | null>; fonts: Record<string, string | null> };
 export type Asked = { colors: string[]; fonts: string[] };

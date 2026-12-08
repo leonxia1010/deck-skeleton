@@ -67,19 +67,18 @@
 
 | 类别 | 变量 | 用在哪 | PPT 主题里是 |
 |---|---|---|---|
-| 颜色 | `--text` | 正文和标题的字色 | 文字 1（`tx1`） |
+| 颜色 | `--accent`，`--accent-2` 到 `--accent-6` | 强调色 | 强调 1 到 6（`accent1`–`accent6`） |
+| | `--text` | 正文和标题的字色 | 文字 1（`tx1`） |
 | | `--bg` | 页面底色 | 背景 1（`bg1`） |
-| | `--text-2` | 次要的字：页脚、页码、口径、来源、卡片里的说明 | 文字 2（`tx2`） |
+| | `--text-2` | 次要的字：口径、卡片里的说明 | 文字 2（`tx2`） |
 | | `--bg-2` | 卡片这类浅色块的底 | 背景 2（`bg2`） |
-| | `--accent` | 强调色，也是图表第一个系列的颜色 | 强调 1（`accent1`） |
-| | `--chart-2` 到 `--chart-6` | 图表第二到第六个系列，也当第二到第六个强调色用 | 强调 2 到 6（`accent2`–`accent6`） |
 | | `--link`、`--link-visited` | 链接、点过的链接 | 超链接、已访问的超链接（`hlink`、`folHlink`） |
-| | `--chart-1` | 图表第一个系列，写成 `var(--accent)`，跟强调色走 | 不单独占一格 |
-| | `--line-color`、`--on-accent` | 细线和边框、压在强调色上的字 | 不在主题里 |
+| | `--chart-1` 到 `--chart-6` | 图表的六个系列，写成 `var(--accent)` 到 `var(--accent-6)`，跟强调色走 | 不单独占一格 |
+| | `--text-3`、`--border`、`--on-accent` | 最淡的字（页脚、页码、来源）、边框线、压在强调色上的字 | 不在主题里 |
 | 字体 | `--font-heading`、`--font-body` | 标题、正文。写成字体栈，第一个是要用的字体 | 标题字体、正文字体（取第一个） |
-| 字号 | `--display-size`、`--title-size`、`--heading-size`、`--body-size`、`--small-size`、`--label-size`、`--note-size` | 封面大字、页标题、小标题、正文、表格和说明、标签、页脚和来源 | 字号照网页上量到的写 |
-| 圆角 | `--radius-small`、`--radius`、`--radius-pill` | 小块、卡片、胶囊 | 照网页上量到的写 |
-| 线宽 | `--line`、`--line-strong` | 细线、强调线 | 照网页上量到的写 |
+| 字号 | `--display-size`、`--title-size`、`--heading-size`、`--body-size`、`--table-size`、`--small-size`、`--caption-size`、`--tag-size`、`--source-size` | 封面大字、页标题、小标题、正文、表格、卡片里的字、口径行、胶囊、来源 | 字号照网页上量到的写 |
+| 圆角 | `--radius`、`--radius-pill` | 卡片、胶囊 | 照网页上量到的写 |
+| 线宽 | `--border-width`、`--rule-width` | 边框、表头下面那条粗线 | 照网页上量到的写 |
 
 - **名字是固定的**，不改名、不删。要更多颜色，在 `theme.css` 的 `:root` 里另起名字；它们不进 PPT 的主题。
 - **值写成能直接算出来的颜色**：`#2457d6`、`rgb(…)`，或 `var(--accent)` 引用另一个令牌。进主题的颜色不能半透明。
@@ -168,7 +167,7 @@
   - 多组数默认并排。要叠成一根（看占比、看构成）加 `"stacked":true`，只用于竖柱和横条。
   - 竖柱、横条、折线可以有负数（如同比 -5），零线自动移到相应位置。饼、环、堆叠的图不能有负数。
   - 可选：`prefix`、`suffix` 是数字前后的单位（`"suffix":"%"`）；`highlight` 列出要强调的类别名，其余变灰；`"labels":false` 不标数字。
-  - 颜色和字号在 `theme.css` 的 `:root` 里改：`--chart-1` 到 `--chart-6` 是系列色，`--chart-mute` 是变灰的颜色，`--chart-sep` 是饼和环每块之间的分隔线（设成页面底色），`--chart-on` 是堆叠时写在柱子里面的数字的颜色，`--chart-value-room` 是横条旁边给数字留的宽度，`--chart-axis`、`--chart-label-size`、`--chart-value-size`、`--chart-gap`、`--chart-bar-max`、`--chart-name-width`。
+  - 系列色是 `tokens.css` 的 `--chart-1` 到 `--chart-6`，默认跟着 `--accent` 到 `--accent-6`。别的颜色和字号在 `theme.css` 的 `:root` 里改：`--chart-mute` 是变灰的颜色，`--chart-sep` 是饼和环每块之间的分隔线（设成页面底色），`--chart-on` 是堆叠时写在柱子里面的数字的颜色，`--chart-value-room` 是横条旁边给数字留的宽度，`--chart-axis`、`--chart-label-size`、`--chart-value-size`、`--chart-gap`、`--chart-bar-max`、`--chart-name-width`。
   - 容器里不要自己写内容。
   - 柱、条、折线的刻度都从 0 起。工具不画刻度轴，截断了读者看不出来。要截断就自己画，标 `data-ppt="raster"`。
   - 最多 6 类：饼和环数块数，其余的图数有几组数。超过 6 类会报错，因为系列色只有 6 种。饼和环最好不超过 5 块：小的合并成「其他」放最后，其余从大到小写。

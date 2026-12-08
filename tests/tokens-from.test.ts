@@ -14,11 +14,11 @@ describe("从底版读令牌", () => {
     expect(after).toEqual({
       ...before,
       "--text": "#101820", "--bg": "#FFFDF8", "--text-2": "#5B6770", "--bg-2": "#EEF1F4", "--accent": "#C8102E",
-      "--chart-2": "#00857C", "--chart-3": "#F2A900", "--chart-4": "#6D2077", "--chart-5": "#0077C8", "--chart-6": "#8C8279",
+      "--accent-2": "#00857C", "--accent-3": "#F2A900", "--accent-4": "#6D2077", "--accent-5": "#0077C8", "--accent-6": "#8C8279",
       "--link": "#0057B8", "--link-visited": "#7A4B94",
       "--font-heading": '"Georgia","Songti SC",sans-serif', "--font-body": '"Verdana",sans-serif',
     });
-    expect(after["--chart-1"]).toBe("var(--accent)");
+    expect([after["--chart-1"], after["--chart-2"]]).toEqual(["var(--accent)", "var(--accent-2)"]);
     expect(out).toContain("已更新 tokens.css：14 个变量来自 assets/brand.pptx");
     deck.runOk("build");
   });
@@ -46,7 +46,7 @@ describe("从底版读令牌", () => {
     expect(css).toContain("/* --accent:#000000; 旧的 */\n  --accent:#C8102E;");
   });
 
-  test("没有 tokens.css 的稿子：新建一份，只有读到的变量和跟着强调色走的 --chart-1", async () => {
+  test("没有 tokens.css 的稿子：新建一份，只有读到的变量和跟着强调色走的 --chart-1 到 --chart-6", async () => {
     await using deck = newDeck();
     deck.remove("tokens.css");
     deck.write("brand.pptx", brandTemplate());
@@ -54,8 +54,9 @@ describe("从底版读令牌", () => {
     expect(out).toContain("新建了 tokens.css");
     expect(out).toContain("这份稿子以前没有 tokens.css");
     const after = declared(deck.read("tokens.css"));
-    expect(Object.keys(after)).toHaveLength(15);
-    expect([after["--chart-1"], after["--accent"], after["--font-body"]]).toEqual(["var(--accent)", "#C8102E", '"Verdana",sans-serif']);
+    expect(Object.keys(after)).toHaveLength(20);
+    expect([after["--chart-1"], after["--chart-6"], after["--accent"], after["--accent-6"], after["--font-body"]])
+      .toEqual(["var(--accent)", "var(--accent-6)", "#C8102E", "#8C8279", '"Verdana",sans-serif']);
     deck.runOk("build");
   });
 
@@ -85,7 +86,8 @@ describe.skipIf(!!SKIP.转PPT)("底版和令牌", () => {
     deck.write("assets/brand.pptx", brandTemplate());
     deck.setConfig({ pptx: { template: "assets/brand.pptx" } });
     const first = convert(deck);
-    expect(first.out).toContain("注意，令牌和底版的主题不一样：--text 是 #1A1A1A，底版的是 #101820；");
+    expect(first.out).toContain("注意，令牌和底版的主题不一样：--accent 是 #2457D6，底版的是 #C8102E；");
+    expect(first.out).toContain("--text 是 #1A1A1A，底版的是 #101820；");
     expect(first.out).toContain("--font-heading 是 PingFang SC，底版的是 Georgia");
     expect(first.out).toContain("tokens --from assets/brand.pptx");
     expect(pptxTheme(deck.path("deck.pptx")).slots).toEqual(NEW_DECK_SLOTS);
