@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { hasChrome, newDeck, skipping, type Deck } from "./harness.ts";
+import { MADE, madePage } from "./made.ts";
 
 const CLEAN = "版面查完：没有叠住、超出、没写位置的";
 const LIFTED = '<span class="pill" style="position:absolute;left:36px;top:37px;width:106px">第二步</span>\n'
@@ -56,6 +57,32 @@ describe.skipIf(!!SKIP.Check)("Check", () => {
     const out = said(deck);
     expect(out).toContain("注意，group（zh-Hans）：<h3>「胶囊和里面的字，再加长到要折成好…」 和 <p>「只含文字的色块会合成一个带字的形…」 叠在一起了");
     expect(out).toContain("版面查完：1 处要看");
+  });
+
+  test("字被截断、超出画布、字压着字、字太小、页码不对都点名", async () => {
+    await using deck = opened();
+    madePage(deck, "made", MADE);
+    const out = said(deck);
+    expect(out).toContain("注意，made（zh-Hans）：<p.cut>「这一段字写得很长很长，框只有一行…」 里面的东西比框大，露到框外面了");
+    expect(out).toContain("注意，made（zh-Hans）：<p.under>「下面这段字」 的字压着 <p.over>「上面这段字压在下面那段字上」 的字");
+    expect(out).toContain("注意，made（zh-Hans）：<p.wide>「这一行字伸到画布右边外面去了」 的字有一部分在画布外面");
+    expect(out).toContain("注意，made（zh-Hans）：<span.tiny>「小字」 字号 12px（6 磅），小于 16px（8 磅）");
+    expect(out).toContain("注意，made（zh-Hans）：<p.num>「9」 页码印的是 9，这是第 6 页");
+    expect(out).not.toContain("叠在色块上的字");
+    expect(out).toContain("版面查完：10 处要看");
+  });
+
+  test("自己印的页码对得上的不报", async () => {
+    await using deck = opened();
+    madePage(deck, "made", '<p style="position:absolute;right:75px;top:1010px;margin:0">6</p>');
+    expect(said(deck).trim()).toBe(CLEAN);
+  });
+
+  test("开了页码，隐藏页和只给自己人的页不占号，印的页码都对", async () => {
+    await using deck = opened();
+    deck.setConfig({ pageNumber: true });
+    deck.write("pages/03-table.html", "<!-- for: internal -->\n" + deck.page("table"));
+    expect(said(deck).trim()).toBe(CLEAN);
   });
 
   test("压在图上的字不报", async () => {
