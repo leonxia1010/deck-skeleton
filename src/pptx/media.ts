@@ -18,6 +18,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   wmf: "image/x-wmf",
 };
 const EMU_PER_INCH = 914400;
+const byDigest = new WeakMap<Package, Map<string, PartName>>();
 
 function sha1(bytes: Uint8Array): string {
   return new Bun.CryptoHasher("sha1").update(bytes).digest("hex");
@@ -38,23 +39,29 @@ function extension(info: ImageInfo): string {
   return ext;
 }
 
-function findBySha1(pkg: Package, digest: string): PartName | undefined {
-  const seen = new Set<PartName>();
-  for (const { rel } of pkg.iterRels()) {
-    const target = rel.target as PartName;
-    if (rel.external || rel.type !== REL.image || seen.has(target)) continue;
-    seen.add(target);
-    if (sha1(pkg.data(target)) === digest) return target;
+function knownImages(pkg: Package): Map<string, PartName> {
+  const cached = byDigest.get(pkg);
+  if (cached) return cached;
+  const targets = new Set<PartName>();
+  for (const { rel } of pkg.iterRels()) if (!rel.external && rel.type === REL.image) targets.add(rel.target as PartName);
+  const known = new Map<string, PartName>();
+  for (const target of targets) {
+    const digest = sha1(pkg.data(target));
+    if (!known.has(digest)) known.set(digest, target);
   }
-  return undefined;
+  byDigest.set(pkg, known);
+  return known;
 }
 
 export function addImagePart(pkg: Package, slide: PartName, blob: Uint8Array): ImagePart {
-  let part = findBySha1(pkg, sha1(blob));
+  const known = knownImages(pkg);
+  const digest = sha1(blob);
+  let part = known.get(digest);
   if (part === undefined) {
     const ext = extension(imageInfo(blob));
     part = pkg.nextImagePartname(ext);
     pkg.add(part, CONTENT_TYPES[ext]!, blob);
+    known.set(digest, part);
   }
   const rId = pkg.relate(slide, REL.image, part);
   return { part, rId, info: imageInfo(pkg.data(part)) };
