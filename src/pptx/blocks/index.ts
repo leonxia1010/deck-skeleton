@@ -3,7 +3,7 @@ import { type Context, child, warn } from "../context.ts";
 import { elements, remove } from "../oxml.ts";
 import type { PartName } from "../package.ts";
 import type { Presentation } from "../presentation.ts";
-import { KeyError, OSError, repr, str, truthy, ValueError } from "../python.ts";
+import { KeyError, OSError, PythonTypeError, repr, str, truthy, ValueError } from "../python.ts";
 import { type Block, blockType, SOURCE_KEY } from "../schema.ts";
 import { renderChart } from "./chart.ts";
 import { renderGroup } from "./group.ts";
@@ -51,7 +51,7 @@ export function renderBlock(shapes: ShapeTree, block: Block, ctx: Context, path:
   try {
     renderer(shapes, block, child(ctx, block, path));
   } catch (error) {
-    if (!(error instanceof ValueError || error instanceof TypeError || error instanceof KeyError || error instanceof OSError)) throw error;
+    if (!(error instanceof ValueError || error instanceof PythonTypeError || error instanceof KeyError || error instanceof OSError)) throw error;
     elements(shapes.tree).slice(before).forEach(remove);
     warn(here, `${kind} could not be rendered (${error.name}: ${error.message}); skipped`);
   }

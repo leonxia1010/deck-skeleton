@@ -11,7 +11,7 @@ import { addNext, EMU_PER_PT, emu, find, findAll, FILL_TAGS, insert, iter, make,
 import { REL } from "./package.ts";
 import { loadDocument } from "./parser.ts";
 import { DEFAULT_FILES, DEFAULT_TEMPLATE, Presentation, setCoreProperty, type Slide } from "./presentation.ts";
-import { formatG, OSError, osError, repr, str, truthy } from "./python.ts";
+import { formatG, OSError, osError, PythonTypeError, repr, str, truthy } from "./python.ts";
 import { checkBounds } from "./qc.ts";
 import { WASM } from "./raster.ts";
 import { type Document, dumpDocument, dumpPanel, ForgeError, type Json, type JsonObject, type Panel } from "./schema.ts";
@@ -209,7 +209,7 @@ function backgroundProperties(data: Element): Element {
 function transition(slide: Slide, value: JsonObject | null, ctx: Context): void {
   const effect: Json | undefined = value?.effect;
   if (effect === undefined || !truthy(effect) || effect === "none") return;
-  if (typeof effect === "object") throw new TypeError(`unhashable type: '${Array.isArray(effect) ? "list" : "dict"}'`);
+  if (typeof effect === "object") throw new PythonTypeError(`unhashable type: '${Array.isArray(effect) ? "list" : "dict"}'`);
   if (typeof effect !== "string" || !TRANSITIONS.has(effect)) {
     warn(ctx, `transition effect ${repr(effect)} is not supported; skipped`);
     return;

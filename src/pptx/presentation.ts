@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { append, dropBlankText, elements, EMU_PER_PT, find, findAll, getOrAdd, insertBefore, is, iter, remove, sub, type Tag, walk, xmlCompatible } from "./oxml.ts";
 import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./package.ts";
-import { formatG, ValueError } from "./python.ts";
+import { formatG, PythonTypeError, ValueError } from "./python.ts";
 import { ForgeError } from "./schema.ts";
 
 export type Layout = Readonly<{ part: PartName; name: string }>;
@@ -109,7 +109,7 @@ export class Presentation {
 
   slideSize(): readonly [number, number] {
     const size = find(this.root, "p:sldSz");
-    if (!size) throw new TypeError("unsupported operand type(s) for /: 'NoneType' and 'int'");
+    if (!size) throw new PythonTypeError("unsupported operand type(s) for /: 'NoneType' and 'int'");
     return [Number(size.getAttribute("cx")), Number(size.getAttribute("cy"))];
   }
 
@@ -160,7 +160,7 @@ export class Presentation {
     const notes = this.notes(slide) ?? this.addNotes(slide);
     const tree = find(find(notes, "p:cSld")!, "p:spTree")!;
     const body = elements(tree).find(shape => isShape(shape) && placeholder(shape)?.getAttribute("type") === "body");
-    if (!body) throw new TypeError("'NoneType' object has no attribute 'text'");
+    if (!body) throw new PythonTypeError("'NoneType' object has no attribute 'text'");
     const txBody = find(body, "p:txBody") ?? insertBefore(body, fragment(notes.ownerDocument!, `<p:txBody ${DECLARE}><a:bodyPr/><a:p/></p:txBody>`), ["p:extLst"]);
     setParagraphs(txBody, text);
   }

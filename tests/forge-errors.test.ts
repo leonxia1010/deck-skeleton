@@ -111,6 +111,12 @@ describe("转 PPT 不因一块内容整次失败", () => {
     expect(findAll(space, ".//c:formatCode").map(node => node.textContent)).toEqual(['"R&D "0" <x>"']);
   });
 
+  test("块里的值类型不对，跳过这块，警告里写 TypeError", () => {
+    const { slide, warnings } = render([{ tbox: "x", columns: "two", bbox: [0, 0, 100, 20] }, { tbox: "ok", bbox: [0, 30, 100, 20] }]);
+    expect(warnings).toEqual(["[slide 1] blocks/0: tbox could not be rendered (TypeError: '>=' not supported between instances of 'str' and 'int'); skipped"]);
+    expect(shapes(slide)).toHaveLength(1);
+  });
+
   test("图片文件名带双引号", () => {
     const { slide, warnings } = render([{ image: 'say "hi".png', bbox: [0, 0, 80, 40] }], {}, { 'say "hi".png': PHOTO });
     expect(warnings).toEqual([]);
