@@ -12,7 +12,7 @@ export const ZH = "zh-Hans";
 export const EN = "en";
 export type { At };
 
-export type Command = "build" | "check" | "pptx";
+export type Command = "build" | "check" | "pptx" | "pdf";
 type Verb = Command | "serve" | "new" | "upgrade";
 export type Done = { code: number; out: string; err: string };
 export type Reply = { status: number; body: any };
