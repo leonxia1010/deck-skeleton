@@ -176,6 +176,14 @@ body.sh #rv .sh-sw input[type=color]{width:100%;height:24px;padding:1px 3px;bord
 #sh-dlg .sh-pill:hover{background:#f0f0f0}
 #sh-dlg .sh-pill.sh-ph{border:1px dashed rgba(255,255,255,.7);background:#d98b76;color:#fff;font-weight:600;font-size:13px;min-height:0;line-height:1.4}
 #sh-dlg .sh-lab{width:44px}
+#sh-dlg .sh-pill.sh-go{background:var(--sh-accent);border-color:var(--sh-accent);color:#fff;font-weight:600}
+#sh-dlg .sh-pill.sh-go:disabled{opacity:.5}
+#sh-dlg .sh-check.sh-has{cursor:pointer}
+#sh-dlg .sh-check.sh-has .sh-unit{color:var(--sh-accent);font-weight:600}
+#sh-dlg .sh-found{display:none;padding:0 0 4px 10px;font-size:12px;color:var(--sh-dim)}
+#sh-dlg .sh-found.open{display:block}
+#sh-dlg .sh-found p,#sh-dlg .sh-export p{margin:2px 0;font-size:12px}
+#sh-dlg .sh-bad{color:#c0271d;font-weight:600}
 #sh-dlg .sh-lay{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 #sh-dlg .sh-lay button{display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px;border-radius:7px;border:1.5px solid transparent;font-size:12px}
 #sh-dlg .sh-lay button:hover{background:#ececec}
