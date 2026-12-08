@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { attempt, children, find, findAll, parse, render, renderSource, shapes } from "./forge.ts";
 import { REPO } from "./harness.ts";
+import { brandTemplate, DARK_MASTER_THEME } from "./theme.ts";
 
 const EMPTY_TEMPLATE = join(REPO, "src", "pptx", "pptx-defaults", "default.pptx");
 const THEME = {
@@ -12,16 +13,18 @@ const THEME = {
   fonts: { major: "Georgia", minor: "Verdana" },
 };
 
-function slots(files: Record<string, Uint8Array>): Record<string, string> {
-  const scheme = find(parse(files["ppt/theme/theme1.xml"]!), "a:themeElements/a:clrScheme");
+const FIRST_THEME = "ppt/theme/theme1.xml";
+
+function slots(files: Record<string, Uint8Array>, part = FIRST_THEME): Record<string, string> {
+  const scheme = find(parse(files[part]!), "a:themeElements/a:clrScheme");
   return Object.fromEntries(children(scheme).map(slot => {
     const color = children(slot)[0]!;
     return [slot.localName!, color.localName === "sysClr" ? `sys:${color.getAttribute("lastClr")}` : color.getAttribute("val")!];
   }));
 }
 
-function latin(files: Record<string, Uint8Array>): string[] {
-  const fonts = find(parse(files["ppt/theme/theme1.xml"]!), "a:themeElements/a:fontScheme");
+function latin(files: Record<string, Uint8Array>, part = FIRST_THEME): string[] {
+  const fonts = find(parse(files[part]!), "a:themeElements/a:fontScheme");
   return ["a:majorFont", "a:minorFont"].map(tag => find(find(fonts, tag), "a:latin")!.getAttribute("typeface")!);
 }
 
@@ -76,6 +79,16 @@ describe("转 PPT 的主题", () => {
     const { files, slides } = renderSource(source([{ blocks }], { template: "template.pptx", theme: { colors: { bg1: "#101820", tx1: "#F2F2F2" } } }), { "template.pptx": zipSync(entries) });
     expect(slots(files)).toMatchObject({ dk1: "101820", lt1: "F2F2F2" });
     expect(colorOf(find(shapes(slides[0]!)[0], "p:spPr/a:solidFill"))).toEqual(["schemeClr:bg1", null]);
+  });
+  test("底版有两个母版：每个母版的主题都写进去，文字和背景按各自母版的对照表落格", () => {
+    const theme = { colors: { bg1: "#101820", tx1: "#F2F2F2", accent1: "#C8102E" }, fonts: { major: "Georgia" } };
+    const blocks = [{ rect: "", bbox: [0, 0, 100, 100], fill: "#bg1" }];
+    const panels = [{ blocks }, { layout: "Dark Blank", blocks }];
+    const { files, slides } = renderSource(source(panels, { template: "brand.pptx", theme }), { "brand.pptx": brandTemplate({ darkMaster: true }) });
+    expect(slots(files)).toMatchObject({ dk1: "F2F2F2", lt1: "101820", accent1: "C8102E" });
+    expect(slots(files, DARK_MASTER_THEME)).toMatchObject({ dk1: "101820", lt1: "F2F2F2", accent1: "C8102E" });
+    expect([latin(files)[0], latin(files, DARK_MASTER_THEME)[0]]).toEqual(["Georgia", "Georgia"]);
+    expect(slides.map(slide => colorOf(find(shapes(slide)[0], "p:spPr/a:solidFill")))).toEqual([["schemeClr:bg1", null], ["schemeClr:bg1", null]]);
   });
 });
 

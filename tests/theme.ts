@@ -14,7 +14,11 @@ export const NEW_DECK_SLOTS = {
   accent3: "F59F00", accent4: "E5484D", accent5: "8E4EC6", accent6: "6B7280", hlink: "2457D6", folHlink: "8E4EC6",
 };
 
-type Template = { swapped?: boolean; asPotx?: boolean };
+type Template = { swapped?: boolean; asPotx?: boolean; darkMaster?: boolean };
+
+export const DARK_MASTER_THEME = "ppt/theme/theme5.xml";
+const REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const CONTENT_TYPE = "application/vnd.openxmlformats-officedocument";
 
 function swap(text: string, from: string | RegExp, to: string): string {
   const out = text.replace(from, to);
@@ -22,7 +26,27 @@ function swap(text: string, from: string | RegExp, to: string): string {
   return out;
 }
 
-export function brandTemplate({ swapped = false, asPotx = false }: Template = {}): Uint8Array {
+function addDarkMaster(entries: Record<string, Uint8Array>): void {
+  const edit = (name: string, from: string | RegExp, to: string, source = name) => {
+    entries[name] = strToU8(swap(strFromU8(entries[source]!), from, to));
+  };
+  entries[DARK_MASTER_THEME] = entries["ppt/theme/theme1.xml"]!;
+  edit("ppt/slideMasters/slideMaster2.xml", 'bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2"', 'bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2"', "ppt/slideMasters/slideMaster1.xml");
+  edit("ppt/slideMasters/slideMaster2.xml", /<p:sldLayoutIdLst>.*<\/p:sldLayoutIdLst>/, '<p:sldLayoutIdLst><p:sldLayoutId id="2147483661" r:id="rId1"/></p:sldLayoutIdLst>');
+  entries["ppt/slideMasters/_rels/slideMaster2.xml.rels"] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL_TYPE}/slideLayout" Target="../slideLayouts/slideLayout12.xml"/><Relationship Id="rId2" Type="${REL_TYPE}/theme" Target="../theme/theme5.xml"/></Relationships>`);
+  edit("ppt/slideLayouts/slideLayout12.xml", 'name="Blank"', 'name="Dark Blank"', "ppt/slideLayouts/slideLayout7.xml");
+  edit("ppt/slideLayouts/_rels/slideLayout12.xml.rels", "slideMaster1.xml", "slideMaster2.xml", "ppt/slideLayouts/_rels/slideLayout7.xml.rels");
+  edit("ppt/presentation.xml", '<p:sldMasterId id="2147483648" r:id="rId1"/>', '<p:sldMasterId id="2147483648" r:id="rId1"/><p:sldMasterId id="2147483660" r:id="rId90"/>');
+  edit("ppt/_rels/presentation.xml.rels", "</Relationships>", `<Relationship Id="rId90" Type="${REL_TYPE}/slideMaster" Target="slideMasters/slideMaster2.xml"/></Relationships>`);
+  edit("[Content_Types].xml", "</Types>", [
+    ["/ppt/slideMasters/slideMaster2.xml", "presentationml.slideMaster+xml"],
+    ["/ppt/slideLayouts/slideLayout12.xml", "presentationml.slideLayout+xml"],
+    ["/ppt/theme/theme5.xml", "theme+xml"],
+  ].map(([part, type]) => `<Override PartName="${part}" ContentType="${CONTENT_TYPE}.${type}"/>`).join("") + "</Types>");
+}
+
+export function brandTemplate({ swapped = false, asPotx = false, darkMaster = false }: Template = {}): Uint8Array {
   const entries = unzipSync(readFileSync(EMPTY_TEMPLATE));
   let theme = strFromU8(entries["ppt/theme/theme1.xml"]!);
   SLOTS.forEach((slot, k) => {
@@ -38,6 +62,7 @@ export function brandTemplate({ swapped = false, asPotx = false }: Template = {}
   if (asPotx) {
     entries["[Content_Types].xml"] = strToU8(swap(strFromU8(entries["[Content_Types].xml"]!), "presentationml.presentation.main+xml", "presentationml.template.main+xml"));
   }
+  if (darkMaster) addDarkMaster(entries);
   return zipSync(entries);
 }
 
@@ -45,8 +70,8 @@ export function declared(css: string): Record<string, string> {
   return Object.fromEntries([...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)].map(m => [m[1]!, m[2]!.trim()]));
 }
 
-export function pptxTheme(path: string): { slots: Record<string, string>; latin: string[]; ea: string[] } {
-  const elements = find(parse(unzipSync(readFileSync(path))["ppt/theme/theme1.xml"]!), "a:themeElements");
+export function pptxTheme(path: string, part = "ppt/theme/theme1.xml"): { slots: Record<string, string>; latin: string[]; ea: string[] } {
+  const elements = find(parse(unzipSync(readFileSync(path))[part]!), "a:themeElements");
   const face = (tag: string) => ["a:majorFont", "a:minorFont"].map(font => find(find(find(elements, "a:fontScheme"), font), tag)!.getAttribute("typeface")!);
   return {
     slots: Object.fromEntries(children(find(elements, "a:clrScheme")).map(slot => [slot.localName!, children(slot)[0]!.getAttribute("lastClr") ?? children(slot)[0]!.getAttribute("val")!])),

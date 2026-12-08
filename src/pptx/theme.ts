@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { elements, find, removeChildren, sub, type Tag } from "./oxml.ts";
+import { elements, find, findAll, removeChildren, sub, type Tag } from "./oxml.ts";
 import { NS, Package, type PartName, REL } from "./package.ts";
 
 export const SCHEME_COLORS = ["tx1", "bg1", "tx2", "bg2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"] as const;
@@ -19,23 +19,25 @@ export class ThemeError extends Error {
   override name = "ThemeError";
 }
 
-type Parts = Readonly<{ slot: (name: SchemeColor) => Element | undefined; font: (name: ThemeFont) => Element | undefined }>;
+type Master = Readonly<{ slot: (name: SchemeColor) => Element | undefined; font: (name: ThemeFont) => Element | undefined }>;
 
-function parts(pkg: Package, main: PartName): Parts {
-  const masters = find(pkg.xml(main).documentElement!, "p:sldMasterIdLst");
-  const first = masters && find(masters, "p:sldMasterId");
-  if (!first) throw new ThemeError("no slide master");
-  const master = pkg.rel(main, first.getAttributeNS(NS.r, "id") ?? "").target as PartName;
-  const themePart = pkg.related(master, REL.theme)[0];
-  const elementsOfTheme = themePart && find(pkg.xml(themePart).documentElement!, "a:themeElements");
-  if (!elementsOfTheme) throw new ThemeError("the slide master has no theme");
-  const map = find(pkg.xml(master).documentElement!, "p:clrMap");
-  const colors = find(elementsOfTheme, "a:clrScheme");
-  const fonts = find(elementsOfTheme, "a:fontScheme");
-  return {
-    slot: name => colors && find(colors, `a:${map?.getAttribute(name) || STANDARD_SLOT[name] || name}`),
-    font: name => fonts && find(fonts, FONT_TAG[name]),
-  };
+function masters(pkg: Package, main: PartName): Master[] {
+  const list = find(pkg.xml(main).documentElement!, "p:sldMasterIdLst");
+  const ids = list ? findAll(list, "p:sldMasterId") : [];
+  if (!ids.length) throw new ThemeError("no slide master");
+  return ids.map(id => {
+    const master = pkg.rel(main, id.getAttributeNS(NS.r, "id") ?? "").target as PartName;
+    const themePart = pkg.related(master, REL.theme)[0];
+    const elementsOfTheme = themePart && find(pkg.xml(themePart).documentElement!, "a:themeElements");
+    if (!elementsOfTheme) throw new ThemeError("the slide master has no theme");
+    const map = find(pkg.xml(master).documentElement!, "p:clrMap");
+    const colors = find(elementsOfTheme, "a:clrScheme");
+    const fonts = find(elementsOfTheme, "a:fontScheme");
+    return {
+      slot: name => colors && find(colors, `a:${map?.getAttribute(name) || STANDARD_SLOT[name] || name}`),
+      font: name => fonts && find(fonts, FONT_TAG[name]),
+    };
+  });
 }
 
 function rgbIn(slot: Element): string | undefined {
@@ -45,7 +47,7 @@ function rgbIn(slot: Element): string | undefined {
 }
 
 export function readTheme(pkg: Package, main: PartName): ThemeRead {
-  const { slot, font } = parts(pkg, main);
+  const { slot, font } = masters(pkg, main)[0]!;
   const colors: Partial<Record<SchemeColor, string>> = {};
   for (const name of SCHEME_COLORS) {
     const element = slot(name);
@@ -62,18 +64,19 @@ export function readTheme(pkg: Package, main: PartName): ThemeRead {
 }
 
 export function writeTheme(pkg: Package, main: PartName, theme: Theme): void {
-  const { slot, font } = parts(pkg, main);
-  for (const name of SCHEME_COLORS) {
-    const rgb = theme.colors[name];
-    const element = slot(name);
-    if (rgb === undefined || !element) continue;
-    removeChildren(element, COLOR_CHOICES);
-    sub(element, "a:srgbClr", { val: rgb });
-  }
-  for (const name of THEME_FONTS) {
-    const typeface = theme.fonts[name];
-    const element = font(name);
-    if (typeface !== undefined && element) find(element, "a:latin")?.setAttribute("typeface", typeface);
+  for (const { slot, font } of masters(pkg, main)) {
+    for (const name of SCHEME_COLORS) {
+      const rgb = theme.colors[name];
+      const element = slot(name);
+      if (rgb === undefined || !element) continue;
+      removeChildren(element, COLOR_CHOICES);
+      sub(element, "a:srgbClr", { val: rgb });
+    }
+    for (const name of THEME_FONTS) {
+      const typeface = theme.fonts[name];
+      const element = font(name);
+      if (typeface !== undefined && element) find(element, "a:latin")?.setAttribute("typeface", typeface);
+    }
   }
 }
 
