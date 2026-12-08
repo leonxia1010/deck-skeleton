@@ -1019,7 +1019,7 @@
       }
       function show(j) {
         state.innerHTML = '';
-        if (j.state === 'running') state.appendChild(el('p', '', '正在出 ' + j.name + '，' + j.seconds + ' 秒' + (j.lines.length ? '：' + j.lines[j.lines.length - 1] : '')));
+        if (j.state === 'running') state.appendChild(el('p', '', '正在出 ' + j.name + '，' + j.seconds + ' 秒'));
         if (j.state === 'failed') state.appendChild(el('p', 'sh-bad', '没出来：' + j.error));
         if (j.state === 'done') {
           state.appendChild(el('p', '', '出好了：' + j.name));
@@ -1038,7 +1038,7 @@
       go.onclick = function () {
         if (go.disabled) return;
         clearTimeout(polling);
-        show({ state: 'running', name: format.get().label, seconds: 0, lines: [] });
+        show({ state: 'running', name: format.get().label, seconds: 0 });
         fetch('api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version: whom.get().id, format: format.get().id, lang: lang }) })
           .then(function (r) { return r.json(); }).then(function (j) { if (j.error) { state.innerHTML = ''; state.appendChild(el('p', 'sh-bad', j.error)); return; } show(j); follow(); },
             function () { state.textContent = '导出没发出去，本地服务还开着吗'; });

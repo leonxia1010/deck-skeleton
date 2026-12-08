@@ -22,7 +22,7 @@ type Body = Parameters<typeof dump>[0];
 type Action = (data: Obj) => Promise<Body>;
 type Format = (typeof FORMATS)[number];
 type Job = {
-  format: Format; version: string; lang: string; started: number; lines: string[];
+  format: Format; version: string; lang: string; started: number;
   state: "running" | "done" | "failed"; file: string; onlyOurs: boolean; error: string;
 };
 
@@ -432,7 +432,7 @@ export class Service {
     const view = cfg.versions.get(version)!;
     const html = format === "html";
     this.job = {
-      format: format as Format, version, lang, started: Date.now(), lines: [], state: "running", error: "",
+      format: format as Format, version, lang, started: Date.now(), state: "running", error: "",
       file: join(this.root, html ? outputName(this.root, cfg, version) : exportName(this.root, cfg, version, lang, "." + format)),
       onlyOurs: view.audience !== "external" || (format !== "pdf" && view.notes !== false),
     };
@@ -441,17 +441,8 @@ export class Service {
   }
 
   private async runExport(job: Job, args: string[]): Promise<void> {
-    const proc = Bun.spawn([process.execPath, Bun.main, ...args], { cwd: this.root, stdout: "pipe", stderr: "pipe" });
-    const err = new Response(proc.stderr).text();
-    const decoder = new TextDecoder();
-    let rest = "";
-    for await (const chunk of proc.stdout) {
-      const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n");
-      rest = lines.pop()!;
-      job.lines.push(...lines.filter(Boolean));
-    }
-    if (rest) job.lines.push(rest);
-    const code = await proc.exited, said = strip(await err);
+    const proc = Bun.spawn([process.execPath, Bun.main, ...args], { cwd: this.root, stdout: "inherit", stderr: "pipe" });
+    const said = strip(await new Response(proc.stderr).text()), code = await proc.exited;
     if (code === 0 && existsSync(job.file)) job.state = "done";
     else {
       job.state = "failed";
@@ -464,7 +455,7 @@ export class Service {
     if (!job) return { state: "idle" };
     return {
       state: job.state, format: job.format, version: job.version, lang: job.lang, seconds: BigInt(Math.floor((Date.now() - job.started) / 1000)),
-      lines: job.lines, file: job.file, name: basename(job.file), onlyOurs: job.onlyOurs, error: job.error,
+      file: job.file, name: basename(job.file), onlyOurs: job.onlyOurs, error: job.error,
     };
   }
 

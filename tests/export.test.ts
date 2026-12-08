@@ -89,14 +89,20 @@ describe.skipIf(!!SKIP.Export)("Export", () => {
     expect((await exported(s, "external", "html", "en")).name).toBe("稿子.html");
   });
 
-  test("一次只出一份；出完的输出给页面看", async () => {
+  test("一次只出一份；进度只给名字和秒数，命令打的字进终端，不给页面", async () => {
     await using deck = newDeck();
     const s = await deck.serve();
     expect((await s.post("/api/export", { version: "external", format: "pptx", lang: "zh-Hans" })).status).toBe(200);
     const second = await s.post("/api/export", { version: "external", format: "pdf", lang: "zh-Hans" });
     expect(second).toEqual({ status: 409, body: { error: "正在出 稿子.pptx，出完再导出下一份" } });
-    const done = await until("PPTX 出完", async () => ((await s.get("/api/export")).body.state === "done" ? (await s.get("/api/export")).body : false), 100);
-    expect(done.lines[0]).toBe(`已转好 ${deck.path("稿子.pptx")}：5 页（zh-Hans）`);
+    const replies: any[] = [];
+    await until("PPTX 出完", async () => {
+      replies.push((await s.get("/api/export")).body);
+      return replies.at(-1).state === "done";
+    }, 100);
+    expect(replies[0]).toMatchObject({ state: "running", name: "稿子.pptx", seconds: expect.any(Number) });
+    expect(replies.filter(r => JSON.stringify(r).includes("已转好"))).toEqual([]);
+    expect(s.log()).toContain(`已转好 ${deck.path("稿子.pptx")}：5 页（zh-Hans）`);
     expect(deck.has("稿子.pdf")).toBe(false);
   });
 
