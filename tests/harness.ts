@@ -1,7 +1,9 @@
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { findChrome } from "../src/deck/chrome.ts";
+import { DeckError } from "../src/deck/error.ts";
 import { isElement, isNotes, textOf, tree, walk, type Element } from "../src/deck/html.ts";
 import { norm, type At } from "../src/deck/text.ts";
 
@@ -354,14 +356,12 @@ export function builtConfig(html: string): Record<string, any> {
   return JSON.parse(m[1]!);
 }
 
-const CHROMES = [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/Applications/Chromium.app/Contents/MacOS/Chromium",
-  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-  join(homedir(), "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-];
-
 export function hasChrome(): boolean {
-  const named = ["google-chrome", "chromium", "chromium-browser", "microsoft-edge"].map(n => Bun.which(n));
-  return [process.env.CHROME, ...CHROMES, ...named].some(p => !!p && existsSync(p) && statSync(p).isFile());
+  try {
+    findChrome();
+    return true;
+  } catch (e) {
+    if (e instanceof DeckError) return false;
+    throw e;
+  }
 }

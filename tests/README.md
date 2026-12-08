@@ -57,7 +57,7 @@ test("页面上改一个字", async () => {
 - `stamped(页面源码)`：`/api/page` 拿到的一页里带编号的元素，按顺序给出编号 `e`、标签、折好空白的字、是不是能在页面上改的一段字（`data-t`）、在不在讲稿里。
 - `until("说明", async () => 值或 false)`：等后台的事做完，默认 10 秒，超时报错。
 - `builtConfig(html)`：拼出来的网页里 `window.DECK` 那一行，解析好。
-- `hasChrome()`：本机有没有 Chrome，找法和 `src/deck/chrome.ts` 一样。要 Chrome 的测试用 `describe.skipIf(!hasChrome())`。
+- `hasChrome()`：本机有没有 Chrome，直接问 `src/deck/chrome.ts` 的 `findChrome`。要 Chrome 的测试用 `describe.skipIf(!hasChrome())`。
 - `upgrade(目录)`：升级一份稿子，回 `{ code, out, err }`。
 - 转 PPT：`pptx --keep` 会在输出里写「中间文件在 …」，那个目录里有每种语言的 `.forge`（JSON）和截的图。转出来的 PPTX 用 `tests/pptx.ts` 的 `readPptx` 读回每页的形状、字、讲稿和参考线，`compare(对照, 转出来)` 逐个形状比，回差了的地方。
 - 真稿子：`topptx.test.ts` 的 `Sample` 和 `Round1` 从 `tests/samples.local.json`（不进仓库）读真稿子和对照 PPTX 在本机的位置。没有这个文件或文件不在，这两组跳过。真稿子先拷到临时目录再跑命令，原件不动。
