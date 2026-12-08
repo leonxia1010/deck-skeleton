@@ -57,10 +57,11 @@ test("页面上改一个字", async () => {
 - `stamped(页面源码)`：`/api/page` 拿到的一页里带编号的元素，按顺序给出编号 `e`、标签、折好空白的字、是不是能在页面上改的一段字（`data-t`）、在不在讲稿里。
 - `until("说明", async () => 值或 false)`：等后台的事做完，默认 10 秒，超时报错。
 - `builtConfig(html)`：拼出来的网页里 `window.DECK` 那一行，解析好。
-- `hasChrome()`：本机有没有 Chrome，直接问 `src/deck/chrome.ts` 的 `findChrome`。要 Chrome 的测试用 `describe.skipIf(!hasChrome())`。
+- `hasChrome()`：本机有没有 Chrome，直接问 `src/deck/chrome.ts` 的 `findChrome`。
+- `skipping(文件名, { 组名: 跳过的原因 })`：原因不是空的组，在一行里打出来，原样回给你，接着写 `describe.skipIf(!!SKIP.组名)`。要 Chrome、要真稿子的组都这样写，跳过了看得见。
 - `upgrade(目录)`：升级一份稿子，回 `{ code, out, err }`。
 - 转 PPT：`pptx --keep` 会在输出里写「中间文件在 …」，那个目录里有每种语言的 `.forge`（JSON）和截的图。转出来的 PPTX 用 `tests/pptx.ts` 的 `readPptx` 读回每页的形状、字、讲稿和参考线，`compare(对照, 转出来)` 逐个形状比，回差了的地方。
-- 真稿子：`topptx.test.ts` 的 `Sample` 和 `Round1` 从 `tests/samples.local.json`（不进仓库）读真稿子和对照 PPTX 在本机的位置。没有这个文件或文件不在，这两组跳过。真稿子先拷到临时目录再跑命令，原件不动。
+- 真稿子：`topptx.test.ts` 的 `Sample` 和 `Round1` 从 `tests/samples.local.json`（不进仓库）读真稿子和对照 PPTX 在本机的位置。在 worktree 里跑时，这份清单不在 worktree 里，就读主仓库的那份（`scripts/decks.ts` 的 `SAMPLES`）。清单或清单里的文件不在，这两组跳过，并打一行说跳过了哪组、为什么。真稿子先拷到临时目录再跑命令，原件不动。
 - 超时：每个测试和钩子默认 120 秒，`tests/setup.ts` 在每个测试文件开头加上，新文件不用自己设。
 
 ## 从一个 Python 测试改过来

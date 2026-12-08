@@ -3,7 +3,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } f
 import { homedir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { Deck, hasChrome, newDeck, REPO, tempDir, upgrade, ZH, EN } from "./harness.ts";
+import { SAMPLES as SAMPLES_FILE } from "../scripts/decks.ts";
+import { Deck, hasChrome, newDeck, REPO, skipping, tempDir, upgrade, ZH, EN } from "./harness.ts";
 import { compare, kind, norm, pairs, readPptx, squash, textStyle, zip, type Pptx, type Shape } from "./pptx.ts";
 
 const SHOWN_PAGES = 7;
@@ -14,11 +15,10 @@ const DEFAULT_GUIDES = [["v", 37.5], ["v", 922.5], ["h", 34], ["h", 147], ["h", 
 const GRID = { "bleed-x": 100, "title-top": 60, "body-top": 300, "body-bottom": 980, "foot-top": 1000 };
 const MED = ["triangle", "med", "med"];
 
-const READY = hasChrome();
+const NO_CHROME = hasChrome() ? "" : "没有 Chrome";
 
 type Samples = { sample?: string; ref?: string; round1?: string; round1_ref?: string; sample_pptx?: Record<string, unknown> };
 
-const SAMPLES_FILE = join(REPO, "tests", "samples.local.json");
 const SAMPLES: Samples = existsSync(SAMPLES_FILE) ? JSON.parse(readFileSync(SAMPLES_FILE, "utf8")) : {};
 const onDisk = (p?: string) => (p ?? "").replace(/^~(?=\/|$)/, homedir());
 const isDir = (p: string) => !!p && existsSync(p) && statSync(p).isDirectory();
@@ -27,6 +27,14 @@ const SAMPLE = onDisk(SAMPLES.sample);
 const SAMPLE_REF = onDisk(SAMPLES.ref);
 const ROUND1 = onDisk(SAMPLES.round1);
 const ROUND1_REF = onDisk(SAMPLES.round1_ref);
+const realWhy = (deck: string, ref: string, keys: string) =>
+  NO_CHROME || (!existsSync(SAMPLES_FILE) ? "没有真稿子清单 tests/samples.local.json" : isDir(deck) && isFile(ref) ? "" : `清单里的 ${keys} 不在`);
+const SKIP = skipping("topptx.test.ts", {
+  Measure: NO_CHROME,
+  Render: NO_CHROME,
+  Sample: realWhy(SAMPLE, SAMPLE_REF, "sample、ref"),
+  Round1: realWhy(ROUND1, ROUND1_REF, "round1、round1_ref"),
+});
 const ROUND1_PAGES = ["02-brief", "06-method", "07-houses", "08-mxt", "13-roadmap"];
 
 function png(w: number, h: number): Buffer {
@@ -101,7 +109,7 @@ function texts(block: any): string[] {
 const panel = (doc: any, title: string) => doc.panels.find((p: any) => p.title === title);
 const logos = (doc: any, k: number) => [...walk(doc.panels[k].blocks)].filter(b => typeof b.image === "string" && b.image.endsWith("mark.svg")).length;
 
-describe.skipIf(!READY)("Measure", () => {
+describe.skipIf(!!SKIP.Measure)("Measure", () => {
   let m: Made;
   let zh: any;
   let shapes: any;
@@ -250,7 +258,7 @@ describe.skipIf(!READY)("Measure", () => {
   });
 });
 
-describe.skipIf(!READY)("Render", () => {
+describe.skipIf(!!SKIP.Render)("Render", () => {
   let m: Made;
   beforeAll(() => {
     m = setUp();
@@ -373,7 +381,7 @@ function upgradeRound1(deck: Deck): void {
   deck.write("theme.css", deck.read("theme.css") + "\n.box>.paras{position:relative}\n.arrow>b{margin:0}\n");
 }
 
-describe.skipIf(!READY || !isDir(SAMPLE) || !isFile(SAMPLE_REF))("Sample", () => {
+describe.skipIf(!!SKIP.Sample)("Sample", () => {
   let s: Sampled;
   beforeAll(() => {
     s = convertSample(SAMPLE, SAMPLE_REF, junk, deck => deck.setConfig({ pptx: SAMPLES.sample_pptx ?? {} }));
@@ -432,7 +440,7 @@ describe.skipIf(!READY || !isDir(SAMPLE) || !isFile(SAMPLE_REF))("Sample", () =>
   });
 });
 
-describe.skipIf(!READY || !isDir(ROUND1) || !isFile(ROUND1_REF))("Round1", () => {
+describe.skipIf(!!SKIP.Round1)("Round1", () => {
   let s: Sampled;
   let ref: Pptx;
   beforeAll(() => {

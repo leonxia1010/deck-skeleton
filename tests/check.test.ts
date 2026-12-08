@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hasChrome, newDeck, type Deck } from "./harness.ts";
+import { hasChrome, newDeck, skipping, type Deck } from "./harness.ts";
 
 const CLEAN = "版面查完：没有叠住、超出、没写位置的";
 const LIFTED = '<span class="pill" style="position:absolute;left:36px;top:37px;width:106px">第二步</span>\n'
@@ -11,7 +11,9 @@ const said = (deck: Deck) => deck.runOk("check");
 const liftSecondCard = (deck: Deck) =>
   deck.swap("group", '<span class="pill">第二步</span>\n      <h3>胶囊和里面的字</h3>\n      <p>只含文字的色块会合成一个带字的形状，不用另外标。</p>', LIFTED);
 
-describe.skipIf(!hasChrome())("Check", () => {
+const SKIP = skipping("check.test.ts", { Check: hasChrome() ? "" : "没有 Chrome" });
+
+describe.skipIf(!!SKIP.Check)("Check", () => {
   test("示范页两种语言都干净", async () => {
     await using deck = opened();
     expect(said(deck).trim()).toBe(CLEAN);

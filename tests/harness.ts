@@ -365,3 +365,9 @@ export function hasChrome(): boolean {
     throw e;
   }
 }
+
+export function skipping<G extends string>(file: string, why: Record<G, string>): Record<G, string> {
+  const off = Object.entries<string>(why).filter(([, w]) => w);
+  if (off.length) console.warn(`${file} 跳过：${off.map(([group, w]) => `${group}（${w}）`).join("，")}`);
+  return why;
+}
