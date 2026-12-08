@@ -425,8 +425,9 @@ export class Service {
     }
   }
 
-  private async put(req: Request, path: string): Promise<Response> {
+  private async put(req: Request, path: string, local: boolean): Promise<Response> {
     if (!["/api/review", "/api/grid", "/api/master"].includes(path)) return reply(404, "not found", "text/plain");
+    if (path !== "/api/review" && !local) return reply(403, "出血线和母版位置只能在开着这个服务的那台电脑上改", "text/plain; charset=utf-8");
     let data: Obj;
     try {
       data = fields(await body(req));
@@ -506,7 +507,7 @@ export class Service {
       return route ? route(url, local) : reply(404, "not found", "text/plain");
     }
     if (req.method === "POST") return this.post(req, url.pathname, local);
-    if (req.method === "PUT") return this.put(req, url.pathname);
+    if (req.method === "PUT") return this.put(req, url.pathname, local);
     return reply(501, `Unsupported method (${JSON.stringify(req.method)})`, "text/plain");
   }
 }
