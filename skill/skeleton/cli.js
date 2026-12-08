@@ -13231,26 +13231,363 @@ import { isMainThread } from "worker_threads";
 import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync4, renameSync as renameSync2, statSync as statSync2, writeFileSync as writeFileSync3 } from "fs";
 import { basename as basename3, join as join4 } from "path";
 
+// src/python.ts
+import { getSystemErrorMessage } from "util";
+
+class ValueError extends Error {
+  name = "ValueError";
+}
+
+class PythonTypeError extends Error {
+  name = "TypeError";
+}
+
+class OverflowError extends Error {
+  name = "OverflowError";
+}
+
+class ZeroDivisionError extends Error {
+  name = "ZeroDivisionError";
+}
+
+class KeyError extends Error {
+  name = "KeyError";
+}
+
+class OSError extends Error {
+  name = "OSError";
+}
+var ERRNO = {
+  ENOENT: ["FileNotFoundError", "No such file or directory"],
+  EACCES: ["PermissionError", "Permission denied"],
+  EPERM: ["PermissionError", "Operation not permitted"],
+  EISDIR: ["IsADirectoryError", "Is a directory"],
+  ENOTDIR: ["NotADirectoryError", "Not a directory"],
+  ENAMETOOLONG: ["OSError", "File name too long"]
+};
+function strerror(error) {
+  return error.code !== undefined && Object.hasOwn(ERRNO, error.code) ? ERRNO[error.code][1] : undefined;
+}
+function osError(error, path) {
+  const { code, errno } = error ?? {};
+  if (code === undefined)
+    return error;
+  const [name, text] = Object.hasOwn(ERRNO, code) ? ERRNO[code] : ["OSError", errno === undefined ? code : getSystemErrorMessage(errno)];
+  const translated = new OSError(`${errno === undefined ? "" : `[Errno ${Math.abs(errno)}] `}${text}: ${repr(path)}`);
+  translated.name = name;
+  return translated;
+}
+
+class UnicodeEncodeError extends ValueError {
+  name = "UnicodeEncodeError";
+}
+
+class UnicodeDecodeError extends ValueError {
+  name = "UnicodeDecodeError";
+}
+function continuation(byte) {
+  return byte !== undefined && byte >= 128 && byte <= 191;
+}
+function utf8Step(bytes, at) {
+  const lead = bytes[at];
+  if (lead < 128)
+    return { size: 1, error: null };
+  if (lead < 194 || lead > 244)
+    return { size: 1, error: "invalid start byte" };
+  const left = bytes.length - at;
+  const size = lead < 224 ? 2 : lead < 240 ? 3 : 4;
+  const low = lead === 224 ? 160 : lead === 240 ? 144 : 128;
+  const high = lead === 237 ? 159 : lead === 244 ? 143 : 191;
+  for (let offset = 1;offset < size; offset += 1) {
+    if (offset >= left)
+      return { size: left, error: "unexpected end of data" };
+    const byte = bytes[at + offset];
+    const valid = offset === 1 ? byte >= low && byte <= high : continuation(byte);
+    if (!valid)
+      return { size: offset, error: "invalid continuation byte" };
+  }
+  return { size, error: null };
+}
+function decodeUtf8(bytes) {
+  for (let at = 0;at < bytes.length; ) {
+    const { size, error } = utf8Step(bytes, at);
+    if (error !== null) {
+      const where = size === 1 ? `byte 0x${bytes[at].toString(16).padStart(2, "0")} in position ${at}` : `bytes in position ${at}-${at + size - 1}`;
+      throw new UnicodeDecodeError(`'utf-8' codec can't decode ${where}: ${error}`);
+    }
+    at += size;
+  }
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+}
+
+class IndexError extends Error {
+  name = "IndexError";
+}
+function len(value) {
+  if (typeof value === "string")
+    return [...value].length;
+  if (Array.isArray(value))
+    return value.length;
+  if (typeof value === "object" && value !== null)
+    return Object.keys(value).length;
+  throw new PythonTypeError(`object of type '${typeName(value)}' has no len()`);
+}
+function item(value, index) {
+  if (typeof value === "string")
+    return [...value][index];
+  if (Array.isArray(value))
+    return value[index];
+  throw new KeyError(String(index));
+}
+function at(items, index) {
+  const found = items[index < 0 ? items.length + index : index];
+  if (index < -items.length || found === undefined)
+    throw new IndexError("list index out of range");
+  return found;
+}
+var SPACE = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+var EDGE_SPACE = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "g");
+var LEFT_SPACE = new RegExp(`^[${SPACE}]+`);
+var RIGHT_SPACE = new RegExp(`[${SPACE}]+$`);
+var GAPS = new RegExp(`[${SPACE}]+`);
+var IS_SPACE = new RegExp(`^[${SPACE}]$`);
+var NOT_PRINTABLE = /^[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]$/u;
+var DIGIT = /^\p{Nd}$/u;
+var DECIMAL = /^[+-]?(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$/;
+var SPECIAL = /^([+-]?)(inf|infinity|nan)$/i;
+function strip(text) {
+  return text.replace(EDGE_SPACE, "");
+}
+function lstrip(text) {
+  return text.replace(LEFT_SPACE, "");
+}
+function rstrip(text) {
+  return text.replace(RIGHT_SPACE, "");
+}
+function truthy(value) {
+  if (Array.isArray(value))
+    return value.length > 0;
+  if (typeof value === "object" && value !== null)
+    return Object.keys(value).length > 0;
+  if (typeof value === "number")
+    return value !== 0;
+  return Boolean(value);
+}
+function digitValue(char) {
+  let start = char.codePointAt(0);
+  while (DIGIT.test(String.fromCodePoint(start - 1)))
+    start -= 1;
+  return (char.codePointAt(0) - start) % 10;
+}
+function typeName(value) {
+  if (value === null)
+    return "NoneType";
+  if (typeof value === "boolean")
+    return "bool";
+  if (typeof value === "number")
+    return Number.isInteger(value) ? "int" : "float";
+  if (typeof value === "string")
+    return "str";
+  return Array.isArray(value) ? "list" : "dict";
+}
+function asciiNumber(value) {
+  return [...value].map((char) => char.codePointAt(0) < 128 ? char : DIGIT.test(char) ? String(digitValue(char)) : IS_SPACE.test(char) ? " " : char).join("").replace(/^[ \t-\r]+|[ \t-\r]+$/g, "");
+}
+function toFloat(value) {
+  if (typeof value === "number")
+    return value;
+  if (typeof value === "boolean")
+    return value ? 1 : 0;
+  if (typeof value !== "string")
+    throw new PythonTypeError(`float() argument must be a string or a real number, not '${typeName(value)}'`);
+  const ascii = asciiNumber(value);
+  const special = SPECIAL.exec(ascii);
+  if (special)
+    return special[2].toLowerCase() === "nan" ? NaN : special[1] === "-" ? -Infinity : Infinity;
+  if (!DECIMAL.test(ascii))
+    throw new ValueError(`could not convert string to float: ${repr(value)}`);
+  return Number(ascii.replaceAll("_", ""));
+}
+function toInt(value) {
+  if (typeof value === "number") {
+    if (Number.isNaN(value))
+      throw new ValueError("cannot convert float NaN to integer");
+    if (!Number.isFinite(value))
+      throw new OverflowError("cannot convert float infinity to integer");
+    return BigInt(Math.trunc(value));
+  }
+  if (typeof value === "boolean")
+    return value ? 1n : 0n;
+  if (typeof value !== "string")
+    throw new PythonTypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(value)}'`);
+  const ascii = asciiNumber(value);
+  if (!/^[+-]?\d(?:_?\d)*$/.test(ascii))
+    throw new ValueError(`invalid literal for int() with base 10: ${repr(value)}`);
+  return BigInt(ascii.replaceAll("_", ""));
+}
+function scaled(value, factor) {
+  if (typeof value === "number")
+    return roundInt(value * factor);
+  if (typeof value === "boolean")
+    return value ? factor : 0;
+  if (typeof value === "string" || Array.isArray(value))
+    throw new PythonTypeError(`type ${typeName(value)} doesn't define __round__ method`);
+  throw new PythonTypeError(`unsupported operand type(s) for *: '${typeName(value)}' and 'int'`);
+}
+function lookup(table, key) {
+  if (typeof key === "object" && key !== null)
+    throw new PythonTypeError(`unhashable type: '${typeName(key)}'`);
+  return typeof key === "string" && Object.hasOwn(table, key) ? table[key] : undefined;
+}
+function iterate(value) {
+  if (Array.isArray(value))
+    return [...value];
+  if (typeof value === "string")
+    return [...value];
+  if (typeof value === "object" && value !== null)
+    return Object.keys(value);
+  throw new PythonTypeError(`'${typeName(value)}' object is not iterable`);
+}
+function splitWhitespace(text) {
+  return text.split(GAPS).filter((part) => part);
+}
+function round(value, digits) {
+  return Number.isFinite(value) ? Number(fixed(value, digits)) : value;
+}
+function roundInt(value) {
+  if (Number.isNaN(value))
+    throw new ValueError("cannot convert float NaN to integer");
+  if (!Number.isFinite(value))
+    throw new OverflowError("cannot convert float infinity to integer");
+  return round(value, 0) + 0;
+}
+function mod(value, divisor) {
+  const rest = value % divisor;
+  if (rest === 0)
+    return divisor < 0 ? -0 : 0;
+  return rest < 0 !== divisor < 0 ? rest + divisor : rest;
+}
+function exactDigits(value) {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, Math.abs(value));
+  const bits = view.getBigUint64(0);
+  const biased = Number(bits >> 52n);
+  const fraction = bits & 0xfffffffffffffn;
+  const mantissa = biased ? fraction | 0x10000000000000n : fraction;
+  const power = Math.max(biased, 1) - 1075;
+  return power >= 0 ? [(mantissa << BigInt(power)).toString(), 0] : [(mantissa * 5n ** BigInt(-power)).toString(), power];
+}
+function halfEven(digits, keep) {
+  if (keep < 0)
+    return 0n;
+  const head = BigInt(digits.slice(0, keep) || "0");
+  const rest = digits.slice(keep);
+  return rest[0] > "5" || rest[0] === "5" && (/[1-9]/.test(rest.slice(1)) || head % 2n === 1n) ? head + 1n : head;
+}
+function formatGeneral(value, precision) {
+  if (!Number.isFinite(value))
+    return Number.isNaN(value) ? "nan" : value > 0 ? "inf" : "-inf";
+  const sign = value < 0 || Object.is(value, -0) ? "-" : "";
+  if (value === 0)
+    return `${sign}0`;
+  let [digits, exponent] = exactDigits(value);
+  if (digits.length > precision) {
+    exponent += digits.length - precision;
+    digits = halfEven(digits, precision).toString();
+  }
+  const trimmed = digits.replace(/0+$/, "");
+  exponent += digits.length - trimmed.length;
+  const leading = trimmed.length - 1 + exponent;
+  if (leading < -4 || leading >= precision) {
+    const mantissa = trimmed.length > 1 ? `${trimmed[0]}.${trimmed.slice(1)}` : trimmed;
+    return `${sign}${mantissa}e${leading < 0 ? "-" : "+"}${String(Math.abs(leading)).padStart(2, "0")}`;
+  }
+  if (exponent >= 0)
+    return sign + trimmed + "0".repeat(exponent);
+  const whole = trimmed.length + exponent;
+  return sign + (whole > 0 ? `${trimmed.slice(0, whole)}.${trimmed.slice(whole)}` : `0.${"0".repeat(-whole)}${trimmed}`);
+}
+function formatG(value) {
+  return formatGeneral(value, 6);
+}
+function groupThousands(number) {
+  return number.replace(/\d+/, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ","));
+}
+function floatStr(value) {
+  if (Number.isNaN(value))
+    return "nan";
+  if (!Number.isFinite(value))
+    return value > 0 ? "inf" : "-inf";
+  const magnitude = Math.abs(value);
+  if (magnitude !== 0 && (magnitude < 0.0001 || magnitude >= 10000000000000000)) {
+    const [mantissa, exponent] = value.toExponential().split("e");
+    return `${mantissa}e${exponent.startsWith("-") ? "-" : "+"}${exponent.replace(/^[+-]/, "").padStart(2, "0")}`;
+  }
+  const text = Object.is(value, -0) ? "-0" : String(value);
+  return Number.isInteger(value) ? `${text}.0` : text;
+}
+function fixed(value, digits) {
+  if (!Number.isFinite(value))
+    return Number.isNaN(value) ? "nan" : value > 0 ? "inf" : "-inf";
+  const sign = value < 0 || Object.is(value, -0) ? "-" : "";
+  const [all, exponent] = exactDigits(value);
+  const shift = exponent + digits;
+  const scaled = shift >= 0 ? BigInt(all) * 10n ** BigInt(shift) : halfEven(all, all.length + shift);
+  const text = scaled.toString().padStart(digits + 1, "0");
+  return digits ? `${sign}${text.slice(0, -digits)}.${text.slice(-digits)}` : sign + text;
+}
+function numberRepr(value) {
+  return Number.isInteger(value) ? BigInt(value).toString() : floatStr(value);
+}
+function escape(char, quote) {
+  if (char === quote || char === "\\")
+    return `\\${char}`;
+  if (char === "\t")
+    return "\\t";
+  if (char === `
+`)
+    return "\\n";
+  if (char === "\r")
+    return "\\r";
+  const code = char.codePointAt(0);
+  if (code === 32 || !NOT_PRINTABLE.test(char))
+    return char;
+  if (code <= 255)
+    return `\\x${code.toString(16).padStart(2, "0")}`;
+  if (code <= 65535)
+    return `\\u${code.toString(16).padStart(4, "0")}`;
+  return `\\U${code.toString(16).padStart(8, "0")}`;
+}
+function repr(value) {
+  if (typeof value === "string") {
+    const quote = value.includes("'") && !value.includes('"') ? '"' : "'";
+    return quote + [...value].map((char) => escape(char, quote)).join("") + quote;
+  }
+  if (value === null)
+    return "None";
+  if (typeof value === "boolean")
+    return value ? "True" : "False";
+  if (typeof value === "number")
+    return numberRepr(value);
+  if (Array.isArray(value))
+    return `[${value.map(repr).join(", ")}]`;
+  return `{${Object.entries(value).map(([key, item]) => `${repr(key)}: ${repr(item)}`).join(", ")}}`;
+}
+function str(value) {
+  return typeof value === "string" ? value : repr(value);
+}
+
 // src/deck/archive.ts
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
 
 // src/deck/chars.ts
-var SPACE = String.raw`\t\n\x0b\x0c\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000`;
 var S = `[${SPACE}]`;
 var WORD_CHARS = String.raw`\p{L}\p{N}_`;
 var WORD = `[${WORD_CHARS}]`;
 var STARTS = `(?<!${WORD})`;
 var ENDS = `(?!${WORD})`;
-var DIGIT = String.raw`\p{Nd}`;
-var EDGES = new RegExp(`^${S}+|${S}+$`, "g");
-var GAPS = new RegExp(`${S}+`);
-function strip(text) {
-  return text.replace(EDGES, "");
-}
-function words(text) {
-  return text.split(GAPS).filter(Boolean);
-}
+var DIGIT2 = String.raw`\p{Nd}`;
 function byCodePoint(a, b) {
   const n = Math.min(a.length, b.length);
   for (let k = 0;k < n; k++) {
@@ -13320,7 +13657,7 @@ function stem(fileName) {
   return k > 0 && k < fileName.length - 1 ? fileName.slice(0, k) : fileName;
 }
 function pageName(fileName) {
-  return stem(basename(fileName)).replace(new RegExp(`^${DIGIT}+[-_]`, "u"), "");
+  return stem(basename(fileName)).replace(new RegExp(`^${DIGIT2}+[-_]`, "u"), "");
 }
 
 // src/deck/archive.ts
@@ -13605,7 +13942,7 @@ var CONTEXT = 30;
 function norm(text) {
   return text.replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "");
 }
-function at(sec, k) {
+function at2(sec, k) {
   const node = sec.els[k];
   const [before, after] = sec.around(node);
   return { e: k, tag: node.tag, text: norm(textOf(node)), before: before.slice(-CONTEXT), after: after.slice(0, CONTEXT) };
@@ -16176,7 +16513,7 @@ function inlinedByBuild(node) {
   return node.attrs.some(([, v]) => (v ?? "").startsWith("assets/"));
 }
 function classes(node) {
-  return words(lastValue(node.attrs, "class") ?? "");
+  return splitWhitespace(lastValue(node.attrs, "class") ?? "");
 }
 function isNotes(node) {
   return node.tag === "aside" && classes(node).includes("notes");
@@ -16280,46 +16617,14 @@ function parse(text) {
 function isObj(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function truthy(value) {
-  if (Array.isArray(value))
-    return value.length > 0;
-  if (isObj(value))
-    return Object.keys(value).length > 0;
-  if (typeof value === "number")
-    return value !== 0;
-  return Boolean(value);
-}
-function floatRepr(x) {
-  if (Number.isNaN(x))
-    return "nan";
-  if (!Number.isFinite(x))
-    return x > 0 ? "inf" : "-inf";
-  if (x === 0)
-    return Object.is(x, -0) ? "-0.0" : "0.0";
-  const [mantissa, power] = Math.abs(x).toExponential().split("e");
-  const digits = mantissa.replace(".", "");
-  const exp = Number(power);
-  const sign = x < 0 ? "-" : "";
-  if (exp < -4 || exp >= 16) {
-    const head = digits.length > 1 ? `${digits[0]}.${digits.slice(1)}` : digits;
-    return `${sign}${head}e${exp < 0 ? "-" : "+"}${String(Math.abs(exp)).padStart(2, "0")}`;
-  }
-  if (exp < 0)
-    return `${sign}0.${"0".repeat(-exp - 1)}${digits}`;
-  return `${sign}${digits.slice(0, exp + 1).padEnd(exp + 1, "0")}.${digits.slice(exp + 1) || "0"}`;
-}
-function str(value) {
-  if (typeof value === "string")
-    return value;
-  if (value === null || value === undefined)
-    return "None";
-  if (typeof value === "boolean")
-    return value ? "True" : "False";
+function asText(value) {
   if (typeof value === "bigint")
     return value.toString();
   if (typeof value === "number")
-    return floatRepr(value);
-  return dump(value);
+    return floatStr(value);
+  if (typeof value === "object" && value !== null)
+    return dump(value);
+  return str(value ?? null);
 }
 var SHORT = { '"': "\\\"", "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f" };
 function quote(text, ascii) {
@@ -16343,7 +16648,7 @@ ${" ".repeat(how.indent * depth)}${close}`;
     if (typeof v === "bigint")
       return v.toString();
     if (typeof v === "number")
-      return Number.isFinite(v) ? floatRepr(v) : Number.isNaN(v) ? "NaN" : v > 0 ? "Infinity" : "-Infinity";
+      return Number.isFinite(v) ? floatStr(v) : Number.isNaN(v) ? "NaN" : v > 0 ? "Infinity" : "-Infinity";
     if (typeof v === "string")
       return quote(v, how.ascii ?? false);
     if (Array.isArray(v))
@@ -16368,66 +16673,12 @@ var max = (xs) => pick(xs, (a, b) => a > b);
 var min = (xs) => pick(xs, (a, b) => a < b);
 var has = (box, item) => typeof box === "string" ? typeof item === "string" && box.includes(item) : Array.isArray(box) && box.includes(item);
 var get = (spec, key, otherwise) => (key in spec) ? spec[key] : otherwise;
-function escape(text) {
+function escape2(text) {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;" })[c]);
 }
-function decimal(x) {
-  const abs = Math.abs(x);
-  const [whole, frac = ""] = (abs < 1000000000000000000000 ? abs.toFixed(100) : BigInt(abs).toString()).split(".");
-  let digits = whole + frac, point = whole.length;
-  const lead = digits.length - digits.replace(/^0+/, "").length;
-  digits = digits.slice(lead).replace(/0+$/, "");
-  point -= lead;
-  return { digits, point };
-}
-function rounded(d, keep) {
-  if (keep < 0)
-    return { digits: "", point: d.point };
-  const head = d.digits.slice(0, keep), rest = d.digits.slice(keep);
-  const up = rest > "5" || rest === "5" && Number(head.at(-1) ?? "0") % 2 === 1;
-  if (!up)
-    return { digits: head.replace(/0+$/, ""), point: d.point };
-  const bumped = (BigInt(head || "0") + 1n).toString().padStart(keep, "0");
-  const grew = bumped.length > keep;
-  return { digits: bumped.replace(/0+$/, ""), point: d.point + (grew ? 1 : 0) };
-}
-function negative(x) {
-  return x < 0 || Object.is(x, -0);
-}
-function fixed(x, places) {
-  const d = decimal(x);
-  const r = d.digits ? rounded(d, d.point + places) : d;
-  const all = r.digits.padEnd(r.point + places, "0");
-  const cut = all.length - places;
-  const whole = cut > 0 ? all.slice(0, cut) : "0";
-  const frac = cut >= 0 ? all.slice(cut) : "0".repeat(-cut) + all;
-  return `${negative(x) ? "-" : ""}${whole}${places ? "." + frac.slice(0, places).padEnd(places, "0") : ""}`;
-}
-function grouped(whole) {
-  return whole.replace(/\B(?=(\d{3})+$)/g, ",");
-}
-function general(x, precision) {
-  if (Number.isNaN(x))
-    return "nan";
-  if (!Number.isFinite(x))
-    return x > 0 ? "inf" : "-inf";
-  const sign = negative(x) ? "-" : "";
-  if (x === 0)
-    return `${sign}0`;
-  const r = rounded(decimal(x), precision);
-  const exp = r.point - 1;
-  if (exp < -4 || exp >= precision) {
-    const head = r.digits.length > 1 ? `${r.digits[0]}.${r.digits.slice(1)}` : r.digits;
-    return `${sign}${head}e${exp < 0 ? "-" : "+"}${String(Math.abs(exp)).padStart(2, "0")}`;
-  }
-  if (exp < 0)
-    return `${sign}0.${"0".repeat(-exp - 1)}${r.digits}`;
-  const whole = r.digits.slice(0, exp + 1).padEnd(exp + 1, "0"), frac = r.digits.slice(exp + 1);
-  return `${sign}${grouped(whole)}${frac ? "." + frac : ""}`;
-}
 function fmt(v, spec) {
-  const text = typeof v === "bigint" ? v < 0n ? "-" + grouped((-v).toString()) : grouped(v.toString()) : general(v, 10);
-  return escape(`${str(get(spec, "prefix", ""))}${text}${str(get(spec, "suffix", ""))}`);
+  const text = groupThousands(typeof v === "bigint" ? v.toString() : formatGeneral(v, 10));
+  return escape2(`${asText(get(spec, "prefix", ""))}${text}${asText(get(spec, "suffix", ""))}`);
 }
 function check(raw, where) {
   const bad = (msg) => {
@@ -16453,7 +16704,7 @@ function check(raw, where) {
   for (const s of list) {
     const vals = get(s, "values", []);
     if (vals.length !== categories.length)
-      bad(`\u300C${str(get(s, "name", ""))}\u300D\u6709 ${vals.length} \u4E2A\u6570\uFF0C\u7C7B\u522B\u6709 ${categories.length} \u4E2A\uFF0C\u8981\u4E00\u6837\u591A`);
+      bad(`\u300C${asText(get(s, "name", ""))}\u300D\u6709 ${vals.length} \u4E2A\u6570\uFF0C\u7C7B\u522B\u6709 ${categories.length} \u4E2A\uFF0C\u8981\u4E00\u6837\u591A`);
     if (vals.some((v) => !isNum(v)))
       bad("values \u91CC\u53EA\u80FD\u662F\u6570\u5B57");
   }
@@ -16477,7 +16728,7 @@ function check(raw, where) {
     bad("\u6570\u5B57\u4E0D\u80FD\u5168\u662F 0");
   for (const name of get(spec, "highlight", [])) {
     if (!categories.includes(name))
-      bad(`highlight \u91CC\u7684\u300C${str(name)}\u300D\u4E0D\u5728 categories \u91CC`);
+      bad(`highlight \u91CC\u7684\u300C${asText(name)}\u300D\u4E0D\u5728 categories \u91CC`);
   }
   return spec;
 }
@@ -16501,11 +16752,11 @@ function dim(spec, cat) {
 function legend(spec) {
   if (spec.series.length < 2)
     return "";
-  const items = spec.series.map((s, k) => `<p><i class="ch-s${k % 6 + 1}"></i>${escape(str(s.name))}</p>`).join("");
+  const items = spec.series.map((s, k) => `<p><i class="ch-s${k % 6 + 1}"></i>${escape2(asText(s.name))}</p>`).join("");
   return `<div class="ch-legend">${items}</div>`;
 }
 function catNames(spec) {
-  return '<div class="ch-cats">' + spec.categories.map((c) => `<p>${escape(str(c))}</p>`).join("") + "</div>";
+  return '<div class="ch-cats">' + spec.categories.map((c) => `<p>${escape2(asText(c))}</p>`).join("") + "</div>";
 }
 function segments(spec, i, pos) {
   const out = [];
@@ -16539,7 +16790,7 @@ function bars(spec, vertical) {
       return stacked ? bar + text : `<div class="ch-col">${bar}${text}</div>`;
     });
     const inner = stacked ? `<div class="ch-col">${parts.join("")}</div>` : parts.join("");
-    const name = vertical ? "" : `<p class="ch-name">${escape(str(cat))}</p>`;
+    const name = vertical ? "" : `<p class="ch-name">${escape2(asText(cat))}</p>`;
     return `<div class="ch-cat${dim(spec, cat)}">${name}<div class="ch-cols">${inner}</div></div>`;
   });
   const zero = `<i class="ch-zero" style="${start}:${fixed(pos(0n), 2)}%"></i>`;
@@ -16587,7 +16838,7 @@ function pie(spec, hole) {
       paths.push(`<path class="${cls}${solo}" d="${d}"/>`);
     }
     const num = truthy(get(spec, "labels", true)) ? `<b>${fmt(v, spec)}</b>` : "";
-    rows.push(`<p class="${dim(spec, cat).trim()}"><i class="ch-s${k % 6 + 1}"></i><span>${escape(str(cat))}</span>${num}</p>`);
+    rows.push(`<p class="${dim(spec, cat).trim()}"><i class="ch-s${k % 6 + 1}"></i><span>${escape2(asText(cat))}</span>${num}</p>`);
     start = end;
   });
   return `<div class="ch ch-pie"><svg viewBox="-1 -1 2 2">${paths.join("")}</svg><div class="ch-key">${rows.join("")}</div></div>`;
@@ -16703,7 +16954,7 @@ function fontsIn(v) {
     const file = text(f.file, `${where}.file`), family = text(f.family, `${where}.family`);
     if (!file || !family)
       bad(`\u7684 ${where} \u8981\u5199 file\uFF08\u5B57\u4F53\u6587\u4EF6\uFF09\u548C family\uFF08\u5B57\u4F53\u540D\uFF09`);
-    return { file, family, weight: str("weight" in f ? f.weight : "400"), style: str("style" in f ? f.style : "normal") };
+    return { file, family, weight: asText("weight" in f ? f.weight : "400"), style: asText("style" in f ? f.style : "normal") };
   });
 }
 function gridIn(v) {
@@ -16778,7 +17029,7 @@ function readConfig(root) {
   };
 }
 function versionName(id, name) {
-  return truthy(name.zh) ? str(name.zh) : id;
+  return truthy(name.zh) ? asText(name.zh) : id;
 }
 function outputName(root, cfg, vid) {
   const base = cfg.output || basename2(root) + ".html";
@@ -17968,7 +18219,7 @@ function marks2(text, where) {
   const { found, unclosed } = marks(text);
   if (unclosed.length)
     throw new DeckError(`${where}\uFF1A\u6807\u4E86 data-for \u7684 <${unclosed[0]}> \u6CA1\u5199\u7ED3\u675F\u6807\u7B7E\uFF0C\u4E0D\u77E5\u9053\u54EA\u4E00\u6BB5\u53EA\u7ED9\u8FD9\u4E2A\u7248\u672C`);
-  const empty = found.find((m) => !words(m.value).length);
+  const empty = found.find((m) => !splitWhitespace(m.value).length);
   if (empty)
     throw new DeckError(`${where}\uFF1A<${empty.tag}> \u7684 data-for \u662F\u7A7A\u7684\uFF0C\u5199\u4E0A\u7ED9\u8C01\u770B\uFF0C\u5982 data-for="internal"`);
   return found;
@@ -17980,7 +18231,7 @@ function onlyFor(text, audience, where) {
     if (m.start < pos)
       continue;
     out.push(text.slice(pos, m.start));
-    if (words(m.value).includes(audience)) {
+    if (splitWhitespace(m.value).includes(audience)) {
       out.push(text.slice(m.start, m.tagEnd).replace(FOR_ATTR, ""));
       pos = m.tagEnd;
     } else
@@ -17989,11 +18240,11 @@ function onlyFor(text, audience, where) {
   return out.join("") + text.slice(pos);
 }
 function audiencesIn(text, where) {
-  return new Set(marks2(text, where).flatMap((m) => words(m.value)));
+  return new Set(marks2(text, where).flatMap((m) => splitWhitespace(m.value)));
 }
 function gridCss(cfg) {
   return cfg.grid.size ? `
-:root{` + [...cfg.grid].map(([k, v]) => `--${k}:${str(v)}px;`).join("") + "}" : "";
+:root{` + [...cfg.grid].map(([k, v]) => `--${k}:${asText(v)}px;`).join("") + "}" : "";
 }
 function git2(root, args) {
   const r = Bun.spawnSync(["git", "-C", root, ...args], { stdout: "pipe", stderr: "pipe" });
@@ -18033,7 +18284,7 @@ function parsePage(fileName, text, langs) {
       notes.set(l, found.filter(Boolean).join(`
 `));
   }
-  return { name, hidden: head.includes("<!-- hidden -->"), pageFor: pageFor ? words(pageFor[1]) : null, secs, notes };
+  return { name, hidden: head.includes("<!-- hidden -->"), pageFor: pageFor ? splitWhitespace(pageFor[1]) : null, secs, notes };
 }
 function dress(section, name, lang, langs, where, how = {}) {
   const gt = section.indexOf(">");
@@ -18069,8 +18320,8 @@ function loadMaster(root, langs) {
 function masterCss(cfg) {
   const out = [];
   for (const [name, b] of cfg.master) {
-    const height = b.h !== null ? `${str(b.h)}px` : "auto";
-    out.push(`.slide [data-m="${name}"]{left:${str(b.x)}px;top:${str(b.y)}px;right:auto;bottom:auto;width:${str(b.w)}px;height:${height}}`);
+    const height = b.h !== null ? `${asText(b.h)}px` : "auto";
+    out.push(`.slide [data-m="${name}"]{left:${asText(b.x)}px;top:${asText(b.y)}px;right:auto;bottom:auto;width:${asText(b.w)}px;height:${height}}`);
   }
   return out.length ? `
 ` + out.join(`
@@ -18123,7 +18374,7 @@ function readPages(root, langs) {
       if (!(e instanceof DeckError) || !isHidden(text))
         throw e;
       const head = PAGE_FOR.exec(headOf(text));
-      p = { name: pageName(fileName), file: fileName, for: head ? words(head[1]) : null, hidden: true, broken: e.message, secs: blankSecs(langs), notes: new Map, used: new Set };
+      p = { name: pageName(fileName), file: fileName, for: head ? splitWhitespace(head[1]) : null, hidden: true, broken: e.message, secs: blankSecs(langs), notes: new Map, used: new Set };
     }
     const twin = pages.findIndex((q) => q.name === p.name);
     if (twin >= 0) {
@@ -18157,7 +18408,7 @@ function select(pages, view) {
   return out;
 }
 function workMarks(p) {
-  return (p.for?.length ? ` data-page-for="${p.for.join(" ")}"` : "") + (p.hidden ? " data-hidden" : "") + (p.broken ? ` data-broken="${escape(p.broken)}"` : "");
+  return (p.for?.length ? ` data-page-for="${p.for.join(" ")}"` : "") + (p.hidden ? " data-hidden" : "") + (p.broken ? ` data-broken="${escape2(p.broken)}"` : "");
 }
 function dressPages(pages, langs, pageNumber, master, work) {
   const byLang = new Map(langs.map((l) => [l, []]));
@@ -18387,7 +18638,7 @@ async function assemble(root, cfg, how = {}) {
   const parts = [
     ["{{LANG}}", langs[0]],
     ["{{FAVICON}}", favicon],
-    ["{{TITLE}}", escape(cfg.title.get(langs[0]))],
+    ["{{TITLE}}", escape2(cfg.title.get(langs[0]))],
     ["{{STYLE}}", file("deck.css")],
     ["{{REVIEW_STYLE}}", final ? "" : devStyle.map(file).join(`
 `) + audienceCss(versions)],
@@ -18881,7 +19132,7 @@ import { basename as basename6, dirname as dirname3, join as join9 } from "path"
 // src/deck/pages.ts
 import { existsSync as existsSync7, readdirSync as readdirSync5, readFileSync as readFileSync6, renameSync as renameSync3, unlinkSync as unlinkSync2, writeFileSync as writeFileSync6 } from "fs";
 import { basename as basename5, join as join8 } from "path";
-import { getSystemErrorMessage } from "util";
+import { getSystemErrorMessage as getSystemErrorMessage2 } from "util";
 class Conflict extends DeckError {
   current;
   constructor(message, current = null) {
@@ -18902,7 +19153,7 @@ var WHAT = {
 };
 var GONE = "\u540E\u6765\u53C8\u6539\u8FC7\uFF0C\u548C\u8FD9\u6761\u5BF9\u4E0D\u4E0A\u4E86\uFF0C\u6CA1\u64A4\u3002\u8981\u9000\u56DE\u53BB\u5C31\u5230\u5B58\u6863\u91CC\u627E";
 var AUDIENCE_NAMES = new Map([["internal", "\u81EA\u5DF1\u4EBA"], ["external", "\u5BA2\u6237"]]);
-var NUMBERED = new RegExp(`^${DIGIT}+([-_])`, "u");
+var NUMBERED = new RegExp(`^${DIGIT2}+([-_])`, "u");
 var HIDDEN_LINE = /<!-- hidden -->[ \t]*\n?/;
 var LEADING_BLANK = /^[ \t]*\n?/;
 var LEFT_OVER = /^\.[\s\S]*\.(?:moving|tmp)$/;
@@ -18927,7 +19178,7 @@ function forLine(text) {
 }
 function forOf(text) {
   const m = PAGE_FOR.exec(head(text));
-  return m ? words(m[1]) : null;
+  return m ? splitWhitespace(m[1]) : null;
 }
 function forComment(who) {
   return who?.length ? `<!-- for: ${who.join(" ")} -->` : "";
@@ -19010,8 +19261,8 @@ function putBack(dir, snap) {
 function isSystemError2(e) {
   return e instanceof Error && typeof e.errno === "number";
 }
-function strerror(e) {
-  const said = getSystemErrorMessage(e.errno);
+function strerror2(e) {
+  const said = getSystemErrorMessage2(e.errno);
   return said ? said[0].toUpperCase() + said.slice(1) : String(e);
 }
 function writeList(root, items) {
@@ -19039,7 +19290,7 @@ function writeList(root, items) {
     if (!isSystemError2(e))
       throw e;
     putBack(dir, snap);
-    throw new Conflict(`\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\uFF1A\u300C${step}\u300D\u8FD9\u4E00\u6B65\u6CA1\u505A\u6210\uFF08${strerror(e)}\uFF09\uFF0C\u5DF2\u7ECF\u5168\u90E8\u9000\u56DE\u4FDD\u5B58\u4E4B\u524D\u7684\u6837\u5B50`);
+    throw new Conflict(`\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\uFF1A\u300C${step}\u300D\u8FD9\u4E00\u6B65\u6CA1\u505A\u6210\uFF08${strerror2(e)}\uFF09\uFF0C\u5DF2\u7ECF\u5168\u90E8\u9000\u56DE\u4FDD\u5B58\u4E4B\u524D\u7684\u6837\u5B50`);
   }
   return target;
 }
@@ -19269,7 +19520,7 @@ function undone(root, c, items) {
   if (kind === "hide" || kind === "unhide" || kind === "page-for") {
     const i = items[k];
     const text = read(root, i.file);
-    const now = kind !== "page-for" ? withHidden(text, kind === "unhide") : withFor(text, truthy(c.old) ? words(PAGE_FOR.exec(c.old)[1]) : null);
+    const now = kind !== "page-for" ? withHidden(text, kind === "unhide") : withFor(text, truthy(c.old) ? splitWhitespace(PAGE_FOR.exec(c.old)[1]) : null);
     items[k] = { kind: "rewritten", name: i.name, file: i.file, text: now, wasHidden: hiddenOf(text) };
   } else if (kind === "delete") {
     if (k >= 0)
@@ -19338,15 +19589,13 @@ var HEAD_TAG = new RegExp(`^<([${WORD_CHARS}-]+)`, "u");
 var DATA_URL = new RegExp(`=${S}*["']?data:`, "u");
 var BR_END = new RegExp(`<br${S}*/?>${S}*$`, "u");
 var BR_TAIL = new RegExp(`<br>${S}*$`, "u");
-var LEFT_SPACE = new RegExp(`^${S}+`, "u");
-var RIGHT_SPACE = new RegExp(`${S}+$`, "u");
 var SECTION2 = new RegExp(`<section${ENDS}[\\s\\S]*?</section>`, "gu");
 var LANG_ATTR = new RegExp(`${STARTS}lang="([^"]+)"`, "u");
 var ATTRIBUTE = new RegExp(`${S}+([^${SPACE}=>/]+)(?:${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+))?`, "dgu");
 var STEM_BAD = new RegExp(`[^${WORD_CHARS}\\u4e00-\\u9fff.\\-]+`, "gu");
-var SIZE = [new RegExp(`^-?${DIGIT}+(?:\\.${DIGIT}+)?(?:px|%)$`, "u"), "\u4F4D\u7F6E\u548C\u5927\u5C0F\u8981\u5199\u6210\u50CF\u7D20\u6216\u767E\u5206\u6BD4"];
+var SIZE = [new RegExp(`^-?${DIGIT2}+(?:\\.${DIGIT2}+)?(?:px|%)$`, "u"), "\u4F4D\u7F6E\u548C\u5927\u5C0F\u8981\u5199\u6210\u50CF\u7D20\u6216\u767E\u5206\u6BD4"];
 var THEMED = `var\\(--(?<theme>[${WORD_CHARS}-]+)\\)`;
-var RGB = `rgba?\\(${S}*(${DIGIT}{1,3})${S}*,${S}*(${DIGIT}{1,3})${S}*,${S}*(${DIGIT}{1,3})${S}*(?:,${S}*(0|1|0?\\.${DIGIT}+)${S}*)?\\)`;
+var RGB = `rgba?\\(${S}*(${DIGIT2}{1,3})${S}*,${S}*(${DIGIT2}{1,3})${S}*,${S}*(${DIGIT2}{1,3})${S}*(?:,${S}*(0|1|0?\\.${DIGIT2}+)${S}*)?\\)`;
 var THEMED_WHOLE = new RegExp(`^${THEMED}$`, "u");
 var THEMED_ANY = new RegExp(THEMED, "gu");
 var RGB_WHOLE = new RegExp(`^${RGB}$`, "u");
@@ -19372,8 +19621,6 @@ var IMAGE_TYPES = new Map([
 var seq = 0;
 var esc = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 var escAttr = (value) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-var lstrip = (text) => text.replace(LEFT_SPACE, "");
-var rstrip = (text) => text.replace(RIGHT_SPACE, "");
 var textIn = (v) => typeof v === "string" ? v : "";
 var attr = (n, name) => n.attrs.findLast(([k]) => k === name)?.[1] ?? null;
 var hasAttr = (n, name) => n.attrs.some(([k]) => k === name);
@@ -19426,7 +19673,7 @@ function short(source, n = 60) {
   return points.length <= n ? text : points.slice(0, n).join("") + "\u2026";
 }
 function atJson(sec, k) {
-  const a = at(sec, k);
+  const a = at2(sec, k);
   return { e: BigInt(a.e), tag: a.tag, text: a.text, before: a.before, after: a.after };
 }
 function known(oldInner) {
@@ -19528,7 +19775,7 @@ function sectionSpan(text, lang, langs, where) {
     if ((got ? got[1] : langs[0]) === lang)
       return [m.index, m.index + m[0].length];
   }
-  throw new Conflict(`${where} \u91CC\u6CA1\u6709 lang="${str(lang ?? null)}" \u7684\u9875\u9762\u4E86\uFF0C\u5237\u65B0\u9875\u9762\u518D\u770B`);
+  throw new Conflict(`${where} \u91CC\u6CA1\u6709 lang="${asText(lang ?? null)}" \u7684\u9875\u9762\u4E86\uFF0C\u5237\u65B0\u9875\u9762\u518D\u770B`);
 }
 function fits(sec, k, at) {
   const [before, after] = sec.around(sec.els[k]);
@@ -19639,17 +19886,17 @@ function changesMd(root, changes, cfg) {
       for (const c of items) {
         if (c.page !== page)
           continue;
-        const who = truthy(c.by) ? `\uFF0C${str(c.by)} \u6539` : "";
+        const who = truthy(c.by) ? `\uFF0C${asText(c.by)} \u6539` : "";
         const wait = lost.has(c.id) && !sync.includes(c) ? (isPageKind(c.kind) ? "" : "\u8FD9\u4E00\u6BB5") + "\u540E\u6765\u53C8\u6539\u8FC7\uFF0C\u4EE5\u6587\u4EF6\u91CC\u73B0\u5728\u7684\u4E3A\u51C6\uFF0C" : truthy(c.sync) ? `\u5F85\u540C\u6B65\uFF1A${c.sync.join("\u3001")}\uFF0C` : "";
         const at = c.at;
-        const did = !truthy(c.label) ? `\u300C${short(c.old) || "\uFF08\u7A7A\uFF09"}\u300D\u2192\u300C${short(c.new) || "\uFF08\u7A7A\uFF09"}\u300D` : !truthy(at) ? ` ${str(c.label)}` : ` ${str(c.label)}\uFF0C\u5728\u300C${short(at.text, 20) || str(at.tag)}\u300D${"place" in c ? str(c.place) : "\u4E0A"}`;
-        out.push(`- [${str(c.what)}] ${str(c.lang)}${truthy(c.lang) ? did : lstrip(did)}\uFF08${wait}\u7F16\u53F7 ${str(c.id)}${who}\uFF0C${c.ts.slice(0, 16).replaceAll("T", " ")}\uFF09`);
+        const did = !truthy(c.label) ? `\u300C${short(c.old) || "\uFF08\u7A7A\uFF09"}\u300D\u2192\u300C${short(c.new) || "\uFF08\u7A7A\uFF09"}\u300D` : !truthy(at) ? ` ${asText(c.label)}` : ` ${asText(c.label)}\uFF0C\u5728\u300C${short(at.text, 20) || asText(at.tag)}\u300D${"place" in c ? asText(c.place) : "\u4E0A"}`;
+        out.push(`- [${asText(c.what)}] ${asText(c.lang)}${truthy(c.lang) ? did : lstrip(did)}\uFF08${wait}\u7F16\u53F7 ${asText(c.id)}${who}\uFF0C${c.ts.slice(0, 16).replaceAll("T", " ")}\uFF09`);
       }
       out.push("");
     }
     return out;
   };
-  const out = [`# \u9875\u9762\u4E0A\u7684\u6539\u52A8\uFF1A${str(title)}`, "", "\u5728\u9875\u9762\u4E0A\u76F4\u63A5\u6539\u7684\u5730\u65B9\uFF0C\u5DF2\u7ECF\u5199\u8FDB pages/ \u4E86\uFF0C\u4E0D\u7528\u518D\u6539\u4E00\u904D\u3002", ""];
+  const out = [`# \u9875\u9762\u4E0A\u7684\u6539\u52A8\uFF1A${asText(title)}`, "", "\u5728\u9875\u9762\u4E0A\u76F4\u63A5\u6539\u7684\u5730\u65B9\uFF0C\u5DF2\u7ECF\u5199\u8FDB pages/ \u4E86\uFF0C\u4E0D\u7528\u518D\u6539\u4E00\u904D\u3002", ""];
   if (sync.length)
     out.push("## \u5F85\u540C\u6B65", "", '\u8FD9\u4E9B\u5730\u65B9\u53EA\u6539\u4E86\u4E00\u79CD\u8BED\u8A00\u3002\u628A\u522B\u7684\u8BED\u8A00\u8DDF\u7740\u6539\u597D\uFF0C\u518D\u628A\u7F16\u53F7\u5199\u8FDB review/done.json\uFF08\u5982 ["e1a2b3"]\uFF09\u3002', "", ...lines(sync));
   if (rest.length)
@@ -19802,7 +20049,7 @@ function newKid(src, a, like, spec, colors) {
         pieces.push([a + cell.start, a + cell.end]);
         said.push(norm(textOf(cell)));
       } else {
-        const inner = cleanInline(str(html), src.slice(a + cell.openEnd, a + cell.closeStart), colors);
+        const inner = cleanInline(asText(html), src.slice(a + cell.openEnd, a + cell.closeStart), colors);
         pieces.push(withoutId(cell.raw), inner, src.slice(a + cell.closeStart, a + cell.end));
         said.push(plain(inner));
       }
@@ -19813,7 +20060,7 @@ function newKid(src, a, like, spec, colors) {
   }
   if (spec.html === null || spec.html === undefined)
     return [[head, [a + like.openEnd, a + like.end]], noun, norm(textOf(like))];
-  const inner = cleanInline(str(spec.html), src.slice(a + like.openEnd, a + like.closeStart), colors);
+  const inner = cleanInline(asText(spec.html), src.slice(a + like.openEnd, a + like.closeStart), colors);
   if (!plain(inner))
     throw new Conflict(`\u65B0\u52A0\u7684\u8FD9\u4E00${noun}\u662F\u7A7A\u7684\uFF0C\u6CA1\u5199`);
   return [[head, inner, `</${like.tag}>`], noun, plain(inner)];
@@ -20032,7 +20279,7 @@ function boxLabel(oldTag, newTag) {
 }
 function boxValue(root, prop, value) {
   const rule = BOX_RULES.get(prop);
-  if (!rule || value !== null && !rule[0].test(str(value)))
+  if (!rule || value !== null && !rule[0].test(asText(value)))
     throw new Conflict((rule ?? SIZE)[1]);
   const v = value;
   const named = v ? THEMED_WHOLE.exec(v) : null;
@@ -20127,7 +20374,7 @@ function audiences(cfg) {
 }
 function forOfNode(node) {
   const value = attr(node, "data-for");
-  return value !== null ? words(value) : null;
+  return value !== null ? splitWhitespace(value) : null;
 }
 function outerFor(node, src) {
   for (let n = node.parent;n !== null && n.tag !== "section"; n = n.parent) {
@@ -20609,7 +20856,7 @@ function resolveMarks(root, cfg, state) {
       const at = m.at;
       if (!isObj(at))
         continue;
-      const key = `${page}\x00${str(m.lang ?? null)}`;
+      const key = `${page}\x00${asText(m.lang ?? null)}`;
       if (!cache.has(key)) {
         try {
           const path = pageFile(root, page);
@@ -20622,7 +20869,7 @@ function resolveMarks(root, cfg, state) {
           cache.set(key, null);
         }
       }
-      const sec = cache.get(key), id = str(m.id);
+      const sec = cache.get(key), id = asText(m.id);
       out.set(id, null);
       if (sec === null)
         continue;
@@ -20705,11 +20952,8 @@ function sources(root) {
 function isNumber(v) {
   return typeof v === "number" || typeof v === "bigint";
 }
-function pyRound(v) {
-  if (typeof v === "bigint")
-    return v;
-  const floor = Math.floor(v), rest = v - floor;
-  return BigInt(rest > 0.5 || rest === 0.5 && floor % 2 !== 0 ? floor + 1 : floor);
+function roundToInt(v) {
+  return typeof v === "bigint" ? v : BigInt(roundInt(v));
 }
 function broken(e) {
   if (e instanceof BrokenFile)
@@ -20781,7 +21025,7 @@ function editsIn(edits) {
   return edits;
 }
 function byIn(data) {
-  return codePoints(truthy(data.by) ? str(data.by) : "", 0, 40);
+  return codePoints(truthy(data.by) ? asText(data.by) : "", 0, 40);
 }
 function shaIn(v) {
   if (!truthy(v))
@@ -21187,14 +21431,14 @@ class Service {
     if (typeof name !== "string" || !GRID_KEYS.includes(name) || !(value === null || value === undefined || isNumber(value))) {
       return reply(400, "\u4E0D\u8BA4\u8BC6\u7684\u51FA\u8840\u7EBF", "text/plain; charset=utf-8");
     }
-    return this.putSetting("grid", name, value === null || value === undefined ? null : pyRound(value));
+    return this.putSetting("grid", name, value === null || value === undefined ? null : roundToInt(value));
   }
   putMaster(name, box) {
     const keys = isObj(box) ? Object.keys(box) : [];
     const boxOk = box === null || box === undefined || isObj(box) && ["x", "y", "w"].every((k) => keys.includes(k)) && keys.every((k) => BOX_KEYS.includes(k)) && Object.values(box).every(isNumber);
     if (typeof name !== "string" || !NAME2.test(name) || !boxOk)
       return reply(400, "\u6BCD\u7248\u5143\u7D20\u7684\u540D\u5B57\u6216\u4F4D\u7F6E\u4E0D\u5BF9", "text/plain; charset=utf-8");
-    const rounded = isObj(box) ? Object.fromEntries(Object.entries(box).map(([k, v]) => [k, pyRound(v)])) : null;
+    const rounded = isObj(box) ? Object.fromEntries(Object.entries(box).map(([k, v]) => [k, roundToInt(v)])) : null;
     return this.putSetting("master", name, rounded);
   }
   putSetting(key, name, value) {
@@ -21280,358 +21524,6 @@ async function serve(root, argv) {
 // src/deck/topptx.ts
 import { existsSync as existsSync11, realpathSync as realpathSync5, statSync as statSync7, writeFileSync as writeFileSync10 } from "fs";
 import { basename as basename8, join as join14, resolve as resolve4 } from "path";
-
-// src/pptx/python.ts
-import { getSystemErrorMessage as getSystemErrorMessage2 } from "util";
-
-class ValueError extends Error {
-  name = "ValueError";
-}
-
-class PythonTypeError extends Error {
-  name = "TypeError";
-}
-
-class OverflowError extends Error {
-  name = "OverflowError";
-}
-
-class ZeroDivisionError extends Error {
-  name = "ZeroDivisionError";
-}
-
-class KeyError extends Error {
-  name = "KeyError";
-}
-
-class OSError extends Error {
-  name = "OSError";
-}
-var ERRNO = {
-  ENOENT: ["FileNotFoundError", "No such file or directory"],
-  EACCES: ["PermissionError", "Permission denied"],
-  EPERM: ["PermissionError", "Operation not permitted"],
-  EISDIR: ["IsADirectoryError", "Is a directory"],
-  ENOTDIR: ["NotADirectoryError", "Not a directory"],
-  ENAMETOOLONG: ["OSError", "File name too long"]
-};
-function strerror2(error) {
-  return error.code !== undefined && Object.hasOwn(ERRNO, error.code) ? ERRNO[error.code][1] : undefined;
-}
-function osError(error, path) {
-  const { code, errno } = error ?? {};
-  if (code === undefined)
-    return error;
-  const [name, text] = Object.hasOwn(ERRNO, code) ? ERRNO[code] : ["OSError", errno === undefined ? code : getSystemErrorMessage2(errno)];
-  const translated = new OSError(`${errno === undefined ? "" : `[Errno ${Math.abs(errno)}] `}${text}: ${repr(path)}`);
-  translated.name = name;
-  return translated;
-}
-
-class UnicodeEncodeError extends ValueError {
-  name = "UnicodeEncodeError";
-}
-
-class UnicodeDecodeError extends ValueError {
-  name = "UnicodeDecodeError";
-}
-function continuation(byte) {
-  return byte !== undefined && byte >= 128 && byte <= 191;
-}
-function utf8Step(bytes, at) {
-  const lead = bytes[at];
-  if (lead < 128)
-    return { size: 1, error: null };
-  if (lead < 194 || lead > 244)
-    return { size: 1, error: "invalid start byte" };
-  const left = bytes.length - at;
-  const size = lead < 224 ? 2 : lead < 240 ? 3 : 4;
-  const low = lead === 224 ? 160 : lead === 240 ? 144 : 128;
-  const high = lead === 237 ? 159 : lead === 244 ? 143 : 191;
-  for (let offset = 1;offset < size; offset += 1) {
-    if (offset >= left)
-      return { size: left, error: "unexpected end of data" };
-    const byte = bytes[at + offset];
-    const valid = offset === 1 ? byte >= low && byte <= high : continuation(byte);
-    if (!valid)
-      return { size: offset, error: "invalid continuation byte" };
-  }
-  return { size, error: null };
-}
-function decodeUtf8(bytes) {
-  for (let at = 0;at < bytes.length; ) {
-    const { size, error } = utf8Step(bytes, at);
-    if (error !== null) {
-      const where = size === 1 ? `byte 0x${bytes[at].toString(16).padStart(2, "0")} in position ${at}` : `bytes in position ${at}-${at + size - 1}`;
-      throw new UnicodeDecodeError(`'utf-8' codec can't decode ${where}: ${error}`);
-    }
-    at += size;
-  }
-  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
-}
-
-class IndexError extends Error {
-  name = "IndexError";
-}
-function len(value) {
-  if (typeof value === "string")
-    return [...value].length;
-  if (Array.isArray(value))
-    return value.length;
-  if (typeof value === "object" && value !== null)
-    return Object.keys(value).length;
-  throw new PythonTypeError(`object of type '${typeName(value)}' has no len()`);
-}
-function item(value, index) {
-  if (typeof value === "string")
-    return [...value][index];
-  if (Array.isArray(value))
-    return value[index];
-  throw new KeyError(String(index));
-}
-function at2(items, index) {
-  const found = items[index < 0 ? items.length + index : index];
-  if (index < -items.length || found === undefined)
-    throw new IndexError("list index out of range");
-  return found;
-}
-var SPACE2 = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
-var EDGE_SPACE = new RegExp(`^[${SPACE2}]+|[${SPACE2}]+$`, "g");
-var IS_SPACE = new RegExp(`^[${SPACE2}]$`);
-var NOT_PRINTABLE = /^[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Zs}]$/u;
-var DIGIT2 = /^\p{Nd}$/u;
-var DECIMAL = /^[+-]?(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$/;
-var SPECIAL = /^([+-]?)(inf|infinity|nan)$/i;
-function strip2(text) {
-  return text.replace(EDGE_SPACE, "");
-}
-function truthy2(value) {
-  if (value === null || value === undefined)
-    return false;
-  if (typeof value === "object")
-    return Array.isArray(value) ? value.length > 0 : Object.keys(value).length > 0;
-  return Boolean(value);
-}
-function digitValue(char) {
-  let start = char.codePointAt(0);
-  while (DIGIT2.test(String.fromCodePoint(start - 1)))
-    start -= 1;
-  return (char.codePointAt(0) - start) % 10;
-}
-function typeName(value) {
-  if (value === null)
-    return "NoneType";
-  if (typeof value === "boolean")
-    return "bool";
-  if (typeof value === "number")
-    return Number.isInteger(value) ? "int" : "float";
-  if (typeof value === "string")
-    return "str";
-  return Array.isArray(value) ? "list" : "dict";
-}
-function asciiNumber(value) {
-  return [...value].map((char) => char.codePointAt(0) < 128 ? char : DIGIT2.test(char) ? String(digitValue(char)) : IS_SPACE.test(char) ? " " : char).join("").replace(/^[ \t-\r]+|[ \t-\r]+$/g, "");
-}
-function toFloat(value) {
-  if (typeof value === "number")
-    return value;
-  if (typeof value === "boolean")
-    return value ? 1 : 0;
-  if (typeof value !== "string")
-    throw new PythonTypeError(`float() argument must be a string or a real number, not '${typeName(value)}'`);
-  const ascii = asciiNumber(value);
-  const special = SPECIAL.exec(ascii);
-  if (special)
-    return special[2].toLowerCase() === "nan" ? NaN : special[1] === "-" ? -Infinity : Infinity;
-  if (!DECIMAL.test(ascii))
-    throw new ValueError(`could not convert string to float: ${repr(value)}`);
-  return Number(ascii.replaceAll("_", ""));
-}
-function toInt(value) {
-  if (typeof value === "number") {
-    if (Number.isNaN(value))
-      throw new ValueError("cannot convert float NaN to integer");
-    if (!Number.isFinite(value))
-      throw new OverflowError("cannot convert float infinity to integer");
-    return BigInt(Math.trunc(value));
-  }
-  if (typeof value === "boolean")
-    return value ? 1n : 0n;
-  if (typeof value !== "string")
-    throw new PythonTypeError(`int() argument must be a string, a bytes-like object or a real number, not '${typeName(value)}'`);
-  const ascii = asciiNumber(value);
-  if (!/^[+-]?\d(?:_?\d)*$/.test(ascii))
-    throw new ValueError(`invalid literal for int() with base 10: ${repr(value)}`);
-  return BigInt(ascii.replaceAll("_", ""));
-}
-function scaled(value, factor) {
-  if (typeof value === "number")
-    return roundInt(value * factor);
-  if (typeof value === "boolean")
-    return value ? factor : 0;
-  if (typeof value === "string" || Array.isArray(value))
-    throw new PythonTypeError(`type ${typeName(value)} doesn't define __round__ method`);
-  throw new PythonTypeError(`unsupported operand type(s) for *: '${typeName(value)}' and 'int'`);
-}
-function lookup(table, key) {
-  if (typeof key === "object" && key !== null)
-    throw new PythonTypeError(`unhashable type: '${typeName(key)}'`);
-  return typeof key === "string" && Object.hasOwn(table, key) ? table[key] : undefined;
-}
-function iterate(value) {
-  if (Array.isArray(value))
-    return [...value];
-  if (typeof value === "string")
-    return [...value];
-  if (typeof value === "object" && value !== null)
-    return Object.keys(value);
-  throw new PythonTypeError(`'${typeName(value)}' object is not iterable`);
-}
-function splitWhitespace(text) {
-  return text.split(new RegExp(`[${SPACE2}]+`)).filter((part) => part);
-}
-function round(value, digits) {
-  if (!Number.isFinite(value) || Math.abs(value) >= 1000000000000000000000)
-    return value;
-  const [whole, fraction] = Math.abs(value).toFixed(100).split(".");
-  const kept = fraction.slice(0, digits);
-  const rest = fraction.slice(digits);
-  const last = Number(kept.at(-1) ?? whole.at(-1));
-  const up = rest[0] > "5" || rest[0] === "5" && (/[1-9]/.test(rest.slice(1)) || last % 2 === 1);
-  const scaled = BigInt(whole + kept) + (up ? 1n : 0n);
-  const text = scaled.toString().padStart(digits + 1, "0");
-  const magnitude = Number(`${text.slice(0, text.length - digits)}.${text.slice(text.length - digits)}`);
-  return value < 0 || Object.is(value, -0) ? -magnitude : magnitude;
-}
-function roundInt(value) {
-  if (Number.isNaN(value))
-    throw new ValueError("cannot convert float NaN to integer");
-  if (!Number.isFinite(value))
-    throw new OverflowError("cannot convert float infinity to integer");
-  return round(value, 0) + 0;
-}
-function mod(value, divisor) {
-  const rest = value % divisor;
-  if (rest === 0)
-    return divisor < 0 ? -0 : 0;
-  return rest < 0 !== divisor < 0 ? rest + divisor : rest;
-}
-function exactDigits(value) {
-  const view = new DataView(new ArrayBuffer(8));
-  view.setFloat64(0, Math.abs(value));
-  const bits = view.getBigUint64(0);
-  const biased = Number(bits >> 52n);
-  const fraction = bits & 0xfffffffffffffn;
-  const mantissa = biased ? fraction | 0x10000000000000n : fraction;
-  const power = Math.max(biased, 1) - 1075;
-  return power >= 0 ? [(mantissa << BigInt(power)).toString(), 0] : [(mantissa * 5n ** BigInt(-power)).toString(), power];
-}
-function formatGeneral(value, precision) {
-  if (!Number.isFinite(value))
-    return Number.isNaN(value) ? "nan" : value > 0 ? "inf" : "-inf";
-  const sign = value < 0 || Object.is(value, -0) ? "-" : "";
-  if (value === 0)
-    return `${sign}0`;
-  let [digits, exponent] = exactDigits(value);
-  if (digits.length > precision) {
-    const rest = digits.slice(precision);
-    let head = BigInt(digits.slice(0, precision));
-    if (rest[0] > "5" || rest[0] === "5" && (/[1-9]/.test(rest.slice(1)) || head % 2n === 1n))
-      head += 1n;
-    exponent += digits.length - precision;
-    digits = head.toString();
-  }
-  const trimmed = digits.replace(/0+$/, "");
-  exponent += digits.length - trimmed.length;
-  const leading = trimmed.length - 1 + exponent;
-  if (leading < -4 || leading >= precision) {
-    const mantissa = trimmed.length > 1 ? `${trimmed[0]}.${trimmed.slice(1)}` : trimmed;
-    return `${sign}${mantissa}e${leading < 0 ? "-" : "+"}${String(Math.abs(leading)).padStart(2, "0")}`;
-  }
-  if (exponent >= 0)
-    return sign + trimmed + "0".repeat(exponent);
-  const whole = trimmed.length + exponent;
-  return sign + (whole > 0 ? `${trimmed.slice(0, whole)}.${trimmed.slice(whole)}` : `0.${"0".repeat(-whole)}${trimmed}`);
-}
-function formatG(value) {
-  return formatGeneral(value, 6);
-}
-function floatRepr2(value) {
-  if (Number.isNaN(value))
-    return "nan";
-  if (!Number.isFinite(value))
-    return value > 0 ? "inf" : "-inf";
-  if (value === 0 || Math.abs(value) >= 0.0001)
-    return String(value);
-  const [mantissa, exponent] = value.toExponential().split("e");
-  const sign = exponent.startsWith("-") ? "-" : "+";
-  return `${mantissa}e${sign}${exponent.replace(/^[+-]/, "").padStart(2, "0")}`;
-}
-function floatStr(value) {
-  if (Number.isNaN(value))
-    return "nan";
-  if (!Number.isFinite(value))
-    return value > 0 ? "inf" : "-inf";
-  const magnitude = Math.abs(value);
-  if (magnitude !== 0 && (magnitude < 0.0001 || magnitude >= 10000000000000000)) {
-    const [mantissa, exponent] = value.toExponential().split("e");
-    return `${mantissa}e${exponent.startsWith("-") ? "-" : "+"}${exponent.replace(/^[+-]/, "").padStart(2, "0")}`;
-  }
-  const text = Object.is(value, -0) ? "-0" : String(value);
-  return Number.isInteger(value) ? `${text}.0` : text;
-}
-function fixed2(value, digits) {
-  if (Number.isNaN(value))
-    return "nan";
-  if (!Number.isFinite(value))
-    return value > 0 ? "inf" : "-inf";
-  const rounded = round(value, digits);
-  if (rounded === 0 && (value < 0 || Object.is(value, -0)))
-    return `-${0 .toFixed(digits)}`;
-  if (Math.abs(rounded) < 1000000000000000000000)
-    return rounded.toFixed(digits);
-  return `${BigInt(rounded)}.${"0".repeat(digits)}`;
-}
-function numberRepr(value) {
-  return Number.isInteger(value) ? BigInt(value).toString() : floatRepr2(value);
-}
-function escape2(char, quote) {
-  if (char === quote || char === "\\")
-    return `\\${char}`;
-  if (char === "\t")
-    return "\\t";
-  if (char === `
-`)
-    return "\\n";
-  if (char === "\r")
-    return "\\r";
-  const code = char.codePointAt(0);
-  if (code === 32 || !NOT_PRINTABLE.test(char))
-    return char;
-  if (code <= 255)
-    return `\\x${code.toString(16).padStart(2, "0")}`;
-  if (code <= 65535)
-    return `\\u${code.toString(16).padStart(4, "0")}`;
-  return `\\U${code.toString(16).padStart(8, "0")}`;
-}
-function repr(value) {
-  if (typeof value === "string") {
-    const quote = value.includes("'") && !value.includes('"') ? '"' : "'";
-    return quote + [...value].map((char) => escape2(char, quote)).join("") + quote;
-  }
-  if (value === null)
-    return "None";
-  if (typeof value === "boolean")
-    return value ? "True" : "False";
-  if (typeof value === "number")
-    return numberRepr(value);
-  if (Array.isArray(value))
-    return `[${value.map(repr).join(", ")}]`;
-  return `{${Object.entries(value).map(([key, item]) => `${repr(key)}: ${repr(item)}`).join(", ")}}`;
-}
-function str2(value) {
-  return typeof value === "string" ? value : repr(value);
-}
 
 // src/pptx/parser.ts
 import { readFileSync as readFileSync9 } from "fs";
@@ -21885,7 +21777,7 @@ function readForge(path) {
     raw = readFileSync9(path);
   } catch (error) {
     const { errno } = error;
-    throw new ForgeError(`cannot read ${path}: ${strerror2(error) ?? (errno === undefined ? reason(error) : getSystemErrorMessage3(errno))}`);
+    throw new ForgeError(`cannot read ${path}: ${strerror(error) ?? (errno === undefined ? reason(error) : getSystemErrorMessage3(errno))}`);
   }
   if (raw[0] === 31 && raw[1] === 139) {
     try {
@@ -23381,7 +23273,7 @@ function isGradient(paint) {
   return "stops" in paint;
 }
 function parseColor(value) {
-  const text = strip2(value);
+  const text = strip(value);
   if (text.toLowerCase() === "none")
     return null;
   if (!HEX.test(text))
@@ -23393,13 +23285,13 @@ function parsePaint(value) {
   const at = value.indexOf("@");
   const stopsText = at < 0 ? value : value.slice(0, at);
   const spec = at < 0 ? "" : value.slice(at + 1);
-  const parts = stopsText.split(",").map(strip2).filter((part) => part);
+  const parts = stopsText.split(",").map(strip).filter((part) => part);
   if (parts.length === 1 && !spec)
     return parseColor(parts[0]);
   const stops = parts.map(gradientStop);
   if (stops.length < 2)
     throw new ColorError(`a gradient needs at least two stops: ${repr(value)}`);
-  return gradient(stops, strip2(spec), value);
+  return gradient(stops, strip(spec), value);
 }
 function gradientStop(text) {
   const color = parseColor(text);
@@ -23466,12 +23358,12 @@ function mergeStyle(parent, child) {
   return { ...parent, ...child };
 }
 function parseSt(st) {
-  if (!truthy2(st))
+  if (!truthy(st))
     return {};
   if (typeof st !== "string")
     throw new ForgeError(`st must be a string, not ${JSON.stringify(st)}`);
   const values = {};
-  for (const token of st.split(",").map(strip2)) {
+  for (const token of st.split(",").map(strip)) {
     if (!token)
       continue;
     const lowered = token.toLowerCase();
@@ -23479,7 +23371,7 @@ function parseSt(st) {
     const size = SIZE2.exec(token);
     if (prefix) {
       const slots = new Set(prefix[1].toLowerCase().split("+"));
-      const name = strip2(token.slice(prefix[0].length));
+      const name = strip(token.slice(prefix[0].length));
       const cleared = name.toLowerCase() === "none" && !slots.has("lt");
       for (const slot of slots)
         values[FONT_SLOTS[slot]] = cleared ? "" : name;
@@ -23984,7 +23876,7 @@ var PREFIXED = DYNAMIC_FUNCTIONS.map((name) => {
   return [new RegExp(pattern, "gu"), `${prefix}${name}(`];
 });
 var URL2 = /^(?:(?:ftp|http)s?:\/\/|mailto:|(?:in|ex)ternal:|file:\/\/)/;
-var EDGE_SPACE2 = new RegExp(`^[${SPACE2}]|[${SPACE2}]$`);
+var EDGE_SPACE2 = new RegExp(`^[${SPACE}]|[${SPACE}]$`);
 function truncated(text) {
   if (text.length <= MAX_STRING)
     return text;
@@ -24308,7 +24200,7 @@ function seriesXml(data, index, between, after = "") {
             <c:numRef>
 ` + `              <c:f>Sheet1!$${column}$2:$${column}$${series.values.length + 1}</c:f>
 ` + `              <c:numCache>
-                <c:formatCode>${escape3(str2(series.numberFormat))}</c:formatCode>
+                <c:formatCode>${escape3(str(series.numberFormat))}</c:formatCode>
 ` + `                <c:ptCount val="${series.values.length}"/>
 ` + `${valuePoints}              </c:numCache>
             </c:numRef>
@@ -24532,13 +24424,13 @@ function parseList(value, indent) {
   if (typeof value !== "string")
     throw new ValueError(`invalid list spec ${repr(value)}`);
   const [head, rest] = partition(value, ",");
-  const match = LIST_HEAD.exec(strip2(head));
+  const match = LIST_HEAD.exec(strip(head));
   if (!match)
     throw new ValueError(`invalid list spec ${repr(value)}`);
   const level = match[2] ? toInt(match[2]) : 0n;
   const [rawMarker, rawExtra] = partition(rest, "@");
-  const marker = strip2(rawMarker);
-  const extra = strip2(rawExtra);
+  const marker = strip(rawMarker);
+  const extra = strip(rawExtra);
   if (match[1] === "ul")
     return { ...LIST_DEFAULTS, level, marker: marker || "\u2022", font: extra || null, indent: baseIndent };
   const base = lookup(NUMBER_BASE, marker || "1") ?? "arabic";
@@ -24554,7 +24446,7 @@ function listFromObject(value, indent) {
   const type = get3(value, "type");
   const ordered = type === "number" || type === "ordered" || type === "ol";
   const level = toInt(get3(value, "level", 0));
-  const text = truthy2(markerText) ? str2(markerText) : "\u2022";
+  const text = truthy(markerText) ? str(markerText) : "\u2022";
   return {
     ordered,
     level,
@@ -24575,7 +24467,7 @@ function parseParagraphs(content) {
   }
   if (isObject(content))
     return paragraphsFromObject(content);
-  return str2(content).split(`
+  return str(content).split(`
 `).map((line) => ({ ...EMPTY_PARAGRAPH, runs: runs(line) }));
 }
 function plainText(content) {
@@ -24590,7 +24482,7 @@ function runs(text, style = {}, fieldName = null, charSpacing = null, href = nul
     if (index)
       found.push({ text: "", style, fieldName: null, lineBreak: true, charSpacing, lang, href: null });
     const cleaned = piece.replace(INVALID_XML, "");
-    if (cleaned || truthy2(fieldName))
+    if (cleaned || truthy(fieldName))
       found.push({ text: cleaned, style, fieldName, lineBreak: false, charSpacing, lang, href });
   });
   return found;
@@ -24621,13 +24513,13 @@ function paragraphsFromObject(node) {
   if (Object.hasOwn(node, "runs")) {
     const found = iterate(node.runs).flatMap((item) => {
       if (!isObject(item))
-        return runs(str2(item));
+        return runs(str(item));
       const href = get3(item, "href");
-      return runs(str2(get3(item, "text", "")), styled(item), get3(item, "field"), get3(item, "char_spacing"), typeof href === "string" && href ? href : null);
+      return runs(str(get3(item, "text", "")), styled(item), get3(item, "field"), get3(item, "char_spacing"), typeof href === "string" && href ? href : null);
     });
     return [{ ...shared, runs: found }];
   }
-  return str2(get3(node, "text", "")).split(`
+  return str(get3(node, "text", "")).split(`
 `).map((line) => ({ ...shared, runs: runs(line) }));
 }
 function writeText(txBody, content, defaults, bareWhenEmpty = true) {
@@ -24640,7 +24532,7 @@ function writeText(txBody, content, defaults, bareWhenEmpty = true) {
   for (const spec of paragraphs)
     txBody.appendChild(paragraphElement(txBody, spec, defaults));
   const body = find(txBody, "a:bodyPr");
-  if (body && (truthy2(defaults.spaceBefore) || truthy2(defaults.spaceAfter)))
+  if (body && (truthy(defaults.spaceBefore) || truthy(defaults.spaceAfter)))
     body.setAttribute("spcFirstLastPara", "1");
 }
 function atLeastTwo(columns) {
@@ -24659,12 +24551,12 @@ function configureBody(txBody, options) {
     ["lIns", "rIns", "tIns", "bIns"].forEach((name, index) => body.setAttribute(name, xmlValue(emu(options.margin[index]))));
   body.setAttribute("wrap", options.wordWrap === false ? "none" : "square");
   const anchor = options.vAlignment ?? null;
-  body.setAttribute("anchor", lookup(ANCHOR, truthy2(anchor) ? anchor : "top") ?? "t");
+  body.setAttribute("anchor", lookup(ANCHOR, truthy(anchor) ? anchor : "top") ?? "t");
   const vertical = lookup(VERTICAL, options.textDir ?? null);
   if (vertical)
     body.setAttribute("vert", vertical);
   const columns = options.columns ?? null;
-  if (truthy2(columns) && atLeastTwo(columns)) {
+  if (truthy(columns) && atLeastTwo(columns)) {
     body.setAttribute("numCol", BigInt(Math.trunc(Number(columns))).toString());
     const gap = options.columnGap ?? null;
     if (gap !== null)
@@ -24681,7 +24573,7 @@ function first(...values) {
 function paragraphElement(txBody, spec, defaults) {
   const style = mergeStyle(defaults.style, spec.style);
   const spacing = spec.charSpacing === null ? defaults.charSpacing : spec.charSpacing;
-  const alignment = truthy2(spec.alignment) ? spec.alignment : truthy2(defaults.alignment) ? defaults.alignment : "left";
+  const alignment = truthy(spec.alignment) ? spec.alignment : truthy(defaults.alignment) ? defaults.alignment : "left";
   const paragraph = make(txBody.ownerDocument, "a:p");
   const properties = sub(paragraph, "a:pPr", { algn: lookup(ALIGN, alignment) ?? "l", rtl: "0" });
   const bullet = spec.bullet;
@@ -24709,7 +24601,7 @@ function paragraphElement(txBody, spec, defaults) {
       sub(paragraph, "a:br").appendChild(runProperties(paragraph, "a:rPr", runStyle, run.lang, runSpacing));
       continue;
     }
-    const fieldType = lookup(FIELDS, truthy2(run.fieldName) ? run.fieldName : "");
+    const fieldType = lookup(FIELDS, truthy(run.fieldName) ? run.fieldName : "");
     const text = run.fieldName === "page" ? String(defaults.pageNumber) : run.text;
     const holder = fieldType ? sub(paragraph, "a:fld", { id: `{${crypto.randomUUID().toUpperCase()}}`, type: fieldType }) : sub(paragraph, "a:r");
     const runElement = runProperties(paragraph, "a:rPr", runStyle, run.lang, runSpacing);
@@ -24742,8 +24634,8 @@ function hyperlink(near, relationshipId) {
   return link;
 }
 function points(value) {
-  if (typeof value === "string" && strip2(value).toLowerCase().endsWith("pt"))
-    return toFloat(strip2(value).slice(0, -2));
+  if (typeof value === "string" && strip(value).toLowerCase().endsWith("pt"))
+    return toFloat(strip(value).slice(0, -2));
   return null;
 }
 function spacingElement(properties, tag, value, asMultiple) {
@@ -24767,7 +24659,7 @@ function bulletProperties(properties, bullet) {
     sub(properties, "a:buChar", { char: bullet.marker });
 }
 function runProperties(near, tag, style, lang, charSpacing) {
-  const spc = scaled(truthy2(charSpacing) ? charSpacing : 0, 100);
+  const spc = scaled(truthy(charSpacing) ? charSpacing : 0, 100);
   const element = make(near.ownerDocument, tag, {
     lang,
     b: style.bold ? "1" : "0",
@@ -25200,7 +25092,7 @@ function renderShape(shapes, block, kind, ctx) {
   applyTransform(spPr, block);
   const content = kind === "preset" ? block.text ?? null : block[kind];
   applyText(find(element, "p:txBody"), content, block, ctx);
-  finish(element, block, kind, bbox, ctx, strip2(plainText(content)) !== "");
+  finish(element, block, kind, bbox, ctx, strip(plainText(content)) !== "");
 }
 function drawPlaceholder(shapes, block, kind, bbox, label, ctx) {
   const [left, top, width, height] = bbox;
@@ -25256,7 +25148,7 @@ function lineElement(near, block, ctx, opacity) {
     line.setAttribute("cap", "rnd");
   line.appendChild(fillElement(near.ownerDocument, stroke, opacity));
   const dash = get2(ctx, "dash");
-  const dashValue = lookup(DASHES, truthy2(dash) ? dash : "");
+  const dashValue = lookup(DASHES, truthy(dash) ? dash : "");
   if (dashValue)
     sub(line, "a:prstDash", { val: dashValue });
   ["a:headEnd", "a:tailEnd"].forEach((tag, index) => {
@@ -25326,7 +25218,7 @@ function shadowElement(near, shadow) {
     algn: "ctr",
     rotWithShape: "0"
   });
-  const color = parseColor(str2(shadowValue(shadow, "color", "#40000000")));
+  const color = parseColor(str(shadowValue(shadow, "color", "#40000000")));
   if (color !== null)
     outer.appendChild(colorElement(near.ownerDocument, color));
   return effects;
@@ -25390,7 +25282,7 @@ function geometry(kind, block, width, height, ctx) {
     return [kind === "barc" ? "blockArc" : kind, angles];
   }
   const given = Object.hasOwn(block, "preset") ? block.preset : "";
-  const text = str2(given);
+  const text = str(given);
   const name = text.startsWith("ppt.") ? text.slice(4) : text;
   if (!name || !PRESETS.has(name)) {
     warn(ctx, `unknown preset shape ${repr(block.preset ?? null)}; drawn as a rectangle`);
@@ -25445,13 +25337,13 @@ function renderChart(shapes, block, ctx) {
   const spec = block.chart;
   if (!isObject(spec))
     throw new ValueError("chart payload must be an object");
-  const engine = truthy2(block.chart_engine) ? block.chart_engine : guessEngine(spec);
+  const engine = truthy(block.chart_engine) ? block.chart_engine : guessEngine(spec);
   if (engine !== "mso") {
     warn(ctx, `chart engine ${repr(engine)} is not supported yet; a placeholder was drawn instead`);
-    drawPlaceholder(shapes, block, "chart", bbox, `chart (${str2(engine)})`, ctx);
+    drawPlaceholder(shapes, block, "chart", bbox, `chart (${str(engine)})`, ctx);
     return;
   }
-  const kind = Object.hasOwn(spec, "type") ? str2(spec.type) : "bar";
+  const kind = Object.hasOwn(spec, "type") ? str(spec.type) : "bar";
   if (!Object.hasOwn(TYPES2, kind)) {
     warn(ctx, `chart type ${repr(kind)} is not supported yet; a placeholder was drawn instead`);
     drawPlaceholder(shapes, block, "chart", bbox, `chart (${kind})`, ctx);
@@ -25500,7 +25392,7 @@ function table(data) {
   const given = data.col_formats;
   const formats = new Map;
   if (Array.isArray(given))
-    given.forEach((text, index) => truthy2(text) && formats.set(index, text));
+    given.forEach((text, index) => truthy(text) && formats.set(index, text));
   return [rows[0], rows.slice(1), formats];
 }
 function resolveSeries(given, header) {
@@ -25516,7 +25408,7 @@ function resolveSeries(given, header) {
   });
 }
 function label(value) {
-  return typeof value === "number" && Number.isInteger(value) ? BigInt(value).toString() : str2(value);
+  return typeof value === "number" && Number.isInteger(value) ? BigInt(value).toString() : str(value);
 }
 function number2(value) {
   return typeof value === "number" ? value : null;
@@ -25592,14 +25484,14 @@ function styleSeries(series, spec, kind) {
       setFill(pointFor(series, index), POINT_SEQUENCE, pointFill, asLine);
     }
   }
-  if (!truthy2(spec.labels))
+  if (!truthy(spec.labels))
     return;
   const labels = isObject(spec.labels) ? spec.labels : {};
   const dataLabels = find(series, "c:dLbls") ?? newDataLabels(series);
   getOrAddIn(dataLabels, "c:showVal", LABELS_SEQUENCE).setAttribute("val", "1");
-  if (truthy2(labels.format)) {
+  if (truthy(labels.format)) {
     const numberFormat = getOrAddIn(dataLabels, "c:numFmt", LABELS_SEQUENCE);
-    numberFormat.setAttribute("formatCode", xmlValue(str2(labels.format)));
+    numberFormat.setAttribute("formatCode", xmlValue(str(labels.format)));
     numberFormat.setAttribute("sourceLinked", "0");
   }
   const position = lookup(LABEL_POSITIONS, Object.hasOwn(labels, "position") ? labels.position : "");
@@ -25644,7 +25536,7 @@ function styleAxes(chart, axes) {
       continue;
     if (Object.hasOwn(spec, "show")) {
       const deleted = getOrAddIn(axis, "c:delete", axisSequence(axis));
-      if (truthy2(spec.show))
+      if (truthy(spec.show))
         deleted.setAttribute("val", "0");
       else
         deleted.removeAttribute("val");
@@ -25658,7 +25550,7 @@ function styleAxes(chart, axes) {
         setSolidColor(axisLine(axis), LINE_FILLS, after(LINE_SEQUENCE, "a:pattFill"), color.rgb);
     }
     const labels = spec.labels;
-    if (isObject(labels) && truthy2(labels.st)) {
+    if (isObject(labels) && truthy(labels.st)) {
       const font = defaultRunProperties(textProperties(axis, after(axisSequence(axis), "c:txPr")));
       applyFont(font, parseSt(labels.st));
     }
@@ -25676,7 +25568,7 @@ function styleAxes(chart, axes) {
 }
 function styleLegend(chart, legend, shownByDefault) {
   const given = isObject(legend) ? legend : {};
-  if (!truthy2(Object.hasOwn(given, "show") ? given.show : shownByDefault)) {
+  if (!truthy(Object.hasOwn(given, "show") ? given.show : shownByDefault)) {
     removeChildren(chart, ["c:legend"]);
     return;
   }
@@ -25730,7 +25622,7 @@ function children2(value) {
 function renderGroup(shapes, block, ctx) {
   const members = block.group;
   const childCtx = { ...ctx, path: `${ctx.path}/group` };
-  if (!truthy2(block.local_coord ?? null)) {
+  if (!truthy(block.local_coord ?? null)) {
     renderBlocks(shapes, children2(members), childCtx);
     return;
   }
@@ -26263,8 +26155,8 @@ function renderImage(shapes, block, ctx) {
   const [cx, cy] = scaledSize(image.info, emu(width), emu(height));
   const picture = addPicture(shapes.tree, image.rId, [emu(left), emu(top), cx, cy]);
   checkDistortion([image.info.width, image.info.height], bbox, source, ctx);
-  if (truthy2(block.desc))
-    find(find(picture, "p:nvPicPr"), "p:cNvPr").setAttribute("descr", xmlCompatible(str2(block.desc)));
+  if (truthy(block.desc))
+    find(find(picture, "p:nvPicPr"), "p:cNvPr").setAttribute("descr", xmlCompatible(str(block.desc)));
   const blipFill = find(picture, "p:blipFill");
   if (frame.some((value, index) => value !== bbox[index]))
     crop(blipFill, bbox, frame);
@@ -26283,7 +26175,7 @@ function checkDistortion(pixels, bbox, source, ctx) {
   const placed = bbox[2] / bbox[3];
   const distortion = Math.max(natural / placed, placed / natural);
   if (distortion > DISTORTION_LIMIT) {
-    warn(ctx, `image ${repr(source)} changes aspect ratio from ${fixed2(natural, 2)} to ${fixed2(placed, 2)} ` + `(${fixed2(distortion, 2)}x distortion); adjust width/height to match the source ratio or add a clip window`);
+    warn(ctx, `image ${repr(source)} changes aspect ratio from ${fixed(natural, 2)} to ${fixed(placed, 2)} ` + `(${fixed(distortion, 2)}x distortion); adjust width/height to match the source ratio or add a clip window`);
   }
 }
 function purePath(text) {
@@ -26296,9 +26188,9 @@ function baseName(text) {
 }
 function label2(block) {
   const desc = block.desc ?? null;
-  if (truthy2(desc))
-    return str2(desc);
-  const name = baseName(purePath(str2(block.image)));
+  if (truthy(desc))
+    return str(desc);
+  const name = baseName(purePath(str(block.image)));
   return name === "." ? "" : name;
 }
 function suffix(path) {
@@ -26335,9 +26227,9 @@ function recolor(markup, stroke, fill) {
   const fillHex = fill !== null && !isGradient(fill) ? `#${fill.rgb}` : null;
   let text = markup;
   if (strokeHex)
-    text = text.replace(new RegExp(`(stroke[${SPACE2}]*=[${SPACE2}]*["'])currentColor`, "g"), `$1${strokeHex}`);
+    text = text.replace(new RegExp(`(stroke[${SPACE}]*=[${SPACE}]*["'])currentColor`, "g"), `$1${strokeHex}`);
   if (fillHex)
-    text = text.replace(new RegExp(`(fill[${SPACE2}]*=[${SPACE2}]*["'])currentColor`, "g"), `$1${fillHex}`);
+    text = text.replace(new RegExp(`(fill[${SPACE}]*=[${SPACE}]*["'])currentColor`, "g"), `$1${fillHex}`);
   const fallback = strokeHex ?? fillHex;
   return fallback ? text.replaceAll("currentColor", fallback) : text;
 }
@@ -26394,7 +26286,7 @@ function clipGeometry(spPr, clip, width, height) {
   if (Object.hasOwn(clip, "circle") || Object.hasOwn(clip, "ellipse")) {
     setPresetGeometry(spPr, "ellipse", []);
   } else if (Object.hasOwn(clip, "path")) {
-    spPr.replaceChild(customGeometry(spPr.ownerDocument, parseSvgPath(str2(clip.path)), width, height), preset);
+    spPr.replaceChild(customGeometry(spPr.ownerDocument, parseSvgPath(str(clip.path)), width, height), preset);
   } else if (Object.hasOwn(clip, "rect")) {
     const radius = clip.corner_radius;
     if (typeof radius !== "number" && typeof radius !== "boolean" || Number(radius) <= 0)
@@ -26425,7 +26317,7 @@ function renderLine(shapes, block, ctx) {
   finish(connector, block, "line", drawn, ctx);
 }
 function renderLines(shapes, block, ctx) {
-  const points = splitWhitespace(str2(block.lines)).map(point);
+  const points = splitWhitespace(str(block.lines)).map(point);
   if (points.length < 2) {
     warn(ctx, "lines needs at least two points; skipped");
     return;
@@ -26434,7 +26326,7 @@ function renderLines(shapes, block, ctx) {
   renderFreeform(shapes, block, "lines", segments, stroked(ctx), Object.hasOwn(block, "fill"));
 }
 function renderPath(shapes, block, ctx) {
-  const segments = parseSvgPath(str2(block.path));
+  const segments = parseSvgPath(str(block.path));
   if (!segments.length) {
     warn(ctx, "path has no drawable commands; skipped");
     return;
@@ -26452,7 +26344,7 @@ function renderFreeform(shapes, block, kind, segments, ctx, filled) {
   applyTransform(spPr, block);
   const content = Object.hasOwn(block, "text") ? block.text : "";
   applyText(find(element, "p:txBody"), content, block, ctx);
-  finish(element, block, kind, bbox, ctx, strip2(plainText(content)) !== "");
+  finish(element, block, kind, bbox, ctx, strip(plainText(content)) !== "");
 }
 function stroked(ctx) {
   return get2(ctx, "stroke") !== null ? ctx : child(ctx, { stroke: DEFAULT_STROKE });
@@ -26473,7 +26365,7 @@ function point(text) {
   return [toFloat(parts[0]), toFloat(parts[1])];
 }
 function linePoints(value) {
-  const text = str2(value);
+  const text = str(value);
   const at = text.indexOf("->");
   if (at < 0)
     throw new ValueError(`invalid line ${repr(value)}; expected 'x1,y1->x2,y2'`);
@@ -26541,7 +26433,7 @@ function renderTable(shapes, block, ctx) {
     for (let columnIndex = 0;columnIndex < columnCount; columnIndex += 1) {
       const value = columnIndex < len(values) ? item(values, columnIndex) : "";
       const node = isObject(value) ? value : {};
-      if (truthy2(node.merged))
+      if (truthy(node.merged))
         continue;
       const cellCtx = child(rowCtx, node, `${rowCtx.path}/tr/${columnIndex}`);
       const stroke = paint(cellCtx, "stroke") ?? DEFAULT_BORDER;
@@ -26622,8 +26514,8 @@ function merge(grid, node, row, column, rowCount, columnCount, ctx) {
     warn(ctx, "rowspan/colspan reaches outside the table; the cell was left unmerged");
     return [1, 1];
   }
-  const [originRow, originColumn] = place(grid, at2(at2(grid, row), column));
-  const [otherRow, otherColumn] = place(grid, at2(at2(grid, lastRow), lastColumn));
+  const [originRow, originColumn] = place(grid, at(at(grid, row), column));
+  const [otherRow, otherColumn] = place(grid, at(at(grid, lastRow), lastColumn));
   const [top, bottom] = [Math.min(originRow, otherRow), Math.max(originRow, otherRow) + 1];
   const [first, after] = [Math.min(originColumn, otherColumn), Math.max(originColumn, otherColumn) + 1];
   const range = grid.slice(top, bottom).map((cells) => cells.slice(first, after));
@@ -26662,7 +26554,7 @@ function writeCell(cell, borders) {
   clear(properties);
   if (margin2 !== null)
     MARGIN_NAMES.forEach((name, index) => properties.setAttribute(name, xmlValue(emu(margin2[index]))));
-  properties.setAttribute("anchor", lookup(ANCHOR2, truthy2(vAlignment) ? vAlignment : "top") ?? "t");
+  properties.setAttribute("anchor", lookup(ANCHOR2, truthy(vAlignment) ? vAlignment : "top") ?? "t");
   for (const [side, tag] of SIDES) {
     const [width, stroke] = borders[side];
     const line = sub(properties, tag, { w: emu(width), cmpd: "sng" });
@@ -26692,7 +26584,7 @@ var RENDERERS = {
 function renderBlocks(shapes, blocks, ctx) {
   blocks.forEach((block, index) => {
     const source = block[SOURCE_KEY];
-    renderBlock(shapes, block, ctx, source !== undefined && truthy2(source) ? str2(source) : `${ctx.path}/${index}`);
+    renderBlock(shapes, block, ctx, source !== undefined && truthy(source) ? str(source) : `${ctx.path}/${index}`);
   });
 }
 function renderBlock(shapes, block, ctx, path) {
@@ -26803,10 +26695,10 @@ function expandOne(block, warn, here) {
   return [{ ...block, [SOURCE_KEY]: here, ...Array.isArray(group) ? { group: expandBlocks(group, warn, `${here}/group`) } : {} }];
 }
 function expandFor(macro, warn, here) {
-  const spec = str2(macro.$for);
+  const spec = str(macro.$for);
   const comma = spec.indexOf(",");
-  const source = strip2(comma < 0 ? spec : spec.slice(0, comma));
-  const layout = strip2(comma < 0 ? "" : spec.slice(comma + 1)) || "row";
+  const source = strip(comma < 0 ? spec : spec.slice(0, comma));
+  const layout = strip(comma < 0 ? "" : spec.slice(comma + 1)) || "row";
   if (!source.startsWith("$")) {
     warn(here, `$for source ${repr(source)} is not supported yet (only \`$array\` sources); skipped`);
     return [];
@@ -26876,7 +26768,7 @@ function substitute(value, arrays, index) {
       return items[index % items.length];
     return value.replace(TOKEN, (match, name) => {
       const source = arrays.get(name);
-      return source ? str2(source[index % source.length]) : match;
+      return source ? str(source[index % source.length]) : match;
     });
   }
   if (Array.isArray(value))
@@ -27050,7 +26942,7 @@ function renderDocument(given, output, baseDir, assetDirs = []) {
   const titles = document2.panels.flatMap((panel) => panel.title ? [panel.title] : []);
   const extraTitle = document2.extra.title;
   const properties = presentation.coreProperties();
-  setCoreProperty(properties, "dc:title", str2(extraTitle !== undefined && truthy2(extraTitle) ? extraTitle : titles[0] ?? ""));
+  setCoreProperty(properties, "dc:title", str(extraTitle !== undefined && truthy(extraTitle) ? extraTitle : titles[0] ?? ""));
   setCoreProperty(properties, "dc:creator", "");
   setCoreProperty(properties, "cp:lastModifiedBy", "");
   write2(output, presentation.save());
@@ -27096,7 +26988,7 @@ function renderPanel(presentation, slide, panel, base) {
   if (panel.hidden)
     slide.root.setAttribute("show", "0");
   transition(slide, panel.transition, ctx);
-  if (truthy2(panel.page_number))
+  if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
 }
 function background(slide, bgColor, ctx) {
@@ -27134,7 +27026,7 @@ function backgroundProperties(data) {
 }
 function transition(slide, value, ctx) {
   const effect = value?.effect;
-  if (effect === undefined || !truthy2(effect) || effect === "none")
+  if (effect === undefined || !truthy(effect) || effect === "none")
     return;
   if (typeof effect === "object")
     throw new PythonTypeError(`unhashable type: '${Array.isArray(effect) ? "list" : "dict"}'`);
@@ -27184,17 +27076,6 @@ function unquote(text) {
 function isFile3(path) {
   return existsSync11(path) && statSync7(path).isFile();
 }
-function pyMod(x, m) {
-  const r = x % m;
-  return r && r < 0 !== m < 0 ? r + m : r || 0;
-}
-function formatG2(x) {
-  const exp = Number(x.toExponential(5).split("e")[1]);
-  if (exp < -4 || exp >= 6)
-    return x.toExponential(5).replace(/\.?0+e/, "e").replace(/e([+-])(\d)$/, "e$10$2");
-  const fixed = round(x, 5 - exp).toFixed(5 - exp);
-  return fixed.includes(".") ? fixed.replace(/0+$/, "").replace(/\.$/, "") : fixed;
-}
 var pt = (v) => round(v * PT, 3);
 function paint2(c) {
   if (!c)
@@ -27207,7 +27088,7 @@ function st(run) {
   const parts = [];
   if (run.font)
     parts.push(FONT + run.font);
-  parts.push(`${formatG2(pt(run.size))}pt`);
+  parts.push(`${formatG(pt(run.size))}pt`);
   if (run.color)
     parts.push(paint2(run.color));
   parts.push(run.bold ? "bold" : "-bold");
@@ -27309,7 +27190,7 @@ class Writer {
       if (b.color)
         marker.push(paint2(b.color));
       if (b.size && Math.abs(b.size - (first.size ?? b.size)) > 0.01)
-        marker.push(`${formatG2(pt(b.size))}pt`);
+        marker.push(`${formatG(pt(b.size))}pt`);
       out.list = { type: "bullet", level: p.level ?? 0, list_indent: pt(-b.indent), marker: { text: b.char, st: marker.join(", ") } };
       if (p.level && Math.abs(b.marL - -b.indent * (p.level + 1)) > 1)
         this.warn("\u591A\u5C42\u5217\u8868\u7684\u7F29\u8FDB\u548C\u7F51\u9875\u4E0D\u5B8C\u5168\u4E00\u6837");
@@ -27360,7 +27241,7 @@ class Writer {
       case "text":
         return { tbox: it.paras.map((p) => this.para(p)), bbox: this.bbox(it.box, o), margin: [0, 0, 0, 0], v_alignment: "top", word_wrap: it.wrap, autofit: "shape" };
       case "line": {
-        const out = { line: `0,0->${str(pt(it.x2 - it.x1))},${str(pt(it.y2 - it.y1))}`, bbox: [pt(it.x1 - o[0]), pt(it.y1 - o[1]), 0, 0], line_width: pt(it.w) };
+        const out = { line: `0,0->${asText(pt(it.x2 - it.x1))},${asText(pt(it.y2 - it.y1))}`, bbox: [pt(it.x1 - o[0]), pt(it.y1 - o[1]), 0, 0], line_width: pt(it.w) };
         out.stroke = "#" + it.color.hex;
         if (it.color.a < 0.9999)
           out.opacity = it.color.a;
@@ -27446,7 +27327,7 @@ class Writer {
       out.shadow = {
         blur: pt(sh.blur),
         dist: pt(Math.hypot(sh.x, sh.y)),
-        angle: round(pyMod(Math.atan2(sh.y, sh.x) * (180 / Math.PI), 360), 1),
+        angle: round(mod(Math.atan2(sh.y, sh.x) * (180 / Math.PI), 360), 1),
         color: paint2(sh.color)
       };
     }
@@ -27486,12 +27367,12 @@ class Writer {
     const { categories: cats, series } = spec;
     const round_ = kind === "pie" || kind === "doughnut";
     const pre = "prefix" in spec ? spec.prefix : "", suf = "suffix" in spec ? spec.suffix : "";
-    const shown = (v) => typeof v === "number" ? String(v) : str(v);
+    const shown = (v) => typeof v === "number" ? String(v) : asText(v);
     const fmt = (truthy(pre) ? `"${shown(pre)}"` : "") + "General" + (truthy(suf) ? `"${shown(suf)}"` : "");
     const high = truthy(spec.highlight) ? spec.highlight : [];
     const font = it.font ? `${FONT}${it.font}, ` : "";
-    const valueSt = `${font}${formatG2(pt(it.valueSize))}pt, bold, #${it.color}`;
-    const labelSt = `${font}${formatG2(pt(it.labelSize))}pt, #${it.color}`;
+    const valueSt = `${font}${formatG(pt(it.valueSize))}pt, bold, #${it.color}`;
+    const labelSt = `${font}${formatG(pt(it.labelSize))}pt, #${it.color}`;
     const colors = it.colors.map((c) => "#" + (c || "888888"));
     const mute = "#" + (it.mute || "C9CED6");
     const outSeries = series.map((s, k) => {
