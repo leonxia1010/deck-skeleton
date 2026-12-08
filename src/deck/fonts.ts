@@ -36,12 +36,21 @@ type Ask = { id: number; path: string; text: string };
 type Answer = { id: number; woff2: Uint8Array } | { id: number; error: string };
 
 const asked = new Map<number, { resolve: (woff2: Uint8Array) => void; reject: (e: Error) => void }>();
+let helperEntry: string | undefined;
 let helper: Worker | undefined;
 let lastId = 0;
 
-function inHelper(path: string, text: string): Promise<Uint8Array> {
+export function subsetInHelper(entry: string): void {
+  helperEntry = entry;
+}
+
+async function subsetHere(path: string, text: string): Promise<Uint8Array> {
+  return new Uint8Array(await subsetFont(readFileSync(path), text, { targetFormat: "woff2", preserveNameIds: ALL_NAME_IDS }));
+}
+
+function inHelper(entry: string, path: string, text: string): Promise<Uint8Array> {
   if (!helper) {
-    const started = new Worker(Bun.main);
+    const started = new Worker(entry);
     started.on("message", (data: Answer) => {
       const waiting = asked.get(data.id)!;
       asked.delete(data.id);
@@ -65,8 +74,7 @@ function inHelper(path: string, text: string): Promise<Uint8Array> {
 export function answerSubsets(): void {
   parentPort!.on("message", async (data: Ask) => {
     try {
-      const woff2 = await subsetFont(readFileSync(data.path), data.text, { targetFormat: "woff2", preserveNameIds: ALL_NAME_IDS });
-      parentPort!.postMessage({ id: data.id, woff2: new Uint8Array(woff2) } satisfies Answer);
+      parentPort!.postMessage({ id: data.id, woff2: await subsetHere(data.path, data.text) } satisfies Answer);
     } catch (e) {
       parentPort!.postMessage({ id: data.id, error: e instanceof Error ? e.message : String(e) } satisfies Answer);
     }
@@ -81,7 +89,8 @@ async function subset(file: string, path: string, chars: number[]): Promise<stri
   if (existsSync(cached) && statSync(cached).isFile()) return readFileSync(cached, "ascii");
   let woff2: Uint8Array;
   try {
-    woff2 = await inHelper(path, chars.map(c => String.fromCodePoint(c)).join(""));
+    const text = chars.map(c => String.fromCodePoint(c)).join("");
+    woff2 = helperEntry ? await inHelper(helperEntry, path, text) : await subsetHere(path, text);
   } catch (e) {
     const why = e instanceof Error ? e.message.split("\n")[0] : String(e);
     throw new DeckError(`${file} 截不出字，多半不是字体文件（${why}）。换成 .ttf、.otf 或 .woff2 字体`);

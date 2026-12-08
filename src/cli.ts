@@ -4,7 +4,7 @@ import { isMainThread } from "node:worker_threads";
 import { main as build } from "./deck/build.ts";
 import { main as check } from "./deck/check.ts";
 import { DeckError, plainMessage, UsageError } from "./deck/error.ts";
-import { answerSubsets } from "./deck/fonts.ts";
+import { answerSubsets, subsetInHelper } from "./deck/fonts.ts";
 import { create, upgrade } from "./deck/newdeck.ts";
 import { serve } from "./deck/serve.ts";
 import { main as pptx } from "./deck/topptx.ts";
@@ -35,6 +35,7 @@ function deckRoot(command: string): string {
 
 if (!isMainThread) answerSubsets();
 else {
+  subsetInHelper(import.meta.path);
   if (!Bun.semver.satisfies(Bun.version, `>=${MIN_BUN}`)) {
     console.error(`Bun 版本太旧：现在是 ${Bun.version}，要 ${MIN_BUN} 或更新。升级：brew upgrade bun`);
     process.exit(1);
