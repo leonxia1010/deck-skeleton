@@ -50,7 +50,9 @@ describe("本地服务", () => {
     deck.runOk("build");
     const s = await deck.serve();
     const files = readdirSync(deck.path("pages")).filter(f => f.endsWith(".html")).sort();
-    const list = files.map(f => ({ name: f.replace(/^\d+[-_]/, "").slice(0, -5), hidden: false, for: null as string[] | null, from: null }));
+    const list = files.map(f => ({
+      name: f.replace(/^\d+[-_]/, "").slice(0, -5), hidden: deck.read(`pages/${f}`).split("<section")[0]!.includes("<!-- hidden -->"), for: null as string[] | null, from: null,
+    }));
     list.find(w => w.name === "chart")!.for = ["client"];
     const r = await s.post("/api/save", { edits: [], pages: { base: files, was: list.map(w => ({ ...w, for: null })), want: list } });
     expect(r.status).toBe(200);
