@@ -398,7 +398,8 @@ export class Service {
     "/api/export/reveal": async () => {
       const job = this.job;
       if (!job || job.state !== "done") throw new ExportRefused("还没有导出好的文件");
-      Bun.spawn(["open", "-R", job.file], { stdout: "ignore", stderr: "ignore" });
+      if (!existsSync(job.file)) throw new ExportRefused(`${basename(job.file)} 不在稿子目录里了`);
+      if ((await Bun.spawn(["open", "-R", job.file], { stdout: "ignore", stderr: "ignore" }).exited) !== 0) throw new ExportRefused(`访达没打开 ${basename(job.file)}`);
       return { shown: job.file };
     },
     "/api/archive/compare": async data => {

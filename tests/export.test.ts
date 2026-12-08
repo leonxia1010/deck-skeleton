@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { basename } from "node:path";
-import { hasChrome, newDeck, skipping, until, type Server } from "./harness.ts";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { hasChrome, newDeck, skipping, until, type Deck, type Server } from "./harness.ts";
 import { MADE, madePage, markInternal, pdfInfo, pdfText, SECRET } from "./made.ts";
 import { readPptx } from "./pptx.ts";
 
@@ -21,6 +21,15 @@ function contentOf(file: string): string {
   if (file.endsWith(".pdf")) return pdfText(file);
   if (file.endsWith(".pptx")) return JSON.stringify(readPptx(file));
   return readFileSync(file, "utf8");
+}
+
+function stubOpen(deck: Deck, code = 0): { env: Record<string, string>; calls: () => string } {
+  const bin = join(deck.tmp, "bin"), log = join(deck.tmp, "open.log");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "open"), `#!/bin/sh\nprintf '%s\\n' "$@" >> "${log}"\nexit ${code}\n`);
+  chmodSync(join(bin, "open"), 0o755);
+  writeFileSync(log, "");
+  return { env: { PATH: `${bin}:${process.env.PATH}` }, calls: () => readFileSync(log, "utf8") };
 }
 
 const NAMES: Record<string, Record<string, string>> = {
@@ -102,6 +111,15 @@ describe.skipIf(!!SKIP.Export)("Export", () => {
     expect(JSON.stringify(inside)).not.toContain("叠在色块上的字");
     expect((await s.get("/api/check?version=external&lang=zh-Hans")).body).toEqual({ found: [] });
     expect((await s.get("/api/check?version=客户&lang=zh-Hans")).status).toBe(400);
+  });
+
+  test("访达没打开时说一句，不说打开了", async () => {
+    await using deck = newDeck();
+    const open = stubOpen(deck, 1);
+    const s = await deck.serve({ env: open.env });
+    await exported(s, "external", "html");
+    expect(await s.post("/api/export/reveal", {})).toEqual({ status: 409, body: { error: "访达没打开 稿子.html" } });
+    expect(open.calls()).toBe(`-R\n${deck.path("稿子.html")}\n`);
   });
 
   test("导出失败时把原因给页面", async () => {

@@ -1043,7 +1043,12 @@
           .then(function (r) { return r.json(); }).then(function (j) { if (j.error) { state.innerHTML = ''; state.appendChild(el('p', 'sh-bad', j.error)); return; } show(j); follow(); },
             function () { state.textContent = '导出没发出去，本地服务还开着吗'; });
       };
-      reveal.onclick = function () { fetch('api/export/reveal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); };
+      var missed = el('p', 'sh-bad');
+      reveal.onclick = function () {
+        missed.remove();
+        fetch('api/export/reveal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(function (r) { return r.json(); })
+          .then(function (j) { if (j.error) { missed.textContent = j.error; state.appendChild(missed); } }, function () { missed.textContent = '本地服务没有回应'; state.appendChild(missed); });
+      };
       reveal.style.display = 'none';
       foot.appendChild(go);
       foot.appendChild(reveal);
