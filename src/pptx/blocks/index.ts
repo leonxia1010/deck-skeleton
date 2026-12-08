@@ -11,7 +11,6 @@ import { renderImage } from "./image.ts";
 import { renderLine, renderLines, renderPath } from "./line.ts";
 import { renderShape } from "./shapes.ts";
 import { renderTable } from "./table.ts";
-import { renderTbox } from "./tbox.ts";
 
 export type ShapeTree = Readonly<{ presentation: Presentation; part: PartName; tree: Element }>;
 export type Renderer = (shapes: ShapeTree, block: Block, ctx: Context) => void;
@@ -19,7 +18,7 @@ export type Renderer = (shapes: ShapeTree, block: Block, ctx: Context) => void;
 const AUTO_SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"] as const;
 
 export const RENDERERS: Readonly<Record<string, Renderer>> = {
-  tbox: renderTbox,
+  tbox: (shapes: ShapeTree, block: Block, ctx: Context) => renderShape(shapes, block, "tbox", ctx),
   table: renderTable,
   image: renderImage,
   chart: renderChart,
