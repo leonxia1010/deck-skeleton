@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
+import { parseArgs } from "./args.ts";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
-import { GRID_KEYS, main as build, readConfig, readText, workPage } from "./build.ts";
+import { main as build, readText, workPage } from "./build.ts";
 import { byCodePoint, codePoints, SPACE, strip, WORD_CHARS } from "./chars.ts";
+import { GRID_KEYS, readConfig, readRaw, type Config } from "./config.ts";
 import * as edit from "./edit.ts";
-import { BadRequest, DeckError, UsageError } from "./error.ts";
+import { BadRequest, BrokenFile, DeckError, plainMessage, UsageError } from "./error.ts";
 import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
 import { bringBack, Conflict, deletedIn, namesTaken, type From, type PageOps, type Want } from "./pages.ts";
 
@@ -47,7 +50,7 @@ function json(status: number, body: Body): Response {
 
 function failed(e: unknown): Response {
   if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
-  if (e instanceof ArchiveError) return json(409, { error: e.message });
+  if (e instanceof ArchiveError || e instanceof BrokenFile) return json(409, { error: e.message });
   if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
   if (e instanceof DeckError && !(e instanceof UsageError)) return json(500, { error: `写进去了，但重拼失败：${e.message}` });
   throw e;
@@ -90,8 +93,9 @@ function pyRound(v: number | bigint): bigint {
   return BigInt(rest > 0.5 || (rest === 0.5 && floor % 2 !== 0) ? floor + 1 : floor);
 }
 
-function readJson(path: string, empty: Json): Json {
-  return existsSync(path) ? parse(readFileSync(path, "utf8")) : empty;
+function broken(e: unknown): Response {
+  if (e instanceof BrokenFile) return json(409, { error: e.message });
+  throw e;
 }
 
 async function body(req: Request): Promise<Json> {
@@ -191,6 +195,58 @@ class Line {
   }
 }
 
+function topHtml(dir: string): string[] {
+  return readdirSync(dir).filter(f => f.endsWith(".html"));
+}
+
+async function rendered(root: string, sha: string): Promise<string> {
+  const cache = join(tmpdir(), "deck-skeleton-archive");
+  const skeleton = strip(readFileSync(join(root, "skeleton", "VERSION"), "utf8"));
+  const out = join(cache, `${archive.onTheLine(root, sha)}-${skeleton}.html`);
+  if (existsSync(out) && statSync(out).isFile()) return out;
+  const tmp = mkdtempSync(join(tmpdir(), "tmp"));
+  try {
+    const deck = join(tmp, "deck"), index = join(tmp, "index");
+    mkdirSync(deck);
+    archive.checkout(root, sha, deck, index);
+    cpSync(join(root, "skeleton"), join(deck, "skeleton"), { recursive: true });
+    let cfg: Config;
+    try {
+      cfg = readConfig(deck);
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      throw new ArchiveError("那一份用现在的骨架拼不出来：" + e.message);
+    }
+    for (const font of cfg.fonts) {
+      const there = join(deck, font.file), here = join(root, font.file);
+      if (!existsSync(there) && existsSync(here) && statSync(here).isFile()) {
+        mkdirSync(dirname(there), { recursive: true });
+        copyFileSync(here, there);
+      }
+    }
+    const version = cfg.versions.has("internal") ? "internal" : [...cfg.versions.keys()][0]!;
+    const before = new Set(topHtml(deck));
+    const said: string[] = [];
+    let failed = "";
+    try {
+      await build(deck, ["--version", version], archive.KEPT_AT_BUILD, line => said.push(line));
+    } catch (e) {
+      if (!(e instanceof Error)) throw e;
+      failed = e.message;
+    }
+    const made = topHtml(deck).filter(f => !before.has(f)).sort(byCodePoint);
+    if (failed || !made.length) {
+      const lines = strip(failed || said.join("\n")).split("\n").filter(Boolean);
+      throw new ArchiveError("那一份用现在的骨架拼不出来：" + (lines.at(-1) ?? "没有输出"));
+    }
+    mkdirSync(cache, { recursive: true });
+    renameSync(join(deck, made[0]!), out);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  return out;
+}
+
 export class Service {
   private readonly state: State = { seen: new Map(), builds: new Map(), pending: [], fonts: "", error: "", n: 0 };
   private readonly start = Date.now().toString(16);
@@ -232,9 +288,10 @@ export class Service {
     try {
       info = await build(this.root, [], keptAt, say);
     } catch (e) {
-      if (!(e instanceof DeckError)) throw e;
-      this.state.error = e.message;
-      throw new BuildFailed(e.message);
+      const said = plainMessage(e);
+      if (said === null) console.error(e);
+      this.state.error = said ?? `拼装出错了：${e instanceof Error ? e.message : String(e)}`;
+      throw new BuildFailed(this.state.error);
     }
     this.state.error = "";
     this.state.fonts = info!.fonts;
@@ -252,7 +309,7 @@ export class Service {
       await new Promise(resolve => setImmediate(resolve));
       const tokens = this.state.pending;
       this.state.pending = [];
-      if (tokens.length) await this.rebuildNow(tokens).catch(e => { if (!(e instanceof BuildFailed)) console.error(e); });
+      if (tokens.length) await this.rebuildNow(tokens).catch(quiet);
     });
     return token;
   }
@@ -346,7 +403,7 @@ export class Service {
     },
   };
 
-  private onePage(cfg: Obj, page: string, changed: boolean, change: Obj | null): Body {
+  private onePage(cfg: Config, page: string, changed: boolean, change: Obj | null): Body {
     return { token: changed ? this.wrote([edit.pageFile(this.root, page)]) : null, change, name: page, page: workPage(this.root, cfg, page) };
   }
 
@@ -354,11 +411,15 @@ export class Service {
     "/": () => reply(200, readFileSync(this.index), "text/html; charset=utf-8"),
     "/index.html": () => reply(200, readFileSync(this.index), "text/html; charset=utf-8"),
     "/api/review": () => {
-      const state = readJson(join(this.review, "comments.json"), {});
-      return json(200, {
-        state, rev: this.reviewRev(), done: readJson(join(this.review, "done.json"), []), replies: readJson(join(this.review, "replies.json"), {}),
-        where: isObj(state) ? edit.resolveMarks(this.root, readConfig(this.root), state) : new Map(),
-      });
+      try {
+        const state = edit.reviewFile(this.root, "comments.json") as Obj;
+        return json(200, {
+          state, rev: this.reviewRev(), done: edit.reviewFile(this.root, "done.json"), replies: edit.reviewFile(this.root, "replies.json"),
+          where: edit.resolveMarks(this.root, readConfig(this.root), state),
+        });
+      } catch (e) {
+        return broken(e);
+      }
     },
     "/api/mtime": () => {
       const m = this.indexMtime();
@@ -373,14 +434,14 @@ export class Service {
     "/api/archive/view": async (url, local) => {
       if (!local) return reply(403, "只在这台电脑上能看", "text/plain; charset=utf-8");
       try {
-        const file = await this.writes.run(() => archive.rendered(this.root, url.searchParams.get("id") ?? ""));
+        const file = await this.writes.run(() => rendered(this.root, url.searchParams.get("id") ?? ""));
         return reply(200, readFileSync(file), "text/html; charset=utf-8");
       } catch (e) {
         if (!(e instanceof ArchiveError)) throw e;
         return reply(409, e.message, "text/plain; charset=utf-8");
       }
     },
-    "/api/changes": async (_, local) => json(200, { ...(await this.writes.run(() => edit.listing(this.root, readConfig(this.root)))), local }),
+    "/api/changes": (_, local) => this.writes.run(() => edit.listing(this.root, readConfig(this.root))).then(found => json(200, { ...found, local }), broken),
     "/api/page": url => {
       const cfg = readConfig(this.root);
       let page;
@@ -418,8 +479,9 @@ export class Service {
     }
   }
 
-  private async put(req: Request, path: string): Promise<Response> {
+  private async put(req: Request, path: string, local: boolean): Promise<Response> {
     if (!["/api/review", "/api/grid", "/api/master"].includes(path)) return reply(404, "not found", "text/plain");
+    if (path !== "/api/review" && !local) return reply(403, "出血线和母版位置只能在开着这个服务的那台电脑上改", "text/plain; charset=utf-8");
     let data: Obj;
     try {
       data = fields(await body(req));
@@ -475,7 +537,7 @@ export class Service {
   private putSetting(key: string, name: string, value: Json): Promise<Response> {
     return this.writes.run(async () => {
       const file = join(this.root, "deck.json");
-      const cfg = parse(readFileSync(file, "utf8")) as Obj;
+      const cfg = readRaw(this.root);
       const group: Obj = isObj(cfg[key]) && truthy(cfg[key]) ? cfg[key] : {};
       if (value === null) delete group[name];
       else group[name] = value;
@@ -499,27 +561,9 @@ export class Service {
       return route ? route(url, local) : reply(404, "not found", "text/plain");
     }
     if (req.method === "POST") return this.post(req, url.pathname, local);
-    if (req.method === "PUT") return this.put(req, url.pathname);
+    if (req.method === "PUT") return this.put(req, url.pathname, local);
     return reply(501, `Unsupported method (${JSON.stringify(req.method)})`, "text/plain");
   }
-}
-
-function parseArgs(argv: string[]): { port: number; lan: boolean } | null {
-  const usage = (msg: string) => new UsageError(`${HELP.split("\n")[0]}\nserve: error: ${msg}`);
-  const out = { port: 8765, lan: false };
-  for (let k = 0; k < argv.length; k++) {
-    const arg = argv[k]!;
-    if (arg === "-h" || arg === "--help") return null;
-    const [flag, inline] = arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, null];
-    if (flag === "--lan" && inline === null) out.lan = true;
-    else if (flag === "--port") {
-      const value = inline ?? argv[++k];
-      if (value === undefined || (inline === null && value.startsWith("-") && !/^-\d+$/.test(value))) throw usage("argument --port: expected one argument");
-      if (!/^\s*[+-]?\d+\s*$/.test(value)) throw usage(`argument --port: invalid int value: '${value}'`);
-      out.port = Number(value);
-    } else throw usage(`unrecognized arguments: ${argv.slice(k).join(" ")}`);
-  }
-  return out;
 }
 
 async function lanIp(): Promise<string> {
@@ -532,31 +576,33 @@ async function lanIp(): Promise<string> {
 }
 
 export async function serve(root: string, argv: string[]): Promise<void> {
-  const a = parseArgs(argv);
+  const a = parseArgs(HELP, [{ long: "--port", takes: true, int: true }, { long: "--lan", takes: false }], argv);
   if (a === null) {
     console.log(HELP);
     return;
   }
+  const port = Number(a.get("--port") ?? 8765), lan = a.has("--lan");
   if (!existsSync(join(root, "index.html"))) throw new DeckError("还没有 index.html，先跑 bun skeleton/cli.js build");
   const service = new Service(root);
   try {
     Bun.serve({
-      hostname: a.lan ? "0.0.0.0" : "127.0.0.1",
-      port: a.port,
+      hostname: lan ? "0.0.0.0" : "127.0.0.1",
+      port,
       idleTimeout: 0,
       development: false,
       fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? ""),
       error: e => {
-        console.error(e);
-        return reply(500, "出错了", "text/plain; charset=utf-8");
+        const said = plainMessage(e);
+        console.error(said ?? e);
+        return reply(500, said ?? "出错了", "text/plain; charset=utf-8");
       },
     });
   } catch (e) {
-    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE") throw new DeckError(`端口 ${a.port} 已经有程序在用，换一个：--port 9000`);
+    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE") throw new DeckError(`端口 ${port} 已经有程序在用，换一个：--port 9000`);
     throw e;
   }
-  console.log(`审稿地址：http://127.0.0.1:${a.port}/`);
-  if (a.lan) console.log(`同一个网络里的其他设备：http://${await lanIp()}:${a.port}/`);
+  console.log(`审稿地址：http://127.0.0.1:${port}/`);
+  if (lan) console.log(`同一个网络里的其他设备：http://${await lanIp()}:${port}/`);
   console.log("意见存在 review/ 里；页面上改的字直接写进 pages/。按 Ctrl+C 停。");
   process.on("SIGINT", () => process.exit(0));
 }

@@ -1,9 +1,10 @@
 import { UsageError } from "./error.ts";
 
-export type Option = { long: string; short?: string; takes: boolean };
+export type Option = { long: string; short?: string; takes: boolean; int?: boolean };
 export type Parsed = Map<string, string | true>;
 
 const HELP: Option = { long: "--help", short: "-h", takes: false };
+const NEGATIVE = /^-\d+$|^-\d*\.\d+$/;
 
 export function parseArgs(help: string, options: Option[], argv: string[], positional?: string): Parsed | null {
   const usage = help.slice(0, help.indexOf("\n\n"));
@@ -36,16 +37,17 @@ export function parseArgs(help: string, options: Option[], argv: string[], posit
       else extras.push(arg);
       continue;
     }
-    if (option === HELP) return null;
     if (!option.takes) {
-      if (inline !== null) throw fail(`argument ${option.long}: ignored explicit argument '${inline}'`);
+      if (inline !== null) throw fail(`argument ${option.short ? `${option.short}/` : ""}${option.long}: ignored explicit argument '${inline}'`);
+      if (option === HELP) return null;
       out.set(option.long, true);
       continue;
     }
     const value = inline ?? argv[k + 1];
-    if (value === undefined || (inline === null && value.startsWith("-"))) {
+    if (value === undefined || (inline === null && value.startsWith("-") && !NEGATIVE.test(value))) {
       throw fail(`argument ${option.short ? `${option.short}/` : ""}${option.long}: expected one argument`);
     }
+    if (option.int && !/^\s*[+-]?\d+\s*$/.test(value)) throw fail(`argument ${option.long}: invalid int value: '${value}'`);
     out.set(option.long, value);
     if (inline === null) k++;
   }

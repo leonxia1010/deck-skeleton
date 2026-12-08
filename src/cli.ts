@@ -3,8 +3,8 @@ import { basename, dirname, join } from "node:path";
 import { isMainThread } from "node:worker_threads";
 import { main as build } from "./deck/build.ts";
 import { main as check } from "./deck/check.ts";
-import { DeckError, UsageError } from "./deck/error.ts";
-import { answerSubsets } from "./deck/fonts.ts";
+import { DeckError, plainMessage, UsageError } from "./deck/error.ts";
+import { answerSubsets, subsetInHelper } from "./deck/fonts.ts";
 import { create, upgrade } from "./deck/newdeck.ts";
 import { serve } from "./deck/serve.ts";
 import { main as pptx } from "./deck/topptx.ts";
@@ -26,12 +26,16 @@ function skillRoot(): string {
   return skill;
 }
 
-function deckRoot(): string {
-  return realpathSync(basename(import.meta.dir) === "skeleton" ? dirname(import.meta.dir) : process.cwd());
+function deckRoot(command: string): string {
+  if (basename(import.meta.dir) !== "skeleton") return realpathSync(process.cwd());
+  const deck = dirname(import.meta.dir);
+  if (existsSync(join(deck, "template"))) throw new DeckError(`技能目录里的 cli.js 只管新建和升级。${command} 用稿子里的：bun <稿子目录>/skeleton/cli.js ${command}`);
+  return realpathSync(deck);
 }
 
 if (!isMainThread) answerSubsets();
 else {
+  subsetInHelper(import.meta.path);
   if (!Bun.semver.satisfies(Bun.version, `>=${MIN_BUN}`)) {
     console.error(`Bun 版本太旧：现在是 ${Bun.version}，要 ${MIN_BUN} 或更新。升级：brew upgrade bun`);
     process.exit(1);
@@ -40,20 +44,21 @@ else {
   const [command, ...args] = process.argv.slice(2);
   try {
     if (command === "--version") console.log(version());
-    else if (command === "build") await build(deckRoot(), args);
-    else if (command === "serve") await serve(deckRoot(), args);
-    else if (command === "check") await check(deckRoot(), args);
-    else if (command === "pptx") await pptx(deckRoot(), args);
+    else if (command === "build") await build(deckRoot(command), args);
+    else if (command === "serve") await serve(deckRoot(command), args);
+    else if (command === "check") await check(deckRoot(command), args);
+    else if (command === "pptx") await pptx(deckRoot(command), args);
     else if (command === "new") await create(skillRoot(), args);
     else if (command === "upgrade") await upgrade(skillRoot(), args);
     else if (command === "forge") process.exitCode = forge(args);
     else {
-      console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter] | serve [--port 端口] [--lan] | check [--lang 语言] | pptx [--lang 语言] [-o 文件] [--version 版本] [--presenter] [--keep] [--forge 目录] | new 目录 [--title 标题] [--langs 语言] | upgrade 目录 | forge <输入.forge>... -o <输出.pptx> [--asset-dir 目录]... [--json]");
+      console.error("用法：bun cli.js --version | build [--version 版本] [--final] [--presenter] | serve [--port 端口] [--lan] | check [--lang 语言] | pptx [--lang 语言] [-o 文件] [--version 版本] [--presenter] [--keep] | new 目录 [--title 标题] [--langs 语言] | upgrade 目录 | forge <输入.forge>... -o <输出.pptx> [--asset-dir 目录]... [--json]");
       process.exit(2);
     }
   } catch (e) {
-    if (!(e instanceof DeckError)) throw e;
-    console.error(e.message);
+    const said = plainMessage(e);
+    if (said === null) throw e;
+    console.error(said);
     process.exit(e instanceof UsageError ? 2 : 1);
   }
 }

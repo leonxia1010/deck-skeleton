@@ -1,9 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { FOR_ATTR, lintPage, loadVersions, pageFiles, pageName, readText, splitext, themeColors } from "./build.ts";
+import { FOR_ATTR, lintPage, pageFiles, readText, splitext, themeColors } from "./build.ts";
+import type { Config } from "./config.ts";
 import { byCodePoint, DIGIT, ENDS, S, SPACE, STARTS, strip, WORD_CHARS, words } from "./chars.ts";
+import { BrokenFile } from "./error.ts";
 import { CELLS, classes, isElement, isNotes, OPAQUE, Section, sig, textOf, tree, unescape, VOID, walk, type Element, type Node } from "./html.ts";
 import { dump, isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
+import { pageName } from "./names.ts";
 import { Conflict, filesNow, forOf, isPageKind, save as savePageList, still, undo as undoPageOp, WHAT, whoName, type PageOps } from "./pages.ts";
 import { at as atOf, norm } from "./text.ts";
 
@@ -17,7 +20,7 @@ type KidsPlan = Base & {
 };
 type Plan = TextPlan | KidsPlan;
 type Moved = [page: string, lang: string, before: Section, after: Section, k: number, size: number];
-type Ctx = { root: string; cfg: Obj; page: string; file: string; by: string; changes: Obj[] };
+type Ctx = { root: string; cfg: Config; page: string; file: string; by: string; changes: Obj[]; done: ReadonlySet<Json> };
 
 const LOST = Symbol("lost");
 const COMMENT = /<!--[\s\S]*?-->/g;
@@ -73,7 +76,7 @@ const textIn = (v: Json | undefined) => (typeof v === "string" ? v : "");
 const attr = (n: Element, name: string) => n.attrs.findLast(([k]) => k === name)?.[1] ?? null;
 const hasAttr = (n: Element, name: string) => n.attrs.some(([k]) => k === name);
 const kidNodes = (n: Element) => n.children.filter(isElement);
-const langsOf = (cfg: Obj) => cfg.langs as string[];
+const langsOf = (cfg: Config) => cfg.langs;
 const escapeRegExp = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
 
 function rfindNewline(text: string, before: number): number {
@@ -168,6 +171,10 @@ function check(newHtml: string): void {
   if (DATA_URL.test(newHtml)) throw new Conflict("这一段里有内嵌的文件（指向 assets/ 的链接或图片），在页面上改不了，写成一条意见让 AI 改");
 }
 
+function blank(inner: string): boolean {
+  return !plain(inner) && !/<(?!br\b)/i.test(inner);
+}
+
 function canon(source: string, loose = false): string {
   const go = (node: Element): Json[] => {
     const out: Json[] = node.children.map(c => (isElement(c) ? [sig(c), go(c)] : c));
@@ -255,9 +262,30 @@ function write(path: string, text: string): void {
   renameSync(tmp, path);
 }
 
+const REVIEW_FILES = {
+  "changes.json": { empty: () => [], fits: (v: Json) => Array.isArray(v) && v.every(isObj), shape: "改动记录的列表 […]" },
+  "done.json": { empty: () => [], fits: (v: Json) => Array.isArray(v) && v.every(x => typeof x === "string"), shape: '编号的列表，如 ["e1a2b3"]' },
+  "comments.json": { empty: () => ({}), fits: isObj, shape: " {…}" },
+  "replies.json": { empty: () => ({}), fits: isObj, shape: " {…}" },
+} satisfies Record<string, { empty: () => Json; fits: (v: Json) => boolean; shape: string }>;
+
+export function reviewFile(root: string, name: keyof typeof REVIEW_FILES): Json {
+  const f = join(root, "review", name);
+  const { empty, fits, shape } = REVIEW_FILES[name];
+  if (!existsSync(f)) return empty();
+  let data: Json;
+  try {
+    data = parse(readText(f));
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    throw new BrokenFile(`review/${name} 写坏了，不是合法的 JSON（${e.message}）。改好以后再试`);
+  }
+  if (!fits(data)) throw new BrokenFile(`review/${name} 写坏了，要写成${shape}。改好以后再试`);
+  return data;
+}
+
 function load(root: string): Obj[] {
-  const f = join(root, "review", "changes.json");
-  return existsSync(f) ? (parse(readText(f)) as Obj[]) : [];
+  return reviewFile(root, "changes.json") as Obj[];
 }
 
 export const records = load;
@@ -267,11 +295,10 @@ export function isPageRecord(root: string, id: Json): boolean {
 }
 
 function done(root: string): Json[] {
-  const f = join(root, "review", "done.json");
-  return existsSync(f) ? (parse(readText(f)) as Json[]) : [];
+  return reviewFile(root, "done.json") as Json[];
 }
 
-function gone(root: string, changes: Obj[], cfg: Obj): Set<string> {
+function gone(root: string, changes: Obj[], cfg: Config): Set<string> {
   const files = new Map(pageFiles(root).map(([name, src]) => [pageName(name), [name, src] as const]));
   const out = new Set<string>();
   for (const c of changes) {
@@ -296,9 +323,9 @@ function gone(root: string, changes: Obj[], cfg: Obj): Set<string> {
   return out;
 }
 
-function changesMd(root: string, changes: Obj[], cfg: Obj): string {
+function changesMd(root: string, changes: Obj[], cfg: Config): string {
   const doneIds = new Set(done(root)), langs = langsOf(cfg), lost = gone(root, changes, cfg);
-  const title = typeof cfg.title === "string" ? cfg.title : (cfg.title as Obj)[langs[0]!];
+  const title = cfg.title.get(langs[0]!)!;
   const order = pageFiles(root).map(([name]) => pageName(name));
   const todo = changes.filter(c => !doneIds.has(c.id!));
   const sync = todo.filter(c => truthy(c.sync) && (!lost.has(c.id as string) || c.kind === "kids"));
@@ -333,14 +360,14 @@ function changesMd(root: string, changes: Obj[], cfg: Obj): string {
   return out.join("\n").replace(/\n+$/, "") + "\n";
 }
 
-function save(root: string, changes: Obj[], cfg: Obj): void {
+function save(root: string, changes: Obj[], cfg: Config): void {
   const review = join(root, "review");
   mkdirSync(review, { recursive: true });
   write(join(review, "changes.json"), dump(changes, { indent: 2 }) + "\n");
   write(join(review, "changes.md"), changesMd(root, changes, cfg));
 }
 
-export function listing(root: string, cfg: Obj): { changes: Obj[]; done: Json[]; gone: string[] } {
+export function listing(root: string, cfg: Config): { changes: Obj[]; done: Json[]; gone: string[] } {
   const changes = load(root);
   if (changes.length) save(root, changes, cfg);
   return { changes, done: done(root), gone: [...gone(root, changes, cfg)].sort(byCodePoint) };
@@ -383,9 +410,8 @@ function entry(ctx: Ctx, kind: string, what: string, lang: string, old: Json, no
 function record(ctx: Ctx, e: Obj, src: string, a: number, b: number, pos: number): Obj | null {
   const { changes } = ctx;
   if (!truthy(e.batch)) {
-    const doneIds = new Set(done(ctx.root));
     for (const c of [...changes].reverse()) {
-      if (doneIds.has(c.id!) || truthy(c.batch) || c.page !== e.page || c.lang !== e.lang || c.kind !== e.kind || c.new !== e.old || where(src, a, b, c) !== pos) continue;
+      if (ctx.done.has(c.id!) || truthy(c.batch) || c.page !== e.page || c.lang !== e.lang || c.kind !== e.kind || c.new !== e.old || where(src, a, b, c) !== pos) continue;
       if (!("steps" in c)) c.steps = [];
       (c.steps as Json[]).push({ new: c.new!, at: c.at! });
       const had = (c.sync ?? []) as Json[];
@@ -423,7 +449,7 @@ function textPlan(ctx: Ctx, src: string, lang: string, at: Obj, newHtml: string)
   const newInner = cleanInline(newHtml, oldInner, themeColors(ctx.root));
   if (dropsMarks(oldInner, newInner)) throw new Conflict(OLD_MARKS);
   if (!plain(newInner) && !CELLS.has(node.tag)) throw new Conflict("这一段不能留空");
-  if (canon(newInner) === canon(oldInner)) return null;
+  if (canon(newInner) === canon(oldInner) || (blank(newInner) && blank(oldInner))) return null;
   const pos = a + node.start;
   return {
     kind: "text", lang, a, b, pos, end: a + node.end, old: src.slice(pos, a + node.end),
@@ -756,8 +782,8 @@ function swapImage(ctx: Ctx, src: string, lang: string, at: Obj, image: Obj): [s
   return [retag(ctx, src, lang, at, "image", () => "换图", rewrite), stored];
 }
 
-function audiences(cfg: Obj): string[] {
-  return [...new Set([...loadVersions(cfg).values()].map(v => v.audience))];
+function audiences(cfg: Config): string[] {
+  return [...new Set([...cfg.versions.values()].map(v => v.audience))];
 }
 
 function forOfNode(node: Element): string[] | null {
@@ -919,12 +945,12 @@ function tie(stamp: string, e: Obj): string | null {
   return typeof e.tie === "string" && truthy(e.synced) ? `t${stamp}|${e.tie}` : null;
 }
 
-export function saveMany(root: string, cfg: Obj, edits: Obj[], by: string): { files: string[]; saved: number[]; failed: Obj[] } {
+export function saveMany(root: string, cfg: Config, edits: Obj[], by: string): { files: string[]; saved: number[]; failed: Obj[] } {
   const byPage = new Map<string, [number, Obj][]>();
   const files: string[] = [], saved: number[] = [], failed: Obj[] = [], moved: Moved[] = [];
   const stamp = Date.now().toString(16);
   edits.forEach((e, i) => byPage.set(e.page as string, [...(byPage.get(e.page as string) ?? []), [i, e]]));
-  const changes = load(root);
+  const changes = load(root), finished = new Set(done(root));
   const miss = (i: number, x: Conflict) => failed.push({ i: BigInt(i), error: x.message, current: x.current });
   const syncedOf = (e: Obj) => (Array.isArray(e.synced) ? e.synced : []);
   const html = (e: Obj) => textIn(e.html);
@@ -938,7 +964,7 @@ export function saveMany(root: string, cfg: Obj, edits: Obj[], by: string): { fi
       items.forEach(([i]) => miss(i, x));
       continue;
     }
-    const ctx: Ctx = { root, cfg, page, file: basename(path), by, changes };
+    const ctx: Ctx = { root, cfg, page, file: basename(path), by, changes, done: finished };
     const before = readText(path);
     let src = before;
     for (const [i, e] of items) {
@@ -1007,7 +1033,7 @@ export function saveMany(root: string, cfg: Obj, edits: Obj[], by: string): { fi
   return { files, saved: saved.sort((x, y) => x - y), failed };
 }
 
-function undoOne(root: string, cfg: Obj, c: Obj, back: string | null = null): void {
+function undoOne(root: string, cfg: Config, c: Obj, back: string | null = null): void {
   const path = pageFile(root, c.page as string);
   const src = readText(path);
   const [a, b] = sectionSpan(src, c.lang, langsOf(cfg), basename(path));
@@ -1016,14 +1042,14 @@ function undoOne(root: string, cfg: Obj, c: Obj, back: string | null = null): vo
   write(path, src.slice(0, pos) + (back ?? (c.old as string)) + src.slice(pos + (c.new as string).length));
 }
 
-function stillThere(root: string, cfg: Obj, c: Obj): boolean {
+function stillThere(root: string, cfg: Config, c: Obj): boolean {
   const path = pageFile(root, c.page as string);
   const src = readText(path);
   const [a, b] = sectionSpan(src, c.lang, langsOf(cfg), basename(path));
   return where(src, a, b, c) !== null;
 }
 
-function undoTied(root: string, cfg: Obj, changes: Obj[], c: Obj): Obj[] {
+function undoTied(root: string, cfg: Config, changes: Obj[], c: Obj): Obj[] {
   const group = changes.filter(x => x.batch === c.batch);
   if (!stillThere(root, cfg, c)) throw new Conflict(GONE);
   if (!group.every(x => stillThere(root, cfg, x))) throw new Conflict(TIED);
@@ -1034,7 +1060,7 @@ function undoTied(root: string, cfg: Obj, changes: Obj[], c: Obj): Obj[] {
   return group;
 }
 
-export function undo(root: string, cfg: Obj, id: Json, step: boolean): [string, Obj | null] {
+export function undo(root: string, cfg: Config, id: Json, step: boolean): [string, Obj | null] {
   const changes = load(root);
   const c = changes.find(x => x.id === id);
   if (!c) throw new Conflict("这条改动已经不在记录里了，刷新页面再看");
@@ -1054,13 +1080,12 @@ export function undo(root: string, cfg: Obj, id: Json, step: boolean): [string, 
   return [c.page as string, changes.includes(c) ? c : null];
 }
 
-export function savePages(root: string, cfg: Obj, ops: PageOps, by: string): { files: string[]; made: Set<string>; changed: boolean } {
-  const changes = load(root);
+export function savePages(root: string, cfg: Config, ops: PageOps, by: string): { files: string[]; made: Set<string>; changed: boolean } {
+  const changes = load(root), doneIds = new Set(done(root));
   const [events, files, made] = savePageList(root, cfg, ops, changes);
-  const doneIds = new Set(done(root));
   const same = (a: Json | undefined, b: Json | undefined) => dump(a ?? null) === dump(b ?? null);
   for (const ev of events) {
-    const e = entry({ root, cfg, page: ev.page, file: basename(ev.file!), by, changes }, ev.kind, WHAT[ev.kind]!, "", ev.old, ev.new, null, null);
+    const e = entry({ root, cfg, page: ev.page, file: basename(ev.file!), by, changes, done: doneIds }, ev.kind, WHAT[ev.kind]!, "", ev.old, ev.new, null, null);
     e.sync = [];
     e.label = ev.label;
     if ("prev" in ev) e.prev = ev.prev ?? null;
@@ -1079,7 +1104,7 @@ export function savePages(root: string, cfg: Obj, ops: PageOps, by: string): { f
   return { files, made, changed: events.length > 0 };
 }
 
-export function settleNewPages(root: string, cfg: Obj, made: ReadonlySet<string>): void {
+export function settleNewPages(root: string, cfg: Config, made: ReadonlySet<string>): void {
   if (!made.size) return;
   const changes = load(root);
   for (const c of [...changes]) {
@@ -1090,7 +1115,7 @@ export function settleNewPages(root: string, cfg: Obj, made: ReadonlySet<string>
   save(root, changes, cfg);
 }
 
-export function undoBatch(root: string, cfg: Obj, batch: Json): [Obj[], Obj[]] {
+export function undoBatch(root: string, cfg: Config, batch: Json): [Obj[], Obj[]] {
   const changes = load(root);
   const tied = changes.find(x => x.batch === batch && (x.kind === "mark" || x.kind === "split"));
   if (tied) {
@@ -1132,7 +1157,7 @@ function* chain(node: Element | null): Generator<Element> {
 }
 
 export function replaceAll(
-  root: string, cfg: Obj, find: string, to: string, wanted: Json[] | null, by: string, dry: boolean,
+  root: string, cfg: Config, find: string, to: string, wanted: Json[] | null, by: string, dry: boolean,
 ): { hits: Obj[]; skipped: Obj[]; batch: string | null; changes: Obj[] } {
   if (!find) throw new Conflict("要查找的字是空的");
   const findSrc = esc(find), toSrc = esc(to);
@@ -1141,10 +1166,10 @@ export function replaceAll(
   const langs = all.filter(l => (wanted?.length ? wanted : all).includes(l));
   const batch = "b" + Date.now().toString(16);
   const hits: Obj[] = [], skipped: Obj[] = [], entries: Obj[] = [];
-  const changes = load(root);
+  const changes = load(root), finished = new Set(done(root));
   for (const [fileName, src] of pageFiles(root)) {
     const page = pageName(fileName), path = join(root, "pages", fileName);
-    const ctx: Ctx = { root, cfg, page, file: fileName, by, changes };
+    const ctx: Ctx = { root, cfg, page, file: fileName, by, changes, done: finished };
     let out = src;
     for (const lang of langs) {
       let a: number, b: number;
@@ -1198,7 +1223,7 @@ export function replaceAll(
   return { hits, skipped, batch, changes: entries };
 }
 
-export function resolveMarks(root: string, cfg: Obj, state: Obj): Map<string, bigint | null> {
+export function resolveMarks(root: string, cfg: Config, state: Obj): Map<string, bigint | null> {
   const out = new Map<string, bigint | null>(), cache = new Map<string, Section | null>();
   for (const [page, p] of Object.entries(truthy(state.pages) ? (state.pages as Obj) : {})) {
     for (const m of (truthy((p as Obj).marks) ? (p as Obj).marks : []) as Obj[]) {

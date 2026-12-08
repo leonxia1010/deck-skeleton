@@ -29,7 +29,7 @@ positional arguments:
 options:
   -h, --help  show this help message and exit`;
 
-const SKIP = new Set(["__pycache__", ".DS_Store"]);
+const SKIP = new Set([".DS_Store"]);
 
 function resolved(raw: string): string {
   const full = resolve(raw === "~" || raw.startsWith("~/") ? homedir() + raw.slice(1) : raw);
@@ -59,7 +59,9 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   const deck = resolved(a.get("deck") as string);
   const title = a.get("--title") as string | undefined;
   const langs = ((a.get("--langs") as string | undefined) ?? "zh-Hans").split(",").map(strip).filter(Boolean);
+  if (!langs.length) throw new DeckError("--langs 里一种语言都没写。用逗号隔开，第一种是默认语言，如 --langs zh-Hans,en");
   if (existsSync(deck) && readdirSync(deck).length) throw new DeckError(`目录已有内容，不覆盖：${deck}`);
+  if (!Bun.which("git")) throw new DeckError("新建稿子要用 git，这台电脑上没找到。先装 git（macOS 上跑 xcode-select --install），再新建");
   cpSync(join(skill, "template"), deck, { recursive: true, filter: src => !SKIP.has(basename(src)) });
   copySkeleton(skill, deck);
   const cfgPath = join(deck, "deck.json");
@@ -68,7 +70,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   cfg.title = title || basename(deck);
   cfg.langs = langs;
   writeFileSync(cfgPath, dump(cfg, { indent: 2 }) + "\n");
-  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n__pycache__/\n");
+  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n");
   run(["git", "init", "-q"], deck);
   await build(deck, []);
   run(["git", "add", "-A"], deck);

@@ -2,10 +2,12 @@ import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFil
 import { basename, join } from "node:path";
 import { getSystemErrorMessage } from "node:util";
 import * as archive from "./archive.ts";
-import { audiencesIn, langName, loadVersions, PAGE_FOR, pageName, parsePage, readPage } from "./build.ts";
+import { audiencesIn, langName, PAGE_FOR, parsePage, readPage } from "./build.ts";
+import { versionName, type Config } from "./config.ts";
 import { byCodePoint, DIGIT, words } from "./chars.ts";
 import { BadRequest, DeckError } from "./error.ts";
-import { isObj, parse, str, truthy, type Json, type Obj } from "./json.ts";
+import { isObj, parse, truthy, type Json, type Obj } from "./json.ts";
+import { pageName } from "./names.ts";
 
 export class Conflict extends DeckError {
   constructor(message: string, readonly current: Json = null) {
@@ -17,7 +19,10 @@ export type From = { copy: string } | { blank: true };
 export type Want = { name: string; hidden: boolean; for: string[] | null; from: From | null };
 export type PageOps = { base: string[]; was: Want[]; want: Want[] };
 export type PageEvent = { kind: string; page: string; file?: string; old: Json; new: Json; label: string; prev?: string | null; moved?: string[] };
-type Item = { name: string; file: string | null; text?: string | null; like?: string | null; wasHidden?: boolean };
+type Kept = { kind: "kept"; name: string; file: string };
+type Rewritten = { kind: "rewritten"; name: string; file: string; text: string; wasHidden: boolean };
+type Added = { kind: "added"; name: string; text: string; like: string | null };
+type Item = Kept | Rewritten | Added;
 
 export const HIDDEN = "<!-- hidden -->";
 const STEPS = ["建新页", "改隐藏和整页标记", "删页", "改文件名的数字"] as const;
@@ -91,12 +96,11 @@ function withFor(text: string, who: readonly string[] | null): string {
   return top + text.slice(head(text).length);
 }
 
-export function whoName(cfg: Obj, who: readonly string[] | null): string {
+export function whoName(cfg: Config, who: readonly string[] | null): string {
   if (!who?.length) return "都给";
-  const versions = [...loadVersions(cfg).values()];
   const names = who.map(a => {
-    const v = versions.find(v => v.audience === a);
-    return AUDIENCE_NAMES.get(a) ?? (v ? (v.name.zh as string) : a);
+    const found = [...cfg.versions].find(([, v]) => v.audience === a);
+    return AUDIENCE_NAMES.get(a) ?? (found ? versionName(found[0], found[1].name) : a);
   });
   return "只给" + names.join("、");
 }
@@ -151,17 +155,18 @@ function strerror(e: NodeJS.ErrnoException): string {
 function writeList(root: string, items: Item[]): Map<string, string> {
   const dir = join(root, "pages");
   const snap = new Map(listed(dir).filter(n => n.endsWith(".html")).map(n => [n, readFileSync(join(dir, n))]));
-  const keep = new Set(items.flatMap(i => (i.file ? [i.file] : [])));
-  const target = renumber(items.map(i => i.name), new Map(items.map(i => [i.name, i.file || i.like])));
+  const onDisk = items.filter(i => i.kind !== "added");
+  const keep = new Set(onDisk.map(i => i.file));
+  const target = renumber(items.map(i => i.name), new Map(items.map(i => [i.name, i.kind === "added" ? i.like : i.file])));
   let step: string = STEPS[0];
   try {
-    for (const i of items) if (!i.file) writePage(dir, target.get(i.name)!, i.text!);
+    for (const i of items) if (i.kind === "added") writePage(dir, target.get(i.name)!, i.text);
     step = STEPS[1];
-    for (const i of items) if (i.file && i.text != null) writePage(dir, i.file, i.text);
+    for (const i of items) if (i.kind === "rewritten") writePage(dir, i.file, i.text);
     step = STEPS[2];
     for (const f of snap.keys()) if (!keep.has(f)) unlinkSync(join(dir, f));
     step = STEPS[3];
-    renameFiles(dir, items.flatMap((i): [string, string][] => (i.file && i.file !== target.get(i.name) ? [[i.file, target.get(i.name)!]] : [])));
+    renameFiles(dir, onDisk.flatMap((i): [string, string][] => (i.file !== target.get(i.name) ? [[i.file, target.get(i.name)!]] : [])));
   } catch (e) {
     if (!isSystemError(e)) throw e;
     putBack(dir, snap);
@@ -180,37 +185,41 @@ function duplicates(files: string[]): string {
   return "";
 }
 
-function current(root: string): Item[] {
+function current(root: string): Kept[] {
   const files = filesNow(root);
   const clash = duplicates(files);
   if (clash) throw new Conflict(clash);
-  return files.map(f => ({ name: pageName(f), file: f }));
+  return files.map(f => ({ kind: "kept", name: pageName(f), file: f }));
+}
+
+function textOf(root: string, item: Item): string {
+  return item.kind === "kept" ? read(root, item.file) : item.text;
 }
 
 function stateOf(root: string, item: Item): [boolean, string[] | null] {
-  const text = item.text ?? read(root, item.file!);
+  const text = textOf(root, item);
   return [hiddenOf(text), forOf(text)];
 }
 
-function checkVersions(root: string, cfg: Obj, items: Item[]): void {
+function checkVersions(root: string, cfg: Config, items: Item[]): void {
   if (!items.length) throw new Conflict("至少要留一页，最后一页不能删");
   const shown = items.map(i => stateOf(root, i));
-  const empty = [...loadVersions(cfg).values()].filter(v => !shown.some(([hidden, who]) => !hidden && (!who?.length || who.includes(v.audience))));
-  if (empty.length) throw new Conflict("这样" + empty.map(v => `「${truthy(v.name.zh) ? str(v.name.zh) : str(v.name)}」`).join("") + "就一页都不剩了，没做");
+  const empty = [...cfg.versions].filter(([, v]) => !shown.some(([hidden, who]) => !hidden && (!who?.length || who.includes(v.audience))));
+  if (empty.length) throw new Conflict("这样" + empty.map(([id, v]) => `「${versionName(id, v.name)}」`).join("") + "就一页都不剩了，没做");
 }
 
-function checkInside(cfg: Obj, fileName: string, text: string, who: string[] | null): void {
+function checkInside(cfg: Config, fileName: string, text: string, who: string[] | null): void {
   if (!who?.length) return;
-  const { secs } = parsePage(fileName, text, cfg.langs as string[]);
+  const { secs } = parsePage(fileName, text, cfg.langs);
   if ([...secs.values()].some(sec => [...audiencesIn(sec, fileName)].some(a => !who.includes(a)))) {
     throw new Conflict(`${pageName(fileName)} 这一页里面已经有只给别的类人看的内容，整页不能再${whoName(cfg, who)}，标了那段内容哪个版本都看不到`);
   }
 }
 
-function checkShowable(root: string, cfg: Obj, item: Item): void {
-  const langs = cfg.langs as string[];
-  const text = item.text ?? read(root, item.file!);
-  const fileName = item.file || item.name + ".html";
+function checkShowable(root: string, cfg: Config, item: Rewritten | Added): void {
+  const langs = cfg.langs;
+  const text = item.text;
+  const fileName = item.kind === "added" ? item.name + ".html" : item.file;
   let missing: string[];
   try {
     const { secs } = parsePage(fileName, text, langs);
@@ -223,8 +232,8 @@ function checkShowable(root: string, cfg: Obj, item: Item): void {
   if (missing.length) throw new Conflict(`这一页没有${langName(missing[0]!)}，取消隐藏以后整份稿子拼不出来，先让 AI 补上`);
 }
 
-function checkShown(root: string, cfg: Obj, items: Item[]): void {
-  for (const i of items) if (i.wasHidden && !stateOf(root, i)[0]) checkShowable(root, cfg, i);
+function checkShown(root: string, cfg: Config, items: Item[]): void {
+  for (const i of items) if ((i.kind === "added" || (i.kind === "rewritten" && i.wasHidden)) && !hiddenOf(i.text)) checkShowable(root, cfg, i);
 }
 
 function commentNames(root: string): string[] {
@@ -284,7 +293,7 @@ function movedOn(root: string, base: string[], was: Want[]): string {
     const more = have.filter(n => !had.includes(n)), less = had.filter(n => !have.includes(n));
     return [more.length ? "多了 " + more.join("、") : "", less.length ? "少了 " + less.join("、") : ""].filter(Boolean).join("，") || "顺序变了";
   }
-  const onDisk = new Map(current(root).map(i => [i.name, i.file!]));
+  const onDisk = new Map(current(root).map(i => [i.name, i.file]));
   const said: string[] = [];
   for (const w of was) {
     const file = onDisk.get(w.name);
@@ -296,10 +305,10 @@ function movedOn(root: string, base: string[], was: Want[]): string {
   return said.join("、");
 }
 
-function plan(root: string, cfg: Obj, ops: PageOps, taken: Set<string>): [Item[], PageEvent[]] {
+function plan(root: string, cfg: Config, ops: PageOps, taken: Set<string>): [Item[], PageEvent[]] {
   const said = movedOn(root, ops.base, ops.was);
   if (said) throw new Conflict(`稿子的页在这期间变了（${said}），页面操作没存。新页上的字先复制出来或写成意见，再重新载入`);
-  const onDisk = new Map(current(root).map(i => [i.name, i.file!]));
+  const onDisk = new Map(current(root).map(i => [i.name, i.file]));
   const names = ops.want.map(w => w.name);
   if (new Set(names).size !== names.length) throw new BadRequest("页面清单里有重名的页");
   const items: Item[] = [], events: PageEvent[] = [];
@@ -317,7 +326,7 @@ function plan(root: string, cfg: Obj, ops: PageOps, taken: Set<string>): [Item[]
         checkInside(cfg, f, text, w.for);
         events.push({ kind: "page-for", page: w.name, old: forLine(text), new: forComment(w.for), label: "整页" + whoName(cfg, w.for) });
       }
-      items.push({ name: w.name, file: f, text: now !== text ? now : null, wasHidden: hidden });
+      items.push(now !== text ? { kind: "rewritten", name: w.name, file: f, text: now, wasHidden: hidden } : { kind: "kept", name: w.name, file: f });
       continue;
     }
     if (onDisk.has(w.name) || taken.has(w.name)) throw new Conflict(`新页的名字 ${w.name} 已经用过了，重新载入再做`);
@@ -326,9 +335,9 @@ function plan(root: string, cfg: Obj, ops: PageOps, taken: Set<string>): [Item[]
       const f = onDisk.get(w.from.copy);
       if (f === undefined) throw new Conflict(`要复制的那一页 ${w.from.copy} 不在了，重新载入再做`);
       [text, kind, label, like] = [read(root, f), "copy", `照 ${w.from.copy} 复制`, f];
-    } else [text, kind, label] = [blankPage(cfg.langs as string[]), "new", "新建空白页"];
+    } else [text, kind, label] = [blankPage(cfg.langs), "new", "新建空白页"];
     text = withFor(withHidden(text, w.hidden), w.for);
-    items.push({ name: w.name, file: null, text, like, wasHidden: true });
+    items.push({ kind: "added", name: w.name, text, like });
     events.push({ kind, page: w.name, old: "", new: text, label });
   }
   const order = [...onDisk.keys()];
@@ -345,12 +354,12 @@ function plan(root: string, cfg: Obj, ops: PageOps, taken: Set<string>): [Item[]
   return [items, events];
 }
 
-export function save(root: string, cfg: Obj, ops: PageOps, changes: Obj[]): [PageEvent[], string[], Set<string>] {
+export function save(root: string, cfg: Config, ops: PageOps, changes: Obj[]): [PageEvent[], string[], Set<string>] {
   const [items, events] = plan(root, cfg, ops, namesTaken(root, changes));
   if (!events.length) return [[], filesNow(root), new Set()];
   const target = writeList(root, items);
   for (const ev of events) ev.file = target.get(ev.page) ?? ev.file;
-  return [events, items.map(i => target.get(i.name)!), new Set(items.filter(i => !i.file).map(i => i.name))];
+  return [events, items.map(i => target.get(i.name)!), new Set(items.filter(i => i.kind === "added").map(i => i.name))];
 }
 
 export function still(root: string, c: Obj): boolean {
@@ -370,14 +379,14 @@ function undone(root: string, c: Obj, items: Item[]): Item[] {
   const kind = c.kind, page = c.page as string;
   const k = items.findIndex(i => i.name === page);
   if (kind === "hide" || kind === "unhide" || kind === "page-for") {
-    const i = items[k]!;
-    const text = read(root, i.file!);
-    i.wasHidden = hiddenOf(text);
-    i.text = kind !== "page-for" ? withHidden(text, kind === "unhide") : withFor(text, truthy(c.old) ? words(PAGE_FOR.exec(c.old as string)![1]!) : null);
+    const i = items[k] as Kept;
+    const text = read(root, i.file);
+    const now = kind !== "page-for" ? withHidden(text, kind === "unhide") : withFor(text, truthy(c.old) ? words(PAGE_FOR.exec(c.old as string)![1]!) : null);
+    items[k] = { kind: "rewritten", name: i.name, file: i.file, text: now, wasHidden: hiddenOf(text) };
   } else if (kind === "delete") {
     if (k >= 0) throw new Conflict(`现在有一页也叫 ${page}，先改掉那一页的名字或删掉它`);
     const at = items.findIndex(i => i.name === c.prev) + 1;
-    items.splice(at, 0, { name: page, file: null, text: c.old as string, like: (c.file ?? null) as string | null, wasHidden: true });
+    items.splice(at, 0, { kind: "added", name: page, text: c.old as string, like: (c.file ?? null) as string | null });
   } else if (kind === "copy" || kind === "new") items.splice(k, 1);
   else {
     const old = c.old as string[];
@@ -388,8 +397,8 @@ function undone(root: string, c: Obj, items: Item[]): Item[] {
   return items;
 }
 
-export function undo(root: string, cfg: Obj, c: Obj): void {
-  let items = current(root);
+export function undo(root: string, cfg: Config, c: Obj): void {
+  let items: Item[] = current(root);
   if (!still(root, c)) throw new Conflict(GONE);
   items = undone(root, c, items);
   checkVersions(root, cfg, items);
@@ -407,7 +416,7 @@ export function deletedIn(root: string, sha: string, changes: Obj[]): string[] {
 
 export function bringBack(root: string, sha: string, page: string): string[] {
   const then = archive.pageFilesIn(root, sha);
-  const items = current(root);
+  const items: Item[] = current(root);
   if (items.some(i => i.name === page)) throw new Conflict(`现在有一页也叫 ${page}，先改掉那一页的名字或删掉它`);
   const names = then.map(pageName);
   if (!names.includes(page)) throw new Conflict("那一份存档里没有这一页");
@@ -416,7 +425,7 @@ export function bringBack(root: string, sha: string, page: string): string[] {
   const here = items.map(i => i.name);
   const prev = names.slice(0, k).reverse().find(n => here.includes(n)) ?? null;
   archive.keep(root, archive.KEPT_BEFORE_RESTORE);
-  items.splice(prev ? here.indexOf(prev) + 1 : 0, 0, { name: page, file: null, text, like: basename(then[k]!) });
+  items.splice(prev ? here.indexOf(prev) + 1 : 0, 0, { kind: "added", name: page, text, like: basename(then[k]!) });
   const target = writeList(root, items);
   return ["pages/" + target.get(page)];
 }

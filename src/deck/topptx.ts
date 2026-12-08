@@ -1,16 +1,17 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { round } from "../pptx/python.ts";
-import { renderFiles } from "../pptx/renderer.ts";
-import { ForgeError } from "../pptx/schema.ts";
+import { validateDocument } from "../pptx/parser.ts";
+import { renderDocument } from "../pptx/renderer.ts";
+import { ForgeError, type JsonObject } from "../pptx/schema.ts";
 import { parseArgs } from "./args.ts";
-import { assemble, loadVersions, readConfig, readText } from "./build.ts";
+import { assemble, readText } from "./build.ts";
 import { S, strip } from "./chars.ts";
-import { Chrome } from "./chrome.ts";
+import { asUri, Chrome, evaluate, load, openPage, workDir } from "./chrome.ts";
+import { readConfig, versionName, type Config, type Num } from "./config.ts";
 import { DeckError } from "./error.ts";
 import { unescape } from "./html.ts";
-import { dump, isObj, str, truthy, type Json, type Obj } from "./json.ts";
+import { str, truthy, type Json, type Obj } from "./json.ts";
 
 type Color = { hex: string; a: number };
 type Box = { x: number; y: number; w: number; h: number };
@@ -68,31 +69,12 @@ export function purePath(path: string): string {
   return path.startsWith("/") ? "/" + parts.join("/") : parts.join("/") || ".";
 }
 
-function quote(text: string): string {
-  return [...Buffer.from(text, "utf8")].map(b => (/[A-Za-z0-9_.~\/-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0"))).join("");
-}
-
-export function asUri(path: string): string {
-  return "file://" + quote(path);
-}
-
 function unquote(text: string): string {
   return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, run => Buffer.from(run.replaceAll("%", ""), "hex").toString("utf8"));
 }
 
 function isFile(path: string): boolean {
   return existsSync(path) && statSync(path).isFile();
-}
-
-function asPython(value: unknown): Json {
-  if (typeof value === "number") return Number.isInteger(value) ? BigInt(value) : value;
-  if (Array.isArray(value)) return value.map(asPython);
-  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, asPython(v)]));
-  return value as Json;
-}
-
-function roundKeep(value: number, digits: number): Json {
-  return Number.isInteger(value) ? BigInt(value) : round(value, digits);
 }
 
 function pyMod(x: number, m: number): number {
@@ -127,30 +109,7 @@ function st(run: Run): string {
   return parts.join(", ");
 }
 
-export async function evaluate(chrome: Chrome, session: string, expression: string): Promise<any> {
-  const r = await chrome.call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, session);
-  if (r.exceptionDetails) {
-    const d = r.exceptionDetails;
-    throw new DeckError(`量页面的脚本出错：${d.exception?.description || d.text}`);
-  }
-  return r.result?.value;
-}
-
-export async function openPage(chrome: Chrome): Promise<string> {
-  const { targetId } = await chrome.call("Target.createTarget", { url: "about:blank" });
-  const { sessionId } = await chrome.call("Target.attachToTarget", { targetId, flatten: true });
-  await chrome.call("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await chrome.call("Page.enable", {}, sessionId);
-  return sessionId;
-}
-
-export async function load(chrome: Chrome, session: string, page: string, lang: string, script: string): Promise<void> {
-  await chrome.call("Page.navigate", { url: `${asUri(page)}?${quote(lang)}` }, session);
-  await chrome.wait("Page.loadEventFired", session);
-  await evaluate(chrome, session, script);
-}
-
-async function measure(root: string, cfg: Obj, langs: string[], work: string, template: boolean, audience: string, notes: string): Promise<Map<string, Measured>> {
+async function measure(root: string, cfg: Config, langs: string[], work: string, template: boolean, audience: string, notes: string): Promise<Map<string, Measured>> {
   const [html, info] = await assemble(root, cfg, { view: { audience, notes }, inline: false, notesUi: false });
   const page = join(work, "measure.html");
   writeFileSync(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
@@ -222,16 +181,16 @@ class Writer {
       runs.push(run);
     }
     const spacing = p.single ? 1 : round(p.lh / (p.ratio * p.size), 3);
-    const out: Obj = { runs, alignment: asPython(p.align), line_spacing: spacing, space_after: pt(p.after ?? 0) };
+    const out: Obj = { runs, alignment: p.align, line_spacing: spacing, space_after: pt(p.after ?? 0) };
     const b = p.bullet;
-    if (b && b.ordered) out.list = { type: "number", level: asPython(p.level ?? 0), list_indent: pt(-b.indent) };
+    if (b && b.ordered) out.list = { type: "number", level: p.level ?? 0, list_indent: pt(-b.indent) };
     else if (b) {
       const first: Partial<Run> = p.runs.find(r => !r.br) ?? {};
       const marker: string[] = [];
       if (b.font && b.font !== first.font) marker.push(FONT + b.font);
       if (b.color) marker.push(paint(b.color)!);
       if (b.size && Math.abs(b.size - (first.size ?? b.size)) > 0.01) marker.push(`${formatG(pt(b.size))}pt`);
-      out.list = { type: "bullet", level: asPython(p.level ?? 0), list_indent: pt(-b.indent), marker: { text: b.char, st: marker.join(", ") } };
+      out.list = { type: "bullet", level: p.level ?? 0, list_indent: pt(-b.indent), marker: { text: b.char, st: marker.join(", ") } };
       if (p.level && Math.abs(b.marL - -b.indent * (p.level + 1)) > 1) this.warn("多层列表的缩进和网页不完全一样");
     }
     return out;
@@ -281,11 +240,11 @@ class Writer {
       case "rect":
         return this.rect(it, o);
       case "text":
-        return { tbox: it.paras.map(p => this.para(p)), bbox: this.bbox(it.box, o), margin: [0n, 0n, 0n, 0n], v_alignment: "top", word_wrap: it.wrap, autofit: "shape" };
+        return { tbox: it.paras.map(p => this.para(p)), bbox: this.bbox(it.box, o), margin: [0, 0, 0, 0], v_alignment: "top", word_wrap: it.wrap, autofit: "shape" };
       case "line": {
-        const out: Obj = { line: `0,0->${str(pt(it.x2 - it.x1))},${str(pt(it.y2 - it.y1))}`, bbox: [pt(it.x1 - o[0]), pt(it.y1 - o[1]), 0n, 0n], line_width: pt(it.w) };
+        const out: Obj = { line: `0,0->${str(pt(it.x2 - it.x1))},${str(pt(it.y2 - it.y1))}`, bbox: [pt(it.x1 - o[0]), pt(it.y1 - o[1]), 0, 0], line_width: pt(it.w) };
         out.stroke = "#" + it.color.hex;
-        if (it.color.a < 0.9999) out.opacity = asPython(it.color.a);
+        if (it.color.a < 0.9999) out.opacity = it.color.a;
         if (it.dash) out.dash = it.dash;
         if (it.ends?.length) out.line_ends = it.ends!.map(e => e || "none");
         return out;
@@ -300,7 +259,7 @@ class Writer {
         if (it.radius?.length) Object.assign(clip, { rect: true, corner_radius: pt(Math.max(...it.radius!)), bbox: this.bbox(win || it.box, o) });
         if (Object.keys(clip).length) out.clip = clip;
         if (it.alt) out.desc = it.alt;
-        if ((it.opacity ?? 1) < 0.9999) out.opacity = roundKeep(it.opacity!, 4);
+        if ((it.opacity ?? 1) < 0.9999) out.opacity = round(it.opacity!, 4);
         return out;
       }
       case "raster": {
@@ -322,14 +281,14 @@ class Writer {
     const g = it.geom;
     let out: Obj;
     if (!g) out = { rect: text };
-    else if (g.preset === "chevron" || g.preset === "home_plate") out = { [g.preset]: text, tip_depth: roundKeep(g.depth, 5) };
+    else if (g.preset === "chevron" || g.preset === "home_plate") out = { [g.preset]: text, tip_depth: round(g.depth, 5) };
     else out = { preset: g.preset, text };
-    if (g && g.rot) out.rot = asPython(g.rot);
+    if (g && g.rot) out.rot = g.rot;
     if (g && g.flip) out.flip = "h";
     out.bbox = this.bbox(it.box, o);
     let f = it.fill, s = it.stroke;
     if (f && f.a < 0.9999 && (!s || s.color.a === f.a)) {
-      out.opacity = asPython(f.a);
+      out.opacity = f.a;
       f = { ...f, a: 1 };
       s = s && { ...s, color: { ...s.color, a: 1 } };
     }
@@ -356,7 +315,7 @@ class Writer {
     const tx = it.text;
     if (tx) {
       const ins = tx.inset;
-      Object.assign(out, { margin: [pt(ins.l), pt(ins.r), pt(ins.t), pt(ins.b)], v_alignment: asPython(tx.anchor), word_wrap: tx.wrap });
+      Object.assign(out, { margin: [pt(ins.l), pt(ins.r), pt(ins.t), pt(ins.b)], v_alignment: tx.anchor, word_wrap: tx.wrap });
     }
     return out;
   }
@@ -366,12 +325,12 @@ class Writer {
     for (const cells of it.rows) {
       const tr: Obj[] = [];
       for (const c of cells) {
-        const cell: Obj = { text: [this.para(c.para)], margin: c.pad.map(pt), v_alignment: asPython(c.valign) };
+        const cell: Obj = { text: [this.para(c.para)], margin: c.pad.map(pt), v_alignment: c.valign };
         if (c.fill) cell.fill = paint(c.fill);
         const sides = (["top", "right", "bottom", "left"] as const).slice(0, c.borders.length).map((side, k) => [side, c.borders[k]!] as const);
         let widest: Border = null;
         for (const [, b] of sides) if (b && (!widest || b.w > widest.w)) widest = b;
-        for (const [side, b] of sides) cell["bw_" + side] = b ? pt(b.w) : 0n;
+        for (const [side, b] of sides) cell["bw_" + side] = b ? pt(b.w) : 0;
         if (widest) cell.stroke = paint(widest.color);
         tr.push(cell);
       }
@@ -386,33 +345,34 @@ class Writer {
     const cats = spec.categories, series = spec.series;
     const round_ = kind === "pie" || kind === "doughnut";
     const pre = "prefix" in spec ? spec.prefix : "", suf = "suffix" in spec ? spec.suffix : "";
-    const fmt = (truthy(asPython(pre)) ? `"${str(asPython(pre))}"` : "") + "General" + (truthy(asPython(suf)) ? `"${str(asPython(suf))}"` : "");
-    const high = (truthy(asPython(spec.highlight)) ? spec.highlight! : []) as Json[];
+    const shown = (v: Json | undefined) => (typeof v === "number" ? String(v) : str(v));
+    const fmt = (truthy(pre) ? `"${shown(pre)}"` : "") + "General" + (truthy(suf) ? `"${shown(suf)}"` : "");
+    const high = (truthy(spec.highlight) ? spec.highlight! : []) as Json[];
     const font = it.font ? `${FONT}${it.font}, ` : "";
     const valueSt = `${font}${formatG(pt(it.valueSize))}pt, bold, #${it.color}`;
     const labelSt = `${font}${formatG(pt(it.labelSize))}pt, #${it.color}`;
     const colors = it.colors.map(c => "#" + (c || "888888"));
     const mute = "#" + (it.mute || "C9CED6");
     const outSeries: Obj[] = series.map((s, k) => {
-      const one: Obj = { value: asPython(s.name), fill: colors[k % 6]! };
-      if ("labels" in spec ? truthy(asPython(spec.labels)) : true) {
+      const one: Obj = { value: s.name, fill: colors[k % 6]! };
+      if ("labels" in spec ? truthy(spec.labels) : true) {
         const labels: Obj = { format: fmt, st: valueSt };
         if (kind === "column") labels.position = "outside";
         one.labels = labels;
       }
-      if (round_) one.points = cats.map((c, i) => ({ index: BigInt(i), fill: high.length && !high.includes(c) ? mute : colors[i % 6]! }));
-      else if (high.length && kind !== "line") one.points = cats.flatMap((c, i) => (high.includes(c) ? [] : [{ index: BigInt(i), fill: mute }]));
+      if (round_) one.points = cats.map((c, i) => ({ index: i, fill: high.length && !high.includes(c) ? mute : colors[i % 6]! }));
+      else if (high.length && kind !== "line") one.points = cats.flatMap((c, i) => (high.includes(c) ? [] : [{ index: i, fill: mute }]));
       return one;
     });
     const chart: Obj = {
       type: kind, series: outSeries,
       legend: { show: round_ || series.length > 1, position: round_ ? "right" : "bottom", st: labelSt },
       data: {
-        table: [{ tr: ["", ...series.map(s => asPython(s.name))] }, ...cats.map((c, i) => ({ tr: [asPython(c), ...series.map(s => asPython(s.values[i]))] }))],
+        table: [{ tr: ["", ...series.map(s => s.name)] }, ...cats.map((c, i) => ({ tr: [c, ...series.map(s => s.values[i]!)] }))],
         col_types: ["text", ...series.map(() => "number")], col_formats: ["", ...series.map(() => fmt)],
       },
     };
-    if (it.gap !== undefined && it.gap !== null) chart.bar_gap = asPython(it.gap);
+    if (it.gap !== undefined && it.gap !== null) chart.bar_gap = it.gap;
     if (!round_) chart.axes = { x: { show: true, stroke: "#" + (it.axis || "1A1A1A"), labels: { st: labelSt } }, y: { show: false } };
     return { chart, chart_engine: "mso", bbox: this.bbox(it.box, o) };
   }
@@ -421,7 +381,7 @@ class Writer {
     const hoisted: Item[] = [];
     const blocks = this.blocks(page.items, [0, 0], shots, false, hoisted);
     blocks.push(...this.blocks(hoisted, [0, 0], shots, false, null));
-    const out: Obj = { title: asPython(page.title), blocks };
+    const out: Obj = { title: page.title, blocks };
     if (memo) out.memo = memo;
     if (truthy(layout)) out.layout = layout;
     if (!template && page.bg && page.bg.hex !== "FFFFFF") out.bg_color = paint(page.bg);
@@ -438,42 +398,36 @@ export function noteText(html: string): string {
   return paras.filter(p => p.replace(/^[\x01 ]+|[\x01 ]+$/g, "")).map(p => p.replace(/ ?\x01 ?/g, "\v")).join("\n");
 }
 
-function forgeDoc(root: string, cfg: Obj, lang: string, data: Measured, work: string, warn: Warn, presenter: boolean): Obj {
-  const px = (truthy(cfg.pptx) ? cfg.pptx : {}) as Obj;
+function forgeDoc(root: string, cfg: Config, lang: string, data: Measured, work: string, warn: Warn, presenter: boolean): Obj {
+  const px = cfg.pptx;
   const template = px.template;
-  const title = isObj(cfg.title) ? cfg.title[lang] : cfg.title;
   const doc: Obj = {
-    schema_version: "forge.v1", unit: "pt", width: 960n, height: 540n, margin: [0n, 0n, 0n, 0n],
-    title: truthy(title) ? title! : "", lang: Object.hasOwn(LANG, lang) ? LANG[lang]! : lang,
+    schema_version: "forge.v1", unit: "pt", width: 960, height: 540, margin: [0, 0, 0, 0],
+    title: cfg.title.get(lang)!, lang: Object.hasOwn(LANG, lang) ? LANG[lang]! : lang,
   };
-  if (truthy(template)) {
-    const path = resolve(root, template as string);
+  if (template) {
+    const path = resolve(root, template);
     if (!isFile(path)) throw new DeckError(`deck.json 的 pptx.template 指的文件不存在：${template}`);
     doc.template = realpathSync(path);
   }
-  let g = px.guides as Obj | null | undefined;
-  if (g === undefined || g === null) {
-    const grid = data.grid;
-    g = { x: [grid["bleed-x"]!, 1920 - grid["bleed-x"]!], y: [grid["title-top"]!, grid["body-top"]!, grid["body-bottom"]!, grid["foot-top"]!] };
-  }
-  const axis = (orient: string, values: Json | undefined) => ((values ?? []) as Json[]).map(v => ({ orient, pos: pt(Number(v)) }));
+  const grid = data.grid;
+  const g = px.guides ?? { x: [grid["bleed-x"]!, 1920 - grid["bleed-x"]!], y: [grid["title-top"]!, grid["body-top"]!, grid["body-bottom"]!, grid["foot-top"]!] };
+  const axis = (orient: string, values: Num[]) => values.map(v => ({ orient, pos: pt(Number(v)) }));
   doc.guides = [...axis("v", g.x), ...axis("h", g.y)];
   const w = new Writer(work, lang, warn);
-  const layouts = (truthy(px.layouts) ? px.layouts : {}) as Obj;
   const names = data.pages.map(p => p.name);
-  for (const name of Object.keys(layouts)) if (!names.includes(name)) warn(`deck.json 的 pptx.layouts 里的页面「${name}」不在稿子里`);
+  for (const name of px.layouts.keys()) if (!names.includes(name)) warn(`deck.json 的 pptx.layouts 里的页面「${name}」不在稿子里`);
   const notes = presenter ? data.notes : new Map<string, string>();
   doc.panels = data.pages.map(p => {
-    const own = Object.hasOwn(layouts, p.name) ? layouts[p.name] : undefined;
-    const layout = truthy(template) ? (truthy(own) ? own! : px.layout ?? null) : null;
-    return w.panel(p, data.shots, layout, truthy(template), notes.has(p.name) ? noteText(notes.get(p.name)!) : null);
+    const layout = template ? (px.layouts.get(p.name) || px.layout) : null;
+    return w.panel(p, data.shots, layout, !!template, notes.has(p.name) ? noteText(notes.get(p.name)!) : null);
   });
   return doc;
 }
 
-function render(forgeFile: string, out: string): readonly string[] {
+function render(doc: Obj, out: string, work: string): readonly string[] {
   try {
-    return renderFiles([forgeFile], out).warnings;
+    return renderDocument(validateDocument(doc as JsonObject), out, realpathSync(work)).warnings;
   } catch (e) {
     if (!(e instanceof ForgeError)) throw e;
     throw new DeckError(`转 PPTX 出错：${e.message}`);
@@ -498,32 +452,32 @@ export async function main(root: string, argv: string[]): Promise<void> {
   const lang = a.get("--lang") as string | undefined, outArg = a.get("--out") as string | undefined;
   const keep = a.has("--keep");
   const cfg = readConfig(root);
-  const versions = loadVersions(cfg);
+  const versions = cfg.versions;
   const vid = (a.get("--version") as string | undefined) || (a.has("--presenter") ? "presenter" : "external");
   const view = versions.get(vid);
   if (!view) throw new DeckError(`这份稿子没有叫 ${vid} 的版本。有的是：${[...versions.keys()].join("、")}`);
   const withNotes = view.notes !== false;
-  const all = cfg.langs as string[];
+  const all = cfg.langs;
   const langs = lang ? [lang] : all;
   if (lang && !all.includes(lang)) throw new DeckError(`deck.json 的 langs 里没有 ${lang}`);
   if (outArg !== undefined && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
-  const template = truthy(isObj(cfg.pptx) ? cfg.pptx.template : undefined);
-  const work = mkdtempSync(join(tmpdir(), "deck-pptx-"));
+  const template = !!cfg.pptx.template;
+  const scratch = workDir("deck-pptx-");
+  const work = scratch.path;
   try {
     const measured = await measure(root, cfg, langs, work, template, view.audience, view.notes || "internal");
-    let base = truthy(cfg.output) ? (cfg.output as string) : basename(root);
+    let base = cfg.output || basename(root);
     base = base.endsWith(".html") ? base.slice(0, -5) : base;
     for (const l of langs) {
       const data = measured.get(l)!;
       const notes: string[] = [];
       const doc = forgeDoc(root, cfg, l, data, work, m => notes.push(m), withNotes);
-      const forgeFile = join(work, `${l}.forge`);
-      writeFileSync(forgeFile, dump(doc, { indent: 1 }));
+      if (keep) writeFileSync(join(work, `${l}.forge`), JSON.stringify(doc, null, 1));
       const out = outArg !== undefined ? purePath(outArg) : join(root, base + (l === all[0] ? "" : "-" + l) + (vid === "external" ? "" : "-" + vid) + ".pptx");
-      const warnings = render(forgeFile, out);
+      const warnings = render(doc, out, work);
       const panels = doc.panels as Obj[];
       console.log(`已转好 ${out}：${panels.length} 页（${l}）`);
-      console.log(`版本：${truthy(view.name.zh) ? str(view.name.zh) : vid}`);
+      console.log(`版本：${versionName(vid, view.name)}`);
       if (withNotes) {
         console.log(`讲稿：${panels.filter(p => p.memo).length} 页放进了备注。注意，这个文件带着讲稿，只给自己人；发客户用不加 --presenter 转的那份`);
       } else if (data.notes.size) console.log("讲稿没放进这份（发客户用的）。要带讲稿的加 --presenter，出 …-presenter.pptx，只给自己人");
@@ -533,7 +487,7 @@ export async function main(root: string, argv: string[]): Promise<void> {
     }
     if (keep) console.log(`中间文件在 ${work}`);
   } finally {
-    if (!keep) rmSync(work, { recursive: true, force: true });
+    scratch.close(keep);
   }
 }
 

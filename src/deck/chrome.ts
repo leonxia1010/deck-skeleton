@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { DeckError } from "./error.ts";
 
@@ -14,6 +15,26 @@ const CHROMES = [
 ];
 
 const expandUser = (path: string) => path.replace(/^~(?=\/|$)/, homedir());
+const running = new Set<ChildProcess>();
+
+export function workDir(prefix: string): { path: string; close(keep: boolean): void } {
+  const path = mkdtempSync(join(tmpdir(), prefix));
+  const interrupted = () => {
+    for (const proc of running) proc.kill("SIGKILL");
+    rmSync(path, { recursive: true, force: true, maxRetries: 5 });
+    process.exit(130);
+  };
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", interrupted);
+  return {
+    path,
+    close(keep) {
+      process.off("SIGINT", interrupted);
+      process.off("SIGTERM", interrupted);
+      if (!keep) rmSync(path, { recursive: true, force: true });
+    },
+  };
+}
 
 export function findChrome(): string {
   const named = ["google-chrome", "chromium", "chromium-browser", "microsoft-edge"].map(n => Bun.which(n));
@@ -58,6 +79,8 @@ export class Chrome {
       "--disable-extensions", "--hide-scrollbars", "--mute-audio", "--force-color-profile=srgb", "--disable-background-networking",
       ...more, "about:blank",
     ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+    running.add(proc);
+    proc.once("exit", () => running.delete(proc));
     return new Chrome(proc, proc.stdio[3] as Writable, proc.stdio[4] as Readable);
   }
 
@@ -119,3 +142,35 @@ export class Chrome {
     this.fromChrome.destroy();
   }
 }
+
+function quote(text: string): string {
+  return [...Buffer.from(text, "utf8")].map(b => (/[A-Za-z0-9_.~\/-]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0"))).join("");
+}
+
+export function asUri(path: string): string {
+  return "file://" + quote(path);
+}
+
+export async function evaluate(chrome: Chrome, session: string, expression: string): Promise<any> {
+  const r = await chrome.call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, session);
+  if (r.exceptionDetails) {
+    const d = r.exceptionDetails;
+    throw new DeckError(`量页面的脚本出错：${d.exception?.description || d.text}`);
+  }
+  return r.result?.value;
+}
+
+export async function openPage(chrome: Chrome): Promise<string> {
+  const { targetId } = await chrome.call("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await chrome.call("Target.attachToTarget", { targetId, flatten: true });
+  await chrome.call("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await chrome.call("Page.enable", {}, sessionId);
+  return sessionId;
+}
+
+export async function load(chrome: Chrome, session: string, page: string, lang: string, script: string): Promise<void> {
+  await chrome.call("Page.navigate", { url: `${asUri(page)}?${quote(lang)}` }, session);
+  await chrome.wait("Page.loadEventFired", session);
+  await evaluate(chrome, session, script);
+}
+
