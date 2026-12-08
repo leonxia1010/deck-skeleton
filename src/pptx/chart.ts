@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { dropBlankText, encodable, isXmlText, sub } from "./oxml.ts";
+import { dropBlankText, sub, xmlCompatible } from "./oxml.ts";
 import { CONTENT_TYPE, NS, type Package, type PartName, parseXml, REL } from "./package.ts";
 import { addChartFrame } from "./presentation.ts";
 import { floatStr, IndexError, str, ValueError } from "./python.ts";
@@ -24,8 +24,6 @@ const NO_LABELS =
   "        <c:dLbls>\n" +
   '          <c:showLegendKey val="0"/>\n          <c:showVal val="0"/>\n          <c:showCatName val="0"/>\n' +
   '          <c:showSerName val="0"/>\n          <c:showPercent val="0"/>\n          <c:showBubbleSize val="0"/>\n';
-const WELL_FORMED_TEXT = /^(?:[^<&]|&(?:amp|lt|gt|quot|apos);|&#[0-9]+;|&#x[0-9a-fA-F]+;)*$/;
-const CHARACTER_REFERENCE = /&#(x[0-9a-fA-F]+|[0-9]+);/g;
 
 function escape(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll(">", "&gt;").replaceAll("<", "&lt;");
@@ -67,7 +65,7 @@ function seriesXml(data: ChartData, index: number, between: string, after = ""):
   const val =
     "          <c:val>\n            <c:numRef>\n" +
     `              <c:f>Sheet1!$${column}$2:$${column}$${series.values.length + 1}</c:f>\n` +
-    `              <c:numCache>\n                <c:formatCode>${str(series.numberFormat)}</c:formatCode>\n` +
+    `              <c:numCache>\n                <c:formatCode>${escape(str(series.numberFormat))}</c:formatCode>\n` +
     `                <c:ptCount val="${series.values.length}"/>\n` +
     `${valuePoints}              </c:numCache>\n            </c:numRef>\n          </c:val>\n`;
   return `        <c:ser>\n          <c:idx val="${index}"/>\n          <c:order val="${index}"/>\n${tx}${between}${cat}${val}${after}        </c:ser>\n`;
@@ -186,23 +184,12 @@ export function chartXml(kind: ChartKind, data: ChartData): string {
   return WRITERS[kind](data);
 }
 
-function wellFormed(data: ChartData): boolean {
-  return data.series.every(series => {
-    const text = str(series.numberFormat);
-    if (!WELL_FORMED_TEXT.test(text) || text.includes("]]>")) return false;
-    const referenced = [...text.matchAll(CHARACTER_REFERENCE)].map(([, code]) => Number.parseInt(code!.startsWith("x") ? code!.slice(1) : code!, code!.startsWith("x") ? 16 : 10));
-    return referenced.every(code => code <= 0x10ffff && isXmlText(String.fromCodePoint(code)));
-  });
-}
-
-function parseChart(xml: string, data: ChartData): Element {
-  encodable(xml);
-  if (!isXmlText(xml) || !wellFormed(data)) throw new Error("the chart XML is not well-formed");
-  return dropBlankText(parseXml(xml).documentElement!);
+function parseChart(xml: string): Element {
+  return dropBlankText(parseXml(xmlCompatible(xml)).documentElement!);
 }
 
 export function addChart(pkg: Package, slide: PartName, tree: Element, kind: ChartKind, box: Box, data: ChartData): Chart {
-  const chartSpace = parseChart(chartXml(kind, data), data);
+  const chartSpace = parseChart(chartXml(kind, data));
   const workbook = categoryWorkbook(data.categories, data.series);
   const chartPart = pkg.nextPartname(number => `/ppt/charts/chart${number}.xml`);
   pkg.add(chartPart, CONTENT_TYPE.chart, chartSpace.ownerDocument!);
