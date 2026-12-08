@@ -10,7 +10,7 @@ import { brandTemplate, DARK_MASTER_THEME } from "./theme.ts";
 const EMPTY_TEMPLATE = join(REPO, "src", "pptx", "pptx-defaults", "default.pptx");
 const THEME = {
   colors: { tx1: "#1a1a1a", bg1: "#fffdf8", tx2: "#666666", bg2: "#f6f7f9", accent1: "#2457d6", accent2: "#12a594", hlink: "#2457d6", folHlink: "#6b7280" },
-  fonts: { major: "Georgia", minor: "Verdana" },
+  fonts: { major: { latin: "Georgia", ea: "Songti SC" }, minor: { latin: "Verdana" } },
 };
 
 const FIRST_THEME = "ppt/theme/theme1.xml";
@@ -23,9 +23,10 @@ function slots(files: Record<string, Uint8Array>, part = FIRST_THEME): Record<st
   }));
 }
 
-function latin(files: Record<string, Uint8Array>, part = FIRST_THEME): string[] {
+function faces(files: Record<string, Uint8Array>, part = FIRST_THEME): Record<string, string[]> {
   const fonts = find(parse(files[part]!), "a:themeElements/a:fontScheme");
-  return ["a:majorFont", "a:minorFont"].map(tag => find(find(fonts, tag), "a:latin")!.getAttribute("typeface")!);
+  const face = (tag: string) => ["a:majorFont", "a:minorFont"].map(font => find(find(fonts, font), tag)!.getAttribute("typeface")!);
+  return { latin: face("a:latin"), ea: face("a:ea"), cs: face("a:cs") };
 }
 
 function colorOf(holder: Element | undefined): [string, string | null] {
@@ -44,25 +45,27 @@ describe("转 PPT 的主题", () => {
       dk1: "1A1A1A", lt1: "FFFDF8", dk2: "666666", lt2: "F6F7F9", accent1: "2457D6", accent2: "12A594",
       accent3: "9BBB59", accent4: "8064A2", accent5: "4BACC6", accent6: "F79646", hlink: "2457D6", folHlink: "6B7280",
     });
-    expect(latin(files)).toEqual(["Georgia", "Verdana"]);
+    expect(faces(files)).toEqual({ latin: ["Georgia", "Verdana"], ea: ["Songti SC", ""], cs: ["", ""] });
   });
 
   test("没写主题：还是空白模板的主题", () => {
     const { files } = render([]);
     expect(slots(files)).toMatchObject({ dk1: "sys:000000", lt1: "sys:FFFFFF", accent1: "4F81BD" });
-    expect(latin(files)).toEqual(["Arial", "Arial"]);
+    expect(faces(files).latin).toEqual(["Arial", "Arial"]);
   });
 
-  test("主题只写一部分也行", () => {
-    const { files } = render([], { theme: { colors: { accent3: "#00AA55" } } });
+  test("主题只写一部分也行：只写中文字体时西文字体留着原来的", () => {
+    const { files } = render([], { theme: { colors: { accent3: "#00AA55" }, fonts: { minor: { ea: "Microsoft YaHei" } } } });
     expect(slots(files)).toMatchObject({ accent1: "4F81BD", accent3: "00AA55" });
-    expect(latin(files)).toEqual(["Arial", "Arial"]);
+    expect(faces(files)).toEqual({ latin: ["Arial", "Arial"], ea: ["", "Microsoft YaHei"], cs: ["", ""] });
   });
 
   test.each([
     ["不认识的格子", { colors: { accent7: "#000000" } }, "theme/colors/accent7"],
     ["色值带透明度", { colors: { accent1: "#80000000" } }, "theme/colors/accent1"],
-    ["不认识的字体位置", { fonts: { body: "Arial" } }, "theme/fonts/body"],
+    ["不认识的字体位置", { fonts: { body: { latin: "Arial" } } }, "theme/fonts/body"],
+    ["字体只写了名字，没分西文中文", { fonts: { major: "Arial" } }, "theme/fonts/major"],
+    ["不认识的字体种类", { fonts: { major: { cs: "Arial" } } }, "theme/fonts/major/cs"],
     ["多出来的键", { colours: {} }, "theme/colours"],
   ])("主题写错（%s）就报错，不出文件", (_, theme, where) => {
     const done = attempt(source([{ blocks: [] }], { theme }));
@@ -81,13 +84,13 @@ describe("转 PPT 的主题", () => {
     expect(colorOf(find(shapes(slides[0]!)[0], "p:spPr/a:solidFill"))).toEqual(["schemeClr:bg1", null]);
   });
   test("底版有两个母版：每个母版的主题都写进去，文字和背景按各自母版的对照表落格", () => {
-    const theme = { colors: { bg1: "#101820", tx1: "#F2F2F2", accent1: "#C8102E" }, fonts: { major: "Georgia" } };
+    const theme = { colors: { bg1: "#101820", tx1: "#F2F2F2", accent1: "#C8102E" }, fonts: { major: { latin: "Georgia" } } };
     const blocks = [{ rect: "", bbox: [0, 0, 100, 100], fill: "#bg1" }];
     const panels = [{ blocks }, { layout: "Dark Blank", blocks }];
     const { files, slides } = renderSource(source(panels, { template: "brand.pptx", theme }), { "brand.pptx": brandTemplate({ darkMaster: true }) });
     expect(slots(files)).toMatchObject({ dk1: "F2F2F2", lt1: "101820", accent1: "C8102E" });
     expect(slots(files, DARK_MASTER_THEME)).toMatchObject({ dk1: "101820", lt1: "F2F2F2", accent1: "C8102E" });
-    expect([latin(files)[0], latin(files, DARK_MASTER_THEME)[0]]).toEqual(["Georgia", "Georgia"]);
+    expect([faces(files).latin, faces(files, DARK_MASTER_THEME).latin]).toEqual([["Georgia", "Verdana"], ["Georgia", "Verdana"]]);
     expect(slides.map(slide => colorOf(find(shapes(slide)[0], "p:spPr/a:solidFill")))).toEqual([["schemeClr:bg1", null], ["schemeClr:bg1", null]]);
   });
 });

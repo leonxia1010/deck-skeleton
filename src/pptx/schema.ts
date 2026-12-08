@@ -1,4 +1,4 @@
-import { SCHEME_COLORS, type Theme, THEME_FONTS } from "./theme.ts";
+import { FACES, SCHEME_COLORS, type Theme, THEME_FONTS, type Typefaces } from "./theme.ts";
 
 export type Json = null | boolean | number | string | readonly Json[] | JsonObject;
 export type JsonObject = { readonly [key: string]: Json };
@@ -237,13 +237,12 @@ const guide: Read<Guide> = (value, loc) => {
 const THEME_FIELDS = ["colors", "fonts"];
 const THEME_RGB = /^#[0-9A-Fa-f]{6}$/;
 
-function named<K extends string, T>(source: JsonObject, key: string, loc: string, names: readonly K[], read: Read<T>): Partial<Record<K, T>> {
-  const given = field(source, key, loc, object, {});
+function named<K extends string, T>(given: JsonObject, loc: string, names: readonly K[], read: Read<T>): Partial<Record<K, T>> {
   const out: Partial<Record<K, T>> = {};
   for (const [name, value] of Object.entries(given)) {
     const known = names.find(candidate => candidate === name);
-    if (known === undefined) throw new Invalid(`${loc}/${key}/${name}`, `Input should be one of ${names.join(", ")}`);
-    out[known] = read(value, `${loc}/${key}/${name}`);
+    if (known === undefined) throw new Invalid(`${loc}/${name}`, `Input should be one of ${names.join(", ")}`);
+    out[known] = read(value, `${loc}/${name}`);
   }
   return out;
 }
@@ -258,11 +257,14 @@ const typeface: Read<string> = (value, loc) => {
   return value;
 };
 
+const typefaces: Read<Typefaces> = (value, loc) => named(object(value, loc), loc, FACES, typeface);
+
 const theme: Read<Theme> = (value, loc) => {
   const source = model(value, loc, "Theme");
   const unknown = Object.keys(source).find(key => !THEME_FIELDS.includes(key));
   if (unknown !== undefined) throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
-  return { colors: named(source, "colors", loc, SCHEME_COLORS, themeRgb), fonts: named(source, "fonts", loc, THEME_FONTS, typeface) };
+  const part = <K extends string, T>(key: string, names: readonly K[], read: Read<T>) => named(field(source, key, loc, object, {}), `${loc}/${key}`, names, read);
+  return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces) };
 };
 
 const PANEL_FIELDS = ["title", "layout", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];

@@ -34,13 +34,13 @@
     return { hex: (h(r) + h(g) + h(b)).toUpperCase(), a: Math.round(a * 10000) / 10000 };
   }
 
+  function families(list) {
+    return (list.match(/"[^"]*"|'[^']*'|[^,]+/g) || [])
+      .map(function (p) { return p.trim().replace(/^["']|["']$/g, ''); })
+      .filter(function (f) { return f && !GENERIC.test(f); });
+  }
   function family(list) {
-    var parts = list.match(/"[^"]*"|'[^']*'|[^,]+/g) || [];
-    for (var i = 0; i < parts.length; i++) {
-      var f = parts[i].trim().replace(/^["']|["']$/g, '');
-      if (f && !GENERIC.test(f)) return f;
-    }
-    return null;
+    return families(list)[0] || null;
   }
   function lineRatio(cs) {
     var key = cs.fontFamily + '|' + cs.fontWeight + '|' + cs.fontStyle;
@@ -848,7 +848,7 @@
     }
     var rcs = getComputedStyle(document.documentElement), ask = opt.tokens || { colors: [], fonts: [] }, tokens = { colors: {}, fonts: {} };
     ask.colors.forEach(function (n) { tokens.colors[n] = color(rcs.getPropertyValue(n).trim()); });
-    ask.fonts.forEach(function (n) { tokens.fonts[n] = family(rcs.getPropertyValue(n)); });
+    ask.fonts.forEach(function (n) { tokens.fonts[n] = families(rcs.getPropertyValue(n)); });
     return { pages: pages, warnings: warnings, tokens: tokens, rasters: rasters.map(function (x) { return { id: x.id, page: +x.page, box: x.box, mode: x.mode }; }) };
   };
 

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { readThemeFile, type SchemeColor, type Theme, ThemeError, type ThemeFont, type ThemeRead } from "../pptx/theme.ts";
+import { type Face, FACES, readThemeFile, type SchemeColor, type Theme, ThemeError, type ThemeFont, type Typefaces } from "../pptx/theme.ts";
 import { parseArgs } from "./args.ts";
 import { DeckError } from "./error.ts";
 
@@ -20,7 +20,16 @@ const NEW_FILE = `:root{
 }
 `;
 
-export type Measured = { colors: Record<string, { hex: string; a: number } | null>; fonts: Record<string, string | null> };
+const YAHEI = "Microsoft YaHei";
+const CJK_FAMILIES = new Set([
+  "microsoft yahei", "microsoft yahei ui", "microsoft jhenghei", "simsun", "nsimsun", "simhei", "kaiti", "fangsong", "dengxian", "dengxian light",
+  "stheiti", "stsong", "stkaiti", "stfangsong", "stxihei", "source han sans", "source han serif",
+  "yu gothic", "yu mincho", "meiryo", "ms gothic", "ms pgothic", "ms mincho", "malgun gothic", "apple sd gothic neo",
+]);
+const CJK_NAME = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|\s(?:SC|TC|HK|CN|GB|JP|KR)$|\bCJK\b/u;
+const FACE_NAME: Readonly<Record<Face, string>> = { latin: "西文字体", ea: "中文字体" };
+
+export type Measured = { colors: Record<string, { hex: string; a: number } | null>; fonts: Record<string, string[]> };
 export type Asked = { colors: string[]; fonts: string[] };
 export type Palette = { theme: Theme; named: Map<string, SchemeColor>; asides: string[] };
 
@@ -56,7 +65,7 @@ export function asked(text: string): Asked {
 }
 
 export function palette(measured: Measured): Palette {
-  const colors: Partial<Record<SchemeColor, string>> = {}, fonts: Partial<Record<ThemeFont, string>> = {};
+  const colors: Partial<Record<SchemeColor, string>> = {}, fonts: Partial<Record<ThemeFont, Typefaces>> = {};
   const named = new Map<string, SchemeColor>();
   const asides: string[] = [];
   for (const [name, color] of Object.entries(measured.colors)) {
@@ -68,25 +77,45 @@ export function palette(measured: Measured): Palette {
       if (!named.has(color.hex)) named.set(color.hex, slot);
     }
   }
-  for (const [name, family] of Object.entries(measured.fonts)) {
-    if (family) fonts[FONT_TOKENS.find(([token]) => token === name)![1]] = family;
+  for (const [name, stack] of Object.entries(measured.fonts)) {
+    const faces = typefaces(stack);
+    if (Object.keys(faces).length) fonts[FONT_TOKENS.find(([token]) => token === name)![1]] = faces;
   }
   return { theme: { colors, fonts }, named, asides };
 }
 
-export function againstTemplate(theme: Theme, template: ThemeRead): string[] {
+function isCjk(family: string): boolean {
+  return CJK_FAMILIES.has(family.toLowerCase()) || CJK_NAME.test(family);
+}
+
+function isYahei(family: string): boolean {
+  return family.toLowerCase() === YAHEI.toLowerCase();
+}
+
+export function typefaces(stack: readonly string[]): Typefaces {
+  const latin = stack.find(family => !isCjk(family));
+  const ea = stack.some(isYahei) ? YAHEI : stack.find(isCjk);
+  return { ...(latin && { latin }), ...(ea && { ea }) };
+}
+
+function stackOf({ latin, ea }: Typefaces): string[] {
+  const order = latin && isCjk(latin) ? [ea, latin] : [latin, ea];
+  return [...new Set(order)].filter((family): family is string => !!family && !(ea && family !== ea && isYahei(family)));
+}
+
+export function againstTemplate(theme: Theme, template: Theme): string[] {
   const colors = COLOR_TOKENS.flatMap(([name, slot]) => {
     const ours = theme.colors[slot], theirs = template.colors[slot];
     return ours && theirs && ours !== theirs ? [`${name} 是 #${ours}，底版的是 #${theirs}`] : [];
   });
-  const fonts = FONT_TOKENS.flatMap(([name, slot]) => {
-    const ours = theme.fonts[slot], theirs = template.fonts[slot]?.latin;
-    return ours && theirs && ours !== theirs ? [`${name} 是 ${ours}，底版的是 ${theirs}`] : [];
-  });
+  const fonts = FONT_TOKENS.flatMap(([name, slot]) => FACES.flatMap(face => {
+    const ours = theme.fonts[slot]?.[face], theirs = template.fonts[slot]?.[face];
+    return ours && theirs && ours !== theirs ? [`${name} 的${FACE_NAME[face]}是 ${ours}，底版的是 ${theirs}`] : [];
+  }));
   return [...colors, ...fonts];
 }
 
-export function templateTheme(path: string): ThemeRead | string {
+export function templateTheme(path: string): Theme | string {
   try {
     return readThemeFile(readFileSync(path));
   } catch (e) {
@@ -99,13 +128,11 @@ function quoted(family: string): string {
   return `"${family.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
 
-function fromTheme(theme: ThemeRead): [string, string][] {
+function fromTheme(theme: Theme): [string, string][] {
   const colors = COLOR_TOKENS.flatMap(([name, slot]): [string, string][] => (theme.colors[slot] ? [[name, `#${theme.colors[slot]}`]] : []));
   const fonts = FONT_TOKENS.flatMap(([name, slot]): [string, string][] => {
-    const faces = theme.fonts[slot];
-    if (!faces) return [];
-    const families = [faces.latin, ...(faces.ea && faces.ea !== faces.latin ? [faces.ea] : [])];
-    return [[name, [...families.map(quoted), "sans-serif"].join(",")]];
+    const families = stackOf(theme.fonts[slot] ?? {});
+    return families.length ? [[name, [...families.map(quoted), "sans-serif"].join(",")]] : [];
   });
   return [...colors, ...fonts];
 }

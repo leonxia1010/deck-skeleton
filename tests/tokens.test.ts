@@ -71,10 +71,20 @@ describe.skipIf(!!SKIP.转PPT)("令牌转进 PPT", () => {
     await using deck = withTokenPage();
     const { forge } = convert(deck);
     expect(forge.theme).toEqual({ colors: { tx1: "#1A1A1A", bg1: "#FFFFFF", tx2: "#555555", bg2: "#F6F7F9", accent1: "#2457D6", accent2: "#12A594", accent3: "#F59F00",
-      accent4: "#E5484D", accent5: "#8E4EC6", accent6: "#6B7280", hlink: "#2457D6", folHlink: "#8E4EC6" }, fonts: { major: "PingFang SC", minor: "PingFang SC" } });
+      accent4: "#E5484D", accent5: "#8E4EC6", accent6: "#6B7280", hlink: "#2457D6", folHlink: "#8E4EC6" },
+      fonts: { major: { ea: "Microsoft YaHei" }, minor: { ea: "Microsoft YaHei" } } });
     const theme = pptxTheme(deck.path("deck.pptx"));
     expect(theme.slots).toEqual(NEW_DECK_SLOTS);
-    expect(theme.latin).toEqual(["PingFang SC", "PingFang SC"]);
+    expect([theme.latin, theme.ea]).toEqual([["Arial", "Arial"], ["Microsoft YaHei", "Microsoft YaHei"]]);
+  });
+
+  test("字体栈分出西文字体和中文字体：西文取第一个不是中文字体的，中文有微软雅黑取微软雅黑，没有取第一个中文字体；全是中文字体时西文留底版的", async () => {
+    await using deck = withTokenPage();
+    retoken(deck, '--font-heading:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif', '--font-heading:"Songti SC","Helvetica Neue","宋体",Georgia,serif');
+    const { forge } = convert(deck);
+    expect(forge.theme.fonts).toEqual({ major: { latin: "Helvetica Neue", ea: "Songti SC" }, minor: { ea: "Microsoft YaHei" } });
+    const theme = pptxTheme(deck.path("deck.pptx"));
+    expect([theme.latin, theme.ea]).toEqual([["Helvetica Neue", "Arial"], ["Songti SC", "Microsoft YaHei"]]);
   });
 
   test("和令牌同色的写成主题色：半透明的带透明度，同色认写在前面的，随手写的同色也算，调淡的照旧写死", async () => {

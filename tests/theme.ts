@@ -8,13 +8,14 @@ const EMPTY_TEMPLATE = join(REPO, "src", "pptx", "pptx-defaults", "default.pptx"
 const SLOTS = ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"] as const;
 const BRAND = ["101820", "FFFDF8", "5B6770", "EEF1F4", "C8102E", "00857C", "F2A900", "6D2077", "0077C8", "8C8279", "0057B8", "7A4B94"] as const;
 export const BRAND_SLOTS = Object.fromEntries(SLOTS.map((slot, k) => [slot, BRAND[k]!]));
-const BRAND_FONTS = { major: ["Georgia", "Songti SC"], minor: ["Verdana", ""] } as const;
+type Fonts = Readonly<Record<"major" | "minor", readonly [latin: string, ea: string]>>;
+const BRAND_FONTS: Fonts = { major: ["Georgia", "Songti SC"], minor: ["Verdana", ""] };
 export const NEW_DECK_SLOTS = {
   dk1: "1A1A1A", lt1: "FFFFFF", dk2: "555555", lt2: "F6F7F9", accent1: "2457D6", accent2: "12A594",
   accent3: "F59F00", accent4: "E5484D", accent5: "8E4EC6", accent6: "6B7280", hlink: "2457D6", folHlink: "8E4EC6",
 };
 
-type Template = { swapped?: boolean; asPotx?: boolean; darkMaster?: boolean };
+type Template = { swapped?: boolean; asPotx?: boolean; darkMaster?: boolean; fonts?: Fonts };
 
 export const DARK_MASTER_THEME = "ppt/theme/theme5.xml";
 const REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -46,13 +47,13 @@ function addDarkMaster(entries: Record<string, Uint8Array>): void {
   ].map(([part, type]) => `<Override PartName="${part}" ContentType="${CONTENT_TYPE}.${type}"/>`).join("") + "</Types>");
 }
 
-export function brandTemplate({ swapped = false, asPotx = false, darkMaster = false }: Template = {}): Uint8Array {
+export function brandTemplate({ swapped = false, asPotx = false, darkMaster = false, fonts = BRAND_FONTS }: Template = {}): Uint8Array {
   const entries = unzipSync(readFileSync(EMPTY_TEMPLATE));
   let theme = strFromU8(entries["ppt/theme/theme1.xml"]!);
   SLOTS.forEach((slot, k) => {
     theme = swap(theme, new RegExp(`<a:${slot}>.*?</a:${slot}>`), `<a:${slot}><a:srgbClr val="${BRAND[k]}"/></a:${slot}>`);
   });
-  for (const [tag, [latin, ea]] of [["majorFont", BRAND_FONTS.major], ["minorFont", BRAND_FONTS.minor]] as const) {
+  for (const [tag, [latin, ea]] of [["majorFont", fonts.major], ["minorFont", fonts.minor]] as const) {
     theme = swap(theme, new RegExp(`<a:${tag}><a:latin typeface="[^"]*"/><a:ea typeface=""/>`), `<a:${tag}><a:latin typeface="${latin}"/><a:ea typeface="${ea}"/>`);
   }
   entries["ppt/theme/theme1.xml"] = strToU8(theme);

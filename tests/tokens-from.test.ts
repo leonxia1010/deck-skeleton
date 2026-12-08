@@ -88,7 +88,8 @@ describe.skipIf(!!SKIP.转PPT)("底版和令牌", () => {
     const first = convert(deck);
     expect(first.out).toContain("注意，令牌和底版的主题不一样：--accent 是 #2457D6，底版的是 #C8102E；");
     expect(first.out).toContain("--text 是 #1A1A1A，底版的是 #101820；");
-    expect(first.out).toContain("--font-heading 是 PingFang SC，底版的是 Georgia");
+    expect(first.out).toContain("--font-heading 的中文字体是 Microsoft YaHei，底版的是 Songti SC");
+    expect(first.out).not.toContain("西文字体是");
     expect(first.out).toContain("tokens --from assets/brand.pptx");
     expect(pptxTheme(deck.path("deck.pptx")).slots).toEqual(NEW_DECK_SLOTS);
 
@@ -98,5 +99,21 @@ describe.skipIf(!!SKIP.转PPT)("底版和令牌", () => {
     const theme = pptxTheme(deck.path("deck.pptx"));
     expect(theme.slots).toEqual(BRAND_SLOTS);
     expect([theme.latin, theme.ea]).toEqual([["Georgia", "Verdana"], ["Songti SC", ""]]);
+  });
+
+  test("从底版读进来的西文字体和中文字体，转出来还是底版的那一套；底版的西文字体是中文字体时，不写底版也留着空白模板的西文字体", async () => {
+    await using deck = newDeck({ name: "deck" });
+    deck.write("assets/brand.pptx", brandTemplate({ fonts: { major: ["Georgia", "Songti SC"], minor: ["DengXian", "Microsoft YaHei"] } }));
+    deck.runOk("tokens", "--from", "assets/brand.pptx");
+    expect(declared(deck.read("tokens.css"))).toMatchObject({ "--font-heading": '"Georgia","Songti SC",sans-serif', "--font-body": '"Microsoft YaHei","DengXian",sans-serif' });
+
+    convert(deck);
+    const bare = pptxTheme(deck.path("deck.pptx"));
+    expect([bare.latin, bare.ea]).toEqual([["Georgia", "Arial"], ["Songti SC", "Microsoft YaHei"]]);
+
+    deck.setConfig({ pptx: { template: "assets/brand.pptx" } });
+    expect(convert(deck).out).not.toContain("不一样");
+    const branded = pptxTheme(deck.path("deck.pptx"));
+    expect([branded.latin, branded.ea]).toEqual([["Georgia", "DengXian"], ["Songti SC", "Microsoft YaHei"]]);
   });
 });

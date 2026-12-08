@@ -4,16 +4,18 @@ import { NS, Package, type PartName, REL } from "./package.ts";
 
 export const SCHEME_COLORS = ["tx1", "bg1", "tx2", "bg2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"] as const;
 export const THEME_FONTS = ["major", "minor"] as const;
+export const FACES = ["latin", "ea"] as const;
 export type SchemeColor = (typeof SCHEME_COLORS)[number];
 export type ThemeFont = (typeof THEME_FONTS)[number];
+export type Face = (typeof FACES)[number];
 export type SchemeRgb = Readonly<Partial<Record<SchemeColor, string>>>;
-export type Theme = Readonly<{ colors: SchemeRgb; fonts: Readonly<Partial<Record<ThemeFont, string>>> }>;
-export type Typefaces = Readonly<{ latin: string; ea: string }>;
-export type ThemeRead = Readonly<{ colors: SchemeRgb; fonts: Readonly<Partial<Record<ThemeFont, Typefaces>>> }>;
+export type Typefaces = Readonly<Partial<Record<Face, string>>>;
+export type Theme = Readonly<{ colors: SchemeRgb; fonts: Readonly<Partial<Record<ThemeFont, Typefaces>>> }>;
 
 const STANDARD_SLOT: Readonly<Partial<Record<SchemeColor, string>>> = { tx1: "dk1", bg1: "lt1", tx2: "dk2", bg2: "lt2" };
 const COLOR_CHOICES: readonly Tag[] = ["a:scrgbClr", "a:srgbClr", "a:hslClr", "a:sysClr", "a:schemeClr", "a:prstClr"];
 const FONT_TAG: Readonly<Record<ThemeFont, Tag>> = { major: "a:majorFont", minor: "a:minorFont" };
+const FACE_TAG: Readonly<Record<Face, Tag>> = { latin: "a:latin", ea: "a:ea" };
 
 export class ThemeError extends Error {
   override name = "ThemeError";
@@ -46,7 +48,7 @@ function rgbIn(slot: Element): string | undefined {
   return value && /^[0-9A-Fa-f]{6}$/.test(value) ? value.toUpperCase() : undefined;
 }
 
-export function readTheme(pkg: Package, main: PartName): ThemeRead {
+export function readTheme(pkg: Package, main: PartName): Theme {
   const { slot, font } = masters(pkg, main)[0]!;
   const colors: Partial<Record<SchemeColor, string>> = {};
   for (const name of SCHEME_COLORS) {
@@ -57,8 +59,11 @@ export function readTheme(pkg: Package, main: PartName): ThemeRead {
   const fonts: Partial<Record<ThemeFont, Typefaces>> = {};
   for (const name of THEME_FONTS) {
     const element = font(name);
-    const latin = element && find(element, "a:latin")?.getAttribute("typeface");
-    if (element && latin) fonts[name] = { latin, ea: find(element, "a:ea")?.getAttribute("typeface") ?? "" };
+    const faces = FACES.flatMap(face => {
+      const typeface = element && find(element, FACE_TAG[face])?.getAttribute("typeface");
+      return typeface ? [[face, typeface] as const] : [];
+    });
+    if (faces.length) fonts[name] = Object.fromEntries(faces);
   }
   return { colors, fonts };
 }
@@ -73,14 +78,16 @@ export function writeTheme(pkg: Package, main: PartName, theme: Theme): void {
       sub(element, "a:srgbClr", { val: rgb });
     }
     for (const name of THEME_FONTS) {
-      const typeface = theme.fonts[name];
       const element = font(name);
-      if (typeface !== undefined && element) find(element, "a:latin")?.setAttribute("typeface", typeface);
+      for (const face of FACES) {
+        const typeface = theme.fonts[name]?.[face];
+        if (typeface !== undefined && element) find(element, FACE_TAG[face])?.setAttribute("typeface", typeface);
+      }
     }
   }
 }
 
-export function readThemeFile(bytes: Uint8Array): ThemeRead {
+export function readThemeFile(bytes: Uint8Array): Theme {
   let pkg: Package;
   try {
     pkg = Package.open(bytes);
