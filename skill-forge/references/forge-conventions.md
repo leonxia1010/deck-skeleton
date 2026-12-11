@@ -4,6 +4,8 @@
 
 示范稿在 `skill-forge/template/`。照着它写。
 
+形状和线、表格、图表的写法，分别在同一目录的 `forge-shapes.md`、`forge-tables.md`、`forge-charts.md`。
+
 ## 文件
 
 ```
@@ -54,12 +56,24 @@
 
 ## 块
 
-块就是 forge 的块：`tbox`（字）、`rect` 和其他形状、`image`、`table`、`chart`、`line`、`group`。`bbox` 是 `[左, 上, 宽, 高]`，单位 pt，从页面左上角算。页面大小在 `deck.forge` 的 `width`、`height`。
+块就是 forge 的块。块里写哪个键，就是哪种块：
+
+| 键 | 是什么 | 写法 |
+|---|---|---|
+| `tbox` | 字 | 下面「字」 |
+| `rect`、`circle`、`ellipse`、`trapezoid`、`chevron`、`home_plate`、`arrow`、`arc`、`barc`、`pie`、`preset` | 形状。键的值是框里的字 | `forge-shapes.md` |
+| `line`、`lines`、`path` | 线 | `forge-shapes.md` |
+| `table` | 表格 | `forge-tables.md` |
+| `chart` | 图表 | `forge-charts.md` |
+| `image` | 图片，值是图片文件的路径，如 `"assets/logo.svg"` | |
+| `group` | 一组块，值是块的列表 | |
+
+`bbox` 是 `[左, 上, 宽, 高]`，单位 pt，从页面左上角算。页面大小在 `deck.forge` 的 `width`、`height`。
 
 forge 版的块多三样：
 
 - **`id`**：块的名字。批注、改动记录、两种语言配对都按它认。一种语言里不能重复。新块可以不写，`pptx` 和 `fmt` 会补上 `b1`、`b2` 这样的 id。
-- **`for`**：只给哪些人看，如 `["internal"]`。不写就是人人都看。每个版本给谁看，在 `deck.json` 的 `versions` 里定。默认三版：对外 `external`、对内 `internal`、讲者 `presenter`。
+- **`for`**：只给哪些人看，如 `["internal"]`。不写就是人人都看。每个版本给谁看，在 `deck.json` 的 `versions` 里定，见下面「deck.json」。默认三版：对外 `external`、对内 `internal`、讲者 `presenter`。
 - **`st` 里的 `@样式名`**：见下面「字」。
 
 改稿时：
@@ -110,7 +124,61 @@ forge 版的块多三样：
 - 样式里不能再写 `@样式名`。
 - `deck.forge` 的 `st` 是全稿的默认字。
 - `theme.fonts` 定主题字体：`major` 用于标题，`minor` 用于正文，每个分 `latin` 和 `ea`。
-- 一段字里分几种写法，用 `runs`：`{"runs": [{"text": "四家", "st": "@label"}, {"text": "在上海"}]}`。`runs` 里的 `st` 也能写 `@样式名`。
+
+### 一块里的字
+
+`tbox` 的值、形状键的值、表格的一格，都能写成下面三种：
+
+| 写法 | 例子 | 效果 |
+|---|---|---|
+| 一串字 | `"第一段\n第二段"` | `\n` 分段 |
+| 带 `runs` 的一段 | `{"runs": [{"text": "四家", "st": "@label"}, {"text": "在上海"}]}` | 一段字里分几种写法。`runs` 里的 `\n` 是段里换行，不分段 |
+| 段的列表 | `[{"text": "第一条", "list": "ol"}, {"text": "第二条", "list": "ol"}]` | 一项一段，每段能有自己的写法。一项的 `text` 里写 `\n`，分成写法一样的几段。一项也能写成带 `runs` 的 `{…}` |
+
+`runs` 里每一项能写：
+
+| 键 | 写法 | 效果 |
+|---|---|---|
+| `text` | 字 | 这一小段的字 |
+| `st` | 字的写法，能用 `@样式名` | 只管这一小段 |
+| `href` | 网址，如 `"https://example.com"`、`"mailto:a@example.com"` | 点了打开链接。字色照 `st` 来，要链接色就写 `#hlink` |
+| `field` | `"page"` | 页码，见下面「页码」 |
+
+### 段落
+
+下面这些写在块上，管这块的每一段。写在段的列表里的一项上，只管这一段，盖过块上的。
+
+| 键 | 写法 | 效果 |
+|---|---|---|
+| `alignment` | `"left"`、`"center"`、`"right"`、`"justify"`、`"distributed"` | 左右怎么对齐：靠左、居中、靠右、两端对齐、分散对齐。不写是 `left` |
+| `line_spacing` | 数，如 `1.3`；或 `"20pt"` | 行距。数是单倍行距的几倍。`"20pt"` 是固定 20pt |
+| `space_before` | 数，pt | 段前空多少。不写是 0 |
+| `space_after` | 数，pt | 段后空多少。不写是 0 |
+| `st` | 字的写法 | 写在段的列表里的一项上，只管这一段的字 |
+| `list` | 见下表 | 段前加项目符号或编号。写在段的列表里的一项上，写在块上不管用 |
+
+`list` 的值：
+
+| 值 | 效果 |
+|---|---|
+| `"ul"` | 圆点 `•` |
+| `"ul, –"` | 用逗号后面的字当符号，这里是 `–` |
+| `"ol"` | 编号 1. 2. 3. |
+| `"ol, a"`、`"ol, A"`、`"ol, i"`、`"ol, I"` | 编号 a. b. c.、A. B. C.、i. ii. iii.、I. II. III. |
+| `"ol, 1@{})"`、`"ol, 1@({})"` | 编号 1) 2) 3)、(1) (2) (3)。`{}` 是编号的位置。`a`、`A`、`i`、`I` 也能这样写 |
+| `"ul1"`、`"ol1"` | 第二层，多缩进一级。`"ul2"` 是第三层，依此类推 |
+
+- 一块里连着几段都写 `"ol"`，编号接着往下数。
+- 符号或编号占 18pt 宽，字从它后面开始。要别的宽，在同一项里写 `"list_indent": 24`。
+
+### 框
+
+下面这些写在块上。表格的写法见 `forge-tables.md`。
+
+| 键 | 写法 | 效果 |
+|---|---|---|
+| `v_alignment` | `"top"`、`"center"`、`"bottom"` | 字在框里上下怎么对齐。不写是 `top` |
+| `margin` | `[左, 右, 上, 下]`，pt | 字离框边多远。不写是 `[0, 0, 0, 0]`，字从框边开始 |
 
 ## 页码
 
@@ -132,7 +200,17 @@ forge 版的块多三样：
 
 - 每种语言一个 `notes` 列表，一条一个 `{"text": "…"}`。
 - 只给自己人的一条加 `"for": ["internal"]`。
-- 对外版不带讲稿。讲者版带上，进 PPT 每页的备注。
+- 讲稿进 PPT 每页的备注。
+
+默认三版里，页面上的块和讲稿这样带：
+
+| 版本 | 页面上的块 | 讲稿 |
+|---|---|---|
+| 对外 `external` | 不写 `for` 的块，和 `for` 里有 `external` 的块 | 不带 |
+| 对内 `internal` | 不写 `for` 的块，和 `for` 里有 `internal` 的块 | 不写 `for` 的讲稿，和 `for` 里有 `internal` 的讲稿 |
+| 讲者 `presenter` | 和对外版一样 | 和对内版一样 |
+
+讲者版的页面和对外版一样，只多了讲稿。规则见下面「deck.json」的 `versions`。
 
 ## 母版
 
@@ -140,6 +218,51 @@ forge 版的块多三样：
 - 母版的块画在每一页最底下，页面上的块盖在它上面。
 - 两种语言的母版也用同一个 `id`。母版的 `id` 不要和页面里的重名，两样是拼在一页上画的。
 - 用了底版（`deck.json` 的 `pptx.template`）时，母版不画进 PPTX，用底版自己的。
+
+## deck.json
+
+```json
+{
+  "title": {"zh": "云杉咖啡 2027 年开店计划", "en": "Spruce Coffee 2027 Store Plan"},
+  "output": "store-plan",
+  "versions": {
+    "external": {"name": {"zh": "对外", "en": "External"}, "audience": "external", "notes": false},
+    "internal": {"name": {"zh": "对内", "en": "Internal"}, "audience": "internal", "notes": "internal"},
+    "presenter": {"name": {"zh": "讲者", "en": "Presenter"}, "audience": "external", "notes": "internal"}
+  },
+  "pptx": {"template": "assets/base.pptx", "layout": "空白", "layouts": {"cover": "标题幻灯片"}}
+}
+```
+
+每个键都能不写。
+
+| 键 | 写法 | 效果 |
+|---|---|---|
+| `title` | 一串字，或按语言写 `{"zh": "…", "en": "…"}` | 稿子的标题，写进 PPTX 的文件属性。不写用稿子目录的名字 |
+| `output` | 文件名的开头，如 `"store-plan"`。后面带不带 `.html` 都行 | 转出来的文件叫什么。不写用稿子目录的名字 |
+| `versions` | 见下面 | 有哪几个版本，每版给谁看 |
+| `pptx.template` | 底版 PPTX 的路径，从稿子目录算 | 转 PPTX 时用这份底版。见上面「母版」 |
+| `pptx.layout` | 底版里一个版式的名字 | 每页用这个版式。不写用底版里叫「空白」或「Blank」的版式。没有 `pptx.template` 时不看 |
+| `pptx.layouts` | `{"页面名字": "版式名字"}` | 单独给某几页指定版式，盖过 `pptx.layout`。页面名字是页面文件名去掉开头数字的那段 |
+
+转出来的 PPTX 叫 `开头-语言-版本.pptx`。默认语言不加 `-语言`，对外版不加 `-版本`。上面的例子转出：
+
+- `store-plan.pptx`：中文对外版
+- `store-plan-en.pptx`：英文对外版
+- `store-plan-presenter.pptx`：中文讲者版
+- `store-plan-en-presenter.pptx`：英文讲者版
+
+`versions` 每一项的键是版本名，值是：
+
+| 键 | 写法 | 效果 |
+|---|---|---|
+| `name` | 一串字，或 `{"zh": "…", "en": "…"}` | 版本叫什么，转完时打印出来。不写用版本名 |
+| `audience` | 一个人群名，如 `"external"` | 一定要写。块和整页写了 `for` 的，`for` 里有这个名字才出现。不写 `for` 的都出现 |
+| `notes` | `false`，或一个人群名，如 `"internal"` | `false` 不带讲稿。写人群名时，带不写 `for` 的讲稿，和 `for` 里有这个名字的讲稿。不写是 `false` |
+
+- 版本名和人群名只用字母、数字、`_`、`-`。版本名会进文件名。
+- 不写 `versions`，就是例子里的三版。写了 `versions`，只有写出来的这几版，不和默认的三版合并。
+- `pptx` 命令不加 `--version` 时转 `external`，加 `--presenter` 时转 `presenter`。自己写 `versions` 时留着这两个名字，不然要用 `--version` 指定版本。
 
 ## 稿子目录里不放生成脚本
 
