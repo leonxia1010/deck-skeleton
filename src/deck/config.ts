@@ -141,8 +141,7 @@ function pptxIn(v: Json | undefined): PptxSettings {
   return { template: text(px.template, "pptx.template"), layout: text(px.layout, "pptx.layout") || null, layouts: new Map(Object.entries(layouts) as [string, string][]), guides };
 }
 
-export function readConfig(root: string): Config {
-  const raw = readRaw(root);
+export function readConfig(root: string, raw: Obj = readRaw(root)): Config {
   const langs = langsIn(raw.langs);
   return {
     title: titleIn(raw.title, langs, basename(root)), langs, pageNumber: truthy(raw.pageNumber), favicon: text(raw.favicon, "favicon"),
