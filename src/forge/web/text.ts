@@ -106,7 +106,8 @@ function paragraphHtml(spec: ParagraphSpec, defaults: TextDefaults, look: Look, 
     const runSpacing = run.charSpacing === null ? spacing : run.charSpacing;
     const letter = truthy(runSpacing) ? `;letter-spacing:${px(toFloat(runSpacing))}` : "";
     const body = eastAsian(text, run.lang === CJK_LANG, runStyle.eaFont ?? look.ea);
-    const span = `<span style="${escapeHtml(fontCss(runStyle, look, run.href !== null))}${letter}">${body}</span>`;
+    const field = run.fieldName === "page" ? ` data-field="page"` : "";
+    const span = `<span${field} style="${escapeHtml(fontCss(runStyle, look, run.href !== null))}${letter}">${body}</span>`;
     return run.href === null ? span : `<a href="${escapeHtml(run.href)}" style="color:inherit;text-decoration:inherit">${span}</a>`;
   });
   if (!sizes.length) sizes.push(endStyle.sizePt ?? DEFAULT_SIZE);

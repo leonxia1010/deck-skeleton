@@ -29,26 +29,26 @@ positional arguments:
 options:
   -h, --help  show this help message and exit`;
 
-const SKIP = new Set([".DS_Store"]);
+export const SKIP = new Set([".DS_Store"]);
 
-function resolved(raw: string): string {
+export function resolved(raw: string): string {
   const full = resolve(raw === "~" || raw.startsWith("~/") ? homedir() + raw.slice(1) : raw);
   let known = full;
   while (!existsSync(known)) known = dirname(known);
   return join(realpathSync(known), full.slice(known.length));
 }
 
-function versionOf(skill: string): string {
+export function versionOf(skill: string): string {
   const file = join(skill, "VERSION");
   return existsSync(file) ? strip(readFileSync(file, "utf8")) : "dev";
 }
 
-function run(args: string[], cwd: string): void {
+export function run(args: string[], cwd: string): void {
   const done = Bun.spawnSync(args, { cwd, stdout: "inherit", stderr: "inherit" });
   if (done.exitCode !== 0) throw new DeckError(`${args.join(" ")} 失败，退出码 ${done.exitCode}`);
 }
 
-function copySkeleton(skill: string, deck: string): void {
+export function copySkeleton(skill: string, deck: string): void {
   cpSync(join(skill, "skeleton"), join(deck, "skeleton"), { recursive: true, filter: src => !SKIP.has(basename(src)) });
   writeFileSync(join(deck, "skeleton", "VERSION"), versionOf(skill) + "\n");
 }

@@ -1,0 +1,206 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { basename, join, relative, sep } from "node:path";
+import { audienceCss, DEV_BLOCK, inlineAssets, readText } from "../deck/build.ts";
+import { byCodePoint } from "../deck/chars.ts";
+import { escape } from "../deck/charts.ts";
+import { outputName, versionName, type Version } from "../deck/config.ts";
+import { DeckError } from "../deck/error.ts";
+import { fontFaces } from "../deck/fonts.ts";
+import { validateDocument } from "../pptx/parser.ts";
+import type { JsonObject } from "../pptx/schema.ts";
+import { type Audience, type Block, type Deck, type Note, type Page, type Raw, loadDeck, saveIds } from "./deck.ts";
+import { flatten, shown, versionOf } from "./flatten.ts";
+import { dataUri } from "./web/blocks.ts";
+import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
+import { renderDeckHtml } from "./web/render.ts";
+import { guidesHtml, SHELL_CSS, SHELL_SCRIPT } from "./web/shell.ts";
+
+export type Listing = { id: string; name: Version["name"]; audience: string; notes: string | false; count: number; body: string; same: string };
+export type Info = {
+  vid: string | null; view: Version | null; pages: Page[]; notes: Map<string, Map<string, string>>; withNotes: boolean;
+  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[];
+};
+
+export const FRONT = basename(import.meta.dir) === "skeleton" ? import.meta.dir : join(import.meta.dir, "..", "..", "skill", "skeleton");
+const FINAL_MARK = /\sdata-(?:page-)?for=/;
+const CJK = /[　-〿一-鿿＀-￯]+/g;
+const DEV_STYLE = ["review.css", "versions.css"];
+const DEV_SCRIPT = ["review.js", "versions.js"];
+
+export function front(name: string, final: boolean): string {
+  const text = readText(join(FRONT, name)).replace(/\n+$/, "");
+  return final ? text.replace(DEV_BLOCK, "") : text;
+}
+
+function noteHtml(note: Note, marked: boolean): string {
+  const lines = escape(note.text.trim()).replaceAll("\n", "<br>");
+  return marked && note.for?.length ? `<p data-for="${escape(note.for.join(" "))}">${lines}</p>` : `<p>${lines}</p>`;
+}
+
+function notesOf(deck: Deck, pages: readonly Page[], view: Version | null): Map<string, Map<string, string>> {
+  const out = new Map<string, Map<string, string>>();
+  if (view?.notes === false) return out;
+  for (const p of pages) {
+    const byLang = new Map<string, string>();
+    for (const l of deck.langs) {
+      const notes = p.sides.get(l)!.notes.filter(n => n.text.trim() && (view === null || shown(n.for, view.notes as string)));
+      if (notes.length) byLang.set(l, notes.map(n => noteHtml(n, view === null)).join(""));
+    }
+    if (byLang.size) out.set(p.name, byLang);
+  }
+  return out;
+}
+
+function listing(deck: Deck): Listing[] {
+  const out: Listing[] = [], seenBody = new Map<string, string>(), seenAll = new Map<string, string>();
+  const first = (seen: Map<string, string>, key: string, vid: string) => {
+    if (!seen.has(key)) seen.set(key, vid);
+    return seen.get(key)!;
+  };
+  for (const [vid, v] of deck.config.versions) {
+    const flats = deck.langs.map(l => flatten(deck, l, vid));
+    if (!flats[0]!.pages.length) throw new DeckError(`版本 ${vid} 里一页都没有：所有页面都隐藏了，或标成了只给别的版本看`);
+    const panels = flats.map(f => f.doc.panels as Raw[]);
+    const body = JSON.stringify([flats[0]!.pages.map(p => p.name), panels.map(list => list.map(({ memo: _, ...p }) => p))]);
+    const whole = JSON.stringify([body, panels.map(list => list.map(p => p.memo ?? null))]);
+    out.push({ id: vid, name: v.name, audience: v.audience, notes: v.notes, count: flats[0]!.pages.length, body: first(seenBody, body, vid), same: first(seenAll, whole, vid) });
+  }
+  return out;
+}
+
+function assetUrl(root: string): (path: string) => string {
+  const assets = join(root, "assets") + sep;
+  return path => (path.startsWith(assets) ? relative(root, path).split(sep).join("/") : dataUri(path));
+}
+
+export async function assemble(deck: Deck, vid: string | null, notesUi = true): Promise<[string, Info]> {
+  const cfg = deck.config, root = deck.root;
+  const view = vid === null ? null : versionOf(deck, vid);
+  const final = view !== null;
+  const byLang = new Map<string, string[]>(), warnings: string[] = [];
+  let css = "", pages: Page[] = [];
+  for (const lang of deck.langs) {
+    const flat = flatten(deck, lang, vid);
+    pages = flat.pages;
+    if (!pages.length) throw new DeckError("这一版里一页都没有：所有页面都隐藏了，或标成了只给别的版本看");
+    warnings.push(...flat.warnings);
+    const web = renderDeckHtml(validateDocument(flat.doc as JsonObject), { baseDir: root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(root) });
+    css = web.css;
+    byLang.set(lang, [...web.sections]);
+    warnings.push(...web.warnings.map(w => `画${deck.langs.length > 1 ? ` ${lang} ` : ""}网页时：${w}`));
+  }
+  const versions = final ? [] : listing(deck);
+  const withNotes = notesUi && (view === null || view.notes !== false);
+  const notes = notesOf(deck, pages, view);
+  const config: Record<string, unknown> = {
+    id: basename(root), langs: deck.langs, titles: Object.fromEntries(cfg.title), pages: pages.map(p => p.name), compare: null, old: [], anchor: "data-id",
+  };
+  if (withNotes) config.notes = Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
+  if (!final) config.versions = versions;
+  const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
+  const pagesHtml = deck.langs.flatMap(l => byLang.get(l)!).join("\n");
+  if (final && FINAL_MARK.test(pagesHtml + configJson)) throw new DeckError("这一版拼出来的网页里还留着版本标记（data-for），没出文件");
+  const file = (name: string) => front(name, final);
+  const shell = file("shell.html").replace(/<div id="guides">[\s\S]*?<\/div>/, () => guidesHtml(deck.guides));
+  const parts: [string, string][] = [
+    ["{{LANG}}", deck.langs[0]!],
+    ["{{FAVICON}}", cfg.favicon ? `<link rel="icon" href="${cfg.favicon}">\n` : ""],
+    ["{{TITLE}}", escape(cfg.title.get(deck.langs[0]!)!)],
+    ["{{STYLE}}", file("deck.css")],
+    ["{{REVIEW_STYLE}}", final ? "" : DEV_STYLE.map(file).join("\n") + audienceCss(cfg.versions)],
+    ["{{NOTES_STYLE}}", withNotes ? file("notes.css") : ""],
+    ["{{THEME}}", `${css}\n${SHELL_CSS}`],
+    ["{{CONFIG}}", configJson],
+    ["{{SCRIPT}}", file("deck.js")],
+    ["{{REVIEW_SCRIPT}}", final ? "" : DEV_SCRIPT.map(file).join("\n")],
+    ["{{NOTES_SCRIPT}}", [withNotes ? file("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT].filter(Boolean).join("\n")],
+    ["{{PAGES}}", pagesHtml],
+  ];
+  let out = shell;
+  for (const [key, value] of parts) out = out.replaceAll(key, () => value);
+  const fonts = cfg.fonts.length ? await fontFaces(root, out, cfg.fonts) : "";
+  out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts));
+  const names = new Set(pages.map(p => p.name));
+  const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
+  return [out, { vid, view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut }];
+}
+
+function audiencesIn(deck: Deck): Set<string> {
+  const out = new Set<string>();
+  const add = (f: Audience) => f?.forEach(a => out.add(a));
+  const blocks = (list: readonly Raw[]) => list.forEach(b => {
+    add(b.for as Audience);
+    if (Array.isArray(b.group)) blocks(b.group as Raw[]);
+  });
+  for (const list of deck.master.values()) blocks(list as Block[]);
+  for (const p of deck.pages) {
+    if (p.hidden) continue;
+    add(p.for);
+    for (const side of p.sides.values()) {
+      blocks(side.blocks);
+      side.notes.forEach(n => add(n.for));
+    }
+  }
+  return out;
+}
+
+function skeletonVersion(root: string): string {
+  const file = join(root, "skeleton", "VERSION");
+  return existsSync(file) ? readFileSync(file, "utf8").trim() : "dev";
+}
+
+function report(deck: Deck, name: string, out: string, info: Info, say: (line: string) => void): void {
+  const langs = deck.langs, shownNames = info.pages.map(p => p.name);
+  say(`已拼好 ${name}：${shownNames.length} 页 × ${langs.length} 种语言，${Math.floor(Buffer.byteLength(out) / 1024)} KB，骨架 ${skeletonVersion(deck.root)}`);
+  if (info.view === null) {
+    const groups = new Map<string, Listing[]>();
+    for (const v of info.versions) groups.set(v.same, [...(groups.get(v.same) ?? []), v]);
+    say("版本：" + [...groups.values()].map(g => g.map(v => versionName(v.id, v.name)).join("、") + ` ${g[0]!.count} 页` + (g[0]!.notes ? "" : "，不带讲稿")).join("；")
+      + (groups.size < info.versions.length ? "。名字写在一起的几种现在拼出来一模一样" : ""));
+  } else {
+    say(`版本：${versionName(info.vid!, info.view.name)}` + (info.view.notes ? "，带讲稿" : "，不带讲稿") + (info.leftOut.length ? "。别的版本才有的页没进来：" + info.leftOut.join("  ") : ""));
+  }
+  const known = new Set([...deck.config.versions.values()].flatMap(v => [v.audience, ...(v.notes ? [v.notes] : [])]));
+  for (const a of [...audiencesIn(deck)].filter(a => !known.has(a)).sort(byCodePoint)) {
+    say(`注意，稿子里标了 "for": ["${a}"]，但没有哪个版本是给 ${a} 看的，这些内容哪个版本都不出现`);
+  }
+  if (info.withNotes) {
+    say(`讲者备注：${info.notes.size} 页有` + (info.notes.size < shownNames.length ? "，没写的：" + shownNames.filter(n => !info.notes.has(n)).join("  ") : ""));
+    if (info.notes.size) say(`注意，${name} 里带着讲稿，按 N 就能看到，只给自己人。发给客户的用 --final 拼的对外版`);
+  }
+  say("页号：" + info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "（隐藏）" : "")).join("  "));
+  for (const w of info.warnings) say("注意，" + w);
+  const hidden = info.pages.filter(p => p.hidden).map(p => p.name);
+  if (hidden.length) say("隐藏：" + hidden.join("  "));
+  for (const l of langs) {
+    if (!l.toLowerCase().startsWith("en")) continue;
+    info.byLang.get(l)!.forEach((sec, k) => {
+      let body = sec.replace(/<[^>]+>/g, " ");
+      for (const keep of deck.config.keepCJK) body = body.replaceAll(keep, "");
+      const left = body.match(CJK);
+      if (left) say(`注意，英文第 ${k + 1} 页（${shownNames[k]}）还有中文：${left.join(" ")}`);
+    });
+    if (info.withNotes) shownNames.forEach((n, k) => {
+      const left = (info.notes.get(n)?.get(l) ?? "").replace(/<[^>]+>/g, " ").match(CJK);
+      if (left) say(`注意，英文第 ${k + 1} 页（${n}）的讲者备注里有中文：${left.join(" ")}`);
+    });
+  }
+}
+
+export function stampIds(deck: Deck, say: (line: string) => void): string[] {
+  const files = saveIds(deck);
+  for (const file of files) say(`补上了块的 id：${file}`);
+  return files;
+}
+
+export async function build(root: string, vid: string | null, say: (line: string) => void = line => console.log(line)): Promise<{ info: Info; written: string[] }> {
+  const deck = loadDeck(root);
+  const written = stampIds(deck, say);
+  const name = vid === null ? "index.html" : outputName(root, deck.config, vid);
+  const [out, info] = await assemble(deck, vid);
+  const tmp = join(root, `.${name}.tmp`);
+  writeFileSync(tmp, out);
+  renameSync(tmp, join(root, name));
+  report(deck, name, out, info, say);
+  return { info, written };
+}

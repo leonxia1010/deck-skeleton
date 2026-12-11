@@ -20,7 +20,7 @@ options:
   --presenter        同 --version presenter。PDF 里没有讲稿，文件名加 -presenter
   --version VERSION  出哪一种版本，不加就是 external`;
 
-const WIDE_IN = [40 / 3, 7.5];
+export const WIDE_IN = [40 / 3, 7.5];
 
 const PRINT = "@page{margin:0}"
   + "html,body{margin:0!important;padding:0!important;width:1920px!important;height:auto!important;overflow:visible!important}"
@@ -32,7 +32,7 @@ const PRINT = "@page{margin:0}"
   + "[data-ppt=skip]{visibility:hidden!important}"
   + "*,*::before,*::after{animation:none!important;transition:none!important}";
 
-const lay = (lang: string) => `(async function(){
+export const lay = (lang: string) => `(async function(){
   var css=document.createElement('style');css.textContent=${JSON.stringify(PRINT)};document.head.appendChild(css);
   document.documentElement.lang=${JSON.stringify(lang)};
   var slides=[].slice.call(document.querySelectorAll('#stage>.slide[lang=${JSON.stringify(lang)}]'));

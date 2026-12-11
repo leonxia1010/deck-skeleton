@@ -3,7 +3,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
-const outdir = process.argv[2] ?? join(root, "dist");
+const forge = process.argv[2] === "--forge";
+const outdir = process.argv[forge ? 3 : 2] ?? join(root, forge ? "dist-forge" : "dist");
+const FORGE_FRONT = ["shell.html", "deck.js", "deck.css", "versions.js", "versions.css", "notes.js", "notes.css", "review.js", "review.css", "layout.js"];
 const WASM_LOOKUP = "require.resolve('harfbuzzjs/dist/harfbuzz-subset.wasm')";
 const WASM_BESIDE_CLI = "require('node:path').join(import.meta.dir, require('harfbuzzjs/dist/harfbuzz-subset.wasm'))";
 const DIRNAME_IN_WAWOFF2 = 'scriptDirectory=__dirname+"/"';
@@ -15,7 +17,7 @@ function swap(path: string, source: string, from: string, to: string, why: strin
 }
 
 const result = await Bun.build({
-  entrypoints: [join(root, "src", "cli.ts")],
+  entrypoints: [join(root, "src", ...(forge ? ["forge", "cli.ts"] : ["cli.ts"]))],
   target: "bun",
   outdir,
   naming: { entry: "cli.js", asset: "[name].[ext]" },
@@ -42,3 +44,4 @@ for (const output of result.outputs) {
   }
 }
 for (const name of ["pptx-defaults", "raster.wasm"]) cpSync(join(root, "src", "pptx", name), join(outdir, name), { recursive: true });
+if (forge) for (const name of FORGE_FRONT) cpSync(join(root, "skill", "skeleton", name), join(outdir, name));

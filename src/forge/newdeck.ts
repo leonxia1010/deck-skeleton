@@ -1,0 +1,68 @@
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { parseArgs } from "node:util";
+import { DeckError, UsageError } from "../deck/error.ts";
+import { copySkeleton, resolved, run, SKIP, versionOf } from "../deck/newdeck.ts";
+import { build } from "./build.ts";
+import { DECK_FILE, type Raw } from "./deck.ts";
+import { formatForge } from "./format.ts";
+
+const NEW_USAGE = "用法：bun <技能目录>/skeleton/cli.js new <稿子目录> [--title 标题] [--langs zh,en]";
+const UPGRADE_USAGE = "用法：bun <技能目录>/skeleton/cli.js upgrade <稿子目录>";
+
+function readJson(path: string): Raw {
+  return JSON.parse(readFileSync(path, "utf8")) as Raw;
+}
+
+function keepLangs(deck: string, langs: string[]): void {
+  const path = join(deck, DECK_FILE);
+  const raw = readJson(path);
+  const offered = raw.langs as string[];
+  const missing = langs.filter(l => !offered.includes(l));
+  if (missing.length) throw new UsageError(`${NEW_USAGE}\n示范稿的语言是 ${offered.join("、")}，--langs 从里面选：没有 ${missing.join("、")}`);
+  const only = (side: Raw) => Object.fromEntries(Object.entries(side).filter(([k]) => !offered.includes(k) || langs.includes(k)));
+  raw.langs = langs;
+  if (raw.master) raw.master = Object.fromEntries(langs.map(l => [l, (raw.master as Raw)[l]!]));
+  writeFileSync(path, formatForge(raw));
+  for (const file of readdirSync(join(deck, "pages"))) {
+    const page = join(deck, "pages", file);
+    writeFileSync(page, formatForge(only(readJson(page))));
+  }
+}
+
+export async function create(skill: string, argv: string[]): Promise<void> {
+  const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { title: { type: "string" }, langs: { type: "string" } } });
+  if (positionals.length !== 1) throw new UsageError(`${NEW_USAGE}\n要给一个稿子目录`);
+  const deck = resolved(positionals[0]!);
+  const langs = values.langs?.split(",").map(l => l.trim()).filter(Boolean) ?? null;
+  if (langs !== null && !langs.length) throw new UsageError(`${NEW_USAGE}\n--langs 里一种语言都没写。用逗号隔开，第一种是默认语言，如 --langs zh,en`);
+  if (existsSync(deck) && readdirSync(deck).length) throw new DeckError(`目录已有内容，不覆盖：${deck}`);
+  if (!Bun.which("git")) throw new DeckError("新建稿子要用 git，这台电脑上没找到。先装 git（macOS 上跑 xcode-select --install），再新建");
+  cpSync(join(skill, "template"), deck, { recursive: true, filter: src => !SKIP.has(basename(src)) });
+  copySkeleton(skill, deck);
+  if (langs !== null) keepLangs(deck, langs);
+  const cfgPath = join(deck, "deck.json");
+  writeFileSync(cfgPath, JSON.stringify({ ...readJson(cfgPath), title: values.title || basename(deck) }, null, 2) + "\n");
+  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n");
+  run(["git", "init", "-q"], deck);
+  await build(deck, null);
+  run(["git", "add", "-A"], deck);
+  run(["git", "commit", "-q", "-m", `建稿：骨架 ${versionOf(skill)}，带示范页`], deck);
+  console.log(`稿子建好了：${deck}\n打开 ${join(deck, "index.html")} 看示范页。写页面前先读技能里的 references/forge-conventions.md。`);
+}
+
+export async function upgrade(skill: string, argv: string[]): Promise<void> {
+  const { positionals } = parseArgs({ args: argv, allowPositionals: true, options: {} });
+  if (positionals.length !== 1) throw new UsageError(`${UPGRADE_USAGE}\n要给一个稿子目录`);
+  const deck = resolved(positionals[0]!);
+  const skel = join(deck, "skeleton");
+  if (!existsSync(join(skel, "VERSION")) || !existsSync(join(deck, DECK_FILE))) throw new DeckError(`这不是用 forge 版骨架建的稿子（没有 skeleton/VERSION 或 ${DECK_FILE}）：${deck}`);
+  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
+  if (status.exitCode !== 0) throw new DeckError(`稿子目录不是 git 仓库，不升级：${deck}`);
+  if (status.stdout.toString().trim()) throw new DeckError("skeleton/ 里有没提交的改动，先提交或还原再升级：\n" + status.stdout.toString());
+  const old = readFileSync(join(skel, "VERSION"), "utf8").trim();
+  rmSync(skel, { recursive: true, force: true });
+  copySkeleton(skill, deck);
+  await build(deck, null);
+  console.log(`骨架 ${old} → ${versionOf(skill)}，index.html 已重拼。打开看一眼，没问题再提交。`);
+}

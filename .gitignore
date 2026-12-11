@@ -8,4 +8,5 @@ playground/
 # 验收样本（真稿子）在本机的位置，不进仓库
 tests/samples.local.json
 dist/
+dist-forge/
 native/raster/target/

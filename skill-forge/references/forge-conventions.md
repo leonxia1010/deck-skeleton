@@ -21,7 +21,7 @@
 - 排法固定：顶层的键一行一个，一块一行，一条讲稿一行，`group` 里的块一行一个。改完跑一次 `fmt`，它把排法理好，补上缺的 id，只写有变化的文件：
 
   ```sh
-  bun src/forge/cli.ts fmt <稿子目录>
+  bun skeleton/cli.js fmt
   ```
 
 ## 一页
@@ -271,11 +271,12 @@ forge 版的块多三样：
 ## 检查
 
 ```sh
-bun src/forge/cli.ts pptx <稿子目录>
+bun skeleton/cli.js check
+bun skeleton/cli.js pptx
 ```
 
-- 每种语言出一个 PPTX，放在稿子目录里。顺手补上缺的 `id`。
-- 打印了「注意」就是有问题，照着改。没有「注意」才算转干净。
+- `check` 在浏览器里量每一块：字超出自己的框，报出第几页、块 id、超出多少。框是固定的，字多了不会把下面的东西推开。
+- `pptx` 每种语言出一个 PPTX，放在稿子目录里。顺手补上缺的 `id`。
+- 打印了「注意」就是有问题，照着改。没有「注意」才算干净。
 - `--lang zh` 只出一种语言，`--presenter` 出带讲稿的讲者版，`--version internal` 出别的版本。
-- 打开 PPTX 看每一页。
-- 网页视图做好以后，也用它看。
+- 打开 `index.html` 和 PPTX 看每一页。

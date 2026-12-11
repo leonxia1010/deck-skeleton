@@ -1,0 +1,174 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
+import { reviewFile } from "../deck/edit.ts";
+import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
+import { json, lanIp, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
+import { build } from "./build.ts";
+import { DECK_FILE, loadDeck, type Deck, type Raw } from "./deck.ts";
+
+type Stamp = Map<string, string>;
+
+const quiet = () => {};
+
+function sources(root: string): Stamp {
+  const inside = (dir: string, keep: (rel: string) => boolean, recursive: boolean) =>
+    existsSync(dir) ? readdirSync(dir, { recursive }).map(String).filter(keep).map(rel => join(dir, rel)) : [];
+  const pages = inside(join(root, "pages"), f => f.endsWith(".forge"), false);
+  const assets = inside(join(root, "assets"), () => true, true).filter(p => statSync(p).isFile());
+  return stamps([join(root, "deck.json"), join(root, DECK_FILE), ...pages, ...assets]);
+}
+
+function idsIn(blocks: readonly Raw[], out = new Set<string>()): Set<string> {
+  for (const b of blocks) {
+    if (typeof b.id === "string") out.add(b.id);
+    if (Array.isArray(b.group)) idsIn(b.group as Raw[], out);
+  }
+  return out;
+}
+
+function where(deck: Deck, state: Json): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  const pages = isObj(state) && isObj(state.pages) ? state.pages : {};
+  for (const [name, p] of Object.entries(pages)) {
+    const page = deck.pages.find(x => x.name === name);
+    for (const m of isObj(p) && Array.isArray(p.marks) ? p.marks : []) {
+      if (!isObj(m) || !isObj(m.at) || typeof m.id !== "string") continue;
+      const lang = typeof m.lang === "string" ? m.lang : "";
+      const side = page?.sides.get(lang);
+      const ids = side ? idsIn([...(page!.master ? deck.master.get(lang) ?? [] : []), ...side.blocks]) : new Set<string>();
+      out[m.id] = typeof m.at.e === "string" && ids.has(m.at.e) ? m.at.e : null;
+    }
+  }
+  return out;
+}
+
+export class ForgeService {
+  private seen: Stamp = new Map();
+  private error = "";
+  private fonts = "";
+  private line: Promise<unknown> = Promise.resolve();
+  private readonly review: string;
+  private readonly index: string;
+
+  constructor(readonly root: string) {
+    this.review = join(root, "review");
+    this.index = join(root, "index.html");
+  }
+
+  private serial<T>(job: () => Promise<T> | T): Promise<T> {
+    const run = this.line.then(job);
+    this.line = run.catch(quiet);
+    return run;
+  }
+
+  private async rebuildNow(): Promise<void> {
+    const before = sources(this.root);
+    try {
+      const { info, written } = await build(this.root, null, quiet);
+      this.fonts = info.fonts;
+      this.error = "";
+      for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
+    } catch (e) {
+      const said = plainMessage(e);
+      if (said === null) console.error(e);
+      this.error = said ?? `拼装出错了：${e instanceof Error ? e.message : String(e)}`;
+    }
+    this.seen = before;
+  }
+
+  async start(): Promise<void> {
+    await this.serial(() => this.rebuildNow());
+    if (this.error && !existsSync(this.index)) throw new DeckError(this.error);
+    if (this.error) console.log(`注意，拼装失败，先放上一次拼好的 index.html：${this.error}`);
+  }
+
+  fresh(): Promise<void> {
+    return this.serial(() => (sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow()));
+  }
+
+  private reviewRev(): string {
+    const f = join(this.review, "comments.json");
+    return existsSync(f) ? sha1(readFileSync(f)) : "";
+  }
+
+  private reviewState(): Response {
+    try {
+      const state = reviewFile(this.root, "comments.json");
+      let found: Record<string, string | null> = {};
+      try {
+        found = where(loadDeck(this.root), state);
+      } catch (e) {
+        if (!(e instanceof DeckError)) throw e;
+      }
+      return json(200, { state, rev: this.reviewRev(), done: reviewFile(this.root, "done.json"), replies: reviewFile(this.root, "replies.json"), where: found });
+    } catch (e) {
+      if (e instanceof BrokenFile) return json(409, { error: e.message });
+      throw e;
+    }
+  }
+
+  private async putReview(req: Request): Promise<Response> {
+    let data: Json;
+    try {
+      data = parse(await req.text());
+    } catch (e) {
+      if (e instanceof SyntaxError) return reply(400, `请求里的内容不对：${e.message}`, "text/plain; charset=utf-8");
+      throw e;
+    }
+    return this.serial(() => {
+      if (!isObj(data)) throw new BadRequest("要的是一个 JSON 对象");
+      const body = data as Obj;
+      if ("rev" in body && body.rev !== this.reviewRev()) return json(409, { error: "批注在别的标签里改过了" });
+      if (!("state" in body) || typeof body.md !== "string") throw new BadRequest("要有 state 和 md");
+      mkdirSync(this.review, { recursive: true });
+      writeFileSync(join(this.review, "comments.json"), dump(body.state!, { indent: 2 }) + "\n");
+      writeFileSync(join(this.review, "review.md"), body.md);
+      return json(200, { rev: this.reviewRev() });
+    }).catch(e => {
+      if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
+      throw e;
+    });
+  }
+
+  async handle(req: Request): Promise<Response> {
+    const path = new URL(req.url).pathname;
+    if (req.method === "PUT" && path === "/api/review") return this.putReview(req);
+    if (req.method !== "GET") return reply(404, "not found", "text/plain");
+    if (path === "/" || path === "/index.html") return reply(200, readFileSync(this.index), "text/html; charset=utf-8");
+    if (path === "/api/review") return this.reviewState();
+    if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");
+    if (path === "/api/mtime") {
+      await this.fresh();
+      const mtime = String(statSync(this.index, { bigint: true }).mtimeNs);
+      return json(200, { mtime, tokens: null, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
+    }
+    return reply(404, "not found", "text/plain");
+  }
+}
+
+export async function serve(root: string, port: number, lan: boolean): Promise<void> {
+  const service = new ForgeService(root);
+  await service.start();
+  try {
+    Bun.serve({
+      hostname: lan ? "0.0.0.0" : "127.0.0.1",
+      port,
+      idleTimeout: 0,
+      development: false,
+      fetch: req => service.handle(req),
+      error: e => {
+        const said = plainMessage(e);
+        console.error(said ?? e);
+        return reply(500, said ?? "出错了", "text/plain; charset=utf-8");
+      },
+    });
+  } catch (e) {
+    if (e instanceof Error && "code" in e && e.code === "EADDRINUSE") throw new DeckError(`端口 ${port} 已经有程序在用，换一个：--port 9000`);
+    throw e;
+  }
+  console.log(`审稿地址：http://127.0.0.1:${port}/`);
+  if (lan) console.log(`同一个网络里的其他设备：http://${await lanIp()}:${port}/`);
+  console.log("意见存在 review/ 里。改了 deck.forge、pages/、assets/、deck.json，开着的页面会自己重拼、刷新。按 Ctrl+C 停。");
+  process.on("SIGINT", () => process.exit(0));
+}

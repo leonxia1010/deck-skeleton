@@ -2,6 +2,7 @@
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage'), bar = document.getElementById('bar');
   var KEY = 'deck-review:' + location.pathname;
+  var ANCHOR = D.anchor || 'data-e', ANCHORED = '[' + ANCHOR + ']';
   var state = { v: 2, deck: '', pages: {}, all: [], choices: {} }, doneIds = [], replies = {}, dirty = false;
   var served = false, isOpen = false, mode = false, hover = null, showingOld = false, mtime = null;
   var serverTarget = {}, legacyLost = {}, tab = 'rv', needReload = false, fonts = null;
@@ -159,7 +160,7 @@
   function spotMd(th) {
     if (th.kind === 'area') return '一块区域（左 ' + th.area.x + '，上 ' + th.area.y + '，宽 ' + th.area.w + '，高 ' + th.area.h + '，页面 ' + th.area.W + '×' + th.area.H + '）';
     if (th.kind !== 'el') return '整页';
-    return th.at ? (th.chart ? '图表 ' : '') + '<' + th.at.tag + '>' + (th.at.text.trim() ? '「' + short(th.at.text) + '」' : '') + (lost(th) ? '（现在的稿子里找不到这个位置了）' : '') : th.selector || '整页';
+    return th.at ? (th.chart ? '图表 ' : '') + (D.anchor ? '块 ' + th.at.e : '<' + th.at.tag + '>') + (th.at.text.trim() ? '「' + short(th.at.text) + '」' : '') + (lost(th) ? '（现在的稿子里找不到这个位置了）' : '') : th.selector || '整页';
   }
   function threadMd(th, withSpot) {
     var out = ['- 编号 ' + th.id + (withSpot ? '｜' + (D.langs.length > 1 ? th.lang + '，' : '') + '位置：' + spotMd(th) + (partial(th) ? '｜选中的字「' + th.quote + '」' : '') : '')];
@@ -216,23 +217,24 @@
   }
   function squash(s) { return s.replace(/[ \t\n\r\f]+/g, ' ').trim(); }
   function short(s) { s = squash(s); return s.length > 40 ? s.slice(0, 40) + '…' : s; }
+  function anchored(root, e) { return root.querySelector('[' + ANCHOR + '="' + String(e).replace(/["\\]/g, '\\$&') + '"]'); }
   function byAt(a, root) {
     function same(n) { return n.tagName.toLowerCase() === a.tag && squash(n.textContent) === squash(a.text); }
-    var n = root.querySelector('[data-e="' + a.e + '"]');
+    var n = anchored(root, a.e);
     if (n && same(n)) return n;
-    var hits = [].filter.call(root.querySelectorAll('[data-e]'), same);
+    var hits = [].filter.call(root.querySelectorAll(ANCHORED), same);
     return hits.length === 1 ? hits[0] : null;
   }
   function find(mark, root) {
     if (!mark.at) return legacyLost[mark.id] ? null : bySelector(mark, root);
     if (!served || !(mark.id in serverTarget)) return byAt(mark.at, root);
-    return serverTarget[mark.id] == null ? null : root.querySelector('[data-e="' + serverTarget[mark.id] + '"]');
+    return serverTarget[mark.id] == null ? null : anchored(root, serverTarget[mark.id]);
   }
   function lost(m) { return !!m.at && served && m.id in serverTarget && serverTarget[m.id] == null; }
   function upgrade(m, root) {
     if (m.at || !m.selector || !D.at) return;
     var n = bySelector(m, root), quote = squash(m.quote.replace(/…$/, ''));
-    if (!n || !n.hasAttribute('data-e') || squash(n.textContent).indexOf(quote) < 0 && snippet(n) !== m.quote) { legacyLost[m.id] = true; return; }
+    if (!n || !n.hasAttribute(ANCHOR) || squash(n.textContent).indexOf(quote) < 0 && snippet(n) !== m.quote) { legacyLost[m.id] = true; return; }
     m.at = D.at(n);
     delete m.selector;
     if (served) serverTarget[m.id] = m.at.e;
@@ -265,7 +267,7 @@
     return ts.slice(0, 10);
   }
   function anchorOf(node, c) {
-    var numbered = node && node !== c.el && D.at && node.closest('[data-e]');
+    var numbered = node && node !== c.el && D.at && node.closest(ANCHORED);
     if (numbered && c.el.contains(numbered)) return { kind: 'el', at: D.at(numbered), node: numbered, chart: numbered.hasAttribute('data-chart') || !!(node.closest('[data-chart]') && c.el.contains(node.closest('[data-chart]'))) };
     if (!node || node === c.el || !c.el.contains(node)) return { kind: 'page' };
     return { kind: 'el', selector: pathOf(node, c.el), node: node };
@@ -654,7 +656,7 @@
   stage.addEventListener('mouseover', function (e) {
     if (!mode || drag && drag.moved) return;
     if (hover) hover.classList.remove('rv-hover');
-    hover = D.current().el.contains(e.target) && e.target !== D.current().el ? e.target.closest('[data-e]') || e.target : null;
+    hover = D.current().el.contains(e.target) && e.target !== D.current().el ? e.target.closest(ANCHORED) || e.target : null;
     if (hover) hover.classList.add('rv-hover');
   });
   stage.addEventListener('mousedown', function (e) {
@@ -679,7 +681,7 @@
     var d = drag, c = D.current();
     drag = null;
     if (d.moved) { if (d.area.w > 12 && d.area.h > 12) start({ kind: 'area', area: d.area }, ''); else areaBox.style.display = 'none'; return; }
-    var a = anchorOf(d.target === c.el ? null : d.target.closest('[data-e]') || d.target, c);
+    var a = anchorOf(d.target === c.el ? null : d.target.closest(ANCHORED) || d.target, c);
     if (a.kind === 'el') { var r = a.node.getBoundingClientRect(); a.pin = { x: +((e.clientX - r.left) / r.width).toFixed(3), y: +((e.clientY - r.top) / r.height).toFixed(3) }; }
     else a.pin = { x: d.from.x, y: d.from.y };
     start(a, a.kind === 'el' ? snippet(a.node) : '', { x: e.clientX, y: e.clientY });
