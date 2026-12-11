@@ -29,7 +29,7 @@ type Parsed = { name: string; hidden: boolean; pageFor: string[] | null; secs: M
 
 export const PAGE_FOR = new RegExp(`<!--${S}*for:${S}*([${WORD_CHARS}\\- ]+?)${S}*-->`, "u");
 export const FOR_ATTR = new RegExp(`${S}+data-for${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+)`, "g");
-const DEV_BLOCK = /\/\*<dev>\*\/[\s\S]*?\/\*<\/dev>\*\/|<!--<dev>-->[\s\S]*?<!--<\/dev>-->/g;
+export const DEV_BLOCK = /\/\*<dev>\*\/[\s\S]*?\/\*<\/dev>\*\/|<!--<dev>-->[\s\S]*?<!--<\/dev>-->/g;
 const CJK = /[　-〿一-鿿＀-￯]+/g;
 const EMBEDDED_DATA = /(?<=;base64,)[A-Za-z0-9+/=]{64,}/g;
 const NOTES = new RegExp(`<aside${ENDS}[^>]*${STARTS}class=["'][^"']*${STARTS}notes${ENDS}[^"']*["'][^>]*>([\\s\\S]*?)</aside>${S}*`, "gu");
@@ -391,7 +391,7 @@ export function inlineAssets(root: string, text: string, ref: string | null = nu
   return out.includes('data-dup="') ? out.replace("<script>\n", () => DUP_SCRIPT) : out;
 }
 
-function audienceCss(versions: Map<string, Version>): string {
+export function audienceCss(versions: Map<string, Version>): string {
   const audiences = [...new Set([...versions.values()].map(v => v.audience))];
   return "\n" + audiences.map(a => `body[data-aud="${a}"] [data-for]:not([data-for~="${a}"]){display:none !important}`).join("\n");
 }

@@ -23,7 +23,7 @@ export type DeckOptions = { title?: string; langs?: string; name?: string };
 export const CLI = join(REPO, "src", "cli.ts");
 const COMMAND_TIMEOUT = 110_000;
 const SOURCES = ["pages", "assets", "master.html", "tokens.css", "theme.css", "deck.json"];
-const BUSY_PORTS = new Set([8765, 8805, 8820, 8821]);
+const BUSY_PORTS = new Set([8765, 8766, 8805, 8820, 8821, 8830]);
 
 export const commandFor = (cli: string, verb: Verb, args: string[]) => [process.execPath, cli, verb, ...args];
 
@@ -199,7 +199,7 @@ export class Deck {
   }
 }
 
-async function freePort(): Promise<number> {
+export async function freePort(): Promise<number> {
   for (;;) {
     const port = await new Promise<number>((resolve, reject) => {
       const probe = createServer();

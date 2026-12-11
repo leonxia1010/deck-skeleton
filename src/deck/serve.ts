@@ -30,7 +30,7 @@ class BuildFailed extends DeckError {}
 
 class ExportRefused extends DeckError {}
 
-const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+export const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 const PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
 const BOX_KEYS = ["x", "y", "w", "h"];
@@ -50,11 +50,11 @@ function headers(kind: string): HeadersInit {
   return { "Content-Type": kind, "Cache-Control": "no-store" };
 }
 
-function reply(status: number, body: BodyInit, kind: string): Response {
+export function reply(status: number, body: BodyInit, kind: string): Response {
   return new Response(body, { status, headers: headers(kind) });
 }
 
-function json(status: number, body: Body): Response {
+export function json(status: number, body: Body): Response {
   return reply(status, dump(body), "application/json");
 }
 
@@ -66,11 +66,11 @@ function failed(e: unknown): Response {
   throw e;
 }
 
-function sha1(data: string | Uint8Array): string {
+export function sha1(data: string | Uint8Array): string {
   return createHash("sha1").update(data).digest("hex").slice(0, 12);
 }
 
-function stamps(paths: string[]): Stamp {
+export function stamps(paths: string[]): Stamp {
   const out: Stamp = new Map();
   for (const p of paths) {
     try {
@@ -81,7 +81,7 @@ function stamps(paths: string[]): Stamp {
   return out;
 }
 
-function sameStamps(a: Stamp, b: Stamp): boolean {
+export function sameStamps(a: Stamp, b: Stamp): boolean {
   return a.size === b.size && [...a].every(([k, v]) => b.get(k) === v);
 }
 
@@ -637,7 +637,7 @@ export class Service {
   }
 }
 
-async function lanIp(): Promise<string> {
+export async function lanIp(): Promise<string> {
   const s = await Bun.udpSocket({ connect: { hostname: "10.255.255.255", port: 1 } });
   try {
     return s.address.address;
