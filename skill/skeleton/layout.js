@@ -2,9 +2,12 @@
   'use strict';
   var HOLDS = 'img,svg,canvas,video,table,[data-chart]', MIN_PX = 16;
   var PGNO = /^(?:p\.?\s*|第\s*)?0*(\d{1,3})(?:\s*页)?(?:\s*[\/／]\s*0*(\d{1,3}))?$/i;
+  var ANCHOR = window.DECK && window.DECK.anchor;
   function named(el) {
+    var block = ANCHOR && el.closest('[' + ANCHOR + ']');
+    if (block) el = block;
     var s = el.tagName.toLowerCase() + (el.classList.length ? '.' + [].join.call(el.classList, '.') : ''), t = (el.textContent || '').replace(/\s+/g, ' ').trim();
-    return '<' + s + '>' + (t ? '「' + (t.length > 16 ? t.slice(0, 16) + '…' : t) + '」' : '');
+    return (block ? '块 ' + block.getAttribute(ANCHOR) : '<' + s + '>') + (t ? '「' + (t.length > 16 ? t.slice(0, 16) + '…' : t) + '」' : '');
   }
   function fixed(el) { return getComputedStyle(el).position === 'absolute'; }
   function seen(el) {
