@@ -3,7 +3,7 @@
     "title": "销售额",
     "blocks": [
       {"id": "title", "tbox": "新店让 2027 年销售额多出近三成", "bbox": [56, 52, 800, 36], "st": "@title"},
-      {"id": "sub", "tbox": "每季度销售额，百万元", "bbox": [56, 92, 800, 22], "st": "@subtitle"},
+      {"id": "sub", "tbox": "每季度销售额，百万元", "bbox": [56, 92, 800, 24], "st": "@subtitle"},
       {"id": "chart", "chart": {"type": "bar", "series": [{"value": "2026 年", "fill": "#accent1"}, {"value": "2027 年计划", "fill": "#accent2"}], "legend": {"show": true, "position": "bottom", "st": "10pt, #tx2"}, "axes": {"x": {"labels": {"st": "10pt, #tx2"}}, "y": {"labels": {"st": "10pt, #tx2"}}}, "data": {"table": [{"tr": ["季度", "2026 年", "2027 年计划"]}, {"tr": ["一季度", 8.2, 9]}, {"tr": ["二季度", 9.1, 11.4]}, {"tr": ["三季度", 10.4, 13.8]}, {"tr": ["四季度", 11, 15.6]}], "col_types": ["text", "number", "number"]}}, "chart_engine": "mso", "bbox": [56, 132, 560, 340]},
       {"id": "fig", "tbox": "+29%", "bbox": [648, 152, 256, 44], "st": "@figure"},
       {"id": "fig-head", "tbox": "全年销售额增长", "bbox": [648, 202, 256, 20], "st": "@label"},
@@ -18,7 +18,7 @@
     "title": "Sales",
     "blocks": [
       {"id": "title", "tbox": "New stores add almost 30% to 2027 sales", "bbox": [56, 52, 800, 36], "st": "@title"},
-      {"id": "sub", "tbox": "Sales by quarter, million yuan", "bbox": [56, 92, 800, 22], "st": "@subtitle"},
+      {"id": "sub", "tbox": "Sales by quarter, million yuan", "bbox": [56, 92, 800, 24], "st": "@subtitle"},
       {"id": "chart", "chart": {"type": "bar", "series": [{"value": "2026", "fill": "#accent1"}, {"value": "2027 plan", "fill": "#accent2"}], "legend": {"show": true, "position": "bottom", "st": "10pt, #tx2"}, "axes": {"x": {"labels": {"st": "10pt, #tx2"}}, "y": {"labels": {"st": "10pt, #tx2"}}}, "data": {"table": [{"tr": ["Quarter", "2026", "2027 plan"]}, {"tr": ["Q1", 8.2, 9]}, {"tr": ["Q2", 9.1, 11.4]}, {"tr": ["Q3", 10.4, 13.8]}, {"tr": ["Q4", 11, 15.6]}], "col_types": ["text", "number", "number"]}}, "chart_engine": "mso", "bbox": [56, 132, 560, 340]},
       {"id": "fig", "tbox": "+29%", "bbox": [648, 152, 256, 44], "st": "@figure"},
       {"id": "fig-head", "tbox": "growth in full-year sales", "bbox": [648, 202, 256, 20], "st": "@label"},

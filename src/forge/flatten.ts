@@ -32,7 +32,7 @@ export function flatten(deck: Deck, lang: string, vid: string | null): Flat {
   const px = cfg.pptx;
   const warnings: string[] = [];
   const doc: Raw = {
-    schema_version: "forge.v1", unit: "pt", width: deck.width, height: deck.height, margin: [0, 0, 0, 0],
+    schema_version: "forge.v1", unit: "pt", width: deck.width, height: deck.height,
     title: cfg.title.get(lang)!, lang: Object.hasOwn(LANG, lang) ? LANG[lang]! : lang,
   };
   if (px.template) doc.template = templateOf(deck.root, px.template);

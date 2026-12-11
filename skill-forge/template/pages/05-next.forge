@@ -6,7 +6,7 @@
       {"id": "steps", "tbox": [{"text": "一月底前定下 12 家店的预算", "list": "ol", "space_after": 10}, {"text": "二月签下上海四个铺位，深圳三个进入谈判", "list": "ol", "space_after": 10}, {"text": "三月上海第一家店开业，开业后两周复盘", "list": "ol", "space_after": 10}], "bbox": [56, 132, 520, 200], "st": "@body, 14pt", "line_spacing": 1.3},
       {"id": "contact-bg", "rect": "", "bbox": [632, 132, 272, 120], "fill": "#bg2"},
       {"id": "contact-head", "tbox": "有问题找拓展部", "bbox": [652, 152, 232, 20], "st": "@label"},
-      {"id": "contact", "tbox": {"runs": [{"text": "expansion@example.com", "href": "mailto:expansion@example.com"}]}, "bbox": [652, 184, 232, 20], "st": "@body, #hlink"}
+      {"id": "contact", "tbox": {"runs": [{"text": "expansion@example.com", "href": "mailto:expansion@example.com"}]}, "bbox": [652, 184, 232, 22], "st": "@body, #hlink"}
     ],
     "notes": [
       {"text": "最后请大家今天就定下预算。"},
@@ -20,7 +20,7 @@
       {"id": "steps", "tbox": [{"text": "Agree the budget for all 12 stores by the end of January", "list": "ol", "space_after": 10}, {"text": "Sign four leases in Shanghai in February; start talks on three in Shenzhen", "list": "ol", "space_after": 10}, {"text": "Open the first Shanghai store in March and review it two weeks later", "list": "ol", "space_after": 10}], "bbox": [56, 132, 520, 200], "st": "@body, 14pt", "line_spacing": 1.3},
       {"id": "contact-bg", "rect": "", "bbox": [632, 132, 272, 120], "fill": "#bg2"},
       {"id": "contact-head", "tbox": "Questions: expansion team", "bbox": [652, 152, 232, 20], "st": "@label"},
-      {"id": "contact", "tbox": {"runs": [{"text": "expansion@example.com", "href": "mailto:expansion@example.com"}]}, "bbox": [652, 184, 232, 20], "st": "@body, #hlink"}
+      {"id": "contact", "tbox": {"runs": [{"text": "expansion@example.com", "href": "mailto:expansion@example.com"}]}, "bbox": [652, 184, 232, 22], "st": "@body, #hlink"}
     ],
     "notes": [
       {"text": "Close by asking the room to agree the budget today."},

@@ -36,13 +36,13 @@
   "master": {
     "zh": [
       {"id": "logo", "image": "assets/logo.svg", "bbox": [880, 20, 24, 24]},
-      {"id": "foot", "tbox": "云杉咖啡  2027 年开店计划", "bbox": [56, 506, 400, 16], "st": "@small"},
-      {"id": "page", "tbox": {"runs": [{"field": "page"}]}, "bbox": [844, 506, 60, 16], "st": "@small", "alignment": "right"}
+      {"id": "foot", "tbox": "云杉咖啡  2027 年开店计划", "bbox": [56, 504, 400, 18], "st": "@small"},
+      {"id": "page", "tbox": {"runs": [{"field": "page"}]}, "bbox": [844, 504, 60, 18], "st": "@small", "alignment": "right"}
     ],
     "en": [
       {"id": "logo", "image": "assets/logo.svg", "bbox": [880, 20, 24, 24]},
-      {"id": "foot", "tbox": "Spruce Coffee  2027 store plan", "bbox": [56, 506, 400, 16], "st": "@small"},
-      {"id": "page", "tbox": {"runs": [{"field": "page"}]}, "bbox": [844, 506, 60, 16], "st": "@small", "alignment": "right"}
+      {"id": "foot", "tbox": "Spruce Coffee  2027 store plan", "bbox": [56, 504, 400, 18], "st": "@small"},
+      {"id": "page", "tbox": {"runs": [{"field": "page"}]}, "bbox": [844, 504, 60, 18], "st": "@small", "alignment": "right"}
     ]
   }
 }
