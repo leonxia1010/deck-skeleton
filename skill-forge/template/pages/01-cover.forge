@@ -1,0 +1,29 @@
+{
+  "master": false,
+  "zh": {
+    "title": "封面",
+    "blocks": [
+      {"id": "bg", "rect": "", "bbox": [0, 0, 960, 540], "fill": "#accent1"},
+      {"id": "mark", "image": "assets/logo.svg", "bbox": [56, 64, 56, 56]},
+      {"id": "title", "tbox": "2027 年开店计划", "bbox": [56, 200, 848, 56], "st": "@title, 36pt, #bg1"},
+      {"id": "sub", "tbox": "云杉咖啡  管理层月会", "bbox": [56, 266, 848, 28], "st": "@subtitle, #bg2"},
+      {"id": "date", "tbox": "2027 年 1 月", "bbox": [56, 470, 300, 18], "st": "@small, #bg2"}
+    ],
+    "notes": [
+      {"text": "开场一句话：今天要定明年开几家店、开在哪。"}
+    ]
+  },
+  "en": {
+    "title": "Cover",
+    "blocks": [
+      {"id": "bg", "rect": "", "bbox": [0, 0, 960, 540], "fill": "#accent1"},
+      {"id": "mark", "image": "assets/logo.svg", "bbox": [56, 64, 56, 56]},
+      {"id": "title", "tbox": "2027 Store Plan", "bbox": [56, 200, 848, 56], "st": "@title, 36pt, #bg1"},
+      {"id": "sub", "tbox": "Spruce Coffee  Leadership monthly", "bbox": [56, 266, 848, 28], "st": "@subtitle, #bg2"},
+      {"id": "date", "tbox": "January 2027", "bbox": [56, 470, 300, 18], "st": "@small, #bg2"}
+    ],
+    "notes": [
+      {"text": "One line to open: today we decide how many stores to open next year, and where."}
+    ]
+  }
+}
