@@ -3,7 +3,7 @@
     "title": "三件事",
     "blocks": [
       {"id": "title", "tbox": "2027 年开 12 家店，重心放在华东", "bbox": [56, 52, 800, 36], "st": "@title"},
-      {"id": "sub", "tbox": "今天要定的三件事", "bbox": [56, 92, 800, 22], "st": "@subtitle"},
+      {"id": "sub", "tbox": "今天要定的三件事", "bbox": [56, 92, 800, 24], "st": "@subtitle"},
       {"id": "c1", "rect": "", "bbox": [56, 140, 272, 300], "fill": "#bg2"},
       {"id": "c1-bar", "rect": "", "bbox": [56, 140, 272, 4], "fill": "#accent1"},
       {"id": "c1-fig", "tbox": "12", "bbox": [76, 164, 232, 44], "st": "@figure"},
@@ -29,7 +29,7 @@
     "title": "Three decisions",
     "blocks": [
       {"id": "title", "tbox": "12 new stores in 2027, most of them in East China", "bbox": [56, 52, 800, 36], "st": "@title"},
-      {"id": "sub", "tbox": "Three things to decide today", "bbox": [56, 92, 800, 22], "st": "@subtitle"},
+      {"id": "sub", "tbox": "Three things to decide today", "bbox": [56, 92, 800, 24], "st": "@subtitle"},
       {"id": "c1", "rect": "", "bbox": [56, 140, 272, 300], "fill": "#bg2"},
       {"id": "c1-bar", "rect": "", "bbox": [56, 140, 272, 4], "fill": "#accent1"},
       {"id": "c1-fig", "tbox": "12", "bbox": [76, 164, 232, 44], "st": "@figure"},

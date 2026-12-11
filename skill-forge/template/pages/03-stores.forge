@@ -3,8 +3,8 @@
     "title": "开店清单",
     "blocks": [
       {"id": "title", "tbox": "上半年先开 7 家，上海和深圳打头", "bbox": [56, 52, 800, 36], "st": "@title"},
-      {"id": "sub", "tbox": "按城市列出新店数、开业时间和选址类型", "bbox": [56, 92, 800, 22], "st": "@subtitle"},
-      {"id": "stores", "table": [{"tr": ["城市", "新店", "开业时间", "选址类型"], "fill": "#accent1", "st": "bold, #bg1"}, {"tr": ["上海", "4", "3 月起", "写字楼底商"]}, {"tr": ["深圳", "3", "4 月起", "写字楼底商"]}, {"tr": ["杭州", "2", "5 月起", "商场一层"]}, {"tr": ["苏州", "2", "9 月起", "社区街铺"]}, {"tr": ["广州", "1", "10 月起", "商场一层"]}, {"tr": ["合计", "12", "", ""], "fill": "#bg2", "st": "bold"}], "bbox": [56, 136, 848, 252], "col_widths": [200, 120, 200, 328], "row_heights": [36, 36, 36, 36, 36, 36, 36], "st": "@body", "v_alignment": "center", "margin": [10, 10, 4, 4], "bw_bottom": 0.75, "stroke": "#40tx2"},
+      {"id": "sub", "tbox": "按城市列出新店数、开业时间和选址类型", "bbox": [56, 92, 800, 24], "st": "@subtitle"},
+      {"id": "stores", "table": [{"tr": ["城市", "新店", "开业时间", "选址类型"], "fill": "#accent1", "st": "bold, #bg1"}, {"tr": ["上海", "4", "3 月起", "写字楼底商"]}, {"tr": ["深圳", "3", "4 月起", "写字楼底商"]}, {"tr": ["杭州", "2", "5 月起", "商场一层"]}, {"tr": ["苏州", "2", "9 月起", "社区街铺"]}, {"tr": ["广州", "1", "10 月起", "商场一层"]}, {"tr": ["合计", "12", "", ""], "fill": "#bg2", "st": "bold"}], "bbox": [56, 136, 848, 252], "col_widths": [200, 120, 200, 328], "row_heights": [36, 36, 36, 36, 36, 36, 36], "st": "@body", "v_alignment": "center", "bw_bottom": 0.75, "stroke": "#40tx2"},
       {"id": "source", "tbox": "开业时间按签约进度估；选址类型取 2026 年回本最快的三类。", "bbox": [56, 404, 848, 18], "st": "@small"}
     ],
     "notes": [
@@ -15,8 +15,8 @@
     "title": "Store list",
     "blocks": [
       {"id": "title", "tbox": "7 stores in the first half, led by Shanghai and Shenzhen", "bbox": [56, 52, 800, 36], "st": "@title"},
-      {"id": "sub", "tbox": "New stores, opening month and site type by city", "bbox": [56, 92, 800, 22], "st": "@subtitle"},
-      {"id": "stores", "table": [{"tr": ["City", "New stores", "Opening", "Site type"], "fill": "#accent1", "st": "bold, #bg1"}, {"tr": ["Shanghai", "4", "From March", "Office ground floor"]}, {"tr": ["Shenzhen", "3", "From April", "Office ground floor"]}, {"tr": ["Hangzhou", "2", "From May", "Mall ground floor"]}, {"tr": ["Suzhou", "2", "From September", "Neighbourhood street"]}, {"tr": ["Guangzhou", "1", "From October", "Mall ground floor"]}, {"tr": ["Total", "12", "", ""], "fill": "#bg2", "st": "bold"}], "bbox": [56, 136, 848, 252], "col_widths": [200, 120, 200, 328], "row_heights": [36, 36, 36, 36, 36, 36, 36], "st": "@body", "v_alignment": "center", "margin": [10, 10, 4, 4], "bw_bottom": 0.75, "stroke": "#40tx2"},
+      {"id": "sub", "tbox": "New stores, opening month and site type by city", "bbox": [56, 92, 800, 24], "st": "@subtitle"},
+      {"id": "stores", "table": [{"tr": ["City", "New stores", "Opening", "Site type"], "fill": "#accent1", "st": "bold, #bg1"}, {"tr": ["Shanghai", "4", "From March", "Office ground floor"]}, {"tr": ["Shenzhen", "3", "From April", "Office ground floor"]}, {"tr": ["Hangzhou", "2", "From May", "Mall ground floor"]}, {"tr": ["Suzhou", "2", "From September", "Neighbourhood street"]}, {"tr": ["Guangzhou", "1", "From October", "Mall ground floor"]}, {"tr": ["Total", "12", "", ""], "fill": "#bg2", "st": "bold"}], "bbox": [56, 136, 848, 252], "col_widths": [200, 120, 200, 328], "row_heights": [36, 36, 36, 36, 36, 36, 36], "st": "@body", "v_alignment": "center", "bw_bottom": 0.75, "stroke": "#40tx2"},
       {"id": "source", "tbox": "Opening months follow lease progress. Site types are the three that paid back fastest in 2026.", "bbox": [56, 404, 848, 18], "st": "@small"}
     ],
     "notes": [

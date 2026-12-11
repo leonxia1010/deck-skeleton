@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { assemble } from "../../src/forge/build.ts";
+import { loadDeck } from "../../src/forge/deck.ts";
 import { REPO, spawn, tempDir } from "../harness.ts";
 import { readPptx } from "../pptx.ts";
 
@@ -78,6 +80,30 @@ test("示范稿已经整理好，中英文都转得干净，对外版不带只�
     expect(slides.length).toBe(5);
     expect(slides.flatMap(s => s.shapes.map(x => x.name))).not.toContain("check");
   }
+});
+
+test("字离框边：不写 margin 和 PowerPoint 默认一样（左右 7.2pt、上下 3.6pt），写了照写的，网页和 PPTX 一样", async () => {
+  const dir = deck();
+  const blocks = [
+    { id: "tbox", tbox: "甲", bbox: [56, 52, 300, 40] },
+    { id: "tbox-set", tbox: "乙", bbox: [56, 100, 300, 40], margin: [1, 2, 3, 4] },
+    { id: "rect", rect: "丙", bbox: [56, 150, 300, 40] },
+    { id: "table", table: [{ tr: ["丁"] }], bbox: [56, 200, 300, 40] },
+    { id: "table-set", table: [{ tr: ["戊"] }], bbox: [56, 250, 300, 40], margin: [1, 2, 3, 4] },
+  ];
+  writeFileSync(join(dir, "pages", "01-plan.forge"), JSON.stringify({ zh: { blocks }, en: { blocks } }));
+  expect(run(dir, "--lang", "zh", "-o", join(dir, "out.pptx")).code).toBe(0);
+  const set = { lIns: "12700", rIns: "25400", tIns: "38100", bIns: "50800" };
+  const shapes = Object.fromEntries(readPptx(join(dir, "out.pptx")).slides[0]!.shapes.map(s => [s.name, s.body ?? {}]));
+  expect([shapes.tbox, shapes["tbox-set"], shapes.rect].map(({ anchor: _, ...insets }) => insets)).toEqual([{}, set, {}]);
+  const cells = [...strFromU8(unzipSync(readFileSync(join(dir, "out.pptx")))["ppt/slides/slide1.xml"]!).matchAll(/<a:tcPr\b[^>]*>/g)].map(m => m[0]);
+  expect(cells.map(cell => /mar[LRTB]=/.test(cell))).toEqual([false, true]);
+  expect(cells[1]).toContain('marL="12700"');
+
+  const [html] = await assemble(loadDeck(dir), "external");
+  const pad = (id: string) => /padding:([^;"]+)/.exec(html.slice(html.indexOf(`data-id="${id}"`)))![1];
+  const powerpoint = "7.2px 14.4px 7.2px 14.4px", given = "6px 4px 8px 2px";
+  expect(["tbox", "tbox-set", "rect", "table", "table-set"].map(pad)).toEqual([powerpoint, given, powerpoint, powerpoint, given]);
 });
 
 test("稿子写错了，说清哪里错，不出文件", () => {

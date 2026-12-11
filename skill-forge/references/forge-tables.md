@@ -3,7 +3,7 @@
 `forge-conventions.md` 的补充。表格转成 PPTX 后是 PowerPoint 自己的表格，字能在 PowerPoint 里改。
 
 ```json
-{"id": "stores", "table": [{"tr": ["城市", "新店", "开业时间"], "fill": "#accent1", "st": "bold, #bg1"}, {"tr": ["上海", "4", "3 月起"]}, {"tr": ["合计", "12", ""], "fill": "#bg2", "st": "bold"}], "bbox": [56, 136, 520, 108], "col_widths": [200, 120, 200], "row_heights": [36, 36, 36], "st": "@body", "v_alignment": "center", "margin": [10, 10, 4, 4], "bw_bottom": 0.75, "stroke": "#40tx2"}
+{"id": "stores", "table": [{"tr": ["城市", "新店", "开业时间"], "fill": "#accent1", "st": "bold, #bg1"}, {"tr": ["上海", "4", "3 月起"]}, {"tr": ["合计", "12", ""], "fill": "#bg2", "st": "bold"}], "bbox": [56, 136, 520, 108], "col_widths": [200, 120, 200], "row_heights": [36, 36, 36], "st": "@body", "v_alignment": "center", "bw_bottom": 0.75, "stroke": "#40tx2"}
 ```
 
 ## 行和格
@@ -35,7 +35,7 @@
 | `st` | 字的写法，能用 `@样式名` | 格里的字 |
 | `alignment` | `"left"`、`"center"`、`"right"`、`"justify"`、`"distributed"` | 字左右怎么对齐。不写是 `left` |
 | `v_alignment` | `"top"`、`"center"`、`"bottom"` | 字在格里上下怎么对齐。不写是 `top` |
-| `margin` | `[左, 右, 上, 下]`，pt | 字离格边多远。不写是 `[0, 0, 0, 0]`，字贴着格边 |
+| `margin` | `[左, 右, 上, 下]`，pt | 字离格边多远。不写和 PowerPoint 一样：左右 7.2pt，上下 3.6pt |
 | `stroke` | 颜色 | 格线的颜色。不写是黑色 |
 | `bw_left`、`bw_right`、`bw_top`、`bw_bottom` | 数，pt | 格的左、右、上、下边线有多粗。不写是 0，不画线 |
 

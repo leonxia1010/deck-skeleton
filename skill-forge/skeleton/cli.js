@@ -23549,7 +23549,6 @@ function flatten(deck, lang, vid) {
     unit: "pt",
     width: deck.width,
     height: deck.height,
-    margin: [0, 0, 0, 0],
     title: cfg.title.get(lang),
     lang: Object.hasOwn(LANG, lang) ? LANG[lang] : lang
   };
