@@ -1,0 +1,105 @@
+import { readFileSync } from "node:fs";
+import { ColorError, parsePaint } from "../../pptx/color.ts";
+import { child, type Context, type RenderEnv, rootContext, warn } from "../../pptx/context.ts";
+import { expandBlocks } from "../../pptx/macros.ts";
+import { DEFAULT_TEMPLATE, Presentation } from "../../pptx/presentation.ts";
+import { prepareTemplate, scheme, templatePath } from "../../pptx/renderer.ts";
+import { type Document, dumpDocument, dumpPanel, ForgeError } from "../../pptx/schema.ts";
+import { openTemplate } from "../../pptx/template.ts";
+import { readTheme, SCHEME_COLORS } from "../../pptx/theme.ts";
+import { truthy } from "../../python.ts";
+import { dataUri, renderBlocks, type Web } from "./blocks.ts";
+import { LINEBREAK_SCRIPT } from "./linebreak.ts";
+import { escapeHtml, paintCss, px, SCALE } from "./paint.ts";
+import type { Look } from "./text.ts";
+
+export type WebOptions = Readonly<{
+  baseDir: string;
+  assetDirs?: readonly string[];
+  pages?: readonly string[];
+  lang?: string;
+  assetUrl?: (path: string) => string;
+}>;
+export type WebPanel = Readonly<{ html: string; warnings: readonly string[] }>;
+export type WebDeck = Readonly<{ sections: readonly string[]; css: string; script: string; warnings: readonly string[] }>;
+
+const DEFAULT_EAST_ASIAN = "Microsoft YaHei";
+
+function deckLook(document: Document, baseDir: string): Look {
+  let presentation: Presentation;
+  if (document.template) presentation = openTemplate(templatePath(document.template, baseDir));
+  else {
+    presentation = Presentation.open(readFileSync(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
+    prepareTemplate(presentation);
+  }
+  const colors = scheme(presentation, document.theme);
+  const minor = readTheme(presentation.pkg, presentation.part).fonts.minor ?? {};
+  return { scheme: colors, latin: minor.latin || "Arial", ea: minor.ea || DEFAULT_EAST_ASIAN };
+}
+
+function css(document: Document, look: Look): string {
+  const variables = SCHEME_COLORS.map(name => `--${name}:#${look.scheme[name] ?? "000000"}`).join(";");
+  return [
+    `.slide{position:relative;width:${px(document.width)};height:${px(document.height)};overflow:hidden;background:var(--bg1);font-kerning:none;text-spacing-trim:space-all;-webkit-font-smoothing:antialiased;${variables}}`,
+    ".slide *{box-sizing:border-box;margin:0;padding:0}",
+    ".slide .b{position:absolute}",
+    ".slide svg.g{position:absolute;left:0;top:0;overflow:visible}",
+    ".slide .tb{position:absolute;display:flex;flex-direction:column;overflow:visible;white-space:pre-wrap;word-break:normal;overflow-wrap:break-word;line-break:auto}",
+    ".slide table.t{position:absolute;left:0;top:0;border-collapse:collapse;table-layout:fixed}",
+    ".slide td{overflow:visible;white-space:pre-wrap;word-break:normal;overflow-wrap:break-word}",
+    ".slide .cell{display:flex;flex-direction:column}",
+  ].join("\n");
+}
+
+function pageNumbers(document: Document): number[] {
+  let page = document.page_start;
+  return document.panels.map(panel => {
+    if (panel.page_start !== null) page = panel.page_start;
+    return page++;
+  });
+}
+
+function background(value: string | null, ctx: Context): string {
+  if (!value) return "";
+  try {
+    const paint = parsePaint(value);
+    return paint === null ? "" : `background:${paintCss(paint, ctx.env.scheme)}`;
+  } catch (error) {
+    if (!(error instanceof ColorError)) throw error;
+    warn(ctx, `bg_color ignored (${error.message})`);
+    return "";
+  }
+}
+
+function section(document: Document, index: number, look: Look, options: WebOptions, warnings: string[]): string {
+  const panel = document.panels[index];
+  if (panel === undefined) throw new ForgeError(`panel ${index + 1} does not exist; the document has ${document.panels.length}`);
+  const env: RenderEnv = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: look.scheme };
+  const root = child(rootContext(env), dumpDocument(document));
+  const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document)[index]! }, dumpPanel(panel));
+  const web: Web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `f${index + 1}-` };
+  const macroWarning = (path: string, message: string) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
+  const body = renderBlocks(expandBlocks(panel.blocks, macroWarning), ctx, web);
+  if (truthy(panel.page_number)) warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
+  const name = options.pages?.[index] ?? String(index + 1).padStart(2, "0");
+  const lang = options.lang ?? document.lang ?? "";
+  const attributes = [`class="slide"`, `data-page="${escapeHtml(name)}"`];
+  if (lang) attributes.push(`lang="${escapeHtml(lang)}"`);
+  if (panel.hidden) attributes.push("data-hidden");
+  const style = background(panel.bg_color, ctx);
+  return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
+}
+
+export function renderDeckHtml(document: Document, options: WebOptions): WebDeck {
+  const look = deckLook(document, options.baseDir);
+  const warnings: string[] = [];
+  const sections = document.panels.map((_, index) => section(document, index, look, options, warnings));
+  return { sections, css: css(document, look), script: LINEBREAK_SCRIPT, warnings };
+}
+
+export function renderPanelHtml(document: Document, index: number, options: WebOptions): WebPanel {
+  const warnings: string[] = [];
+  return { html: section(document, index, deckLook(document, options.baseDir), options, warnings), warnings };
+}
+
+export { SCALE };

@@ -116,7 +116,7 @@ function isFile(path: string): boolean {
   }
 }
 
-function resolve(source: string, ctx: Context): string | null {
+export function resolve(source: string, ctx: Context): string | null {
   const path = expandUser(source);
   const candidates = path.startsWith("/") ? [purePath(path)] : [ctx.env.baseDir, ...ctx.env.assetDirs].map(root => purePath(`${root}/${path}`));
   return candidates.find(isFile) ?? null;
@@ -134,7 +134,7 @@ function solidHex(given: Paint | null, ctx: Context): string | null {
   return given !== null && !isGradient(given) ? `#${rgbOf(given, ctx.env.scheme)}` : null;
 }
 
-function recolor(markup: string, strokeHex: string | null, fillHex: string | null): string {
+export function recolor(markup: string, strokeHex: string | null, fillHex: string | null): string {
   let text = markup;
   if (strokeHex) text = text.replace(new RegExp(`(stroke[${SPACE}]*=[${SPACE}]*["'])currentColor`, "g"), `$1${strokeHex}`);
   if (fillHex) text = text.replace(new RegExp(`(fill[${SPACE}]*=[${SPACE}]*["'])currentColor`, "g"), `$1${fillHex}`);
