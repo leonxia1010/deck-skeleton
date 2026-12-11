@@ -3,9 +3,11 @@ import { join } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { reviewFile } from "../deck/edit.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
+import { Conflict } from "../deck/pages.ts";
 import { json, lanIp, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
 import { build } from "./build.ts";
-import { DECK_FILE, loadDeck, type Deck, type Raw } from "./deck.ts";
+import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
+import { edit, editState, redo, Shown, undo } from "./edit.ts";
 
 type Stamp = Map<string, string>;
 
@@ -48,6 +50,7 @@ export class ForgeService {
   private error = "";
   private fonts = "";
   private line: Promise<unknown> = Promise.resolve();
+  private readonly shown = new Shown();
   private readonly review: string;
   private readonly index: string;
 
@@ -131,12 +134,32 @@ export class ForgeService {
     });
   }
 
+  private async changeSource(req: Request, job: (body: ForgeJson) => object): Promise<Response> {
+    let body: ForgeJson;
+    try {
+      body = JSON.parse((await req.text()) || "null");
+    } catch (e) {
+      if (e instanceof SyntaxError) return json(400, { error: `请求里的内容不对：${e.message}` });
+      throw e;
+    }
+    return this.serial(() => json(200, job(body) as Obj)).catch(e => {
+      if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
+      if (e instanceof BrokenFile) return json(409, { error: e.message });
+      if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
+      throw e;
+    });
+  }
+
   async handle(req: Request): Promise<Response> {
     const path = new URL(req.url).pathname;
     if (req.method === "PUT" && path === "/api/review") return this.putReview(req);
+    if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => edit(this.root, body, this.shown));
+    if (req.method === "POST" && path === "/api/undo") return this.changeSource(req, () => undo(this.root, this.shown));
+    if (req.method === "POST" && path === "/api/redo") return this.changeSource(req, () => redo(this.root, this.shown));
     if (req.method !== "GET") return reply(404, "not found", "text/plain");
     if (path === "/" || path === "/index.html") return reply(200, readFileSync(this.index), "text/html; charset=utf-8");
     if (path === "/api/review") return this.reviewState();
+    if (path === "/api/edit") return this.changeSource(req, () => editState(this.root, this.shown));
     if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");
     if (path === "/api/mtime") {
       await this.fresh();

@@ -93,7 +93,7 @@ function isoSeconds(d: Date): string {
   return `${p(d.getFullYear(), 4)}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
-function strictBase64(text: string): Buffer | null {
+export function strictBase64(text: string): Buffer | null {
   let quad = 0, pads = 0, padding = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!;
@@ -253,7 +253,7 @@ function locate(sec: Section, at: Obj): number {
   throw new Conflict("这一段在文件里已经变了（可能 AI 刚改过），没写", guess !== null ? current(sec, guess) : null);
 }
 
-function write(path: string, text: string): void {
+export function write(path: string, text: string): void {
   const tmp = path + ".tmp";
   writeFileSync(tmp, text);
   renameSync(tmp, path);
@@ -740,7 +740,7 @@ function moveBox(ctx: Ctx, src: string, lang: string, at: Obj, raw: Obj, synced:
   return retag(ctx, src, lang, at, "box", what, rewrite, fillOnly ? synced : []);
 }
 
-function storedImage(root: string, oldSrc: string, name: string, kind: string, data: Buffer): string {
+export function storedImage(root: string, oldSrc: string, name: string, kind: string, data: Buffer): string {
   let [stem, ext] = splitext(posixName(name));
   stem = stem.replace(STEM_BAD, "-").replace(/^[-.]+|[-.]+$/g, "") || "image";
   const exts = IMAGE_TYPES.get(kind);

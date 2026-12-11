@@ -1,0 +1,275 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ForgeService } from "../../src/forge/serve.ts";
+import { cleanUp, REPO, tempDir, until } from "../harness.ts";
+
+afterAll(cleanUp);
+
+const TEMPLATE = join(REPO, "skill-forge", "template");
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+type Reply = { status: number; body: Record<string, any> };
+type Deck = { dir: string; base: string; call: (method: string, path: string, body?: unknown) => Promise<Reply>; stop: () => void };
+
+async function open(): Promise<Deck> {
+  const dir = tempDir("forge-edit-");
+  cpSync(TEMPLATE, dir, { recursive: true });
+  const service = new ForgeService(dir);
+  await service.start();
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req) });
+  const base = `http://127.0.0.1:${server.port}`;
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(base + path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json()) as Record<string, any> };
+  };
+  return { dir, base, call, stop: () => server.stop(true) };
+}
+
+const text = (dir: string, file: string) => readFileSync(join(dir, file), "utf8");
+const raw = (dir: string, file: string) => JSON.parse(text(dir, file));
+const block = (dir: string, file: string, lang: string, id: string) => {
+  const r = raw(dir, file);
+  return (file === "deck.forge" ? r.master[lang] : r[lang].blocks).find((b: { id: string }) => b.id === id);
+};
+const changedLines = (before: string, after: string) => {
+  const a = before.split("\n"), b = after.split("\n");
+  return b.map((line, k) => (line === a[k] ? null : line)).filter(x => x !== null);
+};
+
+async function change(deck: Deck, file: string, lang: string, id: string, op: string, more: Record<string, unknown> = {}): Promise<Reply> {
+  const { body } = await deck.call("GET", "/api/edit");
+  return deck.call("POST", "/api/edit", { file, rev: body.revs[file], lang, id, op, ...more });
+}
+
+async function withDeck(run: (deck: Deck) => Promise<void>): Promise<void> {
+  const deck = await open();
+  try {
+    await run(deck);
+  } finally {
+    deck.stop();
+  }
+}
+
+const SUMMARY = "pages/02-summary.forge";
+
+describe("forge 版按块 id 改稿", () => {
+  test("改字只改这种语言，整块换成段落和 runs；文件里只有那一行变", () =>
+    withDeck(async deck => {
+      const before = text(deck.dir, SUMMARY);
+      const value = [{ text: "华东 8 家", list: "ul" }, { runs: [{ text: "华南 ", st: "bold" }, { text: "4 家" }] }];
+      const done = await change(deck, SUMMARY, "zh", "c1-body", "text", { value });
+      expect(done.status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toEqual(value);
+      expect(block(deck.dir, SUMMARY, "en", "c1-body").tbox).toBe("8 in East China, 4 in South China. Shanghai and Shenzhen open first.");
+      expect(changedLines(before, text(deck.dir, SUMMARY))).toHaveLength(1);
+      expect(done.body.change).toMatchObject({ op: "text", file: SUMMARY, lang: "zh", block: "c1-body", steps: [{ lang: "zh", key: "tbox", old: "华东 8 家，华南 4 家。上半年先开上海和深圳。", new: value }] });
+
+      const shape = await change(deck, "pages/04-sales.forge", "en", "check", "text", { value: "Pending finance" });
+      expect(shape.status).toBe(200);
+      expect(block(deck.dir, "pages/04-sales.forge", "en", "check").rect).toBe("Pending finance");
+
+      const master = await change(deck, "deck.forge", "zh", "foot", "text", { value: "云杉咖啡  2027 年计划" });
+      expect(master.status).toBe(200);
+      expect(block(deck.dir, "deck.forge", "zh", "foot").tbox).toBe("云杉咖啡  2027 年计划");
+      expect(block(deck.dir, "deck.forge", "en", "foot").tbox).toBe("Spruce Coffee  2027 store plan");
+    }));
+
+  test("改位置大小：两种语言原来一样就一起动，原来不一样只动这一种", () =>
+    withDeck(async deck => {
+      expect((await change(deck, SUMMARY, "zh", "c1", "bbox", { value: [60, 150, 260, 290] })).status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "zh", "c1").bbox).toEqual([60, 150, 260, 290]);
+      expect(block(deck.dir, SUMMARY, "en", "c1").bbox).toEqual([60, 150, 260, 290]);
+
+      const r = raw(deck.dir, SUMMARY);
+      r.en.blocks.find((b: { id: string }) => b.id === "c1").bbox = [60, 150, 300, 290];
+      writeFileSync(join(deck.dir, SUMMARY), JSON.stringify(r));
+      expect((await change(deck, SUMMARY, "zh", "c1", "bbox", { value: [70, 150, 260, 290] })).status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "zh", "c1").bbox).toEqual([70, 150, 260, 290]);
+      expect(block(deck.dir, SUMMARY, "en", "c1").bbox).toEqual([60, 150, 300, 290]);
+
+      expect((await change(deck, SUMMARY, "zh", "c1", "bbox", { value: [1, 2, -3, 4] })).status).toBe(400);
+    }));
+
+  test("删块两种语言一起删", () =>
+    withDeck(async deck => {
+      const done = await change(deck, SUMMARY, "en", "c3-body", "delete");
+      expect(done.status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "zh", "c3-body")).toBeUndefined();
+      expect(block(deck.dir, SUMMARY, "en", "c3-body")).toBeUndefined();
+      expect(done.body.change.steps.map((s: { lang: string }) => s.lang)).toEqual(["en", "zh"]);
+      expect((await change(deck, SUMMARY, "zh", "c3-body", "text", { value: "x" })).status).toBe(409);
+    }));
+
+  test("加删段落：新段照着前一段的写法，只剩一段不让删", () =>
+    withDeck(async deck => {
+      const file = "pages/05-next.forge";
+      expect((await change(deck, file, "zh", "steps", "para-add", { at: 1 })).status).toBe(200);
+      const steps = block(deck.dir, file, "zh", "steps").tbox;
+      expect(steps).toHaveLength(4);
+      expect(steps[1]).toEqual({ list: "ol", space_after: 10, text: "" });
+      expect(block(deck.dir, file, "en", "steps").tbox).toHaveLength(3);
+
+      expect((await change(deck, file, "zh", "steps", "para-del", { at: 0 })).status).toBe(200);
+      expect(block(deck.dir, file, "zh", "steps").tbox.map((p: { text: string }) => p.text)).toEqual(["", "二月签下上海四个铺位，深圳三个进入谈判", "三月上海第一家店开业，开业后两周复盘"]);
+
+      expect((await change(deck, SUMMARY, "zh", "title", "para-add", { at: 1, value: "第二段" })).status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "zh", "title").tbox).toEqual([{ text: "2027 年开 12 家店，重心放在华东" }, { text: "第二段" }]);
+      expect((await change(deck, SUMMARY, "zh", "sub", "para-del", { at: 0 })).status).toBe(409);
+      expect((await change(deck, SUMMARY, "zh", "title", "para-del", { at: 5 })).status).toBe(400);
+    }));
+
+  test("加删表格行：行高跟着加减，表格框跟着变高变矮", () =>
+    withDeck(async deck => {
+      const file = "pages/03-stores.forge";
+      expect((await change(deck, file, "zh", "stores", "row-add", { at: 6, value: { tr: ["南京", "1", "11 月起", "社区街铺"] } })).status).toBe(200);
+      let stores = block(deck.dir, file, "zh", "stores");
+      expect(stores.table).toHaveLength(8);
+      expect(stores.table[6]).toEqual({ tr: ["南京", "1", "11 月起", "社区街铺"] });
+      expect(stores.row_heights).toHaveLength(8);
+      expect(stores.bbox).toEqual([56, 136, 848, 288]);
+      expect(block(deck.dir, file, "en", "stores").table).toHaveLength(7);
+
+      expect((await change(deck, file, "zh", "stores", "row-add", { at: 1 })).status).toBe(200);
+      stores = block(deck.dir, file, "zh", "stores");
+      expect(stores.table[1]).toEqual({ tr: ["", "", "", ""], fill: "#accent1", st: "bold, #bg1" });
+
+      expect((await change(deck, file, "zh", "stores", "row-del", { at: 1 })).status).toBe(200);
+      expect((await change(deck, file, "zh", "stores", "row-del", { at: 6 })).status).toBe(200);
+      stores = block(deck.dir, file, "zh", "stores");
+      expect(stores.table.map((r: { tr: string[] }) => r.tr[0])).toEqual(["城市", "上海", "深圳", "杭州", "苏州", "广州", "合计"]);
+      expect(stores.bbox).toEqual([56, 136, 848, 252]);
+    }));
+
+  test("换图：传上来的图存进 assets/，两种语言原来是同一张就一起换", () =>
+    withDeck(async deck => {
+      const file = "pages/01-cover.forge";
+      const done = await change(deck, file, "zh", "mark", "image", { data: PNG, name: "新标志.png" });
+      expect(done.status).toBe(200);
+      expect(block(deck.dir, file, "zh", "mark").image).toBe("assets/新标志.png");
+      expect(block(deck.dir, file, "en", "mark").image).toBe("assets/新标志.png");
+      expect(existsSync(join(deck.dir, "assets", "新标志.png"))).toBe(true);
+
+      expect((await change(deck, file, "en", "mark", "image", { src: "assets/logo.svg" })).status).toBe(200);
+      expect(block(deck.dir, file, "en", "mark").image).toBe("assets/logo.svg");
+      expect((await change(deck, file, "zh", "mark", "image", { src: "../x.png" })).status).toBe(400);
+      expect((await change(deck, file, "zh", "title", "image", { src: "assets/logo.svg" })).status).toBe(409);
+    }));
+
+  test("换填充：两种语言一起换，写 null 是不填色", () =>
+    withDeck(async deck => {
+      expect((await change(deck, SUMMARY, "zh", "c2", "fill", { value: "#accent2" })).status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "zh", "c2").fill).toBe("#accent2");
+      expect(block(deck.dir, SUMMARY, "en", "c2").fill).toBe("#accent2");
+      expect((await change(deck, SUMMARY, "zh", "c2", "fill", { value: null })).status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "en", "c2").fill).toBe("none");
+    }));
+});
+
+describe("forge 版改稿的撤销和重做", () => {
+  test("按顺序撤销，撤完文件和改之前一个字节不差", () =>
+    withDeck(async deck => {
+      const before = text(deck.dir, SUMMARY);
+      await change(deck, SUMMARY, "zh", "c1-body", "text", { value: "第一次" });
+      await change(deck, SUMMARY, "zh", "c1", "fill", { value: null });
+      await change(deck, SUMMARY, "zh", "c2", "delete");
+      const first = await deck.call("POST", "/api/undo");
+      expect(first.status).toBe(200);
+      expect(first.body.change.op).toBe("delete");
+      expect(block(deck.dir, SUMMARY, "en", "c2")).toEqual({ id: "c2", rect: "", bbox: [344, 140, 272, 300], fill: "#bg2" });
+      expect((await deck.call("POST", "/api/undo")).body.change.op).toBe("fill");
+      expect((await deck.call("POST", "/api/undo")).body.change.op).toBe("text");
+      expect(text(deck.dir, SUMMARY)).toBe(before);
+      expect((await deck.call("POST", "/api/undo")).status).toBe(409);
+      expect(JSON.parse(text(deck.dir, "review/changes.json")).undone).toHaveLength(3);
+    }));
+
+  test("重做把撤掉的按顺序改回来；撤了以后再改一处，就不能再重做", () =>
+    withDeck(async deck => {
+      await change(deck, SUMMARY, "zh", "c1-body", "text", { value: "第一次" });
+      await change(deck, SUMMARY, "zh", "c1-body", "text", { value: "第二次" });
+      const after = text(deck.dir, SUMMARY);
+      await deck.call("POST", "/api/undo");
+      await deck.call("POST", "/api/undo");
+      expect((await deck.call("POST", "/api/redo")).body.change.steps[0].new).toBe("第一次");
+      const redone = await deck.call("POST", "/api/redo");
+      expect(redone.body.redo).toBeNull();
+      expect(text(deck.dir, SUMMARY)).toBe(after);
+
+      await deck.call("POST", "/api/undo");
+      await change(deck, SUMMARY, "zh", "c2-body", "text", { value: "别的" });
+      expect((await deck.call("POST", "/api/redo")).status).toBe(409);
+      expect((await deck.call("GET", "/api/edit")).body.undo.block).toBe("c2-body");
+    }));
+
+  test("组里的块删了，撤销放回组里原来的位置", () =>
+    withDeck(async deck => {
+      const r = raw(deck.dir, SUMMARY);
+      for (const lang of ["zh", "en"]) r[lang].blocks.push({ id: "pair", group: [{ id: "left", rect: "", bbox: [0, 0, 10, 10] }, { id: "right", rect: "", bbox: [20, 0, 10, 10] }] });
+      writeFileSync(join(deck.dir, SUMMARY), JSON.stringify(r));
+      const before = text(deck.dir, SUMMARY);
+      expect((await change(deck, SUMMARY, "zh", "left", "delete")).status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "en", "pair").group.map((b: { id: string }) => b.id)).toEqual(["right"]);
+      expect((await deck.call("POST", "/api/undo")).status).toBe(200);
+      expect(raw(deck.dir, SUMMARY)).toEqual(JSON.parse(before));
+    }));
+
+  test("撤销的那一块在外面又改过了，撤不了，文件不动", () =>
+    withDeck(async deck => {
+      await change(deck, SUMMARY, "zh", "c1-body", "text", { value: "页面上改的" });
+      const r = raw(deck.dir, SUMMARY);
+      r.zh.blocks.find((b: { id: string }) => b.id === "c1-body").tbox = "AI 又改的";
+      writeFileSync(join(deck.dir, SUMMARY), JSON.stringify(r));
+      const now = text(deck.dir, SUMMARY);
+      const done = await deck.call("POST", "/api/undo");
+      expect(done.status).toBe(409);
+      expect(done.body.error).toContain("c1-body");
+      expect(text(deck.dir, SUMMARY)).toBe(now);
+    }));
+});
+
+describe("外面同时改了同一个文件", () => {
+  async function external(deck: Deck, id: string, value: string): Promise<string> {
+    const { body } = await deck.call("GET", "/api/edit");
+    const r = raw(deck.dir, SUMMARY);
+    r.zh.blocks.find((b: { id: string }) => b.id === id).tbox = value;
+    writeFileSync(join(deck.dir, SUMMARY), JSON.stringify(r, null, 1));
+    return body.revs[SUMMARY];
+  }
+
+  test("改的是同一块：拒绝，说清楚是哪一块，外面的改动留着", () =>
+    withDeck(async deck => {
+      const seen = await external(deck, "c1-body", "AI 改的");
+      const now = text(deck.dir, SUMMARY);
+      const done = await deck.call("POST", "/api/edit", { file: SUMMARY, rev: seen, lang: "zh", id: "c1-body", op: "text", value: "页面上改的" });
+      expect(done.status).toBe(409);
+      expect(done.body.error).toBe(`${SUMMARY} 的 zh 里的块 c1-body 在外面改过了，没写。刷新看到新内容再改`);
+      expect(done.body.current).not.toBe(seen);
+      expect(text(deck.dir, SUMMARY)).toBe(now);
+    }));
+
+  test("改的是别的块：照样写进去，外面的改动也在", () =>
+    withDeck(async deck => {
+      const seen = await external(deck, "c2-body", "AI 改的");
+      const done = await deck.call("POST", "/api/edit", { file: SUMMARY, rev: seen, lang: "zh", id: "c1-body", op: "text", value: "页面上改的" });
+      expect(done.status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "zh", "c2-body").tbox).toBe("AI 改的");
+      expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toBe("页面上改的");
+    }));
+
+  test("页面拿的版本服务里没见过：拒绝", () =>
+    withDeck(async deck => {
+      const done = await deck.call("POST", "/api/edit", { file: SUMMARY, rev: "000000000000", lang: "zh", id: "c1-body", op: "text", value: "x" });
+      expect(done.status).toBe(409);
+      expect(done.body.error).toContain("刷新");
+    }));
+});
+
+test("改完开着的页面拿到新内容", () =>
+  withDeck(async deck => {
+    const first = await deck.call("GET", "/api/mtime");
+    await Bun.sleep(20);
+    expect((await change(deck, SUMMARY, "zh", "title", "text", { value: "页面上改的标题" })).status).toBe(200);
+    await until("重拼", () => deck.call("GET", "/api/mtime").then(r => r.body.mtime !== first.body.mtime));
+    expect(text(deck.dir, "index.html")).toContain("页面上改的标题");
+  }));
