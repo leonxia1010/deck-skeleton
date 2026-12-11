@@ -6,10 +6,10 @@ import { DeckError, plainMessage } from "../deck/error.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
-import { loadDeck, saveIds } from "./deck.ts";
+import { deckFiles, loadDeck, save, saveIds } from "./deck.ts";
 import { flatten } from "./flatten.ts";
 
-const USAGE = "用法：bun src/forge/cli.ts pptx <稿子目录> [--lang 语言] [--version 版本] [--presenter] [-o 输出.pptx] [--asset-dir 目录]...";
+const USAGE = "用法：bun src/forge/cli.ts pptx <稿子目录> [--lang 语言] [--version 版本] [--presenter] [-o 输出.pptx] [--asset-dir 目录]...\n      bun src/forge/cli.ts fmt <稿子目录>";
 
 function pptx(argv: string[]): void {
   const { values, positionals } = parseArgs({
@@ -44,10 +44,20 @@ function pptx(argv: string[]): void {
   }
 }
 
+function fmt(argv: string[]): void {
+  const { positionals } = parseArgs({ args: argv, allowPositionals: true, options: {} });
+  if (positionals.length !== 1) throw new DeckError(`${USAGE}\n要给一个稿子目录`);
+  const deck = loadDeck(realpathSync(positionals[0]!));
+  const changed = save(deck, deckFiles(deck));
+  for (const file of changed) console.log(`整理好了：${file}`);
+  if (!changed.length) console.log("都是整理好的，没有改文件");
+}
+
 export function main(argv: string[]): number {
   const [command, ...rest] = argv;
   try {
     if (command === "pptx") pptx(rest);
+    else if (command === "fmt") fmt(rest);
     else {
       console.error(USAGE);
       return 2;

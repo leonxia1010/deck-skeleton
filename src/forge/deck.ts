@@ -4,6 +4,7 @@ import { byCodePoint } from "../deck/chars.ts";
 import { readConfig, readRaw, type Config } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
+import { formatForge } from "./format.ts";
 
 export type Json = null | boolean | number | string | Json[] | Raw;
 export type Raw = { [key: string]: Json };
@@ -247,10 +248,20 @@ function checkStyles(deck: Deck): void {
   for (const p of deck.pages) for (const [l, side] of p.sides) expandTree(side.blocks, deck.styles, blockWhere(`pages/${p.file}`, l));
 }
 
+export function deckFiles(deck: Deck): string[] {
+  return [DECK_FILE, ...deck.pages.map(p => `pages/${p.file}`)];
+}
+
+export function save(deck: Deck, files: readonly string[]): string[] {
+  return files.filter(file => {
+    const path = join(deck.root, file);
+    const text = formatForge(file === DECK_FILE ? deck.raw : deck.pages.find(p => `pages/${p.file}` === file)!.raw);
+    if (readFileSync(path, "utf8") === text) return false;
+    writeFileSync(path, text);
+    return true;
+  });
+}
+
 export function saveIds(deck: Deck): string[] {
-  for (const file of deck.stamped) {
-    const raw = file === DECK_FILE ? deck.raw : deck.pages.find(p => `pages/${p.file}` === file)!.raw;
-    writeFileSync(join(deck.root, file), JSON.stringify(raw, null, 2) + "\n");
-  }
-  return deck.stamped;
+  return save(deck, deck.stamped);
 }
