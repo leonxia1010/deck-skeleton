@@ -47,7 +47,7 @@ type Origin = readonly [number, number];
 
 const PT = 0.5;
 const FONT = "lt+ea+cs:";
-const LANG: Record<string, string> = {
+export const LANG: Record<string, string> = {
   "zh-Hans": "zh-CN", zh: "zh-CN", "zh-Hant": "zh-TW", en: "en-US", ja: "ja-JP", ko: "ko-KR", fr: "fr-FR", de: "de-DE", es: "es-ES",
 };
 const IMAGE_EXT: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/svg+xml": ".svg", "image/webp": ".webp" };

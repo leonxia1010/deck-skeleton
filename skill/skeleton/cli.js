@@ -17010,8 +17010,7 @@ function pptxIn(v) {
   }
   return { template: text(px.template, "pptx.template"), layout: text(px.layout, "pptx.layout") || null, layouts: new Map(Object.entries(layouts)), guides };
 }
-function readConfig(root) {
-  const raw = readRaw(root);
+function readConfig(root, raw = readRaw(root)) {
   const langs = langsIn(raw.langs);
   return {
     title: titleIn(raw.title, langs, basename2(root)),
