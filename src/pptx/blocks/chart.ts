@@ -11,10 +11,10 @@ import type { SeriesColumn } from "../xlsx.ts";
 import type { ShapeTree } from "./index.ts";
 import { drawPlaceholder, finish } from "./shapes.ts";
 
-type SeriesSpec = Readonly<{ name: string; column: number; spec: JsonObject }>;
+export type SeriesSpec = Readonly<{ name: string; column: number; spec: JsonObject }>;
 
-const TYPES: Readonly<Record<string, ChartKind>> = { bar: "column", column: "column", line: "line", area: "area", pie: "pie", doughnut: "doughnut" };
-const ROUND = new Set(["pie", "doughnut"]);
+export const TYPES: Readonly<Record<string, ChartKind>> = { bar: "column", column: "column", line: "line", area: "area", pie: "pie", doughnut: "doughnut" };
+export const ROUND = new Set(["pie", "doughnut"]);
 const POSITIONED_LABELS = new Set(["bar", "column", "pie"]);
 const LEGEND_POSITIONS: Readonly<Record<string, string>> = { right: "r", left: "l", top: "t", bottom: "b" };
 const LABEL_POSITIONS: Readonly<Record<string, string>> = { outside: "outEnd", inside: "inEnd", center: "ctr" };
@@ -106,13 +106,13 @@ function isPlot(node: Element): boolean {
   return PLOT_TAGS.some(tag => is(node, tag));
 }
 
-function guessEngine(spec: JsonObject): string {
+export function guessEngine(spec: JsonObject): string {
   if (Object.hasOwn(spec, "mark") || Object.hasOwn(spec, "encoding")) return "vega_lite";
   if (Object.hasOwn(spec, "layout") || Object.hasOwn(spec, "nodes")) return "smartart";
   return "mso";
 }
 
-function table(data: Json | undefined): readonly [header: Json[], rows: Json[][], formats: Map<number, Json>] {
+export function table(data: Json | undefined): readonly [header: Json[], rows: Json[][], formats: Map<number, Json>] {
   if (!isObject(data) || !Array.isArray(data.table) || !data.table.length) throw new ValueError("an mso chart needs `data.table` with a header row");
   const rows = (data.table as readonly Json[]).map(row => (isObject(row) ? iterate(Object.hasOwn(row, "tr") ? row.tr! : []) : iterate(row)));
   const given = data.col_formats;
@@ -121,7 +121,7 @@ function table(data: Json | undefined): readonly [header: Json[], rows: Json[][]
   return [rows[0]!, rows.slice(1), formats];
 }
 
-function resolveSeries(given: Json | undefined, header: readonly Json[]): SeriesSpec[] {
+export function resolveSeries(given: Json | undefined, header: readonly Json[]): SeriesSpec[] {
   const names = header.map(label);
   const items: readonly Json[] = Array.isArray(given) && given.length ? given : names.slice(1);
   return items.map((item, position) => {
@@ -133,11 +133,11 @@ function resolveSeries(given: Json | undefined, header: readonly Json[]): Series
   });
 }
 
-function label(value: Json): string {
+export function label(value: Json): string {
   return typeof value === "number" && Number.isInteger(value) ? BigInt(value).toString() : str(value);
 }
 
-function number(value: Json): number | null {
+export function number(value: Json): number | null {
   return typeof value === "number" ? value : null;
 }
 
