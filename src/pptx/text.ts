@@ -34,7 +34,7 @@ export type TextDefaults = Readonly<{
   link: ((url: string) => string) | null;
 }>;
 
-type ListSpec = Readonly<{
+export type ListSpec = Readonly<{
   ordered: boolean;
   level: bigint;
   marker: string;
@@ -45,9 +45,9 @@ type ListSpec = Readonly<{
   indent: number;
 }>;
 
-type RunSpec = Readonly<{ text: string; style: Style; fieldName: Json; lineBreak: boolean; charSpacing: Json; lang: string; href: string | null }>;
+export type RunSpec = Readonly<{ text: string; style: Style; fieldName: Json; lineBreak: boolean; charSpacing: Json; lang: string; href: string | null }>;
 
-type ParagraphSpec = Readonly<{
+export type ParagraphSpec = Readonly<{
   runs: readonly RunSpec[];
   style: Style;
   alignment: Json;

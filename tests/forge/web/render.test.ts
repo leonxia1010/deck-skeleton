@@ -1,0 +1,142 @@
+import { describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
+import { validateDocument } from "../../../src/pptx/parser.ts";
+import type { JsonObject } from "../../../src/pptx/schema.ts";
+import { renderDeckHtml, renderPanelHtml } from "../../../src/forge/web/render.ts";
+import { deck, only, select, style } from "./web.ts";
+
+describe("forge 画成网页：页和块", () => {
+  test("每页一个 section，画布 1920×1080，带页名和语言", () => {
+    const rendered = deck([]);
+    const [section] = select(rendered.sections[0]!, "section");
+    expect(section!.attrs).toMatchObject({ class: "slide", "data-page": "01-cover", lang: "zh" });
+    expect(rendered.css).toContain(".slide{position:relative;width:1920px;height:1080px");
+  });
+
+  test("块按 bbox 放到两倍大小的位置上，有 id 就带 data-id", () => {
+    const [block] = only([{ id: "box", rect: "", bbox: [10, 20, 100, 50], fill: "#FF0000" }], "div.b");
+    expect(block!.attrs["data-id"]).toBe("box");
+    expect(style(block!)).toMatchObject({ left: "20px", top: "40px", width: "200px", height: "100px" });
+    expect(only([{ rect: "", bbox: [0, 0, 10, 10] }], "div.b")[0]!.attrs["data-id"]).toBeUndefined();
+  });
+
+  test("主题色写成 CSS 变量，主题改了只改变量", () => {
+    const rendered = deck([{ rect: "", bbox: [0, 0, 10, 10], fill: "#accent1" }], { theme: { colors: { accent1: "#123456" } } });
+    expect(rendered.css).toContain("--accent1:#123456");
+    expect(select(rendered.sections[0]!, "path")[0]!.attrs.fill).toBe("var(--accent1)");
+  });
+
+  test("单独画一页和整份里那页一样", () => {
+    const document = validateDocument({ panels: [{ blocks: [{ tbox: "A", bbox: [0, 0, 50, 20] }] }, { blocks: [{ tbox: "B", bbox: [0, 0, 50, 20] }] }] });
+    const options = { baseDir: tmpdir(), pages: ["one", "two"] };
+    expect(renderPanelHtml(document, 1, options).html).toBe(renderDeckHtml(document, options).sections[1]!);
+  });
+});
+
+describe("forge 画成网页：文字", () => {
+  test("字号、粗细、颜色按段落和片段的样式继承", () => {
+    const spans = only([{ tbox: { runs: [{ text: "Hello " }, { text: "world", st: "bold, #00AA00" }] }, bbox: [0, 0, 200, 40], st: "12pt, #333333" }], ".p > span");
+    expect(spans.map(span => span.text)).toEqual(["Hello ", "world"]);
+    expect(style(spans[0]!)).toMatchObject({ "font-size": "24px", "font-weight": "400", color: "#333333" });
+    expect(style(spans[1]!)).toMatchObject({ "font-size": "24px", "font-weight": "700", color: "#00AA00" });
+  });
+
+  test("行距按 1.2 倍字号乘倍数，段前段后按点数", () => {
+    const [paragraph] = only([{ tbox: ["first", "second"], bbox: [0, 0, 200, 80], st: "10pt", line_spacing: 1.5, space_before: 6 }], ".p");
+    expect(style(paragraph!)).toMatchObject({ "line-height": "36px", "margin-top": "12px" });
+  });
+
+  test("文字框的内边距和对齐", () => {
+    const [box] = only([{ tbox: "x", bbox: [0, 0, 100, 40], margin: [1, 2, 3, 4], v_alignment: "middle" }], ".tb");
+    expect(style(box!)).toMatchObject({ padding: "6px 4px 8px 2px", "justify-content": "center" });
+  });
+
+  test("页码字段写成这一页的页码", () => {
+    const rendered = deck([{ tbox: { runs: [{ text: "", field: "page" }] }, bbox: [0, 0, 50, 20] }], { page_start: 7 });
+    expect(select(rendered.sections[0]!, ".p > span")[0]!.text).toBe("7");
+  });
+
+  test("中文片段里的乘号用东亚字体", () => {
+    const html = deck([{ tbox: "甲×乙", bbox: [0, 0, 100, 20], st: "lt:Arial, ea:Noto Sans SC" }]).sections[0]!;
+    expect(select(html, ".p span span").map(found => [found.text, style(found)["font-family"]])).toEqual([["×", '"Noto Sans SC"']]);
+  });
+
+  test("渐变字按色相过渡：红到蓝中间是品红", () => {
+    const [span] = only([{ tbox: { runs: [{ text: "Hi", color: "#FF0000,#0000FF@0" }] }, bbox: [0, 0, 100, 40] }], ".p > span");
+    const background = style(span!).background!;
+    expect(background.startsWith("linear-gradient(90deg, #FF0000 0%")).toBe(true);
+    expect(background).toContain("#FF00FF 50%");
+  });
+
+  test("项目符号和编号", () => {
+    const html = deck([{ tbox: [{ text: "one", list: "ol" }, { text: "two", list: "ol" }, { text: "dot", list: "ul" }], bbox: [0, 0, 200, 80] }]).sections[0]!;
+    expect(select(html, ".bu").map(found => found.text)).toEqual(["1.", "2.", "•"]);
+  });
+});
+
+describe("forge 画成网页：形状、线、图片", () => {
+  test("圆角矩形和椭圆画成 SVG 路径", () => {
+    const paths = only([{ rect: "", bbox: [0, 0, 100, 50], corner_radius: 10, fill: "#000000" }, { circle: "", bbox: [0, 0, 40, 40], fill: "#000000" }], "path");
+    expect(paths[0]!.attrs.d).toStartWith("M10,0 H90 A10,10");
+    expect(paths[1]!.attrs.d).toStartWith("M0,20 A20,20");
+  });
+
+  test("描边的粗细和虚线", () => {
+    const [path] = only([{ rect: "", bbox: [0, 0, 10, 10], stroke: "#112233", line_width: 2, dash: "dashed" }], "path");
+    expect(path!.attrs).toMatchObject({ fill: "none", stroke: "#112233", "stroke-width": "2", "stroke-dasharray": "8 6" });
+  });
+
+  test("网页还画不了的预设形状画成占位框，并报出来", () => {
+    const rendered = deck([{ preset: "cloud", bbox: [0, 0, 50, 50] }]);
+    expect(select(rendered.sections[0]!, ".ph")[0]!.text).toBe("cloud");
+    expect(rendered.warnings).toEqual(["[slide 1] blocks/0: preset shape 'cloud' is drawn as a placeholder on the web page"]);
+  });
+
+  test("箭头线带箭头标记", () => {
+    const html = deck([{ line: "0,0->100,0", bbox: [10, 10, 100, 1], stroke: "#FF0000", line_ends: ["none", "triangle"] }]).sections[0]!;
+    expect(select(html, "line")[0]!.attrs["marker-end"]).toMatch(/^url\(#f1-m\d+\)$/);
+    expect(select(html, "marker path")[0]!.attrs.fill).toBe("#FF0000");
+    expect(select(html, "marker-start")).toEqual([]);
+  });
+
+  test("图片嵌进页面，找不到的图画占位框并报出来", () => {
+    const rendered = deck([{ image: "dot.png", bbox: [0, 0, 20, 20], clip: { circle: true } }, { image: "missing.png", bbox: [0, 0, 20, 20] }]);
+    const [image] = select(rendered.sections[0]!, "img");
+    expect(image!.attrs.src).toStartWith("data:image/png;base64,");
+    expect(select(rendered.sections[0]!, ".ph")[0]!.text).toBe("missing.png");
+    expect(rendered.warnings).toEqual(["[slide 1] blocks/1: image not found: 'missing.png'; a placeholder was drawn instead"]);
+  });
+});
+
+describe("forge 画成网页：表格", () => {
+  const table: JsonObject = {
+    id: "t",
+    table: [
+      { tr: [{ text: "Head", colspan: 2, fill: "#00FF00" }, { merged: true }], st: "bold" },
+      { tr: [{ text: "Side", rowspan: 2 }, "a"] },
+      { tr: [{ merged: true }, "b"] },
+    ],
+    bbox: [0, 0, 200, 90],
+    col_widths: [80, 120],
+    row_heights: [30, 30, 30],
+    bw_bottom: 1,
+    stroke: "#0000FF",
+  };
+
+  test("列宽、行高、合并格", () => {
+    const html = deck([table]).sections[0]!;
+    expect(select(html, "col").map(style)).toEqual([{ width: "160px" }, { width: "240px" }]);
+    expect(select(html, "tr").map(row => style(row).height)).toEqual(["60px", "60px", "60px"]);
+    expect(select(html, "td").map(cell => [cell.text, cell.attrs.colspan ?? null, cell.attrs.rowspan ?? null])).toEqual([
+      ["Head", "2", null],
+      ["Side", null, "2"],
+      ["a", null, null],
+      ["b", null, null],
+    ]);
+  });
+
+  test("单元格的底色和边框", () => {
+    const [head] = select(deck([table]).sections[0]!, "td");
+    expect(style(head!)).toMatchObject({ background: "#00FF00", "border-bottom": "2px solid #0000FF", "border-top": "none" });
+  });
+});

@@ -135,7 +135,7 @@ export function renderDocument(given: Document, output: string, baseDir: string,
   return { output, slideCount: document.panels.length, warnings };
 }
 
-function scheme(presentation: Presentation, theme: Theme | null): SchemeRgb {
+export function scheme(presentation: Presentation, theme: Theme | null): SchemeRgb {
   try {
     if (theme) writeTheme(presentation.pkg, presentation.part, theme);
     return readTheme(presentation.pkg, presentation.part).colors;
@@ -157,12 +157,12 @@ function write(output: string, bytes: Uint8Array): void {
   }
 }
 
-function templatePath(value: string, baseDir: string): string {
+export function templatePath(value: string, baseDir: string): string {
   const path = value.replace(/^~(?=\/|$)/, homedir());
   return isAbsolute(path) ? path : join(baseDir, path);
 }
 
-function prepareTemplate(presentation: Presentation): void {
+export function prepareTemplate(presentation: Presentation): void {
   find(presentation.root, "p:sldSz")!.removeAttribute("type");
   const themePart = presentation.pkg.related(presentation.part, REL.theme)[0]!;
   const theme = presentation.pkg.xml(themePart).documentElement!;
