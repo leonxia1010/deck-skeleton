@@ -25916,37 +25916,47 @@ function paraSteps(edit, block, adding) {
   }
   return [keyStep(edit.lang, block, key, next)];
 }
-function rowSteps(edit, block, adding) {
+function tableSteps(lang, block, at, adding, given) {
   const rows = block.table;
-  if (!Array.isArray(rows))
-    throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u8868\u683C`);
-  const at = slot(edit, rows.length, adding);
   const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? block.row_heights : null;
   const like = Math.max(at - (adding ? 1 : 0), 0);
   const nextRows = [...rows], nextHeights = heights && [...heights];
   let grow = 0;
   if (adding) {
-    const value = edit.value ?? blankLike(rows[like], (r) => ({ ...r, tr: Array.isArray(r.tr) ? r.tr.map(() => "") : [] }));
+    const value = given ?? blankLike(rows[like], (r) => ({ ...r, tr: Array.isArray(r.tr) ? r.tr.map(() => "") : [] }));
     if (!isRaw3(value) || !Array.isArray(value.tr))
       throw new BadRequest('value \u8981\u5199\u4E00\u884C\uFF1A{"tr": ["\u2026", "\u2026"]}');
     nextRows.splice(at, 0, value);
     if (nextHeights)
       nextHeights.splice(at, 0, grow = heights[like]);
   } else {
-    if (rows.length === 1)
-      throw new Conflict("\u53EA\u5269\u4E00\u884C\u4E86\u3002\u8981\u5220\u6574\u4E2A\u8868\u683C\uFF0C\u7528 delete");
     nextRows.splice(at, 1);
     if (nextHeights)
       grow = -nextHeights.splice(at, 1)[0];
   }
-  const steps = [keyStep(edit.lang, block, "table", nextRows)];
+  const steps = [keyStep(lang, block, "table", nextRows)];
   if (!nextHeights)
     return steps;
-  steps.push(keyStep(edit.lang, block, "row_heights", nextHeights));
+  steps.push(keyStep(lang, block, "row_heights", nextHeights));
   const box = block.bbox;
   if (Array.isArray(box) && typeof box[3] === "number")
-    steps.push(keyStep(edit.lang, block, "bbox", [...box.slice(0, 3), box[3] + grow]));
+    steps.push(keyStep(lang, block, "bbox", [...box.slice(0, 3), box[3] + grow]));
   return steps;
+}
+function rowSteps(doc, edit, adding) {
+  const tables = [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
+    const block = blockIn(doc, lang, edit.id);
+    if (block && !Array.isArray(block.table))
+      throw new Conflict(`${label3(doc.file, lang, edit.id)} \u4E0D\u662F\u8868\u683C`);
+    return block ? [{ lang, block, size: block.table.length }] : [];
+  });
+  const size = tables[0].size;
+  if (tables.some((t) => t.size !== size))
+    throw new Conflict(`\u5757 ${edit.id} \u7684\u8868\u683C\u884C\u6570\u4E24\u79CD\u8BED\u8A00\u4E0D\u4E00\u6837\uFF08${tables.map((t) => `${t.lang} ${t.size} \u884C`).join("\u3001")}\uFF09\uFF0C\u6CA1${adding ? "\u52A0" : "\u5220"}\u3002\u5148\u628A\u4E24\u8FB9\u6539\u6210\u4E00\u6837\u591A\u7684\u884C`);
+  const at = slot(edit, size, adding);
+  if (!adding && size === 1)
+    throw new Conflict("\u53EA\u5269\u4E00\u884C\u4E86\u3002\u8981\u5220\u6574\u4E2A\u8868\u683C\uFF0C\u7528 delete");
+  return tables.flatMap((t) => tableSteps(t.lang, t.block, at, adding, t.lang === edit.lang ? edit.value : undefined));
 }
 function imageSrc(root, edit, old) {
   if (typeof edit.data === "string") {
@@ -25996,7 +26006,7 @@ function stepsOf(root, doc, edit, block) {
       return paraSteps(edit, block, edit.op === "para-add");
     case "row-add":
     case "row-del":
-      return rowSteps(edit, block, edit.op === "row-add");
+      return rowSteps(doc, edit, edit.op === "row-add");
   }
 }
 function parseEdit(body) {

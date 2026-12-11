@@ -184,30 +184,40 @@ function paraSteps(edit: Edit, block: Raw, adding: boolean): Step[] {
   return [keyStep(edit.lang, block, key, next)];
 }
 
-function rowSteps(edit: Edit, block: Raw, adding: boolean): Step[] {
-  const rows = block.table;
-  if (!Array.isArray(rows)) throw new Conflict(`块 ${edit.id} 不是表格`);
-  const at = slot(edit, rows.length, adding);
+function tableSteps(lang: string, block: Raw, at: number, adding: boolean, given: Json | undefined): Step[] {
+  const rows = block.table as Json[];
   const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? (block.row_heights as number[]) : null;
   const like = Math.max(at - (adding ? 1 : 0), 0);
   const nextRows = [...rows], nextHeights = heights && [...heights];
   let grow = 0;
   if (adding) {
-    const value = edit.value ?? blankLike(rows[like], r => ({ ...r, tr: Array.isArray(r.tr) ? r.tr.map(() => "") : [] }));
+    const value = given ?? blankLike(rows[like], r => ({ ...r, tr: Array.isArray(r.tr) ? r.tr.map(() => "") : [] }));
     if (!isRaw(value) || !Array.isArray(value.tr)) throw new BadRequest("value 要写一行：{\"tr\": [\"…\", \"…\"]}");
     nextRows.splice(at, 0, value);
     if (nextHeights) nextHeights.splice(at, 0, (grow = heights![like]!));
   } else {
-    if (rows.length === 1) throw new Conflict("只剩一行了。要删整个表格，用 delete");
     nextRows.splice(at, 1);
     if (nextHeights) grow = -nextHeights.splice(at, 1)[0]!;
   }
-  const steps = [keyStep(edit.lang, block, "table", nextRows)];
+  const steps = [keyStep(lang, block, "table", nextRows)];
   if (!nextHeights) return steps;
-  steps.push(keyStep(edit.lang, block, "row_heights", nextHeights));
+  steps.push(keyStep(lang, block, "row_heights", nextHeights));
   const box = block.bbox;
-  if (Array.isArray(box) && typeof box[3] === "number") steps.push(keyStep(edit.lang, block, "bbox", [...box.slice(0, 3), box[3] + grow]));
+  if (Array.isArray(box) && typeof box[3] === "number") steps.push(keyStep(lang, block, "bbox", [...box.slice(0, 3), box[3] + grow]));
   return steps;
+}
+
+function rowSteps(doc: Doc, edit: Edit, adding: boolean): Step[] {
+  const tables = [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
+    const block = blockIn(doc, lang, edit.id);
+    if (block && !Array.isArray(block.table)) throw new Conflict(`${label(doc.file, lang, edit.id)} 不是表格`);
+    return block ? [{ lang, block, size: (block.table as Json[]).length }] : [];
+  });
+  const size = tables[0]!.size;
+  if (tables.some(t => t.size !== size)) throw new Conflict(`块 ${edit.id} 的表格行数两种语言不一样（${tables.map(t => `${t.lang} ${t.size} 行`).join("、")}），没${adding ? "加" : "删"}。先把两边改成一样多的行`);
+  const at = slot(edit, size, adding);
+  if (!adding && size === 1) throw new Conflict("只剩一行了。要删整个表格，用 delete");
+  return tables.flatMap(t => tableSteps(t.lang, t.block, at, adding, t.lang === edit.lang ? edit.value : undefined));
 }
 
 function imageSrc(root: string, edit: Edit, old: Json | undefined): string {
@@ -251,7 +261,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
       return paraSteps(edit, block, edit.op === "para-add");
     case "row-add":
     case "row-del":
-      return rowSteps(edit, block, edit.op === "row-add");
+      return rowSteps(doc, edit, edit.op === "row-add");
   }
 }
 

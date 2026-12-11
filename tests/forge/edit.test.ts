@@ -119,26 +119,41 @@ describe("forge 版按块 id 改稿", () => {
       expect((await change(deck, SUMMARY, "zh", "title", "para-del", { at: 5 })).status).toBe(400);
     }));
 
-  test("加删表格行：行高跟着加减，表格框跟着变高变矮", () =>
+  test("加删表格行：两种语言按行号一起加删，新内容只放这一种语言，行高和表格框两边各自跟着变；撤销两边一起回", () =>
     withDeck(async deck => {
       const file = "pages/03-stores.forge";
-      expect((await change(deck, file, "zh", "stores", "row-add", { at: 6, value: { tr: ["南京", "1", "11 月起", "社区街铺"] } })).status).toBe(200);
-      let stores = block(deck.dir, file, "zh", "stores");
-      expect(stores.table).toHaveLength(8);
-      expect(stores.table[6]).toEqual({ tr: ["南京", "1", "11 月起", "社区街铺"] });
-      expect(stores.row_heights).toHaveLength(8);
-      expect(stores.bbox).toEqual([56, 136, 848, 288]);
-      expect(block(deck.dir, file, "en", "stores").table).toHaveLength(7);
+      const before = text(deck.dir, file);
+      const added = await change(deck, file, "zh", "stores", "row-add", { at: 6, value: { tr: ["南京", "1", "11 月起", "社区街铺"] } });
+      expect(added.status).toBe(200);
+      const zh = block(deck.dir, file, "zh", "stores"), en = block(deck.dir, file, "en", "stores");
+      expect(zh.table[6]).toEqual({ tr: ["南京", "1", "11 月起", "社区街铺"] });
+      expect(en.table[6]).toEqual({ tr: ["", "", "", ""] });
+      expect([zh.table.length, en.table.length, zh.row_heights.length, en.row_heights.length]).toEqual([8, 8, 8, 8]);
+      expect([zh.bbox, en.bbox]).toEqual([[56, 136, 848, 288], [56, 136, 848, 288]]);
+      expect(changedLines(before, text(deck.dir, file))).toHaveLength(2);
+      expect((await deck.call("POST", "/api/undo")).status).toBe(200);
+      expect(text(deck.dir, file)).toBe(before);
 
-      expect((await change(deck, file, "zh", "stores", "row-add", { at: 1 })).status).toBe(200);
-      stores = block(deck.dir, file, "zh", "stores");
-      expect(stores.table[1]).toEqual({ tr: ["", "", "", ""], fill: "#accent1", st: "bold, #bg1" });
-
-      expect((await change(deck, file, "zh", "stores", "row-del", { at: 1 })).status).toBe(200);
+      expect((await change(deck, file, "en", "stores", "row-add", { at: 1 })).status).toBe(200);
+      for (const lang of ["zh", "en"]) expect(block(deck.dir, file, lang, "stores").table[1]).toEqual({ tr: ["", "", "", ""], fill: "#accent1", st: "bold, #bg1" });
+      expect((await change(deck, file, "en", "stores", "row-del", { at: 1 })).status).toBe(200);
       expect((await change(deck, file, "zh", "stores", "row-del", { at: 6 })).status).toBe(200);
-      stores = block(deck.dir, file, "zh", "stores");
-      expect(stores.table.map((r: { tr: string[] }) => r.tr[0])).toEqual(["城市", "上海", "深圳", "杭州", "苏州", "广州", "合计"]);
-      expect(stores.bbox).toEqual([56, 136, 848, 252]);
+      expect(block(deck.dir, file, "zh", "stores").table.map((r: { tr: string[] }) => r.tr[0])).toEqual(["城市", "上海", "深圳", "杭州", "苏州", "广州"]);
+      expect(block(deck.dir, file, "en", "stores").table.map((r: { tr: string[] }) => r.tr[0])).toEqual(["City", "Shanghai", "Shenzhen", "Hangzhou", "Suzhou", "Guangzhou"]);
+      expect(block(deck.dir, file, "en", "stores").bbox).toEqual([56, 136, 848, 216]);
+    }));
+
+  test("加删表格行：两种语言的行数原来就不一样，拒绝，文件不动", () =>
+    withDeck(async deck => {
+      const file = "pages/03-stores.forge";
+      const r = raw(deck.dir, file);
+      r.en.blocks.find((b: { id: string }) => b.id === "stores").table.pop();
+      writeFileSync(join(deck.dir, file), JSON.stringify(r));
+      const now = text(deck.dir, file);
+      const done = await change(deck, file, "zh", "stores", "row-del", { at: 1 });
+      expect(done.status).toBe(409);
+      expect(done.body.error).toBe("块 stores 的表格行数两种语言不一样（zh 7 行、en 6 行），没删。先把两边改成一样多的行");
+      expect(text(deck.dir, file)).toBe(now);
     }));
 
   test("换图：传上来的图存进 assets/，两种语言原来是同一张就一起换", () =>
