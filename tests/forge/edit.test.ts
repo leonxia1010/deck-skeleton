@@ -12,12 +12,12 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 type Reply = { status: number; body: Record<string, any> };
 type Deck = { dir: string; base: string; call: (method: string, path: string, body?: unknown) => Promise<Reply>; stop: () => void };
 
-async function open(): Promise<Deck> {
+async function open(ip = "127.0.0.1"): Promise<Deck> {
   const dir = tempDir("forge-edit-");
   cpSync(TEMPLATE, dir, { recursive: true });
   const service = new ForgeService(dir);
   await service.start();
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req) });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip) });
   const base = `http://127.0.0.1:${server.port}`;
   const call = async (method: string, path: string, body?: unknown) => {
     const res = await fetch(base + path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -42,8 +42,8 @@ async function change(deck: Deck, file: string, lang: string, id: string, op: st
   return deck.call("POST", "/api/edit", { file, rev: body.revs[file], lang, id, op, ...more });
 }
 
-async function withDeck(run: (deck: Deck) => Promise<void>): Promise<void> {
-  const deck = await open();
+async function withDeck(run: (deck: Deck) => Promise<void>, ip?: string): Promise<void> {
+  const deck = await open(ip);
   try {
     await run(deck);
   } finally {
@@ -267,9 +267,26 @@ describe("外面同时改了同一个文件", () => {
 
 test("改完开着的页面拿到新内容", () =>
   withDeck(async deck => {
+    expect((await deck.call("GET", "/api/edit")).body.local).toBe(true);
     const first = await deck.call("GET", "/api/mtime");
     await Bun.sleep(20);
     expect((await change(deck, SUMMARY, "zh", "title", "text", { value: "页面上改的标题" })).status).toBe(200);
     await until("重拼", () => deck.call("GET", "/api/mtime").then(r => r.body.mtime !== first.body.mtime));
     expect(text(deck.dir, "index.html")).toContain("页面上改的标题");
   }));
+
+test("别的电脑连进来：能看、能写批注，改稿、撤销、重做都回 403，文件不动", () =>
+  withDeck(async deck => {
+    const state = await deck.call("GET", "/api/edit");
+    expect(state.body.local).toBe(false);
+    const before = text(deck.dir, SUMMARY);
+    const edit = await deck.call("POST", "/api/edit", { file: SUMMARY, rev: state.body.revs[SUMMARY], lang: "zh", id: "title", op: "text", value: "x" });
+    expect(edit).toEqual({ status: 403, body: { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" } });
+    expect((await deck.call("POST", "/api/undo")).status).toBe(403);
+    expect((await deck.call("POST", "/api/redo")).status).toBe(403);
+    expect(text(deck.dir, SUMMARY)).toBe(before);
+    expect(existsSync(join(deck.dir, "review", "changes.json"))).toBe(false);
+    const { body } = await deck.call("GET", "/api/review");
+    expect((await deck.call("PUT", "/api/review", { state: {}, md: "# 批注\n", rev: body.rev })).status).toBe(200);
+    expect(text(deck.dir, "review/review.md")).toBe("# 批注\n");
+  }, "192.168.1.20"));

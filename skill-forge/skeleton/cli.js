@@ -26233,10 +26233,13 @@ class ForgeService {
       throw e;
     });
   }
-  async handle(req) {
+  async handle(req, ip) {
     const path = new URL(req.url).pathname;
+    const local = LOCAL.has(ip);
     if (req.method === "PUT" && path === "/api/review")
       return this.putReview(req);
+    if (req.method === "POST" && !local && ["/api/edit", "/api/undo", "/api/redo"].includes(path))
+      return json(403, { error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
     if (req.method === "POST" && path === "/api/edit")
       return this.changeSource(req, (body) => edit(this.root, body, this.shown));
     if (req.method === "POST" && path === "/api/undo")
@@ -26250,7 +26253,7 @@ class ForgeService {
     if (path === "/api/review")
       return this.reviewState();
     if (path === "/api/edit")
-      return this.changeSource(req, () => editState(this.root, this.shown));
+      return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local }));
     if (path === "/api/fonts")
       return reply(200, this.fonts, "text/css; charset=utf-8");
     if (path === "/api/mtime") {
@@ -26270,7 +26273,7 @@ async function serve(root, port, lan) {
       port,
       idleTimeout: 0,
       development: false,
-      fetch: (req) => service.handle(req),
+      fetch: (req, server) => service.handle(req, server.requestIP(req)?.address ?? ""),
       error: (e) => {
         const said = plainMessage(e);
         console.error(said ?? e);
