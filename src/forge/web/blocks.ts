@@ -81,6 +81,8 @@ function wrap(block: Block, kind: string, part: Part): string {
   const id = block.id;
   const attributes = [`class="b"`, `data-kind="${escapeHtml(kind)}"`];
   if (typeof id === "string" && id) attributes.push(`data-id="${escapeHtml(id)}"`);
+  const audience = block.for;
+  if (Array.isArray(audience) && audience.length) attributes.push(`data-for="${escapeHtml(audience.join(" "))}"`);
   const css = [part.rect === null ? "left:0;top:0" : rectCss(part.rect)];
   const rotation = block.rot;
   const turns: string[] = [];

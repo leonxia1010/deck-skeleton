@@ -85,6 +85,8 @@ function section(document: Document, index: number, look: Look, options: WebOpti
   const lang = options.lang ?? document.lang ?? "";
   const attributes = [`class="slide"`, `data-page="${escapeHtml(name)}"`];
   if (lang) attributes.push(`lang="${escapeHtml(lang)}"`);
+  const audience = panel.extra.for;
+  if (Array.isArray(audience) && audience.length) attributes.push(`data-page-for="${escapeHtml(audience.join(" "))}"`);
   if (panel.hidden) attributes.push("data-hidden");
   const style = background(panel.bg_color, ctx);
   return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
