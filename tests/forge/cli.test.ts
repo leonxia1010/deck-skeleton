@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO, spawn, tempDir } from "../harness.ts";
 import { readPptx } from "../pptx.ts";
@@ -61,6 +61,23 @@ test("换主色只改 deck.forge 一行，用主色的块跟着变", () => {
   expect(red).toBe(green!);
   expect(red).toContain('<a:schemeClr val="accent1"');
   expect(red).not.toContain("216E3B");
+});
+
+test("示范稿已经整理好，中英文都转得干净，对外版不带只给自己人的块", () => {
+  const dir = tempDir("forge-template-");
+  cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+  const tidy = spawn([process.execPath, CLI, "fmt", dir], dir);
+  expect(tidy.out).not.toContain(".forge");
+  const done = run(dir);
+  expect(done.code).toBe(0);
+  expect(done.err).toBe("");
+  expect(done.out).not.toContain("注意");
+  const zh = join(dir, `${dir.split("/").pop()}.pptx`), en = zh.replace(/\.pptx$/, "-en.pptx");
+  for (const path of [zh, en]) {
+    const { slides } = readPptx(path);
+    expect(slides.length).toBe(5);
+    expect(slides.flatMap(s => s.shapes.map(x => x.name))).not.toContain("check");
+  }
 });
 
 test("稿子写错了，说清哪里错，不出文件", () => {

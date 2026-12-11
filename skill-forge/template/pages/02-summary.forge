@@ -1,0 +1,54 @@
+{
+  "zh": {
+    "title": "三件事",
+    "blocks": [
+      {"id": "title", "tbox": "2027 年开 12 家店，重心放在华东", "bbox": [56, 52, 800, 36], "st": "@title"},
+      {"id": "sub", "tbox": "今天要定的三件事", "bbox": [56, 92, 800, 22], "st": "@subtitle"},
+      {"id": "c1", "rect": "", "bbox": [56, 140, 272, 300], "fill": "#bg2"},
+      {"id": "c1-bar", "rect": "", "bbox": [56, 140, 272, 4], "fill": "#accent1"},
+      {"id": "c1-fig", "tbox": "12", "bbox": [76, 164, 232, 44], "st": "@figure"},
+      {"id": "c1-head", "tbox": "家新店", "bbox": [76, 214, 232, 20], "st": "@label"},
+      {"id": "c1-body", "tbox": "华东 8 家，华南 4 家。上半年先开上海和深圳。", "bbox": [76, 244, 232, 120], "st": "@body", "line_spacing": 1.3},
+      {"id": "c2", "rect": "", "bbox": [344, 140, 272, 300], "fill": "#bg2"},
+      {"id": "c2-bar", "rect": "", "bbox": [344, 140, 272, 4], "fill": "#accent1"},
+      {"id": "c2-fig", "tbox": "420", "bbox": [364, 164, 232, 44], "st": "@figure"},
+      {"id": "c2-head", "tbox": "单店投入上限（万元）", "bbox": [364, 214, 232, 20], "st": "@label"},
+      {"id": "c2-body", "tbox": "含装修、设备和前三个月租金。超出的店单独报批。", "bbox": [364, 244, 232, 120], "st": "@body", "line_spacing": 1.3},
+      {"id": "c3", "rect": "", "bbox": [632, 140, 272, 300], "fill": "#bg2"},
+      {"id": "c3-bar", "rect": "", "bbox": [632, 140, 272, 4], "fill": "#accent1"},
+      {"id": "c3-fig", "tbox": "18", "bbox": [652, 164, 232, 44], "st": "@figure"},
+      {"id": "c3-head", "tbox": "个月回本", "bbox": [652, 214, 232, 20], "st": "@label"},
+      {"id": "c3-body", "tbox": "按现有门店 2026 年的平均坪效估算。", "bbox": [652, 244, 232, 120], "st": "@body", "line_spacing": 1.3}
+    ],
+    "notes": [
+      {"text": "先说结论：明年开 12 家，八家在华东。"},
+      {"text": "回本月数是估算，被问到就说按 2026 年数据算的。", "for": ["internal"]}
+    ]
+  },
+  "en": {
+    "title": "Three decisions",
+    "blocks": [
+      {"id": "title", "tbox": "12 new stores in 2027, most of them in East China", "bbox": [56, 52, 800, 36], "st": "@title"},
+      {"id": "sub", "tbox": "Three things to decide today", "bbox": [56, 92, 800, 22], "st": "@subtitle"},
+      {"id": "c1", "rect": "", "bbox": [56, 140, 272, 300], "fill": "#bg2"},
+      {"id": "c1-bar", "rect": "", "bbox": [56, 140, 272, 4], "fill": "#accent1"},
+      {"id": "c1-fig", "tbox": "12", "bbox": [76, 164, 232, 44], "st": "@figure"},
+      {"id": "c1-head", "tbox": "new stores", "bbox": [76, 214, 232, 20], "st": "@label"},
+      {"id": "c1-body", "tbox": "8 in East China, 4 in South China. Shanghai and Shenzhen open first.", "bbox": [76, 244, 232, 120], "st": "@body", "line_spacing": 1.3},
+      {"id": "c2", "rect": "", "bbox": [344, 140, 272, 300], "fill": "#bg2"},
+      {"id": "c2-bar", "rect": "", "bbox": [344, 140, 272, 4], "fill": "#accent1"},
+      {"id": "c2-fig", "tbox": "4.2", "bbox": [364, 164, 232, 44], "st": "@figure"},
+      {"id": "c2-head", "tbox": "million yuan cap per store", "bbox": [364, 214, 232, 20], "st": "@label"},
+      {"id": "c2-body", "tbox": "Covers fit-out, equipment and the first three months of rent. Anything above goes to the board.", "bbox": [364, 244, 232, 120], "st": "@body", "line_spacing": 1.3},
+      {"id": "c3", "rect": "", "bbox": [632, 140, 272, 300], "fill": "#bg2"},
+      {"id": "c3-bar", "rect": "", "bbox": [632, 140, 272, 4], "fill": "#accent1"},
+      {"id": "c3-fig", "tbox": "18", "bbox": [652, 164, 232, 44], "st": "@figure"},
+      {"id": "c3-head", "tbox": "months to pay back", "bbox": [652, 214, 232, 20], "st": "@label"},
+      {"id": "c3-body", "tbox": "Based on the average sales per square metre of current stores in 2026.", "bbox": [652, 244, 232, 120], "st": "@body", "line_spacing": 1.3}
+    ],
+    "notes": [
+      {"text": "Lead with the answer: 12 stores next year, eight in East China."},
+      {"text": "Payback is an estimate. If asked, it uses 2026 figures.", "for": ["internal"]}
+    ]
+  }
+}
