@@ -164,7 +164,7 @@ export function hasText(content: Json): boolean {
   return parseParagraphs(content).some(spec => spec.runs.some(run => run.lineBreak || run.text !== "" || truthy(run.fieldName)));
 }
 
-export function textBoxHtml(rect: Rect, content: Json, block: Block, ctx: Context, look: Look): string {
+export function textBoxHtml(rect: Rect, content: Json, block: Block, ctx: Context, look: Look, turn = ""): string {
   if (!hasText(content)) return "";
   const [left, top, width, height] = rect;
   const [l, r, t, b] = marginOf(ctx) ?? OOXML_DEFAULT_MARGIN;
@@ -181,6 +181,7 @@ export function textBoxHtml(rect: Rect, content: Json, block: Block, ctx: Contex
   const writing = lookup(WRITING, block.text_dir ?? null);
   if (writing) css.push(`writing-mode:${writing}`);
   if (block.text_dir === "stacked") css.push("text-orientation:upright");
+  if (turn) css.push(`transform:${turn}`);
   let body = paragraphsHtml(content, textDefaults(ctx), look, wrap);
   const columns = block.columns;
   if ((typeof columns === "number" || typeof columns === "boolean") && Number(columns) >= 2) {

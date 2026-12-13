@@ -5,6 +5,7 @@ function measure(lang: string, scale: number): Overflow[] {
   const HANG = /[\s，。、；：！？）」』”’,.]/;
   const stage = document.getElementById("stage")!;
   stage.style.transform = "none";
+  stage.querySelectorAll<HTMLElement>(".b, .tb").forEach(node => (node.style.transform = "none"));
   const slides = Array.from(stage.querySelectorAll<HTMLElement>(`.slide[lang="${lang}"]`));
   slides.forEach(s => s.classList.remove("on"));
   const out: Overflow[] = [];

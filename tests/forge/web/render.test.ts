@@ -117,6 +117,34 @@ describe("forge 画成网页：形状、线、图片", () => {
   });
 });
 
+describe("forge 画成网页：翻转和 PowerPoint 一样", () => {
+  const turn = (blocks: JsonObject[]) => select(deck(blocks).sections[0]!, ".tb").map(found => style(found).transform ?? "");
+
+  test("上下翻的形状和文本框，字转 180 度；左右翻的字不动", () => {
+    expect(turn([{ rect: "上下", flip: "v", bbox: [0, 0, 100, 40] }, { tbox: "上下", flip: "v", bbox: [0, 0, 100, 40] }, { rect: "左右", flip: "h", bbox: [0, 0, 100, 40] }])).toEqual(["scale(-1,-1)", "scale(-1,-1)", ""]);
+  });
+
+  test("翻转时字的范围跟着形状翻：五边形左右翻，尖在左边，字躲开左边", () => {
+    const [box] = only([{ home_plate: "字", flip: "h", tip_depth: 0.25, bbox: [0, 0, 200, 40] }], ".tb");
+    expect(style(box!)).toMatchObject({ left: "50px", width: "350px" });
+  });
+
+  test("带 flip 的组整组翻过去，组里的字照样能读：左右翻的组字不镜像，上下翻的组字转 180 度", () => {
+    const kids: JsonObject[] = [{ rect: "甲", bbox: [0, 0, 50, 20] }, { rect: "乙", flip: "v", bbox: [0, 30, 50, 20] }];
+    const group = (flip: string): JsonObject => ({ group: kids, local_coord: true, bbox: [10, 10, 100, 60], flip });
+    const [h] = only([group("h")], "div.b[data-kind=group]");
+    expect(style(h!).transform).toBe("scaleX(-1)");
+    expect(turn([group("h")])).toEqual(["scale(-1,1)", "scale(1,-1)"]);
+    expect(turn([group("v")])).toEqual(["scale(-1,1)", "scale(1,-1)"]);
+  });
+
+  test("不是 local_coord 的组在 PowerPoint 里不成组，flip 不管用，网页也不翻", () => {
+    const [plain] = only([{ group: [{ rect: "甲", bbox: [0, 0, 50, 20] }], flip: "h" }], "div.b[data-kind=group]");
+    expect(style(plain!).transform).toBeUndefined();
+    expect(turn([{ group: [{ rect: "甲", bbox: [0, 0, 50, 20] }], flip: "h" }])).toEqual([""]);
+  });
+});
+
 describe("forge 画成网页：表格", () => {
   const table: JsonObject = {
     id: "t",

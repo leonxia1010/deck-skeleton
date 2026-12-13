@@ -23993,7 +23993,7 @@ function paragraphsHtml(content, defaults, look, wrap = true) {
 function hasText(content) {
   return parseParagraphs(content).some((spec) => spec.runs.some((run) => run.lineBreak || run.text !== "" || truthy(run.fieldName)));
 }
-function textBoxHtml(rect, content, block, ctx, look) {
+function textBoxHtml(rect, content, block, ctx, look, turn = "") {
   if (!hasText(content))
     return "";
   const [left, top, width, height] = rect;
@@ -24013,6 +24013,8 @@ function textBoxHtml(rect, content, block, ctx, look) {
     css.push(`writing-mode:${writing}`);
   if (block.text_dir === "stacked")
     css.push("text-orientation:upright");
+  if (turn)
+    css.push(`transform:${turn}`);
   let body = paragraphsHtml(content, textDefaults(ctx), look, wrap);
   const columns = block.columns;
   if ((typeof columns === "number" || typeof columns === "boolean") && Number(columns) >= 2) {
@@ -24578,6 +24580,11 @@ function local(bbox) {
 function flipCss(block) {
   return block.flip === "h" ? "transform:scaleX(-1);" : block.flip === "v" ? "transform:scaleY(-1);" : "";
 }
+function textTurn(block, web) {
+  const upright = web.mirror[1] * (block.flip === "v" ? -1 : 1);
+  const [x, y] = [web.mirror[0] * upright, web.mirror[1] * upright];
+  return x === 1 && y === 1 ? "" : `scale(${x},${y})`;
+}
 function shadowCss(block) {
   const shadow = block.shadow;
   if (!isObject(shadow))
@@ -24654,9 +24661,16 @@ function shape(kind, block, ctx, web) {
     body = `<path d="${outline.fill}" fill="${escapeHtml(fill)}" stroke="none"/><path d="${outline.stroke}" fill="none"${stroke}/>`;
   const geometry = body ? svg(width, height, defs, body, flipCss(block) + shadowCss(block)) : "";
   const content = kind === "preset" ? block.text ?? null : block[kind];
-  const [l, t, r, b] = outline.insets;
-  const text = textBoxHtml([l, t, width - l - r, height - t - b], content, block, ctx, web.look);
+  const [l, t, r, b] = flipped(outline.insets, block);
+  const text = textBoxHtml([l, t, width - l - r, height - t - b], content, block, ctx, web.look, textTurn(block, web));
   return { rect: bbox, inner: geometry + text };
+}
+function flipped([l, t, r, b], block) {
+  if (block.flip === "h")
+    return [r, t, l, b];
+  if (block.flip === "v")
+    return [l, b, r, t];
+  return [l, t, r, b];
 }
 function image(block, ctx, web) {
   const bbox = resolveBbox(block);
@@ -24786,7 +24800,7 @@ function freeform(block, kind, segments, ctx, web, filled) {
   const stroke = strokeAttributes(ctx, width, height, web, opacity, defs);
   const body = `<path d="${segmentsPath(segments)}" fill="${escapeHtml(fill)}"${stroke}/>`;
   const content = Object.hasOwn(block, "text") ? block.text : "";
-  const text = textBoxHtml(local(bbox), content, block, ctx, web.look);
+  const text = textBoxHtml(local(bbox), content, block, ctx, web.look, textTurn(block, web));
   return { rect: bbox, inner: svg(width, height, defs, body, flipCss(block) + shadowCss(block)) + text };
 }
 function group3(block, ctx, web) {
@@ -24797,7 +24811,10 @@ function group3(block, ctx, web) {
   const bbox = truthy(block.local_coord ?? null) ? resolveBbox(block) : null;
   if (truthy(block.local_coord ?? null) && bbox === null)
     warn(ctx, "a local_coord group needs a bbox; its children were placed as if it had none");
-  return { rect: bbox, inner: renderBlocks2(members, childCtx, web) };
+  const [h, v] = bbox === null ? [false, false] : [block.flip === "h", block.flip === "v"];
+  const mirror = [web.mirror[0] * (h ? -1 : 1), web.mirror[1] * (v ? -1 : 1)];
+  const inner = renderBlocks2(members, childCtx, { ...web, mirror });
+  return { rect: bbox, inner, ...h ? { transform: "scaleX(-1)" } : v ? { transform: "scaleY(-1)" } : {} };
 }
 
 // src/forge/web/linebreak.ts
@@ -24912,9 +24929,16 @@ function breakLines(root = document) {
       text.data = text.data.slice(0, keep + 1);
     }
   }
-  for (const paragraph of Array.from(root.querySelectorAll(".p"))) {
-    if (paragraph.classList.contains("nw"))
-      continue;
+  const paragraphs = Array.from(root.querySelectorAll(".p")).filter((paragraph) => !paragraph.classList.contains("nw"));
+  const turned = new Map;
+  for (const paragraph of paragraphs) {
+    for (let node = paragraph.parentElement;node && !node.classList.contains("slide"); node = node.parentElement) {
+      if (node.style.transform && !turned.has(node))
+        turned.set(node, node.style.transform);
+    }
+  }
+  turned.forEach((_, node) => node.style.transform = "none");
+  for (const paragraph of paragraphs) {
     const saved = sources.get(paragraph);
     if (saved === undefined)
       sources.set(paragraph, paragraph.innerHTML);
@@ -24923,6 +24947,7 @@ function breakLines(root = document) {
     paragraph.style.whiteSpace = "";
     breakParagraph(paragraph);
   }
+  turned.forEach((transform, node) => node.style.transform = transform);
 }
 var LINEBREAK_SCRIPT = `(() => {
 const breakLines = ${breakLines.toString()};
@@ -24989,7 +25014,7 @@ function section(document2, index, look, options, warnings) {
   const env = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: look.scheme };
   const root = child(rootContext(env), dumpDocument(document2));
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document2)[index] }, dumpPanel(panel));
-  const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `f${index + 1}-` };
+  const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `f${index + 1}-`, mirror: [1, 1] };
   const macroWarning = (path, message) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
   const body = renderBlocks2(expandBlocks(panel.blocks, macroWarning), ctx, web);
   if (truthy(panel.page_number))
@@ -25292,6 +25317,7 @@ function measure(lang, scale) {
   const HANG = /[\s\uFF0C\u3002\u3001\uFF1B\uFF1A\uFF01\uFF1F\uFF09\u300D\u300F\u201D\u2019,.]/;
   const stage = document.getElementById("stage");
   stage.style.transform = "none";
+  stage.querySelectorAll(".b, .tb").forEach((node) => node.style.transform = "none");
   const slides = Array.from(stage.querySelectorAll(`.slide[lang="${lang}"]`));
   slides.forEach((s) => s.classList.remove("on"));
   const out = [];

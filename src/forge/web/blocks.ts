@@ -13,7 +13,7 @@ import { renderChart } from "./chart.ts";
 import { renderTable } from "./table.ts";
 import { type Look, rectCss, textBoxHtml } from "./text.ts";
 
-export type Web = Readonly<{ look: Look; assetUrl: (path: string) => string; ids: { next: number }; prefix: string }>;
+export type Web = Readonly<{ look: Look; assetUrl: (path: string) => string; ids: { next: number }; prefix: string; mirror: readonly [x: number, y: number] }>;
 export type Part = Readonly<{ rect: BBox | null; inner: string; transform?: string }>;
 
 const MIME: Readonly<Record<string, string>> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml", tif: "image/tiff", tiff: "image/tiff" };
@@ -105,6 +105,12 @@ function flipCss(block: Block): string {
   return block.flip === "h" ? "transform:scaleX(-1);" : block.flip === "v" ? "transform:scaleY(-1);" : "";
 }
 
+function textTurn(block: Block, web: Web): string {
+  const upright = web.mirror[1] * (block.flip === "v" ? -1 : 1);
+  const [x, y] = [web.mirror[0] * upright, web.mirror[1] * upright];
+  return x === 1 && y === 1 ? "" : `scale(${x},${y})`;
+}
+
 function shadowCss(block: Block): string {
   const shadow = block.shadow;
   if (!isObject(shadow)) return "";
@@ -179,9 +185,15 @@ function shape(kind: string, block: Block, ctx: Context, web: Web): Part | null 
   else if (drawn) body = `<path d="${outline.fill}" fill="${escapeHtml(fill)}" stroke="none"/><path d="${outline.stroke}" fill="none"${stroke}/>`;
   const geometry = body ? svg(width, height, defs, body, flipCss(block) + shadowCss(block)) : "";
   const content = kind === "preset" ? (block.text ?? null) : block[kind]!;
-  const [l, t, r, b] = outline.insets;
-  const text = textBoxHtml([l, t, width - l - r, height - t - b], content, block, ctx, web.look);
+  const [l, t, r, b] = flipped(outline.insets, block);
+  const text = textBoxHtml([l, t, width - l - r, height - t - b], content, block, ctx, web.look, textTurn(block, web));
   return { rect: bbox, inner: geometry + text };
+}
+
+function flipped([l, t, r, b]: readonly [number, number, number, number], block: Block): readonly [number, number, number, number] {
+  if (block.flip === "h") return [r, t, l, b];
+  if (block.flip === "v") return [l, b, r, t];
+  return [l, t, r, b];
 }
 
 function image(block: Block, ctx: Context, web: Web): Part | null {
@@ -312,7 +324,7 @@ function freeform(block: Block, kind: string, segments: readonly Segment[], ctx:
   const stroke = strokeAttributes(ctx, width, height, web, opacity, defs);
   const body = `<path d="${segmentsPath(segments)}" fill="${escapeHtml(fill)}"${stroke}/>`;
   const content: Json = Object.hasOwn(block, "text") ? block.text! : "";
-  const text = textBoxHtml(local(bbox), content, block, ctx, web.look);
+  const text = textBoxHtml(local(bbox), content, block, ctx, web.look, textTurn(block, web));
   return { rect: bbox, inner: svg(width, height, defs, body, flipCss(block) + shadowCss(block)) + text };
 }
 
@@ -322,5 +334,8 @@ function group(block: Block, ctx: Context, web: Web): Part {
   const childCtx = { ...ctx, path: `${ctx.path}/group` };
   const bbox = truthy(block.local_coord ?? null) ? resolveBbox(block) : null;
   if (truthy(block.local_coord ?? null) && bbox === null) warn(ctx, "a local_coord group needs a bbox; its children were placed as if it had none");
-  return { rect: bbox, inner: renderBlocks(members as readonly Block[], childCtx, web) };
+  const [h, v] = bbox === null ? [false, false] : [block.flip === "h", block.flip === "v"];
+  const mirror = [web.mirror[0] * (h ? -1 : 1), web.mirror[1] * (v ? -1 : 1)] as const;
+  const inner = renderBlocks(members as readonly Block[], childCtx, { ...web, mirror });
+  return { rect: bbox, inner, ...(h ? { transform: "scaleX(-1)" } : v ? { transform: "scaleY(-1)" } : {}) };
 }
