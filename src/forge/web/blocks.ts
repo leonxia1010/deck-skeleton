@@ -20,7 +20,9 @@ const MIME: Readonly<Record<string, string>> = { png: "image/png", jpg: "image/j
 const DASHES: Readonly<Record<string, readonly number[]>> = { dashed: [4, 3], dotted: [1, 1] };
 const ENDS = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
 const DEFAULT_LINE_WIDTH = 0.75;
-const MARKER = 4.2;
+const MARKER = 3;
+const MARKER_FLOOR = 2;
+const TUCK: Readonly<Record<string, number>> = { triangle: 0.3, stealth: 0.3, arrow: 0.3 };
 const SHAPES = new Set(["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
 
 export function nextId(web: Web, kind: string): string {
@@ -245,16 +247,25 @@ function scaledPath(segments: readonly Segment[]): string {
   return segmentsPath(scaled);
 }
 
-function marker(end: string, id: string, color: string, atStart: boolean): string {
+function markerSize(width: number): number {
+  return MARKER * Math.max(width, MARKER_FLOOR);
+}
+
+function marker(end: string, id: string, color: string, width: number, back: number): string {
+  const size = markerSize(width);
   const shapes: Readonly<Record<string, string>> = {
     triangle: `<path d="M0,0 L10,5 L0,10 z" fill="${color}"/>`,
     stealth: `<path d="M0,0 L10,5 L0,10 L3,5 z" fill="${color}"/>`,
-    arrow: `<path d="M1,1 L9,5 L1,9" fill="none" stroke="${color}" stroke-width="1.6"/>`,
+    arrow: `<path d="M-2.3,-0.6 L6.9,5 L-2.3,10.6" fill="none" stroke="${color}" stroke-width="${num((width * 10) / size)}" stroke-linecap="round" stroke-linejoin="miter"/>`,
     diamond: `<path d="M0,5 L5,0 L10,5 L5,10 z" fill="${color}"/>`,
     oval: `<circle cx="5" cy="5" r="5" fill="${color}"/>`,
   };
-  const reference = end === "diamond" || end === "oval" ? 5 : atStart ? 0 : 10;
-  return `<marker id="${id}" viewBox="0 0 10 10" refX="${reference}" refY="5" markerWidth="${MARKER}" markerHeight="${MARKER}" orient="auto-start-reverse" markerUnits="strokeWidth">${shapes[end]!}</marker>`;
+  const reference = end === "diamond" || end === "oval" ? 5 : 10 - (back * 10) / size;
+  return `<marker id="${id}" viewBox="0 0 10 10" refX="${num(reference)}" refY="5" markerWidth="${num(size)}" markerHeight="${num(size)}" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible">${shapes[end]!}</marker>`;
+}
+
+function tuck(end: string, width: number, length: number): number {
+  return Math.min((TUCK[end] ?? 0) * markerSize(width), length / 2);
 }
 
 function stroked(ctx: Context): Context {
@@ -269,27 +280,31 @@ function line(block: Block, ctx: Context, web: Web): Part {
   const bbox = resolveBbox(block);
   const [originX, originY] = bbox ? [bbox[0], bbox[1]] : [0, 0];
   const [x1, y1, x2, y2] = [originX + start![0], originY + start![1], originX + end![0], originY + end![1]];
+  const ends: readonly Json[] = Array.isArray(block.line_ends) ? block.line_ends : [];
   const rect: BBox = [Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
   const lineCtx = stroked(ctx);
   const given = get(lineCtx, "line_width");
   const width = given === null ? DEFAULT_LINE_WIDTH : toFloat(given);
-  const pad = 10 + width * MARKER;
+  const pad = 10 + markerSize(width);
   const defs: string[] = [];
   const opacity = opacityOf(block);
   const strokeText = strokeAttributes(lineCtx, rect[2], rect[3], web, opacity, defs);
   const strokePaint = paint(lineCtx, "stroke");
   const strokeColor = strokePaint === null ? "none" : colorCss(isGradient(strokePaint) ? strokePaint.stops.at(-1)! : strokePaint, opacity);
-  const ends: readonly Json[] = Array.isArray(block.line_ends) ? block.line_ends : [];
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  const backs = [0, 1].map(index => (ENDS.has(str(ends[index] ?? "none")) ? tuck(str(ends[index]!), width, length) : 0));
   const markers = ["start", "end"].flatMap((side, index) => {
     const kind = str(ends[index] ?? "none");
     if (!ENDS.has(kind)) return [];
     const id = nextId(web, "m");
-    defs.push(marker(kind, id, strokeColor, index === 0));
+    defs.push(marker(kind, id, strokeColor, width, backs[index]!));
     return [` marker-${side}="url(#${id})"`];
   });
   const cap = ends.includes("round") ? ` stroke-linecap="round"` : "";
   const [l, t] = [rect[0] - pad, rect[1] - pad];
-  const body = `<line x1="${num(x1 - l)}" y1="${num(y1 - t)}" x2="${num(x2 - l)}" y2="${num(y2 - t)}"${strokeText}${cap}${markers.join("")}/>`;
+  const [ux, uy] = length ? [(x2 - x1) / length, (y2 - y1) / length] : [0, 0];
+  const [a, b] = [[x1 + ux * backs[0]!, y1 + uy * backs[0]!], [x2 - ux * backs[1]!, y2 - uy * backs[1]!]] as const;
+  const body = `<line x1="${num(a[0] - l)}" y1="${num(a[1] - t)}" x2="${num(b[0] - l)}" y2="${num(b[1] - t)}"${strokeText}${cap}${markers.join("")}/>`;
   const box = `<svg class="g" style="left:${px(-pad)};top:${px(-pad)};width:${px(rect[2] + 2 * pad)};height:${px(rect[3] + 2 * pad)}" viewBox="0 0 ${num(rect[2] + 2 * pad)} ${num(rect[3] + 2 * pad)}">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${body}</svg>`;
   return { rect, inner: box };
 }

@@ -108,6 +108,30 @@ describe("forge 画成网页：形状、线、图片", () => {
     expect(select(html, "marker-start")).toEqual([]);
   });
 
+  test("线头大小照 PowerPoint：线宽的 3 倍，线细于 2pt 时按 2pt 算", () => {
+    const sizes = (width: number) => select(deck([{ line: "0,0->100,0", bbox: [10, 10, 100, 0], line_width: width, line_ends: ["oval", "diamond"] }]).sections[0]!, "marker").map(m => m.attrs.markerwidth);
+    expect(sizes(3)).toEqual(["9", "9"]);
+    expect(sizes(0.75)).toEqual(["6", "6"]);
+  });
+
+  test("起点的箭头和终点一样尖朝外、落在端点上，线缩进箭头里不露头", () => {
+    const html = deck([{ line: "0,0->100,0", bbox: [10, 10, 100, 0], line_width: 4, line_ends: ["triangle", "arrow"] }]).sections[0]!;
+    const [start, end] = select(html, "marker");
+    const svg = select(html, "svg.g")[0]!;
+    const pad = -parseFloat(style(svg).left!) / 2;
+    const line = select(html, "line")[0]!.attrs;
+    const tip = (x: number, marker: typeof start, sign: number) => x + sign * (10 - Number(marker!.attrs.refx)) * (Number(marker!.attrs.markerwidth) / 10);
+    expect([tip(Number(line.x1) - pad, start, -1), tip(Number(line.x2) - pad, end, 1)].map(Math.round)).toEqual([0, 100]);
+    expect(Number(line.x1) - pad).toBeGreaterThan(0);
+    expect(Number(line.x2) - pad).toBeLessThan(100);
+  });
+
+  test("箭头里的字按 PowerPoint 的范围排：杆子那段加上伸进箭头的一截", () => {
+    const [right, up] = only([{ arrow: "字", bbox: [0, 0, 200, 80] }, { arrow: "字", direction: "up", bbox: [0, 0, 80, 200] }], ".tb");
+    expect(style(right!)).toMatchObject({ left: "0px", top: "40px", width: "360px", height: "80px" });
+    expect(style(up!)).toMatchObject({ left: "40px", top: "40px", width: "80px", height: "360px" });
+  });
+
   test("图片嵌进页面，找不到的图画占位框并报出来", () => {
     const rendered = deck([{ image: "dot.png", bbox: [0, 0, 20, 20], clip: { circle: true } }, { image: "missing.png", bbox: [0, 0, 20, 20] }]);
     const [image] = select(rendered.sections[0]!, "img");
