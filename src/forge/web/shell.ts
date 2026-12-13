@@ -5,6 +5,7 @@ type Deck = {
   all: (lang: string) => HTMLElement[];
   inVersion?: (section: HTMLElement) => boolean;
   at?: (node: Element) => { e: string | null; tag: string; text: string };
+  renumber?: () => void;
 };
 type Host = typeof globalThis & { DECK: Deck; forgeBreakLines: (root?: ParentNode) => void };
 
@@ -31,6 +32,7 @@ function forgeShell(): void {
     stage.classList.remove("fz-lay");
     number();
   }
+  D.renumber = number;
   document.addEventListener("deck:version", number);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", lay);
   else lay();

@@ -5,13 +5,15 @@ import { reviewFile } from "../deck/edit.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { Conflict } from "../deck/pages.ts";
 import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
-import { build } from "./build.ts";
+import { build, pageHtml } from "./build.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
-import { edit, editState, redo, Shown, undo } from "./edit.ts";
+import { edit, editState, listing, pageState, redo, replaceAll, Shown, undo } from "./edit.ts";
 
 type Stamp = Map<string, string>;
 
 const quiet = () => {};
+const KEEP_BUILDS = 8;
+const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace"];
 
 function sources(root: string): Stamp {
   const inside = (dir: string, keep: (rel: string) => boolean, recursive: boolean) =>
@@ -51,6 +53,10 @@ export class ForgeService {
   private fonts = "";
   private line: Promise<unknown> = Promise.resolve();
   private readonly shown = new Shown();
+  private readonly builds = new Map<string, string[] | null>();
+  private pending: string[] = [];
+  private made = 0;
+  private readonly started = Date.now().toString(36);
   private readonly review: string;
   private readonly index: string;
 
@@ -65,13 +71,32 @@ export class ForgeService {
     return run;
   }
 
-  private async rebuildNow(): Promise<void> {
+  private indexMtime(): string {
+    return String(statSync(this.index, { bigint: true }).mtimeNs);
+  }
+
+  private wrote(files: readonly string[]): string {
+    for (const [p, v] of stamps(files.map(f => join(this.root, f)))) this.seen.set(p, v);
+    const token = `${this.started}-${++this.made}`;
+    this.pending.push(token);
+    void this.serial(async () => {
+      const tokens = this.pending;
+      this.pending = [];
+      if (tokens.length) await this.rebuildNow(tokens);
+    });
+    return token;
+  }
+
+  private async rebuildNow(tokens: string[] | null = null): Promise<void> {
     const before = sources(this.root);
+    const ours = tokens !== null && sameStamps(before, this.seen);
     try {
       const { info, written } = await build(this.root, null, quiet);
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
+      this.builds.set(this.indexMtime(), ours ? tokens : null);
+      [...this.builds.keys()].slice(0, -KEEP_BUILDS).forEach(old => this.builds.delete(old));
     } catch (e) {
       const said = plainMessage(e);
       if (said === null) console.error(e);
@@ -146,27 +171,46 @@ export class ForgeService {
       if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
       if (e instanceof BrokenFile) return json(409, { error: e.message });
       if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
+      if (e instanceof DeckError) return json(409, { error: e.message });
       throw e;
     });
   }
 
+  private tokened<T extends { file?: string; files?: string[] }>(done: T, changed: boolean): T & { token: string | null } {
+    return { ...done, token: changed ? this.wrote(done.files ?? [done.file!]) : null };
+  }
+
+  private page(file: string): object {
+    const { rev, raw } = pageState(this.root, file, this.shown);
+    return { ...pageHtml(loadDeck(this.root), file), file, rev, raw };
+  }
+
   async handle(req: Request, ip: string): Promise<Response> {
-    const path = new URL(req.url).pathname;
+    const url = new URL(req.url), path = url.pathname;
     const local = LOCAL.has(ip);
     if (req.method === "PUT" && path === "/api/review") return this.putReview(req);
-    if (req.method === "POST" && !local && ["/api/edit", "/api/undo", "/api/redo"].includes(path)) return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
-    if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => edit(this.root, body, this.shown));
-    if (req.method === "POST" && path === "/api/undo") return this.changeSource(req, () => undo(this.root, this.shown));
-    if (req.method === "POST" && path === "/api/redo") return this.changeSource(req, () => redo(this.root, this.shown));
+    if (req.method === "POST" && !local && WRITES.includes(path)) return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
+    if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => {
+      const done = edit(this.root, body, this.shown);
+      return this.tokened(done, done.change !== null);
+    });
+    if (req.method === "POST" && path === "/api/undo") return this.changeSource(req, body => this.tokened(undo(this.root, this.shown, body), true));
+    if (req.method === "POST" && path === "/api/redo") return this.changeSource(req, () => this.tokened(redo(this.root, this.shown), true));
+    if (req.method === "POST" && path === "/api/replace") return this.changeSource(req, body => {
+      const done = replaceAll(this.root, body, this.shown);
+      return this.tokened(done, done.files.length > 0);
+    });
     if (req.method !== "GET") return reply(404, "not found", "text/plain");
     if (path === "/" || path === "/index.html") return reply(200, readFileSync(this.index), "text/html; charset=utf-8");
     if (path === "/api/review") return this.reviewState();
     if (path === "/api/edit") return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local }));
+    if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));
+    if (path === "/api/page") return this.changeSource(req, () => this.page(url.searchParams.get("file") ?? ""));
     if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");
     if (path === "/api/mtime") {
       await this.fresh();
-      const mtime = String(statSync(this.index, { bigint: true }).mtimeNs);
-      return json(200, { mtime, tokens: null, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
+      const mtime = this.indexMtime();
+      return json(200, { mtime, tokens: this.builds.get(mtime) ?? null, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
     }
     return reply(404, "not found", "text/plain");
   }

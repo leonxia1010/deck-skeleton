@@ -2,7 +2,7 @@ import type { SchemeRgb } from "../../pptx/theme.ts";
 import { isGradient } from "../../pptx/color.ts";
 import { type Context, get, margin as marginOf, OOXML_DEFAULT_MARGIN, textDefaults } from "../../pptx/context.ts";
 import { lookup, strip, toFloat, truthy } from "../../python.ts";
-import type { Block, Json } from "../../pptx/schema.ts";
+import { type Block, isObject, type Json } from "../../pptx/schema.ts";
 import { mergeStyle, type Style } from "../../pptx/style.ts";
 import { CJK_LANG, type ListSpec, type ParagraphSpec, parseParagraphs, type TextDefaults } from "../../pptx/text.ts";
 import { colorCss, escapeHtml, gradientCss, px } from "./paint.ts";
@@ -12,6 +12,8 @@ export type Rect = readonly [left: number, top: number, width: number, height: n
 
 export const DEFAULT_SIZE = 18;
 export const LINE_FACTOR = 1.2;
+const SHIFTED = 2 / 3;
+const INVALID_XML = /[\x00-\x08\x0c\x0e-\x1f]/g;
 
 const AMBIGUOUS = /([§¨°±´¶·×÷‐-‧‰-″‵※℃№Ⅰ-Ⅻ←-↙∀-⋿①-⓿─-╿■-◿☀-⛿]+)/g;
 const ALWAYS_EA = /([×÷]+)/g;
@@ -91,23 +93,56 @@ function bulletHtml(bullet: ListSpec, counter: number, style: Style, look: Look)
   return `<span class="bu" style="display:inline-block;width:${px(bullet.indent)};text-indent:0;${fontCss(markerStyle, look)}">${escapeHtml(marker)}</span>`;
 }
 
-function paragraphHtml(spec: ParagraphSpec, defaults: TextDefaults, look: Look, edges: { first: boolean; last: boolean; keep: boolean }, counter: number, wrap: boolean): string {
+function sourceParagraphs(content: Json): Json[] {
+  if (content === null) return [null];
+  if (Array.isArray(content)) {
+    const found = content.flatMap(sourceParagraphs);
+    return found.length ? found : [null];
+  }
+  if (isObject(content) && Object.hasOwn(content, "runs")) return [content];
+  const text = isObject(content) ? (content.text ?? "") : content;
+  return String(text).split("\n").map(() => content);
+}
+
+function sourceRuns(paragraph: Json): Json[] {
+  return isObject(paragraph) && Array.isArray(paragraph.runs) ? paragraph.runs : [];
+}
+
+function runIndexes(paragraph: Json): number[] {
+  return sourceRuns(paragraph).flatMap((item, j) => {
+    const text = isObject(item) ? (item.text ?? "") : item;
+    const field = isObject(item) && truthy(item.field ?? null);
+    return String(text).split(/[\v\n]/).flatMap((piece, index) => [...(index ? [j] : []), ...(piece.replace(INVALID_XML, "") || field ? [j] : [])]);
+  });
+}
+
+function baseline(run: Json | undefined): number {
+  return isObject(run) && typeof run.baseline === "number" && Number.isFinite(run.baseline) ? run.baseline : 0;
+}
+
+function paragraphHtml(spec: ParagraphSpec, defaults: TextDefaults, look: Look, edges: { first: boolean; last: boolean; keep: boolean }, counter: number, wrap: boolean, k: number, source: Json): string {
   const style = mergeStyle(defaults.style, spec.style);
   const spacing = spec.charSpacing === null ? defaults.charSpacing : spec.charSpacing;
   const alignment = truthy(spec.alignment) ? spec.alignment : truthy(defaults.alignment) ? defaults.alignment : "left";
+  const from = runIndexes(source);
   let endStyle = style;
   const sizes: number[] = [];
-  const runs = spec.runs.map(run => {
+  const runs = spec.runs.map((run, index) => {
     const runStyle = mergeStyle(style, run.style);
     endStyle = runStyle;
-    sizes.push(runStyle.sizePt ?? DEFAULT_SIZE);
+    const size = runStyle.sizePt ?? DEFAULT_SIZE;
+    sizes.push(size);
     if (run.lineBreak) return "<br>";
     const text = run.fieldName === "page" ? String(defaults.pageNumber) : run.text;
     const runSpacing = run.charSpacing === null ? spacing : run.charSpacing;
     const letter = truthy(runSpacing) ? `;letter-spacing:${px(toFloat(runSpacing))}` : "";
     const body = eastAsian(text, run.lang === CJK_LANG, runStyle.eaFont ?? look.ea);
     const field = run.fieldName === "page" ? ` data-field="page"` : "";
-    const span = `<span${field} style="${escapeHtml(fontCss(runStyle, look, run.href !== null))}${letter}">${body}</span>`;
+    const j = from[index] ?? -1;
+    const shift = baseline(sourceRuns(source)[j]);
+    const shown = shift ? mergeStyle(runStyle, { sizePt: size * SHIFTED }) : runStyle;
+    let span = `<span data-r="${k}:${j}"${field}${shift ? ` data-fs="${px(size)}"` : ""} style="${escapeHtml(fontCss(shown, look, run.href !== null))}${letter}">${body}</span>`;
+    if (shift) span = `<sup data-b="${shift}" style="vertical-align:${px((size * shift) / 100)};font-size:inherit;line-height:0">${span}</sup>`;
     return run.href === null ? span : `<a href="${escapeHtml(run.href)}" style="color:inherit;text-decoration:inherit">${span}</a>`;
   });
   if (!sizes.length) sizes.push(endStyle.sizePt ?? DEFAULT_SIZE);
@@ -133,11 +168,11 @@ function paragraphHtml(spec: ParagraphSpec, defaults: TextDefaults, look: Look, 
     head = bulletHtml(bullet, counter, mergeStyle(style, spec.runs.find(run => !run.lineBreak)?.style ?? {}), look);
   }
   const body = runs.join("") || "&#8203;";
-  return `<div class="p" style="${escapeHtml(css.join(";"))}">${head}${body}</div>`;
+  return `<div class="p" data-k="${k}" style="${escapeHtml(css.join(";"))}">${head}${body}</div>`;
 }
 
 export function paragraphsHtml(content: Json, defaults: TextDefaults, look: Look, wrap = true): string {
-  const paragraphs = parseParagraphs(content);
+  const paragraphs = parseParagraphs(content), sources = sourceParagraphs(content);
   const keep = truthy(defaults.spaceBefore) || truthy(defaults.spaceAfter);
   const counters = new Map<number, number>();
   return paragraphs
@@ -150,7 +185,7 @@ export function paragraphsHtml(content: Json, defaults: TextDefaults, look: Look
         counters.set(level, counter);
         for (const deeper of counters.keys()) if (deeper > level) counters.delete(deeper);
       } else if (!bullet) counters.clear();
-      return paragraphHtml(spec, defaults, look, { first: index === 0, last: index === paragraphs.length - 1, keep }, counter, wrap);
+      return paragraphHtml(spec, defaults, look, { first: index === 0, last: index === paragraphs.length - 1, keep }, counter, wrap, index, sources[index] ?? null);
     })
     .join("");
 }

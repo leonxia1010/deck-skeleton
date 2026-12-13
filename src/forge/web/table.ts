@@ -75,7 +75,7 @@ export function renderTable(block: Block, ctx: Context, web: Web): Part | null {
         [rowSpan, columnSpan] = [1, 1];
       }
       for (let r = 0; r < rowSpan; r += 1) for (let c = 0; c < columnSpan; c += 1) if (r || c) covered.add(`${rowIndex + r},${column + c}`);
-      cells.push(cellHtml(cellCtx, value, { ...rowWidths, ...borderWidths(node) }, rowSpan, columnSpan, web));
+      cells.push(cellHtml(cellCtx, value, { ...rowWidths, ...borderWidths(node) }, rowSpan, columnSpan, web, `${rowIndex},${column}`));
     }
     return `<tr style="height:${px(heights[rowIndex]!)}">${cells.join("")}</tr>`;
   });
@@ -84,7 +84,7 @@ export function renderTable(block: Block, ctx: Context, web: Web): Part | null {
   return { rect: bbox, inner: `<table class="t" style="width:${px(total)}"><colgroup>${columns}</colgroup>${body.join("")}</table>` };
 }
 
-function cellHtml(ctx: Context, value: Json, widths: Partial<Record<Side, number>>, rowSpan: number, columnSpan: number, web: Web): string {
+function cellHtml(ctx: Context, value: Json, widths: Partial<Record<Side, number>>, rowSpan: number, columnSpan: number, web: Web, at: string): string {
   const stroke = paint(ctx, "stroke");
   const strokeCss = stroke === null ? "#000000" : isGradient(stroke) ? colorCss(stroke.stops[0]!) : colorCss(stroke);
   const [l, r, t, b] = marginOf(ctx) ?? OOXML_DEFAULT_MARGIN;
@@ -99,5 +99,5 @@ function cellHtml(ctx: Context, value: Json, widths: Partial<Record<Side, number
   if (fill !== null) css.push(`background:${paintCss(fill, ctx.env.scheme)}`);
   const spans = (rowSpan > 1 ? ` rowspan="${rowSpan}"` : "") + (columnSpan > 1 ? ` colspan="${columnSpan}"` : "");
   const text = paragraphsHtml(content(value), textDefaults(ctx), web.look);
-  return `<td${spans} style="${escapeHtml(css.join(";"))}"><div class="cell">${text}</div></td>`;
+  return `<td${spans} style="${escapeHtml(css.join(";"))}"><div class="cell" data-cell="${at}">${text}</div></td>`;
 }

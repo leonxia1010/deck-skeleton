@@ -305,3 +305,131 @@ test("别的电脑连进来：能看、能写批注，改稿、撤销、重做�
     expect((await deck.call("PUT", "/api/review", { state: {}, md: "# 批注\n", rev: body.rev })).status).toBe(200);
     expect(text(deck.dir, "review/review.md")).toBe("# 批注\n");
   }, "192.168.1.20"));
+
+const STORES = "pages/03-stores.forge";
+const cellOf = (dir: string, lang: string, r: number, c: number) => block(dir, STORES, lang, "stores").table[r].tr[c];
+
+describe("forge 版改表格里的一格", () => {
+  test("按 [行, 格] 改一格，只改这种语言；改动记录还是改 table 这一项", () =>
+    withDeck(async deck => {
+      const done = await change(deck, STORES, "zh", "stores", "text", { cell: [1, 2], value: { runs: [{ text: "2 月", st: "bold" }, { text: "起" }] } });
+      expect(done.status).toBe(200);
+      expect(cellOf(deck.dir, "zh", 1, 2)).toEqual({ runs: [{ text: "2 月", st: "bold" }, { text: "起" }] });
+      expect(cellOf(deck.dir, "en", 1, 2)).toBe("From March");
+      expect(done.body.change.steps.map((s: { key: string }) => s.key)).toEqual(["table"]);
+      expect((await change(deck, STORES, "zh", "stores", "text", { cell: [9, 0], value: "x" })).status).toBe(400);
+      expect((await change(deck, STORES, "zh", "stores", "text", { cell: [1], value: "x" })).status).toBe(400);
+      expect((await change(deck, STORES, "zh", "title", "text", { cell: [0, 0], value: "x" })).status).toBe(409);
+    }));
+
+  test("同一张表先后改两格，先改的那一格能单独撤，后改的留着", () =>
+    withDeck(async deck => {
+      const first = await change(deck, STORES, "zh", "stores", "text", { cell: [1, 2], value: "2 月起" });
+      await change(deck, STORES, "zh", "stores", "text", { cell: [2, 0], value: "深圳市" });
+      const undone = await deck.call("POST", "/api/undo", { id: first.body.change.id });
+      expect(undone.status).toBe(200);
+      expect(cellOf(deck.dir, "zh", 1, 2)).toBe("3 月起");
+      expect(cellOf(deck.dir, "zh", 2, 0)).toBe("深圳市");
+      expect((await deck.call("POST", "/api/undo", { id: first.body.change.id })).status).toBe(409);
+    }));
+});
+
+describe("forge 版的改动历史", () => {
+  test("历史清单：每条说改了什么、在哪页、待同步哪种语言；后来又改过的标出来", async () =>
+    withDeck(async deck => {
+      const first = await change(deck, SUMMARY, "zh", "c1-body", "text", { value: "第一次" });
+      await change(deck, SUMMARY, "zh", "c1-body", "text", { value: "第二次" });
+      await change(deck, SUMMARY, "zh", "c2", "fill", { value: "#accent2" });
+      await change(deck, STORES, "en", "stores", "text", { cell: [1, 2], value: "From Feb" });
+      const { status, body } = await deck.call("GET", "/api/changes");
+      expect(status).toBe(200);
+      expect(body.local).toBe(true);
+      expect(body.changes.map((c: Record<string, unknown>) => [c.what, c.page, c.lang, c.block, c.old, c.new, c.label, c.sync])).toEqual([
+        ["改字", "summary", "zh", "c1-body", "华东 8 家，华南 4 家。上半年先开上海和深圳。", "第一次", "", ["en"]],
+        ["改字", "summary", "zh", "c1-body", "第一次", "第二次", "", ["en"]],
+        ["改填充", "summary", "zh", "c2", "", "", "块 c2", []],
+        ["改字", "stores", "en", "stores 第 2 行第 3 格", "From March", "From Feb", "", ["zh"]],
+      ]);
+      expect(body.gone).toEqual([first.body.change.id]);
+    }));
+
+  test("review/changes.md 写给 AI：待同步按页列，写进 done.json 的不再列", () =>
+    withDeck(async deck => {
+      const one = await change(deck, SUMMARY, "zh", "c1-body", "text", { value: "页面上改的", by: "Leon" });
+      await change(deck, SUMMARY, "zh", "c2", "fill", { value: "#accent2" });
+      const md = text(deck.dir, "review/changes.md");
+      expect(md).toContain("# 页面上的改动：");
+      expect(md).toContain("## 待同步\n\n这些地方只改了一种语言。");
+      expect(md).toContain("### 第 2 页 summary（pages/02-summary.forge）");
+      expect(md).toContain(`- [改字] zh 块 c1-body「华东 8 家，华南 4 家。上半年先开上海和深圳。」→「页面上改的」（待同步：en，编号 ${one.body.change.id}，Leon 改，`);
+      expect(md).toContain("## 别的改动");
+      expect(md).toContain("- [改填充] zh 块 c2（编号 ");
+      writeFileSync(join(deck.dir, "review", "done.json"), JSON.stringify([one.body.change.id]));
+      const listed = await deck.call("GET", "/api/changes");
+      expect(listed.body.done).toEqual([one.body.change.id]);
+      expect(text(deck.dir, "review/changes.md")).not.toContain("## 待同步");
+    }));
+});
+
+describe("forge 版全部替换", () => {
+  test("先看命中不写文件；写的时候一块记一条、记成一批；跨 run 的字也能换", () =>
+    withDeck(async deck => {
+      const r = raw(deck.dir, SUMMARY);
+      r.zh.blocks.find((b: { id: string }) => b.id === "sub").tbox = { runs: [{ text: "今天要", st: "bold" }, { text: "定的三件事" }] };
+      writeFileSync(join(deck.dir, SUMMARY), JSON.stringify(r));
+      const before = text(deck.dir, SUMMARY);
+      const dry = await deck.call("POST", "/api/replace", { find: "要定", to: "得定", langs: ["zh"] });
+      expect(dry.status).toBe(200);
+      expect(dry.body.hits.map((h: Record<string, string>) => [h.page, h.lang, h.id, h.old, h.new])).toEqual([["summary", "zh", "sub", "今天要定的三件事", "今天得定的三件事"]]);
+      expect(text(deck.dir, SUMMARY)).toBe(before);
+      const done = await deck.call("POST", "/api/replace", { find: "上海", to: "沪", langs: null, write: true, by: "Leon" });
+      expect(done.status).toBe(200);
+      expect(done.body.token).toBeString();
+      expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toBe("华东 8 家，华南 4 家。上半年先开沪和深圳。");
+      expect(cellOf(deck.dir, "zh", 1, 0)).toBe("沪");
+      const { body } = await deck.call("GET", "/api/changes");
+      expect(new Set(body.changes.map((c: { batch: string }) => c.batch))).toEqual(new Set([done.body.batch]));
+      expect(body.changes.every((c: { what: string }) => c.what === "全部替换：上海 → 沪")).toBe(true);
+      expect((await deck.call("POST", "/api/replace", { find: "要定", to: "得定", langs: ["zh"], write: true })).status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "zh", "sub").tbox).toEqual({ runs: [{ text: "今天得定", st: "bold" }, { text: "的三件事" }] });
+      expect((await deck.call("POST", "/api/replace", { find: "", to: "x" })).status).toBe(409);
+    }));
+
+  test("整批撤掉：一起回去；后来又改过的那一处留着，说有几处没撤", () =>
+    withDeck(async deck => {
+      const done = await deck.call("POST", "/api/replace", { find: "上海", to: "沪", langs: ["zh"], write: true });
+      await change(deck, SUMMARY, "zh", "c1-body", "text", { value: "又改了" });
+      const undone = await deck.call("POST", "/api/undo", { batch: done.body.batch });
+      expect(undone.status).toBe(200);
+      expect(undone.body.left).toBe(1);
+      expect(cellOf(deck.dir, "zh", 1, 0)).toBe("上海");
+      expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toBe("又改了");
+    }));
+});
+
+test("改稿和全部替换回一个记号；那次重拼只有这些改动时，问 mtime 带回这个记号，页面就不整页刷新", () =>
+  withDeck(async deck => {
+    const done = await change(deck, SUMMARY, "zh", "title", "text", { value: "页面上改的标题" });
+    expect(done.body.token).toBeString();
+    const tokens = await until("重拼", () => deck.call("GET", "/api/mtime").then(r => r.body.tokens));
+    expect(tokens).toEqual([done.body.token]);
+  }));
+
+test("单页重画：给页面换掉这一页，带上文件版本和原文；块带段落和 run 的编号，母版块带标记", () =>
+  withDeck(async deck => {
+    const { status, body } = await deck.call("GET", `/api/page?file=${encodeURIComponent(SUMMARY)}`);
+    expect(status).toBe(200);
+    expect(body.name).toBe("summary");
+    expect(body.rev).toBe((await deck.call("GET", "/api/edit")).body.revs[SUMMARY]);
+    expect(body.raw.zh.blocks[0].id).toBe("title");
+    expect(Object.keys(body.secs)).toEqual(["zh", "en"]);
+    expect(body.secs.zh).toContain('data-id="foot" data-master');
+    expect(body.secs.zh).toMatch(/<div class="p" data-k="0"[^>]*><span data-r="0:-1"/);
+    expect((await deck.call("GET", "/api/page?file=pages/09-none.forge")).status).toBe(409);
+  }));
+
+test("别的电脑连进来：全部替换也回 403", () =>
+  withDeck(async deck => {
+    expect((await deck.call("POST", "/api/replace", { find: "上海", to: "沪", write: true })).status).toBe(403);
+    expect((await deck.call("GET", "/api/changes")).body.local).toBe(false);
+  }, "192.168.1.20"));

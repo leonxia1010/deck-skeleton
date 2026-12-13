@@ -114,3 +114,21 @@ test("稿子写错了，说清哪里错，不出文件", () => {
   expect(done.err).toContain("pages/02-more.forge 缺 en");
   expect(existsSync(join(dir, "out.pptx"))).toBe(false);
 });
+
+test("上标：run 写 baseline，PPTX 里那一段字带 baseline，网页上画成上标；表格格子里也一样", async () => {
+  const dir = deck();
+  const runs = { runs: [{ text: "mc" }, { text: "2", baseline: 30 }, { text: "H" }, { text: "2", baseline: -25 }, { text: "O" }] };
+  const blocks = [{ id: "eq", tbox: runs, bbox: [56, 52, 300, 40], st: "24pt" }, { id: "t", table: [{ tr: [runs] }], bbox: [56, 120, 300, 40] }];
+  writeFileSync(join(dir, "pages", "01-plan.forge"), JSON.stringify({ zh: { blocks }, en: { blocks } }));
+  expect(run(dir, "--lang", "zh", "-o", join(dir, "out.pptx")).code).toBe(0);
+  const xml = strFromU8(unzipSync(readFileSync(join(dir, "out.pptx")))["ppt/slides/slide1.xml"]!);
+  const shifted = [...xml.matchAll(/<a:rPr\b[^>]*\bbaseline="(-?\d+)"[^>]*>(?:(?!<a:t>)[\s\S])*<a:t>([^<]*)<\/a:t>/g)].map(m => [m[1], m[2]]);
+  expect(shifted).toEqual([["30000", "2"], ["-25000", "2"], ["30000", "2"], ["-25000", "2"]]);
+  expect(xml).not.toMatch(/[]/);
+  expect(xml.match(/<a:t>[^<]*<\/a:t>/g)!.filter(t => t.includes("mc") || t.includes(">O<"))).toHaveLength(4);
+
+  const [html] = await assemble(loadDeck(dir), "external");
+  const sups = [...html.matchAll(/<sup data-b="(-?\d+)" style="vertical-align:(-?[\d.]+)px[^"]*"><span[^>]*font-size:([\d.]+)px[^>]*>2<\/span><\/sup>/g)].map(m => [m[1], m[2], m[3]]);
+  expect(sups.slice(0, 2)).toEqual([["30", "14.4", "32"], ["-25", "-12", "32"]]);
+});
+

@@ -143,6 +143,7 @@ forge 版的块多三样：
 | `st` | 字的写法，能用 `@样式名` | 只管这一小段 |
 | `href` | 网址，如 `"https://example.com"`、`"mailto:a@example.com"` | 点了打开链接。字色照 `st` 来，要链接色就写 `#hlink` |
 | `field` | `"page"` | 页码，见下面「页码」 |
+| `baseline` | 数，字号的百分之几；上标写 `30`，下标写 `-25` | 字往上（负数往下）挪这么多，字缩到三分之二大。和 PowerPoint 的上标、下标一样，如 `{"text": "2", "baseline": 30}` |
 
 ### 段落
 
