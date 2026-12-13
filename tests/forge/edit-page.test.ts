@@ -49,9 +49,10 @@ const run = (js: string) => evaluate(chrome, session, js);
 
 type Deck = { dir: string; base: string; stop: () => void };
 
-async function open(ip = "127.0.0.1"): Promise<Deck> {
+async function open(ip = "127.0.0.1", prep: (dir: string) => void = () => {}): Promise<Deck> {
   const dir = tempDir("forge-page-");
   cpSync(TEMPLATE, dir, { recursive: true });
+  prep(dir);
   const service = new ForgeService(dir);
   await service.start();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip) });
@@ -63,8 +64,8 @@ async function open(ip = "127.0.0.1"): Promise<Deck> {
   return { dir, base, stop: () => server.stop(true) };
 }
 
-async function withPage(body: (deck: Deck) => Promise<void>, ip?: string): Promise<void> {
-  const deck = await open(ip);
+async function withPage(body: (deck: Deck) => Promise<void>, ip?: string, prep?: (dir: string) => void): Promise<void> {
+  const deck = await open(ip, prep);
   try {
     await body(deck);
   } finally {
@@ -119,6 +120,25 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(block(deck.dir, SUMMARY, "zh", "sub").tbox).toBe("外面改的副标题");
       expect(await run(`window.DECK.unsaved()`)).toBe(1);
     }));
+
+  test("两页同名、一页隐藏：在哪页上改就写进哪页的文件", () => {
+    const old = "pages/02-summary.forge", twin = "pages/06-summary.forge";
+    return withPage(async deck => {
+      await run(`(() => {
+        const D = window.DECK, list = D.list('zh');
+        D.show(list.findIndex(s => s.dataset.page === 'summary' && !s.hasAttribute('data-hidden')), 'zh');
+        const u = D.current().el.querySelector('.b[data-id="title"]:not([data-master]) > .tb');
+        D.ed.start(u); T.all(u); T.type('在新页上改的标题'); D.ed.commit(); D.ed.save();
+      })()`);
+      await saved(deck);
+      expect(block(deck.dir, twin, "zh", "title").tbox).toBe("在新页上改的标题");
+      expect(block(deck.dir, old, "zh", "title").tbox).toBe("2027 年开 12 家店，重心放在华东");
+    }, undefined, dir => {
+      const page = raw(dir, old);
+      writeFileSync(join(dir, twin), JSON.stringify(page));
+      writeFileSync(join(dir, old), JSON.stringify({ hidden: true, ...page }));
+    });
+  });
 
   test("加粗、上标、链接、换主题色写成 runs，网页重画出上标", () =>
     withPage(async deck => {

@@ -84,13 +84,17 @@ function markMaster(deck: Deck, flat: Flat, lang: string): Flat {
   return flat;
 }
 
+function withFile(html: string, page: Page): string {
+  return html.replace(/^<section /, `<section data-file="${escape(`pages/${page.file}`)}" `);
+}
+
 export function pageHtml(deck: Deck, file: string): { name: string; secs: Record<string, string> } {
   const k = deck.pages.findIndex(p => `pages/${p.file}` === file);
   if (k < 0) throw new DeckError(`${file} 不在稿子里了，刷新再看`);
   const secs = Object.fromEntries(deck.langs.map(lang => {
     const flat = markMaster(deck, flatten(deck, lang, null), lang);
     const { html } = renderPanelHtml(validateDocument(flat.doc as JsonObject), k, { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root) });
-    return [lang, inlineAssets(deck.root, html)];
+    return [lang, inlineAssets(deck.root, withFile(html, deck.pages[k]!))];
   }));
   return { name: deck.pages[k]!.name, secs };
 }
@@ -108,7 +112,7 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
     warnings.push(...flat.warnings);
     const web = renderDeckHtml(validateDocument(flat.doc as JsonObject), { baseDir: root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(root) });
     css = web.css;
-    byLang.set(lang, [...web.sections]);
+    byLang.set(lang, final ? [...web.sections] : web.sections.map((html, k) => withFile(html, pages[k]!)));
     warnings.push(...web.warnings.map(w => `画${deck.langs.length > 1 ? ` ${lang} ` : ""}网页时：${w}`));
   }
   const versions = final ? [] : listing(deck);

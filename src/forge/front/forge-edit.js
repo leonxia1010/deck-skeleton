@@ -32,12 +32,19 @@
   }
   function get(path) { return fetch(path).then(function (r) { return r.json().then(function (j) { return { code: r.status, body: j }; }); }); }
 
-  function pageOfFile(file) { return file.replace(/^pages\//, '').replace(/\.forge$/, '').replace(/^\p{Nd}+[-_]/u, ''); }
-  function fileOf(page) { return Object.keys(revs).filter(function (f) { return /^pages\//.test(f) && pageOfFile(f) === page; })[0] || null; }
-  function slide(name, lang) {
+  function slide(file, lang) {
     var list = stage.querySelectorAll('.slide[lang="' + lang + '"]');
-    for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-page') === name) return list[k];
+    for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-file') === file) return list[k];
     return null;
+  }
+  function numberOf(file) {
+    var list = D.list(D.current().lang);
+    for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-file') === file) return k + 1;
+    return 0;
+  }
+  function showFile(file, lang) {
+    var list = D.list(lang), c = D.current();
+    for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-file') === file && (k !== c.index || lang !== c.lang)) D.show(k, lang);
   }
   function findBlock(list, id) {
     for (var k = 0; list && k < list.length; k++) {
@@ -200,11 +207,11 @@
   }
   function metaOf(unit) {
     var b = unit.closest('.b[data-id]'), sec = unit.closest('.slide'), at = unit.getAttribute('data-cell');
-    var page = sec.getAttribute('data-page'), lang = sec.getAttribute('lang'), id = b.getAttribute('data-id');
-    return { key: page + '|' + lang + '|' + id + '|' + (at || ''), page: page, lang: lang, file: fileOf(page), id: id, cell: at ? at.split(',').map(Number) : null };
+    var file = sec.getAttribute('data-file'), lang = sec.getAttribute('lang'), id = b.getAttribute('data-id');
+    return { key: file + '|' + lang + '|' + id + '|' + (at || ''), lang: lang, file: file, id: id, cell: at ? at.split(',').map(Number) : null };
   }
   function nodeOf(r) {
-    var sec = slide(r.page, r.lang);
+    var sec = slide(r.file, r.lang);
     if (!sec) return null;
     var b = [].filter.call(sec.querySelectorAll('.b[data-id]'), function (n) { return n.getAttribute('data-id') === r.id && !n.closest(MASTER); })[0];
     if (!b) return null;
@@ -244,7 +251,7 @@
       var src = sourceOf(m);
       if (src === undefined) { D.toast(t('这一块在文件里找不到了，刷新再改', 'This block is no longer in the file. Reload and try again'), 4000); return; }
       unbreak(unit);
-      r = pend[m.key] = { key: m.key, page: m.page, lang: m.lang, file: m.file, id: m.id, cell: m.cell, src: src, value: src, html: unit.innerHTML, weights: weights(unit) };
+      r = pend[m.key] = { key: m.key, lang: m.lang, file: m.file, id: m.id, cell: m.cell, src: src, value: src, html: unit.innerHTML, weights: weights(unit) };
     } else unbreak(unit);
     begin(unit, r);
     var range = x == null ? null : document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
@@ -300,7 +307,7 @@
   }
   function emit() {
     var d = dirty(), pages = {};
-    d.forEach(function (r) { pages[r.page] = 1; });
+    d.forEach(function (r) { pages[r.file] = 1; });
     document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length, failed: d.filter(function (r) { return r.clash; }).length, saving: sending, pages: pages } }));
   }
 
@@ -607,13 +614,9 @@
     while (x && !pend[x.key]) x = from.pop();
     if (!x) return false;
     to.push(x);
-    showPage(pend[x.key]);
+    showFile(pend[x.key].file, pend[x.key].lang);
     put(pend[x.key], x[which]);
     return true;
-  }
-  function showPage(r) {
-    var list = D.list(r.lang), c = D.current();
-    for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-page') === r.page && (k !== c.index || r.lang !== c.lang)) D.show(k, r.lang);
   }
   function undo() { if (!go(past, future, 'before')) say(Object.keys(pend).length || savedOnce || hadHistory ?t('再往前的改动已经保存了，到「改动历史」里撤（⌘F）', 'Earlier changes are saved. Undo them in History (⌘F)') : t('没有可以撤销的', 'Nothing to undo')); }
   function redo() { if (!go(future, past, 'after')) say(t('没有可以重做的', 'Nothing to redo')); }
@@ -682,7 +685,7 @@
     revs[page.file] = page.rev;
     raws[page.file] = page.raw;
     D.langs.forEach(function (l) {
-      var sec = slide(page.name, l), tpl = document.createElement('template');
+      var sec = slide(page.file, l), tpl = document.createElement('template');
       if (!sec || !page.secs[l]) return;
       tpl.innerHTML = page.secs[l];
       var fresh = tpl.content.firstElementChild, on = sec.classList.contains('on');
@@ -716,7 +719,7 @@
     return typeof v.text === 'string' ? v.text : '';
   }
   function showClash(r) {
-    showPage(r);
+    showFile(r.file, r.lang);
     var node = nodeOf(r), mine = r.value, now = norm(plainOf(r.src));
     showing = r;
     function end(then) { showing = null; closeBox(); if (then) then(); else if (clashes().length) showClash(clashes()[0]); }
@@ -724,7 +727,7 @@
       [t('用文件里的', 'Use the file’s'), function () { drop(r); end(); }]];
     if (D.addMark) buttons.push([t('写成一条意见给 AI', 'Turn it into a comment'), function () {
       var n = nodeOf(r);
-      D.addMark('element', 'fix', norm(n ? n.textContent : '').slice(0, 40), n ? n.closest('.b[data-id]') : slide(r.page, r.lang), t('我在页面上想改成：', 'I wanted this to read: ') + norm(plainOf(mine)));
+      D.addMark('element', 'fix', norm(n ? n.textContent : '').slice(0, 40), n ? n.closest('.b[data-id]') : slide(r.file, r.lang), t('我在页面上想改成：', 'I wanted this to read: ') + norm(plainOf(mine)));
       drop(r);
       end();
     }]);
@@ -755,8 +758,7 @@
       if (res.code !== 200) { D.toast(res.body.error || t('没撤掉', 'Not undone'), 5000); return; }
       if (res.body.token) D.applied[res.body.token] = 1;
       if (!/^pages\//.test(res.body.file)) { reloadOnHistory(); return; }
-      var list = D.list(c.lang);
-      for (var k = 0; k < list.length; k++) if (list[k].getAttribute('data-page') === c.page && k !== D.current().index) D.show(k, c.lang);
+      showFile(c.file, c.lang);
       reload(res.body.file).then(function () {
         D.toast(t('已撤掉', 'Undone'), 1200);
         if (D.right) D.right.redraw();
@@ -810,13 +812,10 @@
         back.onclick = function (e) { e.stopPropagation(); undoOne(c); };
         if (!lost) top.appendChild(back);
         row.appendChild(top);
-        row.appendChild(el('p', 'rv-hint', (D.pages.indexOf(c.page) + 1 || '?') + '  ' + c.page + (D.langs.length > 1 ? '　' + c.lang : '') + '　' + (c.batch || c.label ? '' : c.what + '　') +
+        row.appendChild(el('p', 'rv-hint', (numberOf(c.file) || '?') + '  ' + c.page + (D.langs.length > 1 ? '　' + c.lang : '') + '　' + (c.batch || c.label ? '' : c.what + '　') +
           (c.by ? c.by + '　' : '') + when(c.ts) + (lost ? t('　后来又改过', '　changed again since')
             : c.sync.length && j.done.indexOf(c.id) < 0 ? t('　待同步 ', '　to sync: ') + c.sync.join(t('、', ', ')) : '')));
-        row.onclick = function () {
-          var pages = D.list(c.lang);
-          for (var k = 0; k < pages.length; k++) if (pages[k].getAttribute('data-page') === c.page) D.show(k, c.lang);
-        };
+        row.onclick = function () { showFile(c.file, c.lang); };
         if (home) home.appendChild(row); else entries.push(row);
       });
       var older = el('button', 'rv-btn');
@@ -854,7 +853,7 @@
         if (r.code !== 200) { out.appendChild(el('p', 'rv-hint', r.body.error)); return; }
         r.body.hits.forEach(function (h) {
           var row = el('div', 'rv-mark');
-          row.appendChild(el('span', 'rv-quote', (h.file === 'deck.forge' ? t('母版', 'Master') : (D.pages.indexOf(h.page) + 1) + '  ' + h.page) + (D.langs.length > 1 ? '　' + h.lang : '') + (h.cell ? '　' + h.cell : '')));
+          row.appendChild(el('span', 'rv-quote', (h.file === 'deck.forge' ? t('母版', 'Master') : numberOf(h.file) + '  ' + h.page) + (D.langs.length > 1 ? '　' + h.lang : '') + (h.cell ? '　' + h.cell : '')));
           row.appendChild(el('p', 'rv-hint', '「' + clip(h.old, 60) + '」'));
           out.appendChild(row);
         });
@@ -1025,8 +1024,8 @@
     if (io) io.disconnect();
     left.innerHTML = '';
     list.forEach(function (s, k) {
-      var name = s.getAttribute('data-page'), f = s.getAttribute('data-page-for');
-      var row = el('div', 'sh-th' + (state.pages[name] ? ' dirty' : '') + (D.inVersion && !D.inVersion(s) ? ' off' : ''));
+      var f = s.getAttribute('data-page-for');
+      var row = el('div', 'sh-th' + (state.pages[s.getAttribute('data-file')] ? ' dirty' : '') + (D.inVersion && !D.inVersion(s) ? ' off' : ''));
       row.appendChild(el('i', '', k + 1));
       if (f) row.appendChild(el('b', 'sh-tag', whoName(f.split(' '))));
       row.appendChild(el('div'));
@@ -1086,7 +1085,7 @@
     saveEl.textContent = d.saving ? '正在保存…' : d.failed ? d.failed + ' 处没存上' + (rest ? '，' + rest + ' 处没保存' : '') : d.unsaved ? '有 ' + d.unsaved + ' 处没保存' : '已保存';
     saveEl.setAttribute('data-s', d.saving ? 'saving' : d.failed ? 'failed' : d.unsaved ? 'dirty' : 'ok');
     saveB.classList.toggle('sh-need', d.unsaved > 0);
-    rows().forEach(function (r) { r.classList.toggle('dirty', !!d.pages[r._s.getAttribute('data-page')]); });
+    rows().forEach(function (r) { r.classList.toggle('dirty', !!d.pages[r._s.getAttribute('data-file')]); });
   });
 
   var PASS = { v: '换给谁看', l: '换语言', c: '新建批注', n: '讲稿栏', g: '出血线', o: '总览' };
