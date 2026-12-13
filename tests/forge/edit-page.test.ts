@@ -57,11 +57,15 @@ async function open(ip = "127.0.0.1", prep: (dir: string) => void = () => {}): P
   await service.start();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip) });
   const base = `http://127.0.0.1:${server.port}/`;
-  await chrome.call("Page.navigate", { url: base }, session);
-  await chrome.wait("Page.loadEventFired", session);
-  await until("页面拿到改稿状态", () => run(`!!window.DECK.ed && document.readyState === 'complete' && (document.body.classList.contains('sh') || ${ip !== "127.0.0.1"})`));
-  await run(HELPERS);
+  await fresh(() => chrome.call("Page.navigate", { url: base }, session), `document.body.classList.contains('sh') || ${ip !== "127.0.0.1"}`);
   return { dir, base, stop: () => server.stop(true) };
+}
+
+async function fresh(load: () => Promise<unknown>, ready = "document.body.classList.contains('sh')"): Promise<void> {
+  await run(`window.oldPage = true`);
+  await load();
+  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && (${ready})`));
+  await run(HELPERS);
 }
 
 async function withPage(body: (deck: Deck) => Promise<void>, ip?: string, prep?: (dir: string) => void): Promise<void> {
@@ -101,10 +105,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       const after = readFileSync(join(deck.dir, SUMMARY), "utf8").split("\n");
       expect(after.filter((line, k) => line !== before.split("\n")[k])).toHaveLength(1);
       expect(await run(`T.unit('summary', 'c1-body').textContent`)).toBe("华东 9 家");
-      await chrome.call("Page.reload", {}, session);
-      await chrome.wait("Page.loadEventFired", session);
-      await until("重新载入", () => run(`!!window.DECK.ed && document.body.classList.contains('sh')`));
-      await run(HELPERS);
+      await fresh(() => chrome.call("Page.reload", {}, session));
       expect(await run(`(T.go('summary', 'zh'), T.unit('summary', 'c1-body').textContent)`)).toBe("华东 9 家");
     }));
 
@@ -208,11 +209,9 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       const hits = await until("命中", () => run(`(() => { const b = document.querySelector('#rv .ed-replace .rv-main'); return b && b.textContent; })()`));
       expect(hits).toBe("换掉这 5 处");
       expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("上海");
-      await run(`document.querySelector('#rv .ed-replace .rv-main').click()`);
-      await until("换掉了", () => Promise.resolve(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0] === "沪"));
+      await fresh(() => run(`document.querySelector('#rv .ed-replace .rv-main').click()`), "!!document.querySelector('#rv .ed-batch .rv-btn')");
+      expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("沪");
       expect(block(deck.dir, "pages/03-stores.forge", "en", "stores").table[1].tr[0]).toBe("Shanghai");
-      await chrome.wait("Page.loadEventFired", session);
-      await until("重新载入后开着历史", () => run(`!!document.querySelector('#rv .ed-batch .rv-btn')`));
       expect(await run(`document.querySelector('#rv .ed-batch span').textContent`)).toBe("全部替换：上海 → 沪，5 处");
       await run(`document.querySelector('#rv .ed-batch .rv-btn').click()`);
       await until("整批撤掉", () => Promise.resolve(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0] === "上海"));
