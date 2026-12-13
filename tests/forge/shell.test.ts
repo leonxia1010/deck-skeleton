@@ -160,6 +160,16 @@ describe.skipIf(!hasChrome())("forge 版查版面和转 PDF", () => {
     expect(done.out).not.toContain("（en）");
   }, 120_000);
 
+  test("预设形状里的字超出形状的文字区域也报出来", () => {
+    const dir = template();
+    const raw = page(dir, "03-stores.forge");
+    raw.zh.blocks.push({ id: "star", preset: "star5", text: "这一段故意写得太长。".repeat(6), bbox: [480, 400, 120, 60], st: "@small" });
+    writePage(dir, "03-stores.forge", raw);
+    const done = cli(dir, "check", dir, "--lang", "zh");
+    expect(done.code).toBe(0);
+    expect(done.out).toMatch(/块 star 的字超出自己的框：比框高 \d+(\.5)? pt/);
+  }, 120_000);
+
   test("PDF 一种语言一个文件，每页一张", () => {
     const dir = template();
     const done = cli(dir, "pdf", dir, "--lang", "zh");

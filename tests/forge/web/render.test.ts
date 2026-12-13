@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
+import { PRESETS } from "../../../src/pptx/blocks/presets.ts";
 import { validateDocument } from "../../../src/pptx/parser.ts";
 import type { JsonObject } from "../../../src/pptx/schema.ts";
 import { renderDeckHtml, renderPanelHtml } from "../../../src/forge/web/render.ts";
@@ -86,10 +87,33 @@ describe("forge 画成网页：形状、线、图片", () => {
     expect(path!.attrs).toMatchObject({ fill: "none", stroke: "#112233", "stroke-width": "2", "stroke-dasharray": "8 6" });
   });
 
-  test("网页还画不了的预设形状画成占位框，并报出来", () => {
-    const rendered = deck([{ preset: "cloud", bbox: [0, 0, 50, 50] }]);
-    expect(select(rendered.sections[0]!, ".ph")[0]!.text).toBe("cloud");
-    expect(rendered.warnings).toEqual(["[slide 1] blocks/0: preset shape 'cloud' is drawn as a placeholder on the web page"]);
+  test("PowerPoint 的预设形状都画出自己的样子，里面的字也画出来", () => {
+    const rendered = deck([...PRESETS].map(name => ({ preset: name, text: name, bbox: [0, 0, 110, 64], fill: "#000000" })));
+    const html = rendered.sections[0]!;
+    expect(select(html, ".ph")).toEqual([]);
+    expect(select(html, ".tb").map(found => found.text)).toEqual([...PRESETS]);
+    expect(select(html, "svg").length).toBe(PRESETS.size);
+    expect(rendered.warnings).toEqual([]);
+    const flat = deck([...PRESETS].map(name => ({ preset: name, text: "", bbox: [0, 0, 110, 0], stroke: "#000000" })));
+    expect(flat.warnings).toEqual([]);
+    expect(flat.sections[0]!).not.toMatch(/NaN|Infinity/);
+  });
+
+  test("预设形状照 PowerPoint 的公式画，字放在 PowerPoint 的文字区域里", () => {
+    const html = deck([{ preset: "pie", text: "字", bbox: [0, 0, 100, 100], fill: "#000000" }, { preset: "rightArrow", text: "字", bbox: [0, 0, 110, 64], fill: "#000000" }]).sections[0]!;
+    expect(select(html, "path")[0]!.attrs.d).toBe("M100,50 A50,50 0 0 1 50,100 A50,50 0 0 1 0,50 A50,50 0 0 1 50,0 L50,50 Z");
+    const [pie, arrow] = select(html, ".tb").map(style);
+    expect(pie).toMatchObject({ left: "29.289px", top: "29.289px", width: "141.421px", height: "141.421px" });
+    expect(arrow).toMatchObject({ left: "0px", top: "32px", width: "188px", height: "64px" });
+  });
+
+  test("预设形状的暗面和亮面按填色调暗调亮，先填完所有面再描边", () => {
+    const paths = only([{ preset: "cube", text: "", bbox: [0, 0, 100, 100], fill: "#336699", stroke: "#000000" }], "path").map(found => found.attrs);
+    expect(paths.map(attrs => [attrs.fill, attrs["fill-opacity"]])).toEqual([
+      ["#336699", undefined], ["#336699", undefined], ["#000000", "0.2"], ["#336699", undefined], ["#FFFFFF", "0.2"], ["none", undefined],
+    ]);
+    const cross = only([{ preset: "chartPlus", text: "", bbox: [0, 0, 100, 100], fill: "#336699", stroke: "#000000" }], "path").map(found => found.attrs);
+    expect(cross.map(attrs => [attrs.d, attrs.fill])).toEqual([["M0,0 L0,100 L100,100 L100,0 Z", "#336699"], ["M50,0 L50,100 M0,50 L100,50", "none"]]);
   });
 
   test("箭头线带箭头标记", () => {
