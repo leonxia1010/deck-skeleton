@@ -23063,6 +23063,109 @@ function formatForge(raw) {
   return node(raw, 0, "", "") + `
 `;
 }
+var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function scan(text) {
+  let i = 0;
+  const ws = () => {
+    while (i < text.length && ` 	
+\r`.includes(text[i]))
+      i++;
+  };
+  const string = () => {
+    for (i++;text[i] !== '"'; i += text[i] === "\\" ? 2 : 1)
+      ;
+    i++;
+  };
+  const value = () => {
+    ws();
+    const start = i, open = text[i];
+    if (open !== "{" && open !== "[") {
+      if (open === '"')
+        string();
+      else
+        while (i < text.length && /[-+.\w]/.test(text[i]))
+          i++;
+      return { start, end: i, items: [], heads: [], names: null };
+    }
+    const items = [], heads = [], names = [];
+    for (i++, ws();text[i] !== (open === "{" ? "}" : "]"); ws()) {
+      if (open === "{") {
+        heads.push(i);
+        string();
+        names.push(JSON.parse(text.slice(heads.at(-1), i)));
+        ws();
+        i++;
+      }
+      const item = value();
+      items.push(item);
+      if (open === "[")
+        heads.push(item.start);
+      ws();
+      if (text[i] === ",")
+        i++;
+    }
+    i++;
+    return { start, end: i, items, heads, names: open === "{" ? names : null };
+  };
+  return value();
+}
+function indentAt(text, at) {
+  return `
+` + text.slice(text.lastIndexOf(`
+`, at - 1) + 1, at).match(/^[ \t]*/)[0];
+}
+function fresh(v, sep) {
+  const nl = sep.lastIndexOf(`
+`);
+  return nl < 0 ? inline(v) : block(v, Math.floor((sep.length - nl - 1) / 2));
+}
+function joined(text, n, parts) {
+  const k = n.items.length, open = text[n.start], close = text[n.end - 1];
+  if (!parts.length)
+    return open + close;
+  const gap = (j) => text.slice(j === 0 ? n.start + 1 : n.items[j - 1].end, j === k ? n.end - 1 : n.heads[j]);
+  const tall = !k && open === "[" && parts.every((p) => p.from < 0);
+  const line = indentAt(text, n.start);
+  const lead = k ? gap(0) : tall ? line + "  " : "";
+  const trail = k ? gap(k) : tall ? line : "";
+  const sep = k > 1 ? gap(1) : lead.includes(`
+`) ? "," + lead : ", ";
+  return open + lead + parts.map((p, j) => {
+    const prev = parts[j - 1];
+    const before = !prev ? "" : prev.from >= 0 && p.from === prev.from + 1 ? gap(p.from) : sep;
+    return before + ("text" in p ? p.text : p.fresh(prev ? before : lead));
+  }).join("") + trail + close;
+}
+function pairs(old, next) {
+  if (old.length === next.length)
+    return next.map((_, j) => j);
+  const match = (a, b) => same(a, b) || isRaw2(a) && isRaw2(b) && typeof a.id === "string" && a.id === b.id;
+  let p = 0, s = 0;
+  while (p < old.length && p < next.length && match(old[p], next[p]))
+    p++;
+  while (s < old.length - p && s < next.length - p && match(old[old.length - 1 - s], next[next.length - 1 - s]))
+    s++;
+  return next.map((_, j) => j < p ? j : j >= next.length - s ? old.length - next.length + j : -1);
+}
+function emit(text, n, old, next) {
+  if (same(old, next))
+    return text.slice(n.start, n.end);
+  const names = n.names;
+  if (Array.isArray(old) && Array.isArray(next) && text[n.start] === "[") {
+    return joined(text, n, pairs(old, next).map((from, j) => from < 0 ? { from: -1, fresh: (sep) => fresh(next[j], sep) } : { from, text: emit(text, n.items[from], old[from], next[j]) }));
+  }
+  if (isRaw2(old) && isRaw2(next) && names && new Set(names).size === names.length) {
+    return joined(text, n, Object.keys(next).map((k) => {
+      const from = names.indexOf(k);
+      return from < 0 ? { from: -1, fresh: () => `${key(k)}: ${inline(next[k])}` } : { from, text: text.slice(n.heads[from], n.items[from].start) + emit(text, n.items[from], old[k], next[k]) };
+    }));
+  }
+  return fresh(next, indentAt(text, n.start));
+}
+function patchForge(text, raw) {
+  const root = scan(text);
+  return text.slice(0, root.start) + emit(text, root, JSON.parse(text), raw) + text.slice(root.end);
+}
 
 // src/forge/deck.ts
 var DECK_FILE = "deck.forge";
@@ -25206,6 +25309,9 @@ function markMaster(deck, flat, lang) {
   });
   return flat;
 }
+function withFile(html, page) {
+  return html.replace(/^<section /, `<section data-file="${escape3(`pages/${page.file}`)}" `);
+}
 function pageHtml(deck, file) {
   const k = deck.pages.findIndex((p) => `pages/${p.file}` === file);
   if (k < 0)
@@ -25213,7 +25319,7 @@ function pageHtml(deck, file) {
   const secs = Object.fromEntries(deck.langs.map((lang) => {
     const flat = markMaster(deck, flatten(deck, lang, null), lang);
     const { html } = renderPanelHtml(validateDocument(flat.doc), k, { baseDir: deck.root, pages: flat.pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root) });
-    return [lang, inlineAssets(deck.root, html)];
+    return [lang, inlineAssets(deck.root, withFile(html, deck.pages[k]))];
   }));
   return { name: deck.pages[k].name, secs };
 }
@@ -25231,7 +25337,7 @@ async function assemble2(deck, vid, notesUi = true) {
     warnings.push(...flat.warnings);
     const web = renderDeckHtml(validateDocument(flat.doc), { baseDir: root, pages: pages.map((p) => p.name), lang, assetUrl: assetUrl(root) });
     css = web.css;
-    byLang.set(lang, [...web.sections]);
+    byLang.set(lang, final ? [...web.sections] : web.sections.map((html, k) => withFile(html, pages[k])));
     warnings.push(...web.warnings.map((w) => `\u753B${deck.langs.length > 1 ? ` ${lang} ` : ""}\u7F51\u9875\u65F6\uFF1A${w}`));
   }
   const versions = final ? [] : listing(deck);
@@ -25855,7 +25961,7 @@ var CLASH = Symbol("clash");
 var SHAPES2 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 var KEPT = 16;
 var isRaw4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var label3 = (file, lang, id) => `${file} \u7684 ${lang} \u91CC\u7684\u5757 ${id}`;
 
 class Shown {
@@ -25905,10 +26011,10 @@ function checkFile(root, file) {
 function load3(root, file, shown) {
   checkFile(root, file);
   const text = readFileSync18(join15(root, file), "utf8");
-  return { file, rev: shown.keep(file, text), raw: parseRaw(text, file), langs: langsOf(root) };
+  return { file, rev: shown.keep(file, text), text, raw: parseRaw(text, file), langs: langsOf(root) };
 }
 function store(root, doc, shown) {
-  const text = formatForge(doc.raw);
+  const text = patchForge(doc.text, doc.raw);
   write2(join15(root, doc.file), text);
   return shown.keep(doc.file, text);
 }
@@ -25934,12 +26040,12 @@ function blockIn(doc, lang, id) {
   return spot?.list[spot.k];
 }
 function merge2(now, from, to) {
-  if (same(now, from))
+  if (same2(now, from))
     return to;
   if (Array.isArray(now) && Array.isArray(from) && Array.isArray(to) && now.length === from.length && from.length === to.length) {
     const out = [];
     for (const [k, x] of now.entries()) {
-      const got = same(from[k], to[k]) ? x : merge2(x, from[k], to[k]);
+      const got = same2(from[k], to[k]) ? x : merge2(x, from[k], to[k]);
       if (got === CLASH || got === undefined)
         return CLASH;
       out.push(got);
@@ -25949,7 +26055,7 @@ function merge2(now, from, to) {
   if (isRaw4(now) && isRaw4(from) && isRaw4(to)) {
     const out = { ...now };
     for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
-      if (same(from[k], to[k]))
+      if (same2(from[k], to[k]))
         continue;
       const got = merge2(now[k], from[k], to[k]);
       if (got === CLASH)
@@ -25962,6 +26068,18 @@ function merge2(now, from, to) {
     return out;
   }
   return CLASH;
+}
+function slotFor(list, step) {
+  const at = (id) => typeof id === "string" ? list.findIndex((b) => isRaw4(b) && b.id === id) : -1;
+  if (at(step.next) >= 0)
+    return at(step.next);
+  if (at(step.prev) >= 0)
+    return at(step.prev) + 1;
+  if (step.prev === null)
+    return 0;
+  if (step.next === null)
+    return list.length;
+  return Math.min(step.at ?? list.length, list.length);
 }
 function apply(doc, id, steps, forward, moved) {
   const [from, to] = forward ? ["old", "new"] : ["new", "old"];
@@ -25979,7 +26097,7 @@ function apply(doc, id, steps, forward, moved) {
         block[step.key] = got;
       continue;
     }
-    if (!same(block, step[from]))
+    if (!same2(block, step[from]))
       throw new Conflict(moved(step.lang));
     if (spot)
       spot.list.splice(spot.k, 1);
@@ -25988,7 +26106,7 @@ function apply(doc, id, steps, forward, moved) {
     const parent = step.in === undefined ? blocks : blockIn(doc, step.lang, step.in)?.group;
     if (!parent)
       throw new Conflict(moved(step.lang));
-    parent.splice(Math.min(step.at ?? parent.length, parent.length), 0, step[to]);
+    parent.splice(slotFor(parent, step), 0, step[to]);
   }
 }
 function keyStep(lang, block, key, value) {
@@ -25997,7 +26115,7 @@ function keyStep(lang, block, key, value) {
 function synced(doc, edit, block, key, value) {
   const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
     const twin = blockIn(doc, l, edit.id);
-    return twin && same(twin[key], block[key]) ? [keyStep(l, twin, key, value)] : [];
+    return twin && same2(twin[key], block[key]) ? [keyStep(l, twin, key, value)] : [];
   });
   return [keyStep(edit.lang, block, key, value), ...twins];
 }
@@ -26060,9 +26178,10 @@ function tableSteps(lang, block, at, adding, given) {
   const nextRows = [...rows], nextHeights = heights && [...heights];
   let grow = 0;
   if (adding) {
-    const value = given ?? blankLike(rows[like], (r) => ({ ...r, tr: Array.isArray(r.tr) ? r.tr.map(() => "") : [] }));
-    if (!isRaw4(value) || !Array.isArray(value.tr))
-      throw new BadRequest('value \u8981\u5199\u4E00\u884C\uFF1A{"tr": ["\u2026", "\u2026"]}');
+    const was = rows[like];
+    const value = given ?? (Array.isArray(was) ? was.map(() => "") : isRaw4(was) ? { ...was, tr: Array.isArray(was.tr) ? was.tr.map(() => "") : [] } : { tr: [] });
+    if (!Array.isArray(value) && !(isRaw4(value) && Array.isArray(value.tr)))
+      throw new BadRequest('value \u8981\u5199\u4E00\u884C\uFF1A["\u2026", "\u2026"] \u6216 {"tr": ["\u2026", "\u2026"]}');
     nextRows.splice(at, 0, value);
     if (nextHeights)
       nextHeights.splice(at, 0, grow = heights[like]);
@@ -26155,7 +26274,10 @@ function stepsOf(root, doc, edit, block) {
     case "delete":
       return [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
         const spot = find2(blocksOf(doc.raw, doc.file, lang), edit.id);
-        return spot ? [{ lang, at: spot.k, ...spot.in === undefined ? {} : { in: spot.in }, old: spot.list[spot.k] }] : [];
+        if (!spot)
+          return [];
+        const idAt = (k) => k < 0 || k >= spot.list.length ? null : typeof spot.list[k].id === "string" ? spot.list[k].id : undefined;
+        return [{ lang, at: spot.k, prev: idAt(spot.k - 1), next: idAt(spot.k + 1), ...spot.in === undefined ? {} : { in: spot.in }, old: spot.list[spot.k] }];
       });
     case "para-add":
     case "para-del":
@@ -26180,16 +26302,17 @@ function parseEdit(body) {
     throw new BadRequest("cell \u8981\u5199 [\u884C, \u683C]\uFF0C\u4ECE 0 \u6570\uFF0C\u53EA\u5728 op \u662F text \u65F6\u5199");
   return { ...body, by: body.by ?? "" };
 }
-function checkRev(doc, edit, shown) {
+function seenDoc(doc, edit, shown) {
   if (edit.rev === doc.rev)
-    return;
+    return doc;
   const then = shown.text(doc.file, edit.rev);
   if (then === undefined)
     throw new Conflict(`${doc.file} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u9875\u9762\u4E0A\u7684\u8FD8\u662F\u65E7\u7684\u3002\u5237\u65B0\u770B\u5230\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
-  const old = { ...doc, raw: parseRaw(then, doc.file) };
-  const moved = doc.langs.filter((l) => !same(blockIn(old, l, edit.id), blockIn(doc, l, edit.id)));
+  const seen = { ...doc, rev: edit.rev, text: then, raw: parseRaw(then, doc.file) };
+  const moved = doc.langs.filter((l) => !same2(blockIn(seen, l, edit.id), blockIn(doc, l, edit.id)));
   if (moved.length)
     throw new Conflict(`${label3(doc.file, moved.join("\u3001"), edit.id)} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5199\u3002\u5237\u65B0\u770B\u5230\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
+  return seen;
 }
 function readHistory(root) {
   const path = join15(root, HISTORY);
@@ -26232,20 +26355,23 @@ function edit(root, body, shown) {
   const doc = load3(root, e.file, shown);
   if (!doc.langs.includes(e.lang))
     throw new BadRequest(`lang \u53EA\u80FD\u662F ${doc.langs.join("\u3001")}`);
-  checkRev(doc, e, shown);
+  const seen = seenDoc(doc, e, shown);
   const block = blockIn(doc, e.lang, e.id);
   if (!block)
     throw new Conflict(`${label3(e.file, e.lang, e.id)} \u4E0D\u5728\u4E86\uFF0C\u5237\u65B0\u518D\u6539`, doc.rev);
-  const steps = stepsOf(root, doc, e, block).filter((s) => s.key === undefined || !same(s.old, s.new));
+  const steps = stepsOf(root, doc, e, block).filter((s) => s.key === undefined || !same2(s.old, s.new));
   if (!steps.length)
-    return done(e.file, doc.rev, null, history);
-  apply(doc, e.id, steps, true, (lang) => label3(e.file, lang, e.id));
+    return done(e.file, seen.rev, null, history);
+  const moved = (lang) => label3(e.file, lang, e.id);
+  apply(doc, e.id, steps, true, moved);
   const rev = store(root, doc, shown);
+  if (seen !== doc)
+    apply(seen, e.id, steps, true, moved);
   const change = { id: changeId(), ts: stamp3(), by: e.by, op: e.op, file: e.file, lang: e.lang, block: e.id, steps };
   history.applied.push(change);
   history.undone = [];
   writeHistory(root, history);
-  return done(e.file, rev, change, history);
+  return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
 }
 function blocked(c, verb) {
   return (lang) => `${label3(c.file, lang, c.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
@@ -26333,7 +26459,7 @@ function cellChange(old, now) {
   const [a, b] = [cellsOf(old), cellsOf(now)];
   for (const [r, row] of b.entries()) {
     for (const [c, cell] of row.entries()) {
-      if (!same(a[r]?.[c], cell))
+      if (!same2(a[r]?.[c], cell))
         return { at: `\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`, old: plain(a[r]?.[c]), new: plain(cell) };
     }
   }
@@ -26373,7 +26499,8 @@ function lostIds(root, history, langs) {
     if (!docs.has(c.file)) {
       const path = join15(root, c.file);
       try {
-        docs.set(c.file, existsSync13(path) ? { file: c.file, rev: "", raw: parseRaw(readFileSync18(path, "utf8"), c.file), langs } : null);
+        const text = existsSync13(path) ? readFileSync18(path, "utf8") : null;
+        docs.set(c.file, text === null ? null : { file: c.file, rev: "", text, raw: parseRaw(text, c.file), langs });
       } catch (e) {
         if (!(e instanceof BrokenFile))
           throw e;
@@ -26525,17 +26652,17 @@ function replaceAll2(root, body, shown) {
   const wanted = Array.isArray(body.langs) && body.langs.length ? all.filter((l) => body.langs.includes(l)) : all;
   const batch = "b" + Date.now().toString(36), what = `\u5168\u90E8\u66FF\u6362\uFF1A${find} \u2192 ${to}`;
   const hits = [], made = [], files = [];
-  for (const file of forgeFiles(root).filter((f) => f !== DECK_FILE)) {
+  for (const file of forgeFiles(root)) {
     const doc = load3(root, file, shown);
     const changes = [];
     for (const lang of wanted) {
       for (const block of walk3(blocksOf(doc.raw, file, lang))) {
         const id = block.id, key = textKeyOf(block);
-        const hit = (cell, old, now) => hits.push({ file, page: pageName(file), lang, id, cell, old: plain(old), new: plain(now) });
+        const hit = (cell, old, now) => hits.push({ file, page: file === DECK_FILE ? "\u6BCD\u7248" : pageName(file), lang, id, cell, old: plain(old), new: plain(now) });
         const steps = [];
         if (key !== null) {
           const now = swapText(block[key], find, to);
-          if (!same(now, block[key])) {
+          if (!same2(now, block[key])) {
             hit("", block[key], now);
             steps.push(keyStep(lang, block, key, now));
           }
@@ -26544,13 +26671,13 @@ function replaceAll2(root, body, shown) {
           const table = block.table.map((row, r) => {
             const swap = (cell, c) => {
               const now = swapText(cell, find, to);
-              if (!same(now, cell))
+              if (!same2(now, cell))
                 hit(`\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`, cell, now);
               return now;
             };
             return Array.isArray(row) ? row.map(swap) : isRaw4(row) && Array.isArray(row.tr) ? { ...row, tr: row.tr.map(swap) } : row;
           });
-          if (!same(table, block.table))
+          if (!same2(table, block.table))
             steps.push(keyStep(lang, block, "table", table));
         }
         if (steps.length)
@@ -26608,6 +26735,13 @@ function where(deck, state) {
     }
   }
   return out;
+}
+function foreign(req) {
+  const site = req.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin" && site !== "none")
+    return true;
+  const origin = req.headers.get("origin");
+  return origin !== null && origin !== new URL(req.url).origin;
 }
 
 class ForgeService {
@@ -26758,6 +26892,8 @@ class ForgeService {
   async handle(req, ip) {
     const url = new URL(req.url), path = url.pathname;
     const local = LOCAL.has(ip);
+    if (req.method !== "GET" && foreign(req))
+      return json(403, { error: "\u522B\u7684\u7F51\u7AD9\u4E0D\u80FD\u6539\u8FD9\u4EFD\u7A3F\u5B50\uFF0C\u53EA\u6709\u8FD9\u4E2A\u5BA1\u7A3F\u9875\u80FD\u6539" });
     if (req.method === "PUT" && path === "/api/review")
       return this.putReview(req);
     if (req.method === "POST" && !local && WRITES.includes(path))
