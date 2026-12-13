@@ -336,13 +336,14 @@ function parseEdit(body: Json): Edit {
   return { ...(body as Omit<Edit, "by">), by: (body.by as string | undefined) ?? "" };
 }
 
-function checkRev(doc: Doc, edit: Edit, shown: Shown): void {
-  if (edit.rev === doc.rev) return;
+function seenDoc(doc: Doc, edit: Edit, shown: Shown): Doc {
+  if (edit.rev === doc.rev) return doc;
   const then = shown.text(doc.file, edit.rev);
   if (then === undefined) throw new Conflict(`${doc.file} 在外面改过了，页面上的还是旧的。刷新看到新内容再改`, doc.rev);
-  const old: Doc = { ...doc, raw: parseRaw(then, doc.file) };
-  const moved = doc.langs.filter(l => !same(blockIn(old, l, edit.id), blockIn(doc, l, edit.id)));
+  const seen: Doc = { ...doc, rev: edit.rev, text: then, raw: parseRaw(then, doc.file) };
+  const moved = doc.langs.filter(l => !same(blockIn(seen, l, edit.id), blockIn(doc, l, edit.id)));
   if (moved.length) throw new Conflict(`${label(doc.file, moved.join("、"), edit.id)} 在外面改过了，没写。刷新看到新内容再改`, doc.rev);
+  return seen;
 }
 
 function readHistory(root: string): History {
@@ -393,18 +394,20 @@ export function edit(root: string, body: Json, shown: Shown): Done {
   const history = readHistory(root);
   const doc = load(root, e.file, shown);
   if (!doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
-  checkRev(doc, e, shown);
+  const seen = seenDoc(doc, e, shown);
   const block = blockIn(doc, e.lang, e.id);
   if (!block) throw new Conflict(`${label(e.file, e.lang, e.id)} 不在了，刷新再改`, doc.rev);
   const steps = stepsOf(root, doc, e, block).filter(s => s.key === undefined || !same(s.old, s.new));
-  if (!steps.length) return done(e.file, doc.rev, null, history);
-  apply(doc, e.id, steps, true, lang => label(e.file, lang, e.id));
+  if (!steps.length) return done(e.file, seen.rev, null, history);
+  const moved = (lang: string) => label(e.file, lang, e.id);
+  apply(doc, e.id, steps, true, moved);
   const rev = store(root, doc, shown);
+  if (seen !== doc) apply(seen, e.id, steps, true, moved);
   const change: Change = { id: changeId(), ts: stamp(), by: e.by, op: e.op, file: e.file, lang: e.lang, block: e.id, steps };
   history.applied.push(change);
   history.undone = [];
   writeHistory(root, history);
-  return done(e.file, rev, change, history);
+  return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
 }
 
 function blocked(c: Change, verb: string): (lang: string) => string {

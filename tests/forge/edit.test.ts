@@ -336,6 +336,22 @@ describe("外面同时改了同一个文件", () => {
       expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toBe("页面上改的");
     }));
 
+  test("拿改完回的版本号接着改：外面改过的那块照样拒绝，外面的改动留着；自己刚改的那块接着改照写", () =>
+    withDeck(async deck => {
+      const seen = await external(deck, "c2-body", "AI 改的");
+      const first = await deck.call("POST", "/api/edit", { file: SUMMARY, rev: seen, lang: "zh", id: "c1-body", op: "text", value: "页面上改的" });
+      expect(first.status).toBe(200);
+      const second = await deck.call("POST", "/api/edit", { file: SUMMARY, rev: first.body.rev, lang: "zh", id: "c2-body", op: "text", value: "页面上也改了" });
+      expect(second.status).toBe(409);
+      expect(block(deck.dir, SUMMARY, "zh", "c2-body").tbox).toBe("AI 改的");
+      const third = await deck.call("POST", "/api/edit", { file: SUMMARY, rev: first.body.rev, lang: "zh", id: "c1-body", op: "text", value: "又改一次" });
+      expect(third.status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toBe("又改一次");
+      const fresh = (await deck.call("GET", "/api/edit")).body.revs[SUMMARY];
+      const fourth = await deck.call("POST", "/api/edit", { file: SUMMARY, rev: fresh, lang: "zh", id: "c2-body", op: "text", value: "看过以后再改" });
+      expect(fourth.body.rev).toBe((await deck.call("GET", "/api/edit")).body.revs[SUMMARY]);
+    }));
+
   test("页面拿的版本服务里没见过：拒绝", () =>
     withDeck(async deck => {
       const done = await deck.call("POST", "/api/edit", { file: SUMMARY, rev: "000000000000", lang: "zh", id: "c1-body", op: "text", value: "x" });

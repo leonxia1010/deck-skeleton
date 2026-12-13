@@ -107,6 +107,19 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(await run(`(T.go('summary', 'zh'), T.unit('summary', 'c1-body').textContent)`)).toBe("华东 9 家");
     }));
 
+  test("两处没保存时外面改了其中一块：保存只存另一处，外面那块弹冲突，外面的改动留着", () =>
+    withPage(async deck => {
+      await run(`(() => { const u = T.start('summary', 'title'); T.all(u); T.type('页面上改的标题'); window.DECK.ed.commit(); })()`);
+      await run(`(() => { const u = T.start('summary', 'sub'); T.all(u); T.type('页面上改的副标题'); window.DECK.ed.commit(); })()`);
+      const file = join(deck.dir, SUMMARY);
+      writeFileSync(file, readFileSync(file, "utf8").replace("今天要定的三件事", "外面改的副标题"));
+      await run(`window.DECK.ed.save()`);
+      await until("保存跑完", () => run(`!window.DECK.busy() && document.getElementById('ed-box').classList.contains('open')`));
+      expect(block(deck.dir, SUMMARY, "zh", "title").tbox).toBe("页面上改的标题");
+      expect(block(deck.dir, SUMMARY, "zh", "sub").tbox).toBe("外面改的副标题");
+      expect(await run(`window.DECK.unsaved()`)).toBe(1);
+    }));
+
   test("加粗、上标、链接、换主题色写成 runs，网页重画出上标", () =>
     withPage(async deck => {
       await run(`(() => {
