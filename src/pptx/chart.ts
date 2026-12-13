@@ -101,7 +101,7 @@ function valueAxis(id: string, cross: string, scaling: string, numberFormat: str
 }
 
 function columnXml(data: ChartData): string {
-  const series = allSeries(data);
+  const series = allSeries(data, '          <c:invertIfNegative val="0"/>\n');
   return (
     `${HEAD}  <c:date1904 val="0"/>\n  <c:chart>\n    <c:autoTitleDeleted val="0"/>\n    <c:plotArea>\n      <c:barChart>\n` +
     '        <c:barDir val="col"/>\n        <c:grouping val="clustered"/>\n        <c:varyColors val="0"/>\n' +

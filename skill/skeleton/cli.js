@@ -24684,7 +24684,8 @@ ${crossBetween}      </c:valAx>
 `;
 }
 function columnXml(data) {
-  const series = allSeries(data);
+  const series = allSeries(data, `          <c:invertIfNegative val="0"/>
+`);
   return `${HEAD}  <c:date1904 val="0"/>
   <c:chart>
     <c:autoTitleDeleted val="0"/>
