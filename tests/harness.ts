@@ -17,7 +17,7 @@ type Verb = Command | "serve" | "new" | "upgrade";
 export type Done = { code: number; out: string; err: string };
 export type Reply = { status: number; body: any };
 export type Find = { text?: string; tag?: string; nth?: number };
-export type How = { kind?: string; host?: string };
+export type How = { kind?: string; host?: string; headers?: Record<string, string> };
 export type DeckOptions = { title?: string; langs?: string; name?: string };
 
 export const CLI = join(REPO, "src", "cli.ts");
@@ -245,7 +245,7 @@ export class Server {
   async call(method: string, path: string, body?: unknown, how: How = {}): Promise<Reply> {
     const r = await fetch(`http://${how.host ?? "127.0.0.1"}:${this.port}${path}`, {
       method,
-      headers: body === undefined ? {} : { "Content-Type": how.kind ?? "application/json" },
+      headers: { ...(body === undefined ? {} : { "Content-Type": how.kind ?? "application/json" }), ...how.headers },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(60_000),
     });

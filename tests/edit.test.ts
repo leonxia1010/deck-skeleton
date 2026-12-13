@@ -902,6 +902,9 @@ describe("Served", () => {
     const tries: [string, unknown][] = [["/api/save", await payload(s, "别的设备改的")], ["/api/undo", { id: "e1" }], ["/api/replace", { find: "PPT", to: "x", write: true }]];
     for (const [path, body] of tries) expect([path, (await s.post(path, body, host)).status]).toEqual([path, 403]);
     expect(deck.page("text")).toBe(before);
+    const own = { ...host, headers: { Origin: `http://${lan}:${s.port}`, "Sec-Fetch-Site": "same-origin" } };
+    expect((await s.put("/api/review", { state: {}, md: "# 别的设备写的批注\n" }, own)).status).toBe(200);
+    expect(deck.read("review/review.md")).toBe("# 别的设备写的批注\n");
   });
 
   test("别的网页能发的请求不收", async () => {
@@ -910,6 +913,81 @@ describe("Served", () => {
     const before = deck.page("text");
     expect((await s.post("/api/save", await payload(s, "别的网页发来的"), { kind: "text/plain" })).status).toBe(415);
     expect(deck.page("text")).toBe(before);
+  });
+
+  const pagesNow = (deck: Deck) => readdirSync(deck.path("pages")).filter(f => f.endsWith(".html")).sort();
+  const addPage = (deck: Deck) => {
+    const base = pagesNow(deck);
+    const was = base.map(f => ({ name: f.replace(/^\d+[-_]/, "").slice(0, -".html".length), hidden: deck.read(`pages/${f}`).split("<section")[0]!.includes("<!-- hidden -->"), for: null, from: null }));
+    return { edits: [], pages: { base, was, want: [...was, { name: "外来", hidden: false, for: null, from: { blank: true } }] } };
+  };
+
+  test("别的网站在这台电脑的浏览器里发来的改稿、撤销、页面操作、出血线、母版、批注都回 403，文件不动；本页发的照常", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve();
+    const page = deck.page("text"), cfg = deck.read("deck.json"), pages = pagesNow(deck);
+    const body = await payload(s, "别的网站改的");
+    const sites: Record<string, string>[] = [{ Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" }, { Origin: "https://evil.example" }, { "Sec-Fetch-Site": "same-site" }];
+    for (const headers of sites) {
+      for (const kind of ["text/plain", "application/json"]) {
+        const how = { kind, headers };
+        const got = {
+          save: (await s.post("/api/save", body, how)).status,
+          undo: (await s.post("/api/undo", { id: "e1" }, how)).status,
+          pages: (await s.post("/api/save", addPage(deck), how)).status,
+          replace: (await s.post("/api/replace", { find: "PPT", to: "x", write: true }, how)).status,
+          grid: (await s.put("/api/grid", { name: "bleed-x", value: 77 }, how)).status,
+          master: (await s.put("/api/master", { name: "logo", box: { x: 1, y: 2, w: 3 } }, how)).status,
+          review: (await s.put("/api/review", { state: {}, md: "别的网站写的" }, how)).status,
+        };
+        expect([headers, kind, got]).toEqual([headers, kind, { save: 403, undo: 403, pages: 403, replace: 403, grid: 403, master: 403, review: 403 }]);
+      }
+    }
+    expect(deck.page("text")).toBe(page);
+    expect(deck.read("deck.json")).toBe(cfg);
+    expect(pagesNow(deck)).toEqual(pages);
+    expect(deck.has("review/review.md")).toBe(false);
+    const own = { headers: { Origin: s.url, "Sec-Fetch-Site": "same-origin" } };
+    expect((await s.post("/api/save", body, own)).status).toBe(200);
+    expect((await s.put("/api/review", { state: {}, md: "# 批注\n" }, own)).status).toBe(200);
+    expect((await s.put("/api/grid", { name: "bleed-x", value: 50 }, own)).status).toBe(200);
+    expect(deck.page("text")).toContain("别的网站改的");
+    expect(deck.read("review/review.md")).toBe("# 批注\n");
+  });
+
+  test("网址不是 127.0.0.1、localhost、[::1]（别的域名指到本机）：改稿、撤销、页面操作、出血线、导出回 403，文件不动；批注照写", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve();
+    const page = deck.page("text"), cfg = deck.read("deck.json"), pages = pagesNow(deck);
+    const body = await payload(s, "换了网址改的");
+    const via = (host: string) => ({ headers: { Host: host, Origin: `http://${host}`, "Sec-Fetch-Site": "same-origin" } });
+    for (const host of [`evil.example:${s.port}`, `notes.local:${s.port}`, "evil.example"]) {
+      const how = via(host);
+      const got = {
+        save: (await s.post("/api/save", body, how)).status,
+        undo: (await s.post("/api/undo", { id: "e1" }, how)).status,
+        pages: (await s.post("/api/save", addPage(deck), how)).status,
+        replace: (await s.post("/api/replace", { find: "PPT", to: "x", write: true }, how)).status,
+        export: (await s.post("/api/export", { version: "external", format: "html", lang: ZH }, how)).status,
+        grid: (await s.put("/api/grid", { name: "bleed-x", value: 77 }, how)).status,
+        master: (await s.put("/api/master", { name: "logo", box: { x: 1, y: 2, w: 3 } }, how)).status,
+      };
+      expect([host, got]).toEqual([host, { save: 403, undo: 403, pages: 403, replace: 403, export: 403, grid: 403, master: 403 }]);
+      expect((await s.get("/api/changes", how)).body.local).toBe(false);
+    }
+    expect(deck.page("text")).toBe(page);
+    expect(deck.read("deck.json")).toBe(cfg);
+    expect(pagesNow(deck)).toEqual(pages);
+    expect(deck.has("review/changes.json")).toBe(false);
+    expect((await s.put("/api/review", { state: {}, md: "# 批注\n" }, via(`notes.local:${s.port}`))).status).toBe(200);
+    expect(deck.read("review/review.md")).toBe("# 批注\n");
+    let text = LINE;
+    for (const host of [`127.0.0.1:${s.port}`, `localhost:${s.port}`, `[::1]:${s.port}`]) {
+      expect((await s.get("/api/changes", via(host))).body.local).toBe(true);
+      const edits = [{ page: "text", lang: ZH, at: await s.at("text", ZH, { text }), html: host }];
+      expect([host, (await s.post("/api/save", { by: "小王", edits }, via(host))).status]).toEqual([host, 200]);
+      text = host;
+    }
   });
 
   test("全部替换先列出来，再写", async () => {
