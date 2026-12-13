@@ -13,12 +13,13 @@ import { flatten, shown, versionOf } from "./flatten.ts";
 import { dataUri } from "./web/blocks.ts";
 import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
 import { renderDeckHtml } from "./web/render.ts";
-import { guidesHtml, SHELL_CSS, SHELL_SCRIPT } from "./web/shell.ts";
+import { SCALE } from "./web/paint.ts";
+import { guidesHtml, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
 
 export type Listing = { id: string; name: Version["name"]; audience: string; notes: string | false; count: number; body: string; same: string };
 export type Info = {
   vid: string | null; view: Version | null; pages: Page[]; notes: Map<string, Map<string, string>>; withNotes: boolean;
-  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[];
+  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number];
 };
 
 export const FRONT = basename(import.meta.dir) === "skeleton" ? import.meta.dir : join(import.meta.dir, "..", "..", "skill", "skeleton");
@@ -78,13 +79,15 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
   const view = vid === null ? null : versionOf(deck, vid);
   const final = view !== null;
   const byLang = new Map<string, string[]>(), warnings: string[] = [];
-  let css = "", pages: Page[] = [];
+  let css = "", pages: Page[] = [], size: [number, number] = [0, 0];
   for (const lang of deck.langs) {
     const flat = flatten(deck, lang, vid);
     pages = flat.pages;
     if (!pages.length) throw new DeckError("这一版里一页都没有：所有页面都隐藏了，或标成了只给别的版本看");
     warnings.push(...flat.warnings);
-    const web = renderDeckHtml(validateDocument(flat.doc as JsonObject), { baseDir: root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(root) });
+    const parsed = validateDocument(flat.doc as JsonObject);
+    size = [parsed.width * SCALE, parsed.height * SCALE];
+    const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(root) });
     css = web.css;
     byLang.set(lang, [...web.sections]);
     warnings.push(...web.warnings.map(w => `画${deck.langs.length > 1 ? ` ${lang} ` : ""}网页时：${w}`));
@@ -93,7 +96,7 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
   const withNotes = notesUi && (view === null || view.notes !== false);
   const notes = notesOf(deck, pages, view);
   const config: Record<string, unknown> = {
-    id: basename(root), langs: deck.langs, titles: Object.fromEntries(cfg.title), pages: pages.map(p => p.name), compare: null, old: [], anchor: "data-id",
+    id: basename(root), size, langs: deck.langs, titles: Object.fromEntries(cfg.title), pages: pages.map(p => p.name), compare: null, old: [], anchor: "data-id",
   };
   if (withNotes) config.notes = Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
   if (!final) config.versions = versions;
@@ -109,7 +112,7 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
     ["{{STYLE}}", file("deck.css")],
     ["{{REVIEW_STYLE}}", final ? "" : DEV_STYLE.map(file).join("\n") + audienceCss(cfg.versions)],
     ["{{NOTES_STYLE}}", withNotes ? file("notes.css") : ""],
-    ["{{THEME}}", `${css}\n${SHELL_CSS}`],
+    ["{{THEME}}", `${css}\n${shellCss(size)}`],
     ["{{CONFIG}}", configJson],
     ["{{SCRIPT}}", file("deck.js")],
     ["{{REVIEW_SCRIPT}}", final ? "" : DEV_SCRIPT.map(file).join("\n")],
@@ -122,7 +125,7 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
   out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts));
   const names = new Set(pages.map(p => p.name));
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
-  return [out, { vid, view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut }];
+  return [out, { vid, view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size }];
 }
 
 function audiencesIn(deck: Deck): Set<string> {

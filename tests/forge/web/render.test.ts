@@ -72,6 +72,15 @@ describe("forge 画成网页：文字", () => {
     const html = deck([{ tbox: [{ text: "one", list: "ol" }, { text: "two", list: "ol" }, { text: "dot", list: "ul" }], bbox: [0, 0, 200, 80] }]).sections[0]!;
     expect(select(html, ".bu").map(found => found.text)).toEqual(["1.", "2.", "•"]);
   });
+
+  test("编号照 PowerPoint 数：同一级中间隔了圆点、没编号的段或换了编号样子就从 1 重数，下一级不打断上一级", () => {
+    const marks = (items: JsonObject[]) => select(deck([{ tbox: items, bbox: [0, 0, 200, 200] }]).sections[0]!, ".bu").map(found => found.text);
+    expect(marks([{ text: "a", list: "ol" }, { text: "b", list: "ol" }, { text: "c", list: "ul" }, { text: "d", list: "ol" }, { text: "e", list: "ol" }])).toEqual(["1.", "2.", "•", "1.", "2."]);
+    expect(marks([{ text: "a", list: "ol" }, { text: "b", list: "ol" }, { text: "c", list: "ol, a" }, { text: "d", list: "ol, a" }])).toEqual(["1.", "2.", "a.", "b."]);
+    expect(marks([{ text: "a", list: "ol" }, { text: "b", list: "ol" }, { text: "c", list: "ol, 1@({})" }, { text: "d", list: "ol, 1@({})" }])).toEqual(["1.", "2.", "(1)", "(2)"]);
+    expect(marks([{ text: "a", list: "ol" }, { text: "b", list: "ol1" }, { text: "c", list: "ol1" }, { text: "d", list: "ol" }, { text: "e", list: "ol1" }])).toEqual(["1.", "1.", "2.", "2.", "1."]);
+    expect(marks([{ text: "a", list: "ol" }, { text: "b", list: "ol" }, { text: "plain" }, { text: "c", list: "ol" }])).toEqual(["1.", "2.", "1."]);
+  });
 });
 
 describe("forge 画成网页：形状、线、图片", () => {
@@ -99,12 +108,64 @@ describe("forge 画成网页：形状、线、图片", () => {
     expect(select(html, "marker-start")).toEqual([]);
   });
 
+  test("线头大小照 PowerPoint：线宽的 3 倍，线细于 2pt 时按 2pt 算", () => {
+    const sizes = (width: number) => select(deck([{ line: "0,0->100,0", bbox: [10, 10, 100, 0], line_width: width, line_ends: ["oval", "diamond"] }]).sections[0]!, "marker").map(m => m.attrs.markerwidth);
+    expect(sizes(3)).toEqual(["9", "9"]);
+    expect(sizes(0.75)).toEqual(["6", "6"]);
+  });
+
+  test("起点的箭头和终点一样尖朝外、落在端点上，线缩进箭头里不露头", () => {
+    const html = deck([{ line: "0,0->100,0", bbox: [10, 10, 100, 0], line_width: 4, line_ends: ["triangle", "arrow"] }]).sections[0]!;
+    const [start, end] = select(html, "marker");
+    const svg = select(html, "svg.g")[0]!;
+    const pad = -parseFloat(style(svg).left!) / 2;
+    const line = select(html, "line")[0]!.attrs;
+    const tip = (x: number, marker: typeof start, sign: number) => x + sign * (10 - Number(marker!.attrs.refx)) * (Number(marker!.attrs.markerwidth) / 10);
+    expect([tip(Number(line.x1) - pad, start, -1), tip(Number(line.x2) - pad, end, 1)].map(Math.round)).toEqual([0, 100]);
+    expect(Number(line.x1) - pad).toBeGreaterThan(0);
+    expect(Number(line.x2) - pad).toBeLessThan(100);
+  });
+
+  test("箭头里的字按 PowerPoint 的范围排：杆子那段加上伸进箭头的一截", () => {
+    const [right, up] = only([{ arrow: "字", bbox: [0, 0, 200, 80] }, { arrow: "字", direction: "up", bbox: [0, 0, 80, 200] }], ".tb");
+    expect(style(right!)).toMatchObject({ left: "0px", top: "40px", width: "360px", height: "80px" });
+    expect(style(up!)).toMatchObject({ left: "40px", top: "40px", width: "80px", height: "360px" });
+  });
+
   test("图片嵌进页面，找不到的图画占位框并报出来", () => {
     const rendered = deck([{ image: "dot.png", bbox: [0, 0, 20, 20], clip: { circle: true } }, { image: "missing.png", bbox: [0, 0, 20, 20] }]);
     const [image] = select(rendered.sections[0]!, "img");
     expect(image!.attrs.src).toStartWith("data:image/png;base64,");
     expect(select(rendered.sections[0]!, ".ph")[0]!.text).toBe("missing.png");
     expect(rendered.warnings).toEqual(["[slide 1] blocks/1: image not found: 'missing.png'; a placeholder was drawn instead"]);
+  });
+});
+
+describe("forge 画成网页：翻转和 PowerPoint 一样", () => {
+  const turn = (blocks: JsonObject[]) => select(deck(blocks).sections[0]!, ".tb").map(found => style(found).transform ?? "");
+
+  test("上下翻的形状和文本框，字转 180 度；左右翻的字不动", () => {
+    expect(turn([{ rect: "上下", flip: "v", bbox: [0, 0, 100, 40] }, { tbox: "上下", flip: "v", bbox: [0, 0, 100, 40] }, { rect: "左右", flip: "h", bbox: [0, 0, 100, 40] }])).toEqual(["scale(-1,-1)", "scale(-1,-1)", ""]);
+  });
+
+  test("翻转时字的范围跟着形状翻：五边形左右翻，尖在左边，字躲开左边", () => {
+    const [box] = only([{ home_plate: "字", flip: "h", tip_depth: 0.25, bbox: [0, 0, 200, 40] }], ".tb");
+    expect(style(box!)).toMatchObject({ left: "50px", width: "350px" });
+  });
+
+  test("带 flip 的组整组翻过去，组里的字照样能读：左右翻的组字不镜像，上下翻的组字转 180 度", () => {
+    const kids: JsonObject[] = [{ rect: "甲", bbox: [0, 0, 50, 20] }, { rect: "乙", flip: "v", bbox: [0, 30, 50, 20] }];
+    const group = (flip: string): JsonObject => ({ group: kids, local_coord: true, bbox: [10, 10, 100, 60], flip });
+    const [h] = only([group("h")], "div.b[data-kind=group]");
+    expect(style(h!).transform).toBe("scaleX(-1)");
+    expect(turn([group("h")])).toEqual(["scale(-1,1)", "scale(1,-1)"]);
+    expect(turn([group("v")])).toEqual(["scale(-1,1)", "scale(1,-1)"]);
+  });
+
+  test("不是 local_coord 的组在 PowerPoint 里不成组，flip 不管用，网页也不翻", () => {
+    const [plain] = only([{ group: [{ rect: "甲", bbox: [0, 0, 50, 20] }], flip: "h" }], "div.b[data-kind=group]");
+    expect(style(plain!).transform).toBeUndefined();
+    expect(turn([{ group: [{ rect: "甲", bbox: [0, 0, 50, 20] }], flip: "h" }])).toEqual([""]);
   });
 });
 

@@ -16760,7 +16760,8 @@ ${crossBetween}      </c:valAx>
 `;
 }
 function columnXml(data) {
-  const series = allSeries(data);
+  const series = allSeries(data, `          <c:invertIfNegative val="0"/>
+`);
   return `${HEAD}  <c:date1904 val="0"/>
   <c:chart>
     <c:autoTitleDeleted val="0"/>
@@ -16768,6 +16769,7 @@ function columnXml(data) {
       <c:barChart>
 ` + `        <c:barDir val="col"/>
         <c:grouping val="clustered"/>
+        <c:varyColors val="0"/>
 ` + `${series}        <c:axId val="-2068027336"/>
         <c:axId val="-2113994440"/>
       </c:barChart>
@@ -23737,7 +23739,9 @@ function arrow(block, w, h) {
   const neck = length - head;
   const local = [[0, top], [neck, top], [neck, 0], [length, across / 2], [neck, across], [neck, bottom], [0, bottom]];
   const place = ([a, b]) => direction === "right" ? [a, b] : direction === "left" ? [w - a, b] : direction === "down" ? [b, a] : [b, h - a];
-  const insets = horizontal ? [0, top, 0, h - bottom] : [top, 0, w - bottom, 0];
+  const into = head - top * head / (across / 2);
+  const sides = { right: [0, top, into, h - bottom], left: [into, top, 0, h - bottom], up: [top, into, w - bottom, 0], down: [top, 0, w - bottom, into] };
+  const insets = sides[direction];
   return closed(polygon(local.map(place)), insets);
 }
 function preset(name, w, h) {
@@ -23966,29 +23970,33 @@ function paragraphHtml(spec, defaults, look, edges, counter, wrap) {
   const body = runs.join("") || "&#8203;";
   return `<div class="p" style="${escapeHtml(css.join(";"))}">${head}${body}</div>`;
 }
+function listNumbers(paragraphs) {
+  return paragraphs.map((spec, index) => {
+    const bullet = spec.bullet;
+    if (!bullet?.ordered)
+      return 0;
+    let number = 1;
+    for (const before of paragraphs.slice(0, index).reverse()) {
+      const level = before.bullet?.level ?? 0n;
+      if (level > bullet.level)
+        continue;
+      if (level < bullet.level || !before.bullet?.ordered || before.bullet.numberType !== bullet.numberType)
+        break;
+      number += 1;
+    }
+    return number;
+  });
+}
 function paragraphsHtml(content, defaults, look, wrap = true) {
   const paragraphs = parseParagraphs(content);
   const keep = truthy(defaults.spaceBefore) || truthy(defaults.spaceAfter);
-  const counters = new Map;
-  return paragraphs.map((spec, index) => {
-    const bullet = spec.bullet;
-    let counter = 0;
-    if (bullet?.ordered) {
-      const level = Number(bullet.level);
-      counter = (counters.get(level) ?? 0) + 1;
-      counters.set(level, counter);
-      for (const deeper of counters.keys())
-        if (deeper > level)
-          counters.delete(deeper);
-    } else if (!bullet)
-      counters.clear();
-    return paragraphHtml(spec, defaults, look, { first: index === 0, last: index === paragraphs.length - 1, keep }, counter, wrap);
-  }).join("");
+  const numbers = listNumbers(paragraphs);
+  return paragraphs.map((spec, index) => paragraphHtml(spec, defaults, look, { first: index === 0, last: index === paragraphs.length - 1, keep }, numbers[index], wrap)).join("");
 }
 function hasText(content) {
   return parseParagraphs(content).some((spec) => spec.runs.some((run) => run.lineBreak || run.text !== "" || truthy(run.fieldName)));
 }
-function textBoxHtml(rect, content, block, ctx, look) {
+function textBoxHtml(rect, content, block, ctx, look, turn = "") {
   if (!hasText(content))
     return "";
   const [left, top, width, height] = rect;
@@ -24008,6 +24016,8 @@ function textBoxHtml(rect, content, block, ctx, look) {
     css.push(`writing-mode:${writing}`);
   if (block.text_dir === "stacked")
     css.push("text-orientation:upright");
+  if (turn)
+    css.push(`transform:${turn}`);
   let body = paragraphsHtml(content, textDefaults(ctx), look, wrap);
   const columns = block.columns;
   if ((typeof columns === "number" || typeof columns === "boolean") && Number(columns) >= 2) {
@@ -24026,17 +24036,30 @@ var PAD = 6.5;
 var INSET = 10.6;
 var TICK = 3.5;
 var VALUE_GAP = 8.7;
-var CATEGORY_GAP = 5.8;
-var LEGEND_GAP = 1.5;
-var LEGEND_GAP_BELOW = 0.8;
-var DOUGHNUT_SHARE = 0.84;
+var LEGEND_SIDE = 12;
+var LEGEND_SIDE_EM = 0.38;
+var LEGEND_SIDE_SHARE = 0.38;
+var LEGEND_ROW = 1.5;
+var LEGEND_BAND = 11.94;
+var LEGEND_BAND_EM = 1.108;
 var LINE_WIDTH2 = 2.25;
 var AXIS_WIDTH = 0.75;
 var LINE_HEIGHT = 1.2;
 var LEGEND_PITCH = 1.7;
 var DEFAULT_GAP2 = 150;
 var LABEL_OFFSET = 3;
+var LINE_LABEL_GAP = 8.5;
 var HOLE = 0.5;
+var LABELLED_SHARE = 0.859;
+var MAX_STEPS = 10;
+var TICK_PITCH = 1.14;
+var TICK_TRIM = 6.62;
+var TICK_TRIM_EM = 0.3;
+var LIFT_SHARE = 6;
+var HEADROOM = 0.05;
+var TOP_ROOM = 0.42;
+var CATEGORY_DROP = 0.56;
+var CATEGORY_ROOM = 1.76;
 var ACCENTS = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"];
 var WIDTHS = Object.fromEntries([..." !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"].map((char, index) => [
   char,
@@ -24067,20 +24090,29 @@ function formatNumber(value, code) {
   const body = (pattern.includes(",") ? group2(whole) : whole) + (fraction ? `.${fraction}` : "");
   return `${scaled < 0 && Number(fixed) !== 0 ? "-" : ""}${prefix}${body}${suffix}`;
 }
-function niceStep(range) {
-  const rough = range / 10;
+function niceStep(rough) {
   const power = 10 ** Math.floor(Math.log10(rough));
-  return [1, 2, 5, 10].map((step) => step * power).find((step) => step >= rough - 0.000000000001);
+  return [1, 2, 5, 10].map((step) => step * power).find((step) => step >= rough * (1 - 0.000000001));
 }
-function scale(values, given) {
-  const low = Math.min(0, ...values);
-  const high = Math.max(0, ...values);
+function maxSteps(height, size) {
+  return Math.min(MAX_STEPS, Math.max(1, Math.floor((height - TICK_TRIM - TICK_TRIM_EM * size) / (TICK_PITCH * size))));
+}
+function scale(values, given, steps) {
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const spread = high - low || Math.abs(high);
   const fixedMin = typeof given.min === "number" ? given.min : null;
   const fixedMax = typeof given.max === "number" ? given.max : null;
-  const spread = (fixedMax ?? high) - (fixedMin ?? low) || 1;
-  const step = niceStep(spread + spread * 0.05);
-  const min = fixedMin ?? (low < 0 ? Math.floor((low - spread * 0.05) / step) * step : 0);
-  const max = fixedMax ?? Math.ceil((high + spread * 0.05) / step - 0.000000001) * step;
+  const lifted = (edge) => spread < Math.abs(edge) / LIFT_SHARE;
+  const floor = fixedMin ?? (low >= 0 ? lifted(high) ? low - spread / 2 : 0 : null);
+  const ceiling = fixedMax ?? (high <= 0 ? lifted(low) ? high + spread / 2 : 0 : null);
+  const bottom = floor ?? low - HEADROOM * ((ceiling ?? high) - low);
+  let top = ceiling ?? high + HEADROOM * (high - (floor ?? low));
+  if (top <= bottom)
+    top = bottom + 1;
+  const step = niceStep((top - bottom) / steps);
+  const min = fixedMin ?? Math.floor(bottom / step + 0.000000001) * step;
+  const max = fixedMax ?? Math.ceil(top / step - 0.000000001) * step;
   return [min, max > min ? max : min + step, step];
 }
 function paintOf2(value) {
@@ -24149,31 +24181,41 @@ function drawLegend(entries, colorOf, position, style, area, draw, asLine) {
       draw.out.push(`<rect x="${num(x)}" y="${num(y - key / 2)}" width="${num(key)}" height="${num(key)}" fill="${escapeHtml(colorOf(index))}"/>`);
     textSvg({ x: x + key + gap, y, text: name, style, anchor: "start" }, draw);
   };
+  const width = Math.max(...widths);
   if (position === "bottom" || position === "top") {
     const spacing = size;
-    const total = widths.reduce((sum, width) => sum + width, 0) + spacing * (entries.length - 1);
-    let x = (area.left + area.right - total) / 2;
-    const y = position === "bottom" ? area.bottom - across / 2 : area.top + across / 2;
-    entries.forEach(([name, index], at) => {
-      drawEntry(x, y, name, index);
-      x += widths[at] + spacing;
-    });
+    const sum = (list) => list.reduce((total, item) => total + item, 0) + spacing * (list.length - 1);
+    const room = area.right - area.left;
+    const perRow = sum(widths) <= room ? entries.length : Math.max(1, Math.floor((room + spacing) / (width + spacing)));
+    const rows = Math.ceil(entries.length / perRow);
+    const pitch = LEGEND_ROW * size;
+    const first = position === "bottom" ? area.bottom - across / 2 - (rows - 1) * pitch : area.top + across / 2;
+    for (let row = 0;row < rows; row++) {
+      const slice = entries.slice(row * perRow, (row + 1) * perRow);
+      const sizes = perRow === entries.length ? widths : slice.map(() => width);
+      let x = (area.left + area.right - sum(sizes)) / 2;
+      slice.forEach(([name, index], at) => {
+        drawEntry(x, first + row * pitch, name, index);
+        x += sizes[at] + spacing;
+      });
+    }
+    const band = LEGEND_BAND + LEGEND_BAND_EM * size + (rows - 1) * pitch;
     if (position === "bottom")
-      plot.bottom = area.bottom - across - size * LEGEND_GAP_BELOW;
+      plot.bottom = area.bottom - band;
     else
-      plot.top = area.top + across + size * LEGEND_GAP_BELOW;
+      plot.top = area.top + band;
     return plot;
   }
-  const width = Math.max(...widths);
   const pitch = size * LEGEND_PITCH;
   const height = pitch * entries.length;
   const x = position === "left" ? area.left : area.right - width;
   const top = (area.top + area.bottom - height) / 2;
   entries.forEach(([name, index], at) => drawEntry(x, top + pitch * (at + 0.5), name, index));
+  const taken = Math.min(width + LEGEND_SIDE_EM * size + LEGEND_SIDE, LEGEND_SIDE_SHARE * (area.right - area.left + 2 * INSET));
   if (position === "left")
-    plot.left = area.left + width + size * LEGEND_GAP;
+    plot.left = area.left + taken;
   else
-    plot.right = x - size * LEGEND_GAP;
+    plot.right = area.right - taken;
   return plot;
 }
 function dataLabel(spec, base) {
@@ -24187,18 +24229,21 @@ function drawAxes(kind, series, categories, axes, style, area, outer, draw) {
   const ySpec = isObject(axes.y) ? axes.y : {};
   const xStyle = mergeStyle(style, parseSt(isObject(xSpec.labels) ? xSpec.labels.st : undefined));
   const yStyle = mergeStyle(style, parseSt(isObject(ySpec.labels) ? ySpec.labels.st : undefined));
-  const values = series.flatMap((item) => item.values.filter((value) => value !== null));
-  const [min, max, step] = scale(values.length ? values : [0], ySpec);
-  const format = series[0]?.format ?? "General";
-  const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
   const yShown = shown2(ySpec);
   const xShown = shown2(xSpec);
+  const [ySize, xSize] = [yStyle.sizePt ?? DEFAULT_SIZE, xStyle.sizePt ?? DEFAULT_SIZE];
+  const top = yShown ? Math.max(area.top, outer.top + TOP_ROOM * ySize) : area.top;
+  const bottom = xShown ? outer.bottom - CATEGORY_ROOM * xSize : area.bottom;
+  const values = series.flatMap((item) => item.values.filter((value) => value !== null));
+  const [min, max, step] = scale(values.length ? values : [0], ySpec, maxSteps(bottom - top, ySize));
+  const format = series[0]?.format ?? "General";
+  const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
   const labelWidth = yShown ? Math.max(...ticks.map((value) => textWidth(formatNumber(value, format), yStyle))) : 0;
   const plot = {
-    left: yShown ? Math.max(area.left, outer.left + labelWidth + VALUE_GAP) : area.left,
-    top: yShown ? Math.max(area.top, lineHeight2(yStyle) / 2) : area.top,
+    left: Math.max(yShown ? Math.max(area.left, outer.left + labelWidth + VALUE_GAP) : area.left, xShown && kind === "area" && categories.length ? area.left + textWidth(categories[0], xStyle) / 2 : 0),
+    top,
     right: xShown && kind === "area" && categories.length ? area.right - textWidth(categories.at(-1), xStyle) / 2 : area.right,
-    bottom: xShown ? outer.bottom - CATEGORY_GAP - lineHeight2(xStyle) : area.bottom
+    bottom
   };
   const y = (value) => plot.bottom - (value - min) / (max - min) * (plot.bottom - plot.top);
   const between = kind !== "area";
@@ -24226,7 +24271,7 @@ function drawAxes(kind, series, categories, axes, style, area, outer, draw) {
         lineSvg(at, baseline, at, baseline + TICK, xColor, draw);
       }
     }
-    categories.forEach((name, index) => textSvg({ x: x(index), y: plot.bottom + CATEGORY_GAP + lineHeight2(xStyle) / 2, text: name, style: xStyle, anchor: "middle" }, draw));
+    categories.forEach((name, index) => textSvg({ x: x(index), y: baseline + (CATEGORY_ROOM - CATEGORY_DROP) * xSize, text: name, style: xStyle, anchor: "middle" }, draw));
   }
   return [plot, y, x, slot];
 }
@@ -24239,9 +24284,15 @@ function pointColor(item, index, draw, box) {
   return fillOf(isObject(own) ? paintOf2(own.fill) : null, ACCENTS[index % ACCENTS.length], draw, box);
 }
 function drawCartesian(kind, series, categories, spec, style, area, outer, draw) {
-  const [plot, y, x, slot] = drawAxes(kind, series, categories, isObject(spec.axes) ? spec.axes : {}, style, area, outer, draw);
+  const axes = [];
+  const [plot, y, x, slot] = drawAxes(kind, series, categories, isObject(spec.axes) ? spec.axes : {}, style, area, outer, { ...draw, out: axes });
+  drawSeries(kind, series, spec, style, plot, y, x, slot, draw);
+  draw.out.push(...axes);
+}
+function drawSeries(kind, series, spec, style, plot, y, x, slot, draw) {
   const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top];
-  const zero = y(0);
+  const clamp = (at) => Math.max(plot.top, Math.min(plot.bottom, at));
+  const zero = clamp(y(0));
   if (kind === "column" || kind === "bar") {
     const gap = typeof spec.bar_gap === "number" ? spec.bar_gap : DEFAULT_GAP2;
     const width = slot / (series.length + gap / 100);
@@ -24252,17 +24303,19 @@ function drawCartesian(kind, series, categories, spec, style, area, outer, draw)
         if (value === null)
           return;
         const left = plot.left + slot * index + (slot - width * series.length) / 2 + width * seriesIndex;
-        const top = Math.min(y(value), zero);
+        const end = clamp(y(value));
+        const top = Math.min(end, zero);
         const own = Array.isArray(item.spec.points) && item.spec.points.some((point) => isObject(point) && point.index === index);
         const color = own ? pointColor(item, index, draw, box) : seriesColor(item, seriesIndex, draw, box);
-        draw.out.push(`<rect x="${num(left)}" y="${num(top)}" width="${num(width)}" height="${num(Math.abs(zero - y(value)))}" fill="${escapeHtml(color)}"/>`);
+        draw.out.push(`<rect x="${num(left)}" y="${num(top)}" width="${num(width)}" height="${num(Math.abs(zero - end))}" fill="${escapeHtml(color)}"/>`);
         if (label === null)
           return;
         const [options, labelStyle] = label;
         const position = str(options.position ?? "outside");
         const text = formatNumber(value, truthy(options.format) ? str(options.format) : item.format);
         const half = lineHeight2(labelStyle) / 2;
-        const at = position === "inside" ? y(value) + half + LABEL_OFFSET : position === "center" ? (y(value) + zero) / 2 : y(value) - half - LABEL_OFFSET;
+        const away = end > zero ? -1 : 1;
+        const at = position === "inside" ? end + away * (half + LABEL_OFFSET) : position === "center" ? (end + zero) / 2 : end - away * (half + LABEL_OFFSET);
         labels.push({ x: left + width / 2, y: at, text, style: labelStyle, anchor: "middle" });
       });
     });
@@ -24287,7 +24340,10 @@ function drawCartesian(kind, series, categories, spec, style, area, outer, draw)
       if (value === null)
         return;
       const text = formatNumber(value, truthy(options.format) ? str(options.format) : item.format);
-      textSvg({ x: x(index), y: y(value) - lineHeight2(labelStyle) / 2 - LABEL_OFFSET, text, style: labelStyle, anchor: "middle" }, draw);
+      if (kind === "line")
+        textSvg({ x: x(index) + LINE_LABEL_GAP, y: y(value), text, style: labelStyle, anchor: "start" }, draw);
+      else
+        textSvg({ x: x(index), y: y(value) - lineHeight2(labelStyle) / 2 - LABEL_OFFSET, text, style: labelStyle, anchor: "middle" }, draw);
     });
   });
 }
@@ -24305,9 +24361,10 @@ function wedge(cx, cy, outer, inner, from, to) {
 }
 function drawRound(kind, series, style, plot, draw) {
   const fit = Math.min(plot.right - plot.left, plot.bottom - plot.top);
-  const radius = Math.max(kind === "pie" ? fit / 2 : fit * DOUGHNUT_SHARE / 2, 1);
-  const [cx, cy] = [(plot.left + plot.right) / 2, (plot.top + plot.bottom) / 2];
   const rings = kind === "pie" ? series.slice(0, 1) : series;
+  const labelled = rings.some((item) => truthy(item.spec.labels));
+  const radius = Math.max(fit / 2 * (labelled ? LABELLED_SHARE : 1), 1);
+  const [cx, cy] = [(plot.left + plot.right) / 2, (plot.top + plot.bottom) / 2];
   const box = [cx - radius, cy - radius, radius * 2, radius * 2];
   const hole = kind === "doughnut" ? radius * HOLE : 0;
   const thickness = (radius - hole) / Math.max(rings.length, 1);
@@ -24375,9 +24432,9 @@ function renderChart2(block, ctx, web) {
   }
   const labels = {
     left: area.left === INSET ? outer.left : area.left,
-    top: area.top === INSET ? outer.top : area.top,
+    top: outer.top + area.top - INSET,
     right: area.right === width - INSET ? outer.right : area.right,
-    bottom: area.bottom === height - INSET ? outer.bottom : area.bottom
+    bottom: outer.bottom - (height - INSET - area.bottom)
   };
   if (round)
     drawRound(kind, series, style, area, draw);
@@ -24486,7 +24543,9 @@ var MIME2 = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "ima
 var DASHES2 = { dashed: [4, 3], dotted: [1, 1] };
 var ENDS2 = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
 var DEFAULT_LINE_WIDTH = 0.75;
-var MARKER = 4.2;
+var MARKER = 3;
+var MARKER_FLOOR = 2;
+var TUCK = { triangle: 0.3, stealth: 0.3, arrow: 0.3 };
 var SHAPES = new Set(["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
 function nextId(web, kind) {
   web.ids.next += 1;
@@ -24573,6 +24632,11 @@ function local(bbox) {
 function flipCss(block) {
   return block.flip === "h" ? "transform:scaleX(-1);" : block.flip === "v" ? "transform:scaleY(-1);" : "";
 }
+function textTurn(block, web) {
+  const upright = web.mirror[1] * (block.flip === "v" ? -1 : 1);
+  const [x, y] = [web.mirror[0] * upright, web.mirror[1] * upright];
+  return x === 1 && y === 1 ? "" : `scale(${x},${y})`;
+}
 function shadowCss(block) {
   const shadow = block.shadow;
   if (!isObject(shadow))
@@ -24649,9 +24713,16 @@ function shape(kind, block, ctx, web) {
     body = `<path d="${outline.fill}" fill="${escapeHtml(fill)}" stroke="none"/><path d="${outline.stroke}" fill="none"${stroke}/>`;
   const geometry = body ? svg(width, height, defs, body, flipCss(block) + shadowCss(block)) : "";
   const content = kind === "preset" ? block.text ?? null : block[kind];
-  const [l, t, r, b] = outline.insets;
-  const text = textBoxHtml([l, t, width - l - r, height - t - b], content, block, ctx, web.look);
+  const [l, t, r, b] = flipped(outline.insets, block);
+  const text = textBoxHtml([l, t, width - l - r, height - t - b], content, block, ctx, web.look, textTurn(block, web));
   return { rect: bbox, inner: geometry + text };
+}
+function flipped([l, t, r, b], block) {
+  if (block.flip === "h")
+    return [r, t, l, b];
+  if (block.flip === "v")
+    return [l, b, r, t];
+  return [l, t, r, b];
 }
 function image(block, ctx, web) {
   const bbox = resolveBbox(block);
@@ -24704,16 +24775,23 @@ function scaledPath(segments) {
   const scaled = segments.map(([command, points]) => [command, points.map(([x, y]) => [x * 2, y * 2])]);
   return segmentsPath(scaled);
 }
-function marker(end, id, color, atStart) {
+function markerSize(width) {
+  return MARKER * Math.max(width, MARKER_FLOOR);
+}
+function marker(end, id, color, width, back) {
+  const size = markerSize(width);
   const shapes = {
     triangle: `<path d="M0,0 L10,5 L0,10 z" fill="${color}"/>`,
     stealth: `<path d="M0,0 L10,5 L0,10 L3,5 z" fill="${color}"/>`,
-    arrow: `<path d="M1,1 L9,5 L1,9" fill="none" stroke="${color}" stroke-width="1.6"/>`,
+    arrow: `<path d="M-2.3,-0.6 L6.9,5 L-2.3,10.6" fill="none" stroke="${color}" stroke-width="${num(width * 10 / size)}" stroke-linecap="round" stroke-linejoin="miter"/>`,
     diamond: `<path d="M0,5 L5,0 L10,5 L5,10 z" fill="${color}"/>`,
     oval: `<circle cx="5" cy="5" r="5" fill="${color}"/>`
   };
-  const reference = end === "diamond" || end === "oval" ? 5 : atStart ? 0 : 10;
-  return `<marker id="${id}" viewBox="0 0 10 10" refX="${reference}" refY="5" markerWidth="${MARKER}" markerHeight="${MARKER}" orient="auto-start-reverse" markerUnits="strokeWidth">${shapes[end]}</marker>`;
+  const reference = end === "diamond" || end === "oval" ? 5 : 10 - back * 10 / size;
+  return `<marker id="${id}" viewBox="0 0 10 10" refX="${num(reference)}" refY="5" markerWidth="${num(size)}" markerHeight="${num(size)}" orient="auto-start-reverse" markerUnits="userSpaceOnUse" overflow="visible">${shapes[end]}</marker>`;
+}
+function tuck(end, width, length) {
+  return Math.min((TUCK[end] ?? 0) * markerSize(width), length / 2);
 }
 function stroked2(ctx) {
   return get(ctx, "stroke") !== null ? ctx : child(ctx, { stroke: "#000000" });
@@ -24727,28 +24805,32 @@ function line(block, ctx, web) {
   const bbox = resolveBbox(block);
   const [originX, originY] = bbox ? [bbox[0], bbox[1]] : [0, 0];
   const [x1, y1, x2, y2] = [originX + start[0], originY + start[1], originX + end[0], originY + end[1]];
+  const ends = Array.isArray(block.line_ends) ? block.line_ends : [];
   const rect = [Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
   const lineCtx = stroked2(ctx);
   const given = get(lineCtx, "line_width");
   const width = given === null ? DEFAULT_LINE_WIDTH : toFloat(given);
-  const pad = 10 + width * MARKER;
+  const pad = 10 + markerSize(width);
   const defs = [];
   const opacity = opacityOf(block);
   const strokeText = strokeAttributes(lineCtx, rect[2], rect[3], web, opacity, defs);
   const strokePaint = paint(lineCtx, "stroke");
   const strokeColor = strokePaint === null ? "none" : colorCss(isGradient(strokePaint) ? strokePaint.stops.at(-1) : strokePaint, opacity);
-  const ends = Array.isArray(block.line_ends) ? block.line_ends : [];
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  const backs = [0, 1].map((index) => ENDS2.has(str(ends[index] ?? "none")) ? tuck(str(ends[index]), width, length) : 0);
   const markers = ["start", "end"].flatMap((side, index) => {
     const kind = str(ends[index] ?? "none");
     if (!ENDS2.has(kind))
       return [];
     const id = nextId(web, "m");
-    defs.push(marker(kind, id, strokeColor, index === 0));
+    defs.push(marker(kind, id, strokeColor, width, backs[index]));
     return [` marker-${side}="url(#${id})"`];
   });
   const cap = ends.includes("round") ? ` stroke-linecap="round"` : "";
   const [l, t] = [rect[0] - pad, rect[1] - pad];
-  const body = `<line x1="${num(x1 - l)}" y1="${num(y1 - t)}" x2="${num(x2 - l)}" y2="${num(y2 - t)}"${strokeText}${cap}${markers.join("")}/>`;
+  const [ux, uy] = length ? [(x2 - x1) / length, (y2 - y1) / length] : [0, 0];
+  const [a, b] = [[x1 + ux * backs[0], y1 + uy * backs[0]], [x2 - ux * backs[1], y2 - uy * backs[1]]];
+  const body = `<line x1="${num(a[0] - l)}" y1="${num(a[1] - t)}" x2="${num(b[0] - l)}" y2="${num(b[1] - t)}"${strokeText}${cap}${markers.join("")}/>`;
   const box = `<svg class="g" style="left:${px(-pad)};top:${px(-pad)};width:${px(rect[2] + 2 * pad)};height:${px(rect[3] + 2 * pad)}" viewBox="0 0 ${num(rect[2] + 2 * pad)} ${num(rect[3] + 2 * pad)}">${defs.length ? `<defs>${defs.join("")}</defs>` : ""}${body}</svg>`;
   return { rect, inner: box };
 }
@@ -24781,7 +24863,7 @@ function freeform(block, kind, segments, ctx, web, filled) {
   const stroke = strokeAttributes(ctx, width, height, web, opacity, defs);
   const body = `<path d="${segmentsPath(segments)}" fill="${escapeHtml(fill)}"${stroke}/>`;
   const content = Object.hasOwn(block, "text") ? block.text : "";
-  const text = textBoxHtml(local(bbox), content, block, ctx, web.look);
+  const text = textBoxHtml(local(bbox), content, block, ctx, web.look, textTurn(block, web));
   return { rect: bbox, inner: svg(width, height, defs, body, flipCss(block) + shadowCss(block)) + text };
 }
 function group3(block, ctx, web) {
@@ -24792,7 +24874,10 @@ function group3(block, ctx, web) {
   const bbox = truthy(block.local_coord ?? null) ? resolveBbox(block) : null;
   if (truthy(block.local_coord ?? null) && bbox === null)
     warn(ctx, "a local_coord group needs a bbox; its children were placed as if it had none");
-  return { rect: bbox, inner: renderBlocks2(members, childCtx, web) };
+  const [h, v] = bbox === null ? [false, false] : [block.flip === "h", block.flip === "v"];
+  const mirror = [web.mirror[0] * (h ? -1 : 1), web.mirror[1] * (v ? -1 : 1)];
+  const inner = renderBlocks2(members, childCtx, { ...web, mirror });
+  return { rect: bbox, inner, ...h ? { transform: "scaleX(-1)" } : v ? { transform: "scaleY(-1)" } : {} };
 }
 
 // src/forge/web/linebreak.ts
@@ -24907,9 +24992,16 @@ function breakLines(root = document) {
       text.data = text.data.slice(0, keep + 1);
     }
   }
-  for (const paragraph of Array.from(root.querySelectorAll(".p"))) {
-    if (paragraph.classList.contains("nw"))
-      continue;
+  const paragraphs = Array.from(root.querySelectorAll(".p")).filter((paragraph) => !paragraph.classList.contains("nw"));
+  const turned = new Map;
+  for (const paragraph of paragraphs) {
+    for (let node = paragraph.parentElement;node && !node.classList.contains("slide"); node = node.parentElement) {
+      if (node.style.transform && !turned.has(node))
+        turned.set(node, node.style.transform);
+    }
+  }
+  turned.forEach((_, node) => node.style.transform = "none");
+  for (const paragraph of paragraphs) {
     const saved = sources.get(paragraph);
     if (saved === undefined)
       sources.set(paragraph, paragraph.innerHTML);
@@ -24918,6 +25010,7 @@ function breakLines(root = document) {
     paragraph.style.whiteSpace = "";
     breakParagraph(paragraph);
   }
+  turned.forEach((transform, node) => node.style.transform = transform);
 }
 var LINEBREAK_SCRIPT = `(() => {
 const breakLines = ${breakLines.toString()};
@@ -24984,7 +25077,7 @@ function section(document2, index, look, options, warnings) {
   const env = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: look.scheme };
   const root = child(rootContext(env), dumpDocument(document2));
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document2)[index] }, dumpPanel(panel));
-  const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `f${index + 1}-` };
+  const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `f${index + 1}-`, mirror: [1, 1] };
   const macroWarning = (path, message) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
   const body = renderBlocks2(expandBlocks(panel.blocks, macroWarning), ctx, web);
   if (truthy(panel.page_number))
@@ -25044,7 +25137,9 @@ function forgeShell() {
     document.fonts.ready.then(lay);
 }
 var SHELL_SCRIPT = `(${forgeShell.toString()})();`;
-var SHELL_CSS = [
+var shellCss = ([width, height]) => [
+  `#stage,#guides{width:${num(width)}px;height:${num(height)}px}`,
+  `#ov .thumb{height:calc(var(--tw,384px)*${num(height / width)})}`,
   "#stage>.slide{position:absolute;left:0;top:0}",
   "#stage.fz-lay>.slide,#stage.fz-lay [data-for]{display:block!important}",
   "#guides .fz-v{top:0;bottom:0;width:0;border-left:2px solid #e0218a}",
@@ -25121,14 +25216,16 @@ async function assemble2(deck, vid, notesUi = true) {
   const view = vid === null ? null : versionOf(deck, vid);
   const final = view !== null;
   const byLang = new Map, warnings = [];
-  let css = "", pages = [];
+  let css = "", pages = [], size = [0, 0];
   for (const lang of deck.langs) {
     const flat = flatten(deck, lang, vid);
     pages = flat.pages;
     if (!pages.length)
       throw new DeckError("\u8FD9\u4E00\u7248\u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B");
     warnings.push(...flat.warnings);
-    const web = renderDeckHtml(validateDocument(flat.doc), { baseDir: root, pages: pages.map((p) => p.name), lang, assetUrl: assetUrl(root) });
+    const parsed = validateDocument(flat.doc);
+    size = [parsed.width * SCALE, parsed.height * SCALE];
+    const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map((p) => p.name), lang, assetUrl: assetUrl(root) });
     css = web.css;
     byLang.set(lang, [...web.sections]);
     warnings.push(...web.warnings.map((w) => `\u753B${deck.langs.length > 1 ? ` ${lang} ` : ""}\u7F51\u9875\u65F6\uFF1A${w}`));
@@ -25138,6 +25235,7 @@ async function assemble2(deck, vid, notesUi = true) {
   const notes = notesOf(deck, pages, view);
   const config = {
     id: basename4(root),
+    size,
     langs: deck.langs,
     titles: Object.fromEntries(cfg.title),
     pages: pages.map((p) => p.name),
@@ -25166,7 +25264,7 @@ async function assemble2(deck, vid, notesUi = true) {
 `) + audienceCss(cfg.versions)],
     ["{{NOTES_STYLE}}", withNotes ? file("notes.css") : ""],
     ["{{THEME}}", `${css}
-${SHELL_CSS}`],
+${shellCss(size)}`],
     ["{{CONFIG}}", configJson],
     ["{{SCRIPT}}", file("deck.js")],
     ["{{REVIEW_SCRIPT}}", final ? "" : DEV_SCRIPT.map(file).join(`
@@ -25182,7 +25280,7 @@ ${SHELL_CSS}`],
   out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts));
   const names = new Set(pages.map((p) => p.name));
   const leftOut = deck.pages.filter((p) => !p.hidden && !names.has(p.name)).map((p) => p.name);
-  return [out, { vid, view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut }];
+  return [out, { vid, view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size }];
 }
 function audiencesIn(deck) {
   const out = new Set;
@@ -25282,6 +25380,7 @@ function measure(lang, scale) {
   const HANG = /[\s\uFF0C\u3002\u3001\uFF1B\uFF1A\uFF01\uFF1F\uFF09\u300D\u300F\u201D\u2019,.]/;
   const stage = document.getElementById("stage");
   stage.style.transform = "none";
+  stage.querySelectorAll(".b, .tb").forEach((node) => node.style.transform = "none");
   const slides = Array.from(stage.querySelectorAll(`.slide[lang="${lang}"]`));
   slides.forEach((s) => s.classList.remove("on"));
   const out = [];
@@ -25319,7 +25418,15 @@ function measure(lang, scale) {
       const taller = (Math.max(0, bottom - inner.bottom) + Math.max(0, inner.top - top)) / scale;
       const wider = left === Infinity ? 0 : (Math.max(0, right - inner.right) + Math.max(0, inner.left - left)) / scale;
       if (taller > SLACK || wider > SLACK)
-        out.push({ n: k + 1, page: slide.getAttribute("data-page") ?? String(k + 1), id: block.getAttribute("data-id"), taller, wider });
+        out.push({ n: k + 1, page: slide.getAttribute("data-page") ?? String(k + 1), id: block.getAttribute("data-id"), taller, wider, table: false });
+    });
+    slide.querySelectorAll("table.t").forEach((table) => {
+      const block = table.closest("[data-id]");
+      if (!block)
+        return;
+      const taller = (table.offsetHeight - block.offsetHeight) / scale;
+      if (taller > SLACK)
+        out.push({ n: k + 1, page: slide.getAttribute("data-page") ?? String(k + 1), id: block.getAttribute("data-id"), taller, wider: 0, table: true });
     });
     slide.classList.remove("on");
   });
@@ -25328,6 +25435,8 @@ function measure(lang, scale) {
 var overflowScript = (lang, scale) => `(${measure.toString()})(${JSON.stringify(lang)}, ${scale})`;
 function overflowText(o) {
   const pt = (v) => `${Math.round(v * 2) / 2} pt`;
+  if (o.table)
+    return `\u5757 ${o.id} \u7684\u8868\u683C\u88AB\u5B57\u6491\u9AD8\uFF0C\u6BD4\u6846\u9AD8 ${pt(o.taller)}`;
   const parts = [o.taller > 1 ? `\u6BD4\u6846\u9AD8 ${pt(o.taller)}` : "", o.wider > 1 ? `\u6BD4\u6846\u5BBD ${pt(o.wider)}` : ""].filter(Boolean);
   return `\u5757 ${o.id} \u7684\u5B57\u8D85\u51FA\u81EA\u5DF1\u7684\u6846\uFF1A${parts.join("\uFF0C")}`;
 }
@@ -25507,6 +25616,9 @@ var lay = (lang) => `(async function(){
   return {count:slides.length,videos:slides.map(function(s,k){return [].some.call(s.querySelectorAll('video'),shown)&&[k+1,s.getAttribute('data-page')]}).filter(Boolean)}})()`;
 
 // src/forge/pdf.ts
+var POINTS_PER_INCH = 72;
+var CSS_PX_PER_INCH = 96;
+var fitted = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); })()`;
 async function pdf(root, vid, lang, output, keep) {
   const deck = loadDeck(root);
   stampIds(deck, (line) => console.log(line));
@@ -25519,6 +25631,7 @@ async function pdf(root, vid, lang, output, keep) {
   const scratch = workDir("deck-pdf-");
   try {
     const [html, info] = await assemble2(deck, vid, false);
+    const [width, height] = info.size;
     for (const w of info.warnings)
       console.log("\u6CE8\u610F\uFF0C" + w);
     const page = join13(scratch.path, "print.html");
@@ -25530,14 +25643,15 @@ async function pdf(root, vid, lang, output, keep) {
       for (const l of langs) {
         await load2(chrome, s, page, l, "");
         const { count } = await evaluate(chrome, s, lay(l));
+        await evaluate(chrome, s, fitted(width));
         const printed = await chrome.call("Page.printToPDF", {
-          paperWidth: WIDE_IN[0],
-          paperHeight: WIDE_IN[1],
+          paperWidth: width / SCALE / POINTS_PER_INCH,
+          paperHeight: height / SCALE / POINTS_PER_INCH,
           marginTop: 0,
           marginBottom: 0,
           marginLeft: 0,
           marginRight: 0,
-          scale: 2 / 3,
+          scale: CSS_PX_PER_INCH / POINTS_PER_INCH / SCALE,
           printBackground: true,
           preferCSSPageSize: false
         }, s, 600);

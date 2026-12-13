@@ -160,6 +160,18 @@ describe.skipIf(!hasChrome())("forge 版查版面和转 PDF", () => {
     expect(done.out).not.toContain("（en）");
   }, 120_000);
 
+  test("表格的格被字撑高、整张表比框高时报出块 id 和高出多少", () => {
+    const dir = template();
+    const raw = page(dir, "03-stores.forge");
+    const table = raw.zh.blocks.find((b: { id: string }) => b.id === "stores");
+    table.table[1].tr[3] = "这一格的字特别多，多到一行放不下，要折成好几行。".repeat(4);
+    writePage(dir, "03-stores.forge", raw);
+    const done = cli(dir, "check", dir);
+    expect(done.code).toBe(0);
+    expect(done.out).toMatch(/注意，第 3 页 stores（zh）：块 stores 的表格被字撑高，比框高 \d+(\.5)? pt\n/);
+    expect(done.out).not.toContain("（en）");
+  }, 120_000);
+
   test("PDF 一种语言一个文件，每页一张", () => {
     const dir = template();
     const done = cli(dir, "pdf", dir, "--lang", "zh");

@@ -86,7 +86,9 @@ function arrow(block: Block, w: number, h: number): Outline {
   const local: Point[] = [[0, top], [neck, top], [neck, 0], [length, across / 2], [neck, across], [neck, bottom], [0, bottom]];
   const place = ([a, b]: Point): Point =>
     direction === "right" ? [a, b] : direction === "left" ? [w - a, b] : direction === "down" ? [b, a] : [b, h - a];
-  const insets: Insets = horizontal ? [0, top, 0, h - bottom] : [top, 0, w - bottom, 0];
+  const into = head - (top * head) / (across / 2);
+  const sides: Readonly<Record<string, Insets>> = { right: [0, top, into, h - bottom], left: [into, top, 0, h - bottom], up: [top, into, w - bottom, 0], down: [top, 0, w - bottom, into] };
+  const insets = sides[direction]!;
   return closed(polygon(local.map(place)), insets);
 }
 

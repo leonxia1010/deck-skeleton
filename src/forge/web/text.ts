@@ -136,22 +136,27 @@ function paragraphHtml(spec: ParagraphSpec, defaults: TextDefaults, look: Look, 
   return `<div class="p" style="${escapeHtml(css.join(";"))}">${head}${body}</div>`;
 }
 
+function listNumbers(paragraphs: readonly ParagraphSpec[]): number[] {
+  return paragraphs.map((spec, index) => {
+    const bullet = spec.bullet;
+    if (!bullet?.ordered) return 0;
+    let number = 1;
+    for (const before of paragraphs.slice(0, index).reverse()) {
+      const level = before.bullet?.level ?? 0n;
+      if (level > bullet.level) continue;
+      if (level < bullet.level || !before.bullet?.ordered || before.bullet.numberType !== bullet.numberType) break;
+      number += 1;
+    }
+    return number;
+  });
+}
+
 export function paragraphsHtml(content: Json, defaults: TextDefaults, look: Look, wrap = true): string {
   const paragraphs = parseParagraphs(content);
   const keep = truthy(defaults.spaceBefore) || truthy(defaults.spaceAfter);
-  const counters = new Map<number, number>();
+  const numbers = listNumbers(paragraphs);
   return paragraphs
-    .map((spec, index) => {
-      const bullet = spec.bullet;
-      let counter = 0;
-      if (bullet?.ordered) {
-        const level = Number(bullet.level);
-        counter = (counters.get(level) ?? 0) + 1;
-        counters.set(level, counter);
-        for (const deeper of counters.keys()) if (deeper > level) counters.delete(deeper);
-      } else if (!bullet) counters.clear();
-      return paragraphHtml(spec, defaults, look, { first: index === 0, last: index === paragraphs.length - 1, keep }, counter, wrap);
-    })
+    .map((spec, index) => paragraphHtml(spec, defaults, look, { first: index === 0, last: index === paragraphs.length - 1, keep }, numbers[index]!, wrap))
     .join("");
 }
 
@@ -159,7 +164,7 @@ export function hasText(content: Json): boolean {
   return parseParagraphs(content).some(spec => spec.runs.some(run => run.lineBreak || run.text !== "" || truthy(run.fieldName)));
 }
 
-export function textBoxHtml(rect: Rect, content: Json, block: Block, ctx: Context, look: Look): string {
+export function textBoxHtml(rect: Rect, content: Json, block: Block, ctx: Context, look: Look, turn = ""): string {
   if (!hasText(content)) return "";
   const [left, top, width, height] = rect;
   const [l, r, t, b] = marginOf(ctx) ?? OOXML_DEFAULT_MARGIN;
@@ -176,6 +181,7 @@ export function textBoxHtml(rect: Rect, content: Json, block: Block, ctx: Contex
   const writing = lookup(WRITING, block.text_dir ?? null);
   if (writing) css.push(`writing-mode:${writing}`);
   if (block.text_dir === "stacked") css.push("text-orientation:upright");
+  if (turn) css.push(`transform:${turn}`);
   let body = paragraphsHtml(content, textDefaults(ctx), look, wrap);
   const columns = block.columns;
   if ((typeof columns === "number" || typeof columns === "boolean") && Number(columns) >= 2) {
