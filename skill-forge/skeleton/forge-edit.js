@@ -299,8 +299,9 @@
     emit();
   }
   function emit() {
-    var d = dirty();
-    document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length, failed: d.filter(function (r) { return r.clash; }).length, saving: sending } }));
+    var d = dirty(), pages = {};
+    d.forEach(function (r) { pages[r.page] = 1; });
+    document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length, failed: d.filter(function (r) { return r.clash; }).length, saving: sending, pages: pages } }));
   }
 
   function bounds(n) { return n.nodeType === 1 && n.classList.contains('p'); }
@@ -874,10 +875,80 @@
     return form;
   }
 
-  var top = el('div'), title = el('div', 'sh-title'), ribbon = el('div', 'sh-ribbon');
+
+  var Q = new URLSearchParams(location.search), PT_PER_PX = 0.5, startAt = location.hash;
+  var view = 'show', cameFromEdit = false, tab = 0, lastList = null, tipTimer, state = { unsaved: 0, failed: 0, pages: {} }, editPanes = { nt: true, rv: false };
+  function $(id) { return document.getElementById(id); }
+  function has(c) { return document.body.classList.contains(c); }
+  function full() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  function typing() { return !!cur; }
+  function press(id) { return function () { var b = $(id); if (b) b.click(); }; }
+  function relayout() { setTimeout(function () { D.fit(); refresh(); }, 60); }
+  function openRight(k, focus) {
+    if (!D.right) return;
+    D.right.open(k);
+    setTimeout(function () { D.fit(); refresh(); var i = focus && document.querySelector('#rv .ed-replace input'); if (i) i.focus(); }, 60);
+  }
+  function right(k) { return function () { openRight(k); }; }
+  function toggleRight(k) { if (has('rv-open')) { $('rvb').click(); relayout(); } else openRight(k); }
+  function toggleNotes() { if (D.setNotes) D.setNotes(!has('nt-open')); relayout(); }
+  function toggleGuides() { document.body.classList.toggle('guides'); }
+  function openHistory() { openRight('hi', true); }
+  function say(msg) { tip(msg); D.toast(msg, 3500); }
+  function tip(msg) { clearTimeout(tipTimer); tipEl.textContent = msg; tipTimer = setTimeout(function () { tipEl.textContent = ''; }, 4000); }
+  function pickColour(btn) {
+    var sec = D.current().el;
+    under(btn, COLOURS.map(function (name) { return [name, function () { colour(name); }, getComputedStyle(sec).getPropertyValue('--' + name).trim()]; }).concat([['去掉颜色', function () { colour(''); }, '']]));
+  }
+  function fmt(label, cls, run, title) { return { label: label, cls: cls, run: run, when: typing, title: title }; }
+
+  var top = el('div'), left = el('div'), status = el('div');
+  top.id = 'sh-top';
+  left.id = 'sh-left';
+  status.id = 'sh-status';
+  left.tabIndex = 0;
+  var TABS = [
+    ['开始', [
+      ['撤销', [{ label: '↶ 撤销', title: '撤销（⌘Z）', run: undo }, { label: '↷ 重做', title: '重做（⇧⌘Z）', run: redo }]],
+      ['字', [fmt('B', 'sh-b', bold, '加粗（⌘B）'), fmt('x²', '', sup, '上标'), fmt('链接', '', askLink, '给选中的字加链接'), fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')]],
+      ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: openHistory }]]
+    ]],
+    ['设计', [
+      ['版面', [{ label: '出血线', run: toggleGuides, on: function () { return has('guides'); } }]]
+    ]],
+    ['放映', [
+      ['开始放映', [{ label: '从头放', title: '从头放映（⇧⌘↩）', run: function () { play(true); } }, { label: '从这一页放', title: '从这一页放映（⌘↩）', run: function () { play(false); } }]],
+      ['讲的人', [{ label: '讲者视图', run: function () { var b = document.querySelector('#nt .nt-btn'); if (b) b.click(); }, when: function () { return !!$('nt'); } }]]
+    ]],
+    ['审阅', [
+      ['批注', [{ label: '新建批注', title: '新建批注（⇧⌘M）。选中了东西就挂在它上面；没选就点页面上一处或拖一个框（C）', run: function () { D.newComment(); }, on: function () { return has('rv-pick'); } },
+        { label: '批注栏', title: '显示或收起右栏', run: function () { toggleRight('rv'); }, on: function () { return has('rv-open'); } }]],
+      ['历史', [{ label: '改动历史和存档', run: right('hi') }]]
+    ]],
+    ['视图', [
+      ['视图', [{ label: '编辑', on: function () { return true; }, run: function () {} }, { label: '总览', title: '总览（O）', run: press('ovb') }, { label: '放映', title: '从这一页放映（⌘↩）', run: function () { play(false); } }]],
+      ['显示', [{ label: '讲稿栏', title: '讲稿栏（N）', run: toggleNotes, on: function () { return has('nt-open'); }, when: function () { return !!$('ntb'); } },
+        { label: '右栏', title: '显示或收起右栏', run: function () { toggleRight('rv'); }, on: function () { return has('rv-open'); } },
+        { label: '出血线', title: '出血线（G）', run: toggleGuides, on: function () { return has('guides'); } }]],
+      ['帮助', [{ label: '快捷键', title: '快捷键说明（?）', run: help }]]
+    ]]
+  ];
+  function button(c) {
+    var b = keep(el('button', 'sh-cmd' + (c.cls ? ' ' + c.cls : ''), c.label));
+    b.title = c.title || c.label;
+    b.onclick = function () {
+      if (b.hasAttribute('disabled')) return;
+      c.run(b);
+      setTimeout(refresh, 0);
+    };
+    b._c = c;
+    return b;
+  }
+
+  var title = el('div', 'sh-title'), tabs = el('div', 'sh-tabs'), ribbon = el('div', 'sh-ribbon');
   var nameEl = el('span', 'sh-name'), saveB = keep(el('button', 'sh-pill', '保存')), saveEl = keep(el('button', 'sh-save', '已保存'));
-  var whoEl = el('input'), undoB = keep(el('button', 'sh-icon', '↶')), redoB = keep(el('button', 'sh-icon', '↷')), tipEl = el('span', 'sh-tip'), tipTimer, state = { unsaved: 0 };
-  top.id = 'fz-top';
+  var whoEl = el('input'), verP = el('button', 'sh-pill'), langP = el('button', 'sh-pill');
+  var undoB = keep(el('button', 'sh-icon', '↶')), redoB = keep(el('button', 'sh-icon', '↷')), goB = el('button', 'sh-pill sh-go', '▶ 放映');
   whoEl.placeholder = '你的名字';
   whoEl.title = '改动记录里写是谁改的。记在这台电脑的浏览器里';
   try { whoEl.value = localStorage.getItem(NAME) || ''; } catch (e) {}
@@ -889,71 +960,196 @@
     under(saveEl, [['保存　⌘S', state.unsaved ? save : ''],
       state.unsaved ? twice('放弃 ' + state.unsaved + ' 处没保存的改动', '再点一次：这 ' + state.unsaved + ' 处改动就没了', discard) : ['放弃没保存的改动', '']]);
   };
+  verP.title = '换给谁看（V）';
+  verP.onclick = function () { if ($('verb')) $('verb').click(); refresh(); };
+  langP.onclick = function () { if ($('lang')) $('lang').click(); };
   undoB.title = '撤销（⌘Z）';
   undoB.onclick = undo;
   redoB.title = '重做（⇧⌘Z）';
   redoB.onclick = redo;
-  [nameEl, saveB, saveEl, undoB, redoB, tipEl, el('span', 'sh-gap'), whoEl].forEach(function (n) { title.appendChild(n); });
-  function say(msg) { clearTimeout(tipTimer); tipEl.textContent = msg; tipTimer = setTimeout(function () { tipEl.textContent = ''; }, 4000); D.toast(msg, 3500); }
-  function typing() { return !!cur; }
-  function pickColour(btn) {
-    var sec = D.current().el;
-    under(btn, COLOURS.map(function (name) { return [name, function () { colour(name); }, getComputedStyle(sec).getPropertyValue('--' + name).trim()]; }).concat([['去掉颜色', function () { colour(''); }, '']]));
-  }
-  function openHistory() {
-    if (!D.right) return;
-    D.right.open('hi');
-    setTimeout(function () { D.fit(); var i = document.querySelector('#rv .ed-replace input'); if (i) i.focus(); }, 60);
-  }
-  var GROUPS = [
-    ['撤销', [{ label: '↶ 撤销', title: '撤销（⌘Z）', run: undo }, { label: '↷ 重做', title: '重做（⇧⌘Z）', run: redo }]],
-    ['字', [{ label: 'B', cls: 'sh-b', title: '加粗（⌘B）', run: bold, when: typing }, { label: 'x²', title: '上标', run: sup, when: typing },
-      { label: '链接', title: '给选中的字加链接', run: askLink, when: typing }, { label: 'A 颜色 ▾', title: '给选中的字上色', run: pickColour, when: typing }]],
-    ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: openHistory }]]
-  ];
-  GROUPS.forEach(function (g) {
-    var group = el('div', 'sh-group'), row = el('div', 'sh-cmds');
-    g[1].forEach(function (c) {
-      var b = keep(el('button', 'sh-cmd' + (c.cls ? ' ' + c.cls : ''), c.label));
-      b.title = c.title;
-      b.onclick = function () { if (!b.hasAttribute('disabled')) c.run(b); setTimeout(refresh, 0); };
-      b._c = c;
-      row.appendChild(b);
-    });
-    group.appendChild(row);
-    group.appendChild(el('div', 'sh-gname', g[0]));
-    ribbon.appendChild(group);
+  goB.title = '从这一页放映（⌘↩）';
+  goB.onclick = function () { play(false); };
+  [nameEl, saveB, saveEl, undoB, redoB, el('span', 'sh-gap'), whoEl, verP, langP, goB].forEach(function (n) { title.appendChild(n); });
+  TABS.forEach(function (tb, k) {
+    var b = el('button', '', tb[0]);
+    b.onclick = function () { tab = k; drawRibbon(); };
+    tabs.appendChild(b);
   });
-  top.appendChild(title);
-  top.appendChild(ribbon);
+  [title, tabs, ribbon].forEach(function (n) { top.appendChild(n); });
+  function drawRibbon() {
+    [].forEach.call(tabs.children, function (b, k) { b.classList.toggle('on', k === tab); });
+    ribbon.innerHTML = '';
+    TABS[tab][1].forEach(function (g) {
+      var box = el('div', 'sh-group'), row = el('div', 'sh-cmds');
+      g[1].forEach(function (c) { row.appendChild(button(c)); });
+      box.appendChild(row);
+      box.appendChild(el('div', 'sh-gname', g[0]));
+      ribbon.appendChild(box);
+    });
+    refresh();
+  }
+
+  var pageEl = el('span'), tipEl = el('span', 'sh-tip'), notesB = el('button', 'sh-chk', '讲稿栏'), rightB = el('button', 'sh-chk', '批注'), seg = el('span', 'sh-seg'), zoomEl = el('span', 'sh-zoom');
+  var vEdit = el('button', 'on', '编辑'), vOv = el('button', '', '总览'), vShow = el('button', '', '放映'), helpB = el('button', 'sh-help', '? 快捷键');
+  notesB.title = '显示或收起页面下面的讲稿栏（N）';
+  notesB.onclick = toggleNotes;
+  rightB.title = '显示或收起右栏';
+  rightB.onclick = function () { toggleRight('rv'); };
+  vEdit.title = '现在在编辑视图';
+  vOv.title = '总览：所有页排在一起（O）';
+  vOv.onclick = press('ovb');
+  vShow.title = '从这一页放映（⌘↩），Esc 回来';
+  vShow.onclick = function () { play(false); };
+  zoomEl.title = '缩放：适应窗口，跟着窗口大小变。100% 是转成 PPT 后的实际大小';
+  helpB.title = '快捷键说明（?）';
+  helpB.onclick = function (e) { e.stopPropagation(); help(); };
+  [vEdit, vOv, vShow].forEach(function (b) { seg.appendChild(b); });
+  [pageEl, tipEl, el('span', 'sh-gap'), notesB, rightB, el('i', 'sh-sep'), seg, el('i', 'sh-sep'), zoomEl, helpB].forEach(function (n) { status.appendChild(n); });
+
+  var io = window.IntersectionObserver ? new IntersectionObserver(function (items) {
+    items.forEach(function (it) { if (it.isIntersecting && !it.target._done) paint(it.target); });
+  }, { root: left, rootMargin: '400px' }) : null;
+  function rows() { return [].filter.call(left.children, function (r) { return r._s; }); }
+  function paint(row) {
+    var box = row.lastChild, c = row._s.cloneNode(true);
+    c.classList.remove('on');
+    [].forEach.call(c.querySelectorAll('[contenteditable],.ed-cur'), function (n) { n.removeAttribute('contenteditable'); n.classList.remove('ed-cur'); });
+    box.innerHTML = '';
+    box.appendChild(c);
+    row._done = true;
+  }
+  function whoName(list) { var v = (D.versions || []).filter(function (x) { return list.indexOf(x.audience) >= 0; })[0]; return '只给' + (v ? v.name.zh || v.id : list.join('、')); }
+  function buildThumbs() {
+    var list = D.list();
+    lastList = list;
+    if (io) io.disconnect();
+    left.innerHTML = '';
+    list.forEach(function (s, k) {
+      var name = s.getAttribute('data-page'), f = s.getAttribute('data-page-for');
+      var row = el('div', 'sh-th' + (state.pages[name] ? ' dirty' : '') + (D.inVersion && !D.inVersion(s) ? ' off' : ''));
+      row.appendChild(el('i', '', k + 1));
+      if (f) row.appendChild(el('b', 'sh-tag', whoName(f.split(' '))));
+      row.appendChild(el('div'));
+      row._s = s;
+      row.onmousedown = function (e) {
+        if (e.button) return;
+        e.preventDefault();
+        if (cur) commit();
+        left.focus();
+        D.show(D.list().indexOf(s));
+      };
+      left.appendChild(row);
+      if (io) io.observe(row); else paint(row);
+    });
+    markCur();
+    counts();
+  }
+  function counts() {
+    rows().forEach(function (r) {
+      var n = D.commentCount ? D.commentCount(r._s.getAttribute('data-page')) : 0;
+      if (n) r.setAttribute('data-c', n); else r.removeAttribute('data-c');
+    });
+  }
+  function markCur() {
+    var i = D.current().index;
+    rows().forEach(function (r, k) { r.classList.toggle('cur', k === i); });
+    var c = rows()[i];
+    if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
+  }
+  document.addEventListener('deck:comments', counts);
+
   function refresh() {
-    if (!local) return;
-    nameEl.textContent = D.titles[D.current().lang];
+    if (view !== 'edit') return;
+    var c = D.current(), list = D.list();
+    nameEl.textContent = D.titles[c.lang];
+    pageEl.textContent = '第 ' + (c.index + 1) + ' 页，共 ' + list.length + ' 页';
+    verP.style.display = $('verb') ? '' : 'none';
+    if ($('verb')) verP.textContent = '给谁看：' + $('verb').textContent;
+    langP.style.display = D.langs.length > 1 ? '' : 'none';
+    langP.textContent = '语言：' + D.langs.map(function (l) { return /^zh/.test(l) ? '中文' : l.toUpperCase(); }).join(' / ');
+    langP.title = '现在是' + (/^zh/.test(c.lang) ? '中文' : c.lang.toUpperCase()) + '，点一下换（L）';
+    notesB.classList.toggle('on', has('nt-open') && !has('v-nonotes'));
+    notesB.style.display = $('ntb') ? '' : 'none';
+    rightB.classList.toggle('on', has('rv-open'));
+    rightB.style.display = $('rvb') ? '' : 'none';
+    var m = /scale\(([\d.]+)\)/.exec(stage.style.transform || '');
+    zoomEl.textContent = m ? Math.round(m[1] / PT_PER_PX * 100) + '%' : '';
     [].forEach.call(ribbon.querySelectorAll('.sh-cmd'), function (b) {
-      if (b._c.when && !b._c.when()) b.setAttribute('disabled', ''); else b.removeAttribute('disabled');
+      var k = b._c, off = k.when && !k.when();
+      if (off) b.setAttribute('disabled', ''); else b.removeAttribute('disabled');
+      b.classList.toggle('on', !!(k.on && k.on()));
     });
   }
   document.addEventListener('deck:dirty', function (e) {
     var d = state = e.detail, rest = d.unsaved - d.failed;
+    setTimeout(refresh, 0);
     saveEl.textContent = d.saving ? '正在保存…' : d.failed ? d.failed + ' 处没存上' + (rest ? '，' + rest + ' 处没保存' : '') : d.unsaved ? '有 ' + d.unsaved + ' 处没保存' : '已保存';
     saveEl.setAttribute('data-s', d.saving ? 'saving' : d.failed ? 'failed' : d.unsaved ? 'dirty' : 'ok');
     saveB.classList.toggle('sh-need', d.unsaved > 0);
+    rows().forEach(function (r) { r.classList.toggle('dirty', !!d.pages[r._s.getAttribute('data-page')]); });
   });
-  document.addEventListener('deck:show', function () { refresh(); });
 
-  function full() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  var PASS = { v: '换给谁看', l: '换语言', c: '新建批注', n: '讲稿栏', g: '出血线', o: '总览' };
+  function help() {
+    var kbp = $('kbp'), list = [['双击字', '进去打字'], ['Esc', '打字时：退出打字'], ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B', '加粗'], ['⌘F', '查找替换和改动历史'],
+      ['⇧⌘M', '新建批注：挂在选中的东西或选中的字上'], ['回车（打字时）', '从光标处拆出新的一段，列表里多一条。表格格子里是换行'], ['⇧回车', '打字时换行'],
+      ['↑　↓', '没选中时：上一页、下一页'], ['⌘↩　⇧⌘↩', '从这一页放映、从头放映；Esc 回来']];
+    Object.keys(PASS).forEach(function (k) { if (k !== 'l' || D.langs.length > 1) list.push([k.toUpperCase(), '没选中时：' + PASS[k]]); });
+    if (kbp.classList.contains('open')) { kbp.classList.remove('open'); return; }
+    kbp.innerHTML = '';
+    kbp.appendChild(el('b', '', '编辑视图的快捷键'));
+    list.forEach(function (r) { var p = el('p'); p.appendChild(el('kbd', '', r[0])); p.appendChild(el('span', '', r[1])); kbp.appendChild(p); });
+    kbp.classList.add('open');
+  }
+
+  function setView(v) {
+    if (v === 'show' && view === 'edit') {
+      editPanes = { nt: has('nt-open'), rv: has('rv-open') };
+      if (D.setNotes) D.setNotes(false);
+      if (editPanes.rv) $('rvb').click();
+    }
+    view = v;
+    document.body.classList.toggle('sh', v === 'edit');
+    if (D.refilter) D.refilter();
+    if (v === 'edit') {
+      cameFromEdit = false;
+      if (D.setNotes && !has('v-nonotes')) D.setNotes(editPanes.nt);
+      if (editPanes.rv && !has('rv-open') && $('rvb')) $('rvb').click();
+      buildThumbs();
+      drawRibbon();
+    } else {
+      if (cur) commit();
+      menu.classList.remove('open');
+    }
+    D.fit();
+    if (D.right) D.right.redraw();
+    setTimeout(function () { D.fit(); refresh(); }, 80);
+  }
+  function play(fromStart) {
+    cameFromEdit = true;
+    setView('show');
+    if (fromStart) D.show(0);
+    var de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
+    if (req && !Q.has('nofs')) try { var r = req.call(de); if (r && r.catch) r.catch(function () {}); } catch (e) {}
+  }
   D.viewport = function () {
-    var body = document.body;
-    if (!body.classList.contains('fz-ed') || body.classList.contains('bare') || full()) return null;
-    var de = document.documentElement, side = [0, 0];
-    D.insets.forEach(function (f) { var s = f(); side = [Math.max(side[0], s[0]), Math.max(side[1], s[1])]; });
-    var h = top.offsetHeight;
-    return { x: 0, y: h, w: de.clientWidth - side[0], h: de.clientHeight - h - side[1] };
+    if (view !== 'edit') return null;
+    var pad = 22, nt = $('nt'), l = left.offsetWidth, t = top.offsetHeight, r = has('rv-open') ? $('rv').offsetWidth : 0;
+    var b = status.offsetHeight + (nt && has('nt-open') ? nt.offsetHeight : 0);
+    return { x: l + pad, y: t + pad, w: innerWidth - l - r - pad * 2, h: innerHeight - t - b - pad * 2 };
   };
-  document.addEventListener('fullscreenchange', function () { setTimeout(D.fit, 0); });
+  document.addEventListener('fullscreenchange', function () { if (!full() && view === 'show' && cameFromEdit) setView('edit'); });
+  document.addEventListener('deck:show', function () {
+    if (view !== 'edit') return;
+    if (D.list() !== lastList) buildThumbs(); else markCur();
+    refresh();
+  });
+  document.addEventListener('deck:version', function () { if (view === 'edit') { buildThumbs(); refresh(); } });
+  document.addEventListener('deck:swap', function (e) { rows().forEach(function (r) { if (r._s.getAttribute('data-page') === e.detail && r._done) paint(r); }); });
+  addEventListener('resize', function () { setTimeout(refresh, 0); });
 
   stage.addEventListener('dblclick', function (e) {
-    if (!local || sending || document.body.classList.contains('rv-pick') || document.getElementById('ov').classList.contains('open')) return;
+    if (!local || view !== 'edit' || sending || has('rv-pick') || $('ov').classList.contains('open')) return;
     if (cur && cur.el.contains(e.target)) return;
     var sec = D.current().el;
     if (!sec.contains(e.target)) return;
@@ -965,16 +1161,41 @@
   addEventListener('keydown', function (e) {
     if (!local) return;
     var k = e.key, mod = e.metaKey || e.ctrlKey, low = k.length === 1 ? k.toLowerCase() : k;
-    if (mod && low === 's') { e.preventDefault(); e.stopImmediatePropagation(); save(); return; }
-    if (mod && !e.shiftKey && low === 'f') { e.preventDefault(); e.stopImmediatePropagation(); openHistory(); return; }
-    if (cur || (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]'))) return;
-    if (mod && (low === 'z' || low === 'y')) { e.preventDefault(); e.stopImmediatePropagation(); if (low === 'y' || e.shiftKey) redo(); else undo(); }
+    if (view !== 'edit') {
+      if (k === 'Escape' && cameFromEdit && !full() && !$('ov').classList.contains('open')) { e.stopImmediatePropagation(); e.preventDefault(); setView('edit'); }
+      return;
+    }
+    if ($('ov').classList.contains('open') || has('rv-pick')) return;
+    var field = e.target.closest && e.target.closest('input,textarea,select,#rv button,#rv-card button');
+    function stop(keepDefault) { e.stopImmediatePropagation(); if (!keepDefault) e.preventDefault(); }
+    if (mod && low === 's') { stop(); save(); return; }
+    if (mod && k === 'Enter') { stop(); if (cur && !e.shiftKey) commit(); else play(e.shiftKey); return; }
+    if (mod && !e.shiftKey && low === 'f') { stop(); openHistory(); return; }
+    if (field) return;
+    if (mod && (low === 'z' || low === 'y')) { if (cur) return; stop(); if (low === 'y' || e.shiftKey) redo(); else undo(); return; }
+    if (cur || mod || e.altKey) return;
+    if (k === 'Escape') {
+      stop();
+      if (D.rvEsc && D.rvEsc()) return;
+      if (menu.classList.contains('open')) menu.classList.remove('open');
+      else if ($('kbp').classList.contains('open')) $('kbp').classList.remove('open');
+      return;
+    }
+    if (/^Arrow/.test(k)) { stop(); D.show(D.current().index + (k === 'ArrowDown' || k === 'ArrowRight' ? 1 : -1)); return; }
+    if (k === 'PageUp' || k === 'PageDown' || k === 'Home' || k === 'End') return;
+    if (k.length === 1) {
+      if (k === '?' || k === '？') { stop(); help(); }
+      else if (low === 'n') { stop(); if (has('v-nonotes')) $('ntb').click(); else toggleNotes(); }
+      else if (PASS[low]) setTimeout(function () { D.fit(); refresh(); }, 80);
+      else stop();
+    }
   }, true);
   addEventListener('beforeunload', function (e) { if (dirty().length) { e.preventDefault(); e.returnValue = ''; } });
 
   D.history = history;
   D.unsaved = function () { return dirty().length; };
   D.ed = { start: start, commit: commit, cur: current, save: save, discard: discard, undo: undo, redo: redo, bold: bold, sup: sup, link: askLink, colour: colour };
+  D.shell = { view: function () { return view; }, set: setView, select: function () {}, sel: function () { return null; } };
 
   get('api/edit').then(function (res) {
     if (res.code !== 200) return;
@@ -984,12 +1205,20 @@
     raws = res.body.raws;
     hadHistory = !!res.body.undo;
     if (!local) return;
-    document.body.insertBefore(top, document.body.firstChild);
-    document.body.classList.add('fz-ed', 'ed-can');
-    refresh();
-    D.fit();
-    var tab = null;
-    try { tab = sessionStorage.getItem(TAB); sessionStorage.removeItem(TAB); } catch (e) {}
-    if (tab && D.right) setTimeout(function () { D.right.open(tab); D.fit(); }, 0);
+    [top, left, status].forEach(function (n) { document.body.appendChild(n); });
+    document.body.classList.add('ed-can');
+    var back = el('button', '', '回到编辑'), bar = $('bar');
+    back.id = 'shb';
+    back.onclick = function () { if (full()) document.exitFullscreen(); else setView('edit'); };
+    bar.appendChild(back);
+    if (Q.has('show')) return;
+    setView('edit');
+    if (startAt) {
+      try { window.history.replaceState(null, "", startAt); } catch (e) {}
+      D.fromHash();
+    }
+    var keptTab = null;
+    try { keptTab = sessionStorage.getItem(TAB); sessionStorage.removeItem(TAB); } catch (e) {}
+    if (keptTab) setTimeout(function () { openRight(keptTab); }, 0);
   }).catch(function () {});
 })();
