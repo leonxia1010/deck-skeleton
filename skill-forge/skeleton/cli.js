@@ -25324,7 +25324,15 @@ function measure(lang, scale) {
       const taller = (Math.max(0, bottom - inner.bottom) + Math.max(0, inner.top - top)) / scale;
       const wider = left === Infinity ? 0 : (Math.max(0, right - inner.right) + Math.max(0, inner.left - left)) / scale;
       if (taller > SLACK || wider > SLACK)
-        out.push({ n: k + 1, page: slide.getAttribute("data-page") ?? String(k + 1), id: block.getAttribute("data-id"), taller, wider });
+        out.push({ n: k + 1, page: slide.getAttribute("data-page") ?? String(k + 1), id: block.getAttribute("data-id"), taller, wider, table: false });
+    });
+    slide.querySelectorAll("table.t").forEach((table) => {
+      const block = table.closest("[data-id]");
+      if (!block)
+        return;
+      const taller = (table.offsetHeight - block.offsetHeight) / scale;
+      if (taller > SLACK)
+        out.push({ n: k + 1, page: slide.getAttribute("data-page") ?? String(k + 1), id: block.getAttribute("data-id"), taller, wider: 0, table: true });
     });
     slide.classList.remove("on");
   });
@@ -25333,6 +25341,8 @@ function measure(lang, scale) {
 var overflowScript = (lang, scale) => `(${measure.toString()})(${JSON.stringify(lang)}, ${scale})`;
 function overflowText(o) {
   const pt = (v) => `${Math.round(v * 2) / 2} pt`;
+  if (o.table)
+    return `\u5757 ${o.id} \u7684\u8868\u683C\u88AB\u5B57\u6491\u9AD8\uFF0C\u6BD4\u6846\u9AD8 ${pt(o.taller)}`;
   const parts = [o.taller > 1 ? `\u6BD4\u6846\u9AD8 ${pt(o.taller)}` : "", o.wider > 1 ? `\u6BD4\u6846\u5BBD ${pt(o.wider)}` : ""].filter(Boolean);
   return `\u5757 ${o.id} \u7684\u5B57\u8D85\u51FA\u81EA\u5DF1\u7684\u6846\uFF1A${parts.join("\uFF0C")}`;
 }
