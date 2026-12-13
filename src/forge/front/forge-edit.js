@@ -854,7 +854,7 @@
         if (r.code !== 200) { out.appendChild(el('p', 'rv-hint', r.body.error)); return; }
         r.body.hits.forEach(function (h) {
           var row = el('div', 'rv-mark');
-          row.appendChild(el('span', 'rv-quote', (D.pages.indexOf(h.page) + 1) + '  ' + h.page + (D.langs.length > 1 ? '　' + h.lang : '') + (h.cell ? '　' + h.cell : '')));
+          row.appendChild(el('span', 'rv-quote', (h.file === 'deck.forge' ? t('母版', 'Master') : (D.pages.indexOf(h.page) + 1) + '  ' + h.page) + (D.langs.length > 1 ? '　' + h.lang : '') + (h.cell ? '　' + h.cell : '')));
           row.appendChild(el('p', 'rv-hint', '「' + clip(h.old, 60) + '」'));
           out.appendChild(row);
         });

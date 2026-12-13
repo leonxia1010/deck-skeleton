@@ -658,13 +658,13 @@ export function replaceAll(root: string, body: Json, shown: Shown): { hits: Hit[
   const wanted = Array.isArray(body.langs) && body.langs.length ? all.filter(l => (body.langs as Json[]).includes(l)) : all;
   const batch = "b" + Date.now().toString(36), what = `全部替换：${find} → ${to}`;
   const hits: Hit[] = [], made: Change[] = [], files: string[] = [];
-  for (const file of forgeFiles(root).filter(f => f !== DECK_FILE)) {
+  for (const file of forgeFiles(root)) {
     const doc = load(root, file, shown);
     const changes: Change[] = [];
     for (const lang of wanted) {
       for (const block of walk(blocksOf(doc.raw, file, lang))) {
         const id = block.id as string, key = textKeyOf(block);
-        const hit = (cell: string, old: Json | undefined, now: Json | undefined) => hits.push({ file, page: pageName(file), lang, id, cell, old: plain(old), new: plain(now) });
+        const hit = (cell: string, old: Json | undefined, now: Json | undefined) => hits.push({ file, page: file === DECK_FILE ? "母版" : pageName(file), lang, id, cell, old: plain(old), new: plain(now) });
         const steps: Step[] = [];
         if (key !== null) {
           const now = swapText(block[key], find, to)!;

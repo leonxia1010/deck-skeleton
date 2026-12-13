@@ -459,6 +459,17 @@ describe("forge 版全部替换", () => {
       expect((await deck.call("POST", "/api/replace", { find: "", to: "x" })).status).toBe(409);
     }));
 
+  test("母版里的字也换，预览里列成母版；整批撤掉也回去", () =>
+    withDeck(async deck => {
+      const dry = await deck.call("POST", "/api/replace", { find: "咖啡  2027", to: "咖啡  2028" });
+      expect(dry.body.hits.map((h: Record<string, string>) => [h.file, h.page, h.lang, h.id])).toEqual([["deck.forge", "母版", "zh", "foot"]]);
+      const done = await deck.call("POST", "/api/replace", { find: "咖啡  2027", to: "咖啡  2028", write: true });
+      expect(done.body.files).toEqual(["deck.forge"]);
+      expect(block(deck.dir, "deck.forge", "zh", "foot").tbox).toEndWith("  2028 年开店计划");
+      expect((await deck.call("POST", "/api/undo", { batch: done.body.batch })).status).toBe(200);
+      expect(block(deck.dir, "deck.forge", "zh", "foot").tbox).toEndWith("  2027 年开店计划");
+    }));
+
   test("整批撤掉：一起回去；后来又改过的那一处留着，说有几处没撤", () =>
     withDeck(async deck => {
       const done = await deck.call("POST", "/api/replace", { find: "上海", to: "沪", langs: ["zh"], write: true });
