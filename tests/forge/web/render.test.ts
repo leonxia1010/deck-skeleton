@@ -72,6 +72,15 @@ describe("forge 画成网页：文字", () => {
     const html = deck([{ tbox: [{ text: "one", list: "ol" }, { text: "two", list: "ol" }, { text: "dot", list: "ul" }], bbox: [0, 0, 200, 80] }]).sections[0]!;
     expect(select(html, ".bu").map(found => found.text)).toEqual(["1.", "2.", "•"]);
   });
+
+  test("编号照 PowerPoint 数：同一级中间隔了圆点、没编号的段或换了编号样子就从 1 重数，下一级不打断上一级", () => {
+    const marks = (items: JsonObject[]) => select(deck([{ tbox: items, bbox: [0, 0, 200, 200] }]).sections[0]!, ".bu").map(found => found.text);
+    expect(marks([{ text: "a", list: "ol" }, { text: "b", list: "ol" }, { text: "c", list: "ul" }, { text: "d", list: "ol" }, { text: "e", list: "ol" }])).toEqual(["1.", "2.", "•", "1.", "2."]);
+    expect(marks([{ text: "a", list: "ol" }, { text: "b", list: "ol" }, { text: "c", list: "ol, a" }, { text: "d", list: "ol, a" }])).toEqual(["1.", "2.", "a.", "b."]);
+    expect(marks([{ text: "a", list: "ol" }, { text: "b", list: "ol" }, { text: "c", list: "ol, 1@({})" }, { text: "d", list: "ol, 1@({})" }])).toEqual(["1.", "2.", "(1)", "(2)"]);
+    expect(marks([{ text: "a", list: "ol" }, { text: "b", list: "ol1" }, { text: "c", list: "ol1" }, { text: "d", list: "ol" }, { text: "e", list: "ol1" }])).toEqual(["1.", "1.", "2.", "2.", "1."]);
+    expect(marks([{ text: "a", list: "ol" }, { text: "b", list: "ol" }, { text: "plain" }, { text: "c", list: "ol" }])).toEqual(["1.", "2.", "1."]);
+  });
 });
 
 describe("forge 画成网页：形状、线、图片", () => {
