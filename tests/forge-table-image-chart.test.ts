@@ -251,6 +251,7 @@ describe("转 PPT 的图表", () => {
     expect([seriesName(series!), findAll(series, "c:val/c:numRef/c:numCache/c:pt/c:v").map(node => Number(node.textContent))]).toEqual(["Revenue", [12.5, 18.2]]);
     expect([find(simple, "c:chart/c:legend"), find(simple, "c:chart/c:title")]).toEqual([undefined, undefined]);
     expect(find(simple, "c:chart/c:plotArea/c:valAx/c:majorGridlines")).toBeUndefined();
+    expect(find(plot(simple), "c:varyColors")!.getAttribute("val")).toBe("0");
 
     const styledSeries = find(plot(styled), "c:ser")!;
     expect(find(styledSeries, "c:spPr/a:solidFill/a:srgbClr")!.getAttribute("val")).toBe("211C3C");

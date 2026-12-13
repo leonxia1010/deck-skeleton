@@ -16768,6 +16768,7 @@ function columnXml(data) {
       <c:barChart>
 ` + `        <c:barDir val="col"/>
         <c:grouping val="clustered"/>
+        <c:varyColors val="0"/>
 ` + `${series}        <c:axId val="-2068027336"/>
         <c:axId val="-2113994440"/>
       </c:barChart>

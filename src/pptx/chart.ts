@@ -104,7 +104,7 @@ function columnXml(data: ChartData): string {
   const series = allSeries(data);
   return (
     `${HEAD}  <c:date1904 val="0"/>\n  <c:chart>\n    <c:autoTitleDeleted val="0"/>\n    <c:plotArea>\n      <c:barChart>\n` +
-    '        <c:barDir val="col"/>\n        <c:grouping val="clustered"/>\n' +
+    '        <c:barDir val="col"/>\n        <c:grouping val="clustered"/>\n        <c:varyColors val="0"/>\n' +
     `${series}        <c:axId val="-2068027336"/>\n        <c:axId val="-2113994440"/>\n      </c:barChart>\n` +
     categoryAxis("-2068027336", "-2113994440", false) +
     valueAxis("-2113994440", "-2068027336", "        <c:scaling/>\n", "", "") +
