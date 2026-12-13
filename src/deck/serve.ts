@@ -31,6 +31,7 @@ class BuildFailed extends DeckError {}
 class ExportRefused extends DeckError {}
 
 export const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 const PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
 const BOX_KEYS = ["x", "y", "w", "h"];
@@ -99,6 +100,13 @@ function isNumber(v: Json | undefined): v is number | bigint {
 
 function roundToInt(v: number | bigint): bigint {
   return typeof v === "bigint" ? v : BigInt(roundInt(v));
+}
+
+function foreign(req: Request): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin" && site !== "none") return true;
+  const origin = req.headers.get("origin");
+  return origin !== null && origin !== new URL(req.url).origin;
 }
 
 function broken(e: unknown): Response {
@@ -626,11 +634,12 @@ export class Service {
 
   handle(req: Request, ip: string): Promise<Response> | Response {
     const url = new URL(req.url);
-    const local = LOCAL.has(ip);
+    const local = LOCAL.has(ip) && LOOPBACK.test(req.headers.get("host") ?? "");
     if (req.method === "GET") {
       const route = Object.hasOwn(this.gets, url.pathname) ? this.gets[url.pathname] : undefined;
       return route ? route(url, local) : reply(404, "not found", "text/plain");
     }
+    if (foreign(req)) return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
     if (req.method === "POST") return this.post(req, url.pathname, local);
     if (req.method === "PUT") return this.put(req, url.pathname, local);
     return reply(501, `Unsupported method (${JSON.stringify(req.method)})`, "text/plain");

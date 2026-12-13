@@ -17,17 +17,30 @@ const PAD = 6.5;
 const INSET = 10.6;
 const TICK = 3.5;
 const VALUE_GAP = 8.7;
-const CATEGORY_GAP = 5.8;
-const LEGEND_GAP = 1.5;
-const LEGEND_GAP_BELOW = 0.8;
-const DOUGHNUT_SHARE = 0.84;
+const LEGEND_SIDE = 12;
+const LEGEND_SIDE_EM = 0.38;
+const LEGEND_SIDE_SHARE = 0.38;
+const LEGEND_ROW = 1.5;
+const LEGEND_BAND = 11.94;
+const LEGEND_BAND_EM = 1.108;
 const LINE_WIDTH = 2.25;
 const AXIS_WIDTH = 0.75;
 const LINE_HEIGHT = 1.2;
 const LEGEND_PITCH = 1.7;
 const DEFAULT_GAP = 150;
 const LABEL_OFFSET = 3;
+const LINE_LABEL_GAP = 8.5;
 const HOLE = 0.5;
+const LABELLED_SHARE = 0.859;
+const MAX_STEPS = 10;
+const TICK_PITCH = 1.14;
+const TICK_TRIM = 6.62;
+const TICK_TRIM_EM = 0.3;
+const LIFT_SHARE = 6;
+const HEADROOM = 0.05;
+const TOP_ROOM = 0.42;
+const CATEGORY_DROP = 0.56;
+const CATEGORY_ROOM = 1.76;
 const ACCENTS = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"];
 const WIDTHS: Readonly<Record<string, number>> = Object.fromEntries(
   [...' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~'].map((char, index) => [
@@ -64,21 +77,30 @@ export function formatNumber(value: number, code: string): string {
   return `${scaled < 0 && Number(fixed) !== 0 ? "-" : ""}${prefix}${body}${suffix}`;
 }
 
-function niceStep(range: number): number {
-  const rough = range / 10;
+function niceStep(rough: number): number {
   const power = 10 ** Math.floor(Math.log10(rough));
-  return [1, 2, 5, 10].map(step => step * power).find(step => step >= rough - 1e-12)!;
+  return [1, 2, 5, 10].map(step => step * power).find(step => step >= rough * (1 - 1e-9))!;
 }
 
-function scale(values: readonly number[], given: JsonObject): readonly [number, number, number] {
-  const low = Math.min(0, ...values);
-  const high = Math.max(0, ...values);
+function maxSteps(height: number, size: number): number {
+  return Math.min(MAX_STEPS, Math.max(1, Math.floor((height - TICK_TRIM - TICK_TRIM_EM * size) / (TICK_PITCH * size))));
+}
+
+function scale(values: readonly number[], given: JsonObject, steps: number): readonly [number, number, number] {
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const spread = high - low || Math.abs(high);
   const fixedMin = typeof given.min === "number" ? given.min : null;
   const fixedMax = typeof given.max === "number" ? given.max : null;
-  const spread = (fixedMax ?? high) - (fixedMin ?? low) || 1;
-  const step = niceStep(spread + spread * 0.05);
-  const min = fixedMin ?? (low < 0 ? Math.floor((low - spread * 0.05) / step) * step : 0);
-  const max = fixedMax ?? Math.ceil((high + spread * 0.05) / step - 1e-9) * step;
+  const lifted = (edge: number) => spread < Math.abs(edge) / LIFT_SHARE;
+  const floor = fixedMin ?? (low >= 0 ? (lifted(high) ? low - spread / 2 : 0) : null);
+  const ceiling = fixedMax ?? (high <= 0 ? (lifted(low) ? high + spread / 2 : 0) : null);
+  const bottom = floor ?? low - HEADROOM * ((ceiling ?? high) - low);
+  let top = ceiling ?? high + HEADROOM * (high - (floor ?? low));
+  if (top <= bottom) top = bottom + 1;
+  const step = niceStep((top - bottom) / steps);
+  const min = fixedMin ?? Math.floor(bottom / step + 1e-9) * step;
+  const max = fixedMax ?? Math.ceil(top / step - 1e-9) * step;
   return [min, max > min ? max : min + step, step];
 }
 
@@ -148,27 +170,37 @@ function drawLegend(entries: readonly (readonly [string, number])[], colorOf: (i
     else draw.out.push(`<rect x="${num(x)}" y="${num(y - key / 2)}" width="${num(key)}" height="${num(key)}" fill="${escapeHtml(colorOf(index))}"/>`);
     textSvg({ x: x + key + gap, y, text: name, style, anchor: "start" }, draw);
   };
+  const width = Math.max(...widths);
   if (position === "bottom" || position === "top") {
     const spacing = size;
-    const total = widths.reduce((sum, width) => sum + width, 0) + spacing * (entries.length - 1);
-    let x = (area.left + area.right - total) / 2;
-    const y = position === "bottom" ? area.bottom - across / 2 : area.top + across / 2;
-    entries.forEach(([name, index], at) => {
-      drawEntry(x, y, name, index);
-      x += widths[at]! + spacing;
-    });
-    if (position === "bottom") plot.bottom = area.bottom - across - size * LEGEND_GAP_BELOW;
-    else plot.top = area.top + across + size * LEGEND_GAP_BELOW;
+    const sum = (list: readonly number[]) => list.reduce((total, item) => total + item, 0) + spacing * (list.length - 1);
+    const room = area.right - area.left;
+    const perRow = sum(widths) <= room ? entries.length : Math.max(1, Math.floor((room + spacing) / (width + spacing)));
+    const rows = Math.ceil(entries.length / perRow);
+    const pitch = LEGEND_ROW * size;
+    const first = position === "bottom" ? area.bottom - across / 2 - (rows - 1) * pitch : area.top + across / 2;
+    for (let row = 0; row < rows; row++) {
+      const slice = entries.slice(row * perRow, (row + 1) * perRow);
+      const sizes = perRow === entries.length ? widths : slice.map(() => width);
+      let x = (area.left + area.right - sum(sizes)) / 2;
+      slice.forEach(([name, index], at) => {
+        drawEntry(x, first + row * pitch, name, index);
+        x += sizes[at]! + spacing;
+      });
+    }
+    const band = LEGEND_BAND + LEGEND_BAND_EM * size + (rows - 1) * pitch;
+    if (position === "bottom") plot.bottom = area.bottom - band;
+    else plot.top = area.top + band;
     return plot;
   }
-  const width = Math.max(...widths);
   const pitch = size * LEGEND_PITCH;
   const height = pitch * entries.length;
   const x = position === "left" ? area.left : area.right - width;
   const top = (area.top + area.bottom - height) / 2;
   entries.forEach(([name, index], at) => drawEntry(x, top + pitch * (at + 0.5), name, index));
-  if (position === "left") plot.left = area.left + width + size * LEGEND_GAP;
-  else plot.right = x - size * LEGEND_GAP;
+  const taken = Math.min(width + LEGEND_SIDE_EM * size + LEGEND_SIDE, LEGEND_SIDE_SHARE * (area.right - area.left + 2 * INSET));
+  if (position === "left") plot.left = area.left + taken;
+  else plot.right = area.right - taken;
   return plot;
 }
 
@@ -183,18 +215,21 @@ function drawAxes(kind: string, series: readonly Series[], categories: readonly 
   const ySpec = isObject(axes.y) ? axes.y : {};
   const xStyle = mergeStyle(style, parseSt(isObject(xSpec.labels) ? xSpec.labels.st : undefined));
   const yStyle = mergeStyle(style, parseSt(isObject(ySpec.labels) ? ySpec.labels.st : undefined));
-  const values = series.flatMap(item => item.values.filter((value): value is number => value !== null));
-  const [min, max, step] = scale(values.length ? values : [0], ySpec);
-  const format = series[0]?.format ?? "General";
-  const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
   const yShown = shown(ySpec);
   const xShown = shown(xSpec);
+  const [ySize, xSize] = [yStyle.sizePt ?? DEFAULT_SIZE, xStyle.sizePt ?? DEFAULT_SIZE];
+  const top = yShown ? Math.max(area.top, outer.top + TOP_ROOM * ySize) : area.top;
+  const bottom = xShown ? outer.bottom - CATEGORY_ROOM * xSize : area.bottom;
+  const values = series.flatMap(item => item.values.filter((value): value is number => value !== null));
+  const [min, max, step] = scale(values.length ? values : [0], ySpec, maxSteps(bottom - top, ySize));
+  const format = series[0]?.format ?? "General";
+  const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
   const labelWidth = yShown ? Math.max(...ticks.map(value => textWidth(formatNumber(value, format), yStyle))) : 0;
   const plot: Box = {
-    left: yShown ? Math.max(area.left, outer.left + labelWidth + VALUE_GAP) : area.left,
-    top: yShown ? Math.max(area.top, lineHeight(yStyle) / 2) : area.top,
+    left: Math.max(yShown ? Math.max(area.left, outer.left + labelWidth + VALUE_GAP) : area.left, xShown && kind === "area" && categories.length ? area.left + textWidth(categories[0]!, xStyle) / 2 : 0),
+    top,
     right: xShown && kind === "area" && categories.length ? area.right - textWidth(categories.at(-1)!, xStyle) / 2 : area.right,
-    bottom: xShown ? outer.bottom - CATEGORY_GAP - lineHeight(xStyle) : area.bottom,
+    bottom,
   };
   const y = (value: number) => plot.bottom - ((value - min) / (max - min)) * (plot.bottom - plot.top);
   const between = kind !== "area";
@@ -220,7 +255,7 @@ function drawAxes(kind: string, series: readonly Series[], categories: readonly 
         lineSvg(at, baseline, at, baseline + TICK, xColor, draw);
       }
     }
-    categories.forEach((name, index) => textSvg({ x: x(index), y: plot.bottom + CATEGORY_GAP + lineHeight(xStyle) / 2, text: name, style: xStyle, anchor: "middle" }, draw));
+    categories.forEach((name, index) => textSvg({ x: x(index), y: baseline + (CATEGORY_ROOM - CATEGORY_DROP) * xSize, text: name, style: xStyle, anchor: "middle" }, draw));
   }
   return [plot, y, x, slot];
 }
@@ -236,9 +271,16 @@ function pointColor(item: Series, index: number, draw: Draw, box: readonly [numb
 }
 
 function drawCartesian(kind: string, series: readonly Series[], categories: readonly string[], spec: JsonObject, style: Style, area: Box, outer: Box, draw: Draw): void {
-  const [plot, y, x, slot] = drawAxes(kind, series, categories, isObject(spec.axes) ? spec.axes : {}, style, area, outer, draw);
+  const axes: string[] = [];
+  const [plot, y, x, slot] = drawAxes(kind, series, categories, isObject(spec.axes) ? spec.axes : {}, style, area, outer, { ...draw, out: axes });
+  drawSeries(kind, series, spec, style, plot, y, x, slot, draw);
+  draw.out.push(...axes);
+}
+
+function drawSeries(kind: string, series: readonly Series[], spec: JsonObject, style: Style, plot: Box, y: (value: number) => number, x: (index: number) => number, slot: number, draw: Draw): void {
   const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top] as const;
-  const zero = y(0);
+  const clamp = (at: number) => Math.max(plot.top, Math.min(plot.bottom, at));
+  const zero = clamp(y(0));
   if (kind === "column" || kind === "bar") {
     const gap = typeof spec.bar_gap === "number" ? spec.bar_gap : DEFAULT_GAP;
     const width = slot / (series.length + gap / 100);
@@ -248,16 +290,18 @@ function drawCartesian(kind: string, series: readonly Series[], categories: read
       item.values.forEach((value, index) => {
         if (value === null) return;
         const left = plot.left + slot * index + (slot - width * series.length) / 2 + width * seriesIndex;
-        const top = Math.min(y(value), zero);
+        const end = clamp(y(value));
+        const top = Math.min(end, zero);
         const own = Array.isArray(item.spec.points) && (item.spec.points as readonly Json[]).some(point => isObject(point) && point.index === index);
         const color = own ? pointColor(item, index, draw, box) : seriesColor(item, seriesIndex, draw, box);
-        draw.out.push(`<rect x="${num(left)}" y="${num(top)}" width="${num(width)}" height="${num(Math.abs(zero - y(value)))}" fill="${escapeHtml(color)}"/>`);
+        draw.out.push(`<rect x="${num(left)}" y="${num(top)}" width="${num(width)}" height="${num(Math.abs(zero - end))}" fill="${escapeHtml(color)}"/>`);
         if (label === null) return;
         const [options, labelStyle] = label;
         const position = str(options.position ?? "outside");
         const text = formatNumber(value, truthy(options.format) ? str(options.format!) : item.format);
         const half = lineHeight(labelStyle) / 2;
-        const at = position === "inside" ? y(value) + half + LABEL_OFFSET : position === "center" ? (y(value) + zero) / 2 : y(value) - half - LABEL_OFFSET;
+        const away = end > zero ? -1 : 1;
+        const at = position === "inside" ? end + away * (half + LABEL_OFFSET) : position === "center" ? (end + zero) / 2 : end - away * (half + LABEL_OFFSET);
         labels.push({ x: left + width / 2, y: at, text, style: labelStyle, anchor: "middle" });
       });
     });
@@ -277,7 +321,8 @@ function drawCartesian(kind: string, series: readonly Series[], categories: read
     item.values.forEach((value, index) => {
       if (value === null) return;
       const text = formatNumber(value, truthy(options.format) ? str(options.format!) : item.format);
-      textSvg({ x: x(index), y: y(value) - lineHeight(labelStyle) / 2 - LABEL_OFFSET, text, style: labelStyle, anchor: "middle" }, draw);
+      if (kind === "line") textSvg({ x: x(index) + LINE_LABEL_GAP, y: y(value), text, style: labelStyle, anchor: "start" }, draw);
+      else textSvg({ x: x(index), y: y(value) - lineHeight(labelStyle) / 2 - LABEL_OFFSET, text, style: labelStyle, anchor: "middle" }, draw);
     });
   });
 }
@@ -296,9 +341,10 @@ function wedge(cx: number, cy: number, outer: number, inner: number, from: numbe
 
 function drawRound(kind: string, series: readonly Series[], style: Style, plot: Box, draw: Draw): void {
   const fit = Math.min(plot.right - plot.left, plot.bottom - plot.top);
-  const radius = Math.max(kind === "pie" ? fit / 2 : (fit * DOUGHNUT_SHARE) / 2, 1);
-  const [cx, cy] = [(plot.left + plot.right) / 2, (plot.top + plot.bottom) / 2];
   const rings = kind === "pie" ? series.slice(0, 1) : series;
+  const labelled = rings.some(item => truthy(item.spec.labels));
+  const radius = Math.max((fit / 2) * (labelled ? LABELLED_SHARE : 1), 1);
+  const [cx, cy] = [(plot.left + plot.right) / 2, (plot.top + plot.bottom) / 2];
   const box = [cx - radius, cy - radius, radius * 2, radius * 2] as const;
   const hole = kind === "doughnut" ? radius * HOLE : 0;
   const thickness = (radius - hole) / Math.max(rings.length, 1);
@@ -365,9 +411,9 @@ export function renderChart(block: Block, ctx: Context, web: Web): Part | null {
   }
   const labels: Box = {
     left: area.left === INSET ? outer.left : area.left,
-    top: area.top === INSET ? outer.top : area.top,
+    top: outer.top + area.top - INSET,
     right: area.right === width - INSET ? outer.right : area.right,
-    bottom: area.bottom === height - INSET ? outer.bottom : area.bottom,
+    bottom: outer.bottom - (height - INSET - area.bottom),
   };
   if (round) drawRound(kind, series, style, area, draw);
   else drawCartesian(kind, series, categories, spec, style, area, labels, draw);

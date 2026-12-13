@@ -3,11 +3,16 @@ import { join } from "node:path";
 import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
 import { exportName, versionName } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
-import { lay, WIDE_IN } from "../deck/topdf.ts";
+import { lay } from "../deck/topdf.ts";
 import { purePath } from "../deck/topptx.ts";
 import { assemble, stampIds } from "./build.ts";
 import { loadDeck } from "./deck.ts";
 import { versionOf } from "./flatten.ts";
+import { SCALE } from "./web/paint.ts";
+
+const POINTS_PER_INCH = 72;
+const CSS_PX_PER_INCH = 96;
+const fitted = (width: number) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); })()`;
 
 export async function pdf(root: string, vid: string, lang: string | null, output: string | null, keep: boolean): Promise<void> {
   const deck = loadDeck(root);
@@ -19,6 +24,7 @@ export async function pdf(root: string, vid: string, lang: string | null, output
   const scratch = workDir("deck-pdf-");
   try {
     const [html, info] = await assemble(deck, vid, false);
+    const [width, height] = info.size;
     for (const w of info.warnings) console.log("注意，" + w);
     const page = join(scratch.path, "print.html");
     writeFileSync(page, html);
@@ -29,9 +35,10 @@ export async function pdf(root: string, vid: string, lang: string | null, output
       for (const l of langs) {
         await load(chrome, s, page, l, "");
         const { count }: { count: number } = await evaluate(chrome, s, lay(l));
+        await evaluate(chrome, s, fitted(width));
         const printed = await chrome.call("Page.printToPDF", {
-          paperWidth: WIDE_IN[0], paperHeight: WIDE_IN[1], marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
-          scale: 2 / 3, printBackground: true, preferCSSPageSize: false,
+          paperWidth: width / SCALE / POINTS_PER_INCH, paperHeight: height / SCALE / POINTS_PER_INCH, marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
+          scale: CSS_PX_PER_INCH / POINTS_PER_INCH / SCALE, printBackground: true, preferCSSPageSize: false,
         }, s, 600);
         const out = output !== null ? purePath(output) : join(root, exportName(root, deck.config, vid, l, ".pdf"));
         writeFileSync(out + ".tmp", Buffer.from(printed.data, "base64"));

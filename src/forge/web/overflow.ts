@@ -1,10 +1,11 @@
-export type Overflow = { n: number; page: string; id: string; taller: number; wider: number };
+export type Overflow = { n: number; page: string; id: string; taller: number; wider: number; table: boolean };
 
 function measure(lang: string, scale: number): Overflow[] {
   const SLACK = 1;
   const HANG = /[\s，。、；：！？）」』”’,.]/;
   const stage = document.getElementById("stage")!;
   stage.style.transform = "none";
+  stage.querySelectorAll<HTMLElement>(".b, .tb").forEach(node => (node.style.transform = "none"));
   const slides = Array.from(stage.querySelectorAll<HTMLElement>(`.slide[lang="${lang}"]`));
   slides.forEach(s => s.classList.remove("on"));
   const out: Overflow[] = [];
@@ -37,7 +38,13 @@ function measure(lang: string, scale: number): Overflow[] {
       if (top === Infinity) return;
       const taller = (Math.max(0, bottom - inner.bottom) + Math.max(0, inner.top - top)) / scale;
       const wider = left === Infinity ? 0 : (Math.max(0, right - inner.right) + Math.max(0, inner.left - left)) / scale;
-      if (taller > SLACK || wider > SLACK) out.push({ n: k + 1, page: slide.getAttribute("data-page") ?? String(k + 1), id: block.getAttribute("data-id")!, taller, wider });
+      if (taller > SLACK || wider > SLACK) out.push({ n: k + 1, page: slide.getAttribute("data-page") ?? String(k + 1), id: block.getAttribute("data-id")!, taller, wider, table: false });
+    });
+    slide.querySelectorAll<HTMLElement>("table.t").forEach(table => {
+      const block = table.closest<HTMLElement>("[data-id]");
+      if (!block) return;
+      const taller = (table.offsetHeight - block.offsetHeight) / scale;
+      if (taller > SLACK) out.push({ n: k + 1, page: slide.getAttribute("data-page") ?? String(k + 1), id: block.getAttribute("data-id")!, taller, wider: 0, table: true });
     });
     slide.classList.remove("on");
   });
@@ -48,6 +55,7 @@ export const overflowScript = (lang: string, scale: number) => `(${measure.toStr
 
 export function overflowText(o: Overflow): string {
   const pt = (v: number) => `${Math.round(v * 2) / 2} pt`;
+  if (o.table) return `块 ${o.id} 的表格被字撑高，比框高 ${pt(o.taller)}`;
   const parts = [o.taller > 1 ? `比框高 ${pt(o.taller)}` : "", o.wider > 1 ? `比框宽 ${pt(o.wider)}` : ""].filter(Boolean);
   return `块 ${o.id} 的字超出自己的框：${parts.join("，")}`;
 }

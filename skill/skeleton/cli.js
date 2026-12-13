@@ -22621,6 +22621,7 @@ class BuildFailed extends DeckError {
 class ExportRefused extends DeckError {
 }
 var LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 var NAME2 = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 var PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
 var BOX_KEYS = ["x", "y", "w", "h"];
@@ -22682,6 +22683,13 @@ function isNumber(v) {
 }
 function roundToInt(v) {
   return typeof v === "bigint" ? v : BigInt(roundInt(v));
+}
+function foreign(req) {
+  const site = req.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin" && site !== "none")
+    return true;
+  const origin = req.headers.get("origin");
+  return origin !== null && origin !== new URL(req.url).origin;
 }
 function broken(e) {
   if (e instanceof BrokenFile)
@@ -23277,11 +23285,13 @@ class Service {
   }
   handle(req, ip) {
     const url = new URL(req.url);
-    const local = LOCAL.has(ip);
+    const local = LOCAL.has(ip) && LOOPBACK.test(req.headers.get("host") ?? "");
     if (req.method === "GET") {
       const route = Object.hasOwn(this.gets, url.pathname) ? this.gets[url.pathname] : undefined;
       return route ? route(url, local) : reply(404, "not found", "text/plain");
     }
+    if (foreign(req))
+      return json(403, { error: "\u522B\u7684\u7F51\u7AD9\u4E0D\u80FD\u6539\u8FD9\u4EFD\u7A3F\u5B50\uFF0C\u53EA\u6709\u8FD9\u4E2A\u5BA1\u7A3F\u9875\u80FD\u6539" });
     if (req.method === "POST")
       return this.post(req, url.pathname, local);
     if (req.method === "PUT")
@@ -24684,7 +24694,8 @@ ${crossBetween}      </c:valAx>
 `;
 }
 function columnXml(data) {
-  const series = allSeries(data);
+  const series = allSeries(data, `          <c:invertIfNegative val="0"/>
+`);
   return `${HEAD}  <c:date1904 val="0"/>
   <c:chart>
     <c:autoTitleDeleted val="0"/>
@@ -24692,6 +24703,7 @@ function columnXml(data) {
       <c:barChart>
 ` + `        <c:barDir val="col"/>
         <c:grouping val="clustered"/>
+        <c:varyColors val="0"/>
 ` + `${series}        <c:axId val="-2068027336"/>
         <c:axId val="-2113994440"/>
       </c:barChart>

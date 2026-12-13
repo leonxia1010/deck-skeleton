@@ -77,7 +77,7 @@ function section(document: Document, index: number, look: Look, options: WebOpti
   const env: RenderEnv = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: look.scheme };
   const root = child(rootContext(env), dumpDocument(document));
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document)[index]! }, dumpPanel(panel));
-  const web: Web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `f${index + 1}-` };
+  const web: Web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `f${index + 1}-`, mirror: [1, 1] };
   const macroWarning = (path: string, message: string) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
   const body = renderBlocks(expandBlocks(panel.blocks, macroWarning), ctx, web);
   if (truthy(panel.page_number)) warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");

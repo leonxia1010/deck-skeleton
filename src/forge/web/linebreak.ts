@@ -101,14 +101,22 @@ function breakLines(root: ParentNode = document): void {
     }
   }
 
-  for (const paragraph of Array.from(root.querySelectorAll<HTMLElement>(".p"))) {
-    if (paragraph.classList.contains("nw")) continue;
+  const paragraphs = Array.from(root.querySelectorAll<HTMLElement>(".p")).filter(paragraph => !paragraph.classList.contains("nw"));
+  const turned = new Map<HTMLElement, string>();
+  for (const paragraph of paragraphs) {
+    for (let node = paragraph.parentElement; node && !node.classList.contains("slide"); node = node.parentElement) {
+      if (node.style.transform && !turned.has(node)) turned.set(node, node.style.transform);
+    }
+  }
+  turned.forEach((_, node) => (node.style.transform = "none"));
+  for (const paragraph of paragraphs) {
     const saved = sources.get(paragraph);
     if (saved === undefined) sources.set(paragraph, paragraph.innerHTML);
     else paragraph.innerHTML = saved;
     paragraph.style.whiteSpace = "";
     breakParagraph(paragraph);
   }
+  turned.forEach((transform, node) => (node.style.transform = transform));
 }
 
 export const LINEBREAK_SCRIPT = `(() => {

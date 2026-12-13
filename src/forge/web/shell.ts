@@ -1,4 +1,4 @@
-import { escapeHtml, px } from "./paint.ts";
+import { escapeHtml, num, px } from "./paint.ts";
 
 type Deck = {
   langs: string[];
@@ -41,7 +41,9 @@ function forgeShell(): void {
 
 export const SHELL_SCRIPT = `(${forgeShell.toString()})();`;
 
-export const SHELL_CSS = [
+export const shellCss = ([width, height]: readonly [number, number]) => [
+  `#stage,#guides{width:${num(width)}px;height:${num(height)}px}`,
+  `#ov .thumb{height:calc(var(--tw,384px)*${num(height / width)})}`,
   "#stage>.slide{position:absolute;left:0;top:0}",
   "#stage.fz-lay>.slide,#stage.fz-lay [data-for]{display:block!important}",
   "#guides .fz-v{top:0;bottom:0;width:0;border-left:2px solid #e0218a}",
