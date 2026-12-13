@@ -14,6 +14,7 @@ type Stamp = Map<string, string>;
 const quiet = () => {};
 const KEEP_BUILDS = 8;
 const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace"];
+const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sources(root: string): Stamp {
   const inside = (dir: string, keep: (rel: string) => boolean, recursive: boolean) =>
@@ -198,6 +199,7 @@ export class ForgeService {
     if (req.method !== "GET" && foreign(req)) return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
     if (req.method === "PUT" && path === "/api/review") return this.putReview(req);
     if (req.method === "POST" && !local && WRITES.includes(path)) return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
+    if (req.method === "POST" && WRITES.includes(path) && !LOOPBACK.test(req.headers.get("host") ?? "")) return json(403, { error: "要用 127.0.0.1 或 localhost 打开才能改。这里能看、能提意见" });
     if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => {
       const done = edit(this.root, body, this.shown);
       return this.tokened(done, done.change !== null);
