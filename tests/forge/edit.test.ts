@@ -243,6 +243,35 @@ describe("forge 版改稿的撤销和重做", () => {
     }));
 });
 
+test("文件不是 fmt 排的：改字、删块、撤销、重做、全部替换，没动的块一个字节不变", () =>
+  withDeck(async deck => {
+    const quirks = (s: string) => s.replaceAll('"st": "@', '"st" : "@').replace(/(\[\n\s+)(\d+),/g, "$1$2.0,");
+    const r = raw(deck.dir, SUMMARY);
+    const hand = quirks(JSON.stringify(r, null, 2)) + "\n";
+    writeFileSync(join(deck.dir, SUMMARY), hand);
+    const chunks = (["zh", "en"] as const).flatMap(lang =>
+      (r[lang].blocks as { id: string }[]).map(b => ({ key: `${lang} ${b.id}`, text: quirks(JSON.stringify(b, null, 2).split("\n").join("\n      ")) })));
+    const count = (s: string, part: string) => s.split(part).length - 1;
+    const moved = (...touched: string[]) => chunks.filter(c => !touched.includes(c.key) && count(text(deck.dir, SUMMARY), c.text) !== count(hand, c.text)).map(c => c.key);
+    expect(chunks.every(c => count(hand, c.text) > 0)).toBe(true);
+
+    expect((await change(deck, SUMMARY, "zh", "c1-body", "text", { value: "页面上改的" })).status).toBe(200);
+    expect(moved("zh c1-body")).toEqual([]);
+    expect((await change(deck, SUMMARY, "zh", "c2", "delete")).status).toBe(200);
+    expect(moved("zh c1-body", "zh c2", "en c2")).toEqual([]);
+    expect((await deck.call("POST", "/api/undo")).status).toBe(200);
+    expect(moved("zh c1-body", "zh c2", "en c2")).toEqual([]);
+    expect((await deck.call("POST", "/api/redo")).status).toBe(200);
+    expect(moved("zh c1-body", "zh c2", "en c2")).toEqual([]);
+    const replaced = await deck.call("POST", "/api/replace", { find: "华东", to: "东部", write: true });
+    expect(replaced.body.files).toContain(SUMMARY);
+    expect(moved("zh c1-body", "zh c2", "en c2", "zh title")).toEqual([]);
+    expect((await deck.call("POST", "/api/undo", { batch: replaced.body.batch })).status).toBe(200);
+    expect((await deck.call("POST", "/api/undo")).status).toBe(200);
+    expect((await deck.call("POST", "/api/undo")).status).toBe(200);
+    expect(moved("zh c2", "en c2")).toEqual([]);
+  }));
+
 describe("外面同时改了同一个文件", () => {
   async function external(deck: Deck, id: string, value: string): Promise<string> {
     const { body } = await deck.call("GET", "/api/edit");

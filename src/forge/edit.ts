@@ -6,7 +6,7 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { sha1 } from "../deck/serve.ts";
 import { DECK_FILE, type Json, type Raw } from "./deck.ts";
-import { formatForge } from "./format.ts";
+import { patchForge } from "./format.ts";
 
 const OPS = ["text", "bbox", "fill", "image", "delete", "para-add", "para-del", "row-add", "row-del"] as const;
 type Op = (typeof OPS)[number];
@@ -16,7 +16,7 @@ export type Change = { id: string; ts: string; by: string; op: Op; file: string;
 type History = { applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
 type Edit = { file: string; rev: string; lang: string; id: string; op: Op; value?: Json; at?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string };
-type Doc = { file: string; rev: string; raw: Raw; langs: string[] };
+type Doc = { file: string; rev: string; text: string; raw: Raw; langs: string[] };
 type Spot = { list: Raw[]; k: number; in?: string };
 
 const HISTORY = join("review", "changes.json");
@@ -80,11 +80,11 @@ function checkFile(root: string, file: string): void {
 function load(root: string, file: string, shown: Shown): Doc {
   checkFile(root, file);
   const text = readFileSync(join(root, file), "utf8");
-  return { file, rev: shown.keep(file, text), raw: parseRaw(text, file), langs: langsOf(root) };
+  return { file, rev: shown.keep(file, text), text, raw: parseRaw(text, file), langs: langsOf(root) };
 }
 
 function store(root: string, doc: Doc, shown: Shown): string {
-  const text = formatForge(doc.raw);
+  const text = patchForge(doc.text, doc.raw);
   write(join(root, doc.file), text);
   return shown.keep(doc.file, text);
 }
@@ -508,7 +508,8 @@ function lostIds(root: string, history: History, langs: string[]): Set<string> {
     if (!docs.has(c.file)) {
       const path = join(root, c.file);
       try {
-        docs.set(c.file, existsSync(path) ? { file: c.file, rev: "", raw: parseRaw(readFileSync(path, "utf8"), c.file), langs } : null);
+        const text = existsSync(path) ? readFileSync(path, "utf8") : null;
+        docs.set(c.file, text === null ? null : { file: c.file, rev: "", text, raw: parseRaw(text, c.file), langs });
       } catch (e) {
         if (!(e instanceof BrokenFile)) throw e;
         docs.set(c.file, null);
