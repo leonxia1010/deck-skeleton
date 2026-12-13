@@ -232,8 +232,9 @@ function tableSteps(lang: string, block: Raw, at: number, adding: boolean, given
   const nextRows = [...rows], nextHeights = heights && [...heights];
   let grow = 0;
   if (adding) {
-    const value = given ?? blankLike(rows[like], r => ({ ...r, tr: Array.isArray(r.tr) ? r.tr.map(() => "") : [] }));
-    if (!isRaw(value) || !Array.isArray(value.tr)) throw new BadRequest("value 要写一行：{\"tr\": [\"…\", \"…\"]}");
+    const was = rows[like];
+    const value = given ?? (Array.isArray(was) ? was.map(() => "") : isRaw(was) ? { ...was, tr: Array.isArray(was.tr) ? was.tr.map(() => "") : [] } : { tr: [] });
+    if (!Array.isArray(value) && !(isRaw(value) && Array.isArray(value.tr))) throw new BadRequest("value 要写一行：[\"…\", \"…\"] 或 {\"tr\": [\"…\", \"…\"]}");
     nextRows.splice(at, 0, value);
     if (nextHeights) nextHeights.splice(at, 0, (grow = heights![like]!));
   } else {

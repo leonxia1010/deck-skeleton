@@ -156,6 +156,23 @@ describe("forge 版按块 id 改稿", () => {
       expect(text(deck.dir, file)).toBe(now);
     }));
 
+  test("加表格行：行写成 [格, 格] 的表格也能加，新行照这个写法", () =>
+    withDeck(async deck => {
+      const file = "pages/03-stores.forge";
+      const r = raw(deck.dir, file);
+      for (const lang of ["zh", "en"]) {
+        const table = r[lang].blocks.find((b: { id: string }) => b.id === "stores");
+        table.table = table.table.map((row: { tr: string[] }) => row.tr);
+      }
+      writeFileSync(join(deck.dir, file), JSON.stringify(r));
+      expect((await change(deck, file, "zh", "stores", "row-add", { at: 2 })).status).toBe(200);
+      expect(block(deck.dir, file, "zh", "stores").table[2]).toEqual(["", "", "", ""]);
+      expect(block(deck.dir, file, "en", "stores").table[2]).toEqual(["", "", "", ""]);
+      expect((await change(deck, file, "zh", "stores", "row-add", { at: 1, value: ["南京", "1", "11 月起", "社区街铺"] })).status).toBe(200);
+      expect(block(deck.dir, file, "zh", "stores").table[1]).toEqual(["南京", "1", "11 月起", "社区街铺"]);
+      expect((await change(deck, file, "zh", "stores", "row-add", { at: 1, value: "南京" })).status).toBe(400);
+    }));
+
   test("换图：传上来的图存进 assets/，两种语言原来是同一张就一起换", () =>
     withDeck(async deck => {
       const file = "pages/01-cover.forge";
