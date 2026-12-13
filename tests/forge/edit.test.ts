@@ -370,8 +370,29 @@ test("别的电脑连进来：能看、能写批注，改稿、撤销、重做�
     expect(text(deck.dir, "review/review.md")).toBe("# 批注\n");
   }, "192.168.1.20"));
 
+test("别的网站在同一台电脑的浏览器里发来的改稿、撤销、重做、全部替换、写批注都回 403，文件不动；本页发的照常", () =>
+  withDeck(async deck => {
+    const state = await deck.call("GET", "/api/edit");
+    const before = text(deck.dir, SUMMARY);
+    const send = (method: string, path: string, body: unknown, headers: Record<string, string>) =>
+      fetch(deck.base + path, { method, headers: { "Content-Type": "text/plain;charset=UTF-8", ...headers }, body: JSON.stringify(body) }).then(r => r.status);
+    const edit = { file: SUMMARY, rev: state.body.revs[SUMMARY], lang: "zh", id: "title", op: "text", value: "x" };
+    const sites: Record<string, string>[] = [{ Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" }, { Origin: "https://evil.example" }, { "Sec-Fetch-Site": "same-site" }];
+    for (const headers of sites) {
+      expect(await send("POST", "/api/edit", edit, headers)).toBe(403);
+      expect(await send("POST", "/api/replace", { find: "华东", to: "XX", write: true }, headers)).toBe(403);
+      expect(await send("POST", "/api/undo", null, headers)).toBe(403);
+      expect(await send("POST", "/api/redo", null, headers)).toBe(403);
+      expect(await send("PUT", "/api/review", { state: {}, md: "x" }, headers)).toBe(403);
+    }
+    expect(text(deck.dir, SUMMARY)).toBe(before);
+    expect(existsSync(join(deck.dir, "review", "review.md"))).toBe(false);
+    expect(await send("POST", "/api/edit", edit, { Origin: deck.base, "Sec-Fetch-Site": "same-origin" })).toBe(200);
+    expect(await send("PUT", "/api/review", { state: {}, md: "# 批注\n" }, { Origin: deck.base, "Sec-Fetch-Site": "same-origin" })).toBe(200);
+  }));
+
 const STORES = "pages/03-stores.forge";
-const cellOf = (dir: string, lang: string, r: number, c: number) => block(dir, STORES, lang, "stores").table[r].tr[c];
+const cellOf =(dir: string, lang: string, r: number, c: number) => block(dir, STORES, lang, "stores").table[r].tr[c];
 
 describe("forge 版改表格里的一格", () => {
   test("按 [行, 格] 改一格，只改这种语言；改动记录还是改 table 这一项", () =>

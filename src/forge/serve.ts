@@ -47,6 +47,13 @@ function where(deck: Deck, state: Json): Record<string, string | null> {
   return out;
 }
 
+function foreign(req: Request): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin" && site !== "none") return true;
+  const origin = req.headers.get("origin");
+  return origin !== null && origin !== new URL(req.url).origin;
+}
+
 export class ForgeService {
   private seen: Stamp = new Map();
   private error = "";
@@ -188,6 +195,7 @@ export class ForgeService {
   async handle(req: Request, ip: string): Promise<Response> {
     const url = new URL(req.url), path = url.pathname;
     const local = LOCAL.has(ip);
+    if (req.method !== "GET" && foreign(req)) return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
     if (req.method === "PUT" && path === "/api/review") return this.putReview(req);
     if (req.method === "POST" && !local && WRITES.includes(path)) return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
     if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => {
