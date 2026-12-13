@@ -45,3 +45,4 @@ for (const output of result.outputs) {
 }
 for (const name of ["pptx-defaults", "raster.wasm"]) cpSync(join(root, "src", "pptx", name), join(outdir, name), { recursive: true });
 if (forge) for (const name of FORGE_FRONT) cpSync(join(root, "skill", "skeleton", name), join(outdir, name));
+if (forge) cpSync(join(root, "src", "forge", "web", "preset-geometry.LICENSE"), join(outdir, "preset-geometry.LICENSE"));

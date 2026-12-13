@@ -2,9 +2,10 @@ import { roundedCorners, roundedRectSegments, type Segment } from "../../pptx/bl
 import { mod, str } from "../../python.ts";
 import type { Block } from "../../pptx/schema.ts";
 import { num } from "./paint.ts";
+import { type Layer, presetDrawing } from "./preset-geometry.ts";
 
 export type Insets = readonly [left: number, top: number, right: number, bottom: number];
-export type Outline = Readonly<{ fill: string; stroke: string; insets: Insets }>;
+export type Outline = Readonly<{ layers: readonly Layer[]; insets: Insets; wrap?: false }>;
 
 type Point = readonly [number, number];
 
@@ -22,7 +23,29 @@ function polygon(points: readonly Point[]): string {
 }
 
 function closed(d: string, insets: Insets = NONE): Outline {
-  return { fill: d, stroke: d, insets };
+  return { layers: [{ d, fill: "norm", stroke: true }], insets };
+}
+
+const SHADES: Readonly<Record<string, readonly [string, number]>> = {
+  darken: ["#000000", 0.4],
+  darkenLess: ["#000000", 0.2],
+  lighten: ["#FFFFFF", 0.4],
+  lightenLess: ["#FFFFFF", 0.2],
+};
+
+export function outlineSvg(outline: Outline, fill: string, stroke: string, opacity: number): string {
+  const strokes = !stroke.includes(`stroke="none"`);
+  const filled = fill !== "none";
+  const [only, ...rest] = outline.layers;
+  if (only && !rest.length && only.fill === "norm" && only.stroke) return `<path d="${only.d}" fill="${fill}"${stroke}/>`;
+  const fills = outline.layers.map(({ d, fill: shade }) => {
+    if (shade === null || !filled) return "";
+    const tint = SHADES[shade];
+    const base = `<path d="${d}" fill="${fill}" stroke="none"/>`;
+    return tint ? `${base}<path d="${d}" fill="${tint[0]}" fill-opacity="${num(tint[1] * opacity)}" stroke="none"/>` : base;
+  });
+  const edges = outline.layers.map(({ d, stroke: edged }) => (edged && strokes ? `<path d="${d}" fill="none"${stroke}/>` : ""));
+  return [...fills, ...edges].join("");
 }
 
 function numberOf(block: Block, key: string): number | null {
@@ -63,7 +86,7 @@ function arcs(kind: string, block: Block, w: number, h: number): Outline {
   const sweep = mod(to - from, 360) || 360;
   const [sx, sy] = onEllipse(w, h, from);
   const head = `M${num(sx)},${num(sy)} ${arcTo(w, h, from, sweep)}`;
-  if (kind === "arc") return { fill: `${head} L${num(w / 2)},${num(h / 2)} Z`, stroke: head, insets: NONE };
+  if (kind === "arc") return { layers: [{ d: `${head} L${num(w / 2)},${num(h / 2)} Z`, fill: "norm", stroke: false }, { d: head, fill: null, stroke: true }], insets: NONE };
   if (kind === "pie") return closed(`${head} L${num(w / 2)},${num(h / 2)} Z`);
   const thickness = Math.max(0, Math.min(1, numberOf(block, "thickness") ?? 0.5)) * 0.5 * Math.min(w, h);
   const [irx, iry] = [Math.max(w / 2 - thickness, 0), Math.max(h / 2 - thickness, 0)];
@@ -90,39 +113,6 @@ function arrow(block: Block, w: number, h: number): Outline {
   const sides: Readonly<Record<string, Insets>> = { right: [0, top, into, h - bottom], left: [into, top, 0, h - bottom], up: [top, into, w - bottom, 0], down: [top, 0, w - bottom, into] };
   const insets = sides[direction]!;
   return closed(polygon(local.map(place)), insets);
-}
-
-function preset(name: string, w: number, h: number): Outline | null {
-  const ss = Math.min(w, h);
-  if (name === "rect" || name === "flowChartProcess") return closed(rectangle(w, h));
-  if (name === "roundRect") return closed(roundRect(w, h, ss / 6), insetsAll(ss / 6 * 0.29289));
-  if (name === "flowChartAlternateProcess") return closed(roundRect(w, h, ss / 6), insetsAll(ss / 6 * 0.29289));
-  if (name === "ellipse" || name === "flowChartConnector") return ellipseOutline(w, h);
-  if (name === "diamond" || name === "flowChartDecision") return closed(polygon([[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]]), [w / 4, h / 4, w / 4, h / 4]);
-  if (name === "triangle") return closed(polygon([[w / 2, 0], [w, h], [0, h]]), [w / 4, h / 2, w / 4, 0]);
-  if (name === "rtTriangle") return closed(polygon([[0, 0], [w, h], [0, h]]), [w / 12, (h * 7) / 12, (w * 7) / 12, h / 12]);
-  if (name === "parallelogram" || name === "flowChartInputOutput") {
-    const x = ss * 0.25;
-    return closed(polygon([[x, 0], [w, 0], [w - x, h], [0, h]]), [x / 2, 0, x / 2, 0]);
-  }
-  if (name === "hexagon") {
-    const x = ss * 0.25;
-    return closed(polygon([[x, 0], [w - x, 0], [w, h / 2], [w - x, h], [x, h], [0, h / 2]]), [x / 2, 0, x / 2, 0]);
-  }
-  if (name === "octagon") {
-    const x = ss * 0.29289;
-    return closed(polygon([[x, 0], [w - x, 0], [w, x], [w, h - x], [w - x, h], [x, h], [0, h - x], [0, x]]), insetsAll(x / 2));
-  }
-  if (name === "pentagon") return closed(polygon([[w / 2, 0], [w, h * 0.382], [w * 0.809, h], [w * 0.191, h], [0, h * 0.382]]), [w * 0.191, h * 0.382, w * 0.191, 0]);
-  if (name === "plus") {
-    const x = ss * 0.25;
-    return closed(polygon([[x, 0], [w - x, 0], [w - x, x], [w, x], [w, h - x], [w - x, h - x], [w - x, h], [x, h], [x, h - x], [0, h - x], [0, x], [x, x]]), [0, x, 0, x]);
-  }
-  if (name === "flowChartTerminator") return closed(roundRect(w, h, Math.min(w, h) / 2));
-  if (name === "homePlate") return homePlate(w, h, ss * 0.5);
-  if (name === "chevron") return chevron(w, h, ss * 0.5);
-  if (name === "trapezoid") return trapezoid(w, h, ss * 0.25);
-  return null;
 }
 
 function insetsAll(value: number): Insets {
@@ -174,6 +164,6 @@ export function shapeOutline(kind: string, block: Block, w: number, h: number): 
   }
   if (kind === "arrow") return arrow(block, w, h);
   if (kind === "arc" || kind === "pie" || kind === "barc") return arcs(kind, block, w, h);
-  if (kind === "preset") return preset(presetName(block), w, h);
+  if (kind === "preset") return presetDrawing(presetName(block), w, h);
   return null;
 }

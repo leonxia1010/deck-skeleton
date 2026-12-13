@@ -7,7 +7,7 @@ import { type Gradient, isGradient, type Paint, parseColor, rgbOf } from "../../
 import { type BBox, type Context, child, get, paint, resolveBbox, warn } from "../../pptx/context.ts";
 import { decodeUtf8, KeyError, mod, OSError, PythonTypeError, repr, splitWhitespace, str, toFloat, truthy, ValueError } from "../../python.ts";
 import { type Block, blockType, isObject, type Json, type JsonObject, SOURCE_KEY } from "../../pptx/schema.ts";
-import { ARROW_DIRECTIONS, presetName, segmentsPath, shapeOutline } from "./geometry.ts";
+import { ARROW_DIRECTIONS, outlineSvg, presetName, segmentsPath, shapeOutline } from "./geometry.ts";
 import { colorCss, escapeHtml, gradientStops, num, px } from "./paint.ts";
 import { renderChart } from "./chart.ts";
 import { renderTable } from "./table.ts";
@@ -172,23 +172,17 @@ function shape(kind: string, block: Block, ctx: Context, web: Web): Part | null 
   const [, , width, height] = bbox;
   if (kind === "preset" && !PRESETS.has(presetName(block))) warn(ctx, `unknown preset shape ${repr(block.preset ?? null)}; drawn as a rectangle`);
   if (kind === "arrow" && !ARROW_DIRECTIONS.includes(str(block.direction ?? "right"))) warn(ctx, `unknown arrow direction ${repr(block.direction!)}; drawn pointing right`);
-  const outline = kind === "preset" && !PRESETS.has(presetName(block)) ? shapeOutline("rect", {}, width, height) : shapeOutline(kind, block, width, height);
-  if (outline === null) {
-    warn(ctx, `preset shape ${repr(presetName(block))} is drawn as a placeholder on the web page`);
-    return placeholder(bbox, presetName(block));
-  }
+  const outline = (kind === "preset" && !PRESETS.has(presetName(block)) ? shapeOutline("rect", {}, width, height) : shapeOutline(kind, block, width, height))!;
   const opacity = opacityOf(block);
   const defs: string[] = [];
   const fill = paintAttribute(paint(ctx, "fill"), width, height, ctx, web, opacity, defs);
   const stroke = strokeAttributes(ctx, width, height, web, opacity, defs);
   const drawn = fill !== "none" || !stroke.includes(`stroke="none"`);
-  let body = "";
-  if (drawn && outline.fill === outline.stroke) body = `<path d="${outline.fill}" fill="${escapeHtml(fill)}"${stroke}/>`;
-  else if (drawn) body = `<path d="${outline.fill}" fill="${escapeHtml(fill)}" stroke="none"/><path d="${outline.stroke}" fill="none"${stroke}/>`;
+  const body = drawn ? outlineSvg(outline, escapeHtml(fill), stroke, opacity) : "";
   const geometry = body ? svg(width, height, defs, body, flipCss(block) + shadowCss(block)) : "";
   const content = kind === "preset" ? (block.text ?? null) : block[kind]!;
   const [l, t, r, b] = flipped(outline.insets, block);
-  const text = textBoxHtml([l, t, width - l - r, height - t - b], content, block, ctx, web.look, textTurn(block, web));
+  const text = textBoxHtml([l, t, width - l - r, height - t - b], content, block, outline.wrap === false ? child(ctx, { word_wrap: false }) : ctx, web.look, textTurn(block, web));
   return { rect: bbox, inner: geometry + text };
 }
 
@@ -239,7 +233,7 @@ function image(block: Block, ctx: Context, web: Web): Part | null {
 
 function roundedClip(clip: JsonObject, width: number, height: number, radius: number): Segment[] {
   const outline = shapeOutline("rect", { rect: "", corner_radius: radius, ...(Array.isArray(clip.rcorners) ? { rcorners: clip.rcorners } : {}) }, width, height)!;
-  return parseSvgPath(outline.fill);
+  return parseSvgPath(outline.layers[0]!.d);
 }
 
 function scaledPath(segments: readonly Segment[]): string {
