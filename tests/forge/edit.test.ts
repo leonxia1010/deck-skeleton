@@ -229,6 +229,24 @@ describe("forge 版改稿的撤销和重做", () => {
       expect(raw(deck.dir, SUMMARY)).toEqual(JSON.parse(before));
     }));
 
+  test("删了几块再不按顺序撤：放回原来的叠放位置；外面在最前面加了一块也不乱", () =>
+    withDeck(async deck => {
+      const ids = () => raw(deck.dir, SUMMARY).zh.blocks.map((b: { id: string }) => b.id);
+      const before = ids();
+      const title = await change(deck, SUMMARY, "zh", "title", "delete");
+      const bar = await change(deck, SUMMARY, "zh", "c1-bar", "delete");
+      expect((await deck.call("POST", "/api/undo", { id: title.body.change.id })).status).toBe(200);
+      expect((await deck.call("POST", "/api/undo", { id: bar.body.change.id })).status).toBe(200);
+      expect(ids()).toEqual(before);
+
+      expect((await change(deck, SUMMARY, "zh", "c1-bar", "delete")).status).toBe(200);
+      const r = raw(deck.dir, SUMMARY);
+      r.zh.blocks.unshift({ id: "note", tbox: "外面加的一块", bbox: [56, 20, 200, 20] });
+      writeFileSync(join(deck.dir, SUMMARY), JSON.stringify(r, null, 2));
+      expect((await deck.call("POST", "/api/undo")).status).toBe(200);
+      expect(ids()).toEqual(["note", ...before]);
+    }));
+
   test("撤销的那一块在外面又改过了，撤不了，文件不动", () =>
     withDeck(async deck => {
       await change(deck, SUMMARY, "zh", "c1-body", "text", { value: "页面上改的" });

@@ -11,7 +11,7 @@ import { patchForge } from "./format.ts";
 const OPS = ["text", "bbox", "fill", "image", "delete", "para-add", "para-del", "row-add", "row-del"] as const;
 type Op = (typeof OPS)[number];
 
-export type Step = { lang: string; key?: string; at?: number; in?: string; old?: Json; new?: Json };
+export type Step = { lang: string; key?: string; at?: number; prev?: string | null; next?: string | null; in?: string; old?: Json; new?: Json };
 export type Change = { id: string; ts: string; by: string; op: Op; file: string; lang: string; block: string; steps: Step[]; batch?: string; what?: string };
 type History = { applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
@@ -135,6 +135,15 @@ function merge(now: Json | undefined, from: Json | undefined, to: Json | undefin
   return CLASH;
 }
 
+function slotFor(list: Raw[], step: Step): number {
+  const at = (id: string | null | undefined) => (typeof id === "string" ? list.findIndex(b => isRaw(b) && b.id === id) : -1);
+  if (at(step.next) >= 0) return at(step.next);
+  if (at(step.prev) >= 0) return at(step.prev) + 1;
+  if (step.prev === null) return 0;
+  if (step.next === null) return list.length;
+  return Math.min(step.at ?? list.length, list.length);
+}
+
 function apply(doc: Doc, id: string, steps: readonly Step[], forward: boolean, moved: (lang: string) => string): void {
   const [from, to] = forward ? (["old", "new"] as const) : (["new", "old"] as const);
   for (const step of forward ? steps : [...steps].reverse()) {
@@ -153,7 +162,7 @@ function apply(doc: Doc, id: string, steps: readonly Step[], forward: boolean, m
     if (step[to] === undefined) continue;
     const parent = step.in === undefined ? blocks : (blockIn(doc, step.lang, step.in)?.group as Raw[] | undefined);
     if (!parent) throw new Conflict(moved(step.lang));
-    parent.splice(Math.min(step.at ?? parent.length, parent.length), 0, step[to] as Raw);
+    parent.splice(slotFor(parent, step), 0, step[to] as Raw);
   }
 }
 
@@ -303,7 +312,9 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
     case "delete":
       return [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
         const spot = find(blocksOf(doc.raw, doc.file, lang), edit.id);
-        return spot ? [{ lang, at: spot.k, ...(spot.in === undefined ? {} : { in: spot.in }), old: spot.list[spot.k]! }] : [];
+        if (!spot) return [];
+        const idAt = (k: number) => (k < 0 || k >= spot.list.length ? null : typeof spot.list[k]!.id === "string" ? (spot.list[k]!.id as string) : undefined);
+        return [{ lang, at: spot.k, prev: idAt(spot.k - 1), next: idAt(spot.k + 1), ...(spot.in === undefined ? {} : { in: spot.in }), old: spot.list[spot.k]! }];
       });
     case "para-add":
     case "para-del":
