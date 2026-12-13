@@ -26705,6 +26705,7 @@ function replaceAll2(root, body, shown) {
 var quiet = () => {};
 var KEEP_BUILDS = 8;
 var WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace"];
+var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
   const inside = (dir, keep, recursive) => existsSync14(dir) ? readdirSync9(dir, { recursive }).map(String).filter(keep).map((rel) => join16(dir, rel)) : [];
   const pages = inside(join16(root, "pages"), (f) => f.endsWith(".forge"), false);
@@ -26898,6 +26899,8 @@ class ForgeService {
       return this.putReview(req);
     if (req.method === "POST" && !local && WRITES.includes(path))
       return json(403, { error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
+    if (req.method === "POST" && WRITES.includes(path) && !LOOPBACK.test(req.headers.get("host") ?? ""))
+      return json(403, { error: "\u8981\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
     if (req.method === "POST" && path === "/api/edit")
       return this.changeSource(req, (body) => {
         const done = edit(this.root, body, this.shown);
