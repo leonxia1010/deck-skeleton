@@ -173,13 +173,13 @@
       reset.textContent = t('重新计时', 'Reset timer');
       fill(notes, c);
       var w = next.clientWidth || side.clientWidth;
-      next.style.height = Math.round(w * 9 / 16) + 'px';
+      next.style.height = Math.round(D.size ? w * D.size[1] / D.size[0] : w * 9 / 16) + 'px';
       next.innerHTML = '';
       if (n) {
         var copy = n.cloneNode(true);
         copy.removeAttribute('id');
         copy.classList.add('on');
-        copy.style.transform = 'scale(' + w / 1920 + ')';
+        copy.style.transform = 'scale(' + w / (D.size ? D.size[0] : 1920) + ')';
         next.appendChild(copy);
       } else next.appendChild(el('p', 'pv-end', t('这是最后一页', 'This is the last slide')));
       tick();

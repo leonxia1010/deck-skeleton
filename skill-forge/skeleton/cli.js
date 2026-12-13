@@ -25044,7 +25044,9 @@ function forgeShell() {
     document.fonts.ready.then(lay);
 }
 var SHELL_SCRIPT = `(${forgeShell.toString()})();`;
-var SHELL_CSS = [
+var shellCss = ([width, height]) => [
+  `#stage,#guides{width:${num(width)}px;height:${num(height)}px}`,
+  `#ov .thumb{height:calc(var(--tw,384px)*${num(height / width)})}`,
   "#stage>.slide{position:absolute;left:0;top:0}",
   "#stage.fz-lay>.slide,#stage.fz-lay [data-for]{display:block!important}",
   "#guides .fz-v{top:0;bottom:0;width:0;border-left:2px solid #e0218a}",
@@ -25121,14 +25123,16 @@ async function assemble2(deck, vid, notesUi = true) {
   const view = vid === null ? null : versionOf(deck, vid);
   const final = view !== null;
   const byLang = new Map, warnings = [];
-  let css = "", pages = [];
+  let css = "", pages = [], size = [0, 0];
   for (const lang of deck.langs) {
     const flat = flatten(deck, lang, vid);
     pages = flat.pages;
     if (!pages.length)
       throw new DeckError("\u8FD9\u4E00\u7248\u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B");
     warnings.push(...flat.warnings);
-    const web = renderDeckHtml(validateDocument(flat.doc), { baseDir: root, pages: pages.map((p) => p.name), lang, assetUrl: assetUrl(root) });
+    const parsed = validateDocument(flat.doc);
+    size = [parsed.width * SCALE, parsed.height * SCALE];
+    const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map((p) => p.name), lang, assetUrl: assetUrl(root) });
     css = web.css;
     byLang.set(lang, [...web.sections]);
     warnings.push(...web.warnings.map((w) => `\u753B${deck.langs.length > 1 ? ` ${lang} ` : ""}\u7F51\u9875\u65F6\uFF1A${w}`));
@@ -25138,6 +25142,7 @@ async function assemble2(deck, vid, notesUi = true) {
   const notes = notesOf(deck, pages, view);
   const config = {
     id: basename4(root),
+    size,
     langs: deck.langs,
     titles: Object.fromEntries(cfg.title),
     pages: pages.map((p) => p.name),
@@ -25166,7 +25171,7 @@ async function assemble2(deck, vid, notesUi = true) {
 `) + audienceCss(cfg.versions)],
     ["{{NOTES_STYLE}}", withNotes ? file("notes.css") : ""],
     ["{{THEME}}", `${css}
-${SHELL_CSS}`],
+${shellCss(size)}`],
     ["{{CONFIG}}", configJson],
     ["{{SCRIPT}}", file("deck.js")],
     ["{{REVIEW_SCRIPT}}", final ? "" : DEV_SCRIPT.map(file).join(`
@@ -25182,7 +25187,7 @@ ${SHELL_CSS}`],
   out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts));
   const names = new Set(pages.map((p) => p.name));
   const leftOut = deck.pages.filter((p) => !p.hidden && !names.has(p.name)).map((p) => p.name);
-  return [out, { vid, view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut }];
+  return [out, { vid, view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size }];
 }
 function audiencesIn(deck) {
   const out = new Set;
@@ -25507,6 +25512,9 @@ var lay = (lang) => `(async function(){
   return {count:slides.length,videos:slides.map(function(s,k){return [].some.call(s.querySelectorAll('video'),shown)&&[k+1,s.getAttribute('data-page')]}).filter(Boolean)}})()`;
 
 // src/forge/pdf.ts
+var POINTS_PER_INCH = 72;
+var CSS_PX_PER_INCH = 96;
+var fitted = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); })()`;
 async function pdf(root, vid, lang, output, keep) {
   const deck = loadDeck(root);
   stampIds(deck, (line) => console.log(line));
@@ -25519,6 +25527,7 @@ async function pdf(root, vid, lang, output, keep) {
   const scratch = workDir("deck-pdf-");
   try {
     const [html, info] = await assemble2(deck, vid, false);
+    const [width, height] = info.size;
     for (const w of info.warnings)
       console.log("\u6CE8\u610F\uFF0C" + w);
     const page = join13(scratch.path, "print.html");
@@ -25530,14 +25539,15 @@ async function pdf(root, vid, lang, output, keep) {
       for (const l of langs) {
         await load2(chrome, s, page, l, "");
         const { count } = await evaluate(chrome, s, lay(l));
+        await evaluate(chrome, s, fitted(width));
         const printed = await chrome.call("Page.printToPDF", {
-          paperWidth: WIDE_IN[0],
-          paperHeight: WIDE_IN[1],
+          paperWidth: width / SCALE / POINTS_PER_INCH,
+          paperHeight: height / SCALE / POINTS_PER_INCH,
           marginTop: 0,
           marginBottom: 0,
           marginLeft: 0,
           marginRight: 0,
-          scale: 2 / 3,
+          scale: CSS_PX_PER_INCH / POINTS_PER_INCH / SCALE,
           printBackground: true,
           preferCSSPageSize: false
         }, s, 600);

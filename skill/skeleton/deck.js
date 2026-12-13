@@ -47,15 +47,16 @@
   }
 
   D.insets = [];
+  var W = D.size ? D.size[0] : 1920, H = D.size ? D.size[1] : 1080;
   function fit() {
     var de = document.documentElement, side = [0, 0];
     if (!document.body.classList.contains('bare')) D.insets.forEach(function (f) { var s = f(); side = [Math.max(side[0], s[0]), Math.max(side[1], s[1])]; });
     var box = D.viewport && D.viewport();
     if (!box) box = { x: 0, y: 0, w: de.clientWidth - side[0], h: de.clientHeight - side[1] };
-    var k = Math.min(box.w / 1920, box.h / 1080);
+    var k = Math.min(box.w / W, box.h / H);
     stage.style.transform = 'scale(' + k + ')';
-    stage.style.left = (box.x + (box.w - 1920 * k) / 2) + 'px';
-    stage.style.top = (box.y + (box.h - 1080 * k) / 2) + 'px';
+    stage.style.left = (box.x + (box.w - W * k) / 2) + 'px';
+    stage.style.top = (box.y + (box.h - H * k) / 2) + 'px';
     if (ov.classList.contains('open')) sizeOv();
   }
 
@@ -112,7 +113,7 @@
     var w = ov.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     var cols = Math.max(2, Math.floor((w + gap) / (384 + gap))), tw = Math.min(384, Math.floor((w - (cols - 1) * gap) / cols));
     ov.style.setProperty('--tw', tw + 'px');
-    ov.style.setProperty('--ts', tw / 1920);
+    ov.style.setProperty('--ts', tw / W);
   }
   function closeOv() { ov.classList.remove('open'); ov.innerHTML = ''; }
   function toggleOv() { if (ov.classList.contains('open')) closeOv(); else openOv(); }
