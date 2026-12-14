@@ -7,22 +7,23 @@ import { Conflict } from "../deck/pages.ts";
 import { sha1 } from "../deck/serve.ts";
 import { DECK_FILE, type Json, type Raw } from "./deck.ts";
 import { patchForge } from "./format.ts";
+import { type Frame, frameOf, reframe } from "./frame.ts";
 
-const OPS = ["text", "bbox", "fill", "image", "delete", "para-add", "para-del", "row-add", "row-del"] as const;
+const OPS = ["text", "bbox", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move"] as const;
 type Op = (typeof OPS)[number];
 
 export type Step = { lang: string; key?: string; at?: number; prev?: string | null; next?: string | null; in?: string; old?: Json; new?: Json };
 export type Change = { id: string; ts: string; by: string; op: Op; file: string; lang: string; block: string; steps: Step[]; batch?: string; what?: string };
 type History = { applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
-type Edit = { file: string; rev: string; lang: string; id: string; op: Op; value?: Json; at?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string };
+type Edit = { file: string; rev: string; lang: string; id: string; op: Op; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string };
 type Doc = { file: string; rev: string; text: string; raw: Raw; langs: string[] };
 type Spot = { list: Raw[]; k: number; in?: string };
 
 const HISTORY = join("review", "changes.json");
 const NOTES = join("review", "changes.md");
-const TEXT_OPS: readonly Op[] = ["text", "para-add", "para-del"];
-const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", fill: "改填充", image: "换图", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "row-add": "加一行", "row-del": "删一行" };
+const TEXT_OPS: readonly Op[] = ["text", "para-add", "para-del", "para-move"];
+const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", fill: "改填充", image: "换图", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行" };
 const CLASH = Symbol("clash");
 const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 const KEPT = 16;
@@ -178,6 +179,16 @@ function synced(doc: Doc, edit: Edit, block: Raw, key: string, value: Json): Ste
   return [keyStep(edit.lang, block, key, value), ...twins];
 }
 
+function frameSteps(doc: Doc, edit: Edit, block: Raw, to: Frame): Step[] {
+  const from = frameOf(block);
+  if (!from) throw new Conflict(`块 ${edit.id} 没有能算出来的位置，挪不了`);
+  return [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
+    const twin = lang === edit.lang ? block : blockIn(doc, lang, edit.id);
+    if (!twin || (twin !== block && !same(frameOf(twin), from))) return [];
+    return Object.entries(reframe(twin, from, to)).map(([key, value]) => keyStep(lang, twin, key, value));
+  });
+}
+
 function textKey(block: Raw): string {
   if ("tbox" in block) return "tbox";
   if ("preset" in block) return "text";
@@ -198,11 +209,17 @@ function paras(v: Json | undefined): Json[] {
   return v === undefined ? [] : [v];
 }
 
-function slot(edit: Edit, size: number, adding: boolean): number {
-  const at = edit.at;
+function slot(edit: Edit, size: number, adding: boolean, key: "at" | "to" = "at"): number {
+  const at = edit[key];
   const top = adding ? size : size - 1;
-  if (typeof at !== "number" || !Number.isInteger(at) || at < 0 || at > top) throw new BadRequest(`at 要写 0 到 ${top} 的整数`);
+  if (typeof at !== "number" || !Number.isInteger(at) || at < 0 || at > top) throw new BadRequest(`${key} 要写 0 到 ${top} 的整数`);
   return at;
+}
+
+function moved<T>(list: readonly T[], at: number, to: number): T[] {
+  const out = [...list];
+  out.splice(to, 0, out.splice(at, 1)[0]!);
+  return out;
 }
 
 function blankLike(like: Json | undefined, empty: (r: Raw) => Raw): Json {
@@ -213,6 +230,7 @@ function paraSteps(edit: Edit, block: Raw, adding: boolean): Step[] {
   const key = textKey(block);
   const list = paras(block[key]);
   const at = slot(edit, list.length, adding);
+  if (edit.op === "para-move") return [keyStep(edit.lang, block, key, moved(list, at, slot(edit, list.length, false, "to")))];
   const next = [...list];
   if (adding) {
     const value = edit.value ?? blankLike(list[Math.max(at - 1, 0)], ({ text: _t, runs: _r, ...rest }) => ({ ...rest, text: "" }));
@@ -249,6 +267,12 @@ function tableSteps(lang: string, block: Raw, at: number, adding: boolean, given
   return steps;
 }
 
+function rowMove(lang: string, block: Raw, at: number, to: number): Step[] {
+  const rows = block.table as Json[];
+  const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? (block.row_heights as Json[]) : null;
+  return [keyStep(lang, block, "table", moved(rows, at, to)), ...(heights ? [keyStep(lang, block, "row_heights", moved(heights, at, to))] : [])];
+}
+
 function rowSteps(doc: Doc, edit: Edit, adding: boolean): Step[] {
   const tables = [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
     const block = blockIn(doc, lang, edit.id);
@@ -258,6 +282,10 @@ function rowSteps(doc: Doc, edit: Edit, adding: boolean): Step[] {
   const size = tables[0]!.size;
   if (tables.some(t => t.size !== size)) throw new Conflict(`块 ${edit.id} 的表格行数两种语言不一样（${tables.map(t => `${t.lang} ${t.size} 行`).join("、")}），没${adding ? "加" : "删"}。先把两边改成一样多的行`);
   const at = slot(edit, size, adding);
+  if (edit.op === "row-move") {
+    const to = slot(edit, size, false, "to");
+    return tables.flatMap(t => rowMove(t.lang, t.block, at, to));
+  }
   if (!adding && size === 1) throw new Conflict("只剩一行了。要删整个表格，用 delete");
   return tables.flatMap(t => tableSteps(t.lang, t.block, at, adding, t.lang === edit.lang ? edit.value : undefined));
 }
@@ -278,14 +306,16 @@ function cellSteps(edit: Edit, block: Raw): Step[] {
   return [keyStep(edit.lang, block, "table", rows.map((x, k) => (k !== r ? x : Array.isArray(x) ? next : { ...(x as Raw), tr: next })))];
 }
 
+function storeData(root: string, data: string, name: string | undefined, old: Json | undefined): string {
+  const comma = data.indexOf(",");
+  const bytes = comma >= 0 ? strictBase64(data.slice(comma + 1)) : null;
+  const head = data.slice(0, Math.max(comma, 0));
+  if (!head.startsWith("data:image/") || !bytes?.length) throw new BadRequest("data 要写图片的 data: 网址，如 data:image/png;base64,…");
+  return storedImage(root, typeof old === "string" ? old : "", name ?? "image.png", head.slice(5).split(";")[0]!, bytes);
+}
+
 function imageSrc(root: string, edit: Edit, old: Json | undefined): string {
-  if (typeof edit.data === "string") {
-    const comma = edit.data.indexOf(",");
-    const bytes = comma >= 0 ? strictBase64(edit.data.slice(comma + 1)) : null;
-    const head = edit.data.slice(0, Math.max(comma, 0));
-    if (!head.startsWith("data:image/") || !bytes?.length) throw new BadRequest("data 要写图片的 data: 网址，如 data:image/png;base64,…");
-    return storedImage(root, typeof old === "string" ? old : "", edit.name ?? "image.png", head.slice(5).split(";")[0]!, bytes);
-  }
+  if (typeof edit.data === "string") return storeData(root, edit.data, edit.name, old);
   const src = edit.src;
   if (typeof src !== "string" || !src || isAbsolute(src) || src.split(/[/\\]/).includes("..")) throw new BadRequest("换图要写 src（稿子目录里的路径，如 assets/x.png）或 data");
   if (!existsSync(join(root, src))) throw new Conflict(`${src} 不在稿子目录里`);
@@ -301,7 +331,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
     case "bbox": {
       const v = edit.value;
       if (!Array.isArray(v) || v.length !== 4 || !v.every(n => typeof n === "number" && Number.isFinite(n)) || (v[2] as number) < 0 || (v[3] as number) < 0) throw new BadRequest("value 要写 [左, 上, 宽, 高]，单位 pt，宽高不能是负数");
-      return synced(doc, edit, block, "bbox", v);
+      return frameSteps(doc, edit, block, v as Frame);
     }
     case "fill":
       if (edit.value !== null && (typeof edit.value !== "string" || !edit.value)) throw new BadRequest("value 要写颜色，如 \"#accent1\"；不填色写 null");
@@ -319,9 +349,11 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
       });
     case "para-add":
     case "para-del":
+    case "para-move":
       return paraSteps(edit, block, edit.op === "para-add");
     case "row-add":
     case "row-del":
+    case "row-move":
       return rowSteps(doc, edit, edit.op === "row-add");
   }
 }
@@ -333,6 +365,7 @@ function parseEdit(body: Json): Edit {
   if (body.by !== undefined && typeof body.by !== "string") throw new BadRequest("by 要写成文字");
   const cell = body.cell;
   if (cell !== undefined && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every(n => typeof n === "number" && Number.isInteger(n) && n >= 0))) throw new BadRequest("cell 要写 [行, 格]，从 0 数，只在 op 是 text 时写");
+  if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined) throw new BadRequest("挪的时候要写 to：挪到第几个，从 0 数");
   return { ...(body as Omit<Edit, "by">), by: (body.by as string | undefined) ?? "" };
 }
 
@@ -389,25 +422,63 @@ export function pageState(root: string, file: string, shown: Shown): { rev: stri
   return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
 }
 
+function stepsFor(root: string, doc: Doc, e: Edit): Step[] {
+  if (!doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
+  const block = blockIn(doc, e.lang, e.id);
+  if (!block) throw new Conflict(`${label(e.file, e.lang, e.id)} 不在了，刷新再改`, doc.rev);
+  return stepsOf(root, doc, e, block).filter(s => s.key === undefined || !same(s.old, s.new));
+}
+
+function whatOf(e: Edit, steps: readonly Step[]): string | undefined {
+  if (e.op !== "bbox") return undefined;
+  const mine = steps.find(s => s.lang === e.lang && s.key === "bbox");
+  const size = (v: Json | undefined) => (Array.isArray(v) ? JSON.stringify(v.slice(2)) : "");
+  return mine && mine.old !== undefined && size(mine.old) !== size(mine.new) ? "改大小" : undefined;
+}
+
 export function edit(root: string, body: Json, shown: Shown): Done {
   const e = parseEdit(body);
   const history = readHistory(root);
   const doc = load(root, e.file, shown);
   if (!doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
   const seen = seenDoc(doc, e, shown);
-  const block = blockIn(doc, e.lang, e.id);
-  if (!block) throw new Conflict(`${label(e.file, e.lang, e.id)} 不在了，刷新再改`, doc.rev);
-  const steps = stepsOf(root, doc, e, block).filter(s => s.key === undefined || !same(s.old, s.new));
+  const steps = stepsFor(root, doc, e);
   if (!steps.length) return done(e.file, seen.rev, null, history);
   const moved = (lang: string) => label(e.file, lang, e.id);
   apply(doc, e.id, steps, true, moved);
   const rev = store(root, doc, shown);
   if (seen !== doc) apply(seen, e.id, steps, true, moved);
-  const change: Change = { id: changeId(), ts: stamp(), by: e.by, op: e.op, file: e.file, lang: e.lang, block: e.id, steps };
+  const what = whatOf(e, steps);
+  const change: Change = { id: changeId(), ts: stamp(), by: e.by, op: e.op, file: e.file, lang: e.lang, block: e.id, steps, ...(what ? { what } : {}) };
   history.applied.push(change);
   history.undone = [];
   writeHistory(root, history);
   return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
+}
+
+export type Preview = { file: string; raw: Raw; failed: { at: number; error: string } | null };
+
+export function preview(root: string, body: Json, shown: Shown): Preview {
+  if (!isRaw(body) || typeof body.file !== "string" || !Array.isArray(body.ops)) throw new BadRequest("要写 file 和 ops");
+  const doc = load(root, body.file, shown);
+  for (const [at, op] of body.ops.entries()) {
+    try {
+      if (!isRaw(op)) throw new BadRequest("ops 里每一条都要是 {…}");
+      const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
+      if (e.op === "image" && e.data !== undefined) throw new BadRequest("预览里换图要写 src，先用 /api/asset 存图");
+      apply(doc, e.id, stepsFor(root, doc, e), true, lang => label(doc.file, lang, e.id));
+    } catch (err) {
+      if (!(err instanceof Conflict || err instanceof BadRequest)) throw err;
+      return { file: doc.file, raw: doc.raw, failed: { at, error: err.message } };
+    }
+  }
+  return { file: doc.file, raw: doc.raw, failed: null };
+}
+
+export function storeAsset(root: string, body: Json): { src: string } {
+  if (!isRaw(body) || typeof body.data !== "string") throw new BadRequest("要写 data：图片的 data: 网址");
+  if (body.name !== undefined && typeof body.name !== "string") throw new BadRequest("name 要写成文字");
+  return { src: storeData(root, body.data, body.name as string | undefined, body.near) };
 }
 
 function blocked(c: Change, verb: string): (lang: string) => string {

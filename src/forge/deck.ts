@@ -185,6 +185,14 @@ function fillSides(page: Page): void {
   }
 }
 
+export function withPage(deck: Deck, file: string, raw: Raw): Deck {
+  const page = deck.pages.find(p => `pages/${p.file}` === file);
+  if (!page) return deck;
+  page.raw = raw;
+  fillSides(page);
+  return deck;
+}
+
 function pageFiles(root: string): string[] {
   const dir = join(root, "pages");
   return existsSync(dir) ? readdirSync(dir).filter(n => n.endsWith(".forge")).sort(byCodePoint) : [];
