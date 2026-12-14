@@ -1,0 +1,288 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
+import { ForgeService } from "../../src/forge/serve.ts";
+import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+
+const TEMPLATE = join(REPO, "skill-forge", "template");
+const SUMMARY = "pages/02-summary.forge";
+const STORES = "pages/03-stores.forge";
+const NEXT = "pages/05-next.forge";
+const SHAPES = "pages/06-shapes.forge";
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const HELPERS = `(() => {
+  const D = window.DECK;
+  const node = id => [...D.current().el.querySelectorAll('.b[data-id="' + id + '"]')].find(n => !n.closest('[data-master]'));
+  window.T = {
+    go(page, lang) { const list = D.list(lang || D.current().lang); D.show(list.findIndex(s => s.dataset.page === page), lang || D.current().lang); },
+    at(id, fx, fy) { const n = node(id), r = (n.querySelector(':scope > svg') && n.dataset.kind === 'line' ? n.querySelector('svg') : n).getBoundingClientRect(); return [r.left + r.width * (fx ?? 0.5), r.top + r.height * (fy ?? 0.5)]; },
+    handle(d) { const h = document.querySelector('#sh-box .sh-h-' + d); const r = h.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; },
+    ends() { return [...document.querySelectorAll('#sh-box > i')].map(h => { const r = h.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); },
+    k() { const s = D.current().el; return s.getBoundingClientRect().width / s.offsetWidth * 2; },
+    key(key, shift) { document.body.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: !!shift, metaKey: false, bubbles: true, cancelable: true })); },
+    picked() { return D.shell.sel() ? D.shell.sel().dataset.id : null; },
+    box() { const b = document.getElementById('sh-box'); return b.style.display === 'block'; },
+    marks() { return document.querySelectorAll('#sh-marks i').length; },
+    left(id) { return node(id).getBoundingClientRect().left; },
+    toast() { return document.getElementById('toast').textContent; },
+    idle() { return !D.ed.waiting() && !document.body.classList.contains('sh-dragging'); },
+  };
+})()`;
+
+let chrome: Chrome;
+let session: string;
+const run = (js: string) => evaluate(chrome, session, js);
+
+type Deck = { dir: string; stop: () => void };
+
+const SHAPES_PAGE = (lang: string) => ({
+  blocks: [
+    { id: "title", tbox: lang === "zh" ? "线和组" : "Lines and groups", bbox: [56, 52, 800, 36], st: "@title" },
+    { id: "arrow", line: "120,200->320,300", stroke: "#tx1", line_width: 2, line_ends: ["none", "triangle"] },
+    { id: "pair", group: [{ id: "pair-a", rect: "", bbox: [420, 180, 120, 60], fill: "#accent3" }, { id: "pair-b", rect: "", bbox: [560, 180, 120, 60], fill: "#accent4" }] },
+    { id: "tilt", rect: "", bbox: [720, 300, 160, 60], rot: 90, fill: "#accent2" },
+    { id: "free", rect: "", bbox: [100, 400, 80, 40], fill: "#accent5" },
+    { id: "pic", image: "assets/logo.svg", bbox: [420, 300, 80, 80] },
+  ],
+  notes: [],
+});
+
+async function open(): Promise<Deck> {
+  const dir = tempDir("forge-layout-");
+  cpSync(TEMPLATE, dir, { recursive: true });
+  writeFileSync(join(dir, SHAPES), JSON.stringify({ zh: SHAPES_PAGE("zh"), en: SHAPES_PAGE("en") }, null, 2));
+  const service = new ForgeService(dir);
+  await service.start();
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+  await fresh(() => chrome.call("Page.navigate", { url: `http://127.0.0.1:${server.port}/` }, session));
+  return { dir, stop: () => server.stop(true) };
+}
+
+async function fresh(load: () => Promise<unknown>): Promise<void> {
+  await run(`window.oldPage = true`);
+  await load();
+  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && document.body.classList.contains('sh')`));
+  await run(HELPERS);
+}
+
+async function withPage(body: (deck: Deck) => Promise<void>): Promise<void> {
+  const deck = await open();
+  try {
+    await body(deck);
+  } finally {
+    deck.stop();
+  }
+}
+
+const raw = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, file), "utf8"));
+const block = (dir: string, file: string, lang: string, id: string) => {
+  const find = (list: any[]): any => list.map(b => (b.id === id ? b : Array.isArray(b.group) ? find(b.group) : null)).find(Boolean) ?? null;
+  return find(raw(dir, file)[lang].blocks);
+};
+const mouse = (type: string, [x, y]: number[], modifiers = 0) =>
+  chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, modifiers }, session);
+async function drag(from: number[], to: number[], modifiers = 0): Promise<void> {
+  await mouse("mousePressed", from, modifiers);
+  for (let k = 1; k <= 6; k++) await mouse("mouseMoved", [from[0]! + ((to[0]! - from[0]!) * k) / 6, from[1]! + ((to[1]! - from[1]!) * k) / 6], modifiers);
+  await mouse("mouseReleased", to, modifiers);
+  await settled();
+}
+async function click(at: number[], modifiers = 0): Promise<void> {
+  await mouse("mousePressed", at, modifiers);
+  await mouse("mouseReleased", at, modifiers);
+}
+const settled = () => until("预览画完", () => run(`T.idle()`));
+const save = async () => {
+  await run(`window.DECK.ed.save()`);
+  await until("保存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
+};
+const at = (id: string, fx?: number, fy?: number) => run(`T.at(${JSON.stringify(id)}, ${fx ?? 0.5}, ${fy ?? 0.5})`) as Promise<number[]>;
+const pt = async (n: number) => n * (await run(`T.k()`));
+
+describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器）", () => {
+  beforeAll(async () => {
+    chrome = Chrome.open(tempDir("forge-layout-chrome-"));
+    session = await openPage(chrome);
+  });
+  afterAll(async () => {
+    await chrome?.close();
+    cleanUp();
+  });
+
+  test("拖一块：两种语言原来一样就一起动，保存前 ⌘Z 撤回，重做，保存后刷新还在", () =>
+    withPage(async deck => {
+      await run(`T.go('summary', 'zh')`);
+      const from = await at("c1", 0.5, 0.9);
+      await drag(from, [from[0]! + (await pt(30)), from[1]!]);
+      expect(await run(`T.picked()`)).toBe("c1");
+      expect(await run(`window.DECK.unsaved()`)).toBe(1);
+      expect(block(deck.dir, SUMMARY, "zh", "c1").bbox).toEqual([56, 140, 272, 300]);
+      await run(`window.DECK.ed.undo()`);
+      await settled();
+      expect(await run(`window.DECK.unsaved()`)).toBe(0);
+      await run(`window.DECK.ed.redo()`);
+      await settled();
+      await save();
+      expect(block(deck.dir, SUMMARY, "zh", "c1").bbox).toEqual([86, 140, 272, 300]);
+      expect(block(deck.dir, SUMMARY, "en", "c1").bbox).toEqual([86, 140, 272, 300]);
+      await fresh(() => chrome.call("Page.reload", {}, session));
+      await run(`T.go('summary', 'en')`);
+      expect(await run(`document.querySelector('.slide.on .b[data-id="c1"]').style.left`)).toBe("172px");
+    }));
+
+  test("拖角改大小、方向键挪、贴到出血线", () =>
+    withPage(async deck => {
+      await run(`T.go('shapes', 'zh')`);
+      await click(await at("free"));
+      expect(await run(`T.box()`)).toBe(true);
+      const se = (await run(`T.handle('se')`)) as number[];
+      await drag(se, [se[0]! + (await pt(40)), se[1]! + (await pt(10))]);
+      await run(`T.key('ArrowRight'); T.key('ArrowDown', true)`);
+      await settled();
+      const mid = await at("free");
+      await drag(mid, [mid[0]! - (await pt(46)), mid[1]!]);
+      await save();
+      expect(block(deck.dir, SHAPES, "zh", "free").bbox).toEqual([56, 410, 120, 50]);
+    }));
+
+  test("⇧ 点两块一起拖，再左对齐；拉框选中", () =>
+    withPage(async deck => {
+      await run(`T.go('summary', 'zh')`);
+      await click(await at("c2", 0.5, 0.9));
+      await click(await at("c3", 0.5, 0.9), 8);
+      expect(await run(`T.marks()`)).toBe(2);
+      const from = await at("c2", 0.5, 0.9);
+      await drag(from, [from[0]!, from[1]! + (await pt(60))]);
+      expect(await run(`T.marks()`)).toBe(2);
+      await run(`(() => { const all = [...document.querySelectorAll('#sh-top .sh-tabs button')]; all[0].click(); const b = [...document.querySelectorAll('#sh-top .sh-cmd')].find(x => x.textContent === '对齐 ▾'); b.click(); [...document.querySelectorAll('#sh-menu button')].find(x => x.textContent === '左对齐').click(); })()`);
+      await settled();
+      await save();
+      const [c2, c3] = ["c2", "c3"].map(id => block(deck.dir, SUMMARY, "zh", id).bbox);
+      expect([c2[0], c3[0], c2[1] === c3[1], c2[1] > 140]).toEqual([344, 344, true, true]);
+
+      const corner = await at("c1", 0, 0);
+      const end = await at("c1", 1, 1);
+      await drag([corner[0]! - 6, corner[1]! - 6], [end[0]! + 6, end[1]! + 6]);
+      expect(await run(`T.marks()`)).toBeGreaterThan(1);
+    }));
+
+  test("删一块两种语言一起没，保存前 ⌘Z 回来；换填充；放弃回到保存时的样子", () =>
+    withPage(async deck => {
+      await run(`T.go('summary', 'zh')`);
+      await click(await at("c3", 0.5, 0.9));
+      await run(`T.key('Delete')`);
+      await settled();
+      expect(await run(`!!document.querySelector('.slide.on .b[data-id="c3"]')`)).toBe(false);
+      await run(`window.DECK.ed.undo()`);
+      await settled();
+      expect(await run(`!!document.querySelector('.slide.on .b[data-id="c3"]')`)).toBe(true);
+      await click(await at("c3", 0.5, 0.9));
+      await run(`T.key('Backspace')`);
+      await settled();
+      await click(await at("c2", 0.5, 0.9));
+      await run(`(() => { const b = [...document.querySelectorAll('#sh-top .sh-cmd')].find(x => x.textContent === '填充 ▾'); b.click(); [...document.querySelectorAll('#sh-menu button')].find(x => x.textContent === 'accent2').click(); })()`);
+      await settled();
+      await save();
+      expect(block(deck.dir, SUMMARY, "en", "c3")).toBeNull();
+      expect(block(deck.dir, SUMMARY, "zh", "c2").fill).toBe("#accent2");
+      expect(block(deck.dir, SUMMARY, "en", "c2").fill).toBe("#accent2");
+
+      await click(await at("c1", 0.5, 0.9));
+      await run(`T.key('ArrowLeft', true)`);
+      await settled();
+      await run(`window.DECK.ed.discard()`);
+      await settled();
+      expect(await run(`window.DECK.unsaved()`)).toBe(0);
+      expect(await run(`document.querySelector('.slide.on .b[data-id="c1"]').style.left`)).toBe("112px");
+    }));
+
+  test("格式栏里加一段、挪一段、删一段；表格边上加一行删一行，两种语言一起", () =>
+    withPage(async deck => {
+      await run(`T.go('next', 'zh')`);
+      await click(await at("steps", 0.5, 0.1));
+      await run(`window.DECK.right.open('fm')`);
+      const panel = (label: string, n = 0) => run(`(() => { const b = [...document.querySelectorAll('#rv .sh-cmd')].filter(x => x.textContent === ${JSON.stringify(label)})[${n}]; b.click(); })()`);
+      await panel("＋ 加一条");
+      await settled();
+      await panel("↓", 0);
+      await settled();
+      await panel("删", 2);
+      await settled();
+      await save();
+      const steps = block(deck.dir, NEXT, "zh", "steps").tbox.map((p: { text: string }) => p.text);
+      expect(steps).toEqual(["二月签下上海四个铺位，深圳三个进入谈判", "一月底前定下 12 家店的预算", ""]);
+      expect(block(deck.dir, NEXT, "en", "steps").tbox).toHaveLength(3);
+
+      await run(`T.go('stores', 'zh')`);
+      await click(await at("stores", 0.5, 0.5));
+      await run(`document.querySelectorAll('#sh-box .sh-rowbtn')[2].querySelector('button').click()`);
+      await settled();
+      await run(`document.querySelectorAll('#sh-box .sh-rowbtn')[1].querySelectorAll('button')[1].click()`);
+      await settled();
+      await save();
+      expect(block(deck.dir, STORES, "zh", "stores").table.map((r: { tr: string[] }) => r.tr[0])).toEqual(["城市", "深圳", "", "杭州", "苏州", "广州", "合计"]);
+      expect(block(deck.dir, STORES, "en", "stores").table.map((r: { tr: string[] }) => r.tr[0])).toEqual(["City", "Shenzhen", "", "Hangzhou", "Suzhou", "Guangzhou", "Total"]);
+      const listed = (await run(`fetch('api/changes').then(r => r.json())`)) as { changes: { what: string }[] };
+      expect(listed.changes.map(c => c.what)).toEqual(["加一段", "挪一段", "删一段", "加一行", "删一行"]);
+    }));
+
+  test("换图：图存进 assets/，两种语言一起换；保存后提示补来源", () =>
+    withPage(async deck => {
+      await run(`T.go('shapes', 'zh')`);
+      await run(`(() => {
+        const n = document.querySelector('.slide.on .b[data-id="pic"]'), bytes = Uint8Array.from(atob(${JSON.stringify(PNG)}), c => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], '新图.png', { type: 'image/png' }));
+        n.querySelector('img').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      })()`);
+      await until("换图进了没保存的改动", () => run(`window.DECK.unsaved() === 1`));
+      await settled();
+      await save();
+      expect(block(deck.dir, SHAPES, "zh", "pic").image).toBe("assets/新图.png");
+      expect(block(deck.dir, SHAPES, "en", "pic").image).toBe("assets/新图.png");
+      expect(existsSync(join(deck.dir, "assets", "新图.png"))).toBe(true);
+      expect(await run(`T.toast()`)).toContain("assets/来源.md");
+    }));
+
+  test("线拖一头、组整个拖、转过 90 度的块拉宽", () =>
+    withPage(async deck => {
+      await run(`T.go('shapes', 'zh')`);
+      await click(await at("arrow", 0.5, 0.5));
+      expect(await run(`T.picked()`)).toBe("arrow");
+      const [, tip] = (await run(`T.ends()`)) as number[][];
+      await drag(tip!, [tip![0]! + (await pt(40)), tip![1]! - (await pt(100))]);
+      await click(await at("pair-a"));
+      expect(await run(`T.picked()`)).toBe("pair");
+      const g = await at("pair-a");
+      await drag(g, [g[0]! + (await pt(20)), g[1]!]);
+      await click(await at("tilt"));
+      const e = (await run(`T.handle('e')`)) as number[];
+      await drag(e, [e[0]!, e[1]! + (await pt(20))]);
+      await save();
+      expect(block(deck.dir, SHAPES, "zh", "arrow").line).toBe("120,200->360,200");
+
+      const [zh, en] = ["zh", "en"].map(lang => block(deck.dir, SHAPES, lang, "pair").group.map((b: { bbox: number[] }) => b.bbox[0]));
+      expect([zh![1]! - zh![0]!, Math.abs(zh![0]! - 440) <= 1, en]).toEqual([140, true, zh]);
+      expect(block(deck.dir, SHAPES, "zh", "tilt").bbox).toEqual([710, 310, 180, 60]);
+    }));
+
+  test("打字时按住字不挪；母版里的点了不选中、说为什么", () =>
+    withPage(async deck => {
+      await run(`T.go('summary', 'zh')`);
+      const body = await at("c1-body", 0.3, 0.2);
+      await mouse("mousePressed", body);
+      await mouse("mouseReleased", body);
+      await chrome.call("Input.dispatchMouseEvent", { type: "mousePressed", x: body[0], y: body[1], button: "left", buttons: 1, clickCount: 2 }, session);
+      await chrome.call("Input.dispatchMouseEvent", { type: "mouseReleased", x: body[0], y: body[1], button: "left", buttons: 0, clickCount: 2 }, session);
+      expect(await run(`!!window.DECK.ed.cur()`)).toBe(true);
+      await drag(body, [body[0]! + 80, body[1]!]);
+      expect(await run(`window.DECK.unsaved()`)).toBe(0);
+      expect(block(deck.dir, SUMMARY, "zh", "c1-body").bbox).toEqual([76, 244, 232, 120]);
+      await run(`window.DECK.ed.commit()`);
+      const foot = (await run(`(() => { const r = document.querySelector('.slide.on [data-master] [data-id="foot"], .slide.on [data-master][data-id="foot"]').getBoundingClientRect(); return [r.left + 10, r.top + r.height / 2]; })()`)) as number[];
+      await click(foot);
+      expect(await run(`T.picked()`)).toBeNull();
+      expect(await run(`document.querySelector('#sh-status .sh-tip').textContent`)).toContain("母版");
+    }));
+});

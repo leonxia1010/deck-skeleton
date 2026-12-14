@@ -264,7 +264,8 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(await run(`['sh-top', 'sh-left', 'sh-status'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('#ov') !== null; })`)).toEqual([true, true, true]);
       await run(`document.getElementById('ovb').click()`);
       const labels = await run(`[...document.querySelectorAll('#sh-top .sh-tabs button')].flatMap(t => { t.click(); return [...document.querySelectorAll('#sh-top .sh-cmd')].map(b => b.textContent); })`);
-      for (const later of ["新建页", "复制页", "隐藏页", "换图", "加一行", "删一行", "加一条", "填充 ▾", "对齐 ▾", "母版"]) expect(labels).not.toContain(later);
+      for (const later of ["新建页", "复制页", "隐藏页", "母版"]) expect(labels).not.toContain(later);
+      for (const done of ["换图", "加一行", "删一行", "加一条", "填充 ▾", "对齐 ▾"]) expect(labels).toContain(done);
       expect(labels).toContain("查找替换");
       await run(`window.DECK.shell.set('show')`);
       expect(await run(`document.body.classList.contains('sh') || getComputedStyle(document.getElementById('sh-left')).display !== 'none'`)).toBe(false);
