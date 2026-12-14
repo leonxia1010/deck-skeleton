@@ -105,6 +105,18 @@ describe("forge 版按框挪各种块", () => {
       expect(block(deck.dir, SUMMARY, "zh", "rule2")).toMatchObject({ line: "0,0->50,50", bbox: [510, 440, 0, 0] });
     }));
 
+  test("拖线头：两头写成页面上的点，有 bbox 的照样相对 bbox 写；两种语言原来一样就一起改", () =>
+    withDeck(async deck => {
+      addBlocks(deck.dir, SUMMARY, () => [{ id: "rule", line: "100,460->300,460" }, { id: "rule2", line: "0,0->100,0", bbox: [500, 450, 0, 0] }]);
+      const done = await change(deck, SUMMARY, "zh", "rule", "line", { value: [100, 460, 300, 400] });
+      expect(done.status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "en", "rule").line).toBe("100,460->300,400");
+      expect((await deck.call("GET", "/api/changes")).body.changes.at(-1).what).toBe("改线");
+      expect((await change(deck, SUMMARY, "en", "rule2", "line", { value: [500, 450, 520, 500] })).status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "en", "rule2")).toMatchObject({ line: "0,0->20,50", bbox: [500, 450, 0, 0] });
+      expect((await change(deck, SUMMARY, "zh", "title", "line", { value: [0, 0, 1, 1] })).status).toBe(409);
+    }));
+
   test("组：没有自己坐标的组挪的是里面每一块，拉大按比例；有自己坐标的组只改它的框，里面按比例缩放", () =>
     withDeck(async deck => {
       addBlocks(deck.dir, SUMMARY, () => [

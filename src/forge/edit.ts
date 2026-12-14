@@ -7,9 +7,9 @@ import { Conflict } from "../deck/pages.ts";
 import { sha1 } from "../deck/serve.ts";
 import { DECK_FILE, type Json, type Raw } from "./deck.ts";
 import { patchForge } from "./format.ts";
-import { type Frame, frameOf, reframe } from "./frame.ts";
+import { type Frame, frameOf, lineTo, reframe } from "./frame.ts";
 
-const OPS = ["text", "bbox", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move"] as const;
+const OPS = ["text", "bbox", "line", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move"] as const;
 type Op = (typeof OPS)[number];
 
 export type Step = { lang: string; key?: string; at?: number; prev?: string | null; next?: string | null; in?: string; old?: Json; new?: Json };
@@ -23,7 +23,7 @@ type Spot = { list: Raw[]; k: number; in?: string };
 const HISTORY = join("review", "changes.json");
 const NOTES = join("review", "changes.md");
 const TEXT_OPS: readonly Op[] = ["text", "para-add", "para-del", "para-move"];
-const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", fill: "改填充", image: "换图", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行" };
+const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", image: "换图", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行" };
 const CLASH = Symbol("clash");
 const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 const KEPT = 16;
@@ -332,6 +332,16 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
       const v = edit.value;
       if (!Array.isArray(v) || v.length !== 4 || !v.every(n => typeof n === "number" && Number.isFinite(n)) || (v[2] as number) < 0 || (v[3] as number) < 0) throw new BadRequest("value 要写 [左, 上, 宽, 高]，单位 pt，宽高不能是负数");
       return frameSteps(doc, edit, block, v as Frame);
+    }
+    case "line": {
+      const v = edit.value;
+      if (!Array.isArray(v) || v.length !== 4 || !v.every(n => typeof n === "number" && Number.isFinite(n))) throw new BadRequest("value 要写线的两头 [x1, y1, x2, y2]，单位 pt");
+      if (typeof block.line !== "string") throw new Conflict(`块 ${edit.id} 不是线`);
+      const twins = doc.langs.filter(l => l !== edit.lang).flatMap(l => {
+        const twin = blockIn(doc, l, edit.id);
+        return twin && same(twin.line, block.line) && same(frameOf(twin), frameOf(block)) ? [[l, twin] as const] : [];
+      });
+      return [[edit.lang, block] as const, ...twins].flatMap(([lang, b]) => Object.entries(lineTo(b, v as number[])).map(([key, value]) => keyStep(lang, b, key, value)));
     }
     case "fill":
       if (edit.value !== null && (typeof edit.value !== "string" || !edit.value)) throw new BadRequest("value 要写颜色，如 \"#accent1\"；不填色写 null");

@@ -123,6 +123,12 @@ function reshape(b: Raw, m: Map): Raw {
   return out;
 }
 
+export function lineTo(b: Raw, [x1, y1, x2, y2]: readonly number[]): Raw {
+  const box = boxOf(b);
+  const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
+  return { line: `${pt([x1! - ox, y1! - oy])}->${pt([x2! - ox, y2! - oy])}` };
+}
+
 export function reframe(b: Raw, from: Frame, to: Frame): Raw {
   const sx = from[2] > 0 ? to[2] / from[2] : 1, sy = from[3] > 0 ? to[3] / from[3] : 1;
   return reshape(b, { at: ([x, y]) => [to[0] + (x - from[0]) * sx, to[1] + (y - from[1]) * sy], sx, sy });
