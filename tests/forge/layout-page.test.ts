@@ -44,6 +44,7 @@ const SHAPES_PAGE = (lang: string) => ({
     { id: "tilt", rect: "", bbox: [720, 300, 160, 60], rot: 90, fill: "#accent2" },
     { id: "free", rect: "", bbox: [100, 400, 80, 40], fill: "#accent5" },
     { id: "pic", image: "assets/logo.svg", bbox: [420, 300, 80, 80] },
+    { id: "spun", local_coord: true, bbox: [600, 420, 120, 60], rot: 30, group: [{ id: "spun-a", rect: "", bbox: [0, 0, 60, 60], fill: "#accent1" }] },
   ],
   notes: [],
 });
@@ -265,6 +266,9 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       const [zh, en] = ["zh", "en"].map(lang => block(deck.dir, SHAPES, lang, "pair").group.map((b: { bbox: number[] }) => b.bbox[0]));
       expect([zh![1]! - zh![0]!, Math.abs(zh![0]! - 440) <= 1, en]).toEqual([140, true, zh]);
       expect(block(deck.dir, SHAPES, "zh", "tilt").bbox).toEqual([710, 310, 180, 60]);
+      await click(await at("spun-a"));
+      expect(await run(`T.picked()`)).toBe("spun");
+      expect(await run(`document.querySelector('#sh-status .sh-tip').textContent`)).toContain("动的是整个组");
     }));
 
   test("打字时按住字不挪；母版里的点了不选中、说为什么", () =>

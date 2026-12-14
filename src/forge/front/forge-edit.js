@@ -1601,7 +1601,8 @@
     var p = picked(), held = list.filter(function (n) { return p.indexOf(n) >= 0; })[0];
     if (held && p.length > 1) { follow(e, function () { return carry(e, p, ''); }, function () { select([held]); }); return; }
     var i = held ? list.indexOf(held) : -1, it = i >= 0 && i < list.length - 1 ? list[i + 1] : held || list[0];
-    follow(e, function () { if (!held) select([list[0]]); return carry(e, [held || list[0]], ''); }, function () { select([it]); });
+    var whole = it === list[list.length - 1] && it.style.transform && it !== e.target.closest('.b[data-id]');
+    follow(e, function () { if (!held) select([list[0]]); return carry(e, [held || list[0]], ''); }, function () { select([it]); if (whole) tip('转过或翻过的组里的东西不单独动，动的是整个组'); });
   }
   stage.addEventListener('mousedown', onPress);
   document.addEventListener('mousemove', function (e) {
