@@ -224,6 +224,12 @@
     [].forEach.call(unit.querySelectorAll('[data-r]'), function (s) { var k = s.getAttribute('data-r'); if (!(k in m)) m[k] = underOf(s, unit); });
     return m;
   }
+  function slant(n) { var f = getComputedStyle(n).fontStyle; return f === 'italic' || f.indexOf('oblique') === 0; }
+  function slants(unit) {
+    var m = {};
+    [].forEach.call(unit.querySelectorAll('[data-r]'), function (s) { var k = s.getAttribute('data-r'); if (!(k in m)) m[k] = slant(s); });
+    return m;
+  }
   function weights(unit) {
     var m = {};
     [].forEach.call(unit.querySelectorAll('[data-r]'), function (s) { var k = s.getAttribute('data-r'); if (!(k in m)) m[k] = weight(s); });
@@ -257,7 +263,7 @@
       var src = sourceOf(m);
       if (src === undefined) { D.toast(t('这一块在文件里找不到了，刷新再改', 'This block is no longer in the file. Reload and try again'), 4000); return; }
       unbreak(unit);
-      r = pend[m.key] = { key: m.key, lang: m.lang, file: m.file, id: m.id, cell: m.cell, src: src, value: src, html: unit.innerHTML, weights: weights(unit), unders: unders(unit) };
+      r = pend[m.key] = { key: m.key, lang: m.lang, file: m.file, id: m.id, cell: m.cell, src: src, value: src, html: unit.innerHTML, weights: weights(unit), unders: unders(unit), slants: slants(unit) };
     } else unbreak(unit);
     begin(unit, r);
     var range = x == null ? null : document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
@@ -353,7 +359,7 @@
   function inside(n, unit, sel) { var hit = n.closest(sel); return hit && unit.contains(hit) ? hit : null; }
   function piece(parent, text, unit) {
     var r = inside(parent, unit, '[data-r]'), s = inside(parent, unit, 'sup'), a = inside(parent, unit, 'a[href]'), c = inside(parent, unit, '[data-c]');
-    return { text: text, src: r ? r.getAttribute('data-r') : null, bold: weight(parent), under: underOf(parent, unit), sup: s ? +s.getAttribute('data-b') || SHIFT : 0, href: a ? a.getAttribute('href') : null, colour: c ? c.getAttribute('data-c') : undefined };
+    return { text: text, src: r ? r.getAttribute('data-r') : null, bold: weight(parent), italic: slant(parent), under: underOf(parent, unit), sup: s ? +s.getAttribute('data-b') || SHIFT : 0, href: a ? a.getAttribute('href') : null, colour: c ? c.getAttribute('data-c') : undefined };
   }
   function stTokens(st) { return typeof st === 'string' ? st.split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []; }
   function flag(tokens, name, now, base) {
@@ -363,12 +369,13 @@
     if (!had) tokens.push((now ? '' : '-') + name);
     return tokens;
   }
-  function runOf(p, list, weights, unders) {
+  function runOf(p, list, weights, unders, slants) {
     var at = (p.src || '').split(':'), k = +at[0], j = at.length > 1 ? +at[1] : -1;
     var node = p.src && list[k] ? list[k].node : null, src = j >= 0 && isObj(node) && Array.isArray(node.runs) ? node.runs[j] : null;
     if (p.field) return copy(src) || { field: 'page' };
     var run = isObj(src) ? without(src, ['text']) : {}, tokens = stTokens(run.st);
     tokens = flag(tokens, 'bold', p.bold, p.src && p.src in weights ? weights[p.src] : p.bold);
+    tokens = flag(tokens, 'italic', p.italic, p.src && p.src in slants ? slants[p.src] : p.italic);
     if (!p.href) tokens = flag(tokens, 'underline', p.under, p.src && p.src in unders ? unders[p.src] : p.under);
     if (p.colour !== undefined) {
       tokens = tokens.filter(function (x) { return x.charAt(0) !== '#'; });
@@ -389,7 +396,7 @@
       var runs = [];
       ps.forEach(function (p) {
         if (p.br) { var last = runs[runs.length - 1]; if (last && typeof last.text === 'string' && !('field' in last)) last.text += '\n'; else runs.push({ text: '\n' }); return; }
-        runs.push(runOf(p, list, r.weights, r.unders));
+        runs.push(runOf(p, list, r.weights, r.unders, r.slants));
       });
       runs = merged(runs);
       var src = list[b.k] || list[0], para = isObj(src.node) ? without(src.node, ['text', 'runs']) : {};
@@ -498,6 +505,7 @@
     if (e.key === 'Tab') { e.preventDefault(); return; }
     var mod = e.metaKey || e.ctrlKey;
     if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); bold(); marks(); return; }
+    if (mod && (e.key === 'i' || e.key === 'I')) { e.preventDefault(); italic(); marks(); return; }
     if (mod && (e.key === 'u' || e.key === 'U')) { e.preventDefault(); underline(); marks(); return; }
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -527,6 +535,7 @@
   }
 
   function bold() { if (selRange()) document.execCommand('bold'); }
+  function italic() { if (selRange()) document.execCommand('italic'); }
   function underline() { if (selRange()) document.execCommand('underline'); }
   function all(test, command) {
     var r = selRange();
@@ -536,6 +545,7 @@
     return texts.length > 0 && texts.every(function (n) { return test(n.parentElement); });
   }
   function isBold() { return all(weight, 'bold'); }
+  function isItalic() { return all(slant, 'italic'); }
   function isUnder() { return all(function (n) { return underOf(n, cur.el); }, 'underline'); }
   function isSupNow() { return all(function (n) { return !!inside(n, cur.el, 'sup'); }); }
   function isLink() { return all(function (n) { return !!inside(n, cur.el, 'a[href]'); }); }
@@ -931,7 +941,7 @@
   var TABS = [
     ['开始', [
       ['撤销', [{ label: '↶ 撤销', title: '撤销（⌘Z）', run: undo }, { label: '↷ 重做', title: '重做（⇧⌘Z）', run: redo }]],
-      ['字', [fmt('B', 'sh-b', bold, '加粗（⌘B）', isBold), fmt('U', 'sh-u', underline, '下划线（⌘U）', isUnder), fmt('x²', '', sup, '上标', isSupNow), fmt('链接', '', askLink, '给选中的字加链接', isLink), fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')]],
+      ['字', [fmt('B', 'sh-b', bold, '加粗（⌘B）', isBold), fmt('I', 'sh-i', italic, '斜体（⌘I）', isItalic), fmt('U', 'sh-u', underline, '下划线（⌘U）', isUnder), fmt('x²', '', sup, '上标', isSupNow), fmt('链接', '', askLink, '给选中的字加链接', isLink), fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')]],
       ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: openHistory }]]
     ]],
     ['设计', [
@@ -1118,7 +1128,7 @@
 
   var PASS = { v: '换给谁看', l: '换语言', c: '新建批注', n: '讲稿栏', g: '出血线', o: '总览' };
   function help() {
-    var kbp = $('kbp'), list = [['双击字', '进去打字'], ['Esc', '打字时：退出打字'], ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B', '加粗'], ['⌘F', '查找替换和改动历史'],
+    var kbp = $('kbp'), list = [['双击字', '进去打字'], ['Esc', '打字时：退出打字'], ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B　⌘I　⌘U', '加粗、斜体、下划线'], ['⌘F', '查找替换和改动历史'],
       ['⇧⌘M', '新建批注：挂在选中的东西或选中的字上'], ['回车（打字时）', '从光标处拆出新的一段，列表里多一条。表格格子里是换行'], ['⇧回车', '打字时换行'],
       ['↑　↓', '没选中时：上一页、下一页'], ['⌘↩　⇧⌘↩', '从这一页放映、从头放映；Esc 回来']];
     Object.keys(PASS).forEach(function (k) { if (k !== 'l' || D.langs.length > 1) list.push([k.toUpperCase(), '没选中时：' + PASS[k]]); });
@@ -1221,7 +1231,7 @@
 
   D.history = history;
   D.unsaved = function () { return dirty().length; };
-  D.ed = { start: start, commit: commit, cur: current, save: save, discard: discard, undo: undo, redo: redo, bold: bold, underline: underline, sup: sup, link: askLink, colour: colour };
+  D.ed = { start: start, commit: commit, cur: current, save: save, discard: discard, undo: undo, redo: redo, bold: bold, italic: italic, underline: underline, sup: sup, link: askLink, colour: colour };
   D.shell = { view: function () { return view; }, set: setView, select: function () {}, sel: function () { return null; } };
 
   get('api/edit').then(function (res) {
