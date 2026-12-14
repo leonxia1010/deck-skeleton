@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Raw } from "../../src/forge/deck.ts";
-import { formatForge } from "../../src/forge/format.ts";
+import { formatForge, patchForge } from "../../src/forge/format.ts";
 import { REPO, spawn, tempDir } from "../harness.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -88,6 +88,32 @@ function deck(page: unknown = PAGE): string {
   writeFileSync(join(dir, "pages", "01-plan.forge"), JSON.stringify(page, null, 2));
   return dir;
 }
+
+test("照着原文写回：排过的文件改完和重新排一样；没排过的文件只动改了的地方", () => {
+  const edits: ((p: Record<string, any>) => void)[] = [
+    p => { p.zh.blocks[0].tbox = "改过的标题"; },
+    p => { p.zh.blocks[0].fill = "#accent1"; },
+    p => { delete p.zh.blocks[0].st; },
+    p => { p.zh.blocks.splice(0, 1); },
+    p => { p.zh.blocks[1].group.splice(1, 1); },
+    p => { p.zh.blocks[1].group = []; },
+    p => { p.en.blocks = []; },
+    p => { p.zh.blocks[0].tbox = [{ text: "一" }, { text: "二" }]; },
+  ];
+  for (const change of edits) {
+    const next = JSON.parse(PAGE_TEXT);
+    change(next);
+    expect(patchForge(PAGE_TEXT, next)).toBe(formatForge(next));
+    expect(patchForge(formatForge(next), PAGE)).toBe(PAGE_TEXT);
+  }
+  const hand = '{"zh":{"blocks":[\n\t{"id":"t","tbox":"旧的","bbox":[1.0,2,3,4]},\n\t{"id": "x", "rect": "", "bbox": [ 0.50, 0, 1, 1 ]}\n]},\n"en": {"blocks": []}}';
+  const next = JSON.parse(hand);
+  next.zh.blocks[0].tbox = "新的";
+  expect(patchForge(hand, next)).toBe(hand.replace('"旧的"', '"新的"'));
+  next.zh.blocks.splice(0, 1);
+  expect(patchForge(hand, next)).toBe('{"zh":{"blocks":[\n\t{"id": "x", "rect": "", "bbox": [ 0.50, 0, 1, 1 ]}\n]},\n"en": {"blocks": []}}');
+  expect(patchForge(hand, JSON.parse(hand))).toBe(hand);
+});
 
 const fmt = (dir: string) => spawn([process.execPath, CLI, "fmt", dir], dir);
 const text = (dir: string, name: string) => readFileSync(join(dir, name), "utf8");

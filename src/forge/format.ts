@@ -37,3 +37,101 @@ function node(v: Json, depth: number, name: string, parent: string): string {
 export function formatForge(raw: Raw): string {
   return node(raw, 0, "", "") + "\n";
 }
+
+type Span = { start: number; end: number; items: Span[]; heads: number[]; names: string[] | null };
+type Part = { from: number; text: string } | { from: -1; fresh: (sep: string) => string };
+
+const same = (a: Json, b: Json) => JSON.stringify(a) === JSON.stringify(b);
+
+function scan(text: string): Span {
+  let i = 0;
+  const ws = () => {
+    while (i < text.length && " \t\n\r".includes(text[i]!)) i++;
+  };
+  const string = () => {
+    for (i++; text[i] !== '"'; i += text[i] === "\\" ? 2 : 1);
+    i++;
+  };
+  const value = (): Span => {
+    ws();
+    const start = i, open = text[i];
+    if (open !== "{" && open !== "[") {
+      if (open === '"') string();
+      else while (i < text.length && /[-+.\w]/.test(text[i]!)) i++;
+      return { start, end: i, items: [], heads: [], names: null };
+    }
+    const items: Span[] = [], heads: number[] = [], names: string[] = [];
+    for (i++, ws(); text[i] !== (open === "{" ? "}" : "]"); ws()) {
+      if (open === "{") {
+        heads.push(i);
+        string();
+        names.push(JSON.parse(text.slice(heads.at(-1)!, i)));
+        ws();
+        i++;
+      }
+      const item = value();
+      items.push(item);
+      if (open === "[") heads.push(item.start);
+      ws();
+      if (text[i] === ",") i++;
+    }
+    i++;
+    return { start, end: i, items, heads, names: open === "{" ? names : null };
+  };
+  return value();
+}
+
+function indentAt(text: string, at: number): string {
+  return "\n" + text.slice(text.lastIndexOf("\n", at - 1) + 1, at).match(/^[ \t]*/)![0];
+}
+
+function fresh(v: Json, sep: string): string {
+  const nl = sep.lastIndexOf("\n");
+  return nl < 0 ? inline(v) : block(v, Math.floor((sep.length - nl - 1) / 2));
+}
+
+function joined(text: string, n: Span, parts: Part[]): string {
+  const k = n.items.length, open = text[n.start]!, close = text[n.end - 1]!;
+  if (!parts.length) return open + close;
+  const gap = (j: number) => text.slice(j === 0 ? n.start + 1 : n.items[j - 1]!.end, j === k ? n.end - 1 : n.heads[j]);
+  const tall = !k && open === "[" && parts.every(p => p.from < 0);
+  const line = indentAt(text, n.start);
+  const lead = k ? gap(0) : tall ? line + "  " : "";
+  const trail = k ? gap(k) : tall ? line : "";
+  const sep = k > 1 ? gap(1) : lead.includes("\n") ? "," + lead : ", ";
+  return open + lead + parts.map((p, j) => {
+    const prev = parts[j - 1];
+    const before = !prev ? "" : prev.from >= 0 && p.from === prev.from + 1 ? gap(p.from) : sep;
+    return before + ("text" in p ? p.text : p.fresh(prev ? before : lead));
+  }).join("") + trail + close;
+}
+
+function pairs(old: Json[], next: Json[]): number[] {
+  if (old.length === next.length) return next.map((_, j) => j);
+  const match = (a: Json, b: Json) => same(a, b) || (isRaw(a) && isRaw(b) && typeof a.id === "string" && a.id === b.id);
+  let p = 0, s = 0;
+  while (p < old.length && p < next.length && match(old[p]!, next[p]!)) p++;
+  while (s < old.length - p && s < next.length - p && match(old[old.length - 1 - s]!, next[next.length - 1 - s]!)) s++;
+  return next.map((_, j) => (j < p ? j : j >= next.length - s ? old.length - next.length + j : -1));
+}
+
+function emit(text: string, n: Span, old: Json, next: Json): string {
+  if (same(old, next)) return text.slice(n.start, n.end);
+  const names = n.names;
+  if (Array.isArray(old) && Array.isArray(next) && text[n.start] === "[") {
+    return joined(text, n, pairs(old, next).map((from, j): Part =>
+      from < 0 ? { from: -1, fresh: sep => fresh(next[j]!, sep) } : { from, text: emit(text, n.items[from]!, old[from]!, next[j]!) }));
+  }
+  if (isRaw(old) && isRaw(next) && names && new Set(names).size === names.length) {
+    return joined(text, n, Object.keys(next).map((k): Part => {
+      const from = names.indexOf(k);
+      return from < 0 ? { from: -1, fresh: () => `${key(k)}: ${inline(next[k]!)}` } : { from, text: text.slice(n.heads[from], n.items[from]!.start) + emit(text, n.items[from]!, old[k]!, next[k]!) };
+    }));
+  }
+  return fresh(next, indentAt(text, n.start));
+}
+
+export function patchForge(text: string, raw: Raw): string {
+  const root = scan(text);
+  return text.slice(0, root.start) + emit(text, root, JSON.parse(text), raw) + text.slice(root.end);
+}

@@ -8,6 +8,7 @@ import { answerSubsets, subsetInHelper } from "../deck/fonts.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
+import { applyBaselines, markBaselines } from "./baseline.ts";
 import { build, stampIds } from "./build.ts";
 import { check } from "./check.ts";
 import { deckFiles, loadDeck, save } from "./deck.ts";
@@ -75,7 +76,8 @@ function pptx(argv: string[]): void {
   for (const lang of langs) {
     const { doc, warnings } = flatten(deck, lang, vid);
     const out = values.output ?? join(root, exportName(root, deck.config, vid, lang, ".pptx"));
-    const rendered = renderDocument(validateDocument(doc as JsonObject), out, root, values["asset-dir"] as string[]);
+    const rendered = renderDocument(validateDocument(markBaselines(doc) as JsonObject), out, root, values["asset-dir"] as string[]);
+    applyBaselines(out);
     const panels = doc.panels as JsonObject[];
     console.log(`已转好 ${out}：${panels.length} 页（${lang}）`);
     console.log(`版本：${versionName(vid, view.name)}`);

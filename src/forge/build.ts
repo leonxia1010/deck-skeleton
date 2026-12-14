@@ -9,10 +9,10 @@ import { fontFaces } from "../deck/fonts.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { type Audience, type Block, type Deck, type Note, type Page, type Raw, loadDeck, saveIds } from "./deck.ts";
-import { flatten, shown, versionOf } from "./flatten.ts";
+import { type Flat, flatten, shown, versionOf } from "./flatten.ts";
 import { dataUri } from "./web/blocks.ts";
 import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
-import { renderDeckHtml } from "./web/render.ts";
+import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
 import { SCALE } from "./web/paint.ts";
 import { guidesHtml, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
 
@@ -22,14 +22,17 @@ export type Info = {
   byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number];
 };
 
-export const FRONT = basename(import.meta.dir) === "skeleton" ? import.meta.dir : join(import.meta.dir, "..", "..", "skill", "skeleton");
+const BUNDLED = basename(import.meta.dir) === "skeleton";
+export const FRONT = BUNDLED ? import.meta.dir : join(import.meta.dir, "..", "..", "skill", "skeleton");
+export const OWN_FRONT = BUNDLED ? import.meta.dir : join(import.meta.dir, "front");
+const OWN = new Set(["forge-edit.js", "forge-edit.css"]);
 const FINAL_MARK = /\sdata-(?:page-)?for=/;
 const CJK = /[　-〿一-鿿＀-￯]+/g;
-const DEV_STYLE = ["review.css", "versions.css"];
-const DEV_SCRIPT = ["review.js", "versions.js"];
+const DEV_STYLE = ["review.css", "versions.css", "shell.css", "edit.css", "forge-edit.css"];
+const DEV_SCRIPT = ["review.js", "versions.js", "forge-edit.js"];
 
 export function front(name: string, final: boolean): string {
-  const text = readText(join(FRONT, name)).replace(/\n+$/, "");
+  const text = readText(join(OWN.has(name) ? OWN_FRONT : FRONT, name)).replace(/\n+$/, "");
   return final ? text.replace(DEV_BLOCK, "") : text;
 }
 
@@ -74,6 +77,29 @@ function assetUrl(root: string): (path: string) => string {
   return path => (path.startsWith(assets) ? relative(root, path).split(sep).join("/") : dataUri(path));
 }
 
+function markMaster(deck: Deck, flat: Flat, lang: string): Flat {
+  const count = deck.config.pptx.template ? 0 : deck.master.get(lang)!.length;
+  (flat.doc.panels as Raw[]).forEach((panel, k) => {
+    if (flat.pages[k]!.master) panel.blocks = (panel.blocks as Raw[]).map((b, i) => (i < count ? { ...b, _master: true } : b));
+  });
+  return flat;
+}
+
+function withFile(html: string, page: Page): string {
+  return html.replace(/^<section /, `<section data-file="${escape(`pages/${page.file}`)}" `);
+}
+
+export function pageHtml(deck: Deck, file: string): { name: string; secs: Record<string, string> } {
+  const k = deck.pages.findIndex(p => `pages/${p.file}` === file);
+  if (k < 0) throw new DeckError(`${file} 不在稿子里了，刷新再看`);
+  const secs = Object.fromEntries(deck.langs.map(lang => {
+    const flat = markMaster(deck, flatten(deck, lang, null), lang);
+    const { html } = renderPanelHtml(validateDocument(flat.doc as JsonObject), k, { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root) });
+    return [lang, inlineAssets(deck.root, withFile(html, deck.pages[k]!))];
+  }));
+  return { name: deck.pages[k]!.name, secs };
+}
+
 export async function assemble(deck: Deck, vid: string | null, notesUi = true): Promise<[string, Info]> {
   const cfg = deck.config, root = deck.root;
   const view = vid === null ? null : versionOf(deck, vid);
@@ -81,7 +107,7 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
   const byLang = new Map<string, string[]>(), warnings: string[] = [];
   let css = "", pages: Page[] = [], size: [number, number] = [0, 0];
   for (const lang of deck.langs) {
-    const flat = flatten(deck, lang, vid);
+    const flat = vid === null ? markMaster(deck, flatten(deck, lang, vid), lang) : flatten(deck, lang, vid);
     pages = flat.pages;
     if (!pages.length) throw new DeckError("这一版里一页都没有：所有页面都隐藏了，或标成了只给别的版本看");
     warnings.push(...flat.warnings);
@@ -89,7 +115,7 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
     size = [parsed.width * SCALE, parsed.height * SCALE];
     const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(root) });
     css = web.css;
-    byLang.set(lang, [...web.sections]);
+    byLang.set(lang, final ? [...web.sections] : web.sections.map((html, k) => withFile(html, pages[k]!)));
     warnings.push(...web.warnings.map(w => `画${deck.langs.length > 1 ? ` ${lang} ` : ""}网页时：${w}`));
   }
   const versions = final ? [] : listing(deck);
