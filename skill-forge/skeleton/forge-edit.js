@@ -218,6 +218,12 @@
     return r.cell ? b.querySelector('.cell[data-cell="' + r.cell.join(',') + '"]') : b.querySelector(':scope > .tb');
   }
   function weight(n) { var w = getComputedStyle(n).fontWeight; return w === 'bold' || +w >= 600; }
+  function underOf(n, unit) { for (; n && n !== unit; n = n.parentElement) if (n.tagName === 'U' || /underline/.test(n.style.textDecorationLine)) return true; return false; }
+  function unders(unit) {
+    var m = {};
+    [].forEach.call(unit.querySelectorAll('[data-r]'), function (s) { var k = s.getAttribute('data-r'); if (!(k in m)) m[k] = underOf(s, unit); });
+    return m;
+  }
   function weights(unit) {
     var m = {};
     [].forEach.call(unit.querySelectorAll('[data-r]'), function (s) { var k = s.getAttribute('data-r'); if (!(k in m)) m[k] = weight(s); });
@@ -251,7 +257,7 @@
       var src = sourceOf(m);
       if (src === undefined) { D.toast(t('这一块在文件里找不到了，刷新再改', 'This block is no longer in the file. Reload and try again'), 4000); return; }
       unbreak(unit);
-      r = pend[m.key] = { key: m.key, lang: m.lang, file: m.file, id: m.id, cell: m.cell, src: src, value: src, html: unit.innerHTML, weights: weights(unit) };
+      r = pend[m.key] = { key: m.key, lang: m.lang, file: m.file, id: m.id, cell: m.cell, src: src, value: src, html: unit.innerHTML, weights: weights(unit), unders: unders(unit) };
     } else unbreak(unit);
     begin(unit, r);
     var range = x == null ? null : document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
@@ -347,20 +353,23 @@
   function inside(n, unit, sel) { var hit = n.closest(sel); return hit && unit.contains(hit) ? hit : null; }
   function piece(parent, text, unit) {
     var r = inside(parent, unit, '[data-r]'), s = inside(parent, unit, 'sup'), a = inside(parent, unit, 'a[href]'), c = inside(parent, unit, '[data-c]');
-    return { text: text, src: r ? r.getAttribute('data-r') : null, bold: weight(parent), sup: s ? +s.getAttribute('data-b') || SHIFT : 0, href: a ? a.getAttribute('href') : null, colour: c ? c.getAttribute('data-c') : undefined };
+    return { text: text, src: r ? r.getAttribute('data-r') : null, bold: weight(parent), under: underOf(parent, unit), sup: s ? +s.getAttribute('data-b') || SHIFT : 0, href: a ? a.getAttribute('href') : null, colour: c ? c.getAttribute('data-c') : undefined };
   }
   function stTokens(st) { return typeof st === 'string' ? st.split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []; }
-  function runOf(p, list, weights) {
+  function flag(tokens, name, now, base) {
+    if (now === base) return tokens;
+    var had = tokens.some(function (x) { return x.toLowerCase() === (now ? '-' : '') + name; });
+    tokens = tokens.filter(function (x) { var low = x.toLowerCase(); return low !== name && low !== '-' + name; });
+    if (!had) tokens.push((now ? '' : '-') + name);
+    return tokens;
+  }
+  function runOf(p, list, weights, unders) {
     var at = (p.src || '').split(':'), k = +at[0], j = at.length > 1 ? +at[1] : -1;
     var node = p.src && list[k] ? list[k].node : null, src = j >= 0 && isObj(node) && Array.isArray(node.runs) ? node.runs[j] : null;
     if (p.field) return copy(src) || { field: 'page' };
     var run = isObj(src) ? without(src, ['text']) : {}, tokens = stTokens(run.st);
-    var base = p.src && p.src in weights ? weights[p.src] : p.bold;
-    if (p.bold !== base) {
-      var had = tokens.some(function (x) { return x.toLowerCase() === (p.bold ? '-bold' : 'bold'); });
-      tokens = tokens.filter(function (x) { return !/^-?bold$/i.test(x); });
-      if (!had) tokens.push(p.bold ? 'bold' : '-bold');
-    }
+    tokens = flag(tokens, 'bold', p.bold, p.src && p.src in weights ? weights[p.src] : p.bold);
+    if (!p.href) tokens = flag(tokens, 'underline', p.under, p.src && p.src in unders ? unders[p.src] : p.under);
     if (p.colour !== undefined) {
       tokens = tokens.filter(function (x) { return x.charAt(0) !== '#'; });
       delete run.color;
@@ -380,7 +389,7 @@
       var runs = [];
       ps.forEach(function (p) {
         if (p.br) { var last = runs[runs.length - 1]; if (last && typeof last.text === 'string' && !('field' in last)) last.text += '\n'; else runs.push({ text: '\n' }); return; }
-        runs.push(runOf(p, list, r.weights));
+        runs.push(runOf(p, list, r.weights, r.unders));
       });
       runs = merged(runs);
       var src = list[b.k] || list[0], para = isObj(src.node) ? without(src.node, ['text', 'runs']) : {};
@@ -488,7 +497,8 @@
     if (e.key === 'Escape') { e.preventDefault(); commit(); return; }
     if (e.key === 'Tab') { e.preventDefault(); return; }
     var mod = e.metaKey || e.ctrlKey;
-    if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); bold(); return; }
+    if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); bold(); marks(); return; }
+    if (mod && (e.key === 'u' || e.key === 'U')) { e.preventDefault(); underline(); marks(); return; }
     if (e.key === 'Enter') {
       e.preventDefault();
       if (e.shiftKey) document.execCommand('insertLineBreak'); else breakHere();
@@ -517,6 +527,18 @@
   }
 
   function bold() { if (selRange()) document.execCommand('bold'); }
+  function underline() { if (selRange()) document.execCommand('underline'); }
+  function all(test, command) {
+    var r = selRange();
+    if (!r) return false;
+    if (r.collapsed) return command ? document.queryCommandState(command) : test(r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement);
+    var texts = textsIn(r).filter(function (n) { return !(n === r.startContainer && r.startOffset >= n.data.length) && !(n === r.endContainer && r.endOffset === 0); });
+    return texts.length > 0 && texts.every(function (n) { return test(n.parentElement); });
+  }
+  function isBold() { return all(weight, 'bold'); }
+  function isUnder() { return all(function (n) { return underOf(n, cur.el); }, 'underline'); }
+  function isSupNow() { return all(function (n) { return !!inside(n, cur.el, 'sup'); }); }
+  function isLink() { return all(function (n) { return !!inside(n, cur.el, 'a[href]'); }); }
   function textsIn(r) {
     var out = [], w = document.createTreeWalker(r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer, NodeFilter.SHOW_TEXT), n;
     while ((n = w.nextNode())) if (r.intersectsNode(n) && n.data.replace(/​/g, '') && !n.parentElement.closest('.bu')) out.push(n);
@@ -899,7 +921,7 @@
     var sec = D.current().el;
     under(btn, COLOURS.map(function (name) { return [name, function () { colour(name); }, getComputedStyle(sec).getPropertyValue('--' + name).trim()]; }).concat([['去掉颜色', function () { colour(''); }, '']]));
   }
-  function fmt(label, cls, run, title) { return { label: label, cls: cls, run: run, when: typing, title: title }; }
+  function fmt(label, cls, run, title, on) { return { label: label, cls: cls, run: run, when: typing, title: title, on: on }; }
 
   var top = el('div'), left = el('div'), status = el('div');
   top.id = 'sh-top';
@@ -909,7 +931,7 @@
   var TABS = [
     ['开始', [
       ['撤销', [{ label: '↶ 撤销', title: '撤销（⌘Z）', run: undo }, { label: '↷ 重做', title: '重做（⇧⌘Z）', run: redo }]],
-      ['字', [fmt('B', 'sh-b', bold, '加粗（⌘B）'), fmt('x²', '', sup, '上标'), fmt('链接', '', askLink, '给选中的字加链接'), fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')]],
+      ['字', [fmt('B', 'sh-b', bold, '加粗（⌘B）', isBold), fmt('U', 'sh-u', underline, '下划线（⌘U）', isUnder), fmt('x²', '', sup, '上标', isSupNow), fmt('链接', '', askLink, '给选中的字加链接', isLink), fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')]],
       ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: openHistory }]]
     ]],
     ['设计', [
@@ -938,6 +960,7 @@
     b.onclick = function () {
       if (b.hasAttribute('disabled')) return;
       c.run(b);
+      marks();
       setTimeout(refresh, 0);
     };
     b._c = c;
@@ -1073,12 +1096,17 @@
     rightB.style.display = $('rvb') ? '' : 'none';
     var m = /scale\(([\d.]+)\)/.exec(stage.style.transform || '');
     zoomEl.textContent = m ? Math.round(m[1] / PT_PER_PX * 100) + '%' : '';
+    marks();
+  }
+  function marks() {
+    if (view !== 'edit') return;
     [].forEach.call(ribbon.querySelectorAll('.sh-cmd'), function (b) {
       var k = b._c, off = k.when && !k.when();
       if (off) b.setAttribute('disabled', ''); else b.removeAttribute('disabled');
       b.classList.toggle('on', !!(k.on && k.on()));
     });
   }
+  document.addEventListener('selectionchange', function () { if (cur) marks(); });
   document.addEventListener('deck:dirty', function (e) {
     var d = state = e.detail, rest = d.unsaved - d.failed;
     setTimeout(refresh, 0);
@@ -1193,7 +1221,7 @@
 
   D.history = history;
   D.unsaved = function () { return dirty().length; };
-  D.ed = { start: start, commit: commit, cur: current, save: save, discard: discard, undo: undo, redo: redo, bold: bold, sup: sup, link: askLink, colour: colour };
+  D.ed = { start: start, commit: commit, cur: current, save: save, discard: discard, undo: undo, redo: redo, bold: bold, underline: underline, sup: sup, link: askLink, colour: colour };
   D.shell = { view: function () { return view; }, set: setView, select: function () {}, sel: function () { return null; } };
 
   get('api/edit').then(function (res) {
