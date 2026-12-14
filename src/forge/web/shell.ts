@@ -2,6 +2,12 @@ import { escapeHtml, num, px } from "./paint.ts";
 
 type Deck = {
   langs: string[];
+  step?: (d: number) => boolean;
+  stepAt?: () => number;
+  setStep?: (n: number) => void;
+  restep?: () => void;
+  still?: () => void;
+  current?: () => { el: HTMLElement; index: number };
   all: (lang: string) => HTMLElement[];
   inVersion?: (section: HTMLElement) => boolean;
   at?: (node: Element) => { e: string | null; tag: string; text: string };
@@ -39,12 +45,138 @@ function forgeShell(): void {
   if (document.fonts) document.fonts.ready.then(lay);
 }
 
-export const SHELL_SCRIPT = `(${forgeShell.toString()})();`;
+function forgeMotion(): void {
+  const D = (globalThis as Host).DECK;
+  const stage = document.getElementById("stage")!;
+  const MS = 500;
+  const CLIP: Record<string, string> = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" };
+  type Item = { el: HTMLElement; step: number; enter: string; from: string };
+  let here: HTMLElement | null = null, place = -1, at = 0, frozen = false;
+  let playing: Animation[] = [];
+  const live = () => !frozen && !document.body.classList.contains("sh");
+  function filled(p: Element): boolean {
+    const bare = (n: Element) => (n.textContent ?? "").replace(/\u200b/g, "").length;
+    let n = bare(p);
+    p.querySelectorAll(".bu").forEach(b => (n -= bare(b)));
+    return n > 0;
+  }
+  function items(slide: HTMLElement): Item[] {
+    const out: Item[] = [];
+    slide.querySelectorAll<HTMLElement>(":scope > .b[data-step]").forEach(b => {
+      const step = Number(b.dataset.step), enter = b.dataset.enter ?? "fade", from = b.dataset.from ?? "bottom";
+      const lines = b.dataset.build === "paragraph" ? [...b.querySelectorAll<HTMLElement>(".tb .p")].filter(filled) : [];
+      if (!lines.length) {
+        out.push({ el: b, step, enter, from });
+        return;
+      }
+      b.querySelectorAll<HTMLElement>(":scope > :not(.tb)").forEach(el => out.push({ el, step, enter, from }));
+      lines.forEach((el, k) => out.push({ el, step: step + k, enter, from }));
+    });
+    return out;
+  }
+  const steps = (slide: HTMLElement) => [...new Set(items(slide).map(item => item.step))].sort((a, b) => a - b);
+  function finish(): void {
+    playing.forEach(a => a.finish());
+    playing = [];
+  }
+  function paint(): void {
+    if (!here) return;
+    const list = steps(here), last = at ? list[at - 1]! : 0;
+    items(here).forEach(item => item.el.classList.toggle("fz-wait", live() && item.step > last));
+  }
+  function clear(slide: HTMLElement): void {
+    slide.querySelectorAll(".fz-wait").forEach(el => el.classList.remove("fz-wait"));
+  }
+  function play(el: HTMLElement, frames: Keyframe[]): void {
+    playing.push(el.animate(frames, { duration: MS }));
+  }
+  function enter(item: Item): void {
+    const { el, enter: kind, from } = item;
+    if (kind === "fade") play(el, [{ opacity: 0 }, { opacity: 1 }]);
+    if (kind === "zoom") play(el, [{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }]);
+    if (kind === "wipe") play(el, [{ clipPath: CLIP[from] ?? CLIP.bottom! }, { clipPath: "inset(0 0 0 0)" }]);
+    if (kind === "fly" && here) {
+      const s = here.getBoundingClientRect(), r = el.getBoundingClientRect(), k = s.width / here.offsetWidth || 1;
+      const offset: Record<string, [number, number]> = { bottom: [0, s.bottom - r.top], top: [0, s.top - r.bottom], left: [s.left - r.right, 0], right: [s.right - r.left, 0] };
+      const [x, y] = offset[from] ?? offset.bottom!;
+      play(el, [{ translate: `${x / k}px ${y / k}px` }, { translate: "0px 0px" }]);
+    }
+  }
+  function moved(): void {
+    document.dispatchEvent(new CustomEvent("deck:step", { detail: at }));
+  }
+  function go(n: number, animate: boolean): void {
+    if (!here) return;
+    finish();
+    const list = steps(here), was = at;
+    at = Math.max(0, Math.min(list.length, n));
+    paint();
+    if (animate && at === was + 1) items(here).filter(item => item.step === list[at - 1]).forEach(enter);
+  }
+  function turn(from: HTMLElement, to: HTMLElement, effect: string): void {
+    from.classList.add("fz-out");
+    stage.classList.add("fz-turn");
+    if (effect === "fade") play(to, [{ opacity: 0 }, { opacity: 1 }]);
+    if (effect === "push") {
+      play(to, [{ translate: "100% 0" }, { translate: "0 0" }]);
+      play(from, [{ translate: "0 0" }, { translate: "-100% 0" }]);
+    }
+    const done = () => {
+      from.classList.remove("fz-out");
+      stage.classList.remove("fz-turn");
+    };
+    const last = playing.at(-1);
+    if (last) last.finished.then(done, done);
+    else done();
+  }
+  D.step = d => {
+    if (!live() || !here) return false;
+    const count = steps(here).length;
+    if ((d > 0 && at >= count) || (d < 0 && at <= 0)) return false;
+    go(at + d, d > 0);
+    moved();
+    return true;
+  };
+  D.stepAt = () => at;
+  D.setStep = n => go(n, live());
+  D.restep = () => {
+    finish();
+    at = 0;
+    paint();
+  };
+  D.still = () => {
+    frozen = true;
+    finish();
+    stage.querySelectorAll<HTMLElement>(":scope > .slide").forEach(clear);
+  };
+  function shown({ el, index }: { el: HTMLElement; index: number }): void {
+    if (el === here) return;
+    finish();
+    const from = here, count = steps(el).length;
+    if (from) clear(from);
+    here = el;
+    at = Math.min(from && index === place ? at : index > place ? 0 : count, count);
+    const effect = el.dataset.transition;
+    if (from && effect && index === place + 1 && live()) turn(from, el, effect);
+    place = index;
+    paint();
+  }
+  document.addEventListener("deck:show", event => shown((event as CustomEvent<{ el: HTMLElement; index: number }>).detail));
+  const now = D.current?.();
+  if (now) shown(now);
+}
+
+export const SHELL_SCRIPT = `(${forgeShell.toString()})();\n(${forgeMotion.toString()})();`;
 
 export const shellCss = ([width, height]: readonly [number, number]) => [
   `#stage,#guides{width:${num(width)}px;height:${num(height)}px}`,
   `#ov .thumb{height:calc(var(--tw,384px)*${num(height / width)})}`,
   "#stage>.slide{position:absolute;left:0;top:0}",
+  "#stage .fz-wait{visibility:hidden}",
+  "#stage>.slide.fz-out{display:block}",
+  "#stage>.slide.on{z-index:1}",
+  "#stage.fz-turn{overflow:hidden}",
+  "@media print{#stage .fz-wait{visibility:visible}}",
   "#stage.fz-lay>.slide,#stage.fz-lay [data-for]{display:block!important}",
   "#guides .fz-v{top:0;bottom:0;width:0;border-left:2px solid #e0218a}",
   "#guides .fz-h{left:0;right:0;height:0;border-top:2px solid #e0218a}",

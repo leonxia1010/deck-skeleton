@@ -74,6 +74,7 @@
     labels();
     document.dispatchEvent(new CustomEvent('deck:show', { detail: current() }));
   }
+  function go(d) { if (!(D.step && D.step(d))) show(i + d); }
   function current() { var el = live[lang][i]; return { index: i, lang: lang, el: el, name: el.getAttribute('data-page') }; }
   function fromHash() {
     var m = /^#(\d+)(?:\/(.+))?$/.exec(location.hash || '');
@@ -190,8 +191,8 @@
     if (ov.classList.contains('open')) return;
     if (/^[0-9]$/.test(k)) { typeDigit(k); return; }
     if (k === 'Enter' && buf) { e.preventDefault(); var n = parseInt(buf, 10); clearBuf(); show(n - 1); return; }
-    if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === 'Enter' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); show(i + 1); }
-    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace' || (k === ' ' && e.shiftKey)) { e.preventDefault(); show(i - 1); }
+    if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === 'Enter' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); go(1); }
+    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace' || (k === ' ' && e.shiftKey)) { e.preventDefault(); go(-1); }
     else if (k === 'Home') show(0);
     else if (k === 'End') show(live[lang].length - 1);
     else if (k === 'h' || k === 'H') toggleBare();
@@ -213,15 +214,15 @@
     var t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty, dt = Date.now() - tt;
     tx = null;
     if (selecting() || document.body.classList.contains('rv-pick')) return;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 800) { show(i + (dx < 0 ? 1 : -1)); return; }
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 800) { go(dx < 0 ? 1 : -1); return; }
     if (Math.abs(dx) > 10 || Math.abs(dy) > 10 || dt > 500 || (e.target.closest && e.target.closest('a,button,input,textarea,select,[contenteditable]'))) return;
     var r = stage.getBoundingClientRect();
-    if (t.clientX < r.left + r.width / 3) show(i - 1);
-    else if (t.clientX > r.right - r.width / 3) show(i + 1);
+    if (t.clientX < r.left + r.width / 3) go(-1);
+    else if (t.clientX > r.right - r.width / 3) go(1);
   }, { passive: true });
 
-  $('prev').onclick = function () { show(i - 1); };
-  $('next').onclick = function () { show(i + 1); };
+  $('prev').onclick = function () { go(-1); };
+  $('next').onclick = function () { go(1); };
   $('ovb').onclick = toggleOv;
   $('fs').onclick = toggleFullscreen;
   $('kb').onclick = function (e) { e.stopPropagation(); toggleKb(); };
@@ -252,6 +253,7 @@
   D.fromHash = fromHash;
   D.current = current;
   D.show = show;
+  D.go = go;
   D.toast = toast;
   D.fit = fit;
   D.labels = labels;

@@ -15761,6 +15761,187 @@ import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as rea
 import { homedir as homedir3 } from "os";
 import { dirname, isAbsolute as isAbsolute2, join as join5 } from "path";
 
+// src/pptx/animation.ts
+var ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 };
+var SIDES = { top: 1, right: 2, bottom: 4, left: 8 };
+var EFFECT_MS = 500;
+var DIRECTED = new Set(["fly", "wipe"]);
+var WIPE_FILTER = { top: "wipe(down)", bottom: "wipe(up)", left: "wipe(right)", right: "wipe(left)" };
+var FLY_FROM = {
+  top: ["#ppt_x", "0-#ppt_h/2"],
+  bottom: ["#ppt_x", "1+#ppt_h/2"],
+  left: ["0-#ppt_w/2", "#ppt_y"],
+  right: ["1+#ppt_w/2", "#ppt_y"]
+};
+var ZOOM_SUBTYPE = 16;
+var AFTER_TIMING = ["p:transition", "p:clrMapOvr", "p:cSld"];
+var ENTER_NAMES = Object.keys(ENTERS).flatMap((kind) => DIRECTED.has(kind) ? [kind, ...Object.keys(SIDES).map((side) => `${kind}-${side}`)] : [kind]);
+function readMotion(block, warn) {
+  if (block.step === undefined)
+    return null;
+  const step = readStep(block.step);
+  if (step === null) {
+    warn(`step ${repr(block.step)} is not a positive whole number; the block is shown from the start`);
+    return null;
+  }
+  let enter = readEnter(block.enter);
+  if (enter === null) {
+    warn(`enter ${repr(block.enter)} is not supported; faded in instead`);
+    enter = { kind: "fade", from: null };
+  }
+  const build = block.build;
+  if (build !== undefined && build !== "paragraph")
+    warn(`build ${repr(build)} is not supported; the block comes in as one piece`);
+  return { step, enter, paragraphs: build === "paragraph" };
+}
+function animate(slide, blocks, drawn, warn) {
+  const timed = new Map;
+  const builds = [];
+  const at = (step, effect) => timed.set(step, [...timed.get(step) ?? [], effect]);
+  blocks.forEach((block, index) => {
+    const motion = readMotion(block, (message) => warn(index, message));
+    if (!motion)
+      return;
+    const { step, enter } = motion;
+    const shapes = drawn[index].filter((shape) => shapeId(shape) !== null);
+    const text = motion.paragraphs ? shapes.find((shape) => is(shape, "p:sp") && filledParagraphs(shape).length) : undefined;
+    for (const shape of shapes) {
+      const spid = shapeId(shape);
+      if (shape === text) {
+        const bg = hasBackground(shape);
+        if (bg)
+          at(step, { target: { spid, paragraph: null, bg }, enter });
+        filledParagraphs(shape).forEach((paragraph, k) => at(step + k, { target: { spid, paragraph, bg: false }, enter }));
+        builds.push({ spid, kind: "paragraph", bg });
+        continue;
+      }
+      at(step, { target: { spid, paragraph: null, bg: false }, enter });
+      if (is(shape, "p:sp"))
+        builds.push({ spid, kind: "whole", bg: true });
+      if (is(shape, "p:graphicFrame") && [...walk(shape)].some((node) => is(node, "a:graphicData") && node.getAttribute("uri")?.endsWith("/chart")))
+        builds.push({ spid, kind: "graphic", bg: false });
+    }
+  });
+  if (!timed.size)
+    return;
+  writeTiming(slide, [...timed.keys()].sort((a, b) => a - b).map((step) => timed.get(step)), builds);
+}
+function readStep(value) {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
+}
+function readEnter(value) {
+  if (value === undefined)
+    return { kind: "fade", from: null };
+  if (typeof value !== "string" || !ENTER_NAMES.includes(value))
+    return null;
+  const [kind, from] = value.split("-");
+  return { kind, from: from ?? (DIRECTED.has(kind) ? "bottom" : null) };
+}
+function shapeId(shape) {
+  const properties = elements(shape)[0];
+  const named = properties && elements(properties)[0];
+  return named?.getAttribute("id") ?? null;
+}
+function hasBackground(shape) {
+  const properties = find(shape, "p:spPr");
+  if (!properties)
+    return false;
+  const fill = elements(properties).find((node) => ["a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill"].some((tag) => is(node, tag)));
+  const line = find(properties, "a:ln");
+  return fill !== undefined || line !== undefined && !find(line, "a:noFill");
+}
+function filledParagraphs(shape) {
+  const body = find(shape, "p:txBody");
+  if (!body)
+    return [];
+  return findAll(body, "a:p").flatMap((paragraph, index) => [...findAll(paragraph, "a:r"), ...findAll(paragraph, "a:fld")].some((run) => (find(run, "a:t")?.textContent ?? "") !== "") ? [index] : []);
+}
+function writeTiming(slide, clicks, builds) {
+  const doc = slide.ownerDocument;
+  let next = 0;
+  const node = (parent, attrs = {}) => sub(parent, "p:cTn", { id: ++next, ...attrs });
+  const start = (parent, delay) => sub(sub(parent, "p:stCondLst"), "p:cond", { delay });
+  const timing = make(doc, "p:timing");
+  const root = node(sub(sub(timing, "p:tnLst"), "p:par"), { dur: "indefinite", restart: "never", nodeType: "tmRoot" });
+  const sequence = sub(sub(root, "p:childTnLst"), "p:seq", { concurrent: 1, nextAc: "seek" });
+  const steps = sub(node(sequence, { dur: "indefinite", nodeType: "mainSeq" }), "p:childTnLst");
+  for (const effects of clicks) {
+    const click = node(sub(steps, "p:par"), { fill: "hold" });
+    start(click, "indefinite");
+    const together = node(sub(sub(click, "p:childTnLst"), "p:par"), { fill: "hold" });
+    start(together, 0);
+    const list = sub(together, "p:childTnLst");
+    effects.forEach((effect, index) => {
+      const { kind, from } = effect.enter;
+      const subtype = kind === "zoom" ? ZOOM_SUBTYPE : from ? SIDES[from] : 0;
+      const one = node(sub(list, "p:par"), { presetID: ENTERS[kind], presetClass: "entr", presetSubtype: subtype, fill: "hold", grpId: 0, nodeType: index ? "withEffect" : "clickEffect" });
+      start(one, 0);
+      behaviors(sub(one, "p:childTnLst"), effect, node);
+    });
+  }
+  for (const [list, event] of [["p:prevCondLst", "onPrev"], ["p:nextCondLst", "onNext"]]) {
+    sub(sub(sub(sequence, list), "p:cond", { evt: event, delay: 0 }), "p:tgtEl").appendChild(make(doc, "p:sldTgt"));
+  }
+  const listed = sub(timing, "p:bldLst");
+  for (const build of builds) {
+    if (build.kind === "graphic")
+      sub(sub(listed, "p:bldGraphic", { spid: build.spid, grpId: 0 }), "p:bldAsOne");
+    else
+      sub(listed, "p:bldP", { spid: build.spid, grpId: 0, ...build.kind === "paragraph" ? { build: "p" } : {}, ...build.bg ? { animBg: 1 } : {} });
+  }
+  const anchor = AFTER_TIMING.map((tag) => find(slide, tag)).find((found) => found !== undefined);
+  addNext(anchor, timing);
+}
+function behaviors(list, effect, node) {
+  const { kind, from } = effect.enter;
+  const behavior = (parent, attrs, attribute, additive = false) => {
+    const box = sub(parent, "p:cBhvr", additive ? { additive: "base" } : {});
+    const timed = node(box, attrs);
+    if (attrs.dur === 1)
+      sub(sub(timed, "p:stCondLst"), "p:cond", { delay: 0 });
+    target(sub(box, "p:tgtEl"), effect.target);
+    if (attribute)
+      sub(sub(box, "p:attrNameLst"), "p:attrName").textContent = attribute;
+  };
+  const set = sub(list, "p:set");
+  behavior(set, { dur: 1, fill: "hold" }, "style.visibility");
+  sub(sub(set, "p:to"), "p:strVal", { val: "visible" });
+  const move = (attribute, values) => {
+    const anim = sub(list, "p:anim", { calcmode: "lin", valueType: "num" });
+    behavior(anim, { dur: EFFECT_MS, fill: "hold" }, attribute, true);
+    const frames = sub(anim, "p:tavLst");
+    values.forEach((value, index) => {
+      const val = sub(sub(frames, "p:tav", { tm: index ? 1e5 : 0 }), "p:val");
+      if (typeof value === "number")
+        sub(val, "p:fltVal", { val: value });
+      else
+        sub(val, "p:strVal", { val: String(value) });
+    });
+  };
+  const filter = (name) => behavior(sub(list, "p:animEffect", { transition: "in", filter: name }), { dur: EFFECT_MS }, null);
+  if (kind === "fade")
+    filter("fade");
+  if (kind === "wipe")
+    filter(WIPE_FILTER[from]);
+  if (kind === "fly") {
+    const [x, y] = FLY_FROM[from];
+    move("ppt_x", [x, "#ppt_x"]);
+    move("ppt_y", [y, "#ppt_y"]);
+  }
+  if (kind === "zoom") {
+    move("ppt_w", [0, "#ppt_w"]);
+    move("ppt_h", [0, "#ppt_h"]);
+    filter("fade");
+  }
+}
+function target(parent, { spid, paragraph, bg }) {
+  const shape = sub(parent, "p:spTgt", { spid });
+  if (bg)
+    sub(shape, "p:bg");
+  else if (paragraph !== null)
+    sub(sub(shape, "p:txEl"), "p:pRg", { st: paragraph, end: paragraph });
+}
+
 // src/pptx/color.ts
 class ColorError extends ValueError {
   name = "ColorError";
@@ -18888,7 +19069,7 @@ function linePoints(value) {
 }
 
 // src/pptx/blocks/table.ts
-var SIDES = [
+var SIDES2 = [
   ["left", "a:lnL"],
   ["right", "a:lnR"],
   ["top", "a:lnT"],
@@ -18953,7 +19134,7 @@ function renderTable(shapes, block, ctx) {
       const cellCtx = child(rowCtx, node, `${rowCtx.path}/tr/${columnIndex}`);
       const stroke = paint(cellCtx, "stroke") ?? DEFAULT_BORDER;
       const widths = { ...rowWidths, ...borderWidths(node) };
-      const borders = Object.fromEntries(SIDES.map(([side]) => [side, [widths[side] ?? 0, stroke]]));
+      const borders = Object.fromEntries(SIDES2.map(([side]) => [side, [widths[side] ?? 0, stroke]]));
       const tc = grid[rowIndex][columnIndex];
       const [rowSpan, columnSpan] = merge(grid, node, rowIndex, columnIndex, rowCount, columnCount, cellCtx);
       cells.set(position(rowIndex, columnIndex), { tc, content: content(value), ctx: cellCtx, borders, rowSpan, columnSpan });
@@ -18990,7 +19171,7 @@ function sizes(block, name, count, whole, ctx) {
   return Array.from({ length: count }, () => whole / count);
 }
 function borderWidths(node) {
-  return Object.fromEntries(SIDES.flatMap(([side]) => {
+  return Object.fromEntries(SIDES2.flatMap(([side]) => {
     const value = node[`bw_${side}`];
     return isNumber(value) ? [[side, Number(value)]] : [];
   }));
@@ -19070,7 +19251,7 @@ function writeCell(cell, borders) {
   if (margin2 !== null)
     MARGIN_NAMES.forEach((name, index) => properties.setAttribute(name, xmlValue(emu(margin2[index]))));
   properties.setAttribute("anchor", lookup(ANCHOR2, truthy(vAlignment) ? vAlignment : "top") ?? "t");
-  for (const [side, tag] of SIDES) {
+  for (const [side, tag] of SIDES2) {
     const [width, stroke] = borders[side];
     const line = sub(properties, tag, { w: emu(width), cmpd: "sng" });
     if (width <= 0)
@@ -19097,9 +19278,11 @@ var RENDERERS = {
   ...Object.fromEntries(AUTO_SHAPES.map((kind) => [kind, (shapes, block, ctx) => renderShape(shapes, block, kind, ctx)]))
 };
 function renderBlocks(shapes, blocks, ctx) {
-  blocks.forEach((block, index) => {
+  return blocks.map((block, index) => {
     const source = block[SOURCE_KEY];
+    const before = elements(shapes.tree).length;
     renderBlock(shapes, block, ctx, source !== undefined && truthy(source) ? str(source) : `${ctx.path}/${index}`);
+    return elements(shapes.tree).slice(before);
   });
 }
 function renderBlock(shapes, block, ctx, path) {
@@ -19490,12 +19673,14 @@ function renderPanel(presentation, slide, panel, base) {
   const macroWarning = (path, message) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
   background(slide, panel.bg_color, ctx);
   const tree = find(find(slide.root, "p:cSld"), "p:spTree");
-  renderBlocks({ presentation, part: slide.part, tree }, expandBlocks(panel.blocks, macroWarning), ctx);
+  const blocks = expandBlocks(panel.blocks, macroWarning);
+  const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);
   if (panel.memo)
     presentation.setNotes(slide, panel.memo);
   if (panel.hidden)
     slide.root.setAttribute("show", "0");
   transition(slide, panel.transition, ctx);
+  animate(slide.root, blocks, drawn, (index, message) => warn(child(ctx, {}, `${ctx.path}/${index}`), message));
   if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
 }
@@ -23662,6 +23847,96 @@ function purePath2(path) {
   return path.startsWith("/") ? "/" + parts.join("/") : parts.join("/") || ".";
 }
 
+// src/forge/motion.ts
+var TRANSITIONS2 = ["fade", "push"];
+var MOTION = ["step", "enter", "build"];
+var TEXT_SHAPES = new Set(["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
+var quote3 = (v) => v === undefined ? "\u6CA1\u5199" : JSON.stringify(v);
+var named2 = (v) => typeof v === "string" && TRANSITIONS2.includes(v);
+function transitionOf(deck, page) {
+  const own = page.raw.transition ?? deck.raw.transition;
+  return named2(own) ? own : null;
+}
+function still(block) {
+  const { step: _, enter: __, build: ___, ...rest } = block;
+  return Array.isArray(rest.group) ? { ...rest, group: rest.group.map(still) } : rest;
+}
+function twin(page, lang, id) {
+  return page.sides.get(lang)?.blocks.find((b) => b.id === id);
+}
+function moving(deck, page, lang, blocks) {
+  const order = [lang, ...deck.langs.filter((l) => l !== lang)];
+  return blocks.map((block) => {
+    const shared = MOTION.flatMap((key) => {
+      const value = order.map((l) => twin(page, l, block.id)?.[key]).find((v) => v !== undefined);
+      return value === undefined ? [] : [[key, value]];
+    });
+    return shared.length ? { ...still(block), ...Object.fromEntries(shared) } : still(block);
+  });
+}
+function hasText(block) {
+  const kind = blockType(block);
+  if (kind === "tbox")
+    return true;
+  if (kind === null || !TEXT_SHAPES.has(kind))
+    return false;
+  return plainText((kind === "preset" ? block.text : block[kind]) ?? null) !== "";
+}
+function blockProblems(block, where) {
+  const out = [];
+  if (block.step !== undefined && readStep(block.step) === null)
+    out.push(`${where}\uFF1Astep \u8981\u5199\u6B63\u6574\u6570\uFF08\u7B2C\u51E0\u4E0B\u51FA\u6765\uFF09\uFF0C\u5982 1\u30012\u30013\uFF0C\u73B0\u5728\u662F ${quote3(block.step)}`);
+  if (block.enter !== undefined && readEnter(block.enter) === null)
+    out.push(`${where}\uFF1Aenter \u5199\u4E86 ${quote3(block.enter)}\uFF0C\u53EF\u4EE5\u5199 ${ENTER_NAMES.join("\u3001")}`);
+  if (block.build !== undefined && block.build !== "paragraph")
+    out.push(`${where}\uFF1Abuild \u5199\u4E86 ${quote3(block.build)}\uFF0C\u53EA\u80FD\u5199 "paragraph"\uFF08\u4E00\u6BB5\u4E00\u4E0B\uFF09`);
+  else if (block.build !== undefined && !hasText(block))
+    out.push(`${where}\uFF1Abuild \u53EA\u80FD\u5199\u5728\u6709\u5B57\u7684\u5757\u4E0A\uFF08tbox\uFF0C\u6216\u5E26\u5B57\u7684\u5F62\u72B6\uFF09\uFF0C\u8FD9\u5757\u662F ${blockType(block) ?? "\u4E0D\u8BA4\u8BC6\u7684\u5757"}`);
+  if (block.step === undefined && (block.enter !== undefined || block.build !== undefined))
+    out.push(`${where}\uFF1A\u5199\u4E86 ${block.enter !== undefined ? "enter" : "build"} \u6CA1\u5199 step\uFF0C\u8FD9\u5757\u4E00\u5F00\u59CB\u5C31\u5728`);
+  return out;
+}
+function nested(blocks, where, why) {
+  return blocks.flatMap((b) => {
+    const own = MOTION.some((key) => b[key] !== undefined) ? [`${where(typeof b.id === "string" ? b.id : null)}\uFF1A${why}`] : [];
+    return [...own, ...Array.isArray(b.group) ? nested(b.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF0Cstep\u3001enter\u3001build \u5199\u5728 group \u4E0A") : []];
+  });
+}
+function motionProblems(deck) {
+  const out = [];
+  const transition = (v, where) => {
+    if (v !== undefined && v !== "none" && !named2(v))
+      out.push(`${where} \u7684 transition \u5199\u4E86 ${quote3(v)}\uFF0C\u53EF\u4EE5\u5199 ${[...TRANSITIONS2, "none"].join("\u3001")}`);
+  };
+  transition(deck.raw.transition, DECK_FILE);
+  for (const [lang, blocks] of deck.master)
+    out.push(...nested(blocks, blockWhere(`${DECK_FILE} \u7684 master`, lang), "\u6BCD\u7248\u91CC\u7684\u5757\u4E0D\u505A\u9010\u9879\u51FA\u73B0\uFF0C\u5220\u6389 step\u3001enter\u3001build"));
+  for (const page of deck.pages) {
+    const file = `pages/${page.file}`;
+    transition(page.raw.transition, file);
+    for (const [lang, side] of page.sides) {
+      const where = blockWhere(file, lang);
+      for (const block of side.blocks) {
+        out.push(...blockProblems(block, where(block.id)));
+        if (Array.isArray(block.group))
+          out.push(...nested(block.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF0Cstep\u3001enter\u3001build \u5199\u5728 group \u4E0A"));
+      }
+    }
+    const ids = new Set([...page.sides.values()].flatMap((side) => side.blocks.map((b) => b.id)));
+    for (const id of ids) {
+      for (const key of MOTION) {
+        const values = [...page.sides].flatMap(([lang, side]) => {
+          const value = side.blocks.find((b) => b.id === id)?.[key];
+          return value === undefined ? [] : [[lang, JSON.stringify(value)]];
+        });
+        if (new Set(values.map(([, v]) => v)).size > 1)
+          out.push(`${file} \u7684\u5757 ${id}\uFF1A\u51E0\u79CD\u8BED\u8A00\u7684 ${key} \u4E0D\u4E00\u6837\uFF08${values.map(([l, v]) => `${l} \u662F ${v}`).join("\uFF0C")}\uFF09\uFF0C\u540C\u4E00\u5757\u5728\u5404\u79CD\u8BED\u8A00\u91CC\u4E00\u8D77\u51FA\u6765\uFF0C\u5199\u6210\u4E00\u6837\uFF0C\u6216\u8005\u53EA\u5199\u5728\u4E00\u79CD\u8BED\u8A00\u91CC`);
+      }
+    }
+  }
+  return out;
+}
+
 // src/forge/flatten.ts
 var shown = (f, audience) => !f?.length || f.includes(audience);
 function keep(blocks, audience) {
@@ -23703,7 +23978,7 @@ function flatten(deck, lang, vid) {
   if (deck.guides)
     doc.guides = deck.guides;
   const blocks = (list, file) => expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang));
-  const master = px.template ? [] : blocks(deck.master.get(lang), `${DECK_FILE} \u7684 master`);
+  const master = px.template ? [] : blocks(deck.master.get(lang), `${DECK_FILE} \u7684 master`).map(still);
   const pages = view ? deck.pages.filter((p) => !p.hidden && shown(p.for, view.audience)) : deck.pages;
   const names = pages.map((p) => p.name);
   for (const name of px.layouts.keys())
@@ -23714,7 +23989,7 @@ function flatten(deck, lang, vid) {
     const panel = {};
     if (side.title !== null)
       panel.title = side.title;
-    panel.blocks = [...p.master ? master : [], ...blocks(side.blocks, `pages/${p.file}`)];
+    panel.blocks = [...p.master ? master : [], ...moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`))];
     if (view === null) {
       if (p.hidden)
         panel.hidden = true;
@@ -23731,6 +24006,9 @@ function flatten(deck, lang, vid) {
       panel.layout = layout;
     if (p.bg !== null)
       panel.bg_color = p.bg;
+    const transition = transitionOf(deck, p);
+    if (transition)
+      panel.transition = { effect: transition };
     return panel;
   });
   return { doc, pages, warnings };
@@ -24448,11 +24726,11 @@ function paragraphsHtml(content, defaults, look, wrap = true) {
   const numbers = listNumbers(paragraphs);
   return paragraphs.map((spec, index) => paragraphHtml(spec, defaults, look, { first: index === 0, last: index === paragraphs.length - 1, keep }, numbers[index], wrap, index, sources[index] ?? null)).join("");
 }
-function hasText(content) {
+function hasText2(content) {
   return parseParagraphs(content).some((spec) => spec.runs.some((run) => run.lineBreak || run.text !== "" || truthy(run.fieldName)));
 }
 function textBoxHtml(rect, content, block, ctx, look, turn = "") {
-  if (!hasText(content))
+  if (!hasText2(content))
     return "";
   const [left, top, width, height] = rect;
   const [l, r, t, b] = margin(ctx) ?? OOXML_DEFAULT_MARGIN;
@@ -24900,7 +25178,7 @@ function renderChart2(block, ctx, web) {
 }
 
 // src/forge/web/table.ts
-var SIDES2 = ["left", "right", "top", "bottom"];
+var SIDES3 = ["left", "right", "top", "bottom"];
 var ANCHOR4 = { top: "top", center: "middle", middle: "middle", bottom: "bottom" };
 function isNumber3(value) {
   return typeof value === "number" || typeof value === "boolean";
@@ -24912,7 +25190,7 @@ function sizes2(block, name, count, whole) {
   return Array.from({ length: count }, () => whole / count);
 }
 function borderWidths2(node) {
-  return Object.fromEntries(SIDES2.flatMap((side) => {
+  return Object.fromEntries(SIDES3.flatMap((side) => {
     const value = node[`bw_${side}`];
     return isNumber3(value) ? [[side, Number(value)]] : [];
   }));
@@ -24979,7 +25257,7 @@ function cellHtml(ctx, value, widths, rowSpan, columnSpan, web, at) {
   const strokeCss = stroke === null ? "#000000" : isGradient(stroke) ? colorCss(stroke.stops[0]) : colorCss(stroke);
   const [l, r, t, b] = margin(ctx) ?? OOXML_DEFAULT_MARGIN;
   const anchor = get(ctx, "v_alignment");
-  const css = SIDES2.map((side) => {
+  const css = SIDES3.map((side) => {
     const width = widths[side] ?? 0;
     return width > 0 ? `border-${side}:${px(width)} solid ${strokeCss}` : `border-${side}:none`;
   });
@@ -25065,6 +25343,14 @@ function wrap(block, kind, part) {
     attributes.push(`data-id="${escapeHtml(id)}"`);
   if (block._master === true)
     attributes.push("data-master");
+  const step = readStep(block.step), enter = readEnter(block.enter);
+  if (step !== null) {
+    attributes.push(`data-step="${step}"`, `data-enter="${enter?.kind ?? "fade"}"`);
+    if (enter?.from)
+      attributes.push(`data-from="${enter.from}"`);
+    if (block.build === "paragraph")
+      attributes.push(`data-build="paragraph"`);
+  }
   const audience = block.for;
   if (Array.isArray(audience) && audience.length)
     attributes.push(`data-for="${escapeHtml(audience.join(" "))}"`);
@@ -25541,6 +25827,9 @@ function section(document2, index, look, options, warnings) {
     attributes.push(`data-page-for="${escapeHtml(audience.join(" "))}"`);
   if (panel.hidden)
     attributes.push("data-hidden");
+  const effect = panel.transition?.effect;
+  if (typeof effect === "string" && TRANSITIONS2.includes(effect))
+    attributes.push(`data-transition="${effect}"`);
   const style = background2(panel.bg_color, ctx);
   return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
 }
@@ -25590,11 +25879,151 @@ function forgeShell() {
   if (document.fonts)
     document.fonts.ready.then(lay);
 }
-var SHELL_SCRIPT = `(${forgeShell.toString()})();`;
+function forgeMotion() {
+  const D = globalThis.DECK;
+  const stage = document.getElementById("stage");
+  const MS = 500;
+  const CLIP = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" };
+  let here = null, place = -1, at = 0, frozen = false;
+  let playing = [];
+  const live = () => !frozen && !document.body.classList.contains("sh");
+  function filled(p) {
+    const bare = (n) => (n.textContent ?? "").replace(/\u200b/g, "").length;
+    let n = bare(p);
+    p.querySelectorAll(".bu").forEach((b) => n -= bare(b));
+    return n > 0;
+  }
+  function items(slide) {
+    const out = [];
+    slide.querySelectorAll(":scope > .b[data-step]").forEach((b) => {
+      const step = Number(b.dataset.step), enter = b.dataset.enter ?? "fade", from = b.dataset.from ?? "bottom";
+      const lines = b.dataset.build === "paragraph" ? [...b.querySelectorAll(".tb .p")].filter(filled) : [];
+      if (!lines.length) {
+        out.push({ el: b, step, enter, from });
+        return;
+      }
+      b.querySelectorAll(":scope > :not(.tb)").forEach((el) => out.push({ el, step, enter, from }));
+      lines.forEach((el, k) => out.push({ el, step: step + k, enter, from }));
+    });
+    return out;
+  }
+  const steps = (slide) => [...new Set(items(slide).map((item) => item.step))].sort((a, b) => a - b);
+  function finish() {
+    playing.forEach((a) => a.finish());
+    playing = [];
+  }
+  function paint() {
+    if (!here)
+      return;
+    const list = steps(here), last = at ? list[at - 1] : 0;
+    items(here).forEach((item) => item.el.classList.toggle("fz-wait", live() && item.step > last));
+  }
+  function clear(slide) {
+    slide.querySelectorAll(".fz-wait").forEach((el) => el.classList.remove("fz-wait"));
+  }
+  function play(el, frames) {
+    playing.push(el.animate(frames, { duration: MS }));
+  }
+  function enter(item) {
+    const { el, enter: kind, from } = item;
+    if (kind === "fade")
+      play(el, [{ opacity: 0 }, { opacity: 1 }]);
+    if (kind === "zoom")
+      play(el, [{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }]);
+    if (kind === "wipe")
+      play(el, [{ clipPath: CLIP[from] ?? CLIP.bottom }, { clipPath: "inset(0 0 0 0)" }]);
+    if (kind === "fly" && here) {
+      const s = here.getBoundingClientRect(), r = el.getBoundingClientRect(), k = s.width / here.offsetWidth || 1;
+      const offset = { bottom: [0, s.bottom - r.top], top: [0, s.top - r.bottom], left: [s.left - r.right, 0], right: [s.right - r.left, 0] };
+      const [x, y] = offset[from] ?? offset.bottom;
+      play(el, [{ translate: `${x / k}px ${y / k}px` }, { translate: "0px 0px" }]);
+    }
+  }
+  function moved() {
+    document.dispatchEvent(new CustomEvent("deck:step", { detail: at }));
+  }
+  function go(n, animate) {
+    if (!here)
+      return;
+    finish();
+    const list = steps(here), was = at;
+    at = Math.max(0, Math.min(list.length, n));
+    paint();
+    if (animate && at === was + 1)
+      items(here).filter((item) => item.step === list[at - 1]).forEach(enter);
+  }
+  function turn(from, to, effect) {
+    from.classList.add("fz-out");
+    stage.classList.add("fz-turn");
+    if (effect === "fade")
+      play(to, [{ opacity: 0 }, { opacity: 1 }]);
+    if (effect === "push") {
+      play(to, [{ translate: "100% 0" }, { translate: "0 0" }]);
+      play(from, [{ translate: "0 0" }, { translate: "-100% 0" }]);
+    }
+    const done = () => {
+      from.classList.remove("fz-out");
+      stage.classList.remove("fz-turn");
+    };
+    const last = playing.at(-1);
+    if (last)
+      last.finished.then(done, done);
+    else
+      done();
+  }
+  D.step = (d) => {
+    if (!live() || !here)
+      return false;
+    const count = steps(here).length;
+    if (d > 0 && at >= count || d < 0 && at <= 0)
+      return false;
+    go(at + d, d > 0);
+    moved();
+    return true;
+  };
+  D.stepAt = () => at;
+  D.setStep = (n) => go(n, live());
+  D.restep = () => {
+    finish();
+    at = 0;
+    paint();
+  };
+  D.still = () => {
+    frozen = true;
+    finish();
+    stage.querySelectorAll(":scope > .slide").forEach(clear);
+  };
+  function shown({ el, index }) {
+    if (el === here)
+      return;
+    finish();
+    const from = here, count = steps(el).length;
+    if (from)
+      clear(from);
+    here = el;
+    at = Math.min(from && index === place ? at : index > place ? 0 : count, count);
+    const effect = el.dataset.transition;
+    if (from && effect && index === place + 1 && live())
+      turn(from, el, effect);
+    place = index;
+    paint();
+  }
+  document.addEventListener("deck:show", (event) => shown(event.detail));
+  const now = D.current?.();
+  if (now)
+    shown(now);
+}
+var SHELL_SCRIPT = `(${forgeShell.toString()})();
+(${forgeMotion.toString()})();`;
 var shellCss = ([width, height]) => [
   `#stage,#guides{width:${num(width)}px;height:${num(height)}px}`,
   `#ov .thumb{height:calc(var(--tw,384px)*${num(height / width)})}`,
   "#stage>.slide{position:absolute;left:0;top:0}",
+  "#stage .fz-wait{visibility:hidden}",
+  "#stage>.slide.fz-out{display:block}",
+  "#stage>.slide.on{z-index:1}",
+  "#stage.fz-turn{overflow:hidden}",
+  "@media print{#stage .fz-wait{visibility:visible}}",
   "#stage.fz-lay>.slide,#stage.fz-lay [data-for]{display:block!important}",
   "#guides .fz-v{top:0;bottom:0;width:0;border-left:2px solid #e0218a}",
   "#guides .fz-h{left:0;right:0;height:0;border-top:2px solid #e0218a}"
@@ -25933,7 +26362,7 @@ async function check(root, lang, say = (line) => console.log(line)) {
   const script = readText(join10(FRONT, "layout.js"));
   const work = workDir("deck-check-");
   const chrome = Chrome.open(join10(work.path, "chrome"));
-  const lines = [];
+  const lines = [...motionProblems(deck)];
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {
@@ -25943,6 +26372,7 @@ async function check(root, lang, say = (line) => console.log(line)) {
       writeFileSync7(page, html);
       for (const l of lang ? [lang] : deck.langs) {
         await load2(chrome, s, page, l, script);
+        await evaluate(chrome, s, "window.DECK.still && window.DECK.still()");
         const pages = await evaluate(chrome, s, `window.__deckLayout(${JSON.stringify(l)})`);
         for (const p of pages)
           for (const f of p.found)
@@ -26097,7 +26527,7 @@ var lay = (lang) => `(async function(){
 // src/forge/pdf.ts
 var POINTS_PER_INCH = 72;
 var CSS_PX_PER_INCH = 96;
-var fitted = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); })()`;
+var fitted = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
 async function pdf(root, vid, lang, output, keep) {
   const deck = loadDeck(root);
   stampIds(deck, (line) => console.log(line));

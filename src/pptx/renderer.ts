@@ -2,6 +2,7 @@ import type { Element } from "@xmldom/xmldom";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
+import { animate } from "./animation.ts";
 import { renderBlocks } from "./blocks/index.ts";
 import { ColorError, fillElement, parsePaint } from "./color.ts";
 import { type Context, child, type RenderEnv, rootContext, warn } from "./context.ts";
@@ -181,10 +182,12 @@ function renderPanel(presentation: Presentation, slide: Slide, panel: Panel, bas
   const macroWarning = (path: string, message: string) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
   background(slide, panel.bg_color, ctx);
   const tree = find(find(slide.root, "p:cSld")!, "p:spTree")!;
-  renderBlocks({ presentation, part: slide.part, tree }, expandBlocks(panel.blocks, macroWarning), ctx);
+  const blocks = expandBlocks(panel.blocks, macroWarning);
+  const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);
   if (panel.memo) presentation.setNotes(slide, panel.memo);
   if (panel.hidden) slide.root.setAttribute("show", "0");
   transition(slide, panel.transition, ctx);
+  animate(slide.root, blocks, drawn, (index, message) => warn(child(ctx, {}, `${ctx.path}/${index}`), message));
   if (truthy(panel.page_number)) warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
 }
 
