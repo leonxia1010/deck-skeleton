@@ -26839,7 +26839,7 @@ function frameOf(b) {
     return boxOf(b.clip) ?? box;
   if (!box && (("lines" in b) || ("path" in b))) {
     const points = "lines" in b ? polyline(b.lines) : pathPoints(b.path);
-    return points ? [0, 0, Math.max(0, ...points.map((p) => p[0])), Math.max(0, ...points.map((p) => p[1]))] : null;
+    return points ? hull(points.map(([x, y]) => [x, y, 0, 0])) : null;
   }
   return box;
 }

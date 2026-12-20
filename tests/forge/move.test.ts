@@ -149,6 +149,15 @@ describe("forge 版按框挪各种块", () => {
       expect(block(deck.dir, SUMMARY, "zh", "blob")).toMatchObject({ path: "M0,0 L80,0 L80,20 Z", bbox: [600, 450, 80, 20] });
     }));
 
+  test("没写 bbox、不从 0 开始的折线和路径：框是画出来的范围，挪了只平移，不被拉大", () =>
+    withDeck(async deck => {
+      addBlocks(deck.dir, SUMMARY, () => [{ id: "tri", path: "M600,100 L640,60 L680,100 Z" }, { id: "zag", lines: "100,60 200,110 150,140" }]);
+      expect((await change(deck, SUMMARY, "zh", "tri", "bbox", { value: [610, 70, 80, 40] })).status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "zh", "tri")).toMatchObject({ path: "M0,40 L40,0 L80,40 Z", bbox: [610, 70, 80, 40] });
+      expect((await change(deck, SUMMARY, "en", "zag", "bbox", { value: [110, 70, 100, 80] })).status).toBe(200);
+      expect(block(deck.dir, SUMMARY, "en", "zag")).toMatchObject({ lines: "0,0 100,50 50,80", bbox: [110, 70, 100, 80] });
+    }));
+
   test("转过和翻过的块：只改框，转角和翻转留着", () =>
     withDeck(async deck => {
       addBlocks(deck.dir, SUMMARY, () => [{ id: "tilt", rect: "", bbox: [700, 450, 60, 30], rot: 30, flip: "h" }]);

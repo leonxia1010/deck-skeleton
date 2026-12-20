@@ -49,7 +49,7 @@ const SHAPES_PAGE = (lang: string) => ({
   notes: [],
 });
 
-async function open(page = SHAPES_PAGE): Promise<Deck> {
+async function open(page: (lang: string) => object = SHAPES_PAGE): Promise<Deck> {
   const dir = tempDir("forge-layout-");
   cpSync(TEMPLATE, dir, { recursive: true });
   writeFileSync(join(dir, SHAPES), JSON.stringify({ zh: page("zh"), en: page("en") }, null, 2));
@@ -67,7 +67,7 @@ async function fresh(load: () => Promise<unknown>): Promise<void> {
   await run(HELPERS);
 }
 
-async function withPage(body: (deck: Deck) => Promise<void>, page?: typeof SHAPES_PAGE): Promise<void> {
+async function withPage(body: (deck: Deck) => Promise<void>, page?: (lang: string) => object): Promise<void> {
   const deck = await open(page);
   try {
     await body(deck);
@@ -443,6 +443,31 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       expect(await run(`fetch('api/undo', { method: 'POST', body: JSON.stringify({ id: ${JSON.stringify(listed.changes[0]?.id)} }) }).then(r => r.status)`)).toBe(200);
       expect(readFileSync(join(deck.dir, SHAPES), "utf8")).toBe(before);
     }));
+
+  test("没写 bbox 的路径和折线：选框是画出来的范围，空白处点得中下面的块，挪了保存刷新还在", () =>
+    withPage(async deck => {
+      await run(`T.go('shapes', 'zh')`);
+      const under = await run(`(() => { const p = document.querySelector('.slide.on .b[data-id="zig"] svg path'); const at = p.getPointAtLength(p.getTotalLength() / 3).matrixTransform(p.getScreenCTM()); return [at.x, at.y]; })()`) as number[];
+      await click(under);
+      expect(await run(`T.picked()`)).toBe("zig");
+      await click(await at("tri", 0.95, 0.9));
+      expect(await run(`T.picked()`)).toBe("tri");
+      const drawnBox = `(() => { const r = document.querySelector('.slide.on .b[data-id="tri"] svg path').getBoundingClientRect(), b = document.getElementById('sh-box').getBoundingClientRect(); return [b.left + 4 - r.left, b.top + 4 - r.top, b.width - 10 - r.width, b.height - 10 - r.height].map(Math.round).join(); })()`;
+      expect(await run(drawnBox)).toBe("0,0,0,0");
+      await run(`T.key('ArrowRight', true)`);
+      await settled();
+      expect(await run(drawnBox)).toBe("0,0,0,0");
+      await save();
+      expect(block(deck.dir, SHAPES, "zh", "tri")).toMatchObject({ path: "M0,40 L40,0 L80,40 Z", bbox: [610, 60, 80, 40] });
+      await fresh(() => chrome.call("Page.reload", {}, session));
+      await run(`T.go('shapes', 'zh')`);
+      await click(under);
+      expect(await run(`T.picked()`)).toBe("zig");
+    }, lang => ({ ...SHAPES_PAGE(lang), blocks: [
+      ...SHAPES_PAGE(lang).blocks,
+      { id: "zig", lines: "100,60 200,110 150,140", stroke: "#accent1", line_width: 2 },
+      { id: "tri", path: "M600,100 L640,60 L680,100 Z", fill: "#accent2" },
+    ] })));
 
   test("打字时按住字不挪；母版里的点了不选中、说为什么", () =>
     withPage(async deck => {
