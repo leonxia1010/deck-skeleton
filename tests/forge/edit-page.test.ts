@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { strFromU8, unzipSync } from "fflate";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
 const HELPERS = `(() => {
@@ -163,6 +164,42 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       await saved(deck);
       const runs = block(deck.dir, SUMMARY, "zh", "c1-body").tbox.runs;
       expect(runs[0]).toEqual({ text: "华东 8 家，华南 4 家。上半年先开" });
+    }));
+
+  test("块上、样式名里和字上都写了加粗斜体下划线：页面上取消，保存刷新后还是取消的，PPTX 里也是；块上没写的只删字上的记号", () =>
+    withPage(async deck => {
+      const look = `JSON.stringify(['全都有', '后面', '样式名', '斜的'].map(word => { const u = window.DECK.current().el; const w = document.createTreeWalker(u, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.startsWith(word)) { const s = getComputedStyle(n.parentElement); let line = false; for (let x = n.parentElement; x && !x.classList.contains('b'); x = x.parentElement) line = line || getComputedStyle(x).textDecorationLine.includes('underline'); return word + (+s.fontWeight >= 600 ? '粗' : '') + (s.fontStyle === 'italic' ? '斜' : '') + (line ? '线' : ''); } return word + '没找到'; }))`;
+      await run(`(() => {
+        const E = window.DECK.ed;
+        let u = T.start('summary', 'fx1'); T.pick(u, '全都有'); E.bold(); E.italic(); E.underline(); E.commit();
+        u = T.start('summary', 'fx2'); T.pick(u, '样式名'); E.bold(); E.italic(); E.underline(); E.commit();
+        u = T.start('summary', 'fx3'); T.pick(u, '斜的'); E.italic(); E.commit();
+      })()`);
+      const shown = await run(look);
+      expect(JSON.parse(shown)).toEqual(["全都有", "后面粗斜线", "样式名", "斜的"]);
+      await run(`window.DECK.ed.save()`);
+      await saved(deck);
+      expect(JSON.stringify(block(deck.dir, SUMMARY, "zh", "fx3").tbox)).not.toContain("italic");
+      await fresh(() => chrome.call("Page.reload", {}, session));
+      await run(`T.go('summary', 'zh')`);
+      expect(await run(look)).toBe(shown);
+      const out = join(deck.dir, "zh.pptx");
+      expect(spawn([process.execPath, join(REPO, "src", "forge", "cli.ts"), "pptx", deck.dir, "--lang", "zh", "-o", out], deck.dir).code).toBe(0);
+      const xml = strFromU8(unzipSync(readFileSync(out))["ppt/slides/slide2.xml"]!);
+      const rPr = (word: string) => new RegExp(`<a:r><a:rPr([^>]*)>(?:(?!</a:r>).)*<a:t>${word}`).exec(xml)?.[1] ?? "没找到";
+      expect(["全都有", "样式名", "斜的"].map(rPr).join(" ")).not.toMatch(/ b="1"| i="1"| u="sng"|没找到/);
+      expect(rPr("后面")).toMatch(/ b="1".* i="1".* u="sng"/);
+    }, undefined, dir => {
+      const deckFile = raw(dir, "deck.forge");
+      deckFile.styles.em = "bold, italic, underline";
+      writeFileSync(join(dir, "deck.forge"), JSON.stringify(deckFile));
+      const page = raw(dir, SUMMARY);
+      for (const lang of ["zh", "en"]) page[lang].blocks.push(
+        { id: "fx1", tbox: { runs: [{ text: "全都有", st: "bold, italic, underline" }, { text: "后面" }] }, st: "bold, italic, underline", bbox: [380, 440, 200, 20] },
+        { id: "fx2", tbox: { runs: [{ text: "样式名", st: "bold, italic, underline" }, { text: "收尾" }] }, st: "@em", bbox: [380, 460, 200, 20] },
+        { id: "fx3", tbox: { runs: [{ text: "斜的", st: "italic" }, { text: "正的" }] }, bbox: [380, 480, 200, 20] },
+      );
+      writeFileSync(join(dir, SUMMARY), JSON.stringify(page));
     }));
 
   test("回车加一段，⇧回车段里换行；列表里回车多一条", () =>

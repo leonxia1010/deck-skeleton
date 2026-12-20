@@ -362,11 +362,21 @@
     return { text: text, src: r ? r.getAttribute('data-r') : null, bold: weight(parent), italic: slant(parent), under: underOf(parent, unit), sup: s ? +s.getAttribute('data-b') || SHIFT : 0, href: a ? a.getAttribute('href') : null, colour: c ? c.getAttribute('data-c') : undefined };
   }
   function stTokens(st) { return typeof st === 'string' ? st.split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []; }
-  function flag(tokens, name, now, base) {
+  function sets(run, name) {
+    return isObj(run) && (stTokens(run.st).some(function (x) { var low = x.toLowerCase(); return low === name || low === '-' + name || low.charAt(0) === '@'; }) || name === 'bold' && 'weight' in run);
+  }
+  function plainLook(node, k, j, name, seen) {
+    var runs = isObj(node) && Array.isArray(node.runs) ? node.runs : [];
+    for (var i = 0; i < runs.length; i++) {
+      var r = runs[i];
+      if (i !== j && (k + ':' + i) in seen && !sets(r, name) && !(isObj(r) && (r.href || r.field))) return seen[k + ':' + i];
+    }
+  }
+  function flag(tokens, name, now, base, plain) {
     if (now === base) return tokens;
     var had = tokens.some(function (x) { return x.toLowerCase() === (now ? '-' : '') + name; });
     tokens = tokens.filter(function (x) { var low = x.toLowerCase(); return low !== name && low !== '-' + name; });
-    if (!had) tokens.push((now ? '' : '-') + name);
+    if (!had || plain !== now) tokens.push((now ? '' : '-') + name);
     return tokens;
   }
   function runOf(p, list, weights, unders, slants) {
@@ -374,9 +384,13 @@
     var node = p.src && list[k] ? list[k].node : null, src = j >= 0 && isObj(node) && Array.isArray(node.runs) ? node.runs[j] : null;
     if (p.field) return copy(src) || { field: 'page' };
     var run = isObj(src) ? without(src, ['text']) : {}, tokens = stTokens(run.st);
-    tokens = flag(tokens, 'bold', p.bold, p.src && p.src in weights ? weights[p.src] : p.bold);
-    tokens = flag(tokens, 'italic', p.italic, p.src && p.src in slants ? slants[p.src] : p.italic);
-    if (!p.href) tokens = flag(tokens, 'underline', p.under, p.src && p.src in unders ? unders[p.src] : p.under);
+    function set(name, now, seen) {
+      var mine = tokens.some(function (x) { return x.charAt(0) === '@'; }) || name === 'bold' && 'weight' in run;
+      tokens = flag(tokens, name, now, p.src && p.src in seen ? seen[p.src] : now, mine ? undefined : plainLook(node, k, j, name, seen));
+    }
+    set('bold', p.bold, weights);
+    set('italic', p.italic, slants);
+    if (!p.href) set('underline', p.under, unders);
     if (p.colour !== undefined) {
       tokens = tokens.filter(function (x) { return x.charAt(0) !== '#'; });
       delete run.color;
