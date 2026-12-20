@@ -236,7 +236,7 @@
   }
 
   function begin(unit, r) {
-    cur = { el: unit, key: r.key, orig: unit.innerHTML };
+    cur = { el: unit, key: r.key, orig: unit.innerHTML, undo: [], redo: [], kind: null };
     closeBox();
     warnEl.classList.remove('open');
     unit.contentEditable = 'true';
@@ -245,6 +245,8 @@
     [].forEach.call(unit.querySelectorAll('.bu,[data-field]'), function (n) { n.contentEditable = 'false'; });
     document.body.classList.add('ed-on');
     unit.addEventListener('keydown', onKey);
+    unit.addEventListener('beforeinput', onInput);
+    unit.addEventListener('mousedown', onDown);
     unit.addEventListener('paste', onPaste);
     unit.addEventListener('drop', noDrop);
     unit.addEventListener('blur', onBlur);
@@ -272,7 +274,7 @@
     var s = cur;
     if (!s) return;
     cur = null;
-    ['keydown', 'paste', 'drop', 'blur'].forEach(function (name, k) { s.el.removeEventListener(name, [onKey, onPaste, noDrop, onBlur][k]); });
+    ['keydown', 'beforeinput', 'mousedown', 'paste', 'drop', 'blur'].forEach(function (name, k) { s.el.removeEventListener(name, [onKey, onInput, onDown, onPaste, noDrop, onBlur][k]); });
     s.el.removeAttribute('contenteditable');
     s.el.removeAttribute('spellcheck');
     s.el.classList.remove('ed-cur');
@@ -362,11 +364,21 @@
     return { text: text, src: r ? r.getAttribute('data-r') : null, bold: weight(parent), italic: slant(parent), under: underOf(parent, unit), sup: s ? +s.getAttribute('data-b') || SHIFT : 0, href: a ? a.getAttribute('href') : null, colour: c ? c.getAttribute('data-c') : undefined };
   }
   function stTokens(st) { return typeof st === 'string' ? st.split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []; }
-  function flag(tokens, name, now, base) {
+  function sets(run, name) {
+    return isObj(run) && (stTokens(run.st).some(function (x) { var low = x.toLowerCase(); return low === name || low === '-' + name || low.charAt(0) === '@'; }) || name === 'bold' && 'weight' in run);
+  }
+  function plainLook(node, k, j, name, seen) {
+    var runs = isObj(node) && Array.isArray(node.runs) ? node.runs : [];
+    for (var i = 0; i < runs.length; i++) {
+      var r = runs[i];
+      if (i !== j && (k + ':' + i) in seen && !sets(r, name) && !(isObj(r) && (r.href || r.field))) return seen[k + ':' + i];
+    }
+  }
+  function flag(tokens, name, now, base, plain) {
     if (now === base) return tokens;
     var had = tokens.some(function (x) { return x.toLowerCase() === (now ? '-' : '') + name; });
     tokens = tokens.filter(function (x) { var low = x.toLowerCase(); return low !== name && low !== '-' + name; });
-    if (!had) tokens.push((now ? '' : '-') + name);
+    if (!had || plain !== now) tokens.push((now ? '' : '-') + name);
     return tokens;
   }
   function runOf(p, list, weights, unders, slants) {
@@ -374,9 +386,13 @@
     var node = p.src && list[k] ? list[k].node : null, src = j >= 0 && isObj(node) && Array.isArray(node.runs) ? node.runs[j] : null;
     if (p.field) return copy(src) || { field: 'page' };
     var run = isObj(src) ? without(src, ['text']) : {}, tokens = stTokens(run.st);
-    tokens = flag(tokens, 'bold', p.bold, p.src && p.src in weights ? weights[p.src] : p.bold);
-    tokens = flag(tokens, 'italic', p.italic, p.src && p.src in slants ? slants[p.src] : p.italic);
-    if (!p.href) tokens = flag(tokens, 'underline', p.under, p.src && p.src in unders ? unders[p.src] : p.under);
+    function set(name, now, seen) {
+      var mine = tokens.some(function (x) { return x.charAt(0) === '@'; }) || name === 'bold' && 'weight' in run;
+      tokens = flag(tokens, name, now, p.src && p.src in seen ? seen[p.src] : now, mine ? undefined : plainLook(node, k, j, name, seen));
+    }
+    set('bold', p.bold, weights);
+    set('italic', p.italic, slants);
+    if (!p.href) set('underline', p.under, unders);
     if (p.colour !== undefined) {
       tokens = tokens.filter(function (x) { return x.charAt(0) !== '#'; });
       delete run.color;
@@ -498,32 +514,88 @@
     getSelection().addRange(r);
   }
 
+  function spot(node, off) {
+    var path = [];
+    for (var n = node; n && n !== cur.el; n = n.parentNode) path.unshift([].indexOf.call(n.parentNode.childNodes, n));
+    return n ? { path: path, off: off } : null;
+  }
+  function place(at) {
+    var n = cur.el;
+    at.path.forEach(function (k) { n = n && n.childNodes[k]; });
+    return n ? [n, Math.min(at.off, n.nodeType === 3 ? n.data.length : n.childNodes.length)] : null;
+  }
+  function snap() {
+    var r = selRange();
+    return { html: cur.el.innerHTML, from: r && spot(r.startContainer, r.startOffset), to: r && spot(r.endContainer, r.endOffset) };
+  }
+  function lay(state) {
+    cur.el.innerHTML = state.html;
+    var a = state.from && place(state.from), b = state.to && place(state.to);
+    if (!a || !b) return;
+    var r = document.createRange();
+    r.setStart(a[0], a[1]);
+    r.setEnd(b[0], b[1]);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+  }
+  function undoable(run) {
+    if (!cur) { run(); return; }
+    var before = snap(), at = cur;
+    at.kind = 'busy';
+    run();
+    at.kind = null;
+    if (at.el.innerHTML === before.html) return;
+    at.undo.push(before);
+    at.redo = [];
+  }
+  function step(back) {
+    var from = back ? cur.undo : cur.redo, x = from.pop();
+    if (!x) return;
+    (back ? cur.redo : cur.undo).push(snap());
+    cur.kind = null;
+    lay(x);
+    marks();
+    refresh();
+  }
+  function onInput(e) {
+    if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); step(e.inputType === 'historyUndo'); return; }
+    var kind = /^delete/.test(e.inputType) ? 'delete' : 'insert';
+    if (cur.kind === kind || cur.kind === 'busy') return;
+    cur.undo.push(snap());
+    cur.redo = [];
+    cur.kind = kind;
+  }
+  function onDown() { cur.kind = null; }
   function onKey(e) {
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { e.preventDefault(); commit(); return; }
     if (e.key === 'Tab') { e.preventDefault(); return; }
     var mod = e.metaKey || e.ctrlKey;
+    if (/^(Arrow|Home|End|Page)/.test(e.key)) cur.kind = null;
+    if (mod && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) { e.preventDefault(); step(!e.shiftKey && e.key.toLowerCase() === 'z'); return; }
     if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); bold(); marks(); return; }
     if (mod && (e.key === 'i' || e.key === 'I')) { e.preventDefault(); italic(); marks(); return; }
     if (mod && (e.key === 'u' || e.key === 'U')) { e.preventDefault(); underline(); marks(); return; }
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (e.shiftKey) document.execCommand('insertLineBreak'); else breakHere();
+      undoable(function () { if (e.shiftKey) document.execCommand('insertLineBreak'); else breakHere(); });
       return;
     }
     if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && !e.altKey) {
       var r = selRange(), p = r && r.collapsed ? paraOf(r.startContainer) : null, back = e.key === 'Backspace';
       var other = p && sibling(p, back ? -1 : 1);
-      if (p && other && atEdge(p, r, !back)) { e.preventDefault(); if (back) join(other, p); else join(p, other); }
+      if (p && other && atEdge(p, r, !back)) { e.preventDefault(); undoable(function () { if (back) join(other, p); else join(p, other); }); }
     }
   }
   function onPaste(e) {
     e.preventDefault();
     var text = (e.clipboardData || window.clipboardData).getData('text/plain').replace(/\r\n?/g, '\n');
-    text.split('\n').forEach(function (line, k) {
-      if (k) document.execCommand('insertLineBreak');
-      if (line) document.execCommand('insertText', false, line);
+    undoable(function () {
+      text.split('\n').forEach(function (line, k) {
+        if (k) document.execCommand('insertLineBreak');
+        if (line) document.execCommand('insertText', false, line);
+      });
     });
   }
   function noDrop(e) { e.preventDefault(); }
@@ -534,9 +606,9 @@
     }, 0);
   }
 
-  function bold() { if (selRange()) document.execCommand('bold'); }
-  function italic() { if (selRange()) document.execCommand('italic'); }
-  function underline() { if (selRange()) document.execCommand('underline'); }
+  function bold() { if (selRange()) undoable(function () { document.execCommand('bold'); }); }
+  function italic() { if (selRange()) undoable(function () { document.execCommand('italic'); }); }
+  function underline() { if (selRange() && !isLink()) undoable(function () { document.execCommand('underline'); }); }
   function all(test, command) {
     var r = selRange();
     if (!r) return false;
@@ -593,12 +665,12 @@
     if (!r || r.collapsed) { D.toast(t('先选中要做上标的字', 'Select the text first'), 2000); return; }
     var texts = textsIn(r), on = texts.length && texts.every(function (n) { return !!inside(n.parentElement, cur.el, 'sup'); });
     var change = function (root, small) { sized(root, small); };
-    if (on) { wrapIn(r, null, isSup, change); return; }
+    if (on) { undoable(function () { wrapIn(r, null, isSup, change); }); return; }
     var size = parseFloat(getComputedStyle(r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement).fontSize);
     var s = el('sup');
     s.setAttribute('data-b', String(SHIFT));
     s.setAttribute('style', 'vertical-align:' + size * SHIFT / 100 + 'px;font-size:inherit;line-height:0');
-    wrapIn(r, s, isSup, change);
+    undoable(function () { wrapIn(r, s, isSup, change); });
   }
   function isColour(n) { return n.hasAttribute('data-c'); }
   function colour(name) {
@@ -607,7 +679,7 @@
     var span = el('span');
     span.setAttribute('data-c', name);
     span.setAttribute('style', 'color:var(--' + (name || 'tx1') + ')');
-    wrapIn(r, span, isColour);
+    undoable(function () { wrapIn(r, span, isColour); });
   }
 
   var linkInput = el('input'), savedRange = null;
@@ -634,14 +706,14 @@
     tools.classList.remove('open');
     restoreSel();
     if (e.key === 'Escape') return;
-    if (!url || url === 'https://') document.execCommand('unlink');
-    else if (/^(https?:\/\/|mailto:|#)/.test(url)) document.execCommand('createLink', false, url);
+    if (!url || url === 'https://') undoable(function () { document.execCommand('unlink'); });
+    else if (/^(https?:\/\/|mailto:|#)/.test(url)) undoable(function () { document.execCommand('createLink', false, url); });
     else D.toast(t('链接要以 https://、http://、mailto: 或 # 开头', 'A link must start with https://, http://, mailto: or #'), 3000);
   };
   linkInput.onblur = function () { if (cur && tools.classList.contains('open')) { tools.classList.remove('open'); restoreSel(); } };
 
   function go(from, to, which) {
-    if (cur) { document.execCommand(which === 'before' ? 'undo' : 'redo'); return true; }
+    if (cur) { step(which === 'before'); return true; }
     var x = from.pop();
     while (x && !x.ops && !pend[x.key]) x = from.pop();
     if (!x) return false;
@@ -667,23 +739,24 @@
     sending = true;
     closeBox();
     emit();
-    var wrote = 0, files = {}, failed = null, images = [];
-    var sent = squash(ops), dropped = ops.filter(function (x) { return sent.indexOf(x) < 0; });
-    sent.reduce(function (chain, o) {
+    var wrote = 0, files = {}, failed = null, images = [], last = null;
+    ops.slice().reduce(function (chain, o) {
       return chain.then(function () {
         if (failed) return;
         var body = without(o, ['file']);
         body.file = o.file;
         body.rev = revs[o.file];
         body.by = who();
+        if (last) body.join = last;
         return post('api/edit', body).then(function (res) {
           files[o.file] = 1;
           if (res.code !== 200) { failed = res.body.error || t('没存上', 'Not saved'); return; }
           revs[o.file] = res.body.rev;
+          if (res.body.change && res.body.change.id !== last) wrote++;
+          if (res.body.change) last = res.body.change.id;
           if (res.body.token) D.applied[res.body.token] = 1;
-          ops = ops.filter(function (x) { return x !== o && !(dropped.indexOf(x) >= 0 && x.file === o.file && x.lang === o.lang && x.id === o.id && x.op === o.op); });
+          ops = ops.filter(function (x) { return x !== o; });
           if (o.op === 'image' && stored.indexOf(o.src) >= 0 && images.indexOf(o.src) < 0) images.push(o.src);
-          wrote++;
         });
       });
     }, Promise.resolve()).then(function () { return failed ? null : list.reduce(function (chain, r) {
@@ -975,7 +1048,7 @@
   var TABS = [
     ['开始', [
       ['撤销', [{ label: '↶ 撤销', title: '撤销（⌘Z）', run: undo }, { label: '↷ 重做', title: '重做（⇧⌘Z）', run: redo }]],
-      ['字', [fmt('B', 'sh-b', bold, '加粗（⌘B）', isBold), fmt('I', 'sh-i', italic, '斜体（⌘I）', isItalic), fmt('U', 'sh-u', underline, '下划线（⌘U）', isUnder), fmt('x²', '', sup, '上标', isSupNow), fmt('链接', '', askLink, '给选中的字加链接', isLink), fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')]],
+      ['字', [fmt('B', 'sh-b', bold, '加粗（⌘B）', isBold), fmt('I', 'sh-i', italic, '斜体（⌘I）', isItalic), { label: 'U', cls: 'sh-u', run: underline, when: function () { return typing() && !isLink(); }, title: '下划线（⌘U）', on: function () { return !isLink() && isUnder(); } }, fmt('x²', '', sup, '上标', isSupNow), fmt('链接', '', askLink, '给选中的字加链接', isLink), fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')]],
       ['填充', [{ label: '填充 ▾', title: '给选中的框、形状或一段字换底色', run: pickFill, when: function () { return fillable(picked()).length > 0; } }]],
       ['对齐', [{ label: '对齐 ▾', title: '选中两样以上：靠左、靠右、居中；三样以上能等距', run: pickAlign, when: function () { return picked().length >= 2; } },
         { label: '自动对齐', title: '拖动和改大小时自动贴线。按住 ⌥ 拖，这一次不贴', run: toggleSnap, on: function () { return snapOn; } }]],
@@ -1279,7 +1352,17 @@
     var r = Math.max.apply(null, fs.map(function (f) { return f[0] + f[2]; })), b = Math.max.apply(null, fs.map(function (f) { return f[1] + f[3]; }));
     return [l, t, r - l, b - t];
   }
+  function loosePath(n) {
+    var b = /^(path|lines)$/.test(kindOf(n)) && rawOf(n), d = b && n.querySelector(':scope > svg > path');
+    if (!d || Array.isArray(b.bbox) && b.bbox.length === 4 || ['left', 'top', 'width', 'height'].every(function (k) { return typeof b[k] === 'number'; })) return null;
+    var v = (d.getAttribute('d').match(/-?[\d.]+(?:e-?\d+)?/gi) || []).map(Number), xs = v.filter(function (_, k) { return k % 2 === 0; }), ys = v.filter(function (_, k) { return k % 2; });
+    if (!xs.length) return null;
+    var x = Math.min.apply(null, xs), y = Math.min.apply(null, ys);
+    return [x, y, Math.max.apply(null, xs) - x, Math.max.apply(null, ys) - y];
+  }
   function drawn(n) {
+    var free = loosePath(n);
+    if (free) return free;
     if (n.style.width !== '') return [num(n.style.left) / SCALE, num(n.style.top) / SCALE, num(n.style.width) / SCALE, num(n.style.height) / SCALE];
     return hull([].filter.call(n.children, isBlock).map(drawn));
   }
@@ -1359,12 +1442,15 @@
   function filesOf(x) { var f = {}; x.ops.forEach(function (o) { f[o.file] = 1; }); return Object.keys(f); }
   function stageOps(x) {
     x.took.forEach(function (r) { delete pend[r.key]; });
+    (x.later || []).forEach(function (r) { pend[r.key] = r; });
     ops = ops.concat(x.ops);
     filesOf(x).forEach(preview);
     emit();
   }
   function unstageOps(x) {
     ops = ops.filter(function (o) { return x.ops.indexOf(o) < 0; });
+    x.later = Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return x.ops.some(function (o) { return touches(r, o); }); });
+    x.later.forEach(function (r) { delete pend[r.key]; });
     x.took.forEach(function (r) { pend[r.key] = r; });
     filesOf(x).forEach(preview);
     emit();
@@ -1392,22 +1478,6 @@
       paintPage(res.body);
     }, function () { waiting--; D.toast(t('预览没出来：本地服务停了', 'Preview failed: the local server stopped'), 4000); });
   }
-  function squash(list) {
-    var out = [];
-    list.forEach(function (o, k) {
-      if (o.op === 'bbox' || o.op === 'fill' || o.op === 'line') {
-        for (var j = k + 1; j < list.length; j++) {
-          var p = list[j];
-          if (p.file !== o.file || p.id !== o.id) continue;
-          if (p.op === o.op && p.lang === o.lang) return;
-          if (p.op !== 'bbox' && p.op !== 'fill' && p.op !== 'line' && p.op !== 'text') break;
-        }
-      }
-      out.push(o);
-    });
-    return out;
-  }
-
   function guide(gx, gy) {
     var o = D.current().el.getBoundingClientRect(), k = zoom() * SCALE;
     guideX.style.cssText = gx == null ? '' : 'display:block;left:' + (o.left + gx * k) + 'px;top:' + o.top + 'px;width:1px;height:' + o.height + 'px';
@@ -1465,7 +1535,7 @@
   }
   function reshape(n, s, b) {
     var o = origin(n), d = drawn(n);
-    if (n.style.width !== '' && kindOf(n) !== 'line') {
+    if (n.style.width !== '' && kindOf(n) !== 'line' && !loosePath(n)) {
       n.style.left = (b[0] - o[0]) * SCALE + 'px';
       n.style.top = (b[1] - o[1]) * SCALE + 'px';
       n.style.width = b[2] * SCALE + 'px';
@@ -1591,10 +1661,21 @@
     document.addEventListener('mousemove', move);
     document.addEventListener('mouseup', up);
   }
+  function missed(n, e) {
+    if (!n || !loosePath(n)) return false;
+    var r = onScreen(frame(n));
+    return e.clientX < r.left || e.clientX > r.left + r.width || e.clientY < r.top || e.clientY > r.top + r.height;
+  }
+  function hit(e) {
+    if (!missed(e.target.closest && e.target.closest('.b[data-id]'), e)) return e.target;
+    var all = document.elementsFromPoint(e.clientX, e.clientY);
+    for (var k = 0; k < all.length; k++) if (!missed(all[k].closest('.b[data-id]'), e)) return all[k];
+    return e.target;
+  }
   function onPress(e) {
     if (view !== 'edit' || e.button || !local || sending || has('rv-pick') || $('ov').classList.contains('open')) return;
     if (cur && cur.el.contains(e.target)) return;
-    var list = chain(e.target), master = !!e.target.closest(MASTER);
+    var target = hit(e), list = chain(target), master = !!target.closest(MASTER);
     var a = document.activeElement;
     if (a && a !== document.body && a.blur) a.blur();
     if (cur) commit();
@@ -1607,13 +1688,13 @@
     var p = picked(), held = list.filter(function (n) { return p.indexOf(n) >= 0; })[0];
     if (held && p.length > 1) { follow(e, function () { return carry(e, p, ''); }, function () { select([held]); }); return; }
     var i = held ? list.indexOf(held) : -1, it = i >= 0 && i < list.length - 1 ? list[i + 1] : held || list[0];
-    var whole = it === list[list.length - 1] && it.style.transform && it !== e.target.closest('.b[data-id]');
+    var whole = it === list[list.length - 1] && it.style.transform && it !== target.closest('.b[data-id]');
     follow(e, function () { if (!held) select([list[0]]); return carry(e, [held || list[0]], ''); }, function () { select([it]); if (whole) tip('转过或翻过的组里的东西不单独动，动的是整个组'); });
   }
   stage.addEventListener('mousedown', onPress);
   document.addEventListener('mousemove', function (e) {
     if (e.buttons || view !== 'edit' || !local) return;
-    var on = stage.contains(e.target) && !has('rv-pick') && !(cur && cur.el.contains(e.target)) && chain(e.target).length > 0;
+    var on = stage.contains(e.target) && !has('rv-pick') && !(cur && cur.el.contains(e.target)) && chain(hit(e)).length > 0;
     document.body.classList.toggle('sh-movable', on);
   });
   stage.addEventListener('dragstart', function (e) { if (view === 'edit') e.preventDefault(); });
@@ -1806,13 +1887,12 @@
     r.collapse(false);
     getSelection().removeAllRanges();
     getSelection().addRange(r);
-    breakHere();
+    undoable(breakHere);
   }
   function dropLine() {
     var p = typingPara(), other = p && (sibling(p, -1) || sibling(p, 1));
     if (!other) { tip('只剩一段了。要删整块，选中它按 Delete'); return; }
-    p.remove();
-    caretAtStart(other);
+    undoable(function () { p.remove(); caretAtStart(other); });
   }
   function typingCell() { return cur && cur.el.hasAttribute('data-cell') ? cur.el : null; }
   function cellRow(op) {

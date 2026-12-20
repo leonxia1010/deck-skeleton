@@ -16,13 +16,14 @@ export type Step = { lang: string; key?: string; at?: number; prev?: string | nu
 export type Change = { id: string; ts: string; by: string; op: Op; file: string; lang: string; block: string; steps: Step[]; batch?: string; what?: string };
 type History = { applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
-type Edit = { file: string; rev: string; lang: string; id: string; op: Op; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string };
+type Edit = { file: string; rev: string; lang: string; id: string; op: Op; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string };
 type Doc = { file: string; rev: string; text: string; raw: Raw; langs: string[] };
 type Spot = { list: Raw[]; k: number; in?: string };
 
 const HISTORY = join("review", "changes.json");
 const NOTES = join("review", "changes.md");
 const TEXT_OPS: readonly Op[] = ["text", "para-add", "para-del", "para-move"];
+const JOINABLE: readonly Op[] = ["bbox", "fill", "line"];
 const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", image: "换图", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行" };
 const CLASH = Symbol("clash");
 const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
@@ -373,6 +374,7 @@ function parseEdit(body: Json): Edit {
   for (const k of ["file", "rev", "lang", "id", "op"]) if (typeof body[k] !== "string" || !body[k]) throw new BadRequest(`要写 ${k}`);
   if (!OPS.includes(body.op as Op)) throw new BadRequest(`op 只能是 ${OPS.join("、")}`);
   if (body.by !== undefined && typeof body.by !== "string") throw new BadRequest("by 要写成文字");
+  if (body.join !== undefined && typeof body.join !== "string") throw new BadRequest("join 要写上一步改动的编号");
   const cell = body.cell;
   if (cell !== undefined && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every(n => typeof n === "number" && Number.isInteger(n) && n >= 0))) throw new BadRequest("cell 要写 [行, 格]，从 0 数，只在 op 是 text 时写");
   if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined) throw new BadRequest("挪的时候要写 to：挪到第几个，从 0 数");
@@ -446,6 +448,16 @@ function whatOf(e: Edit, steps: readonly Step[]): string | undefined {
   return mine && mine.old !== undefined && size(mine.old) !== size(mine.new) ? "改大小" : undefined;
 }
 
+function joinSteps(before: readonly Step[], steps: readonly Step[]): Step[] {
+  const out = before.map(s => ({ ...s }));
+  for (const s of steps) {
+    const was = out.find(x => x.lang === s.lang && x.key === s.key);
+    if (was) was.new = s.new;
+    else out.push(s);
+  }
+  return out.filter(s => !same(s.old, s.new));
+}
+
 export function edit(root: string, body: Json, shown: Shown): Done {
   const e = parseEdit(body);
   const history = readHistory(root);
@@ -458,9 +470,13 @@ export function edit(root: string, body: Json, shown: Shown): Done {
   apply(doc, e.id, steps, true, moved);
   const rev = store(root, doc, shown);
   if (seen !== doc) apply(seen, e.id, steps, true, moved);
-  const what = whatOf(e, steps);
-  const change: Change = { id: changeId(), ts: stamp(), by: e.by, op: e.op, file: e.file, lang: e.lang, block: e.id, steps, ...(what ? { what } : {}) };
-  history.applied.push(change);
+  const last = history.applied.at(-1);
+  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && last.file === e.file && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
+  const all = into ? joinSteps(into.steps, steps) : steps;
+  const what = whatOf(e, all);
+  const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, file: e.file, lang: e.lang, block: e.id, steps: all, ...(what ? { what } : {}) };
+  if (into) history.applied.pop();
+  if (all.length) history.applied.push(change);
   history.undone = [];
   writeHistory(root, history);
   return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
