@@ -51,7 +51,7 @@ function forgeMotion(): void {
   const MS = 500;
   const CLIP: Record<string, string> = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" };
   type Item = { el: HTMLElement; step: number; enter: string; from: string };
-  let here: HTMLElement | null = null, place = -1, at = 0, frozen = false;
+  let here: HTMLElement | null = null, place = -1, at = 0, frozen = false, backward = false, entered = false;
   let playing: Animation[] = [];
   const live = () => !frozen && !document.body.classList.contains("sh");
   function filled(p: Element): boolean {
@@ -130,15 +130,25 @@ function forgeMotion(): void {
     else done();
   }
   D.step = d => {
+    backward = false;
+    entered = false;
     if (!live() || !here) return false;
     const count = steps(here).length;
-    if ((d > 0 && at >= count) || (d < 0 && at <= 0)) return false;
+    if (d > 0 && at >= count) return false;
+    if (d < 0 && at <= 0) {
+      backward = true;
+      return false;
+    }
     go(at + d, d > 0);
     moved();
     return true;
   };
   D.stepAt = () => at;
-  D.setStep = n => go(n, live());
+  D.setStep = n => {
+    const animate = live() && !entered;
+    entered = false;
+    go(n, animate);
+  };
   D.restep = () => {
     finish();
     at = 0;
@@ -150,12 +160,15 @@ function forgeMotion(): void {
     stage.querySelectorAll<HTMLElement>(":scope > .slide").forEach(clear);
   };
   function shown({ el, index }: { el: HTMLElement; index: number }): void {
+    const back = backward;
+    backward = false;
     if (el === here) return;
     finish();
     const from = here, count = steps(el).length;
     if (from) clear(from);
     here = el;
-    at = Math.min(from && index === place ? at : index > place ? 0 : count, count);
+    entered = true;
+    at = Math.min(from && index === place ? at : back ? count : 0, count);
     const effect = el.dataset.transition;
     if (from && effect && index === place + 1 && live()) turn(from, el, effect);
     place = index;

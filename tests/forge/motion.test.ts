@@ -250,6 +250,46 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
       server.stop(true);
     }
   });
+
+  test("在后面的页按「从头放」、点总览、打页号、按 Home 跳回前面的页，都从第 0 下起；只有按 ← 往回翻是出完的样子", async () => {
+    const service = new ForgeService(deck({ "04-far.forge": plain("后面的页") }));
+    await service.start();
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+    const start = { page: "moving", step: 0, hidden: 7 };
+    try {
+      await open(`http://127.0.0.1:${server.port}/?nofs#4`);
+      await until("进编辑视图", () => run(`document.body.classList.contains('sh')`));
+      expect(await run(`T.now().page`)).toBe("far");
+      await run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }))`);
+      expect(await run(`T.now()`)).toEqual(start);
+      expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "moving", step: 1, hidden: 6 });
+      await run(`window.DECK.show(1)`);
+      expect(await run(`T.key('ArrowLeft')`)).toEqual({ page: "moving", step: 6, hidden: 0 });
+      await run(`window.DECK.show(3)`);
+      await run(`(document.getElementById('ovb').click(), document.querySelectorAll('#ov .thumb')[0].click())`);
+      expect(await run(`T.now()`)).toEqual(start);
+      await run(`window.DECK.show(3)`);
+      await run(`T.key('1')`);
+      expect(await run(`T.key('Enter')`)).toEqual(start);
+      await run(`window.DECK.show(3)`);
+      expect(await run(`T.key('Home')`)).toEqual(start);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("讲者窗口按 ← 翻回只有一下的页，观众窗口直接是出完的样子，不多放一次；讲者按 → 出下一样，观众窗口照常放", async () => {
+    const one = { blocks: [{ id: "o", rect: "", bbox: [56, 140, 200, 200], fill: "#accent1", step: 1 }] };
+    await open(built(deck({ "04-one.forge": { zh: one, en: one }, "05-after.forge": plain("后一页") })) + "#5");
+    const presenter = async (index: number, step: number) => {
+      await run(`window.postMessage({ kind: 'deck-pv', deck: window.DECK.id, type: 'go', index: ${index}, lang: 'zh', step: ${step}, ver: window.DECK.version() }, '*')`);
+      await until("观众窗口跟上", () => run(`window.DECK.current().index === ${index} && window.DECK.stepAt() === ${step}`));
+      return run(`({ ...T.now(), moving: document.getAnimations().length })`);
+    };
+    expect(await presenter(3, 1)).toEqual({ page: "one", step: 1, hidden: 0, moving: 0 });
+    expect(await presenter(3, 0)).toEqual({ page: "one", step: 0, hidden: 1, moving: 0 });
+    expect(await presenter(3, 1)).toEqual({ page: "one", step: 1, hidden: 0, moving: 1 });
+  });
 });
 
 describe.skipIf(!hasChrome())("check 报写错的 step、enter、build、transition", () => {
