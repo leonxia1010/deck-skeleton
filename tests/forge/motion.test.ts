@@ -320,6 +320,30 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     expect(await presenter(3, 0)).toEqual({ page: "one", step: 0, hidden: 1, moving: 0 });
     expect(await presenter(3, 1)).toEqual({ page: "one", step: 1, hidden: 0, moving: 1 });
   });
+
+  test("开着讲者窗口翻页：发给另一个窗口的是翻过去以后的第几下，往后翻是第 0 下，往回翻是出完", async () => {
+    const one = { blocks: [{ id: "o", rect: "", bbox: [56, 140, 200, 200], fill: "#accent1", step: 1 }] };
+    await open(built(deck({ "02-one.forge": { zh: one, en: one }, "03-after.forge": plain("后一页") })) + "#1");
+    await run(`window.sent = []; window.open = () => ({ closed: false, focus() {}, postMessage(m) { window.sent.push([m.index, m.step]); } }); T.key('p')`);
+    for (let k = 0; k < 9; k++) await run(`window.DECK.go(1)`);
+    await run(`window.DECK.go(-1)`);
+    await run(`window.DECK.go(-1)`);
+    await run(`window.DECK.go(-1)`);
+    expect(await run(`window.sent`)).toEqual([[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [1, 0], [1, 1], [2, 0], [1, 1], [1, 0], [0, 6]]);
+  });
+
+  test("讲者翻到下一页，观众窗口也放转场：推入两页一起动，淡入新页动，不转场的页和往回翻不动", async () => {
+    await open(built(deck({ "04-fade.forge": plain("淡进来") })) + "#1");
+    const presenter = async (index: number, step: number) => {
+      await run(`window.postMessage({ kind: 'deck-pv', deck: window.DECK.id, type: 'go', index: ${index}, lang: 'zh', step: ${step}, ver: window.DECK.version() }, '*')`);
+      await until("观众窗口跟上", () => run(`window.DECK.current().index === ${index} && window.DECK.stepAt() === ${step}`));
+      return run(`({ page: window.DECK.current().name, moving: document.getAnimations().length })`);
+    };
+    expect(await presenter(1, 0)).toEqual({ page: "push", moving: 2 });
+    expect(await presenter(2, 0)).toEqual({ page: "still", moving: 0 });
+    expect(await presenter(3, 0)).toEqual({ page: "fade", moving: 1 });
+    expect(await presenter(2, 0)).toEqual({ page: "still", moving: 0 });
+  });
 });
 
 describe.skipIf(!hasChrome())("check 报写错的 step、enter、build、transition", () => {

@@ -113,9 +113,10 @@ function forgeMotion(): void {
   }
   function go(n: number, animate: boolean): void {
     if (!here) return;
+    const list = steps(here), was = at, next = Math.max(0, Math.min(list.length, n));
+    if (next === was) return;
     finish();
-    const list = steps(here), was = at;
-    at = Math.max(0, Math.min(list.length, n));
+    at = next;
     paint();
     if (animate && at === was + 1) items(here).filter(item => item.step === list[at - 1]).forEach(enter);
   }
@@ -149,7 +150,11 @@ function forgeMotion(): void {
     moved();
     return true;
   };
-  D.stepAt = () => at;
+  D.stepAt = () => {
+    const now = D.current?.();
+    if (now) shown(now);
+    return at;
+  };
   D.setStep = n => {
     const animate = live() && !entered;
     entered = false;
