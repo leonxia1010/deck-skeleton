@@ -32,7 +32,7 @@ const HELPERS = `(() => {
       throw new Error('没找到 ' + needle);
     },
     all(u) { getSelection().selectAllChildren(u); },
-    key(u, key, shift) { u.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: !!shift, bubbles: true, cancelable: true })); },
+    key(u, key, shift, meta) { u.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: !!shift, metaKey: !!meta, bubbles: true, cancelable: true })); },
     type(text) { document.execCommand('insertText', false, text); },
     toast() { return document.getElementById('toast').textContent; },
     dbl(page, id) {
@@ -270,6 +270,29 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       await run(`window.DECK.ed.commit()`);
       expect(await run(`window.DECK.unsaved()`)).toBe(0);
       expect(readFileSync(join(deck.dir, NEXT), "utf8")).toBe(before);
+    }));
+
+  test("选中的字全在链接里：U 不能点，点了、按 ⌘U 都不改字；选到链接外面的字 U 又能点", () =>
+    withPage(async deck => {
+      const before = readFileSync(join(deck.dir, SUMMARY), "utf8");
+      const u = `[...document.querySelectorAll('#sh-top .sh-cmd')].find(b => b.textContent === 'U')`;
+      const state = async () => {
+        await Bun.sleep(50);
+        return run(`(() => { const b = ${u}; return (b.hasAttribute('disabled') ? '不能点' : '能点') + (b.classList.contains('on') ? '亮' : ''); })()`);
+      };
+      await run(`document.querySelectorAll('#sh-top .sh-tabs button')[0].click()`);
+      await run(`(() => { const u = T.start('summary', 'ln'); T.pick(u, '链接字'); })()`);
+      expect(await state()).toBe("不能点");
+      await run(`${u}.click(); T.key(T.unit('summary', 'ln'), 'u', false, true)`);
+      await run(`T.pick(T.unit('summary', 'ln'), '开头')`);
+      expect(await state()).toBe("能点");
+      await run(`window.DECK.ed.commit()`);
+      expect(await run(`window.DECK.unsaved()`)).toBe(0);
+      expect(readFileSync(join(deck.dir, SUMMARY), "utf8")).toBe(before);
+    }, undefined, dir => {
+      const page = raw(dir, SUMMARY);
+      for (const lang of ["zh", "en"]) page[lang].blocks.push({ id: "ln", tbox: { runs: [{ text: "开头" }, { text: "链接字", href: "https://example.com" }] }, bbox: [380, 440, 200, 20] });
+      writeFileSync(join(dir, SUMMARY), JSON.stringify(page));
     }));
 
   test("改表格一格；历史栏能看、能撤这一条", () =>
