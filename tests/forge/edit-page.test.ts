@@ -82,6 +82,7 @@ const raw = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, fil
 const block = (dir: string, file: string, lang: string, id: string) => raw(dir, file)[lang].blocks.find((b: { id: string }) => b.id === id);
 const saved = (deck: Deck) => until("保存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
 const SUMMARY = "pages/02-summary.forge";
+const NEXT = "pages/05-next.forge";
 
 describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () => {
   beforeAll(async () => {
@@ -219,6 +220,56 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(steps).toHaveLength(4);
       expect(steps[2]).toEqual({ text: "三月上海第一家店开业，", list: "ol", space_after: 10 });
       expect(steps[3]).toEqual({ text: "再开一家开业后两周复盘", list: "ol", space_after: 10 });
+    }));
+
+  test("打字时加一条、删这一条、回车拆段、退格并段：⌘Z 一步步撤回，⇧⌘Z 重做，撤完没有没保存的改动", () =>
+    withPage(async deck => {
+      const before = readFileSync(join(deck.dir, NEXT), "utf8");
+      const key = async (key: string, code: string, vk: number, modifiers = 0) => {
+        await chrome.call("Input.dispatchKeyEvent", { type: "keyDown", key, code, modifiers, windowsVirtualKeyCode: vk, commands: code === "KeyZ" ? [modifiers & 8 ? "redo" : "undo"] : undefined }, session);
+        await chrome.call("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers, windowsVirtualKeyCode: vk }, session);
+      };
+      const undo = () => key("z", "KeyZ", 90, 4);
+      const redo = () => key("z", "KeyZ", 90, 12);
+      const lines = () => run(`[...T.unit('next', 'steps').querySelectorAll('.p')].map(p => p.textContent.replace(/^\\d+\\./, '')).join('|')`) as Promise<string>;
+      const caret = (k: number, at: "start" | "end") => run(`(() => { const p = T.unit('next', 'steps').querySelectorAll('.p')[${k}]; const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let n, last = null; while ((n = w.nextNode())) if (!n.parentElement.closest('.bu')) { last = n; if (${JSON.stringify(at)} === 'start') break; } const r = document.createRange(); r.setStart(last, ${JSON.stringify(at)} === 'start' ? 0 : last.data.length); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
+      const button = (label: string) => run(`[...document.querySelectorAll('.sh-cmd')].find(b => b.textContent === ${JSON.stringify(label)}).click()`);
+      await run(`T.start('next', 'steps')`);
+      const start = await lines();
+      await caret(1, "start");
+      await chrome.call("Input.insertText", { text: "X" }, session);
+      const typed = await lines();
+      await button("删这一条");
+      const dropped = await lines();
+      expect(dropped.split("|")).toHaveLength(2);
+      await undo();
+      expect(await lines()).toBe(typed);
+      await undo();
+      expect(await lines()).toBe(start);
+      await redo();
+      await redo();
+      expect(await lines()).toBe(dropped);
+      await undo();
+      await undo();
+      await caret(0, "end");
+      await button("加一条");
+      expect((await lines()).split("|")).toHaveLength(4);
+      await undo();
+      expect(await lines()).toBe(start);
+      await caret(0, "end");
+      await key("Enter", "Enter", 13);
+      expect((await lines()).split("|")).toHaveLength(4);
+      await undo();
+      expect(await lines()).toBe(start);
+      await caret(1, "start");
+      await key("Backspace", "Backspace", 8);
+      expect((await lines()).split("|")).toHaveLength(2);
+      await undo();
+      expect(await lines()).toBe(start);
+      expect(await run(`!!window.DECK.ed.cur()`)).toBe(true);
+      await run(`window.DECK.ed.commit()`);
+      expect(await run(`window.DECK.unsaved()`)).toBe(0);
+      expect(readFileSync(join(deck.dir, NEXT), "utf8")).toBe(before);
     }));
 
   test("改表格一格；历史栏能看、能撤这一条", () =>

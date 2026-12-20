@@ -236,7 +236,7 @@
   }
 
   function begin(unit, r) {
-    cur = { el: unit, key: r.key, orig: unit.innerHTML };
+    cur = { el: unit, key: r.key, orig: unit.innerHTML, undo: [], redo: [], kind: null };
     closeBox();
     warnEl.classList.remove('open');
     unit.contentEditable = 'true';
@@ -245,6 +245,8 @@
     [].forEach.call(unit.querySelectorAll('.bu,[data-field]'), function (n) { n.contentEditable = 'false'; });
     document.body.classList.add('ed-on');
     unit.addEventListener('keydown', onKey);
+    unit.addEventListener('beforeinput', onInput);
+    unit.addEventListener('mousedown', onDown);
     unit.addEventListener('paste', onPaste);
     unit.addEventListener('drop', noDrop);
     unit.addEventListener('blur', onBlur);
@@ -272,7 +274,7 @@
     var s = cur;
     if (!s) return;
     cur = null;
-    ['keydown', 'paste', 'drop', 'blur'].forEach(function (name, k) { s.el.removeEventListener(name, [onKey, onPaste, noDrop, onBlur][k]); });
+    ['keydown', 'beforeinput', 'mousedown', 'paste', 'drop', 'blur'].forEach(function (name, k) { s.el.removeEventListener(name, [onKey, onInput, onDown, onPaste, noDrop, onBlur][k]); });
     s.el.removeAttribute('contenteditable');
     s.el.removeAttribute('spellcheck');
     s.el.classList.remove('ed-cur');
@@ -512,32 +514,88 @@
     getSelection().addRange(r);
   }
 
+  function spot(node, off) {
+    var path = [];
+    for (var n = node; n && n !== cur.el; n = n.parentNode) path.unshift([].indexOf.call(n.parentNode.childNodes, n));
+    return n ? { path: path, off: off } : null;
+  }
+  function place(at) {
+    var n = cur.el;
+    at.path.forEach(function (k) { n = n && n.childNodes[k]; });
+    return n ? [n, Math.min(at.off, n.nodeType === 3 ? n.data.length : n.childNodes.length)] : null;
+  }
+  function snap() {
+    var r = selRange();
+    return { html: cur.el.innerHTML, from: r && spot(r.startContainer, r.startOffset), to: r && spot(r.endContainer, r.endOffset) };
+  }
+  function lay(state) {
+    cur.el.innerHTML = state.html;
+    var a = state.from && place(state.from), b = state.to && place(state.to);
+    if (!a || !b) return;
+    var r = document.createRange();
+    r.setStart(a[0], a[1]);
+    r.setEnd(b[0], b[1]);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+  }
+  function undoable(run) {
+    if (!cur) { run(); return; }
+    var before = snap(), at = cur;
+    at.kind = 'busy';
+    run();
+    at.kind = null;
+    if (at.el.innerHTML === before.html) return;
+    at.undo.push(before);
+    at.redo = [];
+  }
+  function step(back) {
+    var from = back ? cur.undo : cur.redo, x = from.pop();
+    if (!x) return;
+    (back ? cur.redo : cur.undo).push(snap());
+    cur.kind = null;
+    lay(x);
+    marks();
+    refresh();
+  }
+  function onInput(e) {
+    if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); step(e.inputType === 'historyUndo'); return; }
+    var kind = /^delete/.test(e.inputType) ? 'delete' : 'insert';
+    if (cur.kind === kind || cur.kind === 'busy') return;
+    cur.undo.push(snap());
+    cur.redo = [];
+    cur.kind = kind;
+  }
+  function onDown() { cur.kind = null; }
   function onKey(e) {
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { e.preventDefault(); commit(); return; }
     if (e.key === 'Tab') { e.preventDefault(); return; }
     var mod = e.metaKey || e.ctrlKey;
+    if (/^(Arrow|Home|End|Page)/.test(e.key)) cur.kind = null;
+    if (mod && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) { e.preventDefault(); step(!e.shiftKey && e.key.toLowerCase() === 'z'); return; }
     if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); bold(); marks(); return; }
     if (mod && (e.key === 'i' || e.key === 'I')) { e.preventDefault(); italic(); marks(); return; }
     if (mod && (e.key === 'u' || e.key === 'U')) { e.preventDefault(); underline(); marks(); return; }
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (e.shiftKey) document.execCommand('insertLineBreak'); else breakHere();
+      undoable(function () { if (e.shiftKey) document.execCommand('insertLineBreak'); else breakHere(); });
       return;
     }
     if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && !e.altKey) {
       var r = selRange(), p = r && r.collapsed ? paraOf(r.startContainer) : null, back = e.key === 'Backspace';
       var other = p && sibling(p, back ? -1 : 1);
-      if (p && other && atEdge(p, r, !back)) { e.preventDefault(); if (back) join(other, p); else join(p, other); }
+      if (p && other && atEdge(p, r, !back)) { e.preventDefault(); undoable(function () { if (back) join(other, p); else join(p, other); }); }
     }
   }
   function onPaste(e) {
     e.preventDefault();
     var text = (e.clipboardData || window.clipboardData).getData('text/plain').replace(/\r\n?/g, '\n');
-    text.split('\n').forEach(function (line, k) {
-      if (k) document.execCommand('insertLineBreak');
-      if (line) document.execCommand('insertText', false, line);
+    undoable(function () {
+      text.split('\n').forEach(function (line, k) {
+        if (k) document.execCommand('insertLineBreak');
+        if (line) document.execCommand('insertText', false, line);
+      });
     });
   }
   function noDrop(e) { e.preventDefault(); }
@@ -548,9 +606,9 @@
     }, 0);
   }
 
-  function bold() { if (selRange()) document.execCommand('bold'); }
-  function italic() { if (selRange()) document.execCommand('italic'); }
-  function underline() { if (selRange()) document.execCommand('underline'); }
+  function bold() { if (selRange()) undoable(function () { document.execCommand('bold'); }); }
+  function italic() { if (selRange()) undoable(function () { document.execCommand('italic'); }); }
+  function underline() { if (selRange()) undoable(function () { document.execCommand('underline'); }); }
   function all(test, command) {
     var r = selRange();
     if (!r) return false;
@@ -607,12 +665,12 @@
     if (!r || r.collapsed) { D.toast(t('先选中要做上标的字', 'Select the text first'), 2000); return; }
     var texts = textsIn(r), on = texts.length && texts.every(function (n) { return !!inside(n.parentElement, cur.el, 'sup'); });
     var change = function (root, small) { sized(root, small); };
-    if (on) { wrapIn(r, null, isSup, change); return; }
+    if (on) { undoable(function () { wrapIn(r, null, isSup, change); }); return; }
     var size = parseFloat(getComputedStyle(r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement).fontSize);
     var s = el('sup');
     s.setAttribute('data-b', String(SHIFT));
     s.setAttribute('style', 'vertical-align:' + size * SHIFT / 100 + 'px;font-size:inherit;line-height:0');
-    wrapIn(r, s, isSup, change);
+    undoable(function () { wrapIn(r, s, isSup, change); });
   }
   function isColour(n) { return n.hasAttribute('data-c'); }
   function colour(name) {
@@ -621,7 +679,7 @@
     var span = el('span');
     span.setAttribute('data-c', name);
     span.setAttribute('style', 'color:var(--' + (name || 'tx1') + ')');
-    wrapIn(r, span, isColour);
+    undoable(function () { wrapIn(r, span, isColour); });
   }
 
   var linkInput = el('input'), savedRange = null;
@@ -648,14 +706,14 @@
     tools.classList.remove('open');
     restoreSel();
     if (e.key === 'Escape') return;
-    if (!url || url === 'https://') document.execCommand('unlink');
-    else if (/^(https?:\/\/|mailto:|#)/.test(url)) document.execCommand('createLink', false, url);
+    if (!url || url === 'https://') undoable(function () { document.execCommand('unlink'); });
+    else if (/^(https?:\/\/|mailto:|#)/.test(url)) undoable(function () { document.execCommand('createLink', false, url); });
     else D.toast(t('链接要以 https://、http://、mailto: 或 # 开头', 'A link must start with https://, http://, mailto: or #'), 3000);
   };
   linkInput.onblur = function () { if (cur && tools.classList.contains('open')) { tools.classList.remove('open'); restoreSel(); } };
 
   function go(from, to, which) {
-    if (cur) { document.execCommand(which === 'before' ? 'undo' : 'redo'); return true; }
+    if (cur) { step(which === 'before'); return true; }
     var x = from.pop();
     while (x && !x.ops && !pend[x.key]) x = from.pop();
     if (!x) return false;
@@ -1808,13 +1866,12 @@
     r.collapse(false);
     getSelection().removeAllRanges();
     getSelection().addRange(r);
-    breakHere();
+    undoable(breakHere);
   }
   function dropLine() {
     var p = typingPara(), other = p && (sibling(p, -1) || sibling(p, 1));
     if (!other) { tip('只剩一段了。要删整块，选中它按 Delete'); return; }
-    p.remove();
-    caretAtStart(other);
+    undoable(function () { p.remove(); caretAtStart(other); });
   }
   function typingCell() { return cur && cur.el.hasAttribute('data-cell') ? cur.el : null; }
   function cellRow(op) {
