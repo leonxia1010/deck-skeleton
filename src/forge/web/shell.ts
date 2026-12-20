@@ -51,7 +51,7 @@ function forgeMotion(): void {
   const MS = 500;
   const CLIP: Record<string, string> = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" };
   type Item = { el: HTMLElement; step: number; enter: string; from: string };
-  let here: HTMLElement | null = null, place = -1, at = 0, frozen = false;
+  let here: HTMLElement | null = null, place = -1, at = 0, frozen = false, backward = false, entered = false, reached = 0;
   let playing: Animation[] = [];
   const live = () => !frozen && !document.body.classList.contains("sh");
   function filled(p: Element): boolean {
@@ -60,9 +60,14 @@ function forgeMotion(): void {
     p.querySelectorAll(".bu").forEach(b => (n -= bare(b)));
     return n > 0;
   }
+  function seen(b: HTMLElement): boolean {
+    const audience = document.body.dataset.aud, list = b.dataset.for;
+    return !audience || !list || list.split(/\s+/).includes(audience);
+  }
   function items(slide: HTMLElement): Item[] {
     const out: Item[] = [];
     slide.querySelectorAll<HTMLElement>(":scope > .b[data-step]").forEach(b => {
+      if (!seen(b)) return;
       const step = Number(b.dataset.step), enter = b.dataset.enter ?? "fade", from = b.dataset.from ?? "bottom";
       const lines = b.dataset.build === "paragraph" ? [...b.querySelectorAll<HTMLElement>(".tb .p")].filter(filled) : [];
       if (!lines.length) {
@@ -81,8 +86,9 @@ function forgeMotion(): void {
   }
   function paint(): void {
     if (!here) return;
-    const list = steps(here), last = at ? list[at - 1]! : 0;
-    items(here).forEach(item => item.el.classList.toggle("fz-wait", live() && item.step > last));
+    const list = steps(here);
+    reached = at ? list[at - 1]! : 0;
+    items(here).forEach(item => item.el.classList.toggle("fz-wait", live() && item.step > reached));
   }
   function clear(slide: HTMLElement): void {
     slide.querySelectorAll(".fz-wait").forEach(el => el.classList.remove("fz-wait"));
@@ -130,15 +136,25 @@ function forgeMotion(): void {
     else done();
   }
   D.step = d => {
+    backward = false;
+    entered = false;
     if (!live() || !here) return false;
     const count = steps(here).length;
-    if ((d > 0 && at >= count) || (d < 0 && at <= 0)) return false;
+    if (d > 0 && at >= count) return false;
+    if (d < 0 && at <= 0) {
+      backward = true;
+      return false;
+    }
     go(at + d, d > 0);
     moved();
     return true;
   };
   D.stepAt = () => at;
-  D.setStep = n => go(n, live());
+  D.setStep = n => {
+    const animate = live() && !entered;
+    entered = false;
+    go(n, animate);
+  };
   D.restep = () => {
     finish();
     at = 0;
@@ -150,17 +166,27 @@ function forgeMotion(): void {
     stage.querySelectorAll<HTMLElement>(":scope > .slide").forEach(clear);
   };
   function shown({ el, index }: { el: HTMLElement; index: number }): void {
+    const back = backward;
+    backward = false;
     if (el === here) return;
     finish();
     const from = here, count = steps(el).length;
     if (from) clear(from);
     here = el;
-    at = Math.min(from && index === place ? at : index > place ? 0 : count, count);
+    entered = true;
+    at = Math.min(from && index === place ? at : back ? count : 0, count);
     const effect = el.dataset.transition;
     if (from && effect && index === place + 1 && live()) turn(from, el, effect);
     place = index;
     paint();
   }
+  document.addEventListener("deck:version", () => {
+    if (!here) return;
+    const was = at;
+    at = steps(here).filter(step => step <= reached).length;
+    paint();
+    if (at !== was) moved();
+  });
   document.addEventListener("deck:show", event => shown((event as CustomEvent<{ el: HTMLElement; index: number }>).detail));
   const now = D.current?.();
   if (now) shown(now);
