@@ -25892,7 +25892,7 @@ function forgeMotion() {
   const stage = document.getElementById("stage");
   const MS = 500;
   const CLIP = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" };
-  let here = null, place = -1, at = 0, frozen = false, backward = false, entered = false;
+  let here = null, place = -1, at = 0, frozen = false, backward = false, entered = false, reached = 0;
   let playing = [];
   const live = () => !frozen && !document.body.classList.contains("sh");
   function filled(p) {
@@ -25901,9 +25901,15 @@ function forgeMotion() {
     p.querySelectorAll(".bu").forEach((b) => n -= bare(b));
     return n > 0;
   }
+  function seen(b) {
+    const audience = document.body.dataset.aud, list = b.dataset.for;
+    return !audience || !list || list.split(/\s+/).includes(audience);
+  }
   function items(slide) {
     const out = [];
     slide.querySelectorAll(":scope > .b[data-step]").forEach((b) => {
+      if (!seen(b))
+        return;
       const step = Number(b.dataset.step), enter = b.dataset.enter ?? "fade", from = b.dataset.from ?? "bottom";
       const lines = b.dataset.build === "paragraph" ? [...b.querySelectorAll(".tb .p")].filter(filled) : [];
       if (!lines.length) {
@@ -25923,8 +25929,9 @@ function forgeMotion() {
   function paint() {
     if (!here)
       return;
-    const list = steps(here), last = at ? list[at - 1] : 0;
-    items(here).forEach((item) => item.el.classList.toggle("fz-wait", live() && item.step > last));
+    const list = steps(here);
+    reached = at ? list[at - 1] : 0;
+    items(here).forEach((item) => item.el.classList.toggle("fz-wait", live() && item.step > reached));
   }
   function clear(slide) {
     slide.querySelectorAll(".fz-wait").forEach((el) => el.classList.remove("fz-wait"));
@@ -26029,6 +26036,15 @@ function forgeMotion() {
     place = index;
     paint();
   }
+  document.addEventListener("deck:version", () => {
+    if (!here)
+      return;
+    const was = at;
+    at = steps(here).filter((step) => step <= reached).length;
+    paint();
+    if (at !== was)
+      moved();
+  });
   document.addEventListener("deck:show", (event) => shown(event.detail));
   const now = D.current?.();
   if (now)
