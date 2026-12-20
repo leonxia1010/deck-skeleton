@@ -1360,12 +1360,15 @@
   function filesOf(x) { var f = {}; x.ops.forEach(function (o) { f[o.file] = 1; }); return Object.keys(f); }
   function stageOps(x) {
     x.took.forEach(function (r) { delete pend[r.key]; });
+    (x.later || []).forEach(function (r) { pend[r.key] = r; });
     ops = ops.concat(x.ops);
     filesOf(x).forEach(preview);
     emit();
   }
   function unstageOps(x) {
     ops = ops.filter(function (o) { return x.ops.indexOf(o) < 0; });
+    x.later = Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return x.ops.some(function (o) { return touches(r, o); }); });
+    x.later.forEach(function (r) { delete pend[r.key]; });
     x.took.forEach(function (r) { pend[r.key] = r; });
     filesOf(x).forEach(preview);
     emit();

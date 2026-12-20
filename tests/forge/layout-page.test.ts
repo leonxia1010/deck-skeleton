@@ -279,6 +279,37 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       expect(listed.changes.map(c => c.what)).toEqual(["加一段", "挪一段", "删一段", "加一行", "删一行"]);
     }));
 
+  test("加、删、挪一段或一行以后在别处打字，⌘Z 两次页面和文件都回到原样，⇧⌘Z 两次又回来", () =>
+    withPage(async deck => {
+      const files = [NEXT, STORES].map(f => readFileSync(join(deck.dir, f), "utf8"));
+      const texts = (page: string, id: string) => run(`[...document.querySelectorAll('.slide.on .b[data-id="${id}"] ${page === "next" ? ".tb .p" : "tr > :first-child .cell"}')].map(n => n.textContent).join('|')`) as Promise<string>;
+      const cases = [["next", "steps", "＋ 加一条", 0], ["next", "steps", "删", 0], ["next", "steps", "↓", 0], ["stores", "stores", "＋ 加一行", 0], ["stores", "stores", "删", 1], ["stores", "stores", "↓", 1]] as const;
+      for (const [page, id, label, n] of cases) {
+        await run(`T.go('${page}', 'zh')`);
+        await click(await at(id, 0.5, 0.1));
+        await run(`window.DECK.right.open('fm')`);
+        const start = await texts(page, id);
+        await run(`[...document.querySelectorAll('#rv .sh-cmd')].filter(x => x.textContent === ${JSON.stringify(label)})[${n}].click()`);
+        await settled();
+        const unit = page === "next" ? "> .tb" : '.cell[data-cell="3,0"]';
+        await run(`(() => { const u = document.querySelector('.slide.on .b[data-id="${id}"] ${unit}'); window.DECK.ed.start(u); const r = document.createRange(); r.selectNodeContents(u.querySelector('.p') || u); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('insertText', false, '改'); window.DECK.ed.commit(); })()`);
+        const typed = await texts(page, id);
+        for (let k = 0; k < 2; k++) {
+          await run(`window.DECK.ed.undo()`);
+          await settled();
+        }
+        expect([label, await texts(page, id), await run(`window.DECK.unsaved()`)]).toEqual([label, start, 0]);
+        for (let k = 0; k < 2; k++) {
+          await run(`window.DECK.ed.redo()`);
+          await settled();
+        }
+        expect([label, await texts(page, id)]).toEqual([label, typed]);
+        await run(`window.DECK.ed.discard()`);
+        await settled();
+      }
+      expect([NEXT, STORES].map(f => readFileSync(join(deck.dir, f), "utf8"))).toEqual(files);
+    }));
+
   test("换图：图存进 assets/，两种语言一起换；保存后提示补来源", () =>
     withPage(async deck => {
       await run(`T.go('shapes', 'zh')`);
