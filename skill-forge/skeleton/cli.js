@@ -26913,6 +26913,7 @@ var OPS = ["text", "bbox", "line", "fill", "image", "delete", "para-add", "para-
 var HISTORY = join15("review", "changes.json");
 var NOTES2 = join15("review", "changes.md");
 var TEXT_OPS = ["text", "para-add", "para-del", "para-move"];
+var JOINABLE = ["bbox", "fill", "line"];
 var WHAT2 = { text: "\u6539\u5B57", bbox: "\u632A\u4F4D\u7F6E", line: "\u6539\u7EBF", fill: "\u6539\u586B\u5145", image: "\u6362\u56FE", delete: "\u5220\u4E00\u6837", "para-add": "\u52A0\u4E00\u6BB5", "para-del": "\u5220\u4E00\u6BB5", "para-move": "\u632A\u4E00\u6BB5", "row-add": "\u52A0\u4E00\u884C", "row-del": "\u5220\u4E00\u884C", "row-move": "\u632A\u4E00\u884C" };
 var CLASH = Symbol("clash");
 var SHAPES2 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
@@ -27297,6 +27298,8 @@ function parseEdit(body) {
     throw new BadRequest(`op \u53EA\u80FD\u662F ${OPS.join("\u3001")}`);
   if (body.by !== undefined && typeof body.by !== "string")
     throw new BadRequest("by \u8981\u5199\u6210\u6587\u5B57");
+  if (body.join !== undefined && typeof body.join !== "string")
+    throw new BadRequest("join \u8981\u5199\u4E0A\u4E00\u6B65\u6539\u52A8\u7684\u7F16\u53F7");
   const cell = body.cell;
   if (cell !== undefined && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0)))
     throw new BadRequest("cell \u8981\u5199 [\u884C, \u683C]\uFF0C\u4ECE 0 \u6570\uFF0C\u53EA\u5728 op \u662F text \u65F6\u5199");
@@ -27366,6 +27369,17 @@ function whatOf(e, steps) {
   const size = (v) => Array.isArray(v) ? JSON.stringify(v.slice(2)) : "";
   return mine && mine.old !== undefined && size(mine.old) !== size(mine.new) ? "\u6539\u5927\u5C0F" : undefined;
 }
+function joinSteps(before, steps) {
+  const out = before.map((s) => ({ ...s }));
+  for (const s of steps) {
+    const was = out.find((x) => x.lang === s.lang && x.key === s.key);
+    if (was)
+      was.new = s.new;
+    else
+      out.push(s);
+  }
+  return out.filter((s) => !same2(s.old, s.new));
+}
 function edit(root, body, shown) {
   const e = parseEdit(body);
   const history = readHistory(root);
@@ -27381,9 +27395,15 @@ function edit(root, body, shown) {
   const rev = store(root, doc, shown);
   if (seen !== doc)
     apply(seen, e.id, steps, true, moved);
-  const what = whatOf(e, steps);
-  const change = { id: changeId(), ts: stamp3(), by: e.by, op: e.op, file: e.file, lang: e.lang, block: e.id, steps, ...what ? { what } : {} };
-  history.applied.push(change);
+  const last = history.applied.at(-1);
+  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && last.file === e.file && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
+  const all = into ? joinSteps(into.steps, steps) : steps;
+  const what = whatOf(e, all);
+  const change = { id: into?.id ?? changeId(), ts: stamp3(), by: e.by, op: e.op, file: e.file, lang: e.lang, block: e.id, steps: all, ...what ? { what } : {} };
+  if (into)
+    history.applied.pop();
+  if (all.length)
+    history.applied.push(change);
   history.undone = [];
   writeHistory(root, history);
   return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);

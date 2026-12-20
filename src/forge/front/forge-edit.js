@@ -667,23 +667,24 @@
     sending = true;
     closeBox();
     emit();
-    var wrote = 0, files = {}, failed = null, images = [];
-    var sent = squash(ops), dropped = ops.filter(function (x) { return sent.indexOf(x) < 0; });
-    sent.reduce(function (chain, o) {
+    var wrote = 0, files = {}, failed = null, images = [], last = null;
+    ops.slice().reduce(function (chain, o) {
       return chain.then(function () {
         if (failed) return;
         var body = without(o, ['file']);
         body.file = o.file;
         body.rev = revs[o.file];
         body.by = who();
+        if (last) body.join = last;
         return post('api/edit', body).then(function (res) {
           files[o.file] = 1;
           if (res.code !== 200) { failed = res.body.error || t('没存上', 'Not saved'); return; }
           revs[o.file] = res.body.rev;
+          if (res.body.change && res.body.change.id !== last) wrote++;
+          if (res.body.change) last = res.body.change.id;
           if (res.body.token) D.applied[res.body.token] = 1;
-          ops = ops.filter(function (x) { return x !== o && !(dropped.indexOf(x) >= 0 && x.file === o.file && x.lang === o.lang && x.id === o.id && x.op === o.op); });
+          ops = ops.filter(function (x) { return x !== o; });
           if (o.op === 'image' && stored.indexOf(o.src) >= 0 && images.indexOf(o.src) < 0) images.push(o.src);
-          wrote++;
         });
       });
     }, Promise.resolve()).then(function () { return failed ? null : list.reduce(function (chain, r) {
@@ -1392,22 +1393,6 @@
       paintPage(res.body);
     }, function () { waiting--; D.toast(t('预览没出来：本地服务停了', 'Preview failed: the local server stopped'), 4000); });
   }
-  function squash(list) {
-    var out = [];
-    list.forEach(function (o, k) {
-      if (o.op === 'bbox' || o.op === 'fill' || o.op === 'line') {
-        for (var j = k + 1; j < list.length; j++) {
-          var p = list[j];
-          if (p.file !== o.file || p.id !== o.id) continue;
-          if (p.op === o.op && p.lang === o.lang) return;
-          if (p.op !== 'bbox' && p.op !== 'fill' && p.op !== 'line' && p.op !== 'text') break;
-        }
-      }
-      out.push(o);
-    });
-    return out;
-  }
-
   function guide(gx, gy) {
     var o = D.current().el.getBoundingClientRect(), k = zoom() * SCALE;
     guideX.style.cssText = gx == null ? '' : 'display:block;left:' + (o.left + gx * k) + 'px;top:' + o.top + 'px;width:1px;height:' + o.height + 'px';

@@ -49,10 +49,10 @@ const SHAPES_PAGE = (lang: string) => ({
   notes: [],
 });
 
-async function open(): Promise<Deck> {
+async function open(page = SHAPES_PAGE): Promise<Deck> {
   const dir = tempDir("forge-layout-");
   cpSync(TEMPLATE, dir, { recursive: true });
-  writeFileSync(join(dir, SHAPES), JSON.stringify({ zh: SHAPES_PAGE("zh"), en: SHAPES_PAGE("en") }, null, 2));
+  writeFileSync(join(dir, SHAPES), JSON.stringify({ zh: page("zh"), en: page("en") }, null, 2));
   const service = new ForgeService(dir);
   await service.start();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
@@ -67,8 +67,8 @@ async function fresh(load: () => Promise<unknown>): Promise<void> {
   await run(HELPERS);
 }
 
-async function withPage(body: (deck: Deck) => Promise<void>): Promise<void> {
-  const deck = await open();
+async function withPage(body: (deck: Deck) => Promise<void>, page?: typeof SHAPES_PAGE): Promise<void> {
+  const deck = await open(page);
   try {
     await body(deck);
   } finally {
@@ -100,6 +100,26 @@ const save = async () => {
 };
 const at = (id: string, fx?: number, fy?: number) => run(`T.at(${JSON.stringify(id)}, ${fx ?? 0.5}, ${fy ?? 0.5})`) as Promise<number[]>;
 const pt = async (n: number) => n * (await run(`T.k()`));
+const pick = async (id: string) => {
+  for (let k = 0; k < 3 && (await run(`T.picked()`)) !== id; k++) await click(await at(id));
+  expect(await run(`T.picked()`)).toBe(id);
+};
+const nudge = async (key: string, times = 1) => {
+  for (let k = 0; k < times; k++) {
+    await run(`T.key(${JSON.stringify(key)}, true)`);
+    await settled();
+  }
+};
+const boxes = (ids: string[]) => run(`JSON.stringify(${JSON.stringify(ids)}.map(id => [...document.querySelectorAll('#stage > .slide[data-page="shapes"] .b[data-id="' + id + '"]')].map(n => n.getAttribute('style') + (n.querySelector('svg path') || n).getAttribute('fill'))))`) as Promise<string>;
+const fillWith = async (name: string) => {
+  await run(`(() => { document.querySelectorAll('#sh-top .sh-tabs button')[0].click(); [...document.querySelectorAll('#sh-top .sh-cmd')].find(x => x.textContent === '填充 ▾').click(); [...document.querySelectorAll('#sh-menu button')].find(x => x.textContent === ${JSON.stringify(name)}).click(); })()`);
+  await settled();
+};
+const apart = (change: (b: Record<string, any>) => void) => (lang: string) => {
+  const page = SHAPES_PAGE(lang);
+  if (lang === "en") change(page.blocks.find(b => b.id === "free")!);
+  return page;
+};
 
 describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器）", () => {
   beforeAll(async () => {
@@ -300,6 +320,97 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       await click(await at("spun-a"));
       expect(await run(`T.picked()`)).toBe("spun");
       expect(await run(`document.querySelector('#sh-status .sh-tip').textContent`)).toContain("动的是整个组");
+    }));
+
+  test("只在中文里连挪两下、英文原来差 10：第二下两种语言一样了一起动，保存后的文件和刷新后的页面都和保存前一样", () =>
+    withPage(async deck => {
+      await run(`T.go('shapes', 'zh')`);
+      await pick("free");
+      await nudge("ArrowRight", 2);
+      const shown = await boxes(["free"]);
+      await save();
+      expect(["zh", "en"].map(lang => block(deck.dir, SHAPES, lang, "free").bbox)).toEqual([[120, 400, 80, 40], [120, 400, 80, 40]]);
+      expect(await boxes(["free"])).toBe(shown);
+      await fresh(() => chrome.call("Page.reload", {}, session));
+      expect(await boxes(["free"])).toBe(shown);
+    }, apart(b => (b.bbox = [110, 400, 80, 40]))));
+
+  test("中文挪、英文挪到和中文一样、中文再挪：保存后两种语言都在最后挪到的地方", () =>
+    withPage(async deck => {
+      await run(`T.go('shapes', 'zh')`);
+      await pick("free");
+      await nudge("ArrowRight");
+      await run(`T.go('shapes', 'en')`);
+      await pick("free");
+      await nudge("ArrowLeft", 9);
+      await run(`T.go('shapes', 'zh')`);
+      await pick("free");
+      await nudge("ArrowRight");
+      const shown = await boxes(["free"]);
+      await save();
+      expect(["zh", "en"].map(lang => block(deck.dir, SHAPES, lang, "free").bbox)).toEqual([[120, 400, 80, 40], [120, 400, 80, 40]]);
+      expect(await boxes(["free"])).toBe(shown);
+      const listed = (await run(`fetch('api/changes').then(r => r.json())`)) as { changes: { lang: string; block: string }[] };
+      expect(listed.changes.map(c => c.lang + " " + c.block)).toEqual(["zh free", "en free", "zh free"]);
+    }, apart(b => (b.bbox = [200, 400, 80, 40]))));
+
+  test("挪组里一块、挪整组、再挪那一块：保存后组里另一块和保存前页面上一样", () =>
+    withPage(async deck => {
+      await run(`T.go('shapes', 'zh')`);
+      await pick("pair-a");
+      await nudge("ArrowRight");
+      await run(`T.key('Escape')`);
+      await click(await at("pair-a"));
+      expect(await run(`T.picked()`)).toBe("pair");
+      await nudge("ArrowRight");
+      await pick("pair-a");
+      await nudge("ArrowRight");
+      const shown = await boxes(["pair-a", "pair-b"]);
+      await save();
+      expect(block(deck.dir, SHAPES, "zh", "pair").group.map((b: { bbox: number[] }) => b.bbox)).toEqual([[450, 180, 120, 60], [570, 180, 120, 60]]);
+      expect(await boxes(["pair-a", "pair-b"])).toBe(shown);
+    }));
+
+  test("组里一块往左、整组往下、那一块再往左：另一块只往下，不被拉宽", () =>
+    withPage(async deck => {
+      await run(`T.go('shapes', 'zh')`);
+      await pick("pair-a");
+      await nudge("ArrowLeft");
+      await run(`T.key('Escape')`);
+      await click(await at("pair-a"));
+      expect(await run(`T.picked()`)).toBe("pair");
+      await nudge("ArrowDown");
+      await pick("pair-a");
+      await nudge("ArrowLeft");
+      await save();
+      expect(block(deck.dir, SHAPES, "zh", "pair").group.map((b: { bbox: number[] }) => b.bbox)).toEqual([[400, 190, 120, 60], [560, 190, 120, 60]]);
+    }));
+
+  test("填充两种语言原来不一样：中文换、英文换成另一种、中文再换，保存后两种语言都是最后换的颜色", () =>
+    withPage(async deck => {
+      for (const [lang, name] of [["zh", "accent3"], ["en", "accent4"], ["zh", "accent5"]] as const) {
+        await run(`T.go('shapes', '${lang}')`);
+        await pick("free");
+        await fillWith(name);
+      }
+      const shown = await boxes(["free"]);
+      await save();
+      expect(["zh", "en"].map(lang => block(deck.dir, SHAPES, lang, "free").fill)).toEqual(["#accent5", "#accent5"]);
+      expect(await boxes(["free"])).toBe(shown);
+    }, apart(b => (b.fill = "#accent3"))));
+
+  test("连着挪同一块十下：历史里是一条，撤掉这一条文件一个字不差回到原样", () =>
+    withPage(async deck => {
+      const before = readFileSync(join(deck.dir, SHAPES), "utf8");
+      await run(`T.go('shapes', 'zh')`);
+      await pick("free");
+      await nudge("ArrowDown", 10);
+      await save();
+      expect(block(deck.dir, SHAPES, "en", "free").bbox).toEqual([100, 500, 80, 40]);
+      const listed = (await run(`fetch('api/changes').then(r => r.json())`)) as { changes: { id: string }[] };
+      expect(listed.changes).toHaveLength(1);
+      expect(await run(`fetch('api/undo', { method: 'POST', body: JSON.stringify({ id: ${JSON.stringify(listed.changes[0]?.id)} }) }).then(r => r.status)`)).toBe(200);
+      expect(readFileSync(join(deck.dir, SHAPES), "utf8")).toBe(before);
     }));
 
   test("打字时按住字不挪；母版里的点了不选中、说为什么", () =>
