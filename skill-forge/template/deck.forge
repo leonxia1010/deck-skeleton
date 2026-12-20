@@ -3,6 +3,7 @@
   "width": 960,
   "height": 540,
   "langs": ["zh", "en"],
+  "transition": "fade",
   "theme": {
     "colors": {
       "tx1": "#1F2328",

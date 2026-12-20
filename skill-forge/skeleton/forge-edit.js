@@ -1196,6 +1196,7 @@
     }
     view = v;
     document.body.classList.toggle('sh', v === 'edit');
+    if (D.restep) D.restep();
     if (D.refilter) D.refilter();
     if (v === 'edit') {
       cameFromEdit = false;

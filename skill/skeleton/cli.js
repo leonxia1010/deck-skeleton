@@ -23695,6 +23695,187 @@ import { existsSync as existsSync11, mkdirSync as mkdirSync5, readFileSync as re
 import { homedir as homedir5 } from "os";
 import { dirname as dirname5, isAbsolute as isAbsolute2, join as join14 } from "path";
 
+// src/pptx/animation.ts
+var ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 };
+var SIDES = { top: 1, right: 2, bottom: 4, left: 8 };
+var EFFECT_MS = 500;
+var DIRECTED = new Set(["fly", "wipe"]);
+var WIPE_FILTER = { top: "wipe(down)", bottom: "wipe(up)", left: "wipe(right)", right: "wipe(left)" };
+var FLY_FROM = {
+  top: ["#ppt_x", "0-#ppt_h/2"],
+  bottom: ["#ppt_x", "1+#ppt_h/2"],
+  left: ["0-#ppt_w/2", "#ppt_y"],
+  right: ["1+#ppt_w/2", "#ppt_y"]
+};
+var ZOOM_SUBTYPE = 16;
+var AFTER_TIMING = ["p:transition", "p:clrMapOvr", "p:cSld"];
+var ENTER_NAMES = Object.keys(ENTERS).flatMap((kind) => DIRECTED.has(kind) ? [kind, ...Object.keys(SIDES).map((side) => `${kind}-${side}`)] : [kind]);
+function readMotion(block, warn) {
+  if (block.step === undefined)
+    return null;
+  const step = readStep(block.step);
+  if (step === null) {
+    warn(`step ${repr(block.step)} is not a positive whole number; the block is shown from the start`);
+    return null;
+  }
+  let enter = readEnter(block.enter);
+  if (enter === null) {
+    warn(`enter ${repr(block.enter)} is not supported; faded in instead`);
+    enter = { kind: "fade", from: null };
+  }
+  const build = block.build;
+  if (build !== undefined && build !== "paragraph")
+    warn(`build ${repr(build)} is not supported; the block comes in as one piece`);
+  return { step, enter, paragraphs: build === "paragraph" };
+}
+function animate(slide, blocks, drawn, warn) {
+  const timed = new Map;
+  const builds = [];
+  const at = (step, effect) => timed.set(step, [...timed.get(step) ?? [], effect]);
+  blocks.forEach((block, index) => {
+    const motion = readMotion(block, (message) => warn(index, message));
+    if (!motion)
+      return;
+    const { step, enter } = motion;
+    const shapes = drawn[index].filter((shape) => shapeId(shape) !== null);
+    const text = motion.paragraphs ? shapes.find((shape) => is(shape, "p:sp") && filledParagraphs(shape).length) : undefined;
+    for (const shape of shapes) {
+      const spid = shapeId(shape);
+      if (shape === text) {
+        const bg = hasBackground(shape);
+        if (bg)
+          at(step, { target: { spid, paragraph: null, bg }, enter });
+        filledParagraphs(shape).forEach((paragraph, k) => at(step + k, { target: { spid, paragraph, bg: false }, enter }));
+        builds.push({ spid, kind: "paragraph", bg });
+        continue;
+      }
+      at(step, { target: { spid, paragraph: null, bg: false }, enter });
+      if (is(shape, "p:sp"))
+        builds.push({ spid, kind: "whole", bg: true });
+      if (is(shape, "p:graphicFrame") && [...walk2(shape)].some((node) => is(node, "a:graphicData") && node.getAttribute("uri")?.endsWith("/chart")))
+        builds.push({ spid, kind: "graphic", bg: false });
+    }
+  });
+  if (!timed.size)
+    return;
+  writeTiming(slide, [...timed.keys()].sort((a, b) => a - b).map((step) => timed.get(step)), builds);
+}
+function readStep(value) {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
+}
+function readEnter(value) {
+  if (value === undefined)
+    return { kind: "fade", from: null };
+  if (typeof value !== "string" || !ENTER_NAMES.includes(value))
+    return null;
+  const [kind, from] = value.split("-");
+  return { kind, from: from ?? (DIRECTED.has(kind) ? "bottom" : null) };
+}
+function shapeId(shape) {
+  const properties = elements(shape)[0];
+  const named = properties && elements(properties)[0];
+  return named?.getAttribute("id") ?? null;
+}
+function hasBackground(shape) {
+  const properties = find(shape, "p:spPr");
+  if (!properties)
+    return false;
+  const fill = elements(properties).find((node) => ["a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill"].some((tag) => is(node, tag)));
+  const line = find(properties, "a:ln");
+  return fill !== undefined || line !== undefined && !find(line, "a:noFill");
+}
+function filledParagraphs(shape) {
+  const body = find(shape, "p:txBody");
+  if (!body)
+    return [];
+  return findAll(body, "a:p").flatMap((paragraph, index) => [...findAll(paragraph, "a:r"), ...findAll(paragraph, "a:fld")].some((run) => (find(run, "a:t")?.textContent ?? "") !== "") ? [index] : []);
+}
+function writeTiming(slide, clicks, builds) {
+  const doc = slide.ownerDocument;
+  let next = 0;
+  const node = (parent, attrs = {}) => sub(parent, "p:cTn", { id: ++next, ...attrs });
+  const start = (parent, delay) => sub(sub(parent, "p:stCondLst"), "p:cond", { delay });
+  const timing = make(doc, "p:timing");
+  const root = node(sub(sub(timing, "p:tnLst"), "p:par"), { dur: "indefinite", restart: "never", nodeType: "tmRoot" });
+  const sequence = sub(sub(root, "p:childTnLst"), "p:seq", { concurrent: 1, nextAc: "seek" });
+  const steps = sub(node(sequence, { dur: "indefinite", nodeType: "mainSeq" }), "p:childTnLst");
+  for (const effects of clicks) {
+    const click = node(sub(steps, "p:par"), { fill: "hold" });
+    start(click, "indefinite");
+    const together = node(sub(sub(click, "p:childTnLst"), "p:par"), { fill: "hold" });
+    start(together, 0);
+    const list = sub(together, "p:childTnLst");
+    effects.forEach((effect, index) => {
+      const { kind, from } = effect.enter;
+      const subtype = kind === "zoom" ? ZOOM_SUBTYPE : from ? SIDES[from] : 0;
+      const one = node(sub(list, "p:par"), { presetID: ENTERS[kind], presetClass: "entr", presetSubtype: subtype, fill: "hold", grpId: 0, nodeType: index ? "withEffect" : "clickEffect" });
+      start(one, 0);
+      behaviors(sub(one, "p:childTnLst"), effect, node);
+    });
+  }
+  for (const [list, event] of [["p:prevCondLst", "onPrev"], ["p:nextCondLst", "onNext"]]) {
+    sub(sub(sub(sequence, list), "p:cond", { evt: event, delay: 0 }), "p:tgtEl").appendChild(make(doc, "p:sldTgt"));
+  }
+  const listed = sub(timing, "p:bldLst");
+  for (const build of builds) {
+    if (build.kind === "graphic")
+      sub(sub(listed, "p:bldGraphic", { spid: build.spid, grpId: 0 }), "p:bldAsOne");
+    else
+      sub(listed, "p:bldP", { spid: build.spid, grpId: 0, ...build.kind === "paragraph" ? { build: "p" } : {}, ...build.bg ? { animBg: 1 } : {} });
+  }
+  const anchor = AFTER_TIMING.map((tag) => find(slide, tag)).find((found) => found !== undefined);
+  addNext(anchor, timing);
+}
+function behaviors(list, effect, node) {
+  const { kind, from } = effect.enter;
+  const behavior = (parent, attrs, attribute, additive = false) => {
+    const box = sub(parent, "p:cBhvr", additive ? { additive: "base" } : {});
+    const timed = node(box, attrs);
+    if (attrs.dur === 1)
+      sub(sub(timed, "p:stCondLst"), "p:cond", { delay: 0 });
+    target(sub(box, "p:tgtEl"), effect.target);
+    if (attribute)
+      sub(sub(box, "p:attrNameLst"), "p:attrName").textContent = attribute;
+  };
+  const set = sub(list, "p:set");
+  behavior(set, { dur: 1, fill: "hold" }, "style.visibility");
+  sub(sub(set, "p:to"), "p:strVal", { val: "visible" });
+  const move = (attribute, values) => {
+    const anim = sub(list, "p:anim", { calcmode: "lin", valueType: "num" });
+    behavior(anim, { dur: EFFECT_MS, fill: "hold" }, attribute, true);
+    const frames = sub(anim, "p:tavLst");
+    values.forEach((value, index) => {
+      const val = sub(sub(frames, "p:tav", { tm: index ? 1e5 : 0 }), "p:val");
+      if (typeof value === "number")
+        sub(val, "p:fltVal", { val: value });
+      else
+        sub(val, "p:strVal", { val: String(value) });
+    });
+  };
+  const filter = (name) => behavior(sub(list, "p:animEffect", { transition: "in", filter: name }), { dur: EFFECT_MS }, null);
+  if (kind === "fade")
+    filter("fade");
+  if (kind === "wipe")
+    filter(WIPE_FILTER[from]);
+  if (kind === "fly") {
+    const [x, y] = FLY_FROM[from];
+    move("ppt_x", [x, "#ppt_x"]);
+    move("ppt_y", [y, "#ppt_y"]);
+  }
+  if (kind === "zoom") {
+    move("ppt_w", [0, "#ppt_w"]);
+    move("ppt_h", [0, "#ppt_h"]);
+    filter("fade");
+  }
+}
+function target(parent, { spid, paragraph, bg }) {
+  const shape = sub(parent, "p:spTgt", { spid });
+  if (bg)
+    sub(shape, "p:bg");
+  else if (paragraph !== null)
+    sub(sub(shape, "p:txEl"), "p:pRg", { st: paragraph, end: paragraph });
+}
+
 // src/pptx/color.ts
 class ColorError extends ValueError {
   name = "ColorError";
@@ -26822,7 +27003,7 @@ function linePoints(value) {
 }
 
 // src/pptx/blocks/table.ts
-var SIDES = [
+var SIDES2 = [
   ["left", "a:lnL"],
   ["right", "a:lnR"],
   ["top", "a:lnT"],
@@ -26887,7 +27068,7 @@ function renderTable(shapes, block, ctx) {
       const cellCtx = child(rowCtx, node, `${rowCtx.path}/tr/${columnIndex}`);
       const stroke = paint(cellCtx, "stroke") ?? DEFAULT_BORDER;
       const widths = { ...rowWidths, ...borderWidths(node) };
-      const borders = Object.fromEntries(SIDES.map(([side]) => [side, [widths[side] ?? 0, stroke]]));
+      const borders = Object.fromEntries(SIDES2.map(([side]) => [side, [widths[side] ?? 0, stroke]]));
       const tc = grid[rowIndex][columnIndex];
       const [rowSpan, columnSpan] = merge(grid, node, rowIndex, columnIndex, rowCount, columnCount, cellCtx);
       cells.set(position(rowIndex, columnIndex), { tc, content: content(value), ctx: cellCtx, borders, rowSpan, columnSpan });
@@ -26924,7 +27105,7 @@ function sizes(block, name, count, whole, ctx) {
   return Array.from({ length: count }, () => whole / count);
 }
 function borderWidths(node) {
-  return Object.fromEntries(SIDES.flatMap(([side]) => {
+  return Object.fromEntries(SIDES2.flatMap(([side]) => {
     const value = node[`bw_${side}`];
     return isNumber2(value) ? [[side, Number(value)]] : [];
   }));
@@ -27004,7 +27185,7 @@ function writeCell(cell, borders) {
   if (margin2 !== null)
     MARGIN_NAMES.forEach((name, index) => properties.setAttribute(name, xmlValue(emu(margin2[index]))));
   properties.setAttribute("anchor", lookup(ANCHOR2, truthy(vAlignment) ? vAlignment : "top") ?? "t");
-  for (const [side, tag] of SIDES) {
+  for (const [side, tag] of SIDES2) {
     const [width, stroke] = borders[side];
     const line = sub(properties, tag, { w: emu(width), cmpd: "sng" });
     if (width <= 0)
@@ -27031,9 +27212,11 @@ var RENDERERS = {
   ...Object.fromEntries(AUTO_SHAPES.map((kind) => [kind, (shapes, block, ctx) => renderShape(shapes, block, kind, ctx)]))
 };
 function renderBlocks(shapes, blocks, ctx) {
-  blocks.forEach((block, index) => {
+  return blocks.map((block, index) => {
     const source = block[SOURCE_KEY];
+    const before = elements(shapes.tree).length;
     renderBlock(shapes, block, ctx, source !== undefined && truthy(source) ? str(source) : `${ctx.path}/${index}`);
+    return elements(shapes.tree).slice(before);
   });
 }
 function renderBlock(shapes, block, ctx, path) {
@@ -27444,12 +27627,14 @@ function renderPanel(presentation, slide, panel, base) {
   const macroWarning = (path, message) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
   background(slide, panel.bg_color, ctx);
   const tree = find(find(slide.root, "p:cSld"), "p:spTree");
-  renderBlocks({ presentation, part: slide.part, tree }, expandBlocks(panel.blocks, macroWarning), ctx);
+  const blocks = expandBlocks(panel.blocks, macroWarning);
+  const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);
   if (panel.memo)
     presentation.setNotes(slide, panel.memo);
   if (panel.hidden)
     slide.root.setAttribute("show", "0");
   transition(slide, panel.transition, ctx);
+  animate(slide.root, blocks, drawn, (index, message) => warn(child(ctx, {}, `${ctx.path}/${index}`), message));
   if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
 }

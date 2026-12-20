@@ -24,12 +24,12 @@
   }
   function small() { return matchMedia('(max-width:640px),(max-height:500px)').matches; }
 
-  var peer = presenter ? window.opener : null, remote = '';
-  function here() { var c = D.current(); return c.index + '/' + c.lang; }
+  var peer = presenter ? window.opener : null, remote = '', busy = false;
+  function here() { var c = D.current(); return c.index + '/' + c.lang + (D.stepAt ? '/' + D.stepAt() : ''); }
   function send(type) {
     if (!peer || peer.closed) return;
     var c = D.current();
-    try { peer.postMessage({ kind: 'deck-pv', deck: D.id, type: type, index: c.index, lang: c.lang, ver: D.version ? D.version() : null }, '*'); } catch (e) {}
+    try { peer.postMessage({ kind: 'deck-pv', deck: D.id, type: type, index: c.index, lang: c.lang, step: D.stepAt ? D.stepAt() : null, ver: D.version ? D.version() : null }, '*'); } catch (e) {}
   }
   addEventListener('message', function (e) {
     var m = e.data;
@@ -39,12 +39,20 @@
     if (m.type === 'hello' || (m.type === 'ping' && fresh)) { send('go'); return; }
     if (m.type !== 'go') return;
     if (m.ver && D.setVersion) D.setVersion(m.ver);
-    remote = m.index + '/' + m.lang;
-    if (here() !== remote) D.show(m.index, m.lang);
+    remote = m.index + '/' + m.lang + (D.stepAt && m.step != null ? '/' + m.step : '');
+    if (here() === remote) return;
+    busy = true;
+    try {
+      D.show(m.index, m.lang);
+      if (D.setStep && m.step != null) D.setStep(m.step);
+    } finally { busy = false; }
+    moved();
   });
-  document.addEventListener('deck:show', function () {
-    if (here() !== remote) { remote = here(); send('go'); }
-  });
+  function moved() {
+    if (!busy && here() !== remote) { remote = here(); send('go'); }
+  }
+  document.addEventListener('deck:show', moved);
+  document.addEventListener('deck:step', moved);
   document.addEventListener('deck:version', function () { remote = here(); send('go'); });
 
   if (presenter) { presenterView(); return; }
@@ -158,8 +166,8 @@
       render();
     };
     reset.onclick = function () { clockState.acc = 0; clockState.start = Date.now(); saveClock(); tick(); };
-    prev.onclick = function () { D.show(D.current().index - 1); };
-    fwd.onclick = next.onclick = function () { D.show(D.current().index + 1); };
+    prev.onclick = function () { D.go(-1); };
+    fwd.onclick = next.onclick = function () { D.go(1); };
 
     function render() {
       var c = D.current(), list = D.list(c.lang), n = list[c.index + 1];

@@ -12,7 +12,7 @@ import { SCALE } from "./web/paint.ts";
 
 const POINTS_PER_INCH = 72;
 const CSS_PX_PER_INCH = 96;
-const fitted = (width: number) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); })()`;
+const fitted = (width: number) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
 
 export async function pdf(root: string, vid: string, lang: string | null, output: string | null, keep: boolean): Promise<void> {
   const deck = loadDeck(root);

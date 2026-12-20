@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { Version } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { LANG } from "../deck/topptx.ts";
+import { moving, still, transitionOf } from "./motion.ts";
 import { blockWhere, DECK_FILE, expandSt, expandTree, type Audience, type Block, type Deck, type Page, type Raw } from "./deck.ts";
 
 export type Flat = { doc: Raw; pages: Page[]; warnings: string[] };
@@ -40,7 +41,7 @@ export function flatten(deck: Deck, lang: string, vid: string | null): Flat {
   if (deck.st !== null) doc.st = expandSt(deck.st, deck.styles, `${DECK_FILE} 的 st`);
   if (deck.guides) doc.guides = deck.guides;
   const blocks = (list: readonly Block[], file: string) => expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang)) as Raw[];
-  const master = px.template ? [] : blocks(deck.master.get(lang)!, `${DECK_FILE} 的 master`);
+  const master = px.template ? [] : blocks(deck.master.get(lang)!, `${DECK_FILE} 的 master`).map(still);
   const pages = view ? deck.pages.filter(p => !p.hidden && shown(p.for, view.audience)) : deck.pages;
   const names = pages.map(p => p.name);
   for (const name of px.layouts.keys()) if (!names.includes(name)) warnings.push(`deck.json 的 pptx.layouts 里的页面「${name}」不在稿子里`);
@@ -48,7 +49,7 @@ export function flatten(deck: Deck, lang: string, vid: string | null): Flat {
     const side = p.sides.get(lang)!;
     const panel: Raw = {};
     if (side.title !== null) panel.title = side.title;
-    panel.blocks = [...(p.master ? master : []), ...blocks(side.blocks, `pages/${p.file}`)];
+    panel.blocks = [...(p.master ? master : []), ...moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`))];
     if (view === null) {
       if (p.hidden) panel.hidden = true;
       if (p.for?.length) panel.for = p.for;
@@ -59,6 +60,8 @@ export function flatten(deck: Deck, lang: string, vid: string | null): Flat {
     const layout = px.template ? (px.layouts.get(p.name) || px.layout) : null;
     if (layout) panel.layout = layout;
     if (p.bg !== null) panel.bg_color = p.bg;
+    const transition = transitionOf(deck, p);
+    if (transition) panel.transition = { effect: transition };
     return panel;
   });
   return { doc, pages, warnings };

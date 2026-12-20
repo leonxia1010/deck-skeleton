@@ -29,10 +29,12 @@ export const RENDERERS: Readonly<Record<string, Renderer>> = {
   ...Object.fromEntries(AUTO_SHAPES.map(kind => [kind, (shapes: ShapeTree, block: Block, ctx: Context) => renderShape(shapes, block, kind, ctx)])),
 };
 
-export function renderBlocks(shapes: ShapeTree, blocks: readonly Block[], ctx: Context): void {
-  blocks.forEach((block, index) => {
+export function renderBlocks(shapes: ShapeTree, blocks: readonly Block[], ctx: Context): Element[][] {
+  return blocks.map((block, index) => {
     const source = block[SOURCE_KEY];
+    const before = elements(shapes.tree).length;
     renderBlock(shapes, block, ctx, source !== undefined && truthy(source) ? str(source) : `${ctx.path}/${index}`);
+    return elements(shapes.tree).slice(before);
   });
 }
 
