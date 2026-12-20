@@ -147,6 +147,37 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       expect(block(deck.dir, SHAPES, "zh", "free").bbox).toEqual([56, 410, 120, 50]);
     }));
 
+  test("关掉自动对齐就不贴线，刷新后还记得；按住 ⌥ 拖这一次也不贴", () =>
+    withPage(async deck => {
+      const button = `[...document.querySelectorAll('#sh-top .sh-cmd')].find(x => x.textContent === '自动对齐')`;
+      const lit = `(() => { document.querySelectorAll('#sh-top .sh-tabs button')[0].click(); return ${button}.classList.contains('on'); })()`;
+      const left = async (n: number, modifiers = 0) => {
+        const mid = await at("free");
+        await drag(mid, [mid[0]! - (await pt(n)), mid[1]!], modifiers);
+      };
+      await run(`T.go('shapes', 'zh')`);
+      await click(await at("free"));
+      expect(await run(lit)).toBe(true);
+      await run(`${button}.click()`);
+      await left(43);
+      await save();
+      expect(block(deck.dir, SHAPES, "zh", "free").bbox).toEqual([57, 400, 80, 40]);
+      await fresh(() => chrome.call("Page.reload", {}, session));
+      await run(`T.go('shapes', 'zh')`);
+      await click(await at("free"));
+      expect(await run(lit)).toBe(false);
+      await run(`${button}.click()`);
+      expect(await run(lit)).toBe(true);
+      await left(-20, 1);
+      await left(22, 1);
+      await save();
+      expect(block(deck.dir, SHAPES, "zh", "free").bbox).toEqual([55, 400, 80, 40]);
+      await left(-20, 1);
+      await left(18);
+      await save();
+      expect(block(deck.dir, SHAPES, "zh", "free").bbox).toEqual([56, 400, 80, 40]);
+    }));
+
   test("⇧ 点两块一起拖，再左对齐；拉框选中", () =>
     withPage(async deck => {
       await run(`T.go('summary', 'zh')`);

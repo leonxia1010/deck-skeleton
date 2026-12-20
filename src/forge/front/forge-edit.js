@@ -977,7 +977,8 @@
       ['撤销', [{ label: '↶ 撤销', title: '撤销（⌘Z）', run: undo }, { label: '↷ 重做', title: '重做（⇧⌘Z）', run: redo }]],
       ['字', [fmt('B', 'sh-b', bold, '加粗（⌘B）', isBold), fmt('I', 'sh-i', italic, '斜体（⌘I）', isItalic), fmt('U', 'sh-u', underline, '下划线（⌘U）', isUnder), fmt('x²', '', sup, '上标', isSupNow), fmt('链接', '', askLink, '给选中的字加链接', isLink), fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')]],
       ['填充', [{ label: '填充 ▾', title: '给选中的框、形状或一段字换底色', run: pickFill, when: function () { return fillable(picked()).length > 0; } }]],
-      ['对齐', [{ label: '对齐 ▾', title: '选中两样以上：靠左、靠右、居中；三样以上能等距', run: pickAlign, when: function () { return picked().length >= 2; } }]],
+      ['对齐', [{ label: '对齐 ▾', title: '选中两样以上：靠左、靠右、居中；三样以上能等距', run: pickAlign, when: function () { return picked().length >= 2; } },
+        { label: '自动对齐', title: '拖动和改大小时自动贴线。按住 ⌥ 拖，这一次不贴', run: toggleSnap, on: function () { return snapOn; } }]],
       ['段落', [{ label: '加一条', title: '在这一条下面加一条。打字时按回车也行', run: addLine, when: function () { return !!(cur && typingPara()); } },
         { label: '删这一条', title: '删掉光标所在的这一条', run: dropLine, when: function () { return !!(cur && typingPara()); } }]],
       ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: openHistory }]]
@@ -1175,7 +1176,7 @@
     var kbp = $('kbp'), list = [['点一下', '选中一块：框、字、图、表格、线。组里的东西再点一下选中它'], ['双击字', '进去打字'], ['⇧ 点', '多选'], ['从空白处拉框', '框住的整块都选上，按住 ⇧ 是加选'],
       ['Esc', '打字时：退出打字。选中时：什么都不选'], ['回车', '选中一块字时进去打字并全选'],
       ['拖', '按住没选中的东西拖，动的是它所在的整块；按住选中的拖，选中几样就一起动；打字时拖虚线框的边，动的是这一块。靠近别的块的边、中线和出血线会吸过去，出红线。拖到一半按 Esc 不挪了。选中后拖八个圆点改大小，图片拖四个角保持比例；线拖两头'],
-      ['对齐', '选中两样以上，点「开始」里的「对齐 ▾」：左右上下、居中；三样以上能等距'], ['方向键', '选中时：挪 1 磅，按住 Shift 挪 10 磅'], ['Delete　退格', '选中时：删掉选中的，⌘Z 能撤销'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
+      ['对齐', '选中两样以上，点「开始」里的「对齐 ▾」：左右上下、居中；三样以上能等距'], ['⌥ 拖', '这一次不自动贴线；「开始」里的「自动对齐」能一直关掉'], ['方向键', '选中时：挪 1 磅，按住 Shift 挪 10 磅'], ['Delete　退格', '选中时：删掉选中的，⌘Z 能撤销'], ['双击图片', '换一张图；把图片文件拖到图上也行'],
       ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B　⌘I　⌘U', '加粗、斜体、下划线'], ['⌘F', '查找替换和改动历史'],
       ['⇧⌘M', '新建批注：挂在选中的东西或选中的字上'], ['回车（打字时）', '从光标处拆出新的一段，列表里多一条。表格格子里是换行'], ['⇧回车', '打字时换行'],
       ['↑　↓', '没选中时：上一页、下一页'], ['⌘↩　⇧⌘↩', '从这一页放映、从头放映；Esc 回来']];
@@ -1237,7 +1238,9 @@
   addEventListener('resize', function () { setTimeout(refresh, 0); });
 
 
-  var SCALE = 2, BIG = 10, MIN = 4, SNAP = 8;
+  var SCALE = 2, BIG = 10, MIN = 4, SNAP = 8, SNAP_KEY = 'deck-forge-snap', snapOn = true, loose = false;
+  try { snapOn = localStorage.getItem(SNAP_KEY) !== '0'; } catch (e) {}
+  function toggleSnap() { snapOn = !snapOn; try { localStorage.setItem(SNAP_KEY, snapOn ? '1' : '0'); } catch (e) {} }
   var FILLABLE = ['tbox', 'preset', 'path', 'lines'].concat(SHAPES);
   var MASTER_WHY = '母版里的东西在页面上动不了，写成一条意见让 AI 改';
   var sels = [], ghost = {}, stored = [], asked = {}, waiting = 0, cancelDrag = null, justDragged = false, checkAfter = [];
@@ -1410,6 +1413,7 @@
     guideY.style.cssText = gy == null ? '' : 'display:block;top:' + (o.top + gy * k) + 'px;left:' + o.left + 'px;height:1px;width:' + o.width + 'px';
   }
   function nearest(start, size, lines) {
+    if (!snapOn || loose) return null;
     var best = null, lim = SNAP / (zoom() * SCALE);
     lines.forEach(function (line) {
       (size ? [0, size / 2, size] : [0]).forEach(function (off) {
@@ -1504,6 +1508,7 @@
     return {
       move: function (ev) {
         if (dropped) return;
+        loose = ev.altKey;
         var dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k, gx = null, gy = null;
         if (first) {
           var j = handle === 'p0' ? 0 : 2, x = half(first[j] + dx), y = half(first[j + 1] + dy), nx = nearest(x, 0, lines.x), ny = nearest(y, 0, lines.y);
