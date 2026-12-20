@@ -1,4 +1,5 @@
 {
+  "transition": "push",
   "zh": {
     "title": "开店清单",
     "blocks": [

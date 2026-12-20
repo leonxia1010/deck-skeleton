@@ -8,6 +8,7 @@ import { type Document, dumpDocument, dumpPanel, ForgeError } from "../../pptx/s
 import { openTemplate } from "../../pptx/template.ts";
 import { readTheme, SCHEME_COLORS } from "../../pptx/theme.ts";
 import { truthy } from "../../python.ts";
+import { TRANSITIONS } from "../motion.ts";
 import { dataUri, renderBlocks, type Web } from "./blocks.ts";
 import { LINEBREAK_SCRIPT } from "./linebreak.ts";
 import { escapeHtml, paintCss, px, SCALE } from "./paint.ts";
@@ -88,6 +89,8 @@ function section(document: Document, index: number, look: Look, options: WebOpti
   const audience = panel.extra.for;
   if (Array.isArray(audience) && audience.length) attributes.push(`data-page-for="${escapeHtml(audience.join(" "))}"`);
   if (panel.hidden) attributes.push("data-hidden");
+  const effect = panel.transition?.effect;
+  if (typeof effect === "string" && (TRANSITIONS as readonly string[]).includes(effect)) attributes.push(`data-transition="${effect}"`);
   const style = background(panel.bg_color, ctx);
   return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
 }

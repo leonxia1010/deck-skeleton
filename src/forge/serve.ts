@@ -6,14 +6,14 @@ import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { Conflict } from "../deck/pages.ts";
 import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
 import { build, pageHtml } from "./build.ts";
-import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
-import { edit, editState, listing, pageState, redo, replaceAll, Shown, undo } from "./edit.ts";
+import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw, withPage } from "./deck.ts";
+import { edit, editState, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo } from "./edit.ts";
 
 type Stamp = Map<string, string>;
 
 const quiet = () => {};
 const KEEP_BUILDS = 8;
-const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace"];
+const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/preview", "/api/asset"];
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sources(root: string): Stamp {
@@ -203,6 +203,14 @@ export class ForgeService {
     if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => {
       const done = edit(this.root, body, this.shown);
       return this.tokened(done, done.change !== null);
+    });
+    if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
+      const seen = preview(this.root, body, this.shown);
+      return { ...pageHtml(withPage(loadDeck(this.root), seen.file, seen.raw), seen.file), ...seen };
+    });
+    if (req.method === "POST" && path === "/api/asset") return this.changeSource(req, body => {
+      const { src } = storeAsset(this.root, body);
+      return { src, token: this.wrote([src]) };
     });
     if (req.method === "POST" && path === "/api/undo") return this.changeSource(req, body => this.tokened(undo(this.root, this.shown, body), true));
     if (req.method === "POST" && path === "/api/redo") return this.changeSource(req, () => this.tokened(redo(this.root, this.shown), true));

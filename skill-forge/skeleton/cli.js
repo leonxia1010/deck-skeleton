@@ -15761,6 +15761,187 @@ import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as rea
 import { homedir as homedir3 } from "os";
 import { dirname, isAbsolute as isAbsolute2, join as join5 } from "path";
 
+// src/pptx/animation.ts
+var ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 };
+var SIDES = { top: 1, right: 2, bottom: 4, left: 8 };
+var EFFECT_MS = 500;
+var DIRECTED = new Set(["fly", "wipe"]);
+var WIPE_FILTER = { top: "wipe(down)", bottom: "wipe(up)", left: "wipe(right)", right: "wipe(left)" };
+var FLY_FROM = {
+  top: ["#ppt_x", "0-#ppt_h/2"],
+  bottom: ["#ppt_x", "1+#ppt_h/2"],
+  left: ["0-#ppt_w/2", "#ppt_y"],
+  right: ["1+#ppt_w/2", "#ppt_y"]
+};
+var ZOOM_SUBTYPE = 16;
+var AFTER_TIMING = ["p:transition", "p:clrMapOvr", "p:cSld"];
+var ENTER_NAMES = Object.keys(ENTERS).flatMap((kind) => DIRECTED.has(kind) ? [kind, ...Object.keys(SIDES).map((side) => `${kind}-${side}`)] : [kind]);
+function readMotion(block, warn) {
+  if (block.step === undefined)
+    return null;
+  const step = readStep(block.step);
+  if (step === null) {
+    warn(`step ${repr(block.step)} is not a positive whole number; the block is shown from the start`);
+    return null;
+  }
+  let enter = readEnter(block.enter);
+  if (enter === null) {
+    warn(`enter ${repr(block.enter)} is not supported; faded in instead`);
+    enter = { kind: "fade", from: null };
+  }
+  const build = block.build;
+  if (build !== undefined && build !== "paragraph")
+    warn(`build ${repr(build)} is not supported; the block comes in as one piece`);
+  return { step, enter, paragraphs: build === "paragraph" };
+}
+function animate(slide, blocks, drawn, warn) {
+  const timed = new Map;
+  const builds = [];
+  const at = (step, effect) => timed.set(step, [...timed.get(step) ?? [], effect]);
+  blocks.forEach((block, index) => {
+    const motion = readMotion(block, (message) => warn(index, message));
+    if (!motion)
+      return;
+    const { step, enter } = motion;
+    const shapes = drawn[index].filter((shape) => shapeId(shape) !== null);
+    const text = motion.paragraphs ? shapes.find((shape) => is(shape, "p:sp") && filledParagraphs(shape).length) : undefined;
+    for (const shape of shapes) {
+      const spid = shapeId(shape);
+      if (shape === text) {
+        const bg = hasBackground(shape);
+        if (bg)
+          at(step, { target: { spid, paragraph: null, bg }, enter });
+        filledParagraphs(shape).forEach((paragraph, k) => at(step + k, { target: { spid, paragraph, bg: false }, enter }));
+        builds.push({ spid, kind: "paragraph", bg });
+        continue;
+      }
+      at(step, { target: { spid, paragraph: null, bg: false }, enter });
+      if (is(shape, "p:sp"))
+        builds.push({ spid, kind: "whole", bg: true });
+      if (is(shape, "p:graphicFrame") && [...walk(shape)].some((node) => is(node, "a:graphicData") && node.getAttribute("uri")?.endsWith("/chart")))
+        builds.push({ spid, kind: "graphic", bg: false });
+    }
+  });
+  if (!timed.size)
+    return;
+  writeTiming(slide, [...timed.keys()].sort((a, b) => a - b).map((step) => timed.get(step)), builds);
+}
+function readStep(value) {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
+}
+function readEnter(value) {
+  if (value === undefined)
+    return { kind: "fade", from: null };
+  if (typeof value !== "string" || !ENTER_NAMES.includes(value))
+    return null;
+  const [kind, from] = value.split("-");
+  return { kind, from: from ?? (DIRECTED.has(kind) ? "bottom" : null) };
+}
+function shapeId(shape) {
+  const properties = elements(shape)[0];
+  const named = properties && elements(properties)[0];
+  return named?.getAttribute("id") ?? null;
+}
+function hasBackground(shape) {
+  const properties = find(shape, "p:spPr");
+  if (!properties)
+    return false;
+  const fill = elements(properties).find((node) => ["a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill"].some((tag) => is(node, tag)));
+  const line = find(properties, "a:ln");
+  return fill !== undefined || line !== undefined && !find(line, "a:noFill");
+}
+function filledParagraphs(shape) {
+  const body = find(shape, "p:txBody");
+  if (!body)
+    return [];
+  return findAll(body, "a:p").flatMap((paragraph, index) => [...findAll(paragraph, "a:r"), ...findAll(paragraph, "a:fld")].some((run) => (find(run, "a:t")?.textContent ?? "") !== "") ? [index] : []);
+}
+function writeTiming(slide, clicks, builds) {
+  const doc = slide.ownerDocument;
+  let next = 0;
+  const node = (parent, attrs = {}) => sub(parent, "p:cTn", { id: ++next, ...attrs });
+  const start = (parent, delay) => sub(sub(parent, "p:stCondLst"), "p:cond", { delay });
+  const timing = make(doc, "p:timing");
+  const root = node(sub(sub(timing, "p:tnLst"), "p:par"), { dur: "indefinite", restart: "never", nodeType: "tmRoot" });
+  const sequence = sub(sub(root, "p:childTnLst"), "p:seq", { concurrent: 1, nextAc: "seek" });
+  const steps = sub(node(sequence, { dur: "indefinite", nodeType: "mainSeq" }), "p:childTnLst");
+  for (const effects of clicks) {
+    const click = node(sub(steps, "p:par"), { fill: "hold" });
+    start(click, "indefinite");
+    const together = node(sub(sub(click, "p:childTnLst"), "p:par"), { fill: "hold" });
+    start(together, 0);
+    const list = sub(together, "p:childTnLst");
+    effects.forEach((effect, index) => {
+      const { kind, from } = effect.enter;
+      const subtype = kind === "zoom" ? ZOOM_SUBTYPE : from ? SIDES[from] : 0;
+      const one = node(sub(list, "p:par"), { presetID: ENTERS[kind], presetClass: "entr", presetSubtype: subtype, fill: "hold", grpId: 0, nodeType: index ? "withEffect" : "clickEffect" });
+      start(one, 0);
+      behaviors(sub(one, "p:childTnLst"), effect, node);
+    });
+  }
+  for (const [list, event] of [["p:prevCondLst", "onPrev"], ["p:nextCondLst", "onNext"]]) {
+    sub(sub(sub(sequence, list), "p:cond", { evt: event, delay: 0 }), "p:tgtEl").appendChild(make(doc, "p:sldTgt"));
+  }
+  const listed = sub(timing, "p:bldLst");
+  for (const build of builds) {
+    if (build.kind === "graphic")
+      sub(sub(listed, "p:bldGraphic", { spid: build.spid, grpId: 0 }), "p:bldAsOne");
+    else
+      sub(listed, "p:bldP", { spid: build.spid, grpId: 0, ...build.kind === "paragraph" ? { build: "p" } : {}, ...build.bg ? { animBg: 1 } : {} });
+  }
+  const anchor = AFTER_TIMING.map((tag) => find(slide, tag)).find((found) => found !== undefined);
+  addNext(anchor, timing);
+}
+function behaviors(list, effect, node) {
+  const { kind, from } = effect.enter;
+  const behavior = (parent, attrs, attribute, additive = false) => {
+    const box = sub(parent, "p:cBhvr", additive ? { additive: "base" } : {});
+    const timed = node(box, attrs);
+    if (attrs.dur === 1)
+      sub(sub(timed, "p:stCondLst"), "p:cond", { delay: 0 });
+    target(sub(box, "p:tgtEl"), effect.target);
+    if (attribute)
+      sub(sub(box, "p:attrNameLst"), "p:attrName").textContent = attribute;
+  };
+  const set = sub(list, "p:set");
+  behavior(set, { dur: 1, fill: "hold" }, "style.visibility");
+  sub(sub(set, "p:to"), "p:strVal", { val: "visible" });
+  const move = (attribute, values) => {
+    const anim = sub(list, "p:anim", { calcmode: "lin", valueType: "num" });
+    behavior(anim, { dur: EFFECT_MS, fill: "hold" }, attribute, true);
+    const frames = sub(anim, "p:tavLst");
+    values.forEach((value, index) => {
+      const val = sub(sub(frames, "p:tav", { tm: index ? 1e5 : 0 }), "p:val");
+      if (typeof value === "number")
+        sub(val, "p:fltVal", { val: value });
+      else
+        sub(val, "p:strVal", { val: String(value) });
+    });
+  };
+  const filter = (name) => behavior(sub(list, "p:animEffect", { transition: "in", filter: name }), { dur: EFFECT_MS }, null);
+  if (kind === "fade")
+    filter("fade");
+  if (kind === "wipe")
+    filter(WIPE_FILTER[from]);
+  if (kind === "fly") {
+    const [x, y] = FLY_FROM[from];
+    move("ppt_x", [x, "#ppt_x"]);
+    move("ppt_y", [y, "#ppt_y"]);
+  }
+  if (kind === "zoom") {
+    move("ppt_w", [0, "#ppt_w"]);
+    move("ppt_h", [0, "#ppt_h"]);
+    filter("fade");
+  }
+}
+function target(parent, { spid, paragraph, bg }) {
+  const shape = sub(parent, "p:spTgt", { spid });
+  if (bg)
+    sub(shape, "p:bg");
+  else if (paragraph !== null)
+    sub(sub(shape, "p:txEl"), "p:pRg", { st: paragraph, end: paragraph });
+}
+
 // src/pptx/color.ts
 class ColorError extends ValueError {
   name = "ColorError";
@@ -18888,7 +19069,7 @@ function linePoints(value) {
 }
 
 // src/pptx/blocks/table.ts
-var SIDES = [
+var SIDES2 = [
   ["left", "a:lnL"],
   ["right", "a:lnR"],
   ["top", "a:lnT"],
@@ -18953,7 +19134,7 @@ function renderTable(shapes, block, ctx) {
       const cellCtx = child(rowCtx, node, `${rowCtx.path}/tr/${columnIndex}`);
       const stroke = paint(cellCtx, "stroke") ?? DEFAULT_BORDER;
       const widths = { ...rowWidths, ...borderWidths(node) };
-      const borders = Object.fromEntries(SIDES.map(([side]) => [side, [widths[side] ?? 0, stroke]]));
+      const borders = Object.fromEntries(SIDES2.map(([side]) => [side, [widths[side] ?? 0, stroke]]));
       const tc = grid[rowIndex][columnIndex];
       const [rowSpan, columnSpan] = merge(grid, node, rowIndex, columnIndex, rowCount, columnCount, cellCtx);
       cells.set(position(rowIndex, columnIndex), { tc, content: content(value), ctx: cellCtx, borders, rowSpan, columnSpan });
@@ -18990,7 +19171,7 @@ function sizes(block, name, count, whole, ctx) {
   return Array.from({ length: count }, () => whole / count);
 }
 function borderWidths(node) {
-  return Object.fromEntries(SIDES.flatMap(([side]) => {
+  return Object.fromEntries(SIDES2.flatMap(([side]) => {
     const value = node[`bw_${side}`];
     return isNumber(value) ? [[side, Number(value)]] : [];
   }));
@@ -19070,7 +19251,7 @@ function writeCell(cell, borders) {
   if (margin2 !== null)
     MARGIN_NAMES.forEach((name, index) => properties.setAttribute(name, xmlValue(emu(margin2[index]))));
   properties.setAttribute("anchor", lookup(ANCHOR2, truthy(vAlignment) ? vAlignment : "top") ?? "t");
-  for (const [side, tag] of SIDES) {
+  for (const [side, tag] of SIDES2) {
     const [width, stroke] = borders[side];
     const line = sub(properties, tag, { w: emu(width), cmpd: "sng" });
     if (width <= 0)
@@ -19097,9 +19278,11 @@ var RENDERERS = {
   ...Object.fromEntries(AUTO_SHAPES.map((kind) => [kind, (shapes, block, ctx) => renderShape(shapes, block, kind, ctx)]))
 };
 function renderBlocks(shapes, blocks, ctx) {
-  blocks.forEach((block, index) => {
+  return blocks.map((block, index) => {
     const source = block[SOURCE_KEY];
+    const before = elements(shapes.tree).length;
     renderBlock(shapes, block, ctx, source !== undefined && truthy(source) ? str(source) : `${ctx.path}/${index}`);
+    return elements(shapes.tree).slice(before);
   });
 }
 function renderBlock(shapes, block, ctx, path) {
@@ -19490,12 +19673,14 @@ function renderPanel(presentation, slide, panel, base) {
   const macroWarning = (path, message) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
   background(slide, panel.bg_color, ctx);
   const tree = find(find(slide.root, "p:cSld"), "p:spTree");
-  renderBlocks({ presentation, part: slide.part, tree }, expandBlocks(panel.blocks, macroWarning), ctx);
+  const blocks = expandBlocks(panel.blocks, macroWarning);
+  const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);
   if (panel.memo)
     presentation.setNotes(slide, panel.memo);
   if (panel.hidden)
     slide.root.setAttribute("show", "0");
   transition(slide, panel.transition, ctx);
+  animate(slide.root, blocks, drawn, (index, message) => warn(child(ctx, {}, `${ctx.path}/${index}`), message));
   if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
 }
@@ -23356,6 +23541,14 @@ function fillSides(page) {
     page.sides.set(l, { title: title ?? null, blocks: side.blocks, notes: notesIn(side.notes, `${label} \u7684 ${l}`) });
   }
 }
+function withPage(deck, file, raw) {
+  const page = deck.pages.find((p) => `pages/${p.file}` === file);
+  if (!page)
+    return deck;
+  page.raw = raw;
+  fillSides(page);
+  return deck;
+}
 function pageFiles(root) {
   const dir = join7(root, "pages");
   return existsSync5(dir) ? readdirSync4(dir).filter((n) => n.endsWith(".forge")).sort(byCodePoint) : [];
@@ -23662,6 +23855,96 @@ function purePath2(path) {
   return path.startsWith("/") ? "/" + parts.join("/") : parts.join("/") || ".";
 }
 
+// src/forge/motion.ts
+var TRANSITIONS2 = ["fade", "push"];
+var MOTION = ["step", "enter", "build"];
+var TEXT_SHAPES = new Set(["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
+var quote3 = (v) => v === undefined ? "\u6CA1\u5199" : JSON.stringify(v);
+var named2 = (v) => typeof v === "string" && TRANSITIONS2.includes(v);
+function transitionOf(deck, page) {
+  const own = page.raw.transition ?? deck.raw.transition;
+  return named2(own) ? own : null;
+}
+function still(block) {
+  const { step: _, enter: __, build: ___, ...rest } = block;
+  return Array.isArray(rest.group) ? { ...rest, group: rest.group.map(still) } : rest;
+}
+function twin(page, lang, id) {
+  return page.sides.get(lang)?.blocks.find((b) => b.id === id);
+}
+function moving(deck, page, lang, blocks) {
+  const order = [lang, ...deck.langs.filter((l) => l !== lang)];
+  return blocks.map((block) => {
+    const shared = MOTION.flatMap((key) => {
+      const value = order.map((l) => twin(page, l, block.id)?.[key]).find((v) => v !== undefined);
+      return value === undefined ? [] : [[key, value]];
+    });
+    return shared.length ? { ...still(block), ...Object.fromEntries(shared) } : still(block);
+  });
+}
+function hasText(block) {
+  const kind = blockType(block);
+  if (kind === "tbox")
+    return true;
+  if (kind === null || !TEXT_SHAPES.has(kind))
+    return false;
+  return plainText((kind === "preset" ? block.text : block[kind]) ?? null) !== "";
+}
+function blockProblems(block, where) {
+  const out = [];
+  if (block.step !== undefined && readStep(block.step) === null)
+    out.push(`${where}\uFF1Astep \u8981\u5199\u6B63\u6574\u6570\uFF08\u7B2C\u51E0\u4E0B\u51FA\u6765\uFF09\uFF0C\u5982 1\u30012\u30013\uFF0C\u73B0\u5728\u662F ${quote3(block.step)}`);
+  if (block.enter !== undefined && readEnter(block.enter) === null)
+    out.push(`${where}\uFF1Aenter \u5199\u4E86 ${quote3(block.enter)}\uFF0C\u53EF\u4EE5\u5199 ${ENTER_NAMES.join("\u3001")}`);
+  if (block.build !== undefined && block.build !== "paragraph")
+    out.push(`${where}\uFF1Abuild \u5199\u4E86 ${quote3(block.build)}\uFF0C\u53EA\u80FD\u5199 "paragraph"\uFF08\u4E00\u6BB5\u4E00\u4E0B\uFF09`);
+  else if (block.build !== undefined && !hasText(block))
+    out.push(`${where}\uFF1Abuild \u53EA\u80FD\u5199\u5728\u6709\u5B57\u7684\u5757\u4E0A\uFF08tbox\uFF0C\u6216\u5E26\u5B57\u7684\u5F62\u72B6\uFF09\uFF0C\u8FD9\u5757\u662F ${blockType(block) ?? "\u4E0D\u8BA4\u8BC6\u7684\u5757"}`);
+  if (block.step === undefined && (block.enter !== undefined || block.build !== undefined))
+    out.push(`${where}\uFF1A\u5199\u4E86 ${block.enter !== undefined ? "enter" : "build"} \u6CA1\u5199 step\uFF0C\u8FD9\u5757\u4E00\u5F00\u59CB\u5C31\u5728`);
+  return out;
+}
+function nested(blocks, where, why) {
+  return blocks.flatMap((b) => {
+    const own = MOTION.some((key) => b[key] !== undefined) ? [`${where(typeof b.id === "string" ? b.id : null)}\uFF1A${why}`] : [];
+    return [...own, ...Array.isArray(b.group) ? nested(b.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF0Cstep\u3001enter\u3001build \u5199\u5728 group \u4E0A") : []];
+  });
+}
+function motionProblems(deck) {
+  const out = [];
+  const transition = (v, where) => {
+    if (v !== undefined && v !== "none" && !named2(v))
+      out.push(`${where} \u7684 transition \u5199\u4E86 ${quote3(v)}\uFF0C\u53EF\u4EE5\u5199 ${[...TRANSITIONS2, "none"].join("\u3001")}`);
+  };
+  transition(deck.raw.transition, DECK_FILE);
+  for (const [lang, blocks] of deck.master)
+    out.push(...nested(blocks, blockWhere(`${DECK_FILE} \u7684 master`, lang), "\u6BCD\u7248\u91CC\u7684\u5757\u4E0D\u505A\u9010\u9879\u51FA\u73B0\uFF0C\u5220\u6389 step\u3001enter\u3001build"));
+  for (const page of deck.pages) {
+    const file = `pages/${page.file}`;
+    transition(page.raw.transition, file);
+    for (const [lang, side] of page.sides) {
+      const where = blockWhere(file, lang);
+      for (const block of side.blocks) {
+        out.push(...blockProblems(block, where(block.id)));
+        if (Array.isArray(block.group))
+          out.push(...nested(block.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF0Cstep\u3001enter\u3001build \u5199\u5728 group \u4E0A"));
+      }
+    }
+    const ids = new Set([...page.sides.values()].flatMap((side) => side.blocks.map((b) => b.id)));
+    for (const id of ids) {
+      for (const key of MOTION) {
+        const values = [...page.sides].flatMap(([lang, side]) => {
+          const value = side.blocks.find((b) => b.id === id)?.[key];
+          return value === undefined ? [] : [[lang, JSON.stringify(value)]];
+        });
+        if (new Set(values.map(([, v]) => v)).size > 1)
+          out.push(`${file} \u7684\u5757 ${id}\uFF1A\u51E0\u79CD\u8BED\u8A00\u7684 ${key} \u4E0D\u4E00\u6837\uFF08${values.map(([l, v]) => `${l} \u662F ${v}`).join("\uFF0C")}\uFF09\uFF0C\u540C\u4E00\u5757\u5728\u5404\u79CD\u8BED\u8A00\u91CC\u4E00\u8D77\u51FA\u6765\uFF0C\u5199\u6210\u4E00\u6837\uFF0C\u6216\u8005\u53EA\u5199\u5728\u4E00\u79CD\u8BED\u8A00\u91CC`);
+      }
+    }
+  }
+  return out;
+}
+
 // src/forge/flatten.ts
 var shown = (f, audience) => !f?.length || f.includes(audience);
 function keep(blocks, audience) {
@@ -23703,7 +23986,7 @@ function flatten(deck, lang, vid) {
   if (deck.guides)
     doc.guides = deck.guides;
   const blocks = (list, file) => expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang));
-  const master = px.template ? [] : blocks(deck.master.get(lang), `${DECK_FILE} \u7684 master`);
+  const master = px.template ? [] : blocks(deck.master.get(lang), `${DECK_FILE} \u7684 master`).map(still);
   const pages = view ? deck.pages.filter((p) => !p.hidden && shown(p.for, view.audience)) : deck.pages;
   const names = pages.map((p) => p.name);
   for (const name of px.layouts.keys())
@@ -23714,7 +23997,7 @@ function flatten(deck, lang, vid) {
     const panel = {};
     if (side.title !== null)
       panel.title = side.title;
-    panel.blocks = [...p.master ? master : [], ...blocks(side.blocks, `pages/${p.file}`)];
+    panel.blocks = [...p.master ? master : [], ...moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`))];
     if (view === null) {
       if (p.hidden)
         panel.hidden = true;
@@ -23731,6 +24014,9 @@ function flatten(deck, lang, vid) {
       panel.layout = layout;
     if (p.bg !== null)
       panel.bg_color = p.bg;
+    const transition = transitionOf(deck, p);
+    if (transition)
+      panel.transition = { effect: transition };
     return panel;
   });
   return { doc, pages, warnings };
@@ -24448,11 +24734,11 @@ function paragraphsHtml(content, defaults, look, wrap = true) {
   const numbers = listNumbers(paragraphs);
   return paragraphs.map((spec, index) => paragraphHtml(spec, defaults, look, { first: index === 0, last: index === paragraphs.length - 1, keep }, numbers[index], wrap, index, sources[index] ?? null)).join("");
 }
-function hasText(content) {
+function hasText2(content) {
   return parseParagraphs(content).some((spec) => spec.runs.some((run) => run.lineBreak || run.text !== "" || truthy(run.fieldName)));
 }
 function textBoxHtml(rect, content, block, ctx, look, turn = "") {
-  if (!hasText(content))
+  if (!hasText2(content))
     return "";
   const [left, top, width, height] = rect;
   const [l, r, t, b] = margin(ctx) ?? OOXML_DEFAULT_MARGIN;
@@ -24900,7 +25186,7 @@ function renderChart2(block, ctx, web) {
 }
 
 // src/forge/web/table.ts
-var SIDES2 = ["left", "right", "top", "bottom"];
+var SIDES3 = ["left", "right", "top", "bottom"];
 var ANCHOR4 = { top: "top", center: "middle", middle: "middle", bottom: "bottom" };
 function isNumber3(value) {
   return typeof value === "number" || typeof value === "boolean";
@@ -24912,7 +25198,7 @@ function sizes2(block, name, count, whole) {
   return Array.from({ length: count }, () => whole / count);
 }
 function borderWidths2(node) {
-  return Object.fromEntries(SIDES2.flatMap((side) => {
+  return Object.fromEntries(SIDES3.flatMap((side) => {
     const value = node[`bw_${side}`];
     return isNumber3(value) ? [[side, Number(value)]] : [];
   }));
@@ -24979,7 +25265,7 @@ function cellHtml(ctx, value, widths, rowSpan, columnSpan, web, at) {
   const strokeCss = stroke === null ? "#000000" : isGradient(stroke) ? colorCss(stroke.stops[0]) : colorCss(stroke);
   const [l, r, t, b] = margin(ctx) ?? OOXML_DEFAULT_MARGIN;
   const anchor = get(ctx, "v_alignment");
-  const css = SIDES2.map((side) => {
+  const css = SIDES3.map((side) => {
     const width = widths[side] ?? 0;
     return width > 0 ? `border-${side}:${px(width)} solid ${strokeCss}` : `border-${side}:none`;
   });
@@ -25065,6 +25351,14 @@ function wrap(block, kind, part) {
     attributes.push(`data-id="${escapeHtml(id)}"`);
   if (block._master === true)
     attributes.push("data-master");
+  const step = readStep(block.step), enter = readEnter(block.enter);
+  if (step !== null) {
+    attributes.push(`data-step="${step}"`, `data-enter="${enter?.kind ?? "fade"}"`);
+    if (enter?.from)
+      attributes.push(`data-from="${enter.from}"`);
+    if (block.build === "paragraph")
+      attributes.push(`data-build="paragraph"`);
+  }
   const audience = block.for;
   if (Array.isArray(audience) && audience.length)
     attributes.push(`data-for="${escapeHtml(audience.join(" "))}"`);
@@ -25541,6 +25835,9 @@ function section(document2, index, look, options, warnings) {
     attributes.push(`data-page-for="${escapeHtml(audience.join(" "))}"`);
   if (panel.hidden)
     attributes.push("data-hidden");
+  const effect = panel.transition?.effect;
+  if (typeof effect === "string" && TRANSITIONS2.includes(effect))
+    attributes.push(`data-transition="${effect}"`);
   const style = background2(panel.bg_color, ctx);
   return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
 }
@@ -25590,11 +25887,187 @@ function forgeShell() {
   if (document.fonts)
     document.fonts.ready.then(lay);
 }
-var SHELL_SCRIPT = `(${forgeShell.toString()})();`;
+function forgeMotion() {
+  const D = globalThis.DECK;
+  const stage = document.getElementById("stage");
+  const MS = 500;
+  const CLIP = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" };
+  let here = null, place = -1, at = 0, frozen = false, backward = false, entered = false, reached = 0;
+  let playing = [];
+  const live = () => !frozen && !document.body.classList.contains("sh");
+  function filled(p) {
+    const bare = (n) => (n.textContent ?? "").replace(/\u200b/g, "").length;
+    let n = bare(p);
+    p.querySelectorAll(".bu").forEach((b) => n -= bare(b));
+    return n > 0;
+  }
+  function seen(b) {
+    const audience = document.body.dataset.aud, list = b.dataset.for;
+    return !audience || !list || list.split(/\s+/).includes(audience);
+  }
+  function items(slide) {
+    const out = [];
+    slide.querySelectorAll(":scope > .b[data-step]").forEach((b) => {
+      if (!seen(b))
+        return;
+      const step = Number(b.dataset.step), enter = b.dataset.enter ?? "fade", from = b.dataset.from ?? "bottom";
+      const lines = b.dataset.build === "paragraph" ? [...b.querySelectorAll(".tb .p")].filter(filled) : [];
+      if (!lines.length) {
+        out.push({ el: b, step, enter, from });
+        return;
+      }
+      b.querySelectorAll(":scope > :not(.tb)").forEach((el) => out.push({ el, step, enter, from }));
+      lines.forEach((el, k) => out.push({ el, step: step + k, enter, from }));
+    });
+    return out;
+  }
+  const steps = (slide) => [...new Set(items(slide).map((item) => item.step))].sort((a, b) => a - b);
+  function finish() {
+    playing.forEach((a) => a.finish());
+    playing = [];
+  }
+  function paint() {
+    if (!here)
+      return;
+    const list = steps(here);
+    reached = at ? list[at - 1] : 0;
+    items(here).forEach((item) => item.el.classList.toggle("fz-wait", live() && item.step > reached));
+  }
+  function clear(slide) {
+    slide.querySelectorAll(".fz-wait").forEach((el) => el.classList.remove("fz-wait"));
+  }
+  function play(el, frames) {
+    playing.push(el.animate(frames, { duration: MS }));
+  }
+  function enter(item) {
+    const { el, enter: kind, from } = item;
+    if (kind === "fade")
+      play(el, [{ opacity: 0 }, { opacity: 1 }]);
+    if (kind === "zoom")
+      play(el, [{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }]);
+    if (kind === "wipe")
+      play(el, [{ clipPath: CLIP[from] ?? CLIP.bottom }, { clipPath: "inset(0 0 0 0)" }]);
+    if (kind === "fly" && here) {
+      const s = here.getBoundingClientRect(), r = el.getBoundingClientRect(), k = s.width / here.offsetWidth || 1;
+      const offset = { bottom: [0, s.bottom - r.top], top: [0, s.top - r.bottom], left: [s.left - r.right, 0], right: [s.right - r.left, 0] };
+      const [x, y] = offset[from] ?? offset.bottom;
+      play(el, [{ translate: `${x / k}px ${y / k}px` }, { translate: "0px 0px" }]);
+    }
+  }
+  function moved() {
+    document.dispatchEvent(new CustomEvent("deck:step", { detail: at }));
+  }
+  function go(n, animate) {
+    if (!here)
+      return;
+    const list = steps(here), was = at, next = Math.max(0, Math.min(list.length, n));
+    if (next === was)
+      return;
+    finish();
+    at = next;
+    paint();
+    if (animate && at === was + 1)
+      items(here).filter((item) => item.step === list[at - 1]).forEach(enter);
+  }
+  function turn(from, to, effect) {
+    from.classList.add("fz-out");
+    stage.classList.add("fz-turn");
+    if (effect === "fade")
+      play(to, [{ opacity: 0 }, { opacity: 1 }]);
+    if (effect === "push") {
+      play(to, [{ translate: "100% 0" }, { translate: "0 0" }]);
+      play(from, [{ translate: "0 0" }, { translate: "-100% 0" }]);
+    }
+    const done = () => {
+      from.classList.remove("fz-out");
+      stage.classList.remove("fz-turn");
+    };
+    const last = playing.at(-1);
+    if (last)
+      last.finished.then(done, done);
+    else
+      done();
+  }
+  D.step = (d) => {
+    backward = false;
+    entered = false;
+    if (!live() || !here)
+      return false;
+    const count = steps(here).length;
+    if (d > 0 && at >= count)
+      return false;
+    if (d < 0 && at <= 0) {
+      backward = true;
+      return false;
+    }
+    go(at + d, d > 0);
+    moved();
+    return true;
+  };
+  D.stepAt = () => {
+    const now = D.current?.();
+    if (now)
+      shown(now);
+    return at;
+  };
+  D.setStep = (n) => {
+    const animate = live() && !entered;
+    entered = false;
+    go(n, animate);
+  };
+  D.restep = () => {
+    finish();
+    at = 0;
+    paint();
+  };
+  D.still = () => {
+    frozen = true;
+    finish();
+    stage.querySelectorAll(":scope > .slide").forEach(clear);
+  };
+  function shown({ el, index }) {
+    const back = backward;
+    backward = false;
+    if (el === here)
+      return;
+    finish();
+    const from = here, count = steps(el).length;
+    if (from)
+      clear(from);
+    here = el;
+    entered = true;
+    at = Math.min(from && index === place ? at : back ? count : 0, count);
+    const effect = el.dataset.transition;
+    if (from && effect && index === place + 1 && live())
+      turn(from, el, effect);
+    place = index;
+    paint();
+  }
+  document.addEventListener("deck:version", () => {
+    if (!here)
+      return;
+    const was = at;
+    at = steps(here).filter((step) => step <= reached).length;
+    paint();
+    if (at !== was)
+      moved();
+  });
+  document.addEventListener("deck:show", (event) => shown(event.detail));
+  const now = D.current?.();
+  if (now)
+    shown(now);
+}
+var SHELL_SCRIPT = `(${forgeShell.toString()})();
+(${forgeMotion.toString()})();`;
 var shellCss = ([width, height]) => [
   `#stage,#guides{width:${num(width)}px;height:${num(height)}px}`,
   `#ov .thumb{height:calc(var(--tw,384px)*${num(height / width)})}`,
   "#stage>.slide{position:absolute;left:0;top:0}",
+  "#stage .fz-wait{visibility:hidden}",
+  "#stage>.slide.fz-out{display:block}",
+  "#stage>.slide.on{z-index:1}",
+  "#stage.fz-turn{overflow:hidden}",
+  "@media print{#stage .fz-wait{visibility:visible}}",
   "#stage.fz-lay>.slide,#stage.fz-lay [data-for]{display:block!important}",
   "#guides .fz-v{top:0;bottom:0;width:0;border-left:2px solid #e0218a}",
   "#guides .fz-h{left:0;right:0;height:0;border-top:2px solid #e0218a}"
@@ -25933,7 +26406,7 @@ async function check(root, lang, say = (line) => console.log(line)) {
   const script = readText(join10(FRONT, "layout.js"));
   const work = workDir("deck-check-");
   const chrome = Chrome.open(join10(work.path, "chrome"));
-  const lines = [];
+  const lines = [...motionProblems(deck)];
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {
@@ -25943,6 +26416,7 @@ async function check(root, lang, say = (line) => console.log(line)) {
       writeFileSync7(page, html);
       for (const l of lang ? [lang] : deck.langs) {
         await load2(chrome, s, page, l, script);
+        await evaluate(chrome, s, "window.DECK.still && window.DECK.still()");
         const pages = await evaluate(chrome, s, `window.__deckLayout(${JSON.stringify(l)})`);
         for (const p of pages)
           for (const f of p.found)
@@ -26097,7 +26571,7 @@ var lay = (lang) => `(async function(){
 // src/forge/pdf.ts
 var POINTS_PER_INCH = 72;
 var CSS_PX_PER_INCH = 96;
-var fitted = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); })()`;
+var fitted = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
 async function pdf(root, vid, lang, output, keep) {
   const deck = loadDeck(root);
   stampIds(deck, (line) => console.log(line));
@@ -26338,15 +26812,149 @@ async function lanIp() {
 // src/forge/edit.ts
 import { existsSync as existsSync13, mkdirSync as mkdirSync5, readdirSync as readdirSync8, readFileSync as readFileSync18 } from "fs";
 import { isAbsolute as isAbsolute3, join as join15 } from "path";
-var OPS = ["text", "bbox", "fill", "image", "delete", "para-add", "para-del", "row-add", "row-del"];
+
+// src/forge/frame.ts
+var SIDES4 = ["left", "top", "width", "height"];
+var round2 = (n) => Math.round(n * 100) / 100;
+var isRaw4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isNum2 = (v) => typeof v === "number" && Number.isFinite(v);
+function boxOf(b) {
+  const box = Array.isArray(b.bbox) && b.bbox.length === 4 ? b.bbox : null;
+  const v = SIDES4.map((k, i) => (k in b) ? b[k] : box ? box[i] : null);
+  return v.every(isNum2) ? v : null;
+}
+function hull(frames) {
+  if (!frames.length)
+    return null;
+  const l = Math.min(...frames.map((f) => f[0])), t = Math.min(...frames.map((f) => f[1]));
+  const r = Math.max(...frames.map((f) => f[0] + f[2])), b = Math.max(...frames.map((f) => f[1] + f[3]));
+  return [l, t, r - l, b - t];
+}
+function point3(text) {
+  const parts = text.trim().split(",");
+  const p = parts.map(Number);
+  return parts.length === 2 && p.every(Number.isFinite) ? [p[0], p[1]] : null;
+}
+function lineEnds(v) {
+  if (typeof v !== "string" || !v.includes("->"))
+    return null;
+  const [a, b] = v.split("->").map(point3);
+  return a && b ? [a, b] : null;
+}
+function polyline(v) {
+  if (typeof v !== "string")
+    return null;
+  const points = v.trim().split(/\s+/).map(point3);
+  return points.length >= 2 && points.every((p) => p !== null) ? points : null;
+}
+function pathPoints(v) {
+  if (typeof v !== "string")
+    return null;
+  try {
+    return parseSvgPath(v).flatMap(([, ps]) => ps.map(([x, y]) => [x, y]));
+  } catch (e) {
+    if (e instanceof ValueError)
+      return null;
+    throw e;
+  }
+}
+var loose = (b) => Array.isArray(b.group) && !(truthy(b.local_coord ?? null) && boxOf(b));
+function frameOf(b) {
+  const box = boxOf(b);
+  if ("line" in b) {
+    const ends = lineEnds(b.line);
+    if (!ends)
+      return null;
+    const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
+    const [[x1, y1], [x2, y2]] = ends;
+    return [ox + Math.min(x1, x2), oy + Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
+  }
+  if (loose(b))
+    return hull(b.group.filter(isRaw4).map(frameOf).filter((f) => f !== null));
+  if ("image" in b && isRaw4(b.clip))
+    return boxOf(b.clip) ?? box;
+  if (!box && (("lines" in b) || ("path" in b))) {
+    const points = "lines" in b ? polyline(b.lines) : pathPoints(b.path);
+    return points ? hull(points.map(([x, y]) => [x, y, 0, 0])) : null;
+  }
+  return box;
+}
+function mapBox(f, m) {
+  const [x, y] = m.at([f[0], f[1]]);
+  return [round2(x), round2(y), round2(f[2] * m.sx), round2(f[3] * m.sy)];
+}
+function boxKeys(b, f) {
+  const out = { bbox: f };
+  SIDES4.forEach((k, i) => {
+    if (k in b)
+      out[k] = f[i];
+  });
+  return out;
+}
+var pt = ([x, y]) => `${round2(x)},${round2(y)}`;
+function scaled2(m) {
+  return { at: ([x, y]) => [x * m.sx, y * m.sy], sx: m.sx, sy: m.sy };
+}
+function reshape(b, m) {
+  const box = boxOf(b);
+  if ("line" in b) {
+    const ends = lineEnds(b.line);
+    const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
+    const moved = ends.map(([x, y]) => m.at([ox + x, oy + y]));
+    const nb = box && mapBox(box, m);
+    const [nx, ny] = nb ? [nb[0], nb[1]] : [0, 0];
+    return { line: moved.map(([x, y]) => pt([x - nx, y - ny])).join("->"), ...nb ? boxKeys(b, nb) : {} };
+  }
+  if (loose(b))
+    return { group: b.group.map((c) => isRaw4(c) && frameOf(c) ? { ...c, ...reshape(c, m) } : c) };
+  const out = box ? boxKeys(b, mapBox(box, m)) : {};
+  if (Array.isArray(b.group))
+    out.group = b.group.map((c) => isRaw4(c) && frameOf(c) ? { ...c, ...reshape(c, scaled2(m)) } : c);
+  if ("image" in b && isRaw4(b.clip) && boxOf(b.clip))
+    out.clip = { ...b.clip, ...boxKeys(b.clip, mapBox(boxOf(b.clip), m)) };
+  if (Array.isArray(b.col_widths) && b.col_widths.every(isNum2))
+    out.col_widths = b.col_widths.map((w) => round2(w * m.sx));
+  if (Array.isArray(b.row_heights) && b.row_heights.every(isNum2))
+    out.row_heights = b.row_heights.map((h) => round2(h * m.sy));
+  const points = "lines" in b ? polyline(b.lines) : ("path" in b) ? pathPoints(b.path) : null;
+  if (points) {
+    const origin = box ? null : mapBox(frameOf(b), m);
+    const move = ([x, y]) => {
+      if (!origin)
+        return [round2(x * m.sx), round2(y * m.sy)];
+      const [mx, my] = m.at([x, y]);
+      return [round2(mx - origin[0]), round2(my - origin[1])];
+    };
+    if ("lines" in b)
+      out.lines = points.map((p) => pt(move(p))).join(" ");
+    else
+      out.path = segmentsPath(parseSvgPath(b.path).map(([c, ps]) => [c, ps.map(([x, y]) => move([x, y]))]));
+    if (origin)
+      Object.assign(out, boxKeys(b, origin));
+  }
+  return out;
+}
+function lineTo(b, [x1, y1, x2, y2]) {
+  const box = boxOf(b);
+  const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
+  return { line: `${pt([x1 - ox, y1 - oy])}->${pt([x2 - ox, y2 - oy])}` };
+}
+function reframe(b, from, to) {
+  const sx = from[2] > 0 ? to[2] / from[2] : 1, sy = from[3] > 0 ? to[3] / from[3] : 1;
+  return reshape(b, { at: ([x, y]) => [to[0] + (x - from[0]) * sx, to[1] + (y - from[1]) * sy], sx, sy });
+}
+
+// src/forge/edit.ts
+var OPS = ["text", "bbox", "line", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move"];
 var HISTORY = join15("review", "changes.json");
 var NOTES2 = join15("review", "changes.md");
-var TEXT_OPS = ["text", "para-add", "para-del"];
-var WHAT2 = { text: "\u6539\u5B57", bbox: "\u632A\u4F4D\u7F6E", fill: "\u6539\u586B\u5145", image: "\u6362\u56FE", delete: "\u5220\u4E00\u6837", "para-add": "\u52A0\u4E00\u6BB5", "para-del": "\u5220\u4E00\u6BB5", "row-add": "\u52A0\u4E00\u884C", "row-del": "\u5220\u4E00\u884C" };
+var TEXT_OPS = ["text", "para-add", "para-del", "para-move"];
+var JOINABLE = ["bbox", "fill", "line"];
+var WHAT2 = { text: "\u6539\u5B57", bbox: "\u632A\u4F4D\u7F6E", line: "\u6539\u7EBF", fill: "\u6539\u586B\u5145", image: "\u6362\u56FE", delete: "\u5220\u4E00\u6837", "para-add": "\u52A0\u4E00\u6BB5", "para-del": "\u5220\u4E00\u6BB5", "para-move": "\u632A\u4E00\u6BB5", "row-add": "\u52A0\u4E00\u884C", "row-del": "\u5220\u4E00\u884C", "row-move": "\u632A\u4E00\u884C" };
 var CLASH = Symbol("clash");
 var SHAPES2 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 var KEPT = 16;
-var isRaw4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isRaw5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 var label3 = (file, lang, id) => `${file} \u7684 ${lang} \u91CC\u7684\u5757 ${id}`;
 
@@ -26375,7 +26983,7 @@ function parseRaw(text, file) {
       throw e;
     throw new BrokenFile(`${file} \u5199\u574F\u4E86\uFF0C\u4E0D\u662F\u5408\u6CD5\u7684 JSON\uFF08${e.message}\uFF09\u3002\u6539\u597D\u4EE5\u540E\u518D\u8BD5`);
   }
-  if (!isRaw4(data))
+  if (!isRaw5(data))
     throw new BrokenFile(`${file} \u6700\u5916\u5C42\u8981\u662F {\u2026}`);
   return data;
 }
@@ -26406,12 +27014,12 @@ function store(root, doc, shown) {
 }
 function blocksOf(raw, file, lang) {
   const holder = file === DECK_FILE ? raw.master : raw[lang];
-  const list = isRaw4(holder) ? file === DECK_FILE ? holder[lang] : holder.blocks : undefined;
+  const list = isRaw5(holder) ? file === DECK_FILE ? holder[lang] : holder.blocks : undefined;
   return Array.isArray(list) ? list : null;
 }
 function find2(list, id, parent) {
   for (const [k, b] of (list ?? []).entries()) {
-    if (!isRaw4(b))
+    if (!isRaw5(b))
       continue;
     if (b.id === id)
       return { list, k, in: parent };
@@ -26438,7 +27046,7 @@ function merge2(now, from, to) {
     }
     return out;
   }
-  if (isRaw4(now) && isRaw4(from) && isRaw4(to)) {
+  if (isRaw5(now) && isRaw5(from) && isRaw5(to)) {
     const out = { ...now };
     for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
       if (same2(from[k], to[k]))
@@ -26456,7 +27064,7 @@ function merge2(now, from, to) {
   return CLASH;
 }
 function slotFor(list, step) {
-  const at = (id) => typeof id === "string" ? list.findIndex((b) => isRaw4(b) && b.id === id) : -1;
+  const at = (id) => typeof id === "string" ? list.findIndex((b) => isRaw5(b) && b.id === id) : -1;
   if (at(step.next) >= 0)
     return at(step.next);
   if (at(step.prev) >= 0)
@@ -26505,6 +27113,17 @@ function synced(doc, edit, block, key, value) {
   });
   return [keyStep(edit.lang, block, key, value), ...twins];
 }
+function frameSteps(doc, edit, block, to) {
+  const from = frameOf(block);
+  if (!from)
+    throw new Conflict(`\u5757 ${edit.id} \u6CA1\u6709\u80FD\u7B97\u51FA\u6765\u7684\u4F4D\u7F6E\uFF0C\u632A\u4E0D\u4E86`);
+  return [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
+    const twin = lang === edit.lang ? block : blockIn(doc, lang, edit.id);
+    if (!twin || twin !== block && !same2(frameOf(twin), from))
+      return [];
+    return Object.entries(reframe(twin, from, to)).map(([key, value]) => keyStep(lang, twin, key, value));
+  });
+}
 function textKey(block) {
   if ("tbox" in block)
     return "tbox";
@@ -26519,8 +27138,8 @@ function isText(v) {
   if (typeof v === "string")
     return true;
   if (Array.isArray(v))
-    return v.length > 0 && v.every((p) => typeof p === "string" || isRaw4(p));
-  return isRaw4(v) && (Array.isArray(v.runs) || typeof v.text === "string");
+    return v.length > 0 && v.every((p) => typeof p === "string" || isRaw5(p));
+  return isRaw5(v) && (Array.isArray(v.runs) || typeof v.text === "string");
 }
 function paras(v) {
   if (Array.isArray(v))
@@ -26530,20 +27149,27 @@ function paras(v) {
 `).map((text) => ({ text }));
   return v === undefined ? [] : [v];
 }
-function slot(edit, size, adding) {
-  const at = edit.at;
+function slot(edit, size, adding, key = "at") {
+  const at = edit[key];
   const top = adding ? size : size - 1;
   if (typeof at !== "number" || !Number.isInteger(at) || at < 0 || at > top)
-    throw new BadRequest(`at \u8981\u5199 0 \u5230 ${top} \u7684\u6574\u6570`);
+    throw new BadRequest(`${key} \u8981\u5199 0 \u5230 ${top} \u7684\u6574\u6570`);
   return at;
 }
+function moved(list, at, to) {
+  const out = [...list];
+  out.splice(to, 0, out.splice(at, 1)[0]);
+  return out;
+}
 function blankLike(like, empty) {
-  return isRaw4(like) ? empty(like) : { text: "" };
+  return isRaw5(like) ? empty(like) : { text: "" };
 }
 function paraSteps(edit, block, adding) {
   const key = textKey(block);
   const list = paras(block[key]);
   const at = slot(edit, list.length, adding);
+  if (edit.op === "para-move")
+    return [keyStep(edit.lang, block, key, moved(list, at, slot(edit, list.length, false, "to")))];
   const next = [...list];
   if (adding) {
     const value = edit.value ?? blankLike(list[Math.max(at - 1, 0)], ({ text: _t, runs: _r, ...rest }) => ({ ...rest, text: "" }));
@@ -26565,8 +27191,8 @@ function tableSteps(lang, block, at, adding, given) {
   let grow = 0;
   if (adding) {
     const was = rows[like];
-    const value = given ?? (Array.isArray(was) ? was.map(() => "") : isRaw4(was) ? { ...was, tr: Array.isArray(was.tr) ? was.tr.map(() => "") : [] } : { tr: [] });
-    if (!Array.isArray(value) && !(isRaw4(value) && Array.isArray(value.tr)))
+    const value = given ?? (Array.isArray(was) ? was.map(() => "") : isRaw5(was) ? { ...was, tr: Array.isArray(was.tr) ? was.tr.map(() => "") : [] } : { tr: [] });
+    if (!Array.isArray(value) && !(isRaw5(value) && Array.isArray(value.tr)))
       throw new BadRequest('value \u8981\u5199\u4E00\u884C\uFF1A["\u2026", "\u2026"] \u6216 {"tr": ["\u2026", "\u2026"]}');
     nextRows.splice(at, 0, value);
     if (nextHeights)
@@ -26585,6 +27211,11 @@ function tableSteps(lang, block, at, adding, given) {
     steps.push(keyStep(lang, block, "bbox", [...box.slice(0, 3), box[3] + grow]));
   return steps;
 }
+function rowMove(lang, block, at, to) {
+  const rows = block.table;
+  const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? block.row_heights : null;
+  return [keyStep(lang, block, "table", moved(rows, at, to)), ...heights ? [keyStep(lang, block, "row_heights", moved(heights, at, to))] : []];
+}
 function rowSteps(doc, edit, adding) {
   const tables = [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
     const block = blockIn(doc, lang, edit.id);
@@ -26596,12 +27227,16 @@ function rowSteps(doc, edit, adding) {
   if (tables.some((t) => t.size !== size))
     throw new Conflict(`\u5757 ${edit.id} \u7684\u8868\u683C\u884C\u6570\u4E24\u79CD\u8BED\u8A00\u4E0D\u4E00\u6837\uFF08${tables.map((t) => `${t.lang} ${t.size} \u884C`).join("\u3001")}\uFF09\uFF0C\u6CA1${adding ? "\u52A0" : "\u5220"}\u3002\u5148\u628A\u4E24\u8FB9\u6539\u6210\u4E00\u6837\u591A\u7684\u884C`);
   const at = slot(edit, size, adding);
+  if (edit.op === "row-move") {
+    const to = slot(edit, size, false, "to");
+    return tables.flatMap((t) => rowMove(t.lang, t.block, at, to));
+  }
   if (!adding && size === 1)
     throw new Conflict("\u53EA\u5269\u4E00\u884C\u4E86\u3002\u8981\u5220\u6574\u4E2A\u8868\u683C\uFF0C\u7528 delete");
   return tables.flatMap((t) => tableSteps(t.lang, t.block, at, adding, t.lang === edit.lang ? edit.value : undefined));
 }
 function isCell(v) {
-  return typeof v === "string" || isRaw4(v) && (Array.isArray(v.runs) || typeof v.text === "string");
+  return typeof v === "string" || isRaw5(v) && (Array.isArray(v.runs) || typeof v.text === "string");
 }
 function cellSteps(edit, block) {
   const rows = block.table;
@@ -26609,7 +27244,7 @@ function cellSteps(edit, block) {
     throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u8868\u683C`);
   const [r, c] = edit.cell;
   const row = rows[r];
-  const cells = Array.isArray(row) ? row : isRaw4(row) && Array.isArray(row.tr) ? row.tr : null;
+  const cells = Array.isArray(row) ? row : isRaw5(row) && Array.isArray(row.tr) ? row.tr : null;
   if (!cells || c >= cells.length)
     throw new BadRequest(`\u5757 ${edit.id} \u6CA1\u6709\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`);
   if (!isCell(edit.value))
@@ -26617,15 +27252,17 @@ function cellSteps(edit, block) {
   const next = cells.map((x, k) => k === c ? edit.value : x);
   return [keyStep(edit.lang, block, "table", rows.map((x, k) => k !== r ? x : Array.isArray(x) ? next : { ...x, tr: next }))];
 }
+function storeData(root, data, name, old) {
+  const comma = data.indexOf(",");
+  const bytes = comma >= 0 ? strictBase64(data.slice(comma + 1)) : null;
+  const head = data.slice(0, Math.max(comma, 0));
+  if (!head.startsWith("data:image/") || !bytes?.length)
+    throw new BadRequest("data \u8981\u5199\u56FE\u7247\u7684 data: \u7F51\u5740\uFF0C\u5982 data:image/png;base64,\u2026");
+  return storedImage(root, typeof old === "string" ? old : "", name ?? "image.png", head.slice(5).split(";")[0], bytes);
+}
 function imageSrc(root, edit, old) {
-  if (typeof edit.data === "string") {
-    const comma = edit.data.indexOf(",");
-    const bytes = comma >= 0 ? strictBase64(edit.data.slice(comma + 1)) : null;
-    const head = edit.data.slice(0, Math.max(comma, 0));
-    if (!head.startsWith("data:image/") || !bytes?.length)
-      throw new BadRequest("data \u8981\u5199\u56FE\u7247\u7684 data: \u7F51\u5740\uFF0C\u5982 data:image/png;base64,\u2026");
-    return storedImage(root, typeof old === "string" ? old : "", edit.name ?? "image.png", head.slice(5).split(";")[0], bytes);
-  }
+  if (typeof edit.data === "string")
+    return storeData(root, edit.data, edit.name, old);
   const src = edit.src;
   if (typeof src !== "string" || !src || isAbsolute3(src) || src.split(/[/\\]/).includes(".."))
     throw new BadRequest("\u6362\u56FE\u8981\u5199 src\uFF08\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/x.png\uFF09\u6216 data");
@@ -26645,7 +27282,19 @@ function stepsOf(root, doc, edit, block) {
       const v = edit.value;
       if (!Array.isArray(v) || v.length !== 4 || !v.every((n) => typeof n === "number" && Number.isFinite(n)) || v[2] < 0 || v[3] < 0)
         throw new BadRequest("value \u8981\u5199 [\u5DE6, \u4E0A, \u5BBD, \u9AD8]\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570");
-      return synced(doc, edit, block, "bbox", v);
+      return frameSteps(doc, edit, block, v);
+    }
+    case "line": {
+      const v = edit.value;
+      if (!Array.isArray(v) || v.length !== 4 || !v.every((n) => typeof n === "number" && Number.isFinite(n)))
+        throw new BadRequest("value \u8981\u5199\u7EBF\u7684\u4E24\u5934 [x1, y1, x2, y2]\uFF0C\u5355\u4F4D pt");
+      if (typeof block.line !== "string")
+        throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u7EBF`);
+      const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
+        const twin = blockIn(doc, l, edit.id);
+        return twin && same2(twin.line, block.line) && same2(frameOf(twin), frameOf(block)) ? [[l, twin]] : [];
+      });
+      return [[edit.lang, block], ...twins].flatMap(([lang, b]) => Object.entries(lineTo(b, v)).map(([key, value]) => keyStep(lang, b, key, value)));
     }
     case "fill":
       if (edit.value !== null && (typeof edit.value !== "string" || !edit.value))
@@ -26667,14 +27316,16 @@ function stepsOf(root, doc, edit, block) {
       });
     case "para-add":
     case "para-del":
+    case "para-move":
       return paraSteps(edit, block, edit.op === "para-add");
     case "row-add":
     case "row-del":
+    case "row-move":
       return rowSteps(doc, edit, edit.op === "row-add");
   }
 }
 function parseEdit(body) {
-  if (!isRaw4(body))
+  if (!isRaw5(body))
     throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
   for (const k of ["file", "rev", "lang", "id", "op"])
     if (typeof body[k] !== "string" || !body[k])
@@ -26683,9 +27334,13 @@ function parseEdit(body) {
     throw new BadRequest(`op \u53EA\u80FD\u662F ${OPS.join("\u3001")}`);
   if (body.by !== undefined && typeof body.by !== "string")
     throw new BadRequest("by \u8981\u5199\u6210\u6587\u5B57");
+  if (body.join !== undefined && typeof body.join !== "string")
+    throw new BadRequest("join \u8981\u5199\u4E0A\u4E00\u6B65\u6539\u52A8\u7684\u7F16\u53F7");
   const cell = body.cell;
   if (cell !== undefined && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0)))
     throw new BadRequest("cell \u8981\u5199 [\u884C, \u683C]\uFF0C\u4ECE 0 \u6570\uFF0C\u53EA\u5728 op \u662F text \u65F6\u5199");
+  if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined)
+    throw new BadRequest("\u632A\u7684\u65F6\u5019\u8981\u5199 to\uFF1A\u632A\u5230\u7B2C\u51E0\u4E2A\uFF0C\u4ECE 0 \u6570");
   return { ...body, by: body.by ?? "" };
 }
 function seenDoc(doc, edit, shown) {
@@ -26735,6 +27390,32 @@ function pageState(root, file, shown) {
   const text = readFileSync18(join15(root, file), "utf8");
   return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
 }
+function stepsFor(root, doc, e) {
+  if (!doc.langs.includes(e.lang))
+    throw new BadRequest(`lang \u53EA\u80FD\u662F ${doc.langs.join("\u3001")}`);
+  const block = blockIn(doc, e.lang, e.id);
+  if (!block)
+    throw new Conflict(`${label3(e.file, e.lang, e.id)} \u4E0D\u5728\u4E86\uFF0C\u5237\u65B0\u518D\u6539`, doc.rev);
+  return stepsOf(root, doc, e, block).filter((s) => s.key === undefined || !same2(s.old, s.new));
+}
+function whatOf(e, steps) {
+  if (e.op !== "bbox")
+    return;
+  const mine = steps.find((s) => s.lang === e.lang && s.key === "bbox");
+  const size = (v) => Array.isArray(v) ? JSON.stringify(v.slice(2)) : "";
+  return mine && mine.old !== undefined && size(mine.old) !== size(mine.new) ? "\u6539\u5927\u5C0F" : undefined;
+}
+function joinSteps(before, steps) {
+  const out = before.map((s) => ({ ...s }));
+  for (const s of steps) {
+    const was = out.find((x) => x.lang === s.lang && x.key === s.key);
+    if (was)
+      was.new = s.new;
+    else
+      out.push(s);
+  }
+  return out.filter((s) => !same2(s.old, s.new));
+}
 function edit(root, body, shown) {
   const e = parseEdit(body);
   const history = readHistory(root);
@@ -26742,10 +27423,7 @@ function edit(root, body, shown) {
   if (!doc.langs.includes(e.lang))
     throw new BadRequest(`lang \u53EA\u80FD\u662F ${doc.langs.join("\u3001")}`);
   const seen = seenDoc(doc, e, shown);
-  const block = blockIn(doc, e.lang, e.id);
-  if (!block)
-    throw new Conflict(`${label3(e.file, e.lang, e.id)} \u4E0D\u5728\u4E86\uFF0C\u5237\u65B0\u518D\u6539`, doc.rev);
-  const steps = stepsOf(root, doc, e, block).filter((s) => s.key === undefined || !same2(s.old, s.new));
+  const steps = stepsFor(root, doc, e);
   if (!steps.length)
     return done(e.file, seen.rev, null, history);
   const moved = (lang) => label3(e.file, lang, e.id);
@@ -26753,11 +27431,45 @@ function edit(root, body, shown) {
   const rev = store(root, doc, shown);
   if (seen !== doc)
     apply(seen, e.id, steps, true, moved);
-  const change = { id: changeId(), ts: stamp3(), by: e.by, op: e.op, file: e.file, lang: e.lang, block: e.id, steps };
-  history.applied.push(change);
+  const last = history.applied.at(-1);
+  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && last.file === e.file && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
+  const all = into ? joinSteps(into.steps, steps) : steps;
+  const what = whatOf(e, all);
+  const change = { id: into?.id ?? changeId(), ts: stamp3(), by: e.by, op: e.op, file: e.file, lang: e.lang, block: e.id, steps: all, ...what ? { what } : {} };
+  if (into)
+    history.applied.pop();
+  if (all.length)
+    history.applied.push(change);
   history.undone = [];
   writeHistory(root, history);
   return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
+}
+function preview(root, body, shown) {
+  if (!isRaw5(body) || typeof body.file !== "string" || !Array.isArray(body.ops))
+    throw new BadRequest("\u8981\u5199 file \u548C ops");
+  const doc = load3(root, body.file, shown);
+  for (const [at, op] of body.ops.entries()) {
+    try {
+      if (!isRaw5(op))
+        throw new BadRequest("ops \u91CC\u6BCF\u4E00\u6761\u90FD\u8981\u662F {\u2026}");
+      const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
+      if (e.op === "image" && e.data !== undefined)
+        throw new BadRequest("\u9884\u89C8\u91CC\u6362\u56FE\u8981\u5199 src\uFF0C\u5148\u7528 /api/asset \u5B58\u56FE");
+      apply(doc, e.id, stepsFor(root, doc, e), true, (lang) => label3(doc.file, lang, e.id));
+    } catch (err) {
+      if (!(err instanceof Conflict || err instanceof BadRequest))
+        throw err;
+      return { file: doc.file, raw: doc.raw, failed: { at, error: err.message } };
+    }
+  }
+  return { file: doc.file, raw: doc.raw, failed: null };
+}
+function storeAsset(root, body) {
+  if (!isRaw5(body) || typeof body.data !== "string")
+    throw new BadRequest("\u8981\u5199 data\uFF1A\u56FE\u7247\u7684 data: \u7F51\u5740");
+  if (body.name !== undefined && typeof body.name !== "string")
+    throw new BadRequest("name \u8981\u5199\u6210\u6587\u5B57");
+  return { src: storeData(root, body.data, body.name, body.near) };
 }
 function blocked(c, verb) {
   return (lang) => `${label3(c.file, lang, c.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
@@ -26819,9 +27531,9 @@ function undoBatch2(root, shown, batch) {
   return { files, undone: group.length - left, left };
 }
 function undo3(root, shown, body = null) {
-  if (isRaw4(body) && typeof body.id === "string")
+  if (isRaw5(body) && typeof body.id === "string")
     return undoOne(root, shown, body.id);
-  if (isRaw4(body) && typeof body.batch === "string")
+  if (isRaw5(body) && typeof body.batch === "string")
     return undoBatch2(root, shown, body.batch);
   return replay(root, shown, false);
 }
@@ -26832,14 +27544,14 @@ function plain(v) {
   if (Array.isArray(v))
     return v.map(plain).join(`
 `);
-  if (!isRaw4(v))
+  if (!isRaw5(v))
     return "";
   if (Array.isArray(v.runs))
-    return v.runs.map((r) => typeof r === "string" ? r : isRaw4(r) && typeof r.text === "string" ? r.text : "").join("");
+    return v.runs.map((r) => typeof r === "string" ? r : isRaw5(r) && typeof r.text === "string" ? r.text : "").join("");
   return typeof v.text === "string" ? v.text : "";
 }
 function cellsOf(table) {
-  return Array.isArray(table) ? table.map((row) => Array.isArray(row) ? row : isRaw4(row) && Array.isArray(row.tr) ? row.tr : []) : [];
+  return Array.isArray(table) ? table.map((row) => Array.isArray(row) ? row : isRaw5(row) && Array.isArray(row.tr) ? row.tr : []) : [];
 }
 function cellChange(old, now) {
   const [a, b] = [cellsOf(old), cellsOf(now)];
@@ -26923,7 +27635,7 @@ function deckTitle(root) {
     const title = parseRaw(readFileSync18(path, "utf8"), "deck.json").title;
     if (typeof title === "string")
       return title;
-    if (isRaw4(title))
+    if (isRaw5(title))
       return Object.values(title).find((t) => typeof t === "string") ?? "";
   } catch (e) {
     if (!(e instanceof BrokenFile))
@@ -26980,7 +27692,7 @@ function listing3(root) {
   return { changes: history.applied.map((c) => listed(c, langs, history.applied)), done: finished(root), gone: [...lostIds(root, history, langs)] };
 }
 function swapRuns(runs, find, to) {
-  const texts = runs.map((r) => typeof r === "string" ? r : isRaw4(r) && r.field === undefined && typeof r.text === "string" ? r.text : null);
+  const texts = runs.map((r) => typeof r === "string" ? r : isRaw5(r) && r.field === undefined && typeof r.text === "string" ? r.text : null);
   const sizes = texts.map((t) => t === null ? 1 : t.length);
   const starts = sizes.map((_, k) => sizes.slice(0, k).reduce((a, b) => a + b, 0));
   const joined = texts.map((t) => t ?? "\x00").join("");
@@ -27008,14 +27720,14 @@ function swapText(v, find, to) {
     return v.split(find).join(to);
   if (Array.isArray(v))
     return v.map((x) => swapText(x, find, to));
-  if (!isRaw4(v))
+  if (!isRaw5(v))
     return v;
   if (Array.isArray(v.runs))
     return { ...v, runs: swapRuns(v.runs, find, to) };
   return typeof v.text === "string" ? { ...v, text: v.text.split(find).join(to) } : v;
 }
 function walk3(list) {
-  return (list ?? []).flatMap((b) => isRaw4(b) ? [b, ...Array.isArray(b.group) ? walk3(b.group) : []] : []);
+  return (list ?? []).flatMap((b) => isRaw5(b) ? [b, ...Array.isArray(b.group) ? walk3(b.group) : []] : []);
 }
 function textKeyOf(block) {
   if ("tbox" in block)
@@ -27025,7 +27737,7 @@ function textKeyOf(block) {
   return SHAPES2.find((k) => (k in block)) ?? null;
 }
 function replaceAll2(root, body, shown) {
-  if (!isRaw4(body))
+  if (!isRaw5(body))
     throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
   const { find, to = "", by = "" } = body;
   if (typeof find !== "string" || !find)
@@ -27061,7 +27773,7 @@ function replaceAll2(root, body, shown) {
                 hit(`\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`, cell, now);
               return now;
             };
-            return Array.isArray(row) ? row.map(swap) : isRaw4(row) && Array.isArray(row.tr) ? { ...row, tr: row.tr.map(swap) } : row;
+            return Array.isArray(row) ? row.map(swap) : isRaw5(row) && Array.isArray(row.tr) ? { ...row, tr: row.tr.map(swap) } : row;
           });
           if (!same2(table, block.table))
             steps.push(keyStep(lang, block, "table", table));
@@ -27090,7 +27802,7 @@ function replaceAll2(root, body, shown) {
 // src/forge/serve.ts
 var quiet = () => {};
 var KEEP_BUILDS = 8;
-var WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace"];
+var WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/preview", "/api/asset"];
 var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
   const inside = (dir, keep, recursive) => existsSync14(dir) ? readdirSync9(dir, { recursive }).map(String).filter(keep).map((rel) => join16(dir, rel)) : [];
@@ -27291,6 +28003,16 @@ class ForgeService {
       return this.changeSource(req, (body) => {
         const done = edit(this.root, body, this.shown);
         return this.tokened(done, done.change !== null);
+      });
+    if (req.method === "POST" && path === "/api/preview")
+      return this.changeSource(req, (body) => {
+        const seen = preview(this.root, body, this.shown);
+        return { ...pageHtml(withPage(loadDeck(this.root), seen.file, seen.raw), seen.file), ...seen };
+      });
+    if (req.method === "POST" && path === "/api/asset")
+      return this.changeSource(req, (body) => {
+        const { src } = storeAsset(this.root, body);
+        return { src, token: this.wrote([src]) };
       });
     if (req.method === "POST" && path === "/api/undo")
       return this.changeSource(req, (body) => this.tokened(undo3(this.root, this.shown, body), true));

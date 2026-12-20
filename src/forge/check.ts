@@ -5,6 +5,7 @@ import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
 import { assemble, FRONT, stampIds } from "./build.ts";
 import { loadDeck } from "./deck.ts";
+import { motionProblems } from "./motion.ts";
 import { type Overflow, overflowScript, overflowText } from "./web/overflow.ts";
 import { SCALE } from "./web/paint.ts";
 
@@ -19,7 +20,7 @@ export async function check(root: string, lang: string | null, say: (line: strin
   const script = readText(join(FRONT, "layout.js"));
   const work = workDir("deck-check-");
   const chrome = Chrome.open(join(work.path, "chrome"));
-  const lines: string[] = [];
+  const lines: string[] = [...motionProblems(deck)];
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {
@@ -29,6 +30,7 @@ export async function check(root: string, lang: string | null, say: (line: strin
       writeFileSync(page, html);
       for (const l of lang ? [lang] : deck.langs) {
         await load(chrome, s, page, l, script);
+        await evaluate(chrome, s, "window.DECK.still && window.DECK.still()");
         const pages: Found[] = await evaluate(chrome, s, `window.__deckLayout(${JSON.stringify(l)})`);
         for (const p of pages) for (const f of p.found) if (f.kind !== "cut" && f.kind !== "layout") lines.push(`第 ${p.n} 页 ${p.page}（${l}）：${f.text}`);
         const over: Overflow[] = await evaluate(chrome, s, overflowScript(l, SCALE));

@@ -1,0 +1,391 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { strFromU8, unzipSync } from "fflate";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
+import { ForgeService } from "../../src/forge/serve.ts";
+import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+
+const CLI = join(REPO, "src", "forge", "cli.ts");
+const TEMPLATE = join(REPO, "skill-forge", "template");
+const cli = (dir: string, ...args: string[]) => spawn([process.execPath, CLI, ...args], dir);
+
+afterAll(cleanUp);
+
+const DECK = { schema: "deck.v1", width: 960, height: 540, langs: ["zh", "en"], transition: "fade", master: { zh: [{ id: "logo", rect: "", bbox: [900, 10, 40, 20], fill: "#accent1", step: 1 }], en: [] } };
+const LINES = [{ text: "第一条" }, { text: "" }, { text: "第二条" }];
+const MOVING = {
+  zh: {
+    blocks: [
+      { id: "title", tbox: "标题一直在", bbox: [56, 40, 800, 40] },
+      { id: "card", rect: "", bbox: [56, 120, 200, 200], fill: "#accent1", step: 1, enter: "fly-left" },
+      { id: "list", tbox: LINES, bbox: [300, 120, 400, 200], step: 2, build: "paragraph" },
+      { id: "late", rect: "", bbox: [720, 120, 100, 100], fill: "#accent2", step: 3, enter: "zoom" },
+      { id: "pair", group: [{ id: "p1", rect: "", bbox: [0, 0, 40, 40], step: 1 }, { id: "p2", rect: "", bbox: [60, 0, 40, 40] }], bbox: [56, 400, 100, 40], step: 4, enter: "wipe-top" },
+      { id: "note", rect: "甲\n乙", bbox: [720, 400, 100, 60], fill: "#accent3", step: 5, build: "paragraph", enter: "appear" },
+    ],
+  },
+  en: {
+    blocks: [
+      { id: "title", tbox: "Always here", bbox: [56, 40, 800, 40] },
+      { id: "card", rect: "", bbox: [56, 120, 200, 200], fill: "#accent1" },
+      { id: "list", tbox: [{ text: "First" }, { text: "" }, { text: "Second" }], bbox: [300, 120, 400, 200] },
+      { id: "late", rect: "", bbox: [720, 120, 100, 100], fill: "#accent2" },
+      { id: "pair", group: [{ id: "p1", rect: "", bbox: [0, 0, 40, 40] }, { id: "p2", rect: "", bbox: [60, 0, 40, 40] }], bbox: [56, 400, 100, 40] },
+      { id: "note", rect: "A\nB", bbox: [720, 400, 100, 60], fill: "#accent3" },
+    ],
+  },
+};
+const plain = (title: string, extra: Record<string, unknown> = {}) => ({ ...extra, zh: { blocks: [{ id: "t", tbox: title, bbox: [56, 40, 800, 40] }] }, en: { blocks: [{ id: "t", tbox: title, bbox: [56, 40, 800, 40] }] } });
+
+function deck(pages: Record<string, unknown> = {}): string {
+  const dir = tempDir("forge-motion-");
+  mkdirSync(join(dir, "pages"));
+  writeFileSync(join(dir, "deck.json"), JSON.stringify({ title: "会动的稿子" }));
+  writeFileSync(join(dir, "deck.forge"), JSON.stringify(DECK));
+  const all = { "01-moving.forge": MOVING, "02-push.forge": plain("推进来", { transition: "push" }), "03-still.forge": plain("不转场", { transition: "none" }), ...pages };
+  for (const [file, page] of Object.entries(all)) writeFileSync(join(dir, "pages", file), JSON.stringify(page));
+  return dir;
+}
+
+function slides(dir: string, lang: string): string[] {
+  const out = join(dir, `${lang}.pptx`);
+  const done = cli(dir, "pptx", dir, "--lang", lang, "-o", out);
+  expect([done.code, done.err]).toEqual([0, ""]);
+  const files = unzipSync(readFileSync(out));
+  return Object.keys(files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort().map(n => strFromU8(files[n]!));
+}
+
+const spid = (xml: string, name: string) => new RegExp(`<p:cNvPr id="(\\d+)" name="${name}"`).exec(xml)![1];
+const clicks = (xml: string) => xml.split('<p:cond delay="indefinite"/>').slice(1);
+const targets = (click: string) => [...click.matchAll(/presetID="(\d+)"[^>]*presetSubtype="(\d+)"[\s\S]*?<p:spTgt spid="(\d+)"(?:\/>|>(<p:bg\/>|<p:txEl><p:pRg st="(\d+)")?)/g)].map(m => [m[1], m[2], m[3], m[4] === "<p:bg/>" ? "bg" : (m[5] ?? null)]);
+
+describe("转成 PPTX：PowerPoint 原生的转场和动画", () => {
+  test("全稿默认淡入，单页能换成推入或关掉；不写的稿子没有转场", () => {
+    const xml = slides(deck(), "zh");
+    expect(xml.map(x => /<p:transition spd="fast"><p:(\w+)\/>/.exec(x)?.[1] ?? null)).toEqual(["fade", "push", null]);
+    const bare = deck();
+    writeFileSync(join(bare, "deck.forge"), JSON.stringify({ ...DECK, transition: undefined }));
+    expect(slides(bare, "zh").map(x => x.includes("<p:transition"))).toEqual([false, true, false]);
+  });
+
+  test("按一下出一样：同一步的一起出，文字块一段一下，空段跳过，有底色的形状底色跟第一段一起出，group 里的块跟着 group 一起出；母版和 group 里自己写的 step 不算", () => {
+    const [moving, push] = slides(deck(), "zh");
+    const id = (name: string) => spid(moving!, name);
+    expect(clicks(moving!).map(targets)).toEqual([
+      [["2", "8", id("card"), null]],
+      [["10", "0", id("list"), "0"]],
+      [["10", "0", id("list"), "2"], ["53", "16", id("late"), null]],
+      [["22", "1", id("p1"), null], ["22", "1", id("p2"), null]],
+      [["1", "0", id("note"), "bg"], ["1", "0", id("note"), "0"]],
+      [["1", "0", id("note"), "1"]],
+    ]);
+    expect(moving).toContain(`<p:bldP spid="${id("note")}" grpId="0" build="p" animBg="1"/>`);
+    expect(moving).toContain(`<p:bldP spid="${id("list")}" grpId="0" build="p"/>`);
+    expect(moving).not.toContain(`spid="${id("logo")}"`);
+    expect(push).not.toContain("<p:timing");
+  });
+
+  test("step、enter、build 不分语言：只写在一种语言里，另一种语言的同一块一起动", () => {
+    const [zh] = slides(deck(), "zh"), [en] = slides(deck(), "en");
+    expect(clicks(en!).map(targets).map(c => c.map(t => t[3]))).toEqual(clicks(zh!).map(targets).map(c => c.map(t => t[3])));
+  });
+});
+
+describe("fmt 和页面上保存不丢这几个字段", () => {
+  test("fmt 整理以后 transition、step、enter、build 都在，键的顺序不变", () => {
+    const dir = deck();
+    expect(cli(dir, "fmt", dir).code).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8")).transition).toBe("fade");
+    const page = JSON.parse(readFileSync(join(dir, "pages", "01-moving.forge"), "utf8"));
+    expect(page.zh.blocks.map((b: Record<string, unknown>) => [b.step, b.enter, b.build])).toEqual(MOVING.zh.blocks.map(b => [b.step, b.enter, b.build]));
+    expect(JSON.parse(readFileSync(join(dir, "pages", "02-push.forge"), "utf8")).transition).toBe("push");
+  });
+
+  test("页面上改字、挪位置、换填充：有 step 的块存回去 step 还在，页面的 transition 还在", async () => {
+    const dir = deck();
+    const service = new ForgeService(dir);
+    await service.start();
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+    const call = async (body?: unknown) => (await fetch(`http://127.0.0.1:${server.port}/api/edit`, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined })).json() as Promise<Record<string, any>>;
+    try {
+      const file = "pages/01-moving.forge";
+      for (const [id, op, value] of [["list", "text", [{ text: "改过的第一条" }, { text: "第二条" }]], ["card", "bbox", [60, 120, 200, 200]], ["late", "fill", "#accent3"]] as const) {
+        const { revs } = await call();
+        const done = await call({ file, rev: revs[file], lang: "zh", id, op, value });
+        expect(done.error).toBeUndefined();
+      }
+      const page = JSON.parse(readFileSync(join(dir, file), "utf8"));
+      expect(page.zh.blocks.map((b: Record<string, unknown>) => [b.id, b.step, b.enter, b.build])).toEqual(MOVING.zh.blocks.map(b => [b.id, b.step, b.enter, b.build]));
+      const { revs } = await call();
+      expect((await call({ file: "pages/02-push.forge", rev: revs["pages/02-push.forge"], lang: "zh", id: "t", op: "text", value: "改过" })).error).toBeUndefined();
+      expect(JSON.parse(readFileSync(join(dir, "pages", "02-push.forge"), "utf8")).transition).toBe("push");
+    } finally {
+      server.stop(true);
+    }
+  });
+});
+
+const HELPERS = `(() => {
+  const D = window.DECK;
+  const gone = n => !!n && getComputedStyle(n).visibility === 'hidden';
+  window.T = {
+    key(k) { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); return T.now(); },
+    hidden(root) { return [...root.querySelectorAll('.b[data-id], .p')].filter(n => gone(n) && !gone(n.parentElement.closest('.b[data-id], .p'))).map(n => n.dataset.id || 'p' + n.dataset.k); },
+    now() { const c = D.current(); return { page: c.name, step: D.stepAt ? D.stepAt() : null, hidden: T.hidden(c.el).length }; },
+  };
+})()`;
+
+describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真浏览器）", () => {
+  let chrome: Chrome, session: string;
+  const run = (js: string) => evaluate(chrome, session, js);
+  async function open(url: string): Promise<void> {
+    await run(`window.oldPage = true`);
+    await chrome.call("Page.navigate", { url }, session);
+    await until("页面拼好", () => run(`!window.oldPage && document.readyState === 'complete' && !!window.DECK && !!window.DECK.stepAt`));
+    await run(HELPERS);
+  }
+  function built(dir: string, ...args: string[]): string {
+    const done = cli(dir, "build", dir, ...args);
+    expect([done.code, done.err]).toEqual([0, ""]);
+    return asUri(join(dir, /已拼好 (\S+)：/.exec(done.out)![1]!));
+  }
+  function template(): string {
+    const dir = tempDir("forge-motion-web-");
+    cpSync(TEMPLATE, dir, { recursive: true });
+    return dir;
+  }
+
+  beforeAll(async () => {
+    chrome = Chrome.open(tempDir("forge-motion-chrome-"));
+    session = await openPage(chrome);
+  });
+  afterAll(async () => {
+    await chrome?.close();
+  });
+
+  test("标了三步的页按三下出完，第四下翻页；往回翻是出完的样子，再往回按一下收回最后一步；换语言停在同一步", async () => {
+    await open(built(template()));
+    expect(await run(`T.now()`)).toEqual({ page: "cover", step: 0, hidden: 0 });
+    expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "summary", step: 0, hidden: 15 });
+    expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "summary", step: 1, hidden: 10 });
+    expect(await run(`T.key(' ')`)).toEqual({ page: "summary", step: 2, hidden: 5 });
+    expect(await run(`(document.getElementById('next').click(), T.now())`)).toEqual({ page: "summary", step: 3, hidden: 0 });
+    expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "stores", step: 0, hidden: 0 });
+    expect(await run(`T.key('ArrowLeft')`)).toEqual({ page: "summary", step: 3, hidden: 0 });
+    expect(await run(`T.key('ArrowLeft')`)).toEqual({ page: "summary", step: 2, hidden: 5 });
+    expect(await run(`T.key('l')`)).toEqual({ page: "summary", step: 2, hidden: 5 });
+    expect(await run(`document.documentElement.lang`)).toBe("en");
+  });
+
+  test("往后翻一页放这页的转场：淡入时上一页垫在下面，推入时两页一起往左走；放完上一页收起来；往回翻不放", async () => {
+    await open(built(template()));
+    const turning = `(() => { const out = document.querySelector('#stage > .slide.fz-out'); return { out: out && out.dataset.page, moving: document.getAnimations().map(a => a.effect.target.dataset.page + ':' + Object.keys(a.effect.getKeyframes()[0]).filter(k => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)).join()).sort() }; })()`;
+    await run(`T.key('ArrowRight')`);
+    expect(await run(turning)).toEqual({ out: "cover", moving: ["summary:opacity"] });
+    await until("淡入放完", () => run(`!document.querySelector('#stage > .slide.fz-out')`));
+    await run(`(T.key('ArrowRight'), T.key('ArrowRight'), T.key('ArrowRight'))`);
+    await until("三步放完", () => run(`document.getAnimations().length === 0`));
+    await run(`T.key('ArrowRight')`);
+    expect(await run(turning)).toEqual({ out: "summary", moving: ["stores:translate", "summary:translate"] });
+    expect(await run(`document.getAnimations().find(a => a.effect.target.dataset.page === 'stores').effect.getKeyframes()[0].translate`)).toBe("100%");
+    await until("推入放完", () => run(`document.getAnimations().length === 0 && !document.querySelector('.fz-out')`));
+    await run(`T.key('ArrowLeft')`);
+    expect(await run(turning)).toEqual({ out: null, moving: [] });
+  });
+
+  test("总览和讲者视图里的下一页是出完的样子", async () => {
+    const html = built(template());
+    await open(html);
+    expect(await run(`T.key('ArrowRight').hidden`)).toBe(15);
+    await run(`T.key('Escape')`);
+    expect(await run(`T.hidden(document.querySelector('#ov .thumb .slide[data-page="summary"]'))`)).toEqual([]);
+    await run(`T.key('Escape')`);
+    await run(`window.name = 'deck-pv:' + window.DECK.id`);
+    await open(html + "?pv#1");
+    expect(await run(`document.querySelector('.pv-next .slide').dataset.page`)).toBe("summary");
+    expect(await run(`T.hidden(document.querySelector('.pv-next .slide'))`)).toEqual([]);
+    await run(`window.name = ''`);
+  });
+
+  test("文字块一段一下，空段不占一下，有底色的形状底色和第一段一起出；没写 step 的块一开始就在", async () => {
+    await open(built(deck()));
+    expect(await run(`T.hidden(window.DECK.current().el)`)).toEqual(["card", "p0", "p2", "late", "pair", "p0", "p1"]);
+    const seen: string[][] = [];
+    for (let k = 0; k < 6; k++) seen.push(await run(`(T.key('ArrowRight'), T.hidden(window.DECK.current().el))`));
+    expect(seen).toEqual([
+      ["p0", "p2", "late", "pair", "p0", "p1"],
+      ["p2", "late", "pair", "p0", "p1"],
+      ["pair", "p0", "p1"],
+      ["p0", "p1"],
+      ["p1"],
+      [],
+    ]);
+    expect(await run(`T.key('ArrowRight').page`)).toBe("push");
+  });
+
+  test("发出去的单文件网页放映时也逐项出现；打印时出完", async () => {
+    await open(built(template(), "--final"));
+    expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "summary", step: 0, hidden: 15 });
+    await chrome.call("Emulation.setEmulatedMedia", { media: "print" }, session);
+    expect(await run(`T.now().hidden`)).toBe(0);
+    await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, session);
+  });
+
+  test("编辑视图里不放动效：所有块都在，按方向键直接翻页；切回放映从第 0 步开始", async () => {
+    const service = new ForgeService(template());
+    await service.start();
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+    try {
+      await open(`http://127.0.0.1:${server.port}/#2`);
+      await until("进编辑视图", () => run(`document.body.classList.contains('sh')`));
+      expect(await run(`T.now()`)).toMatchObject({ page: "summary", hidden: 0 });
+      expect(await run(`T.key('ArrowRight')`)).toMatchObject({ page: "stores", hidden: 0 });
+      await run(`T.key('ArrowLeft')`);
+      await run(`window.DECK.shell.set('show')`);
+      expect(await run(`T.now()`)).toEqual({ page: "summary", step: 0, hidden: 15 });
+      await run(`window.DECK.shell.set('edit')`);
+      expect(await run(`T.now().hidden`)).toBe(0);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("只给部分人看的块写了 step：每个版本、每种语言每页按几下出完和同一版本转出的 PPTX 一样；隐藏页不出现；放到一半换版本，看得见的不变", async () => {
+    const box = (k: number) => [56 + 150 * k, 140, 130, 200];
+    const side = (steps: boolean) => ({ blocks: [{ id: "a", rect: "", bbox: box(0), fill: "#accent1", ...(steps && { step: 1 }) }, { id: "b", rect: "", bbox: box(1), fill: "#accent2", for: ["internal"], ...(steps && { step: 2 }) }, { id: "c", rect: "", bbox: box(2), fill: "#accent3", ...(steps && { step: 3 }) }] });
+    const twoSteps = { blocks: [{ id: "x", rect: "", bbox: box(0), step: 1 }, { id: "y", rect: "", bbox: box(1), step: 2 }] };
+    const dir = deck({ "04-aud.forge": { zh: side(true), en: side(false) }, "05-hid.forge": { hidden: true, zh: twoSteps, en: twoSteps }, "06-inner.forge": { for: ["internal"], zh: twoSteps, en: twoSteps } });
+    function pptx(version: string, lang: string): number[] {
+      const out = join(dir, `${version}-${lang}.pptx`);
+      const done = cli(dir, "pptx", dir, "--version", version, "--lang", lang, "-o", out);
+      expect([done.code, done.err]).toEqual([0, ""]);
+      const files = unzipSync(readFileSync(out));
+      return Object.keys(files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort().map(n => clicks(strFromU8(files[n]!)).length);
+    }
+    await open(built(dir));
+    const walk = `((v, l) => { const D = window.DECK; D.setVersion(v); D.show(0, l); const out = [0]; for (;;) { const was = D.current().index; T.key('ArrowRight'); if (D.current().index === was) { if (D.stepAt() === out[out.length - 1]) return out; out[out.length - 1] = D.stepAt(); } else out.push(0); } })`;
+    const seen: Record<string, number[]> = {};
+    for (const version of ["internal", "external", "presenter"]) for (const lang of ["zh", "en"]) {
+      seen[`${version} ${lang}`] = await run(`${walk}(${JSON.stringify(version)}, ${JSON.stringify(lang)})`);
+      expect([version, lang, seen[`${version} ${lang}`]]).toEqual([version, lang, pptx(version, lang)]);
+    }
+    expect(seen["internal zh"]).toEqual([6, 0, 0, 3, 2]);
+    expect(seen["external zh"]).toEqual([6, 0, 0, 2]);
+    await run(`(window.DECK.setVersion('internal'), window.DECK.show(0, 'zh'), window.DECK.show(3))`);
+    await run(`(T.key('ArrowRight'), T.key('ArrowRight'))`);
+    expect(await run(`T.now()`)).toEqual({ page: "aud", step: 2, hidden: 1 });
+    await run(`window.DECK.setVersion('external')`);
+    expect(await run(`T.now()`)).toEqual({ page: "aud", step: 1, hidden: 1 });
+    expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "aud", step: 2, hidden: 0 });
+    expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "aud", step: 2, hidden: 0 });
+  });
+
+  test("在后面的页按「从头放」、点总览、打页号、按 Home 跳回前面的页，都从第 0 下起；只有按 ← 往回翻是出完的样子", async () => {
+    const service = new ForgeService(deck({ "04-far.forge": plain("后面的页") }));
+    await service.start();
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+    const start = { page: "moving", step: 0, hidden: 7 };
+    try {
+      await open(`http://127.0.0.1:${server.port}/?nofs#4`);
+      await until("进编辑视图", () => run(`document.body.classList.contains('sh')`));
+      expect(await run(`T.now().page`)).toBe("far");
+      await run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }))`);
+      expect(await run(`T.now()`)).toEqual(start);
+      expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "moving", step: 1, hidden: 6 });
+      await run(`window.DECK.show(1)`);
+      expect(await run(`T.key('ArrowLeft')`)).toEqual({ page: "moving", step: 6, hidden: 0 });
+      await run(`window.DECK.show(3)`);
+      await run(`(document.getElementById('ovb').click(), document.querySelectorAll('#ov .thumb')[0].click())`);
+      expect(await run(`T.now()`)).toEqual(start);
+      await run(`window.DECK.show(3)`);
+      await run(`T.key('1')`);
+      expect(await run(`T.key('Enter')`)).toEqual(start);
+      await run(`window.DECK.show(3)`);
+      expect(await run(`T.key('Home')`)).toEqual(start);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("讲者窗口按 ← 翻回只有一下的页，观众窗口直接是出完的样子，不多放一次；讲者按 → 出下一样，观众窗口照常放", async () => {
+    const one = { blocks: [{ id: "o", rect: "", bbox: [56, 140, 200, 200], fill: "#accent1", step: 1 }] };
+    await open(built(deck({ "04-one.forge": { zh: one, en: one }, "05-after.forge": plain("后一页") })) + "#5");
+    const presenter = async (index: number, step: number) => {
+      await run(`window.postMessage({ kind: 'deck-pv', deck: window.DECK.id, type: 'go', index: ${index}, lang: 'zh', step: ${step}, ver: window.DECK.version() }, '*')`);
+      await until("观众窗口跟上", () => run(`window.DECK.current().index === ${index} && window.DECK.stepAt() === ${step}`));
+      return run(`({ ...T.now(), moving: document.getAnimations().length })`);
+    };
+    expect(await presenter(3, 1)).toEqual({ page: "one", step: 1, hidden: 0, moving: 0 });
+    expect(await presenter(3, 0)).toEqual({ page: "one", step: 0, hidden: 1, moving: 0 });
+    expect(await presenter(3, 1)).toEqual({ page: "one", step: 1, hidden: 0, moving: 1 });
+  });
+
+  test("开着讲者窗口翻页：发给另一个窗口的是翻过去以后的第几下，往后翻是第 0 下，往回翻是出完", async () => {
+    const one = { blocks: [{ id: "o", rect: "", bbox: [56, 140, 200, 200], fill: "#accent1", step: 1 }] };
+    await open(built(deck({ "02-one.forge": { zh: one, en: one }, "03-after.forge": plain("后一页") })) + "#1");
+    await run(`window.sent = []; window.open = () => ({ closed: false, focus() {}, postMessage(m) { window.sent.push([m.index, m.step]); } }); T.key('p')`);
+    for (let k = 0; k < 9; k++) await run(`window.DECK.go(1)`);
+    await run(`window.DECK.go(-1)`);
+    await run(`window.DECK.go(-1)`);
+    await run(`window.DECK.go(-1)`);
+    expect(await run(`window.sent`)).toEqual([[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [1, 0], [1, 1], [2, 0], [1, 1], [1, 0], [0, 6]]);
+  });
+
+  test("讲者翻到下一页，观众窗口也放转场：推入两页一起动，淡入新页动，不转场的页和往回翻不动", async () => {
+    await open(built(deck({ "04-fade.forge": plain("淡进来") })) + "#1");
+    const presenter = async (index: number, step: number) => {
+      await run(`window.postMessage({ kind: 'deck-pv', deck: window.DECK.id, type: 'go', index: ${index}, lang: 'zh', step: ${step}, ver: window.DECK.version() }, '*')`);
+      await until("观众窗口跟上", () => run(`window.DECK.current().index === ${index} && window.DECK.stepAt() === ${step}`));
+      return run(`({ page: window.DECK.current().name, moving: document.getAnimations().length })`);
+    };
+    expect(await presenter(1, 0)).toEqual({ page: "push", moving: 2 });
+    expect(await presenter(2, 0)).toEqual({ page: "still", moving: 0 });
+    expect(await presenter(3, 0)).toEqual({ page: "fade", moving: 1 });
+    expect(await presenter(2, 0)).toEqual({ page: "still", moving: 0 });
+  });
+});
+
+describe.skipIf(!hasChrome())("check 报写错的 step、enter、build、transition", () => {
+  test("用人话说哪一页哪一块、可以写什么；写对的不报", () => {
+    const fine = tempDir("forge-motion-check-");
+    cpSync(TEMPLATE, fine, { recursive: true });
+    const clean = cli(fine, "check", fine);
+    expect(clean.code).toBe(0);
+    expect(clean.out).not.toMatch(/step|enter|build|transition/);
+    const dir = deck({
+      "04-wrong.forge": {
+        transition: "dissolve",
+        zh: {
+          blocks: [
+            { id: "zero", rect: "", bbox: [0, 0, 10, 10], step: 0 },
+            { id: "spin", rect: "", bbox: [0, 0, 10, 10], step: 1, enter: "spin" },
+            { id: "pic", rect: "", bbox: [0, 0, 10, 10], step: 1, build: "paragraph" },
+            { id: "line", tbox: "字", bbox: [0, 0, 10, 10], step: 1, build: "line" },
+            { id: "lone", tbox: "字", bbox: [0, 0, 10, 10], enter: "fade" },
+            { id: "both", tbox: "字", bbox: [0, 0, 10, 10], step: 1 },
+            { id: "g", group: [{ id: "kid", rect: "", bbox: [0, 0, 10, 10], step: 2 }], bbox: [0, 0, 10, 10] },
+          ],
+        },
+        en: { blocks: [{ id: "both", tbox: "A", bbox: [0, 0, 10, 10], step: 2 }] },
+      },
+    });
+    writeFileSync(join(dir, "deck.forge"), JSON.stringify({ ...DECK, transition: "spin" }));
+    const done = cli(dir, "check", dir);
+    expect(done.code).toBe(0);
+    const lines = done.out.split("\n").filter(l => /step|enter|build|transition/.test(l));
+    expect(lines).toEqual([
+      "注意，deck.forge 的 transition 写了 \"spin\"，可以写 fade、push、none",
+      "注意，deck.forge 的 master 的 zh 里的块 logo：母版里的块不做逐项出现，删掉 step、enter、build",
+      "注意，pages/01-moving.forge 的 zh 里的块 p1：group 里的块不能单独出来，step、enter、build 写在 group 上",
+      "注意，pages/04-wrong.forge 的 transition 写了 \"dissolve\"，可以写 fade、push、none",
+      "注意，pages/04-wrong.forge 的 zh 里的块 zero：step 要写正整数（第几下出来），如 1、2、3，现在是 0",
+      "注意，pages/04-wrong.forge 的 zh 里的块 spin：enter 写了 \"spin\"，可以写 appear、fade、fly、fly-top、fly-right、fly-bottom、fly-left、wipe、wipe-top、wipe-right、wipe-bottom、wipe-left、zoom",
+      "注意，pages/04-wrong.forge 的 zh 里的块 pic：build 只能写在有字的块上（tbox，或带字的形状），这块是 rect",
+      "注意，pages/04-wrong.forge 的 zh 里的块 line：build 写了 \"line\"，只能写 \"paragraph\"（一段一下）",
+      "注意，pages/04-wrong.forge 的 zh 里的块 lone：写了 enter 没写 step，这块一开始就在",
+      "注意，pages/04-wrong.forge 的 zh 里的块 kid：group 里的块不能单独出来，step、enter、build 写在 group 上",
+      "注意，pages/04-wrong.forge 的块 both：几种语言的 step 不一样（zh 是 1，en 是 2），同一块在各种语言里一起出来，写成一样，或者只写在一种语言里",
+    ]);
+  }, 120_000);
+});

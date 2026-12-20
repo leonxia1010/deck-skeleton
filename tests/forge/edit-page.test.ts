@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { strFromU8, unzipSync } from "fflate";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
 const HELPERS = `(() => {
@@ -31,7 +32,7 @@ const HELPERS = `(() => {
       throw new Error('没找到 ' + needle);
     },
     all(u) { getSelection().selectAllChildren(u); },
-    key(u, key, shift) { u.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: !!shift, bubbles: true, cancelable: true })); },
+    key(u, key, shift, meta) { u.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: !!shift, metaKey: !!meta, bubbles: true, cancelable: true })); },
     type(text) { document.execCommand('insertText', false, text); },
     toast() { return document.getElementById('toast').textContent; },
     dbl(page, id) {
@@ -81,6 +82,7 @@ const raw = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, fil
 const block = (dir: string, file: string, lang: string, id: string) => raw(dir, file)[lang].blocks.find((b: { id: string }) => b.id === id);
 const saved = (deck: Deck) => until("保存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
 const SUMMARY = "pages/02-summary.forge";
+const NEXT = "pages/05-next.forge";
 
 describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () => {
   beforeAll(async () => {
@@ -165,6 +167,42 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(runs[0]).toEqual({ text: "华东 8 家，华南 4 家。上半年先开" });
     }));
 
+  test("块上、样式名里和字上都写了加粗斜体下划线：页面上取消，保存刷新后还是取消的，PPTX 里也是；块上没写的只删字上的记号", () =>
+    withPage(async deck => {
+      const look = `JSON.stringify(['全都有', '后面', '样式名', '斜的'].map(word => { const u = window.DECK.current().el; const w = document.createTreeWalker(u, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.data.startsWith(word)) { const s = getComputedStyle(n.parentElement); let line = false; for (let x = n.parentElement; x && !x.classList.contains('b'); x = x.parentElement) line = line || getComputedStyle(x).textDecorationLine.includes('underline'); return word + (+s.fontWeight >= 600 ? '粗' : '') + (s.fontStyle === 'italic' ? '斜' : '') + (line ? '线' : ''); } return word + '没找到'; }))`;
+      await run(`(() => {
+        const E = window.DECK.ed;
+        let u = T.start('summary', 'fx1'); T.pick(u, '全都有'); E.bold(); E.italic(); E.underline(); E.commit();
+        u = T.start('summary', 'fx2'); T.pick(u, '样式名'); E.bold(); E.italic(); E.underline(); E.commit();
+        u = T.start('summary', 'fx3'); T.pick(u, '斜的'); E.italic(); E.commit();
+      })()`);
+      const shown = await run(look);
+      expect(JSON.parse(shown)).toEqual(["全都有", "后面粗斜线", "样式名", "斜的"]);
+      await run(`window.DECK.ed.save()`);
+      await saved(deck);
+      expect(JSON.stringify(block(deck.dir, SUMMARY, "zh", "fx3").tbox)).not.toContain("italic");
+      await fresh(() => chrome.call("Page.reload", {}, session));
+      await run(`T.go('summary', 'zh')`);
+      expect(await run(look)).toBe(shown);
+      const out = join(deck.dir, "zh.pptx");
+      expect(spawn([process.execPath, join(REPO, "src", "forge", "cli.ts"), "pptx", deck.dir, "--lang", "zh", "-o", out], deck.dir).code).toBe(0);
+      const xml = strFromU8(unzipSync(readFileSync(out))["ppt/slides/slide2.xml"]!);
+      const rPr = (word: string) => new RegExp(`<a:r><a:rPr([^>]*)>(?:(?!</a:r>).)*<a:t>${word}`).exec(xml)?.[1] ?? "没找到";
+      expect(["全都有", "样式名", "斜的"].map(rPr).join(" ")).not.toMatch(/ b="1"| i="1"| u="sng"|没找到/);
+      expect(rPr("后面")).toMatch(/ b="1".* i="1".* u="sng"/);
+    }, undefined, dir => {
+      const deckFile = raw(dir, "deck.forge");
+      deckFile.styles.em = "bold, italic, underline";
+      writeFileSync(join(dir, "deck.forge"), JSON.stringify(deckFile));
+      const page = raw(dir, SUMMARY);
+      for (const lang of ["zh", "en"]) page[lang].blocks.push(
+        { id: "fx1", tbox: { runs: [{ text: "全都有", st: "bold, italic, underline" }, { text: "后面" }] }, st: "bold, italic, underline", bbox: [380, 440, 200, 20] },
+        { id: "fx2", tbox: { runs: [{ text: "样式名", st: "bold, italic, underline" }, { text: "收尾" }] }, st: "@em", bbox: [380, 460, 200, 20] },
+        { id: "fx3", tbox: { runs: [{ text: "斜的", st: "italic" }, { text: "正的" }] }, bbox: [380, 480, 200, 20] },
+      );
+      writeFileSync(join(dir, SUMMARY), JSON.stringify(page));
+    }));
+
   test("回车加一段，⇧回车段里换行；列表里回车多一条", () =>
     withPage(async deck => {
       await run(`(() => {
@@ -182,6 +220,79 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(steps).toHaveLength(4);
       expect(steps[2]).toEqual({ text: "三月上海第一家店开业，", list: "ol", space_after: 10 });
       expect(steps[3]).toEqual({ text: "再开一家开业后两周复盘", list: "ol", space_after: 10 });
+    }));
+
+  test("打字时加一条、删这一条、回车拆段、退格并段：⌘Z 一步步撤回，⇧⌘Z 重做，撤完没有没保存的改动", () =>
+    withPage(async deck => {
+      const before = readFileSync(join(deck.dir, NEXT), "utf8");
+      const key = async (key: string, code: string, vk: number, modifiers = 0) => {
+        await chrome.call("Input.dispatchKeyEvent", { type: "keyDown", key, code, modifiers, windowsVirtualKeyCode: vk, commands: code === "KeyZ" ? [modifiers & 8 ? "redo" : "undo"] : undefined }, session);
+        await chrome.call("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers, windowsVirtualKeyCode: vk }, session);
+      };
+      const undo = () => key("z", "KeyZ", 90, 4);
+      const redo = () => key("z", "KeyZ", 90, 12);
+      const lines = () => run(`[...T.unit('next', 'steps').querySelectorAll('.p')].map(p => p.textContent.replace(/^\\d+\\./, '')).join('|')`) as Promise<string>;
+      const caret = (k: number, at: "start" | "end") => run(`(() => { const p = T.unit('next', 'steps').querySelectorAll('.p')[${k}]; const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let n, last = null; while ((n = w.nextNode())) if (!n.parentElement.closest('.bu')) { last = n; if (${JSON.stringify(at)} === 'start') break; } const r = document.createRange(); r.setStart(last, ${JSON.stringify(at)} === 'start' ? 0 : last.data.length); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
+      const button = (label: string) => run(`[...document.querySelectorAll('.sh-cmd')].find(b => b.textContent === ${JSON.stringify(label)}).click()`);
+      await run(`T.start('next', 'steps')`);
+      const start = await lines();
+      await caret(1, "start");
+      await chrome.call("Input.insertText", { text: "X" }, session);
+      const typed = await lines();
+      await button("删这一条");
+      const dropped = await lines();
+      expect(dropped.split("|")).toHaveLength(2);
+      await undo();
+      expect(await lines()).toBe(typed);
+      await undo();
+      expect(await lines()).toBe(start);
+      await redo();
+      await redo();
+      expect(await lines()).toBe(dropped);
+      await undo();
+      await undo();
+      await caret(0, "end");
+      await button("加一条");
+      expect((await lines()).split("|")).toHaveLength(4);
+      await undo();
+      expect(await lines()).toBe(start);
+      await caret(0, "end");
+      await key("Enter", "Enter", 13);
+      expect((await lines()).split("|")).toHaveLength(4);
+      await undo();
+      expect(await lines()).toBe(start);
+      await caret(1, "start");
+      await key("Backspace", "Backspace", 8);
+      expect((await lines()).split("|")).toHaveLength(2);
+      await undo();
+      expect(await lines()).toBe(start);
+      expect(await run(`!!window.DECK.ed.cur()`)).toBe(true);
+      await run(`window.DECK.ed.commit()`);
+      expect(await run(`window.DECK.unsaved()`)).toBe(0);
+      expect(readFileSync(join(deck.dir, NEXT), "utf8")).toBe(before);
+    }));
+
+  test("选中的字全在链接里：U 不能点，点了、按 ⌘U 都不改字；选到链接外面的字 U 又能点", () =>
+    withPage(async deck => {
+      const before = readFileSync(join(deck.dir, SUMMARY), "utf8");
+      const u = `[...document.querySelectorAll('#sh-top .sh-cmd')].find(b => b.textContent === 'U')`;
+      const state = async () => {
+        await Bun.sleep(50);
+        return run(`(() => { const b = ${u}; return (b.hasAttribute('disabled') ? '不能点' : '能点') + (b.classList.contains('on') ? '亮' : ''); })()`);
+      };
+      await run(`document.querySelectorAll('#sh-top .sh-tabs button')[0].click()`);
+      await run(`(() => { const u = T.start('summary', 'ln'); T.pick(u, '链接字'); })()`);
+      expect(await state()).toBe("不能点");
+      await run(`${u}.click(); T.key(T.unit('summary', 'ln'), 'u', false, true)`);
+      await run(`T.pick(T.unit('summary', 'ln'), '开头')`);
+      expect(await state()).toBe("能点");
+      await run(`window.DECK.ed.commit()`);
+      expect(await run(`window.DECK.unsaved()`)).toBe(0);
+      expect(readFileSync(join(deck.dir, SUMMARY), "utf8")).toBe(before);
+    }, undefined, dir => {
+      const page = raw(dir, SUMMARY);
+      for (const lang of ["zh", "en"]) page[lang].blocks.push({ id: "ln", tbox: { runs: [{ text: "开头" }, { text: "链接字", href: "https://example.com" }] }, bbox: [380, 440, 200, 20] });
+      writeFileSync(join(dir, SUMMARY), JSON.stringify(page));
     }));
 
   test("改表格一格；历史栏能看、能撤这一条", () =>
@@ -264,7 +375,8 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(await run(`['sh-top', 'sh-left', 'sh-status'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('#ov') !== null; })`)).toEqual([true, true, true]);
       await run(`document.getElementById('ovb').click()`);
       const labels = await run(`[...document.querySelectorAll('#sh-top .sh-tabs button')].flatMap(t => { t.click(); return [...document.querySelectorAll('#sh-top .sh-cmd')].map(b => b.textContent); })`);
-      for (const later of ["新建页", "复制页", "隐藏页", "换图", "加一行", "删一行", "加一条", "填充 ▾", "对齐 ▾", "母版"]) expect(labels).not.toContain(later);
+      for (const later of ["新建页", "复制页", "隐藏页", "母版"]) expect(labels).not.toContain(later);
+      for (const done of ["换图", "加一行", "删一行", "加一条", "填充 ▾", "对齐 ▾"]) expect(labels).toContain(done);
       expect(labels).toContain("查找替换");
       await run(`window.DECK.shell.set('show')`);
       expect(await run(`document.body.classList.contains('sh') || getComputedStyle(document.getElementById('sh-left')).display !== 'none'`)).toBe(false);
