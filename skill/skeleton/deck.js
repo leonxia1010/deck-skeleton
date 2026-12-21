@@ -251,6 +251,7 @@
     if (ov.classList.contains('open')) openOv();
   };
   D.layers = function (on, j) { layers = !!on; collect(); relist(); show(j || 0); };
+  D.inLayers = function () { return layers; };
   D.fromHash = fromHash;
   D.current = current;
   D.show = show;

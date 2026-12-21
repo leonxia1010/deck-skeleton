@@ -421,6 +421,32 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       expect(await run(`document.body.classList.contains('nt-open')`)).toBe(true);
     }));
 
+  test("讲者窗口开着时进母版视图：讲者窗口停在进来前那一页，那边翻页这边也不跟；退出后两边又对上", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      await run(`(() => {
+        const f = document.createElement('iframe');
+        document.body.appendChild(f);
+        window.pv = f.contentWindow;
+        window.told = [];
+        window.pv.addEventListener('message', e => window.told.push(e.data.index));
+        dispatchEvent(new MessageEvent('message', { source: window.pv, data: { kind: 'deck-pv', deck: window.DECK.id, type: 'hello' } }));
+      })()`);
+      const told = () => until("讲者窗口收到", () => run(`window.told.length && window.told`)) as Promise<number[]>;
+      expect(await told()).toEqual([2]);
+      await enter();
+      for (const row of [0, 2, 1]) await run(`T.row(${row})`);
+      await run(`dispatchEvent(new MessageEvent('message', { source: window.pv, data: { kind: 'deck-pv', deck: window.DECK.id, type: 'go', index: 0, lang: 'zh' } }))`);
+      expect([await run(`T.here()`), await run(`T.master()`)]).toEqual(["内页", true]);
+      await Bun.sleep(300);
+      expect(await told()).toEqual([2]);
+      await key("m");
+      expect(await run(`T.here()`)).toBe("stores");
+      await until("退出后讲者窗口跟回来", () => run(`window.told.at(-1) === 2 && window.told.length === 2`));
+      await run(`T.go('sales')`);
+      await until("普通视图里照旧跟着翻", () => run(`window.told.at(-1) === 3`));
+    }));
+
   test("没有版式的稿子也能进，只有一张母版；连母版都没写的，看到一张空母版", () =>
     withDeck(async () => {
       await enter();
