@@ -162,9 +162,9 @@ function notesIn(v: Json | undefined, where: string): Note[] {
   });
 }
 
-function readPage(root: string, file: string, langs: string[]): { page: Page; lists: Raw[][] } {
+function readPage(root: string, file: string, langs: string[], given: Raw | undefined): { page: Page; lists: Raw[][] } {
   const label = `pages/${file}`;
-  const raw = readJson(join(root, "pages", file), label);
+  const raw = given ?? readJson(join(root, "pages", file), label);
   const hidden = flag(raw.hidden, false, `${label} 的 hidden`);
   const present: [string, Raw][] = [];
   for (const l of langs) {
@@ -203,14 +203,6 @@ function fillSides(page: Page): void {
   }
 }
 
-export function withPage(deck: Deck, file: string, raw: Raw): Deck {
-  const page = deck.pages.find(p => `pages/${p.file}` === file);
-  if (!page) return deck;
-  page.raw = raw;
-  fillSides(page);
-  return deck;
-}
-
 function pageFiles(root: string): string[] {
   const dir = join(root, "pages");
   return existsSync(dir) ? readdirSync(dir).filter(n => n.endsWith(".forge")).sort(byCodePoint) : [];
@@ -222,10 +214,10 @@ function configOf(root: string, langs: string[]): Config {
   return readConfig(root, { ...raw, langs });
 }
 
-export function loadDeck(root: string, importing = false): Deck {
+export function loadDeck(root: string, importing = false, given: ReadonlyMap<string, Raw> = new Map()): Deck {
   const path = join(root, DECK_FILE);
   if (!existsSync(path)) fail(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
-  const raw = readJson(path, DECK_FILE);
+  const raw = given.get(DECK_FILE) ?? readJson(path, DECK_FILE);
   if (raw.schema !== SCHEMA) fail(`${DECK_FILE} 的 schema 要写 "${SCHEMA}"`);
   const langs = langsIn(raw.langs);
   const theme = raw.theme ?? null;
@@ -243,13 +235,14 @@ export function loadDeck(root: string, importing = false): Deck {
   }));
   const stamped: string[] = [];
   if (stamp([...master.blocks.values(), ...[...layouts.values()].flatMap(l => [...l.blocks.values()])])) stamped.push(DECK_FILE);
+  apartIds(master, layouts, langs);
   const imported = raw.imported ?? null;
   if (imported !== null && typeof imported !== "string") fail(`${DECK_FILE} 的 imported 是导入模板时记下的，别手改`);
   const styles = stylesIn(raw.styles);
   const files = pageFiles(root);
   if (!files.length) fail("pages/ 里没有 .forge 页面");
   const pages = files.map(file => {
-    const { page, lists } = readPage(root, file, langs);
+    const { page, lists } = readPage(root, file, langs, given.get(`pages/${file}`));
     if (!importing && page.layout !== null && !layouts.has(page.layout)) fail(`pages/${file} 的 layout 写了「${page.layout}」，${DECK_FILE} 的 layouts 里没有。有的是：${[...layouts.keys()].join("、") || "（空）"}`);
     if (stamp(lists)) stamped.push(`pages/${file}`);
     fillSides(page);
@@ -279,6 +272,19 @@ function layerOf(raw: Raw | null, where: string, langs: string[], layout: boolea
   if (bg !== null && typeof bg !== "string") fail(`${where} 的 bg_color 要写颜色，如 "#FFFFFF"`);
   if (!layout && raw?.master !== undefined) fail(`${where} 里不能写 master`);
   return { bg: bg as string | null, master: flag(raw?.master, true, `${where} 的 master`), blocks };
+}
+
+function apartIds(master: Layer, layouts: ReadonlyMap<string, Layer>, langs: readonly string[]): void {
+  const ids = (list: readonly Raw[]): string[] => list.flatMap(b => [...(typeof b.id === "string" ? [b.id] : []), ...(Array.isArray(b.group) ? ids(b.group as Raw[]) : [])]);
+  const named: [string, Layer][] = [["母版", master], ...[...layouts].map(([name, l]): [string, Layer] => [`版式「${name}」`, l])];
+  for (const lang of langs) {
+    const owner = new Map<string, string>();
+    for (const [name, layer] of named) for (const id of new Set(ids(layer.blocks.get(lang)!))) {
+      const was = owner.get(id);
+      if (was !== undefined) fail(`${DECK_FILE} 的 ${lang} 里，${was}和${name}都有 id 是 ${id} 的块。母版和各版式的块 id 不能重名，改掉一个`);
+      owner.set(id, name);
+    }
+  }
 }
 
 export function layersOf(deck: Deck): [where: string, layer: Layer][] {

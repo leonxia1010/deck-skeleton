@@ -121,6 +121,13 @@ describe("写了版式的稿子", () => {
     expect(bg(sections(bare)[0]!)).toBe(null);
   });
 
+  test("母版和版式里的块 id 重名，报中文错", () => {
+    const deck = { ...LAYERED, layouts: { ...LAYERED.layouts, 内页: { zh: [{ id: "mlogo", rect: "", bbox: [0, 0, 20, 540] }] } } };
+    const done = forge(layered(PAGES, deck), "build");
+    expect(done.code).toBe(1);
+    expect(done.err).toContain("deck.forge 的 zh 里，母版和版式「内页」都有 id 是 mlogo 的块。母版和各版式的块 id 不能重名，改掉一个");
+  });
+
   test("页面的 layout 写了没有的版式，报中文错，列出有哪些", () => {
     const dir = layered({ "01-a.forge": own("a", { layout: "尾页" }) });
     const done = forge(dir, "build");

@@ -6,7 +6,7 @@ import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { Conflict } from "../deck/pages.ts";
 import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
 import { build, pageHtml } from "./build.ts";
-import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw, withPage } from "./deck.ts";
+import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
 import { edit, editState, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo } from "./edit.ts";
 import { requireImported } from "./import.ts";
 
@@ -209,7 +209,7 @@ export class ForgeService {
     });
     if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
       const seen = preview(this.root, body, this.shown);
-      return { ...pageHtml(withPage(loadDeck(this.root), seen.file, seen.raw), seen.file), ...seen };
+      return { ...pageHtml(loadDeck(this.root, false, new Map([[seen.file, seen.raw]])), seen.file), ...seen };
     });
     if (req.method === "POST" && path === "/api/asset") return this.changeSource(req, body => {
       const { src } = storeAsset(this.root, body);
