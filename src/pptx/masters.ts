@@ -9,11 +9,11 @@ import { elements, find, findAll, FILL_TAGS, getOrAdd, insert, iter, make, remov
 import { NS, type PartName, REL, serializeXml } from "./package.ts";
 import type { Layout, Presentation } from "./presentation.ts";
 import { OSError, ValueError } from "../python.ts";
-import type { Document, Layer, Panel } from "./schema.ts";
-import { blankLayout, findLayout } from "./template.ts";
+import type { Document, Layer, LayoutRef, Panel } from "./schema.ts";
+import { blankLayout } from "./template.ts";
 
 const SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-const BARE: Layer = { bg_color: null, bg_image: null, master: true, blocks: [] };
+const BARE: Layer = { from: null, bg_color: null, bg_image: null, master: true, blocks: [] };
 const PAGE_MARK = "‹#›";
 
 export function core(shape: Element): Element {
@@ -48,11 +48,15 @@ export function firstMaster(presentation: Presentation): PartName {
 export function drawLayers(presentation: Presentation, document: Document, base: Context): (panel: Panel, index: number) => Layout {
   const master = firstMaster(presentation);
   paint(presentation, master, document.master ?? BARE, child(base, {}, "master"), true);
+  const found = Object.entries(document.layouts).map(([name, layer]) => [name, layer, shellLayout(presentation, layer.from ?? name)] as const);
+  const claimed = new Set<PartName>();
   const layouts = new Map(
-    Object.entries(document.layouts).map(([name, layer]) => {
-      const layout = findLayout(presentation, name) ?? addLayout(presentation, master, blankLayout(presentation), name);
+    found.map(([name, layer, shell]) => {
+      const layout = !shell ? addLayout(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, presentation.pkg.related(shell.part, REL.slideMaster)[0]!, shell, name) : shell;
+      claimed.add(layout.part);
+      find(presentation.pkg.xml(layout.part).documentElement!, "p:cSld")!.setAttribute("name", name);
       paint(presentation, layout.part, layer, child(base, {}, `layouts/${name}`), false);
-      return [name, layout] as const;
+      return [name, { part: layout.part, name }] as const;
     }),
   );
   let bare: Layout | undefined;
@@ -64,6 +68,11 @@ export function drawLayers(presentation: Presentation, document: Document, base:
     base.env.warnings.push(`[slide ${index + 1}] 版式「${panel.layout}」不在 layouts 里，这页只套了母版`);
     return plain();
   };
+}
+
+function shellLayout(presentation: Presentation, from: LayoutRef): Layout | undefined {
+  const [name, nth] = typeof from === "string" ? [from, 1] : [from.name, from.nth];
+  return presentation.layouts().filter(layout => layout.name === name)[nth - 1];
 }
 
 function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Context, master: boolean): void {
@@ -91,7 +100,7 @@ function bareLayout(presentation: Presentation, master: PartName, taken: Readonl
   const blank = blankLayout(presentation);
   const root = presentation.pkg.xml(blank.part).documentElement!;
   const clean =
-    !taken.has(blank.name) &&
+    ![...taken.values()].some(layout => layout.part === blank.part) &&
     presentation.pkg.related(blank.part, REL.slideMaster)[0] === master &&
     root.getAttribute("showMasterSp") !== "0" &&
     !find(find(root, "p:cSld")!, "p:bg") &&

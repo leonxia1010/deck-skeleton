@@ -23583,14 +23583,24 @@ var theme = (value, loc) => {
   const part = (key, names, read) => named2(field(source, key, loc, object, {}), `${loc}/${key}`, names, read);
   return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces2) };
 };
-var LAYER_FIELDS = ["bg_color", "bg_image", "master", "blocks"];
+var LAYOUT_REF_FIELDS = ["name", "nth"];
+var layoutRef = (value, loc) => {
+  if (typeof value === "string")
+    return value;
+  const source = model(value, loc, "LayoutRef");
+  const unknown = Object.keys(source).find((key) => !LAYOUT_REF_FIELDS.includes(key));
+  if (unknown !== undefined)
+    throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  return { name: field(source, "name", loc, text2, undefined), nth: field(source, "nth", loc, int, undefined) };
+};
+var LAYER_FIELDS = ["from", "bg_color", "bg_image", "master", "blocks"];
 var layer = (value, loc) => {
   const source = model(value, loc, "Layer");
   const unknown = Object.keys(source).find((key) => !LAYER_FIELDS.includes(key));
   if (unknown !== undefined)
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
-  return { bg_color: at("bg_color", optional(text2), null), bg_image: at("bg_image", optional(text2), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
+  return { from: at("from", optional(layoutRef), null), bg_color: at("bg_color", optional(text2), null), bg_image: at("bg_image", optional(text2), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
 };
 var layers = (value, loc) => Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`)]));
 var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "bg_image", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
@@ -27516,7 +27526,7 @@ function blankLayout(presentation) {
 
 // src/pptx/masters.ts
 var SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-var BARE = { bg_color: null, bg_image: null, master: true, blocks: [] };
+var BARE = { from: null, bg_color: null, bg_image: null, master: true, blocks: [] };
 var PAGE_MARK = "\u2039#\u203A";
 function core(shape) {
   if (shape.localName !== "AlternateContent")
@@ -27546,10 +27556,14 @@ function firstMaster(presentation) {
 function drawLayers(presentation, document2, base) {
   const master = firstMaster(presentation);
   paint2(presentation, master, document2.master ?? BARE, child(base, {}, "master"), true);
-  const layouts = new Map(Object.entries(document2.layouts).map(([name, layer]) => {
-    const layout = findLayout(presentation, name) ?? addLayout(presentation, master, blankLayout(presentation), name);
+  const found = Object.entries(document2.layouts).map(([name, layer]) => [name, layer, shellLayout(presentation, layer.from ?? name)]);
+  const claimed = new Set;
+  const layouts = new Map(found.map(([name, layer, shell]) => {
+    const layout = !shell ? addLayout(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, presentation.pkg.related(shell.part, REL.slideMaster)[0], shell, name) : shell;
+    claimed.add(layout.part);
+    find(presentation.pkg.xml(layout.part).documentElement, "p:cSld").setAttribute("name", name);
     paint2(presentation, layout.part, layer, child(base, {}, `layouts/${name}`), false);
-    return [name, layout];
+    return [name, { part: layout.part, name }];
   }));
   let bare;
   const plain = () => bare ??= bareLayout(presentation, master, layouts);
@@ -27562,6 +27576,10 @@ function drawLayers(presentation, document2, base) {
     base.env.warnings.push(`[slide ${index + 1}] \u7248\u5F0F\u300C${panel.layout}\u300D\u4E0D\u5728 layouts \u91CC\uFF0C\u8FD9\u9875\u53EA\u5957\u4E86\u6BCD\u7248`);
     return plain();
   };
+}
+function shellLayout(presentation, from) {
+  const [name, nth] = typeof from === "string" ? [from, 1] : [from.name, from.nth];
+  return presentation.layouts().filter((layout) => layout.name === name)[nth - 1];
 }
 function paint2(presentation, part, layer, ctx, master) {
   const root = presentation.pkg.xml(part).documentElement;
@@ -27590,7 +27608,7 @@ function paint2(presentation, part, layer, ctx, master) {
 function bareLayout(presentation, master, taken) {
   const blank = blankLayout(presentation);
   const root = presentation.pkg.xml(blank.part).documentElement;
-  const clean = !taken.has(blank.name) && presentation.pkg.related(blank.part, REL.slideMaster)[0] === master && root.getAttribute("showMasterSp") !== "0" && !find(find(root, "p:cSld"), "p:bg") && topShapes(root).every((shape) => nonVisual(shape).hidden);
+  const clean = ![...taken.values()].some((layout) => layout.part === blank.part) && presentation.pkg.related(blank.part, REL.slideMaster)[0] === master && root.getAttribute("showMasterSp") !== "0" && !find(find(root, "p:cSld"), "p:bg") && topShapes(root).every((shape) => nonVisual(shape).hidden);
   if (clean)
     return blank;
   const names = new Set(presentation.layouts().map((layout) => layout.name));

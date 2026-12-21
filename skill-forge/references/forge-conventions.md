@@ -245,6 +245,8 @@ bun skeleton/cli.js import-template assets/tpl/模板.pptx
 ```
 
 - 跑一次，模板母版上看得见的东西搬进 `master`，每个有东西的版式搬进 `layouts`，名字不变。模板的占位符不搬。
+- 模板里几个版式同名（两个母版各带一套默认版式时常见）：照样都导入，第一个用原名，后面的加序号，如「Title Slide 2」。清单里说它原来叫什么、现在叫什么。
+- 导入时每个版式写 `"from"`，记着它是模板里的哪个版式：写字符串就是模板里的版式名（同名里的第一个）；同名里的第 n 个（n 从 2 起）写 `{"name": "Title Slide", "nth": 2}`。转 PPTX 时按 `from` 找模板里的版式，所以版式在 `deck.forge` 里改了名也还画在原来那个版式上，PPTX 里用 `deck.forge` 的名字。没写 `from` 的版式（以前导入的、没用模板的）按版式自己的名字找。`from` 是导入时记下的，别手改。
 - 图片存进 `assets/master/`。模板用图片做底的，写成那一层的 `bg_image`。画布大小、主题色、主题字体一起抄进 `deck.forge`。
 - 搬来的块带 `"from"`，值是模板里那个形状的编号。自己加的块不带。
 - 搬不了的形状（表格、图表、SmartArt、浏览器画不了的图片）成为原件：`{"keep": 7, "name": "图表 3", "bbox": […]}`。PPTX 里原样保留，网页上画一个带名字的虚线框。原件只能删，不能挪、不能改。只能放在母版和版式里。
@@ -252,7 +254,7 @@ bun skeleton/cli.js import-template assets/tpl/模板.pptx
 - `deck.json` 的 `pptx.layout`、`pptx.layouts` 搬到各页的 `layout`，再从 `deck.json` 拿掉。
 - 稿子里已经有页面、画布又和模板不一样时，导入停下，不自动缩放。
 - 之后网页不看模板文件。转 PPTX 时拿它当外壳：留住客户没用到的版式和占位符，用到的版式和母版照 `deck.forge` 重画。
-- 客户发了新模板：再跑一次。先列出会换掉什么，加 `--replace` 才换。带 `from` 的块换新，自己加的块留下。
+- 客户发了新模板：再跑一次。先列出会换掉什么，加 `--replace` 才换。带 `from` 的块换新，自己加的块留下。版式按 `from` 对上次导入的那个（没写 `from` 的按名字对），改过名的版式留着你起的名字，不当成新版式。
 - 模板文件改了没重新导入，稿子不变，`build` 和 `check` 提醒。
 - `deck.json` 写了模板但没导入过，`build`、`serve`、`pptx`、`pdf`、`check` 停下，提示跑 `import-template`。
 

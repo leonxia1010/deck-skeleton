@@ -13,7 +13,8 @@ export type Audience = string[] | null;
 export type Note = { text: string; for: Audience };
 export type Side = { title: string | null; blocks: Block[]; notes: Note[] };
 export type Page = { file: string; name: string; for: Audience; hidden: boolean; master: boolean; layout: string | null; bg: string | null; sides: Map<string, Side>; raw: Raw };
-export type Layer = { bg: string | null; bgImage: string | null; master: boolean; blocks: Map<string, Block[]> };
+export type From = string | { name: string; nth: number };
+export type Layer = { from: From | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Map<string, Block[]> };
 export type Deck = {
   root: string; config: Config; width: number; height: number; langs: string[]; theme: Raw | null; st: string | null;
   styles: Map<string, string>; guides: Json[] | null; master: Layer; layouts: Map<string, Layer>; imported: string | null; pages: Page[]; raw: Raw; stamped: string[];
@@ -273,7 +274,14 @@ function layerOf(raw: Raw | null, where: string, langs: string[], layout: boolea
   const image = raw?.bg_image ?? null;
   if (image !== null && typeof image !== "string") fail(`${where} 的 bg_image 要写图片文件的路径，如 "assets/master/底图.png"`);
   if (!layout && raw?.master !== undefined) fail(`${where} 里不能写 master`);
-  return { bg: bg as string | null, bgImage: image as string | null, master: flag(raw?.master, true, `${where} 的 master`), blocks };
+  return { from: layout ? fromOf(raw?.from, where) : null, bg: bg as string | null, bgImage: image as string | null, master: flag(raw?.master, true, `${where} 的 master`), blocks };
+}
+
+function fromOf(v: Json | undefined, where: string): From | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "string" && v) return v;
+  if (isRaw(v) && typeof v.name === "string" && v.name && Number.isInteger(v.nth) && (v.nth as number) >= 1 && Object.keys(v).length === 2) return { name: v.name, nth: v.nth as number };
+  return fail(`${where} 的 from 是导入时记下的模板版式，写成模板里的版式名，如 "Title Slide"；同名的第 2 个写成 {"name": "Title Slide", "nth": 2}`);
 }
 
 function apartIds(master: Layer, layouts: ReadonlyMap<string, Layer>, langs: readonly string[]): void {

@@ -201,6 +201,74 @@ describe("原件", () => {
   });
 });
 
+describe("重名的版式", () => {
+  const twins = () => {
+    const dir = deck({ title: "试稿" });
+    writeFileSync(join(dir, "base.pptx"), twoMasters());
+    writeJson(dir, "pages/01-a.forge", { layout: "Title Slide", zh: { blocks: [] } });
+    writeJson(dir, "pages/02-b.forge", { layout: NIGHT, zh: { blocks: [] } });
+    return dir;
+  };
+  const slideOn = (files: Record<string, string>, n: number) => {
+    const part = `ppt/slideLayouts/${/Target="\.\.\/slideLayouts\/([^"]+)"/.exec(files[`ppt/slides/_rels/slide${n}.xml.rels`]!)![1]}`;
+    return [/<p:cSld name="([^"]*)"/.exec(files[part]!)![1], /slideMasters\/([^"]+)"/.exec(files[part.replace(/([^/]+)$/, "_rels/$1.rels")]!)![1], names(files[part]!)] as const;
+  };
+
+  test("同名的版式照样导入，后面的加序号；每个版式写 from 认回模板里的原版式；清单说原来叫什么、现在叫什么", () => {
+    const dir = twins();
+    const done = forge(dir, "import-template", "base.pptx");
+    expect(done.code).toBe(0);
+    const layouts = readJson(dir, "deck.forge").layouts;
+    expect(layouts["Title Slide"].from).toBe("Title Slide");
+    expect(layouts["Title Slide 2"].from).toEqual({ name: "Title Slide", nth: 2 });
+    expect(Object.values<Raw>(layouts).every(l => l.from !== undefined)).toBe(true);
+    expect(layouts["Title Slide 2"].zh.map((b: Raw) => b.from)).toContain(40);
+    expect(done.out).toContain("模板里不止一个版式叫「Title Slide」，第 2 个导入后改叫「Title Slide 2」");
+  });
+
+  test("转 PPTX 按 from 找模板里的版式：改了名的版式还画在模板里原来那个版式上，PPTX 里用 deck.forge 的名字", () => {
+    const dir = twins();
+    expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts = Object.fromEntries(Object.entries(raw.layouts).map(([name, layer]) => [name === "Title Slide 2" ? "夜标题" : name, layer]));
+    writeJson(dir, "deck.forge", raw);
+    writeJson(dir, "pages/02-b.forge", { layout: "夜标题", zh: { blocks: [] } });
+    const files = pptx(dir);
+    expect(slideOn(files, 1).slice(0, 2)).toEqual(["Title Slide", "slideMaster1.xml"]);
+    const [name, master, shapes] = slideOn(files, 2);
+    expect([name, master]).toEqual(["夜标题", "slideMaster2.xml"]);
+    expect(shapes).toContain(raw.layouts["夜标题"].zh.find((b: Raw) => b.from === 40).id);
+  });
+
+  test("--replace 按 from 对上次导入的版式：用户改过名的版式不当成新版式", () => {
+    const dir = twins();
+    expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts = Object.fromEntries(Object.entries(raw.layouts).map(([name, layer]) => [name === "Title Slide 2" ? "夜标题" : name, layer]));
+    raw.layouts["夜标题"].zh.push({ id: "mine", rect: "", bbox: [0, 0, 10, 10] });
+    writeJson(dir, "deck.forge", raw);
+    const done = forge(dir, "import-template", "base.pptx", "--replace");
+    expect(done.code).toBe(0);
+    const after = readJson(dir, "deck.forge").layouts;
+    expect(Object.keys(after)).toEqual(Object.keys(raw.layouts));
+    expect(after["夜标题"].from).toEqual({ name: "Title Slide", nth: 2 });
+    expect(after["夜标题"].zh.map((b: Raw) => b.from ?? b.id)).toEqual([...raw.layouts["夜标题"].zh.filter((b: Raw) => b.from !== undefined).map((b: Raw) => b.from), "mine"]);
+  });
+
+  test("以前导入的稿子版式没写 from：转 PPTX 按版式自己的名字找，--replace 也按名字对上，之后写上 from", () => {
+    const dir = imported();
+    const raw = readJson(dir, "deck.forge");
+    for (const layer of Object.values(raw.layouts) as Raw[]) delete layer.from;
+    writeJson(dir, "deck.forge", raw);
+    writeJson(dir, "pages/01-a.forge", own("a", { layout: BRAND }));
+    expect(names(layoutXml(pptx(dir), BRAND))).toContain(raw.layouts[BRAND].zh[0].id);
+    expect(forge(dir, "import-template", "base.pptx", "--replace").code).toBe(0);
+    const after = readJson(dir, "deck.forge").layouts;
+    expect(Object.keys(after)).toEqual(Object.keys(raw.layouts));
+    expect(after[BRAND].from).toBe(BRAND);
+  });
+});
+
 describe("重新导入", () => {
   test("不加 --replace 只列出会换掉什么，不写文件", () => {
     const dir = imported();
