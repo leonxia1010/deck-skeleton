@@ -64,7 +64,7 @@ const text = (dir: string, file: string) => readFileSync(join(dir, file), "utf8"
 const raw = (dir: string, file: string) => JSON.parse(text(dir, file));
 const files = (dir: string) => Object.fromEntries(["deck.forge", ...readdirSync(join(dir, "pages")).map(f => `pages/${f}`)].map(f => [f, text(dir, f)]));
 const layer = (dir: string, name: string | null, lang: string) => (name === null ? raw(dir, "deck.forge").master : raw(dir, "deck.forge").layouts[name])[lang];
-const find = (list: { id: string }[], id: string) => list.find(b => b.id === id);
+const find = (list: Record<string, any>[], id: string): Record<string, any> | undefined => list.find(b => b.id === id);
 
 function layered(dir: string): void {
   const deck = raw(dir, "deck.forge");
