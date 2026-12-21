@@ -25671,25 +25671,28 @@ function importTemplate(root, given, replace, say = (line) => console.log(line))
   const oldLayouts = isRaw4(raw.layouts) ? raw.layouts : {};
   const names = [...new Set([...Object.keys(oldLayouts), ...layouts.map((l) => l.name)])];
   const changes = [];
-  const change = (label, fresh) => {
-    const c = { label, gone: 0, added: 0, mine: [], fresh };
+  const change = (label, piece) => {
+    const c = { label, gone: 0, added: 0, mine: [], piece, dropped: false };
     changes.push(c);
     return c;
   };
-  const nextMaster = merged(raw.master, master, deck.langs, change("\u6BCD\u7248", true));
+  const nextMaster = merged(raw.master, master, deck.langs, change("\u6BCD\u7248", master));
   const nextLayouts = {};
   for (const name of names) {
     const fresh = layouts.find((l) => l.name === name);
-    const layer = merged(oldLayouts[name], fresh, deck.langs, change(`\u7248\u5F0F\u300C${name}\u300D`, !!fresh));
+    const c = change(`\u7248\u5F0F\u300C${name}\u300D`, fresh);
+    const layer = merged(oldLayouts[name], fresh, deck.langs, c);
     const empty = deck.langs.every((l) => !layer[l].length) && layer.bg_color === undefined && layer.bg_image === undefined && layer.master === undefined;
     if (fresh || !empty || used.has(name))
       nextLayouts[name] = layer;
+    else
+      c.dropped = true;
   }
   const again = deck.imported !== null;
   if (again && !replace) {
     say(`${DECK_FILE} \u5DF2\u7ECF\u5BFC\u5165\u8FC7\u6A21\u677F\u3002\u8FD9\u6B21\u7684\u6A21\u677F${deck.imported === print ? "\u548C\u4E0A\u6B21\u4E00\u6837" : "\u548C\u4E0A\u6B21\u4E0D\u4E00\u6837"}\u3002\u52A0 --replace \u4F1A\u8FD9\u6837\u6362\uFF1A`);
     for (const c of changes)
-      say(`  ${c.label}\uFF1A${c.gone ? `\u6362\u6389\u6765\u81EA\u6A21\u677F\u7684 ${c.gone} \u5757\uFF0C` : ""}${c.fresh ? `\u6362\u4E0A ${c.added} \u5757` : "\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u4E0D\u6362\u4E0A\u65B0\u7684"}${c.mine.length ? `\uFF1B\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : ""}`);
+      say(`  ${c.label}\uFF1A${c.gone ? `\u6362\u6389\u6765\u81EA\u6A21\u677F\u7684 ${c.gone} \u5757\uFF0C` : ""}${c.piece ? `\u6362\u4E0A ${c.added} \u5757` : c.dropped ? "\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u8FD9\u4E2A\u7248\u5F0F\u62FF\u6389" : "\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u4E0D\u6362\u4E0A\u65B0\u7684"}${c.mine.length ? `\uFF1B\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : ""}`);
     say("  \u4E3B\u9898\u8272\u3001\u4E3B\u9898\u5B57\u4F53\u3001\u753B\u5E03\u7167\u65B0\u6A21\u677F\u6539");
     say("\u6CA1\u5199\u4EFB\u4F55\u6587\u4EF6\u3002\u786E\u8BA4\u8981\u6362\uFF0C\u52A0 --replace \u518D\u8DD1\u4E00\u6B21");
     return;
@@ -25745,15 +25748,17 @@ function report(given, width, height, theme, all, changes, again, moved, missing
   say(`${again ? "\u91CD\u65B0\u5BFC\u5165\u4E86" : "\u5DF2\u5BFC\u5165"}\u6A21\u677F ${given}\uFF1A\u753B\u5E03 ${width}\xD7${height}\uFF0C\u4E3B\u9898\u8272 ${Object.keys(theme.colors).length} \u4E2A\u548C\u4E3B\u9898\u5B57\u4F53\u6284\u8FDB\u4E86 ${DECK_FILE}`);
   const faces = (name) => `\u897F\u6587 ${theme.fonts[name]?.latin || "\uFF08\u6CA1\u5199\uFF09"}\u3001\u4E1C\u4E9A\u6587\u5B57 ${theme.fonts[name]?.ea || "\uFF08\u6CA1\u5199\uFF09"}`;
   say(`\u4E3B\u9898\u5B57\u4F53\uFF1A\u6807\u9898 ${faces("major")}\uFF1B\u6B63\u6587 ${faces("minor")}\u3002\u8981\u6362\u5B57\u4F53\uFF0C\u6539 ${DECK_FILE} \u7684 theme.fonts`);
-  all.forEach((p, k) => {
-    const label = p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`;
-    const parts = [p.bg ? `\u5E95\u8272 ${p.bg}` : "", p.bgImage ? `\u5E95\u56FE ${p.bgImage}` : "", p.name !== null && !p.master ? "\u4E0D\u663E\u793A\u6BCD\u7248" : "", `\u642C\u4E86 ${p.blocks.length - p.kept.length} \u5757`, p.kept.length ? `\u539F\u4EF6 ${p.kept.length} \u4E2A` : ""].filter(Boolean);
-    const c = changes[k];
-    say(`${label}\uFF1A${parts.join("\uFF0C")}${again && c.gone ? `\uFF1B\u6362\u6389\u4E86\u4E0A\u6B21\u5BFC\u5165\u7684 ${c.gone} \u5757` : ""}${c.mine.length ? `\uFF1B\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : ""}`);
-  });
-  for (const c of changes.slice(all.length))
-    if (c.gone)
-      say(`${c.label}\uFF1A\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u62FF\u6389\u4E86\u6765\u81EA\u6A21\u677F\u7684 ${c.gone} \u5757${c.mine.length ? `\uFF0C\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757` : ""}`);
+  for (const c of changes) {
+    const p = c.piece;
+    const mine = c.mine.length ? `\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : "";
+    if (p) {
+      const parts = [p.bg ? `\u5E95\u8272 ${p.bg}` : "", p.bgImage ? `\u5E95\u56FE ${p.bgImage}` : "", p.name !== null && !p.master ? "\u4E0D\u663E\u793A\u6BCD\u7248" : "", `\u642C\u4E86 ${p.blocks.length - p.kept.length} \u5757`, p.kept.length ? `\u539F\u4EF6 ${p.kept.length} \u4E2A` : ""].filter(Boolean);
+      say(`${c.label}\uFF1A${parts.join("\uFF0C")}${again && c.gone ? `\uFF1B\u6362\u6389\u4E86\u4E0A\u6B21\u5BFC\u5165\u7684 ${c.gone} \u5757` : ""}${mine ? `\uFF1B${mine}` : ""}`);
+    } else if (c.dropped)
+      say(`${c.label}\uFF1A\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u8FD9\u4E2A\u7248\u5F0F\u62FF\u6389\u4E86`);
+    else if (c.gone)
+      say(`${c.label}\uFF1A\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u62FF\u6389\u4E86\u6765\u81EA\u6A21\u677F\u7684 ${c.gone} \u5757${mine ? `\uFF0C${mine}` : ""}`);
+  }
   const kept = all.flatMap((p) => p.kept.map((k) => `${p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`}\u7684\u300C${k.name}\u300D\uFF08${k.why}\uFF09`));
   if (kept.length)
     say(`\u539F\u4EF6 ${kept.length} \u4E2A\uFF1A${kept.join("\u3001")}\u3002PPTX \u91CC\u539F\u6837\u4FDD\u7559\uFF0C\u7F51\u9875\u4E0A\u662F\u5E26\u540D\u5B57\u7684\u865A\u7EBF\u6846`);

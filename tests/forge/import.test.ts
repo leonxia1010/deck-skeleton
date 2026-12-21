@@ -228,6 +228,22 @@ describe("重新导入", () => {
     expect(after.layouts[BRAND].zh.map((b: Raw) => b.from ?? b.id)).toEqual([4, 5, 6, 20, 8, "mine"]);
     expect(after.master.zh.map((b: Raw) => b.from ?? b.id)).toEqual([30, "page"]);
   });
+
+  test("--replace 时版式有增有减：清单每一行和写进 deck.forge 的对得上，被拿掉东西的版式也说", () => {
+    const dir = imported();
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts[BRAND].zh.push({ id: "mine", rect: "", bbox: [0, 0, 10, 10] });
+    writeJson(dir, "deck.forge", raw);
+    writeFileSync(join(dir, "base.pptx"), editTemplate(makeTemplate(), { "ppt/slideLayouts/slideLayout6.xml": text => text.replace(`name="${BRAND}"`, 'name="新内页"') }));
+    const done = forge(dir, "import-template", "base.pptx", "--replace");
+    expect(done.code).toBe(0);
+    const after = readJson(dir, "deck.forge");
+    expect(after.layouts[BRAND].zh.map((b: Raw) => b.id)).toEqual(["mine"]);
+    expect(after.layouts.新内页.zh.every((b: Raw) => b.from !== undefined)).toBe(true);
+    const lines = done.out.split("\n");
+    expect(lines.filter(line => line.startsWith(`版式「${BRAND}」`))).toEqual([`版式「${BRAND}」：新模板里没有，拿掉了来自模板的 5 块，留下自己加的 1 块（mine）`]);
+    expect(lines.filter(line => line.startsWith("版式「新内页」"))).toEqual(["版式「新内页」：底色 #F7F7F7，搬了 5 块"]);
+  });
 });
 
 describe("写了模板没导入、模板变了", () => {

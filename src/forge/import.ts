@@ -16,7 +16,7 @@ import { formatForge } from "./format.ts";
 
 type Say = (line: string) => void;
 type Piece = { name: string | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Raw[]; kept: Kept[]; warnings: string[]; images: Map<string, LayerImage>; pageNumber: Slot | null };
-type Change = { label: string; gone: number; added: number; mine: string[]; fresh: boolean };
+type Change = { label: string; gone: number; added: number; mine: string[]; piece: Piece | undefined; dropped: boolean };
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 const fromTemplate = (b: Json) => isRaw(b) && (b.from !== undefined || b.keep !== undefined);
@@ -229,23 +229,25 @@ export function importTemplate(root: string, given: string, replace: boolean, sa
   const oldLayouts = isRaw(raw.layouts) ? raw.layouts : {};
   const names = [...new Set([...Object.keys(oldLayouts), ...layouts.map(l => l.name!)])];
   const changes: Change[] = [];
-  const change = (label: string, fresh: boolean): Change => {
-    const c: Change = { label, gone: 0, added: 0, mine: [], fresh };
+  const change = (label: string, piece: Piece | undefined): Change => {
+    const c: Change = { label, gone: 0, added: 0, mine: [], piece, dropped: false };
     changes.push(c);
     return c;
   };
-  const nextMaster = merged(raw.master, master, deck.langs, change("母版", true));
+  const nextMaster = merged(raw.master, master, deck.langs, change("母版", master));
   const nextLayouts: Raw = {};
   for (const name of names) {
     const fresh = layouts.find(l => l.name === name);
-    const layer = merged(oldLayouts[name], fresh, deck.langs, change(`版式「${name}」`, !!fresh));
+    const c = change(`版式「${name}」`, fresh);
+    const layer = merged(oldLayouts[name], fresh, deck.langs, c);
     const empty = deck.langs.every(l => !(layer[l] as Raw[]).length) && layer.bg_color === undefined && layer.bg_image === undefined && layer.master === undefined;
     if (fresh || !empty || used.has(name)) nextLayouts[name] = layer;
+    else c.dropped = true;
   }
   const again = deck.imported !== null;
   if (again && !replace) {
     say(`${DECK_FILE} 已经导入过模板。这次的模板${deck.imported === print ? "和上次一样" : "和上次不一样"}。加 --replace 会这样换：`);
-    for (const c of changes) say(`  ${c.label}：${c.gone ? `换掉来自模板的 ${c.gone} 块，` : ""}${c.fresh ? `换上 ${c.added} 块` : "新模板里没有，不换上新的"}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
+    for (const c of changes) say(`  ${c.label}：${c.gone ? `换掉来自模板的 ${c.gone} 块，` : ""}${c.piece ? `换上 ${c.added} 块` : c.dropped ? "新模板里没有，这个版式拿掉" : "新模板里没有，不换上新的"}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
     say("  主题色、主题字体、画布照新模板改");
     say("没写任何文件。确认要换，加 --replace 再跑一次");
     return;
@@ -294,13 +296,15 @@ function report(given: string, width: number, height: number, theme: Theme, all:
   say(`${again ? "重新导入了" : "已导入"}模板 ${given}：画布 ${width}×${height}，主题色 ${Object.keys(theme.colors).length} 个和主题字体抄进了 ${DECK_FILE}`);
   const faces = (name: "major" | "minor") => `西文 ${theme.fonts[name]?.latin || "（没写）"}、东亚文字 ${theme.fonts[name]?.ea || "（没写）"}`;
   say(`主题字体：标题 ${faces("major")}；正文 ${faces("minor")}。要换字体，改 ${DECK_FILE} 的 theme.fonts`);
-  all.forEach((p, k) => {
-    const label = p.name === null ? "母版" : `版式「${p.name}」`;
-    const parts = [p.bg ? `底色 ${p.bg}` : "", p.bgImage ? `底图 ${p.bgImage}` : "", p.name !== null && !p.master ? "不显示母版" : "", `搬了 ${p.blocks.length - p.kept.length} 块`, p.kept.length ? `原件 ${p.kept.length} 个` : ""].filter(Boolean);
-    const c = changes[k]!;
-    say(`${label}：${parts.join("，")}${again && c.gone ? `；换掉了上次导入的 ${c.gone} 块` : ""}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
-  });
-  for (const c of changes.slice(all.length)) if (c.gone) say(`${c.label}：新模板里没有，拿掉了来自模板的 ${c.gone} 块${c.mine.length ? `，留下自己加的 ${c.mine.length} 块` : ""}`);
+  for (const c of changes) {
+    const p = c.piece;
+    const mine = c.mine.length ? `留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : "";
+    if (p) {
+      const parts = [p.bg ? `底色 ${p.bg}` : "", p.bgImage ? `底图 ${p.bgImage}` : "", p.name !== null && !p.master ? "不显示母版" : "", `搬了 ${p.blocks.length - p.kept.length} 块`, p.kept.length ? `原件 ${p.kept.length} 个` : ""].filter(Boolean);
+      say(`${c.label}：${parts.join("，")}${again && c.gone ? `；换掉了上次导入的 ${c.gone} 块` : ""}${mine ? `；${mine}` : ""}`);
+    } else if (c.dropped) say(`${c.label}：新模板里没有，这个版式拿掉了`);
+    else if (c.gone) say(`${c.label}：新模板里没有，拿掉了来自模板的 ${c.gone} 块${mine ? `，${mine}` : ""}`);
+  }
   const kept = all.flatMap(p => p.kept.map(k => `${p.name === null ? "母版" : `版式「${p.name}」`}的「${k.name}」（${k.why}）`));
   if (kept.length) say(`原件 ${kept.length} 个：${kept.join("、")}。PPTX 里原样保留，网页上是带名字的虚线框`);
   const images = new Set(all.flatMap(p => [...p.images.keys()]));
