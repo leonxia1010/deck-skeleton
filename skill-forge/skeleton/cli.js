@@ -19594,6 +19594,56 @@ function blankLayout(presentation) {
   return layout;
 }
 
+// src/pptx/timing.ts
+var EFFECTS = new Set(["clickEffect", "withEffect", "afterEffect"]);
+function timingTargets(root) {
+  const timing = find(root, "p:timing");
+  return timing ? [...walk(timing)].filter((node) => node.hasAttribute("spid")) : [];
+}
+function retarget(root, moved, gone) {
+  const timing = find(root, "p:timing");
+  const targets = timingTargets(root);
+  if (!timing || !targets.length)
+    return;
+  for (const target of targets) {
+    const id = Number(target.getAttribute("spid"));
+    if (moved.has(id))
+      target.setAttribute("spid", String(moved.get(id)));
+    else if (gone.has(id))
+      remove(owner(target));
+  }
+  prune(timing);
+  if (!timingTargets(root).length)
+    remove(timing);
+}
+function owner(target) {
+  if (target.localName !== "spTgt")
+    return target;
+  for (let node = target.parentNode;node; node = node.parentNode) {
+    if (node.localName === "par" && EFFECTS.has(find(node, "p:cTn")?.getAttribute("nodeType") ?? ""))
+      return node;
+    if (node.localName === "seq")
+      return node;
+  }
+  return target;
+}
+function prune(timing) {
+  for (;; ) {
+    const empty = [...walk(timing)].filter((node) => {
+      if (node.localName !== "par" && node.localName !== "seq")
+        return false;
+      const list = find(find(node, "p:cTn") ?? node, "p:childTnLst");
+      return !!list && !elements(list).length;
+    });
+    const builds = find(timing, "p:bldLst");
+    if (builds && !elements(builds).length)
+      empty.push(builds);
+    if (!empty.length)
+      return;
+    empty.forEach(remove);
+  }
+}
+
 // src/pptx/masters.ts
 var SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
 var BARE = { from: null, bg_color: null, bg_image: null, master: true, blocks: [] };
@@ -19647,6 +19697,15 @@ function drawLayers(presentation, document2, base) {
     return plain();
   };
 }
+function moves(blocks, drawn) {
+  const from = new Map;
+  blocks.forEach((block, k) => {
+    const id = typeof block.from === "number" ? block.from : typeof block.keep === "number" ? block.keep : null;
+    if (id !== null)
+      from.set(id, [...from.get(id) ?? [], ...drawn[k]]);
+  });
+  return new Map([...from].flatMap(([id, shapes]) => shapes.length === 1 ? [[id, shapeId2(shapes[0])]] : []));
+}
 function shellLayout(presentation, from) {
   const [name, nth] = typeof from === "string" ? [from, 1] : [from.name, from.nth];
   return presentation.layouts().filter((layout) => layout.name === name)[nth - 1];
@@ -19661,7 +19720,9 @@ function paint2(presentation, part, layer, ctx, master) {
   }
   const link = (url) => presentation.pkg.relate(part, REL.hyperlink, url, true);
   const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`${path}: ${message}`), ctx.path);
-  renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  const gone = new Set([...kept.values()].flat().flatMap((shape) => [...iter(shape, ["p:cNvPr"])].map((node) => Number(node.getAttribute("id")))));
+  const drawn = renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  retarget(root, moves(blocks, drawn), gone);
   for (const field of iter(tree, ["a:fld"])) {
     const text = field.getAttribute("type") === "slidenum" ? find(field, "a:t") : undefined;
     if (text)
@@ -24790,7 +24851,7 @@ var FRAMES = {
   "http://schemas.microsoft.com/office/drawing/2014/chartex": "\u56FE\u8868",
   "http://schemas.openxmlformats.org/drawingml/2006/diagram": "SmartArt"
 };
-var EFFECTS = { glow: "\u53D1\u5149", softEdge: "\u67D4\u5316\u8FB9\u7F18", reflection: "\u5012\u5F71", innerShdw: "\u5185\u9634\u5F71", prstShdw: "\u9884\u8BBE\u9634\u5F71", blur: "\u6A21\u7CCA", fillOverlay: "\u586B\u5145\u53E0\u52A0" };
+var EFFECTS2 = { glow: "\u53D1\u5149", softEdge: "\u67D4\u5316\u8FB9\u7F18", reflection: "\u5012\u5F71", innerShdw: "\u5185\u9634\u5F71", prstShdw: "\u9884\u8BBE\u9634\u5F71", blur: "\u6A21\u7CCA", fillOverlay: "\u586B\u5145\u53E0\u52A0" };
 var FILL_NAMES = new Set(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"]);
 var clamp = (value) => Math.min(1, Math.max(0, value));
 var number3 = (element, name, fallback = 0) => {
@@ -24826,10 +24887,12 @@ function readPart(presentation, part, where, theme) {
   };
   const scope = { part, where, frame: ROOT2, groupFill: undefined };
   const own = background2(root, scope, reader);
+  const blocks = tree(root, scope, reader);
+  animations(root, blocks, scope, reader);
   return {
     bg: own !== null && "paint" in own ? own.paint : null,
     bgImage: own !== null && "image" in own ? own.image : null,
-    blocks: tree(root, scope, reader),
+    blocks,
     images: reader.images,
     kept: reader.kept,
     pageNumber: reader.numbers[0] ?? null,
@@ -24840,6 +24903,22 @@ function tree(root, scope, reader) {
   const data = find(root, "p:cSld");
   const shapes = data && find(data, "p:spTree");
   return shapes ? elements(shapes).flatMap((element) => top(element, scope, reader)) : [];
+}
+function animations(root, blocks, scope, reader) {
+  const shapes = find(find(root, "p:cSld"), "p:spTree");
+  const named = new Map([...walk(shapes)].filter((node) => node.localName === "cNvPr").map((node) => [Number(node.getAttribute("id")), node.getAttribute("name") ?? ""]));
+  const tops = new Map(elements(shapes).filter((shape) => READERS[shape.localName ?? ""]).map((shape) => [shapeId2(shape), nonVisual2(core(shape))]));
+  const ids = new Set(timingTargets(root).map((target) => Number(target.getAttribute("spid"))));
+  for (const id of ids) {
+    const at = tops.get(id);
+    if (at?.placeholder)
+      continue;
+    const count = blocks.filter((block) => block.from === id || block.keep === id).length;
+    if (count === 1)
+      continue;
+    const why = !named.has(id) ? "\u6A21\u677F\u91CC\u6CA1\u6709\u8FD9\u4E2A\u5F62\u72B6" : !at ? "\u5B83\u5728\u7EC4\u91CC" : at.hidden ? "\u5B83\u662F\u85CF\u8D77\u6765\u7684" : count ? `\u5B83\u642C\u8FC7\u6765\u662F ${count} \u5757` : "\u5B83\u6CA1\u642C\u8FC7\u6765";
+    reader.warnings.push(`${scope.where}\u4E0A\u300C${named.get(id) || id}\u300D\u7684\u52A8\u753B\u8F6C PPTX \u65F6\u53BB\u6389\uFF1A${why}`);
+  }
 }
 function top(element, scope, reader) {
   const read = READERS[element.localName ?? ""];
@@ -25207,7 +25286,7 @@ function effectOf(properties, style, reader, where) {
   const list = own ?? (entry && find(entry, "a:effectLst"));
   if (!list)
     return {};
-  const others = elements(list).flatMap((effect) => EFFECTS[effect.localName ?? ""] ? [EFFECTS[effect.localName ?? ""]] : []);
+  const others = elements(list).flatMap((effect) => EFFECTS2[effect.localName ?? ""] ? [EFFECTS2[effect.localName ?? ""]] : []);
   if (others.length)
     reader.warnings.push(`${where}\u7684${others.join("\u3001")}\u6548\u679C\u6CA1\u642C`);
   const shadow = find(list, "a:outerShdw");

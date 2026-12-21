@@ -27524,6 +27524,56 @@ function blankLayout(presentation) {
   return layout;
 }
 
+// src/pptx/timing.ts
+var EFFECTS = new Set(["clickEffect", "withEffect", "afterEffect"]);
+function timingTargets(root) {
+  const timing = find(root, "p:timing");
+  return timing ? [...walk2(timing)].filter((node) => node.hasAttribute("spid")) : [];
+}
+function retarget(root, moved, gone) {
+  const timing = find(root, "p:timing");
+  const targets = timingTargets(root);
+  if (!timing || !targets.length)
+    return;
+  for (const target of targets) {
+    const id = Number(target.getAttribute("spid"));
+    if (moved.has(id))
+      target.setAttribute("spid", String(moved.get(id)));
+    else if (gone.has(id))
+      remove(owner(target));
+  }
+  prune(timing);
+  if (!timingTargets(root).length)
+    remove(timing);
+}
+function owner(target) {
+  if (target.localName !== "spTgt")
+    return target;
+  for (let node = target.parentNode;node; node = node.parentNode) {
+    if (node.localName === "par" && EFFECTS.has(find(node, "p:cTn")?.getAttribute("nodeType") ?? ""))
+      return node;
+    if (node.localName === "seq")
+      return node;
+  }
+  return target;
+}
+function prune(timing) {
+  for (;; ) {
+    const empty = [...walk2(timing)].filter((node) => {
+      if (node.localName !== "par" && node.localName !== "seq")
+        return false;
+      const list = find(find(node, "p:cTn") ?? node, "p:childTnLst");
+      return !!list && !elements(list).length;
+    });
+    const builds = find(timing, "p:bldLst");
+    if (builds && !elements(builds).length)
+      empty.push(builds);
+    if (!empty.length)
+      return;
+    empty.forEach(remove);
+  }
+}
+
 // src/pptx/masters.ts
 var SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
 var BARE = { from: null, bg_color: null, bg_image: null, master: true, blocks: [] };
@@ -27577,6 +27627,15 @@ function drawLayers(presentation, document2, base) {
     return plain();
   };
 }
+function moves(blocks, drawn) {
+  const from = new Map;
+  blocks.forEach((block, k) => {
+    const id = typeof block.from === "number" ? block.from : typeof block.keep === "number" ? block.keep : null;
+    if (id !== null)
+      from.set(id, [...from.get(id) ?? [], ...drawn[k]]);
+  });
+  return new Map([...from].flatMap(([id, shapes]) => shapes.length === 1 ? [[id, shapeId2(shapes[0])]] : []));
+}
 function shellLayout(presentation, from) {
   const [name, nth] = typeof from === "string" ? [from, 1] : [from.name, from.nth];
   return presentation.layouts().filter((layout) => layout.name === name)[nth - 1];
@@ -27591,7 +27650,9 @@ function paint2(presentation, part, layer, ctx, master) {
   }
   const link = (url) => presentation.pkg.relate(part, REL.hyperlink, url, true);
   const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`${path}: ${message}`), ctx.path);
-  renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  const gone = new Set([...kept.values()].flat().flatMap((shape) => [...iter(shape, ["p:cNvPr"])].map((node) => Number(node.getAttribute("id")))));
+  const drawn = renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  retarget(root, moves(blocks, drawn), gone);
   for (const field of iter(tree, ["a:fld"])) {
     const text = field.getAttribute("type") === "slidenum" ? find(field, "a:t") : undefined;
     if (text)

@@ -201,6 +201,45 @@ describe("原件", () => {
   });
 });
 
+describe("模板版式上的动画", () => {
+  const effect = (id: number, spid: number) =>
+    `<p:par><p:cTn id="${id}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="${id + 1}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>` +
+    `<p:par><p:cTn id="${id + 2}" presetID="1" presetClass="entr" presetSubtype="0" fill="hold" grpId="0" nodeType="clickEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:set><p:cBhvr><p:cTn id="${id + 3}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>` +
+    `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
+  const timing = (spids: readonly number[]) =>
+    `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${spids.map((spid, k) => effect(3 + k * 4, spid)).join("")}</p:childTnLst></p:cTn>` +
+    `<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst>` +
+    `<p:bldLst>${spids.map(spid => `<p:bldP spid="${spid}" grpId="0" animBg="1"/>`).join("")}</p:bldLst></p:timing>`;
+  const animated = () => {
+    const dir = deck();
+    writeFileSync(join(dir, "base.pptx"), editTemplate(makeTemplate(), { "ppt/slideLayouts/slideLayout6.xml": text => text.replace("</p:sldLayout>", `${timing([6, 21])}</p:sldLayout>`) }));
+    writeJson(dir, "pages/01-a.forge", { layout: BRAND, zh: { blocks: [] } });
+    return dir;
+  };
+  const targets = (xml: string) => [...xml.matchAll(/<p:(spTgt|bldP) spid="(\d+)"/g)].map(m => `${m[1]}:${m[2]}`);
+  const idOf = (xml: string, name: string) => new RegExp(`<p:cNvPr id="(\\d+)" name="${name}"`).exec(xml)![1];
+
+  test("动画跟着原来那个形状；跟不上的那个清掉，导入清单里说一声", () => {
+    const dir = animated();
+    const done = forge(dir, "import-template", "base.pptx");
+    expect(done.code).toBe(0);
+    expect(done.out).toContain(`注意，模板版式「${BRAND}」上「mark」的动画转 PPTX 时去掉：它在组里`);
+    const rule = readJson(dir, "deck.forge").layouts[BRAND].zh.find((b: Raw) => b.from === 6).id;
+    const layout = layoutXml(pptx(dir), BRAND);
+    expect(targets(layout)).toEqual([`spTgt:${idOf(layout, rule)}`, `bldP:${idOf(layout, rule)}`]);
+    expect(layout.match(/presetClass=/g)).toHaveLength(1);
+  });
+
+  test("删掉动画对着的那块，PPTX 里这个动画也没了", () => {
+    const dir = animated();
+    expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts[BRAND].zh = raw.layouts[BRAND].zh.filter((b: Raw) => b.from !== 6);
+    writeJson(dir, "deck.forge", raw);
+    expect(layoutXml(pptx(dir), BRAND)).not.toContain("<p:timing");
+  });
+});
+
 describe("重名的版式", () => {
   const twins = () => {
     const dir = deck({ title: "试稿" });

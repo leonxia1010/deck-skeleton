@@ -9,8 +9,9 @@ import { elements, find, findAll, FILL_TAGS, getOrAdd, insert, iter, make, remov
 import { NS, type PartName, REL, serializeXml } from "./package.ts";
 import type { Layout, Presentation } from "./presentation.ts";
 import { OSError, ValueError } from "../python.ts";
-import type { Document, Layer, LayoutRef, Panel } from "./schema.ts";
+import type { Block, Document, Layer, LayoutRef, Panel } from "./schema.ts";
 import { blankLayout } from "./template.ts";
+import { retarget } from "./timing.ts";
 
 const SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
 const BARE: Layer = { from: null, bg_color: null, bg_image: null, master: true, blocks: [] };
@@ -70,6 +71,15 @@ export function drawLayers(presentation: Presentation, document: Document, base:
   };
 }
 
+function moves(blocks: readonly Block[], drawn: readonly Element[][]): Map<number, number> {
+  const from = new Map<number, Element[]>();
+  blocks.forEach((block, k) => {
+    const id = typeof block.from === "number" ? block.from : typeof block.keep === "number" ? block.keep : null;
+    if (id !== null) from.set(id, [...(from.get(id) ?? []), ...drawn[k]!]);
+  });
+  return new Map([...from].flatMap(([id, shapes]) => (shapes.length === 1 ? [[id, shapeId(shapes[0]!)] as const] : [])));
+}
+
 function shellLayout(presentation: Presentation, from: LayoutRef): Layout | undefined {
   const [name, nth] = typeof from === "string" ? [from, 1] : [from.name, from.nth];
   return presentation.layouts().filter(layout => layout.name === name)[nth - 1];
@@ -85,7 +95,9 @@ function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Co
   }
   const link = (url: string) => presentation.pkg.relate(part, REL.hyperlink, url, true);
   const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`${path}: ${message}`), ctx.path);
-  renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  const gone = new Set([...kept.values()].flat().flatMap(shape => [...iter(shape, ["p:cNvPr"])].map(node => Number(node.getAttribute("id")))));
+  const drawn = renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  retarget(root, moves(blocks, drawn), gone);
   for (const field of iter(tree, ["a:fld"])) {
     const text = field.getAttribute("type") === "slidenum" ? find(field, "a:t") : undefined;
     if (text) setText(text, PAGE_MARK);

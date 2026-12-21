@@ -5,6 +5,7 @@ import { PRESETS } from "./blocks/presets.ts";
 import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { core, firstMaster, shapeId } from "./masters.ts";
+import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { SCHEME_COLORS, type SchemeColor, type Theme } from "./theme.ts";
@@ -127,10 +128,12 @@ export function readPart(presentation: Presentation, part: PartName, where: stri
   };
   const scope: Scope = { part, where, frame: ROOT, groupFill: undefined };
   const own = background(root, scope, reader);
+  const blocks = tree(root, scope, reader);
+  animations(root, blocks, scope, reader);
   return {
     bg: own !== null && "paint" in own ? own.paint : null,
     bgImage: own !== null && "image" in own ? own.image : null,
-    blocks: tree(root, scope, reader),
+    blocks,
     images: reader.images,
     kept: reader.kept,
     pageNumber: reader.numbers[0] ?? null,
@@ -142,6 +145,21 @@ function tree(root: Element, scope: Scope, reader: Reader): Block[] {
   const data = find(root, "p:cSld");
   const shapes = data && find(data, "p:spTree");
   return shapes ? elements(shapes).flatMap(element => top(element, scope, reader)) : [];
+}
+
+function animations(root: Element, blocks: readonly Block[], scope: Scope, reader: Reader): void {
+  const shapes = find(find(root, "p:cSld")!, "p:spTree")!;
+  const named = new Map([...walk(shapes)].filter(node => node.localName === "cNvPr").map(node => [Number(node.getAttribute("id")), node.getAttribute("name") ?? ""] as const));
+  const tops = new Map(elements(shapes).filter(shape => READERS[shape.localName ?? ""]).map(shape => [shapeId(shape), nonVisual(core(shape))] as const));
+  const ids = new Set(timingTargets(root).map(target => Number(target.getAttribute("spid"))));
+  for (const id of ids) {
+    const at = tops.get(id);
+    if (at?.placeholder) continue;
+    const count = blocks.filter(block => block.from === id || block.keep === id).length;
+    if (count === 1) continue;
+    const why = !named.has(id) ? "模板里没有这个形状" : !at ? "它在组里" : at.hidden ? "它是藏起来的" : count ? `它搬过来是 ${count} 块` : "它没搬过来";
+    reader.warnings.push(`${scope.where}上「${named.get(id) || id}」的动画转 PPTX 时去掉：${why}`);
+  }
 }
 
 function top(element: Element, scope: Scope, reader: Reader): Block[] {
