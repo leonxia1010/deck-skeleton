@@ -23583,17 +23583,17 @@ var theme = (value, loc) => {
   const part = (key, names, read) => named2(field(source, key, loc, object, {}), `${loc}/${key}`, names, read);
   return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces2) };
 };
-var LAYER_FIELDS = ["bg_color", "master", "blocks"];
+var LAYER_FIELDS = ["bg_color", "bg_image", "master", "blocks"];
 var layer = (value, loc) => {
   const source = model(value, loc, "Layer");
   const unknown = Object.keys(source).find((key) => !LAYER_FIELDS.includes(key));
   if (unknown !== undefined)
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
-  return { bg_color: at("bg_color", optional(text2), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
+  return { bg_color: at("bg_color", optional(text2), null), bg_image: at("bg_image", optional(text2), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
 };
 var layers = (value, loc) => Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`)]));
-var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
+var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "bg_image", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
 var panel = (value, loc) => {
   const source = model(value, loc, "Panel");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
@@ -23602,6 +23602,7 @@ var panel = (value, loc) => {
     layout: at("layout", optional(text2), null),
     master: at("master", bool, true),
     bg_color: at("bg_color", optional(text2), null),
+    bg_image: at("bg_image", optional(text2), null),
     st: at("st", optional(text2), null),
     hidden: at("hidden", bool, false),
     memo: at("memo", optional(text2), null),
@@ -26904,6 +26905,10 @@ function convert(path) {
     throw new OSError(`converting ${info.format} images to PNG is not supported`);
   return webpToPng(bytes);
 }
+function imageBytes(path, bbox) {
+  const loaded = load3(path, bbox, null, null);
+  return loaded.blob ?? readBytes(loaded.path);
+}
 function load3(path, bbox, stroke, fill) {
   const kind = suffix(path).toLowerCase();
   if (PASS_THROUGH.has(kind))
@@ -27511,7 +27516,7 @@ function blankLayout(presentation) {
 
 // src/pptx/masters.ts
 var SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-var BARE = { bg_color: null, master: true, blocks: [] };
+var BARE = { bg_color: null, bg_image: null, master: true, blocks: [] };
 var PAGE_MARK = "\u2039#\u203A";
 function core(shape) {
   if (shape.localName !== "AlternateContent")
@@ -27574,7 +27579,7 @@ function paint2(presentation, part, layer, ctx, master) {
     if (text)
       setText(text, PAGE_MARK);
   }
-  layerBackground(root, layer.bg_color, ctx, master);
+  layerBackground(presentation, part, root, layer, ctx, master);
   if (master)
     return;
   if (layer.master)
@@ -27630,7 +27635,7 @@ function idEntries(presentation) {
     return [entry, ...layouts ? findAll(layouts, "p:sldLayoutId") : []];
   });
 }
-function layerBackground(root, bgColor, ctx, master) {
+function layerBackground(presentation, part, root, layer, ctx, master) {
   const data = find(root, "p:cSld");
   findAll(data, "p:bg").forEach(remove);
   if (master) {
@@ -27638,9 +27643,11 @@ function layerBackground(root, bgColor, ctx, master) {
     data.insertBefore(bg, find(data, "p:spTree") ?? null);
     sub(sub(bg, "p:bgRef", { idx: 1001 }), "a:schemeClr", { val: "bg1" });
   }
-  background(root, bgColor, ctx);
+  background(presentation, part, root, layer, ctx);
 }
-function background(root, bgColor, ctx) {
+function background(presentation, part, root, { bg_color: bgColor, bg_image: bgImage }, ctx) {
+  if (bgImage && picture(presentation, part, root, bgImage, ctx))
+    return;
   if (!bgColor)
     return;
   let paint;
@@ -27657,6 +27664,31 @@ function background(root, bgColor, ctx) {
   const properties = backgroundProperties(find(root, "p:cSld"));
   removeChildren(properties, FILL_TAGS);
   insert(properties, 0, fillElement(root.ownerDocument, paint));
+}
+function picture(presentation, part, root, source, ctx) {
+  const path = resolve4(source, ctx);
+  if (path === null) {
+    warn(ctx, `bg_image not found: ${JSON.stringify(source)}`);
+    return false;
+  }
+  let bytes;
+  try {
+    bytes = imageBytes(path, [0, 0, ctx.env.slideWidth, ctx.env.slideHeight]);
+  } catch (error) {
+    if (!(error instanceof OSError || error instanceof ValueError))
+      throw error;
+    warn(ctx, `bg_image ${JSON.stringify(source)} could not be read (${error.message})`);
+    return false;
+  }
+  const image = addImagePart(presentation.pkg, part, bytes);
+  const properties = backgroundProperties(find(root, "p:cSld"));
+  removeChildren(properties, FILL_TAGS);
+  const fill = make(root.ownerDocument, "a:blipFill", { dpi: 0, rotWithShape: 1 });
+  sub(fill, "a:blip").setAttributeNS(NS.r, "r:embed", image.rId);
+  sub(fill, "a:srcRect");
+  sub(sub(fill, "a:stretch"), "a:fillRect");
+  insert(properties, 0, fill);
+  return true;
 }
 function backgroundProperties(data) {
   const existing = find(data, "p:bg");
@@ -27858,7 +27890,7 @@ function renderPanel(presentation, slide, panel, base) {
   const link = (url) => presentation.pkg.relate(slide.part, REL.hyperlink, url, true);
   const ctx = child({ ...base, link }, dumpPanel(panel));
   const macroWarning = (path, message) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
-  background(slide.root, panel.bg_color, ctx);
+  background(presentation, slide.part, slide.root, panel, ctx);
   const tree = find(find(slide.root, "p:cSld"), "p:spTree");
   const blocks = expandBlocks(panel.blocks, macroWarning);
   const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);

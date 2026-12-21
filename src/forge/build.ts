@@ -93,7 +93,7 @@ function layerSections(deck: Deck, lang: string): string[] {
   const master = doc.master as Raw, layouts = Object.entries((doc.layouts ?? {}) as Record<string, Raw>);
   const parts: [Exclude<Part, { kind: "page" }>, Raw][] = [
     [{ kind: "master" }, { blocks: master.blocks!, master: false }],
-    ...layouts.map(([name, l]): [Exclude<Part, { kind: "page" }>, Raw] => [{ kind: "layout", name }, { blocks: l.blocks!, ...(l.master === false ? { master: false } : {}), ...(l.bg_color === undefined ? {} : { bg_color: l.bg_color }) }]),
+    ...layouts.map(([name, l]): [Exclude<Part, { kind: "page" }>, Raw] => [{ kind: "layout", name }, { blocks: l.blocks!, ...(l.master === false ? { master: false } : {}), ...(l.bg_color === undefined ? {} : { bg_color: l.bg_color }), ...(l.bg_image === undefined ? {} : { bg_image: l.bg_image }) }]),
   ];
   const web = renderDeckHtml(validateDocument({ ...doc, panels: parts.map(([, panel]) => panel) } as JsonObject), { baseDir: deck.root, lang, assetUrl: assetUrl(deck.root), marks: true, prefix: "m" });
   return web.sections.map((html, k) => withLayer(html, parts[k]![0]));

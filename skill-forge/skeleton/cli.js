@@ -15696,17 +15696,17 @@ var theme = (value, loc) => {
   const part = (key, names, read) => named(field(source, key, loc, object, {}), `${loc}/${key}`, names, read);
   return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces) };
 };
-var LAYER_FIELDS = ["bg_color", "master", "blocks"];
+var LAYER_FIELDS = ["bg_color", "bg_image", "master", "blocks"];
 var layer = (value, loc) => {
   const source = model(value, loc, "Layer");
   const unknown = Object.keys(source).find((key) => !LAYER_FIELDS.includes(key));
   if (unknown !== undefined)
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
-  return { bg_color: at("bg_color", optional(text2), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
+  return { bg_color: at("bg_color", optional(text2), null), bg_image: at("bg_image", optional(text2), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
 };
 var layers = (value, loc) => Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`)]));
-var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
+var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "bg_image", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
 var panel = (value, loc) => {
   const source = model(value, loc, "Panel");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
@@ -15715,6 +15715,7 @@ var panel = (value, loc) => {
     layout: at("layout", optional(text2), null),
     master: at("master", bool, true),
     bg_color: at("bg_color", optional(text2), null),
+    bg_image: at("bg_image", optional(text2), null),
     st: at("st", optional(text2), null),
     hidden: at("hidden", bool, false),
     memo: at("memo", optional(text2), null),
@@ -18974,6 +18975,10 @@ function convert(path) {
     throw new OSError(`converting ${info.format} images to PNG is not supported`);
   return webpToPng(bytes);
 }
+function imageBytes(path, bbox) {
+  const loaded = load(path, bbox, null, null);
+  return loaded.blob ?? readBytes(loaded.path);
+}
 function load(path, bbox, stroke, fill) {
   const kind = suffix(path).toLowerCase();
   if (PASS_THROUGH.has(kind))
@@ -19581,7 +19586,7 @@ function blankLayout(presentation) {
 
 // src/pptx/masters.ts
 var SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-var BARE = { bg_color: null, master: true, blocks: [] };
+var BARE = { bg_color: null, bg_image: null, master: true, blocks: [] };
 var PAGE_MARK = "\u2039#\u203A";
 function core(shape) {
   if (shape.localName !== "AlternateContent")
@@ -19644,7 +19649,7 @@ function paint2(presentation, part, layer, ctx, master) {
     if (text)
       setText(text, PAGE_MARK);
   }
-  layerBackground(root, layer.bg_color, ctx, master);
+  layerBackground(presentation, part, root, layer, ctx, master);
   if (master)
     return;
   if (layer.master)
@@ -19700,7 +19705,7 @@ function idEntries(presentation) {
     return [entry, ...layouts ? findAll(layouts, "p:sldLayoutId") : []];
   });
 }
-function layerBackground(root, bgColor, ctx, master) {
+function layerBackground(presentation, part, root, layer, ctx, master) {
   const data = find(root, "p:cSld");
   findAll(data, "p:bg").forEach(remove);
   if (master) {
@@ -19708,9 +19713,11 @@ function layerBackground(root, bgColor, ctx, master) {
     data.insertBefore(bg, find(data, "p:spTree") ?? null);
     sub(sub(bg, "p:bgRef", { idx: 1001 }), "a:schemeClr", { val: "bg1" });
   }
-  background(root, bgColor, ctx);
+  background(presentation, part, root, layer, ctx);
 }
-function background(root, bgColor, ctx) {
+function background(presentation, part, root, { bg_color: bgColor, bg_image: bgImage }, ctx) {
+  if (bgImage && picture(presentation, part, root, bgImage, ctx))
+    return;
   if (!bgColor)
     return;
   let paint;
@@ -19727,6 +19734,31 @@ function background(root, bgColor, ctx) {
   const properties = backgroundProperties(find(root, "p:cSld"));
   removeChildren(properties, FILL_TAGS);
   insert(properties, 0, fillElement(root.ownerDocument, paint));
+}
+function picture(presentation, part, root, source, ctx) {
+  const path = resolve2(source, ctx);
+  if (path === null) {
+    warn(ctx, `bg_image not found: ${JSON.stringify(source)}`);
+    return false;
+  }
+  let bytes;
+  try {
+    bytes = imageBytes(path, [0, 0, ctx.env.slideWidth, ctx.env.slideHeight]);
+  } catch (error) {
+    if (!(error instanceof OSError || error instanceof ValueError))
+      throw error;
+    warn(ctx, `bg_image ${JSON.stringify(source)} could not be read (${error.message})`);
+    return false;
+  }
+  const image = addImagePart(presentation.pkg, part, bytes);
+  const properties = backgroundProperties(find(root, "p:cSld"));
+  removeChildren(properties, FILL_TAGS);
+  const fill = make(root.ownerDocument, "a:blipFill", { dpi: 0, rotWithShape: 1 });
+  sub(fill, "a:blip").setAttributeNS(NS.r, "r:embed", image.rId);
+  sub(fill, "a:srcRect");
+  sub(sub(fill, "a:stretch"), "a:fillRect");
+  insert(properties, 0, fill);
+  return true;
 }
 function backgroundProperties(data) {
   const existing = find(data, "p:bg");
@@ -19908,7 +19940,7 @@ function renderPanel(presentation, slide, panel, base) {
   const link = (url) => presentation.pkg.relate(slide.part, REL.hyperlink, url, true);
   const ctx = child({ ...base, link }, dumpPanel(panel));
   const macroWarning = (path, message) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
-  background(slide.root, panel.bg_color, ctx);
+  background(presentation, slide.part, slide.root, panel, ctx);
   const tree = find(find(slide.root, "p:cSld"), "p:spTree");
   const blocks = expandBlocks(panel.blocks, macroWarning);
   const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);
@@ -23861,9 +23893,12 @@ function layerOf(raw, where, langs, layout) {
   const bg = raw?.bg_color ?? null;
   if (bg !== null && typeof bg !== "string")
     fail(`${where} \u7684 bg_color \u8981\u5199\u989C\u8272\uFF0C\u5982 "#FFFFFF"`);
+  const image = raw?.bg_image ?? null;
+  if (image !== null && typeof image !== "string")
+    fail(`${where} \u7684 bg_image \u8981\u5199\u56FE\u7247\u6587\u4EF6\u7684\u8DEF\u5F84\uFF0C\u5982 "assets/master/\u5E95\u56FE.png"`);
   if (!layout && raw?.master !== undefined)
     fail(`${where} \u91CC\u4E0D\u80FD\u5199 master`);
-  return { bg, master: flag(raw?.master, true, `${where} \u7684 master`), blocks };
+  return { bg, bgImage: image, master: flag(raw?.master, true, `${where} \u7684 master`), blocks };
 }
 function apartIds(master, layouts, langs) {
   const ids = (list) => list.flatMap((b) => [...typeof b.id === "string" ? [b.id] : [], ...Array.isArray(b.group) ? ids(b.group) : []]);
@@ -24236,7 +24271,7 @@ function flatten(deck, lang, vid) {
   if (deck.guides)
     doc.guides = deck.guides;
   const blocks = (list, file) => expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang));
-  const layer = (l, where) => ({ ...l.bg === null ? {} : { bg_color: l.bg }, ...l.master ? {} : { master: false }, blocks: blocks(l.blocks.get(lang), where).map(still) });
+  const layer = (l, where) => ({ ...l.bg === null ? {} : { bg_color: l.bg }, ...l.bgImage === null ? {} : { bg_image: l.bgImage }, ...l.master ? {} : { master: false }, blocks: blocks(l.blocks.get(lang), where).map(still) });
   doc.master = layer(deck.master, `${DECK_FILE} \u7684 master`);
   if (deck.layouts.size)
     doc.layouts = Object.fromEntries([...deck.layouts].map(([name, l]) => [name, layer(l, `${DECK_FILE} \u7684 layouts.${name}`)]));
@@ -24764,11 +24799,10 @@ function readPart(presentation, part, where, theme) {
   };
   const scope = { part, where, frame: ROOT2, groupFill: undefined };
   const own = background2(root, scope, reader);
-  const [width, height] = presentation.slideSize().map((size) => size / EMU_PER_PT);
-  const under = own !== null && "image" in own ? [{ from: "bg", image: own.image, bbox: [0, 0, round2(width), round2(height)] }] : [];
   return {
     bg: own !== null && "paint" in own ? own.paint : null,
-    blocks: [...under, ...tree(root, scope, reader)],
+    bgImage: own !== null && "image" in own ? own.image : null,
+    blocks: tree(root, scope, reader),
     images: reader.images,
     kept: reader.kept,
     pageNumber: reader.numbers[0] ?? null,
@@ -24821,7 +24855,7 @@ function children3(parent, scope, reader) {
 var READERS = {
   sp: shape,
   cxnSp: shape,
-  pic: picture,
+  pic: picture2,
   grpSp: group2,
   graphicFrame: graphicFrame2,
   contentPart: () => {
@@ -24967,7 +25001,7 @@ function customDefinition(custom) {
   });
   return { av: guides("a:avLst"), gd: guides("a:gdLst"), ...rect ? { rect: ["l", "t", "r", "b"].map((side) => rect.getAttribute(side) ?? "0").join(" ") } : {}, paths };
 }
-function picture(element, scope, reader) {
+function picture2(element, scope, reader) {
   const { hidden, placeholder } = nonVisual2(element);
   if (hidden || placeholder)
     return [];
@@ -25518,7 +25552,7 @@ function wanted(presentation, used) {
   });
 }
 function piece(read, name, master) {
-  return { name, bg: read.bg, master, blocks: read.blocks, kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
+  return { name, bg: read.bg, bgImage: read.bgImage, master, blocks: read.blocks, kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
 }
 function layoutPiece(presentation, layout, theme) {
   const where = `\u6A21\u677F\u7248\u5F0F\u300C${layout.name}\u300D`;
@@ -25529,7 +25563,11 @@ function layoutPiece(presentation, layout, theme) {
     return piece(read, layout.name, showsMaster);
   const parent = readPart(presentation, own, `${where}\u6240\u5728\u7684\u53E6\u4E00\u4E2A\u6BCD\u7248`, theme);
   const out = piece(read, layout.name, false);
-  out.bg = read.bg ?? parent.bg;
+  const ground = read.bg !== null || read.bgImage !== null ? read : parent;
+  out.bg = ground.bg;
+  out.bgImage = ground.bgImage;
+  if (ground === parent && parent.bgImage !== null)
+    out.images.set(parent.bgImage, parent.images.get(parent.bgImage));
   if (!showsMaster)
     return out;
   out.blocks = [...parent.blocks.filter((b) => b.keep === undefined), ...out.blocks];
@@ -25577,6 +25615,9 @@ function merged(old, fresh, langs, change) {
   const bg = fresh ? fresh.bg : before.bg_color;
   if (typeof bg === "string")
     out.bg_color = bg;
+  const image = fresh ? fresh.bgImage : before.bg_image;
+  if (typeof image === "string")
+    out.bg_image = image;
   const master = fresh ? fresh.master : before.master !== false;
   if (fresh?.name !== null && !master)
     out.master = false;
@@ -25640,7 +25681,7 @@ function importTemplate(root, given, replace, say = (line) => console.log(line))
   for (const name of names) {
     const fresh = layouts.find((l) => l.name === name);
     const layer = merged(oldLayouts[name], fresh, deck.langs, change(`\u7248\u5F0F\u300C${name}\u300D`, !!fresh));
-    const empty = deck.langs.every((l) => !layer[l].length) && layer.bg_color === undefined && layer.master === undefined;
+    const empty = deck.langs.every((l) => !layer[l].length) && layer.bg_color === undefined && layer.bg_image === undefined && layer.master === undefined;
     if (fresh || !empty || used.has(name))
       nextLayouts[name] = layer;
   }
@@ -25706,7 +25747,7 @@ function report(given, width, height, theme, all, changes, again, moved, missing
   say(`\u4E3B\u9898\u5B57\u4F53\uFF1A\u6807\u9898 ${faces("major")}\uFF1B\u6B63\u6587 ${faces("minor")}\u3002\u8981\u6362\u5B57\u4F53\uFF0C\u6539 ${DECK_FILE} \u7684 theme.fonts`);
   all.forEach((p, k) => {
     const label = p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`;
-    const parts = [p.bg ? `\u5E95\u8272 ${p.bg}` : "", p.name !== null && !p.master ? "\u4E0D\u663E\u793A\u6BCD\u7248" : "", `\u642C\u4E86 ${p.blocks.length - p.kept.length} \u5757`, p.kept.length ? `\u539F\u4EF6 ${p.kept.length} \u4E2A` : ""].filter(Boolean);
+    const parts = [p.bg ? `\u5E95\u8272 ${p.bg}` : "", p.bgImage ? `\u5E95\u56FE ${p.bgImage}` : "", p.name !== null && !p.master ? "\u4E0D\u663E\u793A\u6BCD\u7248" : "", `\u642C\u4E86 ${p.blocks.length - p.kept.length} \u5757`, p.kept.length ? `\u539F\u4EF6 ${p.kept.length} \u4E2A` : ""].filter(Boolean);
     const c = changes[k];
     say(`${label}\uFF1A${parts.join("\uFF0C")}${again && c.gone ? `\uFF1B\u6362\u6389\u4E86\u4E0A\u6B21\u5BFC\u5165\u7684 ${c.gone} \u5757` : ""}${c.mine.length ? `\uFF1B\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : ""}`);
   });
@@ -27150,6 +27191,14 @@ function background3(value, ctx) {
     return "";
   }
 }
+function picture3(source, document2, ctx, web) {
+  const path = resolve2(source, ctx);
+  if (path === null) {
+    warn(ctx, `bg_image not found: ${JSON.stringify(source)}`);
+    return "";
+  }
+  return `<img alt="" data-bg src="${escapeHtml(web.assetUrl(path))}" style="position:absolute;left:0;top:0;width:${px(document2.width)};height:${px(document2.height)};max-width:none;pointer-events:none">`;
+}
 function section(document2, index, look, options, warnings) {
   const panel = document2.panels[index];
   if (panel === undefined)
@@ -27162,7 +27211,8 @@ function section(document2, index, look, options, warnings) {
   const layout = panel.layout === null ? null : document2.layouts[panel.layout] ?? null;
   const layer = (blocks, marks, path) => renderBlocks2(expandBlocks(options.marks ? blocks.map((block) => ({ ...block, ...marks })) : blocks, macroWarning, path), child(ctx, {}, path), web);
   const under = panel.master ? [document2.master && (layout?.master ?? true) ? layer(document2.master.blocks, { _master: true }, "master") : "", layout ? layer(layout.blocks, { _master: true, _layout: panel.layout }, `layouts/${panel.layout}`) : ""] : [];
-  const body = [...under, renderBlocks2(expandBlocks(panel.blocks, macroWarning), ctx, web)].join("");
+  const ground = [panel, layout, document2.master].find((l) => l && (l.bg_color !== null || l.bg_image !== null)) ?? undefined;
+  const body = [ground?.bg_image ? picture3(ground.bg_image, document2, ctx, web) : "", ...under, renderBlocks2(expandBlocks(panel.blocks, macroWarning), ctx, web)].join("");
   if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
   const name = options.pages?.[index] ?? String(index + 1).padStart(2, "0");
@@ -27178,7 +27228,7 @@ function section(document2, index, look, options, warnings) {
   const effect = panel.transition?.effect;
   if (typeof effect === "string" && TRANSITIONS2.includes(effect))
     attributes.push(`data-transition="${effect}"`);
-  const style = background3(panel.bg_color ?? layout?.bg_color ?? document2.master?.bg_color ?? null, ctx);
+  const style = background3(ground?.bg_color ?? null, ctx);
   return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
 }
 function renderDeckHtml(document2, options) {
@@ -27496,7 +27546,7 @@ function layerSections(deck, lang) {
   const master = doc.master, layouts = Object.entries(doc.layouts ?? {});
   const parts = [
     [{ kind: "master" }, { blocks: master.blocks, master: false }],
-    ...layouts.map(([name, l]) => [{ kind: "layout", name }, { blocks: l.blocks, ...l.master === false ? { master: false } : {}, ...l.bg_color === undefined ? {} : { bg_color: l.bg_color } }])
+    ...layouts.map(([name, l]) => [{ kind: "layout", name }, { blocks: l.blocks, ...l.master === false ? { master: false } : {}, ...l.bg_color === undefined ? {} : { bg_color: l.bg_color }, ...l.bg_image === undefined ? {} : { bg_image: l.bg_image } }])
   ];
   const web = renderDeckHtml(validateDocument({ ...doc, panels: parts.map(([, panel]) => panel) }), { baseDir: deck.root, lang, assetUrl: assetUrl(deck.root), marks: true, prefix: "m" });
   return web.sections.map((html, k) => withLayer(html, parts[k][0]));

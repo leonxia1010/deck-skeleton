@@ -13,7 +13,7 @@ export type Audience = string[] | null;
 export type Note = { text: string; for: Audience };
 export type Side = { title: string | null; blocks: Block[]; notes: Note[] };
 export type Page = { file: string; name: string; for: Audience; hidden: boolean; master: boolean; layout: string | null; bg: string | null; sides: Map<string, Side>; raw: Raw };
-export type Layer = { bg: string | null; master: boolean; blocks: Map<string, Block[]> };
+export type Layer = { bg: string | null; bgImage: string | null; master: boolean; blocks: Map<string, Block[]> };
 export type Deck = {
   root: string; config: Config; width: number; height: number; langs: string[]; theme: Raw | null; st: string | null;
   styles: Map<string, string>; guides: Json[] | null; master: Layer; layouts: Map<string, Layer>; imported: string | null; pages: Page[]; raw: Raw; stamped: string[];
@@ -270,8 +270,10 @@ function layerOf(raw: Raw | null, where: string, langs: string[], layout: boolea
   }));
   const bg = raw?.bg_color ?? null;
   if (bg !== null && typeof bg !== "string") fail(`${where} 的 bg_color 要写颜色，如 "#FFFFFF"`);
+  const image = raw?.bg_image ?? null;
+  if (image !== null && typeof image !== "string") fail(`${where} 的 bg_image 要写图片文件的路径，如 "assets/master/底图.png"`);
   if (!layout && raw?.master !== undefined) fail(`${where} 里不能写 master`);
-  return { bg: bg as string | null, master: flag(raw?.master, true, `${where} 的 master`), blocks };
+  return { bg: bg as string | null, bgImage: image as string | null, master: flag(raw?.master, true, `${where} 的 master`), blocks };
 }
 
 function apartIds(master: Layer, layouts: ReadonlyMap<string, Layer>, langs: readonly string[]): void {

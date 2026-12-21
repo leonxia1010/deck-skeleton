@@ -14,6 +14,7 @@ export type Kept = Readonly<{ id: number; name: string; why: string }>;
 export type Slot = Readonly<{ bbox: readonly number[] | null; size: number | null }>;
 export type Layer = Readonly<{
   bg: string | null;
+  bgImage: string | null;
   blocks: readonly Block[];
   images: ReadonlyMap<string, LayerImage>;
   kept: readonly Kept[];
@@ -126,11 +127,10 @@ export function readPart(presentation: Presentation, part: PartName, where: stri
   };
   const scope: Scope = { part, where, frame: ROOT, groupFill: undefined };
   const own = background(root, scope, reader);
-  const [width, height] = presentation.slideSize().map(size => size / EMU_PER_PT) as [number, number];
-  const under: Block[] = own !== null && "image" in own ? [{ from: "bg", image: own.image, bbox: [0, 0, round(width), round(height)] }] : [];
   return {
     bg: own !== null && "paint" in own ? own.paint : null,
-    blocks: [...under, ...tree(root, scope, reader)],
+    bgImage: own !== null && "image" in own ? own.image : null,
+    blocks: tree(root, scope, reader),
     images: reader.images,
     kept: reader.kept,
     pageNumber: reader.numbers[0] ?? null,

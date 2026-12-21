@@ -30,7 +30,7 @@ export function flatten(deck: Deck, lang: string, vid: string | null): Flat {
   if (deck.st !== null) doc.st = expandSt(deck.st, deck.styles, `${DECK_FILE} 的 st`);
   if (deck.guides) doc.guides = deck.guides;
   const blocks = (list: readonly Block[], file: string) => expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang)) as Raw[];
-  const layer = (l: Layer, where: string): Raw => ({ ...(l.bg === null ? {} : { bg_color: l.bg }), ...(l.master ? {} : { master: false }), blocks: blocks(l.blocks.get(lang)!, where).map(still) });
+  const layer = (l: Layer, where: string): Raw => ({ ...(l.bg === null ? {} : { bg_color: l.bg }), ...(l.bgImage === null ? {} : { bg_image: l.bgImage }), ...(l.master ? {} : { master: false }), blocks: blocks(l.blocks.get(lang)!, where).map(still) });
   doc.master = layer(deck.master, `${DECK_FILE} 的 master`);
   if (deck.layouts.size) doc.layouts = Object.fromEntries([...deck.layouts].map(([name, l]) => [name, layer(l, `${DECK_FILE} 的 layouts.${name}`)]));
   const pages = view ? deck.pages.filter(p => !p.hidden && shown(p.for, view.audience)) : deck.pages;

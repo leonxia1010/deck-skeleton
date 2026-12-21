@@ -102,6 +102,31 @@ describe("导入客户模板", () => {
     expect(by(43).rect[0].runs[0].st).toContain("#FFFFFF");
     expect(night.bg_color).toBe("#336699");
   });
+
+  test("模板用图片做底：母版和版式写成 bg_image，不再生成一块图片；导入清单说有底图", () => {
+    const blip = '<p:bg><p:bgPr><a:blipFill><a:blip r:embed="rId95"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:effectLst/></p:bgPr></p:bg>';
+    const rel = '<Relationship Id="rId95" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/dot.png"/></Relationships>';
+    const dir = deck();
+    writeFileSync(
+      join(dir, "base.pptx"),
+      editTemplate(makeTemplate(), {
+        "ppt/slideMasters/slideMaster1.xml": text => text.replace(/<p:bg>.*?<\/p:bg>/, blip),
+        "ppt/slideMasters/_rels/slideMaster1.xml.rels": text => text.replace("</Relationships>", rel),
+        "ppt/slideLayouts/slideLayout6.xml": text => text.replace(/<p:bg>.*?<\/p:bg>/, blip),
+        "ppt/slideLayouts/_rels/slideLayout6.xml.rels": text => text.replace("</Relationships>", rel),
+      }),
+    );
+    const done = forge(dir, "import-template", "base.pptx");
+    expect(done.code).toBe(0);
+    const raw = readJson(dir, "deck.forge");
+    for (const layer of [raw.master, raw.layouts[BRAND]]) {
+      expect(layer.bg_image).toMatch(/^assets\/master\/[0-9a-f]{12}\.png$/);
+      expect(layer.bg_color).toBeUndefined();
+      expect(existsSync(join(dir, layer.bg_image))).toBe(true);
+      expect(layer.zh.filter((b: Raw) => b.from === "bg" || (b.image && b.bbox?.[2] === 720))).toEqual([]);
+    }
+    expect(done.out).toContain(`版式「${BRAND}」：底图 ${raw.layouts[BRAND].bg_image}，搬了 5 块`);
+  });
 });
 
 describe("原件", () => {

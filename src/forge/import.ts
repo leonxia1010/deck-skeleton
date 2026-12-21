@@ -15,7 +15,7 @@ import { DECK_FILE, type Deck, type Json, layersOf, loadDeck, type Raw, save } f
 import { formatForge } from "./format.ts";
 
 type Say = (line: string) => void;
-type Piece = { name: string | null; bg: string | null; master: boolean; blocks: Raw[]; kept: Kept[]; warnings: string[]; images: Map<string, LayerImage>; pageNumber: Slot | null };
+type Piece = { name: string | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Raw[]; kept: Kept[]; warnings: string[]; images: Map<string, LayerImage>; pageNumber: Slot | null };
 type Change = { label: string; gone: number; added: number; mine: string[]; fresh: boolean };
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -118,7 +118,7 @@ function wanted(presentation: Presentation, used: ReadonlySet<string>): Layout[]
 }
 
 function piece(read: Read, name: string | null, master: boolean): Piece {
-  return { name, bg: read.bg, master, blocks: read.blocks as Raw[], kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
+  return { name, bg: read.bg, bgImage: read.bgImage, master, blocks: read.blocks as Raw[], kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
 }
 
 function layoutPiece(presentation: Presentation, layout: Layout, theme: Theme): Piece {
@@ -129,7 +129,10 @@ function layoutPiece(presentation: Presentation, layout: Layout, theme: Theme): 
   if (own === firstMaster(presentation)) return piece(read, layout.name, showsMaster);
   const parent = readPart(presentation, own, `${where}所在的另一个母版`, theme);
   const out = piece(read, layout.name, false);
-  out.bg = read.bg ?? parent.bg;
+  const ground = read.bg !== null || read.bgImage !== null ? read : parent;
+  out.bg = ground.bg;
+  out.bgImage = ground.bgImage;
+  if (ground === parent && parent.bgImage !== null) out.images.set(parent.bgImage, parent.images.get(parent.bgImage)!);
   if (!showsMaster) return out;
   out.blocks = [...(parent.blocks as Raw[]).filter(b => b.keep === undefined), ...out.blocks];
   out.warnings = [...parent.warnings, ...parent.kept.map(k => `${where}所在的另一个母版上的「${k.name}」是${k.why}，没搬`), ...out.warnings];
@@ -170,6 +173,8 @@ function merged(old: Json | undefined, fresh: Piece | undefined, langs: readonly
   const out: Raw = {};
   const bg = fresh ? fresh.bg : before.bg_color;
   if (typeof bg === "string") out.bg_color = bg;
+  const image = fresh ? fresh.bgImage : before.bg_image;
+  if (typeof image === "string") out.bg_image = image;
   const master = fresh ? fresh.master : before.master !== false;
   if (fresh?.name !== null && !master) out.master = false;
   for (const lang of langs) {
@@ -234,7 +239,7 @@ export function importTemplate(root: string, given: string, replace: boolean, sa
   for (const name of names) {
     const fresh = layouts.find(l => l.name === name);
     const layer = merged(oldLayouts[name], fresh, deck.langs, change(`版式「${name}」`, !!fresh));
-    const empty = deck.langs.every(l => !(layer[l] as Raw[]).length) && layer.bg_color === undefined && layer.master === undefined;
+    const empty = deck.langs.every(l => !(layer[l] as Raw[]).length) && layer.bg_color === undefined && layer.bg_image === undefined && layer.master === undefined;
     if (fresh || !empty || used.has(name)) nextLayouts[name] = layer;
   }
   const again = deck.imported !== null;
@@ -291,7 +296,7 @@ function report(given: string, width: number, height: number, theme: Theme, all:
   say(`主题字体：标题 ${faces("major")}；正文 ${faces("minor")}。要换字体，改 ${DECK_FILE} 的 theme.fonts`);
   all.forEach((p, k) => {
     const label = p.name === null ? "母版" : `版式「${p.name}」`;
-    const parts = [p.bg ? `底色 ${p.bg}` : "", p.name !== null && !p.master ? "不显示母版" : "", `搬了 ${p.blocks.length - p.kept.length} 块`, p.kept.length ? `原件 ${p.kept.length} 个` : ""].filter(Boolean);
+    const parts = [p.bg ? `底色 ${p.bg}` : "", p.bgImage ? `底图 ${p.bgImage}` : "", p.name !== null && !p.master ? "不显示母版" : "", `搬了 ${p.blocks.length - p.kept.length} 块`, p.kept.length ? `原件 ${p.kept.length} 个` : ""].filter(Boolean);
     const c = changes[k]!;
     say(`${label}：${parts.join("，")}${again && c.gone ? `；换掉了上次导入的 ${c.gone} 块` : ""}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
   });

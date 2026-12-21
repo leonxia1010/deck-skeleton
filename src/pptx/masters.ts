@@ -1,16 +1,19 @@
 import type { Element } from "@xmldom/xmldom";
+import { imageBytes, resolve } from "./blocks/image.ts";
 import { renderBlocks } from "./blocks/index.ts";
 import { ColorError, fillElement, parsePaint } from "./color.ts";
 import { type Context, child, warn } from "./context.ts";
+import { addImagePart } from "./media.ts";
 import { expandBlocks } from "./macros.ts";
 import { elements, find, findAll, FILL_TAGS, getOrAdd, insert, iter, make, remove, removeChildren, setText, sub, walk } from "./oxml.ts";
 import { NS, type PartName, REL, serializeXml } from "./package.ts";
 import type { Layout, Presentation } from "./presentation.ts";
+import { OSError, ValueError } from "../python.ts";
 import type { Document, Layer, Panel } from "./schema.ts";
 import { blankLayout, findLayout } from "./template.ts";
 
 const SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-const BARE: Layer = { bg_color: null, master: true, blocks: [] };
+const BARE: Layer = { bg_color: null, bg_image: null, master: true, blocks: [] };
 const PAGE_MARK = "‹#›";
 
 export function core(shape: Element): Element {
@@ -78,7 +81,7 @@ function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Co
     const text = field.getAttribute("type") === "slidenum" ? find(field, "a:t") : undefined;
     if (text) setText(text, PAGE_MARK);
   }
-  layerBackground(root, layer.bg_color, ctx, master);
+  layerBackground(presentation, part, root, layer, ctx, master);
   if (master) return;
   if (layer.master) root.removeAttribute("showMasterSp");
   else root.setAttribute("showMasterSp", "0");
@@ -136,7 +139,9 @@ function idEntries(presentation: Presentation): Element[] {
   });
 }
 
-function layerBackground(root: Element, bgColor: string | null, ctx: Context, master: boolean): void {
+export type Backdrop = Readonly<{ bg_color: string | null; bg_image: string | null }>;
+
+function layerBackground(presentation: Presentation, part: PartName, root: Element, layer: Backdrop, ctx: Context, master: boolean): void {
   const data = find(root, "p:cSld")!;
   findAll(data, "p:bg").forEach(remove);
   if (master) {
@@ -144,10 +149,11 @@ function layerBackground(root: Element, bgColor: string | null, ctx: Context, ma
     data.insertBefore(bg, find(data, "p:spTree") ?? null);
     sub(sub(bg, "p:bgRef", { idx: 1001 }), "a:schemeClr", { val: "bg1" });
   }
-  background(root, bgColor, ctx);
+  background(presentation, part, root, layer, ctx);
 }
 
-export function background(root: Element, bgColor: string | null, ctx: Context): void {
+export function background(presentation: Presentation, part: PartName, root: Element, { bg_color: bgColor, bg_image: bgImage }: Backdrop, ctx: Context): void {
+  if (bgImage && picture(presentation, part, root, bgImage, ctx)) return;
   if (!bgColor) return;
   let paint;
   try {
@@ -161,6 +167,31 @@ export function background(root: Element, bgColor: string | null, ctx: Context):
   const properties = backgroundProperties(find(root, "p:cSld")!);
   removeChildren(properties, FILL_TAGS);
   insert(properties, 0, fillElement(root.ownerDocument!, paint));
+}
+
+function picture(presentation: Presentation, part: PartName, root: Element, source: string, ctx: Context): boolean {
+  const path = resolve(source, ctx);
+  if (path === null) {
+    warn(ctx, `bg_image not found: ${JSON.stringify(source)}`);
+    return false;
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = imageBytes(path, [0, 0, ctx.env.slideWidth, ctx.env.slideHeight]);
+  } catch (error) {
+    if (!(error instanceof OSError || error instanceof ValueError)) throw error;
+    warn(ctx, `bg_image ${JSON.stringify(source)} could not be read (${error.message})`);
+    return false;
+  }
+  const image = addImagePart(presentation.pkg, part, bytes);
+  const properties = backgroundProperties(find(root, "p:cSld")!);
+  removeChildren(properties, FILL_TAGS);
+  const fill = make(root.ownerDocument!, "a:blipFill", { dpi: 0, rotWithShape: 1 });
+  sub(fill, "a:blip").setAttributeNS(NS.r, "r:embed", image.rId);
+  sub(fill, "a:srcRect");
+  sub(sub(fill, "a:stretch"), "a:fillRect");
+  insert(properties, 0, fill);
+  return true;
 }
 
 function backgroundProperties(data: Element): Element {
