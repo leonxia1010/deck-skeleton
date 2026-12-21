@@ -8,6 +8,7 @@ import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/ser
 import { build, pageHtml } from "./build.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw, withPage } from "./deck.ts";
 import { edit, editState, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo } from "./edit.ts";
+import { requireImported } from "./import.ts";
 
 type Stamp = Map<string, string>;
 
@@ -237,6 +238,7 @@ export class ForgeService {
 }
 
 export async function serve(root: string, port: number, lan: boolean): Promise<void> {
+  requireImported(loadDeck(root));
   const service = new ForgeService(root);
   await service.start();
   try {

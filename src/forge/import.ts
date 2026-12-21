@@ -36,19 +36,20 @@ export function requireImported(deck: Deck): void {
   if (template && deck.imported === null) throw new DeckError(`deck.json 写了模板 ${template}，还没导入。先跑：bun skeleton/cli.js import-template ${template}`);
 }
 
-export function shellNotes(deck: Deck): string[] {
-  const out: string[] = [];
+export function drift(deck: Deck): string | null {
   const template = deck.config.pptx.template;
-  if (template && deck.imported !== null) {
-    const path = resolve(deck.root, template);
-    if (!existsSync(path)) out.push(`模板文件 ${template} 不在了。网页照样拼，转 PPTX 要用它`);
-    else if (fingerprint(path) !== deck.imported) out.push(`模板文件 ${template} 和上次导入时不一样。稿子没变；要用新模板，跑 bun skeleton/cli.js import-template ${template} --replace`);
-  }
+  if (!template || deck.imported === null) return null;
+  const path = resolve(deck.root, template);
+  if (!existsSync(path)) return `模板文件 ${template} 不在了。网页照样拼，转 PPTX 要用它`;
+  if (fingerprint(path) !== deck.imported) return `模板文件 ${template} 和上次导入时不一样。稿子没变；要用新模板，跑 bun skeleton/cli.js import-template ${template} --replace`;
+  return null;
+}
+
+export function keptLine(deck: Deck): string | null {
   const kept = layersOf(deck).flatMap(([where, layer]) =>
     (layer.blocks.get(deck.langs[0]!) ?? []).filter(b => b.keep !== undefined).map(b => `${layerName(where)}的「${typeof b.name === "string" && b.name ? b.name : `原件 ${b.keep}`}」`),
   );
-  if (kept.length) out.push(`原件 ${kept.length} 个：${kept.join("、")}。PPTX 里原样保留，网页上是带名字的虚线框；只能删，不能挪、不能改`);
-  return out;
+  return kept.length ? `原件 ${kept.length} 个：${kept.join("、")}。PPTX 里原样保留，网页上是带名字的虚线框；只能删，不能挪、不能改` : null;
 }
 
 function layerName(where: string): string {

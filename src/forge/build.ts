@@ -10,6 +10,7 @@ import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { type Audience, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, saveIds } from "./deck.ts";
 import { flatten, shown, versionOf } from "./flatten.ts";
+import { drift, keptLine, requireImported } from "./import.ts";
 import { dataUri } from "./web/blocks.ts";
 import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
@@ -190,6 +191,9 @@ function report(deck: Deck, name: string, out: string, info: Info, say: (line: s
   }
   say("页号：" + info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "（隐藏）" : "")).join("  "));
   for (const w of info.warnings) say("注意，" + w);
+  const changed = drift(deck), kept = keptLine(deck);
+  if (changed) say("注意，" + changed);
+  if (kept) say(kept);
   const hidden = info.pages.filter(p => p.hidden).map(p => p.name);
   if (hidden.length) say("隐藏：" + hidden.join("  "));
   for (const l of langs) {
@@ -215,6 +219,7 @@ export function stampIds(deck: Deck, say: (line: string) => void): string[] {
 
 export async function build(root: string, vid: string | null, say: (line: string) => void = line => console.log(line)): Promise<{ info: Info; written: string[] }> {
   const deck = loadDeck(root);
+  requireImported(deck);
   const written = stampIds(deck, say);
   const name = vid === null ? "index.html" : outputName(root, deck.config, vid);
   const [out, info] = await assemble(deck, vid);

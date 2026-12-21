@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { REPO, spawn, tempDir } from "../harness.ts";
+import { freePort, hasChrome, REPO, spawn, tempDir } from "../harness.ts";
 import { BRAND, EXTRAS, makeTemplate } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -147,5 +147,36 @@ describe("重新导入", () => {
     expect(after.layouts.Blank.zh).toEqual([]);
     expect(after.layouts[BRAND].zh.map((b: Raw) => b.from ?? b.id)).toEqual([4, 5, 6, 20, 8, "mine"]);
     expect(after.master.zh.map((b: Raw) => b.from ?? b.id)).toEqual([30, "page"]);
+  });
+});
+
+describe("写了模板没导入、模板变了", () => {
+  test("deck.json 写了模板但没导入：build、serve、pptx、pdf、check 都停下，提示跑 import-template", async () => {
+    const dir = deck();
+    const port = String(await freePort());
+    for (const args of [["build"], ["serve", "--port", port], ["pptx"], ["pdf"], ["check"]]) {
+      const done = forge(dir, ...args);
+      expect(done.code).toBe(1);
+      expect(done.err).toContain("deck.json 写了模板 base.pptx，还没导入。先跑：bun skeleton/cli.js import-template base.pptx");
+    }
+  });
+
+  test("模板文件和上次导入时不一样：build 和 check 提醒，稿子不变", () => {
+    const dir = imported();
+    expect(forge(dir, "build").out).not.toContain("和上次导入时不一样");
+    const before = readFileSync(join(dir, "deck.forge"), "utf8");
+    writeFileSync(join(dir, "base.pptx"), makeTemplate(720, 405, { "ppt/slideLayouts/slideLayout7.xml": text => text }));
+    const built = forge(dir, "build");
+    expect(built.code).toBe(0);
+    expect(built.out).toContain("注意，模板文件 base.pptx 和上次导入时不一样");
+    if (hasChrome()) expect(forge(dir, "check").out).toContain("注意，模板文件 base.pptx 和上次导入时不一样");
+    expect(readFileSync(join(dir, "deck.forge"), "utf8")).toBe(before);
+  });
+
+  test("拼网页和 check 都点名打印原件", () => {
+    const dir = imported();
+    const built = forge(dir, "build");
+    expect(built.out).toContain(`原件 2 个：版式「${EXTRAS}」的「grid」、版式「${EXTRAS}」的「vector」`);
+    if (hasChrome()) expect(forge(dir, "check").out).toContain(`原件 2 个：版式「${EXTRAS}」的「grid」`);
   });
 });

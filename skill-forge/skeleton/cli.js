@@ -19944,8 +19944,8 @@ function applyBaselines(path) {
 }
 
 // src/forge/build.ts
-import { existsSync as existsSync7, readFileSync as readFileSync13, renameSync as renameSync3, writeFileSync as writeFileSync6 } from "fs";
-import { basename as basename4, join as join9, relative, sep } from "path";
+import { existsSync as existsSync8, readFileSync as readFileSync14, renameSync as renameSync3, writeFileSync as writeFileSync7 } from "fs";
+import { basename as basename4, join as join10, relative as relative2, sep as sep2 } from "path";
 
 // src/deck/build.ts
 import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync9, renameSync as renameSync2, statSync as statSync4, writeFileSync as writeFileSync4 } from "fs";
@@ -24235,8 +24235,13 @@ function flatten(deck, lang, vid) {
   return { doc, pages };
 }
 
-// src/forge/web/blocks.ts
-import { readFileSync as readFileSync11 } from "fs";
+// src/forge/import.ts
+import { createHash as createHash3 } from "crypto";
+import { existsSync as existsSync7, mkdirSync as mkdirSync3, readFileSync as readFileSync11, realpathSync as realpathSync3, statSync as statSync6, writeFileSync as writeFileSync6 } from "fs";
+import { dirname as dirname2, join as join9, relative, resolve as resolve3, sep } from "path";
+
+// src/pptx/layer.ts
+import { createHash as createHash2 } from "crypto";
 
 // src/forge/web/paint.ts
 var SCALE = 2;
@@ -24620,6 +24625,1044 @@ function drawing(definition, w, h) {
   return { layers, insets: [l, t, w - r, h - b] };
 }
 
+// src/pptx/layer.ts
+var ROOT2 = { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT, dx: 0, dy: 0 };
+var SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
+var DEFAULT_LINE_EMU = 9525;
+var DEFAULT_SIZE = 18;
+var LINE_FACTOR = 1.2;
+var RESAMPLE_LIMIT = 20;
+var STANDARD_SLOT2 = { bg1: "lt1", tx1: "dk1", bg2: "lt2", tx2: "dk2" };
+var WEB_IMAGES = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/gif": "gif",
+  "image/bmp": "bmp",
+  "image/webp": "webp",
+  "image/svg+xml": "svg"
+};
+var IMAGE_DIR = "assets/master";
+var PRESET_COLORS = {
+  black: "000000",
+  white: "FFFFFF",
+  red: "FF0000",
+  green: "008000",
+  lime: "00FF00",
+  blue: "0000FF",
+  yellow: "FFFF00",
+  cyan: "00FFFF",
+  aqua: "00FFFF",
+  magenta: "FF00FF",
+  fuchsia: "FF00FF",
+  gray: "808080",
+  grey: "808080",
+  silver: "C0C0C0",
+  maroon: "800000",
+  navy: "000080",
+  olive: "808000",
+  purple: "800080",
+  teal: "008080",
+  orange: "FFA500",
+  dkGray: "A9A9A9",
+  ltGray: "D3D3D3",
+  dkBlue: "00008B",
+  dkRed: "8B0000",
+  dkGreen: "006400"
+};
+var ALIGN2 = { l: "left", ctr: "center", r: "right", just: "justify", dist: "distributed", justLow: "justify", thaiDist: "distributed" };
+var ANCHOR3 = { t: "top", ctr: "center", b: "bottom", just: "top", dist: "top" };
+var VERTICAL2 = { eaVert: "vert", vert: "cw", vert270: "ccw", wordArtVert: "stacked", mongolianVert: "vert" };
+var DASH = {
+  dot: "dotted",
+  sysDot: "dotted",
+  dash: "dashed",
+  sysDash: "dashed",
+  lgDash: "dashed",
+  dashDot: "dashed",
+  lgDashDot: "dashed",
+  lgDashDotDot: "dashed",
+  sysDashDot: "dashed",
+  sysDashDotDot: "dashed"
+};
+var ENDS2 = { triangle: "triangle", arrow: "arrow", stealth: "stealth", diamond: "diamond", oval: "oval" };
+var LINES = new Set(["line", "straightConnector1"]);
+var PATH_KIND = { circle: "c", rect: "r", shape: "s" };
+var FRAMES = {
+  "http://schemas.openxmlformats.org/drawingml/2006/table": "\u8868\u683C",
+  "http://schemas.openxmlformats.org/drawingml/2006/chart": "\u56FE\u8868",
+  "http://schemas.microsoft.com/office/drawing/2014/chartex": "\u56FE\u8868",
+  "http://schemas.openxmlformats.org/drawingml/2006/diagram": "SmartArt"
+};
+var EFFECTS = { glow: "\u53D1\u5149", softEdge: "\u67D4\u5316\u8FB9\u7F18", reflection: "\u5012\u5F71", innerShdw: "\u5185\u9634\u5F71", prstShdw: "\u9884\u8BBE\u9634\u5F71", blur: "\u6A21\u7CCA", fillOverlay: "\u586B\u5145\u53E0\u52A0" };
+var FILL_NAMES = new Set(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"]);
+var clamp = (value) => Math.min(1, Math.max(0, value));
+var number3 = (element, name, fallback = 0) => {
+  const value = element?.getAttribute(name);
+  return value ? Number(value) : fallback;
+};
+var yes = (element, name) => ["1", "true"].includes(element?.getAttribute(name) ?? "");
+var round2 = (value) => Math.round(value * 1e4) / 1e4;
+var level = (index) => `a:lvl${index + 1}pPr`;
+
+class Unreadable extends Error {
+}
+function readPart(presentation, part, where, theme) {
+  const pkg = presentation.pkg;
+  const root = pkg.xml(part).documentElement;
+  const master = root.localName === "sldMaster" ? part : pkg.related(part, REL.slideMaster)[0];
+  const masterRoot = pkg.xml(master).documentElement;
+  const themePart = pkg.related(master, REL.theme)[0];
+  const themeElements = themePart && find(pkg.xml(themePart).documentElement, "a:themeElements");
+  const styles = find(masterRoot, "p:txStyles");
+  const reader = {
+    presentation,
+    theme,
+    format: themeElements && find(themeElements, "a:fmtScheme"),
+    slots: themeElements && find(themeElements, "a:clrScheme"),
+    clrMap: find(masterRoot, "p:clrMap"),
+    textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
+    images: new Map,
+    kept: [],
+    numbers: [],
+    warnings: []
+  };
+  const scope = { part, where, frame: ROOT2, groupFill: undefined };
+  const own = background2(root, scope, reader);
+  const [width, height] = presentation.slideSize().map((size) => size / EMU_PER_PT);
+  const under = own !== null && "image" in own ? [{ from: "bg", image: own.image, bbox: [0, 0, round2(width), round2(height)] }] : [];
+  return {
+    bg: own !== null && "paint" in own ? own.paint : null,
+    blocks: [...under, ...tree(root, scope, reader)],
+    images: reader.images,
+    kept: reader.kept,
+    pageNumber: reader.numbers[0] ?? null,
+    warnings: reader.warnings
+  };
+}
+function tree(root, scope, reader) {
+  const data = find(root, "p:cSld");
+  const shapes = data && find(data, "p:spTree");
+  return shapes ? elements(shapes).flatMap((element) => top(element, scope, reader)) : [];
+}
+function top(element, scope, reader) {
+  const read = READERS[element.localName ?? ""];
+  if (!read)
+    return [];
+  const shape = core(element);
+  const { name, hidden, placeholder } = nonVisual2(shape);
+  const id = shapeId2(element);
+  if (placeholder) {
+    slot(shape, scope, reader);
+    return [];
+  }
+  if (hidden)
+    return [];
+  try {
+    return read(element, scope, reader).map((block) => ({ from: id, ...block }));
+  } catch (error) {
+    if (!(error instanceof Unreadable))
+      throw error;
+    reader.kept.push({ id, name: name || error.message, why: error.message });
+    return [{ keep: id, name: name || error.message, bbox: boxOf(shape, scope) }];
+  }
+}
+function boxOf(shape, scope) {
+  const xfrm = [...walk(shape)].find((node) => node.localName === "xfrm");
+  return placed(xfrm, scope.frame)?.box.map(round2) ?? [0, 0, 0, 0];
+}
+function slot(shape, scope, reader) {
+  const visual = find(elements(shape)[0], "p:nvPr");
+  if (find(visual, "p:ph").getAttribute("type") !== "sldNum")
+    return;
+  const properties = find(shape, "p:spPr");
+  const box = placed(properties && find(properties, "a:xfrm"), scope.frame)?.box.map(round2) ?? null;
+  const sized = [...walk(shape)].find((node) => ["defRPr", "rPr", "endParaRPr"].includes(node.localName ?? "") && node.getAttribute("sz"));
+  reader.numbers.push({ bbox: box, size: sized ? Number(sized.getAttribute("sz")) / 100 : null });
+}
+function children3(parent, scope, reader) {
+  return elements(parent).flatMap((element) => (READERS[element.localName ?? ""] ?? (() => []))(element, scope, reader));
+}
+var READERS = {
+  sp: shape,
+  cxnSp: shape,
+  pic: picture,
+  grpSp: group2,
+  graphicFrame: graphicFrame2,
+  contentPart: () => {
+    throw new Unreadable("\u58A8\u8FF9");
+  },
+  AlternateContent: (element, scope, reader) => {
+    const options = elements(element);
+    const pick = options.find((option) => option.localName === "Fallback") ?? options.find((option) => option.localName === "Choice");
+    return pick ? children3(pick, scope, reader) : [];
+  }
+};
+function nonVisual2(element) {
+  const info = elements(element)[0];
+  const properties = info && find(info, "p:cNvPr");
+  const visual = info && find(info, "p:nvPr");
+  return { name: properties?.getAttribute("name") ?? "", hidden: yes(properties, "hidden"), placeholder: !!(visual && find(visual, "p:ph")) };
+}
+function label3(element, scope) {
+  const { name } = nonVisual2(element);
+  return name ? `${scope.where}\u91CC\u7684\u300C${name}\u300D` : `${scope.where}\u91CC\u7684\u4E00\u4E2A\u5F62\u72B6`;
+}
+function placed(xfrm, frame) {
+  if (!xfrm)
+    return null;
+  const [offset, extent] = [find(xfrm, "a:off"), find(xfrm, "a:ext")];
+  const box = [number3(offset, "x") * frame.sx + frame.dx, number3(offset, "y") * frame.sy + frame.dy, number3(extent, "cx") * frame.sx, number3(extent, "cy") * frame.sy];
+  return { box, rot: number3(xfrm, "rot") / 60000, flipH: yes(xfrm, "flipH"), flipV: yes(xfrm, "flipV") };
+}
+function turn({ rot, flipH, flipV }) {
+  const angle = ((flipH && flipV ? rot + 180 : rot) % 360 + 360) % 360;
+  const out = {};
+  if (round2(angle))
+    out.rot = round2(angle);
+  if (flipH !== flipV)
+    out.flip = flipH ? "h" : "v";
+  return out;
+}
+function shape(element, scope, reader) {
+  const { hidden, placeholder } = nonVisual2(element);
+  if (hidden || placeholder)
+    return [];
+  const properties = find(element, "p:spPr");
+  const at = placed(properties && find(properties, "a:xfrm"), scope.frame);
+  if (!at)
+    return [];
+  const style = find(element, "p:style");
+  const where = label3(element, scope);
+  const look = { ...fillOf(properties, style, scope, reader, where), ...lineOf(properties, style, reader), ...effectOf(properties, style, reader, where) };
+  const geometry = geometryOf(properties);
+  const [, , w, h] = at.box;
+  if (geometry.kind === "preset" && LINES.has(geometry.name))
+    return lineBlock(at, look);
+  const text = textOf2(element, style, reader);
+  const base = { bbox: [...at.box], ...turn(at), ...look, ...text.props };
+  if (geometry.kind === "preset" && !Object.keys(geometry.adjust).length && geometry.name !== "roundRect") {
+    if (geometry.name === "rect")
+      return [{ rect: text.content, ...base }];
+    if (geometry.name === "ellipse")
+      return [{ ellipse: text.content, ...base }];
+    if (PRESETS.has(geometry.name))
+      return [{ preset: geometry.name, text: text.content, ...base }];
+  }
+  if (geometry.kind === "preset" && geometry.name === "roundRect")
+    return [{ rect: text.content, corner_radius: round2(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), ...base }];
+  const outline = geometry.kind === "preset" ? presetDrawing(geometry.name, w, h, geometry.adjust) : drawing(geometry.definition, w, h);
+  if (!outline) {
+    reader.warnings.push(`${where}\u662F PowerPoint \u7684\u300C${geometry.kind === "preset" ? geometry.name : ""}\u300D\u5F62\u72B6\uFF0C\u642C\u6210\u4E86\u77E9\u5F62`);
+    return [{ rect: text.content, ...base }];
+  }
+  return paths(outline, base, text.content);
+}
+function adjustment(adjust, name, fallback) {
+  const match = /^\S+ val (-?[\d.]+)$/.exec(adjust[name] ?? "");
+  return (match ? Number(match[1]) : fallback) / 1e5;
+}
+function paths(outline, base, content) {
+  const { fill: _, stroke: __, ...rest } = base;
+  return outline.layers.map((layer, index) => {
+    const block = { path: layer.d, ...rest };
+    if (layer.fill !== null && base.fill !== undefined)
+      block.fill = base.fill;
+    if (layer.stroke && base.stroke !== undefined)
+      block.stroke = base.stroke;
+    if (index === outline.layers.length - 1 && content !== "")
+      block.text = content;
+    return block;
+  });
+}
+function lineBlock(at, look) {
+  if (look.stroke === undefined)
+    return [];
+  const [x, y, w, h] = at.box;
+  const [cx, cy] = [x + w / 2, y + h / 2];
+  const angle = at.rot * Math.PI / 180;
+  const ends = [
+    [at.flipH ? x + w : x, at.flipV ? y + h : y],
+    [at.flipH ? x : x + w, at.flipV ? y : y + h]
+  ].map(([px, py]) => [cx + (px - cx) * Math.cos(angle) - (py - cy) * Math.sin(angle), cy + (px - cx) * Math.sin(angle) + (py - cy) * Math.cos(angle)]);
+  const [[x1, y1], [x2, y2]] = ends;
+  const [left, top] = [Math.min(x1, x2), Math.min(y1, y2)];
+  const { fill: _, shadow: __, ...rest } = look;
+  return [{ line: `${round2(x1 - left)},${round2(y1 - top)}->${round2(x2 - left)},${round2(y2 - top)}`, bbox: [left, top, Math.abs(x2 - x1), Math.abs(y2 - y1)], ...rest }];
+}
+function geometryOf(properties) {
+  const custom = properties && find(properties, "a:custGeom");
+  if (custom)
+    return { kind: "custom", definition: customDefinition(custom) };
+  const preset = properties && find(properties, "a:prstGeom");
+  const list = preset && find(preset, "a:avLst");
+  const adjust = Object.fromEntries((list ? findAll(list, "a:gd") : []).map((guide) => [guide.getAttribute("name") ?? "", `${guide.getAttribute("name")} ${guide.getAttribute("fmla")}`]));
+  return { kind: "preset", name: preset?.getAttribute("prst") ?? "rect", adjust };
+}
+var PATH_STEPS = {
+  moveTo: (step) => `M ${points2(step)}`,
+  lnTo: (step) => `L ${points2(step)}`,
+  quadBezTo: (step) => `Q ${points2(step)}`,
+  cubicBezTo: (step) => `C ${points2(step)}`,
+  arcTo: (step) => ["A", ...["wR", "hR", "stAng", "swAng"].map((name) => step.getAttribute(name) ?? "0")].join(" "),
+  close: () => "Z"
+};
+function points2(step) {
+  return findAll(step, "a:pt").map((point) => `${point.getAttribute("x") ?? "0"} ${point.getAttribute("y") ?? "0"}`).join(" ");
+}
+function customDefinition(custom) {
+  const guides = (tag) => {
+    const list = find(custom, tag);
+    return (list ? findAll(list, "a:gd") : []).map((guide) => `${guide.getAttribute("name")} ${guide.getAttribute("fmla")}`);
+  };
+  const rect = find(custom, "a:rect");
+  const list = find(custom, "a:pathLst");
+  const paths = (list ? findAll(list, "a:path") : []).map((path) => {
+    const d = elements(path).flatMap((step) => PATH_STEPS[step.localName ?? ""] ? [PATH_STEPS[step.localName ?? ""](step)] : []).join(" ");
+    const out = { d };
+    if (number3(path, "w"))
+      out.w = number3(path, "w");
+    if (number3(path, "h"))
+      out.h = number3(path, "h");
+    if (path.getAttribute("fill"))
+      out.fill = path.getAttribute("fill");
+    if (["0", "false"].includes(path.getAttribute("stroke") ?? ""))
+      out.stroke = false;
+    return out;
+  });
+  return { av: guides("a:avLst"), gd: guides("a:gdLst"), ...rect ? { rect: ["l", "t", "r", "b"].map((side) => rect.getAttribute(side) ?? "0").join(" ") } : {}, paths };
+}
+function picture(element, scope, reader) {
+  const { hidden, placeholder } = nonVisual2(element);
+  if (hidden || placeholder)
+    return [];
+  const properties = find(element, "p:spPr");
+  const at = placed(properties && find(properties, "a:xfrm"), scope.frame);
+  const fill = find(element, "p:blipFill");
+  const blip = fill && find(fill, "a:blip");
+  if (!at || !blip)
+    return [];
+  const where = label3(element, scope);
+  const key = imageOf(blip, scope, reader);
+  const crop = fill && find(fill, "a:srcRect");
+  const [l, t, r, b] = ["l", "t", "r", "b"].map((side) => number3(crop, side) / 1e5);
+  const [x, y, w, h] = at.box;
+  const [fullW, fullH] = [w / (1 - l - r || 1), h / (1 - t - b || 1)];
+  const block = { image: key, bbox: [x - l * fullW, y - t * fullH, fullW, fullH], ...turn(at) };
+  const geometry = geometryOf(properties);
+  const clip = geometry.kind === "preset" && geometry.name === "ellipse" ? { ellipse: "", bbox: [...at.box] } : geometry.kind === "preset" && geometry.name === "roundRect" ? { rect: "", corner_radius: round2(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), bbox: [...at.box] } : l || t || r || b ? { rect: "", bbox: [...at.box] } : null;
+  if (clip)
+    block.clip = clip;
+  const transparency = find(blip, "a:alphaModFix");
+  if (transparency)
+    block.opacity = round2(number3(transparency, "amt", 1e5) / 1e5);
+  const border = lineOf(properties, find(element, "p:style"), reader);
+  return border.stroke === undefined ? [block] : [block, { rect: "", bbox: [...at.box], ...turn(at), ...border }];
+}
+function imageOf(blip, scope, reader) {
+  const pkg = reader.presentation.pkg;
+  const svg = blip.getElementsByTagNameNS(SVG_NS, "svgBlip")[0];
+  const id = (svg ?? blip).getAttributeNS(NS.r, "embed") || blip.getAttributeNS(NS.r, "embed");
+  if (!id)
+    throw new Unreadable("\u94FE\u5230\u6A21\u677F\u5916\u9762\u7684\u56FE\u7247");
+  const rel = pkg.rels(scope.part).find((item) => item.id === id);
+  if (!rel || rel.external)
+    throw new Unreadable("\u627E\u4E0D\u5230\u7684\u56FE\u7247");
+  const target = rel.target;
+  const type = pkg.contentType(target);
+  const extension = WEB_IMAGES[type];
+  if (!extension)
+    throw new Unreadable(`${target.slice(target.lastIndexOf(".") + 1)} \u56FE\u7247`);
+  const bytes = pkg.data(target);
+  const key = `${IMAGE_DIR}/${createHash2("sha256").update(bytes).digest("hex").slice(0, 12)}.${extension}`;
+  reader.images.set(key, { type, bytes });
+  return key;
+}
+function group2(element, scope, reader) {
+  if (nonVisual2(element).hidden)
+    return [];
+  const properties = find(element, "p:grpSpPr");
+  const xfrm = properties && find(properties, "a:xfrm");
+  const at = placed(xfrm, scope.frame);
+  const own = properties && elements(properties).find((child) => FILL_NAMES.has(child.localName ?? ""));
+  const groupFill = own ? readFill(own, reader, undefined) : scope.groupFill;
+  const fill = groupFill?.kind === "group" ? scope.groupFill : groupFill;
+  if (!at)
+    return children3(element, { ...scope, groupFill: fill }, reader);
+  const [offset, extent] = [find(xfrm, "a:chOff"), find(xfrm, "a:chExt")];
+  const [x, y, w, h] = at.box;
+  const sx = number3(extent, "cx") ? w / number3(extent, "cx") : scope.frame.sx;
+  const sy = number3(extent, "cy") ? h / number3(extent, "cy") : scope.frame.sy;
+  const local = !!round2(at.rot) || at.flipH || at.flipV;
+  const frame = { sx, sy, dx: (local ? 0 : x) - number3(offset, "x") * sx, dy: (local ? 0 : y) - number3(offset, "y") * sy };
+  const members = children3(element, { ...scope, frame, groupFill: fill }, reader);
+  if (!members.length)
+    return [];
+  return [local ? { group: members, local_coord: true, bbox: [...at.box], ...turn(at) } : { group: members }];
+}
+function graphicFrame2(element) {
+  const { hidden } = nonVisual2(element);
+  if (hidden)
+    return [];
+  const data = element.getElementsByTagNameNS(NS.a, "graphicData")[0];
+  throw new Unreadable(FRAMES[data?.getAttribute("uri") ?? ""] ?? "\u5D4C\u5165\u7684\u5BF9\u8C61");
+}
+function background2(root, scope, reader) {
+  const data = find(root, "p:cSld");
+  const bg = data && find(data, "p:bg");
+  if (!bg)
+    return null;
+  const properties = find(bg, "p:bgPr");
+  const reference = find(bg, "p:bgRef");
+  const fill = properties ? elements(properties).find((child) => FILL_NAMES.has(child.localName ?? "")) : reference && styleEntry(reader, number3(reference, "idx") >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst", number3(reference, "idx") >= 1001 ? number3(reference, "idx") - 1000 : number3(reference, "idx"));
+  if (!fill)
+    return reference ? { paint: "#FFFFFF" } : null;
+  const read = readFill(fill, reader, reference && toneIn(reference, reader, undefined));
+  if (read.kind === "paint")
+    return { paint: read.paint };
+  if (read.kind === "none")
+    return { paint: "#FFFFFF" };
+  if (read.kind === "image") {
+    const blip = find(read.blip, "a:blip");
+    try {
+      if (!blip)
+        return null;
+      const key = imageOf(blip, scope, reader);
+      if (find(read.blip, "a:tile"))
+        reader.warnings.push(`${scope.where}\u7684\u5E95\u8272\u56FE\u7247\u662F\u5E73\u94FA\u7684\uFF0C\u642C\u6210\u4E86\u62C9\u4F38\u94FA\u6EE1`);
+      return { image: key };
+    } catch (error) {
+      if (!(error instanceof Unreadable))
+        throw error;
+      reader.warnings.push(`${scope.where}\u7684\u5E95\u8272\u662F${error.message}\uFF0C\u6CA1\u642C`);
+      return null;
+    }
+  }
+  reader.warnings.push(`${scope.where}\u7684\u5E95\u8272\u662F${read.kind === "unsupported" ? read.what : "\u7EC4\u5408\u7684\u586B\u5145"}\uFF0C\u6CA1\u642C`);
+  return null;
+}
+function styleEntry(reader, list, index) {
+  if (index < 1)
+    return;
+  const found = reader.format && find(reader.format, list);
+  return found && elements(found)[index - 1];
+}
+var FILLS = {
+  noFill: () => ({ kind: "none" }),
+  solidFill: (element, reader, placeholder) => {
+    const tone = toneIn(element, reader, placeholder);
+    return tone ? { kind: "paint", paint: colorText(tone) } : { kind: "none" };
+  },
+  gradFill: (element, reader, placeholder) => {
+    const paint = gradient2(element, reader, placeholder);
+    return paint === null ? { kind: "none" } : { kind: "paint", paint };
+  },
+  blipFill: (element) => ({ kind: "image", blip: element }),
+  pattFill: () => ({ kind: "unsupported", what: "\u56FE\u6848\u586B\u5145" }),
+  grpFill: () => ({ kind: "group" })
+};
+function readFill(element, reader, placeholder) {
+  return (FILLS[element.localName ?? ""] ?? (() => ({ kind: "none" })))(element, reader, placeholder);
+}
+function fillOf(properties, style, scope, reader, where) {
+  const own = properties && elements(properties).find((child) => FILL_NAMES.has(child.localName ?? ""));
+  const reference = style && find(style, "a:fillRef");
+  const index = number3(reference, "idx");
+  const entry = own ?? (reference && styleEntry(reader, index >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst", index >= 1001 ? index - 1000 : index));
+  if (!entry)
+    return {};
+  const fill = readFill(entry, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
+  const resolved = fill.kind === "group" ? scope.groupFill ?? { kind: "none" } : fill;
+  if (resolved.kind === "paint")
+    return { fill: resolved.paint };
+  if (resolved.kind === "image")
+    reader.warnings.push(`${where}\u7528\u56FE\u7247\u586B\u5145\uFF0C\u586B\u5145\u6CA1\u642C`);
+  if (resolved.kind === "unsupported")
+    reader.warnings.push(`${where}\u7528${resolved.what}\uFF0C\u586B\u5145\u6CA1\u642C`);
+  return {};
+}
+function lineOf(properties, style, reader) {
+  const own = properties && find(properties, "a:ln");
+  const reference = style && find(style, "a:lnRef");
+  const base = reference && styleEntry(reader, "a:lnStyleLst", number3(reference, "idx"));
+  const ownFill = own && elements(own).find((child) => FILL_NAMES.has(child.localName ?? ""));
+  const fill = ownFill ?? (base && elements(base).find((child) => FILL_NAMES.has(child.localName ?? "")));
+  if (!fill)
+    return {};
+  const read = readFill(fill, reader, ownFill ? undefined : reference && toneIn(reference, reader, undefined));
+  if (read.kind !== "paint")
+    return {};
+  const pick = (tag) => (own && find(own, tag)) ?? (base && find(base, tag));
+  const attribute = (name) => own?.getAttribute(name) || base?.getAttribute(name) || "";
+  const out = { stroke: read.paint, line_width: round2(Number(attribute("w") || DEFAULT_LINE_EMU) / EMU_PER_PT) };
+  const dash = DASH[pick("a:prstDash")?.getAttribute("val") ?? ""] ?? (pick("a:custDash") ? "dashed" : undefined);
+  if (dash)
+    out.dash = dash;
+  const ends = [pick("a:headEnd"), pick("a:tailEnd")].map((end) => ENDS2[end?.getAttribute("type") ?? ""] ?? "none");
+  const rounded = attribute("cap") === "rnd";
+  if (ends.some((end) => end !== "none") || rounded)
+    out.line_ends = [...ends, ...rounded ? ["round"] : []];
+  return out;
+}
+function effectOf(properties, style, reader, where) {
+  const own = properties && find(properties, "a:effectLst");
+  const reference = style && find(style, "a:effectRef");
+  const entry = reference && styleEntry(reader, "a:effectStyleLst", number3(reference, "idx"));
+  const list = own ?? (entry && find(entry, "a:effectLst"));
+  if (!list)
+    return {};
+  const others = elements(list).flatMap((effect) => EFFECTS[effect.localName ?? ""] ? [EFFECTS[effect.localName ?? ""]] : []);
+  if (others.length)
+    reader.warnings.push(`${where}\u7684${others.join("\u3001")}\u6548\u679C\u6CA1\u642C`);
+  const shadow = find(list, "a:outerShdw");
+  const tone = shadow && toneIn(shadow, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
+  if (!shadow || !tone)
+    return {};
+  return { shadow: { blur: round2(number3(shadow, "blurRad") / EMU_PER_PT), dist: round2(number3(shadow, "dist") / EMU_PER_PT), angle: round2(number3(shadow, "dir") / 60000), color: colorText(tone) } };
+}
+function textOf2(element, style, reader) {
+  const body = find(element, "p:txBody");
+  if (!body)
+    return { content: "", props: {} };
+  const properties = find(body, "a:bodyPr");
+  const autofit = properties && find(properties, "a:normAutofit");
+  const scale = number3(autofit, "fontScale", 1e5) / 1e5;
+  const reference = style && find(style, "a:fontRef");
+  const fontRef = reference ? { slot: reference.getAttribute("idx") ?? "none", tone: toneIn(reference, reader, undefined) } : null;
+  const list = find(body, "a:lstStyle");
+  const paragraphs = findAll(body, "a:p").map((paragraph) => paragraphOf(paragraph, list, fontRef, scale, reader));
+  if (!paragraphs.some((paragraph) => paragraph.runs.some((run) => run.field !== undefined || String(run.text ?? "").trim())))
+    return { content: "", props: {} };
+  const props = {
+    v_alignment: ANCHOR3[properties?.getAttribute("anchor") ?? "t"] ?? "top",
+    margin: [number3(properties, "lIns", 91440), number3(properties, "rIns", 91440), number3(properties, "tIns", 45720), number3(properties, "bIns", 45720)].map((value) => round2(value / EMU_PER_PT))
+  };
+  if (properties?.getAttribute("wrap") === "none")
+    props.word_wrap = false;
+  const vertical = VERTICAL2[properties?.getAttribute("vert") ?? ""];
+  if (vertical)
+    props.text_dir = vertical;
+  return { content: paragraphs, props };
+}
+function paragraphOf(paragraph, list, fontRef, scale, reader) {
+  const properties = find(paragraph, "a:pPr");
+  const depth = number3(properties, "lvl");
+  const levels = [list, ...reader.textStyles].map((styles) => styles && find(styles, level(depth)));
+  const chain = (tag) => [properties, ...levels].map((node) => node && find(node, tag));
+  const attribute = (name) => [properties, ...levels].find((node) => node?.getAttribute(name))?.getAttribute(name) ?? "";
+  const defaults = chain("a:defRPr");
+  const runStyle = (own) => runSt(own, defaults, fontRef, scale, reader);
+  const runs = elements(paragraph).flatMap((part) => {
+    const own = find(part, "a:rPr");
+    const st = runStyle(own);
+    const extra = {};
+    if (number3(own, "baseline"))
+      extra.baseline = number3(own, "baseline") / 1000;
+    if (number3(own, "spc"))
+      extra.char_spacing = number3(own, "spc") / 100;
+    if (part.localName === "r")
+      return [{ text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
+    if (part.localName === "br")
+      return [{ text: `
+`, st: st.text }];
+    if (part.localName === "fld")
+      return [part.getAttribute("type") === "slidenum" ? { field: "page", st: st.text, ...extra } : { text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
+    return [];
+  });
+  const end = runStyle(find(paragraph, "a:endParaRPr"));
+  const out = { runs, st: end.text };
+  const align = ALIGN2[attribute("algn")];
+  if (align)
+    out.alignment = align;
+  const first = elements(paragraph).find((part) => part.localName === "r");
+  const size = first ? runStyle(find(first, "a:rPr")).size : end.size;
+  const spacing = chain("a:lnSpc").find(Boolean);
+  const percent = spacing && find(spacing, "a:spcPct");
+  const fixed = spacing && find(spacing, "a:spcPts");
+  if (percent)
+    out.line_spacing = round2(number3(percent, "val") / 1e5);
+  else if (fixed)
+    out.line_spacing = `${round2(number3(fixed, "val") / 100)}pt`;
+  for (const [tag, key] of [["a:spcBef", "space_before"], ["a:spcAft", "space_after"]]) {
+    const space = chain(tag).find(Boolean);
+    const points = space && find(space, "a:spcPts");
+    const share = space && find(space, "a:spcPct");
+    if (points)
+      out[key] = round2(number3(points, "val") / 100);
+    else if (share)
+      out[key] = round2(number3(share, "val") / 1e5 * size * LINE_FACTOR);
+  }
+  return out;
+}
+function runSt(own, defaults, fontRef, scale, reader) {
+  const [paragraphDefault, shapeList, ...shared] = defaults;
+  const chain = [own, paragraphDefault, shapeList];
+  const later = shared;
+  const attribute = (name) => [...chain, ...later].find((node) => node?.hasAttribute(name))?.getAttribute(name) ?? null;
+  const size = round2(Number(attribute("sz") ?? DEFAULT_SIZE * 100) / 100 * scale);
+  const flag = (name, off) => {
+    const value = attribute(name);
+    return value !== null && value !== off && value !== "0" && value !== "false";
+  };
+  const fillOfNode = (node) => node && elements(node).find((child) => child.localName === "solidFill" || child.localName === "gradFill");
+  const colorNode = chain.map(fillOfNode).find(Boolean);
+  const laterNode = later.map(fillOfNode).find(Boolean);
+  const tone = colorNode ? firstTone(colorNode, reader) : fontRef?.tone ?? (laterNode ? firstTone(laterNode, reader) : null);
+  const face = (tag, kind) => {
+    const early = chain.map((node) => node && find(node, tag)?.getAttribute("typeface")).find(Boolean);
+    const fromRef = fontRef && fontRef.slot !== "none" ? `+${fontRef.slot === "major" ? "mj" : "mn"}-${kind}` : null;
+    const typeface = early ?? fromRef ?? later.map((node) => node && find(node, tag)?.getAttribute("typeface")).find(Boolean) ?? null;
+    return typeface && themeFont(typeface, reader);
+  };
+  const parts = [`${size}pt`];
+  if (flag("b", "0"))
+    parts.push("bold");
+  if (flag("i", "0"))
+    parts.push("italic");
+  if (flag("u", "none"))
+    parts.push("underline");
+  if (flag("strike", "noStrike"))
+    parts.push("strike");
+  parts.push(tone ? colorText(tone) : "#tx1");
+  const latin = face("a:latin", "lt");
+  const ea = face("a:ea", "ea");
+  if (latin)
+    parts.push(`lt:${latin}`);
+  if (ea)
+    parts.push(`ea:${ea}`);
+  return { text: parts.join(", "), size };
+}
+function themeFont(typeface, reader) {
+  const match = /^\+(mj|mn)-(lt|ea|cs)$/.exec(typeface);
+  if (!match)
+    return typeface;
+  const fonts = reader.theme.fonts[match[1] === "mj" ? "major" : "minor"];
+  return (match[2] === "ea" ? fonts?.ea : match[2] === "lt" ? fonts?.latin : null) || null;
+}
+function firstTone(fill, reader) {
+  if (fill.localName === "solidFill")
+    return toneIn(fill, reader, undefined);
+  const list = find(fill, "a:gsLst");
+  const first = list && findAll(list, "a:gs")[0];
+  return first ? toneIn(first, reader, undefined) : null;
+}
+function gradient2(element, reader, placeholder) {
+  const list = find(element, "a:gsLst");
+  const stops = (list ? findAll(list, "a:gs") : []).flatMap((stop) => {
+    const tone = toneIn(stop, reader, placeholder);
+    return tone ? [{ at: number3(stop, "pos") / 1e5, tone }] : [];
+  }).sort((a, b) => a.at - b.at);
+  if (!stops.length)
+    return null;
+  if (stops.length === 1)
+    return colorText(stops[0].tone);
+  const path = find(element, "a:path");
+  const linear = find(element, "a:lin");
+  const focus = path && find(path, "a:fillToRect");
+  const spec = path ? `${PATH_KIND[path.getAttribute("path") ?? ""] ?? "c"}${focus ? round2(number3(focus, "l") / 1000) : 50},${focus ? round2(number3(focus, "t") / 1000) : 50}` : `${round2(number3(linear, "ang") / 60000)}`;
+  return `${evenly(stops, reader).map(colorText).join(",")}@${spec}`;
+}
+function evenly(stops, reader) {
+  const last = stops.length - 1;
+  if (stops.every((stop, index) => Math.abs(stop.at - index / last) < 0.005))
+    return stops.map((stop) => stop.tone);
+  const steps = Math.min(RESAMPLE_LIMIT, 1000 / stops.reduce((divisor, stop) => gcd(divisor, Math.round(stop.at * 1000)), 1000));
+  return Array.from({ length: steps + 1 }, (_, index) => {
+    const at = index / steps;
+    const after = stops.findIndex((stop) => stop.at >= at - 0.000000001);
+    if (after <= 0)
+      return stops[after < 0 ? last : 0].tone;
+    const [a, b] = [stops[after - 1], stops[after]];
+    if (Math.abs(b.at - at) < 0.000000001)
+      return b.tone;
+    const t = (at - a.at) / (b.at - a.at);
+    return { name: null, rgb: rgbOf2(blend(hex(resolved(a.tone, reader)), hex(resolved(b.tone, reader)), t)), alpha: a.tone.alpha + (b.tone.alpha - a.tone.alpha) * t };
+  });
+}
+function gcd(a, b) {
+  return b ? gcd(b, a % b) : a;
+}
+function resolved(tone, reader) {
+  return tone.name ? rgbOf2(reader.theme.colors[tone.name] ?? hex(tone.rgb)) : tone.rgb;
+}
+function rgbOf2(text) {
+  return [0, 2, 4].map((at) => parseInt(text.slice(at, at + 2), 16) / 255);
+}
+function hex(rgb) {
+  return rgb.map((channel) => Math.round(clamp(channel) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+function colorText(tone) {
+  const alpha = Math.round(clamp(tone.alpha) * 255);
+  return `#${alpha < 255 ? alpha.toString(16).padStart(2, "0").toUpperCase() : ""}${tone.name ?? hex(tone.rgb)}`;
+}
+var BASES = {
+  srgbClr: (element) => plain(element.getAttribute("val") ?? "000000"),
+  sysClr: (element) => plain(element.getAttribute("lastClr") ?? (element.getAttribute("val") === "window" ? "FFFFFF" : "000000")),
+  prstClr: (element) => {
+    const value = PRESET_COLORS[element.getAttribute("val") ?? ""];
+    return value ? plain(value) : null;
+  },
+  scrgbClr: (element) => ({ name: null, rgb: ["r", "g", "b"].map((name) => fromLinear(number3(element, name) / 1e5)), alpha: 1 }),
+  hslClr: (element) => ({ name: null, rgb: fromHsl([number3(element, "hue") / 60000 / 360, number3(element, "sat") / 1e5, number3(element, "lum") / 1e5]), alpha: 1 }),
+  schemeClr: (element, reader, placeholder) => scheme2(element.getAttribute("val") ?? "", reader, placeholder)
+};
+function plain(text) {
+  return { name: null, rgb: rgbOf2(/^[0-9A-Fa-f]{6}$/.test(text) ? text : "000000"), alpha: 1 };
+}
+function scheme2(value, reader, placeholder) {
+  if (value === "phClr")
+    return placeholder ?? null;
+  const named = SCHEME_COLORS.includes(value) ? value : ["bg1", "tx1", "bg2", "tx2"].find((name) => (reader.clrMap?.getAttribute(name) || STANDARD_SLOT2[name]) === value);
+  if (named)
+    return { name: named, rgb: rgbOf2(reader.theme.colors[named] ?? "000000"), alpha: 1 };
+  const slot = reader.slots && find(reader.slots, `a:${value}`);
+  const tone = slot && toneIn(slot, reader, undefined);
+  return tone ? { ...tone, name: null } : null;
+}
+function toneIn(parent, reader, placeholder) {
+  const color = elements(parent).find((child) => BASES[child.localName ?? ""]);
+  if (!color)
+    return null;
+  const base = BASES[color.localName ?? ""](color, reader, placeholder);
+  return base && elements(color).reduce((tone, change) => transform(tone, change, reader), base);
+}
+var TRANSFORMS = {
+  alpha: (tone, value) => ({ ...tone, alpha: clamp(value) }),
+  alphaMod: (tone, value) => ({ ...tone, alpha: clamp(tone.alpha * value) }),
+  alphaOff: (tone, value) => ({ ...tone, alpha: clamp(tone.alpha + value) }),
+  lumMod: (tone, value) => hsl(tone, ([h, s, l]) => [h, s, l * value]),
+  lumOff: (tone, value) => hsl(tone, ([h, s, l]) => [h, s, l + value]),
+  satMod: (tone, value) => hsl(tone, ([h, s, l]) => [h, s * value, l]),
+  satOff: (tone, value) => hsl(tone, ([h, s, l]) => [h, s + value, l]),
+  hueMod: (tone, value) => hsl(tone, ([h, s, l]) => [h * value, s, l]),
+  hueOff: (tone, value) => hsl(tone, ([h, s, l]) => [h + value * 1e5 / 60000 / 360, s, l]),
+  shade: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => fromLinear(toLinear(channel) * value)) }),
+  tint: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => fromLinear(1 - (1 - toLinear(channel)) * value)) }),
+  inv: (tone) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => 1 - channel) }),
+  gray: (tone) => {
+    const luma = 0.299 * tone.rgb[0] + 0.587 * tone.rgb[1] + 0.114 * tone.rgb[2];
+    return { name: null, alpha: tone.alpha, rgb: [luma, luma, luma] };
+  },
+  comp: (tone) => hsl(tone, ([h, s, l]) => [h + 0.5, s, l])
+};
+function transform(tone, change, reader) {
+  const apply = TRANSFORMS[change.localName ?? ""];
+  if (!apply)
+    return tone;
+  const base = tone.name && change.localName !== "alpha" && change.localName !== "alphaMod" && change.localName !== "alphaOff" ? { ...tone, rgb: resolved(tone, reader) } : tone;
+  return apply(base, number3(change, "val") / 1e5);
+}
+function hsl(tone, change) {
+  const [h, s, l] = change(toHsl(tone.rgb));
+  return { name: null, alpha: tone.alpha, rgb: fromHsl([(h % 1 + 1) % 1, clamp(s), clamp(l)]) };
+}
+function toHsl([r, g, b]) {
+  const [high, low] = [Math.max(r, g, b), Math.min(r, g, b)];
+  const l = (high + low) / 2;
+  if (high === low)
+    return [0, 0, l];
+  const d = high - low;
+  const s = l > 0.5 ? d / (2 - high - low) : d / (high + low);
+  const h = high === r ? (g - b) / d + (g < b ? 6 : 0) : high === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+function fromHsl([h, s, l]) {
+  if (!s)
+    return [l, l, l];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const channel = (t) => {
+    const u = (t % 1 + 1) % 1;
+    return u < 1 / 6 ? p + (q - p) * 6 * u : u < 1 / 2 ? q : u < 2 / 3 ? p + (q - p) * (2 / 3 - u) * 6 : p;
+  };
+  return [channel(h + 1 / 3), channel(h), channel(h - 1 / 3)];
+}
+function toLinear(channel) {
+  return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+}
+function fromLinear(channel) {
+  const value = clamp(channel);
+  return value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
+}
+
+// src/forge/import.ts
+var isRaw4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var fromTemplate = (b) => isRaw4(b) && (b.from !== undefined || b.keep !== undefined);
+var round3 = (value) => Math.round(value * 100) / 100;
+function fingerprint(path) {
+  return createHash3("sha256").update(readFileSync11(path)).digest("hex").slice(0, 16);
+}
+function templateOf(root, template) {
+  const path = resolve3(root, template);
+  if (!existsSync7(path) || !statSync6(path).isFile())
+    throw new DeckError(`deck.json \u7684 pptx.template \u6307\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${template}`);
+  return realpathSync3(path);
+}
+function requireImported(deck) {
+  const template = deck.config.pptx.template;
+  if (template && deck.imported === null)
+    throw new DeckError(`deck.json \u5199\u4E86\u6A21\u677F ${template}\uFF0C\u8FD8\u6CA1\u5BFC\u5165\u3002\u5148\u8DD1\uFF1Abun skeleton/cli.js import-template ${template}`);
+}
+function drift(deck) {
+  const template = deck.config.pptx.template;
+  if (!template || deck.imported === null)
+    return null;
+  const path = resolve3(deck.root, template);
+  if (!existsSync7(path))
+    return `\u6A21\u677F\u6587\u4EF6 ${template} \u4E0D\u5728\u4E86\u3002\u7F51\u9875\u7167\u6837\u62FC\uFF0C\u8F6C PPTX \u8981\u7528\u5B83`;
+  if (fingerprint(path) !== deck.imported)
+    return `\u6A21\u677F\u6587\u4EF6 ${template} \u548C\u4E0A\u6B21\u5BFC\u5165\u65F6\u4E0D\u4E00\u6837\u3002\u7A3F\u5B50\u6CA1\u53D8\uFF1B\u8981\u7528\u65B0\u6A21\u677F\uFF0C\u8DD1 bun skeleton/cli.js import-template ${template} --replace`;
+  return null;
+}
+function keptLine(deck) {
+  const kept = layersOf(deck).flatMap(([where, layer]) => (layer.blocks.get(deck.langs[0]) ?? []).filter((b) => b.keep !== undefined).map((b) => `${layerName(where)}\u7684\u300C${typeof b.name === "string" && b.name ? b.name : `\u539F\u4EF6 ${b.keep}`}\u300D`));
+  return kept.length ? `\u539F\u4EF6 ${kept.length} \u4E2A\uFF1A${kept.join("\u3001")}\u3002PPTX \u91CC\u539F\u6837\u4FDD\u7559\uFF0C\u7F51\u9875\u4E0A\u662F\u5E26\u540D\u5B57\u7684\u865A\u7EBF\u6846\uFF1B\u53EA\u80FD\u5220\uFF0C\u4E0D\u80FD\u632A\u3001\u4E0D\u80FD\u6539` : null;
+}
+function layerName(where) {
+  const name = where.slice(`${DECK_FILE} \u7684 `.length);
+  return name === "master" ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${name.slice("layouts.".length)}\u300D`;
+}
+function open(path, given) {
+  try {
+    return openTemplate(path);
+  } catch (error) {
+    if (error instanceof ForgeError)
+      throw new DeckError(`\u6253\u4E0D\u5F00\u6A21\u677F ${given}\uFF1A${error.message}`);
+    throw error;
+  }
+}
+function visible(presentation, part) {
+  const root = presentation.pkg.xml(part).documentElement;
+  return topShapes(root).some((shape) => !nonVisual(shape).hidden) || !!find(find(root, "p:cSld"), "p:bg");
+}
+function wanted(presentation, used) {
+  const master = firstMaster(presentation);
+  const seen = new Set;
+  return presentation.layouts().filter((layout) => {
+    if (seen.has(layout.name))
+      return false;
+    const own = presentation.pkg.related(layout.part, REL.slideMaster)[0];
+    const showsMaster = presentation.pkg.xml(layout.part).documentElement.getAttribute("showMasterSp") !== "0";
+    const take = used.has(layout.name) || visible(presentation, layout.part) || own !== master && showsMaster && visible(presentation, own);
+    if (take)
+      seen.add(layout.name);
+    return take;
+  });
+}
+function piece(read, name, master) {
+  return { name, bg: read.bg, master, blocks: read.blocks, kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
+}
+function layoutPiece(presentation, layout, theme) {
+  const where = `\u6A21\u677F\u7248\u5F0F\u300C${layout.name}\u300D`;
+  const own = presentation.pkg.related(layout.part, REL.slideMaster)[0];
+  const showsMaster = presentation.pkg.xml(layout.part).documentElement.getAttribute("showMasterSp") !== "0";
+  const read = readPart(presentation, layout.part, where, theme);
+  if (own === firstMaster(presentation))
+    return piece(read, layout.name, showsMaster);
+  const parent = readPart(presentation, own, `${where}\u6240\u5728\u7684\u53E6\u4E00\u4E2A\u6BCD\u7248`, theme);
+  const out = piece(read, layout.name, false);
+  out.bg = read.bg ?? parent.bg;
+  if (!showsMaster)
+    return out;
+  out.blocks = [...parent.blocks.filter((b) => b.keep === undefined), ...out.blocks];
+  out.warnings = [...parent.warnings, ...parent.kept.map((k) => `${where}\u6240\u5728\u7684\u53E6\u4E00\u4E2A\u6BCD\u7248\u4E0A\u7684\u300C${k.name}\u300D\u662F${k.why}\uFF0C\u6CA1\u642C`), ...out.warnings];
+  for (const [key, image] of parent.images)
+    out.images.set(key, image);
+  return out;
+}
+function takenIds(deck) {
+  const out = new Set;
+  const visit = (list) => list.forEach((b) => {
+    if (fromTemplate(b))
+      return;
+    if (typeof b.id === "string")
+      out.add(b.id);
+    if (Array.isArray(b.group))
+      visit(b.group);
+  });
+  for (const [, layer] of layersOf(deck))
+    for (const list of layer.blocks.values())
+      visit(list);
+  for (const page of deck.pages)
+    for (const side of page.sides.values())
+      visit(side.blocks);
+  return out;
+}
+function named3(pieces, taken) {
+  pieces.forEach((p, k) => {
+    const prefix = p.name === null ? "m" : `l${k}_`;
+    let n = 0;
+    const stamp = (block) => {
+      let id;
+      do
+        id = `${prefix}${++n}`;
+      while (taken.has(id));
+      taken.add(id);
+      return { id, ...block, ...Array.isArray(block.group) ? { group: block.group.map(stamp) } : {} };
+    };
+    p.blocks = p.blocks.map(stamp);
+  });
+}
+function merged(old, fresh, langs, change) {
+  const before = isRaw4(old) ? old : {};
+  const out = {};
+  const bg = fresh ? fresh.bg : before.bg_color;
+  if (typeof bg === "string")
+    out.bg_color = bg;
+  const master = fresh ? fresh.master : before.master !== false;
+  if (fresh?.name !== null && !master)
+    out.master = false;
+  for (const lang of langs) {
+    const list = Array.isArray(before[lang]) ? before[lang] : [];
+    const mine = list.filter((b) => !fromTemplate(b));
+    if (lang === langs[0]) {
+      change.gone = list.length - mine.length;
+      change.mine = mine.map((b) => String(b.id ?? "?"));
+    }
+    out[lang] = [...(fresh?.blocks ?? []).map((b) => ({ ...b })), ...mine];
+  }
+  change.added = fresh?.blocks.length ?? 0;
+  return out;
+}
+function mapping(deck) {
+  const px = deck.config.pptx;
+  const out = new Map;
+  for (const page of deck.pages) {
+    const name = px.layouts.get(page.name) || px.layout;
+    if (name)
+      out.set(page.file, name);
+  }
+  return out;
+}
+function hasContent(deck) {
+  return deck.pages.some((p) => [...p.sides.values()].some((side) => side.blocks.length > 0));
+}
+function slotText(label, slot) {
+  return `${label}\u91CC\u5728 [${slot.bbox.join(", ")}]${slot.size ? `\uFF0C${slot.size}pt` : ""}`;
+}
+function importTemplate(root, given, replace, say = (line) => console.log(line)) {
+  const deck = loadDeck(root, true);
+  const path = resolve3(process.cwd(), given);
+  if (!existsSync7(path) || !statSync6(path).isFile())
+    throw new DeckError(`\u627E\u4E0D\u5230\u6A21\u677F\u6587\u4EF6\uFF1A${given}`);
+  const presentation = open(path, given);
+  const print = fingerprint(path);
+  const [width, height] = presentation.slideSize().map((size) => round3(size / EMU_PER_PT));
+  if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
+    throw new DeckError(`\u6A21\u677F\u7684\u753B\u5E03\u662F ${width}\xD7${height}\uFF0C\u7A3F\u5B50\u662F ${deck.width}\xD7${deck.height}\uFF0C\u7A3F\u5B50\u91CC\u5DF2\u7ECF\u6709\u9875\u9762\u3002\u4E0D\u81EA\u52A8\u7F29\u653E\uFF1A\u6362\u4E00\u4EFD\u540C\u6837\u5927\u5C0F\u7684\u6A21\u677F\uFF0C\u6216\u8005\u5148\u628A ${DECK_FILE} \u7684 width\u3001height \u6539\u6210\u6A21\u677F\u7684\uFF0C\u518D\u632A\u9875\u9762\u4E0A\u7684\u5757`);
+  }
+  const theme = readTheme(presentation.pkg, presentation.part);
+  const pages = mapping(deck);
+  const used = new Set([...deck.pages.flatMap((p) => p.layout ? [p.layout] : []), ...pages.values()]);
+  const master = piece(readPart(presentation, firstMaster(presentation), "\u6A21\u677F\u6BCD\u7248", theme), null, true);
+  const layouts = wanted(presentation, used).map((layout) => layoutPiece(presentation, layout, theme));
+  const all = [master, ...layouts];
+  named3(all, takenIds(deck));
+  const raw = deck.raw;
+  const oldLayouts = isRaw4(raw.layouts) ? raw.layouts : {};
+  const names = [...new Set([...Object.keys(oldLayouts), ...layouts.map((l) => l.name)])];
+  const changes = [];
+  const change = (label, fresh) => {
+    const c = { label, gone: 0, added: 0, mine: [], fresh };
+    changes.push(c);
+    return c;
+  };
+  const nextMaster = merged(raw.master, master, deck.langs, change("\u6BCD\u7248", true));
+  const nextLayouts = {};
+  for (const name of names) {
+    const fresh = layouts.find((l) => l.name === name);
+    const layer = merged(oldLayouts[name], fresh, deck.langs, change(`\u7248\u5F0F\u300C${name}\u300D`, !!fresh));
+    const empty = deck.langs.every((l) => !layer[l].length) && layer.bg_color === undefined && layer.master === undefined;
+    if (fresh || !empty || used.has(name))
+      nextLayouts[name] = layer;
+  }
+  const again = deck.imported !== null;
+  if (again && !replace) {
+    say(`${DECK_FILE} \u5DF2\u7ECF\u5BFC\u5165\u8FC7\u6A21\u677F\u3002\u8FD9\u6B21\u7684\u6A21\u677F${deck.imported === print ? "\u548C\u4E0A\u6B21\u4E00\u6837" : "\u548C\u4E0A\u6B21\u4E0D\u4E00\u6837"}\u3002\u52A0 --replace \u4F1A\u8FD9\u6837\u6362\uFF1A`);
+    for (const c of changes)
+      say(`  ${c.label}\uFF1A${c.gone ? `\u6362\u6389\u6765\u81EA\u6A21\u677F\u7684 ${c.gone} \u5757\uFF0C` : ""}${c.fresh ? `\u6362\u4E0A ${c.added} \u5757` : "\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u4E0D\u6362\u4E0A\u65B0\u7684"}${c.mine.length ? `\uFF1B\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : ""}`);
+    say("  \u4E3B\u9898\u8272\u3001\u4E3B\u9898\u5B57\u4F53\u3001\u753B\u5E03\u7167\u65B0\u6A21\u677F\u6539");
+    say("\u6CA1\u5199\u4EFB\u4F55\u6587\u4EF6\u3002\u786E\u8BA4\u8981\u6362\uFF0C\u52A0 --replace \u518D\u8DD1\u4E00\u6B21");
+    return;
+  }
+  for (const piece of all)
+    for (const [key, image] of piece.images) {
+      const file = join9(root, ...key.split("/"));
+      mkdirSync3(dirname2(file), { recursive: true });
+      if (!existsSync7(file) || !readFileSync11(file).equals(Buffer.from(image.bytes)))
+        writeFileSync6(file, image.bytes);
+    }
+  raw.imported = print;
+  raw.width = width;
+  raw.height = height;
+  raw.theme = {
+    colors: Object.fromEntries(SCHEME_COLORS.flatMap((name) => theme.colors[name] ? [[name, `#${theme.colors[name]}`]] : [])),
+    fonts: theme.fonts
+  };
+  raw.master = nextMaster;
+  if (Object.keys(nextLayouts).length)
+    raw.layouts = nextLayouts;
+  else
+    delete raw.layouts;
+  const moved = [], missing = [];
+  for (const page of deck.pages) {
+    const name = pages.get(page.file);
+    if (!name || page.raw.layout !== undefined)
+      continue;
+    if (nextLayouts[name] === undefined)
+      missing.push(`${page.name}\uFF08${name}\uFF09`);
+    else {
+      page.raw.layout = name;
+      moved.push(page.name);
+    }
+  }
+  const json = JSON.parse(readFileSync11(join9(root, "deck.json"), "utf8"));
+  const before = JSON.stringify(json);
+  const px = isRaw4(json.pptx) ? json.pptx : {};
+  const hadLayouts = px.layout !== undefined || px.layouts !== undefined;
+  delete px.layout;
+  delete px.layouts;
+  const shell = relative(root, path).split(sep).join("/");
+  px.template = shell;
+  json.pptx = px;
+  if (JSON.stringify(json) !== before)
+    writeFileSync6(join9(root, "deck.json"), formatForge(json));
+  save(deck, [DECK_FILE, ...deck.pages.filter((p) => moved.includes(p.name)).map((p) => `pages/${p.file}`)]);
+  report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
+}
+function report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say) {
+  say(`${again ? "\u91CD\u65B0\u5BFC\u5165\u4E86" : "\u5DF2\u5BFC\u5165"}\u6A21\u677F ${given}\uFF1A\u753B\u5E03 ${width}\xD7${height}\uFF0C\u4E3B\u9898\u8272 ${Object.keys(theme.colors).length} \u4E2A\u548C\u4E3B\u9898\u5B57\u4F53\u6284\u8FDB\u4E86 ${DECK_FILE}`);
+  all.forEach((p, k) => {
+    const label = p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`;
+    const parts = [p.bg ? `\u5E95\u8272 ${p.bg}` : "", p.name !== null && !p.master ? "\u4E0D\u663E\u793A\u6BCD\u7248" : "", `\u642C\u4E86 ${p.blocks.length - p.kept.length} \u5757`, p.kept.length ? `\u539F\u4EF6 ${p.kept.length} \u4E2A` : ""].filter(Boolean);
+    const c = changes[k];
+    say(`${label}\uFF1A${parts.join("\uFF0C")}${again && c.gone ? `\uFF1B\u6362\u6389\u4E86\u4E0A\u6B21\u5BFC\u5165\u7684 ${c.gone} \u5757` : ""}${c.mine.length ? `\uFF1B\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : ""}`);
+  });
+  for (const c of changes.slice(all.length))
+    if (c.gone)
+      say(`${c.label}\uFF1A\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u62FF\u6389\u4E86\u6765\u81EA\u6A21\u677F\u7684 ${c.gone} \u5757${c.mine.length ? `\uFF0C\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757` : ""}`);
+  const kept = all.flatMap((p) => p.kept.map((k) => `${p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`}\u7684\u300C${k.name}\u300D\uFF08${k.why}\uFF09`));
+  if (kept.length)
+    say(`\u539F\u4EF6 ${kept.length} \u4E2A\uFF1A${kept.join("\u3001")}\u3002PPTX \u91CC\u539F\u6837\u4FDD\u7559\uFF0C\u7F51\u9875\u4E0A\u662F\u5E26\u540D\u5B57\u7684\u865A\u7EBF\u6846`);
+  const images = new Set(all.flatMap((p) => [...p.images.keys()]));
+  if (images.size)
+    say(`\u56FE\u7247\uFF1A${images.size} \u5F20\u5B58\u8FDB\u4E86 assets/master/`);
+  const slots = all.flatMap((p) => p.pageNumber?.bbox ? [slotText(p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`, p.pageNumber)] : []);
+  if (slots.length)
+    say(`\u6A21\u677F\u7684\u9875\u7801\u5360\u4F4D\u7B26\u6CA1\u642C\uFF1A${slots.join("\uFF1B")}\u3002\u8981\u9875\u7801\uFF0C\u5728\u6BCD\u7248\u6216\u7248\u5F0F\u91CC\u7167\u7740\u52A0\u4E00\u5757 {"tbox": {"runs": [{"field": "page"}]}}`);
+  if (moved.length)
+    say(`\u9875\u9762\u7684\u7248\u5F0F\uFF1A${moved.length} \u9875\u5199\u4E0A\u4E86 layout\uFF08${moved.join("\u3001")}\uFF09`);
+  for (const m of missing)
+    say(`\u6CE8\u610F\uFF0Cdeck.json \u7ED9\u9875\u9762 ${m.replace(/\uFF08/, " \u6307\u7684\u7248\u5F0F\u300C").replace(/\uFF09$/, "\u300D")}\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u8FD9\u9875\u6CA1\u5199 layout`);
+  if (hadLayouts)
+    say("deck.json \u7684 pptx.layout\u3001pptx.layouts \u62FF\u6389\u4E86\uFF1A\u54EA\u9875\u7528\u54EA\u4E2A\u7248\u5F0F\u73B0\u5728\u5199\u5728\u9875\u9762\u4E0A");
+  for (const w of all.flatMap((p) => p.warnings))
+    say(`\u6CE8\u610F\uFF0C${w}`);
+}
+
+// src/forge/web/blocks.ts
+import { readFileSync as readFileSync12 } from "fs";
+
 // src/forge/web/geometry.ts
 var NONE = [0, 0, 0, 0];
 var ARC_DEFAULTS = { arc: [270, 0], pie: [0, 270], barc: [180, 0] };
@@ -24768,15 +25811,15 @@ function shapeOutline(kind, block, w, h) {
 }
 
 // src/forge/web/text.ts
-var DEFAULT_SIZE = 18;
-var LINE_FACTOR = 1.2;
+var DEFAULT_SIZE2 = 18;
+var LINE_FACTOR2 = 1.2;
 var SHIFTED = 2 / 3;
 var INVALID_XML2 = /[\x00-\x08\x0c\x0e-\x1f]/g;
 var AMBIGUOUS = /([\u00A7\u00A8\u00B0\u00B1\u00B4\u00B6\u00B7\u00D7\u00F7\u2010-\u2027\u2030-\u2033\u2035\u203B\u2103\u2116\u2160-\u216B\u2190-\u2199\u2200-\u22FF\u2460-\u24FF\u2500-\u257F\u25A0-\u25FF\u2600-\u26FF]+)/g;
 var ALWAYS_EA = /([\u00D7\u00F7]+)/g;
-var ALIGN2 = { left: "left", center: "center", right: "right", justify: "justify", distributed: "justify" };
+var ALIGN3 = { left: "left", center: "center", right: "right", justify: "justify", distributed: "justify" };
 var SELF = { left: "flex-start", center: "center", right: "flex-end", justify: "flex-start", distributed: "flex-start" };
-var ANCHOR3 = { top: "flex-start", center: "center", middle: "center", bottom: "flex-end" };
+var ANCHOR4 = { top: "flex-start", center: "center", middle: "center", bottom: "flex-end" };
 var WRITING = { vert: "vertical-rl", cw: "vertical-rl", ccw: "sideways-lr", stacked: "vertical-rl" };
 var ROMAN = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
 function family(name) {
@@ -24788,7 +25831,7 @@ function faceList(style, look) {
   return [latin, ea].filter((name) => name).map(family).join(", ");
 }
 function fontCss(style, look, underline = false) {
-  const css = [`font-family:${faceList(style, look)}`, `font-size:${px(style.sizePt ?? DEFAULT_SIZE)}`, `font-weight:${style.bold ? 700 : 400}`, `font-style:${style.italic ? "italic" : "normal"}`];
+  const css = [`font-family:${faceList(style, look)}`, `font-size:${px(style.sizePt ?? DEFAULT_SIZE2)}`, `font-weight:${style.bold ? 700 : 400}`, `font-style:${style.italic ? "italic" : "normal"}`];
   const decoration = [style.underline || underline ? "underline" : "", style.strike ? "line-through" : ""].filter(Boolean).join(" ");
   if (decoration)
     css.push(`text-decoration:${decoration}`);
@@ -24799,17 +25842,17 @@ function fontCss(style, look, underline = false) {
     css.push(`color:${colorCss(color)}`);
   return css.join(";");
 }
-function points2(value) {
+function points3(value) {
   if (typeof value === "string" && strip(value).toLowerCase().endsWith("pt"))
     return toFloat(strip(value).slice(0, -2));
   return toFloat(value);
 }
 function lineHeight(spacing, size) {
   if (spacing === null)
-    return LINE_FACTOR * size;
+    return LINE_FACTOR2 * size;
   if (typeof spacing === "string" && strip(spacing).toLowerCase().endsWith("pt"))
-    return points2(spacing);
-  return toFloat(spacing) * LINE_FACTOR * size;
+    return points3(spacing);
+  return toFloat(spacing) * LINE_FACTOR2 * size;
 }
 function eastAsian(text, cjk, ea) {
   const escaped = escapeHtml(text);
@@ -24885,7 +25928,7 @@ function paragraphHtml(spec, defaults, look, edges, counter, wrap, k, source) {
   const runs = spec.runs.map((run, index) => {
     const runStyle = mergeStyle(style, run.style);
     endStyle = runStyle;
-    const size = runStyle.sizePt ?? DEFAULT_SIZE;
+    const size = runStyle.sizePt ?? DEFAULT_SIZE2;
     sizes.push(size);
     if (run.lineBreak)
       return "<br>";
@@ -24903,18 +25946,18 @@ function paragraphHtml(spec, defaults, look, edges, counter, wrap, k, source) {
     return run.href === null ? span : `<a href="${escapeHtml(run.href)}" style="color:inherit;text-decoration:inherit">${span}</a>`;
   });
   if (!sizes.length)
-    sizes.push(endStyle.sizePt ?? DEFAULT_SIZE);
+    sizes.push(endStyle.sizePt ?? DEFAULT_SIZE2);
   const size = Math.max(...sizes);
   const lineSpacing = spec.lineSpacing === null ? defaults.lineSpacing : spec.lineSpacing;
-  const before = edges.first && !edges.keep ? 0 : points2(spec.spaceBefore ?? defaults.spaceBefore ?? 0);
-  const after = edges.last && !edges.keep ? 0 : points2(spec.spaceAfter ?? defaults.spaceAfter ?? 0);
+  const before = edges.first && !edges.keep ? 0 : points3(spec.spaceBefore ?? defaults.spaceBefore ?? 0);
+  const after = edges.last && !edges.keep ? 0 : points3(spec.spaceAfter ?? defaults.spaceAfter ?? 0);
   const css = [
-    `text-align:${lookup(ALIGN2, alignment) ?? "left"}`,
+    `text-align:${lookup(ALIGN3, alignment) ?? "left"}`,
     `line-height:${px(lineHeight(lineSpacing, size))}`,
     `margin-top:${px(before)}`,
     `margin-bottom:${px(after)}`,
     `font-family:${faceList(endStyle, look)}`,
-    `font-size:${px(endStyle.sizePt ?? DEFAULT_SIZE)}`
+    `font-size:${px(endStyle.sizePt ?? DEFAULT_SIZE2)}`
   ];
   if (alignment === "distributed")
     css.push("text-align-last:justify");
@@ -24969,7 +26012,7 @@ function textBoxHtml(rect, content, block, ctx, look, turn = "") {
     `width:${px(width)}`,
     `height:${px(height)}`,
     `padding:${px(t)} ${px(r)} ${px(b)} ${px(l)}`,
-    `justify-content:${lookup(ANCHOR3, truthy(anchor) ? anchor : "top") ?? "flex-start"}`
+    `justify-content:${lookup(ANCHOR4, truthy(anchor) ? anchor : "top") ?? "flex-start"}`
   ];
   const writing = lookup(WRITING, block.text_dir ?? null);
   if (writing)
@@ -25026,14 +26069,14 @@ var WIDTHS = Object.fromEntries([..." !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHI
   [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584][index] / 1000
 ]));
 function textWidth(text, style) {
-  const size = style.sizePt ?? DEFAULT_SIZE;
+  const size = style.sizePt ?? DEFAULT_SIZE2;
   const em = [...text].reduce((sum, char) => sum + (WIDTHS[char] ?? (char.charCodeAt(0) > 11904 ? 1 : 0.6)), 0);
   return em * size * (style.bold ? 1.06 : 1);
 }
 function lineHeight2(style) {
-  return (style.sizePt ?? DEFAULT_SIZE) * LINE_HEIGHT;
+  return (style.sizePt ?? DEFAULT_SIZE2) * LINE_HEIGHT;
 }
-function group2(digits) {
+function group3(digits) {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 function formatNumber(value, code) {
@@ -25047,7 +26090,7 @@ function formatNumber(value, code) {
   const scaled = percent ? value * 100 : value;
   const fixed = Math.abs(scaled).toFixed(decimals);
   const [whole, fraction] = fixed.split(".");
-  const body = (pattern.includes(",") ? group2(whole) : whole) + (fraction ? `.${fraction}` : "");
+  const body = (pattern.includes(",") ? group3(whole) : whole) + (fraction ? `.${fraction}` : "");
   return `${scaled < 0 && Number(fixed) !== 0 ? "-" : ""}${prefix}${body}${suffix}`;
 }
 function niceStep(rough) {
@@ -25078,7 +26121,7 @@ function scale(values, given, steps) {
 function paintOf2(value) {
   return typeof value === "string" ? parsePaint(value) : null;
 }
-function fillOf(paint, fallback, draw, box) {
+function fillOf2(paint, fallback, draw, box) {
   if (paint === null)
     return `var(--${fallback})`;
   if (!isGradient(paint))
@@ -25101,7 +26144,7 @@ function textSvg(text, draw) {
     `y="${num(text.y)}"`,
     `text-anchor="${text.anchor}"`,
     `dominant-baseline="central"`,
-    `font-size="${num(style.sizePt ?? DEFAULT_SIZE)}"`,
+    `font-size="${num(style.sizePt ?? DEFAULT_SIZE2)}"`,
     `font-family="${escapeHtml(family)}"`,
     `fill="${escapeHtml(color)}"`
   ];
@@ -25128,7 +26171,7 @@ function legendEntries(kind, series, categories) {
   return kind === "pie" || kind === "doughnut" ? categories.map((name, index) => [name, index]) : series.map((item, index) => [item.name, index]);
 }
 function drawLegend(entries, colorOf, position, style, area, draw, asLine) {
-  const size = style.sizePt ?? DEFAULT_SIZE;
+  const size = style.sizePt ?? DEFAULT_SIZE2;
   const key = asLine ? size * 2 : size * 0.45;
   const gap = size * 0.17;
   const across = lineHeight2(style);
@@ -25191,7 +26234,7 @@ function drawAxes(kind, series, categories, axes, style, area, outer, draw) {
   const yStyle = mergeStyle(style, parseSt(isObject(ySpec.labels) ? ySpec.labels.st : undefined));
   const yShown = shown2(ySpec);
   const xShown = shown2(xSpec);
-  const [ySize, xSize] = [yStyle.sizePt ?? DEFAULT_SIZE, xStyle.sizePt ?? DEFAULT_SIZE];
+  const [ySize, xSize] = [yStyle.sizePt ?? DEFAULT_SIZE2, xStyle.sizePt ?? DEFAULT_SIZE2];
   const top = yShown ? Math.max(area.top, outer.top + TOP_ROOM * ySize) : area.top;
   const bottom = xShown ? outer.bottom - CATEGORY_ROOM * xSize : area.bottom;
   const values = series.flatMap((item) => item.values.filter((value) => value !== null));
@@ -25236,12 +26279,12 @@ function drawAxes(kind, series, categories, axes, style, area, outer, draw) {
   return [plot, y, x, slot];
 }
 function seriesColor(item, index, draw, box) {
-  return fillOf(paintOf2(item.spec.fill), ACCENTS[index % ACCENTS.length], draw, box);
+  return fillOf2(paintOf2(item.spec.fill), ACCENTS[index % ACCENTS.length], draw, box);
 }
 function pointColor(item, index, draw, box) {
   const points = Array.isArray(item.spec.points) ? item.spec.points : [];
   const own = points.find((point) => isObject(point) && point.index === index);
-  return fillOf(isObject(own) ? paintOf2(own.fill) : null, ACCENTS[index % ACCENTS.length], draw, box);
+  return fillOf2(isObject(own) ? paintOf2(own.fill) : null, ACCENTS[index % ACCENTS.length], draw, box);
 }
 function drawCartesian(kind, series, categories, spec, style, area, outer, draw) {
   const axes = [];
@@ -25406,7 +26449,7 @@ function renderChart2(block, ctx, web) {
 
 // src/forge/web/table.ts
 var SIDES3 = ["left", "right", "top", "bottom"];
-var ANCHOR4 = { top: "top", center: "middle", middle: "middle", bottom: "bottom" };
+var ANCHOR5 = { top: "top", center: "middle", middle: "middle", bottom: "bottom" };
 function isNumber3(value) {
   return typeof value === "number" || typeof value === "boolean";
 }
@@ -25489,7 +26532,7 @@ function cellHtml(ctx, value, widths, rowSpan, columnSpan, web, at) {
     return width > 0 ? `border-${side}:${px(width)} solid ${strokeCss}` : `border-${side}:none`;
   });
   const inside = (margin, side) => px(Math.max(0, margin - (widths[side] ?? 0) / 2));
-  css.push(`padding:${inside(t, "top")} ${inside(r, "right")} ${inside(b, "bottom")} ${inside(l, "left")}`, `vertical-align:${lookup(ANCHOR4, truthy(anchor) ? anchor : "top") ?? "top"}`);
+  css.push(`padding:${inside(t, "top")} ${inside(r, "right")} ${inside(b, "bottom")} ${inside(l, "left")}`, `vertical-align:${lookup(ANCHOR5, truthy(anchor) ? anchor : "top") ?? "top"}`);
   const fill = paint(ctx, "fill");
   if (fill !== null)
     css.push(`background:${paintCss(fill, ctx.env.scheme)}`);
@@ -25501,7 +26544,7 @@ function cellHtml(ctx, value, widths, rowSpan, columnSpan, web, at) {
 // src/forge/web/blocks.ts
 var MIME2 = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml", tif: "image/tiff", tiff: "image/tiff" };
 var DASHES2 = { dashed: [4, 3], dotted: [1, 1] };
-var ENDS2 = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
+var ENDS3 = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
 var DEFAULT_LINE_WIDTH = 0.75;
 var MARKER = 3;
 var MARKER_FLOOR = 2;
@@ -25513,7 +26556,7 @@ function nextId(web, kind) {
 }
 function dataUri(path) {
   const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-  return `data:${MIME2[extension] ?? "application/octet-stream"};base64,${Buffer.from(readFileSync11(path)).toString("base64")}`;
+  return `data:${MIME2[extension] ?? "application/octet-stream"};base64,${Buffer.from(readFileSync12(path)).toString("base64")}`;
 }
 function renderBlocks2(blocks, ctx, web) {
   return blocks.map((block, index) => {
@@ -25538,7 +26581,7 @@ function renderBlock2(block, ctx, web, path) {
 }
 function draw(kind, block, ctx, web) {
   if (kind !== null && SHAPES2.has(kind))
-    return shape(kind, block, ctx, web);
+    return shape2(kind, block, ctx, web);
   if (kind === "image")
     return image(block, ctx, web);
   if (kind === "line")
@@ -25548,7 +26591,7 @@ function draw(kind, block, ctx, web) {
   if (kind === "path")
     return freeform(block, "path", parseSvgPath(str(block.path)), ctx, web, true);
   if (kind === "group")
-    return group3(block, ctx, web);
+    return group4(block, ctx, web);
   if (kind === "table")
     return renderTable2(block, ctx, web);
   if (kind === "chart")
@@ -25663,7 +26706,7 @@ function svg(width, height, defs, body, extra = "") {
   const defsText = defs.length ? `<defs>${defs.join("")}</defs>` : "";
   return `<svg class="g" style="${extra}width:${px(width)};height:${px(height)}" viewBox="0 0 ${num(Math.max(width, 0.001))} ${num(Math.max(height, 0.001))}" preserveAspectRatio="none">${defsText}${body}</svg>`;
 }
-function shape(kind, block, ctx, web) {
+function shape2(kind, block, ctx, web) {
   const bbox = resolveBbox(block);
   if (bbox === null) {
     warn(ctx, `${kind} has no usable bbox; skipped`);
@@ -25713,7 +26756,7 @@ function image(block, ctx, web) {
       const given = paint(ctx, key);
       return given !== null && !isGradient(given) ? `#${rgbOf(given, ctx.env.scheme)}` : null;
     };
-    const markup = recolor(decodeUtf8(readFileSync11(path)).replace(/\r\n?/g, `
+    const markup = recolor(decodeUtf8(readFileSync12(path)).replace(/\r\n?/g, `
 `), solid("stroke"), solid("fill"));
     src = `data:image/svg+xml;base64,${Buffer.from(markup).toString("base64")}`;
   } else
@@ -25787,10 +26830,10 @@ function line(block, ctx, web) {
   const strokePaint = paint(lineCtx, "stroke");
   const strokeColor = strokePaint === null ? "none" : colorCss(isGradient(strokePaint) ? strokePaint.stops.at(-1) : strokePaint, opacity);
   const length = Math.hypot(x2 - x1, y2 - y1);
-  const backs = [0, 1].map((index) => ENDS2.has(str(ends[index] ?? "none")) ? tuck(str(ends[index]), width, length) : 0);
+  const backs = [0, 1].map((index) => ENDS3.has(str(ends[index] ?? "none")) ? tuck(str(ends[index]), width, length) : 0);
   const markers = ["start", "end"].flatMap((side, index) => {
     const kind = str(ends[index] ?? "none");
-    if (!ENDS2.has(kind))
+    if (!ENDS3.has(kind))
       return [];
     const id = nextId(web, "m");
     defs.push(marker(kind, id, strokeColor, width, backs[index]));
@@ -25836,7 +26879,7 @@ function freeform(block, kind, segments, ctx, web, filled) {
   const text = textBoxHtml(local(bbox), content, block, ctx, web.look, textTurn(block, web));
   return { rect: bbox, inner: svg(width, height, defs, body, flipCss(block) + shadowCss(block)) + text };
 }
-function group3(block, ctx, web) {
+function group4(block, ctx, web) {
   const members = block.group;
   if (!Array.isArray(members))
     throw new PythonTypeError("group must be a list of blocks");
@@ -25991,10 +27034,10 @@ if (document.fonts) document.fonts.ready.then(run);
 })();`;
 
 // src/forge/web/render.ts
-import { readFileSync as readFileSync12 } from "fs";
+import { readFileSync as readFileSync13 } from "fs";
 var DEFAULT_EAST_ASIAN = "Microsoft YaHei";
 function deckLook(document2) {
-  const presentation = Presentation.open(readFileSync12(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
+  const presentation = Presentation.open(readFileSync13(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
   prepareTemplate(presentation);
   const colors = scheme(presentation, document2.theme);
   const minor = readTheme(presentation.pkg, presentation.part).fonts.minor ?? {};
@@ -26022,7 +27065,7 @@ function pageNumbers(document2) {
     return page++;
   });
 }
-function background2(value, ctx) {
+function background3(value, ctx) {
   if (!value)
     return "";
   try {
@@ -26063,7 +27106,7 @@ function section(document2, index, look, options, warnings) {
   const effect = panel.transition?.effect;
   if (typeof effect === "string" && TRANSITIONS2.includes(effect))
     attributes.push(`data-transition="${effect}"`);
-  const style = background2(panel.bg_color ?? layout?.bg_color ?? document2.master?.bg_color ?? null, ctx);
+  const style = background3(panel.bg_color ?? layout?.bg_color ?? document2.master?.bg_color ?? null, ctx);
   return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
 }
 function renderDeckHtml(document2, options) {
@@ -26312,15 +27355,15 @@ function guidesHtml(guides) {
 
 // src/forge/build.ts
 var BUNDLED = basename4(import.meta.dir) === "skeleton";
-var FRONT = BUNDLED ? import.meta.dir : join9(import.meta.dir, "..", "..", "skill", "skeleton");
-var OWN_FRONT = BUNDLED ? import.meta.dir : join9(import.meta.dir, "front");
+var FRONT = BUNDLED ? import.meta.dir : join10(import.meta.dir, "..", "..", "skill", "skeleton");
+var OWN_FRONT = BUNDLED ? import.meta.dir : join10(import.meta.dir, "front");
 var OWN = new Set(["forge-edit.js", "forge-edit.css"]);
 var FINAL_MARK = /\sdata-(?:page-)?for=/;
 var CJK2 = /[\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/g;
 var DEV_STYLE = ["review.css", "versions.css", "shell.css", "edit.css", "forge-edit.css"];
 var DEV_SCRIPT = ["review.js", "versions.js", "forge-edit.js"];
 function front(name, final) {
-  const text = readText(join9(OWN.has(name) ? OWN_FRONT : FRONT, name)).replace(/\n+$/, "");
+  const text = readText(join10(OWN.has(name) ? OWN_FRONT : FRONT, name)).replace(/\n+$/, "");
   return final ? text.replace(DEV_BLOCK, "") : text;
 }
 function noteHtml(note, marked) {
@@ -26363,8 +27406,8 @@ function listing(deck) {
   return out;
 }
 function assetUrl(root) {
-  const assets = join9(root, "assets") + sep;
-  return (path) => path.startsWith(assets) ? relative(root, path).split(sep).join("/") : dataUri(path);
+  const assets = join10(root, "assets") + sep2;
+  return (path) => path.startsWith(assets) ? relative2(root, path).split(sep2).join("/") : dataUri(path);
 }
 function withFile(html, page) {
   return html.replace(/^<section /, `<section data-file="${escape3(`pages/${page.file}`)}" `);
@@ -26473,10 +27516,10 @@ function audiencesIn(deck) {
   return out;
 }
 function skeletonVersion(root) {
-  const file = join9(root, "skeleton", "VERSION");
-  return existsSync7(file) ? readFileSync13(file, "utf8").trim() : "dev";
+  const file = join10(root, "skeleton", "VERSION");
+  return existsSync8(file) ? readFileSync14(file, "utf8").trim() : "dev";
 }
-function report(deck, name, out, info, say) {
+function report2(deck, name, out, info, say) {
   const langs = deck.langs, shownNames = info.pages.map((p) => p.name);
   say(`\u5DF2\u62FC\u597D ${name}\uFF1A${shownNames.length} \u9875 \xD7 ${langs.length} \u79CD\u8BED\u8A00\uFF0C${Math.floor(Buffer.byteLength(out) / 1024)} KB\uFF0C\u9AA8\u67B6 ${skeletonVersion(deck.root)}`);
   if (info.view === null) {
@@ -26499,6 +27542,11 @@ function report(deck, name, out, info, say) {
   say("\u9875\u53F7\uFF1A" + info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "\uFF08\u9690\u85CF\uFF09" : "")).join("  "));
   for (const w of info.warnings)
     say("\u6CE8\u610F\uFF0C" + w);
+  const changed = drift(deck), kept = keptLine(deck);
+  if (changed)
+    say("\u6CE8\u610F\uFF0C" + changed);
+  if (kept)
+    say(kept);
   const hidden = info.pages.filter((p) => p.hidden).map((p) => p.name);
   if (hidden.length)
     say("\u9690\u85CF\uFF1A" + hidden.join("  "));
@@ -26529,19 +27577,20 @@ function stampIds(deck, say) {
 }
 async function build(root, vid, say = (line) => console.log(line)) {
   const deck = loadDeck(root);
+  requireImported(deck);
   const written = stampIds(deck, say);
   const name = vid === null ? "index.html" : outputName(root, deck.config, vid);
   const [out, info] = await assemble2(deck, vid);
-  const tmp = join9(root, `.${name}.tmp`);
-  writeFileSync6(tmp, out);
-  renameSync3(tmp, join9(root, name));
-  report(deck, name, out, info, say);
+  const tmp = join10(root, `.${name}.tmp`);
+  writeFileSync7(tmp, out);
+  renameSync3(tmp, join10(root, name));
+  report2(deck, name, out, info, say);
   return { info, written };
 }
 
 // src/forge/check.ts
-import { writeFileSync as writeFileSync7 } from "fs";
-import { join as join10 } from "path";
+import { writeFileSync as writeFileSync8 } from "fs";
+import { join as join11 } from "path";
 
 // src/forge/web/overflow.ts
 function measure(lang, scale) {
@@ -26613,6 +27662,7 @@ function overflowText(o) {
 // src/forge/check.ts
 async function check(root, lang, say = (line) => console.log(line)) {
   const deck = loadDeck(root);
+  requireImported(deck);
   stampIds(deck, say);
   if (lang && !deck.langs.includes(lang))
     throw new DeckError(`deck.forge \u7684 langs \u91CC\u6CA1\u6709 ${lang}`);
@@ -26620,17 +27670,20 @@ async function check(root, lang, say = (line) => console.log(line)) {
   for (const [vid, v] of deck.config.versions)
     if (!byAudience.has(v.audience))
       byAudience.set(v.audience, vid);
-  const script = readText(join10(FRONT, "layout.js"));
+  const script = readText(join11(FRONT, "layout.js"));
   const work = workDir("deck-check-");
-  const chrome = Chrome.open(join10(work.path, "chrome"));
-  const lines = [...motionProblems(deck)];
+  const chrome = Chrome.open(join11(work.path, "chrome"));
+  const changed = drift(deck), kept = keptLine(deck);
+  if (kept)
+    say(kept);
+  const lines = [...changed ? [changed] : [], ...motionProblems(deck)];
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {
       const [html, info] = await assemble2(deck, vid, false);
       lines.push(...info.warnings);
-      const page = join10(work.path, `check-${audience}.html`);
-      writeFileSync7(page, html);
+      const page = join11(work.path, `check-${audience}.html`);
+      writeFileSync8(page, html);
       for (const l of lang ? [lang] : deck.langs) {
         await load2(chrome, s, page, l, script);
         await evaluate(chrome, s, "window.DECK.still && window.DECK.still()");
@@ -26653,1023 +27706,6 @@ async function check(root, lang, say = (line) => console.log(line)) {
     say("\u6CE8\u610F\uFF0C" + line);
   say(found.length ? `\u7248\u9762\u67E5\u5B8C\uFF1A${found.length} \u5904\u8981\u770B` : "\u7248\u9762\u67E5\u5B8C\uFF1A\u6CA1\u6709\u5B57\u8D85\u51FA\u6846\u3001\u53E0\u4F4F\u3001\u8D85\u51FA\u753B\u5E03\u7684");
   return found;
-}
-
-// src/forge/import.ts
-import { createHash as createHash3 } from "crypto";
-import { existsSync as existsSync8, mkdirSync as mkdirSync3, readFileSync as readFileSync14, realpathSync as realpathSync3, statSync as statSync6, writeFileSync as writeFileSync8 } from "fs";
-import { dirname as dirname2, join as join11, relative as relative2, resolve as resolve3, sep as sep2 } from "path";
-
-// src/pptx/layer.ts
-import { createHash as createHash2 } from "crypto";
-var ROOT2 = { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT, dx: 0, dy: 0 };
-var SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
-var DEFAULT_LINE_EMU = 9525;
-var DEFAULT_SIZE2 = 18;
-var LINE_FACTOR2 = 1.2;
-var RESAMPLE_LIMIT = 20;
-var STANDARD_SLOT2 = { bg1: "lt1", tx1: "dk1", bg2: "lt2", tx2: "dk2" };
-var WEB_IMAGES = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/jpg": "jpg",
-  "image/gif": "gif",
-  "image/bmp": "bmp",
-  "image/webp": "webp",
-  "image/svg+xml": "svg"
-};
-var IMAGE_DIR = "assets/master";
-var PRESET_COLORS = {
-  black: "000000",
-  white: "FFFFFF",
-  red: "FF0000",
-  green: "008000",
-  lime: "00FF00",
-  blue: "0000FF",
-  yellow: "FFFF00",
-  cyan: "00FFFF",
-  aqua: "00FFFF",
-  magenta: "FF00FF",
-  fuchsia: "FF00FF",
-  gray: "808080",
-  grey: "808080",
-  silver: "C0C0C0",
-  maroon: "800000",
-  navy: "000080",
-  olive: "808000",
-  purple: "800080",
-  teal: "008080",
-  orange: "FFA500",
-  dkGray: "A9A9A9",
-  ltGray: "D3D3D3",
-  dkBlue: "00008B",
-  dkRed: "8B0000",
-  dkGreen: "006400"
-};
-var ALIGN3 = { l: "left", ctr: "center", r: "right", just: "justify", dist: "distributed", justLow: "justify", thaiDist: "distributed" };
-var ANCHOR5 = { t: "top", ctr: "center", b: "bottom", just: "top", dist: "top" };
-var VERTICAL2 = { eaVert: "vert", vert: "cw", vert270: "ccw", wordArtVert: "stacked", mongolianVert: "vert" };
-var DASH = {
-  dot: "dotted",
-  sysDot: "dotted",
-  dash: "dashed",
-  sysDash: "dashed",
-  lgDash: "dashed",
-  dashDot: "dashed",
-  lgDashDot: "dashed",
-  lgDashDotDot: "dashed",
-  sysDashDot: "dashed",
-  sysDashDotDot: "dashed"
-};
-var ENDS3 = { triangle: "triangle", arrow: "arrow", stealth: "stealth", diamond: "diamond", oval: "oval" };
-var LINES = new Set(["line", "straightConnector1"]);
-var PATH_KIND = { circle: "c", rect: "r", shape: "s" };
-var FRAMES = {
-  "http://schemas.openxmlformats.org/drawingml/2006/table": "\u8868\u683C",
-  "http://schemas.openxmlformats.org/drawingml/2006/chart": "\u56FE\u8868",
-  "http://schemas.microsoft.com/office/drawing/2014/chartex": "\u56FE\u8868",
-  "http://schemas.openxmlformats.org/drawingml/2006/diagram": "SmartArt"
-};
-var EFFECTS = { glow: "\u53D1\u5149", softEdge: "\u67D4\u5316\u8FB9\u7F18", reflection: "\u5012\u5F71", innerShdw: "\u5185\u9634\u5F71", prstShdw: "\u9884\u8BBE\u9634\u5F71", blur: "\u6A21\u7CCA", fillOverlay: "\u586B\u5145\u53E0\u52A0" };
-var FILL_NAMES = new Set(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"]);
-var clamp = (value) => Math.min(1, Math.max(0, value));
-var number3 = (element, name, fallback = 0) => {
-  const value = element?.getAttribute(name);
-  return value ? Number(value) : fallback;
-};
-var yes = (element, name) => ["1", "true"].includes(element?.getAttribute(name) ?? "");
-var round2 = (value) => Math.round(value * 1e4) / 1e4;
-var level = (index) => `a:lvl${index + 1}pPr`;
-
-class Unreadable extends Error {
-}
-function readPart(presentation, part, where, theme) {
-  const pkg = presentation.pkg;
-  const root = pkg.xml(part).documentElement;
-  const master = root.localName === "sldMaster" ? part : pkg.related(part, REL.slideMaster)[0];
-  const masterRoot = pkg.xml(master).documentElement;
-  const themePart = pkg.related(master, REL.theme)[0];
-  const themeElements = themePart && find(pkg.xml(themePart).documentElement, "a:themeElements");
-  const styles = find(masterRoot, "p:txStyles");
-  const reader = {
-    presentation,
-    theme,
-    format: themeElements && find(themeElements, "a:fmtScheme"),
-    slots: themeElements && find(themeElements, "a:clrScheme"),
-    clrMap: find(masterRoot, "p:clrMap"),
-    textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
-    images: new Map,
-    kept: [],
-    numbers: [],
-    warnings: []
-  };
-  const scope = { part, where, frame: ROOT2, groupFill: undefined };
-  const own = background3(root, scope, reader);
-  const [width, height] = presentation.slideSize().map((size) => size / EMU_PER_PT);
-  const under = own !== null && "image" in own ? [{ from: "bg", image: own.image, bbox: [0, 0, round2(width), round2(height)] }] : [];
-  return {
-    bg: own !== null && "paint" in own ? own.paint : null,
-    blocks: [...under, ...tree(root, scope, reader)],
-    images: reader.images,
-    kept: reader.kept,
-    pageNumber: reader.numbers[0] ?? null,
-    warnings: reader.warnings
-  };
-}
-function tree(root, scope, reader) {
-  const data = find(root, "p:cSld");
-  const shapes = data && find(data, "p:spTree");
-  return shapes ? elements(shapes).flatMap((element) => top(element, scope, reader)) : [];
-}
-function top(element, scope, reader) {
-  const read = READERS[element.localName ?? ""];
-  if (!read)
-    return [];
-  const shape = core(element);
-  const { name, hidden, placeholder } = nonVisual2(shape);
-  const id = shapeId2(element);
-  if (placeholder) {
-    slot(shape, scope, reader);
-    return [];
-  }
-  if (hidden)
-    return [];
-  try {
-    return read(element, scope, reader).map((block) => ({ from: id, ...block }));
-  } catch (error) {
-    if (!(error instanceof Unreadable))
-      throw error;
-    reader.kept.push({ id, name: name || error.message, why: error.message });
-    return [{ keep: id, name: name || error.message, bbox: boxOf(shape, scope) }];
-  }
-}
-function boxOf(shape, scope) {
-  const xfrm = [...walk(shape)].find((node) => node.localName === "xfrm");
-  return placed(xfrm, scope.frame)?.box.map(round2) ?? [0, 0, 0, 0];
-}
-function slot(shape, scope, reader) {
-  const visual = find(elements(shape)[0], "p:nvPr");
-  if (find(visual, "p:ph").getAttribute("type") !== "sldNum")
-    return;
-  const properties = find(shape, "p:spPr");
-  const box = placed(properties && find(properties, "a:xfrm"), scope.frame)?.box.map(round2) ?? null;
-  const sized = [...walk(shape)].find((node) => ["defRPr", "rPr", "endParaRPr"].includes(node.localName ?? "") && node.getAttribute("sz"));
-  reader.numbers.push({ bbox: box, size: sized ? Number(sized.getAttribute("sz")) / 100 : null });
-}
-function children3(parent, scope, reader) {
-  return elements(parent).flatMap((element) => (READERS[element.localName ?? ""] ?? (() => []))(element, scope, reader));
-}
-var READERS = {
-  sp: shape2,
-  cxnSp: shape2,
-  pic: picture,
-  grpSp: group4,
-  graphicFrame: graphicFrame2,
-  contentPart: () => {
-    throw new Unreadable("\u58A8\u8FF9");
-  },
-  AlternateContent: (element, scope, reader) => {
-    const options = elements(element);
-    const pick = options.find((option) => option.localName === "Fallback") ?? options.find((option) => option.localName === "Choice");
-    return pick ? children3(pick, scope, reader) : [];
-  }
-};
-function nonVisual2(element) {
-  const info = elements(element)[0];
-  const properties = info && find(info, "p:cNvPr");
-  const visual = info && find(info, "p:nvPr");
-  return { name: properties?.getAttribute("name") ?? "", hidden: yes(properties, "hidden"), placeholder: !!(visual && find(visual, "p:ph")) };
-}
-function label3(element, scope) {
-  const { name } = nonVisual2(element);
-  return name ? `${scope.where}\u91CC\u7684\u300C${name}\u300D` : `${scope.where}\u91CC\u7684\u4E00\u4E2A\u5F62\u72B6`;
-}
-function placed(xfrm, frame) {
-  if (!xfrm)
-    return null;
-  const [offset, extent] = [find(xfrm, "a:off"), find(xfrm, "a:ext")];
-  const box = [number3(offset, "x") * frame.sx + frame.dx, number3(offset, "y") * frame.sy + frame.dy, number3(extent, "cx") * frame.sx, number3(extent, "cy") * frame.sy];
-  return { box, rot: number3(xfrm, "rot") / 60000, flipH: yes(xfrm, "flipH"), flipV: yes(xfrm, "flipV") };
-}
-function turn({ rot, flipH, flipV }) {
-  const angle = ((flipH && flipV ? rot + 180 : rot) % 360 + 360) % 360;
-  const out = {};
-  if (round2(angle))
-    out.rot = round2(angle);
-  if (flipH !== flipV)
-    out.flip = flipH ? "h" : "v";
-  return out;
-}
-function shape2(element, scope, reader) {
-  const { hidden, placeholder } = nonVisual2(element);
-  if (hidden || placeholder)
-    return [];
-  const properties = find(element, "p:spPr");
-  const at = placed(properties && find(properties, "a:xfrm"), scope.frame);
-  if (!at)
-    return [];
-  const style = find(element, "p:style");
-  const where = label3(element, scope);
-  const look = { ...fillOf2(properties, style, scope, reader, where), ...lineOf(properties, style, reader), ...effectOf(properties, style, reader, where) };
-  const geometry = geometryOf(properties);
-  const [, , w, h] = at.box;
-  if (geometry.kind === "preset" && LINES.has(geometry.name))
-    return lineBlock(at, look);
-  const text = textOf2(element, style, reader);
-  const base = { bbox: [...at.box], ...turn(at), ...look, ...text.props };
-  if (geometry.kind === "preset" && !Object.keys(geometry.adjust).length && geometry.name !== "roundRect") {
-    if (geometry.name === "rect")
-      return [{ rect: text.content, ...base }];
-    if (geometry.name === "ellipse")
-      return [{ ellipse: text.content, ...base }];
-    if (PRESETS.has(geometry.name))
-      return [{ preset: geometry.name, text: text.content, ...base }];
-  }
-  if (geometry.kind === "preset" && geometry.name === "roundRect")
-    return [{ rect: text.content, corner_radius: round2(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), ...base }];
-  const outline = geometry.kind === "preset" ? presetDrawing(geometry.name, w, h, geometry.adjust) : drawing(geometry.definition, w, h);
-  if (!outline) {
-    reader.warnings.push(`${where}\u662F PowerPoint \u7684\u300C${geometry.kind === "preset" ? geometry.name : ""}\u300D\u5F62\u72B6\uFF0C\u642C\u6210\u4E86\u77E9\u5F62`);
-    return [{ rect: text.content, ...base }];
-  }
-  return paths(outline, base, text.content);
-}
-function adjustment(adjust, name, fallback) {
-  const match = /^\S+ val (-?[\d.]+)$/.exec(adjust[name] ?? "");
-  return (match ? Number(match[1]) : fallback) / 1e5;
-}
-function paths(outline, base, content) {
-  const { fill: _, stroke: __, ...rest } = base;
-  return outline.layers.map((layer, index) => {
-    const block = { path: layer.d, ...rest };
-    if (layer.fill !== null && base.fill !== undefined)
-      block.fill = base.fill;
-    if (layer.stroke && base.stroke !== undefined)
-      block.stroke = base.stroke;
-    if (index === outline.layers.length - 1 && content !== "")
-      block.text = content;
-    return block;
-  });
-}
-function lineBlock(at, look) {
-  if (look.stroke === undefined)
-    return [];
-  const [x, y, w, h] = at.box;
-  const [cx, cy] = [x + w / 2, y + h / 2];
-  const angle = at.rot * Math.PI / 180;
-  const ends = [
-    [at.flipH ? x + w : x, at.flipV ? y + h : y],
-    [at.flipH ? x : x + w, at.flipV ? y : y + h]
-  ].map(([px, py]) => [cx + (px - cx) * Math.cos(angle) - (py - cy) * Math.sin(angle), cy + (px - cx) * Math.sin(angle) + (py - cy) * Math.cos(angle)]);
-  const [[x1, y1], [x2, y2]] = ends;
-  const [left, top] = [Math.min(x1, x2), Math.min(y1, y2)];
-  const { fill: _, shadow: __, ...rest } = look;
-  return [{ line: `${round2(x1 - left)},${round2(y1 - top)}->${round2(x2 - left)},${round2(y2 - top)}`, bbox: [left, top, Math.abs(x2 - x1), Math.abs(y2 - y1)], ...rest }];
-}
-function geometryOf(properties) {
-  const custom = properties && find(properties, "a:custGeom");
-  if (custom)
-    return { kind: "custom", definition: customDefinition(custom) };
-  const preset = properties && find(properties, "a:prstGeom");
-  const list = preset && find(preset, "a:avLst");
-  const adjust = Object.fromEntries((list ? findAll(list, "a:gd") : []).map((guide) => [guide.getAttribute("name") ?? "", `${guide.getAttribute("name")} ${guide.getAttribute("fmla")}`]));
-  return { kind: "preset", name: preset?.getAttribute("prst") ?? "rect", adjust };
-}
-var PATH_STEPS = {
-  moveTo: (step) => `M ${points3(step)}`,
-  lnTo: (step) => `L ${points3(step)}`,
-  quadBezTo: (step) => `Q ${points3(step)}`,
-  cubicBezTo: (step) => `C ${points3(step)}`,
-  arcTo: (step) => ["A", ...["wR", "hR", "stAng", "swAng"].map((name) => step.getAttribute(name) ?? "0")].join(" "),
-  close: () => "Z"
-};
-function points3(step) {
-  return findAll(step, "a:pt").map((point) => `${point.getAttribute("x") ?? "0"} ${point.getAttribute("y") ?? "0"}`).join(" ");
-}
-function customDefinition(custom) {
-  const guides = (tag) => {
-    const list = find(custom, tag);
-    return (list ? findAll(list, "a:gd") : []).map((guide) => `${guide.getAttribute("name")} ${guide.getAttribute("fmla")}`);
-  };
-  const rect = find(custom, "a:rect");
-  const list = find(custom, "a:pathLst");
-  const paths = (list ? findAll(list, "a:path") : []).map((path) => {
-    const d = elements(path).flatMap((step) => PATH_STEPS[step.localName ?? ""] ? [PATH_STEPS[step.localName ?? ""](step)] : []).join(" ");
-    const out = { d };
-    if (number3(path, "w"))
-      out.w = number3(path, "w");
-    if (number3(path, "h"))
-      out.h = number3(path, "h");
-    if (path.getAttribute("fill"))
-      out.fill = path.getAttribute("fill");
-    if (["0", "false"].includes(path.getAttribute("stroke") ?? ""))
-      out.stroke = false;
-    return out;
-  });
-  return { av: guides("a:avLst"), gd: guides("a:gdLst"), ...rect ? { rect: ["l", "t", "r", "b"].map((side) => rect.getAttribute(side) ?? "0").join(" ") } : {}, paths };
-}
-function picture(element, scope, reader) {
-  const { hidden, placeholder } = nonVisual2(element);
-  if (hidden || placeholder)
-    return [];
-  const properties = find(element, "p:spPr");
-  const at = placed(properties && find(properties, "a:xfrm"), scope.frame);
-  const fill = find(element, "p:blipFill");
-  const blip = fill && find(fill, "a:blip");
-  if (!at || !blip)
-    return [];
-  const where = label3(element, scope);
-  const key = imageOf(blip, scope, reader);
-  const crop = fill && find(fill, "a:srcRect");
-  const [l, t, r, b] = ["l", "t", "r", "b"].map((side) => number3(crop, side) / 1e5);
-  const [x, y, w, h] = at.box;
-  const [fullW, fullH] = [w / (1 - l - r || 1), h / (1 - t - b || 1)];
-  const block = { image: key, bbox: [x - l * fullW, y - t * fullH, fullW, fullH], ...turn(at) };
-  const geometry = geometryOf(properties);
-  const clip = geometry.kind === "preset" && geometry.name === "ellipse" ? { ellipse: "", bbox: [...at.box] } : geometry.kind === "preset" && geometry.name === "roundRect" ? { rect: "", corner_radius: round2(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), bbox: [...at.box] } : l || t || r || b ? { rect: "", bbox: [...at.box] } : null;
-  if (clip)
-    block.clip = clip;
-  const transparency = find(blip, "a:alphaModFix");
-  if (transparency)
-    block.opacity = round2(number3(transparency, "amt", 1e5) / 1e5);
-  const border = lineOf(properties, find(element, "p:style"), reader);
-  return border.stroke === undefined ? [block] : [block, { rect: "", bbox: [...at.box], ...turn(at), ...border }];
-}
-function imageOf(blip, scope, reader) {
-  const pkg = reader.presentation.pkg;
-  const svg = blip.getElementsByTagNameNS(SVG_NS, "svgBlip")[0];
-  const id = (svg ?? blip).getAttributeNS(NS.r, "embed") || blip.getAttributeNS(NS.r, "embed");
-  if (!id)
-    throw new Unreadable("\u94FE\u5230\u6A21\u677F\u5916\u9762\u7684\u56FE\u7247");
-  const rel = pkg.rels(scope.part).find((item) => item.id === id);
-  if (!rel || rel.external)
-    throw new Unreadable("\u627E\u4E0D\u5230\u7684\u56FE\u7247");
-  const target = rel.target;
-  const type = pkg.contentType(target);
-  const extension = WEB_IMAGES[type];
-  if (!extension)
-    throw new Unreadable(`${target.slice(target.lastIndexOf(".") + 1)} \u56FE\u7247`);
-  const bytes = pkg.data(target);
-  const key = `${IMAGE_DIR}/${createHash2("sha256").update(bytes).digest("hex").slice(0, 12)}.${extension}`;
-  reader.images.set(key, { type, bytes });
-  return key;
-}
-function group4(element, scope, reader) {
-  if (nonVisual2(element).hidden)
-    return [];
-  const properties = find(element, "p:grpSpPr");
-  const xfrm = properties && find(properties, "a:xfrm");
-  const at = placed(xfrm, scope.frame);
-  const own = properties && elements(properties).find((child) => FILL_NAMES.has(child.localName ?? ""));
-  const groupFill = own ? readFill(own, reader, undefined) : scope.groupFill;
-  const fill = groupFill?.kind === "group" ? scope.groupFill : groupFill;
-  if (!at)
-    return children3(element, { ...scope, groupFill: fill }, reader);
-  const [offset, extent] = [find(xfrm, "a:chOff"), find(xfrm, "a:chExt")];
-  const [x, y, w, h] = at.box;
-  const sx = number3(extent, "cx") ? w / number3(extent, "cx") : scope.frame.sx;
-  const sy = number3(extent, "cy") ? h / number3(extent, "cy") : scope.frame.sy;
-  const local = !!round2(at.rot) || at.flipH || at.flipV;
-  const frame = { sx, sy, dx: (local ? 0 : x) - number3(offset, "x") * sx, dy: (local ? 0 : y) - number3(offset, "y") * sy };
-  const members = children3(element, { ...scope, frame, groupFill: fill }, reader);
-  if (!members.length)
-    return [];
-  return [local ? { group: members, local_coord: true, bbox: [...at.box], ...turn(at) } : { group: members }];
-}
-function graphicFrame2(element) {
-  const { hidden } = nonVisual2(element);
-  if (hidden)
-    return [];
-  const data = element.getElementsByTagNameNS(NS.a, "graphicData")[0];
-  throw new Unreadable(FRAMES[data?.getAttribute("uri") ?? ""] ?? "\u5D4C\u5165\u7684\u5BF9\u8C61");
-}
-function background3(root, scope, reader) {
-  const data = find(root, "p:cSld");
-  const bg = data && find(data, "p:bg");
-  if (!bg)
-    return null;
-  const properties = find(bg, "p:bgPr");
-  const reference = find(bg, "p:bgRef");
-  const fill = properties ? elements(properties).find((child) => FILL_NAMES.has(child.localName ?? "")) : reference && styleEntry(reader, number3(reference, "idx") >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst", number3(reference, "idx") >= 1001 ? number3(reference, "idx") - 1000 : number3(reference, "idx"));
-  if (!fill)
-    return reference ? { paint: "#FFFFFF" } : null;
-  const read = readFill(fill, reader, reference && toneIn(reference, reader, undefined));
-  if (read.kind === "paint")
-    return { paint: read.paint };
-  if (read.kind === "none")
-    return { paint: "#FFFFFF" };
-  if (read.kind === "image") {
-    const blip = find(read.blip, "a:blip");
-    try {
-      if (!blip)
-        return null;
-      const key = imageOf(blip, scope, reader);
-      if (find(read.blip, "a:tile"))
-        reader.warnings.push(`${scope.where}\u7684\u5E95\u8272\u56FE\u7247\u662F\u5E73\u94FA\u7684\uFF0C\u642C\u6210\u4E86\u62C9\u4F38\u94FA\u6EE1`);
-      return { image: key };
-    } catch (error) {
-      if (!(error instanceof Unreadable))
-        throw error;
-      reader.warnings.push(`${scope.where}\u7684\u5E95\u8272\u662F${error.message}\uFF0C\u6CA1\u642C`);
-      return null;
-    }
-  }
-  reader.warnings.push(`${scope.where}\u7684\u5E95\u8272\u662F${read.kind === "unsupported" ? read.what : "\u7EC4\u5408\u7684\u586B\u5145"}\uFF0C\u6CA1\u642C`);
-  return null;
-}
-function styleEntry(reader, list, index) {
-  if (index < 1)
-    return;
-  const found = reader.format && find(reader.format, list);
-  return found && elements(found)[index - 1];
-}
-var FILLS = {
-  noFill: () => ({ kind: "none" }),
-  solidFill: (element, reader, placeholder) => {
-    const tone = toneIn(element, reader, placeholder);
-    return tone ? { kind: "paint", paint: colorText(tone) } : { kind: "none" };
-  },
-  gradFill: (element, reader, placeholder) => {
-    const paint = gradient2(element, reader, placeholder);
-    return paint === null ? { kind: "none" } : { kind: "paint", paint };
-  },
-  blipFill: (element) => ({ kind: "image", blip: element }),
-  pattFill: () => ({ kind: "unsupported", what: "\u56FE\u6848\u586B\u5145" }),
-  grpFill: () => ({ kind: "group" })
-};
-function readFill(element, reader, placeholder) {
-  return (FILLS[element.localName ?? ""] ?? (() => ({ kind: "none" })))(element, reader, placeholder);
-}
-function fillOf2(properties, style, scope, reader, where) {
-  const own = properties && elements(properties).find((child) => FILL_NAMES.has(child.localName ?? ""));
-  const reference = style && find(style, "a:fillRef");
-  const index = number3(reference, "idx");
-  const entry = own ?? (reference && styleEntry(reader, index >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst", index >= 1001 ? index - 1000 : index));
-  if (!entry)
-    return {};
-  const fill = readFill(entry, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
-  const resolved = fill.kind === "group" ? scope.groupFill ?? { kind: "none" } : fill;
-  if (resolved.kind === "paint")
-    return { fill: resolved.paint };
-  if (resolved.kind === "image")
-    reader.warnings.push(`${where}\u7528\u56FE\u7247\u586B\u5145\uFF0C\u586B\u5145\u6CA1\u642C`);
-  if (resolved.kind === "unsupported")
-    reader.warnings.push(`${where}\u7528${resolved.what}\uFF0C\u586B\u5145\u6CA1\u642C`);
-  return {};
-}
-function lineOf(properties, style, reader) {
-  const own = properties && find(properties, "a:ln");
-  const reference = style && find(style, "a:lnRef");
-  const base = reference && styleEntry(reader, "a:lnStyleLst", number3(reference, "idx"));
-  const ownFill = own && elements(own).find((child) => FILL_NAMES.has(child.localName ?? ""));
-  const fill = ownFill ?? (base && elements(base).find((child) => FILL_NAMES.has(child.localName ?? "")));
-  if (!fill)
-    return {};
-  const read = readFill(fill, reader, ownFill ? undefined : reference && toneIn(reference, reader, undefined));
-  if (read.kind !== "paint")
-    return {};
-  const pick = (tag) => (own && find(own, tag)) ?? (base && find(base, tag));
-  const attribute = (name) => own?.getAttribute(name) || base?.getAttribute(name) || "";
-  const out = { stroke: read.paint, line_width: round2(Number(attribute("w") || DEFAULT_LINE_EMU) / EMU_PER_PT) };
-  const dash = DASH[pick("a:prstDash")?.getAttribute("val") ?? ""] ?? (pick("a:custDash") ? "dashed" : undefined);
-  if (dash)
-    out.dash = dash;
-  const ends = [pick("a:headEnd"), pick("a:tailEnd")].map((end) => ENDS3[end?.getAttribute("type") ?? ""] ?? "none");
-  const rounded = attribute("cap") === "rnd";
-  if (ends.some((end) => end !== "none") || rounded)
-    out.line_ends = [...ends, ...rounded ? ["round"] : []];
-  return out;
-}
-function effectOf(properties, style, reader, where) {
-  const own = properties && find(properties, "a:effectLst");
-  const reference = style && find(style, "a:effectRef");
-  const entry = reference && styleEntry(reader, "a:effectStyleLst", number3(reference, "idx"));
-  const list = own ?? (entry && find(entry, "a:effectLst"));
-  if (!list)
-    return {};
-  const others = elements(list).flatMap((effect) => EFFECTS[effect.localName ?? ""] ? [EFFECTS[effect.localName ?? ""]] : []);
-  if (others.length)
-    reader.warnings.push(`${where}\u7684${others.join("\u3001")}\u6548\u679C\u6CA1\u642C`);
-  const shadow = find(list, "a:outerShdw");
-  const tone = shadow && toneIn(shadow, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
-  if (!shadow || !tone)
-    return {};
-  return { shadow: { blur: round2(number3(shadow, "blurRad") / EMU_PER_PT), dist: round2(number3(shadow, "dist") / EMU_PER_PT), angle: round2(number3(shadow, "dir") / 60000), color: colorText(tone) } };
-}
-function textOf2(element, style, reader) {
-  const body = find(element, "p:txBody");
-  if (!body)
-    return { content: "", props: {} };
-  const properties = find(body, "a:bodyPr");
-  const autofit = properties && find(properties, "a:normAutofit");
-  const scale = number3(autofit, "fontScale", 1e5) / 1e5;
-  const reference = style && find(style, "a:fontRef");
-  const fontRef = reference ? { slot: reference.getAttribute("idx") ?? "none", tone: toneIn(reference, reader, undefined) } : null;
-  const list = find(body, "a:lstStyle");
-  const paragraphs = findAll(body, "a:p").map((paragraph) => paragraphOf(paragraph, list, fontRef, scale, reader));
-  if (!paragraphs.some((paragraph) => paragraph.runs.some((run) => run.field !== undefined || String(run.text ?? "").trim())))
-    return { content: "", props: {} };
-  const props = {
-    v_alignment: ANCHOR5[properties?.getAttribute("anchor") ?? "t"] ?? "top",
-    margin: [number3(properties, "lIns", 91440), number3(properties, "rIns", 91440), number3(properties, "tIns", 45720), number3(properties, "bIns", 45720)].map((value) => round2(value / EMU_PER_PT))
-  };
-  if (properties?.getAttribute("wrap") === "none")
-    props.word_wrap = false;
-  const vertical = VERTICAL2[properties?.getAttribute("vert") ?? ""];
-  if (vertical)
-    props.text_dir = vertical;
-  return { content: paragraphs, props };
-}
-function paragraphOf(paragraph, list, fontRef, scale, reader) {
-  const properties = find(paragraph, "a:pPr");
-  const depth = number3(properties, "lvl");
-  const levels = [list, ...reader.textStyles].map((styles) => styles && find(styles, level(depth)));
-  const chain = (tag) => [properties, ...levels].map((node) => node && find(node, tag));
-  const attribute = (name) => [properties, ...levels].find((node) => node?.getAttribute(name))?.getAttribute(name) ?? "";
-  const defaults = chain("a:defRPr");
-  const runStyle = (own) => runSt(own, defaults, fontRef, scale, reader);
-  const runs = elements(paragraph).flatMap((part) => {
-    const own = find(part, "a:rPr");
-    const st = runStyle(own);
-    const extra = {};
-    if (number3(own, "baseline"))
-      extra.baseline = number3(own, "baseline") / 1000;
-    if (number3(own, "spc"))
-      extra.char_spacing = number3(own, "spc") / 100;
-    if (part.localName === "r")
-      return [{ text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
-    if (part.localName === "br")
-      return [{ text: `
-`, st: st.text }];
-    if (part.localName === "fld")
-      return [part.getAttribute("type") === "slidenum" ? { field: "page", st: st.text, ...extra } : { text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
-    return [];
-  });
-  const end = runStyle(find(paragraph, "a:endParaRPr"));
-  const out = { runs, st: end.text };
-  const align = ALIGN3[attribute("algn")];
-  if (align)
-    out.alignment = align;
-  const first = elements(paragraph).find((part) => part.localName === "r");
-  const size = first ? runStyle(find(first, "a:rPr")).size : end.size;
-  const spacing = chain("a:lnSpc").find(Boolean);
-  const percent = spacing && find(spacing, "a:spcPct");
-  const fixed = spacing && find(spacing, "a:spcPts");
-  if (percent)
-    out.line_spacing = round2(number3(percent, "val") / 1e5);
-  else if (fixed)
-    out.line_spacing = `${round2(number3(fixed, "val") / 100)}pt`;
-  for (const [tag, key] of [["a:spcBef", "space_before"], ["a:spcAft", "space_after"]]) {
-    const space = chain(tag).find(Boolean);
-    const points = space && find(space, "a:spcPts");
-    const share = space && find(space, "a:spcPct");
-    if (points)
-      out[key] = round2(number3(points, "val") / 100);
-    else if (share)
-      out[key] = round2(number3(share, "val") / 1e5 * size * LINE_FACTOR2);
-  }
-  return out;
-}
-function runSt(own, defaults, fontRef, scale, reader) {
-  const [paragraphDefault, shapeList, ...shared] = defaults;
-  const chain = [own, paragraphDefault, shapeList];
-  const later = shared;
-  const attribute = (name) => [...chain, ...later].find((node) => node?.hasAttribute(name))?.getAttribute(name) ?? null;
-  const size = round2(Number(attribute("sz") ?? DEFAULT_SIZE2 * 100) / 100 * scale);
-  const flag = (name, off) => {
-    const value = attribute(name);
-    return value !== null && value !== off && value !== "0" && value !== "false";
-  };
-  const fillOfNode = (node) => node && elements(node).find((child) => child.localName === "solidFill" || child.localName === "gradFill");
-  const colorNode = chain.map(fillOfNode).find(Boolean);
-  const laterNode = later.map(fillOfNode).find(Boolean);
-  const tone = colorNode ? firstTone(colorNode, reader) : fontRef?.tone ?? (laterNode ? firstTone(laterNode, reader) : null);
-  const face = (tag, kind) => {
-    const early = chain.map((node) => node && find(node, tag)?.getAttribute("typeface")).find(Boolean);
-    const fromRef = fontRef && fontRef.slot !== "none" ? `+${fontRef.slot === "major" ? "mj" : "mn"}-${kind}` : null;
-    const typeface = early ?? fromRef ?? later.map((node) => node && find(node, tag)?.getAttribute("typeface")).find(Boolean) ?? null;
-    return typeface && themeFont(typeface, reader);
-  };
-  const parts = [`${size}pt`];
-  if (flag("b", "0"))
-    parts.push("bold");
-  if (flag("i", "0"))
-    parts.push("italic");
-  if (flag("u", "none"))
-    parts.push("underline");
-  if (flag("strike", "noStrike"))
-    parts.push("strike");
-  parts.push(tone ? colorText(tone) : "#tx1");
-  const latin = face("a:latin", "lt");
-  const ea = face("a:ea", "ea");
-  if (latin)
-    parts.push(`lt:${latin}`);
-  if (ea)
-    parts.push(`ea:${ea}`);
-  return { text: parts.join(", "), size };
-}
-function themeFont(typeface, reader) {
-  const match = /^\+(mj|mn)-(lt|ea|cs)$/.exec(typeface);
-  if (!match)
-    return typeface;
-  const fonts = reader.theme.fonts[match[1] === "mj" ? "major" : "minor"];
-  return (match[2] === "ea" ? fonts?.ea : match[2] === "lt" ? fonts?.latin : null) || null;
-}
-function firstTone(fill, reader) {
-  if (fill.localName === "solidFill")
-    return toneIn(fill, reader, undefined);
-  const list = find(fill, "a:gsLst");
-  const first = list && findAll(list, "a:gs")[0];
-  return first ? toneIn(first, reader, undefined) : null;
-}
-function gradient2(element, reader, placeholder) {
-  const list = find(element, "a:gsLst");
-  const stops = (list ? findAll(list, "a:gs") : []).flatMap((stop) => {
-    const tone = toneIn(stop, reader, placeholder);
-    return tone ? [{ at: number3(stop, "pos") / 1e5, tone }] : [];
-  }).sort((a, b) => a.at - b.at);
-  if (!stops.length)
-    return null;
-  if (stops.length === 1)
-    return colorText(stops[0].tone);
-  const path = find(element, "a:path");
-  const linear = find(element, "a:lin");
-  const focus = path && find(path, "a:fillToRect");
-  const spec = path ? `${PATH_KIND[path.getAttribute("path") ?? ""] ?? "c"}${focus ? round2(number3(focus, "l") / 1000) : 50},${focus ? round2(number3(focus, "t") / 1000) : 50}` : `${round2(number3(linear, "ang") / 60000)}`;
-  return `${evenly(stops, reader).map(colorText).join(",")}@${spec}`;
-}
-function evenly(stops, reader) {
-  const last = stops.length - 1;
-  if (stops.every((stop, index) => Math.abs(stop.at - index / last) < 0.005))
-    return stops.map((stop) => stop.tone);
-  const steps = Math.min(RESAMPLE_LIMIT, 1000 / stops.reduce((divisor, stop) => gcd(divisor, Math.round(stop.at * 1000)), 1000));
-  return Array.from({ length: steps + 1 }, (_, index) => {
-    const at = index / steps;
-    const after = stops.findIndex((stop) => stop.at >= at - 0.000000001);
-    if (after <= 0)
-      return stops[after < 0 ? last : 0].tone;
-    const [a, b] = [stops[after - 1], stops[after]];
-    if (Math.abs(b.at - at) < 0.000000001)
-      return b.tone;
-    const t = (at - a.at) / (b.at - a.at);
-    return { name: null, rgb: rgbOf2(blend(hex(resolved(a.tone, reader)), hex(resolved(b.tone, reader)), t)), alpha: a.tone.alpha + (b.tone.alpha - a.tone.alpha) * t };
-  });
-}
-function gcd(a, b) {
-  return b ? gcd(b, a % b) : a;
-}
-function resolved(tone, reader) {
-  return tone.name ? rgbOf2(reader.theme.colors[tone.name] ?? hex(tone.rgb)) : tone.rgb;
-}
-function rgbOf2(text) {
-  return [0, 2, 4].map((at) => parseInt(text.slice(at, at + 2), 16) / 255);
-}
-function hex(rgb) {
-  return rgb.map((channel) => Math.round(clamp(channel) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
-}
-function colorText(tone) {
-  const alpha = Math.round(clamp(tone.alpha) * 255);
-  return `#${alpha < 255 ? alpha.toString(16).padStart(2, "0").toUpperCase() : ""}${tone.name ?? hex(tone.rgb)}`;
-}
-var BASES = {
-  srgbClr: (element) => plain(element.getAttribute("val") ?? "000000"),
-  sysClr: (element) => plain(element.getAttribute("lastClr") ?? (element.getAttribute("val") === "window" ? "FFFFFF" : "000000")),
-  prstClr: (element) => {
-    const value = PRESET_COLORS[element.getAttribute("val") ?? ""];
-    return value ? plain(value) : null;
-  },
-  scrgbClr: (element) => ({ name: null, rgb: ["r", "g", "b"].map((name) => fromLinear(number3(element, name) / 1e5)), alpha: 1 }),
-  hslClr: (element) => ({ name: null, rgb: fromHsl([number3(element, "hue") / 60000 / 360, number3(element, "sat") / 1e5, number3(element, "lum") / 1e5]), alpha: 1 }),
-  schemeClr: (element, reader, placeholder) => scheme2(element.getAttribute("val") ?? "", reader, placeholder)
-};
-function plain(text) {
-  return { name: null, rgb: rgbOf2(/^[0-9A-Fa-f]{6}$/.test(text) ? text : "000000"), alpha: 1 };
-}
-function scheme2(value, reader, placeholder) {
-  if (value === "phClr")
-    return placeholder ?? null;
-  const named = SCHEME_COLORS.includes(value) ? value : ["bg1", "tx1", "bg2", "tx2"].find((name) => (reader.clrMap?.getAttribute(name) || STANDARD_SLOT2[name]) === value);
-  if (named)
-    return { name: named, rgb: rgbOf2(reader.theme.colors[named] ?? "000000"), alpha: 1 };
-  const slot = reader.slots && find(reader.slots, `a:${value}`);
-  const tone = slot && toneIn(slot, reader, undefined);
-  return tone ? { ...tone, name: null } : null;
-}
-function toneIn(parent, reader, placeholder) {
-  const color = elements(parent).find((child) => BASES[child.localName ?? ""]);
-  if (!color)
-    return null;
-  const base = BASES[color.localName ?? ""](color, reader, placeholder);
-  return base && elements(color).reduce((tone, change) => transform(tone, change, reader), base);
-}
-var TRANSFORMS = {
-  alpha: (tone, value) => ({ ...tone, alpha: clamp(value) }),
-  alphaMod: (tone, value) => ({ ...tone, alpha: clamp(tone.alpha * value) }),
-  alphaOff: (tone, value) => ({ ...tone, alpha: clamp(tone.alpha + value) }),
-  lumMod: (tone, value) => hsl(tone, ([h, s, l]) => [h, s, l * value]),
-  lumOff: (tone, value) => hsl(tone, ([h, s, l]) => [h, s, l + value]),
-  satMod: (tone, value) => hsl(tone, ([h, s, l]) => [h, s * value, l]),
-  satOff: (tone, value) => hsl(tone, ([h, s, l]) => [h, s + value, l]),
-  hueMod: (tone, value) => hsl(tone, ([h, s, l]) => [h * value, s, l]),
-  hueOff: (tone, value) => hsl(tone, ([h, s, l]) => [h + value * 1e5 / 60000 / 360, s, l]),
-  shade: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => fromLinear(toLinear(channel) * value)) }),
-  tint: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => fromLinear(1 - (1 - toLinear(channel)) * value)) }),
-  inv: (tone) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => 1 - channel) }),
-  gray: (tone) => {
-    const luma = 0.299 * tone.rgb[0] + 0.587 * tone.rgb[1] + 0.114 * tone.rgb[2];
-    return { name: null, alpha: tone.alpha, rgb: [luma, luma, luma] };
-  },
-  comp: (tone) => hsl(tone, ([h, s, l]) => [h + 0.5, s, l])
-};
-function transform(tone, change, reader) {
-  const apply = TRANSFORMS[change.localName ?? ""];
-  if (!apply)
-    return tone;
-  const base = tone.name && change.localName !== "alpha" && change.localName !== "alphaMod" && change.localName !== "alphaOff" ? { ...tone, rgb: resolved(tone, reader) } : tone;
-  return apply(base, number3(change, "val") / 1e5);
-}
-function hsl(tone, change) {
-  const [h, s, l] = change(toHsl(tone.rgb));
-  return { name: null, alpha: tone.alpha, rgb: fromHsl([(h % 1 + 1) % 1, clamp(s), clamp(l)]) };
-}
-function toHsl([r, g, b]) {
-  const [high, low] = [Math.max(r, g, b), Math.min(r, g, b)];
-  const l = (high + low) / 2;
-  if (high === low)
-    return [0, 0, l];
-  const d = high - low;
-  const s = l > 0.5 ? d / (2 - high - low) : d / (high + low);
-  const h = high === r ? (g - b) / d + (g < b ? 6 : 0) : high === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [h / 6, s, l];
-}
-function fromHsl([h, s, l]) {
-  if (!s)
-    return [l, l, l];
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  const channel = (t) => {
-    const u = (t % 1 + 1) % 1;
-    return u < 1 / 6 ? p + (q - p) * 6 * u : u < 1 / 2 ? q : u < 2 / 3 ? p + (q - p) * (2 / 3 - u) * 6 : p;
-  };
-  return [channel(h + 1 / 3), channel(h), channel(h - 1 / 3)];
-}
-function toLinear(channel) {
-  return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-}
-function fromLinear(channel) {
-  const value = clamp(channel);
-  return value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
-}
-
-// src/forge/import.ts
-var isRaw4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var fromTemplate = (b) => isRaw4(b) && (b.from !== undefined || b.keep !== undefined);
-var round3 = (value) => Math.round(value * 100) / 100;
-function fingerprint(path) {
-  return createHash3("sha256").update(readFileSync14(path)).digest("hex").slice(0, 16);
-}
-function templateOf(root, template) {
-  const path = resolve3(root, template);
-  if (!existsSync8(path) || !statSync6(path).isFile())
-    throw new DeckError(`deck.json \u7684 pptx.template \u6307\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${template}`);
-  return realpathSync3(path);
-}
-function open(path, given) {
-  try {
-    return openTemplate(path);
-  } catch (error) {
-    if (error instanceof ForgeError)
-      throw new DeckError(`\u6253\u4E0D\u5F00\u6A21\u677F ${given}\uFF1A${error.message}`);
-    throw error;
-  }
-}
-function visible(presentation, part) {
-  const root = presentation.pkg.xml(part).documentElement;
-  return topShapes(root).some((shape) => !nonVisual(shape).hidden) || !!find(find(root, "p:cSld"), "p:bg");
-}
-function wanted(presentation, used) {
-  const master = firstMaster(presentation);
-  const seen = new Set;
-  return presentation.layouts().filter((layout) => {
-    if (seen.has(layout.name))
-      return false;
-    const own = presentation.pkg.related(layout.part, REL.slideMaster)[0];
-    const showsMaster = presentation.pkg.xml(layout.part).documentElement.getAttribute("showMasterSp") !== "0";
-    const take = used.has(layout.name) || visible(presentation, layout.part) || own !== master && showsMaster && visible(presentation, own);
-    if (take)
-      seen.add(layout.name);
-    return take;
-  });
-}
-function piece(read, name, master) {
-  return { name, bg: read.bg, master, blocks: read.blocks, kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
-}
-function layoutPiece(presentation, layout, theme) {
-  const where = `\u6A21\u677F\u7248\u5F0F\u300C${layout.name}\u300D`;
-  const own = presentation.pkg.related(layout.part, REL.slideMaster)[0];
-  const showsMaster = presentation.pkg.xml(layout.part).documentElement.getAttribute("showMasterSp") !== "0";
-  const read = readPart(presentation, layout.part, where, theme);
-  if (own === firstMaster(presentation))
-    return piece(read, layout.name, showsMaster);
-  const parent = readPart(presentation, own, `${where}\u6240\u5728\u7684\u53E6\u4E00\u4E2A\u6BCD\u7248`, theme);
-  const out = piece(read, layout.name, false);
-  out.bg = read.bg ?? parent.bg;
-  if (!showsMaster)
-    return out;
-  out.blocks = [...parent.blocks.filter((b) => b.keep === undefined), ...out.blocks];
-  out.warnings = [...parent.warnings, ...parent.kept.map((k) => `${where}\u6240\u5728\u7684\u53E6\u4E00\u4E2A\u6BCD\u7248\u4E0A\u7684\u300C${k.name}\u300D\u662F${k.why}\uFF0C\u6CA1\u642C`), ...out.warnings];
-  for (const [key, image] of parent.images)
-    out.images.set(key, image);
-  return out;
-}
-function takenIds(deck) {
-  const out = new Set;
-  const visit = (list) => list.forEach((b) => {
-    if (fromTemplate(b))
-      return;
-    if (typeof b.id === "string")
-      out.add(b.id);
-    if (Array.isArray(b.group))
-      visit(b.group);
-  });
-  for (const [, layer] of layersOf(deck))
-    for (const list of layer.blocks.values())
-      visit(list);
-  for (const page of deck.pages)
-    for (const side of page.sides.values())
-      visit(side.blocks);
-  return out;
-}
-function named3(pieces, taken) {
-  pieces.forEach((p, k) => {
-    const prefix = p.name === null ? "m" : `l${k}_`;
-    let n = 0;
-    const stamp = (block) => {
-      let id;
-      do
-        id = `${prefix}${++n}`;
-      while (taken.has(id));
-      taken.add(id);
-      return { id, ...block, ...Array.isArray(block.group) ? { group: block.group.map(stamp) } : {} };
-    };
-    p.blocks = p.blocks.map(stamp);
-  });
-}
-function merged(old, fresh, langs, change) {
-  const before = isRaw4(old) ? old : {};
-  const out = {};
-  const bg = fresh ? fresh.bg : before.bg_color;
-  if (typeof bg === "string")
-    out.bg_color = bg;
-  const master = fresh ? fresh.master : before.master !== false;
-  if (fresh?.name !== null && !master)
-    out.master = false;
-  for (const lang of langs) {
-    const list = Array.isArray(before[lang]) ? before[lang] : [];
-    const mine = list.filter((b) => !fromTemplate(b));
-    if (lang === langs[0]) {
-      change.gone = list.length - mine.length;
-      change.mine = mine.map((b) => String(b.id ?? "?"));
-    }
-    out[lang] = [...(fresh?.blocks ?? []).map((b) => ({ ...b })), ...mine];
-  }
-  change.added = fresh?.blocks.length ?? 0;
-  return out;
-}
-function mapping(deck) {
-  const px = deck.config.pptx;
-  const out = new Map;
-  for (const page of deck.pages) {
-    const name = px.layouts.get(page.name) || px.layout;
-    if (name)
-      out.set(page.file, name);
-  }
-  return out;
-}
-function hasContent(deck) {
-  return deck.pages.some((p) => [...p.sides.values()].some((side) => side.blocks.length > 0));
-}
-function slotText(label, slot) {
-  return `${label}\u91CC\u5728 [${slot.bbox.join(", ")}]${slot.size ? `\uFF0C${slot.size}pt` : ""}`;
-}
-function importTemplate(root, given, replace, say = (line) => console.log(line)) {
-  const deck = loadDeck(root, true);
-  const path = resolve3(process.cwd(), given);
-  if (!existsSync8(path) || !statSync6(path).isFile())
-    throw new DeckError(`\u627E\u4E0D\u5230\u6A21\u677F\u6587\u4EF6\uFF1A${given}`);
-  const presentation = open(path, given);
-  const print = fingerprint(path);
-  const [width, height] = presentation.slideSize().map((size) => round3(size / EMU_PER_PT));
-  if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
-    throw new DeckError(`\u6A21\u677F\u7684\u753B\u5E03\u662F ${width}\xD7${height}\uFF0C\u7A3F\u5B50\u662F ${deck.width}\xD7${deck.height}\uFF0C\u7A3F\u5B50\u91CC\u5DF2\u7ECF\u6709\u9875\u9762\u3002\u4E0D\u81EA\u52A8\u7F29\u653E\uFF1A\u6362\u4E00\u4EFD\u540C\u6837\u5927\u5C0F\u7684\u6A21\u677F\uFF0C\u6216\u8005\u5148\u628A ${DECK_FILE} \u7684 width\u3001height \u6539\u6210\u6A21\u677F\u7684\uFF0C\u518D\u632A\u9875\u9762\u4E0A\u7684\u5757`);
-  }
-  const theme = readTheme(presentation.pkg, presentation.part);
-  const pages = mapping(deck);
-  const used = new Set([...deck.pages.flatMap((p) => p.layout ? [p.layout] : []), ...pages.values()]);
-  const master = piece(readPart(presentation, firstMaster(presentation), "\u6A21\u677F\u6BCD\u7248", theme), null, true);
-  const layouts = wanted(presentation, used).map((layout) => layoutPiece(presentation, layout, theme));
-  const all = [master, ...layouts];
-  named3(all, takenIds(deck));
-  const raw = deck.raw;
-  const oldLayouts = isRaw4(raw.layouts) ? raw.layouts : {};
-  const names = [...new Set([...Object.keys(oldLayouts), ...layouts.map((l) => l.name)])];
-  const changes = [];
-  const change = (label, fresh) => {
-    const c = { label, gone: 0, added: 0, mine: [], fresh };
-    changes.push(c);
-    return c;
-  };
-  const nextMaster = merged(raw.master, master, deck.langs, change("\u6BCD\u7248", true));
-  const nextLayouts = {};
-  for (const name of names) {
-    const fresh = layouts.find((l) => l.name === name);
-    const layer = merged(oldLayouts[name], fresh, deck.langs, change(`\u7248\u5F0F\u300C${name}\u300D`, !!fresh));
-    const empty = deck.langs.every((l) => !layer[l].length) && layer.bg_color === undefined && layer.master === undefined;
-    if (fresh || !empty || used.has(name))
-      nextLayouts[name] = layer;
-  }
-  const again = deck.imported !== null;
-  if (again && !replace) {
-    say(`${DECK_FILE} \u5DF2\u7ECF\u5BFC\u5165\u8FC7\u6A21\u677F\u3002\u8FD9\u6B21\u7684\u6A21\u677F${deck.imported === print ? "\u548C\u4E0A\u6B21\u4E00\u6837" : "\u548C\u4E0A\u6B21\u4E0D\u4E00\u6837"}\u3002\u52A0 --replace \u4F1A\u8FD9\u6837\u6362\uFF1A`);
-    for (const c of changes)
-      say(`  ${c.label}\uFF1A${c.gone ? `\u6362\u6389\u6765\u81EA\u6A21\u677F\u7684 ${c.gone} \u5757\uFF0C` : ""}${c.fresh ? `\u6362\u4E0A ${c.added} \u5757` : "\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u4E0D\u6362\u4E0A\u65B0\u7684"}${c.mine.length ? `\uFF1B\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : ""}`);
-    say("  \u4E3B\u9898\u8272\u3001\u4E3B\u9898\u5B57\u4F53\u3001\u753B\u5E03\u7167\u65B0\u6A21\u677F\u6539");
-    say("\u6CA1\u5199\u4EFB\u4F55\u6587\u4EF6\u3002\u786E\u8BA4\u8981\u6362\uFF0C\u52A0 --replace \u518D\u8DD1\u4E00\u6B21");
-    return;
-  }
-  for (const piece of all)
-    for (const [key, image] of piece.images) {
-      const file = join11(root, ...key.split("/"));
-      mkdirSync3(dirname2(file), { recursive: true });
-      if (!existsSync8(file) || !readFileSync14(file).equals(Buffer.from(image.bytes)))
-        writeFileSync8(file, image.bytes);
-    }
-  raw.imported = print;
-  raw.width = width;
-  raw.height = height;
-  raw.theme = {
-    colors: Object.fromEntries(SCHEME_COLORS.flatMap((name) => theme.colors[name] ? [[name, `#${theme.colors[name]}`]] : [])),
-    fonts: theme.fonts
-  };
-  raw.master = nextMaster;
-  if (Object.keys(nextLayouts).length)
-    raw.layouts = nextLayouts;
-  else
-    delete raw.layouts;
-  const moved = [], missing = [];
-  for (const page of deck.pages) {
-    const name = pages.get(page.file);
-    if (!name || page.raw.layout !== undefined)
-      continue;
-    if (nextLayouts[name] === undefined)
-      missing.push(`${page.name}\uFF08${name}\uFF09`);
-    else {
-      page.raw.layout = name;
-      moved.push(page.name);
-    }
-  }
-  const json = JSON.parse(readFileSync14(join11(root, "deck.json"), "utf8"));
-  const before = JSON.stringify(json);
-  const px = isRaw4(json.pptx) ? json.pptx : {};
-  const hadLayouts = px.layout !== undefined || px.layouts !== undefined;
-  delete px.layout;
-  delete px.layouts;
-  const shell = relative2(root, path).split(sep2).join("/");
-  px.template = shell;
-  json.pptx = px;
-  if (JSON.stringify(json) !== before)
-    writeFileSync8(join11(root, "deck.json"), formatForge(json));
-  save(deck, [DECK_FILE, ...deck.pages.filter((p) => moved.includes(p.name)).map((p) => `pages/${p.file}`)]);
-  report2(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
-}
-function report2(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say) {
-  say(`${again ? "\u91CD\u65B0\u5BFC\u5165\u4E86" : "\u5DF2\u5BFC\u5165"}\u6A21\u677F ${given}\uFF1A\u753B\u5E03 ${width}\xD7${height}\uFF0C\u4E3B\u9898\u8272 ${Object.keys(theme.colors).length} \u4E2A\u548C\u4E3B\u9898\u5B57\u4F53\u6284\u8FDB\u4E86 ${DECK_FILE}`);
-  all.forEach((p, k) => {
-    const label = p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`;
-    const parts = [p.bg ? `\u5E95\u8272 ${p.bg}` : "", p.name !== null && !p.master ? "\u4E0D\u663E\u793A\u6BCD\u7248" : "", `\u642C\u4E86 ${p.blocks.length - p.kept.length} \u5757`, p.kept.length ? `\u539F\u4EF6 ${p.kept.length} \u4E2A` : ""].filter(Boolean);
-    const c = changes[k];
-    say(`${label}\uFF1A${parts.join("\uFF0C")}${again && c.gone ? `\uFF1B\u6362\u6389\u4E86\u4E0A\u6B21\u5BFC\u5165\u7684 ${c.gone} \u5757` : ""}${c.mine.length ? `\uFF1B\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : ""}`);
-  });
-  for (const c of changes.slice(all.length))
-    if (c.gone)
-      say(`${c.label}\uFF1A\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u62FF\u6389\u4E86\u6765\u81EA\u6A21\u677F\u7684 ${c.gone} \u5757${c.mine.length ? `\uFF0C\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757` : ""}`);
-  const kept = all.flatMap((p) => p.kept.map((k) => `${p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`}\u7684\u300C${k.name}\u300D\uFF08${k.why}\uFF09`));
-  if (kept.length)
-    say(`\u539F\u4EF6 ${kept.length} \u4E2A\uFF1A${kept.join("\u3001")}\u3002PPTX \u91CC\u539F\u6837\u4FDD\u7559\uFF0C\u7F51\u9875\u4E0A\u662F\u5E26\u540D\u5B57\u7684\u865A\u7EBF\u6846`);
-  const images = new Set(all.flatMap((p) => [...p.images.keys()]));
-  if (images.size)
-    say(`\u56FE\u7247\uFF1A${images.size} \u5F20\u5B58\u8FDB\u4E86 assets/master/`);
-  const slots = all.flatMap((p) => p.pageNumber?.bbox ? [slotText(p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`, p.pageNumber)] : []);
-  if (slots.length)
-    say(`\u6A21\u677F\u7684\u9875\u7801\u5360\u4F4D\u7B26\u6CA1\u642C\uFF1A${slots.join("\uFF1B")}\u3002\u8981\u9875\u7801\uFF0C\u5728\u6BCD\u7248\u6216\u7248\u5F0F\u91CC\u7167\u7740\u52A0\u4E00\u5757 {"tbox": {"runs": [{"field": "page"}]}}`);
-  if (moved.length)
-    say(`\u9875\u9762\u7684\u7248\u5F0F\uFF1A${moved.length} \u9875\u5199\u4E0A\u4E86 layout\uFF08${moved.join("\u3001")}\uFF09`);
-  for (const m of missing)
-    say(`\u6CE8\u610F\uFF0Cdeck.json \u7ED9\u9875\u9762 ${m.replace(/\uFF08/, " \u6307\u7684\u7248\u5F0F\u300C").replace(/\uFF09$/, "\u300D")}\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u8FD9\u9875\u6CA1\u5199 layout`);
-  if (hadLayouts)
-    say("deck.json \u7684 pptx.layout\u3001pptx.layouts \u62FF\u6389\u4E86\uFF1A\u54EA\u9875\u7528\u54EA\u4E2A\u7248\u5F0F\u73B0\u5728\u5199\u5728\u9875\u9762\u4E0A");
-  for (const w of all.flatMap((p) => p.warnings))
-    say(`\u6CE8\u610F\uFF0C${w}`);
 }
 
 // src/forge/newdeck.ts
@@ -27808,6 +27844,7 @@ var CSS_PX_PER_INCH = 96;
 var fitted = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
 async function pdf(root, vid, lang, output, keep) {
   const deck = loadDeck(root);
+  requireImported(deck);
   stampIds(deck, (line) => console.log(line));
   const view = versionOf(deck, vid);
   if (lang && !deck.langs.includes(lang))
@@ -29282,6 +29319,7 @@ class ForgeService {
   }
 }
 async function serve(root, port, lan) {
+  requireImported(loadDeck(root));
   const service = new ForgeService(root);
   await service.start();
   try {
@@ -29361,6 +29399,7 @@ function pptx(argv) {
   const { values, positionals } = args(argv, { ...VERSION_OPTIONS, lang: { type: "string" }, output: { type: "string", short: "o" }, "asset-dir": { type: "string", multiple: true, default: [] } });
   const root = deckRoot(positionals);
   const deck = loadDeck(root);
+  requireImported(deck);
   stampIds(deck, (line) => console.log(line));
   const vid = chosen(values, "external");
   const view = versionOf(deck, vid);

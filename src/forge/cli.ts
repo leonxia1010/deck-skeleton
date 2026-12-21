@@ -13,7 +13,7 @@ import { build, stampIds } from "./build.ts";
 import { check } from "./check.ts";
 import { deckFiles, loadDeck, save } from "./deck.ts";
 import { flatten, versionOf } from "./flatten.ts";
-import { importTemplate, templateOf } from "./import.ts";
+import { importTemplate, requireImported, templateOf } from "./import.ts";
 import { create, upgrade } from "./newdeck.ts";
 import { pdf } from "./pdf.ts";
 import { serve } from "./serve.ts";
@@ -70,6 +70,7 @@ function pptx(argv: string[]): void {
   const { values, positionals } = args(argv, { ...VERSION_OPTIONS, lang: { type: "string" }, output: { type: "string", short: "o" }, "asset-dir": { type: "string", multiple: true, default: [] } });
   const root = deckRoot(positionals);
   const deck = loadDeck(root);
+  requireImported(deck);
   stampIds(deck, line => console.log(line));
   const vid = chosen(values, "external")!;
   const view = versionOf(deck, vid);

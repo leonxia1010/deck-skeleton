@@ -7,6 +7,7 @@ import { lay } from "../deck/topdf.ts";
 import { purePath } from "../deck/topptx.ts";
 import { assemble, stampIds } from "./build.ts";
 import { loadDeck } from "./deck.ts";
+import { requireImported } from "./import.ts";
 import { versionOf } from "./flatten.ts";
 import { SCALE } from "./web/paint.ts";
 
@@ -16,6 +17,7 @@ const fitted = (width: number) => `(() => { const css = document.createElement("
 
 export async function pdf(root: string, vid: string, lang: string | null, output: string | null, keep: boolean): Promise<void> {
   const deck = loadDeck(root);
+  requireImported(deck);
   stampIds(deck, line => console.log(line));
   const view = versionOf(deck, vid);
   if (lang && !deck.langs.includes(lang)) throw new DeckError(`deck.forge 的 langs 里没有 ${lang}`);
