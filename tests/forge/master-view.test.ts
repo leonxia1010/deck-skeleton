@@ -485,9 +485,10 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       await enter();
       expect(await panel()).toEqual(["母版视图", true, true]);
       await run(`[...document.querySelectorAll('#rv .rv-seg button')].find(b => b.textContent.startsWith('全部')).click()`);
-      await run(`document.querySelector('#rv .rv-th').click()`);
+      await click((await run(`(() => { const r = document.querySelector('#rv .rv-th').getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`)) as number[]);
       expect([await card(), await run(`T.toast()`), await run(`T.here()`)]).toEqual([null, MV_NO, "内页"]);
-      await key("m");
+      await chrome.call("Input.dispatchKeyEvent", { type: "keyDown", key: "m", text: "m" }, session);
+      await chrome.call("Input.dispatchKeyEvent", { type: "keyUp", key: "m" }, session);
       expect(await panel()).toEqual(["第 3 页", false, false]);
       await run(`document.querySelector('#rv .rv-th').click()`);
       const opened = await card();

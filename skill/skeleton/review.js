@@ -336,7 +336,8 @@
   }
   function openCard(id) {
     var hit = byId(id);
-    if (!hit || refused()) return;
+    if (!hit) return;
+    if (shut()) { D.noComment(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return; }
     keepTyped();
     draft = null;
     openId = id;
