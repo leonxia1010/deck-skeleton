@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { isMainThread } from "node:worker_threads";
 import { exportName, versionName } from "../deck/config.ts";
@@ -74,7 +74,8 @@ function pptx(argv: string[]): void {
   const langs = values.lang ? [values.lang] : deck.langs;
   if (values.output !== undefined && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
   for (const lang of langs) {
-    const { doc, warnings } = flatten(deck, lang, vid);
+    const { doc } = flatten(deck, lang, vid);
+    if (deck.config.pptx.template) doc.template = templateOf(root, deck.config.pptx.template);
     const out = values.output ?? join(root, exportName(root, deck.config, vid, lang, ".pptx"));
     const rendered = renderDocument(validateDocument(markBaselines(doc) as JsonObject), out, root, values["asset-dir"] as string[]);
     applyBaselines(out);
@@ -83,9 +84,14 @@ function pptx(argv: string[]): void {
     console.log(`版本：${versionName(vid, view.name)}`);
     const memos = panels.filter(p => p.memo).length;
     if (memos) console.log(`讲稿：${memos} 页放进了备注。这个文件带着讲稿，只给自己人`);
-    for (const m of warnings) console.log("注意，" + m);
     for (const m of rendered.warnings) console.log("转 PPTX 时注意，" + m);
   }
+}
+
+function templateOf(root: string, template: string): string {
+  const path = resolve(root, template);
+  if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`deck.json 的 pptx.template 指的文件不存在：${template}`);
+  return realpathSync(path);
 }
 
 function fmt(argv: string[]): void {

@@ -8,7 +8,7 @@ import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
-import { type Audience, type Block, type Deck, type Note, type Page, type Raw, loadDeck, saveIds } from "./deck.ts";
+import { type Audience, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, saveIds } from "./deck.ts";
 import { flatten, shown, versionOf } from "./flatten.ts";
 import { dataUri } from "./web/blocks.ts";
 import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
@@ -102,7 +102,6 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
     const flat = flatten(deck, lang, vid);
     pages = flat.pages;
     if (!pages.length) throw new DeckError("这一版里一页都没有：所有页面都隐藏了，或标成了只给别的版本看");
-    warnings.push(...flat.warnings);
     const parsed = validateDocument(flat.doc as JsonObject);
     size = [parsed.width * SCALE, parsed.height * SCALE];
     const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(root), marks: !final });
@@ -153,7 +152,7 @@ function audiencesIn(deck: Deck): Set<string> {
     add(b.for as Audience);
     if (Array.isArray(b.group)) blocks(b.group as Raw[]);
   });
-  for (const list of deck.master.values()) blocks(list as Block[]);
+  for (const [, layer] of layersOf(deck)) for (const list of layer.blocks.values()) blocks(list);
   for (const p of deck.pages) {
     if (p.hidden) continue;
     add(p.for);

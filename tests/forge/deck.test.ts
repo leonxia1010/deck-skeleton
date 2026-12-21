@@ -164,15 +164,20 @@ describe("母版", () => {
     expect(ids((flatten(loadDeck(write(files())), "zh", "internal").doc.master as { blocks: Panel["blocks"] }).blocks)).toEqual(["logo", "draft"]);
   });
 
-  test("用了 PPT 底版：不放母版的块，填上底版和版式", () => {
-    const dir = write({ ...files(), "deck.json": { title: "试稿", pptx: { template: "base.pptx", layout: "Title Only", layouts: { b: "Blank", gone: "Blank" } } } });
-    copyFileSync(join(REPO, "src", "pptx", "pptx-defaults", "default.pptx"), join(dir, "base.pptx"));
-    const flat = flatten(loadDeck(dir), "zh", "external");
-    const [a, b] = flat.doc.panels as Panel[];
-    expect(flat.doc.template).toBe(realpathSync(join(dir, "base.pptx")));
-    expect(ids(a!.blocks)).toEqual(["t"]);
-    expect([a!.layout, b!.layout]).toEqual(["Title Only", "Blank"]);
-    expect(flat.warnings.join("\n")).toContain("gone");
+  test("版式单独给出，页面写了 layout 的带上版式名；deck.json 写了模板也一样", () => {
+    const layouts = { 内页: { bg_color: "#F7F7F7", zh: [{ id: "band", rect: "" }], en: [] }, 封面: { master: false, zh: [], en: [] } };
+    const dir = write({
+      ...files(),
+      "deck.forge": { ...DECK, master: { zh: [{ id: "logo", rect: "" }], en: [] }, layouts },
+      "pages/01-a.forge": page([{ id: "t", rect: "" }], [], { layout: "内页" }),
+      "deck.json": { title: "试稿", pptx: { template: "base.pptx" } },
+    });
+    const { doc } = flatten(loadDeck(dir), "zh", "external");
+    const [a, b] = doc.panels as Panel[];
+    expect([a!.layout, b!.layout]).toEqual(["内页", undefined]);
+    expect(ids((doc.master as { blocks: Panel["blocks"] }).blocks)).toEqual(["logo"]);
+    expect(doc.layouts).toEqual({ 内页: { bg_color: "#F7F7F7", blocks: [{ id: "band", rect: "" }] }, 封面: { master: false, blocks: [] } });
+    expect(doc.template).toBeUndefined();
   });
 });
 

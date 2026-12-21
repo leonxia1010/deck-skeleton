@@ -41,7 +41,9 @@ function where(deck: Deck, state: Json): Record<string, string | null> {
       if (!isObj(m) || !isObj(m.at) || typeof m.id !== "string") continue;
       const lang = typeof m.lang === "string" ? m.lang : "";
       const side = page?.sides.get(lang);
-      const ids = side ? idsIn([...(page!.master ? deck.master.get(lang) ?? [] : []), ...side.blocks]) : new Set<string>();
+      const layout = page?.layout ? deck.layouts.get(page.layout) : undefined;
+      const under = page?.master ? [...(layout?.master === false ? [] : (deck.master.blocks.get(lang) ?? [])), ...(layout?.blocks.get(lang) ?? [])] : [];
+      const ids = side ? idsIn([...under, ...side.blocks]) : new Set<string>();
       out[m.id] = typeof m.at.e === "string" && ids.has(m.at.e) ? m.at.e : null;
     }
   }

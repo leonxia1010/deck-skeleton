@@ -12,10 +12,11 @@ export type Block = Raw & { id: string };
 export type Audience = string[] | null;
 export type Note = { text: string; for: Audience };
 export type Side = { title: string | null; blocks: Block[]; notes: Note[] };
-export type Page = { file: string; name: string; for: Audience; hidden: boolean; master: boolean; bg: string | null; sides: Map<string, Side>; raw: Raw };
+export type Page = { file: string; name: string; for: Audience; hidden: boolean; master: boolean; layout: string | null; bg: string | null; sides: Map<string, Side>; raw: Raw };
+export type Layer = { bg: string | null; master: boolean; blocks: Map<string, Block[]> };
 export type Deck = {
   root: string; config: Config; width: number; height: number; langs: string[]; theme: Raw | null; st: string | null;
-  styles: Map<string, string>; guides: Json[] | null; master: Map<string, Block[]>; pages: Page[]; raw: Raw; stamped: string[];
+  styles: Map<string, string>; guides: Json[] | null; master: Layer; layouts: Map<string, Layer>; imported: string | null; pages: Page[]; raw: Raw; stamped: string[];
 };
 
 export const DECK_FILE = "deck.forge";
@@ -61,6 +62,20 @@ function blockList(v: Json | undefined, where: string): Raw[] {
     if (block.group !== undefined) blockList(block.group, `${where} 第 ${k + 1} 块的 group`);
   });
   return v as Raw[];
+}
+
+function keeps(list: Raw[], where: string, allowed: boolean): void {
+  list.forEach((b, k) => {
+    const here = `${where} 第 ${k + 1} 块`;
+    if (b.keep === undefined) return;
+    if (!allowed) fail(`${here} 是原件（keep），原件只能在母版和版式里`);
+    if (typeof b.keep !== "number") fail(`${here} 的 keep 要写模板里形状的编号`);
+    const box = b.bbox;
+    if (!Array.isArray(box) || box.length !== 4 || !box.every(n => typeof n === "number")) fail(`${here} 是原件，要写 bbox`);
+  });
+  list.forEach((b, k) => {
+    if (Array.isArray(b.group)) keeps(b.group as Raw[], `${where} 第 ${k + 1} 块的 group`, false);
+  });
 }
 
 function stamp(lists: Raw[][]): number {
@@ -163,12 +178,15 @@ function readPage(root: string, file: string, langs: string[]): { page: Page; li
   }
   const lists = present.map(([l, side]) => {
     side.blocks = blockList(side.blocks, `${label} 的 ${l}.blocks`);
+    keeps(side.blocks as Raw[], `${label} 的 ${l}.blocks`, false);
     return side.blocks as Raw[];
   });
+  const layout = raw.layout;
+  if (layout !== undefined && layout !== null && typeof layout !== "string") fail(`${label} 的 layout 要写版式的名字，如 "内页"`);
   const bg = raw.bg_color;
   if (bg !== undefined && bg !== null && typeof bg !== "string") fail(`${label} 的 bg_color 要写颜色，如 "#FFFFFF"`);
   const page: Page = {
-    file, name: pageName(file), for: audience(raw.for, label), hidden, master: flag(raw.master, true, `${label} 的 master`), bg: (bg as string | undefined) ?? null, raw,
+    file, name: pageName(file), for: audience(raw.for, label), hidden, master: flag(raw.master, true, `${label} 的 master`), layout: (layout as string | undefined) ?? null, bg: (bg as string | undefined) ?? null, raw,
     sides: new Map(langs.map(l => [l, { title: null, blocks: [], notes: [] }])),
   };
   return { page, lists };
@@ -217,19 +235,22 @@ export function loadDeck(root: string): Deck {
   const guides = raw.guides ?? null;
   if (guides !== null && !Array.isArray(guides)) fail(`${DECK_FILE} 的 guides 要写成 [{"orient": "v", "pos": 56}]`);
   const masterRaw = isRaw(raw.master) ? raw.master : (raw.master ?? null) === null ? null : fail(`${DECK_FILE} 的 master 要按语言写，如 {"zh": […], "en": […]}`);
-  const lists = langs.map(l => {
-    if (masterRaw === null) return [];
-    if (!(l in masterRaw)) fail(`${DECK_FILE} 的 master 缺 ${l}，没有母版就写 "${l}": []`);
-    return (masterRaw[l] = blockList(masterRaw[l], `${DECK_FILE} 的 master.${l}`));
-  });
+  const layoutsRaw = isRaw(raw.layouts) ? raw.layouts : (raw.layouts ?? null) === null ? {} : fail(`${DECK_FILE} 的 layouts 要写成 {"版式名": {"zh": […], "en": […]}}`);
+  const master = layerOf(masterRaw, `${DECK_FILE} 的 master`, langs, false);
+  const layouts = new Map(Object.entries(layoutsRaw).map(([name, value]) => {
+    if (!isRaw(value)) fail(`${DECK_FILE} 的 layouts.${name} 要按语言写，如 {"zh": […], "en": […]}`);
+    return [name, layerOf(value as Raw, `${DECK_FILE} 的 layouts.${name}`, langs, true)];
+  }));
   const stamped: string[] = [];
-  if (stamp(lists)) stamped.push(DECK_FILE);
-  const master = new Map(langs.map(l => [l, (masterRaw?.[l] ?? []) as Block[]]));
+  if (stamp([...master.blocks.values(), ...[...layouts.values()].flatMap(l => [...l.blocks.values()])])) stamped.push(DECK_FILE);
+  const imported = raw.imported ?? null;
+  if (imported !== null && typeof imported !== "string") fail(`${DECK_FILE} 的 imported 是导入模板时记下的，别手改`);
   const styles = stylesIn(raw.styles);
   const files = pageFiles(root);
   if (!files.length) fail("pages/ 里没有 .forge 页面");
   const pages = files.map(file => {
     const { page, lists } = readPage(root, file, langs);
+    if (page.layout !== null && !layouts.has(page.layout)) fail(`pages/${file} 的 layout 写了「${page.layout}」，${DECK_FILE} 的 layouts 里没有。有的是：${[...layouts.keys()].join("、") || "（空）"}`);
     if (stamp(lists)) stamped.push(`pages/${file}`);
     fillSides(page);
     return page;
@@ -240,10 +261,28 @@ export function loadDeck(root: string): Deck {
   }
   const deck: Deck = {
     root, config: configOf(root, langs), width: size(raw.width, "width"), height: size(raw.height, "height"), langs,
-    theme: theme as Raw | null, st: st as string | null, styles, guides: guides as Json[] | null, master, pages, raw, stamped,
+    theme: theme as Raw | null, st: st as string | null, styles, guides: guides as Json[] | null, master, layouts, imported: imported as string | null, pages, raw, stamped,
   };
   checkStyles(deck);
   return deck;
+}
+
+function layerOf(raw: Raw | null, where: string, langs: string[], layout: boolean): Layer {
+  const blocks = new Map(langs.map(l => {
+    if (raw === null) return [l, []];
+    if (!(l in raw)) fail(`${where} 缺 ${l}，没有块就写 "${l}": []`);
+    const list = (raw[l] = blockList(raw[l], `${where}.${l}`));
+    keeps(list, `${where}.${l}`, true);
+    return [l, list as Block[]];
+  }));
+  const bg = raw?.bg_color ?? null;
+  if (bg !== null && typeof bg !== "string") fail(`${where} 的 bg_color 要写颜色，如 "#FFFFFF"`);
+  if (!layout && raw?.master !== undefined) fail(`${where} 里不能写 master`);
+  return { bg: bg as string | null, master: flag(raw?.master, true, `${where} 的 master`), blocks };
+}
+
+export function layersOf(deck: Deck): [where: string, layer: Layer][] {
+  return [[`${DECK_FILE} 的 master`, deck.master], ...[...deck.layouts].map(([name, l]): [string, Layer] => [`${DECK_FILE} 的 layouts.${name}`, l])];
 }
 
 export function blockWhere(file: string, lang: string): (id: string | null) => string {
@@ -252,7 +291,7 @@ export function blockWhere(file: string, lang: string): (id: string | null) => s
 
 function checkStyles(deck: Deck): void {
   if (deck.st !== null) expandSt(deck.st, deck.styles, `${DECK_FILE} 的 st`);
-  for (const [l, blocks] of deck.master) expandTree(blocks, deck.styles, blockWhere(`${DECK_FILE} 的 master`, l));
+  for (const [where, layer] of layersOf(deck)) for (const [l, blocks] of layer.blocks) expandTree(blocks, deck.styles, blockWhere(where, l));
   for (const p of deck.pages) for (const [l, side] of p.sides) expandTree(side.blocks, deck.styles, blockWhere(`pages/${p.file}`, l));
 }
 

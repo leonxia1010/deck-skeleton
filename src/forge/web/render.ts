@@ -3,9 +3,8 @@ import { ColorError, parsePaint } from "../../pptx/color.ts";
 import { child, type Context, type RenderEnv, rootContext, warn } from "../../pptx/context.ts";
 import { expandBlocks } from "../../pptx/macros.ts";
 import { DEFAULT_TEMPLATE, Presentation } from "../../pptx/presentation.ts";
-import { prepareTemplate, scheme, templatePath } from "../../pptx/renderer.ts";
+import { prepareTemplate, scheme } from "../../pptx/renderer.ts";
 import { type Block, type Document, dumpDocument, dumpPanel, ForgeError, type JsonObject } from "../../pptx/schema.ts";
-import { openTemplate } from "../../pptx/template.ts";
 import { readTheme, SCHEME_COLORS } from "../../pptx/theme.ts";
 import { truthy } from "../../python.ts";
 import { TRANSITIONS } from "../motion.ts";
@@ -27,13 +26,9 @@ export type WebDeck = Readonly<{ sections: readonly string[]; css: string; scrip
 
 const DEFAULT_EAST_ASIAN = "Microsoft YaHei";
 
-function deckLook(document: Document, baseDir: string): Look {
-  let presentation: Presentation;
-  if (document.template) presentation = openTemplate(templatePath(document.template, baseDir));
-  else {
-    presentation = Presentation.open(readFileSync(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
-    prepareTemplate(presentation);
-  }
+function deckLook(document: Document): Look {
+  const presentation = Presentation.open(readFileSync(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
+  prepareTemplate(presentation);
   const colors = scheme(presentation, document.theme);
   const minor = readTheme(presentation.pkg, presentation.part).fonts.minor ?? {};
   return { scheme: colors, latin: minor.latin || "Arial", ea: minor.ea || DEFAULT_EAST_ASIAN };
@@ -101,7 +96,7 @@ function section(document: Document, index: number, look: Look, options: WebOpti
 }
 
 export function renderDeckHtml(document: Document, options: WebOptions): WebDeck {
-  const look = deckLook(document, options.baseDir);
+  const look = deckLook(document);
   const warnings: string[] = [];
   const sections = document.panels.map((_, index) => section(document, index, look, options, warnings));
   return { sections, css: css(document, look), script: LINEBREAK_SCRIPT, warnings };
@@ -109,7 +104,7 @@ export function renderDeckHtml(document: Document, options: WebOptions): WebDeck
 
 export function renderPanelHtml(document: Document, index: number, options: WebOptions): WebPanel {
   const warnings: string[] = [];
-  return { html: section(document, index, deckLook(document, options.baseDir), options, warnings), warnings };
+  return { html: section(document, index, deckLook(document), options, warnings), warnings };
 }
 
 export { SCALE };

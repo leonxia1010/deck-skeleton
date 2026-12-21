@@ -1,8 +1,10 @@
+import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO, spawn, tempDir } from "../harness.ts";
+import { BRAND, makeTemplate } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
 type Raw = Record<string, any>;
@@ -62,4 +64,135 @@ describe("没模板、只写了母版的稿子", () => {
     expect(slide(files, 1)).toContain('showMasterSp="0"');
     expect(slide(files, 2)).not.toContain("showMasterSp");
   });
+});
+
+const LAYERED = {
+  schema: "deck.v1", width: 960, height: 540, langs: ["zh"],
+  master: { bg_color: "#111111", zh: [{ id: "mlogo", rect: "", bbox: [900, 10, 40, 20], fill: "#accent1" }, { id: "mpage", tbox: { runs: [{ field: "page" }] }, bbox: [880, 510, 60, 16] }] },
+  layouts: {
+    内页: { bg_color: "#222222", zh: [{ id: "lband", rect: "", bbox: [0, 0, 20, 540], fill: "#accent2" }] },
+    封面: { master: false, zh: [{ id: "cover", rect: "", bbox: [0, 0, 960, 270], fill: "#accent3" }] },
+  },
+};
+const own = (id: string, extra: Raw = {}) => ({ ...extra, zh: { blocks: [{ id, rect: "", bbox: [100, 100, 50, 50] }] } });
+const PAGES = {
+  "01-a.forge": own("a", { layout: "内页" }),
+  "02-b.forge": own("b"),
+  "03-c.forge": own("c", { layout: "封面" }),
+  "04-d.forge": own("d", { layout: "内页", master: false }),
+  "05-e.forge": own("e", { layout: "内页", bg_color: "#333333" }),
+};
+
+function layered(pages: Record<string, Raw> = PAGES, deck: Raw = LAYERED, json: Raw = { title: "试稿" }): string {
+  const dir = tempDir("forge-layered-");
+  mkdirSync(join(dir, "pages"));
+  writeFileSync(join(dir, "deck.json"), JSON.stringify(json));
+  writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck));
+  for (const [name, page] of Object.entries(pages)) writeFileSync(join(dir, "pages", name), JSON.stringify(page));
+  return dir;
+}
+
+const sections = (dir: string) => readFileSync(join(dir, "index.html"), "utf8").match(/<section [\s\S]*?<\/section>/g)!;
+const marks = (section: string) =>
+  [...section.matchAll(/<div class="b" data-kind="[^"]*" data-id="([^"]*)"((?: data-master)?)((?: data-layout="[^"]*")?)/g)].map(m => m[1] + (m[2] ? "|母版" : "") + (m[3] ? `|${m[3].slice(14, -1)}` : ""));
+const bg = (section: string) => /^<section [^>]*style="background:([^"]*)"/.exec(section)?.[1] ?? null;
+const layoutPart = (files: Record<string, string>, name: string) => Object.keys(files).find(part => /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(part) && files[part]!.includes(`<p:cSld name="${name}"`))!;
+const slideLayout = (files: Record<string, string>, n: number) => `ppt/slideLayouts/${/Target="\.\.\/slideLayouts\/([^"]+)"/.exec(files[`ppt/slides/_rels/slide${n}.xml.rels`]!)![1]}`;
+
+describe("写了版式的稿子", () => {
+  test("网页上每页按母版、版式、页面的顺序画；前两层带 data-master，版式层还带 data-layout", () => {
+    const dir = layered();
+    expect(forge(dir, "build").code).toBe(0);
+    expect(sections(dir).map(marks)).toEqual([
+      ["mlogo|母版", "mpage|母版", "lband|母版|内页", "a"],
+      ["mlogo|母版", "mpage|母版", "b"],
+      ["cover|母版|封面", "c"],
+      ["d"],
+      ["mlogo|母版", "mpage|母版", "lband|母版|内页", "e"],
+    ]);
+  });
+
+  test("底色先看页面，再看版式，再看母版，都没写用主题的 bg1", () => {
+    const dir = layered();
+    expect(forge(dir, "build").code).toBe(0);
+    expect(sections(dir).map(bg)).toEqual(["#222222", "#111111", "#111111", "#222222", "#333333"]);
+    const bare = layered({ "01-a.forge": own("a") }, { ...LAYERED, master: { zh: [] }, layouts: {} });
+    expect(forge(bare, "build").code).toBe(0);
+    expect(bg(sections(bare)[0]!)).toBe(null);
+  });
+
+  test("页面的 layout 写了没有的版式，报中文错，列出有哪些", () => {
+    const dir = layered({ "01-a.forge": own("a", { layout: "尾页" }) });
+    const done = forge(dir, "build");
+    expect(done.code).toBe(1);
+    expect(done.err).toContain("pages/01-a.forge 的 layout 写了「尾页」");
+    expect(done.err).toContain("内页、封面");
+  });
+
+  test("PPTX 里是真的版式：版式块画在同名版式上，页挂在它选的版式上；版式和页面的 master: false 都写成 showMasterSp=\"0\"", () => {
+    const files = toPptx(layered());
+    const inner = layoutPart(files, "内页"), cover = layoutPart(files, "封面");
+    expect(names(files[inner]!).filter(name => !/Placeholder/.test(name))).toEqual(["lband"]);
+    expect(files[inner]).toMatch(/<p:bg><p:bgPr><a:solidFill><a:srgbClr val="222222"/);
+    expect(files[cover]).toContain('showMasterSp="0"');
+    expect(files[inner]).not.toContain("showMasterSp");
+    expect(names(files["ppt/slideMasters/slideMaster1.xml"]!)).toEqual(expect.arrayContaining(["mlogo", "mpage"]));
+    expect([1, 2, 3, 4, 5].map(n => slideLayout(files, n))).toEqual([inner, slideLayout(files, 2), cover, inner, inner]);
+    expect(names(files[slideLayout(files, 2)]!).filter(name => !/Placeholder/.test(name))).toEqual([]);
+    expect([1, 2, 3, 4, 5].map(n => names(slide(files, n)))).toEqual([["a"], ["b"], ["c"], ["d"], ["e"]]);
+    expect([1, 2, 3, 4, 5].map(n => slide(files, n).includes('showMasterSp="0"'))).toEqual([false, false, false, true, false]);
+    for (const part of [inner, cover]) expect(files["[Content_Types].xml"]).toContain(`PartName="/${part}"`);
+    const ids = [...files["ppt/slideMasters/slideMaster1.xml"]!.matchAll(/<p:sldLayoutId id="(\d+)"/g)].map(m => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("用客户模板当外壳", () => {
+  const shell = (pages: Record<string, Raw>, layouts: Raw) => {
+    const dir = layered(pages, { ...LAYERED, width: 720, height: 405, imported: "x", master: { zh: [{ id: "mlogo", rect: "", bbox: [600, 10, 40, 20] }] }, layouts }, { title: "试稿", pptx: { template: "base.pptx" } });
+    writeFileSync(join(dir, "base.pptx"), makeTemplate());
+    return dir;
+  };
+
+  test("外壳里同名的版式清掉原来的形状、照稿子重画，占位符留着；没用到的版式一字不变", () => {
+    const dir = shell({ "01-a.forge": own("a", { layout: BRAND }) }, { [BRAND]: { zh: [{ id: "lband", rect: "", bbox: [0, 0, 20, 405] }] } });
+    const files = toPptx(dir);
+    const brand = files[layoutPart(files, BRAND)]!;
+    expect(names(brand).filter(name => !/^Title|Placeholder/.test(name))).toEqual(["lband"]);
+    expect(brand).toContain("<p:ph");
+    expect(brand).not.toContain("F7F7F7");
+    expect(names(files["ppt/slideMasters/slideMaster1.xml"]!)).not.toContain("master band");
+    const original = parts(join(dir, "base.pptx"));
+    const same = (xml: string) => new XMLSerializer().serializeToString(new DOMParser().parseFromString(xml, "application/xml"));
+    for (const part of ["ppt/slideLayouts/slideLayout2.xml", "ppt/slideLayouts/slideLayout3.xml"]) expect(same(files[part]!)).toBe(same(original[part]!));
+  });
+
+  test("外壳里没有同名版式就新建一个，挂在母版上；没选版式的页不带出外壳空白版式上的形状", () => {
+    const dir = shell({ "01-a.forge": own("a", { layout: "新版式" }), "02-b.forge": own("b") }, { 新版式: { zh: [{ id: "lnew", rect: "", bbox: [0, 0, 20, 405] }] } });
+    const files = toPptx(dir);
+    const fresh = layoutPart(files, "新版式");
+    expect(slideLayout(files, 1)).toBe(fresh);
+    expect(names(files[fresh]!).filter(name => !/Placeholder/.test(name))).toEqual(["lnew"]);
+    expect(files["ppt/slideMasters/_rels/slideMaster1.xml.rels"]).toContain(fresh.replace("ppt/slideLayouts/", ""));
+    const bare = files[slideLayout(files, 2)]!;
+    expect(names(bare)).not.toContain("blank dot");
+    expect(bare).not.toContain("<p:bg>");
+    expect(files["ppt/slideLayouts/slideLayout7.xml"]).toContain('name="blank dot"');
+  });
+
+  test("网页不打开外壳文件：把它挪走，网页照样拼，和挪走之前一样", () => {
+    const dir = shell({ "01-a.forge": own("a", { layout: BRAND }) }, { [BRAND]: { zh: [] } });
+    expect(forge(dir, "build").code).toBe(0);
+    const before = readFileSync(join(dir, "index.html"), "utf8");
+    renameSync(join(dir, "base.pptx"), join(dir, "moved.pptx"));
+    expect(forge(dir, "build").code).toBe(0);
+    expect(readFileSync(join(dir, "index.html"), "utf8")).toBe(before);
+  });
+});
+
+test("fmt 把版式里的块也整理成一块一行", () => {
+  const dir = layered({ "01-a.forge": own("a", { layout: "内页" }) });
+  expect(forge(dir, "fmt").code).toBe(0);
+  const text = readFileSync(join(dir, "deck.forge"), "utf8");
+  expect(text).toContain('    "内页": {\n      "bg_color": "#222222",\n      "zh": [\n        {"id": "lband", "rect": ""');
 });
