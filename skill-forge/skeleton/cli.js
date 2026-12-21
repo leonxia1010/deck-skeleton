@@ -15443,6 +15443,24 @@ function readTheme(pkg, main) {
   }
   return { colors, fonts };
 }
+function scriptFace(pkg, main, name, script) {
+  const element = masters(pkg, main)[0].font(name);
+  return element && findAll(element, "a:font").find((font) => font.getAttribute("script") === script)?.getAttribute("typeface") || undefined;
+}
+var EAST_ASIAN_SCRIPTS = new Set(["Hans", "Hant", "Jpan", "Hang"]);
+function writeEastAsian(pkg, main, theme) {
+  for (const { font } of masters(pkg, main)) {
+    for (const name of THEME_FONTS) {
+      const ea = theme.fonts[name]?.ea;
+      const element = font(name);
+      if (!ea || !element)
+        continue;
+      for (const entry of findAll(element, "a:font"))
+        if (EAST_ASIAN_SCRIPTS.has(entry.getAttribute("script") ?? ""))
+          entry.setAttribute("typeface", ea);
+    }
+  }
+}
 function writeTheme(pkg, main, theme) {
   for (const { slot, font } of masters(pkg, main)) {
     for (const name of SCHEME_COLORS) {
@@ -19790,6 +19808,8 @@ function renderDocument(given, output, baseDir, assetDirs = []) {
   const env = { baseDir, assetDirs, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: scheme(presentation, document2.theme) };
   const root = child(rootContext(env), dumpDocument(document2));
   const layered = document2.master !== null || Object.keys(document2.layouts).length > 0;
+  if (layered && document2.template && document2.theme)
+    writeEastAsian(presentation.pkg, presentation.part, document2.theme);
   const layoutOf = layered ? drawLayers(presentation, document2, root) : templateLayouts(presentation, warnings);
   let pageNumber = document2.page_start;
   document2.panels.forEach((panel, index) => {
@@ -25389,6 +25409,37 @@ function fromLinear(channel) {
 var isRaw4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var fromTemplate = (b) => isRaw4(b) && (b.from !== undefined || b.keep !== undefined);
 var round3 = (value) => Math.round(value * 100) / 100;
+var SCRIPTS = [[/^zh[-_](tw|hk|mo|hant)/i, "Hant"], [/^zh/i, "Hans"], [/^ja/i, "Jpan"], [/^ko/i, "Hang"]];
+function textDefaults2(presentation) {
+  const styles = find(presentation.pkg.xml(firstMaster(presentation)).documentElement, "p:txStyles");
+  const sources = [["\u6BCD\u7248\u7684\u666E\u901A\u6587\u5B57\u6837\u5F0F", styles && find(styles, "p:otherStyle")], ["\u6587\u7A3F\u7684\u9ED8\u8BA4\u6587\u5B57\u6837\u5F0F", find(presentation.root, "p:defaultTextStyle")]];
+  return sources.flatMap(([label, list]) => {
+    const level = list && find(list, "a:lvl1pPr");
+    const run = level && find(level, "a:defRPr");
+    if (!run)
+      return [];
+    const fill = find(run, "a:solidFill");
+    const color = fill && find(fill, "a:schemeClr")?.getAttribute("val");
+    const [latin, ea] = ["a:latin", "a:ea"].map((tag) => find(run, tag)?.getAttribute("typeface") ?? "+mn");
+    const odd = [
+      (run.getAttribute("sz") ?? "1800") !== "1800" ? `\u5B57\u53F7 ${Number(run.getAttribute("sz")) / 100}pt` : "",
+      fill && color !== "tx1" ? "\u989C\u8272\u4E0D\u662F #tx1" : "",
+      !latin.startsWith("+mn") || !ea.startsWith("+mn") ? "\u5B57\u4F53\u4E0D\u662F\u6B63\u6587\u4E3B\u9898\u5B57\u4F53" : ""
+    ].filter(Boolean);
+    return odd.length ? [`\u6A21\u677F${label}\u662F${odd.join("\u3001")}\uFF0C\u7F51\u9875\u6309 18pt\u3001#tx1\u3001\u6B63\u6587\u4E3B\u9898\u5B57\u4F53\u753B\u3002\u5757\u6CA1\u5199\u5B57\u53F7\u3001\u989C\u8272\u3001\u5B57\u4F53\u65F6\u4E24\u8FB9\u4F1A\u4E0D\u4E00\u6837\uFF1A\u5728 ${DECK_FILE} \u7684 st \u91CC\u5199\u660E`] : [];
+  });
+}
+function themeOf(presentation, langs) {
+  const theme = readTheme(presentation.pkg, presentation.part);
+  const script = langs.flatMap((lang) => SCRIPTS.filter(([pattern]) => pattern.test(lang)).map(([, name]) => name))[0];
+  const fonts = THEME_FONTS.flatMap((name) => {
+    const own = theme.fonts[name] ?? {};
+    const ea = own.ea || (script ? scriptFace(presentation.pkg, presentation.part, name, script) : undefined);
+    const faces = { ...own, ...ea ? { ea } : {} };
+    return Object.keys(faces).length ? [[name, faces]] : [];
+  });
+  return { colors: theme.colors, fonts: Object.fromEntries(fonts) };
+}
 function fingerprint(path) {
   return createHash3("sha256").update(readFileSync11(path)).digest("hex").slice(0, 16);
 }
@@ -25551,7 +25602,7 @@ function importTemplate(root, given, replace, say = (line) => console.log(line))
   if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
     throw new DeckError(`\u6A21\u677F\u7684\u753B\u5E03\u662F ${width}\xD7${height}\uFF0C\u7A3F\u5B50\u662F ${deck.width}\xD7${deck.height}\uFF0C\u7A3F\u5B50\u91CC\u5DF2\u7ECF\u6709\u9875\u9762\u3002\u4E0D\u81EA\u52A8\u7F29\u653E\uFF1A\u6362\u4E00\u4EFD\u540C\u6837\u5927\u5C0F\u7684\u6A21\u677F\uFF0C\u6216\u8005\u5148\u628A ${DECK_FILE} \u7684 width\u3001height \u6539\u6210\u6A21\u677F\u7684\uFF0C\u518D\u632A\u9875\u9762\u4E0A\u7684\u5757`);
   }
-  const theme = readTheme(presentation.pkg, presentation.part);
+  const theme = themeOf(presentation, deck.langs);
   const pages = mapping(deck);
   const used = new Set([...deck.pages.flatMap((p) => p.layout ? [p.layout] : []), ...pages.values()]);
   const master = piece(readPart(presentation, firstMaster(presentation), "\u6A21\u677F\u6BCD\u7248", theme), null, true);
@@ -25629,9 +25680,13 @@ function importTemplate(root, given, replace, say = (line) => console.log(line))
     writeFileSync6(join9(root, "deck.json"), formatForge(json));
   save(deck, [DECK_FILE, ...deck.pages.filter((p) => moved.includes(p.name)).map((p) => `pages/${p.file}`)]);
   report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
+  for (const line of textDefaults2(presentation))
+    say(`\u6CE8\u610F\uFF0C${line}`);
 }
 function report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say) {
   say(`${again ? "\u91CD\u65B0\u5BFC\u5165\u4E86" : "\u5DF2\u5BFC\u5165"}\u6A21\u677F ${given}\uFF1A\u753B\u5E03 ${width}\xD7${height}\uFF0C\u4E3B\u9898\u8272 ${Object.keys(theme.colors).length} \u4E2A\u548C\u4E3B\u9898\u5B57\u4F53\u6284\u8FDB\u4E86 ${DECK_FILE}`);
+  const faces = (name) => `\u897F\u6587 ${theme.fonts[name]?.latin || "\uFF08\u6CA1\u5199\uFF09"}\u3001\u4E1C\u4E9A\u6587\u5B57 ${theme.fonts[name]?.ea || "\uFF08\u6CA1\u5199\uFF09"}`;
+  say(`\u4E3B\u9898\u5B57\u4F53\uFF1A\u6807\u9898 ${faces("major")}\uFF1B\u6B63\u6587 ${faces("minor")}\u3002\u8981\u6362\u5B57\u4F53\uFF0C\u6539 ${DECK_FILE} \u7684 theme.fonts`);
   all.forEach((p, k) => {
     const label = p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`;
     const parts = [p.bg ? `\u5E95\u8272 ${p.bg}` : "", p.name !== null && !p.master ? "\u4E0D\u663E\u793A\u6BCD\u7248" : "", `\u642C\u4E86 ${p.blocks.length - p.kept.length} \u5757`, p.kept.length ? `\u539F\u4EF6 ${p.kept.length} \u4E2A` : ""].filter(Boolean);

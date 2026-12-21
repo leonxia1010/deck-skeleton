@@ -19676,6 +19676,20 @@ function readTheme(pkg, main) {
   }
   return { colors, fonts };
 }
+var EAST_ASIAN_SCRIPTS = new Set(["Hans", "Hant", "Jpan", "Hang"]);
+function writeEastAsian(pkg, main, theme) {
+  for (const { font } of masters(pkg, main)) {
+    for (const name of THEME_FONTS) {
+      const ea = theme.fonts[name]?.ea;
+      const element = font(name);
+      if (!ea || !element)
+        continue;
+      for (const entry of findAll(element, "a:font"))
+        if (EAST_ASIAN_SCRIPTS.has(entry.getAttribute("script") ?? ""))
+          entry.setAttribute("typeface", ea);
+    }
+  }
+}
 function writeTheme(pkg, main, theme) {
   for (const { slot, font } of masters(pkg, main)) {
     for (const name of SCHEME_COLORS) {
@@ -27744,6 +27758,8 @@ function renderDocument(given, output, baseDir, assetDirs = []) {
   const env = { baseDir, assetDirs, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: scheme(presentation, document2.theme) };
   const root = child(rootContext(env), dumpDocument(document2));
   const layered = document2.master !== null || Object.keys(document2.layouts).length > 0;
+  if (layered && document2.template && document2.theme)
+    writeEastAsian(presentation.pkg, presentation.part, document2.theme);
   const layoutOf = layered ? drawLayers(presentation, document2, root) : templateLayouts(presentation, warnings);
   let pageNumber = document2.page_start;
   document2.panels.forEach((panel, index) => {

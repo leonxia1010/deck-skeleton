@@ -17,7 +17,7 @@ import { WASM } from "./raster.ts";
 import { type Document, dumpDocument, dumpPanel, ForgeError, type Json, type JsonObject, type Panel, type Theme } from "./schema.ts";
 import { blankLayout, findLayout, openTemplate } from "./template.ts";
 import { markLanguage } from "./text.ts";
-import { readTheme, type SchemeRgb, ThemeError, writeTheme } from "./theme.ts";
+import { readTheme, type SchemeRgb, ThemeError, writeEastAsian, writeTheme } from "./theme.ts";
 
 export const MERGED_NAME = "merged.forge";
 export const THEME_LATIN_FONT = "Arial";
@@ -100,6 +100,7 @@ export function renderDocument(given: Document, output: string, baseDir: string,
   const env: RenderEnv = { baseDir, assetDirs, slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: scheme(presentation, document.theme) };
   const root = child(rootContext(env), dumpDocument(document));
   const layered = document.master !== null || Object.keys(document.layouts).length > 0;
+  if (layered && document.template && document.theme) writeEastAsian(presentation.pkg, presentation.part, document.theme);
   const layoutOf = layered ? drawLayers(presentation, document, root) : templateLayouts(presentation, warnings);
 
   let pageNumber = document.page_start;

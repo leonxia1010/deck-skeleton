@@ -200,3 +200,34 @@ describe("写了模板没导入、模板变了", () => {
     if (hasChrome()) expect(forge(dir, "check").out).toContain(`原件 2 个：版式「${EXTRAS}」的「grid」`);
   });
 });
+
+describe("主题字体", () => {
+  const hans = (name: string) => makeTemplate(720, 405, { "ppt/theme/theme1.xml": text => text.replaceAll('script="Hans" typeface="宋体"', `script="Hans" typeface="${name}"`) });
+  const fonts = (theme: string) => {
+    const scheme = theme.slice(theme.indexOf("<a:fontScheme"), theme.indexOf("</a:fontScheme>"));
+    return [...scheme.matchAll(/<a:ea typeface="([^"]*)"|script="Hans" typeface="([^"]*)"/g)].map(m => m[1] ?? m[2]);
+  };
+
+  test("模板主题的东亚字体空着、中文写在简体脚本字体里：导入时写进 deck.forge 的 ea，网页和 PPTX 都用它，清单打印出来", () => {
+    const dir = deck();
+    writeFileSync(join(dir, "base.pptx"), hans("甲宋"));
+    const done = forge(dir, "import-template", "base.pptx");
+    expect(done.out).toContain("主题字体：标题 西文 Calibri、东亚文字 甲宋；正文 西文 Calibri、东亚文字 甲宋");
+    const raw = readJson(dir, "deck.forge");
+    expect([raw.theme.fonts.major.ea, raw.theme.fonts.minor.ea]).toEqual(["甲宋", "甲宋"]);
+    expect(forge(dir, "build").code).toBe(0);
+    expect(readFileSync(join(dir, "index.html"), "utf8")).toContain("&quot;Calibri&quot;, &quot;甲宋&quot;");
+    expect(fonts(pptx(dir)["ppt/theme/theme1.xml"]!)).toEqual(["甲宋", "甲宋", "甲宋", "甲宋"]);
+  });
+
+  test("导入后把外壳主题的中文字体改掉，网页和 PPTX 用的还是 deck.forge 写的", () => {
+    const dir = deck();
+    writeFileSync(join(dir, "base.pptx"), hans("甲宋"));
+    forge(dir, "import-template", "base.pptx");
+    writeFileSync(join(dir, "base.pptx"), hans("乙宋"));
+    expect(forge(dir, "build").code).toBe(0);
+    const html = readFileSync(join(dir, "index.html"), "utf8");
+    expect([html.includes("甲宋"), html.includes("乙宋")]).toEqual([true, false]);
+    expect(fonts(pptx(dir)["ppt/theme/theme1.xml"]!)).toEqual(["甲宋", "甲宋", "甲宋", "甲宋"]);
+  });
+});

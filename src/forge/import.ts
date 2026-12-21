@@ -1,3 +1,4 @@
+import type { Element } from "@xmldom/xmldom";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -9,7 +10,7 @@ import { type PartName, REL } from "../pptx/package.ts";
 import type { Layout, Presentation } from "../pptx/presentation.ts";
 import { ForgeError } from "../pptx/schema.ts";
 import { openTemplate } from "../pptx/template.ts";
-import { readTheme, SCHEME_COLORS, type Theme } from "../pptx/theme.ts";
+import { readTheme, SCHEME_COLORS, scriptFace, type Theme, THEME_FONTS, type Typefaces } from "../pptx/theme.ts";
 import { DECK_FILE, type Deck, type Json, layersOf, loadDeck, type Raw, save } from "./deck.ts";
 import { formatForge } from "./format.ts";
 
@@ -20,6 +21,38 @@ type Change = { label: string; gone: number; added: number; mine: string[]; fres
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 const fromTemplate = (b: Json) => isRaw(b) && (b.from !== undefined || b.keep !== undefined);
 const round = (value: number) => Math.round(value * 100) / 100;
+const SCRIPTS: readonly (readonly [RegExp, string])[] = [[/^zh[-_](tw|hk|mo|hant)/i, "Hant"], [/^zh/i, "Hans"], [/^ja/i, "Jpan"], [/^ko/i, "Hang"]];
+
+function textDefaults(presentation: Presentation): string[] {
+  const styles = find(presentation.pkg.xml(firstMaster(presentation)).documentElement!, "p:txStyles");
+  const sources: [string, Element | undefined][] = [["母版的普通文字样式", styles && find(styles, "p:otherStyle")], ["文稿的默认文字样式", find(presentation.root, "p:defaultTextStyle")]];
+  return sources.flatMap(([label, list]) => {
+    const level = list && find(list, "a:lvl1pPr");
+    const run = level && find(level, "a:defRPr");
+    if (!run) return [];
+    const fill = find(run, "a:solidFill");
+    const color = fill && find(fill, "a:schemeClr")?.getAttribute("val");
+    const [latin, ea] = (["a:latin", "a:ea"] as const).map(tag => find(run, tag)?.getAttribute("typeface") ?? "+mn");
+    const odd = [
+      (run.getAttribute("sz") ?? "1800") !== "1800" ? `字号 ${Number(run.getAttribute("sz")) / 100}pt` : "",
+      fill && color !== "tx1" ? "颜色不是 #tx1" : "",
+      !latin!.startsWith("+mn") || !ea!.startsWith("+mn") ? "字体不是正文主题字体" : "",
+    ].filter(Boolean);
+    return odd.length ? [`模板${label}是${odd.join("、")}，网页按 18pt、#tx1、正文主题字体画。块没写字号、颜色、字体时两边会不一样：在 ${DECK_FILE} 的 st 里写明`] : [];
+  });
+}
+
+function themeOf(presentation: Presentation, langs: readonly string[]): Theme {
+  const theme = readTheme(presentation.pkg, presentation.part);
+  const script = langs.flatMap(lang => SCRIPTS.filter(([pattern]) => pattern.test(lang)).map(([, name]) => name))[0];
+  const fonts = THEME_FONTS.flatMap(name => {
+    const own: Typefaces = theme.fonts[name] ?? {};
+    const ea = own.ea || (script ? scriptFace(presentation.pkg, presentation.part, name, script) : undefined);
+    const faces = { ...own, ...(ea ? { ea } : {}) };
+    return Object.keys(faces).length ? [[name, faces] as const] : [];
+  });
+  return { colors: theme.colors, fonts: Object.fromEntries(fonts) };
+}
 
 export function fingerprint(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex").slice(0, 16);
@@ -180,7 +213,7 @@ export function importTemplate(root: string, given: string, replace: boolean, sa
   if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
     throw new DeckError(`模板的画布是 ${width}×${height}，稿子是 ${deck.width}×${deck.height}，稿子里已经有页面。不自动缩放：换一份同样大小的模板，或者先把 ${DECK_FILE} 的 width、height 改成模板的，再挪页面上的块`);
   }
-  const theme = readTheme(presentation.pkg, presentation.part);
+  const theme = themeOf(presentation, deck.langs);
   const pages = mapping(deck);
   const used = new Set([...deck.pages.flatMap(p => (p.layout ? [p.layout] : [])), ...pages.values()]);
   const master = piece(readPart(presentation, firstMaster(presentation), "模板母版", theme), null, true);
@@ -249,10 +282,13 @@ export function importTemplate(root: string, given: string, replace: boolean, sa
   if (JSON.stringify(json) !== before) writeFileSync(join(root, "deck.json"), formatForge(json));
   save(deck, [DECK_FILE, ...deck.pages.filter(p => moved.includes(p.name)).map(p => `pages/${p.file}`)]);
   report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
+  for (const line of textDefaults(presentation)) say(`注意，${line}`);
 }
 
 function report(given: string, width: number, height: number, theme: Theme, all: Piece[], changes: Change[], again: boolean, moved: string[], missing: string[], hadLayouts: boolean, say: Say): void {
   say(`${again ? "重新导入了" : "已导入"}模板 ${given}：画布 ${width}×${height}，主题色 ${Object.keys(theme.colors).length} 个和主题字体抄进了 ${DECK_FILE}`);
+  const faces = (name: "major" | "minor") => `西文 ${theme.fonts[name]?.latin || "（没写）"}、东亚文字 ${theme.fonts[name]?.ea || "（没写）"}`;
+  say(`主题字体：标题 ${faces("major")}；正文 ${faces("minor")}。要换字体，改 ${DECK_FILE} 的 theme.fonts`);
   all.forEach((p, k) => {
     const label = p.name === null ? "母版" : `版式「${p.name}」`;
     const parts = [p.bg ? `底色 ${p.bg}` : "", p.name !== null && !p.master ? "不显示母版" : "", `搬了 ${p.blocks.length - p.kept.length} 块`, p.kept.length ? `原件 ${p.kept.length} 个` : ""].filter(Boolean);
