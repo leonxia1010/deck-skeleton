@@ -554,12 +554,14 @@ test("单页重画：给页面换掉这一页，带上文件版本和原文；�
   withDeck(async deck => {
     const { status, body } = await deck.call("GET", `/api/page?file=${encodeURIComponent(SUMMARY)}`);
     expect(status).toBe(200);
-    expect(body.name).toBe("summary");
     expect(body.rev).toBe((await deck.call("GET", "/api/edit")).body.revs[SUMMARY]);
     expect(body.raw.zh.blocks[0].id).toBe("title");
-    expect(Object.keys(body.secs)).toEqual(["zh", "en"]);
-    expect(body.secs.zh).toContain('data-id="foot" data-master');
-    expect(body.secs.zh).toMatch(/<div class="p" data-k="0"[^>]*><span data-r="0:-1"/);
+    expect(body.secs.map((s: string) => /^<section [^>]*>/.exec(s)![0])).toEqual([
+      '<section data-file="pages/02-summary.forge" class="slide" data-page="summary" lang="zh" data-transition="fade">',
+      '<section data-file="pages/02-summary.forge" class="slide" data-page="summary" lang="en" data-transition="fade">',
+    ]);
+    expect(body.secs[0]).toContain('data-id="foot" data-master');
+    expect(body.secs[0]).toMatch(/<div class="p" data-k="0"[^>]*><span data-r="0:-1"/);
     expect((await deck.call("GET", "/api/page?file=pages/09-none.forge")).status).toBe(409);
   }));
 

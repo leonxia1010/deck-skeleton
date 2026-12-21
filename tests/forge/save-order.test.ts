@@ -79,6 +79,7 @@ const deckWithLab = (dir: string) => {
 };
 const TARGETS: Target[] = [
   { name: "页面，夹着换版式", file: FILE, list: (raw, lang) => raw[lang].blocks, start: dir => writeFileSync(join(dir, FILE), JSON.stringify({ zh: side("zh"), en: side("en") }, null, 2) + "\n"), pages: true },
+  { name: "deck.forge 里的版式", file: "deck.forge", layout: "lab", list: (raw, lang) => raw.layouts.lab[lang], start: deckWithLab, pages: false },
 ];
 
 test.each(TARGETS)("随机几十串挪、改大小、换填充、拖线头（$name）：保存后的文件和保存前预览的整页一样，历史一条条撤完回到一开始", async target => {

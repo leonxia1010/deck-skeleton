@@ -27147,7 +27147,7 @@ function section(document2, index, look, options, warnings) {
   const env = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: look.scheme };
   const root = child(rootContext(env), dumpDocument(document2));
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document2)[index] }, dumpPanel(panel));
-  const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `f${index + 1}-`, mirror: [1, 1] };
+  const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `${options.prefix ?? "f"}${index + 1}-`, mirror: [1, 1] };
   const macroWarning = (path, message) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
   const layout = panel.layout === null ? null : document2.layouts[panel.layout] ?? null;
   const layer = (blocks, marks, path) => renderBlocks2(expandBlocks(options.marks ? blocks.map((block) => ({ ...block, ...marks })) : blocks, macroWarning, path), child(ctx, {}, path), web);
@@ -27189,12 +27189,15 @@ function forgeShell() {
   const stage = document.getElementById("stage");
   D.at = (node) => ({ e: node.getAttribute("data-id"), tag: node.tagName.toLowerCase(), text: node.textContent ?? "" });
   function number() {
+    stage.querySelectorAll('.slide[data-layer] [data-field="page"]').forEach((n) => n.textContent = "\u2039#\u203A");
     const inVersion = D.inVersion;
     if (!inVersion)
       return;
     D.langs.forEach((lang) => {
       let k = 0;
       D.all(lang).forEach((section) => {
+        if (section.hasAttribute("data-layer"))
+          return;
         const on = inVersion(section);
         if (on)
           k++;
@@ -27474,16 +27477,38 @@ function assetUrl(root) {
 function withFile(html, page) {
   return html.replace(/^<section /, `<section data-file="${escape3(`pages/${page.file}`)}" `);
 }
+function withLayer(html, part) {
+  const layer = part.kind === "master" ? `data-layer="master"` : `data-layer="layout" data-name="${escape3(part.name)}"`;
+  return html.replace(/^<section class="slide" data-page="[^"]*"/, () => `<section class="slide" data-file="${DECK_FILE}" ${layer}`);
+}
+function layerSections(deck, lang) {
+  const doc = flatten(deck, lang, null).doc;
+  const master = doc.master, layouts = Object.entries(doc.layouts ?? {});
+  const parts = [
+    [{ kind: "master" }, { blocks: master.blocks, master: false }],
+    ...layouts.map(([name, l]) => [{ kind: "layout", name }, { blocks: l.blocks, ...l.master === false ? { master: false } : {}, ...l.bg_color === undefined ? {} : { bg_color: l.bg_color } }])
+  ];
+  const web = renderDeckHtml(validateDocument({ ...doc, panels: parts.map(([, panel]) => panel) }), { baseDir: deck.root, lang, assetUrl: assetUrl(deck.root), marks: true, prefix: "m" });
+  return web.sections.map((html, k) => withLayer(html, parts[k][0]));
+}
 function pageHtml(deck, file) {
+  if (file === DECK_FILE) {
+    const secs = deck.langs.flatMap((lang) => {
+      const flat = flatten(deck, lang, null);
+      const web = renderDeckHtml(validateDocument(flat.doc), { baseDir: deck.root, pages: flat.pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
+      return [...web.sections.map((html, k) => withFile(html, flat.pages[k])), ...layerSections(deck, lang)];
+    });
+    return { secs: secs.map((html) => inlineAssets(deck.root, html)) };
+  }
   const k = deck.pages.findIndex((p) => `pages/${p.file}` === file);
   if (k < 0)
     throw new DeckError(`${file} \u4E0D\u5728\u7A3F\u5B50\u91CC\u4E86\uFF0C\u5237\u65B0\u518D\u770B`);
-  const secs = Object.fromEntries(deck.langs.map((lang) => {
+  const secs = deck.langs.map((lang) => {
     const flat = flatten(deck, lang, null);
     const { html } = renderPanelHtml(validateDocument(flat.doc), k, { baseDir: deck.root, pages: flat.pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
-    return [lang, inlineAssets(deck.root, withFile(html, deck.pages[k]))];
-  }));
-  return { name: deck.pages[k].name, secs };
+    return inlineAssets(deck.root, withFile(html, deck.pages[k]));
+  });
+  return { secs };
 }
 async function assemble2(deck, vid, notesUi = true) {
   const { config: cfg, root } = deck;
@@ -27521,7 +27546,7 @@ async function assemble2(deck, vid, notesUi = true) {
   if (!final)
     config.versions = versions;
   const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
-  const pagesHtml = deck.langs.flatMap((l) => byLang.get(l)).join(`
+  const pagesHtml = deck.langs.flatMap((l) => [...byLang.get(l), ...final ? [] : layerSections(deck, l)]).join(`
 `);
   if (final && FINAL_MARK.test(pagesHtml + configJson))
     throw new DeckError("\u8FD9\u4E00\u7248\u62FC\u51FA\u6765\u7684\u7F51\u9875\u91CC\u8FD8\u7559\u7740\u7248\u672C\u6807\u8BB0\uFF08data-for\uFF09\uFF0C\u6CA1\u51FA\u6587\u4EF6");

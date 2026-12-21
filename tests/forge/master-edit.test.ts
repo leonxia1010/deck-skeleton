@@ -145,4 +145,23 @@ describe("forge 版给页面换版式", () => {
       const same = await change(deck, { file: SUMMARY, op: "layout", value: "内页" });
       expect([same.status, same.body.change]).toEqual([200, null]);
     }));
+
+  test("预览换版式：文件不动，画出来的页垫着新版式", () =>
+    withDeck(async deck => {
+      const before = text(deck.dir, SUMMARY);
+      const seen = await deck.call("POST", "/api/preview", { file: SUMMARY, ops: [{ lang: "zh", op: "layout", value: "封面" }] });
+      expect([seen.status, seen.body.failed]).toEqual([200, null]);
+      expect(text(deck.dir, SUMMARY)).toBe(before);
+      expect(seen.body.secs[0]).toContain('data-id="hero" data-master data-layout="封面"');
+      expect(seen.body.secs[0]).not.toContain('data-id="band"');
+    }));
+
+  test("重画 deck.forge：带回每一页和母版视图的每一张", () =>
+    withDeck(async deck => {
+      const { body } = await deck.call("GET", "/api/page?file=deck.forge");
+      const heads = body.secs.map((s: string) => /^<section [^>]*>/.exec(s)![0]);
+      expect(heads.filter((h: string) => h.includes('data-layer')).length).toBe(6);
+      expect(heads.filter((h: string) => h.includes('data-file="pages/')).length).toBe(10);
+      expect(body.raw.layouts.内页.zh[0].id).toBe("band");
+    }));
 });

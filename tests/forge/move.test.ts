@@ -187,8 +187,8 @@ describe("forge 版保存前的预览和存图", () => {
       expect(done.body.failed).toBeNull();
       expect(done.body.raw.en.blocks.find((b: { id: string }) => b.id === "c1").bbox).toEqual([70, 150, 272, 300]);
       expect(done.body.raw.zh.blocks.some((b: { id: string }) => b.id === "c3-body")).toBe(false);
-      expect(/<[^>]*\bdata-id="c1"[^>]*>/.exec(done.body.secs.zh)?.[0]).toContain('style="left:140px;top:300px;');
-      expect(done.body.secs.en).not.toContain('data-id="c3-body"');
+      expect(/<[^>]*\bdata-id="c1"[^>]*>/.exec(done.body.secs[0])?.[0]).toContain('style="left:140px;top:300px;');
+      expect(done.body.secs[1]).not.toContain('data-id="c3-body"');
       expect((await deck.call("GET", "/api/changes")).body.changes).toEqual([]);
     }));
 

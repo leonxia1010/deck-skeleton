@@ -1,0 +1,369 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
+import { ForgeService } from "../../src/forge/serve.ts";
+import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+
+const TEMPLATE = join(REPO, "skill-forge", "template");
+const SUMMARY = "pages/02-summary.forge";
+const STORES = "pages/03-stores.forge";
+const NEXT = "pages/05-next.forge";
+const KEEP_WHY = "这是原件（模板里搬不过来的东西），只能删";
+const MV_NO = "母版视图里不能用，按 M 回到普通视图";
+const HELPERS = `(() => {
+  const D = window.DECK;
+  const own = id => [...D.current().el.querySelectorAll('.b[data-id="' + id + '"]')].find(n => !n.closest('[data-master]')) || null;
+  const under = id => [...D.current().el.querySelectorAll('.b[data-id="' + id + '"]')].find(n => n.closest('[data-master]')) || null;
+  window.T = {
+    go(page) { D.show(D.list().findIndex(s => s.dataset.page === page)); },
+    at(id, fx, fy) { const n = own(id) || under(id), r = n.getBoundingClientRect(); return [r.left + r.width * (fx ?? 0.5), r.top + r.height * (fy ?? 0.5)]; },
+    k() { const s = D.current().el; return s.getBoundingClientRect().width / s.offsetWidth * 2; },
+    key(key, opts) { document.body.dispatchEvent(new KeyboardEvent('keydown', Object.assign({ key, bubbles: true, cancelable: true }, opts || {}))); },
+    picked() { return D.shell.sel() ? D.shell.sel().dataset.id : null; },
+    status() { return document.querySelector('#sh-status span').textContent; },
+    tip() { return document.querySelector('#sh-status .sh-tip').textContent; },
+    toast() { return document.getElementById('toast').textContent; },
+    rows() { return [...document.querySelectorAll('#sh-left .sh-th')].map(r => (r.querySelector('.sh-lname') || r.querySelector('i')).textContent); },
+    cur() { return [...document.querySelectorAll('#sh-left .sh-th')].findIndex(r => r.classList.contains('cur')); },
+    row(k) { document.querySelectorAll('#sh-left .sh-th')[k].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); },
+    here() { const s = D.current().el; return s.dataset.layer ? (s.dataset.layer === 'layout' ? s.dataset.name : '母版') : s.dataset.page; },
+    master() { return document.body.classList.contains('sh-master'); },
+    cmd(tab, label) { [...document.querySelectorAll('#sh-top .sh-tabs button')].find(t => t.textContent === tab).click(); return [...document.querySelectorAll('#sh-top .sh-cmd')].find(b => b.textContent === label); },
+    press(tab, label) { const b = this.cmd(tab, label); b.click(); },
+    off(tab, label) { return this.cmd(tab, label).hasAttribute('disabled'); },
+    lit(tab, label) { return this.cmd(tab, label).classList.contains('on'); },
+    menu() { return [...document.querySelectorAll('#sh-menu.open button')].map(b => b.textContent); },
+    choose(label) { [...document.querySelectorAll('#sh-menu.open button')].find(b => b.textContent === label).click(); },
+    idle() { return !D.ed.waiting() && !document.body.classList.contains('sh-dragging'); },
+    style(id) { return (own(id) || under(id)).getAttribute('style'); },
+    own(id) { return !!own(id); },
+    under(id) { const n = under(id); return n ? (n.closest('[data-master]').dataset.layout || '母版') : null; },
+    type(id, text) { const u = own(id).querySelector(':scope > .tb'); D.ed.start(u); getSelection().selectAllChildren(u); document.execCommand('insertText', false, text); D.ed.commit(); },
+    field(id) { return (own(id) || under(id)).querySelector('[data-field="page"]').textContent; },
+    bg() { return D.current().el.style.background; },
+  };
+})()`;
+
+const LAYOUTS = {
+  内页: {
+    bg_color: "#F2F4F1",
+    zh: [{ id: "band", rect: "", bbox: [0, 60, 20, 420], fill: "#accent1" }, { id: "kept", keep: 7, name: "原件 7", bbox: [600, 60, 120, 60] }],
+    en: [{ id: "band", rect: "", bbox: [0, 60, 20, 420], fill: "#accent1" }, { id: "kept", keep: 7, name: "原件 7", bbox: [600, 60, 120, 60] }],
+  },
+  封面: { master: false, zh: [{ id: "hero", rect: "", bbox: [0, 0, 960, 120], fill: "#accent3" }], en: [{ id: "hero", rect: "", bbox: [0, 0, 960, 120], fill: "#accent3" }] },
+};
+
+let chrome: Chrome;
+let session: string;
+const run = (js: string) => evaluate(chrome, session, js);
+
+type Deck = { dir: string; stop: () => void };
+
+const text = (dir: string, file: string) => readFileSync(join(dir, file), "utf8");
+const raw = (dir: string, file: string) => JSON.parse(text(dir, file));
+const files = (dir: string) => Object.fromEntries(["deck.forge", ...readdirSync(join(dir, "pages")).map(f => `pages/${f}`)].map(f => [f, text(dir, f)]));
+const layer = (dir: string, name: string | null, lang: string) => (name === null ? raw(dir, "deck.forge").master : raw(dir, "deck.forge").layouts[name])[lang];
+const find = (list: { id: string }[], id: string) => list.find(b => b.id === id);
+
+function layered(dir: string): void {
+  const deck = raw(dir, "deck.forge");
+  deck.layouts = LAYOUTS;
+  writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck, null, 2));
+  for (const [file, name] of [[SUMMARY, "内页"], [STORES, "内页"], [NEXT, "封面"]] as const) writeFileSync(join(dir, file), JSON.stringify({ layout: name, ...raw(dir, file) }, null, 2));
+}
+
+async function open(prep: (dir: string) => void): Promise<Deck> {
+  const dir = tempDir("forge-master-");
+  cpSync(TEMPLATE, dir, { recursive: true });
+  prep(dir);
+  const service = new ForgeService(dir);
+  await service.start();
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+  await fresh(() => chrome.call("Page.navigate", { url: `http://127.0.0.1:${server.port}/` }, session));
+  return { dir, stop: () => server.stop(true) };
+}
+
+async function fresh(load: () => Promise<unknown>): Promise<void> {
+  await run(`window.oldPage = true`);
+  await load();
+  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && document.body.classList.contains('sh')`));
+  await run(HELPERS);
+}
+
+async function withDeck(body: (deck: Deck) => Promise<void>, prep: (dir: string) => void = layered): Promise<void> {
+  const deck = await open(prep);
+  try {
+    await body(deck);
+  } finally {
+    deck.stop();
+  }
+}
+
+const mouse = (type: string, [x, y]: number[]) => chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, session);
+const settled = () => until("预览画完", () => run(`T.idle()`));
+async function drag(from: number[], to: number[]): Promise<void> {
+  await mouse("mousePressed", from);
+  for (let k = 1; k <= 6; k++) await mouse("mouseMoved", [from[0]! + ((to[0]! - from[0]!) * k) / 6, from[1]! + ((to[1]! - from[1]!) * k) / 6]);
+  await mouse("mouseReleased", to);
+  await settled();
+}
+async function click(at: number[]): Promise<void> {
+  await mouse("mousePressed", at);
+  await mouse("mouseReleased", at);
+}
+const at = (id: string, fx = 0.5, fy = 0.5) => run(`T.at(${JSON.stringify(id)}, ${fx}, ${fy})`) as Promise<number[]>;
+const pt = async (n: number) => n * ((await run(`T.k()`)) as number);
+const key = async (k: string, opts: Record<string, boolean> = {}) => {
+  await run(`T.key(${JSON.stringify(k)}, ${JSON.stringify(opts)})`);
+  await settled();
+};
+const save = async () => {
+  await run(`window.DECK.ed.save()`);
+  await until("保存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
+};
+const enter = async (row?: number) => {
+  await key("m");
+  expect(await run(`T.master()`)).toBe(true);
+  if (row !== undefined) await run(`T.row(${row})`);
+};
+
+describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
+  beforeAll(async () => {
+    chrome = Chrome.open(tempDir("forge-master-chrome-"));
+    session = await openPage(chrome);
+  });
+  afterAll(async () => {
+    await chrome?.close();
+    cleanUp();
+  });
+
+  test("进出：M 键和「视图」里的「母版」；进来先看这一页用的版式；Esc 先取消选中再退出，回到进来前那一页", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      expect(await run(`T.status()`)).toBe("第 3 页，共 5 页");
+      await enter();
+      expect(await run(`T.status()`)).toBe("母版视图　版式「内页」");
+      expect(await run(`T.lit('视图', '母版')`)).toBe(true);
+      expect(await run(`T.lit('视图', '编辑')`)).toBe(false);
+      expect(await run(`T.rows()`)).toEqual(["母版", "内页", "封面"]);
+      expect(await run(`T.cur()`)).toBe(1);
+      await click(await at("band"));
+      expect(await run(`T.picked()`)).toBe("band");
+      await key("Escape");
+      expect([await run(`T.picked()`), await run(`T.master()`)]).toEqual([null, true]);
+      await key("Escape");
+      expect(await run(`T.master()`)).toBe(false);
+      expect(await run(`T.status()`)).toBe("第 3 页，共 5 页");
+      expect(await run(`T.rows()`)).toEqual(["1", "2", "3", "4", "5"]);
+      await run(`T.go('sales')`);
+      await run(`T.press('视图', '母版')`);
+      expect(await run(`T.here()`)).toBe("母版");
+      await run(`T.press('视图', '母版')`);
+      expect([await run(`T.master()`), await run(`T.here()`)]).toEqual([false, "sales"]);
+    }));
+
+  test("左栏：母版在上，版式照 deck.forge 的顺序，点哪张看哪张，上下键走；刷新后还在母版视图", () =>
+    withDeck(async () => {
+      await run(`T.go('sales')`);
+      await enter(2);
+      expect(await run(`T.here()`)).toBe("封面");
+      expect(await run(`T.status()`)).toBe("母版视图　版式「封面」");
+      await key("ArrowUp");
+      expect(await run(`T.here()`)).toBe("内页");
+      await key("ArrowUp");
+      expect([await run(`T.here()`), await run(`T.cur()`)]).toEqual(["母版", 0]);
+      await key("ArrowDown");
+      await fresh(() => chrome.call("Page.reload", {}, session));
+      expect([await run(`T.master()`), await run(`T.here()`)]).toEqual([true, "内页"]);
+      await key("Escape");
+      expect(await run(`T.here()`)).toBe("sales");
+    }));
+
+  test("舞台：母版那张只有母版的块都能选，底色是主题的；版式那张垫着母版点不中，底色是版式的；不显示母版的版式没有母版的块；页码写 ‹#›", () =>
+    withDeck(async () => {
+      await enter(0);
+      for (const id of ["logo", "foot", "page"]) expect(await run(`T.own('${id}')`)).toBe(true);
+      expect(await run(`T.field('page')`)).toBe("‹#›");
+      expect(await run(`T.bg()`)).toBe("");
+      await click(await at("foot"));
+      expect(await run(`T.picked()`)).toBe("foot");
+      await run(`T.row(1)`);
+      expect([await run(`T.under('foot')`), await run(`T.own('foot')`), await run(`T.own('band')`)]).toEqual(["母版", false, true]);
+      expect(await run(`T.bg()`)).toContain("rgb(242, 244, 241)");
+      await click(await at("foot"));
+      expect(await run(`T.picked()`)).toBe(null);
+      expect(await run(`T.tip()`)).toBe("这是母版里的，在左边点「母版」改");
+      await run(`T.row(2)`);
+      expect([await run(`T.under('foot')`), await run(`T.own('hero')`)]).toEqual([null, true]);
+    }));
+
+  test("版式那张上拖一块、保存：deck.forge 里这个版式两种语言都挪了，母版、别的版式、页面文件一字没动；保存前 ⌘Z 撤回；保存后从改动历史撤掉", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir);
+      await enter(1);
+      const from = await at("band");
+      await drag(from, [from[0]! + (await pt(30)), from[1]!]);
+      expect(await run(`window.DECK.unsaved()`)).toBe(1);
+      await key("z", { metaKey: true });
+      expect(await run(`window.DECK.unsaved()`)).toBe(0);
+      expect(await run(`T.style('band')`)).toContain("left:0px;");
+      await key("z", { metaKey: true, shiftKey: true });
+      await save();
+      expect(find(layer(deck.dir, "内页", "zh"), "band")).toMatchObject({ bbox: [30, 60, 20, 420] });
+      expect(find(layer(deck.dir, "内页", "en"), "band")).toMatchObject({ bbox: [30, 60, 20, 420] });
+      const after = files(deck.dir), deckBefore = JSON.parse(before["deck.forge"]!), deckAfter = raw(deck.dir, "deck.forge");
+      for (const [file, body] of Object.entries(before)) if (file !== "deck.forge") expect([file, after[file]]).toEqual([file, body]);
+      expect(deckAfter.master).toEqual(deckBefore.master);
+      expect(deckAfter.layouts.封面).toEqual(deckBefore.layouts.封面);
+      expect((await fetch(new URL("api/changes", (await run(`location.href`)) as string)).then(r => r.json())).changes.at(-1)).toMatchObject({ page: "版式 内页", file: "deck.forge", layout: "内页", what: "挪位置" });
+      expect(text(deck.dir, "review/changes.md")).toContain("### 版式 内页（deck.forge）");
+      await run(`document.querySelector('#sh-top .sh-tabs button:nth-child(5)').click(); [...document.querySelectorAll('#sh-top .sh-cmd')].find(b => b.textContent === '改动历史和存档').click()`);
+      await until("改动历史列出来", () => run(`!!document.querySelector('#rv .rv-mark .rv-btn')`));
+      expect(await run(`document.querySelector('#rv .rv-mark .rv-hint').textContent`)).toStartWith("版式 内页");
+      await run(`[...document.querySelectorAll('#rv .rv-mark .rv-btn')].find(b => b.textContent === '撤掉').click()`);
+      await until("撤掉", () => Promise.resolve(text(deck.dir, "deck.forge") === before["deck.forge"]));
+      await until("舞台回到原处", () => run(`T.style('band').includes('left:0px;')`));
+      expect(await run(`T.master()`)).toBe(true);
+    }));
+
+  test("母版那张上改字、删一块，保存后写进 deck.forge 的母版：改字只改这种语言，删一块两种语言一起删", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir);
+      await enter(0);
+      await run(`T.type('foot', '云杉咖啡 母版里改的')`);
+      await click(await at("logo"));
+      expect(await run(`T.picked()`)).toBe("logo");
+      await key("Delete");
+      expect(await run(`T.own('logo')`)).toBe(false);
+      await save();
+      expect(find(layer(deck.dir, null, "zh"), "foot")).toMatchObject({ tbox: "云杉咖啡 母版里改的" });
+      expect(find(layer(deck.dir, null, "en"), "foot")).toMatchObject({ tbox: "Spruce Coffee  2027 store plan" });
+      expect([find(layer(deck.dir, null, "zh"), "logo"), find(layer(deck.dir, null, "en"), "logo")]).toEqual([undefined, undefined]);
+      expect(raw(deck.dir, "deck.forge").layouts).toEqual(LAYOUTS);
+      for (const [file, body] of Object.entries(before)) if (file !== "deck.forge") expect([file, text(deck.dir, file)]).toEqual([file, body]);
+      expect(text(deck.dir, "review/changes.md")).toContain("### 母版（deck.forge）");
+    }));
+
+  test("改了母版回到普通视图：每一页、缩略图、总览上那块都在新位置；放映的那份也是", () =>
+    withDeck(async () => {
+      await run(`T.go('summary')`);
+      await enter(0);
+      const from = await at("foot");
+      await drag(from, [from[0]!, from[1]! - (await pt(40))]);
+      await save();
+      await key("Escape");
+      await key("Escape");
+      expect(await run(`T.master()`)).toBe(false);
+      const moved = (await run(`T.style('foot')`)) as string;
+      expect(moved).toContain("top:928px;");
+      expect(await run(`[...document.querySelectorAll('#stage > .slide:not([data-layer]) [data-master][data-id="foot"]')].map(n => n.getAttribute('style') === ${JSON.stringify(moved)})`)).toEqual(Array(6).fill(true));
+      expect(await run(`[...document.querySelectorAll('#sh-left .sh-th .slide [data-id="foot"]')].every(n => n.getAttribute('style') === ${JSON.stringify(moved)})`)).toBe(true);
+      await run(`document.getElementById('ovb').click()`);
+      expect(await run(`[...document.querySelectorAll('#ov .thumb [data-id="foot"]')].map(n => n.getAttribute('style') === ${JSON.stringify(moved)})`)).toEqual(Array(3).fill(true));
+      await run(`document.getElementById('ovb').click()`);
+    }));
+
+  test("原件只能选和删：拖、方向键、改大小都只给一句提示；删了保存从 deck.forge 里拿掉", () =>
+    withDeck(async deck => {
+      await enter(1);
+      await click(await at("kept"));
+      expect(await run(`T.picked()`)).toBe("kept");
+      expect(await run(`document.querySelectorAll('#sh-box .sh-h-se').length`)).toBe(0);
+      const from = await at("kept");
+      await drag(from, [from[0]! + (await pt(30)), from[1]!]);
+      expect(await run(`T.tip()`)).toBe(KEEP_WHY);
+      await key("ArrowRight");
+      expect(await run(`window.DECK.unsaved()`)).toBe(0);
+      await run(`T.key('Delete')`);
+      await save();
+      expect([find(layer(deck.dir, "内页", "zh"), "kept"), find(layer(deck.dir, "内页", "en"), "kept")]).toEqual([undefined, undefined]);
+    }));
+
+  test("普通视图里点到母版、版式的东西，提示说去母版视图改", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      await click(await at("foot"));
+      expect(await run(`T.picked()`)).toBe(null);
+      expect(await run(`T.tip()`)).toBe("这是母版里的，按 M 到母版视图里改");
+      await click(await at("band"));
+      expect(await run(`T.tip()`)).toBe("这是版式「内页」里的，按 M 到母版视图里改");
+      const [x, y] = await at("band");
+      await chrome.call("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 2 }, session);
+      await chrome.call("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 2 }, session);
+      expect(await run(`T.toast()`)).toBe("这是版式「内页」里的，按 M 到母版视图里改");
+    }));
+
+  test("给页面选版式：「开始」里的「版式」列出版式和「无」，换了马上画，⌘Z 撤回，保存只改页面文件的 layout", () =>
+    withDeck(async deck => {
+      const before = raw(deck.dir, SUMMARY), others = files(deck.dir);
+      await run(`T.go('summary')`);
+      await run(`T.press('开始', '版式 ▾')`);
+      expect(await run(`T.menu()`)).toEqual(["✓ 内页", "　封面", "　无"]);
+      await run(`T.choose('　封面')`);
+      await settled();
+      expect([await run(`T.under('hero')`), await run(`T.under('band')`), await run(`T.under('foot')`)]).toEqual(["封面", null, null]);
+      expect(await run(`!!document.querySelector('#sh-left .sh-th.cur .slide [data-id="hero"]')`)).toBe(true);
+      expect(await run(`window.DECK.unsaved()`)).toBe(1);
+      await key("z", { metaKey: true });
+      expect([await run(`T.under('band')`), await run(`window.DECK.unsaved()`)]).toEqual(["内页", 0]);
+      await run(`T.press('开始', '版式 ▾')`);
+      await run(`T.choose('　无')`);
+      await settled();
+      expect([await run(`T.under('band')`), await run(`T.under('foot')`)]).toEqual([null, "母版"]);
+      await save();
+      const { layout, ...rest } = before;
+      expect(layout).toBe("内页");
+      expect(raw(deck.dir, SUMMARY)).toEqual(rest);
+      for (const [file, body] of Object.entries(others)) if (file !== SUMMARY) expect([file, text(deck.dir, file)]).toEqual([file, body]);
+      await run(`T.press('开始', '版式 ▾')`);
+      expect(await run(`T.menu()`)).toEqual(["　内页", "　封面", "✓ 无"]);
+      await run(`T.choose('　内页')`);
+      await settled();
+      await save();
+      expect(raw(deck.dir, SUMMARY)).toEqual({ ...rest, layout: "内页" });
+      const listed = (await fetch(new URL("api/changes", (await run(`location.href`)) as string)).then(r => r.json())).changes;
+      expect(listed.map((c: { what: string; label: string; page: string }) => [c.what, c.label, c.page])).toEqual([["换版式", "「内页」→「无」", "summary"], ["换版式", "「无」→「内页」", "summary"]]);
+      await enter();
+      expect(await run(`T.off('开始', '版式 ▾')`)).toBe(true);
+    }));
+
+  test("母版视图里放映、总览、讲稿栏、新建批注都是灰的，按键只给一句提示；讲稿栏出来以后还原", () =>
+    withDeck(async () => {
+      await run(`window.DECK.setNotes(true)`);
+      await enter();
+      expect(await run(`document.body.classList.contains('nt-open')`)).toBe(false);
+      for (const [tab, label] of [["视图", "总览"], ["视图", "放映"], ["放映", "从头放"], ["放映", "从这一页放"], ["视图", "讲稿栏"], ["审阅", "新建批注"]]) expect([label, await run(`T.off('${tab}', '${label}')`)]).toEqual([label, true]);
+      expect(await run(`[...document.querySelectorAll('#sh-top .sh-go, #sh-status .sh-seg button')].map(b => b.textContent + (b.disabled ? '灰' : ''))`)).toEqual(["▶ 放映灰", "编辑", "总览灰", "放映灰"]);
+      for (const k of ["o", "n", "c"]) {
+        await key(k);
+        expect([k, await run(`T.toast()`)]).toEqual([k, MV_NO]);
+      }
+      await key("M", { metaKey: true, shiftKey: true });
+      expect(await run(`T.toast()`)).toBe(MV_NO);
+      expect(await run(`document.getElementById('ov').classList.contains('open') || document.body.classList.contains('rv-pick')`)).toBe(false);
+      await key("Enter", { metaKey: true });
+      expect(await run(`document.body.classList.contains('sh')`)).toBe(true);
+      await key("m");
+      expect(await run(`document.body.classList.contains('nt-open')`)).toBe(true);
+    }));
+
+  test("没有版式的稿子也能进，只有一张母版；连母版都没写的，看到一张空母版", () =>
+    withDeck(async () => {
+      await enter();
+      expect(await run(`T.rows()`)).toEqual(["母版"]);
+      expect(await run(`T.status()`)).toBe("母版视图　母版");
+      expect(await run(`window.DECK.current().el.querySelectorAll('.b').length`)).toBe(3);
+    }, () => {}).then(() =>
+      withDeck(async () => {
+        await enter();
+        expect(await run(`T.rows()`)).toEqual(["母版"]);
+        expect(await run(`window.DECK.current().el.querySelectorAll('.b').length`)).toBe(0);
+        await key("m");
+        expect(await run(`T.master()`)).toBe(false);
+      }, dir => {
+        const deck = raw(dir, "deck.forge");
+        delete deck.master;
+        writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck));
+      })));
+});

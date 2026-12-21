@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
 import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { REPO, spawn, tempDir } from "../harness.ts";
+import { hasChrome, REPO, spawn, tempDir } from "../harness.ts";
 import { BRAND, makeTemplate } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -48,7 +48,7 @@ describe("没模板、只写了母版的稿子", () => {
       expect(forge(layered, ...args).code).toBe(0);
       expect(forge(copied, ...args).code).toBe(0);
     }
-    const html = (dir: string, name: string) => readFileSync(join(dir, name), "utf8").replaceAll(" data-master", "").replaceAll(dir.split("/").pop()!, "");
+    const html = (dir: string, name: string) => readFileSync(join(dir, name), "utf8").replace(/<section [^>]*data-layer[\s\S]*?<\/section>/g, "").replaceAll(" data-master", "").replaceAll(dir.split("/").pop()!, "");
     expect(readFileSync(join(layered, "index.html"), "utf8")).toContain(`data-id="logo" data-master`);
     for (const name of ["index.html", `${layered.split("/").pop()}.html`]) expect(html(layered, name)).toBe(html(copied, name.replace(layered.split("/").pop()!, copied.split("/").pop()!)));
   });
@@ -92,7 +92,9 @@ function layered(pages: Record<string, Raw> = PAGES, deck: Raw = LAYERED, json: 
   return dir;
 }
 
-const sections = (dir: string) => readFileSync(join(dir, "index.html"), "utf8").match(/<section [\s\S]*?<\/section>/g)!;
+const all = (dir: string, name = "index.html") => readFileSync(join(dir, name), "utf8").match(/<section [\s\S]*?<\/section>/g)!;
+const sections = (dir: string) => all(dir).filter(s => !/^<section [^>]*data-layer/.test(s));
+const layerPages = (dir: string) => all(dir).filter(s => /^<section [^>]*data-layer/.test(s));
 const marks = (section: string) =>
   [...section.matchAll(/<div class="b" data-kind="[^"]*" data-id="([^"]*)"((?: data-master)?)((?: data-layout="[^"]*")?)/g)].map(m => m[1] + (m[2] ? "|母版" : "") + (m[3] ? `|${m[3].slice(14, -1)}` : ""));
 const bg = (section: string) => /^<section [^>]*style="background:([^"]*)"/.exec(section)?.[1] ?? null;
@@ -119,6 +121,31 @@ describe("写了版式的稿子", () => {
     const bare = layered({ "01-a.forge": own("a") }, { ...LAYERED, master: { zh: [] }, layouts: {} });
     expect(forge(bare, "build").code).toBe(0);
     expect(bg(sections(bare)[0]!)).toBe(null);
+  });
+
+  test("工作版多拼母版视图的页：母版一张、每个版式一张，照 deck.forge 的顺序；这一层的块是普通块，版式那张垫着母版", () => {
+    const dir = layered();
+    expect(forge(dir, "build").code).toBe(0);
+    const pages = layerPages(dir);
+    expect(pages.map(p => /^<section [^>]*>/.exec(p)![0])).toEqual([
+      '<section class="slide" data-file="deck.forge" data-layer="master" lang="zh" style="background:#111111">',
+      '<section class="slide" data-file="deck.forge" data-layer="layout" data-name="内页" lang="zh" style="background:#222222">',
+      '<section class="slide" data-file="deck.forge" data-layer="layout" data-name="封面" lang="zh" style="background:#111111">',
+    ]);
+    expect(pages.map(marks)).toEqual([["mlogo", "mpage"], ["mlogo|母版", "mpage|母版", "lband"], ["cover"]]);
+  });
+
+  test("对外版、讲者版和转出的 PPTX、PDF 里没有母版视图的页，页数不变", () => {
+    const dir = layered();
+    expect(forge(dir, "build", "--final").code).toBe(0);
+    const final = readdirSync(dir).find(f => f.endsWith(".html") && f !== "index.html")!;
+    expect(all(dir, final).map(p => /^<section [^>]*>/.exec(p)![0].includes("data-layer"))).toEqual(Array(5).fill(false));
+    const files = toPptx(dir);
+    expect(Object.keys(files).filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name))).toHaveLength(5);
+    if (!hasChrome()) return;
+    const done = forge(dir, "pdf", "--lang", "zh", "-o", join(dir, "out.pdf"));
+    expect(done.code).toBe(0);
+    expect(done.out).toContain("：5 页（zh）");
   });
 
   test("母版和版式里的块 id 重名，报中文错", () => {

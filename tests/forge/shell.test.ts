@@ -25,7 +25,7 @@ function built(dir: string, ...args: string[]): string {
 
 const page = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, "pages", file), "utf8"));
 const writePage = (dir: string, file: string, raw: unknown) => writeFileSync(join(dir, "pages", file), JSON.stringify(raw));
-const slides = (html: string) => select(html, "section.slide");
+const slides = (html: string) => select(html, "section.slide").filter(s => !("data-layer" in s.attrs));
 
 describe("forge 版拼工作版", () => {
   test("工作版一次画出所有语言和版本：块带 data-id 和 data-for，整页带 data-page-for 和 data-hidden", () => {

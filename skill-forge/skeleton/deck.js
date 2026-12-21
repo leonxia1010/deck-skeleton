@@ -4,10 +4,10 @@
   function $(id) { return document.getElementById(id); }
   var stage = $('stage'), ov = $('ov'), kbp = $('kbp'), toastEl = $('toast');
 
-  var pages = {};
+  var pages = {}, layers = false;
   function collect() {
     LANGS.forEach(function (l) {
-      pages[l] = [].slice.call(stage.querySelectorAll('.slide:not(.old)[lang="' + l + '"]'));
+      pages[l] = [].slice.call(stage.querySelectorAll('.slide:not(.old)' + (layers ? '[data-layer]' : ':not([data-layer])') + '[lang="' + l + '"]'));
     });
   }
   collect();
@@ -70,7 +70,7 @@
     if (LANGS.length > 1) { var nl = document.createElement('span'); nl.className = 'nl'; nl.textContent = ' ' + label(lang); $('n').appendChild(nl); }
     document.documentElement.lang = lang;
     document.title = D.titles[lang];
-    try { history.replaceState(null, '', '#' + (i + 1) + (lang === LANGS[0] ? '' : '/' + lang)); } catch (e) {}
+    if (!layers) try { history.replaceState(null, '', '#' + (i + 1) + (lang === LANGS[0] ? '' : '/' + lang)); } catch (e) {}
     labels();
     document.dispatchEvent(new CustomEvent('deck:show', { detail: current() }));
   }
@@ -250,6 +250,7 @@
     show(j < 0 ? Math.min(i, live[lang].length - 1) : j);
     if (ov.classList.contains('open')) openOv();
   };
+  D.layers = function (on, j) { layers = !!on; collect(); relist(); show(j || 0); };
   D.fromHash = fromHash;
   D.current = current;
   D.show = show;
