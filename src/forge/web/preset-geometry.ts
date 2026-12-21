@@ -5,8 +5,8 @@ export type Shade = "norm" | "darken" | "darkenLess" | "lighten" | "lightenLess"
 export type Layer = Readonly<{ d: string; fill: Shade | null; stroke: boolean }>;
 export type Drawing = Readonly<{ layers: readonly Layer[]; insets: readonly [number, number, number, number]; wrap?: false }>;
 
-type PathDef = Readonly<{ w?: number; h?: number; fill?: string; stroke?: boolean; d: string }>;
-type ShapeDef = Readonly<{ av: readonly string[]; gd: readonly string[]; rect?: string; paths: readonly PathDef[] }>;
+export type PathDef = Readonly<{ w?: number; h?: number; fill?: string; stroke?: boolean; d: string }>;
+export type ShapeDef = Readonly<{ av: readonly string[]; gd: readonly string[]; rect?: string; paths: readonly PathDef[] }>;
 
 const DEFINITIONS: Readonly<Record<string, ShapeDef>> = table;
 const DEGREE = 60000;
@@ -109,9 +109,13 @@ function trace(path: PathDef, read: (token: string) => number, w: number, h: num
   return out.join(" ");
 }
 
-export function presetDrawing(name: string, w: number, h: number): Drawing | null {
+export function presetDrawing(name: string, w: number, h: number, adjust: Readonly<Record<string, string>> = {}): Drawing | null {
   const definition = DEFINITIONS[name];
   if (!definition) return null;
+  return drawing({ ...definition, av: definition.av.map(guide => adjust[guide.slice(0, guide.indexOf(" "))] ?? guide) }, w, h);
+}
+
+export function drawing(definition: ShapeDef, w: number, h: number): Drawing {
   const read = evaluate(definition, w, h);
   const layers = definition.paths.map((path): Layer => ({
     d: trace(path, read, w, h),

@@ -47,6 +47,8 @@ export function mergeDocuments(documents: readonly JsonObject[]): JsonObject {
 
 export function validateDocument(raw: JsonObject): Document {
   const document = parseDocument(raw);
+  if (document.master) checkBlocks(document.master.blocks, "master/blocks");
+  for (const [name, layout] of Object.entries(document.layouts)) checkBlocks(layout.blocks, `layouts/${name}/blocks`);
   document.panels.forEach((panel, index) => checkBlocks(panel.blocks, `panels/${index}/blocks`));
   return document;
 }

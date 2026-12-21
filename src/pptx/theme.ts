@@ -68,6 +68,24 @@ export function readTheme(pkg: Package, main: PartName): Theme {
   return { colors, fonts };
 }
 
+export function scriptFace(pkg: Package, main: PartName, name: ThemeFont, script: string): string | undefined {
+  const element = masters(pkg, main)[0]!.font(name);
+  return (element && findAll(element, "a:font").find(font => font.getAttribute("script") === script)?.getAttribute("typeface")) || undefined;
+}
+
+const EAST_ASIAN_SCRIPTS = new Set(["Hans", "Hant", "Jpan", "Hang"]);
+
+export function writeEastAsian(pkg: Package, main: PartName, theme: Theme): void {
+  for (const { font } of masters(pkg, main)) {
+    for (const name of THEME_FONTS) {
+      const ea = theme.fonts[name]?.ea;
+      const element = font(name);
+      if (!ea || !element) continue;
+      for (const entry of findAll(element, "a:font")) if (EAST_ASIAN_SCRIPTS.has(entry.getAttribute("script") ?? "")) entry.setAttribute("typeface", ea);
+    }
+  }
+}
+
 export function writeTheme(pkg: Package, main: PartName, theme: Theme): void {
   for (const { slot, font } of masters(pkg, main)) {
     for (const name of SCHEME_COLORS) {

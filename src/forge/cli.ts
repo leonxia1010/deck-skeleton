@@ -13,6 +13,7 @@ import { build, stampIds } from "./build.ts";
 import { check } from "./check.ts";
 import { deckFiles, loadDeck, save } from "./deck.ts";
 import { flatten, versionOf } from "./flatten.ts";
+import { importTemplate, requireImported, templateOf } from "./import.ts";
 import { create, upgrade } from "./newdeck.ts";
 import { pdf } from "./pdf.ts";
 import { serve } from "./serve.ts";
@@ -27,8 +28,9 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   pptx [--lang 语言] [--presenter | --version 版本] [-o 输出.pptx] [--asset-dir 目录]...
   pdf [--lang 语言] [--presenter | --version 版本] [-o 输出.pdf] [--keep]
   check [--lang 语言]
+  import-template <模板.pptx> [--replace]
   fmt
-build、serve、pptx、pdf、check、fmt 在稿子目录里跑；也可以在命令后面写稿子目录`;
+build、serve、pptx、pdf、check、import-template、fmt 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
 type Options = NonNullable<ParseArgsConfig["options"]>;
 const VERSION_OPTIONS = { version: { type: "string" }, presenter: { type: "boolean", default: false } } as const;
@@ -68,13 +70,15 @@ function pptx(argv: string[]): void {
   const { values, positionals } = args(argv, { ...VERSION_OPTIONS, lang: { type: "string" }, output: { type: "string", short: "o" }, "asset-dir": { type: "string", multiple: true, default: [] } });
   const root = deckRoot(positionals);
   const deck = loadDeck(root);
+  requireImported(deck);
   stampIds(deck, line => console.log(line));
   const vid = chosen(values, "external")!;
   const view = versionOf(deck, vid);
   const langs = values.lang ? [values.lang] : deck.langs;
   if (values.output !== undefined && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
   for (const lang of langs) {
-    const { doc, warnings } = flatten(deck, lang, vid);
+    const { doc } = flatten(deck, lang, vid);
+    if (deck.config.pptx.template) doc.template = templateOf(root, deck.config.pptx.template);
     const out = values.output ?? join(root, exportName(root, deck.config, vid, lang, ".pptx"));
     const rendered = renderDocument(validateDocument(markBaselines(doc) as JsonObject), out, root, values["asset-dir"] as string[]);
     applyBaselines(out);
@@ -83,7 +87,6 @@ function pptx(argv: string[]): void {
     console.log(`版本：${versionName(vid, view.name)}`);
     const memos = panels.filter(p => p.memo).length;
     if (memos) console.log(`讲稿：${memos} 页放进了备注。这个文件带着讲稿，只给自己人`);
-    for (const m of warnings) console.log("注意，" + m);
     for (const m of rendered.warnings) console.log("转 PPTX 时注意，" + m);
   }
 }
@@ -114,6 +117,10 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
   } else if (command === "check") {
     const { values, positionals } = args(rest, { lang: { type: "string" } });
     await check(deckRoot(positionals), values.lang ?? null);
+  } else if (command === "import-template") {
+    const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
+    if (!positionals.length) throw new UsageError(`${USAGE}\nimport-template 要写模板文件，如 import-template assets/tpl/模板.pptx`);
+    importTemplate(deckRoot(positionals.slice(1)), positionals[0]!, values.replace!);
   } else if (command === "fmt") fmt(rest);
   else {
     console.error(USAGE);

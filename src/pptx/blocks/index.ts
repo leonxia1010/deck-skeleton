@@ -8,11 +8,12 @@ import { type Block, blockType, SOURCE_KEY } from "../schema.ts";
 import { renderChart } from "./chart.ts";
 import { renderGroup } from "./group.ts";
 import { renderImage } from "./image.ts";
+import { type Kept, renderKeep } from "./keep.ts";
 import { renderLine, renderLines, renderPath } from "./line.ts";
 import { renderShape } from "./shapes.ts";
 import { renderTable } from "./table.ts";
 
-export type ShapeTree = Readonly<{ presentation: Presentation; part: PartName; tree: Element }>;
+export type ShapeTree = Readonly<{ presentation: Presentation; part: PartName; tree: Element; kept?: Kept }>;
 export type Renderer = (shapes: ShapeTree, block: Block, ctx: Context) => void;
 
 const AUTO_SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"] as const;
@@ -26,6 +27,7 @@ export const RENDERERS: Readonly<Record<string, Renderer>> = {
   lines: renderLines,
   path: renderPath,
   group: renderGroup,
+  keep: renderKeep,
   ...Object.fromEntries(AUTO_SHAPES.map(kind => [kind, (shapes: ShapeTree, block: Block, ctx: Context) => renderShape(shapes, block, kind, ctx)])),
 };
 

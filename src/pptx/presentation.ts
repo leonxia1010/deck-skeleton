@@ -1,7 +1,7 @@
 import type { Document, Element } from "@xmldom/xmldom";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { append, dropBlankText, elements, EMU_PER_PT, find, findAll, getOrAdd, insertBefore, is, iter, remove, sub, type Tag, walk, xmlCompatible } from "./oxml.ts";
+import { append, dropBlankText, elements, EMU_PER_PT, find, findAll, getOrAdd, insertBefore, is, iter, remove, sub, type Tag, xmlCompatible } from "./oxml.ts";
 import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./package.ts";
 import { formatG, PythonTypeError, ValueError } from "../python.ts";
 import { ForgeError } from "./schema.ts";
@@ -421,5 +421,5 @@ function clonePlaceholder(notes: Element, ph: Element): void {
 }
 
 function allIds(root: Element): number[] {
-  return [...walk(root)].map(element => element.getAttribute("id")).flatMap(id => (id !== null && /^\d+$/.test(id) ? [Number(id)] : []));
+  return [...iter(root, ["p:cNvPr"])].map(element => element.getAttribute("id")).flatMap(id => (id !== null && /^\d+$/.test(id) ? [Number(id)] : []));
 }

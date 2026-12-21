@@ -6,7 +6,7 @@ import { flatten } from "../../src/forge/flatten.ts";
 import { REPO, tempDir } from "../harness.ts";
 
 type Files = Record<string, unknown>;
-type Panel = { title?: string; blocks: { id: string; st?: string; group?: { id: string }[]; [key: string]: unknown }[]; memo?: string; layout?: string; bg_color?: string };
+type Panel = { title?: string; blocks: { id: string; st?: string; group?: { id: string }[]; [key: string]: unknown }[]; memo?: string; layout?: string; bg_color?: string; master?: boolean };
 
 const DECK = { schema: "deck.v1", width: 960, height: 540, langs: ["zh", "en"], styles: { title: "22pt, bold, #tx1", small: "9pt, #tx2" } };
 const page = (zh: unknown[], en: unknown[] = zh, extra: Files = {}) => ({ ...extra, zh: { blocks: zh }, en: { blocks: en } });
@@ -150,26 +150,34 @@ describe("母版", () => {
     ...extra,
   });
 
-  test("母版的块放在每页最前面，页上写 master: false 的不放", () => {
-    const [a, b] = panels(write(files()));
-    expect(ids(a!.blocks)).toEqual(["logo", "t"]);
-    expect(a!.blocks[0]!.st).toBe("9pt, #tx2");
-    expect(ids(b!.blocks)).toEqual(["t"]);
+  test("母版的块单独给出，不拼进每页；页上写 master: false 的那页标出来", () => {
+    const { doc } = flatten(loadDeck(write(files())), "zh", "external");
+    const [a, b] = doc.panels as Panel[];
+    const master = (doc.master as { blocks: Panel["blocks"] }).blocks;
+    expect(ids(master)).toEqual(["logo"]);
+    expect(master[0]!.st).toBe("9pt, #tx2");
+    expect([ids(a!.blocks), a!.master]).toEqual([["t"], undefined]);
+    expect([ids(b!.blocks), b!.master]).toEqual([["t"], false]);
   });
 
   test("母版的块也按版本筛", () => {
-    expect(ids(panels(write(files()), "zh", "internal")[0]!.blocks)).toEqual(["logo", "draft", "t"]);
+    expect(ids((flatten(loadDeck(write(files())), "zh", "internal").doc.master as { blocks: Panel["blocks"] }).blocks)).toEqual(["logo", "draft"]);
   });
 
-  test("用了 PPT 底版：不放母版的块，填上底版和版式", () => {
-    const dir = write({ ...files(), "deck.json": { title: "试稿", pptx: { template: "base.pptx", layout: "Title Only", layouts: { b: "Blank", gone: "Blank" } } } });
-    copyFileSync(join(REPO, "src", "pptx", "pptx-defaults", "default.pptx"), join(dir, "base.pptx"));
-    const flat = flatten(loadDeck(dir), "zh", "external");
-    const [a, b] = flat.doc.panels as Panel[];
-    expect(flat.doc.template).toBe(realpathSync(join(dir, "base.pptx")));
-    expect(ids(a!.blocks)).toEqual(["t"]);
-    expect([a!.layout, b!.layout]).toEqual(["Title Only", "Blank"]);
-    expect(flat.warnings.join("\n")).toContain("gone");
+  test("版式单独给出，页面写了 layout 的带上版式名；deck.json 写了模板也一样", () => {
+    const layouts = { 内页: { bg_color: "#F7F7F7", zh: [{ id: "band", rect: "" }], en: [] }, 封面: { master: false, zh: [], en: [] } };
+    const dir = write({
+      ...files(),
+      "deck.forge": { ...DECK, master: { zh: [{ id: "logo", rect: "" }], en: [] }, layouts },
+      "pages/01-a.forge": page([{ id: "t", rect: "" }], [], { layout: "内页" }),
+      "deck.json": { title: "试稿", pptx: { template: "base.pptx" } },
+    });
+    const { doc } = flatten(loadDeck(dir), "zh", "external");
+    const [a, b] = doc.panels as Panel[];
+    expect([a!.layout, b!.layout]).toEqual(["内页", undefined]);
+    expect(ids((doc.master as { blocks: Panel["blocks"] }).blocks)).toEqual(["logo"]);
+    expect(doc.layouts).toEqual({ 内页: { bg_color: "#F7F7F7", blocks: [{ id: "band", rect: "" }] }, 封面: { master: false, blocks: [] } });
+    expect(doc.template).toBeUndefined();
   });
 });
 

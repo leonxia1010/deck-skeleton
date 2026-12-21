@@ -8,6 +8,7 @@ import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/ser
 import { build, pageHtml } from "./build.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw, withPage } from "./deck.ts";
 import { edit, editState, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo } from "./edit.ts";
+import { requireImported } from "./import.ts";
 
 type Stamp = Map<string, string>;
 
@@ -41,7 +42,9 @@ function where(deck: Deck, state: Json): Record<string, string | null> {
       if (!isObj(m) || !isObj(m.at) || typeof m.id !== "string") continue;
       const lang = typeof m.lang === "string" ? m.lang : "";
       const side = page?.sides.get(lang);
-      const ids = side ? idsIn([...(page!.master ? deck.master.get(lang) ?? [] : []), ...side.blocks]) : new Set<string>();
+      const layout = page?.layout ? deck.layouts.get(page.layout) : undefined;
+      const under = page?.master ? [...(layout?.master === false ? [] : (deck.master.blocks.get(lang) ?? [])), ...(layout?.blocks.get(lang) ?? [])] : [];
+      const ids = side ? idsIn([...under, ...side.blocks]) : new Set<string>();
       out[m.id] = typeof m.at.e === "string" && ids.has(m.at.e) ? m.at.e : null;
     }
   }
@@ -235,6 +238,7 @@ export class ForgeService {
 }
 
 export async function serve(root: string, port: number, lan: boolean): Promise<void> {
+  requireImported(loadDeck(root));
   const service = new ForgeService(root);
   await service.start();
   try {

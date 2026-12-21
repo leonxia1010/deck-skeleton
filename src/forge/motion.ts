@@ -1,7 +1,7 @@
 import { ENTER_NAMES, readEnter, readStep } from "../pptx/animation.ts";
 import { blockType } from "../pptx/schema.ts";
 import { plainText } from "../pptx/text.ts";
-import { blockWhere, DECK_FILE, type Deck, type Json, type Page, type Raw } from "./deck.ts";
+import { blockWhere, DECK_FILE, type Deck, type Json, layersOf, type Page, type Raw } from "./deck.ts";
 
 export const TRANSITIONS = ["fade", "push"] as const;
 const MOTION = ["step", "enter", "build"] as const;
@@ -65,7 +65,10 @@ export function motionProblems(deck: Deck): string[] {
     if (v !== undefined && v !== "none" && !named(v)) out.push(`${where} 的 transition 写了 ${quote(v)}，可以写 ${[...TRANSITIONS, "none"].join("、")}`);
   };
   transition(deck.raw.transition, DECK_FILE);
-  for (const [lang, blocks] of deck.master) out.push(...nested(blocks, blockWhere(`${DECK_FILE} 的 master`, lang), "母版里的块不做逐项出现，删掉 step、enter、build"));
+  for (const [where, layer] of layersOf(deck)) {
+    const why = `${layer === deck.master ? "母版" : "版式"}里的块不做逐项出现，删掉 step、enter、build`;
+    for (const [lang, blocks] of layer.blocks) out.push(...nested(blocks, blockWhere(where, lang), why));
+  }
   for (const page of deck.pages) {
     const file = `pages/${page.file}`;
     transition(page.raw.transition, file);

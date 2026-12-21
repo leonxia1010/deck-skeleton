@@ -44,6 +44,9 @@ bun skeleton/cli.js pptx --presenter
 # 转 PDF：参数和 pptx 一样，每页是 PPT 宽屏大小，字能选能搜。PDF 里没有讲稿
 bun skeleton/cli.js pdf
 
+# 导入客户的 PPT 模板：母版和版式搬进 deck.forge，打印搬了什么、哪些成了原件。导入过再跑，先列出会换掉什么，加 --replace 才换
+bun skeleton/cli.js import-template assets/tpl/模板.pptx
+
 # 整理 forge 文件的排法，补上缺的块 id
 bun skeleton/cli.js fmt
 
@@ -55,11 +58,11 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 
 ## 写页面之前
 
-先读 `references/forge-conventions.md`。它规定文件怎么放、块怎么写、颜色和字号怎么引用名字、页码、双语、讲稿、母版。示范稿就是照它写的。
+先读 `references/forge-conventions.md`。它规定文件怎么放、块怎么写、颜色和字号怎么引用名字、页码、双语、讲稿、母版和版式、客户模板。示范稿就是照它写的。
 
 ## 做稿子的规矩
 
-- 页面写在 `pages/`，一页一个 `.forge` 文件。全稿共用的尺寸、语言、主题色、样式名、参考线、母版写在 `deck.forge`。标题、版本、导出名、底版写在 `deck.json`。图片放 `assets/`。
+- 页面写在 `pages/`，一页一个 `.forge` 文件。全稿共用的尺寸、语言、主题色、样式名、参考线、母版、版式写在 `deck.forge`。标题、版本、导出名、客户模板写在 `deck.json`。图片放 `assets/`。
 - 新稿子自带五页示范页。看懂写法后，写自己的页面前把示范页和 `assets/logo.svg` 换掉，改掉 `deck.forge` 的主题色和母版。
 - `skeleton/` 不手改。骨架有问题，告诉用户去骨架的开发仓库改。
 - 每改一轮就拼一次，拼完打开到改的那一页给用户看：`index.html#页号`。其他语言是 `#页号/en`。开着 `serve` 时不用拼，页面自己刷新。
@@ -90,7 +93,7 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 ## 转 PPT
 
 1. 转之前先跑一次 `check`，把字超出框的改完。
-2. 有客户或公司的 PPT 底版时，在 `deck.json` 的 `pptx` 里写底版和每页用哪个版式。写了底版，`deck.forge` 的母版不画，用底版自己的。
+2. 有客户或公司的 PPT 模板时，先跑 `bun skeleton/cli.js import-template 模板.pptx`。模板的母版和版式搬进 `deck.forge`，每页用哪个版式写在页面的 `layout` 上。
 3. 跑 `bun skeleton/cli.js pptx`，看打印的「注意」。没有「注意」才算转干净。
 4. 讲的人要在 PowerPoint 里看讲稿时，另转一份 `--presenter`。只给自己人。
 5. 交之前在 PowerPoint 里打开看一眼。

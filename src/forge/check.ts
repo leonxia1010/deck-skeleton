@@ -5,6 +5,7 @@ import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
 import { assemble, FRONT, stampIds } from "./build.ts";
 import { loadDeck } from "./deck.ts";
+import { drift, keptLine, requireImported } from "./import.ts";
 import { motionProblems } from "./motion.ts";
 import { type Overflow, overflowScript, overflowText } from "./web/overflow.ts";
 import { SCALE } from "./web/paint.ts";
@@ -13,6 +14,7 @@ type Found = { page: string; n: number; found: { kind: string; text: string }[] 
 
 export async function check(root: string, lang: string | null, say: (line: string) => void = line => console.log(line)): Promise<string[]> {
   const deck = loadDeck(root);
+  requireImported(deck);
   stampIds(deck, say);
   if (lang && !deck.langs.includes(lang)) throw new DeckError(`deck.forge 的 langs 里没有 ${lang}`);
   const byAudience = new Map<string, string>();
@@ -20,7 +22,9 @@ export async function check(root: string, lang: string | null, say: (line: strin
   const script = readText(join(FRONT, "layout.js"));
   const work = workDir("deck-check-");
   const chrome = Chrome.open(join(work.path, "chrome"));
-  const lines: string[] = [...motionProblems(deck)];
+  const changed = drift(deck), kept = keptLine(deck);
+  if (kept) say(kept);
+  const lines: string[] = [...(changed ? [changed] : []), ...motionProblems(deck)];
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {

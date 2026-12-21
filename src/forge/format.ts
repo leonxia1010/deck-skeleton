@@ -28,9 +28,9 @@ function list(items: Json[], depth: number): string {
   return lines(items.map(b => block(b, depth + 1)), depth, "[]");
 }
 
-function node(v: Json, depth: number, name: string, parent: string): string {
-  if (Array.isArray(v) && (LISTS.has(name) || parent === "master")) return list(v, depth);
-  if (isRaw(v) && depth < OPEN_DEPTH) return lines(Object.entries(v).map(([k, x]) => `${key(k)}: ${node(x, depth + 1, k, name)}`), depth, "{}");
+function node(v: Json, depth: number, name: string, parent: string, grand = ""): string {
+  if (Array.isArray(v) && (LISTS.has(name) || parent === "master" || grand === "layouts")) return list(v, depth);
+  if (isRaw(v) && depth < OPEN_DEPTH) return lines(Object.entries(v).map(([k, x]) => `${key(k)}: ${node(x, depth + 1, k, name, parent)}`), depth, "{}");
   return inline(v);
 }
 

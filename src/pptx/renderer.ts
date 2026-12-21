@@ -1,24 +1,23 @@
-import type { Element } from "@xmldom/xmldom";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { animate } from "./animation.ts";
 import { renderBlocks } from "./blocks/index.ts";
-import { ColorError, fillElement, parsePaint } from "./color.ts";
 import { type Context, child, type RenderEnv, rootContext, warn } from "./context.ts";
 import { writeGuides } from "./guides.ts";
 import { expandBlocks } from "./macros.ts";
-import { addNext, EMU_PER_PT, emu, find, findAll, FILL_TAGS, insert, iter, make, removeChildren, sub } from "./oxml.ts";
+import { addNext, EMU_PER_PT, emu, find, findAll, iter, make, sub } from "./oxml.ts";
 import { REL } from "./package.ts";
 import { loadDocument } from "./parser.ts";
-import { DEFAULT_FILES, DEFAULT_TEMPLATE, Presentation, setCoreProperty, type Slide } from "./presentation.ts";
+import { background, drawLayers } from "./masters.ts";
+import { DEFAULT_FILES, DEFAULT_TEMPLATE, type Layout, Presentation, setCoreProperty, type Slide } from "./presentation.ts";
 import { formatG, OSError, osError, PythonTypeError, repr, str, truthy } from "../python.ts";
 import { checkBounds } from "./qc.ts";
 import { WASM } from "./raster.ts";
 import { type Document, dumpDocument, dumpPanel, ForgeError, type Json, type JsonObject, type Panel, type Theme } from "./schema.ts";
 import { blankLayout, findLayout, openTemplate } from "./template.ts";
 import { markLanguage } from "./text.ts";
-import { readTheme, type SchemeRgb, ThemeError, writeTheme } from "./theme.ts";
+import { readTheme, type SchemeRgb, ThemeError, writeEastAsian, writeTheme } from "./theme.ts";
 
 export const MERGED_NAME = "merged.forge";
 export const THEME_LATIN_FONT = "Arial";
@@ -98,19 +97,17 @@ export function renderDocument(given: Document, output: string, baseDir: string,
     presentation.setSlideSize(emu(document.width), emu(document.height));
     prepareTemplate(presentation);
   }
-  const blank = blankLayout(presentation);
   const env: RenderEnv = { baseDir, assetDirs, slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: scheme(presentation, document.theme) };
   const root = child(rootContext(env), dumpDocument(document));
+  const layered = document.master !== null || Object.keys(document.layouts).length > 0;
+  if (layered && document.theme) writeEastAsian(presentation.pkg, presentation.part, document.theme);
+  const layoutOf = layered ? drawLayers(presentation, document, root) : templateLayouts(presentation, warnings);
 
   let pageNumber = document.page_start;
   document.panels.forEach((panel, index) => {
     if (panel.page_start !== null) pageNumber = panel.page_start;
-    let layout = panel.layout ? findLayout(presentation, panel.layout) : blank;
-    if (!layout) {
-      warnings.push(`[slide ${index + 1}] layout ${repr(panel.layout)} not found; used the blank layout`);
-      layout = blank;
-    }
-    const slide = presentation.addSlide(layout);
+    const slide = presentation.addSlide(layoutOf(panel, index));
+    if (layered && !panel.master) slide.root.setAttribute("showMasterSp", "0");
     renderPanel(presentation, slide, panel, { ...root, slideNumber: index + 1, pageNumber });
     pageNumber += 1;
   });
@@ -134,6 +131,16 @@ export function renderDocument(given: Document, output: string, baseDir: string,
   setCoreProperty(properties, "cp:lastModifiedBy", "");
   write(output, presentation.save());
   return { output, slideCount: document.panels.length, warnings };
+}
+
+function templateLayouts(presentation: Presentation, warnings: string[]): (panel: Panel, index: number) => Layout {
+  const blank = blankLayout(presentation);
+  return (panel, index) => {
+    const layout = panel.layout ? findLayout(presentation, panel.layout) : blank;
+    if (layout) return layout;
+    warnings.push(`[slide ${index + 1}] layout ${repr(panel.layout)} not found; used the blank layout`);
+    return blank;
+  };
 }
 
 export function scheme(presentation: Presentation, theme: Theme | null): SchemeRgb {
@@ -180,7 +187,7 @@ function renderPanel(presentation: Presentation, slide: Slide, panel: Panel, bas
   const link = (url: string) => presentation.pkg.relate(slide.part, REL.hyperlink, url, true);
   const ctx = child({ ...base, link }, dumpPanel(panel));
   const macroWarning = (path: string, message: string) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
-  background(slide, panel.bg_color, ctx);
+  background(slide.root, panel.bg_color, ctx);
   const tree = find(find(slide.root, "p:cSld")!, "p:spTree")!;
   const blocks = expandBlocks(panel.blocks, macroWarning);
   const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);
@@ -189,36 +196,6 @@ function renderPanel(presentation: Presentation, slide: Slide, panel: Panel, bas
   transition(slide, panel.transition, ctx);
   animate(slide.root, blocks, drawn, (index, message) => warn(child(ctx, {}, `${ctx.path}/${index}`), message));
   if (truthy(panel.page_number)) warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
-}
-
-function background(slide: Slide, bgColor: string | null, ctx: Context): void {
-  if (!bgColor) return;
-  let paint;
-  try {
-    paint = parsePaint(bgColor);
-  } catch (error) {
-    if (!(error instanceof ColorError)) throw error;
-    warn(ctx, `bg_color ignored (${error.message})`);
-    return;
-  }
-  if (paint === null) return;
-  const data = find(slide.root, "p:cSld")!;
-  const properties = backgroundProperties(data);
-  removeChildren(properties, FILL_TAGS);
-  insert(properties, 0, fillElement(slide.root.ownerDocument!, paint));
-}
-
-function backgroundProperties(data: Element): Element {
-  const existing = find(data, "p:bg");
-  const found = existing && find(existing, "p:bgPr");
-  if (found) return found;
-  if (existing) data.removeChild(existing);
-  const bg = make(data.ownerDocument!, "p:bg");
-  data.insertBefore(bg, find(data, "p:spTree") ?? null);
-  const properties = sub(bg, "p:bgPr");
-  sub(properties, "a:noFill");
-  sub(properties, "a:effectLst");
-  return properties;
 }
 
 function transition(slide: Slide, value: JsonObject | null, ctx: Context): void {

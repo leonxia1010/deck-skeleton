@@ -13223,8 +13223,8 @@ var require_dom_parser = __commonJS(function(exports) {
 });
 
 // src/forge/cli.ts
-import { existsSync as existsSync15, readFileSync as readFileSync20, realpathSync as realpathSync5 } from "fs";
-import { basename as basename8, dirname as dirname4, join as join17 } from "path";
+import { existsSync as existsSync15, readFileSync as readFileSync21, realpathSync as realpathSync5 } from "fs";
+import { basename as basename8, dirname as dirname5, join as join18 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 import { isMainThread } from "worker_threads";
 
@@ -15443,6 +15443,24 @@ function readTheme(pkg, main) {
   }
   return { colors, fonts };
 }
+function scriptFace(pkg, main, name, script) {
+  const element = masters(pkg, main)[0].font(name);
+  return element && findAll(element, "a:font").find((font) => font.getAttribute("script") === script)?.getAttribute("typeface") || undefined;
+}
+var EAST_ASIAN_SCRIPTS = new Set(["Hans", "Hant", "Jpan", "Hang"]);
+function writeEastAsian(pkg, main, theme) {
+  for (const { font } of masters(pkg, main)) {
+    for (const name of THEME_FONTS) {
+      const ea = theme.fonts[name]?.ea;
+      const element = font(name);
+      if (!ea || !element)
+        continue;
+      for (const entry of findAll(element, "a:font"))
+        if (EAST_ASIAN_SCRIPTS.has(entry.getAttribute("script") ?? ""))
+          entry.setAttribute("typeface", ea);
+    }
+  }
+}
 function writeTheme(pkg, main, theme) {
   for (const { slot, font } of masters(pkg, main)) {
     for (const name of SCHEME_COLORS) {
@@ -15487,7 +15505,8 @@ var BLOCK_TYPES = [
   "path",
   "chart",
   "embedded",
-  "group"
+  "group",
+  "keep"
 ];
 var MACRO_TYPES = ["$for", "$grid", "$pyramid", "$connector"];
 var SOURCE_KEY = "$source";
@@ -15677,13 +15696,24 @@ var theme = (value, loc) => {
   const part = (key, names, read) => named(field(source, key, loc, object, {}), `${loc}/${key}`, names, read);
   return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces) };
 };
-var PANEL_FIELDS = ["title", "layout", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
+var LAYER_FIELDS = ["bg_color", "master", "blocks"];
+var layer = (value, loc) => {
+  const source = model(value, loc, "Layer");
+  const unknown = Object.keys(source).find((key) => !LAYER_FIELDS.includes(key));
+  if (unknown !== undefined)
+    throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  const at = (key, read, fallback) => field(source, key, loc, read, fallback);
+  return { bg_color: at("bg_color", optional(text2), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
+};
+var layers = (value, loc) => Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`)]));
+var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
 var panel = (value, loc) => {
   const source = model(value, loc, "Panel");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
   return {
     title: at("title", optional(text2), null),
     layout: at("layout", optional(text2), null),
+    master: at("master", bool, true),
     bg_color: at("bg_color", optional(text2), null),
     st: at("st", optional(text2), null),
     hidden: at("hidden", bool, false),
@@ -15695,7 +15725,7 @@ var panel = (value, loc) => {
     extra: extras(source, PANEL_FIELDS)
   };
 };
-var DOCUMENT_FIELDS = ["schema_version", "template", "source_mime", "unit", "width", "height", "st", "margin", "page_start", "lang", "guides", "theme", "panels", "sections"];
+var DOCUMENT_FIELDS = ["schema_version", "template", "source_mime", "unit", "width", "height", "st", "margin", "page_start", "lang", "guides", "theme", "master", "layouts", "panels", "sections"];
 function parseDocument(raw) {
   const at = (key, read, fallback) => field(raw, key, "", read, fallback);
   try {
@@ -15712,6 +15742,8 @@ function parseDocument(raw) {
       lang: at("lang", optional(text2), null),
       guides: at("guides", optional(listOf(guide)), null),
       theme: at("theme", optional(theme), null),
+      master: at("master", optional(layer), null),
+      layouts: at("layouts", layers, {}),
       panels: at("panels", listOf(panel), undefined),
       sections: at("sections", list2, []),
       extra: extras(raw, DOCUMENT_FIELDS),
@@ -15728,7 +15760,7 @@ function dumpPanel(panel) {
   return { ...fields, ...extra };
 }
 function dumpDocument(document2) {
-  const { panels: _, extra, given: __, theme: ___, ...fields } = document2;
+  const { panels: _, extra, given: __, theme: ___, master: ____, layouts: _____, ...fields } = document2;
   return { ...fields, ...extra };
 }
 
@@ -15736,6 +15768,10 @@ function dumpDocument(document2) {
 var utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function validateDocument(raw) {
   const document2 = parseDocument(raw);
+  if (document2.master)
+    checkBlocks(document2.master.blocks, "master/blocks");
+  for (const [name, layout] of Object.entries(document2.layouts))
+    checkBlocks(layout.blocks, `layouts/${name}/blocks`);
   document2.panels.forEach((panel, index) => checkBlocks(panel.blocks, `panels/${index}/blocks`));
   return document2;
 }
@@ -16513,7 +16549,7 @@ function clonePlaceholder(notes, ph) {
   insertBefore(find(find(notes, "p:cSld"), "p:spTree"), shape, ["p:extLst"]);
 }
 function allIds(root) {
-  return [...walk(root)].map((element) => element.getAttribute("id")).flatMap((id) => id !== null && /^\d+$/.test(id) ? [Number(id)] : []);
+  return [...iter(root, ["p:cNvPr"])].map((element) => element.getAttribute("id")).flatMap((id) => id !== null && /^\d+$/.test(id) ? [Number(id)] : []);
 }
 
 // src/pptx/xlsx.ts
@@ -18995,6 +19031,25 @@ function clipGeometry(spPr, clip, width, height) {
   }
 }
 
+// src/pptx/blocks/keep.ts
+function renderKeep(shapes, block, ctx) {
+  const keep = block.keep;
+  const original = typeof keep === "number" ? shapes.kept?.get(keep) : undefined;
+  if (!original) {
+    warn(ctx, shapes.kept ? `\u539F\u4EF6 ${JSON.stringify(keep)} \u5728\u6A21\u677F\u91CC\u627E\u4E0D\u5230\u4E86\uFF0C\u6CA1\u653E\u8FDB PPTX` : "\u539F\u4EF6\u53EA\u80FD\u653E\u5728\u6BCD\u7248\u548C\u7248\u5F0F\u91CC\uFF0C\u6CA1\u653E\u8FDB PPTX");
+    return;
+  }
+  const copy = original.cloneNode(true);
+  const used = new Set([...iter(shapes.tree.ownerDocument.documentElement, ["p:cNvPr"])].map((node) => Number(node.getAttribute("id"))));
+  for (const properties of iter(copy, ["p:cNvPr"])) {
+    const id = Number(properties.getAttribute("id"));
+    const fresh = used.has(id) ? Math.max(0, ...used) + 1 : id;
+    properties.setAttribute("id", String(fresh));
+    used.add(fresh);
+  }
+  insertBefore(shapes.tree, copy, ["p:extLst"]);
+}
+
 // src/pptx/blocks/line.ts
 var DEFAULT_STROKE = "#000000";
 function least2(a, b) {
@@ -19275,6 +19330,7 @@ var RENDERERS = {
   lines: renderLines,
   path: renderPath,
   group: renderGroup,
+  keep: renderKeep,
   ...Object.fromEntries(AUTO_SHAPES.map((kind) => [kind, (shapes, block, ctx) => renderShape(shapes, block, kind, ctx)]))
 };
 function renderBlocks(shapes, blocks, ctx) {
@@ -19476,22 +19532,6 @@ function substitute(value, arrays, index) {
   return value;
 }
 
-// src/pptx/qc.ts
-function checkBounds(placed, width, height, tolerance = 0.5) {
-  const warnings = [];
-  for (const item of placed) {
-    if (!item.hasText)
-      continue;
-    const [left, top, itemWidth, itemHeight] = item.bbox;
-    const outside = left < -tolerance || top < -tolerance || left + itemWidth > width + tolerance || top + itemHeight > height + tolerance;
-    if (outside) {
-      const box = item.bbox.map(formatG).join(", ");
-      warnings.push(`[slide ${item.slide}] ${item.path}: ${item.kind} at bbox [${box}]pt extends beyond the ${formatG(width)}x${formatG(height)}pt slide`);
-    }
-  }
-  return warnings;
-}
-
 // src/pptx/template.ts
 import { readFileSync as readFileSync6 } from "fs";
 var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
@@ -19530,6 +19570,183 @@ function blankLayout(presentation) {
   if (!layout)
     throw new RangeError("list index out of range");
   return layout;
+}
+
+// src/pptx/masters.ts
+var SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
+var BARE = { bg_color: null, master: true, blocks: [] };
+var PAGE_MARK = "\u2039#\u203A";
+function core(shape) {
+  if (shape.localName !== "AlternateContent")
+    return shape;
+  const choice = elements(shape)[0];
+  return (choice && elements(choice)[0]) ?? shape;
+}
+function nonVisual(shape) {
+  const info = elements(core(shape))[0];
+  const properties = info && find(info, "p:cNvPr");
+  const visual = info && find(info, "p:nvPr");
+  return { id: Number(properties?.getAttribute("id")), placeholder: !!(visual && find(visual, "p:ph")), hidden: ["1", "true"].includes(properties?.getAttribute("hidden") ?? "") };
+}
+function shapeId2(shape) {
+  return nonVisual(shape).id;
+}
+function topShapes(root) {
+  const data = find(root, "p:cSld");
+  const tree = data && find(data, "p:spTree");
+  return tree ? elements(tree).filter((shape) => SHAPES.has(shape.localName ?? "") && !nonVisual(shape).placeholder) : [];
+}
+function firstMaster(presentation) {
+  const list = find(presentation.root, "p:sldMasterIdLst");
+  const entry = list && find(list, "p:sldMasterId");
+  return presentation.pkg.rel(presentation.part, entry?.getAttributeNS(NS.r, "id") ?? "").target;
+}
+function drawLayers(presentation, document2, base) {
+  const master = firstMaster(presentation);
+  paint2(presentation, master, document2.master ?? BARE, child(base, {}, "master"), true);
+  const layouts = new Map(Object.entries(document2.layouts).map(([name, layer]) => {
+    const layout = findLayout(presentation, name) ?? addLayout(presentation, master, blankLayout(presentation), name);
+    paint2(presentation, layout.part, layer, child(base, {}, `layouts/${name}`), false);
+    return [name, layout];
+  }));
+  let bare;
+  const plain = () => bare ??= bareLayout(presentation, master, layouts);
+  return (panel, index) => {
+    if (panel.layout === null)
+      return plain();
+    const found = layouts.get(panel.layout);
+    if (found)
+      return found;
+    base.env.warnings.push(`[slide ${index + 1}] \u7248\u5F0F\u300C${panel.layout}\u300D\u4E0D\u5728 layouts \u91CC\uFF0C\u8FD9\u9875\u53EA\u5957\u4E86\u6BCD\u7248`);
+    return plain();
+  };
+}
+function paint2(presentation, part, layer, ctx, master) {
+  const root = presentation.pkg.xml(part).documentElement;
+  const tree = find(find(root, "p:cSld"), "p:spTree");
+  const kept = new Map(topShapes(root).map((shape) => [shapeId2(shape), shape]));
+  kept.forEach(remove);
+  const link = (url) => presentation.pkg.relate(part, REL.hyperlink, url, true);
+  const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`${path}: ${message}`), ctx.path);
+  renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  for (const field of iter(tree, ["a:fld"])) {
+    const text = field.getAttribute("type") === "slidenum" ? find(field, "a:t") : undefined;
+    if (text)
+      setText(text, PAGE_MARK);
+  }
+  layerBackground(root, layer.bg_color, ctx, master);
+  if (master)
+    return;
+  if (layer.master)
+    root.removeAttribute("showMasterSp");
+  else
+    root.setAttribute("showMasterSp", "0");
+}
+function bareLayout(presentation, master, taken) {
+  const blank = blankLayout(presentation);
+  const root = presentation.pkg.xml(blank.part).documentElement;
+  const clean = !taken.has(blank.name) && presentation.pkg.related(blank.part, REL.slideMaster)[0] === master && root.getAttribute("showMasterSp") !== "0" && !find(find(root, "p:cSld"), "p:bg") && topShapes(root).every((shape) => nonVisual(shape).hidden);
+  if (clean)
+    return blank;
+  const names = new Set(presentation.layouts().map((layout) => layout.name));
+  let number = 2;
+  while (names.has(`${blank.name} ${number}`))
+    number += 1;
+  const layout = addLayout(presentation, master, blank, `${blank.name} ${number}`);
+  const fresh = presentation.pkg.xml(layout.part).documentElement;
+  topShapes(fresh).forEach(remove);
+  findAll(find(fresh, "p:cSld"), "p:bg").forEach(remove);
+  fresh.removeAttribute("showMasterSp");
+  return layout;
+}
+function addLayout(presentation, master, from, name) {
+  const pkg = presentation.pkg;
+  const part = pkg.nextPartname((number) => `/ppt/slideLayouts/slideLayout${number}.xml`);
+  pkg.add(part, pkg.contentType(from.part), serializeXml(pkg.xml(from.part)));
+  const ids = new Map(pkg.rels(from.part).map((rel) => [rel.id, rel.type === REL.slideMaster ? pkg.relate(part, REL.slideMaster, master) : pkg.relate(part, rel.type, rel.target, rel.external)]));
+  const root = pkg.xml(part).documentElement;
+  for (const node of walk(root)) {
+    for (const attribute of Array.from(node.attributes)) {
+      if (attribute.namespaceURI === NS.r && ids.has(attribute.value))
+        attribute.value = ids.get(attribute.value);
+    }
+  }
+  find(root, "p:cSld").setAttribute("name", name);
+  for (const attribute of ["type", "matchingName", "preserve", "userDrawn"])
+    root.removeAttribute(attribute);
+  const masterRoot = pkg.xml(master).documentElement;
+  const list = getOrAdd(masterRoot, "p:sldLayoutIdLst", ["p:transition", "p:timing", "p:hf", "p:txStyles", "p:extLst"]);
+  const used = idEntries(presentation).map((entry) => Number(entry.getAttribute("id")));
+  const entry = sub(list, "p:sldLayoutId", { id: Math.max(2147483647, ...used) + 1 });
+  entry.setAttributeNS(NS.r, "r:id", pkg.relate(master, REL.slideLayout, part));
+  return { part, name };
+}
+function idEntries(presentation) {
+  const pkg = presentation.pkg;
+  const list = find(presentation.root, "p:sldMasterIdLst");
+  return (list ? findAll(list, "p:sldMasterId") : []).flatMap((entry) => {
+    const master = pkg.rel(presentation.part, entry.getAttributeNS(NS.r, "id") ?? "").target;
+    const layouts = find(pkg.xml(master).documentElement, "p:sldLayoutIdLst");
+    return [entry, ...layouts ? findAll(layouts, "p:sldLayoutId") : []];
+  });
+}
+function layerBackground(root, bgColor, ctx, master) {
+  const data = find(root, "p:cSld");
+  findAll(data, "p:bg").forEach(remove);
+  if (master) {
+    const bg = make(data.ownerDocument, "p:bg");
+    data.insertBefore(bg, find(data, "p:spTree") ?? null);
+    sub(sub(bg, "p:bgRef", { idx: 1001 }), "a:schemeClr", { val: "bg1" });
+  }
+  background(root, bgColor, ctx);
+}
+function background(root, bgColor, ctx) {
+  if (!bgColor)
+    return;
+  let paint;
+  try {
+    paint = parsePaint(bgColor);
+  } catch (error) {
+    if (!(error instanceof ColorError))
+      throw error;
+    warn(ctx, `bg_color ignored (${error.message})`);
+    return;
+  }
+  if (paint === null)
+    return;
+  const properties = backgroundProperties(find(root, "p:cSld"));
+  removeChildren(properties, FILL_TAGS);
+  insert(properties, 0, fillElement(root.ownerDocument, paint));
+}
+function backgroundProperties(data) {
+  const existing = find(data, "p:bg");
+  const found = existing && find(existing, "p:bgPr");
+  if (found)
+    return found;
+  if (existing)
+    data.removeChild(existing);
+  const bg = make(data.ownerDocument, "p:bg");
+  data.insertBefore(bg, find(data, "p:spTree") ?? null);
+  const properties = sub(bg, "p:bgPr");
+  sub(properties, "a:noFill");
+  sub(properties, "a:effectLst");
+  return properties;
+}
+
+// src/pptx/qc.ts
+function checkBounds(placed, width, height, tolerance = 0.5) {
+  const warnings = [];
+  for (const item of placed) {
+    if (!item.hasText)
+      continue;
+    const [left, top, itemWidth, itemHeight] = item.bbox;
+    const outside = left < -tolerance || top < -tolerance || left + itemWidth > width + tolerance || top + itemHeight > height + tolerance;
+    if (outside) {
+      const box = item.bbox.map(formatG).join(", ");
+      warnings.push(`[slide ${item.slide}] ${item.path}: ${item.kind} at bbox [${box}]pt extends beyond the ${formatG(width)}x${formatG(height)}pt slide`);
+    }
+  }
+  return warnings;
 }
 
 // src/pptx/renderer.ts
@@ -19588,19 +19805,19 @@ function renderDocument(given, output, baseDir, assetDirs = []) {
     presentation.setSlideSize(emu(document2.width), emu(document2.height));
     prepareTemplate(presentation);
   }
-  const blank = blankLayout(presentation);
   const env = { baseDir, assetDirs, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: scheme(presentation, document2.theme) };
   const root = child(rootContext(env), dumpDocument(document2));
+  const layered = document2.master !== null || Object.keys(document2.layouts).length > 0;
+  if (layered && document2.theme)
+    writeEastAsian(presentation.pkg, presentation.part, document2.theme);
+  const layoutOf = layered ? drawLayers(presentation, document2, root) : templateLayouts(presentation, warnings);
   let pageNumber = document2.page_start;
   document2.panels.forEach((panel, index) => {
     if (panel.page_start !== null)
       pageNumber = panel.page_start;
-    let layout = panel.layout ? findLayout(presentation, panel.layout) : blank;
-    if (!layout) {
-      warnings.push(`[slide ${index + 1}] layout ${repr(panel.layout)} not found; used the blank layout`);
-      layout = blank;
-    }
-    const slide = presentation.addSlide(layout);
+    const slide = presentation.addSlide(layoutOf(panel, index));
+    if (layered && !panel.master)
+      slide.root.setAttribute("showMasterSp", "0");
     renderPanel(presentation, slide, panel, { ...root, slideNumber: index + 1, pageNumber });
     pageNumber += 1;
   });
@@ -19625,6 +19842,16 @@ function renderDocument(given, output, baseDir, assetDirs = []) {
   setCoreProperty(properties, "cp:lastModifiedBy", "");
   write(output, presentation.save());
   return { output, slideCount: document2.panels.length, warnings };
+}
+function templateLayouts(presentation, warnings) {
+  const blank = blankLayout(presentation);
+  return (panel, index) => {
+    const layout = panel.layout ? findLayout(presentation, panel.layout) : blank;
+    if (layout)
+      return layout;
+    warnings.push(`[slide ${index + 1}] layout ${repr(panel.layout)} not found; used the blank layout`);
+    return blank;
+  };
 }
 function scheme(presentation, theme) {
   try {
@@ -19671,7 +19898,7 @@ function renderPanel(presentation, slide, panel, base) {
   const link = (url) => presentation.pkg.relate(slide.part, REL.hyperlink, url, true);
   const ctx = child({ ...base, link }, dumpPanel(panel));
   const macroWarning = (path, message) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
-  background(slide, panel.bg_color, ctx);
+  background(slide.root, panel.bg_color, ctx);
   const tree = find(find(slide.root, "p:cSld"), "p:spTree");
   const blocks = expandBlocks(panel.blocks, macroWarning);
   const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);
@@ -19683,39 +19910,6 @@ function renderPanel(presentation, slide, panel, base) {
   animate(slide.root, blocks, drawn, (index, message) => warn(child(ctx, {}, `${ctx.path}/${index}`), message));
   if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
-}
-function background(slide, bgColor, ctx) {
-  if (!bgColor)
-    return;
-  let paint;
-  try {
-    paint = parsePaint(bgColor);
-  } catch (error) {
-    if (!(error instanceof ColorError))
-      throw error;
-    warn(ctx, `bg_color ignored (${error.message})`);
-    return;
-  }
-  if (paint === null)
-    return;
-  const data = find(slide.root, "p:cSld");
-  const properties = backgroundProperties(data);
-  removeChildren(properties, FILL_TAGS);
-  insert(properties, 0, fillElement(slide.root.ownerDocument, paint));
-}
-function backgroundProperties(data) {
-  const existing = find(data, "p:bg");
-  const found = existing && find(existing, "p:bgPr");
-  if (found)
-    return found;
-  if (existing)
-    data.removeChild(existing);
-  const bg = make(data.ownerDocument, "p:bg");
-  data.insertBefore(bg, find(data, "p:spTree") ?? null);
-  const properties = sub(bg, "p:bgPr");
-  sub(properties, "a:noFill");
-  sub(properties, "a:effectLst");
-  return properties;
 }
 function transition(slide, value, ctx) {
   const effect = value?.effect;
@@ -19770,8 +19964,8 @@ function applyBaselines(path) {
 }
 
 // src/forge/build.ts
-import { existsSync as existsSync8, readFileSync as readFileSync13, renameSync as renameSync3, writeFileSync as writeFileSync6 } from "fs";
-import { basename as basename4, join as join9, relative, sep } from "path";
+import { existsSync as existsSync8, readFileSync as readFileSync14, renameSync as renameSync3, writeFileSync as writeFileSync7 } from "fs";
+import { basename as basename4, join as join10, relative as relative2, sep as sep2 } from "path";
 
 // src/deck/build.ts
 import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync9, renameSync as renameSync2, statSync as statSync4, writeFileSync as writeFileSync4 } from "fs";
@@ -23239,11 +23433,11 @@ function block(b, depth) {
 function list3(items, depth) {
   return lines(items.map((b) => block(b, depth + 1)), depth, "[]");
 }
-function node(v, depth, name, parent) {
-  if (Array.isArray(v) && (LISTS.has(name) || parent === "master"))
+function node(v, depth, name, parent, grand = "") {
+  if (Array.isArray(v) && (LISTS.has(name) || parent === "master" || grand === "layouts"))
     return list3(v, depth);
   if (isRaw2(v) && depth < OPEN_DEPTH)
-    return lines(Object.entries(v).map(([k, x]) => `${key(k)}: ${node(x, depth + 1, k, name)}`), depth, "{}");
+    return lines(Object.entries(v).map(([k, x]) => `${key(k)}: ${node(x, depth + 1, k, name, parent)}`), depth, "{}");
   return inline(v);
 }
 function formatForge(raw) {
@@ -23401,6 +23595,24 @@ function blockList(v, where) {
   });
   return v;
 }
+function keeps(list, where, allowed) {
+  list.forEach((b, k) => {
+    const here = `${where} \u7B2C ${k + 1} \u5757`;
+    if (b.keep === undefined)
+      return;
+    if (!allowed)
+      fail(`${here} \u662F\u539F\u4EF6\uFF08keep\uFF09\uFF0C\u539F\u4EF6\u53EA\u80FD\u5728\u6BCD\u7248\u548C\u7248\u5F0F\u91CC`);
+    if (typeof b.keep !== "number")
+      fail(`${here} \u7684 keep \u8981\u5199\u6A21\u677F\u91CC\u5F62\u72B6\u7684\u7F16\u53F7`);
+    const box = b.bbox;
+    if (!Array.isArray(box) || box.length !== 4 || !box.every((n) => typeof n === "number"))
+      fail(`${here} \u662F\u539F\u4EF6\uFF0C\u8981\u5199 bbox`);
+  });
+  list.forEach((b, k) => {
+    if (Array.isArray(b.group))
+      keeps(b.group, `${where} \u7B2C ${k + 1} \u5757\u7684 group`, false);
+  });
+}
 function stamp2(lists) {
   const taken = new Set;
   const visit = (list, f) => list.forEach((_, k) => {
@@ -23512,8 +23724,12 @@ function readPage(root, file, langs) {
   }
   const lists = present.map(([l, side]) => {
     side.blocks = blockList(side.blocks, `${label} \u7684 ${l}.blocks`);
+    keeps(side.blocks, `${label} \u7684 ${l}.blocks`, false);
     return side.blocks;
   });
+  const layout = raw.layout;
+  if (layout !== undefined && layout !== null && typeof layout !== "string")
+    fail(`${label} \u7684 layout \u8981\u5199\u7248\u5F0F\u7684\u540D\u5B57\uFF0C\u5982 "\u5185\u9875"`);
   const bg = raw.bg_color;
   if (bg !== undefined && bg !== null && typeof bg !== "string")
     fail(`${label} \u7684 bg_color \u8981\u5199\u989C\u8272\uFF0C\u5982 "#FFFFFF"`);
@@ -23523,6 +23739,7 @@ function readPage(root, file, langs) {
     for: audience(raw.for, label),
     hidden,
     master: flag(raw.master, true, `${label} \u7684 master`),
+    layout: layout ?? null,
     bg: bg ?? null,
     raw,
     sides: new Map(langs.map((l) => [l, { title: null, blocks: [], notes: [] }]))
@@ -23559,7 +23776,7 @@ function configOf(root, langs) {
     fail(`deck.json \u548C ${DECK_FILE} \u7684 langs \u4E0D\u4E00\u6837\u3002forge \u7248\u53EA\u770B ${DECK_FILE} \u7684\uFF0C\u5220\u6389 deck.json \u91CC\u7684 langs`);
   return readConfig(root, { ...raw, langs });
 }
-function loadDeck(root) {
+function loadDeck(root, importing = false) {
   const path = join7(root, DECK_FILE);
   if (!existsSync5(path))
     fail(`${root} \u91CC\u6CA1\u6709 ${DECK_FILE}\uFF0C\u8FD9\u91CC\u4E0D\u662F forge \u7248\u7684\u7A3F\u5B50\u76EE\u5F55`);
@@ -23577,23 +23794,27 @@ function loadDeck(root) {
   if (guides !== null && !Array.isArray(guides))
     fail(`${DECK_FILE} \u7684 guides \u8981\u5199\u6210 [{"orient": "v", "pos": 56}]`);
   const masterRaw = isRaw3(raw.master) ? raw.master : (raw.master ?? null) === null ? null : fail(`${DECK_FILE} \u7684 master \u8981\u6309\u8BED\u8A00\u5199\uFF0C\u5982 {"zh": [\u2026], "en": [\u2026]}`);
-  const lists = langs.map((l) => {
-    if (masterRaw === null)
-      return [];
-    if (!(l in masterRaw))
-      fail(`${DECK_FILE} \u7684 master \u7F3A ${l}\uFF0C\u6CA1\u6709\u6BCD\u7248\u5C31\u5199 "${l}": []`);
-    return masterRaw[l] = blockList(masterRaw[l], `${DECK_FILE} \u7684 master.${l}`);
-  });
+  const layoutsRaw = isRaw3(raw.layouts) ? raw.layouts : (raw.layouts ?? null) === null ? {} : fail(`${DECK_FILE} \u7684 layouts \u8981\u5199\u6210 {"\u7248\u5F0F\u540D": {"zh": [\u2026], "en": [\u2026]}}`);
+  const master = layerOf(masterRaw, `${DECK_FILE} \u7684 master`, langs, false);
+  const layouts = new Map(Object.entries(layoutsRaw).map(([name, value]) => {
+    if (!isRaw3(value))
+      fail(`${DECK_FILE} \u7684 layouts.${name} \u8981\u6309\u8BED\u8A00\u5199\uFF0C\u5982 {"zh": [\u2026], "en": [\u2026]}`);
+    return [name, layerOf(value, `${DECK_FILE} \u7684 layouts.${name}`, langs, true)];
+  }));
   const stamped = [];
-  if (stamp2(lists))
+  if (stamp2([...master.blocks.values(), ...[...layouts.values()].flatMap((l) => [...l.blocks.values()])]))
     stamped.push(DECK_FILE);
-  const master = new Map(langs.map((l) => [l, masterRaw?.[l] ?? []]));
+  const imported = raw.imported ?? null;
+  if (imported !== null && typeof imported !== "string")
+    fail(`${DECK_FILE} \u7684 imported \u662F\u5BFC\u5165\u6A21\u677F\u65F6\u8BB0\u4E0B\u7684\uFF0C\u522B\u624B\u6539`);
   const styles = stylesIn(raw.styles);
   const files = pageFiles(root);
   if (!files.length)
     fail("pages/ \u91CC\u6CA1\u6709 .forge \u9875\u9762");
   const pages = files.map((file) => {
     const { page, lists } = readPage(root, file, langs);
+    if (!importing && page.layout !== null && !layouts.has(page.layout))
+      fail(`pages/${file} \u7684 layout \u5199\u4E86\u300C${page.layout}\u300D\uFF0C${DECK_FILE} \u7684 layouts \u91CC\u6CA1\u6709\u3002\u6709\u7684\u662F\uFF1A${[...layouts.keys()].join("\u3001") || "\uFF08\u7A7A\uFF09"}`);
     if (stamp2(lists))
       stamped.push(`pages/${file}`);
     fillSides(page);
@@ -23615,6 +23836,8 @@ function loadDeck(root) {
     styles,
     guides,
     master,
+    layouts,
+    imported,
     pages,
     raw,
     stamped
@@ -23622,14 +23845,35 @@ function loadDeck(root) {
   checkStyles(deck);
   return deck;
 }
+function layerOf(raw, where, langs, layout) {
+  const blocks = new Map(langs.map((l) => {
+    if (raw === null)
+      return [l, []];
+    if (!(l in raw))
+      fail(`${where} \u7F3A ${l}\uFF0C\u6CA1\u6709\u5757\u5C31\u5199 "${l}": []`);
+    const list = raw[l] = blockList(raw[l], `${where}.${l}`);
+    keeps(list, `${where}.${l}`, true);
+    return [l, list];
+  }));
+  const bg = raw?.bg_color ?? null;
+  if (bg !== null && typeof bg !== "string")
+    fail(`${where} \u7684 bg_color \u8981\u5199\u989C\u8272\uFF0C\u5982 "#FFFFFF"`);
+  if (!layout && raw?.master !== undefined)
+    fail(`${where} \u91CC\u4E0D\u80FD\u5199 master`);
+  return { bg, master: flag(raw?.master, true, `${where} \u7684 master`), blocks };
+}
+function layersOf(deck) {
+  return [[`${DECK_FILE} \u7684 master`, deck.master], ...[...deck.layouts].map(([name, l]) => [`${DECK_FILE} \u7684 layouts.${name}`, l])];
+}
 function blockWhere(file, lang) {
   return (id) => `${file} \u7684 ${lang} \u91CC${id ? `\u7684\u5757 ${id}` : ""}`;
 }
 function checkStyles(deck) {
   if (deck.st !== null)
     expandSt(deck.st, deck.styles, `${DECK_FILE} \u7684 st`);
-  for (const [l, blocks] of deck.master)
-    expandTree(blocks, deck.styles, blockWhere(`${DECK_FILE} \u7684 master`, l));
+  for (const [where, layer] of layersOf(deck))
+    for (const [l, blocks] of layer.blocks)
+      expandTree(blocks, deck.styles, blockWhere(where, l));
   for (const p of deck.pages)
     for (const [l, side] of p.sides)
       expandTree(side.blocks, deck.styles, blockWhere(`pages/${p.file}`, l));
@@ -23650,10 +23894,6 @@ function save(deck, files) {
 function saveIds(deck) {
   return save(deck, deck.stamped);
 }
-
-// src/forge/flatten.ts
-import { existsSync as existsSync7, realpathSync as realpathSync3, statSync as statSync6 } from "fs";
-import { resolve as resolve3 } from "path";
 
 // src/deck/chrome.ts
 import { spawn } from "child_process";
@@ -23917,8 +24157,11 @@ function motionProblems(deck) {
       out.push(`${where} \u7684 transition \u5199\u4E86 ${quote3(v)}\uFF0C\u53EF\u4EE5\u5199 ${[...TRANSITIONS2, "none"].join("\u3001")}`);
   };
   transition(deck.raw.transition, DECK_FILE);
-  for (const [lang, blocks] of deck.master)
-    out.push(...nested(blocks, blockWhere(`${DECK_FILE} \u7684 master`, lang), "\u6BCD\u7248\u91CC\u7684\u5757\u4E0D\u505A\u9010\u9879\u51FA\u73B0\uFF0C\u5220\u6389 step\u3001enter\u3001build"));
+  for (const [where, layer] of layersOf(deck)) {
+    const why = `${layer === deck.master ? "\u6BCD\u7248" : "\u7248\u5F0F"}\u91CC\u7684\u5757\u4E0D\u505A\u9010\u9879\u51FA\u73B0\uFF0C\u5220\u6389 step\u3001enter\u3001build`;
+    for (const [lang, blocks] of layer.blocks)
+      out.push(...nested(blocks, blockWhere(where, lang), why));
+  }
   for (const page of deck.pages) {
     const file = `pages/${page.file}`;
     transition(page.raw.transition, file);
@@ -23950,12 +24193,6 @@ var shown = (f, audience) => !f?.length || f.includes(audience);
 function keep(blocks, audience) {
   return blocks.filter((b) => shown(b.for, audience)).map(({ for: _, ...b }) => Array.isArray(b.group) ? { ...b, group: keep(b.group, audience) } : b);
 }
-function templateOf(root, template) {
-  const path = resolve3(root, template);
-  if (!existsSync7(path) || !statSync6(path).isFile())
-    throw new DeckError(`deck.json \u7684 pptx.template \u6307\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${template}`);
-  return realpathSync3(path);
-}
 function versionOf(deck, vid) {
   const view = deck.config.versions.get(vid);
   if (!view)
@@ -23967,8 +24204,6 @@ function flatten(deck, lang, vid) {
   if (!deck.langs.includes(lang))
     throw new DeckError(`${DECK_FILE} \u7684 langs \u91CC\u6CA1\u6709 ${lang}`);
   const view = vid === null ? null : versionOf(deck, vid);
-  const px = cfg.pptx;
-  const warnings = [];
   const doc = {
     schema_version: "forge.v1",
     unit: "pt",
@@ -23977,8 +24212,6 @@ function flatten(deck, lang, vid) {
     title: cfg.title.get(lang),
     lang: Object.hasOwn(LANG, lang) ? LANG[lang] : lang
   };
-  if (px.template)
-    doc.template = templateOf(deck.root, px.template);
   if (deck.theme)
     doc.theme = deck.theme;
   if (deck.st !== null)
@@ -23986,18 +24219,19 @@ function flatten(deck, lang, vid) {
   if (deck.guides)
     doc.guides = deck.guides;
   const blocks = (list, file) => expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang));
-  const master = px.template ? [] : blocks(deck.master.get(lang), `${DECK_FILE} \u7684 master`).map(still);
+  const layer = (l, where) => ({ ...l.bg === null ? {} : { bg_color: l.bg }, ...l.master ? {} : { master: false }, blocks: blocks(l.blocks.get(lang), where).map(still) });
+  doc.master = layer(deck.master, `${DECK_FILE} \u7684 master`);
+  if (deck.layouts.size)
+    doc.layouts = Object.fromEntries([...deck.layouts].map(([name, l]) => [name, layer(l, `${DECK_FILE} \u7684 layouts.${name}`)]));
   const pages = view ? deck.pages.filter((p) => !p.hidden && shown(p.for, view.audience)) : deck.pages;
-  const names = pages.map((p) => p.name);
-  for (const name of px.layouts.keys())
-    if (!names.includes(name))
-      warnings.push(`deck.json \u7684 pptx.layouts \u91CC\u7684\u9875\u9762\u300C${name}\u300D\u4E0D\u5728\u7A3F\u5B50\u91CC`);
   doc.panels = pages.map((p) => {
     const side = p.sides.get(lang);
     const panel = {};
     if (side.title !== null)
       panel.title = side.title;
-    panel.blocks = [...p.master ? master : [], ...moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`))];
+    panel.blocks = moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`));
+    if (!p.master)
+      panel.master = false;
     if (view === null) {
       if (p.hidden)
         panel.hidden = true;
@@ -24009,9 +24243,8 @@ function flatten(deck, lang, vid) {
         panel.memo = notes.join(`
 `);
     }
-    const layout = px.template ? px.layouts.get(p.name) || px.layout : null;
-    if (layout)
-      panel.layout = layout;
+    if (p.layout !== null)
+      panel.layout = p.layout;
     if (p.bg !== null)
       panel.bg_color = p.bg;
     const transition = transitionOf(deck, p);
@@ -24019,11 +24252,16 @@ function flatten(deck, lang, vid) {
       panel.transition = { effect: transition };
     return panel;
   });
-  return { doc, pages, warnings };
+  return { doc, pages };
 }
 
-// src/forge/web/blocks.ts
-import { readFileSync as readFileSync11 } from "fs";
+// src/forge/import.ts
+import { createHash as createHash3 } from "crypto";
+import { existsSync as existsSync7, mkdirSync as mkdirSync3, readFileSync as readFileSync11, realpathSync as realpathSync3, statSync as statSync6, writeFileSync as writeFileSync6 } from "fs";
+import { dirname as dirname2, join as join9, relative, resolve as resolve3, sep } from "path";
+
+// src/pptx/layer.ts
+import { createHash as createHash2 } from "crypto";
 
 // src/forge/web/paint.ts
 var SCALE = 2;
@@ -24081,6 +24319,9 @@ function rgb([hue, saturation, value]) {
   const [r, g, b] = table[Math.min(Math.floor(sector), 5)];
   const offset = value - chroma;
   return [r, g, b].map((part) => Math.round((part + offset) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+function blend(from, to, t) {
+  return rgb(mix(hsv(channels(from)), hsv(channels(to)), t));
 }
 function mix(a, b, t) {
   const [from, to] = [Number.isNaN(a[0]) ? b[0] : a[0], Number.isNaN(b[0]) ? a[0] : b[0]];
@@ -24385,10 +24626,13 @@ function trace(path, read, w, h) {
   }
   return out.join(" ");
 }
-function presetDrawing(name, w, h) {
+function presetDrawing(name, w, h, adjust = {}) {
   const definition = DEFINITIONS[name];
   if (!definition)
     return null;
+  return drawing({ ...definition, av: definition.av.map((guide) => adjust[guide.slice(0, guide.indexOf(" "))] ?? guide) }, w, h);
+}
+function drawing(definition, w, h) {
   const read = evaluate2(definition, w, h);
   const layers = definition.paths.map((path) => ({
     d: trace(path, read, w, h),
@@ -24400,6 +24644,1079 @@ function presetDrawing(name, w, h) {
   const [l, t, r, b] = definition.rect.split(" ").map(read);
   return { layers, insets: [l, t, w - r, h - b] };
 }
+
+// src/pptx/layer.ts
+var ROOT2 = { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT, dx: 0, dy: 0 };
+var SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
+var DEFAULT_LINE_EMU = 9525;
+var DEFAULT_SIZE = 18;
+var LINE_FACTOR = 1.2;
+var RESAMPLE_LIMIT = 20;
+var STANDARD_SLOT2 = { bg1: "lt1", tx1: "dk1", bg2: "lt2", tx2: "dk2" };
+var WEB_IMAGES = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/gif": "gif",
+  "image/bmp": "bmp",
+  "image/webp": "webp",
+  "image/svg+xml": "svg"
+};
+var IMAGE_DIR = "assets/master";
+var PRESET_COLORS = {
+  black: "000000",
+  white: "FFFFFF",
+  red: "FF0000",
+  green: "008000",
+  lime: "00FF00",
+  blue: "0000FF",
+  yellow: "FFFF00",
+  cyan: "00FFFF",
+  aqua: "00FFFF",
+  magenta: "FF00FF",
+  fuchsia: "FF00FF",
+  gray: "808080",
+  grey: "808080",
+  silver: "C0C0C0",
+  maroon: "800000",
+  navy: "000080",
+  olive: "808000",
+  purple: "800080",
+  teal: "008080",
+  orange: "FFA500",
+  dkGray: "A9A9A9",
+  ltGray: "D3D3D3",
+  dkBlue: "00008B",
+  dkRed: "8B0000",
+  dkGreen: "006400"
+};
+var ALIGN2 = { l: "left", ctr: "center", r: "right", just: "justify", dist: "distributed", justLow: "justify", thaiDist: "distributed" };
+var ANCHOR3 = { t: "top", ctr: "center", b: "bottom", just: "top", dist: "top" };
+var VERTICAL2 = { eaVert: "vert", vert: "cw", vert270: "ccw", wordArtVert: "stacked", mongolianVert: "vert" };
+var DASH = {
+  dot: "dotted",
+  sysDot: "dotted",
+  dash: "dashed",
+  sysDash: "dashed",
+  lgDash: "dashed",
+  dashDot: "dashed",
+  lgDashDot: "dashed",
+  lgDashDotDot: "dashed",
+  sysDashDot: "dashed",
+  sysDashDotDot: "dashed"
+};
+var ENDS2 = { triangle: "triangle", arrow: "arrow", stealth: "stealth", diamond: "diamond", oval: "oval" };
+var LINES = new Set(["line", "straightConnector1"]);
+var PATH_KIND = { circle: "c", rect: "r", shape: "s" };
+var FRAMES = {
+  "http://schemas.openxmlformats.org/drawingml/2006/table": "\u8868\u683C",
+  "http://schemas.openxmlformats.org/drawingml/2006/chart": "\u56FE\u8868",
+  "http://schemas.microsoft.com/office/drawing/2014/chartex": "\u56FE\u8868",
+  "http://schemas.openxmlformats.org/drawingml/2006/diagram": "SmartArt"
+};
+var EFFECTS = { glow: "\u53D1\u5149", softEdge: "\u67D4\u5316\u8FB9\u7F18", reflection: "\u5012\u5F71", innerShdw: "\u5185\u9634\u5F71", prstShdw: "\u9884\u8BBE\u9634\u5F71", blur: "\u6A21\u7CCA", fillOverlay: "\u586B\u5145\u53E0\u52A0" };
+var FILL_NAMES = new Set(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"]);
+var clamp = (value) => Math.min(1, Math.max(0, value));
+var number3 = (element, name, fallback = 0) => {
+  const value = element?.getAttribute(name);
+  return value ? Number(value) : fallback;
+};
+var yes = (element, name) => ["1", "true"].includes(element?.getAttribute(name) ?? "");
+var round2 = (value) => Math.round(value * 1e4) / 1e4;
+var level = (index) => `a:lvl${index + 1}pPr`;
+
+class Unreadable extends Error {
+}
+function readPart(presentation, part, where, theme) {
+  const pkg = presentation.pkg;
+  const root = pkg.xml(part).documentElement;
+  const master = root.localName === "sldMaster" ? part : pkg.related(part, REL.slideMaster)[0];
+  const masterRoot = pkg.xml(master).documentElement;
+  const themePart = pkg.related(master, REL.theme)[0];
+  const themeElements = themePart && find(pkg.xml(themePart).documentElement, "a:themeElements");
+  const styles = find(masterRoot, "p:txStyles");
+  const reader = {
+    presentation,
+    theme,
+    format: themeElements && find(themeElements, "a:fmtScheme"),
+    slots: themeElements && find(themeElements, "a:clrScheme"),
+    clrMap: find(masterRoot, "p:clrMap"),
+    textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
+    images: new Map,
+    kept: [],
+    numbers: [],
+    warnings: []
+  };
+  const scope = { part, where, frame: ROOT2, groupFill: undefined };
+  const own = background2(root, scope, reader);
+  const [width, height] = presentation.slideSize().map((size) => size / EMU_PER_PT);
+  const under = own !== null && "image" in own ? [{ from: "bg", image: own.image, bbox: [0, 0, round2(width), round2(height)] }] : [];
+  return {
+    bg: own !== null && "paint" in own ? own.paint : null,
+    blocks: [...under, ...tree(root, scope, reader)],
+    images: reader.images,
+    kept: reader.kept,
+    pageNumber: reader.numbers[0] ?? null,
+    warnings: reader.warnings
+  };
+}
+function tree(root, scope, reader) {
+  const data = find(root, "p:cSld");
+  const shapes = data && find(data, "p:spTree");
+  return shapes ? elements(shapes).flatMap((element) => top(element, scope, reader)) : [];
+}
+function top(element, scope, reader) {
+  const read = READERS[element.localName ?? ""];
+  if (!read)
+    return [];
+  const shape = core(element);
+  const { name, hidden, placeholder } = nonVisual2(shape);
+  const id = shapeId2(element);
+  if (placeholder) {
+    slot(shape, scope, reader);
+    return [];
+  }
+  if (hidden)
+    return [];
+  try {
+    return read(element, scope, reader).map((block) => ({ from: id, ...block }));
+  } catch (error) {
+    if (!(error instanceof Unreadable))
+      throw error;
+    reader.kept.push({ id, name: name || error.message, why: error.message });
+    return [{ keep: id, name: name || error.message, bbox: boxOf(shape, scope) }];
+  }
+}
+function boxOf(shape, scope) {
+  const xfrm = [...walk(shape)].find((node) => node.localName === "xfrm");
+  return placed(xfrm, scope.frame)?.box.map(round2) ?? [0, 0, 0, 0];
+}
+function slot(shape, scope, reader) {
+  const visual = find(elements(shape)[0], "p:nvPr");
+  if (find(visual, "p:ph").getAttribute("type") !== "sldNum")
+    return;
+  const properties = find(shape, "p:spPr");
+  const box = placed(properties && find(properties, "a:xfrm"), scope.frame)?.box.map(round2) ?? null;
+  const sized = [...walk(shape)].find((node) => ["defRPr", "rPr", "endParaRPr"].includes(node.localName ?? "") && node.getAttribute("sz"));
+  reader.numbers.push({ bbox: box, size: sized ? Number(sized.getAttribute("sz")) / 100 : null });
+}
+function children3(parent, scope, reader) {
+  return elements(parent).flatMap((element) => (READERS[element.localName ?? ""] ?? (() => []))(element, scope, reader));
+}
+var READERS = {
+  sp: shape,
+  cxnSp: shape,
+  pic: picture,
+  grpSp: group2,
+  graphicFrame: graphicFrame2,
+  contentPart: () => {
+    throw new Unreadable("\u58A8\u8FF9");
+  },
+  AlternateContent: (element, scope, reader) => {
+    const options = elements(element);
+    const pick = options.find((option) => option.localName === "Fallback") ?? options.find((option) => option.localName === "Choice");
+    return pick ? children3(pick, scope, reader) : [];
+  }
+};
+function nonVisual2(element) {
+  const info = elements(element)[0];
+  const properties = info && find(info, "p:cNvPr");
+  const visual = info && find(info, "p:nvPr");
+  return { name: properties?.getAttribute("name") ?? "", hidden: yes(properties, "hidden"), placeholder: !!(visual && find(visual, "p:ph")) };
+}
+function label3(element, scope) {
+  const { name } = nonVisual2(element);
+  return name ? `${scope.where}\u91CC\u7684\u300C${name}\u300D` : `${scope.where}\u91CC\u7684\u4E00\u4E2A\u5F62\u72B6`;
+}
+function placed(xfrm, frame) {
+  if (!xfrm)
+    return null;
+  const [offset, extent] = [find(xfrm, "a:off"), find(xfrm, "a:ext")];
+  const box = [number3(offset, "x") * frame.sx + frame.dx, number3(offset, "y") * frame.sy + frame.dy, number3(extent, "cx") * frame.sx, number3(extent, "cy") * frame.sy];
+  return { box, rot: number3(xfrm, "rot") / 60000, flipH: yes(xfrm, "flipH"), flipV: yes(xfrm, "flipV") };
+}
+function turn({ rot, flipH, flipV }) {
+  const angle = ((flipH && flipV ? rot + 180 : rot) % 360 + 360) % 360;
+  const out = {};
+  if (round2(angle))
+    out.rot = round2(angle);
+  if (flipH !== flipV)
+    out.flip = flipH ? "h" : "v";
+  return out;
+}
+function shape(element, scope, reader) {
+  const { hidden, placeholder } = nonVisual2(element);
+  if (hidden || placeholder)
+    return [];
+  const properties = find(element, "p:spPr");
+  const at = placed(properties && find(properties, "a:xfrm"), scope.frame);
+  if (!at)
+    return [];
+  const style = find(element, "p:style");
+  const where = label3(element, scope);
+  const look = { ...fillOf(properties, style, scope, reader, where), ...lineOf(properties, style, reader), ...effectOf(properties, style, reader, where) };
+  const geometry = geometryOf(properties);
+  const [, , w, h] = at.box;
+  if (geometry.kind === "preset" && LINES.has(geometry.name))
+    return lineBlock(at, look);
+  const text = textOf2(element, style, reader);
+  const base = { bbox: [...at.box], ...turn(at), ...look, ...text.props };
+  if (geometry.kind === "preset" && !Object.keys(geometry.adjust).length && geometry.name !== "roundRect") {
+    if (geometry.name === "rect")
+      return [{ rect: text.content, ...base }];
+    if (geometry.name === "ellipse")
+      return [{ ellipse: text.content, ...base }];
+    if (PRESETS.has(geometry.name))
+      return [{ preset: geometry.name, text: text.content, ...base }];
+  }
+  if (geometry.kind === "preset" && geometry.name === "roundRect")
+    return [{ rect: text.content, corner_radius: round2(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), ...base }];
+  const outline = geometry.kind === "preset" ? presetDrawing(geometry.name, w, h, geometry.adjust) : drawing(geometry.definition, w, h);
+  if (!outline) {
+    reader.warnings.push(`${where}\u662F PowerPoint \u7684\u300C${geometry.kind === "preset" ? geometry.name : ""}\u300D\u5F62\u72B6\uFF0C\u642C\u6210\u4E86\u77E9\u5F62`);
+    return [{ rect: text.content, ...base }];
+  }
+  return paths(outline, base, text.content);
+}
+function adjustment(adjust, name, fallback) {
+  const match = /^\S+ val (-?[\d.]+)$/.exec(adjust[name] ?? "");
+  return (match ? Number(match[1]) : fallback) / 1e5;
+}
+function paths(outline, base, content) {
+  const { fill: _, stroke: __, ...rest } = base;
+  return outline.layers.map((layer, index) => {
+    const block = { path: layer.d, ...rest };
+    if (layer.fill !== null && base.fill !== undefined)
+      block.fill = base.fill;
+    if (layer.stroke && base.stroke !== undefined)
+      block.stroke = base.stroke;
+    if (index === outline.layers.length - 1 && content !== "")
+      block.text = content;
+    return block;
+  });
+}
+function lineBlock(at, look) {
+  if (look.stroke === undefined)
+    return [];
+  const [x, y, w, h] = at.box;
+  const [cx, cy] = [x + w / 2, y + h / 2];
+  const angle = at.rot * Math.PI / 180;
+  const ends = [
+    [at.flipH ? x + w : x, at.flipV ? y + h : y],
+    [at.flipH ? x : x + w, at.flipV ? y : y + h]
+  ].map(([px, py]) => [cx + (px - cx) * Math.cos(angle) - (py - cy) * Math.sin(angle), cy + (px - cx) * Math.sin(angle) + (py - cy) * Math.cos(angle)]);
+  const [[x1, y1], [x2, y2]] = ends;
+  const [left, top] = [Math.min(x1, x2), Math.min(y1, y2)];
+  const { fill: _, shadow: __, ...rest } = look;
+  return [{ line: `${round2(x1 - left)},${round2(y1 - top)}->${round2(x2 - left)},${round2(y2 - top)}`, bbox: [left, top, Math.abs(x2 - x1), Math.abs(y2 - y1)], ...rest }];
+}
+function geometryOf(properties) {
+  const custom = properties && find(properties, "a:custGeom");
+  if (custom)
+    return { kind: "custom", definition: customDefinition(custom) };
+  const preset = properties && find(properties, "a:prstGeom");
+  const list = preset && find(preset, "a:avLst");
+  const adjust = Object.fromEntries((list ? findAll(list, "a:gd") : []).map((guide) => [guide.getAttribute("name") ?? "", `${guide.getAttribute("name")} ${guide.getAttribute("fmla")}`]));
+  return { kind: "preset", name: preset?.getAttribute("prst") ?? "rect", adjust };
+}
+var PATH_STEPS = {
+  moveTo: (step) => `M ${points2(step)}`,
+  lnTo: (step) => `L ${points2(step)}`,
+  quadBezTo: (step) => `Q ${points2(step)}`,
+  cubicBezTo: (step) => `C ${points2(step)}`,
+  arcTo: (step) => ["A", ...["wR", "hR", "stAng", "swAng"].map((name) => step.getAttribute(name) ?? "0")].join(" "),
+  close: () => "Z"
+};
+function points2(step) {
+  return findAll(step, "a:pt").map((point) => `${point.getAttribute("x") ?? "0"} ${point.getAttribute("y") ?? "0"}`).join(" ");
+}
+function customDefinition(custom) {
+  const guides = (tag) => {
+    const list = find(custom, tag);
+    return (list ? findAll(list, "a:gd") : []).map((guide) => `${guide.getAttribute("name")} ${guide.getAttribute("fmla")}`);
+  };
+  const rect = find(custom, "a:rect");
+  const list = find(custom, "a:pathLst");
+  const paths = (list ? findAll(list, "a:path") : []).map((path) => {
+    const d = elements(path).flatMap((step) => PATH_STEPS[step.localName ?? ""] ? [PATH_STEPS[step.localName ?? ""](step)] : []).join(" ");
+    const out = { d };
+    if (number3(path, "w"))
+      out.w = number3(path, "w");
+    if (number3(path, "h"))
+      out.h = number3(path, "h");
+    if (path.getAttribute("fill"))
+      out.fill = path.getAttribute("fill");
+    if (["0", "false"].includes(path.getAttribute("stroke") ?? ""))
+      out.stroke = false;
+    return out;
+  });
+  return { av: guides("a:avLst"), gd: guides("a:gdLst"), ...rect ? { rect: ["l", "t", "r", "b"].map((side) => rect.getAttribute(side) ?? "0").join(" ") } : {}, paths };
+}
+function picture(element, scope, reader) {
+  const { hidden, placeholder } = nonVisual2(element);
+  if (hidden || placeholder)
+    return [];
+  const properties = find(element, "p:spPr");
+  const at = placed(properties && find(properties, "a:xfrm"), scope.frame);
+  const fill = find(element, "p:blipFill");
+  const blip = fill && find(fill, "a:blip");
+  if (!at || !blip)
+    return [];
+  const where = label3(element, scope);
+  const key = imageOf(blip, scope, reader);
+  const crop = fill && find(fill, "a:srcRect");
+  const [l, t, r, b] = ["l", "t", "r", "b"].map((side) => number3(crop, side) / 1e5);
+  const [x, y, w, h] = at.box;
+  const [fullW, fullH] = [w / (1 - l - r || 1), h / (1 - t - b || 1)];
+  const block = { image: key, bbox: [x - l * fullW, y - t * fullH, fullW, fullH], ...turn(at) };
+  const geometry = geometryOf(properties);
+  const clip = geometry.kind === "preset" && geometry.name === "ellipse" ? { ellipse: "", bbox: [...at.box] } : geometry.kind === "preset" && geometry.name === "roundRect" ? { rect: "", corner_radius: round2(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), bbox: [...at.box] } : l || t || r || b ? { rect: "", bbox: [...at.box] } : null;
+  if (clip)
+    block.clip = clip;
+  const transparency = find(blip, "a:alphaModFix");
+  if (transparency)
+    block.opacity = round2(number3(transparency, "amt", 1e5) / 1e5);
+  const border = lineOf(properties, find(element, "p:style"), reader);
+  return border.stroke === undefined ? [block] : [block, { rect: "", bbox: [...at.box], ...turn(at), ...border }];
+}
+function imageOf(blip, scope, reader) {
+  const pkg = reader.presentation.pkg;
+  const svg = blip.getElementsByTagNameNS(SVG_NS, "svgBlip")[0];
+  const id = (svg ?? blip).getAttributeNS(NS.r, "embed") || blip.getAttributeNS(NS.r, "embed");
+  if (!id)
+    throw new Unreadable("\u94FE\u5230\u6A21\u677F\u5916\u9762\u7684\u56FE\u7247");
+  const rel = pkg.rels(scope.part).find((item) => item.id === id);
+  if (!rel || rel.external)
+    throw new Unreadable("\u627E\u4E0D\u5230\u7684\u56FE\u7247");
+  const target = rel.target;
+  const type = pkg.contentType(target);
+  const extension = WEB_IMAGES[type];
+  if (!extension)
+    throw new Unreadable(`${target.slice(target.lastIndexOf(".") + 1)} \u56FE\u7247`);
+  const bytes = pkg.data(target);
+  const key = `${IMAGE_DIR}/${createHash2("sha256").update(bytes).digest("hex").slice(0, 12)}.${extension}`;
+  reader.images.set(key, { type, bytes });
+  return key;
+}
+function group2(element, scope, reader) {
+  if (nonVisual2(element).hidden)
+    return [];
+  const properties = find(element, "p:grpSpPr");
+  const xfrm = properties && find(properties, "a:xfrm");
+  const at = placed(xfrm, scope.frame);
+  const own = properties && elements(properties).find((child) => FILL_NAMES.has(child.localName ?? ""));
+  const groupFill = own ? readFill(own, reader, undefined) : scope.groupFill;
+  const fill = groupFill?.kind === "group" ? scope.groupFill : groupFill;
+  if (!at)
+    return children3(element, { ...scope, groupFill: fill }, reader);
+  const [offset, extent] = [find(xfrm, "a:chOff"), find(xfrm, "a:chExt")];
+  const [x, y, w, h] = at.box;
+  const sx = number3(extent, "cx") ? w / number3(extent, "cx") : scope.frame.sx;
+  const sy = number3(extent, "cy") ? h / number3(extent, "cy") : scope.frame.sy;
+  const local = !!round2(at.rot) || at.flipH || at.flipV;
+  const frame = { sx, sy, dx: (local ? 0 : x) - number3(offset, "x") * sx, dy: (local ? 0 : y) - number3(offset, "y") * sy };
+  const members = children3(element, { ...scope, frame, groupFill: fill }, reader);
+  if (!members.length)
+    return [];
+  return [local ? { group: members, local_coord: true, bbox: [...at.box], ...turn(at) } : { group: members }];
+}
+function graphicFrame2(element) {
+  const { hidden } = nonVisual2(element);
+  if (hidden)
+    return [];
+  const data = element.getElementsByTagNameNS(NS.a, "graphicData")[0];
+  throw new Unreadable(FRAMES[data?.getAttribute("uri") ?? ""] ?? "\u5D4C\u5165\u7684\u5BF9\u8C61");
+}
+function background2(root, scope, reader) {
+  const data = find(root, "p:cSld");
+  const bg = data && find(data, "p:bg");
+  if (!bg)
+    return null;
+  const properties = find(bg, "p:bgPr");
+  const reference = find(bg, "p:bgRef");
+  const fill = properties ? elements(properties).find((child) => FILL_NAMES.has(child.localName ?? "")) : reference && styleEntry(reader, number3(reference, "idx") >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst", number3(reference, "idx") >= 1001 ? number3(reference, "idx") - 1000 : number3(reference, "idx"));
+  if (!fill)
+    return reference ? { paint: "#FFFFFF" } : null;
+  const read = readFill(fill, reader, reference && toneIn(reference, reader, undefined));
+  if (read.kind === "paint")
+    return { paint: read.paint };
+  if (read.kind === "none")
+    return { paint: "#FFFFFF" };
+  if (read.kind === "image") {
+    const blip = find(read.blip, "a:blip");
+    try {
+      if (!blip)
+        return null;
+      const key = imageOf(blip, scope, reader);
+      if (find(read.blip, "a:tile"))
+        reader.warnings.push(`${scope.where}\u7684\u5E95\u8272\u56FE\u7247\u662F\u5E73\u94FA\u7684\uFF0C\u642C\u6210\u4E86\u62C9\u4F38\u94FA\u6EE1`);
+      return { image: key };
+    } catch (error) {
+      if (!(error instanceof Unreadable))
+        throw error;
+      reader.warnings.push(`${scope.where}\u7684\u5E95\u8272\u662F${error.message}\uFF0C\u6CA1\u642C`);
+      return null;
+    }
+  }
+  reader.warnings.push(`${scope.where}\u7684\u5E95\u8272\u662F${read.kind === "unsupported" ? read.what : "\u7EC4\u5408\u7684\u586B\u5145"}\uFF0C\u6CA1\u642C`);
+  return null;
+}
+function styleEntry(reader, list, index) {
+  if (index < 1)
+    return;
+  const found = reader.format && find(reader.format, list);
+  return found && elements(found)[index - 1];
+}
+var FILLS = {
+  noFill: () => ({ kind: "none" }),
+  solidFill: (element, reader, placeholder) => {
+    const tone = toneIn(element, reader, placeholder);
+    return tone ? { kind: "paint", paint: colorText(tone) } : { kind: "none" };
+  },
+  gradFill: (element, reader, placeholder) => {
+    const paint = gradient2(element, reader, placeholder);
+    return paint === null ? { kind: "none" } : { kind: "paint", paint };
+  },
+  blipFill: (element) => ({ kind: "image", blip: element }),
+  pattFill: () => ({ kind: "unsupported", what: "\u56FE\u6848\u586B\u5145" }),
+  grpFill: () => ({ kind: "group" })
+};
+function readFill(element, reader, placeholder) {
+  return (FILLS[element.localName ?? ""] ?? (() => ({ kind: "none" })))(element, reader, placeholder);
+}
+function fillOf(properties, style, scope, reader, where) {
+  const own = properties && elements(properties).find((child) => FILL_NAMES.has(child.localName ?? ""));
+  const reference = style && find(style, "a:fillRef");
+  const index = number3(reference, "idx");
+  const entry = own ?? (reference && styleEntry(reader, index >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst", index >= 1001 ? index - 1000 : index));
+  if (!entry)
+    return {};
+  const fill = readFill(entry, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
+  const resolved = fill.kind === "group" ? scope.groupFill ?? { kind: "none" } : fill;
+  if (resolved.kind === "paint")
+    return { fill: resolved.paint };
+  if (resolved.kind === "image")
+    reader.warnings.push(`${where}\u7528\u56FE\u7247\u586B\u5145\uFF0C\u586B\u5145\u6CA1\u642C`);
+  if (resolved.kind === "unsupported")
+    reader.warnings.push(`${where}\u7528${resolved.what}\uFF0C\u586B\u5145\u6CA1\u642C`);
+  return {};
+}
+function lineOf(properties, style, reader) {
+  const own = properties && find(properties, "a:ln");
+  const reference = style && find(style, "a:lnRef");
+  const base = reference && styleEntry(reader, "a:lnStyleLst", number3(reference, "idx"));
+  const ownFill = own && elements(own).find((child) => FILL_NAMES.has(child.localName ?? ""));
+  const fill = ownFill ?? (base && elements(base).find((child) => FILL_NAMES.has(child.localName ?? "")));
+  if (!fill)
+    return {};
+  const read = readFill(fill, reader, ownFill ? undefined : reference && toneIn(reference, reader, undefined));
+  if (read.kind !== "paint")
+    return {};
+  const pick = (tag) => (own && find(own, tag)) ?? (base && find(base, tag));
+  const attribute = (name) => own?.getAttribute(name) || base?.getAttribute(name) || "";
+  const out = { stroke: read.paint, line_width: round2(Number(attribute("w") || DEFAULT_LINE_EMU) / EMU_PER_PT) };
+  const dash = DASH[pick("a:prstDash")?.getAttribute("val") ?? ""] ?? (pick("a:custDash") ? "dashed" : undefined);
+  if (dash)
+    out.dash = dash;
+  const ends = [pick("a:headEnd"), pick("a:tailEnd")].map((end) => ENDS2[end?.getAttribute("type") ?? ""] ?? "none");
+  const rounded = attribute("cap") === "rnd";
+  if (ends.some((end) => end !== "none") || rounded)
+    out.line_ends = [...ends, ...rounded ? ["round"] : []];
+  return out;
+}
+function effectOf(properties, style, reader, where) {
+  const own = properties && find(properties, "a:effectLst");
+  const reference = style && find(style, "a:effectRef");
+  const entry = reference && styleEntry(reader, "a:effectStyleLst", number3(reference, "idx"));
+  const list = own ?? (entry && find(entry, "a:effectLst"));
+  if (!list)
+    return {};
+  const others = elements(list).flatMap((effect) => EFFECTS[effect.localName ?? ""] ? [EFFECTS[effect.localName ?? ""]] : []);
+  if (others.length)
+    reader.warnings.push(`${where}\u7684${others.join("\u3001")}\u6548\u679C\u6CA1\u642C`);
+  const shadow = find(list, "a:outerShdw");
+  const tone = shadow && toneIn(shadow, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
+  if (!shadow || !tone)
+    return {};
+  return { shadow: { blur: round2(number3(shadow, "blurRad") / EMU_PER_PT), dist: round2(number3(shadow, "dist") / EMU_PER_PT), angle: round2(number3(shadow, "dir") / 60000), color: colorText(tone) } };
+}
+function textOf2(element, style, reader) {
+  const body = find(element, "p:txBody");
+  if (!body)
+    return { content: "", props: {} };
+  const properties = find(body, "a:bodyPr");
+  const autofit = properties && find(properties, "a:normAutofit");
+  const scale = number3(autofit, "fontScale", 1e5) / 1e5;
+  const reference = style && find(style, "a:fontRef");
+  const fontRef = reference ? { slot: reference.getAttribute("idx") ?? "none", tone: toneIn(reference, reader, undefined) } : null;
+  const list = find(body, "a:lstStyle");
+  const paragraphs = findAll(body, "a:p").map((paragraph) => paragraphOf(paragraph, list, fontRef, scale, reader));
+  if (!paragraphs.some((paragraph) => paragraph.runs.some((run) => run.field !== undefined || String(run.text ?? "").trim())))
+    return { content: "", props: {} };
+  const props = {
+    v_alignment: ANCHOR3[properties?.getAttribute("anchor") ?? "t"] ?? "top",
+    margin: [number3(properties, "lIns", 91440), number3(properties, "rIns", 91440), number3(properties, "tIns", 45720), number3(properties, "bIns", 45720)].map((value) => round2(value / EMU_PER_PT))
+  };
+  if (properties?.getAttribute("wrap") === "none")
+    props.word_wrap = false;
+  const vertical = VERTICAL2[properties?.getAttribute("vert") ?? ""];
+  if (vertical)
+    props.text_dir = vertical;
+  return { content: paragraphs, props };
+}
+function paragraphOf(paragraph, list, fontRef, scale, reader) {
+  const properties = find(paragraph, "a:pPr");
+  const depth = number3(properties, "lvl");
+  const levels = [list, ...reader.textStyles].map((styles) => styles && find(styles, level(depth)));
+  const chain = (tag) => [properties, ...levels].map((node) => node && find(node, tag));
+  const attribute = (name) => [properties, ...levels].find((node) => node?.getAttribute(name))?.getAttribute(name) ?? "";
+  const defaults = chain("a:defRPr");
+  const runStyle = (own) => runSt(own, defaults, fontRef, scale, reader);
+  const runs = elements(paragraph).flatMap((part) => {
+    const own = find(part, "a:rPr");
+    const st = runStyle(own);
+    const extra = {};
+    if (number3(own, "baseline"))
+      extra.baseline = number3(own, "baseline") / 1000;
+    if (number3(own, "spc"))
+      extra.char_spacing = number3(own, "spc") / 100;
+    if (part.localName === "r")
+      return [{ text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
+    if (part.localName === "br")
+      return [{ text: `
+`, st: st.text }];
+    if (part.localName === "fld")
+      return [part.getAttribute("type") === "slidenum" ? { field: "page", st: st.text, ...extra } : { text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
+    return [];
+  });
+  const end = runStyle(find(paragraph, "a:endParaRPr"));
+  const out = { runs, st: end.text };
+  const align = ALIGN2[attribute("algn")];
+  if (align)
+    out.alignment = align;
+  const first = elements(paragraph).find((part) => part.localName === "r");
+  const size = first ? runStyle(find(first, "a:rPr")).size : end.size;
+  const spacing = chain("a:lnSpc").find(Boolean);
+  const percent = spacing && find(spacing, "a:spcPct");
+  const fixed = spacing && find(spacing, "a:spcPts");
+  if (percent)
+    out.line_spacing = round2(number3(percent, "val") / 1e5);
+  else if (fixed)
+    out.line_spacing = `${round2(number3(fixed, "val") / 100)}pt`;
+  for (const [tag, key] of [["a:spcBef", "space_before"], ["a:spcAft", "space_after"]]) {
+    const space = chain(tag).find(Boolean);
+    const points = space && find(space, "a:spcPts");
+    const share = space && find(space, "a:spcPct");
+    if (points)
+      out[key] = round2(number3(points, "val") / 100);
+    else if (share)
+      out[key] = round2(number3(share, "val") / 1e5 * size * LINE_FACTOR);
+  }
+  return out;
+}
+function runSt(own, defaults, fontRef, scale, reader) {
+  const [paragraphDefault, shapeList, ...shared] = defaults;
+  const chain = [own, paragraphDefault, shapeList];
+  const later = shared;
+  const attribute = (name) => [...chain, ...later].find((node) => node?.hasAttribute(name))?.getAttribute(name) ?? null;
+  const size = round2(Number(attribute("sz") ?? DEFAULT_SIZE * 100) / 100 * scale);
+  const flag = (name, off) => {
+    const value = attribute(name);
+    return value !== null && value !== off && value !== "0" && value !== "false";
+  };
+  const fillOfNode = (node) => node && elements(node).find((child) => child.localName === "solidFill" || child.localName === "gradFill");
+  const colorNode = chain.map(fillOfNode).find(Boolean);
+  const laterNode = later.map(fillOfNode).find(Boolean);
+  const tone = colorNode ? firstTone(colorNode, reader) : fontRef?.tone ?? (laterNode ? firstTone(laterNode, reader) : null);
+  const face = (tag, kind) => {
+    const early = chain.map((node) => node && find(node, tag)?.getAttribute("typeface")).find(Boolean);
+    const fromRef = fontRef && fontRef.slot !== "none" ? `+${fontRef.slot === "major" ? "mj" : "mn"}-${kind}` : null;
+    const typeface = early ?? fromRef ?? later.map((node) => node && find(node, tag)?.getAttribute("typeface")).find(Boolean) ?? null;
+    return typeface && themeFont(typeface, reader);
+  };
+  const parts = [`${size}pt`];
+  if (flag("b", "0"))
+    parts.push("bold");
+  if (flag("i", "0"))
+    parts.push("italic");
+  if (flag("u", "none"))
+    parts.push("underline");
+  if (flag("strike", "noStrike"))
+    parts.push("strike");
+  parts.push(tone ? colorText(tone) : "#tx1");
+  const latin = face("a:latin", "lt");
+  const ea = face("a:ea", "ea");
+  if (latin)
+    parts.push(`lt:${latin}`);
+  if (ea)
+    parts.push(`ea:${ea}`);
+  return { text: parts.join(", "), size };
+}
+function themeFont(typeface, reader) {
+  const match = /^\+(mj|mn)-(lt|ea|cs)$/.exec(typeface);
+  if (!match)
+    return typeface;
+  const fonts = reader.theme.fonts[match[1] === "mj" ? "major" : "minor"];
+  return (match[2] === "ea" ? fonts?.ea : match[2] === "lt" ? fonts?.latin : null) || null;
+}
+function firstTone(fill, reader) {
+  if (fill.localName === "solidFill")
+    return toneIn(fill, reader, undefined);
+  const list = find(fill, "a:gsLst");
+  const first = list && findAll(list, "a:gs")[0];
+  return first ? toneIn(first, reader, undefined) : null;
+}
+function gradient2(element, reader, placeholder) {
+  const list = find(element, "a:gsLst");
+  const stops = (list ? findAll(list, "a:gs") : []).flatMap((stop) => {
+    const tone = toneIn(stop, reader, placeholder);
+    return tone ? [{ at: number3(stop, "pos") / 1e5, tone }] : [];
+  }).sort((a, b) => a.at - b.at);
+  if (!stops.length)
+    return null;
+  if (stops.length === 1)
+    return colorText(stops[0].tone);
+  const path = find(element, "a:path");
+  const linear = find(element, "a:lin");
+  const focus = path && find(path, "a:fillToRect");
+  const spec = path ? `${PATH_KIND[path.getAttribute("path") ?? ""] ?? "c"}${focus ? round2(number3(focus, "l") / 1000) : 50},${focus ? round2(number3(focus, "t") / 1000) : 50}` : `${round2(number3(linear, "ang") / 60000)}`;
+  return `${evenly(stops, reader).map(colorText).join(",")}@${spec}`;
+}
+function evenly(stops, reader) {
+  const last = stops.length - 1;
+  if (stops.every((stop, index) => Math.abs(stop.at - index / last) < 0.005))
+    return stops.map((stop) => stop.tone);
+  const steps = Math.min(RESAMPLE_LIMIT, 1000 / stops.reduce((divisor, stop) => gcd(divisor, Math.round(stop.at * 1000)), 1000));
+  return Array.from({ length: steps + 1 }, (_, index) => {
+    const at = index / steps;
+    const after = stops.findIndex((stop) => stop.at >= at - 0.000000001);
+    if (after <= 0)
+      return stops[after < 0 ? last : 0].tone;
+    const [a, b] = [stops[after - 1], stops[after]];
+    if (Math.abs(b.at - at) < 0.000000001)
+      return b.tone;
+    const t = (at - a.at) / (b.at - a.at);
+    return { name: null, rgb: rgbOf2(blend(hex(resolved(a.tone, reader)), hex(resolved(b.tone, reader)), t)), alpha: a.tone.alpha + (b.tone.alpha - a.tone.alpha) * t };
+  });
+}
+function gcd(a, b) {
+  return b ? gcd(b, a % b) : a;
+}
+function resolved(tone, reader) {
+  return tone.name ? rgbOf2(reader.theme.colors[tone.name] ?? hex(tone.rgb)) : tone.rgb;
+}
+function rgbOf2(text) {
+  return [0, 2, 4].map((at) => parseInt(text.slice(at, at + 2), 16) / 255);
+}
+function hex(rgb) {
+  return rgb.map((channel) => Math.round(clamp(channel) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+function colorText(tone) {
+  const alpha = Math.round(clamp(tone.alpha) * 255);
+  return `#${alpha < 255 ? alpha.toString(16).padStart(2, "0").toUpperCase() : ""}${tone.name ?? hex(tone.rgb)}`;
+}
+var BASES = {
+  srgbClr: (element) => plain(element.getAttribute("val") ?? "000000"),
+  sysClr: (element) => plain(element.getAttribute("lastClr") ?? (element.getAttribute("val") === "window" ? "FFFFFF" : "000000")),
+  prstClr: (element) => {
+    const value = PRESET_COLORS[element.getAttribute("val") ?? ""];
+    return value ? plain(value) : null;
+  },
+  scrgbClr: (element) => ({ name: null, rgb: ["r", "g", "b"].map((name) => fromLinear(number3(element, name) / 1e5)), alpha: 1 }),
+  hslClr: (element) => ({ name: null, rgb: fromHsl([number3(element, "hue") / 60000 / 360, number3(element, "sat") / 1e5, number3(element, "lum") / 1e5]), alpha: 1 }),
+  schemeClr: (element, reader, placeholder) => scheme2(element.getAttribute("val") ?? "", reader, placeholder)
+};
+function plain(text) {
+  return { name: null, rgb: rgbOf2(/^[0-9A-Fa-f]{6}$/.test(text) ? text : "000000"), alpha: 1 };
+}
+function scheme2(value, reader, placeholder) {
+  if (value === "phClr")
+    return placeholder ?? null;
+  const named = SCHEME_COLORS.includes(value) ? value : ["bg1", "tx1", "bg2", "tx2"].find((name) => (reader.clrMap?.getAttribute(name) || STANDARD_SLOT2[name]) === value);
+  if (named)
+    return { name: named, rgb: rgbOf2(reader.theme.colors[named] ?? "000000"), alpha: 1 };
+  const slot = reader.slots && find(reader.slots, `a:${value}`);
+  const tone = slot && toneIn(slot, reader, undefined);
+  return tone ? { ...tone, name: null } : null;
+}
+function toneIn(parent, reader, placeholder) {
+  const color = elements(parent).find((child) => BASES[child.localName ?? ""]);
+  if (!color)
+    return null;
+  const base = BASES[color.localName ?? ""](color, reader, placeholder);
+  return base && elements(color).reduce((tone, change) => transform(tone, change, reader), base);
+}
+var TRANSFORMS = {
+  alpha: (tone, value) => ({ ...tone, alpha: clamp(value) }),
+  alphaMod: (tone, value) => ({ ...tone, alpha: clamp(tone.alpha * value) }),
+  alphaOff: (tone, value) => ({ ...tone, alpha: clamp(tone.alpha + value) }),
+  lumMod: (tone, value) => hsl(tone, ([h, s, l]) => [h, s, l * value]),
+  lumOff: (tone, value) => hsl(tone, ([h, s, l]) => [h, s, l + value]),
+  satMod: (tone, value) => hsl(tone, ([h, s, l]) => [h, s * value, l]),
+  satOff: (tone, value) => hsl(tone, ([h, s, l]) => [h, s + value, l]),
+  hueMod: (tone, value) => hsl(tone, ([h, s, l]) => [h * value, s, l]),
+  hueOff: (tone, value) => hsl(tone, ([h, s, l]) => [h + value * 1e5 / 60000 / 360, s, l]),
+  shade: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => fromLinear(toLinear(channel) * value)) }),
+  tint: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => fromLinear(1 - (1 - toLinear(channel)) * value)) }),
+  inv: (tone) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => 1 - channel) }),
+  gray: (tone) => {
+    const luma = 0.299 * tone.rgb[0] + 0.587 * tone.rgb[1] + 0.114 * tone.rgb[2];
+    return { name: null, alpha: tone.alpha, rgb: [luma, luma, luma] };
+  },
+  comp: (tone) => hsl(tone, ([h, s, l]) => [h + 0.5, s, l])
+};
+function transform(tone, change, reader) {
+  const apply = TRANSFORMS[change.localName ?? ""];
+  if (!apply)
+    return tone;
+  const base = tone.name && change.localName !== "alpha" && change.localName !== "alphaMod" && change.localName !== "alphaOff" ? { ...tone, rgb: resolved(tone, reader) } : tone;
+  return apply(base, number3(change, "val") / 1e5);
+}
+function hsl(tone, change) {
+  const [h, s, l] = change(toHsl(tone.rgb));
+  return { name: null, alpha: tone.alpha, rgb: fromHsl([(h % 1 + 1) % 1, clamp(s), clamp(l)]) };
+}
+function toHsl([r, g, b]) {
+  const [high, low] = [Math.max(r, g, b), Math.min(r, g, b)];
+  const l = (high + low) / 2;
+  if (high === low)
+    return [0, 0, l];
+  const d = high - low;
+  const s = l > 0.5 ? d / (2 - high - low) : d / (high + low);
+  const h = high === r ? (g - b) / d + (g < b ? 6 : 0) : high === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+function fromHsl([h, s, l]) {
+  if (!s)
+    return [l, l, l];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const channel = (t) => {
+    const u = (t % 1 + 1) % 1;
+    return u < 1 / 6 ? p + (q - p) * 6 * u : u < 1 / 2 ? q : u < 2 / 3 ? p + (q - p) * (2 / 3 - u) * 6 : p;
+  };
+  return [channel(h + 1 / 3), channel(h), channel(h - 1 / 3)];
+}
+function toLinear(channel) {
+  return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+}
+function fromLinear(channel) {
+  const value = clamp(channel);
+  return value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
+}
+
+// src/forge/import.ts
+var isRaw4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var fromTemplate = (b) => isRaw4(b) && (b.from !== undefined || b.keep !== undefined);
+var round3 = (value) => Math.round(value * 100) / 100;
+var SCRIPTS = [[/^zh[-_](tw|hk|mo|hant)/i, "Hant"], [/^zh/i, "Hans"], [/^ja/i, "Jpan"], [/^ko/i, "Hang"]];
+function textDefaults2(presentation) {
+  const styles = find(presentation.pkg.xml(firstMaster(presentation)).documentElement, "p:txStyles");
+  const sources = [["\u6BCD\u7248\u7684\u666E\u901A\u6587\u5B57\u6837\u5F0F", styles && find(styles, "p:otherStyle")], ["\u6587\u7A3F\u7684\u9ED8\u8BA4\u6587\u5B57\u6837\u5F0F", find(presentation.root, "p:defaultTextStyle")]];
+  return sources.flatMap(([label, list]) => {
+    const level = list && find(list, "a:lvl1pPr");
+    const run = level && find(level, "a:defRPr");
+    if (!run)
+      return [];
+    const fill = find(run, "a:solidFill");
+    const color = fill && find(fill, "a:schemeClr")?.getAttribute("val");
+    const [latin, ea] = ["a:latin", "a:ea"].map((tag) => find(run, tag)?.getAttribute("typeface") ?? "+mn");
+    const odd = [
+      (run.getAttribute("sz") ?? "1800") !== "1800" ? `\u5B57\u53F7 ${Number(run.getAttribute("sz")) / 100}pt` : "",
+      fill && color !== "tx1" ? "\u989C\u8272\u4E0D\u662F #tx1" : "",
+      !latin.startsWith("+mn") || !ea.startsWith("+mn") ? "\u5B57\u4F53\u4E0D\u662F\u6B63\u6587\u4E3B\u9898\u5B57\u4F53" : ""
+    ].filter(Boolean);
+    return odd.length ? [`\u6A21\u677F${label}\u662F${odd.join("\u3001")}\uFF0C\u7F51\u9875\u6309 18pt\u3001#tx1\u3001\u6B63\u6587\u4E3B\u9898\u5B57\u4F53\u753B\u3002\u5757\u6CA1\u5199\u5B57\u53F7\u3001\u989C\u8272\u3001\u5B57\u4F53\u65F6\u4E24\u8FB9\u4F1A\u4E0D\u4E00\u6837\uFF1A\u5728 ${DECK_FILE} \u7684 st \u91CC\u5199\u660E`] : [];
+  });
+}
+function themeOf(presentation, langs) {
+  const theme = readTheme(presentation.pkg, presentation.part);
+  const script = langs.flatMap((lang) => SCRIPTS.filter(([pattern]) => pattern.test(lang)).map(([, name]) => name))[0];
+  const fonts = THEME_FONTS.flatMap((name) => {
+    const own = theme.fonts[name] ?? {};
+    const ea = own.ea || (script ? scriptFace(presentation.pkg, presentation.part, name, script) : undefined);
+    const faces = { ...own, ...ea ? { ea } : {} };
+    return Object.keys(faces).length ? [[name, faces]] : [];
+  });
+  return { colors: theme.colors, fonts: Object.fromEntries(fonts) };
+}
+function fingerprint(path) {
+  return createHash3("sha256").update(readFileSync11(path)).digest("hex").slice(0, 16);
+}
+function templateOf(root, template) {
+  const path = resolve3(root, template);
+  if (!existsSync7(path) || !statSync6(path).isFile())
+    throw new DeckError(`deck.json \u7684 pptx.template \u6307\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${template}`);
+  return realpathSync3(path);
+}
+function requireImported(deck) {
+  const template = deck.config.pptx.template;
+  if (template && deck.imported === null)
+    throw new DeckError(`deck.json \u5199\u4E86\u6A21\u677F ${template}\uFF0C\u8FD8\u6CA1\u5BFC\u5165\u3002\u5148\u8DD1\uFF1Abun skeleton/cli.js import-template ${template}`);
+}
+function drift(deck) {
+  const template = deck.config.pptx.template;
+  if (!template || deck.imported === null)
+    return null;
+  const path = resolve3(deck.root, template);
+  if (!existsSync7(path))
+    return `\u6A21\u677F\u6587\u4EF6 ${template} \u4E0D\u5728\u4E86\u3002\u7F51\u9875\u7167\u6837\u62FC\uFF0C\u8F6C PPTX \u8981\u7528\u5B83`;
+  if (fingerprint(path) !== deck.imported)
+    return `\u6A21\u677F\u6587\u4EF6 ${template} \u548C\u4E0A\u6B21\u5BFC\u5165\u65F6\u4E0D\u4E00\u6837\u3002\u7A3F\u5B50\u6CA1\u53D8\uFF1B\u8981\u7528\u65B0\u6A21\u677F\uFF0C\u8DD1 bun skeleton/cli.js import-template ${template} --replace`;
+  return null;
+}
+function keptLine(deck) {
+  const kept = layersOf(deck).flatMap(([where, layer]) => (layer.blocks.get(deck.langs[0]) ?? []).filter((b) => b.keep !== undefined).map((b) => `${layerName(where)}\u7684\u300C${typeof b.name === "string" && b.name ? b.name : `\u539F\u4EF6 ${b.keep}`}\u300D`));
+  return kept.length ? `\u539F\u4EF6 ${kept.length} \u4E2A\uFF1A${kept.join("\u3001")}\u3002PPTX \u91CC\u539F\u6837\u4FDD\u7559\uFF0C\u7F51\u9875\u4E0A\u662F\u5E26\u540D\u5B57\u7684\u865A\u7EBF\u6846\uFF1B\u53EA\u80FD\u5220\uFF0C\u4E0D\u80FD\u632A\u3001\u4E0D\u80FD\u6539` : null;
+}
+function layerName(where) {
+  const name = where.slice(`${DECK_FILE} \u7684 `.length);
+  return name === "master" ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${name.slice("layouts.".length)}\u300D`;
+}
+function open(path, given) {
+  try {
+    return openTemplate(path);
+  } catch (error) {
+    if (error instanceof ForgeError)
+      throw new DeckError(`\u6253\u4E0D\u5F00\u6A21\u677F ${given}\uFF1A${error.message}`);
+    throw error;
+  }
+}
+function visible(presentation, part) {
+  const root = presentation.pkg.xml(part).documentElement;
+  return topShapes(root).some((shape) => !nonVisual(shape).hidden) || !!find(find(root, "p:cSld"), "p:bg");
+}
+function wanted(presentation, used) {
+  const master = firstMaster(presentation);
+  const seen = new Set;
+  return presentation.layouts().filter((layout) => {
+    if (seen.has(layout.name))
+      return false;
+    const own = presentation.pkg.related(layout.part, REL.slideMaster)[0];
+    const showsMaster = presentation.pkg.xml(layout.part).documentElement.getAttribute("showMasterSp") !== "0";
+    const take = used.has(layout.name) || visible(presentation, layout.part) || own !== master && showsMaster && visible(presentation, own);
+    if (take)
+      seen.add(layout.name);
+    return take;
+  });
+}
+function piece(read, name, master) {
+  return { name, bg: read.bg, master, blocks: read.blocks, kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
+}
+function layoutPiece(presentation, layout, theme) {
+  const where = `\u6A21\u677F\u7248\u5F0F\u300C${layout.name}\u300D`;
+  const own = presentation.pkg.related(layout.part, REL.slideMaster)[0];
+  const showsMaster = presentation.pkg.xml(layout.part).documentElement.getAttribute("showMasterSp") !== "0";
+  const read = readPart(presentation, layout.part, where, theme);
+  if (own === firstMaster(presentation))
+    return piece(read, layout.name, showsMaster);
+  const parent = readPart(presentation, own, `${where}\u6240\u5728\u7684\u53E6\u4E00\u4E2A\u6BCD\u7248`, theme);
+  const out = piece(read, layout.name, false);
+  out.bg = read.bg ?? parent.bg;
+  if (!showsMaster)
+    return out;
+  out.blocks = [...parent.blocks.filter((b) => b.keep === undefined), ...out.blocks];
+  out.warnings = [...parent.warnings, ...parent.kept.map((k) => `${where}\u6240\u5728\u7684\u53E6\u4E00\u4E2A\u6BCD\u7248\u4E0A\u7684\u300C${k.name}\u300D\u662F${k.why}\uFF0C\u6CA1\u642C`), ...out.warnings];
+  for (const [key, image] of parent.images)
+    out.images.set(key, image);
+  return out;
+}
+function takenIds(deck) {
+  const out = new Set;
+  const visit = (list) => list.forEach((b) => {
+    if (fromTemplate(b))
+      return;
+    if (typeof b.id === "string")
+      out.add(b.id);
+    if (Array.isArray(b.group))
+      visit(b.group);
+  });
+  for (const [, layer] of layersOf(deck))
+    for (const list of layer.blocks.values())
+      visit(list);
+  for (const page of deck.pages)
+    for (const side of page.sides.values())
+      visit(side.blocks);
+  return out;
+}
+function named3(pieces, taken) {
+  pieces.forEach((p, k) => {
+    const prefix = p.name === null ? "m" : `l${k}_`;
+    let n = 0;
+    const stamp = (block) => {
+      let id;
+      do
+        id = `${prefix}${++n}`;
+      while (taken.has(id));
+      taken.add(id);
+      return { id, ...block, ...Array.isArray(block.group) ? { group: block.group.map(stamp) } : {} };
+    };
+    p.blocks = p.blocks.map(stamp);
+  });
+}
+function merged(old, fresh, langs, change) {
+  const before = isRaw4(old) ? old : {};
+  const out = {};
+  const bg = fresh ? fresh.bg : before.bg_color;
+  if (typeof bg === "string")
+    out.bg_color = bg;
+  const master = fresh ? fresh.master : before.master !== false;
+  if (fresh?.name !== null && !master)
+    out.master = false;
+  for (const lang of langs) {
+    const list = Array.isArray(before[lang]) ? before[lang] : [];
+    const mine = list.filter((b) => !fromTemplate(b));
+    if (lang === langs[0]) {
+      change.gone = list.length - mine.length;
+      change.mine = mine.map((b) => String(b.id ?? "?"));
+    }
+    out[lang] = [...(fresh?.blocks ?? []).map((b) => ({ ...b })), ...mine];
+  }
+  change.added = fresh?.blocks.length ?? 0;
+  return out;
+}
+function mapping(deck) {
+  const px = deck.config.pptx;
+  const out = new Map;
+  for (const page of deck.pages) {
+    const name = px.layouts.get(page.name) || px.layout;
+    if (name)
+      out.set(page.file, name);
+  }
+  return out;
+}
+function hasContent(deck) {
+  return deck.pages.some((p) => [...p.sides.values()].some((side) => side.blocks.length > 0));
+}
+function slotText(label, slot) {
+  return `${label}\u91CC\u5728 [${slot.bbox.join(", ")}]${slot.size ? `\uFF0C${slot.size}pt` : ""}`;
+}
+function importTemplate(root, given, replace, say = (line) => console.log(line)) {
+  const deck = loadDeck(root, true);
+  const path = resolve3(process.cwd(), given);
+  if (!existsSync7(path) || !statSync6(path).isFile())
+    throw new DeckError(`\u627E\u4E0D\u5230\u6A21\u677F\u6587\u4EF6\uFF1A${given}`);
+  const presentation = open(path, given);
+  const print = fingerprint(path);
+  const [width, height] = presentation.slideSize().map((size) => round3(size / EMU_PER_PT));
+  if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
+    throw new DeckError(`\u6A21\u677F\u7684\u753B\u5E03\u662F ${width}\xD7${height}\uFF0C\u7A3F\u5B50\u662F ${deck.width}\xD7${deck.height}\uFF0C\u7A3F\u5B50\u91CC\u5DF2\u7ECF\u6709\u9875\u9762\u3002\u4E0D\u81EA\u52A8\u7F29\u653E\uFF1A\u6362\u4E00\u4EFD\u540C\u6837\u5927\u5C0F\u7684\u6A21\u677F\uFF0C\u6216\u8005\u5148\u628A ${DECK_FILE} \u7684 width\u3001height \u6539\u6210\u6A21\u677F\u7684\uFF0C\u518D\u632A\u9875\u9762\u4E0A\u7684\u5757`);
+  }
+  const theme = themeOf(presentation, deck.langs);
+  const pages = mapping(deck);
+  const used = new Set([...deck.pages.flatMap((p) => p.layout ? [p.layout] : []), ...pages.values()]);
+  const master = piece(readPart(presentation, firstMaster(presentation), "\u6A21\u677F\u6BCD\u7248", theme), null, true);
+  const layouts = wanted(presentation, used).map((layout) => layoutPiece(presentation, layout, theme));
+  const all = [master, ...layouts];
+  named3(all, takenIds(deck));
+  const raw = deck.raw;
+  const oldLayouts = isRaw4(raw.layouts) ? raw.layouts : {};
+  const names = [...new Set([...Object.keys(oldLayouts), ...layouts.map((l) => l.name)])];
+  const changes = [];
+  const change = (label, fresh) => {
+    const c = { label, gone: 0, added: 0, mine: [], fresh };
+    changes.push(c);
+    return c;
+  };
+  const nextMaster = merged(raw.master, master, deck.langs, change("\u6BCD\u7248", true));
+  const nextLayouts = {};
+  for (const name of names) {
+    const fresh = layouts.find((l) => l.name === name);
+    const layer = merged(oldLayouts[name], fresh, deck.langs, change(`\u7248\u5F0F\u300C${name}\u300D`, !!fresh));
+    const empty = deck.langs.every((l) => !layer[l].length) && layer.bg_color === undefined && layer.master === undefined;
+    if (fresh || !empty || used.has(name))
+      nextLayouts[name] = layer;
+  }
+  const again = deck.imported !== null;
+  if (again && !replace) {
+    say(`${DECK_FILE} \u5DF2\u7ECF\u5BFC\u5165\u8FC7\u6A21\u677F\u3002\u8FD9\u6B21\u7684\u6A21\u677F${deck.imported === print ? "\u548C\u4E0A\u6B21\u4E00\u6837" : "\u548C\u4E0A\u6B21\u4E0D\u4E00\u6837"}\u3002\u52A0 --replace \u4F1A\u8FD9\u6837\u6362\uFF1A`);
+    for (const c of changes)
+      say(`  ${c.label}\uFF1A${c.gone ? `\u6362\u6389\u6765\u81EA\u6A21\u677F\u7684 ${c.gone} \u5757\uFF0C` : ""}${c.fresh ? `\u6362\u4E0A ${c.added} \u5757` : "\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u4E0D\u6362\u4E0A\u65B0\u7684"}${c.mine.length ? `\uFF1B\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : ""}`);
+    say("  \u4E3B\u9898\u8272\u3001\u4E3B\u9898\u5B57\u4F53\u3001\u753B\u5E03\u7167\u65B0\u6A21\u677F\u6539");
+    say("\u6CA1\u5199\u4EFB\u4F55\u6587\u4EF6\u3002\u786E\u8BA4\u8981\u6362\uFF0C\u52A0 --replace \u518D\u8DD1\u4E00\u6B21");
+    return;
+  }
+  for (const piece of all)
+    for (const [key, image] of piece.images) {
+      const file = join9(root, ...key.split("/"));
+      mkdirSync3(dirname2(file), { recursive: true });
+      if (!existsSync7(file) || !readFileSync11(file).equals(Buffer.from(image.bytes)))
+        writeFileSync6(file, image.bytes);
+    }
+  raw.imported = print;
+  raw.width = width;
+  raw.height = height;
+  raw.theme = {
+    colors: Object.fromEntries(SCHEME_COLORS.flatMap((name) => theme.colors[name] ? [[name, `#${theme.colors[name]}`]] : [])),
+    fonts: theme.fonts
+  };
+  raw.master = nextMaster;
+  if (Object.keys(nextLayouts).length)
+    raw.layouts = nextLayouts;
+  else
+    delete raw.layouts;
+  const moved = [], missing = [];
+  for (const page of deck.pages) {
+    const name = pages.get(page.file);
+    if (!name || page.raw.layout !== undefined)
+      continue;
+    if (nextLayouts[name] === undefined)
+      missing.push(`${page.name}\uFF08${name}\uFF09`);
+    else {
+      page.raw.layout = name;
+      moved.push(page.name);
+    }
+  }
+  const json = JSON.parse(readFileSync11(join9(root, "deck.json"), "utf8"));
+  const before = JSON.stringify(json);
+  const px = isRaw4(json.pptx) ? json.pptx : {};
+  const hadLayouts = px.layout !== undefined || px.layouts !== undefined;
+  delete px.layout;
+  delete px.layouts;
+  const shell = relative(root, path).split(sep).join("/");
+  px.template = shell;
+  json.pptx = px;
+  if (JSON.stringify(json) !== before)
+    writeFileSync6(join9(root, "deck.json"), formatForge(json));
+  save(deck, [DECK_FILE, ...deck.pages.filter((p) => moved.includes(p.name)).map((p) => `pages/${p.file}`)]);
+  report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
+  for (const line of textDefaults2(presentation))
+    say(`\u6CE8\u610F\uFF0C${line}`);
+}
+function report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say) {
+  say(`${again ? "\u91CD\u65B0\u5BFC\u5165\u4E86" : "\u5DF2\u5BFC\u5165"}\u6A21\u677F ${given}\uFF1A\u753B\u5E03 ${width}\xD7${height}\uFF0C\u4E3B\u9898\u8272 ${Object.keys(theme.colors).length} \u4E2A\u548C\u4E3B\u9898\u5B57\u4F53\u6284\u8FDB\u4E86 ${DECK_FILE}`);
+  const faces = (name) => `\u897F\u6587 ${theme.fonts[name]?.latin || "\uFF08\u6CA1\u5199\uFF09"}\u3001\u4E1C\u4E9A\u6587\u5B57 ${theme.fonts[name]?.ea || "\uFF08\u6CA1\u5199\uFF09"}`;
+  say(`\u4E3B\u9898\u5B57\u4F53\uFF1A\u6807\u9898 ${faces("major")}\uFF1B\u6B63\u6587 ${faces("minor")}\u3002\u8981\u6362\u5B57\u4F53\uFF0C\u6539 ${DECK_FILE} \u7684 theme.fonts`);
+  all.forEach((p, k) => {
+    const label = p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`;
+    const parts = [p.bg ? `\u5E95\u8272 ${p.bg}` : "", p.name !== null && !p.master ? "\u4E0D\u663E\u793A\u6BCD\u7248" : "", `\u642C\u4E86 ${p.blocks.length - p.kept.length} \u5757`, p.kept.length ? `\u539F\u4EF6 ${p.kept.length} \u4E2A` : ""].filter(Boolean);
+    const c = changes[k];
+    say(`${label}\uFF1A${parts.join("\uFF0C")}${again && c.gone ? `\uFF1B\u6362\u6389\u4E86\u4E0A\u6B21\u5BFC\u5165\u7684 ${c.gone} \u5757` : ""}${c.mine.length ? `\uFF1B\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : ""}`);
+  });
+  for (const c of changes.slice(all.length))
+    if (c.gone)
+      say(`${c.label}\uFF1A\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u62FF\u6389\u4E86\u6765\u81EA\u6A21\u677F\u7684 ${c.gone} \u5757${c.mine.length ? `\uFF0C\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757` : ""}`);
+  const kept = all.flatMap((p) => p.kept.map((k) => `${p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`}\u7684\u300C${k.name}\u300D\uFF08${k.why}\uFF09`));
+  if (kept.length)
+    say(`\u539F\u4EF6 ${kept.length} \u4E2A\uFF1A${kept.join("\u3001")}\u3002PPTX \u91CC\u539F\u6837\u4FDD\u7559\uFF0C\u7F51\u9875\u4E0A\u662F\u5E26\u540D\u5B57\u7684\u865A\u7EBF\u6846`);
+  const images = new Set(all.flatMap((p) => [...p.images.keys()]));
+  if (images.size)
+    say(`\u56FE\u7247\uFF1A${images.size} \u5F20\u5B58\u8FDB\u4E86 assets/master/`);
+  const slots = all.flatMap((p) => p.pageNumber?.bbox ? [slotText(p.name === null ? "\u6BCD\u7248" : `\u7248\u5F0F\u300C${p.name}\u300D`, p.pageNumber)] : []);
+  if (slots.length)
+    say(`\u6A21\u677F\u7684\u9875\u7801\u5360\u4F4D\u7B26\u6CA1\u642C\uFF1A${slots.join("\uFF1B")}\u3002\u8981\u9875\u7801\uFF0C\u5728\u6BCD\u7248\u6216\u7248\u5F0F\u91CC\u7167\u7740\u52A0\u4E00\u5757 {"tbox": {"runs": [{"field": "page"}]}}`);
+  if (moved.length)
+    say(`\u9875\u9762\u7684\u7248\u5F0F\uFF1A${moved.length} \u9875\u5199\u4E0A\u4E86 layout\uFF08${moved.join("\u3001")}\uFF09`);
+  for (const m of missing)
+    say(`\u6CE8\u610F\uFF0Cdeck.json \u7ED9\u9875\u9762 ${m.replace(/\uFF08/, " \u6307\u7684\u7248\u5F0F\u300C").replace(/\uFF09$/, "\u300D")}\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u8FD9\u9875\u6CA1\u5199 layout`);
+  if (hadLayouts)
+    say("deck.json \u7684 pptx.layout\u3001pptx.layouts \u62FF\u6389\u4E86\uFF1A\u54EA\u9875\u7528\u54EA\u4E2A\u7248\u5F0F\u73B0\u5728\u5199\u5728\u9875\u9762\u4E0A");
+  for (const w of all.flatMap((p) => p.warnings))
+    say(`\u6CE8\u610F\uFF0C${w}`);
+}
+
+// src/forge/web/blocks.ts
+import { readFileSync as readFileSync12 } from "fs";
 
 // src/forge/web/geometry.ts
 var NONE = [0, 0, 0, 0];
@@ -24549,15 +25866,15 @@ function shapeOutline(kind, block, w, h) {
 }
 
 // src/forge/web/text.ts
-var DEFAULT_SIZE = 18;
-var LINE_FACTOR = 1.2;
+var DEFAULT_SIZE2 = 18;
+var LINE_FACTOR2 = 1.2;
 var SHIFTED = 2 / 3;
 var INVALID_XML2 = /[\x00-\x08\x0c\x0e-\x1f]/g;
 var AMBIGUOUS = /([\u00A7\u00A8\u00B0\u00B1\u00B4\u00B6\u00B7\u00D7\u00F7\u2010-\u2027\u2030-\u2033\u2035\u203B\u2103\u2116\u2160-\u216B\u2190-\u2199\u2200-\u22FF\u2460-\u24FF\u2500-\u257F\u25A0-\u25FF\u2600-\u26FF]+)/g;
 var ALWAYS_EA = /([\u00D7\u00F7]+)/g;
-var ALIGN2 = { left: "left", center: "center", right: "right", justify: "justify", distributed: "justify" };
+var ALIGN3 = { left: "left", center: "center", right: "right", justify: "justify", distributed: "justify" };
 var SELF = { left: "flex-start", center: "center", right: "flex-end", justify: "flex-start", distributed: "flex-start" };
-var ANCHOR3 = { top: "flex-start", center: "center", middle: "center", bottom: "flex-end" };
+var ANCHOR4 = { top: "flex-start", center: "center", middle: "center", bottom: "flex-end" };
 var WRITING = { vert: "vertical-rl", cw: "vertical-rl", ccw: "sideways-lr", stacked: "vertical-rl" };
 var ROMAN = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
 function family(name) {
@@ -24569,7 +25886,7 @@ function faceList(style, look) {
   return [latin, ea].filter((name) => name).map(family).join(", ");
 }
 function fontCss(style, look, underline = false) {
-  const css = [`font-family:${faceList(style, look)}`, `font-size:${px(style.sizePt ?? DEFAULT_SIZE)}`, `font-weight:${style.bold ? 700 : 400}`, `font-style:${style.italic ? "italic" : "normal"}`];
+  const css = [`font-family:${faceList(style, look)}`, `font-size:${px(style.sizePt ?? DEFAULT_SIZE2)}`, `font-weight:${style.bold ? 700 : 400}`, `font-style:${style.italic ? "italic" : "normal"}`];
   const decoration = [style.underline || underline ? "underline" : "", style.strike ? "line-through" : ""].filter(Boolean).join(" ");
   if (decoration)
     css.push(`text-decoration:${decoration}`);
@@ -24580,17 +25897,17 @@ function fontCss(style, look, underline = false) {
     css.push(`color:${colorCss(color)}`);
   return css.join(";");
 }
-function points2(value) {
+function points3(value) {
   if (typeof value === "string" && strip(value).toLowerCase().endsWith("pt"))
     return toFloat(strip(value).slice(0, -2));
   return toFloat(value);
 }
 function lineHeight(spacing, size) {
   if (spacing === null)
-    return LINE_FACTOR * size;
+    return LINE_FACTOR2 * size;
   if (typeof spacing === "string" && strip(spacing).toLowerCase().endsWith("pt"))
-    return points2(spacing);
-  return toFloat(spacing) * LINE_FACTOR * size;
+    return points3(spacing);
+  return toFloat(spacing) * LINE_FACTOR2 * size;
 }
 function eastAsian(text, cjk, ea) {
   const escaped = escapeHtml(text);
@@ -24666,7 +25983,7 @@ function paragraphHtml(spec, defaults, look, edges, counter, wrap, k, source) {
   const runs = spec.runs.map((run, index) => {
     const runStyle = mergeStyle(style, run.style);
     endStyle = runStyle;
-    const size = runStyle.sizePt ?? DEFAULT_SIZE;
+    const size = runStyle.sizePt ?? DEFAULT_SIZE2;
     sizes.push(size);
     if (run.lineBreak)
       return "<br>";
@@ -24684,18 +26001,18 @@ function paragraphHtml(spec, defaults, look, edges, counter, wrap, k, source) {
     return run.href === null ? span : `<a href="${escapeHtml(run.href)}" style="color:inherit;text-decoration:inherit">${span}</a>`;
   });
   if (!sizes.length)
-    sizes.push(endStyle.sizePt ?? DEFAULT_SIZE);
+    sizes.push(endStyle.sizePt ?? DEFAULT_SIZE2);
   const size = Math.max(...sizes);
   const lineSpacing = spec.lineSpacing === null ? defaults.lineSpacing : spec.lineSpacing;
-  const before = edges.first && !edges.keep ? 0 : points2(spec.spaceBefore ?? defaults.spaceBefore ?? 0);
-  const after = edges.last && !edges.keep ? 0 : points2(spec.spaceAfter ?? defaults.spaceAfter ?? 0);
+  const before = edges.first && !edges.keep ? 0 : points3(spec.spaceBefore ?? defaults.spaceBefore ?? 0);
+  const after = edges.last && !edges.keep ? 0 : points3(spec.spaceAfter ?? defaults.spaceAfter ?? 0);
   const css = [
-    `text-align:${lookup(ALIGN2, alignment) ?? "left"}`,
+    `text-align:${lookup(ALIGN3, alignment) ?? "left"}`,
     `line-height:${px(lineHeight(lineSpacing, size))}`,
     `margin-top:${px(before)}`,
     `margin-bottom:${px(after)}`,
     `font-family:${faceList(endStyle, look)}`,
-    `font-size:${px(endStyle.sizePt ?? DEFAULT_SIZE)}`
+    `font-size:${px(endStyle.sizePt ?? DEFAULT_SIZE2)}`
   ];
   if (alignment === "distributed")
     css.push("text-align-last:justify");
@@ -24750,7 +26067,7 @@ function textBoxHtml(rect, content, block, ctx, look, turn = "") {
     `width:${px(width)}`,
     `height:${px(height)}`,
     `padding:${px(t)} ${px(r)} ${px(b)} ${px(l)}`,
-    `justify-content:${lookup(ANCHOR3, truthy(anchor) ? anchor : "top") ?? "flex-start"}`
+    `justify-content:${lookup(ANCHOR4, truthy(anchor) ? anchor : "top") ?? "flex-start"}`
   ];
   const writing = lookup(WRITING, block.text_dir ?? null);
   if (writing)
@@ -24807,14 +26124,14 @@ var WIDTHS = Object.fromEntries([..." !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHI
   [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584][index] / 1000
 ]));
 function textWidth(text, style) {
-  const size = style.sizePt ?? DEFAULT_SIZE;
+  const size = style.sizePt ?? DEFAULT_SIZE2;
   const em = [...text].reduce((sum, char) => sum + (WIDTHS[char] ?? (char.charCodeAt(0) > 11904 ? 1 : 0.6)), 0);
   return em * size * (style.bold ? 1.06 : 1);
 }
 function lineHeight2(style) {
-  return (style.sizePt ?? DEFAULT_SIZE) * LINE_HEIGHT;
+  return (style.sizePt ?? DEFAULT_SIZE2) * LINE_HEIGHT;
 }
-function group2(digits) {
+function group3(digits) {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 function formatNumber(value, code) {
@@ -24828,7 +26145,7 @@ function formatNumber(value, code) {
   const scaled = percent ? value * 100 : value;
   const fixed = Math.abs(scaled).toFixed(decimals);
   const [whole, fraction] = fixed.split(".");
-  const body = (pattern.includes(",") ? group2(whole) : whole) + (fraction ? `.${fraction}` : "");
+  const body = (pattern.includes(",") ? group3(whole) : whole) + (fraction ? `.${fraction}` : "");
   return `${scaled < 0 && Number(fixed) !== 0 ? "-" : ""}${prefix}${body}${suffix}`;
 }
 function niceStep(rough) {
@@ -24859,7 +26176,7 @@ function scale(values, given, steps) {
 function paintOf2(value) {
   return typeof value === "string" ? parsePaint(value) : null;
 }
-function fillOf(paint, fallback, draw, box) {
+function fillOf2(paint, fallback, draw, box) {
   if (paint === null)
     return `var(--${fallback})`;
   if (!isGradient(paint))
@@ -24882,7 +26199,7 @@ function textSvg(text, draw) {
     `y="${num(text.y)}"`,
     `text-anchor="${text.anchor}"`,
     `dominant-baseline="central"`,
-    `font-size="${num(style.sizePt ?? DEFAULT_SIZE)}"`,
+    `font-size="${num(style.sizePt ?? DEFAULT_SIZE2)}"`,
     `font-family="${escapeHtml(family)}"`,
     `fill="${escapeHtml(color)}"`
   ];
@@ -24909,7 +26226,7 @@ function legendEntries(kind, series, categories) {
   return kind === "pie" || kind === "doughnut" ? categories.map((name, index) => [name, index]) : series.map((item, index) => [item.name, index]);
 }
 function drawLegend(entries, colorOf, position, style, area, draw, asLine) {
-  const size = style.sizePt ?? DEFAULT_SIZE;
+  const size = style.sizePt ?? DEFAULT_SIZE2;
   const key = asLine ? size * 2 : size * 0.45;
   const gap = size * 0.17;
   const across = lineHeight2(style);
@@ -24972,7 +26289,7 @@ function drawAxes(kind, series, categories, axes, style, area, outer, draw) {
   const yStyle = mergeStyle(style, parseSt(isObject(ySpec.labels) ? ySpec.labels.st : undefined));
   const yShown = shown2(ySpec);
   const xShown = shown2(xSpec);
-  const [ySize, xSize] = [yStyle.sizePt ?? DEFAULT_SIZE, xStyle.sizePt ?? DEFAULT_SIZE];
+  const [ySize, xSize] = [yStyle.sizePt ?? DEFAULT_SIZE2, xStyle.sizePt ?? DEFAULT_SIZE2];
   const top = yShown ? Math.max(area.top, outer.top + TOP_ROOM * ySize) : area.top;
   const bottom = xShown ? outer.bottom - CATEGORY_ROOM * xSize : area.bottom;
   const values = series.flatMap((item) => item.values.filter((value) => value !== null));
@@ -25017,12 +26334,12 @@ function drawAxes(kind, series, categories, axes, style, area, outer, draw) {
   return [plot, y, x, slot];
 }
 function seriesColor(item, index, draw, box) {
-  return fillOf(paintOf2(item.spec.fill), ACCENTS[index % ACCENTS.length], draw, box);
+  return fillOf2(paintOf2(item.spec.fill), ACCENTS[index % ACCENTS.length], draw, box);
 }
 function pointColor(item, index, draw, box) {
   const points = Array.isArray(item.spec.points) ? item.spec.points : [];
   const own = points.find((point) => isObject(point) && point.index === index);
-  return fillOf(isObject(own) ? paintOf2(own.fill) : null, ACCENTS[index % ACCENTS.length], draw, box);
+  return fillOf2(isObject(own) ? paintOf2(own.fill) : null, ACCENTS[index % ACCENTS.length], draw, box);
 }
 function drawCartesian(kind, series, categories, spec, style, area, outer, draw) {
   const axes = [];
@@ -25187,7 +26504,7 @@ function renderChart2(block, ctx, web) {
 
 // src/forge/web/table.ts
 var SIDES3 = ["left", "right", "top", "bottom"];
-var ANCHOR4 = { top: "top", center: "middle", middle: "middle", bottom: "bottom" };
+var ANCHOR5 = { top: "top", center: "middle", middle: "middle", bottom: "bottom" };
 function isNumber3(value) {
   return typeof value === "number" || typeof value === "boolean";
 }
@@ -25270,7 +26587,7 @@ function cellHtml(ctx, value, widths, rowSpan, columnSpan, web, at) {
     return width > 0 ? `border-${side}:${px(width)} solid ${strokeCss}` : `border-${side}:none`;
   });
   const inside = (margin, side) => px(Math.max(0, margin - (widths[side] ?? 0) / 2));
-  css.push(`padding:${inside(t, "top")} ${inside(r, "right")} ${inside(b, "bottom")} ${inside(l, "left")}`, `vertical-align:${lookup(ANCHOR4, truthy(anchor) ? anchor : "top") ?? "top"}`);
+  css.push(`padding:${inside(t, "top")} ${inside(r, "right")} ${inside(b, "bottom")} ${inside(l, "left")}`, `vertical-align:${lookup(ANCHOR5, truthy(anchor) ? anchor : "top") ?? "top"}`);
   const fill = paint(ctx, "fill");
   if (fill !== null)
     css.push(`background:${paintCss(fill, ctx.env.scheme)}`);
@@ -25282,19 +26599,19 @@ function cellHtml(ctx, value, widths, rowSpan, columnSpan, web, at) {
 // src/forge/web/blocks.ts
 var MIME2 = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml", tif: "image/tiff", tiff: "image/tiff" };
 var DASHES2 = { dashed: [4, 3], dotted: [1, 1] };
-var ENDS2 = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
+var ENDS3 = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
 var DEFAULT_LINE_WIDTH = 0.75;
 var MARKER = 3;
 var MARKER_FLOOR = 2;
 var TUCK = { triangle: 0.3, stealth: 0.3, arrow: 0.3 };
-var SHAPES = new Set(["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
+var SHAPES2 = new Set(["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
 function nextId(web, kind) {
   web.ids.next += 1;
   return `${web.prefix}${kind}${web.ids.next}`;
 }
 function dataUri(path) {
   const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-  return `data:${MIME2[extension] ?? "application/octet-stream"};base64,${Buffer.from(readFileSync11(path)).toString("base64")}`;
+  return `data:${MIME2[extension] ?? "application/octet-stream"};base64,${Buffer.from(readFileSync12(path)).toString("base64")}`;
 }
 function renderBlocks2(blocks, ctx, web) {
   return blocks.map((block, index) => {
@@ -25318,8 +26635,8 @@ function renderBlock2(block, ctx, web, path) {
   }
 }
 function draw(kind, block, ctx, web) {
-  if (kind !== null && SHAPES.has(kind))
-    return shape(kind, block, ctx, web);
+  if (kind !== null && SHAPES2.has(kind))
+    return shape2(kind, block, ctx, web);
   if (kind === "image")
     return image(block, ctx, web);
   if (kind === "line")
@@ -25329,11 +26646,13 @@ function draw(kind, block, ctx, web) {
   if (kind === "path")
     return freeform(block, "path", parseSvgPath(str(block.path)), ctx, web, true);
   if (kind === "group")
-    return group3(block, ctx, web);
+    return group4(block, ctx, web);
   if (kind === "table")
     return renderTable2(block, ctx, web);
   if (kind === "chart")
     return renderChart2(block, ctx, web);
+  if (kind === "keep")
+    return keep2(block);
   const bbox = resolveBbox(block);
   const keys = Object.keys(block).filter((key) => key !== SOURCE_KEY).sort();
   const reason = kind ? `block type ${repr(kind)} is not supported yet` : `no known block type among ${repr(keys)}`;
@@ -25351,6 +26670,8 @@ function wrap(block, kind, part) {
     attributes.push(`data-id="${escapeHtml(id)}"`);
   if (block._master === true)
     attributes.push("data-master");
+  if (typeof block._layout === "string")
+    attributes.push(`data-layout="${escapeHtml(block._layout)}"`);
   const step = readStep(block.step), enter = readEnter(block.enter);
   if (step !== null) {
     attributes.push(`data-step="${step}"`, `data-enter="${enter?.kind ?? "fade"}"`);
@@ -25372,6 +26693,10 @@ function wrap(block, kind, part) {
   if (turns.length)
     css.push(`transform:${turns.join(" ")}`);
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;
+}
+function keep2(block) {
+  const bbox = resolveBbox(block);
+  return bbox === null ? null : placeholder2(bbox, typeof block.name === "string" && block.name ? block.name : `\u539F\u4EF6 ${str(block.keep)}`);
 }
 function placeholder2(bbox, label) {
   const css = "position:absolute;inset:0;background:#F2F2F2;border:1.5px dashed #999999;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;font:20px Arial;color:#666666;overflow:hidden";
@@ -25436,7 +26761,7 @@ function svg(width, height, defs, body, extra = "") {
   const defsText = defs.length ? `<defs>${defs.join("")}</defs>` : "";
   return `<svg class="g" style="${extra}width:${px(width)};height:${px(height)}" viewBox="0 0 ${num(Math.max(width, 0.001))} ${num(Math.max(height, 0.001))}" preserveAspectRatio="none">${defsText}${body}</svg>`;
 }
-function shape(kind, block, ctx, web) {
+function shape2(kind, block, ctx, web) {
   const bbox = resolveBbox(block);
   if (bbox === null) {
     warn(ctx, `${kind} has no usable bbox; skipped`);
@@ -25486,7 +26811,7 @@ function image(block, ctx, web) {
       const given = paint(ctx, key);
       return given !== null && !isGradient(given) ? `#${rgbOf(given, ctx.env.scheme)}` : null;
     };
-    const markup = recolor(decodeUtf8(readFileSync11(path)).replace(/\r\n?/g, `
+    const markup = recolor(decodeUtf8(readFileSync12(path)).replace(/\r\n?/g, `
 `), solid("stroke"), solid("fill"));
     src = `data:image/svg+xml;base64,${Buffer.from(markup).toString("base64")}`;
   } else
@@ -25560,10 +26885,10 @@ function line(block, ctx, web) {
   const strokePaint = paint(lineCtx, "stroke");
   const strokeColor = strokePaint === null ? "none" : colorCss(isGradient(strokePaint) ? strokePaint.stops.at(-1) : strokePaint, opacity);
   const length = Math.hypot(x2 - x1, y2 - y1);
-  const backs = [0, 1].map((index) => ENDS2.has(str(ends[index] ?? "none")) ? tuck(str(ends[index]), width, length) : 0);
+  const backs = [0, 1].map((index) => ENDS3.has(str(ends[index] ?? "none")) ? tuck(str(ends[index]), width, length) : 0);
   const markers = ["start", "end"].flatMap((side, index) => {
     const kind = str(ends[index] ?? "none");
-    if (!ENDS2.has(kind))
+    if (!ENDS3.has(kind))
       return [];
     const id = nextId(web, "m");
     defs.push(marker(kind, id, strokeColor, width, backs[index]));
@@ -25609,7 +26934,7 @@ function freeform(block, kind, segments, ctx, web, filled) {
   const text = textBoxHtml(local(bbox), content, block, ctx, web.look, textTurn(block, web));
   return { rect: bbox, inner: svg(width, height, defs, body, flipCss(block) + shadowCss(block)) + text };
 }
-function group3(block, ctx, web) {
+function group4(block, ctx, web) {
   const members = block.group;
   if (!Array.isArray(members))
     throw new PythonTypeError("group must be a list of blocks");
@@ -25764,16 +27089,11 @@ if (document.fonts) document.fonts.ready.then(run);
 })();`;
 
 // src/forge/web/render.ts
-import { readFileSync as readFileSync12 } from "fs";
+import { readFileSync as readFileSync13 } from "fs";
 var DEFAULT_EAST_ASIAN = "Microsoft YaHei";
-function deckLook(document2, baseDir) {
-  let presentation;
-  if (document2.template)
-    presentation = openTemplate(templatePath(document2.template, baseDir));
-  else {
-    presentation = Presentation.open(readFileSync12(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
-    prepareTemplate(presentation);
-  }
+function deckLook(document2) {
+  const presentation = Presentation.open(readFileSync13(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
+  prepareTemplate(presentation);
   const colors = scheme(presentation, document2.theme);
   const minor = readTheme(presentation.pkg, presentation.part).fonts.minor ?? {};
   return { scheme: colors, latin: minor.latin || "Arial", ea: minor.ea || DEFAULT_EAST_ASIAN };
@@ -25800,7 +27120,7 @@ function pageNumbers(document2) {
     return page++;
   });
 }
-function background2(value, ctx) {
+function background3(value, ctx) {
   if (!value)
     return "";
   try {
@@ -25822,7 +27142,10 @@ function section(document2, index, look, options, warnings) {
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document2)[index] }, dumpPanel(panel));
   const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `f${index + 1}-`, mirror: [1, 1] };
   const macroWarning = (path, message) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
-  const body = renderBlocks2(expandBlocks(panel.blocks, macroWarning), ctx, web);
+  const layout = panel.layout === null ? null : document2.layouts[panel.layout] ?? null;
+  const layer = (blocks, marks, path) => renderBlocks2(expandBlocks(options.marks ? blocks.map((block) => ({ ...block, ...marks })) : blocks, macroWarning, path), child(ctx, {}, path), web);
+  const under = panel.master ? [document2.master && (layout?.master ?? true) ? layer(document2.master.blocks, { _master: true }, "master") : "", layout ? layer(layout.blocks, { _master: true, _layout: panel.layout }, `layouts/${panel.layout}`) : ""] : [];
+  const body = [...under, renderBlocks2(expandBlocks(panel.blocks, macroWarning), ctx, web)].join("");
   if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
   const name = options.pages?.[index] ?? String(index + 1).padStart(2, "0");
@@ -25838,18 +27161,18 @@ function section(document2, index, look, options, warnings) {
   const effect = panel.transition?.effect;
   if (typeof effect === "string" && TRANSITIONS2.includes(effect))
     attributes.push(`data-transition="${effect}"`);
-  const style = background2(panel.bg_color, ctx);
+  const style = background3(panel.bg_color ?? layout?.bg_color ?? document2.master?.bg_color ?? null, ctx);
   return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
 }
 function renderDeckHtml(document2, options) {
-  const look = deckLook(document2, options.baseDir);
+  const look = deckLook(document2);
   const warnings = [];
   const sections = document2.panels.map((_, index) => section(document2, index, look, options, warnings));
   return { sections, css: css(document2, look), script: LINEBREAK_SCRIPT, warnings };
 }
 function renderPanelHtml(document2, index, options) {
   const warnings = [];
-  return { html: section(document2, index, deckLook(document2, options.baseDir), options, warnings), warnings };
+  return { html: section(document2, index, deckLook(document2), options, warnings), warnings };
 }
 
 // src/forge/web/shell.ts
@@ -26087,15 +27410,15 @@ function guidesHtml(guides) {
 
 // src/forge/build.ts
 var BUNDLED = basename4(import.meta.dir) === "skeleton";
-var FRONT = BUNDLED ? import.meta.dir : join9(import.meta.dir, "..", "..", "skill", "skeleton");
-var OWN_FRONT = BUNDLED ? import.meta.dir : join9(import.meta.dir, "front");
+var FRONT = BUNDLED ? import.meta.dir : join10(import.meta.dir, "..", "..", "skill", "skeleton");
+var OWN_FRONT = BUNDLED ? import.meta.dir : join10(import.meta.dir, "front");
 var OWN = new Set(["forge-edit.js", "forge-edit.css"]);
 var FINAL_MARK = /\sdata-(?:page-)?for=/;
 var CJK2 = /[\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/g;
 var DEV_STYLE = ["review.css", "versions.css", "shell.css", "edit.css", "forge-edit.css"];
 var DEV_SCRIPT = ["review.js", "versions.js", "forge-edit.js"];
 function front(name, final) {
-  const text = readText(join9(OWN.has(name) ? OWN_FRONT : FRONT, name)).replace(/\n+$/, "");
+  const text = readText(join10(OWN.has(name) ? OWN_FRONT : FRONT, name)).replace(/\n+$/, "");
   return final ? text.replace(DEV_BLOCK, "") : text;
 }
 function noteHtml(note, marked) {
@@ -26131,23 +27454,15 @@ function listing(deck) {
     if (!flats[0].pages.length)
       throw new DeckError(`\u7248\u672C ${vid} \u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B`);
     const panels = flats.map((f) => f.doc.panels);
-    const body = JSON.stringify([flats[0].pages.map((p) => p.name), panels.map((list) => list.map(({ memo: _, ...p }) => p))]);
+    const body = JSON.stringify([flats[0].pages.map((p) => p.name), panels.map((list) => list.map(({ memo: _, ...p }) => p)), flats.map((f) => [f.doc.master, f.doc.layouts])]);
     const whole = JSON.stringify([body, panels.map((list) => list.map((p) => p.memo ?? null))]);
     out.push({ id: vid, name: v.name, audience: v.audience, notes: v.notes, count: flats[0].pages.length, body: first(seenBody, body, vid), same: first(seenAll, whole, vid) });
   }
   return out;
 }
 function assetUrl(root) {
-  const assets = join9(root, "assets") + sep;
-  return (path) => path.startsWith(assets) ? relative(root, path).split(sep).join("/") : dataUri(path);
-}
-function markMaster(deck, flat, lang) {
-  const count = deck.config.pptx.template ? 0 : deck.master.get(lang).length;
-  flat.doc.panels.forEach((panel, k) => {
-    if (flat.pages[k].master)
-      panel.blocks = panel.blocks.map((b, i) => i < count ? { ...b, _master: true } : b);
-  });
-  return flat;
+  const assets = join10(root, "assets") + sep2;
+  return (path) => path.startsWith(assets) ? relative2(root, path).split(sep2).join("/") : dataUri(path);
 }
 function withFile(html, page) {
   return html.replace(/^<section /, `<section data-file="${escape3(`pages/${page.file}`)}" `);
@@ -26157,8 +27472,8 @@ function pageHtml(deck, file) {
   if (k < 0)
     throw new DeckError(`${file} \u4E0D\u5728\u7A3F\u5B50\u91CC\u4E86\uFF0C\u5237\u65B0\u518D\u770B`);
   const secs = Object.fromEntries(deck.langs.map((lang) => {
-    const flat = markMaster(deck, flatten(deck, lang, null), lang);
-    const { html } = renderPanelHtml(validateDocument(flat.doc), k, { baseDir: deck.root, pages: flat.pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root) });
+    const flat = flatten(deck, lang, null);
+    const { html } = renderPanelHtml(validateDocument(flat.doc), k, { baseDir: deck.root, pages: flat.pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
     return [lang, inlineAssets(deck.root, withFile(html, deck.pages[k]))];
   }));
   return { name: deck.pages[k].name, secs };
@@ -26170,14 +27485,13 @@ async function assemble2(deck, vid, notesUi = true) {
   const byLang = new Map, warnings = [];
   let css = "", pages = [], size = [0, 0];
   for (const lang of deck.langs) {
-    const flat = vid === null ? markMaster(deck, flatten(deck, lang, vid), lang) : flatten(deck, lang, vid);
+    const flat = flatten(deck, lang, vid);
     pages = flat.pages;
     if (!pages.length)
       throw new DeckError("\u8FD9\u4E00\u7248\u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B");
-    warnings.push(...flat.warnings);
     const parsed = validateDocument(flat.doc);
     size = [parsed.width * SCALE, parsed.height * SCALE];
-    const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map((p) => p.name), lang, assetUrl: assetUrl(root) });
+    const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map((p) => p.name), lang, assetUrl: assetUrl(root), marks: !final });
     css = web.css;
     byLang.set(lang, final ? [...web.sections] : web.sections.map((html, k) => withFile(html, pages[k])));
     warnings.push(...web.warnings.map((w) => `\u753B${deck.langs.length > 1 ? ` ${lang} ` : ""}\u7F51\u9875\u65F6\uFF1A${w}`));
@@ -26242,8 +27556,9 @@ function audiencesIn(deck) {
     if (Array.isArray(b.group))
       blocks(b.group);
   });
-  for (const list of deck.master.values())
-    blocks(list);
+  for (const [, layer] of layersOf(deck))
+    for (const list of layer.blocks.values())
+      blocks(list);
   for (const p of deck.pages) {
     if (p.hidden)
       continue;
@@ -26256,10 +27571,10 @@ function audiencesIn(deck) {
   return out;
 }
 function skeletonVersion(root) {
-  const file = join9(root, "skeleton", "VERSION");
-  return existsSync8(file) ? readFileSync13(file, "utf8").trim() : "dev";
+  const file = join10(root, "skeleton", "VERSION");
+  return existsSync8(file) ? readFileSync14(file, "utf8").trim() : "dev";
 }
-function report(deck, name, out, info, say) {
+function report2(deck, name, out, info, say) {
   const langs = deck.langs, shownNames = info.pages.map((p) => p.name);
   say(`\u5DF2\u62FC\u597D ${name}\uFF1A${shownNames.length} \u9875 \xD7 ${langs.length} \u79CD\u8BED\u8A00\uFF0C${Math.floor(Buffer.byteLength(out) / 1024)} KB\uFF0C\u9AA8\u67B6 ${skeletonVersion(deck.root)}`);
   if (info.view === null) {
@@ -26282,6 +27597,11 @@ function report(deck, name, out, info, say) {
   say("\u9875\u53F7\uFF1A" + info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "\uFF08\u9690\u85CF\uFF09" : "")).join("  "));
   for (const w of info.warnings)
     say("\u6CE8\u610F\uFF0C" + w);
+  const changed = drift(deck), kept = keptLine(deck);
+  if (changed)
+    say("\u6CE8\u610F\uFF0C" + changed);
+  if (kept)
+    say(kept);
   const hidden = info.pages.filter((p) => p.hidden).map((p) => p.name);
   if (hidden.length)
     say("\u9690\u85CF\uFF1A" + hidden.join("  "));
@@ -26312,19 +27632,20 @@ function stampIds(deck, say) {
 }
 async function build(root, vid, say = (line) => console.log(line)) {
   const deck = loadDeck(root);
+  requireImported(deck);
   const written = stampIds(deck, say);
   const name = vid === null ? "index.html" : outputName(root, deck.config, vid);
   const [out, info] = await assemble2(deck, vid);
-  const tmp = join9(root, `.${name}.tmp`);
-  writeFileSync6(tmp, out);
-  renameSync3(tmp, join9(root, name));
-  report(deck, name, out, info, say);
+  const tmp = join10(root, `.${name}.tmp`);
+  writeFileSync7(tmp, out);
+  renameSync3(tmp, join10(root, name));
+  report2(deck, name, out, info, say);
   return { info, written };
 }
 
 // src/forge/check.ts
-import { writeFileSync as writeFileSync7 } from "fs";
-import { join as join10 } from "path";
+import { writeFileSync as writeFileSync8 } from "fs";
+import { join as join11 } from "path";
 
 // src/forge/web/overflow.ts
 function measure(lang, scale) {
@@ -26396,6 +27717,7 @@ function overflowText(o) {
 // src/forge/check.ts
 async function check(root, lang, say = (line) => console.log(line)) {
   const deck = loadDeck(root);
+  requireImported(deck);
   stampIds(deck, say);
   if (lang && !deck.langs.includes(lang))
     throw new DeckError(`deck.forge \u7684 langs \u91CC\u6CA1\u6709 ${lang}`);
@@ -26403,17 +27725,20 @@ async function check(root, lang, say = (line) => console.log(line)) {
   for (const [vid, v] of deck.config.versions)
     if (!byAudience.has(v.audience))
       byAudience.set(v.audience, vid);
-  const script = readText(join10(FRONT, "layout.js"));
+  const script = readText(join11(FRONT, "layout.js"));
   const work = workDir("deck-check-");
-  const chrome = Chrome.open(join10(work.path, "chrome"));
-  const lines = [...motionProblems(deck)];
+  const chrome = Chrome.open(join11(work.path, "chrome"));
+  const changed = drift(deck), kept = keptLine(deck);
+  if (kept)
+    say(kept);
+  const lines = [...changed ? [changed] : [], ...motionProblems(deck)];
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {
       const [html, info] = await assemble2(deck, vid, false);
       lines.push(...info.warnings);
-      const page = join10(work.path, `check-${audience}.html`);
-      writeFileSync7(page, html);
+      const page = join11(work.path, `check-${audience}.html`);
+      writeFileSync8(page, html);
       for (const l of lang ? [lang] : deck.langs) {
         await load2(chrome, s, page, l, script);
         await evaluate(chrome, s, "window.DECK.still && window.DECK.still()");
@@ -26439,25 +27764,25 @@ async function check(root, lang, say = (line) => console.log(line)) {
 }
 
 // src/forge/newdeck.ts
-import { cpSync as cpSync2, existsSync as existsSync10, readdirSync as readdirSync6, readFileSync as readFileSync15, rmSync as rmSync3, writeFileSync as writeFileSync9 } from "fs";
-import { basename as basename6, join as join12 } from "path";
+import { cpSync as cpSync2, existsSync as existsSync10, readdirSync as readdirSync6, readFileSync as readFileSync16, rmSync as rmSync3, writeFileSync as writeFileSync10 } from "fs";
+import { basename as basename6, join as join13 } from "path";
 import { parseArgs as parseArgs2 } from "util";
 
 // src/deck/newdeck.ts
-import { cpSync, existsSync as existsSync9, readdirSync as readdirSync5, readFileSync as readFileSync14, realpathSync as realpathSync4, rmSync as rmSync2, writeFileSync as writeFileSync8 } from "fs";
+import { cpSync, existsSync as existsSync9, readdirSync as readdirSync5, readFileSync as readFileSync15, realpathSync as realpathSync4, rmSync as rmSync2, writeFileSync as writeFileSync9 } from "fs";
 import { homedir as homedir5 } from "os";
-import { basename as basename5, dirname as dirname2, join as join11, resolve as resolve4 } from "path";
+import { basename as basename5, dirname as dirname3, join as join12, resolve as resolve4 } from "path";
 var SKIP = new Set([".DS_Store"]);
-function resolved(raw) {
+function resolved2(raw) {
   const full = resolve4(raw === "~" || raw.startsWith("~/") ? homedir5() + raw.slice(1) : raw);
   let known = full;
   while (!existsSync9(known))
-    known = dirname2(known);
-  return join11(realpathSync4(known), full.slice(known.length));
+    known = dirname3(known);
+  return join12(realpathSync4(known), full.slice(known.length));
 }
 function versionOf2(skill) {
-  const file = join11(skill, "VERSION");
-  return existsSync9(file) ? strip(readFileSync14(file, "utf8")) : "dev";
+  const file = join12(skill, "VERSION");
+  return existsSync9(file) ? strip(readFileSync15(file, "utf8")) : "dev";
 }
 function run(args, cwd) {
   const done = Bun.spawnSync(args, { cwd, stdout: "inherit", stderr: "inherit" });
@@ -26465,8 +27790,8 @@ function run(args, cwd) {
     throw new DeckError(`${args.join(" ")} \u5931\u8D25\uFF0C\u9000\u51FA\u7801 ${done.exitCode}`);
 }
 function copySkeleton(skill, deck) {
-  cpSync(join11(skill, "skeleton"), join11(deck, "skeleton"), { recursive: true, filter: (src) => !SKIP.has(basename5(src)) });
-  writeFileSync8(join11(deck, "skeleton", "VERSION"), versionOf2(skill) + `
+  cpSync(join12(skill, "skeleton"), join12(deck, "skeleton"), { recursive: true, filter: (src) => !SKIP.has(basename5(src)) });
+  writeFileSync9(join12(deck, "skeleton", "VERSION"), versionOf2(skill) + `
 `);
 }
 
@@ -26474,10 +27799,10 @@ function copySkeleton(skill, deck) {
 var NEW_USAGE = "\u7528\u6CD5\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.js new <\u7A3F\u5B50\u76EE\u5F55> [--title \u6807\u9898] [--langs zh,en]";
 var UPGRADE_USAGE = "\u7528\u6CD5\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.js upgrade <\u7A3F\u5B50\u76EE\u5F55>";
 function readJson2(path) {
-  return JSON.parse(readFileSync15(path, "utf8"));
+  return JSON.parse(readFileSync16(path, "utf8"));
 }
 function keepLangs(deck, langs) {
-  const path = join12(deck, DECK_FILE);
+  const path = join13(deck, DECK_FILE);
   const raw = readJson2(path);
   const offered = raw.langs;
   const missing = langs.filter((l) => !offered.includes(l));
@@ -26488,10 +27813,10 @@ function keepLangs(deck, langs) {
   raw.langs = langs;
   if (raw.master)
     raw.master = Object.fromEntries(langs.map((l) => [l, raw.master[l]]));
-  writeFileSync9(path, formatForge(raw));
-  for (const file of readdirSync6(join12(deck, "pages"))) {
-    const page = join12(deck, "pages", file);
-    writeFileSync9(page, formatForge(only(readJson2(page))));
+  writeFileSync10(path, formatForge(raw));
+  for (const file of readdirSync6(join13(deck, "pages"))) {
+    const page = join13(deck, "pages", file);
+    writeFileSync10(page, formatForge(only(readJson2(page))));
   }
 }
 async function create(skill, argv) {
@@ -26499,7 +27824,7 @@ async function create(skill, argv) {
   if (positionals.length !== 1)
     throw new UsageError(`${NEW_USAGE}
 \u8981\u7ED9\u4E00\u4E2A\u7A3F\u5B50\u76EE\u5F55`);
-  const deck = resolved(positionals[0]);
+  const deck = resolved2(positionals[0]);
   const langs = values.langs?.split(",").map((l) => l.trim()).filter(Boolean) ?? null;
   if (langs !== null && !langs.length)
     throw new UsageError(`${NEW_USAGE}
@@ -26508,30 +27833,30 @@ async function create(skill, argv) {
     throw new DeckError(`\u76EE\u5F55\u5DF2\u6709\u5185\u5BB9\uFF0C\u4E0D\u8986\u76D6\uFF1A${deck}`);
   if (!Bun.which("git"))
     throw new DeckError("\u65B0\u5EFA\u7A3F\u5B50\u8981\u7528 git\uFF0C\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u627E\u5230\u3002\u5148\u88C5 git\uFF08macOS \u4E0A\u8DD1 xcode-select --install\uFF09\uFF0C\u518D\u65B0\u5EFA");
-  cpSync2(join12(skill, "template"), deck, { recursive: true, filter: (src) => !SKIP.has(basename6(src)) });
+  cpSync2(join13(skill, "template"), deck, { recursive: true, filter: (src) => !SKIP.has(basename6(src)) });
   copySkeleton(skill, deck);
   if (langs !== null)
     keepLangs(deck, langs);
-  const cfgPath = join12(deck, "deck.json");
-  writeFileSync9(cfgPath, JSON.stringify({ ...readJson2(cfgPath), title: values.title || basename6(deck) }, null, 2) + `
+  const cfgPath = join13(deck, "deck.json");
+  writeFileSync10(cfgPath, JSON.stringify({ ...readJson2(cfgPath), title: values.title || basename6(deck) }, null, 2) + `
 `);
-  writeFileSync9(join12(deck, ".gitignore"), `.DS_Store
+  writeFileSync10(join13(deck, ".gitignore"), `.DS_Store
 `);
   run(["git", "init", "-q"], deck);
   await build(deck, null);
   run(["git", "add", "-A"], deck);
   run(["git", "commit", "-q", "-m", `\u5EFA\u7A3F\uFF1A\u9AA8\u67B6 ${versionOf2(skill)}\uFF0C\u5E26\u793A\u8303\u9875`], deck);
   console.log(`\u7A3F\u5B50\u5EFA\u597D\u4E86\uFF1A${deck}
-\u6253\u5F00 ${join12(deck, "index.html")} \u770B\u793A\u8303\u9875\u3002\u5199\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/forge-conventions.md\u3002`);
+\u6253\u5F00 ${join13(deck, "index.html")} \u770B\u793A\u8303\u9875\u3002\u5199\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/forge-conventions.md\u3002`);
 }
 async function upgrade(skill, argv) {
   const { positionals } = parseArgs2({ args: argv, allowPositionals: true, options: {} });
   if (positionals.length !== 1)
     throw new UsageError(`${UPGRADE_USAGE}
 \u8981\u7ED9\u4E00\u4E2A\u7A3F\u5B50\u76EE\u5F55`);
-  const deck = resolved(positionals[0]);
-  const skel = join12(deck, "skeleton");
-  if (!existsSync10(join12(skel, "VERSION")) || !existsSync10(join12(deck, DECK_FILE)))
+  const deck = resolved2(positionals[0]);
+  const skel = join13(deck, "skeleton");
+  if (!existsSync10(join13(skel, "VERSION")) || !existsSync10(join13(deck, DECK_FILE)))
     throw new DeckError(`\u8FD9\u4E0D\u662F\u7528 forge \u7248\u9AA8\u67B6\u5EFA\u7684\u7A3F\u5B50\uFF08\u6CA1\u6709 skeleton/VERSION \u6216 ${DECK_FILE}\uFF09\uFF1A${deck}`);
   const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
   if (status.exitCode !== 0)
@@ -26539,7 +27864,7 @@ async function upgrade(skill, argv) {
   if (status.stdout.toString().trim())
     throw new DeckError(`skeleton/ \u91CC\u6709\u6CA1\u63D0\u4EA4\u7684\u6539\u52A8\uFF0C\u5148\u63D0\u4EA4\u6216\u8FD8\u539F\u518D\u5347\u7EA7\uFF1A
 ` + status.stdout.toString());
-  const old = readFileSync15(join12(skel, "VERSION"), "utf8").trim();
+  const old = readFileSync16(join13(skel, "VERSION"), "utf8").trim();
   rmSync3(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
   await build(deck, null);
@@ -26547,8 +27872,8 @@ async function upgrade(skill, argv) {
 }
 
 // src/forge/pdf.ts
-import { renameSync as renameSync4, writeFileSync as writeFileSync10 } from "fs";
-import { join as join13 } from "path";
+import { renameSync as renameSync4, writeFileSync as writeFileSync11 } from "fs";
+import { join as join14 } from "path";
 
 // src/deck/topdf.ts
 var WIDE_IN = [40 / 3, 7.5];
@@ -26574,6 +27899,7 @@ var CSS_PX_PER_INCH = 96;
 var fitted = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
 async function pdf(root, vid, lang, output, keep) {
   const deck = loadDeck(root);
+  requireImported(deck);
   stampIds(deck, (line) => console.log(line));
   const view = versionOf(deck, vid);
   if (lang && !deck.langs.includes(lang))
@@ -26587,9 +27913,9 @@ async function pdf(root, vid, lang, output, keep) {
     const [width, height] = info.size;
     for (const w of info.warnings)
       console.log("\u6CE8\u610F\uFF0C" + w);
-    const page = join13(scratch.path, "print.html");
-    writeFileSync10(page, html);
-    const chrome = Chrome.open(join13(scratch.path, "chrome"));
+    const page = join14(scratch.path, "print.html");
+    writeFileSync11(page, html);
+    const chrome = Chrome.open(join14(scratch.path, "chrome"));
     try {
       const s = await openPage(chrome);
       await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);
@@ -26608,8 +27934,8 @@ async function pdf(root, vid, lang, output, keep) {
           printBackground: true,
           preferCSSPageSize: false
         }, s, 600);
-        const out = output !== null ? purePath2(output) : join13(root, exportName(root, deck.config, vid, l, ".pdf"));
-        writeFileSync10(out + ".tmp", Buffer.from(printed.data, "base64"));
+        const out = output !== null ? purePath2(output) : join14(root, exportName(root, deck.config, vid, l, ".pdf"));
+        writeFileSync11(out + ".tmp", Buffer.from(printed.data, "base64"));
         renameSync4(out + ".tmp", out);
         console.log(`\u5DF2\u8F6C\u597D ${out}\uFF1A${count} \u9875\uFF08${l}\uFF09`);
         console.log(`\u7248\u672C\uFF1A${versionName(vid, view.name)}`);
@@ -26629,12 +27955,12 @@ async function pdf(root, vid, lang, output, keep) {
 }
 
 // src/forge/serve.ts
-import { existsSync as existsSync14, mkdirSync as mkdirSync6, readdirSync as readdirSync9, readFileSync as readFileSync19, statSync as statSync8, writeFileSync as writeFileSync13 } from "fs";
-import { join as join16 } from "path";
+import { existsSync as existsSync14, mkdirSync as mkdirSync7, readdirSync as readdirSync9, readFileSync as readFileSync20, statSync as statSync8, writeFileSync as writeFileSync14 } from "fs";
+import { join as join17 } from "path";
 
 // src/deck/edit.ts
-import { existsSync as existsSync11, mkdirSync as mkdirSync3, readFileSync as readFileSync16, renameSync as renameSync5, writeFileSync as writeFileSync11 } from "fs";
-import { basename as basename7, dirname as dirname3, join as join14 } from "path";
+import { existsSync as existsSync11, mkdirSync as mkdirSync4, readFileSync as readFileSync17, renameSync as renameSync5, writeFileSync as writeFileSync12 } from "fs";
+import { basename as basename7, dirname as dirname4, join as join15 } from "path";
 
 // src/deck/pages.ts
 class Conflict extends DeckError {
@@ -26720,7 +28046,7 @@ function strictBase64(text) {
 }
 function write2(path, text) {
   const tmp = path + ".tmp";
-  writeFileSync11(tmp, text);
+  writeFileSync12(tmp, text);
   renameSync5(tmp, path);
 }
 var REVIEW_FILES = {
@@ -26730,7 +28056,7 @@ var REVIEW_FILES = {
   "replies.json": { empty: () => ({}), fits: isObj, shape: " {\u2026}" }
 };
 function reviewFile(root, name) {
-  const f = join14(root, "review", name);
+  const f = join15(root, "review", name);
   const { empty, fits, shape } = REVIEW_FILES[name];
   if (!existsSync11(f))
     return empty();
@@ -26758,20 +28084,20 @@ function storedImage(root, oldSrc, name, kind, data) {
   for (let n = 1;; n++) {
     const file = `${stem}${n === 1 ? "" : `-${n}`}${ext.toLowerCase()}`;
     const rel = folder ? `${folder}/${file}` : file;
-    const full = join14(root, rel);
+    const full = join15(root, rel);
     if (!existsSync11(full)) {
-      mkdirSync3(dirname3(full), { recursive: true });
-      writeFileSync11(full, data);
+      mkdirSync4(dirname4(full), { recursive: true });
+      writeFileSync12(full, data);
       return rel;
     }
-    if (readFileSync16(full).equals(data))
+    if (readFileSync17(full).equals(data))
       return rel;
   }
 }
 
 // src/deck/serve.ts
-import { createHash as createHash2 } from "crypto";
-import { copyFileSync, cpSync as cpSync3, existsSync as existsSync12, mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync2, readdirSync as readdirSync7, readFileSync as readFileSync17, renameSync as renameSync6, rmSync as rmSync4, statSync as statSync7, writeFileSync as writeFileSync12 } from "fs";
+import { createHash as createHash4 } from "crypto";
+import { copyFileSync, cpSync as cpSync3, existsSync as existsSync12, mkdirSync as mkdirSync5, mkdtempSync as mkdtempSync2, readdirSync as readdirSync7, readFileSync as readFileSync18, renameSync as renameSync6, rmSync as rmSync4, statSync as statSync7, writeFileSync as writeFileSync13 } from "fs";
 var LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 var NAME2 = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 var PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
@@ -26785,7 +28111,7 @@ function json(status, body) {
   return reply(status, dump(body), "application/json");
 }
 function sha12(data) {
-  return createHash2("sha1").update(data).digest("hex").slice(0, 12);
+  return createHash4("sha1").update(data).digest("hex").slice(0, 12);
 }
 function stamps(paths) {
   const out = new Map;
@@ -26810,15 +28136,15 @@ async function lanIp() {
 }
 
 // src/forge/edit.ts
-import { existsSync as existsSync13, mkdirSync as mkdirSync5, readdirSync as readdirSync8, readFileSync as readFileSync18 } from "fs";
-import { isAbsolute as isAbsolute3, join as join15 } from "path";
+import { existsSync as existsSync13, mkdirSync as mkdirSync6, readdirSync as readdirSync8, readFileSync as readFileSync19 } from "fs";
+import { isAbsolute as isAbsolute3, join as join16 } from "path";
 
 // src/forge/frame.ts
 var SIDES4 = ["left", "top", "width", "height"];
-var round2 = (n) => Math.round(n * 100) / 100;
-var isRaw4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var round4 = (n) => Math.round(n * 100) / 100;
+var isRaw5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isNum2 = (v) => typeof v === "number" && Number.isFinite(v);
-function boxOf(b) {
+function boxOf2(b) {
   const box = Array.isArray(b.bbox) && b.bbox.length === 4 ? b.bbox : null;
   const v = SIDES4.map((k, i) => (k in b) ? b[k] : box ? box[i] : null);
   return v.every(isNum2) ? v : null;
@@ -26858,9 +28184,9 @@ function pathPoints(v) {
     throw e;
   }
 }
-var loose = (b) => Array.isArray(b.group) && !(truthy(b.local_coord ?? null) && boxOf(b));
+var loose = (b) => Array.isArray(b.group) && !(truthy(b.local_coord ?? null) && boxOf2(b));
 function frameOf(b) {
-  const box = boxOf(b);
+  const box = boxOf2(b);
   if ("line" in b) {
     const ends = lineEnds(b.line);
     if (!ends)
@@ -26870,9 +28196,9 @@ function frameOf(b) {
     return [ox + Math.min(x1, x2), oy + Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)];
   }
   if (loose(b))
-    return hull(b.group.filter(isRaw4).map(frameOf).filter((f) => f !== null));
-  if ("image" in b && isRaw4(b.clip))
-    return boxOf(b.clip) ?? box;
+    return hull(b.group.filter(isRaw5).map(frameOf).filter((f) => f !== null));
+  if ("image" in b && isRaw5(b.clip))
+    return boxOf2(b.clip) ?? box;
   if (!box && (("lines" in b) || ("path" in b))) {
     const points = "lines" in b ? polyline(b.lines) : pathPoints(b.path);
     return points ? hull(points.map(([x, y]) => [x, y, 0, 0])) : null;
@@ -26881,7 +28207,7 @@ function frameOf(b) {
 }
 function mapBox(f, m) {
   const [x, y] = m.at([f[0], f[1]]);
-  return [round2(x), round2(y), round2(f[2] * m.sx), round2(f[3] * m.sy)];
+  return [round4(x), round4(y), round4(f[2] * m.sx), round4(f[3] * m.sy)];
 }
 function boxKeys(b, f) {
   const out = { bbox: f };
@@ -26891,12 +28217,12 @@ function boxKeys(b, f) {
   });
   return out;
 }
-var pt = ([x, y]) => `${round2(x)},${round2(y)}`;
+var pt = ([x, y]) => `${round4(x)},${round4(y)}`;
 function scaled2(m) {
   return { at: ([x, y]) => [x * m.sx, y * m.sy], sx: m.sx, sy: m.sy };
 }
 function reshape(b, m) {
-  const box = boxOf(b);
+  const box = boxOf2(b);
   if ("line" in b) {
     const ends = lineEnds(b.line);
     const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
@@ -26906,24 +28232,24 @@ function reshape(b, m) {
     return { line: moved.map(([x, y]) => pt([x - nx, y - ny])).join("->"), ...nb ? boxKeys(b, nb) : {} };
   }
   if (loose(b))
-    return { group: b.group.map((c) => isRaw4(c) && frameOf(c) ? { ...c, ...reshape(c, m) } : c) };
+    return { group: b.group.map((c) => isRaw5(c) && frameOf(c) ? { ...c, ...reshape(c, m) } : c) };
   const out = box ? boxKeys(b, mapBox(box, m)) : {};
   if (Array.isArray(b.group))
-    out.group = b.group.map((c) => isRaw4(c) && frameOf(c) ? { ...c, ...reshape(c, scaled2(m)) } : c);
-  if ("image" in b && isRaw4(b.clip) && boxOf(b.clip))
-    out.clip = { ...b.clip, ...boxKeys(b.clip, mapBox(boxOf(b.clip), m)) };
+    out.group = b.group.map((c) => isRaw5(c) && frameOf(c) ? { ...c, ...reshape(c, scaled2(m)) } : c);
+  if ("image" in b && isRaw5(b.clip) && boxOf2(b.clip))
+    out.clip = { ...b.clip, ...boxKeys(b.clip, mapBox(boxOf2(b.clip), m)) };
   if (Array.isArray(b.col_widths) && b.col_widths.every(isNum2))
-    out.col_widths = b.col_widths.map((w) => round2(w * m.sx));
+    out.col_widths = b.col_widths.map((w) => round4(w * m.sx));
   if (Array.isArray(b.row_heights) && b.row_heights.every(isNum2))
-    out.row_heights = b.row_heights.map((h) => round2(h * m.sy));
+    out.row_heights = b.row_heights.map((h) => round4(h * m.sy));
   const points = "lines" in b ? polyline(b.lines) : ("path" in b) ? pathPoints(b.path) : null;
   if (points) {
     const origin = box ? null : mapBox(frameOf(b), m);
     const move = ([x, y]) => {
       if (!origin)
-        return [round2(x * m.sx), round2(y * m.sy)];
+        return [round4(x * m.sx), round4(y * m.sy)];
       const [mx, my] = m.at([x, y]);
-      return [round2(mx - origin[0]), round2(my - origin[1])];
+      return [round4(mx - origin[0]), round4(my - origin[1])];
     };
     if ("lines" in b)
       out.lines = points.map((p) => pt(move(p))).join(" ");
@@ -26935,7 +28261,7 @@ function reshape(b, m) {
   return out;
 }
 function lineTo(b, [x1, y1, x2, y2]) {
-  const box = boxOf(b);
+  const box = boxOf2(b);
   const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
   return { line: `${pt([x1 - ox, y1 - oy])}->${pt([x2 - ox, y2 - oy])}` };
 }
@@ -26946,17 +28272,17 @@ function reframe(b, from, to) {
 
 // src/forge/edit.ts
 var OPS = ["text", "bbox", "line", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move"];
-var HISTORY = join15("review", "changes.json");
-var NOTES2 = join15("review", "changes.md");
+var HISTORY = join16("review", "changes.json");
+var NOTES2 = join16("review", "changes.md");
 var TEXT_OPS = ["text", "para-add", "para-del", "para-move"];
 var JOINABLE = ["bbox", "fill", "line"];
 var WHAT2 = { text: "\u6539\u5B57", bbox: "\u632A\u4F4D\u7F6E", line: "\u6539\u7EBF", fill: "\u6539\u586B\u5145", image: "\u6362\u56FE", delete: "\u5220\u4E00\u6837", "para-add": "\u52A0\u4E00\u6BB5", "para-del": "\u5220\u4E00\u6BB5", "para-move": "\u632A\u4E00\u6BB5", "row-add": "\u52A0\u4E00\u884C", "row-del": "\u5220\u4E00\u884C", "row-move": "\u632A\u4E00\u884C" };
 var CLASH = Symbol("clash");
-var SHAPES2 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
+var SHAPES3 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 var KEPT = 16;
-var isRaw5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isRaw6 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var label3 = (file, lang, id) => `${file} \u7684 ${lang} \u91CC\u7684\u5757 ${id}`;
+var label4 = (file, lang, id) => `${file} \u7684 ${lang} \u91CC\u7684\u5757 ${id}`;
 
 class Shown {
   texts = new Map;
@@ -26983,43 +28309,43 @@ function parseRaw(text, file) {
       throw e;
     throw new BrokenFile(`${file} \u5199\u574F\u4E86\uFF0C\u4E0D\u662F\u5408\u6CD5\u7684 JSON\uFF08${e.message}\uFF09\u3002\u6539\u597D\u4EE5\u540E\u518D\u8BD5`);
   }
-  if (!isRaw5(data))
+  if (!isRaw6(data))
     throw new BrokenFile(`${file} \u6700\u5916\u5C42\u8981\u662F {\u2026}`);
   return data;
 }
 function langsOf(root) {
-  const langs = parseRaw(readFileSync18(join15(root, DECK_FILE), "utf8"), DECK_FILE).langs;
+  const langs = parseRaw(readFileSync19(join16(root, DECK_FILE), "utf8"), DECK_FILE).langs;
   return Array.isArray(langs) ? langs.filter((l) => typeof l === "string") : [];
 }
 function forgeFiles(root) {
-  const dir = join15(root, "pages");
+  const dir = join16(root, "pages");
   const pages = existsSync13(dir) ? readdirSync8(dir).filter((n) => n.endsWith(".forge")).sort() : [];
   return [DECK_FILE, ...pages.map((f) => `pages/${f}`)];
 }
 function checkFile(root, file) {
   if (file !== DECK_FILE && !/^pages\/[^/\\]+\.forge$/.test(file))
     throw new BadRequest(`file \u8981\u5199 ${DECK_FILE} \u6216 pages/\u67D0\u9875.forge`);
-  if (!existsSync13(join15(root, file)))
+  if (!existsSync13(join16(root, file)))
     throw new Conflict(`${file} \u4E0D\u5728\u4E86\uFF0C\u5237\u65B0\u518D\u6539`);
 }
 function load3(root, file, shown) {
   checkFile(root, file);
-  const text = readFileSync18(join15(root, file), "utf8");
+  const text = readFileSync19(join16(root, file), "utf8");
   return { file, rev: shown.keep(file, text), text, raw: parseRaw(text, file), langs: langsOf(root) };
 }
 function store(root, doc, shown) {
   const text = patchForge(doc.text, doc.raw);
-  write2(join15(root, doc.file), text);
+  write2(join16(root, doc.file), text);
   return shown.keep(doc.file, text);
 }
 function blocksOf(raw, file, lang) {
   const holder = file === DECK_FILE ? raw.master : raw[lang];
-  const list = isRaw5(holder) ? file === DECK_FILE ? holder[lang] : holder.blocks : undefined;
+  const list = isRaw6(holder) ? file === DECK_FILE ? holder[lang] : holder.blocks : undefined;
   return Array.isArray(list) ? list : null;
 }
 function find2(list, id, parent) {
   for (const [k, b] of (list ?? []).entries()) {
-    if (!isRaw5(b))
+    if (!isRaw6(b))
       continue;
     if (b.id === id)
       return { list, k, in: parent };
@@ -27046,7 +28372,7 @@ function merge2(now, from, to) {
     }
     return out;
   }
-  if (isRaw5(now) && isRaw5(from) && isRaw5(to)) {
+  if (isRaw6(now) && isRaw6(from) && isRaw6(to)) {
     const out = { ...now };
     for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
       if (same2(from[k], to[k]))
@@ -27064,7 +28390,7 @@ function merge2(now, from, to) {
   return CLASH;
 }
 function slotFor(list, step) {
-  const at = (id) => typeof id === "string" ? list.findIndex((b) => isRaw5(b) && b.id === id) : -1;
+  const at = (id) => typeof id === "string" ? list.findIndex((b) => isRaw6(b) && b.id === id) : -1;
   if (at(step.next) >= 0)
     return at(step.next);
   if (at(step.prev) >= 0)
@@ -27129,7 +28455,7 @@ function textKey(block) {
     return "tbox";
   if ("preset" in block)
     return "text";
-  const shape = SHAPES2.find((k) => (k in block));
+  const shape = SHAPES3.find((k) => (k in block));
   if (!shape)
     throw new Conflict(`\u5757 ${block.id} \u4E0D\u662F\u5B57\u4E5F\u4E0D\u662F\u5F62\u72B6\uFF0C\u6CA1\u6709\u5B57\u80FD\u6539`);
   return shape;
@@ -27138,8 +28464,8 @@ function isText(v) {
   if (typeof v === "string")
     return true;
   if (Array.isArray(v))
-    return v.length > 0 && v.every((p) => typeof p === "string" || isRaw5(p));
-  return isRaw5(v) && (Array.isArray(v.runs) || typeof v.text === "string");
+    return v.length > 0 && v.every((p) => typeof p === "string" || isRaw6(p));
+  return isRaw6(v) && (Array.isArray(v.runs) || typeof v.text === "string");
 }
 function paras(v) {
   if (Array.isArray(v))
@@ -27149,7 +28475,7 @@ function paras(v) {
 `).map((text) => ({ text }));
   return v === undefined ? [] : [v];
 }
-function slot(edit, size, adding, key = "at") {
+function slot2(edit, size, adding, key = "at") {
   const at = edit[key];
   const top = adding ? size : size - 1;
   if (typeof at !== "number" || !Number.isInteger(at) || at < 0 || at > top)
@@ -27162,14 +28488,14 @@ function moved(list, at, to) {
   return out;
 }
 function blankLike(like, empty) {
-  return isRaw5(like) ? empty(like) : { text: "" };
+  return isRaw6(like) ? empty(like) : { text: "" };
 }
 function paraSteps(edit, block, adding) {
   const key = textKey(block);
   const list = paras(block[key]);
-  const at = slot(edit, list.length, adding);
+  const at = slot2(edit, list.length, adding);
   if (edit.op === "para-move")
-    return [keyStep(edit.lang, block, key, moved(list, at, slot(edit, list.length, false, "to")))];
+    return [keyStep(edit.lang, block, key, moved(list, at, slot2(edit, list.length, false, "to")))];
   const next = [...list];
   if (adding) {
     const value = edit.value ?? blankLike(list[Math.max(at - 1, 0)], ({ text: _t, runs: _r, ...rest }) => ({ ...rest, text: "" }));
@@ -27191,8 +28517,8 @@ function tableSteps(lang, block, at, adding, given) {
   let grow = 0;
   if (adding) {
     const was = rows[like];
-    const value = given ?? (Array.isArray(was) ? was.map(() => "") : isRaw5(was) ? { ...was, tr: Array.isArray(was.tr) ? was.tr.map(() => "") : [] } : { tr: [] });
-    if (!Array.isArray(value) && !(isRaw5(value) && Array.isArray(value.tr)))
+    const value = given ?? (Array.isArray(was) ? was.map(() => "") : isRaw6(was) ? { ...was, tr: Array.isArray(was.tr) ? was.tr.map(() => "") : [] } : { tr: [] });
+    if (!Array.isArray(value) && !(isRaw6(value) && Array.isArray(value.tr)))
       throw new BadRequest('value \u8981\u5199\u4E00\u884C\uFF1A["\u2026", "\u2026"] \u6216 {"tr": ["\u2026", "\u2026"]}');
     nextRows.splice(at, 0, value);
     if (nextHeights)
@@ -27220,15 +28546,15 @@ function rowSteps(doc, edit, adding) {
   const tables = [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
     const block = blockIn(doc, lang, edit.id);
     if (block && !Array.isArray(block.table))
-      throw new Conflict(`${label3(doc.file, lang, edit.id)} \u4E0D\u662F\u8868\u683C`);
+      throw new Conflict(`${label4(doc.file, lang, edit.id)} \u4E0D\u662F\u8868\u683C`);
     return block ? [{ lang, block, size: block.table.length }] : [];
   });
   const size = tables[0].size;
   if (tables.some((t) => t.size !== size))
     throw new Conflict(`\u5757 ${edit.id} \u7684\u8868\u683C\u884C\u6570\u4E24\u79CD\u8BED\u8A00\u4E0D\u4E00\u6837\uFF08${tables.map((t) => `${t.lang} ${t.size} \u884C`).join("\u3001")}\uFF09\uFF0C\u6CA1${adding ? "\u52A0" : "\u5220"}\u3002\u5148\u628A\u4E24\u8FB9\u6539\u6210\u4E00\u6837\u591A\u7684\u884C`);
-  const at = slot(edit, size, adding);
+  const at = slot2(edit, size, adding);
   if (edit.op === "row-move") {
-    const to = slot(edit, size, false, "to");
+    const to = slot2(edit, size, false, "to");
     return tables.flatMap((t) => rowMove(t.lang, t.block, at, to));
   }
   if (!adding && size === 1)
@@ -27236,7 +28562,7 @@ function rowSteps(doc, edit, adding) {
   return tables.flatMap((t) => tableSteps(t.lang, t.block, at, adding, t.lang === edit.lang ? edit.value : undefined));
 }
 function isCell(v) {
-  return typeof v === "string" || isRaw5(v) && (Array.isArray(v.runs) || typeof v.text === "string");
+  return typeof v === "string" || isRaw6(v) && (Array.isArray(v.runs) || typeof v.text === "string");
 }
 function cellSteps(edit, block) {
   const rows = block.table;
@@ -27244,7 +28570,7 @@ function cellSteps(edit, block) {
     throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u8868\u683C`);
   const [r, c] = edit.cell;
   const row = rows[r];
-  const cells = Array.isArray(row) ? row : isRaw5(row) && Array.isArray(row.tr) ? row.tr : null;
+  const cells = Array.isArray(row) ? row : isRaw6(row) && Array.isArray(row.tr) ? row.tr : null;
   if (!cells || c >= cells.length)
     throw new BadRequest(`\u5757 ${edit.id} \u6CA1\u6709\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`);
   if (!isCell(edit.value))
@@ -27266,7 +28592,7 @@ function imageSrc(root, edit, old) {
   const src = edit.src;
   if (typeof src !== "string" || !src || isAbsolute3(src) || src.split(/[/\\]/).includes(".."))
     throw new BadRequest("\u6362\u56FE\u8981\u5199 src\uFF08\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/x.png\uFF09\u6216 data");
-  if (!existsSync13(join15(root, src)))
+  if (!existsSync13(join16(root, src)))
     throw new Conflict(`${src} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC`);
   return src;
 }
@@ -27325,7 +28651,7 @@ function stepsOf(root, doc, edit, block) {
   }
 }
 function parseEdit(body) {
-  if (!isRaw5(body))
+  if (!isRaw6(body))
     throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
   for (const k of ["file", "rev", "lang", "id", "op"])
     if (typeof body[k] !== "string" || !body[k])
@@ -27352,23 +28678,23 @@ function seenDoc(doc, edit, shown) {
   const seen = { ...doc, rev: edit.rev, text: then, raw: parseRaw(then, doc.file) };
   const moved = doc.langs.filter((l) => !same2(blockIn(seen, l, edit.id), blockIn(doc, l, edit.id)));
   if (moved.length)
-    throw new Conflict(`${label3(doc.file, moved.join("\u3001"), edit.id)} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5199\u3002\u5237\u65B0\u770B\u5230\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
+    throw new Conflict(`${label4(doc.file, moved.join("\u3001"), edit.id)} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5199\u3002\u5237\u65B0\u770B\u5230\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
   return seen;
 }
 function readHistory(root) {
-  const path = join15(root, HISTORY);
+  const path = join16(root, HISTORY);
   if (!existsSync13(path))
     return { applied: [], undone: [] };
-  const data = parseRaw(readFileSync18(path, "utf8"), HISTORY);
+  const data = parseRaw(readFileSync19(path, "utf8"), HISTORY);
   if (!Array.isArray(data.applied) || !Array.isArray(data.undone))
     throw new BrokenFile(`${HISTORY} \u5199\u574F\u4E86\uFF0C\u8981\u5199\u6210 {"applied": [\u2026], "undone": [\u2026]}`);
   return data;
 }
 function writeHistory(root, history) {
-  mkdirSync5(join15(root, "review"), { recursive: true });
-  write2(join15(root, HISTORY), JSON.stringify(history, null, 2) + `
+  mkdirSync6(join16(root, "review"), { recursive: true });
+  write2(join16(root, HISTORY), JSON.stringify(history, null, 2) + `
 `);
-  write2(join15(root, NOTES2), changesMd(root, history));
+  write2(join16(root, NOTES2), changesMd(root, history));
 }
 var seq = 0;
 function changeId() {
@@ -27380,14 +28706,14 @@ function done(file, rev, change, history) {
 }
 function editState(root, shown) {
   const history = readHistory(root);
-  const texts = forgeFiles(root).map((f) => [f, readFileSync18(join15(root, f), "utf8")]);
+  const texts = forgeFiles(root).map((f) => [f, readFileSync19(join16(root, f), "utf8")]);
   const revs = Object.fromEntries(texts.map(([f, t]) => [f, shown.keep(f, t)]));
   const raws = Object.fromEntries(texts.map(([f, t]) => [f, parseRaw(t, f)]));
   return { revs, raws, undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
 }
 function pageState(root, file, shown) {
   checkFile(root, file);
-  const text = readFileSync18(join15(root, file), "utf8");
+  const text = readFileSync19(join16(root, file), "utf8");
   return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
 }
 function stepsFor(root, doc, e) {
@@ -27395,7 +28721,7 @@ function stepsFor(root, doc, e) {
     throw new BadRequest(`lang \u53EA\u80FD\u662F ${doc.langs.join("\u3001")}`);
   const block = blockIn(doc, e.lang, e.id);
   if (!block)
-    throw new Conflict(`${label3(e.file, e.lang, e.id)} \u4E0D\u5728\u4E86\uFF0C\u5237\u65B0\u518D\u6539`, doc.rev);
+    throw new Conflict(`${label4(e.file, e.lang, e.id)} \u4E0D\u5728\u4E86\uFF0C\u5237\u65B0\u518D\u6539`, doc.rev);
   return stepsOf(root, doc, e, block).filter((s) => s.key === undefined || !same2(s.old, s.new));
 }
 function whatOf(e, steps) {
@@ -27426,7 +28752,7 @@ function edit(root, body, shown) {
   const steps = stepsFor(root, doc, e);
   if (!steps.length)
     return done(e.file, seen.rev, null, history);
-  const moved = (lang) => label3(e.file, lang, e.id);
+  const moved = (lang) => label4(e.file, lang, e.id);
   apply(doc, e.id, steps, true, moved);
   const rev = store(root, doc, shown);
   if (seen !== doc)
@@ -27445,17 +28771,17 @@ function edit(root, body, shown) {
   return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
 }
 function preview(root, body, shown) {
-  if (!isRaw5(body) || typeof body.file !== "string" || !Array.isArray(body.ops))
+  if (!isRaw6(body) || typeof body.file !== "string" || !Array.isArray(body.ops))
     throw new BadRequest("\u8981\u5199 file \u548C ops");
   const doc = load3(root, body.file, shown);
   for (const [at, op] of body.ops.entries()) {
     try {
-      if (!isRaw5(op))
+      if (!isRaw6(op))
         throw new BadRequest("ops \u91CC\u6BCF\u4E00\u6761\u90FD\u8981\u662F {\u2026}");
       const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
       if (e.op === "image" && e.data !== undefined)
         throw new BadRequest("\u9884\u89C8\u91CC\u6362\u56FE\u8981\u5199 src\uFF0C\u5148\u7528 /api/asset \u5B58\u56FE");
-      apply(doc, e.id, stepsFor(root, doc, e), true, (lang) => label3(doc.file, lang, e.id));
+      apply(doc, e.id, stepsFor(root, doc, e), true, (lang) => label4(doc.file, lang, e.id));
     } catch (err) {
       if (!(err instanceof Conflict || err instanceof BadRequest))
         throw err;
@@ -27465,14 +28791,14 @@ function preview(root, body, shown) {
   return { file: doc.file, raw: doc.raw, failed: null };
 }
 function storeAsset(root, body) {
-  if (!isRaw5(body) || typeof body.data !== "string")
+  if (!isRaw6(body) || typeof body.data !== "string")
     throw new BadRequest("\u8981\u5199 data\uFF1A\u56FE\u7247\u7684 data: \u7F51\u5740");
   if (body.name !== undefined && typeof body.name !== "string")
     throw new BadRequest("name \u8981\u5199\u6210\u6587\u5B57");
   return { src: storeData(root, body.data, body.name, body.near) };
 }
 function blocked(c, verb) {
-  return (lang) => `${label3(c.file, lang, c.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
+  return (lang) => `${label4(c.file, lang, c.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
 }
 function replay(root, shown, forward) {
   const history = readHistory(root);
@@ -27531,34 +28857,34 @@ function undoBatch2(root, shown, batch) {
   return { files, undone: group.length - left, left };
 }
 function undo3(root, shown, body = null) {
-  if (isRaw5(body) && typeof body.id === "string")
+  if (isRaw6(body) && typeof body.id === "string")
     return undoOne(root, shown, body.id);
-  if (isRaw5(body) && typeof body.batch === "string")
+  if (isRaw6(body) && typeof body.batch === "string")
     return undoBatch2(root, shown, body.batch);
   return replay(root, shown, false);
 }
 var redo = (root, shown) => replay(root, shown, true);
-function plain(v) {
+function plain2(v) {
   if (typeof v === "string")
     return v;
   if (Array.isArray(v))
-    return v.map(plain).join(`
+    return v.map(plain2).join(`
 `);
-  if (!isRaw5(v))
+  if (!isRaw6(v))
     return "";
   if (Array.isArray(v.runs))
-    return v.runs.map((r) => typeof r === "string" ? r : isRaw5(r) && typeof r.text === "string" ? r.text : "").join("");
+    return v.runs.map((r) => typeof r === "string" ? r : isRaw6(r) && typeof r.text === "string" ? r.text : "").join("");
   return typeof v.text === "string" ? v.text : "";
 }
 function cellsOf(table) {
-  return Array.isArray(table) ? table.map((row) => Array.isArray(row) ? row : isRaw5(row) && Array.isArray(row.tr) ? row.tr : []) : [];
+  return Array.isArray(table) ? table.map((row) => Array.isArray(row) ? row : isRaw6(row) && Array.isArray(row.tr) ? row.tr : []) : [];
 }
 function cellChange(old, now) {
   const [a, b] = [cellsOf(old), cellsOf(now)];
   for (const [r, row] of b.entries()) {
     for (const [c, cell] of row.entries()) {
       if (!same2(a[r]?.[c], cell))
-        return { at: `\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`, old: plain(a[r]?.[c]), new: plain(cell) };
+        return { at: `\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`, old: plain2(a[r]?.[c]), new: plain2(cell) };
     }
   }
   return { at: "", old: "", new: "" };
@@ -27585,8 +28911,8 @@ function listed(c, langs, applied) {
     lang: c.lang,
     block: cell?.at ? `${c.block} ${cell.at}` : c.block,
     batch: c.batch ?? null,
-    old: cell ? cell.old : textual ? plain(step?.old) : "",
-    new: cell ? cell.new : textual ? plain(step?.new) : "",
+    old: cell ? cell.old : textual ? plain2(step?.old) : "",
+    new: cell ? cell.new : textual ? plain2(step?.new) : "",
     sync: textual ? langs.filter((l) => !touched.has(l)) : []
   };
 }
@@ -27595,9 +28921,9 @@ function lostIds(root, history, langs) {
   const out = new Set;
   for (const c of history.applied) {
     if (!docs.has(c.file)) {
-      const path = join15(root, c.file);
+      const path = join16(root, c.file);
       try {
-        const text = existsSync13(path) ? readFileSync18(path, "utf8") : null;
+        const text = existsSync13(path) ? readFileSync19(path, "utf8") : null;
         docs.set(c.file, text === null ? null : { file: c.file, rev: "", text, raw: parseRaw(text, c.file), langs });
       } catch (e) {
         if (!(e instanceof BrokenFile))
@@ -27628,14 +28954,14 @@ function finished(root) {
   }
 }
 function deckTitle(root) {
-  const path = join15(root, "deck.json");
+  const path = join16(root, "deck.json");
   if (!existsSync13(path))
     return "";
   try {
-    const title = parseRaw(readFileSync18(path, "utf8"), "deck.json").title;
+    const title = parseRaw(readFileSync19(path, "utf8"), "deck.json").title;
     if (typeof title === "string")
       return title;
-    if (isRaw5(title))
+    if (isRaw6(title))
       return Object.values(title).find((t) => typeof t === "string") ?? "";
   } catch (e) {
     if (!(e instanceof BrokenFile))
@@ -27688,11 +29014,11 @@ function changesMd(root, history) {
 function listing3(root) {
   const history = readHistory(root), langs = langsOf(root);
   if (history.applied.length || history.undone.length)
-    write2(join15(root, NOTES2), changesMd(root, history));
+    write2(join16(root, NOTES2), changesMd(root, history));
   return { changes: history.applied.map((c) => listed(c, langs, history.applied)), done: finished(root), gone: [...lostIds(root, history, langs)] };
 }
 function swapRuns(runs, find, to) {
-  const texts = runs.map((r) => typeof r === "string" ? r : isRaw5(r) && r.field === undefined && typeof r.text === "string" ? r.text : null);
+  const texts = runs.map((r) => typeof r === "string" ? r : isRaw6(r) && r.field === undefined && typeof r.text === "string" ? r.text : null);
   const sizes = texts.map((t) => t === null ? 1 : t.length);
   const starts = sizes.map((_, k) => sizes.slice(0, k).reduce((a, b) => a + b, 0));
   const joined = texts.map((t) => t ?? "\x00").join("");
@@ -27720,24 +29046,24 @@ function swapText(v, find, to) {
     return v.split(find).join(to);
   if (Array.isArray(v))
     return v.map((x) => swapText(x, find, to));
-  if (!isRaw5(v))
+  if (!isRaw6(v))
     return v;
   if (Array.isArray(v.runs))
     return { ...v, runs: swapRuns(v.runs, find, to) };
   return typeof v.text === "string" ? { ...v, text: v.text.split(find).join(to) } : v;
 }
 function walk3(list) {
-  return (list ?? []).flatMap((b) => isRaw5(b) ? [b, ...Array.isArray(b.group) ? walk3(b.group) : []] : []);
+  return (list ?? []).flatMap((b) => isRaw6(b) ? [b, ...Array.isArray(b.group) ? walk3(b.group) : []] : []);
 }
 function textKeyOf(block) {
   if ("tbox" in block)
     return "tbox";
   if ("preset" in block)
     return "text" in block ? "text" : null;
-  return SHAPES2.find((k) => (k in block)) ?? null;
+  return SHAPES3.find((k) => (k in block)) ?? null;
 }
 function replaceAll2(root, body, shown) {
-  if (!isRaw5(body))
+  if (!isRaw6(body))
     throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
   const { find, to = "", by = "" } = body;
   if (typeof find !== "string" || !find)
@@ -27756,7 +29082,7 @@ function replaceAll2(root, body, shown) {
     for (const lang of wanted) {
       for (const block of walk3(blocksOf(doc.raw, file, lang))) {
         const id = block.id, key = textKeyOf(block);
-        const hit = (cell, old, now) => hits.push({ file, page: file === DECK_FILE ? "\u6BCD\u7248" : pageName(file), lang, id, cell, old: plain(old), new: plain(now) });
+        const hit = (cell, old, now) => hits.push({ file, page: file === DECK_FILE ? "\u6BCD\u7248" : pageName(file), lang, id, cell, old: plain2(old), new: plain2(now) });
         const steps = [];
         if (key !== null) {
           const now = swapText(block[key], find, to);
@@ -27773,7 +29099,7 @@ function replaceAll2(root, body, shown) {
                 hit(`\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`, cell, now);
               return now;
             };
-            return Array.isArray(row) ? row.map(swap) : isRaw5(row) && Array.isArray(row.tr) ? { ...row, tr: row.tr.map(swap) } : row;
+            return Array.isArray(row) ? row.map(swap) : isRaw6(row) && Array.isArray(row.tr) ? { ...row, tr: row.tr.map(swap) } : row;
           });
           if (!same2(table, block.table))
             steps.push(keyStep(lang, block, "table", table));
@@ -27785,7 +29111,7 @@ function replaceAll2(root, body, shown) {
     if (body.write !== true || !changes.length)
       continue;
     for (const c of changes)
-      apply(doc, c.block, c.steps, true, (lang) => label3(file, lang, c.block));
+      apply(doc, c.block, c.steps, true, (lang) => label4(file, lang, c.block));
     store(root, doc, shown);
     made.push(...changes);
     files.push(file);
@@ -27805,10 +29131,10 @@ var KEEP_BUILDS = 8;
 var WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/preview", "/api/asset"];
 var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
-  const inside = (dir, keep, recursive) => existsSync14(dir) ? readdirSync9(dir, { recursive }).map(String).filter(keep).map((rel) => join16(dir, rel)) : [];
-  const pages = inside(join16(root, "pages"), (f) => f.endsWith(".forge"), false);
-  const assets = inside(join16(root, "assets"), () => true, true).filter((p) => statSync8(p).isFile());
-  return stamps([join16(root, "deck.json"), join16(root, DECK_FILE), ...pages, ...assets]);
+  const inside = (dir, keep, recursive) => existsSync14(dir) ? readdirSync9(dir, { recursive }).map(String).filter(keep).map((rel) => join17(dir, rel)) : [];
+  const pages = inside(join17(root, "pages"), (f) => f.endsWith(".forge"), false);
+  const assets = inside(join17(root, "assets"), () => true, true).filter((p) => statSync8(p).isFile());
+  return stamps([join17(root, "deck.json"), join17(root, DECK_FILE), ...pages, ...assets]);
 }
 function idsIn(blocks, out = new Set) {
   for (const b of blocks) {
@@ -27829,7 +29155,9 @@ function where(deck, state) {
         continue;
       const lang = typeof m.lang === "string" ? m.lang : "";
       const side = page?.sides.get(lang);
-      const ids = side ? idsIn([...page.master ? deck.master.get(lang) ?? [] : [], ...side.blocks]) : new Set;
+      const layout = page?.layout ? deck.layouts.get(page.layout) : undefined;
+      const under = page?.master ? [...layout?.master === false ? [] : deck.master.blocks.get(lang) ?? [], ...layout?.blocks.get(lang) ?? []] : [];
+      const ids = side ? idsIn([...under, ...side.blocks]) : new Set;
       out[m.id] = typeof m.at.e === "string" && ids.has(m.at.e) ? m.at.e : null;
     }
   }
@@ -27858,8 +29186,8 @@ class ForgeService {
   index;
   constructor(root) {
     this.root = root;
-    this.review = join16(root, "review");
-    this.index = join16(root, "index.html");
+    this.review = join17(root, "review");
+    this.index = join17(root, "index.html");
   }
   serial(job) {
     const run = this.line.then(job);
@@ -27870,7 +29198,7 @@ class ForgeService {
     return String(statSync8(this.index, { bigint: true }).mtimeNs);
   }
   wrote(files) {
-    for (const [p, v] of stamps(files.map((f) => join16(this.root, f))))
+    for (const [p, v] of stamps(files.map((f) => join17(this.root, f))))
       this.seen.set(p, v);
     const token = `${this.started}-${++this.made}`;
     this.pending.push(token);
@@ -27889,7 +29217,7 @@ class ForgeService {
       const { info, written } = await build(this.root, null, quiet);
       this.fonts = info.fonts;
       this.error = "";
-      for (const [p, v] of stamps(written.map((f) => join16(this.root, f))))
+      for (const [p, v] of stamps(written.map((f) => join17(this.root, f))))
         before.set(p, v);
       this.builds.set(this.indexMtime(), ours ? tokens : null);
       [...this.builds.keys()].slice(0, -KEEP_BUILDS).forEach((old) => this.builds.delete(old));
@@ -27912,8 +29240,8 @@ class ForgeService {
     return this.serial(() => sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow());
   }
   reviewRev() {
-    const f = join16(this.review, "comments.json");
-    return existsSync14(f) ? sha12(readFileSync19(f)) : "";
+    const f = join17(this.review, "comments.json");
+    return existsSync14(f) ? sha12(readFileSync20(f)) : "";
   }
   reviewState() {
     try {
@@ -27949,10 +29277,10 @@ class ForgeService {
         return json(409, { error: "\u6279\u6CE8\u5728\u522B\u7684\u6807\u7B7E\u91CC\u6539\u8FC7\u4E86" });
       if (!("state" in body) || typeof body.md !== "string")
         throw new BadRequest("\u8981\u6709 state \u548C md");
-      mkdirSync6(this.review, { recursive: true });
-      writeFileSync13(join16(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
+      mkdirSync7(this.review, { recursive: true });
+      writeFileSync14(join17(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
 `);
-      writeFileSync13(join16(this.review, "review.md"), body.md);
+      writeFileSync14(join17(this.review, "review.md"), body.md);
       return json(200, { rev: this.reviewRev() });
     }).catch((e) => {
       if (e instanceof BadRequest)
@@ -28026,7 +29354,7 @@ class ForgeService {
     if (req.method !== "GET")
       return reply(404, "not found", "text/plain");
     if (path === "/" || path === "/index.html")
-      return reply(200, readFileSync19(this.index), "text/html; charset=utf-8");
+      return reply(200, readFileSync20(this.index), "text/html; charset=utf-8");
     if (path === "/api/review")
       return this.reviewState();
     if (path === "/api/edit")
@@ -28046,6 +29374,7 @@ class ForgeService {
   }
 }
 async function serve(root, port, lan) {
+  requireImported(loadDeck(root));
   const service = new ForgeService(root);
   await service.start();
   try {
@@ -28084,15 +29413,16 @@ var USAGE = `\u7528\u6CD5\uFF1Abun skeleton/cli.js <\u547D\u4EE4>
   pptx [--lang \u8BED\u8A00] [--presenter | --version \u7248\u672C] [-o \u8F93\u51FA.pptx] [--asset-dir \u76EE\u5F55]...
   pdf [--lang \u8BED\u8A00] [--presenter | --version \u7248\u672C] [-o \u8F93\u51FA.pdf] [--keep]
   check [--lang \u8BED\u8A00]
+  import-template <\u6A21\u677F.pptx> [--replace]
   fmt
-build\u3001serve\u3001pptx\u3001pdf\u3001check\u3001fmt \u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\uFF1B\u4E5F\u53EF\u4EE5\u5728\u547D\u4EE4\u540E\u9762\u5199\u7A3F\u5B50\u76EE\u5F55`;
+build\u3001serve\u3001pptx\u3001pdf\u3001check\u3001import-template\u3001fmt \u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\uFF1B\u4E5F\u53EF\u4EE5\u5728\u547D\u4EE4\u540E\u9762\u5199\u7A3F\u5B50\u76EE\u5F55`;
 var VERSION_OPTIONS = { version: { type: "string" }, presenter: { type: "boolean", default: false } };
 function args(argv, options) {
   return parseArgs3({ args: argv, allowPositionals: true, options });
 }
 function skillRoot() {
-  const skill = basename8(import.meta.dir) === "skeleton" ? dirname4(import.meta.dir) : join17(import.meta.dir, "..", "..", "skill-forge");
-  if (!existsSync15(join17(skill, "template")))
+  const skill = basename8(import.meta.dir) === "skeleton" ? dirname5(import.meta.dir) : join18(import.meta.dir, "..", "..", "skill-forge");
+  if (!existsSync15(join18(skill, "template")))
     throw new DeckError(`\u65B0\u5EFA\u3001\u5347\u7EA7\u8981\u7528\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js\u3002${skill} \u4E0D\u662F\u6280\u80FD\u76EE\u5F55\uFF08\u6CA1\u6709 template/\uFF09`);
   return skill;
 }
@@ -28104,8 +29434,8 @@ function deckRoot(positionals) {
     return realpathSync5(positionals[0]);
   if (basename8(import.meta.dir) !== "skeleton")
     return realpathSync5(process.cwd());
-  const deck = dirname4(import.meta.dir);
-  if (existsSync15(join17(deck, "template")))
+  const deck = dirname5(import.meta.dir);
+  if (existsSync15(join18(deck, "template")))
     throw new DeckError("\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js \u53EA\u7BA1\u65B0\u5EFA\u548C\u5347\u7EA7\u3002\u522B\u7684\u547D\u4EE4\u7528\u7A3F\u5B50\u91CC\u7684\uFF1Abun <\u7A3F\u5B50\u76EE\u5F55>/skeleton/cli.js");
   return realpathSync5(deck);
 }
@@ -28113,10 +29443,10 @@ function chosen(values, fallback) {
   return values.version || (values.presenter ? "presenter" : values.final ? "external" : fallback);
 }
 function version() {
-  for (const dir of [import.meta.dir, dirname4(import.meta.dir)]) {
-    const file = join17(dir, "VERSION");
+  for (const dir of [import.meta.dir, dirname5(import.meta.dir)]) {
+    const file = join18(dir, "VERSION");
     if (existsSync15(file))
-      return readFileSync20(file, "utf8").trim();
+      return readFileSync21(file, "utf8").trim();
   }
   return "dev";
 }
@@ -28124,6 +29454,7 @@ function pptx(argv) {
   const { values, positionals } = args(argv, { ...VERSION_OPTIONS, lang: { type: "string" }, output: { type: "string", short: "o" }, "asset-dir": { type: "string", multiple: true, default: [] } });
   const root = deckRoot(positionals);
   const deck = loadDeck(root);
+  requireImported(deck);
   stampIds(deck, (line) => console.log(line));
   const vid = chosen(values, "external");
   const view = versionOf(deck, vid);
@@ -28131,8 +29462,10 @@ function pptx(argv) {
   if (values.output !== undefined && langs.length > 1)
     throw new DeckError("-o \u53EA\u80FD\u548C --lang \u4E00\u8D77\u7528\uFF1A\u4E00\u79CD\u8BED\u8A00\u4E00\u4E2A\u6587\u4EF6");
   for (const lang of langs) {
-    const { doc, warnings } = flatten(deck, lang, vid);
-    const out = values.output ?? join17(root, exportName(root, deck.config, vid, lang, ".pptx"));
+    const { doc } = flatten(deck, lang, vid);
+    if (deck.config.pptx.template)
+      doc.template = templateOf(root, deck.config.pptx.template);
+    const out = values.output ?? join18(root, exportName(root, deck.config, vid, lang, ".pptx"));
     const rendered = renderDocument(validateDocument(markBaselines(doc)), out, root, values["asset-dir"]);
     applyBaselines(out);
     const panels = doc.panels;
@@ -28141,8 +29474,6 @@ function pptx(argv) {
     const memos = panels.filter((p) => p.memo).length;
     if (memos)
       console.log(`\u8BB2\u7A3F\uFF1A${memos} \u9875\u653E\u8FDB\u4E86\u5907\u6CE8\u3002\u8FD9\u4E2A\u6587\u4EF6\u5E26\u7740\u8BB2\u7A3F\uFF0C\u53EA\u7ED9\u81EA\u5DF1\u4EBA`);
-    for (const m of warnings)
-      console.log("\u6CE8\u610F\uFF0C" + m);
     for (const m of rendered.warnings)
       console.log("\u8F6C PPTX \u65F6\u6CE8\u610F\uFF0C" + m);
   }
@@ -28180,6 +29511,12 @@ async function run2(command, rest) {
   } else if (command === "check") {
     const { values, positionals } = args(rest, { lang: { type: "string" } });
     await check(deckRoot(positionals), values.lang ?? null);
+  } else if (command === "import-template") {
+    const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
+    if (!positionals.length)
+      throw new UsageError(`${USAGE}
+import-template \u8981\u5199\u6A21\u677F\u6587\u4EF6\uFF0C\u5982 import-template assets/tpl/\u6A21\u677F.pptx`);
+    importTemplate(deckRoot(positionals.slice(1)), positionals[0], values.replace);
   } else if (command === "fmt")
     fmt(rest);
   else {

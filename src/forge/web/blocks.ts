@@ -69,6 +69,7 @@ function draw(kind: string | null, block: Block, ctx: Context, web: Web): Part |
   if (kind === "group") return group(block, ctx, web);
   if (kind === "table") return renderTable(block, ctx, web);
   if (kind === "chart") return renderChart(block, ctx, web);
+  if (kind === "keep") return keep(block);
   const bbox = resolveBbox(block);
   const keys = Object.keys(block).filter(key => key !== SOURCE_KEY).sort();
   const reason = kind ? `block type ${repr(kind)} is not supported yet` : `no known block type among ${repr(keys)}`;
@@ -85,6 +86,7 @@ function wrap(block: Block, kind: string, part: Part): string {
   const attributes = [`class="b"`, `data-kind="${escapeHtml(kind)}"`];
   if (typeof id === "string" && id) attributes.push(`data-id="${escapeHtml(id)}"`);
   if (block._master === true) attributes.push("data-master");
+  if (typeof block._layout === "string") attributes.push(`data-layout="${escapeHtml(block._layout)}"`);
   const step = readStep(block.step), enter = readEnter(block.enter);
   if (step !== null) {
     attributes.push(`data-step="${step}"`, `data-enter="${enter?.kind ?? "fade"}"`);
@@ -100,6 +102,11 @@ function wrap(block: Block, kind: string, part: Part): string {
   if (part.transform) turns.push(part.transform);
   if (turns.length) css.push(`transform:${turns.join(" ")}`);
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;
+}
+
+function keep(block: Block): Part | null {
+  const bbox = resolveBbox(block);
+  return bbox === null ? null : placeholder(bbox, typeof block.name === "string" && block.name ? block.name : `原件 ${str(block.keep!)}`);
 }
 
 export function placeholder(bbox: BBox, label: string): Part {

@@ -1,0 +1,309 @@
+import type { Element } from "@xmldom/xmldom";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { DeckError } from "../deck/error.ts";
+import { type Kept, type Layer as Read, type LayerImage, readPart, type Slot } from "../pptx/layer.ts";
+import { firstMaster, nonVisual, topShapes } from "../pptx/masters.ts";
+import { EMU_PER_PT, find } from "../pptx/oxml.ts";
+import { type PartName, REL } from "../pptx/package.ts";
+import type { Layout, Presentation } from "../pptx/presentation.ts";
+import { ForgeError } from "../pptx/schema.ts";
+import { openTemplate } from "../pptx/template.ts";
+import { readTheme, SCHEME_COLORS, scriptFace, type Theme, THEME_FONTS, type Typefaces } from "../pptx/theme.ts";
+import { DECK_FILE, type Deck, type Json, layersOf, loadDeck, type Raw, save } from "./deck.ts";
+import { formatForge } from "./format.ts";
+
+type Say = (line: string) => void;
+type Piece = { name: string | null; bg: string | null; master: boolean; blocks: Raw[]; kept: Kept[]; warnings: string[]; images: Map<string, LayerImage>; pageNumber: Slot | null };
+type Change = { label: string; gone: number; added: number; mine: string[]; fresh: boolean };
+
+const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
+const fromTemplate = (b: Json) => isRaw(b) && (b.from !== undefined || b.keep !== undefined);
+const round = (value: number) => Math.round(value * 100) / 100;
+const SCRIPTS: readonly (readonly [RegExp, string])[] = [[/^zh[-_](tw|hk|mo|hant)/i, "Hant"], [/^zh/i, "Hans"], [/^ja/i, "Jpan"], [/^ko/i, "Hang"]];
+
+function textDefaults(presentation: Presentation): string[] {
+  const styles = find(presentation.pkg.xml(firstMaster(presentation)).documentElement!, "p:txStyles");
+  const sources: [string, Element | undefined][] = [["母版的普通文字样式", styles && find(styles, "p:otherStyle")], ["文稿的默认文字样式", find(presentation.root, "p:defaultTextStyle")]];
+  return sources.flatMap(([label, list]) => {
+    const level = list && find(list, "a:lvl1pPr");
+    const run = level && find(level, "a:defRPr");
+    if (!run) return [];
+    const fill = find(run, "a:solidFill");
+    const color = fill && find(fill, "a:schemeClr")?.getAttribute("val");
+    const [latin, ea] = (["a:latin", "a:ea"] as const).map(tag => find(run, tag)?.getAttribute("typeface") ?? "+mn");
+    const odd = [
+      (run.getAttribute("sz") ?? "1800") !== "1800" ? `字号 ${Number(run.getAttribute("sz")) / 100}pt` : "",
+      fill && color !== "tx1" ? "颜色不是 #tx1" : "",
+      !latin!.startsWith("+mn") || !ea!.startsWith("+mn") ? "字体不是正文主题字体" : "",
+    ].filter(Boolean);
+    return odd.length ? [`模板${label}是${odd.join("、")}，网页按 18pt、#tx1、正文主题字体画。块没写字号、颜色、字体时两边会不一样：在 ${DECK_FILE} 的 st 里写明`] : [];
+  });
+}
+
+function themeOf(presentation: Presentation, langs: readonly string[]): Theme {
+  const theme = readTheme(presentation.pkg, presentation.part);
+  const script = langs.flatMap(lang => SCRIPTS.filter(([pattern]) => pattern.test(lang)).map(([, name]) => name))[0];
+  const fonts = THEME_FONTS.flatMap(name => {
+    const own: Typefaces = theme.fonts[name] ?? {};
+    const ea = own.ea || (script ? scriptFace(presentation.pkg, presentation.part, name, script) : undefined);
+    const faces = { ...own, ...(ea ? { ea } : {}) };
+    return Object.keys(faces).length ? [[name, faces] as const] : [];
+  });
+  return { colors: theme.colors, fonts: Object.fromEntries(fonts) };
+}
+
+export function fingerprint(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex").slice(0, 16);
+}
+
+export function templateOf(root: string, template: string): string {
+  const path = resolve(root, template);
+  if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`deck.json 的 pptx.template 指的文件不存在：${template}`);
+  return realpathSync(path);
+}
+
+export function requireImported(deck: Deck): void {
+  const template = deck.config.pptx.template;
+  if (template && deck.imported === null) throw new DeckError(`deck.json 写了模板 ${template}，还没导入。先跑：bun skeleton/cli.js import-template ${template}`);
+}
+
+export function drift(deck: Deck): string | null {
+  const template = deck.config.pptx.template;
+  if (!template || deck.imported === null) return null;
+  const path = resolve(deck.root, template);
+  if (!existsSync(path)) return `模板文件 ${template} 不在了。网页照样拼，转 PPTX 要用它`;
+  if (fingerprint(path) !== deck.imported) return `模板文件 ${template} 和上次导入时不一样。稿子没变；要用新模板，跑 bun skeleton/cli.js import-template ${template} --replace`;
+  return null;
+}
+
+export function keptLine(deck: Deck): string | null {
+  const kept = layersOf(deck).flatMap(([where, layer]) =>
+    (layer.blocks.get(deck.langs[0]!) ?? []).filter(b => b.keep !== undefined).map(b => `${layerName(where)}的「${typeof b.name === "string" && b.name ? b.name : `原件 ${b.keep}`}」`),
+  );
+  return kept.length ? `原件 ${kept.length} 个：${kept.join("、")}。PPTX 里原样保留，网页上是带名字的虚线框；只能删，不能挪、不能改` : null;
+}
+
+function layerName(where: string): string {
+  const name = where.slice(`${DECK_FILE} 的 `.length);
+  return name === "master" ? "母版" : `版式「${name.slice("layouts.".length)}」`;
+}
+
+function open(path: string, given: string): Presentation {
+  try {
+    return openTemplate(path);
+  } catch (error) {
+    if (error instanceof ForgeError) throw new DeckError(`打不开模板 ${given}：${error.message}`);
+    throw error;
+  }
+}
+
+function visible(presentation: Presentation, part: PartName): boolean {
+  const root = presentation.pkg.xml(part).documentElement!;
+  return topShapes(root).some(shape => !nonVisual(shape).hidden) || !!find(find(root, "p:cSld")!, "p:bg");
+}
+
+function wanted(presentation: Presentation, used: ReadonlySet<string>): Layout[] {
+  const master = firstMaster(presentation);
+  const seen = new Set<string>();
+  return presentation.layouts().filter(layout => {
+    if (seen.has(layout.name)) return false;
+    const own = presentation.pkg.related(layout.part, REL.slideMaster)[0]!;
+    const showsMaster = presentation.pkg.xml(layout.part).documentElement!.getAttribute("showMasterSp") !== "0";
+    const take = used.has(layout.name) || visible(presentation, layout.part) || (own !== master && showsMaster && visible(presentation, own));
+    if (take) seen.add(layout.name);
+    return take;
+  });
+}
+
+function piece(read: Read, name: string | null, master: boolean): Piece {
+  return { name, bg: read.bg, master, blocks: read.blocks as Raw[], kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
+}
+
+function layoutPiece(presentation: Presentation, layout: Layout, theme: Theme): Piece {
+  const where = `模板版式「${layout.name}」`;
+  const own = presentation.pkg.related(layout.part, REL.slideMaster)[0]!;
+  const showsMaster = presentation.pkg.xml(layout.part).documentElement!.getAttribute("showMasterSp") !== "0";
+  const read = readPart(presentation, layout.part, where, theme);
+  if (own === firstMaster(presentation)) return piece(read, layout.name, showsMaster);
+  const parent = readPart(presentation, own, `${where}所在的另一个母版`, theme);
+  const out = piece(read, layout.name, false);
+  out.bg = read.bg ?? parent.bg;
+  if (!showsMaster) return out;
+  out.blocks = [...(parent.blocks as Raw[]).filter(b => b.keep === undefined), ...out.blocks];
+  out.warnings = [...parent.warnings, ...parent.kept.map(k => `${where}所在的另一个母版上的「${k.name}」是${k.why}，没搬`), ...out.warnings];
+  for (const [key, image] of parent.images) out.images.set(key, image);
+  return out;
+}
+
+function takenIds(deck: Deck): Set<string> {
+  const out = new Set<string>();
+  const visit = (list: readonly Raw[]) =>
+    list.forEach(b => {
+      if (fromTemplate(b)) return;
+      if (typeof b.id === "string") out.add(b.id);
+      if (Array.isArray(b.group)) visit(b.group as Raw[]);
+    });
+  for (const [, layer] of layersOf(deck)) for (const list of layer.blocks.values()) visit(list);
+  for (const page of deck.pages) for (const side of page.sides.values()) visit(side.blocks);
+  return out;
+}
+
+function named(pieces: Piece[], taken: Set<string>): void {
+  pieces.forEach((p, k) => {
+    const prefix = p.name === null ? "m" : `l${k}_`;
+    let n = 0;
+    const stamp = (block: Raw): Raw => {
+      let id: string;
+      do id = `${prefix}${++n}`;
+      while (taken.has(id));
+      taken.add(id);
+      return { id, ...block, ...(Array.isArray(block.group) ? { group: (block.group as Raw[]).map(stamp) } : {}) };
+    };
+    p.blocks = p.blocks.map(stamp);
+  });
+}
+
+function merged(old: Json | undefined, fresh: Piece | undefined, langs: readonly string[], change: Change): Raw {
+  const before = isRaw(old) ? old : {};
+  const out: Raw = {};
+  const bg = fresh ? fresh.bg : before.bg_color;
+  if (typeof bg === "string") out.bg_color = bg;
+  const master = fresh ? fresh.master : before.master !== false;
+  if (fresh?.name !== null && !master) out.master = false;
+  for (const lang of langs) {
+    const list = Array.isArray(before[lang]) ? (before[lang] as Raw[]) : [];
+    const mine = list.filter(b => !fromTemplate(b));
+    if (lang === langs[0]) {
+      change.gone = list.length - mine.length;
+      change.mine = mine.map(b => String(b.id ?? "?"));
+    }
+    out[lang] = [...(fresh?.blocks ?? []).map(b => ({ ...b })), ...mine];
+  }
+  change.added = fresh?.blocks.length ?? 0;
+  return out;
+}
+
+function mapping(deck: Deck): Map<string, string> {
+  const px = deck.config.pptx;
+  const out = new Map<string, string>();
+  for (const page of deck.pages) {
+    const name = px.layouts.get(page.name) || px.layout;
+    if (name) out.set(page.file, name);
+  }
+  return out;
+}
+
+function hasContent(deck: Deck): boolean {
+  return deck.pages.some(p => [...p.sides.values()].some(side => side.blocks.length > 0));
+}
+
+function slotText(label: string, slot: Slot): string {
+  return `${label}里在 [${slot.bbox!.join(", ")}]${slot.size ? `，${slot.size}pt` : ""}`;
+}
+
+export function importTemplate(root: string, given: string, replace: boolean, say: Say = line => console.log(line)): void {
+  const deck = loadDeck(root, true);
+  const path = resolve(process.cwd(), given);
+  if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`找不到模板文件：${given}`);
+  const presentation = open(path, given);
+  const print = fingerprint(path);
+  const [width, height] = presentation.slideSize().map(size => round(size / EMU_PER_PT)) as [number, number];
+  if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
+    throw new DeckError(`模板的画布是 ${width}×${height}，稿子是 ${deck.width}×${deck.height}，稿子里已经有页面。不自动缩放：换一份同样大小的模板，或者先把 ${DECK_FILE} 的 width、height 改成模板的，再挪页面上的块`);
+  }
+  const theme = themeOf(presentation, deck.langs);
+  const pages = mapping(deck);
+  const used = new Set([...deck.pages.flatMap(p => (p.layout ? [p.layout] : [])), ...pages.values()]);
+  const master = piece(readPart(presentation, firstMaster(presentation), "模板母版", theme), null, true);
+  const layouts = wanted(presentation, used).map(layout => layoutPiece(presentation, layout, theme));
+  const all = [master, ...layouts];
+  named(all, takenIds(deck));
+  const raw = deck.raw;
+  const oldLayouts = isRaw(raw.layouts) ? raw.layouts : {};
+  const names = [...new Set([...Object.keys(oldLayouts), ...layouts.map(l => l.name!)])];
+  const changes: Change[] = [];
+  const change = (label: string, fresh: boolean): Change => {
+    const c: Change = { label, gone: 0, added: 0, mine: [], fresh };
+    changes.push(c);
+    return c;
+  };
+  const nextMaster = merged(raw.master, master, deck.langs, change("母版", true));
+  const nextLayouts: Raw = {};
+  for (const name of names) {
+    const fresh = layouts.find(l => l.name === name);
+    const layer = merged(oldLayouts[name], fresh, deck.langs, change(`版式「${name}」`, !!fresh));
+    const empty = deck.langs.every(l => !(layer[l] as Raw[]).length) && layer.bg_color === undefined && layer.master === undefined;
+    if (fresh || !empty || used.has(name)) nextLayouts[name] = layer;
+  }
+  const again = deck.imported !== null;
+  if (again && !replace) {
+    say(`${DECK_FILE} 已经导入过模板。这次的模板${deck.imported === print ? "和上次一样" : "和上次不一样"}。加 --replace 会这样换：`);
+    for (const c of changes) say(`  ${c.label}：${c.gone ? `换掉来自模板的 ${c.gone} 块，` : ""}${c.fresh ? `换上 ${c.added} 块` : "新模板里没有，不换上新的"}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
+    say("  主题色、主题字体、画布照新模板改");
+    say("没写任何文件。确认要换，加 --replace 再跑一次");
+    return;
+  }
+  for (const piece of all) for (const [key, image] of piece.images) {
+    const file = join(root, ...key.split("/"));
+    mkdirSync(dirname(file), { recursive: true });
+    if (!existsSync(file) || !readFileSync(file).equals(Buffer.from(image.bytes))) writeFileSync(file, image.bytes);
+  }
+  raw.imported = print;
+  raw.width = width;
+  raw.height = height;
+  raw.theme = {
+    colors: Object.fromEntries(SCHEME_COLORS.flatMap(name => (theme.colors[name] ? [[name, `#${theme.colors[name]}`]] : []))),
+    fonts: theme.fonts as Raw,
+  };
+  raw.master = nextMaster;
+  if (Object.keys(nextLayouts).length) raw.layouts = nextLayouts;
+  else delete raw.layouts;
+  const moved: string[] = [], missing: string[] = [];
+  for (const page of deck.pages) {
+    const name = pages.get(page.file);
+    if (!name || page.raw.layout !== undefined) continue;
+    if (nextLayouts[name] === undefined) missing.push(`${page.name}（${name}）`);
+    else {
+      page.raw.layout = name;
+      moved.push(page.name);
+    }
+  }
+  const json = JSON.parse(readFileSync(join(root, "deck.json"), "utf8")) as Raw;
+  const before = JSON.stringify(json);
+  const px: Raw = isRaw(json.pptx) ? json.pptx : {};
+  const hadLayouts = px.layout !== undefined || px.layouts !== undefined;
+  delete px.layout;
+  delete px.layouts;
+  const shell = relative(root, path).split(sep).join("/");
+  px.template = shell;
+  json.pptx = px;
+  if (JSON.stringify(json) !== before) writeFileSync(join(root, "deck.json"), formatForge(json));
+  save(deck, [DECK_FILE, ...deck.pages.filter(p => moved.includes(p.name)).map(p => `pages/${p.file}`)]);
+  report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
+  for (const line of textDefaults(presentation)) say(`注意，${line}`);
+}
+
+function report(given: string, width: number, height: number, theme: Theme, all: Piece[], changes: Change[], again: boolean, moved: string[], missing: string[], hadLayouts: boolean, say: Say): void {
+  say(`${again ? "重新导入了" : "已导入"}模板 ${given}：画布 ${width}×${height}，主题色 ${Object.keys(theme.colors).length} 个和主题字体抄进了 ${DECK_FILE}`);
+  const faces = (name: "major" | "minor") => `西文 ${theme.fonts[name]?.latin || "（没写）"}、东亚文字 ${theme.fonts[name]?.ea || "（没写）"}`;
+  say(`主题字体：标题 ${faces("major")}；正文 ${faces("minor")}。要换字体，改 ${DECK_FILE} 的 theme.fonts`);
+  all.forEach((p, k) => {
+    const label = p.name === null ? "母版" : `版式「${p.name}」`;
+    const parts = [p.bg ? `底色 ${p.bg}` : "", p.name !== null && !p.master ? "不显示母版" : "", `搬了 ${p.blocks.length - p.kept.length} 块`, p.kept.length ? `原件 ${p.kept.length} 个` : ""].filter(Boolean);
+    const c = changes[k]!;
+    say(`${label}：${parts.join("，")}${again && c.gone ? `；换掉了上次导入的 ${c.gone} 块` : ""}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
+  });
+  for (const c of changes.slice(all.length)) if (c.gone) say(`${c.label}：新模板里没有，拿掉了来自模板的 ${c.gone} 块${c.mine.length ? `，留下自己加的 ${c.mine.length} 块` : ""}`);
+  const kept = all.flatMap(p => p.kept.map(k => `${p.name === null ? "母版" : `版式「${p.name}」`}的「${k.name}」（${k.why}）`));
+  if (kept.length) say(`原件 ${kept.length} 个：${kept.join("、")}。PPTX 里原样保留，网页上是带名字的虚线框`);
+  const images = new Set(all.flatMap(p => [...p.images.keys()]));
+  if (images.size) say(`图片：${images.size} 张存进了 assets/master/`);
+  const slots = all.flatMap(p => (p.pageNumber?.bbox ? [slotText(p.name === null ? "母版" : `版式「${p.name}」`, p.pageNumber)] : []));
+  if (slots.length) say(`模板的页码占位符没搬：${slots.join("；")}。要页码，在母版或版式里照着加一块 {"tbox": {"runs": [{"field": "page"}]}}`);
+  if (moved.length) say(`页面的版式：${moved.length} 页写上了 layout（${moved.join("、")}）`);
+  for (const m of missing) say(`注意，deck.json 给页面 ${m.replace(/（/, " 指的版式「").replace(/）$/, "」")}模板里没有，这页没写 layout`);
+  if (hadLayouts) say("deck.json 的 pptx.layout、pptx.layouts 拿掉了：哪页用哪个版式现在写在页面上");
+  for (const w of all.flatMap(p => p.warnings)) say(`注意，${w}`);
+}
