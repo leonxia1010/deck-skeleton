@@ -23347,7 +23347,7 @@ import { renameSync as renameSync6, writeFileSync as writeFileSync12 } from "fs"
 import { join as join16 } from "path";
 
 // src/deck/topptx.ts
-import { existsSync as existsSync12, realpathSync as realpathSync5, statSync as statSync8, writeFileSync as writeFileSync11 } from "fs";
+import { existsSync as existsSync12, realpathSync as realpathSync5, statSync as statSync9, writeFileSync as writeFileSync11 } from "fs";
 import { join as join15, resolve as resolve5 } from "path";
 
 // src/pptx/parser.ts
@@ -27427,10 +27427,11 @@ function checkBounds(placed, width, height, tolerance = 0.5) {
 }
 
 // src/pptx/template.ts
-import { readFileSync as readFileSync14 } from "fs";
+import { readFileSync as readFileSync14, statSync as statSync8 } from "fs";
 var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
 var BLANK_LAYOUT_INDEX = 6;
 var SECTIONS_EXT_URI = "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}";
+var shared = new Map;
 function openTemplate(path) {
   let presentation;
   try {
@@ -27721,7 +27722,7 @@ function unquote(text) {
   return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => Buffer.from(run.replaceAll("%", ""), "hex").toString("utf8"));
 }
 function isFile3(path) {
-  return existsSync12(path) && statSync8(path).isFile();
+  return existsSync12(path) && statSync9(path).isFile();
 }
 var pt = (v) => round(v * PT, 3);
 async function measure(root, cfg, langs, work, template, audience, notes, tokens) {

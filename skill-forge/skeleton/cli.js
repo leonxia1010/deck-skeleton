@@ -19493,10 +19493,11 @@ function checkBounds(placed, width, height, tolerance = 0.5) {
 }
 
 // src/pptx/template.ts
-import { readFileSync as readFileSync6 } from "fs";
+import { readFileSync as readFileSync6, statSync as statSync4 } from "fs";
 var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
 var BLANK_LAYOUT_INDEX = 6;
 var SECTIONS_EXT_URI = "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}";
+var shared = new Map;
 function openTemplate(path) {
   let presentation;
   try {
@@ -19774,7 +19775,7 @@ import { existsSync as existsSync8, readFileSync as readFileSync13, renameSync a
 import { basename as basename4, join as join9, relative, sep } from "path";
 
 // src/deck/build.ts
-import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync9, renameSync as renameSync2, statSync as statSync4, writeFileSync as writeFileSync4 } from "fs";
+import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync9, renameSync as renameSync2, statSync as statSync5, writeFileSync as writeFileSync4 } from "fs";
 import { basename as basename3, join as join6 } from "path";
 
 // src/deck/names.ts
@@ -23151,7 +23152,7 @@ function readText(path) {
 `);
 }
 function isFile2(path) {
-  return existsSync4(path) && statSync4(path).isFile();
+  return existsSync4(path) && statSync5(path).isFile();
 }
 function git(root, args) {
   const r = Bun.spawnSync(["git", "-C", root, ...args], { stdout: "pipe", stderr: "pipe" });
@@ -23652,12 +23653,12 @@ function saveIds(deck) {
 }
 
 // src/forge/flatten.ts
-import { existsSync as existsSync7, realpathSync as realpathSync3, statSync as statSync6 } from "fs";
+import { existsSync as existsSync7, realpathSync as realpathSync3, statSync as statSync7 } from "fs";
 import { resolve as resolve3 } from "path";
 
 // src/deck/chrome.ts
 import { spawn } from "child_process";
-import { existsSync as existsSync6, mkdtempSync, rmSync, statSync as statSync5 } from "fs";
+import { existsSync as existsSync6, mkdtempSync, rmSync, statSync as statSync6 } from "fs";
 import { homedir as homedir4, tmpdir as tmpdir3 } from "os";
 import { join as join8 } from "path";
 var CHROMES = [
@@ -23694,7 +23695,7 @@ function findChrome() {
     if (!p)
       continue;
     const path = expandUser2(p);
-    if (existsSync6(path) && statSync5(path).isFile())
+    if (existsSync6(path) && statSync6(path).isFile())
       return path;
   }
   throw new DeckError("\u627E\u4E0D\u5230 Chrome\u3002\u88C5 Google Chrome\uFF0C\u6216\u7528\u73AF\u5883\u53D8\u91CF CHROME \u6307\u5411\u6D4F\u89C8\u5668\u7A0B\u5E8F");
@@ -23952,7 +23953,7 @@ function keep(blocks, audience) {
 }
 function templateOf(root, template) {
   const path = resolve3(root, template);
-  if (!existsSync7(path) || !statSync6(path).isFile())
+  if (!existsSync7(path) || !statSync7(path).isFile())
     throw new DeckError(`deck.json \u7684 pptx.template \u6307\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${template}`);
   return realpathSync3(path);
 }
@@ -24385,10 +24386,13 @@ function trace(path, read, w, h) {
   }
   return out.join(" ");
 }
-function presetDrawing(name, w, h) {
+function presetDrawing(name, w, h, adjust = {}) {
   const definition = DEFINITIONS[name];
   if (!definition)
     return null;
+  return drawing({ ...definition, av: definition.av.map((guide) => adjust[guide.slice(0, guide.indexOf(" "))] ?? guide) }, w, h);
+}
+function drawing(definition, w, h) {
   const read = evaluate2(definition, w, h);
   const layers = definition.paths.map((path) => ({
     d: trace(path, read, w, h),
@@ -26629,7 +26633,7 @@ async function pdf(root, vid, lang, output, keep) {
 }
 
 // src/forge/serve.ts
-import { existsSync as existsSync14, mkdirSync as mkdirSync6, readdirSync as readdirSync9, readFileSync as readFileSync19, statSync as statSync8, writeFileSync as writeFileSync13 } from "fs";
+import { existsSync as existsSync14, mkdirSync as mkdirSync6, readdirSync as readdirSync9, readFileSync as readFileSync19, statSync as statSync9, writeFileSync as writeFileSync13 } from "fs";
 import { join as join16 } from "path";
 
 // src/deck/edit.ts
@@ -26771,7 +26775,7 @@ function storedImage(root, oldSrc, name, kind, data) {
 
 // src/deck/serve.ts
 import { createHash as createHash2 } from "crypto";
-import { copyFileSync, cpSync as cpSync3, existsSync as existsSync12, mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync2, readdirSync as readdirSync7, readFileSync as readFileSync17, renameSync as renameSync6, rmSync as rmSync4, statSync as statSync7, writeFileSync as writeFileSync12 } from "fs";
+import { copyFileSync, cpSync as cpSync3, existsSync as existsSync12, mkdirSync as mkdirSync4, mkdtempSync as mkdtempSync2, readdirSync as readdirSync7, readFileSync as readFileSync17, renameSync as renameSync6, rmSync as rmSync4, statSync as statSync8, writeFileSync as writeFileSync12 } from "fs";
 var LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 var NAME2 = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 var PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
@@ -26791,7 +26795,7 @@ function stamps(paths) {
   const out = new Map;
   for (const p of paths) {
     try {
-      const st = statSync7(p, { bigint: true });
+      const st = statSync8(p, { bigint: true });
       out.set(p, `${st.mtimeNs} ${st.size}`);
     } catch {}
   }
@@ -27807,7 +27811,7 @@ var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
   const inside = (dir, keep, recursive) => existsSync14(dir) ? readdirSync9(dir, { recursive }).map(String).filter(keep).map((rel) => join16(dir, rel)) : [];
   const pages = inside(join16(root, "pages"), (f) => f.endsWith(".forge"), false);
-  const assets = inside(join16(root, "assets"), () => true, true).filter((p) => statSync8(p).isFile());
+  const assets = inside(join16(root, "assets"), () => true, true).filter((p) => statSync9(p).isFile());
   return stamps([join16(root, "deck.json"), join16(root, DECK_FILE), ...pages, ...assets]);
 }
 function idsIn(blocks, out = new Set) {
@@ -27867,7 +27871,7 @@ class ForgeService {
     return run;
   }
   indexMtime() {
-    return String(statSync8(this.index, { bigint: true }).mtimeNs);
+    return String(statSync9(this.index, { bigint: true }).mtimeNs);
   }
   wrote(files) {
     for (const [p, v] of stamps(files.map((f) => join16(this.root, f))))
