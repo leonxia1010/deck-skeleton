@@ -264,6 +264,79 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       await run(`document.getElementById('ovb').click()`);
     }));
 
+  test("母版、版式改了没保存：挪页面上的东西、撤销这一下、给页面换版式，页上一直是改后的母版和版式；保存后刷新还是这样", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      await enter(0);
+      const from = await at("foot");
+      await drag(from, [from[0]!, from[1]! - (await pt(40))]);
+      await run(`T.row(1)`);
+      await click(await at("band"));
+      await key("Delete");
+      await key("m");
+      expect(await run(`T.master()`)).toBe(false);
+      const moved = (await run(`T.style('foot')`)) as string;
+      expect(moved).toContain("top:928px;");
+      const seen = async () => [await run(`T.here()`), await run(`T.style('foot')`), await run(`T.under('band')`), await run(`T.under('kept')`)];
+      expect(await seen()).toEqual(["stores", moved, null, "内页"]);
+      await click(await at("title"));
+      await key("ArrowRight");
+      expect(await seen()).toEqual(["stores", moved, null, "内页"]);
+      await key("z", { metaKey: true });
+      expect(await seen()).toEqual(["stores", moved, null, "内页"]);
+      await run(`T.go('sales')`);
+      await run(`T.press('开始', '版式 ▾')`);
+      await run(`T.choose('　内页')`);
+      await settled();
+      expect(await seen()).toEqual(["sales", moved, null, "内页"]);
+      await save();
+      await fresh(() => chrome.call("Page.reload", {}, session));
+      expect(await seen()).toEqual(["sales", moved, null, "内页"]);
+    }));
+
+  test("先挪页面上的东西、再改母版没保存：这一页两样都是改后的", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      await click(await at("title"));
+      await key("ArrowRight");
+      const title = await run(`T.style('title')`);
+      await key("Escape");
+      await enter(0);
+      const from = await at("foot");
+      await drag(from, [from[0]!, from[1]! - (await pt(40))]);
+      await key("m");
+      expect(await run(`T.here()`)).toBe("stores");
+      expect(await run(`T.style('title')`)).toBe(title);
+      expect(await run(`T.style('foot')`)).toContain("top:928px;");
+      await run(`window.DECK.ed.discard()`);
+    }));
+
+  test("母版里改字没保存，回到页面上看到的是改后的字", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      await enter(0);
+      await run(`T.type('foot', '母版里改的页脚')`);
+      await key("m");
+      expect(await run(`(window.DECK.current().el.querySelector('[data-master][data-id="foot"]') || {}).textContent`)).toBe("母版里改的页脚");
+      await run(`window.DECK.ed.discard()`);
+    }));
+
+  test("母版里改完一块马上接着改：预览回来不打断正在打的字，保存后是最后打的", () =>
+    withDeck(async deck => {
+      await enter(0);
+      await run(`(() => {
+        const unit = () => [...window.DECK.current().el.querySelectorAll('.b[data-id="foot"]')].find(n => !n.closest('[data-master]')).querySelector(':scope > .tb');
+        for (const text of ['第一回', '第二回']) { const u = unit(); window.DECK.ed.start(u); getSelection().selectAllChildren(u); document.execCommand('insertText', false, text); if (text === '第一回') window.DECK.ed.commit(); else window.typing = u; }
+      })()`);
+      await settled();
+      expect(await run(`[window.typing.isConnected, window.DECK.ed.cur() && window.DECK.ed.cur().el === window.typing]`)).toEqual([true, true]);
+      await run(`document.execCommand('insertText', false, '再加几个字')`);
+      await run(`window.DECK.ed.commit()`);
+      await settled();
+      await save();
+      expect(find(layer(deck.dir, null, "zh"), "foot")).toMatchObject({ tbox: "第二回再加几个字" });
+    }));
+
   test("原件只能选和删：拖、方向键、改大小都只给一句提示；删了保存从 deck.forge 里拿掉", () =>
     withDeck(async deck => {
       await enter(1);

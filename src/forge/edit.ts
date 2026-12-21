@@ -540,24 +540,45 @@ export function edit(root: string, body: Json, shown: Shown): Done {
   return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
 }
 
-export type Preview = { file: string; raw: Raw; failed: { at: number; error: string } | null };
+export type Preview = { file: string; raw: Raw; given: ReadonlyMap<string, Raw>; failed: { at: number; error: string } | null };
 
 export function preview(root: string, body: Json, shown: Shown): Preview {
   if (!isRaw(body) || typeof body.file !== "string" || !Array.isArray(body.ops)) throw new BadRequest("要写 file 和 ops");
-  const doc = load(root, { file: body.file }, shown);
+  const texts = body.texts ?? [];
+  if (!Array.isArray(texts) || !texts.every(op => isRaw(op) && op.op === "text")) throw new BadRequest("texts 里只能写改字：[{\"op\": \"text\", …}]");
+  const docs = new Map<string, Doc>();
+  const docOf = (file: Json | undefined): Doc => {
+    if (typeof file !== "string") throw new BadRequest("ops 里的 file 要写成文字");
+    if (!docs.has(file)) docs.set(file, load(root, { file }, shown));
+    return docs.get(file)!;
+  };
+  const step = (op: Json): void => {
+    if (!isRaw(op)) throw new BadRequest("ops 里每一条都要是 {…}");
+    const doc = docOf(op.file ?? body.file);
+    const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
+    if (e.op === "image" && e.data !== undefined) throw new BadRequest("预览里换图要写 src，先用 /api/asset 存图");
+    const here = { ...doc, part: partOf(e) };
+    apply(here, e.id, stepsFor(root, here, e), true, lang => label(here.part, lang, e.id));
+  };
+  const main = docOf(body.file);
+  const given = () => new Map([...docs].map(([file, doc]) => [file, doc.raw]));
   for (const [at, op] of body.ops.entries()) {
     try {
-      if (!isRaw(op)) throw new BadRequest("ops 里每一条都要是 {…}");
-      const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
-      if (e.op === "image" && e.data !== undefined) throw new BadRequest("预览里换图要写 src，先用 /api/asset 存图");
-      const here = { ...doc, part: partOf(e) };
-      apply(here, e.id, stepsFor(root, here, e), true, lang => label(here.part, lang, e.id));
+      step(op);
     } catch (err) {
       if (!(err instanceof Conflict || err instanceof BadRequest)) throw err;
-      return { file: doc.file, raw: doc.raw, failed: { at, error: err.message } };
+      return { file: main.file, raw: main.raw, given: given(), failed: { at, error: err.message } };
     }
   }
-  return { file: doc.file, raw: doc.raw, failed: null };
+  const raw = structuredClone(main.raw);
+  for (const op of texts) {
+    try {
+      step(op);
+    } catch (err) {
+      if (!(err instanceof Conflict)) throw err;
+    }
+  }
+  return { file: main.file, raw, given: given(), failed: null };
 }
 
 export function storeAsset(root: string, body: Json): { src: string } {

@@ -28868,23 +28868,48 @@ function edit(root, body, shown) {
 function preview(root, body, shown) {
   if (!isRaw6(body) || typeof body.file !== "string" || !Array.isArray(body.ops))
     throw new BadRequest("\u8981\u5199 file \u548C ops");
-  const doc = load3(root, { file: body.file }, shown);
+  const texts = body.texts ?? [];
+  if (!Array.isArray(texts) || !texts.every((op) => isRaw6(op) && op.op === "text"))
+    throw new BadRequest('texts \u91CC\u53EA\u80FD\u5199\u6539\u5B57\uFF1A[{"op": "text", \u2026}]');
+  const docs = new Map;
+  const docOf = (file) => {
+    if (typeof file !== "string")
+      throw new BadRequest("ops \u91CC\u7684 file \u8981\u5199\u6210\u6587\u5B57");
+    if (!docs.has(file))
+      docs.set(file, load3(root, { file }, shown));
+    return docs.get(file);
+  };
+  const step = (op) => {
+    if (!isRaw6(op))
+      throw new BadRequest("ops \u91CC\u6BCF\u4E00\u6761\u90FD\u8981\u662F {\u2026}");
+    const doc = docOf(op.file ?? body.file);
+    const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
+    if (e.op === "image" && e.data !== undefined)
+      throw new BadRequest("\u9884\u89C8\u91CC\u6362\u56FE\u8981\u5199 src\uFF0C\u5148\u7528 /api/asset \u5B58\u56FE");
+    const here = { ...doc, part: partOf(e) };
+    apply(here, e.id, stepsFor(root, here, e), true, (lang) => label4(here.part, lang, e.id));
+  };
+  const main = docOf(body.file);
+  const given = () => new Map([...docs].map(([file, doc]) => [file, doc.raw]));
   for (const [at, op] of body.ops.entries()) {
     try {
-      if (!isRaw6(op))
-        throw new BadRequest("ops \u91CC\u6BCF\u4E00\u6761\u90FD\u8981\u662F {\u2026}");
-      const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
-      if (e.op === "image" && e.data !== undefined)
-        throw new BadRequest("\u9884\u89C8\u91CC\u6362\u56FE\u8981\u5199 src\uFF0C\u5148\u7528 /api/asset \u5B58\u56FE");
-      const here = { ...doc, part: partOf(e) };
-      apply(here, e.id, stepsFor(root, here, e), true, (lang) => label4(here.part, lang, e.id));
+      step(op);
     } catch (err) {
       if (!(err instanceof Conflict || err instanceof BadRequest))
         throw err;
-      return { file: doc.file, raw: doc.raw, failed: { at, error: err.message } };
+      return { file: main.file, raw: main.raw, given: given(), failed: { at, error: err.message } };
     }
   }
-  return { file: doc.file, raw: doc.raw, failed: null };
+  const raw = structuredClone(main.raw);
+  for (const op of texts) {
+    try {
+      step(op);
+    } catch (err) {
+      if (!(err instanceof Conflict))
+        throw err;
+    }
+  }
+  return { file: main.file, raw, given: given(), failed: null };
 }
 function storeAsset(root, body) {
   if (!isRaw6(body) || typeof body.data !== "string")
@@ -29452,8 +29477,8 @@ class ForgeService {
       });
     if (req.method === "POST" && path === "/api/preview")
       return this.changeSource(req, (body) => {
-        const seen = preview(this.root, body, this.shown);
-        return { ...pageHtml(loadDeck(this.root, false, new Map([[seen.file, seen.raw]])), seen.file), ...seen };
+        const { given, ...seen } = preview(this.root, body, this.shown);
+        return { ...pageHtml(loadDeck(this.root, false, given), seen.file), ...seen };
       });
     if (req.method === "POST" && path === "/api/asset")
       return this.changeSource(req, (body) => {

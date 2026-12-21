@@ -307,6 +307,13 @@
     document.body.classList.remove('ed-on');
     tools.classList.remove('open');
     refresh();
+    flush();
+  }
+  function flush() {
+    if (cur || pressing) return;
+    var list = queued;
+    queued = [];
+    list.forEach(function (x) { paintPage(x[0], x[1]); });
   }
   function textOf(unit) { var c = unit.cloneNode(true); [].forEach.call(c.querySelectorAll('.bu'), function (n) { n.remove(); }); return norm(c.textContent); }
   function commit() {
@@ -325,6 +332,7 @@
     past.push({ key: r.key, before: { html: r.html, value: r.value }, after: { html: html, value: value } });
     future = [];
     put(r, { html: html, value: value });
+    if (isLayer(r)) preview(DECK_FILE);
   }
   function dirtyOf(r) { return !same(r.value, r.src); }
   function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(dirtyOf); }
@@ -749,6 +757,7 @@
     }
     showAt(pend[x.key], pend[x.key].lang);
     put(pend[x.key], x[which]);
+    if (isLayer(pend[x.key])) preview(DECK_FILE);
     return true;
   }
   function undo() { if (!go(past, future, 'before')) say(Object.keys(pend).length || savedOnce || hadHistory ?t('再往前的改动已经保存了，到「改动历史」里撤（⌘F）', 'Earlier changes are saved. Undo them in History (⌘F)') : t('没有可以撤销的', 'Nothing to undo')); }
@@ -808,7 +817,7 @@
       Object.keys(pend).forEach(function (k) { if (!dirtyOf(pend[k])) delete pend[k]; });
       past = past.filter(function (x) { if (!x.ops) return pend[x.key]; x.ops = x.ops.filter(function (o) { return ops.indexOf(o) >= 0; }); return x.ops.length; });
       future = future.filter(function (x) { return !x.ops && pend[x.key]; });
-      return Promise.all(Object.keys(files).map(function (f) { return reload(f).then(function () { if (ops.some(function (o) { return o.file === f; })) return preview(f); }); }));
+      return Promise.all(Object.keys(files).map(reload));
     }, function () {
       sending = false;
       failed = t('没存上：本地服务停了。改的字还在页面上，服务起来以后再按保存', 'Not saved: the local server stopped. Your changes are still on the page');
@@ -836,20 +845,22 @@
     return Promise.all(Object.keys(files).map(reload)).then(emit);
   }
 
-  function apply(page) {
+  function apply(page, at) {
     revs[page.file] = page.rev;
     raws[page.file] = page.raw;
     work[page.file] = null;
-    paintPage(page);
+    paintPage(page, at || ++paints);
   }
-  function paintPage(page) {
+  function paintPage(page, at) {
+    if (cur || pressing) { queued.push([page, at]); return; }
     var painted = [], names = {};
     Object.keys(ghost).forEach(function (k) { if (JSON.parse(k)[0] === page.file) delete ghost[k]; });
     page.secs.forEach(function (html) {
       var tpl = document.createElement('template');
       tpl.innerHTML = html;
-      var fresh = tpl.content.firstElementChild, sec = slide(whereOf(fresh), fresh.getAttribute('lang'));
-      if (!sec) return;
+      var fresh = tpl.content.firstElementChild, sec = slide(whereOf(fresh), fresh.getAttribute('lang')), from = fresh.getAttribute('data-file');
+      if (!sec || (paintedAt[from] || 0) > at) return;
+      paintedAt[from] = at;
       var on = sec.classList.contains('on');
       [].slice.call(sec.attributes).forEach(function (a) { sec.removeAttribute(a.name); });
       [].forEach.call(fresh.attributes, function (a) { sec.setAttribute(a.name, a.value); });
@@ -866,7 +877,6 @@
       r.src = sourceOf(r);
       put(r, { html: r.html, value: r.value });
     });
-    if (page.file === DECK_FILE) filesOf({ ops: ops }).forEach(function (f) { if (f !== DECK_FILE) preview(f); });
     if (D.renumber) D.renumber();
     rows().forEach(function (r) { if (r._done && painted.indexOf(r._s) >= 0) paint(r); });
     Object.keys(names).forEach(function (name) { document.dispatchEvent(new CustomEvent('deck:swap', { detail: name })); });
@@ -876,7 +886,11 @@
     if (D.right && has('rv-open') && D.right.tab() === 'fm') D.right.redraw();
   }
   function reload(file) {
-    return get('api/page?file=' + encodeURIComponent(file)).then(function (res) { if (res.code === 200) apply(res.body); });
+    return get('api/page?file=' + encodeURIComponent(file)).then(function (res) {
+      if (res.code !== 200) return;
+      apply(res.body);
+      if (shownOn(file)) return preview(file);
+    });
   }
 
   function clashes() { return dirty().filter(function (x) { return x.clash; }); }
@@ -1407,7 +1421,7 @@
   function toggleSnap() { snapOn = !snapOn; try { localStorage.setItem(SNAP_KEY, snapOn ? '1' : '0'); } catch (e) {} }
   var FILLABLE = ['tbox', 'preset', 'path', 'lines'].concat(SHAPES);
   var KEEP_WHY = '这是原件（模板里搬不过来的东西），只能删';
-  var sels = [], ghost = {}, stored = [], asked = {}, waiting = 0, cancelDrag = null, justDragged = false, checkAfter = [];
+  var sels = [], ghost = {}, stored = [], asked = {}, paints = 0, paintedAt = {}, queued = [], pressing = false, waiting = 0, cancelDrag = null, justDragged = false, checkAfter = [];
   var frameEl = el('div'), marksEl = el('div'), guidesEl = el('div'), guideX = el('i'), guideY = el('i'), lassoEl = el('div');
   frameEl.id = 'sh-box';
   marksEl.id = 'sh-marks';
@@ -1535,27 +1549,33 @@
     filesOf(x).forEach(preview);
     emit();
   }
+  function shownOn(file) {
+    var list = ops.filter(function (o) { return file === DECK_FILE || o.file === file || isLayer(o); });
+    var texts = dirty().filter(isLayer).map(function (r) { return opAt(r, 'text', r.cell ? { value: r.value, cell: r.cell } : { value: r.value }); });
+    return list.length || texts.length ? { ops: list, texts: texts } : null;
+  }
   function preview(file) {
-    var mine = ops.filter(function (o) { return o.file === file; }), n = asked[file] = (asked[file] || 0) + 1;
-    var ask = mine.length ? post('api/preview', { file: file, ops: mine.map(function (o) { return without(o, ['file']); }) }) : get('api/page?file=' + encodeURIComponent(file));
+    var sent = shownOn(file), mine = sent ? sent.ops.filter(function (o) { return o.file === file; }) : [], n = asked[file] = (asked[file] || 0) + 1, at = ++paints;
+    var ask = sent ? post('api/preview', { file: file, ops: sent.ops, texts: sent.texts }) : get('api/page?file=' + encodeURIComponent(file));
     waiting++;
     return ask.then(function (res) {
       waiting--;
       if (asked[file] !== n) return;
       if (res.code !== 200) { D.toast(res.body.error || t('预览没出来', 'Preview failed'), 5000); return; }
-      if (!mine.length) { apply(res.body); return; }
+      if (!sent) { apply(res.body, at); return; }
       if (res.body.failed) {
-        var bad = mine[res.body.failed.at];
+        var bad = sent.ops[res.body.failed.at];
         ops = ops.filter(function (o) { return o !== bad; });
         past.concat(future).forEach(function (x) { if (x.ops) x.ops = x.ops.filter(function (o) { return o !== bad; }); });
         past = past.filter(function (x) { return !x.ops || x.ops.length; });
         future = future.filter(function (x) { return !x.ops || x.ops.length; });
         say(res.body.failed.error);
         emit();
+        if (bad.file !== file) preview(bad.file);
         return preview(file);
       }
-      work[file] = res.body.raw;
-      paintPage(res.body);
+      work[file] = mine.length ? res.body.raw : null;
+      paintPage(res.body, at);
     }, function () { waiting--; D.toast(t('预览没出来：本地服务停了', 'Preview failed: the local server stopped'), 4000); });
   }
   function guide(gx, gy) {
@@ -1730,16 +1750,17 @@
   }
   function follow(e, begin, onTap) {
     var sx = e.clientX, sy = e.clientY, run = null, done = false;
+    pressing = true;
     function move(ev) {
       if (done) return;
       if (run) { run.move(ev); return; }
       if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
       run = begin();
-      if (!run) { off(); return; }
+      if (!run) { off(); flush(); return; }
       run.move(ev);
     }
-    function up() { off(); if (run) run.end(); else if (onTap) onTap(); }
-    function off() { done = true; document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); }
+    function up() { off(); if (run) run.end(); else if (onTap) onTap(); flush(); }
+    function off() { done = true; pressing = false; document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); }
     document.addEventListener('mousemove', move);
     document.addEventListener('mouseup', up);
   }
