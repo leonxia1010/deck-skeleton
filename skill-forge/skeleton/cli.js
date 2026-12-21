@@ -26704,6 +26704,7 @@ function wrap(block, kind, part) {
     css.push(`transform:${turns.join(" ")}`);
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;
 }
+var KEPT_LABEL = /<div class="b" data-kind="keep"[^>]*><div class="ph"[^>]*>[^<]*<\/div>/g;
 function keep2(block) {
   const bbox = resolveBbox(block);
   return bbox === null ? null : placeholder2(bbox, typeof block.name === "string" && block.name ? block.name : `\u539F\u4EF6 ${str(block.keep)}`);
@@ -27644,7 +27645,7 @@ function report2(deck, name, out, info, say) {
     if (!l.toLowerCase().startsWith("en"))
       continue;
     info.byLang.get(l).forEach((sec, k) => {
-      let body = sec.replace(/<[^>]+>/g, " ");
+      let body = sec.replace(KEPT_LABEL, " ").replace(/<[^>]+>/g, " ");
       for (const keep of deck.config.keepCJK)
         body = body.replaceAll(keep, "");
       const left = body.match(CJK2);

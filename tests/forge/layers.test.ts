@@ -148,6 +148,21 @@ describe("写了版式的稿子", () => {
     expect(done.out).toContain("：5 页（zh）");
   });
 
+  test("英文页垫着的原件框上写中文名字、没起名的写「原件 7」：不算英文页还有中文；页面自己写的中文照旧提醒", () => {
+    const dir = demo();
+    const deck = readJson(join(dir, "deck.forge")), kept = [{ id: "kept", keep: 7, bbox: [600, 60, 120, 60] }, { id: "pic", keep: 8, name: "图片 3", bbox: [600, 140, 120, 60] }];
+    writeFileSync(join(dir, "deck.forge"), JSON.stringify({ ...deck, layouts: { 内页: { zh: kept, en: kept } } }));
+    for (const file of ["02-summary.forge", "03-stores.forge"]) {
+      const path = join(dir, "pages", file), page = readJson(path);
+      if (file === "03-stores.forge") page.en.blocks.push({ id: "left", tbox: "还剩中文", bbox: [56, 470, 200, 20] });
+      writeFileSync(path, JSON.stringify({ layout: "内页", ...page }));
+    }
+    const done = forge(dir, "build");
+    expect(done.code).toBe(0);
+    expect(sections(dir).filter(s => s.includes('lang="en"')).some(s => s.includes(">原件 7<") && s.includes(">图片 3<"))).toBe(true);
+    expect(done.out.match(/还有中文：.*/g)).toEqual(["还有中文：还剩中文"]);
+  });
+
   test("母版和版式里的块 id 重名，报中文错", () => {
     const deck = { ...LAYERED, layouts: { ...LAYERED.layouts, 内页: { zh: [{ id: "mlogo", rect: "", bbox: [0, 0, 20, 540] }] } } };
     const done = forge(layered(PAGES, deck), "build");
