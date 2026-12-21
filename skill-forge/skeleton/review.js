@@ -336,7 +336,7 @@
   }
   function openCard(id) {
     var hit = byId(id);
-    if (!hit) return;
+    if (!hit || refused()) return;
     keepTyped();
     draft = null;
     openId = id;
@@ -349,6 +349,7 @@
     var box = card.querySelector('textarea');
     if (box) box.focus();
   }
+  function shut() { return !!(D.noComment && D.noComment(true)); }
   function refused() {
     if (D.noComment && D.noComment()) return true;
     if (!D.ed || !D.ed.pages || !D.ed.pages.fresh(D.current().name)) return false;
@@ -501,7 +502,7 @@
     var c = D.current();
     panel.innerHTML = '';
     var head = el('div', 'rv-head');
-    head.appendChild(el('b', '', t('第 ' + (c.index + 1) + ' 页', 'Slide ' + (c.index + 1))));
+    head.appendChild(el('b', '', shut() ? t('母版视图', 'Master view') : t('第 ' + (c.index + 1) + ' 页', 'Slide ' + (c.index + 1))));
     var close = el('button', 'rv-x', '×');
     close.title = t('收起右栏', 'Close the panel');
     close.onclick = toggle;
@@ -556,6 +557,7 @@
     var add = el('button', 'rv-btn rv-new' + (mode ? ' on' : ''), mode ? t('点页面上一处，或拖一个框', 'Click a spot or drag a box') : t('＋ 新建批注', '+ New comment'));
     add.title = t('新建批注（C）', 'New comment (C)');
     add.onclick = function () { newComment(); };
+    add.disabled = shut();
     panel.appendChild(add);
     var whole = field(t('对整份稿子说一句，回车发出', 'Say something about the whole deck, Enter to send'), function (v) {
       if (!v.trim()) return;
@@ -565,6 +567,7 @@
       render();
     });
     whole.className = 'rv-whole';
+    whole.disabled = shut();
     panel.appendChild(whole);
 
     var rows = [];

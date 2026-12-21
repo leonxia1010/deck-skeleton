@@ -474,6 +474,27 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       await until("用文件里的", () => run(`window.DECK.unsaved() === 0`));
     }));
 
+  test("母版视图里右栏批注进不去：标题不写第几页，对整份稿子说一句和新建批注是灰的，点页面批注不打开；退出后都回来", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      await run(`window.DECK.addMark('element', 'fix', '标题', window.DECK.current().el.querySelector('.b[data-id="title"]'), '标题再短一点')`);
+      await run(`window.DECK.rvEsc()`);
+      const panel = () => run(`(() => { const p = document.getElementById('rv'); return [p.querySelector('.rv-head b').textContent, p.querySelector('.rv-whole').disabled, p.querySelector('.rv-new').disabled]; })()`);
+      const card = () => run(`(() => { const c = document.getElementById('rv-card'); return c.classList.contains('open') ? c.textContent : null; })()`) as Promise<string | null>;
+      expect(await panel()).toEqual(["第 3 页", false, false]);
+      await enter();
+      expect(await panel()).toEqual(["母版视图", true, true]);
+      await run(`[...document.querySelectorAll('#rv .rv-seg button')].find(b => b.textContent.startsWith('全部')).click()`);
+      await run(`document.querySelector('#rv .rv-th').click()`);
+      expect([await card(), await run(`T.toast()`), await run(`T.here()`)]).toEqual([null, MV_NO, "内页"]);
+      await key("m");
+      expect(await panel()).toEqual(["第 3 页", false, false]);
+      await run(`document.querySelector('#rv .rv-th').click()`);
+      const opened = await card();
+      expect(opened).toContain("标题再短一点");
+      expect(opened).not.toContain("原来挂的地方");
+    }));
+
   test("没有版式的稿子也能进，只有一张母版；连母版都没写的，看到一张空母版", () =>
     withDeck(async () => {
       await enter();

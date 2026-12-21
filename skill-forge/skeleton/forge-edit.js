@@ -2162,7 +2162,7 @@
   }, true);
   addEventListener('beforeunload', function (e) { if (dirty().length || ops.length) { e.preventDefault(); e.returnValue = ''; } });
 
-  D.noComment = function () { if (masterOn) say(MV_NO); return masterOn; };
+  D.noComment = function (quiet) { if (masterOn && !quiet) say(MV_NO); return masterOn; };
   D.history = history;
   D.unsaved = function () { return dirty().length + ops.length; };
   D.ed = { waiting: function () { return waiting > 0 || sending; }, start: start, commit: commit, cur: current, save: save, discard: discard, undo: undo, redo: redo, bold: bold, italic: italic, underline: underline, sup: sup, link: askLink, colour: colour };
