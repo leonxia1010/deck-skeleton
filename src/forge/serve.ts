@@ -125,8 +125,8 @@ export class ForgeService {
     if (this.error) console.log(`注意，拼装失败，先放上一次拼好的 index.html：${this.error}`);
   }
 
-  fresh(): Promise<void> {
-    return this.serial(() => (sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow()));
+  async fresh(): Promise<void> {
+    await this.serial(() => (sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow()));
   }
 
   private reviewRev(): string {

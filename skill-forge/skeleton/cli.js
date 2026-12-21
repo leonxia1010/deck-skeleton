@@ -29354,8 +29354,8 @@ class ForgeService {
     if (this.error)
       console.log(`\u6CE8\u610F\uFF0C\u62FC\u88C5\u5931\u8D25\uFF0C\u5148\u653E\u4E0A\u4E00\u6B21\u62FC\u597D\u7684 index.html\uFF1A${this.error}`);
   }
-  fresh() {
-    return this.serial(() => sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow());
+  async fresh() {
+    await this.serial(() => sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow());
   }
   reviewRev() {
     const f = join17(this.review, "comments.json");
