@@ -38,7 +38,7 @@ const names = (xml: string) => [...xml.matchAll(/<p:cNvPr id="\d+" name="([^"]*)
 function pptx(dir: string): Record<string, string> {
   const done = forge(dir, "pptx", "--lang", "zh", "-o", join(dir, "out.pptx"));
   expect(done.code).toBe(0);
-  return Object.fromEntries(Object.entries(unzipSync(readFileSync(join(dir, "out.pptx")))).filter(([name]) => name.endsWith(".xml")).map(([name, bytes]) => [name, strFromU8(bytes)]));
+  return Object.fromEntries(Object.entries(unzipSync(readFileSync(join(dir, "out.pptx")))).filter(([name]) => name.endsWith(".xml") || name.endsWith(".rels")).map(([name, bytes]) => [name, strFromU8(bytes)]));
 }
 
 const layoutXml = (files: Record<string, string>, name: string) => Object.entries(files).find(([part, xml]) => part.startsWith("ppt/slideLayouts/") && xml.includes(`<p:cSld name="${name}"`))![1];
@@ -99,6 +99,26 @@ describe("原件", () => {
     expect(layout).toContain('uri="http://schemas.openxmlformats.org/drawingml/2006/table"');
     const ids = [...layout.matchAll(/<p:cNvPr id="(\d+)"/g)].map(m => m[1]);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test("放回原件后 PPTX 的结构完整：形状树开头还在，编号不重复，引用的图片和别的关系在这个部件的 rels 里都找得到", () => {
+    const dir = imported();
+    writeJson(dir, "pages/01-a.forge", own("a", { layout: EXTRAS }));
+    writeJson(dir, "pages/02-b.forge", own("b", { layout: BRAND }));
+    const files = pptx(dir);
+    const drawn = Object.keys(files).filter(part => /^ppt\/(slides|slideLayouts|slideMasters)\/[^/]+\.xml$/.test(part));
+    for (const part of drawn) {
+      const xml = files[part]!;
+      expect(/<p:spTree>([\s\S]*)<\/p:spTree>/.exec(xml)![1]!).toMatch(/^<p:nvGrpSpPr>[\s\S]*?<\/p:nvGrpSpPr><p:grpSpPr/);
+      const ids = [...xml.matchAll(/<p:cNvPr id="(\d+)"/g)].map(m => m[1]);
+      expect(ids.length - new Set(ids).size).toBe(0);
+      const rels = files[part.replace(/([^/]+)$/, "_rels/$1.rels")] ?? "";
+      for (const [, id] of xml.matchAll(/r:(?:embed|id|link)="([^"]+)"/g)) expect(rels).toContain(`Id="${id}"`);
+    }
+    const layout = layoutXml(files, EXTRAS);
+    expect(names(layout).filter(name => name === "grid" || name === "vector")).toEqual(["grid", "vector"]);
+    const target = /Id="rId91"[^>]*Target="\.\.\/media\/([^"]+)"/.exec(files[`${Object.keys(files).find(part => files[part] === layout)!.replace(/([^/]+)$/, "_rels/$1.rels")}`]!)![1];
+    expect(Object.keys(unzipSync(readFileSync(join(dir, "out.pptx"))))).toContain(`ppt/media/${target}`);
   });
 
   test("删掉原件这块，网页和 PPTX 里都没有了", () => {

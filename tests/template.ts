@@ -29,7 +29,7 @@ const tag = shape(
   [40, 20, 200, 30],
   "<a:noFill/>",
   undefined,
-  `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1200" b="1"/><a:t>内部资料</a:t></a:r><a:fld id="{1}" type="slidenum"><a:rPr sz="1200"/><a:t>‹#›</a:t></a:fld></a:p></p:txBody>`,
+  `<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1200" b="1"/><a:t>内部资料</a:t></a:r><a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum"><a:rPr sz="1200"/><a:t>‹#›</a:t></a:fld></a:p></p:txBody>`,
 );
 const marks =
   `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="20" name="marks"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
@@ -41,7 +41,8 @@ const gradient =
   `<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="30000"><a:srgbClr val="0000FF"/></a:gs><a:gs pos="100000"><a:srgbClr val="00FF00"/></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill>`;
 const table =
   `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="60" name="grid"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>` +
-  `<p:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(100)}" cy="${emu(50)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl/></a:graphicData></a:graphic></p:graphicFrame>`;
+  `<p:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(100)}" cy="${emu(50)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblGrid><a:gridCol w="${emu(100)}"/></a:tblGrid>` +
+  `<a:tr h="${emu(50)}"><a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
 const extras = [
   shape(50, "pill", [10, 10, 100, 40], solid("00AA00"), '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 25000"/></a:avLst></a:prstGeom>'),
   shape(51, "peak", [10, 60, 200, 100], solid("123456"), triangle),
@@ -53,6 +54,15 @@ const extras = [
   table,
   picture(57, "vector", [300, 10, 50, 50], "rId91"),
 ].join("");
+
+function emf(): Uint8Array<ArrayBuffer> {
+  const view = new DataView(new ArrayBuffer(108));
+  const ints = (at: number, values: readonly number[]) => values.forEach((value, k) => view.setInt32(at + k * 4, value, true));
+  ints(0, [1, 88, 0, 0, 99, 99, 0, 0, 2646, 2646, 0x464d4520, 0x10000, 108, 2, 1]);
+  ints(60, [0, 0, 0, 0, 1024, 768, 320, 240]);
+  ints(88, [14, 20, 0, 16, 20]);
+  return new Uint8Array(view.buffer);
+}
 
 function swap(text: string, from: string, to: string): string {
   if (!text.includes(from)) throw new Error(`做测试底版时没找到：${from}`);
@@ -88,6 +98,6 @@ export function makeTemplate(width = 720, height = 405, more: Edits = {}): Uint8
   };
   for (const [name, edit] of Object.entries(edits)) entries[name] = strToU8(edit(strFromU8(entries[name]!)));
   entries["ppt/media/dot.png"] = Uint8Array.from(atob(PNG_BASE64), char => char.charCodeAt(0));
-  entries["ppt/media/old.emf"] = Uint8Array.of(1, 0, 0, 0);
+  entries["ppt/media/old.emf"] = emf();
   return zipSync(entries);
 }

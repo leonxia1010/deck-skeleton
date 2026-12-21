@@ -118,3 +118,11 @@ describe("把模板的母版和版式分开读成 forge 块", () => {
     expect(master!.pageNumber?.bbox?.length).toBe(4);
   });
 });
+
+test.skipIf(!Bun.which("officecli"))("测试用的拼装模板本身合规，拿去让 PowerPoint 打开不会弹修复框", () => {
+  const path = join(tempDir("layer-"), `check-${Date.now()}.pptx`);
+  writeFileSync(path, makeTemplate());
+  const done = Bun.spawnSync(["officecli", "validate", path], { stdout: "pipe", stderr: "pipe" });
+  Bun.spawnSync(["officecli", "close", path]);
+  expect(done.stdout.toString() + done.stderr.toString()).toContain("Validation passed");
+});
