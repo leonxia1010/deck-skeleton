@@ -19930,7 +19930,7 @@ function transition(slide, value, ctx) {
 import { readFileSync as readFileSync8, writeFileSync as writeFileSync3 } from "fs";
 var OPEN = "\uE000";
 var CLOSE = "\uE001";
-var SLIDE = /^ppt\/slides\/slide\d+\.xml$/;
+var PART = /^ppt\/(?:slides\/slide|slideLayouts\/slideLayout|slideMasters\/slideMaster)\d+\.xml$/;
 var MARKED = new RegExp(`<a:rPr\\b([^>]*?)(/?)>((?:(?!<a:rPr\\b)[\\s\\S])*?<a:t>)${OPEN}(-?\\d+(?:\\.\\d+)?)${CLOSE}`, "g");
 var isRaw = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function baselineOf(run) {
@@ -19953,10 +19953,10 @@ function markBaselines(node) {
 }
 function applyBaselines(path) {
   const files = unzipSync(readFileSync8(path));
-  const slides = Object.keys(files).filter((name) => SLIDE.test(name) && strFromU8(files[name]).includes(OPEN));
-  if (!slides.length)
+  const marked = Object.keys(files).filter((name) => PART.test(name) && strFromU8(files[name]).includes(OPEN));
+  if (!marked.length)
     return;
-  for (const name of slides) {
+  for (const name of marked) {
     const xml = strFromU8(files[name]).replace(MARKED, (_, attrs, closed, between, shift) => `<a:rPr${attrs} baseline="${Math.round(Number(shift) * 1000)}"${closed}>${between}`);
     files[name] = strToU8(xml.replaceAll(new RegExp(`${OPEN}-?\\d+(?:\\.\\d+)?${CLOSE}`, "g"), ""));
   }

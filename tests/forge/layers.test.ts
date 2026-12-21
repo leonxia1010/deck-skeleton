@@ -179,6 +179,21 @@ describe("写了版式的稿子", () => {
     const ids = [...files["ppt/slideMasters/slideMaster1.xml"]!.matchAll(/<p:sldLayoutId id="(\d+)"/g)].map(m => m[1]);
     expect(new Set(ids).size).toBe(ids.length);
   });
+
+  test("母版和版式里的上标、下标在 PPTX 里是真的上下标，字里没有多出数字", () => {
+    const runs = (shift: number) => ({ runs: [{ text: "云杉" }, { text: "TM", baseline: shift }] });
+    const deck = {
+      ...LAYERED,
+      master: { zh: [{ id: "mfoot", tbox: runs(30), bbox: [56, 500, 400, 20] }] },
+      layouts: { 内页: { zh: [{ id: "lnote", tbox: runs(-25), bbox: [56, 470, 400, 20] }] } },
+    };
+    const files = toPptx(layered({ "01-a.forge": own("a", { layout: "内页" }) }, deck));
+    const tm = (xml: string) => /<a:rPr ([^>]*)\/?>(?:(?!<\/a:r>)[\s\S])*<a:t>([^<]*TM)<\/a:t>/.exec(xml)!.slice(1);
+    expect([files["ppt/slideMasters/slideMaster1.xml"]!, files[layoutPart(files, "内页")]!].map(tm)).toEqual([
+      [expect.stringContaining('baseline="30000"'), "TM"],
+      [expect.stringContaining('baseline="-25000"'), "TM"],
+    ]);
+  });
 });
 
 describe("用客户模板当外壳", () => {
