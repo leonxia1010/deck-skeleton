@@ -85,6 +85,11 @@ describe("导入客户模板", () => {
     expect(done.err).toContain("模板的画布是 720×405，稿子是 960×540");
     expect(readFileSync(join(dir, "deck.forge"), "utf8")).toBe(before);
   });
+
+  test("色标不等距的渐变：补出来的中间色和 PowerPoint 一样按直线混色，红到蓝的三分之一处是 #AA0055", () => {
+    const fade = readJson(imported(), "deck.forge").layouts[EXTRAS].zh.find((b: Raw) => b.from === 54);
+    expect(fade.fill.split("@")[0].split(",").slice(0, 5)).toEqual(["#FF0000", "#AA0055", "#5500AA", "#0000FF", "#0024DB"]);
+  });
 });
 
 describe("原件", () => {

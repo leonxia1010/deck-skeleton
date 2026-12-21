@@ -1,6 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
 import { createHash } from "node:crypto";
-import { blend } from "../forge/web/paint.ts";
 import { type Drawing, drawing, type PathDef, presetDrawing, type ShapeDef } from "../forge/web/preset-geometry.ts";
 import { PRESETS } from "./blocks/presets.ts";
 import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
@@ -644,7 +643,8 @@ function evenly(stops: readonly Readonly<{ at: number; tone: Tone }>[], reader: 
     const [a, b] = [stops[after - 1]!, stops[after]!];
     if (Math.abs(b.at - at) < 1e-9) return b.tone;
     const t = (at - a.at) / (b.at - a.at);
-    return { name: null, rgb: rgbOf(blend(hex(resolved(a.tone, reader)), hex(resolved(b.tone, reader)), t)), alpha: a.tone.alpha + (b.tone.alpha - a.tone.alpha) * t };
+    const [from, to] = [resolved(a.tone, reader), resolved(b.tone, reader)];
+    return { name: null, rgb: from.map((channel, k) => channel + (to[k]! - channel) * t) as unknown as Rgb, alpha: a.tone.alpha + (b.tone.alpha - a.tone.alpha) * t };
   });
 }
 

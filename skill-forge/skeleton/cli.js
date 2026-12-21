@@ -24269,83 +24269,6 @@ import { dirname as dirname2, join as join9, relative, resolve as resolve3, sep 
 
 // src/pptx/layer.ts
 import { createHash as createHash2 } from "crypto";
-
-// src/forge/web/paint.ts
-var SCALE = 2;
-var GRADIENT_STEPS = 16;
-function num(value) {
-  return String(Math.round(value * 1000) / 1000);
-}
-function px(pt) {
-  return `${num(pt * SCALE)}px`;
-}
-function escapeHtml(text) {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
-function colorCss(color, opacity = 1) {
-  const alpha = Math.max(0, Math.min(1, color.alpha * opacity));
-  if (isScheme(color))
-    return alpha >= 1 ? `var(--${color.scheme})` : `color-mix(in srgb, var(--${color.scheme}) ${num(alpha * 100)}%, transparent)`;
-  if (alpha >= 1)
-    return `#${color.rgb}`;
-  const [r, g, b] = channels(color.rgb);
-  return `rgba(${r},${g},${b},${num(alpha)})`;
-}
-function gradientCss(gradient, scheme, opacity = 1) {
-  const stops = gradientStops(gradient, scheme, opacity).map(([offset, color, alpha]) => `${alpha < 1 ? rgba(color, alpha) : color} ${num(offset * 100)}%`).join(", ");
-  if (gradient.kind === "linear")
-    return `linear-gradient(${num(mod(gradient.angle + 90, 360))}deg, ${stops})`;
-  const [cx, cy] = gradient.center;
-  const shape = gradient.kind === "circle" ? "circle" : "ellipse";
-  return `radial-gradient(${shape} farthest-corner at ${num(cx)}% ${num(cy)}%, ${stops})`;
-}
-function rgba(hex, alpha) {
-  const [r, g, b] = channels(hex.slice(1));
-  return `rgba(${r},${g},${b},${num(alpha)})`;
-}
-function paintCss(paint, scheme, opacity = 1) {
-  return isGradient(paint) ? gradientCss(paint, scheme, opacity) : colorCss(paint, opacity);
-}
-function channels(rgb) {
-  return [0, 2, 4].map((at) => parseInt(rgb.slice(at, at + 2), 16));
-}
-function hsv([r, g, b]) {
-  const [red, green, blue] = [r / 255, g / 255, b / 255];
-  const high = Math.max(red, green, blue);
-  const spread = high - Math.min(red, green, blue);
-  if (spread === 0)
-    return [Number.NaN, 0, high];
-  const hue = high === red ? (green - blue) / spread % 6 : high === green ? (blue - red) / spread + 2 : (red - green) / spread + 4;
-  return [mod(hue * 60, 360), spread / high, high];
-}
-function rgb([hue, saturation, value]) {
-  const chroma = value * saturation;
-  const sector = (Number.isNaN(hue) ? 0 : hue) / 60;
-  const second = chroma * (1 - Math.abs(sector % 2 - 1));
-  const table = [[chroma, second, 0], [second, chroma, 0], [0, chroma, second], [0, second, chroma], [second, 0, chroma], [chroma, 0, second]];
-  const [r, g, b] = table[Math.min(Math.floor(sector), 5)];
-  const offset = value - chroma;
-  return [r, g, b].map((part) => Math.round((part + offset) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
-}
-function blend(from, to, t) {
-  return rgb(mix(hsv(channels(from)), hsv(channels(to)), t));
-}
-function mix(a, b, t) {
-  const [from, to] = [Number.isNaN(a[0]) ? b[0] : a[0], Number.isNaN(b[0]) ? a[0] : b[0]];
-  const turn = mod(to - from + 180, 360) - 180;
-  return [mod(from + turn * t, 360), a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-}
-function gradientStops(gradient, scheme, opacity = 1) {
-  const stops = gradient.stops.map((stop) => ({ hsv: hsv(channels(rgbOf(stop, scheme))), alpha: stop.alpha * opacity }));
-  const last = stops.length - 1;
-  return Array.from({ length: GRADIENT_STEPS * last + 1 }, (_, index) => {
-    const at = index / GRADIENT_STEPS;
-    const from = Math.min(Math.floor(at), last - 1);
-    const t = at - from;
-    const [a, b] = [stops[from], stops[from + 1]];
-    return [at / last, `#${rgb(mix(a.hsv, b.hsv, t))}`, a.alpha + (b.alpha - a.alpha) * t];
-  });
-}
 // src/forge/web/preset-geometry.json
 var preset_geometry_default = {
   accentBorderCallout1: { av: ["adj1 val 18750", "adj2 val -8333", "adj3 val 112500", "adj4 val -38333"], gd: ["y1 */ h adj1 100000", "x1 */ w adj2 100000", "y2 */ h adj3 100000", "x2 */ w adj4 100000"], rect: "l t r b", paths: [{ d: "M l t L r t L r b L l b Z" }, { fill: "none", d: "M x1 t Z L x1 b" }, { fill: "none", d: "M x1 y1 L x2 y2" }] },
@@ -24526,6 +24449,80 @@ var preset_geometry_default = {
   wedgeRectCallout: { av: ["adj1 val -20833", "adj2 val 62500"], gd: ["dxPos */ w adj1 100000", "dyPos */ h adj2 100000", "xPos +- hc dxPos 0", "yPos +- vc dyPos 0", "dx +- xPos 0 hc", "dy +- yPos 0 vc", "dq */ dxPos h w", "ady abs dyPos", "adq abs dq", "dz +- ady 0 adq", "xg1 ?: dxPos 7 2", "xg2 ?: dxPos 10 5", "x1 */ w xg1 12", "x2 */ w xg2 12", "yg1 ?: dyPos 7 2", "yg2 ?: dyPos 10 5", "y1 */ h yg1 12", "y2 */ h yg2 12", "t1 ?: dxPos l xPos", "xl ?: dz l t1", "t2 ?: dyPos x1 xPos", "xt ?: dz t2 x1", "t3 ?: dxPos xPos r", "xr ?: dz r t3", "t4 ?: dyPos xPos x1", "xb ?: dz t4 x1", "t5 ?: dxPos y1 yPos", "yl ?: dz y1 t5", "t6 ?: dyPos t yPos", "yt ?: dz t6 t", "t7 ?: dxPos yPos y1", "yr ?: dz y1 t7", "t8 ?: dyPos yPos b", "yb ?: dz t8 b"], rect: "l t r b", paths: [{ d: "M l t L x1 t L xt yt L x2 t L r t L r y1 L xr yr L r y2 L r b L x2 b L xb yb L x1 b L l b L l y2 L xl yl L l y1 Z" }] },
   wedgeRoundRectCallout: { av: ["adj1 val -20833", "adj2 val 62500", "adj3 val 16667"], gd: ["dxPos */ w adj1 100000", "dyPos */ h adj2 100000", "xPos +- hc dxPos 0", "yPos +- vc dyPos 0", "dq */ dxPos h w", "ady abs dyPos", "adq abs dq", "dz +- ady 0 adq", "xg1 ?: dxPos 7 2", "xg2 ?: dxPos 10 5", "x1 */ w xg1 12", "x2 */ w xg2 12", "yg1 ?: dyPos 7 2", "yg2 ?: dyPos 10 5", "y1 */ h yg1 12", "y2 */ h yg2 12", "t1 ?: dxPos l xPos", "xl ?: dz l t1", "t2 ?: dyPos x1 xPos", "xt ?: dz t2 x1", "t3 ?: dxPos xPos r", "xr ?: dz r t3", "t4 ?: dyPos xPos x1", "xb ?: dz t4 x1", "t5 ?: dxPos y1 yPos", "yl ?: dz y1 t5", "t6 ?: dyPos t yPos", "yt ?: dz t6 t", "t7 ?: dxPos yPos y1", "yr ?: dz y1 t7", "t8 ?: dyPos yPos b", "yb ?: dz t8 b", "u1 */ ss adj3 100000", "u2 +- r 0 u1", "v2 +- b 0 u1", "il */ u1 29289 100000", "ir +- r 0 il", "ib +- b 0 il"], rect: "il il ir ib", paths: [{ d: "M l u1 A u1 u1 cd2 cd4 L x1 t L xt yt L x2 t L u2 t A u1 u1 3cd4 cd4 L r y1 L xr yr L r y2 L r v2 A u1 u1 0 cd4 L x2 b L xb yb L x1 b L u1 b A u1 u1 cd4 cd4 L l y2 L xl yl L l y1 Z" }] }
 };
+
+// src/forge/web/paint.ts
+var SCALE = 2;
+var GRADIENT_STEPS = 16;
+function num(value) {
+  return String(Math.round(value * 1000) / 1000);
+}
+function px(pt) {
+  return `${num(pt * SCALE)}px`;
+}
+function escapeHtml(text) {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+}
+function colorCss(color, opacity = 1) {
+  const alpha = Math.max(0, Math.min(1, color.alpha * opacity));
+  if (isScheme(color))
+    return alpha >= 1 ? `var(--${color.scheme})` : `color-mix(in srgb, var(--${color.scheme}) ${num(alpha * 100)}%, transparent)`;
+  if (alpha >= 1)
+    return `#${color.rgb}`;
+  const [r, g, b] = channels(color.rgb);
+  return `rgba(${r},${g},${b},${num(alpha)})`;
+}
+function gradientCss(gradient, scheme, opacity = 1) {
+  const stops = gradientStops(gradient, scheme, opacity).map(([offset, color, alpha]) => `${alpha < 1 ? rgba(color, alpha) : color} ${num(offset * 100)}%`).join(", ");
+  if (gradient.kind === "linear")
+    return `linear-gradient(${num(mod(gradient.angle + 90, 360))}deg, ${stops})`;
+  const [cx, cy] = gradient.center;
+  const shape = gradient.kind === "circle" ? "circle" : "ellipse";
+  return `radial-gradient(${shape} farthest-corner at ${num(cx)}% ${num(cy)}%, ${stops})`;
+}
+function rgba(hex, alpha) {
+  const [r, g, b] = channels(hex.slice(1));
+  return `rgba(${r},${g},${b},${num(alpha)})`;
+}
+function paintCss(paint, scheme, opacity = 1) {
+  return isGradient(paint) ? gradientCss(paint, scheme, opacity) : colorCss(paint, opacity);
+}
+function channels(rgb) {
+  return [0, 2, 4].map((at) => parseInt(rgb.slice(at, at + 2), 16));
+}
+function hsv([r, g, b]) {
+  const [red, green, blue] = [r / 255, g / 255, b / 255];
+  const high = Math.max(red, green, blue);
+  const spread = high - Math.min(red, green, blue);
+  if (spread === 0)
+    return [Number.NaN, 0, high];
+  const hue = high === red ? (green - blue) / spread % 6 : high === green ? (blue - red) / spread + 2 : (red - green) / spread + 4;
+  return [mod(hue * 60, 360), spread / high, high];
+}
+function rgb([hue, saturation, value]) {
+  const chroma = value * saturation;
+  const sector = (Number.isNaN(hue) ? 0 : hue) / 60;
+  const second = chroma * (1 - Math.abs(sector % 2 - 1));
+  const table = [[chroma, second, 0], [second, chroma, 0], [0, chroma, second], [0, second, chroma], [second, 0, chroma], [chroma, 0, second]];
+  const [r, g, b] = table[Math.min(Math.floor(sector), 5)];
+  const offset = value - chroma;
+  return [r, g, b].map((part) => Math.round((part + offset) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+function mix(a, b, t) {
+  const [from, to] = [Number.isNaN(a[0]) ? b[0] : a[0], Number.isNaN(b[0]) ? a[0] : b[0]];
+  const turn = mod(to - from + 180, 360) - 180;
+  return [mod(from + turn * t, 360), a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+function gradientStops(gradient, scheme, opacity = 1) {
+  const stops = gradient.stops.map((stop) => ({ hsv: hsv(channels(rgbOf(stop, scheme))), alpha: stop.alpha * opacity }));
+  const last = stops.length - 1;
+  return Array.from({ length: GRADIENT_STEPS * last + 1 }, (_, index) => {
+    const at = index / GRADIENT_STEPS;
+    const from = Math.min(Math.floor(at), last - 1);
+    const t = at - from;
+    const [a, b] = [stops[from], stops[from + 1]];
+    return [at / last, `#${rgb(mix(a.hsv, b.hsv, t))}`, a.alpha + (b.alpha - a.alpha) * t];
+  });
+}
 
 // src/forge/web/preset-geometry.ts
 var DEFINITIONS = preset_geometry_default;
@@ -25303,7 +25300,8 @@ function evenly(stops, reader) {
     if (Math.abs(b.at - at) < 0.000000001)
       return b.tone;
     const t = (at - a.at) / (b.at - a.at);
-    return { name: null, rgb: rgbOf2(blend(hex(resolved(a.tone, reader)), hex(resolved(b.tone, reader)), t)), alpha: a.tone.alpha + (b.tone.alpha - a.tone.alpha) * t };
+    const [from, to] = [resolved(a.tone, reader), resolved(b.tone, reader)];
+    return { name: null, rgb: from.map((channel, k) => channel + (to[k] - channel) * t), alpha: a.tone.alpha + (b.tone.alpha - a.tone.alpha) * t };
   });
 }
 function gcd(a, b) {
