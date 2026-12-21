@@ -24755,6 +24755,7 @@ function readPart(presentation, part, where, theme) {
     format: themeElements && find(themeElements, "a:fmtScheme"),
     slots: themeElements && find(themeElements, "a:clrScheme"),
     clrMap: find(masterRoot, "p:clrMap"),
+    local: master !== firstMaster(presentation),
     textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
     images: new Map,
     kept: [],
@@ -25257,7 +25258,8 @@ function runSt(own, defaults, fontRef, scale, reader) {
     parts.push("underline");
   if (flag("strike", "noStrike"))
     parts.push("strike");
-  parts.push(tone ? colorText(tone) : "#tx1");
+  const shown = tone ?? scheme2("tx1", reader, undefined);
+  parts.push(shown ? colorText(shown) : "#tx1");
   const latin = face("a:latin", "lt");
   const ea = face("a:ea", "ea");
   if (latin)
@@ -25348,9 +25350,9 @@ function scheme2(value, reader, placeholder) {
   if (value === "phClr")
     return placeholder ?? null;
   const named = SCHEME_COLORS.includes(value) ? value : ["bg1", "tx1", "bg2", "tx2"].find((name) => (reader.clrMap?.getAttribute(name) || STANDARD_SLOT2[name]) === value);
-  if (named)
+  if (named && !reader.local)
     return { name: named, rgb: rgbOf2(reader.theme.colors[named] ?? "000000"), alpha: 1 };
-  const slot = reader.slots && find(reader.slots, `a:${value}`);
+  const slot = reader.slots && find(reader.slots, `a:${named ? reader.clrMap?.getAttribute(named) || STANDARD_SLOT2[named] || named : value}`);
   const tone = slot && toneIn(slot, reader, undefined);
   return tone ? { ...tone, name: null } : null;
 }

@@ -4,7 +4,7 @@ import { type Drawing, drawing, type PathDef, presetDrawing, type ShapeDef } fro
 import { PRESETS } from "./blocks/presets.ts";
 import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
-import { core, shapeId } from "./masters.ts";
+import { core, firstMaster, shapeId } from "./masters.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { SCHEME_COLORS, type SchemeColor, type Theme } from "./theme.ts";
@@ -41,6 +41,7 @@ type Reader = Readonly<{
   format: Element | undefined;
   slots: Element | undefined;
   clrMap: Element | undefined;
+  local: boolean;
   textStyles: readonly (Element | undefined)[];
   images: Map<string, LayerImage>;
   kept: Kept[];
@@ -116,6 +117,7 @@ export function readPart(presentation: Presentation, part: PartName, where: stri
     format: themeElements && find(themeElements, "a:fmtScheme"),
     slots: themeElements && find(themeElements, "a:clrScheme"),
     clrMap: find(masterRoot, "p:clrMap"),
+    local: master !== firstMaster(presentation),
     textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
     images: new Map(),
     kept: [],
@@ -591,7 +593,8 @@ function runSt(own: Element | undefined, defaults: readonly (Element | undefined
   if (flag("i", "0")) parts.push("italic");
   if (flag("u", "none")) parts.push("underline");
   if (flag("strike", "noStrike")) parts.push("strike");
-  parts.push(tone ? colorText(tone) : "#tx1");
+  const shown = tone ?? scheme("tx1", reader, undefined);
+  parts.push(shown ? colorText(shown) : "#tx1");
   const latin = face("a:latin", "lt");
   const ea = face("a:ea", "ea");
   if (latin) parts.push(`lt:${latin}`);
@@ -690,8 +693,8 @@ function scheme(value: string, reader: Reader, placeholder: Tone | null | undefi
   const named = (SCHEME_COLORS as readonly string[]).includes(value)
     ? (value as SchemeColor)
     : (["bg1", "tx1", "bg2", "tx2"] as const).find(name => (reader.clrMap?.getAttribute(name) || STANDARD_SLOT[name]) === value);
-  if (named) return { name: named, rgb: rgbOf(reader.theme.colors[named] ?? "000000"), alpha: 1 };
-  const slot = reader.slots && find(reader.slots, `a:${value}` as Tag);
+  if (named && !reader.local) return { name: named, rgb: rgbOf(reader.theme.colors[named] ?? "000000"), alpha: 1 };
+  const slot = reader.slots && find(reader.slots, `a:${named ? reader.clrMap?.getAttribute(named) || STANDARD_SLOT[named] || named : value}` as Tag);
   const tone = slot && toneIn(slot, reader, undefined);
   return tone ? { ...tone, name: null } : null;
 }

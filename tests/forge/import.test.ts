@@ -3,7 +3,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { freePort, hasChrome, REPO, spawn, tempDir } from "../harness.ts";
-import { BRAND, editTemplate, emu, EXTRAS, makeTemplate } from "../template.ts";
+import { BRAND, editTemplate, emu, EXTRAS, makeTemplate, NIGHT, twoMasters } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
 type Raw = Record<string, any>;
@@ -89,6 +89,18 @@ describe("导入客户模板", () => {
   test("色标不等距的渐变：补出来的中间色和 PowerPoint 一样按直线混色，红到蓝的三分之一处是 #AA0055", () => {
     const fade = readJson(imported(), "deck.forge").layouts[EXTRAS].zh.find((b: Raw) => b.from === 54);
     expect(fade.fill.split("@")[0].split(",").slice(0, 5)).toEqual(["#FF0000", "#AA0055", "#5500AA", "#0000FF", "#0024DB"]);
+  });
+
+  test("模板有两个母版：第二个母版下的版式按它自己母版的主题和颜色对照表算成具体颜色", () => {
+    const dir = deck({ title: "试稿" });
+    writeFileSync(join(dir, "base.pptx"), twoMasters());
+    writeJson(dir, "pages/01-a.forge", { layout: NIGHT, zh: { blocks: [] } });
+    expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+    const night = readJson(dir, "deck.forge").layouts[NIGHT];
+    const by = (id: number) => night.zh.find((b: Raw) => b.from === id);
+    expect([31, 41, 42].map(id => by(id).fill)).toEqual(["#FF00FF", "#FF00FF", "#000000"]);
+    expect(by(43).rect[0].runs[0].st).toContain("#FFFFFF");
+    expect(night.bg_color).toBe("#336699");
   });
 });
 
