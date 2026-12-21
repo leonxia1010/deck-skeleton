@@ -100,7 +100,7 @@ export function renderDocument(given: Document, output: string, baseDir: string,
   const env: RenderEnv = { baseDir, assetDirs, slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: scheme(presentation, document.theme) };
   const root = child(rootContext(env), dumpDocument(document));
   const layered = document.master !== null || Object.keys(document.layouts).length > 0;
-  if (layered && document.template && document.theme) writeEastAsian(presentation.pkg, presentation.part, document.theme);
+  if (layered && document.theme) writeEastAsian(presentation.pkg, presentation.part, document.theme);
   const layoutOf = layered ? drawLayers(presentation, document, root) : templateLayouts(presentation, warnings);
 
   let pageNumber = document.page_start;

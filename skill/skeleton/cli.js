@@ -27758,7 +27758,7 @@ function renderDocument(given, output, baseDir, assetDirs = []) {
   const env = { baseDir, assetDirs, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: scheme(presentation, document2.theme) };
   const root = child(rootContext(env), dumpDocument(document2));
   const layered = document2.master !== null || Object.keys(document2.layouts).length > 0;
-  if (layered && document2.template && document2.theme)
+  if (layered && document2.theme)
     writeEastAsian(presentation.pkg, presentation.part, document2.theme);
   const layoutOf = layered ? drawLayers(presentation, document2, root) : templateLayouts(presentation, warnings);
   let pageNumber = document2.page_start;

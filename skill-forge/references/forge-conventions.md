@@ -125,6 +125,7 @@ forge 版的块多三样：
 - 样式里不能再写 `@样式名`。
 - `deck.forge` 的 `st` 是全稿的默认字。
 - `theme.fonts` 定主题字体：`major` 用于标题，`minor` 用于正文，每个分 `latin` 和 `ea`。
+- 写了 `ea`，网页和 PPTX 的中文都用它。选客户电脑上也有的字体：没有的话，PowerPoint 会自己换一个。
 
 ### 一块里的字
 

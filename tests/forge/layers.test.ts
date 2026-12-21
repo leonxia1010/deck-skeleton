@@ -196,3 +196,21 @@ test("fmt 把版式里的块也整理成一块一行", () => {
   const text = readFileSync(join(dir, "deck.forge"), "utf8");
   expect(text).toContain('    "内页": {\n      "bg_color": "#222222",\n      "zh": [\n        {"id": "lband", "rect": ""');
 });
+
+describe("没模板的稿子的中文字体", () => {
+  const hans = (files: Record<string, string>) => {
+    const theme = files["ppt/theme/theme1.xml"]!;
+    return (["majorFont", "minorFont"] as const).map(tag => /script="Hans" typeface="([^"]*)"/.exec(theme.slice(theme.indexOf(`<a:${tag}>`), theme.indexOf(`</a:${tag}>`)))![1]);
+  };
+
+  test("deck.forge 写了 ea：PPTX 主题的中文脚本字体是它，网页也用它；只写了正文的，标题照旧", () => {
+    const dir = layered({ "01-a.forge": { zh: { blocks: [{ id: "t", tbox: "中文", bbox: [0, 0, 200, 40] }] } } }, { ...LAYERED, theme: { fonts: { minor: { ea: "测试黑体" } } } });
+    expect(hans(toPptx(dir))).toEqual(["微软雅黑", "测试黑体"]);
+    expect(forge(dir, "build").code).toBe(0);
+    expect(readFileSync(join(dir, "index.html"), "utf8")).toContain("&quot;测试黑体&quot;");
+  });
+
+  test("deck.forge 没写 ea：PPTX 主题的中文脚本字体照旧是微软雅黑", () => {
+    expect(hans(toPptx(layered()))).toEqual(["微软雅黑", "微软雅黑"]);
+  });
+});
