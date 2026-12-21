@@ -25456,10 +25456,13 @@ function templateOf(root, template) {
     throw new DeckError(`deck.json \u7684 pptx.template \u6307\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${template}`);
   return realpathSync3(path);
 }
+
+class NotImported extends DeckError {
+}
 function requireImported(deck) {
   const template = deck.config.pptx.template;
   if (template && deck.imported === null)
-    throw new DeckError(`deck.json \u5199\u4E86\u6A21\u677F ${template}\uFF0C\u8FD8\u6CA1\u5BFC\u5165\u3002\u5148\u8DD1\uFF1Abun skeleton/cli.js import-template ${template}`);
+    throw new NotImported(`deck.json \u5199\u4E86\u6A21\u677F ${template}\uFF0C\u8FD8\u6CA1\u5BFC\u5165\u3002\u5148\u8DD1\uFF1Abun skeleton/cli.js import-template ${template}`);
 }
 function drift(deck) {
   const template = deck.config.pptx.template;
@@ -29324,6 +29327,7 @@ class ForgeService {
   async rebuildNow(tokens = null) {
     const before = sources(this.root);
     const ours = tokens !== null && sameStamps(before, this.seen);
+    let failed = null;
     try {
       const { info, written } = await build(this.root, null, quiet);
       this.fonts = info.fonts;
@@ -29333,16 +29337,18 @@ class ForgeService {
       this.builds.set(this.indexMtime(), ours ? tokens : null);
       [...this.builds.keys()].slice(0, -KEEP_BUILDS).forEach((old) => this.builds.delete(old));
     } catch (e) {
+      failed = e;
       const said = plainMessage(e);
       if (said === null)
         console.error(e);
       this.error = said ?? `\u62FC\u88C5\u51FA\u9519\u4E86\uFF1A${e instanceof Error ? e.message : String(e)}`;
     }
     this.seen = before;
+    return failed;
   }
   async start() {
-    await this.serial(() => this.rebuildNow());
-    if (this.error && !existsSync14(this.index))
+    const failed = await this.serial(() => this.rebuildNow());
+    if (failed instanceof NotImported || this.error && !existsSync14(this.index))
       throw new DeckError(this.error);
     if (this.error)
       console.log(`\u6CE8\u610F\uFF0C\u62FC\u88C5\u5931\u8D25\uFF0C\u5148\u653E\u4E0A\u4E00\u6B21\u62FC\u597D\u7684 index.html\uFF1A${this.error}`);
@@ -29485,7 +29491,6 @@ class ForgeService {
   }
 }
 async function serve(root, port, lan) {
-  requireImported(loadDeck(root));
   const service = new ForgeService(root);
   await service.start();
   try {

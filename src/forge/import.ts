@@ -64,9 +64,11 @@ export function templateOf(root: string, template: string): string {
   return realpathSync(path);
 }
 
+export class NotImported extends DeckError {}
+
 export function requireImported(deck: Deck): void {
   const template = deck.config.pptx.template;
-  if (template && deck.imported === null) throw new DeckError(`deck.json 写了模板 ${template}，还没导入。先跑：bun skeleton/cli.js import-template ${template}`);
+  if (template && deck.imported === null) throw new NotImported(`deck.json 写了模板 ${template}，还没导入。先跑：bun skeleton/cli.js import-template ${template}`);
 }
 
 export function drift(deck: Deck): string | null {
