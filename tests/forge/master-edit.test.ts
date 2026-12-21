@@ -146,6 +146,33 @@ describe("forge 版给页面换版式", () => {
       expect([same.status, same.body.change]).toEqual([200, null]);
     }));
 
+  test("重做、撤销「换版式」时那个版式已经被改名：409，说没有这个版式、有哪些，文件和改动记录一字不动", () =>
+    withDeck(async deck => {
+      const rename = (from: string, to: string) => {
+        const now = raw(deck.dir, "deck.forge");
+        now.layouts = Object.fromEntries(Object.entries(now.layouts).map(([k, v]) => [k === from ? to : k, v]));
+        writeFileSync(join(deck.dir, "deck.forge"), JSON.stringify(now, null, 2) + "\n");
+      };
+      const untouched = async (path: string, body: unknown, error: string) => {
+        const before = files(deck.dir), history = text(deck.dir, "review/changes.json");
+        const got = await deck.call("POST", path, body);
+        expect([got.status, got.body.error]).toEqual([409, error]);
+        expect(files(deck.dir)).toEqual(before);
+        expect(text(deck.dir, "review/changes.json")).toBe(history);
+      };
+      expect((await change(deck, { file: SUMMARY, op: "layout", value: "封面" })).status).toBe(200);
+      expect((await deck.call("POST", "/api/undo")).status).toBe(200);
+      rename("封面", "首页");
+      await untouched("/api/redo", undefined, "deck.forge 里没有叫「封面」的版式。有的是：内页、首页");
+      rename("首页", "封面");
+      const id = (await deck.call("POST", "/api/redo")).body.change.id;
+      rename("内页", "正文");
+      await untouched("/api/undo", undefined, "deck.forge 里没有叫「内页」的版式。有的是：正文、封面");
+      await untouched("/api/undo", { id }, "deck.forge 里没有叫「内页」的版式。有的是：正文、封面");
+      expect(raw(deck.dir, SUMMARY).layout).toBe("封面");
+      expect((await deck.call("GET", `/api/page?file=${encodeURIComponent(SUMMARY)}`)).status).toBe(200);
+    }));
+
   test("预览换版式：文件不动，画出来的页垫着新版式", () =>
     withDeck(async deck => {
       const before = text(deck.dir, SUMMARY);

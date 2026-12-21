@@ -404,12 +404,16 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
   }
 }
 
+function layoutThere(root: string, name: Json | undefined): void {
+  const names = layoutsIn(deckRaw(root));
+  if (typeof name === "string" && !names.includes(name)) throw new Conflict(`${DECK_FILE} 里没有叫「${name}」的版式。有的是：${names.join("、") || "（空）"}`);
+}
+
 function layoutSteps(root: string, doc: Doc, edit: Edit): Step[] {
   if (doc.part.kind !== "page") throw new BadRequest(`换版式要写在页面文件上，不是 ${DECK_FILE}`);
   const v = edit.value;
   if (v !== null && (typeof v !== "string" || !v)) throw new BadRequest("value 要写版式的名字；不用版式写 null");
-  const names = layoutsIn(deckRaw(root));
-  if (v !== null && !names.includes(v)) throw new Conflict(`${DECK_FILE} 里没有叫「${v}」的版式。有的是：${names.join("、") || "（空）"}`);
+  if (v !== null) layoutThere(root, v);
   const old = doc.raw.layout ?? null;
   if (same(old, v)) return [];
   return [{ lang: "", key: "layout", ...(old === null ? {} : { old }), ...(v === null ? {} : { new: v }) }];
@@ -566,13 +570,18 @@ function blocked(c: Change, verb: string): (lang: string) => string {
   return lang => `${c.block === PAGE ? `${c.file} 的版式` : label(partOf(c), lang, c.block)} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`;
 }
 
+function rewind(root: string, doc: Doc, c: Change, forward: boolean, verb: string): void {
+  if (c.op === "layout") for (const s of c.steps) layoutThere(root, forward ? s.new : s.old);
+  apply(doc, c.block, c.steps, forward, blocked(c, verb));
+}
+
 function replay(root: string, shown: Shown, forward: boolean): Done {
   const history = readHistory(root);
   const [from, to] = forward ? [history.undone, history.applied] : [history.applied, history.undone];
   const c = from.at(-1);
   if (!c) throw new Conflict(forward ? "没有能重做的改动" : "没有能撤销的改动");
   const doc = load(root, c, shown);
-  apply(doc, c.block, c.steps, forward, blocked(c, forward ? "重做" : "撤销"));
+  rewind(root, doc, c, forward, forward ? "重做" : "撤销");
   const rev = store(root, doc, shown);
   to.push(from.pop()!);
   writeHistory(root, history);
@@ -584,7 +593,7 @@ function undoOne(root: string, shown: Shown, id: string): Done {
   const c = history.applied.find(x => x.id === id);
   if (!c) throw new Conflict("这条改动已经不在记录里了，刷新页面再看");
   const doc = load(root, c, shown);
-  apply(doc, c.block, c.steps, false, blocked(c, "撤销"));
+  rewind(root, doc, c, false, "撤销");
   const rev = store(root, doc, shown);
   history.applied.splice(history.applied.indexOf(c), 1);
   history.undone.push(c);
@@ -602,7 +611,7 @@ function undoBatch(root: string, shown: Shown, batch: string): Undone {
     for (const c of group.filter(x => x.file === file)) {
       const tried = { ...doc, part: partOf(c), raw: structuredClone(doc.raw) };
       try {
-        apply(tried, c.block, c.steps, false, blocked(c, "撤销"));
+        rewind(root, tried, c, false, "撤销");
       } catch (e) {
         if (!(e instanceof Conflict)) throw e;
         continue;

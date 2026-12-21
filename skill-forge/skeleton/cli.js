@@ -28711,15 +28711,19 @@ function stepsOf(root, doc, edit, block) {
       throw new BadRequest("\u6362\u7248\u5F0F\u4E0D\u6309\u5757\u6539");
   }
 }
+function layoutThere(root, name) {
+  const names = layoutsIn(deckRaw(root));
+  if (typeof name === "string" && !names.includes(name))
+    throw new Conflict(`${DECK_FILE} \u91CC\u6CA1\u6709\u53EB\u300C${name}\u300D\u7684\u7248\u5F0F\u3002\u6709\u7684\u662F\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}`);
+}
 function layoutSteps(root, doc, edit) {
   if (doc.part.kind !== "page")
     throw new BadRequest(`\u6362\u7248\u5F0F\u8981\u5199\u5728\u9875\u9762\u6587\u4EF6\u4E0A\uFF0C\u4E0D\u662F ${DECK_FILE}`);
   const v = edit.value;
   if (v !== null && (typeof v !== "string" || !v))
     throw new BadRequest("value \u8981\u5199\u7248\u5F0F\u7684\u540D\u5B57\uFF1B\u4E0D\u7528\u7248\u5F0F\u5199 null");
-  const names = layoutsIn(deckRaw(root));
-  if (v !== null && !names.includes(v))
-    throw new Conflict(`${DECK_FILE} \u91CC\u6CA1\u6709\u53EB\u300C${v}\u300D\u7684\u7248\u5F0F\u3002\u6709\u7684\u662F\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}`);
+  if (v !== null)
+    layoutThere(root, v);
   const old = doc.raw.layout ?? null;
   if (same2(old, v))
     return [];
@@ -28888,6 +28892,12 @@ function storeAsset(root, body) {
 function blocked(c, verb) {
   return (lang) => `${c.block === PAGE ? `${c.file} \u7684\u7248\u5F0F` : label4(partOf(c), lang, c.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
 }
+function rewind(root, doc, c, forward, verb) {
+  if (c.op === "layout")
+    for (const s of c.steps)
+      layoutThere(root, forward ? s.new : s.old);
+  apply(doc, c.block, c.steps, forward, blocked(c, verb));
+}
 function replay(root, shown, forward) {
   const history = readHistory(root);
   const [from, to] = forward ? [history.undone, history.applied] : [history.applied, history.undone];
@@ -28895,7 +28905,7 @@ function replay(root, shown, forward) {
   if (!c)
     throw new Conflict(forward ? "\u6CA1\u6709\u80FD\u91CD\u505A\u7684\u6539\u52A8" : "\u6CA1\u6709\u80FD\u64A4\u9500\u7684\u6539\u52A8");
   const doc = load3(root, c, shown);
-  apply(doc, c.block, c.steps, forward, blocked(c, forward ? "\u91CD\u505A" : "\u64A4\u9500"));
+  rewind(root, doc, c, forward, forward ? "\u91CD\u505A" : "\u64A4\u9500");
   const rev = store(root, doc, shown);
   to.push(from.pop());
   writeHistory(root, history);
@@ -28907,7 +28917,7 @@ function undoOne(root, shown, id) {
   if (!c)
     throw new Conflict("\u8FD9\u6761\u6539\u52A8\u5DF2\u7ECF\u4E0D\u5728\u8BB0\u5F55\u91CC\u4E86\uFF0C\u5237\u65B0\u9875\u9762\u518D\u770B");
   const doc = load3(root, c, shown);
-  apply(doc, c.block, c.steps, false, blocked(c, "\u64A4\u9500"));
+  rewind(root, doc, c, false, "\u64A4\u9500");
   const rev = store(root, doc, shown);
   history.applied.splice(history.applied.indexOf(c), 1);
   history.undone.push(c);
@@ -28925,7 +28935,7 @@ function undoBatch2(root, shown, batch) {
     for (const c of group.filter((x) => x.file === file)) {
       const tried = { ...doc, part: partOf(c), raw: structuredClone(doc.raw) };
       try {
-        apply(tried, c.block, c.steps, false, blocked(c, "\u64A4\u9500"));
+        rewind(root, tried, c, false, "\u64A4\u9500");
       } catch (e) {
         if (!(e instanceof Conflict))
           throw e;
