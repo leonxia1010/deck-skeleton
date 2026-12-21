@@ -101,3 +101,10 @@ export function makeTemplate(width = 720, height = 405, more: Edits = {}): Uint8
   entries["ppt/media/old.emf"] = emf();
   return zipSync(entries);
 }
+
+export function editTemplate(bytes: Uint8Array, edits: Edits, add: Readonly<Record<string, string | Uint8Array<ArrayBuffer>>> = {}): Uint8Array {
+  const entries = unzipSync(bytes);
+  for (const [name, edit] of Object.entries(edits)) entries[name] = strToU8(edit(strFromU8(entries[name]!)));
+  for (const [name, value] of Object.entries(add)) entries[name] = typeof value === "string" ? strToU8(value) : value;
+  return zipSync(entries);
+}

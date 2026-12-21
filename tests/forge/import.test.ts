@@ -3,7 +3,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { freePort, hasChrome, REPO, spawn, tempDir } from "../harness.ts";
-import { BRAND, EXTRAS, makeTemplate } from "../template.ts";
+import { BRAND, editTemplate, emu, EXTRAS, makeTemplate } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
 type Raw = Record<string, any>;
@@ -135,6 +135,24 @@ describe("原件", () => {
     expect(forge(dir, "build").code).toBe(0);
     expect(sections(dir)[0]).not.toContain(">grid<");
     expect(names(layoutXml(pptx(dir), EXTRAS))).not.toContain("grid");
+  });
+
+  test("模板版式里两个形状编号相同：每个只画一次；删掉原件，PPTX 里就没有它", () => {
+    const table =
+      `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="70" name="客户表格"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(100)}" cy="${emu(50)}"/></p:xfrm>` +
+      `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblGrid><a:gridCol w="${emu(100)}"/></a:tblGrid><a:tr h="${emu(50)}"><a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+    const red = `<p:sp><p:nvSpPr><p:cNvPr id="70" name="红块"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(500)}" y="${emu(300)}"/><a:ext cx="${emu(60)}" cy="${emu(40)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></p:spPr></p:sp>`;
+    for (const order of [[table, red], [red, table]]) {
+      const dir = deck();
+      writeFileSync(join(dir, "base.pptx"), editTemplate(makeTemplate(), { "ppt/slideLayouts/slideLayout6.xml": text => text.replace("</p:spTree>", `${order.join("")}</p:spTree>`) }));
+      expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+      const count = (xml: string) => [names(xml).filter(name => name === "客户表格").length, (xml.match(/<a:srgbClr val="FF0000"\/>/g) ?? []).length];
+      expect(count(layoutXml(pptx(dir), BRAND))).toEqual([1, 1]);
+      const raw = readJson(dir, "deck.forge");
+      raw.layouts[BRAND].zh = raw.layouts[BRAND].zh.filter((b: Raw) => b.keep === undefined);
+      writeJson(dir, "deck.forge", raw);
+      expect(count(layoutXml(pptx(dir), BRAND))).toEqual([0, 1]);
+    }
   });
 
   test("原件只能写在母版和版式里，写在页面上报错", () => {

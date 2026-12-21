@@ -19032,9 +19032,16 @@ function clipGeometry(spPr, clip, width, height) {
 }
 
 // src/pptx/blocks/keep.ts
+function take(kept, block) {
+  const candidates = typeof block.keep === "number" ? kept?.get(block.keep) : undefined;
+  if (!candidates?.length)
+    return;
+  const named = candidates.findIndex((shape) => [...iter(shape, ["p:cNvPr"])][0]?.getAttribute("name") === block.name);
+  return candidates.splice(Math.max(named, 0), 1)[0];
+}
 function renderKeep(shapes, block, ctx) {
   const keep = block.keep;
-  const original = typeof keep === "number" ? shapes.kept?.get(keep) : undefined;
+  const original = take(shapes.kept, block);
   if (!original) {
     warn(ctx, shapes.kept ? `\u539F\u4EF6 ${JSON.stringify(keep)} \u5728\u6A21\u677F\u91CC\u627E\u4E0D\u5230\u4E86\uFF0C\u6CA1\u653E\u8FDB PPTX` : "\u539F\u4EF6\u53EA\u80FD\u653E\u5728\u6BCD\u7248\u548C\u7248\u5F0F\u91CC\uFF0C\u6CA1\u653E\u8FDB PPTX");
     return;
@@ -19624,8 +19631,11 @@ function drawLayers(presentation, document2, base) {
 function paint2(presentation, part, layer, ctx, master) {
   const root = presentation.pkg.xml(part).documentElement;
   const tree = find(find(root, "p:cSld"), "p:spTree");
-  const kept = new Map(topShapes(root).map((shape) => [shapeId2(shape), shape]));
-  kept.forEach(remove);
+  const kept = new Map;
+  for (const shape of topShapes(root)) {
+    kept.set(shapeId2(shape), [...kept.get(shapeId2(shape)) ?? [], shape]);
+    remove(shape);
+  }
   const link = (url) => presentation.pkg.relate(part, REL.hyperlink, url, true);
   const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`${path}: ${message}`), ctx.path);
   renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });

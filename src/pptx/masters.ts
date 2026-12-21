@@ -66,8 +66,11 @@ export function drawLayers(presentation: Presentation, document: Document, base:
 function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Context, master: boolean): void {
   const root = presentation.pkg.xml(part).documentElement!;
   const tree = find(find(root, "p:cSld")!, "p:spTree")!;
-  const kept = new Map(topShapes(root).map(shape => [shapeId(shape), shape] as const));
-  kept.forEach(remove);
+  const kept = new Map<number, Element[]>();
+  for (const shape of topShapes(root)) {
+    kept.set(shapeId(shape), [...(kept.get(shapeId(shape)) ?? []), shape]);
+    remove(shape);
+  }
   const link = (url: string) => presentation.pkg.relate(part, REL.hyperlink, url, true);
   const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`${path}: ${message}`), ctx.path);
   renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
