@@ -4,7 +4,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hasChrome, REPO, spawn, tempDir } from "../harness.ts";
-import { BRAND, makeTemplate } from "../template.ts";
+import { BRAND, makeTemplate, PNG_BASE64 } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
 type Raw = Record<string, any>;
@@ -123,6 +123,29 @@ describe("写了版式的稿子", () => {
     expect(bg(sections(bare)[0]!)).toBe(null);
   });
 
+  test("底图和底色一样按页面、版式、母版的先后取，一层里图在色上面；网页画在所有块下面，PPTX 里是真的背景；页面写 master: false 底图还在", () => {
+    const deck = {
+      ...LAYERED,
+      master: { ...LAYERED.master, bg_image: "assets/master/sky.png" },
+      layouts: { 内页: LAYERED.layouts.内页, 图底: { bg_color: "#444444", bg_image: "assets/master/sea.png", zh: [{ id: "lsea", rect: "", bbox: [0, 0, 20, 540] }] } },
+    };
+    const dir = layered({ "01-a.forge": own("a", { layout: "内页" }), "02-b.forge": own("b"), "03-c.forge": own("c", { master: false }), "04-d.forge": own("d", { layout: "图底" }), "05-e.forge": own("e", { layout: "图底", bg_color: "#333333" }) }, deck);
+    mkdirSync(join(dir, "assets", "master"), { recursive: true });
+    for (const name of ["sky", "sea"]) writeFileSync(join(dir, "assets", "master", `${name}.png`), Buffer.from(PNG_BASE64, "base64"));
+    expect(forge(dir, "build").code).toBe(0);
+    const under = (section: string) => /^<section [^>]*><img [^>]*data-bg [^>]*data-(?:k|dup)="assets\/master\/([a-z]+)\.png"/.exec(section)?.[1] ?? null;
+    expect(sections(dir).map(s => [bg(s), under(s)])).toEqual([["#222222", null], ["#111111", "sky"], ["#111111", "sky"], ["#444444", "sea"], ["#333333", null]]);
+    expect(layerPages(dir).map(under)).toEqual(["sky", null, "sea"]);
+    const files = toPptx(dir);
+    const image = (part: string) => {
+      const id = /<p:bg><p:bgPr><a:blipFill[^>]*><a:blip r:embed="([^"]+)"/.exec(files[part]!)?.[1];
+      return id ? new RegExp(`Id="${id}"[^>]*Target="\\.\\./media/[^"]+"`).test(files[part.replace(/([^/]+)$/, "_rels/$1.rels")]!) : false;
+    };
+    expect([image("ppt/slideMasters/slideMaster1.xml"), image(layoutPart(files, "图底")), image(layoutPart(files, "内页"))]).toEqual([true, true, false]);
+    expect([1, 2, 3, 4].map(n => slide(files, n).includes("<p:bg>"))).toEqual([false, false, false, false]);
+    expect(slide(files, 5)).toMatch(/<p:bg><p:bgPr><a:solidFill><a:srgbClr val="333333"/);
+  });
+
   test("工作版多拼母版视图的页：母版一张、每个版式一张，照 deck.forge 的顺序；这一层的块是普通块，版式那张垫着母版", () => {
     const dir = layered();
     expect(forge(dir, "build").code).toBe(0);
@@ -178,6 +201,21 @@ describe("写了版式的稿子", () => {
     for (const part of [inner, cover]) expect(files["[Content_Types].xml"]).toContain(`PartName="/${part}"`);
     const ids = [...files["ppt/slideMasters/slideMaster1.xml"]!.matchAll(/<p:sldLayoutId id="(\d+)"/g)].map(m => m[1]);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test("母版和版式里的上标、下标在 PPTX 里是真的上下标，字里没有多出数字", () => {
+    const runs = (shift: number) => ({ runs: [{ text: "云杉" }, { text: "TM", baseline: shift }] });
+    const deck = {
+      ...LAYERED,
+      master: { zh: [{ id: "mfoot", tbox: runs(30), bbox: [56, 500, 400, 20] }] },
+      layouts: { 内页: { zh: [{ id: "lnote", tbox: runs(-25), bbox: [56, 470, 400, 20] }] } },
+    };
+    const files = toPptx(layered({ "01-a.forge": own("a", { layout: "内页" }) }, deck));
+    const tm = (xml: string) => /<a:rPr ([^>]*)\/?>(?:(?!<\/a:r>)[\s\S])*<a:t>([^<]*TM)<\/a:t>/.exec(xml)!.slice(1);
+    expect([files["ppt/slideMasters/slideMaster1.xml"]!, files[layoutPart(files, "内页")]!].map(tm)).toEqual([
+      [expect.stringContaining('baseline="30000"'), "TM"],
+      [expect.stringContaining('baseline="-25000"'), "TM"],
+    ]);
   });
 });
 

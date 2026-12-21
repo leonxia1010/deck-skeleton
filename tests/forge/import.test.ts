@@ -3,7 +3,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { freePort, hasChrome, REPO, spawn, tempDir } from "../harness.ts";
-import { BRAND, EXTRAS, makeTemplate } from "../template.ts";
+import { BRAND, editTemplate, emu, EXTRAS, makeTemplate, NIGHT, twoMasters } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
 type Raw = Record<string, any>;
@@ -85,6 +85,48 @@ describe("导入客户模板", () => {
     expect(done.err).toContain("模板的画布是 720×405，稿子是 960×540");
     expect(readFileSync(join(dir, "deck.forge"), "utf8")).toBe(before);
   });
+
+  test("色标不等距的渐变：补出来的中间色和 PowerPoint 一样按直线混色，红到蓝的三分之一处是 #AA0055", () => {
+    const fade = readJson(imported(), "deck.forge").layouts[EXTRAS].zh.find((b: Raw) => b.from === 54);
+    expect(fade.fill.split("@")[0].split(",").slice(0, 5)).toEqual(["#FF0000", "#AA0055", "#5500AA", "#0000FF", "#0024DB"]);
+  });
+
+  test("模板有两个母版：第二个母版下的版式按它自己母版的主题和颜色对照表算成具体颜色", () => {
+    const dir = deck({ title: "试稿" });
+    writeFileSync(join(dir, "base.pptx"), twoMasters());
+    writeJson(dir, "pages/01-a.forge", { layout: NIGHT, zh: { blocks: [] } });
+    expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+    const night = readJson(dir, "deck.forge").layouts[NIGHT];
+    const by = (id: number) => night.zh.find((b: Raw) => b.from === id);
+    expect([31, 41, 42].map(id => by(id).fill)).toEqual(["#FF00FF", "#FF00FF", "#000000"]);
+    expect(by(43).rect[0].runs[0].st).toContain("#FFFFFF");
+    expect(night.bg_color).toBe("#336699");
+  });
+
+  test("模板用图片做底：母版和版式写成 bg_image，不再生成一块图片；导入清单说有底图", () => {
+    const blip = '<p:bg><p:bgPr><a:blipFill><a:blip r:embed="rId95"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:effectLst/></p:bgPr></p:bg>';
+    const rel = '<Relationship Id="rId95" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/dot.png"/></Relationships>';
+    const dir = deck();
+    writeFileSync(
+      join(dir, "base.pptx"),
+      editTemplate(makeTemplate(), {
+        "ppt/slideMasters/slideMaster1.xml": text => text.replace(/<p:bg>.*?<\/p:bg>/, blip),
+        "ppt/slideMasters/_rels/slideMaster1.xml.rels": text => text.replace("</Relationships>", rel),
+        "ppt/slideLayouts/slideLayout6.xml": text => text.replace(/<p:bg>.*?<\/p:bg>/, blip),
+        "ppt/slideLayouts/_rels/slideLayout6.xml.rels": text => text.replace("</Relationships>", rel),
+      }),
+    );
+    const done = forge(dir, "import-template", "base.pptx");
+    expect(done.code).toBe(0);
+    const raw = readJson(dir, "deck.forge");
+    for (const layer of [raw.master, raw.layouts[BRAND]]) {
+      expect(layer.bg_image).toMatch(/^assets\/master\/[0-9a-f]{12}\.png$/);
+      expect(layer.bg_color).toBeUndefined();
+      expect(existsSync(join(dir, layer.bg_image))).toBe(true);
+      expect(layer.zh.filter((b: Raw) => b.from === "bg" || (b.image && b.bbox?.[2] === 720))).toEqual([]);
+    }
+    expect(done.out).toContain(`版式「${BRAND}」：底图 ${raw.layouts[BRAND].bg_image}，搬了 5 块`);
+  });
 });
 
 describe("原件", () => {
@@ -132,12 +174,137 @@ describe("原件", () => {
     expect(names(layoutXml(pptx(dir), EXTRAS))).not.toContain("grid");
   });
 
+  test("模板版式里两个形状编号相同：每个只画一次；删掉原件，PPTX 里就没有它", () => {
+    const table =
+      `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="70" name="客户表格"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="${emu(100)}" cy="${emu(50)}"/></p:xfrm>` +
+      `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblGrid><a:gridCol w="${emu(100)}"/></a:tblGrid><a:tr h="${emu(50)}"><a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+    const red = `<p:sp><p:nvSpPr><p:cNvPr id="70" name="红块"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(500)}" y="${emu(300)}"/><a:ext cx="${emu(60)}" cy="${emu(40)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></p:spPr></p:sp>`;
+    for (const order of [[table, red], [red, table]]) {
+      const dir = deck();
+      writeFileSync(join(dir, "base.pptx"), editTemplate(makeTemplate(), { "ppt/slideLayouts/slideLayout6.xml": text => text.replace("</p:spTree>", `${order.join("")}</p:spTree>`) }));
+      expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+      const count = (xml: string) => [names(xml).filter(name => name === "客户表格").length, (xml.match(/<a:srgbClr val="FF0000"\/>/g) ?? []).length];
+      expect(count(layoutXml(pptx(dir), BRAND))).toEqual([1, 1]);
+      const raw = readJson(dir, "deck.forge");
+      raw.layouts[BRAND].zh = raw.layouts[BRAND].zh.filter((b: Raw) => b.keep === undefined);
+      writeJson(dir, "deck.forge", raw);
+      expect(count(layoutXml(pptx(dir), BRAND))).toEqual([0, 1]);
+    }
+  });
+
   test("原件只能写在母版和版式里，写在页面上报错", () => {
     const dir = imported();
     writeJson(dir, "pages/01-a.forge", { zh: { blocks: [{ id: "k", keep: 60, bbox: [0, 0, 10, 10] }] } });
     const done = forge(dir, "build");
     expect(done.code).toBe(1);
     expect(done.err).toContain("原件只能在母版和版式里");
+  });
+});
+
+describe("模板版式上的动画", () => {
+  const effect = (id: number, spid: number) =>
+    `<p:par><p:cTn id="${id}" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst><p:par><p:cTn id="${id + 1}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>` +
+    `<p:par><p:cTn id="${id + 2}" presetID="1" presetClass="entr" presetSubtype="0" fill="hold" grpId="0" nodeType="clickEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst><p:set><p:cBhvr><p:cTn id="${id + 3}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>` +
+    `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="visible"/></p:to></p:set></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
+  const timing = (spids: readonly number[]) =>
+    `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>${spids.map((spid, k) => effect(3 + k * 4, spid)).join("")}</p:childTnLst></p:cTn>` +
+    `<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst>` +
+    `<p:bldLst>${spids.map(spid => `<p:bldP spid="${spid}" grpId="0" animBg="1"/>`).join("")}</p:bldLst></p:timing>`;
+  const animated = () => {
+    const dir = deck();
+    writeFileSync(join(dir, "base.pptx"), editTemplate(makeTemplate(), { "ppt/slideLayouts/slideLayout6.xml": text => text.replace("</p:sldLayout>", `${timing([6, 21])}</p:sldLayout>`) }));
+    writeJson(dir, "pages/01-a.forge", { layout: BRAND, zh: { blocks: [] } });
+    return dir;
+  };
+  const targets = (xml: string) => [...xml.matchAll(/<p:(spTgt|bldP) spid="(\d+)"/g)].map(m => `${m[1]}:${m[2]}`);
+  const idOf = (xml: string, name: string) => new RegExp(`<p:cNvPr id="(\\d+)" name="${name}"`).exec(xml)![1];
+
+  test("动画跟着原来那个形状；跟不上的那个清掉，导入清单里说一声", () => {
+    const dir = animated();
+    const done = forge(dir, "import-template", "base.pptx");
+    expect(done.code).toBe(0);
+    expect(done.out).toContain(`注意，模板版式「${BRAND}」上「mark」的动画转 PPTX 时去掉：它在组里`);
+    const rule = readJson(dir, "deck.forge").layouts[BRAND].zh.find((b: Raw) => b.from === 6).id;
+    const layout = layoutXml(pptx(dir), BRAND);
+    expect(targets(layout)).toEqual([`spTgt:${idOf(layout, rule)}`, `bldP:${idOf(layout, rule)}`]);
+    expect(layout.match(/presetClass=/g)).toHaveLength(1);
+  });
+
+  test("删掉动画对着的那块，PPTX 里这个动画也没了", () => {
+    const dir = animated();
+    expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts[BRAND].zh = raw.layouts[BRAND].zh.filter((b: Raw) => b.from !== 6);
+    writeJson(dir, "deck.forge", raw);
+    expect(layoutXml(pptx(dir), BRAND)).not.toContain("<p:timing");
+  });
+});
+
+describe("重名的版式", () => {
+  const twins = () => {
+    const dir = deck({ title: "试稿" });
+    writeFileSync(join(dir, "base.pptx"), twoMasters());
+    writeJson(dir, "pages/01-a.forge", { layout: "Title Slide", zh: { blocks: [] } });
+    writeJson(dir, "pages/02-b.forge", { layout: NIGHT, zh: { blocks: [] } });
+    return dir;
+  };
+  const slideOn = (files: Record<string, string>, n: number) => {
+    const part = `ppt/slideLayouts/${/Target="\.\.\/slideLayouts\/([^"]+)"/.exec(files[`ppt/slides/_rels/slide${n}.xml.rels`]!)![1]}`;
+    return [/<p:cSld name="([^"]*)"/.exec(files[part]!)![1], /slideMasters\/([^"]+)"/.exec(files[part.replace(/([^/]+)$/, "_rels/$1.rels")]!)![1], names(files[part]!)] as const;
+  };
+
+  test("同名的版式照样导入，后面的加序号；每个版式写 from 认回模板里的原版式；清单说原来叫什么、现在叫什么", () => {
+    const dir = twins();
+    const done = forge(dir, "import-template", "base.pptx");
+    expect(done.code).toBe(0);
+    const layouts = readJson(dir, "deck.forge").layouts;
+    expect(layouts["Title Slide"].from).toBe("Title Slide");
+    expect(layouts["Title Slide 2"].from).toEqual({ name: "Title Slide", nth: 2 });
+    expect(Object.values<Raw>(layouts).every(l => l.from !== undefined)).toBe(true);
+    expect(layouts["Title Slide 2"].zh.map((b: Raw) => b.from)).toContain(40);
+    expect(done.out).toContain("模板里不止一个版式叫「Title Slide」，第 2 个导入后改叫「Title Slide 2」");
+  });
+
+  test("转 PPTX 按 from 找模板里的版式：改了名的版式还画在模板里原来那个版式上，PPTX 里用 deck.forge 的名字", () => {
+    const dir = twins();
+    expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts = Object.fromEntries(Object.entries(raw.layouts).map(([name, layer]) => [name === "Title Slide 2" ? "夜标题" : name, layer]));
+    writeJson(dir, "deck.forge", raw);
+    writeJson(dir, "pages/02-b.forge", { layout: "夜标题", zh: { blocks: [] } });
+    const files = pptx(dir);
+    expect(slideOn(files, 1).slice(0, 2)).toEqual(["Title Slide", "slideMaster1.xml"]);
+    const [name, master, shapes] = slideOn(files, 2);
+    expect([name, master]).toEqual(["夜标题", "slideMaster2.xml"]);
+    expect(shapes).toContain(raw.layouts["夜标题"].zh.find((b: Raw) => b.from === 40).id);
+  });
+
+  test("--replace 按 from 对上次导入的版式：用户改过名的版式不当成新版式", () => {
+    const dir = twins();
+    expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts = Object.fromEntries(Object.entries(raw.layouts).map(([name, layer]) => [name === "Title Slide 2" ? "夜标题" : name, layer]));
+    raw.layouts["夜标题"].zh.push({ id: "mine", rect: "", bbox: [0, 0, 10, 10] });
+    writeJson(dir, "deck.forge", raw);
+    const done = forge(dir, "import-template", "base.pptx", "--replace");
+    expect(done.code).toBe(0);
+    const after = readJson(dir, "deck.forge").layouts;
+    expect(Object.keys(after)).toEqual(Object.keys(raw.layouts));
+    expect(after["夜标题"].from).toEqual({ name: "Title Slide", nth: 2 });
+    expect(after["夜标题"].zh.map((b: Raw) => b.from ?? b.id)).toEqual([...raw.layouts["夜标题"].zh.filter((b: Raw) => b.from !== undefined).map((b: Raw) => b.from), "mine"]);
+  });
+
+  test("以前导入的稿子版式没写 from：转 PPTX 按版式自己的名字找，--replace 也按名字对上，之后写上 from", () => {
+    const dir = imported();
+    const raw = readJson(dir, "deck.forge");
+    for (const layer of Object.values(raw.layouts) as Raw[]) delete layer.from;
+    writeJson(dir, "deck.forge", raw);
+    writeJson(dir, "pages/01-a.forge", own("a", { layout: BRAND }));
+    expect(names(layoutXml(pptx(dir), BRAND))).toContain(raw.layouts[BRAND].zh[0].id);
+    expect(forge(dir, "import-template", "base.pptx", "--replace").code).toBe(0);
+    const after = readJson(dir, "deck.forge").layouts;
+    expect(Object.keys(after)).toEqual(Object.keys(raw.layouts));
+    expect(after[BRAND].from).toBe(BRAND);
   });
 });
 
@@ -167,6 +334,22 @@ describe("重新导入", () => {
     expect(after.layouts.Blank.zh).toEqual([]);
     expect(after.layouts[BRAND].zh.map((b: Raw) => b.from ?? b.id)).toEqual([4, 5, 6, 20, 8, "mine"]);
     expect(after.master.zh.map((b: Raw) => b.from ?? b.id)).toEqual([30, "page"]);
+  });
+
+  test("--replace 时版式有增有减：清单每一行和写进 deck.forge 的对得上，被拿掉东西的版式也说", () => {
+    const dir = imported();
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts[BRAND].zh.push({ id: "mine", rect: "", bbox: [0, 0, 10, 10] });
+    writeJson(dir, "deck.forge", raw);
+    writeFileSync(join(dir, "base.pptx"), editTemplate(makeTemplate(), { "ppt/slideLayouts/slideLayout6.xml": text => text.replace(`name="${BRAND}"`, 'name="新内页"') }));
+    const done = forge(dir, "import-template", "base.pptx", "--replace");
+    expect(done.code).toBe(0);
+    const after = readJson(dir, "deck.forge");
+    expect(after.layouts[BRAND].zh.map((b: Raw) => b.id)).toEqual(["mine"]);
+    expect(after.layouts.新内页.zh.every((b: Raw) => b.from !== undefined)).toBe(true);
+    const lines = done.out.split("\n");
+    expect(lines.filter(line => line.startsWith(`版式「${BRAND}」`))).toEqual([`版式「${BRAND}」：新模板里没有，拿掉了来自模板的 5 块，留下自己加的 1 块（mine）`]);
+    expect(lines.filter(line => line.startsWith("版式「新内页」"))).toEqual(["版式「新内页」：底色 #F7F7F7，搬了 5 块"]);
   });
 });
 

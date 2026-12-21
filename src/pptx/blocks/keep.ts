@@ -4,11 +4,18 @@ import { insertBefore, iter } from "../oxml.ts";
 import type { Block } from "../schema.ts";
 import type { ShapeTree } from "./index.ts";
 
-export type Kept = ReadonlyMap<number, Element>;
+export type Kept = Map<number, Element[]>;
+
+function take(kept: Kept | undefined, block: Block): Element | undefined {
+  const candidates = typeof block.keep === "number" ? kept?.get(block.keep) : undefined;
+  if (!candidates?.length) return undefined;
+  const named = candidates.findIndex(shape => [...iter(shape, ["p:cNvPr"])][0]?.getAttribute("name") === block.name);
+  return candidates.splice(Math.max(named, 0), 1)[0];
+}
 
 export function renderKeep(shapes: ShapeTree, block: Block, ctx: Context): void {
   const keep = block.keep;
-  const original = typeof keep === "number" ? shapes.kept?.get(keep) : undefined;
+  const original = take(shapes.kept, block);
   if (!original) {
     warn(ctx, shapes.kept ? `原件 ${JSON.stringify(keep)} 在模板里找不到了，没放进 PPTX` : "原件只能放在母版和版式里，没放进 PPTX");
     return;

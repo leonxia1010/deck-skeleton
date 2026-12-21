@@ -51,13 +51,15 @@ export function isObject(value: Json | undefined): value is JsonObject {
 export type Guide = Readonly<{ orient: "v" | "h"; pos: number }>;
 export type { Theme };
 
-export type Layer = Readonly<{ bg_color: string | null; master: boolean; blocks: readonly Block[] }>;
+export type LayoutRef = string | Readonly<{ name: string; nth: number }>;
+export type Layer = Readonly<{ from: LayoutRef | null; bg_color: string | null; bg_image: string | null; master: boolean; blocks: readonly Block[] }>;
 
 export type Panel = Readonly<{
   title: string | null;
   layout: string | null;
   master: boolean;
   bg_color: string | null;
+  bg_image: string | null;
   st: string | null;
   hidden: boolean;
   memo: string | null;
@@ -273,20 +275,30 @@ const theme: Read<Theme> = (value, loc) => {
   return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces) };
 };
 
-const LAYER_FIELDS = ["bg_color", "master", "blocks"];
+const LAYOUT_REF_FIELDS = ["name", "nth"];
+
+const layoutRef: Read<LayoutRef> = (value, loc) => {
+  if (typeof value === "string") return value;
+  const source = model(value, loc, "LayoutRef");
+  const unknown = Object.keys(source).find(key => !LAYOUT_REF_FIELDS.includes(key));
+  if (unknown !== undefined) throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  return { name: field(source, "name", loc, text, undefined), nth: field(source, "nth", loc, int, undefined) };
+};
+
+const LAYER_FIELDS = ["from", "bg_color", "bg_image", "master", "blocks"];
 
 const layer: Read<Layer> = (value, loc) => {
   const source = model(value, loc, "Layer");
   const unknown = Object.keys(source).find(key => !LAYER_FIELDS.includes(key));
   if (unknown !== undefined) throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   const at = <T>(key: string, read: Read<T>, fallback: T) => field(source, key, loc, read, fallback);
-  return { bg_color: at("bg_color", optional(text), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
+  return { from: at("from", optional(layoutRef), null), bg_color: at("bg_color", optional(text), null), bg_image: at("bg_image", optional(text), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
 };
 
 const layers: Read<Readonly<Record<string, Layer>>> = (value, loc) =>
   Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`)]));
 
-const PANEL_FIELDS = ["title", "layout", "master", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
+const PANEL_FIELDS = ["title", "layout", "master", "bg_color", "bg_image", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
 
 const panel: Read<Panel> = (value, loc) => {
   const source = model(value, loc, "Panel");
@@ -296,6 +308,7 @@ const panel: Read<Panel> = (value, loc) => {
     layout: at("layout", optional(text), null),
     master: at("master", bool, true),
     bg_color: at("bg_color", optional(text), null),
+    bg_image: at("bg_image", optional(text), null),
     st: at("st", optional(text), null),
     hidden: at("hidden", bool, false),
     memo: at("memo", optional(text), null),

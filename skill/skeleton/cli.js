@@ -23583,17 +23583,27 @@ var theme = (value, loc) => {
   const part = (key, names, read) => named2(field(source, key, loc, object, {}), `${loc}/${key}`, names, read);
   return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces2) };
 };
-var LAYER_FIELDS = ["bg_color", "master", "blocks"];
+var LAYOUT_REF_FIELDS = ["name", "nth"];
+var layoutRef = (value, loc) => {
+  if (typeof value === "string")
+    return value;
+  const source = model(value, loc, "LayoutRef");
+  const unknown = Object.keys(source).find((key) => !LAYOUT_REF_FIELDS.includes(key));
+  if (unknown !== undefined)
+    throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  return { name: field(source, "name", loc, text2, undefined), nth: field(source, "nth", loc, int, undefined) };
+};
+var LAYER_FIELDS = ["from", "bg_color", "bg_image", "master", "blocks"];
 var layer = (value, loc) => {
   const source = model(value, loc, "Layer");
   const unknown = Object.keys(source).find((key) => !LAYER_FIELDS.includes(key));
   if (unknown !== undefined)
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
-  return { bg_color: at("bg_color", optional(text2), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
+  return { from: at("from", optional(layoutRef), null), bg_color: at("bg_color", optional(text2), null), bg_image: at("bg_image", optional(text2), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
 };
 var layers = (value, loc) => Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`)]));
-var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
+var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "bg_image", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
 var panel = (value, loc) => {
   const source = model(value, loc, "Panel");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
@@ -23602,6 +23612,7 @@ var panel = (value, loc) => {
     layout: at("layout", optional(text2), null),
     master: at("master", bool, true),
     bg_color: at("bg_color", optional(text2), null),
+    bg_image: at("bg_image", optional(text2), null),
     st: at("st", optional(text2), null),
     hidden: at("hidden", bool, false),
     memo: at("memo", optional(text2), null),
@@ -26904,6 +26915,10 @@ function convert(path) {
     throw new OSError(`converting ${info.format} images to PNG is not supported`);
   return webpToPng(bytes);
 }
+function imageBytes(path, bbox) {
+  const loaded = load3(path, bbox, null, null);
+  return loaded.blob ?? readBytes(loaded.path);
+}
 function load3(path, bbox, stroke, fill) {
   const kind = suffix(path).toLowerCase();
   if (PASS_THROUGH.has(kind))
@@ -26962,9 +26977,16 @@ function clipGeometry(spPr, clip, width, height) {
 }
 
 // src/pptx/blocks/keep.ts
+function take(kept, block) {
+  const candidates = typeof block.keep === "number" ? kept?.get(block.keep) : undefined;
+  if (!candidates?.length)
+    return;
+  const named = candidates.findIndex((shape) => [...iter(shape, ["p:cNvPr"])][0]?.getAttribute("name") === block.name);
+  return candidates.splice(Math.max(named, 0), 1)[0];
+}
 function renderKeep(shapes, block, ctx) {
   const keep = block.keep;
-  const original = typeof keep === "number" ? shapes.kept?.get(keep) : undefined;
+  const original = take(shapes.kept, block);
   if (!original) {
     warn(ctx, shapes.kept ? `\u539F\u4EF6 ${JSON.stringify(keep)} \u5728\u6A21\u677F\u91CC\u627E\u4E0D\u5230\u4E86\uFF0C\u6CA1\u653E\u8FDB PPTX` : "\u539F\u4EF6\u53EA\u80FD\u653E\u5728\u6BCD\u7248\u548C\u7248\u5F0F\u91CC\uFF0C\u6CA1\u653E\u8FDB PPTX");
     return;
@@ -27502,9 +27524,59 @@ function blankLayout(presentation) {
   return layout;
 }
 
+// src/pptx/timing.ts
+var EFFECTS = new Set(["clickEffect", "withEffect", "afterEffect"]);
+function timingTargets(root) {
+  const timing = find(root, "p:timing");
+  return timing ? [...walk2(timing)].filter((node) => node.hasAttribute("spid")) : [];
+}
+function retarget(root, moved, gone) {
+  const timing = find(root, "p:timing");
+  const targets = timingTargets(root);
+  if (!timing || !targets.length)
+    return;
+  for (const target of targets) {
+    const id = Number(target.getAttribute("spid"));
+    if (moved.has(id))
+      target.setAttribute("spid", String(moved.get(id)));
+    else if (gone.has(id))
+      remove(owner(target));
+  }
+  prune(timing);
+  if (!timingTargets(root).length)
+    remove(timing);
+}
+function owner(target) {
+  if (target.localName !== "spTgt")
+    return target;
+  for (let node = target.parentNode;node; node = node.parentNode) {
+    if (node.localName === "par" && EFFECTS.has(find(node, "p:cTn")?.getAttribute("nodeType") ?? ""))
+      return node;
+    if (node.localName === "seq")
+      return node;
+  }
+  return target;
+}
+function prune(timing) {
+  for (;; ) {
+    const empty = [...walk2(timing)].filter((node) => {
+      if (node.localName !== "par" && node.localName !== "seq")
+        return false;
+      const list = find(find(node, "p:cTn") ?? node, "p:childTnLst");
+      return !!list && !elements(list).length;
+    });
+    const builds = find(timing, "p:bldLst");
+    if (builds && !elements(builds).length)
+      empty.push(builds);
+    if (!empty.length)
+      return;
+    empty.forEach(remove);
+  }
+}
+
 // src/pptx/masters.ts
 var SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-var BARE = { bg_color: null, master: true, blocks: [] };
+var BARE = { from: null, bg_color: null, bg_image: null, master: true, blocks: [] };
 var PAGE_MARK = "\u2039#\u203A";
 function core(shape) {
   if (shape.localName !== "AlternateContent")
@@ -27534,10 +27606,14 @@ function firstMaster(presentation) {
 function drawLayers(presentation, document2, base) {
   const master = firstMaster(presentation);
   paint2(presentation, master, document2.master ?? BARE, child(base, {}, "master"), true);
-  const layouts = new Map(Object.entries(document2.layouts).map(([name, layer]) => {
-    const layout = findLayout(presentation, name) ?? addLayout(presentation, master, blankLayout(presentation), name);
+  const found = Object.entries(document2.layouts).map(([name, layer]) => [name, layer, shellLayout(presentation, layer.from ?? name)]);
+  const claimed = new Set;
+  const layouts = new Map(found.map(([name, layer, shell]) => {
+    const layout = !shell ? addLayout(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, presentation.pkg.related(shell.part, REL.slideMaster)[0], shell, name) : shell;
+    claimed.add(layout.part);
+    find(presentation.pkg.xml(layout.part).documentElement, "p:cSld").setAttribute("name", name);
     paint2(presentation, layout.part, layer, child(base, {}, `layouts/${name}`), false);
-    return [name, layout];
+    return [name, { part: layout.part, name }];
   }));
   let bare;
   const plain = () => bare ??= bareLayout(presentation, master, layouts);
@@ -27551,20 +27627,38 @@ function drawLayers(presentation, document2, base) {
     return plain();
   };
 }
+function moves(blocks, drawn) {
+  const from = new Map;
+  blocks.forEach((block, k) => {
+    const id = typeof block.from === "number" ? block.from : typeof block.keep === "number" ? block.keep : null;
+    if (id !== null)
+      from.set(id, [...from.get(id) ?? [], ...drawn[k]]);
+  });
+  return new Map([...from].flatMap(([id, shapes]) => shapes.length === 1 ? [[id, shapeId2(shapes[0])]] : []));
+}
+function shellLayout(presentation, from) {
+  const [name, nth] = typeof from === "string" ? [from, 1] : [from.name, from.nth];
+  return presentation.layouts().filter((layout) => layout.name === name)[nth - 1];
+}
 function paint2(presentation, part, layer, ctx, master) {
   const root = presentation.pkg.xml(part).documentElement;
   const tree = find(find(root, "p:cSld"), "p:spTree");
-  const kept = new Map(topShapes(root).map((shape) => [shapeId2(shape), shape]));
-  kept.forEach(remove);
+  const kept = new Map;
+  for (const shape of topShapes(root)) {
+    kept.set(shapeId2(shape), [...kept.get(shapeId2(shape)) ?? [], shape]);
+    remove(shape);
+  }
   const link = (url) => presentation.pkg.relate(part, REL.hyperlink, url, true);
   const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`${path}: ${message}`), ctx.path);
-  renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  const gone = new Set([...kept.values()].flat().flatMap((shape) => [...iter(shape, ["p:cNvPr"])].map((node) => Number(node.getAttribute("id")))));
+  const drawn = renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  retarget(root, moves(blocks, drawn), gone);
   for (const field of iter(tree, ["a:fld"])) {
     const text = field.getAttribute("type") === "slidenum" ? find(field, "a:t") : undefined;
     if (text)
       setText(text, PAGE_MARK);
   }
-  layerBackground(root, layer.bg_color, ctx, master);
+  layerBackground(presentation, part, root, layer, ctx, master);
   if (master)
     return;
   if (layer.master)
@@ -27575,7 +27669,7 @@ function paint2(presentation, part, layer, ctx, master) {
 function bareLayout(presentation, master, taken) {
   const blank = blankLayout(presentation);
   const root = presentation.pkg.xml(blank.part).documentElement;
-  const clean = !taken.has(blank.name) && presentation.pkg.related(blank.part, REL.slideMaster)[0] === master && root.getAttribute("showMasterSp") !== "0" && !find(find(root, "p:cSld"), "p:bg") && topShapes(root).every((shape) => nonVisual(shape).hidden);
+  const clean = ![...taken.values()].some((layout) => layout.part === blank.part) && presentation.pkg.related(blank.part, REL.slideMaster)[0] === master && root.getAttribute("showMasterSp") !== "0" && !find(find(root, "p:cSld"), "p:bg") && topShapes(root).every((shape) => nonVisual(shape).hidden);
   if (clean)
     return blank;
   const names = new Set(presentation.layouts().map((layout) => layout.name));
@@ -27620,7 +27714,7 @@ function idEntries(presentation) {
     return [entry, ...layouts ? findAll(layouts, "p:sldLayoutId") : []];
   });
 }
-function layerBackground(root, bgColor, ctx, master) {
+function layerBackground(presentation, part, root, layer, ctx, master) {
   const data = find(root, "p:cSld");
   findAll(data, "p:bg").forEach(remove);
   if (master) {
@@ -27628,9 +27722,11 @@ function layerBackground(root, bgColor, ctx, master) {
     data.insertBefore(bg, find(data, "p:spTree") ?? null);
     sub(sub(bg, "p:bgRef", { idx: 1001 }), "a:schemeClr", { val: "bg1" });
   }
-  background(root, bgColor, ctx);
+  background(presentation, part, root, layer, ctx);
 }
-function background(root, bgColor, ctx) {
+function background(presentation, part, root, { bg_color: bgColor, bg_image: bgImage }, ctx) {
+  if (bgImage && picture(presentation, part, root, bgImage, ctx))
+    return;
   if (!bgColor)
     return;
   let paint;
@@ -27647,6 +27743,31 @@ function background(root, bgColor, ctx) {
   const properties = backgroundProperties(find(root, "p:cSld"));
   removeChildren(properties, FILL_TAGS);
   insert(properties, 0, fillElement(root.ownerDocument, paint));
+}
+function picture(presentation, part, root, source, ctx) {
+  const path = resolve4(source, ctx);
+  if (path === null) {
+    warn(ctx, `bg_image not found: ${JSON.stringify(source)}`);
+    return false;
+  }
+  let bytes;
+  try {
+    bytes = imageBytes(path, [0, 0, ctx.env.slideWidth, ctx.env.slideHeight]);
+  } catch (error) {
+    if (!(error instanceof OSError || error instanceof ValueError))
+      throw error;
+    warn(ctx, `bg_image ${JSON.stringify(source)} could not be read (${error.message})`);
+    return false;
+  }
+  const image = addImagePart(presentation.pkg, part, bytes);
+  const properties = backgroundProperties(find(root, "p:cSld"));
+  removeChildren(properties, FILL_TAGS);
+  const fill = make(root.ownerDocument, "a:blipFill", { dpi: 0, rotWithShape: 1 });
+  sub(fill, "a:blip").setAttributeNS(NS.r, "r:embed", image.rId);
+  sub(fill, "a:srcRect");
+  sub(sub(fill, "a:stretch"), "a:fillRect");
+  insert(properties, 0, fill);
+  return true;
 }
 function backgroundProperties(data) {
   const existing = find(data, "p:bg");
@@ -27848,7 +27969,7 @@ function renderPanel(presentation, slide, panel, base) {
   const link = (url) => presentation.pkg.relate(slide.part, REL.hyperlink, url, true);
   const ctx = child({ ...base, link }, dumpPanel(panel));
   const macroWarning = (path, message) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
-  background(slide.root, panel.bg_color, ctx);
+  background(presentation, slide.part, slide.root, panel, ctx);
   const tree = find(find(slide.root, "p:cSld"), "p:spTree");
   const blocks = expandBlocks(panel.blocks, macroWarning);
   const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);
