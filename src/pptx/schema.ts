@@ -28,6 +28,7 @@ export const BLOCK_TYPES = [
   "chart",
   "embedded",
   "group",
+  "keep",
 ] as const;
 export const MACRO_TYPES = ["$for", "$grid", "$pyramid", "$connector"] as const;
 export const SOURCE_KEY = "$source";
@@ -50,9 +51,12 @@ export function isObject(value: Json | undefined): value is JsonObject {
 export type Guide = Readonly<{ orient: "v" | "h"; pos: number }>;
 export type { Theme };
 
+export type Layer = Readonly<{ bg_color: string | null; master: boolean; blocks: readonly Block[] }>;
+
 export type Panel = Readonly<{
   title: string | null;
   layout: string | null;
+  master: boolean;
   bg_color: string | null;
   st: string | null;
   hidden: boolean;
@@ -77,6 +81,8 @@ export type Document = Readonly<{
   lang: string | null;
   guides: readonly Guide[] | null;
   theme: Theme | null;
+  master: Layer | null;
+  layouts: Readonly<Record<string, Layer>>;
   panels: readonly Panel[];
   sections: readonly Json[];
   extra: JsonObject;
@@ -267,7 +273,20 @@ const theme: Read<Theme> = (value, loc) => {
   return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces) };
 };
 
-const PANEL_FIELDS = ["title", "layout", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
+const LAYER_FIELDS = ["bg_color", "master", "blocks"];
+
+const layer: Read<Layer> = (value, loc) => {
+  const source = model(value, loc, "Layer");
+  const unknown = Object.keys(source).find(key => !LAYER_FIELDS.includes(key));
+  if (unknown !== undefined) throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  const at = <T>(key: string, read: Read<T>, fallback: T) => field(source, key, loc, read, fallback);
+  return { bg_color: at("bg_color", optional(text), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
+};
+
+const layers: Read<Readonly<Record<string, Layer>>> = (value, loc) =>
+  Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`)]));
+
+const PANEL_FIELDS = ["title", "layout", "master", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
 
 const panel: Read<Panel> = (value, loc) => {
   const source = model(value, loc, "Panel");
@@ -275,6 +294,7 @@ const panel: Read<Panel> = (value, loc) => {
   return {
     title: at("title", optional(text), null),
     layout: at("layout", optional(text), null),
+    master: at("master", bool, true),
     bg_color: at("bg_color", optional(text), null),
     st: at("st", optional(text), null),
     hidden: at("hidden", bool, false),
@@ -287,7 +307,7 @@ const panel: Read<Panel> = (value, loc) => {
   };
 };
 
-const DOCUMENT_FIELDS = ["schema_version", "template", "source_mime", "unit", "width", "height", "st", "margin", "page_start", "lang", "guides", "theme", "panels", "sections"];
+const DOCUMENT_FIELDS = ["schema_version", "template", "source_mime", "unit", "width", "height", "st", "margin", "page_start", "lang", "guides", "theme", "master", "layouts", "panels", "sections"];
 
 export function parseDocument(raw: JsonObject): Document {
   const at = <T>(key: string, read: Read<T>, fallback: T | undefined) => field(raw, key, "", read, fallback);
@@ -305,6 +325,8 @@ export function parseDocument(raw: JsonObject): Document {
       lang: at("lang", optional(text), null),
       guides: at("guides", optional(listOf(guide)), null),
       theme: at("theme", optional(theme), null),
+      master: at("master", optional(layer), null),
+      layouts: at("layouts", layers, {}),
       panels: at("panels", listOf(panel), undefined),
       sections: at("sections", list, []),
       extra: extras(raw, DOCUMENT_FIELDS),
@@ -322,6 +344,6 @@ export function dumpPanel(panel: Panel): JsonObject {
 }
 
 export function dumpDocument(document: Document): JsonObject {
-  const { panels: _, extra, given: __, theme: ___, ...fields } = document;
+  const { panels: _, extra, given: __, theme: ___, master: ____, layouts: _____, ...fields } = document;
   return { ...fields, ...extra };
 }

@@ -82,7 +82,7 @@ describe("转成 PPTX：PowerPoint 原生的转场和动画", () => {
     ]);
     expect(moving).toContain(`<p:bldP spid="${id("note")}" grpId="0" build="p" animBg="1"/>`);
     expect(moving).toContain(`<p:bldP spid="${id("list")}" grpId="0" build="p"/>`);
-    expect(moving).not.toContain(`spid="${id("logo")}"`);
+    expect(moving).not.toContain('name="logo"');
     expect(push).not.toContain("<p:timing");
   });
 

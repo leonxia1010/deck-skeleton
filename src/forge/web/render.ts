@@ -4,7 +4,7 @@ import { child, type Context, type RenderEnv, rootContext, warn } from "../../pp
 import { expandBlocks } from "../../pptx/macros.ts";
 import { DEFAULT_TEMPLATE, Presentation } from "../../pptx/presentation.ts";
 import { prepareTemplate, scheme, templatePath } from "../../pptx/renderer.ts";
-import { type Document, dumpDocument, dumpPanel, ForgeError } from "../../pptx/schema.ts";
+import { type Block, type Document, dumpDocument, dumpPanel, ForgeError, type JsonObject } from "../../pptx/schema.ts";
 import { openTemplate } from "../../pptx/template.ts";
 import { readTheme, SCHEME_COLORS } from "../../pptx/theme.ts";
 import { truthy } from "../../python.ts";
@@ -20,6 +20,7 @@ export type WebOptions = Readonly<{
   pages?: readonly string[];
   lang?: string;
   assetUrl?: (path: string) => string;
+  marks?: boolean;
 }>;
 export type WebPanel = Readonly<{ html: string; warnings: readonly string[] }>;
 export type WebDeck = Readonly<{ sections: readonly string[]; css: string; script: string; warnings: readonly string[] }>;
@@ -80,7 +81,11 @@ function section(document: Document, index: number, look: Look, options: WebOpti
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document)[index]! }, dumpPanel(panel));
   const web: Web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `f${index + 1}-`, mirror: [1, 1] };
   const macroWarning = (path: string, message: string) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
-  const body = renderBlocks(expandBlocks(panel.blocks, macroWarning), ctx, web);
+  const layout = panel.layout === null ? null : (document.layouts[panel.layout] ?? null);
+  const layer = (blocks: readonly Block[], marks: JsonObject, path: string) =>
+    renderBlocks(expandBlocks(options.marks ? blocks.map(block => ({ ...block, ...marks })) : blocks, macroWarning), child(ctx, {}, path), web);
+  const under = panel.master ? [document.master && (layout?.master ?? true) ? layer(document.master.blocks, { _master: true }, "master") : "", layout ? layer(layout.blocks, { _master: true, _layout: panel.layout }, `layouts/${panel.layout}`) : ""] : [];
+  const body = [...under, renderBlocks(expandBlocks(panel.blocks, macroWarning), ctx, web)].join("");
   if (truthy(panel.page_number)) warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
   const name = options.pages?.[index] ?? String(index + 1).padStart(2, "0");
   const lang = options.lang ?? document.lang ?? "";
@@ -91,7 +96,7 @@ function section(document: Document, index: number, look: Look, options: WebOpti
   if (panel.hidden) attributes.push("data-hidden");
   const effect = panel.transition?.effect;
   if (typeof effect === "string" && (TRANSITIONS as readonly string[]).includes(effect)) attributes.push(`data-transition="${effect}"`);
-  const style = background(panel.bg_color, ctx);
+  const style = background(panel.bg_color ?? layout?.bg_color ?? document.master?.bg_color ?? null, ctx);
   return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
 }
 

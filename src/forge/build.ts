@@ -9,7 +9,7 @@ import { fontFaces } from "../deck/fonts.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { type Audience, type Block, type Deck, type Note, type Page, type Raw, loadDeck, saveIds } from "./deck.ts";
-import { type Flat, flatten, shown, versionOf } from "./flatten.ts";
+import { flatten, shown, versionOf } from "./flatten.ts";
 import { dataUri } from "./web/blocks.ts";
 import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
@@ -65,7 +65,7 @@ function listing(deck: Deck): Listing[] {
     const flats = deck.langs.map(l => flatten(deck, l, vid));
     if (!flats[0]!.pages.length) throw new DeckError(`版本 ${vid} 里一页都没有：所有页面都隐藏了，或标成了只给别的版本看`);
     const panels = flats.map(f => f.doc.panels as Raw[]);
-    const body = JSON.stringify([flats[0]!.pages.map(p => p.name), panels.map(list => list.map(({ memo: _, ...p }) => p))]);
+    const body = JSON.stringify([flats[0]!.pages.map(p => p.name), panels.map(list => list.map(({ memo: _, ...p }) => p)), flats.map(f => [f.doc.master, f.doc.layouts])]);
     const whole = JSON.stringify([body, panels.map(list => list.map(p => p.memo ?? null))]);
     out.push({ id: vid, name: v.name, audience: v.audience, notes: v.notes, count: flats[0]!.pages.length, body: first(seenBody, body, vid), same: first(seenAll, whole, vid) });
   }
@@ -77,14 +77,6 @@ function assetUrl(root: string): (path: string) => string {
   return path => (path.startsWith(assets) ? relative(root, path).split(sep).join("/") : dataUri(path));
 }
 
-function markMaster(deck: Deck, flat: Flat, lang: string): Flat {
-  const count = deck.config.pptx.template ? 0 : deck.master.get(lang)!.length;
-  (flat.doc.panels as Raw[]).forEach((panel, k) => {
-    if (flat.pages[k]!.master) panel.blocks = (panel.blocks as Raw[]).map((b, i) => (i < count ? { ...b, _master: true } : b));
-  });
-  return flat;
-}
-
 function withFile(html: string, page: Page): string {
   return html.replace(/^<section /, `<section data-file="${escape(`pages/${page.file}`)}" `);
 }
@@ -93,8 +85,8 @@ export function pageHtml(deck: Deck, file: string): { name: string; secs: Record
   const k = deck.pages.findIndex(p => `pages/${p.file}` === file);
   if (k < 0) throw new DeckError(`${file} 不在稿子里了，刷新再看`);
   const secs = Object.fromEntries(deck.langs.map(lang => {
-    const flat = markMaster(deck, flatten(deck, lang, null), lang);
-    const { html } = renderPanelHtml(validateDocument(flat.doc as JsonObject), k, { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root) });
+    const flat = flatten(deck, lang, null);
+    const { html } = renderPanelHtml(validateDocument(flat.doc as JsonObject), k, { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
     return [lang, inlineAssets(deck.root, withFile(html, deck.pages[k]!))];
   }));
   return { name: deck.pages[k]!.name, secs };
@@ -107,13 +99,13 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
   const byLang = new Map<string, string[]>(), warnings: string[] = [];
   let css = "", pages: Page[] = [], size: [number, number] = [0, 0];
   for (const lang of deck.langs) {
-    const flat = vid === null ? markMaster(deck, flatten(deck, lang, vid), lang) : flatten(deck, lang, vid);
+    const flat = flatten(deck, lang, vid);
     pages = flat.pages;
     if (!pages.length) throw new DeckError("这一版里一页都没有：所有页面都隐藏了，或标成了只给别的版本看");
     warnings.push(...flat.warnings);
     const parsed = validateDocument(flat.doc as JsonObject);
     size = [parsed.width * SCALE, parsed.height * SCALE];
-    const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(root) });
+    const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(root), marks: !final });
     css = web.css;
     byLang.set(lang, final ? [...web.sections] : web.sections.map((html, k) => withFile(html, pages[k]!)));
     warnings.push(...web.warnings.map(w => `画${deck.langs.length > 1 ? ` ${lang} ` : ""}网页时：${w}`));

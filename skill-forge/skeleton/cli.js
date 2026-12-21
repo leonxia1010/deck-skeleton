@@ -15487,7 +15487,8 @@ var BLOCK_TYPES = [
   "path",
   "chart",
   "embedded",
-  "group"
+  "group",
+  "keep"
 ];
 var MACRO_TYPES = ["$for", "$grid", "$pyramid", "$connector"];
 var SOURCE_KEY = "$source";
@@ -15677,13 +15678,24 @@ var theme = (value, loc) => {
   const part = (key, names, read) => named(field(source, key, loc, object, {}), `${loc}/${key}`, names, read);
   return { colors: part("colors", SCHEME_COLORS, themeRgb), fonts: part("fonts", THEME_FONTS, typefaces) };
 };
-var PANEL_FIELDS = ["title", "layout", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
+var LAYER_FIELDS = ["bg_color", "master", "blocks"];
+var layer = (value, loc) => {
+  const source = model(value, loc, "Layer");
+  const unknown = Object.keys(source).find((key) => !LAYER_FIELDS.includes(key));
+  if (unknown !== undefined)
+    throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
+  const at = (key, read, fallback) => field(source, key, loc, read, fallback);
+  return { bg_color: at("bg_color", optional(text2), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
+};
+var layers = (value, loc) => Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`)]));
+var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
 var panel = (value, loc) => {
   const source = model(value, loc, "Panel");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
   return {
     title: at("title", optional(text2), null),
     layout: at("layout", optional(text2), null),
+    master: at("master", bool, true),
     bg_color: at("bg_color", optional(text2), null),
     st: at("st", optional(text2), null),
     hidden: at("hidden", bool, false),
@@ -15695,7 +15707,7 @@ var panel = (value, loc) => {
     extra: extras(source, PANEL_FIELDS)
   };
 };
-var DOCUMENT_FIELDS = ["schema_version", "template", "source_mime", "unit", "width", "height", "st", "margin", "page_start", "lang", "guides", "theme", "panels", "sections"];
+var DOCUMENT_FIELDS = ["schema_version", "template", "source_mime", "unit", "width", "height", "st", "margin", "page_start", "lang", "guides", "theme", "master", "layouts", "panels", "sections"];
 function parseDocument(raw) {
   const at = (key, read, fallback) => field(raw, key, "", read, fallback);
   try {
@@ -15712,6 +15724,8 @@ function parseDocument(raw) {
       lang: at("lang", optional(text2), null),
       guides: at("guides", optional(listOf(guide)), null),
       theme: at("theme", optional(theme), null),
+      master: at("master", optional(layer), null),
+      layouts: at("layouts", layers, {}),
       panels: at("panels", listOf(panel), undefined),
       sections: at("sections", list2, []),
       extra: extras(raw, DOCUMENT_FIELDS),
@@ -15728,7 +15742,7 @@ function dumpPanel(panel) {
   return { ...fields, ...extra };
 }
 function dumpDocument(document2) {
-  const { panels: _, extra, given: __, theme: ___, ...fields } = document2;
+  const { panels: _, extra, given: __, theme: ___, master: ____, layouts: _____, ...fields } = document2;
   return { ...fields, ...extra };
 }
 
@@ -15736,6 +15750,10 @@ function dumpDocument(document2) {
 var utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function validateDocument(raw) {
   const document2 = parseDocument(raw);
+  if (document2.master)
+    checkBlocks(document2.master.blocks, "master/blocks");
+  for (const [name, layout] of Object.entries(document2.layouts))
+    checkBlocks(layout.blocks, `layouts/${name}/blocks`);
   document2.panels.forEach((panel, index) => checkBlocks(panel.blocks, `panels/${index}/blocks`));
   return document2;
 }
@@ -16513,7 +16531,7 @@ function clonePlaceholder(notes, ph) {
   insertBefore(find(find(notes, "p:cSld"), "p:spTree"), shape, ["p:extLst"]);
 }
 function allIds(root) {
-  return [...walk(root)].map((element) => element.getAttribute("id")).flatMap((id) => id !== null && /^\d+$/.test(id) ? [Number(id)] : []);
+  return [...iter(root, ["p:cNvPr"])].map((element) => element.getAttribute("id")).flatMap((id) => id !== null && /^\d+$/.test(id) ? [Number(id)] : []);
 }
 
 // src/pptx/xlsx.ts
@@ -18995,6 +19013,25 @@ function clipGeometry(spPr, clip, width, height) {
   }
 }
 
+// src/pptx/blocks/keep.ts
+function renderKeep(shapes, block, ctx) {
+  const keep = block.keep;
+  const original = typeof keep === "number" ? shapes.kept?.get(keep) : undefined;
+  if (!original) {
+    warn(ctx, shapes.kept ? `\u539F\u4EF6 ${JSON.stringify(keep)} \u5728\u6A21\u677F\u91CC\u627E\u4E0D\u5230\u4E86\uFF0C\u6CA1\u653E\u8FDB PPTX` : "\u539F\u4EF6\u53EA\u80FD\u653E\u5728\u6BCD\u7248\u548C\u7248\u5F0F\u91CC\uFF0C\u6CA1\u653E\u8FDB PPTX");
+    return;
+  }
+  const copy = original.cloneNode(true);
+  const used = new Set([...iter(shapes.tree.ownerDocument.documentElement, ["p:cNvPr"])].map((node) => Number(node.getAttribute("id"))));
+  for (const properties of iter(copy, ["p:cNvPr"])) {
+    const id = Number(properties.getAttribute("id"));
+    const fresh = used.has(id) ? Math.max(0, ...used) + 1 : id;
+    properties.setAttribute("id", String(fresh));
+    used.add(fresh);
+  }
+  insertBefore(shapes.tree, copy, ["p:extLst"]);
+}
+
 // src/pptx/blocks/line.ts
 var DEFAULT_STROKE = "#000000";
 function least2(a, b) {
@@ -19275,6 +19312,7 @@ var RENDERERS = {
   lines: renderLines,
   path: renderPath,
   group: renderGroup,
+  keep: renderKeep,
   ...Object.fromEntries(AUTO_SHAPES.map((kind) => [kind, (shapes, block, ctx) => renderShape(shapes, block, kind, ctx)]))
 };
 function renderBlocks(shapes, blocks, ctx) {
@@ -19476,22 +19514,6 @@ function substitute(value, arrays, index) {
   return value;
 }
 
-// src/pptx/qc.ts
-function checkBounds(placed, width, height, tolerance = 0.5) {
-  const warnings = [];
-  for (const item of placed) {
-    if (!item.hasText)
-      continue;
-    const [left, top, itemWidth, itemHeight] = item.bbox;
-    const outside = left < -tolerance || top < -tolerance || left + itemWidth > width + tolerance || top + itemHeight > height + tolerance;
-    if (outside) {
-      const box = item.bbox.map(formatG).join(", ");
-      warnings.push(`[slide ${item.slide}] ${item.path}: ${item.kind} at bbox [${box}]pt extends beyond the ${formatG(width)}x${formatG(height)}pt slide`);
-    }
-  }
-  return warnings;
-}
-
 // src/pptx/template.ts
 import { readFileSync as readFileSync6, statSync as statSync4 } from "fs";
 var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
@@ -19531,6 +19553,183 @@ function blankLayout(presentation) {
   if (!layout)
     throw new RangeError("list index out of range");
   return layout;
+}
+
+// src/pptx/masters.ts
+var SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
+var BARE = { bg_color: null, master: true, blocks: [] };
+var PAGE_MARK = "\u2039#\u203A";
+function core(shape) {
+  if (shape.localName !== "AlternateContent")
+    return shape;
+  const choice = elements(shape)[0];
+  return (choice && elements(choice)[0]) ?? shape;
+}
+function nonVisual(shape) {
+  const info = elements(core(shape))[0];
+  const properties = info && find(info, "p:cNvPr");
+  const visual = info && find(info, "p:nvPr");
+  return { id: Number(properties?.getAttribute("id")), placeholder: !!(visual && find(visual, "p:ph")), hidden: ["1", "true"].includes(properties?.getAttribute("hidden") ?? "") };
+}
+function shapeId2(shape) {
+  return nonVisual(shape).id;
+}
+function topShapes(root) {
+  const data = find(root, "p:cSld");
+  const tree = data && find(data, "p:spTree");
+  return tree ? elements(tree).filter((shape) => SHAPES.has(shape.localName ?? "") && !nonVisual(shape).placeholder) : [];
+}
+function firstMaster(presentation) {
+  const list = find(presentation.root, "p:sldMasterIdLst");
+  const entry = list && find(list, "p:sldMasterId");
+  return presentation.pkg.rel(presentation.part, entry?.getAttributeNS(NS.r, "id") ?? "").target;
+}
+function drawLayers(presentation, document2, base) {
+  const master = firstMaster(presentation);
+  paint2(presentation, master, document2.master ?? BARE, child(base, {}, "master"), true);
+  const layouts = new Map(Object.entries(document2.layouts).map(([name, layer]) => {
+    const layout = findLayout(presentation, name) ?? addLayout(presentation, master, blankLayout(presentation), name);
+    paint2(presentation, layout.part, layer, child(base, {}, `layouts/${name}`), false);
+    return [name, layout];
+  }));
+  let bare;
+  const plain = () => bare ??= bareLayout(presentation, master, layouts);
+  return (panel, index) => {
+    if (panel.layout === null)
+      return plain();
+    const found = layouts.get(panel.layout);
+    if (found)
+      return found;
+    base.env.warnings.push(`[slide ${index + 1}] \u7248\u5F0F\u300C${panel.layout}\u300D\u4E0D\u5728 layouts \u91CC\uFF0C\u8FD9\u9875\u53EA\u5957\u4E86\u6BCD\u7248`);
+    return plain();
+  };
+}
+function paint2(presentation, part, layer, ctx, master) {
+  const root = presentation.pkg.xml(part).documentElement;
+  const tree = find(find(root, "p:cSld"), "p:spTree");
+  const kept = new Map(topShapes(root).map((shape) => [shapeId2(shape), shape]));
+  kept.forEach(remove);
+  const link = (url) => presentation.pkg.relate(part, REL.hyperlink, url, true);
+  const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`[${ctx.path}] ${path}: ${message}`));
+  renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  for (const field of iter(tree, ["a:fld"])) {
+    const text = field.getAttribute("type") === "slidenum" ? find(field, "a:t") : undefined;
+    if (text)
+      setText(text, PAGE_MARK);
+  }
+  layerBackground(root, layer.bg_color, ctx, master);
+  if (master)
+    return;
+  if (layer.master)
+    root.removeAttribute("showMasterSp");
+  else
+    root.setAttribute("showMasterSp", "0");
+}
+function bareLayout(presentation, master, taken) {
+  const blank = blankLayout(presentation);
+  const root = presentation.pkg.xml(blank.part).documentElement;
+  const clean = !taken.has(blank.name) && presentation.pkg.related(blank.part, REL.slideMaster)[0] === master && root.getAttribute("showMasterSp") !== "0" && !find(find(root, "p:cSld"), "p:bg") && topShapes(root).every((shape) => nonVisual(shape).hidden);
+  if (clean)
+    return blank;
+  const names = new Set(presentation.layouts().map((layout) => layout.name));
+  let number = 2;
+  while (names.has(`${blank.name} ${number}`))
+    number += 1;
+  const layout = addLayout(presentation, master, blank, `${blank.name} ${number}`);
+  const fresh = presentation.pkg.xml(layout.part).documentElement;
+  topShapes(fresh).forEach(remove);
+  findAll(find(fresh, "p:cSld"), "p:bg").forEach(remove);
+  fresh.removeAttribute("showMasterSp");
+  return layout;
+}
+function addLayout(presentation, master, from, name) {
+  const pkg = presentation.pkg;
+  const part = pkg.nextPartname((number) => `/ppt/slideLayouts/slideLayout${number}.xml`);
+  pkg.add(part, pkg.contentType(from.part), serializeXml(pkg.xml(from.part)));
+  const ids = new Map(pkg.rels(from.part).map((rel) => [rel.id, rel.type === REL.slideMaster ? pkg.relate(part, REL.slideMaster, master) : pkg.relate(part, rel.type, rel.target, rel.external)]));
+  const root = pkg.xml(part).documentElement;
+  for (const node of walk(root)) {
+    for (const attribute of Array.from(node.attributes)) {
+      if (attribute.namespaceURI === NS.r && ids.has(attribute.value))
+        attribute.value = ids.get(attribute.value);
+    }
+  }
+  find(root, "p:cSld").setAttribute("name", name);
+  for (const attribute of ["type", "matchingName", "preserve", "userDrawn"])
+    root.removeAttribute(attribute);
+  const masterRoot = pkg.xml(master).documentElement;
+  const list = getOrAdd(masterRoot, "p:sldLayoutIdLst", ["p:transition", "p:timing", "p:hf", "p:txStyles", "p:extLst"]);
+  const used = idEntries(presentation).map((entry) => Number(entry.getAttribute("id")));
+  const entry = sub(list, "p:sldLayoutId", { id: Math.max(2147483647, ...used) + 1 });
+  entry.setAttributeNS(NS.r, "r:id", pkg.relate(master, REL.slideLayout, part));
+  return { part, name };
+}
+function idEntries(presentation) {
+  const pkg = presentation.pkg;
+  const list = find(presentation.root, "p:sldMasterIdLst");
+  return (list ? findAll(list, "p:sldMasterId") : []).flatMap((entry) => {
+    const master = pkg.rel(presentation.part, entry.getAttributeNS(NS.r, "id") ?? "").target;
+    const layouts = find(pkg.xml(master).documentElement, "p:sldLayoutIdLst");
+    return [entry, ...layouts ? findAll(layouts, "p:sldLayoutId") : []];
+  });
+}
+function layerBackground(root, bgColor, ctx, master) {
+  const data = find(root, "p:cSld");
+  findAll(data, "p:bg").forEach(remove);
+  if (master) {
+    const bg = make(data.ownerDocument, "p:bg");
+    data.insertBefore(bg, find(data, "p:spTree") ?? null);
+    sub(sub(bg, "p:bgRef", { idx: 1001 }), "a:schemeClr", { val: "bg1" });
+  }
+  background(root, bgColor, ctx);
+}
+function background(root, bgColor, ctx) {
+  if (!bgColor)
+    return;
+  let paint;
+  try {
+    paint = parsePaint(bgColor);
+  } catch (error) {
+    if (!(error instanceof ColorError))
+      throw error;
+    warn(ctx, `bg_color ignored (${error.message})`);
+    return;
+  }
+  if (paint === null)
+    return;
+  const properties = backgroundProperties(find(root, "p:cSld"));
+  removeChildren(properties, FILL_TAGS);
+  insert(properties, 0, fillElement(root.ownerDocument, paint));
+}
+function backgroundProperties(data) {
+  const existing = find(data, "p:bg");
+  const found = existing && find(existing, "p:bgPr");
+  if (found)
+    return found;
+  if (existing)
+    data.removeChild(existing);
+  const bg = make(data.ownerDocument, "p:bg");
+  data.insertBefore(bg, find(data, "p:spTree") ?? null);
+  const properties = sub(bg, "p:bgPr");
+  sub(properties, "a:noFill");
+  sub(properties, "a:effectLst");
+  return properties;
+}
+
+// src/pptx/qc.ts
+function checkBounds(placed, width, height, tolerance = 0.5) {
+  const warnings = [];
+  for (const item of placed) {
+    if (!item.hasText)
+      continue;
+    const [left, top, itemWidth, itemHeight] = item.bbox;
+    const outside = left < -tolerance || top < -tolerance || left + itemWidth > width + tolerance || top + itemHeight > height + tolerance;
+    if (outside) {
+      const box = item.bbox.map(formatG).join(", ");
+      warnings.push(`[slide ${item.slide}] ${item.path}: ${item.kind} at bbox [${box}]pt extends beyond the ${formatG(width)}x${formatG(height)}pt slide`);
+    }
+  }
+  return warnings;
 }
 
 // src/pptx/renderer.ts
@@ -19589,19 +19788,17 @@ function renderDocument(given, output, baseDir, assetDirs = []) {
     presentation.setSlideSize(emu(document2.width), emu(document2.height));
     prepareTemplate(presentation);
   }
-  const blank = blankLayout(presentation);
   const env = { baseDir, assetDirs, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: scheme(presentation, document2.theme) };
   const root = child(rootContext(env), dumpDocument(document2));
+  const layered = document2.master !== null || Object.keys(document2.layouts).length > 0;
+  const layoutOf = layered ? drawLayers(presentation, document2, root) : templateLayouts(presentation, warnings);
   let pageNumber = document2.page_start;
   document2.panels.forEach((panel, index) => {
     if (panel.page_start !== null)
       pageNumber = panel.page_start;
-    let layout = panel.layout ? findLayout(presentation, panel.layout) : blank;
-    if (!layout) {
-      warnings.push(`[slide ${index + 1}] layout ${repr(panel.layout)} not found; used the blank layout`);
-      layout = blank;
-    }
-    const slide = presentation.addSlide(layout);
+    const slide = presentation.addSlide(layoutOf(panel, index));
+    if (layered && !panel.master)
+      slide.root.setAttribute("showMasterSp", "0");
     renderPanel(presentation, slide, panel, { ...root, slideNumber: index + 1, pageNumber });
     pageNumber += 1;
   });
@@ -19626,6 +19823,16 @@ function renderDocument(given, output, baseDir, assetDirs = []) {
   setCoreProperty(properties, "cp:lastModifiedBy", "");
   write(output, presentation.save());
   return { output, slideCount: document2.panels.length, warnings };
+}
+function templateLayouts(presentation, warnings) {
+  const blank = blankLayout(presentation);
+  return (panel, index) => {
+    const layout = panel.layout ? findLayout(presentation, panel.layout) : blank;
+    if (layout)
+      return layout;
+    warnings.push(`[slide ${index + 1}] layout ${repr(panel.layout)} not found; used the blank layout`);
+    return blank;
+  };
 }
 function scheme(presentation, theme) {
   try {
@@ -19672,7 +19879,7 @@ function renderPanel(presentation, slide, panel, base) {
   const link = (url) => presentation.pkg.relate(slide.part, REL.hyperlink, url, true);
   const ctx = child({ ...base, link }, dumpPanel(panel));
   const macroWarning = (path, message) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
-  background(slide, panel.bg_color, ctx);
+  background(slide.root, panel.bg_color, ctx);
   const tree = find(find(slide.root, "p:cSld"), "p:spTree");
   const blocks = expandBlocks(panel.blocks, macroWarning);
   const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);
@@ -19684,39 +19891,6 @@ function renderPanel(presentation, slide, panel, base) {
   animate(slide.root, blocks, drawn, (index, message) => warn(child(ctx, {}, `${ctx.path}/${index}`), message));
   if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
-}
-function background(slide, bgColor, ctx) {
-  if (!bgColor)
-    return;
-  let paint;
-  try {
-    paint = parsePaint(bgColor);
-  } catch (error) {
-    if (!(error instanceof ColorError))
-      throw error;
-    warn(ctx, `bg_color ignored (${error.message})`);
-    return;
-  }
-  if (paint === null)
-    return;
-  const data = find(slide.root, "p:cSld");
-  const properties = backgroundProperties(data);
-  removeChildren(properties, FILL_TAGS);
-  insert(properties, 0, fillElement(slide.root.ownerDocument, paint));
-}
-function backgroundProperties(data) {
-  const existing = find(data, "p:bg");
-  const found = existing && find(existing, "p:bgPr");
-  if (found)
-    return found;
-  if (existing)
-    data.removeChild(existing);
-  const bg = make(data.ownerDocument, "p:bg");
-  data.insertBefore(bg, find(data, "p:spTree") ?? null);
-  const properties = sub(bg, "p:bgPr");
-  sub(properties, "a:noFill");
-  sub(properties, "a:effectLst");
-  return properties;
 }
 function transition(slide, value, ctx) {
   const effect = value?.effect;
@@ -23987,7 +24161,8 @@ function flatten(deck, lang, vid) {
   if (deck.guides)
     doc.guides = deck.guides;
   const blocks = (list, file) => expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang));
-  const master = px.template ? [] : blocks(deck.master.get(lang), `${DECK_FILE} \u7684 master`).map(still);
+  if (!px.template)
+    doc.master = { blocks: blocks(deck.master.get(lang), `${DECK_FILE} \u7684 master`).map(still) };
   const pages = view ? deck.pages.filter((p) => !p.hidden && shown(p.for, view.audience)) : deck.pages;
   const names = pages.map((p) => p.name);
   for (const name of px.layouts.keys())
@@ -23998,7 +24173,9 @@ function flatten(deck, lang, vid) {
     const panel = {};
     if (side.title !== null)
       panel.title = side.title;
-    panel.blocks = [...p.master ? master : [], ...moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`))];
+    panel.blocks = moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`));
+    if (!p.master)
+      panel.master = false;
     if (view === null) {
       if (p.hidden)
         panel.hidden = true;
@@ -25291,7 +25468,7 @@ var DEFAULT_LINE_WIDTH = 0.75;
 var MARKER = 3;
 var MARKER_FLOOR = 2;
 var TUCK = { triangle: 0.3, stealth: 0.3, arrow: 0.3 };
-var SHAPES = new Set(["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
+var SHAPES2 = new Set(["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
 function nextId(web, kind) {
   web.ids.next += 1;
   return `${web.prefix}${kind}${web.ids.next}`;
@@ -25322,7 +25499,7 @@ function renderBlock2(block, ctx, web, path) {
   }
 }
 function draw(kind, block, ctx, web) {
-  if (kind !== null && SHAPES.has(kind))
+  if (kind !== null && SHAPES2.has(kind))
     return shape(kind, block, ctx, web);
   if (kind === "image")
     return image(block, ctx, web);
@@ -25338,6 +25515,8 @@ function draw(kind, block, ctx, web) {
     return renderTable2(block, ctx, web);
   if (kind === "chart")
     return renderChart2(block, ctx, web);
+  if (kind === "keep")
+    return keep2(block);
   const bbox = resolveBbox(block);
   const keys = Object.keys(block).filter((key) => key !== SOURCE_KEY).sort();
   const reason = kind ? `block type ${repr(kind)} is not supported yet` : `no known block type among ${repr(keys)}`;
@@ -25355,6 +25534,8 @@ function wrap(block, kind, part) {
     attributes.push(`data-id="${escapeHtml(id)}"`);
   if (block._master === true)
     attributes.push("data-master");
+  if (typeof block._layout === "string")
+    attributes.push(`data-layout="${escapeHtml(block._layout)}"`);
   const step = readStep(block.step), enter = readEnter(block.enter);
   if (step !== null) {
     attributes.push(`data-step="${step}"`, `data-enter="${enter?.kind ?? "fade"}"`);
@@ -25376,6 +25557,10 @@ function wrap(block, kind, part) {
   if (turns.length)
     css.push(`transform:${turns.join(" ")}`);
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;
+}
+function keep2(block) {
+  const bbox = resolveBbox(block);
+  return bbox === null ? null : placeholder2(bbox, typeof block.name === "string" && block.name ? block.name : `\u539F\u4EF6 ${str(block.keep)}`);
 }
 function placeholder2(bbox, label) {
   const css = "position:absolute;inset:0;background:#F2F2F2;border:1.5px dashed #999999;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;font:20px Arial;color:#666666;overflow:hidden";
@@ -25826,7 +26011,10 @@ function section(document2, index, look, options, warnings) {
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document2)[index] }, dumpPanel(panel));
   const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `f${index + 1}-`, mirror: [1, 1] };
   const macroWarning = (path, message) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
-  const body = renderBlocks2(expandBlocks(panel.blocks, macroWarning), ctx, web);
+  const layout = panel.layout === null ? null : document2.layouts[panel.layout] ?? null;
+  const layer = (blocks, marks, path) => renderBlocks2(expandBlocks(options.marks ? blocks.map((block) => ({ ...block, ...marks })) : blocks, macroWarning), child(ctx, {}, path), web);
+  const under = panel.master ? [document2.master && (layout?.master ?? true) ? layer(document2.master.blocks, { _master: true }, "master") : "", layout ? layer(layout.blocks, { _master: true, _layout: panel.layout }, `layouts/${panel.layout}`) : ""] : [];
+  const body = [...under, renderBlocks2(expandBlocks(panel.blocks, macroWarning), ctx, web)].join("");
   if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
   const name = options.pages?.[index] ?? String(index + 1).padStart(2, "0");
@@ -25842,7 +26030,7 @@ function section(document2, index, look, options, warnings) {
   const effect = panel.transition?.effect;
   if (typeof effect === "string" && TRANSITIONS2.includes(effect))
     attributes.push(`data-transition="${effect}"`);
-  const style = background2(panel.bg_color, ctx);
+  const style = background2(panel.bg_color ?? layout?.bg_color ?? document2.master?.bg_color ?? null, ctx);
   return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
 }
 function renderDeckHtml(document2, options) {
@@ -26135,7 +26323,7 @@ function listing(deck) {
     if (!flats[0].pages.length)
       throw new DeckError(`\u7248\u672C ${vid} \u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B`);
     const panels = flats.map((f) => f.doc.panels);
-    const body = JSON.stringify([flats[0].pages.map((p) => p.name), panels.map((list) => list.map(({ memo: _, ...p }) => p))]);
+    const body = JSON.stringify([flats[0].pages.map((p) => p.name), panels.map((list) => list.map(({ memo: _, ...p }) => p)), flats.map((f) => [f.doc.master, f.doc.layouts])]);
     const whole = JSON.stringify([body, panels.map((list) => list.map((p) => p.memo ?? null))]);
     out.push({ id: vid, name: v.name, audience: v.audience, notes: v.notes, count: flats[0].pages.length, body: first(seenBody, body, vid), same: first(seenAll, whole, vid) });
   }
@@ -26145,14 +26333,6 @@ function assetUrl(root) {
   const assets = join9(root, "assets") + sep;
   return (path) => path.startsWith(assets) ? relative(root, path).split(sep).join("/") : dataUri(path);
 }
-function markMaster(deck, flat, lang) {
-  const count = deck.config.pptx.template ? 0 : deck.master.get(lang).length;
-  flat.doc.panels.forEach((panel, k) => {
-    if (flat.pages[k].master)
-      panel.blocks = panel.blocks.map((b, i) => i < count ? { ...b, _master: true } : b);
-  });
-  return flat;
-}
 function withFile(html, page) {
   return html.replace(/^<section /, `<section data-file="${escape3(`pages/${page.file}`)}" `);
 }
@@ -26161,8 +26341,8 @@ function pageHtml(deck, file) {
   if (k < 0)
     throw new DeckError(`${file} \u4E0D\u5728\u7A3F\u5B50\u91CC\u4E86\uFF0C\u5237\u65B0\u518D\u770B`);
   const secs = Object.fromEntries(deck.langs.map((lang) => {
-    const flat = markMaster(deck, flatten(deck, lang, null), lang);
-    const { html } = renderPanelHtml(validateDocument(flat.doc), k, { baseDir: deck.root, pages: flat.pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root) });
+    const flat = flatten(deck, lang, null);
+    const { html } = renderPanelHtml(validateDocument(flat.doc), k, { baseDir: deck.root, pages: flat.pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
     return [lang, inlineAssets(deck.root, withFile(html, deck.pages[k]))];
   }));
   return { name: deck.pages[k].name, secs };
@@ -26174,14 +26354,14 @@ async function assemble2(deck, vid, notesUi = true) {
   const byLang = new Map, warnings = [];
   let css = "", pages = [], size = [0, 0];
   for (const lang of deck.langs) {
-    const flat = vid === null ? markMaster(deck, flatten(deck, lang, vid), lang) : flatten(deck, lang, vid);
+    const flat = flatten(deck, lang, vid);
     pages = flat.pages;
     if (!pages.length)
       throw new DeckError("\u8FD9\u4E00\u7248\u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B");
     warnings.push(...flat.warnings);
     const parsed = validateDocument(flat.doc);
     size = [parsed.width * SCALE, parsed.height * SCALE];
-    const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map((p) => p.name), lang, assetUrl: assetUrl(root) });
+    const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map((p) => p.name), lang, assetUrl: assetUrl(root), marks: !final });
     css = web.css;
     byLang.set(lang, final ? [...web.sections] : web.sections.map((html, k) => withFile(html, pages[k])));
     warnings.push(...web.warnings.map((w) => `\u753B${deck.langs.length > 1 ? ` ${lang} ` : ""}\u7F51\u9875\u65F6\uFF1A${w}`));
@@ -26956,7 +27136,7 @@ var TEXT_OPS = ["text", "para-add", "para-del", "para-move"];
 var JOINABLE = ["bbox", "fill", "line"];
 var WHAT2 = { text: "\u6539\u5B57", bbox: "\u632A\u4F4D\u7F6E", line: "\u6539\u7EBF", fill: "\u6539\u586B\u5145", image: "\u6362\u56FE", delete: "\u5220\u4E00\u6837", "para-add": "\u52A0\u4E00\u6BB5", "para-del": "\u5220\u4E00\u6BB5", "para-move": "\u632A\u4E00\u6BB5", "row-add": "\u52A0\u4E00\u884C", "row-del": "\u5220\u4E00\u884C", "row-move": "\u632A\u4E00\u884C" };
 var CLASH = Symbol("clash");
-var SHAPES2 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
+var SHAPES3 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 var KEPT = 16;
 var isRaw5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -27133,7 +27313,7 @@ function textKey(block) {
     return "tbox";
   if ("preset" in block)
     return "text";
-  const shape = SHAPES2.find((k) => (k in block));
+  const shape = SHAPES3.find((k) => (k in block));
   if (!shape)
     throw new Conflict(`\u5757 ${block.id} \u4E0D\u662F\u5B57\u4E5F\u4E0D\u662F\u5F62\u72B6\uFF0C\u6CA1\u6709\u5B57\u80FD\u6539`);
   return shape;
@@ -27738,7 +27918,7 @@ function textKeyOf(block) {
     return "tbox";
   if ("preset" in block)
     return "text" in block ? "text" : null;
-  return SHAPES2.find((k) => (k in block)) ?? null;
+  return SHAPES3.find((k) => (k in block)) ?? null;
 }
 function replaceAll2(root, body, shown) {
   if (!isRaw5(body))
