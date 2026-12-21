@@ -343,7 +343,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
   test("母版、图表、图片双击不进去打字，说为什么", () =>
     withPage(async () => {
       await run(`T.dbl('summary', 'foot')`);
-      expect(await run(`T.toast()`)).toBe("母版里的字在页面上改不了，写成一条意见让 AI 改");
+      expect(await run(`T.toast()`)).toBe("这是母版里的，按 M 到母版视图里改");
       await run(`T.dbl('sales', 'chart')`);
       expect(await run(`T.toast()`)).toBe("图表里的字在页面上改不了，写成一条意见让 AI 改");
       expect(await run(`!!window.DECK.ed.cur()`)).toBe(false);
@@ -375,7 +375,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(await run(`['sh-top', 'sh-left', 'sh-status'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('#ov') !== null; })`)).toEqual([true, true, true]);
       await run(`document.getElementById('ovb').click()`);
       const labels = await run(`[...document.querySelectorAll('#sh-top .sh-tabs button')].flatMap(t => { t.click(); return [...document.querySelectorAll('#sh-top .sh-cmd')].map(b => b.textContent); })`);
-      for (const later of ["新建页", "复制页", "隐藏页", "母版"]) expect(labels).not.toContain(later);
+      for (const later of ["新建页", "复制页", "隐藏页"]) expect(labels).not.toContain(later);
       for (const done of ["换图", "加一行", "删一行", "加一条", "填充 ▾", "对齐 ▾"]) expect(labels).toContain(done);
       expect(labels).toContain("查找替换");
       await run(`window.DECK.shell.set('show')`);

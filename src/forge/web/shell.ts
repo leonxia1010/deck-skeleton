@@ -21,11 +21,13 @@ function forgeShell(): void {
   const stage = document.getElementById("stage")!;
   D.at = node => ({ e: node.getAttribute("data-id"), tag: node.tagName.toLowerCase(), text: node.textContent ?? "" });
   function number(): void {
+    stage.querySelectorAll('.slide[data-layer] [data-field="page"]').forEach(n => (n.textContent = "‹#›"));
     const inVersion = D.inVersion;
     if (!inVersion) return;
     D.langs.forEach(lang => {
       let k = 0;
       D.all(lang).forEach(section => {
+        if (section.hasAttribute("data-layer")) return;
         const on = inVersion(section);
         if (on) k++;
         section.querySelectorAll('[data-field="page"]').forEach(n => (n.textContent = on ? String(k) : ""));

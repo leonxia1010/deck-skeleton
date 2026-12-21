@@ -9,29 +9,47 @@ import { DECK_FILE, type Json, type Raw } from "./deck.ts";
 import { patchForge } from "./format.ts";
 import { type Frame, frameOf, lineTo, reframe } from "./frame.ts";
 
-const OPS = ["text", "bbox", "line", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move"] as const;
+const OPS = ["text", "bbox", "line", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout"] as const;
 type Op = (typeof OPS)[number];
 
+export type Where = { file: string; layout?: string };
+export type Part = { kind: "page"; file: string } | { kind: "master" } | { kind: "layout"; name: string };
 export type Step = { lang: string; key?: string; at?: number; prev?: string | null; next?: string | null; in?: string; old?: Json; new?: Json };
-export type Change = { id: string; ts: string; by: string; op: Op; file: string; lang: string; block: string; steps: Step[]; batch?: string; what?: string };
+export type Change = Where & { id: string; ts: string; by: string; op: Op; lang: string; block: string; steps: Step[]; batch?: string; what?: string };
 type History = { applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
-type Edit = { file: string; rev: string; lang: string; id: string; op: Op; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string };
-type Doc = { file: string; rev: string; text: string; raw: Raw; langs: string[] };
+type Edit = Where & { rev: string; lang: string; id: string; op: Op; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string };
+type Doc = { file: string; part: Part; rev: string; text: string; raw: Raw; langs: string[] };
 type Spot = { list: Raw[]; k: number; in?: string };
 
 const HISTORY = join("review", "changes.json");
 const NOTES = join("review", "changes.md");
 const TEXT_OPS: readonly Op[] = ["text", "para-add", "para-del", "para-move"];
 const JOINABLE: readonly Op[] = ["bbox", "fill", "line"];
-const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", image: "换图", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行" };
+const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", image: "换图", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式" };
 const CLASH = Symbol("clash");
+const PAGE = "";
 const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 const KEPT = 16;
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 const same = (a: Json | undefined, b: Json | undefined) => JSON.stringify(a) === JSON.stringify(b);
-const label = (file: string, lang: string, id: string) => `${file} 的 ${lang} 里的块 ${id}`;
+
+function partOf(at: Where): Part {
+  if (at.file !== DECK_FILE) return { kind: "page", file: at.file };
+  return at.layout === undefined ? { kind: "master" } : { kind: "layout", name: at.layout };
+}
+
+function partName(part: Part): string {
+  return part.kind === "page" ? pageName(part.file) : part.kind === "master" ? "母版" : `版式 ${part.name}`;
+}
+
+function placeOf(part: Part): string {
+  return part.kind === "page" ? part.file : part.kind === "master" ? `${DECK_FILE} 的母版` : `${DECK_FILE} 的版式「${part.name}」`;
+}
+
+const label = (part: Part, lang: string, id: string) => `${placeOf(part)} 的 ${lang} 里的块 ${id}`;
+const whereOf = (part: Part): Where => (part.kind === "page" ? { file: part.file } : part.kind === "master" ? { file: DECK_FILE } : { file: DECK_FILE, layout: part.name });
 
 export class Shown {
   private readonly texts = new Map<string, Map<string, string>>();
@@ -63,9 +81,17 @@ function parseRaw(text: string, file: string): Raw {
   return data;
 }
 
+function deckRaw(root: string): Raw {
+  return parseRaw(readFileSync(join(root, DECK_FILE), "utf8"), DECK_FILE);
+}
+
 function langsOf(root: string): string[] {
-  const langs = parseRaw(readFileSync(join(root, DECK_FILE), "utf8"), DECK_FILE).langs;
+  const langs = deckRaw(root).langs;
   return Array.isArray(langs) ? langs.filter((l): l is string => typeof l === "string") : [];
+}
+
+function layoutsIn(raw: Raw): string[] {
+  return isRaw(raw.layouts) ? Object.keys(raw.layouts) : [];
 }
 
 function forgeFiles(root: string): string[] {
@@ -79,10 +105,10 @@ function checkFile(root: string, file: string): void {
   if (!existsSync(join(root, file))) throw new Conflict(`${file} 不在了，刷新再改`);
 }
 
-function load(root: string, file: string, shown: Shown): Doc {
-  checkFile(root, file);
-  const text = readFileSync(join(root, file), "utf8");
-  return { file, rev: shown.keep(file, text), text, raw: parseRaw(text, file), langs: langsOf(root) };
+function load(root: string, at: Where, shown: Shown): Doc {
+  checkFile(root, at.file);
+  const text = readFileSync(join(root, at.file), "utf8");
+  return { file: at.file, part: partOf(at), rev: shown.keep(at.file, text), text, raw: parseRaw(text, at.file), langs: langsOf(root) };
 }
 
 function store(root: string, doc: Doc, shown: Shown): string {
@@ -91,9 +117,9 @@ function store(root: string, doc: Doc, shown: Shown): string {
   return shown.keep(doc.file, text);
 }
 
-function blocksOf(raw: Raw, file: string, lang: string): Raw[] | null {
-  const holder = file === DECK_FILE ? raw.master : raw[lang];
-  const list = isRaw(holder) ? (file === DECK_FILE ? holder[lang] : holder.blocks) : undefined;
+function blocksOf(raw: Raw, part: Part, lang: string): Raw[] | null {
+  const holder = part.kind === "page" ? raw[lang] : part.kind === "master" ? raw.master : isRaw(raw.layouts) ? raw.layouts[part.name] : undefined;
+  const list = isRaw(holder) ? (part.kind === "page" ? holder.blocks : holder[lang]) : undefined;
   return Array.isArray(list) ? (list as Raw[]) : null;
 }
 
@@ -108,7 +134,7 @@ function find(list: Raw[] | null, id: string, parent?: string): Spot | null {
 }
 
 function blockIn(doc: Doc, lang: string, id: string): Raw | undefined {
-  const spot = find(blocksOf(doc.raw, doc.file, lang), id);
+  const spot = find(blocksOf(doc.raw, doc.part, lang), id);
   return spot?.list[spot.k];
 }
 
@@ -137,6 +163,12 @@ function merge(now: Json | undefined, from: Json | undefined, to: Json | undefin
   return CLASH;
 }
 
+function putFirst(o: Raw, key: string, value: Json): void {
+  const rest = Object.entries(o);
+  for (const [k] of rest) delete o[k];
+  Object.assign(o, { [key]: value }, Object.fromEntries(rest));
+}
+
 function slotFor(list: Raw[], step: Step): number {
   const at = (id: string | null | undefined) => (typeof id === "string" ? list.findIndex(b => isRaw(b) && b.id === id) : -1);
   if (at(step.next) >= 0) return at(step.next);
@@ -149,13 +181,14 @@ function slotFor(list: Raw[], step: Step): number {
 function apply(doc: Doc, id: string, steps: readonly Step[], forward: boolean, moved: (lang: string) => string): void {
   const [from, to] = forward ? (["old", "new"] as const) : (["new", "old"] as const);
   for (const step of forward ? steps : [...steps].reverse()) {
-    const blocks = blocksOf(doc.raw, doc.file, step.lang);
+    const blocks = blocksOf(doc.raw, doc.part, step.lang);
     const spot = find(blocks, id);
-    const block = spot?.list[spot.k];
+    const block = id === PAGE ? doc.raw : spot?.list[spot.k];
     if (step.key !== undefined) {
       const got = block ? merge(block[step.key], step[from], step[to]) : CLASH;
       if (got === CLASH) throw new Conflict(moved(step.lang));
       if (got === undefined) delete block![step.key];
+      else if (block === doc.raw && !(step.key in block)) putFirst(block, step.key, got);
       else block![step.key] = got;
       continue;
     }
@@ -277,7 +310,7 @@ function rowMove(lang: string, block: Raw, at: number, to: number): Step[] {
 function rowSteps(doc: Doc, edit: Edit, adding: boolean): Step[] {
   const tables = [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
     const block = blockIn(doc, lang, edit.id);
-    if (block && !Array.isArray(block.table)) throw new Conflict(`${label(doc.file, lang, edit.id)} 不是表格`);
+    if (block && !Array.isArray(block.table)) throw new Conflict(`${label(doc.part, lang, edit.id)} 不是表格`);
     return block ? [{ lang, block, size: (block.table as Json[]).length }] : [];
   });
   const size = tables[0]!.size;
@@ -353,7 +386,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
       return synced(doc, edit, block, "image", imageSrc(root, edit, block.image));
     case "delete":
       return [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
-        const spot = find(blocksOf(doc.raw, doc.file, lang), edit.id);
+        const spot = find(blocksOf(doc.raw, doc.part, lang), edit.id);
         if (!spot) return [];
         const idAt = (k: number) => (k < 0 || k >= spot.list.length ? null : typeof spot.list[k]!.id === "string" ? (spot.list[k]!.id as string) : undefined);
         return [{ lang, at: spot.k, prev: idAt(spot.k - 1), next: idAt(spot.k + 1), ...(spot.in === undefined ? {} : { in: spot.in }), old: spot.list[spot.k]! }];
@@ -366,19 +399,34 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
     case "row-del":
     case "row-move":
       return rowSteps(doc, edit, edit.op === "row-add");
+    case "layout":
+      throw new BadRequest("换版式不按块改");
   }
+}
+
+function layoutSteps(root: string, doc: Doc, edit: Edit): Step[] {
+  if (doc.part.kind !== "page") throw new BadRequest(`换版式要写在页面文件上，不是 ${DECK_FILE}`);
+  const v = edit.value;
+  if (v !== null && (typeof v !== "string" || !v)) throw new BadRequest("value 要写版式的名字；不用版式写 null");
+  const names = layoutsIn(deckRaw(root));
+  if (v !== null && !names.includes(v)) throw new Conflict(`${DECK_FILE} 里没有叫「${v}」的版式。有的是：${names.join("、") || "（空）"}`);
+  const old = doc.raw.layout ?? null;
+  if (same(old, v)) return [];
+  return [{ lang: "", key: "layout", ...(old === null ? {} : { old }), ...(v === null ? {} : { new: v }) }];
 }
 
 function parseEdit(body: Json): Edit {
   if (!isRaw(body)) throw new BadRequest("要的是一个 JSON 对象");
-  for (const k of ["file", "rev", "lang", "id", "op"]) if (typeof body[k] !== "string" || !body[k]) throw new BadRequest(`要写 ${k}`);
   if (!OPS.includes(body.op as Op)) throw new BadRequest(`op 只能是 ${OPS.join("、")}`);
+  const paged = body.op === "layout";
+  for (const k of paged ? ["file", "rev"] : ["file", "rev", "lang", "id"]) if (typeof body[k] !== "string" || !body[k]) throw new BadRequest(`要写 ${k}`);
+  if (body.layout !== undefined && (typeof body.layout !== "string" || !body.layout || body.file !== DECK_FILE)) throw new BadRequest(`layout 要写版式的名字，只在 file 是 ${DECK_FILE} 时写`);
   if (body.by !== undefined && typeof body.by !== "string") throw new BadRequest("by 要写成文字");
   if (body.join !== undefined && typeof body.join !== "string") throw new BadRequest("join 要写上一步改动的编号");
   const cell = body.cell;
   if (cell !== undefined && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every(n => typeof n === "number" && Number.isInteger(n) && n >= 0))) throw new BadRequest("cell 要写 [行, 格]，从 0 数，只在 op 是 text 时写");
   if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined) throw new BadRequest("挪的时候要写 to：挪到第几个，从 0 数");
-  return { ...(body as Omit<Edit, "by">), by: (body.by as string | undefined) ?? "" };
+  return { ...(body as Omit<Edit, "by">), ...(paged ? { lang: "", id: PAGE } : {}), by: (body.by as string | undefined) ?? "" };
 }
 
 function seenDoc(doc: Doc, edit: Edit, shown: Shown): Doc {
@@ -386,8 +434,12 @@ function seenDoc(doc: Doc, edit: Edit, shown: Shown): Doc {
   const then = shown.text(doc.file, edit.rev);
   if (then === undefined) throw new Conflict(`${doc.file} 在外面改过了，页面上的还是旧的。刷新看到新内容再改`, doc.rev);
   const seen: Doc = { ...doc, rev: edit.rev, text: then, raw: parseRaw(then, doc.file) };
+  if (edit.id === PAGE) {
+    if (!same(seen.raw.layout, doc.raw.layout)) throw new Conflict(`${doc.file} 的版式在外面改过了，没写。刷新看到新内容再改`, doc.rev);
+    return seen;
+  }
   const moved = doc.langs.filter(l => !same(blockIn(seen, l, edit.id), blockIn(doc, l, edit.id)));
-  if (moved.length) throw new Conflict(`${label(doc.file, moved.join("、"), edit.id)} 在外面改过了，没写。刷新看到新内容再改`, doc.rev);
+  if (moved.length) throw new Conflict(`${label(doc.part, moved.join("、"), edit.id)} 在外面改过了，没写。刷新看到新内容再改`, doc.rev);
   return seen;
 }
 
@@ -435,9 +487,11 @@ export function pageState(root: string, file: string, shown: Shown): { rev: stri
 }
 
 function stepsFor(root: string, doc: Doc, e: Edit): Step[] {
+  if (e.op === "layout") return layoutSteps(root, doc, e);
   if (!doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
   const block = blockIn(doc, e.lang, e.id);
-  if (!block) throw new Conflict(`${label(e.file, e.lang, e.id)} 不在了，刷新再改`, doc.rev);
+  if (!block) throw new Conflict(`${label(doc.part, e.lang, e.id)} 不在了，刷新再改`, doc.rev);
+  if (block.keep !== undefined && e.op !== "delete") throw new Conflict("这是原件（模板里搬不过来的东西），只能删，不能挪、不能改");
   return stepsOf(root, doc, e, block).filter(s => s.key === undefined || !same(s.old, s.new));
 }
 
@@ -461,20 +515,20 @@ function joinSteps(before: readonly Step[], steps: readonly Step[]): Step[] {
 export function edit(root: string, body: Json, shown: Shown): Done {
   const e = parseEdit(body);
   const history = readHistory(root);
-  const doc = load(root, e.file, shown);
-  if (!doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
+  const doc = load(root, e, shown);
+  if (e.op !== "layout" && !doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
   const seen = seenDoc(doc, e, shown);
   const steps = stepsFor(root, doc, e);
   if (!steps.length) return done(e.file, seen.rev, null, history);
-  const moved = (lang: string) => label(e.file, lang, e.id);
+  const moved = (lang: string) => label(doc.part, lang, e.id);
   apply(doc, e.id, steps, true, moved);
   const rev = store(root, doc, shown);
   if (seen !== doc) apply(seen, e.id, steps, true, moved);
   const last = history.applied.at(-1);
-  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && last.file === e.file && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
+  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && last.file === e.file && last.layout === e.layout && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
   const all = into ? joinSteps(into.steps, steps) : steps;
   const what = whatOf(e, all);
-  const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, file: e.file, lang: e.lang, block: e.id, steps: all, ...(what ? { what } : {}) };
+  const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, ...whereOf(doc.part), lang: e.lang, block: e.id, steps: all, ...(what ? { what } : {}) };
   if (into) history.applied.pop();
   if (all.length) history.applied.push(change);
   history.undone = [];
@@ -486,13 +540,14 @@ export type Preview = { file: string; raw: Raw; failed: { at: number; error: str
 
 export function preview(root: string, body: Json, shown: Shown): Preview {
   if (!isRaw(body) || typeof body.file !== "string" || !Array.isArray(body.ops)) throw new BadRequest("要写 file 和 ops");
-  const doc = load(root, body.file, shown);
+  const doc = load(root, { file: body.file }, shown);
   for (const [at, op] of body.ops.entries()) {
     try {
       if (!isRaw(op)) throw new BadRequest("ops 里每一条都要是 {…}");
       const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
       if (e.op === "image" && e.data !== undefined) throw new BadRequest("预览里换图要写 src，先用 /api/asset 存图");
-      apply(doc, e.id, stepsFor(root, doc, e), true, lang => label(doc.file, lang, e.id));
+      const here = { ...doc, part: partOf(e) };
+      apply(here, e.id, stepsFor(root, here, e), true, lang => label(here.part, lang, e.id));
     } catch (err) {
       if (!(err instanceof Conflict || err instanceof BadRequest)) throw err;
       return { file: doc.file, raw: doc.raw, failed: { at, error: err.message } };
@@ -508,7 +563,7 @@ export function storeAsset(root: string, body: Json): { src: string } {
 }
 
 function blocked(c: Change, verb: string): (lang: string) => string {
-  return lang => `${label(c.file, lang, c.block)} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`;
+  return lang => `${c.block === PAGE ? `${c.file} 的版式` : label(partOf(c), lang, c.block)} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`;
 }
 
 function replay(root: string, shown: Shown, forward: boolean): Done {
@@ -516,7 +571,7 @@ function replay(root: string, shown: Shown, forward: boolean): Done {
   const [from, to] = forward ? [history.undone, history.applied] : [history.applied, history.undone];
   const c = from.at(-1);
   if (!c) throw new Conflict(forward ? "没有能重做的改动" : "没有能撤销的改动");
-  const doc = load(root, c.file, shown);
+  const doc = load(root, c, shown);
   apply(doc, c.block, c.steps, forward, blocked(c, forward ? "重做" : "撤销"));
   const rev = store(root, doc, shown);
   to.push(from.pop()!);
@@ -528,7 +583,7 @@ function undoOne(root: string, shown: Shown, id: string): Done {
   const history = readHistory(root);
   const c = history.applied.find(x => x.id === id);
   if (!c) throw new Conflict("这条改动已经不在记录里了，刷新页面再看");
-  const doc = load(root, c.file, shown);
+  const doc = load(root, c, shown);
   apply(doc, c.block, c.steps, false, blocked(c, "撤销"));
   const rev = store(root, doc, shown);
   history.applied.splice(history.applied.indexOf(c), 1);
@@ -543,9 +598,9 @@ function undoBatch(root: string, shown: Shown, batch: string): Undone {
   if (!group.length) throw new Conflict("这一批改动已经不在记录里了，刷新页面再看");
   const files: string[] = [];
   for (const file of new Set(group.map(c => c.file))) {
-    const doc = load(root, file, shown);
+    const doc = load(root, { file }, shown);
     for (const c of group.filter(x => x.file === file)) {
-      const tried = { ...doc, raw: structuredClone(doc.raw) };
+      const tried = { ...doc, part: partOf(c), raw: structuredClone(doc.raw) };
       try {
         apply(tried, c.block, c.steps, false, blocked(c, "撤销"));
       } catch (e) {
@@ -594,8 +649,8 @@ function cellChange(old: Json | undefined, now: Json | undefined): { at: string;
   return { at: "", old: "", new: "" };
 }
 
-export type Listed = {
-  id: string; ts: string; by: string; op: Op; what: string; label: string; file: string; page: string; lang: string; block: string;
+export type Listed = Where & {
+  id: string; ts: string; by: string; op: Op; what: string; label: string; page: string; lang: string; block: string;
   batch: string | null; old: string; new: string; sync: string[];
 };
 
@@ -604,10 +659,11 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
   const textual = TEXT_OPS.includes(c.op);
   const cell = textual && step?.key === "table" ? cellChange(step.old, step.new) : null;
   const touched = new Set(c.steps.map(s => s.lang));
-  if (c.batch) for (const x of applied) if (x.batch === c.batch && x.file === c.file && x.block === c.block) touched.add(x.lang);
+  if (c.batch) for (const x of applied) if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block) touched.add(x.lang);
+  const named = (v: Json | undefined) => (typeof v === "string" ? v : "无");
   return {
-    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: textual ? "" : `块 ${c.block}`, file: c.file,
-    page: c.file === DECK_FILE ? "母版" : pageName(c.file), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,
+    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.block}`, ...whereOf(partOf(c)),
+    page: partName(partOf(c)), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,
     old: cell ? cell.old : textual ? plain(step?.old) : "", new: cell ? cell.new : textual ? plain(step?.new) : "",
     sync: textual ? langs.filter(l => !touched.has(l)) : [],
   };
@@ -621,7 +677,7 @@ function lostIds(root: string, history: History, langs: string[]): Set<string> {
       const path = join(root, c.file);
       try {
         const text = existsSync(path) ? readFileSync(path, "utf8") : null;
-        docs.set(c.file, text === null ? null : { file: c.file, rev: "", text, raw: parseRaw(text, c.file), langs });
+        docs.set(c.file, text === null ? null : { file: c.file, part: partOf({ file: c.file }), rev: "", text, raw: parseRaw(text, c.file), langs });
       } catch (e) {
         if (!(e instanceof BrokenFile)) throw e;
         docs.set(c.file, null);
@@ -630,7 +686,7 @@ function lostIds(root: string, history: History, langs: string[]): Set<string> {
     const doc = docs.get(c.file);
     try {
       if (!doc) throw new Conflict("");
-      apply({ ...doc, raw: structuredClone(doc.raw) }, c.block, c.steps, false, () => "");
+      apply({ ...doc, part: partOf(c), raw: structuredClone(doc.raw) }, c.block, c.steps, false, () => "");
     } catch (e) {
       if (!(e instanceof Conflict)) throw e;
       out.add(c.id);
@@ -672,21 +728,29 @@ function clip(text: string, n = 60): string {
 }
 
 function changesMd(root: string, history: History): string {
-  const langs = langsOf(root), files = forgeFiles(root), lost = lostIds(root, history, langs), seen = new Set(finished(root));
+  const langs = langsOf(root), files = forgeFiles(root), layouts = layoutsIn(deckRaw(root)), lost = lostIds(root, history, langs), seen = new Set(finished(root));
   const todo = history.applied.filter(c => !seen.has(c.id)).map(c => ({ c, l: listed(c, langs, history.applied) }));
   const sync = todo.filter(x => x.l.sync.length && !lost.has(x.c.id));
   const rest = todo.filter(x => !sync.includes(x)).slice(-20);
   const lines = (items: typeof todo) => {
     const out: string[] = [];
-    const order = [...files, ...new Set(items.map(x => x.c.file).filter(f => !files.includes(f)))];
-    for (const file of order) {
-      const mine = items.filter(x => x.c.file === file);
+    const key = (c: Change) => JSON.stringify([c.file, c.layout ?? null]);
+    const known = [JSON.stringify([DECK_FILE, null]), ...layouts.map(name => JSON.stringify([DECK_FILE, name])), ...files.filter(f => f !== DECK_FILE).map(f => JSON.stringify([f, null]))];
+    const order = [...known, ...new Set(items.map(x => key(x.c)).filter(k => !known.includes(k)))];
+    const head = (c: Change) => {
+      const part = partOf(c);
+      if (part.kind === "master") return `### 母版（${DECK_FILE}）`;
+      if (part.kind === "layout") return layouts.includes(part.name) ? `### 版式 ${part.name}（${DECK_FILE}）` : `### 现在稿子里没有的版式 ${part.name}（${DECK_FILE}）`;
+      return files.includes(c.file) ? `### 第 ${files.indexOf(c.file)} 页 ${pageName(c.file)}（${c.file}）` : `### 现在稿子里没有的页面（${c.file}）`;
+    };
+    for (const k of order) {
+      const mine = items.filter(x => key(x.c) === k);
       if (!mine.length) continue;
-      out.push(file === DECK_FILE ? `### 母版（${DECK_FILE}）` : files.includes(file) ? `### 第 ${files.indexOf(file)} 页 ${pageName(file)}（${file}）` : `### 现在稿子里没有的页面（${file}）`, "");
+      out.push(head(mine[0]!.c), "");
       for (const { c, l } of mine) {
         const wait = lost.has(c.id) ? "这一块后来又改过，以文件里现在的为准，" : l.sync.length ? `待同步：${l.sync.join("、")}，` : "";
         const did = l.label ? ` ${l.label}` : ` 块 ${l.block}「${clip(l.old) || "（空）"}」→「${clip(l.new) || "（空）"}」`;
-        out.push(`- [${l.what}] ${c.lang}${did}（${wait}编号 ${c.id}${c.by ? `，${c.by} 改` : ""}，${local(c.ts)}）`);
+        out.push(`- [${l.what}]${c.lang ? ` ${c.lang}` : ""}${did}（${wait}编号 ${c.id}${c.by ? `，${c.by} 改` : ""}，${local(c.ts)}）`);
       }
       out.push("");
     }
@@ -746,7 +810,7 @@ function textKeyOf(block: Raw): string | null {
   return SHAPES.find(k => k in block) ?? null;
 }
 
-export type Hit = { file: string; page: string; lang: string; id: string; cell: string; old: string; new: string };
+export type Hit = Where & { page: string; lang: string; id: string; cell: string; old: string; new: string };
 
 export function replaceAll(root: string, body: Json, shown: Shown): { hits: Hit[]; batch: string | null; files: string[] } {
   if (!isRaw(body)) throw new BadRequest("要的是一个 JSON 对象");
@@ -759,12 +823,13 @@ export function replaceAll(root: string, body: Json, shown: Shown): { hits: Hit[
   const batch = "b" + Date.now().toString(36), what = `全部替换：${find} → ${to}`;
   const hits: Hit[] = [], made: Change[] = [], files: string[] = [];
   for (const file of forgeFiles(root)) {
-    const doc = load(root, file, shown);
+    const doc = load(root, { file }, shown);
+    const parts: Part[] = file === DECK_FILE ? [{ kind: "master" }, ...layoutsIn(doc.raw).map((name): Part => ({ kind: "layout", name }))] : [doc.part];
     const changes: Change[] = [];
-    for (const lang of wanted) {
-      for (const block of walk(blocksOf(doc.raw, file, lang))) {
+    for (const part of parts) for (const lang of wanted) {
+      for (const block of walk(blocksOf(doc.raw, part, lang))) {
         const id = block.id as string, key = textKeyOf(block);
-        const hit = (cell: string, old: Json | undefined, now: Json | undefined) => hits.push({ file, page: file === DECK_FILE ? "母版" : pageName(file), lang, id, cell, old: plain(old), new: plain(now) });
+        const hit = (cell: string, old: Json | undefined, now: Json | undefined) => hits.push({ ...whereOf(part), page: partName(part), lang, id, cell, old: plain(old), new: plain(now) });
         const steps: Step[] = [];
         if (key !== null) {
           const now = swapText(block[key], find, to)!;
@@ -784,11 +849,11 @@ export function replaceAll(root: string, body: Json, shown: Shown): { hits: Hit[
           });
           if (!same(table, block.table)) steps.push(keyStep(lang, block, "table", table));
         }
-        if (steps.length) changes.push({ id: changeId(), ts: stamp(), by, op: "text", file, lang, block: id, steps, batch, what });
+        if (steps.length) changes.push({ id: changeId(), ts: stamp(), by, op: "text", ...whereOf(part), lang, block: id, steps, batch, what });
       }
     }
     if (body.write !== true || !changes.length) continue;
-    for (const c of changes) apply(doc, c.block, c.steps, true, lang => label(file, lang, c.block));
+    for (const c of changes) apply({ ...doc, part: partOf(c) }, c.block, c.steps, true, lang => label(partOf(c), lang, c.block));
     store(root, doc, shown);
     made.push(...changes);
     files.push(file);
