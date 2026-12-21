@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Layer, readLayer } from "../src/pptx/layer.ts";
-import { findLayout, sharedTemplate } from "../src/pptx/template.ts";
+import { type Layer, readPart } from "../src/pptx/layer.ts";
+import { firstMaster } from "../src/pptx/masters.ts";
+import { findLayout, openTemplate } from "../src/pptx/template.ts";
 import { readTheme } from "../src/pptx/theme.ts";
 import { tempDir } from "./harness.ts";
 import { BRAND, EXTRAS, makeTemplate, PNG_BASE64 } from "./template.ts";
@@ -14,104 +15,106 @@ function rounded(value: unknown): unknown {
   return value;
 }
 
-function layers(...names: string[]): Layer[] {
+function parts(names: readonly string[], template = makeTemplate()): Layer[] {
   const path = join(tempDir("layer-"), "base.pptx");
-  writeFileSync(path, makeTemplate());
-  const presentation = sharedTemplate(path);
+  writeFileSync(path, template);
+  const presentation = openTemplate(path);
   const theme = readTheme(presentation.pkg, presentation.part);
-  return names.map(name => readLayer(presentation, findLayout(presentation, name)!, theme));
+  return names.map(name => (name === "母版" ? readPart(presentation, firstMaster(presentation), "模板母版", theme) : readPart(presentation, findLayout(presentation, name)!.part, `模板版式「${name}」`, theme)));
 }
 
-const MASTER_BAND = { rect: "", bbox: [0, 395, 720, 10], fill: "#CC0000", _template: true };
-const ROUND_LINE = { stroke: "#0F48D7", line_width: 6, line_ends: ["none", "none", "round"], _template: true };
+const ROUND_LINE = { stroke: "#0F48D7", line_width: 6, line_ends: ["none", "none", "round"] };
 
-describe("把底版的版式读成 forge 块", () => {
-  test("母版的形状在前，版式的色块、图片、线、缩放过的组跟在后面，坐标换成 pt；占位符不读", () => {
-    const [brand] = layers(BRAND);
+describe("把模板的母版和版式分开读成 forge 块", () => {
+  test("母版只读母版自己的形状和底色；每块带 from，写模板里形状的编号", () => {
+    const [master] = parts(["母版"]);
+    expect(rounded(master!.blocks)).toEqual([{ from: 30, rect: "", bbox: [0, 395, 720, 10], fill: "#CC0000" }]);
+    expect(master!.bg).toBe("#336699");
+  });
+
+  test("版式只读版式自己的：色块、图片、线、缩放过的组，坐标换成 pt；占位符不读；底色是版式自己的", () => {
+    const [brand] = parts([BRAND]);
     const blocks = rounded(brand!.blocks) as Record<string, unknown>[];
     const key = [...brand!.images.keys()][0]!;
-    expect(blocks.slice(0, 5)).toEqual([
-      MASTER_BAND,
-      { rect: "", bbox: [0, 0, 100, 50], fill: "#132555", _template: true },
-      { image: key, bbox: [500, 20, 200, 100], _template: true },
-      { line: "0,0->300,0", bbox: [40, 380, 300, 0], ...ROUND_LINE },
-      { group: [{ line: "0,0->60,0", bbox: [600, 50, 60, 0], ...ROUND_LINE }], _template: true },
+    expect(blocks.slice(0, 4)).toEqual([
+      { from: 4, rect: "", bbox: [0, 0, 100, 50], fill: "#132555" },
+      { from: 5, image: key, bbox: [500, 20, 200, 100] },
+      { from: 6, line: "0,0->300,0", bbox: [40, 380, 300, 0], ...ROUND_LINE },
+      { from: 20, group: [{ line: "0,0->60,0", bbox: [600, 50, 60, 0], ...ROUND_LINE }] },
     ]);
-    expect(blocks.length).toBe(6);
+    expect(blocks.length).toBe(5);
     expect(JSON.stringify(blocks)).not.toContain("Click to edit");
-    expect(brand!.background).toEqual({ paint: "#F7F7F7" });
+    expect(brand!.bg).toBe("#F7F7F7");
     expect(brand!.warnings).toEqual([]);
   });
 
   test("不是占位符的字读成段和片段：字号、粗细、颜色写进 st，页码字段换成 field: page", () => {
-    const [brand] = layers(BRAND);
+    const [brand] = parts([BRAND]);
     const tag = brand!.blocks.at(-1)!;
-    expect(tag).toMatchObject({ bbox: [40, 20, 200, 30], v_alignment: "top", margin: [7.2, 7.2, 3.6, 3.6] });
+    expect(tag).toMatchObject({ from: 8, bbox: [40, 20, 200, 30], v_alignment: "top", margin: [7.2, 7.2, 3.6, 3.6] });
     const [paragraph] = tag.rect as { runs: { text?: string; field?: string; st: string }[] }[];
     expect(paragraph!.runs.map(run => run.text ?? `{${run.field}}`)).toEqual(["内部资料", "{page}"]);
     expect(paragraph!.runs[0]!.st.startsWith("12pt, bold, #tx1")).toBe(true);
     expect(paragraph!.runs[1]!.st.startsWith("12pt, #tx1")).toBe(true);
   });
 
-  test("图片的字节按内容记一份，键是 template: 加内容的哈希", () => {
-    const [brand] = layers(BRAND);
+  test("图片按内容记一份，路径是 assets/master/ 加内容的哈希", () => {
+    const [brand] = parts([BRAND]);
     const [key, image] = [...brand!.images][0]!;
-    expect(key).toMatch(/^template:[0-9a-f]{12}$/);
+    expect(key).toMatch(/^assets\/master\/[0-9a-f]{12}\.png$/);
     expect(image!.type).toBe("image/png");
     expect(Buffer.from(image!.bytes).toString("base64")).toBe(PNG_BASE64);
   });
 
   test("圆角、自定义路径、主题色、调过的主题色、半透明、虚线、渐变、预设形状", () => {
-    const [extras] = layers(EXTRAS);
-    const byName = rounded(extras!.blocks) as Record<string, unknown>[];
-    expect(byName[0]).toEqual({ rect: "", corner_radius: 10, bbox: [10, 10, 100, 40], fill: "#00AA00", _template: true });
-    expect(byName[1]).toEqual({ path: "M0,100 L100,0 L200,100 Z", bbox: [10, 60, 200, 100], fill: "#123456", _template: true });
-    expect(byName[2]!.fill).toBe("#254061");
-    expect(byName[3]).toMatchObject({ fill: "#80accent2", stroke: "#tx1", line_width: 1, dash: "dashed" });
-    const [stops, direction] = String(byName[4]!.fill).split("@");
+    const [extras] = parts([EXTRAS]);
+    const blocks = rounded(extras!.blocks) as Record<string, unknown>[];
+    expect(blocks[0]).toEqual({ from: 50, rect: "", corner_radius: 10, bbox: [10, 10, 100, 40], fill: "#00AA00" });
+    expect(blocks[1]).toEqual({ from: 51, path: "M0,100 L100,0 L200,100 Z", bbox: [10, 60, 200, 100], fill: "#123456" });
+    expect(blocks[2]!.fill).toBe("#254061");
+    expect(blocks[3]).toMatchObject({ fill: "#80accent2", stroke: "#tx1", line_width: 1, dash: "dashed" });
+    const [stops, direction] = String(blocks[4]!.fill).split("@");
     const list = stops!.split(",");
     expect([list.length, list[0], list[3], list[10], direction]).toEqual([11, "#FF0000", "#0000FF", "#00FF00", "90"]);
-    expect(byName[5]).toEqual({ preset: "star5", text: "", bbox: [250, 170, 50, 50], fill: "#FFFFFF", _template: true });
-    expect(byName.length).toBe(6);
+    expect(blocks[5]).toEqual({ from: 56, preset: "star5", text: "", bbox: [250, 170, 50, 50], fill: "#FFFFFF" });
   });
 
-  test("藏起来的形状不读；表格和 emf 图片不读，各记一条中文提醒说清是哪个版式里的哪个", () => {
-    const [extras] = layers(EXTRAS);
-    expect(extras!.warnings).toEqual([
-      `底版版式「${EXTRAS}」里的「grid」是表格，网页上没画`,
-      `底版版式「${EXTRAS}」里的「vector」是 emf 图片，浏览器画不了，网页上没画`,
+  test("藏起来的形状不读；表格和 emf 图片读不了，成了原件：带编号、名字、位置，清单里写清是什么", () => {
+    const [extras] = parts([EXTRAS]);
+    expect(rounded(extras!.blocks.slice(6))).toEqual([
+      { keep: 60, name: "grid", bbox: [0, 0, 100, 50] },
+      { keep: 57, name: "vector", bbox: [300, 10, 50, 50] },
     ]);
+    expect(extras!.blocks.length).toBe(8);
+    expect(extras!.kept).toEqual([
+      { id: 60, name: "grid", why: "表格" },
+      { id: 57, name: "vector", why: "emf 图片" },
+    ]);
+    expect(extras!.warnings).toEqual([]);
   });
 
-  test("版式没写底色用母版的；showMasterSp=0 的版式不读母版的形状", () => {
-    const [blank, content, extras] = layers("Blank", "Title and Content", EXTRAS);
-    expect(blank!.background).toEqual({ paint: "#336699" });
-    expect(rounded(blank!.blocks)).toEqual([MASTER_BAND, { ellipse: "", bbox: [10, 10, 20, 20], fill: "#00AA00", _template: true }]);
-    expect(content!.blocks).toEqual([]);
-    expect(extras!.blocks.some(block => block.fill === "#CC0000")).toBe(false);
+  test("组里有读不了的形状，整组成原件", () => {
+    const table =
+      `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="71" name="inner"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="12700" cy="12700"/></p:xfrm>` +
+      `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"/></a:graphic></p:graphicFrame>`;
+    const group = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="70" name="mixed"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${table}</p:grpSp>`;
+    const [blank] = parts(["Blank"], makeTemplate(720, 405, { "ppt/slideLayouts/slideLayout7.xml": text => text.replace("</p:spTree>", `${group}</p:spTree>`) }));
+    expect(blank!.blocks.at(-1)).toMatchObject({ keep: 70, name: "mixed" });
+    expect(blank!.kept).toEqual([{ id: 70, name: "mixed", why: "图表" }]);
   });
 
-  test("底色写 bgRef 时按主题的底色样式表查，颜色换成主题色的名字", () => {
+  test("版式没写底色就是 null；底色写 bgRef 时按主题的底色样式表查，颜色换成主题色的名字", () => {
+    const [blank] = parts(["Blank"]);
+    expect(blank!.bg).toBe(null);
+    expect(rounded(blank!.blocks)).toEqual([{ from: 40, ellipse: "", bbox: [10, 10, 20, 20], fill: "#00AA00" }]);
     const template = makeTemplate(720, 405, {
       "ppt/slideMasters/slideMaster1.xml": text => text.replace(/<p:bg>[\s\S]*?<\/p:bg>/, '<p:bg><p:bgRef idx="1001"><a:schemeClr val="bg2"/></p:bgRef></p:bg>'),
     });
-    const path = join(tempDir("layer-"), "base.pptx");
-    writeFileSync(path, template);
-    const presentation = sharedTemplate(path);
-    const layer = readLayer(presentation, findLayout(presentation, "Blank")!, readTheme(presentation.pkg, presentation.part));
-    expect(layer.background).toEqual({ paint: "#bg2" });
+    expect(parts(["母版"], template)[0]!.bg).toBe("#bg2");
   });
-});
 
-describe("底版按文件缓存", () => {
-  test("同一个文件没改过，拿到的是同一份；文件改了重新打开", () => {
-    const path = join(tempDir("layer-"), "base.pptx");
-    writeFileSync(path, makeTemplate());
-    const first = sharedTemplate(path);
-    expect(sharedTemplate(path)).toBe(first);
-    writeFileSync(path, makeTemplate(800, 450));
-    const second = sharedTemplate(path);
-    expect(second).not.toBe(first);
-    expect(second.slideSize()).toEqual([800 * 12700, 450 * 12700]);
+  test("页码占位符不搬，位置报出来", () => {
+    const [master] = parts(["母版"]);
+    expect(master!.pageNumber?.bbox?.length).toBe(4);
   });
 });

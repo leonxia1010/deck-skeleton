@@ -222,7 +222,7 @@ function configOf(root: string, langs: string[]): Config {
   return readConfig(root, { ...raw, langs });
 }
 
-export function loadDeck(root: string): Deck {
+export function loadDeck(root: string, importing = false): Deck {
   const path = join(root, DECK_FILE);
   if (!existsSync(path)) fail(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
   const raw = readJson(path, DECK_FILE);
@@ -250,7 +250,7 @@ export function loadDeck(root: string): Deck {
   if (!files.length) fail("pages/ 里没有 .forge 页面");
   const pages = files.map(file => {
     const { page, lists } = readPage(root, file, langs);
-    if (page.layout !== null && !layouts.has(page.layout)) fail(`pages/${file} 的 layout 写了「${page.layout}」，${DECK_FILE} 的 layouts 里没有。有的是：${[...layouts.keys()].join("、") || "（空）"}`);
+    if (!importing && page.layout !== null && !layouts.has(page.layout)) fail(`pages/${file} 的 layout 写了「${page.layout}」，${DECK_FILE} 的 layouts 里没有。有的是：${[...layouts.keys()].join("、") || "（空）"}`);
     if (stamp(lists)) stamped.push(`pages/${file}`);
     fillSides(page);
     return page;

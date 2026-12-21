@@ -78,7 +78,7 @@ function section(document: Document, index: number, look: Look, options: WebOpti
   const macroWarning = (path: string, message: string) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
   const layout = panel.layout === null ? null : (document.layouts[panel.layout] ?? null);
   const layer = (blocks: readonly Block[], marks: JsonObject, path: string) =>
-    renderBlocks(expandBlocks(options.marks ? blocks.map(block => ({ ...block, ...marks })) : blocks, macroWarning), child(ctx, {}, path), web);
+    renderBlocks(expandBlocks(options.marks ? blocks.map(block => ({ ...block, ...marks })) : blocks, macroWarning, path), child(ctx, {}, path), web);
   const under = panel.master ? [document.master && (layout?.master ?? true) ? layer(document.master.blocks, { _master: true }, "master") : "", layout ? layer(layout.blocks, { _master: true, _layout: panel.layout }, `layouts/${panel.layout}`) : ""] : [];
   const body = [...under, renderBlocks(expandBlocks(panel.blocks, macroWarning), ctx, web)].join("");
   if (truthy(panel.page_number)) warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");

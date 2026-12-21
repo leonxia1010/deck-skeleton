@@ -3,18 +3,22 @@ import { createHash } from "node:crypto";
 import { blend } from "../forge/web/paint.ts";
 import { type Drawing, drawing, type PathDef, presetDrawing, type ShapeDef } from "../forge/web/preset-geometry.ts";
 import { PRESETS } from "./blocks/presets.ts";
-import { elements, EMU_PER_PT, find, findAll, type Tag } from "./oxml.ts";
+import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
-import type { Layout, Presentation } from "./presentation.ts";
+import { core, shapeId } from "./masters.ts";
+import type { Presentation } from "./presentation.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { SCHEME_COLORS, type SchemeColor, type Theme } from "./theme.ts";
 
 export type LayerImage = Readonly<{ type: string; bytes: Uint8Array }>;
-export type Background = Readonly<{ paint: string } | { image: string }>;
+export type Kept = Readonly<{ id: number; name: string; why: string }>;
+export type Slot = Readonly<{ bbox: readonly number[] | null; size: number | null }>;
 export type Layer = Readonly<{
-  background: Background | null;
+  bg: string | null;
   blocks: readonly Block[];
   images: ReadonlyMap<string, LayerImage>;
+  kept: readonly Kept[];
+  pageNumber: Slot | null;
   warnings: readonly string[];
 }>;
 
@@ -40,6 +44,8 @@ type Reader = Readonly<{
   clrMap: Element | undefined;
   textStyles: readonly (Element | undefined)[];
   images: Map<string, LayerImage>;
+  kept: Kept[];
+  numbers: Slot[];
   warnings: string[];
 }>;
 type Scope = Readonly<{ part: PartName; where: string; frame: Frame; groupFill: Fill | undefined }>;
@@ -53,14 +59,15 @@ const LINE_FACTOR = 1.2;
 const RESAMPLE_LIMIT = 20;
 const STANDARD_SLOT: Readonly<Record<string, string>> = { bg1: "lt1", tx1: "dk1", bg2: "lt2", tx2: "dk2" };
 const WEB_IMAGES: Readonly<Record<string, string>> = {
-  "image/png": "image/png",
-  "image/jpeg": "image/jpeg",
-  "image/jpg": "image/jpeg",
-  "image/gif": "image/gif",
-  "image/bmp": "image/bmp",
-  "image/webp": "image/webp",
-  "image/svg+xml": "image/svg+xml",
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/gif": "gif",
+  "image/bmp": "bmp",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
 };
+export const IMAGE_DIR = "assets/master";
 const PRESET_COLORS: Readonly<Record<string, string>> = {
   black: "000000", white: "FFFFFF", red: "FF0000", green: "008000", lime: "00FF00", blue: "0000FF", yellow: "FFFF00", cyan: "00FFFF", aqua: "00FFFF",
   magenta: "FF00FF", fuchsia: "FF00FF", gray: "808080", grey: "808080", silver: "C0C0C0", maroon: "800000", navy: "000080", olive: "808000",
@@ -94,11 +101,13 @@ const yes = (element: Element | undefined, name: string) => ["1", "true"].includ
 const round = (value: number) => Math.round(value * 10000) / 10000;
 const level = (index: number) => `a:lvl${index + 1}pPr` as Tag;
 
-export function readLayer(presentation: Presentation, layout: Layout, theme: Theme): Layer {
+class Unreadable extends Error {}
+
+export function readPart(presentation: Presentation, part: PartName, where: string, theme: Theme): Layer {
   const pkg = presentation.pkg;
-  const master = pkg.related(layout.part, REL.slideMaster)[0]!;
+  const root = pkg.xml(part).documentElement!;
+  const master = root.localName === "sldMaster" ? part : pkg.related(part, REL.slideMaster)[0]!;
   const masterRoot = pkg.xml(master).documentElement!;
-  const layoutRoot = pkg.xml(layout.part).documentElement!;
   const themePart = pkg.related(master, REL.theme)[0];
   const themeElements = themePart && find(pkg.xml(themePart).documentElement!, "a:themeElements");
   const styles = find(masterRoot, "p:txStyles");
@@ -110,28 +119,62 @@ export function readLayer(presentation: Presentation, layout: Layout, theme: The
     clrMap: find(masterRoot, "p:clrMap"),
     textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
     images: new Map(),
+    kept: [],
+    numbers: [],
     warnings: [],
   };
-  const masterScope: Scope = { part: master, where: "底版母版", frame: ROOT, groupFill: undefined };
-  const layoutScope: Scope = { part: layout.part, where: `底版版式「${layout.name}」`, frame: ROOT, groupFill: undefined };
-  const own = background(layoutRoot, layoutScope, reader);
-  const blocks = [...(layoutRoot.getAttribute("showMasterSp") === "0" ? [] : tree(masterRoot, masterScope, reader)), ...tree(layoutRoot, layoutScope, reader)];
+  const scope: Scope = { part, where, frame: ROOT, groupFill: undefined };
+  const own = background(root, scope, reader);
+  const [width, height] = presentation.slideSize().map(size => size / EMU_PER_PT) as [number, number];
+  const under: Block[] = own !== null && "image" in own ? [{ from: "bg", image: own.image, bbox: [0, 0, round(width), round(height)] }] : [];
   return {
-    background: own !== undefined ? own : (background(masterRoot, masterScope, reader) ?? null),
-    blocks: blocks.map(marked),
+    bg: own !== null && "paint" in own ? own.paint : null,
+    blocks: [...under, ...tree(root, scope, reader)],
     images: reader.images,
+    kept: reader.kept,
+    pageNumber: reader.numbers[0] ?? null,
     warnings: reader.warnings,
   };
-}
-
-function marked(block: Block): Block {
-  return Array.isArray(block.group) ? { ...block, group: (block.group as Block[]).map(marked), _template: true } : { ...block, _template: true };
 }
 
 function tree(root: Element, scope: Scope, reader: Reader): Block[] {
   const data = find(root, "p:cSld");
   const shapes = data && find(data, "p:spTree");
-  return shapes ? children(shapes, scope, reader) : [];
+  return shapes ? elements(shapes).flatMap(element => top(element, scope, reader)) : [];
+}
+
+function top(element: Element, scope: Scope, reader: Reader): Block[] {
+  const read = READERS[element.localName ?? ""];
+  if (!read) return [];
+  const shape = core(element);
+  const { name, hidden, placeholder } = nonVisual(shape);
+  const id = shapeId(element);
+  if (placeholder) {
+    slot(shape, scope, reader);
+    return [];
+  }
+  if (hidden) return [];
+  try {
+    return read(element, scope, reader).map(block => ({ from: id, ...block }));
+  } catch (error) {
+    if (!(error instanceof Unreadable)) throw error;
+    reader.kept.push({ id, name: name || error.message, why: error.message });
+    return [{ keep: id, name: name || error.message, bbox: boxOf(shape, scope) }];
+  }
+}
+
+function boxOf(shape: Element, scope: Scope): number[] {
+  const xfrm = [...walk(shape)].find(node => node.localName === "xfrm");
+  return placed(xfrm, scope.frame)?.box.map(round) ?? [0, 0, 0, 0];
+}
+
+function slot(shape: Element, scope: Scope, reader: Reader): void {
+  const visual = find(elements(shape)[0]!, "p:nvPr")!;
+  if (find(visual, "p:ph")!.getAttribute("type") !== "sldNum") return;
+  const properties = find(shape, "p:spPr");
+  const box = placed(properties && find(properties, "a:xfrm"), scope.frame)?.box.map(round) ?? null;
+  const sized = [...walk(shape)].find(node => ["defRPr", "rPr", "endParaRPr"].includes(node.localName ?? "") && node.getAttribute("sz"));
+  reader.numbers.push({ bbox: box, size: sized ? Number(sized.getAttribute("sz")) / 100 : null });
 }
 
 function children(parent: Element, scope: Scope, reader: Reader): Block[] {
@@ -144,9 +187,8 @@ const READERS: Readonly<Record<string, ShapeReader>> = {
   pic: picture,
   grpSp: group,
   graphicFrame: graphicFrame,
-  contentPart: (_, scope, reader) => {
-    reader.warnings.push(`${scope.where}里有墨迹，网页上没画`);
-    return [];
+  contentPart: () => {
+    throw new Unreadable("墨迹");
   },
   AlternateContent: (element, scope, reader) => {
     const options = elements(element);
@@ -204,7 +246,7 @@ function shape(element: Element, scope: Scope, reader: Reader): Block[] {
   if (geometry.kind === "preset" && geometry.name === "roundRect") return [{ rect: text.content, corner_radius: round(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), ...base }];
   const outline = geometry.kind === "preset" ? presetDrawing(geometry.name, w, h, geometry.adjust) : drawing(geometry.definition, w, h);
   if (!outline) {
-    reader.warnings.push(`${where}是 PowerPoint 的「${geometry.kind === "preset" ? geometry.name : ""}」形状，网页上画成了矩形`);
+    reader.warnings.push(`${where}是 PowerPoint 的「${geometry.kind === "preset" ? geometry.name : ""}」形状，搬成了矩形`);
     return [{ rect: text.content, ...base }];
   }
   return paths(outline, base, text.content);
@@ -291,8 +333,7 @@ function picture(element: Element, scope: Scope, reader: Reader): Block[] {
   const blip = fill && find(fill, "a:blip");
   if (!at || !blip) return [];
   const where = label(element, scope);
-  const key = imageOf(blip, scope, reader, where);
-  if (key === null) return [];
+  const key = imageOf(blip, scope, reader);
   const crop = fill && find(fill, "a:srcRect");
   const [l, t, r, b] = ["l", "t", "r", "b"].map(side => number(crop, side) / 100000) as [number, number, number, number];
   const [x, y, w, h] = at.box;
@@ -314,27 +355,19 @@ function picture(element: Element, scope: Scope, reader: Reader): Block[] {
   return border.stroke === undefined ? [block] : [block, { rect: "", bbox: [...at.box], ...turn(at), ...border }];
 }
 
-function imageOf(blip: Element, scope: Scope, reader: Reader, where: string): string | null {
+function imageOf(blip: Element, scope: Scope, reader: Reader): string {
   const pkg = reader.presentation.pkg;
   const svg = blip.getElementsByTagNameNS(SVG_NS, "svgBlip")[0];
   const id = (svg ?? blip).getAttributeNS(NS.r, "embed") || blip.getAttributeNS(NS.r, "embed");
-  if (!id) {
-    reader.warnings.push(`${where}的图片链到底版外面的文件，网页上没画`);
-    return null;
-  }
+  if (!id) throw new Unreadable("链到模板外面的图片");
   const rel = pkg.rels(scope.part).find(item => item.id === id);
-  if (!rel || rel.external) {
-    reader.warnings.push(`${where}的图片找不到，网页上没画`);
-    return null;
-  }
+  if (!rel || rel.external) throw new Unreadable("找不到的图片");
   const target = rel.target as PartName;
-  const type = WEB_IMAGES[pkg.contentType(target)];
-  if (!type) {
-    reader.warnings.push(`${where}是 ${target.slice(target.lastIndexOf(".") + 1)} 图片，浏览器画不了，网页上没画`);
-    return null;
-  }
+  const type = pkg.contentType(target);
+  const extension = WEB_IMAGES[type];
+  if (!extension) throw new Unreadable(`${target.slice(target.lastIndexOf(".") + 1)} 图片`);
   const bytes = pkg.data(target);
-  const key = `template:${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}`;
+  const key = `${IMAGE_DIR}/${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}.${extension}`;
   reader.images.set(key, { type, bytes });
   return key;
 }
@@ -359,18 +392,19 @@ function group(element: Element, scope: Scope, reader: Reader): Block[] {
   return [local ? { group: members, local_coord: true, bbox: [...at.box], ...turn(at) } : { group: members }];
 }
 
-function graphicFrame(element: Element, scope: Scope, reader: Reader): Block[] {
-  const { hidden, placeholder } = nonVisual(element);
-  if (hidden || placeholder) return [];
+function graphicFrame(element: Element): Block[] {
+  const { hidden } = nonVisual(element);
+  if (hidden) return [];
   const data = element.getElementsByTagNameNS(NS.a, "graphicData")[0];
-  reader.warnings.push(`${label(element, scope)}是${FRAMES[data?.getAttribute("uri") ?? ""] ?? "嵌入的对象"}，网页上没画`);
-  return [];
+  throw new Unreadable(FRAMES[data?.getAttribute("uri") ?? ""] ?? "嵌入的对象");
 }
 
-function background(root: Element, scope: Scope, reader: Reader): Background | null | undefined {
+type Background = Readonly<{ paint: string } | { image: string }>;
+
+function background(root: Element, scope: Scope, reader: Reader): Background | null {
   const data = find(root, "p:cSld");
   const bg = data && find(data, "p:bg");
-  if (!bg) return undefined;
+  if (!bg) return null;
   const properties = find(bg, "p:bgPr");
   const reference = find(bg, "p:bgRef");
   const fill = properties
@@ -382,11 +416,18 @@ function background(root: Element, scope: Scope, reader: Reader): Background | n
   if (read.kind === "none") return { paint: "#FFFFFF" };
   if (read.kind === "image") {
     const blip = find(read.blip, "a:blip");
-    const key = blip && imageOf(blip, scope, reader, `${scope.where}的底色图片`);
-    if (find(read.blip, "a:tile")) reader.warnings.push(`${scope.where}的底色图片是平铺的，网页上拉伸铺满了`);
-    return key ? { image: key } : null;
+    try {
+      if (!blip) return null;
+      const key = imageOf(blip, scope, reader);
+      if (find(read.blip, "a:tile")) reader.warnings.push(`${scope.where}的底色图片是平铺的，搬成了拉伸铺满`);
+      return { image: key };
+    } catch (error) {
+      if (!(error instanceof Unreadable)) throw error;
+      reader.warnings.push(`${scope.where}的底色是${error.message}，没搬`);
+      return null;
+    }
   }
-  reader.warnings.push(`${scope.where}的底色是${read.kind === "unsupported" ? read.what : "组合的填充"}，网页上没画`);
+  reader.warnings.push(`${scope.where}的底色是${read.kind === "unsupported" ? read.what : "组合的填充"}，没搬`);
   return null;
 }
 
@@ -424,8 +465,8 @@ function fillOf(properties: Element | undefined, style: Element | undefined, sco
   const fill = readFill(entry, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
   const resolved = fill.kind === "group" ? (scope.groupFill ?? { kind: "none" }) : fill;
   if (resolved.kind === "paint") return { fill: resolved.paint };
-  if (resolved.kind === "image") reader.warnings.push(`${where}用图片填充，网页上没画填充`);
-  if (resolved.kind === "unsupported") reader.warnings.push(`${where}用${resolved.what}，网页上没画填充`);
+  if (resolved.kind === "image") reader.warnings.push(`${where}用图片填充，填充没搬`);
+  if (resolved.kind === "unsupported") reader.warnings.push(`${where}用${resolved.what}，填充没搬`);
   return {};
 }
 
@@ -456,7 +497,7 @@ function effectOf(properties: Element | undefined, style: Element | undefined, r
   const list = own ?? (entry && find(entry, "a:effectLst"));
   if (!list) return {};
   const others = elements(list).flatMap(effect => (EFFECTS[effect.localName ?? ""] ? [EFFECTS[effect.localName ?? ""]!] : []));
-  if (others.length) reader.warnings.push(`${where}的${others.join("、")}效果网页上没画`);
+  if (others.length) reader.warnings.push(`${where}的${others.join("、")}效果没搬`);
   const shadow = find(list, "a:outerShdw");
   const tone = shadow && toneIn(shadow, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
   if (!shadow || !tone) return {};

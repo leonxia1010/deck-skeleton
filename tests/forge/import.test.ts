@@ -1,0 +1,151 @@
+import { describe, expect, test } from "bun:test";
+import { strFromU8, unzipSync } from "fflate";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { REPO, spawn, tempDir } from "../harness.ts";
+import { BRAND, EXTRAS, makeTemplate } from "../template.ts";
+
+const CLI = join(REPO, "src", "forge", "cli.ts");
+type Raw = Record<string, any>;
+
+const forge = (dir: string, ...args: string[]) => spawn([process.execPath, CLI, ...args], dir);
+const readJson = (dir: string, name: string): Raw => JSON.parse(readFileSync(join(dir, name), "utf8"));
+const writeJson = (dir: string, name: string, value: unknown) => writeFileSync(join(dir, name), JSON.stringify(value));
+const own = (id: string, extra: Raw = {}) => ({ ...extra, zh: { blocks: [{ id, rect: "", bbox: [100, 100, 50, 50] }] } });
+
+function deck(json: Raw = { title: "试稿", pptx: { template: "base.pptx", layout: "Blank", layouts: { b: BRAND } } }): string {
+  const dir = tempDir("forge-import-");
+  mkdirSync(join(dir, "pages"));
+  writeJson(dir, "deck.json", json);
+  writeJson(dir, "deck.forge", { schema: "deck.v1", width: 960, height: 540, langs: ["zh"], master: { zh: [{ id: "page", tbox: { runs: [{ field: "page" }] }, bbox: [600, 380, 60, 16] }] } });
+  writeJson(dir, "pages/01-a.forge", { zh: { blocks: [] } });
+  writeJson(dir, "pages/02-b.forge", { zh: { blocks: [] } });
+  writeFileSync(join(dir, "base.pptx"), makeTemplate());
+  return dir;
+}
+
+function imported(): string {
+  const dir = deck();
+  const done = forge(dir, "import-template", "base.pptx");
+  expect(done.err).toBe("");
+  expect(done.code).toBe(0);
+  return dir;
+}
+
+const sections = (dir: string) => readFileSync(join(dir, "index.html"), "utf8").match(/<section [\s\S]*?<\/section>/g)!;
+const names = (xml: string) => [...xml.matchAll(/<p:cNvPr id="\d+" name="([^"]*)"/g)].map(m => m[1]!).filter(name => name && !/Placeholder|^Title/.test(name));
+
+function pptx(dir: string): Record<string, string> {
+  const done = forge(dir, "pptx", "--lang", "zh", "-o", join(dir, "out.pptx"));
+  expect(done.code).toBe(0);
+  return Object.fromEntries(Object.entries(unzipSync(readFileSync(join(dir, "out.pptx")))).filter(([name]) => name.endsWith(".xml")).map(([name, bytes]) => [name, strFromU8(bytes)]));
+}
+
+const layoutXml = (files: Record<string, string>, name: string) => Object.entries(files).find(([part, xml]) => part.startsWith("ppt/slideLayouts/") && xml.includes(`<p:cSld name="${name}"`))![1];
+
+describe("导入客户模板", () => {
+  test("母版和版式分开搬进 deck.forge，每块带 from；占位符不搬；图片进 assets/master/；主题和画布抄过来", () => {
+    const dir = imported();
+    const raw = readJson(dir, "deck.forge");
+    expect([raw.width, raw.height]).toEqual([720, 405]);
+    expect(raw.imported).toMatch(/^[0-9a-f]{16}$/);
+    expect(raw.theme.colors.accent1).toMatch(/^#[0-9A-F]{6}$/);
+    expect(raw.theme.fonts.minor.latin).toBeTruthy();
+    expect(raw.master.bg_color).toBe("#336699");
+    expect(raw.master.zh.map((b: Raw) => b.from ?? b.id)).toEqual([30, "page"]);
+    expect(Object.keys(raw.layouts)).toEqual([EXTRAS, BRAND, "Blank"]);
+    const brand = raw.layouts[BRAND];
+    expect(brand.bg_color).toBe("#F7F7F7");
+    expect(brand.zh.map((b: Raw) => b.from)).toEqual([4, 5, 6, 20, 8]);
+    expect(JSON.stringify(raw.layouts)).not.toContain("Click to edit");
+    expect(raw.layouts[EXTRAS].master).toBe(false);
+    const image = brand.zh[1].image as string;
+    expect(image).toMatch(/^assets\/master\/[0-9a-f]{12}\.png$/);
+    expect(existsSync(join(dir, image))).toBe(true);
+  });
+
+  test("deck.json 的 pptx.layout、pptx.layouts 搬到各页的 layout，从 deck.json 拿掉；清单打印出来", () => {
+    const dir = deck();
+    const done = forge(dir, "import-template", "base.pptx");
+    expect([readJson(dir, "pages/01-a.forge").layout, readJson(dir, "pages/02-b.forge").layout]).toEqual(["Blank", BRAND]);
+    expect(readJson(dir, "deck.json").pptx).toEqual({ template: "base.pptx" });
+    expect(done.out).toContain("已导入模板 base.pptx：画布 720×405");
+    expect(done.out).toContain(`版式「${BRAND}」：底色 #F7F7F7，搬了 5 块`);
+    expect(done.out).toContain(`原件 2 个：版式「${EXTRAS}」的「grid」（表格）、版式「${EXTRAS}」的「vector」（emf 图片）`);
+    expect(done.out).toContain("模板的页码占位符没搬：母版里在 [");
+    expect(done.out).toContain("页面的版式：2 页写上了 layout");
+  });
+
+  test("稿子里已经有页面、画布又和模板不一样，停下说明，不改文件", () => {
+    const dir = deck();
+    writeJson(dir, "pages/01-a.forge", own("a"));
+    const before = readFileSync(join(dir, "deck.forge"), "utf8");
+    const done = forge(dir, "import-template", "base.pptx");
+    expect(done.code).toBe(1);
+    expect(done.err).toContain("模板的画布是 720×405，稿子是 960×540");
+    expect(readFileSync(join(dir, "deck.forge"), "utf8")).toBe(before);
+  });
+});
+
+describe("原件", () => {
+  test("读不了的形状成了原件：网页上是带名字的虚线框、有 data-id；PPTX 里原形状原样在，排在块的顺序里", () => {
+    const dir = imported();
+    writeJson(dir, "pages/01-a.forge", own("a", { layout: EXTRAS }));
+    expect(forge(dir, "build").code).toBe(0);
+    const [first] = sections(dir);
+    expect(first).toMatch(/data-kind="keep" data-id="[^"]+" data-master data-layout="Section Header"[^>]*><div class="ph"[^>]*>grid<\/div>/);
+    const layout = layoutXml(pptx(dir), EXTRAS);
+    expect(names(layout).slice(-2)).toEqual(["grid", "vector"]);
+    expect(layout).toContain('uri="http://schemas.openxmlformats.org/drawingml/2006/table"');
+    const ids = [...layout.matchAll(/<p:cNvPr id="(\d+)"/g)].map(m => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test("删掉原件这块，网页和 PPTX 里都没有了", () => {
+    const dir = imported();
+    writeJson(dir, "pages/01-a.forge", own("a", { layout: EXTRAS }));
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts[EXTRAS].zh = raw.layouts[EXTRAS].zh.filter((b: Raw) => b.name !== "grid");
+    writeJson(dir, "deck.forge", raw);
+    expect(forge(dir, "build").code).toBe(0);
+    expect(sections(dir)[0]).not.toContain(">grid<");
+    expect(names(layoutXml(pptx(dir), EXTRAS))).not.toContain("grid");
+  });
+
+  test("原件只能写在母版和版式里，写在页面上报错", () => {
+    const dir = imported();
+    writeJson(dir, "pages/01-a.forge", { zh: { blocks: [{ id: "k", keep: 60, bbox: [0, 0, 10, 10] }] } });
+    const done = forge(dir, "build");
+    expect(done.code).toBe(1);
+    expect(done.err).toContain("原件只能在母版和版式里");
+  });
+});
+
+describe("重新导入", () => {
+  test("不加 --replace 只列出会换掉什么，不写文件", () => {
+    const dir = imported();
+    const files = () => [readFileSync(join(dir, "deck.forge"), "utf8"), readFileSync(join(dir, "deck.json"), "utf8"), readdirSync(join(dir, "assets", "master")).join()];
+    const before = files();
+    writeFileSync(join(dir, "base.pptx"), makeTemplate(720, 405, { "ppt/slideLayouts/slideLayout7.xml": text => text }));
+    const done = forge(dir, "import-template", "base.pptx");
+    expect(done.code).toBe(0);
+    expect(done.out).toContain("加 --replace 会这样换");
+    expect(done.out).toContain("母版：换掉来自模板的 1 块，换上 1 块；留下自己加的 1 块（page）");
+    expect(done.out).toContain("没写任何文件");
+    expect(files()).toEqual(before);
+  });
+
+  test("加了 --replace：带 from 的换成新模板的，自己加的块留下", () => {
+    const dir = imported();
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts[BRAND].zh.push({ id: "mine", rect: "", bbox: [0, 0, 10, 10] });
+    writeJson(dir, "deck.forge", raw);
+    writeFileSync(join(dir, "base.pptx"), makeTemplate(720, 405, { "ppt/slideLayouts/slideLayout7.xml": text => text }));
+    const done = forge(dir, "import-template", "base.pptx", "--replace");
+    expect(done.code).toBe(0);
+    const after = readJson(dir, "deck.forge");
+    expect(after.layouts.Blank.zh).toEqual([]);
+    expect(after.layouts[BRAND].zh.map((b: Raw) => b.from ?? b.id)).toEqual([4, 5, 6, 20, 8, "mine"]);
+    expect(after.master.zh.map((b: Raw) => b.from ?? b.id)).toEqual([30, "page"]);
+  });
+});

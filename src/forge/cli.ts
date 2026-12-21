@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { isMainThread } from "node:worker_threads";
 import { exportName, versionName } from "../deck/config.ts";
@@ -13,6 +13,7 @@ import { build, stampIds } from "./build.ts";
 import { check } from "./check.ts";
 import { deckFiles, loadDeck, save } from "./deck.ts";
 import { flatten, versionOf } from "./flatten.ts";
+import { importTemplate, templateOf } from "./import.ts";
 import { create, upgrade } from "./newdeck.ts";
 import { pdf } from "./pdf.ts";
 import { serve } from "./serve.ts";
@@ -27,8 +28,9 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   pptx [--lang 语言] [--presenter | --version 版本] [-o 输出.pptx] [--asset-dir 目录]...
   pdf [--lang 语言] [--presenter | --version 版本] [-o 输出.pdf] [--keep]
   check [--lang 语言]
+  import-template <模板.pptx> [--replace]
   fmt
-build、serve、pptx、pdf、check、fmt 在稿子目录里跑；也可以在命令后面写稿子目录`;
+build、serve、pptx、pdf、check、import-template、fmt 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
 type Options = NonNullable<ParseArgsConfig["options"]>;
 const VERSION_OPTIONS = { version: { type: "string" }, presenter: { type: "boolean", default: false } } as const;
@@ -88,12 +90,6 @@ function pptx(argv: string[]): void {
   }
 }
 
-function templateOf(root: string, template: string): string {
-  const path = resolve(root, template);
-  if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`deck.json 的 pptx.template 指的文件不存在：${template}`);
-  return realpathSync(path);
-}
-
 function fmt(argv: string[]): void {
   const deck = loadDeck(deckRoot(args(argv, {}).positionals));
   const changed = save(deck, deckFiles(deck));
@@ -120,6 +116,10 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
   } else if (command === "check") {
     const { values, positionals } = args(rest, { lang: { type: "string" } });
     await check(deckRoot(positionals), values.lang ?? null);
+  } else if (command === "import-template") {
+    const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
+    if (!positionals.length) throw new UsageError(`${USAGE}\nimport-template 要写模板文件，如 import-template assets/tpl/模板.pptx`);
+    importTemplate(deckRoot(positionals.slice(1)), positionals[0]!, values.replace!);
   } else if (command === "fmt") fmt(rest);
   else {
     console.error(USAGE);

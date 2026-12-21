@@ -19,7 +19,7 @@ export function core(shape: Element): Element {
   return (choice && elements(choice)[0]) ?? shape;
 }
 
-function nonVisual(shape: Element): Readonly<{ id: number; placeholder: boolean; hidden: boolean }> {
+export function nonVisual(shape: Element): Readonly<{ id: number; placeholder: boolean; hidden: boolean }> {
   const info = elements(core(shape))[0];
   const properties = info && find(info, "p:cNvPr");
   const visual = info && find(info, "p:nvPr");
@@ -69,7 +69,7 @@ function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Co
   const kept = new Map(topShapes(root).map(shape => [shapeId(shape), shape] as const));
   kept.forEach(remove);
   const link = (url: string) => presentation.pkg.relate(part, REL.hyperlink, url, true);
-  const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`[${ctx.path}] ${path}: ${message}`));
+  const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`${path}: ${message}`), ctx.path);
   renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
   for (const field of iter(tree, ["a:fld"])) {
     const text = field.getAttribute("type") === "slidenum" ? find(field, "a:t") : undefined;

@@ -23347,7 +23347,7 @@ import { renameSync as renameSync6, writeFileSync as writeFileSync12 } from "fs"
 import { join as join16 } from "path";
 
 // src/deck/topptx.ts
-import { existsSync as existsSync12, realpathSync as realpathSync5, statSync as statSync9, writeFileSync as writeFileSync11 } from "fs";
+import { existsSync as existsSync12, realpathSync as realpathSync5, statSync as statSync8, writeFileSync as writeFileSync11 } from "fs";
 import { join as join15, resolve as resolve5 } from "path";
 
 // src/pptx/parser.ts
@@ -27449,11 +27449,10 @@ function substitute(value, arrays, index) {
 }
 
 // src/pptx/template.ts
-import { readFileSync as readFileSync14, statSync as statSync8 } from "fs";
+import { readFileSync as readFileSync14 } from "fs";
 var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
 var BLANK_LAYOUT_INDEX = 6;
 var SECTIONS_EXT_URI = "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}";
-var shared = new Map;
 function openTemplate(path) {
   let presentation;
   try {
@@ -27544,7 +27543,7 @@ function paint2(presentation, part, layer, ctx, master) {
   const kept = new Map(topShapes(root).map((shape) => [shapeId2(shape), shape]));
   kept.forEach(remove);
   const link = (url) => presentation.pkg.relate(part, REL.hyperlink, url, true);
-  const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`[${ctx.path}] ${path}: ${message}`));
+  const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`${path}: ${message}`), ctx.path);
   renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
   for (const field of iter(tree, ["a:fld"])) {
     const text = field.getAttribute("type") === "slidenum" ? find(field, "a:t") : undefined;
@@ -27896,7 +27895,7 @@ function unquote(text) {
   return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => Buffer.from(run.replaceAll("%", ""), "hex").toString("utf8"));
 }
 function isFile3(path) {
-  return existsSync12(path) && statSync9(path).isFile();
+  return existsSync12(path) && statSync8(path).isFile();
 }
 var pt = (v) => round(v * PT, 3);
 async function measure(root, cfg, langs, work, template, audience, notes, tokens) {
