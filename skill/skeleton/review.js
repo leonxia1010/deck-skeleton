@@ -356,7 +356,7 @@
     return true;
   }
   function start(a, quote, pt) {
-    if (refused()) return;
+    if (refused()) return false;
     keepTyped();
     var c = D.current();
     openId = null;
@@ -366,6 +366,7 @@
     if (!isOpen) toggle(); else redraw();
     var box = card.querySelector('textarea');
     if (box) box.focus();
+    return true;
   }
   function post(text, quiet) {
     text = text.trim();
@@ -477,8 +478,9 @@
 
   function addMark(kind, tag, quote, node, note) {
     var c = D.current(), a = anchorOf(node, c);
-    start(a, a.kind === 'el' ? quote : '');
+    if (!start(a, a.kind === 'el' ? quote : '')) return false;
     if (note) post(note);
+    return true;
   }
   D.addMark = addMark;
   D.right = { open: function (k) { tab = k; if (isOpen) render(); else toggle(); }, tab: function () { return tab; }, redraw: function () { if (isOpen) render(); } };

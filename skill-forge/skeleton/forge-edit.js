@@ -908,9 +908,9 @@
     function end(then) { showing = null; closeBox(); if (then) then(); else if (clashes().length) showClash(clashes()[0]); }
     var buttons = [[t('用我的', 'Use mine'), function () { delete r.clash; end(save); }, true],
       [t('用文件里的', 'Use the file’s'), function () { drop(r); end(); }]];
-    if (D.addMark) buttons.push([t('写成一条意见给 AI', 'Turn it into a comment'), function () {
+    if (D.addMark && !isLayer(r)) buttons.push([t('写成一条意见给 AI', 'Turn it into a comment'), function () {
       var n = nodeOf(r);
-      D.addMark('element', 'fix', norm(n ? n.textContent : '').slice(0, 40), n ? n.closest('.b[data-id]') : slide(r, r.lang), t('我在页面上想改成：', 'I wanted this to read: ') + norm(plainOf(mine)));
+      if (!D.addMark('element', 'fix', norm(n ? n.textContent : '').slice(0, 40), n ? n.closest('.b[data-id]') : slide(r, r.lang), t('我在页面上想改成：', 'I wanted this to read: ') + norm(plainOf(mine)))) return;
       drop(r);
       end();
     }]);

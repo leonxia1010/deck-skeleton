@@ -447,6 +447,33 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       await until("普通视图里照旧跟着翻", () => run(`window.told.at(-1) === 3`));
     }));
 
+  test("母版视图里改字撞车：只给「用我的」「用文件里的」，不给写成意见；字一直在，用我的写进文件；普通视图里照旧能写成意见", () =>
+    withDeck(async deck => {
+      const clash = async (file: string, edit: (r: Record<string, any>) => void) => {
+        const r = raw(deck.dir, file);
+        edit(r);
+        writeFileSync(join(deck.dir, file), JSON.stringify(r, null, 1));
+        await run(`window.DECK.ed.save()`);
+        const box = await until("冲突框", () => run(`(() => { const b = document.getElementById('ed-box'); return b.classList.contains('open') && b.textContent; })()`));
+        return [box, await run(`[...document.querySelectorAll('#ed-box button')].map(b => b.textContent)`)];
+      };
+      await enter(0);
+      await run(`T.type('foot', '母版里我改的')`);
+      const [box, buttons] = await clash("deck.forge", r => (find(r.master.zh, "foot")!.tbox = "AI 改的页脚"));
+      expect(box).toContain("文件里现在是：AI 改的页脚");
+      expect(buttons).toEqual(["用我的", "用文件里的"]);
+      expect(await run(`window.DECK.current().el.querySelector('.b[data-id="foot"]').textContent`)).toBe("母版里我改的");
+      await run(`[...document.querySelectorAll('#ed-box button')].find(b => b.textContent === '用我的').click()`);
+      await until("用我的写进文件", () => Promise.resolve(find(layer(deck.dir, null, "zh"), "foot")!.tbox === "母版里我改的"));
+      await key("m");
+      await run(`T.go('stores')`);
+      await run(`T.type('sub', '页面上我改的')`);
+      const [, onPage] = await clash(STORES, r => (find(r.zh.blocks, "sub")!.tbox = "AI 改的副标题"));
+      expect(onPage).toEqual(["用我的", "用文件里的", "写成一条意见给 AI"]);
+      await run(`[...document.querySelectorAll('#ed-box button')].find(b => b.textContent === '用文件里的').click()`);
+      await until("用文件里的", () => run(`window.DECK.unsaved() === 0`));
+    }));
+
   test("没有版式的稿子也能进，只有一张母版；连母版都没写的，看到一张空母版", () =>
     withDeck(async () => {
       await enter();
