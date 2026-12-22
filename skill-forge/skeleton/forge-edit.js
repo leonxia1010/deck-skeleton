@@ -8,7 +8,7 @@
   var COLOURS = ['tx1', 'tx2', 'bg1', 'bg2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
   var SHIFT = 30, SMALL = 2 / 3;
   var served = false, local = false, sending = false, cur = null, revs = {}, raws = {};
-  var pend = {}, past = [], future = [], showing = null, ops = [], work = {}, masterOn = false, cameFrom = null, mvNotes = false;
+  var pend = {}, past = [], future = [], showing = null, ops = [], work = {}, masterOn = false, cameFrom = null, mvNotes = false, naming = null;
   D.applied = D.applied || {};
 
   function zh() { return /^zh/.test(document.documentElement.lang); }
@@ -350,10 +350,16 @@
     }
     emit();
   }
+  function isRename(o) { return o.op === 'rename'; }
+  function wherever(o) {
+    var name = isRename(o) ? o.value : o.layout;
+    ops.slice(ops.indexOf(o) + 1).forEach(function (x) { if (isRename(x) && x.layout === name) name = x.value; });
+    return name == null ? addr(o) : { file: o.file, layout: name };
+  }
   function emit() {
     var d = dirty(), pages = {};
     d.forEach(function (r) { pages[whereKey(r)] = 1; });
-    ops.forEach(function (o) { pages[whereKey(o)] = 1; });
+    ops.forEach(function (o) { pages[whereKey(wherever(o))] = 1; });
     document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length + ops.length, failed: d.filter(function (r) { return r.clash; }).length, saving: sending, pages: pages } }));
   }
 
@@ -751,7 +757,8 @@
     if (!x) return false;
     to.push(x);
     if (x.ops) {
-      showAt(x.ops[0], x.ops[0].lang);
+      var o = x.ops[0];
+      showAt(isRename(o) && which === 'before' ? { file: o.file, layout: o.value } : o, o.lang || D.current().lang);
       if (which === 'before') unstageOps(x); else stageOps(x);
       return true;
     }
@@ -766,6 +773,7 @@
   var savedOnce = false, hadHistory = false;
   function save() {
     if (cur) commit();
+    if (naming) naming(true);
     if (sending) return;
     var list = dirty().filter(function (r) { return !r.clash; });
     if (!list.length && !ops.length) { if (dirty().length) showClash(dirty()[0]); else emit(); return; }
@@ -781,10 +789,13 @@
         body.rev = revs[o.file];
         body.by = who();
         if (last) body.join = last;
+        if (isRename(o)) body.revs = revs;
         return post('api/edit', body).then(function (res) {
           files[o.file] = 1;
           if (res.code !== 200) { failed = res.body.error || t('没存上', 'Not saved'); return; }
           revs[o.file] = res.body.rev;
+          Object.assign(revs, res.body.revs || {});
+          (res.body.files || []).forEach(function (f) { files[f] = 1; });
           if (res.body.change && res.body.change.id !== last) wrote++;
           if (res.body.change) last = res.body.change.id;
           if (res.body.token) D.applied[res.body.token] = 1;
@@ -832,11 +843,13 @@
   }
   function discard() {
     if (cur) { cur.el.innerHTML = cur.orig; finish(); }
+    if (naming) naming(false);
     var files = {};
     Object.keys(pend).forEach(function (k) { files[pend[k].file] = 1; });
     ops.forEach(function (o) { files[o.file] = 1; });
     pend = {};
     ops = [];
+    work = {};
     ghost = {};
     past = [];
     future = [];
@@ -853,12 +866,16 @@
   }
   function paintPage(page, at) {
     if (cur || pressing) { queued.push([page, at]); return; }
-    var painted = [], names = {};
+    var painted = [], names = {}, layers = {};
     Object.keys(ghost).forEach(function (k) { if (JSON.parse(k)[0] === page.file) delete ghost[k]; });
     page.secs.forEach(function (html) {
       var tpl = document.createElement('template');
       tpl.innerHTML = html;
-      var fresh = tpl.content.firstElementChild, sec = slide(whereOf(fresh), fresh.getAttribute('lang')), from = fresh.getAttribute('data-file');
+      var fresh = tpl.content.firstElementChild, lang = fresh.getAttribute('lang'), sec = slide(whereOf(fresh), lang), from = fresh.getAttribute('data-file');
+      if (fresh.hasAttribute('data-layer')) {
+        layers[lang] = (layers[lang] || 0) + 1;
+        sec = sec || stage.querySelectorAll('.slide[data-layer][lang="' + lang + '"]')[layers[lang] - 1];
+      }
       if (!sec || (paintedAt[from] || 0) > at) return;
       paintedAt[from] = at;
       var on = sec.classList.contains('on');
@@ -878,7 +895,13 @@
       put(r, { html: r.html, value: r.value });
     });
     if (D.renumber) D.renumber();
-    rows().forEach(function (r) { if (r._done && painted.indexOf(r._s) >= 0) paint(r); });
+    rows().forEach(function (r) {
+      if (painted.indexOf(r._s) < 0) return;
+      var name = r.querySelector('.sh-lname');
+      if (name && !name.firstElementChild) name.textContent = layerName(r._s);
+      if (r._done) paint(r);
+    });
+    emit();
     Object.keys(names).forEach(function (name) { document.dispatchEvent(new CustomEvent('deck:swap', { detail: name })); });
     document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));
     placeBox();
@@ -941,7 +964,7 @@
       if (res.code !== 200) { D.toast(res.body.error || t('没撤掉', 'Not undone'), 5000); return; }
       if (res.body.token) D.applied[res.body.token] = 1;
       showAt(c, c.lang || D.current().lang);
-      reload(res.body.file).then(function () {
+      Promise.all((res.body.files || [res.body.file]).map(reload)).then(function () {
         D.toast(t('已撤掉', 'Undone'), 1200);
         if (D.right) D.right.redraw();
       });
@@ -1083,6 +1106,34 @@
   }
   function fmt(label, cls, run, title, on) { return { label: label, cls: cls, run: run, when: typing, title: title, on: on }; }
   function onPages() { return !masterOn; }
+  function onLayout() { return masterOn && D.current().el.getAttribute('data-layer') === 'layout'; }
+  function rowOf(sec) { return rows().filter(function (r) { return r._s === sec; })[0] || null; }
+  function rename(row) {
+    if (!row || naming || row._s.getAttribute('data-layer') !== 'layout') return;
+    if (cur) commit();
+    var label = row.querySelector('.sh-lname'), was = row._s.getAttribute('data-name'), input = el('input');
+    input.value = was;
+    label.textContent = '';
+    label.appendChild(input);
+    naming = function (keep) {
+      var now = input.value.trim();
+      naming = null;
+      label.textContent = layerName(row._s);
+      if (keep && now !== was) act([{ file: DECK_FILE, layout: was, op: 'rename', value: now }]);
+    };
+    input.onkeydown = function (e) {
+      e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key !== 'Enter' && e.key !== 'Escape') return;
+      e.preventDefault();
+      naming(e.key === 'Enter');
+      left.focus();
+    };
+    input.onblur = function () { if (naming) naming(true); };
+    input.onmousedown = function (e) { e.stopPropagation(); };
+    input.focus();
+    input.select();
+  }
   function pickLayout(btn) {
     var c = D.current(), w = whereOf(c.el), raw = work[w.file] || raws[w.file] || {}, deck = work[DECK_FILE] || raws[DECK_FILE] || {};
     var now = typeof raw.layout === 'string' ? raw.layout : null;
@@ -1099,7 +1150,7 @@
   var TABS = [
     ['开始', [
       ['撤销', [{ label: '↶ 撤销', title: '撤销（⌘Z）', run: undo }, { label: '↷ 重做', title: '重做（⇧⌘Z）', run: redo }]],
-      ['版式', [{ label: '版式 ▾', title: '给这一页换版式', run: pickLayout, when: onPages }]],
+      ['版式', [{ label: '版式 ▾', title: '给这一页换版式', run: pickLayout, when: onPages }, { label: '重命名', title: '给这个版式改名', run: function () { rename(rowOf(D.current().el)); }, when: onLayout }]],
       ['字', [fmt('B', 'sh-b', bold, '加粗（⌘B）', isBold), fmt('I', 'sh-i', italic, '斜体（⌘I）', isItalic), { label: 'U', cls: 'sh-u', run: underline, when: function () { return typing() && !isLink(); }, title: '下划线（⌘U）', on: function () { return !isLink() && isUnder(); } }, fmt('x²', '', sup, '上标', isSupNow), fmt('链接', '', askLink, '给选中的字加链接', isLink), fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')]],
       ['填充', [{ label: '填充 ▾', title: '给选中的框、形状或一段字换底色', run: pickFill, when: function () { return fillable(picked()).length > 0; } }]],
       ['对齐', [{ label: '对齐 ▾', title: '选中两样以上：靠左、靠右、居中；三样以上能等距', run: pickAlign, when: function () { return picked().length >= 2; } },
@@ -1232,6 +1283,14 @@
       var row = el('div', 'sh-th' + (layer ? ' sh-layer' + (layer === 'layout' ? ' sh-sub' : '') : '') + (state.pages[whereKey(whereOf(s))] ? ' dirty' : '') + (D.inVersion && !D.inVersion(s) ? ' off' : ''));
       row.appendChild(el('i', '', layer ? '' : k + 1));
       if (layer) row.appendChild(el('b', 'sh-lname', layerName(s)));
+      if (layer === 'layout') {
+        row.lastChild.ondblclick = function () { rename(row); };
+        row.oncontextmenu = function (e) {
+          e.preventDefault();
+          D.show(D.list().indexOf(s));
+          openMenu(e.clientX, e.clientY, [['重命名版式', function () { rename(row); }]]);
+        };
+      }
       if (f) row.appendChild(el('b', 'sh-tag', whoName(f.split(' '))));
       row.appendChild(el('div'));
       row._s = s;
@@ -1510,6 +1569,7 @@
   function opAt(r, op, more) { return Object.assign(addr(r), { lang: r.lang, id: r.id, op: op }, more || {}); }
   function opFor(n, op, more) { return opAt(refOf(n), op, more); }
   function touches(r, o) {
+    if (isRename(o)) return isLayer(r) && r.layout === o.layout;
     if (!sameWhere(r, o) || r.id !== o.id) return false;
     if (o.op === 'delete' || /^row-/.test(o.op)) return true;
     return /^para-/.test(o.op) && r.lang === o.lang && !r.cell;
@@ -1574,7 +1634,11 @@
         if (bad.file !== file) preview(bad.file);
         return preview(file);
       }
-      work[file] = mine.length ? res.body.raw : null;
+      work[file] = mine.length || ops.some(isRename) ? res.body.raw : null;
+      if (file === DECK_FILE) Object.keys(raws).forEach(function (f) {
+        var now = res.body.raws[f];
+        if (f !== file) work[f] = now && !same(now, raws[f]) ? now : null;
+      });
       paintPage(res.body, at);
     }, function () { waiting--; D.toast(t('预览没出来：本地服务停了', 'Preview failed: the local server stopped'), 4000); });
   }
