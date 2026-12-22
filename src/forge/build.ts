@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
-import { audienceCss, DEV_BLOCK, inlineAssets, readText } from "../deck/build.ts";
+import { audienceCss, inlineAssets, readText } from "../deck/build.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { escape } from "../deck/charts.ts";
 import { outputName, versionName, type Version } from "../deck/config.ts";
@@ -16,7 +16,7 @@ import { dataUri, KEPT_LABEL } from "./web/blocks.ts";
 import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
 import { SCALE } from "./web/paint.ts";
-import { guidesHtml, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
+import { guideLines, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
 
 export type Listing = { id: string; name: Version["name"]; audience: string; notes: string | false; count: number; body: string; same: string };
 export type Info = {
@@ -30,12 +30,11 @@ export const OWN_FRONT = BUNDLED ? import.meta.dir : join(import.meta.dir, "fron
 const OWN = new Set(["forge-edit.js", "forge-edit.css"]);
 const FINAL_MARK = /\sdata-(?:page-)?for=/;
 const CJK = /[　-〿一-鿿＀-￯]+/g;
-const DEV_STYLE = ["review.css", "versions.css", "shell.css", "edit.css", "forge-edit.css"];
-const DEV_SCRIPT = ["review.js", "versions.js", "forge-edit.js"];
+const DEV_STYLE = ["guides.css", "review.css", "versions.css", "shell.css", "edit.css", "forge-edit.css"];
+const DEV_SCRIPT = ["guides.js", "review.js", "versions.js", "forge-edit.js"];
 
-export function front(name: string, final: boolean): string {
-  const text = readText(join(OWN.has(name) ? OWN_FRONT : FRONT, name)).replace(/\n+$/, "");
-  return final ? text.replace(DEV_BLOCK, "") : text;
+export function front(name: string): string {
+  return readText(join(OWN.has(name) ? OWN_FRONT : FRONT, name)).replace(/\n+$/, "");
 }
 
 function noteHtml(note: Note, marked: boolean): string {
@@ -142,27 +141,28 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
     id: basename(root), size, langs: deck.langs, titles: Object.fromEntries(cfg.title), pages: pages.map(p => p.name), compare: null, old: [], anchor: "data-id",
   };
   if (withNotes) config.notes = Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
-  if (!final) config.versions = versions;
+  if (!final) {
+    config.versions = versions;
+    config.guides = guideLines(deck.guides);
+  }
   const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
   const pagesHtml = deck.langs.flatMap(l => [...byLang.get(l)!, ...(final ? [] : layerSections(deck, l))]).join("\n");
   if (final && FINAL_MARK.test(pagesHtml + configJson)) throw new DeckError("这一版拼出来的网页里还留着版本标记（data-for），没出文件");
-  const file = (name: string) => front(name, final);
-  const shell = file("shell.html").replace(/<div id="guides">[\s\S]*?<\/div>/, () => guidesHtml(deck.guides));
   const parts: [string, string][] = [
     ["{{LANG}}", deck.langs[0]!],
     ["{{FAVICON}}", cfg.favicon ? `<link rel="icon" href="${cfg.favicon}">\n` : ""],
     ["{{TITLE}}", escape(cfg.title.get(deck.langs[0]!)!)],
-    ["{{STYLE}}", file("deck.css")],
-    ["{{REVIEW_STYLE}}", final ? "" : DEV_STYLE.map(file).join("\n") + audienceCss(cfg.versions)],
-    ["{{NOTES_STYLE}}", withNotes ? file("notes.css") : ""],
+    ["{{STYLE}}", front("deck.css")],
+    ["{{REVIEW_STYLE}}", final ? "" : DEV_STYLE.map(front).join("\n") + audienceCss(cfg.versions)],
+    ["{{NOTES_STYLE}}", withNotes ? front("notes.css") : ""],
     ["{{THEME}}", `${css}\n${shellCss(size)}`],
     ["{{CONFIG}}", configJson],
-    ["{{SCRIPT}}", file("deck.js")],
-    ["{{REVIEW_SCRIPT}}", final ? "" : DEV_SCRIPT.map(file).join("\n")],
-    ["{{NOTES_SCRIPT}}", [withNotes ? file("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT].filter(Boolean).join("\n")],
+    ["{{SCRIPT}}", front("deck.js")],
+    ["{{REVIEW_SCRIPT}}", final ? "" : DEV_SCRIPT.map(front).join("\n")],
+    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT].filter(Boolean).join("\n")],
     ["{{PAGES}}", pagesHtml],
   ];
-  let out = shell;
+  let out = front("shell.html");
   for (const [key, value] of parts) out = out.replaceAll(key, () => value);
   const fonts = cfg.fonts.length ? await fontFaces(root, out, cfg.fonts) : "";
   out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts));

@@ -8,17 +8,17 @@ import { sha1 } from "../deck/serve.ts";
 import { DECK_FILE, type Json, type Raw } from "./deck.ts";
 import { patchForge } from "./format.ts";
 import { type Frame, frameOf, lineTo, reframe } from "./frame.ts";
+import { json, leaf, list, maybe, number, object, oneOf, raw, rule, type Shaped, text, textOrNull } from "./shape.ts";
 
 const OPS = ["text", "bbox", "line", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del"] as const;
 type Op = (typeof OPS)[number];
 
 export type Where = { file: string; layout?: string };
 export type Part = { kind: "page"; file: string } | { kind: "master" } | { kind: "layout"; name: string };
-export type Step = { lang: string; key?: string; at?: number; prev?: string | null; next?: string | null; in?: string; old?: Json; new?: Json };
-export type Change = Where & { id: string; ts: string; by: string; op: Op; lang: string; block: string; steps: Step[]; batch?: string; what?: string; rename?: Renamed; sheet?: Sheet };
-type Renamed = { was: string; from?: Json };
-type Sheet = { body: Raw; prev: string | null; next: string | null; of?: string; first?: true; cut: Cut };
-type Cut = { at: number; old: string; new: string };
+export type Step = Shaped<typeof STEP>;
+export type Change = Shaped<typeof CHANGE>;
+type Sheet = Shaped<typeof SHEET>;
+type Cut = Shaped<typeof CUT>;
 type History = { applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
 type Edit = Where & { rev: string; lang: string; id: string; op: Op; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; revs?: Record<string, string> };
@@ -37,6 +37,32 @@ const PAGE = "";
 const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 const KEPT = 16;
 
+const STEP = rule(
+  object({ lang: text, key: maybe(text), at: maybe(number), prev: maybe(textOrNull), next: maybe(textOrNull), in: maybe(text), old: maybe(json), new: maybe(json) }),
+  s => {
+    if (s.key !== undefined) return null;
+    if (s.old === undefined && s.new === undefined) return { at: "的 key ", says: "没写，要写成一串字" };
+    const part = (["old", "new"] as const).find(k => s[k] !== undefined && !isRaw(s[k]));
+    return part ? { at: `的 ${part} `, says: "不对，没写 key 时要写成整块 {…}" } : null;
+  },
+);
+const CUT = object({ at: number, old: text, new: text });
+const SHEET = object({ body: raw, prev: textOrNull, next: textOrNull, of: maybe(text), first: maybe(oneOf([true])), cut: CUT });
+const RENAMED = object({ was: text, from: maybe(json) });
+const CHANGE = rule(
+  object({
+    file: leaf(` ${DECK_FILE} 或 pages/某页.forge`, (v): v is string => typeof v === "string" && isSource(v)), layout: maybe(text),
+    id: text, ts: text, by: text, op: oneOf(OPS), lang: text, block: text, steps: list(STEP), batch: maybe(text), what: maybe(text), rename: maybe(RENAMED), sheet: maybe(SHEET),
+  }),
+  c => {
+    const ops = { rename: ["rename"] as readonly Op[], sheet: SHEETS };
+    const extra = (["rename", "sheet"] as const).find(k => c[k] !== undefined && !ops[k].includes(c.op));
+    if (extra) return { at: `的 ${extra} `, says: `多了，op 是 ${ops[extra].join("、")} 时才写` };
+    return c.op === "rename" ? object({ layout: text, rename: RENAMED }).fault(c) : SHEETS.includes(c.op) ? object({ layout: text, sheet: SHEET }).fault(c) : null;
+  },
+);
+
+const isSource = (file: string) => file === DECK_FILE || /^pages\/[^/\\]+\.forge$/.test(file);
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 const same = (a: Json | undefined, b: Json | undefined) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -106,7 +132,7 @@ function forgeFiles(root: string): string[] {
 }
 
 function checkFile(root: string, file: string): void {
-  if (file !== DECK_FILE && !/^pages\/[^/\\]+\.forge$/.test(file)) throw new BadRequest(`file 要写 ${DECK_FILE} 或 pages/某页.forge`);
+  if (!isSource(file)) throw new BadRequest(`file 要写 ${DECK_FILE} 或 pages/某页.forge`);
   if (!existsSync(join(root, file))) throw new Conflict(`${file} 不在了，刷新再改`);
 }
 
@@ -648,9 +674,17 @@ function seenDoc(doc: Doc, edit: Edit, shown: Shown): Doc {
 function readHistory(root: string): History {
   const path = join(root, HISTORY);
   if (!existsSync(path)) return { applied: [], undone: [] };
-  const data = parseRaw(readFileSync(path, "utf8"), HISTORY);
-  if (!Array.isArray(data.applied) || !Array.isArray(data.undone)) throw new BrokenFile(`${HISTORY} 写坏了，要写成 {"applied": […], "undone": […]}`);
-  return data as unknown as History;
+  const data = parseRaw(readFileSync(path, "utf8"), HISTORY), { applied, undone } = data;
+  if (!Array.isArray(applied) || !Array.isArray(undone)) throw new BrokenFile(`${HISTORY} 写坏了，要写成 {"applied": […], "undone": […]}`);
+  return { ...data, applied: changesIn(applied, "applied", "撤销"), undone: changesIn(undone, "undone", "重做") };
+}
+
+function changesIn(entries: readonly Json[], where: keyof History, verb: string): Change[] {
+  return entries.map((entry, k) => {
+    if (CHANGE.fits(entry)) return entry;
+    const { at, says } = CHANGE.fault(entry)!;
+    throw new BrokenFile(`${HISTORY} 写坏了：${where} 里第 ${k + 1} 条${at}${says}。把这一条改好再试；改不好就删掉这一条，那处改动以后不能${verb}，稿子不变`);
+  });
 }
 
 function writeHistory(root: string, history: History): void {
@@ -1086,6 +1120,7 @@ export function replaceAll(root: string, body: Json, shown: Shown): { hits: Hit[
   if (to && !to.trim()) throw new Conflict("替换成的字里只有空白");
   const all = langsOf(root);
   const wanted = Array.isArray(body.langs) && body.langs.length ? all.filter(l => (body.langs as Json[]).includes(l)) : all;
+  const history = body.write === true ? readHistory(root) : null;
   const batch = "b" + Date.now().toString(36), what = `全部替换：${find} → ${to}`;
   const hits: Hit[] = [], made: Change[] = [], files: string[] = [];
   for (const file of forgeFiles(root)) {
@@ -1118,14 +1153,13 @@ export function replaceAll(root: string, body: Json, shown: Shown): { hits: Hit[
         if (steps.length) changes.push({ id: changeId(), ts: stamp(), by, op: "text", ...whereOf(part), lang, block: id, steps, batch, what });
       }
     }
-    if (body.write !== true || !changes.length) continue;
+    if (!history || !changes.length) continue;
     for (const c of changes) apply({ ...doc, part: partOf(c) }, c.block, c.steps, true, lang => label(partOf(c), lang, c.block));
     store(root, doc, shown);
     made.push(...changes);
     files.push(file);
   }
-  if (!made.length) return { hits, batch: null, files };
-  const history = readHistory(root);
+  if (!history || !made.length) return { hits, batch: null, files };
   history.applied.push(...made);
   history.undone = [];
   writeHistory(root, history);

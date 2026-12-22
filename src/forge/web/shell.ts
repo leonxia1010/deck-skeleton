@@ -1,4 +1,4 @@
-import { escapeHtml, num, px } from "./paint.ts";
+import { num, px } from "./paint.ts";
 
 type Deck = {
   langs: string[];
@@ -215,12 +215,11 @@ export const shellCss = ([width, height]: readonly [number, number]) => [
   "#guides .fz-h{left:0;right:0;height:0;border-top:2px solid #e0218a}",
 ].join("\n");
 
-export function guidesHtml(guides: readonly unknown[] | null): string {
-  const lines = (guides ?? []).flatMap(g => {
+export function guideLines(guides: readonly unknown[] | null): { orient: "v" | "h"; at: string }[] {
+  return (guides ?? []).flatMap(g => {
     if (typeof g !== "object" || g === null) return [];
     const { orient, pos } = g as { orient?: unknown; pos?: unknown };
     if (typeof pos !== "number") return [];
-    return orient === "h" ? [`<i class="fz-h" style="top:${escapeHtml(px(pos))}"></i>`] : [`<i class="fz-v" style="left:${escapeHtml(px(pos))}"></i>`];
+    return [{ orient: orient === "h" ? "h" : "v", at: px(pos) }];
   });
-  return `<div id="guides">${lines.join("")}</div>`;
 }

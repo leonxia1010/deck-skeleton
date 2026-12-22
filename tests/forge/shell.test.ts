@@ -59,9 +59,13 @@ describe("forge 版拼工作版", () => {
     expect(numbers.length).toBeGreaterThan(0);
   });
 
-  test("出血线（参考线）画在 G 打开的那一层里", () => {
-    const html = built(template());
-    expect(select(html, "#guides i").map(i => i.attrs.class)).toEqual(["fz-v", "fz-v", "fz-h", "fz-h"]);
+  test("deck.forge 的参考线按像素进 window.DECK.guides；没写参考线就是空的；对外版里没有", () => {
+    const dir = template();
+    expect(builtConfig(built(dir)).guides).toEqual([{ orient: "v", at: "112px" }, { orient: "v", at: "1808px" }, { orient: "h", at: "104px" }, { orient: "h", at: "984px" }]);
+    expect(builtConfig(built(dir, "--final")).guides).toBeUndefined();
+    const { guides: _, ...deck } = JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8"));
+    writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck));
+    expect(builtConfig(built(dir)).guides).toEqual([]);
   });
 });
 
