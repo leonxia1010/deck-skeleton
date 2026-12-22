@@ -760,7 +760,7 @@
   btn.onclick = toggle;
   bar.appendChild(btn);
   D.labels();
-  D.extraKeys = [['C', '批注：点一处或拖一个框，写一句', 'Comment: click a spot or drag a box']];
+  (D.extraKeys = D.extraKeys || []).push(['C', '批注：点一处或拖一个框，写一句', 'Comment: click a spot or drag a box']);
   if (D.compare) D.extraKeys.push(['Tab', '和旧版 ' + oldVersion() + ' 对比', 'Compare with old ' + oldVersion()]);
 
   function onlyOurEdits(j) {

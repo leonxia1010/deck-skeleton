@@ -23487,7 +23487,6 @@ var CJK_FAMILIES = new Set([
 // src/deck/build.ts
 var PAGE_FOR = new RegExp(`<!--${S}*for:${S}*([${WORD_CHARS}\\- ]+?)${S}*-->`, "u");
 var FOR_ATTR = new RegExp(`${S}+data-for${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+)`, "g");
-var DEV_BLOCK = /\/\*<dev>\*\/[\s\S]*?\/\*<\/dev>\*\/|<!--<dev>-->[\s\S]*?<!--<\/dev>-->/g;
 var NOTES = new RegExp(`<aside${ENDS}[^>]*${STARTS}class=["'][^"']*${STARTS}notes${ENDS}[^"']*["'][^>]*>([\\s\\S]*?)</aside>${S}*`, "gu");
 var SECTION = new RegExp(`<section${ENDS}[\\s\\S]*?</section>`, "gu");
 var SUFFIXES = { ".svgz": ".svg.gz", ".tgz": ".tar.gz", ".taz": ".tar.gz", ".tz": ".tar.gz", ".tbz2": ".tar.bz2", ".txz": ".tar.xz" };
@@ -27681,16 +27680,15 @@ var shellCss = ([width, height]) => [
   "#guides .fz-h{left:0;right:0;height:0;border-top:2px solid #e0218a}"
 ].join(`
 `);
-function guidesHtml(guides) {
-  const lines = (guides ?? []).flatMap((g) => {
+function guideLines(guides) {
+  return (guides ?? []).flatMap((g) => {
     if (typeof g !== "object" || g === null)
       return [];
     const { orient, pos } = g;
     if (typeof pos !== "number")
       return [];
-    return orient === "h" ? [`<i class="fz-h" style="top:${escapeHtml(px(pos))}"></i>`] : [`<i class="fz-v" style="left:${escapeHtml(px(pos))}"></i>`];
+    return [{ orient: orient === "h" ? "h" : "v", at: px(pos) }];
   });
-  return `<div id="guides">${lines.join("")}</div>`;
 }
 
 // src/forge/build.ts
@@ -27700,11 +27698,10 @@ var OWN_FRONT = BUNDLED ? import.meta.dir : join10(import.meta.dir, "front");
 var OWN = new Set(["forge-edit.js", "forge-edit.css"]);
 var FINAL_MARK = /\sdata-(?:page-)?for=/;
 var CJK2 = /[\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/g;
-var DEV_STYLE = ["review.css", "versions.css", "shell.css", "edit.css", "forge-edit.css"];
-var DEV_SCRIPT = ["review.js", "versions.js", "forge-edit.js"];
-function front(name, final) {
-  const text = readText(join10(OWN.has(name) ? OWN_FRONT : FRONT, name)).replace(/\n+$/, "");
-  return final ? text.replace(DEV_BLOCK, "") : text;
+var DEV_STYLE = ["guides.css", "review.css", "versions.css", "shell.css", "edit.css", "forge-edit.css"];
+var DEV_SCRIPT = ["guides.js", "review.js", "versions.js", "forge-edit.js"];
+function front(name) {
+  return readText(join10(OWN.has(name) ? OWN_FRONT : FRONT, name)).replace(/\n+$/, "");
 }
 function noteHtml(note, marked) {
   const lines = escape3(note.text.trim()).replaceAll(`
@@ -27818,35 +27815,35 @@ async function assemble2(deck, vid, notesUi = true) {
   };
   if (withNotes)
     config.notes = Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
-  if (!final)
+  if (!final) {
     config.versions = versions;
+    config.guides = guideLines(deck.guides);
+  }
   const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
   const pagesHtml = deck.langs.flatMap((l) => [...byLang.get(l), ...final ? [] : layerSections(deck, l)]).join(`
 `);
   if (final && FINAL_MARK.test(pagesHtml + configJson))
     throw new DeckError("\u8FD9\u4E00\u7248\u62FC\u51FA\u6765\u7684\u7F51\u9875\u91CC\u8FD8\u7559\u7740\u7248\u672C\u6807\u8BB0\uFF08data-for\uFF09\uFF0C\u6CA1\u51FA\u6587\u4EF6");
-  const file = (name) => front(name, final);
-  const shell = file("shell.html").replace(/<div id="guides">[\s\S]*?<\/div>/, () => guidesHtml(deck.guides));
   const parts = [
     ["{{LANG}}", deck.langs[0]],
     ["{{FAVICON}}", cfg.favicon ? `<link rel="icon" href="${cfg.favicon}">
 ` : ""],
     ["{{TITLE}}", escape3(cfg.title.get(deck.langs[0]))],
-    ["{{STYLE}}", file("deck.css")],
-    ["{{REVIEW_STYLE}}", final ? "" : DEV_STYLE.map(file).join(`
+    ["{{STYLE}}", front("deck.css")],
+    ["{{REVIEW_STYLE}}", final ? "" : DEV_STYLE.map(front).join(`
 `) + audienceCss(cfg.versions)],
-    ["{{NOTES_STYLE}}", withNotes ? file("notes.css") : ""],
+    ["{{NOTES_STYLE}}", withNotes ? front("notes.css") : ""],
     ["{{THEME}}", `${css}
 ${shellCss(size)}`],
     ["{{CONFIG}}", configJson],
-    ["{{SCRIPT}}", file("deck.js")],
-    ["{{REVIEW_SCRIPT}}", final ? "" : DEV_SCRIPT.map(file).join(`
+    ["{{SCRIPT}}", front("deck.js")],
+    ["{{REVIEW_SCRIPT}}", final ? "" : DEV_SCRIPT.map(front).join(`
 `)],
-    ["{{NOTES_SCRIPT}}", [withNotes ? file("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT].filter(Boolean).join(`
+    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT].filter(Boolean).join(`
 `)],
     ["{{PAGES}}", pagesHtml]
   ];
-  let out = shell;
+  let out = front("shell.html");
   for (const [key, value] of parts)
     out = out.replaceAll(key, () => value);
   const fonts = cfg.fonts.length ? await fontFaces(root, out, cfg.fonts) : "";

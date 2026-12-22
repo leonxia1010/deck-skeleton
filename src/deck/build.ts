@@ -29,7 +29,6 @@ type Parsed = { name: string; hidden: boolean; pageFor: string[] | null; secs: M
 
 export const PAGE_FOR = new RegExp(`<!--${S}*for:${S}*([${WORD_CHARS}\\- ]+?)${S}*-->`, "u");
 export const FOR_ATTR = new RegExp(`${S}+data-for${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+)`, "g");
-export const DEV_BLOCK = /\/\*<dev>\*\/[\s\S]*?\/\*<\/dev>\*\/|<!--<dev>-->[\s\S]*?<!--<\/dev>-->/g;
 const CJK = /[　-〿一-鿿＀-￯]+/g;
 const EMBEDDED_DATA = /(?<=;base64,)[A-Za-z0-9+/=]{64,}/g;
 const NOTES = new RegExp(`<aside${ENDS}[^>]*${STARTS}class=["'][^"']*${STARTS}notes${ENDS}[^"']*["'][^>]*>([\\s\\S]*?)</aside>${S}*`, "gu");
@@ -50,9 +49,8 @@ function isFile(path: string): boolean {
   return existsSync(path) && statSync(path).isFile();
 }
 
-function skeletonFile(root: string, name: string, final: boolean): string {
-  const text = readText(join(root, "skeleton", name)).replace(/\n+$/, "");
-  return final ? text.replace(DEV_BLOCK, "") : text;
+function skeletonFile(root: string, name: string): string {
+  return readText(join(root, "skeleton", name)).replace(/\n+$/, "");
 }
 
 function marks(text: string, where: string): Mark[] {
@@ -443,9 +441,9 @@ export async function assemble(root: string, cfg: Config, how: { vid?: string | 
   if (final && has(`${STARTS}data-for${S}*=`, pagesHtml + configJson)) {
     throw new DeckError("这一版拼出来的网页里还留着版本标记（data-for），没出文件。常见原因：标记写在了注释掉的内容里，或写在骨架认不出的地方");
   }
-  const devStyle = ["review.css", "edit.css", "grid.css", "master.css", "versions.css", "shell.css"];
-  const devScript = ["shell.js", "edit.js", "review.js", "grid.js", "master.js", "versions.js"];
-  const file = (name: string) => skeletonFile(root, name, final);
+  const devStyle = ["guides.css", "review.css", "edit.css", "grid.css", "master.css", "versions.css", "shell.css"];
+  const devScript = ["guides.js", "shell.js", "edit.js", "review.js", "grid.js", "master.js", "versions.js"];
+  const file = (name: string) => skeletonFile(root, name);
   const tokens = tokensText(root);
   let out = file("shell.html");
   const parts: [string, string][] = [

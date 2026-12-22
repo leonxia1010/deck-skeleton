@@ -23,7 +23,7 @@
       nofs: '这个浏览器不支持网页全屏。手机横过来看，或在分享菜单里「添加到主屏幕」，从桌面打开就没有地址栏',
       jump: '跳到第 {n} 页，回车确认', kb: '快捷键',
       keys: [['← →', '翻页'], ['数字 + 回车', '跳到那一页'], ['Esc', '总览，点哪页跳哪页'], ['F', '全屏'], ['L', '切换语言'],
-        ['H', '隐藏或显示辅助按钮'], /*<dev>*/['G', '显示或隐藏出血线'], /*</dev>*/['?', '打开或关闭这张说明']]
+        ['H', '隐藏或显示辅助按钮'], ['?', '打开或关闭这张说明']]
     },
     en: {
       ov: 'Click a slide to open it | Esc to close', bare: 'Controls hidden. Press H to show', unbare: 'Controls shown',
@@ -31,7 +31,7 @@
       nofs: 'This browser can’t go full screen. Turn the phone sideways, or use Share, Add to Home Screen and open it from there',
       jump: 'Go to slide {n}, press Enter', kb: 'Keyboard shortcuts',
       keys: [['← →', 'Previous / next slide'], ['Number + Enter', 'Go to that slide'], ['Esc', 'Overview of all slides'], ['F', 'Full screen'], ['L', 'Switch language'],
-        ['H', 'Hide or show controls'], /*<dev>*/['G', 'Show or hide bleed guides'], /*</dev>*/['?', 'Open or close this list']]
+        ['H', 'Hide or show controls'], ['?', 'Open or close this list']]
     }
   };
   function ui() { return /^zh/.test(lang) ? TEXT.zh : TEXT.en; }
@@ -159,7 +159,12 @@
     var h = document.createElement('b');
     h.textContent = ui().kb;
     kbp.appendChild(h);
-    ui().keys.concat((D.extraKeys || []).map(function (r) { return [r[0], /^zh/.test(lang) ? r[1] : r[2]]; })).forEach(function (r) {
+    var rows = ui().keys.slice();
+    (D.extraKeys || []).forEach(function (r) {
+      var before = rows.findIndex(function (row) { return row[0] === r[3]; });
+      rows.splice(before < 0 ? rows.length : before, 0, [r[0], /^zh/.test(lang) ? r[1] : r[2]]);
+    });
+    rows.forEach(function (r) {
       if (r[0] === 'L' && LANGS.length < 2) return;
       var p = document.createElement('p'), k = document.createElement('kbd'), s = document.createElement('span');
       k.textContent = r[0];
@@ -196,7 +201,6 @@
     else if (k === 'Home') show(0);
     else if (k === 'End') show(live[lang].length - 1);
     else if (k === 'h' || k === 'H') toggleBare();
-    /*<dev>*/else if (k === 'g' || k === 'G') document.body.classList.toggle('guides');/*</dev>*/
   });
 
   var tx = null, ty = 0, tt = 0;

@@ -19934,7 +19934,6 @@ function main(root, argv) {
 // src/deck/build.ts
 var PAGE_FOR = new RegExp(`<!--${S}*for:${S}*([${WORD_CHARS}\\- ]+?)${S}*-->`, "u");
 var FOR_ATTR = new RegExp(`${S}+data-for${S}*=${S}*("[^"]*"|'[^']*'|[^${SPACE}>]+)`, "g");
-var DEV_BLOCK = /\/\*<dev>\*\/[\s\S]*?\/\*<\/dev>\*\/|<!--<dev>-->[\s\S]*?<!--<\/dev>-->/g;
 var CJK = /[\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/g;
 var EMBEDDED_DATA = /(?<=;base64,)[A-Za-z0-9+/=]{64,}/g;
 var NOTES = new RegExp(`<aside${ENDS}[^>]*${STARTS}class=["'][^"']*${STARTS}notes${ENDS}[^"']*["'][^>]*>([\\s\\S]*?)</aside>${S}*`, "gu");
@@ -19954,9 +19953,8 @@ function readText(path) {
 function isFile(path) {
   return existsSync5(path) && statSync3(path).isFile();
 }
-function skeletonFile(root, name, final) {
-  const text = readText(join5(root, "skeleton", name)).replace(/\n+$/, "");
-  return final ? text.replace(DEV_BLOCK, "") : text;
+function skeletonFile(root, name) {
+  return readText(join5(root, "skeleton", name)).replace(/\n+$/, "");
 }
 function marks2(text, where) {
   const { found, unclosed } = marks(text);
@@ -20374,9 +20372,9 @@ async function assemble(root, cfg, how = {}) {
   if (final && has2(`${STARTS}data-for${S}*=`, pagesHtml + configJson)) {
     throw new DeckError("\u8FD9\u4E00\u7248\u62FC\u51FA\u6765\u7684\u7F51\u9875\u91CC\u8FD8\u7559\u7740\u7248\u672C\u6807\u8BB0\uFF08data-for\uFF09\uFF0C\u6CA1\u51FA\u6587\u4EF6\u3002\u5E38\u89C1\u539F\u56E0\uFF1A\u6807\u8BB0\u5199\u5728\u4E86\u6CE8\u91CA\u6389\u7684\u5185\u5BB9\u91CC\uFF0C\u6216\u5199\u5728\u9AA8\u67B6\u8BA4\u4E0D\u51FA\u7684\u5730\u65B9");
   }
-  const devStyle = ["review.css", "edit.css", "grid.css", "master.css", "versions.css", "shell.css"];
-  const devScript = ["shell.js", "edit.js", "review.js", "grid.js", "master.js", "versions.js"];
-  const file = (name) => skeletonFile(root, name, final);
+  const devStyle = ["guides.css", "review.css", "edit.css", "grid.css", "master.css", "versions.css", "shell.css"];
+  const devScript = ["guides.js", "shell.js", "edit.js", "review.js", "grid.js", "master.js", "versions.js"];
+  const file = (name) => skeletonFile(root, name);
   const tokens = tokensText(root);
   let out = file("shell.html");
   const parts = [
