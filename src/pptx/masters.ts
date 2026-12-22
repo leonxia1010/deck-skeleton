@@ -14,7 +14,7 @@ import { blankLayout } from "./template.ts";
 import { retarget } from "./timing.ts";
 
 const SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-const BARE: Layer = { from: null, bg_color: null, bg_image: null, master: true, blocks: [] };
+const BARE: Layer = { from: null, bg_color: null, bg_image: null, master: true, as_is: false, blocks: [] };
 const PAGE_MARK = "‹#›";
 
 export function core(shape: Element): Element {
@@ -49,26 +49,60 @@ export function firstMaster(presentation: Presentation): PartName {
 export function drawLayers(presentation: Presentation, document: Document, base: Context): (panel: Panel, index: number) => Layout {
   const master = firstMaster(presentation);
   paint(presentation, master, document.master ?? BARE, child(base, {}, "master"), true);
-  const found = Object.entries(document.layouts).map(([name, layer]) => [name, layer, shellLayout(presentation, layer.from ?? name)] as const);
+  const found = Object.entries(document.layouts).map(([name, layer]) => [name, layer, layer.from === null ? undefined : shellLayout(presentation, layer.from)] as const);
   const claimed = new Set<PartName>();
   const layouts = new Map(
     found.map(([name, layer, shell]) => {
-      const layout = !shell ? addLayout(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, presentation.pkg.related(shell.part, REL.slideMaster)[0]!, shell, name) : shell;
+      const layout = !shell ? addLayout(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, masterOf(presentation, shell.part), shell, name) : shell;
       claimed.add(layout.part);
-      find(presentation.pkg.xml(layout.part).documentElement!, "p:cSld")!.setAttribute("name", name);
-      paint(presentation, layout.part, layer, child(base, {}, `layouts/${name}`), false);
       return [name, { part: layout.part, name }] as const;
     }),
   );
-  let bare: Layout | undefined;
-  const plain = () => (bare ??= bareLayout(presentation, master, layouts));
+  for (const [name, layer] of found) {
+    const { part } = layouts.get(name)!;
+    find(presentation.pkg.xml(part).documentElement!, "p:cSld")!.setAttribute("name", name);
+    if (!layer.as_is) paint(presentation, part, layer, child(base, {}, `layouts/${name}`), false);
+  }
+  const drawn = [...layouts.values()];
+  const plain = document.panels.some(panel => panel.layout === null || !layouts.has(panel.layout)) || !drawn.some(layout => masterOf(presentation, layout.part) === master);
+  const bare = plain ? bareLayout(presentation, master) : undefined;
+  keepOnly(presentation, [...drawn, ...(bare && !drawn.some(layout => layout.part === bare.part) ? [bare] : [])]);
   return (panel, index) => {
-    if (panel.layout === null) return plain();
+    if (panel.layout === null) return bare!;
     const found = layouts.get(panel.layout);
     if (found) return found;
     base.env.warnings.push(`[slide ${index + 1}] 版式「${panel.layout}」不在 layouts 里，这页只套了母版`);
-    return plain();
+    return bare!;
   };
+}
+
+function masterOf(presentation: Presentation, layout: PartName): PartName {
+  return presentation.pkg.related(layout, REL.slideMaster)[0]!;
+}
+
+function keepOnly(presentation: Presentation, layouts: readonly Layout[]): void {
+  const pkg = presentation.pkg;
+  const first = firstMaster(presentation);
+  for (const entry of findAll(find(presentation.root, "p:sldMasterIdLst")!, "p:sldMasterId")) {
+    const id = entry.getAttributeNS(NS.r, "id") ?? "";
+    const master = pkg.rel(presentation.part, id).target as PartName;
+    const kept = layouts.filter(layout => masterOf(presentation, layout.part) === master).map(layout => layout.part);
+    if (!kept.length && master !== first) {
+      pkg.unrelate(presentation.part, id);
+      remove(entry);
+      continue;
+    }
+    const list = find(pkg.xml(master).documentElement!, "p:sldLayoutIdLst")!;
+    const items = new Map(findAll(list, "p:sldLayoutId").map(item => {
+      const link = item.getAttributeNS(NS.r, "id") ?? "";
+      return [pkg.rel(master, link).target as PartName, { item, link }] as const;
+    }));
+    for (const [part, { item, link }] of items) {
+      remove(item);
+      if (!kept.includes(part)) pkg.unrelate(master, link);
+    }
+    for (const part of kept) list.appendChild(items.get(part)!.item);
+  }
 }
 
 function moves(blocks: readonly Block[], drawn: readonly Element[][]): Map<number, number> {
@@ -108,12 +142,11 @@ function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Co
   else root.setAttribute("showMasterSp", "0");
 }
 
-function bareLayout(presentation: Presentation, master: PartName, taken: ReadonlyMap<string, Layout>): Layout {
+function bareLayout(presentation: Presentation, master: PartName): Layout {
   const blank = blankLayout(presentation);
   const root = presentation.pkg.xml(blank.part).documentElement!;
   const clean =
-    ![...taken.values()].some(layout => layout.part === blank.part) &&
-    presentation.pkg.related(blank.part, REL.slideMaster)[0] === master &&
+    masterOf(presentation, blank.part) === master &&
     root.getAttribute("showMasterSp") !== "0" &&
     !find(find(root, "p:cSld")!, "p:bg") &&
     topShapes(root).every(shape => nonVisual(shape).hidden);

@@ -579,7 +579,7 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       const [x, y] = await nameAt(1);
       await chrome.call("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "right", buttons: 2, clickCount: 1 }, session);
       await chrome.call("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "right", buttons: 0, clickCount: 1 }, session);
-      expect([await run(`T.menu()`), await run(`T.here()`)]).toEqual([["重命名版式"], "内页"]);
+      expect([await run(`T.menu()`), await run(`T.here()`)]).toEqual([["新建版式", "复制版式", "重命名版式", "删除版式"], "内页"]);
       await run(`T.choose('重命名版式')`);
       const odd = `<i>"甲&乙"</i>`;
       await chrome.call("Input.insertText", { text: odd }, session);
@@ -610,6 +610,257 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       const now = raw(deck.dir, "deck.forge");
       expect([Object.keys(now.layouts), now.layouts.封面.zh[0].fill]).toEqual([["正文页", "封面"], "#accent2"]);
       expect([raw(deck.dir, STORES).layout, find(raw(deck.dir, STORES).zh.blocks, "sub")!.tbox]).toEqual(["正文页", "AI 改的副标题"]);
+    }));
+
+  const rightClick = async (k: number) => {
+    const [x, y] = await nameAt(k);
+    await chrome.call("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "right", buttons: 2, clickCount: 1 }, session);
+    await chrome.call("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "right", buttons: 0, clickCount: 1 }, session);
+  };
+  const pick = async (label: string) => {
+    await run(`T.choose(${JSON.stringify(label)})`);
+    await settled();
+  };
+  const press = async (label: string) => {
+    await run(`T.press('开始', ${JSON.stringify(label)})`);
+    await settled();
+  };
+  const look = async () => [await run(`T.rows()`), await run(`T.here()`), await run(`T.cur()`)];
+  const hover = async (k: number) => {
+    await chrome.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: 700, y: 400 }, session);
+    const [x, y] = await nameAt(k);
+    await chrome.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, session);
+    return run(`document.elementFromPoint(${x}, ${y}).closest('.sh-th').title`);
+  };
+  const assign = async (page: string, label: string) => {
+    await run(`T.go(${JSON.stringify(page)})`);
+    await run(`T.press('开始', '版式 ▾')`);
+    await pick(label);
+  };
+
+  test("新建版式：右键在选中的后面加一个，左栏选中它、直接能改名，回车定名；还没保存「版式 ▾」里就能选到；⌘Z 一步步退回去，⇧⌘Z 再走一遍；⌘S 才写文件，刷新还在", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir);
+      await enter(0);
+      await rightClick(1);
+      await pick("新建版式");
+      expect(await naming()).toBe("版式 1");
+      expect([await run(`T.cur()`), await run(`T.here()`)]).toEqual([2, "版式 1"]);
+      await typeName("过渡页", "Enter");
+      expect(await look()).toEqual([["母版", "内页", "过渡页", "封面"], "过渡页", 2]);
+      expect([await run(`T.under('logo')`), await run(`document.querySelectorAll('.slide.on .b:not([data-master])').length`)]).toEqual(["母版", 0]);
+      expect([await saved(), files(deck.dir)]).toEqual(["有 2 处没保存", before]);
+      await key("m");
+      await assign("stores", "　过渡页");
+      expect(await run(`T.under('band')`)).toBe(null);
+      for (const [rows, unsaved] of [[["母版", "内页", "过渡页", "封面"], 2], [["母版", "内页", "版式 1", "封面"], 1], [["母版", "内页", "封面"], 0]] as const) {
+        await key("z", { metaKey: true });
+        if (!(await run(`T.master()`))) await enter();
+        expect([await run(`T.rows()`), await run(`window.DECK.unsaved()`)]).toEqual([rows, unsaved]);
+      }
+      expect(await run(`T.here()`)).toBe("内页");
+      for (const _ of [1, 2]) await key("z", { metaKey: true, shiftKey: true });
+      expect(await look()).toEqual([["母版", "内页", "过渡页", "封面"], "过渡页", 2]);
+      await key("z", { metaKey: true, shiftKey: true });
+      expect([await run(`T.master()`), await run(`T.here()`)]).toEqual([false, "stores"]);
+      await save();
+      expect(Object.keys(raw(deck.dir, "deck.forge").layouts)).toEqual(["内页", "过渡页", "封面"]);
+      expect([raw(deck.dir, "deck.forge").layouts.过渡页, raw(deck.dir, STORES).layout]).toEqual([{ zh: [], en: [] }, "过渡页"]);
+      await enter(2);
+      await fresh(() => chrome.call("Page.reload", {}, session));
+      expect(await look()).toEqual([["母版", "内页", "过渡页", "封面"], "过渡页", 2]);
+    }));
+
+  test("在母版上新建排在最后；Esc 也留下；名字取没用过的「版式 N」；母版的右键只有「新建版式」；在普通视图里这几个按钮是灰的；英文那一份也有", () =>
+    withDeck(async deck => {
+      expect(await run(`['新建', '复制', '删除'].map(l => T.off('开始', l))`)).toEqual([true, true, true]);
+      await enter(0);
+      expect(await run(`['新建', '复制', '删除'].map(l => T.off('开始', l))`)).toEqual([false, true, true]);
+      await rightClick(0);
+      expect(await run(`T.menu()`)).toEqual(["新建版式"]);
+      await pick("新建版式");
+      await typeName("不要这个名字", "Escape");
+      expect(await look()).toEqual([["母版", "内页", "封面", "版式 1"], "版式 1", 3]);
+      await run(`T.row(0)`);
+      await press("新建");
+      await press("新建");
+      expect(await naming()).toBe("版式 3");
+      expect(await look()).toEqual([["母版", "内页", "封面", "版式 1", "版式 2", ""], "版式 3", 5]);
+      await key("l");
+      await save();
+      expect(Object.keys(raw(deck.dir, "deck.forge").layouts)).toEqual(["内页", "封面", "版式 1", "版式 2", "版式 3"]);
+      await run(`window.DECK.show(4, 'en')`);
+      expect([await run(`T.here()`), await run(`document.querySelectorAll('#stage .slide[data-layer][lang="en"]').length`)]).toEqual(["版式 2", 6]);
+    }));
+
+  test("复制版式：副本排在原来的后面、选中它，画面和原来一样，名字是「原名 副本」，重了加序号；在副本里改的不影响原来的；刚在原版式里打的字也带过去", () =>
+    withDeck(async deck => {
+      await enter(2);
+      await run(`T.type('word', '新打的字')`);
+      await rightClick(2);
+      await pick("复制版式");
+      expect(await look()).toEqual([["母版", "内页", "封面", "封面 副本"], "封面 副本", 3]);
+      expect(await run(`document.querySelector('.slide.on').textContent`)).toContain("新打的字");
+      const ids = await run(`[...document.querySelectorAll('.slide.on .b[data-id]')].map(n => n.dataset.id)`) as string[];
+      expect(ids).toHaveLength(2);
+      expect(ids.filter(id => ["hero", "word"].includes(id))).toEqual([]);
+      await run(`T.row(2)`);
+      await press("复制");
+      expect(await look()).toEqual([["母版", "内页", "封面", "封面 副本 2", "封面 副本"], "封面 副本 2", 3]);
+      await run(`T.row(4)`);
+      await drag(await at(ids[0]!), await at(ids[0]!, 0.5, 0.9));
+      await save();
+      const layouts = raw(deck.dir, "deck.forge").layouts;
+      expect(Object.keys(layouts)).toEqual(["内页", "封面", "封面 副本 2", "封面 副本"]);
+      const hero = (name: string) => layouts[name].zh[0].bbox;
+      expect(hero("封面")).toEqual([0, 0, 960, 120]);
+      expect(hero("封面 副本 2")).toEqual([0, 0, 960, 120]);
+      expect(hero("封面 副本")).not.toEqual([0, 0, 960, 120]);
+      expect(["封面", "封面 副本", "封面 副本 2"].map(name => layouts[name].zh[1].tbox)).toEqual(["新打的字", "新打的字", "新打的字"]);
+      expect(layouts["封面 副本"].master).toBe(false);
+    }, dir => {
+      layered(dir);
+      const prep = raw(dir, "deck.forge");
+      prep.layouts.封面.zh.push({ id: "word", tbox: "封面字", bbox: [40, 200, 300, 30] });
+      prep.layouts.封面.en.push({ id: "word", tbox: "Cover", bbox: [40, 200, 300, 30] });
+      writeFileSync(join(dir, "deck.forge"), JSON.stringify(prep, null, 2));
+    }));
+
+  test("删除版式：有页面用的删不掉，说第几页在用，没保存的换版式也算；没人用的直接删，左栏选中相邻的，删光了回到母版；马上选不到它；撤销回到原来的位置，文件一字不差", () =>
+    withDeck(async deck => {
+      await enter(1);
+      expect([await hover(0), await hover(1), await hover(2)]).toEqual(["", "第 2、3 页在用", "第 5 页在用"]);
+      await rightClick(1);
+      await pick("删除版式");
+      expect([await run(`T.toast()`), await run(`window.DECK.unsaved()`)]).toEqual(["第 2、3 页在用「内页」，删不了。先给它们换版式", 0]);
+      await key("m");
+      await assign("summary", "　封面");
+      await assign("stores", "　无");
+      await enter(1);
+      expect([await hover(1), await hover(2)]).toEqual(["没有页面在用", "第 2、5 页在用"]);
+      const saving = files(deck.dir);
+      await press("删除");
+      expect(await look()).toEqual([["母版", "封面"], "封面", 1]);
+      await press("删除");
+      expect(await run(`T.toast()`)).toBe("第 2、5 页在用「封面」，删不了。先给它们换版式");
+      await key("m");
+      await run(`T.go('sales')`);
+      await run(`T.press('开始', '版式 ▾')`);
+      expect(await run(`T.menu()`)).toEqual(["　封面", "✓ 无"]);
+      await key("Escape");
+      await key("z", { metaKey: true });
+      expect(await look()).toEqual([["母版", "内页", "封面"], "内页", 1]);
+      await key("z", { metaKey: true, shiftKey: true });
+      expect(await look()).toEqual([["母版", "封面"], "封面", 1]);
+      await key("m");
+      await assign("summary", "　无");
+      await assign("next", "　无");
+      await enter(1);
+      await press("删除");
+      expect(await look()).toEqual([["母版"], "母版", 0]);
+      expect(files(deck.dir)).toEqual(saving);
+      await save();
+      expect(raw(deck.dir, "deck.forge").layouts).toEqual({});
+      expect([SUMMARY, STORES, NEXT].map(f => raw(deck.dir, f).layout)).toEqual([undefined, undefined, undefined]);
+      const gone = text(deck.dir, "deck.forge");
+      await run(`T.press('审阅', '改动历史和存档')`);
+      await until("改动历史列出来", () => run(`!!document.querySelector('#rv .rv-mark .rv-btn')`));
+      expect(await run(`document.querySelector('#rv .rv-mark .rv-quote').textContent`)).toBe("删除版式　「封面」");
+      await run(`document.querySelector('#rv .rv-mark .rv-btn').click()`);
+      await until("左栏里又有封面", () => run(`T.rows().join() === '母版,封面'`));
+      expect(await run(`T.here()`)).toBe("封面");
+      expect(text(deck.dir, "deck.forge")).not.toBe(gone);
+    }));
+
+  test("起名到一半点别的：点「新建」先定下打的名字；点「↶ 撤销」先退名字；左栏一直对得上", () =>
+    withDeck(async () => {
+      await enter(2);
+      await press("新建");
+      await chrome.call("Input.insertText", { text: "甲" }, session);
+      await press("新建");
+      expect(await naming()).toBe("版式 1");
+      expect(await look()).toEqual([["母版", "内页", "封面", "甲", ""], "版式 1", 4]);
+      await chrome.call("Input.insertText", { text: "乙" }, session);
+      await press("↶ 撤销");
+      expect(await look()).toEqual([["母版", "内页", "封面", "甲", "版式 1"], "版式 1", 4]);
+      await press("↶ 撤销");
+      expect(await look()).toEqual([["母版", "内页", "封面", "甲"], "甲", 3]);
+      await run(`window.DECK.ed.discard()`);
+      await settled();
+      expect([await run(`T.rows()`), await run(`window.DECK.unsaved()`)]).toEqual([["母版", "内页", "封面"], 0]);
+    }));
+
+  test("没保存时别的程序也建了同名的版式：不碰它那个，我建的照样存进去；我接着做的改名、换版式还落在我建的那个上", () =>
+    withDeck(async deck => {
+      await enter(1);
+      await press("新建");
+      await typeName("我的", "Enter");
+      await key("m");
+      await assign("sales", "　我的");
+      const outside = raw(deck.dir, "deck.forge");
+      outside.layouts["版式 1"] = { zh: [{ id: "theirs", rect: "", bbox: [0, 0, 10, 10] }], en: [] };
+      writeFileSync(join(deck.dir, "deck.forge"), JSON.stringify(outside, null, 2));
+      await save();
+      const layouts = raw(deck.dir, "deck.forge").layouts;
+      expect(Object.keys(layouts).sort()).toEqual(["内页", "封面", "我的", "版式 1"].sort());
+      expect([layouts["版式 1"].zh[0].id, layouts.我的.zh, raw(deck.dir, "pages/04-sales.forge").layout]).toEqual(["theirs", [], "我的"]);
+      await enter();
+      expect((await run(`T.rows()`) as string[]).sort()).toEqual(["母版", "内页", "封面", "我的", "版式 1"].sort());
+      await press("新建");
+      expect(await naming()).toBe("版式 2");
+      await run(`window.DECK.ed.discard()`);
+      await settled();
+    }));
+
+  test("四十几个版式：左栏能滚，选中的那个滚到看得见；「版式 ▾」列得下全部，打开就看得见打勾的那个；空版式上只有母版", () =>
+    withDeck(async () => {
+      const inside = (what: string, box: string) => run(`(() => { const a = (${what}).getBoundingClientRect(), b = document.querySelector('${box}').getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })()`);
+      await enter(0);
+      expect(await run(`T.rows().length`)).toBe(43);
+      expect(await run(`(() => { const l = document.getElementById('sh-left'); return l.scrollHeight > l.clientHeight; })()`)).toBe(true);
+      const last = `document.querySelectorAll('#sh-left .sh-th')[42]`;
+      expect(await inside(last, "#sh-left")).toBe(false);
+      await run(`window.DECK.show(42)`);
+      expect([await run(`T.here()`), await inside(last, "#sh-left")]).toEqual(["空版式 40", true]);
+      expect([await run(`T.under('logo')`), await run(`document.querySelectorAll('.slide.on .b:not([data-master])').length`)]).toEqual(["母版", 0]);
+      await run(`window.DECK.show(41)`);
+      await press("删除");
+      expect([await run(`T.rows().length`), await run(`T.here()`), await inside(`document.querySelector('#sh-left .cur')`, "#sh-left")]).toEqual([42, "空版式 40", true]);
+      await key("z", { metaKey: true });
+      expect([await run(`T.here()`), await inside(`document.querySelector('#sh-left .cur')`, "#sh-left")]).toEqual(["空版式 39", true]);
+      await key("m");
+      await run(`T.go('cover')`);
+      await run(`T.press('开始', '版式 ▾')`);
+      expect(await run(`T.menu().length`)).toBe(43);
+      expect(await run(`document.getElementById('sh-menu').getBoundingClientRect().bottom <= innerHeight`)).toBe(true);
+      expect(await inside(`[...document.querySelectorAll('#sh-menu button')].find(b => b.textContent === '✓ 空版式 40')`, "#sh-menu")).toBe(true);
+    }, dir => {
+      layered(dir);
+      const deck = raw(dir, "deck.forge");
+      for (let n = 1; n <= 40; n++) deck.layouts[`空版式 ${n}`] = { zh: [], en: [] };
+      writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck, null, 2));
+      writeFileSync(join(dir, "pages/01-cover.forge"), JSON.stringify({ ...raw(dir, "pages/01-cover.forge"), layout: "空版式 40" }));
+    }));
+
+  test("版式名带换行（模板里常见）：点进改名再回车，没改就不算改动；复制、给页面选都认得它", () =>
+    withDeck(async deck => {
+      await enter(3);
+      await press("重命名");
+      await chrome.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, session);
+      await settled();
+      expect([await naming(), await run(`window.DECK.unsaved()`)]).toEqual([null, 0]);
+      await press("复制");
+      expect(await run(`T.here()`)).toBe("竖排\n文本 副本");
+      await key("m");
+      await assign("sales", "　竖排\n文本");
+      await save();
+      expect(raw(deck.dir, "pages/04-sales.forge").layout).toBe("竖排\n文本");
+      expect(Object.keys(raw(deck.dir, "deck.forge").layouts)).toEqual(["内页", "封面", "竖排\n文本", "竖排\n文本 副本"]);
+    }, dir => {
+      layered(dir);
+      const deck = raw(dir, "deck.forge");
+      deck.layouts["竖排\n文本"] = { zh: [], en: [] };
+      writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck, null, 2));
     }));
 
   test("没有版式的稿子也能进，只有一张母版；连母版都没写的，看到一张空母版", () =>

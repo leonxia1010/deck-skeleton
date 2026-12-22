@@ -371,3 +371,238 @@ describe("forge 版给版式改名", () => {
       expect(inLayout(deck.dir, "封面", "zh", "hero").fill).toBe("#accent2");
     }));
 });
+
+describe("forge 版新建、复制、删除版式", () => {
+  const DECK = "deck.forge";
+  const STORES = "pages/03-stores.forge";
+  const op = (deck: Deck, body: Record<string, unknown>) => change(deck, { file: DECK, ...body });
+  const names = (dir: string) => Object.keys(raw(dir, DECK).layouts);
+  const rewrite = (dir: string, file: string, edit: (body: Record<string, any>) => void) => {
+    const body = raw(dir, file);
+    edit(body);
+    writeFileSync(join(dir, file), JSON.stringify(body, null, 2) + "\n");
+  };
+  const listed = async (deck: Deck) => (await deck.call("GET", "/api/changes")).body;
+  const refused = async (deck: Deck, call: () => Promise<Reply>) => {
+    const before = files(deck.dir), log = existsSync(join(deck.dir, "review/changes.json")) ? text(deck.dir, "review/changes.json") : null;
+    const got = await call();
+    expect(files(deck.dir)).toEqual(before);
+    expect(existsSync(join(deck.dir, "review/changes.json")) ? text(deck.dir, "review/changes.json") : null).toBe(log);
+    return [got.status, got.body.error];
+  };
+  const undo = (deck: Deck, body?: unknown) => deck.call("POST", "/api/undo", body);
+  const redo = (deck: Deck) => deck.call("POST", "/api/redo");
+  const shownLayers = async (deck: Deck) => (await deck.call("GET", `/api/page?file=${DECK}`)).body.secs.filter((s: string) => s.includes("data-layer=") && s.includes('lang="zh"')) as string[];
+
+  test("新建：空版式排在选中的那个后面，别的字一个不变，显示母版；记成「新建版式」；撤销逐字节回到原样，重做再加上", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir);
+      const done = await op(deck, { op: "layout-add", layout: "内页", value: "版式 1" });
+      expect([done.status, done.body.files]).toEqual([200, [DECK]]);
+      expect(names(deck.dir)).toEqual(["内页", "版式 1", "封面"]);
+      const after = files(deck.dir);
+      expect(after).toEqual({ ...before, [DECK]: before[DECK]!.replace('    "封面": {', '    "版式 1": {\n      "zh": [],\n      "en": []\n    },\n    "封面": {') });
+      const fresh = (await shownLayers(deck)).find(s => s.includes('data-name="版式 1"'))!;
+      expect(fresh).toContain('data-id="logo" data-master');
+      expect((await listed(deck)).changes.at(-1)).toMatchObject({ what: "新建版式", label: "「版式 1」", page: "版式 版式 1", file: DECK, layout: "版式 1" });
+      expect(text(deck.dir, "review/changes.md")).toContain("- [新建版式] 「版式 1」（编号 ");
+      expect((await undo(deck)).status).toBe(200);
+      expect(files(deck.dir)).toEqual(before);
+      expect((await redo(deck)).status).toBe(200);
+      expect(files(deck.dir)).toEqual(after);
+    }));
+
+  test("新建时没选中版式（在母版上）排在最后；稿子原来一个版式都没有也能建，撤销后连 layouts 都不留", () =>
+    withDeck(async deck => {
+      expect((await op(deck, { op: "layout-add", value: "尾页" })).status).toBe(200);
+      expect(names(deck.dir)).toEqual(["内页", "封面", "尾页"]);
+      rewrite(deck.dir, SUMMARY, page => delete page.layout);
+      rewrite(deck.dir, DECK, body => delete body.layouts);
+      const before = files(deck.dir);
+      expect((await op(deck, { op: "layout-add", value: "版式 1" })).status).toBe(200);
+      expect(raw(deck.dir, DECK).layouts).toEqual({ "版式 1": { zh: [], en: [] } });
+      expect((await undo(deck)).status).toBe(200);
+      expect(files(deck.dir)).toEqual(before);
+    }));
+
+  test("复制：排在原版式后面，底色、底图、显不显示母版、两种语言的块都一样；块换成没人用的新 id，两种语言里还是同一个，组里的也换；from、keep 不动；记成「复制版式」", () =>
+    withDeck(async deck => {
+      rewrite(deck.dir, DECK, body => {
+        const group = { id: "pair", group: [{ id: "left", rect: "", bbox: [0, 0, 10, 10], from: 12 }, { id: "inner", group: [{ id: "deep", rect: "", bbox: [20, 0, 10, 10] }] }] };
+        body.layouts.封面 = { bg_color: "#222222", bg_image: "assets/logo.svg", master: false, zh: [...body.layouts.封面.zh, group], en: [group, ...body.layouts.封面.en] };
+        body.layouts.内页.zh.push({ id: "hero_2", rect: "", bbox: [0, 0, 1, 1] });
+      });
+      rewrite(deck.dir, STORES, page => page.zh.blocks.push({ id: "left_2", rect: "", bbox: [0, 0, 1, 1] }));
+      const before = files(deck.dir);
+      const done = await op(deck, { op: "layout-copy", layout: "封面", value: "封面 副本" });
+      expect(done.status).toBe(200);
+      expect(names(deck.dir)).toEqual(["内页", "封面", "封面 副本"]);
+      const { 封面: was, "封面 副本": twin, 内页: inner } = raw(deck.dir, DECK).layouts;
+      const ids = (list: Record<string, any>[]): string[] => list.flatMap(b => [b.id, ...(b.group ? ids(b.group) : [])]);
+      const bare = (v: unknown) => JSON.parse(JSON.stringify(v, (k, x) => (k === "id" ? undefined : x)));
+      expect(bare(twin)).toEqual(bare(was));
+      const [zh, en] = [ids(twin.zh), ids(twin.en)];
+      expect(new Set(zh)).toEqual(new Set(en));
+      expect(ids(was.zh).map((id, k) => [id, zh[k]])).toEqual(ids(was.zh).map(id => [id, en[ids(was.en).indexOf(id)]]));
+      const others = [raw(deck.dir, DECK).master.zh, inner.zh, was.zh, raw(deck.dir, STORES).zh.blocks].flatMap(ids);
+      expect(zh.filter(id => others.includes(id))).toEqual([]);
+      expect((await shownLayers(deck)).map(s => /data-name="([^"]*)"/.exec(s)?.[1])).toEqual([undefined, "内页", "封面", "封面 副本"]);
+      expect((await listed(deck)).changes.at(-1)).toMatchObject({ what: "复制版式", label: "「封面」→「封面 副本」" });
+      expect(text(deck.dir, "review/changes.md")).toContain("- [复制版式] 「封面」→「封面 副本」（编号 ");
+      const after = files(deck.dir);
+      expect((await undo(deck)).status).toBe(200);
+      expect(files(deck.dir)).toEqual(before);
+      expect((await redo(deck)).status).toBe(200);
+      expect(files(deck.dir)).toEqual(after);
+    }));
+
+  test("复制出来的版式认回模板：原版式有 from 就照抄；没有而稿子导入过模板，写原名；没导入过的不写", () =>
+    withDeck(async deck => {
+      expect((await op(deck, { op: "layout-copy", layout: "内页", value: "内页 副本" })).status).toBe(200);
+      expect(raw(deck.dir, DECK).layouts["内页 副本"].from).toBeUndefined();
+      rewrite(deck.dir, DECK, body => {
+        body.imported = "0123456789abcdef";
+        body.layouts.封面.from = { name: "Title Slide", nth: 2 };
+      });
+      expect((await op(deck, { op: "layout-copy", layout: "内页", value: "内页 副本 2" })).status).toBe(200);
+      expect((await op(deck, { op: "layout-copy", layout: "封面", value: "封面 副本" })).status).toBe(200);
+      const layouts = raw(deck.dir, DECK).layouts;
+      expect([layouts["内页 副本 2"].from, layouts.内页.from, layouts["封面 副本"].from]).toEqual(["内页", undefined, { name: "Title Slide", nth: 2 }]);
+    }));
+
+  test("删除：没页面用的拿掉，记成「删除版式」；撤销逐字节回到原样，顺序也回来；有页面用的删不掉，说第几页在用，文件和记录一字不动", () =>
+    withDeck(async deck => {
+      rewrite(deck.dir, STORES, page => (page.layout = "内页"));
+      const before = files(deck.dir);
+      expect(await refused(deck, () => op(deck, { op: "layout-del", layout: "内页" }))).toEqual([409, "第 2、3 页在用「内页」，删不了。先给它们换版式"]);
+      const moved = [SUMMARY, STORES];
+      for (const file of moved) expect((await change(deck, { file, op: "layout", value: "封面" })).status).toBe(200);
+      const free = files(deck.dir);
+      expect((await op(deck, { op: "layout-del", layout: "内页" })).status).toBe(200);
+      expect(names(deck.dir)).toEqual(["封面"]);
+      expect((await shownLayers(deck)).length).toBe(2);
+      expect((await listed(deck)).changes.at(-1)).toMatchObject({ what: "删除版式", label: "「内页」" });
+      expect(text(deck.dir, "review/changes.md")).toContain("### 现在稿子里没有的版式 内页（deck.forge）\n\n- [删除版式] 「内页」（编号 ");
+      expect((await undo(deck)).status).toBe(200);
+      expect(files(deck.dir)).toEqual(free);
+      for (const _ of moved) expect((await undo(deck)).status).toBe(200);
+      expect(files(deck.dir)).toEqual(before);
+    }));
+
+  test("deck.forge 不是照 fmt 的样子排的：新建、复制、删除撤销后还是逐字节回到原样", () =>
+    withDeck(async deck => {
+      const tight = JSON.stringify(raw(deck.dir, DECK));
+      const loose = JSON.stringify(raw(deck.dir, DECK), null, 5).replaceAll('": ', '"  :   ');
+      for (const body of [tight, loose]) {
+        writeFileSync(join(deck.dir, DECK), body);
+        for (const todo of [{ op: "layout-add", layout: "内页", value: "x" }, { op: "layout-copy", layout: "内页", value: "y" }, { op: "layout-del", layout: "封面" }]) {
+          expect((await op(deck, todo)).status).toBe(200);
+          expect((await undo(deck)).status).toBe(200);
+          expect(text(deck.dir, DECK)).toBe(body);
+        }
+      }
+    }));
+
+  test("新建、改名、给页面换上它，再一步步撤销、重做，每一步文件都和当时一样", () =>
+    withDeck(async deck => {
+      const steps = [
+        () => op(deck, { op: "layout-add", layout: "内页", value: "版式 1" }),
+        () => op(deck, { op: "rename", layout: "版式 1", value: "过渡页" }),
+        () => change(deck, { file: STORES, op: "layout", value: "过渡页" }),
+        () => op(deck, { op: "layout-copy", layout: "内页", value: "内页 副本" }),
+        () => op(deck, { op: "layout-del", layout: "封面" }),
+        () => op(deck, { op: "rename", layout: "内页", value: "正文页" }),
+      ];
+      const seen = [files(deck.dir)];
+      for (const step of steps) {
+        expect((await step()).status).toBe(200);
+        seen.push(files(deck.dir));
+      }
+      for (let k = steps.length - 1; k >= 0; k--) {
+        expect((await undo(deck)).status).toBe(200);
+        expect(files(deck.dir)).toEqual(seen[k]!);
+      }
+      for (let k = 1; k <= steps.length; k++) {
+        expect((await redo(deck)).status).toBe(200);
+        expect(files(deck.dir)).toEqual(seen[k]!);
+      }
+    }));
+
+  test("做不了的说清楚，文件和记录一字不动：名字空、名字占了、版式不在了、没写该写的", () =>
+    withDeck(async deck => {
+      expect(await refused(deck, () => op(deck, { op: "layout-add", value: " " }))).toEqual([409, "版式的新名字是空的，写一个名字"]);
+      expect(await refused(deck, () => op(deck, { op: "layout-add", value: "封面" }))).toEqual([409, "已经有叫「封面」的版式了，换一个名字"]);
+      expect(await refused(deck, () => op(deck, { op: "layout-copy", layout: "内页", value: "封面" }))).toEqual([409, "已经有叫「封面」的版式了，换一个名字"]);
+      for (const todo of [{ op: "layout-copy", value: "x" }, { op: "layout-del" }]) {
+        expect(await refused(deck, () => op(deck, { ...todo, layout: "尾页" }))).toEqual([409, "deck.forge 里没有叫「尾页」的版式了，刷新再改。有的是：内页、封面"]);
+        expect((await refused(deck, () => op(deck, todo)))[0]).toBe(400);
+      }
+      expect((await refused(deck, () => op(deck, { op: "layout-add" })))[0]).toBe(400);
+      expect((await refused(deck, () => change(deck, { file: SUMMARY, op: "layout-add", value: "x" })))[0]).toBe(400);
+    }));
+
+  test("撤销、重做时对不上：版式有页面用了、里面又改过了、名字被占了、块 id 和别处重名了、版式不在了，都拒掉说清楚", () =>
+    withDeck(async deck => {
+      expect((await op(deck, { op: "layout-add", layout: "内页", value: "版式 1" })).status).toBe(200);
+      rewrite(deck.dir, STORES, page => (page.layout = "版式 1"));
+      expect(await refused(deck, () => undo(deck))).toEqual([409, "第 3 页在用「版式 1」，撤销不了。先给它换版式"]);
+      rewrite(deck.dir, STORES, page => delete page.layout);
+      rewrite(deck.dir, DECK, body => body.layouts["版式 1"].zh.push({ id: "mine", rect: "", bbox: [0, 0, 1, 1] }));
+      expect(await refused(deck, () => undo(deck))).toEqual([409, "版式「版式 1」在这之后又改过了，撤销不了。先把它改回去，或者不撤销这一条"]);
+      rewrite(deck.dir, DECK, body => delete body.layouts["版式 1"]);
+      expect(await refused(deck, () => undo(deck))).toEqual([409, "deck.forge 里没有叫「版式 1」的版式了，撤销不了。有的是：内页、封面"]);
+
+      expect((await op(deck, { op: "layout-del", layout: "封面" })).status).toBe(200);
+      rewrite(deck.dir, DECK, body => (body.layouts.封面 = { zh: [], en: [] }));
+      expect(await refused(deck, () => undo(deck))).toEqual([409, "已经有叫「封面」的版式了，撤销不了。先把那个版式改个名"]);
+      rewrite(deck.dir, DECK, body => {
+        delete body.layouts.封面;
+        body.master.zh.push({ id: "hero", rect: "", bbox: [0, 0, 1, 1] });
+      });
+      expect(await refused(deck, () => undo(deck))).toEqual([409, "版式「封面」里的块 hero 和母版里的重名了，撤销不了。先把那一块的 id 改掉"]);
+      rewrite(deck.dir, DECK, body => body.master.zh.pop());
+      expect((await undo(deck)).status).toBe(200);
+      rewrite(deck.dir, STORES, page => (page.layout = "封面"));
+      expect(await refused(deck, () => redo(deck))).toEqual([409, "第 3 页在用「封面」，重做不了。先给它换版式"]);
+    }));
+
+  test("删掉的版式和后来新建的同名版式不混：新的改了名，删除那一条撤回来还是原来的名字", () =>
+    withDeck(async deck => {
+      const gone = (await op(deck, { op: "layout-del", layout: "封面" })).body.change.id;
+      expect((await op(deck, { op: "layout-add", value: "封面" })).status).toBe(200);
+      expect((await op(deck, { op: "rename", layout: "封面", value: "尾页" })).status).toBe(200);
+      expect((await undo(deck, { id: gone })).status).toBe(200);
+      expect(names(deck.dir).sort()).toEqual(["内页", "尾页", "封面"].sort());
+      expect(inLayout(deck.dir, "封面", "zh", "hero")).toBeTruthy();
+    }));
+
+  test("预览：文件不动；新建再改名、复制、删除连起来画出来的就是最后的样子；页面能马上换上新版式", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir);
+      const seen = await deck.call("POST", "/api/preview", { file: DECK, ops: [
+        { file: DECK, op: "layout-add", layout: "内页", value: "版式 1" },
+        { file: DECK, op: "rename", layout: "版式 1", value: "过渡页" },
+        { file: DECK, op: "layout-copy", layout: "内页", value: "内页 副本" },
+        { file: SUMMARY, op: "layout", value: "过渡页" },
+        { file: DECK, op: "layout-del", layout: "内页" },
+      ] });
+      expect([seen.status, seen.body.failed]).toEqual([200, null]);
+      expect(files(deck.dir)).toEqual(before);
+      expect(Object.keys(seen.body.raw.layouts)).toEqual(["内页 副本", "过渡页", "封面"]);
+      expect(seen.body.secs.filter((s: string) => s.includes('data-layer="layout"') && s.includes('lang="zh"')).map((s: string) => /data-name="([^"]*)"/.exec(s)![1])).toEqual(["内页 副本", "过渡页", "封面"]);
+      const used = await deck.call("POST", "/api/preview", { file: DECK, ops: [{ file: DECK, op: "layout-del", layout: "内页" }] });
+      expect(used.body.failed).toEqual({ at: 0, error: "第 2 页在用「内页」，删不了。先给它换版式" });
+    }));
+
+  test("别的程序同时改了 deck.forge：改的是别处就照样写、都留着；改的正是要删的那个版式就不删，说一声", () =>
+    withDeck(async deck => {
+      const rev = (await deck.call("GET", "/api/edit")).body.revs[DECK];
+      rewrite(deck.dir, DECK, body => (body.layouts.封面.zh[0].fill = "#accent2"));
+      const added = await deck.call("POST", "/api/edit", { file: DECK, rev, op: "layout-add", layout: "内页", value: "版式 1" });
+      expect(added.status).toBe(200);
+      expect(names(deck.dir)).toEqual(["内页", "版式 1", "封面"]);
+      expect(await refused(deck, () => deck.call("POST", "/api/edit", { file: DECK, rev: added.body.rev, op: "layout-del", layout: "封面" }))).toEqual([409, "版式「封面」在外面改过了，没删。刷新看到新内容再改"]);
+      expect(inLayout(deck.dir, "封面", "zh", "hero").fill).toBe("#accent2");
+      expect((await deck.call("POST", "/api/edit", { file: DECK, rev: added.body.rev, op: "layout-del", layout: "版式 1" })).status).toBe(200);
+    }));
+});

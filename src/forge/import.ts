@@ -2,6 +2,7 @@ import type { Element } from "@xmldom/xmldom";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { DeckError } from "../deck/error.ts";
 import { type Kept, type Layer as Read, type LayerImage, readPart, type Slot } from "../pptx/layer.ts";
 import { firstMaster, nonVisual, topShapes } from "../pptx/masters.ts";
@@ -16,7 +17,7 @@ import { formatForge } from "./format.ts";
 
 type Say = (line: string) => void;
 type Piece = { name: string | null; from: From | null; alias: string | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Raw[]; kept: Kept[]; warnings: string[]; images: Map<string, LayerImage>; pageNumber: Slot | null };
-type Change = { label: string; gone: number; added: number; mine: string[]; piece: Piece | undefined; dropped: boolean };
+type Change = { label: string; gone: number; added: number; mine: string[]; piece: Piece | undefined; dropped: boolean; fresh: boolean };
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 const fromTemplate = (b: Json) => isRaw(b) && (b.from !== undefined || b.keep !== undefined);
@@ -103,21 +104,11 @@ function open(path: string, given: string): Presentation {
   }
 }
 
-function visible(presentation: Presentation, part: PartName): boolean {
-  const root = presentation.pkg.xml(part).documentElement!;
-  return topShapes(root).some(shape => !nonVisual(shape).hidden) || !!find(find(root, "p:cSld")!, "p:bg");
-}
-
-function wanted(presentation: Presentation, used: ReadonlySet<string>): [Layout, From][] {
-  const master = firstMaster(presentation);
+function listed(presentation: Presentation): [Layout, From][] {
   const count = new Map<string, number>();
-  return presentation.layouts().flatMap((layout): [Layout, From][] => {
-    const from = refOf(layout.name, (count.get(layout.name) ?? 0) + 1);
+  return presentation.layouts().map(layout => {
     count.set(layout.name, (count.get(layout.name) ?? 0) + 1);
-    const own = presentation.pkg.related(layout.part, REL.slideMaster)[0]!;
-    const showsMaster = presentation.pkg.xml(layout.part).documentElement!.getAttribute("showMasterSp") !== "0";
-    const take = used.has(refKey(from)) || visible(presentation, layout.part) || (own !== master && showsMaster && visible(presentation, own));
-    return take ? [[layout, from]] : [];
+    return [layout, refOf(layout.name, count.get(layout.name)!)];
   });
 }
 
@@ -144,6 +135,24 @@ function layoutPiece(presentation: Presentation, layout: Layout, from: From, the
   return out;
 }
 
+function bareIds(blocks: Json): Json {
+  return Array.isArray(blocks) ? blocks.map(b => (isRaw(b) ? Object.fromEntries(Object.entries(b).filter(([k]) => k !== "id").map(([k, v]) => [k, k === "group" ? bareIds(v) : v])) : b)) : blocks;
+}
+
+export function untouched(deck: Deck, template: string): string[] {
+  const presentation = openTemplate(template);
+  const theme = themeOf(presentation, deck.langs);
+  const slots = new Map(
+    listed(presentation)
+      .filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement!).every(shape => nonVisual(shape).hidden))
+      .map(([layout, from]) => [refKey(from), layoutPiece(presentation, layout, from, theme)]),
+  );
+  return [...deck.layouts].flatMap(([name, layer]) => {
+    const p = layer.from && slots.get(refKey(layer.from));
+    return p && isDeepStrictEqual([layer.bg, layer.bgImage, layer.master, ...deck.langs.map(l => bareIds(layer.blocks.get(l)! as Raw[]))], [p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]) ? [name] : [];
+  });
+}
+
 function takenIds(deck: Deck): Set<string> {
   const out = new Set<string>();
   const visit = (list: readonly Raw[]) =>
@@ -158,7 +167,7 @@ function takenIds(deck: Deck): Set<string> {
 }
 
 function named(pieces: Piece[], taken: Set<string>): void {
-  pieces.forEach((p, k) => {
+  pieces.filter(p => p.name === null || p.blocks.length).forEach((p, k) => {
     const prefix = p.name === null ? "m" : `l${k}_`;
     let n = 0;
     const stamp = (block: Raw): Raw => {
@@ -175,8 +184,8 @@ function named(pieces: Piece[], taken: Set<string>): void {
 function merged(old: Json | undefined, fresh: Piece | undefined, langs: readonly string[], change: Change): Raw {
   const before = isRaw(old) ? old : {};
   const out: Raw = {};
-  const from = fresh ? fresh.from : before.from;
-  if (from !== undefined && from !== null) out.from = from;
+  const from = fresh ? (fresh.from ?? undefined) : before.from;
+  if (from !== undefined) out.from = from;
   const bg = fresh ? fresh.bg : before.bg_color;
   if (typeof bg === "string") out.bg_color = bg;
   const image = fresh ? fresh.bgImage : before.bg_image;
@@ -196,14 +205,28 @@ function merged(old: Json | undefined, fresh: Piece | undefined, langs: readonly
   return out;
 }
 
-function rename(layouts: Piece[], deck: Deck): void {
-  const before = new Map<string, string>();
-  for (const [name, layer] of deck.layouts) if (!before.has(refKey(layer.from ?? name))) before.set(refKey(layer.from ?? name), name);
+function ordered(old: readonly string[], layouts: readonly Piece[]): string[] {
+  const names = [...old], key = new Map(layouts.map(p => [p.name!, refKey(p.from!)]));
+  layouts.forEach((p, k) => {
+    if (names.includes(p.name!)) return;
+    const before = layouts[k - 1], next = layouts.find(q => names.includes(q.name!));
+    let at = before ? names.indexOf(before.name!) + 1 : next ? names.indexOf(next.name!) : names.length;
+    while (before && at < names.length && key.get(names[at]!) === refKey(before.from!)) at++;
+    names.splice(at, 0, p.name!);
+  });
+  return names;
+}
+
+function rename(layouts: readonly Piece[], deck: Deck): Piece[] {
+  const before = new Map<string, string[]>();
+  for (const [name, layer] of deck.layouts) if (layer.from !== null) before.set(refKey(layer.from), [...(before.get(refKey(layer.from)) ?? []), name]);
+  const twins: Piece[] = [];
   const taken = new Set(deck.layouts.keys());
   for (const p of layouts) {
     const old = before.get(refKey(p.from!));
-    if (old !== undefined) {
-      p.name = old;
+    if (old) {
+      p.name = old[0]!;
+      twins.push(...old.slice(1).map(name => ({ ...p, name, warnings: [] })));
       continue;
     }
     const base = p.name!;
@@ -214,6 +237,7 @@ function rename(layouts: Piece[], deck: Deck): void {
     if (name !== base) p.alias = base;
     p.name = name;
   }
+  return [...layouts, ...twins];
 }
 
 function mapping(deck: Deck): Map<string, string> {
@@ -230,16 +254,19 @@ function hasContent(deck: Deck): boolean {
   return deck.pages.some(p => [...p.sides.values()].some(side => side.blocks.length > 0));
 }
 
+const moving = (blocks: number) => (blocks ? `搬了 ${blocks} 块` : "没有要搬的块");
+
 function slotText(label: string, slot: Slot): string {
   return `${label}里在 [${slot.bbox!.join(", ")}]${slot.size ? `，${slot.size}pt` : ""}`;
 }
 
-export function importTemplate(root: string, given: string, replace: boolean, say: Say = line => console.log(line)): void {
+export function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line)): void {
+  const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
   const deck = loadDeck(root, true);
   const path = resolve(process.cwd(), given);
   if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`找不到模板文件：${given}`);
   const presentation = open(path, given);
-  const print = fingerprint(path);
+  const mark = fingerprint(path);
   const [width, height] = presentation.slideSize().map(size => round(size / EMU_PER_PT)) as [number, number];
   if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
     throw new DeckError(`模板的画布是 ${width}×${height}，稿子是 ${deck.width}×${deck.height}，稿子里已经有页面。不自动缩放：换一份同样大小的模板，或者先把 ${DECK_FILE} 的 width、height 改成模板的，再挪页面上的块`);
@@ -248,33 +275,33 @@ export function importTemplate(root: string, given: string, replace: boolean, sa
   const pages = mapping(deck);
   const used = new Set([...deck.pages.flatMap(p => (p.layout ? [p.layout] : [])), ...pages.values()]);
   const master = piece(readPart(presentation, firstMaster(presentation), "模板母版", theme), null, true);
-  const layouts = wanted(presentation, new Set([...used].map(name => refKey(deck.layouts.get(name)?.from ?? name)))).map(([layout, from]) => layoutPiece(presentation, layout, from, theme));
+  const layouts = rename(listed(presentation).map(([layout, from]) => layoutPiece(presentation, layout, from, theme)), deck);
   const all = [master, ...layouts];
   named(all, takenIds(deck));
   const raw = deck.raw;
   const oldLayouts = isRaw(raw.layouts) ? raw.layouts : {};
-  rename(layouts, deck);
-  const names = [...new Set([...Object.keys(oldLayouts), ...layouts.map(l => l.name!)])];
   const changes: Change[] = [];
   const change = (label: string, piece: Piece | undefined): Change => {
-    const c: Change = { label, gone: 0, added: 0, mine: [], piece, dropped: false };
+    const c: Change = { label, gone: 0, added: 0, mine: [], piece, dropped: false, fresh: false };
     changes.push(c);
     return c;
   };
   const nextMaster = merged(raw.master, master, deck.langs, change("母版", master));
   const nextLayouts: Raw = {};
-  for (const name of names) {
-    const fresh = layouts.find(l => l.name === name);
+  for (const name of ordered(Object.keys(oldLayouts), layouts)) {
+    const fresh = layouts.find(l => l.name === name), old = oldLayouts[name];
     const c = change(`版式「${name}」`, fresh);
-    const layer = merged(oldLayouts[name], fresh, deck.langs, c);
+    const layer = merged(old, fresh, deck.langs, c);
+    c.fresh = old === undefined;
+    const moved = c.gone > 0 || (isRaw(old) && (old.from ?? null) !== null);
     const empty = deck.langs.every(l => !(layer[l] as Raw[]).length) && layer.bg_color === undefined && layer.bg_image === undefined && layer.master === undefined;
-    if (fresh || !empty || used.has(name)) nextLayouts[name] = layer;
+    if (fresh || !empty || !moved || used.has(name)) nextLayouts[name] = layer;
     else c.dropped = true;
   }
   const again = deck.imported !== null;
   if (again && !replace) {
-    say(`${DECK_FILE} 已经导入过模板。这次的模板${deck.imported === print ? "和上次一样" : "和上次不一样"}。加 --replace 会这样换：`);
-    for (const c of changes) say(`  ${c.label}：${c.gone ? `换掉来自模板的 ${c.gone} 块，` : ""}${c.piece ? `换上 ${c.added} 块` : c.dropped ? "新模板里没有，这个版式拿掉" : "新模板里没有，不换上新的"}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
+    say(`${DECK_FILE} 已经导入过模板。这次的模板${deck.imported === mark ? "和上次一样" : "和上次不一样"}。加 --replace 会这样换：`);
+    for (const c of changes) if (c.piece || c.dropped || c.gone) say(`  ${c.label}：${c.fresh ? "新加，" : ""}${c.gone ? `换掉来自模板的 ${c.gone} 块，` : ""}${c.piece ? (c.fresh ? (c.added ? `搬 ${c.added} 块` : "没有要搬的块") : c.added || c.gone ? `换上 ${c.added} 块` : "没有要换的块") : c.dropped ? "新模板里没有，这个版式拿掉" : "新模板里没有，不换上新的"}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
     say("  主题色、主题字体、画布照新模板改");
     say("没写任何文件。确认要换，加 --replace 再跑一次");
     return;
@@ -284,7 +311,7 @@ export function importTemplate(root: string, given: string, replace: boolean, sa
     mkdirSync(dirname(file), { recursive: true });
     if (!existsSync(file) || !readFileSync(file).equals(Buffer.from(image.bytes))) writeFileSync(file, image.bytes);
   }
-  raw.imported = print;
+  raw.imported = mark;
   raw.width = width;
   raw.height = height;
   raw.theme = {
@@ -327,9 +354,9 @@ function report(given: string, width: number, height: number, theme: Theme, all:
     const p = c.piece;
     const mine = c.mine.length ? `留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : "";
     if (p) {
-      const parts = [p.bg ? `底色 ${p.bg}` : "", p.bgImage ? `底图 ${p.bgImage}` : "", p.name !== null && !p.master ? "不显示母版" : "", `搬了 ${p.blocks.length - p.kept.length} 块`, p.kept.length ? `原件 ${p.kept.length} 个` : ""].filter(Boolean);
+      const parts = [again && c.fresh ? "新加的" : "", p.bg ? `底色 ${p.bg}` : "", p.bgImage ? `底图 ${p.bgImage}` : "", p.name !== null && !p.master ? "不显示母版" : "", p.kept.length && p.kept.length === p.blocks.length ? "" : moving(p.blocks.length - p.kept.length), p.kept.length ? `原件 ${p.kept.length} 个` : ""].filter(Boolean);
       say(`${c.label}：${parts.join("，")}${again && c.gone ? `；换掉了上次导入的 ${c.gone} 块` : ""}${mine ? `；${mine}` : ""}`);
-      if (p.alias !== null) say(`模板里不止一个版式叫「${p.alias}」，${typeof p.from === "string" ? "这一个" : `第 ${p.from!.nth} 个`}导入后改叫「${p.name}」`);
+      if (p.alias !== null) say(`${typeof p.from === "string" ? `已经有叫「${p.alias}」的版式，模板里的这个` : `模板里不止一个版式叫「${p.alias}」，第 ${p.from!.nth} 个`}导入后改叫「${p.name}」`);
     } else if (c.dropped) say(`${c.label}：新模板里没有，这个版式拿掉了`);
     else if (c.gone) say(`${c.label}：新模板里没有，拿掉了来自模板的 ${c.gone} 块${mine ? `，${mine}` : ""}`);
   }

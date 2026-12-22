@@ -1,4 +1,3 @@
-import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
 import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -241,7 +240,7 @@ describe("用客户模板当外壳", () => {
     return dir;
   };
 
-  test("外壳里同名的版式清掉原来的形状、照稿子重画，占位符留着；没用到的版式一字不变", () => {
+  test("外壳里同名的版式清掉原来的形状、照稿子重画，占位符留着；deck.forge 里没有的版式不出现", () => {
     const dir = shell({ "01-a.forge": own("a", { layout: BRAND }) }, { [BRAND]: { zh: [{ id: "lband", rect: "", bbox: [0, 0, 20, 405] }] } });
     const files = toPptx(dir);
     const brand = files[layoutPart(files, BRAND)]!;
@@ -249,9 +248,7 @@ describe("用客户模板当外壳", () => {
     expect(brand).toContain("<p:ph");
     expect(brand).not.toContain("F7F7F7");
     expect(names(files["ppt/slideMasters/slideMaster1.xml"]!)).not.toContain("master band");
-    const original = parts(join(dir, "base.pptx"));
-    const same = (xml: string) => new XMLSerializer().serializeToString(new DOMParser().parseFromString(xml, "application/xml"));
-    for (const part of ["ppt/slideLayouts/slideLayout2.xml", "ppt/slideLayouts/slideLayout3.xml"]) expect(same(files[part]!)).toBe(same(original[part]!));
+    expect(Object.keys(files).filter(part => /^ppt\/slideLayouts\/[^/]+\.xml$/.test(part))).toEqual([layoutPart(files, BRAND)]);
   });
 
   test("外壳里没有同名版式就新建一个，挂在母版上；没选版式的页不带出外壳空白版式上的形状", () => {
@@ -264,7 +261,7 @@ describe("用客户模板当外壳", () => {
     const bare = files[slideLayout(files, 2)]!;
     expect(names(bare)).not.toContain("blank dot");
     expect(bare).not.toContain("<p:bg>");
-    expect(files["ppt/slideLayouts/slideLayout7.xml"]).toContain('name="blank dot"');
+    expect(Object.values(files).join("")).not.toContain('name="blank dot"');
   });
 
   test("网页不打开外壳文件：把它挪走，网页照样拼，和挪走之前一样", () => {

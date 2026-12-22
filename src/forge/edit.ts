@@ -9,14 +9,16 @@ import { DECK_FILE, type Json, type Raw } from "./deck.ts";
 import { patchForge } from "./format.ts";
 import { type Frame, frameOf, lineTo, reframe } from "./frame.ts";
 
-const OPS = ["text", "bbox", "line", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename"] as const;
+const OPS = ["text", "bbox", "line", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del"] as const;
 type Op = (typeof OPS)[number];
 
 export type Where = { file: string; layout?: string };
 export type Part = { kind: "page"; file: string } | { kind: "master" } | { kind: "layout"; name: string };
 export type Step = { lang: string; key?: string; at?: number; prev?: string | null; next?: string | null; in?: string; old?: Json; new?: Json };
-export type Change = Where & { id: string; ts: string; by: string; op: Op; lang: string; block: string; steps: Step[]; batch?: string; what?: string; rename?: Renamed };
+export type Change = Where & { id: string; ts: string; by: string; op: Op; lang: string; block: string; steps: Step[]; batch?: string; what?: string; rename?: Renamed; sheet?: Sheet };
 type Renamed = { was: string; from?: Json };
+type Sheet = { body: Raw; prev: string | null; next: string | null; of?: string; first?: true; cut: Cut };
+type Cut = { at: number; old: string; new: string };
 type History = { applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
 type Edit = Where & { rev: string; lang: string; id: string; op: Op; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; revs?: Record<string, string> };
@@ -27,8 +29,9 @@ const HISTORY = join("review", "changes.json");
 const NOTES = join("review", "changes.md");
 const TEXT_OPS: readonly Op[] = ["text", "para-add", "para-del", "para-move"];
 const JOINABLE: readonly Op[] = ["bbox", "fill", "line"];
-const PAGED: readonly Op[] = ["layout", "rename"];
-const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", image: "换图", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", rename: "版式改名" };
+const SHEETS: readonly Op[] = ["layout-add", "layout-copy", "layout-del"];
+const PAGED: readonly Op[] = ["layout", "rename", ...SHEETS];
+const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", image: "换图", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式" };
 const CLASH = Symbol("clash");
 const PAGE = "";
 const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
@@ -113,8 +116,27 @@ function load(root: string, at: Where, shown: Shown): Doc {
   return { file: at.file, part: partOf(at), rev: shown.keep(at.file, text), text, raw: parseRaw(text, at.file), langs: langsOf(root) };
 }
 
-function store(root: string, doc: Doc, shown: Shown): string {
-  const text = patchForge(doc.text, doc.raw);
+function cutOf(before: string, after: string): Cut {
+  const top = Math.min(before.length, after.length);
+  let at = 0, tail = 0;
+  while (at < top && before[at] === after[at]) at++;
+  while (tail < top - at && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  return { at, old: before.slice(at, before.length - tail), new: after.slice(at, after.length - tail) };
+}
+
+function recut(doc: Doc, { at, old, new: now }: Cut, forward: boolean): string | null {
+  const [from, to] = forward ? [old, now] : [now, old];
+  if (!doc.text.startsWith(from, at)) return null;
+  const text = doc.text.slice(0, at) + to + doc.text.slice(at + from.length);
+  try {
+    return same(JSON.parse(text), doc.raw) ? text : null;
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    return null;
+  }
+}
+
+function store(root: string, doc: Doc, shown: Shown, text = patchForge(doc.text, doc.raw)): string {
   write(join(root, doc.file), text);
   return shown.keep(doc.file, text);
 }
@@ -403,20 +425,23 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
       return rowSteps(doc, edit, edit.op === "row-add");
     case "layout":
     case "rename":
+    case "layout-add":
+    case "layout-copy":
+    case "layout-del":
       throw new BadRequest("版式不按块改");
   }
 }
 
-function layoutThere(root: string, name: Json | undefined): void {
-  const names = layoutsIn(deckRaw(root));
+function layoutThere(deck: Raw, name: Json | undefined): void {
+  const names = layoutsIn(deck);
   if (typeof name === "string" && !names.includes(name)) throw new Conflict(`${DECK_FILE} 里没有叫「${name}」的版式。有的是：${names.join("、") || "（空）"}`);
 }
 
-function layoutSteps(root: string, doc: Doc, edit: Edit): Step[] {
+function layoutSteps(deck: Raw, doc: Doc, edit: Edit): Step[] {
   if (doc.part.kind !== "page") throw new BadRequest(`换版式要写在页面文件上，不是 ${DECK_FILE}`);
   const v = edit.value;
   if (v !== null && (typeof v !== "string" || !v)) throw new BadRequest("value 要写版式的名字；不用版式写 null");
-  if (v !== null) layoutThere(root, v);
+  if (v !== null) layoutThere(deck, v);
   const old = doc.raw.layout ?? null;
   if (same(old, v)) return [];
   return [{ lang: "", key: "layout", ...(old === null ? {} : { old }), ...(v === null ? {} : { new: v }) }];
@@ -437,12 +462,119 @@ function pagesOf(root: string, shown: Shown): Doc[] {
   return forgeFiles(root).slice(1).map(file => load(root, { file }, shown));
 }
 
+function layoutMap(deck: Doc): Raw {
+  return isRaw(deck.raw.layouts) ? deck.raw.layouts : {};
+}
+
+function layoutHere(deck: Doc, name: string, verb: string | null): Raw {
+  const names = layoutsIn(deck.raw);
+  if (!names.includes(name)) throw new Conflict(`${DECK_FILE} 里没有叫「${name}」的版式了，${verb ? `${verb}不了` : "刷新再改"}。有的是：${names.join("、") || "（空）"}`);
+  return layoutMap(deck)[name] as Raw;
+}
+
+function nameFree(deck: Doc, name: string, verb: string | null): void {
+  if (layoutsIn(deck.raw).includes(name)) throw new Conflict(`已经有叫「${name}」的版式了，${verb ? `${verb}不了。先把那个版式改个名` : "换一个名字"}`);
+}
+
+function unused(pages: readonly Doc[], name: string, verb: string): void {
+  const used = pages.flatMap((p, k) => (p.raw.layout === name ? [k + 1] : []));
+  if (used.length) throw new Conflict(`第 ${used.join("、")} 页在用「${name}」，${verb}不了。先给${used.length > 1 ? "它们" : "它"}换版式`);
+}
+
+function idsIn(layer: Json | undefined): string[] {
+  return isRaw(layer) ? Object.values(layer).flatMap(list => (Array.isArray(list) ? walk(list as Raw[]).flatMap(b => (typeof b.id === "string" ? [b.id] : [])) : [])) : [];
+}
+
+function idsFree(deck: Doc, name: string, body: Raw, verb: string): void {
+  const mine = idsIn(body);
+  for (const [where, layer] of [["母版", deck.raw.master], ...Object.entries(layoutMap(deck)).map(([other, l]) => [`版式「${other}」`, l] as const)] as const) {
+    const taken = new Set(idsIn(layer)), twin = mine.find(id => taken.has(id));
+    if (twin !== undefined) throw new Conflict(`版式「${name}」里的块 ${twin} 和${where}里的重名了，${verb}不了。先把那一块的 id 改掉`);
+  }
+}
+
+function renewed(body: Raw, taken: Set<string>): Raw {
+  const made = new Map<string, string>();
+  const rename = (id: string): string => {
+    if (made.has(id)) return made.get(id)!;
+    let n = 2;
+    while (taken.has(`${id}_${n}`)) n++;
+    taken.add(`${id}_${n}`);
+    made.set(id, `${id}_${n}`);
+    return made.get(id)!;
+  };
+  const block = (b: Json): Json => (isRaw(b) ? { ...b, ...(typeof b.id === "string" ? { id: rename(b.id) } : {}), ...(Array.isArray(b.group) ? { group: b.group.map(block) } : {}) } : b);
+  return Object.fromEntries(Object.entries(structuredClone(body)).map(([k, v]) => [k, Array.isArray(v) ? v.map(block) : v]));
+}
+
+function putSheet(deck: Doc, name: string, sheet: Omit<Sheet, "cut">): void {
+  const entries = Object.entries(layoutMap(deck)), at = (other: string | null) => entries.findIndex(([n]) => n === other);
+  const slot = at(sheet.next) >= 0 ? at(sheet.next) : at(sheet.prev) >= 0 ? at(sheet.prev) + 1 : sheet.prev === null ? 0 : entries.length;
+  entries.splice(slot, 0, [name, structuredClone(sheet.body)]);
+  deck.raw.layouts = Object.fromEntries(entries);
+}
+
+function pullSheet(deck: Doc, name: string, first: boolean): void {
+  const { [name]: _, ...rest } = layoutMap(deck);
+  if (first && !Object.keys(rest).length) delete deck.raw.layouts;
+  else deck.raw.layouts = rest;
+}
+
+function shiftSheet(deck: Doc, name: string, sheet: Omit<Sheet, "cut">, present: boolean): void {
+  if (present) putSheet(deck, name, sheet);
+  else pullSheet(deck, name, sheet.first === true);
+}
+
+function sheetFor(deck: Doc, pages: readonly Doc[], e: Edit): { name: string; sheet: Omit<Sheet, "cut"> } {
+  const names = layoutsIn(deck.raw), near = (k: number) => names[k] ?? null;
+  if (e.op === "layout-del") {
+    const body = layoutHere(deck, e.layout!, null), at = names.indexOf(e.layout!);
+    unused(pages, e.layout!, "删");
+    return { name: e.layout!, sheet: { body, prev: near(at - 1), next: near(at + 1) } };
+  }
+  const name = newName(e.value);
+  const source = e.op === "layout-copy" ? layoutHere(deck, e.layout!, null) : null;
+  nameFree(deck, name, null);
+  const at = e.layout !== undefined && names.includes(e.layout) ? names.indexOf(e.layout) : names.length - 1;
+  const place = { prev: near(at), next: near(at + 1), ...(deck.raw.layouts === undefined ? { first: true as const } : {}) };
+  if (!source) return { name, sheet: { body: { ...(deck.raw.imported === undefined ? {} : { from: null }), ...Object.fromEntries(deck.langs.map(l => [l, []])) }, ...place } };
+  const taken = new Set([deck.raw.master, ...Object.values(layoutMap(deck)), ...pages.flatMap(p => p.langs.map(l => ({ [l]: blocksOf(p.raw, p.part, l) })))].flatMap(idsIn));
+  const from = fromFor(deck, e.layout!), body = renewed(source, taken);
+  return { name, sheet: { body: from === undefined ? body : { from, ...body }, ...place, of: e.layout! } };
+}
+
+function sheetEdit(root: string, e: Edit, doc: Doc, seen: Doc, history: History, shown: Shown): Done {
+  if (e.op === "layout-del" && seen !== doc && !same(layoutMap(seen)[e.layout!], layoutHere(doc, e.layout!, null))) throw new Conflict(`版式「${e.layout}」在外面改过了，没删。刷新看到新内容再改`, doc.rev);
+  const { name, sheet } = sheetFor(doc, pagesOf(root, shown), e), present = e.op !== "layout-del";
+  shiftSheet(doc, name, sheet, present);
+  if (seen !== doc) shiftSheet(seen, name, sheet, present);
+  const text = patchForge(doc.text, doc.raw), rev = store(root, doc, shown, text);
+  const change: Change = { id: changeId(), ts: stamp(), by: e.by, op: e.op, file: DECK_FILE, layout: name, lang: "", block: PAGE, steps: [], sheet: { ...sheet, cut: cutOf(doc.text, text) } };
+  history.applied.push(change);
+  history.undone = [];
+  writeHistory(root, history);
+  return { ...done(e.file, seen === doc ? rev : shown.keep(DECK_FILE, patchForge(seen.text, seen.raw)), change, history), files: [DECK_FILE] };
+}
+
+function rewindSheet(deck: Doc, pages: readonly Doc[], c: Change, forward: boolean, verb: string): void {
+  const name = c.layout!, sheet = c.sheet!, present = (c.op !== "layout-del") === forward;
+  if (present) {
+    nameFree(deck, name, verb);
+    idsFree(deck, name, sheet.body, verb);
+  } else {
+    const now = layoutHere(deck, name, verb);
+    unused(pages, name, verb);
+    if (!same(now, sheet.body)) throw new Conflict(`版式「${name}」在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`);
+  }
+  shiftSheet(deck, name, sheet, present);
+}
+
 function renameIn(docs: readonly Doc[], was: string, now: string, from: Json | undefined, forward: boolean, verb: string | null): Doc[] {
   const [deck, ...pages] = docs as [Doc, ...Doc[]];
-  const layouts = isRaw(deck.raw.layouts) ? deck.raw.layouts : {};
+  const layouts = layoutMap(deck);
   const names = Object.keys(layouts);
-  if (!names.includes(was)) throw new Conflict(`${DECK_FILE} 里没有叫「${was}」的版式了，${verb ? `${verb}不了` : "刷新再改"}。有的是：${names.join("、") || "（空）"}`);
-  if (names.includes(now)) throw new Conflict(`已经有叫「${now}」的版式了，${verb ? `${verb}不了。先把那个版式改个名` : "换一个名字"}`);
+  layoutHere(deck, was, verb);
+  nameFree(deck, now, verb);
   const layer = layouts[was]!;
   if (isRaw(layer) && from !== undefined && forward && layer.from === undefined) putFirst(layer, "from", from);
   if (isRaw(layer) && from !== undefined && !forward && same(layer.from, from)) delete layer.from;
@@ -453,10 +585,14 @@ function renameIn(docs: readonly Doc[], was: string, now: string, from: Json | u
 }
 
 function relabel(history: History, was: string, now: string): void {
-  for (const c of [...history.applied, ...history.undone]) {
+  const born = (c: Change) => c.op === "layout-add" || c.op === "layout-copy", died = (c: Change) => c.op === "layout-del";
+  for (const [list, ends] of [[history.applied, born], [history.undone, died]] as const) for (const c of [...list].reverse()) {
     if (c.op === "rename") continue;
-    if (c.file === DECK_FILE && c.layout === was) c.layout = now;
+    const own = c.file === DECK_FILE && c.layout === was;
+    if (own) c.layout = now;
     if (c.op === "layout") for (const s of c.steps) for (const k of ["old", "new"] as const) if (s[k] === was) s[k] = now;
+    if (c.sheet) for (const k of ["prev", "next", "of"] as const) if (c.sheet[k] === was) c.sheet[k] = now;
+    if (own && ends(c)) break;
   }
 }
 
@@ -483,6 +619,8 @@ function parseEdit(body: Json): Edit {
   const paged = PAGED.includes(body.op as Op);
   for (const k of paged ? ["file", "rev"] : ["file", "rev", "lang", "id"]) if (typeof body[k] !== "string" || !body[k]) throw new BadRequest(`要写 ${k}`);
   if (body.layout !== undefined && (typeof body.layout !== "string" || !body.layout || body.file !== DECK_FILE)) throw new BadRequest(`layout 要写版式的名字，只在 file 是 ${DECK_FILE} 时写`);
+  if (SHEETS.includes(body.op as Op) && body.file !== DECK_FILE) throw new BadRequest(`新建、复制、删除版式要写 file: ${DECK_FILE}`);
+  if ((body.op === "layout-copy" || body.op === "layout-del") && body.layout === undefined) throw new BadRequest("要写 layout：复制或删除哪个版式");
   if (body.op === "rename" && body.layout === undefined) throw new BadRequest(`改版式的名字要写 file: ${DECK_FILE} 和 layout: 现在的名字`);
   if (body.revs !== undefined && !(isRaw(body.revs) && Object.values(body.revs).every(r => typeof r === "string"))) throw new BadRequest("revs 要写成 {\"文件\": \"版本\"}");
   if (body.by !== undefined && typeof body.by !== "string") throw new BadRequest("by 要写成文字");
@@ -550,8 +688,8 @@ export function pageState(root: string, file: string, shown: Shown): { rev: stri
   return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
 }
 
-function stepsFor(root: string, doc: Doc, e: Edit): Step[] {
-  if (e.op === "layout") return layoutSteps(root, doc, e);
+function stepsFor(root: string, doc: Doc, e: Edit, deck: Raw): Step[] {
+  if (e.op === "layout") return layoutSteps(deck, doc, e);
   if (!doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
   const block = blockIn(doc, e.lang, e.id);
   if (!block) throw new Conflict(`${label(doc.part, e.lang, e.id)} 不在了，刷新再改`, doc.rev);
@@ -583,7 +721,8 @@ export function edit(root: string, body: Json, shown: Shown): Done {
   if (!PAGED.includes(e.op) && !doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
   const seen = seenDoc(doc, e, shown);
   if (e.op === "rename") return renameEdit(root, e, doc, seen, history, shown);
-  const steps = stepsFor(root, doc, e);
+  if (SHEETS.includes(e.op)) return sheetEdit(root, e, doc, seen, history, shown);
+  const steps = stepsFor(root, doc, e, deckRaw(root));
   if (!steps.length) return done(e.file, seen.rev, null, history);
   const moved = (lang: string) => label(doc.part, lang, e.id);
   apply(doc, e.id, steps, true, moved);
@@ -618,13 +757,19 @@ export function preview(root: string, body: Json, shown: Shown): Preview {
     const doc = docOf(op.file ?? body.file);
     const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
     if (e.op === "image" && e.data !== undefined) throw new BadRequest("预览里换图要写 src，先用 /api/asset 存图");
+    const pages = () => forgeFiles(root).slice(1).map(docOf);
+    if (SHEETS.includes(e.op)) {
+      const { name, sheet } = sheetFor(doc, pages(), e);
+      shiftSheet(doc, name, sheet, e.op !== "layout-del");
+      return;
+    }
     if (e.op === "rename") {
       const now = newName(e.value);
-      if (now !== e.layout) renameIn([doc, ...forgeFiles(root).slice(1).map(docOf)], e.layout!, now, fromFor(doc, e.layout!), true, null);
+      if (now !== e.layout) renameIn([doc, ...pages()], e.layout!, now, fromFor(doc, e.layout!), true, null);
       return;
     }
     const here = { ...doc, part: partOf(e) };
-    apply(here, e.id, stepsFor(root, here, e), true, lang => label(here.part, lang, e.id));
+    apply(here, e.id, stepsFor(root, here, e, docOf(DECK_FILE).raw), true, lang => label(here.part, lang, e.id));
   };
   const main = docOf(body.file);
   const given = () => new Map([...docs].map(([file, doc]) => [file, doc.raw]));
@@ -658,7 +803,7 @@ function blocked(c: Change, verb: string): (lang: string) => string {
 }
 
 function rewind(root: string, doc: Doc, c: Change, forward: boolean, verb: string): void {
-  if (c.op === "layout") for (const s of c.steps) layoutThere(root, forward ? s.new : s.old);
+  if (c.op === "layout") for (const s of c.steps) layoutThere(deckRaw(root), forward ? s.new : s.old);
   apply(doc, c.block, c.steps, forward, blocked(c, verb));
 }
 
@@ -672,6 +817,10 @@ function rewound(root: string, shown: Shown, history: History, c: Change, forwar
     return { rev: revs[0]!, files: changed.map(d => d.file) };
   }
   const doc = load(root, c, shown);
+  if (c.sheet) {
+    rewindSheet(doc, pagesOf(root, shown), c, forward, verb);
+    return { rev: store(root, doc, shown, recut(doc, c.sheet.cut, forward) ?? undefined), files: [DECK_FILE] };
+  }
   rewind(root, doc, c, forward, verb);
   return { rev: store(root, doc, shown), files: [c.file] };
 }
@@ -760,6 +909,8 @@ export type Listed = Where & {
   batch: string | null; old: string; new: string; sync: string[];
 };
 
+const oneLine = (name: string) => name.replace(/\s*\n\s*/g, " ");
+
 function listed(c: Change, langs: readonly string[], applied: readonly Change[]): Listed {
   const step = c.steps.find(s => s.lang === c.lang && s.key !== undefined && s.key !== "row_heights") ?? c.steps[0];
   const textual = TEXT_OPS.includes(c.op);
@@ -768,7 +919,7 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
   if (c.batch) for (const x of applied) if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block) touched.add(x.lang);
   const named = (v: Json | undefined) => (typeof v === "string" ? v : "无");
   return {
-    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.block}`, ...whereOf(partOf(c)),
+    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.block}`), ...whereOf(partOf(c)),
     page: partName(partOf(c)), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,
     old: cell ? cell.old : textual ? plain(step?.old) : "", new: cell ? cell.new : textual ? plain(step?.new) : "",
     sync: textual ? langs.filter(l => !touched.has(l)) : [],
@@ -795,6 +946,10 @@ function lostIds(root: string, history: History, langs: string[]): Set<string> {
       if (c.rename) {
         const names = layoutsIn(doc.raw);
         if (!names.includes(c.layout!) || names.includes(c.rename.was)) throw new Conflict("");
+        continue;
+      }
+      if (c.sheet) {
+        rewindSheet({ ...doc, raw: structuredClone(doc.raw) }, [], c, false, "");
         continue;
       }
       apply({ ...doc, part: partOf(c), raw: structuredClone(doc.raw) }, c.block, c.steps, false, () => "");
@@ -851,7 +1006,7 @@ function changesMd(root: string, history: History): string {
     const head = (c: Change) => {
       const part = partOf(c);
       if (part.kind === "master") return `### 母版（${DECK_FILE}）`;
-      if (part.kind === "layout") return layouts.includes(part.name) ? `### 版式 ${part.name}（${DECK_FILE}）` : `### 现在稿子里没有的版式 ${part.name}（${DECK_FILE}）`;
+      if (part.kind === "layout") return layouts.includes(part.name) ? `### 版式 ${oneLine(part.name)}（${DECK_FILE}）` : `### 现在稿子里没有的版式 ${oneLine(part.name)}（${DECK_FILE}）`;
       return files.includes(c.file) ? `### 第 ${files.indexOf(c.file)} 页 ${pageName(c.file)}（${c.file}）` : `### 现在稿子里没有的页面（${c.file}）`;
     };
     for (const k of order) {
