@@ -11,9 +11,9 @@ import { ForgeError, type JsonObject } from "../pptx/schema.ts";
 import { applyBaselines, markBaselines } from "./baseline.ts";
 import { build, stampIds } from "./build.ts";
 import { check } from "./check.ts";
-import { deckFiles, loadDeck, save } from "./deck.ts";
+import { deckFiles, loadDeck, save, type Raw } from "./deck.ts";
 import { flatten, versionOf } from "./flatten.ts";
-import { importTemplate, requireImported, templateOf } from "./import.ts";
+import { importTemplate, requireImported, templateOf, untouched } from "./import.ts";
 import { create, upgrade } from "./newdeck.ts";
 import { pdf } from "./pdf.ts";
 import { serve } from "./serve.ts";
@@ -76,9 +76,15 @@ function pptx(argv: string[]): void {
   const view = versionOf(deck, vid);
   const langs = values.lang ? [values.lang] : deck.langs;
   if (values.output !== undefined && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
+  const template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
+  const asIs = template ? untouched(deck, template) : [];
   for (const lang of langs) {
     const { doc } = flatten(deck, lang, vid);
-    if (deck.config.pptx.template) doc.template = templateOf(root, deck.config.pptx.template);
+    if (template) {
+      doc.template = template;
+      const layouts = doc.layouts as Record<string, Raw>;
+      for (const name of asIs) layouts[name]!.as_is = true;
+    }
     const out = values.output ?? join(root, exportName(root, deck.config, vid, lang, ".pptx"));
     const rendered = renderDocument(validateDocument(markBaselines(doc) as JsonObject), out, root, values["asset-dir"] as string[]);
     applyBaselines(out);

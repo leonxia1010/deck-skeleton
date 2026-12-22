@@ -23593,16 +23593,16 @@ var layoutRef = (value, loc) => {
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   return { name: field(source, "name", loc, text2, undefined), nth: field(source, "nth", loc, int, undefined) };
 };
-var LAYER_FIELDS = ["from", "bg_color", "bg_image", "master", "blocks"];
-var layer = (value, loc) => {
+var LAYER_FIELDS = ["from", "bg_color", "bg_image", "master", "as_is", "blocks"];
+var layer = (value, loc, name = null) => {
   const source = model(value, loc, "Layer");
   const unknown = Object.keys(source).find((key) => !LAYER_FIELDS.includes(key));
   if (unknown !== undefined)
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
-  return { from: at("from", optional(layoutRef), null), bg_color: at("bg_color", optional(text2), null), bg_image: at("bg_image", optional(text2), null), master: at("master", bool, true), blocks: at("blocks", listOf(object), []) };
+  return { from: at("from", optional(layoutRef), name), bg_color: at("bg_color", optional(text2), null), bg_image: at("bg_image", optional(text2), null), master: at("master", bool, true), as_is: at("as_is", bool, false), blocks: at("blocks", listOf(object), []) };
 };
-var layers = (value, loc) => Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`)]));
+var layers = (value, loc) => Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`, name)]));
 var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "bg_image", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
 var panel = (value, loc) => {
   const source = model(value, loc, "Panel");
@@ -27576,7 +27576,7 @@ function prune(timing) {
 
 // src/pptx/masters.ts
 var SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-var BARE = { from: null, bg_color: null, bg_image: null, master: true, blocks: [] };
+var BARE = { from: null, bg_color: null, bg_image: null, master: true, as_is: false, blocks: [] };
 var PAGE_MARK = "\u2039#\u203A";
 function core(shape) {
   if (shape.localName !== "AlternateContent")
@@ -27606,7 +27606,7 @@ function firstMaster(presentation) {
 function drawLayers(presentation, document2, base) {
   const master = firstMaster(presentation);
   paint2(presentation, master, document2.master ?? BARE, child(base, {}, "master"), true);
-  const found = Object.entries(document2.layouts).map(([name, layer]) => [name, layer, shellLayout(presentation, layer.from ?? name)]);
+  const found = Object.entries(document2.layouts).map(([name, layer]) => [name, layer, layer.from === null ? undefined : shellLayout(presentation, layer.from)]);
   const claimed = new Set;
   const layouts = new Map(found.map(([name, layer, shell]) => {
     const layout = !shell ? addLayout(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, masterOf(presentation, shell.part), shell, name) : shell;
@@ -27616,12 +27616,13 @@ function drawLayers(presentation, document2, base) {
   for (const [name, layer] of found) {
     const { part } = layouts.get(name);
     find(presentation.pkg.xml(part).documentElement, "p:cSld").setAttribute("name", name);
-    paint2(presentation, part, layer, child(base, {}, `layouts/${name}`), false);
+    if (!layer.as_is)
+      paint2(presentation, part, layer, child(base, {}, `layouts/${name}`), false);
   }
   const drawn = [...layouts.values()];
   const plain = document2.panels.some((panel) => panel.layout === null || !layouts.has(panel.layout)) || !drawn.some((layout) => masterOf(presentation, layout.part) === master);
-  const bare = plain ? bareLayout(presentation, master, layouts) : undefined;
-  keepOnly(presentation, [...drawn, ...bare ? [bare] : []]);
+  const bare = plain ? bareLayout(presentation, master) : undefined;
+  keepOnly(presentation, [...drawn, ...bare && !drawn.some((layout) => layout.part === bare.part) ? [bare] : []]);
   return (panel, index) => {
     if (panel.layout === null)
       return bare;
@@ -27700,10 +27701,10 @@ function paint2(presentation, part, layer, ctx, master) {
   else
     root.setAttribute("showMasterSp", "0");
 }
-function bareLayout(presentation, master, taken) {
+function bareLayout(presentation, master) {
   const blank = blankLayout(presentation);
   const root = presentation.pkg.xml(blank.part).documentElement;
-  const clean = ![...taken.values()].some((layout) => layout.part === blank.part) && masterOf(presentation, blank.part) === master && root.getAttribute("showMasterSp") !== "0" && !find(find(root, "p:cSld"), "p:bg") && topShapes(root).every((shape) => nonVisual(shape).hidden);
+  const clean = masterOf(presentation, blank.part) === master && root.getAttribute("showMasterSp") !== "0" && !find(find(root, "p:cSld"), "p:bg") && topShapes(root).every((shape) => nonVisual(shape).hidden);
   if (clean)
     return blank;
   const names = new Set(presentation.layouts().map((layout) => layout.name));

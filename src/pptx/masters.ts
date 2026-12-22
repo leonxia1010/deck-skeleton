@@ -14,7 +14,7 @@ import { blankLayout } from "./template.ts";
 import { retarget } from "./timing.ts";
 
 const SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-const BARE: Layer = { from: null, bg_color: null, bg_image: null, master: true, blocks: [] };
+const BARE: Layer = { from: null, bg_color: null, bg_image: null, master: true, as_is: false, blocks: [] };
 const PAGE_MARK = "‹#›";
 
 export function core(shape: Element): Element {
@@ -49,7 +49,7 @@ export function firstMaster(presentation: Presentation): PartName {
 export function drawLayers(presentation: Presentation, document: Document, base: Context): (panel: Panel, index: number) => Layout {
   const master = firstMaster(presentation);
   paint(presentation, master, document.master ?? BARE, child(base, {}, "master"), true);
-  const found = Object.entries(document.layouts).map(([name, layer]) => [name, layer, shellLayout(presentation, layer.from ?? name)] as const);
+  const found = Object.entries(document.layouts).map(([name, layer]) => [name, layer, layer.from === null ? undefined : shellLayout(presentation, layer.from)] as const);
   const claimed = new Set<PartName>();
   const layouts = new Map(
     found.map(([name, layer, shell]) => {
@@ -61,12 +61,12 @@ export function drawLayers(presentation: Presentation, document: Document, base:
   for (const [name, layer] of found) {
     const { part } = layouts.get(name)!;
     find(presentation.pkg.xml(part).documentElement!, "p:cSld")!.setAttribute("name", name);
-    paint(presentation, part, layer, child(base, {}, `layouts/${name}`), false);
+    if (!layer.as_is) paint(presentation, part, layer, child(base, {}, `layouts/${name}`), false);
   }
   const drawn = [...layouts.values()];
   const plain = document.panels.some(panel => panel.layout === null || !layouts.has(panel.layout)) || !drawn.some(layout => masterOf(presentation, layout.part) === master);
-  const bare = plain ? bareLayout(presentation, master, layouts) : undefined;
-  keepOnly(presentation, [...drawn, ...(bare ? [bare] : [])]);
+  const bare = plain ? bareLayout(presentation, master) : undefined;
+  keepOnly(presentation, [...drawn, ...(bare && !drawn.some(layout => layout.part === bare.part) ? [bare] : [])]);
   return (panel, index) => {
     if (panel.layout === null) return bare!;
     const found = layouts.get(panel.layout);
@@ -142,11 +142,10 @@ function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Co
   else root.setAttribute("showMasterSp", "0");
 }
 
-function bareLayout(presentation: Presentation, master: PartName, taken: ReadonlyMap<string, Layout>): Layout {
+function bareLayout(presentation: Presentation, master: PartName): Layout {
   const blank = blankLayout(presentation);
   const root = presentation.pkg.xml(blank.part).documentElement!;
   const clean =
-    ![...taken.values()].some(layout => layout.part === blank.part) &&
     masterOf(presentation, blank.part) === master &&
     root.getAttribute("showMasterSp") !== "0" &&
     !find(find(root, "p:cSld")!, "p:bg") &&

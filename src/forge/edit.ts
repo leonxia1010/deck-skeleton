@@ -537,7 +537,7 @@ function sheetFor(deck: Doc, pages: readonly Doc[], e: Edit): { name: string; sh
   nameFree(deck, name, null);
   const at = e.layout !== undefined && names.includes(e.layout) ? names.indexOf(e.layout) : names.length - 1;
   const place = { prev: near(at), next: near(at + 1), ...(deck.raw.layouts === undefined ? { first: true as const } : {}) };
-  if (!source) return { name, sheet: { body: Object.fromEntries(deck.langs.map(l => [l, []])), ...place } };
+  if (!source) return { name, sheet: { body: { ...(deck.raw.imported === undefined ? {} : { from: null }), ...Object.fromEntries(deck.langs.map(l => [l, []])) }, ...place } };
   const taken = new Set([deck.raw.master, ...Object.values(layoutMap(deck)), ...pages.flatMap(p => p.langs.map(l => ({ [l]: blocksOf(p.raw, p.part, l) })))].flatMap(idsIn));
   const from = fromFor(deck, e.layout!), body = renewed(source, taken);
   return { name, sheet: { body: from === undefined ? body : { from, ...body }, ...place, of: e.layout! } };
@@ -909,6 +909,8 @@ export type Listed = Where & {
   batch: string | null; old: string; new: string; sync: string[];
 };
 
+const oneLine = (name: string) => name.replace(/\s*\n\s*/g, " ");
+
 function listed(c: Change, langs: readonly string[], applied: readonly Change[]): Listed {
   const step = c.steps.find(s => s.lang === c.lang && s.key !== undefined && s.key !== "row_heights") ?? c.steps[0];
   const textual = TEXT_OPS.includes(c.op);
@@ -917,7 +919,7 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
   if (c.batch) for (const x of applied) if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block) touched.add(x.lang);
   const named = (v: Json | undefined) => (typeof v === "string" ? v : "无");
   return {
-    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.block}`, ...whereOf(partOf(c)),
+    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.block}`), ...whereOf(partOf(c)),
     page: partName(partOf(c)), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,
     old: cell ? cell.old : textual ? plain(step?.old) : "", new: cell ? cell.new : textual ? plain(step?.new) : "",
     sync: textual ? langs.filter(l => !touched.has(l)) : [],
@@ -1004,7 +1006,7 @@ function changesMd(root: string, history: History): string {
     const head = (c: Change) => {
       const part = partOf(c);
       if (part.kind === "master") return `### 母版（${DECK_FILE}）`;
-      if (part.kind === "layout") return layouts.includes(part.name) ? `### 版式 ${part.name}（${DECK_FILE}）` : `### 现在稿子里没有的版式 ${part.name}（${DECK_FILE}）`;
+      if (part.kind === "layout") return layouts.includes(part.name) ? `### 版式 ${oneLine(part.name)}（${DECK_FILE}）` : `### 现在稿子里没有的版式 ${oneLine(part.name)}（${DECK_FILE}）`;
       return files.includes(c.file) ? `### 第 ${files.indexOf(c.file)} 页 ${pageName(c.file)}（${c.file}）` : `### 现在稿子里没有的页面（${c.file}）`;
     };
     for (const k of order) {

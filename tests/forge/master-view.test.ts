@@ -812,6 +812,57 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       await settled();
     }));
 
+  test("四十几个版式：左栏能滚，选中的那个滚到看得见；「版式 ▾」列得下全部，打开就看得见打勾的那个；空版式上只有母版", () =>
+    withDeck(async () => {
+      const inside = (what: string, box: string) => run(`(() => { const a = (${what}).getBoundingClientRect(), b = document.querySelector('${box}').getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })()`);
+      await enter(0);
+      expect(await run(`T.rows().length`)).toBe(43);
+      expect(await run(`(() => { const l = document.getElementById('sh-left'); return l.scrollHeight > l.clientHeight; })()`)).toBe(true);
+      const last = `document.querySelectorAll('#sh-left .sh-th')[42]`;
+      expect(await inside(last, "#sh-left")).toBe(false);
+      await run(`window.DECK.show(42)`);
+      expect([await run(`T.here()`), await inside(last, "#sh-left")]).toEqual(["空版式 40", true]);
+      expect([await run(`T.under('logo')`), await run(`document.querySelectorAll('.slide.on .b:not([data-master])').length`)]).toEqual(["母版", 0]);
+      await run(`window.DECK.show(41)`);
+      await press("删除");
+      expect([await run(`T.rows().length`), await run(`T.here()`), await inside(`document.querySelector('#sh-left .cur')`, "#sh-left")]).toEqual([42, "空版式 40", true]);
+      await key("z", { metaKey: true });
+      expect([await run(`T.here()`), await inside(`document.querySelector('#sh-left .cur')`, "#sh-left")]).toEqual(["空版式 39", true]);
+      await key("m");
+      await run(`T.go('cover')`);
+      await run(`T.press('开始', '版式 ▾')`);
+      expect(await run(`T.menu().length`)).toBe(43);
+      expect(await run(`document.getElementById('sh-menu').getBoundingClientRect().bottom <= innerHeight`)).toBe(true);
+      expect(await inside(`[...document.querySelectorAll('#sh-menu button')].find(b => b.textContent === '✓ 空版式 40')`, "#sh-menu")).toBe(true);
+    }, dir => {
+      layered(dir);
+      const deck = raw(dir, "deck.forge");
+      for (let n = 1; n <= 40; n++) deck.layouts[`空版式 ${n}`] = { zh: [], en: [] };
+      writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck, null, 2));
+      writeFileSync(join(dir, "pages/01-cover.forge"), JSON.stringify({ ...raw(dir, "pages/01-cover.forge"), layout: "空版式 40" }));
+    }));
+
+  test("版式名带换行（模板里常见）：点进改名再回车，没改就不算改动；复制、给页面选都认得它", () =>
+    withDeck(async deck => {
+      await enter(3);
+      await press("重命名");
+      await chrome.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, session);
+      await settled();
+      expect([await naming(), await run(`window.DECK.unsaved()`)]).toEqual([null, 0]);
+      await press("复制");
+      expect(await run(`T.here()`)).toBe("竖排\n文本 副本");
+      await key("m");
+      await assign("sales", "　竖排\n文本");
+      await save();
+      expect(raw(deck.dir, "pages/04-sales.forge").layout).toBe("竖排\n文本");
+      expect(Object.keys(raw(deck.dir, "deck.forge").layouts)).toEqual(["内页", "封面", "竖排\n文本", "竖排\n文本 副本"]);
+    }, dir => {
+      layered(dir);
+      const deck = raw(dir, "deck.forge");
+      deck.layouts["竖排\n文本"] = { zh: [], en: [] };
+      writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck, null, 2));
+    }));
+
   test("没有版式的稿子也能进，只有一张母版；连母版都没写的，看到一张空母版", () =>
     withDeck(async () => {
       await enter();

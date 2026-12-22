@@ -229,10 +229,10 @@ export function loadDeck(root: string, importing = false, given: ReadonlyMap<str
   if (guides !== null && !Array.isArray(guides)) fail(`${DECK_FILE} 的 guides 要写成 [{"orient": "v", "pos": 56}]`);
   const masterRaw = isRaw(raw.master) ? raw.master : (raw.master ?? null) === null ? null : fail(`${DECK_FILE} 的 master 要按语言写，如 {"zh": […], "en": […]}`);
   const layoutsRaw = isRaw(raw.layouts) ? raw.layouts : (raw.layouts ?? null) === null ? {} : fail(`${DECK_FILE} 的 layouts 要写成 {"版式名": {"zh": […], "en": […]}}`);
-  const master = layerOf(masterRaw, `${DECK_FILE} 的 master`, langs, false);
+  const master = layerOf(masterRaw, `${DECK_FILE} 的 master`, langs, null);
   const layouts = new Map(Object.entries(layoutsRaw).map(([name, value]) => {
     if (!isRaw(value)) fail(`${DECK_FILE} 的 layouts.${name} 要按语言写，如 {"zh": […], "en": […]}`);
-    return [name, layerOf(value as Raw, `${DECK_FILE} 的 layouts.${name}`, langs, true)];
+    return [name, layerOf(value as Raw, `${DECK_FILE} 的 layouts.${name}`, langs, name)];
   }));
   const stamped: string[] = [];
   if (stamp([...master.blocks.values(), ...[...layouts.values()].flatMap(l => [...l.blocks.values()])])) stamped.push(DECK_FILE);
@@ -261,7 +261,7 @@ export function loadDeck(root: string, importing = false, given: ReadonlyMap<str
   return deck;
 }
 
-function layerOf(raw: Raw | null, where: string, langs: string[], layout: boolean): Layer {
+function layerOf(raw: Raw | null, where: string, langs: string[], layout: string | null): Layer {
   const blocks = new Map(langs.map(l => {
     if (raw === null) return [l, []];
     if (!(l in raw)) fail(`${where} 缺 ${l}，没有块就写 "${l}": []`);
@@ -273,12 +273,12 @@ function layerOf(raw: Raw | null, where: string, langs: string[], layout: boolea
   if (bg !== null && typeof bg !== "string") fail(`${where} 的 bg_color 要写颜色，如 "#FFFFFF"`);
   const image = raw?.bg_image ?? null;
   if (image !== null && typeof image !== "string") fail(`${where} 的 bg_image 要写图片文件的路径，如 "assets/master/底图.png"`);
-  if (!layout && raw?.master !== undefined) fail(`${where} 里不能写 master`);
-  return { from: layout ? fromOf(raw?.from, where) : null, bg: bg as string | null, bgImage: image as string | null, master: flag(raw?.master, true, `${where} 的 master`), blocks };
+  if (layout === null && raw?.master !== undefined) fail(`${where} 里不能写 master`);
+  return { from: layout === null || raw?.from === undefined ? layout : fromOf(raw.from, where), bg: bg as string | null, bgImage: image as string | null, master: flag(raw?.master, true, `${where} 的 master`), blocks };
 }
 
-function fromOf(v: Json | undefined, where: string): From | null {
-  if (v === undefined || v === null) return null;
+function fromOf(v: Json, where: string): From | null {
+  if (v === null) return null;
   if (typeof v === "string" && v) return v;
   if (isRaw(v) && typeof v.name === "string" && v.name && Number.isInteger(v.nth) && (v.nth as number) >= 1 && Object.keys(v).length === 2) return { name: v.name, nth: v.nth as number };
   return fail(`${where} 的 from 是导入时记下的模板版式，写成模板里的版式名，如 "Title Slide"；同名的第 2 个写成 {"name": "Title Slide", "nth": 2}`);

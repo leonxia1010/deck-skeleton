@@ -1196,13 +1196,14 @@
     if (cur) commit();
     var label = row.querySelector('.sh-lname'), was = row._s.getAttribute('data-name'), input = el('input');
     input.value = was;
+    var seen = input.value;
     label.textContent = '';
     label.appendChild(input);
     naming = function (keep) {
       var now = input.value.trim();
       naming = null;
       label.textContent = layerName(row._s);
-      if (keep && now !== was) act([{ file: DECK_FILE, layout: was, op: 'rename', value: now }]);
+      if (keep && now !== seen) act([{ file: DECK_FILE, layout: was, op: 'rename', value: now }]);
     };
     input.onkeydown = function (e) {
       e.stopPropagation();
@@ -1242,6 +1243,7 @@
     under(btn, layoutNames().concat([null]).map(function (name) {
       return [(name === now ? '✓ ' : '　') + (name === null ? '无' : name), function () { if (name !== now) act([{ file: w.file, lang: c.lang, op: 'layout', value: name }]); }];
     }));
+    [].forEach.call(menu.children, function (b) { if (b.textContent.charAt(0) === '✓') b.scrollIntoView({ block: 'nearest' }); });
   }
 
   var top = el('div'), left = el('div'), status = el('div');
