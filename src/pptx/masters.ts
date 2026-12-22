@@ -1,16 +1,20 @@
 import type { Element } from "@xmldom/xmldom";
+import { imageBytes, resolve } from "./blocks/image.ts";
 import { renderBlocks } from "./blocks/index.ts";
 import { ColorError, fillElement, parsePaint } from "./color.ts";
 import { type Context, child, warn } from "./context.ts";
+import { addImagePart } from "./media.ts";
 import { expandBlocks } from "./macros.ts";
 import { elements, find, findAll, FILL_TAGS, getOrAdd, insert, iter, make, remove, removeChildren, setText, sub, walk } from "./oxml.ts";
 import { NS, type PartName, REL, serializeXml } from "./package.ts";
 import type { Layout, Presentation } from "./presentation.ts";
-import type { Document, Layer, Panel } from "./schema.ts";
-import { blankLayout, findLayout } from "./template.ts";
+import { OSError, ValueError } from "../python.ts";
+import type { Block, Document, Layer, LayoutRef, Panel } from "./schema.ts";
+import { blankLayout } from "./template.ts";
+import { retarget } from "./timing.ts";
 
 const SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-const BARE: Layer = { bg_color: null, master: true, blocks: [] };
+const BARE: Layer = { from: null, bg_color: null, bg_image: null, master: true, blocks: [] };
 const PAGE_MARK = "‹#›";
 
 export function core(shape: Element): Element {
@@ -45,11 +49,15 @@ export function firstMaster(presentation: Presentation): PartName {
 export function drawLayers(presentation: Presentation, document: Document, base: Context): (panel: Panel, index: number) => Layout {
   const master = firstMaster(presentation);
   paint(presentation, master, document.master ?? BARE, child(base, {}, "master"), true);
+  const found = Object.entries(document.layouts).map(([name, layer]) => [name, layer, shellLayout(presentation, layer.from ?? name)] as const);
+  const claimed = new Set<PartName>();
   const layouts = new Map(
-    Object.entries(document.layouts).map(([name, layer]) => {
-      const layout = findLayout(presentation, name) ?? addLayout(presentation, master, blankLayout(presentation), name);
+    found.map(([name, layer, shell]) => {
+      const layout = !shell ? addLayout(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, presentation.pkg.related(shell.part, REL.slideMaster)[0]!, shell, name) : shell;
+      claimed.add(layout.part);
+      find(presentation.pkg.xml(layout.part).documentElement!, "p:cSld")!.setAttribute("name", name);
       paint(presentation, layout.part, layer, child(base, {}, `layouts/${name}`), false);
-      return [name, layout] as const;
+      return [name, { part: layout.part, name }] as const;
     }),
   );
   let bare: Layout | undefined;
@@ -63,19 +71,38 @@ export function drawLayers(presentation: Presentation, document: Document, base:
   };
 }
 
+function moves(blocks: readonly Block[], drawn: readonly Element[][]): Map<number, number> {
+  const from = new Map<number, Element[]>();
+  blocks.forEach((block, k) => {
+    const id = typeof block.from === "number" ? block.from : typeof block.keep === "number" ? block.keep : null;
+    if (id !== null) from.set(id, [...(from.get(id) ?? []), ...drawn[k]!]);
+  });
+  return new Map([...from].flatMap(([id, shapes]) => (shapes.length === 1 ? [[id, shapeId(shapes[0]!)] as const] : [])));
+}
+
+function shellLayout(presentation: Presentation, from: LayoutRef): Layout | undefined {
+  const [name, nth] = typeof from === "string" ? [from, 1] : [from.name, from.nth];
+  return presentation.layouts().filter(layout => layout.name === name)[nth - 1];
+}
+
 function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Context, master: boolean): void {
   const root = presentation.pkg.xml(part).documentElement!;
   const tree = find(find(root, "p:cSld")!, "p:spTree")!;
-  const kept = new Map(topShapes(root).map(shape => [shapeId(shape), shape] as const));
-  kept.forEach(remove);
+  const kept = new Map<number, Element[]>();
+  for (const shape of topShapes(root)) {
+    kept.set(shapeId(shape), [...(kept.get(shapeId(shape)) ?? []), shape]);
+    remove(shape);
+  }
   const link = (url: string) => presentation.pkg.relate(part, REL.hyperlink, url, true);
   const blocks = expandBlocks(layer.blocks, (path, message) => ctx.env.warnings.push(`${path}: ${message}`), ctx.path);
-  renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  const gone = new Set([...kept.values()].flat().flatMap(shape => [...iter(shape, ["p:cNvPr"])].map(node => Number(node.getAttribute("id")))));
+  const drawn = renderBlocks({ presentation, part, tree, kept }, blocks, { ...ctx, link });
+  retarget(root, moves(blocks, drawn), gone);
   for (const field of iter(tree, ["a:fld"])) {
     const text = field.getAttribute("type") === "slidenum" ? find(field, "a:t") : undefined;
     if (text) setText(text, PAGE_MARK);
   }
-  layerBackground(root, layer.bg_color, ctx, master);
+  layerBackground(presentation, part, root, layer, ctx, master);
   if (master) return;
   if (layer.master) root.removeAttribute("showMasterSp");
   else root.setAttribute("showMasterSp", "0");
@@ -85,7 +112,7 @@ function bareLayout(presentation: Presentation, master: PartName, taken: Readonl
   const blank = blankLayout(presentation);
   const root = presentation.pkg.xml(blank.part).documentElement!;
   const clean =
-    !taken.has(blank.name) &&
+    ![...taken.values()].some(layout => layout.part === blank.part) &&
     presentation.pkg.related(blank.part, REL.slideMaster)[0] === master &&
     root.getAttribute("showMasterSp") !== "0" &&
     !find(find(root, "p:cSld")!, "p:bg") &&
@@ -133,7 +160,9 @@ function idEntries(presentation: Presentation): Element[] {
   });
 }
 
-function layerBackground(root: Element, bgColor: string | null, ctx: Context, master: boolean): void {
+export type Backdrop = Readonly<{ bg_color: string | null; bg_image: string | null }>;
+
+function layerBackground(presentation: Presentation, part: PartName, root: Element, layer: Backdrop, ctx: Context, master: boolean): void {
   const data = find(root, "p:cSld")!;
   findAll(data, "p:bg").forEach(remove);
   if (master) {
@@ -141,10 +170,11 @@ function layerBackground(root: Element, bgColor: string | null, ctx: Context, ma
     data.insertBefore(bg, find(data, "p:spTree") ?? null);
     sub(sub(bg, "p:bgRef", { idx: 1001 }), "a:schemeClr", { val: "bg1" });
   }
-  background(root, bgColor, ctx);
+  background(presentation, part, root, layer, ctx);
 }
 
-export function background(root: Element, bgColor: string | null, ctx: Context): void {
+export function background(presentation: Presentation, part: PartName, root: Element, { bg_color: bgColor, bg_image: bgImage }: Backdrop, ctx: Context): void {
+  if (bgImage && picture(presentation, part, root, bgImage, ctx)) return;
   if (!bgColor) return;
   let paint;
   try {
@@ -158,6 +188,31 @@ export function background(root: Element, bgColor: string | null, ctx: Context):
   const properties = backgroundProperties(find(root, "p:cSld")!);
   removeChildren(properties, FILL_TAGS);
   insert(properties, 0, fillElement(root.ownerDocument!, paint));
+}
+
+function picture(presentation: Presentation, part: PartName, root: Element, source: string, ctx: Context): boolean {
+  const path = resolve(source, ctx);
+  if (path === null) {
+    warn(ctx, `bg_image not found: ${JSON.stringify(source)}`);
+    return false;
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = imageBytes(path, [0, 0, ctx.env.slideWidth, ctx.env.slideHeight]);
+  } catch (error) {
+    if (!(error instanceof OSError || error instanceof ValueError)) throw error;
+    warn(ctx, `bg_image ${JSON.stringify(source)} could not be read (${error.message})`);
+    return false;
+  }
+  const image = addImagePart(presentation.pkg, part, bytes);
+  const properties = backgroundProperties(find(root, "p:cSld")!);
+  removeChildren(properties, FILL_TAGS);
+  const fill = make(root.ownerDocument!, "a:blipFill", { dpi: 0, rotWithShape: 1 });
+  sub(fill, "a:blip").setAttributeNS(NS.r, "r:embed", image.rId);
+  sub(fill, "a:srcRect");
+  sub(sub(fill, "a:stretch"), "a:fillRect");
+  insert(properties, 0, fill);
+  return true;
 }
 
 function backgroundProperties(data: Element): Element {

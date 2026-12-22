@@ -26,8 +26,9 @@
 
   var peer = presenter ? window.opener : null, remote = '', busy = false;
   function here() { var c = D.current(); return c.index + '/' + c.lang + (D.stepAt ? '/' + D.stepAt() : ''); }
+  function layered() { return !!(D.inLayers && D.inLayers()); }
   function send(type) {
-    if (!peer || peer.closed) return;
+    if (!peer || peer.closed || layered()) return;
     var c = D.current();
     try { peer.postMessage({ kind: 'deck-pv', deck: D.id, type: type, index: c.index, lang: c.lang, step: D.stepAt ? D.stepAt() : null, ver: D.version ? D.version() : null }, '*'); } catch (e) {}
   }
@@ -36,6 +37,7 @@
     if (!m || m.kind !== 'deck-pv' || m.deck !== D.id) return;
     var fresh = peer !== e.source;
     peer = e.source;
+    if (layered()) { remote = ''; return; }
     if (m.type === 'hello' || (m.type === 'ping' && fresh)) { send('go'); return; }
     if (m.type !== 'go') return;
     if (m.ver && D.setVersion) D.setVersion(m.ver);
@@ -49,7 +51,7 @@
     moved();
   });
   function moved() {
-    if (!busy && here() !== remote) { remote = here(); send('go'); }
+    if (!busy && !layered() && here() !== remote) { remote = here(); send('go'); }
   }
   document.addEventListener('deck:show', moved);
   document.addEventListener('deck:step', moved);

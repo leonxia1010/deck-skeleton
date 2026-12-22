@@ -187,7 +187,7 @@ function renderPanel(presentation: Presentation, slide: Slide, panel: Panel, bas
   const link = (url: string) => presentation.pkg.relate(slide.part, REL.hyperlink, url, true);
   const ctx = child({ ...base, link }, dumpPanel(panel));
   const macroWarning = (path: string, message: string) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
-  background(slide.root, panel.bg_color, ctx);
+  background(presentation, slide.part, slide.root, panel, ctx);
   const tree = find(find(slide.root, "p:cSld")!, "p:spTree")!;
   const blocks = expandBlocks(panel.blocks, macroWarning);
   const drawn = renderBlocks({ presentation, part: slide.part, tree }, blocks, ctx);

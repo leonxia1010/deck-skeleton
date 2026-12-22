@@ -1,11 +1,11 @@
 import type { Element } from "@xmldom/xmldom";
 import { createHash } from "node:crypto";
-import { blend } from "../forge/web/paint.ts";
 import { type Drawing, drawing, type PathDef, presetDrawing, type ShapeDef } from "../forge/web/preset-geometry.ts";
 import { PRESETS } from "./blocks/presets.ts";
 import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
-import { core, shapeId } from "./masters.ts";
+import { core, firstMaster, shapeId } from "./masters.ts";
+import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { SCHEME_COLORS, type SchemeColor, type Theme } from "./theme.ts";
@@ -15,6 +15,7 @@ export type Kept = Readonly<{ id: number; name: string; why: string }>;
 export type Slot = Readonly<{ bbox: readonly number[] | null; size: number | null }>;
 export type Layer = Readonly<{
   bg: string | null;
+  bgImage: string | null;
   blocks: readonly Block[];
   images: ReadonlyMap<string, LayerImage>;
   kept: readonly Kept[];
@@ -42,6 +43,7 @@ type Reader = Readonly<{
   format: Element | undefined;
   slots: Element | undefined;
   clrMap: Element | undefined;
+  local: boolean;
   textStyles: readonly (Element | undefined)[];
   images: Map<string, LayerImage>;
   kept: Kept[];
@@ -117,6 +119,7 @@ export function readPart(presentation: Presentation, part: PartName, where: stri
     format: themeElements && find(themeElements, "a:fmtScheme"),
     slots: themeElements && find(themeElements, "a:clrScheme"),
     clrMap: find(masterRoot, "p:clrMap"),
+    local: master !== firstMaster(presentation),
     textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
     images: new Map(),
     kept: [],
@@ -125,11 +128,12 @@ export function readPart(presentation: Presentation, part: PartName, where: stri
   };
   const scope: Scope = { part, where, frame: ROOT, groupFill: undefined };
   const own = background(root, scope, reader);
-  const [width, height] = presentation.slideSize().map(size => size / EMU_PER_PT) as [number, number];
-  const under: Block[] = own !== null && "image" in own ? [{ from: "bg", image: own.image, bbox: [0, 0, round(width), round(height)] }] : [];
+  const blocks = tree(root, scope, reader);
+  animations(root, blocks, scope, reader);
   return {
     bg: own !== null && "paint" in own ? own.paint : null,
-    blocks: [...under, ...tree(root, scope, reader)],
+    bgImage: own !== null && "image" in own ? own.image : null,
+    blocks,
     images: reader.images,
     kept: reader.kept,
     pageNumber: reader.numbers[0] ?? null,
@@ -141,6 +145,21 @@ function tree(root: Element, scope: Scope, reader: Reader): Block[] {
   const data = find(root, "p:cSld");
   const shapes = data && find(data, "p:spTree");
   return shapes ? elements(shapes).flatMap(element => top(element, scope, reader)) : [];
+}
+
+function animations(root: Element, blocks: readonly Block[], scope: Scope, reader: Reader): void {
+  const shapes = find(find(root, "p:cSld")!, "p:spTree")!;
+  const named = new Map([...walk(shapes)].filter(node => node.localName === "cNvPr").map(node => [Number(node.getAttribute("id")), node.getAttribute("name") ?? ""] as const));
+  const tops = new Map(elements(shapes).filter(shape => READERS[shape.localName ?? ""]).map(shape => [shapeId(shape), nonVisual(core(shape))] as const));
+  const ids = new Set(timingTargets(root).map(target => Number(target.getAttribute("spid"))));
+  for (const id of ids) {
+    const at = tops.get(id);
+    if (at?.placeholder) continue;
+    const count = blocks.filter(block => block.from === id || block.keep === id).length;
+    if (count === 1) continue;
+    const why = !named.has(id) ? "模板里没有这个形状" : !at ? "它在组里" : at.hidden ? "它是藏起来的" : count ? `它搬过来是 ${count} 块` : "它没搬过来";
+    reader.warnings.push(`${scope.where}上「${named.get(id) || id}」的动画转 PPTX 时去掉：${why}`);
+  }
 }
 
 function top(element: Element, scope: Scope, reader: Reader): Block[] {
@@ -592,7 +611,8 @@ function runSt(own: Element | undefined, defaults: readonly (Element | undefined
   if (flag("i", "0")) parts.push("italic");
   if (flag("u", "none")) parts.push("underline");
   if (flag("strike", "noStrike")) parts.push("strike");
-  parts.push(tone ? colorText(tone) : "#tx1");
+  const shown = tone ?? scheme("tx1", reader, undefined);
+  parts.push(shown ? colorText(shown) : "#tx1");
   const latin = face("a:latin", "lt");
   const ea = face("a:ea", "ea");
   if (latin) parts.push(`lt:${latin}`);
@@ -644,7 +664,8 @@ function evenly(stops: readonly Readonly<{ at: number; tone: Tone }>[], reader: 
     const [a, b] = [stops[after - 1]!, stops[after]!];
     if (Math.abs(b.at - at) < 1e-9) return b.tone;
     const t = (at - a.at) / (b.at - a.at);
-    return { name: null, rgb: rgbOf(blend(hex(resolved(a.tone, reader)), hex(resolved(b.tone, reader)), t)), alpha: a.tone.alpha + (b.tone.alpha - a.tone.alpha) * t };
+    const [from, to] = [resolved(a.tone, reader), resolved(b.tone, reader)];
+    return { name: null, rgb: from.map((channel, k) => channel + (to[k]! - channel) * t) as unknown as Rgb, alpha: a.tone.alpha + (b.tone.alpha - a.tone.alpha) * t };
   });
 }
 
@@ -690,8 +711,8 @@ function scheme(value: string, reader: Reader, placeholder: Tone | null | undefi
   const named = (SCHEME_COLORS as readonly string[]).includes(value)
     ? (value as SchemeColor)
     : (["bg1", "tx1", "bg2", "tx2"] as const).find(name => (reader.clrMap?.getAttribute(name) || STANDARD_SLOT[name]) === value);
-  if (named) return { name: named, rgb: rgbOf(reader.theme.colors[named] ?? "000000"), alpha: 1 };
-  const slot = reader.slots && find(reader.slots, `a:${value}` as Tag);
+  if (named && !reader.local) return { name: named, rgb: rgbOf(reader.theme.colors[named] ?? "000000"), alpha: 1 };
+  const slot = reader.slots && find(reader.slots, `a:${named ? reader.clrMap?.getAttribute(named) || STANDARD_SLOT[named] || named : value}` as Tag);
   const tone = slot && toneIn(slot, reader, undefined);
   return tone ? { ...tone, name: null } : null;
 }

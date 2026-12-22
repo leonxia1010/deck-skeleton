@@ -64,7 +64,7 @@ const text = (dir: string, file: string) => readFileSync(join(dir, file), "utf8"
 const raw = (dir: string, file: string) => JSON.parse(text(dir, file));
 const files = (dir: string) => Object.fromEntries(["deck.forge", ...readdirSync(join(dir, "pages")).map(f => `pages/${f}`)].map(f => [f, text(dir, f)]));
 const layer = (dir: string, name: string | null, lang: string) => (name === null ? raw(dir, "deck.forge").master : raw(dir, "deck.forge").layouts[name])[lang];
-const find = (list: { id: string }[], id: string) => list.find(b => b.id === id);
+const find = (list: Record<string, any>[], id: string): Record<string, any> | undefined => list.find(b => b.id === id);
 
 function layered(dir: string): void {
   const deck = raw(dir, "deck.forge");
@@ -264,6 +264,79 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       await run(`document.getElementById('ovb').click()`);
     }));
 
+  test("母版、版式改了没保存：挪页面上的东西、撤销这一下、给页面换版式，页上一直是改后的母版和版式；保存后刷新还是这样", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      await enter(0);
+      const from = await at("foot");
+      await drag(from, [from[0]!, from[1]! - (await pt(40))]);
+      await run(`T.row(1)`);
+      await click(await at("band"));
+      await key("Delete");
+      await key("m");
+      expect(await run(`T.master()`)).toBe(false);
+      const moved = (await run(`T.style('foot')`)) as string;
+      expect(moved).toContain("top:928px;");
+      const seen = async () => [await run(`T.here()`), await run(`T.style('foot')`), await run(`T.under('band')`), await run(`T.under('kept')`)];
+      expect(await seen()).toEqual(["stores", moved, null, "内页"]);
+      await click(await at("title"));
+      await key("ArrowRight");
+      expect(await seen()).toEqual(["stores", moved, null, "内页"]);
+      await key("z", { metaKey: true });
+      expect(await seen()).toEqual(["stores", moved, null, "内页"]);
+      await run(`T.go('sales')`);
+      await run(`T.press('开始', '版式 ▾')`);
+      await run(`T.choose('　内页')`);
+      await settled();
+      expect(await seen()).toEqual(["sales", moved, null, "内页"]);
+      await save();
+      await fresh(() => chrome.call("Page.reload", {}, session));
+      expect(await seen()).toEqual(["sales", moved, null, "内页"]);
+    }));
+
+  test("先挪页面上的东西、再改母版没保存：这一页两样都是改后的", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      await click(await at("title"));
+      await key("ArrowRight");
+      const title = await run(`T.style('title')`);
+      await key("Escape");
+      await enter(0);
+      const from = await at("foot");
+      await drag(from, [from[0]!, from[1]! - (await pt(40))]);
+      await key("m");
+      expect(await run(`T.here()`)).toBe("stores");
+      expect(await run(`T.style('title')`)).toBe(title);
+      expect(await run(`T.style('foot')`)).toContain("top:928px;");
+      await run(`window.DECK.ed.discard()`);
+    }));
+
+  test("母版里改字没保存，回到页面上看到的是改后的字", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      await enter(0);
+      await run(`T.type('foot', '母版里改的页脚')`);
+      await key("m");
+      expect(await run(`(window.DECK.current().el.querySelector('[data-master][data-id="foot"]') || {}).textContent`)).toBe("母版里改的页脚");
+      await run(`window.DECK.ed.discard()`);
+    }));
+
+  test("母版里改完一块马上接着改：预览回来不打断正在打的字，保存后是最后打的", () =>
+    withDeck(async deck => {
+      await enter(0);
+      await run(`(() => {
+        const unit = () => [...window.DECK.current().el.querySelectorAll('.b[data-id="foot"]')].find(n => !n.closest('[data-master]')).querySelector(':scope > .tb');
+        for (const text of ['第一回', '第二回']) { const u = unit(); window.DECK.ed.start(u); getSelection().selectAllChildren(u); document.execCommand('insertText', false, text); if (text === '第一回') window.DECK.ed.commit(); else window.typing = u; }
+      })()`);
+      await settled();
+      expect(await run(`[window.typing.isConnected, window.DECK.ed.cur() && window.DECK.ed.cur().el === window.typing]`)).toEqual([true, true]);
+      await run(`document.execCommand('insertText', false, '再加几个字')`);
+      await run(`window.DECK.ed.commit()`);
+      await settled();
+      await save();
+      expect(find(layer(deck.dir, null, "zh"), "foot")).toMatchObject({ tbox: "第二回再加几个字" });
+    }));
+
   test("原件只能选和删：拖、方向键、改大小都只给一句提示；删了保存从 deck.forge 里拿掉", () =>
     withDeck(async deck => {
       await enter(1);
@@ -346,6 +419,81 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       expect(await run(`document.body.classList.contains('sh')`)).toBe(true);
       await key("m");
       expect(await run(`document.body.classList.contains('nt-open')`)).toBe(true);
+    }));
+
+  test("讲者窗口开着时进母版视图：讲者窗口停在进来前那一页，那边翻页这边也不跟；退出后两边又对上", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      await run(`(() => {
+        const f = document.createElement('iframe');
+        document.body.appendChild(f);
+        window.pv = f.contentWindow;
+        window.told = [];
+        window.pv.addEventListener('message', e => window.told.push(e.data.index));
+        dispatchEvent(new MessageEvent('message', { source: window.pv, data: { kind: 'deck-pv', deck: window.DECK.id, type: 'hello' } }));
+      })()`);
+      const told = () => until("讲者窗口收到", () => run(`window.told.length && window.told`)) as Promise<number[]>;
+      expect(await told()).toEqual([2]);
+      await enter();
+      for (const row of [0, 2, 1]) await run(`T.row(${row})`);
+      await run(`dispatchEvent(new MessageEvent('message', { source: window.pv, data: { kind: 'deck-pv', deck: window.DECK.id, type: 'go', index: 0, lang: 'zh' } }))`);
+      expect([await run(`T.here()`), await run(`T.master()`)]).toEqual(["内页", true]);
+      await Bun.sleep(300);
+      expect(await told()).toEqual([2]);
+      await key("m");
+      expect(await run(`T.here()`)).toBe("stores");
+      await until("退出后讲者窗口跟回来", () => run(`window.told.at(-1) === 2 && window.told.length === 2`));
+      await run(`T.go('sales')`);
+      await until("普通视图里照旧跟着翻", () => run(`window.told.at(-1) === 3`));
+    }));
+
+  test("母版视图里改字撞车：只给「用我的」「用文件里的」，不给写成意见；字一直在，用我的写进文件；普通视图里照旧能写成意见", () =>
+    withDeck(async deck => {
+      const clash = async (file: string, edit: (r: Record<string, any>) => void) => {
+        const r = raw(deck.dir, file);
+        edit(r);
+        writeFileSync(join(deck.dir, file), JSON.stringify(r, null, 1));
+        await run(`window.DECK.ed.save()`);
+        const box = await until("冲突框", () => run(`(() => { const b = document.getElementById('ed-box'); return b.classList.contains('open') && b.textContent; })()`));
+        return [box, await run(`[...document.querySelectorAll('#ed-box button')].map(b => b.textContent)`)];
+      };
+      await enter(0);
+      await run(`T.type('foot', '母版里我改的')`);
+      const [box, buttons] = await clash("deck.forge", r => (find(r.master.zh, "foot")!.tbox = "AI 改的页脚"));
+      expect(box).toContain("文件里现在是：AI 改的页脚");
+      expect(buttons).toEqual(["用我的", "用文件里的"]);
+      expect(await run(`window.DECK.current().el.querySelector('.b[data-id="foot"]').textContent`)).toBe("母版里我改的");
+      await run(`[...document.querySelectorAll('#ed-box button')].find(b => b.textContent === '用我的').click()`);
+      await until("用我的写进文件", () => Promise.resolve(find(layer(deck.dir, null, "zh"), "foot")!.tbox === "母版里我改的"));
+      await key("m");
+      await run(`T.go('stores')`);
+      await run(`T.type('sub', '页面上我改的')`);
+      const [, onPage] = await clash(STORES, r => (find(r.zh.blocks, "sub")!.tbox = "AI 改的副标题"));
+      expect(onPage).toEqual(["用我的", "用文件里的", "写成一条意见给 AI"]);
+      await run(`[...document.querySelectorAll('#ed-box button')].find(b => b.textContent === '用文件里的').click()`);
+      await until("用文件里的", () => run(`window.DECK.unsaved() === 0`));
+    }));
+
+  test("母版视图里右栏批注进不去：标题不写第几页，对整份稿子说一句和新建批注是灰的，点页面批注不打开；退出后都回来", () =>
+    withDeck(async () => {
+      await run(`T.go('stores')`);
+      await run(`window.DECK.addMark('element', 'fix', '标题', window.DECK.current().el.querySelector('.b[data-id="title"]'), '标题再短一点')`);
+      await run(`window.DECK.rvEsc()`);
+      const panel = () => run(`(() => { const p = document.getElementById('rv'); return [p.querySelector('.rv-head b').textContent, p.querySelector('.rv-whole').disabled, p.querySelector('.rv-new').disabled]; })()`);
+      const card = () => run(`(() => { const c = document.getElementById('rv-card'); return c.classList.contains('open') ? c.textContent : null; })()`) as Promise<string | null>;
+      expect(await panel()).toEqual(["第 3 页", false, false]);
+      await enter();
+      expect(await panel()).toEqual(["母版视图", true, true]);
+      await run(`[...document.querySelectorAll('#rv .rv-seg button')].find(b => b.textContent.startsWith('全部')).click()`);
+      await click((await run(`(() => { const r = document.querySelector('#rv .rv-th').getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`)) as number[]);
+      expect([await card(), await run(`T.toast()`), await run(`T.here()`)]).toEqual([null, MV_NO, "内页"]);
+      await chrome.call("Input.dispatchKeyEvent", { type: "keyDown", key: "m", text: "m" }, session);
+      await chrome.call("Input.dispatchKeyEvent", { type: "keyUp", key: "m" }, session);
+      expect(await panel()).toEqual(["第 3 页", false, false]);
+      await run(`document.querySelector('#rv .rv-th').click()`);
+      const opened = await card();
+      expect(opened).toContain("标题再短一点");
+      expect(opened).not.toContain("原来挂的地方");
     }));
 
   test("没有版式的稿子也能进，只有一张母版；连母版都没写的，看到一张空母版", () =>

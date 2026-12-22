@@ -69,10 +69,6 @@ function rgb([hue, saturation, value]: Hsv): string {
   return [r, g, b].map(part => Math.round((part + offset) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 
-export function blend(from: string, to: string, t: number): string {
-  return rgb(mix(hsv(channels(from)), hsv(channels(to)), t));
-}
-
 function mix(a: Hsv, b: Hsv, t: number): Hsv {
   const [from, to] = [Number.isNaN(a[0]) ? b[0] : a[0], Number.isNaN(b[0]) ? a[0] : b[0]];
   const turn = mod(to - from + 180, 360) - 180;

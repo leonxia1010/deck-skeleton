@@ -101,3 +101,55 @@ export function makeTemplate(width = 720, height = 405, more: Edits = {}): Uint8
   entries["ppt/media/old.emf"] = emf();
   return zipSync(entries);
 }
+
+export function editTemplate(bytes: Uint8Array, edits: Edits, add: Readonly<Record<string, string | Uint8Array<ArrayBuffer>>> = {}): Uint8Array {
+  const entries = unzipSync(bytes);
+  for (const [name, edit] of Object.entries(edits)) entries[name] = strToU8(edit(strFromU8(entries[name]!)));
+  for (const [name, value] of Object.entries(add)) entries[name] = typeof value === "string" ? strToU8(value) : value;
+  return zipSync(entries);
+}
+
+export const NIGHT = "夜间内页";
+
+export function twoMasters(): Uint8Array {
+  const base = makeTemplate();
+  const entries = unzipSync(base);
+  const text = (name: string) => strFromU8(entries[name]!);
+  const scheme = (id: number, name: string, box: readonly number[], color: string) => shape(id, name, box, `<a:solidFill><a:schemeClr val="${color}"/></a:solidFill>`);
+  const ct = "application/vnd.openxmlformats-officedocument";
+  const rels = (inside: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${inside}</Relationships>`;
+  const toMaster = rels(`<Relationship Id="rId1" Type="${REL}/slideMaster" Target="../slideMasters/slideMaster2.xml"/>`);
+  const master = swap(
+    text("ppt/slideMasters/slideMaster1.xml")
+      .replace(/<p:sldLayoutIdLst>.*<\/p:sldLayoutIdLst>/, '<p:sldLayoutIdLst><p:sldLayoutId id="2147483700" r:id="rId1"/><p:sldLayoutId id="2147483701" r:id="rId2"/></p:sldLayoutIdLst>')
+      .replace(/<p:clrMap [^>]*>/, '<p:clrMap bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>'),
+    "</p:spTree>",
+    `${scheme(31, "second accent", [0, 0, 100, 20], "accent1")}</p:spTree>`,
+  );
+  const title = text("ppt/slideLayouts/slideLayout1.xml");
+  return editTemplate(
+    base,
+    {
+      "ppt/presentation.xml": xml => swap(xml, "</p:sldMasterIdLst>", '<p:sldMasterId id="2147483699" r:id="rId77"/></p:sldMasterIdLst>'),
+      "ppt/_rels/presentation.xml.rels": xml => swap(xml, "</Relationships>", `<Relationship Id="rId77" Type="${REL}/slideMaster" Target="slideMasters/slideMaster2.xml"/></Relationships>`),
+      "[Content_Types].xml": xml =>
+        swap(
+          xml,
+          "</Types>",
+          `<Override PartName="/ppt/slideMasters/slideMaster2.xml" ContentType="${ct}.presentationml.slideMaster+xml"/><Override PartName="/ppt/theme/theme2.xml" ContentType="${ct}.theme+xml"/>` +
+            `<Override PartName="/ppt/slideLayouts/slideLayout12.xml" ContentType="${ct}.presentationml.slideLayout+xml"/><Override PartName="/ppt/slideLayouts/slideLayout13.xml" ContentType="${ct}.presentationml.slideLayout+xml"/></Types>`,
+        ),
+    },
+    {
+      "ppt/slideMasters/slideMaster2.xml": master,
+      "ppt/slideMasters/_rels/slideMaster2.xml.rels": rels(
+        `<Relationship Id="rId1" Type="${REL}/slideLayout" Target="../slideLayouts/slideLayout12.xml"/><Relationship Id="rId2" Type="${REL}/slideLayout" Target="../slideLayouts/slideLayout13.xml"/><Relationship Id="rId3" Type="${REL}/theme" Target="../theme/theme2.xml"/>`,
+      ),
+      "ppt/theme/theme2.xml": text("ppt/theme/theme1.xml").replace(/<a:accent1>.*?<\/a:accent1>/, '<a:accent1><a:srgbClr val="FF00FF"/></a:accent1>'),
+      "ppt/slideLayouts/slideLayout12.xml": swap(title, "</p:spTree>", `${scheme(40, "second title", [200, 200, 100, 50], "accent1")}</p:spTree>`),
+      "ppt/slideLayouts/_rels/slideLayout12.xml.rels": toMaster,
+      "ppt/slideLayouts/slideLayout13.xml": swap(swap(title, 'name="Title Slide"', `name="${NIGHT}"`), "</p:spTree>", `${scheme(41, "accent", [200, 200, 100, 50], "accent1")}${scheme(42, "paper", [320, 200, 100, 50], "bg1")}${shape(43, "note", [200, 300, 200, 30], "<a:noFill/>", undefined, '<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN"/><a:t>夜里</a:t></a:r></a:p></p:txBody>')}</p:spTree>`).replace(' type="title"', ""),
+      "ppt/slideLayouts/_rels/slideLayout13.xml.rels": toMaster,
+    },
+  );
+}

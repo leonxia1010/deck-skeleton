@@ -4,7 +4,7 @@ import type { Json, Raw } from "./deck.ts";
 
 const OPEN = "";
 const CLOSE = "";
-const SLIDE = /^ppt\/slides\/slide\d+\.xml$/;
+const PART = /^ppt\/(?:slides\/slide|slideLayouts\/slideLayout|slideMasters\/slideMaster)\d+\.xml$/;
 const MARKED = new RegExp(`<a:rPr\\b([^>]*?)(/?)>((?:(?!<a:rPr\\b)[\\s\\S])*?<a:t>)${OPEN}(-?\\d+(?:\\.\\d+)?)${CLOSE}`, "g");
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -29,9 +29,9 @@ export function markBaselines(node: Json): Json {
 
 export function applyBaselines(path: string): void {
   const files = unzipSync(readFileSync(path));
-  const slides = Object.keys(files).filter(name => SLIDE.test(name) && strFromU8(files[name]!).includes(OPEN));
-  if (!slides.length) return;
-  for (const name of slides) {
+  const marked = Object.keys(files).filter(name => PART.test(name) && strFromU8(files[name]!).includes(OPEN));
+  if (!marked.length) return;
+  for (const name of marked) {
     const xml = strFromU8(files[name]!).replace(MARKED, (_, attrs: string, closed: string, between: string, shift: string) =>
       `<a:rPr${attrs} baseline="${Math.round(Number(shift) * 1000)}"${closed}>${between}`);
     files[name] = strToU8(xml.replaceAll(new RegExp(`${OPEN}-?\\d+(?:\\.\\d+)?${CLOSE}`, "g"), ""));

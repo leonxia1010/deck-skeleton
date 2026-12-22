@@ -104,6 +104,8 @@ function wrap(block: Block, kind: string, part: Part): string {
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;
 }
 
+export const KEPT_LABEL = /<div class="b" data-kind="keep"[^>]*><div class="ph"[^>]*>[^<]*<\/div>/g;
+
 function keep(block: Block): Part | null {
   const bbox = resolveBbox(block);
   return bbox === null ? null : placeholder(bbox, typeof block.name === "string" && block.name ? block.name : `原件 ${str(block.keep!)}`);

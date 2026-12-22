@@ -337,6 +337,7 @@
   function openCard(id) {
     var hit = byId(id);
     if (!hit) return;
+    if (shut()) { D.noComment(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return; }
     keepTyped();
     draft = null;
     openId = id;
@@ -349,6 +350,7 @@
     var box = card.querySelector('textarea');
     if (box) box.focus();
   }
+  function shut() { return !!(D.noComment && D.noComment(true)); }
   function refused() {
     if (D.noComment && D.noComment()) return true;
     if (!D.ed || !D.ed.pages || !D.ed.pages.fresh(D.current().name)) return false;
@@ -356,7 +358,7 @@
     return true;
   }
   function start(a, quote, pt) {
-    if (refused()) return;
+    if (refused()) return false;
     keepTyped();
     var c = D.current();
     openId = null;
@@ -366,6 +368,7 @@
     if (!isOpen) toggle(); else redraw();
     var box = card.querySelector('textarea');
     if (box) box.focus();
+    return true;
   }
   function post(text, quiet) {
     text = text.trim();
@@ -477,8 +480,9 @@
 
   function addMark(kind, tag, quote, node, note) {
     var c = D.current(), a = anchorOf(node, c);
-    start(a, a.kind === 'el' ? quote : '');
+    if (!start(a, a.kind === 'el' ? quote : '')) return false;
     if (note) post(note);
+    return true;
   }
   D.addMark = addMark;
   D.right = { open: function (k) { tab = k; if (isOpen) render(); else toggle(); }, tab: function () { return tab; }, redraw: function () { if (isOpen) render(); } };
@@ -499,7 +503,7 @@
     var c = D.current();
     panel.innerHTML = '';
     var head = el('div', 'rv-head');
-    head.appendChild(el('b', '', t('第 ' + (c.index + 1) + ' 页', 'Slide ' + (c.index + 1))));
+    head.appendChild(el('b', '', shut() ? t('母版视图', 'Master view') : t('第 ' + (c.index + 1) + ' 页', 'Slide ' + (c.index + 1))));
     var close = el('button', 'rv-x', '×');
     close.title = t('收起右栏', 'Close the panel');
     close.onclick = toggle;
@@ -554,6 +558,7 @@
     var add = el('button', 'rv-btn rv-new' + (mode ? ' on' : ''), mode ? t('点页面上一处，或拖一个框', 'Click a spot or drag a box') : t('＋ 新建批注', '+ New comment'));
     add.title = t('新建批注（C）', 'New comment (C)');
     add.onclick = function () { newComment(); };
+    add.disabled = shut();
     panel.appendChild(add);
     var whole = field(t('对整份稿子说一句，回车发出', 'Say something about the whole deck, Enter to send'), function (v) {
       if (!v.trim()) return;
@@ -563,6 +568,7 @@
       render();
     });
     whole.className = 'rv-whole';
+    whole.disabled = shut();
     panel.appendChild(whole);
 
     var rows = [];

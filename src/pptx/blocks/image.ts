@@ -150,6 +150,11 @@ function convert(path: string): Uint8Array {
   return webpToPng(bytes);
 }
 
+export function imageBytes(path: string, bbox: BBox): Uint8Array {
+  const loaded = load(path, bbox, null, null);
+  return loaded.blob ?? readBytes(loaded.path);
+}
+
 function load(path: string, bbox: BBox, stroke: string | null, fill: string | null): Source {
   const kind = suffix(path).toLowerCase();
   if (PASS_THROUGH.has(kind)) return { path, blob: null };

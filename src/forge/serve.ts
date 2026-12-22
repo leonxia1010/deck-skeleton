@@ -8,7 +8,7 @@ import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/ser
 import { build, pageHtml } from "./build.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
 import { edit, editState, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo } from "./edit.ts";
-import { requireImported } from "./import.ts";
+import { NotImported } from "./import.ts";
 
 type Stamp = Map<string, string>;
 
@@ -98,9 +98,10 @@ export class ForgeService {
     return token;
   }
 
-  private async rebuildNow(tokens: string[] | null = null): Promise<void> {
+  private async rebuildNow(tokens: string[] | null = null): Promise<unknown> {
     const before = sources(this.root);
     const ours = tokens !== null && sameStamps(before, this.seen);
+    let failed: unknown = null;
     try {
       const { info, written } = await build(this.root, null, quiet);
       this.fonts = info.fonts;
@@ -109,21 +110,23 @@ export class ForgeService {
       this.builds.set(this.indexMtime(), ours ? tokens : null);
       [...this.builds.keys()].slice(0, -KEEP_BUILDS).forEach(old => this.builds.delete(old));
     } catch (e) {
+      failed = e;
       const said = plainMessage(e);
       if (said === null) console.error(e);
       this.error = said ?? `拼装出错了：${e instanceof Error ? e.message : String(e)}`;
     }
     this.seen = before;
+    return failed;
   }
 
   async start(): Promise<void> {
-    await this.serial(() => this.rebuildNow());
-    if (this.error && !existsSync(this.index)) throw new DeckError(this.error);
+    const failed = await this.serial(() => this.rebuildNow());
+    if (failed instanceof NotImported || (this.error && !existsSync(this.index))) throw new DeckError(this.error);
     if (this.error) console.log(`注意，拼装失败，先放上一次拼好的 index.html：${this.error}`);
   }
 
-  fresh(): Promise<void> {
-    return this.serial(() => (sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow()));
+  async fresh(): Promise<void> {
+    await this.serial(() => (sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow()));
   }
 
   private reviewRev(): string {
@@ -208,8 +211,8 @@ export class ForgeService {
       return this.tokened(done, done.change !== null);
     });
     if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
-      const seen = preview(this.root, body, this.shown);
-      return { ...pageHtml(loadDeck(this.root, false, new Map([[seen.file, seen.raw]])), seen.file), ...seen };
+      const { given, ...seen } = preview(this.root, body, this.shown);
+      return { ...pageHtml(loadDeck(this.root, false, given), seen.file), ...seen };
     });
     if (req.method === "POST" && path === "/api/asset") return this.changeSource(req, body => {
       const { src } = storeAsset(this.root, body);
@@ -238,7 +241,6 @@ export class ForgeService {
 }
 
 export async function serve(root: string, port: number, lan: boolean): Promise<void> {
-  requireImported(loadDeck(root));
   const service = new ForgeService(root);
   await service.start();
   try {
