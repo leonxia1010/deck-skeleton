@@ -665,7 +665,8 @@ function evenly(stops: readonly Readonly<{ at: number; tone: Tone }>[], reader: 
     if (Math.abs(b.at - at) < 1e-9) return b.tone;
     const t = (at - a.at) / (b.at - a.at);
     const [from, to] = [resolved(a.tone, reader), resolved(b.tone, reader)];
-    return { name: null, rgb: from.map((channel, k) => channel + (to[k]! - channel) * t) as unknown as Rgb, alpha: a.tone.alpha + (b.tone.alpha - a.tone.alpha) * t };
+    const mix = (start: number, end: number) => start + (end - start) * t;
+    return { name: null, rgb: [mix(from[0], to[0]), mix(from[1], to[1]), mix(from[2], to[2])], alpha: mix(a.tone.alpha, b.tone.alpha) };
   });
 }
 
@@ -678,7 +679,12 @@ function resolved(tone: Tone, reader: Reader): Rgb {
 }
 
 function rgbOf(text: string): Rgb {
-  return [0, 2, 4].map(at => parseInt(text.slice(at, at + 2), 16) / 255) as unknown as Rgb;
+  const channel = (at: number) => parseInt(text.slice(at, at + 2), 16) / 255;
+  return [channel(0), channel(2), channel(4)];
+}
+
+function eachChannel([r, g, b]: Rgb, change: (channel: number) => number): Rgb {
+  return [change(r), change(g), change(b)];
 }
 
 function hex(rgb: Rgb): string {
@@ -697,7 +703,7 @@ const BASES: Readonly<Record<string, (element: Element, reader: Reader, placehol
     const value = PRESET_COLORS[element.getAttribute("val") ?? ""];
     return value ? plain(value) : null;
   },
-  scrgbClr: element => ({ name: null, rgb: ["r", "g", "b"].map(name => fromLinear(number(element, name) / 100000)) as unknown as Rgb, alpha: 1 }),
+  scrgbClr: element => ({ name: null, rgb: eachChannel([number(element, "r"), number(element, "g"), number(element, "b")], channel => fromLinear(channel / 100000)), alpha: 1 }),
   hslClr: element => ({ name: null, rgb: fromHsl([number(element, "hue") / 60000 / 360, number(element, "sat") / 100000, number(element, "lum") / 100000]), alpha: 1 }),
   schemeClr: (element, reader, placeholder) => scheme(element.getAttribute("val") ?? "", reader, placeholder),
 };
@@ -736,9 +742,9 @@ const TRANSFORMS: Readonly<Record<string, (tone: Tone, value: number) => Tone>> 
   satOff: (tone, value) => hsl(tone, ([h, s, l]) => [h, s + value, l]),
   hueMod: (tone, value) => hsl(tone, ([h, s, l]) => [h * value, s, l]),
   hueOff: (tone, value) => hsl(tone, ([h, s, l]) => [h + (value * 100000) / 60000 / 360, s, l]),
-  shade: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map(channel => fromLinear(toLinear(channel) * value)) as unknown as Rgb }),
-  tint: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map(channel => fromLinear(1 - (1 - toLinear(channel)) * value)) as unknown as Rgb }),
-  inv: tone => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map(channel => 1 - channel) as unknown as Rgb }),
+  shade: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: eachChannel(tone.rgb, channel => fromLinear(toLinear(channel) * value)) }),
+  tint: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: eachChannel(tone.rgb, channel => fromLinear(1 - (1 - toLinear(channel)) * value)) }),
+  inv: tone => ({ name: null, alpha: tone.alpha, rgb: eachChannel(tone.rgb, channel => 1 - channel) }),
   gray: tone => {
     const luma = 0.299 * tone.rgb[0] + 0.587 * tone.rgb[1] + 0.114 * tone.rgb[2];
     return { name: null, alpha: tone.alpha, rgb: [luma, luma, luma] };
