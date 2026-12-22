@@ -3,6 +3,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { freePort, hasChrome, REPO, spawn, tempDir } from "../harness.ts";
+import { edit, editState, Shown } from "../../src/forge/edit.ts";
 import { BRAND, editTemplate, emu, EXTRAS, makeTemplate, NIGHT, twoMasters } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -413,5 +414,44 @@ describe("主题字体", () => {
     const html = readFileSync(join(dir, "index.html"), "utf8");
     expect([html.includes("甲宋"), html.includes("乙宋")]).toEqual([true, false]);
     expect(fonts(pptx(dir)["ppt/theme/theme1.xml"]!)).toEqual(["甲宋", "甲宋", "甲宋", "甲宋"]);
+  });
+});
+
+describe("在网页上给导入的版式改名", () => {
+  const renamed = (dir: string, layout: string, value: string) => {
+    const shown = new Shown();
+    expect(edit(dir, { file: "deck.forge", rev: editState(dir, shown).revs["deck.forge"]!, layout, op: "rename", value }, shown).change?.op).toBe("rename");
+  };
+  const layoutNames = (files: Record<string, string>) => Object.entries(files).filter(([part]) => /^ppt\/slideLayouts\/[^/]+\.xml$/.test(part)).map(([, xml]) => /<p:cSld name="([^"]*)"/.exec(xml)![1]);
+
+  test("以前导入、没写 from 的版式改了名：PPTX 里叫新名字，还是模板里原来那个版式，原件、占位符和改名前一字不差", () => {
+    const dir = imported();
+    const raw = readJson(dir, "deck.forge");
+    for (const layer of Object.values(raw.layouts) as Raw[]) delete layer.from;
+    writeJson(dir, "deck.forge", raw);
+    writeJson(dir, "pages/01-a.forge", own("a", { layout: EXTRAS }));
+    const before = layoutXml(pptx(dir), EXTRAS);
+    expect(before).toContain('name="grid"');
+    expect(before).toContain("<p:ph ");
+    renamed(dir, EXTRAS, "我的分节");
+    expect([readJson(dir, "deck.forge").layouts["我的分节"].from, readJson(dir, "pages/01-a.forge").layout]).toEqual([EXTRAS, "我的分节"]);
+    const files = pptx(dir);
+    expect(layoutNames(files)).not.toContain(EXTRAS);
+    expect(layoutXml(files, "我的分节").replace('<p:cSld name="我的分节"', `<p:cSld name="${EXTRAS}"`)).toBe(before);
+  });
+
+  test("自己加的版式改了名：from 记着的名字模板里没有，PPTX 里照没有模板版式新建一个，画上自己的块，不报错", () => {
+    const dir = imported();
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts["手写"] = { zh: [{ id: "mine", rect: "", bbox: [10, 10, 40, 40], fill: "#accent1" }] };
+    writeJson(dir, "deck.forge", raw);
+    writeJson(dir, "pages/02-b.forge", { layout: "手写", zh: { blocks: [] } });
+    renamed(dir, "手写", "手写页");
+    expect(readJson(dir, "deck.forge").layouts["手写页"].from).toBe("手写");
+    const done = forge(dir, "pptx", "--lang", "zh", "-o", join(dir, "out.pptx"));
+    expect([done.code, done.err]).toEqual([0, ""]);
+    const files = pptx(dir);
+    expect(names(layoutXml(files, "手写页"))).toEqual(["mine"]);
+    expect(layoutNames(files).filter(name => name === "手写页" || name === "手写")).toEqual(["手写页"]);
   });
 });
