@@ -28574,6 +28574,54 @@ function reframe(b, from, to) {
   return reshape(b, { at: ([x, y]) => [to[0] + (x - from[0]) * sx, to[1] + (y - from[1]) * sy], sx, sy });
 }
 
+// src/forge/shape.ts
+var isObject2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var wrong = (v, want) => ({ at: "", says: `${v === undefined ? "\u6CA1\u5199" : "\u4E0D\u5BF9"}\uFF0C\u8981\u5199\u6210${want}` });
+function shape3(fault) {
+  return { fault, fits: (v) => fault(v) === null };
+}
+function leaf(want, is) {
+  return shape3((v) => is(v) ? null : wrong(v, want));
+}
+var text3 = leaf("\u4E00\u4E32\u5B57", (v) => typeof v === "string");
+var textOrNull = leaf("\u4E00\u4E32\u5B57\u6216 null", (v) => typeof v === "string" || v === null);
+var number4 = leaf("\u4E00\u4E2A\u6570", (v) => typeof v === "number");
+var raw = leaf(" {\u2026}", (v) => isObject2(v));
+var json2 = leaf("\u4E00\u4E2A\u503C", (v) => v !== undefined);
+function oneOf(values) {
+  return leaf(` ${values.join("\u3001")}`, (v) => values.some((x) => x === v));
+}
+function maybe(inner) {
+  return shape3((v) => v === undefined ? null : inner.fault(v));
+}
+function object2(fields) {
+  return shape3((v) => {
+    if (!isObject2(v))
+      return wrong(v, " {\u2026}");
+    for (const [key, inner] of Object.entries(fields)) {
+      const fault = inner.fault(v[key]);
+      if (fault)
+        return { at: `\u7684 ${key} ${fault.at}`, says: fault.says };
+    }
+    return null;
+  });
+}
+function list4(inner) {
+  return shape3((v) => {
+    if (!Array.isArray(v))
+      return wrong(v, "\u5217\u8868 [\u2026]");
+    for (const [k, item] of v.entries()) {
+      const fault = inner.fault(item);
+      if (fault)
+        return { at: `\u7B2C ${k + 1} \u9879${fault.at}`, says: fault.says };
+    }
+    return null;
+  });
+}
+function rule(inner, broken) {
+  return shape3((v) => inner.fits(v) ? broken(v) : inner.fault(v));
+}
+
 // src/forge/edit.ts
 var OPS = ["text", "bbox", "line", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del"];
 var HISTORY = join16("review", "changes.json");
@@ -28587,6 +28635,39 @@ var CLASH = Symbol("clash");
 var PAGE = "";
 var SHAPES3 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 var KEPT = 16;
+var STEP = rule(object2({ lang: text3, key: maybe(text3), at: maybe(number4), prev: maybe(textOrNull), next: maybe(textOrNull), in: maybe(text3), old: maybe(json2), new: maybe(json2) }), (s) => {
+  if (s.key !== undefined)
+    return null;
+  if (s.old === undefined && s.new === undefined)
+    return { at: "\u7684 key ", says: "\u6CA1\u5199\uFF0C\u8981\u5199\u6210\u4E00\u4E32\u5B57" };
+  const part = ["old", "new"].find((k) => s[k] !== undefined && !isRaw6(s[k]));
+  return part ? { at: `\u7684 ${part} `, says: "\u4E0D\u5BF9\uFF0C\u6CA1\u5199 key \u65F6\u8981\u5199\u6210\u6574\u5757 {\u2026}" } : null;
+});
+var CUT = object2({ at: number4, old: text3, new: text3 });
+var SHEET = object2({ body: raw, prev: textOrNull, next: textOrNull, of: maybe(text3), first: maybe(oneOf([true])), cut: CUT });
+var RENAMED = object2({ was: text3, from: maybe(json2) });
+var CHANGE = rule(object2({
+  file: leaf(` ${DECK_FILE} \u6216 pages/\u67D0\u9875.forge`, (v) => typeof v === "string" && isSource(v)),
+  layout: maybe(text3),
+  id: text3,
+  ts: text3,
+  by: text3,
+  op: oneOf(OPS),
+  lang: text3,
+  block: text3,
+  steps: list4(STEP),
+  batch: maybe(text3),
+  what: maybe(text3),
+  rename: maybe(RENAMED),
+  sheet: maybe(SHEET)
+}), (c) => {
+  const ops = { rename: ["rename"], sheet: SHEETS };
+  const extra = ["rename", "sheet"].find((k) => c[k] !== undefined && !ops[k].includes(c.op));
+  if (extra)
+    return { at: `\u7684 ${extra} `, says: `\u591A\u4E86\uFF0Cop \u662F ${ops[extra].join("\u3001")} \u65F6\u624D\u5199` };
+  return c.op === "rename" ? object2({ layout: text3, rename: RENAMED }).fault(c) : SHEETS.includes(c.op) ? object2({ layout: text3, sheet: SHEET }).fault(c) : null;
+});
+var isSource = (file) => file === DECK_FILE || /^pages\/[^/\\]+\.forge$/.test(file);
 var isRaw6 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function partOf(at) {
@@ -28648,7 +28729,7 @@ function forgeFiles(root) {
   return [DECK_FILE, ...pages.map((f) => `pages/${f}`)];
 }
 function checkFile(root, file) {
-  if (file !== DECK_FILE && !/^pages\/[^/\\]+\.forge$/.test(file))
+  if (!isSource(file))
     throw new BadRequest(`file \u8981\u5199 ${DECK_FILE} \u6216 pages/\u67D0\u9875.forge`);
   if (!existsSync13(join16(root, file)))
     throw new Conflict(`${file} \u4E0D\u5728\u4E86\uFF0C\u5237\u65B0\u518D\u6539`);
@@ -29259,10 +29340,18 @@ function readHistory(root) {
   const path = join16(root, HISTORY);
   if (!existsSync13(path))
     return { applied: [], undone: [] };
-  const data = parseRaw(readFileSync19(path, "utf8"), HISTORY);
-  if (!Array.isArray(data.applied) || !Array.isArray(data.undone))
+  const data = parseRaw(readFileSync19(path, "utf8"), HISTORY), { applied, undone } = data;
+  if (!Array.isArray(applied) || !Array.isArray(undone))
     throw new BrokenFile(`${HISTORY} \u5199\u574F\u4E86\uFF0C\u8981\u5199\u6210 {"applied": [\u2026], "undone": [\u2026]}`);
-  return data;
+  return { ...data, applied: changesIn(applied, "applied", "\u64A4\u9500"), undone: changesIn(undone, "undone", "\u91CD\u505A") };
+}
+function changesIn(entries, where, verb) {
+  return entries.map((entry, k) => {
+    if (CHANGE.fits(entry))
+      return entry;
+    const { at, says } = CHANGE.fault(entry);
+    throw new BrokenFile(`${HISTORY} \u5199\u574F\u4E86\uFF1A${where} \u91CC\u7B2C ${k + 1} \u6761${at}${says}\u3002\u628A\u8FD9\u4E00\u6761\u6539\u597D\u518D\u8BD5\uFF1B\u6539\u4E0D\u597D\u5C31\u5220\u6389\u8FD9\u4E00\u6761\uFF0C\u90A3\u5904\u6539\u52A8\u4EE5\u540E\u4E0D\u80FD${verb}\uFF0C\u7A3F\u5B50\u4E0D\u53D8`);
+  });
 }
 function writeHistory(root, history) {
   mkdirSync6(join16(root, "review"), { recursive: true });
@@ -29735,6 +29824,7 @@ function replaceAll2(root, body, shown) {
     throw new Conflict("\u66FF\u6362\u6210\u7684\u5B57\u91CC\u53EA\u6709\u7A7A\u767D");
   const all = langsOf(root);
   const wanted = Array.isArray(body.langs) && body.langs.length ? all.filter((l) => body.langs.includes(l)) : all;
+  const history = body.write === true ? readHistory(root) : null;
   const batch = "b" + Date.now().toString(36), what = `\u5168\u90E8\u66FF\u6362\uFF1A${find} \u2192 ${to}`;
   const hits = [], made = [], files = [];
   for (const file of forgeFiles(root)) {
@@ -29771,7 +29861,7 @@ function replaceAll2(root, body, shown) {
             changes.push({ id: changeId(), ts: stamp3(), by, op: "text", ...whereOf(part), lang, block: id, steps, batch, what });
         }
       }
-    if (body.write !== true || !changes.length)
+    if (!history || !changes.length)
       continue;
     for (const c of changes)
       apply({ ...doc, part: partOf(c) }, c.block, c.steps, true, (lang) => label4(partOf(c), lang, c.block));
@@ -29779,9 +29869,8 @@ function replaceAll2(root, body, shown) {
     made.push(...changes);
     files.push(file);
   }
-  if (!made.length)
+  if (!history || !made.length)
     return { hits, batch: null, files };
-  const history = readHistory(root);
   history.applied.push(...made);
   history.undone = [];
   writeHistory(root, history);

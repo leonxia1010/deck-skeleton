@@ -2350,7 +2350,7 @@
   D.shell = { view: function () { return view; }, set: setView, select: select, sel: one };
 
   get('api/edit').then(function (res) {
-    if (res.code !== 200) return;
+    if (res.code !== 200) { D.toast(res.body.error); return; }
     served = true;
     local = !!res.body.local;
     revs = res.body.revs;
