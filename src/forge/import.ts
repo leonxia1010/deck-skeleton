@@ -108,17 +108,20 @@ function visible(presentation: Presentation, part: PartName): boolean {
   return topShapes(root).some(shape => !nonVisual(shape).hidden) || !!find(find(root, "p:cSld")!, "p:bg");
 }
 
-function wanted(presentation: Presentation, used: ReadonlySet<string>): [Layout, From][] {
+function wanted(presentation: Presentation, used: ReadonlySet<string>): { taken: [Layout, From][]; left: From[] } {
   const master = firstMaster(presentation);
   const count = new Map<string, number>();
-  return presentation.layouts().flatMap((layout): [Layout, From][] => {
+  const taken: [Layout, From][] = [], left: From[] = [];
+  for (const layout of presentation.layouts()) {
     const from = refOf(layout.name, (count.get(layout.name) ?? 0) + 1);
     count.set(layout.name, (count.get(layout.name) ?? 0) + 1);
     const own = presentation.pkg.related(layout.part, REL.slideMaster)[0]!;
     const showsMaster = presentation.pkg.xml(layout.part).documentElement!.getAttribute("showMasterSp") !== "0";
     const take = used.has(refKey(from)) || visible(presentation, layout.part) || (own !== master && showsMaster && visible(presentation, own));
-    return take ? [[layout, from]] : [];
-  });
+    if (take) taken.push([layout, from]);
+    else left.push(from);
+  }
+  return { taken, left };
 }
 
 function piece(read: Read, name: string | null, master: boolean, from: From | null = null): Piece {
@@ -196,14 +199,16 @@ function merged(old: Json | undefined, fresh: Piece | undefined, langs: readonly
   return out;
 }
 
-function rename(layouts: Piece[], deck: Deck): void {
-  const before = new Map<string, string>();
-  for (const [name, layer] of deck.layouts) if (!before.has(refKey(layer.from ?? name))) before.set(refKey(layer.from ?? name), name);
+function rename(layouts: readonly Piece[], deck: Deck): Piece[] {
+  const before = new Map<string, string[]>();
+  for (const [name, layer] of deck.layouts) before.set(refKey(layer.from ?? name), [...(before.get(refKey(layer.from ?? name)) ?? []), name]);
+  const twins: Piece[] = [];
   const taken = new Set(deck.layouts.keys());
   for (const p of layouts) {
     const old = before.get(refKey(p.from!));
-    if (old !== undefined) {
-      p.name = old;
+    if (old) {
+      p.name = old[0]!;
+      twins.push(...old.slice(1).map(name => ({ ...p, name, warnings: [] })));
       continue;
     }
     const base = p.name!;
@@ -214,6 +219,7 @@ function rename(layouts: Piece[], deck: Deck): void {
     if (name !== base) p.alias = base;
     p.name = name;
   }
+  return [...layouts, ...twins];
 }
 
 function mapping(deck: Deck): Map<string, string> {
@@ -228,6 +234,12 @@ function mapping(deck: Deck): Map<string, string> {
 
 function hasContent(deck: Deck): boolean {
   return deck.pages.some(p => [...p.sides.values()].some(side => side.blocks.length > 0));
+}
+
+function leftLine(left: readonly From[], langs: readonly string[]): string {
+  const name = (from: From) => (typeof from === "string" ? from : `${from.name}（同名的第 ${from.nth} 个）`).replace(/\s+/g, " ");
+  const first = left[0]!, line = `${JSON.stringify(typeof first === "string" ? first : `${first.name} ${first.nth}`)}: {"from": ${typeof first === "string" ? JSON.stringify(first) : `{"name": ${JSON.stringify(first.name)}, "nth": ${first.nth}}`}, ${langs.map(l => `${JSON.stringify(l)}: []`).join(", ")}}`;
+  return `没搬的版式 ${left.length} 个（只有占位符，也没有页面用）：${left.map(name).join("、")}。转出的 PPTX 里没有它们。要留哪个，在 ${DECK_FILE} 的 layouts 里加一行，如 ${line}`;
 }
 
 function slotText(label: string, slot: Slot): string {
@@ -248,12 +260,12 @@ export function importTemplate(root: string, given: string, replace: boolean, sa
   const pages = mapping(deck);
   const used = new Set([...deck.pages.flatMap(p => (p.layout ? [p.layout] : [])), ...pages.values()]);
   const master = piece(readPart(presentation, firstMaster(presentation), "模板母版", theme), null, true);
-  const layouts = wanted(presentation, new Set([...used].map(name => refKey(deck.layouts.get(name)?.from ?? name)))).map(([layout, from]) => layoutPiece(presentation, layout, from, theme));
+  const { taken, left } = wanted(presentation, new Set([...used, ...deck.layouts.keys()].map(name => refKey(deck.layouts.get(name)?.from ?? name))));
+  const layouts = rename(taken.map(([layout, from]) => layoutPiece(presentation, layout, from, theme)), deck);
   const all = [master, ...layouts];
   named(all, takenIds(deck));
   const raw = deck.raw;
   const oldLayouts = isRaw(raw.layouts) ? raw.layouts : {};
-  rename(layouts, deck);
   const names = [...new Set([...Object.keys(oldLayouts), ...layouts.map(l => l.name!)])];
   const changes: Change[] = [];
   const change = (label: string, piece: Piece | undefined): Change => {
@@ -316,6 +328,7 @@ export function importTemplate(root: string, given: string, replace: boolean, sa
   if (JSON.stringify(json) !== before) writeFileSync(join(root, "deck.json"), formatForge(json));
   save(deck, [DECK_FILE, ...deck.pages.filter(p => moved.includes(p.name)).map(p => `pages/${p.file}`)]);
   report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
+  if (left.length) say(leftLine(left, deck.langs));
   for (const line of textDefaults(presentation)) say(`注意，${line}`);
 }
 

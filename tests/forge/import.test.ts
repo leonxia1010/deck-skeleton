@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { freePort, hasChrome, REPO, spawn, tempDir } from "../harness.ts";
 import { edit, editState, Shown } from "../../src/forge/edit.ts";
@@ -354,6 +354,43 @@ describe("重新导入", () => {
   });
 });
 
+describe("在网页上管过版式以后再导入", () => {
+  test("复制出来的版式也换成新模板的，原件还在，自己加的块留下，块 id 不重名；两个版式都还认同一个模板版式", () => {
+    const dir = imported();
+    const twin = `${EXTRAS} 副本`;
+    manage(dir, { op: "layout-copy", layout: EXTRAS, value: twin });
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts[twin].zh.push({ id: "mine", rect: "", bbox: [0, 0, 10, 10] });
+    writeJson(dir, "deck.forge", raw);
+    const plan = forge(dir, "import-template", "base.pptx");
+    const count = raw.layouts[EXTRAS].zh.length;
+    expect(plan.out).toContain(`版式「${twin}」：换掉来自模板的 ${count} 块，换上 ${count} 块；留下自己加的 1 块（mine）`);
+    const done = forge(dir, "import-template", "base.pptx", "--replace");
+    expect([done.code, done.err]).toEqual([0, ""]);
+    const after = readJson(dir, "deck.forge").layouts;
+    expect(Object.keys(after)).toEqual(Object.keys(raw.layouts));
+    const from = (name: string) => after[name].zh.map((b: Raw) => b.from ?? b.keep ?? b.id);
+    expect(from(twin)).toEqual([...from(EXTRAS), "mine"]);
+    expect([after[twin].from, after[EXTRAS].from, after[twin].master]).toEqual([EXTRAS, EXTRAS, false]);
+    expect(forge(dir, "build").code).toBe(0);
+    expect(layoutXml(checked(dir), twin)).toContain('name="grid"');
+  });
+
+  test("只有占位符、没页面用的版式不搬，清单里点名，说转出的 PPTX 里没有；照清单说的加一行，PPTX 里就有它，再导入也留着", () => {
+    const dir = deck();
+    const done = forge(dir, "import-template", "base.pptx");
+    expect(done.out).toContain("没搬的版式 8 个（只有占位符，也没有页面用）：Title Slide、Title and Content、");
+    expect(done.out).toContain('转出的 PPTX 里没有它们。要留哪个，在 deck.forge 的 layouts 里加一行，如 "Title Slide": {"from": "Title Slide", "zh": []}');
+    const raw = readJson(dir, "deck.forge");
+    raw.layouts["Title Slide"] = { from: "Title Slide", zh: [] };
+    writeJson(dir, "deck.forge", raw);
+    expect(layoutXml(checked(dir), "Title Slide")).toContain('type="ctrTitle"');
+    const again = forge(dir, "import-template", "base.pptx", "--replace");
+    expect(again.out).toContain("没搬的版式 7 个");
+    expect(readJson(dir, "deck.forge").layouts["Title Slide"]).toEqual({ from: "Title Slide", zh: [] });
+  });
+});
+
 describe("写了模板没导入、模板变了", () => {
   test("deck.json 写了模板但没导入：build、serve、pptx、pdf、check 都停下，提示跑 import-template；有上一次拼好的网页也停下", async () => {
     const dir = deck();
@@ -417,12 +454,40 @@ describe("主题字体", () => {
   });
 });
 
+const layoutNames = (files: Record<string, string>, master = "slideMaster1.xml") => {
+  const rels = files[`ppt/slideMasters/_rels/${master}.rels`]!;
+  return [...files[`ppt/slideMasters/${master}`]!.matchAll(/<p:sldLayoutId [^>]*r:id="([^"]+)"/g)].map(([, id]) => {
+    const part = `ppt/slideLayouts/${new RegExp(`Id="${id}"[^>]*Target="\\.\\./slideLayouts/([^"]+)"`).exec(rels)![1]}`;
+    return /<p:cSld name="([^"]*)"/.exec(files[part]!)![1]!;
+  });
+};
+const partsIn = (files: Record<string, string>, folder: string) => Object.keys(files).filter(part => new RegExp(`^ppt/${folder}/[^/]+\\.xml$`).test(part));
+const onLayout = (files: Record<string, string>, n: number) => /<p:cSld name="([^"]*)"/.exec(files[`ppt/slideLayouts/${/Target="\.\.\/slideLayouts\/([^"]+)"/.exec(files[`ppt/slides/_rels/slide${n}.xml.rels`]!)![1]}`]!)![1];
+const checked = (dir: string) => {
+  const files = pptx(dir);
+  for (const [part, xml] of Object.entries(files)) {
+    if (!part.endsWith(".rels")) continue;
+    const base = part.replace(/_rels\/[^/]+$/, "");
+    for (const [, target] of xml.matchAll(/Target="([^"]+\.xml)"/g)) expect(Object.keys(files)).toContain(target!.startsWith("/") ? target!.slice(1) : join(base, target!));
+  }
+  for (const [, part] of files["[Content_Types].xml"]!.matchAll(/PartName="\/([^"]+\.xml)"/g)) expect(Object.keys(files)).toContain(part!);
+  if (!Bun.which("officecli")) return files;
+  const path = join(dir, `check-${Bun.randomUUIDv7()}.pptx`);
+  cpSync(join(dir, "out.pptx"), path);
+  const done = spawn(["officecli", "validate", path], dir);
+  expect([done.code, done.out]).toEqual([0, expect.stringContaining("no errors found")]);
+  return files;
+};
+const manage = (dir: string, ...ops: Raw[]) => {
+  const shown = new Shown();
+  for (const op of ops) expect(edit(dir, { file: "deck.forge", rev: editState(dir, shown).revs["deck.forge"]!, ...op } as Parameters<typeof edit>[1], shown).change).toBeTruthy();
+};
+
 describe("在网页上给导入的版式改名", () => {
   const renamed = (dir: string, layout: string, value: string) => {
     const shown = new Shown();
     expect(edit(dir, { file: "deck.forge", rev: editState(dir, shown).revs["deck.forge"]!, layout, op: "rename", value }, shown).change?.op).toBe("rename");
   };
-  const layoutNames = (files: Record<string, string>) => Object.entries(files).filter(([part]) => /^ppt\/slideLayouts\/[^/]+\.xml$/.test(part)).map(([, xml]) => /<p:cSld name="([^"]*)"/.exec(xml)![1]);
 
   test("以前导入、没写 from 的版式改了名：PPTX 里叫新名字，还是模板里原来那个版式，原件、占位符和改名前一字不差", () => {
     const dir = imported();
@@ -453,5 +518,83 @@ describe("在网页上给导入的版式改名", () => {
     const files = pptx(dir);
     expect(names(layoutXml(files, "手写页"))).toEqual(["mine"]);
     expect(layoutNames(files).filter(name => name === "手写页" || name === "手写")).toEqual(["手写页"]);
+  });
+});
+
+describe("PPTX 里的版式和 deck.forge 里的一样", () => {
+  test("模板里有、deck.forge 里没有的版式不再出现；顺序照 deck.forge；没选版式的页要用的那个空白版式排在最后；文件里不留没人用的部件", () => {
+    const dir = imported();
+    expect(layoutNames(checked(dir))).toEqual([EXTRAS, BRAND, "Blank"]);
+    manage(dir, { op: "layout-add", layout: EXTRAS, value: "过渡页" }, { op: "layout-del", layout: EXTRAS });
+    writeJson(dir, "pages/01-a.forge", { layout: "过渡页", zh: { blocks: [] } });
+    const files = checked(dir);
+    expect(layoutNames(files)).toEqual(["过渡页", BRAND, "Blank"]);
+    expect(partsIn(files, "slideLayouts")).toHaveLength(3);
+    expect([1, 2].map(n => onLayout(files, n))).toEqual(["过渡页", BRAND]);
+    expect(names(layoutXml(files, "过渡页"))).toEqual([]);
+    expect(layoutXml(files, "过渡页")).not.toContain("showMasterSp");
+    writeJson(dir, "pages/01-a.forge", { zh: { blocks: [] } });
+    expect(layoutNames(checked(dir))).toEqual(["过渡页", BRAND, "Blank", "Blank 2"]);
+  });
+
+  test("deck.forge 里一个版式都没有：母版下留一个空白版式，不带模板里原来的形状", () => {
+    const dir = imported();
+    for (const page of ["01-a", "02-b"]) writeJson(dir, `pages/${page}.forge`, { zh: { blocks: [] } });
+    manage(dir, ...[EXTRAS, BRAND, "Blank"].map(layout => ({ op: "layout-del", layout })));
+    const files = checked(dir);
+    expect(layoutNames(files)).toHaveLength(1);
+    expect(partsIn(files, "slideLayouts").flatMap(part => names(files[part]!))).toEqual([]);
+  });
+
+  test("页面都选了版式：不多出空白版式", () => {
+    const dir = imported();
+    writeJson(dir, "pages/01-a.forge", { layout: BRAND, zh: { blocks: [] } });
+    manage(dir, { op: "layout-del", layout: "Blank" }, { op: "layout-del", layout: EXTRAS });
+    expect(layoutNames(checked(dir))).toEqual([BRAND]);
+  });
+
+  test("没用模板的稿子：自带空白模板里的版式也不出现，只有 deck.forge 里的", () => {
+    const dir = deck({ title: "试稿" });
+    manage(dir, { op: "layout-add", value: "版式 1" }, { op: "layout-add", value: "版式 2" }, { op: "layout-copy", layout: "版式 1", value: "版式 1 副本" });
+    for (const [page, layout] of [["01-a", "版式 1 副本"], ["02-b", "版式 2"]] as const) writeJson(dir, `pages/${page}.forge`, own(page, { layout }));
+    const files = checked(dir);
+    expect(layoutNames(files)).toEqual(["版式 1", "版式 1 副本", "版式 2"]);
+    expect([1, 2].map(n => onLayout(files, n))).toEqual(["版式 1 副本", "版式 2"]);
+  });
+
+  test("模板有两个母版：第二个母版的版式删光了，这个母版也不留；还有在用的就留着它自己的那几个", () => {
+    const dir = deck({ title: "试稿" });
+    writeFileSync(join(dir, "base.pptx"), twoMasters());
+    writeJson(dir, "pages/01-a.forge", { layout: NIGHT, zh: { blocks: [] } });
+    expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+    const second = Object.entries<Raw>(readJson(dir, "deck.forge").layouts).filter(([, l]) => typeof l.from === "object" || l.from === NIGHT).map(([name]) => name);
+    manage(dir, ...second.filter(name => name !== NIGHT).map(layout => ({ op: "layout-del", layout })));
+    expect(layoutNames(checked(dir), "slideMaster2.xml")).toEqual([NIGHT]);
+    writeJson(dir, "pages/01-a.forge", { zh: { blocks: [] } });
+    manage(dir, { op: "layout-del", layout: NIGHT });
+    const files = checked(dir);
+    expect(partsIn(files, "slideMasters")).toEqual(["ppt/slideMasters/slideMaster1.xml"]);
+    expect(files["ppt/presentation.xml"]!.match(/<p:sldMasterId /g)).toHaveLength(1);
+  });
+
+  test("复制有原件的版式：副本是真的另一个版式，原件、占位符都在；原版式里把原件删了、或者整个原版式删了，副本里还在", () => {
+    const dir = imported();
+    manage(dir, { op: "layout-copy", layout: EXTRAS, value: `${EXTRAS} 副本` });
+    writeJson(dir, "pages/01-a.forge", own("a", { layout: `${EXTRAS} 副本` }));
+    const kept = (xml: string) => [xml.match(/name="grid"/g)?.length, xml.match(/name="vector"/g)?.length, xml.match(/<p:ph /g)?.length];
+    const files = checked(dir);
+    expect(layoutNames(files)).toEqual([EXTRAS, `${EXTRAS} 副本`, BRAND, "Blank"]);
+    expect(onLayout(files, 1)).toBe(`${EXTRAS} 副本`);
+    const whole = kept(layoutXml(files, EXTRAS));
+    expect(whole).toEqual([1, 1, expect.any(Number)]);
+    expect(kept(layoutXml(files, `${EXTRAS} 副本`))).toEqual(whole);
+    const shown = new Shown();
+    const grid = readJson(dir, "deck.forge").layouts[EXTRAS].zh.find((b: Raw) => b.name === "grid").id;
+    edit(dir, { file: "deck.forge", rev: editState(dir, shown).revs["deck.forge"]!, layout: EXTRAS, lang: "zh", id: grid, op: "delete" }, shown);
+    const thinner = checked(dir);
+    expect(layoutXml(thinner, EXTRAS)).not.toContain('name="grid"');
+    expect(kept(layoutXml(thinner, `${EXTRAS} 副本`))).toEqual(whole);
+    manage(dir, { op: "layout-del", layout: EXTRAS });
+    expect(kept(layoutXml(checked(dir), `${EXTRAS} 副本`))).toEqual(whole);
   });
 });
