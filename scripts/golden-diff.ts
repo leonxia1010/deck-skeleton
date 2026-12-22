@@ -47,6 +47,8 @@ export function textDiff(a: string, b: string): string | null {
   return `第 ${line} 行（第 ${i} 字）起：A「${clip(a.slice(from, i + 50))}」 B「${clip(b.slice(from, i + 50))}」`;
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
 export function jsonDiff(a: unknown, b: unknown, tolerance = 0, path = "$"): string | null {
   if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= tolerance ? null : `${path}：A ${a}，B ${b}`;
   if (Array.isArray(a) && Array.isArray(b)) {
@@ -56,12 +58,12 @@ export function jsonDiff(a: unknown, b: unknown, tolerance = 0, path = "$"): str
     }
     return a.length === b.length ? null : `${path}：A ${a.length} 项，B ${b.length} 项`;
   }
-  if (a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)) {
+  if (isObject(a) && isObject(b)) {
     const ka = Object.keys(a).sort(), kb = Object.keys(b).sort();
     const only = [...ka.filter(k => !kb.includes(k)).map(k => `只有 A 有 ${k}`), ...kb.filter(k => !ka.includes(k)).map(k => `只有 B 有 ${k}`)];
     if (only.length) return `${path}：${only.join("，")}`;
     for (const k of ka) {
-      const d = jsonDiff((a as any)[k], (b as any)[k], tolerance, `${path}.${k}`);
+      const d = jsonDiff(a[k], b[k], tolerance, `${path}.${k}`);
       if (d) return d;
     }
     return null;
