@@ -9,6 +9,7 @@ body.sh-master .sh-th.sh-sub{padding-left:18px}
 .sh-th.cur>.sh-lname{color:var(--sh-accent)}
 .sh-lname>input{box-sizing:border-box;width:100%;margin:0;padding:0 3px;font:inherit;color:var(--sh-ink);background:#fff;border:1px solid var(--sh-accent);border-radius:2px;outline:none}
 :is(#sh-top,#sh-status) button[disabled]{opacity:.4}
+#sh-dlg .sh-lay button{min-width:0}
 #sh-dlg .sh-pic{overflow:hidden}
-#sh-dlg .sh-pic>.slide{display:block;transform:scale(var(--k));transform-origin:0 0;pointer-events:none}
+#sh-dlg .sh-pic>.slide{display:block;position:absolute;left:0;top:0;transform:scale(var(--k));transform-origin:0 0;pointer-events:none}
 #sh-dlg .sh-lay button>span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

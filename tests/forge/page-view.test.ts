@@ -162,6 +162,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await run(`T.go('summary')`);
       await press("开始", "新建页");
       expect(await run(`T.dialog()`)).toEqual(["复制这一页", "内页 ✓", "封面", "无"]);
+      expect(await run(`[...document.querySelectorAll('#sh-dlg .sh-pic')].every(p => { const r = p.getBoundingClientRect(), g = p.closest('.sh-lay').getBoundingClientRect(); return r.width > 60 && r.width < g.width / 4 && Math.abs(r.width / r.height - window.DECK.size[0] / window.DECK.size[1]) < 0.05; })`)).toBe(true);
       await run(`T.lay('封面')`);
       await run(`T.ok()`);
       await settled();
@@ -480,6 +481,19 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await key("m", { meta: true, shift: true });
       expect(await run(`document.body.classList.contains("rv-pick")`)).toBe(true);
       await key("Escape");
+    }));
+
+  test("页面刚打开、还没来得及问有没有新的，稿子又变了：这个窗口照样换成新的", () =>
+    withDeck(async deck => {
+      await withWindow(async there => {
+        await there.go(deck.base);
+        await until("另一个窗口打开", () => there.run(`!!window.DECK && !!window.DECK.list && document.readyState !== 'loading'`));
+        expect(await there.run(`performance.getEntriesByName(location.origin + '/api/mtime').length`)).toBe(0);
+        put(deck.dir, "pages/09-extra.forge", { zh: { blocks: [] }, en: { blocks: [] } });
+        await fetch(`${deck.base}api/mtime`);
+        expect(await there.run(`performance.getEntriesByName(location.origin + '/api/mtime').length`)).toBe(0);
+        await until("另一个窗口换成新的", () => there.run(`!!window.DECK && !!window.DECK.list && window.DECK.list().length === 6`));
+      });
     }));
 
   test("讲者窗口开着时改页面：删了、挪了、新建了没保存，两边翻到的还是同一页，新页不会把这边带跑；保存以后讲者窗口也是新的顺序", () =>

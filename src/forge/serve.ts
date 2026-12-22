@@ -228,7 +228,7 @@ export class ForgeService {
       return this.tokened(done, done.files.length > 0);
     });
     if (req.method !== "GET") return reply(404, "not found", "text/plain");
-    if (path === "/" || path === "/index.html") return reply(200, readFileSync(this.index), "text/html; charset=utf-8");
+    if (path === "/" || path === "/index.html") return reply(200, Buffer.concat([readFileSync(this.index), Buffer.from(`<script>window.DECK.servedMtime=${JSON.stringify(this.indexMtime())}</script>\n`)]), "text/html; charset=utf-8");
     if (path === "/api/review") return this.reviewState();
     if (path === "/api/edit") return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local }));
     if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));

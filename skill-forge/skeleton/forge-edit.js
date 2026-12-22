@@ -1698,6 +1698,7 @@
   }
   function layoutPic(name) {
     var pic = el('span', 'sh-pic'), sec = [].filter.call(layersIn(D.current().lang), function (s) { return name === null ? s.getAttribute('data-layer') === 'master' : s.getAttribute('data-name') === name; })[0];
+    pic.style.aspectRatio = D.size.join('/');
     if (sec) pic.appendChild(sec.cloneNode(true));
     return pic;
   }
