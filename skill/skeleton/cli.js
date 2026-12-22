@@ -20961,11 +20961,11 @@ function blankPage(langs) {
 `).join(`
 `);
 }
-function renumber(order, files) {
+function renumber(order, files, ext) {
   const width = order.length < 100 ? 2 : 3;
   return new Map(order.map((name, k) => {
     const sep = NUMBERED.exec(files.get(name) || "")?.[1] ?? "-";
-    return [name, `${String(k + 1).padStart(width, "0")}${sep}${name}.html`];
+    return [name, `${String(k + 1).padStart(width, "0")}${sep}${name}${ext}`];
   }));
 }
 function writePage(dir, fileName, text) {
@@ -20983,9 +20983,9 @@ function renameFiles(dir, moves) {
   for (const [tmp, now] of parked)
     renameSync3(tmp, join9(dir, now));
 }
-function putBack(dir, snap) {
+function putBack(dir, snap, ext) {
   for (const name of listed(dir)) {
-    if ((name.endsWith(".html") || LEFT_OVER.test(name)) && !snap.has(name))
+    if ((name.endsWith(ext) || LEFT_OVER.test(name)) && !snap.has(name))
       unlinkSync2(join9(dir, name));
   }
   for (const [name, data] of snap) {
@@ -21001,12 +21001,14 @@ function strerror2(e) {
   const said = getSystemErrorMessage2(e.errno);
   return said ? said[0].toUpperCase() + said.slice(1) : String(e);
 }
-function writeList(root, items) {
+function numbered2(items, ext) {
+  return renumber(items.map((i) => i.name), new Map(items.map((i) => [i.name, i.kind === "added" ? i.like : i.file])), ext);
+}
+function writeList(root, items, ext = ".html", target = numbered2(items, ext)) {
   const dir = join9(root, "pages");
-  const snap = new Map(listed(dir).filter((n) => n.endsWith(".html")).map((n) => [n, readFileSync7(join9(dir, n))]));
+  const snap = new Map(listed(dir).filter((n) => n.endsWith(ext)).map((n) => [n, readFileSync7(join9(dir, n))]));
   const onDisk = items.filter((i) => i.kind !== "added");
   const keep = new Set(onDisk.map((i) => i.file));
-  const target = renumber(items.map((i) => i.name), new Map(items.map((i) => [i.name, i.kind === "added" ? i.like : i.file])));
   let step = STEPS[0];
   try {
     for (const i of items)
@@ -21025,7 +21027,7 @@ function writeList(root, items) {
   } catch (e) {
     if (!isSystemError2(e))
       throw e;
-    putBack(dir, snap);
+    putBack(dir, snap, ext);
     throw new Conflict(`\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\uFF1A\u300C${step}\u300D\u8FD9\u4E00\u6B65\u6CA1\u505A\u6210\uFF08${strerror2(e)}\uFF09\uFF0C\u5DF2\u7ECF\u5168\u90E8\u9000\u56DE\u4FDD\u5B58\u4E4B\u524D\u7684\u6837\u5B50`);
   }
   return target;
@@ -21054,13 +21056,15 @@ function stateOf(root, item) {
   const text = textOf2(root, item);
   return [hiddenOf(text), forOf(text)];
 }
-function checkVersions(root, cfg, items) {
-  if (!items.length)
+function checkLeft(cfg, shown) {
+  if (!shown.length)
     throw new Conflict("\u81F3\u5C11\u8981\u7559\u4E00\u9875\uFF0C\u6700\u540E\u4E00\u9875\u4E0D\u80FD\u5220");
-  const shown = items.map((i) => stateOf(root, i));
   const empty = [...cfg.versions].filter(([, v]) => !shown.some(([hidden, who]) => !hidden && (!who?.length || who.includes(v.audience))));
   if (empty.length)
     throw new Conflict("\u8FD9\u6837" + empty.map(([id, v]) => `\u300C${versionName(id, v.name)}\u300D`).join("") + "\u5C31\u4E00\u9875\u90FD\u4E0D\u5269\u4E86\uFF0C\u6CA1\u505A");
+}
+function checkVersions(root, cfg, items) {
+  checkLeft(cfg, items.map((i) => stateOf(root, i)));
 }
 function checkInside(cfg, fileName, text, who) {
   if (!who?.length)
@@ -21148,13 +21152,17 @@ function lcs(a, b) {
   }
   return out;
 }
+function listChanged(base, now) {
+  if (sameList(now, base))
+    return "";
+  const had = base.map(pageName), have = now.map(pageName);
+  const more = have.filter((n) => !had.includes(n)), less = had.filter((n) => !have.includes(n));
+  return [more.length ? "\u591A\u4E86 " + more.join("\u3001") : "", less.length ? "\u5C11\u4E86 " + less.join("\u3001") : ""].filter(Boolean).join("\uFF0C") || "\u987A\u5E8F\u53D8\u4E86";
+}
 function movedOn(root, base, was) {
-  const now = filesNow(root);
-  if (!sameList(now, base)) {
-    const had = base.map(pageName), have = now.map(pageName);
-    const more = have.filter((n) => !had.includes(n)), less = had.filter((n) => !have.includes(n));
-    return [more.length ? "\u591A\u4E86 " + more.join("\u3001") : "", less.length ? "\u5C11\u4E86 " + less.join("\u3001") : ""].filter(Boolean).join("\uFF0C") || "\u987A\u5E8F\u53D8\u4E86";
-  }
+  const list = listChanged(base, filesNow(root));
+  if (list)
+    return list;
   const onDisk = new Map(current(root).map((i) => [i.name, i.file]));
   const said = [];
   for (const w of was) {

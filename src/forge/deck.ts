@@ -204,18 +204,18 @@ function fillSides(page: Page): void {
   }
 }
 
-function pageFiles(root: string): string[] {
+export function pageFiles(root: string): string[] {
   const dir = join(root, "pages");
   return existsSync(dir) ? readdirSync(dir).filter(n => n.endsWith(".forge")).sort(byCodePoint) : [];
 }
 
-function configOf(root: string, langs: string[]): Config {
+export function configOf(root: string, langs: string[]): Config {
   const raw = readRaw(root);
   if (raw.langs !== undefined && JSON.stringify(raw.langs) !== JSON.stringify(langs)) fail(`deck.json 和 ${DECK_FILE} 的 langs 不一样。forge 版只看 ${DECK_FILE} 的，删掉 deck.json 里的 langs`);
   return readConfig(root, { ...raw, langs });
 }
 
-export function loadDeck(root: string, importing = false, given: ReadonlyMap<string, Raw> = new Map()): Deck {
+export function loadDeck(root: string, importing = false, given: ReadonlyMap<string, Raw> = new Map(), files: readonly string[] = pageFiles(root)): Deck {
   const path = join(root, DECK_FILE);
   if (!existsSync(path)) fail(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
   const raw = given.get(DECK_FILE) ?? readJson(path, DECK_FILE);
@@ -240,7 +240,6 @@ export function loadDeck(root: string, importing = false, given: ReadonlyMap<str
   const imported = raw.imported ?? null;
   if (imported !== null && typeof imported !== "string") fail(`${DECK_FILE} 的 imported 是导入模板时记下的，别手改`);
   const styles = stylesIn(raw.styles);
-  const files = pageFiles(root);
   if (!files.length) fail("pages/ 里没有 .forge 页面");
   const pages = files.map(file => {
     const { page, lists } = readPage(root, file, langs, given.get(`pages/${file}`));

@@ -110,11 +110,11 @@ function blankPage(langs: string[]): string {
   return langs.map(l => `<section class="slide" lang="${l}">\n</section>\n`).join("\n");
 }
 
-function renumber(order: string[], files: Map<string, string | null | undefined>): Map<string, string> {
+function renumber(order: string[], files: Map<string, string | null | undefined>, ext: string): Map<string, string> {
   const width = order.length < 100 ? 2 : 3;
   return new Map(order.map((name, k) => {
     const sep = NUMBERED.exec(files.get(name) || "")?.[1] ?? "-";
-    return [name, `${String(k + 1).padStart(width, "0")}${sep}${name}.html`];
+    return [name, `${String(k + 1).padStart(width, "0")}${sep}${name}${ext}`];
   }));
 }
 
@@ -134,9 +134,9 @@ function renameFiles(dir: string, moves: [string, string][]): void {
   for (const [tmp, now] of parked) renameSync(tmp, join(dir, now));
 }
 
-function putBack(dir: string, snap: Map<string, Buffer>): void {
+function putBack(dir: string, snap: Map<string, Buffer>, ext: string): void {
   for (const name of listed(dir)) {
-    if ((name.endsWith(".html") || LEFT_OVER.test(name)) && !snap.has(name)) unlinkSync(join(dir, name));
+    if ((name.endsWith(ext) || LEFT_OVER.test(name)) && !snap.has(name)) unlinkSync(join(dir, name));
   }
   for (const [name, data] of snap) {
     const path = join(dir, name);
@@ -153,12 +153,15 @@ function strerror(e: NodeJS.ErrnoException): string {
   return said ? said[0]!.toUpperCase() + said.slice(1) : String(e);
 }
 
-function writeList(root: string, items: Item[]): Map<string, string> {
+function numbered(items: Item[], ext: string): Map<string, string> {
+  return renumber(items.map(i => i.name), new Map(items.map(i => [i.name, i.kind === "added" ? i.like : i.file])), ext);
+}
+
+export function writeList(root: string, items: Item[], ext = ".html", target = numbered(items, ext)): Map<string, string> {
   const dir = join(root, "pages");
-  const snap = new Map(listed(dir).filter(n => n.endsWith(".html")).map(n => [n, readFileSync(join(dir, n))]));
+  const snap = new Map(listed(dir).filter(n => n.endsWith(ext)).map(n => [n, readFileSync(join(dir, n))]));
   const onDisk = items.filter(i => i.kind !== "added");
   const keep = new Set(onDisk.map(i => i.file));
-  const target = renumber(items.map(i => i.name), new Map(items.map(i => [i.name, i.kind === "added" ? i.like : i.file])));
   let step: string = STEPS[0];
   try {
     for (const i of items) if (i.kind === "added") writePage(dir, target.get(i.name)!, i.text);
@@ -170,13 +173,13 @@ function writeList(root: string, items: Item[]): Map<string, string> {
     renameFiles(dir, onDisk.flatMap((i): [string, string][] => (i.file !== target.get(i.name) ? [[i.file, target.get(i.name)!]] : [])));
   } catch (e) {
     if (!isSystemError(e)) throw e;
-    putBack(dir, snap);
+    putBack(dir, snap, ext);
     throw new Conflict(`页面操作没存：「${step}」这一步没做成（${strerror(e)}），已经全部退回保存之前的样子`);
   }
   return target;
 }
 
-function duplicates(files: string[]): string {
+export function duplicates(files: string[]): string {
   const seen = new Map<string, number>();
   for (const [k, f] of files.entries()) {
     const n = pageName(f);
@@ -202,11 +205,14 @@ function stateOf(root: string, item: Item): [boolean, string[] | null] {
   return [hiddenOf(text), forOf(text)];
 }
 
-function checkVersions(root: string, cfg: Config, items: Item[]): void {
-  if (!items.length) throw new Conflict("至少要留一页，最后一页不能删");
-  const shown = items.map(i => stateOf(root, i));
+export function checkLeft(cfg: Config, shown: [hidden: boolean, who: readonly string[] | null][]): void {
+  if (!shown.length) throw new Conflict("至少要留一页，最后一页不能删");
   const empty = [...cfg.versions].filter(([, v]) => !shown.some(([hidden, who]) => !hidden && (!who?.length || who.includes(v.audience))));
   if (empty.length) throw new Conflict("这样" + empty.map(([id, v]) => `「${versionName(id, v.name)}」`).join("") + "就一页都不剩了，没做");
+}
+
+function checkVersions(root: string, cfg: Config, items: Item[]): void {
+  checkLeft(cfg, items.map(i => stateOf(root, i)));
 }
 
 function checkInside(cfg: Config, fileName: string, text: string, who: string[] | null): void {
@@ -237,7 +243,7 @@ function checkShown(root: string, cfg: Config, items: Item[]): void {
   for (const i of items) if ((i.kind === "added" || (i.kind === "rewritten" && i.wasHidden)) && !hiddenOf(i.text)) checkShowable(root, cfg, i);
 }
 
-function commentNames(root: string): string[] {
+export function commentNames(root: string): string[] {
   const f = join(root, "review", "comments.json");
   let state: Json = {};
   try {
@@ -287,13 +293,16 @@ function lcs(a: string[], b: string[]): Set<string> {
   return out;
 }
 
+export function listChanged(base: string[], now: string[]): string {
+  if (sameList(now, base)) return "";
+  const had = base.map(pageName), have = now.map(pageName);
+  const more = have.filter(n => !had.includes(n)), less = had.filter(n => !have.includes(n));
+  return [more.length ? "多了 " + more.join("、") : "", less.length ? "少了 " + less.join("、") : ""].filter(Boolean).join("，") || "顺序变了";
+}
+
 function movedOn(root: string, base: string[], was: Want[]): string {
-  const now = filesNow(root);
-  if (!sameList(now, base)) {
-    const had = base.map(pageName), have = now.map(pageName);
-    const more = have.filter(n => !had.includes(n)), less = had.filter(n => !have.includes(n));
-    return [more.length ? "多了 " + more.join("、") : "", less.length ? "少了 " + less.join("、") : ""].filter(Boolean).join("，") || "顺序变了";
-  }
+  const list = listChanged(base, filesNow(root));
+  if (list) return list;
   const onDisk = new Map(current(root).map(i => [i.name, i.file]));
   const said: string[] = [];
   for (const w of was) {

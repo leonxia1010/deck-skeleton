@@ -1,0 +1,98 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pageName } from "../deck/names.ts";
+import { checkLeft, commentNames, Conflict, duplicates, listChanged, writeList } from "../deck/pages.ts";
+import { configOf, pageFiles, type Json, type Raw } from "./deck.ts";
+import { list, maybe, object, type Shaped, text } from "./shape.ts";
+
+const DIR = "pages/", EXT = ".forge";
+
+export const PAGES = object({ before: list(text), after: list(text), body: maybe(text), of: maybe(text), moved: maybe(list(text)) });
+export type Pages = Shaped<typeof PAGES>;
+export type Placed = { file: string; text?: string; like?: string | null };
+export type Written = { pages: string[]; moves: Record<string, string> };
+export type Turned = { file: string; pages: Pages };
+
+const short = (file: string) => file.slice(DIR.length);
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, k) => x === b[k]);
+
+export function pagesNow(root: string): string[] {
+  return pageFiles(root).map(f => DIR + f);
+}
+
+export function readPages(root: string): string[] {
+  const now = pagesNow(root), clash = duplicates(now);
+  if (clash) throw new Conflict(clash);
+  return now;
+}
+
+export function pagesSeen(root: string, seen: string[]): string[] {
+  const now = readPages(root), changed = listChanged(seen, now);
+  if (changed) throw new Conflict(`稿子的页在这期间变了（${changed}），页面操作没存。刷新看到新内容再改`);
+  return now;
+}
+
+export function namesUsed(root: string, history: readonly { file: string }[]): string[] {
+  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...history.filter(c => c.file.startsWith(DIR)).map(c => pageName(c.file))])];
+}
+
+export function blankPage(langs: readonly string[], layout: string | null): Raw {
+  return { ...(layout === null ? {} : { layout }), ...Object.fromEntries(langs.map(l => [l, { blocks: [] }])) };
+}
+
+export function leftOver(root: string, langs: string[], pages: readonly Raw[]): void {
+  checkLeft(configOf(root, langs), pages.map(p => [p.hidden === true, Array.isArray(p.for) ? (p.for as string[]) : null]));
+}
+
+export function writePages(root: string, list: readonly Placed[], files?: readonly string[]): Written {
+  const named = files && new Map(files.map(f => [pageName(f), short(f)]));
+  const target = writeList(root, list.map(p => {
+    const name = pageName(p.file);
+    return p.text === undefined ? { kind: "kept", name, file: short(p.file) } : { kind: "added", name, text: p.text, like: p.like ? short(p.like) : null };
+  }), EXT, named);
+  const now = list.map(p => DIR + target.get(pageName(p.file))!);
+  return { pages: now, moves: Object.fromEntries(list.flatMap((p, k) => (p.file === now[k] ? [] : [[p.file, now[k]!]]))) };
+}
+
+function sameJson(a: string, b: string): boolean {
+  try {
+    return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b));
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    return false;
+  }
+}
+
+function reordered(here: readonly string[], now: readonly string[], want: readonly string[], later: (what: string) => Conflict): Placed[] {
+  const names = now.map(pageName), slots = here.flatMap((f, k) => (names.includes(pageName(f)) ? [k] : []));
+  if (!sameList(slots.map(k => pageName(here[k]!)), names)) throw later("页的顺序");
+  const out = here.map((file): Placed => ({ file })), byName = new Map(here.map(f => [pageName(f), f]));
+  want.forEach((f, k) => (out[slots[k]!] = { file: byName.get(pageName(f))! }));
+  return out;
+}
+
+export function rewindPages(root: string, here: readonly string[], { file, pages }: Turned, op: string, forward: boolean, verb: string): { list: Placed[]; files?: string[]; back: boolean } {
+  const [now, want] = forward ? [pages.before, pages.after] : [pages.after, pages.before], name = pageName(file);
+  const later = (what: string) => new Conflict(`${what}在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`);
+  const files = sameList(here, now) ? want : undefined;
+  if (op === "page-order") return { list: reordered(here, now, want, later), files, back: false };
+  const at = here.findIndex(f => pageName(f) === name), list = here.map((f): Placed => ({ file: f }));
+  if ((op !== "page-del") === forward) {
+    if (at >= 0) throw new Conflict(`现在有一页也叫 ${name}，${verb}不了。先改掉那一页的名字或删掉它`);
+    const names = here.map(pageName), before = want.map(pageName), prev = before.slice(0, before.indexOf(name)).reverse().find(n => names.includes(n));
+    list.splice(prev === undefined ? 0 : names.indexOf(prev) + 1, 0, { file, text: pages.body!, like: file });
+    return { list, files, back: true };
+  }
+  if (at < 0) throw new Conflict(`${name} 这一页已经不在了，${verb}不了`);
+  if (!sameJson(readFileSync(join(root, here[at]!), "utf8"), pages.body!)) throw later(`${name} 这一页`);
+  list.splice(at, 1);
+  return { list, files, back: false };
+}
+
+export function pagesLabel(op: string, pages: Pages): string {
+  return op === "page-del" ? "删掉这一页" : op === "page-copy" ? `照 ${pages.of} 复制` : op === "page-order" ? `调了顺序：挪了 ${pages.moved!.join("、")}` : "新建空白页";
+}
+
+export function layoutIn(body: string): Json | undefined {
+  return (JSON.parse(body) as Raw).layout;
+}
