@@ -483,6 +483,21 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await key("Escape");
     }));
 
+  test("页面刚打开、改稿状态还没拿到就点放弃改动，页面都还在", () =>
+    withDeck(async deck => {
+      const { identifier } = await chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: `{ const get = window.fetch; window.fetch = (u, o) => String(u) === 'api/edit' && !o ? new Promise(r => { window.let = () => r(get(u, o)); }) : get(u, o); }` }, session);
+      await run(`window.oldPage = true`);
+      await chrome.call("Page.navigate", { url: deck.base + "?slow" }, session);
+      await until("新页面打开", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && !!window.let`));
+      await chrome.call("Page.removeScriptToEvaluateOnNewDocument", { identifier }, session);
+      await run(`window.DECK.ed.discard()`);
+      expect(await run(PAGES)).toEqual(FIVE);
+      await run(`window.let()`);
+      await until("拿到改稿状态", () => run(`document.body.classList.contains('sh')`));
+      await run(HELPERS);
+      expect(await list()).toEqual(FIVE);
+    }));
+
   test("页面刚打开、还没来得及问有没有新的，稿子又变了：这个窗口照样换成新的", () =>
     withDeck(async deck => {
       await withWindow(async there => {

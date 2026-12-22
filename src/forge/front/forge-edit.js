@@ -392,6 +392,7 @@
   function pagesOn(name) { return pagesNow().map(function (p, k) { return p.layout === name ? k + 1 : 0; }).filter(Boolean); }
   function pageSecs(lang) { return [].slice.call(stage.querySelectorAll('.slide:not(.old):not([data-layer])[lang="' + lang + '"]')); }
   function layPages() {
+    if (!disk.length) return;
     var list = pagesNow(), there = list.filter(function (p) { return slide({ file: p.file }, D.langs[0]) || stash[p.file]; }), now = JSON.stringify(there.map(function (p) { return [p.file, p.hidden]; }));
     if (now === laid) return;
     laid = now;
