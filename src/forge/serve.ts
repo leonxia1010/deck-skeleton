@@ -212,7 +212,7 @@ export class ForgeService {
     });
     if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
       const { given, ...seen } = preview(this.root, body, this.shown);
-      return { ...pageHtml(loadDeck(this.root, false, given), seen.file), ...seen };
+      return { ...pageHtml(loadDeck(this.root, false, given), seen.file), ...seen, raws: Object.fromEntries(given) };
     });
     if (req.method === "POST" && path === "/api/asset") return this.changeSource(req, body => {
       const { src } = storeAsset(this.root, body);
