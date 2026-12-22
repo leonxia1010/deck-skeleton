@@ -364,10 +364,11 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(block(deck.dir, SUMMARY, "zh", "sub").tbox).toBe("AI 改的");
     }));
 
-  test("编辑视图：左边缩略图一页一张、点了翻页；总览盖在编辑视图上面；放映和回来；还没做的按钮不出现", () =>
+  test("编辑视图：左边缩略图一页一张、点了翻页；总览盖在编辑视图上面；放映和回来；该有的按钮都有", () =>
     withPage(async () => {
       expect(await run(`document.querySelectorAll('#sh-left .sh-th').length`)).toBe(5);
       await run(`document.querySelectorAll('#sh-left .sh-th')[2].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+      await run(`document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))`);
       expect(await run(`window.DECK.current().name`)).toBe("stores");
       expect(await run(`document.querySelector('#sh-left .sh-th.cur i').textContent`)).toBe("3");
       expect(await run(`document.querySelector('#sh-status span').textContent`)).toBe("第 3 页，共 5 页");
@@ -375,8 +376,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(await run(`['sh-top', 'sh-left', 'sh-status'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('#ov') !== null; })`)).toEqual([true, true, true]);
       await run(`document.getElementById('ovb').click()`);
       const labels = await run(`[...document.querySelectorAll('#sh-top .sh-tabs button')].flatMap(t => { t.click(); return [...document.querySelectorAll('#sh-top .sh-cmd')].map(b => b.textContent); })`);
-      for (const later of ["新建页", "复制页", "隐藏页"]) expect(labels).not.toContain(later);
-      for (const done of ["换图", "加一行", "删一行", "加一条", "填充 ▾", "对齐 ▾"]) expect(labels).toContain(done);
+      for (const done of ["新建页", "复制页", "隐藏页", "换图", "加一行", "删一行", "加一条", "填充 ▾", "对齐 ▾"]) expect(labels).toContain(done);
       expect(labels).toContain("查找替换");
       await run(`window.DECK.shell.set('show')`);
       expect(await run(`document.body.classList.contains('sh') || getComputedStyle(document.getElementById('sh-left')).display !== 'none'`)).toBe(false);
