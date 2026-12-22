@@ -25497,7 +25497,8 @@ function evenly(stops, reader) {
       return b.tone;
     const t = (at - a.at) / (b.at - a.at);
     const [from, to] = [resolved(a.tone, reader), resolved(b.tone, reader)];
-    return { name: null, rgb: from.map((channel, k) => channel + (to[k] - channel) * t), alpha: a.tone.alpha + (b.tone.alpha - a.tone.alpha) * t };
+    const mix = (start, end) => start + (end - start) * t;
+    return { name: null, rgb: [mix(from[0], to[0]), mix(from[1], to[1]), mix(from[2], to[2])], alpha: mix(a.tone.alpha, b.tone.alpha) };
   });
 }
 function gcd(a, b) {
@@ -25507,7 +25508,11 @@ function resolved(tone, reader) {
   return tone.name ? rgbOf2(reader.theme.colors[tone.name] ?? hex(tone.rgb)) : tone.rgb;
 }
 function rgbOf2(text) {
-  return [0, 2, 4].map((at) => parseInt(text.slice(at, at + 2), 16) / 255);
+  const channel = (at) => parseInt(text.slice(at, at + 2), 16) / 255;
+  return [channel(0), channel(2), channel(4)];
+}
+function eachChannel([r, g, b], change) {
+  return [change(r), change(g), change(b)];
 }
 function hex(rgb) {
   return rgb.map((channel) => Math.round(clamp(channel) * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
@@ -25523,7 +25528,7 @@ var BASES = {
     const value = PRESET_COLORS[element.getAttribute("val") ?? ""];
     return value ? plain(value) : null;
   },
-  scrgbClr: (element) => ({ name: null, rgb: ["r", "g", "b"].map((name) => fromLinear(number3(element, name) / 1e5)), alpha: 1 }),
+  scrgbClr: (element) => ({ name: null, rgb: eachChannel([number3(element, "r"), number3(element, "g"), number3(element, "b")], (channel) => fromLinear(channel / 1e5)), alpha: 1 }),
   hslClr: (element) => ({ name: null, rgb: fromHsl([number3(element, "hue") / 60000 / 360, number3(element, "sat") / 1e5, number3(element, "lum") / 1e5]), alpha: 1 }),
   schemeClr: (element, reader, placeholder) => scheme2(element.getAttribute("val") ?? "", reader, placeholder)
 };
@@ -25557,9 +25562,9 @@ var TRANSFORMS = {
   satOff: (tone, value) => hsl(tone, ([h, s, l]) => [h, s + value, l]),
   hueMod: (tone, value) => hsl(tone, ([h, s, l]) => [h * value, s, l]),
   hueOff: (tone, value) => hsl(tone, ([h, s, l]) => [h + value * 1e5 / 60000 / 360, s, l]),
-  shade: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => fromLinear(toLinear(channel) * value)) }),
-  tint: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => fromLinear(1 - (1 - toLinear(channel)) * value)) }),
-  inv: (tone) => ({ name: null, alpha: tone.alpha, rgb: tone.rgb.map((channel) => 1 - channel) }),
+  shade: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: eachChannel(tone.rgb, (channel) => fromLinear(toLinear(channel) * value)) }),
+  tint: (tone, value) => ({ name: null, alpha: tone.alpha, rgb: eachChannel(tone.rgb, (channel) => fromLinear(1 - (1 - toLinear(channel)) * value)) }),
+  inv: (tone) => ({ name: null, alpha: tone.alpha, rgb: eachChannel(tone.rgb, (channel) => 1 - channel) }),
   gray: (tone) => {
     const luma = 0.299 * tone.rgb[0] + 0.587 * tone.rgb[1] + 0.114 * tone.rgb[2];
     return { name: null, alpha: tone.alpha, rgb: [luma, luma, luma] };
