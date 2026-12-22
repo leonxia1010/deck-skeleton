@@ -404,12 +404,16 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
   }
 }
 
+function layoutThere(root: string, name: Json | undefined): void {
+  const names = layoutsIn(deckRaw(root));
+  if (typeof name === "string" && !names.includes(name)) throw new Conflict(`${DECK_FILE} 里没有叫「${name}」的版式。有的是：${names.join("、") || "（空）"}`);
+}
+
 function layoutSteps(root: string, doc: Doc, edit: Edit): Step[] {
   if (doc.part.kind !== "page") throw new BadRequest(`换版式要写在页面文件上，不是 ${DECK_FILE}`);
   const v = edit.value;
   if (v !== null && (typeof v !== "string" || !v)) throw new BadRequest("value 要写版式的名字；不用版式写 null");
-  const names = layoutsIn(deckRaw(root));
-  if (v !== null && !names.includes(v)) throw new Conflict(`${DECK_FILE} 里没有叫「${v}」的版式。有的是：${names.join("、") || "（空）"}`);
+  if (v !== null) layoutThere(root, v);
   const old = doc.raw.layout ?? null;
   if (same(old, v)) return [];
   return [{ lang: "", key: "layout", ...(old === null ? {} : { old }), ...(v === null ? {} : { new: v }) }];
@@ -536,24 +540,45 @@ export function edit(root: string, body: Json, shown: Shown): Done {
   return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
 }
 
-export type Preview = { file: string; raw: Raw; failed: { at: number; error: string } | null };
+export type Preview = { file: string; raw: Raw; given: ReadonlyMap<string, Raw>; failed: { at: number; error: string } | null };
 
 export function preview(root: string, body: Json, shown: Shown): Preview {
   if (!isRaw(body) || typeof body.file !== "string" || !Array.isArray(body.ops)) throw new BadRequest("要写 file 和 ops");
-  const doc = load(root, { file: body.file }, shown);
+  const texts = body.texts ?? [];
+  if (!Array.isArray(texts) || !texts.every(op => isRaw(op) && op.op === "text")) throw new BadRequest("texts 里只能写改字：[{\"op\": \"text\", …}]");
+  const docs = new Map<string, Doc>();
+  const docOf = (file: Json | undefined): Doc => {
+    if (typeof file !== "string") throw new BadRequest("ops 里的 file 要写成文字");
+    if (!docs.has(file)) docs.set(file, load(root, { file }, shown));
+    return docs.get(file)!;
+  };
+  const step = (op: Json): void => {
+    if (!isRaw(op)) throw new BadRequest("ops 里每一条都要是 {…}");
+    const doc = docOf(op.file ?? body.file);
+    const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
+    if (e.op === "image" && e.data !== undefined) throw new BadRequest("预览里换图要写 src，先用 /api/asset 存图");
+    const here = { ...doc, part: partOf(e) };
+    apply(here, e.id, stepsFor(root, here, e), true, lang => label(here.part, lang, e.id));
+  };
+  const main = docOf(body.file);
+  const given = () => new Map([...docs].map(([file, doc]) => [file, doc.raw]));
   for (const [at, op] of body.ops.entries()) {
     try {
-      if (!isRaw(op)) throw new BadRequest("ops 里每一条都要是 {…}");
-      const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
-      if (e.op === "image" && e.data !== undefined) throw new BadRequest("预览里换图要写 src，先用 /api/asset 存图");
-      const here = { ...doc, part: partOf(e) };
-      apply(here, e.id, stepsFor(root, here, e), true, lang => label(here.part, lang, e.id));
+      step(op);
     } catch (err) {
       if (!(err instanceof Conflict || err instanceof BadRequest)) throw err;
-      return { file: doc.file, raw: doc.raw, failed: { at, error: err.message } };
+      return { file: main.file, raw: main.raw, given: given(), failed: { at, error: err.message } };
     }
   }
-  return { file: doc.file, raw: doc.raw, failed: null };
+  const raw = structuredClone(main.raw);
+  for (const op of texts) {
+    try {
+      step(op);
+    } catch (err) {
+      if (!(err instanceof Conflict)) throw err;
+    }
+  }
+  return { file: main.file, raw, given: given(), failed: null };
 }
 
 export function storeAsset(root: string, body: Json): { src: string } {
@@ -566,13 +591,18 @@ function blocked(c: Change, verb: string): (lang: string) => string {
   return lang => `${c.block === PAGE ? `${c.file} 的版式` : label(partOf(c), lang, c.block)} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`;
 }
 
+function rewind(root: string, doc: Doc, c: Change, forward: boolean, verb: string): void {
+  if (c.op === "layout") for (const s of c.steps) layoutThere(root, forward ? s.new : s.old);
+  apply(doc, c.block, c.steps, forward, blocked(c, verb));
+}
+
 function replay(root: string, shown: Shown, forward: boolean): Done {
   const history = readHistory(root);
   const [from, to] = forward ? [history.undone, history.applied] : [history.applied, history.undone];
   const c = from.at(-1);
   if (!c) throw new Conflict(forward ? "没有能重做的改动" : "没有能撤销的改动");
   const doc = load(root, c, shown);
-  apply(doc, c.block, c.steps, forward, blocked(c, forward ? "重做" : "撤销"));
+  rewind(root, doc, c, forward, forward ? "重做" : "撤销");
   const rev = store(root, doc, shown);
   to.push(from.pop()!);
   writeHistory(root, history);
@@ -584,7 +614,7 @@ function undoOne(root: string, shown: Shown, id: string): Done {
   const c = history.applied.find(x => x.id === id);
   if (!c) throw new Conflict("这条改动已经不在记录里了，刷新页面再看");
   const doc = load(root, c, shown);
-  apply(doc, c.block, c.steps, false, blocked(c, "撤销"));
+  rewind(root, doc, c, false, "撤销");
   const rev = store(root, doc, shown);
   history.applied.splice(history.applied.indexOf(c), 1);
   history.undone.push(c);
@@ -602,7 +632,7 @@ function undoBatch(root: string, shown: Shown, batch: string): Undone {
     for (const c of group.filter(x => x.file === file)) {
       const tried = { ...doc, part: partOf(c), raw: structuredClone(doc.raw) };
       try {
-        apply(tried, c.block, c.steps, false, blocked(c, "撤销"));
+        rewind(root, tried, c, false, "撤销");
       } catch (e) {
         if (!(e instanceof Conflict)) throw e;
         continue;

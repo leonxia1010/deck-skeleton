@@ -25608,10 +25608,13 @@ function templateOf(root, template) {
     throw new DeckError(`deck.json \u7684 pptx.template \u6307\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${template}`);
   return realpathSync3(path);
 }
+
+class NotImported extends DeckError {
+}
 function requireImported(deck) {
   const template = deck.config.pptx.template;
   if (template && deck.imported === null)
-    throw new DeckError(`deck.json \u5199\u4E86\u6A21\u677F ${template}\uFF0C\u8FD8\u6CA1\u5BFC\u5165\u3002\u5148\u8DD1\uFF1Abun skeleton/cli.js import-template ${template}`);
+    throw new NotImported(`deck.json \u5199\u4E86\u6A21\u677F ${template}\uFF0C\u8FD8\u6CA1\u5BFC\u5165\u3002\u5148\u8DD1\uFF1Abun skeleton/cli.js import-template ${template}`);
 }
 function drift(deck) {
   const template = deck.config.pptx.template;
@@ -26892,6 +26895,7 @@ function wrap(block, kind, part) {
     css.push(`transform:${turns.join(" ")}`);
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;
 }
+var KEPT_LABEL = /<div class="b" data-kind="keep"[^>]*><div class="ph"[^>]*>[^<]*<\/div>/g;
 function keep2(block) {
   const bbox = resolveBbox(block);
   return bbox === null ? null : placeholder2(bbox, typeof block.name === "string" && block.name ? block.name : `\u539F\u4EF6 ${str(block.keep)}`);
@@ -27841,7 +27845,7 @@ function report2(deck, name, out, info, say) {
     if (!l.toLowerCase().startsWith("en"))
       continue;
     info.byLang.get(l).forEach((sec, k) => {
-      let body = sec.replace(/<[^>]+>/g, " ");
+      let body = sec.replace(KEPT_LABEL, " ").replace(/<[^>]+>/g, " ");
       for (const keep of deck.config.keepCJK)
         body = body.replaceAll(keep, "");
       const left = body.match(CJK2);
@@ -28911,15 +28915,19 @@ function stepsOf(root, doc, edit, block) {
       throw new BadRequest("\u6362\u7248\u5F0F\u4E0D\u6309\u5757\u6539");
   }
 }
+function layoutThere(root, name) {
+  const names = layoutsIn(deckRaw(root));
+  if (typeof name === "string" && !names.includes(name))
+    throw new Conflict(`${DECK_FILE} \u91CC\u6CA1\u6709\u53EB\u300C${name}\u300D\u7684\u7248\u5F0F\u3002\u6709\u7684\u662F\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}`);
+}
 function layoutSteps(root, doc, edit) {
   if (doc.part.kind !== "page")
     throw new BadRequest(`\u6362\u7248\u5F0F\u8981\u5199\u5728\u9875\u9762\u6587\u4EF6\u4E0A\uFF0C\u4E0D\u662F ${DECK_FILE}`);
   const v = edit.value;
   if (v !== null && (typeof v !== "string" || !v))
     throw new BadRequest("value \u8981\u5199\u7248\u5F0F\u7684\u540D\u5B57\uFF1B\u4E0D\u7528\u7248\u5F0F\u5199 null");
-  const names = layoutsIn(deckRaw(root));
-  if (v !== null && !names.includes(v))
-    throw new Conflict(`${DECK_FILE} \u91CC\u6CA1\u6709\u53EB\u300C${v}\u300D\u7684\u7248\u5F0F\u3002\u6709\u7684\u662F\uFF1A${names.join("\u3001") || "\uFF08\u7A7A\uFF09"}`);
+  if (v !== null)
+    layoutThere(root, v);
   const old = doc.raw.layout ?? null;
   if (same2(old, v))
     return [];
@@ -29060,23 +29068,48 @@ function edit(root, body, shown) {
 function preview(root, body, shown) {
   if (!isRaw6(body) || typeof body.file !== "string" || !Array.isArray(body.ops))
     throw new BadRequest("\u8981\u5199 file \u548C ops");
-  const doc = load3(root, { file: body.file }, shown);
+  const texts = body.texts ?? [];
+  if (!Array.isArray(texts) || !texts.every((op) => isRaw6(op) && op.op === "text"))
+    throw new BadRequest('texts \u91CC\u53EA\u80FD\u5199\u6539\u5B57\uFF1A[{"op": "text", \u2026}]');
+  const docs = new Map;
+  const docOf = (file) => {
+    if (typeof file !== "string")
+      throw new BadRequest("ops \u91CC\u7684 file \u8981\u5199\u6210\u6587\u5B57");
+    if (!docs.has(file))
+      docs.set(file, load3(root, { file }, shown));
+    return docs.get(file);
+  };
+  const step = (op) => {
+    if (!isRaw6(op))
+      throw new BadRequest("ops \u91CC\u6BCF\u4E00\u6761\u90FD\u8981\u662F {\u2026}");
+    const doc = docOf(op.file ?? body.file);
+    const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
+    if (e.op === "image" && e.data !== undefined)
+      throw new BadRequest("\u9884\u89C8\u91CC\u6362\u56FE\u8981\u5199 src\uFF0C\u5148\u7528 /api/asset \u5B58\u56FE");
+    const here = { ...doc, part: partOf(e) };
+    apply(here, e.id, stepsFor(root, here, e), true, (lang) => label4(here.part, lang, e.id));
+  };
+  const main = docOf(body.file);
+  const given = () => new Map([...docs].map(([file, doc]) => [file, doc.raw]));
   for (const [at, op] of body.ops.entries()) {
     try {
-      if (!isRaw6(op))
-        throw new BadRequest("ops \u91CC\u6BCF\u4E00\u6761\u90FD\u8981\u662F {\u2026}");
-      const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
-      if (e.op === "image" && e.data !== undefined)
-        throw new BadRequest("\u9884\u89C8\u91CC\u6362\u56FE\u8981\u5199 src\uFF0C\u5148\u7528 /api/asset \u5B58\u56FE");
-      const here = { ...doc, part: partOf(e) };
-      apply(here, e.id, stepsFor(root, here, e), true, (lang) => label4(here.part, lang, e.id));
+      step(op);
     } catch (err) {
       if (!(err instanceof Conflict || err instanceof BadRequest))
         throw err;
-      return { file: doc.file, raw: doc.raw, failed: { at, error: err.message } };
+      return { file: main.file, raw: main.raw, given: given(), failed: { at, error: err.message } };
     }
   }
-  return { file: doc.file, raw: doc.raw, failed: null };
+  const raw = structuredClone(main.raw);
+  for (const op of texts) {
+    try {
+      step(op);
+    } catch (err) {
+      if (!(err instanceof Conflict))
+        throw err;
+    }
+  }
+  return { file: main.file, raw, given: given(), failed: null };
 }
 function storeAsset(root, body) {
   if (!isRaw6(body) || typeof body.data !== "string")
@@ -29088,6 +29121,12 @@ function storeAsset(root, body) {
 function blocked(c, verb) {
   return (lang) => `${c.block === PAGE ? `${c.file} \u7684\u7248\u5F0F` : label4(partOf(c), lang, c.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
 }
+function rewind(root, doc, c, forward, verb) {
+  if (c.op === "layout")
+    for (const s of c.steps)
+      layoutThere(root, forward ? s.new : s.old);
+  apply(doc, c.block, c.steps, forward, blocked(c, verb));
+}
 function replay(root, shown, forward) {
   const history = readHistory(root);
   const [from, to] = forward ? [history.undone, history.applied] : [history.applied, history.undone];
@@ -29095,7 +29134,7 @@ function replay(root, shown, forward) {
   if (!c)
     throw new Conflict(forward ? "\u6CA1\u6709\u80FD\u91CD\u505A\u7684\u6539\u52A8" : "\u6CA1\u6709\u80FD\u64A4\u9500\u7684\u6539\u52A8");
   const doc = load3(root, c, shown);
-  apply(doc, c.block, c.steps, forward, blocked(c, forward ? "\u91CD\u505A" : "\u64A4\u9500"));
+  rewind(root, doc, c, forward, forward ? "\u91CD\u505A" : "\u64A4\u9500");
   const rev = store(root, doc, shown);
   to.push(from.pop());
   writeHistory(root, history);
@@ -29107,7 +29146,7 @@ function undoOne(root, shown, id) {
   if (!c)
     throw new Conflict("\u8FD9\u6761\u6539\u52A8\u5DF2\u7ECF\u4E0D\u5728\u8BB0\u5F55\u91CC\u4E86\uFF0C\u5237\u65B0\u9875\u9762\u518D\u770B");
   const doc = load3(root, c, shown);
-  apply(doc, c.block, c.steps, false, blocked(c, "\u64A4\u9500"));
+  rewind(root, doc, c, false, "\u64A4\u9500");
   const rev = store(root, doc, shown);
   history.applied.splice(history.applied.indexOf(c), 1);
   history.undone.push(c);
@@ -29125,7 +29164,7 @@ function undoBatch2(root, shown, batch) {
     for (const c of group.filter((x) => x.file === file)) {
       const tried = { ...doc, part: partOf(c), raw: structuredClone(doc.raw) };
       try {
-        apply(tried, c.block, c.steps, false, blocked(c, "\u64A4\u9500"));
+        rewind(root, tried, c, false, "\u64A4\u9500");
       } catch (e) {
         if (!(e instanceof Conflict))
           throw e;
@@ -29514,6 +29553,7 @@ class ForgeService {
   async rebuildNow(tokens = null) {
     const before = sources(this.root);
     const ours = tokens !== null && sameStamps(before, this.seen);
+    let failed = null;
     try {
       const { info, written } = await build(this.root, null, quiet);
       this.fonts = info.fonts;
@@ -29523,22 +29563,24 @@ class ForgeService {
       this.builds.set(this.indexMtime(), ours ? tokens : null);
       [...this.builds.keys()].slice(0, -KEEP_BUILDS).forEach((old) => this.builds.delete(old));
     } catch (e) {
+      failed = e;
       const said = plainMessage(e);
       if (said === null)
         console.error(e);
       this.error = said ?? `\u62FC\u88C5\u51FA\u9519\u4E86\uFF1A${e instanceof Error ? e.message : String(e)}`;
     }
     this.seen = before;
+    return failed;
   }
   async start() {
-    await this.serial(() => this.rebuildNow());
-    if (this.error && !existsSync14(this.index))
+    const failed = await this.serial(() => this.rebuildNow());
+    if (failed instanceof NotImported || this.error && !existsSync14(this.index))
       throw new DeckError(this.error);
     if (this.error)
       console.log(`\u6CE8\u610F\uFF0C\u62FC\u88C5\u5931\u8D25\uFF0C\u5148\u653E\u4E0A\u4E00\u6B21\u62FC\u597D\u7684 index.html\uFF1A${this.error}`);
   }
-  fresh() {
-    return this.serial(() => sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow());
+  async fresh() {
+    await this.serial(() => sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow());
   }
   reviewRev() {
     const f = join17(this.review, "comments.json");
@@ -29635,8 +29677,8 @@ class ForgeService {
       });
     if (req.method === "POST" && path === "/api/preview")
       return this.changeSource(req, (body) => {
-        const seen = preview(this.root, body, this.shown);
-        return { ...pageHtml(loadDeck(this.root, false, new Map([[seen.file, seen.raw]])), seen.file), ...seen };
+        const { given, ...seen } = preview(this.root, body, this.shown);
+        return { ...pageHtml(loadDeck(this.root, false, given), seen.file), ...seen };
       });
     if (req.method === "POST" && path === "/api/asset")
       return this.changeSource(req, (body) => {
@@ -29675,7 +29717,6 @@ class ForgeService {
   }
 }
 async function serve(root, port, lan) {
-  requireImported(loadDeck(root));
   const service = new ForgeService(root);
   await service.start();
   try {

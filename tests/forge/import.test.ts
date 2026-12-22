@@ -354,8 +354,9 @@ describe("重新导入", () => {
 });
 
 describe("写了模板没导入、模板变了", () => {
-  test("deck.json 写了模板但没导入：build、serve、pptx、pdf、check 都停下，提示跑 import-template", async () => {
+  test("deck.json 写了模板但没导入：build、serve、pptx、pdf、check 都停下，提示跑 import-template；有上一次拼好的网页也停下", async () => {
     const dir = deck();
+    writeFileSync(join(dir, "index.html"), "<p>上一次拼好的</p>");
     const port = String(await freePort());
     for (const args of [["build"], ["serve", "--port", port], ["pptx"], ["pdf"], ["check"]]) {
       const done = forge(dir, ...args);

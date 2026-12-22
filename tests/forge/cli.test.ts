@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assemble } from "../../src/forge/build.ts";
 import { loadDeck } from "../../src/forge/deck.ts";
-import { REPO, spawn, tempDir } from "../harness.ts";
+import { freePort, REPO, spawn, tempDir, until } from "../harness.ts";
 import { readPptx } from "../pptx.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -130,5 +130,53 @@ test("上标：run 写 baseline，PPTX 里那一段字带 baseline，网页上�
   const [html] = await assemble(loadDeck(dir), "external");
   const sups = [...html.matchAll(/<sup data-b="(-?\d+)" style="vertical-align:(-?[\d.]+)px[^"]*"><span[^>]*font-size:([\d.]+)px[^>]*>2<\/span><\/sup>/g)].map(m => [m[1], m[2], m[3]]);
   expect(sups.slice(0, 2)).toEqual([["30", "14.4", "32"], ["-25", "-12", "32"]]);
+});
+
+async function serving(dir: string, body: (url: string, log: () => string) => Promise<void>): Promise<void> {
+  const port = await freePort(), file = join(dir, "serve.log"), fd = openSync(file, "a");
+  const proc = Bun.spawn([process.execPath, CLI, "serve", "--port", String(port)], { cwd: dir, stdout: fd, stderr: fd });
+  closeSync(fd);
+  const log = () => readFileSync(file, "utf8");
+  const url = `http://127.0.0.1:${port}`;
+  try {
+    await until("本地服务起来", async () => {
+      if (proc.exitCode !== null) throw new Error(`本地服务没起来，退出码 ${proc.exitCode}\n${log()}`);
+      return fetch(`${url}/api/mtime`).then(() => true, () => false);
+    }, 20);
+    await body(url, log);
+  } finally {
+    proc.kill();
+    await proc.exited;
+  }
+}
+
+test("serve：稿子里有文件写错了也起来，先放上一次拼好的网页、说哪里错了，改好自己重拼", async () => {
+  const STORES = join("pages", "03-stores.forge");
+  const cases: [(dir: string) => void, string][] = [
+    [dir => writeFileSync(join(dir, STORES), "{"), "pages/03-stores.forge 写坏了"],
+    [dir => writeFileSync(join(dir, STORES), JSON.stringify({ layout: "尾页", ...JSON.parse(readFileSync(join(dir, STORES), "utf8")) })), "pages/03-stores.forge 的 layout 写了「尾页」"],
+    [dir => {
+      const deck = JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8"));
+      const twin = [{ id: "foot", rect: "", bbox: [0, 0, 10, 10] }];
+      writeFileSync(join(dir, "deck.forge"), JSON.stringify({ ...deck, layouts: { 内页: { zh: twin, en: twin } } }));
+    }, "母版和版式「内页」都有 id 是 foot 的块"],
+  ];
+  for (const [spoil, said] of cases) {
+    const dir = tempDir("forge-serve-");
+    cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+    expect(spawn([process.execPath, CLI, "build"], dir).code).toBe(0);
+    const built = readFileSync(join(dir, "index.html"), "utf8"), good = { deck: readFileSync(join(dir, "deck.forge")), stores: readFileSync(join(dir, STORES)) };
+    spoil(dir);
+    await serving(dir, async (url, log) => {
+      await until("提醒打出来", async () => log().includes("注意，拼装失败，先放上一次拼好的 index.html："));
+      expect(log()).toContain(said);
+      expect(await fetch(url).then(r => r.text())).toBe(built);
+      const was = await fetch(`${url}/api/mtime`).then(r => r.json());
+      expect(was.error).toContain(said);
+      writeFileSync(join(dir, "deck.forge"), good.deck);
+      writeFileSync(join(dir, STORES), good.stores);
+      await until("改好以后重拼", () => fetch(`${url}/api/mtime`).then(r => r.json()).then(now => now.error === "" && now.mtime !== was.mtime));
+    });
+  }
 });
 
