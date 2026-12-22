@@ -28,6 +28,15 @@ describe("命令行", () => {
 });
 
 describe("页面写法", () => {
+  test("新稿子没有母版；在 master.html 每种语言里加上 logo 那一行，除了写着不要母版的封面，每页都有", async () => {
+    await using deck = newDeck();
+    const pagesWithLogo = () => [...deck.read("index.html").matchAll(/ id="([^"]*)"[^>]*>\n<div class="master" data-ppt="master"><img data-m="logo"/g)].map(found => found[1]);
+    expect(pagesWithLogo()).toEqual([]);
+    deck.write("master.html", deck.read("master.html").replaceAll("</section>", '  <img data-m="logo" src="assets/mark.svg" alt="">\n</section>'));
+    deck.runOk("build");
+    expect(pagesWithLogo()).toEqual(["text", "table", "chart", "group", "backup", "text-en", "table-en", "chart-en", "group-en", "backup-en"]);
+  });
+
   test.each(["<![foo bar]>", "<![123]>"])("不认识的 %s 说一句，退出码 1", async odd => {
     await using deck = newDeck();
     deck.swap("text", "<h2", `${odd}\n    <h2`);

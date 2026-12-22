@@ -79,7 +79,7 @@ function setUp(): Made {
   const deck = newDeck({ name: "deck" });
   for (const f of ["50-pptx.html", "51-pptx-shapes.html"]) deck.write(`pages/${f}`, readFileSync(join(REPO, "tests", "fixtures", f)));
   deck.write("assets/t-photo.png", png(800, 200));
-  deck.write("master.html", deck.read("master.html").replaceAll(`<!-- ${LOGO} -->`, LOGO));
+  deck.write("master.html", deck.read("master.html").replaceAll("</section>", `  ${LOGO}\n</section>`));
   const plain = convert(deck);
   const presenter = convert(deck, "--presenter", "--lang", ZH);
   const pptx = { zh: readPptx(deck.path("deck.pptx")), en: readPptx(deck.path("deck-en.pptx")), presenterPptx: readPptx(deck.path("deck-presenter.pptx")) };

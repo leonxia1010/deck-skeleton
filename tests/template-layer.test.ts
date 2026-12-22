@@ -113,6 +113,23 @@ describe("把模板的母版和版式分开读成 forge 块", () => {
     expect(parts(["母版"], template)[0]!.bg).toBe("#bg2");
   });
 
+  test.each([
+    ["按线性亮度写的颜色", '<a:solidFill><a:scrgbClr r="50000" g="0" b="100000"/></a:solidFill>', "#BC00FF"],
+    ["压暗", '<a:solidFill><a:srgbClr val="FF8000"><a:shade val="50000"/></a:srgbClr></a:solidFill>', "#BC5C00"],
+    ["提亮", '<a:solidFill><a:srgbClr val="FF8000"><a:tint val="50000"/></a:srgbClr></a:solidFill>', "#FFCDBC"],
+    ["反色", '<a:solidFill><a:srgbClr val="123456"><a:inv/></a:srgbClr></a:solidFill>', "#EDCBA9"],
+    [
+      "不等距的渐变",
+      '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="000000"/></a:gs><a:gs pos="25000"><a:srgbClr val="306090"/></a:gs><a:gs pos="100000"><a:srgbClr val="F0C030"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>',
+      "#000000,#306090,#708070,#B0A050,#F0C030@0",
+    ],
+  ])("%s，红绿蓝各算各的", (_, fill, expected) => {
+    const template = makeTemplate(720, 405, {
+      "ppt/slideMasters/slideMaster1.xml": text => text.replace(/<p:bg>[\s\S]*?<\/p:bg>/, `<p:bg><p:bgPr>${fill}<a:effectLst/></p:bgPr></p:bg>`),
+    });
+    expect(parts(["母版"], template)[0]!.bg).toBe(expected);
+  });
+
   test("页码占位符不搬，位置报出来", () => {
     const [master] = parts(["母版"]);
     expect(master!.pageNumber?.bbox?.length).toBe(4);
