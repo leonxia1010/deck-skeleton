@@ -90,11 +90,11 @@ function fresh(v: Json, sep: string): string {
   return nl < 0 ? inline(v) : block(v, Math.floor((sep.length - nl - 1) / 2));
 }
 
-function joined(text: string, n: Span, parts: Part[]): string {
+function joined(text: string, n: Span, parts: Part[], roomy: boolean): string {
   const k = n.items.length, open = text[n.start]!, close = text[n.end - 1]!;
   if (!parts.length) return open + close;
   const gap = (j: number) => text.slice(j === 0 ? n.start + 1 : n.items[j - 1]!.end, j === k ? n.end - 1 : n.heads[j]);
-  const tall = !k && open === "[" && parts.every(p => p.from < 0);
+  const tall = !k && roomy && parts.every(p => p.from < 0);
   const line = indentAt(text, n.start);
   const lead = k ? gap(0) : tall ? line + "  " : "";
   const trail = k ? gap(k) : tall ? line : "";
@@ -115,22 +115,23 @@ function pairs(old: Json[], next: Json[]): number[] {
   return next.map((_, j) => (j < p ? j : j >= next.length - s ? old.length - next.length + j : -1));
 }
 
-function emit(text: string, n: Span, old: Json, next: Json): string {
+function emit(text: string, n: Span, old: Json, next: Json, path: readonly string[] = []): string {
   if (same(old, next)) return text.slice(n.start, n.end);
   const names = n.names;
   if (Array.isArray(old) && Array.isArray(next) && text[n.start] === "[") {
     return joined(text, n, pairs(old, next).map((from, j): Part =>
-      from < 0 ? { from: -1, fresh: sep => fresh(next[j]!, sep) } : { from, text: emit(text, n.items[from]!, old[from]!, next[j]!) }));
+      from < 0 ? { from: -1, fresh: sep => fresh(next[j]!, sep) } : { from, text: emit(text, n.items[from]!, old[from]!, next[j]!, path) }), true);
   }
   if (isRaw(old) && isRaw(next) && names && new Set(names).size === names.length) {
     const keys = Object.keys(next);
+    const roomy = path.length < 2 && text.includes("\n");
     const renamed = (j: number) => keys.length === names.length && !(names[j]! in next);
     return joined(text, n, keys.map((k, j): Part => {
       const from = names.includes(k) ? names.indexOf(k) : renamed(j) ? j : -1;
-      if (from < 0) return { from: -1, fresh: () => `${key(k)}: ${inline(next[k]!)}` };
+      if (from < 0) return { from: -1, fresh: sep => `${key(k)}: ${roomy && sep.includes("\n") ? node(next[k]!, path.length + 1, k, path.at(-1) ?? "", path.at(-2)) : inline(next[k]!)}` };
       const head = text.slice(n.heads[from], n.items[from]!.start);
-      return { from, text: (names[from] === k ? head : head.replace(/^"(?:[^"\\]|\\.)*"/, key(k))) + emit(text, n.items[from]!, old[names[from]!]!, next[k]!) };
-    }));
+      return { from, text: (names[from] === k ? head : head.replace(/^"(?:[^"\\]|\\.)*"/, key(k))) + emit(text, n.items[from]!, old[names[from]!]!, next[k]!, [...path, k]) };
+    }), roomy);
   }
   return fresh(next, indentAt(text, n.start));
 }
