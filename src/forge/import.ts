@@ -237,8 +237,8 @@ function hasContent(deck: Deck): boolean {
 }
 
 function leftLine(left: readonly From[], langs: readonly string[]): string {
-  const name = (from: From) => (typeof from === "string" ? from : `${from.name}（同名的第 ${from.nth} 个）`).replace(/\s+/g, " ");
-  const first = left[0]!, line = `${JSON.stringify(typeof first === "string" ? first : `${first.name} ${first.nth}`)}: {"from": ${typeof first === "string" ? JSON.stringify(first) : `{"name": ${JSON.stringify(first.name)}, "nth": ${first.nth}}`}, ${langs.map(l => `${JSON.stringify(l)}: []`).join(", ")}}`;
+  const name = (from: From) => (typeof from === "string" ? from : `${from.name} ${from.nth}`).replace(/\s+/g, " ");
+  const line = `${JSON.stringify(name(left[0]!))}: ${JSON.stringify({ from: left[0], ...Object.fromEntries(langs.map(l => [l, []])) }).replace(/([:,])/g, "$1 ")}`;
   return `没搬的版式 ${left.length} 个（只有占位符，也没有页面用）：${left.map(name).join("、")}。转出的 PPTX 里没有它们。要留哪个，在 ${DECK_FILE} 的 layouts 里加一行，如 ${line}`;
 }
 

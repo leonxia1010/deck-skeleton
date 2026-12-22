@@ -25831,8 +25831,8 @@ function hasContent(deck) {
   return deck.pages.some((p) => [...p.sides.values()].some((side) => side.blocks.length > 0));
 }
 function leftLine(left, langs) {
-  const name = (from) => (typeof from === "string" ? from : `${from.name}\uFF08\u540C\u540D\u7684\u7B2C ${from.nth} \u4E2A\uFF09`).replace(/\s+/g, " ");
-  const first = left[0], line = `${JSON.stringify(typeof first === "string" ? first : `${first.name} ${first.nth}`)}: {"from": ${typeof first === "string" ? JSON.stringify(first) : `{"name": ${JSON.stringify(first.name)}, "nth": ${first.nth}}`}, ${langs.map((l) => `${JSON.stringify(l)}: []`).join(", ")}}`;
+  const name = (from) => (typeof from === "string" ? from : `${from.name} ${from.nth}`).replace(/\s+/g, " ");
+  const line = `${JSON.stringify(name(left[0]))}: ${JSON.stringify({ from: left[0], ...Object.fromEntries(langs.map((l) => [l, []])) }).replace(/([:,])/g, "$1 ")}`;
   return `\u6CA1\u642C\u7684\u7248\u5F0F ${left.length} \u4E2A\uFF08\u53EA\u6709\u5360\u4F4D\u7B26\uFF0C\u4E5F\u6CA1\u6709\u9875\u9762\u7528\uFF09\uFF1A${left.map(name).join("\u3001")}\u3002\u8F6C\u51FA\u7684 PPTX \u91CC\u6CA1\u6709\u5B83\u4EEC\u3002\u8981\u7559\u54EA\u4E2A\uFF0C\u5728 ${DECK_FILE} \u7684 layouts \u91CC\u52A0\u4E00\u884C\uFF0C\u5982 ${line}`;
 }
 function slotText(label, slot) {
