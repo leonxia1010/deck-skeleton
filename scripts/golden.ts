@@ -601,7 +601,7 @@ function fixturesSource(): string {
   for (const f of ["50-pptx.html", "51-pptx-shapes.html"]) copyFileSync(join(REPO, "tests", "fixtures", f), join(dir, "pages", f));
   writeFileSync(join(dir, "assets", "t-photo.png"), photo(800, 200));
   const master = join(dir, "master.html");
-  writeFileSync(master, readFileSync(master, "utf8").replace('<!-- <img data-m="logo" src="assets/mark.svg" alt=""> -->', '<img data-m="logo" src="assets/mark.svg" alt="">'));
+  writeFileSync(master, readFileSync(master, "utf8").replace("</section>", '  <img data-m="logo" src="assets/mark.svg" alt="">\n</section>'));
   commitAll(dir, "金样：测试稿");
   return dir;
 }
