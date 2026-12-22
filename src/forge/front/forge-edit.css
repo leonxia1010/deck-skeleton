@@ -7,4 +7,5 @@ body.sh-master .sh-th{flex-wrap:wrap;row-gap:2px;padding-left:6px}
 body.sh-master .sh-th.sh-sub{padding-left:18px}
 .sh-th>.sh-lname{order:2;width:100%;padding-left:16px;font-size:11px;font-weight:400;color:var(--sh-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sh-th.cur>.sh-lname{color:var(--sh-accent)}
+.sh-lname>input{box-sizing:border-box;width:100%;margin:0;padding:0 3px;font:inherit;color:var(--sh-ink);background:#fff;border:1px solid var(--sh-accent);border-radius:2px;outline:none}
 :is(#sh-top,#sh-status) button[disabled]{opacity:.4}

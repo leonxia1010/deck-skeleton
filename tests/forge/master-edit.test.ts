@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, REPO, tempDir } from "../harness.ts";
@@ -215,5 +215,159 @@ describe("forge 版给页面换版式", () => {
       expect(heads.filter((h: string) => h.includes('data-layer')).length).toBe(6);
       expect(heads.filter((h: string) => h.includes('data-file="pages/')).length).toBe(10);
       expect(body.raw.layouts.内页.zh[0].id).toBe("band");
+    }));
+});
+
+describe("forge 版给版式改名", () => {
+  const STORES = "pages/03-stores.forge";
+  const rename = (deck: Deck, layout: string, value: string) => change(deck, { file: "deck.forge", layout, op: "rename", value });
+  const useInner = (dir: string, file: string) => writeFileSync(join(dir, file), JSON.stringify({ layout: "内页", ...raw(dir, file) }, null, 2) + "\n");
+  const imported = (dir: string, cover: Record<string, unknown>) => {
+    const deck = raw(dir, "deck.forge");
+    deck.imported = "0123456789abcdef";
+    Object.assign(deck.layouts.封面, cover);
+    writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck, null, 2) + "\n");
+  };
+
+  test("改名：deck.forge 里只换这个版式的名字，顺序和别的字一个不变；用它的页面一起换；记成「版式改名」；撤销逐字节回到原样，重做再改过去", () =>
+    withDeck(async deck => {
+      useInner(deck.dir, STORES);
+      const before = files(deck.dir);
+      const done = await rename(deck, "内页", "正文页");
+      expect(done.status).toBe(200);
+      expect(done.body.files.sort()).toEqual(["deck.forge", SUMMARY, STORES].sort());
+      const renamed = { ...before, "deck.forge": before["deck.forge"]!.replace('"内页": {', '"正文页": {'), [SUMMARY]: before[SUMMARY]!.replace('"layout": "内页"', '"layout": "正文页"'), [STORES]: before[STORES]!.replace('"layout": "内页"', '"layout": "正文页"') };
+      expect(files(deck.dir)).toEqual(renamed);
+      expect(Object.keys(raw(deck.dir, "deck.forge").layouts)).toEqual(["正文页", "封面"]);
+      expect((await deck.call("GET", "/api/changes")).body.changes.at(-1)).toMatchObject({ what: "版式改名", label: "「内页」→「正文页」", page: "版式 正文页", file: "deck.forge", layout: "正文页" });
+      expect(text(deck.dir, "review/changes.md")).toMatch(/### 版式 正文页（deck\.forge）\n\n- \[版式改名\] 「内页」→「正文页」（编号 /);
+      const undone = await deck.call("POST", "/api/undo");
+      expect([undone.status, undone.body.files.sort()]).toEqual([200, ["deck.forge", SUMMARY, STORES].sort()]);
+      expect(files(deck.dir)).toEqual(before);
+      expect((await deck.call("POST", "/api/redo")).status).toBe(200);
+      expect(files(deck.dir)).toEqual(renamed);
+      expect((await deck.call("GET", `/api/page?file=${encodeURIComponent(SUMMARY)}`)).body.secs[0]).toContain('data-master data-layout="正文页"');
+    }));
+
+  test("导入过模板、版式没写 from：写上 from 记着原来的名字；再改名、已经写了 from 的都不动它；撤销拿掉写上的 from", () =>
+    withDeck(async deck => {
+      imported(deck.dir, { from: "Title Slide" });
+      const before = text(deck.dir, "deck.forge");
+      expect((await rename(deck, "内页", "正文页")).status).toBe(200);
+      expect(Object.entries(raw(deck.dir, "deck.forge").layouts.正文页)[0]).toEqual(["from", "内页"]);
+      expect((await rename(deck, "正文页", "主页")).status).toBe(200);
+      expect((await rename(deck, "封面", "首页")).status).toBe(200);
+      const layouts = raw(deck.dir, "deck.forge").layouts;
+      expect([layouts.主页.from, layouts.首页.from]).toEqual(["内页", "Title Slide"]);
+      for (let k = 0; k < 3; k++) expect((await deck.call("POST", "/api/undo")).status).toBe(200);
+      expect(text(deck.dir, "deck.forge")).toBe(before);
+    }));
+
+  test("没导入过模板的稿子改名不写 from", () =>
+    withDeck(async deck => {
+      expect((await rename(deck, "内页", "正文页")).status).toBe(200);
+      expect(raw(deck.dir, "deck.forge").layouts.正文页.from).toBeUndefined();
+    }));
+
+  test("不改的情况：新名字空的、只有空格、和别的版式重名、原来的版式已经不在了，都是 409 说清楚，文件和改动记录一字不动；和原名一样什么都不做；名字前后的空格去掉", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir);
+      const said = async (layout: string, value: string) => {
+        const got = await rename(deck, layout, value);
+        return [got.status, got.body.error];
+      };
+      expect(await said("内页", "")).toEqual([409, "版式的新名字是空的，写一个名字"]);
+      expect(await said("内页", "   ")).toEqual([409, "版式的新名字是空的，写一个名字"]);
+      expect(await said("内页", "封面")).toEqual([409, "已经有叫「封面」的版式了，换一个名字"]);
+      expect(await said("尾页", "结尾")).toEqual([409, "deck.forge 里没有叫「尾页」的版式了，刷新再改。有的是：内页、封面"]);
+      const same = await rename(deck, "内页", "内页");
+      expect([same.status, same.body.change]).toEqual([200, null]);
+      expect(files(deck.dir)).toEqual(before);
+      expect(existsSync(join(deck.dir, "review/changes.json"))).toBe(false);
+      expect((await change(deck, { file: SUMMARY, op: "rename", layout: "内页", value: "x" })).status).toBe(400);
+      expect((await change(deck, { file: "deck.forge", op: "rename", value: "x" })).status).toBe(400);
+      expect((await rename(deck, "内页", "  正文页 ")).status).toBe(200);
+      expect(Object.keys(raw(deck.dir, "deck.forge").layouts)).toEqual(["正文页", "封面"]);
+    }));
+
+  test("撤销、重做时名字对不上：原来的名字被别的版式占了、改后的版式不在了，409 说清楚，文件和改动记录一字不动", () =>
+    withDeck(async deck => {
+      const outside = (edit: (layouts: Record<string, unknown>) => Record<string, unknown>) => {
+        const now = raw(deck.dir, "deck.forge");
+        now.layouts = edit(now.layouts);
+        writeFileSync(join(deck.dir, "deck.forge"), JSON.stringify(now, null, 2) + "\n");
+      };
+      const untouched = async (path: string, error: string) => {
+        const before = files(deck.dir), history = text(deck.dir, "review/changes.json");
+        const got = await deck.call("POST", path);
+        expect([got.status, got.body.error]).toEqual([409, error]);
+        expect(files(deck.dir)).toEqual(before);
+        expect(text(deck.dir, "review/changes.json")).toBe(history);
+      };
+      expect((await rename(deck, "内页", "正文页")).status).toBe(200);
+      outside(l => ({ ...l, 内页: { zh: [], en: [] } }));
+      await untouched("/api/undo", "已经有叫「内页」的版式了，撤销不了。先把那个版式改个名");
+      outside(({ 内页: _, 正文页: body, ...rest }) => ({ 主页: body, ...rest }));
+      await untouched("/api/undo", "deck.forge 里没有叫「正文页」的版式了，撤销不了。有的是：主页、封面");
+      outside(({ 主页: body, ...rest }) => ({ 正文页: body, ...rest }));
+      expect((await deck.call("POST", "/api/undo")).status).toBe(200);
+      outside(({ 内页: body, ...rest }) => ({ 首页: body, ...rest }));
+      await untouched("/api/redo", "deck.forge 里没有叫「内页」的版式了，重做不了。有的是：首页、封面");
+    }));
+
+  test("改名前在这个版式里改过的、给页面换成这个版式的，改名后还能从改动历史里一条一条撤掉", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir);
+      const tag = (await change(deck, { file: "deck.forge", layout: "内页", lang: "zh", id: "tag", op: "text", value: "改过的角标" })).body.change.id;
+      const moved = (await change(deck, { file: STORES, op: "layout", value: "内页" })).body.change.id;
+      expect((await rename(deck, "内页", "正文页")).status).toBe(200);
+      const listed = (await deck.call("GET", "/api/changes")).body;
+      expect(listed.changes.map((c: Record<string, string>) => [c.what, c.page, c.label])).toEqual([["改字", "版式 正文页", ""], ["换版式", "stores", "「无」→「正文页」"], ["版式改名", "版式 正文页", "「内页」→「正文页」"]]);
+      expect(listed.gone).toEqual([]);
+      expect((await deck.call("POST", "/api/undo", { id: tag })).status).toBe(200);
+      expect(inLayout(deck.dir, "正文页", "zh", "tag").tbox).toBe("内页角标");
+      expect((await deck.call("POST", "/api/undo", { id: moved })).status).toBe(200);
+      expect(raw(deck.dir, STORES).layout).toBeUndefined();
+      expect((await deck.call("POST", "/api/undo")).status).toBe(200);
+      expect(files(deck.dir)).toEqual(before);
+    }));
+
+  test("预览改名：文件不动；画出来的母版视图、页面都是新名字；带回改了名的页面；名字里的 <、&、引号不当成网页标签", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir);
+      const name = `<b>"甲&乙"</b>`;
+      const seen = await deck.call("POST", "/api/preview", { file: "deck.forge", ops: [{ file: "deck.forge", layout: "内页", op: "rename", value: name }] });
+      expect([seen.status, seen.body.failed]).toEqual([200, null]);
+      expect(files(deck.dir)).toEqual(before);
+      const escaped = "&lt;b&gt;&quot;甲&amp;乙&quot;&lt;/b&gt;";
+      expect(seen.body.secs.filter((s: string) => s.includes(`data-layer="layout" data-name="${escaped}"`)).length).toBe(2);
+      expect(seen.body.secs.find((s: string) => s.includes(`data-file="${SUMMARY}"`))).toContain(`data-master data-layout="${escaped}"`);
+      expect(seen.body.secs.join("")).not.toContain("<b>");
+      expect(Object.keys(seen.body.raw.layouts)).toEqual([name, "封面"]);
+      expect(seen.body.raws[SUMMARY].layout).toBe(name);
+      const taken = await deck.call("POST", "/api/preview", { file: "deck.forge", ops: [{ file: "deck.forge", layout: "内页", op: "rename", value: "封面" }] });
+      expect(taken.body.failed).toEqual({ at: 0, error: "已经有叫「封面」的版式了，换一个名字" });
+    }));
+
+  test("AI 在外面同时改了 deck.forge 别处、页面里的字：改名照样写，外面改的都留着；带回的版本号接着能给改了名的页面换版式", () =>
+    withDeck(async deck => {
+      useInner(deck.dir, STORES);
+      const revs = (await deck.call("GET", "/api/edit")).body.revs;
+      const outside = raw(deck.dir, "deck.forge");
+      outside.layouts.封面.zh[0].fill = "#accent2";
+      writeFileSync(join(deck.dir, "deck.forge"), JSON.stringify(outside, null, 2) + "\n");
+      const page = raw(deck.dir, STORES);
+      page.zh.blocks[0].tbox = "AI 改的";
+      writeFileSync(join(deck.dir, STORES), JSON.stringify(page, null, 2) + "\n");
+      const done = await deck.call("POST", "/api/edit", { file: "deck.forge", rev: revs["deck.forge"], layout: "内页", op: "rename", value: "正文页", revs });
+      expect(done.status).toBe(200);
+      expect(inLayout(deck.dir, "封面", "zh", "hero").fill).toBe("#accent2");
+      expect([raw(deck.dir, STORES).layout, raw(deck.dir, STORES).zh.blocks[0].tbox]).toEqual(["正文页", "AI 改的"]);
+      expect(Object.keys(done.body.revs).sort()).toEqual(["deck.forge", SUMMARY].sort());
+      expect((await deck.call("POST", "/api/edit", { file: SUMMARY, rev: done.body.revs[SUMMARY], op: "layout", value: "封面" })).status).toBe(200);
+      expect((await deck.call("POST", "/api/edit", { file: STORES, rev: revs[STORES], op: "layout", value: "封面" })).status).toBe(409);
+      const clash = await deck.call("POST", "/api/edit", { file: "deck.forge", rev: done.body.rev, layout: "封面", lang: "zh", id: "hero", op: "fill", value: "#accent4" });
+      expect(clash.status).toBe(409);
+      expect(inLayout(deck.dir, "封面", "zh", "hero").fill).toBe("#accent2");
     }));
 });

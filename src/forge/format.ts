@@ -123,9 +123,13 @@ function emit(text: string, n: Span, old: Json, next: Json): string {
       from < 0 ? { from: -1, fresh: sep => fresh(next[j]!, sep) } : { from, text: emit(text, n.items[from]!, old[from]!, next[j]!) }));
   }
   if (isRaw(old) && isRaw(next) && names && new Set(names).size === names.length) {
-    return joined(text, n, Object.keys(next).map((k): Part => {
-      const from = names.indexOf(k);
-      return from < 0 ? { from: -1, fresh: () => `${key(k)}: ${inline(next[k]!)}` } : { from, text: text.slice(n.heads[from], n.items[from]!.start) + emit(text, n.items[from]!, old[k]!, next[k]!) };
+    const keys = Object.keys(next);
+    const renamed = (j: number) => keys.length === names.length && !(names[j]! in next);
+    return joined(text, n, keys.map((k, j): Part => {
+      const from = names.includes(k) ? names.indexOf(k) : renamed(j) ? j : -1;
+      if (from < 0) return { from: -1, fresh: () => `${key(k)}: ${inline(next[k]!)}` };
+      const head = text.slice(n.heads[from], n.items[from]!.start);
+      return { from, text: (names[from] === k ? head : head.replace(/^"(?:[^"\\]|\\.)*"/, key(k))) + emit(text, n.items[from]!, old[names[from]!]!, next[k]!) };
     }));
   }
   return fresh(next, indentAt(text, n.start));
