@@ -35,12 +35,15 @@ export function front(name: string): string {
   return readText(join(FRONT, name)).replace(/\n+$/, "");
 }
 
-export async function ownFront(): Promise<{ js: string; css: string }> {
+async function pack(): Promise<{ js: string; css: string }> {
   if (BUNDLED) return { js: front("forge-edit.js"), css: front("forge-edit.css") };
   const { outputs } = await Bun.build({ entrypoints: ["main.js", "main.css"].map(name => join(import.meta.dir, "front", name)), target: "browser", format: "esm", minify: { whitespace: true } });
-  const packed = (ext: string) => outputs.find(o => o.path.endsWith(ext))!.text().then(text => text.trimEnd());
-  return { js: `(function () {\n'use strict';\n${await packed(".js")}\n})();`, css: await packed(".css") };
+  const output = (ext: string) => outputs.find(o => o.path.endsWith(ext))!.text().then(text => text.trimEnd());
+  return { js: `(function () {\n'use strict';\n${await output(".js")}\n})();`, css: await output(".css") };
 }
+
+let packed: ReturnType<typeof pack> | undefined;
+export const ownFront = () => (packed ??= pack());
 
 function noteHtml(note: Note, marked: boolean): string {
   const lines = escape(note.text.trim()).replaceAll("\n", "<br>");
