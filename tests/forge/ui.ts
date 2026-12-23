@@ -33,6 +33,14 @@ const WAY_TO = {
   "undo": EDIT,
   "redo": EDIT,
   "find-open": EDIT,
+  "insert-text": "bar",
+  "insert-shape-menu": "bar",
+  "insert-rect": ["insert-shape-menu"],
+  "insert-round": ["insert-shape-menu"],
+  "insert-circle": ["insert-shape-menu"],
+  "insert-line": ["insert-shape-menu"],
+  "insert-table": "bar",
+  "insert-image": "bar",
   "save": "bar",
   "save-discard": ["menu-save"],
   "history-open": ["menu-more"],
@@ -59,6 +67,11 @@ const WAY_TO = {
   "text-add-paragraph-button": "near",
   "text-del-paragraph-button": "near",
   "fill-menu": "near",
+  "text-style-menu": "near",
+  "text-align-menu": "near",
+  "text-list-menu": "near",
+  "corner-menu": "near",
+  "stroke-menu": "near",
   "align-menu": "near",
   "image-replace-button": "near",
   "table-row-add-typing": "near",
@@ -172,6 +185,7 @@ type Which<K extends CommandId> = K extends ElsewhereId ? Parameters<(typeof ELS
 const PAGE_MENU = ["show-from-current", "page-new-quick", "page-duplicate", "page-hide", "page-delete"];
 const OLD_WORDS: Record<string, string> = { "新建一页": "新建页" };
 
+type Field = "x" | "y" | "w" | "h" | "font_size" | "line_spacing" | "corner_radius" | "opacity" | "line_width";
 const PANELS = { comments: "批注", format: "属性", history: "历史" };
 const PANEL_BY = { comments: "comment-panel-toggle", format: "view-right-toggle", history: "history-open" } as const;
 
@@ -410,10 +424,10 @@ export class Ui {
   items(): Promise<string[]> {
     return this.run(`${all("#rv .fe-item > span:nth-child(2)")}.map(n => n.textContent)`);
   }
-  fieldValue(field: "x" | "y" | "w" | "h"): Promise<string> {
+  fieldValue(field: Field): Promise<string> {
     return this.run(`${one(`#rv [data-field=${field}]`)}.value`);
   }
-  focusField(field: "x" | "y" | "w" | "h"): Promise<void> {
+  focusField(field: Field): Promise<void> {
     return this.run(`${one(`#rv [data-field=${field}]`)}.focus()`);
   }
   fixedCard(): Promise<string | null> {

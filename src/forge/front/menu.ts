@@ -9,6 +9,7 @@ export type Choice = {
   readonly icon?: IconName;
   readonly key?: string;
   readonly swatch?: string;
+  readonly font?: string;
   readonly ticked?: boolean;
   readonly on?: boolean;
   readonly off?: boolean;
@@ -95,6 +96,7 @@ function grid(swatches: readonly Choice[], at: Spot): HTMLElement {
 function choice(menu: HTMLElement, item: Choice, at: Spot): HTMLElement {
   const row = el("button", ["fe-mi", item.danger && "fe-danger", item.ticked && "fe-ticked", item.on && "on"].filter(Boolean).join(" ")) as HTMLButtonElement;
   const label = el("span", "fe-ml", item.label), tail = el("span", "fe-mr");
+  if (item.font) label.style.font = item.font;
   if (item.icon) row.append(icon(item.icon));
   if (item.swatch !== undefined) {
     const dot = el("i", "fe-dot");

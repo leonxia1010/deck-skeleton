@@ -1,4 +1,4 @@
-import { align, BIG, cancelDrag, editLocked, fillable, isKeep, kindOf, lockedOne, nudge, one, picked, pickAlign, pickFill, pickImage, remove, select, snapOn, toggleSnap, whyNot } from "./canvas.js";
+import { align, BIG, cancelDrag, editLocked, fillable, isKeep, kindOf, lockedOne, nudge, one, picked, pickAlign, pickFill, pickImage, remove, select, snapOn, toggleSnap } from "./canvas.js";
 import { marks } from "./buttons.ts";
 import { backToLine, closeAsk, openAsk } from "./ask.ts";
 import { refresh } from "./chrome.ts";
@@ -9,6 +9,8 @@ import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
+import { addRounded, addShape, addTable, addText, askPicture, shapeMenu } from "./insert.ts";
+import { alignMenu, canRound, cornerMenu, listMenu, strokeMenu, styleMenu, styles } from "./looks.ts";
 import { type Choice, closeMenu, menuOpen, type Spot, step as stepMenu } from "./menu.ts";
 import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, moreWordsMenu, nextLanguage, nextVersion, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
 import { closeModal, modalOpen, shortcutsOpen } from "./modal.ts";
@@ -18,8 +20,8 @@ import { addLayout, blankPage, chosen, copyLayout, copyPages, currentRow, delete
 import { focusFill, leaveField } from "./props.ts";
 import { openShortcuts } from "./shortcuts.ts";
 import { jump, jumping, stopJump, typeDigit } from "./show.ts";
-import { addLine, askLink, bold, breakLine, canMerge, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typingCell, typingPara, underline, unitAt, wordsOf } from "./text.js";
-import { backToEdit, closeOverview, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomNow, zoomTo } from "./ui.ts";
+import { addLine, askLink, bold, breakLine, canMerge, canType, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typeIn, typingCell, typingPara, underline } from "./text.js";
+import { backToEdit, closeOverview, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomNow, zoomTo } from "./ui.ts";
 
 export type Scope = "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
 type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "H" | "I" | "K" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "Y" | "Z";
@@ -64,6 +66,10 @@ const wholeList = () => {
 const wholeTable = () => {
   const now = held();
   return now.is === "one" && now.kind === "table" && !now.typing ? now.node : null;
+};
+const worded = () => {
+  const now = held();
+  return now.is === "one" && (now.words || now.kind === "words") && now.typing !== "cell" ? now.node : null;
 };
 const oneImage = () => {
   const node = onlyOne();
@@ -117,16 +123,14 @@ const COMMANDS = {
 
   "text-edit-enter": {
     name: ["改这一块的字", "Edit text"], keys: ["Enter"], scope: "blocks",
-    when: () => {
-      const block = onlyOne();
-      return block !== null && !!wordsOf(block) && !whyNot(block);
-    },
-    run: () => {
-      const unit = wordsOf(onlyOne()!);
-      start(unit);
-      getSelection()!.selectAllChildren(unit);
-    },
+    when: () => canType(onlyOne()),
+    run: () => typeIn(onlyOne()),
   },
+  "text-style-menu": { name: ["文本样式", "Text style"], menu: true, scope: "blocks", when: () => worded() !== null && Object.keys(styles()).length > 0, run: ({ at }) => styleMenu(at!, worded()!) },
+  "text-align-menu": { name: ["文字对齐", "Text alignment"], menu: true, scope: "blocks", when: () => worded() !== null, run: ({ at }) => alignMenu(at!, worded()!) },
+  "text-list-menu": { name: ["列表", "List"], icon: "list", menu: true, scope: "blocks", when: () => worded() !== null, run: ({ at }) => listMenu(at!, worded()!) },
+  "corner-menu": { name: ["圆角", "Corners"], icon: "corner", menu: true, scope: "blocks", when: () => { const block = onlyOne(); return block !== null && canRound(block); }, run: ({ at }) => cornerMenu(at!, onlyOne()!) },
+  "stroke-menu": { name: ["边线", "Border"], menu: true, scope: "blocks", when: () => onlyOne() !== null, run: ({ at }) => strokeMenu(at!, onlyOne()!) },
   "block-delete": { name: ["删掉选中的", "Delete"], keys: ["Delete", "Backspace"], scope: "blocks", run: () => remove() },
   "move-nudge": { name: ["挪 1 磅", "Nudge"], keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"], scope: "blocks", run: ({ key }) => push(key) },
   "move-nudge-big": { name: ["挪 10 磅", "Nudge more"], keys: ["⇧ArrowUp", "⇧ArrowDown", "⇧ArrowLeft", "⇧ArrowRight"], scope: "blocks", run: ({ key }) => push(key, BIG) },
@@ -153,6 +157,14 @@ const COMMANDS = {
   "redo": { name: ["重做", "Redo"], icon: "redo", grey: () => !typing() && !canRedo(), keys: ["⇧⌘Z", "⌘Y"], scope: "edit", run: () => (typing() ? step(false) : redo()) },
   "save": { name: ["保存", "Save"], keys: ["⌘S"], scope: "edit", inFields: true, run: () => save() },
   "save-discard": { name: ["放弃没保存的改动", "Discard changes"], scope: "edit", when: () => unsaved() > 0, run: () => dropChanges() },
+  "insert-text": { name: ["文字", "Text"], icon: "words", scope: "edit", run: () => addText() },
+  "insert-shape-menu": { name: ["形状", "Shape"], icon: "square", menu: true, scope: "edit", run: ({ at }) => shapeMenu(at!) },
+  "insert-rect": { name: ["方形", "Rectangle"], scope: "edit", run: () => addShape("rect") },
+  "insert-round": { name: ["圆角方形", "Rounded rectangle"], scope: "edit", run: () => addRounded() },
+  "insert-circle": { name: ["圆形", "Circle"], scope: "edit", run: () => addShape("circle") },
+  "insert-line": { name: ["线", "Line"], scope: "edit", run: () => addShape("line") },
+  "insert-table": { name: ["表格", "Table"], icon: "table", scope: "edit", run: () => addTable() },
+  "insert-image": { name: ["图片", "Image"], icon: "image", scope: "edit", run: () => askPicture() },
   "find-open": { name: ["查找替换", "Find and replace"], keys: ["⌘F"], exact: true, scope: "edit", inFields: true, run: () => openFind() },
   "find-replace-one": { name: ["换这一处", "Replace"], scope: "edit", when: () => found() > 0, run: () => replaceOne() },
   "find-replace-all": { name: ["全部换掉", "Replace all"], scope: "edit", when: () => found() > 0, run: () => replaceAll() },
