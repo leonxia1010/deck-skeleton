@@ -258,7 +258,7 @@ describe.skipIf(!hasChrome())("forge 版的总览和放映（真浏览器）", (
         await open(`${url}?pv#2`, "!!document.querySelector('.fe-pv-at')");
         await until("写着第几页", async () => (await run(`document.querySelector('.fe-pv-at').textContent`)) === "第 2 页，共 5 页，还有 15 样没出来");
         const [page, next, notes, foot] = await boxes("#stage", ".pv-next", ".pv-notes", ".pv-foot");
-        expect([page!.right < next!.left, page!.bottom <= notes!.top, next!.bottom <= notes!.top, notes!.bottom <= foot!.top, foot!.bottom <= 900]).toEqual([true, true, true, true, true]);
+        expect([page!.right < next!.left, page!.bottom <= notes!.top, next!.bottom <= notes!.top, notes!.bottom <= foot!.top, foot!.bottom <= 900, notes!.right <= 1262]).toEqual([true, true, true, true, true, true]);
         await key("ArrowRight");
         await until("出了一样", async () => (await run(`document.querySelector('.fe-pv-at').textContent`)) === "第 2 页，共 5 页，还有 10 样没出来");
       } finally {

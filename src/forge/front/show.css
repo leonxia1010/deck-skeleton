@@ -10,7 +10,6 @@ body:not(.sh,.fe-overview) #fe-jump.open{display:block}
 
 body.rv-open:not(.sh,.pv,.bare){--fe-side:386px;background:linear-gradient(to left,var(--fe-bg) var(--fe-side),transparent var(--fe-side)),var(--letterbox)}
 @media (max-width:1180px){body.rv-open:not(.sh,.pv,.bare){--fe-side:324px}}
-body:not(.sh) #rv{right:8px;top:10px;bottom:9px;width:calc(var(--fe-side) - 16px);border-radius:14px;box-shadow:var(--fe-lift)}
 body.fe-overview:not(.sh) #rv{visibility:hidden}
 
 body:not(.sh,.pv) #nt{left:calc((100% - var(--fe-side))/2);right:auto;top:auto;bottom:66px;width:min(820px,calc((100% - var(--fe-side))*.9));height:130px;transform:translateX(-50%);z-index:32;border-radius:13px;background:#fff;color:var(--fe-ink);box-shadow:0 2px 14px rgba(0,0,0,.35);font-size:15px;line-height:24px}
@@ -24,7 +23,7 @@ body:not(.sh,.pv) #nt .nt-empty{color:#8a8a8a}
 
 body:not(.sh,.pv) #toast,body.nt-open:not(.sh,.pv) #toast{left:calc((100% - var(--fe-side))/2);bottom:70px;z-index:75;max-width:calc(100% - var(--fe-side) - 32px);padding:9px 15px;border-radius:11px;background:var(--fe-ink);color:#fff;font:var(--fe-font);box-shadow:0 4px 16px rgba(0,0,0,.35)}
 body.nt-open:not(.sh,.pv) #toast{bottom:206px}
-body:not(.sh,.bare,.pv) #fe-banner.open{display:flex;top:14px;left:calc((100% - var(--fe-side))/2);max-width:calc(100% - var(--fe-side) - 24px);z-index:33;box-shadow:0 2px 14px rgba(0,0,0,.35);color:var(--fe-ink)}
+body:not(.sh,.bare,.pv,.fe-overview) #fe-banner.open{display:flex;width:max-content;top:14px;left:calc((100% - var(--fe-side))/2);max-width:calc(100% - var(--fe-side) - 24px);z-index:33;box-shadow:0 2px 14px rgba(0,0,0,.35);color:var(--fe-ink)}
 body:not(.sh) #fe-banner .fe-said{white-space:normal}
 
 @media (max-height:500px){
@@ -33,10 +32,11 @@ body:not(.sh) #fe-banner .fe-said{white-space:normal}
 }
 @media (max-width:640px){
   body.rv-open:not(.sh,.pv,.bare){--fe-side:0px}
-  body:not(.sh) #rv{left:0;right:0;top:auto;bottom:0;width:auto;border-radius:12px 12px 0 0}
-  body.rv-open:not(.sh,.bare) :is(#fe-bar,#toast){bottom:calc(50% + 8px)}
+  body.rv-open:not(.sh,.bare) #fe-bar{bottom:calc(50% + 8px)}
+  body.rv-open:not(.sh,.bare) #toast{bottom:calc(50% + 64px)}
   #fe-bar{gap:0}
   #fe-bar [data-cmd=view-shortcuts]{display:none}
   .fe-vr{margin:0 2px}
 }
+@media print{body:not(.sh,.pv) :is(#fe-bar,#fe-banner,#fe-jump,#fe-over,#rv,.fe-pins){display:none !important}}
 .fe-shortcuts:has(section:only-child){columns:auto;width:min(420px,84vw)}

@@ -1,6 +1,6 @@
 body.pv{background:var(--fe-bg)}
 body.pv #stage{border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #dcdcdc}
-body.pv #pv{--fe-left:min(calc((100vw - 52px)*.63),calc(53vh*var(--fe-ratio)));position:fixed;inset:0;display:grid;grid-template:20px auto minmax(0,1fr) 34px/var(--fe-left) calc(var(--fe-left)/1.7) 1fr;gap:8px 16px;padding:18px;box-sizing:border-box;pointer-events:none;color:var(--fe-ink);font:15px/20px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+body.pv #pv{--fe-left:min(calc((100vw - 70px)*.63),calc(53vh*var(--fe-ratio)));position:fixed;inset:0;display:grid;grid-template:20px auto minmax(0,1fr) 34px/var(--fe-left) calc(var(--fe-left)/1.7) 1fr;gap:8px 16px;padding:18px;box-sizing:border-box;pointer-events:none;color:var(--fe-ink);font:15px/20px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
 body.pv #pv>*,body.pv .pv-side>*{pointer-events:auto}
 body.pv #pv .pv-side{display:contents}
 body.pv #pv .pv-label{margin:0;color:var(--fe-dim);font-size:14px}
