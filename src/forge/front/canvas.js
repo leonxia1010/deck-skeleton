@@ -379,7 +379,7 @@ function drawFrame(n, words, fs, ends) {
   if (isKeep(n)) return;
   var line = !words && kindOf(n) === 'line' ? ends || lineEnds(n) : null;
   if (line) {
-    frameEl.className = 'fe-line';
+    frameEl.className = 'fe-ends';
     [0, 2].forEach(function (j) {
       var h = el('i'), s = onScreen([line[j], line[j + 1], 0, 0]);
       h.style.cssText = 'left:' + (s.left - a.left) + 'px;top:' + (s.top - a.top) + 'px;cursor:crosshair';
