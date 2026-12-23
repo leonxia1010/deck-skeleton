@@ -1,12 +1,13 @@
 import { el, keep, num, post, same, stage, t } from './dom.js';
 import { addr, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES } from './address.js';
 import { COLOURS, marks, say, tip } from './chrome.js';
+import { gesture, menuItem } from './commands.ts';
 import { redrawSide } from './comments.js';
 import { act, applied, flush, keepStored, local, opAt, opFor, rawOf, sending } from './doc.js';
 import { left } from './pages.js';
 import { under } from './pop.js';
 import { commit, cur, start, unitAt } from './text.js';
-import { editing, inMaster, revealSide, ui, working } from './ui.ts';
+import { editing, inMaster, ui, working } from './ui.ts';
 import * as host from './host.ts';
 
 function masterWhy(target) {
@@ -393,7 +394,7 @@ export function nudge(dx, dy) {
   p.forEach(function (n) { shift(n, frame(n)); });
   placeBox();
 }
-function align(a) {
+export function align(a) {
   var p = picked(), X = /^(l|cx|r|dx)$/.test(a), key = X ? 0 : 1, len = X ? 2 : 3, spread = /^d/.test(a);
   if (p.length < (spread ? 3 : 2)) return;
   if (p.some(isKeep)) { tip(KEEP_WHY); return; }
@@ -413,9 +414,7 @@ function align(a) {
   act(list);
 }
 export function pickAlign(btn) {
-  under(btn, [['左对齐', 'l'], ['水平居中', 'cx'], ['右对齐', 'r'], ['顶对齐', 't'], ['垂直居中', 'cy'], ['底对齐', 'b'], ['横向等距', 'dx'], ['纵向等距', 'dy']].map(function (a) {
-    return [a[0], /^d/.test(a[1]) && picked().length < 3 ? '' : function () { align(a[1]); }];
-  }));
+  under(btn, ['align-left', 'align-center-x', 'align-right', 'align-top', 'align-center-y', 'align-bottom', 'distribute-x', 'distribute-y'].map(function (id) { return menuItem(id); }));
 }
 export function remove() {
   var p = picked();
@@ -436,7 +435,7 @@ export function fills() {
 }
 export function pickFill(btn) {
   var nodes = fillable(picked());
-  under(btn, fills().map(function (f) { return [f[0], function () { fillWith(nodes, f[1]); }, f[2]]; }).concat([['更多颜色…', function () { revealSide('format'); }]]));
+  under(btn, fills().map(function (f) { return [f[0], function () { fillWith(nodes, f[1]); }, f[2]]; }).concat([menuItem('fill-more')]));
 }
 
 var picker = el('input'), pickFor = null;
@@ -485,6 +484,13 @@ export function dropGhost(file) { Object.keys(ghost).forEach(function (k) { if (
 export function ghostOps(list) { list.forEach(function (o) { if (o.op === 'bbox') ghost[refKey(o)] = o.value.slice(); }); }
 
 export function mountCanvas() {
+  gesture('select-click', '点一下', '选中一块：框、字、图、表格、线。组里的东西再点一下选中它');
+  gesture('text-edit-start', '双击字', '进去打字');
+  gesture('select-multi-click', '⇧ 点', '多选');
+  gesture('select-lasso', '从空白处拉框', '框住的整块都选上，按住 ⇧ 是加选');
+  gesture('move-drag', '拖', '按住没选中的东西拖，动的是它所在的整块；按住选中的拖，选中几样就一起动；打字时拖虚线框的边，动的是这一块。靠近别的块的边、中线和出血线会吸过去，出红线。拖到一半按 Esc 不挪了。选中后拖八个圆点改大小，图片拖四个角保持比例；线拖两头');
+  gesture('snap-once-off', '⌥ 拖', '这一次不自动贴线；「开始」里的「自动对齐」能一直关掉');
+  gesture('image-replace-dblclick', '双击图片', '换一张图；把图片文件拖到图上也行');
   [frameEl, marksEl, guidesEl, lassoEl].forEach(function (n) { document.body.appendChild(n); });
   addEventListener('click', function (e) {
     if (!justDragged) return;

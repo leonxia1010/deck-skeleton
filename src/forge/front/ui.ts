@@ -40,12 +40,22 @@ export const ui: Ui = {
     return mode;
   },
 };
-export const editing = () => base.at !== "show";
-export const inMaster = () => base.at === "master";
-export const onPages = () => !inMaster();
-export const working = () => (ui.view.at === "edit" || ui.view.at === "master") && mode.is === "idle";
+export function editing(): boolean {
+  return base.at !== "show";
+}
+export function inMaster(): boolean {
+  return base.at === "master";
+}
+export function onPages(): boolean {
+  return !inMaster();
+}
+export function working(): boolean {
+  return (ui.view.at === "edit" || ui.view.at === "master") && mode.is === "idle";
+}
 type Webkit = { readonly webkitFullscreenElement?: Element | null; readonly webkitRequestFullscreen?: () => void };
-export const full = () => !!(document.fullscreenElement ?? (document as Webkit).webkitFullscreenElement);
+export function full(): boolean {
+  return !!(document.fullscreenElement ?? (document as Webkit).webkitFullscreenElement);
+}
 
 export function go(goal: Goal): void {
   if (goal.at === ui.view.at && goal.at !== "over") return;

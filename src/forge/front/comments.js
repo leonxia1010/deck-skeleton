@@ -398,6 +398,9 @@ export function showMode() {
   closeCard();
   host.toast(t('点页面上一处，或拖一个框｜回车批注整页｜Esc 退出', 'Click a spot or drag a box | Enter for the whole slide | Esc to leave'), 3500);
 }
+export function cardOpen() { return !!(openId || draft); }
+export function commentOnPage() { start({ kind: 'page' }, ''); }
+export function panelField() { var a = document.activeElement; return a && panel.contains(a) && a.closest('input,textarea,select') ? a : null; }
 export function newComment() {
   if (refused()) return;
   var c = host.current(), s = getSelection(), txt = String(s).trim(), n = s.rangeCount ? s.anchorNode : null, u = n && (n.nodeType === 1 ? n : n.parentElement);
@@ -494,7 +497,7 @@ export function mount() {
       return;
     }
     if (field) return;
-    if (picking() && e.key === 'Enter') { stop(); start({ kind: 'page' }, ''); }
+    if (picking() && e.key === 'Enter') { stop(); commentOnPage(); }
     else if (e.key === 'c' || e.key === 'C') { newComment(); stop(); }
   }, true);
   document.addEventListener('deck:show', function () {

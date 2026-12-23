@@ -79,6 +79,7 @@ export const openPresenter = () => pressed(document.querySelector<HTMLElement>("
 
 export const overviewOpen = () => byId("ov")!.classList.contains("open");
 export const toggleOverview = () => pressed(byId("ovb"));
+export const switchFullscreen = () => pressed(byId("fs"));
 export const switchLanguage = () => pressed(byId("lang"));
 export const switchVersion = () => pressed(byId("verb"));
 export const versionLabel = () => byId("verb")?.textContent ?? null;

@@ -32,6 +32,7 @@ export function openMenu(x, y, items) {
     var b = keep(el('button'));
     if (it[2] !== undefined) { var dot = el('i', 'sh-dot'); if (it[2]) dot.style.background = it[2]; b.appendChild(dot); }
     b.appendChild(document.createTextNode(it[0]));
+    if (it[3]) b.setAttribute('data-cmd', it[3]);
     if (typeof it[1] === 'string') b.setAttribute('disabled', '');
     else b.onclick = function () { if (it[1](b) !== true) menu.classList.remove('open'); };
     menu.appendChild(b);

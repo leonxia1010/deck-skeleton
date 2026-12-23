@@ -2,10 +2,11 @@ import { el, isObj, same } from './dom.js';
 import { DECK_FILE, layersIn, slide, whereKey, whereOf } from './address.js';
 import { follow, select, setCancel } from './canvas.js';
 import { counts, say, state, tip } from './chrome.js';
+import { menuItem } from './commands.ts';
 import { act, aimAt, freeName, indexIn, landing, landOn, layoutNames, nameIn, pagesNow, pagesOn, raws, stash, taken, work } from './doc.js';
 import { closeDlg, dialog, menu, openMenu, under } from './pop.js';
 import { commit, cur } from './text.js';
-import { inMaster, play, showAt } from './ui.ts';
+import { inMaster, showAt } from './ui.ts';
 import * as host from './host.ts';
 
 export var naming = null;
@@ -112,7 +113,7 @@ export function buildThumbs() {
       e.preventDefault();
       if (naming) naming(true);
       host.show(host.list().indexOf(s));
-      openMenu(e.clientX, e.clientY, [['新建版式', addLayout]].concat(layer === 'layout' ? [['复制版式', copyLayout], ['重命名版式', function () { rename(rowOf(host.current().el)); }], ['删除版式', dropLayout]] : []));
+      openMenu(e.clientX, e.clientY, ['layout-new'].concat(layer === 'layout' ? ['layout-duplicate', 'layout-rename', 'layout-delete'] : []).map(function (id) { return menuItem(id); }));
     };
     if (f) row.appendChild(el('b', 'sh-tag', whoName(f.split(' '))));
     row.appendChild(el('div'));
@@ -204,8 +205,8 @@ function pageMenu(e, s) {
   if (picks.indexOf(file) < 0) pickOnly(file);
   left.focus();
   var files = chosen(), many = files.length > 1 ? '这 ' + files.length + ' 页' : '这一页';
-  openMenu(e.clientX, e.clientY, [['从这一页放映', function () { play(false); }], ['新建页', function () { blankPage(layoutHere()); }], ['复制' + many, function () { copyPages(); }],
-    [(files.every(hiddenPage) ? '取消隐藏' : '隐藏') + many, function () { hidePages(); }], ['删除' + many, deletePages]]);
+  openMenu(e.clientX, e.clientY, [menuItem('show-from-current'), menuItem('page-new-quick'), menuItem('page-duplicate', '复制' + many),
+    menuItem('page-hide', (files.every(hiddenPage) ? '取消隐藏' : '隐藏') + many), menuItem('page-delete', '删除' + many)]);
 }
 function dupNames(list) {
   var seen = {}, out = '';
