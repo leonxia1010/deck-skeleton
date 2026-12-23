@@ -3,6 +3,7 @@ import { isAbsolute, join } from "node:path";
 import { BadRequest, BrokenFile } from "../deck/error.ts";
 import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
+import { blockType } from "../pptx/schema.ts";
 import { langName } from "../deck/build.ts";
 import { Conflict } from "../deck/pages.ts";
 import { sha1 } from "../deck/serve.ts";
@@ -12,8 +13,9 @@ import { frameOf, isFrame, lineTo, reframe, type Frame } from "./frame.ts";
 import { addedWhat, freshId, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
 import { blankPage, layoutIn, leftOver, namesUsed, pagesLabel, pagesNow, pagesSeen, PAGES, readPages, rewindPages, writePages, type Pages, type Placed, type Written } from "./pages.ts";
 import { json, leaf, list, maybe, number, object, oneOf, raw, rule, type Shaped, text, textOrNull } from "./shape.ts";
+import { STYLES } from "./style.ts";
 
-const OPS = ["text", "bbox", "line", "fill", "image", "add", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show"] as const;
+const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show"] as const;
 type Op = (typeof OPS)[number];
 
 export type Where = { file: string; layout?: string };
@@ -24,19 +26,19 @@ type Sheet = Shaped<typeof SHEET>;
 type Cut = Shaped<typeof CUT>;
 type History = { applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
-type Edit = Where & { rev: string; lang: string; id: string; op: Op; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; moved?: string[] };
+type Edit = Where & { rev: string; lang: string; id: string; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; moved?: string[] };
 type Doc = { file: string; part: Part; rev: string; text: string; raw: Raw; langs: string[] };
 type Spot = { list: Raw[]; k: number; in?: string };
 
 const HISTORY = join("review", "changes.json");
 const NOTES = join("review", "changes.md");
 const TEXT_OPS: readonly Op[] = ["text", "para-add", "para-del", "para-move"];
-const JOINABLE: readonly Op[] = ["bbox", "fill", "line"];
+const JOINABLE: readonly Op[] = ["bbox", "fill", "set", "line"];
 const SHEETS: readonly Op[] = ["layout-add", "layout-copy", "layout-del"];
 const LISTS: readonly Op[] = ["page-add", "page-copy", "page-del", "page-order"];
 const HIDES: readonly Op[] = ["page-hide", "page-show"];
 const PAGED: readonly Op[] = ["layout", "rename", ...SHEETS, ...LISTS, ...HIDES];
-const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", image: "换图", add: "加一样", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏" };
+const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", set: "改样式", image: "换图", add: "加一样", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏" };
 const CLASH = Symbol("clash");
 const PAGE = "";
 const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
@@ -275,6 +277,18 @@ function synced(doc: Doc, edit: Edit, block: Raw, key: string, value: Json): Ste
   return [keyStep(edit.lang, block, key, value), ...twins];
 }
 
+function styleSteps(doc: Doc, edit: Edit, block: Raw, deck: Raw): Step[] {
+  const { what, on, read, write } = STYLES[edit.key!]!, value = edit.value!, kind = blockType(block);
+  if (!on.some(k => k === kind)) throw new Conflict(`块 ${edit.id} 不能${what}`);
+  if (kind === "line" && value === null) throw new Conflict("线不能没有颜色。要去掉整条线，用 delete");
+  const styles = isRaw(deck.styles) ? deck.styles : {}, now = read(block, styles);
+  return [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
+    const twin = lang === edit.lang ? block : blockIn(doc, lang, edit.id);
+    if (!twin || blockType(twin) !== kind || read(twin, styles) !== now) return [];
+    return Object.entries(write(twin, value, styles)).map(([key, to]) => keyStep(lang, twin, key, to));
+  });
+}
+
 function frameSteps(doc: Doc, edit: Edit, block: Raw, to: Frame): Step[] {
   const from = frameOf(block);
   if (!from) throw new Conflict(`块 ${edit.id} 没有能算出来的位置，挪不了`);
@@ -436,7 +450,7 @@ function addSteps(root: string, deck: Raw, doc: Doc, edit: Edit): Step[] {
     list ? [{ lang, at: list.length, ...neighbours([...list, block], list.length), new: structuredClone(block) }] : []);
 }
 
-function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
+function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Step[] {
   switch (edit.op) {
     case "text":
       if (edit.cell) return cellSteps(edit, block);
@@ -461,6 +475,8 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
       if (edit.value !== null && (typeof edit.value !== "string" || !edit.value)) throw new BadRequest("value 要写颜色，如 \"#accent1\"；不填色写 null");
       if (edit.value === null && (block.fill ?? "none") === "none") return [];
       return synced(doc, edit, block, "fill", edit.value ?? "none");
+    case "set":
+      return styleSteps(doc, edit, block, deck);
     case "image":
       if (!("image" in block)) throw new Conflict(`块 ${edit.id} 不是图片`);
       return synced(doc, edit, block, "image", imageSrc(root, edit, block.image));
@@ -769,6 +785,12 @@ function parseEdit(body: Json): Edit {
   const cell = body.cell;
   if (cell !== undefined && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every(n => typeof n === "number" && Number.isInteger(n) && n >= 0))) throw new BadRequest("cell 要写 [行, 格]，从 0 数，只在 op 是 text 时写");
   if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined) throw new BadRequest("挪的时候要写 to：挪到第几个，从 0 数");
+  if (body.op === "set") {
+    const field = typeof body.key === "string" && Object.hasOwn(STYLES, body.key) ? STYLES[body.key]! : null;
+    if (!field) throw new BadRequest(`key 只能是 ${Object.keys(STYLES).join("、")}`);
+    const fault = field.value.fault(body.value);
+    if (fault) throw new BadRequest(`value ${fault.says}`);
+  }
   if (body.op === "add") {
     const fault = NEW.fault(body.value);
     if (fault) throw new BadRequest(`value ${fault.at}${fault.says}`);
@@ -859,11 +881,12 @@ function stepsFor(root: string, doc: Doc, e: Edit, deck: Raw): Step[] {
   const block = blockIn(doc, e.lang, e.id);
   if (!block) throw new Conflict(`${label(doc.part, e.lang, e.id)} 不在了，刷新再改`, doc.rev);
   if (block.keep !== undefined && e.op !== "delete") throw new Conflict("这是原件（模板里搬不过来的东西），只能删，不能挪、不能改");
-  return stepsOf(root, doc, e, block).filter(s => s.key === undefined || !same(s.old, s.new));
+  return stepsOf(root, doc, e, block, deck).filter(s => s.key === undefined || !same(s.old, s.new));
 }
 
 function whatOf(e: Edit, steps: readonly Step[]): string | undefined {
   if (e.op === "add") return addedWhat(e.value as New);
+  if (e.op === "set") return STYLES[e.key!]!.what;
   if (e.op !== "bbox") return undefined;
   const mine = steps.find(s => s.lang === e.lang && s.key === "bbox");
   const size = (v: Json | undefined) => (Array.isArray(v) ? JSON.stringify(v.slice(2)) : "");
@@ -898,7 +921,7 @@ export function edit(root: string, body: Json, shown: Shown): Done {
   const rev = store(root, doc, shown);
   if (seen !== doc) apply(seen, e.id, steps, true, moved);
   const last = history.applied.at(-1);
-  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && last.file === e.file && last.layout === e.layout && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
+  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && (e.op !== "set" || last.what === whatOf(e, steps)) && last.file === e.file && last.layout === e.layout && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
   const all = into ? joinSteps(into.steps, steps) : steps;
   const what = whatOf(e, all);
   const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, ...whereOf(doc.part), lang: e.lang, block: e.id, steps: all, ...(what ? { what } : {}) };

@@ -1,7 +1,7 @@
 import type { Json, Raw } from "./deck.ts";
 
 type Fault = { at: string; says: string };
-type Shape<T> = { fault: (v: unknown) => Fault | null; fits: (v: unknown) => v is T };
+export type Shape<T> = { fault: (v: unknown) => Fault | null; fits: (v: unknown) => v is T };
 export type Shaped<S> = S extends Shape<infer T> ? T : never;
 
 type Fields = Record<string, Shape<unknown>>;
