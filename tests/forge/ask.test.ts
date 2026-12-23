@@ -253,6 +253,20 @@ describe("等的命令", () => {
       expect(one.over()).toBe(false);
     }));
 
+  test("还没人接的话，用户改成只给人看的留言，就不再交出去；改回交给 AI 又交出去", () =>
+    Service.use(async deck => {
+      const msgs = [{ by: "", ts: at(1), text: "改短" }];
+      await note(deck, { summary: [thread("m1", msgs)] });
+      await deck.post("/api/ask", { id: "m1", msgs });
+      await note(deck, { summary: [{ ...thread("m1", msgs), to: "people" } as ReturnType<typeof thread>] });
+      const one = await waitFor(deck, "Codex");
+      await Bun.sleep(1000);
+      expect(one.over()).toBe(false);
+      await note(deck, { summary: [{ ...thread("m1", msgs), to: "ai" } as ReturnType<typeof thread>] });
+      await until("接到", async () => one.over());
+      expect(one.out()).toContain("改短");
+    }));
+
   test("不写自己是谁就不让等", () => {
     const done = spawn([process.execPath, CLI, "wait"], REPO);
     expect([done.code, done.err.includes("wait 要写你是谁")]).toEqual([2, true]);

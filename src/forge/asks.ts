@@ -181,7 +181,7 @@ function chosen(ask: Ask, here: readonly Waiter[]): Waiter | undefined {
 
 function wanted(root: string, ask: Ask): boolean {
   const thread = threadsIn(root).find(t => t.thread.id === ask.thread.id)?.thread;
-  return thread !== undefined && thread.resolved !== true;
+  return thread !== undefined && thread.resolved !== true && thread.to !== "people";
 }
 
 export function nextFor(root: string, me: string): Ask | undefined {
