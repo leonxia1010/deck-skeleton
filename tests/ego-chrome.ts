@@ -4,7 +4,7 @@ import { createReadStream, createWriteStream, mkdirSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 
 type Call = { id: number; method: string; params: Record<string, any>; sessionId?: string };
-type EgoPage = { targetId: string; url(): Promise<string>; goto(url: string): Promise<unknown>; close(): Promise<unknown>; cdp(method: string, params?: object): Promise<any>; events(): Promise<{ method: string; params: unknown }[]> };
+type EgoPage = { targetId: string; goto(url: string): Promise<unknown>; close(): Promise<unknown>; cdp(method: string, params?: object): Promise<any>; events(): Promise<{ method: string; params: unknown }[]> };
 type EgoTask = { newPage(): Promise<EgoPage>; pages(): Promise<EgoPage[]>; finish(how: { keep: string[] }): Promise<unknown> };
 declare function createTaskSpace(name: string, options: { profileId: string }): Promise<EgoTask>;
 
@@ -38,7 +38,7 @@ async function inEgo(port: number, name: string, profileId: string): Promise<voi
       sessions.set(sessionId, page);
       return { sessionId };
     },
-    "Target.getTargets": async () => ({ targetInfos: await Promise.all((await task.pages()).map(async p => ({ targetId: p.targetId, type: "page", url: await p.url() }))) }),
+    "Target.getTargets": async () => ({ targetInfos: (await task.pages()).map(p => ({ targetId: p.targetId, type: "page" })) }),
     "Target.closeTarget": async ({ targetId }) => {
       const page = await pageOf(targetId);
       for (const [sessionId, held] of sessions) if (held === page) sessions.delete(sessionId);
