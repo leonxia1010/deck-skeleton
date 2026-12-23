@@ -80,6 +80,32 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       expect([await ui.railShown(), await filled()]).toEqual([true, true]);
     }));
 
+  test("右边面板和左栏开合是滑的，滑完的位置和不滑时一样；系统设了减少动效就不滑", () =>
+    withDeck(async () => {
+      const press = (button: string, width: string) => run(`(document.querySelector('[data-cmd=${button}]').click(), getComputedStyle(document.body).getPropertyValue('${width}'), document.getAnimations().some(a => a.transitionProperty === '${width}'))`) as Promise<boolean>;
+      const flip = () => press("comment-panel-toggle", "--fe-side"), fold = () => press("view-rail-toggle", "--fe-rail");
+      const placed = () => run(`(() => { const panel = document.getElementById('rv'), box = panel.getBoundingClientRect(); return [getComputedStyle(panel).display === 'none' ? null : Math.round(box.left), Math.round(window.DECK.current().el.getBoundingClientRect().width)]; })()`) as Promise<[number | null, number]>;
+      const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+      const shut = await placed();
+      expect([await flip(), shut[0]]).toEqual([false, null]);
+      const open = await placed();
+      expect([open[0], open[1] < shut[1]]).toEqual([1280 - 8 - 370, true]);
+      expect([await flip(), await placed()]).toEqual([false, shut]);
+      await chrome.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, session);
+      try {
+        expect(await flip()).toBe(true);
+        await until("面板滑到位", async () => same(await placed(), open));
+        expect(await flip()).toBe(true);
+        await until("面板滑走", async () => same(await placed(), shut));
+        expect(await fold()).toBe(true);
+        await until("左栏收好", async () => !(await ui.railShown()) && (await placed())[1] > shut[1]);
+        expect(await fold()).toBe(true);
+        await until("左栏展开", async () => same(await placed(), shut));
+      } finally {
+        await chrome.call("Emulation.setEmulatedMedia", {}, session);
+      }
+    }));
+
   test("缩略图上的「⋯」和右键打开的是同一份菜单；选了几页，菜单说的是几页", () =>
     withDeck(async () => {
       await ui.command("page-context-menu");
