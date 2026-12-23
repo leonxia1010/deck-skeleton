@@ -27697,15 +27697,25 @@ function guideLines(guides) {
 // src/forge/build.ts
 var BUNDLED = basename4(import.meta.dir) === "skeleton";
 var FRONT = BUNDLED ? import.meta.dir : join10(import.meta.dir, "..", "..", "skill", "skeleton");
-var OWN_FRONT = BUNDLED ? import.meta.dir : join10(import.meta.dir, "front");
-var OWN = new Set(["forge-edit.js", "forge-edit.css"]);
 var FINAL_MARK = /\sdata-(?:page-)?for=/;
 var CJK2 = /[\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/g;
-var DEV_STYLE = ["guides.css", "review.css", "versions.css", "shell.css", "edit.css", "forge-edit.css"];
-var DEV_SCRIPT = ["guides.js", "review.js", "versions.js", "forge-edit.js"];
+var DEV_STYLE = ["guides.css", "versions.css"];
+var DEV_SCRIPT = ["guides.js", "versions.js"];
 function front(name) {
-  return readText(join10(OWN.has(name) ? OWN_FRONT : FRONT, name)).replace(/\n+$/, "");
+  return readText(join10(FRONT, name)).replace(/\n+$/, "");
 }
+async function pack() {
+  if (BUNDLED)
+    return { js: front("forge-edit.js"), css: front("forge-edit.css") };
+  const { outputs } = await Bun.build({ entrypoints: ["main.js", "main.css"].map((name) => join10(import.meta.dir, "front", name)), target: "browser", format: "esm", minify: { whitespace: true } });
+  const output = (ext) => outputs.find((o) => o.path.endsWith(ext)).text().then((text) => text.trimEnd());
+  return { js: `(function () {
+'use strict';
+${await output(".js")}
+})();`, css: await output(".css") };
+}
+var packed;
+var ownFront = () => packed ??= pack();
 function noteHtml(note, marked) {
   const lines = escape3(note.text.trim()).replaceAll(`
 `, "<br>");
@@ -27828,21 +27838,22 @@ async function assemble2(deck, vid, notesUi = true) {
 `);
   if (final && FINAL_MARK.test(pagesHtml + configJson))
     throw new DeckError("\u8FD9\u4E00\u7248\u62FC\u51FA\u6765\u7684\u7F51\u9875\u91CC\u8FD8\u7559\u7740\u7248\u672C\u6807\u8BB0\uFF08data-for\uFF09\uFF0C\u6CA1\u51FA\u6587\u4EF6");
+  const own = final ? null : await ownFront();
   const parts = [
     ["{{LANG}}", deck.langs[0]],
     ["{{FAVICON}}", cfg.favicon ? `<link rel="icon" href="${cfg.favicon}">
 ` : ""],
     ["{{TITLE}}", escape3(cfg.title.get(deck.langs[0]))],
     ["{{STYLE}}", front("deck.css")],
-    ["{{REVIEW_STYLE}}", final ? "" : DEV_STYLE.map(front).join(`
-`) + audienceCss(cfg.versions)],
+    ["{{REVIEW_STYLE}}", own ? [...DEV_STYLE.map(front), own.css].join(`
+`) + audienceCss(cfg.versions) : ""],
     ["{{NOTES_STYLE}}", withNotes ? front("notes.css") : ""],
     ["{{THEME}}", `${css}
 ${shellCss(size)}`],
     ["{{CONFIG}}", configJson],
     ["{{SCRIPT}}", front("deck.js")],
-    ["{{REVIEW_SCRIPT}}", final ? "" : DEV_SCRIPT.map(front).join(`
-`)],
+    ["{{REVIEW_SCRIPT}}", own ? [...DEV_SCRIPT.map(front), own.js].join(`
+`) : ""],
     ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT].filter(Boolean).join(`
 `)],
     ["{{PAGES}}", pagesHtml]
