@@ -1,0 +1,42 @@
+body:not(.pv) :is(#bar,#kbp){display:none}
+#fe-bar{display:none;position:fixed;left:calc((100% - var(--fe-side))/2);bottom:14px;z-index:33;transform:translateX(-50%);box-sizing:border-box;max-width:calc(100% - var(--fe-side) - 16px);align-items:center;gap:3px;padding:5px;overflow-x:auto;scrollbar-width:none;border-radius:14px;background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.35);color:var(--fe-ink);font:var(--fe-font);font-variant-numeric:tabular-nums;white-space:nowrap;-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none}
+body:not(.sh,.bare,.fe-overview) #fe-bar{display:flex}
+#fe-bar [hidden]{display:none}
+#fe-bar .fe-b{transition-property:background-color}
+.fe-count{flex:none;min-width:52px;padding:0 6px;box-sizing:border-box;text-align:center}
+.fe-vr{flex:none;width:1px;height:16px;margin:0 5px;background:#dadada}
+#fe-jump{display:none;position:fixed;left:calc((100% - var(--fe-side))/2);top:50%;z-index:34;transform:translate(-50%,-50%);padding:16px 26px;border-radius:14px;background:rgba(25,25,25,.92);color:#fff;font:20px/28px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;white-space:nowrap;pointer-events:none}
+body:not(.sh,.fe-overview) #fe-jump.open{display:block}
+
+body.rv-open:not(.sh,.pv,.bare){--fe-side:386px;background:linear-gradient(to left,var(--fe-bg) var(--fe-side),transparent var(--fe-side)),var(--letterbox)}
+@media (max-width:1180px){body.rv-open:not(.sh,.pv,.bare){--fe-side:324px}}
+body:not(.sh) #rv{right:8px;top:10px;bottom:9px;width:calc(var(--fe-side) - 16px);border-radius:14px;box-shadow:var(--fe-lift)}
+body.fe-overview:not(.sh) #rv{visibility:hidden}
+
+body:not(.sh,.pv) #nt{left:calc((100% - var(--fe-side))/2);right:auto;top:auto;bottom:66px;width:min(820px,calc((100% - var(--fe-side))*.9));height:130px;transform:translateX(-50%);z-index:32;border-radius:13px;background:#fff;color:var(--fe-ink);box-shadow:0 2px 14px rgba(0,0,0,.35);font-size:15px;line-height:24px}
+body:not(.sh,.pv) #nt .nt-head{padding:5px 6px 0 16px}
+body:not(.sh,.pv) #nt .nt-head b{color:var(--fe-ink);font-size:14px}
+body:not(.sh,.pv) #nt .nt-btn{padding:2px 9px;border:0;border-radius:9px;color:var(--fe-ink);font-size:14px;line-height:24px}
+body:not(.sh,.pv) #nt .nt-x{width:28px;height:28px;line-height:28px;border-radius:9px;color:var(--fe-dim)}
+body:not(.sh,.pv) #nt :is(.nt-btn,.nt-x):hover{background:rgba(0,0,0,.06);color:var(--fe-ink)}
+body:not(.sh,.pv) #nt .nt-body{padding:4px 16px 12px}
+body:not(.sh,.pv) #nt .nt-empty{color:#8a8a8a}
+
+body:not(.sh,.pv) #toast,body.nt-open:not(.sh,.pv) #toast{left:calc((100% - var(--fe-side))/2);bottom:70px;z-index:75;max-width:calc(100% - var(--fe-side) - 32px);padding:9px 15px;border-radius:11px;background:var(--fe-ink);color:#fff;font:var(--fe-font);box-shadow:0 4px 16px rgba(0,0,0,.35)}
+body.nt-open:not(.sh,.pv) #toast{bottom:206px}
+body:not(.sh,.bare,.pv) #fe-banner.open{display:flex;top:14px;left:calc((100% - var(--fe-side))/2);max-width:calc(100% - var(--fe-side) - 24px);z-index:33;box-shadow:0 2px 14px rgba(0,0,0,.35);color:var(--fe-ink)}
+body:not(.sh) #fe-banner .fe-said{white-space:normal}
+
+@media (max-height:500px){
+  body:not(.sh,.pv) #nt{height:92px}
+  body.nt-open:not(.sh,.pv) #toast{bottom:168px}
+}
+@media (max-width:640px){
+  body.rv-open:not(.sh,.pv,.bare){--fe-side:0px}
+  body:not(.sh) #rv{left:0;right:0;top:auto;bottom:0;width:auto;border-radius:12px 12px 0 0}
+  body.rv-open:not(.sh,.bare) :is(#fe-bar,#toast){bottom:calc(50% + 8px)}
+  #fe-bar{gap:0}
+  #fe-bar [data-cmd=view-shortcuts]{display:none}
+  .fe-vr{margin:0 2px}
+}
+.fe-shortcuts:has(section:only-child){columns:auto;width:min(420px,84vw)}

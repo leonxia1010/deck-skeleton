@@ -12,7 +12,7 @@ import { MV_NO, say } from "./notice.ts";
 import { chosen, type Said, type Target, targetOf, targetOfAll, type Thread, type To } from "./place.ts";
 import { drawSide, panel, seatPanel } from "./side.ts";
 import { addThread, byId, changed, closed, drop, each, flush, forAi, fresh, load, look, me, newId, refreshWhere, reply, save, served, toMd } from "./threads.js";
-import { closeSide, editing, enter, inMaster, openSide, revealSide, toggleSide, ui } from "./ui.ts";
+import { closeSide, editing, enter, inMaster, openSide, revealSide, ui } from "./ui.ts";
 
 type Desk = { tab: To | null; page: boolean; resolved: boolean; open: string | null; sendAi: boolean; replies: Record<string, string>; whole: string };
 type Hit = { readonly th: Thread; readonly page: string };
@@ -32,7 +32,7 @@ export function tabNow(): To {
   if (desk.tab) return desk.tab;
   let some = false;
   each((thread: Thread) => void (some ||= forAi(thread) && !closed(thread)));
-  return some || canAsk() ? "ai" : "people";
+  return some || (canAsk() && editing()) ? "ai" : "people";
 }
 export function tabOf(thread: Thread): To {
   return forAi(thread) ? "ai" : "people";
@@ -240,20 +240,11 @@ export function panelField(): HTMLElement | null {
   return at instanceof HTMLElement && panel.contains(at) && at.matches("input,textarea,select") ? at : null;
 }
 
-function inset(): [number, number] {
-  if (!ui.side) return [0, 0];
-  const { width, left, top } = panel.getBoundingClientRect();
-  if (!width) return [0, 0];
-  if (left > 1) return [width, 0];
-  const bar = document.getElementById("bar")!.getBoundingClientRect();
-  return [0, document.documentElement.clientHeight - Math.min(top, bar.height ? bar.top - 8 : top)];
-}
 export function mount(): void {
   document.addEventListener("deck:swap", refreshWhere);
   mountPins();
   mountBox();
   seatPanel(false);
-  host.addInset(inset);
   document.addEventListener("deck:panel", e => {
     if ((e as CustomEvent).detail !== "rv" && matchMedia("(max-width:640px),(max-height:500px)").matches) closeSide();
   });
@@ -276,12 +267,6 @@ export function mount(): void {
     drawPage();
   });
 
-  const button = el("button") as HTMLButtonElement;
-  button.id = "rvb";
-  Object.assign(button.dataset, { zh: "批注", en: "Comments", key: "C" });
-  button.onclick = toggleSide;
-  host.addToBar(button);
-  host.addShortcut("C", "批注：点一处或拖一个框，写一句", "Comment: click a spot or drag a box", "V");
   load(() => {
     let was: string | null = null;
     try {

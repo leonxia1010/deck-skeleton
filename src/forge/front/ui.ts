@@ -3,12 +3,14 @@ import { dropSels, followSels, placeBox } from "./canvas.js";
 import { drawAsk } from "./ask.ts";
 import { refresh, room } from "./chrome.ts";
 import { followPage, offered, redrawSide, showMode, showSide } from "./comments.ts";
-import { stage } from "./dom.js";
+import { stage, t } from "./dom.js";
 import * as host from "./host.ts";
 import { closeMenu } from "./menu.ts";
 import { closeModal } from "./modal.ts";
 import { MV_NO, say } from "./notice.ts";
+import { drawOverview } from "./overview.ts";
 import { buildThumbs, lastList, layoutHere, markCur } from "./pages.js";
+import { hintTouch, showRoom } from "./show.ts";
 import { seatPanel } from "./side.ts";
 import { commit } from "./text.js";
 
@@ -23,7 +25,7 @@ export type Ui = { readonly view: View; readonly side: Panel | null; readonly mo
 export type Goal =
   | { readonly at: "edit"; readonly page?: Where; readonly lang?: string }
   | { readonly at: "master"; readonly layer?: Where; readonly lang?: string }
-  | { readonly at: "over"; readonly back?: "edit" }
+  | { readonly at: "over" }
   | { readonly at: "show"; readonly from: "edit" | null };
 
 const REMEMBERED = `deck-forge-master:${location.pathname}`;
@@ -33,6 +35,7 @@ const MARGIN = { side: 32, top: 36, bottom: 20 };
 export const query = new URLSearchParams(location.search);
 
 let base: Edit | Master | Show = { at: "show", from: null, panes: { notes: null, side: false } };
+let over = false;
 let side: Panel | null = null;
 let lastSide: Panel = "comments";
 let mode: Mode = { is: "idle" };
@@ -42,7 +45,7 @@ let pan = { x: 0, y: 0 };
 
 export const ui: Ui = {
   get view(): View {
-    return base.at !== "master" && host.overviewOpen() ? { at: "over", back: base } : base;
+    return over && base.at !== "master" ? { at: "over", back: base } : base;
   },
   get side() {
     return side;
@@ -72,7 +75,7 @@ export function onPages(): boolean {
 export function working(): boolean {
   return (ui.view.at === "edit" || ui.view.at === "master") && mode.is === "idle";
 }
-type Webkit = { readonly webkitFullscreenElement?: Element | null; readonly webkitRequestFullscreen?: () => void };
+type Webkit = { readonly webkitFullscreenElement?: Element | null; readonly webkitRequestFullscreen?: () => void; readonly webkitExitFullscreen?: () => void };
 export function full(): boolean {
   return !!(document.fullscreenElement ?? (document as Webkit).webkitFullscreenElement);
 }
@@ -82,20 +85,35 @@ export function go(goal: Goal): void {
   commit();
   setAsking(false);
   if (goal.at === "over") {
-    if (goal.back && base.at === "show") backFromShow(base);
-    if (!inMaster() && !host.overviewOpen()) host.toggleOverview();
+    if (!inMaster()) setOver(true);
     return;
   }
   if (goal.at === "master" && base.at !== "edit") return;
-  if (host.overviewOpen()) host.toggleOverview();
+  if (over) setOver(false);
   if (goal.at === "master") enterMaster(goal.layer, goal.lang ?? host.current().lang);
   else if (base.at === "master") leaveMaster(base, goal.at === "edit" ? goal : {});
   if (goal.at === "edit" && base.at === "show") backFromShow(base);
   if (goal.at === "show" && base.at === "edit") startShow(goal.from);
 }
 
+function setOver(on: boolean): void {
+  over = on;
+  if (on) {
+    dropSels();
+    enter({ is: "idle" });
+  }
+  document.body.classList.toggle("fe-overview", on);
+  drawOverview();
+  reframe();
+  refresh();
+}
+export function closeOverview(): void {
+  go(base.at === "show" ? { at: "show", from: base.from } : { at: "edit" });
+}
+
 function arrive(next: Edit | Master | Show): void {
   base = next;
+  document.body.classList.remove("bare");
   document.body.classList.toggle("sh", next.at !== "show");
   document.body.classList.toggle("fe-master", next.at === "master");
   seatPanel(next.at !== "show");
@@ -201,13 +219,43 @@ export function play(fromStart: boolean): void {
   }
   go({ at: "show", from: "edit" });
   if (fromStart) host.show(0);
-  if (query.has("nofs")) return;
-  const root = document.documentElement as HTMLElement & Webkit;
-  if (root.requestFullscreen) root.requestFullscreen().catch(() => {});
-  else root.webkitRequestFullscreen?.();
+  hintTouch();
+  if (!query.has("nofs")) fillScreen();
 }
 export function backToEdit(): void {
-  go(ui.view.at === "over" ? { at: "over", back: "edit" } : { at: "edit" });
+  go({ at: "edit" });
+  if (full()) leaveScreen();
+}
+
+let staying = false;
+function fillScreen(): void {
+  const root = document.documentElement as HTMLElement & Webkit;
+  if (root.requestFullscreen) root.requestFullscreen().catch(noScreen);
+  else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen();
+  else noScreen();
+}
+function noScreen(): void {
+  host.toast(
+    matchMedia("(hover:none)").matches
+      ? t("这个浏览器不能全屏，把手机横过来看", "This browser can’t go full screen. Turn the phone sideways")
+      : t("这个浏览器不能全屏，把窗口放大来放", "This browser can’t go full screen. Make the window bigger instead"),
+    5000,
+  );
+}
+function leaveScreen(): void {
+  const page = document as Document & Webkit;
+  if (page.exitFullscreen) void page.exitFullscreen();
+  else page.webkitExitFullscreen?.();
+}
+export function switchScreen(): void {
+  staying = full();
+  if (staying) leaveScreen();
+  else fillScreen();
+}
+function onScreenChange(): void {
+  if (!full() && !staying && base.at === "show" && base.from === "edit") over ? closeOverview() : go({ at: "edit" });
+  staying = false;
+  refresh();
 }
 
 export function openSide(panel: Panel): void {
@@ -258,6 +306,11 @@ export function toggleNotes(): void {
 export function toggleGuides(): void {
   document.body.classList.toggle("guides");
 }
+export function toggleBar(): void {
+  const gone = document.body.classList.toggle("bare");
+  host.fit();
+  host.toast(gone ? t("工具条藏起来了，按 H 找回来", "Controls hidden. Press H to bring them back") : "", gone ? 2000 : 1);
+}
 
 export function setRail(on: boolean): void {
   rail = on;
@@ -291,7 +344,7 @@ function onWheel(e: WheelEvent): void {
 }
 
 function viewport(): host.Box | null {
-  if (!editing()) return null;
+  if (!editing()) return showRoom();
   const { left, top, width, height } = room.getBoundingClientRect(), { side: gap, top: above, bottom } = MARGIN;
   const fit = { x: left + gap, y: top + above, w: Math.max(1, width - 2 * gap), h: Math.max(1, height - above - bottom) };
   if (zoom === null) return fit;
@@ -304,11 +357,9 @@ export function mountUi(): void {
   host.hang({ viewport });
   document.body.classList.toggle("fe-norail", !rail);
   stage!.addEventListener("wheel", onWheel, { passive: false });
-  document.addEventListener("fullscreenchange", () => {
-    if (!full() && base.at === "show" && base.from === "edit") backToEdit();
-  });
+  document.addEventListener("fullscreenchange", onScreenChange);
   document.addEventListener("deck:show", () => {
-    if (!editing()) return;
+    if (!editing()) return refresh();
     const { el, lang } = host.current();
     followSels(whereOf(el), lang);
     if (inMaster()) remember();
@@ -317,8 +368,7 @@ export function mountUi(): void {
     refresh();
   });
   document.addEventListener("deck:version", () => {
-    if (!editing()) return;
-    buildThumbs();
+    if (editing()) buildThumbs();
     refresh();
   });
 }

@@ -421,8 +421,8 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(await ui.currentThumbNumber()).toBe("3");
       expect(await ui.status()).toBe("第 3 页，共 5 页");
       await ui.command("show-bar-overview");
-      expect(await ui.overviewCovers()).toEqual([true, true, true]);
-      await ui.command("show-bar-overview");
+      expect(await ui.overviewCovers()).toEqual([true, true, false, false, false]);
+      await ui.closeOverview();
       const commands = await ui.commands();
       for (const done of ["page-new-dialog", "page-duplicate", "page-hide"] as const) expect(commands).toContain(done);
       const beside = { stores: ["stores", ["table-row-add-typing", "table-row-del-typing", "align-menu"]], next: ["steps", ["text-add-paragraph-button", "fill-menu", "align-menu"]], cover: ["mark", ["image-replace-button", "align-menu"]] } as const;

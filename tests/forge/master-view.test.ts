@@ -249,7 +249,7 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       expect(await run(`${railSlides}.flatMap(s => [...s.querySelectorAll('[data-id="foot"]')]).every(n => n.getAttribute('style') === ${JSON.stringify(moved)})`)).toBe(true);
       await ui.command("show-bar-overview");
       expect(await run(`${overviewSlides}.flatMap(s => [...s.querySelectorAll('[data-id="foot"]')]).map(n => n.getAttribute('style') === ${JSON.stringify(moved)})`)).toEqual(Array(3).fill(true));
-      await ui.command("show-bar-overview");
+      await ui.closeOverview();
     }));
 
   test("母版、版式改了没保存：挪页面上的东西、撤销这一下、给页面换版式，页上一直是改后的母版和版式；保存后刷新还是这样", () =>

@@ -135,12 +135,12 @@ describe.skipIf(!hasChrome())("改动历史文件被改坏时的审稿页（真�
       const ui = new Ui(run);
       writeFileSync(join(dir, HISTORY), JSON.stringify(spoiled("applied", 1, drop("steps"))));
       await chrome.call("Page.navigate", { url: base + "/" }, session);
-      expect(await until("页面上说历史坏了", () => ui.shownToast())).toStartWith(`${HISTORY} 写坏了：applied 里第 2 条的 steps 没写`);
+      expect(await until("页面上说历史坏了", () => ui.warning())).toStartWith(`改稿打不开，${HISTORY} 写坏了：applied 里第 2 条的 steps 没写`);
       expect(await run(`!!window.DECK.current().el.offsetParent`)).toBe(true);
       writeFileSync(join(dir, HISTORY), JSON.stringify(good));
       await chrome.call("Page.reload", {}, session);
       await until("编辑视图回来", () => run(`!!window.DECK && ${editing}`));
-      expect(await ui.shownToast()).toBe(false);
+      expect(await ui.warning()).toBe(null);
     } finally {
       await chrome.close();
     }

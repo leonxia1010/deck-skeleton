@@ -28,5 +28,5 @@ function dress(button: HTMLButtonElement): void {
   button.classList.toggle("on", commandOf(id).on?.() ?? false);
 }
 export function marks(): void {
-  document.querySelectorAll<HTMLButtonElement>("#fe .fe-b[data-cmd], #fe-banner .fe-b[data-cmd]").forEach(dress);
+  document.querySelectorAll<HTMLButtonElement>("#fe .fe-b[data-cmd], #fe-banner .fe-b[data-cmd], #fe-bar .fe-b[data-cmd]").forEach(dress);
 }

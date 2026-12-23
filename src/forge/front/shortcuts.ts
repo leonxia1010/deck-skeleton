@@ -1,5 +1,6 @@
-import { type CommandId, commandOf, drawnKey } from "./commands.ts";
-import { el } from "./dom.js";
+import { type CommandId, commandOf, drawnKey, usable } from "./commands.ts";
+import { local } from "./doc.js";
+import { el, t } from "./dom.js";
 import { openModal } from "./modal.ts";
 
 type Row = readonly [name: string, how: string | readonly CommandId[], says?: string];
@@ -26,8 +27,8 @@ const SECTIONS: readonly (readonly [string, readonly Row[]])[] = [
     ["回到普通视图", ["master-leave", "view-overview-close"]], ["菜单里上一项、下一项", ["menu-step"]], ["关掉菜单、对话框、批注", ["menu-close", "page-new-dialog-cancel", "comment-close", "comment-pick-cancel", "ask-close", "panel-leave-field"]],
   ]],
   ["放映", [
-    ["从这一页放", ["show-from-current"]], ["从头放", ["show-from-start"]], ["下一页", "→ ↓ 空格 回车"], ["上一页", "← ↑ ⇧空格 退格"], ["跳到第几页", "数字，再回车"], ["讲者视图", "P"], ["全屏", ["show-fullscreen"]],
-    ["藏起工具条", "H"], ["停下", ["show-exit"]], ["手指翻页", "左右滑，点两边"],
+    ["从这一页放", ["show-from-current"]], ["从头放", ["show-from-start"]], ["下一页", ["show-next"], "→ ↓ 空格 回车"], ["上一页", ["show-prev"], "← ↑ ⇧空格 退格"], ["跳到第几页", ["show-goto-number"], "数字，再回车"], ["打错了，不跳了", ["show-goto-cancel"]],
+    ["讲者视图", ["presenter-open"]], ["全屏", ["show-fullscreen"]], ["藏起工具条", ["show-bar-hide"]], ["停下", ["show-exit"]], ["手指翻页", "左右滑，点两边"],
   ]],
 ];
 
@@ -41,8 +42,21 @@ function keysOf(id: CommandId): string[] {
   return chords.filter((chord, at) => chord !== "？" && !(at && chord.startsWith("⌥"))).map(chord => drawnKey(id, chord));
 }
 
+const VIEWING: readonly CommandId[] = ["show-next", "show-prev", "show-goto-number", "page-first-last", "view-overview", "comment-new", "notes-toggle", "presenter-open", "lang-switch", "audience-switch", "show-fullscreen", "show-bar-hide", "view-shortcuts"];
+function forViewers(): HTMLElement {
+  const section = el("section");
+  for (const id of VIEWING.filter(id => usable(id))) {
+    const row = el("p"), keys = id === "show-goto-number" ? t("数字，再回车", "Number, then ↩") : keysOf(id).join(t("，", ", ")).replace("空格", t("空格", "Space"));
+    row.dataset.cmd = id;
+    row.append(el("span", "", t(...commandOf(id).name)), el("kbd", "", keys));
+    section.append(row);
+  }
+  return section;
+}
+
 export function openShortcuts(): void {
-  openModal("shortcuts", "快捷键", body => {
+  openModal("shortcuts", local ? "快捷键" : t("快捷键", "Shortcuts"), body => {
+    if (!local) return body.append(forViewers());
     for (const [title, rows] of SECTIONS) {
       const section = el("section");
       section.append(el("h4", "", title));

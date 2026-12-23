@@ -10,19 +10,21 @@ import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./
 import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
 import { type Choice, closeMenu, menuOpen, type Spot, step as stepMenu } from "./menu.ts";
-import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, moreWordsMenu, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
+import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, moreWordsMenu, nextLanguage, nextVersion, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
 import { closeModal, modalOpen, shortcutsOpen } from "./modal.ts";
 import { lastBodyRow, parasOf, paraStep, rowStep } from "./pieces.ts";
 import { MV_NO, say } from "./notice.ts";
 import { addLayout, blankPage, chosen, copyLayout, copyPages, currentRow, deletePages, dropLayout, hiddenPage, hidePages, layoutHere, movePages, newPageDlg, pickAll, pickLayout, rename, rowMenu, rowOf } from "./pages.js";
 import { focusFill, leaveField } from "./props.ts";
 import { openShortcuts } from "./shortcuts.ts";
+import { jump, jumping, stopJump, typeDigit } from "./show.ts";
 import { addLine, askLink, bold, breakLine, canMerge, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typingCell, typingPara, underline, unitAt, wordsOf } from "./text.js";
-import { backToEdit, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, toggleGuides, toggleNotes, ui, working, zoomNow, zoomTo } from "./ui.ts";
+import { backToEdit, closeOverview, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomNow, zoomTo } from "./ui.ts";
 
 export type Scope = "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
-type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "I" | "K" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "Y" | "Z";
-type Key = Letter | "0" | "/" | "?" | "？" | "Enter" | "Escape" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
+type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "H" | "I" | "K" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "Y" | "Z";
+type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
+type Key = Letter | Digit | " " | "/" | "?" | "？" | "Enter" | "Escape" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
 export type Chord = `${"⌥" | ""}${"⇧" | ""}${"⌘" | ""}${Key}`;
 export type Press = { readonly at?: Spot; readonly key?: string };
 type Words = readonly [zh: string, en: string];
@@ -52,6 +54,7 @@ const fieldInPanel = () => panelField() as HTMLElement | null;
 const dragging = () => cancelDrag as (() => void) | null;
 const picking = () => ui.mode.is === "pick" && ui.mode.for === "comment";
 const pointing = () => ui.mode.is === "pick" && ui.mode.for === "ask";
+const mine = () => !host.isPresenter;
 const open = (node: Element) => node.classList.contains("open");
 const onLayout = () => inMaster() && host.current().el.getAttribute("data-layer") === "layout";
 const wholeList = () => {
@@ -142,8 +145,7 @@ const COMMANDS = {
   "image-replace-button": { name: ["换图", "Replace image"], tip: "换图。双击图片，或把图片文件拖上去也行", scope: "blocks", when: oneImage, run: () => pickImage(onlyOne()) },
   "master-edit-this": { name: ["去母版里改", "Edit on the master"], scope: "blocks", when: () => lockedOne() !== null, run: () => editLocked() },
 
-  "show-fullscreen": { name: ["全屏", "Full screen"], keys: ["F"], scope: "over", run: () => host.switchFullscreen() },
-  "view-overview-close": { name: ["关掉总览", "Close overview"], keys: ["Escape", "O"], scope: "over", run: () => go({ at: "edit" }) },
+  "view-overview-close": { name: ["关掉总览", "Close overview"], keys: ["Escape", "O"], scope: "over", run: () => closeOverview() },
 
   "state-master-unavailable": { name: ["母版视图里不能用", "Not in Master view"], keys: ["N", "O", "C", "/", "⌘Enter", "⇧⌘Enter", "⇧⌘M"], scope: "master", inFields: true, run: () => say(MV_NO) },
 
@@ -154,7 +156,7 @@ const COMMANDS = {
   "find-open": { name: ["查找替换", "Find and replace"], keys: ["⌘F"], exact: true, scope: "edit", inFields: true, run: () => openFind() },
   "find-replace-one": { name: ["换这一处", "Replace"], scope: "edit", when: () => found() > 0, run: () => replaceOne() },
   "find-replace-all": { name: ["全部换掉", "Replace all"], scope: "edit", when: () => found() > 0, run: () => replaceAll() },
-  "page-first-last": { name: ["第一页、最后一页", "First, last slide"], keys: ["Home", "End"], scope: "edit", run: ({ key }) => host.show(key === "Home" ? 0 : host.list().length - 1) },
+  "page-first-last": { name: ["第一页、最后一页", "First, last slide"], keys: ["Home", "End"], scope: "any", when: () => ui.view.at !== "over" && mine(), run: ({ key }) => host.show(key === "Home" ? 0 : host.list().length - 1) },
   "page-new-dialog": { name: ["添加幻灯片", "Add slide"], icon: "plus", tip: "在这一页后面加一页", scope: "edit", when: onPages, run: () => newPageDlg() },
   "page-hide": { name: ["隐藏页", "Hide slide"], tip: "放映和导出时跳过选中的页，再点一次取消隐藏", scope: "edit", when: onPages, on: () => onPages() && chosen().every(hiddenPage), run: () => hidePages() },
   "page-layout-menu": { name: ["换版式", "Change layout"], tip: "给这一页换版式", scope: "edit", when: onPages, run: ({ at }) => pickLayout(at ?? currentRow()) },
@@ -165,13 +167,13 @@ const COMMANDS = {
   "snap-toggle": { name: ["自动对齐", "Snap"], tip: "拖动和改大小时自动贴线。按住 ⌥ 拖，这一次不贴", scope: "edit", on: () => snapOn, run: () => toggleSnap() },
   "show-from-current": { name: ["从这一页放映", "Present from this slide"], icon: "play", keys: ["⌘Enter"], scope: "edit", inFields: true, when: onPages, run: () => play(false) },
   "show-from-start": { name: ["从头放映", "Present from the start"], keys: ["⇧⌘Enter"], scope: "edit", inFields: true, when: onPages, run: () => play(true) },
-  "presenter-open": { name: ["讲者视图", "Presenter view"], tip: "讲者视图", keys: ["P"], scope: "any", when: ({ key }) => editing() && onPages() && host.canShowNotes() && (!key || ui.view.at === "over"), run: () => host.openPresenter() },
+  "presenter-open": { name: ["讲者视图", "Presenter view"], tip: "讲者视图", keys: ["P"], scope: "any", when: ({ key }) => mine() && onPages() && host.canShowNotes() && (!key || ui.view.at !== "edit"), run: () => host.openPresenter() },
   "comment-panel-toggle": { name: ["批注", "Comments"], icon: "comment", scope: "edit", on: () => ui.side === "comments", run: () => flipSide("comments") },
   "comment-show-resolved": { name: ["显示已解决", "Show resolved"], scope: "edit", on: resolvedShown, run: () => showResolvedToo(!resolvedShown()) },
   "comment-copy-all": { name: ["复制全部批注", "Copy all comments"], scope: "edit", run: () => copyComments() },
   "history-open": { name: ["改动历史", "History"], icon: "clock", scope: "edit", run: () => revealSide("history") },
   "view-edit": { name: ["编辑", "Edit"], scope: "edit", on: onPages, run: () => go({ at: "edit" }) },
-  "view-overview": { name: ["总览", "Overview"], keys: ["O", "Escape"], scope: "edit", when: onPages, run: () => go({ at: "over" }) },
+  "view-overview": { name: ["总览", "Overview"], icon: "grid", keys: ["O", "Escape"], scope: "any", when: ({ key }) => mine() && onPages() && !(key === "Escape" && ui.view.at === "show" && ui.view.from === "edit"), run: () => go({ at: "over" }) },
   "master-enter": { name: ["母版视图", "Master view"], tip: "看和改母版、各个版式（M）", keys: ["M"], scope: "edit", on: inMaster, run: () => go({ at: inMaster() ? "edit" : "master" }) },
   "master-pick": { name: ["上一张、下一张", "Previous, next"], keys: ["ArrowUp", "ArrowDown"], scope: "master", run: ({ key }) => host.show(host.current().index + (key === "ArrowUp" ? -1 : 1)) },
   "master-leave": { name: ["退出母版视图", "Leave Master view"], keys: ["Escape"], scope: "edit", when: inMaster, run: () => go({ at: "edit" }) },
@@ -194,16 +196,22 @@ const COMMANDS = {
   "layout-context-menu": { name: ["更多", "More"], icon: "more", scope: "edit", when: inMaster, run: ({ at }) => rowMenu(at!) },
   "view-guides": { name: ["出血线", "Bleed guides"], keys: ["G"], scope: "edit", on: () => document.body.classList.contains("guides"), run: () => toggleGuides() },
 
-  "show-exit": { name: ["回到编辑", "Back to editing"], keys: ["Escape"], scope: "show", when: () => ui.view.at === "show" && ui.view.from === "edit" && !full(), run: () => (full() ? void document.exitFullscreen() : backToEdit()) },
+  "show-goto-cancel": { name: ["不跳了", "Stop"], keys: ["Escape"], scope: "show", when: jumping, run: () => stopJump() },
+  "show-goto-number": { name: ["跳到第几页", "Go to a slide"], keys: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Enter"], scope: "show", when: ({ key }) => key !== "Enter" || jumping(), run: ({ key }) => (key === "Enter" ? jump() : typeDigit(key!)) },
+  "show-next": { name: ["下一页", "Next slide"], icon: "next", keys: ["ArrowRight", "ArrowDown", " ", "PageDown", "Enter"], scope: "show", run: () => host.turn(1) },
+  "show-prev": { name: ["上一页", "Previous slide"], icon: "back", keys: ["ArrowLeft", "ArrowUp", "⇧ ", "PageUp", "Backspace"], scope: "show", run: () => host.turn(-1) },
+  "show-bar-hide": { name: ["藏起工具条", "Hide or show controls"], keys: ["H"], scope: "show", run: () => toggleBar() },
+  "show-exit": { name: ["回到编辑", "Back to editing"], keys: ["Escape"], scope: "show", when: ({ key }) => !key || (ui.view.at === "show" && ui.view.from === "edit"), run: () => backToEdit() },
+  "show-fullscreen": { name: ["全屏", "Full screen"], icon: "screen", keys: ["F"], scope: "any", when: () => mine() && (ui.view.at === "over" || ui.view.at === "show"), on: full, run: () => switchScreen() },
 
   "comment-new": { name: ["新建批注", "New comment"], icon: "plus", tip: "新建批注（⇧⌘M）。选中了东西就挂在它上面；没选就点页面上一处或拖一个框（C）", keys: ["⇧⌘M", "C"], scope: "any", inFields: true, when: onPages, on: picking, run: () => newComment() },
   "ask-open": { name: ["问 AI", "Ask AI"], icon: "ask", keys: ["/"], scope: "edit", when: onPages, on: () => ui.asking, run: () => (ui.asking ? closeAsk() : openAsk()) },
   "ask-point": { name: ["指一样东西", "Point at something"], icon: "aim", scope: "edit", when: () => ui.asking, on: pointing, run: () => (pointing() ? backToLine() : enter({ is: "pick", for: "ask" })) },
-  "lang-switch": { name: ["换语言", "Switch language"], icon: "globe", menu: true, keys: ["L"], scope: "any", when: () => editing() && host.deck.langs.length > 1, run: ({ at }) => (at ? languageMenu(at) : host.switchLanguage()) },
-  "audience-switch": { name: ["换给谁看", "Switch version"], icon: "eye", menu: true, keys: ["V"], scope: "any", when: () => editing() && host.versions().length > 1, run: ({ at }) => (at ? audienceMenu(at) : host.switchVersion()) },
+  "lang-switch": { name: ["换语言", "Switch language"], icon: "globe", menu: true, keys: ["L"], scope: "any", when: () => mine() && host.deck.langs.length > 1, run: ({ at }) => (at ? languageMenu(at) : nextLanguage()) },
+  "audience-switch": { name: ["换给谁看", "Switch version"], icon: "eye", menu: true, keys: ["V"], scope: "any", when: () => mine() && host.versions().length > 1, run: ({ at }) => (at ? audienceMenu(at) : nextVersion()) },
   "audience-first": { name: ["回到第一个版本", "Back to the first version"], scope: "edit", when: () => host.versions().length > 1, run: () => pickVersion(host.versions()[0]!.id) },
-  "notes-toggle": { name: ["讲稿", "Notes"], keys: ["N"], scope: "any", when: () => editing() && onPages() && host.canShowNotes(), on: () => host.notesOpen() && host.versionHasNotes(), run: () => toggleNotes() },
-  "view-shortcuts": { name: ["快捷键", "Shortcuts"], keys: ["?", "？"], scope: "any", when: editing, run: () => openShortcuts() },
+  "notes-toggle": { name: ["讲稿", "Notes"], icon: "notes", keys: ["N"], scope: "any", when: () => mine() && onPages() && host.canShowNotes(), on: () => host.notesOpen() && host.versionHasNotes(), run: () => toggleNotes() },
+  "view-shortcuts": { name: ["快捷键", "Shortcuts"], icon: "keyboard", keys: ["?", "？"], scope: "any", when: mine, run: () => openShortcuts() },
 } satisfies Record<string, Command>;
 
 export type CommandId = keyof typeof COMMANDS;
@@ -219,9 +227,9 @@ export const usable = (id: CommandId, press: Press = {}) => commandOf(id).when?.
 export const idle = (id: CommandId) => !usable(id) || (commandOf(id).grey?.() ?? false);
 
 type Names = Readonly<Record<string, string>>;
-const SPOKEN: Names = { Enter: "回车", Escape: "Esc", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
+const SPOKEN: Names = { " ": "空格", Enter: "回车", Escape: "Esc", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
 const DRAWN: Names = { ...SPOKEN, Enter: "↩", Delete: "⌫", Backspace: "⌫" };
-const spell = (chord: string, names: Names) => chord.replace(/[A-Z][a-zA-Z]+$/, key => names[key] ?? key);
+const spell = (chord: string, names: Names) => chord.replace(/[A-Z][a-zA-Z]+$| $/, key => names[key] ?? key);
 export const drawnKey = (id: CommandId, chord: string | undefined = commandOf(id).keys?.[0]) => (chord ? spell(chord, DRAWN) : "");
 export const spokenKeys = (id: CommandId): string[] => (commandOf(id).keys ?? []).map(chord => spell(chord, chord.includes("⌘") ? DRAWN : SPOKEN));
 

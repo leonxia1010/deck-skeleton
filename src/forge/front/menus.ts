@@ -2,13 +2,15 @@ import { type CommandId, menuItem, perform, tickItem } from "./commands.ts";
 import { dirtyState } from "./chrome.ts";
 import * as host from "./host.ts";
 import { type Choice, type Item, openMenu, type Spot } from "./menu.ts";
+import { t } from "./dom.js";
 import { colour } from "./text.js";
-import { onPages } from "./ui.ts";
+import { editing, onPages } from "./ui.ts";
 
 export const COLOURS = ["tx1", "tx2", "bg1", "bg2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6"];
 
 export const languageName = (lang: string) => (/^zh/.test(lang) ? "中文" : lang.toUpperCase());
 export const versionName = ({ id, name }: host.Version) => name.zh || id;
+export const audienceName = (version: host.Version) => host.versions().filter(({ same }) => same === version.id).map(({ id, name }) => t(name.zh, name.en) || id).join(t("、", ", "));
 
 export function pickColour(at: Spot): void {
   const theme = getComputedStyle(host.current().el);
@@ -64,6 +66,14 @@ export function languageMenu(at: Spot): void {
   const { index, lang } = host.current();
   openMenu(at, host.deck.langs.map(other => pick("lang-switch", languageName(other), other === lang, () => host.show(index, other))));
 }
+export function nextLanguage(): void {
+  const { index, lang } = host.current(), { langs } = host.deck;
+  host.show(index, langs[(langs.indexOf(lang) + 1) % langs.length]);
+}
+export function nextVersion(): void {
+  const all = host.versionsHere(), at = all.findIndex(({ id }) => id === host.version()?.id);
+  pickVersion(all[(at + 1) % all.length]!.id);
+}
 export function audienceMenu(at: Spot): void {
   const now = host.version();
   openMenu(at, host.versions().map(version => pick("audience-switch", versionName(version), version.id === now?.id, () => pickVersion(version.id))));
@@ -71,7 +81,8 @@ export function audienceMenu(at: Spot): void {
 export function pickVersion(id: string): void {
   host.setVersion(id);
   const version = host.version();
-  if (version) host.toast(`${versionName(version)}｜${host.list().filter(host.inVersion).length} 页`, 2000);
+  const count = host.list().filter(host.inVersion).length;
+  if (version) host.toast(editing() ? `${versionName(version)}｜${count} 页` : t(`${audienceName(version)}｜${count} 页`, `${audienceName(version)} | ${count} slides`), 2000);
 }
 
 export type Held = { readonly words: boolean; readonly image: boolean };

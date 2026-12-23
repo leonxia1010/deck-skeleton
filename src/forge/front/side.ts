@@ -4,7 +4,7 @@ import { action } from "./fields.ts";
 import { history } from "./history.js";
 import { icon } from "./icons.ts";
 import { drawFormat } from "./props.ts";
-import { closeSide, editing, flipSide, ui } from "./ui.ts";
+import { editing, flipSide, ui } from "./ui.ts";
 
 export const panel: HTMLElement = el("div");
 panel.id = "rv";
@@ -20,7 +20,7 @@ const title = (words: string) => [el("b", "fe-title", words), el("span", "fe-gap
 export function drawSide(): void {
   const { side } = ui, about = side === "comments", content = about ? comments : body;
   if (!side) return;
-  const close = action(icon("close"), () => (editing() ? flipSide(side) : closeSide()), t("收起", "Close"), "fe-square");
+  const close = action(icon("close"), () => flipSide(side), t("收起", "Close"), "fe-square");
   head.dataset.panel = side;
   head.replaceChildren(...(about ? commentTools() : title(side === "format" ? "属性" : t("改动历史", "History"))), close);
   if (content.parentNode !== panel) panel.replaceChildren(content);

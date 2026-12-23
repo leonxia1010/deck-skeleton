@@ -1,12 +1,13 @@
 import { lockedOne, picked } from "./canvas.js";
 import { type Chord, type Command, type CommandId, commands, perform, type Press, type Scope } from "./commands.ts";
+import { isPresenter } from "./host.ts";
 import { modalOpen } from "./modal.ts";
 import { onRail } from "./pages.js";
 import { caretMoved, cur, holdsWords } from "./text.js";
 import { editing, inMaster, ui, working } from "./ui.ts";
 
 const FIELDS = "input,textarea,select,[contenteditable]";
-const BUTTONS = ["#rv", ".fe-cbox", ".fe-pins", "#fe", "#fe-pop", "#fe-sub", "#fe-modal", "#fe-banner", "#toast"].map(box => `${box} button`).join();
+const BUTTONS = ["#rv", ".fe-cbox", ".fe-pins", "#fe", "#fe-pop", "#fe-sub", "#fe-modal", "#fe-banner", "#fe-bar", "#fe-over", "#toast"].map(box => `${box} button`).join();
 const isTyping = (at: Element | null) => (cur as { readonly el: Element } | null)?.el.contains(at) ?? false;
 
 const NARROW_TO_WIDE: readonly (readonly [Scope, (at: Element | null) => boolean])[] = [
@@ -15,10 +16,10 @@ const NARROW_TO_WIDE: readonly (readonly [Scope, (at: Element | null) => boolean
   ["words", at => isTyping(at) || (working() && !cur && holdsWords())],
   ["rail", () => working() && !cur && !inMaster() && onRail()],
   ["blocks", () => working() && !cur && (picked().length > 0 || lockedOne() !== null)],
-  ["over", () => ui.view.at === "over" && editing()],
+  ["over", () => ui.view.at === "over"],
   ["master", inMaster],
-  ["edit", () => ui.view.at === "edit" || ui.view.at === "master"],
-  ["show", () => ui.view.at === "show"],
+  ["edit", editing],
+  ["show", () => ui.view.at === "show" && !isPresenter],
   ["any", () => true],
 ];
 
@@ -61,8 +62,8 @@ function onKey(e: KeyboardEvent): void {
     perform(found.id, { key });
     return;
   }
-  if (!editing()) return;
   if (modalOpen()) return stop(true);
+  if (ui.view.at === "show") return;
   if (mod) {
     if (found) stop();
     return;
