@@ -130,6 +130,16 @@ describe.skipIf(!hasChrome())("网页上的批注和问 AI（真浏览器）", (
       expect(desk.review()).toContain("不要自己写时间");
     }));
 
+  test("选中标题按 C，不写了按 Esc：小框关掉，标题还选着", () =>
+    withDeck(async () => {
+      await go("summary");
+      await select("title");
+      await press("c", "KeyC", 67);
+      expect([(await seen(".fe-cbox textarea")).length, await ui.picked()]).toEqual([1, null]);
+      await press("Escape", "Escape", 27);
+      expect([(await seen(".fe-cbox textarea")).length, await ui.picked()]).toEqual([0, "title"]);
+    }));
+
   test("有人在等：页面写着谁在等、接到了、改好了、改了什么；撤销这一处稿子就回到之前，再恢复又改回去", () =>
     withDeck(async desk => {
       const before = readFileSync(join(desk.dir, SUMMARY), "utf8"), waiter = desk.waits("小助手");

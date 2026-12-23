@@ -2,8 +2,8 @@ import { align, BIG, cancelDrag, editLocked, fillable, isKeep, kindOf, lockedOne
 import { marks } from "./buttons.ts";
 import { backToLine, closeAsk, openAsk } from "./ask.ts";
 import { refresh } from "./chrome.ts";
-import { boxOpen, closeBox } from "./comment-box.ts";
-import { closeThread, commentOnPage, copyComments, newComment, panelField, resolvedShown, showResolvedToo, threadOpen } from "./comments.ts";
+import { boxOpen } from "./comment-box.ts";
+import { closeThread, commentOnPage, copyComments, leaveBox, newComment, panelField, resolvedShown, showResolvedToo, threadOpen } from "./comments.ts";
 import { canRedo, canUndo, discard, redo, save, undo, unsaved } from "./doc.js";
 import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
@@ -84,7 +84,7 @@ const dropChanges = () => {
 };
 
 const COMMANDS = {
-  "comment-close": { name: ["关上批注", "Close comment"], keys: ["Escape"], scope: "top", inFields: true, when: () => !menuOpen() && (boxOpen() || (threadOpen() && !ui.asking && ui.mode.is === "idle")), run: () => void (closeBox() || closeThread()) },
+  "comment-close": { name: ["关上批注", "Close comment"], keys: ["Escape"], scope: "top", inFields: true, when: () => !menuOpen() && (boxOpen() || (threadOpen() && !ui.asking && ui.mode.is === "idle")), run: () => void (leaveBox() || closeThread()) },
   "comment-pick-cancel": { name: ["不挑位置了", "Stop picking"], keys: ["Escape"], scope: "top", inFields: true, when: picking, run: () => enter({ is: "idle" }) },
   "ask-close": { name: ["收起问 AI", "Close Ask AI"], keys: ["Escape"], scope: "top", inFields: true, when: () => ui.asking && !menuOpen() && (pointing() || !fieldInPanel()), run: () => (pointing() ? backToLine() : closeAsk()) },
   "panel-leave-field": { name: ["离开输入框", "Leave field"], keys: ["Escape"], scope: "top", inFields: true, when: () => fieldInPanel() !== null, run: () => leaveField(fieldInPanel()!) },

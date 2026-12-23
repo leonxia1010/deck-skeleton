@@ -128,12 +128,21 @@ function refused(): boolean {
   host.toast(t("这一页是新的，还没保存。先保存（⌘S）再写批注", "This slide is new and not saved yet. Save (⌘S) before commenting"), 4000);
   return true;
 }
+let before: Element[] = [];
 export function startOn(target: Target): boolean {
   if (refused()) return false;
   if (ui.mode.is !== "idle") enter({ is: "idle" });
+  before = editing() ? chosen() : [];
   if (editing()) select(null);
   else openSide("comments");
   startBox(target);
+  return true;
+}
+export function leaveBox(): boolean {
+  const page = host.current().el, again = before.filter(block => page.contains(block));
+  before = [];
+  if (!closeBox()) return false;
+  if (editing() && again.length) select(again);
   return true;
 }
 export function newComment(): void {
