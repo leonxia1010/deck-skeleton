@@ -328,11 +328,11 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       expect(await ui.picked()).toBe("arrow");
       const [, tip] = await ui.lineEnds();
       await drag(tip!, [tip![0]! + (await pt(40)), tip![1]! - (await pt(100))]);
-      await click(await at("pair-a"));
-      expect(await ui.picked()).toBe("pair-a");
       const g = await at("pair-a");
       await drag(g, [g[0]! + (await pt(20)), g[1]!]);
       expect(await ui.picked()).toBe("pair");
+      await click(await at("pair-a"));
+      expect(await ui.picked()).toBe("pair-a");
       await click(await at("tilt"));
       const e = await ui.handle("e");
       await drag(e, [e[0]!, e[1]! + (await pt(20))]);
