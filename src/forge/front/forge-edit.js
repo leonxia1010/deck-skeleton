@@ -592,6 +592,7 @@ function play(fromStart) {
   if (req && !Q.has('nofs')) try { var r = req.call(de); if (r && r.catch) r.catch(function () {}); } catch (e) {}
 }
 
+function pickAll() { picks = filesNow(); markCur(); }
 export function movePicks(to) { picks = picks.map(to); if (pickFrom) pickFrom = to(pickFrom); }
 
 export function mount() {
@@ -646,7 +647,7 @@ export function mount() {
     if (field) return;
     if (mod && (low === 'z' || low === 'y')) { if (cur) return; stop(); if (low === 'y' || e.shiftKey) redo(); else undo(); return; }
     if (!cur && !masterOn && !e.altKey && document.activeElement === left) {
-      if (mod && low === 'a') { stop(); picks = filesNow(); markCur(); return; }
+      if (mod && low === 'a') { stop(); pickAll(); return; }
       if (mod && low === 'd') { stop(); copyPages(); return; }
       if (mod && (k === 'ArrowUp' || k === 'ArrowDown')) { stop(); movePages(k === 'ArrowUp' ? -1 : 1); return; }
       if (!mod && k === 'Enter') { stop(); blankPage(layoutHere()); return; }
