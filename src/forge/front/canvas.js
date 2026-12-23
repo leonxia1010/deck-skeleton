@@ -1,7 +1,7 @@
 import { $, D, el, has, keep, num, post, same, stage, t } from './dom.js';
 import { addr, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES } from './address.js';
+import { COLOURS, marks, say, tip } from './chrome.js';
 import { act, flush, keepStored, local, opAt, opFor, rawOf, sending } from './doc.js';
-import { COLOURS, marks, say, tip } from './forge-edit.js';
 import { left } from './pages.js';
 import { under } from './pop.js';
 import { commit, cur, start, unitAt } from './text.js';

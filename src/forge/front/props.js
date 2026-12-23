@@ -1,8 +1,8 @@
 import { copy, D, el, isObj, keep, norm } from './dom.js';
 import { cellsOf, refOf, textKey } from './address.js';
 import { checkLater, fillable, fills, fillWith, frame, isKeep, kindOf, origin, own, picked, pickImage, round, rowOp, rowsOf, select } from './canvas.js';
+import { tip } from './chrome.js';
 import { act, opFor, rawOf } from './doc.js';
-import { tip } from './forge-edit.js';
 import { hiddenPage, hidePages, layerTitle } from './pages.js';
 import { plainOf } from './text.js';
 import { masterOn } from './ui.js';

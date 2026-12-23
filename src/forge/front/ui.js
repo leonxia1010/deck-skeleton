@@ -1,8 +1,9 @@
 import { $, D, has } from './dom.js';
 import { addr, DECK_FILE, isLayer, layersIn, sameWhere, whereOf } from './address.js';
 import { dropSels, followSels, placeBox } from './canvas.js';
+import { drawRibbon, MV_NO, refresh, say, status, top } from './chrome.js';
 import { raws, work } from './doc.js';
-import { drawRibbon, MV_NO, Q, refresh, say, status, top } from './forge-edit.js';
+import { Q } from './forge-edit.js';
 import { buildThumbs, lastList, left, markCur } from './pages.js';
 import { closeDlg, menu } from './pop.js';
 import { commit, cur } from './text.js';
