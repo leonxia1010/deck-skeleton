@@ -28,8 +28,8 @@ const BUNDLED = basename(import.meta.dir) === "skeleton";
 export const FRONT = BUNDLED ? import.meta.dir : join(import.meta.dir, "..", "..", "skill", "skeleton");
 const FINAL_MARK = /\sdata-(?:page-)?for=/;
 const CJK = /[　-〿一-鿿＀-￯]+/g;
-const DEV_STYLE = ["guides.css", "review.css", "versions.css", "shell.css", "edit.css"];
-const DEV_SCRIPT = ["guides.js", "review.js", "versions.js"];
+const DEV_STYLE = ["guides.css", "versions.css"];
+const DEV_SCRIPT = ["guides.js", "versions.js"];
 
 export function front(name: string): string {
   return readText(join(FRONT, name)).replace(/\n+$/, "");

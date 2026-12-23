@@ -6,7 +6,7 @@ import { ownFront } from "../src/forge/build.ts";
 const root = join(import.meta.dir, "..");
 const forge = process.argv[2] === "--forge";
 const outdir = process.argv[forge ? 3 : 2] ?? join(root, forge ? "dist-forge" : "dist");
-const FORGE_FRONT = ["shell.html", "deck.js", "deck.css", "guides.js", "guides.css", "versions.js", "versions.css", "notes.js", "notes.css", "review.js", "review.css", "layout.js", "shell.css", "edit.css"];
+const FORGE_FRONT = ["shell.html", "deck.js", "deck.css", "guides.js", "guides.css", "versions.js", "versions.css", "notes.js", "notes.css", "layout.js"];
 const WASM_LOOKUP = "require.resolve('harfbuzzjs/dist/harfbuzz-subset.wasm')";
 const WASM_BESIDE_CLI = "require('node:path').join(import.meta.dir, require('harfbuzzjs/dist/harfbuzz-subset.wasm'))";
 const DIRNAME_IN_WAWOFF2 = 'scriptDirectory=__dirname+"/"';
