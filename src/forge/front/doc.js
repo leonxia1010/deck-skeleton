@@ -1,10 +1,11 @@
 import { copy, D, get, has, isObj, norm, once, post, same, stage, t, who, without } from './dom.js';
 import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, nodeOf, pageSecs, refKey, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
 import { clearGhost, dropGhost, ghostOps, moveSels, placeBox, pressing, warnAfter } from './canvas.js';
-import { enterMaster, layerIndex, leaveMaster, masterOn, say, showAt } from './forge-edit.js';
+import { say } from './forge-edit.js';
 import { land, layerName, movePicks, naming, paint, rows } from './pages.js';
 import { closeBox, openBox } from './pop.js';
 import { commit, cur, finish, plainOf, rebreak, step } from './text.js';
+import { enterMaster, layerIndex, leaveMaster, masterOn, showAt } from './ui.js';
 
 export var served = false, local = false, sending = false, revs = {}, raws = {};
 export var pend = {}, past = [], future = [], showing = null, ops = [], work = {}, aim = null, renumbered = false;

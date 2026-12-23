@@ -1,8 +1,8 @@
 import { D, el, get, norm, post, t, who } from './dom.js';
 import { isLayer, numberOf } from './address.js';
 import { aimAt, dirty, drops, hold, isList, known, landOn, layPages, local, ops, reload, sending, served, settle } from './doc.js';
-import { leaveMaster, masterOn, showAt } from './forge-edit.js';
 import { commit, cur } from './text.js';
+import { leaveMaster, masterOn, showAt } from './ui.js';
 
 export var TAB = 'deck-forge-tab:' + location.pathname;
 

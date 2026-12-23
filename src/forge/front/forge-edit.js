@@ -1,39 +1,18 @@
 import { $, D, el, get, has, keep, NAME, stage } from './dom.js';
-import { addr, DECK_FILE, isLayer, layersIn, sameWhere, whereKey, whereOf } from './address.js';
-import { BIG, cancelDrag, dropSels, fillable, followSels, kindOf, mountCanvas, nudge, one, pickAlign, picked, pickFill, pickImage, placeBox, remove, select, snapOn, toggleSnap, whyNot } from './canvas.js';
-import { dirty, discard, local, makesPage, nameIn, open, ops, raws, redo, save, sending, undo, waiting, work } from './doc.js';
+import { whereKey, whereOf } from './address.js';
+import { BIG, cancelDrag, dropSels, fillable, kindOf, mountCanvas, nudge, one, pickAlign, picked, pickFill, pickImage, placeBox, remove, select, snapOn, toggleSnap, whyNot } from './canvas.js';
+import { dirty, discard, local, makesPage, nameIn, open, ops, redo, save, sending, undo, waiting } from './doc.js';
 import { history, TAB } from './history.js';
-import { addLayout, blankPage, buildThumbs, chosen, copyLayout, copyPages, deletePages, dropLayout, hiddenPage, hidePages, lastList, layerTitle, layoutHere, left, markCur, movePages, newPageDlg, pickAll, pickLayout, rename, rowOf, rows } from './pages.js';
+import { addLayout, blankPage, chosen, copyLayout, copyPages, deletePages, dropLayout, hiddenPage, hidePages, layerTitle, layoutHere, left, movePages, newPageDlg, pickAll, pickLayout, rename, rowOf, rows } from './pages.js';
 import { closeDlg, dlg, menu, mountPop, twice, under } from './pop.js';
 import { drawFormat } from './props.js';
 import { addLine, askLink, bold, cellRow, colour, commit, cur, current, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, start, sup, typingCell, typingPara, underline, unitAt } from './text.js';
+import { cameFromEdit, enterMaster, full, leaveMaster, masterOn, mountUi, MV, openHistory, openRight, play, press, right, setView, toggleGuides, toggleMaster, toggleNotes, toggleRight, typing, view } from './ui.js';
 
-var MV = 'deck-forge-master:' + location.pathname;
 export var COLOURS = ['tx1', 'tx2', 'bg1', 'bg2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
-export var masterOn = false, cameFrom = null, mvNotes = false;
 
-export function showAt(w, lang) {
-  if (isLayer(w) !== masterOn) { if (masterOn) leaveMaster(w, lang); else enterMaster(w, lang); return; }
-  var list = D.list(lang), c = D.current();
-  for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w) && (k !== c.index || lang !== c.lang)) D.show(k, lang);
-}
-
-var Q = new URLSearchParams(location.search), PT_PER_PX = 0.5, startAt = location.hash;
-export var view = 'show', cameFromEdit = false, tab = 0, tipTimer, state = { unsaved: 0, failed: 0, pages: {} }, editPanes = { nt: true, rv: false };
-function full() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
-function typing() { return !!cur; }
-function press(id) { return function () { var b = $(id); if (b) b.click(); }; }
-function relayout() { setTimeout(function () { D.fit(); refresh(); }, 60); }
-export function openRight(k, focus) {
-  if (!D.right) return;
-  D.right.open(k);
-  setTimeout(function () { D.fit(); refresh(); var i = focus && document.querySelector('#rv .ed-replace input'); if (i) i.focus(); }, 60);
-}
-function right(k) { return function () { openRight(k); }; }
-function toggleRight(k) { if (has('rv-open')) { $('rvb').click(); relayout(); } else openRight(k); }
-function toggleNotes() { if (D.setNotes) D.setNotes(!has('nt-open')); relayout(); }
-function toggleGuides() { document.body.classList.toggle('guides'); }
-function openHistory() { openRight('hi', true); }
+export var Q = new URLSearchParams(location.search), PT_PER_PX = 0.5, startAt = location.hash;
+export var tab = 0, tipTimer, state = { unsaved: 0, failed: 0, pages: {} };
 export function say(msg) { tip(msg); D.toast(msg, 3500); }
 export function tip(msg) { clearTimeout(tipTimer); tipEl.textContent = msg; tipTimer = setTimeout(function () { tipEl.textContent = ''; }, 4000); }
 function pickColour(btn) {
@@ -44,7 +23,7 @@ function fmt(label, cls, run, title, on) { return { label: label, cls: cls, run:
 function onPages() { return !masterOn; }
 function onLayout() { return masterOn && D.current().el.getAttribute('data-layer') === 'layout'; }
 
-var top = el('div'), status = el('div');
+export var top = el('div'), status = el('div');
 top.id = 'sh-top';
 status.id = 'sh-status';
 var TABS = [
@@ -134,7 +113,7 @@ TABS.forEach(function (tb, k) {
   tabs.appendChild(b);
 });
 [title, tabs, ribbon].forEach(function (n) { top.appendChild(n); });
-function drawRibbon() {
+export function drawRibbon() {
   [].forEach.call(tabs.children, function (b, k) { b.classList.toggle('on', k === tab); });
   ribbon.innerHTML = '';
   TABS[tab][1].forEach(function (g) {
@@ -219,83 +198,7 @@ function help() {
   kbp.classList.add('open');
 }
 
-function setView(v) {
-  if (v === 'show' && view === 'edit') {
-    editPanes = { nt: has('nt-open'), rv: has('rv-open') };
-    if (D.setNotes) D.setNotes(false);
-    if (editPanes.rv) $('rvb').click();
-  }
-  view = v;
-  document.body.classList.toggle('sh', v === 'edit');
-  if (D.restep) D.restep();
-  if (D.refilter) D.refilter();
-  if (v === 'edit') {
-    cameFromEdit = false;
-    if (D.setNotes && !has('v-nonotes')) D.setNotes(editPanes.nt);
-    if (editPanes.rv && !has('rv-open') && $('rvb')) $('rvb').click();
-    buildThumbs();
-    drawRibbon();
-  } else {
-    if (cur) commit();
-    menu.classList.remove('open');
-    closeDlg();
-  }
-  D.fit();
-  placeBox();
-  if (D.right) D.right.redraw();
-  setTimeout(function () { D.fit(); refresh(); }, 80);
-}
-export function layerIndex(w, lang, or) {
-  var list = layersIn(lang);
-  for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w)) return k;
-  return or || 0;
-}
-function remember() {
-  try { if (masterOn) sessionStorage.setItem(MV, JSON.stringify(addr(whereOf(D.current().el)))); else sessionStorage.removeItem(MV); } catch (e) {}
-}
-export function enterMaster(w, lang) {
-  if (masterOn || view !== 'edit') return;
-  if (cur) commit();
-  if ($('ov').classList.contains('open')) $('ovb').click();
-  var c = D.current(), file = c.el.getAttribute('data-file'), raw = work[file] || raws[file] || {};
-  lang = lang || c.lang;
-  w = w || (typeof raw.layout === 'string' ? { file: DECK_FILE, layout: raw.layout } : { file: DECK_FILE });
-  cameFrom = c.index;
-  mvNotes = has('nt-open');
-  if (D.setNotes) D.setNotes(false);
-  dropSels();
-  masterOn = true;
-  document.body.classList.add('sh-master');
-  D.layers(true, layerIndex(w, lang));
-  if (lang !== D.current().lang) D.show(layerIndex(w, lang), lang);
-  remember();
-  relayout();
-}
-export function leaveMaster(w, lang) {
-  if (!masterOn) return;
-  if (cur) commit();
-  dropSels();
-  masterOn = false;
-  document.body.classList.remove('sh-master');
-  D.layers(false, cameFrom || 0);
-  cameFrom = null;
-  if (w) showAt(w, lang || D.current().lang);
-  if (mvNotes && D.setNotes && !has('v-nonotes')) D.setNotes(true);
-  mvNotes = false;
-  remember();
-  if (D.renumber) D.renumber();
-  relayout();
-}
-function toggleMaster() { if (masterOn) leaveMaster(); else enterMaster(); }
-var MV_NO = '母版视图里不能用，按 M 回到普通视图';
-export function play(fromStart) {
-  if (masterOn) { say(MV_NO); return; }
-  cameFromEdit = true;
-  setView('show');
-  if (fromStart) D.show(0);
-  var de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
-  if (req && !Q.has('nofs')) try { var r = req.call(de); if (r && r.catch) r.catch(function () {}); } catch (e) {}
-}
+export var MV_NO = '母版视图里不能用，按 M 回到普通视图';
 
 export function mount() {
   D.applied = D.applied || {};
@@ -311,23 +214,7 @@ export function mount() {
     saveB.classList.toggle('sh-need', d.unsaved > 0);
     rows().forEach(function (r) { r.classList.toggle('dirty', !!d.pages[whereKey(whereOf(r._s))]); });
   });
-  D.viewport = function () {
-    if (view !== 'edit') return null;
-    var pad = 22, nt = $('nt'), l = left.offsetWidth, t = top.offsetHeight, r = has('rv-open') ? $('rv').offsetWidth : 0;
-    var b = status.offsetHeight + (nt && has('nt-open') ? nt.offsetHeight : 0);
-    return { x: l + pad, y: t + pad, w: innerWidth - l - r - pad * 2, h: innerHeight - t - b - pad * 2 };
-  };
-  document.addEventListener('fullscreenchange', function () { if (!full() && view === 'show' && cameFromEdit) setView('edit'); });
-  document.addEventListener('deck:show', function () {
-    if (view !== 'edit') return;
-    var c = D.current();
-    var here = whereOf(c.el);
-    followSels(here, c.lang);
-    if (masterOn) remember();
-    if (D.list() !== lastList) buildThumbs(); else markCur();
-    refresh();
-  });
-  document.addEventListener('deck:version', function () { if (view === 'edit') { buildThumbs(); refresh(); } });
+  mountUi();
   addEventListener('resize', function () { setTimeout(refresh, 0); });
   mountCanvas();
   D.rightTabs = [{ key: 'fm', zh: '格式', en: 'Format', at: 1, when: function () { return view === 'edit'; }, draw: drawFormat }];

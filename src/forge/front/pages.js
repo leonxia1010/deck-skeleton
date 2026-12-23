@@ -2,9 +2,10 @@ import { D, el, isObj, same } from './dom.js';
 import { DECK_FILE, layersIn, slide, whereKey, whereOf } from './address.js';
 import { follow, select, setCancel } from './canvas.js';
 import { act, aimAt, freeName, indexIn, landing, landOn, layoutNames, nameIn, pagesNow, pagesOn, raws, stash, taken, work } from './doc.js';
-import { counts, masterOn, play, say, showAt, state, tip } from './forge-edit.js';
+import { counts, say, state, tip } from './forge-edit.js';
 import { closeDlg, dialog, menu, openMenu, under } from './pop.js';
 import { commit, cur } from './text.js';
+import { masterOn, play, showAt } from './ui.js';
 
 export var naming = null;
 var picks = [], pickFrom = null;
