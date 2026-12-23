@@ -208,7 +208,8 @@ describe.skipIf(!hasChrome())("forge 版的改动历史、查找替换、撞车�
       await clash("我的三", "他的三");
       await ui.command("clash-note");
       await allSaved();
-      expect([await ui.commentCard(), tbox(dir, SUMMARY, "sub")]).toEqual([expect.stringContaining("我的三"), "他的三"]);
+      await ui.openPanel("comments");
+      expect([await run(`document.querySelector("#rv").textContent`), tbox(dir, SUMMARY, "sub")]).toEqual([expect.stringContaining("我的三"), "他的三"]);
     }));
 
   test("替换的字撞了车也一样问，不会再存一次就盖掉别处改的", () =>
