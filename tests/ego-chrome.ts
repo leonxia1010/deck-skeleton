@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn } from "node:child_process";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream, mkdirSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 
 type Call = { id: number; method: string; params: Record<string, any>; sessionId?: string };
@@ -91,6 +91,8 @@ async function inEgo(port: number, name: string, profileId: string): Promise<voi
   if (!finished) await task.finish({ keep: [] });
 }
 
+const profile = process.argv.find(arg => arg.startsWith("--user-data-dir="))?.slice("--user-data-dir=".length);
+if (profile) mkdirSync(profile, { recursive: true });
 const fromTest = createReadStream("", { fd: 3 }), toTest = createWriteStream("", { fd: 4 });
 const early: string[] = [];
 let agent: Socket | undefined, pending = Buffer.alloc(0);
