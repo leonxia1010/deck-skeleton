@@ -26,15 +26,20 @@ export type Info = {
 
 const BUNDLED = basename(import.meta.dir) === "skeleton";
 export const FRONT = BUNDLED ? import.meta.dir : join(import.meta.dir, "..", "..", "skill", "skeleton");
-export const OWN_FRONT = BUNDLED ? import.meta.dir : join(import.meta.dir, "front");
-const OWN = new Set(["forge-edit.js", "forge-edit.css"]);
 const FINAL_MARK = /\sdata-(?:page-)?for=/;
 const CJK = /[　-〿一-鿿＀-￯]+/g;
-const DEV_STYLE = ["guides.css", "review.css", "versions.css", "shell.css", "edit.css", "forge-edit.css"];
-const DEV_SCRIPT = ["guides.js", "review.js", "versions.js", "forge-edit.js"];
+const DEV_STYLE = ["guides.css", "review.css", "versions.css", "shell.css", "edit.css"];
+const DEV_SCRIPT = ["guides.js", "review.js", "versions.js"];
 
 export function front(name: string): string {
-  return readText(join(OWN.has(name) ? OWN_FRONT : FRONT, name)).replace(/\n+$/, "");
+  return readText(join(FRONT, name)).replace(/\n+$/, "");
+}
+
+export async function ownFront(): Promise<{ js: string; css: string }> {
+  if (BUNDLED) return { js: front("forge-edit.js"), css: front("forge-edit.css") };
+  const { outputs } = await Bun.build({ entrypoints: ["main.js", "main.css"].map(name => join(import.meta.dir, "front", name)), target: "browser", format: "esm", minify: { whitespace: true } });
+  const packed = (ext: string) => outputs.find(o => o.path.endsWith(ext))!.text().then(text => text.trimEnd());
+  return { js: `(function () {\n'use strict';\n${await packed(".js")}\n})();`, css: await packed(".css") };
 }
 
 function noteHtml(note: Note, marked: boolean): string {
@@ -150,17 +155,18 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
   const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
   const pagesHtml = deck.langs.flatMap(l => [...byLang.get(l)!, ...(final ? [] : layerSections(deck, l))]).join("\n");
   if (final && FINAL_MARK.test(pagesHtml + configJson)) throw new DeckError("这一版拼出来的网页里还留着版本标记（data-for），没出文件");
+  const own = final ? null : await ownFront();
   const parts: [string, string][] = [
     ["{{LANG}}", deck.langs[0]!],
     ["{{FAVICON}}", cfg.favicon ? `<link rel="icon" href="${cfg.favicon}">\n` : ""],
     ["{{TITLE}}", escape(cfg.title.get(deck.langs[0]!)!)],
     ["{{STYLE}}", front("deck.css")],
-    ["{{REVIEW_STYLE}}", final ? "" : DEV_STYLE.map(front).join("\n") + audienceCss(cfg.versions)],
+    ["{{REVIEW_STYLE}}", own ? [...DEV_STYLE.map(front), own.css].join("\n") + audienceCss(cfg.versions) : ""],
     ["{{NOTES_STYLE}}", withNotes ? front("notes.css") : ""],
     ["{{THEME}}", `${css}\n${shellCss(size)}`],
     ["{{CONFIG}}", configJson],
     ["{{SCRIPT}}", front("deck.js")],
-    ["{{REVIEW_SCRIPT}}", final ? "" : DEV_SCRIPT.map(front).join("\n")],
+    ["{{REVIEW_SCRIPT}}", own ? [...DEV_SCRIPT.map(front), own.js].join("\n") : ""],
     ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT].filter(Boolean).join("\n")],
     ["{{PAGES}}", pagesHtml],
   ];
