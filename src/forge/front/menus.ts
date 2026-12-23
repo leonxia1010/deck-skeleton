@@ -79,7 +79,7 @@ export function blockMenu(at: Spot, { words, image }: Held): void {
   openMenu(at, [
     ...(words ? [menuItem("text-edit-enter", { label: "改字" })] : []),
     ...(image ? [menuItem("image-replace-button")] : []),
-    ...(onPages() ? [menuItem("comment-new", { label: "写批注" })] : []),
+    ...(onPages() ? [menuItem("comment-new", { label: "写批注" }), menuItem("ask-open")] : []),
     "-",
     menuItem("block-delete", { label: "删掉", danger: true }),
   ]);

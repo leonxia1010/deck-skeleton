@@ -1,10 +1,12 @@
 import { t } from './dom.js';
-import { busyTyping, redraw } from './comments.js';
+import { busyTyping, redraw } from './comments.ts';
 import * as host from './host.ts';
 
-var KEY = 'deck-review:' + location.pathname;
+var KEY = 'deck-review:' + location.pathname, SEEN = 'deck-forge-seen:' + location.pathname;
 export var ANCHOR = host.deck.anchor || 'data-e', ANCHORED = '[' + ANCHOR + ']';
 export var state = { v: 2, deck: '', pages: {}, all: [], choices: {} }, doneIds = [], replies = {}, dirty = false;
+export var ai = { waiting: [], asks: [] }, seen = {};
+try { seen = JSON.parse(localStorage.getItem(SEEN)) || {}; } catch (e) {}
 export var served = false;
 export var serverTarget = {}, legacyLost = {};
 var seq = 0;
@@ -31,11 +33,20 @@ export function msgs(th) {
   return own.concat(theirs).sort(function (a, b) { return (a.ts || '9') < (b.ts || '9') ? -1 : (a.ts || '9') > (b.ts || '9') ? 1 : 0; });
 }
 export function closed(th) { return th.resolved === true || (th.resolved == null && doneIds.indexOf(th.id) >= 0); }
+export function forAi(th) { return th.to !== 'people'; }
 function waiting(th) { var all = msgs(th); return !closed(th) && all.length && all[all.length - 1].mine; }
+function answer(th) { var all = msgs(th), last = all[all.length - 1]; return last && !last.mine && !closed(th) ? last.ts || last.text : null; }
+export function fresh(th) { var now = answer(th); return now !== null && seen[th.id] !== now; }
+export function look(th) {
+  if (!fresh(th)) return;
+  seen[th.id] = answer(th);
+  try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch (e) {}
+  changed();
+}
 export function count(name) { return marksOf(name).filter(function (th) { return !closed(th); }).length; }
 export function unread() {
   var n = 0;
-  each(function (th) { var all = msgs(th); if (!closed(th) && all.length && !all[all.length - 1].mine) n++; });
+  each(function (th) { if (fresh(th)) n++; });
   return n;
 }
 export function changed() { document.dispatchEvent(new CustomEvent('deck:comments')); }
@@ -53,7 +64,6 @@ export function drop(hit) {
   var list = hit.page ? marksOf(hit.page) : state.all;
   list.splice(list.indexOf(hit.th), 1);
 }
-export function choose(name, v) { if (v) state.choices[name] = v; else delete state.choices[name]; }
 export function drawNow() { drawLater = false; redraw(); changed(); }
 
 export var saveTimer, base = blank(), rev = '', syncing = Promise.resolve(), drawLater = false;
@@ -103,13 +113,20 @@ function merge(file) {
   });
   return moved;
 }
+function hear(s) {
+  var was = JSON.stringify([doneIds, replies, ai]);
+  doneIds = s.done || [];
+  replies = s.replies || {};
+  ai = s.ai || { waiting: [], asks: [] };
+  Object.assign(serverTarget, s.where || {});
+  return was !== JSON.stringify([doneIds, replies, ai]);
+}
+export function handed(res) { ai = { waiting: res.waiting, asks: res.asks }; }
 function sync(force) {
   return fetch('api/review').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (s) {
     var mine = canon(state) !== canon(base);
-    doneIds = s.done || [];
-    replies = s.replies || {};
-    Object.assign(serverTarget, s.where || {});
-    if (merge(s.state)) { if (busyTyping()) drawLater = true; else { redraw(); changed(); } }
+    var news = hear(s), moved = merge(s.state);
+    if (news || moved) { if (busyTyping()) drawLater = true; else { redraw(); changed(); } }
     base = s.state && s.state.v === 2 ? s.state : blank();
     rev = s.rev;
     if (!mine && !force) return;
@@ -128,10 +145,10 @@ export function flush(force) {
   dirty = false;
   if (served) {
     return syncing = syncing.then(function () { return sync(force === true); })
-      .catch(function () { host.toast(t('没存上：本地服务停了', 'Not saved: the local server stopped'), 4000); });
+      .then(function () { return true; }, function () { host.toast(t('没存上：本地服务停了', 'Not saved: the local server stopped'), 4000); return false; });
   }
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
-  return Promise.resolve();
+  return Promise.resolve(false);
 }
 
 var OLD_TAG = { fix: '要改', keep: '保留', ask: '有疑问', risk: '有风险' };
@@ -157,7 +174,7 @@ function adopt(s) {
 }
 export function load(done) {
   fetch('api/review').then(function (r) { if (!r.ok) throw 0; return r.json(); })
-    .then(function (s) { served = true; var moved = adopt(s.state); base = moved || !s.state || s.state.v !== 2 ? blank() : copy(s.state); rev = s.rev; doneIds = s.done || []; replies = s.replies || {}; serverTarget = s.where || {}; if (moved) dirty = true; done(); })
+    .then(function (s) { served = true; var moved = adopt(s.state); base = moved || !s.state || s.state.v !== 2 ? blank() : copy(s.state); rev = s.rev; hear(s); if (moved) dirty = true; done(); })
     .catch(function () {
       try { if (adopt(JSON.parse(localStorage.getItem(KEY) || '{}'))) flush(); } catch (e) {}
       done();
@@ -166,10 +183,10 @@ export function load(done) {
 
 function two(n) { return (n < 10 ? '0' : '') + n; }
 function stamp(ts) { var d = new Date(ts); return isNaN(d) ? '' : two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()); }
-export function partial(th) { return th.kind === 'el' && !!th.quote && !!th.at && squash(th.quote.replace(/…$/, '')) !== squash(th.at.text) && th.quote !== snippet2(th.at.text); }
+function partial(th) { return th.kind === 'el' && !!th.quote && !!th.at && squash(th.quote.replace(/…$/, '')) !== squash(th.at.text) && th.quote !== snippet2(th.at.text); }
 function snippet2(text) { var x = squash(text); return x.length > 40 ? x.slice(0, 40) + '…' : x; }
 function spotMd(th) {
-  if (th.kind === 'area') return '一块区域（左 ' + th.area.x + '，上 ' + th.area.y + '，宽 ' + th.area.w + '，高 ' + th.area.h + '，页面 ' + th.area.W + '×' + th.area.H + '）';
+  if (th.kind === 'area') return '一块区域（左 ' + th.area.x + '，上 ' + th.area.y + '，宽 ' + th.area.w + '，高 ' + th.area.h + '，页面 ' + th.area.W + '×' + th.area.H + (th.blocks ? '，里面是块 ' + th.blocks.join('、') : '') + '）';
   if (th.kind !== 'el') return '整页';
   return th.at ? (th.chart ? '图表 ' : '') + (host.deck.anchor ? '块 ' + th.at.e : '<' + th.at.tag + '>') + (th.at.text.trim() ? '「' + short(th.at.text) + '」' : '') + (lost(th) ? '（现在的稿子里找不到这个位置了）' : '') : th.selector || '整页';
 }
@@ -178,8 +195,8 @@ function threadMd(th, withSpot) {
   msgs(th).forEach(function (m) { out.push('  - ' + (m.by || '没署名') + (stamp(m.ts) ? '（' + stamp(m.ts) + '）' : '') + '：' + m.text.replace(/\s*\n\s*/g, ' ')); });
   return out;
 }
-function pageMd(name, title) {
-  var open = marksOf(name).filter(waiting), pick = state.choices[name];
+function pageMd(name, title, wanted) {
+  var open = marksOf(name).filter(wanted), pick = state.choices[name];
   if (!open.length && !pick) return [];
   var out = [title, ''];
   if (pick) out.push('这一页用：' + (pick === 'old' ? '旧版（' + host.deck.compare + '）' : '新版'), '');
@@ -187,15 +204,16 @@ function pageMd(name, title) {
   if (open.length) out.push('');
   return out;
 }
-export function toMd() {
-  var out = [], deck = state.all.filter(waiting);
+function forAiNow(th) { return forAi(th) && waiting(th); }
+export function toMd(everyone) {
+  var out = [], wanted = everyone ? waiting : forAiNow, deck = state.all.filter(wanted);
   if (deck.length) { out.push('## 整份稿子', ''); deck.forEach(function (th) { out = out.concat(threadMd(th, false)); }); out.push(''); }
-  host.pages().forEach(function (name, k) { out = out.concat(pageMd(name, '## 第 ' + (k + 1) + ' 页 ' + name)); });
+  host.pages().forEach(function (name, k) { out = out.concat(pageMd(name, '## 第 ' + (k + 1) + ' 页 ' + name, wanted)); });
   Object.keys(state.pages).forEach(function (name) {
-    if (host.pages().indexOf(name) < 0) out = out.concat(pageMd(name, '## 现在稿子里没有的页面 ' + name));
+    if (host.pages().indexOf(name) < 0) out = out.concat(pageMd(name, '## 现在稿子里没有的页面 ' + name, wanted));
   });
   return '# 批注：' + host.deck.titles[host.deck.langs[0]] + '\n\n' + (out.length ? out.join('\n') : '（没有等着回的批注）\n') +
-    '\n回复不要改这个文件，也不要改 comments.json。写进 review/replies.json，一个编号下一串回复：\n{"编号": [{"by": "AI", "ts": "2026-01-01T09:00:00Z", "text": "怎么改的，一两句"}]}\n';
+    "\n每处理完一条，跑：bun skeleton/cli.js reply <编号> '怎么改的，一两句' --by 名字\n它盖上时间，写进 review/replies.json。不要自己写时间，也不要改这个文件和 comments.json。\n";
 }
 
 export function pathOf(node, root) {
@@ -213,7 +231,7 @@ function bySelector(mark, root) {
   try { return root.querySelector(':scope > ' + mark.selector); } catch (e) { return null; }
 }
 function squash(s) { return s.replace(/[ \t\n\r\f]+/g, ' ').trim(); }
-export function short(s) { s = squash(s); return s.length > 40 ? s.slice(0, 40) + '…' : s; }
+function short(s) { s = squash(s); return s.length > 40 ? s.slice(0, 40) + '…' : s; }
 function anchored(root, e) { return root.querySelector('[' + ANCHOR + '="' + String(e).replace(/["\\]/g, '\\$&') + '"]'); }
 function byAt(a, root) {
   function same(n) { return n.tagName.toLowerCase() === a.tag && squash(n.textContent) === squash(a.text); }

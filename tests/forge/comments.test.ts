@@ -16,13 +16,15 @@ type Desk = { dir: string; state: () => State; tabs: Tab[] };
 const HELPERS = `(() => {
   const D = window.DECK;
   const enter = text => {
-    const box = document.querySelector('#rv-card textarea');
+    const box = document.querySelector('.fe-cbox.open textarea') || document.querySelector('#rv .fe-cc.on textarea');
     box.value = text;
+    box.dispatchEvent(new Event('input'));
     box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   };
   const card = first => {
     if (!document.body.classList.contains('rv-open')) document.getElementById('rvb').click();
-    [...document.querySelectorAll('#rv .rv-th')].find(row => row.textContent.includes(first)).click();
+    const row = [...document.querySelectorAll('#rv .fe-cc')].find(row => row.textContent.includes(first));
+    if (!row.classList.contains('on')) row.querySelector('.fe-cc-main').click();
   };
   window.C = {
     comment(id, text) {
@@ -34,13 +36,14 @@ const HELPERS = `(() => {
     reply(first, text) { card(first); enter(text); },
     remove(first) {
       card(first);
-      const button = document.querySelectorAll('#rv-card .rv-menu button')[1];
-      button.click();
-      button.click();
+      document.querySelector('#rv .fe-cc.on .fe-acts [title="更多"]').click();
+      const button = () => document.querySelector('#fe-pop.open .fe-danger');
+      button().click();
+      button().click();
     },
     seen() {
       D.show(D.list('zh').findIndex(s => s.dataset.page === 'summary'), 'zh');
-      return [...document.querySelectorAll('#rv-pins .rv-pin')].map(pin => pin.title).sort();
+      return [...document.querySelectorAll('.fe-pins .fe-pin')].map(pin => pin.title).sort();
     },
   };
 })()`;

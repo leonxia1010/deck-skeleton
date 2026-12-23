@@ -1,4 +1,5 @@
 import { whereKey, whereOf } from "./address.js";
+import { askBar } from "./ask.ts";
 import { commandButton, marks, relabel } from "./buttons.ts";
 import { placeBox } from "./canvas.js";
 import type { CommandId } from "./commands.ts";
@@ -55,7 +56,7 @@ function build(): Parts {
       part("fe-r2", commandButton("menu-view", "text"), newPage, newLayout, el("span", "fe-gap"), showing, commandButton("view-right-toggle", "icon"), comments, commandButton("menu-export", "both")),
       part("fe-rail", left),
       room,
-      part("fe-foot", part("fe-dock", language, audience, zoom, help)),
+      part("fe-foot", askBar, part("fe-dock", commandButton("ask-open", "both", undefined, "fe-askb"), language, audience, zoom, help)),
       side,
     ),
   );

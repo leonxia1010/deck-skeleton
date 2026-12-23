@@ -19,11 +19,11 @@ const SECTIONS: readonly (readonly [string, readonly Row[]])[] = [
     ["换顺序", "拖"], ["删掉", ["page-delete"]], ["第一页、最后一页", ["page-first-last"]], ["母版里上一张、下一张", ["master-pick"]],
   ]],
   ["整份稿", [
-    ["保存", ["save"]], ["撤销", ["undo"]], ["重做", ["redo"]], ["查找替换", ["find-open"]], ["写批注", ["comment-new"]], ["批注整页，挑位置时", ["comment-on-page"]], ["适应窗口", ["view-fit"]], ["按原大小看", ["view-zoom-full"]], ["没有 ⌘ 的键盘", "用 Ctrl"],
+    ["保存", ["save"]], ["撤销", ["undo"]], ["重做", ["redo"]], ["查找替换", ["find-open"]], ["写批注", ["comment-new"]], ["问 AI", ["ask-open"]], ["批注整页，挑位置时", ["comment-on-page"]], ["适应窗口", ["view-fit"]], ["按原大小看", ["view-zoom-full"]], ["没有 ⌘ 的键盘", "用 Ctrl"],
   ]],
   ["看", [
     ["总览，什么都没选时", ["view-overview"]], ["母版视图", ["master-enter"]], ["讲稿", ["notes-toggle"]], ["出血线", ["view-guides"]], ["换语言", ["lang-switch"]], ["换给谁看", ["audience-switch"]], ["快捷键", ["view-shortcuts"]],
-    ["回到普通视图", ["master-leave", "view-overview-close"]], ["菜单里上一项、下一项", ["menu-step"]], ["关掉菜单、对话框、批注", ["menu-close", "page-new-dialog-cancel", "comment-close", "comment-pick-cancel", "panel-leave-field"]],
+    ["回到普通视图", ["master-leave", "view-overview-close"]], ["菜单里上一项、下一项", ["menu-step"]], ["关掉菜单、对话框、批注", ["menu-close", "page-new-dialog-cancel", "comment-close", "comment-pick-cancel", "ask-close", "panel-leave-field"]],
   ]],
   ["放映", [
     ["从这一页放", ["show-from-current"]], ["从头放", ["show-from-start"]], ["下一页", "→ ↓ 空格 回车"], ["上一页", "← ↑ ⇧空格 退格"], ["跳到第几页", "数字，再回车"], ["讲者视图", "P"], ["全屏", ["show-fullscreen"]],

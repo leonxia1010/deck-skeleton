@@ -107,11 +107,6 @@ body.sh #fe{display:grid}
 #fe-side{grid-area:side;position:relative;overflow:hidden}
 .fe-card{position:absolute;left:8px;right:8px;top:10px;bottom:9px;display:none;flex-direction:column;overflow:hidden;border-radius:14px;background:#fff;box-shadow:var(--fe-lift)}
 .rv-open .fe-card{display:flex}
-.fe-side-head{flex:none;display:flex;align-items:center;gap:2px;padding:9px 9px 9px 8px;border-bottom:1px solid var(--fe-line)}
-.fe-tab{all:unset;box-sizing:border-box;height:31px;padding:0 10px;border-radius:9px;color:#5e5e5e;font-size:15px;line-height:31px;cursor:pointer}
-.fe-tab:hover{color:var(--fe-ink)}
-.fe-tab.on{background:var(--fe-line);color:var(--fe-ink);font-weight:600}
-.fe-tab:focus-visible{outline:2px solid var(--fe-blue);outline-offset:1px}
 
 body.sh #nt{left:calc(var(--fe-rail) + (100% - var(--fe-rail) - var(--fe-side))/2);right:auto;bottom:63px;width:min(820px,calc(100% - var(--fe-rail) - var(--fe-side) - 48px));height:118px;transform:translateX(-50%);z-index:21;border-radius:13px;background:#fff;color:var(--fe-ink);box-shadow:var(--fe-lift);font-size:15px;line-height:24px}
 body.sh #nt .nt-head{padding:5px 6px 0 16px}

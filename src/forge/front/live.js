@@ -1,5 +1,5 @@
 import { t } from './dom.js';
-import { busyTyping, typed } from './comments.js';
+import { busyTyping, typed } from './comments.ts';
 import { applied, busy, unsaved } from './doc.js';
 import { dirty, drawLater, drawNow, flush, rev } from './threads.js';
 import { clearWarning, warn } from './notice.ts';

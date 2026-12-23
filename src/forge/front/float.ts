@@ -1,7 +1,7 @@
 import { commandButton, marks } from "./buttons.ts";
 import { cancelDrag, screenBox } from "./canvas.js";
 import type { CommandId } from "./commands.ts";
-import { cardOpen } from "./comments.js";
+import { boxOpen } from "./comment-box.ts";
 import { el } from "./dom.js";
 import { rawOf } from "./doc.js";
 import { type Held, held, heldKey, type One, sortOf } from "./held.ts";
@@ -87,7 +87,7 @@ function contents(now: Held, full: boolean): Node[] {
 
 let drawn = "", seated = "";
 export function placeFloat(): void {
-  const now = held(), shown = working() && !cardOpen() && !cancelDrag, full = ui.side !== "format";
+  const now = held(), shown = working() && !boxOpen() && !cancelDrag, full = ui.side !== "format";
   drawCard(now, shown && full);
   const node = now.is === "one" || now.is === "kept" ? now.node : now.is === "several" ? now.nodes[0]! : null;
   const key = node && JSON.stringify([heldKey(now), full, onPages(), now.is === "one" && [now.list, !!now.words], colourNow(), rawOf(node)?.fill, node.querySelector("img")?.src]);

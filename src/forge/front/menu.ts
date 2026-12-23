@@ -137,6 +137,7 @@ export function step(by: 1 | -1): void {
 }
 
 export function mountMenu(): void {
+  if (popup.isConnected) return;
   document.body.append(popup, sub);
   for (const menu of [popup, sub]) menu.addEventListener("touchstart", (e: Event) => e.stopPropagation(), { passive: true });
   document.addEventListener("mousedown", e => {
