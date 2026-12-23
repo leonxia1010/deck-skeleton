@@ -8,9 +8,9 @@ import { left } from './pages.js';
 import { mountPop } from './pop.js';
 import { drawFormat } from './props.js';
 import { askLink, bold, colour, commit, cur, current, italic, start, sup, underline } from './text.js';
-import { enterMaster, full, masterOn, mountUi, MV, openRight, setView, view } from './ui.js';
+import { enterMaster, full, masterOn, mountUi, MV, openRight, Q, setView, view } from './ui.js';
 
-export var Q = new URLSearchParams(location.search), startAt = location.hash;
+var startAt = location.hash;
 
 export function mount() {
   D.applied = D.applied || {};

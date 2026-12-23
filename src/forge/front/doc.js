@@ -438,6 +438,7 @@ function drop(r) {
   future = future.filter(function (x) { return x.key !== r.key; });
   reload(r.file).then(emit);
 }
+
 export var stored = [], asked = {}, paints = 0, paintedAt = {}, queued = [], waiting = 0;
 export function rawOf(n) { return blockOf(refOf(n)); }
 

@@ -3,7 +3,6 @@ import { addr, DECK_FILE, isLayer, layersIn, sameWhere, whereOf } from './addres
 import { dropSels, followSels, placeBox } from './canvas.js';
 import { drawRibbon, MV_NO, refresh, say, status, top } from './chrome.js';
 import { raws, work } from './doc.js';
-import { Q } from './edit.js';
 import { buildThumbs, lastList, left, markCur } from './pages.js';
 import { closeDlg, menu } from './pop.js';
 import { commit, cur } from './text.js';
@@ -16,6 +15,7 @@ export function showAt(w, lang) {
   var list = D.list(lang), c = D.current();
   for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w) && (k !== c.index || lang !== c.lang)) D.show(k, lang);
 }
+
 export var view = 'show', cameFromEdit = false, editPanes = { nt: true, rv: false };
 export function full() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
 export function typing() { return !!cur; }
@@ -128,3 +128,5 @@ export function mountUi() {
   });
   document.addEventListener('deck:version', function () { if (view === 'edit') { buildThumbs(); refresh(); } });
 }
+
+export var Q = new URLSearchParams(location.search);

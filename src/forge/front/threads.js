@@ -127,6 +127,7 @@ export function flush(force) {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
   return Promise.resolve();
 }
+
 var OLD_TAG = { fix: '要改', keep: '保留', ask: '有疑问', risk: '有风险' };
 function adopt(s) {
   s = s || {};
