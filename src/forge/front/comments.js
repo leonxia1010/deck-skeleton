@@ -1,9 +1,10 @@
 import { D, el, stage, t, zh } from './dom.js';
-import { addThread, ANCHORED, byId, changed, choose, closed, count, dirty, drawLater, drawNow, drop, each, find, flush, legacyLost, load, lost, marksOf, me, msgs, newId, partial, pathOf, refreshWhere, reply, resolve, rev, save, served, short, snippet, state, toMd, upgrade } from './threads.js';
+import { watch } from './live.js';
+import { addThread, ANCHORED, byId, changed, choose, closed, count, drop, each, find, flush, legacyLost, load, lost, marksOf, me, msgs, newId, partial, pathOf, refreshWhere, reply, resolve, save, served, short, snippet, state, toMd, upgrade } from './threads.js';
 
 var bar = document.getElementById('bar');
-var isOpen = false, mode = false, hover = null, showingOld = false, mtime = null;
-var tab = 'rv', needReload = false, fonts = null;
+var isOpen = false, mode = false, hover = null, showingOld = false;
+var tab = 'rv';
 var scope = 'page', showResolved = false, openId = null, draft = null, drag = null, lastBox = '';
 
 export function busyTyping() {
@@ -99,7 +100,7 @@ function glow(th, on) {
   if (n && n !== c.el) n.classList.toggle('rv-hot', on);
 }
 
-function typed() { var ta = card.classList.contains('open') && card.querySelector('textarea'); return ta ? ta.value.trim() : ''; }
+export function typed() { var ta = card.classList.contains('open') && card.querySelector('textarea'); return ta ? ta.value.trim() : ''; }
 function keepTyped() { var text = typed(); if (text) post(text, true); }
 function closeCard() {
   if (!openId && !draft) return false;
@@ -435,11 +436,6 @@ btn.setAttribute('data-en', 'Comments');
 btn.setAttribute('data-key', 'C');
 btn.onclick = toggle;
 
-function onlyOurEdits(j) {
-  return j.mtime === D.knownMtime || (j.tokens && j.tokens.every(function (x) { return D.applied && D.applied[x]; }));
-}
-function editing() { return (D.busy && D.busy()) || (D.unsaved && D.unsaved()) || !!typed(); }
-
 export function mount() {
   D.commentCount = count;
   document.addEventListener('deck:swap', refreshWhere);
@@ -548,27 +544,6 @@ export function mount() {
     changed();
     if (!served) return;
     flush(true);
-    setInterval(function () {
-      fetch('api/mtime').then(function (r) { return r.json(); }).then(function (j) {
-        if (mtime === null) { mtime = D.servedMtime || j.mtime; fonts = j.fonts; if (mtime === j.mtime) return; }
-        if (j.mtime !== mtime) {
-          mtime = j.mtime;
-          if (!onlyOurEdits(j)) needReload = true;
-        }
-        if (j.error && j.error !== D.buildError) D.toast(t('写进去了，但重拼失败：', 'Saved, but the rebuild failed: ') + j.error, 8000);
-        D.buildError = j.error;
-        if (needReload) { if (!editing()) (dirty ? flush() : Promise.resolve()).then(function () { location.reload(); }); return; }
-        if (j.review !== rev && !dirty) flush();
-        else if (drawLater && !busyTyping()) drawNow();
-        if (j.fonts !== fonts) {
-          fonts = j.fonts;
-          fetch('api/fonts').then(function (r) { return r.text(); }).then(function (css) {
-            var s = document.getElementById('live-fonts') || document.head.appendChild(document.createElement('style'));
-            s.id = 'live-fonts';
-            s.textContent = css;
-          });
-        }
-      }).catch(function () {});
-    }, 1000);
+    watch();
   });
 }
