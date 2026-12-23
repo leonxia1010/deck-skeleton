@@ -349,8 +349,8 @@ function dragPages(file) {
   if (picks.indexOf(file) < 0) pickOnly(file);
   var moving = chosen(), at = -1, done = false;
   document.body.classList.add('sh-paging');
-  function stop() { done = true; dropBar.style.display = 'none'; document.body.classList.remove('sh-paging'); cancelDrag = null; }
-  cancelDrag = stop;
+  function stop() { done = true; dropBar.style.display = 'none'; document.body.classList.remove('sh-paging'); setCancel(null); }
+  setCancel(stop);
   return {
     move: function (ev) {
       if (done) return;
@@ -1160,6 +1160,7 @@ function geometry(into, n) {
   row(g, '大小', [el('span', 'sh-unit', '宽'), field(2, '宽'), el('span', 'sh-unit', '高'), field(3, '高')]);
 }
 
+function setCancel(stop) { cancelDrag = stop; }
 function dropSels() { sels = []; }
 function followSels(here, lang) { sels = sels.filter(function (r) { return sameWhere(r, here); }).map(function (r) { return Object.assign(addr(here), { lang: lang, id: r.id }); }); }
 export function moveSels(to) { sels.forEach(function (o) { o.file = to(o.file); }); }
