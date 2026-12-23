@@ -1,10 +1,11 @@
-import { $, copy, D, el, get, has, isObj, keep, NAME, norm, same, stage } from './dom.js';
-import { addr, cellsOf, DECK_FILE, isLayer, layersIn, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
-import { BIG, cancelDrag, checkLater, dropSels, fillable, fills, fillWith, follow, followSels, frame, isKeep, kindOf, mountCanvas, nudge, one, origin, own, pickAlign, picked, pickFill, pickImage, placeBox, remove, round, rowOp, rowsOf, select, setCancel, snapOn, toggleSnap, whyNot } from './canvas.js';
-import { act, aimAt, dirty, discard, freeName, indexIn, landing, landOn, layoutNames, local, makesPage, nameIn, open, opFor, ops, pagesNow, pagesOn, rawOf, raws, redo, save, sending, stash, taken, undo, waiting, work } from './doc.js';
+import { $, D, el, get, has, isObj, keep, NAME, same, stage } from './dom.js';
+import { addr, DECK_FILE, isLayer, layersIn, sameWhere, slide, whereKey, whereOf } from './address.js';
+import { BIG, cancelDrag, dropSels, fillable, follow, followSels, kindOf, mountCanvas, nudge, one, pickAlign, picked, pickFill, pickImage, placeBox, remove, select, setCancel, snapOn, toggleSnap, whyNot } from './canvas.js';
+import { act, aimAt, dirty, discard, freeName, indexIn, landing, landOn, layoutNames, local, makesPage, nameIn, open, ops, pagesNow, pagesOn, raws, redo, save, sending, stash, taken, undo, waiting, work } from './doc.js';
 import { history, TAB } from './history.js';
 import { closeDlg, dialog, dlg, menu, mountPop, openMenu, twice, under } from './pop.js';
-import { addLine, askLink, bold, cellRow, colour, commit, cur, current, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, plainOf, start, sup, typingCell, typingPara, underline, unitAt } from './text.js';
+import { drawFormat } from './props.js';
+import { addLine, askLink, bold, cellRow, colour, commit, cur, current, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, start, sup, typingCell, typingPara, underline, unitAt } from './text.js';
 
 var MV = 'deck-forge-master:' + location.pathname;
 export var COLOURS = ['tx1', 'tx2', 'bg1', 'bg2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
@@ -302,7 +303,7 @@ var dropBar = el('div', 'sh-dropline');
 function filesNow() { return pagesNow().map(function (p) { return p.file; }); }
 function chosen() { var here = D.current().el.getAttribute('data-file'); return filesNow().filter(function (f) { return f === here || picks.indexOf(f) >= 0; }); }
 function pageOf(file) { var list = pagesNow(); return list[indexIn(list, file)]; }
-function hiddenPage(file) { var p = pageOf(file); return !!p && p.hidden; }
+export function hiddenPage(file) { var p = pageOf(file); return !!p && p.hidden; }
 function numbers(files, list) { return files.map(function (f) { return indexIn(list, f) + 1; }).join('、'); }
 function goPage(file) { showAt({ file: file }, D.current().lang); }
 function thumbDown(e, row) {
@@ -378,7 +379,7 @@ function layOut(list, steps, msg) {
   tip(msg);
   return true;
 }
-function hidePages(files) {
+export function hidePages(files) {
   files = files || chosen();
   var list = pagesNow(), on = !files.every(hiddenPage), turning = files.filter(function (f) { return hiddenPage(f) !== on; });
   if (!on) {
@@ -538,7 +539,7 @@ function setView(v) {
   setTimeout(function () { D.fit(); refresh(); }, 80);
 }
 export function layerName(sec) { return sec.getAttribute('data-layer') === 'layout' ? sec.getAttribute('data-name') : '母版'; }
-function layerTitle(sec) { return sec.getAttribute('data-layer') === 'layout' ? '版式「' + sec.getAttribute('data-name') + '」' : '母版'; }
+export function layerTitle(sec) { return sec.getAttribute('data-layer') === 'layout' ? '版式「' + sec.getAttribute('data-name') + '」' : '母版'; }
 export function layerIndex(w, lang, or) {
   var list = layersIn(lang);
   for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w)) return k;
@@ -589,110 +590,6 @@ function play(fromStart) {
   if (fromStart) D.show(0);
   var de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen;
   if (req && !Q.has('nofs')) try { var r = req.call(de); if (r && r.catch) r.catch(function () {}); } catch (e) {}
-}
-
-function parasOf(b) {
-  var v = b[textKey(b)];
-  if (Array.isArray(v)) return v;
-  if (typeof v === 'string') return v.split('\n').map(function (x) { return { text: x }; });
-  return v == null ? [] : [v];
-}
-function paraOp(n, op, at, more) {
-  var b = rawOf(n);
-  if (op === 'para-del' && b && parasOf(b).length < 2) { tip('只剩一段了。要删整块，选中它按 Delete'); return; }
-  act([opFor(n, op, Object.assign({ at: at }, more || {}))]);
-  select([n]);
-}
-
-function sec(into, name) { var g = el('div', 'sh-sec'); g.appendChild(el('div', 'sh-sec-h', name)); into.appendChild(g); return g; }
-function row(into, label, nodes) {
-  var r = el('div', 'sh-row');
-  if (label) r.appendChild(el('span', 'sh-lab', label));
-  [].concat(nodes).forEach(function (n) { r.appendChild(n); });
-  into.appendChild(r);
-  return r;
-}
-function hint(into, text) { into.appendChild(el('p', 'sh-hint', text)); }
-function brief(v, len) { var c = cellsOf(v), s = norm(c ? c.map(plainOf).join(' ') : plainOf(v)); return s ? (s.length > len ? s.slice(0, len) + '…' : s) : '（空）'; }
-function mini(label, title, run) { var b = keep(el('button', 'sh-cmd sh-mini', label)); b.title = title; b.onclick = run; return b; }
-function items(into, name, noun, list, run, add) {
-  var g = sec(into, name + '，' + list.length + ' ' + noun);
-  list.forEach(function (v, k) {
-    row(g, '', [el('span', 'sh-item', (k + 1) + '　' + brief(v, 12)),
-      mini('↑', '上移', function () { if (k) run('move', k, { to: k - 1 }); else tip('已经在最上面了'); }),
-      mini('↓', '下移', function () { if (k < list.length - 1) run('move', k, { to: k + 1 }); else tip('已经在最下面了'); }),
-      mini('复制', '在下面复制一' + noun, function () { run('add', k + 1, { value: copy(v) }); }), mini('删', '删掉这一' + noun, function () { run('del', k); })]);
-  });
-  row(g, '', mini('＋ ' + add, '在最后' + add, function () { run('add', list.length); }));
-}
-function drawFormat(into) {
-  var p = picked(), n = p.length === 1 ? p[0] : null, g;
-  if (p.length > 1) {
-    sec(into, '选中 ' + p.length + ' 样');
-    if (fillable(p).length) fillPanel(into, fillable(p));
-    return;
-  }
-  if (!n) {
-    g = sec(into, masterOn ? '这一张' : '这一页');
-    row(g, '名字', el('span', 'sh-val', masterOn ? layerTitle(D.current().el) : D.current().name));
-    if (!masterOn) {
-      var here = D.current().el.getAttribute('data-file'), hid = keep(el('button', 'sh-opt sh-box' + (hiddenPage(here) ? ' on' : ''), '放映和导出时跳过这一页'));
-      hid.onclick = function () { hidePages([here]); if (D.right) D.right.redraw(); };
-      row(g, '隐藏', hid);
-    }
-    hint(into, '点页面上的字、图片、表格或图表，这里换成它能改的东西');
-    return;
-  }
-  var b = rawOf(n) || {}, kind = kindOf(n);
-  if (kind !== 'table' && textKey(b) && b[textKey(b)] !== undefined) {
-    var ps = parasOf(b), listy = ps.length && ps.every(function (x) { return isObj(x) && x.list; });
-    items(into, listy ? '这个列表' : '这一块字', listy ? '条' : '段', ps, function (what, at, more) { paraOp(n, 'para-' + what, at, more); }, listy ? '加一条' : '加一段');
-  }
-  if (kind === 'table') items(into, '这张表', '行', rowsOf(b), function (what, at, more) { rowOp(n, 'row-' + what, at, more); }, '加一行');
-  if (kind === 'image') {
-    g = sec(into, '图片');
-    row(g, '', mini('换一张图…', '选一张图换掉这一张；把图片文件拖到图上也行', function () { pickImage(n); }));
-  }
-  if (fillable([n]).length) fillPanel(into, [n]);
-  geometry(into, n);
-}
-function fillPanel(into, nodes) {
-  var g = sec(into, '填充'), grid = el('div', 'sh-sw'), custom = el('input');
-  fills().forEach(function (f) {
-    var b = keep(el('button')), dot = el('i');
-    if (f[2]) dot.style.background = f[2];
-    b.appendChild(dot);
-    b.appendChild(document.createTextNode(f[0]));
-    b.onclick = function () { fillWith(nodes, f[1]); };
-    grid.appendChild(b);
-  });
-  custom.type = 'color';
-  custom.title = '自选颜色';
-  custom.onchange = function () { fillWith(nodes, custom.value.toUpperCase()); };
-  grid.appendChild(custom);
-  g.appendChild(grid);
-}
-function geometry(into, n) {
-  var f = frame(n), g = sec(into, '位置和大小');
-  function field(k, title) {
-    var i = el('input', 'sh-num');
-    i.type = 'number';
-    i.step = '0.5';
-    i.title = title + '（磅）';
-    i.value = Math.round(f[k] * 10) / 10;
-    i.disabled = isKeep(n);
-    i.onkeydown = function (e) { e.stopPropagation(); };
-    i.onchange = function () {
-      var to = own(n);
-      to[k] = +i.value - (k < 2 ? origin(n)[k] : 0);
-      if (to[2] < 0 || to[3] < 0) return;
-      act([opFor(n, 'bbox', { value: round(to) })]);
-      checkLater([refOf(n)]);
-    };
-    return i;
-  }
-  row(g, '位置', [el('span', 'sh-unit', '横'), field(0, '横向位置'), el('span', 'sh-unit', '竖'), field(1, '竖向位置')]);
-  row(g, '大小', [el('span', 'sh-unit', '宽'), field(2, '宽'), el('span', 'sh-unit', '高'), field(3, '高')]);
 }
 
 export function movePicks(to) { picks = picks.map(to); if (pickFrom) pickFrom = to(pickFrom); }
