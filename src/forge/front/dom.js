@@ -18,7 +18,7 @@ export function without(o, keys) { var out = {}; Object.keys(o).forEach(function
 export function keep(b) { b.onmousedown = function (e) { e.preventDefault(); }; return b; }
 export function post(path, body) {
   return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then(function (r) { return r.json().then(function (j) { return { code: r.status, body: j }; }); });
+    .then(function (r) { return r.text().then(function (said) { return { code: r.status, body: /json/.test(r.headers.get('Content-Type')) ? JSON.parse(said) : { error: said } }; }); });
 }
 export function get(path) { return fetch(path).then(function (r) { return r.json().then(function (j) { return { code: r.status, body: j }; }); }); }
 export function once(list) { return list.filter(function (x, k) { return list.indexOf(x) === k; }); }

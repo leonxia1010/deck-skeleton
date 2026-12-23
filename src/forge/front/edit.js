@@ -3,8 +3,8 @@ import { mountCanvas, one, select } from './canvas.js';
 import { mountChrome } from './chrome.ts';
 import { perform } from './commands.ts';
 import { busy, discard, local, open, redo, save, sending, undo, unsaved, waiting } from './doc.js';
-import { TAB } from './history.js';
 import { mountFloat } from './float.ts';
+import { mountFind } from './find.ts';
 import { mountMenu } from './menu.ts';
 import { mountModal } from './modal.ts';
 import { mountNotice } from './notice.ts';
@@ -12,7 +12,7 @@ import { mountPop } from './pop.js';
 import { mountPrint } from './print.ts';
 import { mountProps } from './props.ts';
 import { askLink, bold, colour, commit, current, italic, start, sup, underline } from './text.js';
-import { editing, go, mountUi, query, rememberedLayer, revealSide } from './ui.ts';
+import { editing, go, mountUi, query, rememberedLayer } from './ui.ts';
 import * as host from './host.ts';
 
 var startAt = location.hash;
@@ -33,7 +33,7 @@ export function mount() {
     open(res.body);
     if (!local) return;
     mountChrome();
-    [mountMenu, mountModal, mountNotice, mountPrint, mountFloat, mountProps].forEach(function (mount) { mount(); });
+    [mountFind, mountMenu, mountModal, mountNotice, mountPrint, mountFloat, mountProps].forEach(function (mount) { mount(); });
     document.body.classList.add('ed-can');
     var back = el('button', '', '回到编辑');
     back.id = 'shb';
@@ -46,9 +46,7 @@ export function mount() {
       try { window.history.replaceState(null, "", startAt); } catch (e) {}
       host.fromHash();
     }
-    var keptTab = null, keptLayer = rememberedLayer();
+    var keptLayer = rememberedLayer();
     if (keptLayer) go({ at: 'master', layer: keptLayer });
-    try { keptTab = sessionStorage.getItem(TAB); sessionStorage.removeItem(TAB); } catch (e) {}
-    if (keptTab) setTimeout(function () { revealSide(keptTab); }, 0);
   }).catch(function () {});
 }

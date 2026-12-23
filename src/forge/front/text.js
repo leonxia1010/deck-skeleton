@@ -5,7 +5,7 @@ import { marks } from './buttons.ts';
 import { refresh } from './chrome.ts';
 import { say } from './notice.ts';
 import { flush, pend, preview, put, record, showClash, sourceOf, track } from './doc.js';
-import { closeBox, near, warnEl } from './pop.js';
+import { near, warnEl } from './pop.js';
 import * as host from './host.ts';
 
 var TYPED = ['tbox', 'preset'].concat(SHAPES);
@@ -107,7 +107,6 @@ function weights(unit) {
 
 function begin(unit, r) {
   cur = { el: unit, key: r.key, orig: unit.innerHTML, undo: [], redo: [], kind: null };
-  closeBox();
   warnEl.classList.remove('open');
   unit.contentEditable = 'true';
   unit.spellcheck = false;

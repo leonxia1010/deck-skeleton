@@ -11,35 +11,19 @@ body[data-aud] .ed-cur[contenteditable] [data-for]::before{content:"〔" attr(da
 #nt .nt-body.ed-cur [data-for]::before{content:"〔" attr(data-for) "〕";color:#d98a00;font-size:.8em;margin-right:4px}
 body.ed-can #nt .nt-body{cursor:text}
 
-#ed-bar,#ed-box,#ed-warn{position:fixed;display:none;box-sizing:border-box;border-radius:14px;background:#fff;color:var(--fe-ink);
+#ed-bar,#ed-warn{position:fixed;display:none;box-sizing:border-box;border-radius:14px;background:#fff;color:var(--fe-ink);
   font:14px/1.5 -apple-system,"PingFang SC",sans-serif;box-shadow:var(--fe-float);z-index:37}
 #ed-bar.open{display:block;padding:6px}
-#ed-bar input,#ed-box input{padding:6px 10px;border:1px solid transparent;border-radius:9px;background:var(--fe-ctl);color:var(--fe-ink);font:inherit;outline:none}
-#ed-bar input:focus,#ed-box input:focus{border-color:var(--fe-blue)}
+#ed-bar input{padding:6px 10px;border:1px solid transparent;border-radius:9px;background:var(--fe-ctl);color:var(--fe-ink);font:inherit;outline:none}
+#ed-bar input:focus{border-color:var(--fe-blue)}
 #ed-bar input{display:block;width:320px}
-#ed-box.open{display:flex;flex-direction:column;gap:8px;max-width:420px;padding:12px 14px}
-#ed-box p{margin:0}
-#ed-box .ed-now{color:var(--fe-dim);max-height:6em;overflow:auto}
-#ed-box .ed-row{display:flex;flex-wrap:wrap;gap:8px}
-#ed-box .ed-row:empty{display:none}
-#ed-box button{all:unset;cursor:pointer;padding:4px 12px;border-radius:9px;background:var(--fe-ctl);font-weight:500}
-#ed-box button:hover{background:var(--fe-line)}
-#ed-box button.ed-main{background:var(--fe-ink);color:#fff}
-#ed-box button.ed-main:hover{background:#333}
 #ed-warn{padding:6px 12px;border:1px solid #d98a00;cursor:pointer}
 #ed-warn.open{display:block}
-body.bare #ed-bar,body.bare #ed-box,body.bare #ed-warn{display:none}
+body.bare #ed-bar,body.bare #ed-warn{display:none}
 
 #rv .rv-tabs{display:flex;gap:4px}
 #rv .rv-tabs button{padding:3px 12px;border-radius:7px;color:#aaa}
 #rv .rv-tabs button.on{background:#333336;color:#fff;font-weight:600}
-#rv .fe-who{display:flex;align-items:center;gap:12px;padding-bottom:10px;white-space:nowrap}
-#rv .ed-replace{display:flex;flex-direction:column;gap:6px;padding-bottom:10px;border-bottom:1px solid #333}
-#rv .ed-replace label{display:flex;align-items:center;gap:4px}
-#rv .ed-replace input[type=checkbox]{width:auto}
-#rv .ed-batch{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#aaa;margin-top:4px}
-#rv .rv-mark .rv-btn{flex:none;padding:1px 9px;font-size:12px}
-#rv .rv-mark.lost{border:1px dashed #d98a00}
 .slide [data-gone]{display:none !important}
 .slide :is(li,p,tr)[data-add]{box-shadow:-5px 0 0 0 #d98a00}
 .ed-cur:empty::before{content:"\200b"}

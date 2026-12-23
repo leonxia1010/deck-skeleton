@@ -2,7 +2,7 @@ import { commandButton } from "./buttons.ts";
 import { el } from "./dom.js";
 import { icon } from "./icons.ts";
 
-type Kind = "new-page" | "shortcuts";
+type Kind = "new-page" | "shortcuts" | "clash";
 const veil = el("div");
 veil.id = "fe-modal";
 let shown: Kind | null = null;
@@ -21,10 +21,12 @@ export function closeModal(): void {
 export function openModal(kind: Kind, title: string, build: (body: HTMLElement, foot: HTMLElement) => void): void {
   shown = kind;
   const box = el("div", "fe-box"), head = el("h3", "", title), body = el("div", `fe-${kind}`), foot = el("div", "fe-foot");
-  const x = commandButton(kind === "shortcuts" ? "shortcuts-close" : "page-new-dialog-cancel", "bare");
-  x.classList.add("fe-x");
-  x.append(icon("close"));
-  head.append(x);
+  if (kind !== "clash") {
+    const x = commandButton(kind === "shortcuts" ? "shortcuts-close" : "page-new-dialog-cancel", "bare");
+    x.classList.add("fe-x");
+    x.append(icon("close"));
+    head.append(x);
+  }
   box.append(head, body, foot);
   veil.replaceChildren(box);
   veil.classList.add("open");

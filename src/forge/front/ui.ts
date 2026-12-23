@@ -235,10 +235,6 @@ export function flipSide(panel: Panel): void {
   closeSide();
   relayout();
 }
-export function openFind(): void {
-  revealSide("history");
-  setTimeout(() => document.querySelector<HTMLInputElement>("#rv .ed-replace input")?.focus(), 60);
-}
 export function enter(next: Mode): void {
   if (next.is === mode.is && (next.is === "idle" || next.for === (mode as typeof next).for)) return;
   mode = next;
