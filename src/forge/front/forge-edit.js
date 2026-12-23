@@ -1,7 +1,8 @@
 import { $, copy, D, el, get, has, isObj, keep, NAME, norm, num, post, same, stage, t, who } from './dom.js';
 import { addr, cellsOf, DECK_FILE, isLayer, layersIn, MASTER, nodeAt, numberOf, refKey, refOf, sameWhere, SHAPES, slide, textKey, whereKey, whereOf } from './address.js';
-import { act, aimAt, dirty, discard, drops, flush, freeName, hold, indexIn, isList, keepStored, known, landing, landOn, layoutNames, layPages, local, makesPage, nameIn, opAt, open, opFor, ops, pagesNow, pagesOn, rawOf, raws, redo, reload, save, sending, served, settle, showing, stash, taken, undo, waiting, work } from './doc.js';
-import { addLine, askLink, bold, cellRow, colour, commit, cur, current, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, plainOf, start, sup, tools, typingCell, typingPara, underline, unitAt } from './text.js';
+import { act, aimAt, dirty, discard, drops, flush, freeName, hold, indexIn, isList, keepStored, known, landing, landOn, layoutNames, layPages, local, makesPage, nameIn, opAt, open, opFor, ops, pagesNow, pagesOn, rawOf, raws, redo, reload, save, sending, served, settle, stash, taken, undo, waiting, work } from './doc.js';
+import { closeDlg, dialog, dlg, menu, mountPop, openMenu, twice, under } from './pop.js';
+import { addLine, askLink, bold, cellRow, colour, commit, cur, current, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, plainOf, start, sup, typingCell, typingPara, underline, unitAt } from './text.js';
 
 var TAB = 'deck-forge-tab:' + location.pathname, MV = 'deck-forge-master:' + location.pathname;
 var COLOURS = ['tx1', 'tx2', 'bg1', 'bg2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
@@ -12,54 +13,6 @@ export function showAt(w, lang) {
   if (isLayer(w) !== masterOn) { if (masterOn) leaveMaster(w, lang); else enterMaster(w, lang); return; }
   var list = D.list(lang), c = D.current();
   for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w) && (k !== c.index || lang !== c.lang)) D.show(k, lang);
-}
-
-export var box = el('div'), warnEl = el('div'), menu = el('div');
-box.id = 'ed-box';
-warnEl.id = 'ed-warn';
-menu.id = 'sh-menu';
-export function near(node, rect, below) {
-  node.style.left = Math.max(8, Math.min(rect.left, innerWidth - node.offsetWidth - 8)) + 'px';
-  var top = below ? rect.bottom + 8 : rect.top - node.offsetHeight - 8;
-  if (top < 8) top = rect.bottom + 8;
-  node.style.top = Math.max(8, Math.min(top, innerHeight - node.offsetHeight - 8)) + 'px';
-}
-export function closeBox() { box.classList.remove('open'); box.innerHTML = ''; }
-export function openBox(rect, lines, buttons) {
-  box.innerHTML = '';
-  lines.forEach(function (l) { box.appendChild(el('p', l[1] || '', l[0])); });
-  var row = el('div', 'ed-row');
-  buttons.forEach(function (b) {
-    var btn = el('button', b[2] ? 'ed-main' : '', b[0]);
-    btn.onclick = b[1];
-    row.appendChild(btn);
-  });
-  box.appendChild(row);
-  box.classList.add('open');
-  near(box, rect, true);
-}
-function openMenu(x, y, items) {
-  menu.innerHTML = '';
-  items.forEach(function (it) {
-    var b = keep(el('button'));
-    if (it[2] !== undefined) { var dot = el('i', 'sh-dot'); if (it[2]) dot.style.background = it[2]; b.appendChild(dot); }
-    b.appendChild(document.createTextNode(it[0]));
-    if (typeof it[1] === 'string') b.setAttribute('disabled', '');
-    else b.onclick = function () { if (it[1](b) !== true) menu.classList.remove('open'); };
-    menu.appendChild(b);
-  });
-  menu.classList.add('open');
-  menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px';
-  menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
-}
-function under(btn, items) { var r = btn.getBoundingClientRect(); openMenu(r.left, r.bottom + 4, items); }
-function twice(label, again, run) {
-  return [label, function (b) {
-    if (b.armed) { run(); return; }
-    b.armed = true;
-    b.lastChild.data = again;
-    return true;
-  }];
 }
 
 function masterWhy(target) {
@@ -496,8 +449,7 @@ function markCur() {
   if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
 }
 
-var dropBar = el('div', 'sh-dropline'), dlg = el('div');
-dlg.id = 'sh-dlg';
+var dropBar = el('div', 'sh-dropline');
 function filesNow() { return pagesNow().map(function (p) { return p.file; }); }
 function chosen() { var here = D.current().el.getAttribute('data-file'); return filesNow().filter(function (f) { return f === here || picks.indexOf(f) >= 0; }); }
 function pageOf(file) { var list = pagesNow(); return list[indexIn(list, file)]; }
@@ -631,20 +583,6 @@ function blankPage(layout) {
   var o = { file: newPage('page', []), op: 'page-add', after: D.current().el.getAttribute('data-file'), value: layout };
   landOn([o.file]);
   if (!layOut(pagesNow(), [o], '新建了一页空白页，⌘Z 能撤销')) landOn(null);
-}
-function closeDlg() { dlg.classList.remove('open'); dlg.innerHTML = ''; }
-dlg.onmousedown = function (e) { if (e.target === dlg) closeDlg(); };
-function dialog(name, build) {
-  var card = el('div', 'sh-dcard'), head = el('div', 'sh-dhead'), body = el('div', 'sh-dbody'), foot = el('div', 'sh-dfoot'), x = el('button', 'sh-x', '×'), cancel = el('button', 'sh-pill', '取消');
-  head.appendChild(el('b', '', name));
-  x.onclick = cancel.onclick = closeDlg;
-  head.appendChild(x);
-  [head, body, foot].forEach(function (n) { card.appendChild(n); });
-  dlg.innerHTML = '';
-  dlg.appendChild(card);
-  dlg.classList.add('open');
-  build(body, foot);
-  foot.appendChild(cancel);
 }
 function layoutPic(name) {
   var pic = el('span', 'sh-pic'), sec = [].filter.call(layersIn(D.current().lang), function (s) { return name === null ? s.getAttribute('data-layer') === 'master' : s.getAttribute('data-name') === name; })[0];
@@ -1368,14 +1306,8 @@ export function movePicks(to) { picks = picks.map(to); if (pickFrom) pickFrom = 
 export function mount() {
   D.applied = D.applied || {};
   D.busy = function () { return !!cur || sending; };
-  [tools, box, warnEl, menu].forEach(function (n) { document.body.appendChild(n); });
-  document.addEventListener('mousedown', function (e) {
-    if (box.classList.contains('open') && !box.contains(e.target) && !showing) closeBox();
-    if (!warnEl.contains(e.target)) warnEl.classList.remove('open');
-    if (!menu.contains(e.target)) menu.classList.remove('open');
-  });
+  mountPop();
   document.addEventListener('deck:comments', counts);
-  document.body.appendChild(dlg);
   document.addEventListener('selectionchange', function () { if (cur) marks(); });
   document.addEventListener('deck:dirty', function (e) {
     var d = state = e.detail, rest = d.unsaved - d.failed;

@@ -1,7 +1,8 @@
 import { copy, D, el, isObj, norm, same, stage, t, without } from './dom.js';
 import { DECK_FILE, isLayer, refKey, refOf, SHAPES } from './address.js';
 import { flush, pend, preview, put, record, showClash, sourceOf, track } from './doc.js';
-import { closeBox, marks, near, refresh, rowOp, tip, warnEl } from './forge-edit.js';
+import { marks, refresh, rowOp, tip } from './forge-edit.js';
+import { closeBox, near, warnEl } from './pop.js';
 
 var TYPED = ['tbox', 'preset'].concat(SHAPES);
 var SHIFT = 30, SMALL = 2 / 3;
