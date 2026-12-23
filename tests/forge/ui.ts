@@ -22,8 +22,8 @@ export const editing = bodyHas("sh");
 export const dragging = bodyHas("sh-dragging");
 export const railSlides = all("#fe-rail .fe-th .slide");
 export const currentRailSlide = one("#fe-rail .fe-th.cur .slide");
-export const overviewThumbs = all("#ov .thumb");
-export const overviewSlides = all("#ov .thumb .slide");
+export const overviewThumbs = all(":is(#ov .thumb, #fe-over .fe-tile .fe-fr)");
+export const overviewSlides = all(":is(#ov .thumb, #fe-over) .slide");
 export const presenterNextSlide = one(".pv-next .slide");
 export const selectionArea = `(() => { const r = ${one("#sh-box")}.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`;
 
@@ -159,9 +159,10 @@ const ELSEWHERE = {
   "save-again": () => named(all("#fe-banner.open .fe-b"), "再存一次"),
   "comment-scope-all": () => named(all("#rv .fe-seg button"), "全部"),
   "comment-open-list": () => one("#rv .fe-cc-main"),
-  "show-exit": () => one("#shb"),
-  "show-bar-next": () => one("#next"),
-  "show-bar-overview": () => one("#ovb"),
+  "show-exit": () => one("#fe-bar [data-cmd=show-exit]"),
+  "show-bar-next": () => one("#fe-bar [data-cmd=show-next]"),
+  "show-bar-overview": () => `(${one("#fe-bar [data-cmd=view-overview]")} || ${one("#ovb")})`,
+  "show-bar-comments": () => one("#fe-bar [data-cmd=comment-panel-toggle]"),
   "view-overview-jump": (page: number) => `${overviewThumbs}[${page}]`,
 };
 type ElsewhereId = keyof typeof ELSEWHERE;
@@ -485,7 +486,7 @@ export class Ui {
   }
 
   canComment(): Promise<boolean> {
-    return this.run(`!!${one("#rvb")}`);
+    return this.run(`${one("#fe-bar [data-cmd=comment-panel-toggle]")}.getBoundingClientRect().width > 0`);
   }
   placingComment(): Promise<boolean> {
     return this.run(bodyHas("rv-pick"));
@@ -523,10 +524,13 @@ export class Ui {
   }
 
   overviewShown(): Promise<boolean> {
-    return this.run(`${one("#ov")}.classList.contains('open')`);
+    return this.run(bodyHas("fe-overview"));
+  }
+  closeOverview(): Promise<void> {
+    return this.run(`void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
   }
   overviewCovers(): Promise<boolean[]> {
-    return this.run(`['#fe-top', '#fe-rail', '#fe-dock'].map(css => { const r = document.querySelector(css).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('#ov') !== null; })`);
+    return this.run(`(() => { const r = ${one("#fe-room")}.getBoundingClientRect(), covers = (x, y) => document.elementFromPoint(x, y).closest('#fe-over') !== null; return [covers(r.left + 100, r.top + r.height / 2), covers(r.left + r.width / 2, r.top + r.height / 2), ...['#fe-top', '#fe-r2', '#fe-dock'].map(css => { const b = document.querySelector(css).getBoundingClientRect(); return covers(b.left + b.width / 2, b.top + b.height / 2); })]; })()`);
   }
   presenterReady(): Promise<boolean> {
     return this.run(`!!${one("#pv")}`);

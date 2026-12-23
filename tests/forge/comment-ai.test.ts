@@ -330,7 +330,7 @@ describe.skipIf(!hasChrome())("网页上的批注和问 AI（真浏览器）", (
   test("别的电脑打开：看得到批注，能写留言，没有交给 AI 的入口", () =>
     withDeck(async desk => {
       await go("summary");
-      await run(`document.querySelector('#rvb').click()`);
+      await ui.command("show-bar-comments");
       await says("标题太长");
       await press("c", "KeyC", 67);
       await click(...(await middleOf("title")));

@@ -10,6 +10,7 @@ import { icon } from "./icons.ts";
 import { languageName, versionName } from "./menus.ts";
 import { clearWarning, drawBanner } from "./notice.ts";
 import { counts, left, rows } from "./pages.js";
+import { drawBar } from "./show.ts";
 import { mountSide } from "./side.ts";
 import { cur } from "./text.js";
 import { unread } from "./threads.js";
@@ -74,7 +75,8 @@ function drawSaving({ undoing, saving, save }: Parts): void {
   save.classList.toggle("fe-failed", failed > 0 && !busy);
 }
 export function refresh(): void {
-  if (!editing() || !parts) return;
+  if (!editing()) return drawBar();
+  if (!parts) return;
   const { lang } = host.current(), version = host.version(), unseen = unread();
   deckName.textContent = host.deck.titles[lang] ?? "";
   drawSaving(parts);

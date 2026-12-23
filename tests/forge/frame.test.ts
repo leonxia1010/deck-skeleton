@@ -262,21 +262,20 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       expect(await run(`document.querySelectorAll('.fe-paper').length`)).toBe(0);
     }));
 
-  test("别的电脑打开：没有外框，能看、能放映、能写批注，和以前一样", () =>
+  test("别的电脑打开：没有外框，能看、能放映、能写批注，横条说清为什么不能改", () =>
     withDeck(async () => {
       expect([await ui.hasToolbar(), await ui.editing(), await ui.canComment()]).toEqual([false, false, true]);
-      const bar = await run(`[...document.querySelectorAll('#bar button')].filter(b => b.getBoundingClientRect().width > 0).map(b => b.id)`);
-      expect(bar).toEqual(["ovb", "verb", "lang", "fs", "ntb", "kb", "rvb"]);
+      expect(await ui.buttonsSeen()).toEqual(["show-prev", "show-next", "view-overview", "comment-panel-toggle", "notes-toggle", "lang-switch", "audience-switch", "show-fullscreen", "view-shortcuts"]);
+      expect(await ui.warning()).toBe("只有开服务的那台电脑能改，这里能看、能批注");
       await key("ArrowRight");
       expect(await here()).toBe("summary");
       await key("Escape");
       expect(await ui.overviewShown()).toBe(true);
       await key("Escape");
       expect(await ui.overviewShown()).toBe(false);
-      await run(`document.querySelector('#rvb').click()`);
-      expect(await run(`(() => { const r = document.querySelector('#rv').getBoundingClientRect(); return [r.right === innerWidth, r.height === innerHeight, document.querySelectorAll('#rv .fe-new, #rv .fe-whole').length]; })()`)).toEqual([true, true, 2]);
-      expect(await run(`[...document.querySelectorAll('[id^=fe]')].map(n => n.id)`)).toEqual([]);
-      await run(`document.querySelector('#rvb').click()`);
+      await ui.command("show-bar-comments");
+      expect(await run(`(() => { const r = document.querySelector('#rv').getBoundingClientRect(), p = window.DECK.current().el.getBoundingClientRect(); return [innerWidth - r.right, r.top, innerHeight - r.bottom, p.right <= r.left, document.querySelectorAll('#rv .fe-new, #rv .fe-whole').length]; })()`)).toEqual([8, 10, 9, true, 2]);
+      await ui.command("show-bar-comments");
     }, { ip: "192.168.1.20" }));
 
   test("命令表里每个编号都点得到：有按钮的在真网页上找得到按钮，只有按键的在快捷键说明里写着", () =>
@@ -333,8 +332,8 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       await key("?", SHIFT);
       expect(await ui.shortcutsOpen()).toBe(false);
       await ui.setView("show");
+      await look();
       await ui.command("show-exit");
-      seen.add("show-exit");
       expect(BUTTON_IDS.filter(id => !seen.has(id))).toEqual([]);
       const keysOnly = table.filter(id => !seen.has(id));
       expect(table.filter(id => !seen.has(id) && !listed.includes(id))).toEqual(MESSAGE_ONLY);

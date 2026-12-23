@@ -1,13 +1,7 @@
-#rv{position:fixed;right:0;top:0;bottom:0;width:340px;display:none;flex-direction:column;gap:10px;padding:14px 16px 18px;overflow:auto;box-sizing:border-box;background:#fff;color:var(--fe-ink);font:13px/1.5 -apple-system,"PingFang SC",sans-serif;z-index:35;box-shadow:-8px 0 24px rgba(0,0,0,.25)}
+#rv{position:fixed;right:8px;top:10px;bottom:9px;width:calc(var(--fe-side) - 16px);display:none;flex-direction:column;gap:10px;padding:14px 16px 18px;overflow:auto;box-sizing:border-box;background:#fff;color:var(--fe-ink);font:13px/1.5 -apple-system,"PingFang SC",sans-serif;z-index:35;border-radius:14px;box-shadow:var(--fe-lift)}
 #rv.open{display:flex}
 #rv>*{flex-shrink:0}
 body.bare #rv{display:none}
-body.rv-open #bar,body.rv-open #kbp,body.rv-open #toast{left:calc((100% - 340px)/2)}
-body.rv-open #bar{max-width:calc(100vw - 356px)}
-body.rv-open #toast{max-width:calc(100vw - 372px)}
-#bar #rvb{position:relative;margin-left:9px}
-#bar #rvb::before{content:"";position:absolute;left:-6px;top:6px;bottom:6px;width:1px;background:rgba(255,255,255,.35)}
-body.rv-open #rvb{background:rgba(255,255,255,.3)}
 #rv *{box-sizing:border-box}
 #rv :is(.rv-marks *,textarea){font:inherit}
 #rv button{all:unset;cursor:pointer;box-sizing:border-box}
@@ -149,13 +143,8 @@ body.rv-pick #stage,body.rv-pick #stage *{cursor:crosshair !important}
   #fe-dock .fe-askb.fe-b{padding:0 9px 0 7px}
 }
 @media (max-width:640px){
-  #rv{left:0;top:auto;width:auto;height:50%;border-radius:12px 12px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,.25)}
-  body.rv-open #bar,body.rv-open #kbp,body.rv-open #toast{left:50%}
-  body.rv-open #bar{max-width:calc(100vw - 16px);bottom:calc(50% + 8px)}
-  body.rv-open #kbp{bottom:calc(50% + 56px)}
-  body.rv-open #toast{bottom:calc(50% + 64px);max-width:calc(100vw - 32px)}
+  #rv{left:0;right:0;top:auto;bottom:0;width:auto;height:50%;border-radius:12px 12px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,.25)}
 }
-@media (hover:none) and (max-width:640px),(hover:none) and (max-height:500px){#bar #gdb,#bar #mb{display:none}}
 @media (hover:none){#rv textarea,#rv input,.fe-cbox textarea{font-size:16px}}
 @media (prefers-reduced-motion:reduce){.fe-pin,.fe-state>i{animation:none !important}}
 .slide.old{z-index:1}

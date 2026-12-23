@@ -22,7 +22,7 @@ const HELPERS = `(() => {
     box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   };
   const card = first => {
-    if (!document.body.classList.contains('rv-open')) document.getElementById('rvb').click();
+    if (!document.body.classList.contains('rv-open')) document.querySelector('#fe-bar [data-cmd=comment-panel-toggle]').click();
     const row = [...document.querySelectorAll('#rv .fe-cc')].find(row => row.textContent.includes(first));
     if (!row.classList.contains('on')) row.querySelector('.fe-cc-main').click();
   };

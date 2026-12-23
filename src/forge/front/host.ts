@@ -2,7 +2,7 @@ export type Current = { readonly index: number; readonly lang: string; readonly 
 export type Anchor = { e: string | null; tag: string; text: string };
 export type Box = { x: number; y: number; w: number; h: number };
 export type PageNotes = Record<string, Record<string, string>>;
-export type Version = { readonly id: string; readonly name: { readonly zh?: string; readonly en?: string }; readonly audience: string };
+export type Version = { readonly id: string; readonly same: string; readonly name: { readonly zh?: string; readonly en?: string }; readonly audience: string };
 type Facts = {
   readonly id: string;
   readonly size: readonly [number, number];
@@ -25,14 +25,12 @@ type Borrowed = Facts & Partial<Handles> & {
   pages: string[];
   notes?: PageNotes;
   servedMtime?: number;
-  insets: (() => [number, number])[];
-  extraKeys?: [key: string, zh: string, en: string, before?: string][];
   current: () => Current;
   list: (lang?: string) => HTMLElement[];
   show: (index: number, lang?: string) => void;
+  go: (by: 1 | -1) => void;
   toast: (text: string, ms?: number) => void;
   fit: () => void;
-  labels: () => void;
   fromHash: () => void;
   reread: (name: string | null) => void;
   layers: (on: boolean, index: number) => void;
@@ -57,6 +55,7 @@ export const isPresenter = window.name === `deck-pv:${D.id}`;
 export const current = () => D.current();
 export const list = (lang?: string) => D.list(lang);
 export const show = (index: number, lang?: string) => D.show(index, lang);
+export const turn = (by: 1 | -1) => D.go(by);
 export const toast = (text: string, ms?: number) => D.toast(text, ms);
 export const fit = () => D.fit();
 export const fromHash = () => D.fromHash();
@@ -84,19 +83,14 @@ export const setNotes = (on: boolean) => D.setNotes?.(on);
 export const pressNotes = () => pressed(byId("ntb"));
 export const openPresenter = () => pressed(document.querySelector<HTMLElement>("#nt .nt-btn"));
 
-export const overviewOpen = () => byId("ov")!.classList.contains("open");
-export const toggleOverview = () => pressed(byId("ovb"));
-export const switchFullscreen = () => pressed(byId("fs"));
-export const switchLanguage = () => pressed(byId("lang"));
-export const switchVersion = () => pressed(byId("verb"));
 export const versions = (): readonly Version[] => (byId("verb") && D.versions) || [];
+export const versionsHere = (): readonly Version[] => (document.body.classList.contains("sh") ? versions() : versions().filter(({ id, same }) => id === same));
 export const version = (): Version | null => versions().find(v => v.id === D.version?.()) ?? null;
 export const setVersion = (id: string) => D.setVersion?.(id);
 
-export function addToBar(button: HTMLElement): void {
-  byId("bar")!.appendChild(button);
-  D.labels();
+export function whenReady(run: () => void): void {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run);
+  else run();
 }
-export const addInset = (inset: () => [number, number]) => void D.insets.push(inset);
-export const addShortcut = (key: string, zh: string, en: string, before?: string) => void (D.extraKeys ??= []).push([key, zh, en, before]);
+
 export const hang = (handles: Partial<Handles>) => void Object.assign(D, handles);

@@ -9,7 +9,6 @@ body.sh.nt-open{--fe-foot:181px}
   body.sh.rv-open{--fe-side:324px}
 }
 body.sh.fe-norail{--fe-rail:0px}
-body.sh #bar{display:none}
 body.sh #stage{border-radius:12px;box-shadow:0 0 0 1px rgba(0,0,0,.05),0 10px 40px rgba(0,0,0,.09)}
 body.sh #stage .slide.on{border-radius:12px}
 
@@ -26,16 +25,16 @@ body.sh #fe{display:grid}
 .fe-i-caret{width:12px;height:12px;color:var(--fe-dim)}
 .fe-gap{flex:1}
 
-:is(#fe,#fe-banner,#fe-modal) .fe-b{all:unset;box-sizing:border-box;position:relative;flex:none;display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 9px;border-radius:9px;white-space:nowrap;cursor:pointer;transition:background .1s}
-:is(#fe,#fe-banner,#fe-modal) .fe-b:hover{background:rgba(0,0,0,.06)}
-:is(#fe,#fe-banner,#fe-modal) .fe-b:active{background:rgba(0,0,0,.1)}
-:is(#fe,#fe-banner,#fe-modal) .fe-b:focus-visible{outline:2px solid var(--fe-blue);outline-offset:1px}
-:is(#fe,#fe-banner,#fe-modal) .fe-b.fe-square{width:32px;padding:0;justify-content:center}
-:is(#fe,#fe-banner,#fe-modal) .fe-b:has(>.fe-i-caret){gap:4px}
-:is(#fe,#fe-banner,#fe-modal) .fe-b:is(.on,.open){background:var(--fe-on)}
-:is(#fe,#fe-banner,#fe-modal) .fe-b:disabled{opacity:.35;background:none;cursor:default}
-:is(#fe,#fe-banner,#fe-modal) .fe-b.fe-main{background:var(--fe-ink);color:#fff;font-weight:500;padding:0 13px}
-:is(#fe,#fe-banner,#fe-modal) .fe-b.fe-main:hover{background:#333}
+:is(#fe,#fe-banner,#fe-modal,#fe-bar) .fe-b{all:unset;box-sizing:border-box;position:relative;flex:none;display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 9px;border-radius:9px;white-space:nowrap;cursor:pointer;transition:background .1s}
+:is(#fe,#fe-banner,#fe-modal,#fe-bar) .fe-b:hover{background:rgba(0,0,0,.06)}
+:is(#fe,#fe-banner,#fe-modal,#fe-bar) .fe-b:active{background:rgba(0,0,0,.1)}
+:is(#fe,#fe-banner,#fe-modal,#fe-bar) .fe-b:focus-visible{outline:2px solid var(--fe-blue);outline-offset:1px}
+:is(#fe,#fe-banner,#fe-modal,#fe-bar) .fe-b.fe-square{width:32px;padding:0;justify-content:center}
+:is(#fe,#fe-banner,#fe-modal,#fe-bar) .fe-b:has(>.fe-i-caret){gap:4px}
+:is(#fe,#fe-banner,#fe-modal,#fe-bar) .fe-b:is(.on,.open){background:var(--fe-on)}
+:is(#fe,#fe-banner,#fe-modal,#fe-bar) .fe-b:disabled{opacity:.35;background:none;cursor:default}
+:is(#fe,#fe-banner,#fe-modal,#fe-bar) .fe-b.fe-main{background:var(--fe-ink);color:#fff;font-weight:500;padding:0 13px}
+:is(#fe,#fe-banner,#fe-modal,#fe-bar) .fe-b.fe-main:hover{background:#333}
 .fe-split{display:flex}
 
 #fe-top{grid-area:top;display:flex;align-items:center;gap:6px;padding:0 12px 0 16px;white-space:nowrap;background:#fff;border-bottom:1px solid #e0e0e0;font-size:15px}

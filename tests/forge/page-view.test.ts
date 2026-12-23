@@ -452,7 +452,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await ui.command("show-bar-overview");
       const seen = ["next", "page", "cover", "summary", "stores", "sales"];
       expect(await run(`${overviewSlides}.map(s => s.dataset.page)`)).toEqual(seen);
-      await ui.command("show-bar-overview");
+      await ui.closeOverview();
       await key("m", { meta: true, shift: true });
       expect(await ui.toast()).toBe("这一页是新的，还没保存。先保存（⌘S）再写批注");
       await run(`window.DECK.toast('')`);

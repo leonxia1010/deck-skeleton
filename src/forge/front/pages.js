@@ -107,6 +107,23 @@ export function paint(row) {
   row._done = true;
 }
 export function whoName(list) { var v = (host.deck.versions || []).filter(function (x) { return list.indexOf(x.audience) >= 0; })[0]; return v ? v.name.zh || v.id : list.join('、'); }
+export function pageMarks(s) {
+  var marks = el('span', 'fe-mk'), f = s.getAttribute('data-page-for');
+  if (s.hasAttribute('data-hidden')) marks.appendChild(icon('eyeClosed'));
+  if (f) {
+    var who = el('span', 'fe-for', whoName(f.split(' ')));
+    who.title = '只给' + who.textContent;
+    marks.appendChild(who);
+  }
+  if (!s.getAttribute('data-layer')) {
+    var said = el('span', 'fe-said-count');
+    said.appendChild(icon('comment'));
+    said.appendChild(el('span'));
+    marks.appendChild(said);
+  }
+  marks.appendChild(el('i', 'fe-unsaved'));
+  return marks;
+}
 export function buildThumbs() {
   var list = host.list();
   lastList = list;
@@ -114,23 +131,10 @@ export function buildThumbs() {
   left.innerHTML = '';
   left.style.setProperty('--k', 150 / host.deck.size[0]);
   list.forEach(function (s, k) {
-    var f = s.getAttribute('data-page-for'), layer = s.getAttribute('data-layer');
+    var layer = s.getAttribute('data-layer');
     var row = el('div', 'fe-th' + (dirtyState().pages[whereKey(whereOf(s))] ? ' dirty' : '') + (!host.inVersion(s) ? ' off' : ''));
-    var no = el('span', 'fe-no'), marks = el('span', 'fe-mk'), box = el('div', 'fe-bx'), pic = el('div', 'fe-fr');
+    var no = el('span', 'fe-no'), marks = pageMarks(s), box = el('div', 'fe-bx'), pic = el('div', 'fe-fr');
     if (!layer) no.appendChild(el('b', '', k + 1));
-    if (s.hasAttribute('data-hidden')) marks.appendChild(icon('eyeClosed'));
-    if (f) {
-      var who = el('span', 'fe-for', whoName(f.split(' ')));
-      who.title = '只给' + who.textContent;
-      marks.appendChild(who);
-    }
-    if (!layer) {
-      var said = el('span', 'fe-said-count');
-      said.appendChild(icon('comment'));
-      said.appendChild(el('span'));
-      marks.appendChild(said);
-    }
-    marks.appendChild(el('i', 'fe-unsaved'));
     no.appendChild(marks);
     pic.style.aspectRatio = host.deck.size.join('/');
     box.appendChild(pic);
