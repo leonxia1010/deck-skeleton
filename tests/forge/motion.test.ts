@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
 const TEMPLATE = join(REPO, "skill-forge", "template");
@@ -139,6 +140,7 @@ const HELPERS = `(() => {
 describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真浏览器）", () => {
   let chrome: Chrome, session: string;
   const run = (js: string) => evaluate(chrome, session, js);
+  const ui = new Ui(run);
   async function open(url: string): Promise<void> {
     await run(`window.oldPage = true`);
     await chrome.call("Page.navigate", { url }, session);
@@ -170,7 +172,8 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "summary", step: 0, hidden: 15 });
     expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "summary", step: 1, hidden: 10 });
     expect(await run(`T.key(' ')`)).toEqual({ page: "summary", step: 2, hidden: 5 });
-    expect(await run(`(document.getElementById('next').click(), T.now())`)).toEqual({ page: "summary", step: 3, hidden: 0 });
+    await ui.command("show-bar-next");
+    expect(await run(`T.now()`)).toEqual({ page: "summary", step: 3, hidden: 0 });
     expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "stores", step: 0, hidden: 0 });
     expect(await run(`T.key('ArrowLeft')`)).toEqual({ page: "summary", step: 3, hidden: 0 });
     expect(await run(`T.key('ArrowLeft')`)).toEqual({ page: "summary", step: 2, hidden: 5 });
@@ -199,12 +202,12 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     await open(html);
     expect(await run(`T.key('ArrowRight').hidden`)).toBe(15);
     await run(`T.key('Escape')`);
-    expect(await run(`T.hidden(document.querySelector('#ov .thumb .slide[data-page="summary"]'))`)).toEqual([]);
+    expect(await run(`T.hidden(${overviewSlides}.find(s => s.dataset.page === 'summary'))`)).toEqual([]);
     await run(`T.key('Escape')`);
     await run(`window.name = 'deck-pv:' + window.DECK.id`);
     await open(html + "?pv#1");
-    expect(await run(`document.querySelector('.pv-next .slide').dataset.page`)).toBe("summary");
-    expect(await run(`T.hidden(document.querySelector('.pv-next .slide'))`)).toEqual([]);
+    expect(await run(`${presenterNextSlide}.dataset.page`)).toBe("summary");
+    expect(await run(`T.hidden(${presenterNextSlide})`)).toEqual([]);
     await run(`window.name = ''`);
   });
 
@@ -238,13 +241,13 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
     try {
       await open(`http://127.0.0.1:${server.port}/#2`);
-      await until("进编辑视图", () => run(`document.body.classList.contains('sh')`));
+      await until("进编辑视图", () => ui.editing());
       expect(await run(`T.now()`)).toMatchObject({ page: "summary", hidden: 0 });
       expect(await run(`T.key('ArrowRight')`)).toMatchObject({ page: "stores", hidden: 0 });
       await run(`T.key('ArrowLeft')`);
-      await run(`window.DECK.shell.set('show')`);
+      await ui.setView("show");
       expect(await run(`T.now()`)).toEqual({ page: "summary", step: 0, hidden: 15 });
-      await run(`window.DECK.shell.set('edit')`);
+      await ui.setView("edit");
       expect(await run(`T.now().hidden`)).toBe(0);
     } finally {
       server.stop(true);
@@ -288,7 +291,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     const start = { page: "moving", step: 0, hidden: 7 };
     try {
       await open(`http://127.0.0.1:${server.port}/?nofs#4`);
-      await until("进编辑视图", () => run(`document.body.classList.contains('sh')`));
+      await until("进编辑视图", () => ui.editing());
       expect(await run(`T.now().page`)).toBe("far");
       await run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }))`);
       expect(await run(`T.now()`)).toEqual(start);
@@ -296,7 +299,8 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
       await run(`window.DECK.show(1)`);
       expect(await run(`T.key('ArrowLeft')`)).toEqual({ page: "moving", step: 6, hidden: 0 });
       await run(`window.DECK.show(3)`);
-      await run(`(document.getElementById('ovb').click(), document.querySelectorAll('#ov .thumb')[0].click())`);
+      await ui.command("show-bar-overview");
+      await ui.command("view-overview-jump", 0);
       expect(await run(`T.now()`)).toEqual(start);
       await run(`window.DECK.show(3)`);
       await run(`T.key('1')`);
