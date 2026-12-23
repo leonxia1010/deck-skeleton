@@ -3,6 +3,7 @@ import { marks } from "./buttons.ts";
 import { refresh } from "./chrome.ts";
 import { cardOpen, closeCard, commentOnPage, copyComments, newComment, panelField, resolvedShown, showResolvedToo } from "./comments.js";
 import { canRedo, canUndo, discard, redo, save, undo, unsaved } from "./doc.js";
+import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
 import { type Choice, closeMenu, menuOpen, type Spot, step as stepMenu } from "./menu.ts";
@@ -12,7 +13,7 @@ import { MV_NO, say } from "./notice.ts";
 import { addLayout, blankPage, chosen, copyLayout, copyPages, currentRow, deletePages, dropLayout, hiddenPage, hidePages, layoutHere, movePages, newPageDlg, pickAll, pickLayout, rename, rowMenu, rowOf } from "./pages.js";
 import { openShortcuts } from "./shortcuts.ts";
 import { addLine, askLink, bold, breakLine, canMerge, cellRow, colour, commit, cur, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typingCell, typingPara, underline, unitAt } from "./text.js";
-import { backToEdit, editing, enter, flipSide, full, go, inMaster, onPages, openFind, play, revealSide, setRail, toggleGuides, toggleNotes, ui, zoomNow, zoomTo } from "./ui.ts";
+import { backToEdit, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, toggleGuides, toggleNotes, ui, working, zoomNow, zoomTo } from "./ui.ts";
 
 export type Scope = "top" | "typing" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
 type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "I" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "Y" | "Z";
@@ -50,6 +51,12 @@ const onLayout = () => inMaster() && host.current().el.getAttribute("data-layer"
 const several = (count: number) => () => picked().length >= count;
 const wordsOf = (block: Element) => unitAt(block.querySelector(":scope > .tb") ?? block);
 
+const dropChanges = () => {
+  const count = unsaved();
+  discard();
+  say(`放弃了 ${count} 处改动`);
+};
+
 const COMMANDS = {
   "comment-close": { name: ["关上批注", "Close comment"], keys: ["Escape"], scope: "top", inFields: true, when: cardOpen, run: () => closeCard() },
   "comment-pick-cancel": { name: ["不挑位置了", "Stop picking"], keys: ["Escape"], scope: "top", inFields: true, when: picking, run: () => enter({ is: "idle" }) },
@@ -58,6 +65,7 @@ const COMMANDS = {
   "shortcuts-close": { name: ["关掉说明", "Close shortcuts"], keys: ["Escape", "?", "？"], scope: "top", inFields: true, when: shortcutsOpen, run: () => closeModal() },
   "move-cancel": { name: ["不挪了", "Cancel move"], keys: ["Escape", "⌥Escape"], scope: "top", inFields: true, when: () => dragging() !== null, run: () => dragging()?.() },
   "menu-close": { name: ["关掉菜单", "Close menu"], keys: ["Escape"], scope: "top", inFields: true, when: menuOpen, run: () => closeMenu() },
+  "find-close": { name: ["关掉查找", "Close find"], icon: "close", keys: ["Escape"], scope: "top", inFields: true, when: () => findOpen() && working() && !typing(), run: () => closeFind() },
   "menu-step": { name: ["菜单里上一项、下一项", "Previous, next item"], keys: ["ArrowUp", "ArrowDown"], scope: "top", when: () => menuOpen() && !typing(), run: ({ key }) => stepMenu(key === "ArrowUp" ? -1 : 1) },
   "comment-on-page": { name: ["批注整页", "Comment on slide"], keys: ["Enter"], scope: "top", when: picking, run: () => commentOnPage() },
 
@@ -130,8 +138,10 @@ const COMMANDS = {
   "undo": { name: ["撤销", "Undo"], icon: "undo", grey: () => !typing() && !canUndo(), keys: ["⌘Z"], scope: "edit", run: () => (typing() ? step(true) : undo()) },
   "redo": { name: ["重做", "Redo"], icon: "redo", grey: () => !typing() && !canRedo(), keys: ["⇧⌘Z", "⌘Y"], scope: "edit", run: () => (typing() ? step(false) : redo()) },
   "save": { name: ["保存", "Save"], keys: ["⌘S"], scope: "edit", inFields: true, run: () => save() },
-  "save-discard": { name: ["放弃没保存的改动", "Discard changes"], scope: "edit", when: () => unsaved() > 0, run: () => discard() },
+  "save-discard": { name: ["放弃没保存的改动", "Discard changes"], scope: "edit", when: () => unsaved() > 0, run: () => dropChanges() },
   "find-open": { name: ["查找替换", "Find and replace"], keys: ["⌘F"], exact: true, scope: "edit", inFields: true, run: () => openFind() },
+  "find-replace-one": { name: ["换这一处", "Replace"], scope: "edit", when: () => found() > 0, run: () => replaceOne() },
+  "find-replace-all": { name: ["全部换掉", "Replace all"], scope: "edit", when: () => found() > 0, run: () => replaceAll() },
   "page-first-last": { name: ["第一页、最后一页", "First, last slide"], keys: ["Home", "End"], scope: "edit", run: ({ key }) => host.show(key === "Home" ? 0 : host.list().length - 1) },
   "page-new-dialog": { name: ["添加幻灯片", "Add slide"], icon: "plus", tip: "在这一页后面加一页", scope: "edit", when: onPages, run: () => newPageDlg() },
   "page-hide": { name: ["隐藏页", "Hide slide"], tip: "放映和导出时跳过选中的页，再点一次取消隐藏", scope: "edit", when: onPages, on: () => onPages() && chosen().every(hiddenPage), run: () => hidePages() },

@@ -197,7 +197,7 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       await change();
       await run(`(() => { const real = window.fetch; window.fetch = (path, how) => how && how.method === 'POST' ? Promise.reject(new Error('断了')) : real(path, how); window.mend = () => { window.fetch = real; }; })()`);
       await key("s", META);
-      expect([await ui.warning(), await ui.saveButton()]).toEqual(["没存上：本地服务停了。改的字还在页面上，服务起来以后再按保存", "保存 1 处"]);
+      expect([await ui.warning(), await ui.saveButton()]).toEqual(["没存上，本地服务停了。改的还在页面上", "1 处没存上"]);
       await run(`window.mend()`);
       await run(`[...document.querySelectorAll('#fe-banner button')].find(b => b.textContent === '再存一次').click()`);
       await until("存好了", async () => (await ui.saveButton()) === null);
@@ -212,7 +212,7 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       await ui.command("comment-panel-toggle");
       expect([await ui.tabOn(), await ui.isOn("view-right-toggle"), await ui.isOn("comment-panel-toggle")]).toEqual(["批注", false, true]);
       await ui.openPanel("history");
-      expect([await ui.tabOn(), await ui.findShown()]).toEqual(["历史", true]);
+      expect([await ui.tabOn(), await ui.findShown()]).toEqual(["历史", false]);
       await ui.command("comment-panel-toggle");
       await ui.command("comment-panel-toggle");
       expect(await ui.tabOn()).toBe(null);
@@ -309,6 +309,11 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       await key("Escape");
       await key("Escape");
       await ui.command("page-new-dialog");
+      await look();
+      await key("Escape");
+      await ui.command("find-open");
+      await ui.fillFind("店", "");
+      await until("查到了", () => ui.replaceAllLabel());
       await look();
       await key("Escape");
       await key("m");

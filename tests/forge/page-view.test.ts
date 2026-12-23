@@ -267,10 +267,10 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       expect(raw(deck.dir, "pages/03-sales.forge").zh.blocks[0].tbox).toBe("改名以后还能改");
       await run(`window.stayed = true`);
       const undoRow = async (what: string) => {
-        await key("f", { meta: true });
+        await ui.command("history-open");
         await until("历史列出来", () => ui.historyHas(what));
         await ui.command("history-undo-one", what);
-        await until("撤完", async () => (await ui.toast()) === "已撤掉" && (await run(`T.idle()`)));
+        await until("撤完", async () => (await ui.toast()) === "撤掉了 1 处" && (await run(`T.idle()`)));
         await run(`window.DECK.toast('')`);
       };
       await undoRow("删页");
@@ -437,7 +437,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       const now = files(deck.dir);
       await key("s", { meta: true });
       await until("说没存上", async () => (await ui.toast()).includes("这期间变了"));
-      expect([await ui.toast(), await ui.saveState(), files(deck.dir)]).toEqual(["稿子的页在这期间变了（多了 extra），页面操作没存。刷新看到新内容再改", "有 1 处没保存", now]);
+      expect([await ui.toast(), await ui.saveState(), files(deck.dir)]).toEqual(["稿子的页在这期间变了（多了 extra），页面操作没存。刷新看到新内容再改", "1 处没存上", now]);
       await run(`window.DECK.ed.discard()`);
       await settled();
       expect(await list()).toEqual(FIVE);

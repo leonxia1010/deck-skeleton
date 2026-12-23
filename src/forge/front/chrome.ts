@@ -2,8 +2,8 @@ import { whereKey, whereOf } from "./address.js";
 import { commandButton, marks, relabel } from "./buttons.ts";
 import { placeBox } from "./canvas.js";
 import type { CommandId } from "./commands.ts";
-import { canRedo } from "./doc.js";
-import { el } from "./dom.js";
+import { canRedo, typing } from "./doc.js";
+import { el, stage } from "./dom.js";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { languageName, versionName } from "./menus.ts";
@@ -16,7 +16,7 @@ import { editing, inMaster, zoomNow } from "./ui.ts";
 
 type Dirty = { readonly unsaved: number; readonly failed: number; readonly saving: boolean; readonly pages: Readonly<Record<string, number>> };
 let state: Dirty = { unsaved: 0, failed: 0, saving: false, pages: {} };
-export const dirtyState = (): Dirty => state;
+export const dirtyState = (): Dirty => ({ ...state, unsaved: state.unsaved + typing() });
 
 const part = (id: string, ...nodes: Node[]) => {
   const node = el("div");
@@ -66,10 +66,11 @@ function saveWords({ unsaved, failed, saving }: Dirty): string {
   return saving ? "正在保存" : failed ? `${failed} 处没存上` : `保存 ${unsaved} 处`;
 }
 function drawSaving({ undoing, saving, save }: Parts): void {
-  show(undoing, state.unsaved > 0 || canRedo() || cur !== null);
-  show(saving, state.unsaved > 0 || state.saving);
-  relabel(save, saveWords(state));
-  save.classList.toggle("fe-failed", state.failed > 0 && !state.saving);
+  const { unsaved, failed, saving: busy } = dirtyState();
+  show(undoing, unsaved > 0 || canRedo() || cur !== null);
+  show(saving, unsaved > 0 || busy);
+  relabel(save, saveWords(dirtyState()));
+  save.classList.toggle("fe-failed", failed > 0 && !busy);
 }
 export function refresh(): void {
   if (!editing() || !parts) return;
@@ -113,5 +114,6 @@ export function mountChrome(): void {
     rows().forEach((row: HTMLElement & { _s: Element }) => row.classList.toggle("dirty", !!state.pages[whereKey(whereOf(row._s))]));
     setTimeout(refresh, 0);
   });
+  stage!.addEventListener("input", () => drawSaving(parts!));
   addEventListener("resize", () => setTimeout(refresh, 0));
 }

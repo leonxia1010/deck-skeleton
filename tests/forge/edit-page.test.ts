@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
-import { batchListed, editing, midReload, Ui } from "./ui.ts";
+import { editing, midReload, Ui } from "./ui.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
 const HELPERS = `(() => {
@@ -355,18 +355,23 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       await until("页面上跟着变", () => run(`T.unit('stores', 'stores', '1,2').textContent === '3 月起'`));
     }));
 
-  test("全部替换：先看命中，再换，记成一批，整批撤掉", () =>
+  test("全部替换：先看命中，再换，存了记成一批，整批撤掉", () =>
     withPage(async deck => {
-      await ui.openPanel("history");
-      await until("替换表单", () => ui.findShown());
-      await ui.previewReplace("上海", "沪");
+      await ui.command("find-open");
+      await until("查找替换", () => ui.findShown());
+      await ui.fillFind("上海", "沪");
       const hits = await until("命中", () => ui.replaceAllLabel());
-      expect(hits).toBe("换掉这 5 处");
+      expect(hits).toBe("换掉这 6 处");
       expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("上海");
-      await fresh(() => ui.command("find-replace-all"), batchListed);
+      await ui.command("find-replace-all");
+      await until("页面上换好", () => run(`T.unit('stores', 'stores', '1,0').textContent === '沪'`));
+      expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("上海");
+      await run(`window.DECK.ed.save()`);
+      await saved(deck);
       expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("沪");
       expect(block(deck.dir, "pages/03-stores.forge", "en", "stores").table[1].tr[0]).toBe("Shanghai");
-      expect(await ui.historyBatch()).toBe("全部替换：上海 → 沪，5 处");
+      await ui.openPanel("history");
+      expect(await until("记成一批", () => ui.historyBatch())).toBe("把「上海」换成「沪」，5 处");
       await ui.command("history-undo-batch");
       await until("整批撤掉", () => Promise.resolve(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0] === "上海"));
       expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toBe("华东 8 家，华南 4 家。上半年先开上海和深圳。");
@@ -400,8 +405,8 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       writeFileSync(join(deck.dir, SUMMARY), JSON.stringify(r, null, 1));
       await run(`window.DECK.ed.save()`);
       const box = await until("冲突框", () => ui.clashText());
-      expect(box).toContain("在外面改过了");
-      expect(box).toContain("文件里现在是：AI 改的");
+      expect(box).toContain("别处也改了同一块字");
+      expect(box).toContain("文件里的AI 改的");
       await ui.command("clash-theirs");
       await until("用文件里的", () => run(`T.unit('summary', 'sub').textContent === 'AI 改的'`));
       expect(block(deck.dir, SUMMARY, "zh", "sub").tbox).toBe("AI 改的");

@@ -1,16 +1,16 @@
 import { copy, get, isObj, norm, once, post, same, stage, t, who, without } from './dom.js';
-import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, nodeOf, pageSecs, refKey, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
+import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, nodeOf, numberOf, pageSecs, refKey, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
 import { clearGhost, dropGhost, ghostOps, moveSels, placeBox, pressing, warnAfter } from './canvas.js';
-import { say, warn } from './notice.ts';
+import { openClash } from './clash.ts';
+import { clearWarning, say, warn } from './notice.ts';
 import { addMark, redrawSide } from './comments.js';
-import { land, layerName, movePicks, naming, paint, rows } from './pages.js';
-import { closeBox, openBox } from './pop.js';
+import { land, layerName, layerTitle, movePicks, naming, paint, rows } from './pages.js';
 import { commit, cur, finish, plainOf, rebreak, step } from './text.js';
-import { go, inMaster, layerIndex, showAt, ui } from './ui.ts';
+import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
 import * as host from './host.ts';
 
 export var applied = {}, served = false, local = false, sending = false, revs = {}, raws = {};
-export var pend = {}, past = [], future = [], showing = null, ops = [], work = {}, aim = null, renumbered = false;
+export var pend = {}, past = [], future = [], ops = [], work = {}, aim = null, renumbered = false;
 export var disk = [], taken = [], stash = {}, laid = '', landing = null;
 
 export function open(body) {
@@ -30,9 +30,10 @@ export function keepStored(src) { if (stored.indexOf(src) < 0) stored.push(src);
 export function track(r) { return pend[r.key] = r; }
 export function record(x) { past.push(x); future = []; }
 
-function blockOf(r) { var raw = work[r.file] || raws[r.file]; return raw ? findBlock(listOf(raw, r, r.lang), r.id) : null; }
-export function sourceOf(r) {
-  var b = blockOf(r);
+function blockIn(raw, r) { return raw ? findBlock(listOf(raw, r, r.lang), r.id) : null; }
+function blockOf(r) { return blockIn(work[r.file] || raws[r.file], r); }
+export function sourceOf(r) { return textIn(blockOf(r), r); }
+function textIn(b, r) {
   if (!b) return undefined;
   if (!r.cell) return textKey(b) ? b[textKey(b)] : undefined;
   var cells = Array.isArray(b.table) ? cellsOf(b.table[r.cell[0]]) : null;
@@ -198,9 +199,10 @@ function wherever(o) {
 }
 function emit() {
   var d = dirty(), pages = {};
+  if (!d.length && !ops.length) stuck = false;
   d.forEach(function (r) { pages[whereKey(r)] = 1; });
   ops.forEach(function (o) { (o.moved || [wherever(o)]).forEach(function (w) { pages[whereKey(o.moved ? { file: w } : w)] = 1; }); });
-  document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length + ops.length, failed: d.filter(function (r) { return r.clash; }).length, saving: sending, pages: pages } }));
+  document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length + ops.length, failed: stuck ? d.length + ops.length : clashes().length, saving: sending, pages: pages } }));
 }
 
 function travel(from, to, which) {
@@ -235,22 +237,27 @@ function travel(from, to, which) {
 }
 export function canUndo() { return past.length > 0; }
 export function canRedo() { return future.length > 0; }
-export function undo() { if (naming) naming(true); if (!travel(past, future, 'before')) say(Object.keys(pend).length || savedOnce || hadHistory ?t('再往前的改动已经保存了，到「改动历史」里撤（⌘F）', 'Earlier changes are saved. Undo them in History (⌘F)') : t('没有可以撤销的', 'Nothing to undo')); }
-export function redo() { if (naming) naming(true); if (!travel(future, past, 'after')) say(t('没有可以重做的', 'Nothing to redo')); }
+export function undo() { if (naming) naming(true); if (travel(past, future, 'before')) return; if (savedOnce || hadHistory) say(t('没保存的都撤完了，存过的在改动历史里撤', 'Unsaved changes are all undone. Undo saved ones in History'), [t('改动历史', 'History'), function () { revealSide('history'); }]); else say(t('没有可以撤销的了', 'Nothing to undo')); }
+export function redo() { if (naming) naming(true); if (!travel(future, past, 'after')) say(t('没有可以重做的了', 'Nothing to redo')); }
 
-var savedOnce = false, hadHistory = false;
+var savedOnce = false, hadHistory = false, stuck = false, refused = new Map();
+function clashOf(r) { return r.clash || refused.has(r) && refused.get(r).clash; }
+function inFile(r) { return textIn(blockIn(raws[r.file], r), r); }
+function clashes() { return dirty().concat(ops).filter(clashOf); }
+function rewritten(o) { return ops.slice(ops.indexOf(o) + 1).some(function (x) { return x.op !== 'text' && x.id === o.id && x.lang === o.lang && sameWhere(x, o); }); }
 export function save() {
   if (cur) commit();
   if (naming) naming(true);
   if (sending) return;
-  var list = dirty().filter(function (r) { return !r.clash; });
-  if (!list.length && !ops.length) { if (dirty().length) showClash(dirty()[0]); else emit(); return; }
+  clearWarning();
+  stuck = false;
+  var list = dirty().filter(function (r) { return !r.clash; }), staged = ops.filter(function (o) { return !refused.has(o); });
+  if (!list.length && !staged.length) { emit(); if (clashes().length) showClash(clashes()[0]); return; }
   sending = true;
   renumbered = false;
-  closeBox();
   emit();
   var wrote = 0, files = {}, failed = null, images = [], last = null;
-  ops.slice().reduce(function (chain, o) {
+  staged.reduce(function (chain, o) {
     return chain.then(function () {
       if (failed) return;
       var body = without(o, ['file']);
@@ -262,7 +269,8 @@ export function save() {
       if (isRename(o)) body.revs = revs;
       return post('api/edit', body).then(function (res) {
         if (!isList(o)) files[o.file] = 1;
-        if (res.code !== 200) { failed = res.body.error || t('没存上', 'Not saved'); return; }
+        if (res.code === 409 && o.op === 'text' && !rewritten(o)) { refused.set(o, { clash: why(res), was: inFile(o) }); return; }
+        if (res.code !== 200) { failed = why(res); return; }
         if (isList(o)) { settle(res.body); rekey(files, function (f) { return (res.body.moves || {})[f] || f; }); } else revs[o.file] = res.body.rev;
         Object.assign(revs, res.body.revs || {});
         (res.body.files || []).forEach(function (f) { files[f] = 1; });
@@ -287,9 +295,10 @@ export function save() {
           files[r.file] = 1;
           wrote++;
         } else if (res.code === 409) {
-          r.clash = res.body.error || t('没存上', 'Not saved');
+          r.clash = why(res);
+          r.was = r.src;
           files[r.file] = 1;
-        } else failed = res.body.error || t('没存上', 'Not saved');
+        } else failed = why(res);
       });
     });
   }, Promise.resolve()); }).then(function () {
@@ -301,17 +310,20 @@ export function save() {
     return Promise.all(Object.keys(files).filter(known).map(reload)).then(layPages);
   }, function () {
     sending = false;
-    failed = t('没存上：本地服务停了。改的字还在页面上，服务起来以后再按保存', 'Not saved: the local server stopped. Your changes are still on the page');
+    failed = t('没存上，本地服务停了。改的还在页面上', 'Not saved: the local server stopped. Your changes are still on the page');
   }).then(function () {
+    stuck = !!failed && !renumbered;
     emit();
     if (failed && renumbered) { renumbered = false; save(); return; }
-    if (failed) { warn(failed, [t('再存一次', 'Save again'), save]); return; }
-    if (wrote) host.toast(t('已保存 ' + wrote + ' 处', 'Saved ' + wrote + (wrote > 1 ? ' changes' : ' change')) + images.map(function (src) { return t('。新图存成了 ' + src + '，记得在 assets/来源.md 补上它的来源', '. The new image is ' + src + '; add its source to assets/来源.md'); }).join(''), images.length ? 6000 : 1500);
+    var bad = clashes()[0];
+    if (failed) { warn(failed + (wrote ? kept(wrote) : ''), [t('再存一次', 'Save again'), save]); redrawSide(); return; }
+    if (wrote && (!bad || images.length)) host.toast(t('保存了 ' + wrote + ' 处', 'Saved ' + wrote + (wrote > 1 ? ' changes' : ' change')) + images.map(function (src) { return t('。新图存成了 ' + src + '，记得在 assets/来源.md 补上它的来源', '. The new image is ' + src + '; add its source to assets/来源.md'); }).join(''), images.length ? 6000 : 4000);
     redrawSide();
-    var bad = dirty().filter(function (r) { return r.clash; })[0];
-    if (bad) showClash(bad);
+    if (bad) showClash(bad, wrote);
   });
 }
+function why(res) { return res.code === 409 && res.body.error || t('没存上，改的还在页面上。', 'Not saved, your changes are still on the page. ') + (res.body.error || res.code); }
+function kept(n) { return t('。另外 ' + n + ' 处已经存好了', '. ' + n + ' other changes are saved'); }
 export function discard() {
   if (cur) { cur.el.innerHTML = cur.orig; finish(); }
   if (naming) naming(false);
@@ -324,10 +336,10 @@ export function discard() {
   clearGhost();
   past = [];
   future = [];
-  showing = null;
+  stuck = false;
+  refused.clear();
   aim = null;
   landing = null;
-  closeBox();
   layPages();
   return Promise.all(Object.keys(files).filter(known).map(reload)).then(emit);
 }
@@ -420,36 +432,50 @@ export function reload(file) {
   });
 }
 
-function clashes() { return dirty().filter(function (x) { return x.clash; }); }
-export function showClash(r) {
+export function showClash(r, wrote) {
   showAt(r, r.lang);
-  var node = nodeOf(r), mine = r.value, now = norm(plainOf(r.src));
-  showing = r;
-  function end(then) { showing = null; closeBox(); if (then) then(); else if (clashes().length) showClash(clashes()[0]); }
-  var buttons = [[t('用我的', 'Use mine'), function () { delete r.clash; end(save); }, true],
-    [t('用文件里的', 'Use the file’s'), function () { drop(r); end(); }]];
-  if (!isLayer(r)) buttons.push([t('写成一条意见给 AI', 'Turn it into a comment'), function () {
+  var there = inFile(r), gone = there === undefined, other = !gone && same(there, (refused.get(r) || r).was), pages = isLayer(r), n = pages ? 0 : numberOf(r);
+  function end() { if (clashes().length) showClash(clashes()[0]); }
+  var ways = [[gone ? t('放弃这一处', 'Discard mine') : t('用文件里的', 'Use the file’s'), function () { drop(r); end(); }]];
+  if (!pages) ways.unshift([t('写成批注给 AI', 'Turn it into a comment'), function () {
     var n = nodeOf(r);
-    if (!addMark('element', 'fix', norm(n ? n.textContent : '').slice(0, 40), n ? n.closest('.b[data-id]') : slide(r, r.lang), t('我在页面上想改成：', 'I wanted this to read: ') + norm(plainOf(mine)))) return;
+    if (!addMark('element', 'fix', norm(gone ? '' : plainOf(there)).slice(0, 40), n ? n.closest('.b[data-id]') : slide(r, r.lang), t('我在页面上想改成：', 'I wanted this to read: ') + norm(plainOf(r.value)))) return;
     drop(r);
     end();
   }]);
-  openBox((node || stage).getBoundingClientRect(), [[r.clash], [now ? t('文件里现在是：', 'The file now says: ') + now : t('文件里现在是空的', 'The file has nothing here now'), 'ed-now']], buttons);
+  if (!gone) ways.push([t('用我的', 'Use mine'), function () { delete r.clash; refused.delete(r); save(); }]);
+  openClash({
+    title: gone ? t('这一块字在别处删掉了', 'This block was deleted elsewhere') : other ? t('这一处没存上', 'This change was not saved') : t('别处也改了同一块字', 'This text was also changed elsewhere'),
+    place: pages ? layerTitle(slide(r, r.lang)) : n ? t('第 ' + n + ' 页', 'Slide ' + n) : '',
+    texts: [[t('文件里的', 'In the file'), gone ? null : norm(plainOf(there))], [t('你改的', 'Yours'), norm(plainOf(r.value))]].filter(function (x) { return x[1] !== null; }),
+    notes: [other ? clashOf(r) : '', wrote ? t('另外 ' + wrote + ' 处已经存好了', wrote + ' other changes are saved') : ''].filter(Boolean),
+    ways: ways
+  });
 }
 function drop(r) {
-  delete pend[r.key];
-  past = past.filter(function (x) { return x.key !== r.key; });
-  future = future.filter(function (x) { return x.key !== r.key; });
+  if (ops.indexOf(r) >= 0) {
+    ops = ops.filter(function (o) { return o !== r; });
+    refused.delete(r);
+    [past, future].forEach(function (list) { list.forEach(function (x) { if (x.ops) x.ops = x.ops.filter(function (o) { return o !== r; }); }); });
+    past = past.filter(function (x) { return !x.ops || x.ops.length; });
+    future = future.filter(function (x) { return !x.ops || x.ops.length; });
+  } else {
+    delete pend[r.key];
+    past = past.filter(function (x) { return x.key !== r.key; });
+    future = future.filter(function (x) { return x.key !== r.key; });
+  }
   reload(r.file).then(emit);
 }
 
 export var stored = [], asked = {}, paints = 0, paintedAt = {}, queued = [], waiting = 0;
 export function busy() { return !!cur || sending; }
-export function unsaved() { return dirty().length + ops.length; }
+export function typing() { return cur && cur.el.innerHTML !== cur.orig && !(pend[cur.key] && dirtyOf(pend[cur.key])) ? 1 : 0; }
+export function unsaved() { return dirty().length + ops.length + typing(); }
 export function isNewPage(name) { return ops.some(function (o) { return makesPage(o) && nameIn(o.file) === name; }); }
 export function rawOf(n) { return blockOf(refOf(n)); }
 
 export function opAt(r, op, more) { return Object.assign(addr(r), { lang: r.lang, id: r.id, op: op }, more || {}); }
+export function typedOp(r) { return opAt(r, 'text', r.cell ? { value: r.value, cell: r.cell } : { value: r.value }); }
 export function opFor(n, op, more) { return opAt(refOf(n), op, more); }
 function touches(r, o) {
   if (o.op === 'layout-add') return false;
@@ -457,6 +483,7 @@ function touches(r, o) {
   if (isRename(o) || o.op === 'layout-copy' || drops(o)) return isLayer(r) && r.layout === o.layout;
   if (!sameWhere(r, o) || r.id !== o.id) return false;
   if (o.op === 'delete' || /^row-/.test(o.op)) return true;
+  if (o.op === 'text') return r.lang === o.lang && same(r.cell || null, o.cell || null);
   return /^para-/.test(o.op) && r.lang === o.lang && !r.cell;
 }
 export function act(list, keepGhost) {
@@ -467,7 +494,7 @@ export function act(list, keepGhost) {
     Object.keys(pend).forEach(function (k) {
       var r = pend[k];
       if (!touches(r, o)) return;
-      if (dirtyOf(r) && !/^(delete|layout-del|page-del)$/.test(o.op)) x.ops.push(opAt(r, 'text', r.cell ? { value: r.value, cell: r.cell } : { value: r.value }));
+      if (dirtyOf(r) && !/^(delete|layout-del|page-del)$/.test(o.op)) x.ops.push(typedOp(r));
       x.took.push(r);
       delete pend[k];
     });
@@ -498,7 +525,7 @@ function unstageOps(x) {
 }
 function shownOn(file) {
   var paged = ops.some(isList), list = ops.filter(function (o) { return paged || file === DECK_FILE || o.file === file || isLayer(o) || o.op === 'layout'; });
-  var texts = dirty().filter(isLayer).map(function (r) { return opAt(r, 'text', r.cell ? { value: r.value, cell: r.cell } : { value: r.value }); });
+  var texts = dirty().filter(isLayer).map(typedOp);
   return list.length || texts.length ? { ops: list, texts: texts } : null;
 }
 export function preview(file) {

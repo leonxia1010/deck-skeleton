@@ -7,15 +7,11 @@ body.sh #rv .rv-chips button{border-color:#c4c4c4;color:#444}
 body.sh #rv .rv-chips button.on{background:#333;border-color:#333;color:#fff}
 body.sh #rv textarea,body.sh #rv input{border-color:#c9c9c9;background:#fff;color:var(--sh-ink)}
 body.sh #rv textarea:focus,body.sh #rv input:focus{border-color:#888}
-body.sh #rv .rv-mark{background:#fff;border:1px solid #e0e0e0}
-body.sh #rv .rv-quote{color:#444}
 body.sh #rv .rv-btn{border-color:#c4c4c4}
 body.sh #rv .rv-btn:hover{background:rgba(0,0,0,.06)}
 body.sh #rv .rv-btn.rv-main{background:var(--sh-accent);border-color:var(--sh-accent);color:#fff}
 body.sh #rv .rv-hint{color:var(--sh-dim)}
 body.sh #rv .rv-sub{color:#555}
-body.sh #rv .ed-replace{border-bottom-color:var(--sh-line)}
-body.sh #rv .ed-batch{color:#555}
 
 body.sh .slide.on [data-t]{cursor:text}
 body.sh:not(.ed-on) .slide.on [data-t]:hover{outline:1px solid rgba(64,123,217,.5);outline-offset:3px}

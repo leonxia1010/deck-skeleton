@@ -433,7 +433,7 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       await until("普通视图里照旧跟着翻", () => run(`window.told.at(-1) === 3`));
     }));
 
-  test("母版视图里改字撞车：只给「用我的」「用文件里的」，不给写成意见；字一直在，用我的写进文件；普通视图里照旧能写成意见", () =>
+  test("母版视图里改字撞车：只给「用文件里的」「用我的」，不给写成批注；字一直在，用我的写进文件；普通视图里照旧能写成批注", () =>
     withDeck(async deck => {
       const clash = async (file: string, edit: (r: Record<string, any>) => void) => {
         const r = raw(deck.dir, file);
@@ -446,8 +446,8 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       await enter(0);
       await run(`T.type('foot', '母版里我改的')`);
       const [box, buttons] = await clash("deck.forge", r => (find(r.master.zh, "foot")!.tbox = "AI 改的页脚"));
-      expect(box).toContain("文件里现在是：AI 改的页脚");
-      expect(buttons).toEqual(["用我的", "用文件里的"]);
+      expect(box).toContain("文件里的AI 改的页脚");
+      expect(buttons).toEqual(["用文件里的", "用我的"]);
       expect(await run(`window.DECK.current().el.querySelector('.b[data-id="foot"]').textContent`)).toBe("母版里我改的");
       await ui.command("clash-mine");
       await until("用我的写进文件", () => Promise.resolve(find(layer(deck.dir, null, "zh"), "foot")!.tbox === "母版里我改的"));
@@ -455,7 +455,7 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       await run(`T.go('stores')`);
       await run(`T.type('sub', '页面上我改的')`);
       const [, onPage] = await clash(STORES, r => (find(r.zh.blocks, "sub")!.tbox = "AI 改的副标题"));
-      expect(onPage).toEqual(["用我的", "用文件里的", "写成一条意见给 AI"]);
+      expect(onPage).toEqual(["写成批注给 AI", "用文件里的", "用我的"]);
       await ui.command("clash-theirs");
       await until("用文件里的", () => run(`window.DECK.unsaved() === 0`));
     }));

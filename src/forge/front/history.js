@@ -1,158 +1,172 @@
-import { el, get, NAME, norm, post, t, who } from './dom.js';
+import { el, get, NAME, norm, post, same, t, who } from './dom.js';
 import { isLayer, numberOf } from './address.js';
 import { redrawSide } from './comments.js';
-import { aimAt, applied, dirty, drops, hold, isList, known, landOn, layPages, local, ops, reload, sending, served, settle } from './doc.js';
+import { aimAt, applied, dirty, drops, hold, isList, known, landOn, layPages, local, ops, reload, save, sending, served, settle, unsaved } from './doc.js';
+import { languageName } from './menus.ts';
+import { say } from './notice.ts';
+import { pointAt } from './point.ts';
 import { commit, cur } from './text.js';
 import { go, inMaster, showAt } from './ui.ts';
 import * as host from './host.ts';
 
-export var TAB = 'deck-forge-tab:' + location.pathname;
+var PER_PAGE = 200;
+var last = null, opened = {}, shown = PER_PAGE;
 
 function blocked() {
   if (cur) commit();
   if (!dirty().length && !ops.length) return false;
-  host.toast(t('先保存（⌘S）或放弃没保存的改动，再用这个', 'Save (⌘S) or discard your unsaved changes first'), 4000);
+  say(t('有 ' + unsaved() + ' 处没保存，先保存或放弃', unsaved() + ' unsaved, save or discard first'), [t('保存', 'Save'), save]);
   return true;
 }
-function reloadOnHistory() {
-  try { sessionStorage.setItem(TAB, 'history'); } catch (e) {}
-  fetch('api/mtime').then(function () { location.reload(); }, function () { location.reload(); });
-}
-function undoOne(c) {
+function undoing(what, then) {
   if (sending || blocked()) return;
   hold(true);
-  post('api/undo', { id: c.id }).then(function (res) {
+  post('api/undo', what).then(function (res) {
     hold(false);
-    if (res.code !== 200) { host.toast(res.body.error || t('没撤掉', 'Not undone'), 5000); return; }
+    if (res.code !== 200) { say(res.body.error || t('没撤掉', 'Not undone')); return; }
     if (res.body.token) applied[res.body.token] = 1;
-    settle(res.body);
-    if (!isList(c)) showAt(c, c.lang || host.current().lang);
-    else if (inMaster()) go({ at: 'edit' });
-    if (c.op === 'page-del') landOn([res.body.file]);
-    if (drops(c)) aimAt({ layout: c.layout });
-    Promise.all((res.body.files || [res.body.file]).filter(known).map(reload)).then(function () {
+    then(res.body);
+    return Promise.all((res.body.files || [res.body.file]).filter(known).map(reload)).then(function () {
       layPages();
-      host.toast(t('已撤掉', 'Undone'), 1200);
+      say(undoneWords(res.body));
       redrawSide();
     });
-  }, function () { hold(false); host.toast(t('没撤掉：本地服务停了', 'Not undone: the local server stopped'), 4000); });
+  }, function () { hold(false); say(t('没撤掉，本地服务停了', 'Not undone: the local server stopped')); });
+}
+function undoneWords(done) {
+  var n = done.undone == null ? 1 : done.undone, left = done.left || 0;
+  if (!n) return t('后来又改过，没有撤', 'Changed again since, left as is');
+  return t('撤掉了 ' + n + ' 处', 'Undid ' + n) + (left ? t('，' + left + ' 处后来又改过，没有撤', ', left ' + left + ' that changed again since') : '');
+}
+function undoOne(c) {
+  undoing({ id: c.id }, function (done) {
+    settle(done);
+    if (!isList(c)) showAt(c, c.lang || host.current().lang);
+    else if (inMaster()) go({ at: 'edit' });
+    if (c.op === 'page-del') landOn([done.file]);
+    if (drops(c)) aimAt({ layout: c.layout });
+  });
 }
 
 function when(ts) {
-  var d = new Date(ts), p = function (n) { return ('0' + n).slice(-2); };
-  return isNaN(d) ? ts.slice(5, 16).replace('T', ' ') : p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  var d = new Date(ts), now = new Date(), two = function (n) { return ('0' + n).slice(-2); };
+  if (isNaN(d)) return ts.slice(0, 16).replace('T', ' ');
+  if (now - d < 60000 && now >= d) return t('刚刚', 'just now');
+  var time = ' ' + two(d.getHours()) + ':' + two(d.getMinutes()), days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  if (days === 0) return t('今天', 'today') + time;
+  if (days === 1) return t('昨天', 'yesterday') + time;
+  if (days > 1 && days < 7) return t('周' + '日一二三四五六'.charAt(d.getDay()), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]) + time;
+  return (d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + '-') + two(d.getMonth() + 1) + '-' + two(d.getDate()) + time;
 }
-function clip(s, n) { s = norm(s); return s.length > n ? s.slice(0, n) + '…' : s; }
 function why() {
   if (!served) return t('要在页面上改，先在稿子目录里启动本地服务：bun skeleton/cli.js serve', 'To edit here, start the local server in the deck folder first: bun skeleton/cli.js serve');
   if (!local) return t('只能在开着本地服务的那台电脑上改。这里能看、能提意见', 'Editing only works on the computer that runs the local server. Here you can view and comment');
   return '';
 }
+function swapped(what) {
+  var m = /^全部替换：(.+?) → (.*)$/.exec(what);
+  if (!m) return what;
+  return m[2] ? t('把「' + m[1] + '」换成「' + m[2] + '」', '“' + m[1] + '” → “' + m[2] + '”') : t('把「' + m[1] + '」删掉', 'Removed “' + m[1] + '”');
+}
+function here(c) { return isLayer(c) || !!numberOf(c); }
+function placeOf(c) {
+  var page = isLayer(c) ? c.page : numberOf(c) ? t('第 ' + numberOf(c) + ' 页', 'Slide ' + numberOf(c)) : t('删掉的页', 'Deleted slide');
+  return [page, host.deck.langs.length > 1 && c.lang ? languageName(c.lang) : '', c.label || c.batch || c.op === 'text' ? '' : c.what].filter(Boolean).join(t('，', ', '));
+}
+function stateOf(c, j) {
+  if (j.done.indexOf(c.id) >= 0) return [t('AI 同步好了', 'Synced by AI')];
+  if (j.gone.indexOf(c.id) >= 0) return [t('后来又改过', 'Changed again since')];
+  return c.sync.length ? [t('只改了' + languageName(c.lang) + '，等着同步', 'Only ' + languageName(c.lang) + ' changed, to sync'), 'fe-waiting'] : null;
+}
+function record(c, body, place, state, undo) {
+  var row = el('div', 'fe-change'), top = el('div', 'fe-by'), foot = el('div', 'fe-at');
+  top.appendChild(el('b', '', c.by || t('没署名', 'No name')));
+  top.appendChild(el('span', '', when(c.ts)));
+  if (undo) {
+    var back = el('button', 'fe-back', undo[0]);
+    back.onclick = function (e) { e.stopPropagation(); undo[1](); };
+    top.appendChild(back);
+  }
+  foot.appendChild(el('span', '', place));
+  if (state) foot.appendChild(el('span', state[1] || '', state[0]));
+  [top, body, foot].forEach(function (n) { row.appendChild(n); });
+  return row;
+}
+function words(lines) {
+  var box = el('div', 'fe-words');
+  lines.forEach(function (x) { box.appendChild(el(x[0], '', x[1])); });
+  return box;
+}
+function spotOf(c) {
+  var cell = /^(.*) 第 (\d+) 行第 (\d+) 格$/.exec(c.block), spot = { file: c.file, lang: c.lang || host.current().lang, id: cell ? cell[1] : c.block };
+  if (c.layout != null) spot.layout = c.layout;
+  if (cell) spot.cell = [cell[2] - 1, cell[3] - 1];
+  return spot;
+}
+function oneRow(c, j) {
+  var empty = t('（空）', '(empty)'), body = c.label ? words([['ins', c.what + '　' + c.label]]) : words([['del', norm(c.old) || empty], ['ins', norm(c.new) || empty]]);
+  var row = record(c, body, placeOf(c), stateOf(c, j), j.gone.indexOf(c.id) < 0 && [t('撤掉', 'Undo'), function () { undoOne(c); }]);
+  row.classList.toggle('fe-far', !here(c));
+  row.onclick = function (e) { e.stopPropagation(); if (here(c)) pointAt(spotOf(c), false); };
+  return row;
+}
+function batchRow(group, j) {
+  var c = group[0], lost = group.every(function (x) { return j.gone.indexOf(x.id) >= 0; });
+  var row = record(c, words([['ins', swapped(c.what)]]), t(group.length + ' 处', group.length + (group.length > 1 ? ' places' : ' place')), lost ? [t('后来又改过', 'Changed again since')] : null, !lost && [t('整批撤掉', 'Undo all'), function () { undoing({ batch: c.batch }, function () {}); }]);
+  row.classList.add('fe-batch');
+  if (opened[c.batch]) {
+    var kids = el('div', 'fe-kids');
+    group.forEach(function (x) { kids.appendChild(oneRow(x, j)); });
+    row.appendChild(kids);
+  }
+  row.onclick = function () { opened[c.batch] = !opened[c.batch]; redrawSide(); };
+  return row;
+}
+function entriesOf(j) {
+  var batches = {}, entries = [];
+  j.changes.slice().reverse().forEach(function (c) {
+    if (c.batch && batches[c.batch]) { batches[c.batch].push(c); return; }
+    var entry = [c];
+    if (c.batch) batches[c.batch] = entry;
+    entries.push(entry);
+  });
+  return entries;
+}
+function draw(list, j) {
+  list.innerHTML = '';
+  var entries = entriesOf(j);
+  if (!entries.length) list.appendChild(el('p', 'fe-nothing', t('还没有存过改动', 'No saved changes yet')));
+  entries.slice(0, shown).forEach(function (group) { list.appendChild(group[0].batch ? batchRow(group, j) : oneRow(group[0], j)); });
+  if (entries.length <= shown) return;
+  var older = el('button', 'fe-older', t('更早的 ' + (entries.length - shown) + ' 条', entries.length - shown + ' earlier'));
+  older.onclick = function () { shown += PER_PAGE; draw(list, j); };
+  list.appendChild(older);
+}
 export function history(into) {
   into.innerHTML = '';
   if (!served || !local) { into.appendChild(el('p', 'rv-hint', why())); return; }
+  into.classList.add('fe-history');
   into.appendChild(signature());
-  into.appendChild(replaceForm());
-  var list = el('div', 'rv-marks');
+  var list = el('div', 'fe-changes');
   into.appendChild(list);
+  var drawn = last;
+  if (drawn) draw(list, drawn);
   get('api/changes').then(function (res) {
-    if (res.code !== 200) { list.appendChild(el('p', 'rv-hint', res.body.error || '')); return; }
-    var j = res.body, entries = [], batches = {};
-    j.changes.slice().reverse().forEach(function (c) {
-      var home = c.batch && batches[c.batch];
-      if (c.batch && !home) {
-        home = batches[c.batch] = el('div', 'rv-marks');
-        entries.push(home);
-        var n = j.changes.filter(function (x) { return x.batch === c.batch; }).length, head = el('div', 'ed-batch');
-        head.appendChild(el('span', '', c.what + t('，' + n + ' 处', ', ' + n + ' places')));
-        var all = el('button', 'rv-btn', t('整批撤掉', 'Undo all'));
-        all.onclick = function () {
-          if (blocked()) return;
-          post('api/undo', { batch: c.batch }).then(function (r) {
-            if (r.code !== 200) { host.toast(r.body.error, 5000); return; }
-            if (r.body.left) host.toast(t(r.body.left + ' 处后来又改过，没撤', r.body.left + ' places changed since and were left'), 5000);
-            if (r.body.token) applied[r.body.token] = 1;
-            reloadOnHistory();
-          });
-        };
-        head.appendChild(all);
-        home.appendChild(head);
-      }
-      var lost = j.gone.indexOf(c.id) >= 0;
-      var row = el('div', 'rv-mark' + (j.done.indexOf(c.id) >= 0 || lost ? ' done' : '')), top = el('div', 'rv-mark-top');
-      top.appendChild(el('span', 'rv-quote', c.label ? c.what + '　' + c.label : '「' + (clip(c.old, 40) || t('（空）', '(empty)')) + '」→「' + (clip(c.new, 40) || t('（空）', '(empty)')) + '」'));
-      var back = el('button', 'rv-btn', t('撤掉', 'Undo'));
-      back.onclick = function (e) { e.stopPropagation(); undoOne(c); };
-      if (!lost) top.appendChild(back);
-      row.appendChild(top);
-      row.appendChild(el('p', 'rv-hint', (isLayer(c) ? '' : (numberOf(c) || '?') + '  ') + c.page + (host.deck.langs.length > 1 && c.lang ? '　' + c.lang : '') + '　' + (c.batch || c.label ? '' : c.what + '　') +
-        (c.by ? c.by + '　' : '') + when(c.ts) + (lost ? t('　后来又改过', '　changed again since')
-          : c.sync.length && j.done.indexOf(c.id) < 0 ? t('　待同步 ', '　to sync: ') + c.sync.join(t('、', ', ')) : '')));
-      row.onclick = function () { showAt(c, c.lang || host.current().lang); };
-      if (home) home.appendChild(row); else entries.push(row);
-    });
-    var older = el('button', 'rv-btn');
-    function more() {
-      entries.splice(0, 200).forEach(function (n) { list.insertBefore(n, older); });
-      older.textContent = t('更早的 ' + entries.length + ' 条', entries.length + ' earlier');
-      if (!entries.length) older.remove();
-    }
-    older.onclick = more;
-    list.appendChild(older);
-    if (!entries.length) list.appendChild(el('p', 'rv-hint', t('还没有存档，也还没有在页面上改过东西', 'No archives and nothing edited on the page yet')));
-    more();
+    if (!list.isConnected) return;
+    if (res.code !== 200) { list.innerHTML = ''; list.appendChild(el('p', 'rv-hint', res.body.error || '')); return; }
+    if (same(drawn, res.body)) return;
+    last = res.body;
+    draw(list, last);
   }).catch(function () {});
 }
 function signature() {
   var row = el('label', 'fe-who', t('你的名字', 'Your name')), input = el('input');
   input.value = who();
   input.maxLength = 40;
-  input.title = t('改动历史里写是谁改的。记在这台电脑的浏览器里', 'Shown in the history as who made the change. Kept in this browser');
+  input.placeholder = t('写在改动和批注里', 'Shown on changes and comments');
+  input.title = t('记在这台电脑的浏览器里', 'Kept in this browser');
   input.onchange = function () { try { localStorage.setItem(NAME, input.value.trim()); } catch (e) {} };
   input.onkeydown = function (e) { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') input.blur(); };
   row.appendChild(input);
   return row;
-}
-function replaceForm() {
-  var form = el('div', 'ed-replace'), find = el('input'), to = el('input'), all = el('input'), go = el('button', 'rv-btn', t('查一下会改到哪', 'Find what would change')), out = el('div', 'rv-marks');
-  find.placeholder = t('全部替换：查找', 'Replace all: find');
-  to.placeholder = t('替换为', 'Replace with');
-  form.appendChild(find);
-  form.appendChild(to);
-  if (host.deck.langs.length > 1) {
-    var lab = el('label', 'rv-hint');
-    all.type = 'checkbox';
-    lab.appendChild(all);
-    lab.appendChild(document.createTextNode(t(' 所有语言（不勾只换当前语言）', ' All languages (otherwise the current one only)')));
-    form.appendChild(lab);
-  }
-  form.appendChild(go);
-  form.appendChild(out);
-  function body(write) { return { find: find.value, to: to.value, langs: all.checked ? null : [host.current().lang], by: who(), write: write }; }
-  go.onclick = function () {
-    if (!find.value) return;
-    post('api/replace', body(false)).then(function (r) {
-      out.innerHTML = '';
-      if (r.code !== 200) { out.appendChild(el('p', 'rv-hint', r.body.error)); return; }
-      r.body.hits.forEach(function (h) {
-        var row = el('div', 'rv-mark');
-        row.appendChild(el('span', 'rv-quote', (isLayer(h) ? h.page : numberOf(h) + '  ' + h.page) + (host.deck.langs.length > 1 ? '　' + h.lang : '') + (h.cell ? '　' + h.cell : '')));
-        row.appendChild(el('p', 'rv-hint', '「' + clip(h.old, 60) + '」'));
-        out.appendChild(row);
-      });
-      if (!r.body.hits.length) { out.appendChild(el('p', 'rv-hint', t('没找到', 'Nothing found'))); return; }
-      var ok = el('button', 'rv-btn rv-main', t('换掉这 ' + r.body.hits.length + ' 处', 'Replace these ' + r.body.hits.length));
-      ok.onclick = function () {
-        if (blocked()) return;
-        post('api/replace', body(true)).then(function (w) {
-          if (w.code !== 200) { host.toast(w.body.error, 5000); return; }
-          if (w.body.token) applied[w.body.token] = 1;
-          reloadOnHistory();
-        });
-      };
-      out.appendChild(ok);
-    });
-  };
-  [find, to].forEach(function (i) { i.onkeydown = function (e) { e.stopPropagation(); if (e.key === 'Enter') go.onclick(); }; });
-  return form;
 }

@@ -10,8 +10,9 @@ const RAIL = all("#fe-rail .fe-th");
 const CURRENT_THUMB = one("#fe-rail .fe-th.cur");
 const MENU = all("#fe-pop.open .fe-mi");
 const DIALOG = all("#fe-modal.open .fe-new-page > button");
-const CLASH = all("#ed-box button");
-const MARKS = all("#rv .rv-mark");
+const CLASH = all("#fe-modal.open .fe-foot .fe-b");
+const CHANGES = all("#rv .fe-changes > .fe-change");
+const MARKS = `${CHANGES}.filter(r => !r.matches('.fe-batch'))`;
 
 export function midReload(error: Error): false {
   if (/Inspected target navigated/.test(error.message)) return false;
@@ -19,7 +20,6 @@ export function midReload(error: Error): false {
 }
 export const editing = bodyHas("sh");
 export const dragging = bodyHas("sh-dragging");
-export const batchListed = `!!${one("#rv .ed-batch .rv-btn")}`;
 export const railSlides = all("#fe-rail .fe-th .slide");
 export const currentRailSlide = one("#fe-rail .fe-th.cur .slide");
 export const overviewThumbs = all("#ov .thumb");
@@ -140,9 +140,15 @@ const ELSEWHERE = {
   "table-row-del-edge": rowButton(1),
   "clash-mine": () => named(CLASH, "用我的"),
   "clash-theirs": () => named(CLASH, "用文件里的"),
-  "find-replace-all": () => one("#rv .ed-replace .rv-main"),
-  "history-undo-one": (which: number | string) => `${typeof which === "number" ? `${MARKS}[${which}]` : `${MARKS}.find(r => r.textContent.includes(${js(which)}))`}.querySelector('.rv-btn')`,
-  "history-undo-batch": () => one("#rv .ed-batch .rv-btn"),
+  "clash-note": () => named(CLASH, "写成批注给 AI"),
+  "find-close": () => one("#fe-find [data-cmd=find-close]"),
+  "find-replace-one": () => one("#fe-find [data-cmd=find-replace-one]"),
+  "find-replace-all": () => one("#fe-find [data-cmd=find-replace-all]"),
+  "history-undo-one": (which: number | string) => `${typeof which === "number" ? `${MARKS}[${which}]` : `${MARKS}.find(r => r.textContent.includes(${js(which)}))`}.querySelector('.fe-back')`,
+  "history-undo-batch": () => one("#rv .fe-batch .fe-back"),
+  "history-batch-group": () => one("#rv .fe-batch"),
+  "history-jump": (which: number) => `${MARKS}[${which}]`,
+  "save-again": () => named(all("#fe-banner.open .fe-b"), "再存一次"),
   "comment-scope-all": () => `${all("#rv .rv-seg button")}.find(b => b.textContent.startsWith('全部'))`,
   "comment-open-list": () => one("#rv .rv-th"),
   "show-exit": () => one("#shb"),
@@ -376,35 +382,59 @@ export class Ui {
     return this.run(`(() => { if (!${bodyHas("rv-open")}) ${one("#rvb")}.click(); ${all("#fe-side .fe-tab")}.find(b => b.textContent === ${js(PANELS[panel])}).click(); })()`);
   }
   historyTexts(): Promise<string[]> {
-    return this.run(`${all("#rv .rv-mark .rv-quote")}.map(n => n.textContent)`);
+    return this.run(`${MARKS}.map(r => { const [was, now] = [...r.querySelector('.fe-words').children].map(n => n.textContent); return now === undefined ? was : \`「\${was}」→「\${now}」\`; })`);
   }
   historyHas(what: string): Promise<boolean> {
     return this.run(`${MARKS}.some(r => r.textContent.includes(${js(what)}))`);
   }
   historyUndoable(): Promise<boolean> {
-    return this.run(`!!${one("#rv .rv-mark .rv-btn")}`);
+    return this.run(`!!${one("#rv .fe-change .fe-back")}`);
   }
   historyPlace(): Promise<string> {
-    return this.run(`${one("#rv .rv-mark .rv-hint")}.textContent`);
+    return this.run(`${one("#rv .fe-change .fe-at")}.textContent`);
   }
-  historyBatch(): Promise<string> {
-    return this.run(`${one("#rv .ed-batch span")}.textContent`);
+  historyStates(): Promise<string[]> {
+    return this.run(`${CHANGES}.map(r => (r.querySelector(':scope > .fe-at > span + span') || { textContent: '' }).textContent)`);
+  }
+  historyBy(): Promise<string[]> {
+    return this.run(`${CHANGES}.map(r => r.querySelector('.fe-by b').textContent)`);
+  }
+  historyBatch(): Promise<string | null> {
+    return this.run(`(() => { const b = ${one("#rv .fe-batch")}; return b && [b.querySelector('.fe-words'), b.querySelector('.fe-at')].map(n => n.textContent).join('，'); })()`);
+  }
+  historyInBatch(): Promise<number> {
+    return this.run(`${all("#rv .fe-kids > .fe-change")}.length`);
+  }
+  historyEmpty(): Promise<string | null> {
+    return this.run(`(${one("#rv .fe-nothing")} || { textContent: null }).textContent`);
   }
   replaceAllLabel(): Promise<string | null> {
-    return this.run(`(${ELSEWHERE["find-replace-all"]()} || { textContent: null }).textContent`);
+    return this.run(`(() => { const b = ${ELSEWHERE["find-replace-all"]()}; return b.offsetWidth ? b.textContent : null; })()`);
   }
   findShown(): Promise<boolean> {
-    return this.run(`!!${one("#rv .ed-replace input")}`);
+    return this.run(`!!${one("#fe-find.open")}`);
   }
-  previewReplace(find: string, to: string): Promise<void> {
-    return this.run(`(() => { const [find, to] = ${all("#rv .ed-replace input")}; find.value = ${js(find)}; to.value = ${js(to)}; ${one("#rv .ed-replace .rv-btn")}.click(); })()`);
+  findHits(): Promise<string[]> {
+    return this.run(`${all("#fe-find.open .fe-hit")}.map(n => n.textContent)`);
+  }
+  findSaid(): Promise<string | null> {
+    return this.run(`(${one("#fe-find.open .fe-none:not([hidden])")} || { textContent: null }).textContent`);
+  }
+  findEverywhere(): Promise<void> {
+    return this.run(`${one("#fe-find input[type=checkbox]")}.click()`);
+  }
+  focusReplacement(): Promise<void> {
+    return this.run(`${all("#fe-find input")}[1].focus()`);
+  }
+  fillFind(find: string, to: string): Promise<void> {
+    return this.run(`(() => { const [find, to] = ${all("#fe-find input")}; to.value = ${js(to)}; find.value = ${js(find)}; find.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   }
 
   clashText(): Promise<string | false> {
-    return this.run(`(() => { const b = ${one("#ed-box")}; return b.classList.contains('open') && b.textContent; })()`);
+    return this.run(`(() => { const b = ${one("#fe-modal.open .fe-clash")}; return !!b && b.closest('.fe-box').textContent; })()`);
   }
   clashShown(): Promise<boolean> {
-    return this.run(`${one("#ed-box")}.classList.contains('open')`);
+    return this.run(`!!${one("#fe-modal.open .fe-clash")}`);
   }
   clashChoices(): Promise<string[]> {
     return this.run(`${CLASH}.map(b => b.textContent)`);
