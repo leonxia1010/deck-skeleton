@@ -128,5 +128,6 @@ body.sh-paging,body.sh-paging *{cursor:grabbing !important}
   body.fe-paper>*{display:none !important}
   body.fe-paper>#stage{display:block !important;position:static;transform:none !important;width:auto;height:auto;border-radius:0;box-shadow:none}
   body.fe-paper #stage>*,body.fe-paper #stage .slide:not(.fe-paper){display:none !important}
-  body.fe-paper #stage .slide.fe-paper{display:block !important;position:relative;break-after:page;border-radius:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  body.fe-paper #stage .slide.fe-paper{display:block !important;position:relative;border-radius:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  body.fe-paper #stage .slide.fe-paper~.slide.fe-paper{break-before:page}
 }

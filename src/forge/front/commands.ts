@@ -21,7 +21,7 @@ import { focusFill, leaveField } from "./props.ts";
 import { openShortcuts } from "./shortcuts.ts";
 import { jump, jumping, stopJump, typeDigit } from "./show.ts";
 import { addLine, askLink, bold, breakLine, canMerge, canType, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typeIn, typingCell, typingPara, underline } from "./text.js";
-import { backToEdit, closeOverview, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomNow, zoomTo } from "./ui.ts";
+import { backToEdit, closeOverview, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomStep, zoomTo } from "./ui.ts";
 
 export type Scope = "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
 type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "H" | "I" | "K" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "Y" | "Z";
@@ -191,8 +191,8 @@ const COMMANDS = {
   "master-leave": { name: ["退出母版视图", "Leave Master view"], keys: ["Escape"], scope: "edit", when: inMaster, run: () => go({ at: "edit" }) },
   "view-right-toggle": { name: ["属性", "Properties"], icon: "sliders", scope: "edit", on: () => ui.side === "format", run: () => flipSide("format") },
   "view-rail-toggle": { name: ["缩略图", "Thumbnails"], icon: "rail", tip: "收起或展开左边的缩略图", scope: "edit", on: () => ui.rail, run: () => setRail(!ui.rail) },
-  "view-zoom-out": { name: ["缩小", "Zoom out"], icon: "minus", scope: "edit", run: () => zoomTo(zoomNow() / 1.15) },
-  "view-zoom-in": { name: ["放大", "Zoom in"], icon: "plus", scope: "edit", run: () => zoomTo(zoomNow() * 1.15) },
+  "view-zoom-out": { name: ["缩小", "Zoom out"], icon: "minus", scope: "edit", run: () => zoomStep(-1) },
+  "view-zoom-in": { name: ["放大", "Zoom in"], icon: "plus", scope: "edit", run: () => zoomStep(1) },
   "view-fit": { name: ["适应窗口", "Fit"], keys: ["⌘0"], scope: "edit", inFields: true, on: () => ui.zoom === null, run: () => zoomTo(null) },
   "view-zoom-full": { name: ["100%", "100%"], keys: ["⇧0"], scope: "edit", on: () => ui.zoom === 1, run: () => zoomTo(1) },
   "print": { name: ["打印，或存成 PDF", "Print or save as PDF"], scope: "edit", when: onPages, run: () => window.print() },

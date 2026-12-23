@@ -30,7 +30,7 @@ export type Goal =
 
 const REMEMBERED = `deck-forge-master:${location.pathname}`;
 const FRAME = `deck-forge-frame:${location.pathname}`;
-const ZOOMS = [0.1, 4] as const;
+const STOPS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4] as const, NEAR = 0.005;
 const MARGIN = { side: 32, top: 36, bottom: 20 };
 export const query = new URLSearchParams(location.search);
 
@@ -318,9 +318,13 @@ export function setRail(on: boolean): void {
   frameChanged();
 }
 export function zoomTo(next: number | null): void {
-  zoom = next === null ? null : Math.max(ZOOMS[0], Math.min(ZOOMS[1], next));
+  zoom = next === null ? null : Math.max(STOPS[0], Math.min(STOPS.at(-1)!, next));
   if (zoom === null) pan = { x: 0, y: 0 };
   frameChanged();
+}
+export function zoomStep(by: 1 | -1): void {
+  const now = zoomNow(), next = by > 0 ? STOPS.find(stop => stop > now + NEAR) : STOPS.findLast(stop => stop < now - NEAR);
+  if (next !== undefined) zoomTo(next);
 }
 export function zoomNow(): number {
   const { el } = host.current();

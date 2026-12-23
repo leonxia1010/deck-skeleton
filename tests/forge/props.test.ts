@@ -190,7 +190,7 @@ describe.skipIf(!hasChrome())("forge 版的属性面板、浮动工具条和选�
       expect([await ui.picked(), await ui.facts()]).toEqual([null, "这是母版里的，每一页都有去母版里改"]);
     }));
 
-  test("组里的东西一下就选中里面那一样；拖它整组动；要选整组，在图层里点", () =>
+  test("组里的东西一下就选中里面那一样；没选中时拖它整组动，选中了再拖只动它；要选整组，在图层里点", () =>
     withDeck(async dir => {
       await go("summary");
       await click("c1-fig", 0.1);
@@ -205,6 +205,13 @@ describe.skipIf(!hasChrome())("forge 版的属性面板、浮动工具条和选�
       await save();
       const x = (id: string) => block(dir, "02-summary.forge", "zh", id).bbox[0];
       expect([x("c1-bar") - x("c1"), x("c1-body") - x("c1"), Math.abs(x("c1") - 96) <= 4]).toEqual([0, 20, true]);
+      await key("Escape");
+      await click("c1-body", 0.2);
+      expect(await ui.picked()).toBe("c1-body");
+      await drag(await at("c1-body", 0.2, 0.8), 40 * (await scale()), 0);
+      expect(await ui.picked()).toBe("c1-body");
+      await save();
+      expect([x("c1-bar") - x("c1"), Math.abs(x("c1-body") - x("c1") - 60) <= 4, Math.abs(x("c1") - 96) <= 4]).toEqual([0, true, true]);
     }, regroup));
 
   test("选中框只有四个角有方块；拖四条边一样改宽高", () =>

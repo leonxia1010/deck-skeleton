@@ -341,8 +341,8 @@ function onPress(e) {
   if (e.shiftKey) { follow(e, function () { return lasso(e); }, function () { toggle(list); }); return; }
   var p = picked(), held = list.filter(function (n) { return p.indexOf(n) >= 0; })[0];
   if (held && p.length > 1) { follow(e, function () { return carry(e, p, ''); }, function () { select([held]); }); return; }
-  var it = list[list.length - 1], whole = it.style.transform && it !== target.closest('.b[data-id]');
-  follow(e, function () { select([list[0]]); return carry(e, [list[0]], ''); }, function () { select([it]); if (whole) say('转过或翻过的组里的东西不单独动，动的是整个组'); });
+  var it = list[list.length - 1], whole = it.style.transform && it !== target.closest('.b[data-id]'), grab = held || list[0];
+  follow(e, function () { select([grab]); return carry(e, [grab], ''); }, function () { select([it]); if (whole) say('转过或翻过的组里的东西不单独动，动的是整个组'); });
 }
 
 function handleOn(n, d) {

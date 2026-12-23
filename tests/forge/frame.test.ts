@@ -133,14 +133,16 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       expect([await ui.overviewShown(), await ui.editing(), await here()]).toEqual([false, true, "summary"]);
     }));
 
-  test("缩放：加减号、菜单、⇧0 和 ⌘0；放大以后滚轮能挪页面，挪不出边；点中的还是眼前那一块", () =>
+  test("缩放：加减号一次到下一个整数档、菜单、⇧0 和 ⌘0；放大以后滚轮能挪页面，挪不出边；点中的还是眼前那一块", () =>
     withDeck(async () => {
       const fit = await ui.pageWidth();
       expect(await ui.faceOf("menu-zoom")).toBe(`${Math.round((fit / 1920) * 100)}%`);
+      const stops = [10, 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400], up = stops.find(stop => stop > (fit / 1920) * 100 + 0.5)!, down = stops.findLast(stop => stop < up)!;
+      const shown = async () => [await ui.faceOf("menu-zoom"), Math.round(await ui.pageWidth())];
       await ui.command("view-zoom-in");
-      expect(Math.abs((await ui.pageWidth()) - fit * 1.15)).toBeLessThan(2);
+      expect(await shown()).toEqual([`${up}%`, Math.round(19.2 * up)]);
       await ui.command("view-zoom-out");
-      expect(Math.abs((await ui.pageWidth()) - fit)).toBeLessThan(2);
+      expect(await shown()).toEqual([`${down}%`, Math.round(19.2 * down)]);
       await key(")", SHIFT);
       expect([await ui.pageWidth(), await ui.faceOf("menu-zoom"), await ui.isOn("view-zoom-full")]).toEqual([1920, "100%", true]);
       await go("summary");
@@ -247,7 +249,7 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       expect(await ui.menuWords()).toEqual([]);
     }));
 
-  test("打印：一页一张，只有现在这种语言、现在这个版本、没隐藏的页，外框和没保存的记号都不印", () =>
+  test("打印：一页一张，只有现在这种语言、现在这个版本、没隐藏的页，外框和没保存的记号都不印；浏览器插件往页面上加了东西也不多出一页", () =>
     withDeck(async () => {
       const paper = async () => {
         const { data } = await chrome.call("Page.printToPDF", { preferCSSPageSize: true, printBackground: true }, session), pdf = Buffer.from(data, "base64").toString("latin1");
@@ -258,6 +260,9 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       await ui.command("page-hide");
       await settled();
       expect((await paper())[0]).toBe(4);
+      await run(`(document.documentElement.append(Object.assign(document.createElement('div'), { id: 'from-an-extension' })), document.body.append(document.createElement('div')))`);
+      expect((await paper())[0]).toBe(4);
+      await run(`document.getElementById('from-an-extension').remove()`);
       await run(`dispatchEvent(new Event('beforeprint'))`);
       await chrome.call("Emulation.setEmulatedMedia", { media: "print" }, session);
       expect(await run(`['#fe', '#toast', '#fe-banner'].map(css => getComputedStyle(document.querySelector(css)).display)`)).toEqual(["none", "none", "none"]);
