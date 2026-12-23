@@ -16,7 +16,7 @@ export type Panel = "comments" | "format" | "history";
 export type Mode = { readonly is: "idle" } | { readonly is: "pick" };
 type Edit = { readonly at: "edit" };
 type Master = { readonly at: "master"; readonly back: { readonly index: number; readonly notes: boolean } };
-type Show = { readonly at: "show"; readonly from: "edit" | null; readonly panes: { readonly notes: boolean; readonly side: boolean } };
+type Show = { readonly at: "show"; readonly from: "edit" | null; readonly panes: { readonly notes: boolean | null; readonly side: boolean } };
 export type View = Edit | Master | Show | { readonly at: "over"; readonly back: Edit | Show };
 export type Ui = { readonly view: View; readonly side: Panel | null; readonly mode: Mode; readonly rail: boolean; readonly zoom: number | null };
 export type Goal =
@@ -31,7 +31,7 @@ const ZOOMS = [0.1, 4] as const;
 const MARGIN = { side: 32, top: 36, bottom: 20 };
 export const query = new URLSearchParams(location.search);
 
-let base: Edit | Master | Show = { at: "show", from: null, panes: { notes: true, side: false } };
+let base: Edit | Master | Show = { at: "show", from: null, panes: { notes: null, side: false } };
 let side: Panel | null = null;
 let lastSide: Panel = "comments";
 let mode: Mode = { is: "idle" };
@@ -125,7 +125,7 @@ function backFromShow({ panes }: Show): void {
   arrive({ at: "edit" });
   host.restep();
   host.refilter();
-  if (host.versionHasNotes()) host.setNotes(panes.notes);
+  if (panes.notes !== null && host.versionHasNotes()) host.setNotes(panes.notes);
   if (panes.side && !side) openSide(lastSide);
   buildThumbs();
   settle();
@@ -242,7 +242,7 @@ export function enter(next: Mode): void {
 }
 
 export function toggleNotes(): void {
-  host.setNotes(!host.notesOpen());
+  host.pressNotes();
   relayout();
 }
 export function toggleGuides(): void {

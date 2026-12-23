@@ -202,6 +202,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await key("d", { meta: true });
       expect(await both()).toEqual([["cover", "summary", "summary-2", "stores", "sales", "next"], "summary-2", "第 3 页，共 6 页"]);
       expect([await run(`T.text('title')`), await ui.tip()]).toEqual(["还没保存的标题", "复制了 1 页，⌘Z 能撤销"]);
+      await ui.showNotes();
       const notes = await ui.notes();
       await run(`T.go('summary')`);
       expect(notes).toBe(await ui.notes());

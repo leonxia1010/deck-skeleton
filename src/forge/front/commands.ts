@@ -178,7 +178,7 @@ const COMMANDS = {
   "lang-switch": { name: ["换语言", "Switch language"], icon: "globe", menu: true, keys: ["L"], scope: "any", when: () => editing() && host.deck.langs.length > 1, run: ({ at }) => (at ? languageMenu(at) : host.switchLanguage()) },
   "audience-switch": { name: ["换给谁看", "Switch version"], icon: "eye", menu: true, keys: ["V"], scope: "any", when: () => editing() && host.versions().length > 1, run: ({ at }) => (at ? audienceMenu(at) : host.switchVersion()) },
   "audience-first": { name: ["回到第一个版本", "Back to the first version"], scope: "edit", when: () => host.versions().length > 1, run: () => pickVersion(host.versions()[0]!.id) },
-  "notes-toggle": { name: ["讲稿", "Notes"], keys: ["N"], scope: "any", when: () => editing() && onPages() && host.canShowNotes(), on: () => host.notesOpen() && host.versionHasNotes(), run: () => (host.versionHasNotes() ? toggleNotes() : host.pressNotes()) },
+  "notes-toggle": { name: ["讲稿", "Notes"], keys: ["N"], scope: "any", when: () => editing() && onPages() && host.canShowNotes(), on: () => host.notesOpen() && host.versionHasNotes(), run: () => toggleNotes() },
   "view-shortcuts": { name: ["快捷键", "Shortcuts"], keys: ["?", "？"], scope: "any", when: editing, run: () => openShortcuts() },
 } satisfies Record<string, Command>;
 
