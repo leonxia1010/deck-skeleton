@@ -1,87 +1,31 @@
-import { $, copy, D, el, get, has, isObj, keep, NAME, norm, num, once, post, same, stage, t, who, without } from './dom.js';
-import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, MASTER, nodeAt, nodeOf, numberOf, pageSecs, refKey, refOf, sameWhere, SHAPES, slide, textKey, whereKey, whereOf } from './address.js';
+import { $, copy, D, el, get, has, isObj, keep, NAME, norm, num, post, same, stage, t, who } from './dom.js';
+import { addr, cellsOf, DECK_FILE, isLayer, layersIn, MASTER, nodeAt, numberOf, refKey, refOf, sameWhere, SHAPES, slide, textKey, whereKey, whereOf } from './address.js';
+import { act, aimAt, dirty, discard, drops, flush, freeName, hold, indexIn, isList, keepStored, known, landing, landOn, layoutNames, layPages, local, makesPage, nameIn, opAt, open, opFor, ops, pagesNow, pagesOn, rawOf, raws, redo, reload, save, sending, served, settle, showing, stash, taken, undo, waiting, work } from './doc.js';
+import { addLine, askLink, bold, cellRow, colour, commit, cur, current, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, plainOf, start, sup, tools, typingCell, typingPara, underline, unitAt } from './text.js';
 
 var TAB = 'deck-forge-tab:' + location.pathname, MV = 'deck-forge-master:' + location.pathname;
-var TYPED = ['tbox', 'preset'].concat(SHAPES);
 var COLOURS = ['tx1', 'tx2', 'bg1', 'bg2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
-var SHIFT = 30, SMALL = 2 / 3;
-var served = false, local = false, sending = false, cur = null, revs = {}, raws = {};
-var pend = {}, past = [], future = [], showing = null, ops = [], work = {}, masterOn = false, cameFrom = null, mvNotes = false, naming = null, aim = null, renumbered = false;
-var disk = [], taken = [], stash = {}, laid = '', picks = [], pickFrom = null, landing = null;
+export var masterOn = false, cameFrom = null, mvNotes = false, naming = null;
+var picks = [], pickFrom = null;
 
-function blockOf(r) { var raw = work[r.file] || raws[r.file]; return raw ? findBlock(listOf(raw, r, r.lang), r.id) : null; }
-function showAt(w, lang) {
+export function showAt(w, lang) {
   if (isLayer(w) !== masterOn) { if (masterOn) leaveMaster(w, lang); else enterMaster(w, lang); return; }
   var list = D.list(lang), c = D.current();
   for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w) && (k !== c.index || lang !== c.lang)) D.show(k, lang);
 }
-function sourceOf(r) {
-  var b = blockOf(r);
-  if (!b) return undefined;
-  if (!r.cell) return textKey(b) ? b[textKey(b)] : undefined;
-  var cells = Array.isArray(b.table) ? cellsOf(b.table[r.cell[0]]) : null;
-  return cells ? cells[r.cell[1]] : undefined;
-}
-function setSource(r, value) {
-  var raw = raws[r.file], b = raw ? findBlock(listOf(raw, r, r.lang), r.id) : null;
-  if (!b) return;
-  if (!r.cell) { b[textKey(b)] = copy(value); return; }
-  cellsOf(b.table[r.cell[0]])[r.cell[1]] = copy(value);
-}
-function cellContent(v) {
-  if (!isObj(v)) return v;
-  if ('runs' in v) return { runs: v.runs };
-  return 'text' in v ? v.text : '';
-}
-function paras(content) {
-  if (content == null) return [{ node: null, group: 0 }];
-  if (Array.isArray(content)) {
-    var out = [];
-    content.forEach(function (c, g) { paras(c).forEach(function (p) { out.push({ node: p.node, group: g }); }); });
-    return out.length ? out : [{ node: null, group: 0 }];
-  }
-  if (isObj(content) && 'runs' in content) return [{ node: content, group: 0 }];
-  var text = isObj(content) ? (content.text == null ? '' : content.text) : content;
-  return String(text).split('\n').map(function () { return { node: content, group: 0 }; });
-}
-function canon(content) {
-  return paras(content).map(function (p, k, all) {
-    var node = p.node, props = isObj(node) ? without(node, ['text', 'runs']) : {}, runs;
-    if (isObj(node) && Array.isArray(node.runs)) runs = node.runs.map(function (x) { return isObj(x) ? x : { text: String(x) }; });
-    else {
-      var lines = String(isObj(node) ? (node.text == null ? '' : node.text) : node == null ? '' : node).split('\n');
-      var at = all.slice(0, k).filter(function (q) { return q.node === node && q.group === p.group; }).length;
-      runs = lines[at] ? [{ text: lines[at] }] : [];
-    }
-    return [props, merged(runs)];
-  });
-}
-function merged(runs) {
-  var out = [];
-  runs.forEach(function (x) {
-    var last = out[out.length - 1];
-    if (typeof x.text === 'string' && !x.text && !('field' in x)) return;
-    if (last && typeof last.text === 'string' && typeof x.text === 'string' && !('field' in last) && !('field' in x) && same(without(last, ['text']), without(x, ['text']))) last.text += x.text;
-    else out.push(copy(x));
-  });
-  return out;
-}
 
-function current() { return cur; }
-
-var tools = el('div'), box = el('div'), warnEl = el('div'), menu = el('div');
-tools.id = 'ed-bar';
+export var box = el('div'), warnEl = el('div'), menu = el('div');
 box.id = 'ed-box';
 warnEl.id = 'ed-warn';
 menu.id = 'sh-menu';
-function near(node, rect, below) {
+export function near(node, rect, below) {
   node.style.left = Math.max(8, Math.min(rect.left, innerWidth - node.offsetWidth - 8)) + 'px';
   var top = below ? rect.bottom + 8 : rect.top - node.offsetHeight - 8;
   if (top < 8) top = rect.bottom + 8;
   node.style.top = Math.max(8, Math.min(top, innerHeight - node.offsetHeight - 8)) + 'px';
 }
-function closeBox() { box.classList.remove('open'); box.innerHTML = ''; }
-function openBox(rect, lines, buttons) {
+export function closeBox() { box.classList.remove('open'); box.innerHTML = ''; }
+export function openBox(rect, lines, buttons) {
   box.innerHTML = '';
   lines.forEach(function (l) { box.appendChild(el('p', l[1] || '', l[0])); });
   var row = el('div', 'ed-row');
@@ -118,23 +62,6 @@ function twice(label, again, run) {
   }];
 }
 
-function lineSource() { return window.forgeLineSource; }
-function unbreak(unit) {
-  [].forEach.call(unit.querySelectorAll('.p'), function (p) {
-    var saved = lineSource() && lineSource().get(p);
-    if (saved !== undefined) p.innerHTML = saved;
-    if (lineSource()) lineSource().delete(p);
-    p.style.whiteSpace = '';
-  });
-}
-function rebreak(root) {
-  if (!window.forgeBreakLines) return;
-  [].forEach.call(root.querySelectorAll('.p'), function (p) { if (lineSource()) lineSource().delete(p); });
-  stage.classList.add('fz-lay');
-  window.forgeBreakLines(root);
-  stage.classList.remove('fz-lay');
-}
-
 function masterWhy(target) {
   var m = target.closest(MASTER), name = m && m.getAttribute('data-layout');
   if (!m) return '';
@@ -149,906 +76,15 @@ function whyNot(target) {
   if (b.closest('[data-kind="chart"]')) return t('图表里的字在页面上改不了，写成一条意见让 AI 改', 'Text in a chart can’t be edited here. Leave a comment for the AI');
   return '';
 }
-function unitAt(target) {
-  var b = target.closest('.b[data-id]');
-  if (!b) return null;
-  var td = target.closest('td');
-  if (td && b.contains(td)) return td.querySelector('.cell[data-cell]');
-  if (TYPED.indexOf(b.getAttribute('data-kind')) < 0) return null;
-  return b.querySelector(':scope > .tb');
-}
-function metaOf(unit) {
-  var r = refOf(unit.closest('.b[data-id]')), at = unit.getAttribute('data-cell');
-  r.key = refKey(r) + '|' + (at || '');
-  r.cell = at ? at.split(',').map(Number) : null;
-  return r;
-}
-function weight(n) { var w = getComputedStyle(n).fontWeight; return w === 'bold' || +w >= 600; }
-function underOf(n, unit) { for (; n && n !== unit; n = n.parentElement) if (n.tagName === 'U' || /underline/.test(n.style.textDecorationLine)) return true; return false; }
-function unders(unit) {
-  var m = {};
-  [].forEach.call(unit.querySelectorAll('[data-r]'), function (s) { var k = s.getAttribute('data-r'); if (!(k in m)) m[k] = underOf(s, unit); });
-  return m;
-}
-function slant(n) { var f = getComputedStyle(n).fontStyle; return f === 'italic' || f.indexOf('oblique') === 0; }
-function slants(unit) {
-  var m = {};
-  [].forEach.call(unit.querySelectorAll('[data-r]'), function (s) { var k = s.getAttribute('data-r'); if (!(k in m)) m[k] = slant(s); });
-  return m;
-}
-function weights(unit) {
-  var m = {};
-  [].forEach.call(unit.querySelectorAll('[data-r]'), function (s) { var k = s.getAttribute('data-r'); if (!(k in m)) m[k] = weight(s); });
-  return m;
-}
 
-function begin(unit, r) {
-  cur = { el: unit, key: r.key, orig: unit.innerHTML, undo: [], redo: [], kind: null };
-  closeBox();
-  warnEl.classList.remove('open');
-  unit.contentEditable = 'true';
-  unit.spellcheck = false;
-  unit.classList.add('ed-cur');
-  [].forEach.call(unit.querySelectorAll('.bu,[data-field]'), function (n) { n.contentEditable = 'false'; });
-  document.body.classList.add('ed-on');
-  unit.addEventListener('keydown', onKey);
-  unit.addEventListener('beforeinput', onInput);
-  unit.addEventListener('mousedown', onDown);
-  unit.addEventListener('paste', onPaste);
-  unit.addEventListener('drop', noDrop);
-  unit.addEventListener('blur', onBlur);
-  unit.focus();
-  refresh();
-}
-function start(unit, x, y) {
-  if (cur && cur.el === unit) return;
-  if (cur) commit();
-  var m = metaOf(unit);
-  if (!m.file) return;
-  var r = pend[m.key];
-  if (r && r.clash) { showClash(r); return; }
-  if (!r) {
-    var src = sourceOf(m);
-    if (src === undefined) { D.toast(t('这一块在文件里找不到了，刷新再改', 'This block is no longer in the file. Reload and try again'), 4000); return; }
-    unbreak(unit);
-    r = pend[m.key] = Object.assign(m, { src: src, value: src, html: unit.innerHTML, weights: weights(unit), unders: unders(unit), slants: slants(unit) });
-  } else unbreak(unit);
-  begin(unit, r);
-  var range = x == null ? null : document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
-  if (range && unit.contains(range.startContainer)) { range.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(range); }
-}
-function finish() {
-  var s = cur;
-  if (!s) return;
-  cur = null;
-  ['keydown', 'beforeinput', 'mousedown', 'paste', 'drop', 'blur'].forEach(function (name, k) { s.el.removeEventListener(name, [onKey, onInput, onDown, onPaste, noDrop, onBlur][k]); });
-  s.el.removeAttribute('contenteditable');
-  s.el.removeAttribute('spellcheck');
-  s.el.classList.remove('ed-cur');
-  [].forEach.call(s.el.querySelectorAll('[contenteditable]'), function (n) { n.removeAttribute('contenteditable'); });
-  [].forEach.call(s.el.querySelectorAll('.bu'), function (n) { if (n.parentNode.firstChild !== n) n.remove(); });
-  document.body.classList.remove('ed-on');
-  tools.classList.remove('open');
-  refresh();
-  flush();
-}
-function flush() {
-  if (cur || pressing) return;
-  var list = queued;
-  queued = [];
-  list.forEach(function (x) { paintPage(x[0], x[1]); });
-}
-function textOf(unit) { var c = unit.cloneNode(true); [].forEach.call(c.querySelectorAll('.bu'), function (n) { n.remove(); }); return norm(c.textContent); }
-function commit() {
-  var s = cur;
-  if (!s) return;
-  var r = pend[s.key], value = read(s.el, r), empty = !textOf(s.el) && !s.el.querySelector('[data-field]');
-  finish();
-  if (empty && !r.cell) {
-    s.el.innerHTML = s.orig;
-    rebreak(s.el);
-    D.toast(t('一段字不能留空，放回原来的字了', 'A block can’t be left empty. The text was put back'), 3000);
-    return;
-  }
-  var html = s.el.innerHTML;
-  if (html === s.orig) { rebreak(s.el); return; }
-  past.push({ key: r.key, before: { html: r.html, value: r.value }, after: { html: html, value: value } });
-  future = [];
-  put(r, { html: html, value: value });
-  if (isLayer(r)) preview(DECK_FILE);
-}
-function dirtyOf(r) { return !same(r.value, r.src); }
-function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(dirtyOf); }
-function put(r, state) {
-  r.html = state.html;
-  r.value = state.value;
-  if (!dirtyOf(r)) delete r.clash;
-  var n = nodeOf(r);
-  if (n && !(cur && cur.el === n)) {
-    if (n.innerHTML !== r.html) n.innerHTML = r.html;
-    rebreak(n);
-    n.classList.toggle('ed-dirty', dirtyOf(r) && !r.clash);
-    n.classList.toggle('ed-clash', !!r.clash);
-    if (!n.getAttribute('class')) n.removeAttribute('class');
-  }
-  emit();
-}
-function isRename(o) { return o.op === 'rename'; }
-function makes(o) { return o.op === 'layout-add' || o.op === 'layout-copy'; }
-function drops(o) { return o.op === 'layout-del'; }
-function layoutNames() {
-  var deck = raws[DECK_FILE], names = isObj(deck) && isObj(deck.layouts) ? Object.keys(deck.layouts) : [];
-  ops.forEach(function (o) {
-    var k = names.indexOf(o.layout);
-    if (makes(o)) names.splice(k < 0 ? names.length : k + 1, 0, o.value);
-    else if (k >= 0 && isRename(o)) names[k] = o.value;
-    else if (k >= 0 && drops(o)) names.splice(k, 1);
-  });
-  return names;
-}
-function isWhole(o) { return /^page-/.test(o.op); }
-function isList(o) { return isWhole(o) && !/^page-(hide|show)$/.test(o.op); }
-function makesPage(o) { return o.op === 'page-add' || o.op === 'page-copy'; }
-function nameIn(file) { return file.replace(/^pages\//, '').replace(/\.forge$/, '').replace(/^\p{Nd}+[-_]/u, ''); }
-function indexIn(list, file) { return list.map(function (p) { return p.file; }).indexOf(file); }
-function pagesNow() {
-  var list = disk.map(function (f) {
-    var raw = raws[f] || {};
-    return { file: f, name: nameIn(f), layout: typeof raw.layout === 'string' ? raw.layout : null, hidden: raw.hidden === true, for: Array.isArray(raw.for) && raw.for.length ? raw.for : null };
-  });
-  ops.forEach(function (o) {
-    var k = indexIn(list, o.file);
-    if (makesPage(o)) {
-      var from = o.op === 'page-add' ? { layout: o.value, hidden: false, for: null } : list[indexIn(list, o.of)];
-      if (from) list.splice(indexIn(list, o.after) + 1, 0, Object.assign({}, from, { file: o.file, name: nameIn(o.file) }));
-    } else if (o.op === 'page-order') list.sort(function (a, b) { return o.value.indexOf(a.file) - o.value.indexOf(b.file); });
-    else if (isRename(o)) list.forEach(function (p) { if (p.layout === o.layout) p.layout = o.value; });
-    else if (k < 0) return;
-    else if (o.op === 'page-del') list.splice(k, 1);
-    else if (o.op === 'page-hide' || o.op === 'page-show') list[k].hidden = o.op === 'page-hide';
-    else if (o.op === 'layout') list[k].layout = o.value;
-  });
-  return list;
-}
-function known(file) { return file === DECK_FILE || indexIn(pagesNow(), file) >= 0; }
-function pagesOn(name) { return pagesNow().map(function (p, k) { return p.layout === name ? k + 1 : 0; }).filter(Boolean); }
-function layPages() {
-  if (!disk.length) return;
-  var list = pagesNow(), there = list.filter(function (p) { return slide({ file: p.file }, D.langs[0]) || stash[p.file]; }), now = JSON.stringify(there.map(function (p) { return [p.file, p.hidden]; }));
-  if (now === laid) return;
-  laid = now;
-  var here = D.current().name;
-  D.langs.forEach(function (lang) {
-    var end = layersIn(lang)[0];
-    pageSecs(lang).forEach(function (s) {
-      var file = s.getAttribute('data-file');
-      if (indexIn(list, file) >= 0) return;
-      (stash[file] = stash[file] || {})[lang] = s;
-      s.classList.remove('on');
-      s.remove();
-    });
-    there.forEach(function (p, k) {
-      var s = slide({ file: p.file }, lang) || stash[p.file][lang];
-      if (pageSecs(lang)[k] !== s) end.parentNode.insertBefore(s, pageSecs(lang)[k] || end);
-      s.toggleAttribute('data-hidden', p.hidden);
-    });
-  });
-  D.pages = there.map(function (p) { return p.name; });
-  if (!masterOn) D.reread(here);
-  if (D.renumber) D.renumber();
-  if (D.right) D.right.redraw();
-  land();
-}
-function land() {
+export function land() {
   var first = landing && landing[0];
   if (!first || !slide({ file: first }, D.current().lang)) return;
   picks = landing;
   pickFrom = first;
-  landing = null;
+  landOn(null);
   showAt({ file: first }, D.current().lang);
   markCur();
-}
-function rekey(map, to) {
-  var was = Object.assign({}, map);
-  Object.keys(map).forEach(function (k) { delete map[k]; });
-  Object.keys(was).forEach(function (k) { map[to(k)] = was[k]; });
-  return map;
-}
-function refile(moves) {
-  var to = function (f) { return Object.prototype.hasOwnProperty.call(moves, f) ? moves[f] : f; }, steps = past.concat(future), keys = {};
-  [revs, raws, work, stash, paintedAt, asked].forEach(function (map) { rekey(map, to); });
-  once(steps.reduce(function (all, x) { return all.concat(x.ops || []); }, ops)).forEach(function (o) {
-    ['file', 'of', 'after'].forEach(function (k) { if (o[k] != null) o[k] = to(o[k]); });
-    if (o.op === 'page-order') { o.value = o.value.map(to); o.moved = o.moved.map(to); }
-  });
-  once(steps.reduce(function (all, x) { return all.concat(x.took || [], x.later || []); }, Object.keys(pend).map(function (k) { return pend[k]; }))).forEach(function (r) {
-    var was = r.key;
-    r.file = to(r.file);
-    r.key = keys[was] = refKey(r) + was.slice(was.lastIndexOf('|'));
-  });
-  rekey(pend, function (k) { return keys[k]; });
-  steps.forEach(function (x) { if (x.key) x.key = keys[x.key] || x.key; });
-  sels.forEach(function (o) { o.file = to(o.file); });
-  picks = picks.map(to);
-  if (pickFrom) pickFrom = to(pickFrom);
-  D.langs.forEach(function (lang) {
-    pageSecs(lang).concat(Object.keys(stash).map(function (f) { return stash[f][lang]; }).filter(Boolean)).forEach(function (s) { s.setAttribute('data-file', to(s.getAttribute('data-file'))); });
-  });
-}
-function settle(b) {
-  if (b.moves) refile(b.moves);
-  if (!b.pages) return;
-  disk = b.pages;
-  if (b.rev) { revs[b.file] = b.rev; raws[b.file] = raws[b.file] || copy(work[b.file]) || {}; }
-  Object.keys(raws).forEach(function (f) { if (f !== DECK_FILE && disk.indexOf(f) < 0) { delete raws[f]; delete revs[f]; } });
-}
-function freeName(op, source, taken) {
-  var base = op === 'layout-add' ? '版式' : source + ' 副本', n = op === 'layout-add' ? 1 : 2, name = op === 'layout-add' ? base + ' ' + n++ : base;
-  while (taken.indexOf(name) >= 0) name = base + ' ' + n++;
-  return name;
-}
-function relink(o, to) {
-  var was = o.value, later = ops.slice(ops.indexOf(o) + 1), kept = true;
-  later.forEach(function (x) {
-    if (!kept) return;
-    if (x.op === 'layout' || x.op === 'page-add') { if (x.value === was) x.value = to; return; }
-    if (x.layout !== was) return;
-    x.layout = to;
-    kept = !isRename(x) && !drops(x);
-  });
-  if (kept) Object.keys(pend).forEach(function (k) {
-    var r = pend[k];
-    if (!isLayer(r) || r.layout !== was) return;
-    delete pend[k];
-    r.layout = to;
-    r.key = refKey(r) + k.slice(k.lastIndexOf('|'));
-    pend[r.key] = r;
-    past.concat(future).forEach(function (x) { if (x.key === k) x.key = r.key; });
-  });
-  o.value = to;
-}
-function wherever(o) {
-  var name = isRename(o) || makes(o) ? o.value : o.layout;
-  ops.slice(ops.indexOf(o) + 1).forEach(function (x) { if (isRename(x) && x.layout === name) name = x.value; });
-  return name == null ? addr(o) : { file: o.file, layout: name };
-}
-function emit() {
-  var d = dirty(), pages = {};
-  d.forEach(function (r) { pages[whereKey(r)] = 1; });
-  ops.forEach(function (o) { (o.moved || [wherever(o)]).forEach(function (w) { pages[whereKey(o.moved ? { file: w } : w)] = 1; }); });
-  document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length + ops.length, failed: d.filter(function (r) { return r.clash; }).length, saving: sending, pages: pages } }));
-}
-
-function bounds(n) { return n.nodeType === 1 && n.classList.contains('p'); }
-function blocksIn(unit) {
-  var list = [];
-  (function walk(node) {
-    [].forEach.call(node.childNodes, function (c) {
-      if (c.nodeType === 1 && bounds(c)) list.push({ k: +c.getAttribute('data-k') || 0, nodes: [c] });
-      else if (c.nodeType === 1 && c.tagName === 'DIV' && !c.hasAttribute('data-r')) walk(c);
-      else {
-        var last = list[list.length - 1];
-        if (last && last.loose) last.nodes.push(c);
-        else list.push({ loose: true, k: last ? last.k : 0, nodes: [c] });
-      }
-    });
-  })(unit);
-  return list;
-}
-function pieces(nodes, unit) {
-  var out = [];
-  function walk(n) {
-    if (n.nodeType === 3) {
-      var text = n.data.replace(/​/g, '');
-      if (text) out.push(piece(n.parentElement, text, unit));
-      return;
-    }
-    if (n.nodeType !== 1 || n.classList.contains('bu')) return;
-    if (n.hasAttribute('data-field')) { out.push({ field: true, src: n.getAttribute('data-r') }); return; }
-    if (n.tagName === 'BR') { out.push({ br: true }); return; }
-    [].forEach.call(n.childNodes, walk);
-  }
-  nodes.forEach(walk);
-  if (out.length && out[out.length - 1].br) out.pop();
-  return out;
-}
-function inside(n, unit, sel) { var hit = n.closest(sel); return hit && unit.contains(hit) ? hit : null; }
-function piece(parent, text, unit) {
-  var r = inside(parent, unit, '[data-r]'), s = inside(parent, unit, 'sup'), a = inside(parent, unit, 'a[href]'), c = inside(parent, unit, '[data-c]');
-  return { text: text, src: r ? r.getAttribute('data-r') : null, bold: weight(parent), italic: slant(parent), under: underOf(parent, unit), sup: s ? +s.getAttribute('data-b') || SHIFT : 0, href: a ? a.getAttribute('href') : null, colour: c ? c.getAttribute('data-c') : undefined };
-}
-function stTokens(st) { return typeof st === 'string' ? st.split(',').map(function (x) { return x.trim(); }).filter(Boolean) : []; }
-function sets(run, name) {
-  return isObj(run) && (stTokens(run.st).some(function (x) { var low = x.toLowerCase(); return low === name || low === '-' + name || low.charAt(0) === '@'; }) || name === 'bold' && 'weight' in run);
-}
-function plainLook(node, k, j, name, seen) {
-  var runs = isObj(node) && Array.isArray(node.runs) ? node.runs : [];
-  for (var i = 0; i < runs.length; i++) {
-    var r = runs[i];
-    if (i !== j && (k + ':' + i) in seen && !sets(r, name) && !(isObj(r) && (r.href || r.field))) return seen[k + ':' + i];
-  }
-}
-function flag(tokens, name, now, base, plain) {
-  if (now === base) return tokens;
-  var had = tokens.some(function (x) { return x.toLowerCase() === (now ? '-' : '') + name; });
-  tokens = tokens.filter(function (x) { var low = x.toLowerCase(); return low !== name && low !== '-' + name; });
-  if (!had || plain !== now) tokens.push((now ? '' : '-') + name);
-  return tokens;
-}
-function runOf(p, list, weights, unders, slants) {
-  var at = (p.src || '').split(':'), k = +at[0], j = at.length > 1 ? +at[1] : -1;
-  var node = p.src && list[k] ? list[k].node : null, src = j >= 0 && isObj(node) && Array.isArray(node.runs) ? node.runs[j] : null;
-  if (p.field) return copy(src) || { field: 'page' };
-  var run = isObj(src) ? without(src, ['text']) : {}, tokens = stTokens(run.st);
-  function set(name, now, seen) {
-    var mine = tokens.some(function (x) { return x.charAt(0) === '@'; }) || name === 'bold' && 'weight' in run;
-    tokens = flag(tokens, name, now, p.src && p.src in seen ? seen[p.src] : now, mine ? undefined : plainLook(node, k, j, name, seen));
-  }
-  set('bold', p.bold, weights);
-  set('italic', p.italic, slants);
-  if (!p.href) set('underline', p.under, unders);
-  if (p.colour !== undefined) {
-    tokens = tokens.filter(function (x) { return x.charAt(0) !== '#'; });
-    delete run.color;
-    if (p.colour) tokens.push('#' + p.colour);
-  }
-  if (tokens.length) run.st = tokens.join(', '); else delete run.st;
-  if (p.href) run.href = p.href; else delete run.href;
-  if (p.sup) run.baseline = p.sup; else delete run.baseline;
-  run.text = p.text;
-  return run;
-}
-function read(unit, r) {
-  var list = paras(r.cell ? cellContent(r.src) : r.src);
-  var items = blocksIn(unit).map(function (b) {
-    var ps = pieces(b.nodes, unit);
-    if (b.loose && !ps.length) return null;
-    var runs = [];
-    ps.forEach(function (p) {
-      if (p.br) { var last = runs[runs.length - 1]; if (last && typeof last.text === 'string' && !('field' in last)) last.text += '\n'; else runs.push({ text: '\n' }); return; }
-      runs.push(runOf(p, list, r.weights, r.unders, r.slants));
-    });
-    runs = merged(runs);
-    var src = list[b.k] || list[0], para = isObj(src.node) ? without(src.node, ['text', 'runs']) : {};
-    var plain = runs.length === 1 && Object.keys(runs[0]).length === 1 && runs[0].text.indexOf('\n') < 0;
-    if (!runs.length) para.text = '';
-    else if (plain) para.text = runs[0].text;
-    else para.runs = runs;
-    return { para: para, group: src.group };
-  }).filter(Boolean);
-  var value = r.cell ? cellValue(items, r.src) : textValue(items, r.src);
-  return same(canon(r.cell ? cellContent(value) : value), canon(r.cell ? cellContent(r.src) : r.src)) && (!r.cell || same(without(isObj(value) ? value : {}, ['text', 'runs']), without(isObj(r.src) ? r.src : {}, ['text', 'runs']))) ? r.src : value;
-}
-function onlyText(p) { return Object.keys(p).length === 1 && 'text' in p; }
-function textValue(items, source) {
-  var out = [];
-  items.forEach(function (it) {
-    var last = out[out.length - 1];
-    var lines = !Array.isArray(source) || /\n/.test(isObj(source[it.group]) ? String(source[it.group].text || '') : String(source[it.group]));
-    if (lines && last && last.group === it.group && 'text' in last.para && 'text' in it.para && same(without(last.para, ['text']), without(it.para, ['text']))) last.para.text += '\n' + it.para.text;
-    else out.push({ para: it.para, group: it.group });
-  });
-  var list = out.map(function (x) { return x.para; });
-  if (list.length === 1 && !Array.isArray(source)) return typeof source === 'string' && onlyText(list[0]) ? list[0].text : list[0];
-  return list;
-}
-function cellValue(items, source) {
-  var runs = [];
-  items.forEach(function (it, k) {
-    if (k) runs.push({ text: '\n' });
-    if ('text' in it.para) runs.push({ text: it.para.text }); else runs = runs.concat(it.para.runs);
-  });
-  runs = merged(runs);
-  var props = isObj(source) ? without(source, ['text', 'runs']) : {};
-  if (runs.every(function (x) { return Object.keys(x).length === 1 && typeof x.text === 'string'; })) {
-    var text = runs.map(function (x) { return x.text; }).join('');
-    if (!isObj(source)) return text;
-    props.text = text;
-    return props;
-  }
-  props.runs = runs;
-  return props;
-}
-
-function selRange() {
-  var s = getSelection();
-  return s.rangeCount && cur && cur.el.contains(s.getRangeAt(0).commonAncestorContainer) ? s.getRangeAt(0) : null;
-}
-function paraOf(n) { var p = n && (n.nodeType === 1 ? n : n.parentElement); p = p && p.closest('.p'); return p && cur.el.contains(p) ? p : null; }
-function hasText(p) { var c = p.cloneNode(true); [].forEach.call(c.querySelectorAll('.bu'), function (n) { n.remove(); }); return !!c.textContent.replace(/​/g, '') || !!c.querySelector('[data-field]'); }
-function placeholder(p) { if (!hasText(p) && !p.querySelector('br')) p.appendChild(document.createElement('br')); }
-function caretAtStart(p) {
-  var r = document.createRange(), w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT), n;
-  while ((n = w.nextNode())) if (!n.parentElement.closest('.bu')) break;
-  if (n) r.setStart(n, 0);
-  else { var bu = p.querySelector(':scope > .bu'); if (bu) r.setStartAfter(bu); else r.setStart(p, 0); }
-  r.collapse(true);
-  var s = getSelection();
-  s.removeAllRanges();
-  s.addRange(r);
-}
-function breakHere() {
-  var r = selRange();
-  if (!r) return;
-  r.deleteContents();
-  var p = paraOf(r.startContainer);
-  if (!p || cur.el.hasAttribute('data-cell')) { document.execCommand('insertLineBreak'); return; }
-  var tail = document.createRange();
-  tail.setStart(r.startContainer, r.startOffset);
-  tail.setEnd(p, p.childNodes.length);
-  var frag = tail.extractContents(), np = p.cloneNode(false), bu = p.querySelector(':scope > .bu');
-  [].forEach.call(frag.querySelectorAll('.bu'), function (n) { n.remove(); });
-  if (bu) np.appendChild(bu.cloneNode(true));
-  np.appendChild(frag);
-  p.parentNode.insertBefore(np, p.nextSibling);
-  [p, np].forEach(placeholder);
-  caretAtStart(np);
-}
-function atEdge(p, r, end) {
-  var g = document.createRange();
-  g.selectNodeContents(p);
-  if (end) g.setStart(r.endContainer, r.endOffset); else g.setEnd(r.startContainer, r.startOffset);
-  var c = g.cloneContents();
-  [].forEach.call(c.querySelectorAll('.bu'), function (n) { n.remove(); });
-  return !c.textContent.replace(/​/g, '') && !c.querySelector('[data-field]');
-}
-function sibling(p, dir) { for (var n = dir < 0 ? p.previousElementSibling : p.nextElementSibling; n; n = dir < 0 ? n.previousElementSibling : n.nextElementSibling) if (n.classList.contains('p')) return n; return null; }
-function join(a, b) {
-  if (!hasText(a)) [].forEach.call(a.querySelectorAll('br'), function (n) { n.remove(); });
-  if (!hasText(b)) [].forEach.call(b.querySelectorAll('br'), function (n) { n.remove(); });
-  var last = a.lastChild;
-  [].slice.call(b.childNodes).forEach(function (n) { if (!(n.nodeType === 1 && n.classList.contains('bu'))) a.appendChild(n); });
-  b.remove();
-  placeholder(a);
-  if (!last) { caretAtStart(a); return; }
-  var r = document.createRange();
-  r.setStartAfter(last);
-  r.collapse(true);
-  getSelection().removeAllRanges();
-  getSelection().addRange(r);
-}
-
-function spot(node, off) {
-  var path = [];
-  for (var n = node; n && n !== cur.el; n = n.parentNode) path.unshift([].indexOf.call(n.parentNode.childNodes, n));
-  return n ? { path: path, off: off } : null;
-}
-function place(at) {
-  var n = cur.el;
-  at.path.forEach(function (k) { n = n && n.childNodes[k]; });
-  return n ? [n, Math.min(at.off, n.nodeType === 3 ? n.data.length : n.childNodes.length)] : null;
-}
-function snap() {
-  var r = selRange();
-  return { html: cur.el.innerHTML, from: r && spot(r.startContainer, r.startOffset), to: r && spot(r.endContainer, r.endOffset) };
-}
-function lay(state) {
-  cur.el.innerHTML = state.html;
-  var a = state.from && place(state.from), b = state.to && place(state.to);
-  if (!a || !b) return;
-  var r = document.createRange();
-  r.setStart(a[0], a[1]);
-  r.setEnd(b[0], b[1]);
-  getSelection().removeAllRanges();
-  getSelection().addRange(r);
-}
-function undoable(run) {
-  if (!cur) { run(); return; }
-  var before = snap(), at = cur;
-  at.kind = 'busy';
-  run();
-  at.kind = null;
-  if (at.el.innerHTML === before.html) return;
-  at.undo.push(before);
-  at.redo = [];
-}
-function step(back) {
-  var from = back ? cur.undo : cur.redo, x = from.pop();
-  if (!x) return;
-  (back ? cur.redo : cur.undo).push(snap());
-  cur.kind = null;
-  lay(x);
-  marks();
-  refresh();
-}
-function onInput(e) {
-  if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); step(e.inputType === 'historyUndo'); return; }
-  var kind = /^delete/.test(e.inputType) ? 'delete' : 'insert';
-  if (cur.kind === kind || cur.kind === 'busy') return;
-  cur.undo.push(snap());
-  cur.redo = [];
-  cur.kind = kind;
-}
-function onDown() { cur.kind = null; }
-function onKey(e) {
-  e.stopPropagation();
-  if (e.isComposing || e.keyCode === 229) return;
-  if (e.key === 'Escape') { e.preventDefault(); commit(); return; }
-  if (e.key === 'Tab') { e.preventDefault(); return; }
-  var mod = e.metaKey || e.ctrlKey;
-  if (/^(Arrow|Home|End|Page)/.test(e.key)) cur.kind = null;
-  if (mod && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) { e.preventDefault(); step(!e.shiftKey && e.key.toLowerCase() === 'z'); return; }
-  if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); bold(); marks(); return; }
-  if (mod && (e.key === 'i' || e.key === 'I')) { e.preventDefault(); italic(); marks(); return; }
-  if (mod && (e.key === 'u' || e.key === 'U')) { e.preventDefault(); underline(); marks(); return; }
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    undoable(function () { if (e.shiftKey) document.execCommand('insertLineBreak'); else breakHere(); });
-    return;
-  }
-  if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && !e.altKey) {
-    var r = selRange(), p = r && r.collapsed ? paraOf(r.startContainer) : null, back = e.key === 'Backspace';
-    var other = p && sibling(p, back ? -1 : 1);
-    if (p && other && atEdge(p, r, !back)) { e.preventDefault(); undoable(function () { if (back) join(other, p); else join(p, other); }); }
-  }
-}
-function onPaste(e) {
-  e.preventDefault();
-  var text = (e.clipboardData || window.clipboardData).getData('text/plain').replace(/\r\n?/g, '\n');
-  undoable(function () {
-    text.split('\n').forEach(function (line, k) {
-      if (k) document.execCommand('insertLineBreak');
-      if (line) document.execCommand('insertText', false, line);
-    });
-  });
-}
-function noDrop(e) { e.preventDefault(); }
-function onBlur() {
-  setTimeout(function () {
-    if (!cur || tools.contains(document.activeElement) || document.activeElement === cur.el) return;
-    commit();
-  }, 0);
-}
-
-function bold() { if (selRange()) undoable(function () { document.execCommand('bold'); }); }
-function italic() { if (selRange()) undoable(function () { document.execCommand('italic'); }); }
-function underline() { if (selRange() && !isLink()) undoable(function () { document.execCommand('underline'); }); }
-function all(test, command) {
-  var r = selRange();
-  if (!r) return false;
-  if (r.collapsed) return command ? document.queryCommandState(command) : test(r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement);
-  var texts = textsIn(r).filter(function (n) { return !(n === r.startContainer && r.startOffset >= n.data.length) && !(n === r.endContainer && r.endOffset === 0); });
-  return texts.length > 0 && texts.every(function (n) { return test(n.parentElement); });
-}
-function isBold() { return all(weight, 'bold'); }
-function isItalic() { return all(slant, 'italic'); }
-function isUnder() { return all(function (n) { return underOf(n, cur.el); }, 'underline'); }
-function isSupNow() { return all(function (n) { return !!inside(n, cur.el, 'sup'); }); }
-function isLink() { return all(function (n) { return !!inside(n, cur.el, 'a[href]'); }); }
-function textsIn(r) {
-  var out = [], w = document.createTreeWalker(r.commonAncestorContainer.nodeType === 3 ? r.commonAncestorContainer.parentNode : r.commonAncestorContainer, NodeFilter.SHOW_TEXT), n;
-  while ((n = w.nextNode())) if (r.intersectsNode(n) && n.data.replace(/​/g, '') && !n.parentElement.closest('.bu')) out.push(n);
-  return out;
-}
-function unwrap(s) { while (s.firstChild) s.parentNode.insertBefore(s.firstChild, s); s.remove(); }
-function lift(r, match) {
-  var n = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement, top = null;
-  for (; n && n !== cur.el; n = n.parentElement) if (match(n)) top = n;
-  if (!top) return;
-  var tail = document.createRange();
-  tail.setStart(r.startContainer, r.startOffset);
-  tail.setEnd(top, top.childNodes.length);
-  var right = top.cloneNode(false);
-  right.appendChild(tail.extractContents());
-  top.parentNode.insertBefore(right, top.nextSibling);
-  r.setStartAfter(top);
-  r.collapse(true);
-  if (!right.textContent) right.remove();
-  if (!top.textContent) { r.setStartBefore(top); r.collapse(true); top.remove(); }
-}
-function isSup(n) { return n.tagName === 'SUP'; }
-function sized(root, smaller) {
-  [].forEach.call(root.querySelectorAll ? root.querySelectorAll('[style]') : [], function (n) {
-    if (!n.style.fontSize || n.tagName === 'SUP') return;
-    if (smaller) { n.setAttribute('data-fs', n.style.fontSize); n.style.fontSize = parseFloat(n.style.fontSize) * SMALL + 'px'; }
-    else if (n.hasAttribute('data-fs')) { n.style.fontSize = n.getAttribute('data-fs'); n.removeAttribute('data-fs'); }
-  });
-}
-function wrapIn(r, wrapper, match, change) {
-  var frag = r.extractContents();
-  [].slice.call(frag.querySelectorAll('*')).filter(match).forEach(function (n) { if (change) change(n, false); unwrap(n); });
-  lift(r, match);
-  if (wrapper) { if (change) change(frag, true); wrapper.appendChild(frag); r.insertNode(wrapper); getSelection().selectAllChildren(wrapper); return; }
-  if (change) change(frag, false);
-  var first = frag.firstChild, last = frag.lastChild;
-  r.insertNode(frag);
-  if (first) { var s = document.createRange(); s.setStartBefore(first); s.setEndAfter(last); getSelection().removeAllRanges(); getSelection().addRange(s); }
-}
-function sup() {
-  var r = selRange();
-  if (!r || r.collapsed) { D.toast(t('先选中要做上标的字', 'Select the text first'), 2000); return; }
-  var texts = textsIn(r), on = texts.length && texts.every(function (n) { return !!inside(n.parentElement, cur.el, 'sup'); });
-  var change = function (root, small) { sized(root, small); };
-  if (on) { undoable(function () { wrapIn(r, null, isSup, change); }); return; }
-  var size = parseFloat(getComputedStyle(r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement).fontSize);
-  var s = el('sup');
-  s.setAttribute('data-b', String(SHIFT));
-  s.setAttribute('style', 'vertical-align:' + size * SHIFT / 100 + 'px;font-size:inherit;line-height:0');
-  undoable(function () { wrapIn(r, s, isSup, change); });
-}
-function isColour(n) { return n.hasAttribute('data-c'); }
-function colour(name) {
-  var r = selRange();
-  if (!r || r.collapsed) { D.toast(t('先选中要上色的字', 'Select the text to colour first'), 2000); return; }
-  var span = el('span');
-  span.setAttribute('data-c', name);
-  span.setAttribute('style', 'color:var(--' + (name || 'tx1') + ')');
-  undoable(function () { wrapIn(r, span, isColour); });
-}
-
-var linkInput = el('input'), savedRange = null;
-tools.appendChild(linkInput);
-function restoreSel() {
-  cur.el.focus();
-  if (savedRange) { var s = getSelection(); s.removeAllRanges(); s.addRange(savedRange); }
-}
-function askLink() {
-  savedRange = selRange();
-  if (!savedRange || savedRange.collapsed) { D.toast(t('先选中要加链接的字', 'Select the text to link first'), 2000); return; }
-  var a = (savedRange.startContainer.parentElement || cur.el).closest('a');
-  linkInput.placeholder = t('链接地址，回车确认；留空是去掉链接', 'Link address, Enter to confirm; empty removes the link');
-  linkInput.value = a && cur.el.contains(a) ? a.getAttribute('href') : 'https://';
-  tools.classList.add('open');
-  near(tools, cur.el.getBoundingClientRect(), false);
-  linkInput.focus();
-}
-linkInput.onkeydown = function (e) {
-  e.stopPropagation();
-  if (e.key !== 'Enter' && e.key !== 'Escape') return;
-  e.preventDefault();
-  var url = linkInput.value.trim();
-  tools.classList.remove('open');
-  restoreSel();
-  if (e.key === 'Escape') return;
-  if (!url || url === 'https://') undoable(function () { document.execCommand('unlink'); });
-  else if (/^(https?:\/\/|mailto:|#)/.test(url)) undoable(function () { document.execCommand('createLink', false, url); });
-  else D.toast(t('链接要以 https://、http://、mailto: 或 # 开头', 'A link must start with https://, http://, mailto: or #'), 3000);
-};
-linkInput.onblur = function () { if (cur && tools.classList.contains('open')) { tools.classList.remove('open'); restoreSel(); } };
-
-function go(from, to, which) {
-  if (cur) { step(which === 'before'); return true; }
-  var x = from.pop();
-  while (x && !x.ops && !pend[x.key]) x = from.pop();
-  if (!x) return false;
-  to.push(x);
-  if (x.ops && x.ops.some(isWhole)) {
-    if (masterOn) leaveMaster();
-    var undoing = which === 'before', back = x.ops.filter(function (y) { return undoing ? y.op === 'page-del' : makesPage(y); }).map(function (y) { return y.file; });
-    landing = back.length ? back : null;
-    if (undoing) unstageOps(x); else stageOps(x);
-    return true;
-  }
-  if (x.ops) {
-    var o = x.ops.filter(function (y) { return makes(y) || drops(y); })[0] || x.ops[0], back = which === 'before';
-    if (makes(o) || drops(o)) {
-      if (makes(o) === back) showAt({ file: DECK_FILE, layout: o.layout }, D.current().lang);
-      else {
-        if (!masterOn) enterMaster({ file: DECK_FILE });
-        aim = { layout: makes(o) ? o.value : o.layout };
-      }
-    } else showAt(isRename(o) && back ? { file: o.file, layout: o.value } : o, o.lang || D.current().lang);
-    if (back) unstageOps(x); else stageOps(x);
-    return true;
-  }
-  showAt(pend[x.key], pend[x.key].lang);
-  put(pend[x.key], x[which]);
-  if (isLayer(pend[x.key])) preview(DECK_FILE);
-  return true;
-}
-function undo() { if (naming) naming(true); if (!go(past, future, 'before')) say(Object.keys(pend).length || savedOnce || hadHistory ?t('再往前的改动已经保存了，到「改动历史」里撤（⌘F）', 'Earlier changes are saved. Undo them in History (⌘F)') : t('没有可以撤销的', 'Nothing to undo')); }
-function redo() { if (naming) naming(true); if (!go(future, past, 'after')) say(t('没有可以重做的', 'Nothing to redo')); }
-
-var savedOnce = false, hadHistory = false;
-function save() {
-  if (cur) commit();
-  if (naming) naming(true);
-  if (sending) return;
-  var list = dirty().filter(function (r) { return !r.clash; });
-  if (!list.length && !ops.length) { if (dirty().length) showClash(dirty()[0]); else emit(); return; }
-  sending = true;
-  renumbered = false;
-  closeBox();
-  emit();
-  var wrote = 0, files = {}, failed = null, images = [], last = null;
-  ops.slice().reduce(function (chain, o) {
-    return chain.then(function () {
-      if (failed) return;
-      var body = without(o, ['file']);
-      body.file = o.file;
-      body.rev = revs[o.of || o.file];
-      if (isList(o)) body.pages = disk;
-      body.by = who();
-      if (last) body.join = last;
-      if (isRename(o)) body.revs = revs;
-      return post('api/edit', body).then(function (res) {
-        if (!isList(o)) files[o.file] = 1;
-        if (res.code !== 200) { failed = res.body.error || t('没存上', 'Not saved'); return; }
-        if (isList(o)) { settle(res.body); rekey(files, function (f) { return (res.body.moves || {})[f] || f; }); } else revs[o.file] = res.body.rev;
-        Object.assign(revs, res.body.revs || {});
-        (res.body.files || []).forEach(function (f) { files[f] = 1; });
-        if (res.body.change && res.body.change.id !== last) wrote++;
-        if (res.body.change) last = res.body.change.id;
-        if (res.body.token) D.applied[res.body.token] = 1;
-        ops = ops.filter(function (x) { return x !== o; });
-        if (o.op === 'image' && stored.indexOf(o.src) >= 0 && images.indexOf(o.src) < 0) images.push(o.src);
-      });
-    });
-  }, Promise.resolve()).then(function () { return failed ? null : list.reduce(function (chain, r) {
-    return chain.then(function () {
-      if (failed) return;
-      var body = Object.assign(addr(r), { rev: revs[r.file], lang: r.lang, id: r.id, op: 'text', value: r.value, by: who() });
-      if (r.cell) body.cell = r.cell;
-      return post('api/edit', body).then(function (res) {
-        if (res.code === 200) {
-          revs[r.file] = res.body.rev;
-          if (res.body.token) D.applied[res.body.token] = 1;
-          setSource(r, r.value);
-          r.src = r.value;
-          files[r.file] = 1;
-          wrote++;
-        } else if (res.code === 409) {
-          r.clash = res.body.error || t('没存上', 'Not saved');
-          files[r.file] = 1;
-        } else failed = res.body.error || t('没存上', 'Not saved');
-      });
-    });
-  }, Promise.resolve()); }).then(function () {
-    sending = false;
-    savedOnce = savedOnce || wrote > 0;
-    Object.keys(pend).forEach(function (k) { if (!dirtyOf(pend[k])) delete pend[k]; });
-    past = past.filter(function (x) { if (!x.ops) return pend[x.key]; x.ops = x.ops.filter(function (o) { return ops.indexOf(o) >= 0; }); return x.ops.length; });
-    future = future.filter(function (x) { return !x.ops && pend[x.key]; });
-    return Promise.all(Object.keys(files).filter(known).map(reload)).then(layPages);
-  }, function () {
-    sending = false;
-    failed = t('没存上：本地服务停了。改的字还在页面上，服务起来以后再按保存', 'Not saved: the local server stopped. Your changes are still on the page');
-  }).then(function () {
-    emit();
-    if (failed && renumbered) { renumbered = false; save(); return; }
-    if (failed) { D.toast(failed, 6000); return; }
-    if (wrote) D.toast(t('已保存 ' + wrote + ' 处', 'Saved ' + wrote + (wrote > 1 ? ' changes' : ' change')) + images.map(function (src) { return t('。新图存成了 ' + src + '，记得在 assets/来源.md 补上它的来源', '. The new image is ' + src + '; add its source to assets/来源.md'); }).join(''), images.length ? 6000 : 1500);
-    if (D.right) D.right.redraw();
-    var bad = dirty().filter(function (r) { return r.clash; })[0];
-    if (bad) showClash(bad);
-  });
-}
-function discard() {
-  if (cur) { cur.el.innerHTML = cur.orig; finish(); }
-  if (naming) naming(false);
-  var files = {};
-  Object.keys(pend).forEach(function (k) { files[pend[k].file] = 1; });
-  ops.forEach(function (o) { files[o.file] = 1; });
-  pend = {};
-  ops = [];
-  work = {};
-  ghost = {};
-  past = [];
-  future = [];
-  showing = null;
-  aim = null;
-  landing = null;
-  closeBox();
-  layPages();
-  return Promise.all(Object.keys(files).filter(known).map(reload)).then(emit);
-}
-
-function apply(page, at) {
-  revs[page.file] = page.rev;
-  raws[page.file] = page.raw;
-  work[page.file] = null;
-  paintPage(page, at || ++paints);
-}
-function fitLayers(fresh) {
-  var changed = false;
-  D.langs.forEach(function (lang) {
-    var want = fresh.filter(function (n) { return n.hasAttribute('data-layer') && n.getAttribute('lang') === lang; }), have = [].slice.call(layersIn(lang));
-    if (!want.length || want.length === have.length) return;
-    changed = true;
-    have.splice(want.length).forEach(function (n) { n.remove(); });
-    while (have.length < want.length) {
-      var n = want[have.length].cloneNode(false);
-      have[have.length - 1].after(n);
-      have.push(n);
-    }
-  });
-  return changed;
-}
-function paintPage(page, at) {
-  if (cur || pressing) { queued.push([page, at]); return; }
-  var fresh = page.secs.map(function (html) {
-    var tpl = document.createElement('template');
-    tpl.innerHTML = html;
-    return tpl.content.firstElementChild;
-  });
-  if (page.notes && D.notes) Object.assign(D.notes, page.notes);
-  var made = fresh.filter(function (n) { return !n.hasAttribute('data-layer') && known(n.getAttribute('data-file')) && !slide(whereOf(n), n.getAttribute('lang')); });
-  made.forEach(function (n) { var file = n.getAttribute('data-file'); (stash[file] = stash[file] || {})[n.getAttribute('lang')] = n.cloneNode(false); });
-  if (made.length) layPages();
-  var painted = [], names = {}, layers = {}, stale = (paintedAt[DECK_FILE] || 0) > at, was = D.current(), here = whereOf(was.el), refit = !stale && fitLayers(fresh);
-  if (refit && naming) naming(true);
-  Object.keys(ghost).forEach(function (k) { if (JSON.parse(k)[0] === page.file) delete ghost[k]; });
-  fresh.forEach(function (fresh) {
-    var lang = fresh.getAttribute('lang'), from = fresh.getAttribute('data-file'), sec;
-    if (fresh.hasAttribute('data-layer')) {
-      layers[lang] = (layers[lang] || 0) + 1;
-      sec = layersIn(lang)[layers[lang] - 1];
-    } else sec = slide(whereOf(fresh), lang);
-    if (!sec || (paintedAt[from] || 0) > at) return;
-    paintedAt[from] = at;
-    var on = sec.classList.contains('on');
-    [].slice.call(sec.attributes).forEach(function (a) { sec.removeAttribute(a.name); });
-    [].forEach.call(fresh.attributes, function (a) { sec.setAttribute(a.name, a.value); });
-    sec.classList.toggle('on', on);
-    sec.textContent = '';
-    while (fresh.firstChild) sec.appendChild(fresh.firstChild);
-    rebreak(sec);
-    painted.push(sec);
-    if (sec.hasAttribute('data-page')) names[sec.getAttribute('data-page')] = 1;
-  });
-  if (refit && masterOn) D.layers(true, layerIndex(here, was.lang, was.index));
-  Object.keys(pend).forEach(function (k) {
-    var r = pend[k], sec = slide(r, r.lang);
-    if (painted.indexOf(sec) < 0) return;
-    r.src = sourceOf(r);
-    put(r, { html: r.html, value: r.value });
-  });
-  if (D.renumber) D.renumber();
-  rows().forEach(function (r) {
-    if (painted.indexOf(r._s) < 0) return;
-    var name = r.querySelector('.sh-lname');
-    if (name && !name.firstElementChild) name.textContent = layerName(r._s);
-    if (r._done) paint(r);
-  });
-  emit();
-  Object.keys(names).forEach(function (name) { document.dispatchEvent(new CustomEvent('deck:swap', { detail: name })); });
-  document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));
-  placeBox();
-  warnAfter();
-  if (D.right && has('rv-open') && D.right.tab() === 'fm') D.right.redraw();
-  if (aim && masterOn && slide({ file: DECK_FILE, layout: aim.layout }, D.current().lang)) {
-    var then = aim.then;
-    showAt({ file: DECK_FILE, layout: aim.layout }, D.current().lang);
-    aim = null;
-    if (then) then();
-  }
-}
-function reload(file) {
-  return get('api/page?file=' + encodeURIComponent(file)).then(function (res) {
-    if (res.code !== 200) return;
-    apply(res.body);
-    if (shownOn(file)) return preview(file);
-  });
-}
-
-function clashes() { return dirty().filter(function (x) { return x.clash; }); }
-function plainOf(v) {
-  if (typeof v === 'string') return v;
-  if (Array.isArray(v)) return v.map(plainOf).join('\n');
-  if (!isObj(v)) return '';
-  if (Array.isArray(v.runs)) return v.runs.map(function (x) { return typeof x === 'string' ? x : isObj(x) && typeof x.text === 'string' ? x.text : ''; }).join('');
-  return typeof v.text === 'string' ? v.text : '';
-}
-function showClash(r) {
-  showAt(r, r.lang);
-  var node = nodeOf(r), mine = r.value, now = norm(plainOf(r.src));
-  showing = r;
-  function end(then) { showing = null; closeBox(); if (then) then(); else if (clashes().length) showClash(clashes()[0]); }
-  var buttons = [[t('用我的', 'Use mine'), function () { delete r.clash; end(save); }, true],
-    [t('用文件里的', 'Use the file’s'), function () { drop(r); end(); }]];
-  if (D.addMark && !isLayer(r)) buttons.push([t('写成一条意见给 AI', 'Turn it into a comment'), function () {
-    var n = nodeOf(r);
-    if (!D.addMark('element', 'fix', norm(n ? n.textContent : '').slice(0, 40), n ? n.closest('.b[data-id]') : slide(r, r.lang), t('我在页面上想改成：', 'I wanted this to read: ') + norm(plainOf(mine)))) return;
-    drop(r);
-    end();
-  }]);
-  openBox((node || stage).getBoundingClientRect(), [[r.clash], [now ? t('文件里现在是：', 'The file now says: ') + now : t('文件里现在是空的', 'The file has nothing here now'), 'ed-now']], buttons);
-}
-function drop(r) {
-  delete pend[r.key];
-  past = past.filter(function (x) { return x.key !== r.key; });
-  future = future.filter(function (x) { return x.key !== r.key; });
-  reload(r.file).then(emit);
 }
 
 function blocked() {
@@ -1063,22 +99,22 @@ function reloadOnHistory() {
 }
 function undoOne(c) {
   if (sending || blocked()) return;
-  sending = true;
+  hold(true);
   post('api/undo', { id: c.id }).then(function (res) {
-    sending = false;
+    hold(false);
     if (res.code !== 200) { D.toast(res.body.error || t('没撤掉', 'Not undone'), 5000); return; }
     if (res.body.token) D.applied[res.body.token] = 1;
     settle(res.body);
     if (!isList(c)) showAt(c, c.lang || D.current().lang);
     else if (masterOn) leaveMaster();
-    if (c.op === 'page-del') landing = [res.body.file];
-    if (drops(c)) aim = { layout: c.layout };
+    if (c.op === 'page-del') landOn([res.body.file]);
+    if (drops(c)) aimAt({ layout: c.layout });
     Promise.all((res.body.files || [res.body.file]).filter(known).map(reload)).then(function () {
       layPages();
       D.toast(t('已撤掉', 'Undone'), 1200);
       if (D.right) D.right.redraw();
     });
-  }, function () { sending = false; D.toast(t('没撤掉：本地服务停了', 'Not undone: the local server stopped'), 4000); });
+  }, function () { hold(false); D.toast(t('没撤掉：本地服务停了', 'Not undone: the local server stopped'), 4000); });
 }
 
 function when(ts) {
@@ -1205,8 +241,8 @@ function toggleRight(k) { if (has('rv-open')) { $('rvb').click(); relayout(); } 
 function toggleNotes() { if (D.setNotes) D.setNotes(!has('nt-open')); relayout(); }
 function toggleGuides() { document.body.classList.toggle('guides'); }
 function openHistory() { openRight('hi', true); }
-function say(msg) { tip(msg); D.toast(msg, 3500); }
-function tip(msg) { clearTimeout(tipTimer); tipEl.textContent = msg; tipTimer = setTimeout(function () { tipEl.textContent = ''; }, 4000); }
+export function say(msg) { tip(msg); D.toast(msg, 3500); }
+export function tip(msg) { clearTimeout(tipTimer); tipEl.textContent = msg; tipTimer = setTimeout(function () { tipEl.textContent = ''; }, 4000); }
 function pickColour(btn) {
   var sec = D.current().el;
   under(btn, COLOURS.map(function (name) { return [name, function () { colour(name); }, getComputedStyle(sec).getPropertyValue('--' + name).trim()]; }).concat([['去掉颜色', function () { colour(''); }, '']]));
@@ -1248,8 +284,7 @@ function make(op) {
   var source = whereOf(D.current().el).layout, name = freeName(op, source, layoutNames()), o = { file: DECK_FILE, op: op, value: name };
   if (source != null) o.layout = source;
   act([o]);
-  aim = { layout: name };
-  if (op === 'layout-add') aim.then = function () { rename(rowOf(D.current().el)); };
+  aimAt({ layout: name, then: op === 'layout-add' ? function () { rename(rowOf(D.current().el)); } : null });
 }
 function addLayout() { make('layout-add'); }
 function copyLayout() { make('layout-copy'); }
@@ -1396,8 +431,8 @@ helpB.onclick = function (e) { e.stopPropagation(); help(); };
 var io = window.IntersectionObserver ? new IntersectionObserver(function (items) {
   items.forEach(function (it) { if (it.isIntersecting && !it.target._done) paint(it.target); });
 }, { root: left, rootMargin: '400px' }) : null;
-function rows() { return [].filter.call(left.children, function (r) { return r._s; }); }
-function paint(row) {
+export function rows() { return [].filter.call(left.children, function (r) { return r._s; }); }
+export function paint(row) {
   var box = row.lastChild, c = row._s.cloneNode(true);
   c.classList.remove('on');
   [].forEach.call(c.querySelectorAll('[contenteditable],.ed-cur'), function (n) { n.removeAttribute('contenteditable'); n.classList.remove('ed-cur'); });
@@ -1588,14 +623,14 @@ function copyPages(files) {
     after = o.file;
     return o;
   });
-  landing = steps.map(function (o) { return o.file; });
-  if (!layOut(list, steps, '复制了 ' + files.length + ' 页，⌘Z 能撤销')) landing = null;
+  landOn(steps.map(function (o) { return o.file; }));
+  if (!layOut(list, steps, '复制了 ' + files.length + ' 页，⌘Z 能撤销')) landOn(null);
 }
 function layoutHere() { var p = pageOf(D.current().el.getAttribute('data-file')); return p ? p.layout : null; }
 function blankPage(layout) {
   var o = { file: newPage('page', []), op: 'page-add', after: D.current().el.getAttribute('data-file'), value: layout };
-  landing = [o.file];
-  if (!layOut(pagesNow(), [o], '新建了一页空白页，⌘Z 能撤销')) landing = null;
+  landOn([o.file]);
+  if (!layOut(pagesNow(), [o], '新建了一页空白页，⌘Z 能撤销')) landOn(null);
 }
 function closeDlg() { dlg.classList.remove('open'); dlg.innerHTML = ''; }
 dlg.onmousedown = function (e) { if (e.target === dlg) closeDlg(); };
@@ -1642,7 +677,7 @@ function newPageDlg() {
   });
 }
 
-function refresh() {
+export function refresh() {
   if (view !== 'edit') return;
   var c = D.current(), list = D.list();
   nameEl.textContent = D.titles[c.lang];
@@ -1663,7 +698,7 @@ function refresh() {
   marks();
   placeBox();
 }
-function marks() {
+export function marks() {
   if (view !== 'edit') return;
   [].forEach.call(ribbon.querySelectorAll('.sh-cmd'), function (b) {
     var k = b._c, off = k.when && !k.when();
@@ -1715,9 +750,9 @@ function setView(v) {
   if (D.right) D.right.redraw();
   setTimeout(function () { D.fit(); refresh(); }, 80);
 }
-function layerName(sec) { return sec.getAttribute('data-layer') === 'layout' ? sec.getAttribute('data-name') : '母版'; }
+export function layerName(sec) { return sec.getAttribute('data-layer') === 'layout' ? sec.getAttribute('data-name') : '母版'; }
 function layerTitle(sec) { return sec.getAttribute('data-layer') === 'layout' ? '版式「' + sec.getAttribute('data-name') + '」' : '母版'; }
-function layerIndex(w, lang, or) {
+export function layerIndex(w, lang, or) {
   var list = layersIn(lang);
   for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w)) return k;
   return or || 0;
@@ -1725,7 +760,7 @@ function layerIndex(w, lang, or) {
 function remember() {
   try { if (masterOn) sessionStorage.setItem(MV, JSON.stringify(addr(whereOf(D.current().el)))); else sessionStorage.removeItem(MV); } catch (e) {}
 }
-function enterMaster(w, lang) {
+export function enterMaster(w, lang) {
   if (masterOn || view !== 'edit') return;
   if (cur) commit();
   if ($('ov').classList.contains('open')) $('ovb').click();
@@ -1743,7 +778,7 @@ function enterMaster(w, lang) {
   remember();
   relayout();
 }
-function leaveMaster(w, lang) {
+export function leaveMaster(w, lang) {
   if (!masterOn) return;
   if (cur) commit();
   sels = [];
@@ -1774,7 +809,7 @@ try { snapOn = localStorage.getItem(SNAP_KEY) !== '0'; } catch (e) {}
 function toggleSnap() { snapOn = !snapOn; try { localStorage.setItem(SNAP_KEY, snapOn ? '1' : '0'); } catch (e) {} }
 var FILLABLE = ['tbox', 'preset', 'path', 'lines'].concat(SHAPES);
 var KEEP_WHY = '这是原件（模板里搬不过来的东西），只能删';
-var sels = [], ghost = {}, stored = [], asked = {}, paints = 0, paintedAt = {}, queued = [], pressing = false, waiting = 0, cancelDrag = null, justDragged = false, checkAfter = [];
+export var sels = [], ghost = {}, pressing = false, cancelDrag = null, justDragged = false, checkAfter = [];
 var frameEl = el('div'), marksEl = el('div'), guidesEl = el('div'), guideX = el('i'), guideY = el('i'), lassoEl = el('div');
 frameEl.id = 'sh-box';
 marksEl.id = 'sh-marks';
@@ -1790,7 +825,6 @@ function kindOf(n) { return n.getAttribute('data-kind'); }
 function visible(n) { return n.getClientRects().length > 0; }
 function picked() { var page = D.current().el; return sels.map(nodeAt).filter(function (n) { return n && page.contains(n) && visible(n); }); }
 function one() { var p = picked(); return p.length === 1 ? p[0] : null; }
-function rawOf(n) { return blockOf(refOf(n)); }
 function hull(fs) {
   fs = fs.filter(Boolean);
   if (!fs.length) return null;
@@ -1852,96 +886,6 @@ function toggle(list) {
   select(p.indexOf(it) >= 0 ? p.filter(function (n) { return n !== it; }) : p.concat([it]));
 }
 
-function opAt(r, op, more) { return Object.assign(addr(r), { lang: r.lang, id: r.id, op: op }, more || {}); }
-function opFor(n, op, more) { return opAt(refOf(n), op, more); }
-function touches(r, o) {
-  if (o.op === 'layout-add') return false;
-  if (isWhole(o)) return r.file === (o.op === 'page-copy' ? o.of : o.op === 'page-del' ? o.file : null);
-  if (isRename(o) || o.op === 'layout-copy' || drops(o)) return isLayer(r) && r.layout === o.layout;
-  if (!sameWhere(r, o) || r.id !== o.id) return false;
-  if (o.op === 'delete' || /^row-/.test(o.op)) return true;
-  return /^para-/.test(o.op) && r.lang === o.lang && !r.cell;
-}
-function act(list, keepGhost) {
-  if (cur) commit();
-  if (!list.length) return;
-  var x = { ops: [], took: [] };
-  list.forEach(function (o) {
-    Object.keys(pend).forEach(function (k) {
-      var r = pend[k];
-      if (!touches(r, o)) return;
-      if (dirtyOf(r) && !/^(delete|layout-del|page-del)$/.test(o.op)) x.ops.push(opAt(r, 'text', r.cell ? { value: r.value, cell: r.cell } : { value: r.value }));
-      x.took.push(r);
-      delete pend[k];
-    });
-    x.ops.push(o);
-  });
-  if (!keepGhost) list.forEach(function (o) { if (o.op === 'bbox') ghost[refKey(o)] = o.value.slice(); });
-  past.push(x);
-  future = [];
-  stageOps(x);
-}
-function filesOf(x) { var f = {}; x.ops.forEach(function (o) { if (!/^page-(order|hide|show)$/.test(o.op)) f[o.file] = 1; }); return Object.keys(f).filter(known); }
-function stageOps(x) {
-  x.took.forEach(function (r) { delete pend[r.key]; });
-  (x.later || []).forEach(function (r) { pend[r.key] = r; });
-  ops = ops.concat(x.ops);
-  layPages();
-  filesOf(x).forEach(preview);
-  emit();
-}
-function unstageOps(x) {
-  ops = ops.filter(function (o) { return x.ops.indexOf(o) < 0; });
-  x.later = Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return x.ops.some(function (o) { return touches(r, o); }); });
-  x.later.forEach(function (r) { delete pend[r.key]; });
-  x.took.forEach(function (r) { pend[r.key] = r; });
-  layPages();
-  filesOf(x).forEach(preview);
-  emit();
-}
-function shownOn(file) {
-  var paged = ops.some(isList), list = ops.filter(function (o) { return paged || file === DECK_FILE || o.file === file || isLayer(o) || o.op === 'layout'; });
-  var texts = dirty().filter(isLayer).map(function (r) { return opAt(r, 'text', r.cell ? { value: r.value, cell: r.cell } : { value: r.value }); });
-  return list.length || texts.length ? { ops: list, texts: texts } : null;
-}
-function preview(file) {
-  if (!known(file)) return Promise.resolve();
-  var sent = shownOn(file), mine = sent ? sent.ops.filter(function (o) { return o.file === file; }) : [], named = sent ? sent.ops.map(function (o) { return o.value; }) : [], n = asked[file] = (asked[file] || 0) + 1, at = ++paints;
-  var ask = sent ? post('api/preview', { file: file, ops: sent.ops, texts: sent.texts }) : get('api/page?file=' + encodeURIComponent(file));
-  waiting++;
-  return ask.then(function (res) {
-    waiting--;
-    if (asked[file] !== n) return;
-    if (res.code !== 200) { D.toast(res.body.error || t('预览没出来', 'Preview failed'), 5000); return; }
-    if (!sent) { apply(res.body, at); return; }
-    if (res.body.failed) {
-      var bad = sent.ops[res.body.failed.at], deck = res.body.raws[DECK_FILE], names = deck && isObj(deck.layouts) ? Object.keys(deck.layouts) : [];
-      if (ops.indexOf(bad) < 0 || bad.value !== named[res.body.failed.at]) return preview(file);
-      if (makes(bad) && names.indexOf(bad.value) >= 0) {
-        relink(bad, freeName(bad.op, bad.layout, names.concat(ops.map(function (o) { return makes(o) || isRename(o) ? o.value : null; }))));
-        renumbered = true;
-        return preview(file);
-      }
-      if (isRename(bad)) relink(bad, bad.layout);
-      aim = null;
-      ops = ops.filter(function (o) { return o !== bad; });
-      past.concat(future).forEach(function (x) { if (x.ops) x.ops = x.ops.filter(function (o) { return o !== bad; }); });
-      past = past.filter(function (x) { return !x.ops || x.ops.length; });
-      future = future.filter(function (x) { return !x.ops || x.ops.length; });
-      say(res.body.failed.error);
-      layPages();
-      emit();
-      if (bad.file !== file) preview(bad.file);
-      return preview(file);
-    }
-    work[file] = mine.length || ops.some(isRename) ? res.body.raw : null;
-    if (file === DECK_FILE) once(Object.keys(raws).concat(pagesNow().map(function (p) { return p.file; }))).forEach(function (f) {
-      var now = res.body.raws[f];
-      if (f !== file) work[f] = now && !same(now, raws[f]) ? now : null;
-    });
-    paintPage(res.body, at);
-  }, function () { waiting--; D.toast(t('预览没出来：本地服务停了', 'Preview failed: the local server stopped'), 4000); });
-}
 function guide(gx, gy) {
   var o = D.current().el.getBoundingClientRect(), k = zoom() * SCALE;
   guideX.style.cssText = gx == null ? '' : 'display:block;left:' + (o.left + gx * k) + 'px;top:' + o.top + 'px;width:1px;height:' + o.height + 'px';
@@ -2162,7 +1106,7 @@ function handleOn(n, d) {
     follow(e, function () { return carry(e, [n], d); });
   };
 }
-function placeBox(fs, ends) {
+export function placeBox(fs, ends) {
   var p = picked(), words = cur && D.current().el.contains(cur.el) ? cur.el.closest('.b[data-id]') : null;
   marksEl.innerHTML = '';
   if (view === 'edit' && p.length > 1) p.forEach(function (n, j) {
@@ -2208,7 +1152,7 @@ function placeBox(fs, ends) {
     frameEl.appendChild(g);
   });
 }
-function warnAfter() {
+export function warnAfter() {
   var list = checkAfter.map(nodeAt).filter(Boolean), page = D.current().el, w = page.offsetWidth / SCALE, h = page.offsetHeight / SCALE;
   checkAfter = [];
   list.some(function (n) {
@@ -2293,7 +1237,7 @@ function useImage(n, file) {
     post('api/asset', { data: reader.result, name: file.name, near: b && typeof b.image === 'string' ? b.image : '' }).then(function (res) {
       if (res.code !== 200) { D.toast(res.body.error || t('图没存上', 'The image was not stored'), 5000); return; }
       if (res.body.token) D.applied[res.body.token] = 1;
-      if (stored.indexOf(res.body.src) < 0) stored.push(res.body.src);
+      keepStored(res.body.src);
       act([opAt(r, 'image', { src: res.body.src })].concat(list));
       sels = [r];
       placeBox();
@@ -2317,35 +1261,11 @@ function paraOp(n, op, at, more) {
   act([opFor(n, op, Object.assign({ at: at }, more || {}))]);
   select([n]);
 }
-function rowOp(n, op, at, more) {
+export function rowOp(n, op, at, more) {
   var b = rawOf(n);
   if (op === 'row-del' && b && rowsOf(b).length < 2) { tip('只剩一行了。要删整个表格，选中它按 Delete'); return; }
   act([opFor(n, op, Object.assign({ at: at }, more || {}))]);
   select([n]);
-}
-function typingPara() { var r = selRange(); return r && !cur.el.hasAttribute('data-cell') ? paraOf(r.startContainer) : null; }
-function addLine() {
-  var p = typingPara();
-  if (!p) return;
-  var r = document.createRange();
-  r.selectNodeContents(p);
-  r.collapse(false);
-  getSelection().removeAllRanges();
-  getSelection().addRange(r);
-  undoable(breakHere);
-}
-function dropLine() {
-  var p = typingPara(), other = p && (sibling(p, -1) || sibling(p, 1));
-  if (!other) { tip('只剩一段了。要删整块，选中它按 Delete'); return; }
-  undoable(function () { p.remove(); caretAtStart(other); });
-}
-function typingCell() { return cur && cur.el.hasAttribute('data-cell') ? cur.el : null; }
-function cellRow(op) {
-  var c = typingCell();
-  if (!c) return;
-  var n = c.closest('.b[data-id]'), r = +c.getAttribute('data-cell').split(',')[0];
-  commit();
-  rowOp(n, op, op === 'row-add' ? r + 1 : r);
 }
 
 function sec(into, name) { var g = el('div', 'sh-sec'); g.appendChild(el('div', 'sh-sec-h', name)); into.appendChild(g); return g; }
@@ -2438,6 +1358,12 @@ function geometry(into, n) {
   row(g, '位置', [el('span', 'sh-unit', '横'), field(0, '横向位置'), el('span', 'sh-unit', '竖'), field(1, '竖向位置')]);
   row(g, '大小', [el('span', 'sh-unit', '宽'), field(2, '宽'), el('span', 'sh-unit', '高'), field(3, '高')]);
 }
+
+export function moveSels(to) { sels.forEach(function (o) { o.file = to(o.file); }); }
+export function clearGhost() { ghost = {}; }
+export function dropGhost(file) { Object.keys(ghost).forEach(function (k) { if (JSON.parse(k)[0] === file) delete ghost[k]; }); }
+export function ghostOps(list) { list.forEach(function (o) { if (o.op === 'bbox') ghost[refKey(o)] = o.value.slice(); }); }
+export function movePicks(to) { picks = picks.map(to); if (pickFrom) pickFrom = to(pickFrom); }
 
 export function mount() {
   D.applied = D.applied || {};
@@ -2585,14 +1511,7 @@ export function mount() {
   D.shell = { view: function () { return view; }, set: setView, select: select, sel: one };
   get('api/edit').then(function (res) {
     if (res.code !== 200) { D.toast(res.body.error); return; }
-    served = true;
-    local = !!res.body.local;
-    revs = res.body.revs;
-    raws = res.body.raws;
-    disk = res.body.pages;
-    taken = res.body.taken;
-    laid = JSON.stringify(pagesNow().map(function (p) { return [p.file, p.hidden]; }));
-    hadHistory = !!res.body.undo;
+    open(res.body);
     if (!local) return;
     [top, left, status].forEach(function (n) { document.body.appendChild(n); });
     document.body.classList.add('ed-can');
