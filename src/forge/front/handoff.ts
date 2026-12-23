@@ -107,8 +107,7 @@ export async function redoAsk(ask: View): Promise<void> {
   if (!id) return say("找不到撤销的那条记录，到「改动历史」里撤");
   return turnBack({ id, by: who() }, () => say("恢复这处了"));
 }
-async function undoingOf({ said, by, page }: View): Promise<string | undefined> {
-  const { body } = (await get("api/changes")) as Reply, start = `「${said.trim().slice(0, 12)}`;
-  const hits = (body.changes ?? []).filter((c: Record<string, string>) => c.op === "ai-undo" && c.what === `撤销 ${by} 的改动` && c.label!.startsWith(start) && (page === null || c.page === page));
-  return hits.length === 1 ? hits[0].id : undefined;
+async function undoingOf({ id }: View): Promise<string | undefined> {
+  const { body } = (await get("api/changes")) as Reply;
+  return (body.changes ?? []).find((c: Record<string, string>) => c.ask === id)?.id;
 }

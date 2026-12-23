@@ -1194,7 +1194,7 @@ function cellChange(old: Json | undefined, now: Json | undefined): { at: string;
 
 export type Listed = Where & {
   id: string; ts: string; by: string; op: Recorded; what: string; label: string; page: string; lang: string; block: string;
-  batch: string | null; old: string; new: string; sync: string[];
+  batch: string | null; old: string; new: string; sync: string[]; ask: string | null;
 };
 
 const oneLine = (name: string) => name.replace(/\s*\n\s*/g, " ");
@@ -1210,7 +1210,7 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
     id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.ask ? `「${clip(c.ask.said)}」` : c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "隐藏这一页" : c.op === "page-show" ? "取消隐藏" : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.block}`), ...whereOf(partOf(c)),
     page: partName(partOf(c)), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,
     old: cell ? cell.old : textual ? plain(step?.old) : "", new: cell ? cell.new : textual ? plain(step?.new) : "",
-    sync: textual ? langs.filter(l => !touched.has(l)) : [],
+    sync: textual ? langs.filter(l => !touched.has(l)) : [], ask: c.ask?.id ?? null,
   };
 }
 

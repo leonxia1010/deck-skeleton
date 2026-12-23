@@ -378,7 +378,7 @@ describe("改了什么、撤销这一处", () => {
       expect(did[3].keys.sort()).toEqual(["corner_radius", "fill"]);
       await undoAndBack(deck, ask, before);
       const { changes } = (await deck.call("GET", "/api/changes")).body;
-      expect(changes.at(-1)).toMatchObject({ op: "ai-undo", by: "小周", what: "撤销 Codex 的改动", label: "「整页调一下」", page: "summary" });
+      expect(changes.at(-1)).toMatchObject({ op: "ai-undo", by: "小周", what: "撤销 Codex 的改动", label: "「整页调一下」", page: "summary", ask });
       expect(deck.text("review/changes.md")).toContain("[撤销 Codex 的改动] 「整页调一下」");
     }));
 
