@@ -6,13 +6,16 @@ import { pageName } from "../deck/names.ts";
 import { langName } from "../deck/build.ts";
 import { Conflict } from "../deck/pages.ts";
 import { sha1 } from "../deck/serve.ts";
+import { blockType } from "../pptx/schema.ts";
 import { DECK_FILE, type Json, type Raw } from "./deck.ts";
 import { formatForge, patchForge } from "./format.ts";
-import { type Frame, frameOf, lineTo, reframe } from "./frame.ts";
+import { type Frame, frameOf, isFrame, lineTo, reframe } from "./frame.ts";
+import { addedWhat, freshId, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
 import { blankPage, layoutIn, leftOver, namesUsed, pagesLabel, pagesNow, pagesSeen, PAGES, readPages, rewindPages, writePages, type Pages, type Placed, type Written } from "./pages.ts";
 import { json, leaf, list, maybe, number, object, oneOf, raw, rule, type Shaped, text, textOrNull } from "./shape.ts";
+import { STYLES } from "./style.ts";
 
-const OPS = ["text", "bbox", "line", "fill", "image", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show"] as const;
+const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show"] as const;
 type Op = (typeof OPS)[number];
 
 export type Where = { file: string; layout?: string };
@@ -23,19 +26,19 @@ type Sheet = Shaped<typeof SHEET>;
 type Cut = Shaped<typeof CUT>;
 type History = { applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
-type Edit = Where & { rev: string; lang: string; id: string; op: Op; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; moved?: string[] };
+type Edit = Where & { rev: string; lang: string; id: string; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; batch?: string; what?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; moved?: string[] };
 type Doc = { file: string; part: Part; rev: string; text: string; raw: Raw; langs: string[] };
 type Spot = { list: Raw[]; k: number; in?: string };
 
 const HISTORY = join("review", "changes.json");
 const NOTES = join("review", "changes.md");
 const TEXT_OPS: readonly Op[] = ["text", "para-add", "para-del", "para-move"];
-const JOINABLE: readonly Op[] = ["bbox", "fill", "line"];
+const JOINABLE: readonly Op[] = ["bbox", "fill", "set", "line"];
 const SHEETS: readonly Op[] = ["layout-add", "layout-copy", "layout-del"];
 const LISTS: readonly Op[] = ["page-add", "page-copy", "page-del", "page-order"];
 const HIDES: readonly Op[] = ["page-hide", "page-show"];
 const PAGED: readonly Op[] = ["layout", "rename", ...SHEETS, ...LISTS, ...HIDES];
-const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", image: "换图", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏" };
+const WHAT: Record<Op, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", set: "改样式", image: "换图", add: "加一样", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏" };
 const CLASH = Symbol("clash");
 const PAGE = "";
 const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
@@ -274,6 +277,18 @@ function synced(doc: Doc, edit: Edit, block: Raw, key: string, value: Json): Ste
   return [keyStep(edit.lang, block, key, value), ...twins];
 }
 
+function styleSteps(doc: Doc, edit: Edit, block: Raw, deck: Raw): Step[] {
+  const { what, on, read, write } = STYLES[edit.key!]!, value = edit.value!, kind = blockType(block);
+  if (!on.some(k => k === kind)) throw new Conflict(`块 ${edit.id} 不能${what}`);
+  if (kind === "line" && value === null) throw new Conflict("线不能没有颜色。要去掉整条线，用 delete");
+  const styles = isRaw(deck.styles) ? deck.styles : {}, now = read(block, styles);
+  return [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
+    const twin = lang === edit.lang ? block : blockIn(doc, lang, edit.id);
+    if (!twin || blockType(twin) !== kind || read(twin, styles) !== now) return [];
+    return Object.entries(write(twin, value, styles)).map(([key, to]) => keyStep(lang, twin, key, to));
+  });
+}
+
 function frameSteps(doc: Doc, edit: Edit, block: Raw, to: Frame): Step[] {
   const from = frameOf(block);
   if (!from) throw new Conflict(`块 ${edit.id} 没有能算出来的位置，挪不了`);
@@ -409,15 +424,33 @@ function storeData(root: string, data: string, name: string | undefined, old: Js
   return storedImage(root, typeof old === "string" ? old : "", name ?? "image.png", head.slice(5).split(";")[0]!, bytes);
 }
 
-function imageSrc(root: string, edit: Edit, old: Json | undefined): string {
-  if (typeof edit.data === "string") return storeData(root, edit.data, edit.name, old);
-  const src = edit.src;
+function insideSrc(root: string, src: string | undefined): string {
   if (typeof src !== "string" || !src || isAbsolute(src) || src.split(/[/\\]/).includes("..")) throw new BadRequest("换图要写 src（稿子目录里的路径，如 assets/x.png）或 data");
   if (!existsSync(join(root, src))) throw new Conflict(`${src} 不在稿子目录里`);
   return src;
 }
 
-function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
+function imageSrc(root: string, edit: Edit, old: Json | undefined): string {
+  return typeof edit.data === "string" ? storeData(root, edit.data, edit.name, old) : insideSrc(root, edit.src);
+}
+
+function neighbours(list: readonly Raw[], k: number): { prev?: string | null; next?: string | null } {
+  const idAt = (at: number) => (at < 0 || at >= list.length ? null : typeof list[at]!.id === "string" ? (list[at]!.id as string) : undefined);
+  return { prev: idAt(k - 1), next: idAt(k + 1) };
+}
+
+function addSteps(root: string, deck: Raw, doc: Doc, edit: Edit): Step[] {
+  const lists = doc.langs.map(lang => ({ lang, list: blocksOf(doc.raw, doc.part, lang) }));
+  const missing = lists.find(({ lang, list }) => !list && (lang === edit.lang || doc.part.kind !== "page" || isRaw(doc.raw[lang])));
+  if (missing) throw new Conflict(`${placeOf(doc.part)} 里没有 ${missing.lang} 的块列表，加不了。先让 AI 补上`);
+  const v = edit.value as New;
+  if (v.src !== undefined) insideSrc(root, v.src);
+  const block = newBlock(root, edit.id, v, deck, lists.find(x => x.lang === edit.lang)!.list!);
+  return [...lists.filter(x => x.lang === edit.lang), ...lists.filter(x => x.lang !== edit.lang)].flatMap(({ lang, list }) =>
+    list ? [{ lang, at: list.length, ...neighbours([...list, block], list.length), new: structuredClone(block) }] : []);
+}
+
+function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Step[] {
   switch (edit.op) {
     case "text":
       if (edit.cell) return cellSteps(edit, block);
@@ -425,8 +458,8 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
       return [keyStep(edit.lang, block, textKey(block), edit.value!)];
     case "bbox": {
       const v = edit.value;
-      if (!Array.isArray(v) || v.length !== 4 || !v.every(n => typeof n === "number" && Number.isFinite(n)) || (v[2] as number) < 0 || (v[3] as number) < 0) throw new BadRequest("value 要写 [左, 上, 宽, 高]，单位 pt，宽高不能是负数");
-      return frameSteps(doc, edit, block, v as Frame);
+      if (!isFrame(v)) throw new BadRequest("value 要写 [左, 上, 宽, 高]，单位 pt，宽高不能是负数");
+      return frameSteps(doc, edit, block, v);
     }
     case "line": {
       const v = edit.value;
@@ -442,6 +475,8 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
       if (edit.value !== null && (typeof edit.value !== "string" || !edit.value)) throw new BadRequest("value 要写颜色，如 \"#accent1\"；不填色写 null");
       if (edit.value === null && (block.fill ?? "none") === "none") return [];
       return synced(doc, edit, block, "fill", edit.value ?? "none");
+    case "set":
+      return styleSteps(doc, edit, block, deck);
     case "image":
       if (!("image" in block)) throw new Conflict(`块 ${edit.id} 不是图片`);
       return synced(doc, edit, block, "image", imageSrc(root, edit, block.image));
@@ -449,8 +484,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
       return [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
         const spot = find(blocksOf(doc.raw, doc.part, lang), edit.id);
         if (!spot) return [];
-        const idAt = (k: number) => (k < 0 || k >= spot.list.length ? null : typeof spot.list[k]!.id === "string" ? (spot.list[k]!.id as string) : undefined);
-        return [{ lang, at: spot.k, prev: idAt(spot.k - 1), next: idAt(spot.k + 1), ...(spot.in === undefined ? {} : { in: spot.in }), old: spot.list[spot.k]! }];
+        return [{ lang, at: spot.k, ...neighbours(spot.list, spot.k), ...(spot.in === undefined ? {} : { in: spot.in }), old: spot.list[spot.k]! }];
       });
     case "para-add":
     case "para-del":
@@ -460,6 +494,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
     case "row-del":
     case "row-move":
       return rowSteps(doc, edit, edit.op === "row-add");
+    case "add":
     case "layout":
     case "rename":
     case "layout-add":
@@ -471,7 +506,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
     case "page-order":
     case "page-hide":
     case "page-show":
-      throw new BadRequest("版式和整页不按块改");
+      throw new BadRequest("加块、版式和整页不按现有的块改");
   }
 }
 
@@ -738,7 +773,7 @@ function parseEdit(body: Json): Edit {
   if (!isRaw(body)) throw new BadRequest("要的是一个 JSON 对象");
   if (!OPS.includes(body.op as Op)) throw new BadRequest(`op 只能是 ${OPS.join("、")}`);
   const paged = PAGED.includes(body.op as Op), listed = LISTS.includes(body.op as Op);
-  for (const k of body.op === "page-add" || body.op === "page-order" ? ["file"] : paged ? ["file", "rev"] : ["file", "rev", "lang", "id"]) if (typeof body[k] !== "string" || !body[k]) throw new BadRequest(`要写 ${k}`);
+  for (const k of body.op === "page-add" || body.op === "page-order" ? ["file"] : paged ? ["file", "rev"] : body.op === "add" ? ["file", "rev", "lang"] : ["file", "rev", "lang", "id"]) if (typeof body[k] !== "string" || !body[k]) throw new BadRequest(`要写 ${k}`);
   if (body.layout !== undefined && (typeof body.layout !== "string" || !body.layout || body.file !== DECK_FILE)) throw new BadRequest(`layout 要写版式的名字，只在 file 是 ${DECK_FILE} 时写`);
   if (SHEETS.includes(body.op as Op) && body.file !== DECK_FILE) throw new BadRequest(`新建、复制、删除版式要写 file: ${DECK_FILE}`);
   if ((body.op === "layout-copy" || body.op === "layout-del") && body.layout === undefined) throw new BadRequest("要写 layout：复制或删除哪个版式");
@@ -747,9 +782,21 @@ function parseEdit(body: Json): Edit {
   if (body.revs !== undefined && !(isRaw(body.revs) && Object.values(body.revs).every(r => typeof r === "string"))) throw new BadRequest("revs 要写成 {\"文件\": \"版本\"}");
   if (body.by !== undefined && typeof body.by !== "string") throw new BadRequest("by 要写成文字");
   if (body.join !== undefined && typeof body.join !== "string") throw new BadRequest("join 要写上一步改动的编号");
+  for (const k of ["batch", "what"]) if (body[k] !== undefined && !(body.op === "text" && typeof body[k] === "string" && body[k])) throw new BadRequest(`${k} 要写成文字，只在 op 是 text 时写`);
   const cell = body.cell;
   if (cell !== undefined && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every(n => typeof n === "number" && Number.isInteger(n) && n >= 0))) throw new BadRequest("cell 要写 [行, 格]，从 0 数，只在 op 是 text 时写");
   if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined) throw new BadRequest("挪的时候要写 to：挪到第几个，从 0 数");
+  if (body.op === "set") {
+    const field = typeof body.key === "string" && Object.hasOwn(STYLES, body.key) ? STYLES[body.key]! : null;
+    if (!field) throw new BadRequest(`key 只能是 ${Object.keys(STYLES).join("、")}`);
+    const fault = field.value.fault(body.value);
+    if (fault) throw new BadRequest(`value ${fault.says}`);
+  }
+  if (body.op === "add") {
+    const fault = NEW.fault(body.value);
+    if (fault) throw new BadRequest(`value ${fault.at}${fault.says}`);
+    if (body.id !== undefined && (typeof body.id !== "string" || !body.id)) throw new BadRequest("id 要写成文字；不写就由服务起");
+  }
   return { ...(body as Omit<Edit, "by">), ...(paged ? { lang: "", id: PAGE } : {}), by: (body.by as string | undefined) ?? "" };
 }
 
@@ -819,17 +866,28 @@ export function pageState(root: string, file: string, shown: Shown): { rev: stri
   return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
 }
 
+function withId(root: string, e: Edit, doc: Doc, deck: Raw, pages: () => Raw[]): Edit {
+  if (e.op !== "add") return e;
+  const near = [doc.raw, ...(doc.part.kind === "page" ? [deck] : pages())];
+  if (e.id === undefined) return { ...e, id: freshId(root, near) };
+  if (near.flatMap(idsWithin).includes(e.id)) throw new Conflict(`已经有一块的 id 是 ${e.id}，加不了。换一个 id，或者不写，由服务起`, doc.rev);
+  return e;
+}
+
 function stepsFor(root: string, doc: Doc, e: Edit, deck: Raw): Step[] {
   if (e.op === "layout") return layoutSteps(deck, doc, e);
   if (HIDES.includes(e.op)) return hideSteps(doc, e);
   if (!doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
+  if (e.op === "add") return addSteps(root, deck, doc, e);
   const block = blockIn(doc, e.lang, e.id);
   if (!block) throw new Conflict(`${label(doc.part, e.lang, e.id)} 不在了，刷新再改`, doc.rev);
   if (block.keep !== undefined && e.op !== "delete") throw new Conflict("这是原件（模板里搬不过来的东西），只能删，不能挪、不能改");
-  return stepsOf(root, doc, e, block).filter(s => s.key === undefined || !same(s.old, s.new));
+  return stepsOf(root, doc, e, block, deck).filter(s => s.key === undefined || !same(s.old, s.new));
 }
 
 function whatOf(e: Edit, steps: readonly Step[]): string | undefined {
+  if (e.op === "add") return addedWhat(e.value as New);
+  if (e.op === "set") return STYLES[e.key!]!.what;
   if (e.op !== "bbox") return undefined;
   const mine = steps.find(s => s.lang === e.lang && s.key === "bbox");
   const size = (v: Json | undefined) => (Array.isArray(v) ? JSON.stringify(v.slice(2)) : "");
@@ -847,15 +905,16 @@ function joinSteps(before: readonly Step[], steps: readonly Step[]): Step[] {
 }
 
 export function edit(root: string, body: Json, shown: Shown): Done {
-  const e = parseEdit(body);
+  const given = parseEdit(body);
   const history = readHistory(root);
-  if (LISTS.includes(e.op)) return listEdit(root, e, history, shown);
-  const doc = load(root, e, shown);
-  if (!PAGED.includes(e.op) && !doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
+  if (LISTS.includes(given.op)) return listEdit(root, given, history, shown);
+  const doc = load(root, given, shown), deck = deckRaw(root);
+  if (!PAGED.includes(given.op) && !doc.langs.includes(given.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
+  const e = withId(root, given, doc, deck, () => pagesNow(root).map(f => pageRaw(root, f)));
   const seen = seenDoc(doc, e, shown);
   if (e.op === "rename") return renameEdit(root, e, doc, seen, history, shown);
   if (SHEETS.includes(e.op)) return sheetEdit(root, e, doc, seen, history, shown);
-  const steps = stepsFor(root, doc, e, deckRaw(root));
+  const steps = stepsFor(root, doc, e, deck);
   if (!steps.length) return done(e.file, seen.rev, null, history);
   const moved = (lang: string) => label(doc.part, lang, e.id);
   apply(doc, e.id, steps, true, moved);
@@ -863,10 +922,10 @@ export function edit(root: string, body: Json, shown: Shown): Done {
   const rev = store(root, doc, shown);
   if (seen !== doc) apply(seen, e.id, steps, true, moved);
   const last = history.applied.at(-1);
-  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && last.file === e.file && last.layout === e.layout && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
+  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && (e.op !== "set" || last.what === whatOf(e, steps)) && last.file === e.file && last.layout === e.layout && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
   const all = into ? joinSteps(into.steps, steps) : steps;
-  const what = whatOf(e, all);
-  const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, ...whereOf(doc.part), lang: e.lang, block: e.id, steps: all, ...(what ? { what } : {}) };
+  const what = e.what ?? whatOf(e, all);
+  const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, ...whereOf(doc.part), lang: e.lang, block: e.id, steps: all, ...(e.batch === undefined ? {} : { batch: e.batch }), ...(what ? { what } : {}) };
   if (into) history.applied.pop();
   if (all.length) history.applied.push(change);
   history.undone = [];
@@ -874,18 +933,18 @@ export function edit(root: string, body: Json, shown: Shown): Done {
   return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
 }
 
-export type Preview = { file: string; raw: Raw; given: ReadonlyMap<string, Raw>; pages: string[]; failed: { at: number; error: string } | null };
+export type Preview = { file: string; raw: Raw; given: ReadonlyMap<string, Raw>; pages: string[]; added: { at: number; id: string }[]; failed: { at: number; error: string } | null };
 
-export function preview(root: string, body: Json, shown: Shown): Preview {
-  if (!isRaw(body) || typeof body.file !== "string" || !Array.isArray(body.ops)) throw new BadRequest("要写 file 和 ops");
-  const texts = body.texts ?? [];
-  if (!Array.isArray(texts) || !texts.every(op => isRaw(op) && op.op === "text")) throw new BadRequest("texts 里只能写改字：[{\"op\": \"text\", …}]");
+type Desk = { docOf: (file: Json | undefined) => Doc; docs: ReadonlyMap<string, Doc>; pages: () => string[]; added: Preview["added"]; run: (ops: readonly Json[]) => Preview["failed"]; typeIn: (texts: readonly Json[]) => void };
+
+function desk(root: string, home: string | undefined, shown: Shown): Desk {
   const docs = new Map<string, Doc>();
   const docOf = (file: Json | undefined): Doc => {
     if (typeof file !== "string") throw new BadRequest("ops 里的 file 要写成文字");
     if (!docs.has(file)) docs.set(file, load(root, { file }, shown));
     return docs.get(file)!;
   };
+  const added: Preview["added"] = [];
   let list = pagesNow(root);
   const turn = (op: Raw): void => {
     const e = parseEdit({ ...op, rev: op.rev ?? "-", pages: list }), deck = docOf(DECK_FILE);
@@ -896,11 +955,12 @@ export function preview(root: string, body: Json, shown: Shown): Preview {
     }
     list = next.map(p => p.file);
   };
-  const step = (op: Json): void => {
+  const step = (op: Json, at: number): void => {
     if (!isRaw(op)) throw new BadRequest("ops 里每一条都要是 {…}");
     if (LISTS.includes(op.op as Op)) return turn(op);
-    const doc = docOf(op.file ?? body.file);
-    const e = parseEdit({ ...op, file: doc.file, rev: doc.rev });
+    const doc = docOf(op.file ?? home);
+    const given = parseEdit({ ...op, file: doc.file, rev: doc.rev }), deck = docOf(DECK_FILE).raw;
+    const e = withId(root, given, doc, deck, () => list.map(f => docOf(f).raw));
     if (e.op === "image" && e.data !== undefined) throw new BadRequest("预览里换图要写 src，先用 /api/asset 存图");
     const pages = () => list.map(docOf);
     if (SHEETS.includes(e.op)) {
@@ -914,27 +974,45 @@ export function preview(root: string, body: Json, shown: Shown): Preview {
       return;
     }
     const here = { ...doc, part: partOf(e) };
-    apply(here, e.id, stepsFor(root, here, e, docOf(DECK_FILE).raw), true, lang => label(here.part, lang, e.id));
+    apply(here, e.id, stepsFor(root, here, e, deck), true, lang => label(here.part, lang, e.id));
+    if (e.op === "add") added.push({ at, id: e.id });
   };
-  const file = body.file, main = () => docs.get(file)?.raw ?? {};
-  const given = () => new Map([...docs].map(([file, doc]) => [file, doc.raw]));
-  for (const [at, op] of body.ops.entries()) {
-    try {
-      step(op);
-    } catch (err) {
-      if (!(err instanceof Conflict || err instanceof BadRequest)) throw err;
-      return { file, raw: main(), given: given(), pages: list, failed: { at, error: err.message } };
+  const run = (ops: readonly Json[]): Preview["failed"] => {
+    for (const [at, op] of ops.entries()) {
+      try {
+        step(op, at);
+      } catch (err) {
+        if (!(err instanceof Conflict || err instanceof BadRequest)) throw err;
+        return { at, error: err.message };
+      }
     }
-  }
-  const raw = structuredClone(docOf(file).raw);
-  for (const op of texts) {
-    try {
-      step(op);
-    } catch (err) {
-      if (!(err instanceof Conflict)) throw err;
+    return null;
+  };
+  const typeIn = (texts: readonly Json[]): void => {
+    for (const [at, op] of texts.entries()) {
+      try {
+        step(op, at);
+      } catch (err) {
+        if (!(err instanceof Conflict)) throw err;
+      }
     }
-  }
-  return { file, raw, given: given(), pages: list, failed: null };
+  };
+  return { docOf, docs, pages: () => list, added, run, typeIn };
+}
+
+function typedIn(body: Raw): Json[] {
+  const texts = body.texts ?? [];
+  if (!Array.isArray(texts) || !texts.every(op => isRaw(op) && op.op === "text")) throw new BadRequest("texts 里只能写改字：[{\"op\": \"text\", …}]");
+  return texts;
+}
+
+export function preview(root: string, body: Json, shown: Shown): Preview {
+  if (!isRaw(body) || typeof body.file !== "string" || !Array.isArray(body.ops)) throw new BadRequest("要写 file 和 ops");
+  const file = body.file, texts = typedIn(body), { docOf, docs, pages, added, run, typeIn } = desk(root, file, shown);
+  const failed = run(body.ops);
+  const raw = failed ? (docs.get(file)?.raw ?? {}) : structuredClone(docOf(file).raw);
+  if (!failed) typeIn(texts);
+  return { file, raw, given: new Map([...docs].map(([name, doc]) => [name, doc.raw])), pages: pages(), added, failed };
 }
 
 export function storeAsset(root: string, body: Json): { src: string } {
@@ -1238,50 +1316,65 @@ function textKeyOf(block: Raw): string | null {
   return SHAPES.find(k => k in block) ?? null;
 }
 
-export type Hit = Where & { page: string; lang: string; id: string; cell: string; old: string; new: string };
+type Hit = Where & { page: string; lang: string; id: string; cell: string; old: string; new: string };
+type Found = Omit<Hit, "cell"> & { cell: Cell | null; value: Json };
+type Swap = { part: Part; lang: string; block: Raw; spots: { cell: Cell | null; old: Json; now: Json }[]; steps: Step[] };
+
+function swapsIn(doc: Doc, langs: readonly string[], find: string, to: string): Swap[] {
+  const parts: Part[] = doc.file === DECK_FILE ? [{ kind: "master" }, ...layoutsIn(doc.raw).map((name): Part => ({ kind: "layout", name }))] : [doc.part];
+  return parts.flatMap(part => langs.flatMap(lang => walk(blocksOf(doc.raw, part, lang)).flatMap(block => {
+    const spots: Swap["spots"] = [], steps: Step[] = [];
+    const swap = (cell: Cell | null, old: Json): Json => {
+      const now = swapText(old, find, to)!;
+      if (!same(now, old)) spots.push({ cell, old, now });
+      return now;
+    };
+    const key = textKeyOf(block);
+    if (key !== null) steps.push(keyStep(lang, block, key, swap(null, block[key]!)));
+    if (Array.isArray(block.table)) {
+      const table = block.table.map((row, r) => {
+        const cells = (list: readonly Json[]) => list.map((cell, c) => swap([r, c], cell));
+        return Array.isArray(row) ? cells(row) : isRaw(row) && Array.isArray(row.tr) ? { ...row, tr: cells(row.tr) } : row;
+      });
+      steps.push(keyStep(lang, block, "table", table));
+    }
+    return spots.length ? [{ part, lang, block, spots, steps: steps.filter(s => !same(s.old, s.new)) }] : [];
+  })));
+}
+
+function asked(root: string, body: Raw): { find: string; to: string; langs: string[]; batch: string; what: string } {
+  const { find, to = "" } = body;
+  if (typeof find !== "string" || !find) throw new Conflict("要查找的字是空的");
+  if (typeof to !== "string") throw new BadRequest("to 要写成文字");
+  if (to && !to.trim()) throw new Conflict("替换成的字里只有空白");
+  const all = langsOf(root), wanted = Array.isArray(body.langs) && body.langs.length ? body.langs : all;
+  return { find, to, langs: all.filter(l => wanted.includes(l)), batch: "b" + Date.now().toString(36), what: `全部替换：${find} → ${to}` };
+}
+
+const hitsOf = ({ part, lang, block, spots }: Swap): Found[] =>
+  spots.map(({ cell, old, now }) => ({ ...whereOf(part), page: partName(part), lang, id: block.id as string, cell, old: plain(old), new: plain(now), value: now }));
+
+export function findAll(root: string, body: Json, shown: Shown): { hits: Found[]; batch: string; what: string } {
+  if (!isRaw(body)) throw new BadRequest("要的是一个 JSON 对象");
+  const { find, to, langs, batch, what } = asked(root, body), ops = body.ops ?? [], texts = typedIn(body);
+  if (!Array.isArray(ops)) throw new BadRequest("ops 要写成列表 […]");
+  const { docOf, pages, run, typeIn } = desk(root, undefined, shown), failed = run(ops);
+  if (failed) throw new Conflict(failed.error);
+  typeIn(texts);
+  return { hits: [DECK_FILE, ...pages()].flatMap(file => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)), batch, what };
+}
 
 export function replaceAll(root: string, body: Json, shown: Shown): { hits: Hit[]; batch: string | null; files: string[] } {
   if (!isRaw(body)) throw new BadRequest("要的是一个 JSON 对象");
-  const { find, to = "", by = "" } = body;
-  if (typeof find !== "string" || !find) throw new Conflict("要查找的字是空的");
-  if (typeof to !== "string" || typeof by !== "string") throw new BadRequest("to 和 by 要写成文字");
-  if (to && !to.trim()) throw new Conflict("替换成的字里只有空白");
-  const all = langsOf(root);
-  const wanted = Array.isArray(body.langs) && body.langs.length ? all.filter(l => (body.langs as Json[]).includes(l)) : all;
+  const { find, to, langs, batch, what } = asked(root, body), { by = "" } = body;
+  if (typeof by !== "string") throw new BadRequest("by 要写成文字");
   const history = body.write === true ? readHistory(root) : null;
-  const batch = "b" + Date.now().toString(36), what = `全部替换：${find} → ${to}`;
   const hits: Hit[] = [], made: Change[] = [], files: string[] = [];
   for (const file of forgeFiles(root)) {
-    const doc = load(root, { file }, shown);
-    const parts: Part[] = file === DECK_FILE ? [{ kind: "master" }, ...layoutsIn(doc.raw).map((name): Part => ({ kind: "layout", name }))] : [doc.part];
-    const changes: Change[] = [];
-    for (const part of parts) for (const lang of wanted) {
-      for (const block of walk(blocksOf(doc.raw, part, lang))) {
-        const id = block.id as string, key = textKeyOf(block);
-        const hit = (cell: string, old: Json | undefined, now: Json | undefined) => hits.push({ ...whereOf(part), page: partName(part), lang, id, cell, old: plain(old), new: plain(now) });
-        const steps: Step[] = [];
-        if (key !== null) {
-          const now = swapText(block[key], find, to)!;
-          if (!same(now, block[key])) {
-            hit("", block[key], now);
-            steps.push(keyStep(lang, block, key, now));
-          }
-        }
-        if (Array.isArray(block.table)) {
-          const table = block.table.map((row, r) => {
-            const swap = (cell: Json, c: number) => {
-              const now = swapText(cell, find, to)!;
-              if (!same(now, cell)) hit(`第 ${r + 1} 行第 ${c + 1} 格`, cell, now);
-              return now;
-            };
-            return Array.isArray(row) ? row.map(swap) : isRaw(row) && Array.isArray(row.tr) ? { ...row, tr: row.tr.map(swap) } : row;
-          });
-          if (!same(table, block.table)) steps.push(keyStep(lang, block, "table", table));
-        }
-        if (steps.length) changes.push({ id: changeId(), ts: stamp(), by, op: "text", ...whereOf(part), lang, block: id, steps, batch, what });
-      }
-    }
-    if (!history || !changes.length) continue;
+    const doc = load(root, { file }, shown), swaps = swapsIn(doc, langs, find, to);
+    hits.push(...swaps.flatMap(hitsOf).map(({ value: _, cell, ...hit }) => ({ ...hit, cell: cell ? `第 ${cell[0] + 1} 行第 ${cell[1] + 1} 格` : "" })));
+    if (!history || !swaps.length) continue;
+    const changes = swaps.map(({ part, lang, block, steps }): Change => ({ id: changeId(), ts: stamp(), by, op: "text", ...whereOf(part), lang, block: block.id as string, steps, batch, what }));
     for (const c of changes) apply({ ...doc, part: partOf(c) }, c.block, c.steps, true, lang => label(partOf(c), lang, c.block));
     store(root, doc, shown);
     made.push(...changes);
