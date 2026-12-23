@@ -1,0 +1,24 @@
+body.pv{background:var(--fe-bg)}
+body.pv #stage{border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #dcdcdc}
+body.pv #pv{--fe-left:min(calc((100vw - 70px)*.63),calc(53vh*var(--fe-ratio)));position:fixed;inset:0;display:grid;grid-template:20px auto minmax(0,1fr) 34px/var(--fe-left) calc(var(--fe-left)/1.7) 1fr;gap:8px 16px;padding:18px;box-sizing:border-box;pointer-events:none;color:var(--fe-ink);font:15px/20px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+body.pv #pv>*,body.pv .pv-side>*{pointer-events:auto}
+body.pv #pv .pv-side{display:contents}
+body.pv #pv .pv-label{margin:0;color:var(--fe-dim);font-size:14px}
+body.pv #pv .fe-pv-at{grid-area:1/1}
+body.pv #pv .fe-pv-seat{grid-area:2/1;aspect-ratio:var(--fe-ratio);pointer-events:none}
+body.pv #pv .pv-side>.pv-label{grid-area:1/2}
+body.pv #pv .pv-side>.pv-label~.pv-label{display:none}
+body.pv #pv .pv-next{grid-area:2/2;align-self:start;border-radius:10px;background:#fff;box-shadow:0 0 0 1px #dcdcdc}
+body.pv #pv .pv-end{color:var(--fe-dim)}
+body.pv #pv .pv-notes{grid-area:3/1/auto/-1;margin:8px 0;padding:16px 20px;border-radius:14px;background:#fff;font-size:22px;line-height:1.7}
+body.pv #pv .pv-notes .nt-empty{color:#8a8a8a}
+body.pv #pv .pv-foot{position:static;grid-area:4/1/auto/-1;height:34px;gap:10px;padding:0;background:none}
+body.pv #pv button{order:1;height:34px;padding:0 11px;border:0;border-radius:9px;background:#fff;color:var(--fe-ink);font-size:15px;line-height:34px}
+body.pv #pv button:hover{background:#f3f3f3}
+body.pv #pv .pv-time{margin:0;color:var(--fe-ink);font-size:18px;font-weight:400}
+body.pv #pv.pv-paused .pv-time{color:var(--fe-red)}
+body.pv #pv .pv-clock{order:2;margin:0;color:var(--fe-dim);font-size:18px}
+body.pv #pv .pv-n{display:none}
+body.pv #pv :is(.pv-foot>button:first-child,.pv-n+button){order:3;min-width:44px;text-align:center;font-size:18px}
+body.pv #pv .pv-foot>button:first-child{margin-left:auto}
+body.pv #ov{background:var(--fe-bg)}

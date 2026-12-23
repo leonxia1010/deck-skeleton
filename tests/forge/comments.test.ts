@@ -1,0 +1,144 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
+import { ForgeService } from "../../src/forge/serve.ts";
+import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+
+const TEMPLATE = join(REPO, "skill-forge", "template");
+
+type Message = { text: string };
+type Thread = { id: string; kind: string; msgs: Message[]; at?: { e: string }; resolved?: boolean };
+type State = { v: number; all: Thread[]; pages: Record<string, { marks: Thread[] }> };
+type Tab = { run: (js: string) => Promise<any>; comment: (id: string, text: string) => Promise<void>; reply: (first: string, text: string) => Promise<void>; remove: (first: string) => Promise<void>; seen: () => Promise<string[]> };
+type Desk = { dir: string; state: () => State; tabs: Tab[] };
+
+const HELPERS = `(() => {
+  const D = window.DECK;
+  const enter = text => {
+    const box = document.querySelector('.fe-cbox.open textarea') || document.querySelector('#rv .fe-cc.on textarea');
+    box.value = text;
+    box.dispatchEvent(new Event('input'));
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  };
+  const card = first => {
+    if (!document.body.classList.contains('rv-open')) document.querySelector('#fe-bar [data-cmd=comment-panel-toggle]').click();
+    const row = [...document.querySelectorAll('#rv .fe-cc')].find(row => row.textContent.includes(first));
+    if (!row.classList.contains('on')) row.querySelector('.fe-cc-main').click();
+  };
+  window.C = {
+    comment(id, text) {
+      D.show(D.list('zh').findIndex(s => s.dataset.page === 'summary'), 'zh');
+      D.shell.select(D.current().el.querySelector('.b[data-id="' + id + '"]:not([data-master])'));
+      dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }));
+      enter(text);
+    },
+    reply(first, text) { card(first); enter(text); },
+    remove(first) {
+      card(first);
+      document.querySelector('#rv .fe-cc.on .fe-acts [title="更多"]').click();
+      const button = () => document.querySelector('#fe-pop.open .fe-danger');
+      button().click();
+      button().click();
+    },
+    seen() {
+      D.show(D.list('zh').findIndex(s => s.dataset.page === 'summary'), 'zh');
+      return [...document.querySelectorAll('.fe-pins .fe-pin')].map(pin => pin.title).sort();
+    },
+  };
+})()`;
+
+describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧批注（真浏览器）", () => {
+  let chrome: Chrome;
+  beforeAll(() => {
+    chrome = Chrome.open(tempDir("forge-comments-chrome-"));
+  });
+  afterAll(async () => {
+    await chrome?.close();
+    cleanUp();
+  });
+
+  async function openTab(url: string): Promise<Tab> {
+    const session = await openPage(chrome);
+    const run = (js: string) => evaluate(chrome, session, js);
+    await chrome.call("Page.navigate", { url }, session);
+    await until("网页拿到改稿状态", () => run(`!!window.DECK && !!window.DECK.ed && document.body.classList.contains('sh')`));
+    await run(HELPERS);
+    return {
+      run,
+      comment: (id, text) => run(`C.comment(${JSON.stringify(id)}, ${JSON.stringify(text)})`),
+      reply: (first, text) => run(`C.reply(${JSON.stringify(first)}, ${JSON.stringify(text)})`),
+      remove: first => run(`C.remove(${JSON.stringify(first)})`),
+      seen: () => run(`C.seen()`),
+    };
+  }
+
+  async function withTabs(count: number, body: (desk: Desk) => Promise<void>, old?: object): Promise<void> {
+    const dir = tempDir("forge-comments-"), file = join(dir, "review", "comments.json");
+    cpSync(TEMPLATE, dir, { recursive: true });
+    if (old) {
+      mkdirSync(join(dir, "review"), { recursive: true });
+      writeFileSync(file, JSON.stringify(old));
+    }
+    const service = new ForgeService(dir);
+    await service.start();
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+    try {
+      const tabs: Tab[] = [];
+      for (let k = 0; k < count; k++) tabs.push(await openTab(`http://127.0.0.1:${server.port}/`));
+      await body({ dir, tabs, state: () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { v: 2, all: [], pages: {} }) });
+    } finally {
+      server.stop(true);
+    }
+  }
+
+  const marks = (state: State) => state.pages.summary?.marks ?? [];
+  const said = (thread: Thread | undefined) => (thread?.msgs ?? []).map(m => m.text).sort();
+
+  test("两个标签同时各写一条：两条都进文件，两个标签上都看得到", () =>
+    withTabs(2, async ({ tabs: [one, two], state }) => {
+      await one!.comment("title", "标题短一点");
+      await two!.comment("sub", "副标题换一句");
+      await until("两条都存进文件", async () => marks(state()).length === 2);
+      expect(marks(state()).map(th => [th.at!.e, said(th)]).sort()).toEqual([["sub", ["副标题换一句"]], ["title", ["标题短一点"]]]);
+      for (const tab of [one!, two!]) await until("标签上两条都在", async () => (await tab.seen()).length === 2);
+      expect(await one!.seen()).toEqual(["标题短一点", "副标题换一句"].sort());
+      expect(await two!.seen()).toEqual(["标题短一点", "副标题换一句"].sort());
+    }));
+
+  test("两个标签同时回同一条：两句回复都留着", () =>
+    withTabs(2, async ({ tabs: [one, two], state }) => {
+      await one!.comment("title", "标题短一点");
+      await until("另一个标签也看到这一条", async () => (await two!.seen()).length === 1);
+      await one!.reply("标题短一点", "改到十个字以内");
+      await two!.reply("标题短一点", "别丢了数字");
+      await until("两句回复都存进文件", async () => marks(state())[0]!.msgs.length === 3);
+      expect(marks(state())).toHaveLength(1);
+      expect(said(marks(state())[0])).toEqual(["别丢了数字", "改到十个字以内", "标题短一点"].sort());
+    }));
+
+  test("一个标签删掉一条，另一个标签同时写新的：删掉的不回来，新写的留着", () =>
+    withTabs(2, async ({ tabs: [one, two], state }) => {
+      await one!.comment("title", "标题短一点");
+      await until("另一个标签也看到这一条", async () => (await two!.seen()).length === 1);
+      await one!.remove("标题短一点");
+      await two!.comment("sub", "副标题换一句");
+      await until("只剩新写的那条", async () => marks(state()).length === 1 && said(marks(state())[0])[0] === "副标题换一句");
+      for (const tab of [one!, two!]) await until("标签上也只剩新写的", async () => (await tab.seen()).join() === "副标题换一句");
+      expect(marks(state()).map(th => said(th))).toEqual([["副标题换一句"]]);
+    }));
+
+  test("旧格式的批注读得进来：整份的、整页的、挂在块上的都变成新格式存回去，也写进 review.md", () =>
+    withTabs(1, async ({ dir, tabs: [tab], state }) => {
+      await until("存回新格式", async () => state().v === 2);
+      const { all, pages } = state();
+      expect(all.map(th => [th.kind, said(th)])).toEqual([["deck", ["整体再紧凑些"]]]);
+      expect(pages.summary!.marks.map(th => [th.kind, th.at?.e, said(th)])).toEqual([["page", undefined, ["要改：这一页太满"]], ["el", "title", ["有疑问：数字对吗"]]]);
+      expect(await tab!.seen()).toEqual(["有疑问：数字对吗", "要改：这一页太满"].sort());
+      const md = readFileSync(join(dir, "review", "review.md"), "utf8");
+      for (const text of ["整体再紧凑些", "要改：这一页太满", "有疑问：数字对吗"]) expect(md).toContain(text);
+    }, {
+      deck: "整体再紧凑些",
+      pages: { summary: { status: "revise", note: "这一页太满", marks: [{ id: "k1", tag: "ask", lang: "zh", quote: "", note: "数字对吗", at: { e: "title", tag: "div", text: "2027 年开 12 家店，重心放在华东" } }] } },
+    }));
+});

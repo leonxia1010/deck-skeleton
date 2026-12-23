@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { editing, midReload, Ui } from "./ui.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
 const HELPERS = `(() => {
@@ -34,7 +35,6 @@ const HELPERS = `(() => {
     all(u) { getSelection().selectAllChildren(u); },
     key(u, key, shift, meta) { u.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: !!shift, metaKey: !!meta, bubbles: true, cancelable: true })); },
     type(text) { document.execCommand('insertText', false, text); },
-    toast() { return document.getElementById('toast').textContent; },
     dbl(page, id) {
       this.go(page, D.current().lang);
       const b = block(page, id) || [...D.current().el.querySelectorAll('.b[data-id="' + id + '"]')][0];
@@ -47,6 +47,7 @@ const HELPERS = `(() => {
 let chrome: Chrome;
 let session: string;
 const run = (js: string) => evaluate(chrome, session, js);
+const ui = new Ui(run);
 
 type Deck = { dir: string; base: string; stop: () => void };
 
@@ -58,14 +59,14 @@ async function open(ip = "127.0.0.1", prep: (dir: string) => void = () => {}): P
   await service.start();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip) });
   const base = `http://127.0.0.1:${server.port}/`;
-  await fresh(() => chrome.call("Page.navigate", { url: base }, session), `document.body.classList.contains('sh') || ${ip !== "127.0.0.1"}`);
+  await fresh(() => chrome.call("Page.navigate", { url: base }, session), `${editing} || ${ip !== "127.0.0.1"}`);
   return { dir, base, stop: () => server.stop(true) };
 }
 
-async function fresh(load: () => Promise<unknown>, ready = "document.body.classList.contains('sh')"): Promise<void> {
+async function fresh(load: () => Promise<unknown>, ready = editing): Promise<void> {
   await run(`window.oldPage = true`);
   await load();
-  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && (${ready})`));
+  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && (${ready})`).catch(midReload));
   await run(HELPERS);
 }
 
@@ -118,7 +119,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       const file = join(deck.dir, SUMMARY);
       writeFileSync(file, readFileSync(file, "utf8").replace("今天要定的三件事", "外面改的副标题"));
       await run(`window.DECK.ed.save()`);
-      await until("保存跑完", () => run(`!window.DECK.busy() && document.getElementById('ed-box').classList.contains('open')`));
+      await until("保存跑完", async () => (await run(`!window.DECK.busy()`)) && (await ui.clashShown()));
       expect(block(deck.dir, SUMMARY, "zh", "title").tbox).toBe("页面上改的标题");
       expect(block(deck.dir, SUMMARY, "zh", "sub").tbox).toBe("外面改的副标题");
       expect(await run(`window.DECK.unsaved()`)).toBe(1);
@@ -233,13 +234,12 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       const redo = () => key("z", "KeyZ", 90, 12);
       const lines = () => run(`[...T.unit('next', 'steps').querySelectorAll('.p')].map(p => p.textContent.replace(/^\\d+\\./, '')).join('|')`) as Promise<string>;
       const caret = (k: number, at: "start" | "end") => run(`(() => { const p = T.unit('next', 'steps').querySelectorAll('.p')[${k}]; const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let n, last = null; while ((n = w.nextNode())) if (!n.parentElement.closest('.bu')) { last = n; if (${JSON.stringify(at)} === 'start') break; } const r = document.createRange(); r.setStart(last, ${JSON.stringify(at)} === 'start' ? 0 : last.data.length); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
-      const button = (label: string) => run(`[...document.querySelectorAll('.sh-cmd')].find(b => b.textContent === ${JSON.stringify(label)}).click()`);
       await run(`T.start('next', 'steps')`);
       const start = await lines();
       await caret(1, "start");
       await chrome.call("Input.insertText", { text: "X" }, session);
       const typed = await lines();
-      await button("删这一条");
+      await ui.command("text-del-paragraph-button");
       const dropped = await lines();
       expect(dropped.split("|")).toHaveLength(2);
       await undo();
@@ -252,7 +252,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       await undo();
       await undo();
       await caret(0, "end");
-      await button("加一条");
+      await ui.command("text-add-paragraph-button");
       expect((await lines()).split("|")).toHaveLength(4);
       await undo();
       expect(await lines()).toBe(start);
@@ -275,15 +275,16 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
   test("选中的字全在链接里：U 不能点，点了、按 ⌘U 都不改字；选到链接外面的字 U 又能点", () =>
     withPage(async deck => {
       const before = readFileSync(join(deck.dir, SUMMARY), "utf8");
-      const u = `[...document.querySelectorAll('#sh-top .sh-cmd')].find(b => b.textContent === 'U')`;
       const state = async () => {
         await Bun.sleep(50);
-        return run(`(() => { const b = ${u}; return (b.hasAttribute('disabled') ? '不能点' : '能点') + (b.classList.contains('on') ? '亮' : ''); })()`);
+        const { on, off } = await ui.revealed("text-underline");
+        return (off ? "不能点" : "能点") + (on ? "亮" : "");
       };
-      await run(`document.querySelectorAll('#sh-top .sh-tabs button')[0].click()`);
+      await ui.reveal("text-underline");
       await run(`(() => { const u = T.start('summary', 'ln'); T.pick(u, '链接字'); })()`);
       expect(await state()).toBe("不能点");
-      await run(`${u}.click(); T.key(T.unit('summary', 'ln'), 'u', false, true)`);
+      await ui.command("text-underline");
+      await run(`T.key(T.unit('summary', 'ln'), 'u', false, true)`);
       await run(`T.pick(T.unit('summary', 'ln'), '开头')`);
       expect(await state()).toBe("能点");
       await run(`window.DECK.ed.commit()`);
@@ -295,6 +296,45 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       writeFileSync(join(dir, SUMMARY), JSON.stringify(page));
     }));
 
+  test("编辑视图里什么都没选时按回车、退格，页面不翻", () =>
+    withPage(async () => {
+      await run(`T.go('summary')`);
+      for (const [key, vk] of [["Enter", 13], ["Backspace", 8]] as const) {
+        for (const type of ["rawKeyDown", "keyUp"]) await chrome.call("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk }, session);
+        expect([key, await run(`window.DECK.current().name`)]).toEqual([key, "summary"]);
+      }
+      expect(await ui.thumbCount()).toBe(5);
+    }));
+
+  test("编辑视图里点一段带链接的字：只选中这一块，不跳走；放映时点照常跳", () =>
+    withPage(async () => {
+      await run(`T.go('next')`);
+      const press = async () => {
+        await Bun.sleep(150);
+        const [x, y] = await run(`(() => { const r = T.unit('next', 'contact').querySelector('a').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        for (const type of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, session);
+        await Bun.sleep(100);
+      };
+      await press();
+      expect([await ui.picked(), await run(`window.DECK.current().name`)]).toEqual(["contact", "next"]);
+      await ui.setView("show");
+      await press();
+      expect(await run(`window.DECK.current().name`)).toBe("cover");
+    }, undefined, dir => {
+      const page = readFileSync(join(dir, NEXT), "utf8");
+      writeFileSync(join(dir, NEXT), page.replaceAll("mailto:expansion@example.com", "#1"));
+    }));
+
+  test("输入法拼字拼到一半时按回车、Esc、退格，都不当命令：还在打字，字不变", () =>
+    withPage(async () => {
+      await run(`(() => { const u = T.start('next', 'steps'); T.pick(u, '三月', 'start'); })()`);
+      const before = await run(`T.unit('next', 'steps').innerHTML`);
+      for (const key of ["Enter", "Escape", "Backspace"]) {
+        await run(`T.unit('next', 'steps').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, isComposing: true, bubbles: true, cancelable: true }))`);
+        expect([key, await run(`!!window.DECK.ed.cur()`), await run(`T.unit('next', 'steps').innerHTML`)]).toEqual([key, true, before]);
+      }
+    }));
+
   test("改表格一格；历史栏能看、能撤这一条", () =>
     withPage(async deck => {
       const file = "pages/03-stores.forge";
@@ -303,28 +343,36 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(block(deck.dir, file, "zh", "stores").table[1].tr).toEqual(["上海", "4", "2 月起", "写字楼底商"]);
       await run(`(() => { const u = T.start('stores', 'stores', '2,0'); T.all(u); T.type('深圳市'); window.DECK.ed.commit(); window.DECK.ed.save(); })()`);
       await saved(deck);
-      await run(`window.DECK.right.open('hi')`);
-      const rows = await until("历史栏", () => run(`(() => { const q = [...document.querySelectorAll('#rv .rv-mark .rv-quote')].map(n => n.textContent); return q.length >= 2 && q; })()`));
+      await ui.openPanel("history");
+      const rows = await until("历史栏", async () => {
+        const texts = await ui.historyTexts();
+        return texts.length >= 2 && texts;
+      });
       expect(rows).toEqual(["「深圳」→「深圳市」", "「3 月起」→「2 月起」"]);
-      await run(`document.querySelectorAll('#rv .rv-mark')[1].querySelector('.rv-btn').click()`);
+      await ui.command("history-undo-one", 1);
       await until("撤掉第一条", () => Promise.resolve(block(deck.dir, file, "zh", "stores").table[1].tr[2] === "3 月起"));
       expect(block(deck.dir, file, "zh", "stores").table[2].tr[0]).toBe("深圳市");
       await until("页面上跟着变", () => run(`T.unit('stores', 'stores', '1,2').textContent === '3 月起'`));
     }));
 
-  test("全部替换：先看命中，再换，记成一批，整批撤掉", () =>
+  test("全部替换：先看命中，再换，存了记成一批，整批撤掉", () =>
     withPage(async deck => {
-      await run(`window.DECK.right.open('hi')`);
-      await until("替换表单", () => run(`!!document.querySelector('#rv .ed-replace input')`));
-      await run(`(() => { const [find, to] = document.querySelectorAll('#rv .ed-replace input'); find.value = '上海'; to.value = '沪'; document.querySelector('#rv .ed-replace .rv-btn').click(); })()`);
-      const hits = await until("命中", () => run(`(() => { const b = document.querySelector('#rv .ed-replace .rv-main'); return b && b.textContent; })()`));
-      expect(hits).toBe("换掉这 5 处");
+      await ui.command("find-open");
+      await until("查找替换", () => ui.findShown());
+      await ui.fillFind("上海", "沪");
+      const hits = await until("命中", () => ui.replaceAllLabel());
+      expect(hits).toBe("换掉这 6 处");
       expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("上海");
-      await fresh(() => run(`document.querySelector('#rv .ed-replace .rv-main').click()`), "!!document.querySelector('#rv .ed-batch .rv-btn')");
+      await ui.command("find-replace-all");
+      await until("页面上换好", () => run(`T.unit('stores', 'stores', '1,0').textContent === '沪'`));
+      expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("上海");
+      await run(`window.DECK.ed.save()`);
+      await saved(deck);
       expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("沪");
       expect(block(deck.dir, "pages/03-stores.forge", "en", "stores").table[1].tr[0]).toBe("Shanghai");
-      expect(await run(`document.querySelector('#rv .ed-batch span').textContent`)).toBe("全部替换：上海 → 沪，5 处");
-      await run(`document.querySelector('#rv .ed-batch .rv-btn').click()`);
+      await ui.openPanel("history");
+      expect(await until("记成一批", () => ui.historyBatch())).toBe("把「上海」换成「沪」，5 处");
+      await ui.command("history-undo-batch");
       await until("整批撤掉", () => Promise.resolve(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0] === "上海"));
       expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toBe("华东 8 家，华南 4 家。上半年先开上海和深圳。");
     }));
@@ -343,9 +391,9 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
   test("母版、图表、图片双击不进去打字，说为什么", () =>
     withPage(async () => {
       await run(`T.dbl('summary', 'foot')`);
-      expect(await run(`T.toast()`)).toBe("这是母版里的，按 M 到母版视图里改");
+      expect(await ui.toast()).toBe("这是母版里的，按 M 到母版视图里改");
       await run(`T.dbl('sales', 'chart')`);
-      expect(await run(`T.toast()`)).toBe("图表里的字在页面上改不了，写成一条意见让 AI 改");
+      expect(await ui.toast()).toBe("图表里的字在页面上改不了，写成一条意见让 AI 改");
       expect(await run(`!!window.DECK.ed.cur()`)).toBe(false);
     }));
 
@@ -356,39 +404,46 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       r.zh.blocks.find((b: { id: string }) => b.id === "sub").tbox = "AI 改的";
       writeFileSync(join(deck.dir, SUMMARY), JSON.stringify(r, null, 1));
       await run(`window.DECK.ed.save()`);
-      const box = await until("冲突框", () => run(`(() => { const b = document.getElementById('ed-box'); return b.classList.contains('open') && b.textContent; })()`));
-      expect(box).toContain("在外面改过了");
-      expect(box).toContain("文件里现在是：AI 改的");
-      await run(`[...document.querySelectorAll('#ed-box button')].find(b => b.textContent === '用文件里的').click()`);
+      const box = await until("冲突框", () => ui.clashText());
+      expect(box).toContain("别处也改了同一块字");
+      expect(box).toContain("文件里的AI 改的");
+      await ui.command("clash-theirs");
       await until("用文件里的", () => run(`T.unit('summary', 'sub').textContent === 'AI 改的'`));
       expect(block(deck.dir, SUMMARY, "zh", "sub").tbox).toBe("AI 改的");
     }));
 
   test("编辑视图：左边缩略图一页一张、点了翻页；总览盖在编辑视图上面；放映和回来；该有的按钮都有", () =>
     withPage(async () => {
-      expect(await run(`document.querySelectorAll('#sh-left .sh-th').length`)).toBe(5);
-      await run(`document.querySelectorAll('#sh-left .sh-th')[2].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+      expect(await ui.thumbCount()).toBe(5);
+      await ui.pressThumb(2);
       await run(`document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))`);
       expect(await run(`window.DECK.current().name`)).toBe("stores");
-      expect(await run(`document.querySelector('#sh-left .sh-th.cur i').textContent`)).toBe("3");
-      expect(await run(`document.querySelector('#sh-status span').textContent`)).toBe("第 3 页，共 5 页");
-      await run(`document.getElementById('ovb').click()`);
-      expect(await run(`['sh-top', 'sh-left', 'sh-status'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('#ov') !== null; })`)).toEqual([true, true, true]);
-      await run(`document.getElementById('ovb').click()`);
-      const labels = await run(`[...document.querySelectorAll('#sh-top .sh-tabs button')].flatMap(t => { t.click(); return [...document.querySelectorAll('#sh-top .sh-cmd')].map(b => b.textContent); })`);
-      for (const done of ["新建页", "复制页", "隐藏页", "换图", "加一行", "删一行", "加一条", "填充 ▾", "对齐 ▾"]) expect(labels).toContain(done);
-      expect(labels).toContain("查找替换");
-      await run(`window.DECK.shell.set('show')`);
-      expect(await run(`document.body.classList.contains('sh') || getComputedStyle(document.getElementById('sh-left')).display !== 'none'`)).toBe(false);
-      await run(`document.getElementById('shb').click()`);
-      expect(await run(`document.body.classList.contains('sh')`)).toBe(true);
+      expect(await ui.currentThumbNumber()).toBe("3");
+      expect(await ui.status()).toBe("第 3 页，共 5 页");
+      await ui.command("show-bar-overview");
+      expect(await ui.overviewCovers()).toEqual([true, true, false, false, false]);
+      await ui.closeOverview();
+      const commands = await ui.commands();
+      for (const done of ["page-new-dialog", "page-duplicate", "page-hide"] as const) expect(commands).toContain(done);
+      const beside = { stores: ["stores", ["table-row-add-typing", "table-row-del-typing", "align-menu"]], next: ["steps", ["text-add-paragraph-button", "fill-menu", "align-menu"]], cover: ["mark", ["image-replace-button", "align-menu"]] } as const;
+      for (const [page, [id, ids]] of Object.entries(beside)) {
+        await run(`T.go('${page}', 'zh')`);
+        await ui.pickLayer(id);
+        for (const done of ids) expect([done, await ui.reaches(done)]).toEqual([done, true]);
+        await run(`window.DECK.shell.select(null)`);
+      }
+      expect(commands).toContain("find-open");
+      await ui.setView("show");
+      expect((await ui.editing()) || (await ui.railShown())).toBe(false);
+      await ui.command("show-exit");
+      expect(await ui.editing()).toBe(true);
     }));
 
   test("别的电脑打开：没有编辑条，双击不进去，能写批注", () =>
     withPage(async () => {
-      expect(await run(`!!document.getElementById('sh-top') || document.body.classList.contains('sh')`)).toBe(false);
+      expect((await ui.hasToolbar()) || (await ui.editing())).toBe(false);
       await run(`T.dbl('summary', 'title')`);
       expect(await run(`!!window.DECK.ed.cur()`)).toBe(false);
-      expect(await run(`!!document.getElementById('rvb')`)).toBe(true);
+      expect(await ui.canComment()).toBe(true);
     }, "192.168.1.20"));
 });

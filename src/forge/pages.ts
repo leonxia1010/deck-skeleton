@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { pageName } from "../deck/names.ts";
 import { checkLeft, commentNames, Conflict, duplicates, listChanged, writeList } from "../deck/pages.ts";
 import { configOf, pageFiles, type Json, type Raw } from "./deck.ts";
+import type { Turned as Turn } from "./patch.ts";
 import { list, maybe, object, type Shaped, text } from "./shape.ts";
 
 const DIR = "pages/", EXT = ".forge";
@@ -87,6 +89,22 @@ export function rewindPages(root: string, here: readonly string[], { file, pages
   if (!sameJson(readFileSync(join(root, here[at]!), "utf8"), pages.body!)) throw later(`${name} 这一页`);
   list.splice(at, 1);
   return { list, files, back: false };
+}
+
+export function turnedList(here: readonly string[], { before: now, after: want, bodies }: Turn, rawOf: (name: string) => Raw, verb: string): { list: Placed[]; files?: string[] } {
+  const later = (what: string) => new Conflict(`${what}在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`);
+  const names = here.map(pageName), nowNames = now.map(pageName), wantNames = want.map(pageName);
+  const gone = nowNames.filter(n => !wantNames.includes(n)), back = want.filter(f => !nowNames.includes(pageName(f)));
+  for (const name of gone) if (!names.includes(name) || !isDeepStrictEqual(rawOf(name), JSON.parse(bodies[name]!))) throw later(`${name} 这一页`);
+  for (const f of back) if (names.includes(pageName(f))) throw new Conflict(`现在有一页也叫 ${pageName(f)}，${verb}不了。先改掉那一页的名字或删掉它`);
+  const stay = (files: readonly string[]) => files.filter(f => nowNames.includes(pageName(f)) && wantNames.includes(pageName(f)));
+  const left = here.filter(f => !gone.includes(pageName(f)));
+  const list = sameList(stay(now).map(pageName), stay(want).map(pageName)) ? left.map((file): Placed => ({ file })) : reordered(left, stay(now), stay(want), later);
+  for (const file of back) {
+    const prev = wantNames.slice(0, wantNames.indexOf(pageName(file))).reverse().find(n => list.some(p => pageName(p.file) === n));
+    list.splice(prev === undefined ? 0 : list.findIndex(p => pageName(p.file) === prev) + 1, 0, { file, text: bodies[pageName(file)]!, like: file });
+  }
+  return { list, files: sameList(here, now) ? [...want] : undefined };
 }
 
 export function pagesLabel(op: string, pages: Pages): string {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { dragging, editing, midReload, selectionArea, Ui } from "./ui.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
 const SUMMARY = "pages/02-summary.forge";
@@ -17,22 +18,17 @@ const HELPERS = `(() => {
   window.T = {
     go(page, lang) { const list = D.list(lang || D.current().lang); D.show(list.findIndex(s => s.dataset.page === page), lang || D.current().lang); },
     at(id, fx, fy) { const n = node(id), r = (n.querySelector(':scope > svg') && n.dataset.kind === 'line' ? n.querySelector('svg') : n).getBoundingClientRect(); return [r.left + r.width * (fx ?? 0.5), r.top + r.height * (fy ?? 0.5)]; },
-    handle(d) { const h = document.querySelector('#sh-box .sh-h-' + d); const r = h.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; },
-    ends() { return [...document.querySelectorAll('#sh-box > i')].map(h => { const r = h.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); },
     k() { const s = D.current().el; return s.getBoundingClientRect().width / s.offsetWidth * 2; },
     key(key, shift) { document.body.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: !!shift, metaKey: false, bubbles: true, cancelable: true })); },
-    picked() { return D.shell.sel() ? D.shell.sel().dataset.id : null; },
-    box() { const b = document.getElementById('sh-box'); return b.style.display === 'block'; },
-    marks() { return document.querySelectorAll('#sh-marks i').length; },
     left(id) { return node(id).getBoundingClientRect().left; },
-    toast() { return document.getElementById('toast').textContent; },
-    idle() { return !D.ed.waiting() && !document.body.classList.contains('sh-dragging'); },
+    idle() { return !D.ed.waiting() && !${dragging}; },
   };
 })()`;
 
 let chrome: Chrome;
 let session: string;
 const run = (js: string) => evaluate(chrome, session, js);
+const ui = new Ui(run);
 
 type Deck = { dir: string; stop: () => void };
 
@@ -63,7 +59,7 @@ async function open(page: (lang: string) => object = SHAPES_PAGE): Promise<Deck>
 async function fresh(load: () => Promise<unknown>): Promise<void> {
   await run(`window.oldPage = true`);
   await load();
-  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && document.body.classList.contains('sh')`));
+  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`).catch(midReload));
   await run(HELPERS);
 }
 
@@ -101,8 +97,8 @@ const save = async () => {
 const at = (id: string, fx?: number, fy?: number) => run(`T.at(${JSON.stringify(id)}, ${fx ?? 0.5}, ${fy ?? 0.5})`) as Promise<number[]>;
 const pt = async (n: number) => n * (await run(`T.k()`));
 const pick = async (id: string) => {
-  for (let k = 0; k < 3 && (await run(`T.picked()`)) !== id; k++) await click(await at(id));
-  expect(await run(`T.picked()`)).toBe(id);
+  for (let k = 0; k < 3 && (await ui.picked()) !== id; k++) await click(await at(id));
+  expect(await ui.picked()).toBe(id);
 };
 const nudge = async (key: string, times = 1) => {
   for (let k = 0; k < times; k++) {
@@ -112,7 +108,7 @@ const nudge = async (key: string, times = 1) => {
 };
 const boxes = (ids: string[]) => run(`JSON.stringify(${JSON.stringify(ids)}.map(id => [...document.querySelectorAll('#stage > .slide[data-page="shapes"] .b[data-id="' + id + '"]')].map(n => n.getAttribute('style') + (n.querySelector('svg path') || n).getAttribute('fill'))))`) as Promise<string>;
 const fillWith = async (name: string) => {
-  await run(`(() => { document.querySelectorAll('#sh-top .sh-tabs button')[0].click(); [...document.querySelectorAll('#sh-top .sh-cmd')].find(x => x.textContent === '填充 ▾').click(); [...document.querySelectorAll('#sh-menu button')].find(x => x.textContent === ${JSON.stringify(name)}).click(); })()`);
+  await ui.command("fill-theme", name);
   await settled();
 };
 const apart = (change: (b: Record<string, any>) => void) => (lang: string) => {
@@ -136,7 +132,7 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       await run(`T.go('summary', 'zh')`);
       const from = await at("c1", 0.5, 0.9);
       await drag(from, [from[0]! + (await pt(30)), from[1]!]);
-      expect(await run(`T.picked()`)).toBe("c1");
+      expect(await ui.picked()).toBe("c1");
       expect(await run(`window.DECK.unsaved()`)).toBe(1);
       expect(block(deck.dir, SUMMARY, "zh", "c1").bbox).toEqual([56, 140, 272, 300]);
       await run(`window.DECK.ed.undo()`);
@@ -156,8 +152,8 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
     withPage(async deck => {
       await run(`T.go('shapes', 'zh')`);
       await click(await at("free"));
-      expect(await run(`T.box()`)).toBe(true);
-      const se = (await run(`T.handle('se')`)) as number[];
+      expect(await ui.selectionShown()).toBe(true);
+      const se = await ui.handle("se");
       await drag(se, [se[0]! + (await pt(40)), se[1]! + (await pt(10))]);
       await run(`T.key('ArrowRight'); T.key('ArrowDown', true)`);
       await settled();
@@ -169,25 +165,23 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
 
   test("关掉自动对齐就不贴线，刷新后还记得；按住 ⌥ 拖这一次也不贴", () =>
     withPage(async deck => {
-      const button = `[...document.querySelectorAll('#sh-top .sh-cmd')].find(x => x.textContent === '自动对齐')`;
-      const lit = `(() => { document.querySelectorAll('#sh-top .sh-tabs button')[0].click(); return ${button}.classList.contains('on'); })()`;
       const left = async (n: number, modifiers = 0) => {
         const mid = await at("free");
         await drag(mid, [mid[0]! - (await pt(n)), mid[1]!], modifiers);
       };
       await run(`T.go('shapes', 'zh')`);
       await click(await at("free"));
-      expect(await run(lit)).toBe(true);
-      await run(`${button}.click()`);
+      expect(await ui.isOn("snap-toggle")).toBe(true);
+      await ui.command("snap-toggle");
       await left(43);
       await save();
       expect(block(deck.dir, SHAPES, "zh", "free").bbox).toEqual([57, 400, 80, 40]);
       await fresh(() => chrome.call("Page.reload", {}, session));
       await run(`T.go('shapes', 'zh')`);
       await click(await at("free"));
-      expect(await run(lit)).toBe(false);
-      await run(`${button}.click()`);
-      expect(await run(lit)).toBe(true);
+      expect(await ui.isOn("snap-toggle")).toBe(false);
+      await ui.command("snap-toggle");
+      expect(await ui.isOn("snap-toggle")).toBe(true);
       await left(-20, 1);
       await left(22, 1);
       await save();
@@ -203,11 +197,11 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       await run(`T.go('summary', 'zh')`);
       await click(await at("c2", 0.5, 0.9));
       await click(await at("c3", 0.5, 0.9), 8);
-      expect(await run(`T.marks()`)).toBe(2);
+      expect(await ui.selectedCount()).toBe(2);
       const from = await at("c2", 0.5, 0.9);
       await drag(from, [from[0]!, from[1]! + (await pt(60))]);
-      expect(await run(`T.marks()`)).toBe(2);
-      await run(`(() => { const all = [...document.querySelectorAll('#sh-top .sh-tabs button')]; all[0].click(); const b = [...document.querySelectorAll('#sh-top .sh-cmd')].find(x => x.textContent === '对齐 ▾'); b.click(); [...document.querySelectorAll('#sh-menu button')].find(x => x.textContent === '左对齐').click(); })()`);
+      expect(await ui.selectedCount()).toBe(2);
+      await ui.command("align-left");
       await settled();
       await save();
       const [c2, c3] = ["c2", "c3"].map(id => block(deck.dir, SUMMARY, "zh", id).bbox);
@@ -216,7 +210,7 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       const corner = await at("c1", 0, 0);
       const end = await at("c1", 1, 1);
       await drag([corner[0]! - 6, corner[1]! - 6], [end[0]! + 6, end[1]! + 6]);
-      expect(await run(`T.marks()`)).toBeGreaterThan(1);
+      expect(await ui.selectedCount()).toBeGreaterThan(1);
     }));
 
   test("删一块两种语言一起没，保存前 ⌘Z 回来；换填充；放弃回到保存时的样子", () =>
@@ -233,7 +227,7 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       await run(`T.key('Backspace')`);
       await settled();
       await click(await at("c2", 0.5, 0.9));
-      await run(`(() => { const b = [...document.querySelectorAll('#sh-top .sh-cmd')].find(x => x.textContent === '填充 ▾'); b.click(); [...document.querySelectorAll('#sh-menu button')].find(x => x.textContent === 'accent2').click(); })()`);
+      await ui.command("fill-theme", "accent2");
       await settled();
       await save();
       expect(block(deck.dir, SUMMARY, "en", "c3")).toBeNull();
@@ -253,13 +247,12 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
     withPage(async deck => {
       await run(`T.go('next', 'zh')`);
       await click(await at("steps", 0.5, 0.1));
-      await run(`window.DECK.right.open('fm')`);
-      const panel = (label: string, n = 0) => run(`(() => { const b = [...document.querySelectorAll('#rv .sh-cmd')].filter(x => x.textContent === ${JSON.stringify(label)})[${n}]; b.click(); })()`);
-      await panel("＋ 加一条");
+      await ui.openPanel("format");
+      await ui.command("para-panel-add");
       await settled();
-      await panel("↓", 0);
+      await ui.command("para-panel-down", 0);
       await settled();
-      await panel("删", 2);
+      await ui.command("para-panel-del", 2);
       await settled();
       await save();
       const steps = block(deck.dir, NEXT, "zh", "steps").tbox.map((p: { text: string }) => p.text);
@@ -268,9 +261,9 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
 
       await run(`T.go('stores', 'zh')`);
       await click(await at("stores", 0.5, 0.5));
-      await run(`document.querySelectorAll('#sh-box .sh-rowbtn')[2].querySelector('button').click()`);
+      await ui.command("table-row-add-edge", 2);
       await settled();
-      await run(`document.querySelectorAll('#sh-box .sh-rowbtn')[1].querySelectorAll('button')[1].click()`);
+      await ui.command("table-row-del-edge", 1);
       await settled();
       await save();
       expect(block(deck.dir, STORES, "zh", "stores").table.map((r: { tr: string[] }) => r.tr[0])).toEqual(["城市", "深圳", "", "杭州", "苏州", "广州", "合计"]);
@@ -283,13 +276,13 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
     withPage(async deck => {
       const files = [NEXT, STORES].map(f => readFileSync(join(deck.dir, f), "utf8"));
       const texts = (page: string, id: string) => run(`[...document.querySelectorAll('.slide.on .b[data-id="${id}"] ${page === "next" ? ".tb .p" : "tr > :first-child .cell"}')].map(n => n.textContent).join('|')`) as Promise<string>;
-      const cases = [["next", "steps", "＋ 加一条", 0], ["next", "steps", "删", 0], ["next", "steps", "↓", 0], ["stores", "stores", "＋ 加一行", 0], ["stores", "stores", "删", 1], ["stores", "stores", "↓", 1]] as const;
-      for (const [page, id, label, n] of cases) {
+      const cases = [["next", "steps", "para-panel-add", 0], ["next", "steps", "para-panel-del", 0], ["next", "steps", "para-panel-down", 0], ["stores", "stores", "table-panel-add", 0], ["stores", "stores", "table-panel-del", 1], ["stores", "stores", "table-panel-down", 1]] as const;
+      for (const [page, id, command, n] of cases) {
         await run(`T.go('${page}', 'zh')`);
         await click(await at(id, 0.5, 0.1));
-        await run(`window.DECK.right.open('fm')`);
+        await ui.openPanel("format");
         const start = await texts(page, id);
-        await run(`[...document.querySelectorAll('#rv .sh-cmd')].filter(x => x.textContent === ${JSON.stringify(label)})[${n}].click()`);
+        await ui.command(command, n);
         await settled();
         const unit = page === "next" ? "> .tb" : '.cell[data-cell="3,0"]';
         await run(`(() => { const u = document.querySelector('.slide.on .b[data-id="${id}"] ${unit}'); window.DECK.ed.start(u); const r = document.createRange(); r.selectNodeContents(u.querySelector('.p') || u); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('insertText', false, '改'); window.DECK.ed.commit(); })()`);
@@ -298,12 +291,12 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
           await run(`window.DECK.ed.undo()`);
           await settled();
         }
-        expect([label, await texts(page, id), await run(`window.DECK.unsaved()`)]).toEqual([label, start, 0]);
+        expect([command, await texts(page, id), await run(`window.DECK.unsaved()`)]).toEqual([command, start, 0]);
         for (let k = 0; k < 2; k++) {
           await run(`window.DECK.ed.redo()`);
           await settled();
         }
-        expect([label, await texts(page, id)]).toEqual([label, typed]);
+        expect([command, await texts(page, id)]).toEqual([command, typed]);
         await run(`window.DECK.ed.discard()`);
         await settled();
       }
@@ -325,22 +318,23 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       expect(block(deck.dir, SHAPES, "zh", "pic").image).toBe("assets/新图.png");
       expect(block(deck.dir, SHAPES, "en", "pic").image).toBe("assets/新图.png");
       expect(existsSync(join(deck.dir, "assets", "新图.png"))).toBe(true);
-      expect(await run(`T.toast()`)).toContain("assets/来源.md");
+      await until("提示补来源", async () => (await ui.toast()).includes("assets/来源.md"));
     }));
 
   test("线拖一头、组整个拖、转过 90 度的块拉宽", () =>
     withPage(async deck => {
       await run(`T.go('shapes', 'zh')`);
       await click(await at("arrow", 0.5, 0.5));
-      expect(await run(`T.picked()`)).toBe("arrow");
-      const [, tip] = (await run(`T.ends()`)) as number[][];
+      expect(await ui.picked()).toBe("arrow");
+      const [, tip] = await ui.lineEnds();
       await drag(tip!, [tip![0]! + (await pt(40)), tip![1]! - (await pt(100))]);
-      await click(await at("pair-a"));
-      expect(await run(`T.picked()`)).toBe("pair");
       const g = await at("pair-a");
       await drag(g, [g[0]! + (await pt(20)), g[1]!]);
+      expect(await ui.picked()).toBe("pair");
+      await click(await at("pair-a"));
+      expect(await ui.picked()).toBe("pair-a");
       await click(await at("tilt"));
-      const e = (await run(`T.handle('e')`)) as number[];
+      const e = await ui.handle("e");
       await drag(e, [e[0]!, e[1]! + (await pt(20))]);
       await save();
       expect(block(deck.dir, SHAPES, "zh", "arrow").line).toBe("120,200->360,200");
@@ -349,8 +343,8 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       expect([zh![1]! - zh![0]!, Math.abs(zh![0]! - 440) <= 1, en]).toEqual([140, true, zh]);
       expect(block(deck.dir, SHAPES, "zh", "tilt").bbox).toEqual([710, 310, 180, 60]);
       await click(await at("spun-a"));
-      expect(await run(`T.picked()`)).toBe("spun");
-      expect(await run(`document.querySelector('#sh-status .sh-tip').textContent`)).toContain("动的是整个组");
+      expect(await ui.picked()).toBe("spun");
+      expect(await ui.tip()).toContain("动的是整个组");
     }));
 
   test("只在中文里连挪两下、英文原来差 10：第二下两种语言一样了一起动，保存后的文件和刷新后的页面都和保存前一样", () =>
@@ -390,9 +384,8 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       await run(`T.go('shapes', 'zh')`);
       await pick("pair-a");
       await nudge("ArrowRight");
-      await run(`T.key('Escape')`);
-      await click(await at("pair-a"));
-      expect(await run(`T.picked()`)).toBe("pair");
+      await ui.pickLayer("pair");
+      expect(await ui.picked()).toBe("pair");
       await nudge("ArrowRight");
       await pick("pair-a");
       await nudge("ArrowRight");
@@ -407,9 +400,8 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       await run(`T.go('shapes', 'zh')`);
       await pick("pair-a");
       await nudge("ArrowLeft");
-      await run(`T.key('Escape')`);
-      await click(await at("pair-a"));
-      expect(await run(`T.picked()`)).toBe("pair");
+      await ui.pickLayer("pair");
+      expect(await ui.picked()).toBe("pair");
       await nudge("ArrowDown");
       await pick("pair-a");
       await nudge("ArrowLeft");
@@ -449,10 +441,10 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       await run(`T.go('shapes', 'zh')`);
       const under = await run(`(() => { const p = document.querySelector('.slide.on .b[data-id="zig"] svg path'); const at = p.getPointAtLength(p.getTotalLength() / 3).matrixTransform(p.getScreenCTM()); return [at.x, at.y]; })()`) as number[];
       await click(under);
-      expect(await run(`T.picked()`)).toBe("zig");
+      expect(await ui.picked()).toBe("zig");
       await click(await at("tri", 0.95, 0.9));
-      expect(await run(`T.picked()`)).toBe("tri");
-      const drawnBox = `(() => { const r = document.querySelector('.slide.on .b[data-id="tri"] svg path').getBoundingClientRect(), b = document.getElementById('sh-box').getBoundingClientRect(); return [b.left + 4 - r.left, b.top + 4 - r.top, b.width - 10 - r.width, b.height - 10 - r.height].map(Math.round).join(); })()`;
+      expect(await ui.picked()).toBe("tri");
+      const drawnBox = `(() => { const r = document.querySelector('.slide.on .b[data-id="tri"] svg path').getBoundingClientRect(), b = ${selectionArea}; return [b.left - r.left, b.top - r.top, b.width - r.width, b.height - r.height].map(Math.round).join(); })()`;
       expect(await run(drawnBox)).toBe("0,0,0,0");
       await run(`T.key('ArrowRight', true)`);
       await settled();
@@ -462,7 +454,7 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       await fresh(() => chrome.call("Page.reload", {}, session));
       await run(`T.go('shapes', 'zh')`);
       await click(under);
-      expect(await run(`T.picked()`)).toBe("zig");
+      expect(await ui.picked()).toBe("zig");
     }, lang => ({ ...SHAPES_PAGE(lang), blocks: [
       ...SHAPES_PAGE(lang).blocks,
       { id: "zig", lines: "100,60 200,110 150,140", stroke: "#accent1", line_width: 2 },
@@ -484,7 +476,7 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       await run(`window.DECK.ed.commit()`);
       const foot = (await run(`(() => { const r = document.querySelector('.slide.on [data-master] [data-id="foot"], .slide.on [data-master][data-id="foot"]').getBoundingClientRect(); return [r.left + 10, r.top + r.height / 2]; })()`)) as number[];
       await click(foot);
-      expect(await run(`T.picked()`)).toBeNull();
-      expect(await run(`document.querySelector('#sh-status .sh-tip').textContent`)).toContain("母版");
+      expect(await ui.picked()).toBeNull();
+      expect(await ui.fixedCard()).toBe("每一页都有去母版里改");
     }));
 });
