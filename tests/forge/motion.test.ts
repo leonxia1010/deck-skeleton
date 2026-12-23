@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
-import { overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
+import { midReload, overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
 const TEMPLATE = join(REPO, "skill-forge", "template");
@@ -144,7 +144,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
   async function open(url: string): Promise<void> {
     await run(`window.oldPage = true`);
     await chrome.call("Page.navigate", { url }, session);
-    await until("页面拼好", () => run(`!window.oldPage && document.readyState === 'complete' && !!window.DECK && !!window.DECK.stepAt`));
+    await until("页面拼好", () => run(`!window.oldPage && document.readyState === 'complete' && !!window.DECK && !!window.DECK.stepAt`).catch(midReload));
     await run(HELPERS);
   }
   function built(dir: string, ...args: string[]): string {

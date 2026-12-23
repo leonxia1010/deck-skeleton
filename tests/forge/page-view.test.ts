@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
-import { editing, overviewSlides, type ButtonId, Ui } from "./ui.ts";
+import { type ButtonId, editing, midReload, overviewSlides, Ui } from "./ui.ts";
 import { readPptx } from "../pptx.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
@@ -62,7 +62,7 @@ async function open(prep: (dir: string) => void): Promise<Deck> {
 async function fresh(load: () => Promise<unknown>): Promise<void> {
   await run(`window.oldPage = true`);
   await load();
-  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`));
+  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`).catch(midReload));
   await run(HELPERS);
 }
 
@@ -474,7 +474,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       const { identifier } = await chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: `{ const get = window.fetch; window.fetch = (u, o) => String(u) === 'api/edit' && !o ? new Promise(r => { window.let = () => r(get(u, o)); }) : get(u, o); }` }, session);
       await run(`window.oldPage = true`);
       await chrome.call("Page.navigate", { url: deck.base + "?slow" }, session);
-      await until("新页面打开", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && !!window.let`));
+      await until("新页面打开", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && !!window.let`).catch(midReload));
       await chrome.call("Page.removeScriptToEvaluateOnNewDocument", { identifier }, session);
       await run(`window.DECK.ed.discard()`);
       expect(await run(PAGES)).toEqual(FIVE);

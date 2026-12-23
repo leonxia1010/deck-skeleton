@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
-import { BUTTON_IDS, editing, Ui } from "./ui.ts";
+import { BUTTON_IDS, editing, midReload, Ui } from "./ui.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
 const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27], Enter: ["Enter", 13], "0": ["Digit0", 48], ")": ["Digit0", 48], "?": ["Slash", 191], Tab: ["Tab", 9], ArrowDown: ["ArrowDown", 40], ArrowRight: ["ArrowRight", 39] };
@@ -38,7 +38,7 @@ async function withDeck(body: (dir: string) => Promise<void>, { ip = "127.0.0.1"
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip) });
   await run(`window.oldPage = true`);
   await chrome.call("Page.navigate", { url: `http://127.0.0.1:${server.port}/` }, session);
-  await until("页面开好", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && (${editing} || ${ip !== "127.0.0.1"})`));
+  await until("页面开好", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && (${editing} || ${ip !== "127.0.0.1"})`).catch(midReload));
   try {
     await body(dir);
   } finally {
@@ -70,7 +70,7 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       const wider = await ui.pageWidth();
       await run(`window.oldPage = true`);
       await chrome.call("Page.reload", {}, session);
-      await until("刷新完", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && ${editing}`));
+      await until("刷新完", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && ${editing}`).catch(midReload));
       expect([await ui.railShown(), await ui.pageWidth()]).toEqual([false, wider]);
       await ui.command("view-rail-toggle");
       expect([await ui.railShown(), await ui.pageWidth()]).toEqual([true, wide]);

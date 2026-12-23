@@ -13,6 +13,10 @@ const DIALOG = all("#fe-modal.open .fe-new-page > button");
 const CLASH = all("#ed-box button");
 const MARKS = all("#rv .rv-mark");
 
+export function midReload(error: Error): false {
+  if (/Inspected target navigated/.test(error.message)) return false;
+  throw error;
+}
 export const editing = bodyHas("sh");
 export const dragging = bodyHas("sh-dragging");
 export const batchListed = `!!${one("#rv .ed-batch .rv-btn")}`;
