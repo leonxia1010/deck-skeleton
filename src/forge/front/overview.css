@@ -4,7 +4,7 @@ body.sh #fe-over{inset:97px 0 53px;z-index:21;-webkit-mask:linear-gradient(#000 
 body.sh.fe-overview{--fe-rail:0px;--fe-side:0px;--fe-foot:53px}
 body.fe-overview :is(#stage,#fe-rail,#fe-side,.fe-pins){visibility:hidden}
 body.fe-overview:not(.pv) #nt{display:none}
-body.fe-overview :is(#fe-dock>:is([data-cmd=ask-open],.fe-zoom),#fe-r2>:is([data-cmd=view-right-toggle],:has([data-cmd=comment-panel-toggle]))){display:none}
+body.fe-overview :is(#fe-dock>:is([data-cmd=ask-open],.fe-zoom,.fe-adding),#fe-r2>:is([data-cmd=view-right-toggle],:has([data-cmd=comment-panel-toggle]))){display:none}
 body.fe-overview #fe-foot{justify-content:flex-end;padding:0 14px 11px}
 #fe-over>.fe-tile{all:unset;display:block;min-width:0;cursor:pointer}
 .fe-tile>.fe-fr{display:block;border-radius:9px;box-shadow:0 0 0 1px #dcdcdc}
