@@ -240,6 +240,12 @@ describe.skipIf(!hasChrome())("forge 版的改动历史、查找替换、撞车�
       expect(said).toStartWith("没存上，改的还在页面上。");
       expect(said).toContain("没有权限读写");
       expect([await ui.saveButton(), await shown("sub"), files(dir)]).toEqual(["1 处没存上", "存不进去的字", before]);
+      await key("f", META);
+      for (const width of [1100, 1280]) {
+        await chrome.call("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, session);
+        expect(await run(`(() => { const [a, b] = ['#fe-banner', '#fe-find'].map(css => document.querySelector(css).getBoundingClientRect()); return a.width > 0 && b.width > 0 && (a.right <= b.left || a.top >= b.bottom); })()`)).toBe(true);
+      }
+      await key("Escape");
       await ui.command("save-again");
       await allSaved();
       expect([await ui.warning(), tbox(dir, SUMMARY, "sub")]).toEqual([null, "存不进去的字"]);
@@ -300,10 +306,10 @@ describe.skipIf(!hasChrome())("forge 版的改动历史、查找替换、撞车�
       await call("api/review", "PUT", { state: { v: 2, deck: "", all: [], choices: {}, pages: { summary: { marks } } }, md: "# 批注\n", rev });
       const { ask } = await call("api/ask", "POST", { id: "m1", msgs });
       await waiting.exited;
-      outside(dir, SUMMARY, rewrite("sub", "三件事"));
+      await fresh(() => outside(dir, SUMMARY, rewrite("sub", "三件事")));
       const replied = Bun.spawnSync([process.execPath, CLI, "reply", ask.id, "改短了", dir], { cwd: dir });
       expect(replied.exitCode).toBe(0);
-      await call("api/undo", "POST", { ask: ask.id, by: "林可" });
+      await fresh(() => call("api/undo", "POST", { ask: ask.id, by: "林可" }));
       await openHistory();
       expect([await ui.historyBy(), await ui.historyTexts()]).toEqual([["林可"], ["撤销 帮手 的改动　「副标题写短一点」"]]);
       expect(tbox(dir, SUMMARY, "sub")).toBe("今天要定的三件事");

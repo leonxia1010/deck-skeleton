@@ -56,10 +56,14 @@ body.sh #rv .fe-who input{background:var(--fe-ctl)}
 .fe-clash{width:min(460px,calc(100vw - 88px))}
 .fe-both{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px 0;margin-bottom:18px}
 .fe-both p{grid-column:1/-1;margin:0;color:var(--fe-dim)}
-.fe-both span{color:var(--fe-dim)}
+.fe-both :is(span,q){color:var(--fe-dim)}
 .fe-both q{quotes:none;max-height:120px;overflow:auto;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
 .fe-clash .fe-note{margin:0 0 14px}
+#fe-modal .fe-clash .fe-foot{margin-top:0}
+#fe-modal .fe-clash .fe-b{height:30px}
 #fe-banner.fe-warning{white-space:normal}
+@media (min-width:1181px){body:has(#fe-find.open) #fe-banner{left:calc(var(--fe-rail) + (100% - var(--fe-rail) - var(--fe-side) - 340px)/2);max-width:calc(100% - var(--fe-rail) - var(--fe-side) - 364px)}}
+@media (max-width:1180px){body:has(#fe-find.open) #fe-banner{top:auto;bottom:122px}}
 #fe-banner.fe-warning .fe-b{white-space:nowrap}
 
 .fe-flash{position:fixed;z-index:17;border-radius:3px;background:rgba(64,123,217,.3);pointer-events:none;animation:fe-flash 1s forwards}
