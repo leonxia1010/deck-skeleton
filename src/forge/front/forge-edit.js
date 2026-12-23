@@ -1152,7 +1152,7 @@ function geometry(into, n) {
       to[k] = +i.value - (k < 2 ? origin(n)[k] : 0);
       if (to[2] < 0 || to[3] < 0) return;
       act([opFor(n, 'bbox', { value: round(to) })]);
-      checkAfter = [refOf(n)];
+      checkLater([refOf(n)]);
     };
     return i;
   }
@@ -1161,6 +1161,7 @@ function geometry(into, n) {
 }
 
 function setCancel(stop) { cancelDrag = stop; }
+function checkLater(refs) { checkAfter = refs; }
 function dropSels() { sels = []; }
 function followSels(here, lang) { sels = sels.filter(function (r) { return sameWhere(r, here); }).map(function (r) { return Object.assign(addr(here), { lang: lang, id: r.id }); }); }
 export function moveSels(to) { sels.forEach(function (o) { o.file = to(o.file); }); }
