@@ -60,4 +60,6 @@ scripts/release.sh v0.1.0
 
 标签里记着打包用的 Bun 版本（`package.json` 的 `packageManager`）。本机 Bun 和它不同时，逐字节核对做不了。脚本只提示包是哪个版本打的、要核对该装哪个版本，然后接着装，不拦。没记版本的旧标签照旧核对。
 
-软链只在不存在时新建，已有的不动。安装目录现在装的 v0.17.0 就是这个脚本装的。
+软链只在不存在时新建，已有的不动。安装目录现在装的就是这个脚本装的。
+
+装 forge 版的技能（`skill-forge/`，装成 `deck-forge`）：`DECK_SKELETON_SKILL=skill-forge scripts/release.sh <版本标签>`。检查和上面一样，对的是 `skill-forge/`。
