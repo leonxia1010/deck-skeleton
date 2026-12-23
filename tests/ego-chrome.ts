@@ -12,6 +12,19 @@ async function inEgo(port: number, name: string, profileId: string): Promise<voi
   const net = await import("node:net");
   const task = await createTaskSpace(name, { profileId }), sessions = new Map<string, EgoPage>(), known = new Map<string, EgoPage>();
   const screens = new Map<EgoPage, { real: number; shown: number }>();
+  const grantFullscreen = () => {
+    let filling: Element | null = null;
+    const turn = (to: Element | null) => {
+      filling = to;
+      queueMicrotask(() => document.dispatchEvent(new Event("fullscreenchange")));
+      return Promise.resolve();
+    };
+    Object.defineProperty(Document.prototype, "fullscreenElement", { configurable: true, get: () => filling });
+    Element.prototype.requestFullscreen = function () {
+      return turn(this);
+    };
+    Document.prototype.exitFullscreen = () => turn(null);
+  };
   const socket = net.connect(port, "127.0.0.1");
   const send = (message: object) => socket.write(JSON.stringify(message) + "\n");
   let opened = 0, finished = false;
@@ -34,6 +47,8 @@ async function inEgo(port: number, name: string, profileId: string): Promise<voi
       if (!screens.has(page)) {
         const real = (await page.cdp("Runtime.evaluate", { expression: "devicePixelRatio", returnByValue: true })).result.value;
         screens.set(page, { real, shown: real });
+        await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source: `(${grantFullscreen})()` });
+        await page.cdp("Runtime.evaluate", { expression: `(${grantFullscreen})()` });
       }
       sessions.set(sessionId, page);
       return { sessionId };
