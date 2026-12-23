@@ -2,7 +2,7 @@ import { $, D, el, has, keep, NAME, stage } from './dom.js';
 import { whereKey, whereOf } from './address.js';
 import { fillable, kindOf, one, pickAlign, picked, pickFill, pickImage, placeBox, snapOn, toggleSnap } from './canvas.js';
 import { discard, redo, save, undo } from './doc.js';
-import { PASS } from './forge-edit.js';
+import { PASS } from './keys.js';
 import { addLayout, chosen, copyLayout, copyPages, dropLayout, hiddenPage, hidePages, layerTitle, newPageDlg, pickLayout, rename, rowOf, rows } from './pages.js';
 import { twice, under } from './pop.js';
 import { addLine, askLink, bold, cellRow, colour, cur, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, sup, typingCell, typingPara, underline } from './text.js';
