@@ -498,6 +498,9 @@ export function mountCanvas() {
     e.stopImmediatePropagation();
     e.preventDefault();
   }, true);
+  ['click', 'auxclick'].forEach(function (kind) {
+    addEventListener(kind, function (e) { if (editing() && e.target.closest && e.target.closest('.slide a[href]')) e.preventDefault(); }, true);
+  });
   stage.addEventListener('mousedown', onPress);
   document.addEventListener('mousemove', function (e) {
     if (e.buttons || !editing() || !local) return;

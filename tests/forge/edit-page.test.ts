@@ -306,6 +306,25 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(await ui.thumbCount()).toBe(5);
     }));
 
+  test("编辑视图里点一段带链接的字：只选中这一块，不跳走；放映时点照常跳", () =>
+    withPage(async () => {
+      await run(`T.go('next')`);
+      const press = async () => {
+        await Bun.sleep(150);
+        const [x, y] = await run(`(() => { const r = T.unit('next', 'contact').querySelector('a').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        for (const type of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, session);
+        await Bun.sleep(100);
+      };
+      await press();
+      expect([await ui.picked(), await run(`window.DECK.current().name`)]).toEqual(["contact", "next"]);
+      await ui.setView("show");
+      await press();
+      expect(await run(`window.DECK.current().name`)).toBe("cover");
+    }, undefined, dir => {
+      const page = readFileSync(join(dir, NEXT), "utf8");
+      writeFileSync(join(dir, NEXT), page.replaceAll("mailto:expansion@example.com", "#1"));
+    }));
+
   test("输入法拼字拼到一半时按回车、Esc、退格，都不当命令：还在打字，字不变", () =>
     withPage(async () => {
       await run(`(() => { const u = T.start('next', 'steps'); T.pick(u, '三月', 'start'); })()`);
