@@ -168,7 +168,8 @@ describe.skipIf(!hasChrome())("forge 版的属性面板、浮动工具条和选�
       await click("foot", 0.1);
       expect([await ui.picked(), await ui.floating(), await ui.fixedCard()]).toEqual([null, null, "每一页都有去母版里改"]);
       await flipPanel();
-      expect([await ui.fixedCard(), await ui.sections(), await ui.facts()]).toEqual([null, [], "这是母版里的，每一页都有去母版里改"]);
+      await until("小卡让给面板", async () => (await ui.fixedCard()) === null);
+      expect([await ui.sections(), await ui.facts()]).toEqual([[], "这是母版里的，每一页都有去母版里改"]);
       await key("Delete");
       expect(await run(`window.DECK.unsaved()`)).toBe(0);
       await run(`document.querySelector('#rv [data-cmd=master-edit-this]').click()`);

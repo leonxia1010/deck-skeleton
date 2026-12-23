@@ -47,7 +47,7 @@ const card = async () => (await seen("#rv .fe-cc")).join("\n");
 const says = (what: string) => until(`面板写着「${what}」`, async () => (await card()).includes(what));
 const button = (label: string, where = "#rv") => run(`[...document.querySelectorAll(${js(`${where} button`)})].find(b => b.textContent === ${js(label)} || b.title === ${js(label)}).click()`);
 const tab = (to: "ai" | "people") => run(`document.querySelector('.fe-tab[data-tab=${to}]').click()`);
-const titleOnPage = () => run(`window.DECK.current().el.querySelector('.b[data-id="title"]').textContent.trim()`);
+const titleOnPage = () => run(`window.DECK?.current?.().el.querySelector('.b[data-id="title"]')?.textContent.trim() ?? null`).catch(midReload);
 
 async function withDeck(body: (desk: Desk) => Promise<void>, { ip = "127.0.0.1", old = {} as Record<string, object[]>, found = [] as string[] } = {}): Promise<void> {
   const dir = tempDir("forge-comment-ai-"), file = join(dir, "review", "comments.json"), asks = join(dir, "review", "ai", "asks");
