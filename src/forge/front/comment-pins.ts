@@ -87,8 +87,6 @@ function pin(thread: Thread, { x, y }: Rect): HTMLElement {
   else button.append(icon("comment"));
   if (fresh(thread)) button.append(el("u"));
   button.onclick = () => (on ? closeThread() : openThread(thread.id));
-  button.onmouseenter = () => heat(thread.id);
-  button.onmouseleave = () => heat(null);
   return button;
 }
 export function drawPins(): void {
@@ -111,4 +109,8 @@ export function drawPins(): void {
 export function mountPins(): void {
   document.body.append(layer);
   layer.addEventListener("touchstart", (e: Event) => e.stopPropagation(), { passive: true });
+  document.addEventListener("mouseover", e => {
+    const over = (e.target as Element).closest<HTMLElement>("[data-thread]")?.dataset.thread ?? null;
+    if (over !== hot) heat(over);
+  });
 }

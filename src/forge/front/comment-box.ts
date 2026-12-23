@@ -29,6 +29,7 @@ export function startBox(target: Target): void {
 function open(next: Draft): void {
   draft = next;
   build();
+  point(null);
   drawBox();
   line!.area.focus();
 }

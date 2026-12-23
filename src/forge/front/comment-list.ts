@@ -186,7 +186,7 @@ function actions(thread: Thread, turn: Turn | null): HTMLElement {
       openMenu(at, [{ label: t("删掉这一串", "Delete thread"), danger: true, sure: t("再点一次就删掉", "Click again to delete"), run: () => remove(thread) }]);
     }, t("更多", "More"), "fe-square"),
     el("span", "fe-gap"),
-    action(icon("close"), closeThread, t("收起（Esc）", "Collapse (Esc)"), "fe-square fe-bare"),
+    action(icon("close"), closeThread, t("收起（Esc）", "Collapse (Esc)"), "fe-square"),
   );
   return acts;
 }
@@ -213,8 +213,6 @@ function card({ thread, page }: Row): HTMLElement {
   top.append(el("em", "", pageName(page)));
   main.append(top, el("span", "fe-cc-what", whatOf(thread) + (page && host.deck.langs.length > 1 && thread.lang !== host.current().lang ? ` [${thread.lang}]` : "")), el("span", "fe-cc-text", first?.text ?? ""));
   main.onclick = () => (open ? closeThread() : openThread(thread.id));
-  row.onmouseenter = () => heat(thread.id);
-  row.onmouseleave = () => heat(null);
   row.append(main);
   if (isLost(thread, page)) row.append(said("fe-bad", icon("warning"), t("原来那样东西找不到了", "The place it was attached to is gone")));
 
