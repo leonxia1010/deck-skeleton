@@ -261,13 +261,15 @@ function onScreenChange(): void {
 export function openSide(panel: Panel): void {
   const wasOpen = side !== null;
   side = lastSide = offered(panel) ? panel : "comments";
-  if (wasOpen) redrawSide();
-  else showSide();
+  if (wasOpen) return redrawSide();
+  slide();
+  showSide();
 }
 export function closeSide(): void {
   if (!side) return;
   side = null;
   enter({ is: "idle" });
+  slide();
   showSide();
 }
 export function revealSide(panel: Panel): void {
@@ -310,11 +312,14 @@ export function toggleBar(): void {
 
 const SLIDE_MS = 200;
 let sliding = 0;
-export function setRail(on: boolean): void {
-  rail = on;
+function slide(): void {
   document.body.classList.add("fe-sliding");
   clearTimeout(sliding);
   sliding = window.setTimeout(() => document.body.classList.remove("fe-sliding"), SLIDE_MS + 40);
+}
+export function setRail(on: boolean): void {
+  rail = on;
+  slide();
   frameChanged();
 }
 export function zoomTo(next: number | null): void {

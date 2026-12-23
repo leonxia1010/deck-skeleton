@@ -1,12 +1,11 @@
 :root{--fe-blue:#407bd9;--fe-deep:#2b56a6;--fe-tint:#dee8f8;--fe-bg:#ececec;--fe-ink:#191919;--fe-dim:#6b6b6b;--fe-faint:#9b9b9b;--fe-line:#e5e5e5;--fe-ctl:#f3f3f3;--fe-on:#d4d4d4;--fe-red:#a12b2b;
   --fe-ease:cubic-bezier(.2,.7,.3,1);--fe-lift:0 0 0 1px rgba(0,0,0,.1),0 2px 10px rgba(0,0,0,.09);--fe-float:0 0 0 1px rgba(0,0,0,.09),0 6px 24px rgba(0,0,0,.16);
-  --fe-font:14px/20px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;--fe-rail:212px;--fe-side:0px;--fe-foot:53px;--fe-no:52px}
+  --fe-font:14px/20px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;--fe-rail:212px;--fe-side:0px;--fe-wide:386px;--fe-foot:53px;--fe-no:52px}
 body.sh{background:var(--fe-bg)}
-body.sh.rv-open{--fe-side:386px}
+body.sh.rv-open{--fe-side:var(--fe-wide)}
 body.sh.nt-open{--fe-foot:181px}
 @media (max-width:1180px){
-  body.sh{--fe-rail:204px;--fe-no:44px}
-  body.sh.rv-open{--fe-side:324px}
+  body.sh{--fe-rail:204px;--fe-no:44px;--fe-wide:324px}
 }
 body.sh.fe-norail{--fe-rail:0px}
 body.sh #stage{border-radius:12px;box-shadow:0 0 0 1px rgba(0,0,0,.05),0 10px 40px rgba(0,0,0,.09)}
@@ -64,11 +63,15 @@ body.sh #fe{display:grid}
 #fe-rail::before{content:"";position:absolute;z-index:-1;left:0;top:97px;bottom:0;width:var(--fe-rail);background:var(--fe-bg)}
 .fe-norail #fe-rail{visibility:hidden}
 @property --fe-rail{syntax:"<length>";inherits:true;initial-value:212px}
-body.fe-sliding{transition:--fe-rail .2s cubic-bezier(.3,0,.2,1)}
+@property --fe-side{syntax:"<length>";inherits:true;initial-value:0px}
+body.sh.fe-sliding{transition:--fe-rail .2s cubic-bezier(.3,0,.2,1),--fe-side .2s cubic-bezier(.3,0,.2,1)}
 body.fe-sliding #fe-rail{transition:visibility .2s}
+body.sh.fe-sliding :is(.fe-card,#rv){transition:display .2s allow-discrete}
+body.sh.fe-sliding .fe-card{right:auto;width:calc(var(--fe-wide) - 16px)}
+body.sh.fe-sliding #rv{right:calc(var(--fe-side) - var(--fe-wide) + 8px);width:calc(var(--fe-wide) - 16px)}
 .fe-i-rail .fe-pane{fill:currentColor;stroke:none;transform-box:fill-box;transform-origin:left center;transform:scaleX(0);transition:transform .2s cubic-bezier(.3,0,.2,1)}
 [data-cmd=view-rail-toggle].on .fe-pane{transform:none}
-@media (prefers-reduced-motion:reduce){body.fe-sliding,body.fe-sliding #fe-rail,.fe-i-rail .fe-pane{transition:none}}
+@media (prefers-reduced-motion:reduce){body.sh.fe-sliding,body.fe-sliding #fe-rail,body.sh.fe-sliding :is(.fe-card,#rv),.fe-i-rail .fe-pane{transition:none}}
 #fe-ths{--fe-face:#fff;position:relative;box-sizing:border-box;height:100%;padding:14px 10px 40px 0;overflow:hidden auto;outline:none;scrollbar-width:none;-webkit-mask:linear-gradient(#000 calc(100% - 28px),transparent);mask:linear-gradient(#000 calc(100% - 28px),transparent)}
 .fe-th{position:relative;display:grid;grid-template-columns:var(--fe-no) 150px;margin-bottom:17px;cursor:default}
 .fe-no{padding-left:12px;color:#454545;line-height:22px;overflow:hidden}
