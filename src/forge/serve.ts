@@ -1,20 +1,23 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
-import { reviewFile } from "../deck/edit.ts";
+import { reviewFile, write } from "../deck/edit.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { Conflict } from "../deck/pages.ts";
 import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
+import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { build, pageHtml } from "./build.ts";
+import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
-import { edit, editState, findAll, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo } from "./edit.ts";
+import { edit, editState, findAll, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo, undoAsk } from "./edit.ts";
 import { NotImported } from "./import.ts";
 
 type Stamp = Map<string, string>;
+type Look = (root: string) => Promise<string[]>;
 
 const quiet = () => {};
 const KEEP_BUILDS = 8;
-const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset"];
+const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/ask"];
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sources(root: string): Stamp {
@@ -51,6 +54,13 @@ function where(deck: Deck, state: Json): Record<string, string | null> {
   return out;
 }
 
+function undone(root: string, shown: Shown, body: ForgeJson): ReturnType<typeof undo> {
+  if (!isObj(body as Json) || (body as Raw).ask === undefined) return undo(root, shown, body);
+  const { ask, by = "" } = body as Raw;
+  if (typeof ask !== "string" || typeof by !== "string") throw new BadRequest("ask 要写那一句话的编号，by 要写成文字");
+  return undoAsk(root, shown, askedOf(root, ask), by);
+}
+
 function foreign(req: Request): boolean {
   const site = req.headers.get("sec-fetch-site");
   if (site !== null && site !== "same-origin" && site !== "none") return true;
@@ -67,11 +77,12 @@ export class ForgeService {
   private readonly builds = new Map<string, string[] | null>();
   private pending: string[] = [];
   private made = 0;
+  private looking = false;
   private readonly started = Date.now().toString(36);
   private readonly review: string;
   private readonly index: string;
 
-  constructor(readonly root: string) {
+  constructor(readonly root: string, private readonly look: Look | null = null) {
     this.review = join(root, "review");
     this.index = join(root, "index.html");
   }
@@ -131,9 +142,27 @@ export class ForgeService {
     await this.serial(() => (sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow()));
   }
 
-  private reviewRev(): string {
+  private async lookOver(): Promise<void> {
+    if (!this.look || this.looking) return;
+    const { ids, changed } = unchecked(this.root);
+    if (!changed) return noteLayout(this.root, ids, []);
+    this.looking = true;
+    try {
+      noteLayout(this.root, ids, await this.look(this.root));
+    } catch (e) {
+      noteLayout(this.root, ids, [], plainMessage(e) ?? `查版面出错了：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      this.looking = false;
+    }
+  }
+
+  private commentsRev(): string {
     const f = join(this.review, "comments.json");
     return existsSync(f) ? sha1(readFileSync(f)) : "";
+  }
+
+  private reviewRev(others = rev(this.root)): string {
+    return this.commentsRev() + (others && `.${others}`);
   }
 
   private reviewState(): Response {
@@ -145,7 +174,7 @@ export class ForgeService {
       } catch (e) {
         if (!(e instanceof DeckError)) throw e;
       }
-      return json(200, { state, rev: this.reviewRev(), done: reviewFile(this.root, "done.json"), replies: reviewFile(this.root, "replies.json"), where: found });
+      return json(200, { state, rev: this.reviewRev(), done: reviewFile(this.root, "done.json"), replies: repliesNow(this.root), where: found, ai: overview(this.root) });
     } catch (e) {
       if (e instanceof BrokenFile) return json(409, { error: e.message });
       throw e;
@@ -163,12 +192,13 @@ export class ForgeService {
     return this.serial(() => {
       if (!isObj(data)) throw new BadRequest("要的是一个 JSON 对象");
       const body = data as Obj;
-      if ("rev" in body && body.rev !== this.reviewRev()) return json(409, { error: "批注在别的标签里改过了" });
+      const [seen, others] = typeof body.rev === "string" ? body.rev.split(".") : [];
+      if ("rev" in body && seen !== this.commentsRev()) return json(409, { error: "批注在别的标签里改过了" });
       if (!("state" in body) || typeof body.md !== "string") throw new BadRequest("要有 state 和 md");
       mkdirSync(this.review, { recursive: true });
-      writeFileSync(join(this.review, "comments.json"), dump(body.state!, { indent: 2 }) + "\n");
-      writeFileSync(join(this.review, "review.md"), body.md);
-      return json(200, { rev: this.reviewRev() });
+      write(join(this.review, "comments.json"), dump(body.state!, { indent: 2 }) + "\n");
+      write(join(this.review, "review.md"), body.md);
+      return json(200, { rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? "") });
     }).catch(e => {
       if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
       throw e;
@@ -221,7 +251,8 @@ export class ForgeService {
       const { src } = storeAsset(this.root, body);
       return { src, token: this.wrote([src]) };
     });
-    if (req.method === "POST" && path === "/api/undo") return this.changeSource(req, body => this.tokened(undo(this.root, this.shown, body), true));
+    if (req.method === "POST" && path === "/api/ask") return this.changeSource(req, body => ({ ask: hand(this.root, body), ...overview(this.root) }));
+    if (req.method === "POST" && path === "/api/undo") return this.changeSource(req, body => this.tokened(undone(this.root, this.shown, body), true));
     if (req.method === "POST" && path === "/api/redo") return this.changeSource(req, () => this.tokened(redo(this.root, this.shown), true));
     if (req.method === "POST" && path === "/api/replace") return this.changeSource(req, body => {
       const done = replaceAll(this.root, body, this.shown);
@@ -237,6 +268,7 @@ export class ForgeService {
     if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");
     if (path === "/api/mtime") {
       await this.fresh();
+      void this.lookOver();
       const mtime = this.indexMtime();
       return json(200, { mtime, tokens: this.builds.get(mtime) ?? null, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
     }
@@ -245,7 +277,7 @@ export class ForgeService {
 }
 
 export async function serve(root: string, port: number, lan: boolean): Promise<void> {
-  const service = new ForgeService(root);
+  const service = new ForgeService(root, deck => check(deck, null, quiet));
   await service.start();
   try {
     Bun.serve({

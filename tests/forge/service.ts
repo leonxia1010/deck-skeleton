@@ -14,11 +14,11 @@ type Reply = { status: number; body: Record<string, any> };
 export class Service {
   private constructor(readonly dir: string, private readonly server: { port?: number; stop: (now: boolean) => void }) {}
 
-  static async use(run: (deck: Service) => Promise<void>, prepare: (dir: string) => void = () => {}, ip = "127.0.0.1"): Promise<void> {
+  static async use(run: (deck: Service) => Promise<void>, prepare: (dir: string) => void = () => {}, ip = "127.0.0.1", look?: (dir: string) => Promise<string[]>): Promise<void> {
     const dir = tempDir("forge-ops-");
     cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
     prepare(dir);
-    const service = new ForgeService(dir);
+    const service = new ForgeService(dir, look);
     await service.start();
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip) });
     try {
