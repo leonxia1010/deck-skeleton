@@ -60,7 +60,7 @@ export function commentTools(): HTMLElement[] {
   };
   const more = action(icon("more"), at => {
     mountMenu();
-    openMenu(at, [tickItem("comment-show-resolved"), menuItem("comment-copy-all"), ...(!editing() && canAsk() && !host.isPresenter ? [{ label: "改动历史", run: () => openSide("history") }] : [])]);
+    openMenu(at, [tickItem("comment-show-resolved"), menuItem("comment-copy-all"), ...(!editing() && !host.isPresenter ? [{ label: t("改动历史", "History"), run: () => openSide("history") }] : [])]);
   }, t("更多", "More"), "fe-square");
   const add = commandButton("comment-new", "icon");
   add.classList.add("fe-new");
