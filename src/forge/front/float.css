@@ -1,0 +1,16 @@
+#fe #fe-float,#fe #fe-fixed{position:fixed;display:flex;align-items:center;gap:1px;padding:4px 5px;border-radius:13px;background:#fff;box-shadow:var(--fe-lift);font:var(--fe-font);font-size:15px;white-space:nowrap}
+#fe-float .fe-b{height:31px}
+#fe-float .fe-b:not(.fe-square){padding:0 8px}
+#fe-float .fe-drop{width:auto;padding:0 6px;gap:4px}
+#fe-float .fe-caret{width:20px}
+#fe-float .fe-b:is(.on,.open){background:var(--fe-line)}
+#fe-float .fe-dot,#fe-float .fe-thumb{width:22px;height:22px;border-radius:6px}
+.fe-thumb{display:block;flex:none;object-fit:cover;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.fe-vr{flex:none;width:1px;height:16px;margin:0 5px;background:#dadada}
+#fe #fe-fixed{gap:6px;padding:4px 4px 4px 11px}
+#fe-fixed .fe-b{height:29px}
+
+.fe-swatches{display:grid;grid-template-columns:repeat(5,28px);gap:8px;padding:4px 10px 8px}
+.fe-swatch{all:unset;width:28px;height:28px;border-radius:8px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.16);cursor:pointer}
+.fe-swatch:hover{box-shadow:inset 0 0 0 1px rgba(0,0,0,.16),0 0 0 2px #c9c9c9}
+.fe-swatch:is(.on,:focus-visible){outline:2px solid var(--fe-blue);outline-offset:2px}

@@ -419,7 +419,14 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(await ui.overviewCovers()).toEqual([true, true, true]);
       await ui.command("show-bar-overview");
       const commands = await ui.commands();
-      for (const done of ["page-new-dialog", "page-duplicate", "page-hide", "image-replace-button", "table-row-add-typing", "table-row-del-typing", "text-add-paragraph-button", "fill-menu", "align-menu"] as const) expect(commands).toContain(done);
+      for (const done of ["page-new-dialog", "page-duplicate", "page-hide"] as const) expect(commands).toContain(done);
+      const beside = { stores: ["stores", ["table-row-add-typing", "table-row-del-typing", "align-menu"]], next: ["steps", ["text-add-paragraph-button", "fill-menu", "align-menu"]], cover: ["mark", ["image-replace-button", "align-menu"]] } as const;
+      for (const [page, [id, ids]] of Object.entries(beside)) {
+        await run(`T.go('${page}', 'zh')`);
+        await ui.pickLayer(id);
+        for (const done of ids) expect([done, await ui.reaches(done)]).toEqual([done, true]);
+        await run(`window.DECK.shell.select(null)`);
+      }
       expect(commands).toContain("find-open");
       await ui.setView("show");
       expect((await ui.editing()) || (await ui.railShown())).toBe(false);

@@ -1,15 +1,17 @@
 import { el, keep, num, post, same, stage, t } from './dom.js';
-import { addr, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES } from './address.js';
+import { addr, DECK_FILE, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES, whereOf } from './address.js';
 import { marks } from './buttons.ts';
-import { menuItem, usable } from './commands.ts';
-import { redrawSide } from './comments.js';
+import { commandOf, menuItem, usable } from './commands.ts';
 import { act, applied, flush, keepStored, local, opAt, opFor, rawOf, sending } from './doc.js';
+import { placeFloat } from './float.ts';
+import { icon } from './icons.ts';
 import { openMenu } from './menu.ts';
 import { blockMenu, COLOURS } from './menus.ts';
 import { say } from './notice.ts';
 import { left } from './pages.js';
-import { commit, cur, start, unitAt } from './text.js';
-import { editing, inMaster, ui, working } from './ui.ts';
+import { follow as followHeld, markLayer } from './props.ts';
+import { cellRow, commit, cur, start, unitAt } from './text.js';
+import { editing, inMaster, showAt, working } from './ui.ts';
 import * as host from './host.ts';
 
 function masterWhy(target) {
@@ -33,8 +35,10 @@ export function toggleSnap() { snapOn = !snapOn; try { localStorage.setItem(SNAP
 var FILLABLE = ['tbox', 'preset', 'path', 'lines'].concat(SHAPES);
 var KEEP_WHY = '这是原件（模板里搬不过来的东西），只能删';
 export var sels = [], ghost = {}, pressing = false, cancelDrag = null, justDragged = false, checkAfter = [];
-var frameEl = el('div'), marksEl = el('div'), guidesEl = el('div'), guideX = el('i'), guideY = el('i'), lassoEl = el('div');
+var locked = null, hovered = null, rowNow = -1;
+var frameEl = el('div'), hoverEl = el('div'), marksEl = el('div'), guidesEl = el('div'), guideX = el('i'), guideY = el('i'), lassoEl = el('div');
 frameEl.id = 'sh-box';
+hoverEl.id = 'fe-hover';
 marksEl.id = 'sh-marks';
 guidesEl.id = 'sh-guides';
 lassoEl.id = 'sh-lasso';
@@ -48,6 +52,10 @@ export function kindOf(n) { return n.getAttribute('data-kind'); }
 function visible(n) { return n.getClientRects().length > 0; }
 export function picked() { var page = host.current().el; return sels.map(nodeAt).filter(function (n) { return n && page.contains(n) && visible(n); }); }
 export function one() { var p = picked(); return p.length === 1 ? p[0] : null; }
+export function lockedOne() {
+  var page = host.current().el;
+  return locked && sameWhere(locked, whereOf(page)) ? [].filter.call(page.querySelectorAll(MASTER + '[data-id]'), function (n) { return n.getAttribute('data-id') === locked.id && n.getAttribute('data-layout') === locked.from && visible(n); })[0] || null : null;
+}
 function hull(fs) {
   fs = fs.filter(Boolean);
   if (!fs.length) return null;
@@ -79,6 +87,8 @@ export function frame(n) { var f = own(n), o = origin(n); return f && [f[0] + o[
 function turn(n) { var m = /rotate\(([-\d.]+)deg\)/.exec(n.style.transform || ''); return m ? +m[1] : 0; }
 function zoom() { var page = host.current().el; return page.getBoundingClientRect().width / page.offsetWidth; }
 function slideOf(r) { var s = host.current().el.getBoundingClientRect(), k = zoom() * SCALE; return [(r.left - s.left) / k, (r.top - s.top) / k, r.width / k, r.height / k]; }
+function put(node, r) { node.style.cssText = 'display:block;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px'; }
+export function screenBox(n) { return onScreen(seen(n)); }
 function onScreen(f) { var s = host.current().el.getBoundingClientRect(), k = zoom() * SCALE; return { left: s.left + f[0] * k, top: s.top + f[1] * k, width: f[2] * k, height: f[3] * k }; }
 function seen(n) { return turn(n) && !ghost[refKey(refOf(n))] ? slideOf(n.getBoundingClientRect()) : frame(n); }
 function lineEnds(n) {
@@ -95,14 +105,29 @@ function chain(target) {
   return list.filter(visible);
 }
 export function select(nodes) {
+  locked = null;
   var list = [].concat(nodes || []).filter(Boolean);
   list = list.filter(function (n) { return !list.some(function (m) { return m !== n && m.contains(n); }); });
   sels = list.map(refOf);
   if (list.length && document.activeElement === left) left.blur();
   if (list.length && !cur) getSelection().removeAllRanges();
+  chosenAnew();
+}
+export function selectLocked(n) {
+  sels = [];
+  locked = Object.assign(refOf(n), { from: n.getAttribute('data-layout') });
+  if (document.activeElement === left) left.blur();
+  chosenAnew();
+}
+function chosenAnew() {
   placeBox();
   marks();
-  if (ui.side === 'format') redrawSide();
+}
+export function editLocked() {
+  var n = lockedOne(), layer = { file: DECK_FILE }, id = n.getAttribute('data-id'), lang = host.current().lang;
+  if (n.hasAttribute('data-layout')) layer.layout = n.getAttribute('data-layout');
+  showAt(layer, lang);
+  select(nodeAt(Object.assign({ lang: lang, id: id }, layer)));
 }
 function toggle(list) {
   var p = picked(), it = list.filter(function (x) { return !p.some(function (n) { return n !== x && x.contains(n); }); })[0] || list[list.length - 1];
@@ -303,21 +328,20 @@ function hit(e) {
 function onPress(e) {
   if (!working() || e.button || !local || sending) return;
   if (cur && cur.el.contains(e.target)) return;
-  var target = hit(e), list = chain(target), master = masterWhy(target);
+  var target = hit(e), list = chain(target), master = target.closest(MASTER);
   var a = document.activeElement;
   if (a && a !== document.body && a.blur) a.blur();
   if (cur) commit();
   e.preventDefault();
   if (!list.length) {
-    follow(e, function () { return lasso(e); }, function () { if (!e.shiftKey) select(null); if (master) say(master); });
+    follow(e, function () { return lasso(e); }, function () { if (master) selectLocked(master); else if (!e.shiftKey) select(null); });
     return;
   }
   if (e.shiftKey) { follow(e, function () { return lasso(e); }, function () { toggle(list); }); return; }
   var p = picked(), held = list.filter(function (n) { return p.indexOf(n) >= 0; })[0];
   if (held && p.length > 1) { follow(e, function () { return carry(e, p, ''); }, function () { select([held]); }); return; }
-  var i = held ? list.indexOf(held) : -1, it = i >= 0 && i < list.length - 1 ? list[i + 1] : held || list[0];
-  var whole = it === list[list.length - 1] && it.style.transform && it !== target.closest('.b[data-id]');
-  follow(e, function () { if (!held) select([list[0]]); return carry(e, [held || list[0]], ''); }, function () { select([it]); if (whole) say('转过或翻过的组里的东西不单独动，动的是整个组'); });
+  var it = list[list.length - 1], whole = it.style.transform && it !== target.closest('.b[data-id]');
+  follow(e, function () { select([list[0]]); return carry(e, [list[0]], ''); }, function () { select([it]); if (whole) say('转过或翻过的组里的东西不单独动，动的是整个组'); });
 }
 
 function handleOn(n, d) {
@@ -330,50 +354,86 @@ function handleOn(n, d) {
   };
 }
 export function placeBox(fs, ends) {
-  var p = picked(), words = cur && host.current().el.contains(cur.el) ? cur.el.closest('.b[data-id]') : null;
+  var p = picked(), words = cur && host.current().el.contains(cur.el) ? cur.el.closest('.b[data-id]') : null, n = words || (p.length === 1 ? p[0] : null);
+  drawMarks(editing() && !n ? p : [], fs);
+  drawFrame(editing() ? n || lockedOne() : null, words, fs, ends);
+  drawHover();
+  placeFloat();
+  followHeld(fs);
+}
+function drawMarks(nodes, fs) {
   marksEl.innerHTML = '';
-  if (editing() && p.length > 1) p.forEach(function (n, j) {
-    var r = onScreen(fs ? fs[j] : seen(n)), i = el('i');
-    i.style.cssText = 'left:' + (r.left - 4) + 'px;top:' + (r.top - 4) + 'px;width:' + (r.width + 8) + 'px;height:' + (r.height + 8) + 'px';
-    marksEl.appendChild(i);
-  });
-  var n = words || (p.length === 1 ? p[0] : null);
-  if (!editing() || !n) { frameEl.style.display = 'none'; return; }
-  var f = fs && !words ? fs[0] : frame(n), a = onScreen(f), deg = words ? 0 : turn(n);
-  frameEl.style.cssText = 'display:block;left:' + (a.left - 4) + 'px;top:' + (a.top - 4) + 'px;width:' + (a.width + 8) + 'px;height:' + (a.height + 8) + 'px' + (deg ? ';transform:rotate(' + deg + 'deg)' : '');
-  frameEl.className = words ? 'sh-typing' : '';
+  if (nodes.length < 2) return;
+  var all = nodes.map(function (n, j) { return fs ? fs[j] : seen(n); });
+  put(marksEl.appendChild(el('b')), onScreen(hull(all)));
+  all.forEach(function (f) { put(marksEl.appendChild(el('i')), onScreen(f)); });
+}
+function drawFrame(n, words, fs, ends) {
   frameEl.innerHTML = '';
-  if (words) {
-    ['n', 'e', 's', 'w'].forEach(function (d) { var h = el('b', 'sh-edge-' + d); h.onmousedown = handleOn(words, ''); frameEl.appendChild(h); });
-    return;
-  }
+  frameEl.className = words ? 'sh-typing' : '';
+  if (!n) { frameEl.style.display = 'none'; return; }
+  var f = fs && !words ? fs[0] : frame(n), a = onScreen(f), deg = words ? 0 : turn(n);
+  put(frameEl, a);
+  if (deg) frameEl.style.transform = 'rotate(' + deg + 'deg)';
+  if (n.closest(MASTER)) { frameEl.className = 'fe-locked'; return; }
   if (isKeep(n)) return;
-  var line = kindOf(n) === 'line' ? ends || lineEnds(n) : null;
+  var line = !words && kindOf(n) === 'line' ? ends || lineEnds(n) : null;
   if (line) {
+    frameEl.className = 'fe-line';
     [0, 2].forEach(function (j) {
       var h = el('i'), s = onScreen([line[j], line[j + 1], 0, 0]);
-      h.style.cssText = 'left:' + (s.left - a.left + 4) + 'px;top:' + (s.top - a.top + 4) + 'px;cursor:crosshair';
+      h.style.cssText = 'left:' + (s.left - a.left) + 'px;top:' + (s.top - a.top) + 'px;cursor:crosshair';
       h.onmousedown = handleOn(n, j ? 'p1' : 'p0');
       frameEl.appendChild(h);
     });
     return;
   }
-  ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(function (d) {
-    var h = el('i', 'sh-h-' + d);
-    h.onmousedown = handleOn(n, d);
+  ['n', 'e', 's', 'w'].concat(words ? [] : ['nw', 'ne', 'se', 'sw']).forEach(function (d) {
+    var h = el(d.length === 1 ? 'b' : 'i', (words ? 'sh-edge-' : 'sh-h-') + d);
+    h.onmousedown = handleOn(n, words ? '' : d);
     frameEl.appendChild(h);
   });
-  if (kindOf(n) === 'table' && !fs) [].forEach.call(n.querySelectorAll('tr'), function (tr, r) {
-    var b = tr.getBoundingClientRect(), g = el('span', 'sh-rowbtn');
-    g.style.top = (b.top - a.top + 4 + b.height / 2 - 9) + 'px';
-    [['＋', '在下面加一行', function () { rowOp(n, 'row-add', r + 1); }], ['−', '删掉这一行', function () { rowOp(n, 'row-del', r); }]].forEach(function (c) {
-      var btn = keep(el('button', '', c[0]));
+  if (kindOf(n) === 'table' && !fs) rowButtons(n, a);
+}
+function rowButtons(n, a) {
+  var at = typingRow(n), rows = n.querySelectorAll('tr');
+  [at, rowNow].forEach(function (r, k, both) {
+    if (!rows[r] || both.indexOf(r) !== k) return;
+    var b = rows[r].getBoundingClientRect(), g = el('span', 'sh-rowbtn');
+    g.style.top = (b.top - a.top + b.height / 2) + 'px';
+    [['minus', '删掉这一行', 'row-del', r], ['plus', '在下面加一行', 'row-add', r + 1]].forEach(function (c) {
+      var btn = keep(el('button'));
       btn.title = c[1];
-      btn.onclick = function (ev) { ev.stopPropagation(); c[2](); };
+      btn.appendChild(icon(c[0]));
+      btn.onclick = function (ev) { ev.stopPropagation(); if (r === at) { cellRow(c[2]); return; } if (cur) commit(); rowOp(n, c[2], c[3]); };
       g.appendChild(btn);
     });
     frameEl.appendChild(g);
   });
+}
+function typingRow(n) { return cur && n.contains(cur.el) ? +cur.el.getAttribute('data-cell').split(',')[0] : -1; }
+function rowUnder(e) {
+  var n = cur ? cur.el.closest('.b[data-id]') : one();
+  if (!n || kindOf(n) !== 'table') return -1;
+  var r = n.getBoundingClientRect();
+  if (e.clientX < r.left - 56 || e.clientX > r.right) return -1;
+  return [].findIndex.call(n.querySelectorAll('tr'), function (tr) { var q = tr.getBoundingClientRect(); return e.clientY >= q.top && e.clientY < q.bottom; });
+}
+export function hoverOn(n) {
+  if (n === hovered) return;
+  hovered = n;
+  drawHover();
+}
+function drawHover() {
+  var n = hovered && editing() && !pressing && host.current().el.contains(hovered) ? hovered : null, p = picked();
+  if (n && (p.indexOf(n) >= 0 || n === lockedOne() || cur && n.contains(cur.el) || !visible(n))) n = null;
+  hoverEl.style.cssText = '';
+  if (n) {
+    hoverEl.className = n.closest(MASTER) ? 'fe-locked' : '';
+    put(hoverEl, onScreen(frame(n)));
+    hoverEl.style.transform = n.style.transform;
+  }
+  markLayer(n);
 }
 export function warnAfter() {
   var list = checkAfter.map(nodeAt).filter(Boolean), page = host.current().el, w = page.offsetWidth / SCALE, h = page.offsetHeight / SCALE;
@@ -388,7 +448,8 @@ export function warnAfter() {
 }
 
 export function nudge(dx, dy) {
-  var p = picked();
+  var p = picked(), fixed = lockedOne();
+  if (fixed) { say(masterWhy(fixed)); return; }
   if (!p.length) return;
   if (p.some(isKeep)) { say(KEEP_WHY); return; }
   act(p.map(function (n) { var f = own(n); return opFor(n, 'bbox', { value: round([f[0] + dx, f[1] + dy, f[2], f[3]]) }); }));
@@ -396,12 +457,17 @@ export function nudge(dx, dy) {
   p.forEach(function (n) { shift(n, frame(n)); });
   placeBox();
 }
+function pageEnds(across) {
+  var page = host.current().el, lines = [].map.call(document.querySelectorAll('#guides .fz-' + (across ? 'v' : 'h')), function (g) { return num(across ? g.style.left : g.style.top) / SCALE; });
+  return lines.length > 1 ? [Math.min.apply(null, lines), Math.max.apply(null, lines)] : [0, (across ? page.offsetWidth : page.offsetHeight) / SCALE];
+}
 export function align(a) {
   var p = picked(), X = /^(l|cx|r|dx)$/.test(a), key = X ? 0 : 1, len = X ? 2 : 3, spread = /^d/.test(a);
-  if (p.length < (spread ? 3 : 2)) return;
+  if (p.length < (spread ? 3 : 1)) return;
   if (p.some(isKeep)) { say(KEEP_WHY); return; }
   var rs = p.map(function (n) { return { n: n, r: seen(n), f: own(n) }; }), list = [];
-  var lo = Math.min.apply(null, rs.map(function (q) { return q.r[key]; })), hi = Math.max.apply(null, rs.map(function (q) { return q.r[key] + q.r[len]; }));
+  var ends = p.length > 1 ? rs.map(function (q) { return [q.r[key], q.r[key] + q.r[len]]; }) : [pageEnds(X)];
+  var lo = Math.min.apply(null, ends.map(function (q) { return q[0]; })), hi = Math.max.apply(null, ends.map(function (q) { return q[1]; }));
   function shove(q, d) {
     if (Math.abs(d) < 0.01) return;
     var f = q.f.slice();
@@ -416,10 +482,11 @@ export function align(a) {
   act(list);
 }
 export function pickAlign(at) {
-  openMenu(at, ['align-left', 'align-center-x', 'align-right', 'align-top', 'align-center-y', 'align-bottom', 'distribute-x', 'distribute-y'].map(function (id) { return menuItem(id); }));
+  openMenu(at, ['align-left', 'align-center-x', 'align-right', '-', 'align-top', 'align-center-y', 'align-bottom', '-', 'distribute-x', 'distribute-y'].map(function (id) { return id === '-' ? id : menuItem(id, { icon: commandOf(id).icon }); }));
 }
 export function remove() {
-  var p = picked();
+  var p = picked(), fixed = lockedOne();
+  if (fixed) { say(masterWhy(fixed)); return; }
   if (!p.length) return;
   act(p.map(function (n) { return opFor(n, 'delete'); }));
   select(null);
@@ -433,11 +500,13 @@ export function fillWith(nodes, v) {
 }
 export function fills() {
   var sec = host.current().el;
-  return COLOURS.map(function (name) { return [name, '#' + name, getComputedStyle(sec).getPropertyValue('--' + name).trim()]; }).concat([['无填充', null, '']]);
+  return COLOURS.map(function (name) { return [name, '#' + name, getComputedStyle(sec).getPropertyValue('--' + name).trim()]; });
 }
 export function pickFill(at) {
   var nodes = fillable(picked());
-  openMenu(at, fills().map(function (f) { return { label: f[0], swatch: f[2], run: function () { fillWith(nodes, f[1]); } }; }).concat([menuItem('fill-more')]));
+  var now = rawOf(nodes[0]).fill;
+  function choice(f) { return { label: f[0], swatch: f[2], on: f[1] !== null && f[1] === now, run: function () { fillWith(nodes, f[1]); } }; }
+  openMenu(at, [{ swatches: fills().map(choice) }, choice(['无填充', null, '']), menuItem('fill-more')]);
 }
 
 var picker = el('input'), pickFor = null;
@@ -478,7 +547,7 @@ export function rowOp(n, op, at, more) {
 
 export function setCancel(stop) { cancelDrag = stop; }
 export function checkLater(refs) { checkAfter = refs; }
-export function dropSels() { sels = []; }
+export function dropSels() { sels = []; locked = null; }
 export function followSels(here, lang) { sels = sels.filter(function (r) { return sameWhere(r, here); }).map(function (r) { return Object.assign(addr(here), { lang: lang, id: r.id }); }); }
 export function moveSels(to) { sels.forEach(function (o) { o.file = to(o.file); }); }
 export function clearGhost() { ghost = {}; }
@@ -486,7 +555,7 @@ export function dropGhost(file) { Object.keys(ghost).forEach(function (k) { if (
 export function ghostOps(list) { list.forEach(function (o) { if (o.op === 'bbox') ghost[refKey(o)] = o.value.slice(); }); }
 
 export function mountCanvas() {
-  [frameEl, marksEl, guidesEl, lassoEl].forEach(function (n) { document.body.appendChild(n); });
+  (local ? [hoverEl] : []).concat(frameEl, marksEl, guidesEl, lassoEl).forEach(function (n) { document.body.appendChild(n); });
   addEventListener('click', function (e) {
     if (!justDragged) return;
     justDragged = false;
@@ -499,8 +568,12 @@ export function mountCanvas() {
   stage.addEventListener('mousedown', onPress);
   document.addEventListener('mousemove', function (e) {
     if (e.buttons || !editing() || !local) return;
-    var on = working() && stage.contains(e.target) && !(cur && cur.el.contains(e.target)) && chain(hit(e)).length > 0;
-    document.body.classList.toggle('sh-movable', on);
+    var inside = working() && stage.contains(e.target), under = inside && hit(e), list = inside && !(cur && cur.el.contains(e.target)) ? chain(under) : [], row = rowUnder(e);
+    document.body.classList.toggle('sh-movable', list.length > 0);
+    if (!e.target.closest || !e.target.closest('.fe-layer')) hoverOn(list[list.length - 1] || inside && under.closest(MASTER) || null);
+    if (row === rowNow) return;
+    rowNow = row;
+    placeBox();
   });
   stage.addEventListener('dragstart', function (e) { if (editing()) e.preventDefault(); });
   document.body.appendChild(picker);
@@ -519,8 +592,8 @@ export function mountCanvas() {
     if (!working() || !local || cur) return;
     e.preventDefault();
     var list = chain(hit(e)), p = picked();
-    if (!list.length) return;
-    if (!list.some(function (n) { return p.indexOf(n) >= 0; })) select([list[0]]);
+    if (!list.length) { var master = hit(e).closest(MASTER); if (master) selectLocked(master); return; }
+    if (!list.some(function (n) { return p.indexOf(n) >= 0; })) select([list[list.length - 1]]);
     p = picked();
     blockMenu({ x: e.clientX, y: e.clientY }, { words: usable('text-edit-enter'), image: p.length === 1 && kindOf(p[0]) === 'image' });
   });
@@ -534,6 +607,6 @@ export function mountCanvas() {
     var img = chain(e.target).filter(function (n) { return kindOf(n) === 'image'; }).pop();
     if (img) { select([img]); pickImage(img); return; }
     var unit = unitAt(e.target);
-    if (unit) { dropSels(); start(unit, e.clientX, e.clientY); }
+    if (unit) { select([unit.closest('.b[data-id]')]); start(unit, e.clientX, e.clientY); }
   });
 }

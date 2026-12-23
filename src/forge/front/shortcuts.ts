@@ -5,13 +5,13 @@ import { openModal } from "./modal.ts";
 type Row = readonly [name: string, how: string | readonly CommandId[], says?: string];
 const SECTIONS: readonly (readonly [string, readonly Row[]])[] = [
   ["选中和移动", [
-    ["选中", "点一下"], ["选组里的一样", "再点一下"], ["加选、去掉", "⇧ 点"], ["框选", "空白处拖"], ["加着框选", "⇧ 拖"], ["不选了", ["select-clear"]],
-    ["挪位置", "拖"], ["挪 1 磅", ["move-nudge"]], ["挪 10 磅", ["move-nudge-big"]], ["这一次不贴线", "⌥ 拖"], ["改大小", "拖圆点"], ["改线的长短", "拖线的一头"],
+    ["选中", "点一下"], ["选组里的一样", "直接点它"], ["加选、去掉", "⇧ 点"], ["框选", "空白处拖"], ["加着框选", "⇧ 拖"], ["不选了", ["select-clear"]],
+    ["挪位置", "拖"], ["挪 1 磅", ["move-nudge"]], ["挪 10 磅", ["move-nudge-big"]], ["这一次不贴线", "⌥ 拖"], ["改大小", "拖边和角"], ["改线的长短", "拖线的一头"],
     ["拖到一半不挪了", ["move-cancel"]], ["删掉", ["block-delete"]], ["换图", "双击图片"],
   ]],
   ["改字", [
     ["改字", "双击"], ["选中后改字", ["text-edit-enter"]], ["改完", ["text-edit-exit"]], ["加一条、加一段", ["text-split-paragraph"]], ["段里换行", ["text-line-break"]],
-    ["和上一段并起来", ["text-merge-paragraph"], "段首退格"], ["挪这块字", "拖它的边"], ["加粗", ["text-bold"]], ["斜体", ["text-italic"]], ["下划线", ["text-underline"]],
+    ["和上一段并起来", ["text-merge-paragraph"], "段首退格"], ["挪这块字", "拖它的边"], ["加粗", ["text-bold"]], ["斜体", ["text-italic"]], ["下划线", ["text-underline"]], ["加链接", ["text-link-add"]],
     ["撤销打的字", ["text-undo-typing"]], ["重做打的字", ["text-redo-typing"]],
   ]],
   ["缩略图", [

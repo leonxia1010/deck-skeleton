@@ -181,7 +181,7 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       expect(await run(`T.bg()`)).toContain("rgb(242, 244, 241)");
       await click(await at("foot"));
       expect(await ui.picked()).toBe(null);
-      expect(await ui.tip()).toBe("这是母版里的，在左边点「母版」改");
+      expect(await ui.fixedCard()).toBe("每一页都有去母版里改");
       await ui.pressThumb(2);
       expect([await run(`T.under('foot')`), await run(`T.own('hero')`)]).toEqual([null, true]);
     }));
@@ -345,9 +345,9 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       await run(`T.go('stores')`);
       await click(await at("foot"));
       expect(await ui.picked()).toBe(null);
-      expect(await ui.tip()).toBe("这是母版里的，按 M 到母版视图里改");
+      expect(await ui.fixedCard()).toBe("每一页都有去母版里改");
       await click(await at("band"));
-      expect(await ui.tip()).toBe("这是版式「内页」里的，按 M 到母版视图里改");
+      expect(await ui.fixedCard()).toBe("版式「内页」里的去版式里改");
       const [x, y] = await at("band");
       await chrome.call("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 2 }, session);
       await chrome.call("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 2 }, session);
@@ -511,7 +511,7 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       expect(await ui.menu()).toEqual(["✓ 正文页", "　封面", "　无"]);
       await key("Escape");
       await click(await at("band"));
-      expect(await ui.tip()).toBe("这是版式「正文页」里的，按 M 到母版视图里改");
+      expect(await ui.fixedCard()).toBe("版式「正文页」里的去版式里改");
       await key("z", { metaKey: true });
       expect([await ui.inMaster(), await ui.railNames(), await ui.status(), await run(`window.DECK.unsaved()`)]).toEqual([true, ["母版", "内页", "封面"], "母版视图　版式「内页」", 0]);
       await key("z", { metaKey: true, shiftKey: true });

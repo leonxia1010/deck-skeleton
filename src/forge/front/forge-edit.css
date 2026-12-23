@@ -1,2 +1,2 @@
 body.sh .slide.on .b:not([data-master]) > .tb,body.sh .slide.on .b:not([data-master]) .cell{cursor:text}
-body.sh:not(.ed-on) .slide.on .b:not([data-master]) > .tb:hover,body.sh:not(.ed-on) .slide.on .b:not([data-master]) .cell:hover{outline:1px solid rgba(64,123,217,.5);outline-offset:3px}
+body.sh:not(.ed-on) .slide.on .b:not([data-master]) .cell:hover{outline:1px solid rgba(64,123,217,.5);outline-offset:3px}

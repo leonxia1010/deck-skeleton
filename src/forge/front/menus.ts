@@ -12,8 +12,10 @@ export const versionName = ({ id, name }: host.Version) => name.zh || id;
 
 export function pickColour(at: Spot): void {
   const theme = getComputedStyle(host.current().el);
-  openMenu(at, [...COLOURS.map((name): Choice => ({ label: name, swatch: theme.getPropertyValue(`--${name}`).trim(), run: () => colour(name) })), menuItem("text-color-clear", { swatch: "" })]);
+  openMenu(at, [{ swatches: COLOURS.map((name): Choice => ({ label: name, swatch: theme.getPropertyValue(`--${name}`).trim(), run: () => colour(name) })) }, menuItem("text-color-clear", { swatch: "" })]);
 }
+
+export const moreWordsMenu = (at: Spot) => openMenu(at, [tickItem("text-superscript", { icon: "superscript" })]);
 
 const editItems = (): Item[] => (["undo", "redo", "find-open"] as const).map(id => menuItem(id));
 const exportItems = (): Item[] => [menuItem("print")];

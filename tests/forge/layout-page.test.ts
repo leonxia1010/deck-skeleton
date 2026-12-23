@@ -329,9 +329,10 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       const [, tip] = await ui.lineEnds();
       await drag(tip!, [tip![0]! + (await pt(40)), tip![1]! - (await pt(100))]);
       await click(await at("pair-a"));
-      expect(await ui.picked()).toBe("pair");
+      expect(await ui.picked()).toBe("pair-a");
       const g = await at("pair-a");
       await drag(g, [g[0]! + (await pt(20)), g[1]!]);
+      expect(await ui.picked()).toBe("pair");
       await click(await at("tilt"));
       const e = await ui.handle("e");
       await drag(e, [e[0]!, e[1]! + (await pt(20))]);
@@ -383,8 +384,7 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       await run(`T.go('shapes', 'zh')`);
       await pick("pair-a");
       await nudge("ArrowRight");
-      await run(`T.key('Escape')`);
-      await click(await at("pair-a"));
+      await ui.pickLayer("pair");
       expect(await ui.picked()).toBe("pair");
       await nudge("ArrowRight");
       await pick("pair-a");
@@ -400,8 +400,7 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       await run(`T.go('shapes', 'zh')`);
       await pick("pair-a");
       await nudge("ArrowLeft");
-      await run(`T.key('Escape')`);
-      await click(await at("pair-a"));
+      await ui.pickLayer("pair");
       expect(await ui.picked()).toBe("pair");
       await nudge("ArrowDown");
       await pick("pair-a");
@@ -478,6 +477,6 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       const foot = (await run(`(() => { const r = document.querySelector('.slide.on [data-master] [data-id="foot"], .slide.on [data-master][data-id="foot"]').getBoundingClientRect(); return [r.left + 10, r.top + r.height / 2]; })()`)) as number[];
       await click(foot);
       expect(await ui.picked()).toBeNull();
-      expect(await ui.tip()).toContain("母版");
+      expect(await ui.fixedCard()).toBe("每一页都有去母版里改");
     }));
 });

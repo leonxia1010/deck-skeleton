@@ -25,9 +25,9 @@ export const currentRailSlide = one("#fe-rail .fe-th.cur .slide");
 export const overviewThumbs = all("#ov .thumb");
 export const overviewSlides = all("#ov .thumb .slide");
 export const presenterNextSlide = one(".pv-next .slide");
-export const selectionArea = `(() => { const r = ${one("#sh-box")}.getBoundingClientRect(); return { left: r.left + 4, top: r.top + 4, width: r.width - 10, height: r.height - 10 }; })()`;
+export const selectionArea = `(() => { const r = ${one("#sh-box")}.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`;
 
-type Way = "bar" | "panel" | readonly [opener: string, sub?: string];
+type Way = "bar" | "near" | readonly [opener: string, sub?: string];
 const EDIT = ["menu-more", "编辑"] as const, VIEW = ["menu-view"] as const, PAGE = ["page-context-menu"] as const, LAYOUT = ["layout-context-menu"] as const;
 const WAY_TO = {
   "undo": EDIT,
@@ -49,20 +49,20 @@ const WAY_TO = {
   "layout-duplicate": LAYOUT,
   "layout-rename": LAYOUT,
   "layout-delete": LAYOUT,
-  "text-bold": "panel",
-  "text-italic": "panel",
-  "text-underline": "panel",
-  "text-superscript": "panel",
-  "text-link-add": "panel",
-  "text-color-menu": "panel",
-  "text-color-clear": "panel",
-  "text-add-paragraph-button": "panel",
-  "text-del-paragraph-button": "panel",
-  "fill-menu": "panel",
-  "align-menu": "panel",
-  "image-replace-button": "panel",
-  "table-row-add-typing": "panel",
-  "table-row-del-typing": "panel",
+  "text-bold": "near",
+  "text-italic": "near",
+  "text-underline": "near",
+  "text-superscript": "near",
+  "text-link-add": "near",
+  "text-color-menu": "near",
+  "text-color-clear": ["text-color-menu"],
+  "text-add-paragraph-button": "near",
+  "text-del-paragraph-button": "near",
+  "fill-menu": "near",
+  "align-menu": "near",
+  "image-replace-button": "near",
+  "table-row-add-typing": "near",
+  "table-row-del-typing": "near",
   "show-from-start": ["menu-show"],
   "show-from-current": "bar",
   "presenter-open": ["menu-show"],
@@ -103,9 +103,10 @@ const OPEN_FORMAT = `((document.body.classList.contains('rv-open') && ${one("#fe
 const FIND = `(id, way) => {
   const seen = n => n && !n.closest('[hidden]') && getComputedStyle(n).visibility !== 'hidden' ? n : null;
   const inFrame = id => /-context-menu$/.test(id) ? document.querySelector('#fe-rail .fe-th.cur [data-cmd=' + id + ']') : [...document.querySelectorAll('#fe-top [data-cmd], #fe-r2 [data-cmd], #fe-dock [data-cmd], #fe-banner.open [data-cmd]')].find(n => n.dataset.cmd === id && seen(n)) || null;
+  const beside = id => { const find = css => document.querySelector(css + ' [data-cmd=' + id + ']'), floating = seen(find('#fe-float:not([hidden])')); if (floating) return floating; ${OPEN_FORMAT}; return find('#rv'); };
   if (way === 'bar') return inFrame(id);
-  if (way === 'panel') { ${OPEN_FORMAT}; return document.querySelector('#rv [data-cmd=' + id + ']'); }
-  const [from, sub] = way, opener = inFrame(from);
+  if (way === 'near') return beside(id);
+  const [from, sub] = way, opener = ${js(["text-color-menu"])}.includes(from) ? beside(from) : inFrame(from);
   if (!opener || opener.disabled) return null;
   const shown = () => opener.classList.contains('open') && (sub || document.querySelector('#fe-pop.open [data-cmd=' + id + ']'));
   if (!shown()) { if (opener.classList.contains('open')) opener.click(); opener.click(); }
@@ -114,10 +115,15 @@ const FIND = `(id, way) => {
 }`;
 const button = (id: ButtonId) => `(${FIND})(${js(id)}, ${js(WAY_TO[id])})`;
 const looked = (id: ButtonId, see: string) => `(() => { const b = ${button(id)}, out = (${see})(b), opener = ${one("#fe .fe-b.open")}; if (opener) opener.click(); return out; })()`;
-const menuItem = (menu: ButtonId, label: string) => `(${button(menu)}.click(), ${MENU}.find(b => b.querySelector('.fe-ml').textContent === ${js(label)}))`;
+const menuItem = (menu: ButtonId, label: string) => `(${button(menu)}.click(), ${all("#fe-pop.open :is(.fe-mi, .fe-swatch)")}.find(b => (b.title || b.querySelector('.fe-ml').textContent) === ${js(label)}))`;
 const dialogItem = (label: string) => `${DIALOG}.find(b => b.lastChild.textContent === ${js(label)})`;
-const panelButton = (label: string) => (n = 0) => `${all("#rv .sh-cmd")}.filter(b => b.textContent === ${js(label)})[${n}]`;
-const rowButton = (which: number) => (row: number) => `${all("#sh-box .sh-rowbtn")}[${row}].querySelectorAll('button')[${which}]`;
+const itemButton = (title: string) => (row = 0) => `${all("#rv .fe-item")}[${row}].querySelector('[title^="${title}"]')`;
+const addItem = () => one('#rv .fe-sec h4 [title^="加一"]');
+const rowButton = (title: string) => (row: number) => `(() => {
+  const r = window.DECK.shell.sel().querySelectorAll('tr')[${row}].getBoundingClientRect();
+  document.elementFromPoint(r.left + 4, r.top + r.height / 2).dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 4, clientY: r.top + r.height / 2 }));
+  return ${one(`#sh-box .sh-rowbtn [title="${title}"]`)};
+})()`;
 
 const ELSEWHERE = {
   "view-show": () => button("show-from-current"),
@@ -129,15 +135,15 @@ const ELSEWHERE = {
   "page-new-dialog-layout": (layout: string) => dialogItem(layout),
   "page-new-dialog-copy": () => dialogItem("复制这一页"),
   "page-new-dialog-create": () => one("#fe-modal .fe-main"),
-  "page-hide-panel": () => one("#rv .sh-box"),
-  "para-panel-add": panelButton("＋ 加一条"),
-  "para-panel-del": panelButton("删"),
-  "para-panel-down": panelButton("↓"),
-  "table-panel-add": panelButton("＋ 加一行"),
-  "table-panel-del": panelButton("删"),
-  "table-panel-down": panelButton("↓"),
-  "table-row-add-edge": rowButton(0),
-  "table-row-del-edge": rowButton(1),
+  "page-hide-panel": () => one("#rv [data-cmd=page-hide]"),
+  "para-panel-add": addItem,
+  "para-panel-del": itemButton("删掉"),
+  "para-panel-down": itemButton("下移"),
+  "table-panel-add": addItem,
+  "table-panel-del": itemButton("删掉"),
+  "table-panel-down": itemButton("下移"),
+  "table-row-add-edge": rowButton("在下面加一行"),
+  "table-row-del-edge": rowButton("删掉这一行"),
   "clash-mine": () => named(CLASH, "用我的"),
   "clash-theirs": () => named(CLASH, "用文件里的"),
   "find-replace-all": () => one("#rv .ed-replace .rv-main"),
@@ -369,8 +375,43 @@ export class Ui {
     return this.run(`${all("#sh-box > i")}.map(h => ${centreOf("h")})`);
   }
 
+  pickLayer(id: string): Promise<void> {
+    return this.run(`(${OPEN_FORMAT}, ${one(`#rv .fe-layer[data-of="${id}"]`)}.click())`);
+  }
+  layerNames(): Promise<string[]> {
+    return this.run(`(${OPEN_FORMAT}, [...document.querySelectorAll('#rv .fe-layers > *')].map(n => n.textContent))`);
+  }
+  floating(): Promise<string[][] | null> {
+    return this.run(`(() => { const bar = ${one("#fe-float")}; return bar.hidden ? null : [...bar.children].reduce((groups, n) => (n.matches('.fe-vr') ? groups.push([]) : groups.at(-1).push(n.dataset.cmd), groups), [[]]); })()`);
+  }
+  floatingCovers(block: string): Promise<{ words: boolean; frame: boolean }> {
+    return this.run(`(() => {
+      const bar = ${one("#fe-float")}.getBoundingClientRect(), words = document.createRange(), meets = r => r.left < bar.right && r.right > bar.left && r.top < bar.bottom && r.bottom > bar.top;
+      words.selectNodeContents(window.DECK.current().el.querySelector('.b[data-id="${block}"]'));
+      return { words: [...words.getClientRects()].some(meets), frame: meets(${one("#sh-box")}.getBoundingClientRect()) };
+    })()`);
+  }
+  sections(): Promise<string[]> {
+    return this.run(`${all("#rv .fe-facts h4")}.map(h => h.firstChild.textContent)`);
+  }
+  facts(): Promise<string> {
+    return this.run(`${one("#rv .fe-facts")}.textContent`);
+  }
+  items(): Promise<string[]> {
+    return this.run(`${all("#rv .fe-item > span:nth-child(2)")}.map(n => n.textContent)`);
+  }
+  fieldValue(field: "x" | "y" | "w" | "h"): Promise<string> {
+    return this.run(`${one(`#rv [data-field=${field}]`)}.value`);
+  }
+  focusField(field: "x" | "y" | "w" | "h"): Promise<void> {
+    return this.run(`${one(`#rv [data-field=${field}]`)}.focus()`);
+  }
+  fixedCard(): Promise<string | null> {
+    return this.run(`(${one("#fe-fixed:not([hidden])")} || { textContent: null }).textContent`);
+  }
+
   hideLabel(): Promise<string> {
-    return this.run(`${ELSEWHERE["page-hide-panel"]()}.textContent`);
+    return this.run(`${ELSEWHERE["page-hide-panel"]()}.title`);
   }
   openPanel(panel: keyof typeof PANELS): Promise<void> {
     return this.run(`(() => { if (!${bodyHas("rv-open")}) ${one("#rvb")}.click(); ${all("#fe-side .fe-tab")}.find(b => b.textContent === ${js(PANELS[panel])}).click(); })()`);

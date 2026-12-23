@@ -17,7 +17,7 @@ export type Choice = {
   readonly sub?: readonly Item[];
   readonly run?: (at: Spot) => void;
 };
-export type Item = "-" | { readonly title: string } | Choice;
+export type Item = "-" | { readonly title: string } | { readonly swatches: readonly Choice[] } | Choice;
 
 const EDGE = 8;
 const popup: HTMLElement = el("div", "fe-menu"), sub: HTMLElement = el("div", "fe-menu");
@@ -74,7 +74,23 @@ function openSub(row: HTMLElement, items: readonly Item[], at: Spot): void {
 }
 
 function fill(menu: HTMLElement, items: readonly Item[], at: Spot): void {
-  menu.replaceChildren(...items.map(item => (item === "-" ? el("hr") : "title" in item ? el("h4", "", item.title) : choice(menu, item, at))));
+  menu.replaceChildren(...items.map(item => (item === "-" ? el("hr") : "title" in item ? el("h4", "", item.title) : "swatches" in item ? grid(item.swatches, at) : choice(menu, item, at))));
+}
+function grid(swatches: readonly Choice[], at: Spot): HTMLElement {
+  const box = el("div", "fe-swatches");
+  for (const { label, swatch, on, run } of swatches) {
+    const button = el("button", `fe-swatch${on ? " on" : ""}`) as HTMLButtonElement;
+    button.type = "button";
+    button.title = label;
+    button.style.background = swatch ?? "";
+    button.onmousedown = e => e.preventDefault();
+    button.onclick = () => {
+      closeMenu();
+      run?.(at);
+    };
+    box.append(button);
+  }
+  return box;
 }
 function choice(menu: HTMLElement, item: Choice, at: Spot): HTMLElement {
   const row = el("button", ["fe-mi", item.danger && "fe-danger", item.ticked && "fe-ticked", item.on && "on"].filter(Boolean).join(" ")) as HTMLButtonElement;
@@ -116,7 +132,7 @@ function choice(menu: HTMLElement, item: Choice, at: Spot): HTMLElement {
 
 export function step(by: 1 | -1): void {
   const menu = sub.classList.contains("open") && sub.contains(document.activeElement) ? sub : popup;
-  const rows = [...menu.querySelectorAll<HTMLButtonElement>(".fe-mi:not(:disabled)")], at = rows.indexOf(document.activeElement as HTMLButtonElement);
+  const rows = [...menu.querySelectorAll<HTMLButtonElement>(".fe-mi:not(:disabled), .fe-swatch")], at = rows.indexOf(document.activeElement as HTMLButtonElement);
   rows[at < 0 ? (by > 0 ? 0 : rows.length - 1) : (at + by + rows.length) % rows.length]?.focus();
 }
 

@@ -1,4 +1,3 @@
-import { commandButton } from "./buttons.ts";
 import { refresh } from "./chrome.ts";
 import { el } from "./dom.js";
 import { icon } from "./icons.ts";
@@ -35,22 +34,4 @@ export function drawTabs(): void {
     el("span", "fe-gap"),
     x,
   );
-}
-
-const GROUPS = [
-  ["字", ["text-bold", "text-italic", "text-underline", "text-superscript", "text-link-add", "text-color-menu", "text-color-clear"]],
-  ["段落", ["text-add-paragraph-button", "text-del-paragraph-button"]],
-  ["填充", ["fill-menu"]],
-  ["对齐", ["align-menu"]],
-  ["图片", ["image-replace-button"]],
-  ["表格", ["table-row-add-typing", "table-row-del-typing"]],
-] as const;
-export function commandGroups(): HTMLElement {
-  const all = el("div", "fe-groups");
-  for (const [name, ids] of GROUPS) {
-    const group = el("div", "fe-group");
-    group.append(el("span", "fe-group-name", name), ...ids.map(id => commandButton(id, "both")));
-    all.append(group);
-  }
-  return all;
 }

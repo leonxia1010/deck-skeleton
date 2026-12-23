@@ -4,7 +4,7 @@ import { isNewPage } from './doc.js';
 import { history } from './history.js';
 import { watch } from './live.js';
 import { MV_NO, say } from './notice.ts';
-import { drawFormat } from './props.js';
+import { drawFormat } from './props.ts';
 import { drawTabs } from './side.ts';
 import { addThread, ANCHORED, byId, changed, choose, closed, drop, each, find, flush, legacyLost, load, lost, marksOf, me, msgs, newId, partial, pathOf, refreshWhere, reply, resolve, save, served, short, snippet, state, toMd, upgrade } from './threads.js';
 import { closeSide, editing, enter, inMaster, openSide, toggleSide, ui } from './ui.ts';

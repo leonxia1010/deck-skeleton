@@ -106,7 +106,7 @@ export function paint(row) {
   box.appendChild(c);
   row._done = true;
 }
-function whoName(list) { var v = (host.deck.versions || []).filter(function (x) { return list.indexOf(x.audience) >= 0; })[0]; return v ? v.name.zh || v.id : list.join('、'); }
+export function whoName(list) { var v = (host.deck.versions || []).filter(function (x) { return list.indexOf(x.audience) >= 0; })[0]; return v ? v.name.zh || v.id : list.join('、'); }
 export function buildThumbs() {
   var list = host.list();
   lastList = list;
