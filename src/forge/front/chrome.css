@@ -131,7 +131,7 @@ body.sh #nt .nt-empty{color:#8a8a8a}
 body.sh-paging,body.sh-paging *{cursor:grabbing !important}
 
 @media print{
-  body.fe-paper{background:none}
+  html:has(body.fe-paper),body.fe-paper{height:auto;overflow:visible;background:none}
   body.fe-paper>*{display:none !important}
   body.fe-paper>#stage{display:block !important;position:static;transform:none !important;width:auto;height:auto;border-radius:0;box-shadow:none}
   body.fe-paper #stage>*,body.fe-paper #stage .slide:not(.fe-paper){display:none !important}
