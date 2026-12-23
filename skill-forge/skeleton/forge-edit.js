@@ -9,6 +9,7 @@
   var SHIFT = 30, SMALL = 2 / 3;
   var served = false, local = false, sending = false, cur = null, revs = {}, raws = {};
   var pend = {}, past = [], future = [], showing = null, ops = [], work = {}, masterOn = false, cameFrom = null, mvNotes = false, naming = null, aim = null, renumbered = false;
+  var disk = [], taken = [], stash = {}, laid = '', picks = [], pickFrom = null, landing = null;
   D.applied = D.applied || {};
 
   function zh() { return /^zh/.test(document.documentElement.lang); }
@@ -363,14 +364,103 @@
     });
     return names;
   }
-  function pagesOn(name) {
-    var uses = {};
-    Object.keys(raws).forEach(function (f) { if (f !== DECK_FILE) uses[f] = raws[f].layout; });
-    ops.forEach(function (o) {
-      if (o.op === 'layout') uses[o.file] = o.value;
-      else if (isRename(o)) Object.keys(uses).forEach(function (f) { if (uses[f] === o.layout) uses[f] = o.value; });
+  function isWhole(o) { return /^page-/.test(o.op); }
+  function isList(o) { return isWhole(o) && !/^page-(hide|show)$/.test(o.op); }
+  function makesPage(o) { return o.op === 'page-add' || o.op === 'page-copy'; }
+  function nameIn(file) { return file.replace(/^pages\//, '').replace(/\.forge$/, '').replace(/^\p{Nd}+[-_]/u, ''); }
+  function indexIn(list, file) { return list.map(function (p) { return p.file; }).indexOf(file); }
+  function pagesNow() {
+    var list = disk.map(function (f) {
+      var raw = raws[f] || {};
+      return { file: f, name: nameIn(f), layout: typeof raw.layout === 'string' ? raw.layout : null, hidden: raw.hidden === true, for: Array.isArray(raw.for) && raw.for.length ? raw.for : null };
     });
-    return Object.keys(uses).filter(function (f) { return uses[f] === name; }).map(function (f) { return numberOf({ file: f }); }).filter(Boolean).sort(function (a, b) { return a - b; });
+    ops.forEach(function (o) {
+      var k = indexIn(list, o.file);
+      if (makesPage(o)) {
+        var from = o.op === 'page-add' ? { layout: o.value, hidden: false, for: null } : list[indexIn(list, o.of)];
+        if (from) list.splice(indexIn(list, o.after) + 1, 0, Object.assign({}, from, { file: o.file, name: nameIn(o.file) }));
+      } else if (o.op === 'page-order') list.sort(function (a, b) { return o.value.indexOf(a.file) - o.value.indexOf(b.file); });
+      else if (isRename(o)) list.forEach(function (p) { if (p.layout === o.layout) p.layout = o.value; });
+      else if (k < 0) return;
+      else if (o.op === 'page-del') list.splice(k, 1);
+      else if (o.op === 'page-hide' || o.op === 'page-show') list[k].hidden = o.op === 'page-hide';
+      else if (o.op === 'layout') list[k].layout = o.value;
+    });
+    return list;
+  }
+  function known(file) { return file === DECK_FILE || indexIn(pagesNow(), file) >= 0; }
+  function pagesOn(name) { return pagesNow().map(function (p, k) { return p.layout === name ? k + 1 : 0; }).filter(Boolean); }
+  function pageSecs(lang) { return [].slice.call(stage.querySelectorAll('.slide:not(.old):not([data-layer])[lang="' + lang + '"]')); }
+  function layPages() {
+    if (!disk.length) return;
+    var list = pagesNow(), there = list.filter(function (p) { return slide({ file: p.file }, D.langs[0]) || stash[p.file]; }), now = JSON.stringify(there.map(function (p) { return [p.file, p.hidden]; }));
+    if (now === laid) return;
+    laid = now;
+    var here = D.current().name;
+    D.langs.forEach(function (lang) {
+      var end = layersIn(lang)[0];
+      pageSecs(lang).forEach(function (s) {
+        var file = s.getAttribute('data-file');
+        if (indexIn(list, file) >= 0) return;
+        (stash[file] = stash[file] || {})[lang] = s;
+        s.classList.remove('on');
+        s.remove();
+      });
+      there.forEach(function (p, k) {
+        var s = slide({ file: p.file }, lang) || stash[p.file][lang];
+        if (pageSecs(lang)[k] !== s) end.parentNode.insertBefore(s, pageSecs(lang)[k] || end);
+        s.toggleAttribute('data-hidden', p.hidden);
+      });
+    });
+    D.pages = there.map(function (p) { return p.name; });
+    if (!masterOn) D.reread(here);
+    if (D.renumber) D.renumber();
+    if (D.right) D.right.redraw();
+    land();
+  }
+  function land() {
+    var first = landing && landing[0];
+    if (!first || !slide({ file: first }, D.current().lang)) return;
+    picks = landing;
+    pickFrom = first;
+    landing = null;
+    showAt({ file: first }, D.current().lang);
+    markCur();
+  }
+  function rekey(map, to) {
+    var was = Object.assign({}, map);
+    Object.keys(map).forEach(function (k) { delete map[k]; });
+    Object.keys(was).forEach(function (k) { map[to(k)] = was[k]; });
+    return map;
+  }
+  function once(list) { return list.filter(function (x, k) { return list.indexOf(x) === k; }); }
+  function refile(moves) {
+    var to = function (f) { return Object.prototype.hasOwnProperty.call(moves, f) ? moves[f] : f; }, steps = past.concat(future), keys = {};
+    [revs, raws, work, stash, paintedAt, asked].forEach(function (map) { rekey(map, to); });
+    once(steps.reduce(function (all, x) { return all.concat(x.ops || []); }, ops)).forEach(function (o) {
+      ['file', 'of', 'after'].forEach(function (k) { if (o[k] != null) o[k] = to(o[k]); });
+      if (o.op === 'page-order') { o.value = o.value.map(to); o.moved = o.moved.map(to); }
+    });
+    once(steps.reduce(function (all, x) { return all.concat(x.took || [], x.later || []); }, Object.keys(pend).map(function (k) { return pend[k]; }))).forEach(function (r) {
+      var was = r.key;
+      r.file = to(r.file);
+      r.key = keys[was] = refKey(r) + was.slice(was.lastIndexOf('|'));
+    });
+    rekey(pend, function (k) { return keys[k]; });
+    steps.forEach(function (x) { if (x.key) x.key = keys[x.key] || x.key; });
+    sels.forEach(function (o) { o.file = to(o.file); });
+    picks = picks.map(to);
+    if (pickFrom) pickFrom = to(pickFrom);
+    D.langs.forEach(function (lang) {
+      pageSecs(lang).concat(Object.keys(stash).map(function (f) { return stash[f][lang]; }).filter(Boolean)).forEach(function (s) { s.setAttribute('data-file', to(s.getAttribute('data-file'))); });
+    });
+  }
+  function settle(b) {
+    if (b.moves) refile(b.moves);
+    if (!b.pages) return;
+    disk = b.pages;
+    if (b.rev) { revs[b.file] = b.rev; raws[b.file] = raws[b.file] || copy(work[b.file]) || {}; }
+    Object.keys(raws).forEach(function (f) { if (f !== DECK_FILE && disk.indexOf(f) < 0) { delete raws[f]; delete revs[f]; } });
   }
   function freeName(op, source, taken) {
     var base = op === 'layout-add' ? '版式' : source + ' 副本', n = op === 'layout-add' ? 1 : 2, name = op === 'layout-add' ? base + ' ' + n++ : base;
@@ -381,7 +471,7 @@
     var was = o.value, later = ops.slice(ops.indexOf(o) + 1), kept = true;
     later.forEach(function (x) {
       if (!kept) return;
-      if (x.op === 'layout') { if (x.value === was) x.value = to; return; }
+      if (x.op === 'layout' || x.op === 'page-add') { if (x.value === was) x.value = to; return; }
       if (x.layout !== was) return;
       x.layout = to;
       kept = !isRename(x) && !drops(x);
@@ -405,7 +495,7 @@
   function emit() {
     var d = dirty(), pages = {};
     d.forEach(function (r) { pages[whereKey(r)] = 1; });
-    ops.forEach(function (o) { pages[whereKey(wherever(o))] = 1; });
+    ops.forEach(function (o) { (o.moved || [wherever(o)]).forEach(function (w) { pages[whereKey(o.moved ? { file: w } : w)] = 1; }); });
     document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length + ops.length, failed: d.filter(function (r) { return r.clash; }).length, saving: sending, pages: pages } }));
   }
 
@@ -802,6 +892,13 @@
     while (x && !x.ops && !pend[x.key]) x = from.pop();
     if (!x) return false;
     to.push(x);
+    if (x.ops && x.ops.some(isWhole)) {
+      if (masterOn) leaveMaster();
+      var undoing = which === 'before', back = x.ops.filter(function (y) { return undoing ? y.op === 'page-del' : makesPage(y); }).map(function (y) { return y.file; });
+      landing = back.length ? back : null;
+      if (undoing) unstageOps(x); else stageOps(x);
+      return true;
+    }
     if (x.ops) {
       var o = x.ops.filter(function (y) { return makes(y) || drops(y); })[0] || x.ops[0], back = which === 'before';
       if (makes(o) || drops(o)) {
@@ -839,14 +936,15 @@
         if (failed) return;
         var body = without(o, ['file']);
         body.file = o.file;
-        body.rev = revs[o.file];
+        body.rev = revs[o.of || o.file];
+        if (isList(o)) body.pages = disk;
         body.by = who();
         if (last) body.join = last;
         if (isRename(o)) body.revs = revs;
         return post('api/edit', body).then(function (res) {
-          files[o.file] = 1;
+          if (!isList(o)) files[o.file] = 1;
           if (res.code !== 200) { failed = res.body.error || t('没存上', 'Not saved'); return; }
-          revs[o.file] = res.body.rev;
+          if (isList(o)) { settle(res.body); rekey(files, function (f) { return (res.body.moves || {})[f] || f; }); } else revs[o.file] = res.body.rev;
           Object.assign(revs, res.body.revs || {});
           (res.body.files || []).forEach(function (f) { files[f] = 1; });
           if (res.body.change && res.body.change.id !== last) wrote++;
@@ -881,7 +979,7 @@
       Object.keys(pend).forEach(function (k) { if (!dirtyOf(pend[k])) delete pend[k]; });
       past = past.filter(function (x) { if (!x.ops) return pend[x.key]; x.ops = x.ops.filter(function (o) { return ops.indexOf(o) >= 0; }); return x.ops.length; });
       future = future.filter(function (x) { return !x.ops && pend[x.key]; });
-      return Promise.all(Object.keys(files).map(reload));
+      return Promise.all(Object.keys(files).filter(known).map(reload)).then(layPages);
     }, function () {
       sending = false;
       failed = t('没存上：本地服务停了。改的字还在页面上，服务起来以后再按保存', 'Not saved: the local server stopped. Your changes are still on the page');
@@ -909,8 +1007,10 @@
     future = [];
     showing = null;
     aim = null;
+    landing = null;
     closeBox();
-    return Promise.all(Object.keys(files).map(reload)).then(emit);
+    layPages();
+    return Promise.all(Object.keys(files).filter(known).map(reload)).then(emit);
   }
 
   function apply(page, at) {
@@ -942,6 +1042,10 @@
       tpl.innerHTML = html;
       return tpl.content.firstElementChild;
     });
+    if (page.notes && D.notes) Object.assign(D.notes, page.notes);
+    var made = fresh.filter(function (n) { return !n.hasAttribute('data-layer') && known(n.getAttribute('data-file')) && !slide(whereOf(n), n.getAttribute('lang')); });
+    made.forEach(function (n) { var file = n.getAttribute('data-file'); (stash[file] = stash[file] || {})[n.getAttribute('lang')] = n.cloneNode(false); });
+    if (made.length) layPages();
     var painted = [], names = {}, layers = {}, stale = (paintedAt[DECK_FILE] || 0) > at, was = D.current(), here = whereOf(was.el), refit = !stale && fitLayers(fresh);
     if (refit && naming) naming(true);
     Object.keys(ghost).forEach(function (k) { if (JSON.parse(k)[0] === page.file) delete ghost[k]; });
@@ -1045,9 +1149,13 @@
       sending = false;
       if (res.code !== 200) { D.toast(res.body.error || t('没撤掉', 'Not undone'), 5000); return; }
       if (res.body.token) D.applied[res.body.token] = 1;
-      showAt(c, c.lang || D.current().lang);
+      settle(res.body);
+      if (!isList(c)) showAt(c, c.lang || D.current().lang);
+      else if (masterOn) leaveMaster();
+      if (c.op === 'page-del') landing = [res.body.file];
       if (drops(c)) aim = { layout: c.layout };
-      Promise.all((res.body.files || [res.body.file]).map(reload)).then(function () {
+      Promise.all((res.body.files || [res.body.file]).filter(known).map(reload)).then(function () {
+        layPages();
         D.toast(t('已撤掉', 'Undone'), 1200);
         if (D.right) D.right.redraw();
       });
@@ -1254,6 +1362,8 @@
   var TABS = [
     ['开始', [
       ['撤销', [{ label: '↶ 撤销', title: '撤销（⌘Z）', run: undo }, { label: '↷ 重做', title: '重做（⇧⌘Z）', run: redo }]],
+      ['页', [{ label: '新建页', title: '在这一页后面新建一页（缩略图栏里按回车）', run: newPageDlg, when: onPages }, { label: '复制页', title: '复制选中的页，放在后面（缩略图栏里 ⌘D）', run: function () { copyPages(); }, when: onPages },
+        { label: '隐藏页', title: '放映和导出时跳过选中的页，再点一次取消隐藏', run: function () { hidePages(); }, on: function () { return !masterOn && chosen().every(hiddenPage); }, when: onPages }]],
       ['版式', [{ label: '版式 ▾', title: '给这一页换版式', run: pickLayout, when: onPages },
         { label: '新建', title: '在这个版式后面新建一个空版式', run: addLayout, when: function () { return masterOn; } }, { label: '复制', title: '复制这个版式', run: copyLayout, when: onLayout },
         { label: '重命名', title: '给这个版式改名', run: function () { rename(rowOf(D.current().el)); }, when: onLayout }, { label: '删除', title: '删除这个版式', run: dropLayout, when: onLayout }]],
@@ -1266,6 +1376,7 @@
       ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: openHistory }]]
     ]],
     ['插入', [
+      ['页', [{ label: '新建页', run: newPageDlg, when: onPages }]],
       ['图片', [{ label: '换图', title: '选中一张图再点；双击图片也行', run: function () { var n = one(); if (!n || kindOf(n) !== 'image') tip('先点一下要换的那张图'); else pickImage(n); } }]],
       ['表格', [{ label: '加一行', title: '在光标所在的这一行下面加一行', run: function () { cellRow('row-add'); }, when: function () { return !!typingCell(); } },
         { label: '删一行', title: '删掉光标所在的这一行', run: function () { cellRow('row-del'); }, when: function () { return !!typingCell(); } }]]
@@ -1402,16 +1513,18 @@
       if (f) row.appendChild(el('b', 'sh-tag', whoName(f.split(' '))));
       row.appendChild(el('div'));
       row._s = s;
-      row.onmousedown = function (e) {
+      row.onmousedown = layer ? function (e) {
         if (e.button) return;
         e.preventDefault();
         if (cur) commit();
         left.focus();
         D.show(D.list().indexOf(s));
-      };
+      } : function (e) { thumbDown(e, row); };
+      if (!layer) row.oncontextmenu = function (e) { e.preventDefault(); pageMenu(e, s); };
       left.appendChild(row);
       if (io) io.observe(row); else paint(row);
     });
+    left.appendChild(dropLine);
     markCur();
     counts();
   }
@@ -1422,12 +1535,198 @@
     });
   }
   function markCur() {
-    var i = D.current().index;
-    rows().forEach(function (r, k) { r.classList.toggle('cur', k === i); });
+    var i = D.current().index, here = D.current().el.getAttribute('data-file');
+    if (picks.indexOf(here) < 0) picks = [here];
+    rows().forEach(function (r, k) {
+      r.classList.toggle('cur', k === i);
+      r.classList.toggle('pick', !masterOn && picks.length > 1 && picks.indexOf(r._s.getAttribute('data-file')) >= 0);
+    });
     var c = rows()[i];
     if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
   }
   document.addEventListener('deck:comments', counts);
+
+  var dropLine = el('div', 'sh-dropline'), dlg = el('div');
+  dlg.id = 'sh-dlg';
+  document.body.appendChild(dlg);
+  function filesNow() { return pagesNow().map(function (p) { return p.file; }); }
+  function chosen() { var here = D.current().el.getAttribute('data-file'); return filesNow().filter(function (f) { return f === here || picks.indexOf(f) >= 0; }); }
+  function pageOf(file) { var list = pagesNow(); return list[indexIn(list, file)]; }
+  function hiddenPage(file) { var p = pageOf(file); return !!p && p.hidden; }
+  function numbers(files, list) { return files.map(function (f) { return indexIn(list, f) + 1; }).join('、'); }
+  function goPage(file) { showAt({ file: file }, D.current().lang); }
+  function thumbDown(e, row) {
+    if (e.button) return;
+    e.preventDefault();
+    if (cur) commit();
+    select(null);
+    left.focus();
+    var file = row._s.getAttribute('data-file'), all = filesNow();
+    if (e.metaKey || e.ctrlKey) {
+      if (picks.indexOf(file) < 0) { picks.push(file); pickFrom = file; goPage(file); }
+      else if (picks.length > 1) {
+        picks = picks.filter(function (f) { return f !== file; });
+        if (D.current().el === row._s) goPage(picks[picks.length - 1]);
+      }
+      markCur();
+      return;
+    }
+    if (e.shiftKey && pickFrom && all.indexOf(pickFrom) >= 0) {
+      var a = all.indexOf(pickFrom), b = all.indexOf(file);
+      picks = all.slice(Math.min(a, b), Math.max(a, b) + 1);
+      goPage(file);
+      markCur();
+      return;
+    }
+    follow(e, function () { return dragPages(file); }, function () { pickOnly(file); });
+  }
+  function pickOnly(file) { picks = [file]; pickFrom = file; goPage(file); markCur(); }
+  function dragPages(file) {
+    if (picks.indexOf(file) < 0) pickOnly(file);
+    var moving = chosen(), at = -1, done = false;
+    document.body.classList.add('sh-paging');
+    function stop() { done = true; dropLine.style.display = 'none'; document.body.classList.remove('sh-paging'); cancelDrag = null; }
+    cancelDrag = stop;
+    return {
+      move: function (ev) {
+        if (done) return;
+        var list = rows(), box = left.getBoundingClientRect(), y = ev.clientY;
+        if (y < box.top + 30) left.scrollTop -= 12; else if (y > box.bottom - 30) left.scrollTop += 12;
+        at = list.length;
+        for (var j = 0; j < list.length; j++) { var r = list[j].getBoundingClientRect(); if (y < r.top + r.height / 2) { at = j; break; } }
+        var edge = at < list.length ? list[at].getBoundingClientRect().top : list[list.length - 1].getBoundingClientRect().bottom;
+        dropLine.style.cssText = 'display:block;top:' + (edge - box.top + left.scrollTop - 1) + 'px';
+      },
+      end: function () {
+        if (done) return;
+        stop();
+        if (at >= 0) dropPages(moving, at);
+      }
+    };
+  }
+  function pageMenu(e, s) {
+    var file = s.getAttribute('data-file');
+    if (picks.indexOf(file) < 0) pickOnly(file);
+    left.focus();
+    var files = chosen(), many = files.length > 1 ? '这 ' + files.length + ' 页' : '这一页';
+    openMenu(e.clientX, e.clientY, [['从这一页放映', function () { play(false); }], ['新建页', function () { blankPage(layoutHere()); }], ['复制' + many, function () { copyPages(); }],
+      [(files.every(hiddenPage) ? '取消隐藏' : '隐藏') + many, function () { hidePages(); }], ['删除' + many, deletePages]]);
+  }
+  function dupNames(list) {
+    var seen = {}, out = '';
+    list.forEach(function (p, k) { if (!out && seen[p.name] != null) out = '第 ' + (seen[p.name] + 1) + ' 页和第 ' + (k + 1) + ' 页都叫 ' + p.name + '，先改掉一个名字'; else if (seen[p.name] == null) seen[p.name] = k; });
+    return out;
+  }
+  function emptyIn(list) {
+    var gone = (D.versions || []).filter(function (v) { return !list.some(function (p) { return !p.hidden && (!p.for || p.for.indexOf(v.audience) >= 0); }); });
+    return gone.length ? '这样' + gone.map(function (v) { return '「' + (v.name.zh || v.id) + '」'; }).join('') + '就一页都不剩了，没做' : '';
+  }
+  function layOut(list, steps, msg) {
+    var why = dupNames(pagesNow()) || (!list.length ? '至少要留一页，最后一页不能删' : '') || emptyIn(list);
+    if (why) { say(why); return false; }
+    act(steps);
+    tip(msg);
+    return true;
+  }
+  function hidePages(files) {
+    files = files || chosen();
+    var list = pagesNow(), on = !files.every(hiddenPage), turning = files.filter(function (f) { return hiddenPage(f) !== on; });
+    if (!on) {
+      var lacks = turning.map(function (f) { return D.langs.filter(function (l) { return !isObj((work[f] || raws[f] || {})[l]); })[0]; }).filter(Boolean)[0];
+      if (lacks) { say('这一页没有' + (/^zh/.test(lacks) ? '中文' : /^en/.test(lacks) ? '英文' : lacks) + '，取消隐藏以后整份稿子拼不出来，先让 AI 补上'); return; }
+    }
+    turning.forEach(function (f) { list[indexIn(list, f)].hidden = on; });
+    layOut(list, turning.map(function (f) { return { file: f, op: on ? 'page-hide' : 'page-show' }; }), (on ? '隐藏了' : '取消隐藏了') + '第 ' + numbers(files, list) + ' 页，⌘Z 能撤销');
+  }
+  function deletePages() {
+    var files = chosen(), list = pagesNow();
+    layOut(list.filter(function (p) { return files.indexOf(p.file) < 0; }), files.map(function (f) { return { file: f, op: 'page-del' }; }), '删掉了第 ' + numbers(files, list) + ' 页，保存以后才真删；⌘Z 能撤销');
+  }
+  function reorder(files, list) {
+    var order = list.map(function (p) { return p.file; });
+    if (same(order, filesNow())) return;
+    layOut(list, [{ file: files[0], op: 'page-order', moved: files, value: order }], '挪到了第 ' + numbers(files, list) + ' 页，⌘Z 能撤销');
+  }
+  function movePages(by) {
+    var list = pagesNow(), files = chosen(), at = files.map(function (f) { return indexIn(list, f); });
+    if (by < 0 ? at[0] === 0 : at[at.length - 1] === list.length - 1) { tip(by < 0 ? '已经在最前面了' : '已经在最后面了'); return; }
+    (by < 0 ? at : at.slice().reverse()).forEach(function (i) {
+      var j = i + by;
+      if (j < 0 || j >= list.length || files.indexOf(list[j].file) >= 0) return;
+      var x = list[i]; list[i] = list[j]; list[j] = x;
+    });
+    reorder(files, list);
+  }
+  function dropPages(files, at) {
+    var list = pagesNow(), held = function (p) { return files.indexOf(p.file) >= 0; }, rest = function (part) { return part.filter(function (p) { return !held(p); }); };
+    reorder(files, rest(list.slice(0, at)).concat(list.filter(held), rest(list.slice(at))));
+  }
+  function newPage(base, also) {
+    var used = taken.concat(pagesNow().map(function (p) { return p.name; }), Object.keys(stash).map(nameIn), also), name = base, k = 1;
+    while (used.indexOf(name) >= 0) name = base + '-' + (++k);
+    also.push(name);
+    return 'pages/00-' + name + '.forge';
+  }
+  function copyPages(files) {
+    files = files || chosen();
+    var list = pagesNow(), after = files[files.length - 1], also = [], steps = files.map(function (f) {
+      var o = { file: newPage(nameIn(f), also), op: 'page-copy', of: f, after: after };
+      after = o.file;
+      return o;
+    });
+    landing = steps.map(function (o) { return o.file; });
+    if (!layOut(list, steps, '复制了 ' + files.length + ' 页，⌘Z 能撤销')) landing = null;
+  }
+  function layoutHere() { var p = pageOf(D.current().el.getAttribute('data-file')); return p ? p.layout : null; }
+  function blankPage(layout) {
+    var o = { file: newPage('page', []), op: 'page-add', after: D.current().el.getAttribute('data-file'), value: layout };
+    landing = [o.file];
+    if (!layOut(pagesNow(), [o], '新建了一页空白页，⌘Z 能撤销')) landing = null;
+  }
+  function closeDlg() { dlg.classList.remove('open'); dlg.innerHTML = ''; }
+  dlg.onmousedown = function (e) { if (e.target === dlg) closeDlg(); };
+  function dialog(name, build) {
+    var card = el('div', 'sh-dcard'), head = el('div', 'sh-dhead'), body = el('div', 'sh-dbody'), foot = el('div', 'sh-dfoot'), x = el('button', 'sh-x', '×'), cancel = el('button', 'sh-pill', '取消');
+    head.appendChild(el('b', '', name));
+    x.onclick = cancel.onclick = closeDlg;
+    head.appendChild(x);
+    [head, body, foot].forEach(function (n) { card.appendChild(n); });
+    dlg.innerHTML = '';
+    dlg.appendChild(card);
+    dlg.classList.add('open');
+    build(body, foot);
+    foot.appendChild(cancel);
+  }
+  function layoutPic(name) {
+    var pic = el('span', 'sh-pic'), sec = [].filter.call(layersIn(D.current().lang), function (s) { return name === null ? s.getAttribute('data-layer') === 'master' : s.getAttribute('data-name') === name; })[0];
+    pic.style.aspectRatio = D.size.join('/');
+    if (sec) pic.appendChild(sec.cloneNode(true));
+    return pic;
+  }
+  function newPageDlg() {
+    if (cur) commit();
+    dialog('新建页', function (body, foot) {
+      var grid = el('div', 'sh-lay'), now = layoutHere(), copyOne = el('span', 'sh-pic sh-copy'), i = el('i'), go = el('button', 'sh-pill sh-go', '新建');
+      i.style.cssText = 'left:6%;top:8%;width:88%;height:84%';
+      copyOne.appendChild(i);
+      function add(label, pic, on, run) {
+        var b = el('button', on ? 'on' : '');
+        b.appendChild(pic);
+        b.appendChild(el('span', '', label));
+        b._run = run;
+        b.onclick = function () { [].forEach.call(grid.children, function (o) { o.classList.toggle('on', o === b); }); go.focus(); };
+        grid.appendChild(b);
+      }
+      add('复制这一页', copyOne, false, function () { copyPages([D.current().el.getAttribute('data-file')]); });
+      layoutNames().concat([null]).forEach(function (name) { add(name === null ? '无' : name, layoutPic(name), name === now, function () { blankPage(name); }); });
+      body.appendChild(grid);
+      go.onclick = function () { var run = grid.querySelector('.on')._run; closeDlg(); left.focus(); run(); };
+      foot.appendChild(go);
+      [].forEach.call(grid.querySelectorAll('.sh-pic > .slide'), function (s) { s.style.setProperty('--k', s.parentNode.clientWidth / D.size[0]); });
+      grid.querySelector('.on').scrollIntoView({ block: 'nearest' });
+      go.focus();
+    });
+  }
 
   function refresh() {
     if (view !== 'edit') return;
@@ -1504,6 +1803,7 @@
     } else {
       if (cur) commit();
       menu.classList.remove('open');
+      closeDlg();
     }
     D.fit();
     placeBox();
@@ -1678,6 +1978,7 @@
   function opFor(n, op, more) { return opAt(refOf(n), op, more); }
   function touches(r, o) {
     if (o.op === 'layout-add') return false;
+    if (isWhole(o)) return r.file === (o.op === 'page-copy' ? o.of : o.op === 'page-del' ? o.file : null);
     if (isRename(o) || o.op === 'layout-copy' || drops(o)) return isLayer(r) && r.layout === o.layout;
     if (!sameWhere(r, o) || r.id !== o.id) return false;
     if (o.op === 'delete' || /^row-/.test(o.op)) return true;
@@ -1691,7 +1992,7 @@
       Object.keys(pend).forEach(function (k) {
         var r = pend[k];
         if (!touches(r, o)) return;
-        if (dirtyOf(r) && o.op !== 'delete' && !drops(o)) x.ops.push(opAt(r, 'text', r.cell ? { value: r.value, cell: r.cell } : { value: r.value }));
+        if (dirtyOf(r) && !/^(delete|layout-del|page-del)$/.test(o.op)) x.ops.push(opAt(r, 'text', r.cell ? { value: r.value, cell: r.cell } : { value: r.value }));
         x.took.push(r);
         delete pend[k];
       });
@@ -1702,11 +2003,12 @@
     future = [];
     stageOps(x);
   }
-  function filesOf(x) { var f = {}; x.ops.forEach(function (o) { f[o.file] = 1; }); return Object.keys(f); }
+  function filesOf(x) { var f = {}; x.ops.forEach(function (o) { if (!/^page-(order|hide|show)$/.test(o.op)) f[o.file] = 1; }); return Object.keys(f).filter(known); }
   function stageOps(x) {
     x.took.forEach(function (r) { delete pend[r.key]; });
     (x.later || []).forEach(function (r) { pend[r.key] = r; });
     ops = ops.concat(x.ops);
+    layPages();
     filesOf(x).forEach(preview);
     emit();
   }
@@ -1715,15 +2017,17 @@
     x.later = Object.keys(pend).map(function (k) { return pend[k]; }).filter(function (r) { return x.ops.some(function (o) { return touches(r, o); }); });
     x.later.forEach(function (r) { delete pend[r.key]; });
     x.took.forEach(function (r) { pend[r.key] = r; });
+    layPages();
     filesOf(x).forEach(preview);
     emit();
   }
   function shownOn(file) {
-    var list = ops.filter(function (o) { return file === DECK_FILE || o.file === file || isLayer(o) || o.op === 'layout'; });
+    var paged = ops.some(isList), list = ops.filter(function (o) { return paged || file === DECK_FILE || o.file === file || isLayer(o) || o.op === 'layout'; });
     var texts = dirty().filter(isLayer).map(function (r) { return opAt(r, 'text', r.cell ? { value: r.value, cell: r.cell } : { value: r.value }); });
     return list.length || texts.length ? { ops: list, texts: texts } : null;
   }
   function preview(file) {
+    if (!known(file)) return Promise.resolve();
     var sent = shownOn(file), mine = sent ? sent.ops.filter(function (o) { return o.file === file; }) : [], named = sent ? sent.ops.map(function (o) { return o.value; }) : [], n = asked[file] = (asked[file] || 0) + 1, at = ++paints;
     var ask = sent ? post('api/preview', { file: file, ops: sent.ops, texts: sent.texts }) : get('api/page?file=' + encodeURIComponent(file));
     waiting++;
@@ -1747,12 +2051,13 @@
         past = past.filter(function (x) { return !x.ops || x.ops.length; });
         future = future.filter(function (x) { return !x.ops || x.ops.length; });
         say(res.body.failed.error);
+        layPages();
         emit();
         if (bad.file !== file) preview(bad.file);
         return preview(file);
       }
       work[file] = mine.length || ops.some(isRename) ? res.body.raw : null;
-      if (file === DECK_FILE) Object.keys(raws).forEach(function (f) {
+      if (file === DECK_FILE) once(Object.keys(raws).concat(pagesNow().map(function (p) { return p.file; }))).forEach(function (f) {
         var now = res.body.raws[f];
         if (f !== file) work[f] = now && !same(now, raws[f]) ? now : null;
       });
@@ -2221,6 +2526,11 @@
     if (!n) {
       g = sec(into, masterOn ? '这一张' : '这一页');
       row(g, '名字', el('span', 'sh-val', masterOn ? layerTitle(D.current().el) : D.current().name));
+      if (!masterOn) {
+        var here = D.current().el.getAttribute('data-file'), hid = keep(el('button', 'sh-opt sh-box' + (hiddenPage(here) ? ' on' : ''), '放映和导出时跳过这一页'));
+        hid.onclick = function () { hidePages([here]); if (D.right) D.right.redraw(); };
+        row(g, '隐藏', hid);
+      }
       hint(into, '点页面上的字、图片、表格或图表，这里换成它能改的东西');
       return;
     }
@@ -2299,12 +2609,20 @@
     if ($('ov').classList.contains('open') || has('rv-pick')) return;
     var field = e.target.closest && e.target.closest('input,textarea,select,#rv button,#rv-card button');
     function stop(keepDefault) { e.stopImmediatePropagation(); if (!keepDefault) e.preventDefault(); }
+    if (dlg.classList.contains('open')) { stop(k !== 'Escape'); if (k === 'Escape') closeDlg(); return; }
     if (k === 'Escape' && cancelDrag) { stop(); cancelDrag(); return; }
     if (mod && low === 's') { stop(); save(); return; }
     if (mod && k === 'Enter') { stop(); if (cur && !e.shiftKey) commit(); else play(e.shiftKey); return; }
     if (mod && !e.shiftKey && low === 'f') { stop(); openHistory(); return; }
     if (field) return;
     if (mod && (low === 'z' || low === 'y')) { if (cur) return; stop(); if (low === 'y' || e.shiftKey) redo(); else undo(); return; }
+    if (!cur && !masterOn && !e.altKey && document.activeElement === left) {
+      if (mod && low === 'a') { stop(); picks = filesNow(); markCur(); return; }
+      if (mod && low === 'd') { stop(); copyPages(); return; }
+      if (mod && (k === 'ArrowUp' || k === 'ArrowDown')) { stop(); movePages(k === 'ArrowUp' ? -1 : 1); return; }
+      if (!mod && k === 'Enter') { stop(); blankPage(layoutHere()); return; }
+      if (!mod && (k === 'Delete' || k === 'Backspace')) { stop(); deletePages(); return; }
+    }
     if (cur || mod || e.altKey) return;
     if (k === 'Escape') {
       stop();
@@ -2346,7 +2664,8 @@
   D.noComment = function (quiet) { if (masterOn && !quiet) say(MV_NO); return masterOn; };
   D.history = history;
   D.unsaved = function () { return dirty().length + ops.length; };
-  D.ed = { waiting: function () { return waiting > 0 || sending; }, start: start, commit: commit, cur: current, save: save, discard: discard, undo: undo, redo: redo, bold: bold, italic: italic, underline: underline, sup: sup, link: askLink, colour: colour };
+  D.ed = { waiting: function () { return waiting > 0 || sending; }, start: start, commit: commit, cur: current, save: save, discard: discard, undo: undo, redo: redo, bold: bold, italic: italic, underline: underline, sup: sup, link: askLink, colour: colour,
+    pages: { fresh: function (name) { return ops.some(function (o) { return makesPage(o) && nameIn(o.file) === name; }); } } };
   D.shell = { view: function () { return view; }, set: setView, select: select, sel: one };
 
   get('api/edit').then(function (res) {
@@ -2355,6 +2674,9 @@
     local = !!res.body.local;
     revs = res.body.revs;
     raws = res.body.raws;
+    disk = res.body.pages;
+    taken = res.body.taken;
+    laid = JSON.stringify(pagesNow().map(function (p) { return [p.file, p.hidden]; }));
     hadHistory = !!res.body.undo;
     if (!local) return;
     [top, left, status].forEach(function (n) { document.body.appendChild(n); });

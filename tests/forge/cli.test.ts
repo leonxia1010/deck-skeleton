@@ -170,7 +170,7 @@ test("serve：稿子里有文件写错了也起来，先放上一次拼好的网
     await serving(dir, async (url, log) => {
       await until("提醒打出来", async () => log().includes("注意，拼装失败，先放上一次拼好的 index.html："));
       expect(log()).toContain(said);
-      expect(await fetch(url).then(r => r.text())).toBe(built);
+      expect(await fetch(url).then(r => r.text())).toStartWith(built);
       const was = await fetch(`${url}/api/mtime`).then(r => r.json());
       expect(was.error).toContain(said);
       writeFileSync(join(dir, "deck.forge"), good.deck);

@@ -777,7 +777,7 @@
     flush(true);
     setInterval(function () {
       fetch('api/mtime').then(function (r) { return r.json(); }).then(function (j) {
-        if (mtime === null) { mtime = j.mtime; fonts = j.fonts; return; }
+        if (mtime === null) { mtime = D.servedMtime || j.mtime; fonts = j.fonts; if (mtime === j.mtime) return; }
         if (j.mtime !== mtime) {
           mtime = j.mtime;
           if (!onlyOurEdits(j)) needReload = true;

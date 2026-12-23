@@ -98,14 +98,16 @@ function layerSections(deck: Deck, lang: string): string[] {
   return web.sections.map((html, k) => withLayer(html, parts[k]![0]));
 }
 
-export function pageHtml(deck: Deck, file: string): { secs: string[] } {
+const plainNotes = (notes: Map<string, Map<string, string>>) => Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
+
+export function pageHtml(deck: Deck, file: string): { secs: string[]; notes: Record<string, Record<string, string>> } {
   if (file === DECK_FILE) {
     const secs = deck.langs.flatMap(lang => {
       const flat = flatten(deck, lang, null);
       const web = renderDeckHtml(validateDocument(flat.doc as JsonObject), { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
       return [...web.sections.map((html, k) => withFile(html, flat.pages[k]!)), ...layerSections(deck, lang)];
     });
-    return { secs: secs.map(html => inlineAssets(deck.root, html)) };
+    return { secs: secs.map(html => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)) };
   }
   const k = deck.pages.findIndex(p => `pages/${p.file}` === file);
   if (k < 0) throw new DeckError(`${file} 不在稿子里了，刷新再看`);
@@ -114,7 +116,7 @@ export function pageHtml(deck: Deck, file: string): { secs: string[] } {
     const { html } = renderPanelHtml(validateDocument(flat.doc as JsonObject), k, { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
     return inlineAssets(deck.root, withFile(html, deck.pages[k]!));
   });
-  return { secs };
+  return { secs, notes: plainNotes(notesOf(deck, [deck.pages[k]!], null)) };
 }
 
 export async function assemble(deck: Deck, vid: string | null, notesUi = true): Promise<[string, Info]> {
@@ -140,7 +142,7 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
   const config: Record<string, unknown> = {
     id: basename(root), size, langs: deck.langs, titles: Object.fromEntries(cfg.title), pages: pages.map(p => p.name), compare: null, old: [], anchor: "data-id",
   };
-  if (withNotes) config.notes = Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
+  if (withNotes) config.notes = plainNotes(notes);
   if (!final) {
     config.versions = versions;
     config.guides = guideLines(deck.guides);

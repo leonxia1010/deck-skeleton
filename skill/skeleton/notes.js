@@ -25,12 +25,12 @@
   function small() { return matchMedia('(max-width:640px),(max-height:500px)').matches; }
 
   var peer = presenter ? window.opener : null, remote = '', busy = false;
-  function here() { var c = D.current(); return c.index + '/' + c.lang + (D.stepAt ? '/' + D.stepAt() : ''); }
+  function here() { var c = D.current(); return c.name + '/' + c.lang + (D.stepAt ? '/' + D.stepAt() : ''); }
   function layered() { return !!(D.inLayers && D.inLayers()); }
   function send(type) {
     if (!peer || peer.closed || layered()) return;
     var c = D.current();
-    try { peer.postMessage({ kind: 'deck-pv', deck: D.id, type: type, index: c.index, lang: c.lang, step: D.stepAt ? D.stepAt() : null, ver: D.version ? D.version() : null }, '*'); } catch (e) {}
+    try { peer.postMessage({ kind: 'deck-pv', deck: D.id, type: type, index: c.index, page: c.name, lang: c.lang, step: D.stepAt ? D.stepAt() : null, ver: D.version ? D.version() : null }, '*'); } catch (e) {}
   }
   addEventListener('message', function (e) {
     var m = e.data;
@@ -41,11 +41,13 @@
     if (m.type === 'hello' || (m.type === 'ping' && fresh)) { send('go'); return; }
     if (m.type !== 'go') return;
     if (m.ver && D.setVersion) D.setVersion(m.ver);
-    remote = m.index + '/' + m.lang + (D.stepAt && m.step != null ? '/' + m.step : '');
+    var names = D.list(m.lang).map(function (s) { return s.getAttribute('data-page'); }), at = m.page ? names.indexOf(m.page) : m.index;
+    if (at < 0) { remote = here(); return; }
+    remote = names[at] + '/' + m.lang + (D.stepAt && m.step != null ? '/' + m.step : '');
     if (here() === remote) return;
     busy = true;
     try {
-      D.show(m.index, m.lang);
+      D.show(at, m.lang);
       if (D.setStep && m.step != null) D.setStep(m.step);
     } finally { busy = false; }
     moved();

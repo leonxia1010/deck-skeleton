@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { reviewFile } from "../deck/edit.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
@@ -87,7 +87,9 @@ export class ForgeService {
   }
 
   private wrote(files: readonly string[]): string {
-    for (const [p, v] of stamps(files.map(f => join(this.root, f)))) this.seen.set(p, v);
+    const paths = files.map(f => join(this.root, f));
+    paths.forEach(p => this.seen.delete(p));
+    for (const [p, v] of stamps(paths)) this.seen.set(p, v);
     const token = `${this.started}-${++this.made}`;
     this.pending.push(token);
     void this.serial(async () => {
@@ -190,8 +192,8 @@ export class ForgeService {
     });
   }
 
-  private tokened<T extends { file?: string; files?: string[] }>(done: T, changed: boolean): T & { token: string | null } {
-    return { ...done, token: changed ? this.wrote(done.files ?? [done.file!]) : null };
+  private tokened<T extends { file?: string; files?: string[]; moves?: Record<string, string> }>(done: T, changed: boolean): T & { token: string | null } {
+    return { ...done, token: changed ? this.wrote([...(done.files ?? []), ...(done.file === undefined ? [] : [done.file]), ...Object.entries(done.moves ?? {}).flat()]) : null };
   }
 
   private page(file: string): object {
@@ -211,8 +213,9 @@ export class ForgeService {
       return this.tokened(done, done.change !== null);
     });
     if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
-      const { given, ...seen } = preview(this.root, body, this.shown);
-      return { ...pageHtml(loadDeck(this.root, false, given), seen.file), ...seen, raws: Object.fromEntries(given) };
+      const { given, pages, ...seen } = preview(this.root, body, this.shown);
+      const drawn = seen.failed ? {} : pageHtml(loadDeck(this.root, false, given, pages.map(f => basename(f))), seen.file);
+      return { ...drawn, ...seen, raws: Object.fromEntries(given) };
     });
     if (req.method === "POST" && path === "/api/asset") return this.changeSource(req, body => {
       const { src } = storeAsset(this.root, body);
@@ -225,7 +228,7 @@ export class ForgeService {
       return this.tokened(done, done.files.length > 0);
     });
     if (req.method !== "GET") return reply(404, "not found", "text/plain");
-    if (path === "/" || path === "/index.html") return reply(200, readFileSync(this.index), "text/html; charset=utf-8");
+    if (path === "/" || path === "/index.html") return reply(200, Buffer.concat([readFileSync(this.index), Buffer.from(`<script>window.DECK.servedMtime=${JSON.stringify(this.indexMtime())}</script>\n`)]), "text/html; charset=utf-8");
     if (path === "/api/review") return this.reviewState();
     if (path === "/api/edit") return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local }));
     if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));
