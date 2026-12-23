@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { editing, Ui } from "./ui.ts";
 
 afterAll(cleanUp);
 
@@ -131,15 +132,15 @@ describe.skipIf(!hasChrome())("改动历史文件被改坏时的审稿页（真�
     try {
       const session = await openPage(chrome);
       const run = (js: string) => evaluate(chrome, session, js);
-      const said = () => run(`(() => { const t = document.getElementById('toast'); return !!t && t.classList.contains('open') && t.textContent; })()`);
+      const ui = new Ui(run);
       writeFileSync(join(dir, HISTORY), JSON.stringify(spoiled("applied", 1, drop("steps"))));
       await chrome.call("Page.navigate", { url: base + "/" }, session);
-      expect(await until("页面上说历史坏了", said)).toStartWith(`${HISTORY} 写坏了：applied 里第 2 条的 steps 没写`);
+      expect(await until("页面上说历史坏了", () => ui.shownToast())).toStartWith(`${HISTORY} 写坏了：applied 里第 2 条的 steps 没写`);
       expect(await run(`!!window.DECK.current().el.offsetParent`)).toBe(true);
       writeFileSync(join(dir, HISTORY), JSON.stringify(good));
       await chrome.call("Page.reload", {}, session);
-      await until("编辑视图回来", () => run(`!!window.DECK && document.body.classList.contains('sh')`));
-      expect(await said()).toBe(false);
+      await until("编辑视图回来", () => run(`!!window.DECK && ${editing}`));
+      expect(await ui.shownToast()).toBe(false);
     } finally {
       await chrome.close();
     }
