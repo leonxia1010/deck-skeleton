@@ -270,10 +270,6 @@ export function closeSide(): void {
   enter({ is: "idle" });
   showSide();
 }
-export function toggleSide(): void {
-  if (side) closeSide();
-  else openSide(lastSide);
-}
 export function revealSide(panel: Panel): void {
   openSide(panel);
   relayout();

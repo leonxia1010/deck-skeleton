@@ -194,7 +194,7 @@ const COMMANDS = {
   "menu-zoom": { name: ["缩放", "Zoom"], menu: true, scope: "edit", run: ({ at }) => zoomMenu(at!) },
   "page-context-menu": { name: ["更多", "More"], icon: "more", scope: "edit", when: onPages, run: ({ at }) => rowMenu(at!) },
   "layout-context-menu": { name: ["更多", "More"], icon: "more", scope: "edit", when: inMaster, run: ({ at }) => rowMenu(at!) },
-  "view-guides": { name: ["出血线", "Bleed guides"], keys: ["G"], scope: "edit", on: () => document.body.classList.contains("guides"), run: () => toggleGuides() },
+  "view-guides": { name: ["出血线", "Bleed guides"], keys: ["G"], scope: "any", when: () => ui.view.at !== "over" && mine(), on: () => document.body.classList.contains("guides"), run: () => toggleGuides() },
 
   "show-goto-cancel": { name: ["不跳了", "Stop"], keys: ["Escape"], scope: "show", when: jumping, run: () => stopJump() },
   "show-goto-number": { name: ["跳到第几页", "Go to a slide"], keys: ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Enter"], scope: "show", when: ({ key }) => key !== "Enter" || jumping(), run: ({ key }) => (key === "Enter" ? jump() : typeDigit(key!)) },

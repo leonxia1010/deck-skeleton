@@ -42,7 +42,7 @@ function keysOf(id: CommandId): string[] {
   return chords.filter((chord, at) => chord !== "？" && !(at && chord.startsWith("⌥"))).map(chord => drawnKey(id, chord));
 }
 
-const VIEWING: readonly CommandId[] = ["show-next", "show-prev", "show-goto-number", "page-first-last", "view-overview", "comment-new", "notes-toggle", "presenter-open", "lang-switch", "audience-switch", "show-fullscreen", "show-bar-hide", "view-shortcuts"];
+const VIEWING: readonly CommandId[] = ["show-next", "show-prev", "show-goto-number", "page-first-last", "view-overview", "comment-new", "notes-toggle", "presenter-open", "lang-switch", "audience-switch", "show-fullscreen", "show-bar-hide", "view-guides", "view-shortcuts"];
 function forViewers(): HTMLElement {
   const section = el("section");
   for (const id of VIEWING.filter(id => usable(id))) {
