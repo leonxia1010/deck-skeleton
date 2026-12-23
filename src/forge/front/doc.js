@@ -1,13 +1,15 @@
-import { copy, D, get, has, isObj, norm, once, post, same, stage, t, who, without } from './dom.js';
+import { copy, get, has, isObj, norm, once, post, same, stage, t, who, without } from './dom.js';
 import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, nodeOf, pageSecs, refKey, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
 import { clearGhost, dropGhost, ghostOps, moveSels, placeBox, pressing, warnAfter } from './canvas.js';
 import { say } from './chrome.js';
+import { addMark, redrawSide, sideTab } from './comments.js';
 import { land, layerName, movePicks, naming, paint, rows } from './pages.js';
 import { closeBox, openBox } from './pop.js';
 import { commit, cur, finish, plainOf, rebreak, step } from './text.js';
 import { enterMaster, layerIndex, leaveMaster, masterOn, showAt } from './ui.js';
+import * as host from './host.ts';
 
-export var served = false, local = false, sending = false, revs = {}, raws = {};
+export var applied = {}, served = false, local = false, sending = false, revs = {}, raws = {};
 export var pend = {}, past = [], future = [], showing = null, ops = [], work = {}, aim = null, renumbered = false;
 export var disk = [], taken = [], stash = {}, laid = '', landing = null;
 
@@ -106,11 +108,11 @@ export function known(file) { return file === DECK_FILE || indexIn(pagesNow(), f
 export function pagesOn(name) { return pagesNow().map(function (p, k) { return p.layout === name ? k + 1 : 0; }).filter(Boolean); }
 export function layPages() {
   if (!disk.length) return;
-  var list = pagesNow(), there = list.filter(function (p) { return slide({ file: p.file }, D.langs[0]) || stash[p.file]; }), now = JSON.stringify(there.map(function (p) { return [p.file, p.hidden]; }));
+  var list = pagesNow(), there = list.filter(function (p) { return slide({ file: p.file }, host.deck.langs[0]) || stash[p.file]; }), now = JSON.stringify(there.map(function (p) { return [p.file, p.hidden]; }));
   if (now === laid) return;
   laid = now;
-  var here = D.current().name;
-  D.langs.forEach(function (lang) {
+  var here = host.current().name;
+  host.deck.langs.forEach(function (lang) {
     var end = layersIn(lang)[0];
     pageSecs(lang).forEach(function (s) {
       var file = s.getAttribute('data-file');
@@ -125,10 +127,10 @@ export function layPages() {
       s.toggleAttribute('data-hidden', p.hidden);
     });
   });
-  D.pages = there.map(function (p) { return p.name; });
-  if (!masterOn) D.reread(here);
-  if (D.renumber) D.renumber();
-  if (D.right) D.right.redraw();
+  host.setPages(there.map(function (p) { return p.name; }));
+  if (!masterOn) host.reread(here);
+  host.renumber();
+  redrawSide();
   land();
 }
 function rekey(map, to) {
@@ -153,7 +155,7 @@ function refile(moves) {
   steps.forEach(function (x) { if (x.key) x.key = keys[x.key] || x.key; });
   moveSels(to);
   movePicks(to);
-  D.langs.forEach(function (lang) {
+  host.deck.langs.forEach(function (lang) {
     pageSecs(lang).concat(Object.keys(stash).map(function (f) { return stash[f][lang]; }).filter(Boolean)).forEach(function (s) { s.setAttribute('data-file', to(s.getAttribute('data-file'))); });
   });
 }
@@ -217,12 +219,12 @@ function go(from, to, which) {
   if (x.ops) {
     var o = x.ops.filter(function (y) { return makes(y) || drops(y); })[0] || x.ops[0], back = which === 'before';
     if (makes(o) || drops(o)) {
-      if (makes(o) === back) showAt({ file: DECK_FILE, layout: o.layout }, D.current().lang);
+      if (makes(o) === back) showAt({ file: DECK_FILE, layout: o.layout }, host.current().lang);
       else {
         if (!masterOn) enterMaster({ file: DECK_FILE });
         aim = { layout: makes(o) ? o.value : o.layout };
       }
-    } else showAt(isRename(o) && back ? { file: o.file, layout: o.value } : o, o.lang || D.current().lang);
+    } else showAt(isRename(o) && back ? { file: o.file, layout: o.value } : o, o.lang || host.current().lang);
     if (back) unstageOps(x); else stageOps(x);
     return true;
   }
@@ -264,7 +266,7 @@ export function save() {
         (res.body.files || []).forEach(function (f) { files[f] = 1; });
         if (res.body.change && res.body.change.id !== last) wrote++;
         if (res.body.change) last = res.body.change.id;
-        if (res.body.token) D.applied[res.body.token] = 1;
+        if (res.body.token) applied[res.body.token] = 1;
         ops = ops.filter(function (x) { return x !== o; });
         if (o.op === 'image' && stored.indexOf(o.src) >= 0 && images.indexOf(o.src) < 0) images.push(o.src);
       });
@@ -277,7 +279,7 @@ export function save() {
       return post('api/edit', body).then(function (res) {
         if (res.code === 200) {
           revs[r.file] = res.body.rev;
-          if (res.body.token) D.applied[res.body.token] = 1;
+          if (res.body.token) applied[res.body.token] = 1;
           setSource(r, r.value);
           r.src = r.value;
           files[r.file] = 1;
@@ -301,9 +303,9 @@ export function save() {
   }).then(function () {
     emit();
     if (failed && renumbered) { renumbered = false; save(); return; }
-    if (failed) { D.toast(failed, 6000); return; }
-    if (wrote) D.toast(t('已保存 ' + wrote + ' 处', 'Saved ' + wrote + (wrote > 1 ? ' changes' : ' change')) + images.map(function (src) { return t('。新图存成了 ' + src + '，记得在 assets/来源.md 补上它的来源', '. The new image is ' + src + '; add its source to assets/来源.md'); }).join(''), images.length ? 6000 : 1500);
-    if (D.right) D.right.redraw();
+    if (failed) { host.toast(failed, 6000); return; }
+    if (wrote) host.toast(t('已保存 ' + wrote + ' 处', 'Saved ' + wrote + (wrote > 1 ? ' changes' : ' change')) + images.map(function (src) { return t('。新图存成了 ' + src + '，记得在 assets/来源.md 补上它的来源', '. The new image is ' + src + '; add its source to assets/来源.md'); }).join(''), images.length ? 6000 : 1500);
+    redrawSide();
     var bad = dirty().filter(function (r) { return r.clash; })[0];
     if (bad) showClash(bad);
   });
@@ -336,7 +338,7 @@ function apply(page, at) {
 }
 function fitLayers(fresh) {
   var changed = false;
-  D.langs.forEach(function (lang) {
+  host.deck.langs.forEach(function (lang) {
     var want = fresh.filter(function (n) { return n.hasAttribute('data-layer') && n.getAttribute('lang') === lang; }), have = [].slice.call(layersIn(lang));
     if (!want.length || want.length === have.length) return;
     changed = true;
@@ -356,11 +358,11 @@ function paintPage(page, at) {
     tpl.innerHTML = html;
     return tpl.content.firstElementChild;
   });
-  if (page.notes && D.notes) Object.assign(D.notes, page.notes);
+  if (page.notes) host.putNotes(page.notes);
   var made = fresh.filter(function (n) { return !n.hasAttribute('data-layer') && known(n.getAttribute('data-file')) && !slide(whereOf(n), n.getAttribute('lang')); });
   made.forEach(function (n) { var file = n.getAttribute('data-file'); (stash[file] = stash[file] || {})[n.getAttribute('lang')] = n.cloneNode(false); });
   if (made.length) layPages();
-  var painted = [], names = {}, layers = {}, stale = (paintedAt[DECK_FILE] || 0) > at, was = D.current(), here = whereOf(was.el), refit = !stale && fitLayers(fresh);
+  var painted = [], names = {}, layers = {}, stale = (paintedAt[DECK_FILE] || 0) > at, was = host.current(), here = whereOf(was.el), refit = !stale && fitLayers(fresh);
   if (refit && naming) naming(true);
   dropGhost(page.file);
   fresh.forEach(function (fresh) {
@@ -381,14 +383,14 @@ function paintPage(page, at) {
     painted.push(sec);
     if (sec.hasAttribute('data-page')) names[sec.getAttribute('data-page')] = 1;
   });
-  if (refit && masterOn) D.layers(true, layerIndex(here, was.lang, was.index));
+  if (refit && masterOn) host.layers(true, layerIndex(here, was.lang, was.index));
   Object.keys(pend).forEach(function (k) {
     var r = pend[k], sec = slide(r, r.lang);
     if (painted.indexOf(sec) < 0) return;
     r.src = sourceOf(r);
     put(r, { html: r.html, value: r.value });
   });
-  if (D.renumber) D.renumber();
+  host.renumber();
   rows().forEach(function (r) {
     if (painted.indexOf(r._s) < 0) return;
     var name = r.querySelector('.sh-lname');
@@ -397,13 +399,13 @@ function paintPage(page, at) {
   });
   emit();
   Object.keys(names).forEach(function (name) { document.dispatchEvent(new CustomEvent('deck:swap', { detail: name })); });
-  document.dispatchEvent(new CustomEvent('deck:show', { detail: D.current() }));
+  document.dispatchEvent(new CustomEvent('deck:show', { detail: host.current() }));
   placeBox();
   warnAfter();
-  if (D.right && has('rv-open') && D.right.tab() === 'fm') D.right.redraw();
-  if (aim && masterOn && slide({ file: DECK_FILE, layout: aim.layout }, D.current().lang)) {
+  if (has('rv-open') && sideTab() === 'fm') redrawSide();
+  if (aim && masterOn && slide({ file: DECK_FILE, layout: aim.layout }, host.current().lang)) {
     var then = aim.then;
-    showAt({ file: DECK_FILE, layout: aim.layout }, D.current().lang);
+    showAt({ file: DECK_FILE, layout: aim.layout }, host.current().lang);
     aim = null;
     if (then) then();
   }
@@ -424,9 +426,9 @@ export function showClash(r) {
   function end(then) { showing = null; closeBox(); if (then) then(); else if (clashes().length) showClash(clashes()[0]); }
   var buttons = [[t('用我的', 'Use mine'), function () { delete r.clash; end(save); }, true],
     [t('用文件里的', 'Use the file’s'), function () { drop(r); end(); }]];
-  if (D.addMark && !isLayer(r)) buttons.push([t('写成一条意见给 AI', 'Turn it into a comment'), function () {
+  if (!isLayer(r)) buttons.push([t('写成一条意见给 AI', 'Turn it into a comment'), function () {
     var n = nodeOf(r);
-    if (!D.addMark('element', 'fix', norm(n ? n.textContent : '').slice(0, 40), n ? n.closest('.b[data-id]') : slide(r, r.lang), t('我在页面上想改成：', 'I wanted this to read: ') + norm(plainOf(mine)))) return;
+    if (!addMark('element', 'fix', norm(n ? n.textContent : '').slice(0, 40), n ? n.closest('.b[data-id]') : slide(r, r.lang), t('我在页面上想改成：', 'I wanted this to read: ') + norm(plainOf(mine)))) return;
     drop(r);
     end();
   }]);
@@ -440,6 +442,9 @@ function drop(r) {
 }
 
 export var stored = [], asked = {}, paints = 0, paintedAt = {}, queued = [], waiting = 0;
+export function busy() { return !!cur || sending; }
+export function unsaved() { return dirty().length + ops.length; }
+export function isNewPage(name) { return ops.some(function (o) { return makesPage(o) && nameIn(o.file) === name; }); }
 export function rawOf(n) { return blockOf(refOf(n)); }
 
 export function opAt(r, op, more) { return Object.assign(addr(r), { lang: r.lang, id: r.id, op: op }, more || {}); }
@@ -502,7 +507,7 @@ export function preview(file) {
   return ask.then(function (res) {
     waiting--;
     if (asked[file] !== n) return;
-    if (res.code !== 200) { D.toast(res.body.error || t('预览没出来', 'Preview failed'), 5000); return; }
+    if (res.code !== 200) { host.toast(res.body.error || t('预览没出来', 'Preview failed'), 5000); return; }
     if (!sent) { apply(res.body, at); return; }
     if (res.body.failed) {
       var bad = sent.ops[res.body.failed.at], deck = res.body.raws[DECK_FILE], names = deck && isObj(deck.layouts) ? Object.keys(deck.layouts) : [];
@@ -530,5 +535,5 @@ export function preview(file) {
       if (f !== file) work[f] = now && !same(now, raws[f]) ? now : null;
     });
     paintPage(res.body, at);
-  }, function () { waiting--; D.toast(t('预览没出来：本地服务停了', 'Preview failed: the local server stopped'), 4000); });
+  }, function () { waiting--; host.toast(t('预览没出来：本地服务停了', 'Preview failed: the local server stopped'), 4000); });
 }

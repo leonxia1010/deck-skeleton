@@ -1,24 +1,26 @@
-import { D, t } from './dom.js';
+import { t } from './dom.js';
 import { busyTyping, typed } from './comments.js';
+import { applied, busy, unsaved } from './doc.js';
 import { dirty, drawLater, drawNow, flush, rev } from './threads.js';
+import * as host from './host.ts';
 
 var mtime = null;
-var needReload = false, fonts = null;
+var needReload = false, fonts = null, buildError;
 
 function onlyOurEdits(j) {
-  return j.mtime === D.knownMtime || (j.tokens && j.tokens.every(function (x) { return D.applied && D.applied[x]; }));
+  return j.tokens && j.tokens.every(function (x) { return applied[x]; });
 }
-function editing() { return (D.busy && D.busy()) || (D.unsaved && D.unsaved()) || !!typed(); }
+function editing() { return busy() || unsaved() || !!typed(); }
 export function watch() {
   setInterval(function () {
     fetch('api/mtime').then(function (r) { return r.json(); }).then(function (j) {
-      if (mtime === null) { mtime = D.servedMtime || j.mtime; fonts = j.fonts; if (mtime === j.mtime) return; }
+      if (mtime === null) { mtime = host.servedMtime() || j.mtime; fonts = j.fonts; if (mtime === j.mtime) return; }
       if (j.mtime !== mtime) {
         mtime = j.mtime;
         if (!onlyOurEdits(j)) needReload = true;
       }
-      if (j.error && j.error !== D.buildError) D.toast(t('写进去了，但重拼失败：', 'Saved, but the rebuild failed: ') + j.error, 8000);
-      D.buildError = j.error;
+      if (j.error && j.error !== buildError) host.toast(t('写进去了，但重拼失败：', 'Saved, but the rebuild failed: ') + j.error, 8000);
+      buildError = j.error;
       if (needReload) { if (!editing()) (dirty ? flush() : Promise.resolve()).then(function () { location.reload(); }); return; }
       if (j.review !== rev && !dirty) flush();
       else if (drawLater && !busyTyping()) drawNow();

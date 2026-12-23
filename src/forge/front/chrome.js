@@ -1,26 +1,29 @@
-import { $, D, el, has, keep, NAME, stage } from './dom.js';
+import { $, el, has, keep, NAME, stage } from './dom.js';
 import { whereKey, whereOf } from './address.js';
 import { fillable, kindOf, one, pickAlign, picked, pickFill, pickImage, placeBox, snapOn, toggleSnap } from './canvas.js';
+import { newComment } from './comments.js';
 import { discard, redo, save, undo } from './doc.js';
 import { PASS } from './keys.js';
 import { addLayout, chosen, copyLayout, copyPages, dropLayout, hiddenPage, hidePages, layerTitle, newPageDlg, pickLayout, rename, rowOf, rows } from './pages.js';
 import { twice, under } from './pop.js';
 import { addLine, askLink, bold, cellRow, colour, cur, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, sup, typingCell, typingPara, underline } from './text.js';
+import { count } from './threads.js';
 import { leaveMaster, masterOn, openHistory, play, press, right, toggleGuides, toggleMaster, toggleNotes, toggleRight, typing, view } from './ui.js';
+import * as host from './host.ts';
 
 export var COLOURS = ['tx1', 'tx2', 'bg1', 'bg2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
 
 var PT_PER_PX = 0.5;
 export var tab = 0, tipTimer, state = { unsaved: 0, failed: 0, pages: {} };
-export function say(msg) { tip(msg); D.toast(msg, 3500); }
+export function say(msg) { tip(msg); host.toast(msg, 3500); }
 export function tip(msg) { clearTimeout(tipTimer); tipEl.textContent = msg; tipTimer = setTimeout(function () { tipEl.textContent = ''; }, 4000); }
 function pickColour(btn) {
-  var sec = D.current().el;
+  var sec = host.current().el;
   under(btn, COLOURS.map(function (name) { return [name, function () { colour(name); }, getComputedStyle(sec).getPropertyValue('--' + name).trim()]; }).concat([['去掉颜色', function () { colour(''); }, '']]));
 }
 function fmt(label, cls, run, title, on) { return { label: label, cls: cls, run: run, when: typing, title: title, on: on }; }
 function onPages() { return !masterOn; }
-function onLayout() { return masterOn && D.current().el.getAttribute('data-layer') === 'layout'; }
+function onLayout() { return masterOn && host.current().el.getAttribute('data-layer') === 'layout'; }
 
 export var top = el('div'), status = el('div');
 top.id = 'sh-top';
@@ -32,7 +35,7 @@ var TABS = [
       { label: '隐藏页', title: '放映和导出时跳过选中的页，再点一次取消隐藏', run: function () { hidePages(); }, on: function () { return !masterOn && chosen().every(hiddenPage); }, when: onPages }]],
     ['版式', [{ label: '版式 ▾', title: '给这一页换版式', run: pickLayout, when: onPages },
       { label: '新建', title: '在这个版式后面新建一个空版式', run: addLayout, when: function () { return masterOn; } }, { label: '复制', title: '复制这个版式', run: copyLayout, when: onLayout },
-      { label: '重命名', title: '给这个版式改名', run: function () { rename(rowOf(D.current().el)); }, when: onLayout }, { label: '删除', title: '删除这个版式', run: dropLayout, when: onLayout }]],
+      { label: '重命名', title: '给这个版式改名', run: function () { rename(rowOf(host.current().el)); }, when: onLayout }, { label: '删除', title: '删除这个版式', run: dropLayout, when: onLayout }]],
     ['字', [fmt('B', 'sh-b', bold, '加粗（⌘B）', isBold), fmt('I', 'sh-i', italic, '斜体（⌘I）', isItalic), { label: 'U', cls: 'sh-u', run: underline, when: function () { return typing() && !isLink(); }, title: '下划线（⌘U）', on: function () { return !isLink() && isUnder(); } }, fmt('x²', '', sup, '上标', isSupNow), fmt('链接', '', askLink, '给选中的字加链接', isLink), fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')]],
     ['填充', [{ label: '填充 ▾', title: '给选中的框、形状或一段字换底色', run: pickFill, when: function () { return fillable(picked()).length > 0; } }]],
     ['对齐', [{ label: '对齐 ▾', title: '选中两样以上：靠左、靠右、居中；三样以上能等距', run: pickAlign, when: function () { return picked().length >= 2; } },
@@ -55,7 +58,7 @@ var TABS = [
     ['讲的人', [{ label: '讲者视图', run: function () { var b = document.querySelector('#nt .nt-btn'); if (b) b.click(); }, when: function () { return !!$('nt') && onPages(); } }]]
   ]],
   ['审阅', [
-    ['批注', [{ label: '新建批注', title: '新建批注（⇧⌘M）。选中了东西就挂在它上面；没选就点页面上一处或拖一个框（C）', run: function () { D.newComment(); }, on: function () { return has('rv-pick'); }, when: onPages },
+    ['批注', [{ label: '新建批注', title: '新建批注（⇧⌘M）。选中了东西就挂在它上面；没选就点页面上一处或拖一个框（C）', run: newComment, on: function () { return has('rv-pick'); }, when: onPages },
       { label: '批注栏', title: '显示或收起右栏', run: function () { toggleRight('rv'); }, on: function () { return has('rv-open'); } }]],
     ['历史', [{ label: '改动历史和存档', run: right('hi') }]]
   ]],
@@ -145,22 +148,22 @@ helpB.onclick = function (e) { e.stopPropagation(); help(); };
 
 export function counts() {
   rows().forEach(function (r) {
-    var n = D.commentCount ? D.commentCount(r._s.getAttribute('data-page')) : 0;
+    var n = count(r._s.getAttribute('data-page'));
     if (n) r.setAttribute('data-c', n); else r.removeAttribute('data-c');
   });
 }
 
 export function refresh() {
   if (view !== 'edit') return;
-  var c = D.current(), list = D.list();
-  nameEl.textContent = D.titles[c.lang];
+  var c = host.current(), list = host.list();
+  nameEl.textContent = host.deck.titles[c.lang];
   pageEl.textContent = masterOn ? '母版视图　' + layerTitle(c.el) : '第 ' + (c.index + 1) + ' 页，共 ' + list.length + ' 页';
   [goB, vOv, vShow, notesB].forEach(function (b) { b.toggleAttribute('disabled', masterOn); });
   vEdit.classList.toggle('on', !masterOn);
   verP.style.display = $('verb') ? '' : 'none';
   if ($('verb')) verP.textContent = '给谁看：' + $('verb').textContent;
-  langP.style.display = D.langs.length > 1 ? '' : 'none';
-  langP.textContent = '语言：' + D.langs.map(function (l) { return /^zh/.test(l) ? '中文' : l.toUpperCase(); }).join(' / ');
+  langP.style.display = host.deck.langs.length > 1 ? '' : 'none';
+  langP.textContent = '语言：' + host.deck.langs.map(function (l) { return /^zh/.test(l) ? '中文' : l.toUpperCase(); }).join(' / ');
   langP.title = '现在是' + (/^zh/.test(c.lang) ? '中文' : c.lang.toUpperCase()) + '，点一下换（L）';
   notesB.classList.toggle('on', has('nt-open') && !has('v-nonotes'));
   notesB.style.display = $('ntb') ? '' : 'none';
@@ -187,7 +190,7 @@ export function help() {
     ['⌘S', '保存'], ['⌘Z　⇧⌘Z', '撤销、重做'], ['⌘B　⌘I　⌘U', '加粗、斜体、下划线'], ['⌘F', '查找替换和改动历史'],
     ['⇧⌘M', '新建批注：挂在选中的东西或选中的字上'], ['回车（打字时）', '从光标处拆出新的一段，列表里多一条。表格格子里是换行'], ['⇧回车', '打字时换行'],
     ['↑　↓', '没选中时：上一页、下一页'], ['⌘↩　⇧⌘↩', '从这一页放映、从头放映；Esc 回来'], ['M', '母版视图：看和改母版、各个版式。再按 M 或 Esc 回来']];
-  Object.keys(PASS).forEach(function (k) { if (k !== 'l' || D.langs.length > 1) list.push([k.toUpperCase(), '没选中时：' + PASS[k]]); });
+  Object.keys(PASS).forEach(function (k) { if (k !== 'l' || host.deck.langs.length > 1) list.push([k.toUpperCase(), '没选中时：' + PASS[k]]); });
   if (kbp.classList.contains('open')) { kbp.classList.remove('open'); return; }
   kbp.innerHTML = '';
   kbp.appendChild(el('b', '', '编辑视图的快捷键'));

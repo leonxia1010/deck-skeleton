@@ -9,7 +9,6 @@ body.sh.rv-open{--sh-right:320px}
 body.sh #sh-top,body.sh #sh-status{display:flex}
 body.sh #sh-left{display:block}
 body.sh #bar{display:none}
-body.sh #rv-badge{top:calc(var(--sh-top) + 8px);left:calc(var(--sh-left) + (100% - var(--sh-left) - var(--sh-right))/2);z-index:21}
 body.sh #stage{box-shadow:0 1px 4px rgba(0,0,0,.25)}
 
 #sh-top{left:0;top:0;right:0;height:var(--sh-top);flex-direction:column;background:var(--sh-bg);border-bottom:1px solid var(--sh-line)}

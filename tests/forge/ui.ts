@@ -108,7 +108,7 @@ const CONTEXT_MENU = {
   "layout-delete": "删除版式",
 };
 
-const PANELS = { comments: "rv", format: "fm", history: "hi" };
+const PANELS = { comments: ["批注", "Comments"], format: ["格式", "Format"], history: ["历史", "History"] };
 
 export class Ui {
   constructor(private readonly run: (js: string) => Promise<any>) {}
@@ -282,7 +282,7 @@ export class Ui {
     return this.run(`${ELSEWHERE["page-hide-panel"]()}.textContent`);
   }
   openPanel(panel: keyof typeof PANELS): Promise<void> {
-    return this.run(`window.DECK.right.open(${js(PANELS[panel])})`);
+    return this.run(`(() => { if (!${bodyHas("rv-open")}) ${one("#rvb")}.click(); ${all("#rv .rv-tabs button")}.find(b => ${js(PANELS[panel])}.includes(b.textContent)).click(); })()`);
   }
   historyTexts(): Promise<string[]> {
     return this.run(`${all("#rv .rv-mark .rv-quote")}.map(n => n.textContent)`);
@@ -325,9 +325,17 @@ export class Ui {
   placingComment(): Promise<boolean> {
     return this.run(bodyHas("rv-pick"));
   }
-  async addComment(block: string, quote: string, text: string): Promise<void> {
-    await this.run(`window.DECK.addMark('element', 'fix', ${js(quote)}, window.DECK.current().el.querySelector('.b[data-id=${js(block)}]'), ${js(text)})`);
-    await this.run(`window.DECK.rvEsc()`);
+  addComment(block: string, text: string): Promise<void> {
+    return this.run(`(() => {
+      const shell = window.DECK.shell;
+      shell.select(window.DECK.current().el.querySelector('.b[data-id=${js(block)}]'));
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }));
+      const card = ${one("#rv-card")};
+      card.querySelector('textarea').value = ${js(text)};
+      card.querySelector('.rv-cfoot .rv-btn').click();
+      card.querySelector('.rv-chead > .rv-x:last-child').click();
+      shell.select(null);
+    })()`);
   }
   commentPanel(): Promise<[title: string, wholeDeckOff: boolean, newOff: boolean]> {
     return this.run(`(() => { const p = ${one("#rv")}; return [p.querySelector('.rv-head b').textContent, p.querySelector('.rv-whole').disabled, p.querySelector('.rv-new').disabled]; })()`);
