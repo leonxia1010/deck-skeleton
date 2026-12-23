@@ -1,0 +1,26 @@
+#sh-box{display:none;position:fixed;z-index:17;pointer-events:none;box-shadow:0 0 0 2px var(--fe-blue)}
+#sh-box>i{position:absolute;box-sizing:border-box;width:12px;height:12px;margin:-6px 0 0 -6px;border:2px solid var(--fe-blue);border-radius:2.5px;background:#fff;pointer-events:auto}
+#sh-box>b{position:absolute;pointer-events:auto}
+#sh-box .sh-h-nw{left:0;top:0;cursor:nwse-resize}#sh-box .sh-h-ne{left:100%;top:0;cursor:nesw-resize}
+#sh-box .sh-h-se{left:100%;top:100%;cursor:nwse-resize}#sh-box .sh-h-sw{left:0;top:100%;cursor:nesw-resize}
+#sh-box :is(.sh-h-n,.sh-h-s,.sh-edge-n,.sh-edge-s){left:8px;right:8px;height:10px;cursor:ns-resize}
+#sh-box :is(.sh-h-w,.sh-h-e,.sh-edge-w,.sh-edge-e){top:8px;bottom:8px;width:10px;cursor:ew-resize}
+#sh-box :is(.sh-h-n,.sh-edge-n){top:-5px}#sh-box :is(.sh-h-s,.sh-edge-s){bottom:-5px}
+#sh-box :is(.sh-h-w,.sh-edge-w){left:-5px}#sh-box :is(.sh-h-e,.sh-edge-e){right:-5px}
+#sh-box.sh-typing>b{cursor:move}
+#sh-box.fe-line{box-shadow:none}
+#sh-box.fe-line>i{border-radius:50%}
+#sh-box.fe-locked,#fe-hover.fe-locked{box-shadow:none;outline:2px dashed #8e8e8e}
+#fe-hover{display:none;position:fixed;z-index:16;pointer-events:none;box-shadow:0 0 0 1.5px var(--fe-blue)}
+#sh-marks :is(i,b){position:fixed;z-index:17;pointer-events:none;box-shadow:0 0 0 2px var(--fe-blue)}
+#sh-marks b{box-shadow:0 0 0 1px var(--fe-blue)}
+#sh-lasso{display:none;position:fixed;z-index:18;pointer-events:none;border:1px solid var(--fe-blue);background:rgba(64,123,217,.14)}
+#sh-guides i{display:none;position:fixed;z-index:18;pointer-events:none;background:#e0413a}
+#sh-box .sh-rowbtn{position:absolute;left:-46px;display:flex;pointer-events:auto;translate:0 -50%;border-radius:7px;background:#fff;box-shadow:var(--fe-lift)}
+#sh-box .sh-rowbtn button{all:unset;display:grid;place-items:center;width:19px;height:20px;border-radius:7px;color:var(--fe-ink);cursor:pointer}
+#sh-box .sh-rowbtn button:hover{background:var(--fe-line)}
+#sh-box .sh-rowbtn .fe-i{width:13px;height:13px}
+@media screen{
+  body.sh .slide .tb.ed-cur{outline:none !important}
+  body.sh .slide .cell.ed-cur{outline:2px solid var(--fe-blue) !important;outline-offset:0}
+}

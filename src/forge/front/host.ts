@@ -44,6 +44,7 @@ type Borrowed = Facts & Partial<Handles> & {
   refilter?: () => void;
   restep?: () => void;
   setNotes?: (on: boolean) => void;
+  noteFilter?: (html: string) => string;
 };
 
 const D = (globalThis as unknown as { DECK: Borrowed }).DECK;
@@ -72,6 +73,10 @@ export const pages = (): readonly string[] => D.pages;
 export const setPages = (names: string[]) => void (D.pages = names);
 export const putNotes = (notes: PageNotes) => void (D.notes && Object.assign(D.notes, notes));
 
+export function notesHere(): string {
+  const { name, lang } = current(), html = D.notes?.[name ?? ""]?.[lang] ?? "";
+  return D.noteFilter ? D.noteFilter(html) : html;
+}
 export const notesOpen = () => document.body.classList.contains("nt-open");
 export const versionHasNotes = () => !document.body.classList.contains("v-nonotes");
 export const canShowNotes = () => !!byId("ntb");

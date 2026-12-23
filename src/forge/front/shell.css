@@ -21,81 +21,12 @@ body.sh .slide.on [data-t]{cursor:text}
 body.sh:not(.ed-on) .slide.on [data-t]:hover{outline:1px solid rgba(64,123,217,.5);outline-offset:3px}
 body.sh .slide.on .sh-sel{outline:2px solid #8a8a8a !important;outline-offset:3px}
 
-
 body.sh #rv{gap:8px;padding:10px 12px 16px}
-#rv .sh-sec{display:flex;flex-direction:column;gap:6px;padding:10px 0 12px;border-bottom:1px solid #e2e2e2}
-#rv .sh-sec:last-child{border-bottom:0}
-#rv .sh-sec-h{display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:12px;color:#333}
-#rv .sh-sec-h i{font-style:normal;font-weight:400;font-size:11px;color:#a0a0a0;border:1px dashed #cfcfcf;border-radius:4px;padding:0 5px}
-#rv .sh-row{display:flex;align-items:center;gap:5px;min-height:26px;flex-wrap:wrap}
-#rv .sh-lab{flex:none;width:58px;color:var(--sh-dim);font-size:12px}
-#rv .sh-unit{flex:none;color:#9a9a9a;font-size:11px}
-#rv .sh-val{color:var(--sh-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
-#rv .sh-item{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
-#rv .sh-hint{margin:0;color:#8a8a8a;font-size:12px;line-height:1.5}
-#rv .sh-ph{padding:2px 8px;min-height:24px;line-height:18px;border:1px dashed #c9c9c9;border-radius:5px;color:#8e8e8e;background:#fafafa;white-space:nowrap;cursor:default;font-size:12px}
-#rv .sh-ph.sh-num{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;background:#fff}
-#rv .sh-choice{display:flex;flex-wrap:wrap;gap:0}
-#rv .sh-choice button{padding:2px 9px;min-height:24px;line-height:18px;border:1px solid #c9c9c9;margin-left:-1px;background:#fff;font-size:12px;cursor:default}
-#rv .sh-choice button:first-child{margin-left:0;border-radius:5px 0 0 5px}
-#rv .sh-choice button:last-child{border-radius:0 5px 5px 0}
-#rv .sh-choice .sh-ph{border-style:dashed;border-radius:0}
-#rv .sh-choice button.on{background:#e4e4e4;color:#333;font-weight:600}
-#rv .sh-cmd{padding:2px 9px;min-height:24px;line-height:18px;border:1px solid #c9c9c9;border-radius:5px;background:#fff;min-width:26px;text-align:center;cursor:default}
-#rv .sh-cmd:hover{background:#f0f0f0}
-#rv .sh-cmd.sh-b{font-weight:800}
-#rv .sh-cmd[disabled]{color:#b0b0b0;background:#fafafa}
-#rv .sh-grid{overflow-x:auto;border:1px solid #dcdcdc;border-radius:6px;background:#fff}
-#rv .sh-grid table{border-collapse:collapse;width:100%}
-#rv .sh-grid th,#rv .sh-grid td{padding:3px;border-bottom:1px solid #ececec;border-right:1px solid #ececec;text-align:right}
-#rv .sh-grid tr:last-child>*{border-bottom:0}
-#rv .sh-grid tr>*:last-child{border-right:0}
-#rv .sh-grid th{background:#f6f6f6;font-weight:400}
-#rv .sh-grid .sh-ph{border:0;background:none;display:block;width:100%;min-width:0;padding:1px 5px}
-#rv .sh-drop{padding:22px 10px;border:1.5px dashed #b9b9b9;border-radius:8px;background:#fff;color:#8a8a8a;text-align:center}
-#rv .sh-empty .sh-item{color:#8a8a8a}
-#rv .sh-sw{display:grid;grid-template-columns:1fr 1fr;gap:5px}
-#rv .sh-sw .sh-ph{display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;border-style:solid;border-color:#dedede;background:#fff}
-#rv .sh-sw button{display:flex;align-items:center;gap:6px;min-height:24px;padding:2px 8px;overflow:hidden;border:1px solid #dedede;border-radius:5px;background:#fff;color:inherit;font:inherit;font-size:12px;white-space:nowrap;cursor:default}
-#rv .sh-sw button:hover{border-color:#b0b0b0}
-body.sh #rv .sh-sw input[type=color]{width:100%;height:24px;padding:1px 3px;border:1px solid #dedede;border-radius:5px;box-sizing:border-box}
-#rv .sh-sw i,#rv .sh-dots i{flex:none;width:14px;height:14px;border-radius:50%;border:1px solid rgba(0,0,0,.15)}
-#rv .sh-card{display:flex;align-items:center;gap:10px;padding:8px 10px;min-height:38px;border-radius:7px;background:#fff}
-#rv .sh-card.on{border:1.5px solid var(--sh-accent);color:var(--sh-ink)}
-#rv .sh-dots{display:flex;gap:3px}
 
-
-#sh-box{display:none;position:fixed;z-index:17;pointer-events:none;border:1px solid #8a8a8a}
-#sh-box>i{position:absolute;width:9px;height:9px;margin:-5px 0 0 -5px;border:1px solid #6f6f6f;border-radius:50%;background:#fff;pointer-events:auto}
-#sh-box .sh-h-nw{left:0;top:0;cursor:nwse-resize}#sh-box .sh-h-n{left:50%;top:0;cursor:ns-resize}#sh-box .sh-h-ne{left:100%;top:0;cursor:nesw-resize}
-#sh-box .sh-h-e{left:100%;top:50%;cursor:ew-resize}#sh-box .sh-h-se{left:100%;top:100%;cursor:nwse-resize}#sh-box .sh-h-s{left:50%;top:100%;cursor:ns-resize}
-#sh-box .sh-h-sw{left:0;top:100%;cursor:nesw-resize}#sh-box .sh-h-w{left:0;top:50%;cursor:ew-resize}
-#sh-box.sh-typing{border:0}
-#sh-box>b{position:absolute;pointer-events:auto;cursor:move}
-#sh-box .sh-edge-n{left:-6px;right:-6px;top:-6px;height:10px}#sh-box .sh-edge-s{left:-6px;right:-6px;bottom:-6px;height:10px}
-#sh-box .sh-edge-w{top:-6px;bottom:-6px;left:-6px;width:10px}#sh-box .sh-edge-e{top:-6px;bottom:-6px;right:-6px;width:10px}
-#sh-box .sh-rowbtn{position:absolute;left:-46px;display:flex;gap:2px;pointer-events:auto}
-#sh-box .sh-rowbtn button{all:unset;width:18px;height:18px;border:1px solid #b0b0b0;border-radius:4px;background:#fff;color:#444;text-align:center;font:12px/16px -apple-system,sans-serif;cursor:default}
-#sh-box .sh-rowbtn button:hover{background:#f0f0f0}
 body.sh .slide.on .sh-sel{outline-color:transparent !important}
-#rv .sh-arch-rest{display:none;padding-left:10px;border-left:2px solid #e2e2e2}
-#rv .sh-arch-rest.open{display:flex}
-#rv .sh-fold{align-self:flex-start;padding:0 2px;color:var(--sh-dim);font-size:12px;text-decoration:underline dotted;cursor:default}
-body.sh #rv .sh-arch{background:#f3f6fb}
-body.sh #rv .sh-arch.on{border-color:var(--sh-accent)}
-#rv .sh-arch .rv-quote{font-weight:600}
 body.sh-dragging,body.sh-dragging *{user-select:none !important;cursor:move !important}
 body.sh-movable #stage,body.sh-movable #stage .slide.on *{cursor:move}
 body.sh-oversel .slide.on,body.sh-oversel .slide.on *{cursor:move !important}
-#sh-marks i{position:fixed;z-index:17;pointer-events:none;border:1px solid #8a8a8a}
-#sh-lasso{display:none;position:fixed;z-index:18;pointer-events:none;border:1px dashed #2457d6;background:rgba(36,87,214,.08)}
-#sh-guides i{display:none;position:fixed;z-index:18;pointer-events:none;background:#e0245e}
-#rv input.sh-num{width:56px;padding:2px 6px;border:1px solid #c4c4c4;border-radius:5px;background:#fff;color:inherit;font:inherit;font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
-#rv input.sh-num:disabled{background:#f1f1f1;color:#9a9a9a}
-#rv .sh-cmd.sh-mini{padding:2px 6px;min-width:22px}
 body.sh-paging,body.sh-paging *{cursor:grabbing !important}
 body:not(.sh) #sh-marks{display:none}
 #sh-marks .sh-for{position:fixed;z-index:17;pointer-events:none;padding:0 4px;border-radius:3px 3px 0 0;transform:translateY(-100%);background:rgba(217,138,0,.88);color:#fff;font:600 10px/14px -apple-system,"PingFang SC",sans-serif}
-#rv button.sh-box{display:flex;align-items:center;gap:6px;padding:0;border:0;background:none;font:inherit;font-size:12px;color:var(--sh-ink);cursor:default}
-#rv button.sh-box::before{content:"";flex:none;width:12px;height:12px;border:1px solid #8a8a8a;border-radius:3px;background:#fff;color:#fff;font-size:10px;line-height:12px;text-align:center}
-#rv button.sh-box.on::before{content:"✓";background:var(--sh-accent);border-color:var(--sh-accent)}

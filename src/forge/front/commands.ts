@@ -1,21 +1,24 @@
-import { align, BIG, cancelDrag, dropSels, fillable, kindOf, nudge, one, picked, pickAlign, pickFill, pickImage, remove, select, snapOn, toggleSnap, whyNot } from "./canvas.js";
+import { align, BIG, cancelDrag, editLocked, fillable, isKeep, kindOf, lockedOne, nudge, one, picked, pickAlign, pickFill, pickImage, remove, select, snapOn, toggleSnap, whyNot } from "./canvas.js";
 import { marks } from "./buttons.ts";
 import { refresh } from "./chrome.ts";
 import { cardOpen, closeCard, commentOnPage, copyComments, newComment, panelField, resolvedShown, showResolvedToo } from "./comments.js";
 import { canRedo, canUndo, discard, redo, save, undo, unsaved } from "./doc.js";
+import { held } from "./held.ts";
 import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
 import { type Choice, closeMenu, menuOpen, type Spot, step as stepMenu } from "./menu.ts";
-import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
+import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, moreWordsMenu, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
 import { closeModal, modalOpen, shortcutsOpen } from "./modal.ts";
+import { lastBodyRow, parasOf, paraStep, rowStep } from "./pieces.ts";
 import { MV_NO, say } from "./notice.ts";
 import { addLayout, blankPage, chosen, copyLayout, copyPages, currentRow, deletePages, dropLayout, hiddenPage, hidePages, layoutHere, movePages, newPageDlg, pickAll, pickLayout, rename, rowMenu, rowOf } from "./pages.js";
+import { focusFill, leaveField } from "./props.ts";
 import { openShortcuts } from "./shortcuts.ts";
-import { addLine, askLink, bold, breakLine, canMerge, cellRow, colour, commit, cur, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typingCell, typingPara, underline, unitAt } from "./text.js";
+import { addLine, askLink, bold, breakLine, canMerge, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typingCell, typingPara, underline, wordsOf } from "./text.js";
 import { backToEdit, editing, enter, flipSide, full, go, inMaster, onPages, openFind, play, revealSide, setRail, toggleGuides, toggleNotes, ui, zoomNow, zoomTo } from "./ui.ts";
 
-export type Scope = "top" | "typing" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
-type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "I" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "Y" | "Z";
+export type Scope = "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
+type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "I" | "K" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "Y" | "Z";
 type Key = Letter | "0" | "?" | "？" | "Enter" | "Escape" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
 export type Chord = `${"⌥" | ""}${"⇧" | ""}${"⌘" | ""}${Key}`;
 export type Press = { readonly at?: Spot; readonly key?: string };
@@ -47,13 +50,24 @@ const dragging = () => cancelDrag as (() => void) | null;
 const picking = () => ui.mode.is === "pick";
 const open = (node: Element) => node.classList.contains("open");
 const onLayout = () => inMaster() && host.current().el.getAttribute("data-layer") === "layout";
-const several = (count: number) => () => picked().length >= count;
-const wordsOf = (block: Element) => unitAt(block.querySelector(":scope > .tb") ?? block);
+const wholeList = () => {
+  const now = held();
+  return now.is === "one" && now.list && !now.typing ? now.node : null;
+};
+const wholeTable = () => {
+  const now = held();
+  return now.is === "one" && now.kind === "table" && !now.typing ? now.node : null;
+};
+const oneImage = () => {
+  const node = onlyOne();
+  return node !== null && kindOf(node) === "image";
+};
+const movable = (count: number) => () => picked().length >= count && !picked().some(isKeep);
 
 const COMMANDS = {
   "comment-close": { name: ["关上批注", "Close comment"], keys: ["Escape"], scope: "top", inFields: true, when: cardOpen, run: () => closeCard() },
   "comment-pick-cancel": { name: ["不挑位置了", "Stop picking"], keys: ["Escape"], scope: "top", inFields: true, when: picking, run: () => enter({ is: "idle" }) },
-  "panel-leave-field": { name: ["离开输入框", "Leave field"], keys: ["Escape"], scope: "top", inFields: true, when: () => fieldInPanel() !== null, run: () => fieldInPanel()?.blur() },
+  "panel-leave-field": { name: ["离开输入框", "Leave field"], keys: ["Escape"], scope: "top", inFields: true, when: () => fieldInPanel() !== null, run: () => leaveField(fieldInPanel()!) },
   "page-new-dialog-cancel": { name: ["取消", "Cancel"], keys: ["Escape"], scope: "top", inFields: true, when: ({ key }) => modalOpen() && (!key || !shortcutsOpen()), run: () => closeModal() },
   "shortcuts-close": { name: ["关掉说明", "Close shortcuts"], keys: ["Escape", "?", "？"], scope: "top", inFields: true, when: shortcutsOpen, run: () => closeModal() },
   "move-cancel": { name: ["不挪了", "Cancel move"], keys: ["Escape", "⌥Escape"], scope: "top", inFields: true, when: () => dragging() !== null, run: () => dragging()?.() },
@@ -67,17 +81,18 @@ const COMMANDS = {
   "text-merge-paragraph": { name: ["并成一段", "Merge paragraphs"], keys: ["Backspace", "Delete"], scope: "typing", when: ({ key }) => canMerge(key === "Backspace"), run: ({ key }) => mergeParas(key === "Backspace") },
   "text-undo-typing": { name: ["撤销", "Undo"], keys: ["⌘Z"], scope: "typing", run: () => step(true) },
   "text-redo-typing": { name: ["重做", "Redo"], keys: ["⇧⌘Z", "⌘Y"], scope: "typing", run: () => step(false) },
-  "text-bold": { name: ["加粗", "Bold"], icon: "bold", keys: ["⌘B"], scope: "typing", when: typing, on: isBold, run: () => bold() },
-  "text-italic": { name: ["斜体", "Italic"], icon: "italic", keys: ["⌘I"], scope: "typing", when: typing, on: isItalic, run: () => italic() },
-  "text-underline": { name: ["下划线", "Underline"], icon: "underline", keys: ["⌘U"], scope: "typing", when: () => typing() && !isLink(), on: () => !isLink() && isUnder(), run: () => underline() },
-  "text-superscript": { name: ["上标", "Superscript"], icon: "superscript", scope: "typing", when: typing, on: isSupNow, run: () => sup() },
-  "text-link-add": { name: ["链接", "Link"], icon: "link", tip: "给选中的字加链接", scope: "typing", when: typing, on: isLink, run: () => askLink() },
-  "text-color-menu": { name: ["颜色", "Colour"], menu: true, tip: "给选中的字上色", scope: "typing", when: typing, run: ({ at }) => pickColour(at!) },
-  "text-color-clear": { name: ["去掉颜色", "Remove colour"], scope: "typing", when: typing, run: () => colour("") },
-  "text-add-paragraph-button": { name: ["加一条", "Add item"], tip: "在这一条下面加一条。打字时按回车也行", scope: "typing", when: () => typing() && !!typingPara(), run: () => addLine() },
-  "text-del-paragraph-button": { name: ["删这一条", "Delete item"], tip: "删掉光标所在的这一条", scope: "typing", when: () => typing() && !!typingPara(), run: () => dropLine() },
-  "table-row-add-typing": { name: ["加一行", "Add row"], tip: "在光标所在的这一行下面加一行", scope: "typing", when: () => !!typingCell(), run: () => cellRow("row-add") },
-  "table-row-del-typing": { name: ["删一行", "Delete row"], tip: "删掉光标所在的这一行", scope: "typing", when: () => !!typingCell(), run: () => cellRow("row-del") },
+  "text-bold": { name: ["加粗", "Bold"], icon: "bold", keys: ["⌘B"], scope: "words", when: holdsWords, on: isBold, run: () => bold() },
+  "text-italic": { name: ["斜体", "Italic"], icon: "italic", keys: ["⌘I"], scope: "words", when: holdsWords, on: isItalic, run: () => italic() },
+  "text-underline": { name: ["下划线", "Underline"], icon: "underline", keys: ["⌘U"], scope: "words", when: () => holdsWords() && !isLink(), on: () => !isLink() && isUnder(), run: () => underline() },
+  "text-superscript": { name: ["上标", "Superscript"], icon: "superscript", scope: "words", when: holdsWords, on: isSupNow, run: () => sup() },
+  "text-link-add": { name: ["链接", "Link"], icon: "link", keys: ["⌘K"], scope: "words", when: holdsWords, on: isLink, run: ({ at }) => askLink(at) },
+  "text-more-menu": { name: ["更多", "More"], icon: "caret", scope: "words", when: holdsWords, run: ({ at }) => moreWordsMenu(at!) },
+  "text-color-menu": { name: ["颜色", "Colour"], menu: true, scope: "words", when: holdsWords, run: ({ at }) => pickColour(at!) },
+  "text-color-clear": { name: ["去掉颜色", "Remove colour"], scope: "words", when: holdsWords, run: () => colour("") },
+  "text-add-paragraph-button": { name: ["加一条", "Add item"], tip: "在这一条下面加一条。打字时按回车也行", scope: "typing", when: () => !!typingPara() || !!wholeList(), run: () => { const list = wholeList(); if (list) paraStep(list, "add", parasOf(list).length); else addLine(); } },
+  "text-del-paragraph-button": { name: ["删这一条", "Delete item"], tip: "删掉光标所在的这一条", scope: "typing", when: () => !!typingPara() || !!wholeList(), run: () => { const list = wholeList(); if (list) paraStep(list, "del", parasOf(list).length - 1); else dropLine(); } },
+  "table-row-add-typing": { name: ["加一行", "Add row"], tip: "在光标所在的这一行下面加一行", scope: "typing", when: () => !!typingCell() || !!wholeTable(), run: () => { const table = wholeTable(); if (table) rowStep(table, "add", lastBodyRow(table) + 1); else cellRow("row-add"); } },
+  "table-row-del-typing": { name: ["删一行", "Delete row"], tip: "删掉光标所在的这一行", scope: "typing", when: () => !!typingCell() || !!wholeTable(), run: () => { const table = wholeTable(); if (table) rowStep(table, "del", lastBodyRow(table)); else cellRow("row-del"); } },
 
   "page-new-quick": { name: ["新建一页", "New slide"], keys: ["Enter"], scope: "rail", run: () => blankPage(layoutHere()) },
   "page-delete": { name: ["删除页", "Delete slide"], keys: ["Delete", "Backspace"], scope: "rail", run: () => deletePages() },
@@ -93,7 +108,6 @@ const COMMANDS = {
     },
     run: () => {
       const unit = wordsOf(onlyOne()!);
-      dropSels();
       start(unit);
       getSelection()!.selectAllChildren(unit);
     },
@@ -102,25 +116,19 @@ const COMMANDS = {
   "move-nudge": { name: ["挪 1 磅", "Nudge"], keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"], scope: "blocks", run: ({ key }) => push(key) },
   "move-nudge-big": { name: ["挪 10 磅", "Nudge more"], keys: ["⇧ArrowUp", "⇧ArrowDown", "⇧ArrowLeft", "⇧ArrowRight"], scope: "blocks", run: ({ key }) => push(key, BIG) },
   "select-clear": { name: ["什么都不选", "Deselect"], keys: ["Escape"], scope: "blocks", run: () => select(null) },
-  "fill-menu": { name: ["填充", "Fill"], menu: true, tip: "给选中的框、形状或一段字换底色", scope: "blocks", when: () => fillable(picked()).length > 0, run: ({ at }) => pickFill(at!) },
-  "fill-more": { name: ["更多颜色…", "More colours…"], scope: "blocks", run: () => revealSide("format") },
-  "align-menu": { name: ["对齐", "Align"], menu: true, tip: "选中两样以上：靠左、靠右、居中；三样以上能等距", scope: "blocks", when: several(2), run: ({ at }) => pickAlign(at!) },
-  "align-left": { name: ["左对齐", "Align left"], scope: "blocks", when: several(2), run: () => align("l") },
-  "align-center-x": { name: ["水平居中", "Align centre"], scope: "blocks", when: several(2), run: () => align("cx") },
-  "align-right": { name: ["右对齐", "Align right"], scope: "blocks", when: several(2), run: () => align("r") },
-  "align-top": { name: ["顶对齐", "Align top"], scope: "blocks", when: several(2), run: () => align("t") },
-  "align-center-y": { name: ["垂直居中", "Align middle"], scope: "blocks", when: several(2), run: () => align("cy") },
-  "align-bottom": { name: ["底对齐", "Align bottom"], scope: "blocks", when: several(2), run: () => align("b") },
-  "distribute-x": { name: ["横向等距", "Distribute horizontally"], scope: "blocks", when: several(3), run: () => align("dx") },
-  "distribute-y": { name: ["纵向等距", "Distribute vertically"], scope: "blocks", when: several(3), run: () => align("dy") },
-  "image-replace-button": {
-    name: ["换图", "Replace image"], tip: "选中一张图再点；双击图片也行", scope: "blocks",
-    run: () => {
-      const node = onlyOne();
-      if (node && kindOf(node) === "image") pickImage(node);
-      else say("先点一下要换的那张图");
-    },
-  },
+  "fill-menu": { name: ["填充", "Fill"], menu: true, scope: "blocks", when: () => fillable(picked()).length > 0, run: ({ at }) => pickFill(at!) },
+  "fill-more": { name: ["更多颜色…", "More colours…"], scope: "blocks", run: () => { revealSide("format"); focusFill(); } },
+  "align-menu": { name: ["对齐", "Align"], icon: "alignLeft", menu: true, scope: "blocks", when: movable(1), run: ({ at }) => pickAlign(at!) },
+  "align-left": { name: ["左对齐", "Align left"], icon: "alignLeft", scope: "blocks", when: movable(1), run: () => align("l") },
+  "align-center-x": { name: ["水平居中", "Align centre"], icon: "alignCentreX", scope: "blocks", when: movable(1), run: () => align("cx") },
+  "align-right": { name: ["右对齐", "Align right"], icon: "alignRight", scope: "blocks", when: movable(1), run: () => align("r") },
+  "align-top": { name: ["顶对齐", "Align top"], icon: "alignTop", scope: "blocks", when: movable(1), run: () => align("t") },
+  "align-center-y": { name: ["垂直居中", "Align middle"], icon: "alignCentreY", scope: "blocks", when: movable(1), run: () => align("cy") },
+  "align-bottom": { name: ["底对齐", "Align bottom"], icon: "alignBottom", scope: "blocks", when: movable(1), run: () => align("b") },
+  "distribute-x": { name: ["横向等距", "Distribute horizontally"], icon: "spreadX", scope: "blocks", when: movable(3), run: () => align("dx") },
+  "distribute-y": { name: ["纵向等距", "Distribute vertically"], icon: "spreadY", scope: "blocks", when: movable(3), run: () => align("dy") },
+  "image-replace-button": { name: ["换图", "Replace image"], tip: "换图。双击图片，或把图片文件拖上去也行", scope: "blocks", when: oneImage, run: () => pickImage(onlyOne()) },
+  "master-edit-this": { name: ["去母版里改", "Edit on the master"], scope: "blocks", when: () => lockedOne() !== null, run: () => editLocked() },
 
   "show-fullscreen": { name: ["全屏", "Full screen"], keys: ["F"], scope: "over", run: () => host.switchFullscreen() },
   "view-overview-close": { name: ["关掉总览", "Close overview"], keys: ["Escape", "O"], scope: "over", run: () => go({ at: "edit" }) },

@@ -1,8 +1,8 @@
-import { picked } from "./canvas.js";
+import { lockedOne, picked } from "./canvas.js";
 import { type Chord, type Command, type CommandId, commands, perform, type Press, type Scope } from "./commands.ts";
 import { modalOpen } from "./modal.ts";
 import { onRail } from "./pages.js";
-import { caretMoved, cur } from "./text.js";
+import { caretMoved, cur, holdsWords } from "./text.js";
 import { editing, inMaster, ui, working } from "./ui.ts";
 
 const FIELDS = "input,textarea,select,[contenteditable]";
@@ -12,8 +12,9 @@ const isTyping = (at: Element | null) => (cur as { readonly el: Element } | null
 const NARROW_TO_WIDE: readonly (readonly [Scope, (at: Element | null) => boolean])[] = [
   ["top", () => true],
   ["typing", isTyping],
+  ["words", at => isTyping(at) || (working() && !cur && holdsWords())],
   ["rail", () => working() && !cur && !inMaster() && onRail()],
-  ["blocks", () => working() && !cur && picked().length > 0],
+  ["blocks", () => working() && !cur && (picked().length > 0 || lockedOne() !== null)],
   ["over", () => ui.view.at === "over" && editing()],
   ["master", inMaster],
   ["edit", () => ui.view.at === "edit" || ui.view.at === "master"],
@@ -27,7 +28,7 @@ function find(chords: readonly Chord[], at: Element | null, press: Press): Found
   const inField = !!at?.closest(FIELDS), dialog = modalOpen();
   const scopes = NARROW_TO_WIDE.filter(([scope, active]) => (!dialog || scope === "top") && active(at));
   const reaches = (chord: Chord, command: Command) =>
-    !!command.keys?.includes(chord) && !(command.exact && chord !== chords[0]) && (!inField || command.scope === "typing" || (!!command.inFields && /⌘|Escape/.test(chord)));
+    !!command.keys?.includes(chord) && !(command.exact && chord !== chords[0]) && (!inField || command.scope === "typing" || (command.scope === "words" && isTyping(at)) || (!!command.inFields && /⌘|Escape/.test(chord)));
   let known: CommandId | null = null;
   for (const chord of chords) {
     for (const [scope] of scopes) {

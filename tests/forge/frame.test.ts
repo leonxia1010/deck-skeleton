@@ -289,6 +289,7 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       await ui.command("page-layout-menu");
       await key("Escape");
       await run(`(() => { const D = window.DECK; D.show(1); const u = D.current().el.querySelector('.b[data-id="title"] > .tb'); D.ed.start(u); getSelection().selectAllChildren(u); document.execCommand('insertText', false, '改了'); })()`);
+      if (await ui.tabOn()) await ui.command("view-right-toggle");
       await ui.command("text-color-menu");
       await look();
       await key("Escape", 0, false);
@@ -298,8 +299,11 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       await run(`(() => { const D = window.DECK; D.shell.select([...D.current().el.querySelectorAll('.b[data-id]:not([data-master])')].filter(b => !b.parentElement.closest('.b')).slice(0, 4)); })()`);
       await ui.command("align-menu");
       await look();
-      await run(`window.DECK.shell.select(window.DECK.current().el.querySelector('.b.rect[data-id], .b[data-kind=rect]') || null)`);
-      if (await ui.isOff("fill-menu")) await run(`(() => { const D = window.DECK; for (const b of D.current().el.querySelectorAll('.b[data-id]:not([data-master])')) { D.shell.select(b); if (!document.querySelector('#rv [data-cmd=fill-menu]').disabled) return; } })()`);
+      for (const [page, id] of [["cover", "mark"], ["next", "steps"], ["stores", "stores"], ["stores", "foot"], ["summary", "c1"]] as const) {
+        await go(page);
+        await ui.pickLayer(id);
+        await look();
+      }
       await ui.command("fill-menu");
       await look();
       await key("Escape");
