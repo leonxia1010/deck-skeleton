@@ -203,7 +203,7 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
       const id = (await ui.picked())!;
       expect(readdirSync(join(dir, "assets")).filter(f => !before.includes(f))).toEqual(["门店.svg"]);
       await save();
-      expect(await ui.toast()).toContain("记得在 assets/来源.md 补上它的来源");
+      await until("提示补来源", async () => (await ui.toast()).includes("记得在 assets/来源.md 补上它的来源"));
       expect(["zh", "en"].map(lang => block(dir, id, lang)).map(b => [b.image, b.bbox])).toEqual(Array(2).fill(["assets/门店.svg", [330, 232.5, 300, 75]]));
       await ui.command("insert-image");
       await choose(mine);

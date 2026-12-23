@@ -318,7 +318,7 @@ describe.skipIf(!hasChrome())("forge 版页面上挪、删、加（真浏览器�
       expect(block(deck.dir, SHAPES, "zh", "pic").image).toBe("assets/新图.png");
       expect(block(deck.dir, SHAPES, "en", "pic").image).toBe("assets/新图.png");
       expect(existsSync(join(deck.dir, "assets", "新图.png"))).toBe(true);
-      expect(await ui.toast()).toContain("assets/来源.md");
+      await until("提示补来源", async () => (await ui.toast()).includes("assets/来源.md"));
     }));
 
   test("线拖一头、组整个拖、转过 90 度的块拉宽", () =>
