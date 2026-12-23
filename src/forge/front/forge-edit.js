@@ -1,6 +1,7 @@
-var D = window.DECK, stage = document.getElementById('stage');
-var NAME = 'deck-editor-name', TAB = 'deck-forge-tab:' + location.pathname, MV = 'deck-forge-master:' + location.pathname, MASTER = '[data-master]', DECK_FILE = 'deck.forge';
-var SHAPES = ['rect', 'circle', 'ellipse', 'trapezoid', 'chevron', 'home_plate', 'arrow', 'arc', 'barc', 'pie'];
+import { $, copy, D, el, get, has, isObj, keep, NAME, norm, num, once, post, same, stage, t, who, without } from './dom.js';
+import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, MASTER, nodeAt, nodeOf, numberOf, pageSecs, refKey, refOf, sameWhere, SHAPES, slide, textKey, whereKey, whereOf } from './address.js';
+
+var TAB = 'deck-forge-tab:' + location.pathname, MV = 'deck-forge-master:' + location.pathname;
 var TYPED = ['tbox', 'preset'].concat(SHAPES);
 var COLOURS = ['tx1', 'tx2', 'bg1', 'bg2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
 var SHIFT = 30, SMALL = 2 / 3;
@@ -8,73 +9,12 @@ var served = false, local = false, sending = false, cur = null, revs = {}, raws 
 var pend = {}, past = [], future = [], showing = null, ops = [], work = {}, masterOn = false, cameFrom = null, mvNotes = false, naming = null, aim = null, renumbered = false;
 var disk = [], taken = [], stash = {}, laid = '', picks = [], pickFrom = null, landing = null;
 
-function zh() { return /^zh/.test(document.documentElement.lang); }
-function t(a, b) { return zh() ? a : b; }
-function el(tag, cls, text) {
-  var e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-}
-function norm(s) { return s.replace(/​/g, '').replace(/[ \t\n\r\f]+/g, ' ').replace(/^ | $/g, ''); }
-function who() { try { return (localStorage.getItem(NAME) || '').trim(); } catch (e) { return ''; } }
-function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
-function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
-function copy(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
-function without(o, keys) { var out = {}; Object.keys(o).forEach(function (k) { if (keys.indexOf(k) < 0) out[k] = o[k]; }); return out; }
-function keep(b) { b.onmousedown = function (e) { e.preventDefault(); }; return b; }
-function post(path, body) {
-  return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then(function (r) { return r.json().then(function (j) { return { code: r.status, body: j }; }); });
-}
-function get(path) { return fetch(path).then(function (r) { return r.json().then(function (j) { return { code: r.status, body: j }; }); }); }
-
-function whereOf(sec) {
-  var w = { file: sec.getAttribute('data-file') };
-  if (sec.getAttribute('data-layer') === 'layout') w.layout = sec.getAttribute('data-name');
-  return w;
-}
-function addr(w) { var o = { file: w.file }; if (w.layout != null) o.layout = w.layout; return o; }
-function whereKey(w) { return JSON.stringify([w.file, w.layout == null ? null : w.layout]); }
-function sameWhere(a, b) { return whereKey(a) === whereKey(b); }
-function isLayer(w) { return w.file === DECK_FILE; }
-function listOf(raw, w, lang) {
-  var holder = !isLayer(w) ? raw[lang] : w.layout == null ? raw.master : isObj(raw.layouts) ? raw.layouts[w.layout] : null;
-  var list = isObj(holder) ? (isLayer(w) ? holder[lang] : holder.blocks) : null;
-  return Array.isArray(list) ? list : null;
-}
 function blockOf(r) { var raw = work[r.file] || raws[r.file]; return raw ? findBlock(listOf(raw, r, r.lang), r.id) : null; }
-function slide(w, lang) {
-  var list = stage.querySelectorAll('.slide[lang="' + lang + '"][data-file]');
-  for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w)) return list[k];
-  return null;
-}
-function numberOf(w) {
-  var list = stage.querySelectorAll('.slide:not(.old):not([data-layer])[lang="' + D.current().lang + '"]');
-  for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w)) return k + 1;
-  return 0;
-}
 function showAt(w, lang) {
   if (isLayer(w) !== masterOn) { if (masterOn) leaveMaster(w, lang); else enterMaster(w, lang); return; }
   var list = D.list(lang), c = D.current();
   for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w) && (k !== c.index || lang !== c.lang)) D.show(k, lang);
 }
-function findBlock(list, id) {
-  for (var k = 0; list && k < list.length; k++) {
-    var b = list[k];
-    if (!isObj(b)) continue;
-    if (b.id === id) return b;
-    var inner = Array.isArray(b.group) ? findBlock(b.group, id) : null;
-    if (inner) return inner;
-  }
-  return null;
-}
-function textKey(b) {
-  if ('tbox' in b) return 'tbox';
-  if ('preset' in b) return 'text';
-  return SHAPES.filter(function (k) { return k in b; })[0] || null;
-}
-function cellsOf(row) { return Array.isArray(row) ? row : isObj(row) && Array.isArray(row.tr) ? row.tr : null; }
 function sourceOf(r) {
   var b = blockOf(r);
   if (!b) return undefined;
@@ -222,13 +162,6 @@ function metaOf(unit) {
   r.key = refKey(r) + '|' + (at || '');
   r.cell = at ? at.split(',').map(Number) : null;
   return r;
-}
-function nodeOf(r) {
-  var sec = slide(r, r.lang);
-  if (!sec) return null;
-  var b = [].filter.call(sec.querySelectorAll('.b[data-id]'), function (n) { return n.getAttribute('data-id') === r.id && !n.closest(MASTER); })[0];
-  if (!b) return null;
-  return r.cell ? b.querySelector('.cell[data-cell="' + r.cell.join(',') + '"]') : b.querySelector(':scope > .tb');
 }
 function weight(n) { var w = getComputedStyle(n).fontWeight; return w === 'bold' || +w >= 600; }
 function underOf(n, unit) { for (; n && n !== unit; n = n.parentElement) if (n.tagName === 'U' || /underline/.test(n.style.textDecorationLine)) return true; return false; }
@@ -379,7 +312,6 @@ function pagesNow() {
 }
 function known(file) { return file === DECK_FILE || indexIn(pagesNow(), file) >= 0; }
 function pagesOn(name) { return pagesNow().map(function (p, k) { return p.layout === name ? k + 1 : 0; }).filter(Boolean); }
-function pageSecs(lang) { return [].slice.call(stage.querySelectorAll('.slide:not(.old):not([data-layer])[lang="' + lang + '"]')); }
 function layPages() {
   if (!disk.length) return;
   var list = pagesNow(), there = list.filter(function (p) { return slide({ file: p.file }, D.langs[0]) || stash[p.file]; }), now = JSON.stringify(there.map(function (p) { return [p.file, p.hidden]; }));
@@ -422,7 +354,6 @@ function rekey(map, to) {
   Object.keys(was).forEach(function (k) { map[to(k)] = was[k]; });
   return map;
 }
-function once(list) { return list.filter(function (x, k) { return list.indexOf(x) === k; }); }
 function refile(moves) {
   var to = function (f) { return Object.prototype.hasOwnProperty.call(moves, f) ? moves[f] : f; }, steps = past.concat(future), keys = {};
   [revs, raws, work, stash, paintedAt, asked].forEach(function (map) { rekey(map, to); });
@@ -1008,7 +939,6 @@ function apply(page, at) {
   work[page.file] = null;
   paintPage(page, at || ++paints);
 }
-function layersIn(lang) { return stage.querySelectorAll('.slide[data-layer][lang="' + lang + '"]'); }
 function fitLayers(fresh) {
   var changed = false;
   D.langs.forEach(function (lang) {
@@ -1261,8 +1191,6 @@ function replaceForm() {
 
 var Q = new URLSearchParams(location.search), PT_PER_PX = 0.5, startAt = location.hash;
 var view = 'show', cameFromEdit = false, tab = 0, lastList = null, tipTimer, state = { unsaved: 0, failed: 0, pages: {} }, editPanes = { nt: true, rv: false };
-function $(id) { return document.getElementById(id); }
-function has(c) { return document.body.classList.contains(c); }
 function full() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
 function typing() { return !!cur; }
 function press(id) { return function () { var b = $(id); if (b) b.click(); }; }
@@ -1855,17 +1783,10 @@ lassoEl.id = 'sh-lasso';
 guidesEl.appendChild(guideX);
 guidesEl.appendChild(guideY);
 
-function num(v) { return parseFloat(v) || 0; }
 function round(f) { return f.map(function (v) { return Math.round(v * 100) / 100; }); }
 function half(v) { return Math.round(v); }
 function isBlock(n) { return !!n && n.nodeType === 1 && n.classList.contains('b') && n.hasAttribute('data-id'); }
 function kindOf(n) { return n.getAttribute('data-kind'); }
-function refOf(n) { var sec = n.closest('.slide'), r = addr(whereOf(sec)); r.lang = sec.getAttribute('lang'); r.id = n.getAttribute('data-id'); return r; }
-function refKey(r) { return JSON.stringify([r.file, r.layout == null ? null : r.layout, r.lang, r.id]); }
-function nodeAt(r) {
-  var sec = slide(r, r.lang);
-  return sec ? [].filter.call(sec.querySelectorAll('.b[data-id]'), function (n) { return n.getAttribute('data-id') === r.id && !n.closest(MASTER); })[0] || null : null;
-}
 function visible(n) { return n.getClientRects().length > 0; }
 function picked() { var page = D.current().el; return sels.map(nodeAt).filter(function (n) { return n && page.contains(n) && visible(n); }); }
 function one() { var p = picked(); return p.length === 1 ? p[0] : null; }
