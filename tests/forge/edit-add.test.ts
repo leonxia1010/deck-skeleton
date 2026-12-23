@@ -52,6 +52,8 @@ describe("加一块", () => {
       });
       expect(await add({ kind: "rect", corner_radius: 16, bbox: [10, 20, 80, 40] })).toEqual({ rect: "", bbox: [10, 20, 80, 40], corner_radius: 16, ...LOOK });
       expect(await add({ kind: "line", bbox: [10, 20, 80, 40] })).toMatchObject({ line: "0,0->80,40", bbox: [10, 20, 80, 40] });
+      expect(await add({ kind: "preset", name: "star5", bbox: [10, 20, 80, 40] })).toEqual({ preset: "star5", bbox: [10, 20, 80, 40], ...LOOK, stroke: "#accent1", line_width: 1 });
+      expect(await add({ kind: "preset", name: "leftBrace", bbox: [10, 20, 80, 40] })).toEqual({ preset: "leftBrace", bbox: [10, 20, 80, 40], stroke: "#accent1", line_width: 2 });
       const table = await add({ kind: "table", rows: 2, cols: 4, bbox: [56, 100, 400, 60] });
       expect([table.table.map((r: { tr: string[] }) => r.tr.length), table.col_widths, table.row_heights]).toEqual([[4, 4], [100, 100, 100, 100], [30, 30]]);
     }));

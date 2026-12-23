@@ -30,6 +30,7 @@ const PICTURE: Size = [300, 200];
 const ROW = 36, NUDGE = 12;
 const FILLED = { fill: "#accent1", st: "#bg1", alignment: "center", v_alignment: "center" };
 const DRAWN = { stroke: "#accent1", line_width: 2 };
+const LINE_PRESETS = ["arc", "lineInv", "leftBrace", "rightBrace", "leftBracket", "rightBracket", "bracePair", "bracketPair"];
 const SQUARE: Size = [150, 150], WIDE: Size = [300, 100];
 const SIZES: Record<Exclude<Kind, "table" | "image">, Size> = {
   tbox: [300, 30], line: [300, 0], rect: WIDE, trapezoid: WIDE, chevron: WIDE, home_plate: WIDE, arrow: WIDE,
@@ -78,7 +79,7 @@ function body(v: New, bbox: Frame): Raw {
     case "image":
       return { image: v.src!, bbox };
     case "preset":
-      return { preset: v.name!, bbox, ...FILLED, stroke: "#accent1", line_width: 1 };
+      return { preset: v.name!, bbox, ...(LINE_PRESETS.includes(v.name!) ? DRAWN : { ...FILLED, stroke: "#accent1", line_width: 1 }) };
     case "table": {
       const { rows = 3, cols = 3 } = v, blank = () => Array.from({ length: cols }, () => "");
       return {
