@@ -9,7 +9,7 @@ import { editing, midReload, Ui } from "./ui.ts";
 const TEMPLATE = join(REPO, "skill-forge", "template");
 const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27], Enter: ["Enter", 13], ArrowUp: ["ArrowUp", 38] };
 const SHIFT = 8, META = 4;
-const FORMAT = ["text-bold", "text-italic", "text-underline", "text-more-menu", "text-color-menu"], END = ["comment-new", "view-right-toggle"];
+const FORMAT = ["text-bold", "text-italic", "text-underline", "text-more-menu", "text-color-menu"], STYLED = ["text-style-menu", ...FORMAT], PLACED = ["text-list-menu", "text-align-menu", "align-menu", "text-link-add"], END = ["comment-new", "view-right-toggle"];
 
 let chrome: Chrome, session: string;
 const run = (js: string) => evaluate(chrome, session, js);
@@ -98,7 +98,7 @@ describe.skipIf(!hasChrome())("forge 版的属性面板、浮动工具条和选�
       await go("summary");
       expect(await ui.floating()).toBe(null);
       await click("title", 0.1);
-      expect(await ui.floating()).toEqual([FORMAT, ["align-menu", "text-link-add"], END]);
+      expect(await ui.floating()).toEqual([STYLED, PLACED, END]);
       expect(await ui.floatingCovers("title")).toEqual({ words: false, frame: false });
       expect(await ui.floatingCovers("sub")).toMatchObject({ words: false });
       await key("Escape");
@@ -108,12 +108,12 @@ describe.skipIf(!hasChrome())("forge 版的属性面板、浮动工具条和选�
   test("工具条里有什么跟着选中的东西走：图片、表格、清单、色块、几样东西、正在改的字和格子；母版视图里没有写批注", () =>
     withDeck(async () => {
       const cases = [
-        ["cover", "mark", [["image-replace-button"], ["align-menu"], END]],
+        ["cover", "mark", [["image-replace-button", "corner-menu"], ["align-menu"], END]],
         ["stores", "stores", [["table-row-add-typing", "table-row-del-typing"], ["align-menu"], END]],
-        ["next", "steps", [FORMAT, ["text-add-paragraph-button", "text-del-paragraph-button"], ["align-menu", "text-link-add"], END]],
+        ["next", "steps", [STYLED, ["text-add-paragraph-button", "text-del-paragraph-button"], PLACED, END]],
         ["sales", "chart", [["align-menu"], END]],
-        ["sales", "check", [["fill-menu"], FORMAT, ["align-menu", "text-link-add"], END]],
-        ["summary", "c1", [["fill-menu"], ["align-menu"], END]],
+        ["sales", "check", [["fill-menu", "corner-menu"], STYLED, PLACED, END]],
+        ["summary", "c1", [["fill-menu", "corner-menu"], ["align-menu"], END]],
       ] satisfies [page: string, id: string, commands: string[][]][];
       for (const [page, id, commands] of cases) {
         await go(page);
@@ -134,7 +134,7 @@ describe.skipIf(!hasChrome())("forge 版的属性面板、浮动工具条和选�
       await key("Escape");
       await key("m");
       await click("foot", 0.1);
-      expect(await ui.floating()).toEqual([FORMAT, ["align-menu", "text-link-add"], ["view-right-toggle"]]);
+      expect(await ui.floating()).toEqual([STYLED, PLACED, ["view-right-toggle"]]);
     }));
 
   test("在面板里改横向位置：页面跟着动，⌘Z 撤回；上下箭头一磅一磅地挪；按 Esc 不要这个数", () =>
@@ -184,7 +184,7 @@ describe.skipIf(!hasChrome())("forge 版的属性面板、浮动工具条和选�
       expect(await ui.sections()).toEqual(["这一页", "整份稿"]);
       expect(await run(`document.querySelectorAll('#rv .fe-facts :is(input, textarea)').length`)).toBe(0);
       await ui.pickLayer("stores");
-      expect([await ui.picked(), await ui.sections(), (await ui.items()).length]).toEqual(["stores", ["行", "位置和大小"], 7]);
+      expect([await ui.picked(), await ui.sections(), (await ui.items()).length]).toEqual(["stores", ["表格", "行", "位置和大小"], 7]);
       await ui.pickLayer("logo");
       expect([await ui.picked(), await ui.facts()]).toEqual([null, "这是母版里的，每一页都有去母版里改"]);
     }));

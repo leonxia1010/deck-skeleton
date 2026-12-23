@@ -1,4 +1,4 @@
-import { align, BIG, cancelDrag, editLocked, fillable, isKeep, kindOf, lockedOne, nudge, one, picked, pickAlign, pickFill, pickImage, remove, select, snapOn, toggleSnap, whyNot } from "./canvas.js";
+import { align, BIG, cancelDrag, editLocked, fillable, isKeep, kindOf, lockedOne, nudge, one, picked, pickAlign, pickFill, pickImage, remove, select, snapOn, toggleSnap } from "./canvas.js";
 import { marks } from "./buttons.ts";
 import { backToLine, closeAsk, openAsk } from "./ask.ts";
 import { refresh } from "./chrome.ts";
@@ -9,6 +9,7 @@ import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
+import { alignMenu, canRound, cornerMenu, listMenu, strokeMenu, styleMenu, styles } from "./looks.ts";
 import { type Choice, closeMenu, menuOpen, type Spot, step as stepMenu } from "./menu.ts";
 import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, moreWordsMenu, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
 import { closeModal, modalOpen, shortcutsOpen } from "./modal.ts";
@@ -17,7 +18,7 @@ import { MV_NO, say } from "./notice.ts";
 import { addLayout, blankPage, chosen, copyLayout, copyPages, currentRow, deletePages, dropLayout, hiddenPage, hidePages, layoutHere, movePages, newPageDlg, pickAll, pickLayout, rename, rowMenu, rowOf } from "./pages.js";
 import { focusFill, leaveField } from "./props.ts";
 import { openShortcuts } from "./shortcuts.ts";
-import { addLine, askLink, bold, breakLine, canMerge, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typingCell, typingPara, underline, unitAt, wordsOf } from "./text.js";
+import { addLine, askLink, bold, breakLine, canMerge, canType, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typeIn, typingCell, typingPara, underline } from "./text.js";
 import { backToEdit, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, toggleGuides, toggleNotes, ui, working, zoomNow, zoomTo } from "./ui.ts";
 
 export type Scope = "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
@@ -61,6 +62,10 @@ const wholeList = () => {
 const wholeTable = () => {
   const now = held();
   return now.is === "one" && now.kind === "table" && !now.typing ? now.node : null;
+};
+const worded = () => {
+  const now = held();
+  return now.is === "one" && (now.words || now.kind === "words") && now.typing !== "cell" ? now.node : null;
 };
 const oneImage = () => {
   const node = onlyOne();
@@ -114,16 +119,14 @@ const COMMANDS = {
 
   "text-edit-enter": {
     name: ["改这一块的字", "Edit text"], keys: ["Enter"], scope: "blocks",
-    when: () => {
-      const block = onlyOne();
-      return block !== null && !!wordsOf(block) && !whyNot(block);
-    },
-    run: () => {
-      const unit = wordsOf(onlyOne()!);
-      start(unit);
-      getSelection()!.selectAllChildren(unit);
-    },
+    when: () => canType(onlyOne()),
+    run: () => typeIn(onlyOne()),
   },
+  "text-style-menu": { name: ["文本样式", "Text style"], menu: true, scope: "blocks", when: () => worded() !== null && Object.keys(styles()).length > 0, run: ({ at }) => styleMenu(at!, worded()!) },
+  "text-align-menu": { name: ["文字对齐", "Text alignment"], menu: true, scope: "blocks", when: () => worded() !== null, run: ({ at }) => alignMenu(at!, worded()!) },
+  "text-list-menu": { name: ["列表", "List"], icon: "list", menu: true, scope: "blocks", when: () => worded() !== null, run: ({ at }) => listMenu(at!, worded()!) },
+  "corner-menu": { name: ["圆角", "Corners"], icon: "corner", menu: true, scope: "blocks", when: () => { const block = onlyOne(); return block !== null && canRound(block); }, run: ({ at }) => cornerMenu(at!, onlyOne()!) },
+  "stroke-menu": { name: ["边线", "Border"], menu: true, scope: "blocks", when: () => onlyOne() !== null, run: ({ at }) => strokeMenu(at!, onlyOne()!) },
   "block-delete": { name: ["删掉选中的", "Delete"], keys: ["Delete", "Backspace"], scope: "blocks", run: () => remove() },
   "move-nudge": { name: ["挪 1 磅", "Nudge"], keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"], scope: "blocks", run: ({ key }) => push(key) },
   "move-nudge-big": { name: ["挪 10 磅", "Nudge more"], keys: ["⇧ArrowUp", "⇧ArrowDown", "⇧ArrowLeft", "⇧ArrowRight"], scope: "blocks", run: ({ key }) => push(key, BIG) },

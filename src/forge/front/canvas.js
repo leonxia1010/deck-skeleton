@@ -10,7 +10,7 @@ import { blockMenu, COLOURS } from './menus.ts';
 import { say } from './notice.ts';
 import { left } from './pages.js';
 import { follow as followHeld, markLayer } from './props.ts';
-import { cellRow, commit, cur, start, unitAt } from './text.js';
+import { canType, cellRow, commit, cur, start, typeIn, unitAt } from './text.js';
 import { editing, inMaster, showAt, working } from './ui.ts';
 import * as host from './host.ts';
 
@@ -509,34 +509,42 @@ export function pickFill(at) {
   openMenu(at, [{ swatches: fills().map(choice) }, choice(['无填充', null, '']), menuItem('fill-more')]);
 }
 
-var picker = el('input'), pickFor = null;
+var picker = el('input'), picking = null;
 picker.type = 'file';
 picker.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
 picker.style.display = 'none';
-function useImage(n, file) {
-  if (!file || !n) return;
+export function storeImage(file, near, then) {
+  if (!file) return;
   if (!/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type)) { say('图片只能是 png、jpg、gif、webp、svg'); return; }
-  var r = refOf(n), b = rawOf(n), f = own(n), reader = new FileReader(), probe = new Image();
+  var reader = new FileReader(), probe = new Image();
   reader.onload = function () { probe.src = reader.result; };
   probe.onload = probe.onerror = function () {
-    var w = probe.naturalWidth, h = probe.naturalHeight, list = [];
-    if (b && !b.clip && w && h && f[2] && f[3] && Math.abs(f[2] / f[3] - w / h) > 0.01) {
-      var fit = w / h > f[2] / f[3] ? [f[0], f[1] + (f[3] - f[2] * h / w) / 2, f[2], f[2] * h / w] : [f[0] + (f[2] - f[3] * w / h) / 2, f[1], f[3] * w / h, f[3]];
-      list.push(opAt(r, 'bbox', { value: round(fit) }));
-    }
-    post('api/asset', { data: reader.result, name: file.name, near: b && typeof b.image === 'string' ? b.image : '' }).then(function (res) {
+    post('api/asset', { data: reader.result, name: file.name, near: near }).then(function (res) {
       if (res.code !== 200) { host.toast(res.body.error || t('图没存上', 'The image was not stored'), 5000); return; }
       if (res.body.token) applied[res.body.token] = 1;
       keepStored(res.body.src);
-      act([opAt(r, 'image', { src: res.body.src })].concat(list));
-      sels = [r];
-      placeBox();
+      then(res.body.src, probe.naturalWidth, probe.naturalHeight);
     }, function () { host.toast(t('图没存上：本地服务停了', 'Not stored: the local server stopped'), 4000); });
   };
   reader.readAsDataURL(file);
 }
-picker.onchange = function () { useImage(pickFor, picker.files[0]); picker.value = ''; };
-export function pickImage(n) { pickFor = n; picker.click(); }
+function useImage(n, file) {
+  if (!n) return;
+  var r = refOf(n), b = rawOf(n), f = own(n);
+  storeImage(file, b && typeof b.image === 'string' ? b.image : '', function (src, w, h) {
+    var list = [];
+    if (b && !b.clip && w && h && f[2] && f[3] && Math.abs(f[2] / f[3] - w / h) > 0.01) {
+      var fit = w / h > f[2] / f[3] ? [f[0], f[1] + (f[3] - f[2] * h / w) / 2, f[2], f[2] * h / w] : [f[0] + (f[2] - f[3] * w / h) / 2, f[1], f[3] * w / h, f[3]];
+      list.push(opAt(r, 'bbox', { value: round(fit) }));
+    }
+    act([opAt(r, 'image', { src: src })].concat(list));
+    sels = [r];
+    placeBox();
+  });
+}
+picker.onchange = function () { picking(picker.files[0]); picker.value = ''; };
+export function pickFile(then) { picking = then; picker.click(); }
+export function pickImage(n) { pickFile(function (file) { useImage(n, file); }); }
 export function rowsOf(b) { return Array.isArray(b.table) ? b.table : []; }
 export function rowOp(n, op, at, more) {
   var b = rawOf(n);
@@ -607,6 +615,8 @@ export function mountCanvas() {
     var img = chain(e.target).filter(function (n) { return kindOf(n) === 'image'; }).pop();
     if (img) { select([img]); pickImage(img); return; }
     var unit = unitAt(e.target);
-    if (unit) { select([unit.closest('.b[data-id]')]); start(unit, e.clientX, e.clientY); }
+    if (unit) { select([unit.closest('.b[data-id]')]); start(unit, e.clientX, e.clientY); return; }
+    var blank = chain(hit(e)).pop();
+    if (canType(blank)) { select([blank]); typeIn(blank); }
   });
 }

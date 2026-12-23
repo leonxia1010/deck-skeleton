@@ -1,6 +1,6 @@
 import { type CommandId, commandOf, idle, perform, tipOf } from "./commands.ts";
 import { el } from "./dom.js";
-import { icon } from "./icons.ts";
+import { icon, type IconName } from "./icons.ts";
 
 type Face = "icon" | "text" | "both" | "bare";
 
@@ -16,6 +16,11 @@ export function commandButton(id: CommandId, face: Face, text = commandOf(id).na
   button.onmousedown = e => e.preventDefault();
   button.onclick = () => perform(id, { at: button });
   dress(button);
+  return button;
+}
+export function dropdown(id: CommandId, picture?: IconName): HTMLButtonElement {
+  const button = commandButton(id, picture ? "bare" : "icon", undefined, "fe-drop");
+  button.append(...(picture ? [icon(picture)] : []), icon("caret"));
   return button;
 }
 export function relabel(button: HTMLElement, text: string): void {

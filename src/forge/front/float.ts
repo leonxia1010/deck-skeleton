@@ -1,4 +1,4 @@
-import { commandButton, marks } from "./buttons.ts";
+import { commandButton, dropdown, marks } from "./buttons.ts";
 import { cancelDrag, screenBox } from "./canvas.js";
 import type { CommandId } from "./commands.ts";
 import { boxOpen } from "./comment-box.ts";
@@ -7,6 +7,7 @@ import { rawOf } from "./doc.js";
 import { type Held, held, heldKey, type One, sortOf } from "./held.ts";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
+import { ALIGNS, canRound, lookOf, styles } from "./looks.ts";
 import { paintOfFill, paintOfText } from "./paint.ts";
 import { colourNow } from "./text.js";
 import { onPages, ui, working } from "./ui.ts";
@@ -23,11 +24,6 @@ export function mountFloat(): void {
 
 const square = (id: CommandId) => commandButton(id, "icon");
 const words = (id: CommandId, text?: string) => commandButton(id, "text", text);
-function dropdown(id: CommandId): HTMLElement {
-  const button = commandButton(id, "icon", undefined, "fe-drop");
-  button.append(icon("caret"));
-  return button;
-}
 export function swatch(css: string): HTMLElement {
   const dot = el("i", "fe-dot");
   dot.style.background = css;
@@ -72,9 +68,17 @@ function groupsOfOne({ node, kind, words, list, typing }: One, full: boolean): H
   const format = full && words ? [lettering()] : [];
   if (typing) return [...(typing === "cell" && full ? [lettering()] : format), [...(typing === "cell" ? rows() : paragraphs(true)), square("text-link-add")]];
   if (kind === "table") return [rows(), [dropdown("align-menu")]];
-  const looks = [...(full && kind === "shape" ? [fillDot(node)] : []), ...(full && kind === "image" ? [picture(node)] : [])];
-  return [looks, ...format, ...(list ? [paragraphs(false)] : []), [dropdown("align-menu"), ...(words ? [square("text-link-add")] : [])]];
+  const looks = full ? [...(kind === "shape" ? [fillDot(node)] : kind === "image" ? [picture(node)] : []), ...(canRound(node) ? [square("corner-menu")] : [])] : [];
+  const styled = full && (words !== null || kind === "words"), arrange = [dropdown("align-menu"), ...(words ? [square("text-link-add")] : [])];
+  return [looks, ...(styled ? [[...styleButton(node), ...format.flat()]] : []), ...(list ? [paragraphs(false)] : []), [...(styled ? [dropdown("text-list-menu"), textAlign(node)] : []), ...arrange]];
 }
+function styleButton(node: Element): HTMLElement[] {
+  if (!Object.keys(styles()).length) return [];
+  const { style, size } = lookOf(node), button = commandButton("text-style-menu", "bare", "", "fe-style");
+  button.append(el("span", "", style ?? "样式"), el("em", "", size === undefined ? "" : `${size}`), icon("caret"));
+  return [button];
+}
+const textAlign = (node: Element) => dropdown("text-align-menu", ALIGNS.find(([value]) => value === lookOf(node).align)?.[1] ?? "wordsLeft");
 function contents(now: Held, full: boolean): Node[] {
   const groups = groupsOf(now, full).filter(group => now.is === "kept" || group.length);
   if (!groups.length) return [];
@@ -90,12 +94,12 @@ export function placeFloat(): void {
   const now = held(), shown = working() && !boxOpen() && !cancelDrag, full = ui.side !== "format";
   drawCard(now, shown && full);
   const node = now.is === "one" || now.is === "kept" ? now.node : now.is === "several" ? now.nodes[0]! : null;
-  const key = node && JSON.stringify([heldKey(now), full, onPages(), now.is === "one" && [now.list, !!now.words], colourNow(), rawOf(node)?.fill, node.querySelector("img")?.src]);
-  if (key !== null && key !== drawn) {
+  const key = node && shown && JSON.stringify([heldKey(now), full, onPages(), now.is === "one" && [now.list, !!now.words, lookOf(now.node)], colourNow(), rawOf(node)?.fill, node.querySelector("img")?.src]);
+  if (key && key !== drawn) {
     bar.replaceChildren(...contents(now, full));
     marks();
   }
-  drawn = key ?? "";
+  drawn = key || "";
   bar.hidden = !shown || !node || !bar.childNodes.length;
   if (bar.hidden) seated = "";
   else seatBar(now, (now.is === "several" ? now.nodes : [node!]).map(screenBox));

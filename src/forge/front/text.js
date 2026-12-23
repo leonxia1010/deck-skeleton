@@ -1,10 +1,11 @@
 import { copy, el, isObj, norm, same, stage, t, without } from './dom.js';
 import { DECK_FILE, isLayer, refKey, refOf, SHAPES } from './address.js';
-import { one, rowOp, whyNot } from './canvas.js';
+import { kindOf, one, rowOp, whyNot } from './canvas.js';
 import { marks } from './buttons.ts';
 import { refresh } from './chrome.ts';
+import { dressCell } from './looks.ts';
 import { say } from './notice.ts';
-import { flush, pend, preview, put, record, showClash, sourceOf, track } from './doc.js';
+import { act, flush, opAt, pend, preview, put, record, seatWords, showClash, sourceOf, track } from './doc.js';
 import { near, warnEl } from './pop.js';
 import * as host from './host.ts';
 
@@ -132,11 +133,22 @@ export function start(unit, x, y) {
     var src = sourceOf(m);
     if (src === undefined) { host.toast(t('这一块在文件里找不到了，刷新再改', 'This block is no longer in the file. Reload and try again'), 4000); return; }
     unbreak(unit);
+    if (m.cell && !unit.querySelector('[data-r]')) dressCell(unit);
     r = track(Object.assign(m, { src: src, value: src, html: unit.innerHTML, weights: weights(unit), unders: unders(unit), slants: slants(unit) }));
   } else unbreak(unit);
   begin(unit, r);
   var range = x == null ? null : document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
   if (range && unit.contains(range.startContainer)) { range.collapse(true); var s = getSelection(); s.removeAllRanges(); s.addRange(range); }
+}
+export function canType(n) { return !!n && !whyNot(n) && (!!wordsOf(n) || TYPED.indexOf(kindOf(n)) >= 0 && sourceOf(refOf(n)) !== undefined); }
+export function typeIn(n) {
+  var unit = wordsOf(n);
+  if (unit) {
+    start(unit);
+    getSelection().selectAllChildren(unit);
+    return;
+  }
+  seatWords(n).then(function (box) { if (box && one() === box.parentNode) start(box); });
 }
 export function finish() {
   var s = cur;
@@ -159,6 +171,13 @@ export function commit() {
   if (!s) return;
   var r = pend[s.key], value = read(s.el, r), empty = !textOf(s.el) && !s.el.querySelector('[data-field]');
   finish();
+  if (s.el.hasAttribute('data-seat')) {
+    delete pend[r.key];
+    if (!empty) { act([opAt(r, 'text', { value: value })]); return; }
+    s.el.remove();
+    refresh();
+    return;
+  }
   if (empty && !r.cell) {
     s.el.innerHTML = s.orig;
     rebreak(s.el);

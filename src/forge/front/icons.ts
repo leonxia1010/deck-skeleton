@@ -9,8 +9,8 @@ const SHAPES = {
   aim: '<path d="m4.5 4.5 11.5 4.2-5 2.3-2.3 5z"/>',
   up: '<path d="M10 16V4.5M5 9.5l5-5 5 5"/>',
   comment: '<path d="M4 16.2V10a6.1 6.1 0 1 1 6.1 6.2z"/>',
-  plus: '<path d="M10 4v12M4 10h12"/>',
-  minus: '<path d="M4 10h12"/>',
+  plus: '<path d="M10 4v12M3 10h14"/>',
+  minus: '<path d="M3 10h14"/>',
   more: dots([5, 10], [10, 10], [15, 10]),
   tick: '<path d="m4 10.5 4 4 8-9"/>',
   close: '<path d="m5 5 10 10M15 5 5 15"/>',
@@ -46,6 +46,17 @@ const SHAPES = {
   alignBottom: '<path d="M2.5 16.9h15M5.6 4.4v9.3h3.1V4.4zM11.9 8.1v5.6H15V8.1z"/>',
   spreadX: '<path d="M3.1 3.1v13.8M16.9 3.1v13.8M8.4 6.3h3.2v7.5H8.4z"/>',
   spreadY: '<path d="M3.1 3.1h13.8M3.1 16.9h13.8M6.3 8.4h7.5v3.2H6.3z"/>',
+  rect: '<rect x="3.5" y="4.5" width="13" height="11" rx="2"/>',
+  round: '<rect x="3.5" y="4.5" width="13" height="11" rx="5"/>',
+  oval: '<circle cx="10" cy="10" r="6.5"/>',
+  list: `<path d="M8 5h8.5M8 10h8.5M8 15h8.5"/>${dots([4, 5], [4, 10], [4, 15])}`,
+  wordsLeft: '<path d="M3.5 5h13M3.5 10h8M3.5 15h11"/>',
+  wordsCentre: '<path d="M3.5 5h13M6 10h8M4.5 15h11"/>',
+  wordsRight: '<path d="M3.5 5h13M8.5 10h8M5.5 15h11"/>',
+  corner: '<path d="M4 16V9.5A5.5 5.5 0 0 1 9.5 4H16"/>',
+  solid: '<path d="M3 10h14"/>',
+  dashes: '<path d="M3 10h2.6M8.7 10h2.6M14.4 10H17"/>',
+  dots: dots([3, 10], [6.5, 10], [10, 10], [13.5, 10], [17, 10]),
 } as const;
 export type IconName = keyof typeof SHAPES;
 

@@ -8,10 +8,11 @@ import { lockedButton, pictureOf, swatch } from "./float.ts";
 import { type Held, held, heldKey, lockedBlock, type One, pickedBlocks } from "./held.ts";
 import * as host from "./host.ts";
 import { icon, type IconName } from "./icons.ts";
+import { ALIGNS, canRound, DASHES, edgePaint, isLine, listName, type Look, lookOf, setLook, styles, type Trait } from "./looks.ts";
 import { languageName, pickVersion, versionName } from "./menus.ts";
 import { say } from "./notice.ts";
 import { chosen, followers, layerName, layoutHere, whoName } from "./pages.js";
-import { paintOfFill, paintOfText } from "./paint.ts";
+import { type Paint, paintOfFill, paintOfText } from "./paint.ts";
 import { lastBodyRow, parasOf, paraStep, rowStep, type Step, tableRows } from "./pieces.ts";
 import { colourNow, commit, cur, plainOf, start, textOf, wordsOf } from "./text.js";
 import { inMaster, ui } from "./ui.ts";
@@ -21,7 +22,7 @@ const sheet: HTMLElement = el("div", "fe-props"), layers: HTMLElement = el("div"
 const tops = new Map([[layers, 0], [facts, 0]]);
 sheet.append(layers, facts);
 for (const list of tops.keys()) list.addEventListener("scroll", () => tops.set(list, list.scrollTop));
-let drawnFor = "", redrawing = false, lately: Element | null = null;
+let drawnFor = "", drawnOn = "", redrawing = false, lately: Element | null = null;
 sheet.addEventListener("focusin", (e: FocusEvent) => void (lately = e.target as Element));
 sheet.addEventListener("focusout", () => setTimeout(() => sheet.contains(document.activeElement) || (lately = null), 0));
 
@@ -30,6 +31,7 @@ export function drawFormat(into: HTMLElement): void {
   draw(lately);
 }
 const where = () => [host.current().name, host.current().lang, inMaster(), host.current().index].join();
+const blockNow = () => `${where()}|${pickedBlocks().map(node => node.dataset.id).join()}`;
 const keyNow = () => `${where()}|${heldKey(held())}|${chosen().length}`;
 export function follow(moving?: readonly number[][]): void {
   if (ui.side !== "format" || !sheet.isConnected) return;
@@ -39,12 +41,13 @@ export function follow(moving?: readonly number[][]): void {
 }
 
 function draw(at = document.activeElement): void {
-  const key = keyNow(), again = key === drawnFor, field = again ? fieldHeld(at) : null;
+  const key = keyNow(), on = blockNow(), again = key === drawnFor, field = on === drawnOn ? fieldHeld(at) : null;
   redrawing = true;
   layers.replaceChildren(...layerList());
   facts.replaceChildren(...factsOf(held()));
   redrawing = false;
   drawnFor = key;
+  drawnOn = on;
   for (const [list, top] of tops) list.scrollTop = again || list === layers ? top : 0;
   if (!again) layers.querySelector(".fe-layer.on")?.scrollIntoView({ block: "nearest" });
   field?.();
@@ -77,11 +80,13 @@ const field = (id: CommandId, text: string, ...before: Node[]) => {
   button.prepend(...before);
   return button;
 };
-function choice(id: CommandId, name: string, on: boolean, run: () => void): HTMLElement {
-  const button = el("button", `fe-choice${on ? " on" : ""}`, name) as HTMLButtonElement;
+function choice(id: CommandId | null, name: string, on: boolean, run: () => void, face?: IconName): HTMLElement {
+  const button = el("button", `fe-choice${on ? " on" : ""}`, face ? "" : name) as HTMLButtonElement;
+  if (face) button.append(icon(face));
   button.type = "button";
   button.title = name;
-  button.dataset.cmd = id;
+  if (id) button.dataset.cmd = id;
+  button.onmousedown = e => e.preventDefault();
   button.onclick = () => void (on || run());
   return button;
 }
@@ -190,16 +195,27 @@ function deckFacts(): HTMLElement {
 
 const pressable = (...ids: CommandId[]) => segment(...ids.map(id => commandButton(id, "icon")));
 const arranging = () => section("排列", [row("对齐", pressable("align-left", "align-center-x", "align-right")), row("", pressable("align-top", "align-center-y", "align-bottom")), row("等距", pressable("distribute-x", "distribute-y"))]);
-function filling(nodes: readonly Element[]): HTMLElement {
-  const { css, label } = paintOfFill(rawOf(nodes[0]!)?.fill), custom = el("input") as HTMLInputElement, rainbow = part("label", "fe-rainbow", custom);
+function colourPick(id: CommandId, { css, label }: Paint, set: (colour: string) => void): HTMLElement {
+  const custom = el("input") as HTMLInputElement, rainbow = part("label", "fe-rainbow", custom);
   custom.type = "color";
   custom.value = /^#[\da-f]{6}$/i.test(css) ? css.toLowerCase() : "#ffffff";
   custom.onchange = () => {
-    if (!redrawing) fillWith(nodes, custom.value.toUpperCase());
+    if (!redrawing) set(custom.value.toUpperCase());
   };
   rainbow.title = "自己挑一个颜色";
-  return section("填充和外观", [row("填充", part("div", "fe-pick", field("fill-menu", label, swatch(css)), rainbow))]);
+  return part("div", "fe-pick", field(id, label, swatch(css)), rainbow);
 }
+const filling = (nodes: readonly Element[], ...rows: Node[]) => section("填充和外观", [row("填充", colourPick("fill-menu", paintOfFill(rawOf(nodes[0]!)?.fill), colour => fillWith(nodes, colour))), ...rows]);
+function numbered(node: Element, label: string, key: Trait, now: number | undefined, range: Range = {}): HTMLElement {
+  return row(label, number(key, label, now, value => setLook(node, key, value), { digits: 2, ...range }));
+}
+const cornering = (node: Element, { radius }: Look) => (canRound(node) ? [numbered(node, "圆角", "corner_radius", radius, { least: 0 })] : []);
+const fading = (node: Element, { opacity }: Look) => row("透明度", number("opacity", "透明度", opacity * 100, value => setLook(node, "opacity", value / 100), { least: 0, most: 100, unit: "%", digits: 0 }));
+const edging = (node: Element, { stroke, width, dash }: Look) => [
+  row(isLine(node) ? "颜色" : "边线", colourPick("stroke-menu", edgePaint(stroke), colour => setLook(node, "stroke", colour))),
+  numbered(node, "粗细", "line_width", width, { least: 0.1, most: 1584 }),
+  row("虚实", segment(...DASHES.map(([value, face, name]) => choice(null, name, dash === value, () => setLook(node, "dash", value), face)))),
+];
 export function focusFill(): void {
   const custom = facts.querySelector<HTMLInputElement>(".fe-rainbow input");
   custom?.scrollIntoView({ block: "center" });
@@ -208,10 +224,20 @@ export function focusFill(): void {
     custom?.showPicker();
   } catch {}
 }
-function lettering(): HTMLElement {
-  const { css, label } = paintOfText(colourNow());
-  return section("文本", [row("样式", pressable("text-bold", "text-italic", "text-underline", "text-superscript")), row("颜色", field("text-color-menu", label, swatch(css)))]);
+function lettering(node: Element, { style, size, align, spacing, list }: Look, words: boolean, cell: boolean): HTMLElement {
+  const { css, label } = paintOfText(colourNow()), fixed = typeof spacing === "string";
+  const marked = words ? [row("样式", pressable("text-bold", "text-italic", "text-underline", "text-superscript")), row("颜色", field("text-color-menu", label, swatch(css)))] : [];
+  if (cell) return section("文本", marked);
+  return section("文本", [
+    ...(Object.keys(styles()).length ? [row("文本样式", field("text-style-menu", style ?? (style === null ? "没用样式" : "")))] : []),
+    numbered(node, "字号", "font_size", size, SIZES),
+    ...marked,
+    row("对齐", segment(...ALIGNS.map(([value, face, name]) => choice("text-align-menu", name, align === value, () => setLook(node, "alignment", value), face)))),
+    row("行距", number("line_spacing", "行距", fixed ? parseFloat(spacing) : spacing, value => setLook(node, "line_spacing", fixed ? `${value}pt` : value), { digits: 2, ...(fixed ? { least: 1 } : { least: 0.1, most: 100, unit: "倍", step: 0.1 }) })),
+    row("列表", field("text-list-menu", listName(list))),
+  ]);
 }
+const SIZES: Range = { least: 1, most: 4000 };
 
 type Listing = { readonly name: string; readonly unit: string; readonly items: readonly unknown[]; readonly add: number; readonly step: (step: Step, at: number, more?: { value?: unknown; to?: number }) => void };
 function brief(value: unknown): string {
@@ -238,21 +264,26 @@ function listing({ name, unit, items, add, step }: Listing): HTMLElement {
   return section(name, [part("div", "fe-items", ...lines)], symbol("plus", `加一${unit}`, () => step("add", add)));
 }
 function oneFacts({ node, kind, words, list, typing }: One): Node[] {
-  const paras = words && kind !== "table" ? parasOf(node) : [];
+  const paras = words && kind !== "table" ? parasOf(node) : [], look = lookOf(node), written = kind !== "table" && (words || kind === "words");
   return [
-    ...(words || typing === "cell" ? [lettering()] : []),
+    ...(written || typing === "cell" ? [lettering(node, look, !!words || typing === "cell", typing === "cell")] : []),
     ...(paras.length ? [listing({ name: list ? "列表" : "段落", unit: list ? "条" : "段", items: paras, add: paras.length, step: (step, at, more) => paraStep(node, step, at, more) })] : []),
-    ...(kind === "table" ? [listing({ name: "行", unit: "行", items: tableRows(node), add: lastBodyRow(node) + 1, step: (step, at, more) => rowStep(node, step, at, more) })] : []),
-    ...(kind === "image" ? [section("图片", [row("图片", field("image-replace-button", "换一张图", pictureOf(node)))])] : []),
-    ...(fillable([node]).length ? [filling([node])] : []),
+    ...(kind === "table" ? [section("表格", [numbered(node, "字号", "font_size", look.size, SIZES)]), listing({ name: "行", unit: "行", items: tableRows(node), add: lastBodyRow(node) + 1, step: (step, at, more) => rowStep(node, step, at, more) })] : []),
+    ...(kind === "image" ? [section("图片", [row("图片", field("image-replace-button", "换一张图", pictureOf(node))), ...cornering(node, look), fading(node, look)])] : []),
+    ...(isLine(node) ? [section("线", [...edging(node, look), fading(node, look)])] : []),
+    ...(fillable([node]).length ? [filling([node], ...cornering(node, look), fading(node, look), ...edging(node, look))] : []),
     geometry(node),
   ];
 }
 
 const SIDES = [["x", "横"], ["y", "竖"], ["w", "宽"], ["h", "高"]] as const;
-const shown = (value: number) => `${Math.round(value * 10) / 10}`;
+const shown = (value: number, digits = 1) => `${Math.round(value * 10 ** digits) / 10 ** digits}`;
 function geometry(node: Block): HTMLElement {
-  const box: number[] = frame(node) ?? [0, 0, 0, 0], inputs = SIDES.map(([name, label], side) => number(name, label, box[side]!, value => resize(node, side, value)));
+  const box: number[] = frame(node) ?? [0, 0, 0, 0], inputs = SIDES.map(([name, label], side) => {
+    const field = number(name, label, box[side]!, value => resize(node, side, value), { least: side < 2 ? -Infinity : 0 });
+    field.prepend(el("em", "", label));
+    return field;
+  });
   return section("位置和大小", [row("位置", part("div", "fe-two", inputs[0]!, inputs[1]!)), row("大小", part("div", "fe-two", inputs[2]!, inputs[3]!))]);
 }
 function resize(node: Block, side: number, value: number): void {
@@ -261,16 +292,17 @@ function resize(node: Block, side: number, value: number): void {
   act([opFor(node, "bbox", { value: round(to) })]);
   checkLater([refOf(node)]);
 }
-function number(name: string, label: string, now: number, set: (value: number) => void): HTMLElement {
-  const input = el("input") as HTMLInputElement, least = name === "w" || name === "h" ? 0 : -Infinity;
+type Range = { readonly least?: number; readonly most?: number; readonly unit?: string; readonly step?: number; readonly digits?: number };
+function number(name: string, label: string, now: number | undefined, set: (value: number) => void, { least = -Infinity, most = Infinity, unit = "磅", step = 1, digits = 1 }: Range): HTMLElement {
+  const input = el("input") as HTMLInputElement;
   const put = (value: number) => {
-    if (!Number.isFinite(value) || value < least) input.value = input.dataset.was!;
-    else if (value !== +input.dataset.was!) set(value);
+    if (!Number.isFinite(value) || value < least || value > most) input.value = input.dataset.was!;
+    else if (input.dataset.was === "" || value !== +input.dataset.was!) set(value);
   };
   input.inputMode = "decimal";
   input.dataset.field = name;
-  input.value = input.dataset.was = shown(now);
-  input.setAttribute("aria-label", `${label}（磅）`);
+  input.value = input.dataset.was = now === undefined ? "" : shown(now, digits);
+  input.setAttribute("aria-label", `${label}（${unit}）`);
   input.onfocus = () => input.select();
   input.onchange = () => {
     if (!redrawing) put(input.value.trim() === "" ? NaN : +input.value);
@@ -287,11 +319,12 @@ function number(name: string, label: string, now: number, set: (value: number) =
     const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
     if (!by) return;
     e.preventDefault();
-    const next = +shown((+input.value || 0) + by * (e.shiftKey ? 10 : 1));
+    if (input.value.trim() === "" || !Number.isFinite(+input.value)) return;
+    const next = +shown(+input.value + by * step * (e.shiftKey ? 10 : 1), digits);
     input.value = `${next}`;
     put(next);
   };
-  return part("label", "fe-field", el("em", "", label), input, el("em", "", "磅"));
+  return part("label", "fe-field", input, el("em", "", unit));
 }
 export function leaveField(field: HTMLElement): void {
   if (field instanceof HTMLInputElement && field.dataset.was !== undefined) field.value = field.dataset.was;

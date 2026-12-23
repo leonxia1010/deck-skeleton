@@ -310,6 +310,8 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       await ui.command("fill-menu");
       await look();
       await key("Escape");
+      if (await ui.tabOn()) await ui.command("view-right-toggle");
+      await look();
       await key("Escape");
       await mouse(...(await middleOf("title")), "right");
       await look();
