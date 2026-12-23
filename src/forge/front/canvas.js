@@ -1,18 +1,18 @@
-import { $, el, has, keep, num, post, same, stage, t } from './dom.js';
+import { el, keep, num, post, same, stage, t } from './dom.js';
 import { addr, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES } from './address.js';
 import { COLOURS, marks, say, tip } from './chrome.js';
-import { redrawSide, sideTab } from './comments.js';
+import { redrawSide } from './comments.js';
 import { act, applied, flush, keepStored, local, opAt, opFor, rawOf, sending } from './doc.js';
 import { left } from './pages.js';
 import { under } from './pop.js';
 import { commit, cur, start, unitAt } from './text.js';
-import { masterOn, openRight, view } from './ui.js';
+import { editing, inMaster, revealSide, ui, working } from './ui.ts';
 import * as host from './host.ts';
 
 function masterWhy(target) {
   var m = target.closest(MASTER), name = m && m.getAttribute('data-layout');
   if (!m) return '';
-  if (masterOn) return t('这是母版里的，在左边点「母版」改', 'This is on the master. Pick Master on the left to edit it');
+  if (inMaster()) return t('这是母版里的，在左边点「母版」改', 'This is on the master. Pick Master on the left to edit it');
   return name ? t('这是版式「' + name + '」里的，按 M 到母版视图里改', 'This is on the layout “' + name + '”. Press M to edit it in Master view') : t('这是母版里的，按 M 到母版视图里改', 'This is on the master. Press M to edit it in Master view');
 }
 export function whyNot(target) {
@@ -99,7 +99,7 @@ export function select(nodes) {
   if (list.length && !cur) getSelection().removeAllRanges();
   placeBox();
   marks();
-  if (has('rv-open') && sideTab() === 'fm') redrawSide();
+  if (ui.side === 'format') redrawSide();
 }
 function toggle(list) {
   var p = picked(), it = list.filter(function (x) { return !p.some(function (n) { return n !== x && x.contains(n); }); })[0] || list[list.length - 1];
@@ -298,7 +298,7 @@ function hit(e) {
   return e.target;
 }
 function onPress(e) {
-  if (view !== 'edit' || e.button || !local || sending || has('rv-pick') || $('ov').classList.contains('open')) return;
+  if (!working() || e.button || !local || sending) return;
   if (cur && cur.el.contains(e.target)) return;
   var target = hit(e), list = chain(target), master = masterWhy(target);
   var a = document.activeElement;
@@ -329,13 +329,13 @@ function handleOn(n, d) {
 export function placeBox(fs, ends) {
   var p = picked(), words = cur && host.current().el.contains(cur.el) ? cur.el.closest('.b[data-id]') : null;
   marksEl.innerHTML = '';
-  if (view === 'edit' && p.length > 1) p.forEach(function (n, j) {
+  if (editing() && p.length > 1) p.forEach(function (n, j) {
     var r = onScreen(fs ? fs[j] : seen(n)), i = el('i');
     i.style.cssText = 'left:' + (r.left - 4) + 'px;top:' + (r.top - 4) + 'px;width:' + (r.width + 8) + 'px;height:' + (r.height + 8) + 'px';
     marksEl.appendChild(i);
   });
   var n = words || (p.length === 1 ? p[0] : null);
-  if (view !== 'edit' || !n) { frameEl.style.display = 'none'; return; }
+  if (!editing() || !n) { frameEl.style.display = 'none'; return; }
   var f = fs && !words ? fs[0] : frame(n), a = onScreen(f), deg = words ? 0 : turn(n);
   frameEl.style.cssText = 'display:block;left:' + (a.left - 4) + 'px;top:' + (a.top - 4) + 'px;width:' + (a.width + 8) + 'px;height:' + (a.height + 8) + 'px' + (deg ? ';transform:rotate(' + deg + 'deg)' : '');
   frameEl.className = words ? 'sh-typing' : '';
@@ -436,7 +436,7 @@ export function fills() {
 }
 export function pickFill(btn) {
   var nodes = fillable(picked());
-  under(btn, fills().map(function (f) { return [f[0], function () { fillWith(nodes, f[1]); }, f[2]]; }).concat([['更多颜色…', function () { openRight('fm'); }]]));
+  under(btn, fills().map(function (f) { return [f[0], function () { fillWith(nodes, f[1]); }, f[2]]; }).concat([['更多颜色…', function () { revealSide('format'); }]]));
 }
 
 var picker = el('input'), pickFor = null;
@@ -494,17 +494,17 @@ export function mountCanvas() {
   }, true);
   stage.addEventListener('mousedown', onPress);
   document.addEventListener('mousemove', function (e) {
-    if (e.buttons || view !== 'edit' || !local) return;
-    var on = stage.contains(e.target) && !has('rv-pick') && !(cur && cur.el.contains(e.target)) && chain(hit(e)).length > 0;
+    if (e.buttons || !editing() || !local) return;
+    var on = working() && stage.contains(e.target) && !(cur && cur.el.contains(e.target)) && chain(hit(e)).length > 0;
     document.body.classList.toggle('sh-movable', on);
   });
-  stage.addEventListener('dragstart', function (e) { if (view === 'edit') e.preventDefault(); });
+  stage.addEventListener('dragstart', function (e) { if (editing()) e.preventDefault(); });
   document.body.appendChild(picker);
   stage.addEventListener('dragover', function (e) {
-    if (view === 'edit' && e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
+    if (editing() && e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
   });
   stage.addEventListener('drop', function (e) {
-    if (view !== 'edit' || !e.dataTransfer || !e.dataTransfer.files.length) return;
+    if (!editing() || !e.dataTransfer || !e.dataTransfer.files.length) return;
     e.preventDefault();
     var b = e.target.closest && e.target.closest('.b[data-id]');
     if (b && b.closest(MASTER)) { tip(masterWhy(b)); return; }
@@ -512,7 +512,7 @@ export function mountCanvas() {
     if (!img) tip('把图片拖到要换的那张图上'); else useImage(img, e.dataTransfer.files[0]);
   });
   stage.addEventListener('dblclick', function (e) {
-    if (!local || view !== 'edit' || sending || has('rv-pick') || $('ov').classList.contains('open')) return;
+    if (!working() || !local || sending) return;
     if (cur && cur.el.contains(e.target)) return;
     var sec = host.current().el;
     if (!sec.contains(e.target)) return;

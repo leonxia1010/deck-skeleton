@@ -6,7 +6,7 @@ import { redrawSide } from './comments.js';
 import { act, opFor, rawOf } from './doc.js';
 import { hiddenPage, hidePages, layerTitle } from './pages.js';
 import { plainOf } from './text.js';
-import { masterOn } from './ui.js';
+import { inMaster } from './ui.ts';
 import * as host from './host.ts';
 
 function parasOf(b) {
@@ -51,9 +51,9 @@ export function drawFormat(into) {
     return;
   }
   if (!n) {
-    g = sec(into, masterOn ? '这一张' : '这一页');
-    row(g, '名字', el('span', 'sh-val', masterOn ? layerTitle(host.current().el) : host.current().name));
-    if (!masterOn) {
+    g = sec(into, inMaster() ? '这一张' : '这一页');
+    row(g, '名字', el('span', 'sh-val', inMaster() ? layerTitle(host.current().el) : host.current().name));
+    if (!inMaster()) {
       var here = host.current().el.getAttribute('data-file'), hid = keep(el('button', 'sh-opt sh-box' + (hiddenPage(here) ? ' on' : ''), '放映和导出时跳过这一页'));
       hid.onclick = function () { hidePages([here]); redrawSide(); };
       row(g, '隐藏', hid);

@@ -5,7 +5,7 @@ import { counts, say, state, tip } from './chrome.js';
 import { act, aimAt, freeName, indexIn, landing, landOn, layoutNames, nameIn, pagesNow, pagesOn, raws, stash, taken, work } from './doc.js';
 import { closeDlg, dialog, menu, openMenu, under } from './pop.js';
 import { commit, cur } from './text.js';
-import { masterOn, play, showAt } from './ui.js';
+import { inMaster, play, showAt } from './ui.ts';
 import * as host from './host.ts';
 
 export var naming = null;
@@ -137,7 +137,7 @@ export function markCur() {
   if (picks.indexOf(here) < 0) picks = [here];
   rows().forEach(function (r, k) {
     r.classList.toggle('cur', k === i);
-    r.classList.toggle('pick', !masterOn && picks.length > 1 && picks.indexOf(r._s.getAttribute('data-file')) >= 0);
+    r.classList.toggle('pick', !inMaster() && picks.length > 1 && picks.indexOf(r._s.getAttribute('data-file')) >= 0);
   });
   var c = rows()[i];
   if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });

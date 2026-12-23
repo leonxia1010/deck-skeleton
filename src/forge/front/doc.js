@@ -1,12 +1,12 @@
-import { copy, get, has, isObj, norm, once, post, same, stage, t, who, without } from './dom.js';
+import { copy, get, isObj, norm, once, post, same, stage, t, who, without } from './dom.js';
 import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, nodeOf, pageSecs, refKey, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
 import { clearGhost, dropGhost, ghostOps, moveSels, placeBox, pressing, warnAfter } from './canvas.js';
 import { say } from './chrome.js';
-import { addMark, redrawSide, sideTab } from './comments.js';
+import { addMark, redrawSide } from './comments.js';
 import { land, layerName, movePicks, naming, paint, rows } from './pages.js';
 import { closeBox, openBox } from './pop.js';
 import { commit, cur, finish, plainOf, rebreak, step } from './text.js';
-import { enterMaster, layerIndex, leaveMaster, masterOn, showAt } from './ui.js';
+import { go, inMaster, layerIndex, showAt, ui } from './ui.ts';
 import * as host from './host.ts';
 
 export var applied = {}, served = false, local = false, sending = false, revs = {}, raws = {};
@@ -128,7 +128,7 @@ export function layPages() {
     });
   });
   host.setPages(there.map(function (p) { return p.name; }));
-  if (!masterOn) host.reread(here);
+  if (!inMaster()) host.reread(here);
   host.renumber();
   redrawSide();
   land();
@@ -203,14 +203,14 @@ function emit() {
   document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length + ops.length, failed: d.filter(function (r) { return r.clash; }).length, saving: sending, pages: pages } }));
 }
 
-function go(from, to, which) {
+function travel(from, to, which) {
   if (cur) { step(which === 'before'); return true; }
   var x = from.pop();
   while (x && !x.ops && !pend[x.key]) x = from.pop();
   if (!x) return false;
   to.push(x);
   if (x.ops && x.ops.some(isWhole)) {
-    if (masterOn) leaveMaster();
+    if (inMaster()) go({ at: 'edit' });
     var undoing = which === 'before', back = x.ops.filter(function (y) { return undoing ? y.op === 'page-del' : makesPage(y); }).map(function (y) { return y.file; });
     landing = back.length ? back : null;
     if (undoing) unstageOps(x); else stageOps(x);
@@ -221,7 +221,7 @@ function go(from, to, which) {
     if (makes(o) || drops(o)) {
       if (makes(o) === back) showAt({ file: DECK_FILE, layout: o.layout }, host.current().lang);
       else {
-        if (!masterOn) enterMaster({ file: DECK_FILE });
+        if (!inMaster()) go({ at: 'master', layer: { file: DECK_FILE } });
         aim = { layout: makes(o) ? o.value : o.layout };
       }
     } else showAt(isRename(o) && back ? { file: o.file, layout: o.value } : o, o.lang || host.current().lang);
@@ -233,8 +233,8 @@ function go(from, to, which) {
   if (isLayer(pend[x.key])) preview(DECK_FILE);
   return true;
 }
-export function undo() { if (naming) naming(true); if (!go(past, future, 'before')) say(Object.keys(pend).length || savedOnce || hadHistory ?t('再往前的改动已经保存了，到「改动历史」里撤（⌘F）', 'Earlier changes are saved. Undo them in History (⌘F)') : t('没有可以撤销的', 'Nothing to undo')); }
-export function redo() { if (naming) naming(true); if (!go(future, past, 'after')) say(t('没有可以重做的', 'Nothing to redo')); }
+export function undo() { if (naming) naming(true); if (!travel(past, future, 'before')) say(Object.keys(pend).length || savedOnce || hadHistory ?t('再往前的改动已经保存了，到「改动历史」里撤（⌘F）', 'Earlier changes are saved. Undo them in History (⌘F)') : t('没有可以撤销的', 'Nothing to undo')); }
+export function redo() { if (naming) naming(true); if (!travel(future, past, 'after')) say(t('没有可以重做的', 'Nothing to redo')); }
 
 var savedOnce = false, hadHistory = false;
 export function save() {
@@ -383,7 +383,7 @@ function paintPage(page, at) {
     painted.push(sec);
     if (sec.hasAttribute('data-page')) names[sec.getAttribute('data-page')] = 1;
   });
-  if (refit && masterOn) host.layers(true, layerIndex(here, was.lang, was.index));
+  if (refit && inMaster()) host.layers(true, layerIndex(here, was.lang, was.index));
   Object.keys(pend).forEach(function (k) {
     var r = pend[k], sec = slide(r, r.lang);
     if (painted.indexOf(sec) < 0) return;
@@ -402,8 +402,8 @@ function paintPage(page, at) {
   document.dispatchEvent(new CustomEvent('deck:show', { detail: host.current() }));
   placeBox();
   warnAfter();
-  if (has('rv-open') && sideTab() === 'fm') redrawSide();
-  if (aim && masterOn && slide({ file: DECK_FILE, layout: aim.layout }, host.current().lang)) {
+  if (ui.side === 'format') redrawSide();
+  if (aim && inMaster() && slide({ file: DECK_FILE, layout: aim.layout }, host.current().lang)) {
     var then = aim.then;
     showAt({ file: DECK_FILE, layout: aim.layout }, host.current().lang);
     aim = null;

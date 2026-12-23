@@ -8,7 +8,7 @@ import { addLayout, chosen, copyLayout, copyPages, dropLayout, hiddenPage, hideP
 import { twice, under } from './pop.js';
 import { addLine, askLink, bold, cellRow, colour, cur, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, sup, typingCell, typingPara, underline } from './text.js';
 import { count } from './threads.js';
-import { leaveMaster, masterOn, openHistory, play, press, right, toggleGuides, toggleMaster, toggleNotes, toggleRight, typing, view } from './ui.js';
+import { editing, flipSide, go, inMaster, onPages, openFind, play, revealSide, toggleGuides, toggleNotes, ui } from './ui.ts';
 import * as host from './host.ts';
 
 export var COLOURS = ['tx1', 'tx2', 'bg1', 'bg2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
@@ -22,8 +22,8 @@ function pickColour(btn) {
   under(btn, COLOURS.map(function (name) { return [name, function () { colour(name); }, getComputedStyle(sec).getPropertyValue('--' + name).trim()]; }).concat([['去掉颜色', function () { colour(''); }, '']]));
 }
 function fmt(label, cls, run, title, on) { return { label: label, cls: cls, run: run, when: typing, title: title, on: on }; }
-function onPages() { return !masterOn; }
-function onLayout() { return masterOn && host.current().el.getAttribute('data-layer') === 'layout'; }
+function typing() { return !!cur; }
+function onLayout() { return inMaster() && host.current().el.getAttribute('data-layer') === 'layout'; }
 
 export var top = el('div'), status = el('div');
 top.id = 'sh-top';
@@ -32,9 +32,9 @@ var TABS = [
   ['开始', [
     ['撤销', [{ label: '↶ 撤销', title: '撤销（⌘Z）', run: undo }, { label: '↷ 重做', title: '重做（⇧⌘Z）', run: redo }]],
     ['页', [{ label: '新建页', title: '在这一页后面新建一页（缩略图栏里按回车）', run: newPageDlg, when: onPages }, { label: '复制页', title: '复制选中的页，放在后面（缩略图栏里 ⌘D）', run: function () { copyPages(); }, when: onPages },
-      { label: '隐藏页', title: '放映和导出时跳过选中的页，再点一次取消隐藏', run: function () { hidePages(); }, on: function () { return !masterOn && chosen().every(hiddenPage); }, when: onPages }]],
+      { label: '隐藏页', title: '放映和导出时跳过选中的页，再点一次取消隐藏', run: function () { hidePages(); }, on: function () { return onPages() && chosen().every(hiddenPage); }, when: onPages }]],
     ['版式', [{ label: '版式 ▾', title: '给这一页换版式', run: pickLayout, when: onPages },
-      { label: '新建', title: '在这个版式后面新建一个空版式', run: addLayout, when: function () { return masterOn; } }, { label: '复制', title: '复制这个版式', run: copyLayout, when: onLayout },
+      { label: '新建', title: '在这个版式后面新建一个空版式', run: addLayout, when: inMaster }, { label: '复制', title: '复制这个版式', run: copyLayout, when: onLayout },
       { label: '重命名', title: '给这个版式改名', run: function () { rename(rowOf(host.current().el)); }, when: onLayout }, { label: '删除', title: '删除这个版式', run: dropLayout, when: onLayout }]],
     ['字', [fmt('B', 'sh-b', bold, '加粗（⌘B）', isBold), fmt('I', 'sh-i', italic, '斜体（⌘I）', isItalic), { label: 'U', cls: 'sh-u', run: underline, when: function () { return typing() && !isLink(); }, title: '下划线（⌘U）', on: function () { return !isLink() && isUnder(); } }, fmt('x²', '', sup, '上标', isSupNow), fmt('链接', '', askLink, '给选中的字加链接', isLink), fmt('A 颜色 ▾', '', pickColour, '给选中的字上色')]],
     ['填充', [{ label: '填充 ▾', title: '给选中的框、形状或一段字换底色', run: pickFill, when: function () { return fillable(picked()).length > 0; } }]],
@@ -42,7 +42,7 @@ var TABS = [
       { label: '自动对齐', title: '拖动和改大小时自动贴线。按住 ⌥ 拖，这一次不贴', run: toggleSnap, on: function () { return snapOn; } }]],
     ['段落', [{ label: '加一条', title: '在这一条下面加一条。打字时按回车也行', run: addLine, when: function () { return !!(cur && typingPara()); } },
       { label: '删这一条', title: '删掉光标所在的这一条', run: dropLine, when: function () { return !!(cur && typingPara()); } }]],
-    ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: openHistory }]]
+    ['查找', [{ label: '查找替换', title: '查找替换（⌘F）', run: openFind }]]
   ]],
   ['插入', [
     ['页', [{ label: '新建页', run: newPageDlg, when: onPages }]],
@@ -58,15 +58,15 @@ var TABS = [
     ['讲的人', [{ label: '讲者视图', run: function () { var b = document.querySelector('#nt .nt-btn'); if (b) b.click(); }, when: function () { return !!$('nt') && onPages(); } }]]
   ]],
   ['审阅', [
-    ['批注', [{ label: '新建批注', title: '新建批注（⇧⌘M）。选中了东西就挂在它上面；没选就点页面上一处或拖一个框（C）', run: newComment, on: function () { return has('rv-pick'); }, when: onPages },
-      { label: '批注栏', title: '显示或收起右栏', run: function () { toggleRight('rv'); }, on: function () { return has('rv-open'); } }]],
-    ['历史', [{ label: '改动历史和存档', run: right('hi') }]]
+    ['批注', [{ label: '新建批注', title: '新建批注（⇧⌘M）。选中了东西就挂在它上面；没选就点页面上一处或拖一个框（C）', run: newComment, on: function () { return ui.mode.is === 'pick'; }, when: onPages },
+      { label: '批注栏', title: '显示或收起右栏', run: function () { flipSide('comments'); }, on: function () { return !!ui.side; } }]],
+    ['历史', [{ label: '改动历史和存档', run: function () { revealSide('history'); } }]]
   ]],
   ['视图', [
-    ['视图', [{ label: '编辑', on: onPages, run: function () { leaveMaster(); } }, { label: '总览', title: '总览（O）', run: press('ovb'), when: onPages }, { label: '放映', title: '从这一页放映（⌘↩）', run: function () { play(false); }, when: onPages },
-      { label: '母版', title: '母版视图（M）：看和改母版、各个版式', run: toggleMaster, on: function () { return masterOn; } }]],
+    ['视图', [{ label: '编辑', on: onPages, run: function () { go({ at: 'edit' }); } }, { label: '总览', title: '总览（O）', run: function () { go({ at: 'over' }); }, when: onPages }, { label: '放映', title: '从这一页放映（⌘↩）', run: function () { play(false); }, when: onPages },
+      { label: '母版', title: '母版视图（M）：看和改母版、各个版式', run: function () { go({ at: inMaster() ? 'edit' : 'master' }); }, on: inMaster }]],
     ['显示', [{ label: '讲稿栏', title: '讲稿栏（N）', run: toggleNotes, on: function () { return has('nt-open'); }, when: function () { return !!$('ntb') && onPages(); } },
-      { label: '右栏', title: '显示或收起右栏', run: function () { toggleRight('rv'); }, on: function () { return has('rv-open'); } },
+      { label: '右栏', title: '显示或收起右栏', run: function () { flipSide('comments'); }, on: function () { return !!ui.side; } },
       { label: '出血线', title: '出血线（G）', run: toggleGuides, on: function () { return has('guides'); } }]],
     ['帮助', [{ label: '快捷键', title: '快捷键说明（?）', run: help }]]
   ]]
@@ -133,11 +133,11 @@ var vEdit = el('button', 'on', '编辑'), vOv = el('button', '', '总览'), vSho
 notesB.title = '显示或收起页面下面的讲稿栏（N）';
 notesB.onclick = toggleNotes;
 rightB.title = '显示或收起右栏';
-rightB.onclick = function () { toggleRight('rv'); };
+rightB.onclick = function () { flipSide('comments'); };
 vEdit.title = '现在在编辑视图';
-vEdit.onclick = function () { leaveMaster(); };
+vEdit.onclick = function () { go({ at: 'edit' }); };
 vOv.title = '总览：所有页排在一起（O）';
-vOv.onclick = press('ovb');
+vOv.onclick = function () { go({ at: 'over' }); };
 vShow.title = '从这一页放映（⌘↩），Esc 回来';
 vShow.onclick = function () { play(false); };
 zoomEl.title = '缩放：适应窗口，跟着窗口大小变。100% 是转成 PPT 后的实际大小';
@@ -154,12 +154,12 @@ export function counts() {
 }
 
 export function refresh() {
-  if (view !== 'edit') return;
+  if (!editing()) return;
   var c = host.current(), list = host.list();
   nameEl.textContent = host.deck.titles[c.lang];
-  pageEl.textContent = masterOn ? '母版视图　' + layerTitle(c.el) : '第 ' + (c.index + 1) + ' 页，共 ' + list.length + ' 页';
-  [goB, vOv, vShow, notesB].forEach(function (b) { b.toggleAttribute('disabled', masterOn); });
-  vEdit.classList.toggle('on', !masterOn);
+  pageEl.textContent = inMaster() ? '母版视图　' + layerTitle(c.el) : '第 ' + (c.index + 1) + ' 页，共 ' + list.length + ' 页';
+  [goB, vOv, vShow, notesB].forEach(function (b) { b.toggleAttribute('disabled', inMaster()); });
+  vEdit.classList.toggle('on', onPages());
   verP.style.display = $('verb') ? '' : 'none';
   if ($('verb')) verP.textContent = '给谁看：' + $('verb').textContent;
   langP.style.display = host.deck.langs.length > 1 ? '' : 'none';
@@ -167,7 +167,7 @@ export function refresh() {
   langP.title = '现在是' + (/^zh/.test(c.lang) ? '中文' : c.lang.toUpperCase()) + '，点一下换（L）';
   notesB.classList.toggle('on', has('nt-open') && !has('v-nonotes'));
   notesB.style.display = $('ntb') ? '' : 'none';
-  rightB.classList.toggle('on', has('rv-open'));
+  rightB.classList.toggle('on', !!ui.side);
   rightB.style.display = $('rvb') ? '' : 'none';
   var m = /scale\(([\d.]+)\)/.exec(stage.style.transform || '');
   zoomEl.textContent = m ? Math.round(m[1] / PT_PER_PX * 100) + '%' : '';
@@ -175,7 +175,7 @@ export function refresh() {
   placeBox();
 }
 export function marks() {
-  if (view !== 'edit') return;
+  if (!editing()) return;
   [].forEach.call(ribbon.querySelectorAll('.sh-cmd'), function (b) {
     var k = b._c, off = k.when && !k.when();
     if (off) b.setAttribute('disabled', ''); else b.removeAttribute('disabled');

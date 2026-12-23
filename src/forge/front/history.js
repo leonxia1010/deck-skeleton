@@ -3,7 +3,7 @@ import { isLayer, numberOf } from './address.js';
 import { redrawSide } from './comments.js';
 import { aimAt, applied, dirty, drops, hold, isList, known, landOn, layPages, local, ops, reload, sending, served, settle } from './doc.js';
 import { commit, cur } from './text.js';
-import { leaveMaster, masterOn, showAt } from './ui.js';
+import { go, inMaster, showAt } from './ui.ts';
 import * as host from './host.ts';
 
 export var TAB = 'deck-forge-tab:' + location.pathname;
@@ -15,7 +15,7 @@ function blocked() {
   return true;
 }
 function reloadOnHistory() {
-  try { sessionStorage.setItem(TAB, 'hi'); } catch (e) {}
+  try { sessionStorage.setItem(TAB, 'history'); } catch (e) {}
   fetch('api/mtime').then(function () { location.reload(); }, function () { location.reload(); });
 }
 function undoOne(c) {
@@ -27,7 +27,7 @@ function undoOne(c) {
     if (res.body.token) applied[res.body.token] = 1;
     settle(res.body);
     if (!isList(c)) showAt(c, c.lang || host.current().lang);
-    else if (masterOn) leaveMaster();
+    else if (inMaster()) go({ at: 'edit' });
     if (c.op === 'page-del') landOn([res.body.file]);
     if (drops(c)) aimAt({ layout: c.layout });
     Promise.all((res.body.files || [res.body.file]).filter(known).map(reload)).then(function () {

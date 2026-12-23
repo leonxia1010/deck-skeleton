@@ -6,16 +6,16 @@ import { history } from './history.js';
 import { watch } from './live.js';
 import { drawFormat } from './props.js';
 import { addThread, ANCHORED, byId, changed, choose, closed, drop, each, find, flush, legacyLost, load, lost, marksOf, me, msgs, newId, partial, pathOf, refreshWhere, reply, resolve, save, served, short, snippet, state, toMd, upgrade } from './threads.js';
-import { masterOn, view } from './ui.js';
+import { closeSide, editing, enter, inMaster, openSide, toggleSide, ui } from './ui.ts';
 import * as host from './host.ts';
 
 var bar = document.getElementById('bar');
-var isOpen = false, mode = false, hover = null;
-var tab = 'rv';
+var hover = null;
+function picking() { return ui.mode.is === 'pick'; }
 var scope = 'page', showResolved = false, openId = null, draft = null, drag = null, lastBox = '';
 
 export function busyTyping() {
-  return !!typed() || isOpen && [].some.call(panel.querySelectorAll('textarea'), function (x) { return x === document.activeElement || x.value.trim(); });
+  return !!typed() || !!ui.side && [].some.call(panel.querySelectorAll('textarea'), function (x) { return x === document.activeElement || x.value.trim(); });
 }
 
 function copyAll() {
@@ -72,7 +72,7 @@ function pointOf(th, c, b, corner) {
   if (th.kind === 'page' && th.pin) return { x: b.r.left + th.pin.x * b.k, y: b.r.top + th.pin.y * b.k };
   return { x: b.r.right - 22 - 30 * corner.n++, y: b.r.top + 22 };
 }
-function pinsOn() { return document.body.classList.contains('sh') || isOpen || mode; }
+function pinsOn() { return document.body.classList.contains('sh') || !!ui.side; }
 function here() { var c = host.current(); return marksOf(c.name).filter(function (th) { return th.lang === c.lang; }); }
 function drawPins() {
   pins.innerHTML = '';
@@ -120,7 +120,7 @@ export function closeCard() {
 function openCard(id) {
   var hit = byId(id);
   if (!hit) return;
-  if (masterOn) { say(MV_NO); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return; }
+  if (inMaster()) { say(MV_NO); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return; }
   keepTyped();
   draft = null;
   openId = id;
@@ -134,7 +134,7 @@ function openCard(id) {
   if (box) box.focus();
 }
 function refused() {
-  if (masterOn) { say(MV_NO); return true; }
+  if (inMaster()) { say(MV_NO); return true; }
   if (!isNewPage(host.current().name)) return false;
   host.toast(t('这一页是新的，还没保存。先保存（⌘S）再写批注', 'This slide is new and not saved yet. Save (⌘S) before commenting'), 4000);
   return true;
@@ -146,8 +146,7 @@ function start(a, quote, pt) {
   openId = null;
   draft = { kind: a.kind, page: c.name, lang: c.lang, at: a.at, selector: a.selector, area: a.area, pin: a.pin, chart: a.chart, quote: a.chart ? '' : quote || '', pt: pt };
   if (a.node && !pt) { var r = a.node.getBoundingClientRect(); draft.pt = { x: r.right, y: r.top }; }
-  if (tab !== 'rv') tab = 'rv';
-  if (!isOpen) toggle(); else redraw();
+  openSide('comments');
   var box = card.querySelector('textarea');
   if (box) box.focus();
   return true;
@@ -250,8 +249,8 @@ function placeCard() {
   var hit = openId && byId(openId), th = hit && hit.th, c = host.current(), pt = draft && draft.pt, W = card.offsetWidth, H = card.offsetHeight;
   if (th && hit.page === c.name && th.lang === c.lang) pt = pointOf(th, c, slideBox(), { n: 0 });
   if (draft && draft.area) { var b = slideBox(); pt = { x: b.r.left + (draft.area.x + draft.area.w) * b.k, y: b.r.top + draft.area.y * b.k }; }
-  if (!pt) { var pr = panel.getBoundingClientRect(); pt = { x: (isOpen && pr.left > 1 ? pr.left : innerWidth) - W - 30, y: 150 }; }
-  var x = pt.x + 18, y = pt.y - 12, edge = isOpen && panel.getBoundingClientRect().left > 1 ? panel.getBoundingClientRect().left : innerWidth;
+  if (!pt) { var pr = panel.getBoundingClientRect(); pt = { x: (ui.side && pr.left > 1 ? pr.left : innerWidth) - W - 30, y: 150 }; }
+  var x = pt.x + 18, y = pt.y - 12, edge = ui.side && panel.getBoundingClientRect().left > 1 ? panel.getBoundingClientRect().left : innerWidth;
   if (x + W > edge - 8) x = pt.x - W - 18;
   card.style.left = Math.max(8, x) + 'px';
   card.style.top = Math.max(8, Math.min(y, innerHeight - H - 8)) + 'px';
@@ -273,36 +272,32 @@ function chips(list, value, onPick) {
   });
   return row;
 }
-export function openSide(k) { tab = k; if (isOpen) render(); else toggle(); }
-export function sideTab() { return tab; }
-export function redrawSide() { if (isOpen) render(); }
-export function redraw() { if (isOpen) render(); else { drawPins(); drawCard(); } }
+export function redrawSide() { if (ui.side) render(); }
+export function redraw() { if (ui.side) render(); else { drawPins(); drawCard(); } }
 
+var PANELS = [['comments', '批注', 'Comments'], ['format', '格式', 'Format', drawFormat], ['history', '历史', 'History', history]];
+export function offered(panel) { return panel === 'comments' || !host.isPresenter && (panel === 'history' || editing()); }
 function render() {
   var c = host.current();
   panel.innerHTML = '';
   var head = el('div', 'rv-head');
-  head.appendChild(el('b', '', masterOn ? t('母版视图', 'Master view') : t('第 ' + (c.index + 1) + ' 页', 'Slide ' + (c.index + 1))));
+  head.appendChild(el('b', '', inMaster() ? t('母版视图', 'Master view') : t('第 ' + (c.index + 1) + ' 页', 'Slide ' + (c.index + 1))));
   var close = el('button', 'rv-x', '×');
   close.title = t('收起右栏', 'Close the panel');
-  close.onclick = toggle;
+  close.onclick = closeSide;
   head.appendChild(close);
   panel.appendChild(head);
-  var all = [['rv', '批注', 'Comments']];
-  if (view === 'edit') all.push(['fm', '格式', 'Format', drawFormat]);
-  if (!host.isPresenter) all.push(['hi', '历史', 'History', history]);
-  var mine = all.filter(function (x) { return x[0] === tab; })[0] || all[0];
-  tab = mine[0];
+  var all = PANELS.filter(function (x) { return offered(x[0]); }), mine = all.filter(function (x) { return x[0] === ui.side; })[0];
   if (all.length > 1) {
     var tabs = el('div', 'rv-tabs');
     all.forEach(function (x) {
-      var b = el('button', tab === x[0] ? 'on' : '', zh() ? x[1] : x[2]);
-      b.onclick = function () { tab = x[0]; render(); };
+      var b = el('button', x === mine ? 'on' : '', zh() ? x[1] : x[2]);
+      b.onclick = function () { openSide(x[0]); };
       tabs.appendChild(b);
     });
     panel.appendChild(tabs);
   }
-  if (tab !== 'rv') {
+  if (mine[3]) {
     var box = el('div', 'rv-marks');
     panel.appendChild(box);
     mine[3](box);
@@ -333,10 +328,10 @@ function render() {
   [seg, res, more, menu].forEach(function (n) { bar2.appendChild(n); });
   panel.appendChild(bar2);
 
-  var add = el('button', 'rv-btn rv-new' + (mode ? ' on' : ''), mode ? t('点页面上一处，或拖一个框', 'Click a spot or drag a box') : t('＋ 新建批注', '+ New comment'));
+  var add = el('button', 'rv-btn rv-new' + (picking() ? ' on' : ''), picking() ? t('点页面上一处，或拖一个框', 'Click a spot or drag a box') : t('＋ 新建批注', '+ New comment'));
   add.title = t('新建批注（C）', 'New comment (C)');
   add.onclick = function () { newComment(); };
-  add.disabled = masterOn;
+  add.disabled = inMaster();
   panel.appendChild(add);
   var whole = field(t('对整份稿子说一句，回车发出', 'Say something about the whole deck, Enter to send'), function (v) {
     if (!v.trim()) return;
@@ -346,7 +341,7 @@ function render() {
     render();
   });
   whole.className = 'rv-whole';
-  whole.disabled = masterOn;
+  whole.disabled = inMaster();
   panel.appendChild(whole);
 
   var rows = [];
@@ -387,27 +382,21 @@ function render() {
   drawCard();
 }
 
-function toggle() {
-  isOpen = !isOpen;
-  panel.classList.toggle('open', isOpen);
-  document.body.classList.toggle('rv-open', isOpen);
+export function showSide() {
+  panel.classList.toggle('open', !!ui.side);
+  document.body.classList.toggle('rv-open', !!ui.side);
   host.fit();
-  try { sessionStorage.setItem('rv-open', isOpen ? '1' : ''); } catch (e) {}
-  if (isOpen) { render(); document.dispatchEvent(new CustomEvent('deck:panel', { detail: 'rv' })); }
-  else { if (mode) setMode(false); redraw(); }
+  try { sessionStorage.setItem('rv-open', ui.side ? '1' : ''); } catch (e) {}
+  redraw();
+  if (ui.side) document.dispatchEvent(new CustomEvent('deck:panel', { detail: 'rv' }));
 }
 
-function setMode(on) {
-  mode = on;
+export function showMode() {
   drag = null;
-  document.body.classList.toggle('rv-pick', on);
   if (hover) { hover.classList.remove('rv-hover'); hover = null; }
-  if (on) {
-    closeCard();
-    tab = 'rv';
-    if (!isOpen) toggle(); else render();
-    host.toast(t('点页面上一处，或拖一个框｜回车批注整页｜Esc 退出', 'Click a spot or drag a box | Enter for the whole slide | Esc to leave'), 3500);
-  } else redraw();
+  if (!picking()) { redraw(); return; }
+  closeCard();
+  host.toast(t('点页面上一处，或拖一个框｜回车批注整页｜Esc 退出', 'Click a spot or drag a box | Enter for the whole slide | Esc to leave'), 3500);
 }
 export function newComment() {
   if (refused()) return;
@@ -415,7 +404,7 @@ export function newComment() {
   var picked = one();
   if (txt && u && c.el.contains(u)) { var box = s.getRangeAt(0).getBoundingClientRect(); start(anchorOf(u, c), txt.length > 200 ? txt.slice(0, 200) + '…' : txt, { x: box.right, y: box.top }); }
   else if (picked && c.el.contains(picked)) start(anchorOf(picked, c), snippet(picked));
-  else setMode(!mode);
+  else enter({ is: picking() ? 'idle' : 'pick' });
 }
 function inPage(e) { var b = slideBox(); return { x: Math.round((e.clientX - b.r.left) / b.k), y: Math.round((e.clientY - b.r.top) / b.k), b: b }; }
 
@@ -424,13 +413,13 @@ btn.id = 'rvb';
 btn.setAttribute('data-zh', '批注');
 btn.setAttribute('data-en', 'Comments');
 btn.setAttribute('data-key', 'C');
-btn.onclick = toggle;
+btn.onclick = toggleSide;
 
 export function mount() {
   document.addEventListener('deck:swap', refreshWhere);
   [panel, areaBox, pins, card].forEach(function (n) { document.body.appendChild(n); });
   host.addInset(function () {
-    if (!isOpen) return [0, 0];
+    if (!ui.side) return [0, 0];
     var r = panel.getBoundingClientRect();
     if (!r.width) return [0, 0];
     if (r.left > 1) return [r.width, 0];
@@ -438,7 +427,7 @@ export function mount() {
     return [0, H - Math.min(r.top, b.height ? b.top - 8 : r.top)];
   });
   document.addEventListener('deck:panel', function (e) {
-    if (e.detail !== 'rv' && isOpen && matchMedia('(max-width:640px),(max-height:500px)').matches) toggle();
+    if (e.detail !== 'rv' && matchMedia('(max-width:640px),(max-height:500px)').matches) closeSide();
   });
   setInterval(function () {
     var r = host.current().el.getBoundingClientRect(), key = [r.left, r.top, r.width, pinsOn()].join();
@@ -448,13 +437,13 @@ export function mount() {
     placeCard();
   }, 200);
   stage.addEventListener('mouseover', function (e) {
-    if (!mode || drag && drag.moved) return;
+    if (!picking() || drag && drag.moved) return;
     if (hover) hover.classList.remove('rv-hover');
     hover = host.current().el.contains(e.target) && e.target !== host.current().el ? e.target.closest(ANCHORED) || e.target : null;
     if (hover) hover.classList.add('rv-hover');
   });
   stage.addEventListener('mousedown', function (e) {
-    if (!mode || e.button || !host.current().el.contains(e.target)) return;
+    if (!picking() || e.button || !host.current().el.contains(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
     if (draft) closeCard();
@@ -481,13 +470,13 @@ export function mount() {
     start(a, a.kind === 'el' ? snippet(a.node) : '', { x: e.clientX, y: e.clientY });
   }, true);
   stage.addEventListener('click', function (e) {
-    if (!mode) return;
+    if (!picking()) return;
     e.preventDefault();
     e.stopPropagation();
   }, true);
   document.addEventListener('mousedown', function (e) {
     [].forEach.call(document.querySelectorAll('.rv-menu.open'), function (m) { if (!m.contains(e.target) && !(m.previousElementSibling && m.previousElementSibling.contains(e.target))) m.classList.remove('open'); });
-    if (mode || !card.classList.contains('open') || card.contains(e.target) || pins.contains(e.target) || panel.contains(e.target)) return;
+    if (picking() || !card.classList.contains('open') || card.contains(e.target) || pins.contains(e.target) || panel.contains(e.target)) return;
     var ta = card.querySelector('textarea');
     if (!ta || !ta.value.trim()) closeCard();
   });
@@ -500,12 +489,12 @@ export function mount() {
     if (e.key === 'Escape') {
       if (e.isComposing || e.keyCode === 229) return;
       if (closeCard()) stop();
-      else if (mode) { setMode(false); stop(); }
+      else if (picking()) { enter({ is: 'idle' }); stop(); }
       else if (field && panel.contains(field)) { field.blur(); stop(); }
       return;
     }
     if (field) return;
-    if (mode && e.key === 'Enter') { stop(); start({ kind: 'page' }, ''); }
+    if (picking() && e.key === 'Enter') { stop(); start({ kind: 'page' }, ''); }
     else if (e.key === 'c' || e.key === 'C') { newComment(); stop(); }
   }, true);
   document.addEventListener('deck:show', function () {
@@ -519,7 +508,7 @@ export function mount() {
   load(function () {
     var was = '';
     try { was = sessionStorage.getItem('rv-open'); } catch (e) {}
-    if (was) toggle(); else drawPins();
+    if (was && !ui.side) openSide('comments'); else drawPins();
     changed();
     if (!served) return;
     flush(true);
