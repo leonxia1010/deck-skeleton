@@ -16,4 +16,5 @@
 #fe .fe-seg .fe-choice:has(>.fe-i){display:flex}
 @media (max-width:1180px){
   .fe-adding{gap:2px}
+  body.rv-open #fe-dock .fe-zoom .fe-square{display:none}
 }
