@@ -62,18 +62,22 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
     cleanUp();
   });
 
-  test("左栏收起来页面就变宽，展开又变回去；刷新以后还是收着的", () =>
+  test("左栏收起来页面就变宽，展开又变回去，按钮上看得出收着还是开着；刷新以后还是收着的", () =>
     withDeck(async () => {
-      const wide = await ui.pageWidth();
+      const wide = await ui.pageWidth(), filled = () => run(`document.querySelector('[data-cmd=view-rail-toggle] .fe-pane').getBoundingClientRect().width > 1`);
+      expect(await filled()).toBe(true);
       await ui.command("view-rail-toggle");
-      expect([await ui.railShown(), await ui.isOn("view-rail-toggle"), (await ui.pageWidth()) > wide]).toEqual([false, false, true]);
+      await until("左栏收好", async () => !(await ui.railShown()) && !(await filled()));
+      expect([await ui.isOn("view-rail-toggle"), (await ui.pageWidth()) > wide]).toEqual([false, true]);
       const wider = await ui.pageWidth();
       await run(`window.oldPage = true`);
       await chrome.call("Page.reload", {}, session);
       await until("刷新完", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && ${editing}`).catch(midReload));
       expect([await ui.railShown(), await ui.pageWidth()]).toEqual([false, wider]);
+      expect(await filled()).toBe(false);
       await ui.command("view-rail-toggle");
-      expect([await ui.railShown(), await ui.pageWidth()]).toEqual([true, wide]);
+      await until("左栏展开、页面变回去", async () => (await ui.pageWidth()) === wide);
+      expect([await ui.railShown(), await filled()]).toEqual([true, true]);
     }));
 
   test("缩略图上的「⋯」和右键打开的是同一份菜单；选了几页，菜单说的是几页", () =>

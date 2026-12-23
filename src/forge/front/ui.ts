@@ -308,8 +308,13 @@ export function toggleBar(): void {
   host.toast(gone ? t("工具条藏起来了，按 H 找回来", "Controls hidden. Press H to bring them back") : "", gone ? 2000 : 1);
 }
 
+const SLIDE_MS = 200;
+let sliding = 0;
 export function setRail(on: boolean): void {
   rail = on;
+  document.body.classList.add("fe-sliding");
+  clearTimeout(sliding);
+  sliding = window.setTimeout(() => document.body.classList.remove("fe-sliding"), SLIDE_MS + 40);
   frameChanged();
 }
 export function zoomTo(next: number | null): void {
@@ -353,6 +358,7 @@ export function mountUi(): void {
   host.hang({ viewport });
   document.body.classList.toggle("fe-norail", !rail);
   stage!.addEventListener("wheel", onWheel, { passive: false });
+  new ResizeObserver(() => working() && reframe()).observe(room);
   document.addEventListener("fullscreenchange", onScreenChange);
   document.addEventListener("deck:show", () => {
     if (!editing()) return refresh();
