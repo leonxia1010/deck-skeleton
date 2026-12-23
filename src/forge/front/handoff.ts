@@ -6,7 +6,7 @@ import { openMenu, type Spot } from "./menu.ts";
 import { say } from "./notice.ts";
 import type { Thread } from "./place.ts";
 import { commit, cur } from "./text.js";
-import { ai, changed, flush, forAi, handed, msgs } from "./threads.js";
+import { ai, changed, closed, flush, forAi, handed, msgs } from "./threads.js";
 
 type Waiter = { readonly id: string; readonly by: string; readonly since: string };
 type Reply = { readonly code: number; readonly body: Record<string, any> };
@@ -30,9 +30,11 @@ export function turnOf(thread: Thread): Turn | null {
   if (!forAi(thread)) return null;
   if (handing.has(thread.id)) return { is: "handing" };
   const ask = asksOf(thread).at(-1);
+  if (closed(thread) && ask?.state !== "done") return null;
   if (ask && thread.msgs.length <= ask.msgs) return { is: ask.state, ask, stuck: stuck(ask) };
   return msgs(thread).at(-1)?.mine ? { is: "held" } : null;
 }
+export const atWork = () => [...new Set((ai.asks as readonly View[]).filter(ask => ask.state === "taken" && !stuck(ask)).map(ask => ask.by!))];
 export const stuckNow = () => (ai.asks as readonly View[]).filter(stuck).map(ask => ask.id).join();
 
 export function pickWaiter(at: Spot, run: (to?: string) => void): void {

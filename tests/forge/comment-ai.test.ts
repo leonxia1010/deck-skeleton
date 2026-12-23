@@ -141,6 +141,7 @@ describe.skipIf(!hasChrome())("网页上的批注和问 AI（真浏览器）", (
       await write("点明八家在华东");
       const { id } = await oneAsk(desk);
       await says("小助手 接到了");
+      expect((await seen("#rv .fe-calls")).join()).toBe("小助手 在改");
       await until("终端打印", async () => waiter.over());
       expect(waiter.out()).toContain("点明八家在华东");
       desk.rewrites(TITLE, NEW_TITLE);

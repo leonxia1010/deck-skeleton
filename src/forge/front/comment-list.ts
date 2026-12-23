@@ -5,7 +5,7 @@ import { heat } from "./comment-pins.ts";
 import { answer, closeThread, copyText, desk, giveToAi, hitOf, keepDesk, keepFromAi, openThread, redraw, remove, tabNow, tabOf, threadOpen, write } from "./comments.ts";
 import { el, t } from "./dom.js";
 import { action, type Field, field } from "./fields.ts";
-import { asksOf, CALL, canAsk, pickWaiter, redoAsk, type Turn, turnOf, undoAsk, waiters } from "./handoff.ts";
+import { asksOf, atWork, CALL, canAsk, pickWaiter, redoAsk, type Turn, turnOf, undoAsk, waiters } from "./handoff.ts";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { mountMenu, openMenu } from "./menu.ts";
@@ -76,11 +76,11 @@ function drawScope(): void {
   scope.replaceChildren(pick(false, t("全部", "All")), pick(true, t("这一页", "This slide")));
 }
 function drawCalls(tab: To): void {
-  const names = waiters().map(waiter => waiter.by);
+  const waiting = waiters().map(waiter => waiter.by), names = waiting.length ? waiting : atWork();
   calls.hidden = tab !== "ai" || !served || (!names.length && !canAsk());
   if (calls.hidden) return;
   calls.classList.toggle("fe-nobody", !names.length);
-  if (names.length) return calls.replaceChildren(el("i", "fe-live"), el("span", "", `${names.join("、")} 在等`));
+  if (names.length) return calls.replaceChildren(el("i", "fe-live"), el("span", "", `${names.join("、")} ${waiting.length ? "在等" : "在改"}`));
   calls.replaceChildren(el("b", "", "没有 AI 在等，在终端里对它说"), el("p", "", CALL), action("复制这句", () => copyText(CALL, "复制好了，贴到终端里")));
 }
 
