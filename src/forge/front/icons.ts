@@ -23,7 +23,7 @@ const SHAPES = {
   clock: '<path d="M4 6.2A7 7 0 1 1 3 10M3.5 3v3.5H7M10 6.5V10l2.5 1.8"/>',
   warning: `<circle cx="10" cy="10" r="7"/><path d="M10 6.3v4.5"/>${dots([10, 13.5])}`,
   globe: '<circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2.3 2.2 2.3 11.8 0 14M10 3c-2.3 2.2-2.3 11.8 0 14"/>',
-  rail: '<rect x="3" y="4" width="14" height="12" rx="2.2"/><path d="M7.7 4v12"/>',
+  rail: '<path class="fe-pane" d="M5.2 4h2.5v12H5.2A2.2 2.2 0 0 1 3 13.8V6.2A2.2 2.2 0 0 1 5.2 4z"/><rect x="3" y="4" width="14" height="12" rx="2.2"/><path d="M7.7 4v12"/>',
   window: '<rect x="6.5" y="3.5" width="10.5" height="8" rx="1.8"/><path d="M13.5 14.5V15a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 15v-4.5a1.7 1.7 0 0 1 1.5-1.7"/>',
   bold: '<path d="M6.5 4.3h4.3a2.8 2.8 0 0 1 0 5.6H6.5zM6.5 9.9h5.1a2.9 2.9 0 0 1 0 5.8H6.5z"/>',
   italic: '<path d="M8.5 4.3h5M6.5 15.7h5M11.2 4.3 8.8 15.7"/>',

@@ -63,6 +63,12 @@ body.sh #fe{display:grid}
 #fe-rail{grid-area:rail;overflow:hidden;background:none}
 #fe-rail::before{content:"";position:absolute;z-index:-1;left:0;top:97px;bottom:0;width:var(--fe-rail);background:var(--fe-bg)}
 .fe-norail #fe-rail{visibility:hidden}
+@property --fe-rail{syntax:"<length>";inherits:true;initial-value:212px}
+body.fe-sliding{transition:--fe-rail .2s cubic-bezier(.3,0,.2,1)}
+body.fe-sliding #fe-rail{transition:visibility .2s}
+.fe-i-rail .fe-pane{fill:currentColor;stroke:none;transform-box:fill-box;transform-origin:left center;transform:scaleX(0);transition:transform .2s cubic-bezier(.3,0,.2,1)}
+[data-cmd=view-rail-toggle].on .fe-pane{transform:none}
+@media (prefers-reduced-motion:reduce){body.fe-sliding,body.fe-sliding #fe-rail,.fe-i-rail .fe-pane{transition:none}}
 #fe-ths{--fe-face:#fff;position:relative;box-sizing:border-box;height:100%;padding:14px 10px 40px 0;overflow:hidden auto;outline:none;scrollbar-width:none;-webkit-mask:linear-gradient(#000 calc(100% - 28px),transparent);mask:linear-gradient(#000 calc(100% - 28px),transparent)}
 .fe-th{position:relative;display:grid;grid-template-columns:var(--fe-no) 150px;margin-bottom:17px;cursor:default}
 .fe-no{padding-left:12px;color:#454545;line-height:22px;overflow:hidden}
