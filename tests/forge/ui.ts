@@ -7,7 +7,7 @@ const centreOf = (node: string) => `(() => { const r = ${node}.getBoundingClient
 const inside = (node: string, box: string) => `(() => { const a = ${node}.getBoundingClientRect(), b = ${box}.getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })()`;
 
 const TABS = all("#sh-top .sh-tabs button");
-const BUTTONS = all("#sh-top .sh-cmd");
+const BUTTONS = all("#sh-top .sh-ribbon [data-cmd]");
 const RAIL = all("#sh-left .sh-th");
 const CURRENT_THUMB = one("#sh-left .sh-th.cur");
 const MENU = all("#sh-menu.open button");
@@ -25,43 +25,46 @@ export const overviewSlides = all("#ov .thumb .slide");
 export const presenterNextSlide = one(".pv-next .slide");
 export const selectionArea = `(() => { const r = ${one("#sh-box")}.getBoundingClientRect(); return { left: r.left + 4, top: r.top + 4, width: r.width - 10, height: r.height - 10 }; })()`;
 
-const RIBBON = {
-  "undo": ["开始", "↶ 撤销"],
-  "page-new-dialog": ["开始", "新建页"],
-  "page-duplicate": ["开始", "复制页"],
-  "page-hide": ["开始", "隐藏页"],
-  "page-layout-menu": ["开始", "版式 ▾"],
-  "layout-new": ["开始", "新建"],
-  "layout-duplicate": ["开始", "复制"],
-  "layout-rename": ["开始", "重命名"],
-  "layout-delete": ["开始", "删除"],
-  "text-underline": ["开始", "U"],
-  "fill-menu": ["开始", "填充 ▾"],
-  "align-menu": ["开始", "对齐 ▾"],
-  "snap-toggle": ["开始", "自动对齐"],
-  "text-add-paragraph-button": ["开始", "加一条"],
-  "text-del-paragraph-button": ["开始", "删这一条"],
-  "find-open": ["开始", "查找替换"],
-  "page-new-dialog-insert": ["插入", "新建页"],
-  "image-replace-button": ["插入", "换图"],
-  "table-row-add-typing": ["插入", "加一行"],
-  "table-row-del-typing": ["插入", "删一行"],
-  "show-from-start": ["放映", "从头放"],
-  "show-from-current": ["放映", "从这一页放"],
-  "presenter-open": ["放映", "讲者视图"],
-  "comment-new": ["审阅", "新建批注"],
-  "history-open": ["审阅", "改动历史和存档"],
-  "view-edit": ["视图", "编辑"],
-  "view-overview": ["视图", "总览"],
-  "view-show": ["视图", "放映"],
-  "master-enter": ["视图", "母版"],
-  "master-leave": ["视图", "母版"],
-  "notes-toggle": ["视图", "讲稿栏"],
+const TAB_OF = {
+  "undo": "开始",
+  "page-new-dialog": "开始",
+  "page-duplicate": "开始",
+  "page-hide": "开始",
+  "page-layout-menu": "开始",
+  "layout-new": "开始",
+  "layout-duplicate": "开始",
+  "layout-rename": "开始",
+  "layout-delete": "开始",
+  "text-underline": "开始",
+  "fill-menu": "开始",
+  "align-menu": "开始",
+  "snap-toggle": "开始",
+  "text-add-paragraph-button": "开始",
+  "text-del-paragraph-button": "开始",
+  "find-open": "开始",
+  "page-new-dialog-insert": "插入",
+  "image-replace-button": "插入",
+  "table-row-add-typing": "插入",
+  "table-row-del-typing": "插入",
+  "show-from-start": "放映",
+  "show-from-current": "放映",
+  "presenter-open": "放映",
+  "comment-new": "审阅",
+  "history-open": "审阅",
+  "view-edit": "视图",
+  "view-overview": "视图",
+  "view-show": "视图",
+  "master-enter": "视图",
+  "master-leave": "视图",
+  "notes-toggle": "视图",
 } as const;
-export type RibbonId = keyof typeof RIBBON;
-const RIBBON_IDS = Object.keys(RIBBON) as RibbonId[];
+export type RibbonId = keyof typeof TAB_OF;
+const RIBBON_IDS = Object.keys(TAB_OF) as RibbonId[];
+const SAME_BUTTON: Partial<Record<RibbonId, RibbonId>> = { "page-new-dialog-insert": "page-new-dialog", "master-leave": "master-enter" };
+const cmdOf = (id: RibbonId) => SAME_BUTTON[id] ?? id;
 
-const ribbon = (id: RibbonId) => `(${named(TABS, RIBBON[id][0])}.click(), ${named(BUTTONS, RIBBON[id][1])})`;
+const button = (id: RibbonId) => one(`#sh-top .sh-ribbon [data-cmd=${cmdOf(id)}]`);
+const ribbon = (id: RibbonId) => `(${named(TABS, TAB_OF[id])}.click(), ${button(id)})`;
 const menuItem = (menu: RibbonId, label: string) => `(${ribbon(menu)}.click(), ${MENU}.find(b => b.textContent.replace(/^(✓ |　)/, '') === ${js(label)}))`;
 const dialogItem = (label: string) => `${DIALOG}.find(b => b.lastChild.textContent === ${js(label)})`;
 const panelButton = (label: string) => (n = 0) => `${all("#rv .sh-cmd")}.filter(b => b.textContent === ${js(label)})[${n}]`;
@@ -108,13 +111,13 @@ const CONTEXT_MENU = {
   "layout-delete": "删除版式",
 };
 
-const PANELS = { comments: "rv", format: "fm", history: "hi" };
+const PANELS = { comments: ["批注", "Comments"], format: ["格式", "Format"], history: ["历史", "History"] };
 
 export class Ui {
   constructor(private readonly run: (js: string) => Promise<any>) {}
 
   private button<K extends CommandId>(id: K, which: Which<K>): string {
-    return id in RIBBON ? ribbon(id as RibbonId) : (ELSEWHERE[id as ElsewhereId] as (...which: unknown[]) => string)(...which);
+    return id in TAB_OF ? ribbon(id as RibbonId) : (ELSEWHERE[id as ElsewhereId] as (...which: unknown[]) => string)(...which);
   }
   command<K extends CommandId>(id: K, ...which: Which<K>): Promise<void> {
     return this.run(`${this.button(id, which)}.click()`);
@@ -129,14 +132,14 @@ export class Ui {
     return this.run(centreOf(ribbon(id)));
   }
   reveal(id: RibbonId): Promise<void> {
-    return this.run(`${named(TABS, RIBBON[id][0])}.click()`);
+    return this.run(`${named(TABS, TAB_OF[id])}.click()`);
   }
   revealed(id: RibbonId): Promise<{ on: boolean; off: boolean }> {
-    return this.run(`(() => { const b = ${named(BUTTONS, RIBBON[id][1])}; return { on: b.classList.contains('on'), off: b.hasAttribute('disabled') }; })()`);
+    return this.run(`(() => { const b = ${button(id)}; return { on: b.classList.contains('on'), off: b.hasAttribute('disabled') }; })()`);
   }
   async commands(): Promise<RibbonId[]> {
-    const seen = await this.run(`Object.fromEntries(${TABS}.map(t => { t.click(); return [t.textContent, ${BUTTONS}.map(b => b.textContent)]; }))`);
-    return RIBBON_IDS.filter(id => seen[RIBBON[id][0]]?.includes(RIBBON[id][1]));
+    const seen = await this.run(`Object.fromEntries(${TABS}.map(t => { t.click(); return [t.textContent, ${BUTTONS}.map(b => b.dataset.cmd)]; }))`);
+    return RIBBON_IDS.filter(id => seen[TAB_OF[id]]?.includes(cmdOf(id)));
   }
 
   editing(): Promise<boolean> {
@@ -282,7 +285,7 @@ export class Ui {
     return this.run(`${ELSEWHERE["page-hide-panel"]()}.textContent`);
   }
   openPanel(panel: keyof typeof PANELS): Promise<void> {
-    return this.run(`window.DECK.right.open(${js(PANELS[panel])})`);
+    return this.run(`(() => { if (!${bodyHas("rv-open")}) ${one("#rvb")}.click(); ${all("#rv .rv-tabs button")}.find(b => ${js(PANELS[panel])}.includes(b.textContent)).click(); })()`);
   }
   historyTexts(): Promise<string[]> {
     return this.run(`${all("#rv .rv-mark .rv-quote")}.map(n => n.textContent)`);
@@ -325,9 +328,17 @@ export class Ui {
   placingComment(): Promise<boolean> {
     return this.run(bodyHas("rv-pick"));
   }
-  async addComment(block: string, quote: string, text: string): Promise<void> {
-    await this.run(`window.DECK.addMark('element', 'fix', ${js(quote)}, window.DECK.current().el.querySelector('.b[data-id=${js(block)}]'), ${js(text)})`);
-    await this.run(`window.DECK.rvEsc()`);
+  addComment(block: string, text: string): Promise<void> {
+    return this.run(`(() => {
+      const shell = window.DECK.shell;
+      shell.select(window.DECK.current().el.querySelector('.b[data-id=${js(block)}]'));
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }));
+      const card = ${one("#rv-card")};
+      card.querySelector('textarea').value = ${js(text)};
+      card.querySelector('.rv-cfoot .rv-btn').click();
+      card.querySelector('.rv-chead > .rv-x:last-child').click();
+      shell.select(null);
+    })()`);
   }
   commentPanel(): Promise<[title: string, wholeDeckOff: boolean, newOff: boolean]> {
     return this.run(`(() => { const p = ${one("#rv")}; return [p.querySelector('.rv-head b').textContent, p.querySelector('.rv-whole').disabled, p.querySelector('.rv-new').disabled]; })()`);

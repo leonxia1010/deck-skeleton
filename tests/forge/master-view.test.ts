@@ -463,7 +463,7 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
   test("母版视图里右栏批注进不去：标题不写第几页，对整份稿子说一句和新建批注是灰的，点页面批注不打开；退出后都回来", () =>
     withDeck(async () => {
       await run(`T.go('stores')`);
-      await ui.addComment("title", "标题", "标题再短一点");
+      await ui.addComment("title", "标题再短一点");
       expect(await ui.commentPanel()).toEqual(["第 3 页", false, false]);
       await enter();
       expect(await ui.commentPanel()).toEqual(["母版视图", true, true]);

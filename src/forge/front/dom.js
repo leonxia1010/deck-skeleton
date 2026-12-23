@@ -1,4 +1,4 @@
-export var D = window.DECK, stage = document.getElementById('stage');
+export var stage = document.getElementById('stage');
 export var NAME = 'deck-editor-name';
 
 export function zh() { return /^zh/.test(document.documentElement.lang); }

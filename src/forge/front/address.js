@@ -1,4 +1,5 @@
-import { D, isObj, stage } from './dom.js';
+import { isObj, stage } from './dom.js';
+import * as host from './host.ts';
 
 export var MASTER = '[data-master]', DECK_FILE = 'deck.forge';
 export var SHAPES = ['rect', 'circle', 'ellipse', 'trapezoid', 'chevron', 'home_plate', 'arrow', 'arc', 'barc', 'pie'];
@@ -23,7 +24,7 @@ export function slide(w, lang) {
   return null;
 }
 export function numberOf(w) {
-  var list = stage.querySelectorAll('.slide:not(.old):not([data-layer])[lang="' + D.current().lang + '"]');
+  var list = stage.querySelectorAll('.slide:not(.old):not([data-layer])[lang="' + host.current().lang + '"]');
   for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w)) return k + 1;
   return 0;
 }

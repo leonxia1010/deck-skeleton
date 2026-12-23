@@ -1,19 +1,21 @@
-import { D, el, get, norm, post, t, who } from './dom.js';
+import { el, get, norm, post, t, who } from './dom.js';
 import { isLayer, numberOf } from './address.js';
-import { aimAt, dirty, drops, hold, isList, known, landOn, layPages, local, ops, reload, sending, served, settle } from './doc.js';
+import { redrawSide } from './comments.js';
+import { aimAt, applied, dirty, drops, hold, isList, known, landOn, layPages, local, ops, reload, sending, served, settle } from './doc.js';
 import { commit, cur } from './text.js';
-import { leaveMaster, masterOn, showAt } from './ui.js';
+import { go, inMaster, showAt } from './ui.ts';
+import * as host from './host.ts';
 
 export var TAB = 'deck-forge-tab:' + location.pathname;
 
 function blocked() {
   if (cur) commit();
   if (!dirty().length && !ops.length) return false;
-  D.toast(t('先保存（⌘S）或放弃没保存的改动，再用这个', 'Save (⌘S) or discard your unsaved changes first'), 4000);
+  host.toast(t('先保存（⌘S）或放弃没保存的改动，再用这个', 'Save (⌘S) or discard your unsaved changes first'), 4000);
   return true;
 }
 function reloadOnHistory() {
-  try { sessionStorage.setItem(TAB, 'hi'); } catch (e) {}
+  try { sessionStorage.setItem(TAB, 'history'); } catch (e) {}
   fetch('api/mtime').then(function () { location.reload(); }, function () { location.reload(); });
 }
 function undoOne(c) {
@@ -21,19 +23,19 @@ function undoOne(c) {
   hold(true);
   post('api/undo', { id: c.id }).then(function (res) {
     hold(false);
-    if (res.code !== 200) { D.toast(res.body.error || t('没撤掉', 'Not undone'), 5000); return; }
-    if (res.body.token) D.applied[res.body.token] = 1;
+    if (res.code !== 200) { host.toast(res.body.error || t('没撤掉', 'Not undone'), 5000); return; }
+    if (res.body.token) applied[res.body.token] = 1;
     settle(res.body);
-    if (!isList(c)) showAt(c, c.lang || D.current().lang);
-    else if (masterOn) leaveMaster();
+    if (!isList(c)) showAt(c, c.lang || host.current().lang);
+    else if (inMaster()) go({ at: 'edit' });
     if (c.op === 'page-del') landOn([res.body.file]);
     if (drops(c)) aimAt({ layout: c.layout });
     Promise.all((res.body.files || [res.body.file]).filter(known).map(reload)).then(function () {
       layPages();
-      D.toast(t('已撤掉', 'Undone'), 1200);
-      if (D.right) D.right.redraw();
+      host.toast(t('已撤掉', 'Undone'), 1200);
+      redrawSide();
     });
-  }, function () { hold(false); D.toast(t('没撤掉：本地服务停了', 'Not undone: the local server stopped'), 4000); });
+  }, function () { hold(false); host.toast(t('没撤掉：本地服务停了', 'Not undone: the local server stopped'), 4000); });
 }
 
 function when(ts) {
@@ -66,9 +68,9 @@ export function history(into) {
         all.onclick = function () {
           if (blocked()) return;
           post('api/undo', { batch: c.batch }).then(function (r) {
-            if (r.code !== 200) { D.toast(r.body.error, 5000); return; }
-            if (r.body.left) D.toast(t(r.body.left + ' 处后来又改过，没撤', r.body.left + ' places changed since and were left'), 5000);
-            if (r.body.token) D.applied[r.body.token] = 1;
+            if (r.code !== 200) { host.toast(r.body.error, 5000); return; }
+            if (r.body.left) host.toast(t(r.body.left + ' 处后来又改过，没撤', r.body.left + ' places changed since and were left'), 5000);
+            if (r.body.token) applied[r.body.token] = 1;
             reloadOnHistory();
           });
         };
@@ -82,10 +84,10 @@ export function history(into) {
       back.onclick = function (e) { e.stopPropagation(); undoOne(c); };
       if (!lost) top.appendChild(back);
       row.appendChild(top);
-      row.appendChild(el('p', 'rv-hint', (isLayer(c) ? '' : (numberOf(c) || '?') + '  ') + c.page + (D.langs.length > 1 && c.lang ? '　' + c.lang : '') + '　' + (c.batch || c.label ? '' : c.what + '　') +
+      row.appendChild(el('p', 'rv-hint', (isLayer(c) ? '' : (numberOf(c) || '?') + '  ') + c.page + (host.deck.langs.length > 1 && c.lang ? '　' + c.lang : '') + '　' + (c.batch || c.label ? '' : c.what + '　') +
         (c.by ? c.by + '　' : '') + when(c.ts) + (lost ? t('　后来又改过', '　changed again since')
           : c.sync.length && j.done.indexOf(c.id) < 0 ? t('　待同步 ', '　to sync: ') + c.sync.join(t('、', ', ')) : '')));
-      row.onclick = function () { showAt(c, c.lang || D.current().lang); };
+      row.onclick = function () { showAt(c, c.lang || host.current().lang); };
       if (home) home.appendChild(row); else entries.push(row);
     });
     var older = el('button', 'rv-btn');
@@ -106,7 +108,7 @@ function replaceForm() {
   to.placeholder = t('替换为', 'Replace with');
   form.appendChild(find);
   form.appendChild(to);
-  if (D.langs.length > 1) {
+  if (host.deck.langs.length > 1) {
     var lab = el('label', 'rv-hint');
     all.type = 'checkbox';
     lab.appendChild(all);
@@ -115,7 +117,7 @@ function replaceForm() {
   }
   form.appendChild(go);
   form.appendChild(out);
-  function body(write) { return { find: find.value, to: to.value, langs: all.checked ? null : [D.current().lang], by: who(), write: write }; }
+  function body(write) { return { find: find.value, to: to.value, langs: all.checked ? null : [host.current().lang], by: who(), write: write }; }
   go.onclick = function () {
     if (!find.value) return;
     post('api/replace', body(false)).then(function (r) {
@@ -123,7 +125,7 @@ function replaceForm() {
       if (r.code !== 200) { out.appendChild(el('p', 'rv-hint', r.body.error)); return; }
       r.body.hits.forEach(function (h) {
         var row = el('div', 'rv-mark');
-        row.appendChild(el('span', 'rv-quote', (isLayer(h) ? h.page : numberOf(h) + '  ' + h.page) + (D.langs.length > 1 ? '　' + h.lang : '') + (h.cell ? '　' + h.cell : '')));
+        row.appendChild(el('span', 'rv-quote', (isLayer(h) ? h.page : numberOf(h) + '  ' + h.page) + (host.deck.langs.length > 1 ? '　' + h.lang : '') + (h.cell ? '　' + h.cell : '')));
         row.appendChild(el('p', 'rv-hint', '「' + clip(h.old, 60) + '」'));
         out.appendChild(row);
       });
@@ -132,8 +134,8 @@ function replaceForm() {
       ok.onclick = function () {
         if (blocked()) return;
         post('api/replace', body(true)).then(function (w) {
-          if (w.code !== 200) { D.toast(w.body.error, 5000); return; }
-          if (w.body.token) D.applied[w.body.token] = 1;
+          if (w.code !== 200) { host.toast(w.body.error, 5000); return; }
+          if (w.body.token) applied[w.body.token] = 1;
           reloadOnHistory();
         });
       };

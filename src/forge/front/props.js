@@ -1,11 +1,13 @@
-import { copy, D, el, isObj, keep, norm } from './dom.js';
+import { copy, el, isObj, keep, norm } from './dom.js';
 import { cellsOf, refOf, textKey } from './address.js';
 import { checkLater, fillable, fills, fillWith, frame, isKeep, kindOf, origin, own, picked, pickImage, round, rowOp, rowsOf, select } from './canvas.js';
 import { tip } from './chrome.js';
+import { redrawSide } from './comments.js';
 import { act, opFor, rawOf } from './doc.js';
 import { hiddenPage, hidePages, layerTitle } from './pages.js';
 import { plainOf } from './text.js';
-import { masterOn } from './ui.js';
+import { inMaster } from './ui.ts';
+import * as host from './host.ts';
 
 function parasOf(b) {
   var v = b[textKey(b)];
@@ -49,11 +51,11 @@ export function drawFormat(into) {
     return;
   }
   if (!n) {
-    g = sec(into, masterOn ? '这一张' : '这一页');
-    row(g, '名字', el('span', 'sh-val', masterOn ? layerTitle(D.current().el) : D.current().name));
-    if (!masterOn) {
-      var here = D.current().el.getAttribute('data-file'), hid = keep(el('button', 'sh-opt sh-box' + (hiddenPage(here) ? ' on' : ''), '放映和导出时跳过这一页'));
-      hid.onclick = function () { hidePages([here]); if (D.right) D.right.redraw(); };
+    g = sec(into, inMaster() ? '这一张' : '这一页');
+    row(g, '名字', el('span', 'sh-val', inMaster() ? layerTitle(host.current().el) : host.current().name));
+    if (!inMaster()) {
+      var here = host.current().el.getAttribute('data-file'), hid = keep(el('button', 'sh-opt sh-box' + (hiddenPage(here) ? ' on' : ''), '放映和导出时跳过这一页'));
+      hid.onclick = function () { hidePages([here]); redrawSide(); };
       row(g, '隐藏', hid);
     }
     hint(into, '点页面上的字、图片、表格或图表，这里换成它能改的东西');

@@ -1,0 +1,79 @@
+import { picked } from "./canvas.js";
+import { type Chord, type Command, type CommandId, commands, perform, type Press, type Scope } from "./commands.ts";
+import { left } from "./pages.js";
+import { dlg } from "./pop.js";
+import { caretMoved, cur } from "./text.js";
+import { editing, inMaster, ui, working } from "./ui.ts";
+
+const FIELDS = "input,textarea,select,[contenteditable]";
+const PANEL_BUTTONS = "#rv button,#rv-card button";
+const isTyping = (at: Element | null) => (cur as { readonly el: Element } | null)?.el.contains(at) ?? false;
+
+const NARROW_TO_WIDE: readonly (readonly [Scope, (at: Element | null) => boolean])[] = [
+  ["top", () => true],
+  ["typing", isTyping],
+  ["rail", () => working() && !cur && !inMaster() && document.activeElement === left],
+  ["blocks", () => working() && !cur && picked().length > 0],
+  ["over", () => ui.view.at === "over" && editing()],
+  ["master", inMaster],
+  ["edit", () => ui.view.at === "edit" || ui.view.at === "master"],
+  ["show", () => ui.view.at === "show"],
+  ["any", () => true],
+];
+
+type Found = { readonly id: CommandId; readonly usable: boolean };
+
+function find(chords: readonly Chord[], at: Element | null, press: Press): Found | null {
+  const inField = !!at?.closest(FIELDS), dialog = dlg.classList.contains("open");
+  const scopes = NARROW_TO_WIDE.filter(([scope, active]) => (!dialog || scope === "top") && active(at));
+  const reaches = (chord: Chord, command: Command) =>
+    !!command.keys?.includes(chord) && !(command.exact && chord !== chords[0]) && (!inField || command.scope === "typing" || (!!command.inFields && /⌘|Escape/.test(chord)));
+  let known: CommandId | null = null;
+  for (const chord of chords) {
+    for (const [scope] of scopes) {
+      for (const [id, command] of commands) {
+        if (command.scope !== scope || !reaches(chord, command)) continue;
+        if (!command.when || command.when(press)) return { id, usable: true };
+        known ??= id;
+      }
+    }
+  }
+  return known && { id: known, usable: false };
+}
+
+function onKey(e: KeyboardEvent): void {
+  if (e.isComposing || e.keyCode === 229) return;
+  const at = e.target instanceof Element ? e.target : null, mod = e.metaKey || e.ctrlKey, typing = isTyping(at);
+  const key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  const stop = (keepDefault = false) => {
+    e.stopImmediatePropagation();
+    if (!keepDefault) e.preventDefault();
+  };
+  if (!mod && !e.altKey && (key === "Enter" || key === " ") && at?.closest(PANEL_BUTTONS)) return stop(true);
+  if (typing && /^(Arrow|Home|End|Page)/.test(key)) caretMoved();
+
+  const plain = `${mod ? "⌘" : ""}${key}`, alt = e.altKey ? "⌥" : "";
+  const chords = (key === "Escape" ? [key] : e.shiftKey ? [`${alt}⇧${plain}`, alt + plain] : [alt + plain]) as Chord[];
+  const found = find(chords, at, { key });
+  if (found?.usable) {
+    stop();
+    perform(found.id, { key });
+    return;
+  }
+  if (!editing()) return;
+  if (dlg.classList.contains("open")) return stop(true);
+  if (mod) {
+    if (found) stop();
+    return;
+  }
+  if (typing) {
+    if (key === "Tab") stop();
+    return;
+  }
+  if (at?.closest(FIELDS)) return;
+  stop(e.altKey || !(key.length === 1 || key === "Enter" || key === "Backspace"));
+}
+
+export function mountKeys(): void {
+  addEventListener("keydown", onKey, true);
+}

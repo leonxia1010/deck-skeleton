@@ -1,22 +1,24 @@
-import { D, el, isObj, same } from './dom.js';
+import { el, isObj, same } from './dom.js';
 import { DECK_FILE, layersIn, slide, whereKey, whereOf } from './address.js';
 import { follow, select, setCancel } from './canvas.js';
 import { counts, say, state, tip } from './chrome.js';
+import { menuItem } from './commands.ts';
 import { act, aimAt, freeName, indexIn, landing, landOn, layoutNames, nameIn, pagesNow, pagesOn, raws, stash, taken, work } from './doc.js';
 import { closeDlg, dialog, menu, openMenu, under } from './pop.js';
 import { commit, cur } from './text.js';
-import { masterOn, play, showAt } from './ui.js';
+import { inMaster, showAt } from './ui.ts';
+import * as host from './host.ts';
 
 export var naming = null;
 var picks = [], pickFrom = null;
 
 export function land() {
   var first = landing && landing[0];
-  if (!first || !slide({ file: first }, D.current().lang)) return;
+  if (!first || !slide({ file: first }, host.current().lang)) return;
   picks = landing;
   pickFrom = first;
   landOn(null);
-  showAt({ file: first }, D.current().lang);
+  showAt({ file: first }, host.current().lang);
   markCur();
 }
 
@@ -52,23 +54,23 @@ export function rename(row) {
 function make(op) {
   if (cur) commit();
   if (naming) naming(true);
-  var source = whereOf(D.current().el).layout, name = freeName(op, source, layoutNames()), o = { file: DECK_FILE, op: op, value: name };
+  var source = whereOf(host.current().el).layout, name = freeName(op, source, layoutNames()), o = { file: DECK_FILE, op: op, value: name };
   if (source != null) o.layout = source;
   act([o]);
-  aimAt({ layout: name, then: op === 'layout-add' ? function () { rename(rowOf(D.current().el)); } : null });
+  aimAt({ layout: name, then: op === 'layout-add' ? function () { rename(rowOf(host.current().el)); } : null });
 }
 export function addLayout() { make('layout-add'); }
 export function copyLayout() { make('layout-copy'); }
 export function dropLayout() {
   if (cur) commit();
   if (naming) naming(true);
-  var name = whereOf(D.current().el).layout, on = pagesOn(name);
+  var name = whereOf(host.current().el).layout, on = pagesOn(name);
   if (on.length) { say('第 ' + on.join('、') + ' 页在用「' + name + '」，删不了。先给' + (on.length > 1 ? '它们' : '它') + '换版式'); return; }
   act([{ file: DECK_FILE, layout: name, op: 'layout-del' }]);
 }
 function usedBy(name) { var on = pagesOn(name); return on.length ? '第 ' + on.join('、') + ' 页在用' : '没有页面在用'; }
 export function pickLayout(btn) {
-  var c = D.current(), w = whereOf(c.el), raw = work[w.file] || raws[w.file] || {};
+  var c = host.current(), w = whereOf(c.el), raw = work[w.file] || raws[w.file] || {};
   var now = typeof raw.layout === 'string' ? raw.layout : null;
   under(btn, layoutNames().concat([null]).map(function (name) {
     return [(name === now ? '✓ ' : '　') + (name === null ? '无' : name), function () { if (name !== now) act([{ file: w.file, lang: c.lang, op: 'layout', value: name }]); }];
@@ -92,15 +94,15 @@ export function paint(row) {
   box.appendChild(c);
   row._done = true;
 }
-function whoName(list) { var v = (D.versions || []).filter(function (x) { return list.indexOf(x.audience) >= 0; })[0]; return '只给' + (v ? v.name.zh || v.id : list.join('、')); }
+function whoName(list) { var v = (host.deck.versions || []).filter(function (x) { return list.indexOf(x.audience) >= 0; })[0]; return '只给' + (v ? v.name.zh || v.id : list.join('、')); }
 export function buildThumbs() {
-  var list = D.list();
+  var list = host.list();
   lastList = list;
   if (io) io.disconnect();
   left.innerHTML = '';
   list.forEach(function (s, k) {
     var f = s.getAttribute('data-page-for'), layer = s.getAttribute('data-layer');
-    var row = el('div', 'sh-th' + (layer ? ' sh-layer' + (layer === 'layout' ? ' sh-sub' : '') : '') + (state.pages[whereKey(whereOf(s))] ? ' dirty' : '') + (D.inVersion && !D.inVersion(s) ? ' off' : ''));
+    var row = el('div', 'sh-th' + (layer ? ' sh-layer' + (layer === 'layout' ? ' sh-sub' : '') : '') + (state.pages[whereKey(whereOf(s))] ? ' dirty' : '') + (!host.inVersion(s) ? ' off' : ''));
     row.appendChild(el('i', '', layer ? '' : k + 1));
     if (layer) row.appendChild(el('b', 'sh-lname', layerName(s)));
     if (layer === 'layout') {
@@ -110,8 +112,8 @@ export function buildThumbs() {
     if (layer) row.oncontextmenu = function (e) {
       e.preventDefault();
       if (naming) naming(true);
-      D.show(D.list().indexOf(s));
-      openMenu(e.clientX, e.clientY, [['新建版式', addLayout]].concat(layer === 'layout' ? [['复制版式', copyLayout], ['重命名版式', function () { rename(rowOf(D.current().el)); }], ['删除版式', dropLayout]] : []));
+      host.show(host.list().indexOf(s));
+      openMenu(e.clientX, e.clientY, ['layout-new'].concat(layer === 'layout' ? ['layout-duplicate', 'layout-rename', 'layout-delete'] : []).map(function (id) { return menuItem(id); }));
     };
     if (f) row.appendChild(el('b', 'sh-tag', whoName(f.split(' '))));
     row.appendChild(el('div'));
@@ -121,7 +123,7 @@ export function buildThumbs() {
       e.preventDefault();
       if (cur) commit();
       left.focus();
-      D.show(D.list().indexOf(s));
+      host.show(host.list().indexOf(s));
     } : function (e) { thumbDown(e, row); };
     if (!layer) row.oncontextmenu = function (e) { e.preventDefault(); pageMenu(e, s); };
     left.appendChild(row);
@@ -132,11 +134,11 @@ export function buildThumbs() {
   counts();
 }
 export function markCur() {
-  var i = D.current().index, here = D.current().el.getAttribute('data-file');
+  var i = host.current().index, here = host.current().el.getAttribute('data-file');
   if (picks.indexOf(here) < 0) picks = [here];
   rows().forEach(function (r, k) {
     r.classList.toggle('cur', k === i);
-    r.classList.toggle('pick', !masterOn && picks.length > 1 && picks.indexOf(r._s.getAttribute('data-file')) >= 0);
+    r.classList.toggle('pick', !inMaster() && picks.length > 1 && picks.indexOf(r._s.getAttribute('data-file')) >= 0);
   });
   var c = rows()[i];
   if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
@@ -144,11 +146,11 @@ export function markCur() {
 
 var dropBar = el('div', 'sh-dropline');
 function filesNow() { return pagesNow().map(function (p) { return p.file; }); }
-export function chosen() { var here = D.current().el.getAttribute('data-file'); return filesNow().filter(function (f) { return f === here || picks.indexOf(f) >= 0; }); }
+export function chosen() { var here = host.current().el.getAttribute('data-file'); return filesNow().filter(function (f) { return f === here || picks.indexOf(f) >= 0; }); }
 function pageOf(file) { var list = pagesNow(); return list[indexIn(list, file)]; }
 export function hiddenPage(file) { var p = pageOf(file); return !!p && p.hidden; }
 function numbers(files, list) { return files.map(function (f) { return indexIn(list, f) + 1; }).join('、'); }
-function goPage(file) { showAt({ file: file }, D.current().lang); }
+function goPage(file) { showAt({ file: file }, host.current().lang); }
 function thumbDown(e, row) {
   if (e.button) return;
   e.preventDefault();
@@ -160,7 +162,7 @@ function thumbDown(e, row) {
     if (picks.indexOf(file) < 0) { picks.push(file); pickFrom = file; goPage(file); }
     else if (picks.length > 1) {
       picks = picks.filter(function (f) { return f !== file; });
-      if (D.current().el === row._s) goPage(picks[picks.length - 1]);
+      if (host.current().el === row._s) goPage(picks[picks.length - 1]);
     }
     markCur();
     return;
@@ -203,8 +205,8 @@ function pageMenu(e, s) {
   if (picks.indexOf(file) < 0) pickOnly(file);
   left.focus();
   var files = chosen(), many = files.length > 1 ? '这 ' + files.length + ' 页' : '这一页';
-  openMenu(e.clientX, e.clientY, [['从这一页放映', function () { play(false); }], ['新建页', function () { blankPage(layoutHere()); }], ['复制' + many, function () { copyPages(); }],
-    [(files.every(hiddenPage) ? '取消隐藏' : '隐藏') + many, function () { hidePages(); }], ['删除' + many, deletePages]]);
+  openMenu(e.clientX, e.clientY, [menuItem('show-from-current'), menuItem('page-new-quick'), menuItem('page-duplicate', '复制' + many),
+    menuItem('page-hide', (files.every(hiddenPage) ? '取消隐藏' : '隐藏') + many), menuItem('page-delete', '删除' + many)]);
 }
 function dupNames(list) {
   var seen = {}, out = '';
@@ -212,7 +214,7 @@ function dupNames(list) {
   return out;
 }
 function emptyIn(list) {
-  var gone = (D.versions || []).filter(function (v) { return !list.some(function (p) { return !p.hidden && (!p.for || p.for.indexOf(v.audience) >= 0); }); });
+  var gone = (host.deck.versions || []).filter(function (v) { return !list.some(function (p) { return !p.hidden && (!p.for || p.for.indexOf(v.audience) >= 0); }); });
   return gone.length ? '这样' + gone.map(function (v) { return '「' + (v.name.zh || v.id) + '」'; }).join('') + '就一页都不剩了，没做' : '';
 }
 function layOut(list, steps, msg) {
@@ -226,7 +228,7 @@ export function hidePages(files) {
   files = files || chosen();
   var list = pagesNow(), on = !files.every(hiddenPage), turning = files.filter(function (f) { return hiddenPage(f) !== on; });
   if (!on) {
-    var lacks = turning.map(function (f) { return D.langs.filter(function (l) { return !isObj((work[f] || raws[f] || {})[l]); })[0]; }).filter(Boolean)[0];
+    var lacks = turning.map(function (f) { return host.deck.langs.filter(function (l) { return !isObj((work[f] || raws[f] || {})[l]); })[0]; }).filter(Boolean)[0];
     if (lacks) { say('这一页没有' + (/^zh/.test(lacks) ? '中文' : /^en/.test(lacks) ? '英文' : lacks) + '，取消隐藏以后整份稿子拼不出来，先让 AI 补上'); return; }
   }
   turning.forEach(function (f) { list[indexIn(list, f)].hidden = on; });
@@ -271,15 +273,15 @@ export function copyPages(files) {
   landOn(steps.map(function (o) { return o.file; }));
   if (!layOut(list, steps, '复制了 ' + files.length + ' 页，⌘Z 能撤销')) landOn(null);
 }
-export function layoutHere() { var p = pageOf(D.current().el.getAttribute('data-file')); return p ? p.layout : null; }
+export function layoutHere() { var p = pageOf(host.current().el.getAttribute('data-file')); return p ? p.layout : null; }
 export function blankPage(layout) {
-  var o = { file: newPage('page', []), op: 'page-add', after: D.current().el.getAttribute('data-file'), value: layout };
+  var o = { file: newPage('page', []), op: 'page-add', after: host.current().el.getAttribute('data-file'), value: layout };
   landOn([o.file]);
   if (!layOut(pagesNow(), [o], '新建了一页空白页，⌘Z 能撤销')) landOn(null);
 }
 function layoutPic(name) {
-  var pic = el('span', 'sh-pic'), sec = [].filter.call(layersIn(D.current().lang), function (s) { return name === null ? s.getAttribute('data-layer') === 'master' : s.getAttribute('data-name') === name; })[0];
-  pic.style.aspectRatio = D.size.join('/');
+  var pic = el('span', 'sh-pic'), sec = [].filter.call(layersIn(host.current().lang), function (s) { return name === null ? s.getAttribute('data-layer') === 'master' : s.getAttribute('data-name') === name; })[0];
+  pic.style.aspectRatio = host.deck.size.join('/');
   if (sec) pic.appendChild(sec.cloneNode(true));
   return pic;
 }
@@ -297,12 +299,12 @@ export function newPageDlg() {
       b.onclick = function () { [].forEach.call(grid.children, function (o) { o.classList.toggle('on', o === b); }); go.focus(); };
       grid.appendChild(b);
     }
-    add('复制这一页', copyOne, false, function () { copyPages([D.current().el.getAttribute('data-file')]); });
+    add('复制这一页', copyOne, false, function () { copyPages([host.current().el.getAttribute('data-file')]); });
     layoutNames().concat([null]).forEach(function (name) { add(name === null ? '无' : name, layoutPic(name), name === now, function () { blankPage(name); }); });
     body.appendChild(grid);
     go.onclick = function () { var run = grid.querySelector('.on')._run; closeDlg(); left.focus(); run(); };
     foot.appendChild(go);
-    [].forEach.call(grid.querySelectorAll('.sh-pic > .slide'), function (s) { s.style.setProperty('--k', s.parentNode.clientWidth / D.size[0]); });
+    [].forEach.call(grid.querySelectorAll('.sh-pic > .slide'), function (s) { s.style.setProperty('--k', s.parentNode.clientWidth / host.deck.size[0]); });
     grid.querySelector('.on').scrollIntoView({ block: 'nearest' });
     go.focus();
   });

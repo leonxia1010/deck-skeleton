@@ -1,16 +1,19 @@
-import { $, D, el, has, keep, num, post, same, stage, t } from './dom.js';
+import { el, keep, num, post, same, stage, t } from './dom.js';
 import { addr, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES } from './address.js';
 import { COLOURS, marks, say, tip } from './chrome.js';
-import { act, flush, keepStored, local, opAt, opFor, rawOf, sending } from './doc.js';
+import { gesture, menuItem } from './commands.ts';
+import { redrawSide } from './comments.js';
+import { act, applied, flush, keepStored, local, opAt, opFor, rawOf, sending } from './doc.js';
 import { left } from './pages.js';
 import { under } from './pop.js';
 import { commit, cur, start, unitAt } from './text.js';
-import { masterOn, openRight, view } from './ui.js';
+import { editing, inMaster, ui, working } from './ui.ts';
+import * as host from './host.ts';
 
 function masterWhy(target) {
   var m = target.closest(MASTER), name = m && m.getAttribute('data-layout');
   if (!m) return '';
-  if (masterOn) return t('这是母版里的，在左边点「母版」改', 'This is on the master. Pick Master on the left to edit it');
+  if (inMaster()) return t('这是母版里的，在左边点「母版」改', 'This is on the master. Pick Master on the left to edit it');
   return name ? t('这是版式「' + name + '」里的，按 M 到母版视图里改', 'This is on the layout “' + name + '”. Press M to edit it in Master view') : t('这是母版里的，按 M 到母版视图里改', 'This is on the master. Press M to edit it in Master view');
 }
 export function whyNot(target) {
@@ -41,7 +44,7 @@ function half(v) { return Math.round(v); }
 function isBlock(n) { return !!n && n.nodeType === 1 && n.classList.contains('b') && n.hasAttribute('data-id'); }
 export function kindOf(n) { return n.getAttribute('data-kind'); }
 function visible(n) { return n.getClientRects().length > 0; }
-export function picked() { var page = D.current().el; return sels.map(nodeAt).filter(function (n) { return n && page.contains(n) && visible(n); }); }
+export function picked() { var page = host.current().el; return sels.map(nodeAt).filter(function (n) { return n && page.contains(n) && visible(n); }); }
 export function one() { var p = picked(); return p.length === 1 ? p[0] : null; }
 function hull(fs) {
   fs = fs.filter(Boolean);
@@ -72,9 +75,9 @@ export function origin(n) {
 }
 export function frame(n) { var f = own(n), o = origin(n); return f && [f[0] + o[0], f[1] + o[1], f[2], f[3]]; }
 function turn(n) { var m = /rotate\(([-\d.]+)deg\)/.exec(n.style.transform || ''); return m ? +m[1] : 0; }
-function zoom() { var page = D.current().el; return page.getBoundingClientRect().width / page.offsetWidth; }
-function slideOf(r) { var s = D.current().el.getBoundingClientRect(), k = zoom() * SCALE; return [(r.left - s.left) / k, (r.top - s.top) / k, r.width / k, r.height / k]; }
-function onScreen(f) { var s = D.current().el.getBoundingClientRect(), k = zoom() * SCALE; return { left: s.left + f[0] * k, top: s.top + f[1] * k, width: f[2] * k, height: f[3] * k }; }
+function zoom() { var page = host.current().el; return page.getBoundingClientRect().width / page.offsetWidth; }
+function slideOf(r) { var s = host.current().el.getBoundingClientRect(), k = zoom() * SCALE; return [(r.left - s.left) / k, (r.top - s.top) / k, r.width / k, r.height / k]; }
+function onScreen(f) { var s = host.current().el.getBoundingClientRect(), k = zoom() * SCALE; return { left: s.left + f[0] * k, top: s.top + f[1] * k, width: f[2] * k, height: f[3] * k }; }
 function seen(n) { return turn(n) && !ghost[refKey(refOf(n))] ? slideOf(n.getBoundingClientRect()) : frame(n); }
 function lineEnds(n) {
   var b = rawOf(n), m = b && typeof b.line === 'string' ? /^\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*->\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*$/.exec(b.line) : null;
@@ -83,7 +86,7 @@ function lineEnds(n) {
   return [x + +m[1], y + +m[2], x + +m[3], y + +m[4]];
 }
 function chain(target) {
-  var list = [], sec = D.current().el;
+  var list = [], sec = host.current().el;
   if (!sec.contains(target) || target.closest(MASTER)) return [];
   for (var n = target; n && n !== sec; n = n.parentElement) if (isBlock(n)) list.unshift(n);
   for (var k = 0; k < list.length - 1; k++) if (list[k].style.transform) list = list.slice(0, k + 1);
@@ -97,7 +100,7 @@ export function select(nodes) {
   if (list.length && !cur) getSelection().removeAllRanges();
   placeBox();
   marks();
-  if (D.right && has('rv-open') && D.right.tab() === 'fm') D.right.redraw();
+  if (ui.side === 'format') redrawSide();
 }
 function toggle(list) {
   var p = picked(), it = list.filter(function (x) { return !p.some(function (n) { return n !== x && x.contains(n); }); })[0] || list[list.length - 1];
@@ -105,7 +108,7 @@ function toggle(list) {
 }
 
 function guide(gx, gy) {
-  var o = D.current().el.getBoundingClientRect(), k = zoom() * SCALE;
+  var o = host.current().el.getBoundingClientRect(), k = zoom() * SCALE;
   guideX.style.cssText = gx == null ? '' : 'display:block;left:' + (o.left + gx * k) + 'px;top:' + o.top + 'px;width:1px;height:' + o.height + 'px';
   guideY.style.cssText = gy == null ? '' : 'display:block;top:' + (o.top + gy * k) + 'px;left:' + o.left + 'px;height:1px;width:' + o.width + 'px';
 }
@@ -121,7 +124,7 @@ function nearest(start, size, lines) {
   return best;
 }
 function snapLines(moving) {
-  var sec = D.current().el, w = sec.offsetWidth / SCALE, h = sec.offsetHeight / SCALE, x = [0, w / 2, w], y = [0, h / 2, h];
+  var sec = host.current().el, w = sec.offsetWidth / SCALE, h = sec.offsetHeight / SCALE, x = [0, w / 2, w], y = [0, h / 2, h];
   [].forEach.call(document.querySelectorAll('#guides .fz-v'), function (g) { x.push(num(g.style.left) / SCALE); });
   [].forEach.call(document.querySelectorAll('#guides .fz-h'), function (g) { y.push(num(g.style.top) / SCALE); });
   [].forEach.call(sec.querySelectorAll('.b[data-id]'), function (n) {
@@ -252,7 +255,7 @@ function carry(e, nodes, handle) {
   };
 }
 function lasso(e) {
-  var sx = e.clientX, sy = e.clientY, base = e.shiftKey ? picked() : [], page = D.current().el, before = picked(), dropped = false;
+  var sx = e.clientX, sy = e.clientY, base = e.shiftKey ? picked() : [], page = host.current().el, before = picked(), dropped = false;
   var blocks = [].filter.call(page.querySelectorAll('.b[data-id]:not([data-master])'), function (n) { return n.parentElement === page && visible(n); });
   var whole = blocks.map(function (n) { return [n, onScreen(seen(n))]; });
   function stop() { lassoEl.style.cssText = ''; cancelDrag = null; }
@@ -296,7 +299,7 @@ function hit(e) {
   return e.target;
 }
 function onPress(e) {
-  if (view !== 'edit' || e.button || !local || sending || has('rv-pick') || $('ov').classList.contains('open')) return;
+  if (!working() || e.button || !local || sending) return;
   if (cur && cur.el.contains(e.target)) return;
   var target = hit(e), list = chain(target), master = masterWhy(target);
   var a = document.activeElement;
@@ -325,15 +328,15 @@ function handleOn(n, d) {
   };
 }
 export function placeBox(fs, ends) {
-  var p = picked(), words = cur && D.current().el.contains(cur.el) ? cur.el.closest('.b[data-id]') : null;
+  var p = picked(), words = cur && host.current().el.contains(cur.el) ? cur.el.closest('.b[data-id]') : null;
   marksEl.innerHTML = '';
-  if (view === 'edit' && p.length > 1) p.forEach(function (n, j) {
+  if (editing() && p.length > 1) p.forEach(function (n, j) {
     var r = onScreen(fs ? fs[j] : seen(n)), i = el('i');
     i.style.cssText = 'left:' + (r.left - 4) + 'px;top:' + (r.top - 4) + 'px;width:' + (r.width + 8) + 'px;height:' + (r.height + 8) + 'px';
     marksEl.appendChild(i);
   });
   var n = words || (p.length === 1 ? p[0] : null);
-  if (view !== 'edit' || !n) { frameEl.style.display = 'none'; return; }
+  if (!editing() || !n) { frameEl.style.display = 'none'; return; }
   var f = fs && !words ? fs[0] : frame(n), a = onScreen(f), deg = words ? 0 : turn(n);
   frameEl.style.cssText = 'display:block;left:' + (a.left - 4) + 'px;top:' + (a.top - 4) + 'px;width:' + (a.width + 8) + 'px;height:' + (a.height + 8) + 'px' + (deg ? ';transform:rotate(' + deg + 'deg)' : '');
   frameEl.className = words ? 'sh-typing' : '';
@@ -371,7 +374,7 @@ export function placeBox(fs, ends) {
   });
 }
 export function warnAfter() {
-  var list = checkAfter.map(nodeAt).filter(Boolean), page = D.current().el, w = page.offsetWidth / SCALE, h = page.offsetHeight / SCALE;
+  var list = checkAfter.map(nodeAt).filter(Boolean), page = host.current().el, w = page.offsetWidth / SCALE, h = page.offsetHeight / SCALE;
   checkAfter = [];
   list.some(function (n) {
     var f = seen(n);
@@ -391,7 +394,7 @@ export function nudge(dx, dy) {
   p.forEach(function (n) { shift(n, frame(n)); });
   placeBox();
 }
-function align(a) {
+export function align(a) {
   var p = picked(), X = /^(l|cx|r|dx)$/.test(a), key = X ? 0 : 1, len = X ? 2 : 3, spread = /^d/.test(a);
   if (p.length < (spread ? 3 : 2)) return;
   if (p.some(isKeep)) { tip(KEEP_WHY); return; }
@@ -411,9 +414,7 @@ function align(a) {
   act(list);
 }
 export function pickAlign(btn) {
-  under(btn, [['左对齐', 'l'], ['水平居中', 'cx'], ['右对齐', 'r'], ['顶对齐', 't'], ['垂直居中', 'cy'], ['底对齐', 'b'], ['横向等距', 'dx'], ['纵向等距', 'dy']].map(function (a) {
-    return [a[0], /^d/.test(a[1]) && picked().length < 3 ? '' : function () { align(a[1]); }];
-  }));
+  under(btn, ['align-left', 'align-center-x', 'align-right', 'align-top', 'align-center-y', 'align-bottom', 'distribute-x', 'distribute-y'].map(function (id) { return menuItem(id); }));
 }
 export function remove() {
   var p = picked();
@@ -429,12 +430,12 @@ export function fillWith(nodes, v) {
   act(list);
 }
 export function fills() {
-  var sec = D.current().el;
+  var sec = host.current().el;
   return COLOURS.map(function (name) { return [name, '#' + name, getComputedStyle(sec).getPropertyValue('--' + name).trim()]; }).concat([['无填充', null, '']]);
 }
 export function pickFill(btn) {
   var nodes = fillable(picked());
-  under(btn, fills().map(function (f) { return [f[0], function () { fillWith(nodes, f[1]); }, f[2]]; }).concat([['更多颜色…', function () { openRight('fm'); }]]));
+  under(btn, fills().map(function (f) { return [f[0], function () { fillWith(nodes, f[1]); }, f[2]]; }).concat([menuItem('fill-more')]));
 }
 
 var picker = el('input'), pickFor = null;
@@ -453,13 +454,13 @@ function useImage(n, file) {
       list.push(opAt(r, 'bbox', { value: round(fit) }));
     }
     post('api/asset', { data: reader.result, name: file.name, near: b && typeof b.image === 'string' ? b.image : '' }).then(function (res) {
-      if (res.code !== 200) { D.toast(res.body.error || t('图没存上', 'The image was not stored'), 5000); return; }
-      if (res.body.token) D.applied[res.body.token] = 1;
+      if (res.code !== 200) { host.toast(res.body.error || t('图没存上', 'The image was not stored'), 5000); return; }
+      if (res.body.token) applied[res.body.token] = 1;
       keepStored(res.body.src);
       act([opAt(r, 'image', { src: res.body.src })].concat(list));
       sels = [r];
       placeBox();
-    }, function () { D.toast(t('图没存上：本地服务停了', 'Not stored: the local server stopped'), 4000); });
+    }, function () { host.toast(t('图没存上：本地服务停了', 'Not stored: the local server stopped'), 4000); });
   };
   reader.readAsDataURL(file);
 }
@@ -483,6 +484,13 @@ export function dropGhost(file) { Object.keys(ghost).forEach(function (k) { if (
 export function ghostOps(list) { list.forEach(function (o) { if (o.op === 'bbox') ghost[refKey(o)] = o.value.slice(); }); }
 
 export function mountCanvas() {
+  gesture('select-click', '点一下', '选中一块：框、字、图、表格、线。组里的东西再点一下选中它');
+  gesture('text-edit-start', '双击字', '进去打字');
+  gesture('select-multi-click', '⇧ 点', '多选');
+  gesture('select-lasso', '从空白处拉框', '框住的整块都选上，按住 ⇧ 是加选');
+  gesture('move-drag', '拖', '按住没选中的东西拖，动的是它所在的整块；按住选中的拖，选中几样就一起动；打字时拖虚线框的边，动的是这一块。靠近别的块的边、中线和出血线会吸过去，出红线。拖到一半按 Esc 不挪了。选中后拖八个圆点改大小，图片拖四个角保持比例；线拖两头');
+  gesture('snap-once-off', '⌥ 拖', '这一次不自动贴线；「开始」里的「自动对齐」能一直关掉');
+  gesture('image-replace-dblclick', '双击图片', '换一张图；把图片文件拖到图上也行');
   [frameEl, marksEl, guidesEl, lassoEl].forEach(function (n) { document.body.appendChild(n); });
   addEventListener('click', function (e) {
     if (!justDragged) return;
@@ -490,19 +498,22 @@ export function mountCanvas() {
     e.stopImmediatePropagation();
     e.preventDefault();
   }, true);
+  ['click', 'auxclick'].forEach(function (kind) {
+    addEventListener(kind, function (e) { if (editing() && e.target.closest && e.target.closest('.slide a[href]')) e.preventDefault(); }, true);
+  });
   stage.addEventListener('mousedown', onPress);
   document.addEventListener('mousemove', function (e) {
-    if (e.buttons || view !== 'edit' || !local) return;
-    var on = stage.contains(e.target) && !has('rv-pick') && !(cur && cur.el.contains(e.target)) && chain(hit(e)).length > 0;
+    if (e.buttons || !editing() || !local) return;
+    var on = working() && stage.contains(e.target) && !(cur && cur.el.contains(e.target)) && chain(hit(e)).length > 0;
     document.body.classList.toggle('sh-movable', on);
   });
-  stage.addEventListener('dragstart', function (e) { if (view === 'edit') e.preventDefault(); });
+  stage.addEventListener('dragstart', function (e) { if (editing()) e.preventDefault(); });
   document.body.appendChild(picker);
   stage.addEventListener('dragover', function (e) {
-    if (view === 'edit' && e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
+    if (editing() && e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
   });
   stage.addEventListener('drop', function (e) {
-    if (view !== 'edit' || !e.dataTransfer || !e.dataTransfer.files.length) return;
+    if (!editing() || !e.dataTransfer || !e.dataTransfer.files.length) return;
     e.preventDefault();
     var b = e.target.closest && e.target.closest('.b[data-id]');
     if (b && b.closest(MASTER)) { tip(masterWhy(b)); return; }
@@ -510,12 +521,12 @@ export function mountCanvas() {
     if (!img) tip('把图片拖到要换的那张图上'); else useImage(img, e.dataTransfer.files[0]);
   });
   stage.addEventListener('dblclick', function (e) {
-    if (!local || view !== 'edit' || sending || has('rv-pick') || $('ov').classList.contains('open')) return;
+    if (!working() || !local || sending) return;
     if (cur && cur.el.contains(e.target)) return;
-    var sec = D.current().el;
+    var sec = host.current().el;
     if (!sec.contains(e.target)) return;
     var why = whyNot(e.target);
-    if (why) { D.toast(why, 4000); return; }
+    if (why) { host.toast(why, 4000); return; }
     var img = chain(e.target).filter(function (n) { return kindOf(n) === 'image'; }).pop();
     if (img) { select([img]); pickImage(img); return; }
     var unit = unitAt(e.target);

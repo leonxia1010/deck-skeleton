@@ -296,6 +296,45 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       writeFileSync(join(dir, SUMMARY), JSON.stringify(page));
     }));
 
+  test("编辑视图里什么都没选时按回车、退格，页面不翻", () =>
+    withPage(async () => {
+      await run(`T.go('summary')`);
+      for (const [key, vk] of [["Enter", 13], ["Backspace", 8]] as const) {
+        for (const type of ["rawKeyDown", "keyUp"]) await chrome.call("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk }, session);
+        expect([key, await run(`window.DECK.current().name`)]).toEqual([key, "summary"]);
+      }
+      expect(await ui.thumbCount()).toBe(5);
+    }));
+
+  test("编辑视图里点一段带链接的字：只选中这一块，不跳走；放映时点照常跳", () =>
+    withPage(async () => {
+      await run(`T.go('next')`);
+      const press = async () => {
+        await Bun.sleep(150);
+        const [x, y] = await run(`(() => { const r = T.unit('next', 'contact').querySelector('a').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+        for (const type of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, session);
+        await Bun.sleep(100);
+      };
+      await press();
+      expect([await ui.picked(), await run(`window.DECK.current().name`)]).toEqual(["contact", "next"]);
+      await ui.setView("show");
+      await press();
+      expect(await run(`window.DECK.current().name`)).toBe("cover");
+    }, undefined, dir => {
+      const page = readFileSync(join(dir, NEXT), "utf8");
+      writeFileSync(join(dir, NEXT), page.replaceAll("mailto:expansion@example.com", "#1"));
+    }));
+
+  test("输入法拼字拼到一半时按回车、Esc、退格，都不当命令：还在打字，字不变", () =>
+    withPage(async () => {
+      await run(`(() => { const u = T.start('next', 'steps'); T.pick(u, '三月', 'start'); })()`);
+      const before = await run(`T.unit('next', 'steps').innerHTML`);
+      for (const key of ["Enter", "Escape", "Backspace"]) {
+        await run(`T.unit('next', 'steps').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, isComposing: true, bubbles: true, cancelable: true }))`);
+        expect([key, await run(`!!window.DECK.ed.cur()`), await run(`T.unit('next', 'steps').innerHTML`)]).toEqual([key, true, before]);
+      }
+    }));
+
   test("改表格一格；历史栏能看、能撤这一条", () =>
     withPage(async deck => {
       const file = "pages/03-stores.forge";

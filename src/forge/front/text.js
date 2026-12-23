@@ -1,9 +1,10 @@
-import { copy, D, el, isObj, norm, same, stage, t, without } from './dom.js';
+import { copy, el, isObj, norm, same, stage, t, without } from './dom.js';
 import { DECK_FILE, isLayer, refKey, refOf, SHAPES } from './address.js';
 import { rowOp } from './canvas.js';
 import { marks, refresh, tip } from './chrome.js';
 import { flush, pend, preview, put, record, showClash, sourceOf, track } from './doc.js';
 import { closeBox, near, warnEl } from './pop.js';
+import * as host from './host.ts';
 
 var TYPED = ['tbox', 'preset'].concat(SHAPES);
 var SHIFT = 30, SMALL = 2 / 3;
@@ -110,9 +111,8 @@ function begin(unit, r) {
   unit.classList.add('ed-cur');
   [].forEach.call(unit.querySelectorAll('.bu,[data-field]'), function (n) { n.contentEditable = 'false'; });
   document.body.classList.add('ed-on');
-  unit.addEventListener('keydown', onKey);
   unit.addEventListener('beforeinput', onInput);
-  unit.addEventListener('mousedown', onDown);
+  unit.addEventListener('mousedown', caretMoved);
   unit.addEventListener('paste', onPaste);
   unit.addEventListener('drop', noDrop);
   unit.addEventListener('blur', onBlur);
@@ -128,7 +128,7 @@ export function start(unit, x, y) {
   if (r && r.clash) { showClash(r); return; }
   if (!r) {
     var src = sourceOf(m);
-    if (src === undefined) { D.toast(t('这一块在文件里找不到了，刷新再改', 'This block is no longer in the file. Reload and try again'), 4000); return; }
+    if (src === undefined) { host.toast(t('这一块在文件里找不到了，刷新再改', 'This block is no longer in the file. Reload and try again'), 4000); return; }
     unbreak(unit);
     r = track(Object.assign(m, { src: src, value: src, html: unit.innerHTML, weights: weights(unit), unders: unders(unit), slants: slants(unit) }));
   } else unbreak(unit);
@@ -140,7 +140,7 @@ export function finish() {
   var s = cur;
   if (!s) return;
   cur = null;
-  ['keydown', 'beforeinput', 'mousedown', 'paste', 'drop', 'blur'].forEach(function (name, k) { s.el.removeEventListener(name, [onKey, onInput, onDown, onPaste, noDrop, onBlur][k]); });
+  ['beforeinput', 'mousedown', 'paste', 'drop', 'blur'].forEach(function (name, k) { s.el.removeEventListener(name, [onInput, caretMoved, onPaste, noDrop, onBlur][k]); });
   s.el.removeAttribute('contenteditable');
   s.el.removeAttribute('spellcheck');
   s.el.classList.remove('ed-cur');
@@ -160,7 +160,7 @@ export function commit() {
   if (empty && !r.cell) {
     s.el.innerHTML = s.orig;
     rebreak(s.el);
-    D.toast(t('一段字不能留空，放回原来的字了', 'A block can’t be left empty. The text was put back'), 3000);
+    host.toast(t('一段字不能留空，放回原来的字了', 'A block can’t be left empty. The text was put back'), 3000);
     return;
   }
   var html = s.el.innerHTML;
@@ -410,29 +410,18 @@ function onInput(e) {
   cur.redo = [];
   cur.kind = kind;
 }
-function onDown() { cur.kind = null; }
-function onKey(e) {
-  e.stopPropagation();
-  if (e.isComposing || e.keyCode === 229) return;
-  if (e.key === 'Escape') { e.preventDefault(); commit(); return; }
-  if (e.key === 'Tab') { e.preventDefault(); return; }
-  var mod = e.metaKey || e.ctrlKey;
-  if (/^(Arrow|Home|End|Page)/.test(e.key)) cur.kind = null;
-  if (mod && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) { e.preventDefault(); step(!e.shiftKey && e.key.toLowerCase() === 'z'); return; }
-  if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); bold(); marks(); return; }
-  if (mod && (e.key === 'i' || e.key === 'I')) { e.preventDefault(); italic(); marks(); return; }
-  if (mod && (e.key === 'u' || e.key === 'U')) { e.preventDefault(); underline(); marks(); return; }
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    undoable(function () { if (e.shiftKey) document.execCommand('insertLineBreak'); else breakHere(); });
-    return;
-  }
-  if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && !e.altKey) {
-    var r = selRange(), p = r && r.collapsed ? paraOf(r.startContainer) : null, back = e.key === 'Backspace';
-    var other = p && sibling(p, back ? -1 : 1);
-    if (p && other && atEdge(p, r, !back)) { e.preventDefault(); undoable(function () { if (back) join(other, p); else join(p, other); }); }
-  }
+function edgeOf(back) {
+  var r = selRange(), p = r && r.collapsed ? paraOf(r.startContainer) : null, other = p && sibling(p, back ? -1 : 1);
+  return p && other && atEdge(p, r, !back) ? [p, other] : null;
 }
+export function canMerge(back) { return !!edgeOf(back); }
+export function mergeParas(back) {
+  var at = edgeOf(back);
+  if (at) undoable(function () { if (back) join(at[1], at[0]); else join(at[0], at[1]); });
+}
+export function splitPara() { undoable(breakHere); }
+export function breakLine() { undoable(function () { document.execCommand('insertLineBreak'); }); }
+export function caretMoved() { cur.kind = null; }
 function onPaste(e) {
   e.preventDefault();
   var text = (e.clipboardData || window.clipboardData).getData('text/plain').replace(/\r\n?/g, '\n');
@@ -507,7 +496,7 @@ function wrapIn(r, wrapper, match, change) {
 }
 export function sup() {
   var r = selRange();
-  if (!r || r.collapsed) { D.toast(t('先选中要做上标的字', 'Select the text first'), 2000); return; }
+  if (!r || r.collapsed) { host.toast(t('先选中要做上标的字', 'Select the text first'), 2000); return; }
   var texts = textsIn(r), on = texts.length && texts.every(function (n) { return !!inside(n.parentElement, cur.el, 'sup'); });
   var change = function (root, small) { sized(root, small); };
   if (on) { undoable(function () { wrapIn(r, null, isSup, change); }); return; }
@@ -520,7 +509,7 @@ export function sup() {
 function isColour(n) { return n.hasAttribute('data-c'); }
 export function colour(name) {
   var r = selRange();
-  if (!r || r.collapsed) { D.toast(t('先选中要上色的字', 'Select the text to colour first'), 2000); return; }
+  if (!r || r.collapsed) { host.toast(t('先选中要上色的字', 'Select the text to colour first'), 2000); return; }
   var span = el('span');
   span.setAttribute('data-c', name);
   span.setAttribute('style', 'color:var(--' + (name || 'tx1') + ')');
@@ -535,7 +524,7 @@ function restoreSel() {
 }
 export function askLink() {
   savedRange = selRange();
-  if (!savedRange || savedRange.collapsed) { D.toast(t('先选中要加链接的字', 'Select the text to link first'), 2000); return; }
+  if (!savedRange || savedRange.collapsed) { host.toast(t('先选中要加链接的字', 'Select the text to link first'), 2000); return; }
   var a = (savedRange.startContainer.parentElement || cur.el).closest('a');
   linkInput.placeholder = t('链接地址，回车确认；留空是去掉链接', 'Link address, Enter to confirm; empty removes the link');
   linkInput.value = a && cur.el.contains(a) ? a.getAttribute('href') : 'https://';
@@ -553,7 +542,7 @@ linkInput.onkeydown = function (e) {
   if (e.key === 'Escape') return;
   if (!url || url === 'https://') undoable(function () { document.execCommand('unlink'); });
   else if (/^(https?:\/\/|mailto:|#)/.test(url)) undoable(function () { document.execCommand('createLink', false, url); });
-  else D.toast(t('链接要以 https://、http://、mailto: 或 # 开头', 'A link must start with https://, http://, mailto: or #'), 3000);
+  else host.toast(t('链接要以 https://、http://、mailto: 或 # 开头', 'A link must start with https://, http://, mailto: or #'), 3000);
 };
 linkInput.onblur = function () { if (cur && tools.classList.contains('open')) { tools.classList.remove('open'); restoreSel(); } };
 export function plainOf(v) {

@@ -1,8 +1,9 @@
-import { D, t } from './dom.js';
+import { t } from './dom.js';
 import { busyTyping, redraw } from './comments.js';
+import * as host from './host.ts';
 
 var KEY = 'deck-review:' + location.pathname;
-export var ANCHOR = D.anchor || 'data-e', ANCHORED = '[' + ANCHOR + ']';
+export var ANCHOR = host.deck.anchor || 'data-e', ANCHORED = '[' + ANCHOR + ']';
 export var state = { v: 2, deck: '', pages: {}, all: [], choices: {} }, doneIds = [], replies = {}, dirty = false;
 export var served = false;
 export var serverTarget = {}, legacyLost = {};
@@ -122,7 +123,7 @@ export function flush(force) {
   dirty = false;
   if (served) {
     return syncing = syncing.then(function () { return sync(force === true); })
-      .catch(function () { D.toast(t('没存上：本地服务停了', 'Not saved: the local server stopped'), 4000); });
+      .catch(function () { host.toast(t('没存上：本地服务停了', 'Not saved: the local server stopped'), 4000); });
   }
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
   return Promise.resolve();
@@ -132,7 +133,7 @@ var OLD_TAG = { fix: '要改', keep: '保留', ask: '有疑问', risk: '有风�
 function adopt(s) {
   s = s || {};
   if (s.v === 2) { state = { v: 2, deck: '', pages: s.pages || {}, all: s.all || [], choices: s.choices || {} }; return false; }
-  var out = { v: 2, deck: '', pages: {}, all: [], choices: s.choices || {} }, lang = D.langs[0], any = false;
+  var out = { v: 2, deck: '', pages: {}, all: [], choices: s.choices || {} }, lang = host.deck.langs[0], any = false;
   function first(text, ts) { return [{ by: '', ts: ts || new Date().toISOString(), text: text }]; }
   if ((s.deck || '').trim()) { out.all.push({ id: newId(), kind: 'deck', lang: lang, quote: '', msgs: first(s.deck.trim()) }); any = true; }
   Object.keys(s.pages || {}).forEach(function (name) {
@@ -165,10 +166,10 @@ function snippet2(text) { var x = squash(text); return x.length > 40 ? x.slice(0
 function spotMd(th) {
   if (th.kind === 'area') return '一块区域（左 ' + th.area.x + '，上 ' + th.area.y + '，宽 ' + th.area.w + '，高 ' + th.area.h + '，页面 ' + th.area.W + '×' + th.area.H + '）';
   if (th.kind !== 'el') return '整页';
-  return th.at ? (th.chart ? '图表 ' : '') + (D.anchor ? '块 ' + th.at.e : '<' + th.at.tag + '>') + (th.at.text.trim() ? '「' + short(th.at.text) + '」' : '') + (lost(th) ? '（现在的稿子里找不到这个位置了）' : '') : th.selector || '整页';
+  return th.at ? (th.chart ? '图表 ' : '') + (host.deck.anchor ? '块 ' + th.at.e : '<' + th.at.tag + '>') + (th.at.text.trim() ? '「' + short(th.at.text) + '」' : '') + (lost(th) ? '（现在的稿子里找不到这个位置了）' : '') : th.selector || '整页';
 }
 function threadMd(th, withSpot) {
-  var out = ['- 编号 ' + th.id + (withSpot ? '｜' + (D.langs.length > 1 ? th.lang + '，' : '') + '位置：' + spotMd(th) + (partial(th) ? '｜选中的字「' + th.quote + '」' : '') : '')];
+  var out = ['- 编号 ' + th.id + (withSpot ? '｜' + (host.deck.langs.length > 1 ? th.lang + '，' : '') + '位置：' + spotMd(th) + (partial(th) ? '｜选中的字「' + th.quote + '」' : '') : '')];
   msgs(th).forEach(function (m) { out.push('  - ' + (m.by || '没署名') + (stamp(m.ts) ? '（' + stamp(m.ts) + '）' : '') + '：' + m.text.replace(/\s*\n\s*/g, ' ')); });
   return out;
 }
@@ -176,7 +177,7 @@ function pageMd(name, title) {
   var open = marksOf(name).filter(waiting), pick = state.choices[name];
   if (!open.length && !pick) return [];
   var out = [title, ''];
-  if (pick) out.push('这一页用：' + (pick === 'old' ? '旧版（' + D.compare + '）' : '新版'), '');
+  if (pick) out.push('这一页用：' + (pick === 'old' ? '旧版（' + host.deck.compare + '）' : '新版'), '');
   open.forEach(function (th) { out = out.concat(threadMd(th, true)); });
   if (open.length) out.push('');
   return out;
@@ -184,11 +185,11 @@ function pageMd(name, title) {
 export function toMd() {
   var out = [], deck = state.all.filter(waiting);
   if (deck.length) { out.push('## 整份稿子', ''); deck.forEach(function (th) { out = out.concat(threadMd(th, false)); }); out.push(''); }
-  D.pages.forEach(function (name, k) { out = out.concat(pageMd(name, '## 第 ' + (k + 1) + ' 页 ' + name)); });
+  host.pages().forEach(function (name, k) { out = out.concat(pageMd(name, '## 第 ' + (k + 1) + ' 页 ' + name)); });
   Object.keys(state.pages).forEach(function (name) {
-    if (D.pages.indexOf(name) < 0) out = out.concat(pageMd(name, '## 现在稿子里没有的页面 ' + name));
+    if (host.pages().indexOf(name) < 0) out = out.concat(pageMd(name, '## 现在稿子里没有的页面 ' + name));
   });
-  return '# 批注：' + D.titles[D.langs[0]] + '\n\n' + (out.length ? out.join('\n') : '（没有等着回的批注）\n') +
+  return '# 批注：' + host.deck.titles[host.deck.langs[0]] + '\n\n' + (out.length ? out.join('\n') : '（没有等着回的批注）\n') +
     '\n回复不要改这个文件，也不要改 comments.json。写进 review/replies.json，一个编号下一串回复：\n{"编号": [{"by": "AI", "ts": "2026-01-01T09:00:00Z", "text": "怎么改的，一两句"}]}\n';
 }
 
@@ -223,10 +224,10 @@ export function find(mark, root) {
 }
 export function lost(m) { return !!m.at && served && m.id in serverTarget && serverTarget[m.id] == null; }
 export function upgrade(m, root) {
-  if (m.at || !m.selector || !D.at) return;
+  if (m.at || !m.selector) return;
   var n = bySelector(m, root), quote = squash(m.quote.replace(/…$/, ''));
   if (!n || !n.hasAttribute(ANCHOR) || squash(n.textContent).indexOf(quote) < 0 && snippet(n) !== m.quote) { legacyLost[m.id] = true; return; }
-  m.at = D.at(n);
+  m.at = host.anchorOf(n);
   delete m.selector;
   if (served) serverTarget[m.id] = m.at.e;
   save();
