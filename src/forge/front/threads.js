@@ -34,7 +34,7 @@ export function msgs(th) {
 }
 export function closed(th) { return th.resolved === true || (th.resolved == null && doneIds.indexOf(th.id) >= 0); }
 export function forAi(th) { return th.to !== 'people'; }
-function waiting(th) { var all = msgs(th); return forAi(th) && !closed(th) && all.length && all[all.length - 1].mine; }
+function waiting(th) { var all = msgs(th); return !closed(th) && all.length && all[all.length - 1].mine; }
 function answer(th) { var all = msgs(th), last = all[all.length - 1]; return last && !last.mine && !closed(th) ? last.ts || last.text : null; }
 export function fresh(th) { var now = answer(th); return now !== null && seen[th.id] !== now; }
 export function look(th) {
@@ -186,7 +186,7 @@ function stamp(ts) { var d = new Date(ts); return isNaN(d) ? '' : two(d.getMonth
 function partial(th) { return th.kind === 'el' && !!th.quote && !!th.at && squash(th.quote.replace(/…$/, '')) !== squash(th.at.text) && th.quote !== snippet2(th.at.text); }
 function snippet2(text) { var x = squash(text); return x.length > 40 ? x.slice(0, 40) + '…' : x; }
 function spotMd(th) {
-  if (th.kind === 'area') return '一块区域（左 ' + th.area.x + '，上 ' + th.area.y + '，宽 ' + th.area.w + '，高 ' + th.area.h + '，页面 ' + th.area.W + '×' + th.area.H + '）';
+  if (th.kind === 'area') return '一块区域（左 ' + th.area.x + '，上 ' + th.area.y + '，宽 ' + th.area.w + '，高 ' + th.area.h + '，页面 ' + th.area.W + '×' + th.area.H + (th.blocks ? '，里面是块 ' + th.blocks.join('、') : '') + '）';
   if (th.kind !== 'el') return '整页';
   return th.at ? (th.chart ? '图表 ' : '') + (host.deck.anchor ? '块 ' + th.at.e : '<' + th.at.tag + '>') + (th.at.text.trim() ? '「' + short(th.at.text) + '」' : '') + (lost(th) ? '（现在的稿子里找不到这个位置了）' : '') : th.selector || '整页';
 }
@@ -195,8 +195,8 @@ function threadMd(th, withSpot) {
   msgs(th).forEach(function (m) { out.push('  - ' + (m.by || '没署名') + (stamp(m.ts) ? '（' + stamp(m.ts) + '）' : '') + '：' + m.text.replace(/\s*\n\s*/g, ' ')); });
   return out;
 }
-function pageMd(name, title) {
-  var open = marksOf(name).filter(waiting), pick = state.choices[name];
+function pageMd(name, title, wanted) {
+  var open = marksOf(name).filter(wanted), pick = state.choices[name];
   if (!open.length && !pick) return [];
   var out = [title, ''];
   if (pick) out.push('这一页用：' + (pick === 'old' ? '旧版（' + host.deck.compare + '）' : '新版'), '');
@@ -204,12 +204,13 @@ function pageMd(name, title) {
   if (open.length) out.push('');
   return out;
 }
-export function toMd() {
-  var out = [], deck = state.all.filter(waiting);
+function forAiNow(th) { return forAi(th) && waiting(th); }
+export function toMd(everyone) {
+  var out = [], wanted = everyone ? waiting : forAiNow, deck = state.all.filter(wanted);
   if (deck.length) { out.push('## 整份稿子', ''); deck.forEach(function (th) { out = out.concat(threadMd(th, false)); }); out.push(''); }
-  host.pages().forEach(function (name, k) { out = out.concat(pageMd(name, '## 第 ' + (k + 1) + ' 页 ' + name)); });
+  host.pages().forEach(function (name, k) { out = out.concat(pageMd(name, '## 第 ' + (k + 1) + ' 页 ' + name, wanted)); });
   Object.keys(state.pages).forEach(function (name) {
-    if (host.pages().indexOf(name) < 0) out = out.concat(pageMd(name, '## 现在稿子里没有的页面 ' + name));
+    if (host.pages().indexOf(name) < 0) out = out.concat(pageMd(name, '## 现在稿子里没有的页面 ' + name, wanted));
   });
   return '# 批注：' + host.deck.titles[host.deck.langs[0]] + '\n\n' + (out.length ? out.join('\n') : '（没有等着回的批注）\n') +
     "\n每处理完一条，跑：bun skeleton/cli.js reply <编号> '怎么改的，一两句' --by 名字\n它盖上时间，写进 review/replies.json。不要自己写时间，也不要改这个文件和 comments.json。\n";

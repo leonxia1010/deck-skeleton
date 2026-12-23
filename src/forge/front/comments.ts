@@ -233,7 +233,7 @@ export function copyText(text: string, done: string): void {
   else byHand();
 }
 export function copyComments(): void {
-  copyText(toMd(), t("已复制全部批注", "All comments copied"));
+  copyText(toMd(true), t("已复制全部批注", "All comments copied"));
 }
 export function panelField(): HTMLElement | null {
   const at = document.activeElement;

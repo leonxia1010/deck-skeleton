@@ -252,6 +252,9 @@ describe.skipIf(!hasChrome())("网页上的批注和问 AI（真浏览器）", (
       expect(desk.threads()[0]!.to).toBe("people");
       expect(desk.asks()).toEqual([]);
       expect(desk.review()).not.toContain("等财务的数");
+      await run(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copied = text; } } })`);
+      await ui.command("comment-copy-all");
+      expect(await run(`window.copied`)).toContain("等财务的数");
       await ui.command("comment-panel-toggle");
       await tab("people");
       await run(`document.querySelector('#rv .fe-cc-main').click()`);
@@ -321,6 +324,7 @@ describe.skipIf(!hasChrome())("网页上的批注和问 AI（真浏览器）", (
       await oneAsk(desk);
       expect(desk.threads()[0]!.blocks?.slice().sort()).toEqual(["sub", "title"]);
       expect(desk.threads()[0]!.area).toBeDefined();
+      expect(desk.review()).toMatch(/一块区域（.*里面是块 (title、sub|sub、title)）/);
     }));
 
   test("别的电脑打开：看得到批注，能写留言，没有交给 AI 的入口", () =>
