@@ -571,7 +571,7 @@ export function enterMaster(w, lang) {
   cameFrom = c.index;
   mvNotes = has('nt-open');
   if (D.setNotes) D.setNotes(false);
-  sels = [];
+  dropSels();
   masterOn = true;
   document.body.classList.add('sh-master');
   D.layers(true, layerIndex(w, lang));
@@ -582,7 +582,7 @@ export function enterMaster(w, lang) {
 export function leaveMaster(w, lang) {
   if (!masterOn) return;
   if (cur) commit();
-  sels = [];
+  dropSels();
   masterOn = false;
   document.body.classList.remove('sh-master');
   D.layers(false, cameFrom || 0);
@@ -1160,6 +1160,8 @@ function geometry(into, n) {
   row(g, '大小', [el('span', 'sh-unit', '宽'), field(2, '宽'), el('span', 'sh-unit', '高'), field(3, '高')]);
 }
 
+function dropSels() { sels = []; }
+function followSels(here, lang) { sels = sels.filter(function (r) { return sameWhere(r, here); }).map(function (r) { return Object.assign(addr(here), { lang: lang, id: r.id }); }); }
 export function moveSels(to) { sels.forEach(function (o) { o.file = to(o.file); }); }
 export function clearGhost() { ghost = {}; }
 export function dropGhost(file) { Object.keys(ghost).forEach(function (k) { if (JSON.parse(k)[0] === file) delete ghost[k]; }); }
@@ -1191,7 +1193,7 @@ export function mount() {
     if (view !== 'edit') return;
     var c = D.current();
     var here = whereOf(c.el);
-    sels = sels.filter(function (r) { return sameWhere(r, here); }).map(function (r) { return Object.assign(addr(here), { lang: c.lang, id: r.id }); });
+    followSels(here, c.lang);
     if (masterOn) remember();
     if (D.list() !== lastList) buildThumbs(); else markCur();
     refresh();
@@ -1235,7 +1237,7 @@ export function mount() {
     var img = chain(e.target).filter(function (n) { return kindOf(n) === 'image'; }).pop();
     if (img) { select([img]); pickImage(img); return; }
     var unit = unitAt(e.target);
-    if (unit) { sels = []; start(unit, e.clientX, e.clientY); }
+    if (unit) { dropSels(); start(unit, e.clientX, e.clientY); }
   });
   addEventListener('keydown', function (e) {
     if (!local) return;
@@ -1281,7 +1283,7 @@ export function mount() {
     if (k === 'Enter' && one() && unitAt(one().querySelector(':scope > .tb') || one()) && !whyNot(one())) {
       stop();
       var u = unitAt(one().querySelector(':scope > .tb'));
-      sels = [];
+      dropSels();
       start(u);
       getSelection().selectAllChildren(u);
       return;
