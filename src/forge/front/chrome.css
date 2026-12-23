@@ -107,11 +107,6 @@ body.sh #fe{display:grid}
 #fe-side{grid-area:side;position:relative;overflow:hidden}
 .fe-card{position:absolute;left:8px;right:8px;top:10px;bottom:9px;display:none;flex-direction:column;overflow:hidden;border-radius:14px;background:#fff;box-shadow:var(--fe-lift)}
 .rv-open .fe-card{display:flex}
-.fe-side-head{flex:none;display:flex;align-items:center;gap:2px;padding:9px 9px 9px 8px;border-bottom:1px solid var(--fe-line)}
-.fe-tab{all:unset;box-sizing:border-box;height:31px;padding:0 10px;border-radius:9px;color:#5e5e5e;font-size:15px;line-height:31px;cursor:pointer}
-.fe-tab:hover{color:var(--fe-ink)}
-.fe-tab.on{background:var(--fe-line);color:var(--fe-ink);font-weight:600}
-.fe-tab:focus-visible{outline:2px solid var(--fe-blue);outline-offset:1px}
 .fe-groups{display:flex;flex-direction:column;gap:6px;padding-top:4px}
 .fe-group{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .fe-group-name{flex:none;width:40px;color:var(--fe-dim);font-size:13px}

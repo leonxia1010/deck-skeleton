@@ -70,6 +70,7 @@ const WAY_TO = {
   "comment-show-resolved": ["menu-comment"],
   "comment-copy-all": ["menu-comment"],
   "comment-panel-toggle": "bar",
+  "ask-open": "bar",
   "view-right-toggle": "bar",
   "view-rail-toggle": "bar",
   "view-edit": VIEW,
@@ -99,7 +100,8 @@ const WAY_TO = {
 export type ButtonId = keyof typeof WAY_TO;
 export const BUTTON_IDS = Object.keys(WAY_TO) as ButtonId[];
 
-const OPEN_FORMAT = `((document.body.classList.contains('rv-open') && ${one("#fe-side .fe-tab.on")}.textContent === '属性') || ${one("#fe-r2 [data-cmd=view-right-toggle]")}.click())`;
+const SIDE = `(document.body.classList.contains('rv-open') ? ${one(".fe-side-head")}.dataset.panel : null)`;
+const OPEN_FORMAT = `(${SIDE} === 'format' || ${one("#fe-r2 [data-cmd=view-right-toggle]")}.click())`;
 const FIND = `(id, way) => {
   const seen = n => n && !n.closest('[hidden]') && getComputedStyle(n).visibility !== 'hidden' ? n : null;
   const inFrame = id => /-context-menu$/.test(id) ? document.querySelector('#fe-rail .fe-th.cur [data-cmd=' + id + ']') : [...document.querySelectorAll('#fe-top [data-cmd], #fe-r2 [data-cmd], #fe-dock [data-cmd], #fe-banner.open [data-cmd]')].find(n => n.dataset.cmd === id && seen(n)) || null;
@@ -143,8 +145,8 @@ const ELSEWHERE = {
   "find-replace-all": () => one("#rv .ed-replace .rv-main"),
   "history-undo-one": (which: number | string) => `${typeof which === "number" ? `${MARKS}[${which}]` : `${MARKS}.find(r => r.textContent.includes(${js(which)}))`}.querySelector('.rv-btn')`,
   "history-undo-batch": () => one("#rv .ed-batch .rv-btn"),
-  "comment-scope-all": () => `${all("#rv .rv-seg button")}.find(b => b.textContent.startsWith('全部'))`,
-  "comment-open-list": () => one("#rv .rv-th"),
+  "comment-scope-all": () => named(all("#rv .fe-seg button"), "全部"),
+  "comment-open-list": () => one("#rv .fe-cc-main"),
   "show-exit": () => one("#shb"),
   "show-bar-next": () => one("#next"),
   "show-bar-overview": () => one("#ovb"),
@@ -158,6 +160,7 @@ const PAGE_MENU = ["show-from-current", "page-new-quick", "page-duplicate", "pag
 const OLD_WORDS: Record<string, string> = { "新建一页": "新建页" };
 
 const PANELS = { comments: "批注", format: "属性", history: "历史" };
+const PANEL_BY = { comments: "comment-panel-toggle", format: "view-right-toggle", history: "history-open" } as const;
 
 export class Ui {
   constructor(private readonly run: (js: string) => Promise<any>) {}
@@ -245,7 +248,7 @@ export class Ui {
     return this.run(`(() => { const b = ${button(id)}; return b && b.textContent; })()`);
   }
   tabOn(): Promise<string | null> {
-    return this.run(`document.body.classList.contains('rv-open') ? ${one("#fe-side .fe-tab.on")}.textContent : null`);
+    return this.run(`(${js(PANELS)})[${SIDE}] || null`);
   }
   masterBanner(): Promise<string | null> {
     return this.run(`(${one("#fe-banner.open:not(.fe-warning) .fe-said")} || { textContent: null }).textContent`);
@@ -373,7 +376,7 @@ export class Ui {
     return this.run(`${ELSEWHERE["page-hide-panel"]()}.textContent`);
   }
   openPanel(panel: keyof typeof PANELS): Promise<void> {
-    return this.run(`(() => { if (!${bodyHas("rv-open")}) ${one("#rvb")}.click(); ${all("#fe-side .fe-tab")}.find(b => b.textContent === ${js(PANELS[panel])}).click(); })()`);
+    return this.run(`${SIDE} === ${js(panel)} || ${button(PANEL_BY[panel])}.click()`).then(() => undefined);
   }
   historyTexts(): Promise<string[]> {
     return this.run(`${all("#rv .rv-mark .rv-quote")}.map(n => n.textContent)`);
@@ -421,21 +424,21 @@ export class Ui {
       const shell = window.DECK.shell;
       shell.select(window.DECK.current().el.querySelector('.b[data-id=${js(block)}]'));
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true, cancelable: true }));
-      const card = ${one("#rv-card")};
-      card.querySelector('textarea').value = ${js(text)};
-      card.querySelector('.rv-cfoot .rv-btn').click();
-      card.querySelector('.rv-chead > .rv-x:last-child').click();
-      shell.select(null);
+      const words = ${one(".fe-cbox textarea")};
+      words.value = ${js(text)};
+      words.dispatchEvent(new Event('input'));
+      ${one(".fe-cbox .fe-send")}.click();
     })()`);
   }
-  commentPanel(): Promise<[title: string, wholeDeckOff: boolean, newOff: boolean]> {
-    return this.run(`(() => { const p = ${one("#rv")}; return [p.querySelector('.rv-head b').textContent, p.querySelector('.rv-whole').disabled, p.querySelector('.rv-new').disabled]; })()`);
+  async commentPanel(): Promise<[wholeDeckOff: boolean, newOff: boolean]> {
+    await this.openPanel("comments");
+    return this.run(`[${one("#rv .fe-whole")}.disabled, ${one(".fe-side-head .fe-new")}.disabled]`);
   }
   commentRow(): Promise<number[]> {
-    return this.run(`(() => { const r = ${one("#rv .rv-th")}.getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`);
+    return this.run(`(() => { const r = ${one("#rv .fe-cc-main")}.getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`);
   }
   commentCard(): Promise<string | null> {
-    return this.run(`(() => { const c = ${one("#rv-card")}; return c.classList.contains('open') ? c.textContent : null; })()`);
+    return this.run(`(${one("#rv .fe-cc.on")} || { textContent: null }).textContent`);
   }
 
   notes(): Promise<string | undefined> {

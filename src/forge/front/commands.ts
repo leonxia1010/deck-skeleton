@@ -1,7 +1,9 @@
 import { align, BIG, cancelDrag, dropSels, fillable, kindOf, nudge, one, picked, pickAlign, pickFill, pickImage, remove, select, snapOn, toggleSnap, whyNot } from "./canvas.js";
 import { marks } from "./buttons.ts";
+import { backToLine, closeAsk, openAsk } from "./ask.ts";
 import { refresh } from "./chrome.ts";
-import { cardOpen, closeCard, commentOnPage, copyComments, newComment, panelField, resolvedShown, showResolvedToo } from "./comments.js";
+import { boxOpen, closeBox } from "./comment-box.ts";
+import { closeThread, commentOnPage, copyComments, newComment, panelField, resolvedShown, showResolvedToo, threadOpen } from "./comments.ts";
 import { canRedo, canUndo, discard, redo, save, undo, unsaved } from "./doc.js";
 import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
@@ -16,7 +18,7 @@ import { backToEdit, editing, enter, flipSide, full, go, inMaster, onPages, open
 
 export type Scope = "top" | "typing" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
 type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "I" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "Y" | "Z";
-type Key = Letter | "0" | "?" | "？" | "Enter" | "Escape" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
+type Key = Letter | "0" | "/" | "?" | "？" | "Enter" | "Escape" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
 export type Chord = `${"⌥" | ""}${"⇧" | ""}${"⌘" | ""}${Key}`;
 export type Press = { readonly at?: Spot; readonly key?: string };
 type Words = readonly [zh: string, en: string];
@@ -44,15 +46,17 @@ const typing = () => cur !== null;
 const onlyOne = () => one() as HTMLElement | null;
 const fieldInPanel = () => panelField() as HTMLElement | null;
 const dragging = () => cancelDrag as (() => void) | null;
-const picking = () => ui.mode.is === "pick";
+const picking = () => ui.mode.is === "pick" && ui.mode.for === "comment";
+const pointing = () => ui.mode.is === "pick" && ui.mode.for === "ask";
 const open = (node: Element) => node.classList.contains("open");
 const onLayout = () => inMaster() && host.current().el.getAttribute("data-layer") === "layout";
 const several = (count: number) => () => picked().length >= count;
 const wordsOf = (block: Element) => unitAt(block.querySelector(":scope > .tb") ?? block);
 
 const COMMANDS = {
-  "comment-close": { name: ["关上批注", "Close comment"], keys: ["Escape"], scope: "top", inFields: true, when: cardOpen, run: () => closeCard() },
+  "comment-close": { name: ["关上批注", "Close comment"], keys: ["Escape"], scope: "top", inFields: true, when: () => !menuOpen() && (boxOpen() || (threadOpen() && !ui.asking && ui.mode.is === "idle")), run: () => void (closeBox() || closeThread()) },
   "comment-pick-cancel": { name: ["不挑位置了", "Stop picking"], keys: ["Escape"], scope: "top", inFields: true, when: picking, run: () => enter({ is: "idle" }) },
+  "ask-close": { name: ["收起问 AI", "Close Ask AI"], keys: ["Escape"], scope: "top", inFields: true, when: () => ui.asking && !menuOpen() && (pointing() || !fieldInPanel()), run: () => (pointing() ? backToLine() : closeAsk()) },
   "panel-leave-field": { name: ["离开输入框", "Leave field"], keys: ["Escape"], scope: "top", inFields: true, when: () => fieldInPanel() !== null, run: () => fieldInPanel()?.blur() },
   "page-new-dialog-cancel": { name: ["取消", "Cancel"], keys: ["Escape"], scope: "top", inFields: true, when: ({ key }) => modalOpen() && (!key || !shortcutsOpen()), run: () => closeModal() },
   "shortcuts-close": { name: ["关掉说明", "Close shortcuts"], keys: ["Escape", "?", "？"], scope: "top", inFields: true, when: shortcutsOpen, run: () => closeModal() },
@@ -125,7 +129,7 @@ const COMMANDS = {
   "show-fullscreen": { name: ["全屏", "Full screen"], keys: ["F"], scope: "over", run: () => host.switchFullscreen() },
   "view-overview-close": { name: ["关掉总览", "Close overview"], keys: ["Escape", "O"], scope: "over", run: () => go({ at: "edit" }) },
 
-  "state-master-unavailable": { name: ["母版视图里不能用", "Not in Master view"], keys: ["N", "O", "C", "⌘Enter", "⇧⌘Enter", "⇧⌘M"], scope: "master", inFields: true, run: () => say(MV_NO) },
+  "state-master-unavailable": { name: ["母版视图里不能用", "Not in Master view"], keys: ["N", "O", "C", "/", "⌘Enter", "⇧⌘Enter", "⇧⌘M"], scope: "master", inFields: true, run: () => say(MV_NO) },
 
   "undo": { name: ["撤销", "Undo"], icon: "undo", grey: () => !typing() && !canUndo(), keys: ["⌘Z"], scope: "edit", run: () => (typing() ? step(true) : undo()) },
   "redo": { name: ["重做", "Redo"], icon: "redo", grey: () => !typing() && !canRedo(), keys: ["⇧⌘Z", "⌘Y"], scope: "edit", run: () => (typing() ? step(false) : redo()) },
@@ -174,7 +178,9 @@ const COMMANDS = {
 
   "show-exit": { name: ["回到编辑", "Back to editing"], keys: ["Escape"], scope: "show", when: () => ui.view.at === "show" && ui.view.from === "edit" && !full(), run: () => (full() ? void document.exitFullscreen() : backToEdit()) },
 
-  "comment-new": { name: ["新建批注", "New comment"], tip: "新建批注（⇧⌘M）。选中了东西就挂在它上面；没选就点页面上一处或拖一个框（C）", keys: ["⇧⌘M", "C"], scope: "any", inFields: true, when: onPages, on: picking, run: () => newComment() },
+  "comment-new": { name: ["新建批注", "New comment"], icon: "plus", tip: "新建批注（⇧⌘M）。选中了东西就挂在它上面；没选就点页面上一处或拖一个框（C）", keys: ["⇧⌘M", "C"], scope: "any", inFields: true, when: onPages, on: picking, run: () => newComment() },
+  "ask-open": { name: ["问 AI", "Ask AI"], icon: "ask", keys: ["/"], scope: "edit", when: onPages, on: () => ui.asking, run: () => (ui.asking ? closeAsk() : openAsk()) },
+  "ask-point": { name: ["指一样东西", "Point at something"], icon: "aim", scope: "edit", when: () => ui.asking, on: pointing, run: () => (pointing() ? backToLine() : enter({ is: "pick", for: "ask" })) },
   "lang-switch": { name: ["换语言", "Switch language"], icon: "globe", menu: true, keys: ["L"], scope: "any", when: () => editing() && host.deck.langs.length > 1, run: ({ at }) => (at ? languageMenu(at) : host.switchLanguage()) },
   "audience-switch": { name: ["换给谁看", "Switch version"], icon: "eye", menu: true, keys: ["V"], scope: "any", when: () => editing() && host.versions().length > 1, run: ({ at }) => (at ? audienceMenu(at) : host.switchVersion()) },
   "audience-first": { name: ["回到第一个版本", "Back to the first version"], scope: "edit", when: () => host.versions().length > 1, run: () => pickVersion(host.versions()[0]!.id) },

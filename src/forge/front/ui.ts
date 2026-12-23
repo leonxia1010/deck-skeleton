@@ -1,7 +1,8 @@
 import { addr, DECK_FILE, isLayer, layersIn, sameWhere, whereOf } from "./address.js";
 import { dropSels, followSels, placeBox } from "./canvas.js";
+import { drawAsk } from "./ask.ts";
 import { refresh, room } from "./chrome.ts";
-import { followPage, offered, redrawSide, showMode, showSide } from "./comments.js";
+import { followPage, offered, redrawSide, showMode, showSide } from "./comments.ts";
 import { stage } from "./dom.js";
 import * as host from "./host.ts";
 import { closeMenu } from "./menu.ts";
@@ -13,12 +14,12 @@ import { commit } from "./text.js";
 
 export type Where = { readonly file: string; readonly layout?: string };
 export type Panel = "comments" | "format" | "history";
-export type Mode = { readonly is: "idle" } | { readonly is: "pick" };
+export type Mode = { readonly is: "idle" } | { readonly is: "pick"; readonly for: "comment" | "ask" };
 type Edit = { readonly at: "edit" };
 type Master = { readonly at: "master"; readonly back: { readonly index: number; readonly notes: boolean } };
 type Show = { readonly at: "show"; readonly from: "edit" | null; readonly panes: { readonly notes: boolean | null; readonly side: boolean } };
 export type View = Edit | Master | Show | { readonly at: "over"; readonly back: Edit | Show };
-export type Ui = { readonly view: View; readonly side: Panel | null; readonly mode: Mode; readonly rail: boolean; readonly zoom: number | null };
+export type Ui = { readonly view: View; readonly side: Panel | null; readonly mode: Mode; readonly asking: boolean; readonly rail: boolean; readonly zoom: number | null };
 export type Goal =
   | { readonly at: "edit"; readonly page?: Where; readonly lang?: string }
   | { readonly at: "master"; readonly layer?: Where; readonly lang?: string }
@@ -35,6 +36,7 @@ let base: Edit | Master | Show = { at: "show", from: null, panes: { notes: null,
 let side: Panel | null = null;
 let lastSide: Panel = "comments";
 let mode: Mode = { is: "idle" };
+let asking = false;
 let { rail = true, zoom = null }: { rail?: boolean; zoom?: number | null } = remembered(FRAME) ?? {};
 let pan = { x: 0, y: 0 };
 
@@ -47,6 +49,9 @@ export const ui: Ui = {
   },
   get mode() {
     return mode;
+  },
+  get asking() {
+    return asking;
   },
   get rail() {
     return rail;
@@ -75,6 +80,7 @@ export function full(): boolean {
 export function go(goal: Goal): void {
   if (goal.at === ui.view.at && goal.at !== "over") return;
   commit();
+  setAsking(false);
   if (goal.at === "over") {
     if (goal.back && base.at === "show") backFromShow(base);
     if (!inMaster() && !host.overviewOpen()) host.toggleOverview();
@@ -234,11 +240,19 @@ export function openFind(): void {
   setTimeout(() => document.querySelector<HTMLInputElement>("#rv .ed-replace input")?.focus(), 60);
 }
 export function enter(next: Mode): void {
-  if (next.is === mode.is) return;
+  if (next.is === mode.is && (next.is === "idle" || next.for === (mode as typeof next).for)) return;
   mode = next;
   document.body.classList.toggle("rv-pick", next.is === "pick");
   showMode();
-  if (next.is === "pick") openSide("comments");
+  refresh();
+}
+export function setAsking(on: boolean): void {
+  if (on === asking) return;
+  asking = on;
+  enter({ is: "idle" });
+  drawAsk();
+  followPage();
+  refresh();
 }
 
 export function toggleNotes(): void {

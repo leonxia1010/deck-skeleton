@@ -6,7 +6,7 @@ import { caretMoved, cur } from "./text.js";
 import { editing, inMaster, ui, working } from "./ui.ts";
 
 const FIELDS = "input,textarea,select,[contenteditable]";
-const BUTTONS = ["#rv", "#rv-card", "#fe", "#fe-pop", "#fe-sub", "#fe-modal", "#fe-banner", "#toast"].map(box => `${box} button`).join();
+const BUTTONS = ["#rv", ".fe-cbox", ".fe-pins", "#fe", "#fe-pop", "#fe-sub", "#fe-modal", "#fe-banner", "#toast"].map(box => `${box} button`).join();
 const isTyping = (at: Element | null) => (cur as { readonly el: Element } | null)?.el.contains(at) ?? false;
 
 const NARROW_TO_WIDE: readonly (readonly [Scope, (at: Element | null) => boolean])[] = [

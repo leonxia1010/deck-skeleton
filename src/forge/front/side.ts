@@ -1,40 +1,39 @@
 import { commandButton } from "./buttons.ts";
-import { refresh } from "./chrome.ts";
-import { el } from "./dom.js";
+import { comments, commentTools, drawComments } from "./comment-list.ts";
+import { el, t } from "./dom.js";
+import { action } from "./fields.ts";
+import { history } from "./history.js";
 import { icon } from "./icons.ts";
-import { flipSide, openSide, type Panel, ui } from "./ui.ts";
+import { drawFormat } from "./props.js";
+import { closeSide, editing, flipSide, ui } from "./ui.ts";
 
-const TABS: readonly (readonly [Panel, string])[] = [
-  ["format", "属性"],
-  ["comments", "批注"],
-  ["history", "历史"],
-];
-const card = el("div", "fe-card"), head = el("div", "fe-side-head");
+export const panel: HTMLElement = el("div");
+panel.id = "rv";
+const card = el("div", "fe-card"), head = el("div", "fe-side-head"), body = el("div", "rv-marks");
 
 export function mountSide(side: HTMLElement): void {
-  card.append(head);
   side.append(card);
 }
 export function seatPanel(inCard: boolean): void {
-  (inCard ? card : document.body).append(document.getElementById("rv")!);
+  (inCard ? card : document.body).append(panel);
 }
-export function drawTabs(): void {
-  const x = el("button", "fe-b fe-square") as HTMLButtonElement;
-  x.title = "收起右栏";
-  x.append(icon("close"));
-  x.onclick = () => ui.side && flipSide(ui.side);
-  head.replaceChildren(
-    ...TABS.map(([panel, name]) => {
-      const tab = el("button", `fe-tab${panel === ui.side ? " on" : ""}`, name) as HTMLButtonElement;
-      tab.onclick = () => {
-        openSide(panel);
-        refresh();
-      };
-      return tab;
-    }),
-    el("span", "fe-gap"),
-    x,
-  );
+const title = (words: string) => [el("b", "fe-title", words), el("span", "fe-gap")];
+export function drawSide(): void {
+  const { side } = ui, about = side === "comments", content = about ? comments : body;
+  if (!side) return;
+  const close = action(icon("close"), () => (editing() ? flipSide(side) : closeSide()), t("收起", "Close"), "fe-square");
+  head.dataset.panel = side;
+  head.replaceChildren(...(about ? commentTools() : title(side === "format" ? "属性" : t("改动历史", "History"))), close);
+  if (content.parentNode !== panel) panel.replaceChildren(content);
+  if (editing()) card.prepend(head);
+  else panel.prepend(head);
+  panel.classList.toggle("fe-comments", about);
+  if (about) drawComments();
+  else {
+    body.replaceChildren();
+    if (side === "format") drawFormat(body);
+    else history(body);
+  }
 }
 
 const GROUPS = [

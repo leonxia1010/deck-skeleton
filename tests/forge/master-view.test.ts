@@ -460,23 +460,23 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
       await until("用文件里的", () => run(`window.DECK.unsaved() === 0`));
     }));
 
-  test("母版视图里右栏批注进不去：标题不写第几页，对整份稿子说一句和新建批注是灰的，点页面批注不打开；退出后都回来", () =>
+  test("母版视图里右栏批注进不去：对整份稿子说一句和新建批注是灰的，点页面批注不打开；退出后都回来", () =>
     withDeck(async () => {
       await run(`T.go('stores')`);
       await ui.addComment("title", "标题再短一点");
-      expect(await ui.commentPanel()).toEqual(["第 3 页", false, false]);
+      expect(await ui.commentPanel()).toEqual([false, false]);
       await enter();
-      expect(await ui.commentPanel()).toEqual(["母版视图", true, true]);
+      expect(await ui.commentPanel()).toEqual([true, true]);
       await ui.command("comment-scope-all");
       await click(await ui.commentRow());
       expect([await ui.commentCard(), await ui.toast(), await run(`T.here()`)]).toEqual([null, MV_NO, "内页"]);
       await chrome.call("Input.dispatchKeyEvent", { type: "keyDown", key: "m", text: "m" }, session);
       await chrome.call("Input.dispatchKeyEvent", { type: "keyUp", key: "m" }, session);
-      expect(await ui.commentPanel()).toEqual(["第 3 页", false, false]);
+      expect(await ui.commentPanel()).toEqual([false, false]);
       await ui.command("comment-open-list");
       const opened = await ui.commentCard();
       expect(opened).toContain("标题再短一点");
-      expect(opened).not.toContain("原来挂的地方");
+      expect(opened).not.toContain("找不到了");
     }));
 
   const typeName = async (name: string, end: "Enter" | "Escape") => {

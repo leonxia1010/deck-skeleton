@@ -204,7 +204,7 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       expect(await ui.warning()).toBe(null);
     }));
 
-  test("右边的卡片：两个开关各开各的页签，再点一次收起来；页签之间能换", () =>
+  test("右边的卡片：属性和批注两个开关各开各的，再点一次收起来；改动历史从菜单里开", () =>
     withDeck(async () => {
       expect(await ui.tabOn()).toBe(null);
       await ui.command("view-right-toggle");
@@ -236,7 +236,7 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
     withDeck(async () => {
       await go("summary");
       await mouse(...(await middleOf("title")), "right");
-      expect([await ui.picked(), await ui.menuWords()]).toEqual(["title", ["改字 ↩", "写批注 ⇧⌘M", "-", "删掉 ⌫"]]);
+      expect([await ui.picked(), await ui.menuWords()]).toEqual(["title", ["改字 ↩", "写批注 ⇧⌘M", "问 AI /", "-", "删掉 ⌫"]]);
       await key("Escape");
       const [x, y] = await run(`(() => { const r = window.DECK.current().el.getBoundingClientRect(); return [r.left + 6, r.bottom - 6]; })()`);
       await mouse(x, y, "right");
@@ -274,7 +274,7 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       await key("Escape");
       expect(await ui.overviewShown()).toBe(false);
       await run(`document.querySelector('#rvb').click()`);
-      expect(await run(`(() => { const r = document.querySelector('#rv').getBoundingClientRect(); return [r.right === innerWidth, r.height === innerHeight, document.querySelectorAll('#rv .rv-new, #rv .rv-whole').length]; })()`)).toEqual([true, true, 2]);
+      expect(await run(`(() => { const r = document.querySelector('#rv').getBoundingClientRect(); return [r.right === innerWidth, r.height === innerHeight, document.querySelectorAll('#rv .fe-new, #rv .fe-whole').length]; })()`)).toEqual([true, true, 2]);
       expect(await run(`[...document.querySelectorAll('[id^=fe]')].map(n => n.id)`)).toEqual([]);
       await run(`document.querySelector('#rvb').click()`);
     }, { ip: "192.168.1.20" }));
@@ -286,6 +286,9 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       const look = async () => (await ui.buttonsSeen()).forEach(id => seen.add(id));
       const walk = async () => (await ui.commands()).forEach(id => seen.add(id));
       await walk();
+      await ui.command("ask-open");
+      await look();
+      await key("Escape");
       await ui.command("page-layout-menu");
       await key("Escape");
       await run(`(() => { const D = window.DECK; D.show(1); const u = D.current().el.querySelector('.b[data-id="title"] > .tb'); D.ed.start(u); getSelection().selectAllChildren(u); document.execCommand('insertText', false, '改了'); })()`);
