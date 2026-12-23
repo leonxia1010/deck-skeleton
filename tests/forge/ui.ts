@@ -225,6 +225,31 @@ export class Ui {
     return this.run(`(() => { const s = ${one("#fe-top [data-cmd=save]")}; return s.closest('[hidden]') ? null : s.textContent; })()`);
   }
 
+  buttonsSeen(): Promise<string[]> {
+    return this.run(`[...document.querySelectorAll('button[data-cmd]')].filter(b => b.getBoundingClientRect().width > 0 && getComputedStyle(b).visibility !== 'hidden').map(b => b.dataset.cmd)`);
+  }
+  shortcutsListed(): Promise<string[]> {
+    return this.run(`[...document.querySelectorAll('#fe-modal.open .fe-shortcuts [data-cmd]')].flatMap(p => p.dataset.cmd.split(' '))`);
+  }
+  shortcutsOpen(): Promise<boolean> {
+    return this.run(`!!${one("#fe-modal.open .fe-shortcuts")}`);
+  }
+  pageWidth(): Promise<number> {
+    return this.run(`Math.round(window.DECK.current().el.getBoundingClientRect().width)`);
+  }
+  faceOf(id: ButtonId): Promise<string | null> {
+    return this.run(`(() => { const b = ${button(id)}; return b && b.textContent; })()`);
+  }
+  tabOn(): Promise<string | null> {
+    return this.run(`document.body.classList.contains('rv-open') ? ${one("#fe-side .fe-tab.on")}.textContent : null`);
+  }
+  masterBanner(): Promise<string | null> {
+    return this.run(`(${one("#fe-banner.open:not(.fe-warning) .fe-said")} || { textContent: null }).textContent`);
+  }
+  warning(): Promise<string | null> {
+    return this.run(`(${one("#fe-banner.open.fe-warning .fe-said")} || { textContent: null }).textContent`);
+  }
+
   railShown(): Promise<boolean> {
     return this.run(`(() => { const rail = ${one("#fe-rail")}; return rail.offsetWidth > 0 && getComputedStyle(rail).visibility !== 'hidden'; })()`);
   }
