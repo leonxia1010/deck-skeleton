@@ -19,6 +19,7 @@ export function closeModal(): void {
   veil.replaceChildren();
 }
 export function openModal(kind: Kind, title: string, build: (body: HTMLElement, foot: HTMLElement) => void): void {
+  shown = kind;
   const box = el("div", "fe-box"), head = el("h3", "", title), body = el("div", `fe-${kind}`), foot = el("div", "fe-foot");
   const x = commandButton(kind === "shortcuts" ? "shortcuts-close" : "page-new-dialog-cancel", "bare");
   x.classList.add("fe-x");
@@ -27,7 +28,6 @@ export function openModal(kind: Kind, title: string, build: (body: HTMLElement, 
   box.append(head, body, foot);
   veil.replaceChildren(box);
   veil.classList.add("open");
-  shown = kind;
   build(body, foot);
   if (!foot.childElementCount) foot.remove();
 }

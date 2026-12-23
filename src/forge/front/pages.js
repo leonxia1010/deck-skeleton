@@ -227,8 +227,8 @@ function dragPages(file) {
       if (y < box.top + 30) left.scrollTop -= 12; else if (y > box.bottom - 30) left.scrollTop += 12;
       at = list.length;
       for (var j = 0; j < list.length; j++) { var r = list[j].getBoundingClientRect(); if (y < r.top + r.height / 2) { at = j; break; } }
-      var edge = at < list.length ? list[at].getBoundingClientRect().top : list[list.length - 1].getBoundingClientRect().bottom;
-      dropBar.style.cssText = 'display:block;top:' + (edge - box.top + left.scrollTop - 1) + 'px';
+      var edge = at < list.length ? list[at].getBoundingClientRect().top - 10 : list[list.length - 1].getBoundingClientRect().bottom + 7;
+      dropBar.style.cssText = 'display:block;top:' + (edge - box.top + left.scrollTop) + 'px';
     },
     end: function () {
       if (done) return;

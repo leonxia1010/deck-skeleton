@@ -26,7 +26,7 @@ body.sh #fe-banner.open{display:flex}
 #fe-banner [data-cmd]{background:var(--fe-ctl)}
 @media (max-width:1180px){#fe-banner{font-size:13px}}
 
-body.sh #toast{left:calc(var(--fe-rail) + (100% - var(--fe-rail) - var(--fe-side))/2);bottom:70px;z-index:75;max-width:calc(100% - var(--fe-rail) - var(--fe-side) - 32px);padding:9px 15px;border-radius:11px;background:var(--fe-ink);color:#fff;font:var(--fe-font);box-shadow:0 4px 16px rgba(0,0,0,.2)}
+body.sh #toast{left:calc(var(--fe-rail) + (100% - var(--fe-rail) - var(--fe-side))/2);bottom:70px;z-index:75;max-width:calc(100% - var(--fe-rail) - var(--fe-side) - 32px);padding:9px 15px;border-radius:11px;background:var(--fe-ink);color:#fff;font:var(--fe-font);-webkit-font-smoothing:antialiased;box-shadow:0 4px 16px rgba(0,0,0,.2)}
 body.sh.nt-open #toast{bottom:194px}
 #toast .fe-way{all:unset;margin-left:14px;font-weight:600;color:#a9c6f5;cursor:pointer}
 
@@ -40,7 +40,7 @@ body.sh.nt-open #toast{bottom:194px}
 .fe-shortcuts h4{margin:0 0 3px;font-size:14px;font-weight:600;line-height:20px}
 .fe-shortcuts p{display:flex;justify-content:space-between;gap:12px;margin:0;padding:2px 0;font-size:13px;color:var(--fe-dim)}
 .fe-shortcuts kbd{font:13px/20px -apple-system,sans-serif;color:var(--fe-ink);white-space:nowrap}
-.fe-new-page{display:grid;grid-template-columns:repeat(4,150px);gap:4px;max-width:100%;max-height:60vh;margin:0 -7px;overflow:auto}
+.fe-new-page{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;width:min(650px,calc(100vw - 74px));max-height:60vh;margin:0 -7px;overflow:auto}
 .fe-new-page>button{all:unset;box-sizing:border-box;min-width:0;padding:7px;border-radius:11px;font-size:14px;cursor:pointer}
 .fe-new-page>button:hover{background:#ededed}
 .fe-new-page>button>span:last-child{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
