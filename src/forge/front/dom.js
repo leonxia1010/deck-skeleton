@@ -1,7 +1,7 @@
 export var D = window.DECK, stage = document.getElementById('stage');
 export var NAME = 'deck-editor-name';
 
-function zh() { return /^zh/.test(document.documentElement.lang); }
+export function zh() { return /^zh/.test(document.documentElement.lang); }
 export function t(a, b) { return zh() ? a : b; }
 export function el(tag, cls, text) {
   var e = document.createElement(tag);

@@ -1,4 +1,6 @@
-var D = window.DECK, stage = document.getElementById('stage'), bar = document.getElementById('bar');
+import { D, el, stage, t, zh } from './dom.js';
+
+var bar = document.getElementById('bar');
 var KEY = 'deck-review:' + location.pathname;
 var ANCHOR = D.anchor || 'data-e', ANCHORED = '[' + ANCHOR + ']';
 var state = { v: 2, deck: '', pages: {}, all: [], choices: {} }, doneIds = [], replies = {}, dirty = false;
@@ -6,14 +8,6 @@ var served = false, isOpen = false, mode = false, hover = null, showingOld = fal
 var serverTarget = {}, legacyLost = {}, tab = 'rv', needReload = false, fonts = null;
 var scope = 'page', showResolved = false, openId = null, draft = null, seq = 0, drag = null, lastBox = '';
 
-function zh() { return /^zh/.test(document.documentElement.lang); }
-function t(a, b) { return zh() ? a : b; }
-function el(tag, cls, text) {
-  var e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-}
 function me() { try { return (localStorage.getItem('deck-editor-name') || '').trim(); } catch (e) { return ''; } }
 function newId() { return 'm' + Date.now().toString(36) + (seq++ ? seq.toString(36) : ''); }
 function marksOf(name, create) {
@@ -39,6 +33,22 @@ function closed(th) { return th.resolved === true || (th.resolved == null && don
 function waiting(th) { var all = msgs(th); return !closed(th) && all.length && all[all.length - 1].mine; }
 function count(name) { return marksOf(name).filter(function (th) { return !closed(th); }).length; }
 function changed() { document.dispatchEvent(new CustomEvent('deck:comments')); }
+
+function addThread(th, page) {
+  if (th.kind === 'deck') state.all.push(th); else marksOf(page, true).push(th);
+  if (th.at && served) serverTarget[th.id] = th.at.e;
+}
+function reply(th, m) {
+  th.msgs.push(m);
+  if (closed(th)) th.resolved = false;
+}
+function resolve(th, on) { th.resolved = on; }
+function drop(hit) {
+  var list = hit.page ? marksOf(hit.page) : state.all;
+  list.splice(list.indexOf(hit.th), 1);
+}
+function choose(name, v) { if (v) state.choices[name] = v; else delete state.choices[name]; }
+function drawNow() { drawLater = false; redraw(); changed(); }
 
 var saveTimer, base = blank(), rev = '', syncing = Promise.resolve(), drawLater = false;
 function blank() { return { v: 2, deck: '', pages: {}, all: [], choices: {} }; }
@@ -373,15 +383,13 @@ function post(text, quiet) {
   if (draft) {
     var th = { id: newId(), kind: draft.kind, lang: draft.lang, quote: draft.quote, msgs: [m] };
     ['at', 'selector', 'area', 'pin', 'chart'].forEach(function (k) { if (draft[k]) th[k] = draft[k]; });
-    if (th.kind === 'deck') state.all.push(th); else marksOf(draft.page, true).push(th);
-    if (th.at && served) serverTarget[th.id] = th.at.e;
+    addThread(th, draft.page);
     draft = null;
     openId = th.id;
   } else {
     var hit = byId(openId);
     if (!hit) return;
-    hit.th.msgs.push(m);
-    if (closed(hit.th)) hit.th.resolved = false;
+    reply(hit.th, m);
   }
   save();
   if (quiet) return;
@@ -412,11 +420,10 @@ function drawCard() {
   if (th) {
     var more = el('button', 'rv-x', '⋯'), menu = el('div', 'rv-menu'), sure = false;
     var flip = el('button', '', closed(th) ? t('重新打开', 'Reopen') : t('解决', 'Resolve')), del = el('button', '', t('删掉这一串', 'Delete thread'));
-    flip.onclick = function () { var to = !closed(th); keepTyped(); th.resolved = to; save(); if (closed(th)) closeCard(); else redraw(); };
+    flip.onclick = function () { var to = !closed(th); keepTyped(); resolve(th, to); save(); if (closed(th)) closeCard(); else redraw(); };
     del.onclick = function () {
       if (!sure) { sure = true; del.textContent = t('再点一次就删掉', 'Click again to delete'); return; }
-      var list = hit.page ? marksOf(hit.page) : state.all;
-      list.splice(list.indexOf(th), 1);
+      drop(hit);
       save();
       closeCard();
     };
@@ -451,7 +458,7 @@ function drawCard() {
   foot.appendChild(send);
   if (th) {
     var ok = el('button', 'rv-btn', closed(th) ? t('重新打开', 'Reopen') : t('解决', 'Resolve'));
-    ok.onclick = function () { var to = !closed(th); keepTyped(); th.resolved = to; save(); if (closed(th)) closeCard(); else redraw(); };
+    ok.onclick = function () { var to = !closed(th); keepTyped(); resolve(th, to); save(); if (closed(th)) closeCard(); else redraw(); };
     foot.appendChild(ok);
   }
   card.appendChild(foot);
@@ -554,7 +561,7 @@ function render() {
   panel.appendChild(add);
   var whole = field(t('对整份稿子说一句，回车发出', 'Say something about the whole deck, Enter to send'), function (v) {
     if (!v.trim()) return;
-    state.all.push({ id: newId(), kind: 'deck', lang: c.lang, quote: '', msgs: [{ by: me(), ts: new Date().toISOString(), text: v.trim() }] });
+    addThread({ id: newId(), kind: 'deck', lang: c.lang, quote: '', msgs: [{ by: me(), ts: new Date().toISOString(), text: v.trim() }] });
     scope = 'all';
     save();
     render();
@@ -591,7 +598,7 @@ function render() {
   if (D.compare && !D.compareArchive && D.old.indexOf(c.name) >= 0) {
     panel.appendChild(el('p', 'rv-sub', t('这一页用哪版（Tab 对比）', 'Which version to use (Tab to compare)')));
     panel.appendChild(chips([['new', '新版', 'New'], ['old', '旧版 ' + D.compare, 'Old ' + D.compare]], state.choices[c.name] || '', function (v) {
-      if (v) state.choices[c.name] = v; else delete state.choices[c.name];
+      choose(c.name, v);
       save();
       render();
     }));
@@ -781,7 +788,7 @@ export function mount() {
         D.buildError = j.error;
         if (needReload) { if (!editing()) (dirty ? flush() : Promise.resolve()).then(function () { location.reload(); }); return; }
         if (j.review !== rev && !dirty) flush();
-        else if (drawLater && !busyTyping()) { drawLater = false; redraw(); changed(); }
+        else if (drawLater && !busyTyping()) drawNow();
         if (j.fonts !== fonts) {
           fonts = j.fonts;
           fetch('api/fonts').then(function (r) { return r.text(); }).then(function (css) {
