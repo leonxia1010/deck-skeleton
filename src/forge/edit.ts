@@ -26,7 +26,7 @@ type Sheet = Shaped<typeof SHEET>;
 type Cut = Shaped<typeof CUT>;
 type History = { applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
-type Edit = Where & { rev: string; lang: string; id: string; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; moved?: string[] };
+type Edit = Where & { rev: string; lang: string; id: string; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; batch?: string; what?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; moved?: string[] };
 type Doc = { file: string; part: Part; rev: string; text: string; raw: Raw; langs: string[] };
 type Spot = { list: Raw[]; k: number; in?: string };
 
@@ -782,6 +782,7 @@ function parseEdit(body: Json): Edit {
   if (body.revs !== undefined && !(isRaw(body.revs) && Object.values(body.revs).every(r => typeof r === "string"))) throw new BadRequest("revs 要写成 {\"文件\": \"版本\"}");
   if (body.by !== undefined && typeof body.by !== "string") throw new BadRequest("by 要写成文字");
   if (body.join !== undefined && typeof body.join !== "string") throw new BadRequest("join 要写上一步改动的编号");
+  for (const k of ["batch", "what"]) if (body[k] !== undefined && !(body.op === "text" && typeof body[k] === "string" && body[k])) throw new BadRequest(`${k} 要写成文字，只在 op 是 text 时写`);
   const cell = body.cell;
   if (cell !== undefined && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every(n => typeof n === "number" && Number.isInteger(n) && n >= 0))) throw new BadRequest("cell 要写 [行, 格]，从 0 数，只在 op 是 text 时写");
   if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined) throw new BadRequest("挪的时候要写 to：挪到第几个，从 0 数");
@@ -923,8 +924,8 @@ export function edit(root: string, body: Json, shown: Shown): Done {
   const last = history.applied.at(-1);
   const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && (e.op !== "set" || last.what === whatOf(e, steps)) && last.file === e.file && last.layout === e.layout && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
   const all = into ? joinSteps(into.steps, steps) : steps;
-  const what = whatOf(e, all);
-  const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, ...whereOf(doc.part), lang: e.lang, block: e.id, steps: all, ...(what ? { what } : {}) };
+  const what = e.what ?? whatOf(e, all);
+  const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, ...whereOf(doc.part), lang: e.lang, block: e.id, steps: all, ...(e.batch === undefined ? {} : { batch: e.batch }), ...(what ? { what } : {}) };
   if (into) history.applied.pop();
   if (all.length) history.applied.push(change);
   history.undone = [];
@@ -934,10 +935,9 @@ export function edit(root: string, body: Json, shown: Shown): Done {
 
 export type Preview = { file: string; raw: Raw; given: ReadonlyMap<string, Raw>; pages: string[]; added: { at: number; id: string }[]; failed: { at: number; error: string } | null };
 
-export function preview(root: string, body: Json, shown: Shown): Preview {
-  if (!isRaw(body) || typeof body.file !== "string" || !Array.isArray(body.ops)) throw new BadRequest("要写 file 和 ops");
-  const texts = body.texts ?? [];
-  if (!Array.isArray(texts) || !texts.every(op => isRaw(op) && op.op === "text")) throw new BadRequest("texts 里只能写改字：[{\"op\": \"text\", …}]");
+type Desk = { docOf: (file: Json | undefined) => Doc; docs: ReadonlyMap<string, Doc>; pages: () => string[]; added: Preview["added"]; run: (ops: readonly Json[]) => Preview["failed"]; typeIn: (texts: readonly Json[]) => void };
+
+function desk(root: string, home: string | undefined, shown: Shown): Desk {
   const docs = new Map<string, Doc>();
   const docOf = (file: Json | undefined): Doc => {
     if (typeof file !== "string") throw new BadRequest("ops 里的 file 要写成文字");
@@ -958,7 +958,7 @@ export function preview(root: string, body: Json, shown: Shown): Preview {
   const step = (op: Json, at: number): void => {
     if (!isRaw(op)) throw new BadRequest("ops 里每一条都要是 {…}");
     if (LISTS.includes(op.op as Op)) return turn(op);
-    const doc = docOf(op.file ?? body.file);
+    const doc = docOf(op.file ?? home);
     const given = parseEdit({ ...op, file: doc.file, rev: doc.rev }), deck = docOf(DECK_FILE).raw;
     const e = withId(root, given, doc, deck, () => list.map(f => docOf(f).raw));
     if (e.op === "image" && e.data !== undefined) throw new BadRequest("预览里换图要写 src，先用 /api/asset 存图");
@@ -977,25 +977,42 @@ export function preview(root: string, body: Json, shown: Shown): Preview {
     apply(here, e.id, stepsFor(root, here, e, deck), true, lang => label(here.part, lang, e.id));
     if (e.op === "add") added.push({ at, id: e.id });
   };
-  const file = body.file, main = () => docs.get(file)?.raw ?? {};
-  const given = () => new Map([...docs].map(([file, doc]) => [file, doc.raw]));
-  for (const [at, op] of body.ops.entries()) {
-    try {
-      step(op, at);
-    } catch (err) {
-      if (!(err instanceof Conflict || err instanceof BadRequest)) throw err;
-      return { file, raw: main(), given: given(), pages: list, added, failed: { at, error: err.message } };
+  const run = (ops: readonly Json[]): Preview["failed"] => {
+    for (const [at, op] of ops.entries()) {
+      try {
+        step(op, at);
+      } catch (err) {
+        if (!(err instanceof Conflict || err instanceof BadRequest)) throw err;
+        return { at, error: err.message };
+      }
     }
-  }
-  const raw = structuredClone(docOf(file).raw);
-  for (const [at, op] of texts.entries()) {
-    try {
-      step(op, at);
-    } catch (err) {
-      if (!(err instanceof Conflict)) throw err;
+    return null;
+  };
+  const typeIn = (texts: readonly Json[]): void => {
+    for (const [at, op] of texts.entries()) {
+      try {
+        step(op, at);
+      } catch (err) {
+        if (!(err instanceof Conflict)) throw err;
+      }
     }
-  }
-  return { file, raw, given: given(), pages: list, added, failed: null };
+  };
+  return { docOf, docs, pages: () => list, added, run, typeIn };
+}
+
+function typedIn(body: Raw): Json[] {
+  const texts = body.texts ?? [];
+  if (!Array.isArray(texts) || !texts.every(op => isRaw(op) && op.op === "text")) throw new BadRequest("texts 里只能写改字：[{\"op\": \"text\", …}]");
+  return texts;
+}
+
+export function preview(root: string, body: Json, shown: Shown): Preview {
+  if (!isRaw(body) || typeof body.file !== "string" || !Array.isArray(body.ops)) throw new BadRequest("要写 file 和 ops");
+  const file = body.file, texts = typedIn(body), { docOf, docs, pages, added, run, typeIn } = desk(root, file, shown);
+  const failed = run(body.ops);
+  const raw = failed ? (docs.get(file)?.raw ?? {}) : structuredClone(docOf(file).raw);
+  if (!failed) typeIn(texts);
+  return { file, raw, given: new Map([...docs].map(([name, doc]) => [name, doc.raw])), pages: pages(), added, failed };
 }
 
 export function storeAsset(root: string, body: Json): { src: string } {
@@ -1299,50 +1316,65 @@ function textKeyOf(block: Raw): string | null {
   return SHAPES.find(k => k in block) ?? null;
 }
 
-export type Hit = Where & { page: string; lang: string; id: string; cell: string; old: string; new: string };
+type Hit = Where & { page: string; lang: string; id: string; cell: string; old: string; new: string };
+type Found = Omit<Hit, "cell"> & { cell: Cell | null; value: Json };
+type Swap = { part: Part; lang: string; block: Raw; spots: { cell: Cell | null; old: Json; now: Json }[]; steps: Step[] };
+
+function swapsIn(doc: Doc, langs: readonly string[], find: string, to: string): Swap[] {
+  const parts: Part[] = doc.file === DECK_FILE ? [{ kind: "master" }, ...layoutsIn(doc.raw).map((name): Part => ({ kind: "layout", name }))] : [doc.part];
+  return parts.flatMap(part => langs.flatMap(lang => walk(blocksOf(doc.raw, part, lang)).flatMap(block => {
+    const spots: Swap["spots"] = [], steps: Step[] = [];
+    const swap = (cell: Cell | null, old: Json): Json => {
+      const now = swapText(old, find, to)!;
+      if (!same(now, old)) spots.push({ cell, old, now });
+      return now;
+    };
+    const key = textKeyOf(block);
+    if (key !== null) steps.push(keyStep(lang, block, key, swap(null, block[key]!)));
+    if (Array.isArray(block.table)) {
+      const table = block.table.map((row, r) => {
+        const cells = (list: readonly Json[]) => list.map((cell, c) => swap([r, c], cell));
+        return Array.isArray(row) ? cells(row) : isRaw(row) && Array.isArray(row.tr) ? { ...row, tr: cells(row.tr) } : row;
+      });
+      steps.push(keyStep(lang, block, "table", table));
+    }
+    return spots.length ? [{ part, lang, block, spots, steps: steps.filter(s => !same(s.old, s.new)) }] : [];
+  })));
+}
+
+function asked(root: string, body: Raw): { find: string; to: string; langs: string[]; batch: string; what: string } {
+  const { find, to = "" } = body;
+  if (typeof find !== "string" || !find) throw new Conflict("要查找的字是空的");
+  if (typeof to !== "string") throw new BadRequest("to 要写成文字");
+  if (to && !to.trim()) throw new Conflict("替换成的字里只有空白");
+  const all = langsOf(root), wanted = Array.isArray(body.langs) && body.langs.length ? body.langs : all;
+  return { find, to, langs: all.filter(l => wanted.includes(l)), batch: "b" + Date.now().toString(36), what: `全部替换：${find} → ${to}` };
+}
+
+const hitsOf = ({ part, lang, block, spots }: Swap): Found[] =>
+  spots.map(({ cell, old, now }) => ({ ...whereOf(part), page: partName(part), lang, id: block.id as string, cell, old: plain(old), new: plain(now), value: now }));
+
+export function findAll(root: string, body: Json, shown: Shown): { hits: Found[]; batch: string; what: string } {
+  if (!isRaw(body)) throw new BadRequest("要的是一个 JSON 对象");
+  const { find, to, langs, batch, what } = asked(root, body), ops = body.ops ?? [], texts = typedIn(body);
+  if (!Array.isArray(ops)) throw new BadRequest("ops 要写成列表 […]");
+  const { docOf, pages, run, typeIn } = desk(root, undefined, shown), failed = run(ops);
+  if (failed) throw new Conflict(failed.error);
+  typeIn(texts);
+  return { hits: [DECK_FILE, ...pages()].flatMap(file => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)), batch, what };
+}
 
 export function replaceAll(root: string, body: Json, shown: Shown): { hits: Hit[]; batch: string | null; files: string[] } {
   if (!isRaw(body)) throw new BadRequest("要的是一个 JSON 对象");
-  const { find, to = "", by = "" } = body;
-  if (typeof find !== "string" || !find) throw new Conflict("要查找的字是空的");
-  if (typeof to !== "string" || typeof by !== "string") throw new BadRequest("to 和 by 要写成文字");
-  if (to && !to.trim()) throw new Conflict("替换成的字里只有空白");
-  const all = langsOf(root);
-  const wanted = Array.isArray(body.langs) && body.langs.length ? all.filter(l => (body.langs as Json[]).includes(l)) : all;
+  const { find, to, langs, batch, what } = asked(root, body), { by = "" } = body;
+  if (typeof by !== "string") throw new BadRequest("by 要写成文字");
   const history = body.write === true ? readHistory(root) : null;
-  const batch = "b" + Date.now().toString(36), what = `全部替换：${find} → ${to}`;
   const hits: Hit[] = [], made: Change[] = [], files: string[] = [];
   for (const file of forgeFiles(root)) {
-    const doc = load(root, { file }, shown);
-    const parts: Part[] = file === DECK_FILE ? [{ kind: "master" }, ...layoutsIn(doc.raw).map((name): Part => ({ kind: "layout", name }))] : [doc.part];
-    const changes: Change[] = [];
-    for (const part of parts) for (const lang of wanted) {
-      for (const block of walk(blocksOf(doc.raw, part, lang))) {
-        const id = block.id as string, key = textKeyOf(block);
-        const hit = (cell: string, old: Json | undefined, now: Json | undefined) => hits.push({ ...whereOf(part), page: partName(part), lang, id, cell, old: plain(old), new: plain(now) });
-        const steps: Step[] = [];
-        if (key !== null) {
-          const now = swapText(block[key], find, to)!;
-          if (!same(now, block[key])) {
-            hit("", block[key], now);
-            steps.push(keyStep(lang, block, key, now));
-          }
-        }
-        if (Array.isArray(block.table)) {
-          const table = block.table.map((row, r) => {
-            const swap = (cell: Json, c: number) => {
-              const now = swapText(cell, find, to)!;
-              if (!same(now, cell)) hit(`第 ${r + 1} 行第 ${c + 1} 格`, cell, now);
-              return now;
-            };
-            return Array.isArray(row) ? row.map(swap) : isRaw(row) && Array.isArray(row.tr) ? { ...row, tr: row.tr.map(swap) } : row;
-          });
-          if (!same(table, block.table)) steps.push(keyStep(lang, block, "table", table));
-        }
-        if (steps.length) changes.push({ id: changeId(), ts: stamp(), by, op: "text", ...whereOf(part), lang, block: id, steps, batch, what });
-      }
-    }
-    if (!history || !changes.length) continue;
+    const doc = load(root, { file }, shown), swaps = swapsIn(doc, langs, find, to);
+    hits.push(...swaps.flatMap(hitsOf).map(({ value: _, cell, ...hit }) => ({ ...hit, cell: cell ? `第 ${cell[0] + 1} 行第 ${cell[1] + 1} 格` : "" })));
+    if (!history || !swaps.length) continue;
+    const changes = swaps.map(({ part, lang, block, steps }): Change => ({ id: changeId(), ts: stamp(), by, op: "text", ...whereOf(part), lang, block: block.id as string, steps, batch, what }));
     for (const c of changes) apply({ ...doc, part: partOf(c) }, c.block, c.steps, true, lang => label(partOf(c), lang, c.block));
     store(root, doc, shown);
     made.push(...changes);

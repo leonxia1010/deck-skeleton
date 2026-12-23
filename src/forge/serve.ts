@@ -7,14 +7,14 @@ import { Conflict } from "../deck/pages.ts";
 import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
 import { build, pageHtml } from "./build.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
-import { edit, editState, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo } from "./edit.ts";
+import { edit, editState, findAll, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo } from "./edit.ts";
 import { NotImported } from "./import.ts";
 
 type Stamp = Map<string, string>;
 
 const quiet = () => {};
 const KEEP_BUILDS = 8;
-const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/preview", "/api/asset"];
+const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset"];
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sources(root: string): Stamp {
@@ -227,6 +227,7 @@ export class ForgeService {
       const done = replaceAll(this.root, body, this.shown);
       return this.tokened(done, done.files.length > 0);
     });
+    if (req.method === "POST" && path === "/api/find") return this.changeSource(req, body => findAll(this.root, body, this.shown));
     if (req.method !== "GET") return reply(404, "not found", "text/plain");
     if (path === "/" || path === "/index.html") return reply(200, Buffer.concat([readFileSync(this.index), Buffer.from(`<script>window.DECK.servedMtime=${JSON.stringify(this.indexMtime())}</script>\n`)]), "text/html; charset=utf-8");
     if (path === "/api/review") return this.reviewState();
