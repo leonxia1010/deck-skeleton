@@ -72,7 +72,7 @@ export function briefOf(root: string, ask: Ask, by: string, self: Self): string 
     ...placeOf(root, ask),
     ...talkOf(root, ask),
     "",
-    `照技能的写法改 forge 文件，块的 id 不动。${langs.length > 1 ? `这份稿子有 ${langs.join("、")}：意思变了就每种语言一起改，有哪种没改要在回话里说。` : ""}改完跑：`,
+    `照技能的写法改 forge 文件，块的 id 不动。${langs.length > 1 ? `这份稿子有 ${langs.join("、")}：意思变了，或者改的是样子，就每种语言一起改；有哪种没改要在回话里说。` : ""}改完跑：`,
     `  ${self("reply", ask.id, "'怎么改的，一两句'")}`,
     "做不了就跑：",
     `  ${self("reply", ask.id, "--failed", "'为什么做不了'")}`,
