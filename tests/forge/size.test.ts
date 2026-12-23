@@ -3,6 +3,7 @@ import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { builtConfig, cleanUp, hasChrome, newDeck, REPO, spawn, tempDir } from "../harness.ts";
+import { overviewThumbs, Ui } from "./ui.ts";
 
 afterAll(cleanUp);
 
@@ -30,13 +31,11 @@ async function placed(html: string, window: readonly [number, number]): Promise<
     await chrome.call("Emulation.setDeviceMetricsOverride", { width: window[0], height: window[1], deviceScaleFactor: 1, mobile: false }, s);
     await chrome.call("Page.navigate", { url: asUri(html) }, s);
     await chrome.wait("Page.loadEventFired", s);
-    return await evaluate(chrome, s, `(() => {
-      window.DECK.fit();
-      const r = window.DECK.current().el.getBoundingClientRect();
-      document.getElementById('ovb').click();
-      const t = document.querySelector('#ov .thumb').getBoundingClientRect();
-      return { slide: [r.left, r.top, r.width, r.height].map(Math.round), thumb: Math.round(t.height / t.width * 1000) / 1000 };
-    })()`);
+    const run = (js: string) => evaluate(chrome, s, js);
+    const slide = await run(`(() => { window.DECK.fit(); const r = window.DECK.current().el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()`);
+    await new Ui(run).command("show-bar-overview");
+    const thumb = await run(`(() => { const t = ${overviewThumbs}[0].getBoundingClientRect(); return Math.round(t.height / t.width * 1000) / 1000; })()`);
+    return { slide, thumb };
   } finally {
     await chrome.close();
   }

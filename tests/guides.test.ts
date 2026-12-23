@@ -13,14 +13,16 @@ const KINDS = [
     lines: [
       ["", 75, 0, 2, 1080], ["", 1843, 0, 2, 1080], ["标题", 75, 68, 1770, 62], ["", 75, 130, 1770, 74], ["内容", 75, 294, 1770, 701], ["页脚", 75, 1005, 1770, 36],
     ],
+    zh: [["H", "隐藏或显示辅助按钮"], ["G", "显示或隐藏出血线"], ["?", "打开或关闭这张说明"]], en: [["H", "Hide or show controls"], ["G", "Show or hide bleed guides"], ["?", "Open or close this list"]],
   },
   {
     kind: "forge 版", cli: join(REPO, "src", "forge", "cli.ts"), langs: "zh,en",
     lines: [["", 112, 0, 2, 1080], ["", 1808, 0, 2, 1080], ["", 0, 104, 1920, 2], ["", 0, 984, 1920, 2]],
+    zh: [["H", "藏起工具条"], ["G", "出血线"], ["?", "快捷键"]], en: [["H", "Hide or show controls"], ["G", "Bleed guides"], ["?", "Shortcuts"]],
   },
 ];
 
-for (const { kind, cli, langs, lines } of KINDS) describe.skipIf(!hasChrome())(`${kind}的出血线（真浏览器）`, () => {
+for (const { kind, cli, langs, lines, zh: zhRows, en: enRows } of KINDS) describe.skipIf(!hasChrome())(`${kind}的出血线（真浏览器）`, () => {
   let chrome: Chrome, session: string, deck: string;
   const run = (js: string) => evaluate(chrome, session, js);
   const build = (...args: string[]) => {
@@ -35,7 +37,7 @@ for (const { kind, cli, langs, lines } of KINDS) describe.skipIf(!hasChrome())(`
   const drawn = () => run(`[...document.querySelectorAll('#guides i')].filter(i => i.offsetParent).map(i => [i.textContent, i.offsetLeft, i.offsetTop, i.offsetWidth, i.offsetHeight])`);
   const help = async () => {
     await key("?");
-    const rows = await run(`[...document.querySelectorAll('#kbp p')].map(p => [...p.children].map(c => c.textContent))`) as string[][];
+    const rows = await run(`[...document.querySelectorAll('#kbp p, #fe-modal.open .fe-shortcuts p')].map(p => ['kbd', 'span'].map(tag => p.querySelector(tag).textContent))`) as string[][];
     await key("?");
     return rows;
   };
@@ -87,11 +89,11 @@ for (const { kind, cli, langs, lines } of KINDS) describe.skipIf(!hasChrome())(`
     await open("index.html");
     const zh = await help();
     const at = zh.findIndex(r => r[0] === "G");
-    expect(zh.slice(at - 1, at + 2)).toEqual([["H", "隐藏或显示辅助按钮"], ["G", "显示或隐藏出血线"], ["?", "打开或关闭这张说明"]]);
-    expect(zh.slice(at + 2).map(r => r[0])).toEqual(expect.arrayContaining(["C", "N", "P"]));
+    expect(zh.slice(at - 1, at + 2)).toEqual(zhRows);
+    expect((kind === "老版" ? zh.slice(at + 2) : zh).flatMap(r => r[0]!.split("，"))).toEqual(expect.arrayContaining(["C", "N", "P"]));
     expect(zh.filter(r => r[0] === "G").length).toBe(1);
     await key("l");
-    expect((await help()).slice(at - 1, at + 2)).toEqual([["H", "Hide or show controls"], ["G", "Show or hide bleed guides"], ["?", "Open or close this list"]]);
+    expect((await help()).slice(at - 1, at + 2)).toEqual(enRows);
   });
 
   test("对外版和讲者版按 G 没反应，说明里没有 G", async () => {

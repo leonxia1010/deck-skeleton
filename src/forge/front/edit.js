@@ -1,0 +1,49 @@
+import { get, t } from './dom.js';
+import { mountCanvas, one, select } from './canvas.js';
+import { mountChrome } from './chrome.ts';
+import { busy, discard, local, open, redo, save, sending, undo, unsaved, waiting } from './doc.js';
+import { mountFloat } from './float.ts';
+import { mountFind } from './find.ts';
+import { explain, mountNotice } from './notice.ts';
+import { mountOverview } from './overview.ts';
+import { mountPop } from './pop.js';
+import { mountPrint } from './print.ts';
+import { mountProps } from './props.ts';
+import { drawBar, mountShow } from './show.ts';
+import { askLink, bold, colour, commit, current, italic, start, sup, underline } from './text.js';
+import { editing, go, mountUi, query, rememberedLayer } from './ui.ts';
+import * as host from './host.ts';
+
+var startAt = location.hash;
+
+function bar(why) { if (!query.has('show')) explain(why); }
+
+export function mount() {
+  mountPop();
+  mountUi();
+  mountCanvas();
+  [mountOverview, mountShow, mountNotice].forEach(function (mount) { mount(); });
+  addEventListener('beforeunload', function (e) { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
+  host.hang({
+    busy: busy,
+    unsaved: unsaved,
+    ed: { waiting: function () { return waiting > 0 || sending; }, start: start, commit: commit, cur: current, save: save, discard: discard, undo: undo, redo: redo, bold: bold, italic: italic, underline: underline, sup: sup, link: askLink, colour: colour },
+    shell: { view: function () { return editing() ? 'edit' : 'show'; }, set: function (at) { go({ at: at, from: null }); }, select: select, sel: one }
+  });
+  get('api/edit').then(function (res) {
+    if (res.code !== 200) { explain(t('改稿打不开，', 'Editing is off. ') + res.body.error); return; }
+    open(res.body);
+    if (!local) { bar(t('只有开服务的那台电脑能改，这里能看、能批注', 'Only the computer running the server can edit. Here you can view and comment')); return; }
+    mountChrome();
+    [mountFind, mountPrint, mountFloat, mountProps].forEach(function (mount) { mount(); });
+    document.body.classList.add('ed-can');
+    if (query.has('show')) { drawBar(); return; }
+    go({ at: 'edit' });
+    if (startAt) {
+      try { window.history.replaceState(null, "", startAt); } catch (e) {}
+      host.fromHash();
+    }
+    var keptLayer = rememberedLayer();
+    if (keptLayer) go({ at: 'master', layer: keptLayer });
+  }, function () { bar(t('没开本地服务，这里只能看。批注只存在这个浏览器里', 'No local server, so this is view only. Comments stay in this browser')); });
+}

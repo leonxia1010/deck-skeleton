@@ -10,7 +10,9 @@ type Map = { at: (p: Point) => Point; sx: number; sy: number };
 const SIDES = ["left", "top", "width", "height"] as const;
 const round = (n: number) => Math.round(n * 100) / 100;
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
-const isNum = (v: Json | undefined): v is number => typeof v === "number" && Number.isFinite(v);
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+export const isFrame = (v: unknown): v is Frame => Array.isArray(v) && v.length === 4 && v.every(isNum) && v[2]! >= 0 && v[3]! >= 0;
 
 function boxOf(b: Raw): Frame | null {
   const box = Array.isArray(b.bbox) && b.bbox.length === 4 ? b.bbox : null;

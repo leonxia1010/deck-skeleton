@@ -27,7 +27,7 @@ const fail = (msg: string): never => {
   throw new DeckError(msg);
 };
 
-function isRaw(v: Json | undefined): v is Raw {
+export function isRaw(v: Json | undefined): v is Raw {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 

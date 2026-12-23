@@ -17,6 +17,7 @@ import { importTemplate, requireImported, templateOf, untouched } from "./import
 import { create, upgrade } from "./newdeck.ts";
 import { pdf } from "./pdf.ts";
 import { serve } from "./serve.ts";
+import { reply, selfIn, wait } from "./wait.ts";
 
 const MIN_BUN = "1.4.5";
 const USAGE = `用法：bun skeleton/cli.js <命令>
@@ -30,7 +31,9 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   check [--lang 语言]
   import-template <模板.pptx> [--replace]
   fmt
-build、serve、pptx、pdf、check、import-template、fmt 在稿子目录里跑；也可以在命令后面写稿子目录`;
+  wait --by 名字                    等网页上交给 AI 的下一句话，来了就打印出来
+  reply <编号> '怎么改的' [--by 名字] [--failed]
+build、serve、pptx、pdf、check、import-template、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
 type Options = NonNullable<ParseArgsConfig["options"]>;
 const VERSION_OPTIONS = { version: { type: "string" }, presenter: { type: "boolean", default: false } } as const;
@@ -128,6 +131,17 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
     if (!positionals.length) throw new UsageError(`${USAGE}\nimport-template 要写模板文件，如 import-template assets/tpl/模板.pptx`);
     importTemplate(deckRoot(positionals.slice(1)), positionals[0]!, values.replace!);
   } else if (command === "fmt") fmt(rest);
+  else if (command === "wait") {
+    const { values, positionals } = args(rest, { by: { type: "string" } });
+    const by = values.by?.replace(/\s+/g, " ").trim();
+    if (!by) throw new UsageError(`${USAGE}\nwait 要写你是谁，如 wait --by Codex`);
+    await wait(deckRoot(positionals), by, selfIn(positionals[0]));
+  } else if (command === "reply") {
+    const { values, positionals } = args(rest, { by: { type: "string" }, failed: { type: "boolean", default: false } });
+    const [id, said, ...deck] = positionals;
+    if (!id || !said?.trim()) throw new UsageError(`${USAGE}\nreply 要写编号和一两句话，如 reply a1b2c3 '标题缩成一行了'`);
+    reply(deckRoot(deck), id, said.trim(), values.by, values.failed!, selfIn(deck[0]));
+  }
   else {
     console.error(USAGE);
     return 2;

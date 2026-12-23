@@ -4,39 +4,22 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { type ButtonId, editing, midReload, overviewSlides, Ui } from "./ui.ts";
 import { readPptx } from "../pptx.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
 const HELPERS = `(() => {
   const D = window.DECK;
-  const thumbs = () => [...document.querySelectorAll('#sh-left .sh-th')];
   const own = id => [...D.current().el.querySelectorAll('.b[data-id="' + id + '"]')].find(n => !n.closest('[data-master]')) || null;
   window.T = {
     go(page) { D.show(D.list().findIndex(s => s.dataset.page === page)); },
     here() { return D.current().name; },
     list() { return D.list().map(s => s.dataset.page + (s.hasAttribute('data-hidden') ? '（隐藏）' : '')); },
-    thumbs() { return thumbs().map(r => r.querySelector('.slide') ? r.querySelector('.slide').dataset.page : '?'); },
-    off() { return thumbs().flatMap((r, k) => r.classList.contains('off') ? [k + 1] : []); },
-    dirty() { return thumbs().flatMap((r, k) => r.classList.contains('dirty') ? [k + 1] : []); },
-    picks() { return thumbs().flatMap((r, k) => r.classList.contains('pick') ? [k + 1] : []); },
-    mid(k) { const row = thumbs()[k - 1]; row.scrollIntoView({ block: 'nearest' }); const r = row.lastChild.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.height]; },
-    line() { return getComputedStyle(document.querySelector('#sh-left .sh-dropline')).display !== 'none'; },
-    status() { return document.querySelector('#sh-status span').textContent; },
-    tip() { return document.querySelector('#sh-status .sh-tip').textContent; },
-    save() { return document.querySelector('#sh-top .sh-save').textContent; },
-    toast() { return document.getElementById('toast').textContent; },
-    cmd(tab, label) { [...document.querySelectorAll('#sh-top .sh-tabs button')].find(t => t.textContent === tab).click(); return [...document.querySelectorAll('#sh-top .sh-cmd')].find(b => b.textContent === label); },
-    menu() { return [...document.querySelectorAll('#sh-menu.open button')].map(b => b.textContent); },
-    choose(label) { [...document.querySelectorAll('#sh-menu.open button')].find(b => b.textContent === label).click(); },
-    dialog() { return [...document.querySelectorAll('#sh-dlg.open .sh-lay button')].map(b => b.lastChild.textContent + (b.classList.contains('on') ? ' ✓' : '')); },
-    lay(label) { [...document.querySelectorAll('#sh-dlg .sh-lay button')].find(b => b.lastChild.textContent === label).click(); },
-    ok() { document.querySelector('#sh-dlg .sh-go').click(); },
     idle() { return !D.ed.waiting() && !D.busy(); },
     text(id) { const n = own(id); return n && n.querySelector(':scope > .tb').textContent; },
     under(id) { return !!D.current().el.querySelector('[data-master] .b[data-id="' + id + '"], .b[data-master][data-id="' + id + '"]'); },
     type(id, text) { const u = own(id).querySelector(':scope > .tb'); D.ed.start(u); getSelection().selectAllChildren(u); document.execCommand('insertText', false, text); D.ed.commit(); },
     page() { const n = D.current().el.querySelector('[data-field="page"]'); return n && n.textContent; },
-    notes() { return (document.querySelector('#nt .nt-body') || {}).textContent; },
   };
 })()`;
 
@@ -48,6 +31,7 @@ const FIVE = ["cover", "summary", "stores", "sales", "next"];
 
 let chrome: Chrome, session: string;
 const run = (js: string) => evaluate(chrome, session, js);
+const ui = new Ui(run);
 const text = (dir: string, file: string) => readFileSync(join(dir, file), "utf8");
 const raw = (dir: string, file: string) => JSON.parse(text(dir, file));
 const put = (dir: string, file: string, value: unknown) => writeFileSync(join(dir, file), JSON.stringify(value, null, 2) + "\n");
@@ -78,7 +62,7 @@ async function open(prep: (dir: string) => void): Promise<Deck> {
 async function fresh(load: () => Promise<unknown>): Promise<void> {
   await run(`window.oldPage = true`);
   await load();
-  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && document.body.classList.contains('sh')`));
+  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`).catch(midReload));
   await run(HELPERS);
 }
 
@@ -97,17 +81,17 @@ const settled = () => until("预览画完", () => run(`T.idle()`));
 const mouse = (type: string, x: number, y: number, how: Mods & { right?: boolean } = {}) =>
   chrome.call("Input.dispatchMouseEvent", { type, x, y, button: how.right ? "right" : "left", buttons: type === "mouseReleased" ? 0 : how.right ? 2 : 1, clickCount: 1, modifiers: (how.meta ? 4 : 0) + (how.shift ? 8 : 0) }, session);
 async function tap(k: number, how: Mods & { right?: boolean } = {}): Promise<void> {
-  const [x, y] = (await run(`T.mid(${k})`)) as number[];
-  await mouse("mousePressed", x!, y!, how);
-  await mouse("mouseReleased", x!, y!, how);
+  const { x, y } = await ui.thumbBox(k - 1);
+  await mouse("mousePressed", x, y, how);
+  await mouse("mouseReleased", x, y, how);
 }
 async function haul(k: number, to: number, drop = true): Promise<void> {
-  const [x, y] = (await run(`T.mid(${k})`)) as number[], [, end, h] = (await run(`T.mid(${to})`)) as number[];
-  const goal = end! + (to > k ? h! / 3 : -h! / 3);
-  await mouse("mousePressed", x!, y!);
-  for (let n = 1; n <= 5; n++) await mouse("mouseMoved", x!, y! + ((goal - y!) * n) / 5);
+  const { x, y } = await ui.thumbBox(k - 1), end = await ui.thumbBox(to - 1);
+  const goal = end.y + (to > k ? end.height / 3 : -end.height / 3);
+  await mouse("mousePressed", x, y);
+  for (let n = 1; n <= 5; n++) await mouse("mouseMoved", x, y + ((goal - y) * n) / 5);
   if (!drop) return;
-  await mouse("mouseReleased", x!, goal);
+  await mouse("mouseReleased", x, goal);
   await settled();
 }
 const KEYS: Record<string, [string, number]> = { Enter: ["Enter", 13], Delete: ["Delete", 46], Escape: ["Escape", 27], ArrowUp: ["ArrowUp", 38], ArrowDown: ["ArrowDown", 40] };
@@ -122,8 +106,8 @@ async function save(): Promise<void> {
   await key("s", { meta: true });
   await until("保存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
 }
-const press = async (tab: string, label: string) => {
-  await run(`T.cmd('${tab}', '${label}').click()`);
+const press = async (id: ButtonId) => {
+  await ui.command(id);
   await settled();
 };
 const reload = async () => {
@@ -131,7 +115,7 @@ const reload = async () => {
   await fresh(() => chrome.call("Page.reload", {}, session));
 };
 const list = () => run(`T.list()`) as Promise<string[]>;
-const both = async () => [await list(), await run(`T.here()`), await run(`T.status()`)];
+const both = async () => [await list(), await run(`T.here()`), await ui.status()];
 
 const PAGES = `window.DECK.list().map(s => s.dataset.page)`;
 type Target = { targetId: string; type: string };
@@ -160,18 +144,18 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
     withDeck(async deck => {
       const before = files(deck.dir);
       await run(`T.go('summary')`);
-      await press("开始", "新建页");
-      expect(await run(`T.dialog()`)).toEqual(["复制这一页", "内页 ✓", "封面", "无"]);
-      expect(await run(`[...document.querySelectorAll('#sh-dlg .sh-pic')].every(p => { const r = p.getBoundingClientRect(), g = p.closest('.sh-lay').getBoundingClientRect(); return r.width > 60 && r.width < g.width / 4 && Math.abs(r.width / r.height - window.DECK.size[0] / window.DECK.size[1]) < 0.05; })`)).toBe(true);
-      await run(`T.lay('封面')`);
-      await run(`T.ok()`);
+      await press("page-new-dialog");
+      expect(await ui.dialogChoices()).toEqual(["复制这一页", "内页 ✓", "封面", "无"]);
+      expect(await ui.dialogPicturesFit()).toBe(true);
+      await ui.command("page-new-dialog-layout", "封面");
+      await ui.command("page-new-dialog-create");
       await settled();
       const after = ["cover", "summary", "page", "stores", "sales", "next"];
       expect(await both()).toEqual([after, "page", "第 3 页，共 6 页"]);
-      expect([await run(`T.under('hero')`), await run(`T.under('band')`), await run(`T.page()`), await run(`T.save()`), await run(`T.dirty()`), await run(`T.tip()`)]).toEqual([true, false, "3", "有 1 处没保存", [3], "新建了一页空白页，⌘Z 能撤销"]);
+      expect([await run(`T.under('hero')`), await run(`T.under('band')`), await run(`T.page()`), await ui.saveState(), await ui.unsavedPages(), await ui.tip()]).toEqual([true, false, "3", "有 1 处没保存", [3], "新建了一页空白页，⌘Z 能撤销"]);
       expect(files(deck.dir)).toEqual(before);
       await undo();
-      expect([await list(), await run(`T.save()`)]).toEqual([FIVE, "已保存"]);
+      expect([await list(), await ui.saveState()]).toEqual([FIVE, "已保存"]);
       await redo();
       expect(await both()).toEqual([after, "page", "第 3 页，共 6 页"]);
       await save();
@@ -187,18 +171,18 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await tap(2);
       await key("Enter");
       await tap(1, { right: true });
-      expect(await run(`T.menu()`)).toEqual(["从这一页放映", "新建页", "复制这一页", "隐藏这一页", "删除这一页"]);
-      await run(`T.choose('新建页')`);
+      expect(await ui.menu()).toEqual(["从这一页放映", "新建页", "复制这一页", "隐藏这一页", "删除这一页"]);
+      await ui.contextCommand("page-new-quick");
       await settled();
       expect(await list()).toEqual(["cover", "page-2", "summary", "page", "stores", "sales", "next"]);
       await run(`T.go('stores')`);
-      await press("插入", "新建页");
-      expect(await run(`T.dialog().slice(-1)[0]`)).toBe("无 ✓");
+      await press("page-new-dialog");
+      expect((await ui.dialogChoices()).at(-1)).toBe("无 ✓");
       await key("Escape");
-      expect([await run(`T.dialog()`), (await list()).length]).toEqual([[], 7]);
-      await press("插入", "新建页");
-      await run(`T.lay('复制这一页')`);
-      await run(`T.ok()`);
+      expect([await ui.dialogChoices(), (await list()).length]).toEqual([[], 7]);
+      await press("page-new-dialog");
+      await ui.command("page-new-dialog-copy");
+      await ui.command("page-new-dialog-create");
       await settled();
       expect([await run(`T.here()`), await run(`T.text('title')`)]).toEqual(["stores-2", await run(`(T.go('stores'), T.text('title'))`)]);
       await save();
@@ -217,10 +201,12 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await tap(2);
       await key("d", { meta: true });
       expect(await both()).toEqual([["cover", "summary", "summary-2", "stores", "sales", "next"], "summary-2", "第 3 页，共 6 页"]);
-      expect([await run(`T.text('title')`), await run(`T.tip()`)]).toEqual(["还没保存的标题", "复制了 1 页，⌘Z 能撤销"]);
-      const notes = await run(`T.notes()`);
-      expect(notes).toBe(await run(`(T.go('summary'), T.notes())`));
-      expect(notes.length).toBeGreaterThan(5);
+      expect([await run(`T.text('title')`), await ui.tip()]).toEqual(["还没保存的标题", "复制了 1 页，⌘Z 能撤销"]);
+      await ui.showNotes();
+      const notes = await ui.notes();
+      await run(`T.go('summary')`);
+      expect(notes).toBe(await ui.notes());
+      expect(notes!.length).toBeGreaterThan(5);
       await run(`T.go('summary-2')`);
       await run(`T.type('title', '副本的标题')`);
       expect(await run(`(T.go('summary'), T.text('title'))`)).toBe("还没保存的标题");
@@ -237,34 +223,34 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
     withDeck(async deck => {
       await tap(2);
       await tap(4, { meta: true });
-      expect([await run(`T.picks()`), await run(`T.here()`)]).toEqual([[2, 4], "sales"]);
+      expect([await ui.pickedPages(), await run(`T.here()`)]).toEqual([[2, 4], "sales"]);
       await key("d", { meta: true });
-      expect([await list(), await run(`T.picks()`), await run(`T.here()`)]).toEqual([["cover", "summary", "stores", "sales", "summary-2", "sales-2", "next"], [5, 6], "summary-2"]);
+      expect([await list(), await ui.pickedPages(), await run(`T.here()`)]).toEqual([["cover", "summary", "stores", "sales", "summary-2", "sales-2", "next"], [5, 6], "summary-2"]);
       await undo();
       expect(await list()).toEqual(FIVE);
       await tap(2);
       await tap(4, { shift: true });
-      expect(await run(`T.picks()`)).toEqual([2, 3, 4]);
+      expect(await ui.pickedPages()).toEqual([2, 3, 4]);
       await tap(3, { right: true });
-      expect(await run(`T.menu()`)).toEqual(["从这一页放映", "新建页", "复制这 3 页", "隐藏这 3 页", "删除这 3 页"]);
-      await run(`T.choose('隐藏这 3 页')`);
+      expect(await ui.menu()).toEqual(["从这一页放映", "新建页", "复制这 3 页", "隐藏这 3 页", "删除这 3 页"]);
+      await ui.contextCommand("page-hide");
       await settled();
-      expect([await run(`T.off()`), await run(`T.tip()`), await run(`T.save()`)]).toEqual([[2, 3, 4], "隐藏了第 2、3、4 页，⌘Z 能撤销", "有 3 处没保存"]);
+      expect([await ui.hiddenPages(), await ui.tip(), await ui.saveState()]).toEqual([[2, 3, 4], "隐藏了第 2、3、4 页，⌘Z 能撤销", "有 3 处没保存"]);
       await undo();
-      expect(await run(`T.off()`)).toEqual([]);
+      expect(await ui.hiddenPages()).toEqual([]);
       await tap(2);
       await tap(4, { shift: true });
       await key("Delete");
-      expect([await list(), await run(`T.tip()`)]).toEqual([["cover", "next"], "删掉了第 2、3、4 页，保存以后才真删；⌘Z 能撤销"]);
+      expect([await list(), await ui.tip()]).toEqual([["cover", "next"], "删掉了第 2、3、4 页，保存以后才真删；⌘Z 能撤销"]);
       expect(names(deck.dir)).toHaveLength(5);
       await undo();
-      expect([await list(), await run(`T.save()`)]).toEqual([FIVE, "已保存"]);
+      expect([await list(), await ui.saveState()]).toEqual([FIVE, "已保存"]);
       await key("a", { meta: true });
-      expect(await run(`T.picks()`)).toEqual([1, 2, 3, 4, 5]);
+      expect(await ui.pickedPages()).toEqual([1, 2, 3, 4, 5]);
       await key("Delete");
-      expect([await list(), await run(`T.toast()`)]).toEqual([FIVE, "至少要留一页，最后一页不能删"]);
-      await press("开始", "隐藏页");
-      expect([await run(`T.off()`), await run(`T.toast()`)]).toEqual([[], "这样「对内」「对外」「讲者」就一页都不剩了，没做"]);
+      expect([await list(), await ui.toast()]).toEqual([FIVE, "至少要留一页，最后一页不能删"]);
+      await press("page-hide");
+      expect([await ui.hiddenPages(), await ui.toast()]).toEqual([[], "这样「对内」「对外」「讲者」就一页都不剩了，没做"]);
     }));
 
   test("删除页：存了以后文件没了、后面的数字补上；从改动历史里撤掉，那一页回到原处并选中它，文件名和内容一字不差，不用刷新", () =>
@@ -281,10 +267,10 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       expect(raw(deck.dir, "pages/03-sales.forge").zh.blocks[0].tbox).toBe("改名以后还能改");
       await run(`window.stayed = true`);
       const undoRow = async (what: string) => {
-        await key("f", { meta: true });
-        await until("历史列出来", () => run(`[...document.querySelectorAll('#rv .rv-mark')].some(r => r.textContent.includes('${what}'))`));
-        await run(`[...document.querySelectorAll('#rv .rv-mark')].find(r => r.textContent.includes('${what}')).querySelector('.rv-btn').click()`);
-        await until("撤完", () => run(`T.toast() === '已撤掉' && T.idle()`));
+        await ui.command("history-open");
+        await until("历史列出来", () => ui.historyHas(what));
+        await ui.command("history-undo-one", what);
+        await until("撤完", async () => (await ui.toast()) === "撤掉了 1 处" && (await run(`T.idle()`)));
         await run(`window.DECK.toast('')`);
       };
       await undoRow("删页");
@@ -297,22 +283,22 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
     withDeck(async deck => {
       const before = text(deck.dir, "pages/02-summary.forge");
       await run(`T.go('summary')`);
-      await press("开始", "隐藏页");
-      expect([await run(`T.off()`), await run(`T.cmd('开始', '隐藏页').classList.contains('on')`), await run(`(T.go('stores'), T.page())`)]).toEqual([[2], true, "2"]);
-      await run(`window.DECK.shell.set('show')`);
+      await press("page-hide");
+      expect([await ui.hiddenPages(), await ui.isOn("page-hide"), await run(`(T.go('stores'), T.page())`)]).toEqual([[2], true, "2"]);
+      await ui.setView("show");
       expect(await list()).toEqual(["cover", "stores", "sales", "next"]);
-      await run(`window.DECK.shell.set('edit')`);
+      await ui.setView("edit");
       await save();
       expect(text(deck.dir, "pages/02-summary.forge")).toBe(before.replace("{\n", '{\n  "hidden": true,\n'));
       const out = join(deck.dir, "zh.pptx");
       expect(spawn([process.execPath, join(REPO, "src", "forge", "cli.ts"), "pptx", deck.dir, "--lang", "zh", "-o", out], deck.dir).code).toBe(0);
       expect(readPptx(out).slides).toHaveLength(4);
       await run(`T.go('summary')`);
-      await run(`window.DECK.right.open('fm')`);
-      expect(await run(`document.querySelector('#rv .sh-box').textContent + document.querySelector('#rv .sh-box').classList.contains('on')`)).toBe("放映和导出时跳过这一页true");
-      await run(`document.querySelector('#rv .sh-box').click()`);
+      await ui.openPanel("format");
+      expect((await ui.hideLabel()) + (await ui.isOn("page-hide-panel"))).toBe("放映和导出时跳过这一页true");
+      await ui.command("page-hide-panel");
       await settled();
-      expect([await run(`T.off()`), await run(`document.querySelector('#rv .sh-box').classList.contains('on')`)]).toEqual([[], false]);
+      expect([await ui.hiddenPages(), await ui.isOn("page-hide-panel")]).toEqual([[], false]);
       await save();
       expect(text(deck.dir, "pages/02-summary.forge")).toBe(before);
     }));
@@ -320,8 +306,8 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
   test("缺一种语言的隐藏页，取消隐藏时说清楚，不做", () =>
     withDeck(async () => {
       await tap(4);
-      await press("开始", "隐藏页");
-      expect([await run(`T.toast()`), await run(`T.off()`), await run(`T.save()`)]).toEqual(["这一页没有英文，取消隐藏以后整份稿子拼不出来，先让 AI 补上", [4], "已保存"]);
+      await press("page-hide");
+      expect([await ui.toast(), await ui.hiddenPages(), await ui.saveState()]).toEqual(["这一页没有英文，取消隐藏以后整份稿子拼不出来，先让 AI 补上", [4], "已保存"]);
     }, dir => {
       const { en: _, ...rest } = raw(dir, "pages/04-sales.forge");
       put(dir, "pages/04-sales.forge", { hidden: true, ...rest });
@@ -331,34 +317,34 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
     withDeck(async deck => {
       const before = files(deck.dir);
       await haul(4, 1, false);
-      expect(await run(`T.line()`)).toBe(true);
+      expect(await ui.dropLineShown()).toBe(true);
       await key("Escape");
-      expect(await run(`T.line()`)).toBe(false);
-      const [x, y] = (await run(`T.mid(1)`)) as number[];
-      await mouse("mouseReleased", x!, y!);
-      expect([await list(), await run(`T.save()`)]).toEqual([FIVE, "已保存"]);
+      expect(await ui.dropLineShown()).toBe(false);
+      const { x, y } = await ui.thumbBox(0);
+      await mouse("mouseReleased", x, y);
+      expect([await list(), await ui.saveState()]).toEqual([FIVE, "已保存"]);
       await haul(4, 1);
-      expect([await list(), await run(`T.here()`), await run(`T.page()`), await run(`T.tip()`), await run(`T.dirty()`)]).toEqual([["sales", "cover", "summary", "stores", "next"], "sales", "1", "挪到了第 1 页，⌘Z 能撤销", [1]]);
+      expect([await list(), await run(`T.here()`), await run(`T.page()`), await ui.tip(), await ui.unsavedPages()]).toEqual([["sales", "cover", "summary", "stores", "next"], "sales", "1", "挪到了第 1 页，⌘Z 能撤销", [1]]);
       await undo();
       await tap(4);
       await tap(5, { meta: true });
       await haul(4, 2);
-      expect([await list(), await run(`T.picks()`)]).toEqual([["cover", "sales", "next", "summary", "stores"], [2, 3]]);
+      expect([await list(), await ui.pickedPages()]).toEqual([["cover", "sales", "next", "summary", "stores"], [2, 3]]);
       await key("ArrowDown", { meta: true });
       expect(await list()).toEqual(["cover", "summary", "sales", "next", "stores"]);
       await key("ArrowUp", { meta: true });
       await key("ArrowUp", { meta: true });
       expect(await list()).toEqual(["sales", "next", "cover", "summary", "stores"]);
       await key("ArrowUp", { meta: true });
-      expect(await run(`T.tip()`)).toBe("已经在最前面了");
+      expect(await ui.tip()).toBe("已经在最前面了");
       await save();
       expect(names(deck.dir)).toEqual(["01-sales", "02-next", "03-cover", "04-summary", "05-stores"]);
       for (const name of FIVE) expect([name, text(deck.dir, names(deck.dir).filter(f => f.endsWith(name)).map(f => `pages/${f}.forge`)[0]!)]).toEqual([name, before[Object.keys(before).find(f => f.endsWith(`-${name}.forge`))!]!]);
       expect(text(deck.dir, "review/changes.md")).toContain("- [调顺序] 调了顺序：挪了 sales、next");
-      expect(await run(`[...document.querySelectorAll('#sh-left .sh-th')].findIndex(r => r.dataset.c === '1')`)).toBe(0);
+      expect(await ui.thumbWithComments(1)).toBe(0);
       await reload();
       expect(await list()).toEqual(["sales", "next", "cover", "summary", "stores"]);
-      expect(await run(`[...document.querySelectorAll('#sh-left .sh-th')].findIndex(r => r.dataset.c === '1')`)).toBe(0);
+      expect(await ui.thumbWithComments(1)).toBe(0);
     }, dir => {
       mkdirSync(join(dir, "review"), { recursive: true });
       put(dir, "review/comments.json", { pages: { sales: { marks: [{ id: "k1", type: "element", tag: "fix", lang: "zh", note: "看这里", at: { e: "title", tag: "div", text: "" }, quote: "" }] } } });
@@ -367,25 +353,25 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
   test("和没保存的版式改动一起用：新页用着的版式删不掉、页号按现在的顺序；刚改名的版式能给新页用；删掉那页版式就能删；一起存都写对", () =>
     withDeck(async deck => {
       await tap(1);
-      await press("开始", "新建页");
-      await run(`T.lay('封面')`);
-      await run(`T.ok()`);
+      await press("page-new-dialog");
+      await ui.command("page-new-dialog-layout", "封面");
+      await ui.command("page-new-dialog-create");
       await settled();
       await haul(2, 1);
       await key("m");
-      await until("进了母版视图", () => run(`document.body.classList.contains('sh-master')`));
-      await run(`T.cmd('开始', '删除').click()`);
-      expect(await run(`T.toast()`)).toBe("第 1 页在用「封面」，删不了。先给它换版式");
-      for (const label of ["新建页", "复制页", "隐藏页"]) expect([label, await run(`T.cmd('开始', '${label}').hasAttribute('disabled')`)]).toEqual([label, true]);
-      await run(`T.cmd('开始', '重命名').click()`);
-      await run(`(() => { const i = document.querySelector('.sh-lname > input'); i.value = '大图'; i.blur(); })()`);
+      await until("进了母版视图", () => ui.inMaster());
+      await ui.command("layout-delete");
+      expect(await ui.toast()).toBe("第 1 页在用「封面」，删不了。先给它换版式");
+      for (const id of ["page-new-dialog", "page-duplicate", "page-hide"] as const) expect([id, await ui.isOff(id)]).toEqual([id, true]);
+      await ui.command("layout-rename");
+      await ui.fillLayoutName("大图");
       await settled();
       await key("m");
       await run(`T.go('sales')`);
-      await press("开始", "新建页");
-      expect(await run(`T.dialog()`)).toEqual(["复制这一页", "内页", "大图", "无 ✓"]);
-      await run(`T.lay('大图')`);
-      await run(`T.ok()`);
+      await press("page-new-dialog");
+      expect(await ui.dialogChoices()).toEqual(["复制这一页", "内页", "大图", "无 ✓"]);
+      await ui.command("page-new-dialog-layout", "大图");
+      await ui.command("page-new-dialog-create");
       await settled();
       expect([await list(), await run(`T.under('hero')`)]).toEqual([["page", "cover", "summary", "stores", "sales", "page-2", "next"], true]);
       await save();
@@ -395,7 +381,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await key("Delete");
       await key("m");
       await run(`window.DECK.show(window.DECK.list().findIndex(s => s.dataset.name === '大图'))`);
-      await press("开始", "删除");
+      await press("layout-delete");
       await save();
       expect([names(deck.dir), Object.keys(raw(deck.dir, "deck.forge").layouts)]).toEqual([["01-cover", "02-summary", "03-stores", "04-sales", "05-next"], ["内页"]]);
     }));
@@ -417,7 +403,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       const seen = ["stores-2", "cover", "stores", "page", "sales", "next"];
       expect(await list()).toEqual(seen);
       for (let k = 0; k < 6; k++) await undo();
-      expect([await list(), await run(`T.save()`), await run(`(T.go('stores'), T.text('title') !== '改过的门店')`)]).toEqual([FIVE, "已保存", true]);
+      expect([await list(), await ui.saveState(), await run(`(T.go('stores'), T.text('title') !== '改过的门店')`)]).toEqual([FIVE, "已保存", true]);
       for (let k = 0; k < 6; k++) await redo();
       expect([await list(), await run(`(T.go('stores-2'), T.text('title'))`), await run(`(T.go('stores'), T.text('title'))`)]).toEqual([seen, "副本门店", "改过的门店"]);
       expect(files(deck.dir)).toEqual(before);
@@ -434,9 +420,9 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await run(`T.type('title', '写了一半')`);
       await tap(2);
       await key("Delete");
-      expect([await list(), await run(`T.save()`)]).toEqual([["cover", "stores", "sales", "next"], "有 1 处没保存"]);
+      expect([await list(), await ui.saveState()]).toEqual([["cover", "stores", "sales", "next"], "有 1 处没保存"]);
       await undo();
-      expect([await list(), await run(`T.here()`), await run(`T.text('title')`), await run(`T.save()`), await run(`T.dirty()`)]).toEqual([FIVE, "summary", "写了一半", "有 1 处没保存", [2]]);
+      expect([await list(), await run(`T.here()`), await run(`T.text('title')`), await ui.saveState(), await ui.unsavedPages()]).toEqual([FIVE, "summary", "写了一半", "有 1 处没保存", [2]]);
       await haul(2, 1);
       await save();
       expect(names(deck.dir)[0]).toBe("01-summary");
@@ -450,8 +436,8 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       put(deck.dir, "pages/09-extra.forge", { zh: { blocks: [] }, en: { blocks: [] } });
       const now = files(deck.dir);
       await key("s", { meta: true });
-      await until("说没存上", () => run(`T.toast().includes('这期间变了')`));
-      expect([await run(`T.toast()`), await run(`T.save()`), files(deck.dir)]).toEqual(["稿子的页在这期间变了（多了 extra），页面操作没存。刷新看到新内容再改", "有 1 处没保存", now]);
+      await until("说没存上", async () => (await ui.toast()).includes("这期间变了"));
+      expect([await ui.toast(), await ui.saveState(), files(deck.dir)]).toEqual(["稿子的页在这期间变了（多了 extra），页面操作没存。刷新看到新内容再改", "1 处没存上", now]);
       await run(`window.DECK.ed.discard()`);
       await settled();
       expect(await list()).toEqual(FIVE);
@@ -463,12 +449,12 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
     withDeck(async deck => {
       await haul(5, 1);
       await key("Enter");
-      await run(`document.getElementById('ovb').click()`);
+      await ui.command("show-bar-overview");
       const seen = ["next", "page", "cover", "summary", "stores", "sales"];
-      expect(await run(`[...document.querySelectorAll('#ov .thumb .slide')].map(s => s.dataset.page)`)).toEqual(seen);
-      await run(`document.getElementById('ovb').click()`);
+      expect(await run(`${overviewSlides}.map(s => s.dataset.page)`)).toEqual(seen);
+      await ui.closeOverview();
       await key("m", { meta: true, shift: true });
-      expect(await run(`T.toast()`)).toBe("这一页是新的，还没保存。先保存（⌘S）再写批注");
+      expect(await ui.toast()).toBe("这一页是新的，还没保存。先保存（⌘S）再写批注");
       await run(`window.DECK.toast('')`);
       await withWindow(async there => {
         await there.go(deck.base);
@@ -479,7 +465,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
         expect(await there.run(PAGES)).toEqual(seen);
       });
       await key("m", { meta: true, shift: true });
-      expect(await run(`document.body.classList.contains("rv-pick")`)).toBe(true);
+      expect(await ui.placingComment()).toBe(true);
       await key("Escape");
     }));
 
@@ -488,12 +474,12 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       const { identifier } = await chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: `{ const get = window.fetch; window.fetch = (u, o) => String(u) === 'api/edit' && !o ? new Promise(r => { window.let = () => r(get(u, o)); }) : get(u, o); }` }, session);
       await run(`window.oldPage = true`);
       await chrome.call("Page.navigate", { url: deck.base + "?slow" }, session);
-      await until("新页面打开", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && !!window.let`));
+      await until("新页面打开", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && !!window.let`).catch(midReload));
       await chrome.call("Page.removeScriptToEvaluateOnNewDocument", { identifier }, session);
       await run(`window.DECK.ed.discard()`);
       expect(await run(PAGES)).toEqual(FIVE);
       await run(`window.let()`);
-      await until("拿到改稿状态", () => run(`document.body.classList.contains('sh')`));
+      await until("拿到改稿状态", () => ui.editing());
       await run(HELPERS);
       expect(await list()).toEqual(FIVE);
     }));
@@ -515,7 +501,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
     withDeck(async () => {
       await run(`T.go('cover')`);
       const before = new Set((await targets()).map(x => x.targetId));
-      const [x, y] = (await run(`(() => { const r = T.cmd('放映', '讲者视图').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`)) as number[];
+      const [x, y] = await ui.commandCentre("presenter-open");
       await mouse("mousePressed", x!, y!);
       await mouse("mouseReleased", x!, y!);
       const popup = await until("讲者窗口打开", async () => (await targets()).find(x => x.type === "page" && !before.has(x.targetId)));
@@ -524,7 +510,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       const here = `!!window.DECK && !!window.DECK.current && window.DECK.current().name`;
       const same = (name: string) => until(`讲者窗口翻到 ${name}`, async () => (await there(here)) === name);
       try {
-        await until("讲者窗口画好", () => there(`!!document.getElementById('pv')`));
+        await until("讲者窗口画好", () => new Ui(there).presenterReady());
         await tap(2);
         await same("summary");
         await key("Delete");

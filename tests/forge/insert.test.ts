@@ -1,0 +1,355 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { copyFileSync, cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
+import { ForgeService } from "../../src/forge/serve.ts";
+import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { type ButtonId, editing, midReload, Ui } from "./ui.ts";
+
+const TEMPLATE = join(REPO, "skill-forge", "template"), PAGE = "02-summary.forge";
+const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27], Enter: ["Enter", 13], Backspace: ["Backspace", 8] };
+const SHIFT = 8, META = 4;
+
+let chrome: Chrome, session: string;
+const run = (js: string) => evaluate(chrome, session, js);
+const ui = new Ui(run);
+const settled = () => until("画完", () => run(`!window.DECK.ed.waiting() && !window.DECK.busy()`));
+const typing = () => run(`!!document.querySelector('.ed-cur')`) as Promise<boolean>;
+const go = (page: string) => run(`window.DECK.show(window.DECK.list().findIndex(s => s.dataset.page === '${page}'))`);
+const speak = (lang: string) => run(`window.DECK.show(window.DECK.current().index, '${lang}')`);
+const drawn = (id: string) => run(`(() => { const n = window.DECK.current().el.querySelector('.b[data-id="${id}"]'); return n && n.textContent; })()`) as Promise<string | null>;
+const look = (id: string, css: string, attribute: string) => run(`window.DECK.current().el.querySelector('.b[data-id="${id}"] ${css}').getAttribute('${attribute}')`) as Promise<string | null>;
+const styled = (id: string, css: string, name: string) => run(`getComputedStyle(window.DECK.current().el.querySelector('.b[data-id="${id}"] ${css}'))['${name}']`) as Promise<string>;
+const pick = (id: string) => run(`window.DECK.shell.select(window.DECK.current().el.querySelector('.b[data-id="${id}"]'))`);
+
+async function key(k: string, modifiers = 0): Promise<void> {
+  const [code, vk] = KEYS[k] ?? [`Key${k.toUpperCase()}`, k.toUpperCase().charCodeAt(0)];
+  for (const type of ["rawKeyDown", "keyUp"]) await chrome.call("Input.dispatchKeyEvent", { type, key: k, code, windowsVirtualKeyCode: vk, modifiers }, session);
+  await settled();
+}
+const type = (text: string) => chrome.call("Input.insertText", { text }, session);
+async function twice(id: string): Promise<void> {
+  const [x, y] = (await run(`(() => { const r = window.DECK.current().el.querySelector('.b[data-id="${id}"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`)) as [number, number];
+  for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount }, session);
+  await until("进到字里", typing);
+}
+async function add(id: ButtonId): Promise<string> {
+  await ui.command(id);
+  await settled();
+  return (await ui.picked())!;
+}
+async function choose(file: string): Promise<void> {
+  const { result } = (await chrome.call("Runtime.evaluate", { expression: `document.querySelector('input[type=file]')` }, session)) as { result: { objectId: string } };
+  await chrome.call("DOM.setFileInputFiles", { files: [file], objectId: result.objectId }, session);
+}
+async function save(): Promise<void> {
+  await run(`window.DECK.ed.save()`);
+  await until("保存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
+}
+const menu = (label: string) => run(`[...document.querySelectorAll('#fe-pop.open :is(.fe-mi, .fe-swatch)')].find(b => (b.title || b.querySelector('.fe-ml').textContent) === '${label}').click()`);
+async function pickIn(id: ButtonId, label: string): Promise<void> {
+  await ui.command(id);
+  await menu(label);
+  await settled();
+}
+async function fill(field: Parameters<Ui["fieldValue"]>[0], value: string): Promise<void> {
+  await ui.focusField(field);
+  await type(value);
+  await key("Enter");
+}
+const segment = (row: string, title: string) => run(`[...document.querySelectorAll('#rv .fe-row')].find(r => r.firstElementChild.textContent === '${row}').querySelector('[title="${title}"]').click()`).then(settled);
+
+type Block = Record<string, any>;
+const source = (dir: string, file = PAGE) => readFileSync(join(dir, "pages", file), "utf8");
+const blocks = (dir: string, lang = "zh"): Block[] => JSON.parse(source(dir))[lang].blocks;
+const block = (dir: string, id: string, lang = "zh") => blocks(dir, lang).find(b => b.id === id)!;
+
+async function withDeck(body: (dir: string) => Promise<void>, prep = (_: string) => {}): Promise<void> {
+  const dir = tempDir("forge-insert-");
+  cpSync(TEMPLATE, dir, { recursive: true });
+  prep(dir);
+  const service = new ForgeService(dir);
+  await service.start();
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+  await run(`window.oldPage = true`);
+  await chrome.call("Page.navigate", { url: `http://127.0.0.1:${server.port}/` }, session);
+  await until("页面开好", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`).catch(midReload));
+  await go("summary");
+  try {
+    await body(dir);
+  } finally {
+    await run(`window.DECK.ed.discard()`);
+    server.stop(true);
+  }
+}
+
+describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子（真浏览器）", () => {
+  beforeAll(async () => {
+    chrome = Chrome.open(tempDir("forge-insert-chrome-"));
+    session = await openPage(chrome);
+    await chrome.call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, session);
+  });
+  afterAll(async () => {
+    await chrome?.close();
+    cleanUp();
+  });
+
+  test("加方形、圆角方形、圆形、线、表格：加完就选中，每种语言都有一块，改动历史里各有一条；⌘Z 撤掉、⇧⌘Z 又回来", () =>
+    withDeck(async dir => {
+      const before = source(dir), had = blocks(dir).length;
+      const ids: string[] = [];
+      for (const id of ["insert-rect", "insert-round", "insert-circle", "insert-line", "insert-table"] as const) {
+        const added = await add(id);
+        expect(await ui.selectionShown()).toBe(true);
+        ids.push(added);
+      }
+      expect(new Set(ids).size).toBe(5);
+      expect(source(dir)).toBe(before);
+      await save();
+      for (const lang of ["zh", "en"]) {
+        const [rect, round, circle, line, table] = blocks(dir, lang).slice(had);
+        expect([rect!.rect, round!.corner_radius, circle!.circle, line!.line, table!.table.length]).toEqual(["", 16, "", "0,0->300,0", 3]);
+      }
+      await ui.openPanel("history");
+      for (const what of ["加形状", "加线", "加表格"]) await until(`历史里有${what}`, () => ui.historyHas(what));
+      const third = await add("insert-rect");
+      expect(await drawn(third)).toBe("");
+      await key("z", META);
+      expect([await drawn(third), await run(`window.DECK.unsaved()`)]).toEqual([null, 0]);
+      await key("z", META | SHIFT);
+      expect([await drawn(third), await ui.picked()]).toEqual(["", third]);
+      await key("z", META);
+      expect(blocks(dir)).toHaveLength(had + 5);
+    }));
+
+  test("存过的新东西，在改动历史里撤掉，文件和加之前一样", () =>
+    withDeck(async dir => {
+      const before = JSON.parse(source(dir));
+      const id = await add("insert-table");
+      await save();
+      expect(block(dir, id, "en").table).toHaveLength(3);
+      await ui.openPanel("history");
+      await until("历史里有加表格", () => ui.historyHas("加表格"));
+      await run(`document.querySelector('#rv .fe-change .fe-back').click()`);
+      await until("文件里没有这张表了", async () => !blocks(dir).some(b => b.id === id));
+      expect(JSON.parse(source(dir))).toEqual(before);
+      await until("页面上也没有了", async () => (await drawn(id)) === null);
+    }));
+
+  test("加文字：光标直接在里面，打的字存进当前语言；另一种语言那块空着、点得中、双击就能打字；一个字没打就只留一个空框", () =>
+    withDeck(async dir => {
+      await ui.command("insert-text");
+      await until("进到字里", typing);
+      const id = (await ui.picked())!;
+      await type("新加的一段字");
+      await key("Escape");
+      expect([await drawn(id), await ui.picked()]).toEqual(["新加的一段字", id]);
+      await key("z", META);
+      expect(await drawn(id)).toBe("");
+      await key("z", META);
+      expect(await drawn(id)).toBe(null);
+      await key("z", META | SHIFT);
+      await key("z", META | SHIFT);
+      expect(await drawn(id)).toBe("新加的一段字");
+      await speak("en");
+      expect(await styled(id, "", "outlineStyle")).toBe("dashed");
+      await twice(id);
+      await key("Escape");
+      expect(await drawn(id)).toBe("");
+      await twice(id);
+      await type("New words");
+      await key("Escape");
+      expect(await drawn(id)).toBe("New words");
+      await save();
+      expect([block(dir, id).tbox, block(dir, id, "en").tbox]).toEqual(["新加的一段字", "New words"]);
+    }));
+
+  test("还没字的矩形双击就能打字，打的字和存下来画的一样", () =>
+    withDeck(async dir => {
+      const id = await add("insert-rect");
+      await twice(id);
+      expect([await styled(id, "[data-r]", "color"), await styled(id, ".p", "textAlign")]).toEqual(["rgb(255, 255, 255)", "center"]);
+      await type("定了");
+      await key("Escape");
+      await save();
+      expect([await drawn(id), block(dir, id).rect]).toEqual(["定了", "定了"]);
+    }));
+
+  test("新表格的空格子：在表头里打字，一边打就是表头的白色粗体；存下来只有字，再加一行还在", () =>
+    withDeck(async dir => {
+      const id = await add("insert-table");
+      await run(`(() => { const r = window.DECK.current().el.querySelector('.b[data-id="${id}"] [data-cell="0,0"]').closest('td').getBoundingClientRect(); window.cellAt = [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      const [x, y] = (await run(`window.cellAt`)) as [number, number];
+      for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount }, session);
+      await until("进到格子里", typing);
+      await type("城市");
+      expect([await styled(id, '[data-cell="0,0"] .p', "color"), await styled(id, '[data-cell="0,0"] .p', "fontWeight")]).toEqual(["rgb(255, 255, 255)", "700"]);
+      await key("Escape");
+      await ui.command("table-row-add-typing");
+      await settled();
+      await save();
+      const { table } = block(dir, id);
+      expect([table.length, table[0].tr]).toEqual([4, ["城市", "", ""]]);
+    }));
+
+  test("从电脑里挑一张图：存进 assets，按原比例放在页面中间；撤掉就没有了；不是图片的文件不收", () =>
+    withDeck(async dir => {
+      const mine = join(tempDir("forge-insert-pick-"), "门店.svg"), before = readdirSync(join(dir, "assets"));
+      writeFileSync(mine, `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100" fill="red"/></svg>`);
+      await ui.command("insert-image");
+      await choose(mine);
+      await until("图加进来", async () => (await ui.picked()) !== null);
+      await settled();
+      const id = (await ui.picked())!;
+      expect(readdirSync(join(dir, "assets")).filter(f => !before.includes(f))).toEqual(["门店.svg"]);
+      await save();
+      await until("提示补来源", async () => (await ui.toast()).includes("记得在 assets/来源.md 补上它的来源"));
+      expect(["zh", "en"].map(lang => block(dir, id, lang)).map(b => [b.image, b.bbox])).toEqual(Array(2).fill(["assets/门店.svg", [330, 232.5, 300, 75]]));
+      await ui.command("insert-image");
+      await choose(mine);
+      await until("又加一张", async () => (await ui.picked()) !== id);
+      await settled();
+      const next = (await ui.picked())!;
+      await key("z", META);
+      expect(await drawn(next)).toBe(null);
+      const words = join(tempDir("forge-insert-words-"), "说明.txt");
+      copyFileSync(join(dir, "deck.forge"), words);
+      await ui.command("insert-image");
+      await choose(words);
+      await until("说明不收", async () => (await ui.toast()).includes("图片只能是"));
+      expect(await run(`window.DECK.unsaved()`)).toBe(0);
+    }));
+
+  test("把图片文件拖到空白处加一张，落在松手的地方；拖到已有的图上还是换图", () =>
+    withDeck(async dir => {
+      const drop = (x: number, y: number) => run(`(() => {
+        const page = window.DECK.current().el.getBoundingClientRect(), k = page.width / 960, at = { clientX: page.left + ${x} * k, clientY: page.top + ${y} * k };
+        const files = new DataTransfer();
+        files.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="90" height="60"></svg>'], '拖来的.svg', { type: 'image/svg+xml' }));
+        document.elementFromPoint(at.clientX, at.clientY).dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: files, ...at }));
+      })()`);
+      await drop(700, 470);
+      await until("图加进来", async () => (await ui.picked()) !== null);
+      await settled();
+      const id = (await ui.picked())!;
+      await go("cover");
+      await drop(84, 92);
+      await until("换好了图", async () => (await ui.picked()) === "mark");
+      await save();
+      const [x, y, w, h] = block(dir, id).bbox;
+      expect([Math.abs(x - 550) < 1, Math.abs(y - 340) < 1, w, h]).toEqual([true, true, 300, 200]);
+      const cover = JSON.parse(source(dir, "01-cover.forge")).zh.blocks;
+      expect([cover.length, cover.find((b: Block) => b.id === "mark").image]).toEqual([5, "assets/拖来的.svg"]);
+    }));
+
+  test("在面板里改字号、对齐、行距：打过还没存的字留着，两种语言一起变，能撤销；填的数超出范围就退回去", () =>
+    withDeck(async dir => {
+      await pick("title");
+      await twice("title");
+      await run(`document.querySelector('.ed-cur').textContent = ''`);
+      await type("改过的标题");
+      await key("Escape");
+      await ui.openPanel("format");
+      expect([await ui.fieldValue("font_size"), await ui.fieldValue("line_spacing")]).toEqual(["24", "1"]);
+      await fill("font_size", "40");
+      expect([await drawn("title"), await styled("title", "[data-r]", "fontSize"), await ui.fieldValue("font_size")]).toEqual(["改过的标题", "80px", "40"]);
+      await segment("对齐", "居中");
+      await fill("line_spacing", "1.25");
+      expect([await styled("title", ".p", "textAlign"), await styled("title", ".p", "lineHeight")]).toEqual(["center", "120px"]);
+      await fill("font_size", "0");
+      expect(await ui.fieldValue("font_size")).toBe("40");
+      await key("z", META);
+      expect([await styled("title", ".p", "lineHeight"), await ui.fieldValue("line_spacing")]).toEqual(["96px", "1"]);
+      await save();
+      const [zh, en] = ["zh", "en"].map(lang => block(dir, "title", lang));
+      expect([zh!.tbox, zh!.st, zh!.alignment, en!.st, en!.alignment, "line_spacing" in zh!]).toEqual(["改过的标题", "@title, 40pt", "center", "@title, 40pt", "center", false]);
+    }));
+
+  test("一块里几种字号：字号那格空着，填一个数就都变成它", () =>
+    withDeck(
+      async dir => {
+        await pick("sub");
+        await ui.openPanel("format");
+        expect(await ui.fieldValue("font_size")).toBe("");
+        await fill("font_size", "18");
+        expect(await ui.fieldValue("font_size")).toBe("18");
+        await save();
+        expect(JSON.stringify(block(dir, "sub"))).not.toContain("30pt");
+      },
+      dir => {
+        const page = JSON.parse(source(dir));
+        for (const lang of ["zh", "en"]) page[lang].blocks.find((b: Block) => b.id === "sub").tbox = { runs: [{ text: "小" }, { text: "大", st: "30pt" }] };
+        writeFileSync(join(dir, "pages", PAGE), JSON.stringify(page));
+      },
+    ));
+
+  test("改圆角、透明度、边线：页面跟着变，一次撤一样；没有边线时改粗细会先给它一个颜色", () =>
+    withDeck(async dir => {
+      await pick("c1");
+      await ui.openPanel("format");
+      const outline = await look("c1", "path", "d");
+      await fill("corner_radius", "20");
+      expect(await look("c1", "path", "d")).not.toBe(outline);
+      await fill("opacity", "40");
+      expect(await look("c1", "path", "fill")).toContain("40%");
+      await fill("line_width", "3");
+      expect([await look("c1", "path", "stroke"), await look("c1", "path", "stroke-width")]).toEqual([expect.stringContaining("tx1"), "3"]);
+      await segment("虚实", "虚线");
+      expect(await look("c1", "path", "stroke-dasharray")).not.toBe(null);
+      await pickIn("stroke-menu", "accent4");
+      expect(await look("c1", "path", "stroke")).toContain("accent4");
+      await key("z", META);
+      expect(await look("c1", "path", "stroke")).toContain("tx1");
+      await key("z", META);
+      expect(await look("c1", "path", "stroke-dasharray")).toBe(null);
+      await key("z", META);
+      expect(await look("c1", "path", "stroke")).toBe("none");
+      await key("z", META | SHIFT);
+      await save();
+      for (const lang of ["zh", "en"]) expect(block(dir, "c1", lang)).toMatchObject({ corner_radius: 20, opacity: 0.4, stroke: "#tx1", line_width: 3 });
+    }));
+
+  test("浮动工具条里换样式、列表、文字对齐、圆角：两种语言一起变，一次撤回；换成没写加粗的样式就不加粗", () =>
+    withDeck(async dir => {
+      await pick("title");
+      await pickIn("text-style-menu", "subtitle");
+      expect([await styled("title", "[data-r]", "fontSize"), await styled("title", "[data-r]", "fontWeight")]).toEqual(["28px", "400"]);
+      await pickIn("text-list-menu", "圆点");
+      expect(await run(`window.DECK.current().el.querySelectorAll('.b[data-id="title"] .bu').length`)).toBe(1);
+      await key("z", META);
+      await key("z", META);
+      expect([await styled("title", "[data-r]", "fontSize"), await run(`window.DECK.unsaved()`)]).toEqual(["48px", 0]);
+      await key("z", META | SHIFT);
+      await key("z", META | SHIFT);
+      await pickIn("text-align-menu", "靠右");
+      await save();
+      for (const lang of ["zh", "en"]) expect(block(dir, "title", lang)).toMatchObject({ tbox: { list: "ul" }, alignment: "right" });
+      await speak("en");
+      expect(await styled("title", "[data-r]", "fontSize")).toBe("28px");
+      await pick("c1");
+      await pickIn("corner-menu", "中");
+      await save();
+      expect(block(dir, "c1").corner_radius).toBe(16);
+      await ui.openPanel("history");
+      await until("换样式和列表各是一条", async () => (await ui.historyBatch())?.includes("列表"));
+    }));
+
+  test("母版视图里加的东西加到母版上，回来用这个母版的每一页都看得到，不用母版的封面没有", () =>
+    withDeck(async dir => {
+      await key("m");
+      expect(await ui.inMaster()).toBe(true);
+      const id = await add("insert-circle");
+      await save();
+      await key("Escape");
+      await key("Escape");
+      expect(await ui.inMaster()).toBe(false);
+      const seen: string[] = [];
+      for (const page of ["cover", "summary", "stores", "sales", "next"]) {
+        await go(page);
+        if (await run(`!!window.DECK.current().el.querySelector('.b[data-master][data-id="${id}"]')`)) seen.push(page);
+      }
+      expect(seen).toEqual(["summary", "stores", "sales", "next"]);
+      const { master } = JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8"));
+      expect(["zh", "en"].map(lang => master[lang].at(-1).id)).toEqual([id, id]);
+    }));
+});

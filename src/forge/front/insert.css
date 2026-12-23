@@ -1,0 +1,20 @@
+@media screen{
+  body.sh .slide.on .b[data-kind=tbox]:not([data-master]):not(:has(>.tb)){outline:2px dashed #b4b4b4}
+}
+.fe-adding{display:flex;gap:6px;margin-left:-4px}
+#fe-dock .fe-adding .fe-b.fe-square{width:32px}
+#fe-dock .fe-adding .fe-b.fe-drop{width:48px}
+#fe-dock .fe-adding .fe-b .fe-i:not(.fe-i-caret){width:20px;height:20px}
+#fe-dock .fe-askb+.fe-b{margin-left:9px}
+#fe-dock .fe-askb+.fe-b::before{content:"";position:absolute;left:-9px;top:0;bottom:0;width:1px;background:var(--fe-line)}
+#rv .fe-row .fe-seg{margin:0}
+#fe #fe-float .fe-b.fe-drop{width:auto;padding:0 6px}
+#fe #fe-float .fe-b.fe-caret{width:20px}
+#fe #fe-float .fe-style{width:auto;padding:0 6px 0 9px;gap:6px}
+#fe-float .fe-style em{font-style:normal;color:#5e5e5e}
+#fe-float .fe-style .fe-i-caret{margin-left:4px}
+#fe .fe-seg .fe-choice:has(>.fe-i){display:flex}
+@media (max-width:1180px){
+  .fe-adding{gap:2px}
+  body.rv-open #fe-dock .fe-zoom .fe-square{display:none}
+}
