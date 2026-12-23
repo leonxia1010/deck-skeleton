@@ -27,7 +27,7 @@ function find(chords: readonly Chord[], at: Element | null, press: Press): Found
   const inField = !!at?.closest(FIELDS), dialog = dlg.classList.contains("open");
   const scopes = NARROW_TO_WIDE.filter(([scope, active]) => (!dialog || scope === "top") && active(at));
   const reaches = (chord: Chord, command: Command) =>
-    !!command.keys?.includes(chord) && (!inField || command.scope === "typing" || (!!command.inFields && /⌘|Escape/.test(chord)));
+    !!command.keys?.includes(chord) && !(command.exact && chord !== chords[0]) && (!inField || command.scope === "typing" || (!!command.inFields && /⌘|Escape/.test(chord)));
   let known: CommandId | null = null;
   for (const chord of chords) {
     for (const [scope] of scopes) {
@@ -53,7 +53,7 @@ function onKey(e: KeyboardEvent): void {
   if (typing && /^(Arrow|Home|End|Page)/.test(key)) caretMoved();
 
   const plain = `${mod ? "⌘" : ""}${key}`, alt = e.altKey ? "⌥" : "";
-  const chords = (e.shiftKey ? [`${alt}⇧${plain}`, alt + plain] : [alt + plain]) as Chord[];
+  const chords = (key === "Escape" ? [key] : e.shiftKey ? [`${alt}⇧${plain}`, alt + plain] : [alt + plain]) as Chord[];
   const found = find(chords, at, { key });
   if (found?.usable) {
     stop();

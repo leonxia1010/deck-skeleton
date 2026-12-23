@@ -46,7 +46,7 @@ type Borrowed = Facts & Partial<Handles> & {
 
 const D = (globalThis as unknown as { DECK: Borrowed }).DECK;
 const byId = (id: string) => document.getElementById(id);
-const pressed = (node: HTMLElement | null) => node?.click();
+const pressed = (node: HTMLElement | null) => node?.dispatchEvent(new MouseEvent("click", { cancelable: true }));
 
 export const deck: Facts = D;
 export const isPresenter = window.name === `deck-pv:${D.id}`;

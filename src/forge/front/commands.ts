@@ -25,6 +25,7 @@ export type Command = {
   readonly keys?: readonly Chord[];
   readonly scope: Scope;
   readonly inFields?: true;
+  readonly exact?: true;
   readonly when?: (press: Press) => boolean;
   readonly on?: () => boolean;
   readonly run: (press: Press) => void;
@@ -126,7 +127,7 @@ const COMMANDS = {
   "undo": { name: ["撤销", "Undo"], icon: "↶", keys: ["⌘Z"], scope: "edit", run: () => undo() },
   "redo": { name: ["重做", "Redo"], icon: "↷", keys: ["⇧⌘Z", "⌘Y"], scope: "edit", run: () => redo() },
   "save": { name: ["保存", "Save"], keys: ["⌘S"], scope: "edit", inFields: true, run: () => save() },
-  "find-open": { name: ["查找替换", "Find and replace"], help: "查找替换和改动历史", keys: ["⌘F"], scope: "edit", inFields: true, run: () => openFind() },
+  "find-open": { name: ["查找替换", "Find and replace"], help: "查找替换和改动历史", keys: ["⌘F"], exact: true, scope: "edit", inFields: true, run: () => openFind() },
   "page-next-prev-edit": { name: ["上一页、下一页", "Previous, next slide"], help: "没选中时：上一页、下一页", helpKeys: "↑　↓", keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown"], scope: "edit", run: ({ key }) => host.show(host.current().index + (/Down|Right/.test(key!) ? 1 : -1)) },
   "page-first-last": { name: ["第一页、最后一页", "First, last slide"], keys: ["Home", "End"], scope: "edit", run: ({ key }) => host.show(key === "Home" ? 0 : host.list().length - 1) },
   "page-new-dialog": { name: ["新建页", "New slide"], tip: "在这一页后面新建一页（缩略图栏里按回车）", scope: "edit", when: onPages, run: () => newPageDlg() },
