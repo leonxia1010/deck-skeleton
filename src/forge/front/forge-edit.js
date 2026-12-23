@@ -1,12 +1,13 @@
-import { $, copy, D, el, get, has, isObj, keep, NAME, norm, num, post, same, stage, t } from './dom.js';
-import { addr, cellsOf, DECK_FILE, isLayer, layersIn, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES, slide, textKey, whereKey, whereOf } from './address.js';
-import { act, aimAt, dirty, discard, flush, freeName, indexIn, keepStored, landing, landOn, layoutNames, local, makesPage, nameIn, opAt, open, opFor, ops, pagesNow, pagesOn, rawOf, raws, redo, save, sending, stash, taken, undo, waiting, work } from './doc.js';
+import { $, copy, D, el, get, has, isObj, keep, NAME, norm, same, stage } from './dom.js';
+import { addr, cellsOf, DECK_FILE, isLayer, layersIn, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
+import { BIG, cancelDrag, checkLater, dropSels, fillable, fills, fillWith, follow, followSels, frame, isKeep, kindOf, mountCanvas, nudge, one, origin, own, pickAlign, picked, pickFill, pickImage, placeBox, remove, round, rowOp, rowsOf, select, setCancel, snapOn, toggleSnap, whyNot } from './canvas.js';
+import { act, aimAt, dirty, discard, freeName, indexIn, landing, landOn, layoutNames, local, makesPage, nameIn, open, opFor, ops, pagesNow, pagesOn, rawOf, raws, redo, save, sending, stash, taken, undo, waiting, work } from './doc.js';
 import { history, TAB } from './history.js';
 import { closeDlg, dialog, dlg, menu, mountPop, openMenu, twice, under } from './pop.js';
 import { addLine, askLink, bold, cellRow, colour, commit, cur, current, dropLine, isBold, isItalic, isLink, isSupNow, isUnder, italic, plainOf, start, sup, typingCell, typingPara, underline, unitAt } from './text.js';
 
 var MV = 'deck-forge-master:' + location.pathname;
-var COLOURS = ['tx1', 'tx2', 'bg1', 'bg2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
+export var COLOURS = ['tx1', 'tx2', 'bg1', 'bg2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6'];
 export var masterOn = false, cameFrom = null, mvNotes = false, naming = null;
 var picks = [], pickFrom = null;
 
@@ -14,21 +15,6 @@ export function showAt(w, lang) {
   if (isLayer(w) !== masterOn) { if (masterOn) leaveMaster(w, lang); else enterMaster(w, lang); return; }
   var list = D.list(lang), c = D.current();
   for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w) && (k !== c.index || lang !== c.lang)) D.show(k, lang);
-}
-
-function masterWhy(target) {
-  var m = target.closest(MASTER), name = m && m.getAttribute('data-layout');
-  if (!m) return '';
-  if (masterOn) return t('这是母版里的，在左边点「母版」改', 'This is on the master. Pick Master on the left to edit it');
-  return name ? t('这是版式「' + name + '」里的，按 M 到母版视图里改', 'This is on the layout “' + name + '”. Press M to edit it in Master view') : t('这是母版里的，按 M 到母版视图里改', 'This is on the master. Press M to edit it in Master view');
-}
-function whyNot(target) {
-  var b = target.closest('.b[data-id]');
-  if (!b) return '';
-  if (target.closest(MASTER)) return masterWhy(target);
-  if (b.closest('[data-kind="keep"]')) return KEEP_WHY;
-  if (b.closest('[data-kind="chart"]')) return t('图表里的字在页面上改不了，写成一条意见让 AI 改', 'Text in a chart can’t be edited here. Leave a comment for the AI');
-  return '';
 }
 
 export function land() {
@@ -42,12 +28,12 @@ export function land() {
 }
 
 var Q = new URLSearchParams(location.search), PT_PER_PX = 0.5, startAt = location.hash;
-var view = 'show', cameFromEdit = false, tab = 0, lastList = null, tipTimer, state = { unsaved: 0, failed: 0, pages: {} }, editPanes = { nt: true, rv: false };
+export var view = 'show', cameFromEdit = false, tab = 0, lastList = null, tipTimer, state = { unsaved: 0, failed: 0, pages: {} }, editPanes = { nt: true, rv: false };
 function full() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
 function typing() { return !!cur; }
 function press(id) { return function () { var b = $(id); if (b) b.click(); }; }
 function relayout() { setTimeout(function () { D.fit(); refresh(); }, 60); }
-function openRight(k, focus) {
+export function openRight(k, focus) {
   if (!D.right) return;
   D.right.open(k);
   setTimeout(function () { D.fit(); refresh(); var i = focus && document.querySelector('#rv .ed-replace input'); if (i) i.focus(); }, 60);
@@ -121,7 +107,7 @@ function pickLayout(btn) {
   [].forEach.call(menu.children, function (b) { if (b.textContent.charAt(0) === '✓') b.scrollIntoView({ block: 'nearest' }); });
 }
 
-var top = el('div'), left = el('div'), status = el('div');
+export var top = el('div'), left = el('div'), status = el('div');
 top.id = 'sh-top';
 left.id = 'sh-left';
 status.id = 'sh-status';
@@ -605,466 +591,15 @@ function play(fromStart) {
   if (req && !Q.has('nofs')) try { var r = req.call(de); if (r && r.catch) r.catch(function () {}); } catch (e) {}
 }
 
-var SCALE = 2, BIG = 10, MIN = 4, SNAP = 8, SNAP_KEY = 'deck-forge-snap', snapOn = true, loose = false;
-try { snapOn = localStorage.getItem(SNAP_KEY) !== '0'; } catch (e) {}
-function toggleSnap() { snapOn = !snapOn; try { localStorage.setItem(SNAP_KEY, snapOn ? '1' : '0'); } catch (e) {} }
-var FILLABLE = ['tbox', 'preset', 'path', 'lines'].concat(SHAPES);
-var KEEP_WHY = '这是原件（模板里搬不过来的东西），只能删';
-export var sels = [], ghost = {}, pressing = false, cancelDrag = null, justDragged = false, checkAfter = [];
-var frameEl = el('div'), marksEl = el('div'), guidesEl = el('div'), guideX = el('i'), guideY = el('i'), lassoEl = el('div');
-frameEl.id = 'sh-box';
-marksEl.id = 'sh-marks';
-guidesEl.id = 'sh-guides';
-lassoEl.id = 'sh-lasso';
-guidesEl.appendChild(guideX);
-guidesEl.appendChild(guideY);
-
-function round(f) { return f.map(function (v) { return Math.round(v * 100) / 100; }); }
-function half(v) { return Math.round(v); }
-function isBlock(n) { return !!n && n.nodeType === 1 && n.classList.contains('b') && n.hasAttribute('data-id'); }
-function kindOf(n) { return n.getAttribute('data-kind'); }
-function visible(n) { return n.getClientRects().length > 0; }
-function picked() { var page = D.current().el; return sels.map(nodeAt).filter(function (n) { return n && page.contains(n) && visible(n); }); }
-function one() { var p = picked(); return p.length === 1 ? p[0] : null; }
-function hull(fs) {
-  fs = fs.filter(Boolean);
-  if (!fs.length) return null;
-  var l = Math.min.apply(null, fs.map(function (f) { return f[0]; })), t = Math.min.apply(null, fs.map(function (f) { return f[1]; }));
-  var r = Math.max.apply(null, fs.map(function (f) { return f[0] + f[2]; })), b = Math.max.apply(null, fs.map(function (f) { return f[1] + f[3]; }));
-  return [l, t, r - l, b - t];
-}
-function loosePath(n) {
-  var b = /^(path|lines)$/.test(kindOf(n)) && rawOf(n), d = b && n.querySelector(':scope > svg > path');
-  if (!d || Array.isArray(b.bbox) && b.bbox.length === 4 || ['left', 'top', 'width', 'height'].every(function (k) { return typeof b[k] === 'number'; })) return null;
-  var v = (d.getAttribute('d').match(/-?[\d.]+(?:e-?\d+)?/gi) || []).map(Number), xs = v.filter(function (_, k) { return k % 2 === 0; }), ys = v.filter(function (_, k) { return k % 2; });
-  if (!xs.length) return null;
-  var x = Math.min.apply(null, xs), y = Math.min.apply(null, ys);
-  return [x, y, Math.max.apply(null, xs) - x, Math.max.apply(null, ys) - y];
-}
-function drawn(n) {
-  var free = loosePath(n);
-  if (free) return free;
-  if (n.style.width !== '') return [num(n.style.left) / SCALE, num(n.style.top) / SCALE, num(n.style.width) / SCALE, num(n.style.height) / SCALE];
-  return hull([].filter.call(n.children, isBlock).map(drawn));
-}
-function own(n) { var g = ghost[refKey(refOf(n))]; return g ? g.slice() : drawn(n); }
-function origin(n) {
-  var x = 0, y = 0;
-  for (var p = n.parentElement; p && !p.classList.contains('slide'); p = p.parentElement) if (p.classList.contains('b')) { x += num(p.style.left) / SCALE; y += num(p.style.top) / SCALE; }
-  return [x, y];
-}
-function frame(n) { var f = own(n), o = origin(n); return f && [f[0] + o[0], f[1] + o[1], f[2], f[3]]; }
-function turn(n) { var m = /rotate\(([-\d.]+)deg\)/.exec(n.style.transform || ''); return m ? +m[1] : 0; }
-function zoom() { var page = D.current().el; return page.getBoundingClientRect().width / page.offsetWidth; }
-function slideOf(r) { var s = D.current().el.getBoundingClientRect(), k = zoom() * SCALE; return [(r.left - s.left) / k, (r.top - s.top) / k, r.width / k, r.height / k]; }
-function onScreen(f) { var s = D.current().el.getBoundingClientRect(), k = zoom() * SCALE; return { left: s.left + f[0] * k, top: s.top + f[1] * k, width: f[2] * k, height: f[3] * k }; }
-function seen(n) { return turn(n) && !ghost[refKey(refOf(n))] ? slideOf(n.getBoundingClientRect()) : frame(n); }
-function lineEnds(n) {
-  var b = rawOf(n), m = b && typeof b.line === 'string' ? /^\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*->\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*$/.exec(b.line) : null;
-  if (!m) return null;
-  var box = Array.isArray(b.bbox) ? b.bbox : [0, 0], o = origin(n), x = o[0] + (+box[0] || 0), y = o[1] + (+box[1] || 0);
-  return [x + +m[1], y + +m[2], x + +m[3], y + +m[4]];
-}
-function chain(target) {
-  var list = [], sec = D.current().el;
-  if (!sec.contains(target) || target.closest(MASTER)) return [];
-  for (var n = target; n && n !== sec; n = n.parentElement) if (isBlock(n)) list.unshift(n);
-  for (var k = 0; k < list.length - 1; k++) if (list[k].style.transform) list = list.slice(0, k + 1);
-  return list.filter(visible);
-}
-function select(nodes) {
-  var list = [].concat(nodes || []).filter(Boolean);
-  list = list.filter(function (n) { return !list.some(function (m) { return m !== n && m.contains(n); }); });
-  sels = list.map(refOf);
-  if (list.length && document.activeElement === left) left.blur();
-  if (list.length && !cur) getSelection().removeAllRanges();
-  placeBox();
-  marks();
-  if (D.right && has('rv-open') && D.right.tab() === 'fm') D.right.redraw();
-}
-function toggle(list) {
-  var p = picked(), it = list.filter(function (x) { return !p.some(function (n) { return n !== x && x.contains(n); }); })[0] || list[list.length - 1];
-  select(p.indexOf(it) >= 0 ? p.filter(function (n) { return n !== it; }) : p.concat([it]));
-}
-
-function guide(gx, gy) {
-  var o = D.current().el.getBoundingClientRect(), k = zoom() * SCALE;
-  guideX.style.cssText = gx == null ? '' : 'display:block;left:' + (o.left + gx * k) + 'px;top:' + o.top + 'px;width:1px;height:' + o.height + 'px';
-  guideY.style.cssText = gy == null ? '' : 'display:block;top:' + (o.top + gy * k) + 'px;left:' + o.left + 'px;height:1px;width:' + o.width + 'px';
-}
-function nearest(start, size, lines) {
-  if (!snapOn || loose) return null;
-  var best = null, lim = SNAP / (zoom() * SCALE);
-  lines.forEach(function (line) {
-    (size ? [0, size / 2, size] : [0]).forEach(function (off) {
-      var d = line - (start + off);
-      if (Math.abs(d) <= lim && (!best || Math.abs(d) < Math.abs(best.d))) best = { d: d, at: line };
-    });
-  });
-  return best;
-}
-function snapLines(moving) {
-  var sec = D.current().el, w = sec.offsetWidth / SCALE, h = sec.offsetHeight / SCALE, x = [0, w / 2, w], y = [0, h / 2, h];
-  [].forEach.call(document.querySelectorAll('#guides .fz-v'), function (g) { x.push(num(g.style.left) / SCALE); });
-  [].forEach.call(document.querySelectorAll('#guides .fz-h'), function (g) { y.push(num(g.style.top) / SCALE); });
-  [].forEach.call(sec.querySelectorAll('.b[data-id]'), function (n) {
-    if (!visible(n) || moving.some(function (m) { return m === n || m.contains(n) || n.contains(m); })) return;
-    var r = seen(n);
-    if (!r || !r[2] && !r[3]) return;
-    x.push(Math.round(r[0]), Math.round(r[0] + r[2] / 2), Math.round(r[0] + r[2]));
-    y.push(Math.round(r[1]), Math.round(r[1] + r[3] / 2), Math.round(r[1] + r[3]));
-  });
-  return { x: x, y: y };
-}
-function stretch(s, h, dx, dy, lines, keepRatio) {
-  var b = s.slice(), gx = null, gy = null, x2 = s[0] + s[2], y2 = s[1] + s[3];
-  if (h.indexOf('e') >= 0) { gx = nearest(x2 + dx, 0, lines.x); b[2] = Math.max(MIN, x2 + dx + (gx ? gx.d : 0) - s[0]); }
-  if (h.indexOf('w') >= 0) { gx = nearest(s[0] + dx, 0, lines.x); b[0] = Math.min(s[0] + dx + (gx ? gx.d : 0), x2 - MIN); b[2] = x2 - b[0]; }
-  if (h.indexOf('s') >= 0) { gy = nearest(y2 + dy, 0, lines.y); b[3] = Math.max(MIN, y2 + dy + (gy ? gy.d : 0) - s[1]); }
-  if (h.indexOf('n') >= 0) { gy = nearest(s[1] + dy, 0, lines.y); b[1] = Math.min(s[1] + dy + (gy ? gy.d : 0), y2 - MIN); b[3] = y2 - b[1]; }
-  if (keepRatio && h.length === 2 && s[2] && s[3]) {
-    b[3] = b[2] * s[3] / s[2];
-    if (h.indexOf('n') >= 0) b[1] = y2 - b[3];
-    gy = null;
-  }
-  return { b: b, gx: gx && (h.indexOf('e') >= 0 ? b[0] + b[2] : b[0]), gy: gy && (h.indexOf('s') >= 0 ? b[1] + b[3] : b[1]) };
-}
-function spin(s, h, dx, dy, deg) {
-  var a = deg * Math.PI / 180, c = Math.cos(a), si = Math.sin(a), lx = dx * c + dy * si, ly = -dx * si + dy * c, w = s[2], ht = s[3], cx = 0, cy = 0, v;
-  if (h.indexOf('e') >= 0) { v = Math.max(MIN, w + lx); cx = (v - w) / 2; w = v; }
-  if (h.indexOf('w') >= 0) { v = Math.max(MIN, w - lx); cx = -(v - w) / 2; w = v; }
-  if (h.indexOf('s') >= 0) { v = Math.max(MIN, ht + ly); cy = (v - ht) / 2; ht = v; }
-  if (h.indexOf('n') >= 0) { v = Math.max(MIN, ht - ly); cy = -(v - ht) / 2; ht = v; }
-  var mx = s[0] + s[2] / 2 + cx * c - cy * si, my = s[1] + s[3] / 2 + cx * si + cy * c;
-  return { b: [mx - w / 2, my - ht / 2, w, ht], gx: null, gy: null };
-}
-function shift(n, to) {
-  var d = drawn(n), o = origin(n);
-  n.style.translate = (to[0] - o[0] - d[0]) * SCALE + 'px ' + (to[1] - o[1] - d[1]) * SCALE + 'px';
-}
-function reshape(n, s, b) {
-  var o = origin(n), d = drawn(n);
-  if (n.style.width !== '' && kindOf(n) !== 'line' && !loosePath(n)) {
-    n.style.left = (b[0] - o[0]) * SCALE + 'px';
-    n.style.top = (b[1] - o[1]) * SCALE + 'px';
-    n.style.width = b[2] * SCALE + 'px';
-    n.style.height = b[3] * SCALE + 'px';
-    return;
-  }
-  n.style.transformOrigin = (d[0] * SCALE - num(n.style.left)) + 'px ' + (d[1] * SCALE - num(n.style.top)) + 'px';
-  n.style.translate = (b[0] - o[0] - d[0]) * SCALE + 'px ' + (b[1] - o[1] - d[1]) * SCALE + 'px';
-  n.style.scale = (s[2] ? b[2] / s[2] : 1) + ' ' + (s[3] ? b[3] / s[3] : 1);
-}
-function bend(n, e) {
-  var svg = n.querySelector(':scope > svg'), ln = svg && svg.querySelector('line'), f = frame(n);
-  if (!ln) return;
-  var pad = -num(svg.style.left) / SCALE;
-  ln.setAttribute('x1', e[0] - f[0] + pad);
-  ln.setAttribute('y1', e[1] - f[1] + pad);
-  ln.setAttribute('x2', e[2] - f[0] + pad);
-  ln.setAttribute('y2', e[3] - f[1] + pad);
-}
-function restore(keep) {
-  keep.forEach(function (x) { if (x[1] === null) x[0].removeAttribute('style'); else x[0].setAttribute('style', x[1]); if (x[2]) x[2].forEach(function (a) { x[3].setAttribute(a[0], a[1]); }); });
-}
-function isKeep(n) { return kindOf(n) === 'keep'; }
-function carry(e, nodes, handle) {
-  var k = zoom() * SCALE, sx = e.clientX, sy = e.clientY, dropped = false, result = null, ends = null;
-  nodes = nodes.filter(function (n) { return document.body.contains(n); });
-  if (!nodes.length) return null;
-  if (nodes.some(isKeep)) { tip(KEEP_WHY); return null; }
-  var starts = nodes.map(frame), all = hull(nodes.map(seen)) || starts[0];
-  var lines = snapLines(nodes), deg = handle && turn(nodes[0]), first = handle === 'p0' || handle === 'p1' ? lineEnds(nodes[0]) : null;
-  var ln = first && nodes[0].querySelector(':scope > svg line');
-  var keep = nodes.map(function (n, j) { return [n, n.getAttribute('style'), j || !ln ? null : ['x1', 'y1', 'x2', 'y2'].map(function (a) { return [a, ln.getAttribute(a)]; }), ln]; });
-  getSelection().removeAllRanges();
-  document.body.classList.add('sh-dragging');
-  function stop() { document.body.classList.remove('sh-dragging'); guide(); cancelDrag = null; }
-  cancelDrag = function () { if (dropped) return; dropped = true; restore(keep); stop(); placeBox(); };
-  return {
-    move: function (ev) {
-      if (dropped) return;
-      loose = ev.altKey;
-      var dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k, gx = null, gy = null;
-      if (first) {
-        var j = handle === 'p0' ? 0 : 2, x = half(first[j] + dx), y = half(first[j + 1] + dy), nx = nearest(x, 0, lines.x), ny = nearest(y, 0, lines.y);
-        ends = first.slice();
-        ends[j] = nx ? nx.at : x;
-        ends[j + 1] = ny ? ny.at : y;
-        gx = nx && nx.at;
-        gy = ny && ny.at;
-        bend(nodes[0], ends);
-        result = [[Math.min(ends[0], ends[2]), Math.min(ends[1], ends[3]), Math.abs(ends[2] - ends[0]), Math.abs(ends[3] - ends[1])]];
-      } else if (!handle) {
-        dx = half(dx);
-        dy = half(dy);
-        var hx = nearest(all[0] + dx, all[2], lines.x), hy = nearest(all[1] + dy, all[3], lines.y);
-        if (hx) { dx += hx.d; gx = hx.at; }
-        if (hy) { dy += hy.d; gy = hy.at; }
-        result = starts.map(function (s) { return [s[0] + dx, s[1] + dy, s[2], s[3]]; });
-        nodes.forEach(function (n, i) { shift(n, result[i]); });
-      } else {
-        var r = deg ? spin(starts[0], handle, half(dx), half(dy), deg) : stretch(starts[0], handle, half(dx), half(dy), lines, kindOf(nodes[0]) === 'image');
-        result = [r.b];
-        gx = r.gx;
-        gy = r.gy;
-        reshape(nodes[0], starts[0], r.b);
-      }
-      guide(gx, gy);
-      placeBox(result, ends);
-    },
-    end: function () {
-      if (dropped) return;
-      stop();
-      justDragged = true;
-      setTimeout(function () { justDragged = false; }, 0);
-      if (!result) return;
-      var list = [];
-      if (ends) {
-        var o = origin(nodes[0]);
-        if (!same(round(ends), round(first))) list.push(opFor(nodes[0], 'line', { value: round([ends[0] - o[0], ends[1] - o[1], ends[2] - o[0], ends[3] - o[1]]) }));
-      } else nodes.forEach(function (n, j) {
-        var f = result[j], o = origin(n);
-        if (!same(round(f), round(starts[j]))) list.push(opFor(n, 'bbox', { value: round([f[0] - o[0], f[1] - o[1], f[2], f[3]]) }));
-      });
-      if (!list.length) { restore(keep); placeBox(); return; }
-      checkAfter = nodes.map(refOf);
-      act(list);
-      placeBox();
-    }
-  };
-}
-function lasso(e) {
-  var sx = e.clientX, sy = e.clientY, base = e.shiftKey ? picked() : [], page = D.current().el, before = picked(), dropped = false;
-  var blocks = [].filter.call(page.querySelectorAll('.b[data-id]:not([data-master])'), function (n) { return n.parentElement === page && visible(n); });
-  var whole = blocks.map(function (n) { return [n, onScreen(seen(n))]; });
-  function stop() { lassoEl.style.cssText = ''; cancelDrag = null; }
-  cancelDrag = function () { dropped = true; stop(); select(before); };
-  return {
-    move: function (ev) {
-      if (dropped) return;
-      var r = { left: Math.min(sx, ev.clientX), top: Math.min(sy, ev.clientY), right: Math.max(sx, ev.clientX), bottom: Math.max(sy, ev.clientY) };
-      lassoEl.style.cssText = 'display:block;left:' + r.left + 'px;top:' + r.top + 'px;width:' + (r.right - r.left) + 'px;height:' + (r.bottom - r.top) + 'px';
-      var got = whole.filter(function (p) { var q = p[1]; return q.left >= r.left - 1 && q.top >= r.top - 1 && q.left + q.width <= r.right + 1 && q.top + q.height <= r.bottom + 1; }).map(function (p) { return p[0]; });
-      select(base.concat(got.filter(function (n) { return base.indexOf(n) < 0; })));
-    },
-    end: stop
-  };
-}
-function follow(e, begin, onTap) {
-  var sx = e.clientX, sy = e.clientY, run = null, done = false;
-  pressing = true;
-  function move(ev) {
-    if (done) return;
-    if (run) { run.move(ev); return; }
-    if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5) return;
-    run = begin();
-    if (!run) { off(); flush(); return; }
-    run.move(ev);
-  }
-  function up() { off(); if (run) run.end(); else if (onTap) onTap(); flush(); }
-  function off() { done = true; pressing = false; document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); }
-  document.addEventListener('mousemove', move);
-  document.addEventListener('mouseup', up);
-}
-function missed(n, e) {
-  if (!n || !loosePath(n)) return false;
-  var r = onScreen(frame(n));
-  return e.clientX < r.left || e.clientX > r.left + r.width || e.clientY < r.top || e.clientY > r.top + r.height;
-}
-function hit(e) {
-  if (!missed(e.target.closest && e.target.closest('.b[data-id]'), e)) return e.target;
-  var all = document.elementsFromPoint(e.clientX, e.clientY);
-  for (var k = 0; k < all.length; k++) if (!missed(all[k].closest('.b[data-id]'), e)) return all[k];
-  return e.target;
-}
-function onPress(e) {
-  if (view !== 'edit' || e.button || !local || sending || has('rv-pick') || $('ov').classList.contains('open')) return;
-  if (cur && cur.el.contains(e.target)) return;
-  var target = hit(e), list = chain(target), master = masterWhy(target);
-  var a = document.activeElement;
-  if (a && a !== document.body && a.blur) a.blur();
-  if (cur) commit();
-  e.preventDefault();
-  if (!list.length) {
-    follow(e, function () { return lasso(e); }, function () { if (!e.shiftKey) select(null); if (master) tip(master); });
-    return;
-  }
-  if (e.shiftKey) { follow(e, function () { return lasso(e); }, function () { toggle(list); }); return; }
-  var p = picked(), held = list.filter(function (n) { return p.indexOf(n) >= 0; })[0];
-  if (held && p.length > 1) { follow(e, function () { return carry(e, p, ''); }, function () { select([held]); }); return; }
-  var i = held ? list.indexOf(held) : -1, it = i >= 0 && i < list.length - 1 ? list[i + 1] : held || list[0];
-  var whole = it === list[list.length - 1] && it.style.transform && it !== target.closest('.b[data-id]');
-  follow(e, function () { if (!held) select([list[0]]); return carry(e, [held || list[0]], ''); }, function () { select([it]); if (whole) tip('转过或翻过的组里的东西不单独动，动的是整个组'); });
-}
-
-function handleOn(n, d) {
-  return function (e) {
-    if (e.button) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (cur) { commit(); select([n]); }
-    follow(e, function () { return carry(e, [n], d); });
-  };
-}
-export function placeBox(fs, ends) {
-  var p = picked(), words = cur && D.current().el.contains(cur.el) ? cur.el.closest('.b[data-id]') : null;
-  marksEl.innerHTML = '';
-  if (view === 'edit' && p.length > 1) p.forEach(function (n, j) {
-    var r = onScreen(fs ? fs[j] : seen(n)), i = el('i');
-    i.style.cssText = 'left:' + (r.left - 4) + 'px;top:' + (r.top - 4) + 'px;width:' + (r.width + 8) + 'px;height:' + (r.height + 8) + 'px';
-    marksEl.appendChild(i);
-  });
-  var n = words || (p.length === 1 ? p[0] : null);
-  if (view !== 'edit' || !n) { frameEl.style.display = 'none'; return; }
-  var f = fs && !words ? fs[0] : frame(n), a = onScreen(f), deg = words ? 0 : turn(n);
-  frameEl.style.cssText = 'display:block;left:' + (a.left - 4) + 'px;top:' + (a.top - 4) + 'px;width:' + (a.width + 8) + 'px;height:' + (a.height + 8) + 'px' + (deg ? ';transform:rotate(' + deg + 'deg)' : '');
-  frameEl.className = words ? 'sh-typing' : '';
-  frameEl.innerHTML = '';
-  if (words) {
-    ['n', 'e', 's', 'w'].forEach(function (d) { var h = el('b', 'sh-edge-' + d); h.onmousedown = handleOn(words, ''); frameEl.appendChild(h); });
-    return;
-  }
-  if (isKeep(n)) return;
-  var line = kindOf(n) === 'line' ? ends || lineEnds(n) : null;
-  if (line) {
-    [0, 2].forEach(function (j) {
-      var h = el('i'), s = onScreen([line[j], line[j + 1], 0, 0]);
-      h.style.cssText = 'left:' + (s.left - a.left + 4) + 'px;top:' + (s.top - a.top + 4) + 'px;cursor:crosshair';
-      h.onmousedown = handleOn(n, j ? 'p1' : 'p0');
-      frameEl.appendChild(h);
-    });
-    return;
-  }
-  ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach(function (d) {
-    var h = el('i', 'sh-h-' + d);
-    h.onmousedown = handleOn(n, d);
-    frameEl.appendChild(h);
-  });
-  if (kindOf(n) === 'table' && !fs) [].forEach.call(n.querySelectorAll('tr'), function (tr, r) {
-    var b = tr.getBoundingClientRect(), g = el('span', 'sh-rowbtn');
-    g.style.top = (b.top - a.top + 4 + b.height / 2 - 9) + 'px';
-    [['＋', '在下面加一行', function () { rowOp(n, 'row-add', r + 1); }], ['−', '删掉这一行', function () { rowOp(n, 'row-del', r); }]].forEach(function (c) {
-      var btn = keep(el('button', '', c[0]));
-      btn.title = c[1];
-      btn.onclick = function (ev) { ev.stopPropagation(); c[2](); };
-      g.appendChild(btn);
-    });
-    frameEl.appendChild(g);
-  });
-}
-export function warnAfter() {
-  var list = checkAfter.map(nodeAt).filter(Boolean), page = D.current().el, w = page.offsetWidth / SCALE, h = page.offsetHeight / SCALE;
-  checkAfter = [];
-  list.some(function (n) {
-    var f = seen(n);
-    if (f && (f[0] + f[2] <= 0 || f[1] + f[3] <= 0 || f[0] >= w || f[1] >= h)) { say('挪到页面外面了，放映和导出都看不见。⌘Z 撤回'); return true; }
-    var tb = n.querySelector(':scope > .tb');
-    if (tb && (tb.scrollHeight > tb.clientHeight + 2 || tb.scrollWidth > tb.clientWidth + 2)) { say('框比里面的东西小，里面的东西露到框外面了'); return true; }
-    return false;
-  });
-}
-
-function nudge(dx, dy) {
-  var p = picked();
-  if (!p.length) return;
-  if (p.some(isKeep)) { tip(KEEP_WHY); return; }
-  act(p.map(function (n) { var f = own(n); return opFor(n, 'bbox', { value: round([f[0] + dx, f[1] + dy, f[2], f[3]]) }); }));
-  checkAfter = p.map(refOf);
-  p.forEach(function (n) { shift(n, frame(n)); });
-  placeBox();
-}
-function align(a) {
-  var p = picked(), X = /^(l|cx|r|dx)$/.test(a), key = X ? 0 : 1, len = X ? 2 : 3, spread = /^d/.test(a);
-  if (p.length < (spread ? 3 : 2)) return;
-  if (p.some(isKeep)) { tip(KEEP_WHY); return; }
-  var rs = p.map(function (n) { return { n: n, r: seen(n), f: own(n) }; }), list = [];
-  var lo = Math.min.apply(null, rs.map(function (q) { return q.r[key]; })), hi = Math.max.apply(null, rs.map(function (q) { return q.r[key] + q.r[len]; }));
-  function shove(q, d) {
-    if (Math.abs(d) < 0.01) return;
-    var f = q.f.slice();
-    f[key] = Math.round(f[key] + d);
-    list.push(opFor(q.n, 'bbox', { value: round(f) }));
-  }
-  if (spread) {
-    rs.sort(function (q, s) { return q.r[key] - s.r[key]; });
-    var gap = (hi - lo - rs.reduce(function (sum, q) { return sum + q.r[len]; }, 0)) / (rs.length - 1), at = lo;
-    rs.forEach(function (q) { shove(q, at - q.r[key]); at += q.r[len] + gap; });
-  } else rs.forEach(function (q) { shove(q, /^(l|t)$/.test(a) ? lo - q.r[key] : /^(r|b)$/.test(a) ? hi - q.r[key] - q.r[len] : (lo + hi - q.r[len]) / 2 - q.r[key]); });
-  act(list);
-}
-function pickAlign(btn) {
-  under(btn, [['左对齐', 'l'], ['水平居中', 'cx'], ['右对齐', 'r'], ['顶对齐', 't'], ['垂直居中', 'cy'], ['底对齐', 'b'], ['横向等距', 'dx'], ['纵向等距', 'dy']].map(function (a) {
-    return [a[0], /^d/.test(a[1]) && picked().length < 3 ? '' : function () { align(a[1]); }];
-  }));
-}
-function remove() {
-  var p = picked();
-  if (!p.length) return;
-  act(p.map(function (n) { return opFor(n, 'delete'); }));
-  select(null);
-  say('删掉了 ' + p.length + ' 样，⌘Z 能撤销');
-}
-
-function fillable(nodes) { return nodes.filter(function (n) { return FILLABLE.indexOf(kindOf(n)) >= 0; }); }
-function fillWith(nodes, v) {
-  var list = nodes.filter(function (n) { var b = rawOf(n); return b && !same(b.fill == null ? 'none' : b.fill, v == null ? 'none' : v); }).map(function (n) { return opFor(n, 'fill', { value: v }); });
-  act(list);
-}
-function fills() {
-  var sec = D.current().el;
-  return COLOURS.map(function (name) { return [name, '#' + name, getComputedStyle(sec).getPropertyValue('--' + name).trim()]; }).concat([['无填充', null, '']]);
-}
-function pickFill(btn) {
-  var nodes = fillable(picked());
-  under(btn, fills().map(function (f) { return [f[0], function () { fillWith(nodes, f[1]); }, f[2]]; }).concat([['更多颜色…', function () { openRight('fm'); }]]));
-}
-
-var picker = el('input'), pickFor = null;
-picker.type = 'file';
-picker.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
-picker.style.display = 'none';
-function useImage(n, file) {
-  if (!file || !n) return;
-  if (!/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type)) { tip('图片只能是 png、jpg、gif、webp、svg'); return; }
-  var r = refOf(n), b = rawOf(n), f = own(n), reader = new FileReader(), probe = new Image();
-  reader.onload = function () { probe.src = reader.result; };
-  probe.onload = probe.onerror = function () {
-    var w = probe.naturalWidth, h = probe.naturalHeight, list = [];
-    if (b && !b.clip && w && h && f[2] && f[3] && Math.abs(f[2] / f[3] - w / h) > 0.01) {
-      var fit = w / h > f[2] / f[3] ? [f[0], f[1] + (f[3] - f[2] * h / w) / 2, f[2], f[2] * h / w] : [f[0] + (f[2] - f[3] * w / h) / 2, f[1], f[3] * w / h, f[3]];
-      list.push(opAt(r, 'bbox', { value: round(fit) }));
-    }
-    post('api/asset', { data: reader.result, name: file.name, near: b && typeof b.image === 'string' ? b.image : '' }).then(function (res) {
-      if (res.code !== 200) { D.toast(res.body.error || t('图没存上', 'The image was not stored'), 5000); return; }
-      if (res.body.token) D.applied[res.body.token] = 1;
-      keepStored(res.body.src);
-      act([opAt(r, 'image', { src: res.body.src })].concat(list));
-      sels = [r];
-      placeBox();
-    }, function () { D.toast(t('图没存上：本地服务停了', 'Not stored: the local server stopped'), 4000); });
-  };
-  reader.readAsDataURL(file);
-}
-picker.onchange = function () { useImage(pickFor, picker.files[0]); picker.value = ''; };
-function pickImage(n) { pickFor = n; picker.click(); }
-
 function parasOf(b) {
   var v = b[textKey(b)];
   if (Array.isArray(v)) return v;
   if (typeof v === 'string') return v.split('\n').map(function (x) { return { text: x }; });
   return v == null ? [] : [v];
 }
-function rowsOf(b) { return Array.isArray(b.table) ? b.table : []; }
 function paraOp(n, op, at, more) {
   var b = rawOf(n);
   if (op === 'para-del' && b && parasOf(b).length < 2) { tip('只剩一段了。要删整块，选中它按 Delete'); return; }
-  act([opFor(n, op, Object.assign({ at: at }, more || {}))]);
-  select([n]);
-}
-export function rowOp(n, op, at, more) {
-  var b = rawOf(n);
-  if (op === 'row-del' && b && rowsOf(b).length < 2) { tip('只剩一行了。要删整个表格，选中它按 Delete'); return; }
   act([opFor(n, op, Object.assign({ at: at }, more || {}))]);
   select([n]);
 }
@@ -1160,14 +695,6 @@ function geometry(into, n) {
   row(g, '大小', [el('span', 'sh-unit', '宽'), field(2, '宽'), el('span', 'sh-unit', '高'), field(3, '高')]);
 }
 
-function setCancel(stop) { cancelDrag = stop; }
-function checkLater(refs) { checkAfter = refs; }
-function dropSels() { sels = []; }
-function followSels(here, lang) { sels = sels.filter(function (r) { return sameWhere(r, here); }).map(function (r) { return Object.assign(addr(here), { lang: lang, id: r.id }); }); }
-export function moveSels(to) { sels.forEach(function (o) { o.file = to(o.file); }); }
-export function clearGhost() { ghost = {}; }
-export function dropGhost(file) { Object.keys(ghost).forEach(function (k) { if (JSON.parse(k)[0] === file) delete ghost[k]; }); }
-export function ghostOps(list) { list.forEach(function (o) { if (o.op === 'bbox') ghost[refKey(o)] = o.value.slice(); }); }
 export function movePicks(to) { picks = picks.map(to); if (pickFrom) pickFrom = to(pickFrom); }
 
 export function mount() {
@@ -1202,45 +729,8 @@ export function mount() {
   });
   document.addEventListener('deck:version', function () { if (view === 'edit') { buildThumbs(); refresh(); } });
   addEventListener('resize', function () { setTimeout(refresh, 0); });
-  [frameEl, marksEl, guidesEl, lassoEl].forEach(function (n) { document.body.appendChild(n); });
-  addEventListener('click', function (e) {
-    if (!justDragged) return;
-    justDragged = false;
-    e.stopImmediatePropagation();
-    e.preventDefault();
-  }, true);
-  stage.addEventListener('mousedown', onPress);
-  document.addEventListener('mousemove', function (e) {
-    if (e.buttons || view !== 'edit' || !local) return;
-    var on = stage.contains(e.target) && !has('rv-pick') && !(cur && cur.el.contains(e.target)) && chain(hit(e)).length > 0;
-    document.body.classList.toggle('sh-movable', on);
-  });
-  stage.addEventListener('dragstart', function (e) { if (view === 'edit') e.preventDefault(); });
-  document.body.appendChild(picker);
-  stage.addEventListener('dragover', function (e) {
-    if (view === 'edit' && e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
-  });
-  stage.addEventListener('drop', function (e) {
-    if (view !== 'edit' || !e.dataTransfer || !e.dataTransfer.files.length) return;
-    e.preventDefault();
-    var b = e.target.closest && e.target.closest('.b[data-id]');
-    if (b && b.closest(MASTER)) { tip(masterWhy(b)); return; }
-    var img = chain(e.target).filter(function (n) { return kindOf(n) === 'image'; }).pop();
-    if (!img) tip('把图片拖到要换的那张图上'); else useImage(img, e.dataTransfer.files[0]);
-  });
+  mountCanvas();
   D.rightTabs = [{ key: 'fm', zh: '格式', en: 'Format', at: 1, when: function () { return view === 'edit'; }, draw: drawFormat }];
-  stage.addEventListener('dblclick', function (e) {
-    if (!local || view !== 'edit' || sending || has('rv-pick') || $('ov').classList.contains('open')) return;
-    if (cur && cur.el.contains(e.target)) return;
-    var sec = D.current().el;
-    if (!sec.contains(e.target)) return;
-    var why = whyNot(e.target);
-    if (why) { D.toast(why, 4000); return; }
-    var img = chain(e.target).filter(function (n) { return kindOf(n) === 'image'; }).pop();
-    if (img) { select([img]); pickImage(img); return; }
-    var unit = unitAt(e.target);
-    if (unit) { dropSels(); start(unit, e.clientX, e.clientY); }
-  });
   addEventListener('keydown', function (e) {
     if (!local) return;
     var k = e.key, mod = e.metaKey || e.ctrlKey, low = k.length === 1 ? k.toLowerCase() : k;

@@ -1,6 +1,7 @@
 import { copy, D, get, has, isObj, norm, once, post, same, stage, t, who, without } from './dom.js';
 import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, nodeOf, pageSecs, refKey, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
-import { clearGhost, dropGhost, enterMaster, ghostOps, land, layerIndex, layerName, leaveMaster, masterOn, movePicks, moveSels, naming, paint, placeBox, pressing, rows, say, showAt, warnAfter } from './forge-edit.js';
+import { clearGhost, dropGhost, ghostOps, moveSels, placeBox, pressing, warnAfter } from './canvas.js';
+import { enterMaster, land, layerIndex, layerName, leaveMaster, masterOn, movePicks, naming, paint, rows, say, showAt } from './forge-edit.js';
 import { closeBox, openBox } from './pop.js';
 import { commit, cur, finish, plainOf, rebreak, step } from './text.js';
 
