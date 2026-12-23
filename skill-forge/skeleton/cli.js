@@ -30487,7 +30487,8 @@ function listed3(c, langs, applied) {
     batch: c.batch ?? null,
     old: cell ? cell.old : textual ? plain2(step?.old) : "",
     new: cell ? cell.new : textual ? plain2(step?.new) : "",
-    sync: textual ? langs.filter((l) => !touched.has(l)) : []
+    sync: textual ? langs.filter((l) => !touched.has(l)) : [],
+    ask: c.ask?.id ?? null
   };
 }
 function lostIds(root, history, langs) {
@@ -30892,7 +30893,7 @@ function chosen(ask, here) {
 }
 function wanted(root, ask) {
   const thread = threadsIn(root).find((t) => t.thread.id === ask.thread.id)?.thread;
-  return thread !== undefined && thread.resolved !== true;
+  return thread !== undefined && thread.resolved !== true && thread.to !== "people";
 }
 function nextFor(root, me) {
   const taken = new Set(idsIn2(root, "taken")), open = idsIn2(root, "asks").filter((id) => !taken.has(id));
