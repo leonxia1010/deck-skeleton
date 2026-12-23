@@ -1,6 +1,6 @@
 import { whereKey, whereOf } from "./address.js";
 import { askBar } from "./ask.ts";
-import { commandButton, marks, relabel } from "./buttons.ts";
+import { commandButton, dropdown, marks, relabel } from "./buttons.ts";
 import { placeBox } from "./canvas.js";
 import type { CommandId } from "./commands.ts";
 import { canRedo, typing } from "./doc.js";
@@ -44,7 +44,8 @@ function build(): Parts {
   chip.append(icon("close"));
   const newPage = commandButton("page-new-dialog", "both"), newLayout = commandButton("layout-new", "both", "添加版式"), showing = split("show-from-current", "menu-show"), comments = split("comment-panel-toggle", "menu-comment"), badge = el("i", "fe-badge");
   comments.firstElementChild!.append(badge);
-  const language = commandButton("lang-switch", "both"), audience = commandButton("audience-switch", "both"), percent = commandButton("menu-zoom", "text"), zoom = el("span", "fe-zoom"), help = commandButton("view-shortcuts", "text", "?", "fe-square");
+  const language = commandButton("lang-switch", "both"), audience = commandButton("audience-switch", "both"), percent = commandButton("menu-zoom", "text"), zoom = el("span", "fe-zoom"), adding = el("span", "fe-adding"), help = commandButton("view-shortcuts", "text", "?", "fe-square");
+  adding.append(commandButton("insert-text", "icon"), dropdown("insert-shape-menu"), commandButton("insert-table", "icon"), commandButton("insert-image", "icon"));
   zoom.append(commandButton("view-zoom-out", "icon"), percent, commandButton("view-zoom-in", "icon"));
 
   const side = part("fe-side");
@@ -56,7 +57,7 @@ function build(): Parts {
       part("fe-r2", commandButton("menu-view", "text"), newPage, newLayout, el("span", "fe-gap"), showing, commandButton("view-right-toggle", "icon"), comments, commandButton("menu-export", "both")),
       part("fe-rail", left),
       room,
-      part("fe-foot", askBar, part("fe-dock", commandButton("ask-open", "both", undefined, "fe-askb"), language, audience, zoom, help)),
+      part("fe-foot", askBar, part("fe-dock", adding, commandButton("ask-open", "both", undefined, "fe-askb"), language, audience, zoom, help)),
       side,
     ),
   );

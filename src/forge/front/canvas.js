@@ -7,6 +7,7 @@ import { placeFloat } from './float.ts';
 import { icon } from './icons.ts';
 import { openMenu } from './menu.ts';
 import { blockMenu, COLOURS } from './menus.ts';
+import { addPicture } from './insert.ts';
 import { say } from './notice.ts';
 import { left } from './pages.js';
 import { follow as followHeld, markLayer } from './props.ts';
@@ -545,6 +546,10 @@ function useImage(n, file) {
 picker.onchange = function () { picking(picker.files[0]); picker.value = ''; };
 export function pickFile(then) { picking = then; picker.click(); }
 export function pickImage(n) { pickFile(function (file) { useImage(n, file); }); }
+function fillsPage(n) {
+  var f = frame(n), page = host.current().el;
+  return f[2] >= page.offsetWidth / SCALE - 1 && f[3] >= page.offsetHeight / SCALE - 1;
+}
 export function rowsOf(b) { return Array.isArray(b.table) ? b.table : []; }
 export function rowOp(n, op, at, more) {
   var b = rawOf(n);
@@ -592,9 +597,11 @@ export function mountCanvas() {
     if (!editing() || !e.dataTransfer || !e.dataTransfer.files.length) return;
     e.preventDefault();
     var b = e.target.closest && e.target.closest('.b[data-id]');
-    if (b && b.closest(MASTER)) { say(masterWhy(b)); return; }
+    if (b && b.closest(MASTER) && kindOf(b) === 'image' && !fillsPage(b)) { say(masterWhy(b)); return; }
     var img = chain(e.target).filter(function (n) { return kindOf(n) === 'image'; }).pop();
-    if (!img) say('把图片拖到要换的那张图上'); else useImage(img, e.dataTransfer.files[0]);
+    if (img) { useImage(img, e.dataTransfer.files[0]); return; }
+    var drop = slideOf({ left: e.clientX, top: e.clientY, width: 0, height: 0 });
+    addPicture(e.dataTransfer.files[0], [drop[0], drop[1]]);
   });
   stage.addEventListener('contextmenu', function (e) {
     if (!working() || !local || cur) return;

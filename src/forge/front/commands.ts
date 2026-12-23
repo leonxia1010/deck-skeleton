@@ -9,6 +9,7 @@ import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
+import { addRounded, addShape, addTable, addText, askPicture, shapeMenu } from "./insert.ts";
 import { alignMenu, canRound, cornerMenu, listMenu, strokeMenu, styleMenu, styles } from "./looks.ts";
 import { type Choice, closeMenu, menuOpen, type Spot, step as stepMenu } from "./menu.ts";
 import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, moreWordsMenu, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
@@ -154,6 +155,14 @@ const COMMANDS = {
   "redo": { name: ["重做", "Redo"], icon: "redo", grey: () => !typing() && !canRedo(), keys: ["⇧⌘Z", "⌘Y"], scope: "edit", run: () => (typing() ? step(false) : redo()) },
   "save": { name: ["保存", "Save"], keys: ["⌘S"], scope: "edit", inFields: true, run: () => save() },
   "save-discard": { name: ["放弃没保存的改动", "Discard changes"], scope: "edit", when: () => unsaved() > 0, run: () => dropChanges() },
+  "insert-text": { name: ["文字", "Text"], icon: "words", scope: "edit", run: () => addText() },
+  "insert-shape-menu": { name: ["形状", "Shape"], icon: "square", menu: true, scope: "edit", run: ({ at }) => shapeMenu(at!) },
+  "insert-rect": { name: ["方形", "Rectangle"], scope: "edit", run: () => addShape("rect") },
+  "insert-round": { name: ["圆角方形", "Rounded rectangle"], scope: "edit", run: () => addRounded() },
+  "insert-circle": { name: ["圆形", "Circle"], scope: "edit", run: () => addShape("circle") },
+  "insert-line": { name: ["线", "Line"], scope: "edit", run: () => addShape("line") },
+  "insert-table": { name: ["表格", "Table"], icon: "table", scope: "edit", run: () => addTable() },
+  "insert-image": { name: ["图片", "Image"], icon: "image", scope: "edit", run: () => askPicture() },
   "find-open": { name: ["查找替换", "Find and replace"], keys: ["⌘F"], exact: true, scope: "edit", inFields: true, run: () => openFind() },
   "find-replace-one": { name: ["换这一处", "Replace"], scope: "edit", when: () => found() > 0, run: () => replaceOne() },
   "find-replace-all": { name: ["全部换掉", "Replace all"], scope: "edit", when: () => found() > 0, run: () => replaceAll() },
