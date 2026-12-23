@@ -1,4 +1,4 @@
-import { el } from "./dom.js";
+import { el, t } from "./dom.js";
 import { icon } from "./icons.ts";
 
 const TALLEST = 96;
@@ -30,7 +30,7 @@ export function field(hint: string, value: string, hear: (text: string) => void,
     go();
   };
   send.type = "button";
-  send.title = "发出（回车）";
+  send.title = t("发出（回车）", "Send (Enter)");
   send.append(icon("up"));
   send.onmousedown = e => e.preventDefault();
   send.onclick = go;

@@ -97,7 +97,7 @@ function statusOf(turn: Turn): HTMLElement {
   if (turn.is === "waiting") return stuck ? said("fe-bad", icon("warning"), `${by} 走了，没接到`) : pulse(`等 ${ask.to?.by ?? "AI"} 处理`);
   if (turn.is === "taken") return stuck ? said("fe-bad", icon("warning"), `${by} 接到了，两分钟没动静，去终端看看`) : pulse(`${by} 接到了`);
   if (turn.is === "failed") return said("fe-bad", icon("warning"), `${by} 出错了`);
-  return ask.undone ? said("", "已撤销") : said("fe-ok", icon("tick"), `${by} ${ask.did && !ask.did.length ? "回话了" : "改好了"}`);
+  return ask.undone ? said("", "已撤销") : said("fe-ok", icon("tick"), `${by} ${ask.did && !ask.did.length && !ask.left.length ? "回话了" : "改好了"}`);
 }
 
 const plain = (text: string) => text.replace(/\s+/g, " ").trim();

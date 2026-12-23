@@ -7,7 +7,7 @@ import { type Field, field } from "./fields.ts";
 import { canAsk, pickWaiter } from "./handoff.ts";
 import * as host from "./host.ts";
 import { say } from "./notice.ts";
-import { areaTarget, blockAt, onPage, pageBox, placeOf, type Point, type Rect, rectOf, type Target, targetOf } from "./place.ts";
+import { areaTarget, blockAt, blocksIn, onPage, pageBox, placeOf, type Point, type Rect, rectOf, type Target, targetOf } from "./place.ts";
 import { editing, enter, ui } from "./ui.ts";
 
 type Draft = { readonly target: Target; readonly page: string | null; readonly lang: string; text: string };
@@ -144,7 +144,7 @@ function onUp(): void {
   if (why === "ask") {
     if (block) addRef(block);
   } else if (area) {
-    if (area.w > LEAST && area.h > LEAST) startOn(areaTarget(area));
+    if (area.w > LEAST && area.h > LEAST) startOn(areaTarget(area, blocksIn(area)));
   } else startOn(block ? targetOf(node) : { kind: "page", pin: from });
 }
 export function mountBox(): void {

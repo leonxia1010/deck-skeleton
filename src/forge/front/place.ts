@@ -60,6 +60,13 @@ export function areaTarget(area: Rect, blocks: readonly Element[] = []): Target 
   const { el } = host.current(), ids = blocks.map(block => block.getAttribute("data-id")!);
   return { kind: "area", area: { ...area, W: el.offsetWidth, H: el.offsetHeight }, ...(ids.length ? { blocks: ids, quote: `块 ${ids.join("、")}` } : {}) };
 }
+export function blocksIn(area: Rect): Element[] {
+  const { x, y, k } = pageBox(), inside = [...host.current().el.querySelectorAll(".b[data-id]:not([data-master])")].filter(block => {
+    const r = rectOf(block), left = (r.x - x) / k, top = (r.y - y) / k;
+    return left >= area.x && top >= area.y && left + r.w / k <= area.x + area.w && top + r.h / k <= area.y + area.h;
+  });
+  return inside.filter(block => !inside.some(other => other !== block && other.contains(block)));
+}
 export function targetOfAll(blocks: readonly Element[]): Target {
   if (blocks.length < 2) return targetOf(blocks[0] ?? null);
   const { x, y, k } = pageBox(), all = union(blocks.map(rectOf));
