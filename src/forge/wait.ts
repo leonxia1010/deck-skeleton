@@ -81,9 +81,29 @@ export function briefOf(root: string, ask: Ask, by: string, self: Self): string 
   ].join("\n");
 }
 
+const SHELLS = /(^|[/-])(sh|bash|zsh|dash|fish|env|nohup|timeout)$/;
+
+function owner(): number {
+  const listed = Bun.which("ps") ? Bun.spawnSync(["sh", "-c", "ps -axo pid=,ppid=,comm= 2>/dev/null"], { stderr: "ignore" }).stdout.toString() : "";
+  const known = new Map([...listed.matchAll(/^\s*(\d+)\s+(\d+)\s+(.*?)\s*$/gm)].map(([, pid, parent, name]) => [Number(pid), { parent: Number(parent), name: name! }]));
+  let pid = process.ppid;
+  while (SHELLS.test(known.get(pid)?.name ?? "")) pid = known.get(pid)!.parent;
+  if (pid <= 1) throw new DeckError("找不到是哪个程序开的这条命令，不等：程序退了没人知道，话会被白白接走。别在命令后面加 &，用你的工具自己的后台运行");
+  return pid;
+}
+
+function gone(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (e) {
+    return e instanceof Error && "code" in e && e.code === "ESRCH";
+  }
+}
+
 export async function wait(root: string, by: string, self: Self): Promise<void> {
   if (!existsSync(join(root, DECK_FILE))) throw new DeckError(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
-  const me = { id: newId("w"), by, since: new Date().toISOString() }, parent = process.ppid;
+  const me = { id: newId("w"), by, since: new Date().toISOString() }, program = owner();
   const quit = () => {
     leave(root, me.id);
     process.exit(130);
@@ -93,7 +113,10 @@ export async function wait(root: string, by: string, self: Self): Promise<void> 
   beat(root, me);
   console.log(`${by} 在等网页上的话。来了就打印在这里，这条命令也就结束了`);
   for (let last = Date.now(); ; await Bun.sleep(POLL_MS)) {
-    if (process.ppid !== parent) quit();
+    if (gone(program)) {
+      console.log("开着这条命令的程序已经退了，不等了");
+      quit();
+    }
     if (Date.now() - last >= BEAT_MS) {
       beat(root, me);
       last = Date.now();

@@ -17,6 +17,7 @@ const AI = join("review", "ai");
 const COMMENTS = join("review", "comments.json");
 const REPLIES = join("review", "replies.json");
 const ALIVE_MS = 6000;
+const BUSY_MS = 30 * 60_000;
 export const BEAT_MS = 1500;
 
 const SAID = object({ by: text, ts: text, text });
@@ -204,7 +205,7 @@ export function around(root: string, { ask, take }: Turn): { finished: Finished[
   const others = turns(root).filter(t => t.ask.id !== ask.id && t.take);
   return {
     finished: others.flatMap(t => (t.done?.patch && t.done.ts > take!.ts ? [{ ts: t.done.ts, patch: t.done.patch }] : [])),
-    busy: new Set(others.flatMap(t => (!t.done && t.ask.page !== null && t.ask.page !== ask.page ? [t.ask.page] : []))),
+    busy: new Set(others.flatMap(t => (!t.done && Date.now() - Date.parse(t.take!.ts) < BUSY_MS && t.ask.page !== null && t.ask.page !== ask.page ? [t.ask.page] : []))),
   };
 }
 

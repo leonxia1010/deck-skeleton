@@ -162,14 +162,34 @@ describe("等的命令", () => {
       expect(await mtimeRev(deck)).toBe(empty);
     }), 30_000);
 
-  test("AI 的程序被强杀，等的命令跟着退出，不会没人看着还把话接走", () =>
+  const program = (deck: Service, line: string) => {
+    const proc = Bun.spawn([process.execPath, "-e", `Bun.spawn(["sh", "-c", ${JSON.stringify(line)}, process.execPath, ${JSON.stringify(CLI)}, "wait", "--by", "Codex", ${JSON.stringify(deck.dir)}], { stdout: "ignore" }); setInterval(() => {}, 1000)`], { stdout: "ignore", stderr: "ignore" });
+    running.add(proc);
+    return proc;
+  };
+
+  test("AI 的程序被强杀，中间那层 shell 还活着，等的命令也跟着退出，不会没人看着还把话接走", () =>
     Service.use(async deck => {
-      const shell = Bun.spawn(["sh", "-c", `"$0" "$@"; true`, process.execPath, CLI, "wait", "--by", "Codex", deck.dir], { stdout: "ignore", stderr: "ignore" });
-      running.add(shell);
+      const one = program(deck, '"$0" "$@"; true');
       await until("Codex 在等", async () => (await waitingNames(deck)).length === 1);
-      shell.kill("SIGKILL");
+      one.kill("SIGKILL");
       await until("没人在等", async () => !(await waitingNames(deck)).length, 4);
     }));
+
+  test("起它的 shell 先走了，AI 的程序还在，照样在等；一开始就找不到是谁开的，不让等", () =>
+    Service.use(async deck => {
+      const one = program(deck, '"$0" "$@" & sleep 2');
+      await until("Codex 在等", async () => (await waitingNames(deck)).length === 1);
+      await Bun.sleep(3000);
+      expect(await waitingNames(deck)).toEqual(["Codex"]);
+      one.kill("SIGKILL");
+      await until("没人在等", async () => !(await waitingNames(deck)).length, 4);
+
+      const said = join(deck.dir, "said.txt");
+      program(deck, `"$0" "$@" > '${said}' 2>&1 &`);
+      await until("说了为什么不等", async () => existsSync(said) && readFileSync(said, "utf8").includes("别在命令后面加 &"));
+      expect(await waitingNames(deck)).toEqual([]);
+    }), 20_000);
 
   test("六个同时等，一口气来四句：每句只有一个接到，剩两个接着等", () =>
     Service.use(async deck => {
@@ -186,6 +206,15 @@ describe("等的命令", () => {
       expect(heard.sort()).toEqual([...asks].sort());
       expect(await waitingNames(deck)).toHaveLength(2);
     }), 40_000);
+
+  test("八个程序掐着同一刻抢同一句，五句都各只有一个抢到", () =>
+    Service.use(async deck => {
+      const asks = join(REPO, "src", "forge", "asks.ts"), start = Date.now() + 1500;
+      const code = `const { take } = await import(${JSON.stringify(asks)}); while (Date.now() < ${start}); console.log([1, 2, 3, 4, 5].filter(k => take(${JSON.stringify(deck.dir)}, "a" + k, "x")).join(" "))`;
+      const all = [1, 2, 3, 4, 5, 6, 7, 8].map(() => Bun.spawn([process.execPath, "-e", code], { stdout: "pipe" }));
+      const won = await Promise.all(all.map(p => new Response(p.stdout).text()));
+      expect(won.flatMap(line => line.trim().split(" ").filter(Boolean)).sort()).toEqual(["1", "2", "3", "4", "5"]);
+    }));
 
   test("没指定给最后开始等的；指定了就给指定的；指定的不在了，同名的接，别的不接", () =>
     Service.use(async deck => {
@@ -353,6 +382,20 @@ describe("改了什么、撤销这一处", () => {
       expect(did.map((d: Record<string, unknown>) => [d.page, d.what, d.block]).sort()).toEqual([[null, "改全稿设置", ""], [null, "改全稿设置", ""], [null, "改字", "foot"], ["sales", "换版式", ""]].sort());
       await undoAndBack(deck, ask, before);
     }));
+
+  test("撤销以后版式被改了名，把这次撤销撤回来，改动落在新名字上", () =>
+    Service.use(async deck => {
+      const ask = await taken(deck, "m1", "summary", "版式的色条换颜色");
+      const band = () => deck.block(DECK, "zh", "band", "正文页")!.fill;
+      change(deck, DECK, raw => (raw.layouts["内页"].zh[0].fill = "#accent4"));
+      reply(deck, ask, "换了");
+      const undone = await deck.post("/api/undo", { ask });
+      expect(undone.status).toBe(200);
+      expect((await deck.post("/api/edit", { file: DECK, rev: await deck.rev(DECK), layout: "内页", op: "rename", value: "正文页" })).status).toBe(200);
+      expect(band()).toBe("#accent1");
+      expect((await deck.post("/api/undo", { id: undone.body.change.id })).status).toBe(200);
+      expect(band()).toBe("#accent4");
+    }, dir => rewrite(dir, DECK, raw => (raw.layouts = { 内页: { zh: [{ id: "band", rect: "", bbox: [0, 0, 960, 8], fill: "#accent1" }], en: [] } }))));
 
   test("加一页、删一页、页重新编号：一次撤完", () =>
     Service.use(async deck => {
