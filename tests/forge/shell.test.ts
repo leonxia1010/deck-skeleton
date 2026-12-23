@@ -100,7 +100,7 @@ describe("forge 版的命令", () => {
     expect(JSON.parse(readFileSync(join(deck, "deck.json"), "utf8")).title).toBe("试稿");
     expect(builtConfig(readFileSync(join(deck, "index.html"), "utf8")).langs).toEqual(["zh"]);
     expect(spawn(["git", "status", "--porcelain"], deck).out).toBe("");
-    expect(existsSync(join(deck, "skeleton", "review.js"))).toBe(true);
+    expect(existsSync(join(deck, "skeleton", "forge-edit.js"))).toBe(true);
   });
 
   test("技能里的 skill-forge/skeleton 是现在的 src 和 skill/skeleton 打出来的；改了要重跑 bun scripts/bundle.ts --forge skill-forge/skeleton", () => {

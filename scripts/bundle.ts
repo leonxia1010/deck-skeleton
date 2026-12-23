@@ -1,12 +1,12 @@
-import { cpSync } from "node:fs";
+import { cpSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { ownFront } from "../src/forge/build.ts";
 
 const root = join(import.meta.dir, "..");
 const forge = process.argv[2] === "--forge";
 const outdir = process.argv[forge ? 3 : 2] ?? join(root, forge ? "dist-forge" : "dist");
-const FORGE_FRONT = ["shell.html", "deck.js", "deck.css", "guides.js", "guides.css", "versions.js", "versions.css", "notes.js", "notes.css", "review.js", "review.css", "layout.js", "shell.css", "edit.css"];
-const FORGE_OWN = ["forge-edit.js", "forge-edit.css"];
+const FORGE_FRONT = ["shell.html", "deck.js", "deck.css", "guides.js", "guides.css", "versions.js", "versions.css", "notes.js", "notes.css", "layout.js"];
 const WASM_LOOKUP = "require.resolve('harfbuzzjs/dist/harfbuzz-subset.wasm')";
 const WASM_BESIDE_CLI = "require('node:path').join(import.meta.dir, require('harfbuzzjs/dist/harfbuzz-subset.wasm'))";
 const DIRNAME_IN_WAWOFF2 = 'scriptDirectory=__dirname+"/"';
@@ -36,15 +36,19 @@ if (!result.success) {
   for (const log of result.logs) console.error(log);
   process.exit(1);
 }
-for (const output of result.outputs) {
-  const bytes = Buffer.from(await output.arrayBuffer());
+function refuseLocalPaths(name: string, bytes: Buffer) {
   const leaked = [root, homedir()].find(path => bytes.includes(path));
-  if (leaked) {
-    console.error(`打包结果里有本机路径 ${leaked}：${output.path}`);
-    process.exit(1);
-  }
+  if (!leaked) return;
+  console.error(`打包结果里有本机路径 ${leaked}：${name}`);
+  process.exit(1);
 }
+
+for (const output of result.outputs) refuseLocalPaths(output.path, Buffer.from(await output.arrayBuffer()));
 for (const name of ["pptx-defaults", "raster.wasm"]) cpSync(join(root, "src", "pptx", name), join(outdir, name), { recursive: true });
 if (forge) for (const name of FORGE_FRONT) cpSync(join(root, "skill", "skeleton", name), join(outdir, name));
-if (forge) for (const name of FORGE_OWN) cpSync(join(root, "src", "forge", "front", name), join(outdir, name));
+if (forge) for (const [ext, text] of Object.entries(await ownFront())) {
+  const file = join(outdir, `forge-edit.${ext}`), bytes = Buffer.from(text + "\n");
+  refuseLocalPaths(file, bytes);
+  writeFileSync(file, bytes);
+}
 if (forge) cpSync(join(root, "src", "forge", "web", "preset-geometry.LICENSE"), join(outdir, "preset-geometry.LICENSE"));

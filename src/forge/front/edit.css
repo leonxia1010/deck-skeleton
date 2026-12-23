@@ -1,0 +1,39 @@
+.ed-cur{outline:2px dashed #8a8a8a !important;outline-offset:3px;cursor:text}
+.slide .ed-dirty{box-shadow:-5px 0 0 0 #d98a00}
+#nt .nt-body.ed-dirty{box-shadow:inset 4px 0 0 0 #d98a00}
+.slide .ed-clash{outline:2px solid #d98a00 !important;outline-offset:3px}
+body[data-aud] .ed-cur[contenteditable] [data-for]{display:inline !important;opacity:.45;text-decoration:underline dashed}
+body[data-aud] .ed-cur[contenteditable] [data-for]::before{content:"〔" attr(data-for) "〕";font-size:.7em}
+#nt .nt-body.ed-cur{outline-offset:-3px}
+#nt .nt-body.ed-cur [data-for]::before{content:"〔" attr(data-for) "〕";color:#d98a00;font-size:.8em;margin-right:4px}
+body.ed-can #nt .nt-body{cursor:text}
+
+#ed-bar,#ed-box,#ed-warn{position:fixed;display:none;box-sizing:border-box;border-radius:9px;background:#1c1c1e;color:#f2f2f2;
+  font:13px/1.5 -apple-system,"PingFang SC",sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.3);z-index:37}
+#ed-bar.open{display:block;padding:6px}
+#ed-bar input{display:block;width:320px;padding:4px 8px;border:1px solid #555;border-radius:6px;background:#2a2a2d;color:#f2f2f2;font:inherit;outline:none}
+#ed-box.open{display:flex;flex-direction:column;gap:8px;max-width:420px;padding:12px 14px}
+#ed-box p{margin:0}
+#ed-box .ed-now{color:#bbb;max-height:6em;overflow:auto}
+#ed-box .ed-row{display:flex;flex-wrap:wrap;gap:8px}
+#ed-box .ed-row:empty{display:none}
+#ed-box button{all:unset;cursor:pointer;padding:4px 12px;border-radius:7px;border:1px solid #555}
+#ed-box button:hover{background:rgba(255,255,255,.1)}
+#ed-box button.ed-main{background:#f2f2f2;border-color:#f2f2f2;color:#111;font-weight:600}
+#ed-box input{padding:6px 9px;border:1px solid #444;border-radius:7px;background:#2a2a2d;color:#f2f2f2;font:inherit;outline:none}
+#ed-warn{background:#d98a00;color:#fff;padding:4px 12px;cursor:pointer}
+#ed-warn.open{display:block}
+body.bare #ed-bar,body.bare #ed-box,body.bare #ed-warn{display:none}
+
+#rv .rv-tabs{display:flex;gap:4px}
+#rv .rv-tabs button{padding:3px 12px;border-radius:7px;color:#aaa}
+#rv .rv-tabs button.on{background:#333336;color:#fff;font-weight:600}
+#rv .ed-replace{display:flex;flex-direction:column;gap:6px;padding-bottom:10px;border-bottom:1px solid #333}
+#rv .ed-replace label{display:flex;align-items:center;gap:4px}
+#rv .ed-replace input[type=checkbox]{width:auto}
+#rv .ed-batch{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#aaa;margin-top:4px}
+#rv .rv-mark .rv-btn{flex:none;padding:1px 9px;font-size:12px}
+#rv .rv-mark.lost{border:1px dashed #d98a00}
+.slide [data-gone]{display:none !important}
+.slide :is(li,p,tr)[data-add]{box-shadow:-5px 0 0 0 #d98a00}
+.ed-cur:empty::before{content:"\200b"}
