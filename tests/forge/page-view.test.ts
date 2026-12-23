@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
-import { editing, overviewSlides, type RibbonId, Ui } from "./ui.ts";
+import { type ButtonId, editing, midReload, overviewSlides, Ui } from "./ui.ts";
 import { readPptx } from "../pptx.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
@@ -62,7 +62,7 @@ async function open(prep: (dir: string) => void): Promise<Deck> {
 async function fresh(load: () => Promise<unknown>): Promise<void> {
   await run(`window.oldPage = true`);
   await load();
-  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`));
+  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`).catch(midReload));
   await run(HELPERS);
 }
 
@@ -106,7 +106,7 @@ async function save(): Promise<void> {
   await key("s", { meta: true });
   await until("保存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
 }
-const press = async (id: RibbonId) => {
+const press = async (id: ButtonId) => {
   await ui.command(id);
   await settled();
 };
@@ -176,11 +176,11 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await settled();
       expect(await list()).toEqual(["cover", "page-2", "summary", "page", "stores", "sales", "next"]);
       await run(`T.go('stores')`);
-      await press("page-new-dialog-insert");
+      await press("page-new-dialog");
       expect((await ui.dialogChoices()).at(-1)).toBe("无 ✓");
       await key("Escape");
       expect([await ui.dialogChoices(), (await list()).length]).toEqual([[], 7]);
-      await press("page-new-dialog-insert");
+      await press("page-new-dialog");
       await ui.command("page-new-dialog-copy");
       await ui.command("page-new-dialog-create");
       await settled();
@@ -202,6 +202,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await key("d", { meta: true });
       expect(await both()).toEqual([["cover", "summary", "summary-2", "stores", "sales", "next"], "summary-2", "第 3 页，共 6 页"]);
       expect([await run(`T.text('title')`), await ui.tip()]).toEqual(["还没保存的标题", "复制了 1 页，⌘Z 能撤销"]);
+      await ui.showNotes();
       const notes = await ui.notes();
       await run(`T.go('summary')`);
       expect(notes).toBe(await ui.notes());
@@ -473,7 +474,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       const { identifier } = await chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: `{ const get = window.fetch; window.fetch = (u, o) => String(u) === 'api/edit' && !o ? new Promise(r => { window.let = () => r(get(u, o)); }) : get(u, o); }` }, session);
       await run(`window.oldPage = true`);
       await chrome.call("Page.navigate", { url: deck.base + "?slow" }, session);
-      await until("新页面打开", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && !!window.let`));
+      await until("新页面打开", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && !!window.let`).catch(midReload));
       await chrome.call("Page.removeScriptToEvaluateOnNewDocument", { identifier }, session);
       await run(`window.DECK.ed.discard()`);
       expect(await run(PAGES)).toEqual(FIVE);

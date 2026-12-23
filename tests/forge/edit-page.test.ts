@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
-import { batchListed, editing, Ui } from "./ui.ts";
+import { batchListed, editing, midReload, Ui } from "./ui.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
 const HELPERS = `(() => {
@@ -66,7 +66,7 @@ async function open(ip = "127.0.0.1", prep: (dir: string) => void = () => {}): P
 async function fresh(load: () => Promise<unknown>, ready = editing): Promise<void> {
   await run(`window.oldPage = true`);
   await load();
-  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && (${ready})`));
+  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && (${ready})`).catch(midReload));
   await run(HELPERS);
 }
 

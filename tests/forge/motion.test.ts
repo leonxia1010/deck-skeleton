@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
-import { overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
+import { midReload, overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
 const TEMPLATE = join(REPO, "skill-forge", "template");
@@ -144,7 +144,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
   async function open(url: string): Promise<void> {
     await run(`window.oldPage = true`);
     await chrome.call("Page.navigate", { url }, session);
-    await until("页面拼好", () => run(`!window.oldPage && document.readyState === 'complete' && !!window.DECK && !!window.DECK.stepAt`));
+    await until("页面拼好", () => run(`!window.oldPage && document.readyState === 'complete' && !!window.DECK && !!window.DECK.stepAt`).catch(midReload));
     await run(HELPERS);
   }
   function built(dir: string, ...args: string[]): string {
@@ -235,7 +235,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, session);
   });
 
-  test("编辑视图里不放动效：所有块都在，按方向键直接翻页；切回放映从第 0 步开始", async () => {
+  test("编辑视图里不放动效：所有块都在，按方向键不翻页；切回放映从第 0 步开始", async () => {
     const service = new ForgeService(template());
     await service.start();
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
@@ -243,8 +243,8 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
       await open(`http://127.0.0.1:${server.port}/#2`);
       await until("进编辑视图", () => ui.editing());
       expect(await run(`T.now()`)).toMatchObject({ page: "summary", hidden: 0 });
-      expect(await run(`T.key('ArrowRight')`)).toMatchObject({ page: "stores", hidden: 0 });
-      await run(`T.key('ArrowLeft')`);
+      expect(await run(`T.key('ArrowRight')`)).toMatchObject({ page: "summary", hidden: 0 });
+      expect(await run(`T.key('ArrowLeft')`)).toMatchObject({ page: "summary", hidden: 0 });
       await ui.setView("show");
       expect(await run(`T.now()`)).toEqual({ page: "summary", step: 0, hidden: 15 });
       await ui.setView("edit");

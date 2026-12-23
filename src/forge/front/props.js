@@ -1,10 +1,11 @@
 import { copy, el, isObj, keep, norm } from './dom.js';
 import { cellsOf, refOf, textKey } from './address.js';
 import { checkLater, fillable, fills, fillWith, frame, isKeep, kindOf, origin, own, picked, pickImage, round, rowOp, rowsOf, select } from './canvas.js';
-import { tip } from './chrome.js';
 import { redrawSide } from './comments.js';
 import { act, opFor, rawOf } from './doc.js';
+import { say } from './notice.ts';
 import { hiddenPage, hidePages, layerTitle } from './pages.js';
+import { commandGroups } from './side.ts';
 import { plainOf } from './text.js';
 import { inMaster } from './ui.ts';
 import * as host from './host.ts';
@@ -17,7 +18,7 @@ function parasOf(b) {
 }
 function paraOp(n, op, at, more) {
   var b = rawOf(n);
-  if (op === 'para-del' && b && parasOf(b).length < 2) { tip('只剩一段了。要删整块，选中它按 Delete'); return; }
+  if (op === 'para-del' && b && parasOf(b).length < 2) { say('只剩一段了。要删整块，选中它按 Delete'); return; }
   act([opFor(n, op, Object.assign({ at: at }, more || {}))]);
   select([n]);
 }
@@ -37,13 +38,17 @@ function items(into, name, noun, list, run, add) {
   var g = sec(into, name + '，' + list.length + ' ' + noun);
   list.forEach(function (v, k) {
     row(g, '', [el('span', 'sh-item', (k + 1) + '　' + brief(v, 12)),
-      mini('↑', '上移', function () { if (k) run('move', k, { to: k - 1 }); else tip('已经在最上面了'); }),
-      mini('↓', '下移', function () { if (k < list.length - 1) run('move', k, { to: k + 1 }); else tip('已经在最下面了'); }),
+      mini('↑', '上移', function () { if (k) run('move', k, { to: k - 1 }); else say('已经在最上面了'); }),
+      mini('↓', '下移', function () { if (k < list.length - 1) run('move', k, { to: k + 1 }); else say('已经在最下面了'); }),
       mini('复制', '在下面复制一' + noun, function () { run('add', k + 1, { value: copy(v) }); }), mini('删', '删掉这一' + noun, function () { run('del', k); })]);
   });
   row(g, '', mini('＋ ' + add, '在最后' + add, function () { run('add', list.length); }));
 }
 export function drawFormat(into) {
+  drawFacts(into);
+  into.appendChild(commandGroups());
+}
+function drawFacts(into) {
   var p = picked(), n = p.length === 1 ? p[0] : null, g;
   if (p.length > 1) {
     sec(into, '选中 ' + p.length + ' 样');
@@ -51,7 +56,7 @@ export function drawFormat(into) {
     return;
   }
   if (!n) {
-    g = sec(into, inMaster() ? '这一张' : '这一页');
+    g = sec(into, inMaster() ? '这一张' : '第 ' + (host.current().index + 1) + ' 页，共 ' + host.list().length + ' 页');
     row(g, '名字', el('span', 'sh-val', inMaster() ? layerTitle(host.current().el) : host.current().name));
     if (!inMaster()) {
       var here = host.current().el.getAttribute('data-file'), hid = keep(el('button', 'sh-opt sh-box' + (hiddenPage(here) ? ' on' : ''), '放映和导出时跳过这一页'));

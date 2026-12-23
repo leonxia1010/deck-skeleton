@@ -1,4 +1,4 @@
-import { el, get, norm, post, t, who } from './dom.js';
+import { el, get, NAME, norm, post, t, who } from './dom.js';
 import { isLayer, numberOf } from './address.js';
 import { redrawSide } from './comments.js';
 import { aimAt, applied, dirty, drops, hold, isList, known, landOn, layPages, local, ops, reload, sending, served, settle } from './doc.js';
@@ -51,6 +51,7 @@ function why() {
 export function history(into) {
   into.innerHTML = '';
   if (!served || !local) { into.appendChild(el('p', 'rv-hint', why())); return; }
+  into.appendChild(signature());
   into.appendChild(replaceForm());
   var list = el('div', 'rv-marks');
   into.appendChild(list);
@@ -101,6 +102,16 @@ export function history(into) {
     if (!entries.length) list.appendChild(el('p', 'rv-hint', t('还没有存档，也还没有在页面上改过东西', 'No archives and nothing edited on the page yet')));
     more();
   }).catch(function () {});
+}
+function signature() {
+  var row = el('label', 'fe-who', t('你的名字', 'Your name')), input = el('input');
+  input.value = who();
+  input.maxLength = 40;
+  input.title = t('改动历史里写是谁改的。记在这台电脑的浏览器里', 'Shown in the history as who made the change. Kept in this browser');
+  input.onchange = function () { try { localStorage.setItem(NAME, input.value.trim()); } catch (e) {} };
+  input.onkeydown = function (e) { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') input.blur(); };
+  row.appendChild(input);
+  return row;
 }
 function replaceForm() {
   var form = el('div', 'ed-replace'), find = el('input'), to = el('input'), all = el('input'), go = el('button', 'rv-btn', t('查一下会改到哪', 'Find what would change')), out = el('div', 'rv-marks');

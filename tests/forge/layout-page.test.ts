@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
-import { dragging, editing, selectionArea, Ui } from "./ui.ts";
+import { dragging, editing, midReload, selectionArea, Ui } from "./ui.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
 const SUMMARY = "pages/02-summary.forge";
@@ -59,7 +59,7 @@ async function open(page: (lang: string) => object = SHAPES_PAGE): Promise<Deck>
 async function fresh(load: () => Promise<unknown>): Promise<void> {
   await run(`window.oldPage = true`);
   await load();
-  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`));
+  await until("新页面拿到改稿状态", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`).catch(midReload));
   await run(HELPERS);
 }
 

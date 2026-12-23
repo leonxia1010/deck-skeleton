@@ -2,6 +2,7 @@ import { t } from './dom.js';
 import { busyTyping, typed } from './comments.js';
 import { applied, busy, unsaved } from './doc.js';
 import { dirty, drawLater, drawNow, flush, rev } from './threads.js';
+import { clearWarning, warn } from './notice.ts';
 import * as host from './host.ts';
 
 var mtime = null;
@@ -19,7 +20,8 @@ export function watch() {
         mtime = j.mtime;
         if (!onlyOurEdits(j)) needReload = true;
       }
-      if (j.error && j.error !== buildError) host.toast(t('写进去了，但重拼失败：', 'Saved, but the rebuild failed: ') + j.error, 8000);
+      if (j.error && j.error !== buildError) warn(t('写进去了，但重拼失败：', 'Saved, but the rebuild failed: ') + j.error);
+      else if (buildError && !j.error) clearWarning();
       buildError = j.error;
       if (needReload) { if (!editing()) (dirty ? flush() : Promise.resolve()).then(function () { location.reload(); }); return; }
       if (j.review !== rev && !dirty) flush();

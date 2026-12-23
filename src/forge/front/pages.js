@@ -1,12 +1,17 @@
 import { el, isObj, same } from './dom.js';
 import { DECK_FILE, layersIn, slide, whereKey, whereOf } from './address.js';
 import { follow, select, setCancel } from './canvas.js';
-import { counts, say, state, tip } from './chrome.js';
-import { menuItem } from './commands.ts';
+import { commandButton } from './buttons.ts';
+import { dirtyState } from './chrome.ts';
 import { act, aimAt, freeName, indexIn, landing, landOn, layoutNames, nameIn, pagesNow, pagesOn, raws, stash, taken, work } from './doc.js';
-import { closeDlg, dialog, menu, openMenu, under } from './pop.js';
+import { icon } from './icons.ts';
+import { openMenu } from './menu.ts';
+import { layoutMenu, pageMenu } from './menus.ts';
+import { closeModal, openModal } from './modal.ts';
+import { say } from './notice.ts';
 import { commit, cur } from './text.js';
-import { inMaster, showAt } from './ui.ts';
+import { count } from './threads.js';
+import { inMaster, setRail, showAt, ui } from './ui.ts';
 import * as host from './host.ts';
 
 export var naming = null;
@@ -27,7 +32,8 @@ export function rowOf(sec) { return rows().filter(function (r) { return r._s ===
 export function rename(row) {
   if (!row || naming || row._s.getAttribute('data-layer') !== 'layout') return;
   if (cur) commit();
-  var label = row.querySelector('.sh-lname'), was = row._s.getAttribute('data-name'), input = el('input');
+  if (!ui.rail) setRail(true);
+  var label = row.querySelector('.fe-ln'), was = row._s.getAttribute('data-name'), input = el('input');
   input.value = was;
   var seen = input.value;
   label.textContent = '';
@@ -69,69 +75,100 @@ export function dropLayout() {
   act([{ file: DECK_FILE, layout: name, op: 'layout-del' }]);
 }
 function usedBy(name) { var on = pagesOn(name); return on.length ? '第 ' + on.join('、') + ' 页在用' : '没有页面在用'; }
-export function pickLayout(btn) {
+export function followers(sec) {
+  if (sec.getAttribute('data-layer') === 'layout') return pagesOn(sec.getAttribute('data-name')).length;
+  var layouts = (work[DECK_FILE] || raws[DECK_FILE] || {}).layouts || {};
+  return pagesNow().filter(function (p) { return (work[p.file] || raws[p.file] || {}).master !== false && !(p.layout && layouts[p.layout] && layouts[p.layout].master === false); }).length;
+}
+export function pickLayout(at) {
   var c = host.current(), w = whereOf(c.el), raw = work[w.file] || raws[w.file] || {};
   var now = typeof raw.layout === 'string' ? raw.layout : null;
-  under(btn, layoutNames().concat([null]).map(function (name) {
-    return [(name === now ? '✓ ' : '　') + (name === null ? '无' : name), function () { if (name !== now) act([{ file: w.file, lang: c.lang, op: 'layout', value: name }]); }];
+  openMenu(at, layoutNames().concat([null]).map(function (name) {
+    return { label: name === null ? '无' : name, ticked: name === now, run: function () { if (name !== now) act([{ file: w.file, lang: c.lang, op: 'layout', value: name }]); } };
   }));
-  [].forEach.call(menu.children, function (b) { if (b.textContent.charAt(0) === '✓') b.scrollIntoView({ block: 'nearest' }); });
 }
 
 export var left = el('div');
-left.id = 'sh-left';
+left.id = 'fe-ths';
 left.tabIndex = 0;
+export function onRail() { return left.contains(document.activeElement) && !naming; }
+export function currentRow() { return rowOf(host.current().el).querySelector('.fe-bx'); }
 
 var io = window.IntersectionObserver ? new IntersectionObserver(function (items) {
   items.forEach(function (it) { if (it.isIntersecting && !it.target._done) paint(it.target); });
 }, { root: left, rootMargin: '400px' }) : null;
 export function rows() { return [].filter.call(left.children, function (r) { return r._s; }); }
 export function paint(row) {
-  var box = row.lastChild, c = row._s.cloneNode(true);
+  var box = row.querySelector('.fe-fr'), c = row._s.cloneNode(true);
   c.classList.remove('on');
   [].forEach.call(c.querySelectorAll('[contenteditable],.ed-cur'), function (n) { n.removeAttribute('contenteditable'); n.classList.remove('ed-cur'); });
   box.innerHTML = '';
   box.appendChild(c);
   row._done = true;
 }
-function whoName(list) { var v = (host.deck.versions || []).filter(function (x) { return list.indexOf(x.audience) >= 0; })[0]; return '只给' + (v ? v.name.zh || v.id : list.join('、')); }
+function whoName(list) { var v = (host.deck.versions || []).filter(function (x) { return list.indexOf(x.audience) >= 0; })[0]; return v ? v.name.zh || v.id : list.join('、'); }
 export function buildThumbs() {
   var list = host.list();
   lastList = list;
   if (io) io.disconnect();
   left.innerHTML = '';
+  left.style.setProperty('--k', 150 / host.deck.size[0]);
   list.forEach(function (s, k) {
     var f = s.getAttribute('data-page-for'), layer = s.getAttribute('data-layer');
-    var row = el('div', 'sh-th' + (layer ? ' sh-layer' + (layer === 'layout' ? ' sh-sub' : '') : '') + (state.pages[whereKey(whereOf(s))] ? ' dirty' : '') + (!host.inVersion(s) ? ' off' : ''));
-    row.appendChild(el('i', '', layer ? '' : k + 1));
-    if (layer) row.appendChild(el('b', 'sh-lname', layerName(s)));
-    if (layer === 'layout') {
-      row.lastChild.ondblclick = function () { rename(row); };
-      row.onmouseenter = function () { row.title = usedBy(s.getAttribute('data-name')); };
+    var row = el('div', 'fe-th' + (dirtyState().pages[whereKey(whereOf(s))] ? ' dirty' : '') + (!host.inVersion(s) ? ' off' : ''));
+    var no = el('span', 'fe-no'), marks = el('span', 'fe-mk'), box = el('div', 'fe-bx'), pic = el('div', 'fe-fr');
+    if (!layer) no.appendChild(el('b', '', k + 1));
+    if (s.hasAttribute('data-hidden')) marks.appendChild(icon('eyeClosed'));
+    if (f) {
+      var who = el('span', 'fe-for', whoName(f.split(' ')));
+      who.title = '只给' + who.textContent;
+      marks.appendChild(who);
     }
-    if (layer) row.oncontextmenu = function (e) {
-      e.preventDefault();
-      if (naming) naming(true);
-      host.show(host.list().indexOf(s));
-      openMenu(e.clientX, e.clientY, ['layout-new'].concat(layer === 'layout' ? ['layout-duplicate', 'layout-rename', 'layout-delete'] : []).map(function (id) { return menuItem(id); }));
-    };
-    if (f) row.appendChild(el('b', 'sh-tag', whoName(f.split(' '))));
-    row.appendChild(el('div'));
+    if (!layer) {
+      var said = el('span', 'fe-said-count');
+      said.appendChild(icon('comment'));
+      said.appendChild(el('span'));
+      marks.appendChild(said);
+    }
+    marks.appendChild(el('i', 'fe-unsaved'));
+    no.appendChild(marks);
+    pic.style.aspectRatio = host.deck.size.join('/');
+    box.appendChild(pic);
+    box.appendChild(commandButton(layer ? 'layout-context-menu' : 'page-context-menu', 'icon', '', 'fe-more'));
+    row.appendChild(no);
+    row.appendChild(box);
+    if (layer) {
+      var name = el('b', 'fe-ln', layerName(s));
+      row.appendChild(name);
+      if (layer === 'layout') {
+        name.ondblclick = function () { rename(row); };
+        row.onmouseenter = function () { row.title = usedBy(s.getAttribute('data-name')); };
+      }
+    }
     row._s = s;
-    row.onmousedown = layer ? function (e) {
+    row.onmousedown = function (e) {
+      if (e.target.closest('.fe-more')) return;
+      if (!layer) { thumbDown(e, row); return; }
       if (e.button) return;
       e.preventDefault();
       if (cur) commit();
       left.focus();
       host.show(host.list().indexOf(s));
-    } : function (e) { thumbDown(e, row); };
-    if (!layer) row.oncontextmenu = function (e) { e.preventDefault(); pageMenu(e, s); };
+    };
+    row.oncontextmenu = function (e) { e.preventDefault(); rowMenu({ x: e.clientX, y: e.clientY }, row); };
     left.appendChild(row);
     if (io) io.observe(row); else paint(row);
   });
   left.appendChild(dropBar);
   markCur();
   counts();
+}
+export function counts() {
+  rows().forEach(function (r) {
+    var n = count(r._s.getAttribute('data-page')), said = r.querySelector('.fe-said-count');
+    if (n) r.setAttribute('data-c', n); else r.removeAttribute('data-c');
+    if (said) said.lastChild.textContent = n || '';
+  });
 }
 export function markCur() {
   var i = host.current().index, here = host.current().el.getAttribute('data-file');
@@ -144,7 +181,7 @@ export function markCur() {
   if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
 }
 
-var dropBar = el('div', 'sh-dropline');
+var dropBar = el('div', 'fe-dropline');
 function filesNow() { return pagesNow().map(function (p) { return p.file; }); }
 export function chosen() { var here = host.current().el.getAttribute('data-file'); return filesNow().filter(function (f) { return f === here || picks.indexOf(f) >= 0; }); }
 function pageOf(file) { var list = pagesNow(); return list[indexIn(list, file)]; }
@@ -190,8 +227,8 @@ function dragPages(file) {
       if (y < box.top + 30) left.scrollTop -= 12; else if (y > box.bottom - 30) left.scrollTop += 12;
       at = list.length;
       for (var j = 0; j < list.length; j++) { var r = list[j].getBoundingClientRect(); if (y < r.top + r.height / 2) { at = j; break; } }
-      var edge = at < list.length ? list[at].getBoundingClientRect().top : list[list.length - 1].getBoundingClientRect().bottom;
-      dropBar.style.cssText = 'display:block;top:' + (edge - box.top + left.scrollTop - 1) + 'px';
+      var edge = at < list.length ? list[at].getBoundingClientRect().top - 10 : list[list.length - 1].getBoundingClientRect().bottom + 7;
+      dropBar.style.cssText = 'display:block;top:' + (edge - box.top + left.scrollTop) + 'px';
     },
     end: function () {
       if (done) return;
@@ -200,13 +237,20 @@ function dragPages(file) {
     }
   };
 }
-function pageMenu(e, s) {
-  var file = s.getAttribute('data-file');
-  if (picks.indexOf(file) < 0) pickOnly(file);
+export function rowMenu(at, from) {
+  var row = from || at.closest('.fe-th'), layer = row._s.getAttribute('data-layer');
+  if (cur) commit();
+  if (naming) naming(true);
   left.focus();
-  var files = chosen(), many = files.length > 1 ? '这 ' + files.length + ' 页' : '这一页';
-  openMenu(e.clientX, e.clientY, [menuItem('show-from-current'), menuItem('page-new-quick'), menuItem('page-duplicate', '复制' + many),
-    menuItem('page-hide', (files.every(hiddenPage) ? '取消隐藏' : '隐藏') + many), menuItem('page-delete', '删除' + many)]);
+  if (layer) {
+    host.show(host.list().indexOf(row._s));
+    layoutMenu(at, layer === 'master');
+    return;
+  }
+  var file = row._s.getAttribute('data-file');
+  if (picks.indexOf(file) < 0) pickOnly(file);
+  var files = chosen();
+  pageMenu(at, files.length > 1 ? '这 ' + files.length + ' 页' : '这一页', files.every(hiddenPage));
 }
 function dupNames(list) {
   var seen = {}, out = '';
@@ -221,7 +265,7 @@ function layOut(list, steps, msg) {
   var why = dupNames(pagesNow()) || (!list.length ? '至少要留一页，最后一页不能删' : '') || emptyIn(list);
   if (why) { say(why); return false; }
   act(steps);
-  tip(msg);
+  say(msg);
   return true;
 }
 export function hidePages(files) {
@@ -245,7 +289,7 @@ function reorder(files, list) {
 }
 export function movePages(by) {
   var list = pagesNow(), files = chosen(), at = files.map(function (f) { return indexIn(list, f); });
-  if (by < 0 ? at[0] === 0 : at[at.length - 1] === list.length - 1) { tip(by < 0 ? '已经在最前面了' : '已经在最后面了'); return; }
+  if (by < 0 ? at[0] === 0 : at[at.length - 1] === list.length - 1) { say(by < 0 ? '已经在最前面了' : '已经在最后面了'); return; }
   (by < 0 ? at : at.slice().reverse()).forEach(function (i) {
     var j = i + by;
     if (j < 0 || j >= list.length || files.indexOf(list[j].file) >= 0) return;
@@ -280,16 +324,15 @@ export function blankPage(layout) {
   if (!layOut(pagesNow(), [o], '新建了一页空白页，⌘Z 能撤销')) landOn(null);
 }
 function layoutPic(name) {
-  var pic = el('span', 'sh-pic'), sec = [].filter.call(layersIn(host.current().lang), function (s) { return name === null ? s.getAttribute('data-layer') === 'master' : s.getAttribute('data-name') === name; })[0];
+  var pic = el('span', 'fe-pic'), sec = [].filter.call(layersIn(host.current().lang), function (s) { return name === null ? s.getAttribute('data-layer') === 'master' : s.getAttribute('data-name') === name; })[0];
   pic.style.aspectRatio = host.deck.size.join('/');
   if (sec) pic.appendChild(sec.cloneNode(true));
   return pic;
 }
 export function newPageDlg() {
   if (cur) commit();
-  dialog('新建页', function (body, foot) {
-    var grid = el('div', 'sh-lay'), now = layoutHere(), copyOne = el('span', 'sh-pic sh-copy'), i = el('i'), go = el('button', 'sh-pill sh-go', '新建');
-    i.style.cssText = 'left:6%;top:8%;width:88%;height:84%';
+  openModal('new-page', '新建一页', function (grid, foot) {
+    var now = layoutHere(), copyOne = el('span', 'fe-pic fe-copy'), i = el('i'), go = el('button', 'fe-b fe-main', '新建');
     copyOne.appendChild(i);
     function add(label, pic, on, run) {
       var b = el('button', on ? 'on' : '');
@@ -301,10 +344,10 @@ export function newPageDlg() {
     }
     add('复制这一页', copyOne, false, function () { copyPages([host.current().el.getAttribute('data-file')]); });
     layoutNames().concat([null]).forEach(function (name) { add(name === null ? '无' : name, layoutPic(name), name === now, function () { blankPage(name); }); });
-    body.appendChild(grid);
-    go.onclick = function () { var run = grid.querySelector('.on')._run; closeDlg(); left.focus(); run(); };
+    go.onclick = function () { var run = grid.querySelector('.on')._run; closeModal(); left.focus(); run(); };
+    foot.appendChild(commandButton('page-new-dialog-cancel', 'text'));
     foot.appendChild(go);
-    [].forEach.call(grid.querySelectorAll('.sh-pic > .slide'), function (s) { s.style.setProperty('--k', s.parentNode.clientWidth / host.deck.size[0]); });
+    [].forEach.call(grid.querySelectorAll('.fe-pic > .slide'), function (s) { s.style.setProperty('--k', s.parentNode.clientWidth / host.deck.size[0]); });
     grid.querySelector('.on').scrollIntoView({ block: 'nearest' });
     go.focus();
   });

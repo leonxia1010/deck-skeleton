@@ -1,7 +1,7 @@
 import { copy, get, isObj, norm, once, post, same, stage, t, who, without } from './dom.js';
 import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, nodeOf, pageSecs, refKey, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
 import { clearGhost, dropGhost, ghostOps, moveSels, placeBox, pressing, warnAfter } from './canvas.js';
-import { say } from './chrome.js';
+import { say, warn } from './notice.ts';
 import { addMark, redrawSide } from './comments.js';
 import { land, layerName, movePicks, naming, paint, rows } from './pages.js';
 import { closeBox, openBox } from './pop.js';
@@ -233,6 +233,8 @@ function travel(from, to, which) {
   if (isLayer(pend[x.key])) preview(DECK_FILE);
   return true;
 }
+export function canUndo() { return past.length > 0; }
+export function canRedo() { return future.length > 0; }
 export function undo() { if (naming) naming(true); if (!travel(past, future, 'before')) say(Object.keys(pend).length || savedOnce || hadHistory ?t('再往前的改动已经保存了，到「改动历史」里撤（⌘F）', 'Earlier changes are saved. Undo them in History (⌘F)') : t('没有可以撤销的', 'Nothing to undo')); }
 export function redo() { if (naming) naming(true); if (!travel(future, past, 'after')) say(t('没有可以重做的', 'Nothing to redo')); }
 
@@ -303,7 +305,7 @@ export function save() {
   }).then(function () {
     emit();
     if (failed && renumbered) { renumbered = false; save(); return; }
-    if (failed) { host.toast(failed, 6000); return; }
+    if (failed) { warn(failed, [t('再存一次', 'Save again'), save]); return; }
     if (wrote) host.toast(t('已保存 ' + wrote + ' 处', 'Saved ' + wrote + (wrote > 1 ? ' changes' : ' change')) + images.map(function (src) { return t('。新图存成了 ' + src + '，记得在 assets/来源.md 补上它的来源', '. The new image is ' + src + '; add its source to assets/来源.md'); }).join(''), images.length ? 6000 : 1500);
     redrawSide();
     var bad = dirty().filter(function (r) { return r.clash; })[0];
@@ -393,7 +395,7 @@ function paintPage(page, at) {
   host.renumber();
   rows().forEach(function (r) {
     if (painted.indexOf(r._s) < 0) return;
-    var name = r.querySelector('.sh-lname');
+    var name = r.querySelector('.fe-ln');
     if (name && !name.firstElementChild) name.textContent = layerName(r._s);
     if (r._done) paint(r);
   });

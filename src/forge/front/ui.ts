@@ -1,10 +1,14 @@
 import { addr, DECK_FILE, isLayer, layersIn, sameWhere, whereOf } from "./address.js";
 import { dropSels, followSels, placeBox } from "./canvas.js";
-import { drawRibbon, MV_NO, refresh, say, status, top } from "./chrome.js";
-import { offered, redrawSide, showMode, showSide } from "./comments.js";
+import { refresh, room } from "./chrome.ts";
+import { followPage, offered, redrawSide, showMode, showSide } from "./comments.js";
+import { stage } from "./dom.js";
 import * as host from "./host.ts";
-import { buildThumbs, lastList, layoutHere, left, markCur } from "./pages.js";
-import { closeDlg, menu } from "./pop.js";
+import { closeMenu } from "./menu.ts";
+import { closeModal } from "./modal.ts";
+import { MV_NO, say } from "./notice.ts";
+import { buildThumbs, lastList, layoutHere, markCur } from "./pages.js";
+import { seatPanel } from "./side.ts";
 import { commit } from "./text.js";
 
 export type Where = { readonly file: string; readonly layout?: string };
@@ -12,9 +16,9 @@ export type Panel = "comments" | "format" | "history";
 export type Mode = { readonly is: "idle" } | { readonly is: "pick" };
 type Edit = { readonly at: "edit" };
 type Master = { readonly at: "master"; readonly back: { readonly index: number; readonly notes: boolean } };
-type Show = { readonly at: "show"; readonly from: "edit" | null; readonly panes: { readonly notes: boolean; readonly side: boolean } };
+type Show = { readonly at: "show"; readonly from: "edit" | null; readonly panes: { readonly notes: boolean | null; readonly side: boolean } };
 export type View = Edit | Master | Show | { readonly at: "over"; readonly back: Edit | Show };
-export type Ui = { readonly view: View; readonly side: Panel | null; readonly mode: Mode };
+export type Ui = { readonly view: View; readonly side: Panel | null; readonly mode: Mode; readonly rail: boolean; readonly zoom: number | null };
 export type Goal =
   | { readonly at: "edit"; readonly page?: Where; readonly lang?: string }
   | { readonly at: "master"; readonly layer?: Where; readonly lang?: string }
@@ -22,12 +26,17 @@ export type Goal =
   | { readonly at: "show"; readonly from: "edit" | null };
 
 const REMEMBERED = `deck-forge-master:${location.pathname}`;
+const FRAME = `deck-forge-frame:${location.pathname}`;
+const ZOOMS = [0.1, 4] as const;
+const MARGIN = { side: 32, top: 36, bottom: 20 };
 export const query = new URLSearchParams(location.search);
 
-let base: Edit | Master | Show = { at: "show", from: null, panes: { notes: true, side: false } };
+let base: Edit | Master | Show = { at: "show", from: null, panes: { notes: null, side: false } };
 let side: Panel | null = null;
 let lastSide: Panel = "comments";
 let mode: Mode = { is: "idle" };
+let { rail = true, zoom = null }: { rail?: boolean; zoom?: number | null } = remembered(FRAME) ?? {};
+let pan = { x: 0, y: 0 };
 
 export const ui: Ui = {
   get view(): View {
@@ -38,6 +47,12 @@ export const ui: Ui = {
   },
   get mode() {
     return mode;
+  },
+  get rail() {
+    return rail;
+  },
+  get zoom() {
+    return zoom;
   },
 };
 export function editing(): boolean {
@@ -76,7 +91,8 @@ export function go(goal: Goal): void {
 function arrive(next: Edit | Master | Show): void {
   base = next;
   document.body.classList.toggle("sh", next.at !== "show");
-  document.body.classList.toggle("sh-master", next.at === "master");
+  document.body.classList.toggle("fe-master", next.at === "master");
+  seatPanel(next.at !== "show");
 }
 function settle(): void {
   host.fit();
@@ -101,18 +117,17 @@ function startShow(from: "edit" | null): void {
   arrive({ at: "show", from, panes });
   host.restep();
   host.refilter();
-  menu.classList.remove("open");
-  closeDlg();
+  closeMenu();
+  closeModal();
   settle();
 }
 function backFromShow({ panes }: Show): void {
   arrive({ at: "edit" });
   host.restep();
   host.refilter();
-  if (host.versionHasNotes()) host.setNotes(panes.notes);
+  if (panes.notes !== null && host.versionHasNotes()) host.setNotes(panes.notes);
   if (panes.side && !side) openSide(lastSide);
   buildThumbs();
-  drawRibbon();
   settle();
 }
 
@@ -146,14 +161,20 @@ function leaveMaster({ back }: Master, { page, lang }: { page?: Where; lang?: st
   relayout();
 }
 function remember(): void {
-  try {
-    if (inMaster()) sessionStorage.setItem(REMEMBERED, JSON.stringify(addr(whereOf(host.current().el))));
-    else sessionStorage.removeItem(REMEMBERED);
-  } catch {}
+  keep(REMEMBERED, inMaster() ? addr(whereOf(host.current().el)) : null);
 }
 export function rememberedLayer(): Where | null {
+  return remembered(REMEMBERED);
+}
+function keep(key: string, value: unknown): void {
   try {
-    return JSON.parse(sessionStorage.getItem(REMEMBERED) ?? "null");
+    if (value === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+function remembered<T>(key: string): T | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) ?? "null");
   } catch {
     return null;
   }
@@ -204,7 +225,7 @@ export function revealSide(panel: Panel): void {
   relayout();
 }
 export function flipSide(panel: Panel): void {
-  if (!side) return revealSide(panel);
+  if (side !== panel) return revealSide(panel);
   closeSide();
   relayout();
 }
@@ -221,21 +242,58 @@ export function enter(next: Mode): void {
 }
 
 export function toggleNotes(): void {
-  host.setNotes(!host.notesOpen());
+  host.pressNotes();
   relayout();
 }
 export function toggleGuides(): void {
   document.body.classList.toggle("guides");
 }
 
+export function setRail(on: boolean): void {
+  rail = on;
+  frameChanged();
+}
+export function zoomTo(next: number | null): void {
+  zoom = next === null ? null : Math.max(ZOOMS[0], Math.min(ZOOMS[1], next));
+  if (zoom === null) pan = { x: 0, y: 0 };
+  frameChanged();
+}
+export function zoomNow(): number {
+  const { el } = host.current();
+  return el.getBoundingClientRect().width / el.offsetWidth;
+}
+function frameChanged(): void {
+  keep(FRAME, { rail, zoom });
+  document.body.classList.toggle("fe-norail", !rail);
+  reframe();
+  refresh();
+}
+function reframe(): void {
+  host.fit();
+  placeBox();
+  followPage();
+}
+function onWheel(e: WheelEvent): void {
+  if (!working() || zoom === null) return;
+  e.preventDefault();
+  pan = { x: pan.x - e.deltaX, y: pan.y - e.deltaY };
+  reframe();
+}
+
 function viewport(): host.Box | null {
   if (!editing()) return null;
-  const pad = 22, notes = document.getElementById("nt"), x = left.offsetWidth + pad, y = top.offsetHeight + pad;
-  const right = side ? document.getElementById("rv")!.offsetWidth : 0, below = status.offsetHeight + (notes && host.notesOpen() ? notes.offsetHeight : 0);
-  return { x, y, w: innerWidth - x - right - pad, h: innerHeight - y - below - pad };
+  const { left, top, width, height } = room.getBoundingClientRect(), { side: gap, top: above, bottom } = MARGIN;
+  const fit = { x: left + gap, y: top + above, w: Math.max(1, width - 2 * gap), h: Math.max(1, height - above - bottom) };
+  if (zoom === null) return fit;
+  const [w, h] = host.deck.size.map(side => side * zoom!) as [number, number];
+  const within = (at: number, page: number, space: number) => Math.max(-Math.max(0, (page - space) / 2), Math.min(Math.max(0, (page - space) / 2), at));
+  pan = { x: within(pan.x, w, fit.w), y: within(pan.y, h, fit.h) };
+  return { x: fit.x + (fit.w - w) / 2 + pan.x, y: fit.y + (fit.h - h) / 2 + pan.y, w, h };
 }
 export function mountUi(): void {
   host.hang({ viewport });
+  document.body.classList.toggle("fe-norail", !rail);
+  stage!.addEventListener("wheel", onWheel, { passive: false });
   document.addEventListener("fullscreenchange", () => {
     if (!full() && base.at === "show" && base.from === "edit") backToEdit();
   });

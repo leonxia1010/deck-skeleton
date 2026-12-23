@@ -1,18 +1,18 @@
 import { picked } from "./canvas.js";
 import { type Chord, type Command, type CommandId, commands, perform, type Press, type Scope } from "./commands.ts";
-import { left } from "./pages.js";
-import { dlg } from "./pop.js";
+import { modalOpen } from "./modal.ts";
+import { onRail } from "./pages.js";
 import { caretMoved, cur } from "./text.js";
 import { editing, inMaster, ui, working } from "./ui.ts";
 
 const FIELDS = "input,textarea,select,[contenteditable]";
-const PANEL_BUTTONS = "#rv button,#rv-card button";
+const BUTTONS = ["#rv", "#rv-card", "#fe", "#fe-pop", "#fe-sub", "#fe-modal", "#fe-banner", "#toast"].map(box => `${box} button`).join();
 const isTyping = (at: Element | null) => (cur as { readonly el: Element } | null)?.el.contains(at) ?? false;
 
 const NARROW_TO_WIDE: readonly (readonly [Scope, (at: Element | null) => boolean])[] = [
   ["top", () => true],
   ["typing", isTyping],
-  ["rail", () => working() && !cur && !inMaster() && document.activeElement === left],
+  ["rail", () => working() && !cur && !inMaster() && onRail()],
   ["blocks", () => working() && !cur && picked().length > 0],
   ["over", () => ui.view.at === "over" && editing()],
   ["master", inMaster],
@@ -24,7 +24,7 @@ const NARROW_TO_WIDE: readonly (readonly [Scope, (at: Element | null) => boolean
 type Found = { readonly id: CommandId; readonly usable: boolean };
 
 function find(chords: readonly Chord[], at: Element | null, press: Press): Found | null {
-  const inField = !!at?.closest(FIELDS), dialog = dlg.classList.contains("open");
+  const inField = !!at?.closest(FIELDS), dialog = modalOpen();
   const scopes = NARROW_TO_WIDE.filter(([scope, active]) => (!dialog || scope === "top") && active(at));
   const reaches = (chord: Chord, command: Command) =>
     !!command.keys?.includes(chord) && !(command.exact && chord !== chords[0]) && (!inField || command.scope === "typing" || (!!command.inFields && /⌘|Escape/.test(chord)));
@@ -44,12 +44,12 @@ function find(chords: readonly Chord[], at: Element | null, press: Press): Found
 function onKey(e: KeyboardEvent): void {
   if (e.isComposing || e.keyCode === 229) return;
   const at = e.target instanceof Element ? e.target : null, mod = e.metaKey || e.ctrlKey, typing = isTyping(at);
-  const key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  const key = e.shiftKey && e.code === "Digit0" ? "0" : e.key.length === 1 ? e.key.toUpperCase() : e.key;
   const stop = (keepDefault = false) => {
     e.stopImmediatePropagation();
     if (!keepDefault) e.preventDefault();
   };
-  if (!mod && !e.altKey && (key === "Enter" || key === " ") && at?.closest(PANEL_BUTTONS)) return stop(true);
+  if (!mod && !e.altKey && (key === "Enter" || key === " ") && at?.closest(BUTTONS)) return stop(true);
   if (typing && /^(Arrow|Home|End|Page)/.test(key)) caretMoved();
 
   const plain = `${mod ? "⌘" : ""}${key}`, alt = e.altKey ? "⌥" : "";
@@ -61,7 +61,7 @@ function onKey(e: KeyboardEvent): void {
     return;
   }
   if (!editing()) return;
-  if (dlg.classList.contains("open")) return stop(true);
+  if (modalOpen()) return stop(true);
   if (mod) {
     if (found) stop();
     return;

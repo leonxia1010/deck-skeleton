@@ -2,7 +2,7 @@ export type Current = { readonly index: number; readonly lang: string; readonly 
 export type Anchor = { e: string | null; tag: string; text: string };
 export type Box = { x: number; y: number; w: number; h: number };
 export type PageNotes = Record<string, Record<string, string>>;
-type Version = { readonly id: string; readonly name: { readonly zh?: string; readonly en?: string }; readonly audience: string };
+export type Version = { readonly id: string; readonly name: { readonly zh?: string; readonly en?: string }; readonly audience: string };
 type Facts = {
   readonly id: string;
   readonly size: readonly [number, number];
@@ -37,6 +37,8 @@ type Borrowed = Facts & Partial<Handles> & {
   reread: (name: string | null) => void;
   layers: (on: boolean, index: number) => void;
   at?: (node: Element) => Anchor;
+  version?: () => string | null;
+  setVersion?: (id: string) => void;
   inVersion?: (section: Element) => boolean;
   renumber?: () => void;
   refilter?: () => void;
@@ -82,8 +84,9 @@ export const toggleOverview = () => pressed(byId("ovb"));
 export const switchFullscreen = () => pressed(byId("fs"));
 export const switchLanguage = () => pressed(byId("lang"));
 export const switchVersion = () => pressed(byId("verb"));
-export const versionLabel = () => byId("verb")?.textContent ?? null;
-export const shortcutList = () => byId("kbp")!;
+export const versions = (): readonly Version[] => (byId("verb") && D.versions) || [];
+export const version = (): Version | null => versions().find(v => v.id === D.version?.()) ?? null;
+export const setVersion = (id: string) => D.setVersion?.(id);
 
 export function addToBar(button: HTMLElement): void {
   byId("bar")!.appendChild(button);

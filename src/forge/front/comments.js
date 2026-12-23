@@ -1,10 +1,11 @@
 import { el, stage, t, zh } from './dom.js';
 import { one } from './canvas.js';
-import { MV_NO, say } from './chrome.js';
 import { isNewPage } from './doc.js';
 import { history } from './history.js';
 import { watch } from './live.js';
+import { MV_NO, say } from './notice.ts';
 import { drawFormat } from './props.js';
+import { drawTabs } from './side.ts';
 import { addThread, ANCHORED, byId, changed, choose, closed, drop, each, find, flush, legacyLost, load, lost, marksOf, me, msgs, newId, partial, pathOf, refreshWhere, reply, resolve, save, served, short, snippet, state, toMd, upgrade } from './threads.js';
 import { closeSide, editing, enter, inMaster, openSide, toggleSide, ui } from './ui.ts';
 import * as host from './host.ts';
@@ -18,7 +19,7 @@ export function busyTyping() {
   return !!typed() || !!ui.side && [].some.call(panel.querySelectorAll('textarea'), function (x) { return x === document.activeElement || x.value.trim(); });
 }
 
-function copyAll() {
+export function copyComments() {
   var md = toMd();
   function ok() { host.toast(t('已复制全部批注', 'All comments copied'), 2000); }
   function fallback() {
@@ -273,22 +274,26 @@ function chips(list, value, onPick) {
   return row;
 }
 export function redrawSide() { if (ui.side) render(); }
+export function followPage() { drawPins(); placeCard(); }
+export function resolvedShown() { return showResolved; }
+export function showResolvedToo(on) { showResolved = on; redraw(); }
 export function redraw() { if (ui.side) render(); else { drawPins(); drawCard(); } }
 
-var PANELS = [['comments', '批注', 'Comments'], ['format', '格式', 'Format', drawFormat], ['history', '历史', 'History', history]];
+var PANELS = [['comments', '批注', 'Comments'], ['format', '属性', 'Properties', drawFormat], ['history', '历史', 'History', history]];
 export function offered(panel) { return panel === 'comments' || !host.isPresenter && (panel === 'history' || editing()); }
 function render() {
   var c = host.current();
   panel.innerHTML = '';
-  var head = el('div', 'rv-head');
+  var head = el('div', 'rv-head'), framed = editing();
   head.appendChild(el('b', '', inMaster() ? t('母版视图', 'Master view') : t('第 ' + (c.index + 1) + ' 页', 'Slide ' + (c.index + 1))));
   var close = el('button', 'rv-x', '×');
   close.title = t('收起右栏', 'Close the panel');
   close.onclick = closeSide;
-  head.appendChild(close);
-  panel.appendChild(head);
+  if (!framed) head.appendChild(close);
+  if (framed) drawTabs();
+  if (!framed || ui.side === 'comments') panel.appendChild(head);
   var all = PANELS.filter(function (x) { return offered(x[0]); }), mine = all.filter(function (x) { return x[0] === ui.side; })[0];
-  if (all.length > 1) {
+  if (all.length > 1 && !framed) {
     var tabs = el('div', 'rv-tabs');
     all.forEach(function (x) {
       var b = el('button', x === mine ? 'on' : '', zh() ? x[1] : x[2]);
@@ -321,7 +326,7 @@ function render() {
   res.appendChild(box2);
   res.appendChild(document.createTextNode(t('显示已解决', 'Show resolved')));
   var copy = el('button', '', t('复制全部批注', 'Copy all comments'));
-  copy.onclick = function () { menu.classList.remove('open'); copyAll(); };
+  copy.onclick = function () { menu.classList.remove('open'); copyComments(); };
   menu.appendChild(copy);
   more.title = t('更多', 'More');
   more.onclick = function () { menu.classList.toggle('open'); };
