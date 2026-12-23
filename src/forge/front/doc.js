@@ -305,7 +305,7 @@ export function save() {
   }).then(function () {
     emit();
     if (failed && renumbered) { renumbered = false; save(); return; }
-    if (failed) { host.toast(failed, 6000); return; }
+    if (failed) { warn(failed, [t('再存一次', 'Save again'), save]); return; }
     if (wrote) host.toast(t('已保存 ' + wrote + ' 处', 'Saved ' + wrote + (wrote > 1 ? ' changes' : ' change')) + images.map(function (src) { return t('。新图存成了 ' + src + '，记得在 assets/来源.md 补上它的来源', '. The new image is ' + src + '; add its source to assets/来源.md'); }).join(''), images.length ? 6000 : 1500);
     redrawSide();
     var bad = dirty().filter(function (r) { return r.clash; })[0];
