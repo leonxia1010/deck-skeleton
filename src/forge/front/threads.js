@@ -33,6 +33,11 @@ export function msgs(th) {
 export function closed(th) { return th.resolved === true || (th.resolved == null && doneIds.indexOf(th.id) >= 0); }
 function waiting(th) { var all = msgs(th); return !closed(th) && all.length && all[all.length - 1].mine; }
 export function count(name) { return marksOf(name).filter(function (th) { return !closed(th); }).length; }
+export function unread() {
+  var n = 0;
+  each(function (th) { var all = msgs(th); if (!closed(th) && all.length && !all[all.length - 1].mine) n++; });
+  return n;
+}
 export function changed() { document.dispatchEvent(new CustomEvent('deck:comments')); }
 
 export function addThread(th, page) {

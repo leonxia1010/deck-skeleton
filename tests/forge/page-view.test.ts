@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
-import { editing, overviewSlides, type RibbonId, Ui } from "./ui.ts";
+import { editing, overviewSlides, type ButtonId, Ui } from "./ui.ts";
 import { readPptx } from "../pptx.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
@@ -106,7 +106,7 @@ async function save(): Promise<void> {
   await key("s", { meta: true });
   await until("保存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
 }
-const press = async (id: RibbonId) => {
+const press = async (id: ButtonId) => {
   await ui.command(id);
   await settled();
 };
@@ -176,11 +176,11 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await settled();
       expect(await list()).toEqual(["cover", "page-2", "summary", "page", "stores", "sales", "next"]);
       await run(`T.go('stores')`);
-      await press("page-new-dialog-insert");
+      await press("page-new-dialog");
       expect((await ui.dialogChoices()).at(-1)).toBe("无 ✓");
       await key("Escape");
       expect([await ui.dialogChoices(), (await list()).length]).toEqual([[], 7]);
-      await press("page-new-dialog-insert");
+      await press("page-new-dialog");
       await ui.command("page-new-dialog-copy");
       await ui.command("page-new-dialog-create");
       await settled();

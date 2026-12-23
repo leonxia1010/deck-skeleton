@@ -1,0 +1,57 @@
+import { type CommandId, commandOf, drawnKey } from "./commands.ts";
+import { el } from "./dom.js";
+import { openModal } from "./modal.ts";
+
+type Row = readonly [name: string, how: string | readonly CommandId[]];
+const SECTIONS: readonly (readonly [string, readonly Row[]])[] = [
+  ["选中和移动", [
+    ["选中", "点一下"], ["选组里的一样", "再点一下"], ["加选、去掉", "⇧ 点"], ["框选", "空白处拖"], ["加着框选", "⇧ 拖"], ["不选了", ["select-clear"]],
+    ["挪位置", "拖"], ["挪 1 磅", ["move-nudge"]], ["挪 10 磅", ["move-nudge-big"]], ["这一次不贴线", "⌥ 拖"], ["改大小", "拖圆点"], ["改线的长短", "拖线的一头"],
+    ["拖到一半不挪了", ["move-cancel"]], ["删掉", ["block-delete"]], ["换图", "双击图片"],
+  ]],
+  ["改字", [
+    ["改字", "双击"], ["选中后改字", ["text-edit-enter"]], ["改完", ["text-edit-exit"]], ["加一条、加一段", ["text-split-paragraph"]], ["段里换行", ["text-line-break"]],
+    ["和上一段并起来", "段首退格"], ["挪这块字", "拖它的边"], ["加粗", ["text-bold"]], ["斜体", ["text-italic"]], ["下划线", ["text-underline"]],
+    ["撤销打的字", ["text-undo-typing"]], ["重做打的字", ["text-redo-typing"]],
+  ]],
+  ["缩略图", [
+    ["加选、去掉", "⌘ 点"], ["选一段", "⇧ 点"], ["全选", ["page-select-all"]], ["新建一页", ["page-new-quick"]], ["复制", ["page-duplicate"]], ["往前、往后挪", ["page-reorder-key"]],
+    ["换顺序", "拖"], ["删掉", ["page-delete"]], ["第一页、最后一页", ["page-first-last"]], ["母版里上一张、下一张", ["master-pick"]],
+  ]],
+  ["整份稿", [
+    ["保存", ["save"]], ["撤销", ["undo"]], ["重做", ["redo"]], ["查找替换", ["find-open"]], ["写批注", ["comment-new"]], ["适应窗口", ["view-fit"]], ["按原大小看", ["view-zoom-full"]], ["没有 ⌘ 的键盘", "用 Ctrl"],
+  ]],
+  ["看", [
+    ["总览，什么都没选时", ["view-overview"]], ["母版视图", ["master-enter"]], ["讲稿", ["notes-toggle"]], ["出血线", ["view-guides"]], ["换语言", ["lang-switch"]], ["换给谁看", ["audience-switch"]], ["快捷键", ["view-shortcuts"]],
+  ]],
+  ["放映", [
+    ["从这一页放", ["show-from-current"]], ["从头放", ["show-from-start"]], ["下一页", "→ ↓ 空格 回车"], ["上一页", "← ↑ ⇧空格 退格"], ["跳到第几页", "数字，再回车"], ["讲者视图", "P"], ["全屏", ["show-fullscreen"]],
+    ["藏起工具条", "H"], ["停下", ["show-exit"]], ["手指翻页", "左右滑，点两边"],
+  ]],
+];
+
+const FAMILY: readonly (readonly [RegExp, string])[] = [
+  [/^⇧Arrow/, "⇧ 方向键"],
+  [/^Arrow(Left|Right)/, "方向键"],
+];
+function keysOf(id: CommandId): string {
+  const chords = commandOf(id).keys ?? [], family = chords.length === 4 && FAMILY.find(([like]) => chords.some(chord => like.test(chord)));
+  if (family) return family[1];
+  return [...new Set(chords.filter(chord => chord !== "？").map(chord => drawnKey(id, chord)))].join("，");
+}
+
+export function openShortcuts(): void {
+  openModal("shortcuts", "快捷键", body => {
+    for (const [title, rows] of SECTIONS) {
+      const section = el("section");
+      section.append(el("h4", "", title));
+      for (const [name, how] of rows) {
+        const row = el("p");
+        if (typeof how !== "string") row.dataset.cmd = how.join(" ");
+        row.append(el("span", "", name), el("kbd", "", typeof how === "string" ? how : how.map(keysOf).join("，")));
+        section.append(row);
+      }
+      body.append(section);
+    }
+  });
+}

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
-import { currentRailSlide, dragging, editing, overviewSlides, railSlides, type RibbonId, Ui } from "./ui.ts";
+import { currentRailSlide, dragging, editing, overviewSlides, railSlides, type ButtonId, Ui } from "./ui.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template");
 const SUMMARY = "pages/02-summary.forge";
@@ -600,7 +600,7 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
     await ui.contextCommand(id);
     await settled();
   };
-  const press = async (id: RibbonId) => {
+  const press = async (id: ButtonId) => {
     await ui.command(id);
     await settled();
   };

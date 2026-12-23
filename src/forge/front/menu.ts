@@ -1,0 +1,131 @@
+import type { CommandId } from "./commands.ts";
+import { el } from "./dom.js";
+import { icon, type IconName } from "./icons.ts";
+
+export type Spot = HTMLElement | { readonly x: number; readonly y: number };
+export type Choice = {
+  readonly label: string;
+  readonly id?: CommandId | undefined;
+  readonly icon?: IconName;
+  readonly key?: string;
+  readonly swatch?: string;
+  readonly ticked?: boolean;
+  readonly on?: boolean;
+  readonly off?: boolean;
+  readonly danger?: true;
+  readonly sure?: string;
+  readonly sub?: readonly Item[];
+  readonly run?: (at: Spot) => void;
+};
+export type Item = "-" | { readonly title: string } | Choice;
+
+const EDGE = 8;
+const popup: HTMLElement = el("div", "fe-menu"), sub: HTMLElement = el("div", "fe-menu");
+popup.id = "fe-pop";
+sub.id = "fe-sub";
+let anchor: Spot | null = null;
+
+export function menuOpen(): boolean {
+  return popup.classList.contains("open");
+}
+export function closeMenu(): void {
+  closeSub();
+  if (anchor instanceof HTMLElement) {
+    anchor.classList.remove("open");
+    if (popup.contains(document.activeElement)) anchor.focus();
+  }
+  anchor = null;
+  popup.classList.remove("open");
+}
+function closeSub(): void {
+  sub.classList.remove("open");
+  popup.querySelector(".open")?.classList.remove("open");
+}
+
+export function openMenu(at: Spot, items: readonly Item[]): void {
+  const again = at instanceof HTMLElement && at === anchor;
+  closeMenu();
+  if (again) return;
+  anchor = at;
+  fill(popup, items, at);
+  popup.classList.add("open");
+  popup.style.maxHeight = "";
+  if (at instanceof HTMLElement) {
+    at.classList.add("open");
+    const { left, right, top, bottom } = at.getBoundingClientRect();
+    seat(popup, left + popup.offsetWidth > innerWidth - EDGE ? Math.min(innerWidth - EDGE, right) - popup.offsetWidth : left, bottom + 5, top - 6);
+    if (document.activeElement === at) step(1);
+  } else seat(popup, at.x, at.y, at.y);
+  popup.querySelector(".fe-ticked")?.scrollIntoView({ block: "nearest" });
+}
+function seat(menu: HTMLElement, x: number, below: number, above: number): void {
+  const height = menu.offsetHeight, fits = below + height <= innerHeight - EDGE;
+  menu.style.left = `${Math.max(EDGE, Math.min(x, innerWidth - EDGE - menu.offsetWidth))}px`;
+  menu.style.top = `${fits ? below : Math.max(EDGE, above - height)}px`;
+}
+function openSub(row: HTMLElement, items: readonly Item[], at: Spot): void {
+  if (row.classList.contains("open")) return;
+  closeSub();
+  row.classList.add("open");
+  fill(sub, items, at);
+  sub.classList.add("open");
+  const { left, right, top } = row.getBoundingClientRect(), side = right + EDGE + sub.offsetWidth > innerWidth - EDGE ? left - sub.offsetWidth - EDGE : right + EDGE;
+  seat(sub, side, Math.max(EDGE, Math.min(innerHeight - EDGE - sub.offsetHeight, top - 9)), innerHeight - EDGE);
+}
+
+function fill(menu: HTMLElement, items: readonly Item[], at: Spot): void {
+  menu.replaceChildren(...items.map(item => (item === "-" ? el("hr") : "title" in item ? el("h4", "", item.title) : choice(menu, item, at))));
+}
+function choice(menu: HTMLElement, item: Choice, at: Spot): HTMLElement {
+  const row = el("button", ["fe-mi", item.danger && "fe-danger", item.ticked && "fe-ticked", item.on && "on"].filter(Boolean).join(" ")) as HTMLButtonElement;
+  const label = el("span", "fe-ml", item.label), tail = el("span", "fe-mr");
+  if (item.icon) row.append(icon(item.icon));
+  if (item.swatch !== undefined) {
+    const dot = el("i", "fe-dot");
+    dot.style.background = item.swatch;
+    row.append(dot);
+  }
+  if (item.key) tail.append(el("kbd", "", item.key));
+  if (item.ticked) tail.append(icon("tick"));
+  if (item.sub) tail.append(icon("next"));
+  row.append(label, tail);
+  if (item.id) row.dataset.cmd = item.id;
+  row.type = "button";
+  row.disabled = !!item.off;
+  row.onmousedown = e => e.preventDefault();
+  row.onpointerenter = () => {
+    if (item.sub) openSub(row, item.sub, at);
+    else if (menu === popup) closeSub();
+  };
+  row.onclick = () => {
+    if (item.sub) {
+      openSub(row, item.sub, at);
+      if (document.activeElement === row) sub.querySelector<HTMLButtonElement>(".fe-mi:not(:disabled)")?.focus();
+      return;
+    }
+    if (item.sure && label.textContent !== item.sure) {
+      label.textContent = item.sure;
+      row.classList.add("fe-sure");
+      return;
+    }
+    closeMenu();
+    item.run?.(at);
+  };
+  return row;
+}
+
+export function step(by: 1 | -1): void {
+  const menu = sub.classList.contains("open") && sub.contains(document.activeElement) ? sub : popup;
+  const rows = [...menu.querySelectorAll<HTMLButtonElement>(".fe-mi:not(:disabled)")], at = rows.indexOf(document.activeElement as HTMLButtonElement);
+  rows[at < 0 ? (by > 0 ? 0 : rows.length - 1) : (at + by + rows.length) % rows.length]?.focus();
+}
+
+export function mountMenu(): void {
+  document.body.append(popup, sub);
+  for (const menu of [popup, sub]) menu.addEventListener("touchstart", (e: Event) => e.stopPropagation(), { passive: true });
+  document.addEventListener("mousedown", e => {
+    const at = e.target as Node;
+    if (popup.contains(at) || sub.contains(at) || (anchor instanceof HTMLElement && anchor.contains(at))) return;
+    closeMenu();
+  });
+}

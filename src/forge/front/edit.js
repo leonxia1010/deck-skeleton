@@ -1,11 +1,14 @@
 import { el, get } from './dom.js';
 import { mountCanvas, one, select } from './canvas.js';
-import { mountChrome, status, top } from './chrome.js';
+import { mountChrome } from './chrome.ts';
 import { perform } from './commands.ts';
 import { busy, discard, local, open, redo, save, sending, undo, unsaved, waiting } from './doc.js';
 import { TAB } from './history.js';
-import { left } from './pages.js';
+import { mountMenu } from './menu.ts';
+import { mountModal } from './modal.ts';
+import { mountNotice } from './notice.ts';
 import { mountPop } from './pop.js';
+import { mountPrint } from './print.ts';
 import { askLink, bold, colour, commit, current, italic, start, sup, underline } from './text.js';
 import { editing, go, mountUi, query, rememberedLayer, revealSide } from './ui.ts';
 import * as host from './host.ts';
@@ -14,7 +17,6 @@ var startAt = location.hash;
 
 export function mount() {
   mountPop();
-  mountChrome();
   mountUi();
   mountCanvas();
   addEventListener('beforeunload', function (e) { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
@@ -28,7 +30,8 @@ export function mount() {
     if (res.code !== 200) { host.toast(res.body.error); return; }
     open(res.body);
     if (!local) return;
-    [top, left, status].forEach(function (n) { document.body.appendChild(n); });
+    mountChrome();
+    [mountMenu, mountModal, mountNotice, mountPrint].forEach(function (mount) { mount(); });
     document.body.classList.add('ed-can');
     var back = el('button', '', '回到编辑');
     back.id = 'shb';

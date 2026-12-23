@@ -1,7 +1,9 @@
 import { copy, el, isObj, norm, same, stage, t, without } from './dom.js';
 import { DECK_FILE, isLayer, refKey, refOf, SHAPES } from './address.js';
 import { rowOp } from './canvas.js';
-import { marks, refresh, tip } from './chrome.js';
+import { marks } from './buttons.ts';
+import { refresh } from './chrome.ts';
+import { say } from './notice.ts';
 import { flush, pend, preview, put, record, showClash, sourceOf, track } from './doc.js';
 import { closeBox, near, warnEl } from './pop.js';
 import * as host from './host.ts';
@@ -565,7 +567,7 @@ export function addLine() {
 }
 export function dropLine() {
   var p = typingPara(), other = p && (sibling(p, -1) || sibling(p, 1));
-  if (!other) { tip('只剩一段了。要删整块，选中它按 Delete'); return; }
+  if (!other) { say('只剩一段了。要删整块，选中它按 Delete'); return; }
   undoable(function () { p.remove(); caretAtStart(other); });
 }
 export function typingCell() { return cur && cur.el.hasAttribute('data-cell') ? cur.el : null; }

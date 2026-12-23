@@ -1,11 +1,13 @@
 import { el, keep, num, post, same, stage, t } from './dom.js';
 import { addr, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES } from './address.js';
-import { COLOURS, marks, say, tip } from './chrome.js';
-import { gesture, menuItem } from './commands.ts';
+import { marks } from './buttons.ts';
+import { menuItem, usable } from './commands.ts';
 import { redrawSide } from './comments.js';
 import { act, applied, flush, keepStored, local, opAt, opFor, rawOf, sending } from './doc.js';
+import { openMenu } from './menu.ts';
+import { blockMenu, COLOURS } from './menus.ts';
+import { say } from './notice.ts';
 import { left } from './pages.js';
-import { under } from './pop.js';
 import { commit, cur, start, unitAt } from './text.js';
 import { editing, inMaster, ui, working } from './ui.ts';
 import * as host from './host.ts';
@@ -192,7 +194,7 @@ function carry(e, nodes, handle) {
   var k = zoom() * SCALE, sx = e.clientX, sy = e.clientY, dropped = false, result = null, ends = null;
   nodes = nodes.filter(function (n) { return document.body.contains(n); });
   if (!nodes.length) return null;
-  if (nodes.some(isKeep)) { tip(KEEP_WHY); return null; }
+  if (nodes.some(isKeep)) { say(KEEP_WHY); return null; }
   var starts = nodes.map(frame), all = hull(nodes.map(seen)) || starts[0];
   var lines = snapLines(nodes), deg = handle && turn(nodes[0]), first = handle === 'p0' || handle === 'p1' ? lineEnds(nodes[0]) : null;
   var ln = first && nodes[0].querySelector(':scope > svg line');
@@ -307,7 +309,7 @@ function onPress(e) {
   if (cur) commit();
   e.preventDefault();
   if (!list.length) {
-    follow(e, function () { return lasso(e); }, function () { if (!e.shiftKey) select(null); if (master) tip(master); });
+    follow(e, function () { return lasso(e); }, function () { if (!e.shiftKey) select(null); if (master) say(master); });
     return;
   }
   if (e.shiftKey) { follow(e, function () { return lasso(e); }, function () { toggle(list); }); return; }
@@ -315,7 +317,7 @@ function onPress(e) {
   if (held && p.length > 1) { follow(e, function () { return carry(e, p, ''); }, function () { select([held]); }); return; }
   var i = held ? list.indexOf(held) : -1, it = i >= 0 && i < list.length - 1 ? list[i + 1] : held || list[0];
   var whole = it === list[list.length - 1] && it.style.transform && it !== target.closest('.b[data-id]');
-  follow(e, function () { if (!held) select([list[0]]); return carry(e, [held || list[0]], ''); }, function () { select([it]); if (whole) tip('转过或翻过的组里的东西不单独动，动的是整个组'); });
+  follow(e, function () { if (!held) select([list[0]]); return carry(e, [held || list[0]], ''); }, function () { select([it]); if (whole) say('转过或翻过的组里的东西不单独动，动的是整个组'); });
 }
 
 function handleOn(n, d) {
@@ -388,7 +390,7 @@ export function warnAfter() {
 export function nudge(dx, dy) {
   var p = picked();
   if (!p.length) return;
-  if (p.some(isKeep)) { tip(KEEP_WHY); return; }
+  if (p.some(isKeep)) { say(KEEP_WHY); return; }
   act(p.map(function (n) { var f = own(n); return opFor(n, 'bbox', { value: round([f[0] + dx, f[1] + dy, f[2], f[3]]) }); }));
   checkAfter = p.map(refOf);
   p.forEach(function (n) { shift(n, frame(n)); });
@@ -397,7 +399,7 @@ export function nudge(dx, dy) {
 export function align(a) {
   var p = picked(), X = /^(l|cx|r|dx)$/.test(a), key = X ? 0 : 1, len = X ? 2 : 3, spread = /^d/.test(a);
   if (p.length < (spread ? 3 : 2)) return;
-  if (p.some(isKeep)) { tip(KEEP_WHY); return; }
+  if (p.some(isKeep)) { say(KEEP_WHY); return; }
   var rs = p.map(function (n) { return { n: n, r: seen(n), f: own(n) }; }), list = [];
   var lo = Math.min.apply(null, rs.map(function (q) { return q.r[key]; })), hi = Math.max.apply(null, rs.map(function (q) { return q.r[key] + q.r[len]; }));
   function shove(q, d) {
@@ -413,8 +415,8 @@ export function align(a) {
   } else rs.forEach(function (q) { shove(q, /^(l|t)$/.test(a) ? lo - q.r[key] : /^(r|b)$/.test(a) ? hi - q.r[key] - q.r[len] : (lo + hi - q.r[len]) / 2 - q.r[key]); });
   act(list);
 }
-export function pickAlign(btn) {
-  under(btn, ['align-left', 'align-center-x', 'align-right', 'align-top', 'align-center-y', 'align-bottom', 'distribute-x', 'distribute-y'].map(function (id) { return menuItem(id); }));
+export function pickAlign(at) {
+  openMenu(at, ['align-left', 'align-center-x', 'align-right', 'align-top', 'align-center-y', 'align-bottom', 'distribute-x', 'distribute-y'].map(function (id) { return menuItem(id); }));
 }
 export function remove() {
   var p = picked();
@@ -433,9 +435,9 @@ export function fills() {
   var sec = host.current().el;
   return COLOURS.map(function (name) { return [name, '#' + name, getComputedStyle(sec).getPropertyValue('--' + name).trim()]; }).concat([['无填充', null, '']]);
 }
-export function pickFill(btn) {
+export function pickFill(at) {
   var nodes = fillable(picked());
-  under(btn, fills().map(function (f) { return [f[0], function () { fillWith(nodes, f[1]); }, f[2]]; }).concat([menuItem('fill-more')]));
+  openMenu(at, fills().map(function (f) { return { label: f[0], swatch: f[2], run: function () { fillWith(nodes, f[1]); } }; }).concat([menuItem('fill-more')]));
 }
 
 var picker = el('input'), pickFor = null;
@@ -444,7 +446,7 @@ picker.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
 picker.style.display = 'none';
 function useImage(n, file) {
   if (!file || !n) return;
-  if (!/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type)) { tip('图片只能是 png、jpg、gif、webp、svg'); return; }
+  if (!/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type)) { say('图片只能是 png、jpg、gif、webp、svg'); return; }
   var r = refOf(n), b = rawOf(n), f = own(n), reader = new FileReader(), probe = new Image();
   reader.onload = function () { probe.src = reader.result; };
   probe.onload = probe.onerror = function () {
@@ -469,7 +471,7 @@ export function pickImage(n) { pickFor = n; picker.click(); }
 export function rowsOf(b) { return Array.isArray(b.table) ? b.table : []; }
 export function rowOp(n, op, at, more) {
   var b = rawOf(n);
-  if (op === 'row-del' && b && rowsOf(b).length < 2) { tip('只剩一行了。要删整个表格，选中它按 Delete'); return; }
+  if (op === 'row-del' && b && rowsOf(b).length < 2) { say('只剩一行了。要删整个表格，选中它按 Delete'); return; }
   act([opFor(n, op, Object.assign({ at: at }, more || {}))]);
   select([n]);
 }
@@ -484,13 +486,6 @@ export function dropGhost(file) { Object.keys(ghost).forEach(function (k) { if (
 export function ghostOps(list) { list.forEach(function (o) { if (o.op === 'bbox') ghost[refKey(o)] = o.value.slice(); }); }
 
 export function mountCanvas() {
-  gesture('select-click', '点一下', '选中一块：框、字、图、表格、线。组里的东西再点一下选中它');
-  gesture('text-edit-start', '双击字', '进去打字');
-  gesture('select-multi-click', '⇧ 点', '多选');
-  gesture('select-lasso', '从空白处拉框', '框住的整块都选上，按住 ⇧ 是加选');
-  gesture('move-drag', '拖', '按住没选中的东西拖，动的是它所在的整块；按住选中的拖，选中几样就一起动；打字时拖虚线框的边，动的是这一块。靠近别的块的边、中线和出血线会吸过去，出红线。拖到一半按 Esc 不挪了。选中后拖八个圆点改大小，图片拖四个角保持比例；线拖两头');
-  gesture('snap-once-off', '⌥ 拖', '这一次不自动贴线；「开始」里的「自动对齐」能一直关掉');
-  gesture('image-replace-dblclick', '双击图片', '换一张图；把图片文件拖到图上也行');
   [frameEl, marksEl, guidesEl, lassoEl].forEach(function (n) { document.body.appendChild(n); });
   addEventListener('click', function (e) {
     if (!justDragged) return;
@@ -516,9 +511,18 @@ export function mountCanvas() {
     if (!editing() || !e.dataTransfer || !e.dataTransfer.files.length) return;
     e.preventDefault();
     var b = e.target.closest && e.target.closest('.b[data-id]');
-    if (b && b.closest(MASTER)) { tip(masterWhy(b)); return; }
+    if (b && b.closest(MASTER)) { say(masterWhy(b)); return; }
     var img = chain(e.target).filter(function (n) { return kindOf(n) === 'image'; }).pop();
-    if (!img) tip('把图片拖到要换的那张图上'); else useImage(img, e.dataTransfer.files[0]);
+    if (!img) say('把图片拖到要换的那张图上'); else useImage(img, e.dataTransfer.files[0]);
+  });
+  stage.addEventListener('contextmenu', function (e) {
+    if (!working() || !local || cur) return;
+    e.preventDefault();
+    var list = chain(hit(e)), p = picked();
+    if (!list.length) return;
+    if (!list.some(function (n) { return p.indexOf(n) >= 0; })) select([list[0]]);
+    p = picked();
+    blockMenu({ x: e.clientX, y: e.clientY }, { words: usable('text-edit-enter'), image: p.length === 1 && kindOf(p[0]) === 'image' });
   });
   stage.addEventListener('dblclick', function (e) {
     if (!working() || !local || sending) return;

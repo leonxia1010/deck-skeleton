@@ -6,77 +6,125 @@ const named = (list: string, label: string) => `${list}.find(b => b.textContent 
 const centreOf = (node: string) => `(() => { const r = ${node}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`;
 const inside = (node: string, box: string) => `(() => { const a = ${node}.getBoundingClientRect(), b = ${box}.getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; })()`;
 
-const TABS = all("#sh-top .sh-tabs button");
-const BUTTONS = all("#sh-top .sh-ribbon [data-cmd]");
-const RAIL = all("#sh-left .sh-th");
-const CURRENT_THUMB = one("#sh-left .sh-th.cur");
-const MENU = all("#sh-menu.open button");
-const DIALOG = all("#sh-dlg .sh-lay button");
+const RAIL = all("#fe-rail .fe-th");
+const CURRENT_THUMB = one("#fe-rail .fe-th.cur");
+const MENU = all("#fe-pop.open .fe-mi");
+const DIALOG = all("#fe-modal.open .fe-new-page > button");
 const CLASH = all("#ed-box button");
 const MARKS = all("#rv .rv-mark");
 
 export const editing = bodyHas("sh");
 export const dragging = bodyHas("sh-dragging");
 export const batchListed = `!!${one("#rv .ed-batch .rv-btn")}`;
-export const railSlides = all("#sh-left .sh-th .slide");
-export const currentRailSlide = one("#sh-left .sh-th.cur .slide");
+export const railSlides = all("#fe-rail .fe-th .slide");
+export const currentRailSlide = one("#fe-rail .fe-th.cur .slide");
 export const overviewThumbs = all("#ov .thumb");
 export const overviewSlides = all("#ov .thumb .slide");
 export const presenterNextSlide = one(".pv-next .slide");
 export const selectionArea = `(() => { const r = ${one("#sh-box")}.getBoundingClientRect(); return { left: r.left + 4, top: r.top + 4, width: r.width - 10, height: r.height - 10 }; })()`;
 
-const TAB_OF = {
-  "undo": "开始",
-  "page-new-dialog": "开始",
-  "page-duplicate": "开始",
-  "page-hide": "开始",
-  "page-layout-menu": "开始",
-  "layout-new": "开始",
-  "layout-duplicate": "开始",
-  "layout-rename": "开始",
-  "layout-delete": "开始",
-  "text-underline": "开始",
-  "fill-menu": "开始",
-  "align-menu": "开始",
-  "snap-toggle": "开始",
-  "text-add-paragraph-button": "开始",
-  "text-del-paragraph-button": "开始",
-  "find-open": "开始",
-  "page-new-dialog-insert": "插入",
-  "image-replace-button": "插入",
-  "table-row-add-typing": "插入",
-  "table-row-del-typing": "插入",
-  "show-from-start": "放映",
-  "show-from-current": "放映",
-  "presenter-open": "放映",
-  "comment-new": "审阅",
-  "history-open": "审阅",
-  "view-edit": "视图",
-  "view-overview": "视图",
-  "view-show": "视图",
-  "master-enter": "视图",
-  "master-leave": "视图",
-  "notes-toggle": "视图",
-} as const;
-export type RibbonId = keyof typeof TAB_OF;
-const RIBBON_IDS = Object.keys(TAB_OF) as RibbonId[];
-const SAME_BUTTON: Partial<Record<RibbonId, RibbonId>> = { "page-new-dialog-insert": "page-new-dialog", "master-leave": "master-enter" };
-const cmdOf = (id: RibbonId) => SAME_BUTTON[id] ?? id;
+type Way = "bar" | "panel" | readonly [opener: string, sub?: string];
+const EDIT = ["menu-more", "编辑"] as const, VIEW = ["menu-view"] as const, PAGE = ["page-context-menu"] as const, LAYOUT = ["layout-context-menu"] as const;
+const WAY_TO = {
+  "undo": EDIT,
+  "redo": EDIT,
+  "find-open": EDIT,
+  "save": "bar",
+  "save-discard": ["menu-save"],
+  "history-open": ["menu-more"],
+  "page-new-dialog": "bar",
+  "page-new-quick": PAGE,
+  "page-duplicate": PAGE,
+  "page-hide": PAGE,
+  "page-delete": PAGE,
+  "page-layout-menu": PAGE,
+  "page-reorder-key": ["page-context-menu", "移动"],
+  "page-context-menu": "bar",
+  "layout-context-menu": "bar",
+  "layout-new": LAYOUT,
+  "layout-duplicate": LAYOUT,
+  "layout-rename": LAYOUT,
+  "layout-delete": LAYOUT,
+  "text-bold": "panel",
+  "text-italic": "panel",
+  "text-underline": "panel",
+  "text-superscript": "panel",
+  "text-link-add": "panel",
+  "text-color-menu": "panel",
+  "text-color-clear": "panel",
+  "text-add-paragraph-button": "panel",
+  "text-del-paragraph-button": "panel",
+  "fill-menu": "panel",
+  "align-menu": "panel",
+  "image-replace-button": "panel",
+  "table-row-add-typing": "panel",
+  "table-row-del-typing": "panel",
+  "show-from-start": ["menu-show"],
+  "show-from-current": "bar",
+  "presenter-open": ["menu-show"],
+  "comment-new": ["menu-comment"],
+  "comment-show-resolved": ["menu-comment"],
+  "comment-copy-all": ["menu-comment"],
+  "comment-panel-toggle": "bar",
+  "view-right-toggle": "bar",
+  "view-rail-toggle": "bar",
+  "view-edit": VIEW,
+  "view-overview": VIEW,
+  "master-enter": VIEW,
+  "master-leave": "bar",
+  "notes-toggle": VIEW,
+  "view-guides": VIEW,
+  "snap-toggle": VIEW,
+  "print": ["menu-export"],
+  "lang-switch": "bar",
+  "audience-switch": "bar",
+  "audience-first": "bar",
+  "view-zoom-out": "bar",
+  "view-zoom-in": "bar",
+  "view-fit": ["menu-zoom"],
+  "view-zoom-full": ["menu-zoom"],
+  "view-shortcuts": "bar",
+  "menu-more": "bar",
+  "menu-view": "bar",
+  "menu-save": "bar",
+  "menu-show": "bar",
+  "menu-comment": "bar",
+  "menu-export": "bar",
+  "menu-zoom": "bar",
+} as const satisfies Record<string, Way>;
+export type ButtonId = keyof typeof WAY_TO;
+export const BUTTON_IDS = Object.keys(WAY_TO) as ButtonId[];
 
-const button = (id: RibbonId) => one(`#sh-top .sh-ribbon [data-cmd=${cmdOf(id)}]`);
-const ribbon = (id: RibbonId) => `(${named(TABS, TAB_OF[id])}.click(), ${button(id)})`;
-const menuItem = (menu: RibbonId, label: string) => `(${ribbon(menu)}.click(), ${MENU}.find(b => b.textContent.replace(/^(✓ |　)/, '') === ${js(label)}))`;
+const OPEN_FORMAT = `((document.body.classList.contains('rv-open') && ${one("#fe-side .fe-tab.on")}.textContent === '属性') || ${one("#fe-r2 [data-cmd=view-right-toggle]")}.click())`;
+const FIND = `(id, way) => {
+  const seen = n => n && !n.closest('[hidden]') && getComputedStyle(n).visibility !== 'hidden' ? n : null;
+  const inFrame = id => /-context-menu$/.test(id) ? document.querySelector('#fe-rail .fe-th.cur [data-cmd=' + id + ']') : [...document.querySelectorAll('#fe-top [data-cmd], #fe-r2 [data-cmd], #fe-dock [data-cmd], #fe-banner.open [data-cmd]')].find(n => n.dataset.cmd === id && seen(n)) || null;
+  if (way === 'bar') return inFrame(id);
+  if (way === 'panel') { ${OPEN_FORMAT}; return document.querySelector('#rv [data-cmd=' + id + ']'); }
+  const [from, sub] = way, opener = inFrame(from);
+  if (!opener || opener.disabled) return null;
+  const shown = () => opener.classList.contains('open') && (sub || document.querySelector('#fe-pop.open [data-cmd=' + id + ']'));
+  if (!shown()) { if (opener.classList.contains('open')) opener.click(); opener.click(); }
+  if (sub) [...document.querySelectorAll('#fe-pop.open .fe-mi')].find(n => n.querySelector('.fe-ml').textContent === sub).click();
+  return document.querySelector((sub ? '#fe-sub' : '#fe-pop') + '.open [data-cmd=' + id + ']');
+}`;
+const button = (id: ButtonId) => `(${FIND})(${js(id)}, ${js(WAY_TO[id])})`;
+const looked = (id: ButtonId, see: string) => `(() => { const b = ${button(id)}, out = (${see})(b), opener = ${one("#fe .fe-b.open")}; if (opener) opener.click(); return out; })()`;
+const menuItem = (menu: ButtonId, label: string) => `(${button(menu)}.click(), ${MENU}.find(b => b.querySelector('.fe-ml').textContent === ${js(label)}))`;
 const dialogItem = (label: string) => `${DIALOG}.find(b => b.lastChild.textContent === ${js(label)})`;
 const panelButton = (label: string) => (n = 0) => `${all("#rv .sh-cmd")}.filter(b => b.textContent === ${js(label)})[${n}]`;
 const rowButton = (which: number) => (row: number) => `${all("#sh-box .sh-rowbtn")}[${row}].querySelectorAll('button')[${which}]`;
 
 const ELSEWHERE = {
+  "view-show": () => button("show-from-current"),
+  "language": (name: string) => menuItem("lang-switch", name),
+  "audience": (name: string) => menuItem("audience-switch", name),
   "align-left": () => menuItem("align-menu", "左对齐"),
   "fill-theme": (colour: string) => menuItem("fill-menu", colour),
   "page-layout-change": (layout: string) => menuItem("page-layout-menu", layout),
   "page-new-dialog-layout": (layout: string) => dialogItem(layout),
   "page-new-dialog-copy": () => dialogItem("复制这一页"),
-  "page-new-dialog-create": () => one("#sh-dlg .sh-go"),
+  "page-new-dialog-create": () => one("#fe-modal .fe-main"),
   "page-hide-panel": () => one("#rv .sh-box"),
   "para-panel-add": panelButton("＋ 加一条"),
   "para-panel-del": panelButton("删"),
@@ -99,89 +147,92 @@ const ELSEWHERE = {
   "view-overview-jump": (page: number) => `${overviewThumbs}[${page}]`,
 };
 type ElsewhereId = keyof typeof ELSEWHERE;
-export type CommandId = RibbonId | ElsewhereId;
+export type CommandId = ButtonId | ElsewhereId;
 type Which<K extends CommandId> = K extends ElsewhereId ? Parameters<(typeof ELSEWHERE)[K]> : [];
 
-const CONTEXT_MENU = {
-  "page-new-quick": "新建页",
-  "page-hide": "隐藏",
-  "layout-new": "新建版式",
-  "layout-duplicate": "复制版式",
-  "layout-rename": "重命名版式",
-  "layout-delete": "删除版式",
-};
+const PAGE_MENU = ["show-from-current", "page-new-quick", "page-duplicate", "page-hide", "page-delete"];
+const OLD_WORDS: Record<string, string> = { "新建一页": "新建页" };
 
-const PANELS = { comments: ["批注", "Comments"], format: ["格式", "Format"], history: ["历史", "History"] };
+const PANELS = { comments: "批注", format: "属性", history: "历史" };
 
 export class Ui {
   constructor(private readonly run: (js: string) => Promise<any>) {}
 
   private button<K extends CommandId>(id: K, which: Which<K>): string {
-    return id in TAB_OF ? ribbon(id as RibbonId) : (ELSEWHERE[id as ElsewhereId] as (...which: unknown[]) => string)(...which);
+    return id in WAY_TO ? button(id as ButtonId) : (ELSEWHERE[id as ElsewhereId] as (...which: unknown[]) => string)(...which);
   }
   command<K extends CommandId>(id: K, ...which: Which<K>): Promise<void> {
     return this.run(`${this.button(id, which)}.click()`);
   }
-  isOn(id: CommandId & (RibbonId | "page-hide-panel")): Promise<boolean> {
-    return this.run(`${this.button(id, [])}.classList.contains('on')`);
+  isOn(id: ButtonId | "page-hide-panel"): Promise<boolean> {
+    return this.run(id === "page-hide-panel" ? `${this.button(id, [])}.classList.contains('on')` : looked(id, `b => b.classList.contains('on')`));
   }
-  isOff(id: RibbonId): Promise<boolean> {
-    return this.run(`${ribbon(id)}.hasAttribute('disabled')`);
+  isOff(id: ButtonId | "view-show"): Promise<boolean> {
+    return this.run(looked(id === "view-show" ? "show-from-current" : id, `b => !b || b.disabled`));
   }
-  commandCentre(id: RibbonId): Promise<number[]> {
-    return this.run(centreOf(ribbon(id)));
+  commandCentre(id: ButtonId): Promise<number[]> {
+    return this.run(centreOf(button(id)));
   }
-  reveal(id: RibbonId): Promise<void> {
-    return this.run(`${named(TABS, TAB_OF[id])}.click()`);
+  reveal(id: ButtonId): Promise<void> {
+    return this.run(`void ${button(id)}`);
   }
-  revealed(id: RibbonId): Promise<{ on: boolean; off: boolean }> {
-    return this.run(`(() => { const b = ${button(id)}; return { on: b.classList.contains('on'), off: b.hasAttribute('disabled') }; })()`);
+  revealed(id: ButtonId): Promise<{ on: boolean; off: boolean }> {
+    return this.run(`(() => { const b = ${button(id)}; return { on: b.classList.contains('on'), off: b.disabled }; })()`);
   }
-  async commands(): Promise<RibbonId[]> {
-    const seen = await this.run(`Object.fromEntries(${TABS}.map(t => { t.click(); return [t.textContent, ${BUTTONS}.map(b => b.dataset.cmd)]; }))`);
-    return RIBBON_IDS.filter(id => seen[TAB_OF[id]]?.includes(cmdOf(id)));
+  reaches(id: ButtonId): Promise<boolean> {
+    return this.run(looked(id, `b => !!b && b.dataset.cmd === ${js(id)} && b.getBoundingClientRect().width > 0`));
+  }
+  async commands(): Promise<ButtonId[]> {
+    const found: ButtonId[] = [];
+    for (const id of BUTTON_IDS) if (await this.reaches(id)) found.push(id);
+    return found;
   }
 
   editing(): Promise<boolean> {
     return this.run(editing);
   }
   inMaster(): Promise<boolean> {
-    return this.run(bodyHas("sh-master"));
+    return this.run(bodyHas("fe-master"));
   }
   setView(view: "edit" | "show"): Promise<void> {
     return this.run(`window.DECK.shell.set(${js(view)})`);
   }
   hasToolbar(): Promise<boolean> {
-    return this.run(`!!${one("#sh-top")}`);
+    return this.run(`!!${one("#fe")}`);
   }
-  viewButtons(): Promise<string[]> {
-    return this.run(`${all("#sh-top .sh-go, #sh-status .sh-seg button")}.map(b => b.textContent + (b.disabled ? '灰' : ''))`);
+  async viewButtons(): Promise<string[]> {
+    const old = [["▶ 放映", "show-from-current"], ["编辑", "view-edit"], ["总览", "view-overview"], ["放映", "show-from-current"]] as const, seen: string[] = [];
+    for (const [name, id] of old) seen.push(name + ((await this.isOff(id)) ? "灰" : ""));
+    return seen;
   }
 
   status(): Promise<string> {
-    return this.run(`${one("#sh-status span")}.textContent`);
+    return this.run(`(() => { const said = ${one("#fe-banner.open:not(.fe-warning) .fe-said")}; return said ? '母版视图　' + said.textContent.slice(2).split('，')[0] : '第 ' + (${RAIL}.findIndex(r => r.classList.contains('cur')) + 1) + ' 页，共 ' + ${RAIL}.length + ' 页'; })()`);
   }
   tip(): Promise<string> {
-    return this.run(`${one("#sh-status .sh-tip")}.textContent`);
+    return this.toast();
   }
   toast(): Promise<string> {
-    return this.run(`${one("#toast")}.textContent`);
+    return this.run(`(${one("#fe-banner.open.fe-warning .fe-said")} || ${one("#toast")}).textContent`);
   }
   shownToast(): Promise<string | false> {
     return this.run(`(() => { const t = ${one("#toast")}; return !!t && t.classList.contains('open') && t.textContent; })()`);
   }
   saveState(): Promise<string> {
-    return this.run(`${one("#sh-top .sh-save")}.textContent`);
+    return this.run(`(() => { const s = ${one("#fe-top [data-cmd=save]")}, words = s.textContent, n = /^保存 (\\d+) 处$/.exec(words); return s.closest('[hidden]') ? '已保存' : n ? '有 ' + n[1] + ' 处没保存' : words; })()`);
+  }
+  saveButton(): Promise<string | null> {
+    return this.run(`(() => { const s = ${one("#fe-top [data-cmd=save]")}; return s.closest('[hidden]') ? null : s.textContent; })()`);
   }
 
   railShown(): Promise<boolean> {
-    return this.run(`getComputedStyle(${one("#sh-left")}).display !== 'none'`);
+    return this.run(`(() => { const rail = ${one("#fe-rail")}; return rail.offsetWidth > 0 && getComputedStyle(rail).visibility !== 'hidden'; })()`);
   }
   railScrolls(): Promise<boolean> {
-    return this.run(`(() => { const l = ${one("#sh-left")}; return l.scrollHeight > l.clientHeight; })()`);
+    return this.run(`(() => { const l = ${one("#fe-ths")}; return l.scrollHeight > l.clientHeight; })()`);
   }
   railNames(): Promise<string[]> {
-    return this.run(`${RAIL}.map(r => (r.querySelector('.sh-lname') || r.querySelector('i')).textContent)`);
+    return this.run(`${RAIL}.map(r => (r.querySelector('.fe-ln') || r.querySelector('.fe-no b')).textContent)`);
   }
   thumbCount(): Promise<number> {
     return this.run(`${RAIL}.length`);
@@ -190,19 +241,19 @@ export class Ui {
     return this.run(`${RAIL}.findIndex(r => r.classList.contains('cur'))`);
   }
   currentThumbNumber(): Promise<string> {
-    return this.run(`${CURRENT_THUMB}.querySelector('i').textContent`);
+    return this.run(`${CURRENT_THUMB}.querySelector('.fe-no b').textContent`);
   }
   pressThumb(k: number): Promise<void> {
     return this.run(`${RAIL}[${k}].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))`);
   }
   thumbBox(k: number): Promise<{ x: number; y: number; height: number }> {
-    return this.run(`(() => { const row = ${RAIL}[${k}]; row.scrollIntoView({ block: 'nearest' }); const r = row.lastChild.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, height: r.height }; })()`);
+    return this.run(`(() => { const row = ${RAIL}[${k}]; row.scrollIntoView({ block: 'nearest' }); const r = row.querySelector('.fe-bx').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, height: r.height }; })()`);
   }
   thumbInView(k: number): Promise<boolean> {
-    return this.run(inside(`${RAIL}[${k}]`, one("#sh-left")));
+    return this.run(inside(`${RAIL}[${k}]`, one("#fe-ths")));
   }
   currentThumbInView(): Promise<boolean> {
-    return this.run(inside(CURRENT_THUMB, one("#sh-left")));
+    return this.run(inside(CURRENT_THUMB, one("#fe-ths")));
   }
   thumbUnsaved(k: number): Promise<boolean> {
     return this.run(`${RAIL}[${k}].classList.contains('dirty')`);
@@ -223,43 +274,51 @@ export class Ui {
     return this.run(`${RAIL}.flatMap((r, k) => r.classList.contains('${mark}') ? [k + 1] : [])`);
   }
   dropLineShown(): Promise<boolean> {
-    return this.run(`getComputedStyle(${one("#sh-left .sh-dropline")}).display !== 'none'`);
+    return this.run(`getComputedStyle(${one("#fe-rail .fe-dropline")}).display !== 'none'`);
   }
 
   layoutNameCentre(k: number): Promise<number[]> {
-    return this.run(centreOf(`${RAIL}[${k}].querySelector('.sh-lname')`));
+    return this.run(centreOf(`${RAIL}[${k}].querySelector('.fe-ln')`));
   }
   layoutNameTags(k: number): Promise<number> {
-    return this.run(`${all("#sh-left .sh-lname")}[${k}].children.length`);
+    return this.run(`${all("#fe-rail .fe-ln")}[${k}].children.length`);
   }
   layoutHint(x: number, y: number): Promise<string> {
-    return this.run(`document.elementFromPoint(${x}, ${y}).closest('.sh-th').title`);
+    return this.run(`document.elementFromPoint(${x}, ${y}).closest('.fe-th').title`);
   }
   layoutNameTyped(): Promise<string | null> {
-    return this.run(`(() => { const i = ${one("#sh-left .sh-lname > input")}; return i && document.activeElement === i ? i.value : null; })()`);
+    return this.run(`(() => { const i = ${one("#fe-rail .fe-ln > input")}; return i && document.activeElement === i ? i.value : null; })()`);
   }
   fillLayoutName(name: string): Promise<void> {
-    return this.run(`(() => { const i = ${one("#sh-left .sh-lname > input")}; i.value = ${js(name)}; i.blur(); })()`);
+    return this.run(`(() => { const i = ${one("#fe-rail .fe-ln > input")}; i.value = ${js(name)}; i.blur(); })()`);
   }
 
-  menu(): Promise<string[]> {
-    return this.run(`${MENU}.map(b => b.textContent)`);
+  async menu(): Promise<string[]> {
+    const rows = await this.menuRows(), old = js(OLD_WORDS);
+    if (!rows.some(row => row.id === "page-delete")) return rows.map(row => (row.id ? row.label : (row.ticked ? "✓ " : "　") + row.label));
+    return PAGE_MENU.map(id => rows.find(row => row.id === id)!.label).map(label => JSON.parse(old)[label] ?? label);
   }
-  contextCommand(id: keyof typeof CONTEXT_MENU): Promise<void> {
-    return this.run(`${MENU}.find(b => b.textContent.startsWith(${js(CONTEXT_MENU[id])})).click()`);
+  menuRows(): Promise<{ id: string | null; label: string; ticked: boolean }[]> {
+    return this.run(`${MENU}.map(b => ({ id: b.dataset.cmd || null, label: b.querySelector('.fe-ml').textContent, ticked: b.classList.contains('fe-ticked') }))`);
+  }
+  menuWords(): Promise<string[]> {
+    return this.run(`[...document.querySelectorAll('#fe-pop.open > *')].map(n => n.tagName === 'HR' ? '-' : n.matches('.fe-mi') ? [n.querySelector('.fe-ml'), n.querySelector('kbd')].filter(Boolean).map(x => x.textContent).join(' ') : n.textContent)`);
+  }
+  contextCommand(id: "page-new-quick" | "page-hide" | "layout-new" | "layout-duplicate" | "layout-rename" | "layout-delete"): Promise<void> {
+    return this.run(`${one(`#fe-pop.open [data-cmd=${id}]`)}.click()`);
   }
   menuOnScreen(): Promise<boolean> {
-    return this.run(`${one("#sh-menu")}.getBoundingClientRect().bottom <= innerHeight`);
+    return this.run(`${one("#fe-pop")}.getBoundingClientRect().bottom <= innerHeight`);
   }
   tickedLayoutInView(layout: string): Promise<boolean> {
-    return this.run(inside(named(MENU, `✓ ${layout}`), one("#sh-menu")));
+    return this.run(inside(`${MENU}.find(b => b.classList.contains('fe-ticked') && b.querySelector('.fe-ml').textContent === ${js(layout)})`, one("#fe-pop")));
   }
 
   dialogChoices(): Promise<string[]> {
-    return this.run(`${all("#sh-dlg.open .sh-lay button")}.map(b => b.lastChild.textContent + (b.classList.contains('on') ? ' ✓' : ''))`);
+    return this.run(`${all("#fe-modal.open .fe-new-page > button")}.map(b => b.lastChild.textContent + (b.classList.contains('on') ? ' ✓' : ''))`);
   }
   dialogPicturesFit(): Promise<boolean> {
-    return this.run(`${all("#sh-dlg .sh-pic")}.every(p => { const r = p.getBoundingClientRect(), g = p.closest('.sh-lay').getBoundingClientRect(); return r.width > 60 && r.width < g.width / 4 && Math.abs(r.width / r.height - window.DECK.size[0] / window.DECK.size[1]) < 0.05; })`);
+    return this.run(`${all("#fe-modal .fe-pic")}.every(p => { const r = p.getBoundingClientRect(), g = p.closest('.fe-new-page').getBoundingClientRect(); return r.width > 60 && r.width < g.width / 4 && Math.abs(r.width / r.height - window.DECK.size[0] / window.DECK.size[1]) < 0.05; })`);
   }
 
   picked(): Promise<string | null> {
@@ -285,7 +344,7 @@ export class Ui {
     return this.run(`${ELSEWHERE["page-hide-panel"]()}.textContent`);
   }
   openPanel(panel: keyof typeof PANELS): Promise<void> {
-    return this.run(`(() => { if (!${bodyHas("rv-open")}) ${one("#rvb")}.click(); ${all("#rv .rv-tabs button")}.find(b => ${js(PANELS[panel])}.includes(b.textContent)).click(); })()`);
+    return this.run(`(() => { if (!${bodyHas("rv-open")}) ${one("#rvb")}.click(); ${all("#fe-side .fe-tab")}.find(b => b.textContent === ${js(PANELS[panel])}).click(); })()`);
   }
   historyTexts(): Promise<string[]> {
     return this.run(`${all("#rv .rv-mark .rv-quote")}.map(n => n.textContent)`);
@@ -364,7 +423,7 @@ export class Ui {
     return this.run(`${one("#ov")}.classList.contains('open')`);
   }
   overviewCovers(): Promise<boolean[]> {
-    return this.run(`['#sh-top', '#sh-left', '#sh-status'].map(css => { const r = document.querySelector(css).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('#ov') !== null; })`);
+    return this.run(`['#fe-top', '#fe-rail', '#fe-dock'].map(css => { const r = document.querySelector(css).getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('#ov') !== null; })`);
   }
   presenterReady(): Promise<boolean> {
     return this.run(`!!${one("#pv")}`);

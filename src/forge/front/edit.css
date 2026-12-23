@@ -1,6 +1,9 @@
-.ed-cur{outline:2px dashed #8a8a8a !important;outline-offset:3px;cursor:text}
-.slide .ed-dirty{box-shadow:-5px 0 0 0 #d98a00}
-#nt .nt-body.ed-dirty{box-shadow:inset 4px 0 0 0 #d98a00}
+.ed-cur{cursor:text}
+@media screen{
+  .ed-cur{outline:2px dashed #8a8a8a !important;outline-offset:3px}
+  .slide .ed-dirty{box-shadow:-5px 0 0 0 #407bd9}
+}
+#nt .nt-body.ed-dirty{box-shadow:inset 4px 0 0 0 #407bd9}
 .slide .ed-clash{outline:2px solid #d98a00 !important;outline-offset:3px}
 body[data-aud] .ed-cur[contenteditable] [data-for]{display:inline !important;opacity:.45;text-decoration:underline dashed}
 body[data-aud] .ed-cur[contenteditable] [data-for]::before{content:"〔" attr(data-for) "〕";font-size:.7em}
