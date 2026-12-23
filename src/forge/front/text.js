@@ -111,7 +111,6 @@ function begin(unit, r) {
   unit.classList.add('ed-cur');
   [].forEach.call(unit.querySelectorAll('.bu,[data-field]'), function (n) { n.contentEditable = 'false'; });
   document.body.classList.add('ed-on');
-  unit.addEventListener('keydown', onKey);
   unit.addEventListener('beforeinput', onInput);
   unit.addEventListener('mousedown', caretMoved);
   unit.addEventListener('paste', onPaste);
@@ -141,7 +140,7 @@ export function finish() {
   var s = cur;
   if (!s) return;
   cur = null;
-  ['keydown', 'beforeinput', 'mousedown', 'paste', 'drop', 'blur'].forEach(function (name, k) { s.el.removeEventListener(name, [onKey, onInput, caretMoved, onPaste, noDrop, onBlur][k]); });
+  ['beforeinput', 'mousedown', 'paste', 'drop', 'blur'].forEach(function (name, k) { s.el.removeEventListener(name, [onInput, caretMoved, onPaste, noDrop, onBlur][k]); });
   s.el.removeAttribute('contenteditable');
   s.el.removeAttribute('spellcheck');
   s.el.classList.remove('ed-cur');
@@ -423,27 +422,6 @@ export function mergeParas(back) {
 export function splitPara() { undoable(breakHere); }
 export function breakLine() { undoable(function () { document.execCommand('insertLineBreak'); }); }
 export function caretMoved() { cur.kind = null; }
-function onKey(e) {
-  e.stopPropagation();
-  if (e.isComposing || e.keyCode === 229) return;
-  if (e.key === 'Escape') { e.preventDefault(); commit(); return; }
-  if (e.key === 'Tab') { e.preventDefault(); return; }
-  var mod = e.metaKey || e.ctrlKey;
-  if (/^(Arrow|Home|End|Page)/.test(e.key)) caretMoved();
-  if (mod && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) { e.preventDefault(); step(!e.shiftKey && e.key.toLowerCase() === 'z'); return; }
-  if (mod && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); bold(); marks(); return; }
-  if (mod && (e.key === 'i' || e.key === 'I')) { e.preventDefault(); italic(); marks(); return; }
-  if (mod && (e.key === 'u' || e.key === 'U')) { e.preventDefault(); underline(); marks(); return; }
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    if (e.shiftKey) breakLine(); else splitPara();
-    return;
-  }
-  if ((e.key === 'Backspace' || e.key === 'Delete') && !mod && !e.altKey) {
-    var back = e.key === 'Backspace';
-    if (canMerge(back)) { e.preventDefault(); mergeParas(back); }
-  }
-}
 function onPaste(e) {
   e.preventDefault();
   var text = (e.clipboardData || window.clipboardData).getData('text/plain').replace(/\r\n?/g, '\n');

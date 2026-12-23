@@ -4,7 +4,6 @@ import { mountChrome, status, top } from './chrome.js';
 import { perform } from './commands.ts';
 import { busy, discard, local, open, redo, save, sending, undo, unsaved, waiting } from './doc.js';
 import { TAB } from './history.js';
-import { mountKeys } from './keys.js';
 import { left } from './pages.js';
 import { mountPop } from './pop.js';
 import { askLink, bold, colour, commit, current, italic, start, sup, underline } from './text.js';
@@ -18,7 +17,6 @@ export function mount() {
   mountChrome();
   mountUi();
   mountCanvas();
-  mountKeys();
   addEventListener('beforeunload', function (e) { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
   host.hang({
     busy: busy,

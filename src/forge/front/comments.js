@@ -483,23 +483,6 @@ export function mount() {
     var ta = card.querySelector('textarea');
     if (!ta || !ta.value.trim()) closeCard();
   });
-  addEventListener('keydown', function (e) {
-    var field = e.target.closest && e.target.closest('input,textarea,select,[contenteditable]');
-    function stop() { e.preventDefault(); e.stopImmediatePropagation(); }
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && (e.key === 'm' || e.key === 'M')) { stop(); newComment(); return; }
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('#rv button,#rv-card button')) { e.stopImmediatePropagation(); return; }
-    if (e.key === 'Escape') {
-      if (e.isComposing || e.keyCode === 229) return;
-      if (closeCard()) stop();
-      else if (picking()) { enter({ is: 'idle' }); stop(); }
-      else if (field && panel.contains(field)) { field.blur(); stop(); }
-      return;
-    }
-    if (field) return;
-    if (picking() && e.key === 'Enter') { stop(); commentOnPage(); }
-    else if (e.key === 'c' || e.key === 'C') { newComment(); stop(); }
-  }, true);
   document.addEventListener('deck:show', function () {
     keepTyped();
     var hit = openId && byId(openId), c = host.current();

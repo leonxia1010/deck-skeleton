@@ -1,4 +1,4 @@
-import { align, cancelDrag, dropSels, fillable, kindOf, nudge, one, picked, pickAlign, pickFill, pickImage, remove, select, snapOn, toggleSnap, whyNot } from "./canvas.js";
+import { align, BIG, cancelDrag, dropSels, fillable, kindOf, nudge, one, picked, pickAlign, pickFill, pickImage, remove, select, snapOn, toggleSnap, whyNot } from "./canvas.js";
 import { help, marks, MV_NO, pickColour, refresh, say, tip } from "./chrome.js";
 import { cardOpen, closeCard, commentOnPage, newComment, panelField } from "./comments.js";
 import { redo, save, undo } from "./doc.js";
@@ -30,7 +30,6 @@ export type Command = {
   readonly run: (press: Press) => void;
 };
 
-const BIG = 10;
 const TOWARD: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const push = (key = "", by = 1) => {
   const [x, y] = TOWARD[key]!;
