@@ -5,6 +5,7 @@ import { around, type Ask, beat, BEAT_MS, didIn, type Done, find, finish, leave,
 import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
 import { bookOf, sourceTexts, walk } from "./edit.ts";
+import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
 import { snapshot, worked } from "./worked.ts";
 
 const POLL_MS = 300;
@@ -180,7 +181,8 @@ function workOf(root: string, turn: Parameters<typeof around>[1]): Pick<Done, "p
   if (!before) return { left: [] };
   try {
     const { finished, busy } = around(root, turn);
-    return worked(root, before, ts, finished, busy);
+    const now = snapshot(root), { patch, left } = worked(before, now, ts, finished, busy);
+    return { patch: { ...patch, ...flawsTurned(flawsOf(stateOf(root, before)), flawsOf(stateOf(root, now))) }, left };
   } catch (e) {
     if (!(e instanceof BrokenFile)) throw e;
     return { left: [] };

@@ -14,6 +14,8 @@ const CLASH = all("#fe-modal.open .fe-foot .fe-b");
 const CHANGES = all("#rv .fe-changes > .fe-change");
 const MARKS = `${CHANGES}.filter(r => !r.matches('.fe-batch'))`;
 
+const NOTES = all("#rv .fe-note-words");
+
 export function midReload(error: Error): false {
   if (/Inspected target navigated/.test(error.message)) return false;
   throw error;
@@ -51,6 +53,7 @@ const WAY_TO = {
   "page-delete": PAGE,
   "page-layout-menu": PAGE,
   "page-reorder-key": ["page-context-menu", "移动"],
+  "audience-mark": "near",
   "page-context-menu": "bar",
   "layout-context-menu": "bar",
   "layout-new": LAYOUT,
@@ -429,6 +432,45 @@ export class Ui {
   }
   focusField(field: Field): Promise<void> {
     return this.run(`${one(`#rv [data-field=${field}]`)}.focus()`);
+  }
+  readers(): Promise<string | null> {
+    return this.faceOf("audience-mark");
+  }
+  readerChoices(): Promise<string[]> {
+    return this.run(`(() => { const b = ${button("audience-mark")}; b.click(); const seen = ${MENU}.map(m => (m.classList.contains('fe-ticked') ? '✓ ' : '') + m.querySelector('.fe-ml').textContent); b.click(); return seen; })()`);
+  }
+  setReaders(who: string): Promise<void> {
+    return this.run(`${menuItem("audience-mark", who)}.click()`);
+  }
+  readerTags(): Promise<string[]> {
+    return this.run(`${all("#sh-marks .fe-readers")}.map(n => n.textContent)`);
+  }
+  thumbReaders(): Promise<(string | null)[]> {
+    return this.run(`${RAIL}.map(r => (r.querySelector('.fe-for') || { textContent: null }).textContent)`);
+  }
+  noteTexts(): Promise<string[]> {
+    return this.run(`(${OPEN_FORMAT}, ${NOTES}.map(n => n.value))`);
+  }
+  noteReaders(): Promise<string[]> {
+    return this.run(`${all("#rv .fe-note-for")}.map(b => b.textContent)`);
+  }
+  noteCentre(row: number): Promise<[number, number]> {
+    return this.run(`(${OPEN_FORMAT}, ${NOTES}[${row}].scrollIntoView({ block: 'nearest' }), ${centreOf(`${NOTES}[${row}]`)})`) as Promise<[number, number]>;
+  }
+  selectNote(): Promise<void> {
+    return this.run(`document.activeElement.select()`);
+  }
+  addNote(): Promise<void> {
+    return this.run(`(${OPEN_FORMAT}, ${one('#rv [title="加一条"]')}.click())`);
+  }
+  dropNote(row: number): Promise<void> {
+    return this.run(`${all('#rv [title="删掉这一条"]')}[${row}].click()`);
+  }
+  setNoteReaders(row: number, who: string): Promise<void> {
+    return this.run(`(${all("#rv .fe-note-for")}[${row}].click(), ${MENU}.find(b => b.querySelector('.fe-ml').textContent === ${js(who)}).click())`);
+  }
+  noteReaderChoices(row: number): Promise<string[]> {
+    return this.run(`(() => { const b = ${all("#rv .fe-note-for")}[${row}]; b.click(); const seen = ${MENU}.map(m => m.querySelector('.fe-ml').textContent); b.click(); return seen; })()`);
   }
   fixedCard(): Promise<string | null> {
     return this.run(`(${one("#fe-fixed:not([hidden])")} || { textContent: null }).textContent`);

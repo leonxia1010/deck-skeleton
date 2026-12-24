@@ -1,4 +1,5 @@
 import { commandButton } from "./buttons.ts";
+import { canFlip, compareBar } from "./compare.ts";
 import { el, t } from "./dom.js";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
@@ -39,9 +40,12 @@ export function explain(why: string): void {
 
 export function drawBanner(): void {
   const { view } = ui, said = editing() ? warning : barred === null ? null : { text: barred, way: undefined };
-  banner.classList.toggle("open", said !== null || inMaster());
+  const comparing = said === null && canFlip();
+  banner.classList.toggle("open", said !== null || comparing || inMaster());
+  banner.classList.toggle("fe-comparing", comparing);
   banner.classList.toggle("fe-warning", said !== null);
   if (said) return drawWarning(said.text, said.way);
+  if (comparing) return banner.replaceChildren(...compareBar());
   if (view.at !== "master") return banner.replaceChildren();
   const { el: layer } = host.current(), count = followers(layer);
   banner.replaceChildren(

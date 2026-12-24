@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
+import { ArchiveError, KEPT_AT_BUILD, whyUnavailable } from "../deck/archive.ts";
 import { audienceCss, inlineAssets, readText } from "../deck/build.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { escape } from "../deck/charts.ts";
@@ -8,6 +9,7 @@ import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
+import { keep, treeNow } from "./archive.ts";
 import { type Audience, DECK_FILE, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, saveIds } from "./deck.ts";
 import type { Part } from "./edit.ts";
 import { flatten, shown, versionOf } from "./flatten.ts";
@@ -127,6 +129,11 @@ export function pageHtml(deck: Deck, file: string): { secs: string[]; notes: Rec
   return { secs, notes: plainNotes(notesOf(deck, [deck.pages[k]!], null)) };
 }
 
+export function lookOf(deck: Deck): string {
+  const { css } = renderDeckHtml(validateDocument(flatten(deck, deck.langs[0]!, null).doc as JsonObject), { baseDir: deck.root, assetUrl: assetUrl(deck.root) });
+  return css.match(/--\w+:#[0-9a-f]+/gi)!.join(";");
+}
+
 export async function assemble(deck: Deck, vid: string | null, notesUi = true): Promise<[string, Info]> {
   const cfg = deck.config, root = deck.root;
   const view = vid === null ? null : versionOf(deck, vid);
@@ -152,7 +159,7 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
   };
   if (withNotes) config.notes = plainNotes(notes);
   if (!final) {
-    config.versions = versions;
+    config.versions = versions.map(({ same: _, ...version }) => version);
     config.guides = guideLines(deck.guides);
   }
   const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
@@ -253,15 +260,27 @@ export function stampIds(deck: Deck, say: (line: string) => void): string[] {
   return files;
 }
 
-export async function build(root: string, vid: string | null, say: (line: string) => void = line => console.log(line)): Promise<{ info: Info; written: string[] }> {
+function archiving<T>(say: (line: string) => void, job: () => T): T | null {
+  try {
+    return job();
+  } catch (e) {
+    if (!(e instanceof ArchiveError)) throw e;
+    say(`注意，存档没留上：${e.message}`);
+    return null;
+  }
+}
+
+export async function build(root: string, vid: string | null, say: (line: string) => void = line => console.log(line), keptAt = KEPT_AT_BUILD): Promise<{ info: Info; written: string[] }> {
   const deck = loadDeck(root);
   requireImported(deck);
   const written = stampIds(deck, say);
+  const tree = vid !== null || whyUnavailable(root) ? null : archiving(say, () => treeNow(root));
   const name = vid === null ? "index.html" : outputName(root, deck.config, vid);
   const [out, info] = await assemble(deck, vid);
   const tmp = join(root, `.${name}.tmp`);
   writeFileSync(tmp, out);
   renameSync(tmp, join(root, name));
   report(deck, name, out, info, say);
+  if (tree && archiving(say, () => keep(root, tree, keptAt))) say("存档：源文件和上一份不一样，留了一份");
   return { info, written };
 }

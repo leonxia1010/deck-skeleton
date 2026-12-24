@@ -6,7 +6,7 @@ import { copy, isObj, same, without } from "./dom.js";
 import * as host from "./host.ts";
 import { type Choice, openMenu, type Spot } from "./menu.ts";
 import { paintOfFill } from "./paint.ts";
-import { commit, cur } from "./text.js";
+import { commit } from "./text.js";
 
 type Raw = Readonly<Record<string, unknown>>;
 export type Listed = "" | "ul" | "ol";
@@ -102,7 +102,7 @@ export function canRound(node: Element): boolean {
 
 type Reword = { readonly what: string; readonly now: (block: Raw, paras: readonly unknown[]) => unknown; readonly change: (para: Raw, block: Raw) => Raw };
 function reword(node: Element, how: Reword): void {
-  if (cur) commit();
+  commit();
   const ref = refOf(node) as Ref;
   whenDrawn(() => rewordAt(ref, how));
 }

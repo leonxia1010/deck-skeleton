@@ -9,7 +9,7 @@ body.sh.nt-open{--fe-foot:181px}
 }
 body.sh.fe-norail{--fe-rail:0px}
 body.sh #stage{border-radius:12px;box-shadow:0 0 0 1px rgba(0,0,0,.05),0 10px 40px rgba(0,0,0,.09)}
-body.sh #stage .slide.on{border-radius:12px}
+body.sh #stage .slide:is(.on,.old){border-radius:12px}
 
 #fe{display:none;position:fixed;inset:0;z-index:20;pointer-events:none;color:var(--fe-ink);-webkit-user-select:none;user-select:none;
   grid-template:49px 48px minmax(0,1fr) var(--fe-foot)/var(--fe-rail) minmax(0,1fr) var(--fe-side);

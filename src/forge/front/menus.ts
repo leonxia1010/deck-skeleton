@@ -3,6 +3,7 @@ import { dirtyState } from "./chrome.ts";
 import * as host from "./host.ts";
 import { type Choice, type Item, openMenu, type Spot } from "./menu.ts";
 import { t } from "./dom.js";
+import { pageReaders } from "./readers.ts";
 import { colour } from "./text.js";
 import { editing, onPages } from "./ui.ts";
 
@@ -10,7 +11,7 @@ export const COLOURS = ["tx1", "tx2", "bg1", "bg2", "accent1", "accent2", "accen
 
 export const languageName = (lang: string) => (/^zh/.test(lang) ? "中文" : lang.toUpperCase());
 export const versionName = ({ id, name }: host.Version) => name.zh || id;
-export const audienceName = (version: host.Version) => host.versions().filter(({ same }) => same === version.id).map(({ id, name }) => t(name.zh, name.en) || id).join(t("、", ", "));
+export const audienceName = (version: host.Version) => host.alike(version).map(({ id, name }) => t(name.zh, name.en) || id).join(t("、", ", "));
 
 export function pickColour(at: Spot): void {
   const theme = getComputedStyle(host.current().el);
@@ -71,7 +72,7 @@ export function nextLanguage(): void {
   host.show(index, langs[(langs.indexOf(lang) + 1) % langs.length]);
 }
 export function nextVersion(): void {
-  const all = host.versionsHere(), at = all.findIndex(({ id }) => id === host.version()?.id);
+  const all = host.versionsHere(), now = host.version()!, at = all.indexOf(editing() ? now : host.alike(now)[0]!);
   pickVersion(all[(at + 1) % all.length]!.id);
 }
 export function audienceMenu(at: Spot): void {
@@ -105,6 +106,7 @@ export function pageMenu(at: Spot, pages: string, hidden: boolean): void {
     menuItem("page-hide", { label: `${hidden ? "取消隐藏" : "隐藏"}${pages}` }),
     menuItem("show-from-current"),
     menuItem("page-layout-menu"),
+    { label: "给谁看", sub: pageReaders() },
     "-",
     { label: "移动", sub: [step("往前一格", "ArrowUp", "⌘↑"), step("往后一格", "ArrowDown", "⌘↓")] },
     "-",

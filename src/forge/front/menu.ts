@@ -51,13 +51,15 @@ export function openMenu(at: Spot, items: readonly Item[]): void {
   fill(popup, items, at);
   popup.classList.add("open");
   popup.style.maxHeight = "";
-  if (at instanceof HTMLElement) {
-    at.classList.add("open");
-    const { left, right, top, bottom } = at.getBoundingClientRect();
-    seat(popup, left + popup.offsetWidth > innerWidth - EDGE ? Math.min(innerWidth - EDGE, right) - popup.offsetWidth : left, bottom + 5, top - 6);
-    if (document.activeElement === at) step(1);
-  } else seat(popup, at.x, at.y, at.y);
+  if (at instanceof HTMLElement) at.classList.add("open");
+  seatPopup(at);
+  if (document.activeElement === at) step(1);
   popup.querySelector(".fe-ticked")?.scrollIntoView({ block: "nearest" });
+}
+function seatPopup(at: Spot): void {
+  if (!(at instanceof HTMLElement)) return seat(popup, at.x, at.y, at.y);
+  const { left, right, top, bottom } = at.getBoundingClientRect();
+  seat(popup, left + popup.offsetWidth > innerWidth - EDGE ? Math.min(innerWidth - EDGE, right) - popup.offsetWidth : left, bottom + 5, top - 6);
 }
 function seat(menu: HTMLElement, x: number, below: number, above: number): void {
   const height = menu.offsetHeight, fits = below + height <= innerHeight - EDGE;
@@ -70,6 +72,9 @@ function openSub(row: HTMLElement, items: readonly Item[], at: Spot): void {
   row.classList.add("open");
   fill(sub, items, at);
   sub.classList.add("open");
+  seatSub(row);
+}
+function seatSub(row: HTMLElement): void {
   const { left, right, top } = row.getBoundingClientRect(), side = right + EDGE + sub.offsetWidth > innerWidth - EDGE ? left - sub.offsetWidth - EDGE : right + EDGE;
   seat(sub, side, Math.max(EDGE, Math.min(innerHeight - EDGE - sub.offsetHeight, top - 9)), innerHeight - EDGE);
 }
@@ -124,6 +129,8 @@ function choice(menu: HTMLElement, item: Choice, at: Spot): HTMLElement {
     if (item.sure && label.textContent !== item.sure) {
       label.textContent = item.sure;
       row.classList.add("fe-sure");
+      if (menu === popup) seatPopup(at);
+      else seatSub(popup.querySelector<HTMLElement>(".fe-mi.open")!);
       return;
     }
     closeMenu();

@@ -2,6 +2,7 @@ import { align, BIG, cancelDrag, editLocked, fillable, isKeep, kindOf, lockedOne
 import { marks } from "./buttons.ts";
 import { backToLine, closeAsk, openAsk } from "./ask.ts";
 import { refresh } from "./chrome.ts";
+import { canFlip, flip } from "./compare.ts";
 import { boxOpen } from "./comment-box.ts";
 import { closeThread, commentOnPage, copyComments, leaveBox, newComment, panelField, resolvedShown, showResolvedToo, threadOpen } from "./comments.ts";
 import { canRedo, canUndo, discard, redo, save, undo, unsaved } from "./doc.js";
@@ -18,6 +19,7 @@ import { lastBodyRow, parasOf, paraStep, rowStep } from "./pieces.ts";
 import { MV_NO, say } from "./notice.ts";
 import { addLayout, blankPage, chosen, copyLayout, copyPages, currentRow, deletePages, dropLayout, hiddenPage, hidePages, layoutHere, movePages, newPageDlg, pickAll, pickLayout, rename, rowMenu, rowOf } from "./pages.js";
 import { focusFill, leaveField } from "./props.ts";
+import { readersMenu } from "./readers.ts";
 import { openShortcuts } from "./shortcuts.ts";
 import { jump, jumping, stopJump, typeDigit } from "./show.ts";
 import { addLine, askLink, bold, breakLine, canMerge, canType, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typeIn, typingCell, typingPara, underline } from "./text.js";
@@ -26,7 +28,7 @@ import { backToEdit, closeOverview, editing, enter, flipSide, full, go, inMaster
 export type Scope = "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
 type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "H" | "I" | "K" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "Y" | "Z";
 type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
-type Key = Letter | Digit | " " | "/" | "?" | "？" | "Enter" | "Escape" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
+type Key = Letter | Digit | " " | "/" | "?" | "？" | "Enter" | "Escape" | "Tab" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
 export type Chord = `${"⌥" | ""}${"⇧" | ""}${"⌘" | ""}${Key}`;
 export type Press = { readonly at?: Spot; readonly key?: string };
 type Words = readonly [zh: string, en: string];
@@ -172,6 +174,7 @@ const COMMANDS = {
   "page-new-dialog": { name: ["添加幻灯片", "Add slide"], icon: "plus", tip: "在这一页后面加一页", scope: "edit", when: onPages, run: () => newPageDlg() },
   "page-hide": { name: ["隐藏页", "Hide slide"], tip: "放映和导出时跳过选中的页，再点一次取消隐藏", scope: "edit", when: onPages, on: () => onPages() && chosen().every(hiddenPage), run: () => hidePages() },
   "page-layout-menu": { name: ["换版式", "Change layout"], tip: "给这一页换版式", scope: "edit", when: onPages, run: ({ at }) => pickLayout(at ?? currentRow()) },
+  "audience-mark": { name: ["给谁看", "Audience"], menu: true, scope: "edit", run: ({ at }) => readersMenu(at!) },
   "layout-new": { name: ["新建版式", "New layout"], icon: "plus", tip: "在这个版式后面新建一个空版式", scope: "edit", when: inMaster, run: () => addLayout() },
   "layout-duplicate": { name: ["复制版式", "Duplicate layout"], tip: "复制这个版式", scope: "edit", when: onLayout, run: () => copyLayout() },
   "layout-rename": { name: ["重命名版式", "Rename layout"], tip: "给这个版式改名", scope: "edit", when: onLayout, run: () => rename(rowOf(host.current().el)) },
@@ -213,6 +216,7 @@ const COMMANDS = {
   "show-next": { name: ["下一页", "Next slide"], icon: "next", keys: ["ArrowRight", "ArrowDown", " ", "PageDown", "Enter"], scope: "show", run: () => host.turn(1) },
   "show-prev": { name: ["上一页", "Previous slide"], icon: "back", keys: ["ArrowLeft", "ArrowUp", "⇧ ", "PageUp", "Backspace"], scope: "show", run: () => host.turn(-1) },
   "show-bar-hide": { name: ["藏起工具条", "Hide or show controls"], keys: ["H"], scope: "show", run: () => toggleBar() },
+  "compare-flip": { name: ["和存档换着看", "Flip with the saved copy"], keys: ["Tab"], scope: "show", when: canFlip, run: () => flip() },
   "show-exit": { name: ["回到编辑", "Back to editing"], keys: ["Escape"], scope: "show", when: ({ key }) => !key || (ui.view.at === "show" && ui.view.from === "edit"), run: () => backToEdit() },
   "show-fullscreen": { name: ["全屏", "Full screen"], icon: "screen", keys: ["F"], scope: "any", when: () => mine() && (ui.view.at === "over" || ui.view.at === "show"), on: full, run: () => switchScreen() },
 
@@ -220,7 +224,7 @@ const COMMANDS = {
   "ask-open": { name: ["问 AI", "Ask AI"], icon: "ask", keys: ["/"], scope: "edit", when: onPages, on: () => ui.asking, run: () => (ui.asking ? closeAsk() : openAsk()) },
   "ask-point": { name: ["指一样东西", "Point at something"], icon: "aim", scope: "edit", when: () => ui.asking, on: pointing, run: () => (pointing() ? backToLine() : enter({ is: "pick", for: "ask" })) },
   "lang-switch": { name: ["换语言", "Switch language"], icon: "globe", menu: true, keys: ["L"], scope: "any", when: () => mine() && host.deck.langs.length > 1, run: ({ at }) => (at ? languageMenu(at) : nextLanguage()) },
-  "audience-switch": { name: ["换给谁看", "Switch version"], icon: "eye", menu: true, keys: ["V"], scope: "any", when: () => mine() && host.versions().length > 1, run: ({ at }) => (at ? audienceMenu(at) : nextVersion()) },
+  "audience-switch": { name: ["换给谁看", "Switch version"], icon: "eye", menu: true, keys: ["V"], scope: "any", when: () => host.versions().length > 1, run: ({ at }) => (at ? audienceMenu(at) : nextVersion()) },
   "audience-first": { name: ["回到第一个版本", "Back to the first version"], scope: "edit", when: () => host.versions().length > 1, run: () => pickVersion(host.versions()[0]!.id) },
   "notes-toggle": { name: ["讲稿", "Notes"], icon: "notes", keys: ["N"], scope: "any", when: () => mine() && onPages() && host.canShowNotes(), on: () => host.notesOpen() && host.versionHasNotes(), run: () => toggleNotes() },
   "view-shortcuts": { name: ["快捷键", "Shortcuts"], icon: "keyboard", keys: ["?", "？"], scope: "any", when: mine, run: () => openShortcuts() },

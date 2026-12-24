@@ -11,9 +11,11 @@ import { icon, type IconName } from "./icons.ts";
 import { ALIGNS, canRound, DASHES, edgePaint, isLine, listName, type Look, lookOf, setLook, styles, type Trait } from "./looks.ts";
 import { languageName, pickVersion, versionName } from "./menus.ts";
 import { say } from "./notice.ts";
-import { chosen, followers, layerName, layoutHere, whoName } from "./pages.js";
+import { notesSection, settleNote } from "./page-notes.ts";
+import { chosen, followers, layerName, layoutHere } from "./pages.js";
 import { type Paint, paintOfFill, paintOfText } from "./paint.ts";
 import { lastBodyRow, parasOf, paraStep, rowStep, type Step, tableRows } from "./pieces.ts";
+import { readersLabel } from "./readers.ts";
 import { colourNow, commit, cur, plainOf, start, textOf, wordsOf } from "./text.js";
 import { inMaster, ui } from "./ui.ts";
 
@@ -22,15 +24,19 @@ const sheet: HTMLElement = el("div", "fe-props"), layers: HTMLElement = el("div"
 const tops = new Map([[layers, 0], [facts, 0]]);
 sheet.append(layers, facts);
 for (const list of tops.keys()) list.addEventListener("scroll", () => tops.set(list, list.scrollTop));
-let drawnFor = "", drawnOn = "", redrawing = false, lately: Element | null = null;
-sheet.addEventListener("focusin", (e: FocusEvent) => void (lately = e.target as Element));
-sheet.addEventListener("focusout", () => setTimeout(() => sheet.contains(document.activeElement) || (lately = null), 0));
+let drawnFor = "", drawnOn = "", composing = false;
+export let redrawing = false;
+sheet.addEventListener("compositionstart", () => void (composing = true));
+sheet.addEventListener("compositionend", () => {
+  composing = false;
+  draw();
+});
 
 export function drawFormat(into: HTMLElement): void {
-  into.append(sheet);
-  draw(lately);
+  if (sheet.parentNode !== into) into.replaceChildren(sheet);
+  draw();
 }
-const where = () => [host.current().name, host.current().lang, inMaster(), host.current().index].join();
+const where = () => [host.current().name, host.current().lang, inMaster(), host.current().index, host.version()?.id].join();
 const blockNow = () => `${where()}|${pickedBlocks().map(node => node.dataset.id).join()}`;
 const keyNow = () => `${where()}|${heldKey(held())}|${chosen().length}`;
 export function follow(moving?: readonly number[][]): void {
@@ -40,36 +46,65 @@ export function follow(moving?: readonly number[][]): void {
   if (now.is === "one") showGeometry(moving?.[0] ?? frame(now.node));
 }
 
-function draw(at = document.activeElement): void {
-  const key = keyNow(), on = blockNow(), again = key === drawnFor, field = on === drawnOn ? fieldHeld(at) : null;
+export function draw(): void {
+  if (keyNow() !== drawnFor) settleNote();
+  else if (composing) return;
+  const key = keyNow(), on = blockNow(), again = key === drawnFor, now = factsOf(held());
   redrawing = true;
   layers.replaceChildren(...layerList());
-  facts.replaceChildren(...factsOf(held()));
+  if (on === drawnOn) refill(facts, now);
+  else facts.replaceChildren(...now);
   redrawing = false;
   drawnFor = key;
   drawnOn = on;
   for (const [list, top] of tops) list.scrollTop = again || list === layers ? top : 0;
   if (!again) layers.querySelector(".fe-layer.on")?.scrollIntoView({ block: "nearest" });
-  field?.();
   marks();
 }
-function fieldHeld(at: Element | null): (() => void) | null {
-  if (!(at instanceof HTMLInputElement) || !at.dataset.field) return null;
-  const { value } = at, { field, was } = at.dataset;
-  return () => {
-    const fresh = facts.querySelector<HTMLInputElement>(`[data-field=${field}]`);
-    fresh?.focus();
-    if (fresh && value !== was) fresh.value = value;
-    else fresh?.select();
-  };
+type Field = HTMLInputElement | HTMLTextAreaElement;
+const wirings = new WeakMap<Element, (field: Field) => void>();
+export function wired<T extends Field>(field: T, name: string, value: string, wire: (field: T) => void): T {
+  field.dataset.field = name;
+  field.value = field.dataset.was = value;
+  wire(field);
+  wirings.set(field, wire as (field: Field) => void);
+  return field;
+}
+const fieldIn = (node: Node) => (node instanceof Element ? (node.matches("[data-field]") ? node : node.querySelector("[data-field]")) : null) as Field | null;
+function refill(box: Element, fresh: readonly Node[]): void {
+  const old = new Map([...box.children].map(node => [fieldIn(node)?.dataset.field, node])), next = fresh.map(node => {
+    const field = fieldIn(node), same = field && old.get(field.dataset.field);
+    return same ? renew(same, node as Element) : node;
+  });
+  for (const node of [...box.childNodes]) if (!next.includes(node)) node.remove();
+  let at = box.firstChild;
+  for (const node of next) {
+    if (node === at) at = at.nextSibling;
+    else box.insertBefore(node, at);
+  }
+}
+function renew(old: Element, fresh: Element): Element {
+  if (old === fieldIn(old)) renewField(old as Field, fresh as Field);
+  else {
+    old.className = fresh.className;
+    refill(old, [...fresh.childNodes]);
+  }
+  return old;
+}
+function renewField(old: Field, fresh: Field): void {
+  const here = old === document.activeElement, typed = here && old.value !== old.dataset.was;
+  old.dataset.was = fresh.dataset.was;
+  wirings.get(fresh)!(old);
+  if (!typed && old.value !== fresh.value) old.value = fresh.value;
+  if (here && old instanceof HTMLInputElement && old.value === old.dataset.was) old.select();
 }
 
-const part = (tag: string, look: string, ...inside: (Node | string)[]) => {
+export const part = (tag: string, look: string, ...inside: (Node | string)[]) => {
   const node: HTMLElement = el(tag, look);
   node.append(...inside);
   return node;
 };
-function section(name: string, rows: readonly Node[], corner?: Node): HTMLElement {
+export function section(name: string, rows: readonly Node[], corner?: Node): HTMLElement {
   return part("section", "fe-sec", part("h4", "", name, ...(corner ? [corner] : [])), ...rows);
 }
 const row = (label: string, ...inside: Node[]) => part("div", "fe-row", el("span", "", label), ...inside);
@@ -90,7 +125,7 @@ function choice(id: CommandId | null, name: string, on: boolean, run: () => void
   button.onclick = () => void (on || run());
   return button;
 }
-const symbol = (name: IconName, title: string, run: () => void) => {
+export const symbol = (name: IconName, title: string, run: () => void) => {
   const button = el("button", "fe-b fe-square") as HTMLButtonElement;
   button.type = "button";
   button.title = title;
@@ -136,7 +171,7 @@ function layerRows(node: Block, picks: readonly Element[], inside: boolean): Nod
   line.onmouseenter = () => hoverOn(node);
   line.onmouseleave = () => hoverOn(null);
   line.onclick = e => {
-    if (cur) commit();
+    commit();
     const others = pickedBlocks();
     if (locked) selectLocked(node);
     else select(!e.shiftKey ? [node] : others.includes(node) ? others.filter(other => other !== node) : [...others, node]);
@@ -153,17 +188,19 @@ export function markLayer(node: Element | null): void {
 function factsOf(now: Held): Node[] {
   switch (now.is) {
     case "nothing":
-      return inMaster() ? [layerFacts()] : [pageFacts(), deckFacts()];
+      return inMaster() ? [layerFacts()] : [pageFacts(), ...(chosen().length > 1 || !host.versionHasNotes() ? [] : [notesSection()]), deckFacts()];
     case "locked":
       return [notice(now.layout === null ? "这是母版里的，每一页都有" : `这是版式「${now.layout}」里的，用它的页都有`, lockedButton(now.layout))];
     case "kept":
       return [notice("这是从模板搬来的原件，只能删", commandButton("block-delete", "text", "删掉", "fe-main"))];
     case "several":
-      return [arranging(), ...(fillable(now.nodes).length === now.nodes.length ? [filling(now.nodes)] : [])];
+      return [arranging(), ...(fillable(now.nodes).length === now.nodes.length ? [filling(now.nodes)] : []), marking()];
     case "one":
       return oneFacts(now);
   }
 }
+const readers = () => field("audience-mark", readersLabel(), icon("eye"));
+const marking = () => section("给谁看", [], readers());
 const notice = (text: string, button: HTMLElement) => part("div", "fe-note", el("p", "", text), button);
 
 function layerFacts(): HTMLElement {
@@ -173,15 +210,13 @@ function layerFacts(): HTMLElement {
   return section(layout ? "版式" : "母版", layout ? [...rows, acts] : rows);
 }
 function pageFacts(): HTMLElement {
-  const { index, name, el: page } = host.current(), count = chosen().length, readers = page.getAttribute("data-page-for"), layout = field("page-layout-menu", layoutHere() ?? "不用版式"), hide = commandButton("page-hide", "bare", "", "fe-switch");
+  const { index, name } = host.current(), count = chosen().length, layout = field("page-layout-menu", layoutHere() ?? "不用版式"), hide = commandButton("page-hide", "bare", "", "fe-switch");
   layout.append(icon("caret"));
   hide.title = count > 1 ? "放映和导出时跳过这几页" : "放映和导出时跳过这一页";
-  const notes = part("div", "fe-notes");
-  notes.innerHTML = host.notesHere();
   const rows = [
-    ...(count > 1 ? [] : [row("名字", said(name ?? "")), row("版式", layout), row("给谁看", said(readers ? `只给${whoName(readers.split(" "))}` : "都能看"))]),
+    ...(count > 1 ? [] : [row("名字", said(name ?? "")), row("版式", layout)]),
+    row("给谁看", readers()),
     row("隐藏", hide),
-    ...(count > 1 || !host.versionHasNotes() ? [] : [row("讲稿", notes.textContent!.trim() ? notes : said("没写"))]),
   ];
   return section(count > 1 ? `这 ${count} 页` : "这一页", rows, el("em", "", `第 ${index + 1} 页，共 ${host.list().length} 页`));
 }
@@ -273,6 +308,7 @@ function oneFacts({ node, kind, words, list, typing }: One): Node[] {
     ...(isLine(node) ? [section("线", [...edging(node, look), fading(node, look)])] : []),
     ...(fillable([node]).length ? [filling([node], ...cornering(node, look), fading(node, look), ...edging(node, look))] : []),
     geometry(node),
+    marking(),
   ];
 }
 
@@ -294,37 +330,36 @@ function resize(node: Block, side: number, value: number): void {
 }
 type Range = { readonly least?: number; readonly most?: number; readonly unit?: string; readonly step?: number; readonly digits?: number };
 function number(name: string, label: string, now: number | undefined, set: (value: number) => void, { least = -Infinity, most = Infinity, unit = "磅", step = 1, digits = 1 }: Range): HTMLElement {
-  const input = el("input") as HTMLInputElement;
-  const put = (value: number) => {
-    if (!Number.isFinite(value) || value < least || value > most) input.value = input.dataset.was!;
-    else if (input.dataset.was === "" || value !== +input.dataset.was!) set(value);
-  };
-  input.inputMode = "decimal";
-  input.dataset.field = name;
-  input.value = input.dataset.was = now === undefined ? "" : shown(now, digits);
-  input.setAttribute("aria-label", `${label}（${unit}）`);
-  input.onfocus = () => input.select();
-  input.onchange = () => {
-    if (!redrawing) put(input.value.trim() === "" ? NaN : +input.value);
-  };
-  input.onkeydown = e => {
-    if (e.key === "Enter") {
-      put(input.value.trim() === "" ? NaN : +input.value);
-      return (document.activeElement as HTMLElement).blur();
-    }
-    if (/^z$/i.test(e.key) && (e.metaKey || e.ctrlKey) && input.value === input.dataset.was) {
+  const input = wired(el("input") as HTMLInputElement, name, now === undefined ? "" : shown(now, digits), input => {
+    const put = (value: number) => {
+      if (!Number.isFinite(value) || value < least || value > most) input.value = input.dataset.was!;
+      else if (input.dataset.was === "" || value !== +input.dataset.was!) set(value);
+    };
+    input.onfocus = () => input.select();
+    input.onchange = () => {
+      if (!redrawing) put(input.value.trim() === "" ? NaN : +input.value);
+    };
+    input.onkeydown = e => {
+      if (e.key === "Enter") return input.blur();
+      if (undoneFrom(input, e)) return;
+      const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+      if (!by) return;
       e.preventDefault();
-      return perform(e.shiftKey ? "redo" : "undo");
-    }
-    const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
-    if (!by) return;
-    e.preventDefault();
-    if (input.value.trim() === "" || !Number.isFinite(+input.value)) return;
-    const next = +shown(+input.value + by * step * (e.shiftKey ? 10 : 1), digits);
-    input.value = `${next}`;
-    put(next);
-  };
+      if (input.value.trim() === "" || !Number.isFinite(+input.value)) return;
+      const next = +shown(+input.value + by * step * (e.shiftKey ? 10 : 1), digits);
+      input.value = `${next}`;
+      put(next);
+    };
+  });
+  input.inputMode = "decimal";
+  input.setAttribute("aria-label", `${label}（${unit}）`);
   return part("label", "fe-field", input, el("em", "", unit));
+}
+export function undoneFrom(field: Field, e: KeyboardEvent): boolean {
+  if (!/^z$/i.test(e.key) || !(e.metaKey || e.ctrlKey) || field.value !== field.dataset.was) return false;
+  e.preventDefault();
+  perform(e.shiftKey ? "redo" : "undo");
+  return true;
 }
 export function leaveField(field: HTMLElement): void {
   if (field instanceof HTMLInputElement && field.dataset.was !== undefined) field.value = field.dataset.was;

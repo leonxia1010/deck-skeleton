@@ -23,6 +23,14 @@ export const text = leaf("一串字", (v): v is string => typeof v === "string")
 export const textOrNull = leaf("一串字或 null", (v): v is string | null => typeof v === "string" || v === null);
 export const number = leaf("一个数", (v): v is number => typeof v === "number");
 export const raw = leaf(" {…}", (v): v is Raw => isObject(v));
+export const source = leaf("这一页的源文件：一整段合法的 JSON {…}", (v): v is string => {
+  try {
+    return typeof v === "string" && isObject(JSON.parse(v));
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    return false;
+  }
+});
 export const json = leaf("一个值", (v): v is Json => v !== undefined);
 
 export function oneOf<const T extends string | boolean>(values: readonly T[]): Shape<T> {

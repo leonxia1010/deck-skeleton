@@ -6,6 +6,7 @@ import { clearWarning, say, warn } from './notice.ts';
 import { addMark, redrawSide } from './comments.js';
 import { land, layerName, layerTitle, movePicks, naming, paint, rows } from './pages.js';
 import { commit, cur, finish, plainOf, rebreak, step } from './text.js';
+import { noteTyped, settleNote } from './page-notes.ts';
 import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
 import * as host from './host.ts';
 
@@ -20,9 +21,10 @@ export function open(body) {
   raws = body.raws;
   disk = body.pages;
   taken = body.taken;
-  laid = JSON.stringify(pagesNow().map(function (p) { return [p.file, p.hidden]; }));
+  laid = JSON.stringify(pagesNow().map(laidAs));
   hadHistory = !!body.undo;
 }
+function laidAs(p) { return [p.file, p.hidden, p.for]; }
 export function hold(on) { sending = on; }
 export function landOn(files) { landing = files; }
 export function aimAt(layer) { aim = layer; }
@@ -84,7 +86,7 @@ export function layoutNames() {
   return names;
 }
 function isWhole(o) { return /^page-/.test(o.op); }
-export function isList(o) { return isWhole(o) && !/^page-(hide|show)$/.test(o.op); }
+export function isList(o) { return isWhole(o) && !/^page-(hide|show|for)$/.test(o.op); }
 export function makesPage(o) { return o.op === 'page-add' || o.op === 'page-copy'; }
 export function nameIn(file) { return file.replace(/^pages\//, '').replace(/\.forge$/, '').replace(/^\p{Nd}+[-_]/u, ''); }
 export function indexIn(list, file) { return list.map(function (p) { return p.file; }).indexOf(file); }
@@ -103,15 +105,22 @@ export function pagesNow() {
     else if (k < 0) return;
     else if (o.op === 'page-del') list.splice(k, 1);
     else if (o.op === 'page-hide' || o.op === 'page-show') list[k].hidden = o.op === 'page-hide';
+    else if (o.op === 'page-for') list[k].for = o.value;
     else if (o.op === 'layout') list[k].layout = o.value;
   });
   return list;
 }
+function isNotes(o) { return o.op === 'notes'; }
+export function notesNow(file, lang) {
+  var mine = ops.filter(function (o) { return isNotes(o) && o.file === file && o.lang === lang; }).pop();
+  return mine ? mine.value : notesIn(raws[file] || work[file], lang);
+}
+function notesIn(raw, lang) { return raw && isObj(raw[lang]) && raw[lang].notes || []; }
 export function known(file) { return file === DECK_FILE || indexIn(pagesNow(), file) >= 0; }
 export function pagesOn(name) { return pagesNow().map(function (p, k) { return p.layout === name ? k + 1 : 0; }).filter(Boolean); }
 export function layPages() {
   if (!disk.length) return;
-  var list = pagesNow(), there = list.filter(function (p) { return slide({ file: p.file }, host.deck.langs[0]) || stash[p.file]; }), now = JSON.stringify(there.map(function (p) { return [p.file, p.hidden]; }));
+  var list = pagesNow(), there = list.filter(function (p) { return slide({ file: p.file }, host.deck.langs[0]) || stash[p.file]; }), now = JSON.stringify(there.map(laidAs));
   if (now === laid) return;
   laid = now;
   var here = host.current().name;
@@ -128,6 +137,7 @@ export function layPages() {
       var s = slide({ file: p.file }, lang) || stash[p.file][lang];
       if (pageSecs(lang)[k] !== s) end.parentNode.insertBefore(s, pageSecs(lang)[k] || end);
       s.toggleAttribute('data-hidden', p.hidden);
+      if (p.for) s.setAttribute('data-page-for', p.for.join(' ')); else s.removeAttribute('data-page-for');
     });
   });
   host.setPages(there.map(function (p) { return p.name; }));
@@ -239,22 +249,28 @@ function travel(from, to, which) {
 }
 export function canUndo() { return past.length > 0; }
 export function canRedo() { return future.length > 0; }
-export function undo() { if (naming) naming(true); if (travel(past, future, 'before')) return; if (savedOnce || hadHistory) say(t('没保存的都撤完了，存过的在改动历史里撤', 'Unsaved changes are all undone. Undo saved ones in History'), [t('改动历史', 'History'), function () { revealSide('history'); }]); else say(t('没有可以撤销的了', 'Nothing to undo')); }
-export function redo() { if (naming) naming(true); if (!travel(future, past, 'after')) say(t('没有可以重做的了', 'Nothing to redo')); }
+export function undo() { settleNote(); if (naming) naming(true); if (travel(past, future, 'before')) return; if (savedOnce || hadHistory) say(t('没保存的都撤完了，存过的在改动历史里撤', 'Unsaved changes are all undone. Undo saved ones in History'), [t('改动历史', 'History'), function () { revealSide('history'); }]); else say(t('没有可以撤销的了', 'Nothing to undo')); }
+export function redo() { settleNote(); if (naming) naming(true); if (!travel(future, past, 'after')) say(t('没有可以重做的了', 'Nothing to redo')); }
 
 var savedOnce = false, hadHistory = false, stuck = false, refused = new Map();
 function clashOf(r) { return r.clash || refused.has(r) && refused.get(r).clash; }
-function inFile(r) { return textIn(blockIn(raws[r.file], r), r); }
+function inFile(r) { return isNotes(r) ? raws[r.file] && notesIn(raws[r.file], r.lang) : textIn(blockIn(raws[r.file], r), r); }
 function clashes() { return dirty().concat(ops).filter(clashOf); }
 function rewritten(o) { return ops.slice(ops.indexOf(o) + 1).some(function (x) { return x.op !== 'text' && x.id === o.id && x.lang === o.lang && sameWhere(x, o); }); }
+function overtaken(o) {
+  var rest = ops.slice(ops.indexOf(o) + 1), next = rest.findIndex(function (x) { return isNotes(x) && x.file === o.file && x.lang === o.lang; });
+  return isNotes(o) && next >= 0 && !rest.slice(0, next).some(isList);
+}
 export function save() {
-  if (cur) commit();
+  commit();
   if (naming) naming(true);
   if (sending) return;
   clearWarning();
   stuck = false;
   var list = dirty().filter(function (r) { return !r.clash; }), staged = ops.filter(function (o) { return !refused.has(o); });
   if (!list.length && !staged.length) { emit(); if (clashes().length) showClash(clashes()[0]); return; }
+  ops = ops.filter(function (o) { return !overtaken(o); });
+  staged = staged.filter(function (o) { return ops.indexOf(o) >= 0; });
   sending = true;
   renumbered = false;
   emit();
@@ -271,7 +287,7 @@ export function save() {
       if (isRename(o)) body.revs = revs;
       return post('api/edit', body).then(function (res) {
         if (!isList(o)) files[o.file] = 1;
-        if (res.code === 409 && o.op === 'text' && !rewritten(o)) { refused.set(o, { clash: why(res), was: inFile(o) }); return; }
+        if (res.code === 409 && (o.op === 'text' && !rewritten(o) || isNotes(o))) { refused.set(o, { clash: why(res), was: inFile(o) }); return; }
         if (res.code !== 200) { failed = why(res); return; }
         if (isList(o)) { settle(res.body); rekey(files, function (f) { return (res.body.moves || {})[f] || f; }); } else revs[o.file] = res.body.rev;
         Object.assign(revs, res.body.revs || {});
@@ -329,6 +345,7 @@ export function save() {
 function why(res) { return res.code === 409 && res.body.error || t('没存上，改的还在页面上。', 'Not saved, your changes are still on the page. ') + (res.body.error || res.code); }
 function kept(n) { return t('。另外 ' + n + ' 处已经存好了', '. ' + n + ' other changes are saved'); }
 export function discard() {
+  settleNote(false);
   if (cur) { cur.el.innerHTML = cur.orig; finish(); }
   if (naming) naming(false);
   var files = {};
@@ -377,7 +394,7 @@ function paintPage(page, at) {
     tpl.innerHTML = html;
     return tpl.content.firstElementChild;
   });
-  if (page.notes) host.putNotes(page.notes);
+  if (page.notes) host.putNotes(fresh.map(function (n) { return n.getAttribute('data-page'); }).filter(Boolean), page.notes);
   var made = fresh.filter(function (n) { return !n.hasAttribute('data-layer') && known(n.getAttribute('data-file')) && !slide(whereOf(n), n.getAttribute('lang')); });
   made.forEach(function (n) { var file = n.getAttribute('data-file'); (stash[file] = stash[file] || {})[n.getAttribute('lang')] = n.cloneNode(false); });
   if (made.length) layPages();
@@ -446,18 +463,18 @@ export function reload(file) {
 
 export function showClash(r, wrote) {
   showAt(r, r.lang);
-  var there = inFile(r), gone = there === undefined, other = !gone && same(there, (refused.get(r) || r).was), pages = isLayer(r), n = pages ? 0 : numberOf(r);
+  var there = inFile(r), said = isNotes(r) ? t('这一页的讲稿', 'the notes of this slide') : t('同一块字', 'this text'), gone = there === undefined, other = !gone && same(there, (refused.get(r) || r).was), pages = isLayer(r), n = pages ? 0 : numberOf(r);
   function end() { if (clashes().length) showClash(clashes()[0]); }
   var ways = [[gone ? t('放弃这一处', 'Discard mine') : t('用文件里的', 'Use the file’s'), function () { drop(r); end(); }]];
   if (!pages) ways.unshift([t('写成批注给 AI', 'Turn it into a comment'), function () {
     var n = nodeOf(r);
-    if (!addMark('element', 'fix', norm(gone ? '' : plainOf(there)).slice(0, 40), n ? n.closest('.b[data-id]') : slide(r, r.lang), t('我在页面上想改成：', 'I wanted this to read: ') + norm(plainOf(r.value)))) return;
+    if (!addMark('element', 'fix', norm(gone ? '' : plainOf(there)).slice(0, 40), n ? n.closest('.b[data-id]') : slide(r, r.lang), (isNotes(r) ? t('我想把这一页的讲稿改成：', 'I wanted the notes to read: ') : t('我在页面上想改成：', 'I wanted this to read: ')) + norm(plainOf(r.value)))) return;
     drop(r);
     end();
   }]);
   if (!gone) ways.push([t('用我的', 'Use mine'), function () { delete r.clash; refused.delete(r); save(); }]);
   openClash({
-    title: gone ? t('这一块字在别处删掉了', 'This block was deleted elsewhere') : other ? t('这一处没存上', 'This change was not saved') : t('别处也改了同一块字', 'This text was also changed elsewhere'),
+    title: gone ? t('这一块字在别处删掉了', 'This block was deleted elsewhere') : other ? t('这一处没存上', 'This change was not saved') : t('别处也改了' + said, 'Someone else also changed ' + said),
     place: pages ? layerTitle(slide(r, r.lang)) : n ? t('第 ' + n + ' 页', 'Slide ' + n) : '',
     texts: [[t('文件里的', 'In the file'), gone ? null : norm(plainOf(there))], [t('你改的', 'Yours'), norm(plainOf(r.value))]].filter(function (x) { return x[1] !== null; }),
     notes: [other ? clashOf(r) : '', wrote ? t('另外 ' + wrote + ' 处已经存好了', wrote + ' other changes are saved') : ''].filter(Boolean),
@@ -484,7 +501,7 @@ var calm = [];
 function answered() { if (!--waiting) Promise.resolve().then(function () { calm.splice(0).forEach(function (run) { run(); }); }); }
 export function whenDrawn(run) { if (waiting) calm.push(run); else run(); }
 export function busy() { return !!cur || sending; }
-export function typing() { return cur && cur.el.innerHTML !== cur.orig && !(pend[cur.key] && dirtyOf(pend[cur.key])) ? 1 : 0; }
+export function typing() { return noteTyped() || cur && cur.el.innerHTML !== cur.orig && !(pend[cur.key] && dirtyOf(pend[cur.key])) ? 1 : 0; }
 export function unsaved() { return dirty().length + ops.length + typing(); }
 export function isNewPage(name) { return ops.some(function (o) { return makesPage(o) && nameIn(o.file) === name; }); }
 export function rawOf(n) { return blockOf(refOf(n)); }
@@ -493,7 +510,7 @@ export function opAt(r, op, more) { return Object.assign(addr(r), { lang: r.lang
 export function typedOp(r) { return opAt(r, 'text', r.cell ? { value: r.value, cell: r.cell } : { value: r.value }); }
 export function opFor(n, op, more) { return opAt(refOf(n), op, more); }
 function touches(r, o) {
-  if (o.op === 'layout-add') return false;
+  if (o.op === 'layout-add' || isNotes(o)) return false;
   if (isWhole(o)) return r.file === (o.op === 'page-copy' ? o.of : o.op === 'page-del' ? o.file : null);
   if (isRename(o) || o.op === 'layout-copy' || drops(o)) return isLayer(r) && r.layout === o.layout;
   if (!sameWhere(r, o) || r.id !== o.id) return false;
@@ -502,7 +519,7 @@ function touches(r, o) {
   return /^para-/.test(o.op) && r.lang === o.lang && !r.cell;
 }
 export function act(list, keepGhost) {
-  if (cur) commit();
+  commit();
   if (!list.length) return;
   var x = { ops: [], took: [] };
   list.forEach(function (o) {
@@ -520,7 +537,7 @@ export function act(list, keepGhost) {
   future = [];
   stageOps(x);
 }
-function filesOf(x) { var f = {}; x.ops.forEach(function (o) { if (!/^page-(order|hide|show)$/.test(o.op)) f[o.file] = 1; }); return Object.keys(f).filter(known); }
+function filesOf(x) { var f = {}; x.ops.forEach(function (o) { if (!/^page-(order|hide|show|for)$/.test(o.op)) f[o.file] = 1; }); return Object.keys(f).filter(known); }
 function stageOps(x) {
   x.took.forEach(function (r) { delete pend[r.key]; });
   (x.later || []).forEach(function (r) { pend[r.key] = r; });
@@ -560,6 +577,12 @@ export function preview(file) {
         relink(bad, freeName(bad.op, bad.layout, names.concat(ops.map(function (o) { return makes(o) || isRename(o) ? o.value : null; }))));
         renumbered = true;
         return preview(file);
+      }
+      if (isNotes(bad)) {
+        refused.set(bad, { clash: res.body.failed.error, was: inFile(bad) });
+        say(res.body.failed.error);
+        emit();
+        return;
       }
       if (isRename(bad)) relink(bad, bad.layout);
       aim = null;

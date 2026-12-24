@@ -1,15 +1,16 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pageName } from "../deck/names.ts";
 import { checkLeft, commentNames, Conflict, duplicates, listChanged, writeList } from "../deck/pages.ts";
+import { namesEver } from "./archive.ts";
 import { configOf, pageFiles, type Json, type Raw } from "./deck.ts";
 import type { Turned as Turn } from "./patch.ts";
-import { list, maybe, object, type Shaped, text } from "./shape.ts";
+import { list, maybe, object, type Shaped, source, text } from "./shape.ts";
 
 const DIR = "pages/", EXT = ".forge";
 
-export const PAGES = object({ before: list(text), after: list(text), body: maybe(text), of: maybe(text), moved: maybe(list(text)) });
+export const PAGES = object({ before: list(text), after: list(text), body: maybe(source), of: maybe(text), moved: maybe(list(text)) });
 export type Pages = Shaped<typeof PAGES>;
 export type Placed = { file: string; text?: string; like?: string | null };
 export type Written = { pages: string[]; moves: Record<string, string> };
@@ -28,6 +29,11 @@ export function readPages(root: string): string[] {
   return now;
 }
 
+export function movedPages(before: readonly string[], after: readonly string[]): Record<string, string> {
+  const alone = (files: readonly string[], file: string) => files.filter(f => pageName(f) === pageName(file)).length === 1;
+  return Object.fromEntries(before.filter(f => !after.includes(f) && alone(before, f) && alone(after, f)).map(f => [f, after.find(x => pageName(x) === pageName(f))!]));
+}
+
 export function pagesSeen(root: string, seen: string[]): string[] {
   const now = readPages(root), changed = listChanged(seen, now);
   if (changed) throw new Conflict(`稿子的页在这期间变了（${changed}），页面操作没存。刷新看到新内容再改`);
@@ -35,7 +41,7 @@ export function pagesSeen(root: string, seen: string[]): string[] {
 }
 
 export function namesUsed(root: string, history: readonly { file: string }[]): string[] {
-  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...history.filter(c => c.file.startsWith(DIR)).map(c => pageName(c.file))])];
+  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver(root), ...history.filter(c => c.file.startsWith(DIR)).map(c => pageName(c.file))])];
 }
 
 export function blankPage(langs: readonly string[], layout: string | null): Raw {
@@ -46,12 +52,25 @@ export function leftOver(root: string, langs: string[], pages: readonly Raw[]): 
   checkLeft(configOf(root, langs), pages.map(p => [p.hidden === true, Array.isArray(p.for) ? (p.for as string[]) : null]));
 }
 
+function stepAside(root: string, list: readonly Placed[]): { at: (file: string) => string; back: () => void } {
+  const folded = (file: string) => pageName(file).normalize().toLowerCase();
+  const made = list.filter(p => p.text !== undefined), aside = new Map(pagesNow(root).flatMap(f => (made.some(p => folded(p.file) === folded(f)) ? [[f, `${f.slice(0, -EXT.length)}~${EXT}`]] : [])));
+  for (const [from, to] of aside) renameSync(join(root, from), join(root, to));
+  return { at: file => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync(join(root, to), join(root, from))) };
+}
+
 export function writePages(root: string, list: readonly Placed[], files?: readonly string[]): Written {
-  const named = files && new Map(files.map(f => [pageName(f), short(f)]));
-  const target = writeList(root, list.map(p => {
-    const name = pageName(p.file);
-    return p.text === undefined ? { kind: "kept", name, file: short(p.file) } : { kind: "added", name, text: p.text, like: p.like ? short(p.like) : null };
-  }), EXT, named);
+  const named = files && new Map(files.map(f => [pageName(f), short(f)])), aside = stepAside(root, list);
+  let target: Map<string, string>;
+  try {
+    target = writeList(root, list.map(p => {
+      const name = pageName(p.file);
+      return p.text === undefined ? { kind: "kept", name, file: short(aside.at(p.file)) } : { kind: "added", name, text: p.text, like: p.like ? short(p.like) : null };
+    }), EXT, named);
+  } catch (e) {
+    aside.back();
+    throw e;
+  }
   const now = list.map(p => DIR + target.get(pageName(p.file))!);
   return { pages: now, moves: Object.fromEntries(list.flatMap((p, k) => (p.file === now[k] ? [] : [[p.file, now[k]!]]))) };
 }

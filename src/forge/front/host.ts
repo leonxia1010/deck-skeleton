@@ -2,7 +2,7 @@ export type Current = { readonly index: number; readonly lang: string; readonly 
 export type Anchor = { e: string | null; tag: string; text: string };
 export type Box = { x: number; y: number; w: number; h: number };
 export type PageNotes = Record<string, Record<string, string>>;
-export type Version = { readonly id: string; readonly same: string; readonly name: { readonly zh?: string; readonly en?: string }; readonly audience: string };
+export type Version = { readonly id: string; readonly name: { readonly zh?: string; readonly en?: string }; readonly audience: string; readonly notes: string | false };
 type Facts = {
   readonly id: string;
   readonly size: readonly [number, number];
@@ -41,8 +41,8 @@ type Borrowed = Facts & Partial<Handles> & {
   renumber?: () => void;
   refilter?: () => void;
   restep?: () => void;
+  setStep?: (n: number) => void;
   setNotes?: (on: boolean) => void;
-  noteFilter?: (html: string) => string;
 };
 
 const D = (globalThis as unknown as { DECK: Borrowed }).DECK;
@@ -63,6 +63,7 @@ export const reread = (name: string | null) => D.reread(name);
 export const layers = (on: boolean, index: number) => D.layers(on, index);
 export const refilter = () => D.refilter?.();
 export const restep = () => D.restep?.();
+export const showAllSteps = () => D.setStep?.(Infinity);
 export const renumber = () => D.renumber?.();
 export const inVersion = (section: Element) => !D.inVersion || D.inVersion(section);
 export const anchorOf = (node: Element) => D.at?.(node);
@@ -70,12 +71,8 @@ export const servedMtime = () => D.servedMtime;
 
 export const pages = (): readonly string[] => D.pages;
 export const setPages = (names: string[]) => void (D.pages = names);
-export const putNotes = (notes: PageNotes) => void (D.notes && Object.assign(D.notes, notes));
+export const putNotes = (names: readonly string[], notes: PageNotes) => void (D.notes && Object.assign(D.notes, Object.fromEntries(names.map(name => [name, {}])), notes));
 
-export function notesHere(): string {
-  const { name, lang } = current(), html = D.notes?.[name ?? ""]?.[lang] ?? "";
-  return D.noteFilter ? D.noteFilter(html) : html;
-}
 export const notesOpen = () => document.body.classList.contains("nt-open");
 export const versionHasNotes = () => !document.body.classList.contains("v-nonotes");
 export const canShowNotes = () => !!byId("ntb");
@@ -84,7 +81,21 @@ export const pressNotes = () => pressed(byId("ntb"));
 export const openPresenter = () => pressed(document.querySelector<HTMLElement>("#nt .nt-btn"));
 
 export const versions = (): readonly Version[] => (byId("verb") && D.versions) || [];
-export const versionsHere = (): readonly Version[] => (document.body.classList.contains("sh") ? versions() : versions().filter(({ id, same }) => id === same));
+const shownTo = (marked: string | null, who: string) => marked === null || marked.split(" ").includes(who);
+function toldTo(who: string, html = ""): string[] {
+  const holder = document.createElement("template");
+  holder.innerHTML = html;
+  return [...holder.content.children].filter(note => shownTo(note.getAttribute("data-for"), who)).map(note => note.innerHTML);
+}
+function contentsFor({ audience, notes }: Version): string {
+  const pages = [...document.querySelectorAll<HTMLElement>("#stage .slide:not(.old):not([data-layer]):not([data-hidden])")].filter(page => shownTo(page.getAttribute("data-page-for"), audience));
+  return JSON.stringify(pages.map(page => [page.dataset.page, [...page.querySelectorAll("[data-for]")].map(node => shownTo(node.getAttribute("data-for"), audience)), notes === false ? [] : toldTo(notes, D.notes?.[page.dataset.page!]?.[page.lang])]));
+}
+export function alike(version: Version): readonly Version[] {
+  const contents = contentsFor(version);
+  return versions().filter(other => contentsFor(other) === contents);
+}
+export const versionsHere = (): readonly Version[] => (document.body.classList.contains("sh") ? versions() : versions().filter(version => alike(version)[0] === version));
 export const version = (): Version | null => versions().find(v => v.id === D.version?.()) ?? null;
 export const setVersion = (id: string) => D.setVersion?.(id);
 

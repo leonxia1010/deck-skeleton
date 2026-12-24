@@ -2,6 +2,7 @@ import { addr, DECK_FILE, isLayer, layersIn, sameWhere, whereOf } from "./addres
 import { dropSels, followSels, placeBox } from "./canvas.js";
 import { drawAsk } from "./ask.ts";
 import { refresh, room } from "./chrome.ts";
+import { flip, lookingBack } from "./compare.ts";
 import { followPage, offered, redrawSide, showMode, showSide } from "./comments.ts";
 import { stage, t } from "./dom.js";
 import * as host from "./host.ts";
@@ -9,6 +10,7 @@ import { closeMenu } from "./menu.ts";
 import { closeModal } from "./modal.ts";
 import { MV_NO, say } from "./notice.ts";
 import { drawOverview } from "./overview.ts";
+import { settleNote } from "./page-notes.ts";
 import { buildThumbs, lastList, layoutHere, markCur } from "./pages.js";
 import { hintTouch, showRoom } from "./show.ts";
 import { seatPanel } from "./side.ts";
@@ -73,7 +75,7 @@ export function onPages(): boolean {
   return !inMaster();
 }
 export function working(): boolean {
-  return (ui.view.at === "edit" || ui.view.at === "master") && mode.is === "idle";
+  return (ui.view.at === "edit" || ui.view.at === "master") && mode.is === "idle" && !lookingBack();
 }
 type Webkit = { readonly webkitFullscreenElement?: Element | null; readonly webkitRequestFullscreen?: () => void; readonly webkitExitFullscreen?: () => void };
 export function full(): boolean {
@@ -259,6 +261,7 @@ function onScreenChange(): void {
 }
 
 export function openSide(panel: Panel): void {
+  settleNote();
   const wasOpen = side !== null;
   side = lastSide = offered(panel) ? panel : "comments";
   if (wasOpen) return redrawSide();
@@ -267,6 +270,7 @@ export function openSide(panel: Panel): void {
 }
 export function closeSide(): void {
   if (!side) return;
+  settleNote();
   side = null;
   enter({ is: "idle" });
   slide();
@@ -284,6 +288,7 @@ export function flipSide(panel: Panel): void {
 export function enter(next: Mode): void {
   if (next.is === mode.is && (next.is === "idle" || next.for === (mode as typeof next).for)) return;
   mode = next;
+  if (next.is === "pick" && lookingBack()) flip();
   document.body.classList.toggle("rv-pick", next.is === "pick");
   showMode();
   refresh();

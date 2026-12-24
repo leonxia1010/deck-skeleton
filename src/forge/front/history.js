@@ -2,18 +2,19 @@ import { el, get, NAME, norm, post, same, t, who } from './dom.js';
 import { isLayer, numberOf } from './address.js';
 import { redrawSide } from './comments.js';
 import { aimAt, applied, dirty, drops, hold, isList, known, landOn, layPages, local, ops, reload, save, sending, served, settle, unsaved } from './doc.js';
+import { keptRows, startOver } from './kept.ts';
 import { languageName } from './menus.ts';
 import { say } from './notice.ts';
 import { pointAt } from './point.ts';
-import { commit, cur } from './text.js';
+import { commit } from './text.js';
 import { go, inMaster, showAt } from './ui.ts';
 import * as host from './host.ts';
 
 var PER_PAGE = 200;
-var last = null, opened = {}, shown = PER_PAGE;
+var last = null, archives = null, opened = {}, shown = PER_PAGE;
 
-function blocked() {
-  if (cur) commit();
+export function blocked() {
+  commit();
   if (!dirty().length && !ops.length) return false;
   say(t('有 ' + unsaved() + ' 处没保存，先保存或放弃', unsaved() + ' unsaved, save or discard first'), [t('保存', 'Save'), save]);
   return true;
@@ -24,6 +25,7 @@ function undoing(what, then) {
   post('api/undo', what).then(function (res) {
     hold(false);
     if (res.code !== 200) { say(res.body.error || t('没撤掉', 'Not undone')); return; }
+    if (res.body.reload) { startOver(undoneWords(res.body)); return; }
     if (res.body.token) applied[res.body.token] = 1;
     then(res.body);
     return Promise.all((res.body.files || [res.body.file]).filter(known).map(reload)).then(function () {
@@ -48,7 +50,7 @@ function undoOne(c) {
   });
 }
 
-function when(ts) {
+export function when(ts) {
   var d = new Date(ts), now = new Date(), two = function (n) { return ('0' + n).slice(-2); };
   if (isNaN(d)) return ts.slice(0, 16).replace('T', ' ');
   if (now - d < 60000 && now >= d) return t('刚刚', 'just now');
@@ -104,10 +106,10 @@ function spotOf(c) {
   return spot;
 }
 function oneRow(c, j) {
-  var empty = t('（空）', '(empty)'), body = c.label ? words([['ins', c.what + '　' + c.label]]) : words([['del', norm(c.old) || empty], ['ins', norm(c.new) || empty]]);
+  var there = here(c) && c.op !== 'restore', empty = t('（空）', '(empty)'), body = c.label ? words([['ins', c.what + '　' + c.label]]) : words([['del', norm(c.old) || empty], ['ins', norm(c.new) || empty]]);
   var row = record(c, body, placeOf(c), stateOf(c, j), j.gone.indexOf(c.id) < 0 && [t('撤掉', 'Undo'), function () { undoOne(c); }]);
-  row.classList.toggle('fe-far', !here(c));
-  row.onclick = function (e) { e.stopPropagation(); if (here(c)) pointAt(spotOf(c), false); };
+  row.classList.toggle('fe-far', !there);
+  row.onclick = function (e) { e.stopPropagation(); if (there) pointAt(spotOf(c), false); };
   return row;
 }
 function batchRow(group, j) {
@@ -132,14 +134,18 @@ function entriesOf(j) {
   });
   return entries;
 }
-function draw(list, j) {
+function draw(list) {
   list.innerHTML = '';
-  var entries = entriesOf(j);
-  if (!entries.length) list.appendChild(el('p', 'fe-nothing', t('还没有存过改动', 'No saved changes yet')));
-  entries.slice(0, shown).forEach(function (group) { list.appendChild(group[0].batch ? batchRow(group, j) : oneRow(group[0], j)); });
+  [last && last.error, archives && (archives.error || archives.unavailable)].filter(Boolean).forEach(function (said) { list.appendChild(el('p', 'rv-hint', said)); });
+  var j = last && !last.error ? last : { changes: [] };
+  var entries = entriesOf(j).map(function (group) { return { ts: group[0].ts, node: function () { return group[0].batch ? batchRow(group, j) : oneRow(group[0], j); } }; });
+  if (archives && archives.timeline) entries = keptRows(archives, function () { draw(list); }).map(function (x) { return { ts: x.ts, node: function () { return x.node; } }; }).concat(entries);
+  entries.sort(function (a, b) { return Date.parse(b.ts) - Date.parse(a.ts); });
+  if (!entries.length && last && !last.error) list.appendChild(el('p', 'fe-nothing', t('还没有存过改动', 'No saved changes yet')));
+  entries.slice(0, shown).forEach(function (x) { list.appendChild(x.node()); });
   if (entries.length <= shown) return;
   var older = el('button', 'fe-older', t('更早的 ' + (entries.length - shown) + ' 条', entries.length - shown + ' earlier'));
-  older.onclick = function () { shown += PER_PAGE; draw(list, j); };
+  older.onclick = function () { shown += PER_PAGE; draw(list); };
   list.appendChild(older);
 }
 export function history(into) {
@@ -149,14 +155,13 @@ export function history(into) {
   into.appendChild(signature());
   var list = el('div', 'fe-changes');
   into.appendChild(list);
-  var drawn = last;
-  if (drawn) draw(list, drawn);
-  get('api/changes').then(function (res) {
-    if (!list.isConnected) return;
-    if (res.code !== 200) { list.innerHTML = ''; list.appendChild(el('p', 'rv-hint', res.body.error || '')); return; }
-    if (same(drawn, res.body)) return;
-    last = res.body;
-    draw(list, last);
+  if (last) draw(list);
+  Promise.all(['api/changes', 'api/archives'].map(get)).then(function (res) {
+    var now = res.map(function (x) { return x.code === 200 ? x.body : { error: x.body.error }; });
+    if (!list.isConnected || same([last, archives], now)) return;
+    last = now[0];
+    archives = now[1];
+    draw(list);
   }).catch(function () {});
 }
 function signature() {

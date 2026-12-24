@@ -2,6 +2,7 @@ import { el, keep, num, post, same, stage, t } from './dom.js';
 import { addr, DECK_FILE, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES, whereOf } from './address.js';
 import { marks } from './buttons.ts';
 import { commandOf, menuItem, usable } from './commands.ts';
+import { pageSeen } from './compare.ts';
 import { act, applied, flush, keepStored, local, opAt, opFor, rawOf, sending } from './doc.js';
 import { placeFloat } from './float.ts';
 import { icon } from './icons.ts';
@@ -12,7 +13,8 @@ import { say } from './notice.ts';
 import { left } from './pages.js';
 import { follow as followHeld, markLayer } from './props.ts';
 import { canType, cellRow, commit, cur, start, typeIn, unitAt } from './text.js';
-import { editing, inMaster, showAt, working } from './ui.ts';
+import { editing, inMaster, showAt, ui, working } from './ui.ts';
+import { readerNames } from '../audience.ts';
 import * as host from './host.ts';
 
 function masterWhy(target) {
@@ -332,7 +334,7 @@ function onPress(e) {
   var target = hit(e), list = chain(target), master = target.closest(MASTER);
   var a = document.activeElement;
   if (a && a !== document.body && a.blur) a.blur();
-  if (cur) commit();
+  commit();
   e.preventDefault();
   if (!list.length) {
     follow(e, function () { return lasso(e); }, function () { if (master) selectLocked(master); else if (!e.shiftKey) select(null); });
@@ -358,6 +360,7 @@ export function placeBox(fs, ends) {
   var p = picked(), words = cur && host.current().el.contains(cur.el) ? cur.el.closest('.b[data-id]') : null, n = words || (p.length === 1 ? p[0] : null);
   drawMarks(editing() && !n ? p : [], fs);
   drawFrame(editing() ? n || lockedOne() : null, words, fs, ends);
+  drawReaders();
   drawHover();
   placeFloat();
   followHeld(fs);
@@ -368,6 +371,15 @@ function drawMarks(nodes, fs) {
   var all = nodes.map(function (n, j) { return fs ? fs[j] : seen(n); });
   put(marksEl.appendChild(el('b')), onScreen(hull(all)));
   all.forEach(function (f) { put(marksEl.appendChild(el('i')), onScreen(f)); });
+}
+function drawReaders() {
+  if (ui.view.at !== 'edit') return;
+  [].filter.call(pageSeen().querySelectorAll('.b[data-for]'), visible).forEach(function (n) {
+    var r = n.getBoundingClientRect(), tag = el('span', 'fe-readers', readerNames(host.versions(), n.getAttribute('data-for').split(' ')));
+    tag.style.left = r.right + 'px';
+    tag.style.top = r.top + 'px';
+    marksEl.appendChild(tag);
+  });
 }
 function drawFrame(n, words, fs, ends) {
   frameEl.innerHTML = '';
@@ -406,7 +418,7 @@ function rowButtons(n, a) {
       var btn = keep(el('button'));
       btn.title = c[1];
       btn.appendChild(icon(c[0]));
-      btn.onclick = function (ev) { ev.stopPropagation(); if (r === at) { cellRow(c[2]); return; } if (cur) commit(); rowOp(n, c[2], c[3]); };
+      btn.onclick = function (ev) { ev.stopPropagation(); if (r === at) { cellRow(c[2]); return; } commit(); rowOp(n, c[2], c[3]); };
       g.appendChild(btn);
     });
     frameEl.appendChild(g);
