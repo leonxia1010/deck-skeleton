@@ -340,10 +340,7 @@ function number(name: string, label: string, now: number | undefined, set: (valu
       if (!redrawing) put(input.value.trim() === "" ? NaN : +input.value);
     };
     input.onkeydown = e => {
-      if (e.key === "Enter") {
-        put(input.value.trim() === "" ? NaN : +input.value);
-        return (document.activeElement as HTMLElement).blur();
-      }
+      if (e.key === "Enter") return input.blur();
       if (undoneFrom(input, e)) return;
       const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
       if (!by) return;

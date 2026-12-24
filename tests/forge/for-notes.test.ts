@@ -249,6 +249,19 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       await type("150");
       await key("Tab");
       expect([await inField(), await ui.fieldValue("x"), await ui.fieldValue("y"), await ui.fieldValue("w")]).toEqual(["h", "400", "222", "150"]);
+      expect(await unsaved()).toBe(3);
+      const back = async () => {
+        await run(`document.activeElement.blur()`);
+        await key("z", META);
+        await settled();
+        return Promise.all((["x", "y", "w"] as const).map(field => ui.fieldValue(field)));
+      };
+      expect((await back()).slice(0, 2)).toEqual(["400", "222"]);
+      expect(await ui.fieldValue("w")).not.toBe("150");
+      await back();
+      expect([await ui.fieldValue("x"), (await ui.fieldValue("y")) === "222"]).toEqual(["400", false]);
+      await back();
+      expect(await ui.fieldValue("x")).not.toBe("400");
     }));
 
   test("讲稿打到一半换一版看：打的字先收下，切回来还在，能撤销、能存", () =>
