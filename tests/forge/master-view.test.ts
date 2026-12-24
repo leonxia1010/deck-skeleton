@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
 import { type ButtonId, currentRailSlide, dragging, editing, midReload, overviewSlides, railSlides, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template");
 const SUMMARY = "pages/02-summary.forge";
 const STORES = "pages/03-stores.forge";
 const NEXT = "pages/05-next.forge";
@@ -63,7 +62,7 @@ function layered(dir: string): void {
 
 async function open(prep: (dir: string) => void): Promise<Deck> {
   const dir = tempDir("forge-master-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   prep(dir);
   const service = new ForgeService(dir);
   await service.start();

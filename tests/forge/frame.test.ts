@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, tempDir, until } from "../harness.ts";
 import { BUTTON_IDS, editing, midReload, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template");
 const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27], Enter: ["Enter", 13], "0": ["Digit0", 48], ")": ["Digit0", 48], "?": ["Slash", 191], Tab: ["Tab", 9], ArrowDown: ["ArrowDown", 40], ArrowRight: ["ArrowRight", 39] };
 const SHIFT = 8, META = 4;
 const MESSAGE_ONLY = ["state-master-unavailable"];
@@ -31,7 +30,7 @@ const middleOf = (id: string) => run(`(() => { const r = window.DECK.current().e
 
 async function withDeck(body: (dir: string) => Promise<void>, { ip = "127.0.0.1", prep = (_: string) => {} } = {}): Promise<void> {
   const dir = tempDir("forge-frame-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   prep(dir);
   const service = new ForgeService(dir);
   await service.start();

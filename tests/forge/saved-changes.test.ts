@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { plainMessage } from "../../src/deck/error.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template"), CLI = join(REPO, "src", "forge", "cli.ts");
+const CLI = join(REPO, "src", "forge", "cli.ts");
 const SUMMARY = "pages/02-summary.forge", STORES = "pages/03-stores.forge", DECK = "deck.forge";
 const META = 4, SHIFT = 8;
 const KEYS: Record<string, [string, number, string?]> = { Escape: ["Escape", 27], Enter: ["Enter", 13, "\r"], Backspace: ["Backspace", 8] };
@@ -66,7 +66,7 @@ async function fresh(load: () => unknown): Promise<void> {
 }
 async function withDeck(body: (dir: string, base: string) => Promise<void>, prep = (_: string) => {}): Promise<void> {
   const dir = tempDir("forge-saved-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   prep(dir);
   const service = new ForgeService(dir);
   await service.start();

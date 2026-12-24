@@ -1,12 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, REPO, tempDir } from "../harness.ts";
+import { cleanUp, copyDemo, tempDir } from "../harness.ts";
 
 afterAll(cleanUp);
 
-const TEMPLATE = join(REPO, "skill-forge", "template");
 const SUMMARY = "pages/02-summary.forge";
 const side = (lang: string) => [
   { id: "band", rect: "", bbox: [0, 60, 20, 420], fill: "#accent1" },
@@ -25,7 +24,7 @@ const inLayout = (dir: string, name: string, lang: string, id: string) => raw(di
 
 async function withDeck(run: (deck: Deck) => Promise<void>): Promise<void> {
   const dir = tempDir("forge-master-edit-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   writeFileSync(join(dir, "deck.forge"), JSON.stringify({ ...raw(dir, "deck.forge"), layouts: LAYOUTS }, null, 2) + "\n");
   writeFileSync(join(dir, SUMMARY), JSON.stringify({ layout: "内页", ...raw(dir, SUMMARY) }, null, 2) + "\n");
   const service = new ForgeService(dir);

@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assemble } from "../../src/forge/build.ts";
 import { loadDeck } from "../../src/forge/deck.ts";
-import { freePort, REPO, spawn, tempDir, until } from "../harness.ts";
+import { copyDemo, freePort, REPO, spawn, tempDir, until } from "../harness.ts";
 import { readPptx } from "../pptx.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -67,7 +67,7 @@ test("换主色只改 deck.forge 一行，用主色的块跟着变", () => {
 
 test("示范稿已经整理好，中英文都转得干净，对外版不带只给自己人的块", () => {
   const dir = tempDir("forge-template-");
-  cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+  copyDemo(dir);
   const tidy = spawn([process.execPath, CLI, "fmt", dir], dir);
   expect(tidy.out).not.toContain(".forge");
   const done = run(dir);
@@ -163,7 +163,7 @@ test("serve：稿子里有文件写错了也起来，先放上一次拼好的网
   ];
   for (const [spoil, said] of cases) {
     const dir = tempDir("forge-serve-");
-    cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+    copyDemo(dir);
     expect(spawn([process.execPath, CLI, "build"], dir).code).toBe(0);
     const built = readFileSync(join(dir, "index.html"), "utf8"), good = { deck: readFileSync(join(dir, "deck.forge")), stores: readFileSync(join(dir, STORES)) };
     spoil(dir);

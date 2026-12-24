@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template"), CLI = join(REPO, "src", "forge", "cli.ts");
+const CLI = join(REPO, "src", "forge", "cli.ts");
 const SUMMARY = "pages/02-summary.forge", STORES = "pages/03-stores.forge", SALES = "pages/04-sales.forge", EXTRA = "pages/06-extra.forge";
 const THEN = "2027 年开 12 家店，重心放在华东", NOW = "先开 12 家店，一半在华东", SURE = "再点一次，现在的会先留一份";
 const js = JSON.stringify;
@@ -69,7 +69,7 @@ const builds = (dir: string, minutesAgo: number) => expect(spawn([process.execPa
 
 async function withDeck(body: (dir: string, first: Record<string, string>) => Promise<void>, repo = true): Promise<void> {
   const dir = tempDir("forge-archive-ui-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   mkdirSync(join(dir, "assets"), { recursive: true });
   if (repo) expect(spawn(["git", "init", "-q"], dir).code).toBe(0);
   builds(dir, 60);

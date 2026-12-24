@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
 import { type ButtonId, editing, midReload, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template"), PAGE = "02-summary.forge";
+const PAGE = "02-summary.forge";
 const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27], Enter: ["Enter", 13], Backspace: ["Backspace", 8] };
 const SHIFT = 8, META = 4;
 
@@ -66,7 +66,7 @@ const block = (dir: string, id: string, lang = "zh") => blocks(dir, lang).find(b
 
 async function withDeck(body: (dir: string) => Promise<void>, prep = (_: string) => {}): Promise<void> {
   const dir = tempDir("forge-insert-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   prep(dir);
   const service = new ForgeService(dir);
   await service.start();

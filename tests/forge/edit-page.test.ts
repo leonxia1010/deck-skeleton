@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template");
 const HELPERS = `(() => {
   const D = window.DECK;
   const block = (page, id) => [...document.querySelectorAll('.slide[lang="' + D.current().lang + '"]')].find(s => s.dataset.page === page).querySelector('.b[data-id="' + id + '"]:not([data-master])');
@@ -53,7 +52,7 @@ type Deck = { dir: string; base: string; stop: () => void };
 
 async function open(ip = "127.0.0.1", prep: (dir: string) => void = () => {}): Promise<Deck> {
   const dir = tempDir("forge-page-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   prep(dir);
   const service = new ForgeService(dir);
   await service.start();
