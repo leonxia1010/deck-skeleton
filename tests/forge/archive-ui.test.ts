@@ -7,7 +7,7 @@ import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template"), CLI = join(REPO, "src", "forge", "cli.ts");
-const SUMMARY = "pages/02-summary.forge", STORES = "pages/03-stores.forge", EXTRA = "pages/06-extra.forge";
+const SUMMARY = "pages/02-summary.forge", STORES = "pages/03-stores.forge", SALES = "pages/04-sales.forge", EXTRA = "pages/06-extra.forge";
 const THEN = "2027 年开 12 家店，重心放在华东", NOW = "先开 12 家店，一半在华东", SURE = "再点一次，现在的会先留一份";
 const js = JSON.stringify;
 
@@ -52,6 +52,8 @@ const differences = async () => {
   await opened("页");
   return menu();
 };
+const sideOn = () => run(`document.querySelector('#fe-banner .fe-sides .on').textContent`) as Promise<string>;
+const compared = () => run(`[...document.querySelectorAll('#rv .fe-changes > .fe-kept')].map(n => n.classList.contains('on'))`) as Promise<boolean[]>;
 const looksBack = () => until("换成那时的了", () => run(`document.body.classList.contains('fe-then')`));
 
 function sources(dir: string): Record<string, string> {
@@ -135,6 +137,116 @@ describe.skipIf(!hasChrome())("改动历史里的存档（真浏览器）", () =
     expect(await run(`document.querySelectorAll('.slide.old').length`)).toBe(0);
   }));
 
+  test("历史里蓝框框着正在比的那一份：点对比就框上，换一份跟着换，点叉就没有", () => withDeck(async () => {
+    await compares();
+    expect(await compared()).toEqual([false, true]);
+    await onKept(0, "对比");
+    await until("框到另一份", async () => (await compared())[0] === true);
+    expect(await compared()).toEqual([true, false]);
+    await run(`document.querySelector('#fe-banner [title="不对比了"]').click()`);
+    expect([await bar(), await compared()]).toEqual(["", [false, false]]);
+  }));
+
+  test("看那时的：小标签也是那时的；换一种版本看，画面和按钮还都是那时的", () => withDeck(async () => {
+    await go("summary");
+    await run(`window.DECK.shell.select(window.DECK.current().el.querySelector('.b[data-id="c1-body"]'))`);
+    await ui.setReaders("只给对内看");
+    await run(`window.DECK.ed.save()`);
+    await until("存好了", async () => (await ui.saveState()) === "已保存");
+    await run(`window.DECK.shell.select(null)`);
+    await compares();
+    expect(await ui.readerTags()).toEqual(["对内"]);
+    await click("#fe-banner .fe-b", "那时的");
+    await looksBack();
+    expect([await titleSeen(), await ui.readerTags()]).toEqual([THEN, []]);
+    await run(`window.DECK.setVersion('external')`);
+    expect([await titleSeen(), await sideOn()]).toEqual([THEN, "那时的"]);
+    await run(`window.DECK.setVersion('internal')`);
+    expect([await titleSeen(), await sideOn()]).toEqual([THEN, "那时的"]);
+    await click("#fe-banner .fe-b", "现在的");
+    expect([await titleSeen(), await sideOn(), await ui.readerTags()]).toEqual([NOW, "现在的", ["对内"]]);
+  }));
+
+  const box = (css: string) => run(`(({ left, top, right, bottom }) => ({ left, top, right, bottom }))(document.querySelector(${js(css)}).getBoundingClientRect())`) as Promise<Record<"left" | "top" | "right" | "bottom", number>>;
+  const sized = async (width: number, body: () => Promise<void>) => {
+    const size = (width: number) => chrome.call("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, session);
+    await size(width);
+    try {
+      await body();
+    } finally {
+      await size(1440);
+    }
+  };
+
+  test("窗口窄时点「整份退回」：换成的那句确认整句都在窗口里", () => sized(1260, () => withDeck(async () => {
+    await go("summary");
+    await openHistory();
+    await onKept(-1, "退回");
+    await opened("整份退回");
+    await click("#fe-pop.open .fe-mi", "整份退回");
+    await opened(SURE);
+    expect((await box("#fe-pop")).right).toBeLessThanOrEqual(1252);
+  })));
+
+  for (const width of [1440, 1260, 1100]) test(`窗口宽 ${width}，查找和对比同时开着：谁也不压谁，对比条的那句话看得全`, () => sized(width, () => withDeck(async () => {
+    await compares();
+    await run(`window.DECK.shell.select(null)`);
+    await ui.command("find-open");
+    await until("查找开了", () => run(`!!document.querySelector('#fe-find.open')`));
+    const [strip, find] = [await box("#fe-banner"), await box("#fe-find")];
+    expect(strip.bottom <= find.top || find.bottom <= strip.top || strip.right <= find.left).toBe(true);
+    expect(await run(`(n => n.scrollWidth - n.clientWidth)(document.querySelector('#fe-banner .fe-said'))`)).toBe(0);
+    await ui.command("find-close");
+  })));
+
+  test("换着看看不出的差别，对比条说出来，还能点开那时的整份：讲稿、母版", () => withDeck(async dir => {
+    const NOTE = "先说结论：明年开 12 家，八家在华东。", QUIET = "只改了讲稿";
+    const edit = (file: string, change: (raw: any) => void) => {
+      const raw = JSON.parse(readFileSync(join(dir, file), "utf8"));
+      change(raw);
+      writeFileSync(join(dir, file), JSON.stringify(raw, null, 2));
+    };
+    edit(SUMMARY, raw => void (raw.zh.notes[0].text = "先说开几家"));
+    edit(SALES, raw => void (raw.zh.notes = [{ text: QUIET }]));
+    edit("deck.forge", raw => void (raw.master.zh[0].name = "改过名的块"));
+    await run(`window.oldPage = true, location.reload()`).catch(midReload);
+    await reloaded();
+    await compares();
+    expect(await texts("#fe-banner .fe-b")).toEqual(["3 页、讲稿、母版不一样", "那时的", "现在的", "退回", ""]);
+    expect(await differences()).toEqual(["第 2 页，讲稿也不一样", "那时的第 3 页，现在删了", "第 3 页，只有讲稿不一样", "第 5 页，那时还没有", "母版", "看那时的整份稿子"]);
+    await click("#fe-pop.open .fe-mi", "第 3 页，只有讲稿不一样");
+    await run(`window.asked = [], window.open = url => void window.asked.push(url)`);
+    await click("#fe-banner .fe-b", "那时的");
+    await toast("这一页只有讲稿不一样");
+    await click("#toast .fe-way", "看那时的讲稿");
+    await differences();
+    await click("#fe-pop.open .fe-mi", "看那时的整份稿子");
+    const [first, second] = await run(`window.asked`);
+    expect(second).toBe(first);
+    const whole = await run(`fetch(${js(first)}).then(r => r.text())`);
+    expect([whole.includes(NOTE), whole.includes(QUIET)]).toEqual([true, false]);
+  }));
+
+  test("记着的那份存档不在这份稿子里：说一次就忘掉，再打开不再弹；服务停了不算找不到", () => withDeck(async () => {
+    const refresh = async () => {
+      await run(`window.oldPage = true, location.reload()`).catch(midReload);
+      await reloaded();
+    };
+    const MISSING = "没有这一份存档";
+    await run(`sessionStorage.setItem('deck-forge-compare:' + location.pathname, ${js("0".repeat(40))})`);
+    await refresh();
+    await toast(MISSING);
+    await refresh();
+    await Bun.sleep(800);
+    expect([await bar(), (await ui.shownToast()) || ""]).toEqual(["", ""]);
+    await compares();
+    await refresh();
+    await until("刷新后还在比那一份", async () => (await bar()).includes("的存档对比"));
+    await run(`window.fetch = () => Promise.reject(new Error("停了")), document.dispatchEvent(new CustomEvent('deck:swap'))`);
+    await toast("本地服务停了");
+    expect(await bar()).toContain("的存档对比");
+  }));
+
   test("现在删掉的页也能看那时的，再放回原来的位置；别的页一个字节都没动", () => withDeck(async (dir, first) => {
     const before = sources(dir);
     await compares();
@@ -197,6 +309,20 @@ describe.skipIf(!hasChrome())("改动历史里的存档（真浏览器）", () =
     await until("还在对比", async () => (await bar()).includes("的存档对比"));
     await run(`document.querySelector('#fe-banner [title="不对比了"]').click()`);
     expect(await bar()).toBe("");
+    expect(sources(dir)).toEqual(before);
+  }));
+
+  test("讲稿打到一半，从对比条点退回：和从历史里点一样不让退，字还在", () => withDeck(async dir => {
+    const before = sources(dir);
+    await compares();
+    await go("summary");
+    await ui.openPanel("format");
+    await run(`document.querySelector('#rv .fe-note-words').focus()`);
+    await ui.selectNote();
+    await chrome.call("Input.insertText", { text: "打到一半" }, session);
+    await click("#fe-banner .fe-b", "退回");
+    await toast("1 处没保存，先保存或放弃");
+    expect([await menu(), (await ui.noteTexts())[0]]).toEqual([[], "打到一半"]);
     expect(sources(dir)).toEqual(before);
   }));
 

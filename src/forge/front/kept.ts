@@ -1,4 +1,4 @@
-import { compareWith, comparing, dated, diffWith, pageWords } from "./compare.ts";
+import { compareWith, comparing, dated, diffWith, lookWhole, pageWords } from "./compare.ts";
 import { el, post, who } from "./dom.js";
 import { hold } from "./doc.js";
 import { blocked, when } from "./history.js";
@@ -67,13 +67,16 @@ function act(text: string, title: string, run: (at: HTMLElement) => void, menu =
   button.onclick = () => run(button);
   return button;
 }
+const frame = (node: HTMLElement) => void node.classList.toggle("on", node.dataset.kept === comparing()?.id);
+export const frameKept = (): void => document.querySelectorAll<HTMLElement>("#rv .fe-kept").forEach(frame);
 function row(kept: Kept): HTMLElement {
   const { id, ts, kept_at } = kept, node = el("div", "fe-kept"), top = el("div", "fe-by"), foot = el("div", "fe-at");
-  node.classList.toggle("on", comparing()?.id === id);
+  node.dataset.kept = id;
+  frame(node);
   top.append(
     el("b", "", "存档"),
     el("span", "", when(ts)),
-    act("看", "看那时的整份稿子，开在新标签页里", () => window.open(`api/archive/view?id=${id}`, "_blank")),
+    act("看", "看那时的整份稿子，开在新标签页里", () => lookWhole(id)),
     act("对比", "和现在换着看", () => void compareWith(id)),
     act("退回", "整份退回，或只退一页", at => void restoreMenu(at, id), true),
   );

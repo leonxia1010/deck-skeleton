@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
@@ -8,7 +8,7 @@ import { editing, midReload, Ui } from "./ui.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template"), SUMMARY = "02-summary.forge", STORES = "03-stores.forge";
 const FIRST = "先说结论：明年开 12 家，八家在华东。", SECOND = "回本月数是估算，被问到就说按 2026 年数据算的。";
-const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27] };
+const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27], Tab: ["Tab", 9] };
 const SHIFT = 8, META = 4;
 
 let chrome: Chrome, session: string;
@@ -42,6 +42,7 @@ async function save(): Promise<void> {
   await run(`window.DECK.ed.save()`);
   await until("保存完", async () => !(await run(`window.DECK.busy()`)) && ((await unsaved()) === 0 || (await ui.clashShown())));
 }
+const inField = () => run(`document.activeElement.dataset.field ?? null`);
 const read = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, "pages", file), "utf8"));
 const write = (dir: string, file: string, page: object) => writeFileSync(join(dir, "pages", file), JSON.stringify(page, null, 1));
 const marked = (dir: string, file: string, lang: string, id: string) => read(dir, file)[lang].blocks.find((b: { id: string }) => b.id === id).for;
@@ -213,6 +214,113 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       expect(await ui.sections()).toEqual(["这一页", "整份稿"]);
     }));
 
+  test("改完一条讲稿直接点下一条，光标就在下一条里：接着打的字进讲稿，不当快捷键", () =>
+    withDeck(async dir => {
+      await go("summary");
+      await rewriteNote(0, "改完第一条");
+      await clickAt(await ui.noteCentre(1));
+      await settled();
+      expect(await inField()).toBe("note-1");
+      await key("v");
+      expect(await run(`window.DECK.version()`)).toBe("internal");
+      await ui.selectNote();
+      await type("改完第二条");
+      await key("Tab", SHIFT);
+      await save();
+      expect(read(dir, SUMMARY).zh.notes.map((note: { text: string }) => note.text)).toEqual(["改完第一条", "改完第二条"]);
+    }));
+
+  test("改完横坐标直接点竖坐标、按 Tab 去宽，光标都进得去，三个数都改得成", () =>
+    withDeck(async () => {
+      const centre = (field: string) => run(`(() => { const n = document.querySelector('#rv [data-field=${field}]'); n.scrollIntoView({ block: 'nearest' }); const r = n.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      await go("summary");
+      await pick("c2-head");
+      await ui.openPanel("format");
+      await until("面板滑到位", () => run(`!document.body.classList.contains('fe-sliding')`));
+      await clickAt(await centre("x"));
+      await type("400");
+      expect(await inField()).toBe("x");
+      await clickAt(await centre("y"));
+      await settled();
+      expect(await inField()).toBe("y");
+      await type("222");
+      await key("Tab");
+      expect(await inField()).toBe("w");
+      await type("150");
+      await key("Tab");
+      expect([await inField(), await ui.fieldValue("x"), await ui.fieldValue("y"), await ui.fieldValue("w")]).toEqual(["h", "400", "222", "150"]);
+      expect(await unsaved()).toBe(3);
+      const back = async () => {
+        await run(`document.activeElement.blur()`);
+        await key("z", META);
+        await settled();
+        return [(await ui.fieldValue("x")) === "400", (await ui.fieldValue("y")) === "222", (await ui.fieldValue("w")) === "150"];
+      };
+      expect([await back(), await back(), await back()]).toEqual([[true, true, false], [true, false, false], [false, false, false]]);
+    }));
+
+  test("讲稿打到一半换一版看：打的字先收下，切回来还在，能撤销、能存", () =>
+    withDeck(async dir => {
+      await go("summary");
+      const ways = [() => run(`[...document.querySelectorAll('#rv .fe-choice')].find(b => b.textContent === '对外').click()`), () => ui.command("audience", "对外"), () => version("external")];
+      for (const switches of ways) {
+        await rewriteNote(0, "打到一半");
+        await switches();
+        expect([await ui.noteTexts(), await unsaved()]).toEqual([[], 1]);
+        await version("internal");
+        await settled();
+        expect((await ui.noteTexts())[0]).toBe("打到一半");
+        await key("z", META);
+        expect([(await ui.noteTexts())[0], await unsaved()]).toEqual([FIRST, 0]);
+      }
+      await rewriteNote(0, "打到一半");
+      await version("external");
+      await save();
+      expect(read(dir, SUMMARY).zh.notes[0]).toEqual({ text: "打到一半" });
+    }));
+
+  test("讲稿打到一半标整页、点隐藏：先收下打的字，⌘Z 先撤标记和隐藏，再撤打的字", () =>
+    withDeck(async () => {
+      await go("summary");
+      await rewriteNote(0, "打到一半");
+      await ui.setReaders("只给对内看");
+      expect([await ui.readers(), await ui.toast()]).toEqual(["只给对内看", "整页标成只给对内看，⌘Z 能撤销"]);
+      await key("z", META);
+      expect([await ui.readers(), (await ui.noteTexts())[0], await unsaved()]).toEqual(["都能看", "打到一半", 1]);
+      await key("z", META);
+      expect([(await ui.noteTexts())[0], await unsaved()]).toEqual([FIRST, 0]);
+      await rewriteNote(0, "又打到一半");
+      await ui.command("page-hide-panel");
+      expect(await ui.isOn("page-hide-panel")).toBe(true);
+      await key("z", META);
+      expect([await ui.isOn("page-hide-panel"), (await ui.noteTexts())[0]]).toEqual([false, "又打到一半"]);
+    }));
+
+  test("讲稿改到一半，外面插了一页让文件改了名：点保存或离开输入框，字都还在，停下来问", () => {
+    const shift = (dir: string) => {
+      for (const [from, to] of [["05-next", "06-next"], ["04-sales", "05-sales"], ["03-stores", "04-stores"], ["02-summary", "03-summary"]]) renameSync(join(dir, "pages", `${from}.forge`), join(dir, "pages", `${to}.forge`));
+      cpSync(join(dir, "pages", "01-cover.forge"), join(dir, "pages", "02-new.forge"));
+    };
+    return withDeck(async dir => {
+      await go("summary");
+      await rewriteNote(0, "打到一半");
+      shift(dir);
+      await save();
+      expect(await until("冲突框", () => ui.clashText())).toContain("打到一半");
+      expect([(await ui.noteTexts())[0], await unsaved()]).toEqual(["打到一半", 1]);
+      await ui.command("clash-theirs");
+    }).then(() => withDeck(async dir => {
+      await go("summary");
+      await rewriteNote(0, "打到一半");
+      shift(dir);
+      await leave();
+      expect([(await ui.noteTexts())[0], await unsaved()]).toEqual(["打到一半", 1]);
+      await save();
+      expect(await until("冲突框", () => ui.clashText())).toContain("打到一半");
+      await ui.command("clash-theirs");
+    }));
+  });
+
   test("别处同时改了这一页的讲稿：保存时停下来问，选文件里的就用文件里的，选我的就写我的", () =>
     withDeck(async dir => {
       const elsewhere = (text: string) => {
@@ -238,6 +346,38 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       await until("存好了", async () => (await unsaved()) === 0 && !(await run(`window.DECK.busy()`)));
       expect(read(dir, SUMMARY).zh.notes).toEqual([{ text: "还是用我的" }, { for: ["internal"], text: SECOND }]);
     }));
+
+  test("放映按 V 轮到哪几版，照现在的稿子算：标了第一处就分开，撤掉又并回去，不用刷新", () => {
+    const unmarked = (dir: string) => {
+      for (const file of readdirSync(join(dir, "pages"))) write(dir, file, JSON.parse(readFileSync(join(dir, "pages", file), "utf8"), (name, value) => (name === "for" ? undefined : value)));
+    };
+    const turns = async () => {
+      await ui.setView("show");
+      const shown: [string, boolean][] = [];
+      for (let k = 0; k < 3; k++) {
+        await key("v");
+        shown.push([(await ui.toast()).split("｜")[0]!, (await seen("c2-head")) as boolean]);
+      }
+      await ui.setView("edit");
+      await version("internal");
+      return shown;
+    };
+    return withDeck(async dir => {
+      const together: [string, boolean][] = [["对外", true], ["对内、讲者", true], ["对外", true]], apart: [string, boolean][] = [["对外", false], ["讲者", false], ["对内", true]];
+      await go("summary");
+      expect(await turns()).toEqual(together);
+      await pick("c2-head");
+      await ui.setReaders("只给对内看");
+      await settled();
+      expect(await turns()).toEqual(apart);
+      await save();
+      expect(await turns()).toEqual(apart);
+      await pick("c2-head");
+      await ui.setReaders("都能看");
+      await settled();
+      expect(await turns()).toEqual(together);
+    }, unmarked);
+  });
 
   test("标记和讲稿都进改动历史，存过的在那里撤", () =>
     withDeck(async dir => {

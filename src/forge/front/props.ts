@@ -36,7 +36,7 @@ export function drawFormat(into: HTMLElement): void {
   if (sheet.parentNode !== into) into.replaceChildren(sheet);
   draw();
 }
-const where = () => [host.current().name, host.current().lang, inMaster(), host.current().index].join();
+const where = () => [host.current().name, host.current().lang, inMaster(), host.current().index, host.version()?.id].join();
 const blockNow = () => `${where()}|${pickedBlocks().map(node => node.dataset.id).join()}`;
 const keyNow = () => `${where()}|${heldKey(held())}|${chosen().length}`;
 export function follow(moving?: readonly number[][]): void {
@@ -49,28 +49,54 @@ export function follow(moving?: readonly number[][]): void {
 export function draw(): void {
   if (keyNow() !== drawnFor) settleNote();
   else if (composing) return;
-  const key = keyNow(), on = blockNow(), again = key === drawnFor, field = on === drawnOn ? fieldHeld(document.activeElement) : null;
+  const key = keyNow(), on = blockNow(), again = key === drawnFor, now = factsOf(held());
   redrawing = true;
   layers.replaceChildren(...layerList());
-  facts.replaceChildren(...factsOf(held()));
+  if (on === drawnOn) refill(facts, now);
+  else facts.replaceChildren(...now);
   redrawing = false;
   drawnFor = key;
   drawnOn = on;
   for (const [list, top] of tops) list.scrollTop = again || list === layers ? top : 0;
   if (!again) layers.querySelector(".fe-layer.on")?.scrollIntoView({ block: "nearest" });
-  field?.();
   marks();
 }
-function fieldHeld(at: Element | null): (() => void) | null {
-  if (!(at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) || !at.dataset.field) return null;
-  const { value, selectionStart, selectionEnd } = at, { field, was } = at.dataset, words = at instanceof HTMLTextAreaElement;
-  return () => {
-    const fresh = facts.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-field=${field}]`);
-    fresh?.focus();
-    if (fresh && value !== was) fresh.value = value;
-    else if (!words) fresh?.select();
-    if (words) fresh?.setSelectionRange(selectionStart, selectionEnd);
-  };
+type Field = HTMLInputElement | HTMLTextAreaElement;
+const wirings = new WeakMap<Element, (field: Field) => void>();
+export function wired<T extends Field>(field: T, name: string, value: string, wire: (field: T) => void): T {
+  field.dataset.field = name;
+  field.value = field.dataset.was = value;
+  wire(field);
+  wirings.set(field, wire as (field: Field) => void);
+  return field;
+}
+const fieldIn = (node: Node) => (node instanceof Element ? (node.matches("[data-field]") ? node : node.querySelector("[data-field]")) : null) as Field | null;
+function refill(box: Element, fresh: readonly Node[]): void {
+  const old = new Map([...box.children].map(node => [fieldIn(node)?.dataset.field, node])), next = fresh.map(node => {
+    const field = fieldIn(node), same = field && old.get(field.dataset.field);
+    return same ? renew(same, node as Element) : node;
+  });
+  for (const node of [...box.childNodes]) if (!next.includes(node)) node.remove();
+  let at = box.firstChild;
+  for (const node of next) {
+    if (node === at) at = at.nextSibling;
+    else box.insertBefore(node, at);
+  }
+}
+function renew(old: Element, fresh: Element): Element {
+  if (old === fieldIn(old)) renewField(old as Field, fresh as Field);
+  else {
+    old.className = fresh.className;
+    refill(old, [...fresh.childNodes]);
+  }
+  return old;
+}
+function renewField(old: Field, fresh: Field): void {
+  const here = old === document.activeElement, typed = here && old.value !== old.dataset.was;
+  old.dataset.was = fresh.dataset.was;
+  wirings.get(fresh)!(old);
+  if (!typed && old.value !== fresh.value) old.value = fresh.value;
+  if (here && old instanceof HTMLInputElement && old.value === old.dataset.was) old.select();
 }
 
 export const part = (tag: string, look: string, ...inside: (Node | string)[]) => {
@@ -145,7 +171,7 @@ function layerRows(node: Block, picks: readonly Element[], inside: boolean): Nod
   line.onmouseenter = () => hoverOn(node);
   line.onmouseleave = () => hoverOn(null);
   line.onclick = e => {
-    if (cur) commit();
+    commit();
     const others = pickedBlocks();
     if (locked) selectLocked(node);
     else select(!e.shiftKey ? [node] : others.includes(node) ? others.filter(other => other !== node) : [...others, node]);
@@ -304,36 +330,32 @@ function resize(node: Block, side: number, value: number): void {
 }
 type Range = { readonly least?: number; readonly most?: number; readonly unit?: string; readonly step?: number; readonly digits?: number };
 function number(name: string, label: string, now: number | undefined, set: (value: number) => void, { least = -Infinity, most = Infinity, unit = "磅", step = 1, digits = 1 }: Range): HTMLElement {
-  const input = el("input") as HTMLInputElement;
-  const put = (value: number) => {
-    if (!Number.isFinite(value) || value < least || value > most) input.value = input.dataset.was!;
-    else if (input.dataset.was === "" || value !== +input.dataset.was!) set(value);
-  };
+  const input = wired(el("input") as HTMLInputElement, name, now === undefined ? "" : shown(now, digits), input => {
+    const put = (value: number) => {
+      if (!Number.isFinite(value) || value < least || value > most) input.value = input.dataset.was!;
+      else if (input.dataset.was === "" || value !== +input.dataset.was!) set(value);
+    };
+    input.onfocus = () => input.select();
+    input.onchange = () => {
+      if (!redrawing) put(input.value.trim() === "" ? NaN : +input.value);
+    };
+    input.onkeydown = e => {
+      if (e.key === "Enter") return input.blur();
+      if (undoneFrom(input, e)) return;
+      const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+      if (!by) return;
+      e.preventDefault();
+      if (input.value.trim() === "" || !Number.isFinite(+input.value)) return;
+      const next = +shown(+input.value + by * step * (e.shiftKey ? 10 : 1), digits);
+      input.value = `${next}`;
+      put(next);
+    };
+  });
   input.inputMode = "decimal";
-  input.dataset.field = name;
-  input.value = input.dataset.was = now === undefined ? "" : shown(now, digits);
   input.setAttribute("aria-label", `${label}（${unit}）`);
-  input.onfocus = () => input.select();
-  input.onchange = () => {
-    if (!redrawing) put(input.value.trim() === "" ? NaN : +input.value);
-  };
-  input.onkeydown = e => {
-    if (e.key === "Enter") {
-      put(input.value.trim() === "" ? NaN : +input.value);
-      return (document.activeElement as HTMLElement).blur();
-    }
-    if (undoneFrom(input, e)) return;
-    const by = { ArrowUp: 1, ArrowDown: -1 }[e.key];
-    if (!by) return;
-    e.preventDefault();
-    if (input.value.trim() === "" || !Number.isFinite(+input.value)) return;
-    const next = +shown(+input.value + by * step * (e.shiftKey ? 10 : 1), digits);
-    input.value = `${next}`;
-    put(next);
-  };
   return part("label", "fe-field", input, el("em", "", unit));
 }
-export function undoneFrom(field: HTMLInputElement | HTMLTextAreaElement, e: KeyboardEvent): boolean {
+export function undoneFrom(field: Field, e: KeyboardEvent): boolean {
   if (!/^z$/i.test(e.key) || !(e.metaKey || e.ctrlKey) || field.value !== field.dataset.was) return false;
   e.preventDefault();
   perform(e.shiftKey ? "redo" : "undo");

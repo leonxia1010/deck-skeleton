@@ -1,15 +1,16 @@
+import type { NoteDiff } from "../note-diff.ts";
 import { el, get, stage } from "./dom.js";
-import { dropSels } from "./canvas.js";
+import { dropSels, placeBox } from "./canvas.js";
 import * as host from "./host.ts";
 import { when } from "./history.js";
 import { icon } from "./icons.ts";
-import { restoreMenu } from "./kept.ts";
+import { frameKept, restoreMenu } from "./kept.ts";
 import { type Item, openMenu } from "./menu.ts";
 import { drawBanner, say } from "./notice.ts";
 import { commit, rebreak } from "./text.js";
 import { inMaster, onPages, ui } from "./ui.ts";
 
-export type Diff = { readonly id: string; readonly ts: string; readonly then: readonly string[]; readonly pages: readonly string[]; readonly other: readonly string[]; readonly reordered: boolean };
+export type Diff = { readonly id: string; readonly ts: string; readonly then: readonly string[]; readonly pages: readonly string[]; readonly other: readonly string[]; readonly reordered: boolean; readonly notes: NoteDiff };
 type Drawn = { readonly secs: readonly string[]; readonly look: string; readonly fonts: string };
 type Past = { readonly name: string; readonly on: string | null; readonly lang: string; readonly node: HTMLElement };
 
@@ -20,6 +21,20 @@ let diff: Diff | null = null, past: Past | null = null, asked = 0;
 
 export const comparing = (): Diff | null => diff;
 export const lookingBack = (): boolean => past !== null;
+export const pageSeen = (): HTMLElement => past?.node ?? host.current().el;
+function paint(): void {
+  document.body.classList.toggle("fe-then", past !== null);
+  frameKept();
+  drawBanner();
+  placeBox();
+}
+function see(next: Past | null): void {
+  asked++;
+  past?.node.remove();
+  past = next;
+  if (next) stage!.append(next.node);
+  paint();
+}
 
 export const dated = (ts: string): string => when(ts).replace(/\d$/, "$& ");
 const numberIn = (names: readonly string[], name: string) => names.indexOf(name) + 1;
@@ -32,11 +47,20 @@ export async function diffWith(id: string): Promise<Diff | null> {
   const { code, body } = await get(`api/archive/compare?id=${id}`).catch(() => ({ code: 0, body: { error: "本地服务停了" } }));
   if (code === 200) return body;
   say(body.error);
+  if (code === 409 && id === held()) endCompare();
   return null;
 }
 
+function held(): string | null {
+  try {
+    return sessionStorage.getItem(HELD);
+  } catch {
+    return null;
+  }
+}
 function hold(next: Diff | null): void {
   diff = next;
+  paint();
   try {
     if (next) sessionStorage.setItem(HELD, next.id);
     else sessionStorage.removeItem(HELD);
@@ -44,18 +68,16 @@ function hold(next: Diff | null): void {
 }
 export async function compareWith(id: string): Promise<void> {
   if (diff?.id !== id) {
-    showNow();
+    see(null);
     drawn.clear();
   }
   const found = await diffWith(id);
   if (found) hold(found);
-  drawBanner();
 }
 export function endCompare(): void {
-  showNow();
+  see(null);
   drawn.clear();
   hold(null);
-  drawBanner();
 }
 async function again(): Promise<void> {
   if (!diff) return;
@@ -65,16 +87,10 @@ async function again(): Promise<void> {
   drawBanner();
 }
 
-function showNow(): void {
-  asked++;
-  past?.node.remove();
-  past = null;
-  document.body.classList.remove("fe-then");
-}
 async function showThen(name: string): Promise<void> {
-  const { id, then } = diff!, { name: on, lang } = host.current();
+  const { id, then, notes } = diff!, { name: on, lang } = host.current();
   if (!then.includes(name)) return say("那时还没有这一页");
-  showNow();
+  see(null);
   const mine = asked;
   if (!drawn.has(name)) drawn.set(name, get(`api/archive/page?id=${id}&name=${encodeURIComponent(name)}`).then(({ code, body }) => {
     if (code === 200) return body as Drawn;
@@ -88,48 +104,44 @@ async function showThen(name: string): Promise<void> {
   holder.innerHTML = page.secs[host.deck.langs.indexOf(lang)]!;
   const node = holder.content.firstElementChild as HTMLElement;
   for (const mark of ["data-file", "data-page"]) node.removeAttribute(mark);
-  node.className = "slide old on";
+  node.className = "slide old";
   node.setAttribute("style", `${page.look};${node.getAttribute("style") ?? ""}`);
   fonts.textContent = page.fonts;
   commit();
   dropSels();
   host.showAllSteps();
-  past = { name, on, lang, node };
-  document.body.classList.add("fe-then");
-  stage!.append(node);
+  see({ name, on, lang, node });
   rebreak(node);
   void document.fonts.ready.then(() => node.isConnected && rebreak(node));
-  drawBanner();
+  if (notes[name]) say({ only: "这一页只有讲稿不一样", also: "这一页的讲稿也不一样" }[notes[name]!], ["看那时的讲稿", () => lookWhole(id)]);
 }
 export function flip(): void {
-  if (past) {
-    showNow();
-    return drawBanner();
-  }
+  if (past) return see(null);
   const { name } = host.current();
   if (name) void showThen(name);
 }
 
+export const lookWhole = (id: string): void => void window.open(`api/archive/view?id=${id}`, "_blank");
 function look(name: string): void {
   const at = host.list().findIndex(section => section.dataset.page === name);
   if (at < 0) return void showThen(name);
-  showNow();
+  see(null);
   host.show(at);
-  drawBanner();
 }
 const here = (name: string) => host.pages().includes(name);
-function differences({ then, pages, other, reordered }: Diff): Item[] {
+function differences({ id, then, pages, other, reordered, notes }: Diff): Item[] {
   const order = (name: string) => numberIn(host.pages(), name) || numberIn(then, name) - 0.5;
   const rows = [...pages].sort((a, b) => order(a) - order(b)).map((name): Item => ({
-    label: here(name) ? `第 ${numberIn(host.pages(), name)} 页${then.includes(name) ? "" : "，那时还没有"}` : `那时的第 ${numberIn(then, name)} 页，现在删了`,
+    label: here(name) ? `第 ${numberIn(host.pages(), name)} 页${then.includes(name) ? { only: "，只有讲稿不一样", also: "，讲稿也不一样", same: "" }[notes[name] ?? "same"] : "，那时还没有"}` : `那时的第 ${numberIn(then, name)} 页，现在删了`,
     on: past ? past.name === name : host.current().name === name,
     run: () => look(name),
   }));
   const rest = [...other, ...(reordered ? ["页的顺序"] : [])];
-  return [...rows, ...(rows.length && rest.length ? ["-" as const] : []), ...rest.map((label): Item => ({ label, off: true }))];
+  return [...rows, ...(rows.length && rest.length ? ["-" as const] : []), ...rest.map((label): Item => ({ label, off: true })), ...(other.length || Object.keys(notes).length ? ["-" as const, { label: "看那时的整份稿子", run: () => lookWhole(id) }] : [])];
 }
-function told({ pages, other, reordered }: Diff): string {
-  return [pages.length ? `${pages.length} 页` : "", ...other, reordered ? "页的顺序" : ""].filter(Boolean).join("、");
+function told({ pages, other, reordered, notes }: Diff): string {
+  const seen = pages.filter(name => notes[name] !== "only").length;
+  return [seen ? `${seen} 页` : "", Object.keys(notes).length ? "讲稿" : "", ...other, reordered ? "页的顺序" : ""].filter(Boolean).join("、");
 }
 
 function button(text: string, run: (at: HTMLElement) => void, menu = false): HTMLButtonElement {
@@ -160,10 +172,7 @@ export function compareBar(): HTMLElement[] {
 
 export function mountCompare(): void {
   document.head.append(fonts);
-  let id: string | null = null;
-  try {
-    id = sessionStorage.getItem(HELD);
-  } catch {}
+  const id = held();
   if (id) void compareWith(id);
   let waiting = 0;
   document.addEventListener("deck:swap", () => {

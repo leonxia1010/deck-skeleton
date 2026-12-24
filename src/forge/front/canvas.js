@@ -2,6 +2,7 @@ import { el, keep, num, post, same, stage, t } from './dom.js';
 import { addr, DECK_FILE, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES, whereOf } from './address.js';
 import { marks } from './buttons.ts';
 import { commandOf, menuItem, usable } from './commands.ts';
+import { pageSeen } from './compare.ts';
 import { act, applied, flush, keepStored, local, opAt, opFor, rawOf, sending } from './doc.js';
 import { placeFloat } from './float.ts';
 import { icon } from './icons.ts';
@@ -333,7 +334,7 @@ function onPress(e) {
   var target = hit(e), list = chain(target), master = target.closest(MASTER);
   var a = document.activeElement;
   if (a && a !== document.body && a.blur) a.blur();
-  if (cur) commit();
+  commit();
   e.preventDefault();
   if (!list.length) {
     follow(e, function () { return lasso(e); }, function () { if (master) selectLocked(master); else if (!e.shiftKey) select(null); });
@@ -373,7 +374,7 @@ function drawMarks(nodes, fs) {
 }
 function drawReaders() {
   if (ui.view.at !== 'edit') return;
-  [].filter.call(host.current().el.querySelectorAll('.b[data-for]'), visible).forEach(function (n) {
+  [].filter.call(pageSeen().querySelectorAll('.b[data-for]'), visible).forEach(function (n) {
     var r = n.getBoundingClientRect(), tag = el('span', 'fe-readers', readerNames(host.versions(), n.getAttribute('data-for').split(' ')));
     tag.style.left = r.right + 'px';
     tag.style.top = r.top + 'px';
@@ -417,7 +418,7 @@ function rowButtons(n, a) {
       var btn = keep(el('button'));
       btn.title = c[1];
       btn.appendChild(icon(c[0]));
-      btn.onclick = function (ev) { ev.stopPropagation(); if (r === at) { cellRow(c[2]); return; } if (cur) commit(); rowOp(n, c[2], c[3]); };
+      btn.onclick = function (ev) { ev.stopPropagation(); if (r === at) { cellRow(c[2]); return; } commit(); rowOp(n, c[2], c[3]); };
       g.appendChild(btn);
     });
     frameEl.appendChild(g);

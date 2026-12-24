@@ -159,7 +159,7 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
   };
   if (withNotes) config.notes = plainNotes(notes);
   if (!final) {
-    config.versions = versions;
+    config.versions = versions.map(({ same: _, ...version }) => version);
     config.guides = guideLines(deck.guides);
   }
   const configJson = JSON.stringify(config).replaceAll("</", "<\\/");

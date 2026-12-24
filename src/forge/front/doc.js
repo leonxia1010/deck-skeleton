@@ -262,8 +262,7 @@ function overtaken(o) {
   return isNotes(o) && next >= 0 && !rest.slice(0, next).some(isList);
 }
 export function save() {
-  if (cur) commit();
-  settleNote();
+  commit();
   if (naming) naming(true);
   if (sending) return;
   clearWarning();
@@ -520,7 +519,7 @@ function touches(r, o) {
   return /^para-/.test(o.op) && r.lang === o.lang && !r.cell;
 }
 export function act(list, keepGhost) {
-  if (cur) commit();
+  commit();
   if (!list.length) return;
   var x = { ops: [], took: [] };
   list.forEach(function (o) {
@@ -578,6 +577,12 @@ export function preview(file) {
         relink(bad, freeName(bad.op, bad.layout, names.concat(ops.map(function (o) { return makes(o) || isRename(o) ? o.value : null; }))));
         renumbered = true;
         return preview(file);
+      }
+      if (isNotes(bad)) {
+        refused.set(bad, { clash: res.body.failed.error, was: inFile(bad) });
+        say(res.body.failed.error);
+        emit();
+        return;
       }
       if (isRename(bad)) relink(bad, bad.layout);
       aim = null;

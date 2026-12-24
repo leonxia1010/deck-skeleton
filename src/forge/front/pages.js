@@ -10,7 +10,7 @@ import { layoutMenu, pageMenu } from './menus.ts';
 import { closeModal, openModal } from './modal.ts';
 import { readerNames } from '../audience.ts';
 import { say } from './notice.ts';
-import { commit, cur } from './text.js';
+import { commit } from './text.js';
 import { count } from './threads.js';
 import { inMaster, setRail, showAt, ui } from './ui.ts';
 import * as host from './host.ts';
@@ -32,7 +32,7 @@ export var lastList = null;
 export function rowOf(sec) { return rows().filter(function (r) { return r._s === sec; })[0] || null; }
 export function rename(row) {
   if (!row || naming || row._s.getAttribute('data-layer') !== 'layout') return;
-  if (cur) commit();
+  commit();
   if (!ui.rail) setRail(true);
   var label = row.querySelector('.fe-ln'), was = row._s.getAttribute('data-name'), input = el('input');
   input.value = was;
@@ -59,7 +59,7 @@ export function rename(row) {
   input.select();
 }
 function make(op) {
-  if (cur) commit();
+  commit();
   if (naming) naming(true);
   var source = whereOf(host.current().el).layout, name = freeName(op, source, layoutNames()), o = { file: DECK_FILE, op: op, value: name };
   if (source != null) o.layout = source;
@@ -69,7 +69,7 @@ function make(op) {
 export function addLayout() { make('layout-add'); }
 export function copyLayout() { make('layout-copy'); }
 export function dropLayout() {
-  if (cur) commit();
+  commit();
   if (naming) naming(true);
   var name = whereOf(host.current().el).layout, on = pagesOn(name);
   if (on.length) { say('第 ' + on.join('、') + ' 页在用「' + name + '」，删不了。先给' + (on.length > 1 ? '它们' : '它') + '换版式'); return; }
@@ -155,7 +155,7 @@ export function buildThumbs() {
       if (!layer) { thumbDown(e, row); return; }
       if (e.button) return;
       e.preventDefault();
-      if (cur) commit();
+      commit();
       left.focus();
       host.show(host.list().indexOf(s));
     };
@@ -195,7 +195,7 @@ function goPage(file) { showAt({ file: file }, host.current().lang); }
 function thumbDown(e, row) {
   if (e.button) return;
   e.preventDefault();
-  if (cur) commit();
+  commit();
   select(null);
   left.focus();
   var file = row._s.getAttribute('data-file'), all = filesNow();
@@ -243,7 +243,7 @@ function dragPages(file) {
 }
 export function rowMenu(at, from) {
   var row = from || at.closest('.fe-th'), layer = row._s.getAttribute('data-layer');
-  if (cur) commit();
+  commit();
   if (naming) naming(true);
   left.focus();
   if (layer) {
@@ -335,7 +335,7 @@ function layoutPic(name) {
   return pic;
 }
 export function newPageDlg() {
-  if (cur) commit();
+  commit();
   openModal('new-page', '新建一页', function (grid, foot) {
     var now = layoutHere(), copyOne = el('span', 'fe-pic fe-copy'), i = el('i'), go = el('button', 'fe-b fe-main', '新建');
     copyOne.appendChild(i);

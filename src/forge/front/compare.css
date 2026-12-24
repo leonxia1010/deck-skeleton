@@ -5,11 +5,12 @@
 #rv .fe-kept .fe-back{display:flex;align-items:center;gap:2px;margin-left:0;background:#fff}
 #rv .fe-kept .fe-back:is(:hover,.open){background:var(--rv-on)}
 #rv .fe-kept>.fe-older{padding:6px 0 0}
-#rv .fe-kids .fe-kept{padding-right:0;background:none}
+#rv .fe-kids .fe-kept{background:none}
 
 #fe-banner.fe-comparing{gap:4px}
 #fe-banner .fe-sides{display:flex;gap:2px;padding:2px;border-radius:9px;background:var(--fe-ctl)}
 #fe-banner .fe-sides .fe-b{height:24px;border-radius:7px}
 #fe-banner .fe-sides .fe-b.on{background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
 #fe-banner .fe-alike{color:var(--fe-dim)}
+body.fe-then #stage .slide.old{display:block}
 body.fe-then :is(.fe-pins,.fe-cbox,.fe-hint){display:none}
