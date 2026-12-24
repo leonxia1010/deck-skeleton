@@ -13,7 +13,7 @@
   deck.json          标题、版本、导出名、客户模板
   deck.forge         全稿共用：尺寸、语言、主题色和字体、样式名、参考线、母版、版式
   pages/03-plan.forge  一页一个文件
-  assets/            图片
+  assets/            图片、网页块用的 HTML（assets/web/）
 ```
 
 - forge 文件是 JSON。
@@ -77,6 +77,7 @@
 | `table` | 表格 | `forge-tables.md` |
 | `chart` | 图表 | `forge-charts.md` |
 | `image` | 图片，值是图片文件的路径，如 `"assets/logo.svg"` | |
+| `html` | 网页块：一份自己写的 HTML，放映时能动、能点。值是 HTML 文件的路径，如 `"assets/web/demo.html"` | 下面「网页块」 |
 | `group` | 一组块，值是块的列表 | |
 
 `bbox` 是 `[左, 上, 宽, 高]`，单位 pt，从页面左上角算。页面大小在 `deck.forge` 的 `width`、`height`。
@@ -92,6 +93,44 @@ forge 版的块多三样：
 - 直接改 forge 文件。改字、改位置、改颜色，都在原来那块上改，`id` 不动。
 - 删一块就删那一行。加一块就加一行。
 - 不要整页删了重写。`id` 一换，批注和改动记录就对不上了。
+
+## 网页块
+
+页面上的一块位置，放一份自己写的 HTML：动画、能点能拖的图、视频。字、图表、表格能用别的块写的，就用别的块，因为那些在 PPT 里还能改。
+
+```json
+{"id": "payback", "html": "assets/web/payback.zh.html", "bbox": [56, 132, 848, 280], "poster": "assets/web/payback.zh.png"}
+```
+
+| 键 | 写什么 |
+|---|---|
+| `html` | HTML 文件的路径，要在 `assets/` 下面 |
+| `bbox` | 位置和大小，必须写 |
+| `poster` | 静止时的图，要在 `assets/` 下面。不写就自动截一张（要本机有 Chrome） |
+
+`id`、`for`、`step`、`enter`、`rot` 和别的块一样用。带 `step` 的，轮到它出来才开始动。
+
+它只在放映翻到这一页时活着。编辑视图、缩略图、总览、讲者窗口、PDF、PPTX 里，都是同一张静止图，位置和大小就是 `bbox`。翻走就停，翻回来从头开始。
+
+写 HTML 时：
+
+- 一份完整的网页：开头写 `<!doctype html>` 和 `<meta charset="utf-8">`，`body` 的 `margin` 清成 0，按铺满整个窗口来排。窗口大小是 `bbox` 的宽高乘 2，单位 px。上面那块是 1696×560。
+- 字号也乘 2：想和页面上 12pt 的字一样大，写 `24px`。
+- 底是透明的，会露出页面的底色。
+- 稿子的主题色和字体带不进去，色值和字体自己写。用到别的字体文件，就放进 `assets/`，用 `@font-face` 引。
+- 样式、脚本、图、视频可以另放文件，路径从 HTML 文件所在的文件夹算。拼装时都装进网页里，断网也能放。视频会让文件变大，先压小。
+- 不引网上的东西，断网放不出来；拼装会提醒。
+- 脚本里不用 `fetch` 读本地文件，不用 `import` 引别的文件，不用 `localStorage`，这三样放映时都不能用。数据直接写进脚本。
+- 动画照顾「减少动态效果」：在 `@media (prefers-reduced-motion: reduce)` 里关掉动画，直接是放完的样子。自动截图截的就是这个样子。用脚本画的动画（`requestAnimationFrame`、`canvas`）要自己判断 `matchMedia("(prefers-reduced-motion: reduce)")`。
+- 有视频就写 `poster`，自动截图会截到视频的第一格。自动播放的视频要加 `muted`。
+- 往外跳的链接加 `target="_blank"`。
+- 点过块里的按钮以后，方向键、空格照样翻页。在输入框里打字时不翻。脚本自己要用某个键，就在 `keydown` 里 `preventDefault()`。
+
+自己做 `poster` 时，长宽比和 `bbox` 一样，像素是 `bbox` 的 4 倍（上面那块是 3392×1120），画的是动画放完的样子。改了 HTML 就要重出 `poster`，拼装不会替你查两边是否一样。不写 `poster` 时，HTML 或大小变了会自动重截。
+
+中英两种语言的字不一样，就各写一份 HTML，共用样式和脚本，照示范稿 `assets/web/` 的写法。
+
+`check` 只查网页块的框，不查里面的字。里面的字有没有超出，自己打开看。
 
 ## 颜色
 
