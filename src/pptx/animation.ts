@@ -24,7 +24,7 @@ const FLY_FROM: Readonly<Record<Side, readonly [x: string, y: string]>> = {
   right: ["1+#ppt_w/2", "#ppt_y"],
 };
 const ZOOM_SUBTYPE = 16;
-const AFTER_TIMING: readonly Tag[] = ["p:transition", "p:clrMapOvr", "p:cSld"];
+const AFTER_TIMING: readonly Tag[] = ["mc:AlternateContent", "p:transition", "p:clrMapOvr", "p:cSld"];
 
 export const ENTER_NAMES: readonly string[] = (Object.keys(ENTERS) as EnterKind[]).flatMap(kind =>
   DIRECTED.has(kind) ? [kind, ...Object.keys(SIDES).map(side => `${kind}-${side}`)] : [kind],
