@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
@@ -17,6 +17,7 @@ const demo = (more: Raw = {}): Raw => ({ id: "demo", html: HTML, bbox: [500, 100
 const num = (more: Raw = {}): Raw => ({ id: "n", tbox: "1280", bbox: [100, 360, 300, 60], st: "30pt", ...more });
 const card = (more: Raw = {}): Raw => ({ id: "card", rect: "", bbox: [100, 120, 200, 100], fill: "#accent1", ...more });
 const page = (blocks: Raw[], more: Raw = {}): Raw => ({ ...more, zh: { blocks } });
+const taught = (ms: number) => /```js\n([\s\S]*?)```/.exec(readFileSync(join(REPO, "skill-forge/references/forge-conventions.md"), "utf8").split("## 普通块上的网页效果")[1]!)![1]!.replaceAll("k1-fig", "n").replace("1200", String(ms));
 
 afterAll(cleanUp);
 
@@ -45,6 +46,8 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
   const HERE = `document.querySelector("#stage > .slide.on")`;
   const alive = `[...document.querySelectorAll(".fz-web")].filter(h => h.shadowRoot && h.shadowRoot.querySelector("iframe")).length`;
   const key = (k: string) => run(`void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true }))`);
+  const words = () => run(`${HERE}.querySelector("[data-id=n]").innerText.trim()`);
+  const rolling = () => until("数字在滚", async () => /^[1-9]\d{0,2}$/.test(await words()));
   const centre = (css: string): Promise<[number, number]> => run(`(() => { const r = ${HERE}.querySelector(${JSON.stringify(css)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
 
   async function open(url: string): Promise<void> {
@@ -175,5 +178,50 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
     await run(`postMessage({ kind: "deck-pv", deck: DECK.id, type: "go", index: 0, page: "p1", lang: "zh", step: 1, ver: DECK.version() }, "*")`);
     await until("翻过去", () => run(`DECK.current().index === 0`));
     expect(await run(`[DECK.stepAt(), document.getAnimations().filter(a => a.effect.target.dataset.id === "card").length, ${HERE}.querySelectorAll(".fz-wait").length]`)).toEqual([1, 1, 0]);
+  });
+
+  test.each([
+    ["退回一步再出来", { step: 1 }, `DECK.go(-1)`, `DECK.go(1)`],
+    ["换到看不见它的版本再换回来", { for: ["internal"] }, `DECK.setVersion("external")`, `DECK.setVersion("internal")`],
+  ])("约定里教的滚数字，滚到一半%s：停在对的数上", async (_, more, away, back) => {
+    await open(built(deck([page([card(), num(more)], { web: WEB }), page([card()])], { [JS]: taught(1200) })));
+    await run(`(DECK.setVersion("internal"), DECK.stepAt() < 1 && ${"step" in more} && DECK.go(1))`);
+    await rolling();
+    await run(away);
+    await run(back);
+    await rolling();
+    await Bun.sleep(1500);
+    expect(await words()).toBe("1280");
+  });
+
+  test("带 step 的块来回出现：退回去什么都不留，再出来只有一份在跑", async () => {
+    const js = `let born = 0; page.when("n", block => { const me = ++born; block.addEventListener("click", () => log.push(me)); setInterval(() => seen.add(me), 40); (function beat() { seen.add(-me); requestAnimationFrame(beat); })(); setTimeout(() => setInterval(() => seen.add(me * 100), 40), 10); });`;
+    await open(built(deck([page([num({ step: 1 })], { web: WEB })], { [JS]: `window.seen = new Set(); window.log = []; ${js}` })));
+    const working = async () => {
+      await run(`seen.clear()`);
+      await Bun.sleep(300);
+      return run(`[...seen].sort((a, b) => a - b)`);
+    };
+    await key("ArrowRight");
+    expect(await working()).toEqual([-1, 1, 100]);
+    await key("ArrowLeft");
+    expect(await working()).toEqual([]);
+    await key("ArrowRight");
+    expect(await working()).toEqual([-2, 2, 200]);
+    await run(`${HERE}.querySelector("[data-id=n]").click()`);
+    expect(await run(`log`)).toEqual([2]);
+  });
+
+  test("等东西读完才挂 page.when，人已经翻走：落不到下一页同名的块上", async () => {
+    await open(built(deck([page([num()], { web: WEB }), page([num({ tbox: "第二页" })])], { [JS]: `new Promise(go => (window.ready = go)).then(() => page.when("n", block => (block.querySelector("[data-r]").textContent = "漏了")));` })));
+    await until("脚本跑了", () => run(`!!window.ready`));
+    await key("ArrowRight");
+    await run(`(ready(), new Promise(done => setTimeout(() => done(1), 100)))`);
+    expect(await words()).toBe("第二页");
+  });
+
+  test("页的脚本里 setTimeout、setInterval 多写的参数照传", async () => {
+    await open(built(deck([page([num()], { web: WEB })], { [JS]: `window.got = []; setTimeout((...all) => got.push(all.join()), 10, "a", "b"); const timer = setInterval((...all) => { got.push(all.join()); clearInterval(timer); }, 30, "c", "d");` })));
+    expect(await until("两个都到", () => run(`got.length === 2 && got`))).toEqual(["a,b", "c,d"]);
   });
 });
