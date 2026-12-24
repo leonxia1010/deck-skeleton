@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
@@ -84,6 +85,44 @@ describe("拼进单文件", () => {
     expect(Buffer.from(/@import "data:text\/css;base64,([^"]+)"/.exec(css)![1]!, "base64").toString()).toBe(FILES["assets/web/look/more.css"] as string);
   });
 
+  const packed = (files: Record<string, string | Uint8Array>): string => {
+    const dir = deck([page(demo())], { ...FILES, ...files });
+    said(dir, ["build", dir]);
+    return sourcesIn(readFileSync(join(dir, "index.html"), "utf8"))[HTML]!;
+  };
+  const unpacked = (text: string, type: string) => [...text.matchAll(new RegExp(`data:${type};(?:charset=utf-8;)?base64,([\\w+/=]+)`, "g"))].map(([, body]) => Buffer.from(body!, "base64").toString());
+
+  test("Windows 记事本存的文件开头有 BOM：装进去的样式里没有它，第一条规则才有效", () => {
+    const [css] = unpacked(packed({ [HTML]: `\ufeff<!doctype html><link rel="stylesheet" href="a.css">`, "assets/web/a.css": "\ufeffbutton { color: red }" }), "text/css");
+    expect(css).toBe("button { color: red }");
+  });
+
+  test.each([["逗号后面没空格", "demo.png 1x,look/two.png 2x"], ["逗号后面有空格", "demo.png 1x, look/two.png 2x"], ["没写倍数", "demo.png, look/two.png"]])("srcset 里的图都装进去：%s", (_, srcset) => {
+    const web = packed({ [HTML]: `<!doctype html><img srcset="${srcset}">`, "assets/web/look/two.png": PNG });
+    expect([...web.matchAll(/data:image\/png;base64,[\w+/=]+/g)]).toHaveLength(2);
+    expect(web).not.toMatch(/\.png/);
+  });
+
+  test("网页里再套的网页，它自己引的样式和图也一直装到底", () => {
+    const web = packed({ [HTML]: `<!doctype html><iframe src="in/one.html"></iframe><iframe srcdoc="<img src='demo.png' alt='&amp;quot;'>"></iframe>`, "assets/web/in/one.html": `<link rel="stylesheet" href="../look/demo.css"><iframe src="two.html"></iframe>`, "assets/web/in/two.html": `<img src="../demo.png">` });
+    expect(web).toContain(`<img src='`.replace("'", "&quot;") + `data:image/png;base64,${PNG_BASE64}`);
+    const [one] = unpacked(web, "text/html"), [two] = unpacked(one!, "text/html");
+    expect(unpacked(one!, "text/css")[0]).toContain(`url(data:image/png;base64,${PNG_BASE64})`);
+    expect(two).toBe(`<img src="data:image/png;base64,${PNG_BASE64}">`);
+  });
+
+  test("注释里提到的文件不算引用", () => {
+    expect(packed({ [HTML]: `<!doctype html><!-- <img src="old.png"> --><style>/* url(old.png) @import "old.css" */ p { color: red }</style><link rel="stylesheet" href="a.css">`, "assets/web/a.css": `/* 以前是 url(old.png) */ p::before { content: "url(old.png)" }` })).toContain("color: red");
+  });
+
+  test.each([["it's"], ["a&b"], ["数 据"]])("文件名里有特别的字，网页块照样活，静止图也在：%s", name => {
+    const html = `assets/web/${name}.html`, poster = `assets/web/${name}.png`, dir = deck([page(demo({ html, poster }))], { ...FILES, [html]: "<p>动</p>", [poster]: PNG });
+    said(dir, ["build", dir]);
+    const built = readFileSync(join(dir, "index.html"), "utf8");
+    expect(Object.keys(sourcesIn(built))).toEqual([html]);
+    expect(built).toContain(`src="data:image/png;base64,${PNG_BASE64}"`);
+  });
+
   test("只给自己人看的网页块，对外版里一点都没有", () => {
     const dir = single(demo({ for: ["internal"] }));
     said(dir, ["build", dir, "--final"]);
@@ -109,6 +148,12 @@ describe("写坏了报清楚，拼装和转 PPTX 都停下", () => {
     ["没写大小", { bbox: undefined }, {}, "要写 bbox"],
     ["poster 不存在", { poster: "assets/web/none.png" }, {}, "找不到 poster 写的 assets/web/none.png"],
     ["HTML 引的文件找不到", {}, { [HTML]: `<img src="gone.png">` }, `${HTML} 引的 gone.png 找不到`],
+    ["srcset 里的图找不到", {}, { [HTML]: `<img srcset="demo.png 1x,gone.png 2x">` }, `${HTML} 引的 gone.png 找不到`],
+    ["引了本机的绝对地址", {}, { [HTML]: `<img src="file:///tmp/a.png">` }, `${HTML} 引的 file:///tmp/a.png 装不进网页`],
+    ["套着的网页引的图找不到", {}, { [HTML]: `<iframe src="in.html"></iframe>`, "assets/web/in.html": `<img src="gone.png">` }, "assets/web/in.html 引的 gone.png 找不到"],
+    ["两份样式互相引", {}, { "assets/web/look/more.css": `@import "demo.css";` }, "assets/web/look/demo.css → assets/web/look/more.css → assets/web/look/demo.css"],
+    ["套着的网页套回自己", {}, { [HTML]: `<iframe src="demo.html"></iframe>` }, `${HTML} → ${HTML}`],
+    ["url 里有空格又没加引号", {}, { [HTML]: `<style>p { background: url(a b.png) }</style>` }, `${HTML} 里的 url(a b.png) 写坏了`],
     ["HTML 引到 assets/ 外面", {}, { [HTML]: `<img src="../../deck.json">` }, `${HTML} 引的 ../../deck.json 不在 assets/ 里`],
   ])("%s", (_, block, files, why) => {
     const dir = deck([page(demo(block))], { ...FILES, ...files });
@@ -118,6 +163,26 @@ describe("写坏了报清楚，拼装和转 PPTX 都停下", () => {
       expect(done.err).toContain(at);
       expect(done.err).toContain(why);
     }
+  });
+
+  test.each([["网页块写的就是链接", { html: "assets/web/out.html" }, {}], ["HTML 引的是链接", {}, { [HTML]: `<img src="out.html">` }]])("assets/ 里的链接指到稿子外面：%s，停下", (_, block, files) => {
+    const dir = deck([page(demo(block))], { ...FILES, ...files }), outside = join(tempDir("forge-outside-"), "secret.html");
+    writeFileSync(outside, DEMO);
+    symlinkSync(outside, join(dir, "assets/web/out.html"));
+    for (const command of ["build", "pptx"]) {
+      const done = cli(dir, [command, dir]);
+      expect([done.code === 0, done.err]).toEqual([false, expect.stringContaining("是个链接，指到稿子目录外面")]);
+    }
+  });
+
+  test("改了大小，浏览器又开不起来：PPTX 里是提醒说的虚线框，不拉伸原来大小的那张图", () => {
+    const html = `<!doctype html><p>${crypto.randomUUID()}</p>`, box = (width: number) => deck([page(demo({ poster: undefined, bbox: [0, 0, width, 50] }))], { [HTML]: html });
+    const tmp = tempDir("forge-stills-"), env = { ...BROKEN_BROWSER, TMPDIR: tmp }, still = join(tmp, "deck-forge-stills", `${createHash("sha1").update(html).digest("hex")}-400x100.png`);
+    put("/", { [still]: PNG });
+    expect(pictures(box(200), env).map(p => Buffer.from(p.image).equals(PNG))).toEqual([true]);
+    const dir = box(80);
+    expect(pictures(dir, env)).toEqual([]);
+    expect(said(dir, ["pptx", dir], env)).toContain("只有一个虚线框");
   });
 
   test("没写 poster，浏览器又开不起来：照样拼和转，提醒缺静止图", () => {

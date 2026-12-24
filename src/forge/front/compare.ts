@@ -10,7 +10,7 @@ import { drawBanner, say } from "./notice.ts";
 import { commit, rebreak } from "./text.js";
 import { inMaster, onPages, ui } from "./ui.ts";
 
-export type Diff = { readonly id: string; readonly ts: string; readonly then: readonly string[]; readonly pages: readonly string[]; readonly other: readonly string[]; readonly reordered: boolean; readonly notes: NoteDiff };
+export type Diff = { readonly id: string; readonly ts: string; readonly then: readonly string[]; readonly pages: readonly string[]; readonly other: readonly string[]; readonly reordered: boolean; readonly notes: NoteDiff; readonly files: Readonly<Record<string, readonly string[]>> };
 type Drawn = { readonly secs: readonly string[]; readonly look: string; readonly fonts: string };
 type Past = { readonly name: string; readonly on: string | null; readonly lang: string; readonly node: HTMLElement };
 
@@ -129,18 +129,19 @@ function look(name: string): void {
   host.show(at);
 }
 const here = (name: string) => host.pages().includes(name);
-function differences({ id, then, pages, other, reordered, notes }: Diff): Item[] {
-  const order = (name: string) => numberIn(host.pages(), name) || numberIn(then, name) - 0.5;
+const words = ({ notes, files }: Diff, name: string) => [{ only: files[name] ? "讲稿不一样" : "只有讲稿不一样", also: "讲稿也不一样", same: "" }[notes[name] ?? "same"], files[name] ? "它用的文件变了" : ""].filter(Boolean).map(said => `，${said}`).join("");
+function differences(diff: Diff): Item[] {
+  const { id, then, pages, other, reordered, notes } = diff, order = (name: string) => numberIn(host.pages(), name) || numberIn(then, name) - 0.5;
   const rows = [...pages].sort((a, b) => order(a) - order(b)).map((name): Item => ({
-    label: here(name) ? `第 ${numberIn(host.pages(), name)} 页${then.includes(name) ? { only: "，只有讲稿不一样", also: "，讲稿也不一样", same: "" }[notes[name] ?? "same"] : "，那时还没有"}` : `那时的第 ${numberIn(then, name)} 页，现在删了`,
+    label: here(name) ? `第 ${numberIn(host.pages(), name)} 页${then.includes(name) ? words(diff, name) : "，那时还没有"}` : `那时的第 ${numberIn(then, name)} 页，现在删了`,
     on: past ? past.name === name : host.current().name === name,
     run: () => look(name),
   }));
   const rest = [...other, ...(reordered ? ["页的顺序"] : [])];
   return [...rows, ...(rows.length && rest.length ? ["-" as const] : []), ...rest.map((label): Item => ({ label, off: true })), ...(other.length || Object.keys(notes).length ? ["-" as const, { label: "看那时的整份稿子", run: () => lookWhole(id) }] : [])];
 }
-function told({ pages, other, reordered, notes }: Diff): string {
-  const seen = pages.filter(name => notes[name] !== "only").length;
+function told({ pages, other, reordered, notes, files }: Diff): string {
+  const seen = pages.filter(name => notes[name] !== "only" || files[name]).length;
   return [seen ? `${seen} 页` : "", Object.keys(notes).length ? "讲稿" : "", ...other, reordered ? "页的顺序" : ""].filter(Boolean).join("、");
 }
 

@@ -92,6 +92,20 @@ describe("拼进网页", () => {
     expect(plain).not.toContain("beforeprint\", rest");
   });
 
+  test("Windows 记事本存的样式开头有 BOM：装进去的没有它，第一条规则才有效", () => {
+    expect(sourcesIn(readFileSync(built(deck([page({ web: { css: CSS } })], { ...FILES, [CSS]: "\ufeff.b { color: red }" })), "utf8"))).toEqual({ [CSS]: ".b { color: red }" });
+  });
+
+  test("注释和字里提到的文件、@import、花括号都不算", () => {
+    const css = `/* url(old.png) @import "old.css"; { */ .b::after { content: "url(old.png) }" }`;
+    expect(sourcesIn(readFileSync(built(deck([page({ web: { css: CSS } })], { ...FILES, [CSS]: css })), "utf8"))).toEqual({ [CSS]: css });
+  });
+
+  test("文件名里有单引号，效果照样在", () => {
+    const css = "assets/web/it's.css", js = "assets/web/it's.js";
+    expect(Object.keys(sourcesIn(readFileSync(built(deck([page({ web: { css, js } })], { ...FILES, [css]: ".b { color: red }", [js]: "page.when" })), "utf8"))).sort()).toEqual([css, js]);
+  });
+
   test("只给自己人看的页，它的效果不进对外版", () => {
     const html = readFileSync(built(deck([page(), page({ web: WEB, for: ["internal"] })]), "--final"), "utf8");
     expect(html).not.toContain("show.css");
@@ -112,6 +126,9 @@ describe("写坏了报清楚，拼装和转 PPTX 都停下", () => {
     ["不在 assets/ 里", { js: "web/show.js" }, {}, "js 写的 web/show.js 不在 assets/ 里"],
     ["写反了", { css: JS }, {}, `css 写的 ${JS} 不是 CSS 文件`],
     ["花括号没配对，会漏到别的页", WEB, { [CSS]: `a { color: red } } b { content: "{" }` }, `${CSS} 里的花括号没配对`],
+    ["方括号没关上，后面的规则全丢", WEB, { [CSS]: `a { color: red }\n[data-id="n" { color: red }` }, `${CSS} 里的方括号没配对：第 2 行`],
+    ["圆括号没关上", WEB, { [CSS]: `a { width: calc(1px + 2px }` }, `${CSS} 里的圆括号没配对：第 1 行`],
+    ["引号没关上", WEB, { [CSS]: `a {\n  content: "x\n}` }, `${CSS} 写坏了：第 2 行`],
     ["@import", WEB, { [CSS]: `@import "more.css";`, "assets/web/more.css": "a { color: red }" }, `${CSS} 里不能写 @import`],
     ["样式引的图找不到", WEB, { [CSS]: `a { background: url(gone.png) }` }, `${CSS} 引的 gone.png 找不到`],
     ["脚本语法错，报第几行", WEB, { [JS]: `const a = 1;\nconst b = ;` }, `${JS} 写坏了：第 2 行`],

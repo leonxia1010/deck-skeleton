@@ -7,6 +7,8 @@ import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import type { Files } from "./patch.ts";
+import { filesUsed } from "./uses.ts";
+import { folded, onDisk } from "./webfile.ts";
 
 const LINE = "refs/deck-archive/main";
 const SOURCES = ["pages", "assets", DECK_FILE, CONFIG_FILE];
@@ -152,9 +154,18 @@ function touched(root: string, steps: readonly Step[]): Touched[] {
 const stamped = (seconds: string) => new Date(Number(seconds) * 1000).toISOString().slice(0, 19) + "Z";
 export const keptOn = (root: string, id: string) => stamped(git(root, ["log", "-1", "--format=%ct", id])!);
 
-export function differs(root: string, id: string): { id: string; ts: string; then: string[] } & Touched {
+function filesTurned(root: string, now: string, moves: readonly Move[]): Record<string, string[]> {
+  const turned = new Set(moves.filter(m => m.old !== m.new || folded(m.was) !== folded(m.path)).flatMap(m => [m.was, m.path]).map(folded)), shelf = onDisk(root);
+  return Object.fromEntries(Object.entries(textsIn(root, now)).filter(([file]) => isPage(file)).flatMap(([file, text]) => {
+    const files = filesUsed(shelf, rawIn(Buffer.from(text)) ?? undefined).filter(path => turned.has(folded(path)));
+    return files.length ? [[pageName(file), files]] : [];
+  }));
+}
+
+export function differs(root: string, id: string): { id: string; ts: string; then: string[]; files: Record<string, string[]> } & Touched {
   const now = treeNow(root), moves = movesBetween(root, onTheLine(root, id), now, "--find-renames=100%");
-  return { id, ts: keptOn(root, id), then: pagesIn(root, id), ...touched(root, [{ was: id, now, moves }])[0]! };
+  const { pages, ...rest } = touched(root, [{ was: id, now, moves }])[0]!, files = filesTurned(root, now, moves);
+  return { id, ts: keptOn(root, id), then: pagesIn(root, id), files, pages: [...new Set([...pages, ...Object.keys(files)])], ...rest };
 }
 
 export function timeline(root: string): Kept[] {
@@ -218,9 +229,9 @@ function newBytes(root: string, files: Files): Map<string, Uint8Array> {
   return bytes;
 }
 
-export function swappedIn(root: string, files: Files): Map<string, string> {
+export function swappedIn(root: string, files: Files): Map<string, { id: string; bytes: Uint8Array }> {
   const bytes = newBytes(root, files);
-  return new Map(files.flatMap(({ path, new: id }) => (id !== null && isText(path) ? [[path, Buffer.from(bytes.get(id)!).toString()] as const] : [])));
+  return new Map(files.flatMap(({ path, new: id }) => (id === null ? [] : [[path, { id, bytes: bytes.get(id)! }] as const])));
 }
 
 export function swapFiles(root: string, files: Files): string | undefined {

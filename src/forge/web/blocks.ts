@@ -9,7 +9,7 @@ import { type BBox, type Context, child, get, paint, resolveBbox, warn } from ".
 import { decodeUtf8, KeyError, mod, OSError, PythonTypeError, repr, splitWhitespace, str, toFloat, truthy, ValueError } from "../../python.ts";
 import { type Block, blockType, isObject, type Json, type JsonObject, SOURCE_KEY } from "../../pptx/schema.ts";
 import { ARROW_DIRECTIONS, outlineSvg, presetName, segmentsPath, shapeOutline } from "./geometry.ts";
-import { colorCss, escapeHtml, gradientStops, num, px } from "./paint.ts";
+import { colorCss, escapeHtml, fileMark, gradientStops, num, px } from "./paint.ts";
 import { renderChart } from "./chart.ts";
 import { renderTable } from "./table.ts";
 import { type Look, rectCss, textBoxHtml } from "./text.ts";
@@ -83,7 +83,7 @@ function draw(kind: string | null, block: Block, ctx: Context, web: Web): Part |
 
 function webHost(block: Block, still: Part | null): Part | null {
   if (still === null || typeof block._web !== "string") return still;
-  return { ...still, inner: `<div class="fz-web" data-web="${escapeHtml(block._web)}" style="position:absolute;inset:0">${still.inner}</div>` };
+  return { ...still, inner: `<div class="fz-web" ${fileMark("web", block._web)} style="position:absolute;inset:0">${still.inner}</div>` };
 }
 
 function wrap(block: Block, kind: string, part: Part): string {

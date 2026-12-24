@@ -263,6 +263,30 @@ describe.skipIf(!hasChrome())("改动历史里的存档（真浏览器）", () =
     expect({ ...after, [STORES]: "" }).toEqual({ ...before, [STORES]: "" });
   }));
 
+  test("页自己没变、它用的文件变了：对比里点出这一页，能只退它；别的页也在用的没动，说清是哪个", () => withDeck(async dir => {
+    const css = "assets/a.css", shared = "assets/all.js", page = SALES, index = (await run(`window.DECK.list().findIndex(s => s.dataset.page === 'sales')`)) + 1;
+    const files = (color: string, script: string) => [[css, `.b { color: ${color} }`], [shared, `page.when; // ${script}`]].forEach(([file, body]) => writeFileSync(join(dir, file!), body!));
+    const wear = (file: string, web: object) => writeFileSync(join(dir, file), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, file), "utf8")), web }));
+    files("red", "一");
+    wear(page, { css, js: shared });
+    wear(EXTRA, { js: shared });
+    builds(dir, 15);
+    const then = sources(dir);
+    files("blue", "二");
+    await run(`fetch('api/mtime').then(() => { window.oldPage = true; location.reload(); })`).catch(midReload);
+    await reloaded();
+    await go("sales");
+    await openHistory();
+    await until("这一份在历史里", async () => (await kept()).length > 3);
+    await onKept(1, "对比");
+    await until("对比条出来了", async () => (await bar()).includes("的存档对比"));
+    expect(await differences()).toContain(`第 ${index} 页，它用的文件变了`);
+    await click("#fe-banner .fe-b", "退回");
+    await restores(`只退第 ${index} 页`);
+    await toast(`${shared} 别的页也在用，没动`);
+    expect(sources(dir)).toEqual({ ...then, [shared]: Buffer.from("page.when; // 二").toString("base64") });
+  }));
+
   test("只退这一页，再在历史里撤掉，回到退之前", () => withDeck(async (dir, first) => {
     const before = sources(dir);
     await go("summary");

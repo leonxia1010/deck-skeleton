@@ -6,6 +6,7 @@ import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { type Choice, openMenu } from "./menu.ts";
 import { say } from "./notice.ts";
+import { stayed } from "../stayed.ts";
 import { revealSide } from "./ui.ts";
 
 type Kept = { readonly id: string; readonly ts: string; readonly kept_at: string; readonly first: boolean; readonly pages: readonly string[]; readonly other: readonly string[]; readonly reordered: boolean };
@@ -21,7 +22,8 @@ async function restore(id: string, page: string | null, said: string): Promise<v
   const { code, body } = await post("api/archive/restore", { id, ...(page === null ? {} : { page }), by: who() }).catch(() => ({ code: 0, body: { error: "没退成，本地服务停了" } }));
   hold(false);
   if (code !== 200) return say(body.error);
-  startOver(said);
+  const { left } = body.change.restore;
+  startOver(left ? `${said}。${stayed(left)}` : said);
 }
 export function startOver(said: string): void {
   try {

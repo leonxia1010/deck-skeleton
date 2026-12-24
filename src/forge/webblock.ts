@@ -3,14 +3,13 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
-import { blockWhere, type Deck, layersOf, type Raw } from "./deck.ts";
-import { frameOf } from "./frame.ts";
+import type { Deck, Raw } from "./deck.ts";
 import { GUEST_SCRIPT } from "./web/live.ts";
-import { escapeHtml, SCALE } from "./web/paint.ts";
-import { effectFaults, effectFiles } from "./effects.ts";
-import { pack, packedIn, wrongFile } from "./webfile.ts";
+import { fileMark } from "./web/paint.ts";
+import { effectFiles } from "./effects.ts";
+import { faultsIn, sizeOf, webBlocks } from "./uses.ts";
+import { onDisk, pack } from "./webfile.ts";
 
-type Placed = { where: string; block: Raw };
 type Shot = { page: string; html: string; out: string; width: number; height: number };
 
 const SHOTS = join(tmpdir(), "deck-forge-stills");
@@ -28,51 +27,22 @@ const SETTLE = `(async () => {
 })()`;
 
 const isWeb = (block: Raw) => block.html !== undefined;
-
-function webBlocks(deck: Deck): Placed[] {
-  const within = (list: readonly Raw[], where: (id: string | null) => string): Placed[] =>
-    list.flatMap(block => [...(isWeb(block) ? [{ where: where(typeof block.id === "string" ? block.id : null), block }] : []), ...(Array.isArray(block.group) ? within(block.group as Raw[], where) : [])]);
-  return [
-    ...layersOf(deck).flatMap(([name, layer]) => [...layer.blocks].flatMap(([lang, list]) => within(list, blockWhere(name, lang)))),
-    ...deck.pages.flatMap(page => [...page.sides].flatMap(([lang, side]) => within(side.blocks, blockWhere(`pages/${page.file}`, lang)))),
-  ];
-}
-
-function sizeOf(block: Raw): [width: number, height: number] | null {
-  const frame = frameOf(block);
-  return frame && frame[2] > 0 && frame[3] > 0 ? [Math.round(frame[2] * SCALE), Math.round(frame[3] * SCALE)] : null;
-}
-
-function faults(root: string, { where, block }: Placed): string[] {
-  const html = wrongFile(root, block.html, "html", "assets/web/demo.html", /\.html?$/i, " HTML 文件");
-  const said = [html, block.poster === undefined ? null : wrongFile(root, block.poster, "poster", "assets/web/demo.png", /\.(png|jpe?g|gif|webp|svg)$/i, "图片"), sizeOf(block) ? null : "要写 bbox，宽和高都大于 0"];
-  if (!html) {
-    try {
-      if (!/<[a-z!]/i.test(pack(root, block.html as string).text)) said.push(`html 写的 ${block.html} 不是 HTML 文件`);
-    } catch (e) {
-      if (!(e instanceof DeckError)) throw e;
-      said.push(e.message);
-    }
-  }
-  return said.filter(why => why !== null).map(why => `${where}：${why}`);
-}
-
 const shotOf = (sha: string, [width, height]: readonly [number, number]) => join(SHOTS, `${sha}-${width}x${height}.png`);
 
-function stillOf(root: string, block: Raw): string {
+function stillOf(root: string, block: Raw, editing: boolean): string {
   if (typeof block.poster === "string") return block.poster;
-  const missing = `${block.html} 的静止图`, size = sizeOf(block), packed = typeof block.html === "string" ? packedIn(root, block.html) : null;
-  if (!size || !packed) return missing;
-  const exact = shotOf(packed.sha, size);
+  const missing = `${block.html} 的静止图`, size = sizeOf(block);
+  if (!size || typeof block.html !== "string") return missing;
+  const { sha } = pack(onDisk(root), block.html), exact = shotOf(sha, size);
   if (existsSync(exact)) return exact;
-  const near = existsSync(SHOTS) ? readdirSync(SHOTS).find(name => name.startsWith(`${packed.sha}-`)) : undefined;
+  const near = editing && existsSync(SHOTS) ? readdirSync(SHOTS).find(name => name.startsWith(`${sha}-`)) : undefined;
   return near ? join(SHOTS, near) : missing;
 }
 
-export function asPicture(root: string, block: Raw): Raw {
-  if (Array.isArray(block.group)) return { ...block, group: (block.group as Raw[]).map(kid => asPicture(root, kid)) };
+export function asPicture(root: string, block: Raw, editing: boolean): Raw {
+  if (Array.isArray(block.group)) return { ...block, group: (block.group as Raw[]).map(kid => asPicture(root, kid, editing)) };
   if (!isWeb(block)) return block;
-  return { ...Object.fromEntries(CARRIED.flatMap(key => (block[key] === undefined ? [] : [[key, block[key]]]))), image: stillOf(root, block), _web: block.html! };
+  return { ...Object.fromEntries(CARRIED.flatMap(key => (block[key] === undefined ? [] : [[key, block[key]]]))), image: stillOf(root, block, editing), _web: block.html! };
 }
 
 async function shoot(shots: readonly Shot[]): Promise<string[]> {
@@ -107,12 +77,12 @@ async function shoot(shots: readonly Shot[]): Promise<string[]> {
 }
 
 export async function readyWeb(deck: Deck): Promise<string[]> {
-  const blocks = webBlocks(deck), wrong = [...blocks.flatMap(placed => faults(deck.root, placed)), ...effectFaults(deck)];
-  if (wrong.length) throw new DeckError(wrong.join("\n"));
+  const shelf = onDisk(deck.root), blocks = webBlocks(deck), wrong = faultsIn(shelf, deck);
+  if (wrong.length) throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
   const pages = [...new Set(blocks.map(({ block }) => block.html as string))];
-  const remote = [...pages, ...new Set(effectFiles(deck).map(([, path]) => path))].flatMap(page => pack(deck.root, page).remote.map(url => `${page} 引了网上的 ${url}，断网放映时出不来。存进 assets/ 再引`));
+  const remote = [...pages, ...new Set(effectFiles(deck).map(([, path]) => path))].flatMap(page => pack(shelf, page).remote.map(url => `${page} 引了网上的 ${url}，断网放映时出不来。存进 assets/ 再引`));
   const shots = new Map(blocks.filter(({ block }) => block.poster === undefined).map(({ block }) => {
-    const page = block.html as string, { text: html, sha } = pack(deck.root, page), [width, height] = sizeOf(block)!, out = shotOf(sha, [width, height]);
+    const page = block.html as string, { text: html, sha } = pack(shelf, page), [width, height] = sizeOf(block)!, out = shotOf(sha, [width, height]);
     return [out, { page, html, out, width, height }];
   }));
   const missing = [...shots.values()].filter(({ out }) => !existsSync(out));
@@ -121,10 +91,5 @@ export async function readyWeb(deck: Deck): Promise<string[]> {
 
 export function webSources(deck: Deck, drawn: string): Record<string, string> {
   const files = [...webBlocks(deck).map(({ block }) => ["web", block.html as string] as const), ...effectFiles(deck)];
-  return Object.fromEntries(files.filter(([key, path]) => drawn.includes(`data-${key}="${escapeHtml(path)}"`)).flatMap(([key, path]) => {
-    const packed = packedIn(deck.root, path);
-    return packed ? [[path, packed.text + (key === "web" ? GUEST_SCRIPT : "")]] : [];
-  }));
+  return Object.fromEntries(files.filter(([key, path]) => drawn.includes(fileMark(key, path))).map(([key, path]) => [path, pack(onDisk(deck.root), path).text + (key === "web" ? GUEST_SCRIPT : "")]));
 }
-
-export const webFilesIn = (root: string, page: string): string[] => packedIn(root, page)?.files ?? [];
