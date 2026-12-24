@@ -253,6 +253,15 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
     expect(await run(`(() => { const c = getComputedStyle(${HERE}.querySelector("[data-id=card]")); return [c.borderTopWidth, c.borderTopColor, c.borderLeftWidth, getComputedStyle(${HERE}.querySelector("[data-id=n]")).outlineColor, getComputedStyle(document.getElementById("stage")).outlineStyle]; })()`)).toEqual(["8px", "rgb(204, 51, 0)", "0px", "rgb(204, 51, 0)", "none"]);
   });
 
+  test("网页块装好以前静止图一直在", async () => {
+    const heavy = DEMO.replace("<script>", `<script>const from = performance.now(); while (performance.now() - from < 500);</script><script>`);
+    await open(built(deck([page([card()]), page([demo()])], { [HTML]: heavy })));
+    await run(`(() => { window.track = []; (function look() { const host = ${HERE}.querySelector(".fz-web"); if (host) { const frame = host.shadowRoot?.querySelector("iframe"); track.push([host.querySelector("img").getClientRects().length > 0, !!frame && getComputedStyle(frame).visibility === "visible"]); } requestAnimationFrame(look); })(); })()`);
+    await key("ArrowRight");
+    await until("换成活的", () => run(`track.length && track.at(-1)[1]`));
+    expect(await run(`[track.filter(([still, up]) => still === up).length, heard.includes("live")]`)).toEqual([0, true]);
+  });
+
   describe("网页块碰不到放映", () => {
     const FAKE = (id: string) => `<!doctype html><script>
       const say = what => parent.postMessage({ demo: what }, "*");

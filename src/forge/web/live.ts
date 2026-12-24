@@ -90,8 +90,9 @@ function forgeLive(): void {
     frame.setAttribute("sandbox", "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads");
     frame.allow = "autoplay; fullscreen";
     frame.srcdoc = page;
-    root.innerHTML = "<style>iframe{position:absolute;inset:0;width:100%;height:100%;border:0}slot{display:none}@media print{iframe{display:none}slot{display:contents}}</style><slot></slot>";
-    root.append(frame);
+    frame.onload = () => (frame.className = "up");
+    root.innerHTML = "<style>iframe{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden}.up{visibility:visible}.up+slot{display:none}@media print{iframe{display:none}.up+slot{display:contents}}</style><slot></slot>";
+    root.lastElementChild!.before(frame);
     frames.add(frame);
     return () => {
       frames.delete(frame);
