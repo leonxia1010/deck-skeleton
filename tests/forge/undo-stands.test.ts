@@ -53,6 +53,22 @@ describe("撤销以后整份稿子要站得住，站不住就不撤、说原因�
     expect(existsSync(join(deck.dir, PIC))).toBe(false);
   }, dir => writeFileSync(join(dir, PIC), SVG)));
 
+  test.each([PIC, `./${PIC}`])("撤掉退回一页会拿掉它带回来、后来别的页也用上的图，那一页写的是 %s", image => use(async deck => {
+    const id = await keptNow(deck);
+    deck.outside(SUMMARY, raw => raw.zh.blocks.pop());
+    drop(deck, PIC);
+    await seen(deck);
+    const back = await did(deck.post("/api/archive/restore", { id, page: "summary" }));
+    deck.outside(STORES, raw => raw.zh.blocks.push({ id: "pic", ...PICTURE, image }));
+    await refused(deck, back, `撤销以后 stores 这一页里用的 ${image} 就没了，没撤销。先把用它的地方换掉，或者把这个文件放回来`);
+    deck.outside(STORES, raw => raw.zh.blocks.pop());
+    expect((await undo(deck, back)).status).toBe(200);
+    expect(existsSync(join(deck.dir, PIC))).toBe(false);
+  }, dir => {
+    writeFileSync(join(dir, PIC), SVG);
+    rewrite(dir, SUMMARY, raw => raw.zh.blocks.push({ id: "pic", ...PICTURE }));
+  }));
+
   test("撤掉退回一页会让对外的版本一页都不剩", () => use(async deck => {
     const id = await keptNow(deck);
     await did(deck.change(SUMMARY, "page-for", { value: ["internal"] }));
