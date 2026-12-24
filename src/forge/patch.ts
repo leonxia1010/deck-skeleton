@@ -54,7 +54,7 @@ export function neighbours(blocks: readonly Raw[], k: number): { prev?: string |
 
 const flip = <T extends { old?: Json; new?: Json }>({ old, new: now, ...rest }: T) => ({ ...rest, ...(now === undefined ? {} : { old: now }), ...(old === undefined ? {} : { new: old }) });
 
-export const flipped = (files: Files): Files => files.map(({ path, old, new: now }) => ({ path, old: now, new: old }));
+const flipped = (files: Files): Files => files.map(({ path, old, new: now }) => ({ path, old: now, new: old }));
 
 export function inverse({ touches, cuts, pages, files, flaws }: Patch): Patch {
   return {

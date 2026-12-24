@@ -27,7 +27,7 @@ function spots(list: Json | undefined, within: Readers): Spot[] {
 const spotsIn = (page: Raw, lang: string): Spot[] => spots(isRaw(page[lang]) ? page[lang].blocks : undefined, readersOf(page.for));
 const buried = ({ within, own }: Spot): boolean => own !== null && meet(within, own)!.length === 0;
 
-export const unseen = (page: Raw, langs: readonly string[]): Set<string> => new Set(langs.flatMap(lang => spotsIn(page, lang).filter(buried).map(spot => JSON.stringify([lang, spot.id]))));
+const unseen = (page: Raw, langs: readonly string[]): Set<string> => new Set(langs.flatMap(lang => spotsIn(page, lang).filter(buried).map(spot => JSON.stringify([lang, spot.id]))));
 
 export function seenByNone(page: Raw, langs: readonly string[], audiences: readonly string[]): [lang: string, id: string][] {
   const left = (node: Raw, who: readonly string[]) => who.filter(a => readersOf(node.for)?.includes(a) ?? true);

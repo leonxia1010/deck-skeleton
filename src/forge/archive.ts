@@ -18,7 +18,7 @@ type Move = { was: string; path: string; old: string | null; new: string | null 
 
 const git = (root: string, args: string[], how: Parameters<typeof gitBytes>[2] = {}) => gitBytes(root, args, how)?.toString().trim() ?? null;
 const parts = (bytes: string) => bytes.split("\0").filter(Boolean);
-export const isSource = (path: string) => path === DECK_FILE || path === CONFIG_FILE || isPage(path);
+export const isText = (path: string) => path === DECK_FILE || path === CONFIG_FILE || isPage(path);
 export const isPage = (path: string) => /^pages\/[^/]+\.forge$/.test(path);
 
 function fed(root: string, args: string[], stdin: string, index?: string): Buffer {
@@ -177,7 +177,7 @@ export function namesEver(root: string): string[] {
 export const filesIn = (root: string, tree: string): Map<string, string> => new Map(parts(gitBytes(root, ["ls-tree", "-r", "-z", tree])!.toString()).map(line => [line.slice(line.indexOf("\t") + 1), line.split(/[ \t]/)[2]!]));
 
 export function textsIn(root: string, tree: string): Record<string, string> {
-  const files = [...filesIn(root, tree)].filter(([path]) => isSource(path)), bytes = blobs(root, files.map(([, id]) => id));
+  const files = [...filesIn(root, tree)].filter(([path]) => isText(path)), bytes = blobs(root, files.map(([, id]) => id));
   return Object.fromEntries(files.map(([path, id]) => [path, bytes.get(id)!.toString()]));
 }
 
@@ -220,7 +220,7 @@ function newBytes(root: string, files: Files): Map<string, Uint8Array> {
 
 export function swappedIn(root: string, files: Files): Map<string, string> {
   const bytes = newBytes(root, files);
-  return new Map(files.flatMap(({ path, new: id }) => (id !== null && isSource(path) ? [[path, Buffer.from(bytes.get(id)!).toString()] as const] : [])));
+  return new Map(files.flatMap(({ path, new: id }) => (id !== null && isText(path) ? [[path, Buffer.from(bytes.get(id)!).toString()] as const] : [])));
 }
 
 export function swapFiles(root: string, files: Files): string | undefined {

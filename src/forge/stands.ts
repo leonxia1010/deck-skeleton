@@ -9,7 +9,7 @@ import { validateDocument } from "../pptx/parser.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
 import { isPage, swappedIn } from "./archive.ts";
 import { seenByNone } from "./audience.ts";
-import { CONFIG_FILE, configOf, type Deck, DECK_FILE, isRaw, type Json, loadDeck, pageFiles, type Raw } from "./deck.ts";
+import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, pageFiles, type Raw } from "./deck.ts";
 import { flatten } from "./flatten.ts";
 import type { Files } from "./patch.ts";
 import { renderDeckHtml } from "./web/render.ts";
