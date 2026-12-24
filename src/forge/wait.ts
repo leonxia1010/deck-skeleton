@@ -180,7 +180,7 @@ function workOf(root: string, turn: Parameters<typeof around>[1]): Pick<Done, "p
   if (!before) return { left: [] };
   try {
     const { finished, busy } = around(root, turn);
-    return worked(root, before, ts, finished, busy);
+    return worked(before, snapshot(root), ts, finished, busy);
   } catch (e) {
     if (!(e instanceof BrokenFile)) throw e;
     return { left: [] };

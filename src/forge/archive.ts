@@ -30,10 +30,15 @@ const quoted = (path: string) => (/[\x00-\x1f"]/.test(path) ? JSON.stringify(pat
 
 const hashed = new Map<string, { stamp: string; id: string }>();
 
+function stampOf(at: string): string | null {
+  const st = statSync(at, { bigint: true, throwIfNoEntry: false });
+  return st?.isFile() ? [st.ino, st.size, st.mtimeNs, st.ctimeNs].join(" ") : null;
+}
+
 function idsOf(root: string, paths: readonly string[]): [path: string, id: string][] {
   const files = paths.flatMap(path => {
-    const st = statSync(join(root, path), { bigint: true, throwIfNoEntry: false });
-    return st?.isFile() ? [{ path, at: join(root, path), stamp: [st.ino, st.size, st.mtimeNs, st.ctimeNs].join(" ") }] : [];
+    const at = join(root, path), stamp = stampOf(at);
+    return stamp === null ? [] : [{ path, at, stamp }];
   });
   const fresh = files.filter(f => hashed.get(f.at)?.stamp !== f.stamp);
   const ids = fed(root, ["hash-object", "-w", "--no-filters", "--stdin-paths"], fresh.map(f => quoted(f.path) + "\n").join("")).toString().trim().split("\n");
@@ -168,12 +173,18 @@ export function namesEver(root: string): string[] {
   return [...new Set(paths.map(path => path.trim()).filter(isPage).map(pageName))];
 }
 
+export const filesIn = (root: string, tree: string): Map<string, string> => new Map(parts(gitBytes(root, ["ls-tree", "-r", "-z", tree])!.toString()).map(line => [line.slice(line.indexOf("\t") + 1), line.split(/[ \t]/)[2]!]));
+
+export function textsIn(root: string, tree: string): Record<string, string> {
+  const files = [...filesIn(root, tree)].filter(([path]) => path === DECK_FILE || isPage(path)), bytes = blobs(root, files.map(([, id]) => id));
+  return Object.fromEntries(files.map(([path, id]) => [path, bytes.get(id)!.toString()]));
+}
+
 export function layOut(root: string, id: string, into: string): void {
-  const files = parts(gitBytes(root, ["ls-tree", "-r", "-z", onTheLine(root, id)])!.toString()).map(line => ({ path: line.slice(line.indexOf("\t") + 1), id: line.split(/[ \t]/)[2]! }));
-  const bytes = blobs(root, files.map(f => f.id));
-  for (const f of files) {
-    mkdirSync(dirname(join(into, f.path)), { recursive: true });
-    writeFileSync(join(into, f.path), bytes.get(f.id)!);
+  const files = filesIn(root, onTheLine(root, id)), bytes = blobs(root, files.values());
+  for (const [path, blob] of files) {
+    mkdirSync(dirname(join(into, path)), { recursive: true });
+    writeFileSync(join(into, path), bytes.get(blob)!);
   }
 }
 
@@ -183,7 +194,9 @@ const there = (root: string, path: string) => path.normalize().split("/").every(
 export function movedOn(root: string, files: Files): string | undefined {
   const idOf = (path: string) => {
     if (!there(root, path)) return null;
-    const bytes = readFileSync(join(root, path));
+    const at = join(root, path), known = hashed.get(at);
+    if (known && known.stamp === stampOf(at)) return known.id;
+    const bytes = readFileSync(at);
     return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
   };
   return files.find(({ path, old }) => idOf(path) !== old)?.path;
@@ -198,9 +211,11 @@ function openDir(root: string, dir: string): void {
   if (!beside.some(n => n.normalize() === name)) renameSync(join(root, up, beside[0]!), at);
 }
 
-export function swapFiles(root: string, files: Files): void {
+export function swapFiles(root: string, files: Files): string | undefined {
   const wanted = files.flatMap(f => f.new ?? []), bytes = blobs(root, wanted);
   if (!wanted.every(id => bytes.has(id))) throw new ArchiveError("这条改动要用的存档不在这份稿子的 git 里了");
+  const late = movedOn(root, files);
+  if (late) return late;
   for (const { path, new: id } of files) if (id === null) rmSync(join(root, path), { force: true });
   for (const { path, new: id } of files) {
     if (id === null) continue;
@@ -209,4 +224,5 @@ export function swapFiles(root: string, files: Files): void {
     writeFileSync(tmp, bytes.get(id)!);
     renameSync(tmp, join(root, path));
   }
+  return undefined;
 }

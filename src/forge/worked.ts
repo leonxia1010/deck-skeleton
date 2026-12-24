@@ -120,8 +120,8 @@ function turnedPages(was: Book, now: Book, original: Book, moved: boolean): Patc
   return { before, after, bodies: Object.fromEntries([...gone.map(name => [name, was.get(name)!.text]), ...made.map(name => [name, now.get(name)!.text])]) };
 }
 
-export function worked(root: string, before: Texts, since: string, finished: readonly Finished[], busy: ReadonlySet<string>): { patch: Patch; left: string[] } {
-  const now = snapshot(root), first = bookFrom(before), last = bookFrom(now);
+export function worked(before: Texts, now: Texts, since: string, finished: readonly Finished[], busy: ReadonlySet<string>): { patch: Patch; left: string[] } {
+  const first = bookFrom(before), last = bookFrom(now);
   const user = byUser(historyIn(before[HISTORY]), historyIn(now[HISTORY]), Date.parse(since));
   const others = finished.map((f): Effect => ({ ts: Date.parse(f.ts), lists: f.patch.pages !== undefined, config: false, run: (book, forward) => patched(book, forward ? f.patch : inverse(f.patch)) }));
   const effects = [...user, ...others].sort((a, b) => a.ts - b.ts);
