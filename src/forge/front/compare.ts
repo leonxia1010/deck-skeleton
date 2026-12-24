@@ -47,9 +47,17 @@ export async function diffWith(id: string): Promise<Diff | null> {
   const { code, body } = await get(`api/archive/compare?id=${id}`).catch(() => ({ code: 0, body: { error: "本地服务停了" } }));
   if (code === 200) return body;
   say(body.error);
+  if (code === 409 && id === held()) endCompare();
   return null;
 }
 
+function held(): string | null {
+  try {
+    return sessionStorage.getItem(HELD);
+  } catch {
+    return null;
+  }
+}
 function hold(next: Diff | null): void {
   diff = next;
   paint();
@@ -164,10 +172,7 @@ export function compareBar(): HTMLElement[] {
 
 export function mountCompare(): void {
   document.head.append(fonts);
-  let id: string | null = null;
-  try {
-    id = sessionStorage.getItem(HELD);
-  } catch {}
+  const id = held();
   if (id) void compareWith(id);
   let waiting = 0;
   document.addEventListener("deck:swap", () => {

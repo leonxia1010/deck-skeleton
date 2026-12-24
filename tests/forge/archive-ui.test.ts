@@ -227,6 +227,26 @@ describe.skipIf(!hasChrome())("改动历史里的存档（真浏览器）", () =
     expect([whole.includes(NOTE), whole.includes(QUIET)]).toEqual([true, false]);
   }));
 
+  test("记着的那份存档不在这份稿子里：说一次就忘掉，再打开不再弹；服务停了不算找不到", () => withDeck(async () => {
+    const refresh = async () => {
+      await run(`window.oldPage = true, location.reload()`).catch(midReload);
+      await reloaded();
+    };
+    const MISSING = "没有这一份存档";
+    await run(`sessionStorage.setItem('deck-forge-compare:' + location.pathname, ${js("0".repeat(40))})`);
+    await refresh();
+    await toast(MISSING);
+    await refresh();
+    await Bun.sleep(800);
+    expect([await bar(), (await ui.shownToast()) || ""]).toEqual(["", ""]);
+    await compares();
+    await refresh();
+    await until("刷新后还在比那一份", async () => (await bar()).includes("的存档对比"));
+    await run(`window.fetch = () => Promise.reject(new Error("停了")), document.dispatchEvent(new CustomEvent('deck:swap'))`);
+    await toast("本地服务停了");
+    expect(await bar()).toContain("的存档对比");
+  }));
+
   test("现在删掉的页也能看那时的，再放回原来的位置；别的页一个字节都没动", () => withDeck(async (dir, first) => {
     const before = sources(dir);
     await compares();
