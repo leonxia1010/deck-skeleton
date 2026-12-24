@@ -173,6 +173,21 @@ describe("改讲稿", () => {
       expect(list).toContain("[改讲稿] zh「乙」→「乙二」（待同步：en，");
     }));
 
+  test("单独撤一条讲稿的标记，按内容认出是哪一条：前面插过、后面删过，去掉的还是它的；字又改过就认不出，不撤，说原因", () =>
+    Service.use(async deck => {
+      const mine = { for: ["internal"] }, write = async (...value: Block[]) => (await deck.change(SUMMARY, "notes", { value })).body.change.id as string;
+      await write({ text: "甲" }, { text: "乙" });
+      const marked = await write({ text: "甲", ...mine }, { text: "乙" });
+      await write({ text: "底价三百万", ...mine }, { text: "甲", ...mine });
+      expect((await deck.post("/api/undo", { id: marked })).status).toBe(200);
+      expect(notes(deck, SUMMARY, "zh")).toEqual([{ text: "底价三百万", ...mine }, { text: "甲" }]);
+      expect((await deck.post("/api/redo")).status).toBe(200);
+      expect(notes(deck, SUMMARY, "zh")).toEqual([{ text: "底价三百万", ...mine }, { text: "甲", ...mine }]);
+      await write({ text: "甲换了说法", ...mine }, { text: "底价三百万", ...mine });
+      const now = deck.text(SUMMARY), back = await deck.post("/api/undo", { id: marked });
+      expect([back.status, back.body.error, deck.text(SUMMARY)]).toEqual([409, `${SUMMARY} 的讲稿 在这之后又改过了，撤销不了。先把它改回去，或者不撤销这一条`, now]);
+    }));
+
   test("AI 同时改了页上的块，两边都在；AI 同时改了讲稿，不盖掉，说了原因", () =>
     Service.use(async deck => {
       const rev = await deck.rev(SUMMARY);

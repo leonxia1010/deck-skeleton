@@ -209,7 +209,7 @@ function merge(now: Json | undefined, from: Json | undefined, to: Json | undefin
     const out: Raw = { ...now };
     for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
       if (same(from[k], to[k])) continue;
-      const got = merge(now[k], from[k], to[k]);
+      const got = (k === "notes" ? mergeNotes : merge)(now[k], from[k], to[k]);
       if (got === CLASH) return CLASH;
       if (got === undefined) delete out[k];
       else out[k] = got;
@@ -217,6 +217,29 @@ function merge(now: Json | undefined, from: Json | undefined, to: Json | undefin
     return out;
   }
   return CLASH;
+}
+
+function noteAt(notes: readonly Json[], note: Json, k: number): number {
+  for (const alike of [same, (a: Json, b: Json) => isRaw(a) && isRaw(b) && a.text === b.text]) {
+    const hits = notes.flatMap((x, at) => (alike(x, note) ? [at] : []));
+    if (hits.includes(k)) return k;
+    if (hits.length) return hits.length === 1 ? hits[0]! : -1;
+  }
+  return -1;
+}
+
+function mergeNotes(now: Json | undefined, from: Json | undefined, to: Json | undefined): Json | undefined | typeof CLASH {
+  if (same(now, from)) return to;
+  if (!Array.isArray(now) || !Array.isArray(from) || !Array.isArray(to) || from.length !== to.length) return CLASH;
+  const out = [...now], taken = new Set<number>();
+  for (const [k, note] of from.entries()) {
+    if (same(note, to[k])) continue;
+    const at = noteAt(now, note, k), got = at < 0 || taken.has(at) ? CLASH : merge(now[at], note, to[k]);
+    if (got === CLASH || got === undefined) return CLASH;
+    taken.add(at);
+    out[at] = got;
+  }
+  return out;
 }
 
 function putFirst(o: Raw, key: string, value: Json): void {
