@@ -78,9 +78,8 @@ export function working(): boolean {
   return (ui.view.at === "edit" || ui.view.at === "master") && mode.is === "idle" && !lookingBack();
 }
 type Webkit = { readonly webkitFullscreenElement?: Element | null; readonly webkitRequestFullscreen?: () => void; readonly webkitExitFullscreen?: () => void };
-export function full(): boolean {
-  return !!(document.fullscreenElement ?? (document as Webkit).webkitFullscreenElement);
-}
+const filling = () => document.fullscreenElement ?? (document as Webkit).webkitFullscreenElement ?? null;
+export const full = (): boolean => filling() !== null;
 
 export function go(goal: Goal): void {
   if (goal.at === ui.view.at && goal.at !== "over") return;
@@ -231,7 +230,7 @@ export function backToEdit(): void {
   if (full()) leaveScreen();
 }
 
-let staying = false;
+let staying = false, filled = false;
 function fillScreen(): void {
   const root = document.documentElement as HTMLElement & Webkit;
   if (root.requestFullscreen) root.requestFullscreen().catch(noScreen);
@@ -257,7 +256,9 @@ export function switchScreen(): void {
   else fillScreen();
 }
 function onScreenChange(): void {
-  if (!full() && !staying && base.at === "show" && base.from === "edit") over ? closeOverview() : go({ at: "edit" });
+  const left = filled && !full();
+  filled = !left && (filled || filling() === document.documentElement);
+  if (left && !staying && base.at === "show" && base.from === "edit") over ? closeOverview() : go({ at: "edit" });
   staying = false;
   refresh();
 }

@@ -358,4 +358,20 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
     await press("ArrowRight", 39);
     await until("翻过去", () => run(`DECK.current().name === "p2"`));
   });
+
+  test("不全屏放映，网页块自己全屏再退出：还在放映；放映自己全屏时块全屏过，最后退出全屏才回编辑视图", async () => {
+    await serving(deck([page([demo()])]), async base => {
+      await open(`${base}/?nofs#1`);
+      await until("进编辑视图", () => ui.editing());
+      await ui.command("show-from-current");
+      await until("活", () => run(`${alive} === 1`));
+      const screen = async (what: string) => {
+        await run(`(${what}, new Promise(done => setTimeout(() => done(1), 100)))`);
+        return ui.editing();
+      };
+      const block = `${HERE}.querySelector(".fz-web").requestFullscreen()`, whole = `document.documentElement.requestFullscreen()`, leave = `document.exitFullscreen()`;
+      expect([await screen(block), await screen(leave)]).toEqual([false, false]);
+      expect([await screen(whole), await screen(block), await screen(whole), await screen(leave)]).toEqual([false, false, false, true]);
+    });
+  });
 });
