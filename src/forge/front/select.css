@@ -14,6 +14,7 @@
 #fe-hover{display:none;position:fixed;z-index:16;pointer-events:none;box-shadow:0 0 0 1.5px var(--fe-blue)}
 #sh-marks :is(i,b){position:fixed;z-index:17;pointer-events:none;box-shadow:0 0 0 2px var(--fe-blue)}
 #sh-marks b{box-shadow:0 0 0 1px var(--fe-blue)}
+#sh-marks .fe-readers{position:fixed;z-index:15;pointer-events:none;padding:0 6px;border-radius:5px 5px 0 0;translate:-100% -100%;background:#5e5e5e;color:#fff;font:500 11px/16px -apple-system,"PingFang SC",sans-serif;white-space:nowrap}
 #sh-lasso{display:none;position:fixed;z-index:18;pointer-events:none;border:1px solid var(--fe-blue);background:rgba(64,123,217,.14)}
 #sh-guides i{display:none;position:fixed;z-index:18;pointer-events:none;background:#e0413a}
 #sh-box .sh-rowbtn{position:absolute;left:-46px;display:flex;pointer-events:auto;translate:0 -50%;border-radius:7px;background:#fff;box-shadow:var(--fe-lift)}

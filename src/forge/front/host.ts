@@ -2,7 +2,7 @@ export type Current = { readonly index: number; readonly lang: string; readonly 
 export type Anchor = { e: string | null; tag: string; text: string };
 export type Box = { x: number; y: number; w: number; h: number };
 export type PageNotes = Record<string, Record<string, string>>;
-export type Version = { readonly id: string; readonly same: string; readonly name: { readonly zh?: string; readonly en?: string }; readonly audience: string };
+export type Version = { readonly id: string; readonly same: string; readonly name: { readonly zh?: string; readonly en?: string }; readonly audience: string; readonly notes: string | false };
 type Facts = {
   readonly id: string;
   readonly size: readonly [number, number];
@@ -42,7 +42,6 @@ type Borrowed = Facts & Partial<Handles> & {
   refilter?: () => void;
   restep?: () => void;
   setNotes?: (on: boolean) => void;
-  noteFilter?: (html: string) => string;
 };
 
 const D = (globalThis as unknown as { DECK: Borrowed }).DECK;
@@ -70,12 +69,8 @@ export const servedMtime = () => D.servedMtime;
 
 export const pages = (): readonly string[] => D.pages;
 export const setPages = (names: string[]) => void (D.pages = names);
-export const putNotes = (notes: PageNotes) => void (D.notes && Object.assign(D.notes, notes));
+export const putNotes = (names: readonly string[], notes: PageNotes) => void (D.notes && Object.assign(D.notes, Object.fromEntries(names.map(name => [name, {}])), notes));
 
-export function notesHere(): string {
-  const { name, lang } = current(), html = D.notes?.[name ?? ""]?.[lang] ?? "";
-  return D.noteFilter ? D.noteFilter(html) : html;
-}
 export const notesOpen = () => document.body.classList.contains("nt-open");
 export const versionHasNotes = () => !document.body.classList.contains("v-nonotes");
 export const canShowNotes = () => !!byId("ntb");

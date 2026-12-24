@@ -3,6 +3,7 @@ import { dirtyState } from "./chrome.ts";
 import * as host from "./host.ts";
 import { type Choice, type Item, openMenu, type Spot } from "./menu.ts";
 import { t } from "./dom.js";
+import { pageReaders } from "./readers.ts";
 import { colour } from "./text.js";
 import { editing, onPages } from "./ui.ts";
 
@@ -105,6 +106,7 @@ export function pageMenu(at: Spot, pages: string, hidden: boolean): void {
     menuItem("page-hide", { label: `${hidden ? "取消隐藏" : "隐藏"}${pages}` }),
     menuItem("show-from-current"),
     menuItem("page-layout-menu"),
+    { label: "给谁看", sub: pageReaders() },
     "-",
     { label: "移动", sub: [step("往前一格", "ArrowUp", "⌘↑"), step("往后一格", "ArrowDown", "⌘↓")] },
     "-",

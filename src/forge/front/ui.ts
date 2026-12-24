@@ -9,6 +9,7 @@ import { closeMenu } from "./menu.ts";
 import { closeModal } from "./modal.ts";
 import { MV_NO, say } from "./notice.ts";
 import { drawOverview } from "./overview.ts";
+import { settleNote } from "./page-notes.ts";
 import { buildThumbs, lastList, layoutHere, markCur } from "./pages.js";
 import { hintTouch, showRoom } from "./show.ts";
 import { seatPanel } from "./side.ts";
@@ -83,6 +84,7 @@ export function full(): boolean {
 export function go(goal: Goal): void {
   if (goal.at === ui.view.at && goal.at !== "over") return;
   commit();
+  settleNote();
   setAsking(false);
   if (goal.at === "over") {
     if (!inMaster()) setOver(true);
@@ -259,6 +261,7 @@ function onScreenChange(): void {
 }
 
 export function openSide(panel: Panel): void {
+  settleNote();
   const wasOpen = side !== null;
   side = lastSide = offered(panel) ? panel : "comments";
   if (wasOpen) return redrawSide();
@@ -267,6 +270,7 @@ export function openSide(panel: Panel): void {
 }
 export function closeSide(): void {
   if (!side) return;
+  settleNote();
   side = null;
   enter({ is: "idle" });
   slide();
