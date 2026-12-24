@@ -22,20 +22,13 @@ function forgeEffects(given: readonly string[]): void {
     return made;
   }
 
-  function scoped(css: string): string {
-    const sheet = new CSSStyleSheet(), text = (rules: CSSRule[]) => rules.map(rule => rule.cssText).join("\n");
-    sheet.replaceSync(css);
-    const named = (rule: CSSRule) => rule instanceof CSSKeyframesRule || rule instanceof CSSFontFaceRule || rule instanceof CSSPropertyRule;
-    const rules = [...sheet.cssRules];
-    return `${text(rules.filter(named))}\n@scope{${text(rules.filter(rule => !named(rule)))}}`;
-  }
-
   D.dress = slide => {
     const { css = "", js = "" } = slide.dataset, style = D.web?.[css], script = D.web?.[js];
     if (style === undefined && script === undefined) return;
     const still = [...slide.childNodes], sheet = document.createElement("style");
     slide.replaceChildren(...still.map(copyOf), sheet);
-    sheet.textContent = scoped(style ?? "");
+    sheet.textContent = `@scope{${style ?? ""}\n}`;
+    while (sheet.sheet!.cssRules.length > 1) sheet.sheet!.deleteRule(1);
     const acting = () => sheet.parentNode === slide;
     slide.cloneNode = deep => {
       const copy = Element.prototype.cloneNode.call(slide, deep && !acting()) as HTMLElement;
