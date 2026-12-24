@@ -1,0 +1,147 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { formatForge } from "../../src/forge/format.ts";
+import { cleanUp, spawn } from "../harness.ts";
+import { type Block, DECK, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
+
+afterAll(cleanUp);
+
+const use = (run: (deck: Service) => Promise<void>, prepare: (dir: string) => void = () => {}) => Service.use(run, dir => {
+  prepare(dir);
+  expect(spawn(["git", "init", "-q"], dir).code).toBe(0);
+});
+const PIC = "assets/pic.svg", SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`;
+const PICTURE = { image: PIC, bbox: [10, 10, 50, 50] };
+const UNSEEN = "撤销以后有的内容哪个版本都看不到，没撤销。先把里面或外面标的那一处改掉";
+
+const pages = (deck: Service) => readdirSync(join(deck.dir, "pages")).sort().map(f => `pages/${f}`);
+const all = (deck: Service) => Object.fromEntries([...pages(deck), DECK, "deck.json", ...(existsSync(join(deck.dir, PIC)) ? [PIC] : [])].map(f => [f, deck.text(f)]));
+const seen = (deck: Service) => deck.call("GET", "/api/mtime");
+const put = (deck: Service, file: string, body: string) => writeFileSync(join(deck.dir, file), body);
+const drop = (deck: Service, file: string) => rmSync(join(deck.dir, file));
+
+async function keptNow(deck: Service): Promise<string> {
+  await seen(deck);
+  return (await deck.call("GET", "/api/archives")).body.timeline[0].id;
+}
+
+async function did(asked: Promise<{ status: number; body: Block }>): Promise<string> {
+  const { status, body } = await asked;
+  expect([status, body.error]).toEqual([200, undefined]);
+  return body.change.id;
+}
+
+const undo = (deck: Service, id?: string) => deck.post("/api/undo", id === undefined ? undefined : { id });
+
+async function refused(deck: Service, id: string, why: string): Promise<void> {
+  const before = all(deck), { status, body } = await undo(deck, id);
+  expect([status, body.error]).toEqual([409, why]);
+  expect(all(deck)).toEqual(before);
+}
+
+describe("撤销以后整份稿子要站得住，站不住就不撤、说原因、文件不动", () => {
+  test("撤掉退回会拿掉正在用的图", () => use(async deck => {
+    const id = await keptNow(deck);
+    drop(deck, PIC);
+    await seen(deck);
+    const back = await did(deck.post("/api/archive/restore", { id }));
+    deck.outside(STORES, raw => raw.zh.blocks.push({ id: "pic", ...PICTURE }));
+    await refused(deck, back, `撤销以后 stores 这一页里用的 ${PIC} 就没了，没撤销。先把用它的地方换掉，或者把这个文件放回来`);
+    deck.outside(STORES, raw => raw.zh.blocks.pop());
+    expect((await undo(deck, back)).status).toBe(200);
+    expect(existsSync(join(deck.dir, PIC))).toBe(false);
+  }, dir => writeFileSync(join(dir, PIC), SVG)));
+
+  test("撤掉退回一页会让对外的版本一页都不剩", () => use(async deck => {
+    const id = await keptNow(deck);
+    await did(deck.change(SUMMARY, "page-for", { value: ["internal"] }));
+    await seen(deck);
+    const back = await did(deck.post("/api/archive/restore", { id, page: "summary" }));
+    for (const file of pages(deck)) if (file !== SUMMARY) await did(deck.change(file, "page-for", { value: ["internal"] }));
+    await refused(deck, back, "这样「对外」「讲者」就一页都不剩了，没做");
+  }));
+
+  test("撤掉删块会放回一块哪个版本都看不到的", () => use(async deck => {
+    await did(deck.change(SUMMARY, "for", { id: "c1-body", value: ["internal"] }));
+    const gone = await did(deck.change(SUMMARY, "delete", { id: "c1-body" }));
+    await did(deck.change(SUMMARY, "page-for", { value: ["external"] }));
+    await refused(deck, gone, UNSEEN);
+  }));
+
+  test("撤掉删块会放回一块用着没了的样式的，拼不出来", () => use(async deck => {
+    const gone = await did(deck.change(SUMMARY, "delete", { id: "c1-body" }));
+    deck.outside(DECK, raw => delete raw.styles.mine);
+    const { status, body } = await undo(deck, gone);
+    expect([status, body.error]).toEqual([409, expect.stringContaining("撤销以后稿子拼不出来，没撤销：")]);
+    expect(deck.block(SUMMARY, "zh", "c1-body")).toBeUndefined();
+  }, dir => {
+    rewrite(dir, DECK, raw => void (raw.styles = { ...raw.styles, mine: "20pt" }));
+    rewrite(dir, SUMMARY, raw => void (named(raw.zh.blocks, "c1-body").st = "@mine"));
+  }));
+
+  test("整份退回带走了给合作方的版本，撤掉以后又会有只给他们看、哪个版本都没有的块", () => use(async deck => {
+    const versions = { internal: { name: "对内", audience: "internal" }, external: { name: "对外", audience: "external" } };
+    const old = JSON.parse(deck.text("deck.json"));
+    put(deck, "deck.json", JSON.stringify({ ...old, versions: { ...versions, partner: { name: "合作方", audience: "partner" } } }));
+    const id = await keptNow(deck);
+    put(deck, "deck.json", JSON.stringify({ ...old, versions }));
+    await seen(deck);
+    const back = await did(deck.post("/api/archive/restore", { id }));
+    await did(deck.change(SUMMARY, "for", { id: "c1-body", value: ["partner"] }));
+    await refused(deck, back, UNSEEN);
+  }));
+});
+
+describe("本来就有毛病的稿子，刚做的一步总能撤回去、再重做", () => {
+  const round = async (deck: Service, file: string, op: string, more: Record<string, unknown>) => {
+    const before = all(deck);
+    await did(deck.change(file, op, more));
+    const after = all(deck);
+    expect([(await undo(deck)).body.error, all(deck)]).toEqual([undefined, before]);
+    expect([(await deck.post("/api/redo")).body.error, all(deck)]).toEqual([undefined, after]);
+  };
+  const dress = (run: (raw: Block) => void) => (dir: string) => {
+    rewrite(dir, SUMMARY, run);
+    writeFileSync(join(dir, SUMMARY), formatForge(JSON.parse(readFileSync(join(dir, SUMMARY), "utf8"))));
+  };
+
+  test("页里有一张早就找不到的图：删掉这一页", () => use(async deck => {
+    await round(deck, SUMMARY, "page-del", { pages: pages(deck) });
+  }, dress(raw => raw.zh.blocks.push({ id: "pic", ...PICTURE }))));
+
+  test("页里有一块早就哪个版本都看不到：把它改成都能看，把它删掉", () => use(async deck => {
+    await round(deck, SUMMARY, "for", { id: "c1-body", value: null });
+    await undo(deck);
+    await round(deck, SUMMARY, "delete", { id: "c1-body" });
+  }, dress(raw => {
+    raw.for = ["external"];
+    for (const lang of ["zh", "en"]) named(raw[lang].blocks, "c1-body").for = ["internal"];
+  })));
+
+  test("那一份里有一页隐藏着、和另一页同名：整份退回和撤销都行", () => use(async deck => {
+    const id = await keptNow(deck);
+    deck.outside(SUMMARY, raw => (raw.hidden = true));
+    put(deck, "pages/07-summary.forge", deck.text(STORES));
+    await seen(deck);
+    const before = all(deck);
+    await did(deck.post("/api/archive/restore", { id }));
+    const after = all(deck);
+    expect([(await undo(deck)).body.error, all(deck)]).toEqual([undefined, before]);
+    expect([(await deck.post("/api/redo")).body.error, all(deck)]).toEqual([undefined, after]);
+  }));
+});
+
+describe("改动历史按页名认页，不按文件号", () => {
+  test("页换了号删掉、又被整份退回带回来，以前对它的改动照样能单独撤", () => use(async deck => {
+    const edited = await did(deck.change(STORES, "text", { id: "title", value: "改过" }));
+    renameSync(join(deck.dir, STORES), join(deck.dir, "pages/09-stores.forge"));
+    const id = await keptNow(deck);
+    drop(deck, "pages/09-stores.forge");
+    await seen(deck);
+    await did(deck.post("/api/archive/restore", { id }));
+    const { status, body } = await undo(deck, edited);
+    expect([status, body.error, body.file]).toEqual([200, undefined, "pages/09-stores.forge"]);
+    expect(deck.block("pages/09-stores.forge", "zh", "title")!.tbox).not.toBe("改过");
+  }));
+});

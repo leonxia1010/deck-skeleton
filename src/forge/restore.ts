@@ -6,12 +6,13 @@ import { pageName } from "../deck/names.ts";
 import { Conflict, duplicates } from "../deck/pages.ts";
 import { between, filesIn, isPage, keep, keptOn, swapFiles, textsIn, treeNow, treeOf } from "./archive.ts";
 import { assemble } from "./build.ts";
-import { DECK_FILE, loadDeck, type Json } from "./deck.ts";
+import { CONFIG_FILE, DECK_FILE, loadDeck, type Json } from "./deck.ts";
 import { type Done, parseRaw, readHistory, recordRestore, type Shown } from "./edit.ts";
-import { leftOver, pagesNow, type Placed, readPages, writePages } from "./pages.ts";
+import { leftOver, movedPages, pagesNow, type Placed, readPages, writePages } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
 import { cutOf, type Files, type Patch } from "./patch.ts";
 import { object, maybe, text } from "./shape.ts";
+import { flawsOf, flawsTurned, stateOf, swapped } from "./stands.ts";
 import { type Texts, worked } from "./worked.ts";
 
 type Landed = { file: string; moves: Record<string, string>; patch: Patch };
@@ -21,17 +22,13 @@ const WONT = "退回以后稿子拼不出来，没退";
 
 const pagesOf = (texts: Texts) => Object.keys(texts).filter(isPage);
 const readable = (texts: Texts) => DECK_FILE in texts && !duplicates(pagesOf(texts));
-const movesOf = (before: Texts, after: Texts): Record<string, string> => {
-  const now = new Map(pagesOf(after).map(f => [pageName(f), f]));
-  return Object.fromEntries(pagesOf(before).flatMap(f => ((now.get(pageName(f)) ?? f) === f ? [] : [[f, now.get(pageName(f))!]])));
-};
 
 function still(unmoved: boolean): void {
   if (!unmoved) throw new Conflict("稿子在这期间改过了，没退。再点一次，就从现在的样子退");
 }
 
 function cutsIn(before: Texts, after: Texts): Patch["cuts"] {
-  const named = (texts: Texts) => new Map(Object.entries(texts).map(([file, body]) => [file === DECK_FILE ? "" : pageName(file), body]));
+  const named = (texts: Texts) => new Map(Object.entries(texts).filter(([file]) => file !== CONFIG_FILE).map(([file, body]) => [file === DECK_FILE ? "" : pageName(file), body]));
   const was = named(before);
   return [...named(after)].flatMap(([page, body]) => {
     const old = was.get(page);
@@ -55,9 +52,15 @@ function placed(here: readonly string[], then: readonly string[], file: string, 
   return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
 }
 
-function swapped(root: string, before: Texts, after: Texts, files: Files, file: string): Landed {
+function turned(root: string, before: Texts, after: Texts, files: Files): { flaws?: string[] } {
+  const was = stateOf(root, before);
+  return flawsTurned(flawsOf(was), flawsOf({ ...stateOf(root, after), has: swapped(was, files).has }));
+}
+
+function putBack(root: string, before: Texts, after: Texts, files: Files, file: string): Landed {
+  const patch = { ...patchOf(before, after, files), ...turned(root, before, after, files) };
   still(swapFiles(root, files) === undefined);
-  return { file, moves: movesOf(before, after), patch: patchOf(before, after, files) };
+  return { file, moves: movedPages(pagesOf(before), pagesOf(after)), patch };
 }
 
 async function wholeBack(root: string, past: Past, id: string, was: string): Promise<() => Landed> {
@@ -65,7 +68,7 @@ async function wholeBack(root: string, past: Past, id: string, was: string): Pro
   const deck = await past.deck(id);
   await drawable(WONT, () => assemble(deck, null));
   const [before, after] = [textsIn(root, was), textsIn(root, id)];
-  return () => swapped(root, before, after, between(root, was, id), DECK_FILE);
+  return () => putBack(root, before, after, between(root, was, id), DECK_FILE);
 }
 
 async function pageBack(root: string, past: Past, id: string, was: string, page: string): Promise<() => Landed> {
@@ -79,12 +82,13 @@ async function pageBack(root: string, past: Past, id: string, was: string, page:
     leftOver(root, next.langs, next.pages.map(p => p.raw));
     return assemble(next, null);
   });
-  if (now) return () => swapped(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now)!, new: filesIn(root, id).get(file)! }], now);
+  if (now) return () => putBack(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now)!, new: filesIn(root, id).get(file)! }], now);
   return () => {
     still(isDeepStrictEqual(pagesNow(root), here));
+    const flaws = turned(root, before, { ...before, [file]: body }, []);
     const { pages, moves } = writePages(root, list), kept = Object.entries(before).filter(([f]) => !isPage(f));
     const after = Object.fromEntries([...kept, ...list.map((p, k) => [pages[k]!, p.text ?? before[p.file]!])]);
-    return { file: moves[file] ?? file, moves, patch: patchOf(before, after, []) };
+    return { file: moves[file] ?? file, moves, patch: { ...patchOf(before, after, []), ...flaws } };
   };
 }
 

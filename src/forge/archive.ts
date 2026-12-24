@@ -5,11 +5,11 @@ import { isDeepStrictEqual } from "node:util";
 import { ArchiveError, gitBytes, onTheLine, type Touched, whyUnavailable } from "../deck/archive.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
-import { DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
+import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import type { Files } from "./patch.ts";
 
 const LINE = "refs/deck-archive/main";
-const SOURCES = ["pages", "assets", DECK_FILE, "deck.json"];
+const SOURCES = ["pages", "assets", DECK_FILE, CONFIG_FILE];
 const PART: Record<string, string> = { master: "母版", theme: "主题", styles: "主题", st: "主题", guides: "参考线" };
 
 export type Kept = { id: string; ts: string; kept_at: string; first: boolean } & Touched;
@@ -18,6 +18,7 @@ type Move = { was: string; path: string; old: string | null; new: string | null 
 
 const git = (root: string, args: string[], how: Parameters<typeof gitBytes>[2] = {}) => gitBytes(root, args, how)?.toString().trim() ?? null;
 const parts = (bytes: string) => bytes.split("\0").filter(Boolean);
+export const isSource = (path: string) => path === DECK_FILE || path === CONFIG_FILE || isPage(path);
 export const isPage = (path: string) => /^pages\/[^/]+\.forge$/.test(path);
 
 function fed(root: string, args: string[], stdin: string, index?: string): Buffer {
@@ -176,7 +177,7 @@ export function namesEver(root: string): string[] {
 export const filesIn = (root: string, tree: string): Map<string, string> => new Map(parts(gitBytes(root, ["ls-tree", "-r", "-z", tree])!.toString()).map(line => [line.slice(line.indexOf("\t") + 1), line.split(/[ \t]/)[2]!]));
 
 export function textsIn(root: string, tree: string): Record<string, string> {
-  const files = [...filesIn(root, tree)].filter(([path]) => path === DECK_FILE || isPage(path)), bytes = blobs(root, files.map(([, id]) => id));
+  const files = [...filesIn(root, tree)].filter(([path]) => isSource(path)), bytes = blobs(root, files.map(([, id]) => id));
   return Object.fromEntries(files.map(([path, id]) => [path, bytes.get(id)!.toString()]));
 }
 
@@ -211,9 +212,19 @@ function openDir(root: string, dir: string): void {
   if (!beside.some(n => n.normalize() === name)) renameSync(join(root, up, beside[0]!), at);
 }
 
-export function swapFiles(root: string, files: Files): string | undefined {
+function newBytes(root: string, files: Files): Map<string, Uint8Array> {
   const wanted = files.flatMap(f => f.new ?? []), bytes = blobs(root, wanted);
   if (!wanted.every(id => bytes.has(id))) throw new ArchiveError("这条改动要用的存档不在这份稿子的 git 里了");
+  return bytes;
+}
+
+export function swappedIn(root: string, files: Files): Map<string, string> {
+  const bytes = newBytes(root, files);
+  return new Map(files.flatMap(({ path, new: id }) => (id !== null && isSource(path) ? [[path, Buffer.from(bytes.get(id)!).toString()] as const] : [])));
+}
+
+export function swapFiles(root: string, files: Files): string | undefined {
+  const bytes = newBytes(root, files);
   const late = movedOn(root, files);
   if (late) return late;
   for (const { path, new: id } of files) if (id === null) rmSync(join(root, path), { force: true });

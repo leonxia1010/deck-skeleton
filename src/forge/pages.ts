@@ -29,6 +29,11 @@ export function readPages(root: string): string[] {
   return now;
 }
 
+export function movedPages(before: readonly string[], after: readonly string[]): Record<string, string> {
+  const alone = (files: readonly string[], file: string) => files.filter(f => pageName(f) === pageName(file)).length === 1;
+  return Object.fromEntries(before.filter(f => !after.includes(f) && alone(before, f) && alone(after, f)).map(f => [f, after.find(x => pageName(x) === pageName(f))!]));
+}
+
 export function pagesSeen(root: string, seen: string[]): string[] {
   const now = readPages(root), changed = listChanged(seen, now);
   if (changed) throw new Conflict(`稿子的页在这期间变了（${changed}），页面操作没存。刷新看到新内容再改`);
