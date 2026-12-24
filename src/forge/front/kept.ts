@@ -1,4 +1,4 @@
-import { compareWith, comparing, dated, diffWith, pageWords } from "./compare.ts";
+import { compareWith, comparing, dated, diffWith, lookWhole, pageWords } from "./compare.ts";
 import { el, post, who } from "./dom.js";
 import { hold } from "./doc.js";
 import { blocked, when } from "./history.js";
@@ -76,7 +76,7 @@ function row(kept: Kept): HTMLElement {
   top.append(
     el("b", "", "存档"),
     el("span", "", when(ts)),
-    act("看", "看那时的整份稿子，开在新标签页里", () => window.open(`api/archive/view?id=${id}`, "_blank")),
+    act("看", "看那时的整份稿子，开在新标签页里", () => lookWhole(id)),
     act("对比", "和现在换着看", () => void compareWith(id)),
     act("退回", "整份退回，或只退一页", at => void restoreMenu(at, id), true),
   );

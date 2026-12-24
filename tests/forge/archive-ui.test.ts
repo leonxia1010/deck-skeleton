@@ -7,7 +7,7 @@ import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template"), CLI = join(REPO, "src", "forge", "cli.ts");
-const SUMMARY = "pages/02-summary.forge", STORES = "pages/03-stores.forge", EXTRA = "pages/06-extra.forge";
+const SUMMARY = "pages/02-summary.forge", STORES = "pages/03-stores.forge", SALES = "pages/04-sales.forge", EXTRA = "pages/06-extra.forge";
 const THEN = "2027 年开 12 家店，重心放在华东", NOW = "先开 12 家店，一半在华东", SURE = "再点一次，现在的会先留一份";
 const js = JSON.stringify;
 
@@ -198,6 +198,34 @@ describe.skipIf(!hasChrome())("改动历史里的存档（真浏览器）", () =
     expect(await run(`(n => n.scrollWidth - n.clientWidth)(document.querySelector('#fe-banner .fe-said'))`)).toBe(0);
     await ui.command("find-close");
   })));
+
+  test("换着看看不出的差别，对比条说出来，还能点开那时的整份：讲稿、母版", () => withDeck(async dir => {
+    const NOTE = "先说结论：明年开 12 家，八家在华东。", QUIET = "只改了讲稿";
+    const edit = (file: string, change: (raw: any) => void) => {
+      const raw = JSON.parse(readFileSync(join(dir, file), "utf8"));
+      change(raw);
+      writeFileSync(join(dir, file), JSON.stringify(raw, null, 2));
+    };
+    edit(SUMMARY, raw => void (raw.zh.notes[0].text = "先说开几家"));
+    edit(SALES, raw => void (raw.zh.notes = [{ text: QUIET }]));
+    edit("deck.forge", raw => void (raw.master.zh[0].name = "改过名的块"));
+    await run(`window.oldPage = true, location.reload()`).catch(midReload);
+    await reloaded();
+    await compares();
+    expect(await texts("#fe-banner .fe-b")).toEqual(["3 页、讲稿、母版不一样", "那时的", "现在的", "退回", ""]);
+    expect(await differences()).toEqual(["第 2 页，讲稿也不一样", "那时的第 3 页，现在删了", "第 3 页，只有讲稿不一样", "第 5 页，那时还没有", "母版", "看那时的整份稿子"]);
+    await click("#fe-pop.open .fe-mi", "第 3 页，只有讲稿不一样");
+    await run(`window.asked = [], window.open = url => void window.asked.push(url)`);
+    await click("#fe-banner .fe-b", "那时的");
+    await toast("这一页只有讲稿不一样");
+    await click("#toast .fe-way", "看那时的讲稿");
+    await differences();
+    await click("#fe-pop.open .fe-mi", "看那时的整份稿子");
+    const [first, second] = await run(`window.asked`);
+    expect(second).toBe(first);
+    const whole = await run(`fetch(${js(first)}).then(r => r.text())`);
+    expect([whole.includes(NOTE), whole.includes(QUIET)]).toEqual([true, false]);
+  }));
 
   test("现在删掉的页也能看那时的，再放回原来的位置；别的页一个字节都没动", () => withDeck(async (dir, first) => {
     const before = sources(dir);

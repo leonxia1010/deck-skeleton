@@ -1,3 +1,4 @@
+import type { NoteDiff } from "../note-diff.ts";
 import { el, get, stage } from "./dom.js";
 import { dropSels, placeBox } from "./canvas.js";
 import * as host from "./host.ts";
@@ -9,7 +10,7 @@ import { drawBanner, say } from "./notice.ts";
 import { commit, rebreak } from "./text.js";
 import { inMaster, onPages, ui } from "./ui.ts";
 
-export type Diff = { readonly id: string; readonly ts: string; readonly then: readonly string[]; readonly pages: readonly string[]; readonly other: readonly string[]; readonly reordered: boolean };
+export type Diff = { readonly id: string; readonly ts: string; readonly then: readonly string[]; readonly pages: readonly string[]; readonly other: readonly string[]; readonly reordered: boolean; readonly notes: NoteDiff };
 type Drawn = { readonly secs: readonly string[]; readonly look: string; readonly fonts: string };
 type Past = { readonly name: string; readonly on: string | null; readonly lang: string; readonly node: HTMLElement };
 
@@ -79,7 +80,7 @@ async function again(): Promise<void> {
 }
 
 async function showThen(name: string): Promise<void> {
-  const { id, then } = diff!, { name: on, lang } = host.current();
+  const { id, then, notes } = diff!, { name: on, lang } = host.current();
   if (!then.includes(name)) return say("那时还没有这一页");
   see(null);
   const mine = asked;
@@ -104,6 +105,7 @@ async function showThen(name: string): Promise<void> {
   see({ name, on, lang, node });
   rebreak(node);
   void document.fonts.ready.then(() => node.isConnected && rebreak(node));
+  if (notes[name]) say({ only: "这一页只有讲稿不一样", also: "这一页的讲稿也不一样" }[notes[name]!], ["看那时的讲稿", () => lookWhole(id)]);
 }
 export function flip(): void {
   if (past) return see(null);
@@ -111,6 +113,7 @@ export function flip(): void {
   if (name) void showThen(name);
 }
 
+export const lookWhole = (id: string): void => void window.open(`api/archive/view?id=${id}`, "_blank");
 function look(name: string): void {
   const at = host.list().findIndex(section => section.dataset.page === name);
   if (at < 0) return void showThen(name);
@@ -118,18 +121,19 @@ function look(name: string): void {
   host.show(at);
 }
 const here = (name: string) => host.pages().includes(name);
-function differences({ then, pages, other, reordered }: Diff): Item[] {
+function differences({ id, then, pages, other, reordered, notes }: Diff): Item[] {
   const order = (name: string) => numberIn(host.pages(), name) || numberIn(then, name) - 0.5;
   const rows = [...pages].sort((a, b) => order(a) - order(b)).map((name): Item => ({
-    label: here(name) ? `第 ${numberIn(host.pages(), name)} 页${then.includes(name) ? "" : "，那时还没有"}` : `那时的第 ${numberIn(then, name)} 页，现在删了`,
+    label: here(name) ? `第 ${numberIn(host.pages(), name)} 页${then.includes(name) ? { only: "，只有讲稿不一样", also: "，讲稿也不一样", same: "" }[notes[name] ?? "same"] : "，那时还没有"}` : `那时的第 ${numberIn(then, name)} 页，现在删了`,
     on: past ? past.name === name : host.current().name === name,
     run: () => look(name),
   }));
   const rest = [...other, ...(reordered ? ["页的顺序"] : [])];
-  return [...rows, ...(rows.length && rest.length ? ["-" as const] : []), ...rest.map((label): Item => ({ label, off: true }))];
+  return [...rows, ...(rows.length && rest.length ? ["-" as const] : []), ...rest.map((label): Item => ({ label, off: true })), ...(other.length || Object.keys(notes).length ? ["-" as const, { label: "看那时的整份稿子", run: () => lookWhole(id) }] : [])];
 }
-function told({ pages, other, reordered }: Diff): string {
-  return [pages.length ? `${pages.length} 页` : "", ...other, reordered ? "页的顺序" : ""].filter(Boolean).join("、");
+function told({ pages, other, reordered, notes }: Diff): string {
+  const seen = pages.filter(name => notes[name] !== "only").length;
+  return [seen ? `${seen} 页` : "", Object.keys(notes).length ? "讲稿" : "", ...other, reordered ? "页的顺序" : ""].filter(Boolean).join("、");
 }
 
 function button(text: string, run: (at: HTMLElement) => void, menu = false): HTMLButtonElement {

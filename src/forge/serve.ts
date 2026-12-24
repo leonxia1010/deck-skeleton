@@ -13,6 +13,7 @@ import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
 import { type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
 import { NotImported } from "./import.ts";
+import { noteDiff } from "./note-diff.ts";
 import { Past } from "./past.ts";
 import { restore } from "./restore.ts";
 
@@ -245,7 +246,10 @@ export class ForgeService {
       return await this.serial(async () => {
         if (path === "/api/archive/view") return reply(200, await this.past.view(id), "text/html; charset=utf-8");
         if (path === "/api/archive/page") return json(200, await this.past.page(id, page));
-        if (path === "/api/archive/compare") return json(200, differs(this.root, id));
+        if (path === "/api/archive/compare") {
+          const found = differs(this.root, id);
+          return json(200, { ...found, notes: noteDiff(this.root, id, found.pages) });
+        }
         const unavailable = whyUnavailable(this.root);
         return json(200, { unavailable, timeline: unavailable ? [] : timeline(this.root) });
       });
