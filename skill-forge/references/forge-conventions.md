@@ -13,7 +13,7 @@
   deck.json          标题、版本、导出名、客户模板
   deck.forge         全稿共用：尺寸、语言、主题色和字体、样式名、参考线、母版、版式
   pages/03-plan.forge  一页一个文件
-  assets/            图片、网页块用的 HTML（assets/web/）
+  assets/            图片、网页块用的 HTML、页面效果用的 CSS 和 JS（assets/web/）
 ```
 
 - forge 文件是 JSON。
@@ -131,6 +131,69 @@ forge 版的块多三样：
 中英两种语言的字不一样，就各写一份 HTML，共用样式和脚本，照示范稿 `assets/web/` 的写法。
 
 `check` 只查网页块的框，不查里面的字。里面的字有没有超出，自己打开看。
+
+## 普通块上的网页效果
+
+标题、数字、卡片这些普通块，也能有网页才做得出的效果：鼠标放上去抬起来、数字滚动、一直循环的小动画。块照常写，在 PPT 里还能改。效果写成这一页自己的 CSS 和 JS，写在页面文件最外层：
+
+```json
+{"web": {"css": "assets/web/targets.css", "js": "assets/web/targets.js"}, "zh": {"blocks": []}, "en": {"blocks": []}}
+```
+
+两样都可以不写。文件要在 `assets/` 下面。几种语言共用这一份，按块的 `id` 找块，所以各种语言里 `id` 要一样。几页可以用同一份。
+
+效果只在放映翻到这一页时有。编辑视图、缩略图、总览、讲者窗口、打印、PDF、PPTX、`check` 里，都和没写 `web` 时一样。所以块要按静止的样子写：数字写最终的值，位置写停下来的位置。动画放完也要停在这个样子上。翻走就停，翻回来从头开始。
+
+CSS：
+
+```css
+[data-id="k1"] { transition: translate 0.25s; }
+[data-id="k1"]:hover { translate: 0 -12px; }
+[data-id="live"] { animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { scale: 1.6; } }
+@media (prefers-reduced-motion: reduce) { [data-id="live"] { animation: none; } }
+```
+
+- 只管这一页，管不到别的页。`:scope` 是这一页自己。
+- 长度单位 px 是 pt 的 2 倍：页面上 6pt 写 `12px`。
+- 主题色写 `var(--accent1)`，12 个名字都能用。
+- 挪动、缩放、转动写 `translate`、`scale`、`rotate`，不写 `transform`：转过角度的块自己用着 `transform`。
+- 阴影写 `filter: drop-shadow(…)`，对形状、图片、`group` 都管用。
+- 改形状的填充写 `[data-id="card"] path { fill: … }`。改字色写 `[data-id="fig"] [data-r] { color: … !important; }`，字的样式写在字自己身上，不加 `!important` 盖不过它。
+- 带 `step` 的块，想等它出来再动，写 `[data-id="card"]:not(.fz-wait) { animation: … }`。
+- 引图片、字体用 `url()`，路径从 CSS 文件所在的文件夹算，拼装时装进网页。不能写 `@import`。
+
+JS：整个文件就是翻到这一页时跑的那一段，直接用 `page`：
+
+```js
+page.when("k1-fig", () => {
+  if (page.calm) return;
+  const [number] = page.runs("k1-fig"), end = number.textContent, started = performance.now();
+  requestAnimationFrame(function draw(now) {
+    const part = Math.min(1, (now - started) / 1200);
+    number.textContent = part < 1 ? Math.round(end * part) : end;
+    if (part < 1) requestAnimationFrame(draw);
+  });
+});
+```
+
+| 写法 | 做什么 |
+|---|---|
+| `page.when("id", el => { … })` | 这一块看得见时跑一次。带 `step` 的，轮到它出来才跑。要收尾就返回一个函数，翻走或块退回去时跑它 |
+| `page.block("id")` | 这一块的元素。没有就是 `null`：标了 `for` 的块，别的版本里没有 |
+| `page.runs("id")` | 这一块里的字，一段样式相同的字一个，顺序和 forge 文件里写的一样。改它的 `textContent`，字号颜色不变 |
+| `page.calm` | 看的人是不是设了「减少动态效果」。是就不要动 |
+
+- `page` 只找这一页自己的块，母版和版式里的找不到。
+- 翻走以后，改过的字、加进块里的东西、挂在块上的点按都自动没了，`setTimeout`、`setInterval`、`requestAnimationFrame` 也自动停。只有挂在 `document`、`window` 上的监听和播着的声音要自己收，写在 `page.when` 返回的函数里。
+- 不写 `import`、`export`，不用 `fetch` 读本地文件。用到的数据直接写进脚本。
+- 从平滑切换翻进来的页，先滑完再开始跑。数字会先以最终的值滑过来，再从头滚。不想这样，这一页就不用平滑切换。
+- 脚本跑出错，这一页的样式照样有，错在浏览器的控制台里看。
+- CSS 和 JS 原样进发出去的网页，注释也在里面，不要写内部的话。
+
+文件找不到、不在 `assets/` 里、花括号没配对、脚本语法错，拼装和转 PPTX 时会停下，说出哪一页哪里错。
+
+要一整块自己画的东西（图、滑块、视频），用上面的「网页块」。
 
 ## 颜色
 
