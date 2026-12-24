@@ -1,0 +1,281 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { cleanUp, REPO, spawn, tempDir } from "../harness.ts";
+import { type Block, DECK, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
+
+afterAll(cleanUp);
+
+const CLI = join(REPO, "src", "forge", "cli.ts"), SALES = "pages/04-sales.forge", NEXT = "pages/05-next.forge";
+const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`;
+
+const git = (dir: string, ...args: string[]) => {
+  const done = spawn(["git", "-c", "core.quotepath=false", ...args], dir);
+  expect(done.code).toBe(0);
+  return done.out;
+};
+const init = (dir: string) => void git(dir, "init", "-q");
+const layered = (dir: string) => {
+  init(dir);
+  rewrite(dir, DECK, raw => void (raw.layouts = { 封底: { zh: [], en: [] } }));
+  rewrite(dir, SUMMARY, raw => void (raw.layout = "封底"));
+};
+const use = (run: (deck: Service) => Promise<void>, prepare: (dir: string) => void = init, ip?: string) => Service.use(run, prepare, ip);
+const cli = (dir: string, ...args: string[]) => spawn([process.execPath, CLI, ...args], dir);
+
+function sources(dir: string): Record<string, string> {
+  const inside = ["pages", "assets"].flatMap(d => (existsSync(join(dir, d)) ? readdirSync(join(dir, d), { recursive: true }).map(f => join(d, String(f))) : []));
+  return Object.fromEntries([DECK, "deck.json", ...inside].filter(f => existsSync(join(dir, f)) && statSync(join(dir, f)).isFile()).sort().map(f => [f, readFileSync(join(dir, f)).toString("base64")]));
+}
+
+const kept = async (deck: Service): Promise<Block[]> => (await deck.call("GET", "/api/archives")).body.timeline;
+const newest = async (deck: Service) => (await kept(deck))[0]!;
+const first = async (deck: Service): Promise<string> => (await kept(deck)).at(-1)!.id;
+const seen = (deck: Service) => deck.call("GET", "/api/mtime");
+const history = async (deck: Service): Promise<Block[]> => (await deck.call("GET", "/api/changes")).body.changes;
+const compare = async (deck: Service, id: string) => (await deck.call("GET", `/api/archive/compare?id=${id}`)).body;
+const title = (text: string) => (raw: Block) => void (named(raw.zh.blocks, "title").tbox = text);
+const retitled = (deck: Service, file: string, value: string) => deck.change(file, "text", { id: "title", value });
+async function restore(deck: Service, body: object): Promise<Block> {
+  const res = await deck.post("/api/archive/restore", body);
+  expect(res).toMatchObject({ status: 200 });
+  return res.body;
+}
+const refused = async (deck: Service, body: object): Promise<string> => {
+  const before = sources(deck.dir), res = await deck.post("/api/archive/restore", body);
+  expect(res.status).toBe(409);
+  expect(sources(deck.dir)).toEqual(before);
+  return res.body.error;
+};
+async function mess(deck: Service): Promise<void> {
+  await retitled(deck, SUMMARY, "改过的标题");
+  rmSync(join(deck.dir, STORES));
+  writeFileSync(join(deck.dir, "pages", "06-extra.forge"), deck.text(SALES));
+  renameSync(join(deck.dir, NEXT), join(deck.dir, "pages", "00-next.forge"));
+  deck.outside(DECK, raw => void (raw.theme.colors.accent1 = "#123456"));
+  deck.outside("deck.json", raw => void (raw.title = "另一个名字"));
+  mkdirSync(join(deck.dir, "assets"), { recursive: true });
+  writeFileSync(join(deck.dir, "assets", "新图.svg"), SVG);
+  await seen(deck);
+}
+
+describe("留存档", () => {
+  test("新建稿子就有第一份，源文件没变时重拼不多留，发出去的版本不留", () => {
+    const dir = join(tempDir("forge-kept-"), "deck"), line = () => git(dir, "log", "--format=%s", "refs/deck-archive/main").trim().split("\n");
+    expect(cli(REPO, "new", dir).code).toBe(0);
+    expect(line()).toEqual(["build"]);
+    const log = git(dir, "log", "--oneline");
+    expect(git(dir, "status", "--porcelain")).toBe("");
+    expect(cli(dir, "build", dir).out).not.toContain("留了一份");
+    rewrite(dir, SUMMARY, title("换一句"));
+    expect(cli(dir, "build", "--final", dir).code).toBe(0);
+    expect(line()).toHaveLength(1);
+    expect(cli(dir, "build", dir).out).toContain("存档：源文件和上一份不一样，留了一份");
+    expect(line()).toEqual(["build", "build"]);
+    expect(git(dir, "log", "--oneline")).toBe(log);
+    expect(git(dir, "diff", "--cached", "--name-only")).toBe("");
+    expect(git(dir, "branch", "--format=%(refname)").trim().split("\n")).toHaveLength(1);
+    git(dir, "checkout", "--", ".");
+    git(dir, "clean", "-fdq", "--exclude=pages");
+    expect(git(dir, "status", "--porcelain")).toBe("");
+  });
+
+  test("页面上存的、外面改的，历史里按时间都看得到，各写着什么时候留的、动了什么", () => use(async deck => {
+    await retitled(deck, SUMMARY, "页面上改的");
+    await seen(deck);
+    deck.outside(STORES, title("外面改的"));
+    await seen(deck);
+    const [outside, page, start] = await kept(deck);
+    expect([start!.first, start!.kept_at]).toEqual([true, "build"]);
+    expect([page!.kept_at, page!.pages, page!.other]).toEqual(["page-save", ["summary"], []]);
+    expect([outside!.kept_at, outside!.pages]).toEqual(["build", ["stores"]]);
+    await seen(deck);
+    expect(await kept(deck)).toHaveLength(3);
+  }));
+
+  test("动了母版、版式、主题、图、设置，写得出是哪一样；只挪了页写成调过顺序", () => use(async deck => {
+    deck.outside(DECK, raw => {
+      raw.theme.colors.accent1 = "#123456";
+      raw.layouts.封底.bg_color = "#FFFFFF";
+      raw.master.bg_color = "#FFFFFE";
+    });
+    deck.outside("deck.json", raw => void (raw.title = "另一个名字"));
+    mkdirSync(join(deck.dir, "assets"), { recursive: true });
+    writeFileSync(join(deck.dir, "assets", "a.svg"), SVG);
+    await seen(deck);
+    expect((await newest(deck)).other.sort()).toEqual(["图", "主题", "母版", "设置", "版式「封底」"].sort());
+    renameSync(join(deck.dir, NEXT), join(deck.dir, "pages", "00-next.forge"));
+    await seen(deck);
+    expect(await newest(deck)).toMatchObject({ pages: [], other: [], reordered: true });
+  }, layered));
+
+  test("稿子写坏的时候不留，也不把旧的弄丢", () => use(async deck => {
+    const good = deck.text(SUMMARY);
+    writeFileSync(join(deck.dir, SUMMARY), good.slice(0, 200));
+    expect((await seen(deck)).body.error).toContain("02-summary");
+    expect(await kept(deck)).toHaveLength(1);
+  }));
+
+  test.each([["不是 git 仓库", () => {}, "git init"]] as [string, (dir: string) => void, string][])("%s：照样能改，历史里说为什么没有存档", (_, prepare, why) => use(async deck => {
+    expect((await retitled(deck, SUMMARY, "照样能改")).status).toBe(200);
+    expect((await deck.call("GET", "/api/archives")).body).toMatchObject({ unavailable: expect.stringContaining(why), timeline: [] });
+    expect(await refused(deck, { id: "0".repeat(40) })).toContain(why);
+  }, prepare));
+});
+
+describe("看那时的样子、和现在对比", () => {
+  test("看到的是那一份的内容，只能看", () => use(async deck => {
+    const id = await first(deck), was = (deck.block(SUMMARY, "zh", "title")!.tbox as string);
+    await retitled(deck, SUMMARY, "后来的标题");
+    const res = await fetch(`${deck.base}/api/archive/view?id=${id}`), html = await res.text();
+    expect(res.headers.get("content-type")).toContain("text/html");
+    expect(html).toContain(was);
+    expect(html).not.toContain("后来的标题");
+    expect(html).not.toContain("api/edit");
+  }));
+
+  test("对比列出退回会动的全部东西，再给出那时那一页的画面", () => use(async deck => {
+    const id = await first(deck), was = deck.block(SUMMARY, "zh", "title")!.tbox as string;
+    expect(await compare(deck, id)).toMatchObject({ pages: [], other: [], reordered: false, then: ["cover", "summary", "stores", "sales", "next"] });
+    await mess(deck);
+    const now = await compare(deck, id);
+    expect(now.pages.sort()).toEqual(["extra", "stores", "summary"]);
+    expect(now.other.sort()).toEqual(["主题", "图", "设置"].sort());
+    expect(now.reordered).toBe(true);
+    const page = (await deck.call("GET", `/api/archive/page?id=${id}&name=summary`)).body;
+    expect(page.secs).toHaveLength(2);
+    expect(page.secs[0]).toContain(was);
+    expect(page.look).not.toContain("123456");
+    expect((await deck.call("GET", `/api/archive/page?id=${id}&name=extra`)).body.error).toBe("那一份存档里没有这一页");
+  }));
+
+  test("别的电脑看不了存档，也退不了", () => use(async deck => {
+    for (const path of ["/api/archives", "/api/archive/view?id=x", "/api/archive/compare?id=x", "/api/archive/page?id=x&name=y"]) expect((await deck.call("GET", path)).status).toBe(403);
+    expect((await deck.post("/api/archive/restore", { id: "x" })).status).toBe(403);
+  }, init, "192.168.1.9"));
+});
+
+describe("整份退回", () => {
+  test("源文件和那一份逐字相同；撤掉这条退回，和退之前逐字相同；重做又退回去", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    await mess(deck);
+    const messy = sources(deck.dir);
+    const done = await restore(deck, { id, by: "小王" });
+    expect(done.reload).toBe(true);
+    expect(sources(deck.dir)).toEqual(then);
+    expect((await kept(deck)).slice(0, 2).map(k => k.kept_at)).toEqual(["after-restore", "build"]);
+    expect((await history(deck)).at(-1)).toMatchObject({ op: "restore", what: "整份退回", by: "小王", page: "整份稿子", label: expect.stringMatching(/^到 \d{4}-\d\d-\d\d \d\d:\d\d 的存档$/) });
+    expect((await deck.post("/api/undo")).body.reload).toBe(true);
+    expect(sources(deck.dir)).toEqual(messy);
+    expect((await deck.post("/api/redo")).status).toBe(200);
+    expect(sources(deck.dir)).toEqual(then);
+  }));
+
+  test("还没拼过就退，退之前的样子也留得住，照着它能再退回来", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    deck.outside(STORES, title("刚改的，还没拼"));
+    const now = sources(deck.dir);
+    await restore(deck, { id });
+    expect(sources(deck.dir)).toEqual(then);
+    const before = (await kept(deck)).find(k => k.kept_at === "before-restore")!;
+    await restore(deck, { id: before.id });
+    expect(sources(deck.dir)).toEqual(now);
+  }));
+
+  test("只是排法不一样，退了再撤也逐字相同", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    writeFileSync(join(deck.dir, STORES), JSON.stringify(JSON.parse(deck.text(STORES))));
+    await seen(deck);
+    const now = sources(deck.dir);
+    await restore(deck, { id });
+    expect(sources(deck.dir)).toEqual(then);
+    await deck.post("/api/undo");
+    expect(sources(deck.dir)).toEqual(now);
+  }));
+
+  test("稿子写坏了拼不出来，照样退得回去", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    writeFileSync(join(deck.dir, SUMMARY), "{ 坏的");
+    writeFileSync(join(deck.dir, DECK), "{");
+    await seen(deck);
+    await restore(deck, { id });
+    expect(sources(deck.dir)).toEqual(then);
+    expect((await seen(deck)).body.error).toBe("");
+    expect((await deck.post("/api/undo")).status).toBe(409);
+    expect(sources(deck.dir)).toEqual(then);
+  }));
+
+  test("退回以后又改了别处，撤掉退回时那一处留着", () => use(async deck => {
+    const id = await first(deck);
+    await retitled(deck, SUMMARY, "改过的标题");
+    await seen(deck);
+    const { change } = await restore(deck, { id });
+    await retitled(deck, STORES, "退回以后改的");
+    expect((await deck.post("/api/undo", { id: change.id })).status).toBe(200);
+    expect(deck.block(SUMMARY, "zh", "title")!.tbox).toBe("改过的标题");
+    expect(deck.block(STORES, "zh", "title")!.tbox).toBe("退回以后改的");
+  }));
+
+  test("退回以后同一处又改过，撤不了，说清是哪一处", () => use(async deck => {
+    const id = await first(deck);
+    deck.outside("deck.json", raw => void (raw.title = "另一个名字"));
+    await seen(deck);
+    const { change } = await restore(deck, { id });
+    deck.outside("deck.json", raw => void (raw.title = "第三个名字"));
+    const undone = await deck.post("/api/undo", { id: change.id });
+    expect([undone.status, undone.body.error]).toEqual([409, "deck.json 在这之后又改过了，撤销不了。先把它改回去，或者不撤销这一条"]);
+    expect(JSON.parse(deck.text("deck.json")).title).toBe("第三个名字");
+    expect((await deck.call("GET", "/api/changes")).body.gone).toContain(change.id);
+  }));
+});
+
+describe("只退一页", () => {
+  test("只有那一页变了，换过文件名也认得；撤掉就回到退之前", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    await mess(deck);
+    renameSync(join(deck.dir, SUMMARY), join(deck.dir, "pages", "09-summary.forge"));
+    await seen(deck);
+    const messy = sources(deck.dir);
+    await restore(deck, { id, page: "summary" });
+    expect(sources(deck.dir)).toEqual({ ...messy, "pages/09-summary.forge": then[SUMMARY]! });
+    expect((await history(deck)).at(-1)).toMatchObject({ what: "退回一页", page: "summary", file: "pages/09-summary.forge" });
+    await deck.post("/api/undo");
+    expect(sources(deck.dir)).toEqual(messy);
+  }));
+
+  test("现在已经删掉的一页，放回原来的位置，别的页内容不变", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck), { pages } = (await deck.call("GET", "/api/edit")).body;
+    expect((await deck.post("/api/edit", { op: "page-del", file: STORES, rev: await deck.rev(STORES), pages })).status).toBe(200);
+    await seen(deck);
+    const without = sources(deck.dir);
+    await restore(deck, { id, page: "stores" });
+    expect(sources(deck.dir)).toEqual(then);
+    await deck.post("/api/undo");
+    expect(sources(deck.dir)).toEqual(without);
+  }));
+
+  test("退不了的都不动稿子，说清为什么", () => use(async deck => {
+    const id = await first(deck);
+    expect(await refused(deck, { id })).toBe("现在的稿子和那一份一样，不用退");
+    expect(await refused(deck, { id, page: "summary" })).toBe("这一页现在和那一份存档里的一样，不用退");
+    expect(await refused(deck, { id, page: "没有的页" })).toBe("那一份存档里没有这一页");
+    for (const bad of ["0".repeat(40), "HEAD", ""]) expect(await refused(deck, { id: bad })).toBe("没有这一份存档");
+    deck.outside(SUMMARY, raw => void delete raw.layout);
+    deck.outside(DECK, raw => void delete raw.layouts);
+    await seen(deck);
+    expect(await refused(deck, { id, page: "summary" })).toContain("退回以后稿子拼不出来，没退");
+  }, layered));
+});
+
+describe("给 AI 看的改动记录", () => {
+  test("changes.md 里写着整份退回和退回一页", () => use(async deck => {
+    const id = await first(deck);
+    await retitled(deck, SUMMARY, "改一");
+    await retitled(deck, STORES, "改二");
+    await restore(deck, { id, page: "summary" });
+    await restore(deck, { id });
+    const md = deck.text("review/changes.md");
+    expect(md).toMatch(/### 整份稿子\n\n- \[整份退回\] 到 .* 的存档（/);
+    expect(md).toMatch(/### 第 2 页 summary（pages\/02-summary\.forge）\n\n(- .*\n)*- \[退回一页\] 到 .* 的存档（/);
+  }));
+});

@@ -16,12 +16,14 @@ export const STEP = rule(
 export const CUT = object({ at: number, old: text, new: text });
 const TOUCH = object({ page: maybe(text), layout: maybe(text), block: text, step: STEP });
 const TURNED = object({ before: list(text), after: list(text), bodies: raw as Shape<Record<string, string>> });
-export const PATCH = object({ touches: list(TOUCH), cuts: list(object({ page: maybe(text), cut: CUT })), pages: maybe(TURNED) });
+const FILES = list(object({ path: text, old: textOrNull, new: textOrNull }));
+export const PATCH = object({ touches: list(TOUCH), cuts: list(object({ page: maybe(text), cut: CUT })), pages: maybe(TURNED), files: maybe(FILES) });
 
 export type Step = Shaped<typeof STEP>;
 export type Cut = Shaped<typeof CUT>;
 export type Touch = Shaped<typeof TOUCH>;
 export type Turned = Shaped<typeof TURNED>;
+export type Files = Shaped<typeof FILES>;
 export type Patch = Shaped<typeof PATCH>;
 export type Spot = { page?: string; layout?: string };
 type Side = { spot: Spot; lang: string; blocks: Raw[] };
@@ -48,11 +50,14 @@ export function neighbours(blocks: readonly Raw[], k: number): { prev?: string |
 
 const flip = <T extends { old?: Json; new?: Json }>({ old, new: now, ...rest }: T) => ({ ...rest, ...(now === undefined ? {} : { old: now }), ...(old === undefined ? {} : { new: old }) });
 
-export function inverse({ touches, cuts, pages }: Patch): Patch {
+export const flipped = (files: Files): Files => files.map(({ path, old, new: now }) => ({ path, old: now, new: old }));
+
+export function inverse({ touches, cuts, pages, files }: Patch): Patch {
   return {
     touches: touches.map(t => ({ ...t, step: flip(t.step) as Step })).reverse(),
     cuts: cuts.map(({ cut, ...where }) => ({ ...where, cut: { at: cut.at, old: cut.new, new: cut.old } })),
     ...(pages ? { pages: { before: pages.after, after: pages.before, bodies: pages.bodies } } : {}),
+    ...(files ? { files: flipped(files) } : {}),
   };
 }
 

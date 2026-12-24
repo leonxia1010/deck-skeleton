@@ -28,7 +28,7 @@ const SECTIONS: readonly (readonly [string, readonly Row[]])[] = [
   ]],
   ["放映", [
     ["从这一页放", ["show-from-current"]], ["从头放", ["show-from-start"]], ["下一页", ["show-next"], "→ ↓ 空格 回车"], ["上一页", ["show-prev"], "← ↑ ⇧空格 退格"], ["跳到第几页", ["show-goto-number"], "数字，再回车"], ["打错了，不跳了", ["show-goto-cancel"]],
-    ["讲者视图", ["presenter-open"]], ["全屏", ["show-fullscreen"]], ["藏起工具条", ["show-bar-hide"]], ["停下", ["show-exit"]], ["手指翻页", "左右滑，点两边"],
+    ["讲者视图", ["presenter-open"]], ["全屏", ["show-fullscreen"]], ["藏起工具条", ["show-bar-hide"]], ["和存档对比时换着看", ["compare-flip"]], ["停下", ["show-exit"]], ["手指翻页", "左右滑，点两边"],
   ]],
 ];
 

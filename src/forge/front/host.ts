@@ -41,6 +41,7 @@ type Borrowed = Facts & Partial<Handles> & {
   renumber?: () => void;
   refilter?: () => void;
   restep?: () => void;
+  setStep?: (n: number) => void;
   setNotes?: (on: boolean) => void;
 };
 
@@ -62,6 +63,7 @@ export const reread = (name: string | null) => D.reread(name);
 export const layers = (on: boolean, index: number) => D.layers(on, index);
 export const refilter = () => D.refilter?.();
 export const restep = () => D.restep?.();
+export const showAllSteps = () => D.setStep?.(Infinity);
 export const renumber = () => D.renumber?.();
 export const inVersion = (section: Element) => !D.inVersion || D.inVersion(section);
 export const anchorOf = (node: Element) => D.at?.(node);

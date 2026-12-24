@@ -14,6 +14,10 @@ type Reply = { status: number; body: Record<string, any> };
 export class Service {
   private constructor(readonly dir: string, private readonly server: { port?: number; stop: (now: boolean) => void }) {}
 
+  get base(): string {
+    return `http://127.0.0.1:${this.server.port}`;
+  }
+
   static async use(run: (deck: Service) => Promise<void>, prepare: (dir: string) => void = () => {}, ip = "127.0.0.1", look?: (dir: string) => Promise<string[]>): Promise<void> {
     const dir = tempDir("forge-ops-");
     cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
@@ -29,7 +33,7 @@ export class Service {
   }
 
   async call(method: string, path: string, body?: unknown): Promise<Reply> {
-    const res = await fetch(`http://127.0.0.1:${this.server.port}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(`${this.base}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: res.status, body: (await res.json()) as Record<string, any> };
   }
 

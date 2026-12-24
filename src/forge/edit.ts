@@ -9,17 +9,18 @@ import { Conflict } from "../deck/pages.ts";
 import { sha1 } from "../deck/serve.ts";
 import { blockType } from "../pptx/schema.ts";
 import { audiences, noteAudiences, readerNames, readersOf, readerWords, unseen, type Version, whyNotFor } from "./audience.ts";
+import { movedOn, swapFiles } from "./archive.ts";
 import { configOf, DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
 import { formatForge, patchForge } from "./format.ts";
 import { type Frame, frameOf, isFrame, lineTo, reframe } from "./frame.ts";
 import { addedWhat, freshId, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
 import { blankPage, layoutIn, leftOver, namesUsed, pagesLabel, pagesNow, pagesSeen, PAGES, readPages, rewindPages, turnedList, writePages, type Pages, type Placed, type Written } from "./pages.ts";
-import { type Cut, CUT, cutOf, inverse, neighbours, PAGE, type Patch, PATCH, spliced, STEP, type Step, type Touch } from "./patch.ts";
+import { type Cut, CUT, cutOf, flipped, inverse, neighbours, PAGE, type Patch, PATCH, spliced, STEP, type Step, type Touch } from "./patch.ts";
 import { json, leaf, list, maybe, object, oneOf, raw, rule, type Shaped, text, textOrNull } from "./shape.ts";
 import { STYLES } from "./style.ts";
 
 const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "for", "page-for", "notes"] as const;
-const RECORDED = [...OPS, "ai-undo"] as const;
+const RECORDED = [...OPS, "ai-undo", "restore"] as const;
 type Op = (typeof OPS)[number];
 type Recorded = (typeof RECORDED)[number];
 
@@ -43,7 +44,7 @@ const HIDES: readonly Recorded[] = ["page-hide", "page-show"];
 const PAGED: readonly Recorded[] = ["layout", "rename", ...SHEETS, ...LISTS, ...HIDES, "page-for"];
 const MARKS: readonly Recorded[] = ["for", "page-for"];
 const COUNTED: readonly Recorded[] = [...HIDES, "page-for"];
-const WHAT: Record<Recorded, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", set: "改样式", image: "换图", add: "加一样", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏", for: "标给谁看", "page-for": "标给谁看", notes: "改讲稿", "ai-undo": "撤销 AI 的改动" };
+const WHAT: Record<Recorded, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", set: "改样式", image: "换图", add: "加一样", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏", for: "标给谁看", "page-for": "标给谁看", notes: "改讲稿", "ai-undo": "撤销 AI 的改动", restore: "退回" };
 const CLASH = Symbol("clash");
 export const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 const KEPT = 16;
@@ -53,22 +54,25 @@ const READERS = leaf("给谁看的列表，如 [\"internal\"]；都能看写 nul
 const SHEET = object({ body: raw, prev: textOrNull, next: textOrNull, of: maybe(text), first: maybe(oneOf([true])), cut: CUT });
 const RENAMED = object({ was: text, from: maybe(json) });
 const TURNED_BACK = object({ id: text, said: text, patch: PATCH });
+const RESTORED = object({ id: text, ts: text, page: maybe(text), patch: PATCH });
 const CHANGE = rule(
   object({
     file: leaf(` ${DECK_FILE} 或 pages/某页.forge`, (v): v is string => typeof v === "string" && isSource(v)), layout: maybe(text),
-    id: text, ts: text, by: text, op: oneOf(RECORDED), lang: text, block: text, steps: list(STEP), batch: maybe(text), what: maybe(text), rename: maybe(RENAMED), sheet: maybe(SHEET), pages: maybe(PAGES), ask: maybe(TURNED_BACK),
+    id: text, ts: text, by: text, op: oneOf(RECORDED), lang: text, block: text, steps: list(STEP), batch: maybe(text), what: maybe(text), rename: maybe(RENAMED), sheet: maybe(SHEET), pages: maybe(PAGES), ask: maybe(TURNED_BACK), restore: maybe(RESTORED),
   }),
   c => {
-    const ops = { rename: ["rename"] as readonly Recorded[], sheet: SHEETS, pages: LISTS, ask: ["ai-undo"] as readonly Recorded[] };
-    const extra = (["rename", "sheet", "pages", "ask"] as const).find(k => c[k] !== undefined && !ops[k].includes(c.op));
+    const ops = { rename: ["rename"] as readonly Recorded[], sheet: SHEETS, pages: LISTS, ask: ["ai-undo"] as readonly Recorded[], restore: ["restore"] as readonly Recorded[] };
+    const extra = (["rename", "sheet", "pages", "ask", "restore"] as const).find(k => c[k] !== undefined && !ops[k].includes(c.op));
     if (extra) return { at: `的 ${extra} `, says: `多了，op 是 ${ops[extra].join("、")} 时才写` };
-    return c.op === "rename" ? object({ layout: text, rename: RENAMED }).fault(c) : c.op === "ai-undo" ? object({ ask: TURNED_BACK }).fault(c) : SHEETS.includes(c.op) ? object({ layout: text, sheet: SHEET }).fault(c)
+    return c.op === "rename" ? object({ layout: text, rename: RENAMED }).fault(c) : c.op === "ai-undo" ? object({ ask: TURNED_BACK }).fault(c) : c.op === "restore" ? object({ restore: RESTORED }).fault(c) : SHEETS.includes(c.op) ? object({ layout: text, sheet: SHEET }).fault(c)
       : c.op === "page-order" ? object({ pages: object({ moved: list(text) }) }).fault(c)
       : c.op === "page-copy" ? object({ pages: object({ body: text, of: text }) }).fault(c)
       : LISTS.includes(c.op) ? object({ pages: object({ body: text }) }).fault(c) : null;
   },
 );
 
+export const patchIn = (c: Change): Patch | undefined => (c.ask ?? c.restore)?.patch;
+const whole = (c: Change) => c.restore !== undefined && c.restore.page === undefined;
 const isSource = (file: string) => file === DECK_FILE || /^pages\/[^/\\]+\.forge$/.test(file);
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 const same = (a: Json | undefined, b: Json | undefined) => JSON.stringify(a) === JSON.stringify(b);
@@ -761,7 +765,7 @@ function relabel(history: History, was: string, now: string): void {
     if (own) c.layout = now;
     if (c.pages?.body !== undefined && layoutIn(c.pages.body) === was) c.pages.body = patchForge(c.pages.body, { ...(JSON.parse(c.pages.body) as Raw), layout: now });
     if (c.op === "layout") for (const s of c.steps) for (const k of ["old", "new"] as const) if (s[k] === was) s[k] = now;
-    for (const t of c.ask?.patch.touches ?? []) {
+    for (const t of patchIn(c)?.touches ?? []) {
       if (t.layout === was) t.layout = now;
       if (t.step.key === "layout") for (const k of ["old", "new"] as const) if (t.step[k] === was) t.step[k] = now;
     }
@@ -1119,11 +1123,24 @@ function clashOf(book: Book, verb: string): (t: Touch) => string {
 }
 
 function turnBack(root: string, shown: Shown, history: History, home: string, patch: Patch, verb: string): Rewound {
+  const files = patch.files ?? [], late = movedOn(root, files);
+  if (late) throw new Conflict(`${late} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`);
+  swapFiles(root, files);
+  try {
+    const back = turnSources(root, shown, history, home, patch, verb);
+    return { ...back, files: [...back.files, ...files.map(f => f.path)] };
+  } catch (e) {
+    swapFiles(root, flipped(files));
+    throw e;
+  }
+}
+
+function turnSources(root: string, shown: Shown, history: History, home: string, patch: Patch, verb: string): Rewound {
   const book = bookOf(sourceTexts(root)), here = readPages(root);
   const turn = patch.pages && turnedList(here, patch.pages, name => book.get(name)!.raw, verb);
   const list = turn?.list ?? here.map((file): Placed => ({ file }));
   touch(book, patch.touches, clashOf(book, verb));
-  const changed = [...new Set(patch.touches.map(t => t.page ?? ""))].map(name => book.get(name)!);
+  const changed = [...new Set([...patch.touches, ...patch.cuts].map(t => t.page ?? ""))].map(name => book.get(name)!);
   const given = new Map([...changed.map(d => [d.file, structuredClone(d.raw)] as const), ...list.flatMap(p => (p.text === undefined ? [] : [[p.file, parseRaw(p.text, p.file)] as const]))]);
   try {
     loadDeck(root, false, given, list.map(p => basename(p.file)));
@@ -1161,6 +1178,17 @@ export function undoAsk(root: string, shown: Shown, { id, by, said, page, patch 
   return { ...done(change.file, rev, change, history), ...wrote };
 }
 
+export function recordRestore(root: string, shown: Shown, by: string, file: string, restore: NonNullable<Change["restore"]>, moves: Record<string, string>): Done {
+  const history = readHistory(root);
+  shown.move(moves);
+  refile(history, moves);
+  const change: Change = { id: changeId(), ts: stamp(), by, op: "restore", file, lang: "", block: PAGE, steps: [], what: restore.page === undefined ? "整份退回" : "退回一页", restore };
+  history.applied.push(change);
+  history.undone = [];
+  writeHistory(root, history);
+  return done(file, "", change, history);
+}
+
 function rewound(root: string, shown: Shown, history: History, c: Change, forward: boolean): Rewound {
   const verb = forward ? "重做" : "撤销";
   if (c.rename) {
@@ -1177,7 +1205,8 @@ function rewound(root: string, shown: Shown, history: History, c: Change, forwar
     const wrote = putPages(root, shown, history, list, files);
     return { rev: back ? shown.keep(c.file, c.pages.body!) : "", files: back ? [c.file] : [], ...wrote };
   }
-  if (c.ask) return turnBack(root, shown, history, c.file, forward ? c.ask.patch : inverse(c.ask.patch), verb);
+  const patch = patchIn(c);
+  if (patch) return turnBack(root, shown, history, c.file, forward ? patch : inverse(patch), verb);
   const doc = load(root, c, shown);
   if (c.sheet) {
     rewindSheet(doc, pagesOf(root, shown), c, forward, verb);
@@ -1284,8 +1313,8 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
   if (c.batch) for (const x of applied) if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block) touched.add(x.lang);
   const named = (v: Json | undefined) => (typeof v === "string" ? v : "无");
   return {
-    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.ask ? `「${clip(c.ask.said)}」` : c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "隐藏这一页" : c.op === "page-show" ? "取消隐藏" : c.op === "page-for" ? "整页" : spoken ? (onlyMarked ? `讲稿「${clip(spoken[1])}」` : "") : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.block}`), ...whereOf(partOf(c)),
-    page: partName(partOf(c)), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,
+    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.ask ? `「${clip(c.ask.said)}」` : c.restore ? `到 ${local(c.restore.ts)} 的存档` : c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "隐藏这一页" : c.op === "page-show" ? "取消隐藏" : c.op === "page-for" ? "整页" : spoken ? (onlyMarked ? `讲稿「${clip(spoken[1])}」` : "") : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.block}`), ...whereOf(partOf(c)),
+    page: whole(c) ? "整份稿子" : partName(partOf(c)), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,
     old: cell ? cell.old : textual ? plain(step?.old) : "", new: cell ? cell.new : textual ? plain(step?.new) : "",
     sync: textual || spoken ? langs.filter(l => !touched.has(l)) : [], ask: c.ask?.id ?? null,
   };
@@ -1304,9 +1333,12 @@ function lostIds(root: string, history: History, langs: string[]): Set<string> {
       }
       continue;
     }
-    if (c.ask) {
+    const patch = patchIn(c);
+    if (patch) {
       try {
-        touch(bookOf(sourceTexts(root)), inverse(c.ask.patch).touches, () => "");
+        const back = inverse(patch), late = movedOn(root, back.files ?? []);
+        if (late) throw new Conflict("");
+        if (back.touches.length) touch(bookOf(sourceTexts(root)), back.touches, () => "");
       } catch (e) {
         if (!(e instanceof Conflict || e instanceof BrokenFile)) throw e;
         out.add(c.id);
@@ -1383,11 +1415,12 @@ function changesMd(root: string, history: History): string {
   const rest = todo.filter(x => !sync.includes(x)).slice(-20);
   const lines = (items: typeof todo) => {
     const out: string[] = [];
-    const key = (c: Change) => JSON.stringify([c.file, c.layout ?? null]);
-    const known = [JSON.stringify([DECK_FILE, null]), ...layouts.map(name => JSON.stringify([DECK_FILE, name])), ...files.filter(f => f !== DECK_FILE).map(f => JSON.stringify([f, null]))];
+    const key = (c: Change) => JSON.stringify(whole(c) ? [] : [c.file, c.layout ?? null]);
+    const known = [JSON.stringify([]), JSON.stringify([DECK_FILE, null]), ...layouts.map(name => JSON.stringify([DECK_FILE, name])), ...files.filter(f => f !== DECK_FILE).map(f => JSON.stringify([f, null]))];
     const order = [...known, ...new Set(items.map(x => key(x.c)).filter(k => !known.includes(k)))];
     const head = (c: Change) => {
       const part = partOf(c);
+      if (whole(c)) return "### 整份稿子";
       if (part.kind === "master") return `### 母版（${DECK_FILE}）`;
       if (part.kind === "layout") return layouts.includes(part.name) ? `### 版式 ${oneLine(part.name)}（${DECK_FILE}）` : `### 现在稿子里没有的版式 ${oneLine(part.name)}（${DECK_FILE}）`;
       return files.includes(c.file) ? `### 第 ${files.indexOf(c.file)} 页 ${pageName(c.file)}（${c.file}）` : `### 现在稿子里没有的页面（${c.file}）`;
