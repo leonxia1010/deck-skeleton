@@ -46,6 +46,7 @@ type Borrowed = Facts & Partial<Handles> & {
   setStep?: (n: number) => void;
   setNotes?: (on: boolean) => void;
   hush: (why: Quiet, on: boolean) => void;
+  stillOf?: (node: Element) => Element;
 };
 
 const D = (globalThis as unknown as { DECK: Borrowed }).DECK;
@@ -71,6 +72,7 @@ export const renumber = () => D.renumber?.();
 export const inVersion = (section: Element) => !D.inVersion || D.inVersion(section);
 export const anchorOf = (node: Element) => D.at?.(node);
 export const hush = (why: Quiet, on: boolean) => D.hush(why, on);
+export const stillOf = (node: Element) => D.stillOf?.(node) ?? node;
 export const servedMtime = () => D.servedMtime;
 
 export const pages = (): readonly string[] => D.pages;

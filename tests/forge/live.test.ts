@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
@@ -135,6 +135,22 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
         got.push(await run(`[document.querySelector(".fe-cbox").classList.contains("open"), document.body.classList.contains("rv-pick"), heard.includes("hit")]`));
       }
       expect(got).toEqual([[true, false, false], [true, false, false]]);
+    });
+  });
+
+  test("放映时批注滚动中的数字：记下的是原来的字，数字接着滚时框还指着它", async () => {
+    const dir = deck([page([num()], { web: WEB })]);
+    await serving(dir, async base => {
+      await present(base);
+      await rolling();
+      await key("c");
+      await click(...await centre("[data-id=n] [data-r]"));
+      await rolling();
+      expect(await run(`[...document.querySelectorAll(".fe-mark")].some(m => { const a = m.getBoundingClientRect(), b = ${HERE}.querySelector("[data-id=n]").getBoundingClientRect(); return Math.abs(a.left - b.left) < 2 && Math.abs(a.width - b.width) < 2; })`)).toBe(true);
+      await run(`(() => { const area = document.querySelector(".fe-cbox textarea"); area.value = "这个数对吗"; area.dispatchEvent(new Event("input")); document.querySelector(".fe-cbox .fe-send").click(); })()`);
+      const file = join(dir, "review/comments.json"), mark = () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).pages.p1?.marks[0] : null);
+      const { quote, at } = await until("存下", async () => mark());
+      expect([quote, at.text]).toEqual(["1280", "1280"]);
     });
   });
 

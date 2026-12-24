@@ -16,6 +16,7 @@ type Deck = Live & {
   inVersion?: (section: HTMLElement) => boolean;
   at?: (node: Element) => { e: string | null; tag: string; text: string };
   renumber?: () => void;
+  stillOf?: (node: Element) => Element;
 };
 type Host = typeof globalThis & { DECK: Deck; forgeBreakLines: (root?: ParentNode) => void };
 
@@ -23,7 +24,7 @@ function forgeShell(): void {
   const host = globalThis as Host;
   const D = host.DECK;
   const stage = document.getElementById("stage")!;
-  D.at = node => ({ e: node.getAttribute("data-id"), tag: node.tagName.toLowerCase(), text: node.textContent ?? "" });
+  D.at = node => ({ e: node.getAttribute("data-id"), tag: node.tagName.toLowerCase(), text: (D.stillOf?.(node) ?? node).textContent ?? "" });
   function number(): void {
     stage.querySelectorAll('.slide[data-layer] [data-field="page"]').forEach(n => (n.textContent = "‹#›"));
     const inVersion = D.inVersion;

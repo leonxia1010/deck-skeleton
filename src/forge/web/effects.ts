@@ -1,6 +1,6 @@
 import type { Live, Start, Stop } from "./live.ts";
 
-type Deck = Live & { web?: Record<string, string>; repaint: () => void };
+type Deck = Live & { web?: Record<string, string>; repaint: () => void; stillOf?: (node: Element) => Element };
 type Page = {
   when: (id: string, start: Start) => void;
   block: (id: string) => HTMLElement | null;
@@ -15,6 +15,7 @@ function forgeEffects(given: readonly string[]): void {
   const D = (globalThis as unknown as { DECK: Deck }).DECK;
   const own = (id: string) => `.b[data-id="${CSS.escape(id)}"]:not([data-master])`;
   const stills = new WeakMap<Element, Element>();
+  D.stillOf = node => stills.get(node) ?? node;
 
   function copyOf<T extends Node>(still: T): T {
     const made = still.cloneNode(true) as T, [news, olds] = [made, still].map(node => (node instanceof Element ? [node, ...node.querySelectorAll("*")] : []));
