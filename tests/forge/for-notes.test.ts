@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
@@ -249,6 +249,31 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       await key("z", META);
       expect([await ui.isOn("page-hide-panel"), (await ui.noteTexts())[0]]).toEqual([false, "又打到一半"]);
     }));
+
+  test("讲稿改到一半，外面插了一页让文件改了名：点保存或离开输入框，字都还在，停下来问", () => {
+    const shift = (dir: string) => {
+      for (const [from, to] of [["05-next", "06-next"], ["04-sales", "05-sales"], ["03-stores", "04-stores"], ["02-summary", "03-summary"]]) renameSync(join(dir, "pages", `${from}.forge`), join(dir, "pages", `${to}.forge`));
+      cpSync(join(dir, "pages", "01-cover.forge"), join(dir, "pages", "02-new.forge"));
+    };
+    return withDeck(async dir => {
+      await go("summary");
+      await rewriteNote(0, "打到一半");
+      shift(dir);
+      await save();
+      expect(await until("冲突框", () => ui.clashText())).toContain("打到一半");
+      expect([(await ui.noteTexts())[0], await unsaved()]).toEqual(["打到一半", 1]);
+      await ui.command("clash-theirs");
+    }).then(() => withDeck(async dir => {
+      await go("summary");
+      await rewriteNote(0, "打到一半");
+      shift(dir);
+      await leave();
+      expect([(await ui.noteTexts())[0], await unsaved()]).toEqual(["打到一半", 1]);
+      await save();
+      expect(await until("冲突框", () => ui.clashText())).toContain("打到一半");
+      await ui.command("clash-theirs");
+    }));
+  });
 
   test("别处同时改了这一页的讲稿：保存时停下来问，选文件里的就用文件里的，选我的就写我的", () =>
     withDeck(async dir => {

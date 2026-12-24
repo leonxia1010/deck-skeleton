@@ -578,6 +578,12 @@ export function preview(file) {
         renumbered = true;
         return preview(file);
       }
+      if (isNotes(bad)) {
+        refused.set(bad, { clash: res.body.failed.error, was: inFile(bad) });
+        say(res.body.failed.error);
+        emit();
+        return;
+      }
       if (isRename(bad)) relink(bad, bad.layout);
       aim = null;
       if (arriving && arriving.op === bad) arriving = null;
