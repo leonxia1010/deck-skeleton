@@ -5,7 +5,7 @@ svg text { font-size: 20px; fill: #5B6470 }
 .axis { stroke: #C9CED3; stroke-width: 2 }
 #line { fill: none; stroke: #2F6B4F; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1; animation: draw 1.4s ease-out both }
 #dot { fill: #C9A227; animation: show .3s 1.2s both }
-#ring { fill: none; stroke: #C9A227; stroke-width: 4; transform-box: fill-box; transform-origin: center; animation: pulse 2s 1.4s infinite }
+#ring { fill: none; stroke: #C9A227; stroke-width: 4; transform-box: fill-box; transform-origin: center; animation: pulse 2s 1.4s infinite backwards }
 aside { align-self: center }
 #months { font-size: 120px; line-height: 1; font-weight: 700; color: #2F6B4F; font-variant-numeric: tabular-nums }
 .unit { margin: 8px 0 56px; font-weight: 700; color: #2F6B4F }
