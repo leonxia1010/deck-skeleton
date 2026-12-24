@@ -3,10 +3,10 @@ import { cpSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template"), CLI = join(REPO, "src", "forge", "cli.ts");
+const CLI = join(REPO, "src", "forge", "cli.ts");
 const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27], Enter: ["Enter", 13], ArrowRight: ["ArrowRight", 39], ArrowLeft: ["ArrowLeft", 37], Home: ["Home", 36], " ": ["Space", 32] };
 const META = 4, SHIFT = 8;
 const LOCAL = "127.0.0.1", ELSEWHERE = "192.168.1.20";
@@ -45,7 +45,7 @@ async function open(url: string, ready: string): Promise<void> {
 }
 async function withDeck(body: () => Promise<void>, { ip = LOCAL, query = "" } = {}): Promise<void> {
   const dir = tempDir("forge-show-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   const service = new ForgeService(dir);
   await service.start();
   const server = Bun.serve({ hostname: LOCAL, port: 0, fetch: req => service.handle(req, ip) });
@@ -237,7 +237,7 @@ describe.skipIf(!hasChrome())("forge 版的总览和放映（真浏览器）", (
 
   test("直接打开 index.html：横条说没开本地服务；网址加 ?show 时不出横条，Esc 是总览", async () => {
     const dir = tempDir("forge-show-file-");
-    cpSync(TEMPLATE, dir, { recursive: true });
+    copyDemo(dir);
     expect(spawn([process.execPath, CLI, "build", dir], dir).code).toBe(0);
     const file = asUri(join(dir, "index.html"));
     await open(file, "!!window.DECK.ed");

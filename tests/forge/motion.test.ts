@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { midReload, overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
-const TEMPLATE = join(REPO, "skill-forge", "template");
 const cli = (dir: string, ...args: string[]) => spawn([process.execPath, CLI, ...args], dir);
 
 afterAll(cleanUp);
@@ -154,7 +153,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
   }
   function template(): string {
     const dir = tempDir("forge-motion-web-");
-    cpSync(TEMPLATE, dir, { recursive: true });
+    copyDemo(dir);
     return dir;
   }
 
@@ -353,7 +352,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
 describe.skipIf(!hasChrome())("check 报写错的 step、enter、build、transition", () => {
   test("用人话说哪一页哪一块、可以写什么；写对的不报", () => {
     const fine = tempDir("forge-motion-check-");
-    cpSync(TEMPLATE, fine, { recursive: true });
+    copyDemo(fine);
     const clean = cli(fine, "check", fine);
     expect(clean.code).toBe(0);
     expect(clean.out).not.toMatch(/step|enter|build|transition/);

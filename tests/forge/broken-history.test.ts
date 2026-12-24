@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, tempDir, until } from "../harness.ts";
 import { editing, Ui } from "./ui.ts";
 
 afterAll(cleanUp);
@@ -27,7 +27,7 @@ async function change(body: Record<string, unknown>) {
 
 beforeAll(async () => {
   dir = tempDir("forge-history-");
-  cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+  copyDemo(dir);
   const service = new ForgeService(dir);
   await service.start();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1"), error: () => Response.json({ error: "出错了" }, { status: 500 }) });

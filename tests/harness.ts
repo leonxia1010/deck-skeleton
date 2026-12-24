@@ -1,4 +1,4 @@
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -50,6 +50,11 @@ export function tempDir(prefix = "dk-"): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
   temps.add(dir);
   return dir;
+}
+
+export function copyDemo(dir: string): void {
+  const later = /\/template\/(assets\/web$|pages\/0[6-9]-)/;
+  cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true, filter: path => !later.test(path) });
 }
 
 function removeTemp(dir: string): void {

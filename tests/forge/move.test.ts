@@ -1,12 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, REPO, tempDir } from "../harness.ts";
+import { cleanUp, copyDemo, tempDir } from "../harness.ts";
 
 afterAll(cleanUp);
 
-const TEMPLATE = join(REPO, "skill-forge", "template");
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const SUMMARY = "pages/02-summary.forge";
 const STORES = "pages/03-stores.forge";
@@ -17,7 +16,7 @@ type Deck = { dir: string; call: (method: string, path: string, body?: unknown) 
 
 async function withDeck(run: (deck: Deck) => Promise<void>, ip = "127.0.0.1"): Promise<void> {
   const dir = tempDir("forge-move-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   const service = new ForgeService(dir);
   await service.start();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip) });
