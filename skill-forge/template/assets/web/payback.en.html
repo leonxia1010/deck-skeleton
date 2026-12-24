@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="stylesheet" href="payback.css">
+<svg viewBox="0 0 1232 560" preserveAspectRatio="xMinYMid meet">
+  <line class="axis" x1="90" y1="280" x2="1170" y2="280"/>
+  <line class="axis" x1="90" y1="50" x2="90" y2="510"/>
+  <text x="74" y="57" text-anchor="end">4.2</text>
+  <text x="74" y="287" text-anchor="end">0</text>
+  <text x="74" y="517" text-anchor="end">−4.2</text>
+  <text x="450" y="316" text-anchor="middle">12 months</text>
+  <text x="810" y="316" text-anchor="middle">24 months</text>
+  <text x="1170" y="316" text-anchor="middle">36 months</text>
+  <path id="line" pathLength="1"/>
+  <circle id="ring" r="14"/>
+  <circle id="dot" r="14"/>
+</svg>
+<aside>
+  <div id="months"></div>
+  <div class="unit">months to pay back</div>
+  <label for="cups">Cups sold a day<output id="sold"></output></label>
+  <input id="cups" type="range" min="640" max="1200" step="20" value="900">
+</aside>
+<script src="payback.js"></script>
+</html>
