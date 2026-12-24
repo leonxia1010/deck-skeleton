@@ -1,9 +1,9 @@
 import { el, get, stage } from "./dom.js";
-import { dropSels } from "./canvas.js";
+import { dropSels, placeBox } from "./canvas.js";
 import * as host from "./host.ts";
 import { when } from "./history.js";
 import { icon } from "./icons.ts";
-import { restoreMenu } from "./kept.ts";
+import { frameKept, restoreMenu } from "./kept.ts";
 import { type Item, openMenu } from "./menu.ts";
 import { drawBanner, say } from "./notice.ts";
 import { commit, rebreak } from "./text.js";
@@ -20,6 +20,20 @@ let diff: Diff | null = null, past: Past | null = null, asked = 0;
 
 export const comparing = (): Diff | null => diff;
 export const lookingBack = (): boolean => past !== null;
+export const pageSeen = (): HTMLElement => past?.node ?? host.current().el;
+function paint(): void {
+  document.body.classList.toggle("fe-then", past !== null);
+  frameKept();
+  drawBanner();
+  placeBox();
+}
+function see(next: Past | null): void {
+  asked++;
+  past?.node.remove();
+  past = next;
+  if (next) stage!.append(next.node);
+  paint();
+}
 
 export const dated = (ts: string): string => when(ts).replace(/\d$/, "$& ");
 const numberIn = (names: readonly string[], name: string) => names.indexOf(name) + 1;
@@ -37,6 +51,7 @@ export async function diffWith(id: string): Promise<Diff | null> {
 
 function hold(next: Diff | null): void {
   diff = next;
+  paint();
   try {
     if (next) sessionStorage.setItem(HELD, next.id);
     else sessionStorage.removeItem(HELD);
@@ -44,18 +59,16 @@ function hold(next: Diff | null): void {
 }
 export async function compareWith(id: string): Promise<void> {
   if (diff?.id !== id) {
-    showNow();
+    see(null);
     drawn.clear();
   }
   const found = await diffWith(id);
   if (found) hold(found);
-  drawBanner();
 }
 export function endCompare(): void {
-  showNow();
+  see(null);
   drawn.clear();
   hold(null);
-  drawBanner();
 }
 async function again(): Promise<void> {
   if (!diff) return;
@@ -65,16 +78,10 @@ async function again(): Promise<void> {
   drawBanner();
 }
 
-function showNow(): void {
-  asked++;
-  past?.node.remove();
-  past = null;
-  document.body.classList.remove("fe-then");
-}
 async function showThen(name: string): Promise<void> {
   const { id, then } = diff!, { name: on, lang } = host.current();
   if (!then.includes(name)) return say("那时还没有这一页");
-  showNow();
+  see(null);
   const mine = asked;
   if (!drawn.has(name)) drawn.set(name, get(`api/archive/page?id=${id}&name=${encodeURIComponent(name)}`).then(({ code, body }) => {
     if (code === 200) return body as Drawn;
@@ -88,24 +95,18 @@ async function showThen(name: string): Promise<void> {
   holder.innerHTML = page.secs[host.deck.langs.indexOf(lang)]!;
   const node = holder.content.firstElementChild as HTMLElement;
   for (const mark of ["data-file", "data-page"]) node.removeAttribute(mark);
-  node.className = "slide old on";
+  node.className = "slide old";
   node.setAttribute("style", `${page.look};${node.getAttribute("style") ?? ""}`);
   fonts.textContent = page.fonts;
   commit();
   dropSels();
   host.showAllSteps();
-  past = { name, on, lang, node };
-  document.body.classList.add("fe-then");
-  stage!.append(node);
+  see({ name, on, lang, node });
   rebreak(node);
   void document.fonts.ready.then(() => node.isConnected && rebreak(node));
-  drawBanner();
 }
 export function flip(): void {
-  if (past) {
-    showNow();
-    return drawBanner();
-  }
+  if (past) return see(null);
   const { name } = host.current();
   if (name) void showThen(name);
 }
@@ -113,9 +114,8 @@ export function flip(): void {
 function look(name: string): void {
   const at = host.list().findIndex(section => section.dataset.page === name);
   if (at < 0) return void showThen(name);
-  showNow();
+  see(null);
   host.show(at);
-  drawBanner();
 }
 const here = (name: string) => host.pages().includes(name);
 function differences({ then, pages, other, reordered }: Diff): Item[] {

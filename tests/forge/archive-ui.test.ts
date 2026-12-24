@@ -52,6 +52,8 @@ const differences = async () => {
   await opened("页");
   return menu();
 };
+const sideOn = () => run(`document.querySelector('#fe-banner .fe-sides .on').textContent`) as Promise<string>;
+const compared = () => run(`[...document.querySelectorAll('#rv .fe-changes > .fe-kept')].map(n => n.classList.contains('on'))`) as Promise<boolean[]>;
 const looksBack = () => until("换成那时的了", () => run(`document.body.classList.contains('fe-then')`));
 
 function sources(dir: string): Record<string, string> {
@@ -133,6 +135,36 @@ describe.skipIf(!hasChrome())("改动历史里的存档（真浏览器）", () =
     await looksBack();
     await press("ArrowRight", 39);
     expect(await run(`document.querySelectorAll('.slide.old').length`)).toBe(0);
+  }));
+
+  test("历史里蓝框框着正在比的那一份：点对比就框上，换一份跟着换，点叉就没有", () => withDeck(async () => {
+    await compares();
+    expect(await compared()).toEqual([false, true]);
+    await onKept(0, "对比");
+    await until("框到另一份", async () => (await compared())[0] === true);
+    expect(await compared()).toEqual([true, false]);
+    await run(`document.querySelector('#fe-banner [title="不对比了"]').click()`);
+    expect([await bar(), await compared()]).toEqual(["", [false, false]]);
+  }));
+
+  test("看那时的：小标签也是那时的；换一种版本看，画面和按钮还都是那时的", () => withDeck(async () => {
+    await go("summary");
+    await run(`window.DECK.shell.select(window.DECK.current().el.querySelector('.b[data-id="c1-body"]'))`);
+    await ui.setReaders("只给对内看");
+    await run(`window.DECK.ed.save()`);
+    await until("存好了", async () => (await ui.saveState()) === "已保存");
+    await run(`window.DECK.shell.select(null)`);
+    await compares();
+    expect(await ui.readerTags()).toEqual(["对内"]);
+    await click("#fe-banner .fe-b", "那时的");
+    await looksBack();
+    expect([await titleSeen(), await ui.readerTags()]).toEqual([THEN, []]);
+    await run(`window.DECK.setVersion('external')`);
+    expect([await titleSeen(), await sideOn()]).toEqual([THEN, "那时的"]);
+    await run(`window.DECK.setVersion('internal')`);
+    expect([await titleSeen(), await sideOn()]).toEqual([THEN, "那时的"]);
+    await click("#fe-banner .fe-b", "现在的");
+    expect([await titleSeen(), await sideOn(), await ui.readerTags()]).toEqual([NOW, "现在的", ["对内"]]);
   }));
 
   test("现在删掉的页也能看那时的，再放回原来的位置；别的页一个字节都没动", () => withDeck(async (dir, first) => {

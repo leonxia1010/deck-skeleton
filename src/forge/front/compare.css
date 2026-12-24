@@ -12,4 +12,5 @@
 #fe-banner .fe-sides .fe-b{height:24px;border-radius:7px}
 #fe-banner .fe-sides .fe-b.on{background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
 #fe-banner .fe-alike{color:var(--fe-dim)}
+body.fe-then #stage .slide.old{display:block}
 body.fe-then :is(.fe-pins,.fe-cbox,.fe-hint){display:none}

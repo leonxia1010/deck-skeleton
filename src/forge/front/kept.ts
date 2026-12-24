@@ -67,9 +67,12 @@ function act(text: string, title: string, run: (at: HTMLElement) => void, menu =
   button.onclick = () => run(button);
   return button;
 }
+const frame = (node: HTMLElement) => void node.classList.toggle("on", node.dataset.kept === comparing()?.id);
+export const frameKept = (): void => document.querySelectorAll<HTMLElement>("#rv .fe-kept").forEach(frame);
 function row(kept: Kept): HTMLElement {
   const { id, ts, kept_at } = kept, node = el("div", "fe-kept"), top = el("div", "fe-by"), foot = el("div", "fe-at");
-  node.classList.toggle("on", comparing()?.id === id);
+  node.dataset.kept = id;
+  frame(node);
   top.append(
     el("b", "", "存档"),
     el("span", "", when(ts)),
