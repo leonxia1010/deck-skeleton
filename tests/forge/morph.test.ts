@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { PNG_BASE64 } from "../template.ts";
 import { midReload, overviewSlides } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -55,6 +56,24 @@ describe("转成 PPTX：PowerPoint 的平滑切换", () => {
     const at = (x: number, extra: Raw = {}) => box("card", [x, 100, 100, 100], extra);
     const dir = deck({ "01-a": page([at(0)]), "02-b": page([at(100, { step: 1 })], MORPH), "03-c": page([at(200)], MORPH), "04-d": page([{ id: "card", line: "0,0->100,100" }], MORPH), "05-e": page([at(0)]) });
     expect(slides(dir).map(names)).toEqual([["!!card"], ["!!card (2)"], ["!!card (2)"], ["!!card (3)"], ["card"]]);
+  });
+
+  test("同一页里名字不撞：$for 画出来的几块按先后各接各的，id 里本来就带 (2) 的也不撞", () => {
+    const cards = (y: number) => ({ id: "cards", $for: "$items, row", items: ["一", "二", "三"], gap: 10, bbox: [0, y, 300, 50], block: { id: "card", rect: "$items", fill: "#accent1" } });
+    const [first, second] = slides(deck({ "01-a": page([cards(0), box("card (2)", [0, 300, 50, 50])]), "02-b": page([cards(100), box("card (2)", [0, 400, 50, 50])], MORPH) })).map(names);
+    expect(new Set(first).size).toBe(4);
+    expect(second).toEqual(first!);
+  });
+
+  test("和网页认同一份分类：表格变成图表、图片变成文字框另起一个；网页块和图片算一类，接得上", () => {
+    const png = "assets/a.png", html = "assets/a.html", at = { bbox: [0, 0, 100, 100] };
+    const table = { id: "a", table: [["甲"], ["1"]], ...at }, chart = { id: "a", chart: { type: "bar", series: [{ value: "一" }], data: { table: [["甲", "一"], ["乙", 1]] } }, ...at };
+    const picture = { id: "b", image: png, ...at }, live = { id: "b", html, poster: png, ...at };
+    const dir = deck({ "01-a": page([table, picture]), "02-b": page([chart, live], MORPH), "03-c": page([chart, words("b", "字", [0, 0, 100, 100])], MORPH), "04-d": page([{ ...chart, bbox: [200, 0, 100, 100] }], MORPH) });
+    mkdirSync(join(dir, "assets"));
+    writeFileSync(join(dir, png), Buffer.from(PNG_BASE64, "base64"));
+    writeFileSync(join(dir, html), "<p>动</p>");
+    expect(slides(dir).map(names)).toEqual([["!!a", "!!b"], ["!!a (2)", "!!b"], ["!!a (2)", "!!b (2)"], ["!!a (3)"]]);
   });
 
   test("隐藏页不放，前后两页跳过它接着配；没有平滑的页名字和转场都和原来一样", () => {
@@ -132,6 +151,18 @@ describe.skipIf(!hasChrome())("网页放映：平滑切换（真浏览器）", (
     await run(`T.end()`);
     await until("放完", () => run(`T.left() === 0`));
     expect(await places("card")).toEqual([[40, 100, 200, 100]]);
+  });
+
+  test("上一页是图、这一页同一个 id 是网页块：算一类，从图的位置滑过来", async () => {
+    const png = "assets/a.png", html = "assets/a.html", dir = deck({ "01-a": page([{ id: "b", image: png, bbox: [0, 0, 100, 100] }]), "02-b": page([{ id: "b", html, poster: png, bbox: [400, 200, 200, 200] }], MORPH) });
+    mkdirSync(join(dir, "assets"));
+    writeFileSync(join(dir, png), Buffer.from(PNG_BASE64, "base64"));
+    writeFileSync(join(dir, html), "<p>动</p>");
+    await open(dir);
+    await run(`(T.key('ArrowRight'), T.at(0))`);
+    expect([await run(`document.querySelectorAll('.fz-ghost.b').length`), (await places("b"))[0]!.slice(0, 2)]).toEqual([0, [0, 0]]);
+    await run(`T.end()`);
+    await until("放完", () => run(`T.left() === 0`));
   });
 
   test("只在一页有的块淡入淡出；这一页要按一下才出来的块，上一页的那份淡出，按了才出来", async () => {
