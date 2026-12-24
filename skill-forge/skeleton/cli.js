@@ -13223,8 +13223,8 @@ var require_dom_parser = __commonJS(function(exports) {
 });
 
 // src/forge/cli.ts
-import { existsSync as existsSync24, readFileSync as readFileSync30, realpathSync as realpathSync6 } from "fs";
-import { basename as basename14, dirname as dirname7, join as join27 } from "path";
+import { existsSync as existsSync25, readFileSync as readFileSync30, realpathSync as realpathSync6 } from "fs";
+import { basename as basename14, dirname as dirname7, join as join28 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 import { isMainThread } from "worker_threads";
 
@@ -28591,8 +28591,8 @@ async function pdf(root, vid, lang, output, keep) {
 }
 
 // src/forge/serve.ts
-import { existsSync as existsSync22, mkdirSync as mkdirSync11, readdirSync as readdirSync12, readFileSync as readFileSync29, statSync as statSync9 } from "fs";
-import { basename as basename13, join as join25 } from "path";
+import { existsSync as existsSync23, mkdirSync as mkdirSync11, readdirSync as readdirSync12, readFileSync as readFileSync29, statSync as statSync9 } from "fs";
+import { basename as basename13, join as join26 } from "path";
 
 // src/deck/edit.ts
 import { existsSync as existsSync14, mkdirSync as mkdirSync6, readFileSync as readFileSync20, renameSync as renameSync7, writeFileSync as writeFileSync15 } from "fs";
@@ -29610,8 +29610,8 @@ function touchesOf(page, before, after, langs) {
 
 // src/forge/stands.ts
 import { existsSync as existsSync17, readFileSync as readFileSync24 } from "fs";
-import { basename as basename10, resolve as resolve5 } from "path";
-var folded = (path) => path.normalize().toLowerCase();
+import { basename as basename10, posix as posix2, resolve as resolve5 } from "path";
+var folded = (path) => posix2.normalize(path).normalize().toLowerCase();
 function rawOf(text) {
   try {
     const raw = JSON.parse(text);
@@ -31845,7 +31845,8 @@ class Past {
 }
 
 // src/forge/restore.ts
-import { basename as basename12 } from "path";
+import { existsSync as existsSync22 } from "fs";
+import { basename as basename12, join as join25 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual9 } from "util";
 
 // src/forge/worked.ts
@@ -32015,6 +32016,10 @@ function placed3(here, then, file, body) {
   const before = then.slice(0, then.indexOf(file)).map(pageName).reverse().find((name) => names.includes(name));
   return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
 }
+function imagesBack(root, id, page) {
+  const used = new Set(imagesIn(page).map(folded));
+  return [...filesIn(root, id)].flatMap(([path, blob]) => used.has(folded(path)) && !existsSync22(join25(root, path)) ? [{ path, old: null, new: blob }] : []);
+}
 function turned2(root, before, after, files) {
   const was = stateOf(root, before);
   return flawsTurned(flawsOf(was), flawsOf({ ...stateOf(root, after), has: swapped(was, files).has }));
@@ -32037,22 +32042,24 @@ async function pageBack(root, past, id, was, page) {
   if (!file)
     throw new ArchiveError("\u90A3\u4E00\u4EFD\u5B58\u6863\u91CC\u6CA1\u6709\u8FD9\u4E00\u9875");
   const before = textsIn(root, was), body = textsIn(root, id)[file], here = readPages(root), now = here.find((f) => pageName(f) === page);
-  if (now && before[now] === body)
+  const raw = parseRaw(body, file), images = imagesBack(root, id, raw);
+  if (now && before[now] === body && !images.length)
     throw new Conflict("\u8FD9\u4E00\u9875\u73B0\u5728\u548C\u90A3\u4E00\u4EFD\u5B58\u6863\u91CC\u7684\u4E00\u6837\uFF0C\u4E0D\u7528\u9000");
   const list = now ? here.map((f) => ({ file: f })) : placed3(here, then, file, body);
   await drawable(WONT, () => {
-    const next = loadDeck(root, false, new Map([[now ?? file, parseRaw(body, file)]]), list.map((p) => basename12(p.file)));
+    const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map((p) => basename12(p.file)));
     leftOver(root, next.langs, next.pages.map((p) => p.raw));
     return assemble2(next, null);
   });
   if (now)
-    return () => putBack2(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now), new: filesIn(root, id).get(file) }], now);
+    return () => putBack2(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now), new: filesIn(root, id).get(file) }, ...images], now);
   return () => {
     still3(isDeepStrictEqual9(pagesNow(root), here));
-    const flaws = turned2(root, before, { ...before, [file]: body }, []);
+    const flaws = turned2(root, before, { ...before, [file]: body }, images);
+    still3(swapFiles(root, images) === undefined);
     const { pages, moves } = writePages(root, list), kept = Object.entries(before).filter(([f]) => !isPage(f));
     const after = Object.fromEntries([...kept, ...list.map((p, k) => [pages[k], p.text ?? before[p.file]])]);
-    return { file: moves[file] ?? file, moves, patch: { ...patchOf(before, after, []), ...flaws } };
+    return { file: moves[file] ?? file, moves, patch: { ...patchOf(before, after, images), ...flaws } };
   };
 }
 async function restore2(root, past, asked, shown) {
@@ -32075,10 +32082,10 @@ var WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find"
 var ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
 var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
-  const inside = (dir, keep, recursive) => existsSync22(dir) ? readdirSync12(dir, { recursive }).map(String).filter(keep).map((rel) => join25(dir, rel)) : [];
-  const pages = inside(join25(root, "pages"), (f) => f.endsWith(".forge"), false);
-  const assets = inside(join25(root, "assets"), () => true, true).filter((p) => statSync9(p).isFile());
-  return stamps([join25(root, "deck.json"), join25(root, DECK_FILE), ...pages, ...assets]);
+  const inside = (dir, keep, recursive) => existsSync23(dir) ? readdirSync12(dir, { recursive }).map(String).filter(keep).map((rel) => join26(dir, rel)) : [];
+  const pages = inside(join26(root, "pages"), (f) => f.endsWith(".forge"), false);
+  const assets = inside(join26(root, "assets"), () => true, true).filter((p) => statSync9(p).isFile());
+  return stamps([join26(root, "deck.json"), join26(root, DECK_FILE), ...pages, ...assets]);
 }
 function idsIn3(blocks, out = new Set) {
   for (const b of blocks) {
@@ -32143,8 +32150,8 @@ class ForgeService {
     this.root = root;
     this.look = look;
     this.past = new Past(root);
-    this.review = join25(root, "review");
-    this.index = join25(root, "index.html");
+    this.review = join26(root, "review");
+    this.index = join26(root, "index.html");
   }
   serial(job) {
     const run = this.line.then(job);
@@ -32155,7 +32162,7 @@ class ForgeService {
     return String(statSync9(this.index, { bigint: true }).mtimeNs);
   }
   wrote(files) {
-    const paths = files.map((f) => join25(this.root, f));
+    const paths = files.map((f) => join26(this.root, f));
     paths.forEach((p) => this.seen.delete(p));
     for (const [p, v] of stamps(paths))
       this.seen.set(p, v);
@@ -32177,7 +32184,7 @@ class ForgeService {
       const { info, written } = await build(this.root, null, quiet2, ours ? KEPT_AT_PAGE_SAVE : keptAt);
       this.fonts = info.fonts;
       this.error = "";
-      for (const [p, v] of stamps(written.map((f) => join25(this.root, f))))
+      for (const [p, v] of stamps(written.map((f) => join26(this.root, f))))
         before.set(p, v);
       this.builds.set(this.indexMtime(), ours ? tokens : null);
       [...this.builds.keys()].slice(0, -KEEP_BUILDS).forEach((old) => this.builds.delete(old));
@@ -32193,7 +32200,7 @@ class ForgeService {
   }
   async start() {
     const failed = await this.serial(() => this.rebuildNow());
-    if (failed instanceof NotImported || this.error && !existsSync22(this.index))
+    if (failed instanceof NotImported || this.error && !existsSync23(this.index))
       throw new DeckError(this.error);
     if (this.error)
       console.log(`\u6CE8\u610F\uFF0C\u62FC\u88C5\u5931\u8D25\uFF0C\u5148\u653E\u4E0A\u4E00\u6B21\u62FC\u597D\u7684 index.html\uFF1A${this.error}`);
@@ -32217,8 +32224,8 @@ class ForgeService {
     }
   }
   commentsRev() {
-    const f = join25(this.review, "comments.json");
-    return existsSync22(f) ? sha12(readFileSync29(f)) : "";
+    const f = join26(this.review, "comments.json");
+    return existsSync23(f) ? sha12(readFileSync29(f)) : "";
   }
   reviewRev(others = rev2(this.root)) {
     return this.commentsRev() + (others && `.${others}`);
@@ -32259,9 +32266,9 @@ class ForgeService {
       if (!("state" in body) || typeof body.md !== "string")
         throw new BadRequest("\u8981\u6709 state \u548C md");
       mkdirSync11(this.review, { recursive: true });
-      write2(join25(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
+      write2(join26(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
 `);
-      write2(join25(this.review, "review.md"), body.md);
+      write2(join26(this.review, "review.md"), body.md);
       return json(200, { rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? "") });
     }).catch((e) => {
       if (e instanceof BadRequest)
@@ -32421,8 +32428,8 @@ async function serve(root, port, lan) {
 }
 
 // src/forge/wait.ts
-import { existsSync as existsSync23 } from "fs";
-import { join as join26, relative as relative3 } from "path";
+import { existsSync as existsSync24 } from "fs";
+import { join as join27, relative as relative3 } from "path";
 var POLL_MS = 300;
 function selfIn(deckArg) {
   const quoted = (arg) => /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
@@ -32510,7 +32517,7 @@ function gone(pid) {
   }
 }
 async function wait(root, by, self2) {
-  if (!existsSync23(join26(root, DECK_FILE)))
+  if (!existsSync24(join27(root, DECK_FILE)))
     throw new DeckError(`${root} \u91CC\u6CA1\u6709 ${DECK_FILE}\uFF0C\u8FD9\u91CC\u4E0D\u662F forge \u7248\u7684\u7A3F\u5B50\u76EE\u5F55`);
   const me = { id: newId("w"), by, since: new Date().toISOString() }, program = owner2();
   const quit = () => {
@@ -32626,8 +32633,8 @@ function args(argv, options) {
   return parseArgs3({ args: argv, allowPositionals: true, options });
 }
 function skillRoot() {
-  const skill = basename14(import.meta.dir) === "skeleton" ? dirname7(import.meta.dir) : join27(import.meta.dir, "..", "..", "skill-forge");
-  if (!existsSync24(join27(skill, "template")))
+  const skill = basename14(import.meta.dir) === "skeleton" ? dirname7(import.meta.dir) : join28(import.meta.dir, "..", "..", "skill-forge");
+  if (!existsSync25(join28(skill, "template")))
     throw new DeckError(`\u65B0\u5EFA\u3001\u5347\u7EA7\u8981\u7528\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js\u3002${skill} \u4E0D\u662F\u6280\u80FD\u76EE\u5F55\uFF08\u6CA1\u6709 template/\uFF09`);
   return skill;
 }
@@ -32640,7 +32647,7 @@ function deckRoot(positionals) {
   if (basename14(import.meta.dir) !== "skeleton")
     return realpathSync6(process.cwd());
   const deck = dirname7(import.meta.dir);
-  if (existsSync24(join27(deck, "template")))
+  if (existsSync25(join28(deck, "template")))
     throw new DeckError("\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js \u53EA\u7BA1\u65B0\u5EFA\u548C\u5347\u7EA7\u3002\u522B\u7684\u547D\u4EE4\u7528\u7A3F\u5B50\u91CC\u7684\uFF1Abun <\u7A3F\u5B50\u76EE\u5F55>/skeleton/cli.js");
   return realpathSync6(deck);
 }
@@ -32649,8 +32656,8 @@ function chosen2(values, fallback) {
 }
 function version() {
   for (const dir of [import.meta.dir, dirname7(import.meta.dir)]) {
-    const file = join27(dir, "VERSION");
-    if (existsSync24(file))
+    const file = join28(dir, "VERSION");
+    if (existsSync25(file))
       return readFileSync30(file, "utf8").trim();
   }
   return "dev";
@@ -32676,7 +32683,7 @@ function pptx(argv) {
       for (const name of asIs)
         layouts[name].as_is = true;
     }
-    const out = values.output ?? join27(root, exportName(root, deck.config, vid, lang, ".pptx"));
+    const out = values.output ?? join28(root, exportName(root, deck.config, vid, lang, ".pptx"));
     const rendered = renderDocument(validateDocument(markBaselines(doc)), out, root, values["asset-dir"]);
     applyBaselines(out);
     const panels = doc.panels;
