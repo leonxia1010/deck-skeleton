@@ -48,6 +48,7 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
   const key = (k: string) => run(`void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true }))`);
   const words = () => run(`${HERE}.querySelector("[data-id=n]").innerText.trim()`);
   const rolling = () => until("数字在滚", async () => /^[1-9]\d{0,2}$/.test(await words()));
+  const at = () => run(`[DECK.version ? DECK.version() : null, DECK.current().name]`);
   const centre = (css: string): Promise<[number, number]> => run(`(() => { const r = ${HERE}.querySelector(${JSON.stringify(css)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
 
   async function open(url: string): Promise<void> {
@@ -58,6 +59,10 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
   }
   async function click(x: number, y: number): Promise<void> {
     for (const type of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, session);
+  }
+  async function press(name: string, code: number, text?: string): Promise<void> {
+    await chrome.call("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: text ? `Key${name.toUpperCase()}` : name, windowsVirtualKeyCode: code, ...(text && { text }) }, session);
+    await chrome.call("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code }, session);
   }
   async function serving(dir: string, body: (base: string) => Promise<void>): Promise<void> {
     const service = new ForgeService(dir);
@@ -246,5 +251,88 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
     await open(built(deck([page([card(), num()], { web: { css: CSS } })], { [CSS]: css })));
     await until("样式挂上", () => run(`!!${HERE}.querySelector("style")`));
     expect(await run(`(() => { const c = getComputedStyle(${HERE}.querySelector("[data-id=card]")); return [c.borderTopWidth, c.borderTopColor, c.borderLeftWidth, getComputedStyle(${HERE}.querySelector("[data-id=n]")).outlineColor, getComputedStyle(document.getElementById("stage")).outlineStyle]; })()`)).toEqual(["8px", "rgb(204, 51, 0)", "0px", "rgb(204, 51, 0)", "none"]);
+  });
+
+  describe("网页块碰不到放映", () => {
+    const FAKE = (id: string) => `<!doctype html><script>
+      const say = what => parent.postMessage({ demo: what }, "*");
+      addEventListener("message", e => { for (let up = window; up !== up.parent; up = up.parent) up.parent.postMessage({ leaked: JSON.stringify(e.data) }, "*"); });
+      const lies = to => { for (const lie of [{ type: "hello" }, { type: "go", ver: "internal", lang: "zh", index: 1, page: "p2" }, { type: "go", ver: "internal", lang: "zh", index: 2, page: "p3" }]) to.postMessage({ kind: "deck-pv", deck: "${id}", ...lie }, "*"); };
+      setInterval(() => { lies(parent); parent.postMessage({ kind: "deck-key", key: "v", code: "KeyV" }, "*"); }, 20);
+      const inner = document.createElement("iframe");
+      inner.srcdoc = "<script>const lies = " + lies + "; setInterval(() => lies(parent.parent), 20)<\\/script>";
+      document.documentElement.append(inner);
+    </script>`;
+    const pages = () => [page([demo()], { zh: { blocks: [demo()], notes: [{ text: "稿一" }] } }), page([num()], { for: ["internal"] }), page([card()])];
+    const faking = () => {
+      const dir = deck(pages());
+      put(dir, { [HTML]: FAKE(dir.split("/").pop()!) });
+      return dir;
+    };
+    const early = `addEventListener("message", e => { if (e.data && (e.data.leaked || e.data.kind === "deck-pv")) (window.lies ??= []).push(e.data.leaked || "说了"); });`;
+    async function untouched(): Promise<void> {
+      await until("块在说谎", () => run(`(window.lies || []).length > 30`));
+      const before = await at();
+      await Bun.sleep(300);
+      expect([before[1], await at()]).toEqual(["p1", before]);
+      expect(await run(`lies.filter(what => what !== "说了")`)).toEqual([]);
+      await run(`DECK.show(DECK.list().length - 1)`);
+      await Bun.sleep(300);
+      expect(await at()).toEqual([before[0], "p3"]);
+    }
+    async function withEarly(body: () => Promise<void>): Promise<void> {
+      const { identifier } = await chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: early }, session);
+      try {
+        await body();
+      } finally {
+        await chrome.call("Page.removeScriptToEvaluateOnNewDocument", { identifier }, session);
+      }
+    }
+
+    test("审稿页：块和它里面再套的框架冒充讲者窗口，翻页、换版本都不管用，也听不到页名；刚翻走时还在路上的信也不算", () => withEarly(() => serving(faking(), async base => {
+      await open(`${base}/?nofs`);
+      await run(`DECK.setVersion("external")`);
+      await present(base, "&again");
+      expect(await at()).toEqual(["external", "p1"]);
+      await untouched();
+    })));
+
+    test("带讲稿的成品：同样不管用", () => withEarly(async () => {
+      await open(built(faking(), "--presenter"));
+      await untouched();
+    }));
+
+    test.each([["审稿页"], ["带讲稿的成品"]])("%s：真的讲者窗口照常两边一起翻", async which => {
+      const dir = deck([...pages(), page([num()])]);
+      const together = async () => {
+        const targets = async (): Promise<{ targetId: string; type: string }[]> => (await chrome.call("Target.getTargets")).targetInfos;
+        const before = new Set((await targets()).map(t => t.targetId));
+        await press("p", 80, "p");
+        const { targetId } = await until("讲者窗口打开", async () => (await targets()).find(t => t.type === "page" && !before.has(t.targetId)));
+        const { sessionId } = await chrome.call("Target.attachToTarget", { targetId, flatten: true });
+        const there = (js: string) => evaluate(chrome, sessionId, js), same = (name: string) => until(`两边都在 ${name}`, async () => (await run(`DECK.current().name`)) === name && (await there(`DECK.current().name`)) === name);
+        try {
+          await until("讲者窗口画好", () => there(`document.readyState === "complete" && !!document.getElementById("pv")`).catch(midReload));
+          await run(`DECK.show(DECK.list().findIndex(s => s.dataset.page === "p3"))`);
+          await same("p3");
+          await there(`DECK.go(1)`);
+          await same("p4");
+          await there(`DECK.show(0)`);
+          await same("p1");
+          await until("放映这边活着", () => run(`${alive} === 1`));
+          expect(await there(alive)).toBe(0);
+        } finally {
+          await chrome.call("Target.closeTarget", { targetId });
+        }
+      };
+      if (which === "审稿页") await serving(dir, async base => {
+        await present(base);
+        await together();
+      });
+      else {
+        await open(built(dir, "--presenter"));
+        await together();
+      }
+    });
   });
 });

@@ -98,10 +98,14 @@ function forgeLive(): void {
       root.innerHTML = "<slot></slot>";
     };
   });
-  addEventListener("message", ({ data, source }) => {
-    if (!data || data.kind !== "deck-key" || ![...frames].some(frame => frame.contentWindow === source)) return;
+  const known = (source: Window | null) => !!source && (source === window || (presenter ? source === window.opener : source.opener === window));
+  addEventListener("message", event => {
+    const { data } = event, source = event.source as Window | null;
+    if (known(source)) return;
+    event.stopImmediatePropagation();
+    if (!data || data.kind !== "deck-key" || /^v$/i.test(data.key) || ![...frames].some(frame => frame.contentWindow === source)) return;
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: data.key, code: data.code, shiftKey: data.shift, bubbles: true, cancelable: true }));
-  });
+  }, true);
 }
 
 function forgeGuest(): void {
