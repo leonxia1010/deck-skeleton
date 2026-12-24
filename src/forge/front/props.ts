@@ -136,8 +136,8 @@ export const symbol = (name: IconName, title: string, run: () => void) => {
 };
 
 const isBlock = (node: Element): node is Block => node.matches(".b[data-id]") && node.getClientRects().length > 0;
-const LAYER_ICONS: Readonly<Record<string, IconName>> = { tbox: "words", image: "image", table: "table", chart: "chart", line: "minus" };
-const LAYER_NAMES: Readonly<Record<string, string>> = { image: "图片", table: "表格", chart: "图表", line: "线", group: "组", keep: "原件", rect: "矩形" };
+const LAYER_ICONS: Readonly<Record<string, IconName>> = { tbox: "words", image: "image", html: "window", table: "table", chart: "chart", line: "minus" };
+const LAYER_NAMES: Readonly<Record<string, string>> = { image: "图片", html: "网页块", table: "表格", chart: "图表", line: "线", group: "组", keep: "原件", rect: "矩形" };
 const kidsOf = (node: Element) => (kindOf(node) === "group" ? [...node.children].filter(isBlock) : []);
 function nameOf(node: Element): string {
   const unit = kindOf(node) === "table" ? null : node.querySelector(":scope > .tb"), read = (unit: Element) => [...unit.querySelectorAll(".p")].map(textOf).filter(Boolean).join(" ") || textOf(unit);

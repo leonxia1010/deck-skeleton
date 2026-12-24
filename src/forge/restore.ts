@@ -14,6 +14,7 @@ import { drawable, type Past } from "./past.ts";
 import { cutOf, type Files, type Patch } from "./patch.ts";
 import { object, maybe, text } from "./shape.ts";
 import { flawsOf, flawsTurned, folded, imagesIn, stateOf, swapped } from "./stands.ts";
+import { readyWeb, webFilesIn } from "./webblock.ts";
 import { type Texts, worked } from "./worked.ts";
 
 type Landed = { file: string; moves: Record<string, string>; patch: Patch };
@@ -53,8 +54,8 @@ function placed(here: readonly string[], then: readonly string[], file: string, 
   return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
 }
 
-function imagesBack(root: string, id: string, page: Raw): Files {
-  const used = new Set(imagesIn(page).map(folded));
+function imagesBack(root: string, id: string, page: Raw, then: string): Files {
+  const used = new Set(imagesIn(page).flatMap(path => [path, ...(/\.html?$/i.test(path) ? webFilesIn(then, path) : [])]).map(folded));
   return [...filesIn(root, id)].flatMap(([path, blob]) => (used.has(folded(path)) && !existsSync(join(root, path)) ? [{ path, old: null, new: blob }] : []));
 }
 
@@ -81,13 +82,13 @@ async function pageBack(root: string, past: Past, id: string, was: string, page:
   const deck = await past.deck(id), then = deck.pages.map(p => `pages/${p.file}`), file = then.find(f => pageName(f) === page);
   if (!file) throw new ArchiveError("那一份存档里没有这一页");
   const before = textsIn(root, was), body = textsIn(root, id)[file]!, here = readPages(root), now = here.find(f => pageName(f) === page);
-  const raw = parseRaw(body, file), images = imagesBack(root, id, raw);
+  const raw = parseRaw(body, file), images = imagesBack(root, id, raw, deck.root);
   if (now && before[now] === body && !images.length) throw new Conflict("这一页现在和那一份存档里的一样，不用退");
   const list = now ? here.map((f): Placed => ({ file: f })) : placed(here, then, file, body);
   await drawable(WONT, () => {
     const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map(p => basename(p.file)));
     leftOver(root, next.langs, next.pages.map(p => p.raw));
-    return assemble(next, null);
+    return assemble(next, null, undefined, () => readyWeb({ ...deck, pages: deck.pages.filter(p => `pages/${p.file}` === file) }));
   });
   if (now) return () => putBack(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now)!, new: filesIn(root, id).get(file)! }, ...images], now);
   return () => {

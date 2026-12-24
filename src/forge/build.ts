@@ -16,14 +16,16 @@ import { flatten, shown, versionOf } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import { dataUri, KEPT_LABEL } from "./web/blocks.ts";
 import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
+import { LIVE_SCRIPT } from "./web/live.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
 import { SCALE } from "./web/paint.ts";
 import { guideLines, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
+import { readyWeb, webSources } from "./webblock.ts";
 
 export type Listing = { id: string; name: Version["name"]; audience: string; notes: string | false; count: number; body: string; same: string };
 export type Info = {
   vid: string | null; view: Version | null; pages: Page[]; notes: Map<string, Map<string, string>>; withNotes: boolean;
-  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number];
+  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number]; web: string[];
 };
 
 const BUNDLED = basename(import.meta.dir) === "skeleton";
@@ -32,6 +34,7 @@ const FINAL_MARK = /\sdata-(?:page-)?for=/;
 const CJK = /[　-〿一-鿿＀-￯]+/g;
 const DEV_STYLE = ["guides.css", "versions.css"];
 const DEV_SCRIPT = ["guides.js", "versions.js"];
+const WEB = "window.DECK.web={{WEB}};";
 
 export function front(name: string): string {
   return readText(join(FRONT, name)).replace(/\n+$/, "");
@@ -134,11 +137,11 @@ export function lookOf(deck: Deck): string {
   return css.match(/--\w+:#[0-9a-f]+/gi)!.join(";");
 }
 
-export async function assemble(deck: Deck, vid: string | null, notesUi = true): Promise<[string, Info]> {
+export async function assemble(deck: Deck, vid: string | null, notesUi = true, ready = readyWeb): Promise<[string, Info]> {
   const cfg = deck.config, root = deck.root;
   const view = vid === null ? null : versionOf(deck, vid);
   const final = view !== null;
-  const byLang = new Map<string, string[]>(), warnings: string[] = [];
+  const byLang = new Map<string, string[]>(), warnings = await ready(deck);
   let css = "", pages: Page[] = [], size: [number, number] = [0, 0];
   for (const lang of deck.langs) {
     const flat = flatten(deck, lang, vid);
@@ -165,6 +168,7 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
   const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
   const pagesHtml = deck.langs.flatMap(l => [...byLang.get(l)!, ...(final ? [] : layerSections(deck, l))]).join("\n");
   if (final && FINAL_MARK.test(pagesHtml + configJson)) throw new DeckError("这一版拼出来的网页里还留着版本标记（data-for），没出文件");
+  const web = webSources(deck, pagesHtml), webPages = Object.keys(web);
   const own = final ? null : await ownFront();
   const parts: [string, string][] = [
     ["{{LANG}}", deck.langs[0]!],
@@ -177,16 +181,16 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true): 
     ["{{CONFIG}}", configJson],
     ["{{SCRIPT}}", front("deck.js")],
     ["{{REVIEW_SCRIPT}}", own ? [...DEV_SCRIPT.map(front), own.js].join("\n") : ""],
-    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT].filter(Boolean).join("\n")],
+    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT, webPages.length ? WEB : "", LIVE_SCRIPT].filter(Boolean).join("\n")],
     ["{{PAGES}}", pagesHtml],
   ];
   let out = front("shell.html");
   for (const [key, value] of parts) out = out.replaceAll(key, () => value);
   const fonts = cfg.fonts.length ? await fontFaces(root, out, cfg.fonts) : "";
-  out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts));
+  out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts)).replace(WEB, () => WEB.replace("{{WEB}}", () => JSON.stringify(web).replaceAll("<", "\\u003c")));
   const names = new Set(pages.map(p => p.name));
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
-  return [out, { vid, view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size }];
+  return [out, { vid, view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web: webPages }];
 }
 
 function audiencesIn(deck: Deck): Set<string> {
