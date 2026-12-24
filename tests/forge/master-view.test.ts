@@ -413,6 +413,7 @@ describe.skipIf(!hasChrome())("forge 版母版视图（真浏览器）", () => {
         const f = document.createElement('iframe');
         document.body.appendChild(f);
         window.pv = f.contentWindow;
+        window.pv.opener = window;
         window.told = [];
         window.pv.addEventListener('message', e => window.told.push(e.data.index));
         dispatchEvent(new MessageEvent('message', { source: window.pv, data: { kind: 'deck-pv', deck: window.DECK.id, type: 'hello' } }));

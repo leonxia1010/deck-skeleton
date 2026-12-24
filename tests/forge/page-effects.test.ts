@@ -89,7 +89,7 @@ describe("拼进网页", () => {
     expect(web[CSS]).toContain(`url(data:image/png;base64,${PNG_BASE64})`);
     const plain = readFileSync(built(deck(without(pages))), "utf8");
     expect(sourcesIn(plain)).toEqual({});
-    expect(plain).not.toContain("beforeprint\", rest");
+    expect(plain).not.toContain("sourceURL=");
   });
 
   test("Windows 记事本存的样式开头有 BOM：装进去的没有它，第一条规则才有效", () => {
@@ -248,8 +248,9 @@ describe.skipIf(!hasChrome())("页面效果在浏览器里", () => {
     const files = { ...FILES, "assets/web/demo.html": `<!doctype html><script>setInterval(() => parent.postMessage({ demo: "tick" }, "*"), 50)</script>` };
     const dir = deck([page(), page({ web: WEB }, { id: "demo", html: "assets/web/demo.html", poster: "assets/web/dot.png", bbox: [600, 100, 200, 200] }), page()], files);
     const frames = `[...document.querySelectorAll('.fz-web')].filter(h => h.shadowRoot && h.shadowRoot.querySelector('iframe')).length`;
+    const { identifier } = await chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: `window.heard = 0; addEventListener('message', e => { if (e.data && e.data.demo) heard++; })` }, session);
     await open(asUri(built(dir)));
-    await run(`window.heard = 0; addEventListener('message', e => { if (e.data && e.data.demo) heard++; })`);
+    await chrome.call("Page.removeScriptToEvaluateOnNewDocument", { identifier }, session);
     await key("ArrowRight");
     await rolling();
     await until("网页块活了", () => run(`heard > 0`));
@@ -282,8 +283,8 @@ describe.skipIf(!hasChrome())("页面效果在浏览器里", () => {
     await run(`addEventListener('beforeprint', () => (window.printed = [${HERE}.querySelector('[data-id=n]').textContent, getComputedStyle(${HERE}).outlineStyle]))`);
     await chrome.call("Page.printToPDF", {}, session);
     expect(await run(`window.printed`)).toEqual(["1,280 家", "none"]);
-    expect(await log()).toEqual(["run", "in"]);
     await rolling();
+    expect(await log()).toEqual(["run", "in", "out", "run", "in"]);
   });
 
   test("带 step 的块轮到它才跑，退回去就停；翻走再回来，出过的还在", async () => {

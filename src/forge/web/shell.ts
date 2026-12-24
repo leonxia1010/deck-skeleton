@@ -1,8 +1,9 @@
 import { MORPH_MS } from "../../pptx/morph.ts";
+import type { Live } from "./live.ts";
 import { forgeMorph } from "./morph.ts";
 import { num, px } from "./paint.ts";
 
-type Deck = {
+type Deck = Live & {
   langs: string[];
   step?: (d: number) => boolean;
   stepAt?: () => number;
@@ -15,6 +16,7 @@ type Deck = {
   inVersion?: (section: HTMLElement) => boolean;
   at?: (node: Element) => { e: string | null; tag: string; text: string };
   renumber?: () => void;
+  stillOf?: (node: Element) => Element;
 };
 type Host = typeof globalThis & { DECK: Deck; forgeBreakLines: (root?: ParentNode) => void };
 
@@ -22,7 +24,7 @@ function forgeShell(): void {
   const host = globalThis as Host;
   const D = host.DECK;
   const stage = document.getElementById("stage")!;
-  D.at = node => ({ e: node.getAttribute("data-id"), tag: node.tagName.toLowerCase(), text: node.textContent ?? "" });
+  D.at = node => ({ e: node.getAttribute("data-id"), tag: node.tagName.toLowerCase(), text: (D.stillOf?.(node) ?? node).textContent ?? "" });
   function number(): void {
     stage.querySelectorAll('.slide[data-layer] [data-field="page"]').forEach(n => (n.textContent = "‹#›"));
     const inVersion = D.inVersion;
@@ -45,9 +47,12 @@ function forgeShell(): void {
   }
   D.renumber = number;
   document.addEventListener("deck:version", number);
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", lay);
-  else lay();
-  if (document.fonts) document.fonts.ready.then(lay);
+  const parsed = document.readyState === "loading" ? new Promise(done => document.addEventListener("DOMContentLoaded", done)) : Promise.resolve();
+  parsed.then(lay);
+  Promise.all([parsed, document.fonts.ready]).then(() => {
+    lay();
+    D.hush("load", false);
+  });
 }
 
 function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
@@ -56,8 +61,9 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
   const MS = 500, calm = matchMedia("(prefers-reduced-motion: reduce)");
   const CLIP: Record<string, string> = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" };
   type Item = { el: HTMLElement; step: number; enter: string; from: string };
+  type Entry = { from: HTMLElement; effect: string; had: number };
   let here: HTMLElement | null = null, place = -1, at = 0, frozen = false, backward = false, entered = false, reached = 0;
-  let playing: Animation[] = [], ending: (() => void) | null = null;
+  let playing: Animation[] = [], ending: (() => void) | null = null, entry: Entry | null = null;
   const live = () => !frozen && !document.body.classList.contains("sh");
   function filled(p: Element): boolean {
     const bare = (n: Element) => (n.textContent ?? "").replace(/\u200b/g, "").length;
@@ -92,6 +98,11 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
     ending = null;
     end?.();
   }
+  function land(): void {
+    finish();
+    entry = null;
+    D.hush("turn", false);
+  }
   function paint(): void {
     if (!here) return;
     const list = steps(here);
@@ -123,21 +134,20 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
     if (!here) return;
     const list = steps(here), was = at, next = Math.max(0, Math.min(list.length, n));
     if (next === was) return;
-    finish();
+    land();
     at = next;
     paint();
-    if (animate && at === was + 1) items(here).filter(item => item.step === list[at - 1]).forEach(enter);
+    if (!animate || at !== was + 1) return;
+    D.settle();
+    items(here).filter(item => item.step === list[at - 1]).forEach(enter);
   }
-  function turn(from: HTMLElement, to: HTMLElement, effect: string, had: number): void {
+  function turn(to: HTMLElement, next: Entry): void {
+    const { from, effect, had } = (entry = next);
     const present = (upto: number) => (b: HTMLElement) => seen(b) && !(Number(b.dataset.step) > upto);
     if (effect === "morph") {
       const moved = morph(from, to, present(had), present(reached), morphMs);
       playing.push(...moved.playing);
-      stage.classList.add("fz-glide");
-      ending = () => {
-        moved.end();
-        stage.classList.remove("fz-glide");
-      };
+      ending = moved.end;
     } else {
       from.classList.add("fz-out");
       stage.classList.add("fz-turn");
@@ -152,9 +162,9 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
       play(from, [{ translate: "0 0" }, { translate: "-100% 0" }]);
     }
     const mine = ending, last = playing.at(-1);
-    const done = () => ending === mine && finish();
+    const done = () => ending === mine && land();
     if (last) last.finished.then(done, done);
-    else finish();
+    else land();
   }
   D.step = d => {
     backward = false;
@@ -176,26 +186,35 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
     return at;
   };
   D.setStep = n => {
-    const animate = live() && !entered;
+    const arriving = entered && entry, animate = live() && !entered;
     entered = false;
-    go(n, animate);
+    if (!here || !arriving) return go(n, animate);
+    const next = Math.max(0, Math.min(steps(here).length, n));
+    if (next === at) return;
+    finish();
+    at = next;
+    paint();
+    turn(here, arriving);
   };
   D.restep = () => {
-    finish();
+    land();
     at = 0;
     paint();
   };
   D.repaint = paint;
   D.still = () => {
     frozen = true;
-    finish();
+    D.hush("still", true);
+    land();
     stage.querySelectorAll<HTMLElement>(":scope > .slide").forEach(clear);
   };
   function shown({ el, index }: { el: HTMLElement; index: number }): void {
     const wasBack = backward;
     backward = false;
     if (el === here) return;
+    D.hush("turn", true);
     finish();
+    entry = null;
     const from = here, had = reached, count = steps(el).length;
     here = el;
     entered = true;
@@ -203,9 +222,10 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
     paint();
     const back = index === place - 1 && from?.dataset.transition === "morph";
     const effect = index === place + 1 ? el.dataset.transition : back ? "morph" : undefined;
-    if (from && effect && live() && !(effect === "morph" && calm.matches)) turn(from, el, effect, had);
+    if (from && effect && live() && !(effect === "morph" && calm.matches)) turn(el, { from, effect, had });
     if (from) clear(from);
     place = index;
+    if (!entry || effect !== "morph") D.hush("turn", false);
   }
   document.addEventListener("deck:version", () => {
     if (!here) return;
@@ -215,6 +235,7 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
     if (at !== was) moved();
   });
   document.addEventListener("deck:show", event => shown((event as CustomEvent<{ el: HTMLElement; index: number }>).detail));
+  addEventListener("beforeprint", land);
   const now = D.current?.();
   if (now) shown(now);
 }

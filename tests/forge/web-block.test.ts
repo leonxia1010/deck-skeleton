@@ -223,7 +223,6 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
     await run(`window.oldPage = true`);
     await chrome.call("Page.navigate", { url }, session);
     await until("页面拼好", () => run(`!window.oldPage && document.readyState === 'complete' && !!window.DECK && !!window.DECK.whenLive`).catch(midReload));
-    await run(LISTEN);
   }
   function built(dir: string, ...args: string[]): string {
     return asUri(join(dir, /已拼好 (\S+)：/.exec(said(dir, ["build", dir, ...args]))![1]!));
@@ -254,6 +253,7 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
   beforeAll(async () => {
     chrome = Chrome.open(tempDir("forge-web-chrome-"));
     session = await openPage(chrome);
+    await chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: LISTEN }, session);
   });
   afterAll(async () => {
     await chrome?.close();

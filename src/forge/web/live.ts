@@ -1,54 +1,86 @@
-type Stop = () => void;
-type Start = (el: HTMLElement) => Stop | void;
+export type Quiet = "load" | "presenter" | "edit" | "over" | "then" | "pick" | "print" | "turn" | "still";
+export type Stop = () => void;
+export type Start = (el: HTMLElement) => Stop | void;
+export type Live = {
+  hush: (why: Quiet, on: boolean) => void;
+  settle: () => void;
+  whenLive: (selector: string, start: Start) => Stop;
+  dress?: Start;
+};
 type Rule = { selector: string; start: Start; running: Map<HTMLElement, Stop | void> };
-type Deck = { web?: Record<string, string>; still?: () => void; whenLive?: (selector: string, start: Start) => Stop };
+type Deck = Live & { id: string; web?: Record<string, string> };
 
 function forgeLive(): void {
   const D = (globalThis as unknown as { DECK: Deck }).DECK;
-  const stage = document.getElementById("stage")!, body = document.body;
+  const stage = document.getElementById("stage")!, overview = document.getElementById("ov")!;
+  const presenter = window.name === `deck-pv:${D.id}`;
+  const quiet = new Set<Quiet>(presenter ? ["load", "presenter"] : ["load"]);
   const rules = new Set<Rule>();
   const frames = new Set<HTMLIFrameElement>();
-  let frozen = false, settling = false, printing = false;
-  const quiet = () => frozen || body.classList.contains("sh") || body.classList.contains("pv") || stage.classList.contains("fz-glide");
+  let worn: { slide: HTMLElement; strip: Stop | void } | null = null, settling = false, again = false;
+
   const seen = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest(".fz-wait");
-  function settle(starting: boolean): void {
-    if (settling || printing) return;
+  function drop(rule: Rule, el: HTMLElement): void {
+    const stop = rule.running.get(el);
+    rule.running.delete(el);
+    if (stop) stop();
+  }
+  function strip(): void {
+    const was = worn;
+    worn = null;
+    if (was?.strip) was.strip();
+  }
+  function pass(): void {
+    const slide = quiet.size ? null : stage.querySelector<HTMLElement>(":scope > .slide.on");
+    const live = ({ selector }: Rule) => (slide ? [...slide.querySelectorAll<HTMLElement>(selector)].filter(seen) : []);
+    if (worn && worn.slide !== slide) strip();
+    for (const rule of rules) {
+      const now = live(rule);
+      for (const el of [...rule.running.keys()]) if (!now.includes(el)) drop(rule, el);
+    }
+    if (!slide) return;
+    worn ??= { slide, strip: D.dress?.(slide) };
+    for (const rule of rules) for (const el of live(rule)) if (!rule.running.has(el)) rule.running.set(el, rule.start(el));
+  }
+  D.settle = () => {
+    again = true;
+    if (settling) return;
     settling = true;
     try {
-      const slide = quiet() ? null : stage.querySelector<HTMLElement>(":scope > .slide.on");
-      for (const { selector, start, running } of rules) {
-        const live = slide ? [slide, ...slide.querySelectorAll<HTMLElement>(selector)].filter(el => el.matches(selector) && seen(el)) : [];
-        for (const [el, stop] of [...running]) {
-          if (live.includes(el)) continue;
-          running.delete(el);
-          if (stop) stop();
-        }
-        if (starting) for (const el of live) if (!running.has(el)) running.set(el, start(el));
+      while (again) {
+        again = false;
+        pass();
       }
     } finally {
       settling = false;
     }
-  }
+  };
+  const soon = () => queueMicrotask(D.settle);
+  D.hush = (why, on) => {
+    const was = quiet.size;
+    if (on) quiet.add(why);
+    else quiet.delete(why);
+    if (!was && quiet.size) D.settle();
+    if (was && !quiet.size) soon();
+  };
   D.whenLive = (selector, start) => {
     const rule: Rule = { selector, start, running: new Map() };
     rules.add(rule);
-    settle(true);
+    D.settle();
     return () => {
       rules.delete(rule);
-      for (const stop of rule.running.values()) if (stop) stop();
+      for (const el of [...rule.running.keys()]) drop(rule, el);
     };
   };
-  const still = D.still;
-  D.still = () => {
-    frozen = true;
-    if (still) still();
-    settle(false);
-  };
-  document.addEventListener("deck:show", () => settle(false), true);
-  addEventListener("beforeprint", () => void (printing = true));
-  addEventListener("afterprint", () => void (printing = false));
-  const watch = new MutationObserver(() => settle(true));
-  watch.observe(body, { attributes: true, attributeFilter: ["class", "data-aud"] });
+  addEventListener("beforeprint", () => D.hush("print", true));
+  addEventListener("afterprint", () => D.hush("print", false));
+  document.addEventListener("deck:swap", () => {
+    strip();
+    soon();
+  });
+  new MutationObserver(() => D.hush("over", overview.classList.contains("open"))).observe(overview, { attributes: true, attributeFilter: ["class"] });
+  const watch = new MutationObserver(D.settle);
+  watch.observe(document.body, { attributes: true, attributeFilter: ["data-aud"] });
   watch.observe(stage, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 
   D.whenLive(".fz-web", host => {
@@ -58,18 +90,23 @@ function forgeLive(): void {
     frame.setAttribute("sandbox", "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads");
     frame.allow = "autoplay; fullscreen";
     frame.srcdoc = page;
-    root.innerHTML = "<style>iframe{position:absolute;inset:0;width:100%;height:100%;border:0}slot{display:none}@media print{iframe{display:none}slot{display:contents}}</style><slot></slot>";
-    root.append(frame);
+    frame.onload = () => (frame.className = "up");
+    root.innerHTML = "<style>iframe{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden}.up{visibility:visible}.up+slot{display:none}@media print{iframe{display:none}.up+slot{display:contents}}</style><slot></slot>";
+    root.lastElementChild!.before(frame);
     frames.add(frame);
     return () => {
       frames.delete(frame);
       root.innerHTML = "<slot></slot>";
     };
   });
-  addEventListener("message", ({ data, source }) => {
-    if (!data || data.kind !== "deck-key" || ![...frames].some(frame => frame.contentWindow === source)) return;
-    body.dispatchEvent(new KeyboardEvent("keydown", { key: data.key, code: data.code, shiftKey: data.shift, bubbles: true, cancelable: true }));
-  });
+  const known = (source: Window | null) => !!source && (source === window || (presenter ? source === window.opener : source.opener === window));
+  addEventListener("message", event => {
+    const { data } = event, source = event.source as Window | null;
+    if (known(source)) return;
+    event.stopImmediatePropagation();
+    if (!data || data.kind !== "deck-key" || /^v$/i.test(data.key) || ![...frames].some(frame => frame.contentWindow === source)) return;
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: data.key, code: data.code, shiftKey: data.shift, bubbles: true, cancelable: true }));
+  }, true);
 }
 
 function forgeGuest(): void {
@@ -82,8 +119,8 @@ function forgeGuest(): void {
   addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "Tab") byPointer = false;
     if (event.key === "Tab" || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
-    const at = event.target instanceof Element ? event.target : null, control = !!at?.closest(CONTROL);
-    if (at?.closest(TYPED) || (control && !byPointer)) return;
+    const within = (what: string) => event.composedPath().some(node => node instanceof Element && node.matches(what)), control = within(CONTROL);
+    if (within(TYPED) || (control && !byPointer)) return;
     if (control) event.preventDefault();
     setTimeout(() => {
       if (control || !event.defaultPrevented) parent.postMessage({ kind: "deck-key", key: event.key, code: event.code, shift: event.shiftKey }, "*");
