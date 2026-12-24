@@ -376,6 +376,42 @@ describe("只退一页", () => {
     expect(sources(deck.dir)).toEqual(without);
   }));
 
+  const PHOTO = "assets/照片.png", GROUND = "assets/底图.svg", SHARED = "assets/共用.svg", NEVER = "assets/没有过.svg";
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const picture = (id: string, image: string): Block => ({ id, image, bbox: [10, 10, 50, 50] });
+  const illustrated = (dir: string) => {
+    init(dir);
+    for (const [file, body] of [[PHOTO, PNG], [GROUND, SVG], [SHARED, SVG]] as const) writeFileSync(join(dir, file), body);
+    rewrite(dir, STORES, raw => {
+      raw.bg_image = `./${GROUND}`;
+      raw.zh.blocks.push({ id: "pics", group: [picture("photo", PHOTO)] }, picture("shared", SHARED), picture("never", NEVER));
+    });
+  };
+  const lose = (deck: Service, ...files: string[]) => files.forEach(file => rmSync(join(deck.dir, file)));
+
+  test.each([
+    ["页还在", (deck: Service) => deck.outside(STORES, raw => {
+      delete raw.bg_image;
+      raw.zh.blocks.splice(-3);
+    })],
+    ["页已经删掉", (deck: Service) => lose(deck, STORES)],
+    ["页没变，只是图没了", () => {}],
+  ])("%s：现在没有的图跟着这一页回来，还在的图不动，当时就缺的照旧缺；撤销又没了，重做又回来", (_, leave) => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    leave(deck);
+    lose(deck, PHOTO, GROUND);
+    writeFileSync(join(deck.dir, SHARED), SVG.replace("10", "20"));
+    await seen(deck);
+    const without = sources(deck.dir), back = { ...without, [STORES]: then[STORES]!, [PHOTO]: then[PHOTO]!, [GROUND]: then[GROUND]! };
+    expect(Object.keys(then)).toContain(PHOTO);
+    await restore(deck, { id, page: "stores" });
+    expect(sources(deck.dir)).toEqual(back);
+    expect((await deck.post("/api/undo")).status).toBe(200);
+    expect(sources(deck.dir)).toEqual(without);
+    expect((await deck.post("/api/redo")).status).toBe(200);
+    expect(sources(deck.dir)).toEqual(back);
+  }, illustrated));
+
   test("退不了的都不动稿子，说清为什么", () => use(async deck => {
     const id = await first(deck);
     expect(await refused(deck, { id })).toBe("现在的稿子和那一份一样，不用退");
