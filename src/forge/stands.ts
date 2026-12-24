@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename, posix, resolve } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
 import type { Config } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
@@ -18,7 +18,7 @@ export type State = { root: string; raws: ReadonlyMap<string, Raw>; pages: reado
 type Flaw = ["empty" | "unseen" | "missing", ...string[]];
 type Look = { flaws: Set<string>; deck: Deck | null; why: string };
 
-const folded = (path: string) => path.normalize().toLowerCase();
+export const folded = (path: string) => posix.normalize(path).normalize().toLowerCase();
 
 function rawOf(text: string): Raw | null {
   try {
@@ -55,7 +55,7 @@ export function swapped(state: State, files: Files): State {
   return { ...state, raws: new Map([...raws, ...rawsIn(texts)]), pages: [...pages].sort(byCodePoint), has: path => made.has(folded(path)) || (!lost.has(folded(path)) && state.has(path)) };
 }
 
-function imagesIn(node: Json | undefined): string[] {
+export function imagesIn(node: Json | undefined): string[] {
   if (Array.isArray(node)) return node.flatMap(imagesIn);
   if (!isRaw(node)) return [];
   return Object.entries(node).flatMap(([key, v]) => (key === "image" || key === "bg_image") && typeof v === "string" && v ? [v] : imagesIn(v));
