@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { formatForge } from "../../src/forge/format.ts";
 import { cleanUp, spawn } from "../harness.ts";
@@ -69,6 +69,44 @@ describe("撤销以后整份稿子要站得住，站不住就不撤、说原因�
     rewrite(dir, SUMMARY, raw => raw.zh.blocks.push({ id: "pic", ...PICTURE }));
   }));
 
+  const WEB = "assets/web", HTML = `${WEB}/x.html`, CSS = `${WEB}/look/a.css`, JS = `${WEB}/a.js`;
+  const lively = (dir: string) => {
+    mkdirSync(join(dir, WEB, "look"), { recursive: true });
+    for (const [file, body] of [[PIC, SVG], [HTML, `<link rel="stylesheet" href="look/a.css"><p>一</p>`], [CSS, "p { color: red }"], [JS, "page.when"]] as const) writeFileSync(join(dir, file), body);
+    rewrite(dir, SUMMARY, raw => {
+      raw.web = { js: JS };
+      raw.zh.blocks.push({ id: "live", html: HTML, poster: PIC, bbox: [10, 10, 50, 50] });
+    });
+  };
+  const lost = (page: string, path: string) => `撤销以后 ${page} 这一页里用的 ${path} 就没了，没撤销。先把用它的地方换掉，或者把这个文件放回来`;
+
+  test("撤掉删网页块，它的 HTML 引的样式已经没了", () => use(async deck => {
+    const gone = await did(deck.change(SUMMARY, "delete", { id: "live" }));
+    drop(deck, CSS);
+    await refused(deck, gone, lost("summary", CSS));
+    put(deck, CSS, "p { color: red }");
+    expect((await undo(deck, gone)).status).toBe(200);
+    expect((await seen(deck)).body.error).toBe("");
+  }, lively));
+
+  test("撤掉删页，这一页的脚本在这期间写坏了", () => use(async deck => {
+    const gone = await did(deck.change(SUMMARY, "page-del", { pages: pages(deck) }));
+    put(deck, JS, "if (");
+    await refused(deck, gone, `撤销以后稿子拼不出来，没撤销：${SUMMARY} 的 web：${JS} 写坏了：第 1 行，Unexpected end of file`);
+  }, lively));
+
+  test("撤掉退回一页会拿掉它带回来、后来别的页的网页也引上的样式", () => use(async deck => {
+    const id = await keptNow(deck), other = `${WEB}/y.html`;
+    deck.outside(SUMMARY, raw => void raw.zh.blocks.pop());
+    drop(deck, CSS);
+    await seen(deck);
+    const back = await did(deck.post("/api/archive/restore", { id, page: "summary" }));
+    expect(existsSync(join(deck.dir, CSS))).toBe(true);
+    put(deck, other, deck.text(HTML));
+    deck.outside(STORES, raw => raw.zh.blocks.push({ id: "live", html: other, poster: PIC, bbox: [10, 10, 50, 50] }));
+    await refused(deck, back, lost("stores", CSS));
+  }, lively));
+
   test("撤掉退回一页会让对外的版本一页都不剩", () => use(async deck => {
     const id = await keptNow(deck);
     await did(deck.change(SUMMARY, "page-for", { value: ["internal"] }));
@@ -134,6 +172,16 @@ describe("本来就有毛病的稿子，刚做的一步总能撤回去、再重�
     raw.for = ["external"];
     for (const lang of ["zh", "en"]) named(raw[lang].blocks, "c1-body").for = ["internal"];
   })));
+
+  test("页的脚本早就写坏了：删掉这一页", () => use(async deck => {
+    put(deck, "assets/web/a.js", "if (");
+    expect((await seen(deck)).body.error).toContain("写坏了");
+    await round(deck, SUMMARY, "page-del", { pages: pages(deck) });
+  }, dir => {
+    mkdirSync(join(dir, "assets/web"), { recursive: true });
+    writeFileSync(join(dir, "assets/web/a.js"), "page.when");
+    dress(raw => void (raw.web = { js: "assets/web/a.js" }))(dir);
+  }));
 
   test("那一份里有一页隐藏着、和另一页同名：整份退回和撤销都行", () => use(async deck => {
     const id = await keptNow(deck);
