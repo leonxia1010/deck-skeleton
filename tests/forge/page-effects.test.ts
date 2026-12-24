@@ -379,6 +379,20 @@ describe.skipIf(!hasChrome())("页面效果在浏览器里", () => {
       await ui.setView("edit");
       expect(await words()).toBe("1,300 家");
       await quiet();
+      const [nx, ny] = await spot("n");
+      for (const clicks of [1, 2]) {
+        await mouse("mousePressed", nx, ny, clicks);
+        await mouse("mouseReleased", nx, ny, clicks);
+      }
+      await until("光标进去了", () => run(`!!document.activeElement.closest('[contenteditable]')`));
+      await run(`(getSelection().selectAllChildren(document.activeElement), document.execCommand('insertText', false, '1,400 家'))`);
+      await run(`(window.swaps = 0, document.addEventListener('deck:swap', () => swaps++), window.DECK.ed.save(), 0)`);
+      await ui.setView("show");
+      await until("保存的回话在放映时到", () => run(`swaps > 0 && !window.DECK.busy()`));
+      await rolling();
+      await ui.setView("edit");
+      expect(await words()).toBe("1,400 家");
+      expect(block("n").tbox).toBe("1,400 家");
     } finally {
       server.stop(true);
     }

@@ -88,7 +88,14 @@ function forgeEffects(given: readonly string[]): void {
       D.repaint();
     };
   }
-  const begin = () => void document.fonts.ready.then(() => D.whenLive("[data-css],[data-js]", start));
+  const watch = () => D.whenLive("[data-css],[data-js]", start);
+  const begin = () => void document.fonts.ready.then(() => {
+    let drop = watch();
+    document.addEventListener("deck:swap", () => {
+      drop();
+      drop = watch();
+    });
+  });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", begin);
   else begin();
 }
