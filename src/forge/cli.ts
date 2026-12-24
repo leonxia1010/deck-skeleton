@@ -18,6 +18,7 @@ import { create, upgrade } from "./newdeck.ts";
 import { pdf } from "./pdf.ts";
 import { serve } from "./serve.ts";
 import { reply, selfIn, wait } from "./wait.ts";
+import { readyWeb } from "./webblock.ts";
 
 const MIN_BUN = "1.4.5";
 const USAGE = `用法：bun skeleton/cli.js <命令>
@@ -69,7 +70,7 @@ function version(): string {
   return "dev";
 }
 
-function pptx(argv: string[]): void {
+async function pptx(argv: string[]): Promise<void> {
   const { values, positionals } = args(argv, { ...VERSION_OPTIONS, lang: { type: "string" }, output: { type: "string", short: "o" }, "asset-dir": { type: "string", multiple: true, default: [] } });
   const root = deckRoot(positionals);
   const deck = loadDeck(root);
@@ -79,6 +80,7 @@ function pptx(argv: string[]): void {
   const view = versionOf(deck, vid);
   const langs = values.lang ? [values.lang] : deck.langs;
   if (values.output !== undefined && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
+  for (const m of await readyWeb(deck)) console.log("转 PPTX 时注意，" + m);
   const template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
   const asIs = template ? untouched(deck, template) : [];
   for (const lang of langs) {
@@ -119,7 +121,7 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
     const port = Number(values.port ?? 8765);
     if (!Number.isInteger(port) || port <= 0) throw new UsageError(`${USAGE}\n--port 要写端口号，如 --port 9000`);
     await serve(deckRoot(positionals), port, values.lan!);
-  } else if (command === "pptx") pptx(rest);
+  } else if (command === "pptx") await pptx(rest);
   else if (command === "pdf") {
     const { values, positionals } = args(rest, { ...VERSION_OPTIONS, lang: { type: "string" }, output: { type: "string", short: "o" }, keep: { type: "boolean", default: false } });
     await pdf(deckRoot(positionals), chosen(values, "external")!, values.lang ?? null, values.output ?? null, values.keep!);

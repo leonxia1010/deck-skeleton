@@ -3,6 +3,7 @@ import { DeckError } from "../deck/error.ts";
 import { LANG } from "../deck/topptx.ts";
 import { moving, still, transitionOf } from "./motion.ts";
 import { blockWhere, DECK_FILE, expandSt, expandTree, type Audience, type Block, type Deck, type Layer, type Page, type Raw } from "./deck.ts";
+import { asPicture } from "./webblock.ts";
 
 export type Flat = { doc: Raw; pages: Page[] };
 
@@ -29,7 +30,7 @@ export function flatten(deck: Deck, lang: string, vid: string | null): Flat {
   if (deck.theme) doc.theme = deck.theme;
   if (deck.st !== null) doc.st = expandSt(deck.st, deck.styles, `${DECK_FILE} 的 st`);
   if (deck.guides) doc.guides = deck.guides;
-  const blocks = (list: readonly Block[], file: string) => expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang)) as Raw[];
+  const blocks = (list: readonly Block[], file: string) => (expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang)) as Raw[]).map(b => asPicture(deck.root, b));
   const layer = (l: Layer, where: string, name: string | null): Raw => ({ ...(l.from === name ? {} : { from: l.from }), ...(l.bg === null ? {} : { bg_color: l.bg }), ...(l.bgImage === null ? {} : { bg_image: l.bgImage }), ...(l.master ? {} : { master: false }), blocks: blocks(l.blocks.get(lang)!, where).map(still) });
   doc.master = layer(deck.master, `${DECK_FILE} 的 master`, null);
   if (deck.layouts.size) doc.layouts = Object.fromEntries([...deck.layouts].map(([name, l]) => [name, layer(l, `${DECK_FILE} 的 layouts.${name}`, name)]));

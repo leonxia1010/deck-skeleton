@@ -62,7 +62,7 @@ function renderBlock(block: Block, ctx: Context, web: Web, path: string): string
 
 function draw(kind: string | null, block: Block, ctx: Context, web: Web): Part | null {
   if (kind !== null && SHAPES.has(kind)) return shape(kind, block, ctx, web);
-  if (kind === "image") return image(block, ctx, web);
+  if (kind === "image") return webHost(block, image(block, ctx, web));
   if (kind === "line") return line(block, ctx, web);
   if (kind === "lines") return lines(block, ctx, web);
   if (kind === "path") return freeform(block, "path", parseSvgPath(str(block.path!)), ctx, web, true);
@@ -81,9 +81,14 @@ function draw(kind: string | null, block: Block, ctx: Context, web: Web): Part |
   return placeholder(bbox, kind ?? "?");
 }
 
+function webHost(block: Block, still: Part | null): Part | null {
+  if (still === null || typeof block._web !== "string") return still;
+  return { ...still, inner: `<div class="fz-web" data-web="${escapeHtml(block._web)}" style="position:absolute;inset:0">${still.inner}</div>` };
+}
+
 function wrap(block: Block, kind: string, part: Part): string {
   const id = block.id;
-  const attributes = [`class="b"`, `data-kind="${escapeHtml(kind)}"`];
+  const attributes = [`class="b"`, `data-kind="${typeof block._web === "string" ? "html" : escapeHtml(kind)}"`];
   if (typeof id === "string" && id) attributes.push(`data-id="${escapeHtml(id)}"`);
   if (block._master === true) attributes.push("data-master");
   if (typeof block._layout === "string") attributes.push(`data-layout="${escapeHtml(block._layout)}"`);

@@ -78,6 +78,7 @@ export class ForgeService {
   private seen: Stamp = new Map();
   private error = "";
   private fonts = "";
+  private web: readonly string[] = [];
   private line: Promise<unknown> = Promise.resolve();
   private readonly shown = new Shown();
   private readonly past: Past;
@@ -128,7 +129,9 @@ export class ForgeService {
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
-      this.builds.set(this.indexMtime(), ours ? tokens : null);
+      const patched = ours && info.web.every(page => this.web.includes(page));
+      this.web = info.web;
+      this.builds.set(this.indexMtime(), patched ? tokens : null);
       [...this.builds.keys()].slice(0, -KEEP_BUILDS).forEach(old => this.builds.delete(old));
     } catch (e) {
       failed = e;
