@@ -1,0 +1,209 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
+import { ForgeService } from "../../src/forge/serve.ts";
+import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { editing, midReload, Ui } from "./ui.ts";
+
+const TEMPLATE = join(REPO, "skill-forge", "template"), CLI = join(REPO, "src", "forge", "cli.ts");
+const SUMMARY = "pages/02-summary.forge", STORES = "pages/03-stores.forge", EXTRA = "pages/06-extra.forge";
+const THEN = "2027 年开 12 家店，重心放在华东", NOW = "先开 12 家店，一半在华东", SURE = "再点一次，现在的会先留一份";
+const js = JSON.stringify;
+
+let chrome: Chrome, session: string;
+const run = (code: string) => evaluate(chrome, session, code);
+const ui = new Ui(run);
+const press = async (key: string, vk: number) => {
+  for (const type of ["rawKeyDown", "keyUp"]) await chrome.call("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk }, session);
+};
+const texts = (css: string) => run(`[...document.querySelectorAll(${js(css)})].map(n => n.textContent)`) as Promise<string[]>;
+const click = (css: string, label: string) => run(`[...document.querySelectorAll(${js(css)})].find(n => n.textContent === ${js(label)}).click()`);
+const go = (page: string) => run(`window.DECK.show(window.DECK.list().findIndex(s => s.dataset.page === ${js(page)}))`);
+const titleSeen = () => run(`(() => { const { left, top, width, height } = document.querySelector('#stage').getBoundingClientRect(); const slide = document.elementFromPoint(left + width / 2, top + height / 2).closest('.slide'); return slide.querySelector('.b[data-id="title"]').textContent.trim(); })()`) as Promise<string>;
+const toast = async (text: string) => void (await until(`说了「${text}」`, async () => ((await ui.shownToast().catch(midReload)) || "").includes(text)));
+const bar = () => run(`document.querySelector('#fe-banner.open .fe-said')?.textContent ?? ''`) as Promise<string>;
+
+const kept = () => run(`[...document.querySelectorAll('#rv .fe-changes > .fe-kept')].map(n => n.querySelector('.fe-words').textContent + '｜' + n.querySelector('.fe-at').textContent)`) as Promise<string[]>;
+const timeline = () => run(`[...document.querySelectorAll('#rv .fe-changes > *')].map(n => n.matches('.fe-kept') ? '存档' : n.querySelector('.fe-words')?.textContent)`) as Promise<string[]>;
+const onKept = (row: number, label: string) => run(`[...document.querySelectorAll('#rv .fe-changes > .fe-kept')].at(${row}).querySelectorAll('.fe-back').forEach(b => b.textContent === ${js(label)} && b.click())`);
+const openHistory = async () => {
+  await ui.openPanel("history");
+  await until("历史里有存档", async () => (await kept()).length > 0);
+};
+const menu = () => run(`[...document.querySelectorAll('#fe-pop.open .fe-mi')].map(n => n.textContent)`) as Promise<string[]>;
+const opened = (label: string) => until(`菜单里有「${label}」`, async () => (await menu()).some(x => x.includes(label)));
+const restores = async (label: string) => {
+  await opened(label);
+  await click("#fe-pop.open .fe-mi", label);
+  await opened(SURE);
+  await run(`window.oldPage = true`);
+  await click("#fe-pop.open .fe-mi", SURE);
+  await reloaded();
+};
+const reloaded = () => until("页面重新开好", () => run(`!window.oldPage && !!window.DECK?.ed && document.readyState === 'complete' && ${editing}`).catch(midReload));
+const compares = async () => {
+  await openHistory();
+  await onKept(-1, "对比");
+  await until("对比条出来了", async () => (await bar()).includes("的存档对比"));
+};
+const differences = async () => {
+  await run(`[...document.querySelectorAll('#fe-banner .fe-b')].find(b => b.textContent.endsWith('不一样')).click()`);
+  await opened("页");
+  return menu();
+};
+const looksBack = () => until("换成那时的了", () => run(`document.body.classList.contains('fe-then')`));
+
+function sources(dir: string): Record<string, string> {
+  const files = ["deck.forge", "deck.json", ...["pages", "assets"].flatMap(d => readdirSync(join(dir, d)).map(f => join(d, f)))].sort();
+  return Object.fromEntries(files.map(f => [f, readFileSync(join(dir, f)).toString("base64")]));
+}
+function retitle(dir: string, file: string, from: string, to: string): void {
+  const raw = readFileSync(join(dir, file), "utf8");
+  expect(raw).toContain(from);
+  writeFileSync(join(dir, file), raw.replace(from, to));
+}
+const builds = (dir: string, minutesAgo: number) => expect(spawn([process.execPath, CLI, "build", dir], dir, { ...process.env, GIT_COMMITTER_DATE: new Date(Date.now() - minutesAgo * 60_000).toISOString() }).code).toBe(0);
+
+async function withDeck(body: (dir: string, first: Record<string, string>) => Promise<void>, repo = true): Promise<void> {
+  const dir = tempDir("forge-archive-ui-");
+  cpSync(TEMPLATE, dir, { recursive: true });
+  mkdirSync(join(dir, "assets"), { recursive: true });
+  if (repo) expect(spawn(["git", "init", "-q"], dir).code).toBe(0);
+  builds(dir, 60);
+  const first = sources(dir);
+  retitle(dir, SUMMARY, THEN, NOW);
+  builds(dir, 33);
+  copyFileSync(join(dir, "pages/04-sales.forge"), join(dir, EXTRA));
+  rmSync(join(dir, STORES));
+  builds(dir, 30);
+  const service = new ForgeService(dir, async () => []);
+  await service.start();
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+  try {
+    await run(`window.oldPage = true`);
+    await chrome.call("Page.navigate", { url: `http://127.0.0.1:${server.port}/` }, session);
+    await reloaded();
+    await body(dir, first);
+  } finally {
+    await run(`window.DECK.ed.discard()`);
+    server.stop(true);
+  }
+}
+
+describe.skipIf(!hasChrome())("改动历史里的存档（真浏览器）", () => {
+  beforeAll(async () => {
+    chrome = Chrome.open(tempDir("forge-archive-ui-chrome-"));
+    session = await openPage(chrome);
+    await chrome.call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, session);
+  });
+  afterAll(async () => {
+    await chrome?.close();
+    cleanUp();
+  });
+
+  test("改动和存档按时间排在一起；十分钟里的几份折成一组，点开看得到", () => withDeck(async () => {
+    await go("summary");
+    await run(`(() => { const title = window.DECK.current().el.querySelector('.b[data-id="title"] > .tb'); window.DECK.ed.start(title); getSelection().selectAllChildren(title); document.execCommand('insertText', false, '页面上改的'); window.DECK.ed.commit(); return window.DECK.ed.save(); })()`);
+    await until("存好了", async () => (await ui.saveState()) === "已保存");
+    await openHistory();
+    expect((await timeline()).map(x => x!.includes("页面上改的") || x)).toEqual(["存档", true, "存档", "存档"]);
+    expect(await kept()).toEqual(["改了第 2 页｜页面上保存时留的", "改了第 5 页、1 个现在没有的页｜拼装时留的", "第一份｜拼装时留的"]);
+    await click("#rv .fe-older", "这十分钟里还有 1 份");
+    expect(await texts("#rv .fe-kept .fe-kept .fe-words")).toEqual(["改了第 2 页"]);
+  }));
+
+  test("和现在对比：列出哪几页不一样，点按钮和放映时按 Tab 都能换着看，翻页就回到现在", () => withDeck(async () => {
+    await compares();
+    expect(await differences()).toEqual(["第 2 页", "那时的第 3 页，现在删了", "第 5 页，那时还没有"]);
+    await click("#fe-pop.open .fe-mi", "第 2 页");
+    expect(await titleSeen()).toBe(NOW);
+    await click("#fe-banner .fe-b", "那时的");
+    await looksBack();
+    expect(await titleSeen()).toBe(THEN);
+    await click("#fe-banner .fe-b", "现在的");
+    expect(await titleSeen()).toBe(NOW);
+    await ui.setView("show");
+    await press("Tab", 9);
+    await looksBack();
+    expect(await titleSeen()).toBe(THEN);
+    await press("Tab", 9);
+    expect(await titleSeen()).toBe(NOW);
+    await press("Tab", 9);
+    await looksBack();
+    await press("ArrowRight", 39);
+    expect(await run(`document.querySelectorAll('.slide.old').length`)).toBe(0);
+  }));
+
+  test("现在删掉的页也能看那时的，再放回原来的位置；别的页一个字节都没动", () => withDeck(async (dir, first) => {
+    const before = sources(dir);
+    await compares();
+    await differences();
+    await click("#fe-pop.open .fe-mi", "那时的第 3 页，现在删了");
+    await looksBack();
+    expect(await titleSeen()).toContain("上海和深圳打头");
+    await click("#fe-banner .fe-b", "退回");
+    await restores("放回那时的第 3 页");
+    await toast("放回了那时的第 3 页");
+    const after = sources(dir);
+    expect(Object.keys(after).filter(f => f.startsWith("pages/"))).toEqual(["01-cover", "02-summary", "03-stores", "04-sales", "05-next", "06-extra"].map(f => `pages/${f}.forge`));
+    expect(after[STORES]).toBe(first[STORES]!);
+    expect({ ...after, [STORES]: "" }).toEqual({ ...before, [STORES]: "" });
+  }));
+
+  test("只退这一页，再在历史里撤掉，回到退之前", () => withDeck(async (dir, first) => {
+    const before = sources(dir);
+    await go("summary");
+    await openHistory();
+    await onKept(-1, "退回");
+    await restores("只退第 2 页");
+    await toast("第 2 页退回到");
+    expect(await titleSeen()).toBe(THEN);
+    expect(sources(dir)).toEqual({ ...before, [SUMMARY]: first[SUMMARY]! });
+    await openHistory();
+    expect(await kept()).toContain("改了第 2 页｜退回之后留的");
+    await run(`window.oldPage = true`);
+    await click("#rv .fe-change .fe-back", "撤掉");
+    await reloaded();
+    await toast("撤掉了 1 处");
+    expect(sources(dir)).toEqual(before);
+    expect(await titleSeen()).toBe(NOW);
+  }));
+
+  test("整份退回和那一份逐字相同；再退到退之前那一份，又逐字回来", () => withDeck(async (dir, first) => {
+    const before = sources(dir);
+    await openHistory();
+    await onKept(-1, "退回");
+    await restores("整份退回");
+    await toast("的存档了");
+    expect(sources(dir)).toEqual(first);
+    await openHistory();
+    await onKept(1, "退回");
+    await restores("整份退回");
+    expect(sources(dir)).toEqual(before);
+  }));
+
+  test("有没保存的改动时不让退，说先保存；刷新以后还在对比，点叉才走", () => withDeck(async dir => {
+    const before = sources(dir);
+    await compares();
+    await go("summary");
+    await run(`(() => { const title = window.DECK.current().el.querySelector('.b[data-id="title"] > .tb'); window.DECK.ed.start(title); getSelection().selectAllChildren(title); document.execCommand('insertText', false, '没保存'); window.DECK.ed.commit(); })()`);
+    await onKept(-1, "退回");
+    await toast("1 处没保存，先保存或放弃");
+    expect(await menu()).toEqual([]);
+    await run(`window.DECK.ed.discard()`);
+    await run(`(window.oldPage = true, location.reload())`).catch(midReload);
+    await reloaded();
+    await until("还在对比", async () => (await bar()).includes("的存档对比"));
+    await run(`document.querySelector('#fe-banner [title="不对比了"]').click()`);
+    expect(await bar()).toBe("");
+    expect(sources(dir)).toEqual(before);
+  }));
+
+  test("稿子目录不是自己的 git 仓库时，历史里说清为什么没有存档", () => withDeck(async dir => {
+    expect(existsSync(join(dir, ".git"))).toBe(false);
+    await ui.openPanel("history");
+    await until("说了原因", async () => (await texts("#rv .fe-changes .rv-hint")).join().includes("git"));
+    expect(await kept()).toEqual([]);
+  }, false));
+});

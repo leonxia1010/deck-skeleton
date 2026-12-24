@@ -1,9 +1,11 @@
 import { get, t } from './dom.js';
 import { mountCanvas, one, select } from './canvas.js';
 import { mountChrome } from './chrome.ts';
+import { mountCompare } from './compare.ts';
 import { busy, discard, local, open, redo, save, sending, undo, unsaved, waiting } from './doc.js';
 import { mountFloat } from './float.ts';
 import { mountFind } from './find.ts';
+import { greet } from './kept.ts';
 import { explain, mountNotice } from './notice.ts';
 import { mountOverview } from './overview.ts';
 import { mountPop } from './pop.js';
@@ -35,7 +37,7 @@ export function mount() {
     open(res.body);
     if (!local) { bar(t('只有开服务的那台电脑能改，这里能看、能批注', 'Only the computer running the server can edit. Here you can view and comment')); return; }
     mountChrome();
-    [mountFind, mountPrint, mountFloat, mountProps].forEach(function (mount) { mount(); });
+    [mountFind, mountPrint, mountFloat, mountProps, mountCompare].forEach(function (mount) { mount(); });
     document.body.classList.add('ed-can');
     if (query.has('show')) { drawBar(); return; }
     go({ at: 'edit' });
@@ -45,5 +47,6 @@ export function mount() {
     }
     var keptLayer = rememberedLayer();
     if (keptLayer) go({ at: 'master', layer: keptLayer });
+    greet();
   }, function () { bar(t('没开本地服务，这里只能看。批注只存在这个浏览器里', 'No local server, so this is view only. Comments stay in this browser')); });
 }

@@ -2,6 +2,7 @@ import { align, BIG, cancelDrag, editLocked, fillable, isKeep, kindOf, lockedOne
 import { marks } from "./buttons.ts";
 import { backToLine, closeAsk, openAsk } from "./ask.ts";
 import { refresh } from "./chrome.ts";
+import { canFlip, flip } from "./compare.ts";
 import { boxOpen } from "./comment-box.ts";
 import { closeThread, commentOnPage, copyComments, leaveBox, newComment, panelField, resolvedShown, showResolvedToo, threadOpen } from "./comments.ts";
 import { canRedo, canUndo, discard, redo, save, undo, unsaved } from "./doc.js";
@@ -26,7 +27,7 @@ import { backToEdit, closeOverview, editing, enter, flipSide, full, go, inMaster
 export type Scope = "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
 type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "H" | "I" | "K" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "Y" | "Z";
 type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
-type Key = Letter | Digit | " " | "/" | "?" | "？" | "Enter" | "Escape" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
+type Key = Letter | Digit | " " | "/" | "?" | "？" | "Enter" | "Escape" | "Tab" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
 export type Chord = `${"⌥" | ""}${"⇧" | ""}${"⌘" | ""}${Key}`;
 export type Press = { readonly at?: Spot; readonly key?: string };
 type Words = readonly [zh: string, en: string];
@@ -213,6 +214,7 @@ const COMMANDS = {
   "show-next": { name: ["下一页", "Next slide"], icon: "next", keys: ["ArrowRight", "ArrowDown", " ", "PageDown", "Enter"], scope: "show", run: () => host.turn(1) },
   "show-prev": { name: ["上一页", "Previous slide"], icon: "back", keys: ["ArrowLeft", "ArrowUp", "⇧ ", "PageUp", "Backspace"], scope: "show", run: () => host.turn(-1) },
   "show-bar-hide": { name: ["藏起工具条", "Hide or show controls"], keys: ["H"], scope: "show", run: () => toggleBar() },
+  "compare-flip": { name: ["和存档换着看", "Flip with the saved copy"], keys: ["Tab"], scope: "show", when: canFlip, run: () => flip() },
   "show-exit": { name: ["回到编辑", "Back to editing"], keys: ["Escape"], scope: "show", when: ({ key }) => !key || (ui.view.at === "show" && ui.view.from === "edit"), run: () => backToEdit() },
   "show-fullscreen": { name: ["全屏", "Full screen"], icon: "screen", keys: ["F"], scope: "any", when: () => mine() && (ui.view.at === "over" || ui.view.at === "show"), on: full, run: () => switchScreen() },
 

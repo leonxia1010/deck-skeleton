@@ -18,7 +18,7 @@ body.sh #rv .fe-who input{background:var(--fe-ctl)}
 #rv .fe-words{margin-top:2px;font-size:14px;line-height:20px;overflow-wrap:anywhere}
 #rv .fe-words>*{display:-webkit-box;overflow:hidden;-webkit-line-clamp:4;-webkit-box-orient:vertical;text-decoration:none}
 #rv .fe-words del{color:var(--rv-dim);text-decoration:line-through}
-#rv .fe-at{flex-wrap:wrap;margin-top:4px}
+#rv .fe-at{flex-wrap:wrap;margin-top:4px;padding:0;background:none}
 #rv .fe-at span+span{display:flex;align-items:center}
 #rv .fe-at span+span::before{content:"";width:1px;height:11px;margin:0 9px;background:#cfcfcf}
 #rv .fe-waiting{color:var(--rv-ink);font-weight:500}

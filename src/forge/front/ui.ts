@@ -2,6 +2,7 @@ import { addr, DECK_FILE, isLayer, layersIn, sameWhere, whereOf } from "./addres
 import { dropSels, followSels, placeBox } from "./canvas.js";
 import { drawAsk } from "./ask.ts";
 import { refresh, room } from "./chrome.ts";
+import { flip, lookingBack } from "./compare.ts";
 import { followPage, offered, redrawSide, showMode, showSide } from "./comments.ts";
 import { stage, t } from "./dom.js";
 import * as host from "./host.ts";
@@ -73,7 +74,7 @@ export function onPages(): boolean {
   return !inMaster();
 }
 export function working(): boolean {
-  return (ui.view.at === "edit" || ui.view.at === "master") && mode.is === "idle";
+  return (ui.view.at === "edit" || ui.view.at === "master") && mode.is === "idle" && !lookingBack();
 }
 type Webkit = { readonly webkitFullscreenElement?: Element | null; readonly webkitRequestFullscreen?: () => void; readonly webkitExitFullscreen?: () => void };
 export function full(): boolean {
@@ -284,6 +285,7 @@ export function flipSide(panel: Panel): void {
 export function enter(next: Mode): void {
   if (next.is === mode.is && (next.is === "idle" || next.for === (mode as typeof next).for)) return;
   mode = next;
+  if (next.is === "pick" && lookingBack()) flip();
   document.body.classList.toggle("rv-pick", next.is === "pick");
   showMode();
   refresh();
