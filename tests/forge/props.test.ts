@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template");
 const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27], Enter: ["Enter", 13], ArrowUp: ["ArrowUp", 38] };
 const SHIFT = 8, META = 4;
 const FORMAT = ["text-bold", "text-italic", "text-underline", "text-more-menu", "text-color-menu"], STYLED = ["text-style-menu", ...FORMAT], PLACED = ["text-list-menu", "text-align-menu", "align-menu", "text-link-add"], END = ["comment-new", "view-right-toggle"];
@@ -66,7 +65,7 @@ function regroup(dir: string): void {
 
 async function withDeck(body: (dir: string) => Promise<void>, prep = (_: string) => {}): Promise<void> {
   const dir = tempDir("forge-props-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   prep(dir);
   const service = new ForgeService(dir);
   await service.start();

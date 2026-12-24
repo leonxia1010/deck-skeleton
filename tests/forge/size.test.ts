@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
-import { builtConfig, cleanUp, hasChrome, newDeck, REPO, spawn, tempDir } from "../harness.ts";
+import { builtConfig, cleanUp, copyDemo, hasChrome, newDeck, REPO, spawn, tempDir } from "../harness.ts";
 import { overviewThumbs, Ui } from "./ui.ts";
 
 afterAll(cleanUp);
@@ -12,7 +12,7 @@ const POPPLER = !!Bun.which("pdftotext");
 
 function forgeDeck(width: number, height: number): string {
   const dir = tempDir("forge-size-");
-  cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+  copyDemo(dir);
   const file = join(dir, "deck.forge");
   writeFileSync(file, readFileSync(file, "utf8").replace('"width": 960', `"width": ${width}`).replace('"height": 540', `"height": ${height}`));
   return dir;

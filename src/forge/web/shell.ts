@@ -1,3 +1,5 @@
+import { MORPH_MS } from "../../pptx/morph.ts";
+import { forgeMorph } from "./morph.ts";
 import { num, px } from "./paint.ts";
 
 type Deck = {
@@ -47,14 +49,14 @@ function forgeShell(): void {
   if (document.fonts) document.fonts.ready.then(lay);
 }
 
-function forgeMotion(): void {
+function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
   const D = (globalThis as Host).DECK;
   const stage = document.getElementById("stage")!;
-  const MS = 500;
+  const MS = 500, calm = matchMedia("(prefers-reduced-motion: reduce)");
   const CLIP: Record<string, string> = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" };
   type Item = { el: HTMLElement; step: number; enter: string; from: string };
   let here: HTMLElement | null = null, place = -1, at = 0, frozen = false, backward = false, entered = false, reached = 0;
-  let playing: Animation[] = [];
+  let playing: Animation[] = [], ending: (() => void) | null = null;
   const live = () => !frozen && !document.body.classList.contains("sh");
   function filled(p: Element): boolean {
     const bare = (n: Element) => (n.textContent ?? "").replace(/\u200b/g, "").length;
@@ -85,6 +87,9 @@ function forgeMotion(): void {
   function finish(): void {
     playing.forEach(a => a.finish());
     playing = [];
+    const end = ending;
+    ending = null;
+    end?.();
   }
   function paint(): void {
     if (!here) return;
@@ -122,21 +127,29 @@ function forgeMotion(): void {
     paint();
     if (animate && at === was + 1) items(here).filter(item => item.step === list[at - 1]).forEach(enter);
   }
-  function turn(from: HTMLElement, to: HTMLElement, effect: string): void {
-    from.classList.add("fz-out");
-    stage.classList.add("fz-turn");
+  function turn(from: HTMLElement, to: HTMLElement, effect: string, had: number): void {
+    const present = (upto: number) => (b: HTMLElement) => seen(b) && !(Number(b.dataset.step) > upto);
+    if (effect === "morph") {
+      const moved = morph(from, to, present(had), present(reached), morphMs);
+      playing.push(...moved.playing);
+      ending = moved.end;
+    } else {
+      from.classList.add("fz-out");
+      stage.classList.add("fz-turn");
+      ending = () => {
+        from.classList.remove("fz-out");
+        stage.classList.remove("fz-turn");
+      };
+    }
     if (effect === "fade") play(to, [{ opacity: 0 }, { opacity: 1 }]);
     if (effect === "push") {
       play(to, [{ translate: "100% 0" }, { translate: "0 0" }]);
       play(from, [{ translate: "0 0" }, { translate: "-100% 0" }]);
     }
-    const done = () => {
-      from.classList.remove("fz-out");
-      stage.classList.remove("fz-turn");
-    };
-    const last = playing.at(-1);
+    const mine = ending, last = playing.at(-1);
+    const done = () => ending === mine && finish();
     if (last) last.finished.then(done, done);
-    else done();
+    else finish();
   }
   D.step = d => {
     backward = false;
@@ -173,19 +186,20 @@ function forgeMotion(): void {
     stage.querySelectorAll<HTMLElement>(":scope > .slide").forEach(clear);
   };
   function shown({ el, index }: { el: HTMLElement; index: number }): void {
-    const back = backward;
+    const wasBack = backward;
     backward = false;
     if (el === here) return;
     finish();
-    const from = here, count = steps(el).length;
-    if (from) clear(from);
+    const from = here, had = reached, count = steps(el).length;
     here = el;
     entered = true;
-    at = Math.min(from && index === place ? at : back ? count : 0, count);
-    const effect = el.dataset.transition;
-    if (from && effect && index === place + 1 && live()) turn(from, el, effect);
-    place = index;
+    at = Math.min(from && index === place ? at : wasBack ? count : 0, count);
     paint();
+    const back = index === place - 1 && from?.dataset.transition === "morph";
+    const effect = index === place + 1 ? el.dataset.transition : back ? "morph" : undefined;
+    if (from && effect && live() && !(effect === "morph" && calm.matches)) turn(from, el, effect, had);
+    if (from) clear(from);
+    place = index;
   }
   document.addEventListener("deck:version", () => {
     if (!here) return;
@@ -199,7 +213,7 @@ function forgeMotion(): void {
   if (now) shown(now);
 }
 
-export const SHELL_SCRIPT = `(${forgeShell.toString()})();\n(${forgeMotion.toString()})();`;
+export const SHELL_SCRIPT = `(${forgeShell.toString()})();\n(${forgeMotion.toString()})(${forgeMorph.toString()}, ${MORPH_MS});`;
 
 export const shellCss = ([width, height]: readonly [number, number]) => [
   `#stage,#guides{width:${num(width)}px;height:${num(height)}px}`,
@@ -209,6 +223,11 @@ export const shellCss = ([width, height]: readonly [number, number]) => [
   "#stage>.slide.fz-out{display:block}",
   "#stage>.slide.on{z-index:1}",
   "#stage.fz-turn{overflow:hidden}",
+  ".fz-ghost{display:none}",
+  "#stage .fz-ghost{display:block;position:absolute;left:0;top:0;pointer-events:none}",
+  "#stage .fz-mix{isolation:isolate}",
+  "#stage .fz-mix>*{position:absolute;left:0;top:0;mix-blend-mode:plus-lighter}",
+  "#stage .fz-gone{visibility:hidden}",
   "@media print{#stage .fz-wait{visibility:visible}}",
   "#stage.fz-lay>.slide,#stage.fz-lay [data-for]{display:block!important}",
   "#guides .fz-v{top:0;bottom:0;width:0;border-left:2px solid #e0218a}",

@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template");
 
 type Message = { text: string };
 type Thread = { id: string; kind: string; msgs: Message[]; at?: { e: string }; resolved?: boolean };
@@ -75,7 +74,7 @@ describe.skipIf(!hasChrome())("forge 版的批注：几个标签同时写、旧�
 
   async function withTabs(count: number, body: (desk: Desk) => Promise<void>, old?: object): Promise<void> {
     const dir = tempDir("forge-comments-"), file = join(dir, "review", "comments.json");
-    cpSync(TEMPLATE, dir, { recursive: true });
+    copyDemo(dir);
     if (old) {
       mkdirSync(join(dir, "review"), { recursive: true });
       writeFileSync(file, JSON.stringify(old));

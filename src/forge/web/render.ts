@@ -89,8 +89,8 @@ function section(document: Document, index: number, look: Look, options: WebOpti
   const macroWarning = (path: string, message: string) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
   const layout = panel.layout === null ? null : (document.layouts[panel.layout] ?? null);
   const layer = (blocks: readonly Block[], marks: JsonObject, path: string) =>
-    renderBlocks(expandBlocks(options.marks ? blocks.map(block => ({ ...block, ...marks })) : blocks, macroWarning, path), child(ctx, {}, path), web);
-  const under = panel.master ? [document.master && (layout?.master ?? true) ? layer(document.master.blocks, { _master: true }, "master") : "", layout ? layer(layout.blocks, { _master: true, _layout: panel.layout }, `layouts/${panel.layout}`) : ""] : [];
+    renderBlocks(expandBlocks(blocks.map(block => ({ ...block, _master: true, ...(options.marks ? marks : {}) })), macroWarning, path), child(ctx, {}, path), web);
+  const under = panel.master ? [document.master && (layout?.master ?? true) ? layer(document.master.blocks, {}, "master") : "", layout ? layer(layout.blocks, { _layout: panel.layout }, `layouts/${panel.layout}`) : ""] : [];
   const ground: Pick<Layer, "bg_color" | "bg_image"> | undefined = [panel, layout, document.master].find(l => l && (l.bg_color !== null || l.bg_image !== null)) ?? undefined;
   const body = [ground?.bg_image ? picture(ground.bg_image, document, ctx, web) : "", ...under, renderBlocks(expandBlocks(panel.blocks, macroWarning), ctx, web)].join("");
   if (truthy(panel.page_number)) warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");

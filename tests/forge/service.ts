@@ -1,7 +1,7 @@
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { REPO, tempDir } from "../harness.ts";
+import { copyDemo, tempDir } from "../harness.ts";
 
 export const SUMMARY = "pages/02-summary.forge";
 export const STORES = "pages/03-stores.forge";
@@ -20,7 +20,7 @@ export class Service {
 
   static async use(run: (deck: Service) => Promise<void>, prepare: (dir: string) => void = () => {}, ip = "127.0.0.1", look?: (dir: string) => Promise<string[]>): Promise<void> {
     const dir = tempDir("forge-ops-");
-    cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+    copyDemo(dir);
     prepare(dir);
     const service = new ForgeService(dir, look);
     await service.start();

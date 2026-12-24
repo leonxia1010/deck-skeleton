@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { hasChrome, REPO, spawn, tempDir } from "../harness.ts";
+import { copyDemo, hasChrome, REPO, spawn, tempDir } from "../harness.ts";
 import { BRAND, makeTemplate, PNG_BASE64 } from "../template.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -13,7 +13,7 @@ const readJson = (path: string): Raw => JSON.parse(readFileSync(path, "utf8"));
 
 function demo(): string {
   const dir = tempDir("forge-layers-");
-  cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+  copyDemo(dir);
   return dir;
 }
 

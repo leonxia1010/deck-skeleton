@@ -1,11 +1,13 @@
+import type { Element } from "@xmldom/xmldom";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import { animate } from "./animation.ts";
+import { animate, readStep } from "./animation.ts";
 import { renderBlocks } from "./blocks/index.ts";
 import { type Context, child, type RenderEnv, rootContext, warn } from "./context.ts";
 import { writeGuides } from "./guides.ts";
 import { expandBlocks } from "./macros.ts";
+import { morphTransition, nameMorphs, type Scene } from "./morph.ts";
 import { addNext, EMU_PER_PT, emu, find, findAll, iter, make, sub } from "./oxml.ts";
 import { REL } from "./package.ts";
 import { loadDocument } from "./parser.ts";
@@ -32,6 +34,7 @@ const TRANSITIONS = new Set([
   "diamond",
   "dissolve",
   "fade",
+  "morph",
   "newsflash",
   "plus",
   "pull",
@@ -104,13 +107,16 @@ export function renderDocument(given: Document, output: string, baseDir: string,
   const layoutOf = layered ? drawLayers(presentation, document, root) : templateLayouts(presentation, warnings);
 
   let pageNumber = document.page_start;
+  const scenes: Scene[] = [];
   document.panels.forEach((panel, index) => {
     if (panel.page_start !== null) pageNumber = panel.page_start;
     const slide = presentation.addSlide(layoutOf(panel, index));
     if (layered && !panel.master) slide.root.setAttribute("showMasterSp", "0");
-    renderPanel(presentation, slide, panel, { ...root, slideNumber: index + 1, pageNumber });
+    const scene = renderPanel(presentation, slide, panel, { ...root, slideNumber: index + 1, pageNumber });
+    if (!panel.hidden) scenes.push(scene);
     pageNumber += 1;
   });
+  nameMorphs(scenes);
 
   if (document.lang) {
     for (const slide of presentation.slides) {
@@ -183,7 +189,7 @@ export function prepareTemplate(presentation: Presentation): void {
   }
 }
 
-function renderPanel(presentation: Presentation, slide: Slide, panel: Panel, base: Context): void {
+function renderPanel(presentation: Presentation, slide: Slide, panel: Panel, base: Context): Scene {
   const link = (url: string) => presentation.pkg.relate(slide.part, REL.hyperlink, url, true);
   const ctx = child({ ...base, link }, dumpPanel(panel));
   const macroWarning = (path: string, message: string) => ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${path}: ${message}`);
@@ -196,6 +202,8 @@ function renderPanel(presentation: Presentation, slide: Slide, panel: Panel, bas
   transition(slide, panel.transition, ctx);
   animate(slide.root, blocks, drawn, (index, message) => warn(child(ctx, {}, `${ctx.path}/${index}`), message));
   if (truthy(panel.page_number)) warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
+  const late = new Set(blocks.flatMap((block, index) => (readStep(block.step) === null ? [] : drawn[index]!)));
+  return { morph: panel.transition?.effect === "morph", shapes: drawn.flat(), late };
 }
 
 function transition(slide: Slide, value: JsonObject | null, ctx: Context): void {
@@ -206,7 +214,11 @@ function transition(slide: Slide, value: JsonObject | null, ctx: Context): void 
     warn(ctx, `transition effect ${repr(effect)} is not supported; skipped`);
     return;
   }
-  const node = make(slide.root.ownerDocument!, "p:transition", { spd: "fast" });
+  addNext(find(slide.root, "p:clrMapOvr") ?? find(slide.root, "p:cSld")!, effect === "morph" ? morphTransition(slide.root) : plainTransition(slide.root, effect));
+}
+
+function plainTransition(slide: Element, effect: string): Element {
+  const node = make(slide.ownerDocument!, "p:transition", { spd: "fast" });
   sub(node, `p:${effect}`);
-  addNext(find(slide.root, "p:clrMapOvr") ?? find(slide.root, "p:cSld")!, node);
+  return node;
 }

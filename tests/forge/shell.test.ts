@@ -1,18 +1,17 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { builtConfig, cleanUp, freePort, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { builtConfig, cleanUp, copyDemo, freePort, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { select } from "./web/web.ts";
 
 afterAll(cleanUp);
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
-const TEMPLATE = join(REPO, "skill-forge", "template");
 const cli = (dir: string, ...args: string[]) => spawn([process.execPath, CLI, ...args], dir);
 
 function template(): string {
   const dir = tempDir("forge-shell-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   return dir;
 }
 

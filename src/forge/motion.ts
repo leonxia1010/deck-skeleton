@@ -3,7 +3,7 @@ import { blockType } from "../pptx/schema.ts";
 import { plainText } from "../pptx/text.ts";
 import { blockWhere, DECK_FILE, type Deck, type Json, layersOf, type Page, type Raw } from "./deck.ts";
 
-export const TRANSITIONS = ["fade", "push"] as const;
+export const TRANSITIONS = ["fade", "push", "morph"] as const;
 const MOTION = ["step", "enter", "build"] as const;
 const TEXT_SHAPES = new Set(["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
 

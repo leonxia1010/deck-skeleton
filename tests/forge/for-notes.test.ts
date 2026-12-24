@@ -3,10 +3,10 @@ import { cpSync, readdirSync, readFileSync, renameSync, writeFileSync } from "no
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template"), SUMMARY = "02-summary.forge", STORES = "03-stores.forge";
+const SUMMARY = "02-summary.forge", STORES = "03-stores.forge";
 const FIRST = "先说结论：明年开 12 家，八家在华东。", SECOND = "回本月数是估算，被问到就说按 2026 年数据算的。";
 const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27], Tab: ["Tab", 9] };
 const SHIFT = 8, META = 4;
@@ -49,7 +49,7 @@ const marked = (dir: string, file: string, lang: string, id: string) => read(dir
 
 async function withDeck(body: (dir: string) => Promise<void>, prep = (_: string) => {}): Promise<void> {
   const dir = tempDir("forge-for-notes-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   prep(dir);
   const service = new ForgeService(dir);
   await service.start();

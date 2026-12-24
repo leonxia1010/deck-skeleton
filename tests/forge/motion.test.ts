@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { midReload, overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
-const TEMPLATE = join(REPO, "skill-forge", "template");
 const cli = (dir: string, ...args: string[]) => spawn([process.execPath, CLI, ...args], dir);
 
 afterAll(cleanUp);
@@ -154,7 +153,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
   }
   function template(): string {
     const dir = tempDir("forge-motion-web-");
-    cpSync(TEMPLATE, dir, { recursive: true });
+    copyDemo(dir);
     return dir;
   }
 
@@ -353,7 +352,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
 describe.skipIf(!hasChrome())("check 报写错的 step、enter、build、transition", () => {
   test("用人话说哪一页哪一块、可以写什么；写对的不报", () => {
     const fine = tempDir("forge-motion-check-");
-    cpSync(TEMPLATE, fine, { recursive: true });
+    copyDemo(fine);
     const clean = cli(fine, "check", fine);
     expect(clean.code).toBe(0);
     expect(clean.out).not.toMatch(/step|enter|build|transition/);
@@ -379,10 +378,10 @@ describe.skipIf(!hasChrome())("check 报写错的 step、enter、build、transit
     expect(done.code).toBe(0);
     const lines = done.out.split("\n").filter(l => /step|enter|build|transition/.test(l));
     expect(lines).toEqual([
-      "注意，deck.forge 的 transition 写了 \"spin\"，可以写 fade、push、none",
+      "注意，deck.forge 的 transition 写了 \"spin\"，可以写 fade、push、morph、none",
       "注意，deck.forge 的 master 的 zh 里的块 logo：母版里的块不做逐项出现，删掉 step、enter、build",
       "注意，pages/01-moving.forge 的 zh 里的块 p1：group 里的块不能单独出来，step、enter、build 写在 group 上",
-      "注意，pages/04-wrong.forge 的 transition 写了 \"dissolve\"，可以写 fade、push、none",
+      "注意，pages/04-wrong.forge 的 transition 写了 \"dissolve\"，可以写 fade、push、morph、none",
       "注意，pages/04-wrong.forge 的 zh 里的块 zero：step 要写正整数（第几下出来），如 1、2、3，现在是 0",
       "注意，pages/04-wrong.forge 的 zh 里的块 spin：enter 写了 \"spin\"，可以写 appear、fade、fly、fly-top、fly-right、fly-bottom、fly-left、wipe、wipe-top、wipe-right、wipe-bottom、wipe-left、zoom",
       "注意，pages/04-wrong.forge 的 zh 里的块 pic：build 只能写在有字的块上（tbox，或带字的形状），这块是 rect",

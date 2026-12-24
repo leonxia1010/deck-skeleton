@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template"), CLI = join(REPO, "src", "forge", "cli.ts");
+const CLI = join(REPO, "src", "forge", "cli.ts");
 const SUMMARY = "pages/02-summary.forge", TITLE = "2027 年开 12 家店，重心放在华东", NEW_TITLE = "2027 年开 12 家店，八家在华东";
 
 type Thread = { id: string; to?: string; kind: string; resolved?: boolean; msgs: { text: string }[]; at?: { e: string }; blocks?: string[]; area?: object };
@@ -51,7 +51,7 @@ const titleOnPage = () => run(`window.DECK?.current?.().el.querySelector('.b[dat
 
 async function withDeck(body: (desk: Desk) => Promise<void>, { ip = "127.0.0.1", old = {} as Record<string, object[]>, found = [] as string[] } = {}): Promise<void> {
   const dir = tempDir("forge-comment-ai-"), file = join(dir, "review", "comments.json"), asks = join(dir, "review", "ai", "asks");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   mkdirSync(join(dir, "review"), { recursive: true });
   if (Object.keys(old).length) writeFileSync(file, js({ v: 2, deck: "", all: [], choices: {}, pages: Object.fromEntries(Object.entries(old).map(([page, marks]) => [page, { marks }])) }));
   const service = new ForgeService(dir, async () => found);

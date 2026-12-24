@@ -1,14 +1,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
-import { cleanUp, hasChrome, REPO, spawn, tempDir } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir } from "../harness.ts";
 
 afterAll(cleanUp);
 
 async function inBrowser<T>(blocks: object[], script: string): Promise<T> {
   const dir = tempDir("forge-parity-");
-  cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+  copyDemo(dir);
   for (const file of readdirSync(join(dir, "pages"))) rmSync(join(dir, "pages", file));
   writeFileSync(join(dir, "pages", "01-only.forge"), JSON.stringify({ master: false, zh: { title: "页", blocks }, en: { title: "页", blocks } }));
   const done = spawn([process.execPath, join(REPO, "src", "forge", "cli.ts"), "build", dir], dir);

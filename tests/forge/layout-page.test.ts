@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
 import { dragging, editing, midReload, selectionArea, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template");
 const SUMMARY = "pages/02-summary.forge";
 const STORES = "pages/03-stores.forge";
 const NEXT = "pages/05-next.forge";
@@ -47,7 +46,7 @@ const SHAPES_PAGE = (lang: string) => ({
 
 async function open(page: (lang: string) => object = SHAPES_PAGE): Promise<Deck> {
   const dir = tempDir("forge-layout-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   writeFileSync(join(dir, SHAPES), JSON.stringify({ zh: page("zh"), en: page("en") }, null, 2));
   const service = new ForgeService(dir);
   await service.start();
