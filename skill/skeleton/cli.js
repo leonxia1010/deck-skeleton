@@ -27504,26 +27504,33 @@ function morphTransition(slide) {
   sub(sub(sub(alternate, "mc:Fallback"), "p:transition", { spd: "slow" }), "p:fade");
   return alternate;
 }
+var morphClasses = () => ({ image: "picture", html: "picture", line: "line", table: "table", chart: "chart", group: "group" });
+var named3 = (shape) => elements(elements(shape)[0])[0];
+var DRAWN_AS = { pic: "image", cxnSp: "line", grpSp: "group" };
+var isChart = (frame) => [...walk2(frame)].some((node) => node.getAttribute("uri")?.endsWith("/chart"));
+function keyOf(shape) {
+  const kind = shape.localName === "graphicFrame" ? isChart(shape) ? "chart" : "table" : DRAWN_AS[shape.localName], label = named3(shape).getAttribute("name");
+  return [morphClasses()[kind ?? ""] ?? "shape", label, ...kind === "chart" ? [find(shape, "p:xfrm").toString()] : []].join(" ");
+}
 function nameMorphs(scenes) {
-  let before = new Map;
-  let used = new Map;
+  let before = new Map, used = new Set;
+  const fresh = (label) => {
+    let name = `!!${label}`;
+    for (let turn = 2;used.has(name); turn++)
+      name = `!!${label} (${turn})`;
+    used.add(name);
+    return name;
+  };
   scenes.forEach((scene, index) => {
     if (!scene.morph)
-      [before, used] = [new Map, new Map];
+      [before, used] = [new Map, new Set];
     if (!scene.morph && !scenes[index + 1]?.morph)
       return;
     const now = new Map;
     for (const shape of scene.shapes) {
-      const named = elements(elements(shape)[0])[0], label = named.getAttribute("name");
-      const met = scene.late.has(shape) ? undefined : before.get(label);
-      if (met?.localName === shape.localName)
-        named.setAttribute("name", elements(elements(met)[0])[0].getAttribute("name"));
-      else {
-        const turn = (used.get(label) ?? 0) + 1;
-        used.set(label, turn);
-        named.setAttribute("name", turn === 1 ? `!!${label}` : `!!${label} (${turn})`);
-      }
-      now.set(label, shape);
+      const key = keyOf(shape), name = (scene.late.has(shape) ? undefined : before.get(key)?.shift()) ?? fresh(named3(shape).getAttribute("name"));
+      named3(shape).setAttribute("name", name);
+      now.set(key, [...now.get(key) ?? [], name]);
     }
     before = now;
   });
