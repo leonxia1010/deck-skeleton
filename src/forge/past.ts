@@ -1,9 +1,10 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ArchiveError, checkout } from "../deck/archive.ts";
+import { ArchiveError } from "../deck/archive.ts";
 import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
+import { layOut } from "./archive.ts";
 import { assemble, lookOf, pageHtml } from "./build.ts";
 import { type Deck, loadDeck } from "./deck.ts";
 
@@ -31,7 +32,7 @@ export class Past {
     const tmp = mkdtempSync(join(tmpdir(), "deck-then-")), dir = join(tmp, "deck");
     try {
       mkdirSync(dir);
-      checkout(this.root, id, dir, join(tmp, "index"));
+      layOut(this.root, id, dir);
       const deck = await drawable("那一份用现在的骨架拼不出来", () => loadDeck(dir));
       for (const { file } of deck.config.fonts) {
         const [there, here] = [join(dir, file), join(this.root, file)];

@@ -1,0 +1,119 @@
+import { existsSync, readFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
+import { byCodePoint } from "../deck/chars.ts";
+import type { Config } from "../deck/config.ts";
+import { DeckError } from "../deck/error.ts";
+import { pageName } from "../deck/names.ts";
+import { checkLeft, Conflict } from "../deck/pages.ts";
+import { validateDocument } from "../pptx/parser.ts";
+import { ForgeError, type JsonObject } from "../pptx/schema.ts";
+import { isPage, swappedIn } from "./archive.ts";
+import { seenByNone } from "./audience.ts";
+import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, pageFiles, type Raw } from "./deck.ts";
+import { flatten } from "./flatten.ts";
+import type { Files } from "./patch.ts";
+import { renderDeckHtml } from "./web/render.ts";
+
+export type State = { root: string; raws: ReadonlyMap<string, Raw>; pages: readonly string[]; has: (path: string) => boolean };
+type Flaw = ["empty" | "unseen" | "missing", ...string[]];
+type Look = { flaws: Set<string>; deck: Deck | null; why: string };
+
+const folded = (path: string) => path.normalize().toLowerCase();
+
+function rawOf(text: string): Raw | null {
+  try {
+    const raw = JSON.parse(text) as Json;
+    return isRaw(raw) ? raw : null;
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    return null;
+  }
+}
+
+const rawsIn = (texts: Iterable<readonly [string, string]>) => new Map([...texts].flatMap(([file, text]) => {
+  const raw = rawOf(text);
+  return raw ? [[file, raw] as const] : [];
+}));
+
+export function stateOf(root: string, texts: Readonly<Record<string, string>>): State {
+  return { root, raws: rawsIn(Object.entries(texts)), pages: Object.keys(texts).filter(isPage), has: path => existsSync(resolve(root, path)) };
+}
+
+export function stateNow(root: string): State {
+  const files = [DECK_FILE, CONFIG_FILE, ...pageFiles(root).map(f => `pages/${f}`)].filter(f => existsSync(resolve(root, f)));
+  return stateOf(root, Object.fromEntries(files.map(f => [f, readFileSync(resolve(root, f), "utf8")])));
+}
+
+export function swapped(state: State, files: Files): State {
+  const texts = swappedIn(state.root, files), made = new Set(files.filter(f => f.new !== null).map(f => folded(f.path)));
+  const gone = files.filter(f => f.new === null), lost = new Set(gone.map(f => folded(f.path)).filter(path => !made.has(path)));
+  const raws = new Map(state.raws);
+  for (const { path } of files) raws.delete(path);
+  const pages = new Set(state.pages);
+  for (const { path } of gone) pages.delete(path);
+  for (const path of texts.keys()) if (isPage(path)) pages.add(path);
+  return { ...state, raws: new Map([...raws, ...rawsIn(texts)]), pages: [...pages].sort(byCodePoint), has: path => made.has(folded(path)) || (!lost.has(folded(path)) && state.has(path)) };
+}
+
+function imagesIn(node: Json | undefined): string[] {
+  if (Array.isArray(node)) return node.flatMap(imagesIn);
+  if (!isRaw(node)) return [];
+  return Object.entries(node).flatMap(([key, v]) => (key === "image" || key === "bg_image") && typeof v === "string" && v ? [v] : imagesIn(v));
+}
+
+function load(state: State): Pick<Look, "deck" | "why"> {
+  const lost = [DECK_FILE, CONFIG_FILE].find(f => !state.has(f)), bad = [DECK_FILE, CONFIG_FILE, ...state.pages].find(f => !state.raws.has(f));
+  if (lost ?? bad) return { deck: null, why: lost ? `${lost} 没了` : `${bad} 写坏了，不是合法的 JSON` };
+  try {
+    return { deck: loadDeck(state.root, false, new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])), state.pages.map(f => basename(f))), why: "" };
+  } catch (e) {
+    if (!(e instanceof DeckError)) throw e;
+    return { deck: null, why: e.message };
+  }
+}
+
+const shownIn = (deck: Deck) => deck.pages.map((p): [boolean, readonly string[] | null] => [p.hidden, p.for]);
+
+function emptyIn(config: Config, deck: Deck): string[] {
+  return [...config.versions].flatMap(([id, v]) => (shownIn(deck).some(([hidden, who]) => !hidden && (!who?.length || who.includes(v.audience))) ? [] : [id]));
+}
+
+function look(state: State): Look {
+  const { deck, why } = load(state), found: Flaw[] = [];
+  for (const file of [DECK_FILE, ...state.pages]) for (const path of imagesIn(state.raws.get(file))) if (!state.has(path)) found.push(["missing", file === DECK_FILE ? "" : pageName(file), path]);
+  if (deck) {
+    for (const { file } of deck.config.fonts) if (!state.has(file)) found.push(["missing", "", file]);
+    for (const id of emptyIn(deck.config, deck)) found.push(["empty", id]);
+    const audiences = [...deck.config.versions.values()].map(v => v.audience);
+    for (const page of deck.pages) for (const [lang, id] of seenByNone(page.raw, deck.langs, audiences)) found.push(["unseen", page.name, lang, id]);
+  }
+  return { flaws: new Set(found.map(f => JSON.stringify(f))), deck, why };
+}
+
+export const flawsOf = (state: State): Set<string> => look(state).flaws;
+
+export function flawsTurned(before: ReadonlySet<string>, after: ReadonlySet<string>): { flaws?: string[] } {
+  const flaws = [...before.symmetricDifference(after)];
+  return flaws.length ? { flaws } : {};
+}
+
+function cantDraw(deck: Deck): string | null {
+  try {
+    for (const lang of deck.langs) renderDeckHtml(validateDocument(flatten(deck, lang, null).doc as JsonObject), { baseDir: deck.root, assetUrl: path => path });
+    return null;
+  } catch (e) {
+    if (!(e instanceof DeckError || e instanceof ForgeError)) throw e;
+    return e.message;
+  }
+}
+
+export function mustStand(now: State, next: State, known: readonly string[], verb: string): void {
+  const [was, is] = [look(now), look(next)];
+  const fresh = [...is.flaws].filter(f => !was.flaws.has(f) && !known.includes(f)).map(f => JSON.parse(f) as Flaw);
+  const readable = next.raws.has(DECK_FILE) && next.raws.has(CONFIG_FILE), torn = is.deck ? cantDraw(is.deck) : is.why;
+  if (torn !== null && !(readable && (was.deck === null || cantDraw(was.deck) !== null))) throw new Conflict(`${verb}以后稿子拼不出来，没${verb}：${torn}`);
+  if (is.deck && fresh.some(([kind]) => kind === "empty")) checkLeft(is.deck.config, shownIn(is.deck) as [boolean, readonly string[] | null][]);
+  if (fresh.some(([kind]) => kind === "unseen")) throw new Conflict(`${verb}以后有的内容哪个版本都看不到，没${verb}。先把里面或外面标的那一处改掉`);
+  const [, page, path] = fresh.find(([kind]) => kind === "missing") ?? [];
+  if (path !== undefined) throw new Conflict(`${verb}以后${page ? ` ${page} 这一页里` : "整份稿子"}用的 ${path} 就没了，没${verb}。先把用它的地方换掉，或者把这个文件放回来`);
+}

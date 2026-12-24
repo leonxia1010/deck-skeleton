@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { formatForge } from "../../src/forge/format.ts";
 import { cleanUp } from "../harness.ts";
 import { type Block, DECK, LANGS, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 
@@ -41,7 +42,7 @@ describe("标给谁看", () => {
       expect((await deck.change(STORES, "page-for", { value: ["external"] })).status).toBe(200);
       expect(pageFor(deck, STORES)).toEqual(["external"]);
       expect((await page(deck, STORES)).secs.every((html: string) => html.includes('data-page-for="external"'))).toBe(true);
-      expect(await changes(deck)).toMatchObject([{ what: "只给对外看", label: "整页", sync: [] }]);
+      expect(await changes(deck)).toMatchObject([{ what: "只给对外、讲者看", label: "整页", sync: [] }]);
       await deck.post("/api/undo");
       expect(deck.text(STORES)).toBe(before);
       await deck.post("/api/redo");
@@ -55,8 +56,8 @@ describe("标给谁看", () => {
       await deck.change(SUMMARY, "for", { id: "c1-body", value: ["internal"] });
       const inner = deck.text(SUMMARY);
       const outside = await deck.change(SUMMARY, "for", { id: "card", value: ["external"] }), whole = await deck.change(SUMMARY, "page-for", { value: ["external"] });
-      expect([outside.status, outside.body.error]).toEqual([409, "里面已经有只给别的类人看的内容，外面不能再只给对外，标了那段内容哪个版本都看不到"]);
-      expect([whole.status, whole.body.error]).toEqual([409, "summary 这一页里面已经有只给别的类人看的内容，整页不能再只给对外，标了那段内容哪个版本都看不到"]);
+      expect([outside.status, outside.body.error]).toEqual([409, "里面已经有只给别的类人看的内容，外面不能再只给对外、讲者，标了那段内容哪个版本都看不到"]);
+      expect([whole.status, whole.body.error]).toEqual([409, "summary 这一页里面已经有只给别的类人看的内容，整页不能再只给对外、讲者，标了那段内容哪个版本都看不到"]);
       expect(deck.text(SUMMARY)).toBe(inner);
       expect((await deck.change(SUMMARY, "page-for", { value: ["internal"] })).status).toBe(200);
       const inside = await deck.change(SUMMARY, "for", { id: "title", value: ["external"] });
@@ -112,6 +113,17 @@ describe("标给谁看", () => {
       writeFileSync(path, JSON.stringify(config));
     }));
 
+  test("几个版本是同一类人，叫法把这几个版本都写上，不看谁写在前面", () =>
+    Service.use(async deck => {
+      expect((await deck.change(SUMMARY, "for", { id: "c1", value: ["external"] })).body.change.what).toBe("只给讲者、对外看");
+      expect((await deck.change(STORES, "page-for", { value: ["external"] })).body.change.what).toBe("只给讲者、对外看");
+      expect((await deck.change(SUMMARY, "for", { id: "c1", value: ["internal"] })).body.change.what).toBe("只给对内看");
+    }, dir => {
+      const path = join(dir, "deck.json"), config = JSON.parse(readFileSync(path, "utf8"));
+      config.versions = { internal: { name: { zh: "对内" }, audience: "internal", notes: "internal" }, presenter: { name: { zh: "讲者" }, audience: "external", notes: "internal" }, external: { name: { zh: "对外" }, audience: "external", notes: false } };
+      writeFileSync(path, JSON.stringify(config));
+    }));
+
   test("AI 同时改了同一页的别处，标上去的和 AI 改的都在；AI 改了整页给谁看，不盖掉", () =>
     Service.use(async deck => {
       const rev = await deck.rev(SUMMARY);
@@ -122,6 +134,52 @@ describe("标给谁看", () => {
       deck.outside(SUMMARY, raw => (raw.for = ["internal"]));
       const late = await deck.post("/api/edit", { file: SUMMARY, rev: then, op: "page-for", value: null });
       expect([late.status, late.body.error, pageFor(deck, SUMMARY)]).toEqual([409, `${SUMMARY} 的「给谁看」在外面改过了，没写。刷新看到新内容再改`, ["internal"]]);
+    }));
+});
+
+describe("撤回来逐字相同", () => {
+  const reordered = (raw: Block, turn: (raw: Block) => Block) => {
+    const next = turn({ ...raw });
+    for (const key of Object.keys(raw)) delete raw[key];
+    Object.assign(raw, next);
+  };
+  const cases: [string, (raw: Block) => void, (deck: Service) => Promise<unknown>][] = [
+    ["页的 for 写在中间，改成都能看", raw => reordered(raw, ({ zh, ...rest }) => ({ ...rest, for: ["internal"], zh })), deck => deck.change(SUMMARY, "page-for", { value: null })],
+    ["页的 hidden 写在中间，取消隐藏", raw => reordered(raw, ({ zh, ...rest }) => ({ ...rest, hidden: true, zh })), deck => deck.change(SUMMARY, "page-show", {})],
+    ["页的 layout 写在最后，改成不用版式", raw => reordered(raw, rest => ({ ...rest, layout: "封底" })), deck => deck.change(SUMMARY, "layout", { value: null })],
+    ["块的 for 写在 id 后面，改成都能看", raw => LANGS.forEach(lang => reordered(raw[lang].blocks[0], ({ id, ...rest }) => ({ id, for: ["internal"], ...rest }))), deck => deck.change(SUMMARY, "for", { id: "title", value: null })],
+    ["讲稿写在 blocks 前面，删光", raw => reordered(raw.zh, ({ title, blocks }) => ({ title, notes: [{ text: "甲" }], blocks })), deck => deck.change(SUMMARY, "notes", { value: [] })],
+  ];
+  test.each(cases)("%s", (_, prepare, turn) =>
+    Service.use(async deck => {
+      const before = deck.text(SUMMARY);
+      await turn(deck);
+      expect(deck.text(SUMMARY)).not.toBe(before);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect(deck.text(SUMMARY)).toBe(before);
+    }, dir => {
+      rewrite(dir, DECK, raw => void (raw.layouts = { 封底: { zh: [], en: [] } }));
+      const path = join(dir, SUMMARY), raw = JSON.parse(readFileSync(path, "utf8"));
+      prepare(raw);
+      writeFileSync(path, formatForge(raw));
+    }));
+
+  test("全程在页面上点：隐藏、标整页、取消隐藏、再改成都能看和换一类人（合成一步），一步步撤，每一步都逐字相同", () =>
+    Service.use(async deck => {
+      const past: string[] = [], step = async (op: string, more: object = {}) => {
+        past.push(deck.text(SUMMARY));
+        return (await deck.change(SUMMARY, op, { ...more })).body.change.id as string;
+      };
+      await step("page-hide");
+      await step("page-for", { value: ["internal"] });
+      await step("page-show");
+      await step("page-hide");
+      const join = await step("page-for", { value: null });
+      await deck.change(SUMMARY, "page-for", { value: ["external"], join });
+      while (past.length) {
+        expect((await deck.post("/api/undo")).status).toBe(200);
+        expect(deck.text(SUMMARY)).toBe(past.pop()!);
+      }
     }));
 });
 
@@ -162,6 +220,21 @@ describe("改讲稿", () => {
       expect(list).toContain("[改讲稿] zh「乙」→「乙二」（待同步：en，");
     }));
 
+  test("单独撤一条讲稿的标记，按内容认出是哪一条：前面插过、后面删过，去掉的还是它的；字又改过就认不出，不撤，说原因", () =>
+    Service.use(async deck => {
+      const mine = { for: ["internal"] }, write = async (...value: Block[]) => (await deck.change(SUMMARY, "notes", { value })).body.change.id as string;
+      await write({ text: "甲" }, { text: "乙" });
+      const marked = await write({ text: "甲", ...mine }, { text: "乙" });
+      await write({ text: "底价三百万", ...mine }, { text: "甲", ...mine });
+      expect((await deck.post("/api/undo", { id: marked })).status).toBe(200);
+      expect(notes(deck, SUMMARY, "zh")).toEqual([{ text: "底价三百万", ...mine }, { text: "甲" }]);
+      expect((await deck.post("/api/redo")).status).toBe(200);
+      expect(notes(deck, SUMMARY, "zh")).toEqual([{ text: "底价三百万", ...mine }, { text: "甲", ...mine }]);
+      await write({ text: "甲换了说法", ...mine }, { text: "底价三百万", ...mine });
+      const now = deck.text(SUMMARY), back = await deck.post("/api/undo", { id: marked });
+      expect([back.status, back.body.error, deck.text(SUMMARY)]).toEqual([409, `${SUMMARY} 的讲稿 在这之后又改过了，撤销不了。先把它改回去，或者不撤销这一条`, now]);
+    }));
+
   test("AI 同时改了页上的块，两边都在；AI 同时改了讲稿，不盖掉，说了原因", () =>
     Service.use(async deck => {
       const rev = await deck.rev(SUMMARY);
@@ -178,7 +251,7 @@ describe("改讲稿", () => {
     Service.use(async deck => {
       const kept = { text: "写给客户的", for: ["external"] };
       const refused = await deck.change(STORES, "notes", { value: [{ text: "一条", for: ["external"] }] });
-      expect([refused.status, refused.body.error]).toEqual([409, "没有哪个版本带着只给对外看的讲稿，标了哪个版本都看不到"]);
+      expect([refused.status, refused.body.error]).toEqual([409, "没有哪个版本带着只给对外、讲者看的讲稿，标了哪个版本都看不到"]);
       expect((await deck.change(SUMMARY, "notes", { value: [{ text: "改过" }, kept] })).status).toBe(200);
       expect(notes(deck, SUMMARY, "zh")).toEqual([{ text: "改过" }, kept]);
       expect((await deck.change(SUMMARY, "notes", { value: [{ text: "  " }] })).status).toBe(400);

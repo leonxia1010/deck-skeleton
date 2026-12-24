@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { cleanUp, REPO, spawn, tempDir } from "../harness.ts";
 import { type Block, DECK, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 
@@ -226,6 +227,127 @@ describe("整份退回", () => {
     expect([undone.status, undone.body.error]).toEqual([409, "deck.json 在这之后又改过了，撤销不了。先把它改回去，或者不撤销这一条"]);
     expect(JSON.parse(deck.text("deck.json")).title).toBe("第三个名字");
     expect((await deck.call("GET", "/api/changes")).body.gone).toContain(change.id);
+  }));
+});
+
+describe("退回写的是那一份里的每一个字节", () => {
+  const MARK = "assets/Mark.svg", INNER = "assets/Icons/a.svg";
+  const put = (deck: Service, file: string, body: string | Uint8Array) => {
+    mkdirSync(dirname(join(deck.dir, file)), { recursive: true });
+    writeFileSync(join(deck.dir, file), body);
+  };
+  const drop = (deck: Service, file: string) => rmSync(join(deck.dir, file), { recursive: true });
+
+  test("页、图、放图的目录只改过名字的大小写，退回和撤销都一样不少", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck), page = deck.text(SUMMARY);
+    for (const file of [SUMMARY, MARK, "assets/Icons"]) drop(deck, file);
+    await seen(deck);
+    put(deck, "pages/02-Summary.forge", page);
+    put(deck, "assets/mark.svg", SVG);
+    put(deck, "assets/icons/a.svg", SVG);
+    await seen(deck);
+    const now = sources(deck.dir);
+    expect(Object.keys(now)).not.toEqual(Object.keys(then));
+    await restore(deck, { id });
+    expect(sources(deck.dir)).toEqual(then);
+    expect((await deck.post("/api/undo")).status).toBe(200);
+    expect(sources(deck.dir)).toEqual(now);
+    expect((await deck.post("/api/redo")).status).toBe(200);
+    expect(sources(deck.dir)).toEqual(then);
+  }, dir => {
+    init(dir);
+    mkdirSync(join(dir, "assets", "Icons"), { recursive: true });
+    writeFileSync(join(dir, MARK), SVG);
+    writeFileSync(join(dir, INNER), SVG);
+  }));
+
+  test("稿子的 git 设了换行转换，Windows 换行的页和图也逐字相同，看那时的、只退一页、撤销都是", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    await retitled(deck, STORES, "改过");
+    put(deck, MARK, "<svg/>\r\n\r\n");
+    await seen(deck);
+    const now = sources(deck.dir);
+    await restore(deck, { id });
+    expect(sources(deck.dir)).toEqual(then);
+    await deck.post("/api/undo");
+    expect(sources(deck.dir)).toEqual(now);
+    await restore(deck, { id, page: "stores" });
+    expect(sources(deck.dir)).toEqual({ ...now, [STORES]: then[STORES]! });
+  }, dir => {
+    init(dir);
+    writeFileSync(join(dir, ".gitattributes"), "* text=auto\n*.forge text eol=lf\n*.svg ident\n");
+    writeFileSync(join(dir, STORES), readFileSync(join(dir, STORES), "utf8").replaceAll("\n", "\r\n"));
+    writeFileSync(join(dir, MARK), SVG.replace(" width", "\r\n width") + "<!-- $Id$ -->\r\n");
+  }));
+
+  test("稿子的 .gitignore 里不要的文件不进存档，退回也不动它", () => use(async deck => {
+    const id = await first(deck);
+    put(deck, "assets/.DS_Store", "二");
+    await seen(deck);
+    expect(await kept(deck)).toHaveLength(1);
+    await retitled(deck, SUMMARY, "改过");
+    await seen(deck);
+    await restore(deck, { id });
+    expect(deck.text("assets/.DS_Store")).toBe("二");
+  }, dir => {
+    init(dir);
+    writeFileSync(join(dir, ".gitignore"), ".DS_Store\n");
+    writeFileSync(join(dir, "assets", ".DS_Store"), "一");
+  }));
+});
+
+describe("退回正在算的时候，外面写了文件", () => {
+  const LOGO = "assets/logo.svg", NEW = "pages/06-ai.forge", SAID = "AI 刚写的", WRITER = `
+    const fs = require("fs"), [dir, file, body] = process.argv.slice(-3), open = () => fs.readdirSync(dir).filter(f => f.startsWith("deck-then-")), had = open();
+    console.log("在盯");
+    for (const end = Date.now() + 3000; Date.now() < end && open().every(f => had.includes(f));) Bun.sleepSync(1);
+    fs.writeFileSync(file, body);
+  `;
+  async function meanwhile(deck: Service, body: object, file: string, written: string): Promise<{ status: number; body: Block }> {
+    const writer = Bun.spawn([process.execPath, "-e", WRITER, tmpdir(), join(deck.dir, file), written], { stdout: "pipe" });
+    await writer.stdout.getReader().read();
+    const done = await deck.post("/api/archive/restore", body);
+    await writer.exited;
+    return done;
+  }
+  const moved = [409, "稿子在这期间改过了，没退。再点一次，就从现在的样子退"];
+  const files = (deck: Service) => readdirSync(join(deck.dir, "pages")).sort();
+
+  test("整份退回时外面换了图：不退，换的图还在；再点一次就退成，撤掉又回来", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    writeFileSync(join(deck.dir, LOGO), SVG);
+    await retitled(deck, SUMMARY, "改过");
+    await seen(deck);
+    const done = await meanwhile(deck, { id }, LOGO, SAID);
+    expect([done.status, done.body.error]).toEqual(moved);
+    expect([deck.text(LOGO), deck.block(SUMMARY, "zh", "title")!.tbox, (await history(deck)).length]).toEqual([SAID, "改过", 1]);
+    await restore(deck, { id });
+    expect(sources(deck.dir)).toEqual(then);
+    await deck.post("/api/undo");
+    expect(deck.text(LOGO)).toBe(SAID);
+  }));
+
+  test("退回一页时外面加了一页：不退，加的页在；再点一次退成，撤掉退回它也在", () => use(async deck => {
+    const id = await first(deck);
+    rmSync(join(deck.dir, STORES));
+    await seen(deck);
+    const done = await meanwhile(deck, { id, page: "stores" }, NEW, deck.text(SALES));
+    expect([done.status, done.body.error]).toEqual(moved);
+    expect(files(deck)).toEqual(["01-cover.forge", "02-summary.forge", "04-sales.forge", "05-next.forge", "06-ai.forge"]);
+    await restore(deck, { id, page: "stores" });
+    await deck.post("/api/undo");
+    expect(files(deck)).toEqual(["01-cover.forge", "02-summary.forge", "04-sales.forge", "05-next.forge", "06-ai.forge"]);
+  }));
+
+  test("退回一页时外面改了这一页：不退，改的还在", () => use(async deck => {
+    const id = await first(deck);
+    await retitled(deck, SUMMARY, "改过");
+    await seen(deck);
+    const raw = JSON.parse(deck.text(SUMMARY));
+    title(SAID)(raw);
+    const done = await meanwhile(deck, { id, page: "summary" }, SUMMARY, JSON.stringify(raw));
+    expect([done.status, done.body.error]).toEqual(moved);
+    expect(deck.block(SUMMARY, "zh", "title")!.tbox).toBe(SAID);
   }));
 });
 

@@ -10,9 +10,9 @@ const meet = (a: Readers, b: Readers): Readers => (a === null ? b : b === null ?
 export const readersOf = (v: Json | undefined): Readers => (Array.isArray(v) && v.length ? (v as string[]) : null);
 export const audiences = (versions: readonly Version[]): string[] => [...new Set(versions.map(v => v.audience))];
 export const noteAudiences = (versions: readonly Version[]): string[] => [...new Set(versions.flatMap(v => (v.notes === false ? [] : [v.notes])))];
-export const readerNames = (versions: readonly Version[], who: readonly string[]): string => who.map(a => {
-  const found = versions.find(v => v.audience === a);
-  return found ? found.name.zh || found.id : a;
+export const readerNames = (versions: readonly Version[], who: readonly string[]): string => who.flatMap(a => {
+  const names = versions.filter(v => v.audience === a).map(v => v.name.zh || v.id);
+  return names.length ? names : [a];
 }).join("、");
 export const readerWords = (versions: readonly Version[], who: Readers): string => (who ? `只给${readerNames(versions, who)}看` : "都能看");
 
@@ -27,7 +27,17 @@ function spots(list: Json | undefined, within: Readers): Spot[] {
 const spotsIn = (page: Raw, lang: string): Spot[] => spots(isRaw(page[lang]) ? page[lang].blocks : undefined, readersOf(page.for));
 const buried = ({ within, own }: Spot): boolean => own !== null && meet(within, own)!.length === 0;
 
-export const unseen = (page: Raw, langs: readonly string[]): Set<string> => new Set(langs.flatMap(lang => spotsIn(page, lang).filter(buried).map(spot => JSON.stringify([lang, spot.id]))));
+const unseen = (page: Raw, langs: readonly string[]): Set<string> => new Set(langs.flatMap(lang => spotsIn(page, lang).filter(buried).map(spot => JSON.stringify([lang, spot.id]))));
+
+export function seenByNone(page: Raw, langs: readonly string[], audiences: readonly string[]): [lang: string, id: string][] {
+  const left = (node: Raw, who: readonly string[]) => who.filter(a => readersOf(node.for)?.includes(a) ?? true);
+  const hidden = (list: Json | undefined, who: readonly string[]): string[] => (Array.isArray(list) ? list.filter(isRaw).flatMap(b => {
+    const rest = left(b, who);
+    return [...(rest.length ? [] : [b.id as string]), ...hidden(b.group, rest)];
+  }) : []);
+  const who = left(page, audiences);
+  return langs.flatMap(lang => (isRaw(page[lang]) ? hidden(page[lang].blocks, who).map((id): [string, string] => [lang, id]) : []));
+}
 
 function putReaders(node: Raw, who: Readers): void {
   if (who) node.for = [...who];

@@ -21,6 +21,7 @@ export type Deck = {
 };
 
 export const DECK_FILE = "deck.forge";
+export const CONFIG_FILE = "deck.json";
 const SCHEMA = "deck.v1";
 
 const fail = (msg: string): never => {
@@ -209,8 +210,7 @@ export function pageFiles(root: string): string[] {
   return existsSync(dir) ? readdirSync(dir).filter(n => n.endsWith(".forge")).sort(byCodePoint) : [];
 }
 
-export function configOf(root: string, langs: string[]): Config {
-  const raw = readRaw(root);
+export function configOf(root: string, langs: string[], raw: Raw = readRaw(root) as Raw): Config {
   if (raw.langs !== undefined && JSON.stringify(raw.langs) !== JSON.stringify(langs)) fail(`deck.json 和 ${DECK_FILE} 的 langs 不一样。forge 版只看 ${DECK_FILE} 的，删掉 deck.json 里的 langs`);
   return readConfig(root, { ...raw, langs });
 }
@@ -253,7 +253,7 @@ export function loadDeck(root: string, importing = false, given: ReadonlyMap<str
     if (twin < k && !(p.hidden || pages[twin]!.hidden)) fail(`页面名字重复：${p.name}（文件名去掉开头的数字后要各不相同）`);
   }
   const deck: Deck = {
-    root, config: configOf(root, langs), width: size(raw.width, "width"), height: size(raw.height, "height"), langs,
+    root, config: configOf(root, langs, given.get(CONFIG_FILE)), width: size(raw.width, "width"), height: size(raw.height, "height"), langs,
     theme: theme as Raw | null, st: st as string | null, styles, guides: guides as Json[] | null, master, layouts, imported: imported as string | null, pages, raw, stamped,
   };
   checkStyles(deck);
