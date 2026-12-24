@@ -9,7 +9,7 @@ import { type BBox, type Context, child, get, paint, resolveBbox, warn } from ".
 import { decodeUtf8, KeyError, mod, OSError, PythonTypeError, repr, splitWhitespace, str, toFloat, truthy, ValueError } from "../../python.ts";
 import { type Block, blockType, isObject, type Json, type JsonObject, SOURCE_KEY } from "../../pptx/schema.ts";
 import { ARROW_DIRECTIONS, outlineSvg, presetName, segmentsPath, shapeOutline } from "./geometry.ts";
-import { colorCss, escapeHtml, gradientStops, num, px } from "./paint.ts";
+import { colorCss, escapeHtml, fileMark, gradientStops, num, px } from "./paint.ts";
 import { renderChart } from "./chart.ts";
 import { renderTable } from "./table.ts";
 import { type Look, rectCss, textBoxHtml } from "./text.ts";
@@ -62,7 +62,7 @@ function renderBlock(block: Block, ctx: Context, web: Web, path: string): string
 
 function draw(kind: string | null, block: Block, ctx: Context, web: Web): Part | null {
   if (kind !== null && SHAPES.has(kind)) return shape(kind, block, ctx, web);
-  if (kind === "image") return image(block, ctx, web);
+  if (kind === "image") return webHost(block, image(block, ctx, web));
   if (kind === "line") return line(block, ctx, web);
   if (kind === "lines") return lines(block, ctx, web);
   if (kind === "path") return freeform(block, "path", parseSvgPath(str(block.path!)), ctx, web, true);
@@ -81,9 +81,14 @@ function draw(kind: string | null, block: Block, ctx: Context, web: Web): Part |
   return placeholder(bbox, kind ?? "?");
 }
 
+function webHost(block: Block, still: Part | null): Part | null {
+  if (still === null || typeof block._web !== "string") return still;
+  return { ...still, inner: `<div class="fz-web" ${fileMark("web", block._web)} style="position:absolute;inset:0">${still.inner}</div>` };
+}
+
 function wrap(block: Block, kind: string, part: Part): string {
   const id = block.id;
-  const attributes = [`class="b"`, `data-kind="${escapeHtml(kind)}"`];
+  const attributes = [`class="b"`, `data-kind="${typeof block._web === "string" ? "html" : escapeHtml(kind)}"`];
   if (typeof id === "string" && id) attributes.push(`data-id="${escapeHtml(id)}"`);
   if (block._master === true) attributes.push("data-master");
   if (typeof block._layout === "string") attributes.push(`data-layout="${escapeHtml(block._layout)}"`);

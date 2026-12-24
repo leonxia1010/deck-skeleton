@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, posix, resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
 import type { Config } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
@@ -7,18 +7,18 @@ import { pageName } from "../deck/names.ts";
 import { checkLeft, Conflict } from "../deck/pages.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
-import { isPage, swappedIn } from "./archive.ts";
+import { isPage, isText, swappedIn } from "./archive.ts";
 import { seenByNone } from "./audience.ts";
 import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, pageFiles, type Raw } from "./deck.ts";
 import { flatten } from "./flatten.ts";
 import type { Files } from "./patch.ts";
+import { type Fault, faultsIn, filesUsed } from "./uses.ts";
 import { renderDeckHtml } from "./web/render.ts";
+import { folded, onDisk, type Shelf, swappedOn } from "./webfile.ts";
 
-export type State = { root: string; raws: ReadonlyMap<string, Raw>; pages: readonly string[]; has: (path: string) => boolean };
-type Flaw = ["empty" | "unseen" | "missing", ...string[]];
-type Look = { flaws: Set<string>; deck: Deck | null; why: string };
-
-export const folded = (path: string) => posix.normalize(path).normalize().toLowerCase();
+export type State = { root: string; raws: ReadonlyMap<string, Raw>; pages: readonly string[]; shelf: Shelf };
+type Flaw = ["empty" | "unseen" | "missing" | "broken", ...string[]];
+type Look = { flaws: Set<string>; deck: Deck | null; why: string; faults: Fault[] };
 
 function rawOf(text: string): Raw | null {
   try {
@@ -36,7 +36,7 @@ const rawsIn = (texts: Iterable<readonly [string, string]>) => new Map([...texts
 }));
 
 export function stateOf(root: string, texts: Readonly<Record<string, string>>): State {
-  return { root, raws: rawsIn(Object.entries(texts)), pages: Object.keys(texts).filter(isPage), has: path => existsSync(resolve(root, path)) };
+  return { root, raws: rawsIn(Object.entries(texts)), pages: Object.keys(texts).filter(isPage), shelf: onDisk(root) };
 }
 
 export function stateNow(root: string): State {
@@ -45,24 +45,19 @@ export function stateNow(root: string): State {
 }
 
 export function swapped(state: State, files: Files): State {
-  const texts = swappedIn(state.root, files), made = new Set(files.filter(f => f.new !== null).map(f => folded(f.path)));
-  const gone = files.filter(f => f.new === null), lost = new Set(gone.map(f => folded(f.path)).filter(path => !made.has(path)));
+  const made = swappedIn(state.root, files), gone = files.filter(f => f.new === null);
+  const texts = [...made].flatMap(([path, { bytes }]) => (isText(path) ? [[path, Buffer.from(bytes).toString()] as const] : []));
+  const swaps = new Map([...gone.map(f => [folded(f.path), null] as const), ...[...made].map(([path, file]) => [folded(path), file] as const)]);
   const raws = new Map(state.raws);
   for (const { path } of files) raws.delete(path);
   const pages = new Set(state.pages);
   for (const { path } of gone) pages.delete(path);
-  for (const path of texts.keys()) if (isPage(path)) pages.add(path);
-  return { ...state, raws: new Map([...raws, ...rawsIn(texts)]), pages: [...pages].sort(byCodePoint), has: path => made.has(folded(path)) || (!lost.has(folded(path)) && state.has(path)) };
-}
-
-export function imagesIn(node: Json | undefined): string[] {
-  if (Array.isArray(node)) return node.flatMap(imagesIn);
-  if (!isRaw(node)) return [];
-  return Object.entries(node).flatMap(([key, v]) => (key === "image" || key === "bg_image") && typeof v === "string" && v ? [v] : imagesIn(v));
+  for (const [path] of texts) if (isPage(path)) pages.add(path);
+  return { ...state, raws: new Map([...raws, ...rawsIn(texts)]), pages: [...pages].sort(byCodePoint), shelf: swappedOn(state.shelf, swaps) };
 }
 
 function load(state: State): Pick<Look, "deck" | "why"> {
-  const lost = [DECK_FILE, CONFIG_FILE].find(f => !state.has(f)), bad = [DECK_FILE, CONFIG_FILE, ...state.pages].find(f => !state.raws.has(f));
+  const lost = [DECK_FILE, CONFIG_FILE].find(f => !state.shelf.has(f)), bad = [DECK_FILE, CONFIG_FILE, ...state.pages].find(f => !state.raws.has(f));
   if (lost ?? bad) return { deck: null, why: lost ? `${lost} 没了` : `${bad} 写坏了，不是合法的 JSON` };
   try {
     return { deck: loadDeck(state.root, false, new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])), state.pages.map(f => basename(f))), why: "" };
@@ -79,15 +74,16 @@ function emptyIn(config: Config, deck: Deck): string[] {
 }
 
 function look(state: State): Look {
-  const { deck, why } = load(state), found: Flaw[] = [];
-  for (const file of [DECK_FILE, ...state.pages]) for (const path of imagesIn(state.raws.get(file))) if (!state.has(path)) found.push(["missing", file === DECK_FILE ? "" : pageName(file), path]);
+  const { deck, why } = load(state), found: Flaw[] = [], faults = deck ? faultsIn(state.shelf, deck) : [];
+  for (const file of [DECK_FILE, ...state.pages]) for (const path of filesUsed(state.shelf, state.raws.get(file))) if (!state.shelf.has(path)) found.push(["missing", file === DECK_FILE ? "" : pageName(file), path]);
   if (deck) {
-    for (const { file } of deck.config.fonts) if (!state.has(file)) found.push(["missing", "", file]);
+    for (const { file } of deck.config.fonts) if (!state.shelf.has(file)) found.push(["missing", "", file]);
+    for (const { page } of faults) found.push(["broken", page]);
     for (const id of emptyIn(deck.config, deck)) found.push(["empty", id]);
     const audiences = [...deck.config.versions.values()].map(v => v.audience);
     for (const page of deck.pages) for (const [lang, id] of seenByNone(page.raw, deck.langs, audiences)) found.push(["unseen", page.name, lang, id]);
   }
-  return { flaws: new Set(found.map(f => JSON.stringify(f))), deck, why };
+  return { flaws: new Set(found.map(f => JSON.stringify(f))), deck, why, faults };
 }
 
 export const flawsOf = (state: State): Set<string> => look(state).flaws;
@@ -116,4 +112,6 @@ export function mustStand(now: State, next: State, known: readonly string[], ver
   if (fresh.some(([kind]) => kind === "unseen")) throw new Conflict(`${verb}以后有的内容哪个版本都看不到，没${verb}。先把里面或外面标的那一处改掉`);
   const [, page, path] = fresh.find(([kind]) => kind === "missing") ?? [];
   if (path !== undefined) throw new Conflict(`${verb}以后${page ? ` ${page} 这一页里` : "整份稿子"}用的 ${path} 就没了，没${verb}。先把用它的地方换掉，或者把这个文件放回来`);
+  const broken = is.faults.find(f => fresh.some(([kind, name]) => kind === "broken" && name === f.page));
+  if (broken) throw new Conflict(`${verb}以后稿子拼不出来，没${verb}：${broken.where}：${broken.why}`);
 }

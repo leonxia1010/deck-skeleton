@@ -18,6 +18,7 @@ import { blankPage, layoutIn, leftOver, movedPages, namesUsed, pagesLabel, pages
 import { type Cut, CUT, cutOf, type Files, inverse, neighbours, PAGE, type Patch, PATCH, spliced, STEP, type Step, type Touch } from "./patch.ts";
 import { json, leaf, list, maybe, object, oneOf, raw, rule, type Shaped, text, textOrNull } from "./shape.ts";
 import { flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts";
+import { stayed } from "./stayed.ts";
 import { STYLES } from "./style.ts";
 
 const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "for", "page-for", "notes"] as const;
@@ -55,7 +56,7 @@ const READERS = leaf("给谁看的列表，如 [\"internal\"]；都能看写 nul
 const SHEET = object({ body: raw, prev: textOrNull, next: textOrNull, of: maybe(text), first: maybe(oneOf([true])), cut: CUT });
 const RENAMED = object({ was: text, from: maybe(json) });
 const TURNED_BACK = object({ id: text, said: text, patch: PATCH });
-const RESTORED = object({ id: text, ts: text, page: maybe(text), patch: PATCH });
+const RESTORED = object({ id: text, ts: text, page: maybe(text), left: maybe(list(text)), patch: PATCH });
 const CHANGE = rule(
   object({
     file: leaf(` ${DECK_FILE} 或 pages/某页.forge`, (v): v is string => typeof v === "string" && isSource(v)), layout: maybe(text),
@@ -1351,7 +1352,7 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
   if (c.batch) for (const x of applied) if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block) touched.add(x.lang);
   const named = (v: Json | undefined) => (typeof v === "string" ? v : "无");
   return {
-    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.ask ? `「${clip(c.ask.said)}」` : c.restore ? `到 ${local(c.restore.ts)} 的存档` : c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "隐藏这一页" : c.op === "page-show" ? "取消隐藏" : c.op === "page-for" ? "整页" : spoken ? (onlyMarked ? `讲稿「${clip(spoken[1])}」` : "") : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.block}`), ...whereOf(partOf(c)),
+    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.ask ? `「${clip(c.ask.said)}」` : c.restore ? `到 ${local(c.restore.ts)} 的存档${c.restore.left ? `，${stayed(c.restore.left)}` : ""}` : c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "隐藏这一页" : c.op === "page-show" ? "取消隐藏" : c.op === "page-for" ? "整页" : spoken ? (onlyMarked ? `讲稿「${clip(spoken[1])}」` : "") : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.block}`), ...whereOf(partOf(c)),
     page: whole(c) ? "整份稿子" : partName(partOf(c)), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,
     old: cell ? cell.old : textual ? plain(step?.old) : "", new: cell ? cell.new : textual ? plain(step?.new) : "",
     sync: textual || spoken ? langs.filter(l => !touched.has(l)) : [], ask: c.ask?.id ?? null,

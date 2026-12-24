@@ -20,7 +20,7 @@ export type Target = {
 export type Thread = Omit<Target, "quote"> & { readonly id: string; readonly lang: string; readonly quote: string; readonly msgs: Said[]; to?: To; resolved?: boolean };
 
 const SPOT = 40;
-const NAMED: Readonly<Record<string, readonly [string, string]>> = { image: ["图片", "Image"], chart: ["图表", "Chart"], table: ["表格", "Table"], line: ["线", "Line"], keep: ["原件", "Original"] };
+const NAMED: Readonly<Record<string, readonly [string, string]>> = { image: ["图片", "Image"], html: ["网页块", "Web block"], chart: ["图表", "Chart"], table: ["表格", "Table"], line: ["线", "Line"], keep: ["原件", "Original"] };
 const kindName = (kind: string | null) => (kind && NAMED[kind] ? t(...NAMED[kind]!) : "");
 
 export function pageBox(): Point & { k: number } {
@@ -49,12 +49,16 @@ export function blockAt(node: Element | null): Element | null {
   const { el } = host.current();
   return node && node !== el && el.contains(node) ? node.closest(ANCHORED) ?? node : null;
 }
+function said(block: Element, words?: string): string {
+  const still = host.stillOf(block), bare = (text: string) => text.replace(/\s|…$/g, "");
+  return words !== undefined && (still === block || bare(still.textContent ?? "").includes(bare(words))) ? words : snippet(still);
+}
 export function targetOf(node: Element | null, quote?: string): Target {
   const { el } = host.current(), block = blockAt(node);
   if (!block) return { kind: "page" };
-  if (!block.matches(ANCHORED)) return { kind: "el", selector: pathOf(block, el), quote: quote ?? snippet(block) };
+  if (!block.matches(ANCHORED)) return { kind: "el", selector: pathOf(block, el), quote: said(block, quote) };
   const chart = block.getAttribute("data-kind") === "chart";
-  return { kind: "el", at: host.anchorOf(block), quote: chart ? "" : quote ?? snippet(block), ...(chart ? { chart: true } : {}) };
+  return { kind: "el", at: host.anchorOf(block), quote: chart ? "" : said(block, quote), ...(chart ? { chart: true } : {}) };
 }
 export function areaTarget(area: Rect, blocks: readonly Element[] = []): Target {
   const { el } = host.current(), ids = blocks.map(block => block.getAttribute("data-id")!);
@@ -81,7 +85,7 @@ export function placeOf(target: Target): Rect | null {
 }
 
 export function nameOf(block: Element): string {
-  const words = norm(block.textContent ?? "");
+  const words = norm(host.stillOf(block).textContent ?? "");
   return kindName(block.getAttribute("data-kind")) || words || t("形状", "Shape");
 }
 export function whatOf(target: Target): string {

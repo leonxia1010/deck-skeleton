@@ -17,6 +17,8 @@ export function escapeHtml(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
+export const fileMark = (key: string, path: string): string => `data-${key}="${escapeHtml(path)}"`;
+
 export function colorCss(color: Color, opacity = 1): string {
   const alpha = Math.max(0, Math.min(1, color.alpha * opacity));
   if (isScheme(color)) return alpha >= 1 ? `var(--${color.scheme})` : `color-mix(in srgb, var(--${color.scheme}) ${num(alpha * 100)}%, transparent)`;

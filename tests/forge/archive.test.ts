@@ -382,6 +382,7 @@ describe("只退一页", () => {
   const illustrated = (dir: string) => {
     init(dir);
     for (const [file, body] of [[PHOTO, PNG], [GROUND, SVG], [SHARED, SVG]] as const) writeFileSync(join(dir, file), body);
+    rewrite(dir, SALES, raw => void raw.zh.blocks.push(picture("shared", SHARED)));
     rewrite(dir, STORES, raw => {
       raw.bg_image = `./${GROUND}`;
       raw.zh.blocks.push({ id: "pics", group: [picture("photo", PHOTO)] }, picture("shared", SHARED), picture("never", NEVER));
@@ -396,7 +397,7 @@ describe("只退一页", () => {
     })],
     ["页已经删掉", (deck: Service) => lose(deck, STORES)],
     ["页没变，只是图没了", () => {}],
-  ])("%s：现在没有的图跟着这一页回来，还在的图不动，当时就缺的照旧缺；撤销又没了，重做又回来", (_, leave) => use(async deck => {
+  ])("%s：现在没有的图跟着这一页回来，别的页也在用的图不动，当时就缺的照旧缺；撤销又没了，重做又回来", (_, leave) => use(async deck => {
     const then = sources(deck.dir), id = await first(deck);
     leave(deck);
     lose(deck, PHOTO, GROUND);
@@ -411,6 +412,64 @@ describe("只退一页", () => {
     expect((await deck.post("/api/redo")).status).toBe(200);
     expect(sources(deck.dir)).toEqual(back);
   }, illustrated));
+
+  const PAGE_CSS = "assets/web/a.css", PAGE_JS = "assets/web/a.js", MORE = "assets/web/more.css", OWN = "assets/web/own.html", BOTH = "assets/web/both.html";
+  const COUNT = `page.when("title", () => {});`, web = (id: string, html: string): Block => ({ id, html, poster: PHOTO, bbox: [10, 10, 50, 50] });
+  const put = (deck: Service, files: Record<string, string>) => Object.entries(files).forEach(([file, body]) => writeFileSync(join(deck.dir, file), body));
+  const lively = (dir: string) => {
+    init(dir);
+    mkdirSync(join(dir, "assets", "web"), { recursive: true });
+    for (const [file, body] of [[PHOTO, PNG], [PAGE_CSS, ".b { color: red }"], [PAGE_JS, COUNT], [MORE, "p { color: red }"], [OWN, `<link rel="stylesheet" href="more.css"><p>一</p>`], [BOTH, `<link rel="stylesheet" href="more.css"><p>二</p>`]] as const) writeFileSync(join(dir, file), body);
+    rewrite(dir, SUMMARY, raw => void Object.assign(raw, { web: { css: PAGE_CSS, js: PAGE_JS } }));
+    rewrite(dir, STORES, raw => void raw.zh.blocks.push(web("own", OWN), web("both", BOTH)));
+    rewrite(dir, SALES, raw => void raw.zh.blocks.push(web("both", BOTH)));
+  };
+  const built = async (deck: Service) => (await seen(deck)).body.error;
+
+  test("页自己没变，变的是只有它用的文件：对比点出这一页，退回带着那些文件回去，撤销又回来", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    put(deck, { [PAGE_JS]: `${COUNT} // 改过`, [PAGE_CSS]: ".b { color: blue }" });
+    await seen(deck);
+    const now = sources(deck.dir);
+    expect(await compare(deck, id)).toMatchObject({ pages: ["summary"], files: { summary: [PAGE_CSS, PAGE_JS] } });
+    await restore(deck, { id, page: "summary" });
+    expect(sources(deck.dir)).toEqual(then);
+    expect((await compare(deck, id)).pages).toEqual([]);
+    expect((await deck.post("/api/undo")).status).toBe(200);
+    expect(sources(deck.dir)).toEqual(now);
+  }, lively));
+
+  test("页和只有它用的文件都变了，一起回去；别的页也在用的不动，回话和改动历史都说清是哪个", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    await retitled(deck, STORES, "改过");
+    put(deck, { [OWN]: `<link rel="stylesheet" href="more.css"><p>改过</p>`, [MORE]: "p { color: blue }" });
+    await seen(deck);
+    const now = sources(deck.dir);
+    expect((await compare(deck, id)).files).toEqual({ stores: [OWN, MORE], sales: [MORE] });
+    const { change } = await restore(deck, { id, page: "stores" });
+    expect(change.restore.left).toEqual([MORE]);
+    expect(sources(deck.dir)).toEqual({ ...now, [STORES]: then[STORES]!, [OWN]: then[OWN]! });
+    expect((await history(deck)).at(-1)!.label).toEndWith(`的存档，${MORE} 别的页也在用，没动`);
+    expect(deck.text("review/changes.md")).toContain(`${MORE} 别的页也在用，没动`);
+    expect(await refused(deck, { id, page: "stores" })).toBe(`这一页自己没变，变的是它用的文件：${MORE} 别的页也在用，没动。要它们也回到那时，就退整份`);
+  }, lively));
+
+  test("只有它用的文件现在写坏了，退回那时好的那一份，稿子又拼得出来", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    put(deck, { [OWN]: `<img src="not-here.png">`, [PAGE_JS]: "if (" });
+    expect(await built(deck)).toContain("not-here.png");
+    await restore(deck, { id, page: "stores" });
+    await restore(deck, { id, page: "summary" });
+    expect([sources(deck.dir), await built(deck)]).toEqual([then, ""]);
+  }, lively));
+
+  test("别的页也在用的文件现在写坏了，退回以后这一页拼不出来：不退，说清是哪个文件", () => use(async deck => {
+    const id = await first(deck);
+    deck.outside(STORES, raw => raw.zh.blocks.splice(-2));
+    put(deck, { [BOTH]: `<img src="not-here.png">` });
+    await seen(deck);
+    expect(await refused(deck, { id, page: "stores" })).toBe(`退回以后稿子拼不出来，没退：${STORES} 的 zh 里的块 both：${BOTH} 引的 not-here.png 找不到（按 assets/web/not-here.png 找的）`);
+  }, lively));
 
   test("退不了的都不动稿子，说清为什么", () => use(async deck => {
     const id = await first(deck);

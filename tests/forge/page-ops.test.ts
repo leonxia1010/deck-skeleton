@@ -2,11 +2,10 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, REPO, spawn, tempDir } from "../harness.ts";
+import { cleanUp, copyDemo, REPO, spawn, tempDir } from "../harness.ts";
 
 afterAll(cleanUp);
 
-const TEMPLATE = join(REPO, "skill-forge", "template");
 const FORGE = join(REPO, "src", "forge", "cli.ts");
 const [COVER, SUMMARY, STORES, SALES, NEXT] = ["01-cover", "02-summary", "03-stores", "04-sales", "05-next"].map(n => `pages/${n}.forge`) as [string, string, string, string, string];
 const LAYOUTS = { 内页: { zh: [{ id: "band", rect: "", bbox: [0, 60, 20, 420] }], en: [{ id: "band", rect: "", bbox: [0, 60, 20, 420] }] }, 封面: { zh: [], en: [] } };
@@ -25,7 +24,7 @@ const by = (list: string[], name: string) => list.find(f => f.endsWith(`-${name}
 
 async function withDeck(run: (deck: Deck) => Promise<void>, prep: (dir: string) => void = () => {}): Promise<void> {
   const dir = tempDir("forge-pages-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   put(dir, "deck.forge", { ...raw(dir, "deck.forge"), layouts: LAYOUTS });
   prep(dir);
   const service = new ForgeService(dir);
@@ -261,7 +260,7 @@ describe("forge 版管页面，写进稿子文件", () => {
         expect([done.status, done.body.error]).toEqual([409, `新页的名字 ${name} 已经用过了，刷新再改`]);
       }
     }, dir => {
-      cpSync(join(TEMPLATE), dir, { recursive: true });
+      copyDemo(dir);
       put(dir, "deck.forge", { ...raw(dir, "deck.forge"), layouts: LAYOUTS });
       Bun.spawnSync(["mkdir", "-p", join(dir, "review")]);
       put(dir, "review/comments.json", { pages: { old: { marks: [] } } });

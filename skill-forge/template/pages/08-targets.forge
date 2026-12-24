@@ -1,0 +1,72 @@
+{
+  "web": {
+    "css": "assets/web/targets.css",
+    "js": "assets/web/targets.js"
+  },
+  "zh": {
+    "title": "看哪三个数",
+    "blocks": [
+      {"id": "title", "tbox": "2027 年底看这三个数", "bbox": [56, 52, 800, 36], "st": "@title"},
+      {"id": "sub", "tbox": "每月月会过一遍", "bbox": [56, 92, 800, 24], "st": "@subtitle"},
+      {"id": "k1", "group": [
+        {"id": "k1-bg", "rect": "", "bbox": [56, 140, 272, 220], "fill": "#bg2"},
+        {"id": "k1-bar", "rect": "", "bbox": [56, 140, 272, 4], "fill": "#accent1"},
+        {"id": "k1-fig", "tbox": "12", "bbox": [76, 168, 232, 64], "st": "@figure, 48pt"},
+        {"id": "k1-head", "tbox": "家新店开业", "bbox": [76, 244, 232, 20], "st": "@label"},
+        {"id": "k1-body", "tbox": "上海 4 家、深圳 3 家打头，其余五家下半年开。", "bbox": [76, 274, 232, 66], "st": "@body", "line_spacing": 1.3}
+      ]},
+      {"id": "k2", "group": [
+        {"id": "k2-bg", "rect": "", "bbox": [344, 140, 272, 220], "fill": "#bg2"},
+        {"id": "k2-bar", "rect": "", "bbox": [344, 140, 272, 4], "fill": "#accent1"},
+        {"id": "k2-fig", "tbox": "29%", "bbox": [364, 168, 232, 64], "st": "@figure, 48pt"},
+        {"id": "k2-head", "tbox": "全年销售额增长", "bbox": [364, 244, 232, 20], "st": "@label"},
+        {"id": "k2-body", "tbox": "从 3870 万元到 4980 万元，九成来自新店。", "bbox": [364, 274, 232, 66], "st": "@body", "line_spacing": 1.3}
+      ]},
+      {"id": "k3", "group": [
+        {"id": "k3-bg", "rect": "", "bbox": [632, 140, 272, 220], "fill": "#bg2"},
+        {"id": "k3-bar", "rect": "", "bbox": [632, 140, 272, 4], "fill": "#accent1"},
+        {"id": "k3-fig", "tbox": "900", "bbox": [652, 168, 232, 64], "st": "@figure, 48pt"},
+        {"id": "k3-head", "tbox": "杯，单店每天", "bbox": [652, 244, 232, 20], "st": "@label"},
+        {"id": "k3-body", "tbox": "卖到这个数，单店 18 个月回本。", "bbox": [652, 274, 232, 66], "st": "@body", "line_spacing": 1.3}
+      ]},
+      {"id": "live", "circle": "", "bbox": [56, 400, 10, 10], "fill": "#accent4"},
+      {"id": "live-text", "tbox": "一月起每周更新，哪个数掉队当周就查。", "bbox": [76, 394, 828, 24], "st": "@body"}
+    ],
+    "notes": [
+      {"text": "数字滚完再开口。被问到哪张卡，就把鼠标放上去。"}
+    ]
+  },
+  "en": {
+    "title": "Three numbers",
+    "blocks": [
+      {"id": "title", "tbox": "Three numbers to watch by the end of 2027", "bbox": [56, 52, 800, 36], "st": "@title"},
+      {"id": "sub", "tbox": "Reviewed at every monthly meeting", "bbox": [56, 92, 800, 24], "st": "@subtitle"},
+      {"id": "k1", "group": [
+        {"id": "k1-bg", "rect": "", "bbox": [56, 140, 272, 220], "fill": "#bg2"},
+        {"id": "k1-bar", "rect": "", "bbox": [56, 140, 272, 4], "fill": "#accent1"},
+        {"id": "k1-fig", "tbox": "12", "bbox": [76, 168, 232, 64], "st": "@figure, 48pt"},
+        {"id": "k1-head", "tbox": "new stores open", "bbox": [76, 244, 232, 20], "st": "@label"},
+        {"id": "k1-body", "tbox": "4 in Shanghai and 3 in Shenzhen first. The other five open in the second half.", "bbox": [76, 274, 232, 66], "st": "@body", "line_spacing": 1.3}
+      ]},
+      {"id": "k2", "group": [
+        {"id": "k2-bg", "rect": "", "bbox": [344, 140, 272, 220], "fill": "#bg2"},
+        {"id": "k2-bar", "rect": "", "bbox": [344, 140, 272, 4], "fill": "#accent1"},
+        {"id": "k2-fig", "tbox": "29%", "bbox": [364, 168, 232, 64], "st": "@figure, 48pt"},
+        {"id": "k2-head", "tbox": "growth in full-year sales", "bbox": [364, 244, 232, 20], "st": "@label"},
+        {"id": "k2-body", "tbox": "From 38.7 to 49.8 million yuan. Nine tenths of it comes from new stores.", "bbox": [364, 274, 232, 66], "st": "@body", "line_spacing": 1.3}
+      ]},
+      {"id": "k3", "group": [
+        {"id": "k3-bg", "rect": "", "bbox": [632, 140, 272, 220], "fill": "#bg2"},
+        {"id": "k3-bar", "rect": "", "bbox": [632, 140, 272, 4], "fill": "#accent1"},
+        {"id": "k3-fig", "tbox": "900", "bbox": [652, 168, 232, 64], "st": "@figure, 48pt"},
+        {"id": "k3-head", "tbox": "cups a day per store", "bbox": [652, 244, 232, 20], "st": "@label"},
+        {"id": "k3-body", "tbox": "At this volume a store pays back in 18 months.", "bbox": [652, 274, 232, 66], "st": "@body", "line_spacing": 1.3}
+      ]},
+      {"id": "live", "circle": "", "bbox": [56, 400, 10, 10], "fill": "#accent4"},
+      {"id": "live-text", "tbox": "Updated weekly from January. A number that falls behind is checked the same week.", "bbox": [76, 394, 828, 24], "st": "@body"}
+    ],
+    "notes": [
+      {"text": "Let the numbers finish before you speak. Hover the card people ask about."}
+    ]
+  }
+}

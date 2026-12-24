@@ -1,11 +1,10 @@
-import { existsSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ArchiveError, KEPT_BEFORE_RESTORE, onTheLine } from "../deck/archive.ts";
-import { BadRequest, BrokenFile } from "../deck/error.ts";
+import { BadRequest, BrokenFile, DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict, duplicates } from "../deck/pages.ts";
-import { between, filesIn, isPage, keep, keptOn, swapFiles, textsIn, treeNow, treeOf } from "./archive.ts";
+import { between, filesIn, isPage, isText, keep, keptOn, swapFiles, textsIn, treeNow, treeOf } from "./archive.ts";
 import { assemble } from "./build.ts";
 import { CONFIG_FILE, DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
 import { type Done, parseRaw, readHistory, recordRestore, type Shown } from "./edit.ts";
@@ -13,10 +12,13 @@ import { leftOver, movedPages, pagesNow, type Placed, readPages, writePages } fr
 import { drawable, type Past } from "./past.ts";
 import { cutOf, type Files, type Patch } from "./patch.ts";
 import { object, maybe, text } from "./shape.ts";
-import { flawsOf, flawsTurned, folded, imagesIn, stateOf, swapped } from "./stands.ts";
+import { stayed } from "./stayed.ts";
+import { flawsOf, flawsTurned, type State, stateOf, swapped } from "./stands.ts";
+import { faultsIn, filesUsed } from "./uses.ts";
+import { folded, onDisk, type Shelf } from "./webfile.ts";
 import { type Texts, worked } from "./worked.ts";
 
-type Landed = { file: string; moves: Record<string, string>; patch: Patch };
+type Landed = { file: string; moves: Record<string, string>; patch: Patch; left?: string[] };
 
 const ASKED = object({ id: text, page: maybe(text), by: maybe(text) });
 const WONT = "退回以后稿子拼不出来，没退";
@@ -53,14 +55,26 @@ function placed(here: readonly string[], then: readonly string[], file: string, 
   return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
 }
 
-function imagesBack(root: string, id: string, page: Raw): Files {
-  const used = new Set(imagesIn(page).map(folded));
-  return [...filesIn(root, id)].flatMap(([path, blob]) => (used.has(folded(path)) && !existsSync(join(root, path)) ? [{ path, old: null, new: blob }] : []));
+function filesBack(root: string, id: string, was: string, here: State, then: Shelf, raw: Raw, now: string | undefined): { files: Files; left: string[] } {
+  const [old, held] = [filesIn(root, id), filesIn(root, was)], twins = new Map([...held.keys()].map(path => [folded(path), path]));
+  const used = new Set(filesUsed(then, raw).map(folded)), elsewhere = new Set([...here.raws].filter(([file]) => file !== now).flatMap(([, page]) => filesUsed(here.shelf, page)).map(folded));
+  const files: Files = [], left: string[] = [];
+  for (const [path, blob] of old) {
+    if (!used.has(folded(path)) || isText(path)) continue;
+    if (!here.shelf.has(path)) files.push({ path, old: null, new: blob });
+    else {
+      const at = held.has(path) ? path : twins.get(folded(path)), kept = at && held.get(at);
+      if (!at || !kept || kept === blob) continue;
+      if (elsewhere.has(folded(path))) left.push(at);
+      else files.push({ path: at, old: kept, new: blob });
+    }
+  }
+  return { files, left };
 }
 
 function turned(root: string, before: Texts, after: Texts, files: Files): { flaws?: string[] } {
   const was = stateOf(root, before);
-  return flawsTurned(flawsOf(was), flawsOf({ ...stateOf(root, after), has: swapped(was, files).has }));
+  return flawsTurned(flawsOf(was), flawsOf({ ...stateOf(root, after), shelf: swapped(was, files).shelf }));
 }
 
 function putBack(root: string, before: Texts, after: Texts, files: Files, file: string): Landed {
@@ -81,22 +95,25 @@ async function pageBack(root: string, past: Past, id: string, was: string, page:
   const deck = await past.deck(id), then = deck.pages.map(p => `pages/${p.file}`), file = then.find(f => pageName(f) === page);
   if (!file) throw new ArchiveError("那一份存档里没有这一页");
   const before = textsIn(root, was), body = textsIn(root, id)[file]!, here = readPages(root), now = here.find(f => pageName(f) === page);
-  const raw = parseRaw(body, file), images = imagesBack(root, id, raw);
-  if (now && before[now] === body && !images.length) throw new Conflict("这一页现在和那一份存档里的一样，不用退");
+  const raw = parseRaw(body, file), state = stateOf(root, before);
+  const { files, left } = filesBack(root, id, was, state, onDisk(deck.root), raw, now), told = left.length ? { left } : {};
+  if (now && before[now] === body && !files.length) throw new Conflict(left.length ? `这一页自己没变，变的是它用的文件：${stayed(left)}。要它们也回到那时，就退整份` : "这一页现在和那一份存档里的一样，不用退");
   const list = now ? here.map((f): Placed => ({ file: f })) : placed(here, then, file, body);
   await drawable(WONT, () => {
     const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map(p => basename(p.file)));
     leftOver(root, next.langs, next.pages.map(p => p.raw));
-    return assemble(next, null);
+    const wrong = faultsIn(swapped(state, files).shelf, next).filter(f => f.page === page);
+    if (wrong.length) throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
+    return assemble(next, null, undefined, async () => []);
   });
-  if (now) return () => putBack(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now)!, new: filesIn(root, id).get(file)! }, ...images], now);
+  if (now) return () => ({ ...putBack(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now)!, new: filesIn(root, id).get(file)! }, ...files], now), ...told });
   return () => {
     still(isDeepStrictEqual(pagesNow(root), here));
-    const flaws = turned(root, before, { ...before, [file]: body }, images);
-    still(swapFiles(root, images) === undefined);
+    const flaws = turned(root, before, { ...before, [file]: body }, files);
+    still(swapFiles(root, files) === undefined);
     const { pages, moves } = writePages(root, list), kept = Object.entries(before).filter(([f]) => !isPage(f));
     const after = Object.fromEntries([...kept, ...list.map((p, k) => [pages[k]!, p.text ?? before[p.file]!])]);
-    return { file: moves[file] ?? file, moves, patch: { ...patchOf(before, after, images), ...flaws } };
+    return { file: moves[file] ?? file, moves, patch: { ...patchOf(before, after, files), ...flaws }, ...told };
   };
 }
 
@@ -108,6 +125,6 @@ export async function restore(root: string, past: Past, asked: Json, shown: Show
   const land = await (page === undefined ? wholeBack(root, past, id, was) : pageBack(root, past, id, was, page));
   still(treeNow(root) === was);
   keep(root, was, KEPT_BEFORE_RESTORE);
-  const { file, moves, patch } = land();
-  return recordRestore(root, shown, by, file, { id, ts: keptOn(root, id), ...(page === undefined ? {} : { page }), patch }, moves);
+  const { file, moves, patch, left } = land();
+  return recordRestore(root, shown, by, file, { id, ts: keptOn(root, id), ...(page === undefined ? {} : { page }), ...(left ? { left } : {}), patch }, moves);
 }

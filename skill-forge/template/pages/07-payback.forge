@@ -1,0 +1,26 @@
+{
+  "zh": {
+    "title": "回本测算",
+    "blocks": [
+      {"id": "title", "tbox": "每天卖 900 杯，18 个月回本", "bbox": [56, 52, 800, 36], "st": "@title"},
+      {"id": "sub", "tbox": "单店累计盈亏，万元", "bbox": [56, 92, 800, 24], "st": "@subtitle"},
+      {"id": "payback", "html": "assets/web/payback.zh.html", "bbox": [56, 132, 848, 280], "poster": "assets/web/payback.zh.png"},
+      {"id": "source", "tbox": "单店投入 420 万元，每杯毛利 14 元，每月固定开支 14.5 万元，一个月按 30 天算。", "bbox": [56, 436, 848, 18], "st": "@small"}
+    ],
+    "notes": [
+      {"text": "有人问别的销量，就现场拖滑块给他看。"}
+    ]
+  },
+  "en": {
+    "title": "Payback",
+    "blocks": [
+      {"id": "title", "tbox": "At 900 cups a day, a store pays back in 18 months", "bbox": [56, 52, 800, 36], "st": "@title"},
+      {"id": "sub", "tbox": "Cumulative profit per store, million yuan", "bbox": [56, 92, 800, 24], "st": "@subtitle"},
+      {"id": "payback", "html": "assets/web/payback.en.html", "bbox": [56, 132, 848, 280], "poster": "assets/web/payback.en.png"},
+      {"id": "source", "tbox": "4.2 million yuan per store, 14 yuan gross margin per cup, 145,000 yuan fixed cost a month, 30 days a month.", "bbox": [56, 436, 848, 18], "st": "@small"}
+    ],
+    "notes": [
+      {"text": "If someone asks about a different volume, drag the slider."}
+    ]
+  }
+}

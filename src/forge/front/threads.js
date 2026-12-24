@@ -234,7 +234,7 @@ function squash(s) { return s.replace(/[ \t\n\r\f]+/g, ' ').trim(); }
 function short(s) { s = squash(s); return s.length > 40 ? s.slice(0, 40) + '…' : s; }
 function anchored(root, e) { return root.querySelector('[' + ANCHOR + '="' + String(e).replace(/["\\]/g, '\\$&') + '"]'); }
 function byAt(a, root) {
-  function same(n) { return n.tagName.toLowerCase() === a.tag && squash(n.textContent) === squash(a.text); }
+  function same(n) { return n.tagName.toLowerCase() === a.tag && squash(host.stillOf(n).textContent) === squash(a.text); }
   var n = anchored(root, a.e);
   if (n && same(n)) return n;
   var hits = [].filter.call(root.querySelectorAll(ANCHORED), same);

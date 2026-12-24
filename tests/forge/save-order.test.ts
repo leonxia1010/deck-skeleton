@@ -1,9 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { frameOf } from "../../src/forge/frame.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, REPO, tempDir } from "../harness.ts";
+import { cleanUp, copyDemo, REPO, tempDir } from "../harness.ts";
 
 afterAll(cleanUp);
 
@@ -84,7 +84,7 @@ const TARGETS: Target[] = [
 
 test.each(TARGETS)("随机几十串挪、改大小、换填充、拖线头（$name）：保存后的文件和保存前预览的整页一样，历史一条条撤完回到一开始", async target => {
   const dir = tempDir("forge-order-");
-  cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+  copyDemo(dir);
   deckWithLab(dir);
   writeFileSync(join(dir, FILE), JSON.stringify({ zh: side("zh"), en: side("en") }, null, 2) + "\n");
   const service = new ForgeService(dir);

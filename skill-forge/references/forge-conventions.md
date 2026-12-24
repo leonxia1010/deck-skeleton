@@ -13,7 +13,7 @@
   deck.json          标题、版本、导出名、客户模板
   deck.forge         全稿共用：尺寸、语言、主题色和字体、样式名、参考线、母版、版式
   pages/03-plan.forge  一页一个文件
-  assets/            图片
+  assets/            图片、网页块用的 HTML、页面效果用的 CSS 和 JS（assets/web/）
 ```
 
 - forge 文件是 JSON。
@@ -77,6 +77,7 @@
 | `table` | 表格 | `forge-tables.md` |
 | `chart` | 图表 | `forge-charts.md` |
 | `image` | 图片，值是图片文件的路径，如 `"assets/logo.svg"` | |
+| `html` | 网页块：一份自己写的 HTML，放映时能动、能点。值是 HTML 文件的路径，如 `"assets/web/demo.html"` | 下面「网页块」 |
 | `group` | 一组块，值是块的列表 | |
 
 `bbox` 是 `[左, 上, 宽, 高]`，单位 pt，从页面左上角算。页面大小在 `deck.forge` 的 `width`、`height`。
@@ -92,6 +93,115 @@ forge 版的块多三样：
 - 直接改 forge 文件。改字、改位置、改颜色，都在原来那块上改，`id` 不动。
 - 删一块就删那一行。加一块就加一行。
 - 不要整页删了重写。`id` 一换，批注和改动记录就对不上了。
+
+## 网页块
+
+页面上的一块位置，放一份自己写的 HTML：动画、能点能拖的图、视频。字、图表、表格能用别的块写的，就用别的块，因为那些在 PPT 里还能改。
+
+```json
+{"id": "payback", "html": "assets/web/payback.zh.html", "bbox": [56, 132, 848, 280], "poster": "assets/web/payback.zh.png"}
+```
+
+| 键 | 写什么 |
+|---|---|
+| `html` | HTML 文件的路径，要在 `assets/` 下面 |
+| `bbox` | 位置和大小，必须写 |
+| `poster` | 静止时的图，要在 `assets/` 下面。不写就自动截一张（要本机有 Chrome） |
+
+`id`、`for`、`step`、`enter`、`rot` 和别的块一样用。带 `step` 的，轮到它出来才开始动。
+
+它只在放映翻到这一页时活着。编辑视图、缩略图、总览、讲者窗口、PDF、PPTX 里，都是同一张静止图，位置和大小就是 `bbox`。放映时开总览、看那时的、挑批注位置、打印，它也停下，变回静止图。停过再活，都从头开始。
+
+写 HTML 时：
+
+- 一份完整的网页：开头写 `<!doctype html>` 和 `<meta charset="utf-8">`，`body` 的 `margin` 清成 0，按铺满整个窗口来排。窗口大小是 `bbox` 的宽高乘 2，单位 px。上面那块是 1696×560。
+- 字号也乘 2：想和页面上 12pt 的字一样大，写 `24px`。
+- 底是透明的，会露出页面的底色。
+- 稿子的主题色和字体带不进去，色值和字体自己写。用到别的字体文件，就放进 `assets/`，用 `@font-face` 引。
+- 样式、脚本、图、视频可以另放文件，路径从 HTML 文件所在的文件夹算。拼装时都装进网页里，断网也能放；里面再套的网页（`iframe`）也一样。视频会让文件变大，先压小。
+- 装不进去的，拼装会停下，说清是哪个文件引的哪一个：找不到、不在 `assets/` 里、`file://` 这类本机地址、指到稿子外面的链接、两个文件互相引。
+- 不引网上的东西，断网放不出来；拼装会提醒。
+- 脚本里不用 `fetch` 读本地文件，不用 `import` 引别的文件，不用 `localStorage`，这三样放映时都不能用。数据直接写进脚本。
+- 动画照顾「减少动态效果」：在 `@media (prefers-reduced-motion: reduce)` 里关掉动画，直接是放完的样子。自动截图截的就是这个样子。用脚本画的动画（`requestAnimationFrame`、`canvas`）要自己判断 `matchMedia("(prefers-reduced-motion: reduce)")`。
+- 有视频就写 `poster`，自动截图会截到视频的第一格。自动播放的视频要加 `muted`。
+- 往外跳的链接加 `target="_blank"`。
+- 点过块里的按钮以后，方向键、空格照样翻页。在输入框里打字时不翻。脚本自己要用某个键，就在 `keydown` 里 `preventDefault()`。换版本的 V 键不会从块里传出去，要先点一下块外面。
+- 它和页面隔开：读不到、也改不了稿子，不能替人翻页到指定的页，不能换版本，也听不到讲者窗口的消息。它用 `postMessage` 发给页面的信，页面和页的 JS 都收不到。
+- 触屏上，手指在块上滑不会翻页，这一下归块用。块占满整页时，手机上用底下的按钮翻。
+
+自己做 `poster` 时，长宽比和 `bbox` 一样，像素是 `bbox` 的 4 倍（上面那块是 3392×1120），画的是动画放完的样子。改了 HTML 就要重出 `poster`，拼装不会替你查两边是否一样。不写 `poster` 时，HTML 或大小变了会自动重截。
+
+中英两种语言的字不一样，就各写一份 HTML，共用样式和脚本，照示范稿 `assets/web/` 的写法。
+
+`check` 只查网页块的框，不查里面的字。里面的字有没有超出，自己打开看。
+
+## 普通块上的网页效果
+
+标题、数字、卡片这些普通块，也能有网页才做得出的效果：鼠标放上去抬起来、数字滚动、一直循环的小动画。块照常写，在 PPT 里还能改。效果写成这一页自己的 CSS 和 JS，写在页面文件最外层：
+
+```json
+{"web": {"css": "assets/web/targets.css", "js": "assets/web/targets.js"}, "zh": {"blocks": []}, "en": {"blocks": []}}
+```
+
+两样都可以不写。文件要在 `assets/` 下面。几种语言共用这一份，按块的 `id` 找块，所以各种语言里 `id` 要一样。几页可以用同一份。
+
+效果只在放映翻到这一页时有。编辑视图、缩略图、总览、讲者窗口、打印、PDF、PPTX、`check` 里，都和没写 `web` 时一样。所以块要按静止的样子写：数字写最终的值，位置写停下来的位置。动画放完也要停在这个样子上。翻走就停，翻回来从头开始。放映时开总览、看那时的、挑批注位置、打印，也停下变回静止的样子，回来从头开始。
+
+CSS：
+
+```css
+[data-id="k1"] { transition: translate 0.25s; }
+[data-id="k1"]:hover { translate: 0 -12px; }
+[data-id="live"] { animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { scale: 1.6; } }
+@media (prefers-reduced-motion: reduce) { [data-id="live"] { animation: none; } }
+```
+
+- 只管这一页，管不到别的页。`:scope` 是这一页自己。
+- 长度单位 px 是 pt 的 2 倍：页面上 6pt 写 `12px`。
+- 主题色写 `var(--accent1)`，12 个名字都能用。
+- 挪动、缩放、转动写 `translate`、`scale`、`rotate`，不写 `transform`：转过角度的块自己用着 `transform`。
+- 阴影写 `filter: drop-shadow(…)`，对形状、图片、`group` 都管用。
+- 改形状的填充写 `[data-id="card"] path { fill: … }`。改字色写 `[data-id="fig"] [data-r] { color: … !important; }`，字的样式写在字自己身上，不加 `!important` 盖不过它。
+- 带 `step` 的块，想等它出来再动，写 `[data-id="card"]:not(.fz-wait) { animation: … }`。
+- 引图片、字体用 `url()`，路径从 CSS 文件所在的文件夹算，拼装时装进网页。不能写 `@import`。
+
+JS 和稿子本身一样可信。它跑在页面自己里面，页面能做的它都能做，包括调本地服务改稿子。来路不明的脚本不要写在这里，要用就放进「网页块」，那里是隔开的。
+
+整个文件就是翻到这一页时跑的那一段，直接用 `page`：
+
+```js
+page.when("k1-fig", () => {
+  if (page.calm) return;
+  const [number] = page.runs("k1-fig"), end = number.textContent, started = performance.now();
+  requestAnimationFrame(function draw(now) {
+    const part = Math.min(1, (now - started) / 1200);
+    number.textContent = part < 1 ? Math.round(end * part) : end;
+    if (part < 1) requestAnimationFrame(draw);
+  });
+});
+```
+
+| 写法 | 做什么 |
+|---|---|
+| `page.when("id", el => { … })` | 这一块看得见时跑一次。带 `step` 的，轮到它出来才跑。要收尾就返回一个函数，这一块停下时跑它：翻走、退回一步、换到看不见它的版本 |
+| `page.block("id")` | 这一块的元素。没有就是 `null`：标了 `for` 的块，别的版本里没有 |
+| `page.runs("id")` | 这一块里的字，一段样式相同的字一个，顺序和 forge 文件里写的一样。改它的 `textContent`，字号颜色不变 |
+| `page.calm` | 看的人是不是设了「减少动态效果」。是就不要动 |
+
+- `page` 只找这一页自己的块，母版和版式里的找不到。
+- 这一块停下以后，改过的字、加进块里的东西、挂在块上的点按都自动没了。`page.when` 里开的 `setTimeout`、`setInterval`、`requestAnimationFrame` 也自动停。只有挂在 `document`、`window` 上的监听和播着的声音要自己收，写在 `page.when` 返回的函数里。
+- 块每次出来都是新的一份，所以 `page.block`、`page.runs` 写在 `page.when` 里面取。写在外面取到的，块退回去再出来就是旧的了。
+- 一块的 `page.when` 只改这一块。改了别的块，要等翻走才还原。
+- 点按里、`await` 后面才开的定时器，要到翻走才停。想让它跟着块停，就在 `page.when` 返回的函数里自己清掉。
+- 不写 `import`、`export`，不用 `fetch` 读本地文件。用到的数据直接写进脚本。
+- 从平滑切换翻进来的页，先滑完再开始跑。数字会先以最终的值滑过来，再从头滚。不想这样，这一页就不用平滑切换。
+- 脚本跑出错，这一页的样式照样有，错在浏览器的控制台里看。
+- CSS 和 JS 原样进发出去的网页，注释也在里面，不要写内部的话。
+
+文件找不到、不在 `assets/` 里、花括号没配对、脚本语法错，拼装和转 PPTX 时会停下，说出哪一页哪里错。
+
+要一整块自己画的东西（图、滑块、视频），用上面的「网页块」。
 
 ## 颜色
 
@@ -289,8 +399,30 @@ bun skeleton/cli.js import-template assets/tpl/模板.pptx
 {"transition": "push", "zh": {"blocks": []}, "en": {"blocks": []}}
 ```
 
-- 可以写 `"fade"`（淡入）、`"push"`（新的一页从右边推进来）。一页写 `"none"` 是这一页不转场。都不写就没有转场。
-- 转场在往后翻到这一页时放。往回翻不放。
+- 可以写 `"fade"`（淡入）、`"push"`（新的一页从右边推进来）、`"morph"`（平滑切换，见下面）。一页写 `"none"` 是这一页不转场。都不写就没有转场。
+- 转场在往后翻到这一页时放。往回翻不放，只有平滑切换往回翻时滑回去。
+
+**平滑切换**：`"morph"` 写在后面那一页上。这一页和上一页里 `id` 相同的块，从上一页的位置、大小、颜色、字号滑到这一页的。转成 PPTX 是 PowerPoint 的「平滑」，不认它的老版本 PowerPoint 放成淡入。
+
+```json
+{"zh": {"blocks": [{"id": "card", "rect": "", "bbox": [56, 140, 272, 300], "fill": "#bg2"}]}}
+```
+
+```json
+{"transition": "morph", "zh": {"blocks": [{"id": "card", "rect": "", "bbox": [56, 288, 848, 132], "fill": "#accent1"}]}}
+```
+
+- 最省事的写法：复制上一页的文件，`id` 都不改，只改要动的块的 `bbox`、颜色、字号，再在新的一页写 `"transition": "morph"`。
+- 哪些块滑，只看 `id`。两页里不是同一样东西的块，不要用同一个 `id`；要它滑过来，两页的 `id` 要一字不差。
+- 只在一页里有的块淡入淡出。
+- 两页里同一个 `id` 要是同一类：形状和文字框算一类，图片、线、表格各算一类。网页块和图片算一类。不同类的淡入淡出。图表不滑，两页一样就不动，不一样就淡入淡出。
+- 字变了的块，旧字淡出、新字淡入，两份一起挪。
+- `group` 里的块按各自的 `id` 滑。写了 `"local_coord": true` 的组整组一起滑。
+- 这一页写了 `step` 的块不滑：上一页的那份淡出，按到它那一下才出来。要它滑过来就不写 `step`。
+- 母版和版式里的块不滑：两页一样的一直在，不一样的淡入淡出。
+- 按语言各配各的：中文页和中文页的 `id` 配，英文页和英文页配。
+- 系统设了「减少动效」的电脑上，网页直接换页。
+- 转出的 PPTX 里，这两页的形状名字开头带 `!!`（如 `!!card`）。PowerPoint 靠它认出是同一个东西，不要改掉。
 
 逐项出现写在块上：
 

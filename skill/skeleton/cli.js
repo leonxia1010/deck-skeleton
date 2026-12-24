@@ -19152,7 +19152,10 @@ var NS = {
   p: "http://schemas.openxmlformats.org/presentationml/2006/main",
   r: "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
   c: "http://schemas.openxmlformats.org/drawingml/2006/chart",
+  p14: "http://schemas.microsoft.com/office/powerpoint/2010/main",
   p15: "http://schemas.microsoft.com/office/powerpoint/2012/main",
+  p159: "http://schemas.microsoft.com/office/powerpoint/2015/09/main",
+  mc: "http://schemas.openxmlformats.org/markup-compatibility/2006",
   ss: "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
   rels: "http://schemas.openxmlformats.org/package/2006/relationships",
   types: "http://schemas.openxmlformats.org/package/2006/content-types",
@@ -23757,7 +23760,7 @@ var FLY_FROM = {
   right: ["1+#ppt_w/2", "#ppt_y"]
 };
 var ZOOM_SUBTYPE = 16;
-var AFTER_TIMING = ["p:transition", "p:clrMapOvr", "p:cSld"];
+var AFTER_TIMING = ["mc:AlternateContent", "p:transition", "p:clrMapOvr", "p:cSld"];
 var ENTER_NAMES = Object.keys(ENTERS).flatMap((kind) => DIRECTED.has(kind) ? [kind, ...Object.keys(SIDES).map((side) => `${kind}-${side}`)] : [kind]);
 function readMotion(block, warn) {
   if (block.step === undefined)
@@ -27490,6 +27493,49 @@ function substitute(value, arrays, index) {
   return value;
 }
 
+// src/pptx/morph.ts
+var MORPH_MS = 1000;
+function morphTransition(slide) {
+  const alternate = make(slide.ownerDocument, "mc:AlternateContent");
+  alternate.setAttributeNS(NS.xmlns, "xmlns:p159", NS.p159);
+  const morph = sub(sub(alternate, "mc:Choice", { Requires: "p159" }), "p:transition", { spd: "slow" });
+  morph.setAttributeNS(NS.p14, "p14:dur", String(MORPH_MS));
+  sub(morph, "p159:morph", { option: "byObject" });
+  sub(sub(sub(alternate, "mc:Fallback"), "p:transition", { spd: "slow" }), "p:fade");
+  return alternate;
+}
+var morphClasses = () => ({ image: "picture", html: "picture", line: "line", table: "table", chart: "chart", group: "group" });
+var named3 = (shape) => elements(elements(shape)[0])[0];
+var DRAWN_AS = { pic: "image", cxnSp: "line", grpSp: "group" };
+var isChart = (frame) => [...walk2(frame)].some((node) => node.getAttribute("uri")?.endsWith("/chart"));
+function keyOf(shape) {
+  const kind = shape.localName === "graphicFrame" ? isChart(shape) ? "chart" : "table" : DRAWN_AS[shape.localName], label = named3(shape).getAttribute("name");
+  return [morphClasses()[kind ?? ""] ?? "shape", label, ...kind === "chart" ? [find(shape, "p:xfrm").toString()] : []].join(" ");
+}
+function nameMorphs(scenes) {
+  let before = new Map, used = new Set;
+  const fresh = (label) => {
+    let name = `!!${label}`;
+    for (let turn = 2;used.has(name); turn++)
+      name = `!!${label} (${turn})`;
+    used.add(name);
+    return name;
+  };
+  scenes.forEach((scene, index) => {
+    if (!scene.morph)
+      [before, used] = [new Map, new Set];
+    if (!scene.morph && !scenes[index + 1]?.morph)
+      return;
+    const now = new Map;
+    for (const shape of scene.shapes) {
+      const key = keyOf(shape), name = (scene.late.has(shape) ? undefined : before.get(key)?.shift()) ?? fresh(named3(shape).getAttribute("name"));
+      named3(shape).setAttribute("name", name);
+      now.set(key, [...now.get(key) ?? [], name]);
+    }
+    before = now;
+  });
+}
+
 // src/pptx/template.ts
 import { readFileSync as readFileSync14 } from "fs";
 var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
@@ -27855,6 +27901,7 @@ var TRANSITIONS = new Set([
   "diamond",
   "dissolve",
   "fade",
+  "morph",
   "newsflash",
   "plus",
   "pull",
@@ -27924,15 +27971,19 @@ function renderDocument(given, output, baseDir, assetDirs = []) {
     writeEastAsian(presentation.pkg, presentation.part, document2.theme);
   const layoutOf = layered ? drawLayers(presentation, document2, root) : templateLayouts(presentation, warnings);
   let pageNumber = document2.page_start;
+  const scenes = [];
   document2.panels.forEach((panel, index) => {
     if (panel.page_start !== null)
       pageNumber = panel.page_start;
     const slide = presentation.addSlide(layoutOf(panel, index));
     if (layered && !panel.master)
       slide.root.setAttribute("showMasterSp", "0");
-    renderPanel(presentation, slide, panel, { ...root, slideNumber: index + 1, pageNumber });
+    const scene = renderPanel(presentation, slide, panel, { ...root, slideNumber: index + 1, pageNumber });
+    if (!panel.hidden)
+      scenes.push(scene);
     pageNumber += 1;
   });
+  nameMorphs(scenes);
   if (document2.lang) {
     for (const slide of presentation.slides) {
       markLanguage(slide.root, document2.lang);
@@ -28022,6 +28073,8 @@ function renderPanel(presentation, slide, panel, base) {
   animate(slide.root, blocks, drawn, (index, message) => warn(child(ctx, {}, `${ctx.path}/${index}`), message));
   if (truthy(panel.page_number))
     warn(ctx, "panel page_number is not supported yet; use a run with `field: page` instead");
+  const late = new Set(blocks.flatMap((block, index) => readStep(block.step) === null ? [] : drawn[index]));
+  return { morph: panel.transition?.effect === "morph", shapes: drawn.flat(), late };
 }
 function transition(slide, value, ctx) {
   const effect = value?.effect;
@@ -28033,9 +28086,12 @@ function transition(slide, value, ctx) {
     warn(ctx, `transition effect ${repr(effect)} is not supported; skipped`);
     return;
   }
-  const node = make(slide.root.ownerDocument, "p:transition", { spd: "fast" });
+  addNext(find(slide.root, "p:clrMapOvr") ?? find(slide.root, "p:cSld"), effect === "morph" ? morphTransition(slide.root) : plainTransition(slide.root, effect));
+}
+function plainTransition(slide, effect) {
+  const node = make(slide.ownerDocument, "p:transition", { spd: "fast" });
   sub(node, `p:${effect}`);
-  addNext(find(slide.root, "p:clrMapOvr") ?? find(slide.root, "p:cSld"), node);
+  return node;
 }
 
 // src/deck/topptx.ts

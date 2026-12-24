@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
 
-const TEMPLATE = join(REPO, "skill-forge", "template"), CLI = join(REPO, "src", "forge", "cli.ts");
+const CLI = join(REPO, "src", "forge", "cli.ts");
 const SUMMARY = "pages/02-summary.forge", STORES = "pages/03-stores.forge", SALES = "pages/04-sales.forge", EXTRA = "pages/06-extra.forge";
 const THEN = "2027 年开 12 家店，重心放在华东", NOW = "先开 12 家店，一半在华东", SURE = "再点一次，现在的会先留一份";
 const js = JSON.stringify;
@@ -69,7 +69,7 @@ const builds = (dir: string, minutesAgo: number) => expect(spawn([process.execPa
 
 async function withDeck(body: (dir: string, first: Record<string, string>) => Promise<void>, repo = true): Promise<void> {
   const dir = tempDir("forge-archive-ui-");
-  cpSync(TEMPLATE, dir, { recursive: true });
+  copyDemo(dir);
   mkdirSync(join(dir, "assets"), { recursive: true });
   if (repo) expect(spawn(["git", "init", "-q"], dir).code).toBe(0);
   builds(dir, 60);
@@ -261,6 +261,30 @@ describe.skipIf(!hasChrome())("改动历史里的存档（真浏览器）", () =
     expect(Object.keys(after).filter(f => f.startsWith("pages/"))).toEqual(["01-cover", "02-summary", "03-stores", "04-sales", "05-next", "06-extra"].map(f => `pages/${f}.forge`));
     expect(after[STORES]).toBe(first[STORES]!);
     expect({ ...after, [STORES]: "" }).toEqual({ ...before, [STORES]: "" });
+  }));
+
+  test("页自己没变、它用的文件变了：对比里点出这一页，能只退它；别的页也在用的没动，说清是哪个", () => withDeck(async dir => {
+    const css = "assets/a.css", shared = "assets/all.js", page = SALES, index = (await run(`window.DECK.list().findIndex(s => s.dataset.page === 'sales')`)) + 1;
+    const files = (color: string, script: string) => [[css, `.b { color: ${color} }`], [shared, `page.when; // ${script}`]].forEach(([file, body]) => writeFileSync(join(dir, file!), body!));
+    const wear = (file: string, web: object) => writeFileSync(join(dir, file), JSON.stringify({ ...JSON.parse(readFileSync(join(dir, file), "utf8")), web }));
+    files("red", "一");
+    wear(page, { css, js: shared });
+    wear(EXTRA, { js: shared });
+    builds(dir, 15);
+    const then = sources(dir);
+    files("blue", "二");
+    await run(`fetch('api/mtime').then(() => { window.oldPage = true; location.reload(); })`).catch(midReload);
+    await reloaded();
+    await go("sales");
+    await openHistory();
+    await until("这一份在历史里", async () => (await kept()).length > 3);
+    await onKept(1, "对比");
+    await until("对比条出来了", async () => (await bar()).includes("的存档对比"));
+    expect(await differences()).toContain(`第 ${index} 页，它用的文件变了`);
+    await click("#fe-banner .fe-b", "退回");
+    await restores(`只退第 ${index} 页`);
+    await toast(`${shared} 别的页也在用，没动`);
+    expect(sources(dir)).toEqual({ ...then, [shared]: Buffer.from("page.when; // 二").toString("base64") });
   }));
 
   test("只退这一页，再在历史里撤掉，回到退之前", () => withDeck(async (dir, first) => {
