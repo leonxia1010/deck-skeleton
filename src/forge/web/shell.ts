@@ -8,6 +8,7 @@ type Deck = {
   stepAt?: () => number;
   setStep?: (n: number) => void;
   restep?: () => void;
+  repaint?: () => void;
   still?: () => void;
   current?: () => { el: HTMLElement; index: number };
   all: (lang: string) => HTMLElement[];
@@ -132,7 +133,11 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
     if (effect === "morph") {
       const moved = morph(from, to, present(had), present(reached), morphMs);
       playing.push(...moved.playing);
-      ending = moved.end;
+      stage.classList.add("fz-glide");
+      ending = () => {
+        moved.end();
+        stage.classList.remove("fz-glide");
+      };
     } else {
       from.classList.add("fz-out");
       stage.classList.add("fz-turn");
@@ -180,6 +185,7 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
     at = 0;
     paint();
   };
+  D.repaint = paint;
   D.still = () => {
     frozen = true;
     finish();

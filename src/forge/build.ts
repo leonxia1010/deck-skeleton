@@ -12,9 +12,11 @@ import type { JsonObject } from "../pptx/schema.ts";
 import { keep, treeNow } from "./archive.ts";
 import { type Audience, DECK_FILE, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, saveIds } from "./deck.ts";
 import type { Part } from "./edit.ts";
+import { effectFiles, effectsOf } from "./effects.ts";
 import { flatten, shown, versionOf } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import { dataUri, KEPT_LABEL } from "./web/blocks.ts";
+import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
 import { LIVE_SCRIPT } from "./web/live.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
@@ -92,7 +94,12 @@ function assetUrl(root: string): (path: string) => string {
 }
 
 function withFile(html: string, page: Page): string {
-  return html.replace(/^<section /, `<section data-file="${escape(`pages/${page.file}`)}" `);
+  return withEffects(html, page).replace(/^<section /, () => `<section data-file="${escape(`pages/${page.file}`)}" `);
+}
+
+function withEffects(html: string, page: Page): string {
+  const marks = effectsOf(page).map(([key, path]) => ` data-${key}="${escape(path)}"`).join("");
+  return html.replace(/^<section/, () => `<section${marks}`);
 }
 
 function withLayer(html: string, part: Exclude<Part, { kind: "page" }>): string {
@@ -137,7 +144,7 @@ export function lookOf(deck: Deck): string {
   return css.match(/--\w+:#[0-9a-f]+/gi)!.join(";");
 }
 
-export async function assemble(deck: Deck, vid: string | null, notesUi = true, ready = readyWeb): Promise<[string, Info]> {
+export async function assemble(deck: Deck, vid: string | null, showing = true, ready = readyWeb): Promise<[string, Info]> {
   const cfg = deck.config, root = deck.root;
   const view = vid === null ? null : versionOf(deck, vid);
   const final = view !== null;
@@ -151,11 +158,11 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true, r
     size = [parsed.width * SCALE, parsed.height * SCALE];
     const web = renderDeckHtml(parsed, { baseDir: root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(root), marks: !final });
     css = web.css;
-    byLang.set(lang, final ? [...web.sections] : web.sections.map((html, k) => withFile(html, pages[k]!)));
+    byLang.set(lang, web.sections.map((html, k) => (final ? (showing ? withEffects(html, pages[k]!) : html) : withFile(html, pages[k]!))));
     warnings.push(...web.warnings.map(w => `画${deck.langs.length > 1 ? ` ${lang} ` : ""}网页时：${w}`));
   }
   const versions = final ? [] : listing(deck);
-  const withNotes = notesUi && (view === null || view.notes !== false);
+  const withNotes = showing && (view === null || view.notes !== false);
   const notes = notesOf(deck, pages, view);
   const config: Record<string, unknown> = {
     id: basename(root), size, langs: deck.langs, titles: Object.fromEntries(cfg.title), pages: pages.map(p => p.name), compare: null, old: [], anchor: "data-id",
@@ -181,12 +188,13 @@ export async function assemble(deck: Deck, vid: string | null, notesUi = true, r
     ["{{CONFIG}}", configJson],
     ["{{SCRIPT}}", front("deck.js")],
     ["{{REVIEW_SCRIPT}}", own ? [...DEV_SCRIPT.map(front), own.js].join("\n") : ""],
-    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT, webPages.length ? WEB : "", LIVE_SCRIPT].filter(Boolean).join("\n")],
+    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT, webPages.length ? WEB : "", LIVE_SCRIPT, /\sdata-(?:css|js)="/.test(pagesHtml) ? EFFECTS_SCRIPT : ""].filter(Boolean).join("\n")],
     ["{{PAGES}}", pagesHtml],
   ];
   let out = front("shell.html");
   for (const [key, value] of parts) out = out.replaceAll(key, () => value);
-  const fonts = cfg.fonts.length ? await fontFaces(root, out, cfg.fonts) : "";
+  const drawnByEffects = effectFiles(deck).map(([, path]) => web[path] ?? "").join("");
+  const fonts = cfg.fonts.length ? await fontFaces(root, out + drawnByEffects, cfg.fonts) : "";
   out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts)).replace(WEB, () => WEB.replace("{{WEB}}", () => JSON.stringify(web).replaceAll("<", "\\u003c")));
   const names = new Set(pages.map(p => p.name));
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);

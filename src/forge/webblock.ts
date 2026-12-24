@@ -7,7 +7,8 @@ import { blockWhere, type Deck, layersOf, type Raw } from "./deck.ts";
 import { frameOf } from "./frame.ts";
 import { GUEST_SCRIPT } from "./web/live.ts";
 import { escapeHtml, SCALE } from "./web/paint.ts";
-import { inAssets, isFile, pack, type Packed } from "./webfile.ts";
+import { effectFaults, effectFiles } from "./effects.ts";
+import { pack, packedIn, wrongFile } from "./webfile.ts";
 
 type Placed = { where: string; block: Raw };
 type Shot = { page: string; html: string; out: string; width: number; height: number };
@@ -42,19 +43,12 @@ function sizeOf(block: Raw): [width: number, height: number] | null {
   return frame && frame[2] > 0 && frame[3] > 0 ? [Math.round(frame[2] * SCALE), Math.round(frame[3] * SCALE)] : null;
 }
 
-function wrongFile(root: string, value: unknown, key: string, example: string, kind: RegExp, what: string): string | null {
-  if (typeof value !== "string" || !value) return `${key} 要写${what}的路径，如 "${example}"`;
-  if (!inAssets(value)) return `${key} 写的 ${value} 不在 assets/ 里。挪到 assets/ 下面，存档和拷贝稿子才带得上它`;
-  if (!kind.test(value)) return `${key} 写的 ${value} 不是${what}`;
-  return isFile(join(root, value)) ? null : `找不到 ${key} 写的 ${value}`;
-}
-
 function faults(root: string, { where, block }: Placed): string[] {
   const html = wrongFile(root, block.html, "html", "assets/web/demo.html", /\.html?$/i, " HTML 文件");
   const said = [html, block.poster === undefined ? null : wrongFile(root, block.poster, "poster", "assets/web/demo.png", /\.(png|jpe?g|gif|webp|svg)$/i, "图片"), sizeOf(block) ? null : "要写 bbox，宽和高都大于 0"];
   if (!html) {
     try {
-      if (!/<[a-z!]/i.test(pack(root, block.html as string).html)) said.push(`html 写的 ${block.html} 不是 HTML 文件`);
+      if (!/<[a-z!]/i.test(pack(root, block.html as string).text)) said.push(`html 写的 ${block.html} 不是 HTML 文件`);
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
       said.push(e.message);
@@ -64,15 +58,6 @@ function faults(root: string, { where, block }: Placed): string[] {
 }
 
 const shotOf = (sha: string, [width, height]: readonly [number, number]) => join(SHOTS, `${sha}-${width}x${height}.png`);
-
-function packedIn(root: string, page: string): Packed | null {
-  try {
-    return pack(root, page);
-  } catch (e) {
-    if (!(e instanceof DeckError)) throw e;
-    return null;
-  }
-}
 
 function stillOf(root: string, block: Raw): string {
   if (typeof block.poster === "string") return block.poster;
@@ -122,12 +107,12 @@ async function shoot(shots: readonly Shot[]): Promise<string[]> {
 }
 
 export async function readyWeb(deck: Deck): Promise<string[]> {
-  const blocks = webBlocks(deck), wrong = blocks.flatMap(placed => faults(deck.root, placed));
+  const blocks = webBlocks(deck), wrong = [...blocks.flatMap(placed => faults(deck.root, placed)), ...effectFaults(deck)];
   if (wrong.length) throw new DeckError(wrong.join("\n"));
   const pages = [...new Set(blocks.map(({ block }) => block.html as string))];
-  const remote = pages.flatMap(page => pack(deck.root, page).remote.map(url => `${page} 引了网上的 ${url}，断网放映时出不来。存进 assets/ 再引`));
+  const remote = [...pages, ...new Set(effectFiles(deck).map(([, path]) => path))].flatMap(page => pack(deck.root, page).remote.map(url => `${page} 引了网上的 ${url}，断网放映时出不来。存进 assets/ 再引`));
   const shots = new Map(blocks.filter(({ block }) => block.poster === undefined).map(({ block }) => {
-    const page = block.html as string, { html, sha } = pack(deck.root, page), [width, height] = sizeOf(block)!, out = shotOf(sha, [width, height]);
+    const page = block.html as string, { text: html, sha } = pack(deck.root, page), [width, height] = sizeOf(block)!, out = shotOf(sha, [width, height]);
     return [out, { page, html, out, width, height }];
   }));
   const missing = [...shots.values()].filter(({ out }) => !existsSync(out));
@@ -135,10 +120,10 @@ export async function readyWeb(deck: Deck): Promise<string[]> {
 }
 
 export function webSources(deck: Deck, drawn: string): Record<string, string> {
-  const pages = new Set(webBlocks(deck).map(({ block }) => block.html as string));
-  return Object.fromEntries([...pages].filter(page => drawn.includes(`data-web="${escapeHtml(page)}"`)).flatMap(page => {
-    const packed = packedIn(deck.root, page);
-    return packed ? [[page, packed.html + GUEST_SCRIPT]] : [];
+  const files = [...webBlocks(deck).map(({ block }) => ["web", block.html as string] as const), ...effectFiles(deck)];
+  return Object.fromEntries(files.filter(([key, path]) => drawn.includes(`data-${key}="${escapeHtml(path)}"`)).flatMap(([key, path]) => {
+    const packed = packedIn(deck.root, path);
+    return packed ? [[path, packed.text + (key === "web" ? GUEST_SCRIPT : "")]] : [];
   }));
 }
 

@@ -55,7 +55,7 @@ export function swapped(state: State, files: Files): State {
   return { ...state, raws: new Map([...raws, ...rawsIn(texts)]), pages: [...pages].sort(byCodePoint), has: path => made.has(folded(path)) || (!lost.has(folded(path)) && state.has(path)) };
 }
 
-const FILE_KEYS = new Set(["image", "bg_image", "html", "poster"]);
+const FILE_KEYS = new Set(["image", "bg_image", "html", "poster", "css", "js"]);
 
 export function imagesIn(node: Json | undefined): string[] {
   if (Array.isArray(node)) return node.flatMap(imagesIn);

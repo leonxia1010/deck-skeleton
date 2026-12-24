@@ -4,7 +4,7 @@ import { extname, join, posix } from "node:path";
 import { DeckError } from "../deck/error.ts";
 import mimeTypes from "../deck/mime.json";
 
-export type Packed = { html: string; files: string[]; remote: string[]; sha: string };
+export type Packed = { text: string; files: string[]; remote: string[]; sha: string };
 
 const MIME: Readonly<Record<string, string>> = mimeTypes;
 const REMOTE = /^(https?:)?\/\//i;
@@ -14,6 +14,12 @@ const CSS_REF = /url\(\s*(["']?)(.*?)\1\s*\)|@import\s+(["'])(.*?)\3/g;
 
 const plain = (value: string) => value.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&amp;", "&");
 export const inAssets = (path: string) => posix.normalize(path) === path && path.startsWith("assets/");
+export function wrongFile(root: string, value: unknown, key: string, example: string, kind: RegExp, what: string): string | null {
+  if (typeof value !== "string" || !value) return `${key} 要写${what}的路径，如 "${example}"`;
+  if (!inAssets(value)) return `${key} 写的 ${value} 不在 assets/ 里。挪到 assets/ 下面，存档和拷贝稿子才带得上它`;
+  if (!kind.test(value)) return `${key} 写的 ${value} 不是${what}`;
+  return isFile(join(root, value)) ? null : `找不到 ${key} 写的 ${value}`;
+}
 export const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 
 function fileNamed(ref: string): string {
@@ -46,7 +52,7 @@ function packNow(root: string, page: string): Packed {
     text.replace(CSS_REF, (_, quote: string | undefined, url: string | undefined, mark: string, imported: string) =>
       (url === undefined ? `@import ${mark}${inline(imported, from)}${mark}` : `url(${quote}${inline(url, from)}${quote})`));
   let style = "";
-  const html = new HTMLRewriter()
+  const markup = (source: string) => new HTMLRewriter()
     .on("*", {
       element(el) {
         for (const [name, raw] of [...el.attributes] as [string, string][]) {
@@ -67,8 +73,9 @@ function packNow(root: string, page: string): Packed {
         style = "";
       },
     })
-    .transform(read(page).toString("utf8"));
-  return { html, files: [...files], remote: [...remote], sha: createHash("sha1").update(html).digest("hex") };
+    .transform(source);
+  const source = read(page).toString("utf8"), text = /\.css$/i.test(page) ? css(source, page) : /\.js$/i.test(page) ? source : markup(source);
+  return { text, files: [...files], remote: [...remote], sha: createHash("sha1").update(text).digest("hex") };
 }
 
 const kept = new Map<string, { stamp: string; packed: Packed }>();
@@ -89,4 +96,13 @@ export function pack(root: string, page: string): Packed {
   const packed = packNow(root, page);
   kept.set(key, { stamp: stampOf(root, packed.files), packed });
   return packed;
+}
+
+export function packedIn(root: string, page: string): Packed | null {
+  try {
+    return pack(root, page);
+  } catch (e) {
+    if (!(e instanceof DeckError)) throw e;
+    return null;
+  }
 }
