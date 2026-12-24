@@ -104,7 +104,7 @@ async function pageBack(root: string, past: Past, id: string, was: string, page:
     leftOver(root, next.langs, next.pages.map(p => p.raw));
     const wrong = faultsIn(swapped(state, files).shelf, next).filter(f => f.page === page);
     if (wrong.length) throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
-    return assemble(next, null, undefined, async () => []);
+    return assemble(next, null, undefined, () => []);
   });
   if (now) return () => ({ ...putBack(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now)!, new: filesIn(root, id).get(file)! }, ...files], now), ...told });
   return () => {

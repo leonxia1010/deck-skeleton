@@ -106,7 +106,7 @@ forge 版的块多三样：
 |---|---|
 | `html` | HTML 文件的路径，要在 `assets/` 下面 |
 | `bbox` | 位置和大小，必须写 |
-| `poster` | 静止时的图，要在 `assets/` 下面。不写就自动截一张（要本机有 Chrome） |
+| `poster` | 静止时的图，要在 `assets/` 下面。不写照样能拼能转，那些地方只有一个虚线框，拼装和转 PPTX 时会提醒 |
 
 `id`、`for`、`step`、`enter`、`rot` 和别的块一样用。带 `step` 的，轮到它出来才开始动。
 
@@ -122,14 +122,14 @@ forge 版的块多三样：
 - 装不进去的，拼装会停下，说清是哪个文件引的哪一个：找不到、不在 `assets/` 里、`file://` 这类本机地址、指到稿子外面的链接、两个文件互相引。
 - 不引网上的东西，断网放不出来；拼装会提醒。
 - 脚本里不用 `fetch` 读本地文件，不用 `import` 引别的文件，不用 `localStorage`，这三样放映时都不能用。数据直接写进脚本。
-- 动画照顾「减少动态效果」：在 `@media (prefers-reduced-motion: reduce)` 里关掉动画，直接是放完的样子。自动截图截的就是这个样子。用脚本画的动画（`requestAnimationFrame`、`canvas`）要自己判断 `matchMedia("(prefers-reduced-motion: reduce)")`。
-- 有视频就写 `poster`，自动截图会截到视频的第一格。自动播放的视频要加 `muted`。
+- 动画照顾「减少动态效果」：在 `@media (prefers-reduced-motion: reduce)` 里关掉动画，直接是放完的样子。`poster` 画的也是这个样子。用脚本画的动画（`requestAnimationFrame`、`canvas`）要自己判断 `matchMedia("(prefers-reduced-motion: reduce)")`。
+- 自动播放的视频要加 `muted`。
 - 往外跳的链接加 `target="_blank"`。
 - 点过块里的按钮以后，方向键、空格照样翻页。在输入框里打字时不翻。脚本自己要用某个键，就在 `keydown` 里 `preventDefault()`。换版本的 V 键不会从块里传出去，要先点一下块外面。
 - 它和页面隔开：读不到、也改不了稿子，不能替人翻页到指定的页，不能换版本，也听不到讲者窗口的消息。它用 `postMessage` 发给页面的信，页面和页的 JS 都收不到。
 - 触屏上，手指在块上滑不会翻页，这一下归块用。块占满整页时，手机上用底下的按钮翻。
 
-自己做 `poster` 时，长宽比和 `bbox` 一样，像素是 `bbox` 的 4 倍（上面那块是 3392×1120），画的是动画放完的样子。改了 HTML 就要重出 `poster`，拼装不会替你查两边是否一样。不写 `poster` 时，HTML 或大小变了会自动重截。
+`poster` 要自己做，程序不替你截：长宽比和 `bbox` 一样，像素是 `bbox` 的 4 倍（上面那块是 3392×1120），画的是动画放完的样子。改了 HTML 就要重出 `poster`，拼装不会替你查两边是否一样。
 
 中英两种语言的字不一样，就各写一份 HTML，共用样式和脚本，照示范稿 `assets/web/` 的写法。
 
