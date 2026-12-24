@@ -6,11 +6,11 @@ import { checkLeft, commentNames, Conflict, duplicates, listChanged, writeList }
 import { namesEver } from "./archive.ts";
 import { configOf, pageFiles, type Json, type Raw } from "./deck.ts";
 import type { Turned as Turn } from "./patch.ts";
-import { list, maybe, object, type Shaped, text } from "./shape.ts";
+import { list, maybe, object, type Shaped, source, text } from "./shape.ts";
 
 const DIR = "pages/", EXT = ".forge";
 
-export const PAGES = object({ before: list(text), after: list(text), body: maybe(text), of: maybe(text), moved: maybe(list(text)) });
+export const PAGES = object({ before: list(text), after: list(text), body: maybe(source), of: maybe(text), moved: maybe(list(text)) });
 export type Pages = Shaped<typeof PAGES>;
 export type Placed = { file: string; text?: string; like?: string | null };
 export type Written = { pages: string[]; moves: Record<string, string> };

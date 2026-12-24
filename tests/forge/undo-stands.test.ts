@@ -145,3 +145,39 @@ describe("改动历史按页名认页，不按文件号", () => {
     expect(deck.block("pages/09-stores.forge", "zh", "title")!.tbox).not.toBe("改过");
   }));
 });
+
+describe("退回那一条在改动历史里被改坏", () => {
+  const HISTORY = "review/changes.json", SALES = "pages/04-sales.forge";
+  type Pages = { bodies: Record<string, string> };
+
+  test.each([
+    ["bodies 空了", (patch: Block) => (patch.pages.bodies = {}), "的 restore 的 patch 的 pages 的 bodies 的 sales 没写，要写成这一页的源文件：一整段合法的 JSON {…}"],
+    ["bodies 里不是合法的 JSON", ({ pages }: { pages: Pages }) => (pages.bodies.sales = "{ 坏的"), "的 restore 的 patch 的 pages 的 bodies 的 sales 不对，要写成这一页的源文件：一整段合法的 JSON {…}"],
+  ])("%s：撤销说清哪一条、哪里不对，文件不动", (_name, spoil, says) => use(async deck => {
+    const id = await keptNow(deck);
+    drop(deck, SALES);
+    await seen(deck);
+    await did(deck.post("/api/archive/restore", { id }));
+    deck.outside(HISTORY, raw => void spoil(raw.applied[0].restore.patch));
+    const before = all(deck), { status, body } = await undo(deck);
+    expect([status, body.error]).toEqual([409, `${HISTORY} 写坏了：applied 里第 1 条${says}。把这一条改好再试；改不好就删掉这一条，那处改动以后不能撤销，稿子不变`]);
+    expect(all(deck)).toEqual(before);
+  }));
+
+  test("删页那一条的 body 不是合法的 JSON，也一样", () => use(async deck => {
+    await did(deck.change(SALES, "page-del", { pages: pages(deck) }));
+    deck.outside(HISTORY, raw => void (raw.applied[0].pages.body = "{ 坏的"));
+    const before = all(deck), { status, body } = await undo(deck);
+    expect([status, body.error]).toEqual([409, expect.stringContaining("applied 里第 1 条的 pages 的 body 不对，要写成这一页的源文件：一整段合法的 JSON {…}")]);
+    expect(all(deck)).toEqual(before);
+  }));
+
+  test("cuts 指向没有的页：说这一页不在了，文件不动", () => use(async deck => {
+    const id = await keptNow(deck);
+    await did(deck.change(SUMMARY, "text", { id: "title", value: "改过" }));
+    await seen(deck);
+    const back = await did(deck.post("/api/archive/restore", { id }));
+    deck.outside(HISTORY, raw => void (raw.applied[1].restore.patch.cuts = [{ page: "没有的页", cut: { at: 0, old: "", new: "" } }]));
+    await refused(deck, back, "没有的页 这一页已经不在了，撤销不了");
+  }));
+});
