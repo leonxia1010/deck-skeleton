@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pageName } from "../deck/names.ts";
 import { checkLeft, commentNames, Conflict, duplicates, listChanged, writeList } from "../deck/pages.ts";
+import { namesEver } from "./archive.ts";
 import { configOf, pageFiles, type Json, type Raw } from "./deck.ts";
 import type { Turned as Turn } from "./patch.ts";
 import { list, maybe, object, type Shaped, text } from "./shape.ts";
@@ -35,7 +36,7 @@ export function pagesSeen(root: string, seen: string[]): string[] {
 }
 
 export function namesUsed(root: string, history: readonly { file: string }[]): string[] {
-  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...history.filter(c => c.file.startsWith(DIR)).map(c => pageName(c.file))])];
+  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver(root), ...history.filter(c => c.file.startsWith(DIR)).map(c => pageName(c.file))])];
 }
 
 export function blankPage(langs: readonly string[], layout: string | null): Raw {

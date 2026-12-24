@@ -496,6 +496,22 @@ describe("改了什么、撤销这一处", () => {
       expect(deck.block(file, "zh", "c2-head")!.tbox).toBe("单店投入上限（万元）");
     }));
 
+  test("AI 干活时用户退回了存档：退回的那些不算 AI 改的，撤销 AI 也不动它们", () =>
+    Service.use(async deck => {
+      const start = (await deck.call("GET", "/api/archives")).body.timeline[0].id;
+      await deck.change(SUMMARY, "text", { id: "c2-head", value: "早先改的" });
+      deck.outside("deck.json", raw => void (raw.title = "早先的名字"));
+      await deck.call("GET", "/api/mtime");
+      const ask = await taken(deck, "m1", "summary", "标题改短", "title");
+      expect((await deck.post("/api/archive/restore", { id: start })).status).toBe(200);
+      setText(deck, SUMMARY, "title", "明年开 12 家店");
+      expect(reply(deck, ask, "好了").code).toBe(0);
+      const { did, left } = await askNow(deck, ask);
+      expect([did.map((d: Record<string, unknown>) => [d.what, d.page, d.block]), left]).toEqual([[["改字", "summary", "title"]], []]);
+      expect((await deck.post("/api/undo", { ask })).status).toBe(200);
+      expect([deck.block(SUMMARY, "zh", "title")!.tbox, deck.block(SUMMARY, "zh", "c2-head")!.tbox]).toEqual([TITLE, "单店投入上限（万元）"]);
+    }, dir => void spawn(["git", "init", "-q"], dir)));
+
   test("两个 AI 同时改两页：各记各的，各撤各的", () =>
     Service.use(async deck => {
       const before = forge(deck);

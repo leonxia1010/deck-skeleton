@@ -1,23 +1,28 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
+import { KEPT_AFTER_RESTORE, KEPT_AT_BUILD, KEPT_AT_PAGE_SAVE, whyUnavailable } from "../deck/archive.ts";
 import { reviewFile, write } from "../deck/edit.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { Conflict } from "../deck/pages.ts";
 import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
+import { differs, timeline } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { build, pageHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
-import { edit, editState, findAll, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo, undoAsk } from "./edit.ts";
+import { type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
 import { NotImported } from "./import.ts";
+import { Past } from "./past.ts";
+import { restore } from "./restore.ts";
 
 type Stamp = Map<string, string>;
 type Look = (root: string) => Promise<string[]>;
 
 const quiet = () => {};
 const KEEP_BUILDS = 8;
-const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/ask"];
+const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/ask", "/api/archive/restore"];
+const ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sources(root: string): Stamp {
@@ -74,6 +79,7 @@ export class ForgeService {
   private fonts = "";
   private line: Promise<unknown> = Promise.resolve();
   private readonly shown = new Shown();
+  private readonly past: Past;
   private readonly builds = new Map<string, string[] | null>();
   private pending: string[] = [];
   private made = 0;
@@ -83,6 +89,7 @@ export class ForgeService {
   private readonly index: string;
 
   constructor(readonly root: string, private readonly look: Look | null = null) {
+    this.past = new Past(root);
     this.review = join(root, "review");
     this.index = join(root, "index.html");
   }
@@ -111,12 +118,12 @@ export class ForgeService {
     return token;
   }
 
-  private async rebuildNow(tokens: string[] | null = null): Promise<unknown> {
+  private async rebuildNow(tokens: string[] | null = null, keptAt = KEPT_AT_BUILD): Promise<unknown> {
     const before = sources(this.root);
     const ours = tokens !== null && sameStamps(before, this.seen);
     let failed: unknown = null;
     try {
-      const { info, written } = await build(this.root, null, quiet);
+      const { info, written } = await build(this.root, null, quiet, ours ? KEPT_AT_PAGE_SAVE : keptAt);
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
@@ -205,7 +212,7 @@ export class ForgeService {
     });
   }
 
-  private async changeSource(req: Request, job: (body: ForgeJson) => object): Promise<Response> {
+  private async changeSource(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
     let body: ForgeJson;
     try {
       body = JSON.parse((await req.text()) || "null");
@@ -213,7 +220,7 @@ export class ForgeService {
       if (e instanceof SyntaxError) return json(400, { error: `请求里的内容不对：${e.message}` });
       throw e;
     }
-    return this.serial(() => json(200, job(body) as Obj)).catch(e => {
+    return this.serial(async () => json(200, (await job(body)) as Obj)).catch(e => {
       if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
       if (e instanceof BrokenFile) return json(409, { error: e.message });
       if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
@@ -224,6 +231,28 @@ export class ForgeService {
 
   private tokened<T extends { file?: string; files?: string[]; moves?: Record<string, string> }>(done: T, changed: boolean): T & { token: string | null } {
     return { ...done, token: changed ? this.wrote([...(done.files ?? []), ...(done.file === undefined ? [] : [done.file]), ...Object.entries(done.moves ?? {}).flat()]) : null };
+  }
+
+  private async rewound<T extends Done | Undone>(done: T, keptAt = KEPT_AT_PAGE_SAVE): Promise<object> {
+    if (!("change" in done) || done.change?.op !== "restore") return this.tokened(done, true);
+    await this.rebuildNow(null, keptAt);
+    return { ...done, token: null, reload: true };
+  }
+
+  private async archived(url: URL): Promise<Response> {
+    const id = url.searchParams.get("id") ?? "", path = url.pathname, page = url.searchParams.get("name") ?? "";
+    try {
+      return await this.serial(async () => {
+        if (path === "/api/archive/view") return reply(200, await this.past.view(id), "text/html; charset=utf-8");
+        if (path === "/api/archive/page") return json(200, await this.past.page(id, page));
+        if (path === "/api/archive/compare") return json(200, differs(this.root, id));
+        const unavailable = whyUnavailable(this.root);
+        return json(200, { unavailable, timeline: unavailable ? [] : timeline(this.root) });
+      });
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      return path === "/api/archive/view" ? reply(409, e.message, "text/plain; charset=utf-8") : json(409, { error: e.message });
+    }
   }
 
   private page(file: string): object {
@@ -252,8 +281,9 @@ export class ForgeService {
       return { src, token: this.wrote([src]) };
     });
     if (req.method === "POST" && path === "/api/ask") return this.changeSource(req, body => ({ ask: hand(this.root, body), ...overview(this.root) }));
-    if (req.method === "POST" && path === "/api/undo") return this.changeSource(req, body => this.tokened(undone(this.root, this.shown, body), true));
-    if (req.method === "POST" && path === "/api/redo") return this.changeSource(req, () => this.tokened(redo(this.root, this.shown), true));
+    if (req.method === "POST" && path === "/api/undo") return this.changeSource(req, body => this.rewound(undone(this.root, this.shown, body)));
+    if (req.method === "POST" && path === "/api/redo") return this.changeSource(req, () => this.rewound(redo(this.root, this.shown)));
+    if (req.method === "POST" && path === "/api/archive/restore") return this.changeSource(req, async body => this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE));
     if (req.method === "POST" && path === "/api/replace") return this.changeSource(req, body => {
       const done = replaceAll(this.root, body, this.shown);
       return this.tokened(done, done.files.length > 0);
@@ -264,6 +294,7 @@ export class ForgeService {
     if (path === "/api/review") return this.reviewState();
     if (path === "/api/edit") return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local }));
     if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));
+    if (ARCHIVED.includes(path)) return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });
     if (path === "/api/page") return this.changeSource(req, () => this.page(url.searchParams.get("file") ?? ""));
     if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");
     if (path === "/api/mtime") {
