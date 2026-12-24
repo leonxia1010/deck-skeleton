@@ -5,7 +5,7 @@ import { get, post, who } from "./dom.js";
 import { openMenu, type Spot } from "./menu.ts";
 import { say } from "./notice.ts";
 import type { Thread } from "./place.ts";
-import { commit, cur } from "./text.js";
+import { commit } from "./text.js";
 import { ai, changed, closed, flush, forAi, handed, msgs } from "./threads.js";
 
 type Waiter = { readonly id: string; readonly by: string; readonly since: string };
@@ -68,7 +68,7 @@ async function given({ id, msgs }: Thread, to?: string, again?: true): Promise<s
 }
 
 function unsavedInTheWay(): boolean {
-  if (cur) commit();
+  commit();
   if (sending || !(dirty().length || ops.length)) return sending;
   say("先保存或放弃没保存的改动，再用这个", ["保存", save]);
   return true;

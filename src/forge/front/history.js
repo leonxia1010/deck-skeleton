@@ -6,7 +6,7 @@ import { keptRows, startOver } from './kept.ts';
 import { languageName } from './menus.ts';
 import { say } from './notice.ts';
 import { pointAt } from './point.ts';
-import { commit, cur } from './text.js';
+import { commit } from './text.js';
 import { go, inMaster, showAt } from './ui.ts';
 import * as host from './host.ts';
 
@@ -14,7 +14,7 @@ var PER_PAGE = 200;
 var last = null, archives = null, opened = {}, shown = PER_PAGE;
 
 export function blocked() {
-  if (cur) commit();
+  commit();
   if (!dirty().length && !ops.length) return false;
   say(t('有 ' + unsaved() + ' 处没保存，先保存或放弃', unsaved() + ' unsaved, save or discard first'), [t('保存', 'Save'), save]);
   return true;

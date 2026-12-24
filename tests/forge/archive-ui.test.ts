@@ -200,6 +200,20 @@ describe.skipIf(!hasChrome())("改动历史里的存档（真浏览器）", () =
     expect(sources(dir)).toEqual(before);
   }));
 
+  test("讲稿打到一半，从对比条点退回：和从历史里点一样不让退，字还在", () => withDeck(async dir => {
+    const before = sources(dir);
+    await compares();
+    await go("summary");
+    await ui.openPanel("format");
+    await run(`document.querySelector('#rv .fe-note-words').focus()`);
+    await ui.selectNote();
+    await chrome.call("Input.insertText", { text: "打到一半" }, session);
+    await click("#fe-banner .fe-b", "退回");
+    await toast("1 处没保存，先保存或放弃");
+    expect([await menu(), (await ui.noteTexts())[0]]).toEqual([[], "打到一半"]);
+    expect(sources(dir)).toEqual(before);
+  }));
+
   test("稿子目录不是自己的 git 仓库时，历史里说清为什么没有存档", () => withDeck(async dir => {
     expect(existsSync(join(dir, ".git"))).toBe(false);
     await ui.openPanel("history");

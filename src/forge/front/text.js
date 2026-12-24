@@ -6,6 +6,7 @@ import { refresh } from './chrome.ts';
 import { dressCell } from './looks.ts';
 import { say } from './notice.ts';
 import { act, flush, opAt, pend, preview, put, record, seatWords, showClash, sourceOf, track } from './doc.js';
+import { settleNote } from './page-notes.ts';
 import { near, warnEl } from './pop.js';
 import * as host from './host.ts';
 
@@ -124,7 +125,7 @@ function begin(unit, r) {
 }
 export function start(unit, x, y) {
   if (cur && cur.el === unit) return;
-  if (cur) commit();
+  commit();
   var m = metaOf(unit);
   if (!m.file) return;
   var r = pend[m.key];
@@ -167,6 +168,7 @@ export function finish() {
 }
 export function textOf(unit) { var c = unit.cloneNode(true); [].forEach.call(c.querySelectorAll('.bu'), function (n) { n.remove(); }); return norm(c.textContent); }
 export function commit() {
+  settleNote();
   var s = cur;
   if (!s) return;
   var r = pend[s.key], value = read(s.el, r), empty = !textOf(s.el) && !s.el.querySelector('[data-field]');

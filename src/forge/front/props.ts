@@ -36,7 +36,7 @@ export function drawFormat(into: HTMLElement): void {
   if (sheet.parentNode !== into) into.replaceChildren(sheet);
   draw();
 }
-const where = () => [host.current().name, host.current().lang, inMaster(), host.current().index].join();
+const where = () => [host.current().name, host.current().lang, inMaster(), host.current().index, host.version()?.id].join();
 const blockNow = () => `${where()}|${pickedBlocks().map(node => node.dataset.id).join()}`;
 const keyNow = () => `${where()}|${heldKey(held())}|${chosen().length}`;
 export function follow(moving?: readonly number[][]): void {
@@ -145,7 +145,7 @@ function layerRows(node: Block, picks: readonly Element[], inside: boolean): Nod
   line.onmouseenter = () => hoverOn(node);
   line.onmouseleave = () => hoverOn(null);
   line.onclick = e => {
-    if (cur) commit();
+    commit();
     const others = pickedBlocks();
     if (locked) selectLocked(node);
     else select(!e.shiftKey ? [node] : others.includes(node) ? others.filter(other => other !== node) : [...others, node]);

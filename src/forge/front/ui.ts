@@ -85,7 +85,6 @@ export function full(): boolean {
 export function go(goal: Goal): void {
   if (goal.at === ui.view.at && goal.at !== "over") return;
   commit();
-  settleNote();
   setAsking(false);
   if (goal.at === "over") {
     if (!inMaster()) setOver(true);

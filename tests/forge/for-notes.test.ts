@@ -213,6 +213,43 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       expect(await ui.sections()).toEqual(["这一页", "整份稿"]);
     }));
 
+  test("讲稿打到一半换一版看：打的字先收下，切回来还在，能撤销、能存", () =>
+    withDeck(async dir => {
+      await go("summary");
+      const ways = [() => run(`[...document.querySelectorAll('#rv .fe-choice')].find(b => b.textContent === '对外').click()`), () => ui.command("audience", "对外"), () => version("external")];
+      for (const switches of ways) {
+        await rewriteNote(0, "打到一半");
+        await switches();
+        expect([await ui.noteTexts(), await unsaved()]).toEqual([[], 1]);
+        await version("internal");
+        await settled();
+        expect((await ui.noteTexts())[0]).toBe("打到一半");
+        await key("z", META);
+        expect([(await ui.noteTexts())[0], await unsaved()]).toEqual([FIRST, 0]);
+      }
+      await rewriteNote(0, "打到一半");
+      await version("external");
+      await save();
+      expect(read(dir, SUMMARY).zh.notes[0]).toEqual({ text: "打到一半" });
+    }));
+
+  test("讲稿打到一半标整页、点隐藏：先收下打的字，⌘Z 先撤标记和隐藏，再撤打的字", () =>
+    withDeck(async () => {
+      await go("summary");
+      await rewriteNote(0, "打到一半");
+      await ui.setReaders("只给对内看");
+      expect([await ui.readers(), await ui.toast()]).toEqual(["只给对内看", "整页标成只给对内看，⌘Z 能撤销"]);
+      await key("z", META);
+      expect([await ui.readers(), (await ui.noteTexts())[0], await unsaved()]).toEqual(["都能看", "打到一半", 1]);
+      await key("z", META);
+      expect([(await ui.noteTexts())[0], await unsaved()]).toEqual([FIRST, 0]);
+      await rewriteNote(0, "又打到一半");
+      await ui.command("page-hide-panel");
+      expect(await ui.isOn("page-hide-panel")).toBe(true);
+      await key("z", META);
+      expect([await ui.isOn("page-hide-panel"), (await ui.noteTexts())[0]]).toEqual([false, "又打到一半"]);
+    }));
+
   test("别处同时改了这一页的讲稿：保存时停下来问，选文件里的就用文件里的，选我的就写我的", () =>
     withDeck(async dir => {
       const elsewhere = (text: string) => {
