@@ -139,8 +139,8 @@ function draw(list) {
   [last && last.error, archives && (archives.error || archives.unavailable)].filter(Boolean).forEach(function (said) { list.appendChild(el('p', 'rv-hint', said)); });
   var j = last && !last.error ? last : { changes: [] };
   var entries = entriesOf(j).map(function (group) { return { ts: group[0].ts, node: function () { return group[0].batch ? batchRow(group, j) : oneRow(group[0], j); } }; });
-  if (archives && archives.timeline) entries = entries.concat(keptRows(archives, function () { draw(list); }).map(function (x) { return { ts: x.ts, node: function () { return x.node; } }; }));
-  entries = entries.map(function (x, k) { return { x: x, k: k }; }).sort(function (a, b) { return Date.parse(b.x.ts) - Date.parse(a.x.ts) || b.k - a.k; }).map(function (y) { return y.x; });
+  if (archives && archives.timeline) entries = keptRows(archives, function () { draw(list); }).map(function (x) { return { ts: x.ts, node: function () { return x.node; } }; }).concat(entries);
+  entries.sort(function (a, b) { return Date.parse(b.ts) - Date.parse(a.ts); });
   if (!entries.length && last && !last.error) list.appendChild(el('p', 'fe-nothing', t('还没有存过改动', 'No saved changes yet')));
   entries.slice(0, shown).forEach(function (x) { list.appendChild(x.node()); });
   if (entries.length <= shown) return;
