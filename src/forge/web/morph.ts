@@ -6,14 +6,22 @@ type Present = (block: HTMLElement) => boolean;
 
 export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is: Present, ms: number): { playing: Animation[]; end: () => void } {
   const playing: Animation[] = [], undo: (() => void)[] = [];
-  const REFERENCE = /(\bid="|url\((?:&quot;|")?#)([^")&]+)/g;
+  const sources = new Map<string, number>();
   const CLASS: Record<string, string> = { image: "picture", line: "line", table: "table", group: "group" };
   const PAINTS = ["fill", "stroke", "strokeWidth", "strokeDasharray", "fillOpacity"] as const;
 
   function play(el: Element, first: Keyframe, last: Keyframe): void {
     playing.push(el.animate([first, last], { duration: ms, easing: "cubic-bezier(.45,0,.25,1)" }));
   }
-  const look = (el: Element) => el.outerHTML.replace(/^<[^>]*>/, "").replace(REFERENCE, "$1");
+  function source(value: string | null): number {
+    if (value === null) return -1;
+    if (!sources.has(value)) sources.set(value, sources.size);
+    return sources.get(value)!;
+  }
+  function look(el: Element): string {
+    const said = (node: Element) => [...node.attributes].map(({ name, value }) => (name === "id" ? "" : `${name}=${name === "src" ? source(value) : value.replace(/url\(#[^)]+\)/g, "url(#)")}`));
+    return [el.textContent, ...[...el.querySelectorAll("*")].map(node => [node.tagName, ...said(node)].join(" "))].join("\n");
+  }
   const css = (el: Element) => el.getAttribute("style") ?? "";
 
   function sides(root: Element, present: Present): Side[] {
@@ -21,7 +29,7 @@ export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is:
       if (!(el instanceof HTMLElement) || !el.matches(".b,[data-bg]") || !present(el)) return [];
       const { kind = "", id } = el.dataset, own = !el.matches("[data-master],[data-bg]");
       if (own && kind === "group" && !el.style.width) return sides(el, present);
-      return [{ el, key: own && id && kind !== "chart" ? `${CLASS[kind] ?? "shape"} ${id}` : null, look: `${kind} ${css(el)} ${el.getAttribute("src") ?? ""} ${look(el)}` }];
+      return [{ el, key: own && id && kind !== "chart" ? `${CLASS[kind] ?? "shape"} ${id}` : null, look: `${kind} ${css(el)} ${source(el.getAttribute("src"))} ${look(el)}` }];
     });
   }
 
@@ -110,6 +118,14 @@ export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is:
     return `translate(${q.x - p.x * k}px,${q.y - p.y * k}px) scale(${k})`;
   }
 
+  function sameImage(a: Block, b: Block): boolean {
+    const [m, n] = [a, b].map(el => el.querySelector<HTMLImageElement>(":scope>div>img")), p = size(a), q = size(b);
+    if (!m || !n || m.getAttribute("src") !== n.getAttribute("src") || css(m.parentElement!) !== css(n.parentElement!) || m.style.transform !== n.style.transform) return false;
+    const share = ({ style }: HTMLImageElement, { w, h }: Size) => [number(style.left) / w, number(style.top) / h, number(style.width) / w, number(style.height) / h];
+    const old = share(m, p);
+    return share(n, q).every((value, k) => Math.abs(value - old[k]!) < 0.01);
+  }
+
   const angle = (transform: string) => number(/rotate\(([^)]+)deg\)/.exec(transform)?.[1]);
   function move(a: Block, b: Block): void {
     const [ax, ay] = corner(a), [bx, by] = corner(b), p = size(a), q = size(b);
@@ -126,7 +142,8 @@ export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is:
     const listed = (el: Element | null) => (el ? [el] : []), p = size(a), q = size(b), stretched = [stretch(p, q), stretch(q, p)] as const;
     const picture = (sa || ta || sb || tb) === null;
     if (picture) {
-      if (look(a) !== look(b)) mix(a, b, [...a.children], [...b.children], stretched, box => b.prepend(box));
+      if (sameImage(a, b)) play(b.firstElementChild!, { transform: stretched[1], transformOrigin: "0 0" }, { transform: "none", transformOrigin: "0 0" });
+      else if (look(a) !== look(b)) mix(a, b, [...a.children], [...b.children], stretched, box => b.prepend(box));
       return;
     }
     if (differ(sa, sb) && !(sa && sb && reshape(sa, sb))) mix(a, b, listed(sa), listed(sb), stretched, box => b.prepend(box));

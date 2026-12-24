@@ -83,7 +83,7 @@ const HELPERS = `(() => {
     end() { document.getAnimations().forEach(a => a.play()); },
     place(id) {
       const s = slide().getBoundingClientRect(), k = s.width / 960, n = slide().querySelector('.b[data-id="' + id + '"]:not([data-master])');
-      const shape = n.querySelector('path') || n, r = shape.getBoundingClientRect();
+      const shape = n.querySelector('path, img') || n, r = shape.getBoundingClientRect();
       return [r.left - s.left, r.top - s.top, r.width, r.height].map(v => Math.round(v / k));
     },
     seen(id) { const n = slide().querySelector('.b[data-id="' + id + '"]'); return +(+getComputedStyle(n).opacity).toFixed(2) * (getComputedStyle(n).visibility === 'visible'); },
@@ -151,6 +151,20 @@ describe.skipIf(!hasChrome())("网页放映：平滑切换（真浏览器）", (
     await open(deck({ "01-a": page([box("late", [300, 100, 50, 50])]), "02-b": page([box("late", [400, 100, 50, 50], { step: 1 })], MORPH), "03-c": page([box("late", [600, 100, 50, 50])], MORPH) }), "#3");
     await run(`(T.key('ArrowLeft'), T.at(0))`);
     expect([await run(`window.DECK.current().name`), await run(`T.seen('late')`), await places("late")]).toEqual(["b", 1, [[600, 100, 50, 50]]]);
+  });
+
+  test("同一张图放大：从原来的位置和大小滑过去；换了一张图，旧图淡出新图淡入", async () => {
+    const svg = (colour: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="${colour}"/></svg>`;
+    const dir = deck({ "01-a": page([{ id: "one", image: "assets/a.svg", bbox: [40, 40, 100, 100] }, { id: "two", image: "assets/a.svg", bbox: [40, 300, 100, 100] }]), "02-b": page([{ id: "one", image: "assets/a.svg", bbox: [500, 60, 300, 200] }, { id: "two", image: "assets/b.svg", bbox: [500, 300, 200, 200] }], MORPH) });
+    mkdirSync(join(dir, "assets"));
+    for (const [file, colour] of [["a", "red"], ["b", "blue"]] as const) writeFileSync(join(dir, "assets", `${file}.svg`), svg(colour));
+    await open(dir);
+    await run(`(T.key('ArrowRight'), T.at(0))`);
+    expect(await places("one")).toEqual([[40, 40, 100, 100]]);
+    const fading = `[...document.querySelectorAll('.slide.on .b[data-id="two"] .fz-mix > div')].map(n => { const s = window.DECK.current().el.getBoundingClientRect(), r = n.getBoundingClientRect(), k = s.width / 960; return [+(+getComputedStyle(n).opacity).toFixed(2), ...[r.left - s.left, r.top - s.top, r.width, r.height].map(v => Math.round(v / k))]; })`;
+    expect(await run(fading)).toEqual([[1, 40, 300, 100, 100], [0, 40, 300, 100, 100]]);
+    await run(`T.at(999.9)`);
+    expect([await places("one"), await run(fading)]).toEqual([[[500, 60, 300, 200]], [[0, 500, 300, 200, 200], [1, 500, 300, 200, 200]]]);
   });
 
   test("字号和字变了：旧字淡出新字淡入，两份一起挪", async () => {

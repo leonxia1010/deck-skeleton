@@ -147,7 +147,8 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
       play(from, [{ translate: "0 0" }, { translate: "-100% 0" }]);
     }
     const mine = ending, last = playing.at(-1);
-    if (last) last.finished.then(() => ending === mine && finish());
+    const done = () => ending === mine && finish();
+    if (last) last.finished.then(done, done);
     else finish();
   }
   D.step = d => {
