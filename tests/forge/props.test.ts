@@ -142,7 +142,7 @@ describe.skipIf(!hasChrome())("forge 版的属性面板、浮动工具条和选�
       await go("summary");
       await click("title", 0.1);
       await flipPanel();
-      expect([await ui.sections(), await ui.fieldValue("x")]).toEqual([["文本", "段落", "填充和外观", "位置和大小"], "56"]);
+      expect([await ui.sections(), await ui.fieldValue("x")]).toEqual([["文本", "段落", "填充和外观", "位置和大小", "给谁看"], "56"]);
       await ui.focusField("x");
       await type("120");
       await key("Enter");
@@ -173,19 +173,18 @@ describe.skipIf(!hasChrome())("forge 版的属性面板、浮动工具条和选�
       await key("Delete");
       expect(await run(`window.DECK.unsaved()`)).toBe(0);
       await run(`document.querySelector('#rv [data-cmd=master-edit-this]').click()`);
-      expect([await ui.inMaster(), await ui.picked(), await ui.sections()]).toEqual([true, "foot", ["文本", "段落", "填充和外观", "位置和大小"]]);
+      expect([await ui.inMaster(), await ui.picked(), await ui.sections()]).toEqual([true, "foot", ["文本", "段落", "填充和外观", "位置和大小", "给谁看"]]);
       await key("Escape");
       expect(await ui.sections()).toEqual(["母版"]);
     }));
 
-  test("什么都没选：面板列出图层、母版、这一页、整份稿；点图层选中那一块，讲稿和给谁看只写字", () =>
+  test("什么都没选：面板列出图层、母版、这一页、讲稿、整份稿；点图层选中那一块", () =>
     withDeck(async () => {
       await go("stores");
       expect(await ui.layerNames()).toEqual(["图层", "上半年先开 7 家，上海和深圳打头", "按城市列出新店数、开业时间和选址类型", "表格", "开业时间按签约进度估；选址类型取 2026 年回本最快的三类。", "母版", "图片", "云杉咖啡 2027 年开店计划", "页码"]);
-      expect(await ui.sections()).toEqual(["这一页", "整份稿"]);
-      expect(await run(`document.querySelectorAll('#rv .fe-facts :is(input, textarea)').length`)).toBe(0);
+      expect(await ui.sections()).toEqual(["这一页", "讲稿", "整份稿"]);
       await ui.pickLayer("stores");
-      expect([await ui.picked(), await ui.sections(), (await ui.items()).length]).toEqual(["stores", ["表格", "行", "位置和大小"], 7]);
+      expect([await ui.picked(), await ui.sections(), (await ui.items()).length]).toEqual(["stores", ["表格", "行", "位置和大小", "给谁看"], 7]);
       await ui.pickLayer("logo");
       expect([await ui.picked(), await ui.facts()]).toEqual([null, "这是母版里的，每一页都有去母版里改"]);
     }));

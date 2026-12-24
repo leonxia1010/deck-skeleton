@@ -8,6 +8,7 @@ import { icon } from './icons.ts';
 import { openMenu } from './menu.ts';
 import { layoutMenu, pageMenu } from './menus.ts';
 import { closeModal, openModal } from './modal.ts';
+import { readerNames } from '../audience.ts';
 import { say } from './notice.ts';
 import { commit, cur } from './text.js';
 import { count } from './threads.js';
@@ -106,12 +107,11 @@ export function paint(row) {
   box.appendChild(c);
   row._done = true;
 }
-export function whoName(list) { var v = (host.deck.versions || []).filter(function (x) { return list.indexOf(x.audience) >= 0; })[0]; return v ? v.name.zh || v.id : list.join('、'); }
 export function pageMarks(s) {
   var marks = el('span', 'fe-mk'), f = s.getAttribute('data-page-for');
   if (s.hasAttribute('data-hidden')) marks.appendChild(icon('eyeClosed'));
   if (f) {
-    var who = el('span', 'fe-for', whoName(f.split(' ')));
+    var who = el('span', 'fe-for', readerNames(host.deck.versions || [], f.split(' ')));
     who.title = '只给' + who.textContent;
     marks.appendChild(who);
   }
@@ -265,7 +265,8 @@ function emptyIn(list) {
   var gone = (host.deck.versions || []).filter(function (v) { return !list.some(function (p) { return !p.hidden && (!p.for || p.for.indexOf(v.audience) >= 0); }); });
   return gone.length ? '这样' + gone.map(function (v) { return '「' + (v.name.zh || v.id) + '」'; }).join('') + '就一页都不剩了，没做' : '';
 }
-function layOut(list, steps, msg) {
+export function langName(l) { return /^zh/.test(l) ? '中文' : /^en/.test(l) ? '英文' : l; }
+export function layOut(list, steps, msg) {
   var why = dupNames(pagesNow()) || (!list.length ? '至少要留一页，最后一页不能删' : '') || emptyIn(list);
   if (why) { say(why); return false; }
   act(steps);
@@ -277,7 +278,7 @@ export function hidePages(files) {
   var list = pagesNow(), on = !files.every(hiddenPage), turning = files.filter(function (f) { return hiddenPage(f) !== on; });
   if (!on) {
     var lacks = turning.map(function (f) { return host.deck.langs.filter(function (l) { return !isObj((work[f] || raws[f] || {})[l]); })[0]; }).filter(Boolean)[0];
-    if (lacks) { say('这一页没有' + (/^zh/.test(lacks) ? '中文' : /^en/.test(lacks) ? '英文' : lacks) + '，取消隐藏以后整份稿子拼不出来，先让 AI 补上'); return; }
+    if (lacks) { say('这一页没有' + langName(lacks) + '，取消隐藏以后整份稿子拼不出来，先让 AI 补上'); return; }
   }
   turning.forEach(function (f) { list[indexIn(list, f)].hidden = on; });
   layOut(list, turning.map(function (f) { return { file: f, op: on ? 'page-hide' : 'page-show' }; }), (on ? '隐藏了' : '取消隐藏了') + '第 ' + numbers(files, list) + ' 页，⌘Z 能撤销');

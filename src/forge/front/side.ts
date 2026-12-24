@@ -28,9 +28,9 @@ export function drawSide(): void {
   else panel.prepend(head);
   panel.classList.toggle("fe-comments", about);
   if (about) drawComments();
+  else if (side === "format") drawFormat(body);
   else {
     body.replaceChildren();
-    if (side === "format") drawFormat(body);
-    else history(body);
+    history(body);
   }
 }
