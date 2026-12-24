@@ -1,6 +1,6 @@
-type Stop = () => void;
-type Start = (el: HTMLElement) => Stop | void;
-type Deck = { web?: Record<string, string>; whenLive: (selector: string, start: Start) => Stop; repaint: () => void };
+import type { Live, Start, Stop } from "./live.ts";
+
+type Deck = Live & { web?: Record<string, string>; repaint: () => void };
 type Page = {
   when: (id: string, start: Start) => void;
   block: (id: string) => HTMLElement | null;
@@ -22,28 +22,18 @@ function forgeEffects(given: readonly string[]): void {
     return `${text(rules.filter(named))}\n@scope{${text(rules.filter(rule => !named(rule)))}}`;
   }
 
-  function start(slide: HTMLElement): Stop | void {
+  D.dress = slide => {
     const { css = "", js = "" } = slide.dataset, style = D.web?.[css], script = D.web?.[js];
     if (style === undefined && script === undefined) return;
     const still = [...slide.childNodes], sheet = document.createElement("style"), dropped: Stop[] = [];
-    const copies = () => still.map(node => node.cloneNode(true));
-    let gone = false, held: ChildNode[] = [];
+    let gone = false;
+    slide.replaceChildren(...still.map(node => node.cloneNode(true)), sheet);
     sheet.textContent = scoped(style ?? "");
-    slide.replaceChildren(...copies(), sheet);
     const acting = () => sheet.parentNode === slide;
     slide.cloneNode = deep => {
       const copy = Element.prototype.cloneNode.call(slide, deep && !acting()) as HTMLElement;
-      if (deep && acting()) copy.append(...copies());
+      if (deep && acting()) copy.append(...still.map(node => node.cloneNode(true)));
       return copy;
-    };
-    const rest = () => {
-      if (!acting()) return;
-      held = [...slide.childNodes];
-      slide.replaceChildren(...still);
-    };
-    const back = () => {
-      if (held.length) slide.replaceChildren(...held);
-      held = [];
     };
     const numbers = (nodes: readonly ChildNode[]) => nodes.flatMap(node => (node instanceof Element ? [...node.querySelectorAll('[data-field="page"]')] : []));
     const renumber = () => {
@@ -51,8 +41,6 @@ function forgeEffects(given: readonly string[]): void {
       numbers(still).forEach((field, k) => (field.textContent = now[k]?.textContent ?? ""));
     };
     document.addEventListener("deck:version", renumber);
-    addEventListener("beforeprint", rest);
-    addEventListener("afterprint", back);
 
     function tried<T>(job: () => T): T | undefined {
       try {
@@ -81,23 +69,11 @@ function forgeEffects(given: readonly string[]): void {
       gone = true;
       dropped.forEach(drop => drop());
       document.removeEventListener("deck:version", renumber);
-      removeEventListener("beforeprint", rest);
-      removeEventListener("afterprint", back);
-      rest();
+      if (acting()) slide.replaceChildren(...still);
       Reflect.deleteProperty(slide, "cloneNode");
       D.repaint();
     };
-  }
-  const watch = () => D.whenLive("[data-css],[data-js]", start);
-  const begin = () => void document.fonts.ready.then(() => {
-    let drop = watch();
-    document.addEventListener("deck:swap", () => {
-      drop();
-      drop = watch();
-    });
-  });
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", begin);
-  else begin();
+  };
 }
 
 export const EFFECTS_SCRIPT = `(${forgeEffects.toString()})(${JSON.stringify(EFFECT_GIVEN)});`;

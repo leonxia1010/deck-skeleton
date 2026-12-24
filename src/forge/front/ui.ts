@@ -100,6 +100,7 @@ export function go(goal: Goal): void {
 
 function setOver(on: boolean): void {
   over = on;
+  host.hush("over", on);
   if (on) {
     dropSels();
     enter({ is: "idle" });
@@ -115,6 +116,7 @@ export function closeOverview(): void {
 
 function arrive(next: Edit | Master | Show): void {
   base = next;
+  host.hush("edit", next.at !== "show");
   document.body.classList.remove("bare");
   document.body.classList.toggle("sh", next.at !== "show");
   document.body.classList.toggle("fe-master", next.at === "master");
@@ -288,6 +290,7 @@ export function flipSide(panel: Panel): void {
 export function enter(next: Mode): void {
   if (next.is === mode.is && (next.is === "idle" || next.for === (mode as typeof next).for)) return;
   mode = next;
+  host.hush("pick", next.is === "pick");
   if (next.is === "pick" && lookingBack()) flip();
   document.body.classList.toggle("rv-pick", next.is === "pick");
   showMode();

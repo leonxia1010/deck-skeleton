@@ -1,0 +1,179 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
+import { ForgeService } from "../../src/forge/serve.ts";
+import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { PNG_BASE64 } from "../template.ts";
+import { midReload, Ui } from "./ui.ts";
+
+type Raw = Record<string, unknown>;
+const CLI = join(REPO, "src", "forge", "cli.ts");
+const CSS = "assets/web/show.css", JS = "assets/web/show.js", HTML = "assets/web/demo.html", POSTER = "assets/web/dot.png";
+const WEB = { css: CSS, js: JS };
+const DEMO = `<!doctype html><meta charset="utf-8"><style>body{margin:0}</style><button style="width:100%;height:160px">点</button><script>const say = what => parent.postMessage({ demo: what }, "*"); say("live"); document.querySelector("button").onclick = () => say("hit"); setInterval(() => say("tick"), 40);</script>`;
+const COUNT = `(window.log ??= []).push("run"); page.when("n", () => { const [number] = page.runs("n"); let k = 0; log.push("in"); setInterval(() => { number.textContent = String(++k % 50); window.ticks = (window.ticks || 0) + 1; }, 40); return () => log.push("out"); });`;
+const demo = (more: Raw = {}): Raw => ({ id: "demo", html: HTML, bbox: [500, 100, 300, 200], poster: POSTER, ...more });
+const num = (more: Raw = {}): Raw => ({ id: "n", tbox: "1280", bbox: [100, 360, 300, 60], st: "30pt", ...more });
+const card = (more: Raw = {}): Raw => ({ id: "card", rect: "", bbox: [100, 120, 200, 100], fill: "#accent1", ...more });
+const page = (blocks: Raw[], more: Raw = {}): Raw => ({ ...more, zh: { blocks } });
+
+afterAll(cleanUp);
+
+function put(dir: string, files: Record<string, string | Uint8Array>): void {
+  for (const [file, body] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), body);
+  }
+}
+function deck(pages: Raw[], files: Record<string, string> = {}): string {
+  const dir = tempDir("forge-live-");
+  put(dir, { "deck.json": JSON.stringify({ title: "活的时候" }), "deck.forge": JSON.stringify({ schema: "deck.v1", width: 960, height: 540, langs: ["zh"], theme: { colors: { accent1: "#336699", accent2: "#CC3300" } } }), [HTML]: DEMO, [POSTER]: Buffer.from(PNG_BASE64, "base64"), [CSS]: "", [JS]: COUNT, ...files });
+  pages.forEach((p, k) => put(dir, { [`pages/0${k + 1}-p${k + 1}.forge`]: JSON.stringify(p) }));
+  return dir;
+}
+function built(dir: string, ...args: string[]): string {
+  const done = spawn([process.execPath, CLI, "build", dir, ...args], dir);
+  expect([done.code, done.err]).toEqual([0, ""]);
+  return asUri(join(dir, /已拼好 (\S+)：/.exec(done.out)![1]!));
+}
+
+describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活", () => {
+  let chrome: Chrome, session: string;
+  const run = (js: string) => evaluate(chrome, session, js), ui = new Ui(run);
+  const LISTEN = `window.heard = []; addEventListener("message", e => { if (e.data && e.data.demo) heard.push(e.data.demo); });`;
+  const HERE = `document.querySelector("#stage > .slide.on")`;
+  const alive = `[...document.querySelectorAll(".fz-web")].filter(h => h.shadowRoot && h.shadowRoot.querySelector("iframe")).length`;
+  const key = (k: string) => run(`void document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true }))`);
+  const centre = (css: string): Promise<[number, number]> => run(`(() => { const r = ${HERE}.querySelector(${JSON.stringify(css)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+
+  async function open(url: string): Promise<void> {
+    await run(`window.oldPage = true`);
+    await chrome.call("Page.navigate", { url }, session);
+    await until("页面拼好", () => run(`!window.oldPage && document.readyState === "complete" && !!window.DECK && !!window.DECK.whenLive`).catch(midReload));
+    await run(`document.fonts.ready.then(() => 1)`);
+  }
+  async function click(x: number, y: number): Promise<void> {
+    for (const type of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, session);
+  }
+  async function serving(dir: string, body: (base: string) => Promise<void>): Promise<void> {
+    const service = new ForgeService(dir);
+    await service.start();
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+    try {
+      await body(`http://127.0.0.1:${server.port}`);
+    } finally {
+      server.stop(true);
+    }
+  }
+  async function present(base: string, extra = ""): Promise<void> {
+    await open(`${base}/?nofs${extra}#1`);
+    await until("进编辑视图", () => ui.editing());
+    await ui.setView("show");
+  }
+  async function resting(): Promise<unknown> {
+    await run(`(heard.length = 0, window.ticks = 0)`);
+    await Bun.sleep(300);
+    return run(`[${alive}, heard.length, window.ticks, ${HERE}.querySelector("[data-id=n]").textContent.trim()]`);
+  }
+  const bothAlive = () => until("两样都活", () => run(`${alive} === 1 && heard.includes("tick") && window.ticks > 0`));
+  const STILL = [0, 0, 0, "1280"];
+
+  beforeAll(async () => {
+    chrome = Chrome.open(tempDir("forge-live-chrome-"));
+    session = await openPage(chrome);
+    await chrome.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, session);
+    await chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: LISTEN }, session);
+  });
+  afterAll(async () => {
+    await chrome?.close();
+  });
+
+  test("放映时按 Tab 看那时的、开总览、挑批注位置：底下那一页停住，是原来的字；回来接着活", async () => {
+    const dir = deck([page([num(), demo()], { web: WEB })]);
+    spawn(["git", "init", "-q"], dir);
+    await serving(dir, async base => {
+      const { timeline } = await (await fetch(`${base}/api/archives`)).json() as { timeline: { id: string }[] };
+      put(dir, { "pages/01-p1.forge": JSON.stringify(page([num(), demo(), card()], { web: WEB })) });
+      await fetch(`${base}/api/mtime`);
+      await open(`${base}/?nofs`);
+      await run(`sessionStorage.setItem("deck-forge-compare:" + location.pathname, ${JSON.stringify(timeline.at(-1)!.id)})`);
+      await present(base, "&again");
+      await until("对比条", () => run(`/存档对比/.test(document.body.textContent)`));
+      for (const [there, shown, back] of [["Tab", "fe-then", "Tab"], ["o", "fe-overview", "o"], ["c", "rv-pick", "Escape"]] as const) {
+        await bothAlive();
+        await key(there);
+        await until(shown, () => run(`document.body.classList.contains("${shown}")`));
+        expect([shown, await resting()]).toEqual([shown, STILL]);
+        await key(back);
+      }
+      await bothAlive();
+    });
+  });
+
+  test("发出去的网页开着总览，底下那一页也停住", async () => {
+    await open(built(deck([page([num(), demo()], { web: WEB })]), "--final"));
+    await bothAlive();
+    await key("Escape");
+    expect(await resting()).toEqual(STILL);
+    await key("Escape");
+    await bothAlive();
+  });
+
+  test("放映时按 C 点网页块：和点图片一样开批注框，块里的按钮没被点到", async () => {
+    await serving(deck([page([demo(), { id: "pic", image: POSTER, bbox: [100, 100, 200, 200] }])]), async base => {
+      const got: unknown[] = [];
+      for (const id of ["pic", "demo"]) {
+        await present(base, `&${id}`);
+        await until("活", () => run(`heard.includes("tick")`));
+        await key("c");
+        await click(...await centre(`[data-id=${id}]`));
+        await Bun.sleep(200);
+        got.push(await run(`[document.querySelector(".fe-cbox").classList.contains("open"), document.body.classList.contains("rv-pick"), heard.includes("hit")]`));
+      }
+      expect(got).toEqual([[true, false, false], [true, false, false]]);
+    });
+  });
+
+  test("正在滑的时候打印：只印新的一页，停在放完的样子", async () => {
+    await open(built(deck([page([card(), num()]), page([card({ bbox: [100, 300, 400, 200] }), num({ tbox: "900" })], { transition: "morph" })])));
+    await run(`addEventListener("beforeprint", () => (window.printed = [document.querySelectorAll(".fz-ghost, .fz-gone").length, document.getAnimations().length, ${HERE}.innerText.trim()]))`);
+    await key("ArrowRight");
+    expect(await run(`document.querySelectorAll(".fz-ghost").length`)).toBeGreaterThan(0);
+    await chrome.call("Page.printToPDF", {}, session);
+    expect(await run(`window.printed`)).toEqual([0, 0, "900"]);
+  });
+
+  test("打开就停在这一页、从别的页翻到：网页块都只装一次", async () => {
+    const { identifier } = await chrome.call("Page.addScriptToEvaluateOnNewDocument", { source: `const { set, ...rest } = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "srcdoc"); Object.defineProperty(HTMLIFrameElement.prototype, "srcdoc", { ...rest, set(html) { made.count++; set.call(this, html); } }); window.made = { count: 0 };` }, session);
+    try {
+      await open(built(deck([page([num(), demo()], { web: WEB }), page([card()]), page([num(), demo()], { web: WEB })])));
+      const loads = async () => {
+        await bothAlive();
+        await Bun.sleep(300);
+        return run(`made.count`);
+      };
+      const first = await loads();
+      await key("ArrowRight");
+      await run(`(heard.length = 0, window.ticks = 0)`);
+      await key("ArrowRight");
+      expect([first, await loads()]).toEqual([1, 2]);
+    } finally {
+      await chrome.call("Page.removeScriptToEvaluateOnNewDocument", { identifier }, session);
+    }
+  });
+
+  test("滑到一半按下一步：写了 web 的页，那一块照样有进入动画", async () => {
+    await open(built(deck([page([num({ bbox: [100, 100, 300, 60] })]), page([num(), card({ step: 1, enter: "fly" })], { web: WEB, transition: "morph" })])));
+    await key("ArrowRight");
+    await key("ArrowRight");
+    expect(await run(`[DECK.stepAt(), ${HERE}.querySelector("[data-id=card]").getAnimations().length, ${HERE}.querySelectorAll("style").length]`)).toEqual([1, 1, 1]);
+  });
+
+  test("讲者窗口带着往回翻到有 step 的页：照样滑，停在讲者那一步", async () => {
+    await open(built(deck([page([card(), num({ step: 1 })], { transition: "fade" }), page([card({ bbox: [500, 300, 200, 100] })], { transition: "morph" })])) + "#2");
+    await run(`postMessage({ kind: "deck-pv", deck: DECK.id, type: "go", index: 0, page: "p1", lang: "zh", step: 1, ver: DECK.version() }, "*")`);
+    await until("翻过去", () => run(`DECK.current().index === 0`));
+    expect(await run(`[DECK.stepAt(), document.getAnimations().filter(a => a.effect.target.dataset.id === "card").length, ${HERE}.querySelectorAll(".fz-wait").length]`)).toEqual([1, 1, 0]);
+  });
+});

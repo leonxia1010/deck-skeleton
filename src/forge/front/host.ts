@@ -1,3 +1,5 @@
+import type { Quiet } from "../web/live.ts";
+
 export type Current = { readonly index: number; readonly lang: string; readonly el: HTMLElement; readonly name: string | null };
 export type Anchor = { e: string | null; tag: string; text: string };
 export type Box = { x: number; y: number; w: number; h: number };
@@ -43,6 +45,7 @@ type Borrowed = Facts & Partial<Handles> & {
   restep?: () => void;
   setStep?: (n: number) => void;
   setNotes?: (on: boolean) => void;
+  hush: (why: Quiet, on: boolean) => void;
 };
 
 const D = (globalThis as unknown as { DECK: Borrowed }).DECK;
@@ -67,6 +70,7 @@ export const showAllSteps = () => D.setStep?.(Infinity);
 export const renumber = () => D.renumber?.();
 export const inVersion = (section: Element) => !D.inVersion || D.inVersion(section);
 export const anchorOf = (node: Element) => D.at?.(node);
+export const hush = (why: Quiet, on: boolean) => D.hush(why, on);
 export const servedMtime = () => D.servedMtime;
 
 export const pages = (): readonly string[] => D.pages;

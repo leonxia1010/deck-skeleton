@@ -23,6 +23,7 @@ export const comparing = (): Diff | null => diff;
 export const lookingBack = (): boolean => past !== null;
 export const pageSeen = (): HTMLElement => past?.node ?? host.current().el;
 function paint(): void {
+  host.hush("then", past !== null);
   document.body.classList.toggle("fe-then", past !== null);
   frameKept();
   drawBanner();
