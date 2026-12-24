@@ -1,38 +1,53 @@
 type Stop = () => void;
 type Start = (el: HTMLElement) => Stop | void;
-type Deck = { web?: Record<string, string>; still?: () => void; whenLive?: (selector: string, start: Start) => void };
+type Rule = { selector: string; start: Start; running: Map<HTMLElement, Stop | void> };
+type Deck = { web?: Record<string, string>; still?: () => void; whenLive?: (selector: string, start: Start) => Stop };
 
 function forgeLive(): void {
   const D = (globalThis as unknown as { DECK: Deck }).DECK;
   const stage = document.getElementById("stage")!, body = document.body;
-  const rules: { selector: string; start: Start; running: Map<HTMLElement, Stop | void> }[] = [];
+  const rules = new Set<Rule>();
   const frames = new Set<HTMLIFrameElement>();
-  let frozen = false;
-  const quiet = () => frozen || body.classList.contains("sh") || body.classList.contains("pv");
+  let frozen = false, settling = false, printing = false;
+  const quiet = () => frozen || body.classList.contains("sh") || body.classList.contains("pv") || stage.classList.contains("fz-glide");
   const seen = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest(".fz-wait");
-  function settle(): void {
-    const slide = quiet() ? null : stage.querySelector<HTMLElement>(":scope > .slide.on");
-    for (const { selector, start, running } of rules) {
-      const live = slide ? [slide, ...slide.querySelectorAll<HTMLElement>(selector)].filter(el => el.matches(selector) && seen(el)) : [];
-      for (const [el, stop] of [...running]) {
-        if (live.includes(el)) continue;
-        running.delete(el);
-        if (stop) stop();
+  function settle(starting: boolean): void {
+    if (settling || printing) return;
+    settling = true;
+    try {
+      const slide = quiet() ? null : stage.querySelector<HTMLElement>(":scope > .slide.on");
+      for (const { selector, start, running } of rules) {
+        const live = slide ? [slide, ...slide.querySelectorAll<HTMLElement>(selector)].filter(el => el.matches(selector) && seen(el)) : [];
+        for (const [el, stop] of [...running]) {
+          if (live.includes(el)) continue;
+          running.delete(el);
+          if (stop) stop();
+        }
+        if (starting) for (const el of live) if (!running.has(el)) running.set(el, start(el));
       }
-      for (const el of live) if (!running.has(el)) running.set(el, start(el));
+    } finally {
+      settling = false;
     }
   }
   D.whenLive = (selector, start) => {
-    rules.push({ selector, start, running: new Map() });
-    settle();
+    const rule: Rule = { selector, start, running: new Map() };
+    rules.add(rule);
+    settle(true);
+    return () => {
+      rules.delete(rule);
+      for (const stop of rule.running.values()) if (stop) stop();
+    };
   };
   const still = D.still;
   D.still = () => {
     frozen = true;
     if (still) still();
-    settle();
+    settle(false);
   };
-  const watch = new MutationObserver(settle);
+  document.addEventListener("deck:show", () => settle(false), true);
+  addEventListener("beforeprint", () => void (printing = true));
+  addEventListener("afterprint", () => void (printing = false));
+  const watch = new MutationObserver(() => settle(true));
   watch.observe(body, { attributes: true, attributeFilter: ["class", "data-aud"] });
   watch.observe(stage, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 

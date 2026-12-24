@@ -24,9 +24,9 @@ function tile(page: HTMLElement, index: number): HTMLElement {
   marks.querySelector(".fe-said-count")!.lastChild!.textContent = said || "";
   picture.style.aspectRatio = host.deck.size.join("/");
   picture.inert = true;
-  foot.append(el("b", "", `${index + 1}`), el("span", "fe-tile-name", titleOf(page)), marks);
   button.append(picture, foot);
   paint(button);
+  foot.append(el("b", "", `${index + 1}`), el("span", "fe-tile-name", titleOf(picture.querySelector(".slide"))), marks);
   button.onclick = () => {
     closeOverview();
     host.show(index);

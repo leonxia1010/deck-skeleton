@@ -55,7 +55,7 @@ function placed(here: readonly string[], then: readonly string[], file: string, 
 }
 
 function imagesBack(root: string, id: string, page: Raw, then: string): Files {
-  const used = new Set(imagesIn(page).flatMap(path => [path, ...(/\.html?$/i.test(path) ? webFilesIn(then, path) : [])]).map(folded));
+  const used = new Set(imagesIn(page).flatMap(path => [path, ...(/\.(html?|css)$/i.test(path) ? webFilesIn(then, path) : [])]).map(folded));
   return [...filesIn(root, id)].flatMap(([path, blob]) => (used.has(folded(path)) && !existsSync(join(root, path)) ? [{ path, old: null, new: blob }] : []));
 }
 

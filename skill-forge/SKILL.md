@@ -70,6 +70,7 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 
 - 页面写在 `pages/`，一页一个 `.forge` 文件。全稿共用的尺寸、语言、主题色、样式名、参考线、母版、版式写在 `deck.forge`。标题、版本、导出名、客户模板写在 `deck.json`。图片放 `assets/`。
 - 要放动画、能点能拖的图、视频，用网页块：HTML 放 `assets/web/`，页面里写 `"html"`。放映时能动，PPTX 和 PDF 里是一张静止图。写法见 `references/forge-conventions.md` 的「网页块」。
+- 要让标题、数字、卡片这些普通块在放映时动起来（鼠标放上去、数字滚动、循环动画），在页面上写 `"web"`，挂这一页自己的 CSS 和 JS。块在 PPT 里照样能改，画的是静止的样子。写法见同一份约定的「普通块上的网页效果」。
 - 新稿子自带几页示范页。看懂写法后，写自己的页面前把示范页、`assets/logo.svg` 和 `assets/web/` 换掉，改掉 `deck.forge` 的主题色和母版。
 - `skeleton/` 不手改。骨架有问题，告诉用户去骨架的开发仓库改。
 - 每改一轮就拼一次，拼完打开到改的那一页给用户看：`index.html#页号`。其他语言是 `#页号/en`。开着 `serve` 时不用拼，页面自己刷新。
