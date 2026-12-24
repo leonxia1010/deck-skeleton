@@ -167,6 +167,27 @@ describe.skipIf(!hasChrome())("改动历史里的存档（真浏览器）", () =
     expect([await titleSeen(), await sideOn(), await ui.readerTags()]).toEqual([NOW, "现在的", ["对内"]]);
   }));
 
+  const box = (css: string) => run(`(({ left, top, right, bottom }) => ({ left, top, right, bottom }))(document.querySelector(${js(css)}).getBoundingClientRect())`) as Promise<Record<"left" | "top" | "right" | "bottom", number>>;
+  const sized = async (width: number, body: () => Promise<void>) => {
+    const size = (width: number) => chrome.call("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false }, session);
+    await size(width);
+    try {
+      await body();
+    } finally {
+      await size(1440);
+    }
+  };
+
+  test("窗口窄时点「整份退回」：换成的那句确认整句都在窗口里", () => sized(1260, () => withDeck(async () => {
+    await go("summary");
+    await openHistory();
+    await onKept(-1, "退回");
+    await opened("整份退回");
+    await click("#fe-pop.open .fe-mi", "整份退回");
+    await opened(SURE);
+    expect((await box("#fe-pop")).right).toBeLessThanOrEqual(1252);
+  })));
+
   test("现在删掉的页也能看那时的，再放回原来的位置；别的页一个字节都没动", () => withDeck(async (dir, first) => {
     const before = sources(dir);
     await compares();
