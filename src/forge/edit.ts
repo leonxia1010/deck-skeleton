@@ -209,7 +209,7 @@ function merge(now: Json | undefined, from: Json | undefined, to: Json | undefin
     const out: Raw = { ...now };
     for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
       if (same(from[k], to[k])) continue;
-      const got = (k === "notes" ? mergeNotes : merge)(now[k], from[k], to[k]);
+      const got = mergeKey(k, now[k], from[k], to[k]);
       if (got === CLASH) return CLASH;
       if (got === undefined) delete out[k];
       else out[k] = got;
@@ -242,10 +242,12 @@ function mergeNotes(now: Json | undefined, from: Json | undefined, to: Json | un
   return out;
 }
 
-function putFirst(o: Raw, key: string, value: Json): void {
-  const rest = Object.entries(o);
-  for (const [k] of rest) delete o[k];
-  Object.assign(o, { [key]: value }, Object.fromEntries(rest));
+const mergeKey = (key: string, ...sides: Parameters<typeof merge>) => (key === "notes" ? mergeNotes : merge)(...sides);
+
+function putAfter(o: Raw, prev: string | null, key: string, value: Json): void {
+  const rest = Object.entries(o).filter(([k]) => k !== key), at = rest.findIndex(([k]) => k === prev) + 1;
+  for (const k of Object.keys(o)) delete o[k];
+  Object.assign(o, Object.fromEntries(rest.toSpliced(at, 0, [key, value])));
 }
 
 function slotFor(list: Raw[], step: Step): number {
@@ -264,11 +266,14 @@ export function apply(doc: Doc, id: string, steps: readonly Step[], forward: boo
     const spot = find(blocks, id);
     const block = id === PAGE ? doc.raw : spot?.list[spot.k];
     if (step.key !== undefined) {
-      const got = block ? merge(block[step.key], step[from], step[to]) : CLASH;
+      const node = id === PAGE && step.lang ? doc.raw[step.lang] : block;
+      const got = isRaw(node) ? mergeKey(step.key, node[step.key], step[from], step[to]) : CLASH;
       if (got === CLASH) throw new Conflict(moved(step.lang));
-      if (got === undefined) delete block![step.key];
-      else if (block === doc.raw && !(step.key in block)) putFirst(block, step.key, got);
-      else block![step.key] = got;
+      const o = node as Raw, { key, prev } = step;
+      if (got === undefined) delete o[key];
+      else if (prev === null || (prev !== undefined && prev in o)) putAfter(o, prev, key, got);
+      else if (key in o || o !== doc.raw) o[key] = got;
+      else putAfter(o, null, key, got);
       continue;
     }
     if (!same(block, step[from])) throw new Conflict(moved(step.lang));
@@ -282,6 +287,12 @@ export function apply(doc: Doc, id: string, steps: readonly Step[], forward: boo
 
 function keyStep(lang: string, block: Raw, key: string, value: Json): Step {
   return key in block ? { lang, key, old: block[key]!, new: value } : { lang, key, new: value };
+}
+
+function turnStep(lang: string, node: Raw, key: string, value: Json | undefined): Step {
+  if (value !== undefined) return keyStep(lang, node, key, value);
+  const keys = Object.keys(node);
+  return { lang, key, prev: keys[keys.indexOf(key) - 1] ?? null, old: node[key]! };
 }
 
 function synced(doc: Doc, edit: Edit, block: Raw, key: string, value: Json): Step[] {
@@ -535,14 +546,14 @@ function layoutSteps(deck: Raw, doc: Doc, edit: Edit): Step[] {
   if (v !== null) layoutThere(deck, v);
   const old = doc.raw.layout ?? null;
   if (same(old, v)) return [];
-  return [{ lang: "", key: "layout", ...(old === null ? {} : { old }), ...(v === null ? {} : { new: v }) }];
+  return [turnStep("", doc.raw, "layout", v ?? undefined)];
 }
 
 function hideSteps(doc: Doc, e: Edit): Step[] {
   const on = e.op === "page-hide";
   if (doc.part.kind !== "page") throw new BadRequest(`隐藏要写在页面文件上，不是 ${DECK_FILE}`);
   if ((doc.raw.hidden === true) === on) return [];
-  return [{ lang: "", key: "hidden", ...(doc.raw.hidden === undefined ? {} : { old: doc.raw.hidden }), ...(on ? { new: true } : {}) }];
+  return [turnStep("", doc.raw, "hidden", on ? true : undefined)];
 }
 
 function versionsOf(root: string, langs: string[]): Version[] {
@@ -550,7 +561,7 @@ function versionsOf(root: string, langs: string[]): Version[] {
 }
 
 function forStep(lang: string, node: Raw, who: Json): Step[] {
-  return same(readersOf(node.for) as Json, who) ? [] : [{ lang, key: "for", ...(node.for === undefined ? {} : { old: node.for }), ...(who === null ? {} : { new: who }) }];
+  return same(readersOf(node.for) as Json, who) ? [] : [turnStep(lang, node, "for", who ?? undefined)];
 }
 
 function markSteps(root: string, doc: Doc, e: Edit): Step[] {
@@ -575,7 +586,7 @@ function noteSteps(root: string, doc: Doc, e: Edit): Step[] {
   const lost = next.flatMap(n => readersOf(n.for) ?? []).find(a => !was.has(a) && !known.includes(a));
   if (lost !== undefined) throw new Conflict(`没有哪个版本带着只给${readerNames(versions, [lost])}看的讲稿，标了哪个版本都看不到`);
   if (same(now, next)) return [];
-  return [{ lang: e.lang, key: e.lang, old: side.notes === undefined ? {} : { notes: side.notes }, new: next.length ? { notes: next } : {} }];
+  return [turnStep(e.lang, side, "notes", next.length ? next : undefined)];
 }
 
 function stillFits(root: string, doc: Doc, op: Recorded, before: ReadonlySet<string>, verb: string): void {
@@ -772,7 +783,7 @@ export function renameIn(docs: readonly Doc[], was: string, now: string, from: J
   layoutHere(deck, was, verb);
   nameFree(deck, now, verb);
   const layer = layouts[was]!;
-  if (isRaw(layer) && from !== undefined && forward && layer.from === undefined) putFirst(layer, "from", from);
+  if (isRaw(layer) && from !== undefined && forward && layer.from === undefined) putAfter(layer, null, "from", from);
   if (isRaw(layer) && from !== undefined && !forward && same(layer.from, from)) delete layer.from;
   deck.raw.layouts = Object.fromEntries(names.map(name => (name === was ? [now, layer] : [name, layouts[name]!])));
   const moved = pages.filter(p => p.raw.layout === was);
@@ -958,10 +969,8 @@ function stepsFor(root: string, doc: Doc, e: Edit, deck: Raw): Step[] {
   return stepsOf(root, doc, e, block, deck).filter(s => s.key === undefined || !same(s.old, s.new));
 }
 
-const noteStep = (s: Step): [Raw[], Raw[]] => [notesIn({ on: s.old ?? null }, "on"), notesIn({ on: s.new ?? null }, "on")];
-
 function notesChanged(s: Step): [Raw[], Raw[]] {
-  const [was, now] = noteStep(s);
+  const [was, now] = [s.old, s.new].map(v => (Array.isArray(v) ? (v as Raw[]) : [])) as [Raw[], Raw[]];
   let top = 0, tail = 0;
   while (top < Math.min(was.length, now.length) && same(was[top], now[top])) top++;
   while (tail < Math.min(was.length, now.length) - top && same(was.at(-1 - tail), now.at(-1 - tail))) tail++;
@@ -982,11 +991,18 @@ function whatOf(root: string, doc: Doc, e: Edit, steps: readonly Step[]): string
   return mine && mine.old !== undefined && size(mine.old) !== size(mine.new) ? "改大小" : undefined;
 }
 
+function resumed(before: readonly Step[], steps: readonly Step[]): Step[] {
+  return steps.map(s => {
+    const prev = before.find(x => x.lang === s.lang && x.key === s.key)?.prev;
+    return prev === undefined ? s : { prev, ...s };
+  });
+}
+
 function joinSteps(before: readonly Step[], steps: readonly Step[]): Step[] {
   const out = before.map(s => ({ ...s }));
   for (const s of steps) {
     const was = out.find(x => x.lang === s.lang && x.key === s.key);
-    if (was) was.new = s.new;
+    if (was) Object.assign(was, { new: s.new }, was.prev === undefined && s.prev !== undefined ? { prev: s.prev } : {});
     else out.push(s);
   }
   return out.filter(s => !same(s.old, s.new));
@@ -1002,15 +1018,15 @@ export function edit(root: string, body: Json, shown: Shown): Done {
   const seen = seenDoc(doc, e, shown);
   if (e.op === "rename") return renameEdit(root, e, doc, seen, history, shown);
   if (SHEETS.includes(e.op)) return sheetEdit(root, e, doc, seen, history, shown);
-  const steps = stepsFor(root, doc, e, deck);
-  if (!steps.length) return done(e.file, seen.rev, null, history);
+  const last = history.applied.at(-1), found = stepsFor(root, doc, e, deck);
+  if (!found.length) return done(e.file, seen.rev, null, history);
+  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && (e.op !== "set" || last.what === whatOf(root, doc, e, found)) && last.file === e.file && last.layout === e.layout && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
+  const steps = into ? resumed(into.steps, found) : found;
   const moved = (lang: string) => label(doc.part, lang, e.id), before = unseen(doc.raw, doc.langs);
   apply(doc, e.id, steps, true, moved);
   stillFits(root, doc, e.op, before, "标");
   const rev = store(root, doc, shown);
   if (seen !== doc) apply(seen, e.id, steps, true, moved);
-  const last = history.applied.at(-1);
-  const into = last && last.id === e.join && JOINABLE.includes(e.op) && last.op === e.op && (e.op !== "set" || last.what === whatOf(root, doc, e, steps)) && last.file === e.file && last.layout === e.layout && last.block === e.id && last.lang === e.lang && last.by === e.by ? last : null;
   const all = into ? joinSteps(into.steps, steps) : steps;
   const what = e.what ?? whatOf(root, doc, e, all);
   const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, ...whereOf(doc.part), lang: e.lang, block: e.id, steps: all, ...(e.batch === undefined ? {} : { batch: e.batch }), ...(what ? { what } : {}) };

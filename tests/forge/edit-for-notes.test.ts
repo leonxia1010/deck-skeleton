@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { formatForge } from "../../src/forge/format.ts";
 import { cleanUp } from "../harness.ts";
 import { type Block, DECK, LANGS, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 
@@ -133,6 +134,52 @@ describe("标给谁看", () => {
       deck.outside(SUMMARY, raw => (raw.for = ["internal"]));
       const late = await deck.post("/api/edit", { file: SUMMARY, rev: then, op: "page-for", value: null });
       expect([late.status, late.body.error, pageFor(deck, SUMMARY)]).toEqual([409, `${SUMMARY} 的「给谁看」在外面改过了，没写。刷新看到新内容再改`, ["internal"]]);
+    }));
+});
+
+describe("撤回来逐字相同", () => {
+  const reordered = (raw: Block, turn: (raw: Block) => Block) => {
+    const next = turn({ ...raw });
+    for (const key of Object.keys(raw)) delete raw[key];
+    Object.assign(raw, next);
+  };
+  const cases: [string, (raw: Block) => void, (deck: Service) => Promise<unknown>][] = [
+    ["页的 for 写在中间，改成都能看", raw => reordered(raw, ({ zh, ...rest }) => ({ ...rest, for: ["internal"], zh })), deck => deck.change(SUMMARY, "page-for", { value: null })],
+    ["页的 hidden 写在中间，取消隐藏", raw => reordered(raw, ({ zh, ...rest }) => ({ ...rest, hidden: true, zh })), deck => deck.change(SUMMARY, "page-show", {})],
+    ["页的 layout 写在最后，改成不用版式", raw => reordered(raw, rest => ({ ...rest, layout: "封底" })), deck => deck.change(SUMMARY, "layout", { value: null })],
+    ["块的 for 写在 id 后面，改成都能看", raw => LANGS.forEach(lang => reordered(raw[lang].blocks[0], ({ id, ...rest }) => ({ id, for: ["internal"], ...rest }))), deck => deck.change(SUMMARY, "for", { id: "title", value: null })],
+    ["讲稿写在 blocks 前面，删光", raw => reordered(raw.zh, ({ title, blocks }) => ({ title, notes: [{ text: "甲" }], blocks })), deck => deck.change(SUMMARY, "notes", { value: [] })],
+  ];
+  test.each(cases)("%s", (_, prepare, turn) =>
+    Service.use(async deck => {
+      const before = deck.text(SUMMARY);
+      await turn(deck);
+      expect(deck.text(SUMMARY)).not.toBe(before);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect(deck.text(SUMMARY)).toBe(before);
+    }, dir => {
+      rewrite(dir, DECK, raw => void (raw.layouts = { 封底: { zh: [], en: [] } }));
+      const path = join(dir, SUMMARY), raw = JSON.parse(readFileSync(path, "utf8"));
+      prepare(raw);
+      writeFileSync(path, formatForge(raw));
+    }));
+
+  test("全程在页面上点：隐藏、标整页、取消隐藏、再改成都能看和换一类人（合成一步），一步步撤，每一步都逐字相同", () =>
+    Service.use(async deck => {
+      const past: string[] = [], step = async (op: string, more: object = {}) => {
+        past.push(deck.text(SUMMARY));
+        return (await deck.change(SUMMARY, op, { ...more })).body.change.id as string;
+      };
+      await step("page-hide");
+      await step("page-for", { value: ["internal"] });
+      await step("page-show");
+      await step("page-hide");
+      const join = await step("page-for", { value: null });
+      await deck.change(SUMMARY, "page-for", { value: ["external"], join });
+      while (past.length) {
+        expect((await deck.post("/api/undo")).status).toBe(200);
+        expect(deck.text(SUMMARY)).toBe(past.pop()!);
+      }
     }));
 });
 
