@@ -13223,8 +13223,8 @@ var require_dom_parser = __commonJS(function(exports) {
 });
 
 // src/forge/cli.ts
-import { existsSync as existsSync26, readFileSync as readFileSync31, realpathSync as realpathSync7 } from "fs";
-import { basename as basename15, dirname as dirname7, join as join28 } from "path";
+import { existsSync as existsSync25, readFileSync as readFileSync31, realpathSync as realpathSync7 } from "fs";
+import { basename as basename14, dirname as dirname7, join as join27 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 import { isMainThread } from "worker_threads";
 
@@ -20176,8 +20176,8 @@ function applyBaselines(path) {
 }
 
 // src/forge/build.ts
-import { existsSync as existsSync12, readFileSync as readFileSync17, renameSync as renameSync5, writeFileSync as writeFileSync10 } from "fs";
-import { basename as basename6, join as join12, relative as relative3, sep as sep2 } from "path";
+import { existsSync as existsSync11, readFileSync as readFileSync17, renameSync as renameSync4, writeFileSync as writeFileSync9 } from "fs";
+import { basename as basename5, join as join11, relative as relative3, sep as sep2 } from "path";
 
 // src/deck/archive.ts
 import { existsSync as existsSync4, mkdirSync as mkdirSync3, readdirSync as readdirSync3, readFileSync as readFileSync9, realpathSync as realpathSync3, rmSync, writeFileSync as writeFileSync4 } from "fs";
@@ -26179,11 +26179,6 @@ function motionProblems(deck) {
   return out;
 }
 
-// src/forge/webblock.ts
-import { existsSync as existsSync10, mkdirSync as mkdirSync5, readdirSync as readdirSync7, renameSync as renameSync4, writeFileSync as writeFileSync8 } from "fs";
-import { tmpdir as tmpdir4 } from "os";
-import { basename as basename5, join as join10 } from "path";
-
 // src/forge/web/live.ts
 function forgeLive() {
   const D = globalThis.DECK;
@@ -26326,84 +26321,25 @@ var LIVE_SCRIPT = `(${forgeLive.toString()})();`;
 var GUEST_SCRIPT = `<script>(${forgeGuest.toString()})();</script>`;
 
 // src/forge/webblock.ts
-var SHOTS = join10(tmpdir4(), "deck-forge-stills");
 var CARRIED = ["id", "bbox", "left", "top", "width", "height", "rot", "for", "step", "enter", "desc"];
-var SHARPNESS = 2;
-var SETTLE = `(async () => {
-  const wait = ms => new Promise(done => setTimeout(done, ms));
-  await document.fonts.ready;
-  await Promise.all([...document.images].map(image => image.decode().catch(() => {})));
-  await wait(800);
-  for (const move of document.getAnimations()) {
-    try { move.finish(); } catch { move.pause(); move.currentTime = 0; }
-  }
-  await wait(100);
-})()`;
 var isWeb = (block) => block.html !== undefined;
-var shotOf = (sha, [width, height]) => join10(SHOTS, `${sha}-${width}x${height}.png`);
-function stillOf(root, block, editing) {
-  if (typeof block.poster === "string")
-    return block.poster;
-  const missing = `${block.html} \u7684\u9759\u6B62\u56FE`, size = sizeOf(block);
-  if (!size || typeof block.html !== "string")
-    return missing;
-  const { sha } = pack(onDisk(root), block.html), exact = shotOf(sha, size);
-  if (existsSync10(exact))
-    return exact;
-  const near = editing && existsSync10(SHOTS) ? readdirSync7(SHOTS).find((name) => name.startsWith(`${sha}-`)) : undefined;
-  return near ? join10(SHOTS, near) : missing;
-}
-function asPicture(root, block, editing) {
+var stillOf = (block) => typeof block.poster === "string" ? block.poster : `${block.html} \u7684\u9759\u6B62\u56FE`;
+function asPicture(block) {
   if (Array.isArray(block.group))
-    return { ...block, group: block.group.map((kid) => asPicture(root, kid, editing)) };
+    return { ...block, group: block.group.map(asPicture) };
   if (!isWeb(block))
     return block;
-  return { ...Object.fromEntries(CARRIED.flatMap((key) => block[key] === undefined ? [] : [[key, block[key]]])), image: stillOf(root, block, editing), _web: block.html };
+  return { ...Object.fromEntries(CARRIED.flatMap((key) => block[key] === undefined ? [] : [[key, block[key]]])), image: stillOf(block), _web: block.html };
 }
-async function shoot(shots) {
-  const work = workDir("deck-still-"), left = [...shots];
-  try {
-    const chrome = Chrome.open(join10(work.path, "chrome"));
-    try {
-      const s = await openPage(chrome);
-      await chrome.call("Emulation.setEmulatedMedia", { media: "screen", features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, s);
-      await chrome.call("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } }, s);
-      mkdirSync5(SHOTS, { recursive: true });
-      while (left.length) {
-        const { html, out, width, height } = left[0], file = join10(work.path, "still.html"), tmp = join10(work.path, basename5(out));
-        writeFileSync8(file, `\uFEFF${html}`);
-        await chrome.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: SHARPNESS, mobile: false }, s);
-        await load2(chrome, s, file, "", SETTLE);
-        const { data } = await chrome.call("Page.captureScreenshot", { format: "png" }, s);
-        writeFileSync8(tmp, Buffer.from(data, "base64"));
-        renameSync4(tmp, out);
-        left.shift();
-      }
-    } finally {
-      await chrome.close();
-    }
-    return [];
-  } catch (e) {
-    if (!(e instanceof DeckError))
-      throw e;
-    return [`${[...new Set(left.map((shot) => shot.page))].join("\u3001")} \u6CA1\u622A\u6210\u9759\u6B62\u56FE\uFF08${e.message}\uFF09\u3002\u4E0D\u653E\u6620\u65F6\u548C PPTX \u91CC\u53EA\u6709\u4E00\u4E2A\u865A\u7EBF\u6846\u3002\u7ED9\u8FD9\u4E00\u5757\u5199 poster\uFF0C\u6216\u88C5\u597D Chrome \u518D\u6765\u4E00\u6B21`];
-  } finally {
-    work.close(false);
-  }
-}
-async function readyWeb(deck) {
+function readyWeb(deck) {
   const shelf = onDisk(deck.root), blocks = webBlocks(deck), wrong = faultsIn(shelf, deck);
   if (wrong.length)
     throw new DeckError(wrong.map(({ where, why }) => `${where}\uFF1A${why}`).join(`
 `));
   const pages = [...new Set(blocks.map(({ block }) => block.html))];
   const remote = [...pages, ...new Set(effectFiles(deck).map(([, path]) => path))].flatMap((page) => pack(shelf, page).remote.map((url) => `${page} \u5F15\u4E86\u7F51\u4E0A\u7684 ${url}\uFF0C\u65AD\u7F51\u653E\u6620\u65F6\u51FA\u4E0D\u6765\u3002\u5B58\u8FDB assets/ \u518D\u5F15`));
-  const shots = new Map(blocks.filter(({ block }) => block.poster === undefined).map(({ block }) => {
-    const page = block.html, { text: html, sha } = pack(shelf, page), [width, height] = sizeOf(block), out = shotOf(sha, [width, height]);
-    return [out, { page, html, out, width, height }];
-  }));
-  const missing = [...shots.values()].filter(({ out }) => !existsSync10(out));
-  return [...remote, ...missing.length ? await shoot(missing) : []];
+  const bare = [...new Set(blocks.filter(({ block }) => block.poster === undefined).map(({ block }) => block.html))];
+  return [...remote, ...bare.length ? [`${bare.join("\u3001")} \u6CA1\u6709\u9759\u6B62\u56FE\u3002\u4E0D\u653E\u6620\u65F6\u548C PPTX\u3001PDF \u91CC\u53EA\u6709\u4E00\u4E2A\u865A\u7EBF\u6846\u3002\u7ED9\u8FD9\u4E00\u5757\u5199 poster`] : []];
 }
 function webSources(deck, drawn) {
   const files = [...webBlocks(deck).map(({ block }) => ["web", block.html]), ...effectFiles(deck)];
@@ -26421,7 +26357,7 @@ function versionOf(deck, vid) {
     throw new DeckError(`\u8FD9\u4EFD\u7A3F\u5B50\u6CA1\u6709\u53EB ${vid} \u7684\u7248\u672C\u3002\u6709\u7684\u662F\uFF1A${[...deck.config.versions.keys()].join("\u3001")}`);
   return view;
 }
-function flatten(deck, lang, vid, editing = false) {
+function flatten(deck, lang, vid) {
   const cfg = deck.config;
   if (!deck.langs.includes(lang))
     throw new DeckError(`${DECK_FILE} \u7684 langs \u91CC\u6CA1\u6709 ${lang}`);
@@ -26440,7 +26376,7 @@ function flatten(deck, lang, vid, editing = false) {
     doc.st = expandSt(deck.st, deck.styles, `${DECK_FILE} \u7684 st`);
   if (deck.guides)
     doc.guides = deck.guides;
-  const blocks = (list, file) => expandTree(view ? keep2(list, view.audience) : [...list], deck.styles, blockWhere(file, lang)).map((b) => asPicture(deck.root, b, editing));
+  const blocks = (list, file) => expandTree(view ? keep2(list, view.audience) : [...list], deck.styles, blockWhere(file, lang)).map(asPicture);
   const layer = (l, where, name) => ({ ...l.from === name ? {} : { from: l.from }, ...l.bg === null ? {} : { bg_color: l.bg }, ...l.bgImage === null ? {} : { bg_image: l.bgImage }, ...l.master ? {} : { master: false }, blocks: blocks(l.blocks.get(lang), where).map(still) });
   doc.master = layer(deck.master, `${DECK_FILE} \u7684 master`, null);
   if (deck.layouts.size)
@@ -26479,8 +26415,8 @@ function flatten(deck, lang, vid, editing = false) {
 
 // src/forge/import.ts
 import { createHash as createHash5 } from "crypto";
-import { existsSync as existsSync11, mkdirSync as mkdirSync6, readFileSync as readFileSync14, realpathSync as realpathSync5, statSync as statSync8, writeFileSync as writeFileSync9 } from "fs";
-import { dirname as dirname3, join as join11, relative as relative2, resolve as resolve4, sep } from "path";
+import { existsSync as existsSync10, mkdirSync as mkdirSync5, readFileSync as readFileSync14, realpathSync as realpathSync5, statSync as statSync8, writeFileSync as writeFileSync8 } from "fs";
+import { dirname as dirname3, join as join10, relative as relative2, resolve as resolve4, sep } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "util";
 
 // src/pptx/layer.ts
@@ -27311,7 +27247,7 @@ function fingerprint(path) {
 }
 function templateOf(root, template) {
   const path = resolve4(root, template);
-  if (!existsSync11(path) || !statSync8(path).isFile())
+  if (!existsSync10(path) || !statSync8(path).isFile())
     throw new DeckError(`deck.json \u7684 pptx.template \u6307\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${template}`);
   return realpathSync5(path);
 }
@@ -27328,7 +27264,7 @@ function drift(deck) {
   if (!template || deck.imported === null)
     return null;
   const path = resolve4(deck.root, template);
-  if (!existsSync11(path))
+  if (!existsSync10(path))
     return `\u6A21\u677F\u6587\u4EF6 ${template} \u4E0D\u5728\u4E86\u3002\u7F51\u9875\u7167\u6837\u62FC\uFF0C\u8F6C PPTX \u8981\u7528\u5B83`;
   if (fingerprint(path) !== deck.imported)
     return `\u6A21\u677F\u6587\u4EF6 ${template} \u548C\u4E0A\u6B21\u5BFC\u5165\u65F6\u4E0D\u4E00\u6837\u3002\u7A3F\u5B50\u6CA1\u53D8\uFF1B\u8981\u7528\u65B0\u6A21\u677F\uFF0C\u8DD1 bun skeleton/cli.js import-template ${template} --replace`;
@@ -27515,7 +27451,7 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
   const say = (line) => print(line.replace(/\s*\n\s*/g, " "));
   const deck = loadDeck(root, true);
   const path = resolve4(process.cwd(), given);
-  if (!existsSync11(path) || !statSync8(path).isFile())
+  if (!existsSync10(path) || !statSync8(path).isFile())
     throw new DeckError(`\u627E\u4E0D\u5230\u6A21\u677F\u6587\u4EF6\uFF1A${given}`);
   const presentation = open(path, given);
   const mark = fingerprint(path);
@@ -27564,10 +27500,10 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
   }
   for (const piece of all)
     for (const [key, image] of piece.images) {
-      const file = join11(root, ...key.split("/"));
-      mkdirSync6(dirname3(file), { recursive: true });
-      if (!existsSync11(file) || !readFileSync14(file).equals(Buffer.from(image.bytes)))
-        writeFileSync9(file, image.bytes);
+      const file = join10(root, ...key.split("/"));
+      mkdirSync5(dirname3(file), { recursive: true });
+      if (!existsSync10(file) || !readFileSync14(file).equals(Buffer.from(image.bytes)))
+        writeFileSync8(file, image.bytes);
     }
   raw.imported = mark;
   raw.width = width;
@@ -27593,7 +27529,7 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
       moved.push(page.name);
     }
   }
-  const json = JSON.parse(readFileSync14(join11(root, "deck.json"), "utf8"));
+  const json = JSON.parse(readFileSync14(join10(root, "deck.json"), "utf8"));
   const before = JSON.stringify(json);
   const px = isRaw5(json.pptx) ? json.pptx : {};
   const hadLayouts = px.layout !== undefined || px.layouts !== undefined;
@@ -27603,7 +27539,7 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
   px.template = shell;
   json.pptx = px;
   if (JSON.stringify(json) !== before)
-    writeFileSync9(join11(root, "deck.json"), formatForge(json));
+    writeFileSync8(join10(root, "deck.json"), formatForge(json));
   save(deck, [DECK_FILE, ...deck.pages.filter((p) => moved.includes(p.name)).map((p) => `pages/${p.file}`)]);
   report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
   for (const line of textDefaults2(presentation))
@@ -29446,8 +29382,8 @@ function guideLines(guides) {
 }
 
 // src/forge/build.ts
-var BUNDLED = basename6(import.meta.dir) === "skeleton";
-var FRONT = BUNDLED ? import.meta.dir : join12(import.meta.dir, "..", "..", "skill", "skeleton");
+var BUNDLED = basename5(import.meta.dir) === "skeleton";
+var FRONT = BUNDLED ? import.meta.dir : join11(import.meta.dir, "..", "..", "skill", "skeleton");
 var FINAL_MARK = /\sdata-(?:page-)?for=/;
 var CJK2 = /[\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/g;
 var DEV_STYLE = ["guides.css", "versions.css"];
@@ -29455,12 +29391,12 @@ var DEV_SCRIPT = ["guides.js", "versions.js"];
 var WEB = "window.DECK.web={{WEB}};";
 var ODD_NAME = /["'()&<>\s]/;
 function front(name) {
-  return readText(join12(FRONT, name)).replace(/\n+$/, "");
+  return readText(join11(FRONT, name)).replace(/\n+$/, "");
 }
 async function pack2() {
   if (BUNDLED)
     return { js: front("forge-edit.js"), css: front("forge-edit.css") };
-  const { outputs } = await Bun.build({ entrypoints: ["main.js", "main.css"].map((name) => join12(import.meta.dir, "front", name)), target: "browser", format: "esm", minify: { whitespace: true } });
+  const { outputs } = await Bun.build({ entrypoints: ["main.js", "main.css"].map((name) => join11(import.meta.dir, "front", name)), target: "browser", format: "esm", minify: { whitespace: true } });
   const output = (ext) => outputs.find((o) => o.path.endsWith(ext)).text().then((text) => text.trimEnd());
   return { js: `(function () {
 'use strict';
@@ -29509,7 +29445,7 @@ function listing(deck) {
   return out;
 }
 function assetUrl(root) {
-  const assets = join12(root, "assets") + sep2;
+  const assets = join11(root, "assets") + sep2;
   return (path) => path.startsWith(assets) && !ODD_NAME.test(relative3(root, path)) ? relative3(root, path).split(sep2).join("/") : dataUri(path);
 }
 function withFile(html, page) {
@@ -29523,8 +29459,8 @@ function withLayer(html, part) {
   const layer = part.kind === "master" ? `data-layer="master"` : `data-layer="layout" data-name="${escape3(part.name)}"`;
   return html.replace(/^<section class="slide" data-page="[^"]*"/, () => `<section class="slide" data-file="${DECK_FILE}" ${layer}`);
 }
-function layerSections(deck, lang, editing = false) {
-  const doc = flatten(deck, lang, null, editing).doc;
+function layerSections(deck, lang) {
+  const doc = flatten(deck, lang, null).doc;
   const master = doc.master, layouts = Object.entries(doc.layouts ?? {});
   const parts = [
     [{ kind: "master" }, { blocks: master.blocks, master: false }],
@@ -29537,9 +29473,9 @@ var plainNotes = (notes) => Object.fromEntries([...notes].map(([name, n]) => [na
 function pageHtml(deck, file) {
   if (file === DECK_FILE) {
     const secs = deck.langs.flatMap((lang) => {
-      const flat = flatten(deck, lang, null, true);
+      const flat = flatten(deck, lang, null);
       const web = renderDeckHtml(validateDocument(flat.doc), { baseDir: deck.root, pages: flat.pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
-      return [...web.sections.map((html, k) => withFile(html, flat.pages[k])), ...layerSections(deck, lang, true)];
+      return [...web.sections.map((html, k) => withFile(html, flat.pages[k])), ...layerSections(deck, lang)];
     });
     return { secs: secs.map((html) => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)) };
   }
@@ -29547,7 +29483,7 @@ function pageHtml(deck, file) {
   if (k < 0)
     throw new DeckError(`${file} \u4E0D\u5728\u7A3F\u5B50\u91CC\u4E86\uFF0C\u5237\u65B0\u518D\u770B`);
   const secs = deck.langs.map((lang) => {
-    const flat = flatten(deck, lang, null, true);
+    const flat = flatten(deck, lang, null);
     const { html } = renderPanelHtml(validateDocument(flat.doc), k, { baseDir: deck.root, pages: flat.pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
     return inlineAssets(deck.root, withFile(html, deck.pages[k]));
   });
@@ -29561,7 +29497,7 @@ async function assemble2(deck, vid, showing = true, ready = readyWeb) {
   const { config: cfg, root } = deck;
   const view = vid === null ? null : versionOf(deck, vid);
   const final = view !== null;
-  const byLang = new Map, warnings = await ready(deck);
+  const byLang = new Map, warnings = ready(deck);
   let css = "", pages = [], size = [0, 0];
   for (const lang of deck.langs) {
     const flat = flatten(deck, lang, vid);
@@ -29579,7 +29515,7 @@ async function assemble2(deck, vid, showing = true, ready = readyWeb) {
   const withNotes = showing && (view === null || view.notes !== false);
   const notes = notesOf(deck, pages, view);
   const config = {
-    id: basename6(root),
+    id: basename5(root),
     size,
     langs: deck.langs,
     titles: Object.fromEntries(cfg.title),
@@ -29654,8 +29590,8 @@ function audiencesIn(deck) {
   return out;
 }
 function skeletonVersion(root) {
-  const file = join12(root, "skeleton", "VERSION");
-  return existsSync12(file) ? readFileSync17(file, "utf8").trim() : "dev";
+  const file = join11(root, "skeleton", "VERSION");
+  return existsSync11(file) ? readFileSync17(file, "utf8").trim() : "dev";
 }
 function report2(deck, name, out, info, say) {
   const langs = deck.langs, shownNames = info.pages.map((p) => p.name);
@@ -29730,9 +29666,9 @@ async function build(root, vid, say = (line) => console.log(line), keptAt = KEPT
   const tree = vid !== null || whyUnavailable(root) ? null : archiving(say, () => treeNow(root));
   const name = vid === null ? "index.html" : outputName(root, deck.config, vid);
   const [out, info] = await assemble2(deck, vid);
-  const tmp = join12(root, `.${name}.tmp`);
-  writeFileSync10(tmp, out);
-  renameSync5(tmp, join12(root, name));
+  const tmp = join11(root, `.${name}.tmp`);
+  writeFileSync9(tmp, out);
+  renameSync4(tmp, join11(root, name));
   report2(deck, name, out, info, say);
   if (tree && archiving(say, () => keep(root, tree, keptAt)))
     say("\u5B58\u6863\uFF1A\u6E90\u6587\u4EF6\u548C\u4E0A\u4E00\u4EFD\u4E0D\u4E00\u6837\uFF0C\u7559\u4E86\u4E00\u4EFD");
@@ -29740,8 +29676,8 @@ async function build(root, vid, say = (line) => console.log(line), keptAt = KEPT
 }
 
 // src/forge/check.ts
-import { writeFileSync as writeFileSync11 } from "fs";
-import { join as join13 } from "path";
+import { writeFileSync as writeFileSync10 } from "fs";
+import { join as join12 } from "path";
 
 // src/forge/web/overflow.ts
 function measure(lang, scale) {
@@ -29821,9 +29757,9 @@ async function check(root, lang, say = (line) => console.log(line)) {
   for (const [vid, v] of deck.config.versions)
     if (!byAudience.has(v.audience))
       byAudience.set(v.audience, vid);
-  const script = readText(join13(FRONT, "layout.js"));
+  const script = readText(join12(FRONT, "layout.js"));
   const work = workDir("deck-check-");
-  const chrome = Chrome.open(join13(work.path, "chrome"));
+  const chrome = Chrome.open(join12(work.path, "chrome"));
   const changed = drift(deck), kept = keptLine(deck);
   if (kept)
     say(kept);
@@ -29833,8 +29769,8 @@ async function check(root, lang, say = (line) => console.log(line)) {
     for (const [audience, vid] of byAudience) {
       const [html, info] = await assemble2(deck, vid, false);
       lines.push(...info.warnings);
-      const page = join13(work.path, `check-${audience}.html`);
-      writeFileSync11(page, html);
+      const page = join12(work.path, `check-${audience}.html`);
+      writeFileSync10(page, html);
       for (const l of lang ? [lang] : deck.langs) {
         await load2(chrome, s, page, l, script);
         await evaluate2(chrome, s, "window.DECK.still && window.DECK.still()");
@@ -29860,25 +29796,25 @@ async function check(root, lang, say = (line) => console.log(line)) {
 }
 
 // src/forge/newdeck.ts
-import { cpSync as cpSync2, existsSync as existsSync14, readdirSync as readdirSync9, readFileSync as readFileSync19, rmSync as rmSync5, writeFileSync as writeFileSync13 } from "fs";
-import { basename as basename8, join as join15 } from "path";
+import { cpSync as cpSync2, existsSync as existsSync13, readdirSync as readdirSync8, readFileSync as readFileSync19, rmSync as rmSync5, writeFileSync as writeFileSync12 } from "fs";
+import { basename as basename7, join as join14 } from "path";
 import { parseArgs as parseArgs2 } from "util";
 
 // src/deck/newdeck.ts
-import { cpSync, existsSync as existsSync13, readdirSync as readdirSync8, readFileSync as readFileSync18, realpathSync as realpathSync6, rmSync as rmSync4, writeFileSync as writeFileSync12 } from "fs";
+import { cpSync, existsSync as existsSync12, readdirSync as readdirSync7, readFileSync as readFileSync18, realpathSync as realpathSync6, rmSync as rmSync4, writeFileSync as writeFileSync11 } from "fs";
 import { homedir as homedir5 } from "os";
-import { basename as basename7, dirname as dirname4, join as join14, resolve as resolve5 } from "path";
+import { basename as basename6, dirname as dirname4, join as join13, resolve as resolve5 } from "path";
 var SKIP = new Set([".DS_Store"]);
 function resolved2(raw) {
   const full = resolve5(raw === "~" || raw.startsWith("~/") ? homedir5() + raw.slice(1) : raw);
   let known = full;
-  while (!existsSync13(known))
+  while (!existsSync12(known))
     known = dirname4(known);
-  return join14(realpathSync6(known), full.slice(known.length));
+  return join13(realpathSync6(known), full.slice(known.length));
 }
 function versionOf2(skill) {
-  const file = join14(skill, "VERSION");
-  return existsSync13(file) ? strip(readFileSync18(file, "utf8")) : "dev";
+  const file = join13(skill, "VERSION");
+  return existsSync12(file) ? strip(readFileSync18(file, "utf8")) : "dev";
 }
 function run(args, cwd) {
   const done = Bun.spawnSync(args, { cwd, stdout: "inherit", stderr: "inherit" });
@@ -29886,8 +29822,8 @@ function run(args, cwd) {
     throw new DeckError(`${args.join(" ")} \u5931\u8D25\uFF0C\u9000\u51FA\u7801 ${done.exitCode}`);
 }
 function copySkeleton(skill, deck) {
-  cpSync(join14(skill, "skeleton"), join14(deck, "skeleton"), { recursive: true, filter: (src) => !SKIP.has(basename7(src)) });
-  writeFileSync12(join14(deck, "skeleton", "VERSION"), versionOf2(skill) + `
+  cpSync(join13(skill, "skeleton"), join13(deck, "skeleton"), { recursive: true, filter: (src) => !SKIP.has(basename6(src)) });
+  writeFileSync11(join13(deck, "skeleton", "VERSION"), versionOf2(skill) + `
 `);
 }
 
@@ -29898,7 +29834,7 @@ function readJson2(path) {
   return JSON.parse(readFileSync19(path, "utf8"));
 }
 function keepLangs(deck, langs) {
-  const path = join15(deck, DECK_FILE);
+  const path = join14(deck, DECK_FILE);
   const raw = readJson2(path);
   const offered = raw.langs;
   const missing = langs.filter((l) => !offered.includes(l));
@@ -29909,10 +29845,10 @@ function keepLangs(deck, langs) {
   raw.langs = langs;
   if (raw.master)
     raw.master = Object.fromEntries(langs.map((l) => [l, raw.master[l]]));
-  writeFileSync13(path, formatForge(raw));
-  for (const file of readdirSync9(join15(deck, "pages"))) {
-    const page = join15(deck, "pages", file);
-    writeFileSync13(page, formatForge(only(readJson2(page))));
+  writeFileSync12(path, formatForge(raw));
+  for (const file of readdirSync8(join14(deck, "pages"))) {
+    const page = join14(deck, "pages", file);
+    writeFileSync12(page, formatForge(only(readJson2(page))));
   }
 }
 async function create(skill, argv) {
@@ -29925,25 +29861,25 @@ async function create(skill, argv) {
   if (langs !== null && !langs.length)
     throw new UsageError(`${NEW_USAGE}
 --langs \u91CC\u4E00\u79CD\u8BED\u8A00\u90FD\u6CA1\u5199\u3002\u7528\u9017\u53F7\u9694\u5F00\uFF0C\u7B2C\u4E00\u79CD\u662F\u9ED8\u8BA4\u8BED\u8A00\uFF0C\u5982 --langs zh,en`);
-  if (existsSync14(deck) && readdirSync9(deck).length)
+  if (existsSync13(deck) && readdirSync8(deck).length)
     throw new DeckError(`\u76EE\u5F55\u5DF2\u6709\u5185\u5BB9\uFF0C\u4E0D\u8986\u76D6\uFF1A${deck}`);
   if (!Bun.which("git"))
     throw new DeckError("\u65B0\u5EFA\u7A3F\u5B50\u8981\u7528 git\uFF0C\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u627E\u5230\u3002\u5148\u88C5 git\uFF08macOS \u4E0A\u8DD1 xcode-select --install\uFF09\uFF0C\u518D\u65B0\u5EFA");
-  cpSync2(join15(skill, "template"), deck, { recursive: true, filter: (src) => !SKIP.has(basename8(src)) });
+  cpSync2(join14(skill, "template"), deck, { recursive: true, filter: (src) => !SKIP.has(basename7(src)) });
   copySkeleton(skill, deck);
   if (langs !== null)
     keepLangs(deck, langs);
-  const cfgPath = join15(deck, "deck.json");
-  writeFileSync13(cfgPath, JSON.stringify({ ...readJson2(cfgPath), title: values.title || basename8(deck) }, null, 2) + `
+  const cfgPath = join14(deck, "deck.json");
+  writeFileSync12(cfgPath, JSON.stringify({ ...readJson2(cfgPath), title: values.title || basename7(deck) }, null, 2) + `
 `);
-  writeFileSync13(join15(deck, ".gitignore"), `.DS_Store
+  writeFileSync12(join14(deck, ".gitignore"), `.DS_Store
 `);
   run(["git", "init", "-q"], deck);
   await build(deck, null);
   run(["git", "add", "-A"], deck);
   run(["git", "commit", "-q", "-m", `\u5EFA\u7A3F\uFF1A\u9AA8\u67B6 ${versionOf2(skill)}\uFF0C\u5E26\u793A\u8303\u9875`], deck);
   console.log(`\u7A3F\u5B50\u5EFA\u597D\u4E86\uFF1A${deck}
-\u6253\u5F00 ${join15(deck, "index.html")} \u770B\u793A\u8303\u9875\u3002\u5199\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/forge-conventions.md\u3002`);
+\u6253\u5F00 ${join14(deck, "index.html")} \u770B\u793A\u8303\u9875\u3002\u5199\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/forge-conventions.md\u3002`);
 }
 async function upgrade(skill, argv) {
   const { positionals } = parseArgs2({ args: argv, allowPositionals: true, options: {} });
@@ -29951,8 +29887,8 @@ async function upgrade(skill, argv) {
     throw new UsageError(`${UPGRADE_USAGE}
 \u8981\u7ED9\u4E00\u4E2A\u7A3F\u5B50\u76EE\u5F55`);
   const deck = resolved2(positionals[0]);
-  const skel = join15(deck, "skeleton");
-  if (!existsSync14(join15(skel, "VERSION")) || !existsSync14(join15(deck, DECK_FILE)))
+  const skel = join14(deck, "skeleton");
+  if (!existsSync13(join14(skel, "VERSION")) || !existsSync13(join14(deck, DECK_FILE)))
     throw new DeckError(`\u8FD9\u4E0D\u662F\u7528 forge \u7248\u9AA8\u67B6\u5EFA\u7684\u7A3F\u5B50\uFF08\u6CA1\u6709 skeleton/VERSION \u6216 ${DECK_FILE}\uFF09\uFF1A${deck}`);
   const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
   if (status.exitCode !== 0)
@@ -29960,7 +29896,7 @@ async function upgrade(skill, argv) {
   if (status.stdout.toString().trim())
     throw new DeckError(`skeleton/ \u91CC\u6709\u6CA1\u63D0\u4EA4\u7684\u6539\u52A8\uFF0C\u5148\u63D0\u4EA4\u6216\u8FD8\u539F\u518D\u5347\u7EA7\uFF1A
 ` + status.stdout.toString());
-  const old = readFileSync19(join15(skel, "VERSION"), "utf8").trim();
+  const old = readFileSync19(join14(skel, "VERSION"), "utf8").trim();
   rmSync5(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
   await build(deck, null);
@@ -29968,8 +29904,8 @@ async function upgrade(skill, argv) {
 }
 
 // src/forge/pdf.ts
-import { renameSync as renameSync6, writeFileSync as writeFileSync14 } from "fs";
-import { join as join16 } from "path";
+import { renameSync as renameSync5, writeFileSync as writeFileSync13 } from "fs";
+import { join as join15 } from "path";
 
 // src/deck/topdf.ts
 var WIDE_IN = [40 / 3, 7.5];
@@ -30009,9 +29945,9 @@ async function pdf(root, vid, lang, output, keep) {
     const [width, height] = info.size;
     for (const w of info.warnings)
       console.log("\u6CE8\u610F\uFF0C" + w);
-    const page = join16(scratch.path, "print.html");
-    writeFileSync14(page, html);
-    const chrome = Chrome.open(join16(scratch.path, "chrome"));
+    const page = join15(scratch.path, "print.html");
+    writeFileSync13(page, html);
+    const chrome = Chrome.open(join15(scratch.path, "chrome"));
     try {
       const s = await openPage(chrome);
       await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);
@@ -30030,9 +29966,9 @@ async function pdf(root, vid, lang, output, keep) {
           printBackground: true,
           preferCSSPageSize: false
         }, s, 600);
-        const out = output !== null ? purePath2(output) : join16(root, exportName(root, deck.config, vid, l, ".pdf"));
-        writeFileSync14(out + ".tmp", Buffer.from(printed.data, "base64"));
-        renameSync6(out + ".tmp", out);
+        const out = output !== null ? purePath2(output) : join15(root, exportName(root, deck.config, vid, l, ".pdf"));
+        writeFileSync13(out + ".tmp", Buffer.from(printed.data, "base64"));
+        renameSync5(out + ".tmp", out);
         console.log(`\u5DF2\u8F6C\u597D ${out}\uFF1A${count} \u9875\uFF08${l}\uFF09`);
         console.log(`\u7248\u672C\uFF1A${versionName(vid, view.name)}`);
         if (view.audience !== "external")
@@ -30051,16 +29987,16 @@ async function pdf(root, vid, lang, output, keep) {
 }
 
 // src/forge/serve.ts
-import { existsSync as existsSync24, mkdirSync as mkdirSync12, readdirSync as readdirSync13, readFileSync as readFileSync30, statSync as statSync10 } from "fs";
-import { basename as basename14, join as join26 } from "path";
+import { existsSync as existsSync23, mkdirSync as mkdirSync11, readdirSync as readdirSync12, readFileSync as readFileSync30, statSync as statSync10 } from "fs";
+import { basename as basename13, join as join25 } from "path";
 
 // src/deck/edit.ts
-import { existsSync as existsSync16, mkdirSync as mkdirSync7, readFileSync as readFileSync21, renameSync as renameSync8, writeFileSync as writeFileSync16 } from "fs";
-import { basename as basename10, dirname as dirname5, join as join18 } from "path";
+import { existsSync as existsSync15, mkdirSync as mkdirSync6, readFileSync as readFileSync21, renameSync as renameSync7, writeFileSync as writeFileSync15 } from "fs";
+import { basename as basename9, dirname as dirname5, join as join17 } from "path";
 
 // src/deck/pages.ts
-import { existsSync as existsSync15, readdirSync as readdirSync10, readFileSync as readFileSync20, renameSync as renameSync7, unlinkSync as unlinkSync2, writeFileSync as writeFileSync15 } from "fs";
-import { basename as basename9, join as join17 } from "path";
+import { existsSync as existsSync14, readdirSync as readdirSync9, readFileSync as readFileSync20, renameSync as renameSync6, unlinkSync as unlinkSync2, writeFileSync as writeFileSync14 } from "fs";
+import { basename as basename8, join as join16 } from "path";
 import { getSystemErrorMessage as getSystemErrorMessage2 } from "util";
 class Conflict extends DeckError {
   current;
@@ -30074,7 +30010,7 @@ var AUDIENCE_NAMES = new Map([["internal", "\u81EA\u5DF1\u4EBA"], ["external", "
 var NUMBERED = new RegExp(`^${DIGIT2}+([-_])`, "u");
 var LEFT_OVER = /^\.[\s\S]*\.(?:moving|tmp)$/;
 function listed3(dir) {
-  return existsSync15(dir) ? readdirSync10(dir) : [];
+  return existsSync14(dir) ? readdirSync9(dir) : [];
 }
 function sameList(a, b) {
   return a === null || b === null ? a === b : a.length === b.length && a.every((x, k) => x === b[k]);
@@ -30087,29 +30023,29 @@ function renumber(order, files, ext) {
   }));
 }
 function writePage(dir, fileName, text) {
-  const tmp = join17(dir, `.${fileName}.tmp`);
-  writeFileSync15(tmp, text);
-  renameSync7(tmp, join17(dir, fileName));
+  const tmp = join16(dir, `.${fileName}.tmp`);
+  writeFileSync14(tmp, text);
+  renameSync6(tmp, join16(dir, fileName));
 }
 function renameFiles(dir, moves) {
   const parked = [];
   for (const [old, now] of moves) {
-    const tmp = join17(dir, `.${old}.moving`);
-    renameSync7(join17(dir, old), tmp);
+    const tmp = join16(dir, `.${old}.moving`);
+    renameSync6(join16(dir, old), tmp);
     parked.push([tmp, now]);
   }
   for (const [tmp, now] of parked)
-    renameSync7(tmp, join17(dir, now));
+    renameSync6(tmp, join16(dir, now));
 }
 function putBack(dir, snap, ext) {
   for (const name of listed3(dir)) {
     if ((name.endsWith(ext) || LEFT_OVER.test(name)) && !snap.has(name))
-      unlinkSync2(join17(dir, name));
+      unlinkSync2(join16(dir, name));
   }
   for (const [name, data] of snap) {
-    const path = join17(dir, name);
-    if (!existsSync15(path) || !readFileSync20(path).equals(data))
-      writeFileSync15(path, data);
+    const path = join16(dir, name);
+    if (!existsSync14(path) || !readFileSync20(path).equals(data))
+      writeFileSync14(path, data);
   }
 }
 function isSystemError2(e) {
@@ -30123,8 +30059,8 @@ function numbered(items, ext) {
   return renumber(items.map((i) => i.name), new Map(items.map((i) => [i.name, i.kind === "added" ? i.like : i.file])), ext);
 }
 function writeList(root, items, ext = ".html", target = numbered(items, ext)) {
-  const dir = join17(root, "pages");
-  const snap = new Map(listed3(dir).filter((n) => n.endsWith(ext)).map((n) => [n, readFileSync20(join17(dir, n))]));
+  const dir = join16(root, "pages");
+  const snap = new Map(listed3(dir).filter((n) => n.endsWith(ext)).map((n) => [n, readFileSync20(join16(dir, n))]));
   const onDisk = items.filter((i) => i.kind !== "added");
   const keep = new Set(onDisk.map((i) => i.file));
   let step = STEPS[0];
@@ -30139,7 +30075,7 @@ function writeList(root, items, ext = ".html", target = numbered(items, ext)) {
     step = STEPS[2];
     for (const f of snap.keys())
       if (!keep.has(f))
-        unlinkSync2(join17(dir, f));
+        unlinkSync2(join16(dir, f));
     step = STEPS[3];
     renameFiles(dir, onDisk.flatMap((i) => i.file !== target.get(i.name) ? [[i.file, target.get(i.name)]] : []));
   } catch (e) {
@@ -30168,10 +30104,10 @@ function checkLeft(cfg, shown) {
     throw new Conflict("\u8FD9\u6837" + empty.map(([id, v]) => `\u300C${versionName(id, v.name)}\u300D`).join("") + "\u5C31\u4E00\u9875\u90FD\u4E0D\u5269\u4E86\uFF0C\u6CA1\u505A");
 }
 function commentNames(root) {
-  const f = join17(root, "review", "comments.json");
+  const f = join16(root, "review", "comments.json");
   let state = {};
   try {
-    if (existsSync15(f))
+    if (existsSync14(f))
       state = parse(readFileSync20(f, "utf8"));
   } catch (e) {
     if (!(e instanceof SyntaxError))
@@ -30266,8 +30202,8 @@ function strictBase64(text) {
 }
 function write2(path, text) {
   const tmp = path + ".tmp";
-  writeFileSync16(tmp, text);
-  renameSync8(tmp, path);
+  writeFileSync15(tmp, text);
+  renameSync7(tmp, path);
 }
 var REVIEW_FILES = {
   "changes.json": { empty: () => [], fits: (v) => Array.isArray(v) && v.every(isObj), shape: "\u6539\u52A8\u8BB0\u5F55\u7684\u5217\u8868 [\u2026]" },
@@ -30276,9 +30212,9 @@ var REVIEW_FILES = {
   "replies.json": { empty: () => ({}), fits: isObj, shape: " {\u2026}" }
 };
 function reviewFile(root, name) {
-  const f = join18(root, "review", name);
+  const f = join17(root, "review", name);
   const { empty, fits, shape } = REVIEW_FILES[name];
-  if (!existsSync16(f))
+  if (!existsSync15(f))
     return empty();
   let data;
   try {
@@ -30304,10 +30240,10 @@ function storedImage(root, oldSrc, name, kind, data) {
   for (let n = 1;; n++) {
     const file = `${stem}${n === 1 ? "" : `-${n}`}${ext.toLowerCase()}`;
     const rel = folder ? `${folder}/${file}` : file;
-    const full = join18(root, rel);
-    if (!existsSync16(full)) {
-      mkdirSync7(dirname5(full), { recursive: true });
-      writeFileSync16(full, data);
+    const full = join17(root, rel);
+    if (!existsSync15(full)) {
+      mkdirSync6(dirname5(full), { recursive: true });
+      writeFileSync15(full, data);
       return rel;
     }
     if (readFileSync21(full).equals(data))
@@ -30317,7 +30253,7 @@ function storedImage(root, oldSrc, name, kind, data) {
 
 // src/deck/serve.ts
 import { createHash as createHash6 } from "crypto";
-import { copyFileSync, cpSync as cpSync3, existsSync as existsSync17, mkdirSync as mkdirSync8, mkdtempSync as mkdtempSync2, readdirSync as readdirSync11, readFileSync as readFileSync22, renameSync as renameSync9, rmSync as rmSync6, statSync as statSync9, writeFileSync as writeFileSync17 } from "fs";
+import { copyFileSync, cpSync as cpSync3, existsSync as existsSync16, mkdirSync as mkdirSync7, mkdtempSync as mkdtempSync2, readdirSync as readdirSync10, readFileSync as readFileSync22, renameSync as renameSync8, rmSync as rmSync6, statSync as statSync9, writeFileSync as writeFileSync16 } from "fs";
 var LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 var NAME2 = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 var PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
@@ -30356,13 +30292,13 @@ async function lanIp() {
 }
 
 // src/forge/asks.ts
-import { existsSync as existsSync21, linkSync, mkdirSync as mkdirSync10, readdirSync as readdirSync12, readFileSync as readFileSync27, renameSync as renameSync11, rmSync as rmSync7, writeFileSync as writeFileSync18 } from "fs";
-import { join as join22 } from "path";
+import { existsSync as existsSync20, linkSync, mkdirSync as mkdirSync9, readdirSync as readdirSync11, readFileSync as readFileSync27, renameSync as renameSync10, rmSync as rmSync7, writeFileSync as writeFileSync17 } from "fs";
+import { join as join21 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual6 } from "util";
 
 // src/forge/edit.ts
-import { existsSync as existsSync20, mkdirSync as mkdirSync9, readFileSync as readFileSync26 } from "fs";
-import { isAbsolute as isAbsolute3, join as join21 } from "path";
+import { existsSync as existsSync19, mkdirSync as mkdirSync8, readFileSync as readFileSync26 } from "fs";
+import { isAbsolute as isAbsolute3, join as join20 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual5 } from "util";
 
 // src/forge/audience.ts
@@ -30432,8 +30368,8 @@ function whyNotFor({ page, langs, id, who, versions, place, langName }) {
 }
 
 // src/forge/newblock.ts
-import { existsSync as existsSync18, readFileSync as readFileSync23 } from "fs";
-import { join as join19 } from "path";
+import { existsSync as existsSync17, readFileSync as readFileSync23 } from "fs";
+import { join as join18 } from "path";
 
 // src/forge/shape.ts
 var isObject2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -30626,7 +30562,7 @@ function pictureSize(path) {
   }
 }
 function sizeOf2(root, { kind, rows = 3, src }) {
-  return kind === "table" ? [480, ROW * rows] : kind === "image" ? pictureSize(join19(root, src)) : SIZES[kind];
+  return kind === "table" ? [480, ROW * rows] : kind === "image" ? pictureSize(join18(root, src)) : SIZES[kind];
 }
 function placed2(deck, [width, height], others) {
   const at = (n) => [round5((deck.width - width) / 2) + n, round5((deck.height - height) / 2) + n, width, height];
@@ -30676,14 +30612,14 @@ function idsWithin(node) {
   return [...typeof node.id === "string" ? [node.id] : [], ...Object.values(node).flatMap(idsWithin)];
 }
 function freshId(root, near) {
-  const past = ["changes.json", "comments.json"].map((f) => join19(root, "review", f)).filter(existsSync18).map((f) => readFileSync23(f, "utf8"));
+  const past = ["changes.json", "comments.json"].map((f) => join18(root, "review", f)).filter(existsSync17).map((f) => readFileSync23(f, "utf8"));
   const seen = [...near.map((raw) => JSON.stringify(raw)), ...past].flatMap((text) => [...text.matchAll(/"b(\d{1,9})"/g)].map((m) => Number(m[1])));
   return `b${seen.reduce((a, b) => Math.max(a, b), 0) + 1}`;
 }
 
 // src/forge/pages.ts
-import { readFileSync as readFileSync24, renameSync as renameSync10 } from "fs";
-import { join as join20 } from "path";
+import { readFileSync as readFileSync24, renameSync as renameSync9 } from "fs";
+import { join as join19 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual3 } from "util";
 var DIR = "pages/";
 var EXT = ".forge";
@@ -30722,8 +30658,8 @@ function stepAside(root, list) {
   const folded = (file) => pageName(file).normalize().toLowerCase();
   const made = list.filter((p) => p.text !== undefined), aside = new Map(pagesNow(root).flatMap((f) => made.some((p) => folded(p.file) === folded(f)) ? [[f, `${f.slice(0, -EXT.length)}~${EXT}`]] : []));
   for (const [from, to] of aside)
-    renameSync10(join20(root, from), join20(root, to));
-  return { at: (file) => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync10(join20(root, to), join20(root, from))) };
+    renameSync9(join19(root, from), join19(root, to));
+  return { at: (file) => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync9(join19(root, to), join19(root, from))) };
 }
 function writePages(root, list, files) {
   const named = files && new Map(files.map((f) => [pageName(f), short(f)])), aside = stepAside(root, list);
@@ -30773,7 +30709,7 @@ function rewindPages(root, here, { file, pages }, op, forward, verb) {
   }
   if (at < 0)
     throw new Conflict(`${name} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
-  if (!sameJson(readFileSync24(join20(root, here[at]), "utf8"), pages.body))
+  if (!sameJson(readFileSync24(join19(root, here[at]), "utf8"), pages.body))
     throw later(`${name} \u8FD9\u4E00\u9875`);
   list.splice(at, 1);
   return { list, files, back: false };
@@ -30937,8 +30873,8 @@ function touchesOf(page, before, after, langs) {
 }
 
 // src/forge/stands.ts
-import { existsSync as existsSync19, readFileSync as readFileSync25 } from "fs";
-import { basename as basename11, resolve as resolve6 } from "path";
+import { existsSync as existsSync18, readFileSync as readFileSync25 } from "fs";
+import { basename as basename10, resolve as resolve6 } from "path";
 function rawOf(text) {
   try {
     const raw = JSON.parse(text);
@@ -30957,7 +30893,7 @@ function stateOf(root, texts) {
   return { root, raws: rawsIn(Object.entries(texts)), pages: Object.keys(texts).filter(isPage), shelf: onDisk(root) };
 }
 function stateNow(root) {
-  const files = [DECK_FILE, CONFIG_FILE, ...pageFiles(root).map((f) => `pages/${f}`)].filter((f) => existsSync19(resolve6(root, f)));
+  const files = [DECK_FILE, CONFIG_FILE, ...pageFiles(root).map((f) => `pages/${f}`)].filter((f) => existsSync18(resolve6(root, f)));
   return stateOf(root, Object.fromEntries(files.map((f) => [f, readFileSync25(resolve6(root, f), "utf8")])));
 }
 function swapped(state, files) {
@@ -30980,7 +30916,7 @@ function load3(state) {
   if (lost ?? bad)
     return { deck: null, why: lost ? `${lost} \u6CA1\u4E86` : `${bad} \u5199\u574F\u4E86\uFF0C\u4E0D\u662F\u5408\u6CD5\u7684 JSON` };
   try {
-    return { deck: loadDeck(state.root, false, new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])), state.pages.map((f) => basename11(f))), why: "" };
+    return { deck: loadDeck(state.root, false, new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])), state.pages.map((f) => basename10(f))), why: "" };
   } catch (e) {
     if (!(e instanceof DeckError))
       throw e;
@@ -31052,8 +30988,8 @@ var stayed = (left) => `${left.join("\u3001")} \u522B\u7684\u9875\u4E5F\u5728\u7
 // src/forge/edit.ts
 var OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "for", "page-for", "notes"];
 var RECORDED = [...OPS, "ai-undo", "restore"];
-var HISTORY = join21("review", "changes.json");
-var NOTES2 = join21("review", "changes.md");
+var HISTORY = join20("review", "changes.json");
+var NOTES2 = join20("review", "changes.md");
 var TEXT_OPS = ["text", "para-add", "para-del", "para-move"];
 var JOINABLE = ["bbox", "fill", "set", "line", "for", "page-for"];
 var SHEETS = ["layout-add", "layout-copy", "layout-del"];
@@ -31154,7 +31090,7 @@ function parseRaw(text, file) {
   return data;
 }
 function deckRaw(root) {
-  return parseRaw(readFileSync26(join21(root, DECK_FILE), "utf8"), DECK_FILE);
+  return parseRaw(readFileSync26(join20(root, DECK_FILE), "utf8"), DECK_FILE);
 }
 function langsOf(root) {
   const langs = deckRaw(root).langs;
@@ -31169,12 +31105,12 @@ function forgeFiles(root) {
 function checkFile(root, file) {
   if (!isSource(file))
     throw new BadRequest(`file \u8981\u5199 ${DECK_FILE} \u6216 pages/\u67D0\u9875.forge`);
-  if (!existsSync20(join21(root, file)))
+  if (!existsSync19(join20(root, file)))
     throw new Conflict(`${file} \u4E0D\u5728\u4E86\uFF0C\u5237\u65B0\u518D\u6539`);
 }
 function load4(root, at, shown) {
   checkFile(root, at.file);
-  const text = readFileSync26(join21(root, at.file), "utf8");
+  const text = readFileSync26(join20(root, at.file), "utf8");
   return { file: at.file, part: partOf(at), rev: shown.keep(at.file, text), text, raw: parseRaw(text, at.file), langs: langsOf(root) };
 }
 function recut(doc, { at, old, new: now }, forward, alike = same2) {
@@ -31190,7 +31126,7 @@ function recut(doc, { at, old, new: now }, forward, alike = same2) {
   }
 }
 function store(root, doc, shown, text = patchForge(doc.text, doc.raw)) {
-  write2(join21(root, doc.file), text);
+  write2(join20(root, doc.file), text);
   return shown.keep(doc.file, text);
 }
 function blocksOf(raw, part, lang) {
@@ -31504,7 +31440,7 @@ function storeData(root, data, name, old) {
 function insideSrc(root, src) {
   if (typeof src !== "string" || !src || isAbsolute3(src) || src.split(/[/\\]/).includes(".."))
     throw new BadRequest("\u6362\u56FE\u8981\u5199 src\uFF08\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/x.png\uFF09\u6216 data");
-  if (!existsSync20(join21(root, src)))
+  if (!existsSync19(join20(root, src)))
     throw new Conflict(`${src} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC`);
   return src;
 }
@@ -31659,7 +31595,7 @@ function allThere(doc) {
   if (missing !== undefined)
     throw new Conflict(`\u8FD9\u4E00\u9875\u6CA1\u6709${langName(missing)}\uFF0C\u53D6\u6D88\u9690\u85CF\u4EE5\u540E\u6574\u4EFD\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u5148\u8BA9 AI \u8865\u4E0A`);
 }
-var pageRaw = (root, file) => parseRaw(readFileSync26(join21(root, file), "utf8"), file);
+var pageRaw = (root, file) => parseRaw(readFileSync26(join20(root, file), "utf8"), file);
 function turned(list, e, deck, used) {
   const at = (file) => {
     if (!list.includes(file))
@@ -31998,8 +31934,8 @@ function seenDoc(doc, edit, shown) {
   return seen;
 }
 function readHistory(root) {
-  const path = join21(root, HISTORY);
-  return atHome(pagesNow(root), historyIn(existsSync20(path) ? readFileSync26(path, "utf8") : undefined));
+  const path = join20(root, HISTORY);
+  return atHome(pagesNow(root), historyIn(existsSync19(path) ? readFileSync26(path, "utf8") : undefined));
 }
 function atHome(here, history) {
   for (const c of [...history.applied, ...history.undone])
@@ -32034,10 +31970,10 @@ function remember2(root, was, history, change, into, wanted = true) {
   writeHistory(root, history);
 }
 function writeHistory(root, history) {
-  mkdirSync9(join21(root, "review"), { recursive: true });
-  write2(join21(root, HISTORY), JSON.stringify(history, null, 2) + `
+  mkdirSync8(join20(root, "review"), { recursive: true });
+  write2(join20(root, HISTORY), JSON.stringify(history, null, 2) + `
 `);
-  write2(join21(root, NOTES2), changesMd(root, history));
+  write2(join20(root, NOTES2), changesMd(root, history));
 }
 var seq = 0;
 function changeId() {
@@ -32049,14 +31985,14 @@ function done(file, rev, change, history) {
 }
 function editState(root, shown) {
   const history = readHistory(root);
-  const texts = forgeFiles(root).map((f) => [f, readFileSync26(join21(root, f), "utf8")]);
+  const texts = forgeFiles(root).map((f) => [f, readFileSync26(join20(root, f), "utf8")]);
   const revs = Object.fromEntries(texts.map(([f, t]) => [f, shown.keep(f, t)]));
   const raws = Object.fromEntries(texts.map(([f, t]) => [f, parseRaw(t, f)]));
   return { revs, raws, pages: pagesNow(root), taken: namesUsed(root, [...history.applied, ...history.undone]), undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
 }
 function pageState(root, file, shown) {
   checkFile(root, file);
-  const text = readFileSync26(join21(root, file), "utf8");
+  const text = readFileSync26(join20(root, file), "utf8");
   return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
 }
 function withId(root, e, doc, deck, pages) {
@@ -32276,7 +32212,7 @@ function bookOf(texts) {
   return new Map([...texts].map(([file, text]) => [file === DECK_FILE ? "" : pageName(file), { file, part: partOf({ file }), rev: "", text, raw: file === DECK_FILE ? deck : parseRaw(text, file), langs }]));
 }
 function sourceTexts(root) {
-  return new Map(forgeFiles(root).map((file) => [file, readFileSync26(join21(root, file), "utf8")]));
+  return new Map(forgeFiles(root).map((file) => [file, readFileSync26(join20(root, file), "utf8")]));
 }
 function touch(book, touches, why) {
   for (const t of touches) {
@@ -32528,9 +32464,9 @@ function lostIds(root, history, langs) {
       continue;
     }
     if (!docs.has(c.file)) {
-      const path = join21(root, c.file);
+      const path = join20(root, c.file);
       try {
-        const text = existsSync20(path) ? readFileSync26(path, "utf8") : null;
+        const text = existsSync19(path) ? readFileSync26(path, "utf8") : null;
         docs.set(c.file, text === null ? null : { file: c.file, part: partOf({ file: c.file }), rev: "", text, raw: parseRaw(text, c.file), langs });
       } catch (e) {
         if (!(e instanceof BrokenFile))
@@ -32571,8 +32507,8 @@ function finished(root) {
   }
 }
 function deckTitle(root) {
-  const path = join21(root, "deck.json");
-  if (!existsSync20(path))
+  const path = join20(root, "deck.json");
+  if (!existsSync19(path))
     return "";
   try {
     const title = parseRaw(readFileSync26(path, "utf8"), "deck.json").title;
@@ -32643,7 +32579,7 @@ function changesMd(root, history) {
 function listing3(root) {
   const history = readHistory(root), langs = langsOf(root);
   if (history.applied.length || history.undone.length)
-    write2(join21(root, NOTES2), changesMd(root, history));
+    write2(join20(root, NOTES2), changesMd(root, history));
   return { changes: history.applied.map((c) => listed4(c, langs, history.applied)), done: finished(root), gone: [...lostIds(root, history, langs)] };
 }
 function swapRuns(runs, find, to) {
@@ -32767,9 +32703,9 @@ function replaceAll2(root, body, shown) {
 }
 
 // src/forge/asks.ts
-var AI = join22("review", "ai");
-var COMMENTS = join22("review", "comments.json");
-var REPLIES = join22("review", "replies.json");
+var AI = join21("review", "ai");
+var COMMENTS = join21("review", "comments.json");
+var REPLIES = join21("review", "replies.json");
 var ALIVE_MS = 6000;
 var BUSY_MS = 30 * 60000;
 var BEAT_MS = 1500;
@@ -32786,15 +32722,15 @@ var HAND = object2({ id: text3, msgs: list4(SAID), to: maybe(text3), again: mayb
 var now = () => new Date().toISOString();
 var seq2 = 0;
 var newId = (kind) => kind + Date.now().toString(36) + (seq2++ % 36).toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
-var pathOf = (root, folder, id) => join22(root, AI, folder, `${id}.json`);
+var pathOf = (root, folder, id) => join21(root, AI, folder, `${id}.json`);
 function draft(root, folder, id, data) {
-  mkdirSync10(join22(root, AI, folder), { recursive: true });
-  const ignore = join22(root, AI, ".gitignore");
-  if (!existsSync21(ignore))
-    writeFileSync18(ignore, `*
+  mkdirSync9(join21(root, AI, folder), { recursive: true });
+  const ignore = join21(root, AI, ".gitignore");
+  if (!existsSync20(ignore))
+    writeFileSync17(ignore, `*
 `);
-  const tmp = join22(root, AI, folder, `.${id}.${process.pid}.${seq2++}.tmp`);
-  writeFileSync18(tmp, JSON.stringify(data, null, 1) + `
+  const tmp = join21(root, AI, folder, `.${id}.${process.pid}.${seq2++}.tmp`);
+  writeFileSync17(tmp, JSON.stringify(data, null, 1) + `
 `);
   return tmp;
 }
@@ -32812,11 +32748,11 @@ function putNew(root, folder, id, data) {
   }
 }
 function put2(root, folder, id, data) {
-  renameSync11(draft(root, folder, id, data), pathOf(root, folder, id));
+  renameSync10(draft(root, folder, id, data), pathOf(root, folder, id));
 }
 function idsIn2(root, folder) {
-  const dir = join22(root, AI, folder);
-  return existsSync21(dir) ? readdirSync12(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort() : [];
+  const dir = join21(root, AI, folder);
+  return existsSync20(dir) ? readdirSync11(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort() : [];
 }
 function shaped(path, shape, name) {
   let said;
@@ -32833,7 +32769,7 @@ function shaped(path, shape, name) {
   return data;
 }
 function get3(root, folder, id, shape) {
-  return shaped(pathOf(root, folder, id), shape, join22(AI, folder, `${id}.json`));
+  return shaped(pathOf(root, folder, id), shape, join21(AI, folder, `${id}.json`));
 }
 var askOf = (root, id) => get3(root, "asks", id, ASK);
 var takeOf = (root, id) => get3(root, "taken", id, TAKE);
@@ -32862,8 +32798,8 @@ function sweep(root) {
       leave(root, id);
 }
 function threadsIn(root) {
-  const path = join22(root, COMMENTS);
-  if (!existsSync21(path))
+  const path = join21(root, COMMENTS);
+  if (!existsSync20(path))
     return [];
   const state = parseRaw(readFileSync27(path, "utf8"), COMMENTS);
   const some = (v) => Array.isArray(v) ? v.filter(raw.fits) : [];
@@ -32953,11 +32889,11 @@ function writeReplies(root, more) {
   const all = repliesNow(root);
   if (more)
     all[more.thread] = [...listIn(all, more.thread), { by: more.by, ts: now(), text: more.text }];
-  const tmp = join22(root, `${REPLIES}.${process.pid}.tmp`);
-  mkdirSync10(join22(root, "review"), { recursive: true });
-  writeFileSync18(tmp, dump(all, { indent: 2 }) + `
+  const tmp = join21(root, `${REPLIES}.${process.pid}.tmp`);
+  mkdirSync9(join21(root, "review"), { recursive: true });
+  writeFileSync17(tmp, dump(all, { indent: 2 }) + `
 `);
-  renameSync11(tmp, join22(root, REPLIES));
+  renameSync10(tmp, join21(root, REPLIES));
 }
 function wordsOf(block) {
   return walk3([block]).map((b) => {
@@ -33069,14 +33005,14 @@ function noteLayout(root, ids, found, error) {
 }
 function rev2(root) {
   const asks = idsIn2(root, "asks");
-  const files = [REPLIES, join22("review", "done.json"), ...asks.length ? [HISTORY] : []];
-  const seen = [[...stamps(files.map((f) => join22(root, f)))], asks, idsIn2(root, "taken"), idsIn2(root, "done"), idsIn2(root, "checked"), live(root).map((w) => w.id)];
+  const files = [REPLIES, join21("review", "done.json"), ...asks.length ? [HISTORY] : []];
+  const seen = [[...stamps(files.map((f) => join21(root, f)))], asks, idsIn2(root, "taken"), idsIn2(root, "done"), idsIn2(root, "checked"), live(root).map((w) => w.id)];
   return seen.some((part) => part.length) ? sha12(JSON.stringify(seen)) : "";
 }
 
 // src/forge/note-diff.ts
 import { readFileSync as readFileSync28 } from "fs";
-import { basename as basename12, join as join23 } from "path";
+import { basename as basename11, join as join22 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual7 } from "util";
 var notesOf2 = (page) => Object.values(page).map((side) => isRaw3(side) ? side.notes ?? [] : []);
 var drawnOf = (page) => Object.entries(page).map(([key, side]) => [key, isRaw3(side) ? { ...side, notes: [] } : side]);
@@ -33089,13 +33025,13 @@ function pageIn(bytes) {
   }
 }
 function noteDiff(root, id, pages) {
-  const named = (files) => new Map(files.map((file) => [pageName(basename12(file)), file]));
+  const named = (files) => new Map(files.map((file) => [pageName(basename11(file)), file]));
   const then = named(gitBytes(root, ["ls-tree", "-r", "-z", "--name-only", id, "pages/"]).toString().split("\x00").filter(Boolean)), now = named(pagesNow(root)), out = {};
   for (const name of pages) {
     const [old, live] = [then.get(name), now.get(name)];
     if (!old || !live)
       continue;
-    const [before, after] = [pageIn(gitBytes(root, ["show", `${id}:${old}`])), pageIn(readFileSync28(join23(root, live)))];
+    const [before, after] = [pageIn(gitBytes(root, ["show", `${id}:${old}`])), pageIn(readFileSync28(join22(root, live)))];
     if (!before || !after || isDeepStrictEqual7(notesOf2(before), notesOf2(after)))
       continue;
     out[name] = isDeepStrictEqual7(drawnOf(before), drawnOf(after)) ? "only" : "also";
@@ -33104,9 +33040,9 @@ function noteDiff(root, id, pages) {
 }
 
 // src/forge/past.ts
-import { copyFileSync as copyFileSync2, existsSync as existsSync22, mkdirSync as mkdirSync11, mkdtempSync as mkdtempSync3, rmSync as rmSync8 } from "fs";
-import { tmpdir as tmpdir5 } from "os";
-import { dirname as dirname6, join as join24 } from "path";
+import { copyFileSync as copyFileSync2, existsSync as existsSync21, mkdirSync as mkdirSync10, mkdtempSync as mkdtempSync3, rmSync as rmSync8 } from "fs";
+import { tmpdir as tmpdir4 } from "os";
+import { dirname as dirname6, join as join23 } from "path";
 var open2 = new Set;
 async function drawable(what, job) {
   try {
@@ -33128,16 +33064,16 @@ class Past {
     if (this.held?.id === id)
       return this.held;
     this.close();
-    const tmp = mkdtempSync3(join24(tmpdir5(), "deck-then-")), dir = join24(tmp, "deck");
+    const tmp = mkdtempSync3(join23(tmpdir4(), "deck-then-")), dir = join23(tmp, "deck");
     try {
-      mkdirSync11(dir);
+      mkdirSync10(dir);
       layOut(this.root, id, dir);
       const deck = await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => loadDeck(dir));
       for (const { file } of deck.config.fonts) {
-        const [there, here] = [join24(dir, file), join24(this.root, file)];
-        if (existsSync22(there) || !existsSync22(here))
+        const [there, here] = [join23(dir, file), join23(this.root, file)];
+        if (existsSync21(there) || !existsSync21(here))
           continue;
-        mkdirSync11(dirname6(there), { recursive: true });
+        mkdirSync10(dirname6(there), { recursive: true });
         copyFileSync2(here, there);
       }
       this.held = { id, tmp, deck };
@@ -33174,20 +33110,20 @@ class Past {
 }
 
 // src/forge/restore.ts
-import { basename as basename13 } from "path";
+import { basename as basename12 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual9 } from "util";
 
 // src/forge/worked.ts
-import { existsSync as existsSync23, readFileSync as readFileSync29 } from "fs";
-import { join as join25 } from "path";
+import { existsSync as existsSync22, readFileSync as readFileSync29 } from "fs";
+import { join as join24 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual8 } from "util";
 var quiet = () => "";
 function snapshot(root) {
-  const history = join25(root, HISTORY), config = join25(root, "deck.json");
+  const history = join24(root, HISTORY), config = join24(root, "deck.json");
   return {
     ...Object.fromEntries(sourceTexts(root)),
-    ...existsSync23(history) ? { [HISTORY]: readFileSync29(history, "utf8") } : {},
-    ...existsSync23(config) ? { "deck.json": readFileSync29(config, "utf8") } : {}
+    ...existsSync22(history) ? { [HISTORY]: readFileSync29(history, "utf8") } : {},
+    ...existsSync22(config) ? { "deck.json": readFileSync29(config, "utf8") } : {}
   };
 }
 var bookFrom = (texts) => bookOf(new Map(Object.entries(texts).filter(([file]) => file.endsWith(".forge"))));
@@ -33393,13 +33329,13 @@ async function pageBack(root, past, id, was, page) {
     throw new Conflict(left.length ? `\u8FD9\u4E00\u9875\u81EA\u5DF1\u6CA1\u53D8\uFF0C\u53D8\u7684\u662F\u5B83\u7528\u7684\u6587\u4EF6\uFF1A${stayed(left)}\u3002\u8981\u5B83\u4EEC\u4E5F\u56DE\u5230\u90A3\u65F6\uFF0C\u5C31\u9000\u6574\u4EFD` : "\u8FD9\u4E00\u9875\u73B0\u5728\u548C\u90A3\u4E00\u4EFD\u5B58\u6863\u91CC\u7684\u4E00\u6837\uFF0C\u4E0D\u7528\u9000");
   const list = now ? here.map((f) => ({ file: f })) : placed3(here, then, file, body);
   await drawable(WONT, () => {
-    const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map((p) => basename13(p.file)));
+    const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map((p) => basename12(p.file)));
     leftOver(root, next.langs, next.pages.map((p) => p.raw));
     const wrong = faultsIn(swapped(state, files).shelf, next).filter((f) => f.page === page);
     if (wrong.length)
       throw new DeckError(wrong.map(({ where, why }) => `${where}\uFF1A${why}`).join(`
 `));
-    return assemble2(next, null, undefined, async () => []);
+    return assemble2(next, null, undefined, () => []);
   });
   if (now)
     return () => ({ ...putBack2(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now), new: filesIn(root, id).get(file) }, ...files], now), ...told });
@@ -33432,10 +33368,10 @@ var WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find"
 var ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
 var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
-  const inside = (dir, keep, recursive) => existsSync24(dir) ? readdirSync13(dir, { recursive }).map(String).filter(keep).map((rel) => join26(dir, rel)) : [];
-  const pages = inside(join26(root, "pages"), (f) => f.endsWith(".forge"), false);
-  const assets = inside(join26(root, "assets"), () => true, true).filter((p) => statSync10(p).isFile());
-  return stamps([join26(root, "deck.json"), join26(root, DECK_FILE), ...pages, ...assets]);
+  const inside = (dir, keep, recursive) => existsSync23(dir) ? readdirSync12(dir, { recursive }).map(String).filter(keep).map((rel) => join25(dir, rel)) : [];
+  const pages = inside(join25(root, "pages"), (f) => f.endsWith(".forge"), false);
+  const assets = inside(join25(root, "assets"), () => true, true).filter((p) => statSync10(p).isFile());
+  return stamps([join25(root, "deck.json"), join25(root, DECK_FILE), ...pages, ...assets]);
 }
 function idsIn3(blocks, out = new Set) {
   for (const b of blocks) {
@@ -33501,8 +33437,8 @@ class ForgeService {
     this.root = root;
     this.look = look;
     this.past = new Past(root);
-    this.review = join26(root, "review");
-    this.index = join26(root, "index.html");
+    this.review = join25(root, "review");
+    this.index = join25(root, "index.html");
   }
   serial(job) {
     const run = this.line.then(job);
@@ -33513,7 +33449,7 @@ class ForgeService {
     return String(statSync10(this.index, { bigint: true }).mtimeNs);
   }
   wrote(files) {
-    const paths = files.map((f) => join26(this.root, f));
+    const paths = files.map((f) => join25(this.root, f));
     paths.forEach((p) => this.seen.delete(p));
     for (const [p, v] of stamps(paths))
       this.seen.set(p, v);
@@ -33535,7 +33471,7 @@ class ForgeService {
       const { info, written } = await build(this.root, null, quiet2, ours ? KEPT_AT_PAGE_SAVE : keptAt);
       this.fonts = info.fonts;
       this.error = "";
-      for (const [p, v] of stamps(written.map((f) => join26(this.root, f))))
+      for (const [p, v] of stamps(written.map((f) => join25(this.root, f))))
         before.set(p, v);
       const patched = ours && info.web.every((page) => this.web.includes(page));
       this.web = info.web;
@@ -33553,7 +33489,7 @@ class ForgeService {
   }
   async start() {
     const failed = await this.serial(() => this.rebuildNow());
-    if (failed instanceof NotImported || this.error && !existsSync24(this.index))
+    if (failed instanceof NotImported || this.error && !existsSync23(this.index))
       throw new DeckError(this.error);
     if (this.error)
       console.log(`\u6CE8\u610F\uFF0C\u62FC\u88C5\u5931\u8D25\uFF0C\u5148\u653E\u4E0A\u4E00\u6B21\u62FC\u597D\u7684 index.html\uFF1A${this.error}`);
@@ -33577,8 +33513,8 @@ class ForgeService {
     }
   }
   commentsRev() {
-    const f = join26(this.review, "comments.json");
-    return existsSync24(f) ? sha12(readFileSync30(f)) : "";
+    const f = join25(this.review, "comments.json");
+    return existsSync23(f) ? sha12(readFileSync30(f)) : "";
   }
   reviewRev(others = rev2(this.root)) {
     return this.commentsRev() + (others && `.${others}`);
@@ -33618,10 +33554,10 @@ class ForgeService {
         return json(409, { error: "\u6279\u6CE8\u5728\u522B\u7684\u6807\u7B7E\u91CC\u6539\u8FC7\u4E86" });
       if (!("state" in body) || typeof body.md !== "string")
         throw new BadRequest("\u8981\u6709 state \u548C md");
-      mkdirSync12(this.review, { recursive: true });
-      write2(join26(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
+      mkdirSync11(this.review, { recursive: true });
+      write2(join25(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
 `);
-      write2(join26(this.review, "review.md"), body.md);
+      write2(join25(this.review, "review.md"), body.md);
       return json(200, { rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? "") });
     }).catch((e) => {
       if (e instanceof BadRequest)
@@ -33703,7 +33639,7 @@ class ForgeService {
     if (req.method === "POST" && path === "/api/preview")
       return this.changeSource(req, (body) => {
         const { given, pages, ...seen } = preview(this.root, body, this.shown);
-        const drawn = seen.failed ? {} : pageHtml(loadDeck(this.root, false, given, pages.map((f) => basename14(f))), seen.file);
+        const drawn = seen.failed ? {} : pageHtml(loadDeck(this.root, false, given, pages.map((f) => basename13(f))), seen.file);
         return { ...drawn, ...seen, raws: Object.fromEntries(given) };
       });
     if (req.method === "POST" && path === "/api/asset")
@@ -33781,8 +33717,8 @@ async function serve(root, port, lan) {
 }
 
 // src/forge/wait.ts
-import { existsSync as existsSync25 } from "fs";
-import { join as join27, relative as relative4 } from "path";
+import { existsSync as existsSync24 } from "fs";
+import { join as join26, relative as relative4 } from "path";
 var POLL_MS = 300;
 function selfIn(deckArg) {
   const quoted = (arg) => /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
@@ -33870,7 +33806,7 @@ function gone(pid) {
   }
 }
 async function wait(root, by, self2) {
-  if (!existsSync25(join27(root, DECK_FILE)))
+  if (!existsSync24(join26(root, DECK_FILE)))
     throw new DeckError(`${root} \u91CC\u6CA1\u6709 ${DECK_FILE}\uFF0C\u8FD9\u91CC\u4E0D\u662F forge \u7248\u7684\u7A3F\u5B50\u76EE\u5F55`);
   const me = { id: newId("w"), by, since: new Date().toISOString() }, program = owner2();
   const quit = () => {
@@ -33986,8 +33922,8 @@ function args(argv, options) {
   return parseArgs3({ args: argv, allowPositionals: true, options });
 }
 function skillRoot() {
-  const skill = basename15(import.meta.dir) === "skeleton" ? dirname7(import.meta.dir) : join28(import.meta.dir, "..", "..", "skill-forge");
-  if (!existsSync26(join28(skill, "template")))
+  const skill = basename14(import.meta.dir) === "skeleton" ? dirname7(import.meta.dir) : join27(import.meta.dir, "..", "..", "skill-forge");
+  if (!existsSync25(join27(skill, "template")))
     throw new DeckError(`\u65B0\u5EFA\u3001\u5347\u7EA7\u8981\u7528\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js\u3002${skill} \u4E0D\u662F\u6280\u80FD\u76EE\u5F55\uFF08\u6CA1\u6709 template/\uFF09`);
   return skill;
 }
@@ -33997,10 +33933,10 @@ function deckRoot(positionals) {
 \u53EA\u80FD\u7ED9\u4E00\u4E2A\u7A3F\u5B50\u76EE\u5F55`);
   if (positionals.length)
     return realpathSync7(positionals[0]);
-  if (basename15(import.meta.dir) !== "skeleton")
+  if (basename14(import.meta.dir) !== "skeleton")
     return realpathSync7(process.cwd());
   const deck = dirname7(import.meta.dir);
-  if (existsSync26(join28(deck, "template")))
+  if (existsSync25(join27(deck, "template")))
     throw new DeckError("\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js \u53EA\u7BA1\u65B0\u5EFA\u548C\u5347\u7EA7\u3002\u522B\u7684\u547D\u4EE4\u7528\u7A3F\u5B50\u91CC\u7684\uFF1Abun <\u7A3F\u5B50\u76EE\u5F55>/skeleton/cli.js");
   return realpathSync7(deck);
 }
@@ -34009,8 +33945,8 @@ function chosen2(values, fallback) {
 }
 function version() {
   for (const dir of [import.meta.dir, dirname7(import.meta.dir)]) {
-    const file = join28(dir, "VERSION");
-    if (existsSync26(file))
+    const file = join27(dir, "VERSION");
+    if (existsSync25(file))
       return readFileSync31(file, "utf8").trim();
   }
   return "dev";
@@ -34026,7 +33962,7 @@ async function pptx(argv) {
   const langs = values.lang ? [values.lang] : deck.langs;
   if (values.output !== undefined && langs.length > 1)
     throw new DeckError("-o \u53EA\u80FD\u548C --lang \u4E00\u8D77\u7528\uFF1A\u4E00\u79CD\u8BED\u8A00\u4E00\u4E2A\u6587\u4EF6");
-  for (const m of await readyWeb(deck))
+  for (const m of readyWeb(deck))
     console.log("\u8F6C PPTX \u65F6\u6CE8\u610F\uFF0C" + m);
   const template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
   const asIs = template ? untouched(deck, template) : [];
@@ -34038,7 +33974,7 @@ async function pptx(argv) {
       for (const name of asIs)
         layouts[name].as_is = true;
     }
-    const out = values.output ?? join28(root, exportName(root, deck.config, vid, lang, ".pptx"));
+    const out = values.output ?? join27(root, exportName(root, deck.config, vid, lang, ".pptx"));
     const rendered = renderDocument(validateDocument(markBaselines(doc)), out, root, values["asset-dir"]);
     applyBaselines(out);
     const panels = doc.panels;

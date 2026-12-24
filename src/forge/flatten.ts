@@ -19,7 +19,7 @@ export function versionOf(deck: Deck, vid: string): Version {
   return view;
 }
 
-export function flatten(deck: Deck, lang: string, vid: string | null, editing = false): Flat {
+export function flatten(deck: Deck, lang: string, vid: string | null): Flat {
   const cfg = deck.config;
   if (!deck.langs.includes(lang)) throw new DeckError(`${DECK_FILE} 的 langs 里没有 ${lang}`);
   const view = vid === null ? null : versionOf(deck, vid);
@@ -30,7 +30,7 @@ export function flatten(deck: Deck, lang: string, vid: string | null, editing = 
   if (deck.theme) doc.theme = deck.theme;
   if (deck.st !== null) doc.st = expandSt(deck.st, deck.styles, `${DECK_FILE} 的 st`);
   if (deck.guides) doc.guides = deck.guides;
-  const blocks = (list: readonly Block[], file: string) => (expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang)) as Raw[]).map(b => asPicture(deck.root, b, editing));
+  const blocks = (list: readonly Block[], file: string) => (expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang)) as Raw[]).map(asPicture);
   const layer = (l: Layer, where: string, name: string | null): Raw => ({ ...(l.from === name ? {} : { from: l.from }), ...(l.bg === null ? {} : { bg_color: l.bg }), ...(l.bgImage === null ? {} : { bg_image: l.bgImage }), ...(l.master ? {} : { master: false }), blocks: blocks(l.blocks.get(lang)!, where).map(still) });
   doc.master = layer(deck.master, `${DECK_FILE} 的 master`, null);
   if (deck.layouts.size) doc.layouts = Object.fromEntries([...deck.layouts].map(([name, l]) => [name, layer(l, `${DECK_FILE} 的 layouts.${name}`, name)]));

@@ -11,7 +11,7 @@ description: forge 版演示稿骨架：稿子写成 forge（JSON），网页和
 
 ## 命令
 
-命令都用 Bun 跑（要 1.4.5 或更新，没装就 `brew install bun`）。新建稿子还要 git，查版面、转 PDF、给没写 `poster` 的网页块截静止图还要 Chrome。
+命令都用 Bun 跑（要 1.4.5 或更新，没装就 `brew install bun`）。新建稿子还要 git，查版面、转 PDF 还要 Chrome。
 
 ```sh
 # 新建稿子（目录必须不存在或是空的）。示范稿是中英双语；只要中文加 --langs zh

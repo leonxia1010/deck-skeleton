@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
@@ -11,7 +10,6 @@ import { rewrite, Service, SUMMARY } from "./service.ts";
 import { midReload, overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts"), EMU = 12700, SCALE = 2;
-const BROKEN_BROWSER = { CHROME: Bun.which("false")! };
 const cli = (dir: string, args: string[], env: Record<string, string> = {}) => spawn([process.execPath, CLI, ...args], dir, { ...process.env, ...env });
 const PNG = Buffer.from(PNG_BASE64, "base64"), HTML = "assets/web/demo.html", POSTER = "assets/web/demo.png";
 const DECK = { schema: "deck.v1", width: 960, height: 540, langs: ["zh"], master: { zh: [] } };
@@ -175,19 +173,11 @@ describe("写坏了报清楚，拼装和转 PPTX 都停下", () => {
     }
   });
 
-  test("改了大小，浏览器又开不起来：PPTX 里是提醒说的虚线框，不拉伸原来大小的那张图", () => {
-    const html = `<!doctype html><p>${crypto.randomUUID()}</p>`, box = (width: number) => deck([page(demo({ poster: undefined, bbox: [0, 0, width, 50] }))], { [HTML]: html });
-    const tmp = tempDir("forge-stills-"), env = { ...BROKEN_BROWSER, TMPDIR: tmp }, still = join(tmp, "deck-forge-stills", `${createHash("sha1").update(html).digest("hex")}-400x100.png`);
-    put("/", { [still]: PNG });
-    expect(pictures(box(200), env).map(p => Buffer.from(p.image).equals(PNG))).toEqual([true]);
-    const dir = box(80);
-    expect(pictures(dir, env)).toEqual([]);
-    expect(said(dir, ["pptx", dir], env)).toContain("只有一个虚线框");
-  });
-
-  test("没写 poster，浏览器又开不起来：照样拼和转，提醒缺静止图", () => {
-    const dir = deck([page(demo({ poster: undefined }))], { ...FILES, [HTML]: `${DEMO}<!-- ${crypto.randomUUID()} -->` });
-    for (const command of ["build", "pptx"]) expect(said(dir, [command, dir], BROKEN_BROWSER)).toContain(`${HTML} 没截成静止图`);
+  test("没写 poster：照样拼和转，提醒缺静止图，PPTX 里那一块没有图，也不去开浏览器", () => {
+    const dir = deck([page(demo({ poster: undefined }))]), opened = join(dir, "opened"), browser = join(dir, "browser");
+    writeFileSync(browser, `#!/bin/sh\ntouch "${opened}"\n`, { mode: 0o755 });
+    for (const command of ["build", "pptx"]) expect(said(dir, [command, dir], { CHROME: browser })).toContain(`${HTML} 没有静止图`);
+    expect([pictures(dir, { CHROME: browser }), existsSync(opened)]).toEqual([[], false]);
   });
 });
 
@@ -375,16 +365,5 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
       await until("撤销以后页面带上网页块的源码", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.web`).catch(midReload), 20);
       expect(block()).toMatchObject({ html: HTML });
     });
-  });
-
-  test("没写 poster：截一张两倍清楚的图，内容和大小没变不重截；改了内容重截", async () => {
-    const mark = crypto.randomUUID(), body = (colour: string) => `<!doctype html><!-- ${mark} --><style>body{margin:0;background:${colour}}</style>`;
-    const dir = deck([page(demo({ poster: undefined }))], { [HTML]: body("rgb(200, 30, 40)") });
-    const [pic] = pictures(dir), size = Buffer.from(pic!.image);
-    expect([pic!.box, size.readUInt32BE(16), size.readUInt32BE(20)]).toEqual([[100, 120, 400, 200], 400 * SCALE * 2, 200 * SCALE * 2]);
-    expect(said(dir, ["build", dir], BROKEN_BROWSER)).not.toContain("没截成静止图");
-    put(dir, { [HTML]: body("rgb(30, 200, 40)") });
-    expect(said(dir, ["build", dir], BROKEN_BROWSER)).toContain("没截成静止图");
-    expect(Buffer.from(pictures(dir)[0]!.image).equals(size)).toBe(false);
   });
 });
