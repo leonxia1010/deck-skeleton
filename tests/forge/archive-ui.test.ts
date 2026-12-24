@@ -188,6 +188,17 @@ describe.skipIf(!hasChrome())("改动历史里的存档（真浏览器）", () =
     expect((await box("#fe-pop")).right).toBeLessThanOrEqual(1252);
   })));
 
+  for (const width of [1440, 1260, 1100]) test(`窗口宽 ${width}，查找和对比同时开着：谁也不压谁，对比条的那句话看得全`, () => sized(width, () => withDeck(async () => {
+    await compares();
+    await run(`window.DECK.shell.select(null)`);
+    await ui.command("find-open");
+    await until("查找开了", () => run(`!!document.querySelector('#fe-find.open')`));
+    const [strip, find] = [await box("#fe-banner"), await box("#fe-find")];
+    expect(strip.bottom <= find.top || find.bottom <= strip.top || strip.right <= find.left).toBe(true);
+    expect(await run(`(n => n.scrollWidth - n.clientWidth)(document.querySelector('#fe-banner .fe-said'))`)).toBe(0);
+    await ui.command("find-close");
+  })));
+
   test("现在删掉的页也能看那时的，再放回原来的位置；别的页一个字节都没动", () => withDeck(async (dir, first) => {
     const before = sources(dir);
     await compares();
