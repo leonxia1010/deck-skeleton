@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
@@ -64,6 +64,15 @@ describe("转成 PPTX：PowerPoint 的平滑切换", () => {
     expect(names(first! + second!).filter(name => name.startsWith("!!"))).toEqual([]);
     expect(second).toContain('<p:transition spd="fast"><p:push/></p:transition>');
   });
+});
+
+test("新建稿子带的示范页里有一页平滑切换：标题和联系卡片从上一页滑过来", () => {
+  const dir = tempDir("forge-morph-demo-");
+  cpSync(join(REPO, "skill-forge", "template"), dir, { recursive: true });
+  const [next, decide] = slides(dir).slice(4, 6);
+  expect(decide).toContain('<p159:morph option="byObject"/>');
+  expect(names(decide!)).toEqual(["!!title", "!!contact-bg", "!!contact-head", "!!contact"]);
+  expect(names(next!)).toEqual(expect.arrayContaining(names(decide!)));
 });
 
 const HELPERS = `(() => {

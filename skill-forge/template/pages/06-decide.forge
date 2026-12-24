@@ -1,0 +1,27 @@
+{
+  "transition": "morph",
+  "zh": {
+    "title": "请今天定",
+    "blocks": [
+      {"id": "title", "tbox": "今天定下 12 家店的预算", "bbox": [56, 172, 848, 56], "st": "@title, 36pt"},
+      {"id": "contact-bg", "rect": "", "bbox": [56, 288, 848, 132], "fill": "#accent1"},
+      {"id": "contact-head", "tbox": "有问题找拓展部", "bbox": [84, 316, 600, 28], "st": "@label, 16pt, #bg1"},
+      {"id": "contact", "tbox": {"runs": [{"text": "expansion@example.com", "href": "mailto:expansion@example.com"}]}, "bbox": [84, 358, 600, 32], "st": "@body, 18pt, #bg1"}
+    ],
+    "notes": [
+      {"text": "停在这一页，等大家表态。"}
+    ]
+  },
+  "en": {
+    "title": "Decide today",
+    "blocks": [
+      {"id": "title", "tbox": "Agree the budget for 12 stores today", "bbox": [56, 172, 848, 56], "st": "@title, 36pt"},
+      {"id": "contact-bg", "rect": "", "bbox": [56, 288, 848, 132], "fill": "#accent1"},
+      {"id": "contact-head", "tbox": "Questions: expansion team", "bbox": [84, 316, 600, 28], "st": "@label, 16pt, #bg1"},
+      {"id": "contact", "tbox": {"runs": [{"text": "expansion@example.com", "href": "mailto:expansion@example.com"}]}, "bbox": [84, 358, 600, 32], "st": "@body, 18pt, #bg1"}
+    ],
+    "notes": [
+      {"text": "Stay on this page until the room has answered."}
+    ]
+  }
+}
