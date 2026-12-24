@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ArchiveError, gitBytes, onTheLine, type Touched, whyUnavailable } from "../deck/archive.ts";
 import { byCodePoint } from "../deck/chars.ts";
@@ -16,23 +16,43 @@ export type Kept = { id: string; ts: string; kept_at: string; first: boolean } &
 type Step = { was: string; now: string; moves: Move[] };
 type Move = { was: string; path: string; old: string | null; new: string | null };
 
-const bytesOf = (root: string, args: string[], how: Parameters<typeof gitBytes>[2] = {}) => gitBytes(root, ["-c", "core.autocrlf=false", ...args], how);
-const git = (root: string, args: string[], how: Parameters<typeof gitBytes>[2] = {}) => bytesOf(root, args, how)?.toString().trim() ?? null;
+const git = (root: string, args: string[], how: Parameters<typeof gitBytes>[2] = {}) => gitBytes(root, args, how)?.toString().trim() ?? null;
 const parts = (bytes: string) => bytes.split("\0").filter(Boolean);
 export const isPage = (path: string) => /^pages\/[^/]+\.forge$/.test(path);
 
-function stage(root: string): string {
-  const index = join(git(root, ["rev-parse", "--absolute-git-dir"])!, "deck-archive.index");
-  const here = SOURCES.filter(p => existsSync(join(root, p))), gone = SOURCES.filter(p => !here.includes(p));
-  if (here.length) git(root, ["add", "-A", "--", ...here], { index });
-  if (gone.length) git(root, ["rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", ...gone], { index });
-  return index;
+function fed(root: string, args: string[], stdin: string, index?: string): Buffer {
+  const r = Bun.spawnSync(["git", "-C", root, ...args], { stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe", env: { ...process.env, ...(index ? { GIT_INDEX_FILE: index } : {}) } });
+  if (r.exitCode !== 0) throw new ArchiveError(`git ${args.join(" ")} 失败：${r.stderr.toString().trim()}`);
+  return r.stdout;
+}
+
+const quoted = (path: string) => (/[\x00-\x1f"]/.test(path) ? JSON.stringify(path) : path);
+
+const hashed = new Map<string, { stamp: string; id: string }>();
+
+function idsOf(root: string, paths: readonly string[]): [path: string, id: string][] {
+  const files = paths.flatMap(path => {
+    const st = statSync(join(root, path), { bigint: true, throwIfNoEntry: false });
+    return st?.isFile() ? [{ path, at: join(root, path), stamp: [st.ino, st.size, st.mtimeNs, st.ctimeNs].join(" ") }] : [];
+  });
+  const fresh = files.filter(f => hashed.get(f.at)?.stamp !== f.stamp);
+  const ids = fed(root, ["hash-object", "-w", "--no-filters", "--stdin-paths"], fresh.map(f => quoted(f.path) + "\n").join("")).toString().trim().split("\n");
+  fresh.forEach((f, k) => hashed.set(f.at, { stamp: f.stamp, id: ids[k]! }));
+  return files.map(f => [f.path, hashed.get(f.at)!.id]);
 }
 
 export function treeNow(root: string): string {
   const why = whyUnavailable(root);
   if (why) throw new ArchiveError(why);
-  return git(root, ["write-tree"], { index: stage(root) })!;
+  const index = join(git(root, ["rev-parse", "--absolute-git-dir"])!, `deck-archive.${process.pid}.index`);
+  rmSync(index, { force: true });
+  try {
+    const files = idsOf(root, parts(gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...SOURCES], { index })!.toString()));
+    fed(root, ["update-index", "-z", "--index-info"], files.map(([path, id]) => `100644 ${id}\t${path}\0`).join(""), index);
+    return git(root, ["write-tree"], { index })!;
+  } finally {
+    rmSync(index, { force: true });
+  }
 }
 
 export const treeOf = (root: string, id: string) => git(root, ["rev-parse", `${id}^{tree}`])!;
@@ -56,18 +76,20 @@ function movesIn(raw: string): Move[] {
   return out;
 }
 
-export function between(root: string, before: string, after: string, paired = true): Move[] {
-  return movesIn(bytesOf(root, ["diff-tree", "-r", "-z", "--raw", "--no-abbrev", paired ? "--find-renames=100%" : "--no-renames", before, after])!.toString());
+function movesBetween(root: string, before: string, after: string, renames: string): Move[] {
+  return movesIn(gitBytes(root, ["diff-tree", "-r", "-z", "--raw", "--no-abbrev", renames, before, after])!.toString());
 }
+
+export const between = (root: string, before: string, after: string): Files => movesBetween(root, before, after, "--no-renames").map(({ path, old, new: id }) => ({ path, old, new: id }));
 
 function blobs(root: string, ids: Iterable<string>): Map<string, Buffer> {
   const want = [...new Set(ids)], out = new Map<string, Buffer>();
   if (!want.length) return out;
-  const r = Bun.spawnSync(["git", "-C", root, "cat-file", "--batch"], { stdin: Buffer.from(want.join("\n") + "\n"), stdout: "pipe", stderr: "pipe" });
-  for (let at = 0; at < r.stdout.length;) {
-    const end = r.stdout.indexOf(10, at), [id, type, size] = r.stdout.subarray(at, end).toString().split(" ");
+  const stdout = fed(root, ["cat-file", "--batch"], want.join("\n") + "\n");
+  for (let at = 0; at < stdout.length;) {
+    const end = stdout.indexOf(10, at), [id, type, size] = stdout.subarray(at, end).toString().split(" ");
     if (type !== "blob") throw new ArchiveError("这份稿子的 git 里少了东西，这一份存档用不了");
-    out.set(id!, r.stdout.subarray(end + 1, end + 1 + Number(size)));
+    out.set(id!, stdout.subarray(end + 1, end + 1 + Number(size)));
     at = end + 2 + Number(size);
   }
   return out;
@@ -125,13 +147,13 @@ const stamped = (seconds: string) => new Date(Number(seconds) * 1000).toISOStrin
 export const keptOn = (root: string, id: string) => stamped(git(root, ["log", "-1", "--format=%ct", id])!);
 
 export function differs(root: string, id: string): { id: string; ts: string; then: string[] } & Touched {
-  const now = treeNow(root), moves = between(root, onTheLine(root, id), now);
+  const now = treeNow(root), moves = movesBetween(root, onTheLine(root, id), now, "--find-renames=100%");
   return { id, ts: keptOn(root, id), then: pagesIn(root, id), ...touched(root, [{ was: id, now, moves }])[0]! };
 }
 
 export function timeline(root: string): Kept[] {
   if (!newest(root)) return [];
-  const log = bytesOf(root, ["log", "--root", "-z", "--raw", "--no-abbrev", "--find-renames=100%", "--format=%x01%H%x09%ct%x09%P%x09%s", LINE])!.toString();
+  const log = gitBytes(root, ["log", "--root", "-z", "--raw", "--no-abbrev", "--find-renames=100%", "--format=%x01%H%x09%ct%x09%P%x09%s", LINE])!.toString();
   const entries = log.split("\x01").slice(1).map(entry => {
     const cut = entry.indexOf("\0"), [id, ts, parent, kept_at] = (cut < 0 ? entry : entry.slice(0, cut)).trim().split("\t") as [string, string, string, string];
     return { head: { id, ts: stamped(ts), kept_at, first: !parent }, was: parent, now: id, moves: cut < 0 ? [] : movesIn(entry.slice(cut + 1)) };
@@ -142,36 +164,49 @@ export function timeline(root: string): Kept[] {
 
 export function namesEver(root: string): string[] {
   if (whyUnavailable(root) || !newest(root)) return [];
-  const paths = parts(bytesOf(root, ["log", "-z", "--format=", "--name-only", LINE, "--", "pages/"])!.toString());
+  const paths = parts(gitBytes(root, ["log", "-z", "--format=", "--name-only", LINE, "--", "pages/"])!.toString());
   return [...new Set(paths.map(path => path.trim()).filter(isPage).map(pageName))];
 }
 
-export function putBack(root: string, id: string): void {
-  const index = stage(root), then = new Set(parts(git(root, ["ls-tree", "-r", "-z", "--name-only", id])!));
-  const dropped = parts(git(root, ["ls-files", "-z"], { index })!).filter(path => !then.has(path));
-  git(root, ["read-tree", id], { index });
-  git(root, ["checkout-index", "-a", "-f"], { index });
-  for (const path of dropped) rmSync(join(root, path), { force: true });
+export function layOut(root: string, id: string, into: string): void {
+  const files = parts(gitBytes(root, ["ls-tree", "-r", "-z", onTheLine(root, id)])!.toString()).map(line => ({ path: line.slice(line.indexOf("\t") + 1), id: line.split(/[ \t]/)[2]! }));
+  const bytes = blobs(root, files.map(f => f.id));
+  for (const f of files) {
+    mkdirSync(dirname(join(into, f.path)), { recursive: true });
+    writeFileSync(join(into, f.path), bytes.get(f.id)!);
+  }
 }
+
+const listed = (dir: string) => (existsSync(dir) ? readdirSync(dir).map(name => name.normalize()) : []);
+const there = (root: string, path: string) => path.normalize().split("/").every((name, k, all) => listed(join(root, ...all.slice(0, k))).includes(name));
 
 export function movedOn(root: string, files: Files): string | undefined {
   const idOf = (path: string) => {
-    if (!existsSync(join(root, path))) return null;
+    if (!there(root, path)) return null;
     const bytes = readFileSync(join(root, path));
     return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
   };
   return files.find(({ path, old }) => idOf(path) !== old)?.path;
 }
 
+function openDir(root: string, dir: string): void {
+  if (dir === ".") return;
+  const at = join(root, dir), up = dirname(dir), name = basename(dir).normalize();
+  openDir(root, up);
+  if (!existsSync(at)) return mkdirSync(at);
+  const beside = readdirSync(join(root, up)).filter(n => n.normalize().toLowerCase() === name.toLowerCase());
+  if (!beside.some(n => n.normalize() === name)) renameSync(join(root, up, beside[0]!), at);
+}
+
 export function swapFiles(root: string, files: Files): void {
   const wanted = files.flatMap(f => f.new ?? []), bytes = blobs(root, wanted);
   if (!wanted.every(id => bytes.has(id))) throw new ArchiveError("这条改动要用的存档不在这份稿子的 git 里了");
+  for (const { path, new: id } of files) if (id === null) rmSync(join(root, path), { force: true });
   for (const { path, new: id } of files) {
-    const at = join(root, path);
-    if (id === null) rmSync(at, { force: true });
-    else {
-      mkdirSync(dirname(at), { recursive: true });
-      writeFileSync(at, bytes.get(id)!);
-    }
+    if (id === null) continue;
+    const tmp = join(root, dirname(path), `.${basename(path)}.tmp`);
+    openDir(root, dirname(path));
+    writeFileSync(tmp, bytes.get(id)!);
+    renameSync(tmp, join(root, path));
   }
 }

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { cleanUp, REPO, spawn, tempDir } from "../harness.ts";
 import { type Block, DECK, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 
@@ -226,6 +226,72 @@ describe("整份退回", () => {
     expect([undone.status, undone.body.error]).toEqual([409, "deck.json 在这之后又改过了，撤销不了。先把它改回去，或者不撤销这一条"]);
     expect(JSON.parse(deck.text("deck.json")).title).toBe("第三个名字");
     expect((await deck.call("GET", "/api/changes")).body.gone).toContain(change.id);
+  }));
+});
+
+describe("退回写的是那一份里的每一个字节", () => {
+  const MARK = "assets/Mark.svg", INNER = "assets/Icons/a.svg";
+  const put = (deck: Service, file: string, body: string | Uint8Array) => {
+    mkdirSync(dirname(join(deck.dir, file)), { recursive: true });
+    writeFileSync(join(deck.dir, file), body);
+  };
+  const drop = (deck: Service, file: string) => rmSync(join(deck.dir, file), { recursive: true });
+
+  test("页、图、放图的目录只改过名字的大小写，退回和撤销都一样不少", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck), page = deck.text(SUMMARY);
+    for (const file of [SUMMARY, MARK, "assets/Icons"]) drop(deck, file);
+    await seen(deck);
+    put(deck, "pages/02-Summary.forge", page);
+    put(deck, "assets/mark.svg", SVG);
+    put(deck, "assets/icons/a.svg", SVG);
+    await seen(deck);
+    const now = sources(deck.dir);
+    expect(Object.keys(now)).not.toEqual(Object.keys(then));
+    await restore(deck, { id });
+    expect(sources(deck.dir)).toEqual(then);
+    expect((await deck.post("/api/undo")).status).toBe(200);
+    expect(sources(deck.dir)).toEqual(now);
+    expect((await deck.post("/api/redo")).status).toBe(200);
+    expect(sources(deck.dir)).toEqual(then);
+  }, dir => {
+    init(dir);
+    mkdirSync(join(dir, "assets", "Icons"), { recursive: true });
+    writeFileSync(join(dir, MARK), SVG);
+    writeFileSync(join(dir, INNER), SVG);
+  }));
+
+  test("稿子的 git 设了换行转换，Windows 换行的页和图也逐字相同，看那时的、只退一页、撤销都是", () => use(async deck => {
+    const then = sources(deck.dir), id = await first(deck);
+    await retitled(deck, STORES, "改过");
+    put(deck, MARK, "<svg/>\r\n\r\n");
+    await seen(deck);
+    const now = sources(deck.dir);
+    await restore(deck, { id });
+    expect(sources(deck.dir)).toEqual(then);
+    await deck.post("/api/undo");
+    expect(sources(deck.dir)).toEqual(now);
+    await restore(deck, { id, page: "stores" });
+    expect(sources(deck.dir)).toEqual({ ...now, [STORES]: then[STORES]! });
+  }, dir => {
+    init(dir);
+    writeFileSync(join(dir, ".gitattributes"), "* text=auto\n*.forge text eol=lf\n*.svg ident\n");
+    writeFileSync(join(dir, STORES), readFileSync(join(dir, STORES), "utf8").replaceAll("\n", "\r\n"));
+    writeFileSync(join(dir, MARK), SVG.replace(" width", "\r\n width") + "<!-- $Id$ -->\r\n");
+  }));
+
+  test("稿子的 .gitignore 里不要的文件不进存档，退回也不动它", () => use(async deck => {
+    const id = await first(deck);
+    put(deck, "assets/.DS_Store", "二");
+    await seen(deck);
+    expect(await kept(deck)).toHaveLength(1);
+    await retitled(deck, SUMMARY, "改过");
+    await seen(deck);
+    await restore(deck, { id });
+    expect(deck.text("assets/.DS_Store")).toBe("二");
+  }, dir => {
+    init(dir);
+    writeFileSync(join(dir, ".gitignore"), ".DS_Store\n");
+    writeFileSync(join(dir, "assets", ".DS_Store"), "一");
   }));
 });
 

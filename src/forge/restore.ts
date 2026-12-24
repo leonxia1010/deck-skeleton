@@ -5,7 +5,7 @@ import { write } from "../deck/edit.ts";
 import { BadRequest, BrokenFile } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict, duplicates } from "../deck/pages.ts";
-import { between, isPage, keep, keptOn, putBack, treeNow, treeOf } from "./archive.ts";
+import { between, isPage, keep, keptOn, swapFiles, treeNow, treeOf } from "./archive.ts";
 import { assemble } from "./build.ts";
 import { DECK_FILE, loadDeck, type Json } from "./deck.ts";
 import { type Done, parseRaw, readHistory, recordRestore, type Shown } from "./edit.ts";
@@ -30,7 +30,7 @@ function cutsIn(before: Texts, after: Texts): Patch["cuts"] {
 }
 
 function patchOf(root: string, before: Texts | null, was: string, now: string): Patch {
-  const files = between(root, was, now, false).map(({ path, old, new: id }) => ({ path, old, new: id }));
+  const files = between(root, was, now);
   const rest = files.filter(f => f.path !== DECK_FILE && !isPage(f.path));
   try {
     if (before) return { ...worked(root, before, new Date().toISOString(), [], new Set()).patch, cuts: cutsIn(before, snapshot(root)), ...(rest.length ? { files: rest } : {}) };
@@ -52,7 +52,7 @@ async function wholeBack(root: string, past: Past, id: string, now: string): Pro
   await drawable(WONT, () => assemble(deck, null));
   return () => {
     const here = new Map(pagesNow(root).map(f => [pageName(f), f]));
-    putBack(root, id);
+    swapFiles(root, between(root, now, id));
     return { file: DECK_FILE, moves: Object.fromEntries(pagesNow(root).flatMap(f => (here.has(pageName(f)) && here.get(pageName(f)) !== f ? [[here.get(pageName(f))!, f]] : []))) };
   };
 }

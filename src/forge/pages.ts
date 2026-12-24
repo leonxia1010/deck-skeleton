@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pageName } from "../deck/names.ts";
@@ -47,12 +47,25 @@ export function leftOver(root: string, langs: string[], pages: readonly Raw[]): 
   checkLeft(configOf(root, langs), pages.map(p => [p.hidden === true, Array.isArray(p.for) ? (p.for as string[]) : null]));
 }
 
+function stepAside(root: string, list: readonly Placed[]): { at: (file: string) => string; back: () => void } {
+  const folded = (file: string) => pageName(file).normalize().toLowerCase();
+  const made = list.filter(p => p.text !== undefined), aside = new Map(pagesNow(root).flatMap(f => (made.some(p => folded(p.file) === folded(f)) ? [[f, `${f.slice(0, -EXT.length)}~${EXT}`]] : [])));
+  for (const [from, to] of aside) renameSync(join(root, from), join(root, to));
+  return { at: file => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync(join(root, to), join(root, from))) };
+}
+
 export function writePages(root: string, list: readonly Placed[], files?: readonly string[]): Written {
-  const named = files && new Map(files.map(f => [pageName(f), short(f)]));
-  const target = writeList(root, list.map(p => {
-    const name = pageName(p.file);
-    return p.text === undefined ? { kind: "kept", name, file: short(p.file) } : { kind: "added", name, text: p.text, like: p.like ? short(p.like) : null };
-  }), EXT, named);
+  const named = files && new Map(files.map(f => [pageName(f), short(f)])), aside = stepAside(root, list);
+  let target: Map<string, string>;
+  try {
+    target = writeList(root, list.map(p => {
+      const name = pageName(p.file);
+      return p.text === undefined ? { kind: "kept", name, file: short(aside.at(p.file)) } : { kind: "added", name, text: p.text, like: p.like ? short(p.like) : null };
+    }), EXT, named);
+  } catch (e) {
+    aside.back();
+    throw e;
+  }
   const now = list.map(p => DIR + target.get(pageName(p.file))!);
   return { pages: now, moves: Object.fromEntries(list.flatMap((p, k) => (p.file === now[k] ? [] : [[p.file, now[k]!]]))) };
 }
