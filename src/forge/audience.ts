@@ -10,9 +10,9 @@ const meet = (a: Readers, b: Readers): Readers => (a === null ? b : b === null ?
 export const readersOf = (v: Json | undefined): Readers => (Array.isArray(v) && v.length ? (v as string[]) : null);
 export const audiences = (versions: readonly Version[]): string[] => [...new Set(versions.map(v => v.audience))];
 export const noteAudiences = (versions: readonly Version[]): string[] => [...new Set(versions.flatMap(v => (v.notes === false ? [] : [v.notes])))];
-export const readerNames = (versions: readonly Version[], who: readonly string[]): string => who.map(a => {
-  const found = versions.find(v => v.audience === a);
-  return found ? found.name.zh || found.id : a;
+export const readerNames = (versions: readonly Version[], who: readonly string[]): string => who.flatMap(a => {
+  const names = versions.filter(v => v.audience === a).map(v => v.name.zh || v.id);
+  return names.length ? names : [a];
 }).join("、");
 export const readerWords = (versions: readonly Version[], who: Readers): string => (who ? `只给${readerNames(versions, who)}看` : "都能看");
 

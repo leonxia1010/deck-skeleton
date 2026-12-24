@@ -41,7 +41,7 @@ describe("标给谁看", () => {
       expect((await deck.change(STORES, "page-for", { value: ["external"] })).status).toBe(200);
       expect(pageFor(deck, STORES)).toEqual(["external"]);
       expect((await page(deck, STORES)).secs.every((html: string) => html.includes('data-page-for="external"'))).toBe(true);
-      expect(await changes(deck)).toMatchObject([{ what: "只给对外看", label: "整页", sync: [] }]);
+      expect(await changes(deck)).toMatchObject([{ what: "只给对外、讲者看", label: "整页", sync: [] }]);
       await deck.post("/api/undo");
       expect(deck.text(STORES)).toBe(before);
       await deck.post("/api/redo");
@@ -55,8 +55,8 @@ describe("标给谁看", () => {
       await deck.change(SUMMARY, "for", { id: "c1-body", value: ["internal"] });
       const inner = deck.text(SUMMARY);
       const outside = await deck.change(SUMMARY, "for", { id: "card", value: ["external"] }), whole = await deck.change(SUMMARY, "page-for", { value: ["external"] });
-      expect([outside.status, outside.body.error]).toEqual([409, "里面已经有只给别的类人看的内容，外面不能再只给对外，标了那段内容哪个版本都看不到"]);
-      expect([whole.status, whole.body.error]).toEqual([409, "summary 这一页里面已经有只给别的类人看的内容，整页不能再只给对外，标了那段内容哪个版本都看不到"]);
+      expect([outside.status, outside.body.error]).toEqual([409, "里面已经有只给别的类人看的内容，外面不能再只给对外、讲者，标了那段内容哪个版本都看不到"]);
+      expect([whole.status, whole.body.error]).toEqual([409, "summary 这一页里面已经有只给别的类人看的内容，整页不能再只给对外、讲者，标了那段内容哪个版本都看不到"]);
       expect(deck.text(SUMMARY)).toBe(inner);
       expect((await deck.change(SUMMARY, "page-for", { value: ["internal"] })).status).toBe(200);
       const inside = await deck.change(SUMMARY, "for", { id: "title", value: ["external"] });
@@ -109,6 +109,17 @@ describe("标给谁看", () => {
     }, dir => {
       const path = join(dir, "deck.json"), config = JSON.parse(readFileSync(path, "utf8"));
       config.versions = { internal: { name: { zh: "对内" }, audience: "internal", notes: "internal" }, external: { name: { zh: "对外" }, audience: "external", notes: false }, partner: { name: { zh: "合作方" }, audience: "partner", notes: false } };
+      writeFileSync(path, JSON.stringify(config));
+    }));
+
+  test("几个版本是同一类人，叫法把这几个版本都写上，不看谁写在前面", () =>
+    Service.use(async deck => {
+      expect((await deck.change(SUMMARY, "for", { id: "c1", value: ["external"] })).body.change.what).toBe("只给讲者、对外看");
+      expect((await deck.change(STORES, "page-for", { value: ["external"] })).body.change.what).toBe("只给讲者、对外看");
+      expect((await deck.change(SUMMARY, "for", { id: "c1", value: ["internal"] })).body.change.what).toBe("只给对内看");
+    }, dir => {
+      const path = join(dir, "deck.json"), config = JSON.parse(readFileSync(path, "utf8"));
+      config.versions = { internal: { name: { zh: "对内" }, audience: "internal", notes: "internal" }, presenter: { name: { zh: "讲者" }, audience: "external", notes: "internal" }, external: { name: { zh: "对外" }, audience: "external", notes: false } };
       writeFileSync(path, JSON.stringify(config));
     }));
 
@@ -178,7 +189,7 @@ describe("改讲稿", () => {
     Service.use(async deck => {
       const kept = { text: "写给客户的", for: ["external"] };
       const refused = await deck.change(STORES, "notes", { value: [{ text: "一条", for: ["external"] }] });
-      expect([refused.status, refused.body.error]).toEqual([409, "没有哪个版本带着只给对外看的讲稿，标了哪个版本都看不到"]);
+      expect([refused.status, refused.body.error]).toEqual([409, "没有哪个版本带着只给对外、讲者看的讲稿，标了哪个版本都看不到"]);
       expect((await deck.change(SUMMARY, "notes", { value: [{ text: "改过" }, kept] })).status).toBe(200);
       expect(notes(deck, SUMMARY, "zh")).toEqual([{ text: "改过" }, kept]);
       expect((await deck.change(SUMMARY, "notes", { value: [{ text: "  " }] })).status).toBe(400);
