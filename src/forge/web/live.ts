@@ -119,8 +119,8 @@ function forgeGuest(): void {
   addEventListener("keydown", (event: KeyboardEvent) => {
     if (event.key === "Tab") byPointer = false;
     if (event.key === "Tab" || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
-    const at = event.target instanceof Element ? event.target : null, control = !!at?.closest(CONTROL);
-    if (at?.closest(TYPED) || (control && !byPointer)) return;
+    const within = (what: string) => event.composedPath().some(node => node instanceof Element && node.matches(what)), control = within(CONTROL);
+    if (within(TYPED) || (control && !byPointer)) return;
     if (control) event.preventDefault();
     setTimeout(() => {
       if (control || !event.defaultPrevented) parent.postMessage({ kind: "deck-key", key: event.key, code: event.code, shift: event.shiftKey }, "*");
