@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
@@ -118,6 +119,16 @@ describe("写坏了报清楚，拼装和转 PPTX 都停下", () => {
       expect(done.err).toContain(at);
       expect(done.err).toContain(why);
     }
+  });
+
+  test("改了大小，浏览器又开不起来：PPTX 里是提醒说的虚线框，不拉伸原来大小的那张图", () => {
+    const html = `<!doctype html><p>${crypto.randomUUID()}</p>`, box = (width: number) => deck([page(demo({ poster: undefined, bbox: [0, 0, width, 50] }))], { [HTML]: html });
+    const tmp = tempDir("forge-stills-"), env = { ...BROKEN_BROWSER, TMPDIR: tmp }, still = join(tmp, "deck-forge-stills", `${createHash("sha1").update(html).digest("hex")}-400x100.png`);
+    put("/", { [still]: PNG });
+    expect(pictures(box(200), env).map(p => Buffer.from(p.image).equals(PNG))).toEqual([true]);
+    const dir = box(80);
+    expect(pictures(dir, env)).toEqual([]);
+    expect(said(dir, ["pptx", dir], env)).toContain("只有一个虚线框");
   });
 
   test("没写 poster，浏览器又开不起来：照样拼和转，提醒缺静止图", () => {

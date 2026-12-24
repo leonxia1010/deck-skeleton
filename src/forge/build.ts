@@ -107,8 +107,8 @@ function withLayer(html: string, part: Exclude<Part, { kind: "page" }>): string 
   return html.replace(/^<section class="slide" data-page="[^"]*"/, () => `<section class="slide" data-file="${DECK_FILE}" ${layer}`);
 }
 
-function layerSections(deck: Deck, lang: string): string[] {
-  const doc = flatten(deck, lang, null).doc;
+function layerSections(deck: Deck, lang: string, editing = false): string[] {
+  const doc = flatten(deck, lang, null, editing).doc;
   const master = doc.master as Raw, layouts = Object.entries((doc.layouts ?? {}) as Record<string, Raw>);
   const parts: [Exclude<Part, { kind: "page" }>, Raw][] = [
     [{ kind: "master" }, { blocks: master.blocks!, master: false }],
@@ -123,16 +123,16 @@ const plainNotes = (notes: Map<string, Map<string, string>>) => Object.fromEntri
 export function pageHtml(deck: Deck, file: string): { secs: string[]; notes: Record<string, Record<string, string>> } {
   if (file === DECK_FILE) {
     const secs = deck.langs.flatMap(lang => {
-      const flat = flatten(deck, lang, null);
+      const flat = flatten(deck, lang, null, true);
       const web = renderDeckHtml(validateDocument(flat.doc as JsonObject), { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
-      return [...web.sections.map((html, k) => withFile(html, flat.pages[k]!)), ...layerSections(deck, lang)];
+      return [...web.sections.map((html, k) => withFile(html, flat.pages[k]!)), ...layerSections(deck, lang, true)];
     });
     return { secs: secs.map(html => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)) };
   }
   const k = deck.pages.findIndex(p => `pages/${p.file}` === file);
   if (k < 0) throw new DeckError(`${file} 不在稿子里了，刷新再看`);
   const secs = deck.langs.map(lang => {
-    const flat = flatten(deck, lang, null);
+    const flat = flatten(deck, lang, null, true);
     const { html } = renderPanelHtml(validateDocument(flat.doc as JsonObject), k, { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
     return inlineAssets(deck.root, withFile(html, deck.pages[k]!));
   });

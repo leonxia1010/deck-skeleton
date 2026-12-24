@@ -59,20 +59,20 @@ function faults(root: string, { where, block }: Placed): string[] {
 
 const shotOf = (sha: string, [width, height]: readonly [number, number]) => join(SHOTS, `${sha}-${width}x${height}.png`);
 
-function stillOf(root: string, block: Raw): string {
+function stillOf(root: string, block: Raw, editing: boolean): string {
   if (typeof block.poster === "string") return block.poster;
   const missing = `${block.html} 的静止图`, size = sizeOf(block), packed = typeof block.html === "string" ? packedIn(root, block.html) : null;
   if (!size || !packed) return missing;
   const exact = shotOf(packed.sha, size);
   if (existsSync(exact)) return exact;
-  const near = existsSync(SHOTS) ? readdirSync(SHOTS).find(name => name.startsWith(`${packed.sha}-`)) : undefined;
+  const near = editing && existsSync(SHOTS) ? readdirSync(SHOTS).find(name => name.startsWith(`${packed.sha}-`)) : undefined;
   return near ? join(SHOTS, near) : missing;
 }
 
-export function asPicture(root: string, block: Raw): Raw {
-  if (Array.isArray(block.group)) return { ...block, group: (block.group as Raw[]).map(kid => asPicture(root, kid)) };
+export function asPicture(root: string, block: Raw, editing: boolean): Raw {
+  if (Array.isArray(block.group)) return { ...block, group: (block.group as Raw[]).map(kid => asPicture(root, kid, editing)) };
   if (!isWeb(block)) return block;
-  return { ...Object.fromEntries(CARRIED.flatMap(key => (block[key] === undefined ? [] : [[key, block[key]]]))), image: stillOf(root, block), _web: block.html! };
+  return { ...Object.fromEntries(CARRIED.flatMap(key => (block[key] === undefined ? [] : [[key, block[key]]]))), image: stillOf(root, block, editing), _web: block.html! };
 }
 
 async function shoot(shots: readonly Shot[]): Promise<string[]> {
