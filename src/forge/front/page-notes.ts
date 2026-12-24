@@ -7,7 +7,7 @@ import { action } from "./fields.ts";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { openMenu } from "./menu.ts";
-import { draw, part, redrawing, section, symbol, undoneFrom } from "./props.ts";
+import { draw, part, redrawing, section, symbol, undoneFrom, wired } from "./props.ts";
 import { readerChoices, words } from "./readers.ts";
 
 type Note = { readonly text: string; readonly for?: string[] };
@@ -65,17 +65,16 @@ function add(place: Place): void {
 }
 
 function card(place: Place, note: Note | undefined, at: number): HTMLElement {
-  const area = el("textarea", "fe-note-words") as HTMLTextAreaElement, who = readersOf(note?.for);
+  const who = readersOf(note?.for), area = wired(el("textarea", "fe-note-words") as HTMLTextAreaElement, `note-${at}`, note?.text ?? "", area => {
+    area.oninput = () => refresh();
+    area.onkeydown = e => void undoneFrom(area, e);
+    area.onblur = () => {
+      if (!redrawing) write(place, at, area.value);
+    };
+  });
   area.rows = 1;
-  area.value = area.dataset.was = note?.text ?? "";
   area.dataset.note = `${at}`;
-  area.dataset.field = `note-${at}`;
   area.placeholder = "这一页要讲的话";
-  area.oninput = () => refresh();
-  area.onkeydown = e => void undoneFrom(area, e);
-  area.onblur = () => {
-    if (!redrawing) write(place, at, area.value);
-  };
   if (!note) return part("div", "fe-note-card", area);
   const readers = action(icon("eye"), button => openMenu(button, readerChoices(undefined, noteAudiences(host.versions()), who, next => mark(place, at, next))), "这一条给谁看", "fe-note-for");
   readers.append(el("span", "fe-face", words(who)), icon("caret"));

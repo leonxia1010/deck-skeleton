@@ -8,7 +8,7 @@ import { editing, midReload, Ui } from "./ui.ts";
 
 const TEMPLATE = join(REPO, "skill-forge", "template"), SUMMARY = "02-summary.forge", STORES = "03-stores.forge";
 const FIRST = "先说结论：明年开 12 家，八家在华东。", SECOND = "回本月数是估算，被问到就说按 2026 年数据算的。";
-const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27] };
+const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27], Tab: ["Tab", 9] };
 const SHIFT = 8, META = 4;
 
 let chrome: Chrome, session: string;
@@ -42,6 +42,7 @@ async function save(): Promise<void> {
   await run(`window.DECK.ed.save()`);
   await until("保存完", async () => !(await run(`window.DECK.busy()`)) && ((await unsaved()) === 0 || (await ui.clashShown())));
 }
+const inField = () => run(`document.activeElement.dataset.field ?? null`);
 const read = (dir: string, file: string) => JSON.parse(readFileSync(join(dir, "pages", file), "utf8"));
 const write = (dir: string, file: string, page: object) => writeFileSync(join(dir, "pages", file), JSON.stringify(page, null, 1));
 const marked = (dir: string, file: string, lang: string, id: string) => read(dir, file)[lang].blocks.find((b: { id: string }) => b.id === id).for;
@@ -211,6 +212,43 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       expect(read(dir, SUMMARY).zh.notes[0]).toEqual({ text: "又改了一句" });
       await version("external");
       expect(await ui.sections()).toEqual(["这一页", "整份稿"]);
+    }));
+
+  test("改完一条讲稿直接点下一条，光标就在下一条里：接着打的字进讲稿，不当快捷键", () =>
+    withDeck(async dir => {
+      await go("summary");
+      await rewriteNote(0, "改完第一条");
+      await clickAt(await ui.noteCentre(1));
+      await settled();
+      expect(await inField()).toBe("note-1");
+      await key("v");
+      expect(await run(`window.DECK.version()`)).toBe("internal");
+      await ui.selectNote();
+      await type("改完第二条");
+      await key("Tab", SHIFT);
+      await save();
+      expect(read(dir, SUMMARY).zh.notes.map((note: { text: string }) => note.text)).toEqual(["改完第一条", "改完第二条"]);
+    }));
+
+  test("改完横坐标直接点竖坐标、按 Tab 去宽，光标都进得去，三个数都改得成", () =>
+    withDeck(async () => {
+      const centre = (field: string) => run(`(() => { const n = document.querySelector('#rv [data-field=${field}]'); n.scrollIntoView({ block: 'nearest' }); const r = n.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      await go("summary");
+      await pick("c2-head");
+      await ui.openPanel("format");
+      await until("面板滑到位", () => run(`!document.body.classList.contains('fe-sliding')`));
+      await clickAt(await centre("x"));
+      await type("400");
+      expect(await inField()).toBe("x");
+      await clickAt(await centre("y"));
+      await settled();
+      expect(await inField()).toBe("y");
+      await type("222");
+      await key("Tab");
+      expect(await inField()).toBe("w");
+      await type("150");
+      await key("Tab");
+      expect([await inField(), await ui.fieldValue("x"), await ui.fieldValue("y"), await ui.fieldValue("w")]).toEqual(["h", "400", "222", "150"]);
     }));
 
   test("讲稿打到一半换一版看：打的字先收下，切回来还在，能撤销、能存", () =>
