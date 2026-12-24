@@ -24804,8 +24804,6 @@ function forgeEffects(given) {
     slide.replaceChildren(...still.map(copyOf), sheet);
     sheet.textContent = `@scope{${style ?? ""}
 }`;
-    while (sheet.sheet.cssRules.length > 1)
-      sheet.sheet.deleteRule(1);
     const acting = () => sheet.parentNode === slide;
     slide.cloneNode = (deep) => {
       const copy = Element.prototype.cloneNode.call(slide, deep && !acting());

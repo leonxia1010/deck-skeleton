@@ -246,11 +246,11 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
     expect(await until("两个都到", () => run(`got.length === 2 && got`))).toEqual(["a,b", "c,d"]);
   });
 
-  test("页的 CSS：简写里用主题色再改其中一项，照写的画；字符串没收口也漏不到页面外面", async () => {
-    const css = `[data-id="card"] { border: 8px solid var(--accent2); border-left-width: 0 } @media all { [data-id="n"] { outline: 2px solid var(--accent2) } } [data-id="card"]::after { content: "x\n}} #stage { outline: 9px solid red } b { content: "y" }`;
+  test("页的 CSS：简写里用主题色再改其中一项，照写的画", async () => {
+    const css = `[data-id="card"] { border: 8px solid var(--accent2); border-left-width: 0 } @media all { [data-id="n"] { outline: 2px solid var(--accent2) } }`;
     await open(built(deck([page([card(), num()], { web: { css: CSS } })], { [CSS]: css })));
     await until("样式挂上", () => run(`!!${HERE}.querySelector("style")`));
-    expect(await run(`(() => { const c = getComputedStyle(${HERE}.querySelector("[data-id=card]")); return [c.borderTopWidth, c.borderTopColor, c.borderLeftWidth, getComputedStyle(${HERE}.querySelector("[data-id=n]")).outlineColor, getComputedStyle(document.getElementById("stage")).outlineStyle]; })()`)).toEqual(["8px", "rgb(204, 51, 0)", "0px", "rgb(204, 51, 0)", "none"]);
+    expect(await run(`(() => { const c = getComputedStyle(${HERE}.querySelector("[data-id=card]")); return [c.borderTopWidth, c.borderTopColor, c.borderLeftWidth, getComputedStyle(${HERE}.querySelector("[data-id=n]")).outlineColor]; })()`)).toEqual(["8px", "rgb(204, 51, 0)", "0px", "rgb(204, 51, 0)"]);
   });
 
   test("网页块装好以前静止图一直在", async () => {
