@@ -14,7 +14,8 @@ import { drawable, type Past } from "./past.ts";
 import { cutOf, type Files, type Patch } from "./patch.ts";
 import { object, maybe, text } from "./shape.ts";
 import { flawsOf, flawsTurned, folded, imagesIn, stateOf, swapped } from "./stands.ts";
-import { readyWeb, webFilesIn } from "./webblock.ts";
+import { readyWeb } from "./webblock.ts";
+import { onDisk, pack } from "./webfile.ts";
 import { type Texts, worked } from "./worked.ts";
 
 type Landed = { file: string; moves: Record<string, string>; patch: Patch };
@@ -55,7 +56,7 @@ function placed(here: readonly string[], then: readonly string[], file: string, 
 }
 
 function imagesBack(root: string, id: string, page: Raw, then: string): Files {
-  const used = new Set(imagesIn(page).flatMap(path => [path, ...(/\.(html?|css)$/i.test(path) ? webFilesIn(then, path) : [])]).map(folded));
+  const used = new Set(imagesIn(page).flatMap(path => [path, ...(/\.(html?|css)$/i.test(path) ? pack(onDisk(then), path).files : [])]).map(folded));
   return [...filesIn(root, id)].flatMap(([path, blob]) => (used.has(folded(path)) && !existsSync(join(root, path)) ? [{ path, old: null, new: blob }] : []));
 }
 

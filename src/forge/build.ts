@@ -20,7 +20,7 @@ import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
 import { LIVE_SCRIPT } from "./web/live.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
-import { SCALE } from "./web/paint.ts";
+import { fileMark, SCALE } from "./web/paint.ts";
 import { guideLines, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
 import { readyWeb, webSources } from "./webblock.ts";
 
@@ -37,6 +37,7 @@ const CJK = /[　-〿一-鿿＀-￯]+/g;
 const DEV_STYLE = ["guides.css", "versions.css"];
 const DEV_SCRIPT = ["guides.js", "versions.js"];
 const WEB = "window.DECK.web={{WEB}};";
+const ODD_NAME = /["'()&<>\s]/;
 
 export function front(name: string): string {
   return readText(join(FRONT, name)).replace(/\n+$/, "");
@@ -90,7 +91,7 @@ function listing(deck: Deck): Listing[] {
 
 function assetUrl(root: string): (path: string) => string {
   const assets = join(root, "assets") + sep;
-  return path => (path.startsWith(assets) ? relative(root, path).split(sep).join("/") : dataUri(path));
+  return path => (path.startsWith(assets) && !ODD_NAME.test(relative(root, path)) ? relative(root, path).split(sep).join("/") : dataUri(path));
 }
 
 function withFile(html: string, page: Page): string {
@@ -98,7 +99,7 @@ function withFile(html: string, page: Page): string {
 }
 
 function withEffects(html: string, page: Page): string {
-  const marks = effectsOf(page).map(([key, path]) => ` data-${key}="${escape(path)}"`).join("");
+  const marks = effectsOf(page).map(([key, path]) => ` ${fileMark(key, path)}`).join("");
   return html.replace(/^<section/, () => `<section${marks}`);
 }
 
