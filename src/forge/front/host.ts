@@ -2,7 +2,7 @@ export type Current = { readonly index: number; readonly lang: string; readonly 
 export type Anchor = { e: string | null; tag: string; text: string };
 export type Box = { x: number; y: number; w: number; h: number };
 export type PageNotes = Record<string, Record<string, string>>;
-export type Version = { readonly id: string; readonly same: string; readonly name: { readonly zh?: string; readonly en?: string }; readonly audience: string; readonly notes: string | false };
+export type Version = { readonly id: string; readonly name: { readonly zh?: string; readonly en?: string }; readonly audience: string; readonly notes: string | false };
 type Facts = {
   readonly id: string;
   readonly size: readonly [number, number];
@@ -81,7 +81,21 @@ export const pressNotes = () => pressed(byId("ntb"));
 export const openPresenter = () => pressed(document.querySelector<HTMLElement>("#nt .nt-btn"));
 
 export const versions = (): readonly Version[] => (byId("verb") && D.versions) || [];
-export const versionsHere = (): readonly Version[] => (document.body.classList.contains("sh") ? versions() : versions().filter(({ id, same }) => id === same));
+const shownTo = (marked: string | null, who: string) => marked === null || marked.split(" ").includes(who);
+function toldTo(who: string, html = ""): string[] {
+  const holder = document.createElement("template");
+  holder.innerHTML = html;
+  return [...holder.content.children].filter(note => shownTo(note.getAttribute("data-for"), who)).map(note => note.innerHTML);
+}
+function contentsFor({ audience, notes }: Version): string {
+  const pages = [...document.querySelectorAll<HTMLElement>("#stage .slide:not(.old):not([data-layer]):not([data-hidden])")].filter(page => shownTo(page.getAttribute("data-page-for"), audience));
+  return JSON.stringify(pages.map(page => [page.dataset.page, [...page.querySelectorAll("[data-for]")].map(node => shownTo(node.getAttribute("data-for"), audience)), notes === false ? [] : toldTo(notes, D.notes?.[page.dataset.page!]?.[page.lang])]));
+}
+export function alike(version: Version): readonly Version[] {
+  const contents = contentsFor(version);
+  return versions().filter(other => contentsFor(other) === contents);
+}
+export const versionsHere = (): readonly Version[] => (document.body.classList.contains("sh") ? versions() : versions().filter(version => alike(version)[0] === version));
 export const version = (): Version | null => versions().find(v => v.id === D.version?.()) ?? null;
 export const setVersion = (id: string) => D.setVersion?.(id);
 

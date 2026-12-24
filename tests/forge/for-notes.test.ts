@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
@@ -338,6 +338,38 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       await until("存好了", async () => (await unsaved()) === 0 && !(await run(`window.DECK.busy()`)));
       expect(read(dir, SUMMARY).zh.notes).toEqual([{ text: "还是用我的" }, { for: ["internal"], text: SECOND }]);
     }));
+
+  test("放映按 V 轮到哪几版，照现在的稿子算：标了第一处就分开，撤掉又并回去，不用刷新", () => {
+    const unmarked = (dir: string) => {
+      for (const file of readdirSync(join(dir, "pages"))) write(dir, file, JSON.parse(readFileSync(join(dir, "pages", file), "utf8"), (name, value) => (name === "for" ? undefined : value)));
+    };
+    const turns = async () => {
+      await ui.setView("show");
+      const shown: [string, boolean][] = [];
+      for (let k = 0; k < 3; k++) {
+        await key("v");
+        shown.push([(await ui.toast()).split("｜")[0]!, (await seen("c2-head")) as boolean]);
+      }
+      await ui.setView("edit");
+      await version("internal");
+      return shown;
+    };
+    return withDeck(async dir => {
+      const together: [string, boolean][] = [["对外", true], ["对内、讲者", true], ["对外", true]], apart: [string, boolean][] = [["对外", false], ["讲者", false], ["对内", true]];
+      await go("summary");
+      expect(await turns()).toEqual(together);
+      await pick("c2-head");
+      await ui.setReaders("只给对内看");
+      await settled();
+      expect(await turns()).toEqual(apart);
+      await save();
+      expect(await turns()).toEqual(apart);
+      await pick("c2-head");
+      await ui.setReaders("都能看");
+      await settled();
+      expect(await turns()).toEqual(together);
+    }, unmarked);
+  });
 
   test("标记和讲稿都进改动历史，存过的在那里撤", () =>
     withDeck(async dir => {

@@ -224,7 +224,7 @@ const COMMANDS = {
   "ask-open": { name: ["问 AI", "Ask AI"], icon: "ask", keys: ["/"], scope: "edit", when: onPages, on: () => ui.asking, run: () => (ui.asking ? closeAsk() : openAsk()) },
   "ask-point": { name: ["指一样东西", "Point at something"], icon: "aim", scope: "edit", when: () => ui.asking, on: pointing, run: () => (pointing() ? backToLine() : enter({ is: "pick", for: "ask" })) },
   "lang-switch": { name: ["换语言", "Switch language"], icon: "globe", menu: true, keys: ["L"], scope: "any", when: () => mine() && host.deck.langs.length > 1, run: ({ at }) => (at ? languageMenu(at) : nextLanguage()) },
-  "audience-switch": { name: ["换给谁看", "Switch version"], icon: "eye", menu: true, keys: ["V"], scope: "any", when: () => mine() && host.versions().length > 1, run: ({ at }) => (at ? audienceMenu(at) : nextVersion()) },
+  "audience-switch": { name: ["换给谁看", "Switch version"], icon: "eye", menu: true, keys: ["V"], scope: "any", when: () => host.versions().length > 1, run: ({ at }) => (at ? audienceMenu(at) : nextVersion()) },
   "audience-first": { name: ["回到第一个版本", "Back to the first version"], scope: "edit", when: () => host.versions().length > 1, run: () => pickVersion(host.versions()[0]!.id) },
   "notes-toggle": { name: ["讲稿", "Notes"], icon: "notes", keys: ["N"], scope: "any", when: () => mine() && onPages() && host.canShowNotes(), on: () => host.notesOpen() && host.versionHasNotes(), run: () => toggleNotes() },
   "view-shortcuts": { name: ["快捷键", "Shortcuts"], icon: "keyboard", keys: ["?", "？"], scope: "any", when: mine, run: () => openShortcuts() },
