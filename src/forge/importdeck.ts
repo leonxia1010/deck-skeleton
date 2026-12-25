@@ -6,7 +6,7 @@ import { DeckError, plainMessage } from "../deck/error.ts";
 import { find, findAll } from "../pptx/oxml.ts";
 import { NS, type PartName, REL } from "../pptx/package.ts";
 import { Presentation } from "../pptx/presentation.ts";
-import { readSlide, type Slide, slideParts } from "../pptx/slide.ts";
+import { morphed, type Names, readSlide, type Slide, slideParts } from "../pptx/slide.ts";
 import { DECK_FILE, isRaw, type From, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { listed, refKey, themeOf } from "./import.ts";
@@ -107,11 +107,12 @@ export function readSource(path: string, given: string, lang: string): Source {
   reading(given, "母版和版式", () => checkShell(presentation));
   const parts = slideParts(presentation);
   if (!parts.length) throw new DeckError(`原稿 ${given} 里一页都没有。只要它的母版和版式，先新建稿子，再跑 import-template`);
+  const names: Names = { used: new Set(), origins: new Map() };
   const slides = parts.map((part, k) => {
     const where = `第 ${k + 1} 页`;
-    return reading(given, where, () => readSlide(presentation, checkSlide(presentation, part, where), where, master => themeOf(presentation, [lang], master)));
+    return reading(given, where, () => readSlide(presentation, checkSlide(presentation, part, where), where, master => themeOf(presentation, [lang], master), names));
   });
-  return { presentation, slides };
+  return { presentation, slides: morphed(slides, names) };
 }
 
 export function importSlides(root: string, { presentation, slides }: Source, print: Say = line => console.log(line)): number {

@@ -1,13 +1,19 @@
 import type { Element } from "@xmldom/xmldom";
 import { ENTERS, filledParagraphs, SIDES } from "./animation.ts";
+import { morphClasses } from "./morph.ts";
 import { elements, find, findAll, walk } from "./oxml.ts";
-import type { Block, JsonObject } from "./schema.ts";
+import { type Block, blockType, type JsonObject } from "./schema.ts";
 
 type Entrance = Readonly<{ click: number; spid: number; paragraphs: readonly number[] | null; enter: string | null }>;
 type Plan = Readonly<{ first: number; count: number; enter: string | null; paragraphs: boolean }>;
 type Say = (message: string) => void;
 export type Drawn = Readonly<{ id: number; name: string; shape: Element; blocks: readonly Block[] }>;
 
+export type Origin = Readonly<{ name: string; kind: string }>;
+export type Origins = ReadonlyMap<string, Origin>;
+
+const FORCED = "!!";
+const MORPHS = morphClasses();
 const TEXTUAL = ["tbox", "rect", "ellipse"] as const;
 const KINDS = new Map(Object.entries(ENTERS).map(([kind, preset]) => [preset as number, kind]));
 const FROM = new Map(Object.entries(SIDES).map(([side, subtype]) => [subtype as number, side]));
@@ -26,6 +32,24 @@ export function transitionIn(root: Element, say: Say): string | null {
   const effect = elements(node).find(child => !["sndAc", "extLst"].includes(child.localName ?? ""));
   if (effect?.localName === "push" && (effect.getAttribute("dir") ?? PUSHED) !== PUSHED) say("翻页是从别的方向推进来的，搬成了从右边推进来");
   return effect?.localName ?? null;
+}
+
+export function paired(before: readonly Block[], now: readonly Block[], origins: Origins): Readonly<{ blocks: Block[]; left: Origin[]; fresh: Origin[] }> {
+  const originOf = (block: Block) => origins.get(String(block.id))!;
+  const keyOf = (block: Block) => {
+    const { name, kind } = originOf(block);
+    return name && [name, MORPHS[blockType(block) ?? ""] ?? "shape", name.startsWith(FORCED) ? "" : kind].join("\n");
+  };
+  const waiting = new Map<string, Block[]>(), met = new Set<Origin>();
+  for (const block of before) if (keyOf(block)) waiting.set(keyOf(block), [...(waiting.get(keyOf(block)) ?? []), block]);
+  const blocks = now.map(block => {
+    const partner = waiting.get(keyOf(block))?.shift();
+    if (!partner) return block;
+    met.add(originOf(partner)).add(originOf(block));
+    return { ...block, id: partner.id!, ...(block.group ? { group: paired(partner.group as readonly Block[], block.group as readonly Block[], origins).blocks } : {}) };
+  });
+  const alone = (side: readonly Block[]) => [...new Set(side.map(originOf))].filter(origin => !met.has(origin));
+  return { blocks, left: alone(before), fresh: alone(now) };
 }
 
 export function moved(root: Element, drawn: readonly Drawn[], say: Say): Block[] {

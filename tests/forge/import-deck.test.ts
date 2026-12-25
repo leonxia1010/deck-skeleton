@@ -299,7 +299,7 @@ describe("PowerPoint 自己的图表", () => {
     const back = charts([...plots.map(([plot]) => chartPart(plot)), chartPart(`<c:barChart><c:barDir val="col"/><c:grouping val="stacked"/>${ser(0)}</c:barChart>${AXES}`, '<c:autoTitleDeleted val="1"/>')]);
     plots.forEach(([, why], k) => {
       expect(back.out).toContain(`没搬：第 ${k + 1} 页的「图」，${why}`);
-      expect(back.pages[k]!.zh.blocks).toMatchObject([{ id: "b5", rect: `${why}「图」没搬过来`, bbox: [100, 100, 400, 200], for: ["internal"] }, { id: "b6", bbox: [10, 10, 50, 20] }]);
+      expect(back.pages[k]!.zh.blocks).toMatchObject([{ rect: `${why}「图」没搬过来`, bbox: [100, 100, 400, 200], for: ["internal"] }, { bbox: [10, 10, 50, 20] }]);
     });
     expect(back.pages[5]!.zh.blocks[0].chart.type).toBe("bar");
   });
@@ -358,6 +358,61 @@ describe("翻页效果和逐项出现", () => {
   });
 });
 
+const MORPH = `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159"><p:transition spd="slow"><p159:morph option="byObject"/></p:transition></mc:Choice><mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
+const round = (id: number, name: string, at: readonly number[]) => box(id, name, at, "0000AA").replace('prst="rect"', 'prst="ellipse"');
+const everyId = (blocks: Raw[]): string[] => blocks.flatMap(b => [b.id, ...everyId(b.group ?? [])]);
+const grouped = (id: number, name: string, inside: string) => `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>${xfrm([300, 300, 100, 80])}</p:grpSpPr>${inside}</p:grpSp>`;
+
+describe("块的编号和平滑切换", () => {
+  test("编号整份稿不重：几页用了同样的形状编号、组里的块、铺底的图也一样", () => {
+    const page = { shapes: box(2, "甲", [0, 0, 50, 40]) + grouped(3, "组", box(2, "里面", [0, 0, 50, 40])), bg: '<p:bg><p:bgPr><a:blipFill><a:blip r:embed="rId9"/><a:stretch/></a:blipFill><a:effectLst/></p:bgPr></p:bg>', rels: rel("rId9", "image", "../media/dot.png") };
+    const ids = made([page, page, page]).pages.flatMap(raw => everyId(raw.zh.blocks));
+    expect(ids).toHaveLength(12);
+    expect(new Set(ids).size).toBe(12);
+  });
+
+  test("平滑切换的页：名字和种类都一样的配成一对，形状编号换过也不会配错；转出的 PPTX 里方块配方块、圆配圆", () => {
+    const back = made([
+      { shapes: box(2, "Box", [10, 10, 60, 60]) + round(3, "Circle", [100, 10, 60, 60]) },
+      { shapes: round(2, "Circle", [300, 10, 60, 60]) + box(3, "Box", [400, 10, 60, 60]), tail: MORPH },
+      { shapes: box(9, "Box", [500, 10, 60, 60]), tail: MORPH },
+    ]);
+    const kinds = (n: number) => Object.fromEntries(back.pages[n]!.zh.blocks.map((b: Raw) => [b.id, b.ellipse === undefined ? "方" : "圆"]));
+    expect(kinds(1)).toEqual(kinds(0));
+    expect(Object.keys(kinds(0))).toHaveLength(2);
+    expect(kinds(0)).toMatchObject(kinds(2));
+    expect(back.out).not.toContain("对不上号");
+    const drawnAs = exportDeck(back.dir).slides.map(root => Object.fromEntries(shapes(root).map(shape => [findAll(shape, "p:nvSpPr/p:cNvPr")[0]!.getAttribute("name"), findAll(shape, "p:spPr/a:prstGeom")[0]!.getAttribute("prst")])));
+    expect(Object.keys(drawnAs[0]!).every(name => name.startsWith("!!"))).toBe(true);
+    expect(drawnAs[1]).toEqual(drawnAs[0]!);
+    expect(drawnAs[0]).toMatchObject(drawnAs[2]!);
+  });
+
+  test("!! 开头的名字不看种类；重名的按先后配；组整个配；名字一样种类不一样的、不是平滑切换的不配", () => {
+    const first = { shapes: box(2, "!!主角", [0, 0, 50, 40]) + box(3, "点", [0, 50, 10, 10]) + box(4, "点", [20, 50, 10, 10]) + box(5, "变", [0, 100, 50, 40]) + grouped(6, "组", box(7, "里面", [0, 0, 50, 40])) };
+    const second = { shapes: grouped(12, "组", box(17, "里面", [0, 0, 50, 40])) + round(13, "!!主角", [200, 0, 50, 40]) + box(14, "点", [200, 50, 10, 10]) + box(15, "点", [220, 50, 10, 10]) + round(16, "变", [200, 100, 50, 40]) };
+    const back = made([first, { ...second, tail: MORPH }, second]);
+    const [a, b, c] = back.pages.map(page => page.zh.blocks as Raw[]);
+    const [lead, one, two, changed, group] = a!.map(block => block.id);
+    expect(b!.map(block => block.id)).toEqual([group, lead, one, two, expect.anything()]);
+    expect(everyId(b!)).toContain(everyId(a!).at(-1)!);
+    expect(b![4]!.id).not.toBe(changed);
+    const before = new Set([...everyId(a!), ...everyId(b!)]);
+    expect(everyId(c!).filter(id => before.has(id))).toEqual([]);
+    expect(back.out.match(/对不上号.*/g)).toEqual(["对不上号，会淡出淡入：上一页的「变」，这一页的「变」。想让哪两块连着动，把它们的 id 写成一样"]);
+  });
+
+  test("平滑切换的页多出来的、少掉的只在一边，不算对不上；中间隔着隐藏页，和放映时的上一页配", () => {
+    const back = made([
+      { shapes: box(2, "留", [0, 0, 50, 40]) },
+      { shapes: box(2, "藏", [0, 0, 50, 40]), attrs: ' show="0"' },
+      { shapes: box(5, "留", [100, 0, 50, 40]) + box(6, "新来的", [200, 0, 50, 40]), tail: MORPH },
+    ]);
+    expect(back.pages[2]!.zh.blocks[0].id).toBe(back.pages[0]!.zh.blocks[0].id);
+    expect(back.out).not.toContain("对不上号");
+  });
+});
+
 describe("new --from 把一份 PPTX 变成稿子", () => {
   test("画布、版式、隐藏页、讲稿、底色、不显示母版、页的顺序都带过来，PPTX 留在稿子里当外壳，没有示范页", () => {
     const back = made([
@@ -366,7 +421,7 @@ describe("new --from 把一份 PPTX 变成稿子", () => {
     ]);
     expect(back.files).toEqual(["01-page.forge", "02-page-2.forge"]);
     expect(back.pages[0]).toEqual({ layout: BRAND, zh: { blocks: [{ id: "b2", rect: "", bbox: [10, 20, 100, 50], fill: "#00AA00" }], notes: [{ text: "先说结论\n再说原因" }] } });
-    expect(back.pages[1]).toEqual({ layout: "Blank", hidden: true, master: false, bg_color: "#accent1", zh: { blocks: [{ id: "b2", rect: "", bbox: [10, 20, 100, 50], fill: "#00AA00" }] } });
+    expect(back.pages[1]).toEqual({ layout: "Blank", hidden: true, master: false, bg_color: "#accent1", zh: { blocks: [{ id: "b2_2", rect: "", bbox: [10, 20, 100, 50], fill: "#00AA00" }] } });
     const deck = JSON.parse(readFileSync(join(back.dir, "deck.forge"), "utf8"));
     expect([deck.width, deck.height, deck.langs, deck.transition, deck.st, deck.styles, deck.guides]).toEqual([720, 405, ["zh"], undefined, undefined, undefined, undefined]);
     expect(deck.master.zh.map((b: Raw) => b.from)).toEqual([30]);

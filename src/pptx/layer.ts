@@ -87,7 +87,7 @@ const DASH: Readonly<Record<string, string>> = {
   lgDashDot: "dashed", lgDashDotDot: "dashed", sysDashDot: "dashed", sysDashDotDot: "dashed",
 };
 const ENDS: Readonly<Record<string, string>> = { triangle: "triangle", arrow: "arrow", stealth: "stealth", diamond: "diamond", oval: "oval" };
-const LINES = new Set(["line", "straightConnector1"]);
+export const LINES = new Set(["line", "straightConnector1"]);
 const PATH_KIND: Readonly<Record<string, string>> = { circle: "c", rect: "r", shape: "s" };
 const FRAMES: Readonly<Record<string, string>> = {
   "http://schemas.openxmlformats.org/drawingml/2006/table": "表格",
