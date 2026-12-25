@@ -301,13 +301,14 @@ function listing({ name, unit, items, add, step }: Listing): HTMLElement {
   return section(name, [part("div", "fe-items", ...lines)], symbol("plus", `加一${unit}`, () => step("add", add)));
 }
 function running(node: Block): HTMLElement {
-  const { html = "", poster } = (rawOf(node) ?? {}) as { html?: string; poster?: string }, file = said(html.slice(html.lastIndexOf("/") + 1)), still = field("image-replace-button", poster ? "换一张图" : "挑一张图", ...(poster ? [pictureOf(node)] : []));
+  const { html = "", poster } = (rawOf(node) ?? {}) as { html?: string; poster?: string }, file = said(html.slice(html.lastIndexOf("/") + 1)), drawn = node.querySelector("img") !== null;
+  const still = field("image-replace-button", poster ? "自己挑的" : drawn ? "自动截的" : "挑一张图", ...(drawn ? [pictureOf(node)] : []));
   file.title = html;
-  still.title = "放映以外的地方，用这张图代替网页";
+  still.title = "放映以外的地方，用这张图代替网页。点这里换一张";
   return section("网页块", [
     row("网页", file),
     row("静止图", poster ? part("div", "fe-pick", still, commandButton("web-still-remove", "icon")) : still),
-    ...(poster ? [] : [el("p", "fe-remark", "没配静止图，PPTX 和 PDF 里是一个虚线框")]),
+    ...(poster || drawn ? [] : [el("p", "fe-remark", "还没有静止图，PPTX 和 PDF 里会是一个虚线框")]),
   ]);
 }
 function oneFacts({ node, kind, words, list, typing }: One): Node[] {
