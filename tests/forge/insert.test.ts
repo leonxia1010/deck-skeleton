@@ -249,7 +249,10 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
       await ui.setView("edit");
       await run(`window.oldPage = true`);
       await run(`window.DECK.ed.save()`);
-      await until("存完，网页装进来", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && window.DECK.unsaved() === 0 && ${editing}`).catch(midReload));
+      await until("存完，截好静止图", () => run(`window.DECK.unsaved() === 0 && !window.DECK.ed.waiting() && !!${page}.querySelector('.b[data-id="${id}"] img')`));
+      const said = await ui.toast();
+      await Bun.sleep(2500);
+      expect([await run(`window.oldPage`), said, await ui.toast()]).toEqual([true, "保存了 1 处", "保存了 1 处"]);
       for (const lang of ["zh", "en"]) expect(blocks(dir, lang).at(-1)).toEqual({ id, html: "assets/web/demo.html", bbox: [240, 135, 480, 270] });
       expect(await run(`${page}.dataset.page`)).toBe("summary");
       expect(await alive()).toBe(false);

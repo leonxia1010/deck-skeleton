@@ -144,9 +144,8 @@ export class ForgeService {
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
-      const patched = ours && info.web.every(page => this.web.includes(page));
       this.web = info.web;
-      this.builds.set(this.indexMtime(), patched ? tokens : null);
+      this.builds.set(this.indexMtime(), ours ? tokens : null);
       [...this.builds.keys()].slice(0, -KEEP_BUILDS).forEach(old => this.builds.delete(old));
     } catch (e) {
       failed = e;
@@ -355,7 +354,7 @@ export class ForgeService {
       await this.fresh();
       void this.lookOver();
       const mtime = this.indexMtime();
-      return json(200, { mtime, tokens: this.builds.get(mtime) ?? null, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
+      return json(200, { mtime, tokens: this.builds.get(mtime) ?? null, web: this.web, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
     }
     return reply(404, "not found", "text/plain");
   }

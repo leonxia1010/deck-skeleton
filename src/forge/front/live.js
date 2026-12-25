@@ -9,7 +9,7 @@ var mtime = null;
 var needReload = false, fonts = null, buildError;
 
 function onlyOurEdits(j) {
-  return j.tokens && j.tokens.every(function (x) { return applied[x]; });
+  return j.tokens && j.tokens.every(function (x) { return applied[x]; }) && j.web.every(host.hasWeb);
 }
 function editing() { return busy() || unsaved() || !!typed(); }
 export function watch() {
