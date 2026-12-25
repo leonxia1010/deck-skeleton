@@ -45,6 +45,7 @@ async function studio(chrome: Chrome): Promise<string> {
   const s = await openPage(chrome);
   await chrome.call("Emulation.setEmulatedMedia", { media: "screen", features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, s);
   await chrome.call("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } }, s);
+  await chrome.call("Page.setDownloadBehavior", { behavior: "deny" }, s);
   return s;
 }
 
