@@ -18,8 +18,9 @@ const NEW_CHART = "http://schemas.microsoft.com/office/drawing/2014/chartex";
 const MEDIA: Readonly<Record<string, string>> = { videoFile: "视频", audioFile: "声音", wavAudioFile: "声音", quickTimeFile: "视频" };
 const MISSING = { st: "12pt, #666666", alignment: "center", v_alignment: "center", stroke: "#999999", line_width: 0.75, dash: "dashed", for: ["internal"] };
 
-export function slideParts(presentation: Presentation): PartName[] {
-  return findAll(presentation.slideIdList(), "p:sldId").map(entry => presentation.pkg.rel(presentation.part, entry.getAttributeNS(NS.r, "id") ?? "").target as PartName);
+export function slideParts(presentation: Presentation): (PartName | undefined)[] {
+  const rels = presentation.pkg.rels(presentation.part);
+  return findAll(presentation.slideIdList(), "p:sldId").map(entry => rels.find(({ id }) => id === entry.getAttributeNS(NS.r, "id"))?.target as PartName | undefined);
 }
 
 export function readSlide(presentation: Presentation, part: PartName, where: string, themeFor: (master?: PartName) => Theme): Slide {

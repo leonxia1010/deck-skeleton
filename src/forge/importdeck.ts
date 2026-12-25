@@ -1,8 +1,10 @@
-import { ParseError } from "@xmldom/xmldom";
+import { strFromU8, unzipSync } from "fflate";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { WORD_CHARS } from "../deck/chars.ts";
-import { DeckError } from "../deck/error.ts";
+import { DeckError, plainMessage } from "../deck/error.ts";
+import { find, findAll } from "../pptx/oxml.ts";
+import { NS, type PartName, REL } from "../pptx/package.ts";
 import { Presentation } from "../pptx/presentation.ts";
 import { readSlide, type Slide, slideParts } from "../pptx/slide.ts";
 import { DECK_FILE, isRaw, type From, type Raw } from "./deck.ts";
@@ -14,24 +16,101 @@ import { writePages } from "./pages.ts";
 const NAME_LENGTH = 24;
 const UNNAMED = new RegExp(`[^${WORD_CHARS}]+`, "gu");
 
+const ZIP = [0x50, 0x4b], OLD_OFFICE = [0xd0, 0xcf, 0x11, 0xe0];
+const AGAIN = "重新拿一份完整的再导入";
+const REPAIR = "在 PowerPoint 里打开它，另存一份新的 .pptx 再导入；PowerPoint 也打不开，就换一份没坏的";
+const KINDS: readonly (readonly [mark: string, what: string])[] = [
+  ["presentationml.slideshow.main", "放映文件（.ppsx）。在 PowerPoint 里打开它，另存为 .pptx 再导入"],
+  ["powerpoint.slideshow.macroEnabled.main", "放映文件（.ppsm）。在 PowerPoint 里打开它，另存为 .pptx 再导入"],
+  ["presentationml.template.main", " PowerPoint 模板（.potx）。在 PowerPoint 里打开它，另存为 .pptx 再导入"],
+  ["powerpoint.template.macroEnabled.main", " PowerPoint 模板（.potm）。在 PowerPoint 里打开它，另存为 .pptx 再导入"],
+  ["wordprocessingml.document.main", " Word 文件，不是 PPTX。看看是不是拿错了文件"],
+  ["spreadsheetml.sheet.main", " Excel 文件，不是 PPTX。看看是不是拿错了文件"],
+];
+
 type Say = (line: string) => void;
 
 export type Source = Readonly<{ presentation: Presentation; slides: readonly Slide[] }>;
 
-function opened<T>(given: string, read: () => T, broken: (error: unknown) => boolean): T {
+class Damaged extends Error {}
+
+export function reading<T>(given: string, what: string, read: () => T): T {
   try {
     return read();
-  } catch (error) {
-    if (!broken(error)) throw error;
-    throw new DeckError(`打不开原稿 ${given}：${error instanceof Error ? error.message : String(error)}`);
+  } catch (cause) {
+    if (plainMessage(cause) !== null) throw cause;
+    const why = cause instanceof Damaged ? cause.message : `${what}的内容断了或者写坏了`;
+    throw new DeckError(`打不开原稿 ${given}：${why}。${REPAIR}`, { cause });
   }
 }
 
+const starts = (bytes: Uint8Array, head: readonly number[]) => head.every((byte, k) => bytes[k] === byte);
+
+function stranger(bytes: Uint8Array): string {
+  if (!bytes.length) return `文件是空的，0 字节。${AGAIN}`;
+  if (starts(bytes, OLD_OFFICE)) {
+    if (Buffer.from(bytes).includes(Buffer.from("EncryptedPackage", "utf16le"))) return "它设了打开密码。在 PowerPoint 里去掉密码，另存一份再导入";
+    return "它是老格式的 Office 文件（.ppt 这一类），改扩展名没有用。在 PowerPoint 里打开它，另存为 .pptx 再导入";
+  }
+  if (!starts(bytes, ZIP)) return "它不是 PPTX 文件。看看是不是拿错了文件";
+  try {
+    const files = unzipSync(bytes), text = (name: string) => strFromU8(files[name] ?? new Uint8Array());
+    const types = text("[Content_Types].xml");
+    const [, what] = KINDS.find(([mark]) => types.includes(mark)) ?? [];
+    if (what) return `它是${what}`;
+    if (text("_rels/.rels").includes("purl.oclc.org")) return "它是「Strict Open XML 演示文稿」，读不了这一种。在 PowerPoint 里打开它，另存为普通的「PowerPoint 演示文稿（.pptx）」再导入";
+    return types.includes("presentationml") ? `里面的目录写坏了。${REPAIR}` : "它是个压缩包，但里面不是 PPTX。看看是不是拿错了文件";
+  } catch {
+    return `文件不完整，多半没下载完或没同步完。${AGAIN}`;
+  }
+}
+
+function open(path: string, given: string): Presentation {
+  const bytes = readFileSync(path);
+  try {
+    return Presentation.open(bytes, path);
+  } catch (cause) {
+    throw new DeckError(`打不开原稿 ${given}：${stranger(bytes)}`, { cause });
+  }
+}
+
+function hasShapes({ pkg }: Presentation, part: PartName): boolean {
+  const data = find(pkg.xml(part).documentElement!, "p:cSld");
+  return !!data && !!find(data, "p:spTree");
+}
+
+function checkShell(presentation: Presentation): void {
+  const { pkg, part, root } = presentation;
+  const size = find(root, "p:sldSz");
+  if (!["cx", "cy"].every(side => Number(size?.getAttribute(side)) > 0)) throw new Damaged("文件里没写页面多大");
+  const list = find(root, "p:sldMasterIdLst");
+  const masters = (list ? findAll(list, "p:sldMasterId") : []).map(entry => pkg.rels(part).find(({ id }) => id === entry.getAttributeNS(NS.r, "id"))?.target as PartName | undefined);
+  if (!masters.length || masters.includes(undefined)) throw new Damaged("母版不在文件里");
+  for (const master of masters as PartName[]) {
+    const [theme] = pkg.related(master, REL.theme);
+    if (!theme || !find(pkg.xml(theme).documentElement!, "a:themeElements")) throw new Damaged("主题（整份稿子的配色和字体）不在文件里");
+    if (!hasShapes(presentation, master)) throw new Damaged("母版的内容不完整");
+  }
+  if (!presentation.layouts().every(layout => pkg.related(layout.part, REL.slideMaster).length && hasShapes(presentation, layout.part))) throw new Damaged("有的版式内容不完整");
+}
+
+function checkSlide(presentation: Presentation, part: PartName | undefined, where: string): PartName {
+  if (!part) throw new Damaged(`${where}的内容不在文件里`);
+  if (!hasShapes(presentation, part)) throw new Damaged(`${where}的内容不完整`);
+  const [layout] = presentation.pkg.related(part, REL.slideLayout);
+  if (!layout || !presentation.layouts().some(known => known.part === layout)) throw new Damaged(`${where}用的版式不在文件里`);
+  return part;
+}
+
 export function readSource(path: string, given: string, lang: string): Source {
-  const presentation = opened(given, () => Presentation.open(readFileSync(path), path), () => true);
+  const presentation = open(path, given);
+  reading(given, "母版和版式", () => checkShell(presentation));
   const parts = slideParts(presentation);
   if (!parts.length) throw new DeckError(`原稿 ${given} 里一页都没有。只要它的母版和版式，先新建稿子，再跑 import-template`);
-  const slides = opened(given, () => parts.map((part, k) => readSlide(presentation, part, `第 ${k + 1} 页`, master => themeOf(presentation, [lang], master))), error => error instanceof ParseError);
+  const slides = parts.map((part, k) => {
+    const where = `第 ${k + 1} 页`;
+    return reading(given, where, () => readSlide(presentation, checkSlide(presentation, part, where), where, master => themeOf(presentation, [lang], master)));
+  });
   return { presentation, slides };
 }
 

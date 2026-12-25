@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findAll, FIXTURES, shapes, text } from "../forge.ts";
 import { spawn, tempDir } from "../harness.ts";
@@ -483,5 +484,74 @@ describe("new --from 把一份 PPTX 变成稿子", () => {
     expect(run("--from", "好的.pptx", "--langs", "en").code).toBe(0);
     expect(run("--from", "好的.pptx").err).toContain("目录已有内容，不覆盖");
     expect(Object.keys(JSON.parse(readFileSync(join(dir, "稿子", "pages", "01-page.forge"), "utf8")))).toEqual(["layout", "en"]);
+  });
+
+  test("读不了的每一种文件：一行中文说清哪里不对、怎么办，退出码不是 0，不留目录", () => {
+    const dir = tempDir("forge-broken-"), good = withSlides([{ shapes: box(2, "甲", [10, 20, 100, 50]) }, { shapes: box(2, "乙", [10, 20, 100, 50]) }]);
+    const edited = (change: (files: Record<string, Uint8Array>) => void) => {
+      const files = unzipSync(good);
+      change(files);
+      return zipSync(files);
+    };
+    const replaced = (name: string, from: RegExp, to: string) => edited(files => {
+      const before = strFromU8(files[name]!), after = before.replace(from, to);
+      expect(after).not.toBe(before);
+      files[name] = strToU8(after);
+    });
+    const cut = (name: string) => edited(files => { files[name] = files[name]!.slice(0, files[name]!.length / 2); });
+    const without = (pattern: RegExp) => edited(files => { for (const name of Object.keys(files)) if (pattern.test(name)) delete files[name]; });
+    const old = (stream: string) => Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(504), Buffer.from(stream, "utf16le"), Buffer.alloc(512)]);
+    const typed = (type: string) => replaced("[Content_Types].xml", /presentationml\.presentation\.main/, `presentationml.${type}`);
+    const slide = "ppt/slides/slide2.xml", again = "重新拿一份完整的再导入", repair = "另存一份新的 .pptx 再导入";
+    const files: readonly (readonly [bytes: Uint8Array, why: string, todo: string])[] = [
+      [new Uint8Array(), "文件是空的，0 字节", again],
+      [good.slice(0, good.length / 2), "文件不完整", again],
+      [strToU8("不是压缩包"), "它不是 PPTX 文件", "拿错了文件"],
+      [zipSync({ "a.txt": strToU8("hi") }), "它是个压缩包，但里面不是 PPTX", "拿错了文件"],
+      [old("PowerPoint Document"), "它是老格式的 Office 文件（.ppt 这一类）", "另存为 .pptx 再导入"],
+      [old("EncryptedPackage"), "它设了打开密码", "去掉密码"],
+      [typed("slideshow.main"), "它是放映文件（.ppsx）", "另存为 .pptx 再导入"],
+      [typed("template.main"), "它是 PowerPoint 模板（.potx）", "另存为 .pptx 再导入"],
+      [without(/^ppt\/slides\/slide2\.xml$/), "第 2 页的内容不在文件里", repair],
+      [cut(slide), "第 2 页的内容断了或者写坏了", repair],
+      [replaced(slide, /<p:cSld>.*<\/p:cSld>/s, ""), "第 2 页的内容不完整", repair],
+      [replaced("ppt/slides/_rels/slide2.xml.rels", /slideLayout7/, "slideLayout99"), "第 2 页用的版式不在文件里", repair],
+      [replaced("ppt/presentation.xml", /<p:sldSz[^>]*>/, ""), "文件里没写页面多大", repair],
+      [without(/^ppt\/theme\//), "主题（整份稿子的配色和字体）不在文件里", repair],
+      [cut("ppt/slideLayouts/slideLayout3.xml"), "母版和版式的内容断了或者写坏了", repair],
+    ];
+    for (const [bytes, why, todo] of files) {
+      writeFileSync(join(dir, "坏的.pptx"), bytes);
+      const done = spawn([process.execPath, FORGE_CLI, "new", join(dir, "上层", "稿子"), "--from", "坏的.pptx"], dir);
+      expect(done.code).not.toBe(0);
+      expect(done.err.trim().split("\n")).toEqual([expect.stringContaining(`打不开原稿 坏的.pptx：${why}`)]);
+      expect(done.err).toContain(todo);
+      expect(existsSync(join(dir, "上层"))).toBe(false);
+    }
+  });
+
+  test("版式没有名字：给它起一个，页面还用得上，转出的 PPTX 画在原来那个版式上", () => {
+    const nameless = (name: string) => (xml: string) => xml.replace(/<p:cSld name="[^"]*"/, "<p:cSld").replace("<p:spTree>", `<p:spTree><!--${name}-->`);
+    const back = made([{ shapes: box(2, "甲", [10, 20, 100, 50]), layout: 7 }, { shapes: box(2, "乙", [10, 20, 100, 50]), layout: 2 }], editTemplate(twoMasters(), { "ppt/slideLayouts/slideLayout7.xml": nameless("七"), "ppt/slideLayouts/slideLayout2.xml": nameless("二") }));
+    expect(back.pages.map(page => page.layout)).toEqual(["没有名字的版式 2", "没有名字的版式"]);
+    const out = exportDeck(back.dir);
+    const marks = [1, 2].map(n => {
+      const layout = Object.values(out.rels(n)).find(({ target }) => target.includes("slideLayout"))!.target.split("/").at(-1)!;
+      return /<!--(.)-->/.exec(strFromU8(out.files[`ppt/slideLayouts/${layout}`]!))?.[1];
+    });
+    expect(marks).toEqual(["七", "二"]);
+  });
+
+  test("建到一半失败：拿掉自己建的，别的不动；原来就有的空目录留着", () => {
+    const dir = tempDir("forge-half-"), run = (target: string) => spawn([process.execPath, FORGE_CLI, "new", join(dir, target), "--langs", "zh-Hans,en"], dir);
+    mkdirSync(join(dir, "空的"));
+    writeFileSync(join(dir, "旁边.txt"), "别动");
+    for (const target of ["稿子", join("新的上层", "稿子"), "空的"]) {
+      const done = run(target);
+      expect(done.code).toBe(2);
+      expect(done.err).toContain("没有 zh-Hans");
+      expect(readdirSync(dir).sort()).toEqual(["旁边.txt", "空的"].sort());
+      expect(readdirSync(join(dir, "空的"))).toEqual([]);
+    }
   });
 });

@@ -1,5 +1,5 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DeckError, UsageError } from "../deck/error.ts";
 import { copySkeleton, resolved, run, SKIP, versionOf } from "../deck/newdeck.ts";
@@ -8,7 +8,7 @@ import { build } from "./build.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { importTemplate } from "./import.ts";
-import { importSlides, readSource } from "./importdeck.ts";
+import { importSlides, reading, readSource, type Source } from "./importdeck.ts";
 
 const NEW_USAGE = "用法：bun <技能目录>/skeleton/cli.js new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]";
 const SHELL_DIR = "assets/tpl";
@@ -34,6 +34,19 @@ function keepLangs(deck: string, langs: string[]): void {
   }
 }
 
+async function allOrNothing(deck: string, make: () => Promise<void>): Promise<void> {
+  const parents: string[] = [];
+  for (let dir = dirname(deck); !existsSync(dir); dir = dirname(dir)) parents.push(dir);
+  const given = existsSync(deck);
+  try {
+    await make();
+  } catch (error) {
+    for (const made of given ? readdirSync(deck).map(name => join(deck, name)) : [deck]) rmSync(made, { recursive: true, force: true });
+    for (const dir of parents) if (existsSync(dir) && !readdirSync(dir).length) rmdirSync(dir);
+    throw error;
+  }
+}
+
 export async function create(skill: string, argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { title: { type: "string" }, langs: { type: "string" }, from: { type: "string" } } });
   if (positionals.length !== 1) throw new UsageError(`${NEW_USAGE}\n要给一个稿子目录`);
@@ -45,17 +58,21 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   const title = values.title || basename(deck);
   if (values.from !== undefined) {
     if (langs !== null && langs.length > 1) throw new UsageError(`${NEW_USAGE}\n从 PPTX 导入的稿子只有一种语言，--langs 只写它的那一种，如 --langs en`);
-    const pages = importDeck(skill, deck, title, langs?.[0] ?? "zh", values.from);
-    await started(skill, deck, `从 PPTX 导入 ${pages} 页`);
+    const lang = langs?.[0] ?? "zh", given = values.from, source = resolve(given);
+    if (!existsSync(source) || !statSync(source).isFile()) throw new DeckError(`找不到原稿：${given}`);
+    const read = readSource(source, given, lang);
+    await allOrNothing(deck, () => started(skill, deck, `从 PPTX 导入 ${importDeck(skill, deck, title, lang, source, given, read)} 页`));
     console.log(`稿子建好了：${deck}\n打开 ${join(deck, "index.html")} 对着原稿看一遍。改页面前先读技能里的 references/forge-conventions.md。`);
     return;
   }
-  cpSync(join(skill, "template"), deck, { recursive: true, filter: src => !SKIP.has(basename(src)) });
-  copySkeleton(skill, deck);
-  if (langs !== null) keepLangs(deck, langs);
-  const cfgPath = join(deck, "deck.json");
-  writeFileSync(cfgPath, JSON.stringify({ ...readJson(cfgPath), title }, null, 2) + "\n");
-  await started(skill, deck, "带示范页");
+  await allOrNothing(deck, async () => {
+    cpSync(join(skill, "template"), deck, { recursive: true, filter: src => !SKIP.has(basename(src)) });
+    copySkeleton(skill, deck);
+    if (langs !== null) keepLangs(deck, langs);
+    const cfgPath = join(deck, "deck.json");
+    writeFileSync(cfgPath, JSON.stringify({ ...readJson(cfgPath), title }, null, 2) + "\n");
+    await started(skill, deck, "带示范页");
+  });
   console.log(`稿子建好了：${deck}\n打开 ${join(deck, "index.html")} 看示范页。写页面前先读技能里的 references/forge-conventions.md。`);
 }
 
@@ -67,10 +84,7 @@ async function started(skill: string, deck: string, what: string): Promise<void>
   run(["git", "commit", "-q", "-m", `建稿：骨架 ${versionOf(skill)}，${what}`], deck);
 }
 
-function importDeck(skill: string, deck: string, title: string, lang: string, given: string): number {
-  const source = resolve(given);
-  if (!existsSync(source) || !statSync(source).isFile()) throw new DeckError(`找不到原稿：${given}`);
-  const read = readSource(source, given, lang);
+function importDeck(skill: string, deck: string, title: string, lang: string, source: string, given: string, read: Source): number {
   const [width, height] = read.presentation.slideSize().map(size => size / EMU_PER_PT) as [number, number];
   const shell = join(deck, SHELL_DIR, basename(source));
   mkdirSync(join(deck, SHELL_DIR), { recursive: true });
@@ -78,7 +92,7 @@ function importDeck(skill: string, deck: string, title: string, lang: string, gi
   copySkeleton(skill, deck);
   writeFileSync(join(deck, "deck.json"), JSON.stringify({ title }, null, 2) + "\n");
   writeFileSync(join(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
-  importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, "")));
+  reading(given, "母版和版式", () => importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, ""))));
   return importSlides(deck, read);
 }
 
