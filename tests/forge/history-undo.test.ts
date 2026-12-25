@@ -425,6 +425,61 @@ test("随机改 40 步，全部撤销、全部重做，每一步都逐字节对�
   }
 });
 
+describe("存一次要么全存上，要么一点没动", () => {
+  test("review 写不进去：改字、加段、页面操作、版式改名、撤销、重做、全部替换都报失败说原因，稿子和历史不动；修好再存只改一次", () =>
+    Service.use(async deck => {
+      const first = await did(deck, SUMMARY, "fill", { id: "c1", value: "#accent2" });
+      await did(deck, SUMMARY, "fill", { id: "c2", value: "#accent2" });
+      await undone(deck);
+      const { revs, pages } = (await deck.call("GET", "/api/edit")).body, review = join(deck.dir, "review");
+      const kept = () => ({ ...forge(deck.dir), history: deck.text("review/changes.json") }), before = kept(), mtime = (await deck.call("GET", "/api/mtime")).body.mtime;
+      const asks: [string, Record<string, unknown>][] = [
+        ["/api/edit", { file: SUMMARY, rev: revs[SUMMARY], lang: "zh", id: "sub", op: "para-add", at: 1, value: "多一段" }],
+        ["/api/edit", { file: STORES, rev: revs[STORES], op: "page-del", pages }],
+        ["/api/edit", { file: DECK, rev: revs[DECK], op: "rename", layout: "新版", value: "甲" }],
+        ["/api/edit", { file: DECK, rev: revs[DECK], op: "layout-del", layout: "新版" }],
+        ["/api/undo", { id: first }],
+        ["/api/undo", {}],
+        ["/api/redo", {}],
+        ["/api/replace", { find: "上海", to: "沪", write: true }],
+      ];
+      for (const [path, body] of asks) {
+        chmodSync(review, 0o555);
+        const done = await deck.post(path, body).finally(() => chmodSync(review, 0o755));
+        expect([path, body.op, done.status, done.body.error]).toEqual([path, body.op, 500, expect.stringContaining("没有权限读写")]);
+        expect(kept()).toEqual(before);
+      }
+      expect(readdirSync(review).filter(f => f.endsWith(".tmp"))).toEqual([]);
+      expect((await deck.call("GET", "/api/mtime")).body.mtime).toBe(mtime);
+      expect((await deck.post(...asks[0]!)).status).toBe(200);
+      expect(deck.block(SUMMARY, "zh", "sub")!.tbox.map((p: { text: string }) => p.text)).toEqual(["今天要定的三件事", "多一段"]);
+    }, sheets));
+
+  test("页面写了、历史写到一半才坏：页面退回去，再存只改一次", () =>
+    Service.use(async deck => {
+      await did(deck, SUMMARY, "fill", { id: "c1", value: "#accent2" });
+      const notes = join(deck.dir, "review", "changes.md"), before = forge(deck.dir), history = deck.text("review/changes.json");
+      spawn(["sh", "-c", `rm '${notes}' && mkdir '${notes}'`], deck.dir);
+      const done = await deck.change(STORES, "row-add", { id: "stores", at: 2 });
+      expect([done.status, forge(deck.dir), deck.text("review/changes.json")]).toEqual([500, before, history]);
+      spawn(["rmdir", notes], deck.dir);
+      await table(deck, "row-add", { at: 2 });
+      expect(rows(deck)).toHaveLength(8);
+    }));
+
+  test("退回存档时历史写不进去：稿子不动", () =>
+    Service.use(async deck => {
+      const start = (await deck.call("GET", "/api/archives")).body.timeline[0].id;
+      await did(deck, SUMMARY, "text", { id: "title", value: "后来改的" });
+      await deck.call("GET", "/api/mtime");
+      const before = forge(deck.dir), review = join(deck.dir, "review");
+      chmodSync(review, 0o555);
+      const done = await deck.post("/api/archive/restore", { id: start }).finally(() => chmodSync(review, 0o755));
+      expect([done.status, forge(deck.dir)]).toEqual([500, before]);
+      expect((await deck.post("/api/archive/restore", { id: start })).status).toBe(200);
+    }, dir => void spawn(["git", "init", "-q"], dir)));
+});
+
 describe("有合并格的表格加行、删行、挪行", () => {
   const M = { merged: true };
   const spanned = (dir: string) => rewrite(dir, STORES, raw => ["zh", "en"].forEach(lang => {

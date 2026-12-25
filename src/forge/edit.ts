@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { BadRequest, BrokenFile } from "../deck/error.ts";
+import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
 import { langName } from "../deck/build.ts";
@@ -123,6 +123,14 @@ export class Shown {
 
   text(file: string, rev: string): string | undefined {
     return this.texts.get(file)?.get(rev);
+  }
+
+  held(): () => void {
+    const kept = [...this.texts].map(([file, texts]) => [file, new Map(texts)] as const);
+    return () => {
+      this.texts.clear();
+      for (const [file, texts] of kept) this.texts.set(file, texts);
+    };
   }
 }
 
@@ -1096,6 +1104,40 @@ function writeHistory(root: string, history: History): void {
   write(join(root, NOTES), changesMd(root, history));
 }
 
+function returned(path: string, was: Buffer | null, now: Buffer | null): boolean {
+  const spare = `${path}.tmp`;
+  try {
+    rmSync(spare, { force: true });
+    if (was === null) {
+      if (now) rmSync(path);
+    } else if (!now?.equals(was)) {
+      writeFileSync(spare, was);
+      renameSync(spare, path);
+    }
+    return true;
+  } catch (e) {
+    if (plainMessage(e) === null) throw e;
+    return false;
+  }
+}
+
+export function allOrNothing<T>(root: string, shown: Shown, files: Files, job: () => T): T {
+  const review = join(root, "review"), probe = join(existsSync(review) ? review : root, ".changes.json.tmp");
+  const paths = () => new Set([...forgeFiles(root), HISTORY, NOTES, ...files.map(f => f.path)]);
+  const bytesOf = (path: string) => (statSync(join(root, path), { throwIfNoEntry: false })?.isFile() ? readFileSync(join(root, path)) : null);
+  const before = new Map([...paths()].map(path => [path, bytesOf(path)])), back = shown.held();
+  try {
+    writeFileSync(probe, before.get(HISTORY) ?? "");
+    rmSync(probe);
+    return job();
+  } catch (e) {
+    back();
+    const stuck = [...new Set([...before.keys(), ...paths()])].filter(path => !returned(join(root, path), before.get(path) ?? null, bytesOf(path)));
+    if (stuck.length) throw new DeckError(`${plainMessage(e) ?? String(e)}；${stuck.join("、")} 也没能退回改之前的样子。先看磁盘是不是满了、文件夹能不能写，再从存档里退回`);
+    throw e;
+  }
+}
+
 let seq = 0;
 
 function changeId(): string {
@@ -1192,6 +1234,10 @@ function joinSteps(before: readonly Step[], steps: readonly Step[]): Step[] {
 
 export function edit(root: string, body: Json, shown: Shown): Done {
   const given = parseEdit(body);
+  return allOrNothing(root, shown, [], () => written(root, given, shown));
+}
+
+function written(root: string, given: Edit, shown: Shown): Done {
   const history = readHistory(root), was = flawsOf(stateNow(root));
   if (LISTS.includes(given.op)) return listEdit(root, given, was, history, shown);
   const doc = load(root, given, shown), deck = deckRaw(root);
@@ -1398,7 +1444,11 @@ function editedSince(root: string, history: History, by: string, { before, after
   }
 }
 
-export function undoAsk(root: string, shown: Shown, { id, ts, by, said, page, patch }: Asked, who: string): Done {
+export function undoAsk(root: string, shown: Shown, asked: Asked, who: string): Done {
+  return allOrNothing(root, shown, asked.patch.files ?? [], () => askTurnedBack(root, shown, asked, who));
+}
+
+function askTurnedBack(root: string, shown: Shown, { id, ts, by, said, page, patch }: Asked, who: string): Done {
   const history = readHistory(root);
   if (undoneAsks(history).has(id)) throw new Conflict("这一句带来的改动已经撤销过了");
   const here = pagesNow(root), file = here.find(f => pageName(f) === page) ?? DECK_FILE;
@@ -1454,10 +1504,12 @@ function replay(root: string, shown: Shown, forward: boolean): Done {
   const c = from.at(-1);
   if (!c) throw new Conflict(forward ? "没有能重做的改动" : "没有能撤销的改动");
   const trails = trailsIn(allToday(history.applied).map(x => x.change))(c.id);
-  const { rev, ...wrote } = rewound(root, shown, history, c, forward, trails);
-  to.push(from.pop()!);
-  writeHistory(root, history);
-  return { ...done(c.file, rev, c, history), ...wrote };
+  return allOrNothing(root, shown, patchIn(c)?.files ?? [], () => {
+    const { rev, ...wrote } = rewound(root, shown, history, c, forward, trails);
+    to.push(from.pop()!);
+    writeHistory(root, history);
+    return { ...done(c.file, rev, c, history), ...wrote };
+  });
 }
 
 function notStolen(root: string, lost: readonly string[], verb: string): void {
@@ -1471,11 +1523,13 @@ function undoOne(root: string, shown: Shown, id: string): Done {
   if (at < 0) throw new Conflict("这条改动已经不在记录里了，刷新页面再看");
   const trails = trailsIn(allToday(history.applied).map(x => x.change))(id), { change: c, lost, rest } = takeOut(history.applied, at);
   notStolen(root, lost, "撤销");
-  history.applied = rest;
-  history.undone.push(c);
-  const { rev, ...wrote } = rewound(root, shown, history, c, false, trails);
-  writeHistory(root, history);
-  return { ...done(c.file, rev, c, history), ...wrote };
+  return allOrNothing(root, shown, patchIn(c)?.files ?? [], () => {
+    history.applied = rest;
+    history.undone.push(c);
+    const { rev, ...wrote } = rewound(root, shown, history, c, false, trails);
+    writeHistory(root, history);
+    return { ...done(c.file, rev, c, history), ...wrote };
+  });
 }
 
 function undoBatch(root: string, shown: Shown, batch: string): Undone {
@@ -1498,13 +1552,15 @@ function undoBatch(root: string, shown: Shown, batch: string): Undone {
       if (!docs.includes(doc)) docs.push(doc);
     }
   }
-  const { files } = land(root, shown, history, { home: "", docs }, undone.flatMap(c => c.flaws ?? []), "撤销");
-  const ids = new Set(undone.map(c => c.id));
-  history.applied = history.applied.filter(c => !ids.has(c.id));
-  history.undone.push(...undone);
-  writeHistory(root, history);
-  const left = history.applied.filter(x => x.batch === batch).length;
-  return { files, undone: group.length - left, left };
+  return allOrNothing(root, shown, [], () => {
+    const { files } = land(root, shown, history, { home: "", docs }, undone.flatMap(c => c.flaws ?? []), "撤销");
+    const ids = new Set(undone.map(c => c.id));
+    history.applied = history.applied.filter(c => !ids.has(c.id));
+    history.undone.push(...undone);
+    writeHistory(root, history);
+    const left = history.applied.filter(x => x.batch === batch).length;
+    return { files, undone: group.length - left, left };
+  });
 }
 
 export function undo(root: string, shown: Shown, body: Json = null): Done | Undone {
@@ -1789,7 +1845,11 @@ export function replaceAll(root: string, body: Json, shown: Shown): { hits: Hit[
   if (!isRaw(body)) throw new BadRequest("要的是一个 JSON 对象");
   const { find, to, langs, batch, what } = asked(root, body), { by = "" } = body;
   if (typeof by !== "string") throw new BadRequest("by 要写成文字");
-  const history = body.write === true ? readHistory(root) : null;
+  const swap = () => swapAll(root, { find, to, langs, batch, what, by }, body.write === true ? readHistory(root) : null, shown);
+  return body.write === true ? allOrNothing(root, shown, [], swap) : swap();
+}
+
+function swapAll(root: string, { find, to, langs, batch, what, by }: ReturnType<typeof asked> & { by: string }, history: History | null, shown: Shown): ReturnType<typeof replaceAll> {
   const hits: Hit[] = [], made: Change[] = [], files: string[] = [];
   for (const file of forgeFiles(root)) {
     const doc = load(root, { file }, shown), swaps = swapsIn(doc, langs, find, to);
