@@ -2,6 +2,7 @@ import type { Element } from "@xmldom/xmldom";
 import { createHash } from "node:crypto";
 import { type Drawing, drawing, type PathDef, presetDrawing, type ShapeDef } from "../forge/web/preset-geometry.ts";
 import { PRESETS } from "./blocks/presets.ts";
+import { bulletNode, indentOf, listOf } from "./bullet.ts";
 import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { core, firstMaster, shapeId } from "./masters.ts";
@@ -269,7 +270,7 @@ function shape(element: Element, scope: Scope, reader: Reader): Block[] {
   const geometry = geometryOf(properties);
   const [, , w, h] = at.box;
   if (geometry.kind === "preset" && LINES.has(geometry.name)) return lineBlock(at, look);
-  const text = textOf(element, style, reader);
+  const text = textOf(element, style, scope, reader, where);
   const base: JsonObject = { bbox: [...at.box], ...turn(at), ...look, ...text.props };
   if (geometry.kind === "preset" && !Object.keys(geometry.adjust).length && geometry.name !== "roundRect") {
     if (geometry.name === "rect") return [{ [reader.page && isTextBox(element) ? "tbox" : "rect"]: text.content, ...base }];
@@ -542,37 +543,64 @@ function effectOf(properties: Element | undefined, style: Element | undefined, r
   return { shadow: { blur: round(number(shadow, "blurRad") / EMU_PER_PT), dist: round(number(shadow, "dist") / EMU_PER_PT), angle: round(number(shadow, "dir") / 60000), color: colorText(tone) } };
 }
 
-function textOf(element: Element, style: Element | undefined, reader: Reader): Text {
+function textOf(element: Element, style: Element | undefined, scope: Scope, reader: Reader, where: string): Text {
   const body = find(element, "p:txBody");
   if (!body) return { content: "", props: {} };
-  const properties = find(body, "a:bodyPr");
-  const autofit = properties && find(properties, "a:normAutofit");
-  const scale = number(autofit, "fontScale", 100000) / 100000;
   const reference = style && find(style, "a:fontRef");
   const fontRef = reference ? { slot: reference.getAttribute("idx") ?? "none", tone: toneIn(reference, reader, undefined) } : null;
-  const list = find(body, "a:lstStyle");
-  const paragraphs = findAll(body, "a:p").map(paragraph => paragraphOf(paragraph, list, fontRef, scale, reader));
+  return bodyText(body, fontRef, scope, reader, where);
+}
+
+export function bodyText(body: Element, fontRef: FontRef, scope: Scope, reader: Reader, where: string): Text {
+  const properties = find(body, "a:bodyPr");
+  const autofit = properties && find(properties, "a:normAutofit");
+  const voice: Voice = { list: find(body, "a:lstStyle"), fontRef, scale: number(autofit, "fontScale", 100000) / 100000, tighter: number(autofit, "lnSpcReduction") / 100000, scope, where };
+  const paragraphs = findAll(body, "a:p").map(paragraph => paragraphOf(paragraph, voice, reader));
   if (!paragraphs.some(paragraph => (paragraph.runs as JsonObject[]).some(run => run.field !== undefined || String(run.text ?? "").trim()))) return { content: "", props: {} };
+  const inset = reader.page ? sharedIndent(paragraphs, reader, where) : 0;
   const props: Draft = {
     v_alignment: ANCHOR[properties?.getAttribute("anchor") ?? "t"] ?? "top",
-    margin: [number(properties, "lIns", 91440), number(properties, "rIns", 91440), number(properties, "tIns", 45720), number(properties, "bIns", 45720)].map(value => round(value / EMU_PER_PT)),
+    margin: [number(properties, "lIns", 91440) + inset, number(properties, "rIns", 91440), number(properties, "tIns", 45720), number(properties, "bIns", 45720)].map(value => round(value / EMU_PER_PT)),
   };
   if (properties?.getAttribute("wrap") === "none") props.word_wrap = false;
   const vertical = VERTICAL[properties?.getAttribute("vert") ?? ""];
   if (vertical) props.text_dir = vertical;
   if (!reader.page) return { content: paragraphs, props };
+  if (autofit) props.autofit = "text";
+  else if (properties && find(properties, "a:spAutoFit")) props.autofit = "shape";
+  if (number(properties, "numCol", 1) > 1) {
+    props.columns = number(properties, "numCol");
+    if (number(properties, "spcCol")) props.column_gap = round(number(properties, "spcCol") / EMU_PER_PT);
+  }
   const tidied = tidyText(paragraphs, yes(properties, "spcFirstLastPara"));
   return { content: tidied.content, props: { ...tidied.props, ...tidyProps(props) } };
 }
 
-type FontRef = Readonly<{ slot: string; tone: Tone | null }> | null;
+export type FontRef = Readonly<{ slot: string; tone: Tone | null }> | null;
+type Voice = Readonly<{ list: Element | undefined; fontRef: FontRef; scale: number; tighter: number; scope: Scope; where: string }>;
 
-function paragraphOf(paragraph: Element, list: Element | undefined, fontRef: FontRef, scale: number, reader: Reader): JsonObject {
+function warnOnce(reader: Reader, message: string): void {
+  if (!reader.warnings.includes(message)) reader.warnings.push(message);
+}
+
+function sharedIndent(paragraphs: Draft[], reader: Reader, where: string): number {
+  const indents = paragraphs.map(({ indent }) => indent as readonly [left: number, first: number] | undefined);
+  for (const paragraph of paragraphs) delete paragraph.indent;
+  const told = indents.filter((_, index) => (paragraphs[index]!.runs as JsonObject[]).length);
+  const [first] = told;
+  if (first && told.every(indent => indent?.[0] === first[0] && !indent[1])) return first[0];
+  if (told.some(indent => indent && (indent[0] || indent[1]))) warnOnce(reader, `${where}有几段没有项目符号却有缩进，缩进没搬`);
+  return 0;
+}
+
+function paragraphOf(paragraph: Element, voice: Voice, reader: Reader): Draft {
+  const { list, fontRef, scale, scope, where } = voice;
   const properties = find(paragraph, "a:pPr");
   const depth = number(properties, "lvl");
   const levels = [list, ...reader.textStyles].map(styles => styles && find(styles, level(depth)));
-  const chain = (tag: Tag) => [properties, ...levels].map(node => node && find(node, tag));
-  const attribute = (name: string) => [properties, ...levels].find(node => node?.getAttribute(name))?.getAttribute(name) ?? "";
+  const nodes = [properties, ...levels];
+  const chain = (tag: Tag) => nodes.map(node => node && find(node, tag));
+  const attribute = (name: string) => nodes.find(node => node?.getAttribute(name))?.getAttribute(name) ?? "";
   const defaults = chain("a:defRPr");
   const runStyle = (own: Element | undefined) => runSt(own, defaults, fontRef, scale, reader);
   const runs: JsonObject[] = elements(paragraph).flatMap((part): JsonObject[] => {
@@ -581,9 +609,12 @@ function paragraphOf(paragraph: Element, list: Element | undefined, fontRef: Fon
     const extra: Draft = {};
     if (number(own, "baseline")) extra.baseline = number(own, "baseline") / 1000;
     if (number(own, "spc")) extra.char_spacing = number(own, "spc") / 100;
-    if (part.localName === "r") return [{ text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
+    const href = reader.page && linkOf(own, scope, reader, where);
+    if (href) extra.href = href;
+    const text = () => (st.caps ? (find(part, "a:t")?.textContent ?? "").toUpperCase() : (find(part, "a:t")?.textContent ?? ""));
+    if (part.localName === "r") return [{ text: text(), st: st.text, ...extra }];
     if (part.localName === "br") return [{ text: "\n", st: st.text }];
-    if (part.localName === "fld") return [part.getAttribute("type") === "slidenum" ? { field: "page", st: st.text, ...extra } : { text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
+    if (part.localName === "fld") return [part.getAttribute("type") === "slidenum" ? { field: "page", st: st.text, ...extra } : { text: text(), st: st.text, ...extra }];
     return [];
   });
   const end = runStyle(find(paragraph, "a:endParaRPr"));
@@ -595,7 +626,7 @@ function paragraphOf(paragraph: Element, list: Element | undefined, fontRef: Fon
   const spacing = chain("a:lnSpc").find(Boolean);
   const percent = spacing && find(spacing, "a:spcPct");
   const fixed = spacing && find(spacing, "a:spcPts");
-  if (percent) out.line_spacing = round(number(percent, "val") / 100000);
+  if (percent || (voice.tighter && reader.page && !fixed)) out.line_spacing = round(number(percent, "val", 100000) / 100000 - (reader.page ? voice.tighter : 0));
   else if (fixed) out.line_spacing = `${round(number(fixed, "val") / 100)}pt`;
   for (const [tag, key] of [["a:spcBef", "space_before"], ["a:spcAft", "space_after"]] as const) {
     const space = chain(tag).find(Boolean);
@@ -604,10 +635,33 @@ function paragraphOf(paragraph: Element, list: Element | undefined, fontRef: Fon
     if (points) out[key] = round(number(points, "val") / 100);
     else if (share) out[key] = round((number(share, "val") / 100000) * size * LINE_FACTOR);
   }
+  if (!reader.page) return out;
+  const indent = indentOf(attribute), bullet = bulletNode(nodes);
+  const paint = (holder: Element) => {
+    const tone = toneIn(holder, reader, undefined);
+    return tone && colorText(tone);
+  };
+  if (bullet && runs.length) Object.assign(out, listOf(bullet, nodes, indent, depth, size, paint, what => warnOnce(reader, `${where}的${what}`)));
+  else out.indent = [indent.left * EMU_PER_PT, indent.first * EMU_PER_PT];
   return out;
 }
 
-function runSt(own: Element | undefined, defaults: readonly (Element | undefined)[], fontRef: FontRef, scale: number, reader: Reader): Readonly<{ text: string; size: number }> {
+function linkOf(own: Element | undefined, scope: Scope, reader: Reader, where: string): string | null {
+  const link = own && find(own, "a:hlinkClick");
+  if (!link) return null;
+  const rel = reader.presentation.pkg.rels(scope.part).find(item => item.id === link.getAttributeNS(NS.r, "id"));
+  if (rel?.external) return rel.target;
+  warnOnce(reader, `${where}有链接指到稿子里别的页，链接没搬`);
+  return null;
+}
+
+function linkTone(own: Element | undefined, reader: Reader): Tone | null {
+  const link = own && find(own, "a:hlinkClick");
+  if (!reader.page || !link || [...walk(link)].some(node => node.localName === "hlinkClr" && node.getAttribute("val") === "tx")) return null;
+  return scheme("hlink", reader, undefined);
+}
+
+function runSt(own: Element | undefined, defaults: readonly (Element | undefined)[], fontRef: FontRef, scale: number, reader: Reader): Readonly<{ text: string; size: number; caps: boolean }> {
   const [paragraphDefault, shapeList, ...shared] = defaults;
   const chain = [own, paragraphDefault, shapeList];
   const later = shared;
@@ -620,7 +674,7 @@ function runSt(own: Element | undefined, defaults: readonly (Element | undefined
   const fillOfNode = (node: Element | undefined) => node && elements(node).find(child => child.localName === "solidFill" || child.localName === "gradFill");
   const colorNode = chain.map(fillOfNode).find(Boolean);
   const laterNode = later.map(fillOfNode).find(Boolean);
-  const tone = colorNode ? firstTone(colorNode, reader) : (fontRef?.tone ?? (laterNode ? firstTone(laterNode, reader) : null));
+  const tone = linkTone(own, reader) ?? (colorNode ? firstTone(colorNode, reader) : (fontRef?.tone ?? (laterNode ? firstTone(laterNode, reader) : null)));
   const face = (tag: Tag, kind: "lt" | "ea") => {
     const early = chain.map(node => node && find(node, tag)?.getAttribute("typeface")).find(Boolean);
     const fromRef = fontRef && fontRef.slot !== "none" ? `+${fontRef.slot === "major" ? "mj" : "mn"}-${kind}` : null;
@@ -638,7 +692,7 @@ function runSt(own: Element | undefined, defaults: readonly (Element | undefined
   const ea = face("a:ea", "ea");
   if (latin) parts.push(`lt:${latin}`);
   if (ea) parts.push(`ea:${ea}`);
-  return { text: parts.join(", "), size };
+  return { text: parts.join(", "), size, caps: !!reader.page && attribute("cap") === "all" };
 }
 
 function themeFont(typeface: string, reader: Reader): string | null {

@@ -11,7 +11,7 @@ const TREE = '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:
 export const rel = (id: string, kind: string, target: string, external = false) => `<Relationship Id="${id}" Type="${OFFICE}/${kind}" Target="${target}"${external ? ' TargetMode="External"' : ""}/>`;
 const relationships = (inside: string) => `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${inside}</Relationships>`;
 export const xfrm = ([x, y, w, h]: readonly number[], tag = "a:xfrm") => `<${tag}><a:off x="${emu(x!)}" y="${emu(y!)}"/><a:ext cx="${emu(w!)}" cy="${emu(h!)}"/></${tag}>`;
-export const words = (text: string, run = "", paragraph = "") => `<a:p>${paragraph}<a:r><a:rPr lang="zh-CN"${run || "/>"}<a:t>${text}</a:t></a:r></a:p>`;
+export const words = (text: string, run = "", paragraph = "") => `<a:p>${paragraph}<a:r><a:rPr lang="zh-CN"${run ? `${run}</a:rPr>` : "/>"}<a:t>${text}</a:t></a:r></a:p>`;
 export const sp = (id: number, name: string, look: string, body = "", visual = "", own = "") =>
   `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr${own}/><p:nvPr>${visual}</p:nvPr></p:nvSpPr><p:spPr>${look}</p:spPr>${body && `<p:txBody>${body.includes("<a:bodyPr") ? "" : "<a:bodyPr/><a:lstStyle/>"}${body}</p:txBody>`}</p:sp>`;
 export const box = (id: number, name: string, at: readonly number[], fill = "00AA00", body = "") =>

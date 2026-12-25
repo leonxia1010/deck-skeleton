@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FIXTURES, shapes, text } from "../forge.ts";
+import { findAll, FIXTURES, shapes, text } from "../forge.ts";
 import { spawn, tempDir } from "../harness.ts";
 import { drawn, exportDeck, FORGE_CLI, importDeck, type Imported, type Raw, roundTrip } from "../roundtrip.ts";
-import { box, frame, picture, rel, withSlides } from "../slides.ts";
+import { box, frame, picture, rel, sp, withSlides, words, xfrm } from "../slides.ts";
 import { BRAND, NIGHT, PNG_BASE64, twoMasters } from "../template.ts";
 
 const PNG = Uint8Array.from(atob(PNG_BASE64), char => char.charCodeAt(0));
@@ -66,6 +66,108 @@ function made(...slides: Parameters<typeof withSlides>): Imported {
   expect(back.code).toBe(0);
   return back;
 }
+
+const holder = (id: number, name: string, ph: string, body: string, look = "") => sp(id, name, look, body, `<p:ph ${ph}/>`);
+const title = (body: string, look = "", ph = 'type="title"') => holder(2, "Title 1", ph, body, look);
+const TITLE_AT = [36, 21.63, 648, 90], BODY_AT = [36, 126, 648, 356.38];
+
+describe("画一遍、导入、再画一遍，列表、链接、分栏", () => {
+  test("项目符号和编号：层数、符号、缩进、颜色、字号；链接；分栏；文字框跟着字变大小", () => {
+    const [zh] = same(page([
+      { tbox: [{ text: "点", list: "ul" }, { text: "横", list: "ul, –" }, { text: "二层", list: "ul1" }, { text: "宽", list: "ul", list_indent: 24 }, { text: "红点", list: { type: "bullet", level: 0, marker: { text: "■", st: "10pt, #FF0000" } } }], bbox: [10, 10, 200, 200] },
+      { tbox: [{ text: "一", list: "ol" }, { text: "二", list: "ol" }, { text: "甲", list: "ol1, a@{})" }, { text: "括号", list: "ol, 1@({})" }, { text: "罗马", list: "ol, I" }], bbox: [220, 10, 200, 200] },
+      { tbox: { runs: [{ text: "看" }, { text: "官网", href: "https://example.com/a?b=1&c=2", st: "#hlink" }] }, bbox: [430, 10, 200, 40] },
+      { tbox: "左栏\n右栏", bbox: [430, 60, 200, 100], columns: 2, column_gap: 20, autofit: "shape" },
+    ]));
+    expect(zh!.blocks[0].tbox.map((p: Raw) => p.list)).toEqual(["ul", "ul, –", "ul1", "ul", { type: "bullet", level: 0, marker: { text: "■", st: "10pt, #FF0000" } }]);
+    expect(zh!.blocks[1].tbox.map((p: Raw) => p.list)).toEqual(["ol", "ol", "ol1, a@{})", "ol, 1@({})", "ol, I"]);
+  });
+
+  test("PowerPoint 自己的写法：Wingdings 符号换成看得见的字，没有的编号样式点名，链接用链接色，全大写，缩小过的字和行距", () => {
+    const item = (text: string, bullet: string) => words(text, "", `<a:pPr marL="228600" indent="-228600">${bullet}</a:pPr>`);
+    const wing = '<a:buFont typeface="Wingdings"/><a:buChar char="Ø"/>';
+    const link = (id: string, extra = "") => ` u="sng"><a:hlinkClick r:id="${id}"${extra}/>`;
+    const back = made([{
+      shapes: [
+        sp(2, "列表", `${xfrm([10, 10, 200, 100])}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`, item("箭头", wing) + item("一", '<a:buAutoNum type="ea1ChsPeriod" startAt="3"/>'), "", ' txBox="1"'),
+        sp(3, "链接", `${xfrm([10, 120, 200, 30])}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`, words("官网", link("rId9")) + words("下一页", link("rId8", ' action="ppaction://hlinksldjump"')), "", ' txBox="1"'),
+        sp(4, "缩过", `${xfrm([10, 160, 200, 30])}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`, `<a:bodyPr><a:normAutofit fontScale="50000" lnSpcReduction="20000"/></a:bodyPr><a:lstStyle/>${words("abc", ' sz="2000" cap="all">')}`, "", ' txBox="1"'),
+      ].join(""),
+      rels: rel("rId9", "hyperlink", "https://example.com/", true) + rel("rId8", "slide", "slide1.xml"),
+    }]);
+    const [list, links, small] = back.pages[0]!.zh.blocks as Raw[];
+    expect(list!.tbox).toEqual([{ text: "箭头", list: "ul, ➢" }, { text: "一", list: "ol" }]);
+    expect(links!.tbox).toEqual([{ runs: [{ text: "官网", href: "https://example.com/" }] }, { text: "下一页" }]);
+    expect(links!.st).toBe("18pt, underline, #hlink");
+    expect(small).toMatchObject({ tbox: "ABC", st: "10pt, #tx1", line_spacing: 0.8, autofit: "text" });
+    for (const said of ["「列表」的编号是 PowerPoint 的「ea1ChsPeriod」，搬成了 1. 2. 3.", "「列表」的编号从 3 开始，搬成了从 1 开始", "「链接」有链接指到稿子里别的页，链接没搬"]) expect(back.out).toContain(said);
+  });
+});
+
+describe("页面上的占位符是内容：没写的位置和写法照版式、母版、母版文字样式往上找", () => {
+  test("什么都没写的标题：位置是版式的，字号、对齐、上下居中、标题字体是母版的；标题写进 title，也当页面名字", () => {
+    const back = made([{ shapes: title(words("年度 复盘：2026"), "", 'type="ctrTitle"'), layout: 1 }, { shapes: title(words("年度 复盘：2026")), layout: 2 }]);
+    expect(back.files).toEqual(["01-年度-复盘-2026.forge", "02-年度-复盘-2026-2.forge"]);
+    expect(back.pages[0]!.zh).toEqual({ title: "年度 复盘：2026", blocks: [{ id: "b2", tbox: "年度 复盘：2026", bbox: [54, 167.75, 612, 115.75], st: "44pt, #tx1, lt:Calibri, ea:宋体", alignment: "center", v_alignment: "center", autofit: "text" }] });
+    expect(back.pages[1]!.zh.blocks[0].bbox).toEqual(TITLE_AT);
+    expect(back.out).toContain("第 1 页「年度 复盘：2026」：搬了 1 块");
+  });
+
+  test("只写了位置：字的写法还是继承来的；只写了字号和颜色：位置还是继承来的", () => {
+    const [first, second] = made([
+      { shapes: title(words("挪过"), xfrm([10, 20, 300, 40])), layout: 2 },
+      { shapes: title(words("改过", ' sz="2000" b="1"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>')), layout: 2 },
+    ]).pages;
+    expect(first!.zh.blocks[0]).toMatchObject({ bbox: [10, 20, 300, 40], st: "44pt, #tx1, lt:Calibri, ea:宋体", alignment: "center" });
+    expect(second!.zh.blocks[0]).toMatchObject({ bbox: TITLE_AT, st: "20pt, bold, #FF0000, lt:Calibri, ea:宋体" });
+  });
+
+  test("正文各层：第二层用第二层的字号、缩进和符号；形状自己的 lstStyle 盖过母版；段落自己写的再盖过它", () => {
+    const at = (n: number, extra = "") => `<a:pPr lvl="${n}"${extra || "/>"}`;
+    const body = `${words("一层")}${words("二层", "", at(1))}${words("三层", "", at(2, ' algn="r"><a:buNone/></a:pPr>'))}`;
+    const list = '<a:bodyPr anchor="b"/><a:lstStyle><a:lvl2pPr><a:defRPr sz="1500" i="1"/></a:lvl2pPr></a:lstStyle>';
+    const back = made([{ shapes: holder(3, "正文", 'idx="1"', body), layout: 2 }, { shapes: holder(3, "正文", 'idx="1"', list + body), layout: 2 }]);
+    const [plain, styled] = back.pages.map(page => page.zh.blocks[0]);
+    expect(plain.bbox).toEqual(BODY_AT);
+    expect(plain.tbox).toEqual([
+      { text: "一层", st: "32pt, #tx1", space_before: 7.68, list: "ul", list_indent: 27 },
+      { text: "二层", st: "28pt, #tx1", space_before: 6.72, list: "ul2, –@Arial", list_indent: 19.5 },
+      { text: "三层", st: "24pt, #tx1", alignment: "right", space_before: 5.76 },
+    ]);
+    expect(styled.v_alignment).toBe("bottom");
+    expect(styled.tbox.map((p: Raw) => p.st)).toEqual(["32pt, #tx1", "15pt, italic, #tx1", "24pt, #tx1"]);
+    expect(back.out).toContain("第 1 页里的「正文」有几段没有项目符号却有缩进，缩进没搬");
+    const margins = findAll(shapes(exportDeck(back.dir).slides[0]!)[0], "p:txBody/a:p/a:pPr").map(node => [node.getAttribute("marL"), node.getAttribute("indent")]);
+    expect(margins).toEqual([["342900", "-342900"], ["742950", "-247650"], [null, null]]);
+  });
+
+  test("副标题：版式自己的居中、没有符号、淡色盖过母版正文样式；同一种缩进的几段变成左内边距", () => {
+    const [page] = made([{ shapes: holder(3, "副标题", 'type="subTitle" idx="1"', words("甲", "", '<a:pPr lvl="1"/>') + words("乙", "", '<a:pPr lvl="1"/>')), layout: 1 }]).pages;
+    expect(page!.zh.blocks[0]).toMatchObject({ tbox: [{ text: "甲", space_before: 6.72 }, { text: "乙", space_before: 6.72 }], bbox: [108, 306, 504, 138], alignment: "center", margin: [43.2, 7.2, 3.6, 3.6] });
+    expect(page!.zh.blocks[0].st).toMatch(/^28pt, #[0-9A-F]{6}$/);
+  });
+
+  test("页码、页脚、日期占位符照搬；空的占位符不出块；形状、版式、母版都对不上编号时按种类找", () => {
+    const number = '<a:p><a:fld id="{C1FF6DA9-008F-8B48-92A6-B652298478BF}" type="slidenum"><a:rPr lang="zh-CN"/><a:t>1</a:t></a:fld></a:p>';
+    const [page] = made([{
+      shapes: [title("<a:p><a:endParaRPr/></a:p>"), holder(3, "正文", 'idx="77"', words("找得到")), holder(4, "图片", 'type="pic" idx="13"', "<a:p/>"), holder(5, "页脚", 'type="ftr" idx="11"', words("内部资料")), holder(6, "页码", 'type="sldNum" idx="12"', number)].join(""),
+      layout: 2,
+    }]).pages;
+    expect(page!.zh.title).toBeUndefined();
+    expect(page!.zh.blocks.map((b: Raw) => [b.id, b.tbox, b.bbox])).toEqual([
+      ["b3", { text: "找得到", space_before: 7.68, list: "ul", list_indent: 27 }, BODY_AT],
+      ["b5", "内部资料", [246, 500.5, 228, 28.75]],
+      ["b6", { runs: [{ field: "page" }] }, [516, 500.5, 168, 28.75]],
+    ]);
+    expect(page!.zh.blocks[2].alignment).toBe("right");
+  });
+
+  test("图片占位符里的图：没写位置和圆角时照版式的", () => {
+    const pic = picture(4, "照片", [0, 0, 1, 1], "rId9").replace(/<p:spPr>.*<\/p:spPr>/, "<p:spPr/>").replace("<p:nvPr/>", '<p:nvPr><p:ph type="pic" idx="1"/></p:nvPr>');
+    const [page] = made([{ shapes: pic, layout: 9, rels: rel("rId9", "image", "../media/dot.png") }]).pages;
+    expect(page!.zh.blocks).toEqual([{ id: "b4", image: expect.stringMatching(/^assets\/pages\/[0-9a-f]{12}\.png$/), bbox: [141.13, 48.25, 432, 324] }]);
+  });
+});
 
 describe("new --from 把一份 PPTX 变成稿子", () => {
   test("画布、版式、隐藏页、讲稿、底色、不显示母版、页的顺序都带过来，PPTX 留在稿子里当外壳，没有示范页", () => {
@@ -132,9 +234,11 @@ describe("new --from 把一份 PPTX 变成稿子", () => {
     writeFileSync(join(dir, "坏的.pptx"), "不是压缩包");
     writeFileSync(join(dir, "空的.pptx"), twoMasters());
     writeFileSync(join(dir, "好的.pptx"), withSlides([{ shapes: "" }]));
+    writeFileSync(join(dir, "页坏了.pptx"), withSlides([{ shapes: "<p:sp>" }]));
     for (const [args, said] of [
       [["--from", "没有.pptx"], "找不到原稿：没有.pptx"],
       [["--from", "坏的.pptx"], "打不开原稿 坏的.pptx"],
+      [["--from", "页坏了.pptx"], "打不开原稿 页坏了.pptx"],
       [["--from", "空的.pptx"], "原稿 空的.pptx 里一页都没有"],
       [["--from", "好的.pptx", "--langs", "zh,en"], "从 PPTX 导入的稿子只有一种语言"],
     ] as const) {

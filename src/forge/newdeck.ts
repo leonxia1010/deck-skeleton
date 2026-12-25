@@ -8,7 +8,7 @@ import { build } from "./build.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { importTemplate } from "./import.ts";
-import { importSlides, openDeck } from "./importdeck.ts";
+import { importSlides, readSource } from "./importdeck.ts";
 
 const NEW_USAGE = "用法：bun <技能目录>/skeleton/cli.js new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]";
 const SHELL_DIR = "assets/tpl";
@@ -70,8 +70,8 @@ async function started(skill: string, deck: string, what: string): Promise<void>
 function importDeck(skill: string, deck: string, title: string, lang: string, given: string): number {
   const source = resolve(given);
   if (!existsSync(source) || !statSync(source).isFile()) throw new DeckError(`找不到原稿：${given}`);
-  const presentation = openDeck(source, given);
-  const [width, height] = presentation.slideSize().map(size => size / EMU_PER_PT) as [number, number];
+  const read = readSource(source, given, lang);
+  const [width, height] = read.presentation.slideSize().map(size => size / EMU_PER_PT) as [number, number];
   const shell = join(deck, SHELL_DIR, basename(source));
   mkdirSync(join(deck, SHELL_DIR), { recursive: true });
   copyFileSync(source, shell);
@@ -79,7 +79,7 @@ function importDeck(skill: string, deck: string, title: string, lang: string, gi
   writeFileSync(join(deck, "deck.json"), JSON.stringify({ title }, null, 2) + "\n");
   writeFileSync(join(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
   importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, "")));
-  return importSlides(deck, presentation);
+  return importSlides(deck, read);
 }
 
 export async function upgrade(skill: string, argv: string[]): Promise<void> {

@@ -1,14 +1,15 @@
 import type { Element } from "@xmldom/xmldom";
-import { background, boxOf, type Layer, nonVisual, readerOf, readShape, ROOT, type Reader, type Scope, Unreadable } from "./layer.ts";
+import { background, boxOf, type Layer, nonVisual, readerOf, readShape, ROOT, type Reader, type Scope, type ShapeReader, Unreadable } from "./layer.ts";
 import { core, shapeId } from "./masters.ts";
 import { elements, find, findAll, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
+import { heritage, textIn } from "./placeholder.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block } from "./schema.ts";
 import type { Theme } from "./theme.ts";
 
 export const PAGE_IMAGES = "assets/pages";
-export type Slide = Readonly<{ layout: PartName; hidden: boolean; master: boolean; notes: string }> & Omit<Layer, "bgImage" | "pageNumber">;
+export type Slide = Readonly<{ layout: PartName; hidden: boolean; master: boolean; title: string | null; notes: string }> & Omit<Layer, "bgImage" | "pageNumber">;
 
 const MISSING = { st: "12pt, #666666", alignment: "center", v_alignment: "center", stroke: "#999999", line_width: 0.75, dash: "dashed", for: ["internal"] };
 
@@ -19,15 +20,25 @@ export function slideParts(presentation: Presentation): PartName[] {
 export function readSlide(presentation: Presentation, part: PartName, where: string, theme: Theme): Slide {
   const pkg = presentation.pkg;
   const root = pkg.xml(part).documentElement!;
-  const layout = pkg.related(part, REL.slideLayout)[0]!;
-  const reader = readerOf(presentation, pkg.related(layout, REL.slideMaster)[0]!, theme, { read: pageShape, imageDir: PAGE_IMAGES });
+  const layout = pkg.related(part, REL.slideLayout)[0]!, master = pkg.related(layout, REL.slideMaster)[0]!;
+  const titles: string[] = [];
+  const read: ShapeReader = (element, scope, reader) => {
+    const shape = core(element);
+    if (!nonVisual(shape).placeholder || !["sp", "pic"].includes(shape.localName ?? "")) return pageShape(element, scope, reader);
+    if (nonVisual(shape).hidden || (shape.localName === "sp" && !textIn(shape))) return [];
+    const from = heritage(presentation, layout, master, shape);
+    if (from.kind === "title") titles.push(textIn(shape));
+    return pageShape(from.shape, scope, { ...reader, textStyles: [from.style, ...reader.textStyles.slice(1)] });
+  };
+  const reader = readerOf(presentation, master, theme, { read, imageDir: PAGE_IMAGES });
   const scope: Scope = { part, where, frame: ROOT, groupFill: undefined };
   const ground = background(root, scope, reader);
-  const blocks = elements(find(find(root, "p:cSld")!, "p:spTree")!).flatMap(element => pageShape(element, scope, reader));
+  const blocks = elements(find(find(root, "p:cSld")!, "p:spTree")!).flatMap(element => read(element, scope, reader));
   return {
     layout,
     hidden: root.getAttribute("show") === "0",
     master: root.getAttribute("showMasterSp") !== "0",
+    title: titles[0] ?? null,
     bg: ground !== null && "paint" in ground ? ground.paint : null,
     blocks: ground !== null && "image" in ground ? [backdrop(ground.image, presentation, reader, where), ...blocks] : blocks,
     notes: notesOf(presentation.notes({ part, root })),
