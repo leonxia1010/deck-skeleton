@@ -2,13 +2,15 @@ import type { Element } from "@xmldom/xmldom";
 import { createHash } from "node:crypto";
 import { type Drawing, drawing, type PathDef, presetDrawing, type ShapeDef } from "../forge/web/preset-geometry.ts";
 import { PRESETS } from "./blocks/presets.ts";
+import { bulletNode, indentOf, listOf } from "./bullet.ts";
 import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { core, firstMaster, shapeId } from "./masters.ts";
+import { tidyProps, tidyText } from "./tidy.ts";
 import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
-import { SCHEME_COLORS, type SchemeColor, type Theme } from "./theme.ts";
+import { SCHEME_COLORS, type SchemeColor, type Theme, type Typefaces } from "./theme.ts";
 
 export type LayerImage = Readonly<{ type: string; bytes: Uint8Array }>;
 export type Kept = Readonly<{ id: number; name: string; why: string }>;
@@ -28,7 +30,7 @@ type Tone = Readonly<{ name: SchemeColor | null; rgb: Rgb; alpha: number }>;
 type Frame = Readonly<{ sx: number; sy: number; dx: number; dy: number }>;
 type Box = readonly [x: number, y: number, w: number, h: number];
 type Placed = Readonly<{ box: Box; rot: number; flipH: boolean; flipV: boolean }>;
-type Fill =
+export type Fill =
   | Readonly<{ kind: "paint"; paint: string }>
   | Readonly<{ kind: "none" }>
   | Readonly<{ kind: "group" }>
@@ -36,8 +38,9 @@ type Fill =
   | Readonly<{ kind: "unsupported"; what: string }>;
 type Geometry = Readonly<{ kind: "preset"; name: string; adjust: Readonly<Record<string, string>> }> | Readonly<{ kind: "custom"; definition: ShapeDef }>;
 type Text = Readonly<{ content: Json; props: JsonObject }>;
-type Draft = { [key: string]: Json };
-type Reader = Readonly<{
+export type Draft = { [key: string]: Json };
+export type PageMode = Readonly<{ read: ShapeReader; imageDir: string; minor: Typefaces | undefined }>;
+export type Reader = Readonly<{
   presentation: Presentation;
   theme: Theme;
   format: Element | undefined;
@@ -49,11 +52,12 @@ type Reader = Readonly<{
   kept: Kept[];
   numbers: Slot[];
   warnings: string[];
+  page: PageMode | null;
 }>;
-type Scope = Readonly<{ part: PartName; where: string; frame: Frame; groupFill: Fill | undefined }>;
-type ShapeReader = (element: Element, scope: Scope, reader: Reader) => Block[];
+export type Scope = Readonly<{ part: PartName; where: string; frame: Frame; groupFill: Fill | undefined }>;
+export type ShapeReader = (element: Element, scope: Scope, reader: Reader) => Block[];
 
-const ROOT: Frame = { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT, dx: 0, dy: 0 };
+export const ROOT: Frame = { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT, dx: 0, dy: 0 };
 const SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
 const DEFAULT_LINE_EMU = 9525;
 const DEFAULT_SIZE = 18;
@@ -92,10 +96,10 @@ const FRAMES: Readonly<Record<string, string>> = {
   "http://schemas.openxmlformats.org/drawingml/2006/diagram": "SmartArt",
 };
 const EFFECTS: Readonly<Record<string, string>> = { glow: "发光", softEdge: "柔化边缘", reflection: "倒影", innerShdw: "内阴影", prstShdw: "预设阴影", blur: "模糊", fillOverlay: "填充叠加" };
-const FILL_NAMES = new Set(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"]);
+export const FILL_NAMES = new Set(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"]);
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
-const number = (element: Element | undefined, name: string, fallback = 0) => {
+export const number = (element: Element | undefined, name: string, fallback = 0) => {
   const value = element?.getAttribute(name);
   return value ? Number(value) : fallback;
 };
@@ -103,29 +107,13 @@ const yes = (element: Element | undefined, name: string) => ["1", "true"].includ
 const round = (value: number) => Math.round(value * 10000) / 10000;
 const level = (index: number) => `a:lvl${index + 1}pPr` as Tag;
 
-class Unreadable extends Error {}
+export class Unreadable extends Error {}
 
 export function readPart(presentation: Presentation, part: PartName, where: string, theme: Theme): Layer {
   const pkg = presentation.pkg;
   const root = pkg.xml(part).documentElement!;
   const master = root.localName === "sldMaster" ? part : pkg.related(part, REL.slideMaster)[0]!;
-  const masterRoot = pkg.xml(master).documentElement!;
-  const themePart = pkg.related(master, REL.theme)[0];
-  const themeElements = themePart && find(pkg.xml(themePart).documentElement!, "a:themeElements");
-  const styles = find(masterRoot, "p:txStyles");
-  const reader: Reader = {
-    presentation,
-    theme,
-    format: themeElements && find(themeElements, "a:fmtScheme"),
-    slots: themeElements && find(themeElements, "a:clrScheme"),
-    clrMap: find(masterRoot, "p:clrMap"),
-    local: master !== firstMaster(presentation),
-    textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
-    images: new Map(),
-    kept: [],
-    numbers: [],
-    warnings: [],
-  };
+  const reader = readerOf(presentation, master, theme, null);
   const scope: Scope = { part, where, frame: ROOT, groupFill: undefined };
   const own = background(root, scope, reader);
   const blocks = tree(root, scope, reader);
@@ -138,6 +126,28 @@ export function readPart(presentation: Presentation, part: PartName, where: stri
     kept: reader.kept,
     pageNumber: reader.numbers[0] ?? null,
     warnings: reader.warnings,
+  };
+}
+
+export function readerOf(presentation: Presentation, master: PartName, theme: Theme, page: PageMode | null): Reader {
+  const pkg = presentation.pkg;
+  const masterRoot = pkg.xml(master).documentElement!;
+  const themePart = pkg.related(master, REL.theme)[0];
+  const themeElements = themePart && find(pkg.xml(themePart).documentElement!, "a:themeElements");
+  const styles = find(masterRoot, "p:txStyles");
+  return {
+    presentation,
+    theme,
+    format: themeElements && find(themeElements, "a:fmtScheme"),
+    slots: themeElements && find(themeElements, "a:clrScheme"),
+    clrMap: find(masterRoot, "p:clrMap"),
+    local: master !== firstMaster(presentation),
+    textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
+    images: new Map(),
+    kept: [],
+    numbers: [],
+    warnings: [],
+    page,
   };
 }
 
@@ -182,7 +192,7 @@ function top(element: Element, scope: Scope, reader: Reader): Block[] {
   }
 }
 
-function boxOf(shape: Element, scope: Scope): number[] {
+export function boxOf(shape: Element, scope: Scope): number[] {
   const xfrm = [...walk(shape)].find(node => node.localName === "xfrm");
   return placed(xfrm, scope.frame)?.box.map(round) ?? [0, 0, 0, 0];
 }
@@ -197,7 +207,12 @@ function slot(shape: Element, scope: Scope, reader: Reader): void {
 }
 
 function children(parent: Element, scope: Scope, reader: Reader): Block[] {
-  return elements(parent).flatMap(element => (READERS[element.localName ?? ""] ?? (() => []))(element, scope, reader));
+  const read = reader.page?.read ?? readShape;
+  return elements(parent).flatMap(element => read(element, scope, reader));
+}
+
+export function readShape(element: Element, scope: Scope, reader: Reader): Block[] {
+  return (READERS[element.localName ?? ""] ?? (() => []))(element, scope, reader);
 }
 
 const READERS: Readonly<Record<string, ShapeReader>> = {
@@ -216,19 +231,19 @@ const READERS: Readonly<Record<string, ShapeReader>> = {
   },
 };
 
-function nonVisual(element: Element): Readonly<{ name: string; hidden: boolean; placeholder: boolean }> {
+export function nonVisual(element: Element): Readonly<{ name: string; hidden: boolean; placeholder: boolean }> {
   const info = elements(element)[0];
   const properties = info && find(info, "p:cNvPr");
   const visual = info && find(info, "p:nvPr");
   return { name: properties?.getAttribute("name") ?? "", hidden: yes(properties, "hidden"), placeholder: !!(visual && find(visual, "p:ph")) };
 }
 
-function label(element: Element, scope: Scope): string {
+export function label(element: Element, scope: Scope): string {
   const { name } = nonVisual(element);
   return name ? `${scope.where}里的「${name}」` : `${scope.where}里的一个形状`;
 }
 
-function placed(xfrm: Element | undefined, frame: Frame): Placed | null {
+export function placed(xfrm: Element | undefined, frame: Frame): Placed | null {
   if (!xfrm) return null;
   const [offset, extent] = [find(xfrm, "a:off"), find(xfrm, "a:ext")];
   const box: Box = [number(offset, "x") * frame.sx + frame.dx, number(offset, "y") * frame.sy + frame.dy, number(extent, "cx") * frame.sx, number(extent, "cy") * frame.sy];
@@ -253,22 +268,37 @@ function shape(element: Element, scope: Scope, reader: Reader): Block[] {
   const where = label(element, scope);
   const look: JsonObject = { ...fillOf(properties, style, scope, reader, where), ...lineOf(properties, style, reader), ...effectOf(properties, style, reader, where) };
   const geometry = geometryOf(properties);
-  const [, , w, h] = at.box;
   if (geometry.kind === "preset" && LINES.has(geometry.name)) return lineBlock(at, look);
-  const text = textOf(element, style, reader);
+  const text = textOf(element, style, scope, reader, where);
+  const behind = reader.page ? photoBehind(properties && find(properties, "a:blipFill"), geometry, at, scope, reader, where) : [];
+  if (behind.length && text.content === "" && !Object.keys(look).length) return behind;
+  return [...behind, ...outlined(element, geometry, at, look, text, reader, where)];
+}
+
+function outlined(element: Element, geometry: Geometry, at: Placed, look: JsonObject, text: Text, reader: Reader, where: string): Block[] {
+  const [, , w, h] = at.box;
   const base: JsonObject = { bbox: [...at.box], ...turn(at), ...look, ...text.props };
   if (geometry.kind === "preset" && !Object.keys(geometry.adjust).length && geometry.name !== "roundRect") {
-    if (geometry.name === "rect") return [{ rect: text.content, ...base }];
+    if (geometry.name === "rect") return [{ [reader.page && isTextBox(element) ? "tbox" : "rect"]: text.content, ...base }];
     if (geometry.name === "ellipse") return [{ ellipse: text.content, ...base }];
     if (PRESETS.has(geometry.name)) return [{ preset: geometry.name, text: text.content, ...base }];
   }
   if (geometry.kind === "preset" && geometry.name === "roundRect") return [{ rect: text.content, corner_radius: round(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), ...base }];
-  const outline = geometry.kind === "preset" ? presetDrawing(geometry.name, w, h, geometry.adjust) : drawing(geometry.definition, w, h);
+  const outline = outlineOf(geometry, w, h);
   if (!outline) {
     reader.warnings.push(`${where}是 PowerPoint 的「${geometry.kind === "preset" ? geometry.name : ""}」形状，搬成了矩形`);
     return [{ rect: text.content, ...base }];
   }
   return paths(outline, base, text.content);
+}
+
+function outlineOf(geometry: Geometry, w: number, h: number): Drawing | null {
+  return geometry.kind === "preset" ? presetDrawing(geometry.name, w, h, geometry.adjust) : drawing(geometry.definition, w, h);
+}
+
+function isTextBox(element: Element): boolean {
+  const own = find(elements(element)[0]!, "p:cNvSpPr");
+  return yes(own, "txBox");
 }
 
 function adjustment(adjust: Readonly<Record<string, string>>, name: string, fallback: number): number {
@@ -351,34 +381,53 @@ function picture(element: Element, scope: Scope, reader: Reader): Block[] {
   const fill = find(element, "p:blipFill");
   const blip = fill && find(fill, "a:blip");
   if (!at || !blip) return [];
-  const where = label(element, scope);
+  const block = photo(fill, blip, geometryOf(properties), at, scope, reader);
+  const border = lineOf(properties, find(element, "p:style"), reader);
+  return border.stroke === undefined ? [block] : [block, { rect: "", bbox: [...at.box], ...turn(at), ...border }];
+}
+
+function photo(fill: Element, blip: Element, geometry: Geometry, at: Placed, scope: Scope, reader: Reader): Block {
   const key = imageOf(blip, scope, reader);
-  const crop = fill && find(fill, "a:srcRect");
-  const [l, t, r, b] = ["l", "t", "r", "b"].map(side => number(crop, side) / 100000) as [number, number, number, number];
-  const [x, y, w, h] = at.box;
+  const stretch = reader.page ? find(fill, "a:stretch") : undefined;
+  const sides = (node: Element | undefined) => ["l", "t", "r", "b"].map(side => number(node, side) / 100000) as [number, number, number, number];
+  const [l, t, r, b] = sides(find(fill, "a:srcRect"));
+  const [left, top, right, bottom] = sides(stretch && find(stretch, "a:fillRect"));
+  const [x, y, w, h] = [at.box[0] + left * at.box[2], at.box[1] + top * at.box[3], at.box[2] * (1 - left - right), at.box[3] * (1 - top - bottom)];
   const [fullW, fullH] = [w / (1 - l - r || 1), h / (1 - t - b || 1)];
   const block: Draft = { image: key, bbox: [x - l * fullW, y - t * fullH, fullW, fullH], ...turn(at) };
-  const geometry = geometryOf(properties);
-  const clip: JsonObject | null =
-    geometry.kind === "preset" && geometry.name === "ellipse"
-      ? { ellipse: "", bbox: [...at.box] }
-      : geometry.kind === "preset" && geometry.name === "roundRect"
-        ? { rect: "", corner_radius: round(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), bbox: [...at.box] }
-        : l || t || r || b
-          ? { rect: "", bbox: [...at.box] }
-          : null;
+  const clip = clipOf(geometry, at.box, [l, t, r, b, left, top, right, bottom].some(Boolean), reader);
   if (clip) block.clip = clip;
   const transparency = find(blip, "a:alphaModFix");
   if (transparency) block.opacity = round(number(transparency, "amt", 100000) / 100000);
-  const border = lineOf(properties, find(element, "p:style"), reader);
-  return border.stroke === undefined ? [block] : [block, { rect: "", bbox: [...at.box], ...turn(at), ...border }];
+  return block;
+}
+
+function clipOf(geometry: Geometry, box: Box, cropped: boolean, reader: Reader): JsonObject | null {
+  const [, , w, h] = box;
+  if (geometry.kind === "preset" && geometry.name === "ellipse") return { ellipse: "", bbox: [...box] };
+  if (geometry.kind === "preset" && geometry.name === "roundRect") return { rect: "", corner_radius: round(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), bbox: [...box] };
+  const outline = reader.page && !(geometry.kind === "preset" && geometry.name === "rect") ? outlineOf(geometry, w, h)?.layers.find(layer => layer.fill !== null) : undefined;
+  if (outline) return { path: outline.d, bbox: [...box] };
+  return cropped ? { rect: "", bbox: [...box] } : null;
+}
+
+function photoBehind(fill: Element | undefined, geometry: Geometry, at: Placed, scope: Scope, reader: Reader, where: string): Block[] {
+  const blip = fill && find(fill, "a:blip");
+  if (!blip) return [];
+  try {
+    if (!find(fill, "a:tile")) return [photo(fill, blip, geometry, at, scope, reader)];
+  } catch (error) {
+    if (!(error instanceof Unreadable)) throw error;
+  }
+  warnOnce(reader, `${where}用图片填充，填充没搬`);
+  return [];
 }
 
 function imageOf(blip: Element, scope: Scope, reader: Reader): string {
   const pkg = reader.presentation.pkg;
   const svg = blip.getElementsByTagNameNS(SVG_NS, "svgBlip")[0];
   const id = (svg ?? blip).getAttributeNS(NS.r, "embed") || blip.getAttributeNS(NS.r, "embed");
-  if (!id) throw new Unreadable("链到模板外面的图片");
+  if (!id) throw new Unreadable(reader.page ? "链到文件外面的图片" : "链到模板外面的图片");
   const rel = pkg.rels(scope.part).find(item => item.id === id);
   if (!rel || rel.external) throw new Unreadable("找不到的图片");
   const target = rel.target as PartName;
@@ -386,7 +435,7 @@ function imageOf(blip: Element, scope: Scope, reader: Reader): string {
   const extension = WEB_IMAGES[type];
   if (!extension) throw new Unreadable(`${target.slice(target.lastIndexOf(".") + 1)} 图片`);
   const bytes = pkg.data(target);
-  const key = `${IMAGE_DIR}/${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}.${extension}`;
+  const key = `${reader.page?.imageDir ?? IMAGE_DIR}/${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}.${extension}`;
   reader.images.set(key, { type, bytes });
   return key;
 }
@@ -404,7 +453,7 @@ function group(element: Element, scope: Scope, reader: Reader): Block[] {
   const [x, y, w, h] = at.box;
   const sx = number(extent, "cx") ? w / number(extent, "cx") : scope.frame.sx;
   const sy = number(extent, "cy") ? h / number(extent, "cy") : scope.frame.sy;
-  const local = !!round(at.rot) || at.flipH || at.flipV;
+  const local = !!reader.page || !!round(at.rot) || at.flipH || at.flipV;
   const frame: Frame = { sx, sy, dx: (local ? 0 : x) - number(offset, "x") * sx, dy: (local ? 0 : y) - number(offset, "y") * sy };
   const members = children(element, { ...scope, frame, groupFill: fill }, reader);
   if (!members.length) return [];
@@ -420,7 +469,7 @@ function graphicFrame(element: Element): Block[] {
 
 type Background = Readonly<{ paint: string } | { image: string }>;
 
-function background(root: Element, scope: Scope, reader: Reader): Background | null {
+export function background(root: Element, scope: Scope, reader: Reader): Background | null {
   const data = find(root, "p:cSld");
   const bg = data && find(data, "p:bg");
   if (!bg) return null;
@@ -450,7 +499,7 @@ function background(root: Element, scope: Scope, reader: Reader): Background | n
   return null;
 }
 
-function styleEntry(reader: Reader, list: Tag, index: number): Element | undefined {
+export function styleEntry(reader: Reader, list: Tag, index: number): Element | undefined {
   if (index < 1) return undefined;
   const found = reader.format && find(reader.format, list);
   return found && elements(found)[index - 1];
@@ -471,7 +520,7 @@ const FILLS: Readonly<Record<string, (element: Element, reader: Reader, placehol
   grpFill: () => ({ kind: "group" }),
 };
 
-function readFill(element: Element, reader: Reader, placeholder: Tone | null | undefined): Fill {
+export function readFill(element: Element, reader: Reader, placeholder: Tone | null | undefined): Fill {
   return (FILLS[element.localName ?? ""] ?? (() => ({ kind: "none" }) as Fill))(element, reader, placeholder);
 }
 
@@ -484,14 +533,16 @@ function fillOf(properties: Element | undefined, style: Element | undefined, sco
   const fill = readFill(entry, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
   const resolved = fill.kind === "group" ? (scope.groupFill ?? { kind: "none" }) : fill;
   if (resolved.kind === "paint") return { fill: resolved.paint };
-  if (resolved.kind === "image") reader.warnings.push(`${where}用图片填充，填充没搬`);
+  if (resolved.kind === "image" && !(reader.page && own?.localName === "blipFill")) reader.warnings.push(`${where}用图片填充，填充没搬`);
   if (resolved.kind === "unsupported") reader.warnings.push(`${where}用${resolved.what}，填充没搬`);
   return {};
 }
 
 function lineOf(properties: Element | undefined, style: Element | undefined, reader: Reader): JsonObject {
-  const own = properties && find(properties, "a:ln");
-  const reference = style && find(style, "a:lnRef");
+  return strokeOf(properties && find(properties, "a:ln"), style && find(style, "a:lnRef"), reader);
+}
+
+export function strokeOf(own: Element | undefined, reference: Element | undefined, reader: Reader): JsonObject {
   const base = reference && styleEntry(reader, "a:lnStyleLst", number(reference, "idx"));
   const ownFill = own && elements(own).find(child => FILL_NAMES.has(child.localName ?? ""));
   const fill = ownFill ?? (base && elements(base).find(child => FILL_NAMES.has(child.localName ?? "")));
@@ -523,35 +574,73 @@ function effectOf(properties: Element | undefined, style: Element | undefined, r
   return { shadow: { blur: round(number(shadow, "blurRad") / EMU_PER_PT), dist: round(number(shadow, "dist") / EMU_PER_PT), angle: round(number(shadow, "dir") / 60000), color: colorText(tone) } };
 }
 
-function textOf(element: Element, style: Element | undefined, reader: Reader): Text {
+function textOf(element: Element, style: Element | undefined, scope: Scope, reader: Reader, where: string): Text {
   const body = find(element, "p:txBody");
   if (!body) return { content: "", props: {} };
-  const properties = find(body, "a:bodyPr");
-  const autofit = properties && find(properties, "a:normAutofit");
-  const scale = number(autofit, "fontScale", 100000) / 100000;
   const reference = style && find(style, "a:fontRef");
   const fontRef = reference ? { slot: reference.getAttribute("idx") ?? "none", tone: toneIn(reference, reader, undefined) } : null;
-  const list = find(body, "a:lstStyle");
-  const paragraphs = findAll(body, "a:p").map(paragraph => paragraphOf(paragraph, list, fontRef, scale, reader));
-  if (!paragraphs.some(paragraph => (paragraph.runs as JsonObject[]).some(run => run.field !== undefined || String(run.text ?? "").trim()))) return { content: "", props: {} };
+  return bodyText(body, fontRef, scope, reader, where);
+}
+
+export function paragraphsIn(body: Element, fontRef: FontRef, scope: Scope, reader: Reader, where: string): Draft[] {
+  const properties = find(body, "a:bodyPr");
+  const autofit = properties && find(properties, "a:normAutofit");
+  const voice: Voice = { list: find(body, "a:lstStyle"), fontRef, scale: number(autofit, "fontScale", 100000) / 100000, tighter: number(autofit, "lnSpcReduction") / 100000, scope, where };
+  return findAll(body, "a:p").map(paragraph => paragraphOf(paragraph, voice, reader));
+}
+
+export function isBlank(paragraphs: readonly JsonObject[]): boolean {
+  return !paragraphs.some(paragraph => (paragraph.runs as JsonObject[]).some(run => run.field !== undefined || String(run.text ?? "").trim()));
+}
+
+function bodyText(body: Element, fontRef: FontRef, scope: Scope, reader: Reader, where: string): Text {
+  const properties = find(body, "a:bodyPr");
+  const paragraphs = paragraphsIn(body, fontRef, scope, reader, where);
+  if (isBlank(paragraphs)) return { content: "", props: {} };
+  const inset = reader.page ? sharedIndent(paragraphs, reader, where) : 0;
   const props: Draft = {
     v_alignment: ANCHOR[properties?.getAttribute("anchor") ?? "t"] ?? "top",
-    margin: [number(properties, "lIns", 91440), number(properties, "rIns", 91440), number(properties, "tIns", 45720), number(properties, "bIns", 45720)].map(value => round(value / EMU_PER_PT)),
+    margin: [number(properties, "lIns", 91440) + inset, number(properties, "rIns", 91440), number(properties, "tIns", 45720), number(properties, "bIns", 45720)].map(value => round(value / EMU_PER_PT)),
   };
   if (properties?.getAttribute("wrap") === "none") props.word_wrap = false;
   const vertical = VERTICAL[properties?.getAttribute("vert") ?? ""];
   if (vertical) props.text_dir = vertical;
-  return { content: paragraphs, props };
+  if (!reader.page) return { content: paragraphs, props };
+  if (properties && find(properties, "a:normAutofit")) props.autofit = "text";
+  else if (properties && find(properties, "a:spAutoFit")) props.autofit = "shape";
+  if (number(properties, "numCol", 1) > 1) {
+    props.columns = number(properties, "numCol");
+    if (number(properties, "spcCol")) props.column_gap = round(number(properties, "spcCol") / EMU_PER_PT);
+  }
+  const tidied = tidyText(paragraphs, yes(properties, "spcFirstLastPara"));
+  return { content: tidied.content, props: { ...tidied.props, ...tidyProps(props) } };
 }
 
-type FontRef = Readonly<{ slot: string; tone: Tone | null }> | null;
+export type FontRef = Readonly<{ slot: string; tone: Tone | null }> | null;
+type Voice = Readonly<{ list: Element | undefined; fontRef: FontRef; scale: number; tighter: number; scope: Scope; where: string }>;
 
-function paragraphOf(paragraph: Element, list: Element | undefined, fontRef: FontRef, scale: number, reader: Reader): JsonObject {
+export function warnOnce(reader: Reader, message: string): void {
+  if (!reader.warnings.includes(message)) reader.warnings.push(message);
+}
+
+export function sharedIndent(paragraphs: Draft[], reader: Reader, where: string): number {
+  const indents = paragraphs.map(({ indent }) => indent as readonly [left: number, first: number] | undefined);
+  for (const paragraph of paragraphs) delete paragraph.indent;
+  const told = indents.filter((_, index) => (paragraphs[index]!.runs as JsonObject[]).length);
+  const [first] = told;
+  if (first && told.every(indent => indent?.[0] === first[0] && !indent[1])) return first[0];
+  if (told.some(indent => indent && (indent[0] || indent[1]))) warnOnce(reader, `${where}有几段没有项目符号却有缩进，缩进没搬`);
+  return 0;
+}
+
+function paragraphOf(paragraph: Element, voice: Voice, reader: Reader): Draft {
+  const { list, fontRef, scale, scope, where } = voice;
   const properties = find(paragraph, "a:pPr");
   const depth = number(properties, "lvl");
   const levels = [list, ...reader.textStyles].map(styles => styles && find(styles, level(depth)));
-  const chain = (tag: Tag) => [properties, ...levels].map(node => node && find(node, tag));
-  const attribute = (name: string) => [properties, ...levels].find(node => node?.getAttribute(name))?.getAttribute(name) ?? "";
+  const nodes = [properties, ...levels];
+  const chain = (tag: Tag) => nodes.map(node => node && find(node, tag));
+  const attribute = (name: string) => nodes.find(node => node?.getAttribute(name))?.getAttribute(name) ?? "";
   const defaults = chain("a:defRPr");
   const runStyle = (own: Element | undefined) => runSt(own, defaults, fontRef, scale, reader);
   const runs: JsonObject[] = elements(paragraph).flatMap((part): JsonObject[] => {
@@ -560,9 +649,12 @@ function paragraphOf(paragraph: Element, list: Element | undefined, fontRef: Fon
     const extra: Draft = {};
     if (number(own, "baseline")) extra.baseline = number(own, "baseline") / 1000;
     if (number(own, "spc")) extra.char_spacing = number(own, "spc") / 100;
-    if (part.localName === "r") return [{ text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
+    const href = reader.page && linkOf(own, scope, reader, where);
+    if (href) extra.href = href;
+    const text = () => (st.caps ? (find(part, "a:t")?.textContent ?? "").toUpperCase() : (find(part, "a:t")?.textContent ?? ""));
+    if (part.localName === "r") return [{ text: text(), st: st.text, ...extra }];
     if (part.localName === "br") return [{ text: "\n", st: st.text }];
-    if (part.localName === "fld") return [part.getAttribute("type") === "slidenum" ? { field: "page", st: st.text, ...extra } : { text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
+    if (part.localName === "fld") return [part.getAttribute("type") === "slidenum" ? { field: "page", st: st.text, ...extra } : { text: text(), st: st.text, ...extra }];
     return [];
   });
   const end = runStyle(find(paragraph, "a:endParaRPr"));
@@ -574,7 +666,7 @@ function paragraphOf(paragraph: Element, list: Element | undefined, fontRef: Fon
   const spacing = chain("a:lnSpc").find(Boolean);
   const percent = spacing && find(spacing, "a:spcPct");
   const fixed = spacing && find(spacing, "a:spcPts");
-  if (percent) out.line_spacing = round(number(percent, "val") / 100000);
+  if (percent || (voice.tighter && reader.page && !fixed)) out.line_spacing = round(number(percent, "val", 100000) / 100000 - (reader.page ? voice.tighter : 0));
   else if (fixed) out.line_spacing = `${round(number(fixed, "val") / 100)}pt`;
   for (const [tag, key] of [["a:spcBef", "space_before"], ["a:spcAft", "space_after"]] as const) {
     const space = chain(tag).find(Boolean);
@@ -583,10 +675,33 @@ function paragraphOf(paragraph: Element, list: Element | undefined, fontRef: Fon
     if (points) out[key] = round(number(points, "val") / 100);
     else if (share) out[key] = round((number(share, "val") / 100000) * size * LINE_FACTOR);
   }
+  if (!reader.page) return out;
+  const indent = indentOf(attribute), bullet = bulletNode(nodes);
+  const paint = (holder: Element) => {
+    const tone = toneIn(holder, reader, undefined);
+    return tone && colorText(tone);
+  };
+  if (bullet && runs.length) Object.assign(out, listOf(bullet, nodes, indent, depth, size, paint, what => warnOnce(reader, `${where}的${what}`)));
+  else out.indent = [indent.left * EMU_PER_PT, indent.first * EMU_PER_PT];
   return out;
 }
 
-function runSt(own: Element | undefined, defaults: readonly (Element | undefined)[], fontRef: FontRef, scale: number, reader: Reader): Readonly<{ text: string; size: number }> {
+function linkOf(own: Element | undefined, scope: Scope, reader: Reader, where: string): string | null {
+  const link = own && find(own, "a:hlinkClick");
+  if (!link) return null;
+  const rel = reader.presentation.pkg.rels(scope.part).find(item => item.id === link.getAttributeNS(NS.r, "id"));
+  if (rel?.external) return rel.target;
+  warnOnce(reader, `${where}有链接指到稿子里别的页，链接没搬`);
+  return null;
+}
+
+function linkTone(own: Element | undefined, reader: Reader): Tone | null {
+  const link = own && find(own, "a:hlinkClick");
+  if (!reader.page || !link || [...walk(link)].some(node => node.localName === "hlinkClr" && node.getAttribute("val") === "tx")) return null;
+  return scheme("hlink", reader, undefined);
+}
+
+export function runSt(own: Element | undefined, defaults: readonly (Element | undefined)[], fontRef: FontRef, scale: number, reader: Reader): Readonly<{ text: string; size: number; caps: boolean }> {
   const [paragraphDefault, shapeList, ...shared] = defaults;
   const chain = [own, paragraphDefault, shapeList];
   const later = shared;
@@ -599,12 +714,13 @@ function runSt(own: Element | undefined, defaults: readonly (Element | undefined
   const fillOfNode = (node: Element | undefined) => node && elements(node).find(child => child.localName === "solidFill" || child.localName === "gradFill");
   const colorNode = chain.map(fillOfNode).find(Boolean);
   const laterNode = later.map(fillOfNode).find(Boolean);
-  const tone = colorNode ? firstTone(colorNode, reader) : (fontRef?.tone ?? (laterNode ? firstTone(laterNode, reader) : null));
+  const tone = linkTone(own, reader) ?? (colorNode ? firstTone(colorNode, reader) : (fontRef?.tone ?? (laterNode ? firstTone(laterNode, reader) : null)));
   const face = (tag: Tag, kind: "lt" | "ea") => {
     const early = chain.map(node => node && find(node, tag)?.getAttribute("typeface")).find(Boolean);
     const fromRef = fontRef && fontRef.slot !== "none" ? `+${fontRef.slot === "major" ? "mj" : "mn"}-${kind}` : null;
     const typeface = early ?? fromRef ?? later.map(node => node && find(node, tag)?.getAttribute("typeface")).find(Boolean) ?? null;
-    return typeface && themeFont(typeface, reader);
+    const name = typeface && themeFont(typeface, reader);
+    return reader.page && typeface?.startsWith("+mn-") && name === (reader.page.minor?.[kind === "lt" ? "latin" : "ea"] ?? null) ? null : name;
   };
   const parts = [`${size}pt`];
   if (flag("b", "0")) parts.push("bold");
@@ -617,7 +733,7 @@ function runSt(own: Element | undefined, defaults: readonly (Element | undefined
   const ea = face("a:ea", "ea");
   if (latin) parts.push(`lt:${latin}`);
   if (ea) parts.push(`ea:${ea}`);
-  return { text: parts.join(", "), size };
+  return { text: parts.join(", "), size, caps: !!reader.page && attribute("cap") === "all" };
 }
 
 function themeFont(typeface: string, reader: Reader): string | null {
@@ -723,7 +839,7 @@ function scheme(value: string, reader: Reader, placeholder: Tone | null | undefi
   return tone ? { ...tone, name: null } : null;
 }
 
-function toneIn(parent: Element, reader: Reader, placeholder: Tone | null | undefined): Tone | null {
+export function toneIn(parent: Element, reader: Reader, placeholder: Tone | null | undefined): Tone | null {
   const color = elements(parent).find(child => BASES[child.localName ?? ""]);
   if (!color) return null;
   const base = BASES[color.localName ?? ""]!(color, reader, placeholder);

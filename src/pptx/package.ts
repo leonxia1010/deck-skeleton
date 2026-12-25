@@ -30,6 +30,7 @@ export const REL = {
   slideLayout: `${OFFICE_REL}/slideLayout`,
   slideMaster: `${OFFICE_REL}/slideMaster`,
   viewProps: `${OFFICE_REL}/viewProps`,
+  tableStyles: `${OFFICE_REL}/tableStyles`,
   theme: `${OFFICE_REL}/theme`,
   notesMaster: `${OFFICE_REL}/notesMaster`,
   notesSlide: `${OFFICE_REL}/notesSlide`,

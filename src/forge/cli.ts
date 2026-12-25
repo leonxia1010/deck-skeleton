@@ -23,7 +23,7 @@ import { readyWeb } from "./webblock.ts";
 const MIN_BUN = "1.4.5";
 const USAGE = `用法：bun skeleton/cli.js <命令>
   --version                         骨架版本
-  new <稿子目录> [--title 标题] [--langs zh,en]
+  new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]
   upgrade <稿子目录>
   build [--final | --presenter | --version 版本]
   serve [--port 端口] [--lan]
