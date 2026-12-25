@@ -154,6 +154,50 @@ describe("forge 版管页面，写进稿子文件", () => {
       expect(text(deck.dir, SALES)).toBe(before);
     }));
 
+  test("页的切换：写成 transition，跟整份稿就拿掉这一行，别的一字不动；撤销逐字节回去，记录里写中文名", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir);
+      await did(deck, { op: "transition", file: SALES, value: "morph" });
+      const morph = before[SALES]!.replace("{\n", '{\n  "transition": "morph",\n');
+      expect(files(deck.dir)).toEqual({ ...before, [SALES]: morph });
+      expect((await did(deck, { op: "transition", file: SALES, value: "morph" })).change).toBeNull();
+      await did(deck, { op: "transition", file: SALES, value: "none" });
+      expect(raw(deck.dir, SALES).transition).toBe("none");
+      await did(deck, { op: "transition", file: SALES, value: null });
+      expect(files(deck.dir)).toEqual(before);
+      expect(await kinds(deck)).toEqual([["改切换", "「跟整份稿」→「平滑」"], ["改切换", "「平滑」→「无」"], ["改切换", "「无」→「跟整份稿」"]]);
+      await deck.post("/api/undo");
+      await deck.post("/api/undo");
+      expect(text(deck.dir, SALES)).toBe(morph);
+      await deck.post("/api/undo");
+      expect(files(deck.dir)).toEqual(before);
+      await deck.post("/api/redo");
+      expect(text(deck.dir, SALES)).toBe(morph);
+    }));
+
+  test("transition 写在中间的页改成跟整份稿，撤销放回原来那一行", () =>
+    withDeck(async deck => {
+      const before = text(deck.dir, SALES);
+      await did(deck, { op: "transition", file: SALES, value: null });
+      expect(raw(deck.dir, SALES)).not.toHaveProperty("transition");
+      await deck.post("/api/undo");
+      expect(text(deck.dir, SALES)).toBe(before);
+    }, dir => {
+      const { zh, en } = raw(dir, SALES);
+      put(dir, SALES, { zh, transition: "push", en });
+    }));
+
+  test("外面同时改了那一页的切换：不写，说清楚；从历史里撤，文件在外面改过的不盖掉", () =>
+    withDeck(async deck => {
+      const { revs } = (await deck.get("/api/edit")).body;
+      await did(deck, { op: "transition", file: SALES, value: "morph" });
+      put(deck.dir, SALES, { ...raw(deck.dir, SALES), transition: "push" });
+      const late = await deck.post("/api/edit", { op: "transition", file: SALES, value: "fade", rev: revs[SALES] });
+      expect([late.status, late.body.error]).toEqual([409, `${SALES} 的切换在外面改过了，没写。刷新看到新内容再改`]);
+      expect((await undoLast(deck, "transition")).status).toBe(409);
+      expect(raw(deck.dir, SALES).transition).toBe("push");
+    }));
+
   test("缺一种语言的隐藏页不能取消隐藏", () =>
     withDeck(async deck => {
       const done = await change(deck, { op: "page-show", file: SALES });
@@ -319,6 +363,9 @@ describe("forge 版管页面，写进稿子文件", () => {
         { op: "page-order", file: COVER, moved: [COVER], value: [COVER] },
         { op: "page-order", file: COVER, value: pages(deck.dir) },
         { op: "page-del", file: COVER, pages: "x" },
+        { op: "transition", file: COVER, value: "wipe" },
+        { op: "transition", file: COVER },
+        { op: "transition", file: "deck.forge", value: "morph" },
       ]) expect([body, (await change(deck, body)).status]).toEqual([body, 400]);
       expect(files(deck.dir)).toEqual(before);
     }));
