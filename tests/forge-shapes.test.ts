@@ -330,7 +330,7 @@ describe("转 PPT 的形状", () => {
   test("越界只报带字的", () => {
     const blocks = [
       { tbox: "off the edge", bbox: [900, 500, 100, 100] },
-      { rect: "label", bbox: [-20, 10, 100, 40] },
+      { id: "tag", rect: "label", bbox: [-20, 10, 100, 40] },
       { table: [{ tr: ["a"] }], bbox: [900, 0, 100, 20], row_heights: [20] },
       { rect: "", bbox: [900, 500, 100, 100], fill: "#000000" },
       { image: "square.jpg", bbox: [900, 480, 100, 100] },
@@ -338,9 +338,9 @@ describe("转 PPT 的形状", () => {
       { tbox: "fits", bbox: [0, 0, 960, 540] },
     ];
     expect(render(blocks, {}, { "square.jpg": SQUARE }).warnings).toEqual([
-      "[slide 1] blocks/0: tbox at bbox [900, 500, 100, 100]pt extends beyond the 960x540pt slide",
-      "[slide 1] blocks/1: rect at bbox [-20, 10, 100, 40]pt extends beyond the 960x540pt slide",
-      "[slide 1] blocks/2: table at bbox [900, 0, 100, 20]pt extends beyond the 960x540pt slide",
+      "第 1 页的一块（blocks/0）超出画布：位置和大小 [900, 500, 100, 100]，画布 960×540，单位 pt。伸到外面的部分放映时看不到",
+      "第 1 页的块 tag 超出画布：位置和大小 [-20, 10, 100, 40]，画布 960×540，单位 pt。伸到外面的部分放映时看不到",
+      "第 1 页的一块（blocks/2）超出画布：位置和大小 [900, 0, 100, 20]，画布 960×540，单位 pt。伸到外面的部分放映时看不到",
     ]);
   });
 
