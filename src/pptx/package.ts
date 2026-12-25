@@ -17,8 +17,6 @@ export const NS = {
   types: "http://schemas.openxmlformats.org/package/2006/content-types",
   cp: "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
   dc: "http://purl.org/dc/elements/1.1/",
-  dcterms: "http://purl.org/dc/terms/",
-  xsi: "http://www.w3.org/2001/XMLSchema-instance",
   xmlns: "http://www.w3.org/2000/xmlns/",
 } as const;
 
@@ -32,6 +30,9 @@ export const REL = {
   viewProps: `${OFFICE_REL}/viewProps`,
   tableStyles: `${OFFICE_REL}/tableStyles`,
   theme: `${OFFICE_REL}/theme`,
+  themeOverride: `${OFFICE_REL}/themeOverride`,
+  vmlDrawing: `${OFFICE_REL}/vmlDrawing`,
+  vbaProject: "http://schemas.microsoft.com/office/2006/relationships/vbaProject",
   notesMaster: `${OFFICE_REL}/notesMaster`,
   notesSlide: `${OFFICE_REL}/notesSlide`,
   hyperlink: `${OFFICE_REL}/hyperlink`,
@@ -47,7 +48,12 @@ export const REL = {
 export const CONTENT_TYPE = {
   rels: "application/vnd.openxmlformats-package.relationships+xml",
   xml: "application/xml",
+  presentation: "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+  presProps: "application/vnd.openxmlformats-officedocument.presentationml.presProps+xml",
   slide: "application/vnd.openxmlformats-officedocument.presentationml.slide+xml",
+  slideLayout: "application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml",
+  slideMaster: "application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml",
+  tableStyles: "application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml",
   notesSlide: "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml",
   notesMaster: "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml",
   theme: "application/vnd.openxmlformats-officedocument.theme+xml",
@@ -254,6 +260,10 @@ export class Package {
 
   contentType(name: PartName): string {
     return this.part(name).contentType;
+  }
+
+  retype(name: PartName, contentType: string): void {
+    this.part(name).contentType = contentType;
   }
 
   xml(name: PartName): Document {
