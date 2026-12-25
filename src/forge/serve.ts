@@ -8,7 +8,7 @@ import { Conflict } from "../deck/pages.ts";
 import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
 import { differs, timeline } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
-import { bring, lend } from "./bring.ts";
+import { gather, lend, unload } from "./bring.ts";
 import { build, pageHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
@@ -219,7 +219,7 @@ export class ForgeService {
     });
   }
 
-  private async changeSource(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
+  private async answer(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
     let body: ForgeJson;
     try {
       body = JSON.parse((await req.text()) || "null");
@@ -227,13 +227,19 @@ export class ForgeService {
       if (e instanceof SyntaxError) return json(400, { error: `请求里的内容不对：${e.message}` });
       throw e;
     }
-    return this.serial(async () => json(200, (await job(body)) as Obj)).catch(e => {
+    try {
+      return json(200, (await job(body)) as Obj);
+    } catch (e) {
       if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
       if (e instanceof BrokenFile) return json(409, { error: e.message });
       if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
       if (e instanceof DeckError) return json(409, { error: e.message });
       throw e;
-    });
+    }
+  }
+
+  private changeSource(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
+    return this.answer(req, body => this.serial(() => job(body)));
   }
 
   private tokened<T extends { file?: string; files?: string[]; moves?: Record<string, string> }>(done: T, changed: boolean): T & { token: string | null } {
@@ -290,9 +296,12 @@ export class ForgeService {
       const { src } = storeAsset(this.root, body);
       return { src, token: this.wrote([src]) };
     });
-    if (req.method === "POST" && path === "/api/bring") return this.changeSource(req, async body => {
-      const { blocks, files } = await bring(this.root, body);
-      return { blocks, files, token: files.length ? this.wrote(files) : null };
+    if (req.method === "POST" && path === "/api/bring") return this.answer(req, async body => {
+      const haul = await gather(this.root, body);
+      return this.serial(() => {
+        const { blocks, files } = unload(this.root, haul);
+        return { blocks, files, token: files.length ? this.wrote(files) : null };
+      });
     });
     if (req.method === "POST" && path === "/api/ask") return this.changeSource(req, body => ({ ask: hand(this.root, body), ...overview(this.root) }));
     if (req.method === "POST" && path === "/api/undo") return this.changeSource(req, body => this.rewound(undone(this.root, this.shown, body)));
@@ -313,7 +322,7 @@ export class ForgeService {
       if (file === null) return json(200, { files });
       return files.includes(file) ? json(200, { source: webSource(this.root, file) }) : json(404, { error: `找不到 ${file}` });
     }
-    if (path === "/api/lend") return near ? this.changeSource(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "只在这台电脑上能拿" });
+    if (path === "/api/lend") return near ? this.answer(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "只在这台电脑上能拿" });
     if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));
     if (ARCHIVED.includes(path)) return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });
     if (path === "/api/page") return this.changeSource(req, () => this.page(url.searchParams.get("file") ?? ""));

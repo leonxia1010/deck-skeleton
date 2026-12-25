@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { cleanUp } from "../harness.ts";
-import { type Block, DECK, Service } from "./service.ts";
+import { type Block, DECK, Service, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
 
@@ -24,7 +24,7 @@ function stocked(dir: string): void {
   symlinkSync(join(import.meta.dir, "service.ts"), join(dir, "assets/link.svg"));
 }
 const pair = (run: (to: Service, from: Service) => Promise<void>, prepare?: (dir: string) => void) => Service.use(from => Service.use(to => run(to, from), prepare), stocked);
-const fake = async (answer: (url: URL) => Response, run: (at: string) => Promise<void>) => {
+const fake = async (answer: (url: URL) => Response | Promise<Response>, run: (at: string) => Promise<void>) => {
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => answer(new URL(req.url)) });
   try {
     await run(`http://127.0.0.1:${server.port}`);
@@ -104,5 +104,23 @@ describe("从另一份稿子带文件过来", () => {
         expect([(await far.call("GET", "/api/lend?file=assets/logo.svg")).status, (await far.post("/api/bring", block)).status]).toEqual([403, 403]);
       }, undefined, "192.168.1.9");
       for (const file of ["deck.json", "assets/../deck.json", DECK, ""]) expect((await from.call("GET", `/api/lend?file=${encodeURIComponent(file)}`)).status).toBe(400);
+    }));
+
+  test("从同一个服务的另一个本机名字带图：马上就成，不多存一份", () =>
+    Service.use(async deck => {
+      const block = { image: "assets/logo.svg", bbox: BOX }, began = Date.now(), got = await deck.post("/api/bring", ask(deck.base.replace("127.0.0.1", "localhost"), block));
+      expect([got.status, got.body.blocks, got.body.files, Date.now() - began < 3000]).toEqual([200, { zh: [block] }, [], true]);
+    }));
+
+  test("那份稿子半天不给文件的时候，这边照样能改、能看", () =>
+    Service.use(async deck => {
+      let answer = () => {};
+      const waiting = new Promise<Response>(done => (answer = () => done(new Response("{}"))));
+      await fake(() => waiting, async at => {
+        const bringing = deck.post("/api/bring", ask(at, { image: "assets/a/pic.svg", bbox: BOX })), began = Date.now();
+        expect([(await deck.change(SUMMARY, "bbox", { id: "title", value: [60, 40, 800, 40] })).status, (await deck.call("GET", "/api/mtime")).status, Date.now() - began < 3000]).toEqual([200, 200, true]);
+        answer();
+        expect((await bringing).status).toBe(409);
+      });
     }));
 });

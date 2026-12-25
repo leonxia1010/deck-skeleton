@@ -12,6 +12,8 @@ import { FILE_KEYS, filesUsed, named } from "./uses.ts";
 import { HTML, inAssets, onDisk } from "./webfile.ts";
 
 type Files = ReadonlyMap<string, Buffer>;
+type Load = readonly [file: string, files: Files];
+export type Haul = { blocks: Json; loads: readonly Load[] };
 
 const MIME: Readonly<Record<string, string>> = mimeTypes;
 const NEARBY = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
@@ -62,7 +64,7 @@ function pictured(root: string, file: string, bytes: Buffer): { at: string; wrot
 const moved = (node: Json, to: ReadonlyMap<string, string>): Json =>
   Array.isArray(node) ? node.map(x => moved(x, to)) : isRaw(node) ? Object.fromEntries(Object.entries(node).map(([key, v]) => [key, FILE_KEYS.has(key) && typeof v === "string" ? (to.get(v) ?? v) : moved(v, to)])) : node;
 
-export async function bring(root: string, body: Json): Promise<{ blocks: Json; files: string[] }> {
+export async function gather(root: string, body: Json): Promise<Haul> {
   const fault = ASKED.fault(body);
   if (fault) throw new BadRequest(`${fault.at}${fault.says}`);
   const { from, blocks, styles = {} } = body as { from: string; blocks: Json; styles?: Raw };
@@ -72,8 +74,12 @@ export async function bring(root: string, body: Json): Promise<{ blocks: Json; f
   const dressed = expandTree(blocks, looks, () => "没粘贴"), wanted = [...new Set(named(dressed).map(([, path]) => path))];
   const outside = wanted.find(path => !inAssets(path));
   if (outside !== undefined) throw new Conflict(`没粘贴：${outside} 不在那份稿子的 assets/ 里，带不过来`);
-  const loads: [string, Files][] = [];
+  const loads: Load[] = [];
   for (const file of wanted) loads.push([file, await borrow(from, file)]);
+  return { blocks: dressed, loads };
+}
+
+export function unload(root: string, { blocks, loads }: Haul): { blocks: Json; files: string[] } {
   const landed = loads.map(([file, files]) => [file, HTML.test(file) ? shelved(root, file, files) : pictured(root, file, files.get(file)!)] as const);
-  return { blocks: moved(dressed, new Map(landed.map(([file, { at }]) => [file, at]))), files: [...new Set(landed.flatMap(([, { wrote }]) => wrote))] };
+  return { blocks: moved(blocks, new Map(landed.map(([file, { at }]) => [file, at]))), files: [...new Set(landed.flatMap(([, { wrote }]) => wrote))] };
 }
