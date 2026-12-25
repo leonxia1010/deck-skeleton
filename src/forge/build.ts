@@ -108,8 +108,8 @@ function withLayer(html: string, part: Exclude<Part, { kind: "page" }>): string 
   return html.replace(/^<section class="slide" data-page="[^"]*"/, () => `<section class="slide" data-file="${DECK_FILE}" ${layer}`);
 }
 
-function layerSections(deck: Deck, lang: string): string[] {
-  const doc = flatten(deck, lang, null).doc;
+function layerSections(deck: Deck, lang: string, editing = false): string[] {
+  const doc = flatten(deck, lang, null, editing).doc;
   const master = doc.master as Raw, layouts = Object.entries((doc.layouts ?? {}) as Record<string, Raw>);
   const parts: [Exclude<Part, { kind: "page" }>, Raw][] = [
     [{ kind: "master" }, { blocks: master.blocks!, master: false }],
@@ -124,16 +124,16 @@ const plainNotes = (notes: Map<string, Map<string, string>>) => Object.fromEntri
 export function pageHtml(deck: Deck, file: string): { secs: string[]; notes: Record<string, Record<string, string>> } {
   if (file === DECK_FILE) {
     const secs = deck.langs.flatMap(lang => {
-      const flat = flatten(deck, lang, null);
+      const flat = flatten(deck, lang, null, true);
       const web = renderDeckHtml(validateDocument(flat.doc as JsonObject), { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
-      return [...web.sections.map((html, k) => withFile(html, flat.pages[k]!)), ...layerSections(deck, lang)];
+      return [...web.sections.map((html, k) => withFile(html, flat.pages[k]!)), ...layerSections(deck, lang, true)];
     });
     return { secs: secs.map(html => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)) };
   }
   const k = deck.pages.findIndex(p => `pages/${p.file}` === file);
   if (k < 0) throw new DeckError(`${file} 不在稿子里了，刷新再看`);
   const secs = deck.langs.map(lang => {
-    const flat = flatten(deck, lang, null);
+    const flat = flatten(deck, lang, null, true);
     const { html } = renderPanelHtml(validateDocument(flat.doc as JsonObject), k, { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
     return inlineAssets(deck.root, withFile(html, deck.pages[k]!));
   });
@@ -145,11 +145,11 @@ export function lookOf(deck: Deck): string {
   return css.match(/--\w+:#[0-9a-f]+/gi)!.join(";");
 }
 
-export async function assemble(deck: Deck, vid: string | null, showing = true, ready = readyWeb): Promise<[string, Info]> {
+export async function assemble(deck: Deck, vid: string | null, showing = true, ready: (deck: Deck) => string[] | Promise<string[]> = readyWeb): Promise<[string, Info]> {
   const cfg = deck.config, root = deck.root;
   const view = vid === null ? null : versionOf(deck, vid);
   const final = view !== null;
-  const byLang = new Map<string, string[]>(), warnings = ready(deck);
+  const byLang = new Map<string, string[]>(), warnings = await ready(deck);
   let css = "", pages: Page[] = [], size: [number, number] = [0, 0];
   for (const lang of deck.langs) {
     const flat = flatten(deck, lang, vid);

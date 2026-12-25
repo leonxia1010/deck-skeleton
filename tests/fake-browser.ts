@@ -1,0 +1,28 @@
+#!/usr/bin/env bun
+import { appendFileSync, createReadStream, mkdirSync, readFileSync, writeSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { NEVER } from "./never.ts";
+import { PNG_BASE64 } from "./template.ts";
+
+const profile = process.argv.find(arg => arg.startsWith("--user-data-dir="))!.slice("--user-data-dir=".length);
+mkdirSync(profile, { recursive: true });
+if (process.env.BROWSERS) appendFileSync(process.env.BROWSERS, `${process.pid}\n`);
+
+const say = (message: object) => writeSync(4, JSON.stringify(message) + "\0");
+const answers: Record<string, object> = {
+  "Target.createTarget": { targetId: "page" },
+  "Target.attachToTarget": { sessionId: "page" },
+  "Runtime.evaluate": { result: {} },
+  "Page.captureScreenshot": { data: PNG_BASE64 },
+};
+let rest = "";
+createReadStream("", { fd: 3, encoding: "utf8" }).on("data", chunk => {
+  const calls = (rest + chunk).split("\0");
+  rest = calls.pop()!;
+  for (const { id, method, params, sessionId } of calls.map(call => JSON.parse(call))) {
+    say({ id, result: answers[method] ?? {} });
+    if (method === "Browser.close") process.exit(0);
+    if (method === "Page.navigate" && !readFileSync(fileURLToPath(params.url.replace(/\?.*$/, "")), "utf8").includes(NEVER)) say({ method: "Page.loadEventFired", params: {}, sessionId });
+  }
+});
+setInterval(() => {}, 1000);

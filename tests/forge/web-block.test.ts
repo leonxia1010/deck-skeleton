@@ -12,6 +12,7 @@ import { midReload, overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts"), EMU = 12700, SCALE = 2;
 const cli = (dir: string, args: string[], env: Record<string, string> = {}) => spawn([process.execPath, CLI, ...args], dir, { ...process.env, ...env });
+const noBrowser = () => ({ CHROME: Bun.which("false")!, TMPDIR: tempDir("forge-no-browser-") });
 const PNG = Buffer.from(PNG_BASE64, "base64"), HTML = "assets/web/demo.html", POSTER = "assets/web/demo.png";
 const DECK = { schema: "deck.v1", width: 960, height: 540, langs: ["zh"], master: { zh: [] } };
 const DEMO = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="look/demo.css"><body><button id="hit" style="position:absolute;left:0;top:0;width:120px;height:80px">点</button><input id="word" style="position:absolute;left:0;top:200px;width:200px;height:40px"><img src="demo.png" alt=""><script src="demo.js"></script></body>`;
@@ -174,11 +175,10 @@ describe("写坏了报清楚，拼装和转 PPTX 都停下", () => {
     }
   });
 
-  test("没写 poster：照样拼和转，提醒缺静止图，PPTX 里那一块没有图，也不去开浏览器", () => {
-    const dir = deck([page(demo({ poster: undefined }))]), opened = join(dir, "opened"), browser = join(dir, "browser");
-    writeFileSync(browser, `#!/bin/sh\ntouch "${opened}"\n`, { mode: 0o755 });
-    for (const command of ["build", "pptx"]) expect(said(dir, [command, dir], { CHROME: browser })).toContain(`${HTML} 没有静止图`);
-    expect([pictures(dir, { CHROME: browser }), existsSync(opened)]).toEqual([[], false]);
+  test("没写 poster，本机又没有能用的浏览器：照样拼和转，提醒缺静止图，PPTX 里那一块没有图", () => {
+    const dir = deck([page(demo({ poster: undefined }))]), env = noBrowser();
+    for (const command of ["build", "pptx"]) expect(said(dir, [command, dir], env)).toContain(`${HTML} 没有静止图`);
+    expect(pictures(dir, env)).toEqual([]);
   });
 });
 
@@ -197,6 +197,12 @@ test("只退一页：现在没有的 HTML、它引的文件和 poster 跟着回�
 }));
 
 describe("加网页块、配静止图，写进稿子文件", () => {
+  const browser = process.env.CHROME;
+  beforeAll(() => void (process.env.CHROME = Bun.which("false")!));
+  afterAll(() => {
+    if (browser === undefined) delete process.env.CHROME;
+    else process.env.CHROME = browser;
+  });
   const using = (run: (deck: Service) => Promise<void>, more: Record<string, string | Uint8Array> = {}) => Service.use(run, dir => put(dir, { ...FILES, ...more }));
   const added = async (deck: Service, value: object = {}) => (await deck.change(SUMMARY, "add", { value: { kind: "html", html: HTML, ...value } })).body.change.block as string;
   const said = async (deck: Service) => (await deck.call("GET", "/api/changes")).body.changes.map((c: Record<string, string>) => c.what);
@@ -273,17 +279,17 @@ describe("加网页块、配静止图，写进稿子文件", () => {
     expect((await deck.call("GET", "/api/webs")).status).toBe(403);
   }, () => {}, "10.0.0.8")));
 
-  test("加完转 PPTX：配了静止图的是同一个位置、同样大小的那张图；没配的写着缺静止图，拼和转都过，提醒还在", () => using(async deck => {
+  test("加完转 PPTX：配了静止图的是同一个位置、同样大小的那张图；没配又截不成的写着缺静止图，拼和转都过，提醒还在", () => using(async deck => {
     const id = await added(deck, { bbox: [100, 120, 400, 200] }), out = join(deck.dir, "out.pptx");
     const drawn = (): any => {
-      const done = cli(deck.dir, ["pptx", deck.dir, "--lang", "zh", "-o", out]);
+      const done = cli(deck.dir, ["pptx", deck.dir, "--lang", "zh", "-o", out], noBrowser());
       expect([done.code, done.err]).toEqual([0, ""]);
       return { said: done.out, shape: readPptx(out).slides[1]!.shapes.find(s => s.name === id) };
     };
     const bare = drawn();
     expect(bare.said).toContain(`${HTML} 没有静止图`);
     expect(bare.shape).toMatchObject({ kind: "sp", text: "缺静止图：demo.html", x: 100, y: 120, w: 400, h: 200 });
-    expect(cli(deck.dir, ["build", deck.dir]).code).toBe(0);
+    expect(cli(deck.dir, ["build", deck.dir], noBrowser()).code).toBe(0);
     expect((await deck.change(SUMMARY, "image", { id, src: POSTER })).status).toBe(200);
     const still = drawn();
     expect(still.said).not.toContain("没有静止图");
@@ -463,5 +469,13 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
       await until("撤销以后页面带上网页块的源码", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.web`).catch(midReload), 20);
       expect(block()).toMatchObject({ html: HTML });
     });
+  });
+
+  test("没写 poster：截一张两倍清楚的图，画的是网页的样子", async () => {
+    const dir = deck([page(demo({ poster: undefined }))], { [HTML]: `<!doctype html><style>body{margin:0;background:rgb(200, 30, 40)}</style>` }), env = { TMPDIR: tempDir("forge-shot-") };
+    const [pic] = pictures(dir, env), image = Buffer.from(pic!.image);
+    expect([pic!.box, image.readUInt32BE(16), image.readUInt32BE(20)]).toEqual([[100, 120, 400, 200], 400 * SCALE * 2, 200 * SCALE * 2]);
+    const middle = await run(`(async () => { const image = new Image(); image.src = "data:image/png;base64,${image.toString("base64")}"; await image.decode(); const pen = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d"); pen.drawImage(image, 0, 0, 1, 1); return [...pen.getImageData(0, 0, 1, 1).data]; })()`);
+    expect(middle).toEqual([200, 30, 40, 255].map(value => expect.closeTo(value, -1)));
   });
 });

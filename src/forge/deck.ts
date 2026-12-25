@@ -16,7 +16,7 @@ export type Page = { file: string; name: string; for: Audience; hidden: boolean;
 export type From = string | { name: string; nth: number };
 export type Layer = { from: From | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Map<string, Block[]> };
 export type Deck = {
-  root: string; config: Config; width: number; height: number; langs: string[]; theme: Raw | null; st: string | null;
+  root: string; stillsFrom: string; config: Config; width: number; height: number; langs: string[]; theme: Raw | null; st: string | null;
   styles: Map<string, string>; guides: Json[] | null; master: Layer; layouts: Map<string, Layer>; imported: string | null; pages: Page[]; raw: Raw; stamped: string[];
 };
 
@@ -253,7 +253,7 @@ export function loadDeck(root: string, importing = false, given: ReadonlyMap<str
     if (twin < k && !(p.hidden || pages[twin]!.hidden)) fail(`页面名字重复：${p.name}（文件名去掉开头的数字后要各不相同）`);
   }
   const deck: Deck = {
-    root, config: configOf(root, langs, given.get(CONFIG_FILE)), width: size(raw.width, "width"), height: size(raw.height, "height"), langs,
+    root, stillsFrom: root, config: configOf(root, langs, given.get(CONFIG_FILE)), width: size(raw.width, "width"), height: size(raw.height, "height"), langs,
     theme: theme as Raw | null, st: st as string | null, styles, guides: guides as Json[] | null, master, layouts, imported: imported as string | null, pages, raw, stamped,
   };
   checkStyles(deck);
