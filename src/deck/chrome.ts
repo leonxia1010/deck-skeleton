@@ -24,7 +24,8 @@ browser=$!
 exec 3<&- 4>&-
 read -r word
 told=$?
-kill -9 $browser
+set -- $(ps -o ppid= -p $browser)
+[ \${1:-$$} = $$ ] && kill -9 $browser
 wait
 [ $told = 0 ] && scratch=
 for again in 1 2 3 4 5; do rm -rf "$temp" \${scratch:+"$scratch"} && exit; sleep 1; done`;
@@ -105,7 +106,7 @@ export class Chrome {
   static open(profile: string, more: string[] = [], scratch = profile): Chrome {
     const proc = spawn("/bin/sh", ["-c", TETHER, "sh", scratch, findChrome(),
       "--headless", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
-      "--disable-extensions", "--hide-scrollbars", "--mute-audio", "--force-color-profile=srgb", "--disable-background-networking",
+      "--disable-extensions", "--disable-features=MacAppCodeSignClone", "--hide-scrollbars", "--mute-audio", "--force-color-profile=srgb", "--disable-background-networking",
       ...more, "about:blank",
     ], { stdio: ["pipe", "ignore", "ignore", "pipe", "pipe"] });
     return new Chrome(proc, proc.stdio[3] as Writable, proc.stdio[4] as Readable);
