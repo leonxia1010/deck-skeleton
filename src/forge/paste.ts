@@ -28,16 +28,32 @@ export const PASTED = rule(object({ blocks: PIECES, frames: maybe(FRAMES) }), ({
 });
 export type Pasted = Shaped<typeof PASTED>;
 
-const inner = (block: Raw | null): string[] => (Array.isArray(block?.group) ? block.group.filter(isRaw).flatMap(b => [...(typeof b.id === "string" ? [b.id] : []), ...inner(b)]) : []);
-const slot = (k: number, id = "") => JSON.stringify([k, id]);
+const idIn = (block: Raw): string | undefined => (typeof block.id === "string" && block.id ? block.id : undefined);
+const slot = (block: Raw, at: readonly number[]) => JSON.stringify(at.length > 1 && idIn(block) !== undefined ? [at[0], block.id] : at);
 
-export function slotsOf({ blocks }: Pasted): string[] {
-  const lists = Object.values(blocks);
-  return [...new Set([...lists[0]!.map((_, k) => slot(k)), ...lists.flatMap(list => list.flatMap((block, k) => inner(block).map(id => slot(k, id))))])];
+function slotsIn(block: Raw, at: readonly number[]): [string, string | undefined][] {
+  const members = Array.isArray(block.group) ? block.group : [];
+  return [[slot(block, at), idIn(block)], ...members.flatMap((b, n) => (isRaw(b) ? slotsIn(b, [...at, n]) : []))];
 }
 
-function renamed(block: Raw, name: (id: string) => string): Raw {
-  return { ...block, ...(typeof block.id === "string" ? { id: name(block.id) } : {}), ...(Array.isArray(block.group) ? { group: block.group.map(b => (isRaw(b) ? renamed(b, name) : b)) } : {}) };
+export function slotsOf({ blocks }: Pasted): Map<string, string | undefined> {
+  const lists = Object.values(blocks), slots = new Map<string, string | undefined>(lists[0]!.map((_, k) => [JSON.stringify([k]), undefined]));
+  for (const [at, id] of lists.flatMap(list => list.flatMap((block, k) => (block ? slotsIn(block, [k]) : [])))) slots.set(at, slots.get(at) ?? id);
+  return slots;
+}
+
+export function idsFor(value: Pasted, here: ReadonlySet<string>, fresh: () => string): string[] {
+  const used = new Set(here);
+  return [...slotsOf(value).values()].map(id => {
+    const own = id === undefined || used.has(id) ? fresh() : id;
+    used.add(own);
+    return own;
+  });
+}
+
+function renamed(block: Raw, at: readonly number[], names: ReadonlyMap<string, string>): Raw {
+  const { id: _, ...rest } = block;
+  return { id: names.get(slot(block, at))!, ...rest, ...(Array.isArray(rest.group) ? { group: rest.group.map((b, n) => (isRaw(b) ? renamed(b, [...at, n], names) : b)) } : {}) };
 }
 
 function seated(block: Raw, to: Frame | null | undefined): Raw {
@@ -46,12 +62,12 @@ function seated(block: Raw, to: Frame | null | undefined): Raw {
 }
 
 export function piecesFor({ blocks, frames = {} }: Pasted, ids: readonly string[], langs: readonly string[], here: string, onPage: boolean): Record<string, Raw[]> {
-  const sources = Object.keys(blocks), names = new Map(slotsOf({ blocks }).map((at, n) => [at, ids[n]!]));
+  const sources = Object.keys(blocks), names = new Map([...slotsOf({ blocks }).keys()].map((at, n) => [at, ids[n]!]));
   const count = blocks[sources[0]!]!.length;
   return Object.fromEntries(langs.map(lang => [lang, Array.from({ length: count }, (_, k): Raw[] => {
     const from = blocks[lang]?.[k] ? lang : lang in blocks && lang !== here ? undefined : sources.find(l => blocks[l]![k]);
     if (from === undefined) return [];
-    const { id: __, ...rest } = renamed(seated(blocks[from]![k]!, frames[from]?.[k]), old => names.get(slot(k, old))!), block = { id: names.get(slot(k))!, ...rest };
+    const block = renamed(seated(blocks[from]![k]!, frames[from]?.[k]), [k], names);
     return [structuredClone(onPage ? block : still(block))];
   }).flat()]));
 }

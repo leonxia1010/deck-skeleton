@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
@@ -23,6 +24,7 @@ export type Deck = {
 export const DECK_FILE = "deck.forge";
 export const CONFIG_FILE = "deck.json";
 const SCHEMA = "deck.v1";
+const ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789", ID_LENGTH = 6;
 
 const fail = (msg: string): never => {
   throw new DeckError(msg);
@@ -80,25 +82,30 @@ function keeps(list: Raw[], where: string, allowed: boolean): void {
   });
 }
 
-function stamp(lists: Raw[][]): number {
-  const taken = new Set<string>();
+export function idMaker(root: string, staged: () => Iterable<Json>): () => string {
+  let texts: string[] | null = null;
+  const made = new Set<string>();
+  return () => {
+    texts ??= [
+      ...[...staged()].map(raw => JSON.stringify(raw)),
+      ...[DECK_FILE, "review/changes.json", "review/comments.json", ...pageFiles(root).map(f => `pages/${f}`)].map(f => join(root, f)).filter(existsSync).map(f => readFileSync(f, "utf8")),
+    ];
+    let id: string;
+    do id = "b" + Array.from({ length: ID_LENGTH }, () => ID_CHARS[randomInt(ID_CHARS.length)]).join("");
+    while (made.has(id) || texts.some(text => text.includes(`"${id}"`)));
+    made.add(id);
+    return id;
+  };
+}
+
+function stamp(lists: Raw[][], fresh: () => string): boolean {
   const visit = (list: Raw[], f: (list: Raw[], k: number) => void) =>
     list.forEach((_, k) => {
       f(list, k);
       const kids = list[k]!.group;
       if (Array.isArray(kids)) visit(kids as Raw[], f);
     });
-  lists.forEach(list => visit(list, (l, k) => {
-    const id = l[k]!.id;
-    if (typeof id === "string" && id) taken.add(id);
-  }));
-  let next = 0, count = 0;
-  const fresh = () => {
-    do next += 1;
-    while (taken.has(`b${next}`));
-    taken.add(`b${next}`);
-    return `b${next}`;
-  };
+  let stamped = false;
   for (const list of lists) {
     const seen = new Set<string>();
     visit(list, (l, k) => {
@@ -110,10 +117,10 @@ function stamp(lists: Raw[][]): number {
       const made = fresh();
       seen.add(made);
       l[k] = { id: made, ...rest };
-      count += 1;
+      stamped = true;
     });
   }
-  return count;
+  return stamped;
 }
 
 export function expandSt(st: string, styles: ReadonlyMap<string, string>, where: string): string {
@@ -234,8 +241,8 @@ export function loadDeck(root: string, importing = false, given: ReadonlyMap<str
     if (!isRaw(value)) fail(`${DECK_FILE} 的 layouts.${name} 要按语言写，如 {"zh": […], "en": […]}`);
     return [name, layerOf(value as Raw, `${DECK_FILE} 的 layouts.${name}`, langs, name)];
   }));
-  const stamped: string[] = [];
-  if (stamp([...master.blocks.values(), ...[...layouts.values()].flatMap(l => [...l.blocks.values()])])) stamped.push(DECK_FILE);
+  const stamped: string[] = [], fresh = idMaker(root, () => given.values());
+  if (stamp([...master.blocks.values(), ...[...layouts.values()].flatMap(l => [...l.blocks.values()])], fresh)) stamped.push(DECK_FILE);
   apartIds(master, layouts, langs);
   const imported = raw.imported ?? null;
   if (imported !== null && typeof imported !== "string") fail(`${DECK_FILE} 的 imported 是导入模板时记下的，别手改`);
@@ -244,7 +251,7 @@ export function loadDeck(root: string, importing = false, given: ReadonlyMap<str
   const pages = files.map(file => {
     const { page, lists } = readPage(root, file, langs, given.get(`pages/${file}`));
     if (!importing && page.layout !== null && !layouts.has(page.layout)) fail(`pages/${file} 的 layout 写了「${page.layout}」，${DECK_FILE} 的 layouts 里没有。有的是：${[...layouts.keys()].join("、") || "（空）"}`);
-    if (stamp(lists)) stamped.push(`pages/${file}`);
+    if (stamp(lists, fresh)) stamped.push(`pages/${file}`);
     fillSides(page);
     return page;
   });

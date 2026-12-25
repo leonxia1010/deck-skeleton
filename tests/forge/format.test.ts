@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Raw } from "../../src/forge/deck.ts";
 import { formatForge, patchForge } from "../../src/forge/format.ts";
 import { REPO, spawn, tempDir } from "../harness.ts";
+import { MADE } from "./service.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
 
@@ -154,6 +155,19 @@ test("只改了一页，fmt 只写那一页", () => {
   expect(done.out.trim().split("\n")).toEqual(["整理好了：pages/02-more.forge"]);
 });
 
+test("fmt 给几页补 id：每一页补的都不同，也不和别的页、母版上原有的重；写好的 id 不动", () => {
+  const dir = deck(), bare = () => [{ rect: "" }, { group: [{ rect: "" }] }];
+  writeFileSync(join(dir, "deck.forge"), JSON.stringify({ ...DECK, master: { zh: [{ id: "b1", rect: "" }], en: [] } }));
+  writeFileSync(join(dir, "pages", "02-more.forge"), JSON.stringify({ zh: { blocks: bare() }, en: { blocks: bare() } }));
+  writeFileSync(join(dir, "pages", "03-last.forge"), JSON.stringify({ zh: { blocks: [{ id: "b2", rect: "" }, ...bare()] }, en: { blocks: [] } }));
+  expect(fmt(dir).code).toBe(0);
+  const pages = ["02-more", "03-last"].map(name => JSON.parse(text(dir, `pages/${name}.forge`)));
+  const ids = pages.flatMap(p => [...p.zh.blocks, ...p.en.blocks]).flatMap(b => [b.id, ...(b.group ?? []).map((m: { id: string }) => m.id)]);
+  const made = ids.filter(id => id !== "b2");
+  for (const id of made) expect(id).toMatch(MADE);
+  expect([made.length, new Set(made).size, pages[1].zh.blocks[0].id, JSON.parse(text(dir, "deck.forge")).master.zh[0].id]).toEqual([9, 9, "b2", "b1"]);
+});
+
 test("转 PPTX 时补上的 id 照这个排法写回，没缺 id 的文件不动", () => {
   const dir = deck();
   fmt(dir);
@@ -165,7 +179,8 @@ test("转 PPTX 时补上的 id 照这个排法写回，没缺 id 的文件不动
   const done = spawn([process.execPath, CLI, "pptx", dir, "--lang", "zh", "-o", join(dir, "out.pptx")], dir);
   expect(done.code).toBe(0);
   expect(done.out).toContain("补上了块的 id：pages/01-plan.forge");
-  const line = '      {"id": "b1", "tbox": "新加的一块", "bbox": [56, 100, 100, 20]},\n';
+  const id = JSON.parse(text(dir, "pages/01-plan.forge")).zh.blocks[0].id, line = `      {"id": "${id}", "tbox": "新加的一块", "bbox": [56, 100, 100, 20]},\n`;
+  expect(id).toMatch(MADE);
   expect(text(dir, "pages/01-plan.forge")).toBe(PAGE_TEXT.replace('"blocks": [\n', `"blocks": [\n${line}`));
   expect(statSync(join(dir, "deck.forge")).mtime.getTime()).toBe(old.getTime());
 });

@@ -7,6 +7,7 @@ export const SUMMARY = "pages/02-summary.forge";
 export const STORES = "pages/03-stores.forge";
 export const DECK = "deck.forge";
 export const LANGS = ["zh", "en"] as const;
+export const MADE = /^b[a-z0-9]{6}$/;
 
 export type Block = Record<string, any>;
 type Reply = { status: number; body: Record<string, any> };
@@ -73,4 +74,5 @@ export function rewrite(dir: string, file: string, touch: (raw: Record<string, a
   writeFileSync(path, JSON.stringify(raw, null, 2) + "\n");
 }
 
+export const idsOf = (blocks: Block[]): string[] => blocks.flatMap(b => [b.id, ...idsOf(b.group ?? [])]);
 export const named = (blocks: Block[], id: string): Block => blocks.find(b => b.id === id)!;

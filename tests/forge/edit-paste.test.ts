@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp } from "../harness.ts";
-import { type Block, DECK, LANGS, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
+import { type Block, DECK, idsOf, LANGS, MADE, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
 
@@ -13,14 +13,13 @@ const CARD = {
 const NOTE = { id: "note", tbox: "只有中文", bbox: [40, 60, 120, 20] };
 const VALUE = { blocks: { zh: [CARD.zh, NOTE], en: [CARD.en, null] } };
 
-const idsOf = (blocks: Block[]): string[] => blocks.flatMap(b => [b.id, ...idsOf(b.group ?? [])]);
 const bare = (block: Block): Block => {
   const { id: _, group, ...rest } = block;
   return group ? { ...rest, group: group.map(bare) } : rest;
 };
 
 describe("粘贴做好的块", () => {
-  test("组连着里面的一起进来，两种语言里编号一样、和页面上原有的都不重，照给的先后排在最上面；只有一种语言有的那块，别的语言不补", () =>
+  test("组连着里面的一起进来，页面上没有的编号照原样留着，两种语言里一样，照给的先后排在最上面；只有一种语言有的那块，别的语言不补", () =>
     Service.use(async deck => {
       const done = await deck.change(SUMMARY, "paste", { value: VALUE });
       expect([done.status, done.body.error]).toEqual([200, undefined]);
@@ -29,8 +28,85 @@ describe("粘贴做好的块", () => {
       expect(bare(en!.at(-1)!)).toEqual(bare(CARD.en));
       expect(idsOf([en!.at(-1)!])).toEqual(idsOf([zh!.at(-2)!]));
       for (const blocks of [zh!, en!]) expect(new Set(idsOf(blocks)).size).toBe(idsOf(blocks).length);
-      expect(idsOf(zh!.slice(-2)).filter(id => ["card", "card-bg", "card-in", "card-t", "note"].includes(id))).toEqual([]);
+      expect(idsOf(zh!.slice(-2))).toEqual(["card", "card-bg", "card-in", "card-t", "note"]);
       expect((await deck.call("GET", "/api/mtime")).body.error).toBe("");
+    }));
+
+  test("同一页再粘一份：每一块都换新编号，两种语言里一样，和整份稿子里的都不重", () =>
+    Service.use(async deck => {
+      await deck.change(SUMMARY, "paste", { value: VALUE });
+      const had = [SUMMARY, STORES].flatMap(f => LANGS.flatMap(l => idsOf(deck.blocks(f, l))));
+      await deck.change(SUMMARY, "paste", { value: VALUE });
+      const made = idsOf(deck.blocks(SUMMARY, "zh").slice(-2));
+      for (const id of made) expect(id).toMatch(MADE);
+      expect([made.length, new Set(made).size, made.filter(id => had.includes(id))]).toEqual([5, 5, []]);
+      expect(idsOf(deck.blocks(SUMMARY, "en").slice(-1))).toEqual(made.slice(0, 4));
+    }));
+
+  test("留不留编号，组和里面的每一块各看各的：页面上、它的版式上、母版上有的才换；这一页没用的版式不算", () =>
+    Service.use(
+      async deck => {
+        await deck.change(SUMMARY, "paste", { value: VALUE });
+        const [card, bg, inside, words, note] = idsOf(deck.blocks(SUMMARY, "zh").slice(-2));
+        expect([card, note]).toEqual(["card", "note"]);
+        for (const id of [bg, inside, words]) expect(id).toMatch(MADE);
+        expect(idsOf(deck.blocks(SUMMARY, "en").slice(-1))).toEqual([card!, bg!, inside!, words!]);
+      },
+      dir => {
+        const block = (id: string) => ({ id, rect: "", bbox: [0, 0, 9, 9] }), both = (id: string) => ({ zh: [block(id)], en: [block(id)] });
+        rewrite(dir, DECK, raw => {
+          LANGS.forEach(l => raw.master[l].push(block("card-bg")));
+          raw.layouts = { 用的: both("card-in"), 不用的: both("note") };
+        });
+        rewrite(dir, SUMMARY, raw => {
+          raw.layout = "用的";
+          raw.en.blocks.push(block("card-t"));
+        });
+      },
+    ));
+
+  test("剪切以后粘到别的页、粘回同一页，编号都不变", () =>
+    Service.use(async deck => {
+      const cut = { ...deck.block(SUMMARY, "zh", "c1")! }, value = { blocks: { zh: [cut], en: [deck.block(SUMMARY, "en", "c1")!] } };
+      await deck.change(SUMMARY, "delete", { id: "c1" });
+      for (const file of [STORES, SUMMARY]) {
+        await deck.change(file, "paste", { value });
+        expect(LANGS.map(l => deck.blocks(file, l).at(-1)!.id)).toEqual(["c1", "c1"]);
+      }
+    }));
+
+  test("没编号的字在两页各粘一次再一起存：两块编号不同，也不是别的页上有的", () =>
+    Service.use(
+      async deck => {
+        const op = { op: "paste", lang: "zh", value: { blocks: { zh: [{ tbox: "一", bbox: [0, 0, 90, 60] }, { tbox: "二", bbox: [0, 0, 90, 60] }] } } }, given: string[][] = [];
+        for (const file of [SUMMARY, STORES]) given.push((await deck.post("/api/preview", { file, ops: [op] })).body.added[0].ids);
+        for (const [k, file] of [SUMMARY, STORES].entries()) expect((await deck.change(file, "paste", { ...op, ids: given[k] })).status).toBe(200);
+        const [made, more] = [SUMMARY, STORES].map(f => idsOf(deck.blocks(f, "zh").slice(-2)));
+        expect(new Set([...made!, ...more!, "b1", "b2"]).size).toBe(6);
+      },
+      dir => rewrite(dir, STORES, raw => LANGS.forEach(l => raw[l].blocks.push({ id: "b1", tbox: "a", bbox: [0, 0, 90, 60] }, { id: "b2", tbox: "b", bbox: [0, 0, 90, 60] }))),
+    ));
+
+  test("两个标签页在同一页各粘一样，先后存：两块都在文件里，编号不同", () =>
+    Service.use(async deck => {
+      const rev = await deck.rev(SUMMARY), tabs = ["一", "二"].map(words => ({ op: "paste", lang: "zh", value: { blocks: { zh: [{ tbox: words, bbox: [0, 0, 90, 60] }] } } }));
+      const given: string[][] = [];
+      for (const op of tabs) given.push((await deck.post("/api/preview", { file: SUMMARY, ops: [op] })).body.added[0].ids);
+      for (const [k, op] of tabs.entries()) expect((await deck.post("/api/edit", { file: SUMMARY, rev, ...op, ids: given[k] })).body.error).toBeUndefined();
+      const [one, two] = given.map(ids => ids[0]!);
+      for (const lang of LANGS) expect(deck.blocks(SUMMARY, lang).slice(-2).map(b => [b.id, b.tbox])).toEqual([[one!, "一"], [two!, "二"]]);
+      expect(one).not.toBe(two!);
+    }));
+
+  test("组里的块没写编号：粘的时候就起好，两种语言里一样；撤销一个字节不差", () =>
+    Service.use(async deck => {
+      const before = deck.text(SUMMARY), group = (words: string) => ({ id: "kit", group: [{ tbox: words, bbox: [0, 0, 90, 60] }, { group: [{ rect: "", bbox: [0, 0, 9, 9] }] }] });
+      await deck.change(SUMMARY, "paste", { value: { blocks: { zh: [group("组里的")], en: [group("Inside")] } } });
+      await deck.call("GET", "/api/mtime");
+      const [zh, en] = LANGS.map(l => idsOf(deck.blocks(SUMMARY, l).slice(-1)));
+      expect([zh, zh!.length, new Set(zh).size]).toEqual([en!, 4, 4]);
+      const undone = await deck.post("/api/undo");
+      expect([undone.body.error, deck.text(SUMMARY)]).toEqual([undefined, before]);
     }));
 
   test("改动历史里是一条，写着粘贴几样；撤销一个字节不差，重做回来；只写了这一页", () =>
@@ -124,7 +200,8 @@ describe("粘贴做好的块", () => {
           const done = await deck.change(file, "paste", { value: { blocks: { zh: [block] } } });
           expect([block, done.status, done.body.error]).toEqual([block, 409, expect.stringContaining(why)]);
           const seen = await deck.post("/api/preview", { file, ops: [{ op: "paste", lang: "zh", value: { blocks: { zh: [block] } } }] });
-          expect(seen.body.failed).toEqual({ at: 0, error: done.body.error });
+          const unnamed = (error: string) => error.replace(/ b[a-z0-9]{6}：/, "：");
+          expect({ ...seen.body.failed, error: unnamed(seen.body.failed.error) }).toEqual({ at: 0, error: unnamed(done.body.error) });
         }
         expect(texts()).toEqual(before);
       },
