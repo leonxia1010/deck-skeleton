@@ -1,0 +1,152 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { cleanUp, commandFor, Deck, REPO, type Server, spawn, tempDir, until } from "../harness.ts";
+import { NEVER } from "../never.ts";
+import { readPptx } from "../pptx.ts";
+import { PNG_BASE64 } from "../template.ts";
+
+const CLI = join(REPO, "src", "forge", "cli.ts"), BROWSER = join(REPO, "tests", "fake-browser.ts");
+const PAGE = "pages/01-p1.forge", HTML = "assets/web/demo.html", POSTER = "assets/web/demo.png", SHOT = `data:image/png;base64,${PNG_BASE64}`;
+type Block = Record<string, unknown>;
+const demo = (more: Block = {}): Block => ({ id: "demo", html: HTML, bbox: [100, 120, 400, 200], ...more });
+
+afterAll(cleanUp);
+
+class Stills extends Deck {
+  static with(...blocks: Block[]): Stills {
+    const tmp = tempDir("forge-stills-"), deck = new Stills(join(tmp, "deck"), tmp, CLI);
+    mkdirSync(join(tmp, "t"));
+    deck.write("deck.json", JSON.stringify({ title: "网页块" }));
+    deck.write("deck.forge", JSON.stringify({ schema: "deck.v1", width: 960, height: 540, langs: ["zh"], master: { zh: [] } }));
+    deck.write(HTML, "<!doctype html><p>一</p>");
+    deck.write(POSTER, Buffer.from(PNG_BASE64, "base64"));
+    deck.put(...blocks);
+    return deck;
+  }
+
+  override get env(): Record<string, string | undefined> {
+    return { ...super.env, CHROME: BROWSER, BROWSERS: join(this.tmp, "browsers") };
+  }
+
+  put(...blocks: Block[]): void {
+    this.write(PAGE, JSON.stringify({ zh: { blocks } }));
+  }
+
+  get browsers(): number[] {
+    const log = join(this.tmp, "browsers");
+    return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map(Number) : [];
+  }
+
+  get temps(): string[] {
+    return readdirSync(join(this.tmp, "t")).filter(name => name.startsWith("deck-") && name !== "deck-forge-stills");
+  }
+
+  get cached(): string[] {
+    const shelf = join(this.tmp, "t", "deck-forge-stills");
+    return existsSync(shelf) ? readdirSync(shelf).flatMap(name => readdirSync(join(shelf, name))) : [];
+  }
+
+  kinds(): Record<string, string> {
+    const out = join(this.tmp, "out.pptx");
+    this.runOk("pptx", "-o", out);
+    return Object.fromEntries(readPptx(out).slides[0]!.shapes.map(shape => [shape.name, shape.kind]));
+  }
+}
+
+const alive = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+const allGone = (deck: Stills) => until("浏览器和临时文件都没了", async () => !deck.browsers.some(alive) && !deck.temps.length);
+const stillOn = async (server: Server) => (await server.get(`/api/page?file=${PAGE}`)).body.secs[0].includes(SHOT);
+const change = async (server: Server, op: string, more: object) => {
+  const { revs } = (await server.get("/api/edit")).body;
+  expect((await server.post("/api/edit", { file: PAGE, rev: revs[PAGE], lang: "zh", id: "demo", op, ...more })).status).toBe(200);
+};
+
+describe("没配静止图的网页块，自动截一张", () => {
+  test("转出的 PPTX 里是同一个位置的图；没变就不再开浏览器；改了网页重截，只留新的那张", async () => {
+    await using deck = Stills.with(demo());
+    expect(deck.runOk("build")).not.toContain("没有静止图");
+    const first = deck.cached;
+    expect([first.length, deck.browsers.length]).toEqual([1, 1]);
+    expect(deck.kinds()).toEqual({ demo: "pic" });
+    deck.runOk("build");
+    expect(deck.browsers).toHaveLength(1);
+    deck.write(HTML, "<!doctype html><p>二</p>");
+    deck.runOk("build");
+    expect([deck.browsers.length, deck.cached.length, deck.cached[0] === first[0]]).toEqual([2, 1, false]);
+    deck.put({ id: "words", tbox: "字", bbox: [0, 0, 100, 40] });
+    deck.runOk("build");
+    expect([deck.browsers.length, deck.cached]).toEqual([2, []]);
+    await allGone(deck);
+  });
+
+  test("同一份稿子两处同时要拼，只开一个浏览器", async () => {
+    await using deck = Stills.with(demo());
+    const twice = `const { assemble } = await import("${REPO}/src/forge/build.ts"), { loadDeck } = await import("${REPO}/src/forge/deck.ts"); await Promise.all([1, 2].map(() => assemble(loadDeck("${deck.dir}"), null)));`;
+    expect(spawn([process.execPath, "-e", twice], deck.dir, deck.env)).toMatchObject({ code: 0, err: "" });
+    expect(deck.browsers).toHaveLength(1);
+  });
+
+  test("自己挑了图的不截", async () => {
+    await using deck = Stills.with(demo({ poster: POSTER }));
+    deck.runOk("build");
+    expect(deck.kinds()).toEqual({ demo: "pic" });
+    expect(deck.browsers).toEqual([]);
+  });
+
+  test("一直加载不完的网页：到时间就算了，说一句，别的块照样有图，浏览器不留", async () => {
+    await using deck = Stills.with(demo({ id: "stuck", html: "assets/web/stuck.html" }), demo());
+    deck.write("assets/web/stuck.html", `<!doctype html><p>${NEVER}</p>`);
+    const said = deck.runOk("build").split("\n").filter(line => line.includes("没有静止图"));
+    expect(said).toEqual([expect.stringMatching(/^注意，assets\/web\/stuck\.html 没有静止图.*网页太久没加载完/)]);
+    expect([deck.browsers.length, deck.cached.length]).toEqual([1, 1]);
+    await allGone(deck);
+  });
+
+  test("截到一半命令被强行停掉：浏览器跟着没，临时文件也没留", async () => {
+    await using deck = Stills.with(demo());
+    deck.write(HTML, `<!doctype html><p>${NEVER}</p>`);
+    const proc = Bun.spawn(commandFor(CLI, "build", []), { cwd: deck.dir, env: deck.env, stdout: "ignore", stderr: "ignore" });
+    await until("浏览器开了", async () => deck.browsers.length === 1);
+    expect([deck.browsers.map(alive), deck.temps.length]).toEqual([[true], 1]);
+    proc.kill("SIGKILL");
+    await proc.exited;
+    await allGone(deck);
+  });
+});
+
+describe("开着本地服务", () => {
+  test("去掉自己挑的图，页面上换回自动截的；别的改动不再开浏览器；看存档也不开", async () => {
+    await using deck = Stills.with(demo({ poster: "assets/web/own.svg" }));
+    deck.write("assets/web/own.svg", `<svg xmlns="http://www.w3.org/2000/svg"/>`);
+    deck.git("init", "-q");
+    const server = await deck.serve();
+    expect([await stillOn(server), deck.browsers.length]).toEqual([false, 0]);
+    await change(server, "image", { value: null });
+    await until("自动截的图在页面上", () => stillOn(server));
+    expect(deck.browsers).toHaveLength(1);
+    await change(server, "bbox", { value: [120, 120, 400, 200] });
+    expect([await stillOn(server), deck.browsers.length]).toEqual([true, 1]);
+    const { timeline } = (await server.get("/api/archives")).body;
+    expect((await server.get(`/api/archive/view?id=${timeline.at(-1).id}`)).status).toBe(200);
+    expect(deck.browsers).toHaveLength(1);
+  });
+
+  test("截不成的网页，只要没改就不再试", async () => {
+    await using deck = Stills.with(demo());
+    deck.write(HTML, `<!doctype html><p>${NEVER}</p>`);
+    const server = await deck.serve();
+    expect(deck.browsers).toHaveLength(1);
+    await change(server, "bbox", { value: [120, 120, 400, 200] });
+    expect([await stillOn(server), deck.browsers.length]).toEqual([false, 1]);
+    deck.write(HTML, "<!doctype html><p>好了</p>");
+    await server.get("/api/mtime");
+    expect([await stillOn(server), deck.browsers.length]).toEqual([true, 2]);
+  });
+});

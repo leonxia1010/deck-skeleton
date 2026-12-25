@@ -80,7 +80,7 @@ async function pptx(argv: string[]): Promise<void> {
   const view = versionOf(deck, vid);
   const langs = values.lang ? [values.lang] : deck.langs;
   if (values.output !== undefined && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
-  for (const m of readyWeb(deck)) console.log("转 PPTX 时注意，" + m);
+  for (const m of await readyWeb(deck)) console.log("转 PPTX 时注意，" + m);
   const template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
   const asIs = template ? untouched(deck, template) : [];
   for (const lang of langs) {

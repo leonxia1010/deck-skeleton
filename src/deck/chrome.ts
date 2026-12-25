@@ -15,12 +15,32 @@ const CHROMES = [
 ];
 
 const expandUser = (path: string) => path.replace(/^~(?=\/|$)/, homedir());
-const running = new Set<ChildProcess>();
+const TETHER = `trap '' INT TERM HUP
+scratch=$1
+shift
+temp=$(mktemp -d /tmp/deck-chrome-XXXXXX)
+MAC_CHROMIUM_TMPDIR=$temp "$@" &
+browser=$!
+exec 3<&- 4>&-
+read -r word
+told=$?
+set -- $(ps -o ppid= -p $browser)
+[ \${1:-$$} = $$ ] && kill -9 $browser
+wait
+[ $told = 0 ] && scratch=
+for again in 1 2 3 4 5; do rm -rf "$temp" \${scratch:+"$scratch"} && exit; sleep 1; done`;
+
+const within = (seconds: number, done: Promise<unknown>) => new Promise<void>(resolve => {
+  const timer = setTimeout(resolve, seconds * 1000);
+  void done.then(() => {
+    clearTimeout(timer);
+    resolve();
+  });
+});
 
 export function workDir(prefix: string): { path: string; close(keep: boolean): void } {
   const path = mkdtempSync(join(tmpdir(), prefix));
   const interrupted = () => {
-    for (const proc of running) proc.kill("SIGKILL");
     rmSync(path, { recursive: true, force: true, maxRetries: 5 });
     process.exit(130);
   };
@@ -47,12 +67,15 @@ export function findChrome(): string {
 }
 
 export class Chrome {
+  until = Infinity;
   private seq = 0;
   private readonly events: Message[] = [];
   private readonly inbox: Message[] = [];
   private pending = Buffer.alloc(0);
   private ended = false;
   private wake: (() => void) | undefined;
+  private readonly left: Promise<unknown>;
+  private readonly released: Promise<unknown>;
 
   private constructor(private readonly proc: ChildProcess, private readonly toChrome: Writable, private readonly fromChrome: Readable) {
     fromChrome.on("data", (chunk: Buffer) => {
@@ -68,27 +91,33 @@ export class Chrome {
       this.wake?.();
     };
     proc.on("error", gone);
+    proc.stdin!.on("error", gone);
+    this.released = new Promise(resolve => proc.once("exit", resolve));
+    this.left = new Promise(resolve => fromChrome.once("close", resolve));
     fromChrome.on("close", gone);
     fromChrome.on("error", gone);
     toChrome.on("error", gone);
   }
 
-  static open(profile: string, more: string[] = []): Chrome {
-    const proc = spawn(findChrome(), [
+  static within(work: string): Chrome {
+    return Chrome.open(join(work, "chrome"), [], work);
+  }
+
+  static open(profile: string, more: string[] = [], scratch = profile): Chrome {
+    const proc = spawn("/bin/sh", ["-c", TETHER, "sh", scratch, findChrome(),
       "--headless", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
-      "--disable-extensions", "--hide-scrollbars", "--mute-audio", "--force-color-profile=srgb", "--disable-background-networking",
+      "--disable-extensions", "--disable-features=MacAppCodeSignClone", "--hide-scrollbars", "--mute-audio", "--force-color-profile=srgb", "--disable-background-networking",
       ...more, "about:blank",
-    ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
-    running.add(proc);
-    proc.once("exit", () => running.delete(proc));
+    ], { stdio: ["pipe", "ignore", "ignore", "pipe", "pipe"] });
     return new Chrome(proc, proc.stdio[3] as Writable, proc.stdio[4] as Readable);
   }
 
   private async read(seconds: number): Promise<Message> {
+    if (Date.now() >= this.until) throw new DeckError("Chrome 没有回应");
     while (!this.inbox.length) {
       if (this.ended) throw new DeckError("Chrome 意外退出了");
       const woke = await new Promise<boolean>(resolve => {
-        const timer = setTimeout(() => resolve(false), seconds * 1000);
+        const timer = setTimeout(() => resolve(false), Math.min(seconds * 1000, this.until - Date.now()));
         this.wake = () => {
           clearTimeout(timer);
           resolve(true);
@@ -124,20 +153,15 @@ export class Chrome {
   }
 
   async close(): Promise<void> {
+    this.until = Infinity;
     try {
       await this.call("Browser.close", {}, undefined, 10);
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
     }
-    const exited = this.proc.exitCode !== null || this.proc.signalCode !== null
-      || await new Promise<boolean>(resolve => {
-        const timer = setTimeout(() => resolve(false), 10_000);
-        this.proc.once("exit", () => {
-          clearTimeout(timer);
-          resolve(true);
-        });
-      });
-    if (!exited) this.proc.kill("SIGKILL");
+    await within(10, this.left);
+    this.proc.stdin!.end("\n");
+    await within(10, this.released);
     this.toChrome.destroy();
     this.fromChrome.destroy();
   }

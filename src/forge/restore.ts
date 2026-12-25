@@ -15,6 +15,7 @@ import { object, maybe, text } from "./shape.ts";
 import { stayed } from "./stayed.ts";
 import { flawsOf, flawsTurned, type State, stateOf, swapped } from "./stands.ts";
 import { faultsIn, filesUsed } from "./uses.ts";
+import { checkWeb } from "./webblock.ts";
 import { folded, onDisk, type Shelf } from "./webfile.ts";
 import { type Texts, worked } from "./worked.ts";
 
@@ -86,7 +87,7 @@ function putBack(root: string, before: Texts, after: Texts, files: Files, file: 
 async function wholeBack(root: string, past: Past, id: string, was: string): Promise<() => Landed> {
   if (treeOf(root, id) === was) throw new Conflict("现在的稿子和那一份一样，不用退");
   const deck = await past.deck(id);
-  await drawable(WONT, () => assemble(deck, null));
+  await drawable(WONT, () => assemble(deck, null, undefined, checkWeb));
   const [before, after] = [textsIn(root, was), textsIn(root, id)];
   return () => putBack(root, before, after, between(root, was, id), DECK_FILE);
 }

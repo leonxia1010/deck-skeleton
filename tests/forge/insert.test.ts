@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } fro
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, tempDir, until } from "../harness.ts";
 import { type ButtonId, editing, midReload, Ui } from "./ui.ts";
 
 const PAGE = "02-summary.forge";
@@ -84,12 +84,16 @@ async function withDeck(body: (dir: string) => Promise<void>, prep = (_: string)
 }
 
 describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子（真浏览器）", () => {
+  const browser = process.env.CHROME;
   beforeAll(async () => {
     chrome = Chrome.open(tempDir("forge-insert-chrome-"));
     session = await openPage(chrome);
     await chrome.call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, session);
+    process.env.CHROME = join(REPO, "tests", "fake-browser.ts");
   });
   afterAll(async () => {
+    if (browser === undefined) delete process.env.CHROME;
+    else process.env.CHROME = browser;
     await chrome?.close();
     cleanUp();
   });
@@ -220,7 +224,7 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
       expect(await run(`window.DECK.unsaved()`)).toBe(0);
     }));
 
-  test("加网页块：菜单里列着 assets/ 里的网页，点一个就放在页面中间、选中；没配静止图时框里写着缺静止图，面板里说清 PPTX 和 PDF 里会怎样；存完放映就活，撤掉文件和之前一样", () =>
+  test("加网页块：菜单里列着 assets/ 里的网页，点一个就放在页面中间、选中；还没存时框里写着缺静止图，面板里说清 PPTX 和 PDF 里会怎样；存完有自动截的图，放映就活，撤掉文件和之前一样", () =>
     withDeck(async dir => {
       const before = source(dir), page = `window.DECK.current().el`;
       await go("summary");
@@ -238,7 +242,7 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
       expect([await drawn(id), await ui.saveState()]).toEqual(["缺静止图：demo.html", "有 1 处没保存"]);
       await ui.openPanel("format");
       const inSight = () => run(`document.querySelector('#rv .fe-facts').innerText`);
-      expect([await ui.sections(), await inSight()]).toEqual([["网页块", "位置和大小", "给谁看"], expect.stringMatching(/demo\.html[^]*挑一张图[^]*没配静止图，PPTX 和 PDF 里是一个虚线框/)]);
+      expect([await ui.sections(), await inSight()]).toEqual([["网页块", "位置和大小", "给谁看"], expect.stringMatching(/demo\.html[^]*挑一张图[^]*存好后自动截一张。截不成，PPTX 和 PDF 里是一个虚线框/)]);
       const alive = () => run(`!!${page}.querySelector('.b[data-id="${id}"] .fz-web').shadowRoot?.querySelector('iframe.up')`);
       await ui.setView("show");
       await until("没存就放映，也活", alive);
@@ -249,6 +253,7 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
       for (const lang of ["zh", "en"]) expect(blocks(dir, lang).at(-1)).toEqual({ id, html: "assets/web/demo.html", bbox: [240, 135, 480, 270] });
       expect(await run(`${page}.dataset.page`)).toBe("summary");
       expect(await alive()).toBe(false);
+      expect(await run(`!!${page}.querySelector('.b[data-id="${id}"] img')`)).toBe(true);
       await ui.setView("show");
       await until("放映时活起来", alive);
       await ui.setView("edit");
@@ -270,25 +275,28 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
       expect(await run(`[...document.querySelectorAll('#fe-pop.open .fe-mi')].map(b => [b.textContent, b.disabled])`)).toEqual([["assets 文件夹里还没有网页（.html）", true]]);
     }));
 
-  test("给网页块配静止图：挑一张、换一张、去掉；图存在网页旁边，位置和大小不变；一下 ⌘Z 撤一样，两种语言一起", () =>
+  test("给网页块换静止图：没配时是自动截的，挑一张就用挑的，去掉又回到自动截的；图存在网页旁边，位置和大小不变；一下 ⌘Z 撤一样，两种语言一起", () =>
     withDeck(async dir => {
-      const still = () => run(`!!window.DECK.current().el.querySelector('.b[data-id="live"] img')`), posters = () => ["zh", "en"].map(lang => block(dir, "live", lang).poster);
+      const still = () => run(`window.DECK.current().el.querySelector('.b[data-id="live"] img')?.src`), posters = () => ["zh", "en"].map(lang => block(dir, "live", lang).poster);
       const box = (lang: string) => block(dir, "live", lang).bbox;
       await go("summary");
       await pick("live");
       await ui.openPanel("format");
+      const taken = await still();
+      expect([taken.startsWith("data:image/png"), (await ui.facts()).includes("自动截的"), (await ui.facts()).includes("虚线框")]).toEqual([true, true, false]);
       await ui.command("image-replace-button");
       await choose(join(dir, "wide.svg"));
-      await until("换上图", still);
+      await until("换上图", async () => (await still()) !== taken);
       await settled();
-      expect([await ui.saveState(), await ui.picked(), (await ui.facts()).includes("虚线框")]).toEqual(["有 1 处没保存", "live", false]);
+      expect([await ui.saveState(), await ui.picked(), (await ui.facts()).includes("自己挑的")]).toEqual(["有 1 处没保存", "live", true]);
+      const own = await still();
       await save();
       expect([posters(), box("zh"), box("en")]).toEqual([["assets/web/wide.svg", "assets/web/wide.svg"], [100, 120, 400, 200], [100, 120, 400, 200]]);
       await ui.command("web-still-remove");
       await settled();
-      expect([await still(), await drawn("live"), (await ui.facts()).includes("虚线框")]).toEqual([false, "缺静止图：demo.html", true]);
+      expect([(await still()) === taken, (await ui.facts()).includes("自动截的")]).toEqual([true, true]);
       await key("z", META);
-      expect(await still()).toBe(true);
+      expect((await still()) === own).toBe(true);
       await key("z", META | SHIFT);
       await save();
       expect(posters()).toEqual([undefined, undefined]);

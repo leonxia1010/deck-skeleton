@@ -6,6 +6,7 @@ import { findChrome } from "../src/deck/chrome.ts";
 import { DeckError } from "../src/deck/error.ts";
 import { isElement, isNotes, textOf, tree, walk, type Element } from "../src/deck/html.ts";
 import { norm, type At } from "../src/deck/text.ts";
+import { folderOf } from "../src/forge/stills.ts";
 
 export const REPO = join(import.meta.dir, "..");
 export const ZH = "zh-Hans";
@@ -65,7 +66,7 @@ function removeTemp(dir: string): void {
       process.kill(Number(pid), "SIGKILL");
     } catch {}
   }
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  for (const gone of [dir, folderOf(dir)]) rmSync(gone, { recursive: true, force: true, maxRetries: 5 });
   temps.delete(dir);
 }
 

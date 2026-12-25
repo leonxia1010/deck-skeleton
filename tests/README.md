@@ -64,6 +64,7 @@ test("页面上改一个字", async () => {
 - `builtConfig(html)`：拼出来的网页里 `window.DECK` 那一行，解析好。
 - `hasChrome()`：本机有没有 Chrome，直接问 `src/deck/chrome.ts` 的 `findChrome`。
 - 测试用哪个浏览器由 `tests/setup.ts` 定：设了环境变量 `CHROME` 就用它；没设、本机有 `ego-browser` 就走 `tests/ego-chrome.ts` 转到 ego lite；两样都没有就不启动任何浏览器，要浏览器的测试会失败。测试不会自己去找本机的 Chrome。
+- 假浏览器 `tests/fake-browser.ts`：把被测程序的 `CHROME` 指到它，`BROWSERS` 指到一个文件，每开一次往里写一行进程号。截图永远回同一张小图，网页里有 `tests/never.ts` 的那句话就一直加载不完。测浏览器开了几次、停没停，用它，不用真的。
 - `skipping(文件名, { 组名: 跳过的原因 })`：原因不是空的组，在一行里打出来，原样回给你，接着写 `describe.skipIf(!!SKIP.组名)`。要 Chrome、要真稿子的组都这样写，跳过了看得见。
 - `upgrade(目录)`：升级一份稿子，回 `{ code, out, err }`。
 - 转 PPT：`pptx --keep` 会在输出里写「中间文件在 …」，那个目录里有每种语言的 `.forge`（JSON）和截的图。转出来的 PPTX 用 `tests/pptx.ts` 的 `readPptx` 读回每页的形状、字、讲稿和参考线，`compare(对照, 转出来)` 逐个形状比，回差了的地方。
