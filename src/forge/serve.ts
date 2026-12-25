@@ -272,7 +272,7 @@ export class ForgeService {
 
   async handle(req: Request, ip: string): Promise<Response> {
     const url = new URL(req.url), path = url.pathname;
-    const local = LOCAL.has(ip);
+    const local = LOCAL.has(ip), near = local && LOOPBACK.test(req.headers.get("host") ?? "");
     if (req.method !== "GET" && foreign(req)) return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
     if (req.method === "PUT" && path === "/api/review") return this.putReview(req);
     if (req.method === "POST" && !local && WRITES.includes(path)) return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
@@ -308,12 +308,12 @@ export class ForgeService {
     if (path === "/api/review") return this.reviewState();
     if (path === "/api/edit") return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local }));
     if (path === "/api/webs") {
-      if (!local) return json(403, { error: "只在这台电脑上能看" });
+      if (!near) return json(403, { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" });
       const files = htmlIn(this.root), file = url.searchParams.get("file");
       if (file === null) return json(200, { files });
       return files.includes(file) ? json(200, { source: webSource(this.root, file) }) : json(404, { error: `找不到 ${file}` });
     }
-    if (path === "/api/lend") return local && LOOPBACK.test(req.headers.get("host") ?? "") ? this.changeSource(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "只在这台电脑上能拿" });
+    if (path === "/api/lend") return near ? this.changeSource(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "只在这台电脑上能拿" });
     if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));
     if (ARCHIVED.includes(path)) return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });
     if (path === "/api/page") return this.changeSource(req, () => this.page(url.searchParams.get("file") ?? ""));

@@ -279,6 +279,24 @@ describe("加网页块、配静止图，写进稿子文件", () => {
     expect((await deck.call("GET", "/api/webs")).status).toBe(403);
   }, () => {}, "10.0.0.8")));
 
+  test("列出来的只有这份稿子自己的网页：指到稿子外面的链接、名字像网页的文件夹都不算，外面的内容读不出来；用别的网址打开也不给", () => {
+    const outside = tempDir("forge-outside-");
+    writeFileSync(join(outside, "secret.html"), "<!doctype html>外面的字");
+    return using(async deck => {
+      symlinkSync(join(outside, "secret.html"), join(deck.dir, "assets/web/out.html"));
+      symlinkSync(outside, join(deck.dir, "assets/away"));
+      symlinkSync(join(outside, "none.html"), join(deck.dir, "assets/web/gone.html"));
+      symlinkSync(join(deck.dir, HTML), join(deck.dir, "assets/web/same.html"));
+      mkdirSync(join(deck.dir, "assets/web/folder.html"));
+      expect((await deck.call("GET", "/api/webs")).body).toEqual({ files: [HTML, "assets/web/same.html"] });
+      for (const file of ["assets/web/out.html", "assets/away/secret.html", "assets/web/gone.html", "assets/web/folder.html"]) {
+        expect([file, (await deck.call("GET", `/api/webs?file=${file}`)).status]).toEqual([file, 404]);
+        expect([file, (await deck.change(SUMMARY, "add", { value: { kind: "html", html: file } })).status]).toEqual([file, 409]);
+      }
+      for (const ask of ["", `?file=${HTML}`]) expect((await fetch(`${deck.base}/api/webs${ask}`, { headers: { host: "evil.example" } })).status).toBe(403);
+    });
+  });
+
   test("加完转 PPTX：配了静止图的是同一个位置、同样大小的那张图；没配又截不成的写着缺静止图，拼和转都过，提醒还在", () => using(async deck => {
     const id = await added(deck, { bbox: [100, 120, 400, 200] }), out = join(deck.dir, "out.pptx");
     const drawn = (): any => {
