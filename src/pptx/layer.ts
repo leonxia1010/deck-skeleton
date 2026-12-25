@@ -10,7 +10,7 @@ import { tidyProps, tidyText } from "./tidy.ts";
 import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
-import { SCHEME_COLORS, type SchemeColor, type Theme } from "./theme.ts";
+import { SCHEME_COLORS, type SchemeColor, type Theme, type Typefaces } from "./theme.ts";
 
 export type LayerImage = Readonly<{ type: string; bytes: Uint8Array }>;
 export type Kept = Readonly<{ id: number; name: string; why: string }>;
@@ -39,7 +39,7 @@ export type Fill =
 type Geometry = Readonly<{ kind: "preset"; name: string; adjust: Readonly<Record<string, string>> }> | Readonly<{ kind: "custom"; definition: ShapeDef }>;
 type Text = Readonly<{ content: Json; props: JsonObject }>;
 export type Draft = { [key: string]: Json };
-export type PageMode = Readonly<{ read: ShapeReader; imageDir: string }>;
+export type PageMode = Readonly<{ read: ShapeReader; imageDir: string; minor: Typefaces | undefined }>;
 export type Reader = Readonly<{
   presentation: Presentation;
   theme: Theme;
@@ -719,7 +719,8 @@ export function runSt(own: Element | undefined, defaults: readonly (Element | un
     const early = chain.map(node => node && find(node, tag)?.getAttribute("typeface")).find(Boolean);
     const fromRef = fontRef && fontRef.slot !== "none" ? `+${fontRef.slot === "major" ? "mj" : "mn"}-${kind}` : null;
     const typeface = early ?? fromRef ?? later.map(node => node && find(node, tag)?.getAttribute("typeface")).find(Boolean) ?? null;
-    return typeface && !(reader.page && typeface.startsWith("+mn-")) ? themeFont(typeface, reader) : null;
+    const name = typeface && themeFont(typeface, reader);
+    return reader.page && typeface?.startsWith("+mn-") && name === (reader.page.minor?.[kind === "lt" ? "latin" : "ea"] ?? null) ? null : name;
   };
   const parts = [`${size}pt`];
   if (flag("b", "0")) parts.push("bold");

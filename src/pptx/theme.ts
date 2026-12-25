@@ -21,7 +21,7 @@ export class ThemeError extends Error {
   override name = "ThemeError";
 }
 
-type Master = Readonly<{ slot: (name: SchemeColor) => Element | undefined; font: (name: ThemeFont) => Element | undefined }>;
+type Master = Readonly<{ part: PartName; slot: (name: SchemeColor) => Element | undefined; font: (name: ThemeFont) => Element | undefined }>;
 
 function masters(pkg: Package, main: PartName): Master[] {
   const list = find(pkg.xml(main).documentElement!, "p:sldMasterIdLst");
@@ -36,10 +36,16 @@ function masters(pkg: Package, main: PartName): Master[] {
     const colors = find(elementsOfTheme, "a:clrScheme");
     const fonts = find(elementsOfTheme, "a:fontScheme");
     return {
+      part: master,
       slot: name => colors && find(colors, `a:${map?.getAttribute(name) || STANDARD_SLOT[name] || name}`),
       font: name => fonts && find(fonts, FONT_TAG[name]),
     };
   });
+}
+
+function masterIn(pkg: Package, main: PartName, part: PartName | undefined): Master {
+  const all = masters(pkg, main);
+  return all.find(master => master.part === part) ?? all[0]!;
 }
 
 function rgbIn(slot: Element): string | undefined {
@@ -48,8 +54,8 @@ function rgbIn(slot: Element): string | undefined {
   return value && /^[0-9A-Fa-f]{6}$/.test(value) ? value.toUpperCase() : undefined;
 }
 
-export function readTheme(pkg: Package, main: PartName): Theme {
-  const { slot, font } = masters(pkg, main)[0]!;
+export function readTheme(pkg: Package, main: PartName, master?: PartName): Theme {
+  const { slot, font } = masterIn(pkg, main, master);
   const colors: Partial<Record<SchemeColor, string>> = {};
   for (const name of SCHEME_COLORS) {
     const element = slot(name);
@@ -68,8 +74,8 @@ export function readTheme(pkg: Package, main: PartName): Theme {
   return { colors, fonts };
 }
 
-export function scriptFace(pkg: Package, main: PartName, name: ThemeFont, script: string): string | undefined {
-  const element = masters(pkg, main)[0]!.font(name);
+export function scriptFace(pkg: Package, main: PartName, name: ThemeFont, script: string, master?: PartName): string | undefined {
+  const element = masterIn(pkg, main, master).font(name);
   return (element && findAll(element, "a:font").find(font => font.getAttribute("script") === script)?.getAttribute("typeface")) || undefined;
 }
 

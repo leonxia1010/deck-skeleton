@@ -5,7 +5,7 @@ import { findAll, FIXTURES, shapes, text } from "../forge.ts";
 import { spawn, tempDir } from "../harness.ts";
 import { drawn, exportDeck, FORGE_CLI, importDeck, type Imported, moves, type Raw, roundTrip } from "../roundtrip.ts";
 import { box, frame, picture, rel, sp, withSlides, words, xfrm } from "../slides.ts";
-import { BRAND, NIGHT, PNG_BASE64, twoMasters } from "../template.ts";
+import { BRAND, editTemplate, NIGHT, PNG_BASE64, twoMasters } from "../template.ts";
 
 const PNG = Uint8Array.from(atob(PNG_BASE64), char => char.charCodeAt(0));
 const page = (blocks: Raw[], header: Raw = {}): Raw => ({ schema_version: "forge.v1", unit: "pt", width: 960, height: 540, st: "18pt, #tx1", panels: [{ blocks }], ...header });
@@ -203,9 +203,9 @@ describe("表格", () => {
   test("表格样式：标题行、条纹、里外的线按样式来，格自己写的盖过样式；样式没写在文件里就点名", () => {
     const id = (n: number) => `><a:tableStyleId>{AAAA0000-0000-0000-0000-00000000000${n}}</a:tableStyleId>`;
     const rows = [[cell("城市"), cell("新店")], [cell("上海"), cell("4")], [cell("杭州", `>${scheme("accent6")}</a:tcPr>`), cell("2")]];
-    const at = [40, 60, 300, 90];
+    const at = [40, 60, 300, 90], held = (xml: string) => xml.replace("<p:nvPr/>", '<p:nvPr><p:ph idx="1"/></p:nvPr>');
     const back = made(
-      [{ shapes: frame(7, "门店", at, TABLE, grid(` firstRow="1" bandRow="1"${id(1)}`, [200, 100], rows)) }, { shapes: frame(8, "没样式", at, TABLE, grid(id(2), [200, 100], rows)) }],
+      [{ shapes: held(frame(7, "门店", at, TABLE, grid(` firstRow="1" bandRow="1"${id(1)}`, [200, 100], rows))), layout: 2 }, { shapes: frame(8, "没样式", at, TABLE, grid(id(2), [200, 100], rows)) }],
       undefined,
       { "ppt/tableStyles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{AAAA0000-0000-0000-0000-000000000001}">${BANDED}</a:tblStyleLst>` },
     );
@@ -414,6 +414,15 @@ describe("new --from 把一份 PPTX 变成稿子", () => {
     const [page] = made([{ shapes: group, rels: rel("rId9", "image", "../media/old.emf") }]).pages;
     expect(page!.zh.blocks).toHaveLength(1);
     expect(page!.zh.blocks[0]).toMatchObject({ id: "b10", local_coord: true, bbox: [100, 100, 200, 80], group: [{ id: "b11", bbox: [0, 0, 100, 80] }, { id: "b12", bbox: [120, 0, 80, 80], for: ["internal"] }] });
+  });
+
+  test("第二个母版换了正文字体：那几页写出字体名；这一页把深浅对调：颜色写成定死的，底色跟着换", () => {
+    const template = editTemplate(twoMasters(), { "ppt/theme/theme2.xml": xml => xml.replace(/(<a:minorFont><a:latin typeface=")[^"]*/, "$1Georgia"), "ppt/slideMasters/slideMaster1.xml": xml => xml.replace(/<p:bg>.*?<\/p:bg>/s, '<p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg>') });
+    const say = sp(2, "字", `${xfrm([10, 10, 100, 40])}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`, words("字"), "", ' txBox="1"');
+    const swapped = `<a:overrideClrMapping bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" ${["accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"].map(name => `${name}="${name}"`).join(" ")}/>`;
+    const back = made([{ shapes: say, layout: 13 }, { shapes: say }, { shapes: say, colors: swapped }], template);
+    expect(back.pages.map(page => [page.bg_color, page.zh.blocks[0].st])).toEqual([[undefined, "18pt, #FFFFFF, lt:Georgia"], [undefined, "18pt, #tx1"], ["#000000", "18pt, #FFFFFF"]]);
+    expect(back.out).toContain("第 3 页把主题色换了用法");
   });
 
   test("用图片填充的形状、裁成别的形状的图：图还在，字还在；铺成砖的图点名", () => {

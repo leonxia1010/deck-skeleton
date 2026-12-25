@@ -1,6 +1,6 @@
 import { editTemplate, emu, makeTemplate } from "./template.ts";
 
-export type SlideXml = { shapes: string; layout?: number; attrs?: string; bg?: string; tail?: string; rels?: string; notes?: readonly string[] };
+export type SlideXml = { shapes: string; layout?: number; attrs?: string; bg?: string; tail?: string; colors?: string; rels?: string; notes?: readonly string[] };
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -23,9 +23,9 @@ export const picture = (id: number, name: string, at: readonly number[], rId: st
 
 export function withSlides(slides: readonly SlideXml[], template: Uint8Array = makeTemplate(), parts: Readonly<Record<string, string | Uint8Array<ArrayBuffer>>> = {}, types = ""): Uint8Array {
   const add: Record<string, string | Uint8Array<ArrayBuffer>> = { ...parts };
-  slides.forEach(({ shapes, layout = 7, attrs = "", bg = "", tail = "", rels = "", notes }, k) => {
+  slides.forEach(({ shapes, layout = 7, attrs = "", bg = "", tail = "", colors = "<a:masterClrMapping/>", rels = "", notes }, k) => {
     const n = k + 1;
-    add[`ppt/slides/slide${n}.xml`] = `${HEAD}<p:sld ${DECLARE}${attrs}><p:cSld>${bg}<p:spTree>${TREE}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${tail}</p:sld>`;
+    add[`ppt/slides/slide${n}.xml`] = `${HEAD}<p:sld ${DECLARE}${attrs}><p:cSld>${bg}<p:spTree>${TREE}${shapes}</p:spTree></p:cSld><p:clrMapOvr>${colors}</p:clrMapOvr>${tail}</p:sld>`;
     add[`ppt/slides/_rels/slide${n}.xml.rels`] = relationships(`${rel("rId1", "slideLayout", `../slideLayouts/slideLayout${layout}.xml`)}${notes ? rel("rId2", "notesSlide", `../notesSlides/notesSlide${n}.xml`) : ""}${rels}`);
     if (!notes) return;
     const body = sp(3, "Notes", "", notes.map(text => words(text)).join(""), '<p:ph type="body" idx="1"/>');

@@ -22,7 +22,7 @@ export function slideParts(presentation: Presentation): PartName[] {
   return findAll(presentation.slideIdList(), "p:sldId").map(entry => presentation.pkg.rel(presentation.part, entry.getAttributeNS(NS.r, "id") ?? "").target as PartName);
 }
 
-export function readSlide(presentation: Presentation, part: PartName, where: string, theme: Theme): Slide {
+export function readSlide(presentation: Presentation, part: PartName, where: string, themeFor: (master?: PartName) => Theme): Slide {
   const pkg = presentation.pkg;
   const root = pkg.xml(part).documentElement!;
   const layout = pkg.related(part, REL.slideLayout)[0]!, master = pkg.related(layout, REL.slideMaster)[0]!;
@@ -36,9 +36,11 @@ export function readSlide(presentation: Presentation, part: PartName, where: str
     if (from.kind === "title") titles.push(textIn(shape));
     return pageShape(from.shape, scope, { ...reader, textStyles: [from.style, ...reader.textStyles.slice(1)] }, used);
   };
-  const reader = readerOf(presentation, master, theme, { read, imageDir: PAGE_IMAGES });
+  const overriding = find(root, "p:clrMapOvr"), colors = overriding && find(overriding, "a:overrideClrMapping");
+  const reader: Reader = { ...readerOf(presentation, master, themeFor(master), { read, imageDir: PAGE_IMAGES, minor: themeFor().fonts.minor }), ...(colors ? { clrMap: colors, local: true } : {}) };
   const scope: Scope = { part, where, frame: ROOT, groupFill: undefined };
-  const ground = background(root, scope, reader);
+  const ground = [part, ...(colors ? [layout, master] : [])].reduce<ReturnType<typeof background>>((found, from) => found ?? background(pkg.xml(from).documentElement!, { ...scope, part: from }, reader), null);
+  if (colors) reader.warnings.push(`${where}把主题色换了用法（多半是深浅对调），这一页的颜色写成了定死的颜色，母版和版式上的东西没跟着换`);
   const say = (message: string) => warnOnce(reader, `${where}：${message}`);
   const drawn = elements(find(find(root, "p:cSld")!, "p:spTree")!).filter(element => SHAPES.has(element.localName ?? "")).map(element => ({ id: shapeId(element), name: nonVisual(core(element)).name, shape: core(element), blocks: read(element, scope, reader) }));
   const blocks = moved(root, drawn, say);

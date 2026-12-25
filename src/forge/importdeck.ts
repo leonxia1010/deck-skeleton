@@ -31,8 +31,7 @@ export function readSource(path: string, given: string, lang: string): Source {
   const presentation = opened(given, () => Presentation.open(readFileSync(path), path), () => true);
   const parts = slideParts(presentation);
   if (!parts.length) throw new DeckError(`原稿 ${given} 里一页都没有。只要它的母版和版式，先新建稿子，再跑 import-template`);
-  const theme = themeOf(presentation, [lang]);
-  const slides = opened(given, () => parts.map((part, k) => readSlide(presentation, part, `第 ${k + 1} 页`, theme)), error => error instanceof ParseError);
+  const slides = opened(given, () => parts.map((part, k) => readSlide(presentation, part, `第 ${k + 1} 页`, master => themeOf(presentation, [lang], master))), error => error instanceof ParseError);
   return { presentation, slides };
 }
 

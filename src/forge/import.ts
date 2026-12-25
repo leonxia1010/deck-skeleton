@@ -45,12 +45,12 @@ function textDefaults(presentation: Presentation): string[] {
   });
 }
 
-export function themeOf(presentation: Presentation, langs: readonly string[]): Theme {
-  const theme = readTheme(presentation.pkg, presentation.part);
+export function themeOf(presentation: Presentation, langs: readonly string[], master?: PartName): Theme {
+  const theme = readTheme(presentation.pkg, presentation.part, master);
   const script = langs.flatMap(lang => SCRIPTS.filter(([pattern]) => pattern.test(lang)).map(([, name]) => name))[0];
   const fonts = THEME_FONTS.flatMap(name => {
     const own: Typefaces = theme.fonts[name] ?? {};
-    const ea = own.ea || (script ? scriptFace(presentation.pkg, presentation.part, name, script) : undefined);
+    const ea = own.ea || (script ? scriptFace(presentation.pkg, presentation.part, name, script, master) : undefined);
     const faces = { ...own, ...(ea ? { ea } : {}) };
     return Object.keys(faces).length ? [[name, faces] as const] : [];
   });
