@@ -1,8 +1,9 @@
+import { inAssets } from "../deck/assets.ts";
 import { blockWhere, type Deck, isRaw, type Json, layersOf, type Raw } from "./deck.ts";
 import { effectFaults } from "./effects.ts";
 import { frameOf } from "./frame.ts";
 import { SCALE } from "./web/paint.ts";
-import { folded, HTML, inAssets, pack, type Shelf, wrongFile } from "./webfile.ts";
+import { folded, HTML, pack, type Shelf, wrongFile } from "./webfile.ts";
 
 export type Fault = { page: string; where: string; why: string };
 type Placed = { page: string; where: string; block: Raw };

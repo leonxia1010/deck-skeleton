@@ -543,7 +543,7 @@ describe("new --from 把一份 PPTX 变成稿子", () => {
     expect(existsSync(join(back.dir, "index.html"))).toBe(true);
     expect(readdirSync(join(back.dir, "assets")).sort()).toEqual(["master", "tpl"]);
     expect(spawn(["git", "status", "--porcelain"], back.dir).out).toBe("");
-    expect(back.out).toContain("搬了 2 页，其中 1 页是隐藏的。每一块都在，有 2 处和原稿不一样，清单里一条一条写了");
+    expect(back.out).toContain("搬了 2 页，其中 1 页是隐藏的。每一块都在，有 3 处和原稿不一样，清单里一条一条写了");
     expect(back.out).toContain("原件 2 个：版式「Section Header」的「grid」（表格）、版式「Section Header」的「vector」（emf 图片）");
     expect(back.out).toContain("第 1 页：搬了 1 块，有讲稿");
     expect(shapes(exportDeck(back.dir).slides[0]!)).toHaveLength(1);

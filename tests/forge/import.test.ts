@@ -671,20 +671,21 @@ describe("PPTX 里的版式和 deck.forge 里的一样", () => {
   const links = (xml: string) => [...xml.matchAll(/<Relationship [^>]*>/g)].map(([tag]) => ["Id", "Type", "Target"].map(key => new RegExp(`${key}="([^"]*)"`).exec(tag)![1]).join(" ")).sort();
   const partOf = (files: Record<string, string>, name: string) => Object.keys(files).filter(part => /^ppt\/slideLayouts\/[^/]+$/.test(part) && files[part]!.includes(`<p:cSld name="${name}"`));
 
-  test("只有占位符的版式在 PPTX 里除了名字和模板一字不差：占位符、关系、跟着主题走的底色、藏着的形状、第二个母版下的都是；改过名的、复制出来的也是", () => {
+  test("只有占位符的版式在 PPTX 里除了名字和模板一字不差：占位符、关系、跟着主题走的底色、第二个母版下的都是，改过名的、复制出来的也是；藏起来的形状不在里面，导入时点名", () => {
     const dir = deck({ title: "试稿" });
     writeFileSync(join(dir, "base.pptx"), bare());
-    expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+    const said = forge(dir, "import-template", "base.pptx");
+    expect([said.code, said.out]).toEqual([0, expect.stringContaining("注意，模板版式「Two Content」的藏起来的形状 1 个（「secret」）没搬")]);
     manage(dir, { op: "rename", layout: "Two Content", value: "两栏" }, { op: "layout-copy", layout: "两栏", value: "两栏 副本" });
     const template = source(dir), files = checked(dir);
     const same = [["Title Slide", "slideLayout1.xml"], ["Title and Content", "slideLayout2.xml"], ["两栏", "slideLayout4.xml"], ["Comparison", "slideLayout5.xml"], ["Content with Caption", "slideLayout8.xml"], ["Picture with Caption", "slideLayout9.xml"], ["Title and Vertical Text", "slideLayout10.xml"], ["Vertical Title and Text", "slideLayout11.xml"], ["Title Slide 2", "slideLayout12.xml"]] as const;
     for (const [name, was] of same) {
       const [part] = partOf(files, name);
-      expect([name, flat(files[part!]!)]).toEqual([name, flat(template[`ppt/slideLayouts/${was}`]!)]);
+      expect([name, flat(files[part!]!)]).toEqual([name, flat(template[`ppt/slideLayouts/${was}`]!.replace(secret, ""))]);
       expect(links(files[part!.replace(/([^/]+)$/, "_rels/$1.rels")]!)).toEqual(links(template[`ppt/slideLayouts/_rels/${was}.rels`]!));
     }
     const copy = files[partOf(files, "两栏 副本")[0]!]!;
-    expect([copy.match(/<p:ph /g)?.length, copy.includes('<a:schemeClr val="accent1"><a:lumMod val="20000"/>'), copy.includes('name="secret"')]).toEqual([template["ppt/slideLayouts/slideLayout4.xml"]!.match(/<p:ph /g)!.length, true, true]);
+    expect([copy.match(/<p:ph /g)?.length, copy.includes('<a:schemeClr val="accent1"><a:lumMod val="20000"/>'), copy.includes('name="secret"')]).toEqual([template["ppt/slideLayouts/slideLayout4.xml"]!.match(/<p:ph /g)!.length, true, false]);
   });
 
   test("只有占位符的版式改过：加了块、换了底色、改成不显示母版，PPTX 里照 deck.forge，占位符留着", () => {

@@ -17,7 +17,7 @@ import { formatG, OSError, osError, PythonTypeError, repr, str, truthy } from ".
 import { checkBounds } from "./qc.ts";
 import { WASM } from "./raster.ts";
 import { type Document, dumpDocument, dumpPanel, ForgeError, type Json, type JsonObject, type Panel, type Theme } from "./schema.ts";
-import { dropUnused, keepShell } from "./shell.ts";
+import { dropUnused, dropUnusedStyles, keepShell } from "./shell.ts";
 import { blankLayout, findLayout, openTemplate } from "./template.ts";
 import { markLanguage } from "./text.ts";
 import { readTheme, type SchemeRgb, ThemeError, writeEastAsian, writeTheme } from "./theme.ts";
@@ -136,6 +136,7 @@ export function renderDocument(given: Document, output: string, baseDir: string,
   const titles = document.panels.flatMap(panel => (panel.title ? [panel.title] : []));
   const extraTitle = document.extra.title;
   presentation.setTitle(str(extraTitle !== undefined && truthy(extraTitle) ? extraTitle : (titles[0] ?? "")));
+  if (layered) dropUnusedStyles(presentation);
   dropUnused(presentation);
   write(output, presentation.save());
   return { output, slideCount: document.panels.length, warnings };

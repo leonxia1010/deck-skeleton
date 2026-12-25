@@ -109,7 +109,7 @@ export function warn(ctx: Context, message: string): void {
   ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${ctx.path}: ${message}`);
 }
 
-export function record(ctx: Context, kind: string, bbox: BBox, hasText = false): void {
+export function record(ctx: Context, bbox: BBox, hasText: boolean, id: string | null): void {
   const onSlide = [bbox[0] + ctx.offset[0], bbox[1] + ctx.offset[1], bbox[2], bbox[3]] as const;
-  ctx.env.placed.push({ slide: ctx.slideNumber, path: ctx.path, kind, bbox: onSlide, hasText });
+  ctx.env.placed.push({ slide: ctx.slideNumber, path: ctx.path, id, bbox: onSlide, hasText });
 }

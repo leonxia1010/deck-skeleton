@@ -66,6 +66,14 @@ describe("网页块转成 PPTX", () => {
     expect(Buffer.from(pic!.image).equals(PNG)).toBe(true);
   });
 
+  test("没有静止图又没有浏览器，网页块有一部分在画布外面：提醒说的是人话，点名第几页哪一块；母版和版式上的字块也一样", () => {
+    const out = { tbox: "画布外", bbox: [-50, 10, 100, 20] }, layouts = { "甲/乙": { zh: [{ id: "side", ...out }] } };
+    const dir = deck([{ layout: "甲/乙", ...page(demo({ poster: undefined, bbox: [900, 480, 200, 200] })) }]);
+    put(dir, { "deck.forge": JSON.stringify({ ...DECK, master: { zh: [{ id: "corner", ...out }] }, layouts }) });
+    const lines = said(dir, ["pptx", dir, "-o", join(dir, "out.pptx")], noBrowser()).split("\n").filter(line => /超出画布|extends beyond/.test(line));
+    expect(lines).toEqual(["母版的块 corner ", "版式「甲/乙」的块 side ", "第 1 页的块 demo "].map(where => expect.stringContaining(`转 PPTX 时注意，${where}超出画布`)));
+  });
+
   test("放在 group 里也一样换成图；带 step 的照样逐项出现", () => {
     const dir = single({ id: "g", group: [demo({ bbox: [10, 20, 400, 200] })], bbox: [100, 100, 420, 240] }, demo({ id: "later", step: 1, enter: "fade" }));
     expect(pictures(dir).map(p => p.id)).toEqual(["demo", "later"]);

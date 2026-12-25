@@ -79,7 +79,7 @@ describe("把模板的母版和版式分开读成 forge 块", () => {
     expect(blocks[5]).toEqual({ from: 56, preset: "star5", text: "", bbox: [250, 170, 50, 50], fill: "#FFFFFF" });
   });
 
-  test("藏起来的形状不读；表格和 emf 图片读不了，成了原件：带编号、名字、位置，清单里写清是什么", () => {
+  test("藏起来的形状不读，提醒里写有几个、叫什么；表格和 emf 图片读不了，成了原件：带编号、名字、位置，清单里写清是什么", () => {
     const [extras] = parts([EXTRAS]);
     expect(rounded(extras!.blocks.slice(6))).toEqual([
       { keep: 60, name: "grid", bbox: [0, 0, 100, 50] },
@@ -90,7 +90,7 @@ describe("把模板的母版和版式分开读成 forge 块", () => {
       { id: 60, name: "grid", why: "表格" },
       { id: 57, name: "vector", why: "emf 图片" },
     ]);
-    expect(extras!.warnings).toEqual([]);
+    expect(extras!.warnings).toEqual(["模板版式「Section Header」的藏起来的形状 1 个（「secret」）没搬"]);
   });
 
   test("组里有读不了的形状，整组成原件", () => {

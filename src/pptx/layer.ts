@@ -5,7 +5,7 @@ import { PRESETS } from "./blocks/presets.ts";
 import { bulletNode, indentOf, listOf } from "./bullet.ts";
 import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
-import { core, firstMaster, shapeId } from "./masters.ts";
+import { core, firstMaster, hiddenShapes, shapeId } from "./masters.ts";
 import { tidyProps, tidyText } from "./tidy.ts";
 import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
@@ -120,7 +120,7 @@ export function readPart(presentation: Presentation, part: PartName, where: stri
   const own = background(root, scope, reader);
   const blocks = tree(root, scope, reader);
   animations(root, blocks, scope, reader);
-  lose(reader, where, unread([find(root, "p:cSld")], SHEET));
+  lose(reader, where, [...unread([find(root, "p:cSld")], SHEET), ...unseen(root)]);
   return {
     bg: own !== null && "paint" in own ? own.paint : null,
     bgImage: own !== null && "image" in own ? own.image : null,
@@ -228,6 +228,12 @@ function replaced(element: Element): string[] {
 
 export function lose(reader: Reader, where: string, items: readonly string[]): void {
   if (items.length) reader.lost.set(where, new Set([...(reader.lost.get(where) ?? []), ...items]));
+}
+
+export function unseen(root: Element): string[] {
+  const hidden = new Map(hiddenShapes(root).map(shape => [`${shapeId(shape)} ${nonVisual(core(shape)).name}`, nonVisual(core(shape)).name] as const));
+  const names = [...hidden.values()].filter(Boolean).map(name => `「${name}」`).join("、");
+  return hidden.size ? [`藏起来的形状 ${hidden.size} 个${names && `（${names}）`}`] : [];
 }
 
 export function notes({ warnings, lost }: Reader): string[] {

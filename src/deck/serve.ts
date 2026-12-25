@@ -6,6 +6,7 @@ import { roundInt, SPACE, strip, truthy } from "../python.ts";
 import { parseArgs } from "./args.ts";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
+import { assetsIn } from "./assets.ts";
 import { main as build, readText, workPage } from "./build.ts";
 import { inspect } from "./check.ts";
 import { byCodePoint, codePoints, WORD_CHARS } from "./chars.ts";
@@ -30,6 +31,7 @@ class BuildFailed extends DeckError {}
 
 class ExportRefused extends DeckError {}
 
+export const WRONG_ADDRESS = "打开的地址不对。用启动时给的那个地址打开，如 http://127.0.0.1:8765/";
 export const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
@@ -87,10 +89,9 @@ export function sameStamps(a: Stamp, b: Stamp): boolean {
 }
 
 function sources(root: string): Stamp {
-  const inside = (dir: string, keep: (rel: string) => boolean, recursive: boolean) =>
-    existsSync(dir) ? readdirSync(dir, { recursive }).map(String).filter(keep).map(rel => join(dir, rel)) : [];
-  const pages = inside(join(root, "pages"), f => f.endsWith(".html"), false);
-  const assets = inside(join(root, "assets"), () => true, true).filter(p => statSync(p).isFile());
+  const folder = join(root, "pages");
+  const pages = existsSync(folder) ? readdirSync(folder).filter(f => f.endsWith(".html")).map(f => join(folder, f)) : [];
+  const assets = assetsIn(root).files.map(path => join(root, path));
   return stamps([join(root, "deck.json"), join(root, "tokens.css"), join(root, "theme.css"), join(root, "master.html"), ...pages, ...assets]);
 }
 
@@ -633,6 +634,7 @@ export class Service {
   }
 
   handle(req: Request, ip: string): Promise<Response> | Response {
+    if (!URL.canParse(req.url)) return json(400, { error: WRONG_ADDRESS });
     const url = new URL(req.url);
     const local = LOCAL.has(ip) && LOOPBACK.test(req.headers.get("host") ?? "");
     if (req.method === "GET") {

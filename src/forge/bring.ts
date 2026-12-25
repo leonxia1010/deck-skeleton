@@ -1,5 +1,6 @@
 import { closeSync, existsSync, mkdirSync, openSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, posix } from "node:path";
+import { inAssets } from "../deck/assets.ts";
 import { BadRequest, DeckError } from "../deck/error.ts";
 import { Conflict } from "../deck/pages.ts";
 import { expandTree, isRaw, type Json, type Raw } from "./deck.ts";
@@ -7,7 +8,7 @@ import { deckRaw } from "./edit.ts";
 import { PIECES } from "./paste.ts";
 import { maybe, object, raw, text } from "./shape.ts";
 import { FILE_KEYS, filesUsed, named } from "./uses.ts";
-import { folded, HTML, inAssets, isPicture, onDisk, packNow, type Shelf } from "./webfile.ts";
+import { folded, HTML, isPicture, onDisk, packNow, type Shelf } from "./webfile.ts";
 
 type Files = ReadonlyMap<string, Buffer>;
 type Load = readonly [file: string, files: Files];
