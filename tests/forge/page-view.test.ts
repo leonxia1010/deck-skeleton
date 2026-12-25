@@ -473,20 +473,17 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       expect(raw(deck.dir, "pages/01-summary.forge").zh.blocks.find((b: { id: string }) => b.id === "title").tbox).toBe("写了一半");
     }));
 
-  test("别的程序加了一页：保存时页面操作不写、说清变了什么，外面的东西原样；刷新以后能接着做", () =>
+  test("别的程序加了一页：没存的删页照样存上，外面加的那一页原样留着、页面上也出来", () =>
     withDeck(async deck => {
       await tap(2);
       await key("Delete");
       put(deck.dir, "pages/09-extra.forge", { zh: { blocks: [] }, en: { blocks: [] } });
-      const now = files(deck.dir);
-      await key("s", { meta: true });
-      await until("说没存上", async () => (await ui.toast()).includes("这期间变了"));
-      expect([await ui.toast(), await ui.saveState(), files(deck.dir)]).toEqual(["稿子的页在这期间变了（多了 extra），页面操作没存。刷新看到新内容再改", "1 处没存上", now]);
-      await run(`window.DECK.ed.discard()`);
-      await settled();
-      expect(await list()).toEqual(FIVE);
-      await reload();
-      expect(await list()).toEqual([...FIVE, "extra"]);
+      const extra = text(deck.dir, "pages/09-extra.forge");
+      await save();
+      const left = [...FIVE.filter(name => name !== "summary"), "extra"];
+      expect(names(deck.dir).map(name => name.replace(/^\d+-/, ""))).toEqual(left);
+      expect(text(deck.dir, `pages/${names(deck.dir).at(-1)}.forge`)).toBe(extra);
+      expect(await list()).toEqual(left);
     }));
 
   test("总览跟着页面增删和顺序走；没保存的新页上不能写批注，存了就能；别处开着的同一份稿子保存后自己换成新的", () =>

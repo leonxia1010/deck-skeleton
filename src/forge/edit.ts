@@ -1447,7 +1447,9 @@ export function undoAsk(root: string, shown: Shown, asked: Asked, who: string): 
   return allOrNothing(root, shown, asked.patch.files ?? [], () => askTurnedBack(root, shown, asked, who));
 }
 
-function askTurnedBack(root: string, shown: Shown, { id, ts, by, said, page, patch }: Asked, who: string): Done {
+type AskTurn = { history: History; here: string[]; file: string; change: Change; back: Patch; turn: Turn };
+
+function askTurn(root: string, { id, ts, by, said, page, patch }: Asked, who: string): AskTurn {
   const history = readHistory(root);
   if (undoneAsks(history).has(id)) throw new Conflict("这一句带来的改动已经撤销过了");
   const here = pagesNow(root), file = here.find(f => pageName(f) === page) ?? DECK_FILE;
@@ -1455,7 +1457,21 @@ function askTurnedBack(root: string, shown: Shown, { id, ts, by, said, page, pat
   const { change, lost } = today({ id: changeId(), ts: stamp(), by: who, op: "ai-undo", file, lang: "", block: PAGE, steps: [], what: `撤销 ${by} 的改动`, ask: { id, said, patch: inverse(patch) } }, later.filter(turnsLayout));
   notStolen(root, lost, "撤销");
   if (patch.pages) editedSince(root, history, by, patch.pages);
-  const back = change.ask!.patch, { rev, ...wrote } = land(root, shown, history, turnBack(root, file, back, "撤销", trailsIn(allToday(later).map(x => x.change))("")), back.flaws, "撤销");
+  const back = change.ask!.patch;
+  return { history, here, file, change, back, turn: turnBack(root, file, back, "撤销", trailsIn(allToday(later).map(x => x.change))("")) };
+}
+
+export function askStands(root: string, asked: Asked): boolean {
+  try {
+    return movedOn(root, askTurn(root, asked, "").back.files ?? []) === undefined;
+  } catch (e) {
+    if (e instanceof DeckError) return false;
+    throw e;
+  }
+}
+
+function askTurnedBack(root: string, shown: Shown, asked: Asked, who: string): Done {
+  const { history, here, file, change, back, turn } = askTurn(root, asked, who), { rev, ...wrote } = land(root, shown, history, turn, back.flaws, "撤销");
   if (back.pages) Object.assign(back.pages, { before: here, after: wrote.pages });
   change.file = wrote.moves?.[file] ?? file;
   history.applied.push(change);
