@@ -8,7 +8,7 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { sha1, stamps } from "../deck/serve.ts";
 import type { Json, Raw } from "./deck.ts";
-import { type Asked, cellsOf, HISTORY, parseRaw, plain, readHistory, SHAPES, textKeyOf, undoneAsks, walk } from "./edit.ts";
+import { type Asked, askStands, cellsOf, HISTORY, parseRaw, plain, readHistory, SHAPES, textKeyOf, undoneAsks, walk } from "./edit.ts";
 import { PAGE, type Patch, PATCH, type Touch, type Turned } from "./patch.ts";
 import { list, maybe, object, oneOf, raw, type Shape, type Shaped, text, textOrNull } from "./shape.ts";
 import type { Finished, Texts } from "./worked.ts";
@@ -48,7 +48,7 @@ export type Did = {
 export type View = {
   id: string; thread: string; page: string | null; said: string; msgs: number; ts: string; to: { id: string; by: string } | null;
   state: State; by: string | null; taken: string | null; finished: string | null; reply: string | null;
-  did: Did[] | null; left: string[]; layout: { found: string[]; error: string | null } | null; undoable: boolean; undone: boolean;
+  did: Did[] | null; left: string[]; layout: { found: string[]; error: string | null } | null; undoable: boolean; gone: boolean; undone: boolean;
 };
 
 const now = () => new Date().toISOString();
@@ -301,10 +301,11 @@ function undoneNow(root: string): Set<string> {
 
 function viewOf(root: string, turn: Turn, undone = undoneNow(root)): View {
   const { ask, take, done } = turn, patch = done?.patch, checked = done && get(root, "checked", ask.id, CHECKED);
+  const some = patch !== undefined && !undone.has(ask.id) && (patch.touches.length > 0 || patch.pages !== undefined), undoable = some && askStands(root, askedIn(turn, patch));
   return {
     id: ask.id, thread: ask.thread.id, page: ask.page, said: ask.thread.msgs.at(-1)!.text, msgs: ask.thread.msgs.length, ts: ask.ts, to: ask.to ?? null,
     state: stateOf(turn), by: done?.by ?? take?.by ?? null, taken: take?.ts ?? null, finished: done?.ts ?? null, reply: done?.text ?? null,
-    did: patch ? didIn(patch) : null, left: done?.left ?? [], layout: checked && patch && didIn(patch).length ? { found: checked.found, error: checked.error ?? null } : null, undone: undone.has(ask.id), undoable: patch !== undefined && !undone.has(ask.id) && (patch.touches.length > 0 || patch.pages !== undefined),
+    did: patch ? didIn(patch) : null, left: done?.left ?? [], layout: checked && patch && didIn(patch).length ? { found: checked.found, error: checked.error ?? null } : null, undone: undone.has(ask.id), undoable, gone: some && !undoable,
   };
 }
 
@@ -316,8 +317,9 @@ export function overview(root: string): { waiting: Omit<Waiter, "beat">[]; asks:
 export function askedOf(root: string, id: string): Asked {
   const turn = turns(root).find(t => t.ask.id === id), patch = turn?.done?.patch;
   if (!turn?.done || !patch) throw new Conflict("没有记下这一句改了什么，撤不了。要改回去就再写一句给 AI");
-  return { id, ts: turn.done.ts, by: turn.done.by, said: turn.ask.thread.msgs.at(-1)!.text, page: turn.ask.page, patch };
+  return askedIn(turn, patch);
 }
+const askedIn = ({ ask, done }: Turn, patch: Patch): Asked => ({ id: ask.id, ts: done!.ts, by: done!.by, said: ask.thread.msgs.at(-1)!.text, page: ask.page, patch });
 
 export function unchecked(root: string): { ids: string[]; changed: boolean } {
   const seen = new Set(idsIn(root, "checked")), ids = idsIn(root, "done").filter(id => !seen.has(id));

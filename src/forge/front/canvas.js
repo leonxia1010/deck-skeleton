@@ -528,18 +528,19 @@ var picker = el('input'), picking = null;
 picker.type = 'file';
 picker.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml';
 picker.style.display = 'none';
-export function storeImage(file, near, then) {
+export function storeImage(file, near, then, failed) {
+  var gone = failed || function () {};
   if (!file) return;
-  if (!/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type)) { say('图片只能是 png、jpg、gif、webp、svg'); return; }
+  if (!/^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(file.type)) { gone(); say('图片只能是 png、jpg、gif、webp、svg'); return; }
   var reader = new FileReader(), probe = new Image();
   reader.onload = function () { probe.src = reader.result; };
   probe.onload = probe.onerror = function () {
     post('api/asset', { data: reader.result, name: file.name, near: near }).then(function (res) {
-      if (res.code !== 200) { host.toast(res.body.error || t('图没存上', 'The image was not stored'), 5000); return; }
+      if (res.code !== 200) { gone(); host.toast(res.body.error || t('图没存上', 'The image was not stored'), 5000); return; }
       if (res.body.token) applied[res.body.token] = 1;
       keepStored(res.body.src);
       then(res.body.src, probe.naturalWidth, probe.naturalHeight);
-    }, function () { host.toast(t('图没存上：本地服务停了', 'Not stored: the local server stopped'), 4000); });
+    }, function () { gone(); host.toast(t('图没存上：本地服务停了', 'Not stored: the local server stopped'), 4000); });
   };
   reader.readAsDataURL(file);
 }

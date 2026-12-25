@@ -382,6 +382,20 @@ describe("改了什么、撤销这一处", () => {
       expect(deck.text("review/changes.md")).toContain("[撤销 Codex 的改动] 「整页调一下」");
     }));
 
+  test("AI 改过的字后来又改了：撤不了的那句不给「撤销这处」，改回去就又给", () =>
+    Service.use(async deck => {
+      const ask = await taken(deck, "m1", "summary", "标题改短");
+      change(deck, SUMMARY, raw => (named(raw.zh.blocks, "title").tbox = "明年 12 家"));
+      expect(reply(deck, ask, "短了").code).toBe(0);
+      expect(await askNow(deck, ask)).toMatchObject({ undoable: true });
+      expect((await deck.change(SUMMARY, "text", { id: "title", value: "明年开 12 家" })).status).toBe(200);
+      expect(await askNow(deck, ask)).toMatchObject({ undoable: false, gone: true, undone: false });
+      expect((await deck.post("/api/undo", { ask })).status).toBe(409);
+      expect((await deck.change(SUMMARY, "text", { id: "title", value: "明年 12 家" })).status).toBe(200);
+      expect(await askNow(deck, ask)).toMatchObject({ undoable: true });
+      expect((await deck.post("/api/undo", { ask })).status).toBe(200);
+    }));
+
   test("动了母版、版式、全稿样式和别的页：一次撤完", () =>
     Service.use(async deck => {
       const before = forge(deck), ask = await taken(deck, "m1", "summary", "页脚改短，全稿正文大一号，加一个版式给销售页用");

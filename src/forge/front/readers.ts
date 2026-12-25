@@ -35,6 +35,13 @@ export function readersLabel(): string {
 
 const hereSees = (who: Readers) => who === null || who.includes(host.version()?.audience ?? who[0]!);
 const seenIn = (who: readonly string[]) => `按 V 切到${host.versions().filter(version => who.includes(version.audience)).map(versionName).join("、")}能看到`;
+export function sayUnseen(nodes: readonly Element[]): void {
+  const hidden = nodes.flatMap(node => {
+    const who = readersOf(rawOf(node)?.for);
+    return who && !hereSees(who) ? [who] : [];
+  });
+  if (hidden.length) say(`粘上了，${hidden.length < nodes.length ? `有 ${hidden.length} 样` : ""}现在看的这个版本不显示，${seenIn(hidden.flat())}`);
+}
 const done = (what: string, who: Readers, gone: string) => `${what}${words(who)}，${who && !hereSees(who) ? `${gone}${seenIn(who)}` : "⌘Z 能撤销"}`;
 const whyNot = (file: string, id: string | null, who: Readers) => {
   const list: Page[] = pagesNow(), at = indexIn(list, file), page = { ...((work as Raws)[file] ?? (raws as Raws)[file]), for: list[at]!.for as string[] | null };

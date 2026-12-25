@@ -16,7 +16,9 @@ export function mountMidway(): void {
   for (const kind of ["pointerdown", "pointerup", "click", "keydown"]) addEventListener(kind, () => void (last = performance.now()), true);
 }
 
+const inField = () => !!document.activeElement?.matches("input,textarea,select,[contenteditable]"), unfinished = () => typed() || unsaved() > 0;
+export const restingInField = () => inField() && !unfinished();
 export function midway(): boolean {
-  const inField = !!document.activeElement?.matches("input,textarea,select,[contenteditable]"), presenting = ui.view.at === "show" && ui.view.from === "edit", justNow = performance.now() - last < BREATH;
-  return pressed || justNow || inField || presenting || modalOpen() || menuOpen() || boxOpen() || ui.asking || ui.mode.is !== "idle" || typed() || busy() || unsaved() > 0;
+  const presenting = ui.view.at === "show" && ui.view.from === "edit", justNow = performance.now() - last < BREATH;
+  return pressed || justNow || inField() || presenting || modalOpen() || menuOpen() || boxOpen() || ui.asking || ui.mode.is !== "idle" || busy() || unfinished();
 }

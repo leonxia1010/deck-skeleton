@@ -1,6 +1,6 @@
 import type { View } from "../asks.ts";
 import { redraw } from "./comments.ts";
-import { applied, dirty, hold, known, landOn, layPages, local, ops, reload, save, sending, served, settle } from "./doc.js";
+import { applied, hold, known, landOn, layPages, local, reload, save, sending, served, settle, unsaved } from "./doc.js";
 import { get, post, who } from "./dom.js";
 import { openMenu, type Spot } from "./menu.ts";
 import { say } from "./notice.ts";
@@ -69,7 +69,7 @@ async function given({ id, msgs }: Thread, to?: string, again?: true): Promise<s
 
 function unsavedInTheWay(): boolean {
   commit();
-  if (sending || !(dirty().length || ops.length)) return sending;
+  if (sending || !unsaved()) return sending;
   say("先保存或放弃没保存的改动，再用这个", ["保存", save]);
   return true;
 }

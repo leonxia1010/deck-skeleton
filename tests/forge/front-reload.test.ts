@@ -92,6 +92,26 @@ describe.skipIf(!hasChrome())("外面改了稿子，不打断手上的事（真�
       expect(await hands.reloaded()).toBe(false);
     }));
 
+  const waits = (): Promise<string | null> => hands.run(`document.querySelector('#fe-banner.open .fe-said')?.textContent ?? null`);
+  const LINE = "外面改过这份稿，等你停手就更新";
+  test("光标停在讲稿框里，外面改了稿：说有改动在等，点「现在更新」马上换上", () =>
+    hands.withDeck(async dir => {
+      await hands.go("summary");
+      await hands.ui.openPanel("format");
+      await hands.clickAt(await hands.ui.noteCentre(0));
+      expect(await waits()).toBe(null);
+      aiEdits(dir);
+      await until("说了一句", async () => (await waits()) === LINE);
+      expect(await hands.reloaded()).toBe(false);
+      await hands.key("x");
+      await until("有字没存，不让一键换掉", async () => (await waits()) === null);
+      await hands.key("Backspace");
+      await until("又说了", async () => (await waits()) === LINE);
+      await hands.clickAt(await hands.on("#fe-banner .fe-main"));
+      await until("重新加载", hands.reloaded);
+      expect([await hands.here(), await waits()]).toEqual(["summary", null]);
+    }));
+
   test("按着鼠标拖到一半：不重新加载，松手后块就在松手的地方", () =>
     hands.withDeck(async dir => {
       await hands.go("summary");

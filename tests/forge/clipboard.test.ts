@@ -422,9 +422,10 @@ describe.skipIf(!hasChrome())("forge 版复制和粘贴（真浏览器）", () =
         await until("又粘一份", async () => (await ui.picked()) !== first);
         await settled();
         expect(await run(`window.DECK.web['assets/web/live.html'].includes('活的')`)).toBe(true);
-        await run(`window.oldPage = true; const say = window.DECK.toast; window.DECK.toast = (words, ...more) => { sessionStorage.setItem('said', words); say(words, ...more); }; window.DECK.ed.save()`);
-        await until("存完，网页装进来", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`).catch(midReload));
-        expect(await run(`sessionStorage.getItem('said')`)).toContain("assets/来源.md");
+        await run(`window.oldPage = true; window.DECK.ed.save()`);
+        await until("存完", () => run(`window.DECK.unsaved() === 0 && !window.DECK.busy()`));
+        await Bun.sleep(2500);
+        expect([await run(`window.oldPage`), await ui.shownToast()]).toEqual([true, expect.stringContaining("assets/来源.md")]);
         const [one, two] = blocks(there, LAST).slice(-2);
         expect(bare(one!)).toEqual({ group: [
           { image: "assets/pic-2.svg", bbox: [520, 315, 90, 60] },

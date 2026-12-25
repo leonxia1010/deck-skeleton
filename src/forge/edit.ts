@@ -107,30 +107,24 @@ export class Shown {
   private readonly texts = new Map<string, Map<string, string>>();
 
   keep(file: string, text: string): string {
-    const rev = sha1(text);
-    const kept = this.texts.get(file) ?? new Map<string, string>();
+    const rev = sha1(text), name = pageName(file);
+    const kept = this.texts.get(name) ?? new Map<string, string>();
     kept.delete(rev);
     kept.set(rev, text);
     if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
-    this.texts.set(file, kept);
+    this.texts.set(name, kept);
     return rev;
   }
 
-  move(moves: Record<string, string>): void {
-    const moved = Object.entries(moves).map(([from, to]) => [to, this.texts.get(from), from] as const);
-    for (const [, , from] of moved) this.texts.delete(from);
-    for (const [to, kept] of moved) if (kept) this.texts.set(to, kept);
-  }
-
   text(file: string, rev: string): string | undefined {
-    return this.texts.get(file)?.get(rev);
+    return this.texts.get(pageName(file))?.get(rev);
   }
 
   held(): () => void {
-    const kept = [...this.texts].map(([file, texts]) => [file, new Map(texts)] as const);
+    const kept = [...this.texts].map(([name, texts]) => [name, new Map(texts)] as const);
     return () => {
       this.texts.clear();
-      for (const [file, texts] of kept) this.texts.set(file, texts);
+      for (const [name, texts] of kept) this.texts.set(name, texts);
     };
   }
 }
@@ -734,7 +728,6 @@ function refile(history: History, moves: Record<string, string>): void {
 
 function putPages(root: string, shown: Shown, history: History, list: readonly Placed[], files?: readonly string[]): Written {
   const wrote = writePages(root, list, files);
-  shown.move(wrote.moves);
   refile(history, wrote.moves);
   return wrote;
 }
@@ -1162,6 +1155,11 @@ export function editState(root: string, shown: Shown): { revs: Record<string, st
   return { revs, raws, pages: pagesNow(root), taken: namesUsed(root, [...history.applied, ...history.undone]), undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
 }
 
+export function seenRaws(shown: Shown, { file, rev, revs = {} }: Done): Record<string, Raw> {
+  const texts = Object.entries({ [file]: rev, ...revs }).map(([f, r]) => [f, shown.text(f, r)] as const);
+  return Object.fromEntries(texts.flatMap(([f, text]) => (text === undefined ? [] : [[f, parseRaw(text, f)] as const])));
+}
+
 export function pageState(root: string, file: string, shown: Shown): { rev: string; raw: Raw } {
   checkFile(root, file);
   const text = readFileSync(join(root, file), "utf8");
@@ -1409,7 +1407,6 @@ function land(root: string, shown: Shown, history: History, { home, docs = [], e
 
 function repaged(root: string, shown: Shown, history: History, before: readonly string[]): Written {
   const pages = pagesNow(root), moves = movedPages(before, pages);
-  shown.move(moves);
   refile(history, moves);
   return { pages, moves };
 }
@@ -1451,7 +1448,9 @@ export function undoAsk(root: string, shown: Shown, asked: Asked, who: string): 
   return allOrNothing(root, shown, asked.patch.files ?? [], () => askTurnedBack(root, shown, asked, who));
 }
 
-function askTurnedBack(root: string, shown: Shown, { id, ts, by, said, page, patch }: Asked, who: string): Done {
+type AskTurn = { history: History; here: string[]; file: string; change: Change; back: Patch; turn: Turn };
+
+function askTurn(root: string, { id, ts, by, said, page, patch }: Asked, who: string): AskTurn {
   const history = readHistory(root);
   if (undoneAsks(history).has(id)) throw new Conflict("这一句带来的改动已经撤销过了");
   const here = pagesNow(root), file = here.find(f => pageName(f) === page) ?? DECK_FILE;
@@ -1459,7 +1458,21 @@ function askTurnedBack(root: string, shown: Shown, { id, ts, by, said, page, pat
   const { change, lost } = today({ id: changeId(), ts: stamp(), by: who, op: "ai-undo", file, lang: "", block: PAGE, steps: [], what: `撤销 ${by} 的改动`, ask: { id, said, patch: inverse(patch) } }, later.filter(turnsLayout));
   notStolen(root, lost, "撤销");
   if (patch.pages) editedSince(root, history, by, patch.pages);
-  const back = change.ask!.patch, { rev, ...wrote } = land(root, shown, history, turnBack(root, file, back, "撤销", trailsIn(allToday(later).map(x => x.change))("")), back.flaws, "撤销");
+  const back = change.ask!.patch;
+  return { history, here, file, change, back, turn: turnBack(root, file, back, "撤销", trailsIn(allToday(later).map(x => x.change))("")) };
+}
+
+export function askStands(root: string, asked: Asked): boolean {
+  try {
+    return movedOn(root, askTurn(root, asked, "").back.files ?? []) === undefined;
+  } catch (e) {
+    if (e instanceof DeckError) return false;
+    throw e;
+  }
+}
+
+function askTurnedBack(root: string, shown: Shown, asked: Asked, who: string): Done {
+  const { history, here, file, change, back, turn } = askTurn(root, asked, who), { rev, ...wrote } = land(root, shown, history, turn, back.flaws, "撤销");
   if (back.pages) Object.assign(back.pages, { before: here, after: wrote.pages });
   change.file = wrote.moves?.[file] ?? file;
   history.applied.push(change);
@@ -1470,7 +1483,6 @@ function askTurnedBack(root: string, shown: Shown, { id, ts, by, said, page, pat
 
 export function recordRestore(root: string, shown: Shown, by: string, file: string, restore: NonNullable<Change["restore"]>, moves: Record<string, string>): Done {
   const history = readHistory(root);
-  shown.move(moves);
   refile(history, moves);
   const change: Change = { id: changeId(), ts: stamp(), by, op: "restore", file, lang: "", block: PAGE, steps: [], what: restore.page === undefined ? "整份退回" : "退回一页", restore };
   history.applied.push(change);

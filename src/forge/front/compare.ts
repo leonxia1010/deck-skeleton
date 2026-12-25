@@ -1,5 +1,5 @@
 import type { NoteDiff } from "../note-diff.ts";
-import { el, get, stage } from "./dom.js";
+import { el, get, sectionOf, stage } from "./dom.js";
 import { dropSels, placeBox } from "./canvas.js";
 import * as host from "./host.ts";
 import { when } from "./history.js";
@@ -101,9 +101,7 @@ async function showThen(name: string): Promise<void> {
   const page = await drawn.get(name)!;
   if (!page) return void drawn.delete(name);
   if (mine !== asked) return;
-  const holder = document.createElement("template");
-  holder.innerHTML = page.secs[host.deck.langs.indexOf(lang)]!;
-  const node = holder.content.firstElementChild as HTMLElement;
+  const node = sectionOf(page.secs[host.deck.langs.indexOf(lang)]!) as HTMLElement;
   for (const mark of ["data-file", "data-page"]) node.removeAttribute(mark);
   node.className = "slide old";
   node.setAttribute("style", `${page.look};${node.getAttribute("style") ?? ""}`);

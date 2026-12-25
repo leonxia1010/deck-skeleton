@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { KEPT_AFTER_RESTORE, KEPT_AT_BUILD, KEPT_AT_PAGE_SAVE, whyUnavailable } from "../deck/archive.ts";
@@ -13,7 +13,7 @@ import { gather, lend, unload } from "./bring.ts";
 import { build, pageHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
-import { type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
+import { type Done, edit, editState, findAll, listing, pageState, preview, readHistory, redo, replaceAll, seenRaws, Shown, sourceTexts, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
 import { NotImported } from "./import.ts";
 import { noteDiff } from "./note-diff.ts";
 import { Past } from "./past.ts";
@@ -91,6 +91,7 @@ export class ForgeService {
   private paused: Promise<unknown> = Promise.resolve();
   private made = 0;
   private looking = false;
+  private readonly lent = new Map<string, number>();
   private readonly started = Date.now().toString(36);
   private readonly review: string;
   private readonly index: string;
@@ -144,9 +145,8 @@ export class ForgeService {
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
-      const patched = ours && info.web.every(page => this.web.includes(page));
       this.web = info.web;
-      this.builds.set(this.indexMtime(), patched ? tokens : null);
+      this.builds.set(this.indexMtime(), ours ? tokens : null);
       [...this.builds.keys()].slice(0, -KEEP_BUILDS).forEach(old => this.builds.delete(old));
     } catch (e) {
       failed = e;
@@ -253,6 +253,17 @@ export class ForgeService {
     }
   }
 
+  private takeBack(srcs: readonly string[]): { gone: string[]; token: string | null } {
+    for (const src of srcs) if (this.lent.has(src)) this.lent.set(src, this.lent.get(src)! - 1);
+    const used = [...sourceTexts(this.root).values(), JSON.stringify(readHistory(this.root))].join("\n");
+    const gone = [...new Set(srcs)].filter(src => this.lent.get(src) === 0 && !used.includes(src));
+    for (const src of gone) {
+      rmSync(join(this.root, src), { force: true });
+      this.lent.delete(src);
+    }
+    return { gone, token: gone.length ? this.wrote(gone) : null };
+  }
+
   private changeSource(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
     return this.answer(req, body => this.serial(() => job(body)));
   }
@@ -309,7 +320,7 @@ export class ForgeService {
     if (req.method === "POST" && WRITES.includes(path) && !LOOPBACK.test(req.headers.get("host") ?? "")) return json(403, { error: "要用 127.0.0.1 或 localhost 打开才能改。这里能看、能提意见" });
     if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => {
       const done = edit(this.root, body, this.shown);
-      return this.tokened(done, done.change !== null);
+      return { ...this.tokened(done, done.change !== null), raws: seenRaws(this.shown, done) };
     });
     if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
       const { given, pages, ...seen } = preview(this.root, body, this.shown);
@@ -317,7 +328,9 @@ export class ForgeService {
       return { ...drawn, ...seen, raws: Object.fromEntries(given) };
     });
     if (req.method === "POST" && path === "/api/asset") return this.changeSource(req, body => {
-      const { src } = storeAsset(this.root, body);
+      if (isObj(body) && Array.isArray(body.drop)) return this.takeBack(body.drop.filter(src => typeof src === "string"));
+      const from = Date.now(), { src } = storeAsset(this.root, body);
+      if (this.lent.has(src) || statSync(join(this.root, src)).birthtimeMs >= from) this.lent.set(src, (this.lent.get(src) ?? 0) + 1);
       return { src, token: this.wrote([src]) };
     });
     if (req.method === "POST" && path === "/api/bring") return this.answer(req, async body => {
@@ -355,7 +368,7 @@ export class ForgeService {
       await this.fresh();
       void this.lookOver();
       const mtime = this.indexMtime();
-      return json(200, { mtime, tokens: this.builds.get(mtime) ?? null, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
+      return json(200, { mtime, tokens: this.builds.get(mtime) ?? null, web: this.web, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
     }
     return reply(404, "not found", "text/plain");
   }

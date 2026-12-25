@@ -1,7 +1,7 @@
 import { el, get, NAME, norm, post, same, t, who } from './dom.js';
 import { isLayer, numberOf } from './address.js';
 import { redrawSide } from './comments.js';
-import { aimAt, applied, dirty, drops, hold, isList, known, landOn, layPages, local, ops, reload, save, sending, served, settle, unsaved } from './doc.js';
+import { aimAt, applied, drops, hold, isList, known, landOn, layPages, local, reload, save, sending, served, settle, unsaved } from './doc.js';
 import { keptRows, startOver } from './kept.ts';
 import { languageName } from './menus.ts';
 import { say } from './notice.ts';
@@ -15,7 +15,7 @@ var last = null, archives = null, opened = {}, shown = PER_PAGE;
 
 export function blocked() {
   commit();
-  if (!dirty().length && !ops.length) return false;
+  if (!unsaved()) return false;
   say(t('有 ' + unsaved() + ' 处没保存，先保存或放弃', unsaved() + ' unsaved, save or discard first'), [t('保存', 'Save'), save]);
   return true;
 }

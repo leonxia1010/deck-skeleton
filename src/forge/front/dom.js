@@ -9,6 +9,13 @@ export function el(tag, cls, text) {
   if (text != null) e.textContent = text;
   return e;
 }
+export function sectionOf(html) {
+  var tpl = document.createElement('template'), held = {};
+  tpl.innerHTML = html;
+  [].forEach.call(tpl.content.querySelectorAll('[data-k]'), function (n) { held[n.getAttribute('data-k')] = n.getAttribute('src'); });
+  [].forEach.call(tpl.content.querySelectorAll('[data-dup]'), function (n) { n.setAttribute('src', held[n.getAttribute('data-dup')]); });
+  return tpl.content.firstElementChild;
+}
 export function norm(s) { return s.replace(/​/g, '').replace(/[ \t\n\r\f]+/g, ' ').replace(/^ | $/g, ''); }
 export function who() { try { return (localStorage.getItem(NAME) || '').trim(); } catch (e) { return ''; } }
 export function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
