@@ -1,6 +1,6 @@
 import { cellsOf, refOf } from "./address.js";
 import { commandButton, marks } from "./buttons.ts";
-import { checkLater, fillable, fillWith, frame, hoverOn, kindOf, origin, own, round, select, selectLocked } from "./canvas.js";
+import { checkLater, fillable, fillWith, frame, hoverOn, kindOf, MIN, origin, own, round, select, selectLocked } from "./canvas.js";
 import { type CommandId, perform, usable } from "./commands.ts";
 import { act, opFor, pagesOn, rawOf } from "./doc.js";
 import { el, norm } from "./dom.js";
@@ -330,7 +330,7 @@ const SIDES = [["x", "横"], ["y", "竖"], ["w", "宽"], ["h", "高"]] as const;
 const shown = (value: number, digits = 1) => `${Math.round(value * 10 ** digits) / 10 ** digits}`;
 function geometry(node: Block): HTMLElement {
   const box: number[] = frame(node) ?? [0, 0, 0, 0], inputs = SIDES.map(([name, label], side) => {
-    const field = number(name, label, box[side]!, value => resize(node, side, value), { least: side < 2 ? -Infinity : 0 });
+    const field = number(name, label, box[side]!, value => resize(node, side, value), { least: side < 2 ? -Infinity : isLine(node) && box[5 - side]! > 0 ? 0 : MIN });
     field.prepend(el("em", "", label));
     return field;
   });

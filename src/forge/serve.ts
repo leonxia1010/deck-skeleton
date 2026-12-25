@@ -2,10 +2,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } fr
 import { basename, join } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { KEPT_AFTER_RESTORE, KEPT_AT_BUILD, KEPT_AT_PAGE_SAVE, whyUnavailable } from "../deck/archive.ts";
+import { assetsIn } from "../deck/assets.ts";
 import { reviewFile, write } from "../deck/edit.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { Conflict } from "../deck/pages.ts";
-import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
+import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps, WRONG_ADDRESS } from "../deck/serve.ts";
 import { differs, timeline } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { gather, lend, unload } from "./bring.ts";
@@ -31,10 +32,9 @@ const ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/a
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 function sources(root: string): Stamp {
-  const inside = (dir: string, keep: (rel: string) => boolean, recursive: boolean) =>
-    existsSync(dir) ? readdirSync(dir, { recursive }).map(String).filter(keep).map(rel => join(dir, rel)) : [];
-  const pages = inside(join(root, "pages"), f => f.endsWith(".forge"), false);
-  const assets = inside(join(root, "assets"), () => true, true).filter(p => statSync(p).isFile());
+  const folder = join(root, "pages");
+  const pages = existsSync(folder) ? readdirSync(folder).filter(f => f.endsWith(".forge")).map(f => join(folder, f)) : [];
+  const assets = assetsIn(root).files.map(path => join(root, path));
   return stamps([join(root, "deck.json"), join(root, DECK_FILE), ...pages, ...assets]);
 }
 
@@ -311,7 +311,7 @@ export class ForgeService {
   }
 
   async handle(req: Request, ip: string): Promise<Response> {
-    if (!URL.canParse(req.url)) return json(400, { error: "打开的地址不对。用启动时给的那个地址打开，如 http://127.0.0.1:8765/" });
+    if (!URL.canParse(req.url)) return json(400, { error: WRONG_ADDRESS });
     const url = new URL(req.url), path = url.pathname;
     const local = LOCAL.has(ip), near = local && LOOPBACK.test(req.headers.get("host") ?? "");
     if (req.method !== "GET" && foreign(req)) return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });

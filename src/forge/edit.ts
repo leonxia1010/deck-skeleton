@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
+import { strays } from "../deck/assets.ts";
 import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
 import { langName } from "../deck/build.ts";
@@ -517,7 +518,7 @@ function storeData(root: string, data: string, name: string | undefined, old: Js
 
 function insideSrc(root: string, src: string | undefined): string {
   if (typeof src !== "string" || !src || isAbsolute(src) || src.split(/[/\\]/).includes("..")) throw new BadRequest("换图要写 src（稿子目录里的路径，如 assets/x.png）或 data");
-  if (!existsSync(join(root, src))) throw new Conflict(`${src} 不在稿子目录里`);
+  if (!existsSync(join(root, src)) || strays(root, src)) throw new Conflict(`${src} 不在稿子目录里`);
   return src;
 }
 

@@ -102,22 +102,22 @@ export function placeFloat(): void {
   drawn = key || "";
   bar.hidden = !shown || !node || !bar.childNodes.length;
   if (bar.hidden) seated = "";
-  else seatBar(now, (now.is === "several" ? now.nodes : [node!]).map(screenBox));
+  else seatBar(now, now.is === "several" ? now.nodes : [node!]);
 }
-function seatBar(now: Held, boxes: readonly Box[]): void {
-  const over = around(boxes), wide = bar.offsetWidth, typing = now.is === "one" && !!now.typing;
+function seatBar(now: Held, nodes: readonly Element[]): void {
+  const over = around(nodes.map(screenBox)), wide = bar.offsetWidth, typing = now.is === "one" && !!now.typing;
   const spot = JSON.stringify([over, wide, innerWidth, innerHeight]);
   if (typing && spot === seated) return;
   seated = spot;
   const reach = now.is === "one" && now.kind === "words" ? Math.min(over.width, pageBox().width * 0.57) : over.width;
-  seat(bar, over, over.width < wide ? Math.max(over.left - 16, over.left + over.width / 2 - wide / 2) : over.left + reach / 2 - wide / 2);
+  seat(bar, nodes, over, over.width < wide ? Math.max(over.left - 16, over.left + over.width / 2 - wide / 2) : over.left + reach / 2 - wide / 2);
 }
 function drawCard(now: Held, shown: boolean): void {
   card.hidden = !shown || now.is !== "locked";
   if (now.is !== "locked" || card.hidden) return;
   card.replaceChildren(icon("lock"), el("span", "", now.layout === null ? "每一页都有" : `版式「${now.layout}」里的`), lockedButton(now.layout));
   const box = screenBox(now.node) as Box, room = roomBox();
-  seat(card, box, box.left + box.width / 2 > room.left + room.width / 2 ? box.left + box.width - card.offsetWidth : box.left);
+  seat(card, [now.node], box, box.left + box.width / 2 > room.left + room.width / 2 ? box.left + box.width - card.offsetWidth : box.left);
 }
 export const lockedButton = (layout: string | null) => commandButton("master-edit-this", "text", layout === null ? undefined : "去版式里改", "fe-main");
 
@@ -131,8 +131,8 @@ function around(boxes: readonly Box[]): Box {
   const left = Math.min(...boxes.map(b => b.left)), top = Math.min(...boxes.map(b => b.top));
   return { left, top, width: Math.max(...boxes.map(b => b.left + b.width)) - left, height: Math.max(...boxes.map(b => b.top + b.height)) - top };
 }
-function writing(): Box[] {
-  const walk = document.createTreeWalker(host.current().el, NodeFilter.SHOW_TEXT), range = document.createRange(), found: Box[] = [];
+function writing(within: Element = host.current().el): Box[] {
+  const walk = document.createTreeWalker(within, NodeFilter.SHOW_TEXT), range = document.createRange(), found: Box[] = [];
   while (walk.nextNode()) {
     if (!walk.currentNode.textContent!.trim()) continue;
     range.selectNodeContents(walk.currentNode);
@@ -141,9 +141,9 @@ function writing(): Box[] {
   return found;
 }
 
-function seat(node: HTMLElement, over: Box, startAt: number): void {
+function seat(node: HTMLElement, chosen: readonly Element[], over: Box, startAt: number): void {
   const width = node.offsetWidth, height = node.offsetHeight, room = roomBox(), page = pageBox(), pageEnd = page.top + page.height;
-  const solid = [...writing(), ...[...document.querySelectorAll("#fe-banner.open")].map(banner => grow(boxOf(banner), EDGE))], pins = [...document.querySelectorAll("#rv-pins .rv-pin")].map(pin => grow(boxOf(pin), 8));
+  const own = chosen.flatMap(writing), solid = [...writing(), ...[...document.querySelectorAll("#fe-banner.open")].map(banner => grow(boxOf(banner), EDGE))], pins = [...document.querySelectorAll("#rv-pins .rv-pin")].map(pin => grow(boxOf(pin), 8));
   const headroom = over.top - page.top - height, above = over.top - height - (headroom >= 8 ? Math.min(GAP, headroom / 2) : GAP), below = over.top + over.height + GAP, middle = over.top + over.height / 2 - height / 2;
   const [near, far] = slides(over, width, startAt, room.width), row = (lefts: readonly number[], top: number) => lefts.map(left => ({ left, top }));
   const spots = [
@@ -156,14 +156,14 @@ function seat(node: HTMLElement, over: Box, startAt: number): void {
     ...row(far, below),
   ];
   const straddles = ({ top }: Box) => [page.top, pageEnd].some(line => top < line && top + height > line);
-  let best: { readonly at: Box; readonly cost: readonly number[] } | null = null;
-  for (const spot of spots) {
+  const weigh = (spot: { readonly left: number; readonly top: number }) => {
     const at: Box = { width, height, left: clamp(spot.left, room.left + EDGE, room.left + room.width - width - EDGE), top: clamp(spot.top, room.top + EDGE, room.top + room.height - height - EDGE) };
-    const cost = [covered(at, solid), straddles(at) || lap(at, grow(over, 3)) ? 1 : 0, covered(at, pins)];
-    if (!best || cheaper(cost, best.cost)) best = { at, cost };
-  }
-  node.style.left = `${best!.at.left}px`;
-  node.style.top = `${best!.at.top}px`;
+    return { at, cost: [covered(at, own), covered(at, solid), straddles(at) || lap(at, grow(over, 3)) ? 1 : 0, covered(at, pins)] };
+  };
+  const best = (among: typeof spots) => among.map(weigh).reduce((least, one) => (cheaper(one.cost, least.cost) ? one : least)), beside = best(spots);
+  const { at } = beside.cost[0]! > 0 ? best([...spots, ...row(near, page.top - height - TIGHT), ...row(near, pageEnd + TIGHT)]) : beside;
+  node.style.left = `${at.left}px`;
+  node.style.top = `${at.top}px`;
 }
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 function cheaper(cost: readonly number[], than: readonly number[]): boolean {

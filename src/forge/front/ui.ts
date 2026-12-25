@@ -1,7 +1,7 @@
 import { addr, DECK_FILE, isLayer, layersIn, sameWhere, whereOf } from "./address.js";
 import { dropSels, followSels, placeBox } from "./canvas.js";
 import { drawAsk } from "./ask.ts";
-import { refresh, room } from "./chrome.ts";
+import { refresh, room, showZoom } from "./chrome.ts";
 import { flip, lookingBack } from "./compare.ts";
 import { followPage, offered, redrawSide, showMode, showSide } from "./comments.ts";
 import { stage, t } from "./dom.js";
@@ -193,13 +193,13 @@ function remember(): void {
 export function rememberedLayer(): Where | null {
   return remembered(REMEMBERED);
 }
-function keep(key: string, value: unknown): void {
+export function keep(key: string, value: unknown): void {
   try {
     if (value === null) sessionStorage.removeItem(key);
     else sessionStorage.setItem(key, JSON.stringify(value));
   } catch {}
 }
-function remembered<T>(key: string): T | null {
+export function remembered<T>(key: string): T | null {
   try {
     return JSON.parse(sessionStorage.getItem(key) ?? "null");
   } catch {
@@ -263,10 +263,17 @@ function onScreenChange(): void {
   refresh();
 }
 
+const SIDE = "rv-open", PANELS: readonly Panel[] = ["comments", "format", "history"];
+const keptSide = remembered<Panel | 1>(SIDE);
+export function reopenSide(): void {
+  const panel = PANELS.find(name => name === keptSide) ?? "comments";
+  if (keptSide && !side && offered(panel)) openSide(panel);
+}
 export function openSide(panel: Panel): void {
   settleNote();
   const wasOpen = side !== null;
   side = lastSide = offered(panel) ? panel : "comments";
+  keep(SIDE, side);
   if (wasOpen) return redrawSide();
   slide();
   showSide();
@@ -275,6 +282,7 @@ export function closeSide(): void {
   if (!side) return;
   settleNote();
   side = null;
+  keep(SIDE, null);
   enter({ is: "idle" });
   slide();
   showSide();
@@ -352,6 +360,7 @@ function frameChanged(): void {
 }
 function reframe(): void {
   host.fit();
+  showZoom();
   placeBox();
   followPage();
 }

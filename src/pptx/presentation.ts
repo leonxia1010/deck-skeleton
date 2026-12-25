@@ -213,7 +213,7 @@ export const COORDINATE = [-27273042329600n, 27273042316900n] as const;
 export const POSITIVE_COORDINATE = [0n, 27273042316900n] as const;
 const TABLE_URI = "http://schemas.openxmlformats.org/drawingml/2006/table";
 const CHART_URI = "http://schemas.openxmlformats.org/drawingml/2006/chart";
-const DEFAULT_TABLE_STYLE = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
+export const DEFAULT_TABLE_STYLE = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
 const SHAPE_STYLE = (line: number, fill: number, effect: number, font: string) =>
   `<p:style><a:lnRef idx="${line}"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="${fill}"><a:schemeClr val="accent1"/></a:fillRef>` +
   `<a:effectRef idx="${effect}"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="${font}"/></a:fontRef></p:style>`;

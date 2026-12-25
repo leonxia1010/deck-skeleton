@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { background, boxOf, label, type Layer, LINES, lose, nonVisual, notes, readerOf, readShape, ROOT, type Reader, type Scope, type ShapeReader, Unreadable, warnOnce } from "./layer.ts";
+import { background, boxOf, label, type Layer, LINES, lose, nonVisual, notes, readerOf, readShape, ROOT, type Reader, type Scope, type ShapeReader, Unreadable, unseen, warnOnce } from "./layer.ts";
 import { core, shapeId, SHAPES } from "./masters.ts";
 import { elements, find, findAll, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
@@ -51,7 +51,7 @@ export function readSlide(presentation: Presentation, part: PartName, where: str
   const say = (message: string) => warnOnce(reader, `${where}：${message}`);
   if (pkg.rels(part).some(({ type }) => type.endsWith("/themeOverride"))) say("这一页自己换过一套主题色，没搬，颜色照整份稿子的");
   const drawn = elements(find(find(root, "p:cSld")!, "p:spTree")!).filter(element => SHAPES.has(element.localName ?? "")).map(element => ({ id: shapeId(element), name: nonVisual(core(element)).name, shape: core(element), blocks: read(element, scope, reader) }));
-  lose(reader, where, unread([root], PAGE));
+  lose(reader, where, [...unread([root], PAGE), ...unseen(root)]);
   const blocks = moved(root, drawn, say), transition = transitionIn(root, say);
   return {
     layout,

@@ -132,9 +132,9 @@ export function applyText(txBody: Element, content: Json, block: Block, ctx: Con
 }
 
 export function finish(shape: Element, block: Block, kind: string, bbox: BBox, ctx: Context, hasText = false): void {
-  const id = block.id;
-  if (typeof id === "string" && id) setShapeName(shape, id);
-  record(ctx, kind, bbox, hasText);
+  const id = typeof block.id === "string" && block.id ? block.id : null;
+  if (id !== null) setShapeName(shape, id);
+  record(ctx, bbox, hasText, id);
   const ignored = UNSUPPORTED.filter(key => Object.hasOwn(block, key));
   if (ignored.length) warn(ctx, `unsupported properties ignored on ${kind}: ${ignored.join(", ")}`);
 }

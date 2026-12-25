@@ -7,6 +7,7 @@ import { action } from "./fields.ts";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { openMenu } from "./menu.ts";
+import { modalOpen } from "./modal.ts";
 import { draw, part, redrawing, section, symbol, undoneFrom, wired } from "./props.ts";
 import { readerChoices, words } from "./readers.ts";
 
@@ -32,6 +33,13 @@ export function settleNote(keep = true): number | null {
   if (!keep) area.value = area.dataset.was!;
   area.blur();
   return gone;
+}
+export function keepNote(run: () => void): void {
+  const area = typingIn(), from = area?.selectionStart ?? 0, to = area?.selectionEnd ?? 0;
+  run();
+  if (!area?.isConnected || modalOpen()) return;
+  area.focus();
+  area.setSelectionRange(from, to);
 }
 function settledAt(at: number): number | null {
   const gone = settleNote();

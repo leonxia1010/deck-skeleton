@@ -66,6 +66,14 @@ describe("网页块转成 PPTX", () => {
     expect(Buffer.from(pic!.image).equals(PNG)).toBe(true);
   });
 
+  test("没有静止图又没有浏览器，网页块有一部分在画布外面：提醒说的是人话，点名第几页哪一块；母版和版式上的字块也一样", () => {
+    const out = { tbox: "画布外", bbox: [-50, 10, 100, 20] }, layouts = { "甲/乙": { zh: [{ id: "side", ...out }] } };
+    const dir = deck([{ layout: "甲/乙", ...page(demo({ poster: undefined, bbox: [900, 480, 200, 200] })) }]);
+    put(dir, { "deck.forge": JSON.stringify({ ...DECK, master: { zh: [{ id: "corner", ...out }] }, layouts }) });
+    const lines = said(dir, ["pptx", dir, "-o", join(dir, "out.pptx")], noBrowser()).split("\n").filter(line => /超出画布|extends beyond/.test(line));
+    expect(lines).toEqual(["母版的块 corner ", "版式「甲/乙」的块 side ", "第 1 页的块 demo "].map(where => expect.stringContaining(`转 PPTX 时注意，${where}超出画布`)));
+  });
+
   test("放在 group 里也一样换成图；带 step 的照样逐项出现", () => {
     const dir = single({ id: "g", group: [demo({ bbox: [10, 20, 400, 200] })], bbox: [100, 100, 420, 240] }, demo({ id: "later", step: 1, enter: "fade" }));
     expect(pictures(dir).map(p => p.id)).toEqual(["demo", "later"]);
@@ -359,10 +367,14 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
     await chrome.call("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name, windowsVirtualKeyCode: code, ...(text && { text }) }, session);
     await chrome.call("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code }, session);
   }
-  async function serving(dir: string, body: (base: string) => Promise<void>): Promise<void> {
+  async function serving(dir: string, body: (base: string) => Promise<void>, late = 0): Promise<void> {
     const service = new ForgeService(dir);
     await service.start();
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+    const answer = async (req: Request) => {
+      if (late && req.url.endsWith("/api/edit")) await Bun.sleep(late);
+      return service.handle(req, "127.0.0.1");
+    };
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: answer });
     try {
       await body(`http://127.0.0.1:${server.port}`);
     } finally {
@@ -447,6 +459,32 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
     await key("ArrowRight");
     await run(`window.DECK.still()`);
     expect(await run(`log`)).toEqual(["活 p1", "停 p1", "活 p2", "停 p2"]);
+  });
+
+  test.each([["服务马上答", 0], ["服务过 1.5 秒才答", 1500]])("在编辑视图里打开，%s：块里的网页一下都没跑过；同一份稿子用放映打开照样活", async (_, late) =>
+    serving(deck([page(demo())]), async base => {
+      for (let round = 0; round < 4; round++) {
+        await open(`${base}/?nofs&round=${round}#1`);
+        await until("进编辑视图", () => ui.editing());
+        await Bun.sleep(300);
+        expect([await run(alive), await run(`heard`)]).toEqual([[], []]);
+      }
+      await open(`${base}/?show&nofs#1`);
+      await until("放映时活", () => heard("tick"));
+    }, late));
+
+  test("别的电脑打开、服务里没有改稿的接口：只能看，块里的网页照样活", async () => {
+    const service = new ForgeService(deck([page(demo())]));
+    await service.start();
+    for (const [ip, gone] of [["192.168.1.20", false], ["127.0.0.1", true]] as const) {
+      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => (gone && req.url.endsWith("/api/edit") ? new Response("{}", { status: 404 }) : service.handle(req, ip)) });
+      try {
+        await open(`http://127.0.0.1:${server.port}/?nofs#1`);
+        await until("活起来", () => heard("tick"));
+      } finally {
+        server.stop(true);
+      }
+    }
   });
 
   test("编辑视图里是静止图，能选中、拖、标给谁看、删；切到放映才活", async () => {

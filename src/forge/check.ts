@@ -1,5 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { assetsIn } from "../deck/assets.ts";
 import { readText } from "../deck/build.ts";
 import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
@@ -11,6 +12,11 @@ import { type Overflow, overflowScript, overflowText } from "./web/overflow.ts";
 import { SCALE } from "./web/paint.ts";
 
 type Found = { page: string; n: number; found: { kind: string; text: string }[] };
+
+function strayLinks(root: string): string[] {
+  const { stray } = assetsIn(root);
+  return stray.length ? [`${stray.join("、")} 是链接，指到稿子目录外面，或者指的文件已经不在。把稿子拷给别人时带不上它。把文件本身放进 assets/，不要了就删掉`] : [];
+}
 
 export async function check(root: string, lang: string | null, say: (line: string) => void = line => console.log(line)): Promise<string[]> {
   const deck = loadDeck(root);
@@ -24,7 +30,7 @@ export async function check(root: string, lang: string | null, say: (line: strin
   const chrome = Chrome.within(work.path);
   const changed = drift(deck), kept = keptLine(deck);
   if (kept) say(kept);
-  const lines: string[] = [...(changed ? [changed] : []), ...motionProblems(deck)];
+  const lines: string[] = [...(changed ? [changed] : []), ...motionProblems(deck), ...strayLinks(root)];
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {

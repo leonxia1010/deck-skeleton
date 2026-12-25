@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, posix } from "node:path";
 import { lstrip, rstrip, SPACE, splitWhitespace, strip, truthy } from "../python.ts";
+import { inAssets, strays } from "./assets.ts";
 import { FOR_ATTR, lintPage, pageFiles, readText, splitext, themeColors } from "./build.ts";
 import type { Config } from "./config.ts";
 import { byCodePoint, DIGIT, ENDS, S, STARTS, WORD_CHARS } from "./chars.ts";
@@ -746,11 +747,11 @@ export function storedImage(root: string, oldSrc: string, name: string, kind: st
   const exts = IMAGE_TYPES.get(kind);
   if (!exts) throw new Conflict("图片只能是 png、jpg、gif、webp、svg");
   ext = exts.includes(ext.toLowerCase()) ? ext : exts[0]!;
-  const parts = posixParts(oldSrc);
-  const folder = oldSrc.startsWith("assets/") && !parts.includes("..") ? parts.slice(0, -1).join("/") : "assets";
+  const folder = inAssets(oldSrc) ? posix.dirname(oldSrc) : "assets";
+  if (strays(root, folder)) throw new Conflict(`图没存：${folder} 是个链接，或者在链接里，指到稿子目录外面。把链接换成真的文件夹，再选一次图`);
   for (let n = 1; ; n++) {
-    const file = `${stem}${n === 1 ? "" : `-${n}`}${ext.toLowerCase()}`;
-    const rel = folder ? `${folder}/${file}` : file;
+    const rel = `${folder}/${stem}${n === 1 ? "" : `-${n}`}${ext.toLowerCase()}`;
+    if (strays(root, rel)) continue;
     const full = join(root, rel);
     if (!existsSync(full)) {
       mkdirSync(dirname(full), { recursive: true });

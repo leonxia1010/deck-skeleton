@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { builtConfig, EN, locate, newDeck, stamped, until, ZH, type At, type Deck, type Server } from "./harness.ts";
@@ -988,6 +988,32 @@ describe("Served", () => {
       expect([host, (await s.post("/api/save", { by: "小王", edits }, via(host))).status]).toEqual([host, 200]);
       text = host;
     }
+  });
+
+  test("请求头里的地址写坏了：说地址不对，不是出错", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve();
+    for (const host of [`127.0.0.1:${s.port}@evil.com`, "a b", "127.0.0.1:99999"]) {
+      const how = { headers: { Host: host } };
+      for (const path of ["/", "/api/mtime"]) expect([host, path, await s.get(path, how)]).toEqual([host, path, { status: 400, body: { error: expect.stringContaining("地址不对") } }]);
+      expect((await s.post("/api/save", {}, how)).status).toBe(400);
+    }
+  });
+
+  test("assets/ 里有断了的链接，服务照样起来；换图时不顺着链接往稿子外面写，说出是哪个文件夹", async () => {
+    await using deck = newDeck();
+    const outside = join(deck.tmp, "outside");
+    mkdirSync(outside);
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    writeFileSync(join(outside, "theirs.png"), Buffer.from(png, "base64"));
+    symlinkSync(join(outside, "none.png"), deck.path("assets/gone.png"));
+    symlinkSync(outside, deck.path("assets/away"));
+    deck.swap("text", UL, `    <img src="assets/away/theirs.png" alt="">\n${UL}`);
+    const s = await deck.serve();
+    const before = deck.page("text");
+    const got = await s.post("/api/save", { by: "", edits: [{ page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "img" }), image: { data: `data:image/png;base64,${png}`, name: "新图.png" } }] });
+    expect(JSON.stringify(got.body)).toContain("assets/away 是个链接");
+    expect([deck.page("text"), readdirSync(outside)]).toEqual([before, ["theirs.png"]]);
   });
 
   test("全部替换先列出来，再写", async () => {
