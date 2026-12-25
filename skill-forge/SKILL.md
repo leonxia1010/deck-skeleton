@@ -1,6 +1,6 @@
 ---
 name: deck-forge
-description: forge 版演示稿骨架：稿子写成 forge（JSON），网页和 PPTX 从同一份源画出来，所以两边对得上。一条命令新建稿子，拼成断网可放的单文件，自带翻页、触屏、全屏、中英切换、总览、按版本看、讲者备注和讲者视图、批注，一条命令转成 PPTX、PDF、发出去的网页，还能查字有没有超出框。新建 forge 版演示稿，或在用本骨架建的稿子（目录里有 deck.forge 和 skeleton/VERSION）里写页面、拼装、收审稿意见、守着网页改稿、转 PPT、升级骨架时使用。不管故事线、文案和视觉风格。
+description: forge 版演示稿骨架：稿子写成 forge（JSON），网页和 PPTX 从同一份源画出来，所以两边对得上。一条命令新建稿子，也能把现成的 PPTX 整份变成稿子，拼成断网可放的单文件，自带翻页、触屏、全屏、中英切换、总览、按版本看、讲者备注和讲者视图、批注，一条命令转成 PPTX、PDF、发出去的网页，还能查字有没有超出框。新建 forge 版演示稿，把一份 PPT 搬进来接着改，或在用本骨架建的稿子（目录里有 deck.forge 和 skeleton/VERSION）里写页面、拼装、收审稿意见、守着网页改稿、转 PPT、升级骨架时使用。不管故事线、文案和视觉风格。
 ---
 
 # deck-forge
@@ -16,6 +16,9 @@ description: forge 版演示稿骨架：稿子写成 forge（JSON），网页和
 ```sh
 # 新建稿子（目录必须不存在或是空的）。示范稿是中英双语；只要中文加 --langs zh
 bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js new <稿子目录> --title "标题"
+
+# 把现成的 PPTX 整份变成稿子：一页 PPT 一个页面文件，位置、大小、颜色、字、讲稿、隐藏页都带过来，打印搬了什么、哪些没搬。只有一种语言，默认中文，英文稿加 --langs en
+bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js new <稿子目录> --from <原稿.pptx>
 
 # 拼工作版 index.html（在稿子目录里跑）：全部语言、全部版本、讲稿、批注都在里面
 bun skeleton/cli.js build
@@ -65,6 +68,15 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 ## 写页面之前
 
 先读 `references/forge-conventions.md`。它规定文件怎么放、块怎么写、颜色和字号怎么引用名字、页码、双语、讲稿、母版和版式、客户模板。示范稿就是照它写的。
+
+## 用户给了一份现成的 PPT
+
+用户说「把这份 PPT 搬进来」「照这份 PPT 接着改」时，跑 `new <稿子目录> --from <原稿.pptx>`，不要一页页照着重画。
+
+1. 跑完读它打印的清单。「没搬」是没过来的块，写着第几页、叫什么、为什么；页面上原来的位置有一个虚线框，只有对内版看得到。「注意」是搬过来但和原稿不完全一样的地方。
+2. 把「没搬」逐条告诉用户，问要不要在稿子里重做。做好以后删掉那个虚线框。
+3. 跑 `check`，再打开 `index.html` 对着原稿翻一遍。
+4. 之后和别的稿子一样改。能搬什么、不能搬什么见 `references/forge-conventions.md` 的「把现成的 PPTX 变成稿子」。
 
 ## 做稿子的规矩
 
