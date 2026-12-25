@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { formatForge } from "../../src/forge/format.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
 
 const PAGE = "02-summary.forge", LAST = "05-next.forge";
@@ -108,12 +108,16 @@ async function withDeck(body: (dir: string) => Promise<void>, prep: (dir: string
 }
 
 describe.skipIf(!hasChrome())("forge 版复制和粘贴（真浏览器）", () => {
+  const browser = process.env.CHROME;
   beforeAll(async () => {
     chrome = Chrome.open(tempDir("forge-clipboard-chrome-"));
     session = await openPage(chrome);
     await chrome.call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, session);
+    process.env.CHROME = join(REPO, "tests", "fake-browser.ts");
   });
   afterAll(async () => {
+    if (browser === undefined) delete process.env.CHROME;
+    else process.env.CHROME = browser;
     await chrome?.close();
     cleanUp();
   });
