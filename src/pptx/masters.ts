@@ -13,7 +13,7 @@ import type { Block, Document, Layer, LayoutRef, Panel } from "./schema.ts";
 import { blankLayout } from "./template.ts";
 import { retarget } from "./timing.ts";
 
-const SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
+export const SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
 const BARE: Layer = { from: null, bg_color: null, bg_image: null, master: true, as_is: false, blocks: [] };
 const PAGE_MARK = "‹#›";
 

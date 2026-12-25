@@ -52,6 +52,12 @@ export function drawn(rendered: Rendered, slide: number): unknown[] {
   return shapes(root).map(shape => plain(shape, rendered, rels));
 }
 
+export function moves(rendered: Rendered, slide: number): unknown[] {
+  const root = rendered.slides[slide]!, order = new Map(shapes(root).map((shape, k) => [children(children(shape)[0]!)[0]!.getAttribute("id"), k]));
+  const at = (node: Element): unknown[] => [node.localName, Object.fromEntries(Array.from(node.attributes).map(({ name, value }) => [name, name === "spid" ? order.get(value) : value])), ...children(node).map(at)];
+  return children(root).filter(node => ["transition", "AlternateContent", "timing"].includes(node.localName!)).map(at);
+}
+
 function plain(node: Element, rendered: Rendered, rels: () => ReturnType<Rendered["rels"]>): unknown[] {
   const attributes = Array.from(node.attributes).filter(({ name }) => said(node, name)).map(({ name, value }): [string, unknown] => {
     if (name.startsWith("r:")) return [name, target(rels()[value]!, rendered)];

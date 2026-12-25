@@ -1,17 +1,18 @@
 import type { Element } from "@xmldom/xmldom";
-import { background, boxOf, type Layer, nonVisual, readerOf, readShape, ROOT, type Reader, type Scope, type ShapeReader, Unreadable } from "./layer.ts";
-import { core, shapeId } from "./masters.ts";
+import { background, boxOf, type Layer, nonVisual, readerOf, readShape, ROOT, type Reader, type Scope, type ShapeReader, Unreadable, warnOnce } from "./layer.ts";
+import { core, shapeId, SHAPES } from "./masters.ts";
 import { elements, find, findAll, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { heritage, textIn } from "./placeholder.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block } from "./schema.ts";
 import { readChart } from "./slide-chart.ts";
+import { moved, transitionIn } from "./slide-motion.ts";
 import { readTable } from "./slide-table.ts";
 import type { Theme } from "./theme.ts";
 
 export const PAGE_IMAGES = "assets/pages";
-export type Slide = Readonly<{ layout: PartName; hidden: boolean; master: boolean; title: string | null; notes: string }> & Omit<Layer, "bgImage" | "pageNumber">;
+export type Slide = Readonly<{ layout: PartName; hidden: boolean; master: boolean; title: string | null; notes: string; transition: string | null }> & Omit<Layer, "bgImage" | "pageNumber">;
 
 const NEW_CHART = "http://schemas.microsoft.com/office/drawing/2014/chartex";
 const MISSING = { st: "12pt, #666666", alignment: "center", v_alignment: "center", stroke: "#999999", line_width: 0.75, dash: "dashed", for: ["internal"] };
@@ -36,7 +37,9 @@ export function readSlide(presentation: Presentation, part: PartName, where: str
   const reader = readerOf(presentation, master, theme, { read, imageDir: PAGE_IMAGES });
   const scope: Scope = { part, where, frame: ROOT, groupFill: undefined };
   const ground = background(root, scope, reader);
-  const blocks = elements(find(find(root, "p:cSld")!, "p:spTree")!).flatMap(element => read(element, scope, reader));
+  const say = (message: string) => warnOnce(reader, `${where}：${message}`);
+  const drawn = elements(find(find(root, "p:cSld")!, "p:spTree")!).filter(element => SHAPES.has(element.localName ?? "")).map(element => ({ id: shapeId(element), name: nonVisual(core(element)).name, shape: core(element), blocks: read(element, scope, reader) }));
+  const blocks = moved(root, drawn, say);
   return {
     layout,
     hidden: root.getAttribute("show") === "0",
@@ -45,6 +48,7 @@ export function readSlide(presentation: Presentation, part: PartName, where: str
     bg: ground !== null && "paint" in ground ? ground.paint : null,
     blocks: ground !== null && "image" in ground ? [backdrop(ground.image, presentation, reader, where), ...blocks] : blocks,
     notes: notesOf(presentation.notes({ part, root })),
+    transition: transitionIn(root, say),
     images: reader.images,
     kept: reader.kept,
     warnings: reader.warnings,

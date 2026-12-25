@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findAll, FIXTURES, shapes, text } from "../forge.ts";
 import { spawn, tempDir } from "../harness.ts";
-import { drawn, exportDeck, FORGE_CLI, importDeck, type Imported, type Raw, roundTrip } from "../roundtrip.ts";
+import { drawn, exportDeck, FORGE_CLI, importDeck, type Imported, moves, type Raw, roundTrip } from "../roundtrip.ts";
 import { box, frame, picture, rel, sp, withSlides, words, xfrm } from "../slides.ts";
 import { BRAND, NIGHT, PNG_BASE64, twoMasters } from "../template.ts";
 
@@ -13,7 +13,10 @@ const page = (blocks: Raw[], header: Raw = {}): Raw => ({ schema_version: "forge
 function same(document: Raw, assets: Record<string, Uint8Array> = {}): Raw[] {
   const { before, back, after } = roundTrip(document, assets);
   expect(back.pages).toHaveLength(document.panels.length);
-  document.panels.forEach((_: Raw, k: number) => expect(drawn(after, k)).toEqual(drawn(before, k)));
+  document.panels.forEach((_: Raw, k: number) => {
+    expect(drawn(after, k)).toEqual(drawn(before, k));
+    expect(moves(after, k)).toEqual(moves(before, k));
+  });
   return back.pages.map(raw => raw.zh);
 }
 
@@ -298,6 +301,59 @@ describe("PowerPoint 自己的图表", () => {
       expect(back.pages[k]!.zh.blocks).toMatchObject([{ id: "b5", rect: `${why}「图」没搬过来`, bbox: [100, 100, 400, 200], for: ["internal"] }, { id: "b6", bbox: [10, 10, 50, 20] }]);
     });
     expect(back.pages[5]!.zh.blocks[0].chart.type).toBe("bar");
+  });
+});
+
+describe("翻页效果和逐项出现", () => {
+  const paged = (blocks: Raw[], effect?: string): Raw => ({ blocks, ...(effect ? { transition: { effect } } : {}) });
+  const at = (k: number) => [10 + k * 110, 10, 100, 60];
+
+  test("画一遍、导入、再画一遍：三种翻页效果；第几下、怎么出来、一段一段出来", () => {
+    const [first] = same({
+      ...page([]),
+      panels: [
+        paged([
+          { rect: "", bbox: at(0), fill: "#accent1", step: 1, enter: "fly-left" },
+          { tbox: [{ text: "第一条" }, { text: "" }, { text: "第二条" }], bbox: at(1), step: 2, build: "paragraph" },
+          { rect: "", bbox: at(2), fill: "#accent2", step: 3, enter: "zoom" },
+          { rect: "甲\n乙", bbox: at(3), fill: "#accent3", step: 4, enter: "wipe-top", build: "paragraph" },
+          { group: [{ rect: "", bbox: [0, 0, 40, 40], fill: "#accent1" }], local_coord: true, bbox: at(4), step: 6, enter: "appear" },
+          { tbox: "一直在", bbox: at(5) },
+        ], "fade"),
+        paged([{ rect: "", bbox: at(0), fill: "#accent1" }], "push"),
+        paged([{ rect: "", bbox: at(1), fill: "#accent1" }], "morph"),
+      ],
+    });
+    expect(first!.blocks.map(({ step, enter, build }: Raw) => [step, enter, build])).toEqual([[1, "fly-left", undefined], [2, undefined, "paragraph"], [3, "zoom", undefined], [4, "wipe-top", "paragraph"], [6, "appear", undefined], [undefined, undefined, undefined]]);
+  });
+
+  test("PowerPoint 里对不上的：没有的翻页效果、自动开始、退出和强调、别的进场动画、组里的块、次序对不上的段落，逐条点名", () => {
+    let id = 100;
+    const effect = (spid: number, node: string, preset = 10, kind = "entr", range = "") =>
+      `<p:par><p:cTn id="${++id}" presetID="${preset}" presetClass="${kind}" presetSubtype="0" nodeType="${node}"><p:childTnLst><p:set><p:cBhvr><p:cTn id="${++id}"/><p:tgtEl><p:spTgt spid="${spid}">${range && `<p:txEl><p:pRg st="${range}" end="${range}"/></p:txEl>`}</p:spTgt></p:tgtEl></p:cBhvr></p:set></p:childTnLst></p:cTn></p:par>`;
+    const click = (...effects: string[]) => `<p:par><p:cTn id="${++id}"><p:childTnLst><p:par><p:cTn id="${++id}"><p:childTnLst>${effects.join("")}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>`;
+    const timing = `<p:timing><p:tnLst><p:par><p:cTn id="1" nodeType="tmRoot"><p:childTnLst><p:seq><p:cTn id="2" nodeType="mainSeq"><p:childTnLst>${[
+      click(effect(2, "afterEffect")),
+      click(effect(3, "clickEffect", 1, "exit")),
+      click(effect(3, "clickEffect", 31), effect(4, "afterEffect", 1)),
+      click(effect(11, "clickEffect")),
+      click(effect(5, "clickEffect", 1, "entr", "1")),
+      click(effect(5, "clickEffect", 1, "entr", "0")),
+      click(effect(6, "clickEffect", 1)),
+    ].join("")}</p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>`;
+    const group = `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="10" name="一组"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>${xfrm([0, 300, 100, 80])}</p:grpSpPr>${box(11, "组里的", [0, 0, 50, 40])}</p:grpSp>`;
+    const back = made([{
+      shapes: [box(2, "自己来的", [0, 0, 50, 20]), box(3, "换一种", [0, 30, 50, 20]), box(4, "跟着来", [0, 60, 50, 20]), box(5, "倒着来", [0, 90, 50, 40], "EEEEEE", words("甲") + words("乙")), box(6, "末一个", [0, 140, 50, 20]), group].join(""),
+      tail: `<p:transition advTm="3000"><p:wipe/></p:transition>${timing}`,
+    }]);
+    expect(back.pages[0]!.transition).toBeUndefined();
+    expect(back.pages[0]!.zh.blocks.map(({ id: name, step, enter, build }: Raw) => [name, step, enter, build])).toEqual([
+      ["b2", undefined, undefined, undefined], ["b3", 1, undefined, undefined], ["b4", 1, "appear", undefined], ["b5", 2, "appear", undefined], ["b6", 3, "appear", undefined], ["b10", undefined, undefined, undefined],
+    ]);
+    for (const said of [
+      "翻页效果「wipe」没有对应的，没搬", "到时间自动翻页的设置没搬", "一进页就自己动的动画没搬", "强调、退出、沿路径走这几类动画没搬", "一个接一个自动出来的，搬成了点一下一起出来",
+      "「换一种」出来的动画没有对应的，换成了淡入", "「组里的」在组里，组里的块不能单独出来", "「倒着来」一段一段出来的次序对不上，搬成了整块一起出来",
+    ]) expect(back.out).toContain(said);
   });
 });
 

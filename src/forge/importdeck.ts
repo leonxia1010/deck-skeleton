@@ -8,6 +8,7 @@ import { readSlide, type Slide, slideParts } from "../pptx/slide.ts";
 import { DECK_FILE, isRaw, type From, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { listed, refKey, themeOf } from "./import.ts";
+import { TRANSITIONS } from "./motion.ts";
 import { writePages } from "./pages.ts";
 
 const NAME_LENGTH = 24;
@@ -53,11 +54,14 @@ export function importSlides(root: string, { presentation, slides }: Source, pri
   return slides.length;
 }
 
+const carried = ({ transition }: Slide) => (TRANSITIONS as readonly (string | null)[]).includes(transition);
+
 function pageOf(slide: Slide, layout: string, lang: string): Raw {
   return {
     layout,
     ...(slide.hidden ? { hidden: true } : {}),
     ...(slide.master ? {} : { master: false }),
+    ...(carried(slide) ? { transition: slide.transition! } : {}),
     ...(slide.bg === null ? {} : { bg_color: slide.bg }),
     [lang]: { ...(slide.title === null ? {} : { title: slide.title }), blocks: slide.blocks as Raw[], ...(slide.notes ? { notes: [{ text: slide.notes }] } : {}) },
   };
@@ -81,6 +85,7 @@ function report(slides: readonly Slide[], say: Say): void {
   slides.forEach((slide, k) => {
     say(`第 ${k + 1} 页${slide.title === null ? "" : `「${slide.title}」`}：搬了 ${slide.blocks.filter(block => block.for === undefined).length} 块${slide.kept.length ? `，没搬 ${slide.kept.length} 块` : ""}${slide.notes ? "，有讲稿" : ""}`);
     for (const { name, why } of slide.kept) say(`  没搬：第 ${k + 1} 页的「${name}」，${why}`);
+    if (slide.transition !== null && !carried(slide)) say(`  注意，第 ${k + 1} 页：翻页效果「${slide.transition}」没有对应的，没搬`);
     for (const warning of slide.warnings) say(`  注意，${warning}`);
   });
 }
