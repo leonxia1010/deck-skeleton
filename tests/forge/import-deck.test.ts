@@ -22,6 +22,12 @@ describe("画一遍、导入、再画一遍，两份 PPTX 逐块对得上", () =
     same({ st: "18pt, #tx1", ...JSON.parse(readFileSync(join(FIXTURES, name), "utf8")) });
   });
 
+  test("chart.forge：柱状图、环形图、折线图的数字、颜色、标签、图例、坐标轴", () => {
+    const document: Raw = JSON.parse(readFileSync(join(FIXTURES, "chart.forge"), "utf8"));
+    const native = (b: Raw) => b.chart_engine === undefined || b.chart_engine === "mso";
+    same({ st: "18pt, #tx1", ...document, panels: document.panels.map((panel: Raw) => ({ ...panel, blocks: panel.blocks.filter(native) })) });
+  });
+
   test("形状、线、图片、组：位置、填充、边线、虚线、箭头、圆角、阴影、透明度、旋转、翻转", () => {
     same(page([
       { rect: "", bbox: [10, 10, 100, 40], fill: "#accent1", stroke: "#tx2", line_width: 2, dash: "dashed" },
@@ -221,6 +227,77 @@ describe("表格", () => {
     const back = made([{ shapes: frame(7, "杂", [10, 10, 100, 30], TABLE, grid(">", [100], [[cell("字", look)]])) }]);
     expect(back.pages[0]!.zh.blocks[0]).toMatchObject({ stroke: "#0000FF", bw_left: 1, bw_bottom: 3 });
     for (const said of ["有格的几条边线颜色不一样，一格只能有一种，用了最粗那条的", "的格线是虚线，搬成了实线", "有竖排的格，搬成了横排"]) expect(back.out).toContain(said);
+  });
+});
+
+const CHART = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+const point = (value: string, k: number) => `<c:pt idx="${k}"><c:v>${value}</c:v></c:pt>`;
+const strings = (tag: string, values: readonly string[]) => `<c:${tag}><c:strRef><c:f>S!A1</c:f><c:strCache><c:ptCount val="${values.length}"/>${values.map(point).join("")}</c:strCache></c:strRef></c:${tag}>`;
+const numbers = (tag: string, values: readonly string[], format = "General") => `<c:${tag}><c:numRef><c:f>S!B1</c:f><c:numCache><c:formatCode>${format}</c:formatCode><c:ptCount val="${values.length}"/>${values.map((v, k) => (v ? point(v, k) : "")).join("")}</c:numCache></c:numRef></c:${tag}>`;
+const paint = (color: string) => `<c:spPr><a:solidFill><a:srgbClr val="${color}"/></a:solidFill></c:spPr>`;
+const chartPart = (plot: string, extra = "", tail = "") => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="${CHART}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart>${extra}<c:plotArea><c:layout/>${plot}</c:plotArea>${tail}</c:chart><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1100"/></a:pPr></a:p></c:txPr></c:chartSpace>`;
+const AXES = '<c:catAx><c:axId val="1"/><c:scaling/><c:delete val="0"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:scaling><c:max val="20"/></c:scaling><c:delete val="0"/><c:majorGridlines/><c:crossAx val="1"/></c:valAx>';
+const charts = (parts: readonly string[]) => made(
+  parts.map((_, k) => ({ shapes: frame(5, "图", [100, 100, 400, 200], CHART, `<c:chart xmlns:c="${CHART}" r:id="rId9"/>`) + box(6, "旁边", [10, 10, 50, 20]), rels: rel("rId9", "chart", `../charts/chart${k + 1}.xml`) })),
+  undefined,
+  Object.fromEntries(parts.map((xml, k) => [`ppt/charts/chart${k + 1}.xml`, xml])),
+  parts.map((_, k) => `<Override PartName="/ppt/charts/chart${k + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`).join(""),
+);
+
+describe("PowerPoint 自己的图表", () => {
+  test("数字取存下来的那份：空的点、数字格式、重名和没名字的数据、日期类别、标题、图例、标签、轴；没搬的几样点名", () => {
+    const bar = `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${[
+      `<c:ser><c:idx val="0"/>${strings("tx", ["门店"])}${paint("FF0000")}<c:dPt><c:idx val="1"/>${paint("00FF00")}</c:dPt><c:dLbls><c:numFmt formatCode="0.0" sourceLinked="0"/><c:dLblPos val="inEnd"/><c:showVal val="1"/></c:dLbls>${numbers("cat", ["45292", "45323", "45352"], "yyyy/m")}${numbers("val", ["8.5", "", "12"], "0.0")}</c:ser>`,
+      `<c:ser><c:idx val="1"/>${strings("tx", ["门店"])}${numbers("cat", ["45292", "45323", "45352"], "yyyy/m")}${numbers("val", ["1", "2", "#N/A"])}</c:ser>`,
+      `<c:ser><c:idx val="2"/><c:spPr><a:noFill/></c:spPr>${numbers("val", ["4", "5", "6"])}</c:ser>`,
+    ].join("")}<c:gapWidth val="80"/></c:barChart>${AXES}`;
+    const heading = `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>${words("新店数")}</c:rich></c:tx></c:title>`;
+    const back = charts([chartPart(bar, heading, '<c:legend><c:legendPos val="b"/></c:legend>')]);
+    const [chart, title] = back.pages[0]!.zh.blocks as Raw[];
+    expect(chart).toEqual({
+      id: "b5",
+      chart: {
+        type: "bar",
+        data: { table: [["", "门店", "门店 2", "系列 3"], ["2024-01", 8.5, 1, 4], ["2024-02", null, 2, 5], ["2024-03", 12, null, 6]], col_formats: ["", "0.0", "", ""] },
+        series: [{ value: "门店", fill: "#FF0000", points: [{ index: 1, fill: "#00FF00" }], labels: { position: "inside", format: "0.0" } }, "门店 2", { value: "系列 3", fill: "#00FFFFFF" }],
+        bar_gap: 80,
+        legend: { position: "bottom" },
+        axes: { y: { max: 20 } },
+      },
+      bbox: [100, 123.76, 400, 176.24],
+      st: "11pt, #tx1",
+    });
+    expect(title).toEqual({ id: "b5_2", tbox: "新店数", bbox: [100, 100, 400, 23.76], alignment: "center", v_alignment: "center", st: "13.2pt, #tx1" });
+    for (const said of ["「图」有两组数据都叫「门店」，后一组改叫「门店 2」", "「图」这张图表里的网格线没搬"]) expect(back.out).toContain(said);
+    expect(back.out).toContain("第 1 页：搬了 3 块");
+  });
+
+  test("只有一组数据、没写标题也没说不要标题：PowerPoint 会拿数据的名字当标题；百分比标签点名", () => {
+    const pie = `<c:pieChart><c:ser><c:idx val="0"/>${strings("tx", ["占比"])}<c:dLbls><c:showPercent val="1"/></c:dLbls>${strings("cat", ["甲", "乙"])}${numbers("val", ["3", "1"])}</c:ser></c:pieChart>`;
+    const back = charts([chartPart(pie), chartPart(pie, '<c:autoTitleDeleted val="1"/>', "<c:legend/>")]);
+    const [auto, plain] = back.pages.map(page => page.zh.blocks);
+    expect(auto[1]).toMatchObject({ tbox: "占比", st: "13.2pt, #tx1" });
+    expect(auto[0].chart).toEqual({ type: "pie", data: { table: [["", "占比"], ["甲", 3], ["乙", 1]] }, series: [{ value: "占比", labels: true }], legend: { show: false } });
+    expect(plain).toHaveLength(2);
+    expect(plain[0].chart.legend).toBeUndefined();
+    expect(back.out).toContain("第 1 页里的「图」的标签写的是百分比，搬成了数字本身");
+  });
+
+  test("forge 画不出的几种：点名是哪种图，放虚线框，旁边的块不受影响", () => {
+    const ser = (n: number) => `<c:ser><c:idx val="${n}"/>${strings("cat", ["甲"])}${numbers("val", ["3"])}</c:ser>`;
+    const plots: readonly (readonly [plot: string, why: string])[] = [
+      [`<c:barChart><c:barDir val="bar"/>${ser(0)}</c:barChart>`, "横条图"],
+      [`<c:barChart><c:barDir val="col"/><c:grouping val="stacked"/>${ser(0)}${ser(1)}</c:barChart>`, "堆叠的图表"],
+      [`<c:scatterChart>${ser(0)}</c:scatterChart>`, "散点图"],
+      [`<c:barChart><c:barDir val="col"/>${ser(0)}</c:barChart><c:lineChart>${ser(1)}</c:lineChart>`, "几种图叠在一起的图表"],
+      ['<c:barChart><c:barDir val="col"/></c:barChart>', "没有数据的图表"],
+    ];
+    const back = charts([...plots.map(([plot]) => chartPart(plot)), chartPart(`<c:barChart><c:barDir val="col"/><c:grouping val="stacked"/>${ser(0)}</c:barChart>${AXES}`, '<c:autoTitleDeleted val="1"/>')]);
+    plots.forEach(([, why], k) => {
+      expect(back.out).toContain(`没搬：第 ${k + 1} 页的「图」，${why}`);
+      expect(back.pages[k]!.zh.blocks).toMatchObject([{ id: "b5", rect: `${why}「图」没搬过来`, bbox: [100, 100, 400, 200], for: ["internal"] }, { id: "b6", bbox: [10, 10, 50, 20] }]);
+    });
+    expect(back.pages[5]!.zh.blocks[0].chart.type).toBe("bar");
   });
 });
 

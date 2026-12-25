@@ -1,4 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
+import { strFromU8 } from "fflate";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
@@ -66,5 +67,6 @@ function plain(node: Element, rendered: Rendered, rels: () => ReturnType<Rendere
 function target(rel: { target: string; external: boolean }, rendered: Rendered): string {
   if (rel.external) return rel.target;
   const part = posix.join("ppt/slides", rel.target);
+  if (part.startsWith("ppt/charts/")) return strFromU8(rendered.files[part]!).replaceAll("<c:legendPos/>", '<c:legendPos val="r"/>').replaceAll("><", ">\n<");
   return part.startsWith("ppt/media/") ? createHash("sha256").update(rendered.files[part]!).digest("hex") : "part";
 }

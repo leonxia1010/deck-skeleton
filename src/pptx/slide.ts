@@ -6,12 +6,14 @@ import { NS, type PartName, REL } from "./package.ts";
 import { heritage, textIn } from "./placeholder.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block } from "./schema.ts";
+import { readChart } from "./slide-chart.ts";
 import { readTable } from "./slide-table.ts";
 import type { Theme } from "./theme.ts";
 
 export const PAGE_IMAGES = "assets/pages";
 export type Slide = Readonly<{ layout: PartName; hidden: boolean; master: boolean; title: string | null; notes: string }> & Omit<Layer, "bgImage" | "pageNumber">;
 
+const NEW_CHART = "http://schemas.microsoft.com/office/drawing/2014/chartex";
 const MISSING = { st: "12pt, #666666", alignment: "center", v_alignment: "center", stroke: "#999999", line_width: 0.75, dash: "dashed", for: ["internal"] };
 
 export function slideParts(presentation: Presentation): PartName[] {
@@ -60,7 +62,7 @@ function pageShape(element: Element, scope: Scope, reader: Reader): Block[] {
   if (hidden) return [];
   const id = shapeId(element);
   try {
-    return drawn(element, scope, reader).map((block, index) => tidy({ id: index ? `b${id}_${index + 1}` : `b${id}`, ...block }));
+    return drawnFrom(element, scope, reader).map((block, index) => tidy({ id: index ? `b${id}_${index + 1}` : `b${id}`, ...block }));
   } catch (error) {
     if (!(error instanceof Unreadable)) throw error;
     reader.kept.push({ id, name: name || error.message, why: error.message });
@@ -68,10 +70,13 @@ function pageShape(element: Element, scope: Scope, reader: Reader): Block[] {
   }
 }
 
-function drawn(element: Element, scope: Scope, reader: Reader): Block[] {
-  const data = element.localName === "graphicFrame" ? element.getElementsByTagNameNS(NS.a, "graphicData")[0] : undefined;
+function drawnFrom(element: Element, scope: Scope, reader: Reader): Block[] {
+  const frame = core(element);
+  const data = frame.localName === "graphicFrame" ? frame.getElementsByTagNameNS(NS.a, "graphicData")[0] : undefined;
+  if (data?.getAttribute("uri") === NEW_CHART) throw new Unreadable("新式图表（瀑布图、漏斗图这一类）");
   const table = data && find(data, "a:tbl");
-  return table ? readTable(element, table, scope, reader) : readShape(element, scope, reader);
+  if (table) return readTable(frame, table, scope, reader);
+  return data && find(data, "c:chart") ? readChart(frame, scope, reader) : readShape(element, scope, reader);
 }
 
 function tidy(block: Block): Block {

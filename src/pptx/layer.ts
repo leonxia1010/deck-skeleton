@@ -672,7 +672,7 @@ function linkTone(own: Element | undefined, reader: Reader): Tone | null {
   return scheme("hlink", reader, undefined);
 }
 
-function runSt(own: Element | undefined, defaults: readonly (Element | undefined)[], fontRef: FontRef, scale: number, reader: Reader): Readonly<{ text: string; size: number; caps: boolean }> {
+export function runSt(own: Element | undefined, defaults: readonly (Element | undefined)[], fontRef: FontRef, scale: number, reader: Reader): Readonly<{ text: string; size: number; caps: boolean }> {
   const [paragraphDefault, shapeList, ...shared] = defaults;
   const chain = [own, paragraphDefault, shapeList];
   const later = shared;
