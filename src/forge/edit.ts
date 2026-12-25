@@ -10,11 +10,11 @@ import { sha1 } from "../deck/serve.ts";
 import { blockType } from "../pptx/schema.ts";
 import { audiences, noteAudiences, readerNames, readersOf, readerWords, type Version, whyNotFor } from "./audience.ts";
 import { isPage, movedOn, swapFiles } from "./archive.ts";
-import { configOf, DECK_FILE, type Json, type Raw } from "./deck.ts";
+import { configOf, DECK_FILE, idMaker, type Json, type Raw } from "./deck.ts";
 import { formatForge, patchForge } from "./format.ts";
 import { type Frame, frameOf, isFrame, lineTo, reframe } from "./frame.ts";
-import { addedWhat, freshIds, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
-import { type Pasted, PASTED, piecesFor, slotsOf, whyNotPaste } from "./paste.ts";
+import { addedWhat, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
+import { idsFor, type Pasted, PASTED, piecesFor, slotsOf, whyNotPaste } from "./paste.ts";
 import { blankPage, layoutIn, leftOver, movedPages, namesUsed, pagesLabel, pagesNow, pagesSeen, PAGES, readPages, rewindPages, turnedList, writePages, type Pages, type Placed, type Written } from "./pages.ts";
 import { type Cut, CUT, cutOf, type Files, inverse, neighbours, PAGE, type Patch, PATCH, spliced, STEP, type Step, type Touch } from "./patch.ts";
 import { json, leaf, list, maybe, object, oneOf, raw, rule, type Shaped, text, textOrNull } from "./shape.ts";
@@ -909,7 +909,7 @@ function parseEdit(body: Json): Edit {
   if (body.op === "paste") {
     const fault = PASTED.fault(body.value);
     if (fault) throw new BadRequest(`value ${fault.at}${fault.says}`);
-    const { ids } = body, count = slotsOf(body.value as Pasted).length;
+    const { ids } = body, count = slotsOf(body.value as Pasted).size;
     if (ids !== undefined && !(Array.isArray(ids) && ids.length === count && new Set(ids).size === count && ids.every(id => typeof id === "string" && id))) throw new BadRequest(`ids 要写 ${count} 个不重的 id；不写就由服务起`);
   }
   return { ...(body as Omit<Edit, "by">), ...(paged ? { lang: "", id: PAGE } : body.op === "notes" ? { id: PAGE } : {}), by: (body.by as string | undefined) ?? "" };
@@ -1009,11 +1009,13 @@ export function pageState(root: string, file: string, shown: Shown): { rev: stri
   return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
 }
 
-function withId(root: string, e: Edit, doc: Doc, deck: Raw, pages: () => Raw[]): Edit {
+function withId(root: string, e: Edit, doc: Doc, deck: Raw, pages: () => Raw[], staged: () => Raw[]): Edit {
   if (e.op !== "add" && e.op !== "paste") return e;
-  const near = [doc.raw, ...(doc.part.kind === "page" ? [deck] : pages())], given = e.op === "paste" ? e.ids : e.id === undefined ? undefined : [e.id];
-  const ids = given ?? freshIds(root, near, e.op === "paste" ? slotsOf(e.value as Pasted).length : 1), taken = given && near.flatMap(idsWithin).find(id => given.includes(id));
+  const layout = isRaw(deck.layouts) && typeof doc.raw.layout === "string" ? deck.layouts[doc.raw.layout] : undefined;
+  const here = new Set([doc.raw, ...(doc.part.kind === "page" ? [deck.master ?? null, layout ?? null] : pages())].flatMap(idsWithin));
+  const given = e.op === "paste" ? e.ids : e.id === undefined ? undefined : [e.id], taken = given?.find(id => here.has(id));
   if (taken !== undefined) throw new Conflict(`已经有一块的 id 是 ${taken}，加不了。换一个 id，或者不写，由服务起`, doc.rev);
+  const fresh = idMaker(root, () => [e.value ?? null, ...staged()]), ids = given ?? (e.op === "paste" ? idsFor(e.value as Pasted, here, fresh) : [fresh()]);
   return { ...e, id: ids[0]!, ...(e.op === "paste" ? { ids } : {}) };
 }
 
@@ -1080,7 +1082,7 @@ export function edit(root: string, body: Json, shown: Shown): Done {
   if (LISTS.includes(given.op)) return listEdit(root, given, was, history, shown);
   const doc = load(root, given, shown), deck = deckRaw(root);
   if (!PAGED.includes(given.op) && !doc.langs.includes(given.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
-  const e = withId(root, given, doc, deck, () => pagesNow(root).map(f => pageRaw(root, f)));
+  const e = withId(root, given, doc, deck, () => pagesNow(root).map(f => pageRaw(root, f)), () => []);
   const seen = seenDoc(doc, e, shown);
   if (e.op === "rename") return renameEdit(root, e, was, doc, seen, history, shown);
   if (SHEETS.includes(e.op)) return sheetEdit(root, e, was, doc, seen, history, shown);
@@ -1128,7 +1130,7 @@ function desk(root: string, home: string | undefined, shown: Shown): Desk {
     if (LISTS.includes(op.op as Op)) return turn(op);
     const doc = docOf(op.file ?? home);
     const given = parseEdit({ ...op, file: doc.file, rev: doc.rev }), deck = docOf(DECK_FILE).raw;
-    const e = withId(root, given, doc, deck, () => list.map(f => docOf(f).raw));
+    const e = withId(root, given, doc, deck, () => list.map(f => docOf(f).raw), () => [...docs.values()].map(d => d.raw));
     if (e.op === "image" && e.data !== undefined) throw new BadRequest("预览里换图要写 src，先用 /api/asset 存图");
     const pages = () => list.map(docOf);
     if (SHEETS.includes(e.op)) {

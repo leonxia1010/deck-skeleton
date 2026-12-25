@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { imageBytes } from "../pptx/blocks/image.ts";
 import { PRESETS } from "../pptx/blocks/presets.ts";
@@ -104,11 +103,4 @@ export function idsWithin(node: Json): string[] {
   if (Array.isArray(node)) return node.flatMap(idsWithin);
   if (!isRaw(node)) return [];
   return [...(typeof node.id === "string" ? [node.id] : []), ...Object.values(node).flatMap(idsWithin)];
-}
-
-export function freshIds(root: string, near: readonly Raw[], count: number): string[] {
-  const past = ["changes.json", "comments.json"].map(f => join(root, "review", f)).filter(existsSync).map(f => readFileSync(f, "utf8"));
-  const seen = [...near.map(raw => JSON.stringify(raw)), ...past].flatMap(text => [...text.matchAll(/"b(\d{1,9})"/g)].map(m => Number(m[1])));
-  const top = seen.reduce((a, b) => Math.max(a, b), 0);
-  return Array.from({ length: count }, (_, k) => `b${top + 1 + k}`);
 }

@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readPptx } from "../pptx.ts";
 import { cleanUp, REPO, spawn } from "../harness.ts";
-import { DECK, LANGS, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
+import { type Block, DECK, idsOf, LANGS, MADE, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
 
@@ -78,21 +78,42 @@ describe("加一块", () => {
       expect((await deck.change(SUMMARY, "add", { value: { kind: "image", src: "../deck.json" } })).status).toBe(400);
     }));
 
-  test("新块叫 b1、b2；删掉的、批注里提过的、母版里有的编号不再用", () =>
+  test("新块的编号整份稿子里不重：别的页、母版上有的，刚删掉的，都不会再出现；原有的块编号不变", () =>
     Service.use(
       async deck => {
-        const add = async () => (await deck.change(SUMMARY, "add", { value: { kind: "rect" } })).body.change.block;
-        expect(await add()).toBe("b4");
-        expect(await add()).toBe("b5");
-        await deck.change(SUMMARY, "delete", { id: "b5" });
-        expect(await add()).toBe("b6");
+        const add = async (file: string): Promise<string> => (await deck.change(file, "add", { value: { kind: "rect" } })).body.change.block;
+        const all = () => [...LANGS.flatMap(l => [SUMMARY, STORES].map(f => idsOf(deck.blocks(f, l)))), idsOf(deck.blocks(DECK, "zh"))].flat(), had = all();
+        const first = await add(SUMMARY);
+        await deck.change(SUMMARY, "delete", { id: first });
+        const made = [first, await add(SUMMARY), await add(STORES), await add(DECK)];
+        for (const id of made) expect(id).toMatch(MADE);
+        expect([new Set(made).size, made.filter(id => had.includes(id))]).toEqual([4, []]);
+        expect(had.filter(id => !all().includes(id))).toEqual([]);
       },
       dir => {
-        rewrite(dir, DECK, raw => LANGS.forEach(l => raw.master[l].push({ id: "b2", rect: "", bbox: [0, 0, 9, 9] })));
-        mkdirSync(join(dir, "review"));
-        writeFileSync(join(dir, "review", "comments.json"), JSON.stringify({ pages: { summary: { marks: [{ id: "m1", at: { e: "b3" } }] } } }));
+        const block = (n: number) => ({ id: `b${n}`, rect: "", bbox: [0, 0, 9, 9] });
+        rewrite(dir, DECK, raw => LANGS.forEach(l => raw.master[l].push(block(2))));
+        rewrite(dir, STORES, raw => LANGS.forEach(l => raw[l].blocks.push(block(1))));
       },
     ));
+
+  test("两页各加一块再一起存：两块编号不同", () =>
+    Service.use(async deck => {
+      const op = { op: "add", lang: "zh", value: { kind: "rect" } }, ids: string[] = [];
+      for (const file of [SUMMARY, STORES]) ids.push((await deck.post("/api/preview", { file, ops: [op] })).body.added[0].id);
+      for (const [k, file] of [SUMMARY, STORES].entries()) expect((await deck.change(file, "add", { ...op, id: ids[k] })).status).toBe(200);
+      expect(deck.blocks(SUMMARY, "zh").at(-1)!.id).not.toBe(deck.blocks(STORES, "zh").at(-1)!.id);
+    }));
+
+  test("两个标签页在同一页各加一块，先后存：两块都在文件里，编号不同", () =>
+    Service.use(async deck => {
+      const rev = await deck.rev(SUMMARY), tabs = [{ kind: "rect" }, { kind: "tbox" }].map(value => ({ op: "add", lang: "zh", value }));
+      const ids: string[] = [];
+      for (const op of tabs) ids.push((await deck.post("/api/preview", { file: SUMMARY, ops: [op] })).body.added[0].id);
+      for (const [k, op] of tabs.entries()) expect((await deck.post("/api/edit", { file: SUMMARY, rev, ...op, id: ids[k] })).body.error).toBeUndefined();
+      for (const lang of LANGS) expect(deck.blocks(SUMMARY, lang).slice(-2).map((b: Block) => [b.id, "rect" in b])).toEqual([[ids[0]!, true], [ids[1]!, false]]);
+      expect(ids[0]).not.toBe(ids[1]!);
+    }));
 
   test("自己带 id 也行；页面、母版、版式里已经有的 id 不收，文件不动", () =>
     Service.use(async deck => {
@@ -108,23 +129,22 @@ describe("加一块", () => {
       expect(onMaster.status).toBe(409);
     }));
 
-  test("母版和版式上也能加，编号避开所有页面；撤销一个字节不差", () =>
+  test("母版和版式上也能加，两块编号不同；撤销一个字节不差", () =>
     Service.use(
       async deck => {
         const before = deck.text(DECK);
         const master = await deck.change(DECK, "add", { lang: "en", value: { kind: "rect" } });
-        expect(master.body.change).toMatchObject({ op: "add", file: DECK, lang: "en", block: "b8" });
+        expect(master.body.change).toMatchObject({ op: "add", file: DECK, lang: "en", block: expect.stringMatching(MADE) });
         const layout = await deck.change(DECK, "add", { layout: "空的", value: { kind: "tbox" } });
-        expect(layout.body.change).toMatchObject({ layout: "空的", block: "b9" });
-        for (const lang of LANGS) expect([deck.blocks(DECK, lang).at(-1)!.id, deck.blocks(DECK, lang, "空的").map(b => b.id)]).toEqual(["b8", ["b9"]]);
+        expect(layout.body.change).toMatchObject({ layout: "空的", block: expect.stringMatching(MADE) });
+        const ids = [master, layout].map(done => done.body.change.block);
+        expect(ids[0]).not.toBe(ids[1]);
+        for (const lang of LANGS) expect([deck.blocks(DECK, lang).at(-1)!.id, deck.blocks(DECK, lang, "空的").map(b => b.id)]).toEqual([ids[0], [ids[1]]]);
         await deck.post("/api/undo");
         await deck.post("/api/undo");
         expect(deck.text(DECK)).toBe(before);
       },
-      dir => {
-        rewrite(dir, DECK, raw => (raw.layouts = { 空的: { zh: [], en: [] } }));
-        rewrite(dir, STORES, raw => raw.zh.blocks.push({ id: "b7", rect: "", bbox: [0, 0, 9, 9] }));
-      },
+      dir => rewrite(dir, DECK, raw => (raw.layouts = { 空的: { zh: [], en: [] } })),
     ));
 
   test("隐藏的页缺一种语言：加在有的那种语言里，缺的那种不凭空补出来", () =>
@@ -165,29 +185,31 @@ describe("加一块", () => {
   test("改动历史里写着加了什么", () =>
     Service.use(async deck => {
       for (const value of [{ kind: "tbox" }, { kind: "circle" }, { kind: "preset", name: "star5" }, { kind: "line" }, { kind: "table" }, { kind: "image", src: "assets/logo.svg" }]) await deck.change(SUMMARY, "add", { value });
-      const { body } = await deck.call("GET", "/api/changes");
+      const { body } = await deck.call("GET", "/api/changes"), ids = deck.blocks(SUMMARY, "zh").slice(-6).map(b => b.id);
       expect(body.changes.map((c: Record<string, unknown>) => [c.what, c.label, c.sync])).toEqual([
-        ["加文字框", "块 b1", []], ["加形状", "块 b2", []], ["加形状", "块 b3", []], ["加线", "块 b4", []], ["加表格", "块 b5", []], ["加图片", "块 b6", []],
-      ]);
+        "加文字框", "加形状", "加形状", "加线", "加表格", "加图片",
+      ].map((what, k) => [what, `块 ${ids[k]}`, []]));
       expect(body.gone).toEqual([]);
-      expect(deck.text("review/changes.md")).toContain("- [加文字框] zh 块 b1（编号 ");
+      expect(deck.text("review/changes.md")).toContain(`- [加文字框] zh 块 ${ids[0]}（编号 `);
     }));
 
   test("没保存时先预览：没写 id 的由服务起，回在 added 里；后面的改法接着用这个 id，文件不动", () =>
     Service.use(async deck => {
       const before = deck.text(SUMMARY);
       const first = await deck.post("/api/preview", { file: SUMMARY, ops: [{ op: "layout", value: null }, { op: "add", lang: "zh", value: { kind: "rect" } }, { op: "add", lang: "zh", value: { kind: "tbox" } }] });
-      expect(first.body.added).toEqual([{ at: 1, id: "b1" }, { at: 2, id: "b2" }]);
+      expect(first.body.added).toEqual([1, 2].map(at => ({ at, id: expect.stringMatching(MADE) })));
+      const id = first.body.added[0].id;
+      expect(first.body.added[1].id).not.toBe(id);
       const next = await deck.post("/api/preview", {
         file: SUMMARY,
         ops: [
-          { op: "add", lang: "zh", id: "b1", value: { kind: "rect" } },
-          { op: "bbox", lang: "zh", id: "b1", value: [10, 20, 30, 40] },
-          { op: "text", lang: "zh", id: "b1", value: "只有中文" },
+          { op: "add", lang: "zh", id, value: { kind: "rect" } },
+          { op: "bbox", lang: "zh", id, value: [10, 20, 30, 40] },
+          { op: "text", lang: "zh", id, value: "只有中文" },
         ],
       });
       expect(next.body.failed).toBeNull();
-      const [zh, en] = LANGS.map(lang => named(next.body.raw[lang].blocks, "b1"));
+      const [zh, en] = LANGS.map(lang => named(next.body.raw[lang].blocks, id));
       expect([zh!.bbox, en!.bbox, zh!.rect, en!.rect]).toEqual([[10, 20, 30, 40], [10, 20, 30, 40], "只有中文", ""]);
       expect(next.body.secs[0]).toContain("只有中文");
       expect(deck.text(SUMMARY)).toBe(before);

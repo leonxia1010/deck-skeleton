@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { PNG_BASE64 } from "../template.ts";
+import { type Block, LANGS, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 import { midReload, overviewSlides } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -94,6 +95,27 @@ test("新建稿子带的示范页里有一页平滑切换：标题和联系卡�
   expect(names(next!)).toEqual(expect.arrayContaining(names(decide!)));
 });
 
+const pastedNext = (run: (dir: string, added: string[]) => Promise<void>) => Service.use(async deck => {
+  const added: string[] = [], change = async (file: string, op: string, more: Raw) => {
+    const done = await deck.change(file, op, more);
+    expect(done.body.error).toBeUndefined();
+    return done.body.change.block as string;
+  };
+  for (const file of [SUMMARY, STORES]) added.push(await change(file, "add", { value: { kind: "rect", bbox: [10, 10, 40, 40] } }));
+  const blocks = Object.fromEntries(LANGS.map(lang => [lang, [deck.block(SUMMARY, lang, "card") as Block]]));
+  await change(STORES, "paste", { value: { blocks } });
+  await change(STORES, "bbox", { id: "card", value: [600, 400, 100, 80] });
+  await change(STORES, "transition", { value: "morph" });
+  await run(deck.dir, added);
+}, dir => rewrite(dir, SUMMARY, raw => LANGS.forEach(lang => raw[lang].blocks.push(box("card", [40, 420, 200, 60])))));
+
+test("卡片粘到下一页、挪开、选平滑：转成 PPTX 两页是同一个名字，PowerPoint 会滑；两页各自新加的块不同名", () =>
+  pastedNext(async (dir, added) => {
+    const [first, second] = slides(dir).slice(1, 3).map(names);
+    expect([first, second]).toEqual([expect.arrayContaining(["!!card", `!!${added[0]}`]), expect.arrayContaining(["!!card", `!!${added[1]}`])]);
+    expect([first!.includes(`!!${added[1]}`), second!.includes(`!!${added[0]}`)]).toEqual([false, false]);
+  }));
+
 const HELPERS = `(() => {
   const D = window.DECK, slide = () => D.current().el;
   window.T = {
@@ -152,6 +174,17 @@ describe.skipIf(!hasChrome())("网页放映：平滑切换（真浏览器）", (
     await until("放完", () => run(`T.left() === 0`));
     expect(await places("card")).toEqual([[40, 100, 200, 100]]);
   });
+
+  test("卡片粘到下一页、挪开、选平滑：从上一页的位置滑过来；两页各自新加的块不配对，淡入", () =>
+    pastedNext(async (dir, added) => {
+      await open(dir, "#2");
+      await run(`(() => { while (window.DECK.current().name === 'summary') T.key('ArrowRight'); T.at(0); })()`);
+      expect([await run(`window.DECK.current().name`), await places("card"), await run(`T.seen('${added[1]}')`)]).toEqual(["stores", [[40, 420, 200, 60]], 0]);
+      await run(`T.at(999.9)`);
+      expect([await places("card"), await run(`T.seen('${added[1]}')`)]).toEqual([[[600, 400, 100, 80]], 1]);
+      await run(`T.end()`);
+      await until("放完", () => run(`T.left() === 0`));
+    }));
 
   test("上一页是图、这一页同一个 id 是网页块：算一类，从图的位置滑过来", async () => {
     const png = "assets/a.png", html = "assets/a.html", dir = deck({ "01-a": page([{ id: "b", image: png, bbox: [0, 0, 100, 100] }]), "02-b": page([{ id: "b", html, poster: png, bbox: [400, 200, 200, 200] }], MORPH) });
