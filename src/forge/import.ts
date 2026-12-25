@@ -10,7 +10,7 @@ import { EMU_PER_PT, find } from "../pptx/oxml.ts";
 import { type PartName, REL } from "../pptx/package.ts";
 import type { Layout, Presentation } from "../pptx/presentation.ts";
 import { ForgeError } from "../pptx/schema.ts";
-import { openTemplate } from "../pptx/template.ts";
+import { openTemplate, type Template } from "../pptx/template.ts";
 import { readTheme, SCHEME_COLORS, scriptFace, type Theme, THEME_FONTS, type Typefaces } from "../pptx/theme.ts";
 import { DECK_FILE, type Deck, type From, type Json, layersOf, loadDeck, type Raw, save } from "./deck.ts";
 import { formatForge } from "./format.ts";
@@ -95,7 +95,7 @@ function layerName(where: string): string {
   return name === "master" ? "母版" : `版式「${name.slice("layouts.".length)}」`;
 }
 
-function open(path: string, given: string): Presentation {
+function open(path: string, given: string): Template {
   try {
     return openTemplate(path);
   } catch (error) {
@@ -140,7 +140,7 @@ function bareIds(blocks: Json): Json {
 }
 
 export function untouched(deck: Deck, template: string): string[] {
-  const presentation = openTemplate(template);
+  const { presentation } = openTemplate(template);
   const theme = themeOf(presentation, deck.langs);
   const slots = new Map(
     listed(presentation)
@@ -265,7 +265,7 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   const deck = loadDeck(root, true);
   const path = resolve(process.cwd(), given);
   if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`找不到模板文件：${given}`);
-  const presentation = open(path, given);
+  const { presentation, macros, dropped } = open(path, given);
   const mark = fingerprint(path);
   const [width, height] = presentation.slideSize().map(size => round(size / EMU_PER_PT)) as [number, number];
   if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
@@ -343,7 +343,8 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   if (JSON.stringify(json) !== before) writeFileSync(join(root, "deck.json"), formatForge(json));
   save(deck, [DECK_FILE, ...deck.pages.filter(p => moved.includes(p.name)).map(p => `pages/${p.file}`)]);
   report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
-  for (const line of textDefaults(presentation)) say(`注意，${line}`);
+  for (const line of [...dropped, ...textDefaults(presentation)]) say(`注意，${line}`);
+  if (macros) say(`${given} 里有宏（能自动运行的小程序）。宏没搬进稿子，转出的 PPTX 里也没有`);
 }
 
 function report(given: string, width: number, height: number, theme: Theme, all: Piece[], changes: Change[], again: boolean, moved: string[], missing: string[], hadLayouts: boolean, say: Say): void {

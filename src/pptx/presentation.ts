@@ -14,8 +14,8 @@ export const DEFAULT_TEMPLATE = join(DEFAULTS, "default.pptx");
 const DEFAULT_PARTS = ["notesMaster.xml", "notes.xml", "theme.xml"] as const;
 export const DEFAULT_FILES = [DEFAULT_TEMPLATE, ...DEFAULT_PARTS.map(name => join(DEFAULTS, name))];
 
-const MAIN_TYPES = [
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml",
+const MAIN_TYPES: readonly string[] = [
+  CONTENT_TYPE.presentation,
   "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml",
 ];
 const SLIDE_SIZE_RANGE = [914400, 51206400] as const;
@@ -165,20 +165,13 @@ export class Presentation {
     setParagraphs(txBody, text);
   }
 
-  coreProperties(): Element {
-    const found = this.pkg.related("/", REL.coreProperties);
-    if (found.length > 1) throw new ValueError(`multiple relationships of type '${REL.coreProperties}' in collection`);
-    if (found[0]) return this.pkg.xml(found[0]).documentElement!;
+  setTitle(title: string): void {
+    const length = [...title].length;
+    if (length > 255) throw new ForgeError(`the document title is ${length} characters long; PowerPoint allows 255`);
     const part: PartName = "/docProps/core.xml";
-    this.pkg.add(part, CONTENT_TYPE.coreProperties, `<cp:coreProperties xmlns:cp="${NS.cp}" xmlns:dc="${NS.dc}" xmlns:dcterms="${NS.dcterms}"/>`);
-    const root = this.pkg.xml(part).documentElement!;
-    setCoreProperty(root, "dc:title", "PowerPoint Presentation");
-    setCoreProperty(root, "cp:lastModifiedBy", "python-pptx");
-    setCoreProperty(root, "cp:revision", "1");
-    root.setAttributeNS(NS.xmlns, "xmlns:xsi", NS.xsi);
-    setCoreProperty(root, "dcterms:modified", new Date().toISOString().replace(/\.\d+Z$/, "Z")).setAttributeNS(NS.xsi, "xsi:type", "dcterms:W3CDTF");
+    this.pkg.add(part, CONTENT_TYPE.coreProperties, `<cp:coreProperties xmlns:cp="${NS.cp}" xmlns:dc="${NS.dc}"/>`);
+    setText(sub(this.pkg.xml(part).documentElement!, "dc:title"), title);
     this.pkg.relate("/", REL.coreProperties, part);
-    return root;
   }
 
   save(): Uint8Array {
@@ -391,13 +384,6 @@ export function setGroupFrame(group: Element, [x, y, cx, cy]: Box): void {
 
 export function setShapeName(shape: Element, name: string): void {
   find(elements(shape)[0]!, "p:cNvPr")!.setAttribute("name", xmlCompatible(name));
-}
-
-export function setCoreProperty(root: Element, tag: Tag, value: string): Element {
-  if ([...value].length > 255) throw new ForgeError(`the document ${tag.split(":")[1]} is ${[...value].length} characters long; PowerPoint allows 255`);
-  const element = getOrAdd(root, tag);
-  setText(element, value);
-  return element;
 }
 
 function clonePlaceholder(notes: Element, ph: Element): void {

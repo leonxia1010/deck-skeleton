@@ -12,11 +12,12 @@ import { addNext, EMU_PER_PT, emu, find, findAll, iter, make, sub } from "./oxml
 import { REL } from "./package.ts";
 import { loadDocument } from "./parser.ts";
 import { background, drawLayers } from "./masters.ts";
-import { DEFAULT_FILES, DEFAULT_TEMPLATE, type Layout, Presentation, setCoreProperty, type Slide } from "./presentation.ts";
+import { DEFAULT_FILES, DEFAULT_TEMPLATE, type Layout, Presentation, type Slide } from "./presentation.ts";
 import { formatG, OSError, osError, PythonTypeError, repr, str, truthy } from "../python.ts";
 import { checkBounds } from "./qc.ts";
 import { WASM } from "./raster.ts";
 import { type Document, dumpDocument, dumpPanel, ForgeError, type Json, type JsonObject, type Panel, type Theme } from "./schema.ts";
+import { dropUnused, keepShell } from "./shell.ts";
 import { blankLayout, findLayout, openTemplate } from "./template.ts";
 import { markLanguage } from "./text.ts";
 import { readTheme, type SchemeRgb, ThemeError, writeEastAsian, writeTheme } from "./theme.ts";
@@ -87,7 +88,9 @@ export function renderDocument(given: Document, output: string, baseDir: string,
   let document = given;
   let presentation: Presentation;
   if (document.template) {
-    presentation = openTemplate(templatePath(document.template, baseDir));
+    const template = openTemplate(templatePath(document.template, baseDir));
+    presentation = template.presentation;
+    warnings.push(...template.dropped);
     const [width, height] = presentation.slideSize().map(size => size / EMU_PER_PT) as [number, number];
     for (const [key, size] of [["width", width], ["height", height]] as const) {
       if (document.given[key] && Math.abs(document[key] - size) > 0.01) {
@@ -97,6 +100,7 @@ export function renderDocument(given: Document, output: string, baseDir: string,
     document = { ...document, width, height };
   } else {
     presentation = Presentation.open(readFileSync(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
+    keepShell(presentation);
     presentation.setSlideSize(emu(document.width), emu(document.height));
     prepareTemplate(presentation);
   }
@@ -131,10 +135,8 @@ export function renderDocument(given: Document, output: string, baseDir: string,
 
   const titles = document.panels.flatMap(panel => (panel.title ? [panel.title] : []));
   const extraTitle = document.extra.title;
-  const properties = presentation.coreProperties();
-  setCoreProperty(properties, "dc:title", str(extraTitle !== undefined && truthy(extraTitle) ? extraTitle : (titles[0] ?? "")));
-  setCoreProperty(properties, "dc:creator", "");
-  setCoreProperty(properties, "cp:lastModifiedBy", "");
+  presentation.setTitle(str(extraTitle !== undefined && truthy(extraTitle) ? extraTitle : (titles[0] ?? "")));
+  dropUnused(presentation);
   write(output, presentation.save());
   return { output, slideCount: document.panels.length, warnings };
 }

@@ -18,7 +18,7 @@ function rounded(value: unknown): unknown {
 function parts(names: readonly string[], template = makeTemplate()): Layer[] {
   const path = join(tempDir("layer-"), "base.pptx");
   writeFileSync(path, template);
-  const presentation = openTemplate(path);
+  const { presentation } = openTemplate(path);
   const theme = readTheme(presentation.pkg, presentation.part);
   return names.map(name => (name === "母版" ? readPart(presentation, firstMaster(presentation), "模板母版", theme) : readPart(presentation, findLayout(presentation, name)!.part, `模板版式「${name}」`, theme)));
 }
