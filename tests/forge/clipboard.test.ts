@@ -330,6 +330,20 @@ describe.skipIf(!hasChrome())("forge 版复制和粘贴（真浏览器）", () =
       expect([await fire("paste"), await run(`window.DECK.unsaved()`), blocks(dir).length]).toEqual([false, 0, had]);
     }));
 
+  test("引的图在稿子里找不到：不粘，说清为什么，页面不动", () =>
+    withDeck(async () => {
+      await pick("card");
+      await fire("copy");
+      const were = await top();
+      await run(`(() => {
+        const held = JSON.parse(window.clip.getData('application/x-deck-forge'));
+        for (const list of Object.values(held.blocks)) list[0] = { id: 'gone', image: 'assets/gone.png', bbox: [600, 300, 200, 90] };
+        window.clip.setData('application/x-deck-forge', JSON.stringify(held));
+      })()`);
+      await paste();
+      expect([await ui.toast(), await top(), await run(`window.DECK.unsaved()`)]).toEqual([expect.stringContaining("assets/gone.png"), were, 0]);
+    }));
+
   test("原件不能复制，说清楚，剪贴板不动", () =>
     withDeck(async () => {
       await run(`${node("card")}.dataset.kind = 'keep'`);
