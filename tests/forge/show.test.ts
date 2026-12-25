@@ -32,11 +32,14 @@ async function click(css: string, button: "left" | "right" = "left"): Promise<vo
   const [x, y] = await centre(css);
   for (const type of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type, x, y, button, clickCount: 1 }, session);
 }
-async function swipe(from: readonly [number, number], by: number): Promise<void> {
-  const [x, y] = from, at = (step: number) => [{ x: x + step, y }];
-  await chrome.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) }, session);
-  if (by) await chrome.call("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(by) }, session);
-  await chrome.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, session);
+async function swipe([x, y]: readonly [number, number], by: number): Promise<void> {
+  await run(`(() => {
+    const target = document.elementFromPoint(${x}, ${y}), at = x => new Touch({ identifier: 1, target, clientX: x, clientY: ${y} });
+    const send = (type, x, touches) => target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches, targetTouches: touches, changedTouches: [at(x)] }));
+    send("touchstart", ${x}, [at(${x})]);
+    if (${by}) send("touchmove", ${x + by}, [at(${x + by})]);
+    send("touchend", ${x + by}, []);
+  })()`);
 }
 async function open(url: string, ready: string): Promise<void> {
   await run(`window.oldPage = true`);
@@ -53,7 +56,7 @@ async function withDeck(body: () => Promise<void>, { ip = LOCAL, query = "" } = 
     await open(`http://${LOCAL}:${server.port}/${query}`, ip === LOCAL && !query.includes("show") ? editing : `!!window.DECK.ed`);
     await body();
   } finally {
-    await run(`(window.DECK.ed.discard(), sessionStorage.clear(), localStorage.clear(), document.fullscreenElement && document.exitFullscreen())`);
+    await run(`(window.DECK.ed.discard(), document.fullscreenElement && document.exitFullscreen())`);
     server.stop(true);
   }
 }
