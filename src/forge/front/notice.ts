@@ -11,7 +11,7 @@ export const MV_NO = "母版视图里不能用，按 M 回到普通视图";
 
 const banner = el("div");
 banner.id = "fe-banner";
-let warning: { readonly text: string; readonly way: Way | undefined } | null = null, barred: string | null = null;
+let warning: { readonly text: string; readonly way: Way | undefined } | null = null, barred: string | null = null, outside: (() => void) | null = null, drawn: readonly [string, unknown] | null = null;
 
 export function say(text: string, way?: Way): void {
   host.toast(text, way ? 5500 : 4000);
@@ -38,13 +38,21 @@ export function explain(why: string): void {
   drawBanner();
 }
 
+export function tellOutside(update: (() => void) | null): void {
+  if (outside === update) return;
+  outside = update;
+  drawBanner();
+}
+
 export function drawBanner(): void {
   const { view } = ui, said = editing() ? warning : barred === null ? null : { text: barred, way: undefined };
-  const comparing = said === null && canFlip();
-  banner.classList.toggle("open", said !== null || comparing || inMaster());
+  const comparing = said === null && canFlip(), waiting = said === null && !comparing && editing() ? outside : null;
+  banner.classList.toggle("open", said !== null || comparing || waiting !== null || inMaster());
   banner.classList.toggle("fe-comparing", comparing);
   banner.classList.toggle("fe-warning", said !== null);
-  if (said) return drawWarning(said.text, said.way);
+  if (said) return kept(said.text, said.way, drawWarning);
+  if (waiting) return kept(t("外面改过这份稿，等你停手就更新", "The deck changed outside. It updates when you stop"), waiting, drawOutside);
+  drawn = null;
   if (comparing) return banner.replaceChildren(...compareBar());
   if (view.at !== "master") return banner.replaceChildren();
   const { el: layer } = host.current(), count = followers(layer);
@@ -52,6 +60,16 @@ export function drawBanner(): void {
     el("span", "fe-said", `在改${layerTitle(layer)}，${count ? `${count} 页跟着变` : "还没有页在用"}`),
     commandButton("master-leave", "text", `回到第 ${view.back.index + 1} 页`),
   );
+}
+function kept<T>(text: string, way: T, draw: (text: string, way: T) => void): void {
+  if (drawn && drawn[0] === text && drawn[1] === way) return;
+  drawn = [text, way];
+  draw(text, way);
+}
+function drawOutside(text: string, update: () => void): void {
+  const go = el("button", "fe-b fe-main", t("现在更新", "Update now")) as HTMLButtonElement;
+  go.onclick = update;
+  banner.replaceChildren(el("span", "fe-said", text), go);
 }
 function drawWarning(text: string, way: Way | undefined): void {
   const x = el("button", "fe-b fe-square") as HTMLButtonElement, go = el("button", "fe-b fe-main", way?.[0]) as HTMLButtonElement;

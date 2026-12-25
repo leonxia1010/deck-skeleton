@@ -234,7 +234,11 @@ describe.skipIf(!hasChrome())("forge 版的总览和放映（真浏览器）", (
       await run(`(() => { const words = document.querySelector('#rv .fe-whole'); words.value = '这页留到最后讲'; words.dispatchEvent(new Event('input')); })()`);
       await click("#rv .fe-list-foot .fe-send");
       await until("留言写上了", async () => (await run(`document.querySelector('#rv .fe-list').textContent`)).includes("这页留到最后讲"));
-      await click("#fe-banner .fe-square");
+      const [x, y] = (await run(`(() => { const r = document.querySelector('#fe-banner .fe-square').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`)) as [number, number];
+      const mouse = (type: string) => chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, session);
+      await mouse("mousePressed");
+      await run(`window.DECK.show(0)`);
+      await mouse("mouseReleased");
       expect(await ui.warning()).toBe(null);
     }, { ip: ELSEWHERE }));
 
