@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome } from "../../src/deck/chrome.ts";
 import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
@@ -14,6 +14,7 @@ const withFiles = (dir: string) => {
   writeFileSync(join(dir, WEB), "<!doctype html><p>一</p>");
   for (const file of [PICTURE, STILL]) writeFileSync(join(dir, file), Buffer.from(PNG_BASE64, "base64"));
 };
+const drawing = (name: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="90" height="60"><desc>${name}</desc></svg>`).toString("base64");
 const MINE = "用户的标题", THEIRS = "别处的标题";
 
 describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览器）", () => {
@@ -458,5 +459,53 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       await tab.save();
       await tab.saved();
       expect([desk.words("sales", "title"), desk.words("sales", "sub")]).toEqual([MINE, THEIRS]);
+    }));
+
+  const swapped = async (on: Tab, first: string, ...rest: string[]) => {
+    await on.go("next");
+    await on.holdPicture(first, drawing(first), "image/svg+xml");
+    await on.paste();
+    await until("图加上了", async () => (await on.unsaved()) === 1 && (await on.ui.picked()) !== null);
+    await on.settled();
+    const id = (await on.ui.picked())!;
+    for (const name of rest) {
+      const before = await on.unsaved();
+      await on.holdPicture(name, drawing(name), "image/svg+xml");
+      await on.dropOn(id);
+      await until("图换上了", async () => (await on.unsaved()) > before);
+      await on.settled();
+    }
+  };
+  const kept = (desk: Desk, ...names: string[]) => names.filter(name => existsSync(join(desk.dir, "assets", name)));
+
+  test("加一张图，没保存就换了两次：只有最后那张进 assets/，也只提醒补它的来源", () =>
+    withDesk(async desk => {
+      await swapped(tab, "first.svg", "second.svg", "third.svg");
+      await tab.save();
+      await tab.saved();
+      expect(await tab.ui.toast()).toBe("保存了 1 处。新图存成了 assets/third.svg，记得在 assets/来源.md 补上它的来源");
+      await until("用不上的收走", async () => kept(desk, "first.svg", "second.svg").length === 0);
+      expect(kept(desk, "third.svg")).toEqual(["third.svg"]);
+      expect(["zh", "en"].map(lang => desk.blocks("next", lang).at(-1)!.image)).toEqual(["assets/third.svg", "assets/third.svg"]);
+      expect((await desk.post("undo", {})).status).toBe(200);
+      expect(desk.blocks("next").length).toBe(HAD.next);
+    }));
+
+  test("换掉的那张图别处还用得着：本来就在 assets/ 里的、另一个标签页正要用的，都留着", () =>
+    withTwo(async (desk, other) => {
+      writeFileSync(join(desk.dir, "assets", "mine.svg"), Buffer.from(drawing("mine.svg"), "base64"));
+      await swapped(tab, "mine.svg", "new.svg");
+      await tab.save();
+      await tab.saved();
+      await other.visit(desk.url);
+      await swapped(other, "both.svg");
+      await swapped(tab, "both.svg", "last.svg");
+      await tab.save();
+      await tab.saved();
+      await Bun.sleep(500);
+      expect(kept(desk, "mine.svg", "new.svg", "both.svg", "last.svg")).toEqual(["mine.svg", "new.svg", "both.svg", "last.svg"]);
+      await other.save();
+      await other.saved();
+      expect(desk.blocks("next").slice(HAD.next).map(b => b.image)).toEqual(["assets/new.svg", "assets/last.svg", "assets/both.svg"]);
     }));
 });

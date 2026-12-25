@@ -28,7 +28,7 @@ function laidAs(p) { return [p.file, p.hidden, p.for]; }
 export function hold(on) { sending = on; if (!on) resume(false); }
 export function landOn(files) { landing = files; }
 export function aimAt(layer) { aim = layer; }
-export function keepStored(src) { if (stored.indexOf(src) < 0) stored.push(src); }
+export function keepStored(src) { stored.push(src); }
 export function track(r) { ground(r); return pend[r.key] = r; }
 export function record(x) { past.push(x); future = []; }
 
@@ -381,6 +381,19 @@ function overtaken(o) {
   var rest = ops.slice(ops.indexOf(o) + 1), next = rest.findIndex(function (x) { return isNotes(x) && x.file === o.file && x.lang === o.lang; });
   return isNotes(o) && next >= 0 && !rest.slice(0, next).some(isList);
 }
+function pictured(o) {
+  var last = o.op === 'image' || o.op === 'add' && o.value.kind === 'image' ? kinAfter(o).filter(function (x) { return x.op === 'image' && x.lang === o.lang; }).pop() : null;
+  if (!last) return {};
+  return o.op === 'image' ? { src: last.src, value: last.value } : last.src ? { value: Object.assign({}, o.value, { src: last.src }) } : {};
+}
+function kinAfter(o) { return ops.slice(ops.indexOf(o) + 1).filter(function (x) { return x.id != null && x.id === o.id && sameWhere(x, o); }); }
+function handBack() {
+  if (past.concat(future).some(function (x) { return x.coming; })) return;
+  var held = JSON.stringify([raws, everyEdit()]), idle = stored.filter(function (src) { return held.indexOf(JSON.stringify(src)) < 0; });
+  if (!idle.length) return;
+  stored = stored.filter(function (src) { return idle.indexOf(src) < 0; });
+  post('api/asset', { drop: idle }).then(function (res) { if (res.body.token) applied[res.body.token] = 1; }, function () {});
+}
 function revFor(e) { return stale(e) ? based.get(e).rev : revs[homeOf(e)]; }
 export function save() {
   if (sending) { onceSaved(save); return; }
@@ -406,13 +419,14 @@ export function save() {
   staged.reduce(function (chain, o) {
     return chain.then(function () {
       if (failed || heldBack(o)) return;
-      return sent(o, function () { return Object.assign(without(o, ['file']), { file: o.file, rev: revFor(o), by: who() }, isList(o) ? { pages: disk } : {}, last ? { join: last } : {}, isRename(o) ? { revs: revs } : {}); }).then(function (res) {
+      return sent(o, function () { return Object.assign(without(o, ['file']), { file: o.file, rev: revFor(o), by: who() }, pictured(o), isList(o) ? { pages: disk } : {}, last ? { join: last } : {}, isRename(o) ? { revs: revs } : {}); }).then(function (res) {
         if (!res) return;
         if (!isList(o) || res.code !== 200) drawAgain(homeOf(o));
         if (res.code === 409 && isTyped(o)) { refused.set(o, why(res)); return; }
         if (res.code === 409 && homeOf(o) in lost) { missed = why(res); return; }
         if (res.code !== 200) { failed = why(res); culprit = o; return; }
         if (isList(o)) settle(res.body);
+        var kept = Object.assign({}, o, pictured(o));
         ops = ops.filter(function (x) { return x !== o; });
         saved(res);
         (res.body.files || []).forEach(drawAgain);
@@ -420,7 +434,7 @@ export function save() {
         if (res.body.change) last = res.body.change.id;
         if (o.op === 'add' && res.body.change) o.id = res.body.change.block;
         if (o.op === 'paste' && res.body.change) o.ids = o.ids || once(res.body.change.steps.map(function (s) { return s.new.id; }));
-        var srcs = o.op === 'image' ? [o.src] : o.op === 'add' ? [o.value.src] : o.op === 'paste' ? stored.filter(function (src) { return JSON.stringify(o.value).indexOf(JSON.stringify(src)) >= 0; }) : [];
+        var srcs = o.op === 'image' ? [kept.src] : o.op === 'add' ? [kept.value.src] : o.op === 'paste' ? stored.filter(function (src) { return JSON.stringify(o.value).indexOf(JSON.stringify(src)) >= 0; }) : [];
         srcs.forEach(function (src) { if (stored.indexOf(src) >= 0 && images.indexOf(src) < 0) images.push(src); });
       });
     });
@@ -451,6 +465,7 @@ export function save() {
     emit();
     layPages();
     resume(!failed);
+    handBack();
     return Promise.all(disk.concat(DECK_FILE).filter(function (f) { return files[nameIn(f)]; }).map(reload)).then(layPages);
   }, function () {
     failed = t('没存上，本地服务停了。改的还在页面上', 'Not saved: the local server stopped. Your changes are still on the page');

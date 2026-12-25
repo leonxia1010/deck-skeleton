@@ -59,6 +59,7 @@ export class Tab {
   paste = () => this.run(`void document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: window.clip }))`);
   words = (page: string, id: string, lang = "zh") => this.run(`document.querySelector('#stage .slide[data-page="${page}"][lang="${lang}"] .b[data-id="${id}"]:not([data-master])').textContent`) as Promise<string>;
   frame = (page: string, id: string, lang = "zh") => this.run(`(() => { const { left, top, width, height } = document.querySelector('#stage .slide[data-page="${page}"][lang="${lang}"] .b[data-id="${id}"]:not([data-master])').style; return [left, top, width, height].map(v => parseFloat(v) / 2); })()`) as Promise<number[]>;
+  dropOn = (id: string) => this.run(`(() => { const block = window.DECK.current().el.querySelector('.b[data-id="${id}"]'), { left, top, width, height } = block.getBoundingClientRect(); block.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.clip, clientX: left + width / 2, clientY: top + height / 2 })); })()`);
   save = () => this.run(`void window.DECK.ed.save()`);
   saved = () => until("保存完", () => this.run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
 
