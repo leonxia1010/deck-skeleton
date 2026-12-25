@@ -5,6 +5,7 @@ import { PRESETS } from "./blocks/presets.ts";
 import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { core, firstMaster, shapeId } from "./masters.ts";
+import { tidyProps, tidyText } from "./tidy.ts";
 import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
@@ -37,7 +38,8 @@ type Fill =
 type Geometry = Readonly<{ kind: "preset"; name: string; adjust: Readonly<Record<string, string>> }> | Readonly<{ kind: "custom"; definition: ShapeDef }>;
 type Text = Readonly<{ content: Json; props: JsonObject }>;
 type Draft = { [key: string]: Json };
-type Reader = Readonly<{
+export type PageMode = Readonly<{ read: ShapeReader; imageDir: string }>;
+export type Reader = Readonly<{
   presentation: Presentation;
   theme: Theme;
   format: Element | undefined;
@@ -49,11 +51,12 @@ type Reader = Readonly<{
   kept: Kept[];
   numbers: Slot[];
   warnings: string[];
+  page: PageMode | null;
 }>;
-type Scope = Readonly<{ part: PartName; where: string; frame: Frame; groupFill: Fill | undefined }>;
-type ShapeReader = (element: Element, scope: Scope, reader: Reader) => Block[];
+export type Scope = Readonly<{ part: PartName; where: string; frame: Frame; groupFill: Fill | undefined }>;
+export type ShapeReader = (element: Element, scope: Scope, reader: Reader) => Block[];
 
-const ROOT: Frame = { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT, dx: 0, dy: 0 };
+export const ROOT: Frame = { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT, dx: 0, dy: 0 };
 const SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
 const DEFAULT_LINE_EMU = 9525;
 const DEFAULT_SIZE = 18;
@@ -103,29 +106,13 @@ const yes = (element: Element | undefined, name: string) => ["1", "true"].includ
 const round = (value: number) => Math.round(value * 10000) / 10000;
 const level = (index: number) => `a:lvl${index + 1}pPr` as Tag;
 
-class Unreadable extends Error {}
+export class Unreadable extends Error {}
 
 export function readPart(presentation: Presentation, part: PartName, where: string, theme: Theme): Layer {
   const pkg = presentation.pkg;
   const root = pkg.xml(part).documentElement!;
   const master = root.localName === "sldMaster" ? part : pkg.related(part, REL.slideMaster)[0]!;
-  const masterRoot = pkg.xml(master).documentElement!;
-  const themePart = pkg.related(master, REL.theme)[0];
-  const themeElements = themePart && find(pkg.xml(themePart).documentElement!, "a:themeElements");
-  const styles = find(masterRoot, "p:txStyles");
-  const reader: Reader = {
-    presentation,
-    theme,
-    format: themeElements && find(themeElements, "a:fmtScheme"),
-    slots: themeElements && find(themeElements, "a:clrScheme"),
-    clrMap: find(masterRoot, "p:clrMap"),
-    local: master !== firstMaster(presentation),
-    textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
-    images: new Map(),
-    kept: [],
-    numbers: [],
-    warnings: [],
-  };
+  const reader = readerOf(presentation, master, theme, null);
   const scope: Scope = { part, where, frame: ROOT, groupFill: undefined };
   const own = background(root, scope, reader);
   const blocks = tree(root, scope, reader);
@@ -138,6 +125,28 @@ export function readPart(presentation: Presentation, part: PartName, where: stri
     kept: reader.kept,
     pageNumber: reader.numbers[0] ?? null,
     warnings: reader.warnings,
+  };
+}
+
+export function readerOf(presentation: Presentation, master: PartName, theme: Theme, page: PageMode | null): Reader {
+  const pkg = presentation.pkg;
+  const masterRoot = pkg.xml(master).documentElement!;
+  const themePart = pkg.related(master, REL.theme)[0];
+  const themeElements = themePart && find(pkg.xml(themePart).documentElement!, "a:themeElements");
+  const styles = find(masterRoot, "p:txStyles");
+  return {
+    presentation,
+    theme,
+    format: themeElements && find(themeElements, "a:fmtScheme"),
+    slots: themeElements && find(themeElements, "a:clrScheme"),
+    clrMap: find(masterRoot, "p:clrMap"),
+    local: master !== firstMaster(presentation),
+    textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
+    images: new Map(),
+    kept: [],
+    numbers: [],
+    warnings: [],
+    page,
   };
 }
 
@@ -182,7 +191,7 @@ function top(element: Element, scope: Scope, reader: Reader): Block[] {
   }
 }
 
-function boxOf(shape: Element, scope: Scope): number[] {
+export function boxOf(shape: Element, scope: Scope): number[] {
   const xfrm = [...walk(shape)].find(node => node.localName === "xfrm");
   return placed(xfrm, scope.frame)?.box.map(round) ?? [0, 0, 0, 0];
 }
@@ -197,7 +206,12 @@ function slot(shape: Element, scope: Scope, reader: Reader): void {
 }
 
 function children(parent: Element, scope: Scope, reader: Reader): Block[] {
-  return elements(parent).flatMap(element => (READERS[element.localName ?? ""] ?? (() => []))(element, scope, reader));
+  const read = reader.page?.read ?? readShape;
+  return elements(parent).flatMap(element => read(element, scope, reader));
+}
+
+export function readShape(element: Element, scope: Scope, reader: Reader): Block[] {
+  return (READERS[element.localName ?? ""] ?? (() => []))(element, scope, reader);
 }
 
 const READERS: Readonly<Record<string, ShapeReader>> = {
@@ -216,7 +230,7 @@ const READERS: Readonly<Record<string, ShapeReader>> = {
   },
 };
 
-function nonVisual(element: Element): Readonly<{ name: string; hidden: boolean; placeholder: boolean }> {
+export function nonVisual(element: Element): Readonly<{ name: string; hidden: boolean; placeholder: boolean }> {
   const info = elements(element)[0];
   const properties = info && find(info, "p:cNvPr");
   const visual = info && find(info, "p:nvPr");
@@ -258,7 +272,7 @@ function shape(element: Element, scope: Scope, reader: Reader): Block[] {
   const text = textOf(element, style, reader);
   const base: JsonObject = { bbox: [...at.box], ...turn(at), ...look, ...text.props };
   if (geometry.kind === "preset" && !Object.keys(geometry.adjust).length && geometry.name !== "roundRect") {
-    if (geometry.name === "rect") return [{ rect: text.content, ...base }];
+    if (geometry.name === "rect") return [{ [reader.page && isTextBox(element) ? "tbox" : "rect"]: text.content, ...base }];
     if (geometry.name === "ellipse") return [{ ellipse: text.content, ...base }];
     if (PRESETS.has(geometry.name)) return [{ preset: geometry.name, text: text.content, ...base }];
   }
@@ -269,6 +283,11 @@ function shape(element: Element, scope: Scope, reader: Reader): Block[] {
     return [{ rect: text.content, ...base }];
   }
   return paths(outline, base, text.content);
+}
+
+function isTextBox(element: Element): boolean {
+  const own = find(elements(element)[0]!, "p:cNvSpPr");
+  return yes(own, "txBox");
 }
 
 function adjustment(adjust: Readonly<Record<string, string>>, name: string, fallback: number): number {
@@ -378,7 +397,7 @@ function imageOf(blip: Element, scope: Scope, reader: Reader): string {
   const pkg = reader.presentation.pkg;
   const svg = blip.getElementsByTagNameNS(SVG_NS, "svgBlip")[0];
   const id = (svg ?? blip).getAttributeNS(NS.r, "embed") || blip.getAttributeNS(NS.r, "embed");
-  if (!id) throw new Unreadable("链到模板外面的图片");
+  if (!id) throw new Unreadable(reader.page ? "链到文件外面的图片" : "链到模板外面的图片");
   const rel = pkg.rels(scope.part).find(item => item.id === id);
   if (!rel || rel.external) throw new Unreadable("找不到的图片");
   const target = rel.target as PartName;
@@ -386,7 +405,7 @@ function imageOf(blip: Element, scope: Scope, reader: Reader): string {
   const extension = WEB_IMAGES[type];
   if (!extension) throw new Unreadable(`${target.slice(target.lastIndexOf(".") + 1)} 图片`);
   const bytes = pkg.data(target);
-  const key = `${IMAGE_DIR}/${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}.${extension}`;
+  const key = `${reader.page?.imageDir ?? IMAGE_DIR}/${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}.${extension}`;
   reader.images.set(key, { type, bytes });
   return key;
 }
@@ -404,7 +423,7 @@ function group(element: Element, scope: Scope, reader: Reader): Block[] {
   const [x, y, w, h] = at.box;
   const sx = number(extent, "cx") ? w / number(extent, "cx") : scope.frame.sx;
   const sy = number(extent, "cy") ? h / number(extent, "cy") : scope.frame.sy;
-  const local = !!round(at.rot) || at.flipH || at.flipV;
+  const local = !!reader.page || !!round(at.rot) || at.flipH || at.flipV;
   const frame: Frame = { sx, sy, dx: (local ? 0 : x) - number(offset, "x") * sx, dy: (local ? 0 : y) - number(offset, "y") * sy };
   const members = children(element, { ...scope, frame, groupFill: fill }, reader);
   if (!members.length) return [];
@@ -420,7 +439,7 @@ function graphicFrame(element: Element): Block[] {
 
 type Background = Readonly<{ paint: string } | { image: string }>;
 
-function background(root: Element, scope: Scope, reader: Reader): Background | null {
+export function background(root: Element, scope: Scope, reader: Reader): Background | null {
   const data = find(root, "p:cSld");
   const bg = data && find(data, "p:bg");
   if (!bg) return null;
@@ -541,7 +560,9 @@ function textOf(element: Element, style: Element | undefined, reader: Reader): T
   if (properties?.getAttribute("wrap") === "none") props.word_wrap = false;
   const vertical = VERTICAL[properties?.getAttribute("vert") ?? ""];
   if (vertical) props.text_dir = vertical;
-  return { content: paragraphs, props };
+  if (!reader.page) return { content: paragraphs, props };
+  const tidied = tidyText(paragraphs, yes(properties, "spcFirstLastPara"));
+  return { content: tidied.content, props: { ...tidied.props, ...tidyProps(props) } };
 }
 
 type FontRef = Readonly<{ slot: string; tone: Tone | null }> | null;
@@ -604,7 +625,7 @@ function runSt(own: Element | undefined, defaults: readonly (Element | undefined
     const early = chain.map(node => node && find(node, tag)?.getAttribute("typeface")).find(Boolean);
     const fromRef = fontRef && fontRef.slot !== "none" ? `+${fontRef.slot === "major" ? "mj" : "mn"}-${kind}` : null;
     const typeface = early ?? fromRef ?? later.map(node => node && find(node, tag)?.getAttribute("typeface")).find(Boolean) ?? null;
-    return typeface && themeFont(typeface, reader);
+    return typeface && !(reader.page && typeface.startsWith("+mn-")) ? themeFont(typeface, reader) : null;
   };
   const parts = [`${size}pt`];
   if (flag("b", "0")) parts.push("bold");

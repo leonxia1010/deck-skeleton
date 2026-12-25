@@ -240,7 +240,7 @@ export function loadDeck(root: string, importing = false, given: ReadonlyMap<str
   const imported = raw.imported ?? null;
   if (imported !== null && typeof imported !== "string") fail(`${DECK_FILE} 的 imported 是导入模板时记下的，别手改`);
   const styles = stylesIn(raw.styles);
-  if (!files.length) fail("pages/ 里没有 .forge 页面");
+  if (!files.length && !importing) fail("pages/ 里没有 .forge 页面");
   const pages = files.map(file => {
     const { page, lists } = readPage(root, file, langs, given.get(`pages/${file}`));
     if (!importing && page.layout !== null && !layouts.has(page.layout)) fail(`pages/${file} 的 layout 写了「${page.layout}」，${DECK_FILE} 的 layouts 里没有。有的是：${[...layouts.keys()].join("、") || "（空）"}`);

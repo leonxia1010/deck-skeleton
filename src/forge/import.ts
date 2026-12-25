@@ -23,7 +23,7 @@ const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== 
 const fromTemplate = (b: Json) => isRaw(b) && (b.from !== undefined || b.keep !== undefined);
 const round = (value: number) => Math.round(value * 100) / 100;
 const refOf = (name: string, nth: number): From => (nth === 1 ? name : { name, nth });
-const refKey = (from: From) => JSON.stringify(typeof from === "string" ? [from, 1] : [from.name, from.nth]);
+export const refKey = (from: From) => JSON.stringify(typeof from === "string" ? [from, 1] : [from.name, from.nth]);
 const SCRIPTS: readonly (readonly [RegExp, string])[] = [[/^zh[-_](tw|hk|mo|hant)/i, "Hant"], [/^zh/i, "Hans"], [/^ja/i, "Jpan"], [/^ko/i, "Hang"]];
 
 function textDefaults(presentation: Presentation): string[] {
@@ -45,7 +45,7 @@ function textDefaults(presentation: Presentation): string[] {
   });
 }
 
-function themeOf(presentation: Presentation, langs: readonly string[]): Theme {
+export function themeOf(presentation: Presentation, langs: readonly string[]): Theme {
   const theme = readTheme(presentation.pkg, presentation.part);
   const script = langs.flatMap(lang => SCRIPTS.filter(([pattern]) => pattern.test(lang)).map(([, name]) => name))[0];
   const fonts = THEME_FONTS.flatMap(name => {
@@ -104,7 +104,7 @@ function open(path: string, given: string): Presentation {
   }
 }
 
-function listed(presentation: Presentation): [Layout, From][] {
+export function listed(presentation: Presentation): [Layout, From][] {
   const count = new Map<string, number>();
   return presentation.layouts().map(layout => {
     count.set(layout.name, (count.get(layout.name) ?? 0) + 1);
