@@ -491,6 +491,26 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       expect(desk.blocks("next").length).toBe(HAD.next);
     }));
 
+  test("没保存的图复制了再撤掉、再存别的：图还在剪贴板上，粘回来照样有图", () =>
+    withDesk(async desk => {
+      await swapped(tab, "copied.svg");
+      const picture = await tab.copy();
+      await tab.undo();
+      await until("撤掉了", async () => (await tab.unsaved()) === 0);
+      await tab.nudge("next", "contact");
+      await tab.save();
+      await tab.saved();
+      await Bun.sleep(500);
+      await tab.hold(picture);
+      await tab.paste();
+      await until("粘上", async () => (await tab.unsaved()) === 1 && (await tab.ui.picked()) !== null);
+      await tab.settled();
+      await tab.save();
+      await tab.saved();
+      expect(kept(desk, "copied.svg")).toEqual(["copied.svg"]);
+      expect(desk.blocks("next").at(-1)!.image).toBe("assets/copied.svg");
+    }));
+
   test("换掉的那张图别处还用得着：本来就在 assets/ 里的、另一个标签页正要用的，都留着", () =>
     withTwo(async (desk, other) => {
       writeFileSync(join(desk.dir, "assets", "mine.svg"), Buffer.from(drawing("mine.svg"), "base64"));

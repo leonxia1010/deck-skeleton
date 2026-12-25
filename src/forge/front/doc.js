@@ -29,6 +29,8 @@ export function hold(on) { sending = on; if (!on) resume(false); }
 export function landOn(files) { landing = files; }
 export function aimAt(layer) { aim = layer; }
 export function keepStored(src) { stored.push(src); }
+var copied = '';
+export function keepCopied(text) { copied = text; }
 export function track(r) { ground(r); return pend[r.key] = r; }
 export function record(x) { past.push(x); future = []; }
 
@@ -407,7 +409,7 @@ function pictured(o) {
 function kinAfter(o) { return ops.slice(ops.indexOf(o) + 1).filter(function (x) { return x.id != null && x.id === o.id && sameWhere(x, o); }); }
 function handBack() {
   if (past.concat(future).some(function (x) { return x.coming; })) return;
-  var held = JSON.stringify([raws, everyEdit()]), idle = stored.filter(function (src) { return held.indexOf(JSON.stringify(src)) < 0; });
+  var inUse = JSON.stringify([raws, everyEdit()]) + copied, idle = stored.filter(function (src) { return inUse.indexOf(src) < 0; });
   if (!idle.length) return;
   stored = stored.filter(function (src) { return idle.indexOf(src) < 0; });
   post('api/asset', { drop: idle }).then(function (res) { if (res.body.token) applied[res.body.token] = 1; }, function () {});

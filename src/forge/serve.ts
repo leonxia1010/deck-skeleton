@@ -256,7 +256,7 @@ export class ForgeService {
   private takeBack(srcs: readonly string[]): { gone: string[]; token: string | null } {
     for (const src of srcs) if (this.lent.has(src)) this.lent.set(src, this.lent.get(src)! - 1);
     const used = [...sourceTexts(this.root).values(), JSON.stringify(readHistory(this.root))].join("\n");
-    const gone = [...new Set(srcs)].filter(src => this.lent.get(src) === 0 && !used.includes(JSON.stringify(src)));
+    const gone = [...new Set(srcs)].filter(src => this.lent.get(src) === 0 && !used.includes(src));
     for (const src of gone) {
       rmSync(join(this.root, src), { force: true });
       this.lent.delete(src);
