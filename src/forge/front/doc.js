@@ -1,4 +1,4 @@
-import { copy, get, isObj, norm, once, post, same, stage, t, who, without } from './dom.js';
+import { copy, get, isObj, norm, once, post, same, sectionOf, stage, t, who, without } from './dom.js';
 import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, MASTER, nodeAt, nodeOf, numberOf, pageSecs, refKey, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
 import { clearGhost, dropGhost, ghostOps, moveSels, placeBox, pressing, warnAfter } from './canvas.js';
 import { openClash } from './clash.ts';
@@ -461,11 +461,7 @@ function fitLayers(fresh) {
 }
 function paintPage(page, at) {
   if (cur || pressing) { queued.push(function () { paintPage(page, at); }); return; }
-  var fresh = page.secs.map(function (html) {
-    var tpl = document.createElement('template');
-    tpl.innerHTML = html;
-    return tpl.content.firstElementChild;
-  });
+  var fresh = page.secs.map(sectionOf);
   if (page.notes) host.putNotes(fresh.map(function (n) { return n.getAttribute('data-page'); }).filter(Boolean), page.notes);
   var made = fresh.filter(function (n) { return !n.hasAttribute('data-layer') && known(n.getAttribute('data-file')) && !slide(whereOf(n), n.getAttribute('lang')); });
   made.forEach(function (n) { var file = n.getAttribute('data-file'); (stash[file] = stash[file] || {})[n.getAttribute('lang')] = n.cloneNode(false); });
@@ -722,9 +718,7 @@ export function seatWords(node) {
 function drawnBox(secs, r) {
   var found = null;
   secs.forEach(function (html) {
-    var tpl = document.createElement('template');
-    tpl.innerHTML = html;
-    var sec = tpl.content.firstElementChild;
+    var sec = sectionOf(html);
     if (sec.getAttribute('lang') !== r.lang || !sameWhere(whereOf(sec), r)) return;
     found = [].filter.call(sec.querySelectorAll('.b[data-id]'), function (n) { return n.getAttribute('data-id') === r.id && !n.closest(MASTER); })[0] || found;
   });

@@ -1,12 +1,21 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome } from "../../src/deck/chrome.ts";
 import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
-import { Desk, META, SHIFT, Tab } from "./desk.ts";
+import { PNG_BASE64 } from "../template.ts";
+import { Desk, META, Tab } from "./desk.ts";
+import { rewrite } from "./service.ts";
 
+const PICTURE = "assets/pic.png", WEB = "assets/web/demo.html", STILL = "assets/web/demo.png";
+const withFiles = (dir: string) => {
+  mkdirSync(join(dir, "assets", "web"), { recursive: true });
+  writeFileSync(join(dir, WEB), "<!doctype html><p>一</p>");
+  for (const file of [PICTURE, STILL]) writeFileSync(join(dir, file), Buffer.from(PNG_BASE64, "base64"));
+};
 const MINE = "用户的标题", THEIRS = "别处的标题";
 
-describe.skipIf(!hasChrome())("forge 版保存时不盖掉别处的改动（真浏览器）", () => {
+describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览器）", () => {
   const browser = process.env.CHROME;
   let chrome: Chrome, tab: Tab;
   beforeAll(async () => {
@@ -187,5 +196,46 @@ describe.skipIf(!hasChrome())("forge 版保存时不盖掉别处的改动（真�
       await tab.save();
       await tab.saved();
       expect(desk.raw("summary").transition).toBeUndefined();
+    }));
+
+  const allDrawn = async (page: string, count: number, lang = "zh") => {
+    const widths = await tab.pictures(page, lang);
+    expect(widths).toHaveLength(count);
+    expect(widths.every(width => width > 0)).toBe(true);
+  };
+  test("剪贴板里的图粘两次，再按 ⌘D：三张马上都看得到，进放映、存完也一样", () =>
+    withDesk(async desk => {
+      await tab.go("sales");
+      await tab.holdPicture("截图.png", PNG_BASE64);
+      for (const count of [1, 2]) {
+        await tab.paste();
+        await until(`第 ${count} 张粘上`, async () => (await tab.unsaved()) === count);
+        await tab.settled();
+      }
+      await tab.key("d", META);
+      await tab.settled();
+      for (const lang of ["zh", "en"]) await allDrawn("sales", 1 + 3, lang);
+      await tab.run(`window.DECK.shell.set('show')`);
+      await allDrawn("sales", 1 + 3);
+      await tab.run(`window.DECK.shell.set('edit')`);
+      await tab.save();
+      await tab.saved();
+      await tab.settled();
+      await allDrawn("sales", 1 + 3);
+      expect(desk.blocks("sales").filter(b => b.image)).toHaveLength(3);
+    }));
+
+  test("自己挑了静止图的网页块再复制一份，母版上也有的图页面上再放一张：都马上看得到", () =>
+    withDesk(async () => {
+      await tab.go("sales");
+      await tab.pick("web");
+      await tab.key("d", META);
+      await tab.settled();
+      expect(await tab.unsaved()).toBe(1);
+      await allDrawn("sales", 1 + 5);
+    }, dir => {
+      withFiles(dir);
+      rewrite(dir, "deck.forge", raw => raw.master.zh.push({ id: "badge", image: PICTURE, bbox: [10, 10, 30, 30] }));
+      rewrite(dir, "pages/04-sales.forge", raw => raw.zh.blocks.push({ id: "pic", image: PICTURE, bbox: [100, 300, 60, 40] }, { id: "pic2", image: PICTURE, bbox: [200, 300, 60, 40] }, { id: "web", html: WEB, poster: STILL, bbox: [300, 300, 100, 60] }));
     }));
 });
