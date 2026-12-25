@@ -13,7 +13,7 @@ import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
 import { addRounded, addShape, addTable, addText, askPicture, shapeMenu, webMenu } from "./insert.ts";
 import { alignMenu, canRound, cornerMenu, listMenu, strokeMenu, styleMenu, styles } from "./looks.ts";
-import { type Choice, closeMenu, menuOpen, type Spot, step as stepMenu } from "./menu.ts";
+import { type Choice, closeMenu, type Spot, step as stepMenu } from "./menu.ts";
 import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, moreWordsMenu, nextLanguage, nextVersion, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
 import { closeModal, modalOpen, shortcutsOpen } from "./modal.ts";
 import { lastBodyRow, parasOf, paraStep, rowStep } from "./pieces.ts";
@@ -27,7 +27,7 @@ import { addLine, askLink, bold, breakLine, canMerge, canType, cellRow, colour, 
 import { transitionMenu } from "./transitions.ts";
 import { backToEdit, closeOverview, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomStep, zoomTo } from "./ui.ts";
 
-export type Scope = "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
+export type Scope = "menu" | "dialog" | "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
 type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "H" | "I" | "K" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "X" | "Y" | "Z";
 type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
 type Key = Letter | Digit | " " | "/" | "?" | "？" | "Enter" | "Escape" | "Tab" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
@@ -94,16 +94,16 @@ const dropChanges = () => {
 };
 
 const COMMANDS = {
-  "comment-close": { name: ["关上批注", "Close comment"], keys: ["Escape"], scope: "top", inFields: true, when: () => !menuOpen() && (boxOpen() || (threadOpen() && !ui.asking && ui.mode.is === "idle")), run: () => void (leaveBox() || closeThread()) },
+  "comment-close": { name: ["关上批注", "Close comment"], keys: ["Escape"], scope: "top", inFields: true, when: () => boxOpen() || (threadOpen() && !ui.asking && ui.mode.is === "idle"), run: () => void (leaveBox() || closeThread()) },
   "comment-pick-cancel": { name: ["不挑位置了", "Stop picking"], keys: ["Escape"], scope: "top", inFields: true, when: picking, run: () => enter({ is: "idle" }) },
-  "ask-close": { name: ["收起问 AI", "Close Ask AI"], keys: ["Escape"], scope: "top", inFields: true, when: () => ui.asking && !menuOpen() && (pointing() || !fieldInPanel()), run: () => (pointing() ? backToLine() : closeAsk()) },
+  "ask-close": { name: ["收起问 AI", "Close Ask AI"], keys: ["Escape"], scope: "top", inFields: true, when: () => ui.asking && (pointing() || !fieldInPanel()), run: () => (pointing() ? backToLine() : closeAsk()) },
   "panel-leave-field": { name: ["离开输入框", "Leave field"], keys: ["Escape"], scope: "top", inFields: true, when: () => fieldInPanel() !== null, run: () => leaveField(fieldInPanel()!) },
-  "page-new-dialog-cancel": { name: ["取消", "Cancel"], keys: ["Escape"], scope: "top", inFields: true, when: ({ key }) => modalOpen() && (!key || !shortcutsOpen()), run: () => closeModal() },
-  "shortcuts-close": { name: ["关掉说明", "Close shortcuts"], keys: ["Escape", "?", "？"], scope: "top", inFields: true, when: shortcutsOpen, run: () => closeModal() },
+  "page-new-dialog-cancel": { name: ["取消", "Cancel"], keys: ["Escape"], scope: "dialog", inFields: true, when: ({ key }) => modalOpen() && (!key || !shortcutsOpen()), run: () => closeModal() },
+  "shortcuts-close": { name: ["关掉说明", "Close shortcuts"], keys: ["Escape", "?", "？"], scope: "dialog", inFields: true, when: shortcutsOpen, run: () => closeModal() },
   "move-cancel": { name: ["不挪了", "Cancel move"], keys: ["Escape", "⌥Escape"], scope: "top", inFields: true, when: () => dragging() !== null, run: () => dragging()?.() },
-  "menu-close": { name: ["关掉菜单", "Close menu"], keys: ["Escape"], scope: "top", inFields: true, when: menuOpen, run: () => closeMenu() },
+  "menu-close": { name: ["关掉菜单", "Close menu"], keys: ["Escape"], scope: "menu", run: () => closeMenu() },
   "find-close": { name: ["关掉查找", "Close find"], icon: "close", keys: ["Escape"], scope: "top", inFields: true, when: () => findOpen() && working() && !typing(), run: () => closeFind() },
-  "menu-step": { name: ["菜单里上一项、下一项", "Previous, next item"], keys: ["ArrowUp", "ArrowDown"], scope: "top", when: () => menuOpen() && !typing(), run: ({ key }) => stepMenu(key === "ArrowUp" ? -1 : 1) },
+  "menu-step": { name: ["菜单里上一项、下一项", "Previous, next item"], keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"], scope: "menu", run: ({ key }) => stepMenu(key!) },
   "comment-on-page": { name: ["批注整页", "Comment on slide"], keys: ["Enter"], scope: "top", when: picking, run: () => commentOnPage() },
 
   "text-edit-exit": { name: ["退出打字", "Stop typing"], keys: ["Escape", "⌘Enter"], scope: "typing", run: () => commit() },

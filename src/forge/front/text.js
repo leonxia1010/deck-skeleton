@@ -4,6 +4,7 @@ import { kindOf, one, rowOp, whyNot } from './canvas.js';
 import { marks } from './buttons.ts';
 import { refresh } from './chrome.ts';
 import { dressCell } from './looks.ts';
+import { inMenu } from './menu.ts';
 import { modalOpen } from './modal.ts';
 import { say } from './notice.ts';
 import { act, flush, opAt, pend, preview, put, record, save, seatWords, showClash, sourceOf, track } from './doc.js';
@@ -483,7 +484,7 @@ function onPaste(e) {
 function noDrop(e) { e.preventDefault(); }
 function onBlur() {
   setTimeout(function () {
-    if (!cur || tools.contains(document.activeElement) || document.activeElement === cur.el) return;
+    if (!cur || inMenu(document.activeElement) || tools.contains(document.activeElement) || document.activeElement === cur.el) return;
     commit();
   }, 0);
 }

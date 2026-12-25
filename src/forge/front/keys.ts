@@ -1,6 +1,7 @@
 import { lockedOne, picked } from "./canvas.js";
 import { type Chord, type Command, type CommandId, commandOf, commands, perform, type Press, type Scope } from "./commands.ts";
 import { isPresenter } from "./host.ts";
+import { menuOpen } from "./menu.ts";
 import { modalOpen } from "./modal.ts";
 import { onRail } from "./pages.js";
 import { caretMoved, cur, holdsWords } from "./text.js";
@@ -10,6 +11,9 @@ const FIELDS = "input,textarea,select,[contenteditable]";
 const BUTTONS = ["#rv", ".fe-cbox", ".fe-pins", "#fe", "#fe-pop", "#fe-sub", "#fe-modal", "#fe-banner", "#fe-bar", "#fe-over", "#toast"].map(box => `${box} button`).join();
 const NATIVE = { copy: "⌘C", cut: "⌘X", paste: "⌘V" } as const;
 const isTyping = (at: Element | null) => (cur as { readonly el: Element } | null)?.el.contains(at) ?? false;
+
+const IN_FRONT = { menu: "#fe-pop button,#fe-sub button", dialog: "#fe-modal button" } as const;
+const inFront = () => (menuOpen() ? "menu" : modalOpen() ? "dialog" : null);
 
 const NARROW_TO_WIDE: readonly (readonly [Scope, (at: Element | null) => boolean])[] = [
   ["top", () => true],
@@ -27,13 +31,13 @@ const NARROW_TO_WIDE: readonly (readonly [Scope, (at: Element | null) => boolean
 type Found = { readonly id: CommandId; readonly usable: boolean };
 
 function find(chords: readonly Chord[], at: Element | null, press: Press): Found | null {
-  const inField = !!at?.closest(FIELDS), dialog = modalOpen();
-  const scopes = NARROW_TO_WIDE.filter(([scope, active]) => (!dialog || scope === "top") && active(at));
+  const front = inFront(), inField = front !== "menu" && !!at?.closest(FIELDS);
+  const scopes = front ? [front] : NARROW_TO_WIDE.filter(([, active]) => active(at)).map(([scope]) => scope);
   const reaches = (chord: Chord, command: Command) =>
     !!command.keys?.includes(chord) && !(command.exact && chord !== chords[0]) && (!inField || command.scope === "typing" || (command.scope === "words" && isTyping(at)) || (!!command.inFields && /⌘|Escape/.test(chord)));
   let known: CommandId | null = null;
   for (const chord of chords) {
-    for (const [scope] of scopes) {
+    for (const scope of scopes) {
       for (const [id, command] of commands) {
         if (command.scope !== scope || !reaches(chord, command)) continue;
         if (!command.when || command.when(press)) return { id, usable: true };
@@ -52,8 +56,9 @@ function onKey(e: KeyboardEvent): void {
     e.stopImmediatePropagation();
     if (!keepDefault) e.preventDefault();
   };
-  if (!mod && !e.altKey && (key === "Enter" || key === " ") && at?.closest(BUTTONS)) return stop(true);
-  if (typing && /^(Arrow|Home|End|Page)/.test(key)) caretMoved();
+  const front = inFront();
+  if (!mod && !e.altKey && (key === "Enter" || key === " ") && at?.closest(front ? IN_FRONT[front] : BUTTONS)) return stop(true);
+  if (typing && !front && /^(Arrow|Home|End|Page)/.test(key)) caretMoved();
 
   const plain = `${mod ? "⌘" : ""}${key}`, alt = e.altKey ? "⌥" : "";
   const chords = (key === "Escape" ? [key] : e.shiftKey ? [`${alt}⇧${plain}`, alt + plain] : [alt + plain]) as Chord[];
@@ -64,7 +69,7 @@ function onKey(e: KeyboardEvent): void {
     perform(found.id, { key });
     return;
   }
-  if (modalOpen()) return stop(true);
+  if (front) return stop(front === "dialog" || (mod ? !commands.some(([, { keys }]) => keys?.some(chord => chords.includes(chord))) : /^F\d/.test(key)));
   if (ui.view.at === "show") return;
   if (mod) {
     if (found) stop();
