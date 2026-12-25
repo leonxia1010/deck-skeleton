@@ -11,7 +11,7 @@ import { moved, transitionIn } from "./slide-motion.ts";
 import { readTable } from "./slide-table.ts";
 import type { Theme } from "./theme.ts";
 
-export const PAGE_IMAGES = "assets/pages";
+const PAGE_IMAGES = "assets/pages";
 export type Slide = Readonly<{ layout: PartName; hidden: boolean; master: boolean; title: string | null; notes: string; transition: string | null }> & Omit<Layer, "bgImage" | "pageNumber">;
 
 const NEW_CHART = "http://schemas.microsoft.com/office/drawing/2014/chartex";

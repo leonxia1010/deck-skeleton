@@ -26,7 +26,7 @@ export type Layer = Readonly<{
 }>;
 
 type Rgb = readonly [r: number, g: number, b: number];
-export type Tone = Readonly<{ name: SchemeColor | null; rgb: Rgb; alpha: number }>;
+type Tone = Readonly<{ name: SchemeColor | null; rgb: Rgb; alpha: number }>;
 type Frame = Readonly<{ sx: number; sy: number; dx: number; dy: number }>;
 type Box = readonly [x: number, y: number, w: number, h: number];
 type Placed = Readonly<{ box: Box; rot: number; flipH: boolean; flipV: boolean }>;
