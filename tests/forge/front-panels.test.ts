@@ -63,4 +63,65 @@ describe.skipIf(!hasChrome())("面板、浮动条、查找和问 AI（真浏览�
       expect(seen.size).toBeGreaterThan(1);
       await hands.chrome.call("Emulation.setEmulatedMedia", { features: [] }, hands.session);
     }));
+
+  test("问 AI 写到一半按 Esc：提示这句没发出去，点「接着写」原样回来；去问别的块，框是空的", () =>
+    hands.withDeck(async () => {
+      await hands.go("summary");
+      await choose("title");
+      await hands.key("/");
+      await type("abc");
+      const { about } = await askBox();
+      expect((await askBox()).words).toBe("abc");
+      await hands.key("Escape");
+      expect([(await askBox()).open, await hands.ui.toast()]).toEqual([false, "这句没发出去接着写"]);
+      await hands.go("next");
+      await choose("steps");
+      await hands.key("/");
+      expect(await askBox()).toMatchObject({ open: true, words: "" });
+      await hands.key("Escape");
+      await hands.go("summary");
+      await choose("title");
+      await hands.key("/");
+      await type("abc");
+      await hands.key("Escape");
+      await hands.go("next");
+      await hands.click("#toast .fe-way");
+      expect([await hands.here(), await askBox()]).toEqual(["summary", { open: true, words: "abc", about }]);
+      await type("d");
+      expect((await askBox()).words).toBe("abcd");
+      await hands.key("Escape");
+    }));
+
+  test("查找卡片里按 Tab：从「查找」到「替换为」", () =>
+    hands.withDeck(async () => {
+      await hands.key("f", META);
+      await type("12");
+      await hands.key("Tab");
+      await type("7");
+      expect(await hands.run(`[document.activeElement.placeholder, ...[...document.querySelectorAll('#fe-find input[type=text]')].map(n => n.value)]`)).toEqual(["替换为", "12", "7"]);
+    }));
+
+  test("「换这一处」：亮着的那处在别的页，画布先翻过去，换的就是画布上选着的那块", () =>
+    hands.withDeck(async dir => {
+      await hands.go("next");
+      await hands.key("f", META);
+      await type("12");
+      await until("查到", async () => (await hands.ui.findHits()).length > 1);
+      const lit = (): Promise<string> => hands.run(`document.querySelector('#fe-find .fe-hit.on').textContent`);
+      await hands.key("Tab");
+      await type("77");
+      for (let round = 0; round < 2; round++) {
+        const page = Number(/^第 (\d+) 页/.exec(await lit())![1]);
+        const left = (await hands.ui.findHits()).length;
+        await hands.click("#fe-find [data-cmd=find-replace-one]");
+        await until("少了一处", async () => (await hands.ui.findHits()).length === left - 1);
+        await hands.settled();
+        expect(await hands.run(`window.DECK.current().index + 1`)).toBe(page);
+        expect(await hands.words((await hands.ui.picked())!)).toContain("77");
+        await hands.go("next");
+      }
+      await hands.key("s", META);
+      await hands.saved();
+      expect(JSON.stringify([block(dir, "02-summary", "title"), block(dir, "02-summary", "c1-fig")])).toContain("77");
+    }));
 });
