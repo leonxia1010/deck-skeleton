@@ -2,7 +2,7 @@ import { readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pageName } from "../deck/names.ts";
-import { checkLeft, commentNames, Conflict, duplicates, listChanged, writeList } from "../deck/pages.ts";
+import { checkLeft, commentNames, Conflict, duplicates, listChanged, renumber, writeList } from "../deck/pages.ts";
 import { namesEver } from "./archive.ts";
 import { configOf, pageFiles, type Json, type Raw } from "./deck.ts";
 import type { Turned as Turn } from "./patch.ts";
@@ -27,6 +27,10 @@ export function readPages(root: string): string[] {
   const now = pagesNow(root), clash = duplicates(now);
   if (clash) throw new Conflict(clash);
   return now;
+}
+
+export function numberedPages(files: readonly string[]): string[] {
+  return [...renumber(files.map(pageName), new Map(files.map(f => [pageName(f), short(f)])), EXT).values()].map(f => DIR + f);
 }
 
 export function movedPages(before: readonly string[], after: readonly string[]): Record<string, string> {

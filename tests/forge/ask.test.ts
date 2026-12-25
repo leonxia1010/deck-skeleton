@@ -530,6 +530,133 @@ describe("改了什么、撤销这一处", () => {
       expect(forge(deck)).toEqual(before);
     }));
 
+  const cellsNow = (deck: Service) => deck.block(STORES, "zh", "stores")!.table.map((row: { tr: string[] }) => row.tr.slice(0, 2)).slice(3, 5);
+  const swapRows = (deck: Service) => change(deck, STORES, raw => {
+    const { table } = named(raw.zh.blocks, "stores");
+    table.splice(3, 2, table[4], table[3]);
+  });
+
+  test("AI 挪了一行，用户接着改挪过的那一格：撤销 AI 要拒绝，改的数不会跑到另一行", () =>
+    Service.use(async deck => {
+      const before = forge(deck), ask = await taken(deck, "m1", "stores", "苏州放到杭州前面", "stores");
+      swapRows(deck);
+      expect(reply(deck, ask, "挪了").code).toBe(0);
+      expect((await deck.change(STORES, "text", { id: "stores", cell: [3, 1], value: "9" })).status).toBe(200);
+      const now = forge(deck), clash = await deck.post("/api/undo", { ask });
+      expect([clash.status, clash.body.error]).toEqual([409, expect.stringContaining("在这之后又改过了，撤销不了")]);
+      expect(forge(deck)).toEqual(now);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect((await deck.post("/api/undo", { ask })).status).toBe(200);
+      expect(forge(deck)).toEqual(before);
+    }));
+
+  test("AI 挪了一行，用户接着改了别的行：撤销 AI 照样行，用户改的留着；撤销和重做这一步也行", () =>
+    Service.use(async deck => {
+      const ask = await taken(deck, "m1", "stores", "苏州放到杭州前面", "stores");
+      swapRows(deck);
+      expect(reply(deck, ask, "挪了").code).toBe(0);
+      expect((await deck.change(STORES, "text", { id: "stores", cell: [1, 1], value: "9" })).status).toBe(200);
+      const now = forge(deck), first = () => deck.block(STORES, "zh", "stores")!.table[1].tr[1];
+      expect((await deck.post("/api/undo", { ask })).status).toBe(200);
+      expect([cellsNow(deck), first()]).toEqual([[["杭州", "2"], ["苏州", "2"]], "9"]);
+      const back = forge(deck);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect(forge(deck)).toEqual(now);
+      expect((await deck.post("/api/redo")).status).toBe(200);
+      expect(forge(deck)).toEqual(back);
+    }));
+
+  test("AI 挪了一行、还没回话时用户改了挪过的那一格：那一处不会记到另一行上", () =>
+    Service.use(async deck => {
+      const ask = await taken(deck, "m1", "stores", "苏州放到杭州前面", "stores");
+      swapRows(deck);
+      expect((await deck.change(STORES, "text", { id: "stores", cell: [3, 1], value: "9" })).status).toBe(200);
+      expect(reply(deck, ask, "挪了").code).toBe(0);
+      expect((await deck.post("/api/undo", { ask })).status).toBe(409);
+      expect(cellsNow(deck)).toEqual([["苏州", "9"], ["杭州", "2"]]);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect((await deck.post("/api/undo", { ask })).status).toBe(200);
+      expect(cellsNow(deck)).toEqual([["杭州", "2"], ["苏州", "2"]]);
+    }));
+
+  const pagesNow = (deck: Service) => readdirSync(join(deck.dir, "pages")).sort();
+  const listOp = async (deck: Service, op: string, file: string, more: Record<string, unknown> = {}) => {
+    const pages = pagesNow(deck).map(f => `pages/${f}`);
+    const done = await deck.post("/api/edit", { op, file, pages, ...(op === "page-del" ? { rev: await deck.rev(file) } : {}), ...more });
+    expect([done.status, done.body.error]).toEqual([200, undefined]);
+  };
+  const fileOf = (deck: Service, page: string) => `pages/${pagesNow(deck).find(f => f.endsWith(`-${page}.forge`))}`;
+
+  test("AI 删了一页：撤销回来的是删之前的样子，用户在 AI 干活时存的都在，还能接着从历史里撤", () =>
+    Service.use(async deck => {
+      const before = forge(deck), ask = await taken(deck, "m1", "summary", "这一页不要了");
+      expect((await deck.change(SUMMARY, "text", { id: "title", value: "用户刚存的标题" })).status).toBe(200);
+      const saved = forge(deck);
+      rmSync(join(deck.dir, SUMMARY));
+      expect(reply(deck, ask, "删了").code).toBe(0);
+      const without = forge(deck);
+      expect((await deck.post("/api/undo", { ask })).status).toBe(200);
+      expect(forge(deck)).toEqual(saved);
+      expect((await deck.call("GET", "/api/changes")).body.gone).toEqual([]);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect(forge(deck)).toEqual(without);
+      expect((await deck.post("/api/redo")).status).toBe(200);
+      const mine = (await deck.call("GET", "/api/changes")).body.changes[0].id;
+      expect((await deck.post("/api/undo", { id: mine })).status).toBe(200);
+      expect(forge(deck)).toEqual(before);
+    }));
+
+  test("AI 先改了标题、用户在它上面又改、AI 再删这一页：撤销回来的标题是用户存的", () =>
+    Service.use(async deck => {
+      const ask = await taken(deck, "m1", "summary", "这一页不要了");
+      setText(deck, SUMMARY, "title", "AI 改的标题");
+      expect((await deck.change(SUMMARY, "text", { id: "title", value: "用户在 AI 上面改的" })).status).toBe(200);
+      rmSync(join(deck.dir, SUMMARY));
+      expect(reply(deck, ask, "删了").code).toBe(0);
+      expect((await deck.post("/api/undo", { ask })).status).toBe(200);
+      expect(deck.block(SUMMARY, "zh", "title")!.tbox).toBe("用户在 AI 上面改的");
+    }));
+
+  const turns: [string, (deck: Service) => Promise<void>, string[]][] = [
+    ["删了第一页", deck => listOp(deck, "page-del", "pages/01-cover.forge"), ["01-summary", "02-stores", "03-sales", "04-next"]],
+    ["加了一页", deck => listOp(deck, "page-add", "pages/00-extra.forge", { after: "pages/01-cover.forge", value: null }), ["01-cover", "02-extra", "03-summary", "04-stores", "05-sales", "06-next"]],
+    ["把要删的那页挪到最前", deck => listOp(deck, "page-order", STORES, { value: [STORES, "pages/01-cover.forge", SUMMARY, SALES, NEXT], moved: [STORES] }), ["01-stores", "02-cover", "03-summary", "04-sales", "05-next"]],
+  ];
+  for (const [what, turn, want] of turns) for (const first of [true, false]) {
+    if (!first && what.startsWith("把")) continue;
+    test(`AI 删页，用户${first ? "先" : "随后"}${what}：撤销以后页回到该在的位置，文件号不重`, () =>
+      Service.use(async deck => {
+        const ask = await taken(deck, "m1", "stores", "这一页不要了");
+        if (first) await turn(deck);
+        rmSync(join(deck.dir, fileOf(deck, "stores")));
+        if (!first) await turn(deck);
+        expect(reply(deck, ask, "删了").code).toBe(0);
+        expect((await askNow(deck, ask)).did.map((d: Record<string, unknown>) => [d.what, d.page])).toEqual([["删了一页", "stores"]]);
+        const now = forge(deck);
+        expect((await deck.post("/api/undo", { ask })).status).toBe(200);
+        expect(pagesNow(deck)).toEqual(want.map(f => `${f}.forge`));
+        expect((await deck.post("/api/undo")).status).toBe(200);
+        expect(forge(deck)).toEqual(now);
+        expect((await deck.post("/api/redo")).status).toBe(200);
+        expect(pagesNow(deck)).toEqual(want.map(f => `${f}.forge`));
+      }));
+  }
+
+  test("AI 加了一页，用户在上面存了改动：撤销 AI 要拒绝，说出是哪一页、改了什么；先撤掉自己的再撤就行", () =>
+    Service.use(async deck => {
+      const before = forge(deck), ask = await taken(deck, "m1", "next", "后面加一页预算");
+      const BUDGET = "pages/06-budget.forge";
+      writeFileSync(join(deck.dir, BUDGET), deck.text(STORES));
+      expect((await deck.change(BUDGET, "text", { id: "title", value: "用户写的预算" })).status).toBe(200);
+      expect(reply(deck, ask, "加了").code).toBe(0);
+      const now = forge(deck), refused = await deck.post("/api/undo", { ask });
+      expect([refused.status, refused.body.error]).toEqual([409, expect.stringMatching(/budget 这一页.*1 处.*改字.*没撤/)]);
+      expect(forge(deck)).toEqual(now);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect((await deck.post("/api/undo", { ask })).status).toBe(200);
+      expect(forge(deck)).toEqual(before);
+    }));
+
   test("不认识的编号、写错的请求都不收；页面交不上来「撤销 AI」这种改法", () =>
     Service.use(async deck => {
       expect((await deck.post("/api/undo", { ask: "nope" })).status).toBe(409);

@@ -232,7 +232,9 @@ export class ForgeService {
       if (e instanceof BrokenFile) return json(409, { error: e.message });
       if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
       if (e instanceof DeckError) return json(409, { error: e.message });
-      throw e;
+      const said = plainMessage(e);
+      if (said === null) throw e;
+      return json(500, { error: said });
     });
   }
 

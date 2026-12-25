@@ -316,7 +316,7 @@ export function overview(root: string): { waiting: Omit<Waiter, "beat">[]; asks:
 export function askedOf(root: string, id: string): Asked {
   const turn = turns(root).find(t => t.ask.id === id), patch = turn?.done?.patch;
   if (!turn?.done || !patch) throw new Conflict("没有记下这一句改了什么，撤不了。要改回去就再写一句给 AI");
-  return { id, by: turn.done.by, said: turn.ask.thread.msgs.at(-1)!.text, page: turn.ask.page, patch };
+  return { id, ts: turn.done.ts, by: turn.done.by, said: turn.ask.thread.msgs.at(-1)!.text, page: turn.ask.page, patch };
 }
 
 export function unchecked(root: string): { ids: string[]; changed: boolean } {

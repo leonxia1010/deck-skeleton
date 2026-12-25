@@ -7,7 +7,7 @@ import { Conflict, duplicates } from "../deck/pages.ts";
 import { between, filesIn, isPage, isText, keep, keptOn, swapFiles, textsIn, treeNow, treeOf } from "./archive.ts";
 import { assemble } from "./build.ts";
 import { CONFIG_FILE, DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
-import { type Done, parseRaw, readHistory, recordRestore, type Shown } from "./edit.ts";
+import { type Done, parseRaw, readHistory, recordRestore, allOrNothing, type Shown } from "./edit.ts";
 import { leftOver, movedPages, pagesNow, type Placed, readPages, writePages } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
 import { cutOf, type Files, type Patch } from "./patch.ts";
@@ -19,6 +19,7 @@ import { checkWeb } from "./webblock.ts";
 import { folded, onDisk, type Shelf } from "./webfile.ts";
 import { type Texts, worked } from "./worked.ts";
 
+type Ready = { files: Files; land: () => Landed };
 type Landed = { file: string; moves: Record<string, string>; patch: Patch; left?: string[] };
 
 const ASKED = object({ id: text, page: maybe(text), by: maybe(text) });
@@ -84,15 +85,16 @@ function putBack(root: string, before: Texts, after: Texts, files: Files, file: 
   return { file, moves: movedPages(pagesOf(before), pagesOf(after)), patch };
 }
 
-async function wholeBack(root: string, past: Past, id: string, was: string): Promise<() => Landed> {
+async function wholeBack(root: string, past: Past, id: string, was: string): Promise<Ready> {
   if (treeOf(root, id) === was) throw new Conflict("现在的稿子和那一份一样，不用退");
   const deck = await past.deck(id);
   await drawable(WONT, () => assemble(deck, null, undefined, checkWeb));
   const [before, after] = [textsIn(root, was), textsIn(root, id)];
-  return () => putBack(root, before, after, between(root, was, id), DECK_FILE);
+  const files = between(root, was, id);
+  return { files, land: () => putBack(root, before, after, files, DECK_FILE) };
 }
 
-async function pageBack(root: string, past: Past, id: string, was: string, page: string): Promise<() => Landed> {
+async function pageBack(root: string, past: Past, id: string, was: string, page: string): Promise<Ready> {
   const deck = await past.deck(id), then = deck.pages.map(p => `pages/${p.file}`), file = then.find(f => pageName(f) === page);
   if (!file) throw new ArchiveError("那一份存档里没有这一页");
   const before = textsIn(root, was), body = textsIn(root, id)[file]!, here = readPages(root), now = here.find(f => pageName(f) === page);
@@ -107,15 +109,15 @@ async function pageBack(root: string, past: Past, id: string, was: string, page:
     if (wrong.length) throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
     return assemble(next, null, undefined, () => []);
   });
-  if (now) return () => ({ ...putBack(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now)!, new: filesIn(root, id).get(file)! }, ...files], now), ...told });
-  return () => {
+  if (now) return { files, land: () => ({ ...putBack(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now)!, new: filesIn(root, id).get(file)! }, ...files], now), ...told }) };
+  return { files, land: () => {
     still(isDeepStrictEqual(pagesNow(root), here));
     const flaws = turned(root, before, { ...before, [file]: body }, files);
     still(swapFiles(root, files) === undefined);
     const { pages, moves } = writePages(root, list), kept = Object.entries(before).filter(([f]) => !isPage(f));
     const after = Object.fromEntries([...kept, ...list.map((p, k) => [pages[k]!, p.text ?? before[p.file]!])]);
     return { file: moves[file] ?? file, moves, patch: { ...patchOf(before, after, files), ...flaws }, ...told };
-  };
+  } };
 }
 
 export async function restore(root: string, past: Past, asked: Json, shown: Shown): Promise<Done> {
@@ -123,9 +125,11 @@ export async function restore(root: string, past: Past, asked: Json, shown: Show
   const { id, page, by = "" } = asked, was = treeNow(root);
   onTheLine(root, id);
   readHistory(root);
-  const land = await (page === undefined ? wholeBack(root, past, id, was) : pageBack(root, past, id, was, page));
+  const { files, land } = await (page === undefined ? wholeBack(root, past, id, was) : pageBack(root, past, id, was, page));
   still(treeNow(root) === was);
   keep(root, was, KEPT_BEFORE_RESTORE);
-  const { file, moves, patch, left } = land();
-  return recordRestore(root, shown, by, file, { id, ts: keptOn(root, id), ...(page === undefined ? {} : { page }), ...(left ? { left } : {}), patch }, moves);
+  return allOrNothing(root, shown, files, () => {
+    const { file, moves, patch, left } = land();
+    return recordRestore(root, shown, by, file, { id, ts: keptOn(root, id), ...(page === undefined ? {} : { page }), ...(left ? { left } : {}), patch }, moves);
+  });
 }
