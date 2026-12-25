@@ -259,7 +259,25 @@ function follow() {
 }
 function sent(e, build) {
   return post('api/edit', build()).then(function (res) {
-    return res.code !== 409 ? res : follow().then(function (moved) { return !moved ? res : e.op && ops.indexOf(e) < 0 ? null : post('api/edit', build()); });
+    return res.code !== 409 ? res : follow().then(function (moved) { return moved || freshIds(e); }).then(function (again) { return !again ? res : e.op && ops.indexOf(e) < 0 ? null : post('api/edit', build()); });
+  });
+}
+function freshIds(o) {
+  if (o.op !== 'paste' || !o.ids) return Promise.resolve(false);
+  return post('api/preview', { file: o.file, ops: ops.slice(0, ops.indexOf(o)).concat(without(o, ['ids'])), texts: [] }).then(function (res) {
+    var made = res.code === 200 && !res.body.failed && res.body.added.pop(), to = {}, keys = {};
+    if (!made || same(made.ids, o.ids)) return false;
+    o.ids.forEach(function (id, k) { to[id] = made.ids[k]; });
+    var since = past.slice(past.findIndex(function (x) { return x.ops && x.ops.indexOf(o) >= 0; }) + 1).concat(future);
+    once(since.reduce(function (all, x) { return all.concat(x.ops || [], x.took || [], x.later || [], x.r || []); }, dirty())).forEach(function (e) {
+      if (!sameWhere(e, o) || !to[e.id]) return;
+      e.id = to[e.id];
+      if (e.key && !e.op) { var was = e.key; e.key = keys[was] = refKey(e) + was.slice(was.lastIndexOf('|')); }
+    });
+    rekey(pend, function (k) { return keys[k] || k; });
+    since.forEach(function (x) { if (x.key) x.key = keys[x.key] || x.key; });
+    o.ids = made.ids;
+    return true;
   });
 }
 export function settle(b) {
@@ -363,7 +381,7 @@ function resume(again) {
   var files = Object.keys(held);
   held = {};
   if (!again) next = next.filter(function (run) { return run !== save; });
-  files.forEach(preview);
+  files.forEach(function (f) { preview(f); });
   settleComing();
   carryOn();
 }
@@ -735,7 +753,7 @@ function stageOps(x) {
   (x.later || []).forEach(function (r) { pend[r.key] = r; });
   ops = ops.concat(x.ops);
   layPages();
-  filesOf(x).forEach(preview);
+  filesOf(x).forEach(function (f) { preview(f); });
   emit();
 }
 function unstageOps(x) {
@@ -744,7 +762,7 @@ function unstageOps(x) {
   x.later.forEach(function (r) { delete pend[r.key]; });
   x.took.forEach(function (r) { pend[r.key] = r; });
   layPages();
-  filesOf(x).forEach(preview);
+  filesOf(x).forEach(function (f) { preview(f); });
   emit();
 }
 function shownOn(file) {
@@ -752,7 +770,7 @@ function shownOn(file) {
   var texts = dirty().filter(isLayer).map(typedOp);
   return list.length || texts.length ? { ops: list, texts: texts } : null;
 }
-export function preview(file) {
+export function preview(file, again) {
   if (sending) { held[file] = 1; return Promise.resolve(); }
   if (!known(file)) return Promise.resolve();
   var sent = shownOn(file), mine = sent ? sent.ops.filter(function (o) { return o.file === file; }) : [], named = sent ? sent.ops.map(function (o) { return o.value; }) : [], n = asked[file] = (asked[file] || 0) + 1, at = ++paints;
@@ -782,6 +800,7 @@ export function preview(file) {
         emit();
         return;
       }
+      if (!again && bad.op === 'paste') return freshIds(bad).then(function (fresh) { return preview(file, !fresh); });
       if (isRename(bad)) relink(bad, bad.layout);
       aim = null;
       ops = ops.filter(function (o) { return o !== bad; });

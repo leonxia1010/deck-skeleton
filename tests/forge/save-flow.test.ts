@@ -508,4 +508,30 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       await other.saved();
       expect(desk.blocks("next").slice(HAD.next).map(b => b.image)).toEqual(["assets/new.svg", "assets/last.svg", "assets/both.svg"]);
     }));
+
+  test.each(["马上存", "又挪了别的块再存"])("两个标签页把同一个复制来的块粘到同一页，一个先存了，另一个%s：后存的那份也留下，它上面改的字、挪的位置都在，先存的那份不动", then =>
+    withTwo(async (desk, other) => {
+      const card = await copied("summary", "c1-head");
+      for (const on of [tab, other]) {
+        await on.go("next");
+        await on.hold(card);
+        await on.paste();
+        await until("粘上", async () => (await on.ui.picked()) !== null);
+        await on.settled();
+      }
+      const id = (await tab.ui.picked())!;
+      await tab.key("ArrowRight");
+      await tab.retype("next", id, MINE);
+      await other.save();
+      await other.saved();
+      const theirs = desk.blocks("next").at(-1)!;
+      if (then !== "马上存") await tab.nudge("next", "contact");
+      await tab.save();
+      await tab.saved();
+      const [first, second] = desk.blocks("next").slice(HAD.next);
+      expect(desk.blocks("next").length).toBe(HAD.next + 2);
+      expect(first).toEqual(theirs);
+      expect(second!.id).not.toBe(first!.id);
+      expect([second!.tbox, second!.bbox[0]]).toEqual([MINE, first!.bbox[0] + 1]);
+    }));
 });
