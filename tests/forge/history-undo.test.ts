@@ -80,3 +80,74 @@ describe("版式名全是数字", () => {
       expect(deck.text(DECK)).toBe(before);
     }, sheets));
 });
+
+describe("有合并格的表格加行、删行、挪行", () => {
+  const M = { merged: true };
+  const spanned = (dir: string) => rewrite(dir, STORES, raw => ["zh", "en"].forEach(lang => {
+    const list = named(raw[lang].blocks, "stores").table;
+    list[1].tr[0] = { text: "华东", rowspan: 3, fill: "#bg2" };
+    list[2].tr[0] = list[3].tr[0] = M;
+    list[4].tr.splice(1, 2, { text: "待定", colspan: 2 }, M);
+  }));
+
+  async function whole(deck: Service, op: string, more: Record<string, unknown>): Promise<any[][]> {
+    const before = forge(deck.dir);
+    await table(deck, op, more);
+    for (const lang of ["zh", "en"]) {
+      const grid = cells(deck, lang), covered = new Set<string>();
+      expect(grid.map(r => r.length)).toEqual(grid.map(() => 4));
+      grid.forEach((row, r) => row.forEach((cell, c) => {
+        for (let y = 0; y < (cell.rowspan ?? 1); y++) for (let x = 0; x < (cell.colspan ?? 1); x++) if (x || y) covered.add(`${r + y},${c + x}`);
+      }));
+      expect(grid.flatMap((row, r) => row.flatMap((cell, c) => (cell.merged ? [`${r},${c}`] : [])))).toEqual([...covered].sort());
+    }
+    const made = cells(deck);
+    await undone(deck);
+    expect(forge(deck.dir)).toEqual(before);
+    return made;
+  }
+
+  test("加行：加在往下合并的格中间，那一格跟着多占一行；加在外面照常；往右合并的行下面加出来的也是 4 格", () =>
+    Service.use(async deck => {
+      expect((await whole(deck, "row-add", { at: 2 })).slice(1, 5).map(r => r.slice(0, 2))).toEqual([[{ text: "华东", rowspan: 4, fill: "#bg2" }, "4"], [M, ""], [M, "3"], [M, "2"]]);
+      expect((await whole(deck, "row-add", { at: 4 })).slice(3, 5)).toEqual([[M, "2", "5 月起", "商场一层"], ["", "", "", ""]]);
+      expect((await whole(deck, "row-add", { at: 5 }))[5]).toEqual(["", "", "", ""]);
+      expect((await whole(deck, "row-add", { at: 3, value: [M, "1", "2", "3"] }))[3]).toEqual([M, "1", "2", "3"]);
+      expect((await whole(deck, "row-add", { at: 4, value: [{ text: "华东", rowspan: 3 }, "1", "2", "3"] }))[4]).toEqual([{ text: "华东" }, "1", "2", "3"]);
+    }, spanned));
+
+  test("删行：删的是合并格开头那一行，字和底色挪到下一行；删中间的，它少占一行；只剩一行就不再写合并", () =>
+    Service.use(async deck => {
+      expect((await whole(deck, "row-del", { at: 1 })).slice(1, 3)).toEqual([[{ text: "华东", rowspan: 2, fill: "#bg2" }, "3", "4 月起", "写字楼底商"], [M, "2", "5 月起", "商场一层"]]);
+      expect((await whole(deck, "row-del", { at: 2 })).slice(1, 3).map(r => r[0])).toEqual([{ text: "华东", rowspan: 2, fill: "#bg2" }, M]);
+      await table(deck, "row-del", { at: 3 });
+      expect((await whole(deck, "row-del", { at: 2 }))[1]![0]).toEqual({ text: "华东", fill: "#bg2" });
+      expect((await whole(deck, "row-del", { at: 3 }))[3]![0]).toBe("广州");
+    }, spanned));
+
+  test("挪行：会把上下合并的格拆开的不挪，说清楚；别的行照挪", () =>
+    Service.use(async deck => {
+      const before = forge(deck.dir);
+      for (const [at, to] of [[1, 5], [2, 1], [5, 2], [5, 3]]) {
+        const done = await deck.change(STORES, "row-move", { id: "stores", at, to });
+        expect([at, to, done.status, done.body.error]).toEqual([at, to, 409, expect.stringContaining("上下合并的格")]);
+      }
+      expect(forge(deck.dir)).toEqual(before);
+      expect((await whole(deck, "row-move", { at: 5, to: 1 })).map(r => r[0].text ?? r[0])).toEqual(["城市", "广州", "华东", M, M, "苏州", "合计"]);
+      await whole(deck, "row-move", { at: 4, to: 5 });
+    }, spanned));
+
+  test("被盖住的格没留位置：加、删、挪都拒绝，一格都不串", () =>
+    Service.use(async deck => {
+      const before = forge(deck.dir);
+      for (const [op, more] of [["row-del", { at: 1 }], ["row-del", { at: 2 }], ["row-add", { at: 2 }], ["row-move", { at: 4, to: 5 }]] as const) {
+        const done = await deck.change(STORES, op, { id: "stores", ...more });
+        expect([op, done.status, done.body.error]).toEqual([op, 409, expect.stringContaining("合并的格")]);
+      }
+      expect(forge(deck.dir)).toEqual(before);
+    }, dir => rewrite(dir, STORES, raw => {
+      const list = named(raw.zh.blocks, "stores").table;
+      list[1].tr[0] = { text: "上海", rowspan: 2 };
+      list[2].tr.shift();
+    })));
+});

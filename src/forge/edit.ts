@@ -17,6 +17,7 @@ import { addedWhat, freshIds, idsWithin, NEW, type New, newBlock } from "./newbl
 import { type Pasted, PASTED, piecesFor, slotsOf, whyNotPaste } from "./paste.ts";
 import { blankPage, layoutIn, leftOver, movedPages, namesUsed, pagesLabel, pagesNow, pagesSeen, PAGES, readPages, rewindPages, turnedList, writePages, type Pages, type Placed, type Written } from "./pages.ts";
 import { type Cut, CUT, cutOf, type Files, inverse, neighbours, PAGE, type Patch, PATCH, spliced, STEP, type Step, type Touch } from "./patch.ts";
+import { rowIn, rowOut, spansIn, tearsSpan } from "./rows.ts";
 import { json, leaf, list, maybe, object, oneOf, raw, rule, type Shaped, text, textOrNull } from "./shape.ts";
 import { flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts";
 import { stayed } from "./stayed.ts";
@@ -51,6 +52,7 @@ const PAGED: readonly Recorded[] = ["layout", "transition", "rename", ...SHEETS,
 const MARKS: readonly Recorded[] = ["for", "page-for"];
 const COUNTED: readonly Recorded[] = [...HIDES, "page-for"];
 const WHAT: Record<Recorded, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", set: "改样式", image: "换图", add: "加一样", paste: "粘贴", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", transition: "改切换", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏", for: "标给谁看", "page-for": "标给谁看", notes: "改讲稿", "ai-undo": "撤销 AI 的改动", restore: "退回" };
+const ROW_VERB: Partial<Record<Op, string>> = { "row-add": "加", "row-del": "删", "row-move": "挪" };
 const CLASH = Symbol("clash");
 export const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 const KEPT = 16;
@@ -390,20 +392,27 @@ function paraSteps(edit: Edit, block: Raw, adding: boolean): Step[] {
   return [keyStep(edit.lang, block, key, next)];
 }
 
-function tableSteps(lang: string, block: Raw, at: number, adding: boolean, given: Json | undefined): Step[] {
-  const rows = block.table as Json[];
+function spansFor(edit: Edit, rows: Json[]): NonNullable<ReturnType<typeof spansIn>> {
+  const spans = spansIn(rows);
+  if (!spans) throw new Conflict(`块 ${edit.id} 的表格里，合并的格和被它盖住的格对不上，没${ROW_VERB[edit.op]}。先让 AI 把合并的格改好`);
+  return spans;
+}
+
+function tableSteps(edit: Edit, lang: string, block: Raw, at: number, adding: boolean): Step[] {
+  const rows = block.table as Json[], spans = spansFor(edit, rows);
   const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? (block.row_heights as number[]) : null;
   const like = Math.max(at - (adding ? 1 : 0), 0);
-  const nextRows = [...rows], nextHeights = heights && [...heights];
-  let grow = 0;
+  const nextHeights = heights && [...heights];
+  let nextRows: Json[], grow = 0;
   if (adding) {
-    const was = rows[like];
+    const was = rows[like], given = lang === edit.lang ? edit.value : undefined;
     const value = given ?? (Array.isArray(was) ? was.map(() => "") : isRaw(was) ? { ...was, tr: Array.isArray(was.tr) ? was.tr.map(() => "") : [] } : { tr: [] });
     if (!Array.isArray(value) && !(isRaw(value) && Array.isArray(value.tr))) throw new BadRequest("value 要写一行：[\"…\", \"…\"] 或 {\"tr\": [\"…\", \"…\"]}");
-    nextRows.splice(at, 0, value);
+    nextRows = rowIn(rows, at, value, spans);
+    if (spans.length) spansFor(edit, nextRows);
     if (nextHeights) nextHeights.splice(at, 0, (grow = heights![like]!));
   } else {
-    nextRows.splice(at, 1);
+    nextRows = rowOut(rows, at, spans);
     if (nextHeights) grow = -nextHeights.splice(at, 1)[0]!;
   }
   const steps = [keyStep(lang, block, "table", nextRows)];
@@ -414,8 +423,9 @@ function tableSteps(lang: string, block: Raw, at: number, adding: boolean, given
   return steps;
 }
 
-function rowMove(lang: string, block: Raw, at: number, to: number): Step[] {
+function rowMove(edit: Edit, lang: string, block: Raw, at: number, to: number): Step[] {
   const rows = block.table as Json[];
+  if (tearsSpan(at, to, spansFor(edit, rows))) throw new Conflict("这样挪会把上下合并的格拆开，没挪。先让 AI 把那一格拆成不合并的，再挪");
   const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? (block.row_heights as Json[]) : null;
   return [keyStep(lang, block, "table", moved(rows, at, to)), ...(heights ? [keyStep(lang, block, "row_heights", moved(heights, at, to))] : [])];
 }
@@ -427,14 +437,14 @@ function rowSteps(doc: Doc, edit: Edit, adding: boolean): Step[] {
     return block ? [{ lang, block, size: (block.table as Json[]).length }] : [];
   });
   const size = tables[0]!.size;
-  if (tables.some(t => t.size !== size)) throw new Conflict(`块 ${edit.id} 的表格行数两种语言不一样（${tables.map(t => `${t.lang} ${t.size} 行`).join("、")}），没${adding ? "加" : "删"}。先把两边改成一样多的行`);
+  if (tables.some(t => t.size !== size)) throw new Conflict(`块 ${edit.id} 的表格行数两种语言不一样（${tables.map(t => `${t.lang} ${t.size} 行`).join("、")}），没${ROW_VERB[edit.op]}。先把两边改成一样多的行`);
   const at = slot(edit, size, adding);
   if (edit.op === "row-move") {
     const to = slot(edit, size, false, "to");
-    return tables.flatMap(t => rowMove(t.lang, t.block, at, to));
+    return tables.flatMap(t => rowMove(edit, t.lang, t.block, at, to));
   }
   if (!adding && size === 1) throw new Conflict("只剩一行了。要删整个表格，用 delete");
-  return tables.flatMap(t => tableSteps(t.lang, t.block, at, adding, t.lang === edit.lang ? edit.value : undefined));
+  return tables.flatMap(t => tableSteps(edit, t.lang, t.block, at, adding));
 }
 
 function isCell(v: Json | undefined): boolean {
