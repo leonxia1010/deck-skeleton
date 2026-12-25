@@ -426,7 +426,7 @@ describe.skipIf(!hasChrome())("forge 版复制和粘贴（真浏览器）", () =
         await settled();
         expect(await run(`window.DECK.web['assets/web/live.html'].includes('活的')`)).toBe(true);
         await save();
-        expect(await ui.toast()).toContain("assets/来源.md");
+        await until("提醒补来源", async () => (await ui.toast()).includes("assets/来源.md"));
         const [one, two] = blocks(there, LAST).slice(-2);
         expect(bare(one!)).toEqual({ group: [
           { image: "assets/pic-2.svg", bbox: [520, 315, 90, 60] },
