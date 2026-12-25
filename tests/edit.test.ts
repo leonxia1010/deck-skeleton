@@ -990,6 +990,16 @@ describe("Served", () => {
     }
   });
 
+  test("请求头里的地址写坏了：说地址不对，不是出错", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve();
+    for (const host of [`127.0.0.1:${s.port}@evil.com`, "a b", "127.0.0.1:99999"]) {
+      const how = { headers: { Host: host } };
+      for (const path of ["/", "/api/mtime"]) expect([host, path, await s.get(path, how)]).toEqual([host, path, { status: 400, body: { error: expect.stringContaining("地址不对") } }]);
+      expect((await s.post("/api/save", {}, how)).status).toBe(400);
+    }
+  });
+
   test("assets/ 里有断了的链接，服务照样起来；换图时不顺着链接往稿子外面写，说出是哪个文件夹", async () => {
     await using deck = newDeck();
     const outside = join(deck.tmp, "outside");

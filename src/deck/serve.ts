@@ -31,6 +31,7 @@ class BuildFailed extends DeckError {}
 
 class ExportRefused extends DeckError {}
 
+export const WRONG_ADDRESS = "打开的地址不对。用启动时给的那个地址打开，如 http://127.0.0.1:8765/";
 export const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
@@ -633,6 +634,7 @@ export class Service {
   }
 
   handle(req: Request, ip: string): Promise<Response> | Response {
+    if (!URL.canParse(req.url)) return json(400, { error: WRONG_ADDRESS });
     const url = new URL(req.url);
     const local = LOCAL.has(ip) && LOOPBACK.test(req.headers.get("host") ?? "");
     if (req.method === "GET") {
