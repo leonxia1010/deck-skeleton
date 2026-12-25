@@ -48,7 +48,7 @@ export type Did = {
 export type View = {
   id: string; thread: string; page: string | null; said: string; msgs: number; ts: string; to: { id: string; by: string } | null;
   state: State; by: string | null; taken: string | null; finished: string | null; reply: string | null;
-  did: Did[] | null; left: string[]; layout: { found: string[]; error: string | null } | null; undoable: boolean; undone: boolean;
+  did: Did[] | null; left: string[]; layout: { found: string[]; error: string | null } | null; undoable: boolean; gone: boolean; undone: boolean;
 };
 
 const now = () => new Date().toISOString();
@@ -301,10 +301,11 @@ function undoneNow(root: string): Set<string> {
 
 function viewOf(root: string, turn: Turn, undone = undoneNow(root)): View {
   const { ask, take, done } = turn, patch = done?.patch, checked = done && get(root, "checked", ask.id, CHECKED);
+  const some = patch !== undefined && !undone.has(ask.id) && (patch.touches.length > 0 || patch.pages !== undefined), undoable = some && askStands(root, askedIn(turn, patch));
   return {
     id: ask.id, thread: ask.thread.id, page: ask.page, said: ask.thread.msgs.at(-1)!.text, msgs: ask.thread.msgs.length, ts: ask.ts, to: ask.to ?? null,
     state: stateOf(turn), by: done?.by ?? take?.by ?? null, taken: take?.ts ?? null, finished: done?.ts ?? null, reply: done?.text ?? null,
-    did: patch ? didIn(patch) : null, left: done?.left ?? [], layout: checked && patch && didIn(patch).length ? { found: checked.found, error: checked.error ?? null } : null, undone: undone.has(ask.id), undoable: patch !== undefined && !undone.has(ask.id) && (patch.touches.length > 0 || patch.pages !== undefined) && askStands(root, askedIn(turn, patch)),
+    did: patch ? didIn(patch) : null, left: done?.left ?? [], layout: checked && patch && didIn(patch).length ? { found: checked.found, error: checked.error ?? null } : null, undone: undone.has(ask.id), undoable, gone: some && !undoable,
   };
 }
 

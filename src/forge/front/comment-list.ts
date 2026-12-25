@@ -120,6 +120,7 @@ function outcome(ask: View): HTMLElement[] {
   else if (checked && !ask.undone) notes.push(said("", "版面查过，没有问题"));
   else if (did.length && !ask.undone && Date.now() - Date.parse(ask.finished!) < LOOKED_AT) notes.push(said("", "正在查版面"));
   if (ask.left.length) notes.push(said("fe-bad", icon("warning"), `${ask.left.join("、")} 撤销时退不回，要自己改`));
+  if (ask.gone) notes.push(said("", "后来又改过，撤不了这处"));
   return [...shown.map(one => didLine(one, open)), ...notes, ...(acts.childElementCount ? [acts] : [])];
 }
 function seeChanges(ask: View, on: boolean): void {

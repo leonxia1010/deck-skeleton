@@ -389,7 +389,7 @@ describe("改了什么、撤销这一处", () => {
       expect(reply(deck, ask, "短了").code).toBe(0);
       expect(await askNow(deck, ask)).toMatchObject({ undoable: true });
       expect((await deck.change(SUMMARY, "text", { id: "title", value: "明年开 12 家" })).status).toBe(200);
-      expect(await askNow(deck, ask)).toMatchObject({ undoable: false, undone: false });
+      expect(await askNow(deck, ask)).toMatchObject({ undoable: false, gone: true, undone: false });
       expect((await deck.post("/api/undo", { ask })).status).toBe(409);
       expect((await deck.change(SUMMARY, "text", { id: "title", value: "明年 12 家" })).status).toBe(200);
       expect(await askNow(deck, ask)).toMatchObject({ undoable: true });

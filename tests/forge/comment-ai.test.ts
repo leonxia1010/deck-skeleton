@@ -193,7 +193,7 @@ describe.skipIf(!hasChrome())("网页上的批注和问 AI（真浏览器）", (
       expect(await run(`window.samePage`)).toBe(true);
     }));
 
-  test("查版面查出来的、撤销退不回的文件都写在这一条下面；改过的地方后来又动过，撤销不成就把原因说出来", () =>
+  test("查版面查出来的、撤销退不回的文件都写在这一条下面；改过的地方后来又动过，不给「撤销这处」，写着后来又改过", () =>
     withDeck(async desk => {
       const waiter = desk.waits("小助手");
       await go("summary");
@@ -210,12 +210,11 @@ describe.skipIf(!hasChrome())("网页上的批注和问 AI（真浏览器）", (
       await says("版面有 1 处要看");
       expect(await card()).toContain("块 title 的字超出自己的框");
       expect(await card()).toContain("deck.json 撤销时退不回，要自己改");
+      expect(await card()).toContain("撤销这处");
       desk.rewrites(NEW_TITLE, "后来又改的标题");
       await until("页面换成后来的标题", async () => (await titleOnPage()) === "后来又改的标题");
-      await says("撤销这处");
-      await button("撤销这处");
-      await until("说出原因", async () => /后来|又改/.test((await ui.toast()) ?? ""));
-      expect(readFileSync(join(desk.dir, SUMMARY), "utf8")).toContain("后来又改的标题");
+      await says("后来又改过，撤不了这处");
+      expect(await card()).not.toContain("撤销这处");
     }, { found: ["第 2 页 summary（zh）：块 title 的字超出自己的框：比框高 20 pt"] }));
 
   test("两个在等：先点一个再发，只交给点中的那个", () =>
