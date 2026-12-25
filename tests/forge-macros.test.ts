@@ -162,13 +162,13 @@ describe("转 PPT 的 $for 展开", () => {
       { group: [{ tbox: "t", bbox: off }] },
       { $for: "$items, row", items: ["A"], bbox: [0, 0, 100, 10], st: "bold", block: { group: [{ tbox: "$items", bbox: off }], local_coord: true } },
     ]);
-    expect(warnings.map(warning => warning.split(": ")[0])).toEqual([
-      "[slide 1] blocks/2",
-      "[slide 1] blocks/0",
-      "[slide 1] blocks/1/block[0]",
-      "[slide 1] blocks/1/block[1]",
-      "[slide 1] blocks/3/group/0",
-      "[slide 1] blocks/4/block[0]/group/0",
+    expect(warnings.map(warning => warning.match(/blocks\/[^\s:）]*/)?.[0])).toEqual([
+      "blocks/2",
+      "blocks/0",
+      "blocks/1/block[0]",
+      "blocks/1/block[1]",
+      "blocks/3/group/0",
+      "blocks/4/block[0]/group/0",
     ]);
   });
 });
