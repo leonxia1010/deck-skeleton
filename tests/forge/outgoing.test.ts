@@ -5,8 +5,8 @@ import { join, posix } from "node:path";
 import { renderSource } from "../forge.ts";
 import { copyDemo, spawn, tempDir } from "../harness.ts";
 import { exportDeck, FORGE_CLI, importDeck, type Raw } from "../roundtrip.ts";
-import { box, frame, rel, sp, withSlides, words, xfrm } from "../slides.ts";
-import { BRAND, editTemplate, makeTemplate, PNG_BASE64 } from "../template.ts";
+import { box, frame, picture, rel, sp, withSlides, words, xfrm } from "../slides.ts";
+import { BRAND, editTemplate, EXTRAS, makeTemplate, NIGHT, PNG_BASE64, twoMasters } from "../template.ts";
 
 const SECRET = "OUTSECRET", SLIDE = "SLIDESECRET", KEPT = "KEPTPART";
 const MAIN = "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml";
@@ -291,5 +291,42 @@ describe("转出的 PPTX 里只有稿子写着的东西，原稿的文档属性�
     deck.layouts[BRAND].zh = deck.layouts[BRAND].zh.filter((block: Raw) => block.keep === undefined);
     writeFileSync(path, JSON.stringify(deck));
     expect(carriedParts()).toEqual([]);
+  });
+
+  const STYLES = { used: "{AAAA0000-0000-0000-0000-000000000001}", unused: "{AAAA0000-0000-0000-0000-000000000002}" };
+  const styled = (id: string) => `<a:tbl><a:tblPr><a:tableStyleId>${id}</a:tableStyleId></a:tblPr><a:tblGrid><a:gridCol w="1270000"/></a:tblGrid><a:tr h="635000"><a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc></a:tr></a:tbl>`;
+  const TABLE = "http://schemas.openxmlformats.org/drawingml/2006/table";
+
+  test("藏起来的形状和里面的字：母版、版式、第二个母版、空白版式、原件的组里、页面上，一个都不出去；导入时说出在哪、有几个、叫什么", () => {
+    const hide = (shape: string) => shape.replace('" name="', '" hidden="1" name="');
+    const quiet = (id: number, name = `${SECRET} ${id}`) => hide(box(id, name, [10, 10, 50, 20], "00AA00", words(SECRET)));
+    const slot = (id: number, type: string) => hide(sp(id, `${SECRET} ${id}`, xfrm([10, 380, 100, 20]), words(SECRET), `<p:ph type="${type}" idx="${id}"/>`)).replace(' name="', ` descr="${SECRET}" name="`);
+    const group = (id: number, name: string, inside: string) => `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${inside}</p:grpSp>`;
+    const template = editTemplate(twoMasters(), {
+      "ppt/slideMasters/slideMaster1.xml": before("</p:spTree>", quiet(90) + slot(91, "body")),
+      "ppt/slideMasters/slideMaster2.xml": before("</p:spTree>", quiet(90)),
+      "ppt/slideLayouts/slideLayout4.xml": before("</p:spTree>", quiet(90) + hide(picture(91, `${SECRET} 91`, [10, 10, 20, 20], "rId95")) + slot(92, "body")),
+      "ppt/slideLayouts/_rels/slideLayout4.xml.rels": before("</Relationships>", rel("rId95", "image", "../media/hidden.png")),
+      "ppt/slideLayouts/slideLayout6.xml": before("</p:spTree>", group(90, "组合", frame(91, "表", [10, 10, 100, 50], TABLE, styled(STYLES.used)) + quiet(92))),
+      "ppt/slideLayouts/slideLayout7.xml": before("</p:spTree>", hide(group(90, `${SECRET} 90`, quiet(91)))),
+      "ppt/slideLayouts/slideLayout13.xml": before("</p:spTree>", quiet(90)),
+    }, { "ppt/media/hidden.png": new Uint8Array([...PNG, ...bytes(SECRET)]) });
+    const source = withSlides([{ shapes: box(2, "看得见", [0, 0, 50, 50]) + quiet(3) + group(4, "组", box(5, "左", [0, 0, 20, 20]) + quiet(6)), layout: 6 }, { shapes: box(2, "看得见", [0, 0, 50, 50]), layout: 13 }], template, {}, '<Override PartName="/ppt/media/hidden.png" ContentType="image/png"/>');
+    const layout = (n: number) => `ppt/slideLayouts/slideLayout${n}.xml`;
+    expect(carrying(unzipSync(source), SECRET).sort()).toEqual(["ppt/media/hidden.png", "ppt/slideMasters/slideMaster1.xml", "ppt/slideMasters/slideMaster2.xml", layout(4), layout(6), layout(7), layout(13), "ppt/slides/slide1.xml"].sort());
+    const back = importDeck(source);
+    expect([back.code, back.err]).toEqual([0, ""]);
+    const told = (count: number, ...ids: number[]) => `的藏起来的形状 ${count} 个（${ids.map(id => `「${SECRET} ${id}」`).join("、")}）没搬`;
+    for (const line of [`模板母版${told(2, 90, 91)}`, `模板版式「Two Content」${told(3, 90, 91, 92)}`, `模板版式「${BRAND}」${told(1, 92)}`, `模板版式「Blank」${told(1, 90)}`, `模板版式「${NIGHT}」${told(1, 90)}`, `模板版式「${NIGHT}」所在的另一个母版${told(1, 90)}`, `第 1 页${told(2, 3, 6)}`]) expect(back.out).toContain(`注意，${line}`);
+    const slots = (xml: string) => [...xml.matchAll(/<p:ph /g)].length;
+    for (const version of VERSIONS) {
+      const { files } = exportDeck(back.dir, version);
+      expect(carrying(files, SECRET)).toEqual([]);
+      expect(dangling(files)).toEqual([]);
+      const master = strFromU8(files["ppt/slideMasters/slideMaster1.xml"]!);
+      expect(slots(master)).toBe(slots(strFromU8(unzipSync(source)["ppt/slideMasters/slideMaster1.xml"]!)));
+      expect(Object.values(files).filter(body => Buffer.from(body).includes(STYLES.used))).toHaveLength(1);
+      valid(join(back.dir, `${version}.pptx`));
+    }
   });
 });

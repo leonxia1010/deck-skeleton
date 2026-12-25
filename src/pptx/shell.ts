@@ -71,9 +71,14 @@ export function keepShell(presentation: Presentation): string[] {
   return dropped;
 }
 
-export function dropUnused({ pkg, part }: Presentation): void {
+export function shellParts({ pkg, part }: Presentation): PartName[] {
   const masters = pkg.related(part, REL.slideMaster);
-  for (const source of [...masters, ...masters.flatMap(master => pkg.related(master, REL.slideLayout))]) {
+  return [...masters, ...masters.flatMap(master => pkg.related(master, REL.slideLayout))];
+}
+
+export function dropUnused(presentation: Presentation): void {
+  const { pkg } = presentation;
+  for (const source of shellParts(presentation)) {
     const root = pkg.xml(source).documentElement!;
     const used = new Set([...walk(root)].flatMap(node => references(node)));
     const drawings = pkg.rels(source).filter(rel => used.has(rel.id) && !rel.external && pkg.contentType(rel.target as PartName).endsWith("diagramData+xml"));

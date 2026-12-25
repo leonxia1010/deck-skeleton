@@ -10,6 +10,7 @@ import { NS, type PartName, REL, serializeXml } from "./package.ts";
 import type { Layout, Presentation } from "./presentation.ts";
 import { OSError, ValueError } from "../python.ts";
 import type { Block, Document, Layer, LayoutRef, Panel } from "./schema.ts";
+import { shellParts } from "./shell.ts";
 import { blankLayout } from "./template.ts";
 import { retarget } from "./timing.ts";
 
@@ -40,6 +41,17 @@ export function topShapes(root: Element): Element[] {
   return tree ? elements(tree).filter(shape => SHAPES.has(shape.localName ?? "") && !nonVisual(shape).placeholder) : [];
 }
 
+export function hiddenShapes(root: Element): Element[] {
+  const within = (parent: Element): Element[] =>
+    elements(parent).flatMap(shape => {
+      if (!SHAPES.has(shape.localName ?? "")) return [];
+      if (nonVisual(shape).hidden) return [shape];
+      return shape.localName === "AlternateContent" ? elements(shape).flatMap(within) : within(shape);
+    });
+  const data = find(root, "p:cSld"), tree = data && find(data, "p:spTree");
+  return tree ? within(tree) : [];
+}
+
 export function firstMaster(presentation: Presentation): PartName {
   const list = find(presentation.root, "p:sldMasterIdLst");
   const entry = list && find(list, "p:sldMasterId");
@@ -67,6 +79,7 @@ export function drawLayers(presentation: Presentation, document: Document, base:
   const plain = document.panels.some(panel => panel.layout === null || !layouts.has(panel.layout)) || !drawn.some(layout => masterOf(presentation, layout.part) === master);
   const bare = plain ? bareLayout(presentation, master) : undefined;
   keepOnly(presentation, [...drawn, ...(bare && !drawn.some(layout => layout.part === bare.part) ? [bare] : [])]);
+  dropHidden(presentation);
   return (panel, index) => {
     if (panel.layout === null) return bare!;
     const found = layouts.get(panel.layout);
@@ -102,6 +115,32 @@ function keepOnly(presentation: Presentation, layouts: readonly Layout[]): void 
       if (!kept.includes(part)) pkg.unrelate(master, link);
     }
     for (const part of kept) list.appendChild(items.get(part)!.item);
+  }
+}
+
+function dropHidden(presentation: Presentation): void {
+  for (const part of shellParts(presentation)) {
+    const root = presentation.pkg.xml(part).documentElement!, gone = new Set<number>();
+    for (const shape of hiddenShapes(root)) {
+      if (root.localName === "sldMaster" && nonVisual(shape).placeholder) {
+        hollow(shape);
+        continue;
+      }
+      for (const properties of iter(shape, ["p:cNvPr"])) gone.add(Number(properties.getAttribute("id")));
+      remove(shape);
+    }
+    retarget(root, new Map(), gone);
+  }
+}
+
+function hollow(placeholder: Element): void {
+  for (const properties of iter(placeholder, ["p:cNvPr"])) {
+    properties.setAttribute("name", "");
+    for (const attribute of ["descr", "title"]) properties.removeAttribute(attribute);
+  }
+  for (const body of iter(placeholder, ["p:txBody"])) {
+    findAll(body, "a:p").forEach(remove);
+    sub(body, "a:p");
   }
 }
 
