@@ -115,6 +115,18 @@ function pairs(old: Json[], next: Json[]): number[] {
   return next.map((_, j) => (j < p ? j : j >= next.length - s ? old.length - next.length + j : -1));
 }
 
+const isDigits = (k: string) => /^(0|[1-9]\d*)$/.test(k);
+
+function keysIn(names: readonly string[], next: Raw): string[] {
+  const keys = Object.keys(next), digits = names.filter(k => k in next && isDigits(k));
+  const [lost, made] = [names.filter(k => !(k in next)), keys.filter(k => !names.includes(k))];
+  if (lost.length === 1 && made.length === 1 && [...lost, ...made].some(isDigits)) return names.map(k => (k === lost[0] ? made[0]! : k));
+  if (!digits.length && !made.some(isDigits)) return keys;
+  const out = [...keys.filter(k => !isDigits(k)), ...made.filter(isDigits)];
+  for (const k of digits) out.splice(out.indexOf(names.slice(0, names.indexOf(k)).findLast(n => out.includes(n)) ?? "") + 1, 0, k);
+  return out;
+}
+
 function emit(text: string, n: Span, old: Json, next: Json, path: readonly string[] = []): string {
   if (same(old, next)) return text.slice(n.start, n.end);
   const names = n.names;
@@ -123,7 +135,7 @@ function emit(text: string, n: Span, old: Json, next: Json, path: readonly strin
       from < 0 ? { from: -1, fresh: sep => fresh(next[j]!, sep) } : { from, text: emit(text, n.items[from]!, old[from]!, next[j]!, path) }), true);
   }
   if (isRaw(old) && isRaw(next) && names && new Set(names).size === names.length) {
-    const keys = Object.keys(next);
+    const keys = keysIn(names, next);
     const roomy = path.length < 2 && text.includes("\n");
     const renamed = (j: number) => keys.length === names.length && !(names[j]! in next);
     return joined(text, n, keys.map((k, j): Part => {
