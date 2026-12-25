@@ -12,7 +12,7 @@ import { MV_NO, say } from "./notice.ts";
 import { chosen, type Said, type Target, targetOf, targetOfAll, type Thread, type To } from "./place.ts";
 import { drawSide, panel, seatPanel } from "./side.ts";
 import { addThread, byId, changed, closed, drop, each, flush, forAi, fresh, load, look, me, newId, refreshWhere, reply, save, served, toMd } from "./threads.js";
-import { closeSide, editing, enter, inMaster, openSide, revealSide, ui } from "./ui.ts";
+import { closeSide, editing, enter, inMaster, openSide, reopenSide, revealSide, ui } from "./ui.ts";
 
 type Desk = { tab: To | null; page: boolean; resolved: boolean; open: string | null; sendAi: boolean; replies: Record<string, string>; whole: string };
 type Hit = { readonly th: Thread; readonly page: string };
@@ -61,9 +61,6 @@ export function showSide(): void {
   panel.classList.toggle("open", !!ui.side);
   document.body.classList.toggle("rv-open", !!ui.side);
   host.fit();
-  try {
-    sessionStorage.setItem("rv-open", ui.side ? "1" : "");
-  } catch {}
   redrawSide();
   drawPage();
   if (ui.side) document.dispatchEvent(new CustomEvent("deck:panel", { detail: "rv" }));
@@ -277,12 +274,8 @@ export function mount(): void {
   });
 
   load(() => {
-    let was: string | null = null;
-    try {
-      was = sessionStorage.getItem("rv-open");
-    } catch {}
-    if (was && !ui.side) openSide("comments");
-    else redraw();
+    reopenSide();
+    redraw();
     changed();
     if (!served) return;
     void flush(true);

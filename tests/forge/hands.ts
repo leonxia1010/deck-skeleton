@@ -53,18 +53,27 @@ export class Hands {
     await this.marked();
     await this.chrome.call("Page.navigate", { url }, this.session);
     await until("页面开好", this.reloaded, 40);
+    await this.marked();
   }
 
-  async withDeck(body: (dir: string, base: string) => Promise<void>, prep: (dir: string) => void = () => {}): Promise<void> {
+  async withDeck(body: (dir: string, base: string, restart: () => Promise<void>) => Promise<void>, prep: (dir: string) => void = () => {}): Promise<void> {
     const dir = tempDir("forge-hands-");
     copyDemo(dir);
     prep(dir);
-    const service = new ForgeService(dir);
-    await service.start();
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") }), base = `http://127.0.0.1:${server.port}/`;
+    const serve = async (port: number) => {
+      const service = new ForgeService(dir);
+      await service.start();
+      return Bun.serve({ hostname: "127.0.0.1", port, fetch: req => service.handle(req, "127.0.0.1") });
+    };
+    let server = await serve(0);
+    const base = `http://127.0.0.1:${server.port}/`, restart = async () => {
+      const { port } = server;
+      await server.stop(true);
+      server = await serve(port!);
+    };
     try {
       await this.load(base);
-      await body(dir, base);
+      await body(dir, base, restart);
     } finally {
       await until("放弃改动", () => this.run(`(window.DECK.ed.discard(), true)`).catch(() => false));
       server.stop(true);

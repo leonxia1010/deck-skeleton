@@ -1,11 +1,13 @@
 import { get, t } from './dom.js';
 import { mountCanvas, one, select } from './canvas.js';
 import { mountChrome } from './chrome.ts';
+import { mountComeback } from './comeback.ts';
 import { mountCompare } from './compare.ts';
 import { busy, discard, local, open, redo, save, sending, undo, unsaved, waiting } from './doc.js';
 import { mountFloat } from './float.ts';
 import { mountFind } from './find.ts';
 import { greet } from './kept.ts';
+import { mountMidway } from './midway.ts';
 import { explain, mountNotice } from './notice.ts';
 import { mountOverview } from './overview.ts';
 import { mountPop } from './pop.js';
@@ -13,7 +15,7 @@ import { mountPrint } from './print.ts';
 import { mountProps } from './props.ts';
 import { drawBar, mountShow } from './show.ts';
 import { askLink, bold, colour, commit, current, italic, start, sup, underline } from './text.js';
-import { editing, go, mountUi, query, rememberedLayer } from './ui.ts';
+import { editing, go, mountUi, query, rememberedLayer, reopenSide } from './ui.ts';
 import * as host from './host.ts';
 
 var startAt = location.hash;
@@ -23,6 +25,7 @@ function bar(why) { if (!query.has('show')) explain(why); }
 export function mount() {
   mountPop();
   mountUi();
+  mountMidway();
   mountCanvas();
   [mountOverview, mountShow, mountNotice].forEach(function (mount) { mount(); });
   addEventListener('beforeunload', function (e) { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
@@ -47,6 +50,8 @@ export function mount() {
     }
     var keptLayer = rememberedLayer();
     if (keptLayer) go({ at: 'master', layer: keptLayer });
+    reopenSide();
+    mountComeback();
     greet();
   }, function () { bar(t('没开本地服务，这里只能看。批注只存在这个浏览器里', 'No local server, so this is view only. Comments stay in this browser')); });
 }

@@ -39,6 +39,15 @@ export function openFind(): void {
   what.select();
   void search();
 }
+export type Kept = { readonly what: string; readonly into: string; readonly everywhere: boolean };
+export const keptFind = (): Kept | null => (findOpen() ? { what: what.value, into: into.value, everywhere: everywhere.checked } : null);
+export function reopenFind(kept: Kept): void {
+  what.value = kept.what;
+  into.value = kept.into;
+  everywhere.checked = kept.everywhere;
+  card.classList.add("open");
+  void search();
+}
 export function closeFind(): void {
   asked++;
   card.classList.remove("open");
