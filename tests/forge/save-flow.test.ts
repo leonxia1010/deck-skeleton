@@ -211,11 +211,10 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       await tab.holdPicture("截图.png", PNG_BASE64);
       for (const count of [1, 2]) {
         await tab.paste();
-        await until(`第 ${count} 张粘上`, async () => (await tab.unsaved()) === count);
+        await until(`第 ${count} 张粘上`, async () => (await tab.pictures("sales")).length === 1 + count);
         await tab.settled();
       }
       await tab.key("d", META);
-      await tab.settled();
       for (const lang of ["zh", "en"]) await allDrawn("sales", 1 + 3, lang);
       await tab.run(`window.DECK.shell.set('show')`);
       await allDrawn("sales", 1 + 3);
@@ -295,6 +294,23 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       await until("一起存完", async () => desk.blocks("stores").length === HAD.stores + 1);
       await tab.saved();
       expect([desk.blocks("next").length, desk.blocks("summary").length]).toEqual([HAD.next + 1, HAD.summary]);
+    }));
+
+  test("图还在存，人在另一块里打字按 ⌘S：字马上存、光标还在，图等离开那块字再放上，跟着存好", () =>
+    withDesk(async desk => {
+      await tab.go("next");
+      const open = desk.shut("/api/asset", "after");
+      await tab.holdPicture("截图.png", PNG_BASE64);
+      await tab.paste();
+      await tab.run(`(() => { const u = window.DECK.current().el.querySelector('.b[data-id="title"]:not([data-master]) > .tb'); window.DECK.ed.start(u); getSelection().selectAllChildren(u); document.execCommand('insertText', false, ${JSON.stringify(MINE)}); })()`);
+      await tab.press("s", META);
+      await until("字存进文件", async () => desk.words("next", "title") === MINE);
+      open();
+      await Bun.sleep(300);
+      expect([await tab.run(`document.activeElement.isContentEditable`), desk.blocks("next").length]).toEqual([true, HAD.next]);
+      await tab.press("Escape");
+      await tab.saved();
+      expect([desk.blocks("next").length, desk.words("next", "title")]).toEqual([HAD.next + 1, MINE]);
     }));
 
   test("图还在存，那一页就删了：说一声，不落到别的页", () =>
