@@ -530,6 +530,42 @@ describe("改了什么、撤销这一处", () => {
       expect(forge(deck)).toEqual(before);
     }));
 
+  const cellsNow = (deck: Service) => deck.block(STORES, "zh", "stores")!.table.map((row: { tr: string[] }) => row.tr.slice(0, 2)).slice(3, 5);
+  const swapRows = (deck: Service) => change(deck, STORES, raw => {
+    const { table } = named(raw.zh.blocks, "stores");
+    table.splice(3, 2, table[4], table[3]);
+  });
+
+  test("AI 挪了一行，用户接着改挪过的那一格：撤销 AI 要拒绝，改的数不会跑到另一行", () =>
+    Service.use(async deck => {
+      const before = forge(deck), ask = await taken(deck, "m1", "stores", "苏州放到杭州前面", "stores");
+      swapRows(deck);
+      expect(reply(deck, ask, "挪了").code).toBe(0);
+      expect((await deck.change(STORES, "text", { id: "stores", cell: [3, 1], value: "9" })).status).toBe(200);
+      const now = forge(deck), clash = await deck.post("/api/undo", { ask });
+      expect([clash.status, clash.body.error]).toEqual([409, expect.stringContaining("在这之后又改过了，撤销不了")]);
+      expect(forge(deck)).toEqual(now);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect((await deck.post("/api/undo", { ask })).status).toBe(200);
+      expect(forge(deck)).toEqual(before);
+    }));
+
+  test("AI 挪了一行，用户接着改了别的行：撤销 AI 照样行，用户改的留着；撤销和重做这一步也行", () =>
+    Service.use(async deck => {
+      const ask = await taken(deck, "m1", "stores", "苏州放到杭州前面", "stores");
+      swapRows(deck);
+      expect(reply(deck, ask, "挪了").code).toBe(0);
+      expect((await deck.change(STORES, "text", { id: "stores", cell: [1, 1], value: "9" })).status).toBe(200);
+      const now = forge(deck), first = () => deck.block(STORES, "zh", "stores")!.table[1].tr[1];
+      expect((await deck.post("/api/undo", { ask })).status).toBe(200);
+      expect([cellsNow(deck), first()]).toEqual([[["杭州", "2"], ["苏州", "2"]], "9"]);
+      const back = forge(deck);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect(forge(deck)).toEqual(now);
+      expect((await deck.post("/api/redo")).status).toBe(200);
+      expect(forge(deck)).toEqual(back);
+    }));
+
   test("不认识的编号、写错的请求都不收；页面交不上来「撤销 AI」这种改法", () =>
     Service.use(async deck => {
       expect((await deck.post("/api/undo", { ask: "nope" })).status).toBe(409);
