@@ -6,7 +6,12 @@ import { cleanUp } from "./harness.ts";
 
 const TIMEOUT = 120_000;
 
-if (!process.env.CHROME && Bun.which("ego-browser")) process.env.CHROME = join(import.meta.dir, "ego-chrome.ts");
+const RELAY = join(import.meta.dir, "ego-chrome.ts"), NO_BROWSER = "/usr/bin/false";
+
+if (!process.env.CHROME) {
+  process.env.CHROME = Bun.which("ego-browser") ? RELAY : NO_BROWSER;
+  if (process.env.CHROME === NO_BROWSER) console.error("没找到 ego-browser：这一轮不启动任何浏览器，要浏览器的测试会失败。要用别的浏览器，把环境变量 CHROME 指向它");
+}
 
 const STILL = { features: [{ name: "prefers-reduced-motion", value: "reduce" }] };
 const call = Chrome.prototype.call;
