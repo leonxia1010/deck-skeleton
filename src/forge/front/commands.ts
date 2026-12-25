@@ -6,7 +6,7 @@ import { copyTo, cutTo, duplicate, pasteFrom } from "./clipboard.ts";
 import { canFlip, flip } from "./compare.ts";
 import { boxOpen } from "./comment-box.ts";
 import { closeThread, commentOnPage, copyComments, leaveBox, newComment, panelField, resolvedShown, showResolvedToo, threadOpen } from "./comments.ts";
-import { act, canRedo, canUndo, discard, opFor, rawOf, redo, save, undo, unsaved } from "./doc.js";
+import { act, canRedo, canUndo, discard, opFor, rawOf, redo, undo, unsaved } from "./doc.js";
 import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import * as host from "./host.ts";
@@ -23,7 +23,7 @@ import { focusFill, leaveField } from "./props.ts";
 import { readersMenu } from "./readers.ts";
 import { openShortcuts } from "./shortcuts.ts";
 import { jump, jumping, stopJump, typeDigit } from "./show.ts";
-import { addLine, askLink, bold, breakLine, canMerge, canType, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typeIn, typingCell, typingPara, underline } from "./text.js";
+import { addLine, askLink, bold, breakLine, canMerge, canType, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, saveHere, splitPara, start, step, sup, typeIn, typingCell, typingPara, underline } from "./text.js";
 import { transitionMenu } from "./transitions.ts";
 import { backToEdit, closeOverview, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomStep, zoomTo } from "./ui.ts";
 
@@ -169,7 +169,7 @@ const COMMANDS = {
 
   "undo": { name: ["撤销", "Undo"], icon: "undo", grey: () => !typing() && !canUndo(), keys: ["⌘Z"], scope: "edit", run: () => (typing() ? step(true) : undo()) },
   "redo": { name: ["重做", "Redo"], icon: "redo", grey: () => !typing() && !canRedo(), keys: ["⇧⌘Z", "⌘Y"], scope: "edit", run: () => (typing() ? step(false) : redo()) },
-  "save": { name: ["保存", "Save"], keys: ["⌘S"], scope: "edit", inFields: true, run: () => save() },
+  "save": { name: ["保存", "Save"], keys: ["⌘S"], scope: "edit", inFields: true, run: () => saveHere() },
   "save-discard": { name: ["放弃没保存的改动", "Discard changes"], scope: "edit", when: () => unsaved() > 0, run: () => dropChanges() },
   "insert-text": { name: ["文字", "Text"], icon: "words", scope: "edit", run: () => addText() },
   "insert-shape-menu": { name: ["形状", "Shape"], icon: "square", menu: true, scope: "edit", run: ({ at }) => shapeMenu(at!) },

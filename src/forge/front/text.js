@@ -1,12 +1,13 @@
 import { copy, el, isObj, norm, same, stage, t, without } from './dom.js';
-import { DECK_FILE, isLayer, refKey, refOf, SHAPES } from './address.js';
+import { DECK_FILE, isLayer, nodeAt, nodeOf, refKey, refOf, SHAPES } from './address.js';
 import { kindOf, one, rowOp, whyNot } from './canvas.js';
 import { marks } from './buttons.ts';
 import { refresh } from './chrome.ts';
 import { dressCell } from './looks.ts';
+import { modalOpen } from './modal.ts';
 import { say } from './notice.ts';
-import { act, flush, opAt, pend, preview, put, record, seatWords, showClash, sourceOf, track } from './doc.js';
-import { settleNote } from './page-notes.ts';
+import { act, flush, opAt, pend, preview, put, record, save, seatWords, showClash, sourceOf, track } from './doc.js';
+import { keepNote, settleNote } from './page-notes.ts';
 import { near, warnEl } from './pop.js';
 import * as host from './host.ts';
 
@@ -108,7 +109,7 @@ function weights(unit) {
 }
 
 function begin(unit, r) {
-  cur = { el: unit, key: r.key, orig: unit.innerHTML, undo: [], redo: [], kind: null };
+  cur = { el: unit, r: r, get key() { return r.key; }, orig: unit.innerHTML, undo: [], redo: [], kind: null };
   warnEl.classList.remove('open');
   unit.contentEditable = 'true';
   unit.spellcheck = false;
@@ -135,7 +136,7 @@ export function start(unit, x, y) {
     if (src === undefined) { host.toast(t('这一块在文件里找不到了，刷新再改', 'This block is no longer in the file. Reload and try again'), 4000); return; }
     unbreak(unit);
     if (m.cell && !unit.querySelector('[data-r]')) dressCell(unit);
-    r = track(Object.assign(m, { src: src, value: src, html: unit.innerHTML, weights: weights(unit), unders: unders(unit), slants: slants(unit) }));
+    r = track(Object.assign(m, { src: src, value: src, drawn: src, html: unit.innerHTML, weights: weights(unit), unders: unders(unit), slants: slants(unit) }));
   } else unbreak(unit);
   begin(unit, r);
   var range = x == null ? null : document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
@@ -171,11 +172,16 @@ export function commit() {
   settleNote();
   var s = cur;
   if (!s) return;
-  var r = pend[s.key], value = read(s.el, r), empty = !textOf(s.el) && !s.el.querySelector('[data-field]');
+  var r = pend[s.key] || track(s.r), value = read(s.el, r), empty = !textOf(s.el) && !s.el.querySelector('[data-field]');
   finish();
   if (s.el.hasAttribute('data-seat')) {
     delete pend[r.key];
-    if (!empty) { act([opAt(r, 'text', { value: value })]); return; }
+    if (!empty) {
+      s.el.removeAttribute('data-seat');
+      Object.assign(r, { src: value, value: value, html: s.el.innerHTML });
+      act([opAt(r, 'text', { value: value })]);
+      return;
+    }
     s.el.remove();
     refresh();
     return;
@@ -191,6 +197,22 @@ export function commit() {
   record({ key: r.key, before: { html: r.html, value: r.value }, after: { html: html, value: value } });
   put(r, { html: html, value: value });
   if (isLayer(r)) preview(DECK_FILE);
+}
+export function saveHere() {
+  var s = cur, at = null;
+  if (s) { s.el.normalize(); at = snap(); }
+  keepNote(save);
+  if (s && !cur && !modalOpen()) carryOn(s, at);
+}
+function carryOn(s, at) {
+  var r = s.r, home = nodeAt(r), unit = nodeOf(r);
+  if (!home || !unit && r.cell) return;
+  if (!unit) unit = home.appendChild(s.el);
+  unbreak(unit);
+  begin(unit, pend[r.key] || track(r));
+  cur.undo = s.undo;
+  cur.redo = s.redo;
+  caretTo(at);
 }
 
 function bounds(n) { return n.nodeType === 1 && n.classList.contains('p'); }
@@ -273,7 +295,7 @@ function runOf(p, list, weights, unders, slants) {
   return run;
 }
 function read(unit, r) {
-  var list = paras(r.cell ? cellContent(r.src) : r.src);
+  var list = paras(r.cell ? cellContent(r.drawn) : r.drawn);
   var items = blocksIn(unit).map(function (b) {
     var ps = pieces(b.nodes, unit);
     if (b.loose && !ps.length) return null;
@@ -290,7 +312,7 @@ function read(unit, r) {
     else para.runs = runs;
     return { para: para, group: src.group };
   }).filter(Boolean);
-  var value = r.cell ? cellValue(items, r.src) : textValue(items, r.src);
+  var value = r.cell ? cellValue(items, r.drawn) : textValue(items, r.drawn);
   return same(canon(r.cell ? cellContent(value) : value), canon(r.cell ? cellContent(r.src) : r.src)) && (!r.cell || same(without(isObj(value) ? value : {}, ['text', 'runs']), without(isObj(r.src) ? r.src : {}, ['text', 'runs']))) ? r.src : value;
 }
 function onlyText(p) { return Object.keys(p).length === 1 && 'text' in p; }
@@ -398,6 +420,9 @@ function snap() {
 }
 function lay(state) {
   cur.el.innerHTML = state.html;
+  caretTo(state);
+}
+function caretTo(state) {
   var a = state.from && place(state.from), b = state.to && place(state.to);
   if (!a || !b) return;
   var r = document.createRange();
