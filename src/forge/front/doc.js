@@ -283,7 +283,7 @@ export function save() {
   again = false;
   renumbered = false;
   emit();
-  var wrote = 0, files = {}, failed = null, images = [], last = null;
+  var wrote = 0, counted = {}, files = {}, failed = null, images = [], last = null;
   staged.reduce(function (chain, o) {
     return chain.then(function () {
       if (failed) return;
@@ -301,7 +301,7 @@ export function save() {
         if (isList(o)) { settle(res.body); rekey(files, function (f) { return (res.body.moves || {})[f] || f; }); } else revs[o.file] = res.body.rev;
         Object.assign(revs, res.body.revs || {});
         (res.body.files || []).forEach(function (f) { files[f] = 1; });
-        if (res.body.change && res.body.change.id !== last) wrote++;
+        if (res.body.change) wrote += tally(counted, res.body.change, isList(o) || told(res.body.change, res.body.change.id === last));
         if (res.body.change) last = res.body.change.id;
         if (res.body.token) applied[res.body.token] = 1;
         written[o.file] = ++paints;
@@ -356,6 +356,8 @@ export function save() {
     else if (again) saveHere();
   });
 }
+function tally(counted, change, on) { var was = !!counted[change.id]; counted[change.id] = on; return on - was; }
+function told(change, joined) { return change.steps.length ? change.steps.some(function (s) { return !same(s.old, s.new); }) : !joined; }
 function why(res) { return res.code === 409 && res.body.error || t('没存上，改的还在页面上。', 'Not saved, your changes are still on the page. ') + (res.body.error || res.code); }
 function kept(n) { return t('。另外 ' + n + ' 处已经存好了', '. ' + n + ' other changes are saved'); }
 export function discard() {
