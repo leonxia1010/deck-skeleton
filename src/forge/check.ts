@@ -21,7 +21,7 @@ export async function check(root: string, lang: string | null, say: (line: strin
   for (const [vid, v] of deck.config.versions) if (!byAudience.has(v.audience)) byAudience.set(v.audience, vid);
   const script = readText(join(FRONT, "layout.js"));
   const work = workDir("deck-check-");
-  const chrome = Chrome.open(join(work.path, "chrome"));
+  const chrome = Chrome.within(work.path);
   const changed = drift(deck), kept = keptLine(deck);
   if (kept) say(kept);
   const lines: string[] = [...(changed ? [changed] : []), ...motionProblems(deck)];

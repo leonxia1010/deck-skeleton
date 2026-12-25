@@ -30,7 +30,7 @@ export async function pdf(root: string, vid: string, lang: string | null, output
     for (const w of info.warnings) console.log("注意，" + w);
     const page = join(scratch.path, "print.html");
     writeFileSync(page, html);
-    const chrome = Chrome.open(join(scratch.path, "chrome"));
+    const chrome = Chrome.within(scratch.path);
     try {
       const s = await openPage(chrome);
       await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);

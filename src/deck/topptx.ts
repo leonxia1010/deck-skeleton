@@ -85,7 +85,7 @@ async function measure(root: string, cfg: Config, langs: string[], work: string,
   const page = join(work, "measure.html");
   writeFileSync(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
   const script = readText(join(root, "skeleton", "measure.js"));
-  const chrome = Chrome.open(join(work, "chrome"));
+  const chrome = Chrome.within(work);
   const out = new Map<string, Measured>();
   try {
     const s = await openPage(chrome);

@@ -21,7 +21,7 @@ options:
 export async function inspect(root: string, cfg: Config, langs: string[], audiences: string[]): Promise<Finding[]> {
   const script = readText(join(root, "skeleton", "layout.js"));
   const work = workDir("deck-check-");
-  const chrome = Chrome.open(join(work.path, "chrome"));
+  const chrome = Chrome.within(work.path);
   const out: Finding[] = [];
   try {
     const s = await openPage(chrome);

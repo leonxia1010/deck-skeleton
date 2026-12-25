@@ -71,7 +71,7 @@ export async function main(root: string, argv: string[]): Promise<void> {
     const [html] = await assemble(root, cfg, { vid, inline: false, notesUi: false });
     const page = join(work, "print.html");
     writeFileSync(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
-    const chrome = Chrome.open(join(work, "chrome"));
+    const chrome = Chrome.within(work);
     try {
       const s = await openPage(chrome);
       await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);
