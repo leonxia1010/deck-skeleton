@@ -56,7 +56,7 @@ async function withDeck(body: () => Promise<void>, { ip = LOCAL, query = "" } = 
     await open(`http://${LOCAL}:${server.port}/${query}`, ip === LOCAL && !query.includes("show") ? editing : `!!window.DECK.ed`);
     await body();
   } finally {
-    await run(`(window.DECK.ed.discard(), document.fullscreenElement && document.exitFullscreen())`);
+    await run(`(window.DECK.ed.discard(), localStorage.removeItem('deck-version:' + location.pathname), document.fullscreenElement && document.exitFullscreen())`);
     server.stop(true);
   }
 }
