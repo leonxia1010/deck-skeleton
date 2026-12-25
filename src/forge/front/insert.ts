@@ -31,7 +31,11 @@ export function addPicture(file: File, centre?: Point): void {
   storeImage(file, "", (src: string, width: number, height: number) => add({ kind: "image", src, ...(width && height ? { bbox: pictureBox(width, height, centre) } : {}) }));
 }
 function pictureBox(width: number, height: number, centre?: Point): number[] {
-  const { el: page } = host.current(), size: Point = [page.offsetWidth / SCALE, page.offsetHeight / SCALE], scale = Math.min(PICTURE[0] / width, PICTURE[1] / height), box: Point = [width * scale, height * scale];
+  const scale = Math.min(PICTURE[0] / width, PICTURE[1] / height);
+  return boxFor([width * scale, height * scale], centre);
+}
+export function boxFor(box: Point, centre?: Point): number[] {
+  const { el: page } = host.current(), size: Point = [page.offsetWidth / SCALE, page.offsetHeight / SCALE];
   const start = box.map((side, axis) => Math.max(0, Math.min(size[axis]! - side, (centre?.[axis] ?? size[axis]! / 2) - side / 2))), taken = centre ? [] : cornersOn(page);
   while (taken.some(([x, y]) => Math.abs(x - start[0]!) < 1 && Math.abs(y - start[1]!) < 1)) start.forEach((at, axis) => (start[axis] = at + STEP));
   return round([...start, ...box]);

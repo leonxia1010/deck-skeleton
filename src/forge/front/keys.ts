@@ -8,7 +8,7 @@ import { editing, inMaster, ui, working } from "./ui.ts";
 
 const FIELDS = "input,textarea,select,[contenteditable]";
 const BUTTONS = ["#rv", ".fe-cbox", ".fe-pins", "#fe", "#fe-pop", "#fe-sub", "#fe-modal", "#fe-banner", "#fe-bar", "#fe-over", "#toast"].map(box => `${box} button`).join();
-const NATIVE = { copy: "⌘C", paste: "⌘V" } as const;
+const NATIVE = { copy: "⌘C", cut: "⌘X", paste: "⌘V" } as const;
 const isTyping = (at: Element | null) => (cur as { readonly el: Element } | null)?.el.contains(at) ?? false;
 
 const NARROW_TO_WIDE: readonly (readonly [Scope, (at: Element | null) => boolean])[] = [
@@ -85,5 +85,5 @@ function onClip(clip: ClipboardEvent): void {
 
 export function mountKeys(): void {
   addEventListener("keydown", onKey, true);
-  for (const kind of ["copy", "paste"] as const) document.addEventListener(kind, onClip);
+  for (const kind of ["copy", "cut", "paste"] as const) document.addEventListener(kind, onClip);
 }

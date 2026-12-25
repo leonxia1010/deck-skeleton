@@ -1,10 +1,10 @@
 import { meet, readersOf } from "../audience.ts";
 import type { Raw } from "../deck.ts";
 import { addr, DECK_FILE, MASTER, nodeAt, refOf, whereKey, whereOf } from "./address.js";
-import { frame, isKeep, KEEP_WHY, lockedOne, picked, round, SCALE, select } from "./canvas.js";
-import { act, listNow, onArrival, shownBlock, whenDrawn } from "./doc.js";
+import { frame, isKeep, KEEP_WHY, lockedOne, picked, remove, round, SCALE, select } from "./canvas.js";
+import { act, listNow, onArrival, preview, shownBlock, whenDrawn } from "./doc.js";
 import * as host from "./host.ts";
-import { STEP } from "./insert.ts";
+import { addPicture, boxFor, STEP } from "./insert.ts";
 import { say } from "./notice.ts";
 
 type Lists<T> = Record<string, (T | null)[]>;
@@ -14,6 +14,7 @@ type Ref = { file: string; layout?: string; lang: string; id: string };
 type Copied = { deck: string; from: string; size: readonly [number, number]; file: string; blocks: Lists<Raw>; frames: Lists<Frame> };
 
 const KIND = "application/x-deck-forge";
+const WORDS: Point = [300, 30];
 const PLACED = new Set(["id", "bbox", "left", "top", "width", "height", "line", "lines", "path"]);
 
 const sizeOf = (page: HTMLElement): [number, number] => [page.offsetWidth / SCALE, page.offsetHeight / SCALE];
@@ -75,15 +76,33 @@ export function copyTo(clip: ClipboardEvent): boolean {
   clip.preventDefault();
   return true;
 }
+export function cutTo(clip: ClipboardEvent): void {
+  if (lockedOne() || copyTo(clip)) remove();
+}
 export function duplicate(): void {
   const copied = taken();
   if (copied) place(copied);
 }
 export function pasteFrom(clip: ClipboardEvent): void {
-  const copied = copiedIn(clip.clipboardData!);
-  if (!copied) return;
+  const data = clip.clipboardData!, copied = copiedIn(data), files = [...data.files], text = data.getData("text/plain").replace(/\r\n?/g, "\n").trimEnd();
+  if (!copied && !files.length && !text) return;
   clip.preventDefault();
-  place(copied);
+  if (copied) return place(copied);
+  if (files.length) return addPicture(files.find(file => file.type.startsWith("image/")) ?? files[0]!);
+  write(text);
+}
+function write(text: string): void {
+  whenDrawn(() => {
+    const { el: page, lang } = host.current(), box = boxFor(WORDS), block = { tbox: text, bbox: box }, op = { ...addr(whereOf(page)), lang, op: "paste", value: { blocks: { [lang]: [block] } } };
+    onArrival(op, ([node]: [Element]) => {
+      select([node]);
+      const height = Math.ceil(node.querySelector(".tb")!.scrollHeight / SCALE);
+      if (height <= box[3]!) return;
+      block.bbox = boxFor([WORDS[0], height]);
+      preview(op.file);
+    });
+    act([op]);
+  });
 }
 function copiedIn(data: DataTransfer): Copied | null {
   try {

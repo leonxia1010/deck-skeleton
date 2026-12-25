@@ -2,7 +2,7 @@ import { align, BIG, cancelDrag, editLocked, fillable, isKeep, kindOf, lockedOne
 import { marks } from "./buttons.ts";
 import { backToLine, closeAsk, openAsk } from "./ask.ts";
 import { refresh } from "./chrome.ts";
-import { copyTo, duplicate, pasteFrom } from "./clipboard.ts";
+import { copyTo, cutTo, duplicate, pasteFrom } from "./clipboard.ts";
 import { canFlip, flip } from "./compare.ts";
 import { boxOpen } from "./comment-box.ts";
 import { closeThread, commentOnPage, copyComments, leaveBox, newComment, panelField, resolvedShown, showResolvedToo, threadOpen } from "./comments.ts";
@@ -28,7 +28,7 @@ import { transitionMenu } from "./transitions.ts";
 import { backToEdit, closeOverview, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomStep, zoomTo } from "./ui.ts";
 
 export type Scope = "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
-type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "H" | "I" | "K" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "Y" | "Z";
+type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "H" | "I" | "K" | "L" | "M" | "N" | "O" | "P" | "S" | "U" | "V" | "X" | "Y" | "Z";
 type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
 type Key = Letter | Digit | " " | "/" | "?" | "？" | "Enter" | "Escape" | "Tab" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
 export type Chord = `${"⌥" | ""}${"⇧" | ""}${"⌘" | ""}${Key}`;
@@ -143,6 +143,7 @@ const COMMANDS = {
   "stroke-menu": { name: ["边线", "Border"], menu: true, scope: "blocks", when: () => onlyOne() !== null, run: ({ at }) => strokeMenu(at!, onlyOne()!) },
   "block-delete": { name: ["删掉选中的", "Delete"], keys: ["Delete", "Backspace"], scope: "blocks", run: () => remove() },
   "block-copy": { name: ["复制", "Copy"], keys: ["⌘C"], native: true, scope: "blocks", when: nothingMarked, run: ({ clip }) => void copyTo(clip!) },
+  "block-cut": { name: ["剪切", "Cut"], keys: ["⌘X"], native: true, scope: "blocks", when: nothingMarked, run: ({ clip }) => cutTo(clip!) },
   "block-duplicate": { name: ["再来一份", "Duplicate"], keys: ["⌘D"], scope: "blocks", run: () => duplicate() },
   "move-nudge": { name: ["挪 1 磅", "Nudge"], keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"], scope: "blocks", run: ({ key }) => push(key) },
   "move-nudge-big": { name: ["挪 10 磅", "Nudge more"], keys: ["⇧ArrowUp", "⇧ArrowDown", "⇧ArrowLeft", "⇧ArrowRight"], scope: "blocks", run: ({ key }) => push(key, BIG) },

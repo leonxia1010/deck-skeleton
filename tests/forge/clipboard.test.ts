@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
+import { formatForge } from "../../src/forge/format.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, copyDemo, hasChrome, tempDir, until } from "../harness.ts";
 import { editing, midReload, Ui } from "./ui.ts";
@@ -41,6 +42,10 @@ async function key(k: string, modifiers = 0): Promise<void> {
   for (const type of ["rawKeyDown", "keyUp"]) await chrome.call("Input.dispatchKeyEvent", { type, key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, windowsVirtualKeyCode: k === "Escape" ? 27 : k.toUpperCase().charCodeAt(0), modifiers }, session);
   await settled();
 }
+async function hitFoot(): Promise<void> {
+      const [x, y] = (await run(`(() => { const r = ${node("foot")}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`)) as [number, number];
+      for (const type of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, session);
+}
 async function save(): Promise<void> {
   await run(`window.DECK.ed.save()`);
   await until("保存完", () => run(`!window.DECK.busy() && window.DECK.unsaved() === 0`));
@@ -68,7 +73,7 @@ const SORTS: Block[] = [
 function rewrite(dir: string, file: string, change: (raw: Record<string, any>) => void): void {
   const raw = JSON.parse(read(dir, file));
   change(raw);
-  writeFileSync(join(dir, file), JSON.stringify(raw, null, 2) + "\n");
+  writeFileSync(join(dir, file), formatForge(raw));
 }
 function withCard(dir: string): void {
   rewrite(dir, `pages/${PAGE}`, raw => {
@@ -204,8 +209,7 @@ describe.skipIf(!hasChrome())("forge 版复制和粘贴（真浏览器）", () =
   test("页面上母版的东西也能复制，粘出来是页面上普通的一块", () =>
     withDeck(async dir => {
       const deck = read(dir, "deck.forge"), feet = ["zh", "en"].map(lang => JSON.parse(deck).master[lang].find((b: Block) => b.id === "foot"));
-      const [x, y] = (await run(`(() => { const r = ${node("foot")}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`)) as [number, number];
-      for (const type of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, session);
+      await hitFoot();
       expect(await fire("copy")).toBe(true);
       await go("cover");
       await paste();
@@ -244,6 +248,85 @@ describe.skipIf(!hasChrome())("forge 版复制和粘贴（真浏览器）", () =
       rewrite(dir, `pages/${PAGE}`, raw => ["zh", "en"].forEach(lang => (raw[lang].blocks.at(-1).for = ["internal"])));
     }));
 
+  test("剪切再粘到别的页：原来那页没了，新的页上有；撤两下，一样一样回来，两份文件一个字节不差", () =>
+    withDeck(async dir => {
+      const [from, to] = [source(dir), source(dir, LAST)];
+      await pick("card");
+      expect(await fire("cut")).toBe(true);
+      await settled();
+      expect([await drawn("card"), await ui.toast()]).toEqual([null, "删掉了 1 样，⌘Z 能撤销"]);
+      await go("next");
+      await paste();
+      expect(await run(`window.DECK.unsaved()`)).toBe(2);
+      await key("z", META);
+      expect(await run(`window.DECK.unsaved()`)).toBe(1);
+      await key("z", META | SHIFT);
+      await save();
+      expect([bare(blocks(dir, LAST).at(-1)!), blocks(dir).some(b => b.id === "card")]).toEqual([bare(card("卡片")), false]);
+      await ui.command("history-open");
+      for (const what of ["粘贴 1 样", "删一样"]) {
+        await until("历史列出来", () => ui.historyHas(what));
+        await ui.command("history-undo-one", what);
+        await until("写回去", async () => (what === "删一样" ? source(dir) === from : source(dir, LAST) === to));
+      }
+    }));
+
+  test("剪切之后粘回同一页，还在原来的位置", () =>
+    withDeck(async dir => {
+      await pick("card");
+      await fire("cut");
+      await settled();
+      await paste();
+      await save();
+      expect(blocks(dir).filter(b => b.group).map(bare)).toEqual([bare(card("卡片"))]);
+    }));
+
+  test("页面上的母版不能在这里剪，说清楚，剪贴板和母版都不动", () =>
+    withDeck(async () => {
+      await hitFoot();
+      expect([await fire("cut"), await run(`window.clip.types.length`), await run(`window.DECK.unsaved()`)]).toEqual([false, 0, 0]);
+      expect(await ui.toast()).toContain("母版");
+    }));
+
+  test("剪贴板里是一张图：加一个图片块，图存进 assets/；剪贴板里也有字时先用图", () =>
+    withDeck(async dir => {
+      await run(`(() => {
+        window.clip = new DataTransfer();
+        window.clip.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="90" height="60"></svg>'], '截图.svg', { type: 'image/svg+xml' }));
+        window.clip.setData('text/plain', '旁边的字');
+      })()`);
+      expect(await fire("paste")).toBe(true);
+      await until("图加进来", async () => (await ui.picked()) !== null);
+      await settled();
+      const id = (await ui.picked())!;
+      await save();
+      for (const lang of ["zh", "en"]) expect(blocks(dir, PAGE, lang).at(-1)).toEqual({ id, image: "assets/截图.svg", bbox: [330, 170, 300, 200] });
+      expect(read(dir, "assets/截图.svg")).toContain('width="90"');
+    }));
+
+  test("剪贴板里只有字：加一个文字框，字多就长到装得下，换行留着；一条改动", () =>
+    withDeck(async dir => {
+      const words = `第一行\n${"很长的一段字".repeat(20)}`;
+      const put = (text: string) => run(`window.clip = new DataTransfer(); window.clip.setData('text/plain', ${JSON.stringify(text)})`);
+      await put(words + "\r\n");
+      expect(await paste()).toBe(true);
+      const id = (await ui.picked())!;
+      expect(await run(`(() => { const t = ${node(id)}.querySelector('.tb'); return t.scrollHeight <= t.offsetHeight + 1; })()`)).toBe(true);
+      expect(await run(`window.DECK.unsaved()`)).toBe(1);
+      await save();
+      const [zh, en] = ["zh", "en"].map(lang => blocks(dir, PAGE, lang).at(-1)!);
+      expect([zh!.tbox, en!]).toEqual([words, zh!]);
+      const [x, y, w, h] = zh!.bbox;
+      expect([x, w, h > 60, Math.abs(y + h / 2 - 270) < 1]).toEqual([330, 300, true, true]);
+      await put("短的");
+      await paste();
+      await save();
+      expect(blocks(dir).at(-1)).toMatchObject({ tbox: "短的", bbox: [330, 255, 300, 30] });
+      await put("  \n");
+      const had = blocks(dir).length;
+      expect([await fire("paste"), await run(`window.DECK.unsaved()`), blocks(dir).length]).toEqual([false, 0, had]);
+    }));
+
   test("原件不能复制，说清楚，剪贴板不动", () =>
     withDeck(async () => {
       await run(`${node("card")}.dataset.kind = 'keep'`);
@@ -253,15 +336,15 @@ describe.skipIf(!hasChrome())("forge 版复制和粘贴（真浏览器）", () =
       expect(await run(`window.DECK.unsaved()`)).toBe(0);
     }));
 
-  test("⌘C、⌘V 按下去不拦，留给浏览器发复制和粘贴；⌘D 拦下，不去收藏网页", () =>
+  test("⌘C、⌘X、⌘V 按下去不拦，留给浏览器发复制、剪切和粘贴；⌘D 拦下，不去收藏网页", () =>
     withDeck(async () => {
       await pick("card");
       const kept = (k: string) => run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', metaKey: true, bubbles: true, cancelable: true }))`);
-      expect([await kept("c"), await kept("v"), await kept("d")]).toEqual([true, true, false]);
+      expect([await kept("c"), await kept("x"), await kept("v"), await kept("d")]).toEqual([true, true, true, false]);
       await settled();
     }));
 
-  test("正在打字、在面板的格子里、在页面外标着字时，复制和粘贴归浏览器管，块不动", () =>
+  test("正在打字、在面板的格子里、在页面外标着字时，复制、剪切和粘贴归浏览器管，块不动", () =>
     withDeck(async () => {
       const [x, y] = (await run(`(() => { const r = ${node("title")}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`)) as [number, number];
       await pick("card");
@@ -270,7 +353,7 @@ describe.skipIf(!hasChrome())("forge 版复制和粘贴（真浏览器）", () =
       for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount }, session);
       const were = await top();
       await until("进到字里", () => run(`!!document.querySelector('.ed-cur')`));
-      expect([await fire("copy"), await run(`window.clip.types.length`)]).toEqual([false, 0]);
+      for (const kind of ["copy", "cut"]) expect([await fire(kind), await run(`window.clip.types.length`)]).toEqual([false, 0]);
       await run(`window.clip.setData('application/x-deck-forge', ${JSON.stringify(held)}); window.clip.setData('text/plain', '贴的字')`);
       await fire("paste");
       expect(await run(`[!!document.querySelector('.ed-cur'), document.querySelector('.ed-cur').textContent.includes('贴的字')]`)).toEqual([true, true]);
@@ -279,7 +362,7 @@ describe.skipIf(!hasChrome())("forge 版复制和粘贴（真浏览器）", () =
       await pick("card");
       await ui.openPanel("format");
       await run(`document.querySelector('#rv input').focus()`);
-      expect([await fire("copy"), await fire("paste")]).toEqual([false, false]);
+      expect([await fire("copy"), await fire("cut"), await fire("paste")]).toEqual([false, false, false]);
       await run(`document.activeElement.blur(); getSelection().selectAllChildren(document.querySelector('#rv'))`);
       expect([await run(`getSelection().isCollapsed`), await fire("copy")]).toEqual([false, false]);
     }));
