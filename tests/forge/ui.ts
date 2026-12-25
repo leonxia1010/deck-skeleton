@@ -167,6 +167,7 @@ const ELSEWHERE = {
   "table-row-del-edge": rowButton("删掉这一行"),
   "clash-mine": () => named(CLASH, "用我的"),
   "clash-theirs": () => named(CLASH, "用文件里的"),
+  "clash-drop": () => named(CLASH, "放弃这一处"),
   "clash-note": () => named(CLASH, "写成批注给 AI"),
   "find-close": () => one("#fe-find [data-cmd=find-close]"),
   "find-replace-one": () => one("#fe-find [data-cmd=find-replace-one]"),

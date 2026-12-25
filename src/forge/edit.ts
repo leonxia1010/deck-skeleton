@@ -106,30 +106,24 @@ export class Shown {
   private readonly texts = new Map<string, Map<string, string>>();
 
   keep(file: string, text: string): string {
-    const rev = sha1(text);
-    const kept = this.texts.get(file) ?? new Map<string, string>();
+    const rev = sha1(text), name = pageName(file);
+    const kept = this.texts.get(name) ?? new Map<string, string>();
     kept.delete(rev);
     kept.set(rev, text);
     if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
-    this.texts.set(file, kept);
+    this.texts.set(name, kept);
     return rev;
   }
 
-  move(moves: Record<string, string>): void {
-    const moved = Object.entries(moves).map(([from, to]) => [to, this.texts.get(from), from] as const);
-    for (const [, , from] of moved) this.texts.delete(from);
-    for (const [to, kept] of moved) if (kept) this.texts.set(to, kept);
-  }
-
   text(file: string, rev: string): string | undefined {
-    return this.texts.get(file)?.get(rev);
+    return this.texts.get(pageName(file))?.get(rev);
   }
 
   held(): () => void {
-    const kept = [...this.texts].map(([file, texts]) => [file, new Map(texts)] as const);
+    const kept = [...this.texts].map(([name, texts]) => [name, new Map(texts)] as const);
     return () => {
       this.texts.clear();
-      for (const [file, texts] of kept) this.texts.set(file, texts);
+      for (const [name, texts] of kept) this.texts.set(name, texts);
     };
   }
 }
@@ -733,7 +727,6 @@ function refile(history: History, moves: Record<string, string>): void {
 
 function putPages(root: string, shown: Shown, history: History, list: readonly Placed[], files?: readonly string[]): Written {
   const wrote = writePages(root, list, files);
-  shown.move(wrote.moves);
   refile(history, wrote.moves);
   return wrote;
 }
@@ -1413,7 +1406,6 @@ function land(root: string, shown: Shown, history: History, { home, docs = [], e
 
 function repaged(root: string, shown: Shown, history: History, before: readonly string[]): Written {
   const pages = pagesNow(root), moves = movedPages(before, pages);
-  shown.move(moves);
   refile(history, moves);
   return { pages, moves };
 }
@@ -1474,7 +1466,6 @@ function askTurnedBack(root: string, shown: Shown, { id, ts, by, said, page, pat
 
 export function recordRestore(root: string, shown: Shown, by: string, file: string, restore: NonNullable<Change["restore"]>, moves: Record<string, string>): Done {
   const history = readHistory(root);
-  shown.move(moves);
   refile(history, moves);
   const change: Change = { id: changeId(), ts: stamp(), by, op: "restore", file, lang: "", block: PAGE, steps: [], what: restore.page === undefined ? "整份退回" : "退回一页", restore };
   history.applied.push(change);

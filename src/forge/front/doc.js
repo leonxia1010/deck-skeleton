@@ -4,7 +4,7 @@ import { clearGhost, dropGhost, ghostOps, moveSels, placeBox, pressing, warnAfte
 import { openClash } from './clash.ts';
 import { clearWarning, say, warn } from './notice.ts';
 import { addMark, redrawSide } from './comments.js';
-import { land, layerName, layerTitle, movePicks, naming, paint, rows } from './pages.js';
+import { land, layerName, layerTitle, movePicks, naming, newPage, paint, rows } from './pages.js';
 import { commit, cur, finish, plainOf, rebreak, step } from './text.js';
 import { noteTyped, settleNote } from './page-notes.ts';
 import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
@@ -12,7 +12,7 @@ import * as host from './host.ts';
 
 export var applied = {}, served = false, local = false, sending = false, revs = {}, raws = {};
 export var pend = {}, past = [], future = [], ops = [], work = {}, aim = null, renumbered = false, arriving = [];
-export var disk = [], taken = [], stash = {}, laid = '', landing = null;
+export var disk = [], taken = [], lost = {}, stash = {}, laid = '', landing = null;
 
 export function open(body) {
   served = true;
@@ -132,12 +132,15 @@ export function isList(o) { return isWhole(o) && !/^page-(hide|show|for)$/.test(
 export function makesPage(o) { return o.op === 'page-add' || o.op === 'page-copy'; }
 export function nameIn(file) { return file.replace(/^pages\//, '').replace(/\.forge$/, '').replace(/^\p{Nd}+[-_]/u, ''); }
 export function indexIn(list, file) { return list.map(function (p) { return p.file; }).indexOf(file); }
-export function pagesNow() {
-  var list = disk.map(function (f) {
+function edited(file) { return ops.concat(dirty()).some(function (e) { return e.file === file; }); }
+export function pagesNow(until) {
+  var files = disk.slice();
+  Object.keys(lost).filter(edited).forEach(function (f) { files.splice(files.indexOf(lost[f]) + 1, 0, f); });
+  var list = files.map(function (f) {
     var raw = raws[f] || {};
     return { file: f, name: nameIn(f), layout: typeof raw.layout === 'string' ? raw.layout : null, hidden: raw.hidden === true, for: Array.isArray(raw.for) && raw.for.length ? raw.for : null, transition: raw.transition == null ? null : raw.transition };
   });
-  ops.forEach(function (o) {
+  (until || ops).forEach(function (o) {
     var k = indexIn(list, o.file);
     if (makesPage(o)) {
       var from = o.op === 'page-add' ? { layout: o.value, hidden: false, for: null, transition: null } : list[indexIn(list, o.of)];
@@ -197,7 +200,7 @@ function rekey(map, to) {
 }
 function refile(moves) {
   var to = function (f) { return Object.prototype.hasOwnProperty.call(moves, f) ? moves[f] : f; }, steps = past.concat(future), keys = {};
-  [revs, raws, work, stash, paintedAt, asked].forEach(function (map) { rekey(map, to); });
+  [revs, raws, work, stash, paintedAt, asked, held].forEach(function (map) { rekey(map, to); });
   once(steps.reduce(function (all, x) { return all.concat(x.ops || []); }, ops)).forEach(function (o) {
     ['file', 'of', 'after'].forEach(function (k) { if (o[k] != null) o[k] = to(o[k]); });
     if (o.op === 'page-order') { o.value = o.value.map(to); o.moved = o.moved.map(to); }
@@ -213,6 +216,50 @@ function refile(moves) {
   movePicks(to);
   host.deck.langs.forEach(function (lang) {
     pageSecs(lang).concat(Object.keys(stash).map(function (f) { return stash[f][lang]; }).filter(Boolean)).forEach(function (s) { s.setAttribute('data-file', to(s.getAttribute('data-file'))); });
+  });
+}
+function follow() {
+  return get('api/edit').then(function (res) {
+    if (res.code !== 200 || same(res.body.pages, disk)) return false;
+    var at = {}, moves = {}, was = disk, home = function (f) { return moves[f] || f; };
+    res.body.pages.forEach(function (f) { at[nameIn(f)] = f; });
+    was.concat(Object.keys(lost)).forEach(function (f) { var to = at[nameIn(f)]; if (to && to !== f) moves[f] = to; });
+    refile(moves);
+    was = was.map(home);
+    rekey(lost, home);
+    disk = res.body.pages;
+    taken = res.body.taken;
+    var before = function (f) { return was.slice(0, Math.max(was.indexOf(f), 0)).filter(function (x) { return disk.indexOf(x) >= 0; }).pop() || null; }, gone = was.filter(function (f) { return disk.indexOf(f) < 0; });
+    Object.keys(lost).forEach(function (f) { if (disk.indexOf(f) >= 0) delete lost[f]; else lost[f] = home(lost[f]); });
+    gone.forEach(function (f) { lost[f] = before(f); delete raws[f]; delete revs[f]; });
+    ops = ops.filter(function (o) { return o.op !== 'page-del' || gone.indexOf(o.file) < 0; });
+    ops.forEach(function (o) { if (gone.indexOf(o.after) >= 0) o.after = before(o.after) || disk[0]; });
+    ops.filter(makesPage).forEach(function (o) {
+      if (taken.indexOf(nameIn(o.file)) < 0) return;
+      var fresh = {};
+      fresh[o.file] = newPage(o.op === 'page-add' ? 'page' : nameIn(o.of), []);
+      refile(fresh);
+    });
+    ops = ops.filter(function (o, k) {
+      if (o.op !== 'page-order') return true;
+      var want = o.value, there = pagesNow(ops.slice(0, k)).map(function (p) { return p.file; });
+      o.moved = o.moved.filter(function (f) { return there.indexOf(f) >= 0; });
+      o.value = there.filter(function (f) { return o.moved.indexOf(f) < 0; });
+      want.filter(function (f) { return o.moved.indexOf(f) >= 0; }).forEach(function (f) {
+        var ahead = want.slice(0, want.indexOf(f)).filter(function (x) { return o.value.indexOf(x) >= 0; }).pop();
+        o.value.splice(o.value.indexOf(ahead) + 1, 0, f);
+      });
+      return o.moved.length > 0;
+    });
+    var fresh = disk.filter(function (f) { return !raws[f]; });
+    fresh.forEach(function (f) { revs[f] = res.body.revs[f]; raws[f] = res.body.raws[f]; });
+    layPages();
+    return Promise.all(fresh.map(reload)).then(function () { return true; });
+  });
+}
+function sent(e, build) {
+  return post('api/edit', build()).then(function (res) {
+    return res.code !== 409 ? res : follow().then(function (moved) { return !moved ? res : e.op && ops.indexOf(e) < 0 ? null : post('api/edit', build()); });
   });
 }
 export function settle(b) {
@@ -350,7 +397,8 @@ export function save() {
   going = past.concat(future);
   renumbered = false;
   emit();
-  var wrote = 0, files = {}, failed = null, culprit = null, images = [], last = null;
+  var wrote = 0, files = {}, failed = null, missed = null, culprit = null, images = [], last = null;
+  function drawAgain(f) { files[nameIn(f)] = 1; }
   function saved(res) {
     if (res.body.token) applied[res.body.token] = 1;
     Object.keys(res.body.raws).forEach(function (f) { reseat(f, (res.body.revs || {})[f] || res.body.rev, res.body.raws[f], true); });
@@ -358,21 +406,16 @@ export function save() {
   staged.reduce(function (chain, o) {
     return chain.then(function () {
       if (failed || heldBack(o)) return;
-      var body = without(o, ['file']);
-      body.file = o.file;
-      body.rev = revFor(o);
-      if (isList(o)) body.pages = disk;
-      body.by = who();
-      if (last) body.join = last;
-      if (isRename(o)) body.revs = revs;
-      return post('api/edit', body).then(function (res) {
-        if (!isList(o) || res.code !== 200) files[homeOf(o)] = 1;
+      return sent(o, function () { return Object.assign(without(o, ['file']), { file: o.file, rev: revFor(o), by: who() }, isList(o) ? { pages: disk } : {}, last ? { join: last } : {}, isRename(o) ? { revs: revs } : {}); }).then(function (res) {
+        if (!res) return;
+        if (!isList(o) || res.code !== 200) drawAgain(homeOf(o));
         if (res.code === 409 && isTyped(o)) { refused.set(o, why(res)); return; }
+        if (res.code === 409 && homeOf(o) in lost) { missed = why(res); return; }
         if (res.code !== 200) { failed = why(res); culprit = o; return; }
-        if (isList(o)) { settle(res.body); rekey(files, function (f) { return (res.body.moves || {})[f] || f; }); }
+        if (isList(o)) settle(res.body);
         ops = ops.filter(function (x) { return x !== o; });
         saved(res);
-        (res.body.files || []).forEach(function (f) { files[f] = 1; });
+        (res.body.files || []).forEach(drawAgain);
         if (res.body.change && res.body.change.id !== last) wrote++;
         if (res.body.change) last = res.body.change.id;
         if (o.op === 'add' && res.body.change) o.id = res.body.change.block;
@@ -384,10 +427,9 @@ export function save() {
   }, Promise.resolve()).then(function () { return failed ? null : list.reduce(function (chain, r) {
     return chain.then(function () {
       if (failed || heldBack(r) || !dirtyOf(r)) return;
-      var value = r.value, body = Object.assign(addr(r), { rev: revFor(r), lang: r.lang, id: r.id, op: 'text', value: value, by: who() });
-      if (r.cell) body.cell = r.cell;
-      return post('api/edit', body).then(function (res) {
-        files[r.file] = 1;
+      var value = r.value;
+      return sent(r, function () { return Object.assign(addr(r), { rev: revFor(r), lang: r.lang, id: r.id, op: 'text', value: value, by: who() }, r.cell ? { cell: r.cell } : {}); }).then(function (res) {
+        drawAgain(r.file);
         if (res.code === 200) {
           saved(res);
           r.src = value;
@@ -397,6 +439,7 @@ export function save() {
       });
     });
   }, Promise.resolve()); }).then(function () {
+    failed = failed || missed;
     savedOnce = savedOnce || wrote > 0;
     Object.keys(pend).forEach(function (k) { if (!dirtyOf(pend[k])) delete pend[k]; });
     past = past.filter(function (x) { if (!x.ops) return pend[x.key]; if (x.coming) return true; x.ops = x.ops.filter(function (o) { return ops.indexOf(o) >= 0; }); return x.ops.length; });
@@ -408,7 +451,7 @@ export function save() {
     emit();
     layPages();
     resume(!failed);
-    return Promise.all(Object.keys(files).filter(function (f) { return f === DECK_FILE || disk.indexOf(f) >= 0; }).map(reload)).then(layPages);
+    return Promise.all(disk.concat(DECK_FILE).filter(function (f) { return files[nameIn(f)]; }).map(reload)).then(layPages);
   }, function () {
     failed = t('没存上，本地服务停了。改的还在页面上', 'Not saved: the local server stopped. Your changes are still on the page');
     stuck = true;
@@ -606,7 +649,7 @@ function drop(r) {
   if (!isNotes(r) && k >= 0) gone = gone.concat(rest.filter(function (x) { return x.lang === r.lang && !(ops.indexOf(x) < k && ops.indexOf(x) >= 0) && (/^para-/.test(x.op) && !r.cell || (!x.op || x.op === 'text') && same(x.cell || null, r.cell || null)); }));
   rest.filter(function (x) { return !isTyped(x); }).forEach(seat);
   gone.forEach(forget);
-  reload(r.file).then(emit);
+  reload(r.file).then(function () { layPages(); emit(); });
 }
 function forget(r) {
   if (ops.indexOf(r) >= 0) {
@@ -704,7 +747,11 @@ export function preview(file) {
     answered();
     if (asked[file] !== n) return;
     if (sending) { held[file] = 1; return; }
-    if (res.code !== 200) { host.toast(res.body.error || t('预览没出来', 'Preview failed'), 5000); return; }
+    if (res.code !== 200) return follow().then(function () {
+      var now = disk.filter(function (f) { return f !== file && nameIn(f) === nameIn(file); })[0];
+      if (now) return preview(now);
+      host.toast(res.body.error || t('预览没出来', 'Preview failed'), 5000);
+    });
     if (!sent) { apply(res.body, at); return; }
     if (res.body.failed) {
       var bad = sent.ops[res.body.failed.at], deck = res.body.raws[DECK_FILE], names = deck && isObj(deck.layouts) ? Object.keys(deck.layouts) : [];

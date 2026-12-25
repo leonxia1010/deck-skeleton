@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome } from "../../src/deck/chrome.ts";
 import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
@@ -7,6 +7,7 @@ import { PNG_BASE64 } from "../template.ts";
 import { Desk, META, Tab } from "./desk.ts";
 import { rewrite } from "./service.ts";
 
+const ADDED = { zh: { blocks: [] }, en: { blocks: [] } };
 const PICTURE = "assets/pic.png", WEB = "assets/web/demo.html", STILL = "assets/web/demo.png";
 const withFiles = (dir: string) => {
   mkdirSync(join(dir, "assets", "web"), { recursive: true });
@@ -365,5 +366,97 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       await tab.paste();
       await until("说看不到", async () => (await tab.ui.toast()).includes("粘上了，现在看的这个版本不显示，按 V 切到"));
       expect((await tab.on("sales")).length).toBe(before.length + 1);
+    }));
+
+  const withTwo = (body: (desk: Desk, other: Tab) => Promise<void>) =>
+    withDesk(async desk => {
+      const other = await Tab.open(chrome);
+      await other.visit(desk.url);
+      try {
+        await body(desk, other);
+      } finally {
+        await other.run(`window.DECK.ed.discard()`);
+      }
+    });
+  const NAMES = ["cover", "summary", "stores", "sales", "next"];
+  const names = (desk: Desk) => desk.pages().map(file => file.replace(/^\d+-|\.forge$/g, ""));
+  const shownNames = () => tab.run(`window.DECK.list('zh').map(s => s.dataset.page)`);
+
+  test("另一个标签页加了一页：这边没存的字、挪动、隐藏、新加的页都跟着页走，一次存上", () =>
+    withTwo(async (desk, other) => {
+      await tab.retype("sales", "title", MINE);
+      await tab.nudge("next", "contact");
+      await tab.go("stores");
+      await tab.ui.command("page-hide");
+      await tab.settled();
+      await tab.go("summary");
+      await tab.ui.command("page-duplicate");
+      await tab.settled();
+      const was = desk.blocks("next").find(b => b.id === "contact")!.bbox;
+      await other.go("summary");
+      await other.ui.command("page-duplicate");
+      await other.save();
+      await other.saved();
+      expect(names(desk)).toEqual(["cover", "summary", "summary-2", "stores", "sales", "next"]);
+      await tab.save();
+      await tab.saved();
+      expect(names(desk)).toEqual(["cover", "summary", "summary-3", "summary-2", "stores", "sales", "next"]);
+      expect([desk.words("sales", "title"), desk.raw("stores").hidden]).toEqual([MINE, true]);
+      expect(desk.blocks("next").find(b => b.id === "contact")!.bbox).not.toEqual(was);
+      expect((await tab.ui.toast())).toContain("保存了 4 处");
+    }));
+
+  test("另一个标签页删了两页：这边没存的字和排的新顺序都存得上，那边的也留着", () =>
+    withTwo(async (desk, other) => {
+      await tab.retype("sales", "title", MINE);
+      await tab.go("next");
+      await tab.run(`document.getElementById('fe-ths').focus()`);
+      await tab.press("ArrowUp", META);
+      await tab.settled();
+      for (const page of ["cover", "summary"]) {
+        await other.go(page);
+        await other.ui.command("page-delete");
+      }
+      await other.save();
+      await other.saved();
+      expect(names(desk)).toEqual(["stores", "sales", "next"]);
+      await tab.save();
+      await tab.saved();
+      expect([names(desk), desk.words("sales", "title")]).toEqual([["stores", "next", "sales"], MINE]);
+    }));
+
+  test("改着字的那一页在别处删掉了：说清楚，别的改动照样存上；放弃那一处以后那一页也收走", () =>
+    withTwo(async (desk, other) => {
+      await tab.retype("stores", "title", "没地方放的字");
+      await tab.nudge("stores", "sub");
+      await tab.retype("sales", "title", MINE);
+      await other.go("stores");
+      await other.ui.command("page-delete");
+      await other.save();
+      await other.saved();
+      await tab.save();
+      await until("说那一页不在了", async () => (await tab.ui.warning())?.includes("pages/03-stores.forge 不在了"));
+      expect([names(desk), desk.words("sales", "title")]).toEqual([NAMES.filter(n => n !== "stores"), MINE]);
+      await tab.undo();
+      await until("只剩一处", async () => (await tab.unsaved()) === 1);
+      await tab.save();
+      expect(await clash()).toContain("你改的没地方放的字");
+      await tab.ui.command("clash-drop");
+      await until("那一页收走", async () => !(await shownNames()).includes("stores"));
+    }));
+
+  test("页面以外的程序加一页、同时改了别的块：没存的字照样存上，不当成撞车", () =>
+    withDesk(async desk => {
+      await tab.retype("sales", "title", MINE);
+      const files = desk.pages();
+      renameSync(join(desk.dir, "pages", files[4]!), join(desk.dir, "pages", "06-next.forge"));
+      renameSync(join(desk.dir, "pages", files[3]!), join(desk.dir, "pages", "05-sales.forge"));
+      writeFileSync(join(desk.dir, "pages", "04-fresh.forge"), JSON.stringify(ADDED));
+      desk.outsideWords("sales", "sub", THEIRS);
+      await tab.nudge("sales", "fig");
+      await until("看得到新的那一页", async () => (await shownNames()).includes("fresh"));
+      await tab.save();
+      await tab.saved();
+      expect([desk.words("sales", "title"), desk.words("sales", "sub")]).toEqual([MINE, THEIRS]);
     }));
 });

@@ -306,7 +306,7 @@ function dropPages(files, at) {
   var list = pagesNow(), held = function (p) { return files.indexOf(p.file) >= 0; }, rest = function (part) { return part.filter(function (p) { return !held(p); }); };
   reorder(files, rest(list.slice(0, at)).concat(list.filter(held), rest(list.slice(at))));
 }
-function newPage(base, also) {
+export function newPage(base, also) {
   var used = taken.concat(pagesNow().map(function (p) { return p.name; }), Object.keys(stash).map(nameIn), also), name = base, k = 1;
   while (used.indexOf(name) >= 0) name = base + '-' + (++k);
   also.push(name);
