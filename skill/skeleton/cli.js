@@ -19172,6 +19172,7 @@ var REL = {
   slideLayout: `${OFFICE_REL}/slideLayout`,
   slideMaster: `${OFFICE_REL}/slideMaster`,
   viewProps: `${OFFICE_REL}/viewProps`,
+  tableStyles: `${OFFICE_REL}/tableStyles`,
   theme: `${OFFICE_REL}/theme`,
   notesMaster: `${OFFICE_REL}/notesMaster`,
   notesSlide: `${OFFICE_REL}/notesSlide`,
@@ -19648,18 +19649,23 @@ function masters(pkg, main) {
     const colors = find(elementsOfTheme, "a:clrScheme");
     const fonts = find(elementsOfTheme, "a:fontScheme");
     return {
+      part: master,
       slot: (name) => colors && find(colors, `a:${map?.getAttribute(name) || STANDARD_SLOT[name] || name}`),
       font: (name) => fonts && find(fonts, FONT_TAG[name])
     };
   });
+}
+function masterIn2(pkg, main, part) {
+  const all = masters(pkg, main);
+  return all.find((master) => master.part === part) ?? all[0];
 }
 function rgbIn(slot) {
   const color = elements(slot)[0];
   const value = color?.localName === "srgbClr" ? color.getAttribute("val") : color?.localName === "sysClr" ? color.getAttribute("lastClr") : null;
   return value && /^[0-9A-Fa-f]{6}$/.test(value) ? value.toUpperCase() : undefined;
 }
-function readTheme(pkg, main) {
-  const { slot, font } = masters(pkg, main)[0];
+function readTheme(pkg, main, master) {
+  const { slot, font } = masterIn2(pkg, main, master);
   const colors = {};
   for (const name of SCHEME_COLORS) {
     const element = slot(name);
@@ -20537,12 +20543,30 @@ var CHROMES = [
   "~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ];
 var expandUser = (path) => path.replace(/^~(?=\/|$)/, homedir());
-var running = new Set;
+var TETHER = `trap '' INT TERM HUP
+scratch=$1
+shift
+temp=$(mktemp -d /tmp/deck-chrome-XXXXXX)
+MAC_CHROMIUM_TMPDIR=$temp "$@" &
+browser=$!
+exec 3<&- 4>&-
+read -r word
+told=$?
+set -- $(ps -o ppid= -p $browser)
+[ \${1:-$$} = $$ ] && kill -9 $browser
+wait
+[ $told = 0 ] && scratch=
+for again in 1 2 3 4 5; do rm -rf "$temp" \${scratch:+"$scratch"} && exit; sleep 1; done`;
+var within = (seconds, done) => new Promise((resolve) => {
+  const timer = setTimeout(resolve, seconds * 1000);
+  done.then(() => {
+    clearTimeout(timer);
+    resolve();
+  });
+});
 function workDir(prefix) {
   const path = mkdtempSync(join6(tmpdir3(), prefix));
   const interrupted = () => {
-    for (const proc of running)
-      proc.kill("SIGKILL");
     rmSync2(path, { recursive: true, force: true, maxRetries: 5 });
     process.exit(130);
   };
@@ -20574,12 +20598,15 @@ class Chrome {
   proc;
   toChrome;
   fromChrome;
+  until = Infinity;
   seq = 0;
   events = [];
   inbox = [];
   pending = Buffer.alloc(0);
   ended = false;
   wake;
+  left;
+  released;
   constructor(proc, toChrome, fromChrome) {
     this.proc = proc;
     this.toChrome = toChrome;
@@ -20597,35 +20624,47 @@ class Chrome {
       this.wake?.();
     };
     proc.on("error", gone);
+    proc.stdin.on("error", gone);
+    this.released = new Promise((resolve) => proc.once("exit", resolve));
+    this.left = new Promise((resolve) => fromChrome.once("close", resolve));
     fromChrome.on("close", gone);
     fromChrome.on("error", gone);
     toChrome.on("error", gone);
   }
-  static open(profile, more = []) {
-    const proc = spawn(findChrome(), [
+  static within(work) {
+    return Chrome.open(join6(work, "chrome"), [], work);
+  }
+  static open(profile, more = [], scratch = profile) {
+    const proc = spawn("/bin/sh", [
+      "-c",
+      TETHER,
+      "sh",
+      scratch,
+      findChrome(),
       "--headless",
       "--remote-debugging-pipe",
       `--user-data-dir=${profile}`,
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-extensions",
+      "--disable-features=MacAppCodeSignClone",
       "--hide-scrollbars",
       "--mute-audio",
       "--force-color-profile=srgb",
       "--disable-background-networking",
       ...more,
       "about:blank"
-    ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
-    running.add(proc);
-    proc.once("exit", () => running.delete(proc));
+    ], { stdio: ["pipe", "ignore", "ignore", "pipe", "pipe"] });
     return new Chrome(proc, proc.stdio[3], proc.stdio[4]);
   }
   async read(seconds) {
+    if (Date.now() >= this.until)
+      throw new DeckError("Chrome \u6CA1\u6709\u56DE\u5E94");
     while (!this.inbox.length) {
       if (this.ended)
         throw new DeckError("Chrome \u610F\u5916\u9000\u51FA\u4E86");
       const woke = await new Promise((resolve) => {
-        const timer = setTimeout(() => resolve(false), seconds * 1000);
+        const timer = setTimeout(() => resolve(false), Math.min(seconds * 1000, this.until - Date.now()));
         this.wake = () => {
           clearTimeout(timer);
           resolve(true);
@@ -20662,21 +20701,17 @@ class Chrome {
     }
   }
   async close() {
+    this.until = Infinity;
     try {
       await this.call("Browser.close", {}, undefined, 10);
     } catch (e) {
       if (!(e instanceof DeckError))
         throw e;
     }
-    const exited = this.proc.exitCode !== null || this.proc.signalCode !== null || await new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(false), 1e4);
-      this.proc.once("exit", () => {
-        clearTimeout(timer);
-        resolve(true);
-      });
-    });
-    if (!exited)
-      this.proc.kill("SIGKILL");
+    await within(10, this.left);
+    this.proc.stdin.end(`
+`);
+    await within(10, this.released);
     this.toChrome.destroy();
     this.fromChrome.destroy();
   }
@@ -20719,7 +20754,7 @@ options:
 async function inspect(root, cfg, langs, audiences) {
   const script = readText(join7(root, "skeleton", "layout.js"));
   const work = workDir("deck-check-");
-  const chrome = Chrome.open(join7(work.path, "chrome"));
+  const chrome = Chrome.within(work.path);
   const out = [];
   try {
     const s = await openPage(chrome);
@@ -28137,7 +28172,7 @@ async function measure(root, cfg, langs, work, template, audience, notes, tokens
   const page = join15(work, "measure.html");
   writeFileSync11(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
   const script = readText(join15(root, "skeleton", "measure.js"));
-  const chrome = Chrome.open(join15(work, "chrome"));
+  const chrome = Chrome.within(work);
   const out = new Map;
   try {
     const s = await openPage(chrome);
@@ -28665,7 +28700,7 @@ async function main5(root, argv) {
     const [html] = await assemble(root, cfg, { vid, inline: false, notesUi: false });
     const page = join16(work, "print.html");
     writeFileSync12(page, html.replace("<head>", () => `<head><base href="${asUri(root)}/">`));
-    const chrome = Chrome.open(join16(work, "chrome"));
+    const chrome = Chrome.within(work);
     try {
       const s = await openPage(chrome);
       await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);

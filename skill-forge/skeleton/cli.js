@@ -13223,8 +13223,8 @@ var require_dom_parser = __commonJS(function(exports) {
 });
 
 // src/forge/cli.ts
-import { existsSync as existsSync25, readFileSync as readFileSync31, realpathSync as realpathSync7 } from "fs";
-import { basename as basename14, dirname as dirname7, join as join27 } from "path";
+import { existsSync as existsSync27, readFileSync as readFileSync33, realpathSync as realpathSync7 } from "fs";
+import { basename as basename15, dirname as dirname10, join as join31 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 import { isMainThread } from "worker_threads";
 
@@ -14939,6 +14939,7 @@ var REL = {
   slideLayout: `${OFFICE_REL}/slideLayout`,
   slideMaster: `${OFFICE_REL}/slideMaster`,
   viewProps: `${OFFICE_REL}/viewProps`,
+  tableStyles: `${OFFICE_REL}/tableStyles`,
   theme: `${OFFICE_REL}/theme`,
   notesMaster: `${OFFICE_REL}/notesMaster`,
   notesSlide: `${OFFICE_REL}/notesSlide`,
@@ -15415,18 +15416,23 @@ function masters(pkg, main) {
     const colors = find(elementsOfTheme, "a:clrScheme");
     const fonts = find(elementsOfTheme, "a:fontScheme");
     return {
+      part: master,
       slot: (name) => colors && find(colors, `a:${map?.getAttribute(name) || STANDARD_SLOT[name] || name}`),
       font: (name) => fonts && find(fonts, FONT_TAG[name])
     };
   });
+}
+function masterIn2(pkg, main, part) {
+  const all = masters(pkg, main);
+  return all.find((master) => master.part === part) ?? all[0];
 }
 function rgbIn(slot) {
   const color = elements(slot)[0];
   const value = color?.localName === "srgbClr" ? color.getAttribute("val") : color?.localName === "sysClr" ? color.getAttribute("lastClr") : null;
   return value && /^[0-9A-Fa-f]{6}$/.test(value) ? value.toUpperCase() : undefined;
 }
-function readTheme(pkg, main) {
-  const { slot, font } = masters(pkg, main)[0];
+function readTheme(pkg, main, master) {
+  const { slot, font } = masterIn2(pkg, main, master);
   const colors = {};
   for (const name of SCHEME_COLORS) {
     const element = slot(name);
@@ -15446,8 +15452,8 @@ function readTheme(pkg, main) {
   }
   return { colors, fonts };
 }
-function scriptFace(pkg, main, name, script) {
-  const element = masters(pkg, main)[0].font(name);
+function scriptFace(pkg, main, name, script, master) {
+  const element = masterIn2(pkg, main, master).font(name);
   return element && findAll(element, "a:font").find((font) => font.getAttribute("script") === script)?.getAttribute("typeface") || undefined;
 }
 var EAST_ASIAN_SCRIPTS = new Set(["Hans", "Hant", "Jpan", "Hang"]);
@@ -20176,8 +20182,8 @@ function applyBaselines(path) {
 }
 
 // src/forge/build.ts
-import { existsSync as existsSync11, readFileSync as readFileSync17, renameSync as renameSync4, writeFileSync as writeFileSync9 } from "fs";
-import { basename as basename5, join as join11, relative as relative3, sep as sep2 } from "path";
+import { existsSync as existsSync12, readFileSync as readFileSync17, renameSync as renameSync5, writeFileSync as writeFileSync10 } from "fs";
+import { basename as basename5, join as join13, relative as relative3, sep as sep3 } from "path";
 
 // src/deck/archive.ts
 import { existsSync as existsSync4, mkdirSync as mkdirSync3, readdirSync as readdirSync3, readFileSync as readFileSync9, realpathSync as realpathSync3, rmSync, writeFileSync as writeFileSync4 } from "fs";
@@ -23715,8 +23721,8 @@ function audienceCss(versions) {
 
 // src/forge/archive.ts
 import { createHash as createHash3 } from "crypto";
-import { existsSync as existsSync8, mkdirSync as mkdirSync4, readdirSync as readdirSync6, readFileSync as readFileSync13, renameSync as renameSync3, rmSync as rmSync2, statSync as statSync6, writeFileSync as writeFileSync7 } from "fs";
-import { basename as basename4, dirname as dirname2, join as join8 } from "path";
+import { existsSync as existsSync8, mkdirSync as mkdirSync4, readdirSync as readdirSync7, readFileSync as readFileSync13, renameSync as renameSync3, rmSync as rmSync2, statSync as statSync6, writeFileSync as writeFileSync7 } from "fs";
+import { basename as basename4, dirname as dirname2, join as join9 } from "path";
 import { isDeepStrictEqual } from "util";
 
 // src/forge/deck.ts
@@ -24129,7 +24135,7 @@ function loadDeck(root, importing = false, given = new Map, files = pageFiles(ro
   if (imported !== null && typeof imported !== "string")
     fail(`${DECK_FILE} \u7684 imported \u662F\u5BFC\u5165\u6A21\u677F\u65F6\u8BB0\u4E0B\u7684\uFF0C\u522B\u624B\u6539`);
   const styles = stylesIn(raw.styles);
-  if (!files.length)
+  if (!files.length && !importing)
     fail("pages/ \u91CC\u6CA1\u6709 .forge \u9875\u9762");
   const pages = files.map((file) => {
     const { page, lists } = readPage(root, file, langs, given.get(`pages/${file}`));
@@ -24147,6 +24153,7 @@ function loadDeck(root, importing = false, given = new Map, files = pageFiles(ro
   }
   const deck = {
     root,
+    stillsFrom: root,
     config: configOf(root, langs, given.get(CONFIG_FILE)),
     width: size(raw.width, "width"),
     height: size(raw.height, "height"),
@@ -24624,12 +24631,13 @@ var l = Object.values(u);
 
 // src/forge/webfile.ts
 import { createHash as createHash2 } from "crypto";
-import { existsSync as existsSync7, readFileSync as readFileSync12, realpathSync as realpathSync4, statSync as statSync5 } from "fs";
-import { extname, posix as posix2, relative, resolve as resolve3 } from "path";
+import { existsSync as existsSync7, readdirSync as readdirSync6, readFileSync as readFileSync12, realpathSync as realpathSync4, statSync as statSync5 } from "fs";
+import { extname, join as join8, posix as posix2, relative, resolve as resolve3, sep } from "path";
 var MIME2 = mime_default;
 var REMOTE = /^(https?:)?\/\//i;
 var INSIDE = /^(#|(data|blob|about|javascript):)/i;
 var SCHEME2 = /^[a-z][a-z\d+.-]*:/i;
+var HTML = /\.html?$/i;
 var LINKING = new Set(["link", "image", "use", "feimage"]);
 var FRAMES = new Set(["iframe", "frame", "embed", "object"]);
 var DRAWN_IN_FRAMES = new Set(["text/html", "image/svg+xml"]);
@@ -24653,6 +24661,12 @@ function onDisk(root) {
     },
     strays: (path) => relative(realpathSync4(root), realpathSync4(at(path))).startsWith("..")
   };
+}
+function htmlIn(root) {
+  const assets = join8(root, "assets");
+  if (!existsSync7(assets))
+    return [];
+  return readdirSync6(assets, { recursive: true, encoding: "utf8" }).filter((f) => HTML.test(f)).map((f) => posix2.join("assets", ...f.split(sep))).sort(byCodePoint);
 }
 function swappedOn(shelf, swaps) {
   const ask = (path, swapped, gone, kept) => {
@@ -25637,9 +25651,12 @@ function sizeOf(block) {
   const frame = frameOf(block);
   return frame && frame[2] > 0 && frame[3] > 0 ? [Math.round(frame[2] * SCALE), Math.round(frame[3] * SCALE)] : null;
 }
+function posterFault(shelf, poster) {
+  return poster === undefined ? null : wrongFile(shelf, poster, "poster", "assets/web/demo.png", /\.(png|jpe?g|gif|webp|svg)$/i, "\u56FE\u7247");
+}
 function blockFaults(shelf, block) {
-  const html = wrongFile(shelf, block.html, "html", "assets/web/demo.html", /\.html?$/i, " HTML \u6587\u4EF6");
-  const said = [html, block.poster === undefined ? null : wrongFile(shelf, block.poster, "poster", "assets/web/demo.png", /\.(png|jpe?g|gif|webp|svg)$/i, "\u56FE\u7247"), sizeOf(block) ? null : "\u8981\u5199 bbox\uFF0C\u5BBD\u548C\u9AD8\u90FD\u5927\u4E8E 0"];
+  const html = wrongFile(shelf, block.html, "html", "assets/web/demo.html", HTML, " HTML \u6587\u4EF6");
+  const said = [html, posterFault(shelf, block.poster), sizeOf(block) ? null : "\u8981\u5199 bbox\uFF0C\u5BBD\u548C\u9AD8\u90FD\u5927\u4E8E 0"];
   if (!html) {
     const { text, wrong } = pack(shelf, block.html);
     said.push(.../<[a-z!]/i.test(text) ? wrong : [`html \u5199\u7684 ${block.html} \u4E0D\u662F HTML \u6587\u4EF6`]);
@@ -25675,7 +25692,7 @@ function stampOf(at) {
 }
 function idsOf(root, paths) {
   const files = paths.flatMap((path) => {
-    const at = join8(root, path), stamp = stampOf(at);
+    const at = join9(root, path), stamp = stampOf(at);
     return stamp === null ? [] : [{ path, at, stamp }];
   });
   const fresh = files.filter((f) => hashed.get(f.at)?.stamp !== f.stamp);
@@ -25689,7 +25706,7 @@ function treeNow(root) {
   const why = whyUnavailable(root);
   if (why)
     throw new ArchiveError(why);
-  const index = join8(git3(root, ["rev-parse", "--absolute-git-dir"]), `deck-archive.${process.pid}.index`);
+  const index = join9(git3(root, ["rev-parse", "--absolute-git-dir"]), `deck-archive.${process.pid}.index`);
   rmSync2(index, { force: true });
   try {
     const files = idsOf(root, parts(gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...SOURCES], { index }).toString()));
@@ -25828,17 +25845,17 @@ function textsIn(root, tree) {
 function layOut(root, id, into) {
   const files = filesIn(root, onTheLine(root, id)), bytes = blobs(root, files.values());
   for (const [path, blob] of files) {
-    mkdirSync4(dirname2(join8(into, path)), { recursive: true });
-    writeFileSync7(join8(into, path), bytes.get(blob));
+    mkdirSync4(dirname2(join9(into, path)), { recursive: true });
+    writeFileSync7(join9(into, path), bytes.get(blob));
   }
 }
-var listed = (dir) => existsSync8(dir) ? readdirSync6(dir).map((name) => name.normalize()) : [];
-var there = (root, path) => path.normalize().split("/").every((name, k, all) => listed(join8(root, ...all.slice(0, k))).includes(name));
+var listed = (dir) => existsSync8(dir) ? readdirSync7(dir).map((name) => name.normalize()) : [];
+var there = (root, path) => path.normalize().split("/").every((name, k, all) => listed(join9(root, ...all.slice(0, k))).includes(name));
 function movedOn(root, files) {
   const idOf = (path) => {
     if (!there(root, path))
       return null;
-    const at = join8(root, path), known = hashed.get(at);
+    const at = join9(root, path), known = hashed.get(at);
     if (known && known.stamp === stampOf(at))
       return known.id;
     const bytes = readFileSync13(at);
@@ -25849,13 +25866,13 @@ function movedOn(root, files) {
 function openDir(root, dir) {
   if (dir === ".")
     return;
-  const at = join8(root, dir), up = dirname2(dir), name = basename4(dir).normalize();
+  const at = join9(root, dir), up = dirname2(dir), name = basename4(dir).normalize();
   openDir(root, up);
   if (!existsSync8(at))
     return mkdirSync4(at);
-  const beside = readdirSync6(join8(root, up)).filter((n) => n.normalize().toLowerCase() === name.toLowerCase());
+  const beside = readdirSync7(join9(root, up)).filter((n) => n.normalize().toLowerCase() === name.toLowerCase());
   if (!beside.some((n) => n.normalize() === name))
-    renameSync3(join8(root, up, beside[0]), at);
+    renameSync3(join9(root, up, beside[0]), at);
 }
 function newBytes(root, files) {
   const wanted = files.flatMap((f) => f.new ?? []), bytes = blobs(root, wanted);
@@ -25874,14 +25891,14 @@ function swapFiles(root, files) {
     return late;
   for (const { path, new: id } of files)
     if (id === null)
-      rmSync2(join8(root, path), { force: true });
+      rmSync2(join9(root, path), { force: true });
   for (const { path, new: id } of files) {
     if (id === null)
       continue;
-    const tmp = join8(root, dirname2(path), `.${basename4(path)}.tmp`);
+    const tmp = join9(root, dirname2(path), `.${basename4(path)}.tmp`);
     openDir(root, dirname2(path));
     writeFileSync7(tmp, bytes.get(id));
-    renameSync3(tmp, join8(root, path));
+    renameSync3(tmp, join9(root, path));
   }
   return;
 }
@@ -25890,7 +25907,7 @@ function swapFiles(root, files) {
 import { spawn } from "child_process";
 import { existsSync as existsSync9, mkdtempSync, rmSync as rmSync3, statSync as statSync7 } from "fs";
 import { homedir as homedir4, tmpdir as tmpdir3 } from "os";
-import { join as join9 } from "path";
+import { join as join10 } from "path";
 var CHROMES = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
@@ -25898,12 +25915,30 @@ var CHROMES = [
   "~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ];
 var expandUser2 = (path) => path.replace(/^~(?=\/|$)/, homedir4());
-var running = new Set;
+var TETHER = `trap '' INT TERM HUP
+scratch=$1
+shift
+temp=$(mktemp -d /tmp/deck-chrome-XXXXXX)
+MAC_CHROMIUM_TMPDIR=$temp "$@" &
+browser=$!
+exec 3<&- 4>&-
+read -r word
+told=$?
+set -- $(ps -o ppid= -p $browser)
+[ \${1:-$$} = $$ ] && kill -9 $browser
+wait
+[ $told = 0 ] && scratch=
+for again in 1 2 3 4 5; do rm -rf "$temp" \${scratch:+"$scratch"} && exit; sleep 1; done`;
+var within = (seconds, done) => new Promise((resolve) => {
+  const timer = setTimeout(resolve, seconds * 1000);
+  done.then(() => {
+    clearTimeout(timer);
+    resolve();
+  });
+});
 function workDir(prefix) {
-  const path = mkdtempSync(join9(tmpdir3(), prefix));
+  const path = mkdtempSync(join10(tmpdir3(), prefix));
   const interrupted = () => {
-    for (const proc of running)
-      proc.kill("SIGKILL");
     rmSync3(path, { recursive: true, force: true, maxRetries: 5 });
     process.exit(130);
   };
@@ -25935,12 +25970,15 @@ class Chrome {
   proc;
   toChrome;
   fromChrome;
+  until = Infinity;
   seq = 0;
   events = [];
   inbox = [];
   pending = Buffer.alloc(0);
   ended = false;
   wake;
+  left;
+  released;
   constructor(proc, toChrome, fromChrome) {
     this.proc = proc;
     this.toChrome = toChrome;
@@ -25958,35 +25996,47 @@ class Chrome {
       this.wake?.();
     };
     proc.on("error", gone);
+    proc.stdin.on("error", gone);
+    this.released = new Promise((resolve) => proc.once("exit", resolve));
+    this.left = new Promise((resolve) => fromChrome.once("close", resolve));
     fromChrome.on("close", gone);
     fromChrome.on("error", gone);
     toChrome.on("error", gone);
   }
-  static open(profile, more = []) {
-    const proc = spawn(findChrome(), [
+  static within(work) {
+    return Chrome.open(join10(work, "chrome"), [], work);
+  }
+  static open(profile, more = [], scratch = profile) {
+    const proc = spawn("/bin/sh", [
+      "-c",
+      TETHER,
+      "sh",
+      scratch,
+      findChrome(),
       "--headless",
       "--remote-debugging-pipe",
       `--user-data-dir=${profile}`,
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-extensions",
+      "--disable-features=MacAppCodeSignClone",
       "--hide-scrollbars",
       "--mute-audio",
       "--force-color-profile=srgb",
       "--disable-background-networking",
       ...more,
       "about:blank"
-    ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
-    running.add(proc);
-    proc.once("exit", () => running.delete(proc));
+    ], { stdio: ["pipe", "ignore", "ignore", "pipe", "pipe"] });
     return new Chrome(proc, proc.stdio[3], proc.stdio[4]);
   }
   async read(seconds) {
+    if (Date.now() >= this.until)
+      throw new DeckError("Chrome \u6CA1\u6709\u56DE\u5E94");
     while (!this.inbox.length) {
       if (this.ended)
         throw new DeckError("Chrome \u610F\u5916\u9000\u51FA\u4E86");
       const woke = await new Promise((resolve) => {
-        const timer = setTimeout(() => resolve(false), seconds * 1000);
+        const timer = setTimeout(() => resolve(false), Math.min(seconds * 1000, this.until - Date.now()));
         this.wake = () => {
           clearTimeout(timer);
           resolve(true);
@@ -26023,21 +26073,17 @@ class Chrome {
     }
   }
   async close() {
+    this.until = Infinity;
     try {
       await this.call("Browser.close", {}, undefined, 10);
     } catch (e) {
       if (!(e instanceof DeckError))
         throw e;
     }
-    const exited = this.proc.exitCode !== null || this.proc.signalCode !== null || await new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(false), 1e4);
-      this.proc.once("exit", () => {
-        clearTimeout(timer);
-        resolve(true);
-      });
-    });
-    if (!exited)
-      this.proc.kill("SIGKILL");
+    await within(10, this.left);
+    this.proc.stdin.end(`
+`);
+    await within(10, this.released);
     this.toChrome.destroy();
     this.fromChrome.destroy();
   }
@@ -26320,30 +26366,148 @@ function forgeGuest() {
 var LIVE_SCRIPT = `(${forgeLive.toString()})();`;
 var GUEST_SCRIPT = `<script>(${forgeGuest.toString()})();</script>`;
 
+// src/forge/stills.ts
+import { createHash as createHash4 } from "crypto";
+import { existsSync as existsSync10, mkdirSync as mkdirSync5, readdirSync as readdirSync8, renameSync as renameSync4, rmSync as rmSync4, writeFileSync as writeFileSync8 } from "fs";
+import { tmpdir as tmpdir4 } from "os";
+import { dirname as dirname3, join as join11 } from "path";
+var SHARPNESS = 2;
+var PAGE_SECONDS = 10;
+var WHOLE_SECONDS = 60;
+var SETTLE = `(async () => {
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  await document.fonts.ready;
+  await Promise.all([...document.images].map(image => image.decode().catch(() => {})));
+  await wait(800);
+  for (const move of document.getAnimations()) {
+    try { move.finish(); } catch { move.pause(); move.currentTime = 0; }
+  }
+  await wait(100);
+})()`;
+var lostBefore = new Map;
+var turns = new Map;
+var folderOf = (root) => join11(tmpdir4(), "deck-forge-stills", createHash4("sha1").update(root).digest("hex"));
+var nameOf = (sha, [width, height]) => `${sha}-${width}x${height}.png`;
+var inside = (folder) => existsSync10(folder) ? readdirSync8(folder) : [];
+function stillOf(deck, block, editing) {
+  const shelf = onDisk(deck.root), size = sizeOf(block);
+  if (!size || typeof block.html !== "string" || !shelf.has(block.html))
+    return null;
+  const { sha } = pack(shelf, block.html), names = inside(folderOf(deck.stillsFrom)), exact = nameOf(sha, size);
+  const name = names.includes(exact) ? exact : editing ? names.find((near) => near.startsWith(`${sha}-`)) : undefined;
+  return name === undefined ? null : join11(folderOf(deck.stillsFrom), name);
+}
+async function studio(chrome) {
+  const s = await openPage(chrome);
+  await chrome.call("Emulation.setEmulatedMedia", { media: "screen", features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, s);
+  await chrome.call("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } }, s);
+  await chrome.call("Page.setDownloadBehavior", { behavior: "deny" }, s);
+  return s;
+}
+async function shoot(chrome, s, work, { html, out, size: [width, height] }) {
+  const file = join11(work, "still.html"), taken = join11(work, "still.png");
+  writeFileSync8(file, `\uFEFF${html}`);
+  await chrome.call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: SHARPNESS, mobile: false }, s);
+  await load2(chrome, s, file, "", SETTLE);
+  const { data } = await chrome.call("Page.captureScreenshot", { format: "png" }, s);
+  writeFileSync8(taken, Buffer.from(data, "base64"));
+  mkdirSync5(dirname3(out), { recursive: true });
+  renameSync4(taken, out);
+}
+async function shootAll(shots) {
+  const lost = new Map, work = workDir("deck-still-"), end = Date.now() + WHOLE_SECONDS * 1000;
+  const losing = (some, e, late) => {
+    if (!(e instanceof DeckError))
+      throw e;
+    for (const { out } of some)
+      lost.set(out, late ? "\u7F51\u9875\u592A\u4E45\u6CA1\u52A0\u8F7D\u5B8C" : e.message);
+  };
+  try {
+    const chrome = Chrome.within(work.path);
+    try {
+      let s = null;
+      for (const shot of shots) {
+        chrome.until = end;
+        s ??= await studio(chrome);
+        chrome.until = Math.min(end, Date.now() + PAGE_SECONDS * 1000);
+        try {
+          await shoot(chrome, s, work.path, shot);
+        } catch (e) {
+          losing([shot], e, Date.now() >= chrome.until);
+          s = null;
+        }
+      }
+    } finally {
+      await chrome.close();
+    }
+  } catch (e) {
+    losing(shots.filter(({ out }) => !lost.has(out) && !existsSync10(out)), e, false);
+  } finally {
+    work.close(false);
+  }
+  return lost;
+}
+async function ready(deck) {
+  const folder = folderOf(deck.root), shelf = onDisk(deck.root);
+  const shots = webBlocks(deck).map(({ block }) => {
+    const page = block.html, { text: html, sha } = pack(shelf, page), size = sizeOf(block);
+    return { page, html, out: join11(folder, nameOf(sha, size)), size, bare: block.poster === undefined };
+  });
+  const kept = new Set(shots.map(({ out }) => out));
+  for (const name of inside(folder))
+    if (!kept.has(join11(folder, name)))
+      rmSync4(join11(folder, name), { force: true });
+  if (!kept.size)
+    rmSync4(folder, { recursive: true, force: true });
+  const missing = [...new Map(shots.filter(({ bare, out }) => bare && !existsSync10(out)).map((shot) => [shot.out, shot])).values()], before = lostBefore.get(folder) ?? new Map;
+  const untried = missing.filter(({ out }) => !before.has(out)), now = untried.length ? await shootAll(untried) : new Map;
+  const lost = new Map(missing.flatMap(({ out }) => now.has(out) || before.has(out) ? [[out, now.get(out) ?? before.get(out)]] : []));
+  if (lost.size)
+    lostBefore.set(folder, lost);
+  else
+    lostBefore.delete(folder);
+  if (!lost.size)
+    return [];
+  const pages = new Set(missing.filter(({ out }) => lost.has(out)).map(({ page }) => page));
+  return [`${[...pages].join("\u3001")} \u6CA1\u6709\u9759\u6B62\u56FE\u3002\u4E0D\u653E\u6620\u65F6\u548C PPTX\u3001PDF \u91CC\u53EA\u6709\u4E00\u4E2A\u865A\u7EBF\u6846\u3002\u7ED9\u8FD9\u4E00\u5757\u5199 poster\u3002\u6CA1\u622A\u6210\u7684\u539F\u56E0\uFF1A${[...new Set(lost.values())].join("\uFF1B")}`];
+}
+function readyStills(deck) {
+  const turn = (turns.get(deck.root) ?? Promise.resolve()).then(() => ready(deck));
+  const settled = turn.catch(() => {}).then(() => turns.get(deck.root) === settled && turns.delete(deck.root));
+  turns.set(deck.root, settled);
+  return turn;
+}
+
 // src/forge/webblock.ts
 var CARRIED = ["id", "bbox", "left", "top", "width", "height", "rot", "for", "step", "enter", "desc"];
 var isWeb = (block) => block.html !== undefined;
-var stillOf = (block) => typeof block.poster === "string" ? block.poster : `${block.html} \u7684\u9759\u6B62\u56FE`;
-function asPicture(block) {
+var fileName = (path) => String(path).slice(String(path).lastIndexOf("/") + 1);
+var shownStill = (deck, block, editing) => {
+  const image = typeof block.poster === "string" ? block.poster : stillOf(deck, block, editing);
+  return image === null ? { image: `${block.html} \u7684\u9759\u6B62\u56FE`, desc: `\u7F3A\u9759\u6B62\u56FE\uFF1A${block.desc || fileName(block.html)}` } : { image };
+};
+function asPicture(deck, block, editing) {
   if (Array.isArray(block.group))
-    return { ...block, group: block.group.map(asPicture) };
+    return { ...block, group: block.group.map((kid) => asPicture(deck, kid, editing)) };
   if (!isWeb(block))
     return block;
-  return { ...Object.fromEntries(CARRIED.flatMap((key) => block[key] === undefined ? [] : [[key, block[key]]])), image: stillOf(block), _web: block.html };
+  return { ...Object.fromEntries(CARRIED.flatMap((key) => block[key] === undefined ? [] : [[key, block[key]]])), ...shownStill(deck, block, editing), _web: block.html };
 }
-function readyWeb(deck) {
-  const shelf = onDisk(deck.root), blocks = webBlocks(deck), wrong = faultsIn(shelf, deck);
+function checkWeb(deck) {
+  const shelf = onDisk(deck.root), wrong = faultsIn(shelf, deck);
   if (wrong.length)
     throw new DeckError(wrong.map(({ where, why }) => `${where}\uFF1A${why}`).join(`
 `));
-  const pages = [...new Set(blocks.map(({ block }) => block.html))];
-  const remote = [...pages, ...new Set(effectFiles(deck).map(([, path]) => path))].flatMap((page) => pack(shelf, page).remote.map((url) => `${page} \u5F15\u4E86\u7F51\u4E0A\u7684 ${url}\uFF0C\u65AD\u7F51\u653E\u6620\u65F6\u51FA\u4E0D\u6765\u3002\u5B58\u8FDB assets/ \u518D\u5F15`));
-  const bare = [...new Set(blocks.filter(({ block }) => block.poster === undefined).map(({ block }) => block.html))];
-  return [...remote, ...bare.length ? [`${bare.join("\u3001")} \u6CA1\u6709\u9759\u6B62\u56FE\u3002\u4E0D\u653E\u6620\u65F6\u548C PPTX\u3001PDF \u91CC\u53EA\u6709\u4E00\u4E2A\u865A\u7EBF\u6846\u3002\u7ED9\u8FD9\u4E00\u5757\u5199 poster`] : []];
+  const pages = new Set([...webBlocks(deck).map(({ block }) => block.html), ...effectFiles(deck).map(([, path]) => path)]);
+  return [...pages].flatMap((page) => pack(shelf, page).remote.map((url) => `${page} \u5F15\u4E86\u7F51\u4E0A\u7684 ${url}\uFF0C\u65AD\u7F51\u653E\u6620\u65F6\u51FA\u4E0D\u6765\u3002\u5B58\u8FDB assets/ \u518D\u5F15`));
 }
+async function readyWeb(deck) {
+  return [...checkWeb(deck), ...await readyStills(deck)];
+}
+var webSource = (root, html) => pack(onDisk(root), html).text + GUEST_SCRIPT;
 function webSources(deck, drawn) {
   const files = [...webBlocks(deck).map(({ block }) => ["web", block.html]), ...effectFiles(deck)];
-  return Object.fromEntries(files.filter(([key, path]) => drawn.includes(fileMark(key, path))).map(([key, path]) => [path, pack(onDisk(deck.root), path).text + (key === "web" ? GUEST_SCRIPT : "")]));
+  return Object.fromEntries(files.filter(([key, path]) => drawn.includes(fileMark(key, path))).map(([key, path]) => [path, key === "web" ? webSource(deck.root, path) : pack(onDisk(deck.root), path).text]));
 }
 
 // src/forge/flatten.ts
@@ -26357,7 +26521,7 @@ function versionOf(deck, vid) {
     throw new DeckError(`\u8FD9\u4EFD\u7A3F\u5B50\u6CA1\u6709\u53EB ${vid} \u7684\u7248\u672C\u3002\u6709\u7684\u662F\uFF1A${[...deck.config.versions.keys()].join("\u3001")}`);
   return view;
 }
-function flatten(deck, lang, vid) {
+function flatten(deck, lang, vid, editing = false) {
   const cfg = deck.config;
   if (!deck.langs.includes(lang))
     throw new DeckError(`${DECK_FILE} \u7684 langs \u91CC\u6CA1\u6709 ${lang}`);
@@ -26376,7 +26540,7 @@ function flatten(deck, lang, vid) {
     doc.st = expandSt(deck.st, deck.styles, `${DECK_FILE} \u7684 st`);
   if (deck.guides)
     doc.guides = deck.guides;
-  const blocks = (list, file) => expandTree(view ? keep2(list, view.audience) : [...list], deck.styles, blockWhere(file, lang)).map(asPicture);
+  const blocks = (list, file) => expandTree(view ? keep2(list, view.audience) : [...list], deck.styles, blockWhere(file, lang)).map((b) => asPicture(deck, b, editing));
   const layer = (l, where, name) => ({ ...l.from === name ? {} : { from: l.from }, ...l.bg === null ? {} : { bg_color: l.bg }, ...l.bgImage === null ? {} : { bg_image: l.bgImage }, ...l.master ? {} : { master: false }, blocks: blocks(l.blocks.get(lang), where).map(still) });
   doc.master = layer(deck.master, `${DECK_FILE} \u7684 master`, null);
   if (deck.layouts.size)
@@ -26414,13 +26578,117 @@ function flatten(deck, lang, vid) {
 }
 
 // src/forge/import.ts
-import { createHash as createHash5 } from "crypto";
-import { existsSync as existsSync10, mkdirSync as mkdirSync5, readFileSync as readFileSync14, realpathSync as realpathSync5, statSync as statSync8, writeFileSync as writeFileSync8 } from "fs";
-import { dirname as dirname3, join as join10, relative as relative2, resolve as resolve4, sep } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual2 } from "util";
+import { createHash as createHash6 } from "crypto";
+import { existsSync as existsSync11, mkdirSync as mkdirSync6, readFileSync as readFileSync14, realpathSync as realpathSync5, statSync as statSync8, writeFileSync as writeFileSync9 } from "fs";
+import { dirname as dirname4, join as join12, relative as relative2, resolve as resolve4, sep as sep2 } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual3 } from "util";
 
 // src/pptx/layer.ts
-import { createHash as createHash4 } from "crypto";
+import { createHash as createHash5 } from "crypto";
+
+// src/pptx/bullet.ts
+var LEVELS = 9;
+var NUMBER = /^(arabic|alphaLc|alphaUc|romanLc|romanUc)(Period|ParenR|ParenBoth|Plain)$/;
+var BASES = { arabic: "1", alphaLc: "a", alphaUc: "A", romanLc: "i", romanUc: "I" };
+var SUFFIXES2 = { ParenR: "{})", ParenBoth: "({})", Plain: "{}" };
+var SYMBOL_FONTS = /^(wingdings|symbol)$/i;
+var SYMBOLS = { "\xA7": "\u25AA", v: "\u2756", "\xD8": "\u27A2", "\xFC": "\u2713", l: "\u25CF", n: "\u25A0", u: "\u25C6", q: "\u2751", p: "\u25A1", "\xB7": "\u2022" };
+function indentOf(attribute) {
+  return { left: Number(attribute("marL") || 0) / EMU_PER_PT, first: Number(attribute("indent") || 0) / EMU_PER_PT };
+}
+function bulletNode(chain) {
+  const found = chain.flatMap((node) => node ? elements(node).filter((item) => /^bu(None|Char|AutoNum|Blip)$/.test(item.localName ?? "")) : [])[0];
+  return found?.localName === "buNone" ? undefined : found;
+}
+function placed({ left, first }, depth) {
+  const steps = first < 0 ? Math.min(LEVELS, Math.max(1, Math.round(left / -first))) : depth + 1;
+  return { level: steps - 1, width: left / steps || DEFAULT_LIST_INDENT };
+}
+function nearest(chain, names) {
+  return chain.flatMap((node) => node ? elements(node).filter((item) => names.includes(item.localName ?? "")) : [])[0];
+}
+function listOf2(bullet, chain, indent, depth, size, paint, warn) {
+  const { level, width } = placed(indent, depth);
+  const at = width === DEFAULT_LIST_INDENT ? {} : { list_indent: Math.round(width * 100) / 100 };
+  const color = nearest(chain, ["buClr", "buClrTx"]), scale = nearest(chain, ["buSzPts", "buSzPct", "buSzTx"]);
+  const tone = color?.localName === "buClr" ? paint(color) : null;
+  const share = Number(scale?.getAttribute("val")?.replace("%", "000") ?? 0);
+  const points = scale?.localName === "buSzPts" ? share / 100 : scale?.localName === "buSzPct" && share !== 1e5 ? share / 1e5 * size : 0;
+  const look = [...points ? [`${Math.round(points * 100) / 100}pt`] : [], ...tone ? [tone] : []];
+  return { list: bullet.localName === "buAutoNum" ? numbered(bullet, level, look, warn) : marked2(bullet, chain, level, look, warn), ...at };
+}
+function numbered(bullet, level, look, warn) {
+  const type = bullet.getAttribute("type") ?? "arabicPeriod";
+  const [, base = "arabic", suffix = "Period"] = NUMBER.exec(type) ?? [];
+  if (!NUMBER.test(type))
+    warn(`\u7F16\u53F7\u662F PowerPoint \u7684\u300C${type}\u300D\uFF0C\u642C\u6210\u4E86 1. 2. 3.`);
+  if (Number(bullet.getAttribute("startAt") ?? 1) !== 1)
+    warn(`\u7F16\u53F7\u4ECE ${bullet.getAttribute("startAt")} \u5F00\u59CB\uFF0C\u642C\u6210\u4E86\u4ECE 1 \u5F00\u59CB`);
+  if (look.length && base === "arabic" && suffix === "Period")
+    return { type: "number", level, marker: { st: look.join(", ") } };
+  const head = level ? `ol${level}` : "ol";
+  if (suffix === "Period")
+    return base === "arabic" ? head : `${head}, ${BASES[base]}`;
+  return `${head}, ${BASES[base]}@${SUFFIXES2[suffix]}`;
+}
+function marked2(bullet, chain, level, look, warn) {
+  if (bullet.localName === "buBlip")
+    warn("\u9879\u76EE\u7B26\u53F7\u662F\u56FE\u7247\uFF0C\u642C\u6210\u4E86\u5706\u70B9");
+  const face = nearest(chain, ["buFont", "buFontTx"])?.getAttribute("typeface") ?? "";
+  const given = bullet.getAttribute("char") || "\u2022";
+  const char = /[\uF000-\uF0FF]/.test(given) ? String.fromCharCode(given.charCodeAt(0) & 255) : given;
+  const known = SYMBOL_FONTS.test(face) ? SYMBOLS[char] : undefined;
+  const text = known ?? char, font = known || !face || face.startsWith("+") || text === "\u2022" && face === "Arial" ? "" : face;
+  const st = [...look, ...font ? [font] : []].join(", ");
+  if (look.length || /[,@]/.test(text))
+    return { type: "bullet", level, marker: { text, ...st ? { st } : {} } };
+  const head = level ? `ul${level}` : "ul";
+  return text === "\u2022" && !font ? head : `${head}, ${text}${font && `@${font}`}`;
+}
+
+// src/pptx/tidy.ts
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "util";
+var DEFAULTS2 = { alignment: "left", space_before: 0, space_after: 0, v_alignment: "top", margin: [7.2, 7.2, 3.6, 3.6] };
+var OF_RUNS = ["st", "char_spacing"];
+var LIFTED = [...OF_RUNS, "alignment", "line_spacing"];
+var SPACED = ["space_before", "space_after"];
+var without = (node, keys) => Object.fromEntries(Object.entries(node).filter(([key]) => !keys.includes(key)));
+var picked = (node, keys) => Object.fromEntries(keys.map((key) => [key, node[key]]));
+var told = (node) => Object.fromEntries(Object.entries(node).filter(([key, value]) => !isDeepStrictEqual2(value, DEFAULTS2[key])));
+function joined2(runs) {
+  return runs.reduce((out, run) => {
+    const last = out.at(-1);
+    if (last && run.field === undefined && isDeepStrictEqual2(without(last, ["text"]), without(run, ["text"])))
+      return [...out.slice(0, -1), { ...last, text: `${last.text}${run.text}` }];
+    return [...out, run];
+  }, []);
+}
+function paragraph(given) {
+  const runs = given.runs;
+  const rest = without(told(given), ["runs", "st"]);
+  if (!runs.length)
+    return { text: "", st: given.st, ...rest };
+  const shared = OF_RUNS.filter((key) => runs[0][key] !== undefined && runs.every((run) => run[key] === runs[0][key]));
+  const parts = joined2(runs.map((run) => without(run, shared)));
+  const [only] = parts;
+  const plain = parts.length === 1 && Object.keys(only).length === 1 && only.text !== undefined && !String(only.text).includes(`
+`);
+  return { ...plain ? { text: only.text } : { runs: parts }, ...picked(runs[0], shared), ...rest };
+}
+function tidyText(given, edges) {
+  const paragraphs = given.map(paragraph);
+  const [first] = paragraphs;
+  const lifted = [...LIFTED, ...edges ? SPACED : []].filter((key) => first[key] !== undefined && paragraphs.every((item) => item[key] === first[key]));
+  const rest = paragraphs.map((item) => without(item, lifted));
+  const plain = rest.every((item) => Object.keys(item).length === 1 && item.text !== undefined);
+  return { content: plain ? rest.map((item) => item.text).join(`
+`) : rest.length === 1 ? rest[0] : rest, props: picked(first, lifted) };
+}
+function tidyProps(props) {
+  return told(props);
+}
+
+// src/pptx/layer.ts
 var ROOT2 = { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT, dx: 0, dy: 0 };
 var SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
 var DEFAULT_LINE_EMU = 9525;
@@ -26506,23 +26774,7 @@ function readPart(presentation, part, where, theme) {
   const pkg = presentation.pkg;
   const root = pkg.xml(part).documentElement;
   const master = root.localName === "sldMaster" ? part : pkg.related(part, REL.slideMaster)[0];
-  const masterRoot = pkg.xml(master).documentElement;
-  const themePart = pkg.related(master, REL.theme)[0];
-  const themeElements = themePart && find(pkg.xml(themePart).documentElement, "a:themeElements");
-  const styles = find(masterRoot, "p:txStyles");
-  const reader = {
-    presentation,
-    theme,
-    format: themeElements && find(themeElements, "a:fmtScheme"),
-    slots: themeElements && find(themeElements, "a:clrScheme"),
-    clrMap: find(masterRoot, "p:clrMap"),
-    local: master !== firstMaster(presentation),
-    textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
-    images: new Map,
-    kept: [],
-    numbers: [],
-    warnings: []
-  };
+  const reader = readerOf(presentation, master, theme, null);
   const scope = { part, where, frame: ROOT2, groupFill: undefined };
   const own = background2(root, scope, reader);
   const blocks = tree(root, scope, reader);
@@ -26535,6 +26787,27 @@ function readPart(presentation, part, where, theme) {
     kept: reader.kept,
     pageNumber: reader.numbers[0] ?? null,
     warnings: reader.warnings
+  };
+}
+function readerOf(presentation, master, theme, page) {
+  const pkg = presentation.pkg;
+  const masterRoot = pkg.xml(master).documentElement;
+  const themePart = pkg.related(master, REL.theme)[0];
+  const themeElements = themePart && find(pkg.xml(themePart).documentElement, "a:themeElements");
+  const styles = find(masterRoot, "p:txStyles");
+  return {
+    presentation,
+    theme,
+    format: themeElements && find(themeElements, "a:fmtScheme"),
+    slots: themeElements && find(themeElements, "a:clrScheme"),
+    clrMap: find(masterRoot, "p:clrMap"),
+    local: master !== firstMaster(presentation),
+    textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
+    images: new Map,
+    kept: [],
+    numbers: [],
+    warnings: [],
+    page
   };
 }
 function tree(root, scope, reader) {
@@ -26582,19 +26855,23 @@ function top(element, scope, reader) {
 }
 function boxOf2(shape, scope) {
   const xfrm = [...walk(shape)].find((node) => node.localName === "xfrm");
-  return placed(xfrm, scope.frame)?.box.map(round3) ?? [0, 0, 0, 0];
+  return placed2(xfrm, scope.frame)?.box.map(round3) ?? [0, 0, 0, 0];
 }
 function slot(shape, scope, reader) {
   const visual = find(elements(shape)[0], "p:nvPr");
   if (find(visual, "p:ph").getAttribute("type") !== "sldNum")
     return;
   const properties = find(shape, "p:spPr");
-  const box = placed(properties && find(properties, "a:xfrm"), scope.frame)?.box.map(round3) ?? null;
+  const box = placed2(properties && find(properties, "a:xfrm"), scope.frame)?.box.map(round3) ?? null;
   const sized = [...walk(shape)].find((node) => ["defRPr", "rPr", "endParaRPr"].includes(node.localName ?? "") && node.getAttribute("sz"));
   reader.numbers.push({ bbox: box, size: sized ? Number(sized.getAttribute("sz")) / 100 : null });
 }
 function children3(parent2, scope, reader) {
-  return elements(parent2).flatMap((element) => (READERS[element.localName ?? ""] ?? (() => []))(element, scope, reader));
+  const read = reader.page?.read ?? readShape;
+  return elements(parent2).flatMap((element) => read(element, scope, reader));
+}
+function readShape(element, scope, reader) {
+  return (READERS[element.localName ?? ""] ?? (() => []))(element, scope, reader);
 }
 var READERS = {
   sp: shape,
@@ -26621,7 +26898,7 @@ function label3(element, scope) {
   const { name } = nonVisual2(element);
   return name ? `${scope.where}\u91CC\u7684\u300C${name}\u300D` : `${scope.where}\u91CC\u7684\u4E00\u4E2A\u5F62\u72B6`;
 }
-function placed(xfrm, frame) {
+function placed2(xfrm, frame) {
   if (!xfrm)
     return null;
   const [offset, extent] = [find(xfrm, "a:off"), find(xfrm, "a:ext")];
@@ -26642,21 +26919,27 @@ function shape(element, scope, reader) {
   if (hidden || placeholder)
     return [];
   const properties = find(element, "p:spPr");
-  const at = placed(properties && find(properties, "a:xfrm"), scope.frame);
+  const at = placed2(properties && find(properties, "a:xfrm"), scope.frame);
   if (!at)
     return [];
   const style = find(element, "p:style");
   const where = label3(element, scope);
   const look = { ...fillOf(properties, style, scope, reader, where), ...lineOf(properties, style, reader), ...effectOf(properties, style, reader, where) };
   const geometry = geometryOf(properties);
-  const [, , w, h] = at.box;
   if (geometry.kind === "preset" && LINES.has(geometry.name))
     return lineBlock(at, look);
-  const text = textOf3(element, style, reader);
+  const text = textOf3(element, style, scope, reader, where);
+  const behind = reader.page ? photoBehind(properties && find(properties, "a:blipFill"), geometry, at, scope, reader, where) : [];
+  if (behind.length && text.content === "" && !Object.keys(look).length)
+    return behind;
+  return [...behind, ...outlined(element, geometry, at, look, text, reader, where)];
+}
+function outlined(element, geometry, at, look, text, reader, where) {
+  const [, , w, h] = at.box;
   const base = { bbox: [...at.box], ...turn(at), ...look, ...text.props };
   if (geometry.kind === "preset" && !Object.keys(geometry.adjust).length && geometry.name !== "roundRect") {
     if (geometry.name === "rect")
-      return [{ rect: text.content, ...base }];
+      return [{ [reader.page && isTextBox(element) ? "tbox" : "rect"]: text.content, ...base }];
     if (geometry.name === "ellipse")
       return [{ ellipse: text.content, ...base }];
     if (PRESETS.has(geometry.name))
@@ -26664,12 +26947,19 @@ function shape(element, scope, reader) {
   }
   if (geometry.kind === "preset" && geometry.name === "roundRect")
     return [{ rect: text.content, corner_radius: round3(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), ...base }];
-  const outline = geometry.kind === "preset" ? presetDrawing(geometry.name, w, h, geometry.adjust) : drawing(geometry.definition, w, h);
+  const outline = outlineOf(geometry, w, h);
   if (!outline) {
     reader.warnings.push(`${where}\u662F PowerPoint \u7684\u300C${geometry.kind === "preset" ? geometry.name : ""}\u300D\u5F62\u72B6\uFF0C\u642C\u6210\u4E86\u77E9\u5F62`);
     return [{ rect: text.content, ...base }];
   }
   return paths(outline, base, text.content);
+}
+function outlineOf(geometry, w, h) {
+  return geometry.kind === "preset" ? presetDrawing(geometry.name, w, h, geometry.adjust) : drawing(geometry.definition, w, h);
+}
+function isTextBox(element) {
+  const own = find(elements(element)[0], "p:cNvSpPr");
+  return yes(own, "txBox");
 }
 function adjustment(adjust, name, fallback) {
   const match = /^\S+ val (-?[\d.]+)$/.exec(adjust[name] ?? "");
@@ -26750,34 +27040,63 @@ function picture2(element, scope, reader) {
   if (hidden || placeholder)
     return [];
   const properties = find(element, "p:spPr");
-  const at = placed(properties && find(properties, "a:xfrm"), scope.frame);
+  const at = placed2(properties && find(properties, "a:xfrm"), scope.frame);
   const fill = find(element, "p:blipFill");
   const blip = fill && find(fill, "a:blip");
   if (!at || !blip)
     return [];
-  const where = label3(element, scope);
+  const block = photo(fill, blip, geometryOf(properties), at, scope, reader);
+  const border = lineOf(properties, find(element, "p:style"), reader);
+  return border.stroke === undefined ? [block] : [block, { rect: "", bbox: [...at.box], ...turn(at), ...border }];
+}
+function photo(fill, blip, geometry, at, scope, reader) {
   const key = imageOf(blip, scope, reader);
-  const crop = fill && find(fill, "a:srcRect");
-  const [l, t, r, b] = ["l", "t", "r", "b"].map((side) => number3(crop, side) / 1e5);
-  const [x, y, w, h] = at.box;
+  const stretch = reader.page ? find(fill, "a:stretch") : undefined;
+  const sides = (node) => ["l", "t", "r", "b"].map((side) => number3(node, side) / 1e5);
+  const [l, t, r, b] = sides(find(fill, "a:srcRect"));
+  const [left, top, right, bottom] = sides(stretch && find(stretch, "a:fillRect"));
+  const [x, y, w, h] = [at.box[0] + left * at.box[2], at.box[1] + top * at.box[3], at.box[2] * (1 - left - right), at.box[3] * (1 - top - bottom)];
   const [fullW, fullH] = [w / (1 - l - r || 1), h / (1 - t - b || 1)];
   const block = { image: key, bbox: [x - l * fullW, y - t * fullH, fullW, fullH], ...turn(at) };
-  const geometry = geometryOf(properties);
-  const clip = geometry.kind === "preset" && geometry.name === "ellipse" ? { ellipse: "", bbox: [...at.box] } : geometry.kind === "preset" && geometry.name === "roundRect" ? { rect: "", corner_radius: round3(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), bbox: [...at.box] } : l || t || r || b ? { rect: "", bbox: [...at.box] } : null;
+  const clip = clipOf(geometry, at.box, [l, t, r, b, left, top, right, bottom].some(Boolean), reader);
   if (clip)
     block.clip = clip;
   const transparency = find(blip, "a:alphaModFix");
   if (transparency)
     block.opacity = round3(number3(transparency, "amt", 1e5) / 1e5);
-  const border = lineOf(properties, find(element, "p:style"), reader);
-  return border.stroke === undefined ? [block] : [block, { rect: "", bbox: [...at.box], ...turn(at), ...border }];
+  return block;
+}
+function clipOf(geometry, box, cropped, reader) {
+  const [, , w, h] = box;
+  if (geometry.kind === "preset" && geometry.name === "ellipse")
+    return { ellipse: "", bbox: [...box] };
+  if (geometry.kind === "preset" && geometry.name === "roundRect")
+    return { rect: "", corner_radius: round3(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), bbox: [...box] };
+  const outline = reader.page && !(geometry.kind === "preset" && geometry.name === "rect") ? outlineOf(geometry, w, h)?.layers.find((layer) => layer.fill !== null) : undefined;
+  if (outline)
+    return { path: outline.d, bbox: [...box] };
+  return cropped ? { rect: "", bbox: [...box] } : null;
+}
+function photoBehind(fill, geometry, at, scope, reader, where) {
+  const blip = fill && find(fill, "a:blip");
+  if (!blip)
+    return [];
+  try {
+    if (!find(fill, "a:tile"))
+      return [photo(fill, blip, geometry, at, scope, reader)];
+  } catch (error) {
+    if (!(error instanceof Unreadable))
+      throw error;
+  }
+  warnOnce(reader, `${where}\u7528\u56FE\u7247\u586B\u5145\uFF0C\u586B\u5145\u6CA1\u642C`);
+  return [];
 }
 function imageOf(blip, scope, reader) {
   const pkg = reader.presentation.pkg;
   const svg = blip.getElementsByTagNameNS(SVG_NS, "svgBlip")[0];
   const id = (svg ?? blip).getAttributeNS(NS.r, "embed") || blip.getAttributeNS(NS.r, "embed");
   if (!id)
-    throw new Unreadable("\u94FE\u5230\u6A21\u677F\u5916\u9762\u7684\u56FE\u7247");
+    throw new Unreadable(reader.page ? "\u94FE\u5230\u6587\u4EF6\u5916\u9762\u7684\u56FE\u7247" : "\u94FE\u5230\u6A21\u677F\u5916\u9762\u7684\u56FE\u7247");
   const rel = pkg.rels(scope.part).find((item) => item.id === id);
   if (!rel || rel.external)
     throw new Unreadable("\u627E\u4E0D\u5230\u7684\u56FE\u7247");
@@ -26787,7 +27106,7 @@ function imageOf(blip, scope, reader) {
   if (!extension)
     throw new Unreadable(`${target.slice(target.lastIndexOf(".") + 1)} \u56FE\u7247`);
   const bytes = pkg.data(target);
-  const key = `${IMAGE_DIR}/${createHash4("sha256").update(bytes).digest("hex").slice(0, 12)}.${extension}`;
+  const key = `${reader.page?.imageDir ?? IMAGE_DIR}/${createHash5("sha256").update(bytes).digest("hex").slice(0, 12)}.${extension}`;
   reader.images.set(key, { type, bytes });
   return key;
 }
@@ -26796,7 +27115,7 @@ function group2(element, scope, reader) {
     return [];
   const properties = find(element, "p:grpSpPr");
   const xfrm = properties && find(properties, "a:xfrm");
-  const at = placed(xfrm, scope.frame);
+  const at = placed2(xfrm, scope.frame);
   const own = properties && elements(properties).find((child) => FILL_NAMES.has(child.localName ?? ""));
   const groupFill = own ? readFill(own, reader, undefined) : scope.groupFill;
   const fill = groupFill?.kind === "group" ? scope.groupFill : groupFill;
@@ -26806,7 +27125,7 @@ function group2(element, scope, reader) {
   const [x, y, w, h] = at.box;
   const sx = number3(extent, "cx") ? w / number3(extent, "cx") : scope.frame.sx;
   const sy = number3(extent, "cy") ? h / number3(extent, "cy") : scope.frame.sy;
-  const local = !!round3(at.rot) || at.flipH || at.flipV;
+  const local = !!reader.page || !!round3(at.rot) || at.flipH || at.flipV;
   const frame = { sx, sy, dx: (local ? 0 : x) - number3(offset, "x") * sx, dy: (local ? 0 : y) - number3(offset, "y") * sy };
   const members = children3(element, { ...scope, frame, groupFill: fill }, reader);
   if (!members.length)
@@ -26888,15 +27207,16 @@ function fillOf(properties, style, scope, reader, where) {
   const resolved = fill.kind === "group" ? scope.groupFill ?? { kind: "none" } : fill;
   if (resolved.kind === "paint")
     return { fill: resolved.paint };
-  if (resolved.kind === "image")
+  if (resolved.kind === "image" && !(reader.page && own?.localName === "blipFill"))
     reader.warnings.push(`${where}\u7528\u56FE\u7247\u586B\u5145\uFF0C\u586B\u5145\u6CA1\u642C`);
   if (resolved.kind === "unsupported")
     reader.warnings.push(`${where}\u7528${resolved.what}\uFF0C\u586B\u5145\u6CA1\u642C`);
   return {};
 }
 function lineOf(properties, style, reader) {
-  const own = properties && find(properties, "a:ln");
-  const reference = style && find(style, "a:lnRef");
+  return strokeOf(properties && find(properties, "a:ln"), style && find(style, "a:lnRef"), reader);
+}
+function strokeOf(own, reference, reader) {
   const base = reference && styleEntry(reader, "a:lnStyleLst", number3(reference, "idx"));
   const ownFill = own && elements(own).find((child) => FILL_NAMES.has(child.localName ?? ""));
   const fill = ownFill ?? (base && elements(base).find((child) => FILL_NAMES.has(child.localName ?? "")));
@@ -26933,36 +27253,76 @@ function effectOf(properties, style, reader, where) {
     return {};
   return { shadow: { blur: round3(number3(shadow, "blurRad") / EMU_PER_PT), dist: round3(number3(shadow, "dist") / EMU_PER_PT), angle: round3(number3(shadow, "dir") / 60000), color: colorText(tone) } };
 }
-function textOf3(element, style, reader) {
+function textOf3(element, style, scope, reader, where) {
   const body = find(element, "p:txBody");
   if (!body)
     return { content: "", props: {} };
-  const properties = find(body, "a:bodyPr");
-  const autofit = properties && find(properties, "a:normAutofit");
-  const scale = number3(autofit, "fontScale", 1e5) / 1e5;
   const reference = style && find(style, "a:fontRef");
   const fontRef = reference ? { slot: reference.getAttribute("idx") ?? "none", tone: toneIn(reference, reader, undefined) } : null;
-  const list = find(body, "a:lstStyle");
-  const paragraphs = findAll(body, "a:p").map((paragraph) => paragraphOf(paragraph, list, fontRef, scale, reader));
-  if (!paragraphs.some((paragraph) => paragraph.runs.some((run) => run.field !== undefined || String(run.text ?? "").trim())))
+  return bodyText(body, fontRef, scope, reader, where);
+}
+function paragraphsIn(body, fontRef, scope, reader, where) {
+  const properties = find(body, "a:bodyPr");
+  const autofit = properties && find(properties, "a:normAutofit");
+  const voice = { list: find(body, "a:lstStyle"), fontRef, scale: number3(autofit, "fontScale", 1e5) / 1e5, tighter: number3(autofit, "lnSpcReduction") / 1e5, scope, where };
+  return findAll(body, "a:p").map((paragraph) => paragraphOf(paragraph, voice, reader));
+}
+function isBlank(paragraphs) {
+  return !paragraphs.some((paragraph) => paragraph.runs.some((run) => run.field !== undefined || String(run.text ?? "").trim()));
+}
+function bodyText(body, fontRef, scope, reader, where) {
+  const properties = find(body, "a:bodyPr");
+  const paragraphs = paragraphsIn(body, fontRef, scope, reader, where);
+  if (isBlank(paragraphs))
     return { content: "", props: {} };
+  const inset = reader.page ? sharedIndent(paragraphs, reader, where) : 0;
   const props = {
     v_alignment: ANCHOR3[properties?.getAttribute("anchor") ?? "t"] ?? "top",
-    margin: [number3(properties, "lIns", 91440), number3(properties, "rIns", 91440), number3(properties, "tIns", 45720), number3(properties, "bIns", 45720)].map((value) => round3(value / EMU_PER_PT))
+    margin: [number3(properties, "lIns", 91440) + inset, number3(properties, "rIns", 91440), number3(properties, "tIns", 45720), number3(properties, "bIns", 45720)].map((value) => round3(value / EMU_PER_PT))
   };
   if (properties?.getAttribute("wrap") === "none")
     props.word_wrap = false;
   const vertical = VERTICAL2[properties?.getAttribute("vert") ?? ""];
   if (vertical)
     props.text_dir = vertical;
-  return { content: paragraphs, props };
+  if (!reader.page)
+    return { content: paragraphs, props };
+  if (properties && find(properties, "a:normAutofit"))
+    props.autofit = "text";
+  else if (properties && find(properties, "a:spAutoFit"))
+    props.autofit = "shape";
+  if (number3(properties, "numCol", 1) > 1) {
+    props.columns = number3(properties, "numCol");
+    if (number3(properties, "spcCol"))
+      props.column_gap = round3(number3(properties, "spcCol") / EMU_PER_PT);
+  }
+  const tidied = tidyText(paragraphs, yes(properties, "spcFirstLastPara"));
+  return { content: tidied.content, props: { ...tidied.props, ...tidyProps(props) } };
 }
-function paragraphOf(paragraph, list, fontRef, scale, reader) {
+function warnOnce(reader, message) {
+  if (!reader.warnings.includes(message))
+    reader.warnings.push(message);
+}
+function sharedIndent(paragraphs, reader, where) {
+  const indents = paragraphs.map(({ indent }) => indent);
+  for (const paragraph of paragraphs)
+    delete paragraph.indent;
+  const told = indents.filter((_, index) => paragraphs[index].runs.length);
+  const [first] = told;
+  if (first && told.every((indent) => indent?.[0] === first[0] && !indent[1]))
+    return first[0];
+  if (told.some((indent) => indent && (indent[0] || indent[1])))
+    warnOnce(reader, `${where}\u6709\u51E0\u6BB5\u6CA1\u6709\u9879\u76EE\u7B26\u53F7\u5374\u6709\u7F29\u8FDB\uFF0C\u7F29\u8FDB\u6CA1\u642C`);
+  return 0;
+}
+function paragraphOf(paragraph, voice, reader) {
+  const { list, fontRef, scale, scope, where } = voice;
   const properties = find(paragraph, "a:pPr");
   const depth = number3(properties, "lvl");
   const levels = [list, ...reader.textStyles].map((styles) => styles && find(styles, level(depth)));
-  const chain = (tag) => [properties, ...levels].map((node) => node && find(node, tag));
-  const attribute = (name) => [properties, ...levels].find((node) => node?.getAttribute(name))?.getAttribute(name) ?? "";
+  const nodes = [properties, ...levels];
+  const chain = (tag) => nodes.map((node) => node && find(node, tag));
+  const attribute = (name) => nodes.find((node) => node?.getAttribute(name))?.getAttribute(name) ?? "";
   const defaults = chain("a:defRPr");
   const runStyle = (own) => runSt(own, defaults, fontRef, scale, reader);
   const runs = elements(paragraph).flatMap((part) => {
@@ -26973,13 +27333,17 @@ function paragraphOf(paragraph, list, fontRef, scale, reader) {
       extra.baseline = number3(own, "baseline") / 1000;
     if (number3(own, "spc"))
       extra.char_spacing = number3(own, "spc") / 100;
+    const href = reader.page && linkOf(own, scope, reader, where);
+    if (href)
+      extra.href = href;
+    const text = () => st.caps ? (find(part, "a:t")?.textContent ?? "").toUpperCase() : find(part, "a:t")?.textContent ?? "";
     if (part.localName === "r")
-      return [{ text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
+      return [{ text: text(), st: st.text, ...extra }];
     if (part.localName === "br")
       return [{ text: `
 `, st: st.text }];
     if (part.localName === "fld")
-      return [part.getAttribute("type") === "slidenum" ? { field: "page", st: st.text, ...extra } : { text: find(part, "a:t")?.textContent ?? "", st: st.text, ...extra }];
+      return [part.getAttribute("type") === "slidenum" ? { field: "page", st: st.text, ...extra } : { text: text(), st: st.text, ...extra }];
     return [];
   });
   const end = runStyle(find(paragraph, "a:endParaRPr"));
@@ -26992,8 +27356,8 @@ function paragraphOf(paragraph, list, fontRef, scale, reader) {
   const spacing = chain("a:lnSpc").find(Boolean);
   const percent = spacing && find(spacing, "a:spcPct");
   const fixed = spacing && find(spacing, "a:spcPts");
-  if (percent)
-    out.line_spacing = round3(number3(percent, "val") / 1e5);
+  if (percent || voice.tighter && reader.page && !fixed)
+    out.line_spacing = round3(number3(percent, "val", 1e5) / 1e5 - (reader.page ? voice.tighter : 0));
   else if (fixed)
     out.line_spacing = `${round3(number3(fixed, "val") / 100)}pt`;
   for (const [tag, key] of [["a:spcBef", "space_before"], ["a:spcAft", "space_after"]]) {
@@ -27005,7 +27369,34 @@ function paragraphOf(paragraph, list, fontRef, scale, reader) {
     else if (share)
       out[key] = round3(number3(share, "val") / 1e5 * size * LINE_FACTOR);
   }
+  if (!reader.page)
+    return out;
+  const indent = indentOf(attribute), bullet = bulletNode(nodes);
+  const paint = (holder) => {
+    const tone = toneIn(holder, reader, undefined);
+    return tone && colorText(tone);
+  };
+  if (bullet && runs.length)
+    Object.assign(out, listOf2(bullet, nodes, indent, depth, size, paint, (what) => warnOnce(reader, `${where}\u7684${what}`)));
+  else
+    out.indent = [indent.left * EMU_PER_PT, indent.first * EMU_PER_PT];
   return out;
+}
+function linkOf(own, scope, reader, where) {
+  const link = own && find(own, "a:hlinkClick");
+  if (!link)
+    return null;
+  const rel = reader.presentation.pkg.rels(scope.part).find((item) => item.id === link.getAttributeNS(NS.r, "id"));
+  if (rel?.external)
+    return rel.target;
+  warnOnce(reader, `${where}\u6709\u94FE\u63A5\u6307\u5230\u7A3F\u5B50\u91CC\u522B\u7684\u9875\uFF0C\u94FE\u63A5\u6CA1\u642C`);
+  return null;
+}
+function linkTone(own, reader) {
+  const link = own && find(own, "a:hlinkClick");
+  if (!reader.page || !link || [...walk(link)].some((node) => node.localName === "hlinkClr" && node.getAttribute("val") === "tx"))
+    return null;
+  return scheme2("hlink", reader, undefined);
 }
 function runSt(own, defaults, fontRef, scale, reader) {
   const [paragraphDefault, shapeList, ...shared] = defaults;
@@ -27020,12 +27411,13 @@ function runSt(own, defaults, fontRef, scale, reader) {
   const fillOfNode = (node) => node && elements(node).find((child) => child.localName === "solidFill" || child.localName === "gradFill");
   const colorNode = chain.map(fillOfNode).find(Boolean);
   const laterNode = later.map(fillOfNode).find(Boolean);
-  const tone = colorNode ? firstTone(colorNode, reader) : fontRef?.tone ?? (laterNode ? firstTone(laterNode, reader) : null);
+  const tone = linkTone(own, reader) ?? (colorNode ? firstTone(colorNode, reader) : fontRef?.tone ?? (laterNode ? firstTone(laterNode, reader) : null));
   const face = (tag, kind) => {
     const early = chain.map((node) => node && find(node, tag)?.getAttribute("typeface")).find(Boolean);
     const fromRef = fontRef && fontRef.slot !== "none" ? `+${fontRef.slot === "major" ? "mj" : "mn"}-${kind}` : null;
     const typeface = early ?? fromRef ?? later.map((node) => node && find(node, tag)?.getAttribute("typeface")).find(Boolean) ?? null;
-    return typeface && themeFont(typeface, reader);
+    const name = typeface && themeFont(typeface, reader);
+    return reader.page && typeface?.startsWith("+mn-") && name === (reader.page.minor?.[kind === "lt" ? "latin" : "ea"] ?? null) ? null : name;
   };
   const parts = [`${size}pt`];
   if (flag("b", "0"))
@@ -27044,7 +27436,7 @@ function runSt(own, defaults, fontRef, scale, reader) {
     parts.push(`lt:${latin}`);
   if (ea)
     parts.push(`ea:${ea}`);
-  return { text: parts.join(", "), size };
+  return { text: parts.join(", "), size, caps: !!reader.page && attribute("cap") === "all" };
 }
 function themeFont(typeface, reader) {
   const match = /^\+(mj|mn)-(lt|ea|cs)$/.exec(typeface);
@@ -27115,7 +27507,7 @@ function colorText(tone) {
   const alpha = Math.round(clamp(tone.alpha) * 255);
   return `#${alpha < 255 ? alpha.toString(16).padStart(2, "0").toUpperCase() : ""}${tone.name ?? hex(tone.rgb)}`;
 }
-var BASES = {
+var BASES2 = {
   srgbClr: (element) => plain(element.getAttribute("val") ?? "000000"),
   sysClr: (element) => plain(element.getAttribute("lastClr") ?? (element.getAttribute("val") === "window" ? "FFFFFF" : "000000")),
   prstClr: (element) => {
@@ -27140,10 +27532,10 @@ function scheme2(value, reader, placeholder) {
   return tone ? { ...tone, name: null } : null;
 }
 function toneIn(parent2, reader, placeholder) {
-  const color = elements(parent2).find((child) => BASES[child.localName ?? ""]);
+  const color = elements(parent2).find((child) => BASES2[child.localName ?? ""]);
   if (!color)
     return null;
-  const base = BASES[color.localName ?? ""](color, reader, placeholder);
+  const base = BASES2[color.localName ?? ""](color, reader, placeholder);
   return base && elements(color).reduce((tone, change) => transform(tone, change, reader), base);
 }
 var TRANSFORMS = {
@@ -27231,23 +27623,23 @@ function textDefaults2(presentation) {
     return odd.length ? [`\u6A21\u677F${label}\u662F${odd.join("\u3001")}\uFF0C\u7F51\u9875\u6309 18pt\u3001#tx1\u3001\u6B63\u6587\u4E3B\u9898\u5B57\u4F53\u753B\u3002\u5757\u6CA1\u5199\u5B57\u53F7\u3001\u989C\u8272\u3001\u5B57\u4F53\u65F6\u4E24\u8FB9\u4F1A\u4E0D\u4E00\u6837\uFF1A\u5728 ${DECK_FILE} \u7684 st \u91CC\u5199\u660E`] : [];
   });
 }
-function themeOf(presentation, langs) {
-  const theme = readTheme(presentation.pkg, presentation.part);
+function themeOf(presentation, langs, master) {
+  const theme = readTheme(presentation.pkg, presentation.part, master);
   const script = langs.flatMap((lang) => SCRIPTS.filter(([pattern]) => pattern.test(lang)).map(([, name]) => name))[0];
   const fonts = THEME_FONTS.flatMap((name) => {
     const own = theme.fonts[name] ?? {};
-    const ea = own.ea || (script ? scriptFace(presentation.pkg, presentation.part, name, script) : undefined);
+    const ea = own.ea || (script ? scriptFace(presentation.pkg, presentation.part, name, script, master) : undefined);
     const faces = { ...own, ...ea ? { ea } : {} };
     return Object.keys(faces).length ? [[name, faces]] : [];
   });
   return { colors: theme.colors, fonts: Object.fromEntries(fonts) };
 }
 function fingerprint(path) {
-  return createHash5("sha256").update(readFileSync14(path)).digest("hex").slice(0, 16);
+  return createHash6("sha256").update(readFileSync14(path)).digest("hex").slice(0, 16);
 }
 function templateOf(root, template) {
   const path = resolve4(root, template);
-  if (!existsSync10(path) || !statSync8(path).isFile())
+  if (!existsSync11(path) || !statSync8(path).isFile())
     throw new DeckError(`deck.json \u7684 pptx.template \u6307\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${template}`);
   return realpathSync5(path);
 }
@@ -27264,7 +27656,7 @@ function drift(deck) {
   if (!template || deck.imported === null)
     return null;
   const path = resolve4(deck.root, template);
-  if (!existsSync10(path))
+  if (!existsSync11(path))
     return `\u6A21\u677F\u6587\u4EF6 ${template} \u4E0D\u5728\u4E86\u3002\u7F51\u9875\u7167\u6837\u62FC\uFF0C\u8F6C PPTX \u8981\u7528\u5B83`;
   if (fingerprint(path) !== deck.imported)
     return `\u6A21\u677F\u6587\u4EF6 ${template} \u548C\u4E0A\u6B21\u5BFC\u5165\u65F6\u4E0D\u4E00\u6837\u3002\u7A3F\u5B50\u6CA1\u53D8\uFF1B\u8981\u7528\u65B0\u6A21\u677F\uFF0C\u8DD1 bun skeleton/cli.js import-template ${template} --replace`;
@@ -27328,7 +27720,7 @@ function untouched(deck, template) {
   const slots = new Map(listed2(presentation).filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement).every((shape) => nonVisual(shape).hidden)).map(([layout, from]) => [refKey(from), layoutPiece(presentation, layout, from, theme)]));
   return [...deck.layouts].flatMap(([name, layer]) => {
     const p = layer.from && slots.get(refKey(layer.from));
-    return p && isDeepStrictEqual2([layer.bg, layer.bgImage, layer.master, ...deck.langs.map((l) => bareIds(layer.blocks.get(l)))], [p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]) ? [name] : [];
+    return p && isDeepStrictEqual3([layer.bg, layer.bgImage, layer.master, ...deck.langs.map((l) => bareIds(layer.blocks.get(l)))], [p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]) ? [name] : [];
   });
 }
 function takenIds(deck) {
@@ -27451,7 +27843,7 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
   const say = (line) => print(line.replace(/\s*\n\s*/g, " "));
   const deck = loadDeck(root, true);
   const path = resolve4(process.cwd(), given);
-  if (!existsSync10(path) || !statSync8(path).isFile())
+  if (!existsSync11(path) || !statSync8(path).isFile())
     throw new DeckError(`\u627E\u4E0D\u5230\u6A21\u677F\u6587\u4EF6\uFF1A${given}`);
   const presentation = open(path, given);
   const mark = fingerprint(path);
@@ -27500,10 +27892,10 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
   }
   for (const piece of all)
     for (const [key, image] of piece.images) {
-      const file = join10(root, ...key.split("/"));
-      mkdirSync5(dirname3(file), { recursive: true });
-      if (!existsSync10(file) || !readFileSync14(file).equals(Buffer.from(image.bytes)))
-        writeFileSync8(file, image.bytes);
+      const file = join12(root, ...key.split("/"));
+      mkdirSync6(dirname4(file), { recursive: true });
+      if (!existsSync11(file) || !readFileSync14(file).equals(Buffer.from(image.bytes)))
+        writeFileSync9(file, image.bytes);
     }
   raw.imported = mark;
   raw.width = width;
@@ -27529,17 +27921,17 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
       moved.push(page.name);
     }
   }
-  const json = JSON.parse(readFileSync14(join10(root, "deck.json"), "utf8"));
+  const json = JSON.parse(readFileSync14(join12(root, "deck.json"), "utf8"));
   const before = JSON.stringify(json);
   const px = isRaw5(json.pptx) ? json.pptx : {};
   const hadLayouts = px.layout !== undefined || px.layouts !== undefined;
   delete px.layout;
   delete px.layouts;
-  const shell = relative2(root, path).split(sep).join("/");
+  const shell = relative2(root, path).split(sep2).join("/");
   px.template = shell;
   json.pptx = px;
   if (JSON.stringify(json) !== before)
-    writeFileSync8(join10(root, "deck.json"), formatForge(json));
+    writeFileSync9(join12(root, "deck.json"), formatForge(json));
   save(deck, [DECK_FILE, ...deck.pages.filter((p) => moved.includes(p.name)).map((p) => `pages/${p.file}`)]);
   report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
   for (const line of textDefaults2(presentation))
@@ -29383,7 +29775,7 @@ function guideLines(guides) {
 
 // src/forge/build.ts
 var BUNDLED = basename5(import.meta.dir) === "skeleton";
-var FRONT = BUNDLED ? import.meta.dir : join11(import.meta.dir, "..", "..", "skill", "skeleton");
+var FRONT = BUNDLED ? import.meta.dir : join13(import.meta.dir, "..", "..", "skill", "skeleton");
 var FINAL_MARK = /\sdata-(?:page-)?for=/;
 var CJK2 = /[\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/g;
 var DEV_STYLE = ["guides.css", "versions.css"];
@@ -29391,12 +29783,12 @@ var DEV_SCRIPT = ["guides.js", "versions.js"];
 var WEB = "window.DECK.web={{WEB}};";
 var ODD_NAME = /["'()&<>\s]/;
 function front(name) {
-  return readText(join11(FRONT, name)).replace(/\n+$/, "");
+  return readText(join13(FRONT, name)).replace(/\n+$/, "");
 }
 async function pack2() {
   if (BUNDLED)
     return { js: front("forge-edit.js"), css: front("forge-edit.css") };
-  const { outputs } = await Bun.build({ entrypoints: ["main.js", "main.css"].map((name) => join11(import.meta.dir, "front", name)), target: "browser", format: "esm", minify: { whitespace: true } });
+  const { outputs } = await Bun.build({ entrypoints: ["main.js", "main.css"].map((name) => join13(import.meta.dir, "front", name)), target: "browser", format: "esm", minify: { whitespace: true } });
   const output = (ext) => outputs.find((o) => o.path.endsWith(ext)).text().then((text) => text.trimEnd());
   return { js: `(function () {
 'use strict';
@@ -29445,8 +29837,8 @@ function listing(deck) {
   return out;
 }
 function assetUrl(root) {
-  const assets = join11(root, "assets") + sep2;
-  return (path) => path.startsWith(assets) && !ODD_NAME.test(relative3(root, path)) ? relative3(root, path).split(sep2).join("/") : dataUri(path);
+  const assets = join13(root, "assets") + sep3;
+  return (path) => path.startsWith(assets) && !ODD_NAME.test(relative3(root, path)) ? relative3(root, path).split(sep3).join("/") : dataUri(path);
 }
 function withFile(html, page) {
   return withEffects(html, page).replace(/^<section /, () => `<section data-file="${escape3(`pages/${page.file}`)}" `);
@@ -29459,8 +29851,8 @@ function withLayer(html, part) {
   const layer = part.kind === "master" ? `data-layer="master"` : `data-layer="layout" data-name="${escape3(part.name)}"`;
   return html.replace(/^<section class="slide" data-page="[^"]*"/, () => `<section class="slide" data-file="${DECK_FILE}" ${layer}`);
 }
-function layerSections(deck, lang) {
-  const doc = flatten(deck, lang, null).doc;
+function layerSections(deck, lang, editing = false) {
+  const doc = flatten(deck, lang, null, editing).doc;
   const master = doc.master, layouts = Object.entries(doc.layouts ?? {});
   const parts = [
     [{ kind: "master" }, { blocks: master.blocks, master: false }],
@@ -29473,9 +29865,9 @@ var plainNotes = (notes) => Object.fromEntries([...notes].map(([name, n]) => [na
 function pageHtml(deck, file) {
   if (file === DECK_FILE) {
     const secs = deck.langs.flatMap((lang) => {
-      const flat = flatten(deck, lang, null);
+      const flat = flatten(deck, lang, null, true);
       const web = renderDeckHtml(validateDocument(flat.doc), { baseDir: deck.root, pages: flat.pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
-      return [...web.sections.map((html, k) => withFile(html, flat.pages[k])), ...layerSections(deck, lang)];
+      return [...web.sections.map((html, k) => withFile(html, flat.pages[k])), ...layerSections(deck, lang, true)];
     });
     return { secs: secs.map((html) => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)) };
   }
@@ -29483,7 +29875,7 @@ function pageHtml(deck, file) {
   if (k < 0)
     throw new DeckError(`${file} \u4E0D\u5728\u7A3F\u5B50\u91CC\u4E86\uFF0C\u5237\u65B0\u518D\u770B`);
   const secs = deck.langs.map((lang) => {
-    const flat = flatten(deck, lang, null);
+    const flat = flatten(deck, lang, null, true);
     const { html } = renderPanelHtml(validateDocument(flat.doc), k, { baseDir: deck.root, pages: flat.pages.map((p) => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
     return inlineAssets(deck.root, withFile(html, deck.pages[k]));
   });
@@ -29497,7 +29889,7 @@ async function assemble2(deck, vid, showing = true, ready = readyWeb) {
   const { config: cfg, root } = deck;
   const view = vid === null ? null : versionOf(deck, vid);
   const final = view !== null;
-  const byLang = new Map, warnings = ready(deck);
+  const byLang = new Map, warnings = await ready(deck);
   let css = "", pages = [], size = [0, 0];
   for (const lang of deck.langs) {
     const flat = flatten(deck, lang, vid);
@@ -29590,8 +29982,8 @@ function audiencesIn(deck) {
   return out;
 }
 function skeletonVersion(root) {
-  const file = join11(root, "skeleton", "VERSION");
-  return existsSync11(file) ? readFileSync17(file, "utf8").trim() : "dev";
+  const file = join13(root, "skeleton", "VERSION");
+  return existsSync12(file) ? readFileSync17(file, "utf8").trim() : "dev";
 }
 function report2(deck, name, out, info, say) {
   const langs = deck.langs, shownNames = info.pages.map((p) => p.name);
@@ -29666,9 +30058,9 @@ async function build(root, vid, say = (line) => console.log(line), keptAt = KEPT
   const tree = vid !== null || whyUnavailable(root) ? null : archiving(say, () => treeNow(root));
   const name = vid === null ? "index.html" : outputName(root, deck.config, vid);
   const [out, info] = await assemble2(deck, vid);
-  const tmp = join11(root, `.${name}.tmp`);
-  writeFileSync9(tmp, out);
-  renameSync4(tmp, join11(root, name));
+  const tmp = join13(root, `.${name}.tmp`);
+  writeFileSync10(tmp, out);
+  renameSync5(tmp, join13(root, name));
   report2(deck, name, out, info, say);
   if (tree && archiving(say, () => keep(root, tree, keptAt)))
     say("\u5B58\u6863\uFF1A\u6E90\u6587\u4EF6\u548C\u4E0A\u4E00\u4EFD\u4E0D\u4E00\u6837\uFF0C\u7559\u4E86\u4E00\u4EFD");
@@ -29676,8 +30068,8 @@ async function build(root, vid, say = (line) => console.log(line), keptAt = KEPT
 }
 
 // src/forge/check.ts
-import { writeFileSync as writeFileSync10 } from "fs";
-import { join as join12 } from "path";
+import { writeFileSync as writeFileSync11 } from "fs";
+import { join as join14 } from "path";
 
 // src/forge/web/overflow.ts
 function measure(lang, scale) {
@@ -29757,9 +30149,9 @@ async function check(root, lang, say = (line) => console.log(line)) {
   for (const [vid, v] of deck.config.versions)
     if (!byAudience.has(v.audience))
       byAudience.set(v.audience, vid);
-  const script = readText(join12(FRONT, "layout.js"));
+  const script = readText(join14(FRONT, "layout.js"));
   const work = workDir("deck-check-");
-  const chrome = Chrome.open(join12(work.path, "chrome"));
+  const chrome = Chrome.within(work.path);
   const changed = drift(deck), kept = keptLine(deck);
   if (kept)
     say(kept);
@@ -29769,8 +30161,8 @@ async function check(root, lang, say = (line) => console.log(line)) {
     for (const [audience, vid] of byAudience) {
       const [html, info] = await assemble2(deck, vid, false);
       lines.push(...info.warnings);
-      const page = join12(work.path, `check-${audience}.html`);
-      writeFileSync10(page, html);
+      const page = join14(work.path, `check-${audience}.html`);
+      writeFileSync11(page, html);
       for (const l of lang ? [lang] : deck.langs) {
         await load2(chrome, s, page, l, script);
         await evaluate2(chrome, s, "window.DECK.still && window.DECK.still()");
@@ -29796,25 +30188,25 @@ async function check(root, lang, say = (line) => console.log(line)) {
 }
 
 // src/forge/newdeck.ts
-import { cpSync as cpSync2, existsSync as existsSync13, readdirSync as readdirSync8, readFileSync as readFileSync19, rmSync as rmSync5, writeFileSync as writeFileSync12 } from "fs";
-import { basename as basename7, join as join14 } from "path";
+import { copyFileSync, cpSync as cpSync2, existsSync as existsSync15, mkdirSync as mkdirSync8, readdirSync as readdirSync11, readFileSync as readFileSync22, rmSync as rmSync6, statSync as statSync9, writeFileSync as writeFileSync15 } from "fs";
+import { basename as basename8, join as join19, resolve as resolve6 } from "path";
 import { parseArgs as parseArgs2 } from "util";
 
 // src/deck/newdeck.ts
-import { cpSync, existsSync as existsSync12, readdirSync as readdirSync7, readFileSync as readFileSync18, realpathSync as realpathSync6, rmSync as rmSync4, writeFileSync as writeFileSync11 } from "fs";
+import { cpSync, existsSync as existsSync13, readdirSync as readdirSync9, readFileSync as readFileSync18, realpathSync as realpathSync6, rmSync as rmSync5, writeFileSync as writeFileSync12 } from "fs";
 import { homedir as homedir5 } from "os";
-import { basename as basename6, dirname as dirname4, join as join13, resolve as resolve5 } from "path";
+import { basename as basename6, dirname as dirname5, join as join15, resolve as resolve5 } from "path";
 var SKIP = new Set([".DS_Store"]);
 function resolved2(raw) {
   const full = resolve5(raw === "~" || raw.startsWith("~/") ? homedir5() + raw.slice(1) : raw);
   let known = full;
-  while (!existsSync12(known))
-    known = dirname4(known);
-  return join13(realpathSync6(known), full.slice(known.length));
+  while (!existsSync13(known))
+    known = dirname5(known);
+  return join15(realpathSync6(known), full.slice(known.length));
 }
 function versionOf2(skill) {
-  const file = join13(skill, "VERSION");
-  return existsSync12(file) ? strip(readFileSync18(file, "utf8")) : "dev";
+  const file = join15(skill, "VERSION");
+  return existsSync13(file) ? strip(readFileSync18(file, "utf8")) : "dev";
 }
 function run(args, cwd) {
   const done = Bun.spawnSync(args, { cwd, stdout: "inherit", stderr: "inherit" });
@@ -29822,181 +30214,713 @@ function run(args, cwd) {
     throw new DeckError(`${args.join(" ")} \u5931\u8D25\uFF0C\u9000\u51FA\u7801 ${done.exitCode}`);
 }
 function copySkeleton(skill, deck) {
-  cpSync(join13(skill, "skeleton"), join13(deck, "skeleton"), { recursive: true, filter: (src) => !SKIP.has(basename6(src)) });
-  writeFileSync11(join13(deck, "skeleton", "VERSION"), versionOf2(skill) + `
+  cpSync(join15(skill, "skeleton"), join15(deck, "skeleton"), { recursive: true, filter: (src) => !SKIP.has(basename6(src)) });
+  writeFileSync12(join15(deck, "skeleton", "VERSION"), versionOf2(skill) + `
 `);
 }
 
-// src/forge/newdeck.ts
-var NEW_USAGE = "\u7528\u6CD5\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.js new <\u7A3F\u5B50\u76EE\u5F55> [--title \u6807\u9898] [--langs zh,en]";
-var UPGRADE_USAGE = "\u7528\u6CD5\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.js upgrade <\u7A3F\u5B50\u76EE\u5F55>";
-function readJson2(path) {
-  return JSON.parse(readFileSync19(path, "utf8"));
+// src/forge/importdeck.ts
+import { mkdirSync as mkdirSync7, readFileSync as readFileSync21, writeFileSync as writeFileSync14 } from "fs";
+import { dirname as dirname6, join as join18 } from "path";
+
+// src/pptx/placeholder.ts
+var KINDS2 = { title: "title", ctrTitle: "title", dt: "dt", ftr: "ftr", sldNum: "sldNum" };
+var STYLES = { title: "p:titleStyle", body: "p:bodyStyle" };
+var LAYERED = /^(spPr|ln|txBody|bodyPr|lstStyle|lvl\dpPr|defRPr)$/;
+var KEPT = new Set(["nvSpPr", "nvPicPr", "p", "extLst"]);
+var ONE_OF = {
+  ...Object.fromEntries(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"].map((name) => [name, "fill"])),
+  ...Object.fromEntries(["prstGeom", "custGeom"].map((name) => [name, "geometry"])),
+  ...Object.fromEntries(["noAutofit", "normAutofit", "spAutoFit"].map((name) => [name, "fit"])),
+  ...Object.fromEntries(["buNone", "buChar", "buAutoNum", "buBlip"].map((name) => [name, "bullet"])),
+  ...Object.fromEntries(["buClr", "buClrTx"].map((name) => [name, "bullet color"])),
+  ...Object.fromEntries(["buSzPts", "buSzPct", "buSzTx"].map((name) => [name, "bullet size"])),
+  ...Object.fromEntries(["buFont", "buFontTx"].map((name) => [name, "bullet font"]))
+};
+var slotOf = (node) => ONE_OF[node.localName ?? ""] ?? node.localName;
+var holderOf = (shape) => {
+  const visual = elements(shape)[0] && find(elements(shape)[0], "p:nvPr");
+  return visual && find(visual, "p:ph");
+};
+var kindOf = (holder) => KINDS2[holder.getAttribute("type") ?? ""] ?? "body";
+var same2 = (name, a, b) => (a.getAttribute(name) || "") === (b.getAttribute(name) || "");
+function holders(presentation, part) {
+  const tree = find(find(presentation.pkg.xml(part).documentElement, "p:cSld"), "p:spTree");
+  return elements(tree).flatMap((shape) => {
+    const holder = elements(shape).length ? holderOf(shape) : undefined;
+    return holder ? [[shape, holder]] : [];
+  });
 }
-function keepLangs(deck, langs) {
-  const path = join14(deck, DECK_FILE);
-  const raw = readJson2(path);
-  const offered = raw.langs;
-  const missing = langs.filter((l) => !offered.includes(l));
-  if (missing.length)
-    throw new UsageError(`${NEW_USAGE}
-\u793A\u8303\u7A3F\u7684\u8BED\u8A00\u662F ${offered.join("\u3001")}\uFF0C--langs \u4ECE\u91CC\u9762\u9009\uFF1A\u6CA1\u6709 ${missing.join("\u3001")}`);
-  const only = (side) => Object.fromEntries(Object.entries(side).filter(([k]) => !offered.includes(k) || langs.includes(k)));
-  raw.langs = langs;
-  if (raw.master)
-    raw.master = Object.fromEntries(langs.map((l) => [l, raw.master[l]]));
-  writeFileSync12(path, formatForge(raw));
-  for (const file of readdirSync8(join14(deck, "pages"))) {
-    const page = join14(deck, "pages", file);
-    writeFileSync12(page, formatForge(only(readJson2(page))));
+function heritage(presentation, layout, master, shape) {
+  const own = holderOf(shape), kind = kindOf(own);
+  const alike = holders(presentation, layout).filter(([, holder]) => kindOf(holder) === kind);
+  const parent2 = alike.find(([, holder]) => same2("idx", holder, own)) ?? alike.find(([, holder]) => same2("type", holder, own)) ?? alike[0];
+  const base = holders(presentation, master).find(([, holder]) => kindOf(holder) === kind);
+  const styles = find(presentation.pkg.xml(master).documentElement, "p:txStyles");
+  const settled = [parent2, base].reduce((out, source) => source ? inherit(out, source[0]) : out, plain2(shape));
+  return { kind, shape: settled, style: styles && find(styles, STYLES[kind] ?? "p:otherStyle") };
+}
+function plain2(shape) {
+  const out = shape.cloneNode(true);
+  const [info] = elements(out);
+  const visual = find(info, "p:nvPr");
+  visual.removeChild(find(visual, "p:ph"));
+  find(info, "p:cNvSpPr")?.setAttribute("txBox", "1");
+  return out;
+}
+function inherit(own, base) {
+  for (const { name, value } of Array.from(base.attributes))
+    if (!name.startsWith("xmlns") && !own.hasAttribute(name))
+      own.setAttribute(name, value);
+  for (const node of elements(base)) {
+    if (KEPT.has(node.localName ?? ""))
+      continue;
+    const mine = elements(own).find((item) => slotOf(item) === slotOf(node));
+    if (!mine)
+      own.appendChild(own.ownerDocument.importNode(node, true));
+    else if (LAYERED.test(node.localName ?? "") && mine.localName === node.localName)
+      inherit(mine, node);
   }
+  return own;
 }
-async function create(skill, argv) {
-  const { values, positionals } = parseArgs2({ args: argv, allowPositionals: true, options: { title: { type: "string" }, langs: { type: "string" } } });
-  if (positionals.length !== 1)
-    throw new UsageError(`${NEW_USAGE}
-\u8981\u7ED9\u4E00\u4E2A\u7A3F\u5B50\u76EE\u5F55`);
-  const deck = resolved2(positionals[0]);
-  const langs = values.langs?.split(",").map((l) => l.trim()).filter(Boolean) ?? null;
-  if (langs !== null && !langs.length)
-    throw new UsageError(`${NEW_USAGE}
---langs \u91CC\u4E00\u79CD\u8BED\u8A00\u90FD\u6CA1\u5199\u3002\u7528\u9017\u53F7\u9694\u5F00\uFF0C\u7B2C\u4E00\u79CD\u662F\u9ED8\u8BA4\u8BED\u8A00\uFF0C\u5982 --langs zh,en`);
-  if (existsSync13(deck) && readdirSync8(deck).length)
-    throw new DeckError(`\u76EE\u5F55\u5DF2\u6709\u5185\u5BB9\uFF0C\u4E0D\u8986\u76D6\uFF1A${deck}`);
-  if (!Bun.which("git"))
-    throw new DeckError("\u65B0\u5EFA\u7A3F\u5B50\u8981\u7528 git\uFF0C\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u627E\u5230\u3002\u5148\u88C5 git\uFF08macOS \u4E0A\u8DD1 xcode-select --install\uFF09\uFF0C\u518D\u65B0\u5EFA");
-  cpSync2(join14(skill, "template"), deck, { recursive: true, filter: (src) => !SKIP.has(basename7(src)) });
-  copySkeleton(skill, deck);
-  if (langs !== null)
-    keepLangs(deck, langs);
-  const cfgPath = join14(deck, "deck.json");
-  writeFileSync12(cfgPath, JSON.stringify({ ...readJson2(cfgPath), title: values.title || basename7(deck) }, null, 2) + `
-`);
-  writeFileSync12(join14(deck, ".gitignore"), `.DS_Store
-`);
-  run(["git", "init", "-q"], deck);
-  await build(deck, null);
-  run(["git", "add", "-A"], deck);
-  run(["git", "commit", "-q", "-m", `\u5EFA\u7A3F\uFF1A\u9AA8\u67B6 ${versionOf2(skill)}\uFF0C\u5E26\u793A\u8303\u9875`], deck);
-  console.log(`\u7A3F\u5B50\u5EFA\u597D\u4E86\uFF1A${deck}
-\u6253\u5F00 ${join14(deck, "index.html")} \u770B\u793A\u8303\u9875\u3002\u5199\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/forge-conventions.md\u3002`);
-}
-async function upgrade(skill, argv) {
-  const { positionals } = parseArgs2({ args: argv, allowPositionals: true, options: {} });
-  if (positionals.length !== 1)
-    throw new UsageError(`${UPGRADE_USAGE}
-\u8981\u7ED9\u4E00\u4E2A\u7A3F\u5B50\u76EE\u5F55`);
-  const deck = resolved2(positionals[0]);
-  const skel = join14(deck, "skeleton");
-  if (!existsSync13(join14(skel, "VERSION")) || !existsSync13(join14(deck, DECK_FILE)))
-    throw new DeckError(`\u8FD9\u4E0D\u662F\u7528 forge \u7248\u9AA8\u67B6\u5EFA\u7684\u7A3F\u5B50\uFF08\u6CA1\u6709 skeleton/VERSION \u6216 ${DECK_FILE}\uFF09\uFF1A${deck}`);
-  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
-  if (status.exitCode !== 0)
-    throw new DeckError(`\u7A3F\u5B50\u76EE\u5F55\u4E0D\u662F git \u4ED3\u5E93\uFF0C\u4E0D\u5347\u7EA7\uFF1A${deck}`);
-  if (status.stdout.toString().trim())
-    throw new DeckError(`skeleton/ \u91CC\u6709\u6CA1\u63D0\u4EA4\u7684\u6539\u52A8\uFF0C\u5148\u63D0\u4EA4\u6216\u8FD8\u539F\u518D\u5347\u7EA7\uFF1A
-` + status.stdout.toString());
-  const old = readFileSync19(join14(skel, "VERSION"), "utf8").trim();
-  rmSync5(skel, { recursive: true, force: true });
-  copySkeleton(skill, deck);
-  await build(deck, null);
-  console.log(`\u9AA8\u67B6 ${old} \u2192 ${versionOf2(skill)}\uFF0Cindex.html \u5DF2\u91CD\u62FC\u3002\u6253\u5F00\u770B\u4E00\u773C\uFF0C\u6CA1\u95EE\u9898\u518D\u63D0\u4EA4\u3002`);
+function textIn(shape) {
+  const body = find(shape, "p:txBody");
+  if (!body)
+    return "";
+  return [...walk(body)].map((node) => node.localName === "t" ? node.textContent ?? "" : node.localName === "br" || node.localName === "p" ? " " : "").join("").replace(/\s+/g, " ").trim();
 }
 
-// src/forge/pdf.ts
-import { renameSync as renameSync5, writeFileSync as writeFileSync13 } from "fs";
-import { join as join15 } from "path";
+// src/pptx/slide-chart.ts
+var KINDS3 = { barChart: "bar", lineChart: "line", areaChart: "area", pieChart: "pie", doughnutChart: "doughnut" };
+var FOREIGN = {
+  scatterChart: "\u6563\u70B9\u56FE",
+  bubbleChart: "\u6C14\u6CE1\u56FE",
+  radarChart: "\u96F7\u8FBE\u56FE",
+  stockChart: "\u80A1\u4EF7\u56FE",
+  surfaceChart: "\u66F2\u9762\u56FE",
+  surface3DChart: "\u66F2\u9762\u56FE",
+  ofPieChart: "\u590D\u5408\u997C\u56FE",
+  bar3DChart: "\u7ACB\u4F53\u67F1\u72B6\u56FE",
+  line3DChart: "\u7ACB\u4F53\u6298\u7EBF\u56FE",
+  area3DChart: "\u7ACB\u4F53\u9762\u79EF\u56FE",
+  pie3DChart: "\u7ACB\u4F53\u997C\u56FE"
+};
+var ROUND3 = new Set(["pie", "doughnut"]);
+var LEGEND2 = { l: "left", t: "top", b: "bottom" };
+var LABELS = { outEnd: "outside", inEnd: "inside", ctr: "center" };
+var CACHES = new Set(["strCache", "numCache", "strLit", "numLit", "multiLvlStrCache"]);
+var DEFAULT_GAP3 = 150;
+var DEFAULT_SZ = 1000;
+var TITLE_SCALE = 1.2;
+var TITLE_ROOM = 1.8;
+var CLEAR = "#00FFFFFF";
+var DAY_MS = 86400000;
+var EPOCH_1904 = 1462;
+var DROPPED = [
+  ["\u7F51\u683C\u7EBF", (node) => node.localName === "majorGridlines"],
+  ["\u8F74\u6807\u9898", (node) => node.localName === "title" && ["catAx", "valAx", "dateAx"].includes(node.parentNode.localName ?? "")],
+  ["\u8D8B\u52BF\u7EBF", (node) => node.localName === "trendline"],
+  ["\u8BEF\u5DEE\u7EBF", (node) => node.localName === "errBars"],
+  ["\u6570\u636E\u8868", (node) => node.localName === "dTable"],
+  ["\u7EBF\u4E0A\u7684\u6807\u8BB0\u70B9", (node) => node.localName === "marker" && node.parentNode.localName === "ser" && value(node, "c:symbol", "auto") !== "none"],
+  ["\u5E73\u6ED1\u7684\u66F2\u7EBF", (node) => node.localName === "smooth" && node.parentNode.localName === "ser" && !["0", "false"].includes(node.getAttribute("val") ?? "1")],
+  ["\u5BF9\u6570\u523B\u5EA6", (node) => node.localName === "logBase"],
+  ["\u53CD\u7740\u7684\u8F74", (node) => node.localName === "orientation" && node.getAttribute("val") === "maxMin"],
+  ["\u8F74\u4E0A\u6570\u5B57\u7684\u683C\u5F0F", (node) => node.localName === "numFmt" && node.parentNode.localName === "valAx" && ["0", "false"].includes(node.getAttribute("sourceLinked") ?? "") && node.getAttribute("formatCode") !== "General"],
+  ["\u5355\u72EC\u6539\u8FC7\u7684\u6807\u7B7E", (node) => node.localName === "dLbl"],
+  ["\u56FE\u4F8B\u91CC\u5220\u6389\u7684\u9879", (node) => node.localName === "legendEntry"]
+];
+var value = (parent2, tag, fallback) => (parent2 && find(parent2, tag))?.getAttribute("val") ?? fallback;
+var flag2 = (parent2, tag) => {
+  const node = parent2 && find(parent2, tag);
+  return !!node && !["0", "false"].includes(node.getAttribute("val") ?? "1");
+};
+function readChart(frame, scope, reader) {
+  const at = placed2(find(frame, "p:xfrm"), scope.frame);
+  const reference = [...walk(frame)].find((node) => node.localName === "chart" && node.namespaceURI === NS.c);
+  const rel = reference && reader.presentation.pkg.rels(scope.part).find(({ id }) => id === reference.getAttributeNS(NS.r, "id"));
+  if (!at || !rel || rel.external)
+    throw new Unreadable("\u56FE\u8868");
+  const space = reader.presentation.pkg.xml(rel.target).documentElement;
+  const chart = find(space, "c:chart"), area = find(chart, "c:plotArea");
+  const where = label3(frame, scope);
+  const plot = plotOf(area);
+  const kind = KINDS3[plot.localName];
+  const series = findAll(plot, "c:ser");
+  const look = { base: fontOf(space) ?? make(space.ownerDocument, "a:defRPr"), reader };
+  const { data, names } = dataOf(series, flag2(space, "c:date1904"), (what) => warnOnce(reader, `${where}${what}`));
+  const specs = series.map((one, k) => seriesOf(one, names[k], plot, kind, look, (what) => warnOnce(reader, `${where}${what}`)));
+  const spec = { type: kind, data };
+  if (specs.some((one) => Object.keys(one).length > 1))
+    spec.series = specs.map((one) => Object.keys(one).length > 1 ? one : one.value);
+  const gap = Number(value(plot, "c:gapWidth", String(DEFAULT_GAP3)));
+  if (kind === "bar" && gap !== DEFAULT_GAP3)
+    spec.bar_gap = gap;
+  const legend = legendOf(find(chart, "c:legend"), ROUND3.has(kind) || series.length > 1, look);
+  if (legend)
+    spec.legend = legend;
+  const axes = Object.entries({ x: axisOf(find(area, "c:catAx") ?? find(area, "c:dateAx"), look), y: axisOf(find(area, "c:valAx"), look) }).filter(([, axis]) => Object.keys(axis).length);
+  if (!ROUND3.has(kind) && axes.length)
+    spec.axes = Object.fromEntries(axes);
+  const lost = DROPPED.filter(([, found]) => [...walk(chart)].some(found)).map(([said]) => said);
+  if (lost.length)
+    warnOnce(reader, `${where}\u8FD9\u5F20\u56FE\u8868\u91CC\u7684${lost.join("\u3001")}\u6CA1\u642C`);
+  const [x, y, w, h] = at.box;
+  const title = titleOf(chart, names, scope, look, where);
+  const room = title ? title.size * TITLE_ROOM : 0;
+  return [
+    ...ground(space, at.box, reader),
+    { chart: spec, bbox: [x, y + room, w, h - room], st: styleOf(undefined, look) },
+    ...title ? [{ tbox: title.content, bbox: [x, y, w, room], alignment: "center", v_alignment: "center", ...title.props }] : []
+  ];
+}
+function plotOf(area) {
+  const plots = elements(area).filter((node) => node.localName?.endsWith("Chart"));
+  const [plot] = plots;
+  if (!plot)
+    throw new Unreadable("\u56FE\u8868");
+  if (plots.length > 1)
+    throw new Unreadable("\u51E0\u79CD\u56FE\u53E0\u5728\u4E00\u8D77\u7684\u56FE\u8868");
+  if (!KINDS3[plot.localName])
+    throw new Unreadable(FOREIGN[plot.localName] ?? "\u56FE\u8868");
+  if (value(plot, "c:barDir", "col") === "bar")
+    throw new Unreadable("\u6A2A\u6761\u56FE");
+  const series = findAll(plot, "c:ser").length;
+  if (!series)
+    throw new Unreadable("\u6CA1\u6709\u6570\u636E\u7684\u56FE\u8868");
+  if (series > 1 && ["stacked", "percentStacked"].includes(value(plot, "c:grouping", "")))
+    throw new Unreadable("\u5806\u53E0\u7684\u56FE\u8868");
+  return plot;
+}
+function cached(holder) {
+  const cache = holder && [...walk(holder)].find((node) => CACHES.has(node.localName ?? ""));
+  const level = cache && (find(cache, "c:lvl") ?? cache);
+  const values = new Map((level ? findAll(level, "c:pt") : []).map((point) => [number3(point, "idx"), find(point, "c:v")?.textContent ?? ""]));
+  return { count: Number(value(cache, "c:ptCount", String(Math.max(0, ...[...values.keys()].map((index) => index + 1))))), format: cache && find(cache, "c:formatCode")?.textContent || "General", values };
+}
+function dataOf(series, since1904, warn) {
+  const columns = series.map((one) => cached(find(one, "c:val")));
+  const categories = series.map((one) => find(one, "c:cat")).map(cached).find(({ count }) => count) ?? { count: 0, format: "General", values: new Map };
+  if (series.some((one) => {
+    const cat = find(one, "c:cat");
+    return !!cat && [...walk(cat)].filter((node) => node.localName === "lvl").length > 1;
+  }))
+    warn("\u7684\u7C7B\u522B\u6709\u51E0\u5C42\uFF0C\u53EA\u642C\u4E86\u6700\u91CC\u9762\u4E00\u5C42");
+  const names = [];
+  series.forEach((one, k) => {
+    const holder = find(one, "c:tx");
+    const given = (holder && (cached(holder).values.get(0) ?? find(holder, "c:v")?.textContent) || `\u7CFB\u5217 ${k + 1}`).trim();
+    const name = names.includes(given) ? `${given} ${k + 1}` : given;
+    if (name !== given)
+      warn(`\u6709\u4E24\u7EC4\u6570\u636E\u90FD\u53EB\u300C${given}\u300D\uFF0C\u540E\u4E00\u7EC4\u6539\u53EB\u300C${name}\u300D`);
+    names.push(name);
+  });
+  const rows = Array.from({ length: Math.max(categories.count, ...columns.map(({ count }) => count)) }, (_, index) => [categoryText(categories, index, since1904), ...columns.map(({ values }) => numeric(values.get(index)))]);
+  if (!rows.length)
+    throw new Unreadable("\u6CA1\u6709\u6570\u636E\u7684\u56FE\u8868");
+  const formats = columns.map(({ format }) => format === "General" ? "" : format);
+  return { data: { table: [["", ...names], ...rows], ...formats.some(Boolean) ? { col_formats: ["", ...formats] } : {} }, names };
+}
+function numeric(text) {
+  const read = text?.trim() ? Number(text) : NaN;
+  return Number.isFinite(read) ? read : null;
+}
+function categoryText({ count, format, values }, index, since1904) {
+  if (!count)
+    return String(index + 1);
+  const text = values.get(index) ?? "";
+  const code = format.replace(/\[[^\]]*\]|"[^"]*"|\\.|;.*$/g, "");
+  const serial = numeric(text);
+  if (serial === null || code === "General" || !/[yd]|m/i.test(code))
+    return text;
+  const date = new Date(Date.UTC(1899, 11, 30) + (serial + (since1904 ? EPOCH_1904 : 0)) * DAY_MS);
+  const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
+  return [.../y/i.test(code) ? [year] : [], .../m/i.test(code) ? [month] : [], .../d/i.test(code) ? [day] : []].map((part) => String(part).padStart(2, "0")).join("-");
+}
+function seriesOf(series, name, plot, kind, look, warn) {
+  const out = { value: name };
+  const paint = (holder) => paintOf3(holder, kind, look.reader, () => warn("\u6709\u4E00\u7EC4\u6570\u636E\u7528\u56FE\u6848\u6216\u56FE\u7247\u586B\u5145\uFF0C\u586B\u5145\u6CA1\u642C"));
+  const fill = paint(series);
+  if (fill)
+    out.fill = fill;
+  const points = findAll(series, "c:dPt").flatMap((point) => {
+    const own = paint(point);
+    return own ? [{ index: Number(value(point, "c:idx", "0")), fill: own }] : [];
+  });
+  if (points.length)
+    out.points = points;
+  const labels = find(series, "c:dLbls") ?? find(plot, "c:dLbls");
+  if (!labels || flag2(labels, "c:delete"))
+    return out;
+  const [percent, sum] = [flag2(labels, "c:showPercent"), flag2(labels, "c:showVal")];
+  if (flag2(labels, "c:showCatName") || flag2(labels, "c:showSerName"))
+    warn("\u7684\u6807\u7B7E\u91CC\u5E26\u7740\u540D\u5B57\uFF0C\u540D\u5B57\u6CA1\u642C");
+  if (percent)
+    warn(sum ? "\u7684\u6807\u7B7E\u91CC\u5E26\u7740\u767E\u5206\u6BD4\uFF0C\u767E\u5206\u6BD4\u6CA1\u642C" : "\u7684\u6807\u7B7E\u5199\u7684\u662F\u767E\u5206\u6BD4\uFF0C\u642C\u6210\u4E86\u6570\u5B57\u672C\u8EAB");
+  if (!sum && !percent)
+    return out;
+  const format = find(labels, "c:numFmt");
+  const position = LABELS[value(labels, "c:dLblPos", "")];
+  const spec = {};
+  if (position)
+    spec.position = position;
+  if (sum && format && ["0", "false"].includes(format.getAttribute("sourceLinked") ?? ""))
+    spec.format = format.getAttribute("formatCode");
+  Object.assign(spec, wordsOf(labels, look));
+  out.labels = Object.keys(spec).length ? spec : true;
+  return out;
+}
+function paintOf3(holder, kind, reader, strange) {
+  const properties = find(holder, "c:spPr");
+  const from = properties && (kind === "line" ? find(properties, "a:ln") : properties);
+  const node = from && elements(from).find((child) => FILL_NAMES.has(child.localName ?? ""));
+  if (!node)
+    return null;
+  const fill = readFill(node, reader, undefined);
+  if (fill.kind === "paint")
+    return fill.paint;
+  if (fill.kind === "none")
+    return CLEAR;
+  strange();
+  return null;
+}
+function legendOf(legend, usual, look) {
+  if (!legend)
+    return usual ? { show: false } : null;
+  const position = LEGEND2[value(legend, "c:legendPos", "r")];
+  const spec = { ...usual ? {} : { show: true }, ...position ? { position } : {}, ...wordsOf(legend, look) };
+  return Object.keys(spec).length ? spec : null;
+}
+function axisOf(axis, look) {
+  if (!axis)
+    return { show: false };
+  const hidden = flag2(axis, "c:delete") || value(axis, "c:tickLblPos", "nextTo") === "none";
+  const properties = find(axis, "c:spPr"), line = properties && find(properties, "a:ln");
+  const { stroke } = strokeOf(line, undefined, look.reader);
+  const scaling = find(axis, "c:scaling");
+  const limits = axis.localName === "valAx" ? ["min", "max"].flatMap((name) => {
+    const edge = numeric(value(scaling, `c:${name}`, ""));
+    return edge === null ? [] : [[name, edge]];
+  }) : [];
+  const words = wordsOf(axis, look);
+  return { ...hidden ? { show: false } : {}, ...stroke !== undefined ? { stroke } : line && find(line, "a:noFill") ? { stroke: "none" } : {}, ...words.st ? { labels: words } : {}, ...Object.fromEntries(limits) };
+}
+function fontOf(holder) {
+  const words = find(holder, "c:txPr"), paragraph = words && find(words, "a:p"), properties = paragraph && find(paragraph, "a:pPr");
+  return properties && find(properties, "a:defRPr");
+}
+function styleOf(own, { base, reader }, sz = DEFAULT_SZ) {
+  return runSt(own, [base, undefined, make(base.ownerDocument, "a:defRPr", { sz })], null, 1, reader).text;
+}
+function wordsOf(holder, look) {
+  const own = fontOf(holder);
+  const st = own && styleOf(own, look);
+  return st && st !== styleOf(undefined, look) ? { st } : {};
+}
+function titleOf(chart, names, scope, look, where) {
+  const title = find(chart, "c:title");
+  if (!title && (names.length > 1 || flag2(chart, "c:autoTitleDeleted")))
+    return null;
+  const holder = title && find(title, "c:tx"), rich = holder && find(holder, "c:rich");
+  const { base, reader } = look;
+  const sz = number3(base, "sz", DEFAULT_SZ) * TITLE_SCALE;
+  if (!rich) {
+    const text = (holder && cached(holder).values.get(0)) ?? (names.length === 1 ? names[0] : "");
+    const own = title && fontOf(title);
+    return text ? { content: text, props: { st: styleOf(own ?? make(chart.ownerDocument, "a:defRPr", { sz }), look) }, size: number3(own, "sz", sz) / 100 } : null;
+  }
+  const list = make(chart.ownerDocument, "a:lstStyle");
+  const defaults = base.cloneNode(true);
+  defaults.setAttribute("sz", String(sz));
+  sub(list, "a:lvl1pPr").appendChild(defaults);
+  const paragraphs = paragraphsIn(rich, null, scope, { ...reader, textStyles: [list] }, where).map(({ indent: _, ...paragraph }) => paragraph);
+  if (isBlank(paragraphs))
+    return null;
+  const { content, props } = tidyText(paragraphs, false);
+  return { content, props, size: Math.max(...paragraphs.flatMap(({ st, runs }) => [st, ...runs.map((run) => run.st)]).map((st) => parseFloat(String(st)))) * paragraphs.length };
+}
+function ground(space, box, reader) {
+  const properties = find(space, "c:spPr");
+  const node = properties && elements(properties).find((child) => FILL_NAMES.has(child.localName ?? ""));
+  const fill = node && readFill(node, reader, undefined);
+  const look = { ...fill?.kind === "paint" ? { fill: fill.paint } : {}, ...strokeOf(properties && find(properties, "a:ln"), undefined, reader) };
+  return Object.keys(look).length ? [{ rect: "", bbox: [...box], ...look }] : [];
+}
 
-// src/deck/topdf.ts
-var WIDE_IN = [40 / 3, 7.5];
-var PRINT = "@page{margin:0}" + "html,body{margin:0!important;padding:0!important;width:1920px!important;height:auto!important;overflow:visible!important}" + "body>*:not(#stage){display:none!important}" + "#stage{position:static!important;transform:none!important;width:1920px!important;height:auto!important}" + "#stage>*:not(.pdf){display:none!important}" + ".slide.pdf{display:block!important;position:relative!important;break-inside:avoid}" + ".slide.pdf~.slide.pdf{break-before:page}" + "[data-ppt=skip]{visibility:hidden!important}" + "*,*::before,*::after{animation:none!important;transition:none!important}";
-var lay = (lang) => `(async function(){
-  var css=document.createElement('style');css.textContent=${JSON.stringify(PRINT)};document.head.appendChild(css);
-  document.documentElement.lang=${JSON.stringify(lang)};
-  var slides=[].slice.call(document.querySelectorAll('#stage>.slide[lang=${JSON.stringify(lang)}]'));
-  [].forEach.call(document.querySelectorAll('#stage>.slide.on'),function(s){s.classList.remove('on')});
-  slides.forEach(function(s){s.classList.add('pdf','on')});
-  var faces=[];document.fonts.forEach(function(f){faces.push(f.load().catch(function(){}))});
-  await Promise.all(faces);await document.fonts.ready;
-  await Promise.all([].map.call(document.images,function(i){return i.decode().catch(function(){})}));
-  var shown=function(v){return v.checkVisibility({visibilityProperty:true})};
-  await Promise.all([].filter.call(document.querySelectorAll('video'),shown).map(function(v){return new Promise(function(r){
-    v.pause();v.controls=false;v.preload='auto';v.addEventListener('error',r,{once:true});setTimeout(r,10000);v.requestVideoFrameCallback(function(){r()});v.currentTime=0})}));
-  await new Promise(function(r){requestAnimationFrame(function(){requestAnimationFrame(r)})});
-  return {count:slides.length,videos:slides.map(function(s,k){return [].some.call(s.querySelectorAll('video'),shown)&&[k+1,s.getAttribute('data-page')]}).filter(Boolean)}})()`;
-
-// src/forge/pdf.ts
-var POINTS_PER_INCH = 72;
-var CSS_PX_PER_INCH = 96;
-var fitted = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
-async function pdf(root, vid, lang, output, keep) {
-  const deck = loadDeck(root);
-  requireImported(deck);
-  stampIds(deck, (line) => console.log(line));
-  const view = versionOf(deck, vid);
-  if (lang && !deck.langs.includes(lang))
-    throw new DeckError(`deck.forge \u7684 langs \u91CC\u6CA1\u6709 ${lang}`);
-  const langs = lang ? [lang] : deck.langs;
-  if (output !== null && langs.length > 1)
-    throw new DeckError("-o \u53EA\u80FD\u548C --lang \u4E00\u8D77\u7528\uFF1A\u4E00\u79CD\u8BED\u8A00\u4E00\u4E2A\u6587\u4EF6");
-  const scratch = workDir("deck-pdf-");
-  try {
-    const [html, info] = await assemble2(deck, vid, false);
-    const [width, height] = info.size;
-    for (const w of info.warnings)
-      console.log("\u6CE8\u610F\uFF0C" + w);
-    const page = join15(scratch.path, "print.html");
-    writeFileSync13(page, html);
-    const chrome = Chrome.open(join15(scratch.path, "chrome"));
-    try {
-      const s = await openPage(chrome);
-      await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);
-      for (const l of langs) {
-        await load2(chrome, s, page, l, "");
-        const { count } = await evaluate2(chrome, s, lay(l));
-        await evaluate2(chrome, s, fitted(width));
-        const printed = await chrome.call("Page.printToPDF", {
-          paperWidth: width / SCALE / POINTS_PER_INCH,
-          paperHeight: height / SCALE / POINTS_PER_INCH,
-          marginTop: 0,
-          marginBottom: 0,
-          marginLeft: 0,
-          marginRight: 0,
-          scale: CSS_PX_PER_INCH / POINTS_PER_INCH / SCALE,
-          printBackground: true,
-          preferCSSPageSize: false
-        }, s, 600);
-        const out = output !== null ? purePath2(output) : join15(root, exportName(root, deck.config, vid, l, ".pdf"));
-        writeFileSync13(out + ".tmp", Buffer.from(printed.data, "base64"));
-        renameSync5(out + ".tmp", out);
-        console.log(`\u5DF2\u8F6C\u597D ${out}\uFF1A${count} \u9875\uFF08${l}\uFF09`);
-        console.log(`\u7248\u672C\uFF1A${versionName(vid, view.name)}`);
-        if (view.audience !== "external")
-          console.log("\u6CE8\u610F\uFF0C\u8FD9\u4E00\u4EFD\u5E26\u7740\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u7684\u5185\u5BB9\uFF0C\u4E0D\u8981\u53D1\u7ED9\u5BA2\u6237");
-        if (view.notes !== false)
-          console.log("\u8BB2\u7A3F\u4E0D\u8FDB PDF\u3002\u8981\u5E26\u8BB2\u7A3F\u7684\u7528 pptx --presenter");
-      }
-    } finally {
-      await chrome.close();
+// src/pptx/slide-motion.ts
+var TEXTUAL = ["tbox", "rect", "ellipse"];
+var KINDS4 = new Map(Object.entries(ENTERS).map(([kind, preset]) => [preset, kind]));
+var FROM = new Map(Object.entries(SIDES).map(([side, subtype]) => [subtype, side]));
+var PLAIN = "fade";
+var PUSHED = "l";
+var whole = (element, name) => Number(element.getAttribute(name));
+var effectsIn = (element) => [...walk(element)].filter((node) => node.localName === "cTn" && !["", "mediacall"].includes(node.getAttribute("presetClass") ?? ""));
+var writes = (block) => TEXTUAL.some((key) => block[key]) || block.preset !== undefined && !!block.text;
+function transitionIn(root, say) {
+  const node = elements(root).flatMap((child) => child.localName === "AlternateContent" ? elements(child).slice(0, 1).flatMap((choice) => findAll(choice, "p:transition")) : child.localName === "transition" ? [child] : [])[0];
+  if (!node)
+    return null;
+  if (node.hasAttribute("advTm"))
+    say("\u5230\u65F6\u95F4\u81EA\u52A8\u7FFB\u9875\u7684\u8BBE\u7F6E\u6CA1\u642C\uFF0C\u8981\u70B9\u4E00\u4E0B\u624D\u7FFB");
+  if (find(node, "p:sndAc"))
+    say("\u7FFB\u9875\u7684\u58F0\u97F3\u6CA1\u642C");
+  const effect = elements(node).find((child) => !["sndAc", "extLst"].includes(child.localName ?? ""));
+  if (effect?.localName === "push" && (effect.getAttribute("dir") ?? PUSHED) !== PUSHED)
+    say("\u7FFB\u9875\u662F\u4ECE\u522B\u7684\u65B9\u5411\u63A8\u8FDB\u6765\u7684\uFF0C\u642C\u6210\u4E86\u4ECE\u53F3\u8FB9\u63A8\u8FDB\u6765");
+  return effect?.localName ?? null;
+}
+function moved(root, drawn, say) {
+  const plans = plansOf(entrances(root, drawn, say), drawn, say);
+  const used = [...new Set([...plans.values()].flatMap(({ first, count }) => Array.from({ length: count }, (_, k) => first + k)))].sort((a, b) => a - b);
+  return drawn.flatMap(({ id, blocks }) => {
+    const plan = plans.get(id);
+    if (!plan)
+      return blocks;
+    const motion = { step: used.indexOf(plan.first) + 1, ...plan.enter === null ? {} : { enter: plan.enter } };
+    return blocks.map((block) => ({ ...block, ...motion, ...plan.paragraphs && writes(block) ? { build: "paragraph" } : {} }));
+  });
+}
+function entrances(root, drawn, say) {
+  const timing = find(root, "p:timing");
+  const nodes = timing ? [...walk(timing)].filter((node) => node.localName === "cTn") : [];
+  if (nodes.some((node) => node.getAttribute("nodeType") === "interactiveSeq" && effectsIn(node).length))
+    say("\u70B9\u67D0\u4E2A\u5F62\u72B6\u624D\u52A8\u7684\u52A8\u753B\u6CA1\u642C");
+  const main = nodes.find((node) => node.getAttribute("nodeType") === "mainSeq");
+  const list = main && find(main, "p:childTnLst");
+  const clicks = (list ? findAll(list, "p:par") : []).map(effectsIn).filter((effects) => effects.length);
+  const auto = clicks[0] && clicks[0][0].getAttribute("nodeType") !== "clickEffect" ? clicks.shift() : [];
+  if (auto.length)
+    say("\u4E00\u8FDB\u9875\u5C31\u81EA\u5DF1\u52A8\u7684\u52A8\u753B\u6CA1\u642C\uFF0C\u8FD9\u4E9B\u5757\u4E00\u5F00\u59CB\u5C31\u5728");
+  if (clicks.flat().some((node) => node.getAttribute("presetClass") !== "entr"))
+    say("\u5F3A\u8C03\u3001\u9000\u51FA\u3001\u6CBF\u8DEF\u5F84\u8D70\u8FD9\u51E0\u7C7B\u52A8\u753B\u6CA1\u642C");
+  if (clicks.flat().some((node) => node.getAttribute("nodeType") === "afterEffect"))
+    say("\u4E00\u4E2A\u63A5\u4E00\u4E2A\u81EA\u52A8\u51FA\u6765\u7684\uFF0C\u642C\u6210\u4E86\u70B9\u4E00\u4E0B\u4E00\u8D77\u51FA\u6765");
+  const known = new Set(drawn.map(({ id }) => id));
+  const names = new Map([...walk(root)].filter((node) => node.localName === "cNvPr").map((node) => [whole(node, "id"), node.getAttribute("name") ?? ""]));
+  return clicks.flatMap((effects, click) => effects.filter((effect) => effect.getAttribute("presetClass") === "entr").flatMap((effect) => {
+    const target = [...walk(effect)].find((node) => node.localName === "spTgt");
+    if (!target)
+      return [];
+    const spid = whole(target, "spid");
+    if (!known.has(spid)) {
+      if (names.has(spid))
+        say(`\u300C${names.get(spid)}\u300D\u5728\u7EC4\u91CC\uFF0C\u7EC4\u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF0C\u5B83\u7684\u52A8\u753B\u6CA1\u642C`);
+      return [];
     }
-    if (keep)
-      console.log(`\u4E2D\u95F4\u6587\u4EF6\u5728 ${scratch.path}`);
-  } finally {
-    scratch.close(keep);
+    const range = [...walk(target)].find((node) => node.localName === "pRg");
+    const paragraphs = range ? Array.from({ length: whole(range, "end") - whole(range, "st") + 1 }, (_, k) => whole(range, "st") + k) : null;
+    return [{ click, spid, paragraphs, enter: enterOf(effect, names.get(spid) ?? "", say) }];
+  }));
+}
+function enterOf(effect, name, say) {
+  const kind = KINDS4.get(whole(effect, "presetID"));
+  if (!kind) {
+    say(`\u300C${name}\u300D\u51FA\u6765\u7684\u52A8\u753B\u6CA1\u6709\u5BF9\u5E94\u7684\uFF0C\u6362\u6210\u4E86\u6DE1\u5165`);
+    return null;
   }
+  if (kind === PLAIN)
+    return null;
+  if (kind !== "fly" && kind !== "wipe")
+    return kind;
+  const side = FROM.get(whole(effect, "presetSubtype"));
+  if (!side)
+    say(`\u300C${name}\u300D\u4ECE\u659C\u89D2\u8FDB\u6765\uFF0C\u6362\u6210\u4E86\u4ECE\u4E0B\u8FB9\u8FDB\u6765`);
+  return `${kind}-${side ?? "bottom"}`;
+}
+function plansOf(all, drawn, say) {
+  const live = [...new Set(all.map(({ click }) => click))];
+  const plans = new Map;
+  for (const { id, name, shape, blocks } of drawn) {
+    const own = all.filter(({ spid }) => spid === id);
+    if (!own.length || !blocks.length)
+      continue;
+    const first = live.indexOf(own[0].click), { enter } = own[0];
+    const at = new Map;
+    for (const { click, paragraphs } of own)
+      for (const paragraph of paragraphs ?? [])
+        if (!at.has(paragraph))
+          at.set(paragraph, live.indexOf(click));
+    const steps = filledParagraphs(shape).map((paragraph) => at.get(paragraph));
+    const together = !at.size || steps.every((step) => step === first);
+    const stepped = !together && steps.length > 1 && steps.every((step, k) => step === first + k) && blocks.some(writes);
+    if (!together && !stepped)
+      say(`\u300C${name}\u300D\u4E00\u6BB5\u4E00\u6BB5\u51FA\u6765\u7684\u6B21\u5E8F\u5BF9\u4E0D\u4E0A\uFF0C\u642C\u6210\u4E86\u6574\u5757\u4E00\u8D77\u51FA\u6765`);
+    plans.set(id, { first, count: stepped ? steps.length : 1, enter, paragraphs: stepped });
+  }
+  return plans;
 }
 
-// src/forge/serve.ts
-import { existsSync as existsSync23, mkdirSync as mkdirSync11, readdirSync as readdirSync12, readFileSync as readFileSync30, statSync as statSync10 } from "fs";
-import { basename as basename13, join as join25 } from "path";
+// src/pptx/slide-table.ts
+import { isDeepStrictEqual as isDeepStrictEqual4 } from "util";
+var SIDES5 = [
+  ["left", "a:lnL", "a:insideV"],
+  ["right", "a:lnR", "a:insideV"],
+  ["top", "a:lnT", "a:insideH"],
+  ["bottom", "a:lnB", "a:insideH"]
+];
+var ANCHOR6 = { ctr: "center", b: "bottom" };
+var LEVELS2 = 9;
+var SHARED2 = ["fill", "st", "alignment", "line_spacing", "char_spacing", "v_alignment", "margin", "stroke", "bw_left", "bw_right", "bw_top", "bw_bottom"];
+var on = (element, name) => ["1", "true", "on"].includes(element?.getAttribute(name) ?? "");
+var round5 = (value) => Math.round(value * 100) / 100;
+function readTable(frame, table, scope, reader) {
+  if (scope.frame !== ROOT2)
+    throw new Unreadable("\u7EC4\u91CC\u7684\u8868\u683C");
+  const at = placed2(find(frame, "p:xfrm"), scope.frame);
+  const grid = find(table, "a:tblGrid");
+  const columns = grid ? findAll(grid, "a:gridCol") : [], rows = findAll(table, "a:tr");
+  if (!at || !columns.length || !rows.length)
+    throw new Unreadable("\u7A7A\u7684\u8868\u683C");
+  const where = label3(frame, scope);
+  const regions = regionsOf(table, rows.length, columns.length, reader, where);
+  const cells = rows.map((row, r) => findAll(row, "a:tc").map((cell, c) => {
+    if (on(cell, "hMerge") || on(cell, "vMerge"))
+      return { merged: true };
+    const [across, down] = [number3(cell, "gridSpan", 1), number3(cell, "rowSpan", 1)];
+    const span = { top: r, bottom: r + down - 1, left: c, right: c + across - 1 };
+    const inside = regions.filter(({ span: { top, bottom, left, right } }) => r >= top && r <= bottom && c >= left && c <= right);
+    return { ...cellOf(cell, span, inside, scope, reader, where), ...across > 1 ? { colspan: across } : {}, ...down > 1 ? { rowspan: down } : {} };
+  }));
+  const lines = cells.map((row) => {
+    const { shared, rest } = lift(row);
+    return { tr: rest.map(plainCell), ...shared };
+  });
+  const { shared, rest } = lift(lines);
+  const widths = columns.map((column) => round5(number3(column, "w") * scope.frame.sx)), heights = rows.map((row) => round5(number3(row, "h") * scope.frame.sy));
+  const total = (sizes) => sizes.reduce((sum, size) => sum + size, 0);
+  return [{ table: rest.map((row) => Object.keys(row).length === 1 ? row.tr : row), bbox: [at.box[0], at.box[1], total(widths), total(heights)], col_widths: widths, row_heights: heights, ...shared }];
+}
+function lift(nodes) {
+  const real = nodes.filter((node) => !node.merged);
+  const keys = SHARED2.filter((key) => real.length && real.every((node) => node[key] !== undefined && isDeepStrictEqual4(node[key], real[0][key])));
+  const shared = Object.fromEntries(keys.map((key) => [key, real[0][key]]));
+  return { shared, rest: nodes.map((node) => Object.fromEntries(Object.entries(node).filter(([key]) => !(key in shared)))) };
+}
+function plainCell(cell) {
+  return Object.keys(cell).length === 1 && typeof cell.text === "string" ? cell.text : cell;
+}
+function cellOf(cell, span, regions, scope, reader, where) {
+  const properties = find(cell, "a:tcPr");
+  return { ...textOf4(cell, properties, regions, scope, reader, where), ...fillOf3(properties, regions, reader, where), ...bordersOf(properties, span, regions, reader, where) };
+}
+function textOf4(cell, properties, regions, scope, reader, where) {
+  const styles = regions.flatMap(({ style }) => find(style, "a:tcTxStyle") ?? []);
+  const reference = styles.map((style) => find(style, "a:fontRef")).find(Boolean);
+  const fontRef = styles.length ? { slot: reference?.getAttribute("idx") ?? "none", tone: styles.map((style) => toneIn(style, reader, undefined)).find(Boolean) ?? null } : null;
+  const flags = Object.fromEntries(["b", "i"].map((name) => [name, styles.map((style) => style.getAttribute(name)).find((value) => value === "on" || value === "off") === "on" ? 1 : 0]));
+  const body = find(cell, "a:txBody");
+  const paragraphs = body ? paragraphsIn(body, fontRef, scope, { ...reader, textStyles: [levels(cell, flags), ...reader.textStyles] }, where) : [];
+  const inset = sharedIndent(paragraphs, reader, where) / EMU_PER_PT;
+  if (properties?.getAttribute("vert") && properties.getAttribute("vert") !== "horz")
+    warnOnce(reader, `${where}\u6709\u7AD6\u6392\u7684\u683C\uFF0C\u642C\u6210\u4E86\u6A2A\u6392`);
+  const sides = ["marL", "marR", "marT", "marB"].map((name, k) => round5(number3(properties, name, k < 2 ? 91440 : 45720) / EMU_PER_PT));
+  const box = tidyProps({ v_alignment: ANCHOR6[properties?.getAttribute("anchor") ?? ""] ?? "top", margin: [sides[0] + inset, ...sides.slice(1)] });
+  if (isBlank(paragraphs))
+    return { text: "", ...paragraphs[0] ? { st: paragraphs[0].st } : {}, ...box };
+  const { content, props } = tidyText(paragraphs, false);
+  const only = content;
+  return { ...typeof content === "string" ? { text: content } : Object.keys(only).length === 1 && only.runs ? { runs: only.runs } : { text: Array.isArray(content) ? content : [content] }, ...props, ...box };
+}
+function levels(cell, flags) {
+  const list = make(cell.ownerDocument, "a:lstStyle");
+  for (let index = 1;index <= LEVELS2; index += 1)
+    sub(sub(list, `a:lvl${index}pPr`), "a:defRPr", flags);
+  return list;
+}
+function fillOf3(properties, regions, reader, where) {
+  const own = properties && elements(properties).find((node) => FILL_NAMES.has(node.localName ?? ""));
+  const fill = own ? readFill(own, reader, undefined) : regions.map(({ style }) => styleFill(style, reader)).find((found) => found !== undefined);
+  if (fill?.kind === "paint")
+    return { fill: fill.paint };
+  if (fill?.kind === "image" || fill?.kind === "unsupported")
+    warnOnce(reader, `${where}\u6709\u683C\u7528${fill.kind === "image" ? "\u56FE\u7247\u586B\u5145" : fill.what}\uFF0C\u586B\u5145\u6CA1\u642C`);
+  return {};
+}
+function styleFill(style, reader) {
+  const look = find(style, "a:tcStyle");
+  const holder = look && find(look, "a:fill"), reference = look && find(look, "a:fillRef");
+  const [own] = holder ? elements(holder) : [];
+  if (own)
+    return readFill(own, reader, undefined);
+  const entry = reference && styleEntry(reader, "a:fillStyleLst", number3(reference, "idx"));
+  return entry && readFill(entry, reader, toneIn(reference, reader, undefined));
+}
+function bordersOf(properties, span, regions, reader, where) {
+  const lines = SIDES5.flatMap(([side, tag, inside]) => {
+    const own = properties && find(properties, tag);
+    const line = own && elements(own).some((node) => FILL_NAMES.has(node.localName ?? "")) ? lineIn(own, undefined, reader) : regions.map((region) => regionLine(region, side, inside, span, reader)).find((found) => found !== undefined);
+    return line ? [[side, line]] : [];
+  });
+  if (!lines.length)
+    return {};
+  const [, main] = lines.reduce((best, item) => item[1].width > best[1].width ? item : best);
+  if (lines.some(([, line]) => line.stroke !== main.stroke))
+    warnOnce(reader, `${where}\u6709\u683C\u7684\u51E0\u6761\u8FB9\u7EBF\u989C\u8272\u4E0D\u4E00\u6837\uFF0C\u4E00\u683C\u53EA\u80FD\u6709\u4E00\u79CD\uFF0C\u7528\u4E86\u6700\u7C97\u90A3\u6761\u7684`);
+  if (lines.some(([, line]) => line.dashed))
+    warnOnce(reader, `${where}\u7684\u683C\u7EBF\u662F\u865A\u7EBF\uFF0C\u642C\u6210\u4E86\u5B9E\u7EBF`);
+  return { stroke: main.stroke, ...Object.fromEntries(lines.map(([side, { width }]) => [`bw_${side}`, width])) };
+}
+function lineIn(own, reference, reader) {
+  const { stroke, line_width: width, dash } = strokeOf(own, reference, reader);
+  return stroke === undefined ? null : { stroke, width: Number(width), dashed: dash !== undefined };
+}
+function regionLine({ style, span: region }, side, inside, span, reader) {
+  const look = find(style, "a:tcStyle"), borders = look && find(look, "a:tcBdr");
+  const holder = borders && find(borders, span[side] === region[side] ? `a:${side}` : inside);
+  return holder && lineIn(find(holder, "a:ln"), find(holder, "a:lnRef"), reader);
+}
+function regionsOf(table, rows, columns, reader, where) {
+  const properties = find(table, "a:tblPr");
+  const id = properties && find(properties, "a:tableStyleId")?.textContent?.trim();
+  if (!id)
+    return [];
+  const { pkg, part } = reader.presentation;
+  const [styles] = pkg.related(part, REL.tableStyles);
+  const style = styles && findAll(pkg.xml(styles).documentElement, "a:tblStyle").find((item) => item.getAttribute("styleId") === id);
+  if (!style) {
+    warnOnce(reader, `${where}\u7528\u7684\u8868\u683C\u6837\u5F0F\u6CA1\u6709\u5199\u5728\u6587\u4EF6\u91CC\uFF0C\u6837\u5F0F\u91CC\u7684\u5E95\u8272\u3001\u8FB9\u7EBF\u548C\u7C97\u4F53\u6CA1\u642C`);
+    return [];
+  }
+  const all = { top: 0, bottom: rows - 1, left: 0, right: columns - 1 };
+  const [firstRow, lastRow, firstCol, lastCol, bandRow, bandCol] = ["firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol"].map((name) => on(properties, name));
+  const row = (index) => ({ ...all, top: index, bottom: index }), column = (index) => ({ ...all, left: index, right: index });
+  const between = (from, to) => Array.from({ length: Math.max(0, to - from) }, (_, k) => [from + k, k % 2 ? 2 : 1]);
+  const spans = [
+    ...firstRow && firstCol ? [["nwCell", { top: 0, bottom: 0, left: 0, right: 0 }]] : [],
+    ...firstRow && lastCol ? [["neCell", { top: 0, bottom: 0, left: columns - 1, right: columns - 1 }]] : [],
+    ...lastRow && firstCol ? [["swCell", { top: rows - 1, bottom: rows - 1, left: 0, right: 0 }]] : [],
+    ...lastRow && lastCol ? [["seCell", { top: rows - 1, bottom: rows - 1, left: columns - 1, right: columns - 1 }]] : [],
+    ...firstRow ? [["firstRow", row(0)]] : [],
+    ...lastRow ? [["lastRow", row(rows - 1)]] : [],
+    ...firstCol ? [["firstCol", column(0)]] : [],
+    ...lastCol ? [["lastCol", column(columns - 1)]] : [],
+    ...bandCol ? between(firstCol ? 1 : 0, lastCol ? columns - 1 : columns).map(([index, turn]) => [`band${turn}V`, column(index)]) : [],
+    ...bandRow ? between(firstRow ? 1 : 0, lastRow ? rows - 1 : rows).map(([index, turn]) => [`band${turn}H`, row(index)]) : [],
+    ["wholeTbl", all]
+  ];
+  return spans.flatMap(([name, span]) => {
+    const part = find(style, `a:${name}`);
+    return part ? [{ style: part, span }] : [];
+  });
+}
 
-// src/deck/edit.ts
-import { existsSync as existsSync15, mkdirSync as mkdirSync6, readFileSync as readFileSync21, renameSync as renameSync7, writeFileSync as writeFileSync15 } from "fs";
-import { basename as basename9, dirname as dirname5, join as join17 } from "path";
+// src/pptx/slide.ts
+var PAGE_IMAGES = "assets/pages";
+var NEW_CHART = "http://schemas.microsoft.com/office/drawing/2014/chartex";
+var MEDIA = { videoFile: "\u89C6\u9891", audioFile: "\u58F0\u97F3", wavAudioFile: "\u58F0\u97F3", quickTimeFile: "\u89C6\u9891" };
+var MISSING = { st: "12pt, #666666", alignment: "center", v_alignment: "center", stroke: "#999999", line_width: 0.75, dash: "dashed", for: ["internal"] };
+function slideParts(presentation) {
+  return findAll(presentation.slideIdList(), "p:sldId").map((entry) => presentation.pkg.rel(presentation.part, entry.getAttributeNS(NS.r, "id") ?? "").target);
+}
+function readSlide(presentation, part, where, themeFor) {
+  const pkg = presentation.pkg;
+  const root = pkg.xml(part).documentElement;
+  const layout = pkg.related(part, REL.slideLayout)[0], master = pkg.related(layout, REL.slideMaster)[0];
+  const titles = [];
+  const used = new Set;
+  const read = (element, scope, reader) => {
+    const shape = core(element);
+    if (!nonVisual2(shape).placeholder || !["sp", "pic"].includes(shape.localName ?? ""))
+      return pageShape(element, scope, reader, used);
+    if (nonVisual2(shape).hidden || shape.localName === "sp" && !textIn(shape))
+      return [];
+    const from = heritage(presentation, layout, master, shape);
+    if (from.kind === "title")
+      titles.push(textIn(shape));
+    return pageShape(from.shape, scope, { ...reader, textStyles: [from.style, ...reader.textStyles.slice(1)] }, used);
+  };
+  const overriding = find(root, "p:clrMapOvr"), colors = overriding && find(overriding, "a:overrideClrMapping");
+  const reader = { ...readerOf(presentation, master, themeFor(master), { read, imageDir: PAGE_IMAGES, minor: themeFor().fonts.minor }), ...colors ? { clrMap: colors, local: true } : {} };
+  const scope = { part, where, frame: ROOT2, groupFill: undefined };
+  const ground = [part, ...colors ? [layout, master] : []].reduce((found, from) => found ?? background2(pkg.xml(from).documentElement, { ...scope, part: from }, reader), null);
+  if (colors)
+    reader.warnings.push(`${where}\u628A\u4E3B\u9898\u8272\u6362\u4E86\u7528\u6CD5\uFF08\u591A\u534A\u662F\u6DF1\u6D45\u5BF9\u8C03\uFF09\uFF0C\u8FD9\u4E00\u9875\u7684\u989C\u8272\u5199\u6210\u4E86\u5B9A\u6B7B\u7684\u989C\u8272\uFF0C\u6BCD\u7248\u548C\u7248\u5F0F\u4E0A\u7684\u4E1C\u897F\u6CA1\u8DDF\u7740\u6362`);
+  const say = (message) => warnOnce(reader, `${where}\uFF1A${message}`);
+  const drawn = elements(find(find(root, "p:cSld"), "p:spTree")).filter((element) => SHAPES.has(element.localName ?? "")).map((element) => ({ id: shapeId2(element), name: nonVisual2(core(element)).name, shape: core(element), blocks: read(element, scope, reader) }));
+  const blocks = moved(root, drawn, say);
+  return {
+    layout,
+    hidden: root.getAttribute("show") === "0",
+    master: root.getAttribute("showMasterSp") !== "0",
+    title: titles[0] ?? null,
+    bg: ground !== null && "paint" in ground ? ground.paint : null,
+    blocks: ground !== null && "image" in ground ? [backdrop(ground.image, presentation, reader, where), ...blocks] : blocks,
+    notes: notesOf2(presentation.notes({ part, root })),
+    transition: transitionIn(root, say),
+    images: reader.images,
+    kept: reader.kept,
+    warnings: reader.warnings
+  };
+}
+function backdrop(image, presentation, reader, where) {
+  reader.warnings.push(`${where}\u7684\u5E95\u56FE\u642C\u6210\u4E86\u4E00\u5F20\u94FA\u6EE1\u6574\u9875\u7684\u56FE\u7247\uFF0C\u4F1A\u76D6\u4F4F\u6BCD\u7248\u548C\u7248\u5F0F\u4E0A\u7684\u4E1C\u897F`);
+  return { id: "bg", image, bbox: [0, 0, ...presentation.slideSize().map((size) => size * ROOT2.sx)] };
+}
+function pageShape(element, scope, reader, used) {
+  const shape = core(element);
+  const { name, hidden } = nonVisual2(shape);
+  if (hidden)
+    return [];
+  const id = shapeId2(element);
+  const fresh = () => {
+    let key = `b${id}`;
+    for (let k = 2;used.has(key); k += 1)
+      key = `b${id}_${k}`;
+    used.add(key);
+    return key;
+  };
+  try {
+    const blocks = drawnFrom(element, scope, reader).map((block) => tidy({ id: fresh(), ...block }));
+    unsaid(shape, label3(shape, scope), reader);
+    return blocks;
+  } catch (error) {
+    if (!(error instanceof Unreadable))
+      throw error;
+    reader.kept.push({ id, name: name || error.message, why: error.message });
+    return [{ id: fresh(), rect: `${error.message}${name ? `\u300C${name}\u300D` : ""}\u6CA1\u642C\u8FC7\u6765`, bbox: boxOf2(shape, scope), ...MISSING }].map(tidy);
+  }
+}
+function drawnFrom(element, scope, reader) {
+  const frame = core(element);
+  const data = frame.localName === "graphicFrame" ? frame.getElementsByTagNameNS(NS.a, "graphicData")[0] : undefined;
+  if (data?.getAttribute("uri") === NEW_CHART)
+    throw new Unreadable("\u65B0\u5F0F\u56FE\u8868\uFF08\u7011\u5E03\u56FE\u3001\u6F0F\u6597\u56FE\u8FD9\u4E00\u7C7B\uFF09");
+  const table = data && find(data, "a:tbl");
+  if (table)
+    return readTable(frame, table, scope, reader);
+  return data && find(data, "c:chart") ? readChart(frame, scope, reader) : readShape(element, scope, reader);
+}
+function unsaid(shape, where, reader) {
+  const info = elements(shape)[0];
+  if (!info)
+    return;
+  const media = [...walk(info)].find((node) => MEDIA[node.localName ?? ""]);
+  if (media)
+    warnOnce(reader, `${where}\u662F${MEDIA[media.localName]}\uFF0C\u53EA\u642C\u4E86\u5C01\u9762\u56FE`);
+  const properties = find(info, "p:cNvPr"), link = properties && find(properties, "a:hlinkClick");
+  if (link && !link.getAttribute("action")?.includes("media"))
+    warnOnce(reader, `${where}\u70B9\u4E86\u4F1A\u8DF3\u8F6C\uFF0C\u8DF3\u8F6C\u6CA1\u642C`);
+}
+function tidy(block) {
+  return Array.isArray(block.bbox) ? { ...block, bbox: block.bbox.map((value) => Math.round(Number(value) * 100) / 100) } : block;
+}
+function notesOf2(root) {
+  const body = root && [...walk(root)].find((node) => node.localName === "sp" && find(find(elements(node)[0], "p:nvPr"), "p:ph")?.getAttribute("type") === "body");
+  const text = body && find(body, "p:txBody");
+  const lines = (text ? findAll(text, "a:p") : []).map((paragraph) => elements(paragraph).map((part) => part.localName === "br" ? `
+` : find(part, "a:t")?.textContent ?? "").join(""));
+  return lines.join(`
+`).trim();
+}
+
+// src/forge/pages.ts
+import { readFileSync as readFileSync20, renameSync as renameSync7 } from "fs";
+import { join as join17 } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual5 } from "util";
 
 // src/deck/pages.ts
-import { existsSync as existsSync14, readdirSync as readdirSync9, readFileSync as readFileSync20, renameSync as renameSync6, unlinkSync as unlinkSync2, writeFileSync as writeFileSync14 } from "fs";
-import { basename as basename8, join as join16 } from "path";
+import { existsSync as existsSync14, readdirSync as readdirSync10, readFileSync as readFileSync19, renameSync as renameSync6, unlinkSync as unlinkSync2, writeFileSync as writeFileSync13 } from "fs";
+import { basename as basename7, join as join16 } from "path";
 import { getSystemErrorMessage as getSystemErrorMessage2 } from "util";
 class Conflict extends DeckError {
   current;
@@ -30010,7 +30934,7 @@ var AUDIENCE_NAMES = new Map([["internal", "\u81EA\u5DF1\u4EBA"], ["external", "
 var NUMBERED = new RegExp(`^${DIGIT2}+([-_])`, "u");
 var LEFT_OVER = /^\.[\s\S]*\.(?:moving|tmp)$/;
 function listed3(dir) {
-  return existsSync14(dir) ? readdirSync9(dir) : [];
+  return existsSync14(dir) ? readdirSync10(dir) : [];
 }
 function sameList(a, b) {
   return a === null || b === null ? a === b : a.length === b.length && a.every((x, k) => x === b[k]);
@@ -30024,7 +30948,7 @@ function renumber(order, files, ext) {
 }
 function writePage(dir, fileName, text) {
   const tmp = join16(dir, `.${fileName}.tmp`);
-  writeFileSync14(tmp, text);
+  writeFileSync13(tmp, text);
   renameSync6(tmp, join16(dir, fileName));
 }
 function renameFiles(dir, moves) {
@@ -30044,8 +30968,8 @@ function putBack(dir, snap, ext) {
   }
   for (const [name, data] of snap) {
     const path = join16(dir, name);
-    if (!existsSync14(path) || !readFileSync20(path).equals(data))
-      writeFileSync14(path, data);
+    if (!existsSync14(path) || !readFileSync19(path).equals(data))
+      writeFileSync13(path, data);
   }
 }
 function isSystemError2(e) {
@@ -30055,12 +30979,12 @@ function strerror2(e) {
   const said = getSystemErrorMessage2(e.errno);
   return said ? said[0].toUpperCase() + said.slice(1) : String(e);
 }
-function numbered(items, ext) {
+function numbered2(items, ext) {
   return renumber(items.map((i) => i.name), new Map(items.map((i) => [i.name, i.kind === "added" ? i.like : i.file])), ext);
 }
-function writeList(root, items, ext = ".html", target = numbered(items, ext)) {
+function writeList(root, items, ext = ".html", target = numbered2(items, ext)) {
   const dir = join16(root, "pages");
-  const snap = new Map(listed3(dir).filter((n) => n.endsWith(ext)).map((n) => [n, readFileSync20(join16(dir, n))]));
+  const snap = new Map(listed3(dir).filter((n) => n.endsWith(ext)).map((n) => [n, readFileSync19(join16(dir, n))]));
   const onDisk = items.filter((i) => i.kind !== "added");
   const keep = new Set(onDisk.map((i) => i.file));
   let step = STEPS[0];
@@ -30108,7 +31032,7 @@ function commentNames(root) {
   let state = {};
   try {
     if (existsSync14(f))
-      state = parse(readFileSync20(f, "utf8"));
+      state = parse(readFileSync19(f, "utf8"));
   } catch (e) {
     if (!(e instanceof SyntaxError))
       throw e;
@@ -30129,7 +31053,455 @@ function listChanged(base, now) {
   return [more.length ? "\u591A\u4E86 " + more.join("\u3001") : "", less.length ? "\u5C11\u4E86 " + less.join("\u3001") : ""].filter(Boolean).join("\uFF0C") || "\u987A\u5E8F\u53D8\u4E86";
 }
 
+// src/forge/shape.ts
+var isObject2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var wrong = (v, want) => ({ at: "", says: `${v === undefined ? "\u6CA1\u5199" : "\u4E0D\u5BF9"}\uFF0C\u8981\u5199\u6210${want}` });
+function shape3(fault) {
+  return { fault, fits: (v) => fault(v) === null };
+}
+function leaf(want, is) {
+  return shape3((v) => is(v) ? null : wrong(v, want));
+}
+var text3 = leaf("\u4E00\u4E32\u5B57", (v) => typeof v === "string");
+var textOrNull = leaf("\u4E00\u4E32\u5B57\u6216 null", (v) => typeof v === "string" || v === null);
+var number4 = leaf("\u4E00\u4E2A\u6570", (v) => typeof v === "number");
+var raw = leaf(" {\u2026}", (v) => isObject2(v));
+var source = leaf("\u8FD9\u4E00\u9875\u7684\u6E90\u6587\u4EF6\uFF1A\u4E00\u6574\u6BB5\u5408\u6CD5\u7684 JSON {\u2026}", (v) => {
+  try {
+    return typeof v === "string" && isObject2(JSON.parse(v));
+  } catch (e) {
+    if (!(e instanceof SyntaxError))
+      throw e;
+    return false;
+  }
+});
+var json = leaf("\u4E00\u4E2A\u503C", (v) => v !== undefined);
+function oneOf(values) {
+  return leaf(` ${values.join("\u3001")}`, (v) => values.some((x) => x === v));
+}
+function maybe(inner) {
+  return shape3((v) => v === undefined ? null : inner.fault(v));
+}
+function object2(fields) {
+  return shape3((v) => {
+    if (!isObject2(v))
+      return wrong(v, " {\u2026}");
+    for (const [key, inner] of Object.entries(fields)) {
+      const fault = inner.fault(v[key]);
+      if (fault)
+        return { at: `\u7684 ${key} ${fault.at}`, says: fault.says };
+    }
+    return null;
+  });
+}
+function list4(inner) {
+  return shape3((v) => {
+    if (!Array.isArray(v))
+      return wrong(v, "\u5217\u8868 [\u2026]");
+    for (const [k, item] of v.entries()) {
+      const fault = inner.fault(item);
+      if (fault)
+        return { at: `\u7B2C ${k + 1} \u9879${fault.at}`, says: fault.says };
+    }
+    return null;
+  });
+}
+function rule(inner, broken) {
+  return shape3((v) => inner.fits(v) ? broken(v) : inner.fault(v));
+}
+
+// src/forge/pages.ts
+var DIR = "pages/";
+var EXT = ".forge";
+var PAGES = object2({ before: list4(text3), after: list4(text3), body: maybe(source), of: maybe(text3), moved: maybe(list4(text3)) });
+var short = (file) => file.slice(DIR.length);
+var sameList2 = (a, b) => a.length === b.length && a.every((x, k) => x === b[k]);
+function pagesNow(root) {
+  return pageFiles(root).map((f) => DIR + f);
+}
+function readPages(root) {
+  const now = pagesNow(root), clash = duplicates(now);
+  if (clash)
+    throw new Conflict(clash);
+  return now;
+}
+function movedPages(before, after) {
+  const alone = (files, file) => files.filter((f) => pageName(f) === pageName(file)).length === 1;
+  return Object.fromEntries(before.filter((f) => !after.includes(f) && alone(before, f) && alone(after, f)).map((f) => [f, after.find((x) => pageName(x) === pageName(f))]));
+}
+function pagesSeen(root, seen) {
+  const now = readPages(root), changed = listChanged(seen, now);
+  if (changed)
+    throw new Conflict(`\u7A3F\u5B50\u7684\u9875\u5728\u8FD9\u671F\u95F4\u53D8\u4E86\uFF08${changed}\uFF09\uFF0C\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\u3002\u5237\u65B0\u770B\u5230\u65B0\u5185\u5BB9\u518D\u6539`);
+  return now;
+}
+function namesUsed(root, history) {
+  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver(root), ...history.filter((c) => c.file.startsWith(DIR)).map((c) => pageName(c.file))])];
+}
+function blankPage(langs, layout) {
+  return { ...layout === null ? {} : { layout }, ...Object.fromEntries(langs.map((l) => [l, { blocks: [] }])) };
+}
+function leftOver(root, langs, pages) {
+  checkLeft(configOf(root, langs), pages.map((p) => [p.hidden === true, Array.isArray(p.for) ? p.for : null]));
+}
+function stepAside(root, list) {
+  const folded = (file) => pageName(file).normalize().toLowerCase();
+  const made = list.filter((p) => p.text !== undefined), aside = new Map(pagesNow(root).flatMap((f) => made.some((p) => folded(p.file) === folded(f)) ? [[f, `${f.slice(0, -EXT.length)}~${EXT}`]] : []));
+  for (const [from, to] of aside)
+    renameSync7(join17(root, from), join17(root, to));
+  return { at: (file) => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync7(join17(root, to), join17(root, from))) };
+}
+function writePages(root, list, files) {
+  const named = files && new Map(files.map((f) => [pageName(f), short(f)])), aside = stepAside(root, list);
+  let target;
+  try {
+    target = writeList(root, list.map((p) => {
+      const name = pageName(p.file);
+      return p.text === undefined ? { kind: "kept", name, file: short(aside.at(p.file)) } : { kind: "added", name, text: p.text, like: p.like ? short(p.like) : null };
+    }), EXT, named);
+  } catch (e) {
+    aside.back();
+    throw e;
+  }
+  const now = list.map((p) => DIR + target.get(pageName(p.file)));
+  return { pages: now, moves: Object.fromEntries(list.flatMap((p, k) => p.file === now[k] ? [] : [[p.file, now[k]]])) };
+}
+function sameJson(a, b) {
+  try {
+    return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b));
+  } catch (e) {
+    if (!(e instanceof SyntaxError))
+      throw e;
+    return false;
+  }
+}
+function reordered(here, now, want, later) {
+  const names = now.map(pageName), slots = here.flatMap((f, k) => names.includes(pageName(f)) ? [k] : []);
+  if (!sameList2(slots.map((k) => pageName(here[k])), names))
+    throw later("\u9875\u7684\u987A\u5E8F");
+  const out = here.map((file) => ({ file })), byName = new Map(here.map((f) => [pageName(f), f]));
+  want.forEach((f, k) => out[slots[k]] = { file: byName.get(pageName(f)) });
+  return out;
+}
+function rewindPages(root, here, { file, pages }, op, forward, verb) {
+  const [now, want] = forward ? [pages.before, pages.after] : [pages.after, pages.before], name = pageName(file);
+  const later = (what) => new Conflict(`${what}\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
+  const files = sameList2(here, now) ? want : undefined;
+  if (op === "page-order")
+    return { list: reordered(here, now, want, later), files, back: false };
+  const at = here.findIndex((f) => pageName(f) === name), list = here.map((f) => ({ file: f }));
+  if (op !== "page-del" === forward) {
+    if (at >= 0)
+      throw new Conflict(`\u73B0\u5728\u6709\u4E00\u9875\u4E5F\u53EB ${name}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6539\u6389\u90A3\u4E00\u9875\u7684\u540D\u5B57\u6216\u5220\u6389\u5B83`);
+    const names = here.map(pageName), before = want.map(pageName), prev = before.slice(0, before.indexOf(name)).reverse().find((n) => names.includes(n));
+    list.splice(prev === undefined ? 0 : names.indexOf(prev) + 1, 0, { file, text: pages.body, like: file });
+    return { list, files, back: true };
+  }
+  if (at < 0)
+    throw new Conflict(`${name} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
+  if (!sameJson(readFileSync20(join17(root, here[at]), "utf8"), pages.body))
+    throw later(`${name} \u8FD9\u4E00\u9875`);
+  list.splice(at, 1);
+  return { list, files, back: false };
+}
+function turnedList(here, { before: now, after: want, bodies }, rawOf, verb) {
+  const later = (what) => new Conflict(`${what}\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
+  const names = here.map(pageName), nowNames = now.map(pageName), wantNames = want.map(pageName);
+  const gone = nowNames.filter((n) => !wantNames.includes(n)), back = want.filter((f) => !nowNames.includes(pageName(f)));
+  for (const name of gone)
+    if (!names.includes(name) || !isDeepStrictEqual5(rawOf(name), JSON.parse(bodies[name])))
+      throw later(`${name} \u8FD9\u4E00\u9875`);
+  for (const f of back)
+    if (names.includes(pageName(f)))
+      throw new Conflict(`\u73B0\u5728\u6709\u4E00\u9875\u4E5F\u53EB ${pageName(f)}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6539\u6389\u90A3\u4E00\u9875\u7684\u540D\u5B57\u6216\u5220\u6389\u5B83`);
+  const stay = (files) => files.filter((f) => nowNames.includes(pageName(f)) && wantNames.includes(pageName(f)));
+  const left = here.filter((f) => !gone.includes(pageName(f)));
+  const list = sameList2(stay(now).map(pageName), stay(want).map(pageName)) ? left.map((file) => ({ file })) : reordered(left, stay(now), stay(want), later);
+  for (const file of back) {
+    const prev = wantNames.slice(0, wantNames.indexOf(pageName(file))).reverse().find((n) => list.some((p) => pageName(p.file) === n));
+    list.splice(prev === undefined ? 0 : list.findIndex((p) => pageName(p.file) === prev) + 1, 0, { file, text: bodies[pageName(file)], like: file });
+  }
+  return { list, files: sameList2(here, now) ? [...want] : undefined };
+}
+function pagesLabel(op, pages) {
+  return op === "page-del" ? "\u5220\u6389\u8FD9\u4E00\u9875" : op === "page-copy" ? `\u7167 ${pages.of} \u590D\u5236` : op === "page-order" ? `\u8C03\u4E86\u987A\u5E8F\uFF1A\u632A\u4E86 ${pages.moved.join("\u3001")}` : "\u65B0\u5EFA\u7A7A\u767D\u9875";
+}
+function layoutIn(body) {
+  return JSON.parse(body).layout;
+}
+
+// src/forge/importdeck.ts
+var NAME_LENGTH = 24;
+var UNNAMED = new RegExp(`[^${WORD_CHARS}]+`, "gu");
+function opened(given, read, broken) {
+  try {
+    return read();
+  } catch (error) {
+    if (!broken(error))
+      throw error;
+    throw new DeckError(`\u6253\u4E0D\u5F00\u539F\u7A3F ${given}\uFF1A${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+function readSource(path, given, lang) {
+  const presentation = opened(given, () => Presentation.open(readFileSync21(path), path), () => true);
+  const parts = slideParts(presentation);
+  if (!parts.length)
+    throw new DeckError(`\u539F\u7A3F ${given} \u91CC\u4E00\u9875\u90FD\u6CA1\u6709\u3002\u53EA\u8981\u5B83\u7684\u6BCD\u7248\u548C\u7248\u5F0F\uFF0C\u5148\u65B0\u5EFA\u7A3F\u5B50\uFF0C\u518D\u8DD1 import-template`);
+  const slides = opened(given, () => parts.map((part, k) => readSlide(presentation, part, `\u7B2C ${k + 1} \u9875`, (master) => themeOf(presentation, [lang], master))), (error) => error instanceof $ParseError);
+  return { presentation, slides };
+}
+function importSlides(root, { presentation, slides }, print = (line) => console.log(line)) {
+  const say = (line) => print(line.replace(/\s*\n\s*/g, " "));
+  const deck = JSON.parse(readFileSync21(join18(root, DECK_FILE), "utf8"));
+  const lang = deck.langs[0];
+  const named = new Map(Object.entries(isRaw3(deck.layouts) ? deck.layouts : {}).map(([name, layer]) => [refKey(layer.from), name]));
+  const layouts = new Map(listed2(presentation).map(([layout, from]) => [layout.part, named.get(refKey(from))]));
+  for (const slide of slides)
+    for (const [key, image] of slide.images) {
+      const file = join18(root, ...key.split("/"));
+      mkdirSync7(dirname6(file), { recursive: true });
+      writeFileSync14(file, image.bytes);
+    }
+  mkdirSync7(join18(root, "pages"), { recursive: true });
+  const names = pageNames(slides.map((slide) => slide.title));
+  writePages(root, slides.map((slide, k) => ({ file: `pages/00-${names[k]}.forge`, text: formatForge(pageOf(slide, layouts.get(slide.layout), lang)) })));
+  report3(slides, say);
+  return slides.length;
+}
+var carried = ({ transition }) => TRANSITIONS2.includes(transition);
+function pageOf(slide, layout, lang) {
+  return {
+    layout,
+    ...slide.hidden ? { hidden: true } : {},
+    ...slide.master ? {} : { master: false },
+    ...carried(slide) ? { transition: slide.transition } : {},
+    ...slide.bg === null ? {} : { bg_color: slide.bg },
+    [lang]: { ...slide.title === null ? {} : { title: slide.title }, blocks: slide.blocks, ...slide.notes ? { notes: [{ text: slide.notes }] } : {} }
+  };
+}
+function pageNames(titles) {
+  const used = new Set;
+  return titles.map((title) => {
+    const base = Array.from((title ?? "").normalize().replace(UNNAMED, "-")).slice(0, NAME_LENGTH).join("").replace(/^-+|-+$/g, "") || "page";
+    let name = base;
+    for (let k = 2;used.has(name.toLowerCase()); k++)
+      name = `${base}-${k}`;
+    used.add(name.toLowerCase());
+    return name;
+  });
+}
+function report3(slides, say) {
+  const hidden = slides.filter((slide) => slide.hidden).length;
+  const missed = slides.reduce((sum, slide) => sum + slide.kept.length, 0);
+  say(`\u642C\u4E86 ${slides.length} \u9875${hidden ? `\uFF0C\u5176\u4E2D ${hidden} \u9875\u662F\u9690\u85CF\u7684` : ""}\u3002${missed ? `\u6709 ${missed} \u5757\u6CA1\u642C\u8FC7\u6765\uFF0C\u9875\u9762\u4E0A\u539F\u6765\u7684\u4F4D\u7F6E\u653E\u4E86\u865A\u7EBF\u6846\uFF0C\u53EA\u6709\u5BF9\u5185\u7248\u770B\u5F97\u5230` : "\u6BCF\u4E00\u5757\u90FD\u642C\u8FC7\u6765\u4E86"}`);
+  slides.forEach((slide, k) => {
+    say(`\u7B2C ${k + 1} \u9875${slide.title === null ? "" : `\u300C${slide.title}\u300D`}\uFF1A\u642C\u4E86 ${slide.blocks.filter((block) => block.for === undefined).length} \u5757${slide.kept.length ? `\uFF0C\u6CA1\u642C ${slide.kept.length} \u5757` : ""}${slide.notes ? "\uFF0C\u6709\u8BB2\u7A3F" : ""}`);
+    for (const { name, why } of slide.kept)
+      say(`  \u6CA1\u642C\uFF1A\u7B2C ${k + 1} \u9875\u7684\u300C${name}\u300D\uFF0C${why}`);
+    if (slide.transition !== null && !carried(slide))
+      say(`  \u6CE8\u610F\uFF0C\u7B2C ${k + 1} \u9875\uFF1A\u7FFB\u9875\u6548\u679C\u300C${slide.transition}\u300D\u6CA1\u6709\u5BF9\u5E94\u7684\uFF0C\u6CA1\u642C`);
+    for (const warning of slide.warnings)
+      say(`  \u6CE8\u610F\uFF0C${warning}`);
+  });
+}
+
+// src/forge/newdeck.ts
+var NEW_USAGE = "\u7528\u6CD5\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.js new <\u7A3F\u5B50\u76EE\u5F55> [--title \u6807\u9898] [--langs zh,en] [--from \u539F\u7A3F.pptx]";
+var SHELL_DIR = "assets/tpl";
+var UPGRADE_USAGE = "\u7528\u6CD5\uFF1Abun <\u6280\u80FD\u76EE\u5F55>/skeleton/cli.js upgrade <\u7A3F\u5B50\u76EE\u5F55>";
+function readJson2(path) {
+  return JSON.parse(readFileSync22(path, "utf8"));
+}
+function keepLangs(deck, langs) {
+  const path = join19(deck, DECK_FILE);
+  const raw = readJson2(path);
+  const offered = raw.langs;
+  const missing = langs.filter((l) => !offered.includes(l));
+  if (missing.length)
+    throw new UsageError(`${NEW_USAGE}
+\u793A\u8303\u7A3F\u7684\u8BED\u8A00\u662F ${offered.join("\u3001")}\uFF0C--langs \u4ECE\u91CC\u9762\u9009\uFF1A\u6CA1\u6709 ${missing.join("\u3001")}`);
+  const only = (side) => Object.fromEntries(Object.entries(side).filter(([k]) => !offered.includes(k) || langs.includes(k)));
+  raw.langs = langs;
+  if (raw.master)
+    raw.master = Object.fromEntries(langs.map((l) => [l, raw.master[l]]));
+  writeFileSync15(path, formatForge(raw));
+  for (const file of readdirSync11(join19(deck, "pages"))) {
+    const page = join19(deck, "pages", file);
+    writeFileSync15(page, formatForge(only(readJson2(page))));
+  }
+}
+async function create(skill, argv) {
+  const { values, positionals } = parseArgs2({ args: argv, allowPositionals: true, options: { title: { type: "string" }, langs: { type: "string" }, from: { type: "string" } } });
+  if (positionals.length !== 1)
+    throw new UsageError(`${NEW_USAGE}
+\u8981\u7ED9\u4E00\u4E2A\u7A3F\u5B50\u76EE\u5F55`);
+  const deck = resolved2(positionals[0]);
+  const langs = values.langs?.split(",").map((l) => l.trim()).filter(Boolean) ?? null;
+  if (langs !== null && !langs.length)
+    throw new UsageError(`${NEW_USAGE}
+--langs \u91CC\u4E00\u79CD\u8BED\u8A00\u90FD\u6CA1\u5199\u3002\u7528\u9017\u53F7\u9694\u5F00\uFF0C\u7B2C\u4E00\u79CD\u662F\u9ED8\u8BA4\u8BED\u8A00\uFF0C\u5982 --langs zh,en`);
+  if (existsSync15(deck) && readdirSync11(deck).length)
+    throw new DeckError(`\u76EE\u5F55\u5DF2\u6709\u5185\u5BB9\uFF0C\u4E0D\u8986\u76D6\uFF1A${deck}`);
+  if (!Bun.which("git"))
+    throw new DeckError("\u65B0\u5EFA\u7A3F\u5B50\u8981\u7528 git\uFF0C\u8FD9\u53F0\u7535\u8111\u4E0A\u6CA1\u627E\u5230\u3002\u5148\u88C5 git\uFF08macOS \u4E0A\u8DD1 xcode-select --install\uFF09\uFF0C\u518D\u65B0\u5EFA");
+  const title = values.title || basename8(deck);
+  if (values.from !== undefined) {
+    if (langs !== null && langs.length > 1)
+      throw new UsageError(`${NEW_USAGE}
+\u4ECE PPTX \u5BFC\u5165\u7684\u7A3F\u5B50\u53EA\u6709\u4E00\u79CD\u8BED\u8A00\uFF0C--langs \u53EA\u5199\u5B83\u7684\u90A3\u4E00\u79CD\uFF0C\u5982 --langs en`);
+    const pages = importDeck(skill, deck, title, langs?.[0] ?? "zh", values.from);
+    await started(skill, deck, `\u4ECE PPTX \u5BFC\u5165 ${pages} \u9875`);
+    console.log(`\u7A3F\u5B50\u5EFA\u597D\u4E86\uFF1A${deck}
+\u6253\u5F00 ${join19(deck, "index.html")} \u5BF9\u7740\u539F\u7A3F\u770B\u4E00\u904D\u3002\u6539\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/forge-conventions.md\u3002`);
+    return;
+  }
+  cpSync2(join19(skill, "template"), deck, { recursive: true, filter: (src) => !SKIP.has(basename8(src)) });
+  copySkeleton(skill, deck);
+  if (langs !== null)
+    keepLangs(deck, langs);
+  const cfgPath = join19(deck, "deck.json");
+  writeFileSync15(cfgPath, JSON.stringify({ ...readJson2(cfgPath), title }, null, 2) + `
+`);
+  await started(skill, deck, "\u5E26\u793A\u8303\u9875");
+  console.log(`\u7A3F\u5B50\u5EFA\u597D\u4E86\uFF1A${deck}
+\u6253\u5F00 ${join19(deck, "index.html")} \u770B\u793A\u8303\u9875\u3002\u5199\u9875\u9762\u524D\u5148\u8BFB\u6280\u80FD\u91CC\u7684 references/forge-conventions.md\u3002`);
+}
+async function started(skill, deck, what) {
+  writeFileSync15(join19(deck, ".gitignore"), `.DS_Store
+`);
+  run(["git", "init", "-q"], deck);
+  await build(deck, null);
+  run(["git", "add", "-A"], deck);
+  run(["git", "commit", "-q", "-m", `\u5EFA\u7A3F\uFF1A\u9AA8\u67B6 ${versionOf2(skill)}\uFF0C${what}`], deck);
+}
+function importDeck(skill, deck, title, lang, given) {
+  const source = resolve6(given);
+  if (!existsSync15(source) || !statSync9(source).isFile())
+    throw new DeckError(`\u627E\u4E0D\u5230\u539F\u7A3F\uFF1A${given}`);
+  const read = readSource(source, given, lang);
+  const [width, height] = read.presentation.slideSize().map((size) => size / EMU_PER_PT);
+  const shell = join19(deck, SHELL_DIR, basename8(source));
+  mkdirSync8(join19(deck, SHELL_DIR), { recursive: true });
+  copyFileSync(source, shell);
+  copySkeleton(skill, deck);
+  writeFileSync15(join19(deck, "deck.json"), JSON.stringify({ title }, null, 2) + `
+`);
+  writeFileSync15(join19(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
+  importTemplate(deck, shell, false, (line) => console.log(line.replaceAll(`${deck}/`, "")));
+  return importSlides(deck, read);
+}
+async function upgrade(skill, argv) {
+  const { positionals } = parseArgs2({ args: argv, allowPositionals: true, options: {} });
+  if (positionals.length !== 1)
+    throw new UsageError(`${UPGRADE_USAGE}
+\u8981\u7ED9\u4E00\u4E2A\u7A3F\u5B50\u76EE\u5F55`);
+  const deck = resolved2(positionals[0]);
+  const skel = join19(deck, "skeleton");
+  if (!existsSync15(join19(skel, "VERSION")) || !existsSync15(join19(deck, DECK_FILE)))
+    throw new DeckError(`\u8FD9\u4E0D\u662F\u7528 forge \u7248\u9AA8\u67B6\u5EFA\u7684\u7A3F\u5B50\uFF08\u6CA1\u6709 skeleton/VERSION \u6216 ${DECK_FILE}\uFF09\uFF1A${deck}`);
+  const status = Bun.spawnSync(["git", "status", "--porcelain", "--", "skeleton"], { cwd: deck, stderr: "pipe" });
+  if (status.exitCode !== 0)
+    throw new DeckError(`\u7A3F\u5B50\u76EE\u5F55\u4E0D\u662F git \u4ED3\u5E93\uFF0C\u4E0D\u5347\u7EA7\uFF1A${deck}`);
+  if (status.stdout.toString().trim())
+    throw new DeckError(`skeleton/ \u91CC\u6709\u6CA1\u63D0\u4EA4\u7684\u6539\u52A8\uFF0C\u5148\u63D0\u4EA4\u6216\u8FD8\u539F\u518D\u5347\u7EA7\uFF1A
+` + status.stdout.toString());
+  const old = readFileSync22(join19(skel, "VERSION"), "utf8").trim();
+  rmSync6(skel, { recursive: true, force: true });
+  copySkeleton(skill, deck);
+  await build(deck, null);
+  console.log(`\u9AA8\u67B6 ${old} \u2192 ${versionOf2(skill)}\uFF0Cindex.html \u5DF2\u91CD\u62FC\u3002\u6253\u5F00\u770B\u4E00\u773C\uFF0C\u6CA1\u95EE\u9898\u518D\u63D0\u4EA4\u3002`);
+}
+
+// src/forge/pdf.ts
+import { renameSync as renameSync8, writeFileSync as writeFileSync16 } from "fs";
+import { join as join20 } from "path";
+
+// src/deck/topdf.ts
+var WIDE_IN = [40 / 3, 7.5];
+var PRINT = "@page{margin:0}" + "html,body{margin:0!important;padding:0!important;width:1920px!important;height:auto!important;overflow:visible!important}" + "body>*:not(#stage){display:none!important}" + "#stage{position:static!important;transform:none!important;width:1920px!important;height:auto!important}" + "#stage>*:not(.pdf){display:none!important}" + ".slide.pdf{display:block!important;position:relative!important;break-inside:avoid}" + ".slide.pdf~.slide.pdf{break-before:page}" + "[data-ppt=skip]{visibility:hidden!important}" + "*,*::before,*::after{animation:none!important;transition:none!important}";
+var lay = (lang) => `(async function(){
+  var css=document.createElement('style');css.textContent=${JSON.stringify(PRINT)};document.head.appendChild(css);
+  document.documentElement.lang=${JSON.stringify(lang)};
+  var slides=[].slice.call(document.querySelectorAll('#stage>.slide[lang=${JSON.stringify(lang)}]'));
+  [].forEach.call(document.querySelectorAll('#stage>.slide.on'),function(s){s.classList.remove('on')});
+  slides.forEach(function(s){s.classList.add('pdf','on')});
+  var faces=[];document.fonts.forEach(function(f){faces.push(f.load().catch(function(){}))});
+  await Promise.all(faces);await document.fonts.ready;
+  await Promise.all([].map.call(document.images,function(i){return i.decode().catch(function(){})}));
+  var shown=function(v){return v.checkVisibility({visibilityProperty:true})};
+  await Promise.all([].filter.call(document.querySelectorAll('video'),shown).map(function(v){return new Promise(function(r){
+    v.pause();v.controls=false;v.preload='auto';v.addEventListener('error',r,{once:true});setTimeout(r,10000);v.requestVideoFrameCallback(function(){r()});v.currentTime=0})}));
+  await new Promise(function(r){requestAnimationFrame(function(){requestAnimationFrame(r)})});
+  return {count:slides.length,videos:slides.map(function(s,k){return [].some.call(s.querySelectorAll('video'),shown)&&[k+1,s.getAttribute('data-page')]}).filter(Boolean)}})()`;
+
+// src/forge/pdf.ts
+var POINTS_PER_INCH = 72;
+var CSS_PX_PER_INCH = 96;
+var fitted = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
+async function pdf(root, vid, lang, output, keep) {
+  const deck = loadDeck(root);
+  requireImported(deck);
+  stampIds(deck, (line) => console.log(line));
+  const view = versionOf(deck, vid);
+  if (lang && !deck.langs.includes(lang))
+    throw new DeckError(`deck.forge \u7684 langs \u91CC\u6CA1\u6709 ${lang}`);
+  const langs = lang ? [lang] : deck.langs;
+  if (output !== null && langs.length > 1)
+    throw new DeckError("-o \u53EA\u80FD\u548C --lang \u4E00\u8D77\u7528\uFF1A\u4E00\u79CD\u8BED\u8A00\u4E00\u4E2A\u6587\u4EF6");
+  const scratch = workDir("deck-pdf-");
+  try {
+    const [html, info] = await assemble2(deck, vid, false);
+    const [width, height] = info.size;
+    for (const w of info.warnings)
+      console.log("\u6CE8\u610F\uFF0C" + w);
+    const page = join20(scratch.path, "print.html");
+    writeFileSync16(page, html);
+    const chrome = Chrome.within(scratch.path);
+    try {
+      const s = await openPage(chrome);
+      await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, s);
+      for (const l of langs) {
+        await load2(chrome, s, page, l, "");
+        const { count } = await evaluate2(chrome, s, lay(l));
+        await evaluate2(chrome, s, fitted(width));
+        const printed = await chrome.call("Page.printToPDF", {
+          paperWidth: width / SCALE / POINTS_PER_INCH,
+          paperHeight: height / SCALE / POINTS_PER_INCH,
+          marginTop: 0,
+          marginBottom: 0,
+          marginLeft: 0,
+          marginRight: 0,
+          scale: CSS_PX_PER_INCH / POINTS_PER_INCH / SCALE,
+          printBackground: true,
+          preferCSSPageSize: false
+        }, s, 600);
+        const out = output !== null ? purePath2(output) : join20(root, exportName(root, deck.config, vid, l, ".pdf"));
+        writeFileSync16(out + ".tmp", Buffer.from(printed.data, "base64"));
+        renameSync8(out + ".tmp", out);
+        console.log(`\u5DF2\u8F6C\u597D ${out}\uFF1A${count} \u9875\uFF08${l}\uFF09`);
+        console.log(`\u7248\u672C\uFF1A${versionName(vid, view.name)}`);
+        if (view.audience !== "external")
+          console.log("\u6CE8\u610F\uFF0C\u8FD9\u4E00\u4EFD\u5E26\u7740\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u7684\u5185\u5BB9\uFF0C\u4E0D\u8981\u53D1\u7ED9\u5BA2\u6237");
+        if (view.notes !== false)
+          console.log("\u8BB2\u7A3F\u4E0D\u8FDB PDF\u3002\u8981\u5E26\u8BB2\u7A3F\u7684\u7528 pptx --presenter");
+      }
+    } finally {
+      await chrome.close();
+    }
+    if (keep)
+      console.log(`\u4E2D\u95F4\u6587\u4EF6\u5728 ${scratch.path}`);
+  } finally {
+    scratch.close(keep);
+  }
+}
+
+// src/forge/serve.ts
+import { existsSync as existsSync25, mkdirSync as mkdirSync15, readdirSync as readdirSync14, readFileSync as readFileSync32, statSync as statSync11 } from "fs";
+import { basename as basename14, join as join29 } from "path";
+
 // src/deck/edit.ts
+import { existsSync as existsSync16, mkdirSync as mkdirSync9, readFileSync as readFileSync23, renameSync as renameSync9, writeFileSync as writeFileSync17 } from "fs";
+import { basename as basename9, dirname as dirname7, join as join21 } from "path";
 var LOST = Symbol("lost");
 var KID_NOUN = new Map([["li", "\u6761"], ["p", "\u6BB5"], ["tr", "\u884C"]]);
 var KID_HOME = new Map([["\u6761", "\u5217\u8868"], ["\u6BB5", "\u6BB5\u843D"], ["\u884C", "\u8868\u683C"], ["\u6837", "\u6846\u91CC\u7684\u4E1C\u897F"]]);
@@ -30202,8 +31574,8 @@ function strictBase64(text) {
 }
 function write2(path, text) {
   const tmp = path + ".tmp";
-  writeFileSync15(tmp, text);
-  renameSync7(tmp, path);
+  writeFileSync17(tmp, text);
+  renameSync9(tmp, path);
 }
 var REVIEW_FILES = {
   "changes.json": { empty: () => [], fits: (v) => Array.isArray(v) && v.every(isObj), shape: "\u6539\u52A8\u8BB0\u5F55\u7684\u5217\u8868 [\u2026]" },
@@ -30212,9 +31584,9 @@ var REVIEW_FILES = {
   "replies.json": { empty: () => ({}), fits: isObj, shape: " {\u2026}" }
 };
 function reviewFile(root, name) {
-  const f = join17(root, "review", name);
+  const f = join21(root, "review", name);
   const { empty, fits, shape } = REVIEW_FILES[name];
-  if (!existsSync15(f))
+  if (!existsSync16(f))
     return empty();
   let data;
   try {
@@ -30240,20 +31612,20 @@ function storedImage(root, oldSrc, name, kind, data) {
   for (let n = 1;; n++) {
     const file = `${stem}${n === 1 ? "" : `-${n}`}${ext.toLowerCase()}`;
     const rel = folder ? `${folder}/${file}` : file;
-    const full = join17(root, rel);
-    if (!existsSync15(full)) {
-      mkdirSync6(dirname5(full), { recursive: true });
-      writeFileSync15(full, data);
+    const full = join21(root, rel);
+    if (!existsSync16(full)) {
+      mkdirSync9(dirname7(full), { recursive: true });
+      writeFileSync17(full, data);
       return rel;
     }
-    if (readFileSync21(full).equals(data))
+    if (readFileSync23(full).equals(data))
       return rel;
   }
 }
 
 // src/deck/serve.ts
-import { createHash as createHash6 } from "crypto";
-import { copyFileSync, cpSync as cpSync3, existsSync as existsSync16, mkdirSync as mkdirSync7, mkdtempSync as mkdtempSync2, readdirSync as readdirSync10, readFileSync as readFileSync22, renameSync as renameSync8, rmSync as rmSync6, statSync as statSync9, writeFileSync as writeFileSync16 } from "fs";
+import { createHash as createHash7 } from "crypto";
+import { copyFileSync as copyFileSync2, cpSync as cpSync3, existsSync as existsSync17, mkdirSync as mkdirSync10, mkdtempSync as mkdtempSync2, readdirSync as readdirSync12, readFileSync as readFileSync24, renameSync as renameSync10, rmSync as rmSync7, statSync as statSync10, writeFileSync as writeFileSync18 } from "fs";
 var LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 var NAME2 = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 var PAGE_NAME = new RegExp(String.raw`^[^/\\.<>:"|?*${SPACE}][^/\\<>:"|?*]*$`, "u");
@@ -30263,17 +31635,17 @@ function headers(kind) {
 function reply(status, body, kind) {
   return new Response(body, { status, headers: headers(kind) });
 }
-function json(status, body) {
+function json2(status, body) {
   return reply(status, dump(body), "application/json");
 }
 function sha12(data) {
-  return createHash6("sha1").update(data).digest("hex").slice(0, 12);
+  return createHash7("sha1").update(data).digest("hex").slice(0, 12);
 }
 function stamps(paths) {
   const out = new Map;
   for (const p of paths) {
     try {
-      const st = statSync9(p, { bigint: true });
+      const st = statSync10(p, { bigint: true });
       out.set(p, `${st.mtimeNs} ${st.size}`);
     } catch {}
   }
@@ -30292,14 +31664,14 @@ async function lanIp() {
 }
 
 // src/forge/asks.ts
-import { existsSync as existsSync20, linkSync, mkdirSync as mkdirSync9, readdirSync as readdirSync11, readFileSync as readFileSync27, renameSync as renameSync10, rmSync as rmSync7, writeFileSync as writeFileSync17 } from "fs";
-import { join as join21 } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual6 } from "util";
+import { existsSync as existsSync21, linkSync, mkdirSync as mkdirSync12, readdirSync as readdirSync13, readFileSync as readFileSync28, renameSync as renameSync11, rmSync as rmSync8, writeFileSync as writeFileSync19 } from "fs";
+import { join as join24 } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual8 } from "util";
 
 // src/forge/edit.ts
-import { existsSync as existsSync19, mkdirSync as mkdirSync8, readFileSync as readFileSync26 } from "fs";
-import { isAbsolute as isAbsolute3, join as join20 } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual5 } from "util";
+import { existsSync as existsSync20, mkdirSync as mkdirSync11, readFileSync as readFileSync27 } from "fs";
+import { isAbsolute as isAbsolute4, join as join23 } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual7 } from "util";
 
 // src/forge/audience.ts
 var isRaw6 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -30368,65 +31740,8 @@ function whyNotFor({ page, langs, id, who, versions, place, langName }) {
 }
 
 // src/forge/newblock.ts
-import { existsSync as existsSync17, readFileSync as readFileSync23 } from "fs";
-import { join as join18 } from "path";
-
-// src/forge/shape.ts
-var isObject2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var wrong = (v, want) => ({ at: "", says: `${v === undefined ? "\u6CA1\u5199" : "\u4E0D\u5BF9"}\uFF0C\u8981\u5199\u6210${want}` });
-function shape3(fault) {
-  return { fault, fits: (v) => fault(v) === null };
-}
-function leaf(want, is) {
-  return shape3((v) => is(v) ? null : wrong(v, want));
-}
-var text3 = leaf("\u4E00\u4E32\u5B57", (v) => typeof v === "string");
-var textOrNull = leaf("\u4E00\u4E32\u5B57\u6216 null", (v) => typeof v === "string" || v === null);
-var number4 = leaf("\u4E00\u4E2A\u6570", (v) => typeof v === "number");
-var raw = leaf(" {\u2026}", (v) => isObject2(v));
-var source = leaf("\u8FD9\u4E00\u9875\u7684\u6E90\u6587\u4EF6\uFF1A\u4E00\u6574\u6BB5\u5408\u6CD5\u7684 JSON {\u2026}", (v) => {
-  try {
-    return typeof v === "string" && isObject2(JSON.parse(v));
-  } catch (e) {
-    if (!(e instanceof SyntaxError))
-      throw e;
-    return false;
-  }
-});
-var json2 = leaf("\u4E00\u4E2A\u503C", (v) => v !== undefined);
-function oneOf(values) {
-  return leaf(` ${values.join("\u3001")}`, (v) => values.some((x) => x === v));
-}
-function maybe(inner) {
-  return shape3((v) => v === undefined ? null : inner.fault(v));
-}
-function object2(fields) {
-  return shape3((v) => {
-    if (!isObject2(v))
-      return wrong(v, " {\u2026}");
-    for (const [key, inner] of Object.entries(fields)) {
-      const fault = inner.fault(v[key]);
-      if (fault)
-        return { at: `\u7684 ${key} ${fault.at}`, says: fault.says };
-    }
-    return null;
-  });
-}
-function list4(inner) {
-  return shape3((v) => {
-    if (!Array.isArray(v))
-      return wrong(v, "\u5217\u8868 [\u2026]");
-    for (const [k, item] of v.entries()) {
-      const fault = inner.fault(item);
-      if (fault)
-        return { at: `\u7B2C ${k + 1} \u9879${fault.at}`, says: fault.says };
-    }
-    return null;
-  });
-}
-function rule(inner, broken) {
-  return shape3((v) => inner.fits(v) ? broken(v) : inner.fault(v));
-}
+import { existsSync as existsSync18, readFileSync as readFileSync25 } from "fs";
+import { join as join22 } from "path";
 
 // src/forge/style.ts
 var SHAPED = ["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"];
@@ -30457,19 +31772,19 @@ function sized(st, size) {
   const tokens = unsized(st);
   return tokens.toSpliced(tokens.findLastIndex((t) => t.startsWith("@")) + 1, 0, `${size}pt`).join(", ");
 }
-var without = (node, key) => Object.fromEntries(Object.entries(node).filter(([k]) => k !== key));
+var without2 = (node, key) => Object.fromEntries(Object.entries(node).filter(([k]) => k !== key));
 function following(node, size, styles) {
   if (typeof node.st !== "string")
     return node;
   const rest = unsized(node.st).join(", ");
-  return sizeIn(rest, styles) !== null ? { ...node, st: sized(rest, size) } : rest ? { ...node, st: rest } : without(node, "st");
+  return sizeIn(rest, styles) !== null ? { ...node, st: sized(rest, size) } : rest ? { ...node, st: rest } : without2(node, "st");
 }
 function each(node, change) {
   if (Array.isArray(node))
     return node.map((x) => each(x, change));
   return isRaw3(node) ? change(Object.fromEntries(Object.entries(node).map(([k, v]) => [k, each(v, change)]))) : node;
 }
-function inside(block, change) {
+function inside2(block, change) {
   const kind = blockType(block), key = kind === "preset" ? "text" : kind;
   return block[key] === undefined ? {} : { [key]: each(block[key], change) };
 }
@@ -30478,27 +31793,27 @@ function own(key, absent) {
   return { read, write: (block, value) => read(block) === value ? {} : { [key]: value } };
 }
 function worded(key) {
-  return { read: (block) => block[key] ?? null, write: (block, value) => ({ [key]: value, ...inside(block, (node) => without(node, key)) }) };
+  return { read: (block) => block[key] ?? null, write: (block, value) => ({ [key]: value, ...inside2(block, (node) => without2(node, key)) }) };
 }
 var fontSize = {
   read: (block, styles) => sizeIn(block.st, styles),
-  write: (block, value, styles) => ({ ...sizeIn(block.st, styles) === value ? {} : { st: sized(block.st, value) }, ...inside(block, (node) => following(node, value, styles)) })
+  write: (block, value, styles) => ({ ...sizeIn(block.st, styles) === value ? {} : { st: sized(block.st, value) }, ...inside2(block, (node) => following(node, value, styles)) })
 };
 var stroke = own("stroke", "none");
 var radius = own("corner_radius", 0);
-var clipOf = (block) => isRaw3(block.clip) ? block.clip : {};
+var clipOf2 = (block) => isRaw3(block.clip) ? block.clip : {};
 var corner = {
-  read: (block, styles) => radius.read("image" in block ? clipOf(block) : block, styles),
+  read: (block, styles) => radius.read("image" in block ? clipOf2(block) : block, styles),
   write: (block, value, styles) => {
     if (!("image" in block))
       return radius.write(block, value, styles);
-    const clip = clipOf(block), changed = radius.write(clip, value, styles);
+    const clip = clipOf2(block), changed = radius.write(clip, value, styles);
     if (["circle", "ellipse", "path"].some((k) => (k in clip)))
       throw new Conflict("\u8FD9\u5F20\u56FE\u5DF2\u7ECF\u88C1\u6210\u522B\u7684\u5F62\u72B6\u4E86\uFF0C\u6CA1\u6709\u5706\u89D2\u80FD\u6539");
     return Object.keys(changed).length ? { clip: { rect: "", ...clip, ...changed } } : {};
   }
 };
-var STYLES = {
+var STYLES2 = {
   font_size: { what: "\u6539\u5B57\u53F7", on: WORDED, value: between2(1, 4000, "\uFF0C\u5355\u4F4D pt"), ...fontSize },
   alignment: { what: "\u6539\u5BF9\u9F50", on: WORDED, value: oneOf(["left", "center", "right", "justify", "distributed"]), ...worded("alignment") },
   line_spacing: { what: "\u6539\u884C\u8DDD", on: WORDED, value: SPACING, ...worded("line_spacing") },
@@ -30510,15 +31825,17 @@ var STYLES = {
 };
 
 // src/forge/newblock.ts
-var KINDS2 = ["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset", "line", "table", "image"];
+var KINDS5 = ["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset", "line", "table", "image", "html"];
 var COUNT = leaf("1 \u5230 20 \u7684\u6574\u6570", (v) => Number.isInteger(v) && v >= 1 && v <= 20);
-var OWNERS = { corner_radius: "rect", name: "preset", src: "image", rows: "table", cols: "table" };
-var NEW = rule(object2({ kind: oneOf(KINDS2), bbox: maybe(leaf(" [\u5DE6, \u4E0A, \u5BBD, \u9AD8]\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570", isFrame)), corner_radius: maybe(RADIUS), name: maybe(text3), src: maybe(text3), rows: maybe(COUNT), cols: maybe(COUNT) }), (v) => {
+var OWNERS = { corner_radius: "rect", name: "preset", src: "image", html: "html", rows: "table", cols: "table" };
+var NEW = rule(object2({ kind: oneOf(KINDS5), bbox: maybe(leaf(" [\u5DE6, \u4E0A, \u5BBD, \u9AD8]\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570", isFrame)), corner_radius: maybe(RADIUS), name: maybe(text3), src: maybe(text3), html: maybe(text3), rows: maybe(COUNT), cols: maybe(COUNT) }), (v) => {
   for (const [key, kind] of Object.entries(OWNERS))
     if (v[key] !== undefined && v.kind !== kind)
       return { at: `\u7684 ${key} `, says: `\u591A\u4E86\uFF0Ckind \u662F ${kind} \u65F6\u624D\u5199` };
   if (v.kind === "preset" && !PRESETS.has(v.name ?? ""))
     return { at: "\u7684 name ", says: "\u8981\u5199\u9884\u8BBE\u5F62\u72B6\u7684\u540D\u5B57\uFF0C\u5982 star5" };
+  if (v.kind === "html" && !v.html)
+    return { at: "\u7684 html ", says: "\u6CA1\u5199\uFF0C\u8981\u5199\u7F51\u9875\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/web/demo.html" };
   return v.kind === "image" && !v.src ? { at: "\u7684 src ", says: "\u6CA1\u5199\uFF0C\u8981\u5199\u56FE\u7247\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/x.png" } : null;
 });
 var PICTURE = [300, 200];
@@ -30542,11 +31859,12 @@ var SIZES = {
   arc: SQUARE,
   barc: SQUARE,
   pie: SQUARE,
-  preset: SQUARE
+  preset: SQUARE,
+  html: [480, 270]
 };
-var round5 = (n) => Math.round(n * 100) / 100;
+var round6 = (n) => Math.round(n * 100) / 100;
 function addedWhat({ kind }) {
-  return kind === "tbox" ? "\u52A0\u6587\u5B57\u6846" : kind === "line" ? "\u52A0\u7EBF" : kind === "table" ? "\u52A0\u8868\u683C" : kind === "image" ? "\u52A0\u56FE\u7247" : "\u52A0\u5F62\u72B6";
+  return kind === "tbox" ? "\u52A0\u6587\u5B57\u6846" : kind === "line" ? "\u52A0\u7EBF" : kind === "table" ? "\u52A0\u8868\u683C" : kind === "image" ? "\u52A0\u56FE\u7247" : kind === "html" ? "\u52A0\u7F51\u9875\u5757" : "\u52A0\u5F62\u72B6";
 }
 function pictureSize(path) {
   try {
@@ -30554,7 +31872,7 @@ function pictureSize(path) {
     if (!info)
       return PICTURE;
     const scale = Math.min(PICTURE[0] / info.width, PICTURE[1] / info.height);
-    return [round5(info.width * scale), round5(info.height * scale)];
+    return [round6(info.width * scale), round6(info.height * scale)];
   } catch (e) {
     if (e instanceof OSError || e instanceof ValueError)
       return PICTURE;
@@ -30562,10 +31880,10 @@ function pictureSize(path) {
   }
 }
 function sizeOf2(root, { kind, rows = 3, src }) {
-  return kind === "table" ? [480, ROW * rows] : kind === "image" ? pictureSize(join18(root, src)) : SIZES[kind];
+  return kind === "table" ? [480, ROW * rows] : kind === "image" ? pictureSize(join22(root, src)) : SIZES[kind];
 }
-function placed2(deck, [width, height], others) {
-  const at = (n) => [round5((deck.width - width) / 2) + n, round5((deck.height - height) / 2) + n, width, height];
+function placed3(deck, [width, height], others) {
+  const at = (n) => [round6((deck.width - width) / 2) + n, round6((deck.height - height) / 2) + n, width, height];
   const covered = ([x, y]) => others.some((b) => Array.isArray(b.bbox) && b.bbox[0] === x && b.bbox[1] === y);
   let n = 0;
   while (covered(at(n)))
@@ -30583,6 +31901,8 @@ function body(v, bbox) {
       return { arc: "", bbox, ...DRAWN };
     case "image":
       return { image: v.src, bbox };
+    case "html":
+      return { html: v.html, bbox };
     case "preset":
       return { preset: v.name, bbox, ...LINE_PRESETS.includes(v.name) ? DRAWN : { ...FILLED, stroke: "#accent1", line_width: 1 } };
     case "table": {
@@ -30590,8 +31910,8 @@ function body(v, bbox) {
       return {
         table: Array.from({ length: rows }, (_, k) => k ? { tr: blank() } : { tr: blank(), fill: "#accent1", st: "bold, #bg1" }),
         bbox,
-        col_widths: Array.from({ length: cols }, () => round5(width / cols)),
-        row_heights: Array.from({ length: rows }, () => round5(height / rows)),
+        col_widths: Array.from({ length: cols }, () => round6(width / cols)),
+        row_heights: Array.from({ length: rows }, () => round6(height / rows)),
         v_alignment: "center",
         bw_bottom: 0.75,
         stroke: "#40tx2"
@@ -30602,7 +31922,7 @@ function body(v, bbox) {
   }
 }
 function newBlock(root, id, v, deck, others) {
-  return { id, ...body(v, v.bbox ?? placed2(deck, sizeOf2(root, v), others)) };
+  return { id, ...body(v, v.bbox ?? placed3(deck, sizeOf2(root, v), others)) };
 }
 function idsWithin(node) {
   if (Array.isArray(node))
@@ -30611,270 +31931,19 @@ function idsWithin(node) {
     return [];
   return [...typeof node.id === "string" ? [node.id] : [], ...Object.values(node).flatMap(idsWithin)];
 }
-function freshId(root, near) {
-  const past = ["changes.json", "comments.json"].map((f) => join18(root, "review", f)).filter(existsSync17).map((f) => readFileSync23(f, "utf8"));
+function freshIds(root, near, count) {
+  const past = ["changes.json", "comments.json"].map((f) => join22(root, "review", f)).filter(existsSync18).map((f) => readFileSync25(f, "utf8"));
   const seen = [...near.map((raw) => JSON.stringify(raw)), ...past].flatMap((text) => [...text.matchAll(/"b(\d{1,9})"/g)].map((m) => Number(m[1])));
-  return `b${seen.reduce((a, b) => Math.max(a, b), 0) + 1}`;
+  const top = seen.reduce((a, b) => Math.max(a, b), 0);
+  return Array.from({ length: count }, (_, k) => `b${top + 1 + k}`);
 }
 
-// src/forge/pages.ts
-import { readFileSync as readFileSync24, renameSync as renameSync9 } from "fs";
-import { join as join19 } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual3 } from "util";
-var DIR = "pages/";
-var EXT = ".forge";
-var PAGES = object2({ before: list4(text3), after: list4(text3), body: maybe(source), of: maybe(text3), moved: maybe(list4(text3)) });
-var short = (file) => file.slice(DIR.length);
-var sameList2 = (a, b) => a.length === b.length && a.every((x, k) => x === b[k]);
-function pagesNow(root) {
-  return pageFiles(root).map((f) => DIR + f);
-}
-function readPages(root) {
-  const now = pagesNow(root), clash = duplicates(now);
-  if (clash)
-    throw new Conflict(clash);
-  return now;
-}
-function movedPages(before, after) {
-  const alone = (files, file) => files.filter((f) => pageName(f) === pageName(file)).length === 1;
-  return Object.fromEntries(before.filter((f) => !after.includes(f) && alone(before, f) && alone(after, f)).map((f) => [f, after.find((x) => pageName(x) === pageName(f))]));
-}
-function pagesSeen(root, seen) {
-  const now = readPages(root), changed = listChanged(seen, now);
-  if (changed)
-    throw new Conflict(`\u7A3F\u5B50\u7684\u9875\u5728\u8FD9\u671F\u95F4\u53D8\u4E86\uFF08${changed}\uFF09\uFF0C\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\u3002\u5237\u65B0\u770B\u5230\u65B0\u5185\u5BB9\u518D\u6539`);
-  return now;
-}
-function namesUsed(root, history) {
-  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver(root), ...history.filter((c) => c.file.startsWith(DIR)).map((c) => pageName(c.file))])];
-}
-function blankPage(langs, layout) {
-  return { ...layout === null ? {} : { layout }, ...Object.fromEntries(langs.map((l) => [l, { blocks: [] }])) };
-}
-function leftOver(root, langs, pages) {
-  checkLeft(configOf(root, langs), pages.map((p) => [p.hidden === true, Array.isArray(p.for) ? p.for : null]));
-}
-function stepAside(root, list) {
-  const folded = (file) => pageName(file).normalize().toLowerCase();
-  const made = list.filter((p) => p.text !== undefined), aside = new Map(pagesNow(root).flatMap((f) => made.some((p) => folded(p.file) === folded(f)) ? [[f, `${f.slice(0, -EXT.length)}~${EXT}`]] : []));
-  for (const [from, to] of aside)
-    renameSync9(join19(root, from), join19(root, to));
-  return { at: (file) => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync9(join19(root, to), join19(root, from))) };
-}
-function writePages(root, list, files) {
-  const named = files && new Map(files.map((f) => [pageName(f), short(f)])), aside = stepAside(root, list);
-  let target;
-  try {
-    target = writeList(root, list.map((p) => {
-      const name = pageName(p.file);
-      return p.text === undefined ? { kind: "kept", name, file: short(aside.at(p.file)) } : { kind: "added", name, text: p.text, like: p.like ? short(p.like) : null };
-    }), EXT, named);
-  } catch (e) {
-    aside.back();
-    throw e;
-  }
-  const now = list.map((p) => DIR + target.get(pageName(p.file)));
-  return { pages: now, moves: Object.fromEntries(list.flatMap((p, k) => p.file === now[k] ? [] : [[p.file, now[k]]])) };
-}
-function sameJson(a, b) {
-  try {
-    return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b));
-  } catch (e) {
-    if (!(e instanceof SyntaxError))
-      throw e;
-    return false;
-  }
-}
-function reordered(here, now, want, later) {
-  const names = now.map(pageName), slots = here.flatMap((f, k) => names.includes(pageName(f)) ? [k] : []);
-  if (!sameList2(slots.map((k) => pageName(here[k])), names))
-    throw later("\u9875\u7684\u987A\u5E8F");
-  const out = here.map((file) => ({ file })), byName = new Map(here.map((f) => [pageName(f), f]));
-  want.forEach((f, k) => out[slots[k]] = { file: byName.get(pageName(f)) });
-  return out;
-}
-function rewindPages(root, here, { file, pages }, op, forward, verb) {
-  const [now, want] = forward ? [pages.before, pages.after] : [pages.after, pages.before], name = pageName(file);
-  const later = (what) => new Conflict(`${what}\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
-  const files = sameList2(here, now) ? want : undefined;
-  if (op === "page-order")
-    return { list: reordered(here, now, want, later), files, back: false };
-  const at = here.findIndex((f) => pageName(f) === name), list = here.map((f) => ({ file: f }));
-  if (op !== "page-del" === forward) {
-    if (at >= 0)
-      throw new Conflict(`\u73B0\u5728\u6709\u4E00\u9875\u4E5F\u53EB ${name}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6539\u6389\u90A3\u4E00\u9875\u7684\u540D\u5B57\u6216\u5220\u6389\u5B83`);
-    const names = here.map(pageName), before = want.map(pageName), prev = before.slice(0, before.indexOf(name)).reverse().find((n) => names.includes(n));
-    list.splice(prev === undefined ? 0 : names.indexOf(prev) + 1, 0, { file, text: pages.body, like: file });
-    return { list, files, back: true };
-  }
-  if (at < 0)
-    throw new Conflict(`${name} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
-  if (!sameJson(readFileSync24(join19(root, here[at]), "utf8"), pages.body))
-    throw later(`${name} \u8FD9\u4E00\u9875`);
-  list.splice(at, 1);
-  return { list, files, back: false };
-}
-function turnedList(here, { before: now, after: want, bodies }, rawOf, verb) {
-  const later = (what) => new Conflict(`${what}\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
-  const names = here.map(pageName), nowNames = now.map(pageName), wantNames = want.map(pageName);
-  const gone = nowNames.filter((n) => !wantNames.includes(n)), back = want.filter((f) => !nowNames.includes(pageName(f)));
-  for (const name of gone)
-    if (!names.includes(name) || !isDeepStrictEqual3(rawOf(name), JSON.parse(bodies[name])))
-      throw later(`${name} \u8FD9\u4E00\u9875`);
-  for (const f of back)
-    if (names.includes(pageName(f)))
-      throw new Conflict(`\u73B0\u5728\u6709\u4E00\u9875\u4E5F\u53EB ${pageName(f)}\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u6539\u6389\u90A3\u4E00\u9875\u7684\u540D\u5B57\u6216\u5220\u6389\u5B83`);
-  const stay = (files) => files.filter((f) => nowNames.includes(pageName(f)) && wantNames.includes(pageName(f)));
-  const left = here.filter((f) => !gone.includes(pageName(f)));
-  const list = sameList2(stay(now).map(pageName), stay(want).map(pageName)) ? left.map((file) => ({ file })) : reordered(left, stay(now), stay(want), later);
-  for (const file of back) {
-    const prev = wantNames.slice(0, wantNames.indexOf(pageName(file))).reverse().find((n) => list.some((p) => pageName(p.file) === n));
-    list.splice(prev === undefined ? 0 : list.findIndex((p) => pageName(p.file) === prev) + 1, 0, { file, text: bodies[pageName(file)], like: file });
-  }
-  return { list, files: sameList2(here, now) ? [...want] : undefined };
-}
-function pagesLabel(op, pages) {
-  return op === "page-del" ? "\u5220\u6389\u8FD9\u4E00\u9875" : op === "page-copy" ? `\u7167 ${pages.of} \u590D\u5236` : op === "page-order" ? `\u8C03\u4E86\u987A\u5E8F\uFF1A\u632A\u4E86 ${pages.moved.join("\u3001")}` : "\u65B0\u5EFA\u7A7A\u767D\u9875";
-}
-function layoutIn(body) {
-  return JSON.parse(body).layout;
-}
-
-// src/forge/patch.ts
-import { isDeepStrictEqual as isDeepStrictEqual4 } from "util";
-var PAGE = "";
-var STEP = rule(object2({ lang: text3, key: maybe(text3), at: maybe(number4), prev: maybe(textOrNull), next: maybe(textOrNull), in: maybe(text3), old: maybe(json2), new: maybe(json2) }), (s) => {
-  if (s.key !== undefined)
-    return null;
-  if (s.old === undefined && s.new === undefined)
-    return { at: "\u7684 key ", says: "\u6CA1\u5199\uFF0C\u8981\u5199\u6210\u4E00\u4E32\u5B57" };
-  const part = ["old", "new"].find((k) => s[k] !== undefined && !raw.fits(s[k]));
-  return part ? { at: `\u7684 ${part} `, says: "\u4E0D\u5BF9\uFF0C\u6CA1\u5199 key \u65F6\u8981\u5199\u6210\u6574\u5757 {\u2026}" } : null;
-});
-var CUT = object2({ at: number4, old: text3, new: text3 });
-var TOUCH = object2({ page: maybe(text3), layout: maybe(text3), block: text3, step: STEP });
-var TURNED = rule(object2({ before: list4(text3), after: list4(text3), bodies: raw }), (turned) => {
-  const [was, now] = [turned.before, turned.after].map((files) => new Set(files.map(pageName)));
-  return object2({ bodies: object2(Object.fromEntries([...was.symmetricDifference(now)].map((name) => [name, source]))) }).fault(turned);
-});
-var FILES = list4(object2({ path: text3, old: textOrNull, new: textOrNull }));
-var PATCH = object2({ touches: list4(TOUCH), cuts: list4(object2({ page: maybe(text3), cut: CUT })), pages: maybe(TURNED), files: maybe(FILES), flaws: maybe(list4(text3)) });
-var isRaw7 = (v) => raw.fits(v);
-function cutOf(before, after) {
-  const top = Math.min(before.length, after.length);
-  let at = 0, tail = 0;
-  while (at < top && before[at] === after[at])
-    at++;
-  while (tail < top - at && before[before.length - 1 - tail] === after[after.length - 1 - tail])
-    tail++;
-  return { at, old: before.slice(at, before.length - tail), new: after.slice(at, after.length - tail) };
-}
-function spliced(text, cut) {
-  return text.startsWith(cut.old, cut.at) ? text.slice(0, cut.at) + cut.new + text.slice(cut.at + cut.old.length) : null;
-}
-function neighbours(blocks, k) {
-  const idAt = (at) => at < 0 || at >= blocks.length ? null : typeof blocks[at].id === "string" ? blocks[at].id : undefined;
-  return { prev: idAt(k - 1), next: idAt(k + 1) };
-}
-var flip = ({ old, new: now, ...rest }) => ({ ...rest, ...now === undefined ? {} : { old: now }, ...old === undefined ? {} : { new: old } });
-var flipped2 = (files) => files.map(({ path, old, new: now }) => ({ path, old: now, new: old }));
-function inverse({ touches, cuts, pages, files, flaws }) {
-  return {
-    touches: touches.map((t) => ({ ...t, step: flip(t.step) })).reverse(),
-    cuts: cuts.map(({ cut, ...where }) => ({ ...where, cut: { at: cut.at, old: cut.new, new: cut.old } })),
-    ...pages ? { pages: { before: pages.after, after: pages.before, bodies: pages.bodies } } : {},
-    ...files ? { files: flipped2(files) } : {},
-    ...flaws ? { flaws } : {}
-  };
-}
-function sidesOf(doc, page, langs) {
-  const layers = page !== undefined ? [[{ page }, (lang) => isRaw7(doc[lang]) ? doc[lang].blocks : undefined]] : [["master", doc.master], ...Object.entries(isRaw7(doc.layouts) ? doc.layouts : {})].map(([name, layer], k) => [k ? { layout: name } : {}, (lang) => isRaw7(layer) ? layer[lang] : undefined]);
-  return layers.flatMap(([spot, blocksIn]) => langs.flatMap((lang) => {
-    const blocks = blocksIn(lang);
-    return Array.isArray(blocks) ? [{ spot, lang, blocks }] : [];
-  }));
-}
-function steady(was, now) {
-  const shared = now.filter((id) => was.includes(id)), at = shared.map((id) => was.indexOf(id));
-  const best = [], from = [];
-  at.forEach((x, k) => {
-    from[k] = -1;
-    best[k] = 1;
-    for (let j = 0;j < k; j++)
-      if (at[j] < x && best[j] + 1 > best[k])
-        [best[k], from[k]] = [best[j] + 1, j];
-  });
-  const out = new Set;
-  for (let k = best.indexOf(Math.max(...best));k >= 0; k = from[k])
-    out.add(shared[k]);
-  return out;
-}
-var keyed = (lang, key, old, now) => ({ lang, key, ...old === undefined ? {} : { old }, ...now === undefined ? {} : { new: now } });
-function compare(spot, lang, was, now, parent2, found) {
-  const old = new Map(was.map((b) => [b.id, b])), here = new Map(now.map((b) => [b.id, b]));
-  const kept = steady([...old.keys()], [...here.keys()]), inside = parent2 === undefined ? {} : { in: parent2 };
-  for (const b of now) {
-    const id = b.id, a = old.get(id);
-    if (!a)
-      continue;
-    const nested = Array.isArray(a.group) && Array.isArray(b.group);
-    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (key === "group" && nested)
-        compare(spot, lang, a.group, b.group, id, found);
-      else if (!isDeepStrictEqual4(a[key], b[key]))
-        found.keys.push({ ...spot, block: id, step: keyed(lang, key, a[key], b[key]) });
-    }
-  }
-  was.forEach((b, k) => {
-    const id = b.id;
-    if (!kept.has(id))
-      found.outs.push({ ...spot, block: id, step: { lang, at: k, ...neighbours(was, k), ...inside, old: here.get(id) ?? b } });
-  });
-  now.forEach((b, k) => {
-    const id = b.id;
-    if (!kept.has(id))
-      found.ins.push({ ...spot, block: id, step: { lang, at: k, ...neighbours(now, k), ...inside, new: b } });
-  });
-}
-function trimmed(a, b) {
-  const was = {}, now = {};
-  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (isDeepStrictEqual4(a[key], b[key]))
-      continue;
-    const [x, y] = isRaw7(a[key]) && isRaw7(b[key]) ? trimmed(a[key], b[key]) : [a[key], b[key]];
-    if (x !== undefined)
-      was[key] = x;
-    if (y !== undefined)
-      now[key] = y;
-  }
-  return [was, now];
-}
-function keySteps(spot, was, now) {
-  return [...new Set([...Object.keys(was), ...Object.keys(now)])].map((key) => ({ ...spot, block: PAGE, step: keyed("", key, was[key], now[key]) }));
-}
-var sideKey = ({ spot, lang }) => JSON.stringify([spot.layout ?? null, lang]);
-function wholeKeys(page, before, after) {
-  const changed = (a, b) => Object.fromEntries(Object.entries(a).filter(([key, v]) => !isDeepStrictEqual4(v, b[key])));
-  return keySteps(page === undefined ? {} : { page }, changed(before, after), changed(after, before));
-}
-function touchesOf(page, before, after, langs) {
-  const [was, now] = [structuredClone(before), structuredClone(after)];
-  const olds = new Map(sidesOf(was, page, langs).map((s) => [sideKey(s), s]));
-  const found = { keys: [], outs: [], ins: [] };
-  for (const side of sidesOf(now, page, langs)) {
-    const old = olds.get(sideKey(side));
-    if (!old)
-      continue;
-    compare(side.spot, side.lang, [...old.blocks], [...side.blocks], undefined, found);
-    old.blocks.length = 0;
-    side.blocks.length = 0;
-  }
-  return [...keySteps(page === undefined ? {} : { page }, ...trimmed(was, now)), ...found.keys, ...found.outs, ...found.ins];
-}
+// src/forge/paste.ts
+import { isAbsolute as isAbsolute3 } from "path";
 
 // src/forge/stands.ts
-import { existsSync as existsSync18, readFileSync as readFileSync25 } from "fs";
-import { basename as basename10, resolve as resolve6 } from "path";
+import { existsSync as existsSync19, readFileSync as readFileSync26 } from "fs";
+import { basename as basename10, resolve as resolve7 } from "path";
 function rawOf(text) {
   try {
     const raw = JSON.parse(text);
@@ -30893,8 +31962,8 @@ function stateOf(root, texts) {
   return { root, raws: rawsIn(Object.entries(texts)), pages: Object.keys(texts).filter(isPage), shelf: onDisk(root) };
 }
 function stateNow(root) {
-  const files = [DECK_FILE, CONFIG_FILE, ...pageFiles(root).map((f) => `pages/${f}`)].filter((f) => existsSync18(resolve6(root, f)));
-  return stateOf(root, Object.fromEntries(files.map((f) => [f, readFileSync25(resolve6(root, f), "utf8")])));
+  const files = [DECK_FILE, CONFIG_FILE, ...pageFiles(root).map((f) => `pages/${f}`)].filter((f) => existsSync19(resolve7(root, f)));
+  return stateOf(root, Object.fromEntries(files.map((f) => [f, readFileSync26(resolve7(root, f), "utf8")])));
 }
 function swapped(state, files) {
   const made = swappedIn(state.root, files), gone = files.filter((f) => f.new === null);
@@ -30982,30 +32051,231 @@ function mustStand(now, next, known, verb) {
     throw new Conflict(`${verb}\u4EE5\u540E\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u6CA1${verb}\uFF1A${broken.where}\uFF1A${broken.why}`);
 }
 
+// src/forge/paste.ts
+var TRIAL = "\u7C98\u8D34\u7684\u5185\u5BB9";
+function listsOf(fits) {
+  return (v) => isRaw3(v) && Object.values(v).every((list) => Array.isArray(list) && list.every((x) => x === null || fits(x)));
+}
+var PIECES = leaf(' {"zh": [{\u2026}, \u2026], "en": [{\u2026}, \u2026]}\uFF0C\u67D0\u79CD\u8BED\u8A00\u6CA1\u6709\u7684\u90A3\u4E00\u5757\u5199 null', listsOf(isRaw3));
+var FRAMES3 = leaf(' {"zh": [[\u5DE6, \u4E0A, \u5BBD, \u9AD8], \u2026]}\uFF0C\u548C blocks \u5BF9\u5F97\u4E0A\uFF0C\u5355\u4F4D pt\uFF0C\u5BBD\u9AD8\u4E0D\u80FD\u662F\u8D1F\u6570', listsOf(isFrame));
+var PASTED = rule(object2({ blocks: PIECES, frames: maybe(FRAMES3) }), ({ blocks }) => {
+  const lists = Object.values(blocks), count = lists[0]?.length ?? 0;
+  if (!count)
+    return { at: "\u7684 blocks ", says: "\u662F\u7A7A\u7684\uFF0C\u81F3\u5C11\u8981\u6709\u4E00\u5757" };
+  if (lists.some((list) => list.length !== count))
+    return { at: "\u7684 blocks ", says: "\u6BCF\u79CD\u8BED\u8A00\u7684\u5757\u6570\u8981\u4E00\u6837\uFF0C\u6CA1\u6709\u7684\u90A3\u4E00\u5757\u5199 null" };
+  return lists[0].every((_, k) => lists.some((list) => list[k])) ? null : { at: "\u7684 blocks ", says: "\u6709\u4E00\u5757\u54EA\u79CD\u8BED\u8A00\u90FD\u6CA1\u5199" };
+});
+var inner = (block) => Array.isArray(block?.group) ? block.group.filter(isRaw3).flatMap((b) => [...typeof b.id === "string" ? [b.id] : [], ...inner(b)]) : [];
+var slot2 = (k, id = "") => JSON.stringify([k, id]);
+function slotsOf({ blocks }) {
+  const lists = Object.values(blocks);
+  return [...new Set([...lists[0].map((_, k) => slot2(k)), ...lists.flatMap((list) => list.flatMap((block, k) => inner(block).map((id) => slot2(k, id))))])];
+}
+function renamed(block, name) {
+  return { ...block, ...typeof block.id === "string" ? { id: name(block.id) } : {}, ...Array.isArray(block.group) ? { group: block.group.map((b) => isRaw3(b) ? renamed(b, name) : b) } : {} };
+}
+function seated(block, to) {
+  const from = frameOf(block);
+  return !from || !to || from.every((n, axis) => Math.abs(n - to[axis]) < 0.01) ? block : { ...block, ...reframe(block, from, to) };
+}
+function piecesFor({ blocks, frames = {} }, ids, langs, here, onPage) {
+  const sources = Object.keys(blocks), names = new Map(slotsOf({ blocks }).map((at, n) => [at, ids[n]]));
+  const count = blocks[sources[0]].length;
+  return Object.fromEntries(langs.map((lang) => [lang, Array.from({ length: count }, (_, k) => {
+    const from = blocks[lang]?.[k] ? lang : (lang in blocks) && lang !== here ? undefined : sources.find((l) => blocks[l][k]);
+    if (from === undefined)
+      return [];
+    const { id: __, ...rest } = renamed(seated(blocks[from][k], frames[from]?.[k]), (old) => names.get(slot2(k, old))), block = { id: names.get(slot2(k)), ...rest };
+    return [structuredClone(onPage ? block : still(block))];
+  }).flat()]));
+}
+function whyNotPaste({ root, deck, page, langs, versions }, pieces) {
+  const shelf = onDisk(root), file = `pages/${TRIAL}.forge`, sides = Object.fromEntries(Object.entries(pieces).map(([lang, blocks]) => [lang, { blocks }]));
+  const lost = filesUsed(shelf, sides).find((path) => isAbsolute3(path) || path.split(/[/\\]/).includes("..") || !shelf.has(path));
+  try {
+    const trial = loadDeck(root, false, new Map([[DECK_FILE, structuredClone(deck)], [file, structuredClone({ master: false, ...Object.fromEntries(langs.map((lang) => [lang, { blocks: [] }])), ...sides })]]), [`${TRIAL}.forge`]);
+    const fault = faultsIn(shelf, trial).find((f) => f.page === TRIAL)?.why;
+    if (fault ?? lost)
+      return `\u6CA1\u7C98\u8D34\uFF1A${fault ?? `\u7A3F\u5B50\u76EE\u5F55\u91CC\u627E\u4E0D\u5230 ${lost}`}`;
+    const torn = cantDraw(trial);
+    if (torn !== null)
+      return `\u6CA1\u7C98\u8D34\uFF0C\u8FD9\u6837\u7684\u5757\u753B\u4E0D\u51FA\u6765\uFF1A${torn.replaceAll(file, TRIAL)}`;
+  } catch (e) {
+    if (!(e instanceof DeckError))
+      throw e;
+    return `\u6CA1\u7C98\u8D34\uFF1A${e.message.replaceAll(file, TRIAL)}`;
+  }
+  if (!page)
+    return Object.values(pieces).flat().some(marked3) ? "\u6CA1\u7C98\u8D34\uFF1A\u6BCD\u7248\u91CC\u7684\u4E1C\u897F\u4E0D\u5206\u7248\u672C\uFF0C\u6BCF\u4E00\u7248\u90FD\u4E00\u6837\uFF0C\u8FD9\u91CC\u9762\u6709\u53EA\u7ED9\u4E00\u90E8\u5206\u4EBA\u770B\u7684" : null;
+  return seenByNone({ ...sides, for: page.for ?? null }, langs, audiences(versions)).length ? "\u6CA1\u7C98\u8D34\uFF1A\u91CC\u9762\u6709\u53EA\u7ED9\u4E00\u90E8\u5206\u4EBA\u770B\u7684\uFF0C\u8FD9\u4E00\u9875\u4E0D\u7ED9\u4ED6\u4EEC\u770B\uFF0C\u7C98\u4E0A\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230" : null;
+}
+var marked3 = (block) => Array.isArray(block.for) && block.for.length > 0 || Array.isArray(block.group) && block.group.filter(isRaw3).some(marked3);
+
+// src/forge/patch.ts
+import { isDeepStrictEqual as isDeepStrictEqual6 } from "util";
+var PAGE = "";
+var STEP = rule(object2({ lang: text3, key: maybe(text3), at: maybe(number4), prev: maybe(textOrNull), next: maybe(textOrNull), in: maybe(text3), old: maybe(json), new: maybe(json) }), (s) => {
+  if (s.key !== undefined)
+    return null;
+  if (s.old === undefined && s.new === undefined)
+    return { at: "\u7684 key ", says: "\u6CA1\u5199\uFF0C\u8981\u5199\u6210\u4E00\u4E32\u5B57" };
+  const part = ["old", "new"].find((k) => s[k] !== undefined && !raw.fits(s[k]));
+  return part ? { at: `\u7684 ${part} `, says: "\u4E0D\u5BF9\uFF0C\u6CA1\u5199 key \u65F6\u8981\u5199\u6210\u6574\u5757 {\u2026}" } : null;
+});
+var CUT = object2({ at: number4, old: text3, new: text3 });
+var TOUCH = object2({ page: maybe(text3), layout: maybe(text3), block: text3, step: STEP });
+var TURNED = rule(object2({ before: list4(text3), after: list4(text3), bodies: raw }), (turned) => {
+  const [was, now] = [turned.before, turned.after].map((files) => new Set(files.map(pageName)));
+  return object2({ bodies: object2(Object.fromEntries([...was.symmetricDifference(now)].map((name) => [name, source]))) }).fault(turned);
+});
+var FILES = list4(object2({ path: text3, old: textOrNull, new: textOrNull }));
+var PATCH = object2({ touches: list4(TOUCH), cuts: list4(object2({ page: maybe(text3), cut: CUT })), pages: maybe(TURNED), files: maybe(FILES), flaws: maybe(list4(text3)) });
+var isRaw7 = (v) => raw.fits(v);
+function cutOf(before, after) {
+  const top = Math.min(before.length, after.length);
+  let at = 0, tail = 0;
+  while (at < top && before[at] === after[at])
+    at++;
+  while (tail < top - at && before[before.length - 1 - tail] === after[after.length - 1 - tail])
+    tail++;
+  return { at, old: before.slice(at, before.length - tail), new: after.slice(at, after.length - tail) };
+}
+function spliced(text, cut) {
+  return text.startsWith(cut.old, cut.at) ? text.slice(0, cut.at) + cut.new + text.slice(cut.at + cut.old.length) : null;
+}
+function neighbours(blocks, k) {
+  const idAt = (at) => at < 0 || at >= blocks.length ? null : typeof blocks[at].id === "string" ? blocks[at].id : undefined;
+  return { prev: idAt(k - 1), next: idAt(k + 1) };
+}
+var flip = ({ old, new: now, ...rest }) => ({ ...rest, ...now === undefined ? {} : { old: now }, ...old === undefined ? {} : { new: old } });
+var flipped2 = (files) => files.map(({ path, old, new: now }) => ({ path, old: now, new: old }));
+function inverse({ touches, cuts, pages, files, flaws }) {
+  return {
+    touches: touches.map((t) => ({ ...t, step: flip(t.step) })).reverse(),
+    cuts: cuts.map(({ cut, ...where }) => ({ ...where, cut: { at: cut.at, old: cut.new, new: cut.old } })),
+    ...pages ? { pages: { before: pages.after, after: pages.before, bodies: pages.bodies } } : {},
+    ...files ? { files: flipped2(files) } : {},
+    ...flaws ? { flaws } : {}
+  };
+}
+function sidesOf(doc, page, langs) {
+  const layers = page !== undefined ? [[{ page }, (lang) => isRaw7(doc[lang]) ? doc[lang].blocks : undefined]] : [["master", doc.master], ...Object.entries(isRaw7(doc.layouts) ? doc.layouts : {})].map(([name, layer], k) => [k ? { layout: name } : {}, (lang) => isRaw7(layer) ? layer[lang] : undefined]);
+  return layers.flatMap(([spot, blocksIn]) => langs.flatMap((lang) => {
+    const blocks = blocksIn(lang);
+    return Array.isArray(blocks) ? [{ spot, lang, blocks }] : [];
+  }));
+}
+function steady(was, now) {
+  const shared = now.filter((id) => was.includes(id)), at = shared.map((id) => was.indexOf(id));
+  const best = [], from = [];
+  at.forEach((x, k) => {
+    from[k] = -1;
+    best[k] = 1;
+    for (let j = 0;j < k; j++)
+      if (at[j] < x && best[j] + 1 > best[k])
+        [best[k], from[k]] = [best[j] + 1, j];
+  });
+  const out = new Set;
+  for (let k = best.indexOf(Math.max(...best));k >= 0; k = from[k])
+    out.add(shared[k]);
+  return out;
+}
+var keyed = (lang, key, old, now) => ({ lang, key, ...old === undefined ? {} : { old }, ...now === undefined ? {} : { new: now } });
+function compare(spot, lang, was, now, parent2, found) {
+  const old = new Map(was.map((b) => [b.id, b])), here = new Map(now.map((b) => [b.id, b]));
+  const kept = steady([...old.keys()], [...here.keys()]), inside = parent2 === undefined ? {} : { in: parent2 };
+  for (const b of now) {
+    const id = b.id, a = old.get(id);
+    if (!a)
+      continue;
+    const nested = Array.isArray(a.group) && Array.isArray(b.group);
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (key === "group" && nested)
+        compare(spot, lang, a.group, b.group, id, found);
+      else if (!isDeepStrictEqual6(a[key], b[key]))
+        found.keys.push({ ...spot, block: id, step: keyed(lang, key, a[key], b[key]) });
+    }
+  }
+  was.forEach((b, k) => {
+    const id = b.id;
+    if (!kept.has(id))
+      found.outs.push({ ...spot, block: id, step: { lang, at: k, ...neighbours(was, k), ...inside, old: here.get(id) ?? b } });
+  });
+  now.forEach((b, k) => {
+    const id = b.id;
+    if (!kept.has(id))
+      found.ins.push({ ...spot, block: id, step: { lang, at: k, ...neighbours(now, k), ...inside, new: b } });
+  });
+}
+function trimmed(a, b) {
+  const was = {}, now = {};
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (isDeepStrictEqual6(a[key], b[key]))
+      continue;
+    const [x, y] = isRaw7(a[key]) && isRaw7(b[key]) ? trimmed(a[key], b[key]) : [a[key], b[key]];
+    if (x !== undefined)
+      was[key] = x;
+    if (y !== undefined)
+      now[key] = y;
+  }
+  return [was, now];
+}
+function keySteps(spot, was, now) {
+  return [...new Set([...Object.keys(was), ...Object.keys(now)])].map((key) => ({ ...spot, block: PAGE, step: keyed("", key, was[key], now[key]) }));
+}
+var sideKey = ({ spot, lang }) => JSON.stringify([spot.layout ?? null, lang]);
+function wholeKeys(page, before, after) {
+  const changed = (a, b) => Object.fromEntries(Object.entries(a).filter(([key, v]) => !isDeepStrictEqual6(v, b[key])));
+  return keySteps(page === undefined ? {} : { page }, changed(before, after), changed(after, before));
+}
+function touchesOf(page, before, after, langs) {
+  const [was, now] = [structuredClone(before), structuredClone(after)];
+  const olds = new Map(sidesOf(was, page, langs).map((s) => [sideKey(s), s]));
+  const found = { keys: [], outs: [], ins: [] };
+  for (const side of sidesOf(now, page, langs)) {
+    const old = olds.get(sideKey(side));
+    if (!old)
+      continue;
+    compare(side.spot, side.lang, [...old.blocks], [...side.blocks], undefined, found);
+    old.blocks.length = 0;
+    side.blocks.length = 0;
+  }
+  return [...keySteps(page === undefined ? {} : { page }, ...trimmed(was, now)), ...found.keys, ...found.outs, ...found.ins];
+}
+
 // src/forge/stayed.ts
 var stayed = (left) => `${left.join("\u3001")} \u522B\u7684\u9875\u4E5F\u5728\u7528\uFF0C\u6CA1\u52A8`;
 
+// src/forge/transition.ts
+var FOLLOW = "\u8DDF\u6574\u4EFD\u7A3F";
+var TRANSITION_NAMES = { none: "\u65E0", fade: "\u6DE1\u5165", push: "\u63A8\u5165", morph: "\u5E73\u6ED1" };
+var isTransition = (v) => typeof v === "string" && Object.hasOwn(TRANSITION_NAMES, v);
+function transitionName(own) {
+  return own === undefined || own === null ? FOLLOW : isTransition(own) ? TRANSITION_NAMES[own] : typeof own === "string" ? own : TRANSITION_NAMES.none;
+}
+
 // src/forge/edit.ts
-var OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "for", "page-for", "notes"];
+var OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "paste", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "for", "page-for", "notes"];
 var RECORDED = [...OPS, "ai-undo", "restore"];
-var HISTORY = join20("review", "changes.json");
-var NOTES2 = join20("review", "changes.md");
+var HISTORY = join23("review", "changes.json");
+var NOTES2 = join23("review", "changes.md");
 var TEXT_OPS = ["text", "para-add", "para-del", "para-move"];
 var JOINABLE = ["bbox", "fill", "set", "line", "for", "page-for"];
 var SHEETS = ["layout-add", "layout-copy", "layout-del"];
 var LISTS2 = ["page-add", "page-copy", "page-del", "page-order"];
 var HIDES = ["page-hide", "page-show"];
-var PAGED = ["layout", "rename", ...SHEETS, ...LISTS2, ...HIDES, "page-for"];
+var PAGED = ["layout", "transition", "rename", ...SHEETS, ...LISTS2, ...HIDES, "page-for"];
 var MARKS = ["for", "page-for"];
 var COUNTED = [...HIDES, "page-for"];
-var WHAT2 = { text: "\u6539\u5B57", bbox: "\u632A\u4F4D\u7F6E", line: "\u6539\u7EBF", fill: "\u6539\u586B\u5145", set: "\u6539\u6837\u5F0F", image: "\u6362\u56FE", add: "\u52A0\u4E00\u6837", delete: "\u5220\u4E00\u6837", "para-add": "\u52A0\u4E00\u6BB5", "para-del": "\u5220\u4E00\u6BB5", "para-move": "\u632A\u4E00\u6BB5", "row-add": "\u52A0\u4E00\u884C", "row-del": "\u5220\u4E00\u884C", "row-move": "\u632A\u4E00\u884C", layout: "\u6362\u7248\u5F0F", rename: "\u7248\u5F0F\u6539\u540D", "layout-add": "\u65B0\u5EFA\u7248\u5F0F", "layout-copy": "\u590D\u5236\u7248\u5F0F", "layout-del": "\u5220\u9664\u7248\u5F0F", "page-add": "\u65B0\u5EFA\u9875", "page-copy": "\u590D\u5236\u9875", "page-del": "\u5220\u9875", "page-order": "\u8C03\u987A\u5E8F", "page-hide": "\u9690\u85CF", "page-show": "\u53D6\u6D88\u9690\u85CF", for: "\u6807\u7ED9\u8C01\u770B", "page-for": "\u6807\u7ED9\u8C01\u770B", notes: "\u6539\u8BB2\u7A3F", "ai-undo": "\u64A4\u9500 AI \u7684\u6539\u52A8", restore: "\u9000\u56DE" };
+var WHAT2 = { text: "\u6539\u5B57", bbox: "\u632A\u4F4D\u7F6E", line: "\u6539\u7EBF", fill: "\u6539\u586B\u5145", set: "\u6539\u6837\u5F0F", image: "\u6362\u56FE", add: "\u52A0\u4E00\u6837", paste: "\u7C98\u8D34", delete: "\u5220\u4E00\u6837", "para-add": "\u52A0\u4E00\u6BB5", "para-del": "\u5220\u4E00\u6BB5", "para-move": "\u632A\u4E00\u6BB5", "row-add": "\u52A0\u4E00\u884C", "row-del": "\u5220\u4E00\u884C", "row-move": "\u632A\u4E00\u884C", layout: "\u6362\u7248\u5F0F", transition: "\u6539\u5207\u6362", rename: "\u7248\u5F0F\u6539\u540D", "layout-add": "\u65B0\u5EFA\u7248\u5F0F", "layout-copy": "\u590D\u5236\u7248\u5F0F", "layout-del": "\u5220\u9664\u7248\u5F0F", "page-add": "\u65B0\u5EFA\u9875", "page-copy": "\u590D\u5236\u9875", "page-del": "\u5220\u9875", "page-order": "\u8C03\u987A\u5E8F", "page-hide": "\u9690\u85CF", "page-show": "\u53D6\u6D88\u9690\u85CF", for: "\u6807\u7ED9\u8C01\u770B", "page-for": "\u6807\u7ED9\u8C01\u770B", notes: "\u6539\u8BB2\u7A3F", "ai-undo": "\u64A4\u9500 AI \u7684\u6539\u52A8", restore: "\u9000\u56DE" };
 var CLASH = Symbol("clash");
 var SHAPES3 = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
-var KEPT = 16;
+var KEPT2 = 16;
 var NOTE_LIST = list4(object2({ text: rule(text3, (t) => t.trim() ? null : { at: "", says: "\u662F\u7A7A\u7684\uFF0C\u8981\u5220\u8FD9\u4E00\u6761\u5C31\u4E0D\u5199\u5B83" }), for: maybe(list4(text3)) }));
 var READERS2 = leaf('\u7ED9\u8C01\u770B\u7684\u5217\u8868\uFF0C\u5982 ["internal"]\uFF1B\u90FD\u80FD\u770B\u5199 null', (v) => v === null || Array.isArray(v) && v.length > 0 && v.every((a) => typeof a === "string"));
 var SHEET = object2({ body: raw, prev: textOrNull, next: textOrNull, of: maybe(text3), first: maybe(oneOf([true])), cut: CUT });
-var RENAMED = object2({ was: text3, from: maybe(json2) });
+var RENAMED = object2({ was: text3, from: maybe(json) });
 var TURNED_BACK = object2({ id: text3, said: text3, patch: PATCH });
 var RESTORED = object2({ id: text3, ts: text3, page: maybe(text3), left: maybe(list4(text3)), patch: PATCH });
 var CHANGE = rule(object2({
@@ -31034,10 +32304,10 @@ var CHANGE = rule(object2({
   return c.op === "rename" ? object2({ layout: text3, rename: RENAMED }).fault(c) : c.op === "ai-undo" ? object2({ ask: TURNED_BACK }).fault(c) : c.op === "restore" ? object2({ restore: RESTORED }).fault(c) : SHEETS.includes(c.op) ? object2({ layout: text3, sheet: SHEET }).fault(c) : c.op === "page-order" ? object2({ pages: object2({ moved: list4(text3) }) }).fault(c) : c.op === "page-copy" ? object2({ pages: object2({ body: text3, of: text3 }) }).fault(c) : LISTS2.includes(c.op) ? object2({ pages: object2({ body: text3 }) }).fault(c) : null;
 });
 var patchIn = (c) => (c.ask ?? c.restore)?.patch;
-var whole = (c) => c.restore !== undefined && c.restore.page === undefined;
+var whole2 = (c) => c.restore !== undefined && c.restore.page === undefined;
 var isSource = (file) => file === DECK_FILE || /^pages\/[^/\\]+\.forge$/.test(file);
 var isRaw8 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var same3 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function partOf(at) {
   if (at.file !== DECK_FILE)
     return { kind: "page", file: at.file };
@@ -31059,7 +32329,7 @@ class Shown {
     const kept = this.texts.get(file) ?? new Map;
     kept.delete(rev);
     kept.set(rev, text);
-    if (kept.size > KEPT)
+    if (kept.size > KEPT2)
       kept.delete(kept.keys().next().value);
     this.texts.set(file, kept);
     return rev;
@@ -31090,7 +32360,7 @@ function parseRaw(text, file) {
   return data;
 }
 function deckRaw(root) {
-  return parseRaw(readFileSync26(join20(root, DECK_FILE), "utf8"), DECK_FILE);
+  return parseRaw(readFileSync27(join23(root, DECK_FILE), "utf8"), DECK_FILE);
 }
 function langsOf(root) {
   const langs = deckRaw(root).langs;
@@ -31105,15 +32375,15 @@ function forgeFiles(root) {
 function checkFile(root, file) {
   if (!isSource(file))
     throw new BadRequest(`file \u8981\u5199 ${DECK_FILE} \u6216 pages/\u67D0\u9875.forge`);
-  if (!existsSync19(join20(root, file)))
+  if (!existsSync20(join23(root, file)))
     throw new Conflict(`${file} \u4E0D\u5728\u4E86\uFF0C\u5237\u65B0\u518D\u6539`);
 }
 function load4(root, at, shown) {
   checkFile(root, at.file);
-  const text = readFileSync26(join20(root, at.file), "utf8");
+  const text = readFileSync27(join23(root, at.file), "utf8");
   return { file: at.file, part: partOf(at), rev: shown.keep(at.file, text), text, raw: parseRaw(text, at.file), langs: langsOf(root) };
 }
-function recut(doc, { at, old, new: now }, forward, alike = same2) {
+function recut(doc, { at, old, new: now }, forward, alike = same3) {
   const text = spliced(doc.text, forward ? { at, old, new: now } : { at, old: now, new: old });
   if (text === null)
     return null;
@@ -31126,7 +32396,7 @@ function recut(doc, { at, old, new: now }, forward, alike = same2) {
   }
 }
 function store(root, doc, shown, text = patchForge(doc.text, doc.raw)) {
-  write2(join20(root, doc.file), text);
+  write2(join23(root, doc.file), text);
   return shown.keep(doc.file, text);
 }
 function blocksOf(raw, part, lang) {
@@ -31151,12 +32421,12 @@ function blockIn(doc, lang, id) {
   return spot?.list[spot.k];
 }
 function merge2(now, from, to) {
-  if (same2(now, from))
+  if (same3(now, from))
     return to;
   if (Array.isArray(now) && Array.isArray(from) && Array.isArray(to) && now.length === from.length && from.length === to.length) {
     const out = [];
     for (const [k, x] of now.entries()) {
-      const got = same2(from[k], to[k]) ? x : merge2(x, from[k], to[k]);
+      const got = same3(from[k], to[k]) ? x : merge2(x, from[k], to[k]);
       if (got === CLASH || got === undefined)
         return CLASH;
       out.push(got);
@@ -31166,7 +32436,7 @@ function merge2(now, from, to) {
   if (isRaw8(now) && isRaw8(from) && isRaw8(to)) {
     const out = { ...now };
     for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
-      if (same2(from[k], to[k]))
+      if (same3(from[k], to[k]))
         continue;
       const got = mergeKey(k, now[k], from[k], to[k]);
       if (got === CLASH)
@@ -31181,7 +32451,7 @@ function merge2(now, from, to) {
   return CLASH;
 }
 function noteAt(notes, note, k) {
-  for (const alike of [same2, (a, b) => isRaw8(a) && isRaw8(b) && a.text === b.text]) {
+  for (const alike of [same3, (a, b) => isRaw8(a) && isRaw8(b) && a.text === b.text]) {
     const hits = notes.flatMap((x, at) => alike(x, note) ? [at] : []);
     if (hits.includes(k))
       return k;
@@ -31191,13 +32461,13 @@ function noteAt(notes, note, k) {
   return -1;
 }
 function mergeNotes(now, from, to) {
-  if (same2(now, from))
+  if (same3(now, from))
     return to;
   if (!Array.isArray(now) || !Array.isArray(from) || !Array.isArray(to) || from.length !== to.length)
     return CLASH;
   const out = [...now], taken = new Set;
   for (const [k, note] of from.entries()) {
-    if (same2(note, to[k]))
+    if (same3(note, to[k]))
       continue;
     const at = noteAt(now, note, k), got = at < 0 || taken.has(at) ? CLASH : merge2(now[at], note, to[k]);
     if (got === CLASH || got === undefined)
@@ -31226,11 +32496,15 @@ function slotFor(list, step) {
     return list.length;
   return Math.min(step.at ?? list.length, list.length);
 }
+function wholeId(step) {
+  const id = step.key === undefined ? (step.new ?? step.old).id : undefined;
+  return typeof id === "string" ? id : undefined;
+}
 function apply(doc, id, steps, forward, moved) {
   const [from, to] = forward ? ["old", "new"] : ["new", "old"];
   for (const step of forward ? steps : [...steps].reverse()) {
     const blocks = blocksOf(doc.raw, doc.part, step.lang);
-    const spot = find2(blocks, id);
+    const spot = find2(blocks, wholeId(step) ?? id);
     const block = id === PAGE ? doc.raw : spot?.list[spot.k];
     if (step.key !== undefined) {
       const node = id === PAGE && step.lang ? doc.raw[step.lang] : block;
@@ -31248,7 +32522,7 @@ function apply(doc, id, steps, forward, moved) {
         putAfter(o, null, key, got);
       continue;
     }
-    if (!same2(block, step[from]))
+    if (!same3(block, step[from]))
       throw new Conflict(moved(step.lang));
     if (spot)
       spot.list.splice(spot.k, 1);
@@ -31272,12 +32546,12 @@ function turnStep(lang, node, key, value) {
 function synced(doc, edit, block, key, value) {
   const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
     const twin = blockIn(doc, l, edit.id);
-    return twin && same2(twin[key], block[key]) ? [keyStep(l, twin, key, value)] : [];
+    return twin && same3(twin[key], block[key]) ? [keyStep(l, twin, key, value)] : [];
   });
   return [keyStep(edit.lang, block, key, value), ...twins];
 }
 function styleSteps(doc, edit, block, deck) {
-  const { what, on, read, write } = STYLES[edit.key], value = edit.value, kind = blockType(block);
+  const { what, on, read, write } = STYLES2[edit.key], value = edit.value, kind = blockType(block);
   if (!on.some((k) => k === kind))
     throw new Conflict(`\u5757 ${edit.id} \u4E0D\u80FD${what}`);
   if (kind === "line" && value === null)
@@ -31296,7 +32570,7 @@ function frameSteps(doc, edit, block, to) {
     throw new Conflict(`\u5757 ${edit.id} \u6CA1\u6709\u80FD\u7B97\u51FA\u6765\u7684\u4F4D\u7F6E\uFF0C\u632A\u4E0D\u4E86`);
   return [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
     const twin = lang === edit.lang ? block : blockIn(doc, lang, edit.id);
-    if (!twin || twin !== block && !same2(frameOf(twin), from))
+    if (!twin || twin !== block && !same3(frameOf(twin), from))
       return [];
     return Object.entries(reframe(twin, from, to)).map(([key, value]) => keyStep(lang, twin, key, value));
   });
@@ -31326,14 +32600,14 @@ function paras(v) {
 `).map((text) => ({ text }));
   return v === undefined ? [] : [v];
 }
-function slot2(edit, size, adding, key = "at") {
+function slot3(edit, size, adding, key = "at") {
   const at = edit[key];
   const top = adding ? size : size - 1;
   if (typeof at !== "number" || !Number.isInteger(at) || at < 0 || at > top)
     throw new BadRequest(`${key} \u8981\u5199 0 \u5230 ${top} \u7684\u6574\u6570`);
   return at;
 }
-function moved(list, at, to) {
+function moved2(list, at, to) {
   const out = [...list];
   out.splice(to, 0, out.splice(at, 1)[0]);
   return out;
@@ -31344,9 +32618,9 @@ function blankLike(like, empty) {
 function paraSteps(edit, block, adding) {
   const key = textKey(block);
   const list = paras(block[key]);
-  const at = slot2(edit, list.length, adding);
+  const at = slot3(edit, list.length, adding);
   if (edit.op === "para-move")
-    return [keyStep(edit.lang, block, key, moved(list, at, slot2(edit, list.length, false, "to")))];
+    return [keyStep(edit.lang, block, key, moved2(list, at, slot3(edit, list.length, false, "to")))];
   const next = [...list];
   if (adding) {
     const value = edit.value ?? blankLike(list[Math.max(at - 1, 0)], ({ text: _t, runs: _r, ...rest }) => ({ ...rest, text: "" }));
@@ -31391,7 +32665,7 @@ function tableSteps(lang, block, at, adding, given) {
 function rowMove(lang, block, at, to) {
   const rows = block.table;
   const heights = Array.isArray(block.row_heights) && block.row_heights.length === rows.length ? block.row_heights : null;
-  return [keyStep(lang, block, "table", moved(rows, at, to)), ...heights ? [keyStep(lang, block, "row_heights", moved(heights, at, to))] : []];
+  return [keyStep(lang, block, "table", moved2(rows, at, to)), ...heights ? [keyStep(lang, block, "row_heights", moved2(heights, at, to))] : []];
 }
 function rowSteps(doc, edit, adding) {
   const tables = [edit.lang, ...doc.langs.filter((l) => l !== edit.lang)].flatMap((lang) => {
@@ -31403,9 +32677,9 @@ function rowSteps(doc, edit, adding) {
   const size = tables[0].size;
   if (tables.some((t) => t.size !== size))
     throw new Conflict(`\u5757 ${edit.id} \u7684\u8868\u683C\u884C\u6570\u4E24\u79CD\u8BED\u8A00\u4E0D\u4E00\u6837\uFF08${tables.map((t) => `${t.lang} ${t.size} \u884C`).join("\u3001")}\uFF09\uFF0C\u6CA1${adding ? "\u52A0" : "\u5220"}\u3002\u5148\u628A\u4E24\u8FB9\u6539\u6210\u4E00\u6837\u591A\u7684\u884C`);
-  const at = slot2(edit, size, adding);
+  const at = slot3(edit, size, adding);
   if (edit.op === "row-move") {
-    const to = slot2(edit, size, false, "to");
+    const to = slot3(edit, size, false, "to");
     return tables.flatMap((t) => rowMove(t.lang, t.block, at, to));
   }
   if (!adding && size === 1)
@@ -31438,25 +32712,55 @@ function storeData(root, data, name, old) {
   return storedImage(root, typeof old === "string" ? old : "", name ?? "image.png", head.slice(5).split(";")[0], bytes);
 }
 function insideSrc(root, src) {
-  if (typeof src !== "string" || !src || isAbsolute3(src) || src.split(/[/\\]/).includes(".."))
+  if (typeof src !== "string" || !src || isAbsolute4(src) || src.split(/[/\\]/).includes(".."))
     throw new BadRequest("\u6362\u56FE\u8981\u5199 src\uFF08\u7A3F\u5B50\u76EE\u5F55\u91CC\u7684\u8DEF\u5F84\uFF0C\u5982 assets/x.png\uFF09\u6216 data");
-  if (!existsSync19(join20(root, src)))
+  if (!existsSync20(join23(root, src)))
     throw new Conflict(`${src} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC`);
   return src;
 }
 function imageSrc(root, edit, old) {
   return typeof edit.data === "string" ? storeData(root, edit.data, edit.name, old) : insideSrc(root, edit.src);
 }
-function addSteps(root, deck, doc, edit) {
-  const lists = doc.langs.map((lang) => ({ lang, list: blocksOf(doc.raw, doc.part, lang) }));
-  const missing = lists.find(({ lang, list }) => !list && (lang === edit.lang || doc.part.kind !== "page" || isRaw8(doc.raw[lang])));
+function refuse(faults) {
+  if (faults.length)
+    throw new Conflict(faults.join("\uFF1B"));
+}
+function posterSteps(root, doc, edit, block) {
+  const poster = edit.value === null ? undefined : imageSrc(root, edit, block.poster ?? block.html);
+  refuse([posterFault(onDisk(root), poster)].filter((why) => why !== null));
+  const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
+    const twin = blockIn(doc, l, edit.id);
+    return twin && same3(twin.html, block.html) && same3(twin.poster, block.poster) ? [[l, twin]] : [];
+  });
+  return [[edit.lang, block], ...twins].flatMap(([lang, b]) => same3(b.poster, poster) ? [] : [turnStep(lang, b, "poster", poster)]);
+}
+function listsFor(doc, here) {
+  const lists = [here, ...doc.langs.filter((lang) => lang !== here)].map((lang) => ({ lang, list: blocksOf(doc.raw, doc.part, lang) }));
+  const missing = lists.find(({ lang, list }) => !list && (lang === here || doc.part.kind !== "page" || isRaw8(doc.raw[lang])));
   if (missing)
     throw new Conflict(`${placeOf(doc.part)} \u91CC\u6CA1\u6709 ${missing.lang} \u7684\u5757\u5217\u8868\uFF0C\u52A0\u4E0D\u4E86\u3002\u5148\u8BA9 AI \u8865\u4E0A`);
+  return lists.flatMap(({ lang, list }) => list ? [{ lang, list }] : []);
+}
+function addSteps(root, deck, doc, edit) {
+  const lists = listsFor(doc, edit.lang);
   const v = edit.value;
   if (v.src !== undefined)
     insideSrc(root, v.src);
-  const block = newBlock(root, edit.id, v, deck, lists.find((x) => x.lang === edit.lang).list);
-  return [...lists.filter((x) => x.lang === edit.lang), ...lists.filter((x) => x.lang !== edit.lang)].flatMap(({ lang, list }) => list ? [{ lang, at: list.length, ...neighbours([...list, block], list.length), new: structuredClone(block) }] : []);
+  const block = newBlock(root, edit.id, v, deck, lists[0].list);
+  if (block.html !== undefined)
+    refuse(blockFaults(onDisk(root), block));
+  return lists.map(({ lang, list }) => ({ lang, at: list.length, ...neighbours([...list, block], list.length), new: structuredClone(block) }));
+}
+function pasteSteps(root, deck, doc, edit) {
+  const lists = listsFor(doc, edit.lang), page = doc.part.kind === "page" ? doc.raw : null;
+  const pieces = piecesFor(edit.value, edit.ids, lists.map((x) => x.lang), edit.lang, page !== null);
+  const why = whyNotPaste({ root, deck, page, langs: doc.langs, versions: versionsOf(root, doc.langs) }, pieces);
+  if (why)
+    throw new Conflict(why);
+  return lists.flatMap(({ lang, list }) => {
+    const all = [...list, ...pieces[lang]];
+    return pieces[lang].map((block, k) => ({ lang, at: list.length + k, ...neighbours(all, list.length + k), new: block }));
+  });
 }
 function stepsOf(root, doc, edit, block, deck) {
   switch (edit.op) {
@@ -31480,7 +32784,7 @@ function stepsOf(root, doc, edit, block, deck) {
         throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u7EBF`);
       const twins = doc.langs.filter((l) => l !== edit.lang).flatMap((l) => {
         const twin = blockIn(doc, l, edit.id);
-        return twin && same2(twin.line, block.line) && same2(frameOf(twin), frameOf(block)) ? [[l, twin]] : [];
+        return twin && same3(twin.line, block.line) && same3(frameOf(twin), frameOf(block)) ? [[l, twin]] : [];
       });
       return [[edit.lang, block], ...twins].flatMap(([lang, b]) => Object.entries(lineTo(b, v)).map(([key, value]) => keyStep(lang, b, key, value)));
     }
@@ -31493,6 +32797,8 @@ function stepsOf(root, doc, edit, block, deck) {
     case "set":
       return styleSteps(doc, edit, block, deck);
     case "image":
+      if ("html" in block)
+        return posterSteps(root, doc, edit, block);
       if (!("image" in block))
         throw new Conflict(`\u5757 ${edit.id} \u4E0D\u662F\u56FE\u7247`);
       return synced(doc, edit, block, "image", imageSrc(root, edit, block.image));
@@ -31512,7 +32818,9 @@ function stepsOf(root, doc, edit, block, deck) {
     case "row-move":
       return rowSteps(doc, edit, edit.op === "row-add");
     case "add":
+    case "paste":
     case "layout":
+    case "transition":
     case "rename":
     case "layout-add":
     case "layout-copy":
@@ -31543,9 +32851,19 @@ function layoutSteps(deck, doc, edit) {
   if (v !== null)
     layoutThere(deck, v);
   const old = doc.raw.layout ?? null;
-  if (same2(old, v))
+  if (same3(old, v))
     return [];
   return [turnStep("", doc.raw, "layout", v ?? undefined)];
+}
+function transitionSteps(doc, edit) {
+  if (doc.part.kind !== "page")
+    throw new BadRequest(`\u6539\u5207\u6362\u8981\u5199\u5728\u9875\u9762\u6587\u4EF6\u4E0A\uFF0C\u4E0D\u662F ${DECK_FILE}`);
+  const v = edit.value;
+  if (v !== null && !isTransition(v))
+    throw new BadRequest(`value \u8981\u5199\u5207\u6362\u7684\u540D\u5B57\uFF1A${Object.keys(TRANSITION_NAMES).join("\u3001")}\uFF1B\u8DDF\u6574\u4EFD\u7A3F\u5199 null`);
+  if (same3(doc.raw.transition ?? null, v))
+    return [];
+  return [turnStep("", doc.raw, "transition", v ?? undefined)];
 }
 function hideSteps(doc, e) {
   const on = e.op === "page-hide";
@@ -31559,7 +32877,7 @@ function versionsOf(root, langs) {
   return [...configOf(root, langs).versions].map(([id, v]) => ({ id, name: v.name, audience: v.audience, notes: v.notes }));
 }
 function forStep(lang, node, who) {
-  return same2(readersOf(node.for), who) ? [] : [turnStep(lang, node, "for", who ?? undefined)];
+  return same3(readersOf(node.for), who) ? [] : [turnStep(lang, node, "for", who ?? undefined)];
 }
 function markSteps(root, doc, e) {
   const versions = versionsOf(root, doc.langs), who = e.value;
@@ -31586,7 +32904,7 @@ function noteSteps(root, doc, e) {
   const lost = next.flatMap((n) => readersOf(n.for) ?? []).find((a) => !was.has(a) && !known.includes(a));
   if (lost !== undefined)
     throw new Conflict(`\u6CA1\u6709\u54EA\u4E2A\u7248\u672C\u5E26\u7740\u53EA\u7ED9${readerNames(versions, [lost])}\u770B\u7684\u8BB2\u7A3F\uFF0C\u6807\u4E86\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230`);
-  if (same2(now, next))
+  if (same3(now, next))
     return [];
   return [turnStep(e.lang, side, "notes", next.length ? next : undefined)];
 }
@@ -31595,7 +32913,7 @@ function allThere(doc) {
   if (missing !== undefined)
     throw new Conflict(`\u8FD9\u4E00\u9875\u6CA1\u6709${langName(missing)}\uFF0C\u53D6\u6D88\u9690\u85CF\u4EE5\u540E\u6574\u4EFD\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u5148\u8BA9 AI \u8865\u4E0A`);
 }
-var pageRaw = (root, file) => parseRaw(readFileSync26(join20(root, file), "utf8"), file);
+var pageRaw = (root, file) => parseRaw(readFileSync27(join23(root, file), "utf8"), file);
 function turned(list, e, deck, used) {
   const at = (file) => {
     if (!list.includes(file))
@@ -31607,7 +32925,7 @@ function turned(list, e, deck, used) {
     return files.toSpliced(at(e.file), 1);
   if (e.op === "page-order") {
     const want = e.value, held = [...list].sort();
-    if (!same2([...want].sort(), held) || !e.moved.every((f) => list.includes(f)))
+    if (!same3([...want].sort(), held) || !e.moved.every((f) => list.includes(f)))
       throw new BadRequest("value \u8981\u5199\u5168\u90E8\u9875\u9762\u6587\u4EF6\u7684\u65B0\u987A\u5E8F\uFF0Cmoved \u5199\u632A\u4E86\u54EA\u51E0\u9875");
     return want.map((file) => ({ file }));
   }
@@ -31641,14 +32959,14 @@ function listEdit(root, e, was, history, shown) {
   if (made)
     made.text = body;
   leftOver(root, langs, list.map((p) => p === made ? parseRaw(body, p.file) : pageRaw(root, p.file)));
-  if (e.op === "page-order" && same2(list.map((p) => p.file), before))
+  if (e.op === "page-order" && same3(list.map((p) => p.file), before))
     return done(e.file, "", null, history);
   const wrote = putPages(root, shown, history, list), file = wrote.moves[e.file] ?? e.file;
   const last = history.applied.at(-1), names = e.moved?.map(pageName);
-  const into = last && last.id === e.join && last.op === "page-order" && e.op === last.op && last.by === e.by && same2(last.pages.moved, names) ? last : null;
+  const into = last && last.id === e.join && last.op === "page-order" && e.op === last.op && last.by === e.by && same3(last.pages.moved, names) ? last : null;
   const pages = { before: into?.pages.before ?? before, after: wrote.pages, ...body === undefined ? {} : { body }, ...e.of === undefined ? {} : { of: pageName(e.of) }, ...names ? { moved: names } : {} };
   const change = { id: into?.id ?? changeId(), ts: stamp3(), by: e.by, op: e.op, file, lang: "", block: PAGE, steps: [], pages };
-  remember2(root, was, history, change, into, !into || !same2(pages.before, pages.after));
+  remember2(root, was, history, change, into, !into || !same3(pages.before, pages.after));
   return { ...done(file, made ? shown.keep(file, body) : "", change, history), files: made ? [file] : [], ...wrote };
 }
 function newName(v) {
@@ -31747,7 +33065,7 @@ function sheetFor(deck, pages, e) {
   return { name, sheet: { body: from === undefined ? body : { from, ...body }, ...place, of: e.layout } };
 }
 function sheetEdit(root, e, was, doc, seen, history, shown) {
-  if (e.op === "layout-del" && seen !== doc && !same2(layoutMap(seen)[e.layout], layoutHere(doc, e.layout, null)))
+  if (e.op === "layout-del" && seen !== doc && !same3(layoutMap(seen)[e.layout], layoutHere(doc, e.layout, null)))
     throw new Conflict(`\u7248\u5F0F\u300C${e.layout}\u300D\u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5220\u3002\u5237\u65B0\u770B\u5230\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
   const { name, sheet } = sheetFor(doc, pagesOf(root, shown), e), present = e.op !== "layout-del";
   shiftSheet(doc, name, sheet, present);
@@ -31766,7 +33084,7 @@ function rewindSheet(deck, pages, c, forward, verb) {
   } else {
     const now = layoutHere(deck, name, verb);
     unused(pages, name, verb);
-    if (!same2(now, sheet.body))
+    if (!same3(now, sheet.body))
       throw new Conflict(`\u7248\u5F0F\u300C${name}\u300D\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
   }
   shiftSheet(deck, name, sheet, present);
@@ -31780,7 +33098,7 @@ function renameIn(docs, was, now, from, forward, verb) {
   const layer = layouts[was];
   if (isRaw8(layer) && from !== undefined && forward && layer.from === undefined)
     putAfter(layer, null, "from", from);
-  if (isRaw8(layer) && from !== undefined && !forward && same2(layer.from, from))
+  if (isRaw8(layer) && from !== undefined && !forward && same3(layer.from, from))
     delete layer.from;
   deck.raw.layouts = Object.fromEntries(names.map((name) => name === was ? [now, layer] : [name, layouts[name]]));
   const moved = pages.filter((p) => p.raw.layout === was);
@@ -31857,7 +33175,7 @@ function parseEdit(body) {
   if (!OPS.includes(body.op))
     throw new BadRequest(`op \u53EA\u80FD\u662F ${OPS.join("\u3001")}`);
   const paged = PAGED.includes(body.op), listed = LISTS2.includes(body.op);
-  for (const k of body.op === "page-add" || body.op === "page-order" ? ["file"] : paged ? ["file", "rev"] : body.op === "add" || body.op === "notes" ? ["file", "rev", "lang"] : ["file", "rev", "lang", "id"])
+  for (const k of body.op === "page-add" || body.op === "page-order" ? ["file"] : paged ? ["file", "rev"] : body.op === "add" || body.op === "paste" || body.op === "notes" ? ["file", "rev", "lang"] : ["file", "rev", "lang", "id"])
     if (typeof body[k] !== "string" || !body[k])
       throw new BadRequest(`\u8981\u5199 ${k}`);
   if (body.layout !== undefined && (typeof body.layout !== "string" || !body.layout || body.file !== DECK_FILE))
@@ -31890,9 +33208,9 @@ function parseEdit(body) {
   if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined)
     throw new BadRequest("\u632A\u7684\u65F6\u5019\u8981\u5199 to\uFF1A\u632A\u5230\u7B2C\u51E0\u4E2A\uFF0C\u4ECE 0 \u6570");
   if (body.op === "set") {
-    const field = typeof body.key === "string" && Object.hasOwn(STYLES, body.key) ? STYLES[body.key] : null;
+    const field = typeof body.key === "string" && Object.hasOwn(STYLES2, body.key) ? STYLES2[body.key] : null;
     if (!field)
-      throw new BadRequest(`key \u53EA\u80FD\u662F ${Object.keys(STYLES).join("\u3001")}`);
+      throw new BadRequest(`key \u53EA\u80FD\u662F ${Object.keys(STYLES2).join("\u3001")}`);
     const fault = field.value.fault(body.value);
     if (fault)
       throw new BadRequest(`value ${fault.says}`);
@@ -31904,11 +33222,21 @@ function parseEdit(body) {
     if (body.id !== undefined && (typeof body.id !== "string" || !body.id))
       throw new BadRequest("id \u8981\u5199\u6210\u6587\u5B57\uFF1B\u4E0D\u5199\u5C31\u7531\u670D\u52A1\u8D77");
   }
+  if (body.op === "paste") {
+    const fault = PASTED.fault(body.value);
+    if (fault)
+      throw new BadRequest(`value ${fault.at}${fault.says}`);
+    const { ids } = body, count = slotsOf(body.value).length;
+    if (ids !== undefined && !(Array.isArray(ids) && ids.length === count && new Set(ids).size === count && ids.every((id) => typeof id === "string" && id)))
+      throw new BadRequest(`ids \u8981\u5199 ${count} \u4E2A\u4E0D\u91CD\u7684 id\uFF1B\u4E0D\u5199\u5C31\u7531\u670D\u52A1\u8D77`);
+  }
   return { ...body, ...paged ? { lang: "", id: PAGE } : body.op === "notes" ? { id: PAGE } : {}, by: body.by ?? "" };
 }
 function pagePart(op, lang) {
   if (HIDES.includes(op))
     return { name: "\u9690\u85CF", read: (raw) => raw.hidden };
+  if (op === "transition")
+    return { name: "\u5207\u6362", read: (raw) => raw.transition };
   if (op === "page-for")
     return { name: "\u300C\u7ED9\u8C01\u770B\u300D", read: (raw) => raw.for };
   if (op === "notes")
@@ -31924,18 +33252,20 @@ function seenDoc(doc, edit, shown) {
   const seen = { ...doc, rev: edit.rev, text: then, raw: parseRaw(then, doc.file) };
   if (edit.id === PAGE) {
     const part = pagePart(edit.op, edit.lang);
-    if (!same2(part.read(seen.raw), part.read(doc.raw)))
+    if (!same3(part.read(seen.raw), part.read(doc.raw)))
       throw new Conflict(`${doc.file} \u7684${part.name}\u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5199\u3002\u5237\u65B0\u770B\u5230\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
     return seen;
   }
-  const moved = doc.langs.filter((l) => !same2(blockIn(seen, l, edit.id), blockIn(doc, l, edit.id)));
-  if (moved.length)
-    throw new Conflict(`${label4(doc.part, moved.join("\u3001"), edit.id)} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5199\u3002\u5237\u65B0\u770B\u5230\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
+  for (const id of edit.ids ?? [edit.id]) {
+    const moved = doc.langs.filter((l) => !same3(blockIn(seen, l, id), blockIn(doc, l, id)));
+    if (moved.length)
+      throw new Conflict(`${label4(doc.part, moved.join("\u3001"), id)} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1\u5199\u3002\u5237\u65B0\u770B\u5230\u65B0\u5185\u5BB9\u518D\u6539`, doc.rev);
+  }
   return seen;
 }
 function readHistory(root) {
-  const path = join20(root, HISTORY);
-  return atHome(pagesNow(root), historyIn(existsSync19(path) ? readFileSync26(path, "utf8") : undefined));
+  const path = join23(root, HISTORY);
+  return atHome(pagesNow(root), historyIn(existsSync20(path) ? readFileSync27(path, "utf8") : undefined));
 }
 function atHome(here, history) {
   for (const c of [...history.applied, ...history.undone])
@@ -31970,10 +33300,10 @@ function remember2(root, was, history, change, into, wanted = true) {
   writeHistory(root, history);
 }
 function writeHistory(root, history) {
-  mkdirSync8(join20(root, "review"), { recursive: true });
-  write2(join20(root, HISTORY), JSON.stringify(history, null, 2) + `
+  mkdirSync11(join23(root, "review"), { recursive: true });
+  write2(join23(root, HISTORY), JSON.stringify(history, null, 2) + `
 `);
-  write2(join20(root, NOTES2), changesMd(root, history));
+  write2(join23(root, NOTES2), changesMd(root, history));
 }
 var seq = 0;
 function changeId() {
@@ -31985,29 +33315,30 @@ function done(file, rev, change, history) {
 }
 function editState(root, shown) {
   const history = readHistory(root);
-  const texts = forgeFiles(root).map((f) => [f, readFileSync26(join20(root, f), "utf8")]);
+  const texts = forgeFiles(root).map((f) => [f, readFileSync27(join23(root, f), "utf8")]);
   const revs = Object.fromEntries(texts.map(([f, t]) => [f, shown.keep(f, t)]));
   const raws = Object.fromEntries(texts.map(([f, t]) => [f, parseRaw(t, f)]));
   return { revs, raws, pages: pagesNow(root), taken: namesUsed(root, [...history.applied, ...history.undone]), undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
 }
 function pageState(root, file, shown) {
   checkFile(root, file);
-  const text = readFileSync26(join20(root, file), "utf8");
+  const text = readFileSync27(join23(root, file), "utf8");
   return { rev: shown.keep(file, text), raw: parseRaw(text, file) };
 }
 function withId(root, e, doc, deck, pages) {
-  if (e.op !== "add")
+  if (e.op !== "add" && e.op !== "paste")
     return e;
-  const near = [doc.raw, ...doc.part.kind === "page" ? [deck] : pages()];
-  if (e.id === undefined)
-    return { ...e, id: freshId(root, near) };
-  if (near.flatMap(idsWithin).includes(e.id))
-    throw new Conflict(`\u5DF2\u7ECF\u6709\u4E00\u5757\u7684 id \u662F ${e.id}\uFF0C\u52A0\u4E0D\u4E86\u3002\u6362\u4E00\u4E2A id\uFF0C\u6216\u8005\u4E0D\u5199\uFF0C\u7531\u670D\u52A1\u8D77`, doc.rev);
-  return e;
+  const near = [doc.raw, ...doc.part.kind === "page" ? [deck] : pages()], given = e.op === "paste" ? e.ids : e.id === undefined ? undefined : [e.id];
+  const ids = given ?? freshIds(root, near, e.op === "paste" ? slotsOf(e.value).length : 1), taken = given && near.flatMap(idsWithin).find((id) => given.includes(id));
+  if (taken !== undefined)
+    throw new Conflict(`\u5DF2\u7ECF\u6709\u4E00\u5757\u7684 id \u662F ${taken}\uFF0C\u52A0\u4E0D\u4E86\u3002\u6362\u4E00\u4E2A id\uFF0C\u6216\u8005\u4E0D\u5199\uFF0C\u7531\u670D\u52A1\u8D77`, doc.rev);
+  return { ...e, id: ids[0], ...e.op === "paste" ? { ids } : {} };
 }
 function stepsFor(root, doc, e, deck) {
   if (e.op === "layout")
     return layoutSteps(deck, doc, e);
+  if (e.op === "transition")
+    return transitionSteps(doc, e);
   if (HIDES.includes(e.op))
     return hideSteps(doc, e);
   if (e.op === "page-for")
@@ -32016,6 +33347,8 @@ function stepsFor(root, doc, e, deck) {
     throw new BadRequest(`lang \u53EA\u80FD\u662F ${doc.langs.join("\u3001")}`);
   if (e.op === "add")
     return addSteps(root, deck, doc, e);
+  if (e.op === "paste")
+    return pasteSteps(root, deck, doc, e);
   if (e.op === "notes")
     return noteSteps(root, doc, e);
   const block = blockIn(doc, e.lang, e.id);
@@ -32025,14 +33358,14 @@ function stepsFor(root, doc, e, deck) {
     throw new Conflict("\u8FD9\u662F\u539F\u4EF6\uFF08\u6A21\u677F\u91CC\u642C\u4E0D\u8FC7\u6765\u7684\u4E1C\u897F\uFF09\uFF0C\u53EA\u80FD\u5220\uFF0C\u4E0D\u80FD\u632A\u3001\u4E0D\u80FD\u6539");
   if (e.op === "for")
     return markSteps(root, doc, e);
-  return stepsOf(root, doc, e, block, deck).filter((s) => s.key === undefined || !same2(s.old, s.new));
+  return stepsOf(root, doc, e, block, deck).filter((s) => s.key === undefined || !same3(s.old, s.new));
 }
 function notesChanged(s) {
   const [was, now] = [s.old, s.new].map((v) => Array.isArray(v) ? v : []);
   let top = 0, tail = 0;
-  while (top < Math.min(was.length, now.length) && same2(was[top], now[top]))
+  while (top < Math.min(was.length, now.length) && same3(was[top], now[top]))
     top++;
-  while (tail < Math.min(was.length, now.length) - top && same2(was.at(-1 - tail), now.at(-1 - tail)))
+  while (tail < Math.min(was.length, now.length) - top && same3(was.at(-1 - tail), now.at(-1 - tail)))
     tail++;
   return [was.slice(top, was.length - tail), now.slice(top, now.length - tail)];
 }
@@ -32041,12 +33374,16 @@ function whatOf(root, doc, e, steps) {
     return readerWords(versionsOf(root, doc.langs), e.value);
   if (e.op === "notes") {
     const [was, now] = notesChanged(steps[0]);
-    return now.length && plain2(was) === plain2(now) ? readerWords(versionsOf(root, doc.langs), readersOf(now[0].for)) : undefined;
+    return now.length && plain3(was) === plain3(now) ? readerWords(versionsOf(root, doc.langs), readersOf(now[0].for)) : undefined;
   }
   if (e.op === "add")
     return addedWhat(e.value);
+  if (e.op === "paste")
+    return `\u7C98\u8D34 ${steps.filter((s) => s.lang === e.lang).length} \u6837`;
   if (e.op === "set")
-    return STYLES[e.key].what;
+    return STYLES2[e.key].what;
+  if (e.op === "image" && steps[0]?.key === "poster")
+    return e.value === null ? "\u53BB\u6389\u9759\u6B62\u56FE" : "\u6362\u9759\u6B62\u56FE";
   if (e.op !== "bbox")
     return;
   const mine = steps.find((s) => s.lang === e.lang && s.key === "bbox");
@@ -32068,7 +33405,7 @@ function joinSteps(before, steps) {
     else
       out.push(s);
   }
-  return out.filter((s) => !same2(s.old, s.new));
+  return out.filter((s) => !same3(s.old, s.new));
 }
 function edit(root, body, shown) {
   const given = parseEdit(body);
@@ -32148,8 +33485,8 @@ function desk(root, home, shown) {
     }
     const here = { ...doc, part: partOf(e) };
     apply(here, e.id, stepsFor(root, here, e, deck), true, (lang) => label4(here.part, lang, e.id));
-    if (e.op === "add")
-      added.push({ at, id: e.id });
+    if (e.op === "add" || e.op === "paste")
+      added.push({ at, id: e.id, ...e.ids ? { ids: e.ids } : {} });
   };
   const run = (ops) => {
     for (const [at, op] of ops.entries()) {
@@ -32212,7 +33549,7 @@ function bookOf(texts) {
   return new Map([...texts].map(([file, text]) => [file === DECK_FILE ? "" : pageName(file), { file, part: partOf({ file }), rev: "", text, raw: file === DECK_FILE ? deck : parseRaw(text, file), langs }]));
 }
 function sourceTexts(root) {
-  return new Map(forgeFiles(root).map((file) => [file, readFileSync26(join20(root, file), "utf8")]));
+  return new Map(forgeFiles(root).map((file) => [file, readFileSync27(join23(root, file), "utf8")]));
 }
 function touch(book, touches, why) {
   for (const t of touches) {
@@ -32264,7 +33601,7 @@ function turnBack(root, home, patch, verb) {
   });
   const exact = (doc) => {
     const text = cuts.get(doc.file === DECK_FILE ? "" : pageName(doc.file));
-    return text ? recut(doc, text, true, isDeepStrictEqual5) : null;
+    return text ? recut(doc, text, true, isDeepStrictEqual7) : null;
   };
   return { home, docs, exact, files, ...turn ? { list: turn.list, names: turn.files } : {} };
 }
@@ -32378,11 +33715,11 @@ function undo3(root, shown, body = null) {
   return replay(root, shown, false);
 }
 var redo = (root, shown) => replay(root, shown, true);
-function plain2(v) {
+function plain3(v) {
   if (typeof v === "string")
     return v;
   if (Array.isArray(v))
-    return v.map(plain2).join(`
+    return v.map(plain3).join(`
 `);
   if (!isRaw8(v))
     return "";
@@ -32397,8 +33734,8 @@ function cellChange(old, now) {
   const [a, b] = [cellsOf(old), cellsOf(now)];
   for (const [r, row] of b.entries()) {
     for (const [c, cell] of row.entries()) {
-      if (!same2(a[r]?.[c], cell))
-        return { at: `\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`, old: plain2(a[r]?.[c]), new: plain2(cell) };
+      if (!same3(a[r]?.[c], cell))
+        return { at: `\u7B2C ${r + 1} \u884C\u7B2C ${c + 1} \u683C`, old: plain3(a[r]?.[c]), new: plain3(cell) };
     }
   }
   return { at: "", old: "", new: "" };
@@ -32407,7 +33744,7 @@ var oneLine = (name) => name.replace(/\s*\n\s*/g, " ");
 function listed4(c, langs, applied) {
   const step = c.steps.find((s) => s.lang === c.lang && s.key !== undefined && s.key !== "row_heights") ?? c.steps[0];
   const textual = TEXT_OPS.includes(c.op);
-  const spoken = c.op === "notes" && step ? notesChanged(step).map(plain2) : null, onlyMarked = spoken !== null && spoken[0] === spoken[1];
+  const spoken = c.op === "notes" && step ? notesChanged(step).map(plain3) : null, onlyMarked = spoken !== null && spoken[0] === spoken[1];
   const cell = textual && step?.key === "table" ? cellChange(step.old, step.new) : spoken ? { at: "", old: spoken[0], new: spoken[1] } : null;
   const touched = new Set(c.steps.map((s) => s.lang));
   if (c.batch) {
@@ -32415,21 +33752,21 @@ function listed4(c, langs, applied) {
       if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block)
         touched.add(x.lang);
   }
-  const named = (v) => typeof v === "string" ? v : "\u65E0";
+  const named = c.op === "transition" ? transitionName : (v) => typeof v === "string" ? v : "\u65E0";
   return {
     id: c.id,
     ts: c.ts,
     by: c.by,
     op: c.op,
     what: c.what ?? WHAT2[c.op],
-    label: oneLine(c.ask ? `\u300C${clip(c.ask.said)}\u300D` : c.restore ? `\u5230 ${local2(c.restore.ts)} \u7684\u5B58\u6863${c.restore.left ? `\uFF0C${stayed(c.restore.left)}` : ""}` : c.rename ? `\u300C${c.rename.was}\u300D\u2192\u300C${c.layout}\u300D` : c.sheet ? `${c.sheet.of === undefined ? "" : `\u300C${c.sheet.of}\u300D\u2192`}\u300C${c.layout}\u300D` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "\u9690\u85CF\u8FD9\u4E00\u9875" : c.op === "page-show" ? "\u53D6\u6D88\u9690\u85CF" : c.op === "page-for" ? "\u6574\u9875" : spoken ? onlyMarked ? `\u8BB2\u7A3F\u300C${clip(spoken[1])}\u300D` : "" : c.block === PAGE ? `\u300C${named(step?.old)}\u300D\u2192\u300C${named(step?.new)}\u300D` : textual ? "" : `\u5757 ${c.block}`),
+    label: oneLine(c.ask ? `\u300C${clip(c.ask.said)}\u300D` : c.restore ? `\u5230 ${local2(c.restore.ts)} \u7684\u5B58\u6863${c.restore.left ? `\uFF0C${stayed(c.restore.left)}` : ""}` : c.rename ? `\u300C${c.rename.was}\u300D\u2192\u300C${c.layout}\u300D` : c.sheet ? `${c.sheet.of === undefined ? "" : `\u300C${c.sheet.of}\u300D\u2192`}\u300C${c.layout}\u300D` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "\u9690\u85CF\u8FD9\u4E00\u9875" : c.op === "page-show" ? "\u53D6\u6D88\u9690\u85CF" : c.op === "page-for" ? "\u6574\u9875" : spoken ? onlyMarked ? `\u8BB2\u7A3F\u300C${clip(spoken[1])}\u300D` : "" : c.block === PAGE ? `\u300C${named(step?.old)}\u300D\u2192\u300C${named(step?.new)}\u300D` : textual ? "" : `\u5757 ${c.op === "paste" ? c.steps.filter((s) => s.lang === c.lang).map(wholeId).join("\u3001") : c.block}`),
     ...whereOf(partOf(c)),
-    page: whole(c) ? "\u6574\u4EFD\u7A3F\u5B50" : partName(partOf(c)),
+    page: whole2(c) ? "\u6574\u4EFD\u7A3F\u5B50" : partName(partOf(c)),
     lang: c.lang,
     block: cell?.at ? `${c.block} ${cell.at}` : c.block,
     batch: c.batch ?? null,
-    old: cell ? cell.old : textual ? plain2(step?.old) : "",
-    new: cell ? cell.new : textual ? plain2(step?.new) : "",
+    old: cell ? cell.old : textual ? plain3(step?.old) : "",
+    new: cell ? cell.new : textual ? plain3(step?.new) : "",
     sync: textual || spoken ? langs.filter((l) => !touched.has(l)) : [],
     ask: c.ask?.id ?? null
   };
@@ -32464,9 +33801,9 @@ function lostIds(root, history, langs) {
       continue;
     }
     if (!docs.has(c.file)) {
-      const path = join20(root, c.file);
+      const path = join23(root, c.file);
       try {
-        const text = existsSync19(path) ? readFileSync26(path, "utf8") : null;
+        const text = existsSync20(path) ? readFileSync27(path, "utf8") : null;
         docs.set(c.file, text === null ? null : { file: c.file, part: partOf({ file: c.file }), rev: "", text, raw: parseRaw(text, c.file), langs });
       } catch (e) {
         if (!(e instanceof BrokenFile))
@@ -32507,11 +33844,11 @@ function finished(root) {
   }
 }
 function deckTitle(root) {
-  const path = join20(root, "deck.json");
-  if (!existsSync19(path))
+  const path = join23(root, "deck.json");
+  if (!existsSync20(path))
     return "";
   try {
-    const title = parseRaw(readFileSync26(path, "utf8"), "deck.json").title;
+    const title = parseRaw(readFileSync27(path, "utf8"), "deck.json").title;
     if (typeof title === "string")
       return title;
     if (isRaw8(title))
@@ -32537,12 +33874,12 @@ function changesMd(root, history) {
   const rest = todo.filter((x) => !sync.includes(x)).slice(-20);
   const lines = (items) => {
     const out = [];
-    const key = (c) => JSON.stringify(whole(c) ? [] : [c.file, c.layout ?? null]);
+    const key = (c) => JSON.stringify(whole2(c) ? [] : [c.file, c.layout ?? null]);
     const known = [JSON.stringify([]), JSON.stringify([DECK_FILE, null]), ...layouts.map((name) => JSON.stringify([DECK_FILE, name])), ...files.filter((f) => f !== DECK_FILE).map((f) => JSON.stringify([f, null]))];
     const order = [...known, ...new Set(items.map((x) => key(x.c)).filter((k) => !known.includes(k)))];
     const head = (c) => {
       const part = partOf(c);
-      if (whole(c))
+      if (whole2(c))
         return "### \u6574\u4EFD\u7A3F\u5B50";
       if (part.kind === "master")
         return `### \u6BCD\u7248\uFF08${DECK_FILE}\uFF09`;
@@ -32579,7 +33916,7 @@ function changesMd(root, history) {
 function listing3(root) {
   const history = readHistory(root), langs = langsOf(root);
   if (history.applied.length || history.undone.length)
-    write2(join20(root, NOTES2), changesMd(root, history));
+    write2(join23(root, NOTES2), changesMd(root, history));
   return { changes: history.applied.map((c) => listed4(c, langs, history.applied)), done: finished(root), gone: [...lostIds(root, history, langs)] };
 }
 function swapRuns(runs, find, to) {
@@ -32633,7 +33970,7 @@ function swapsIn(doc, langs, find, to) {
     const spots = [], steps = [];
     const swap = (cell, old) => {
       const now = swapText(old, find, to);
-      if (!same2(now, old))
+      if (!same3(now, old))
         spots.push({ cell, old, now });
       return now;
     };
@@ -32647,7 +33984,7 @@ function swapsIn(doc, langs, find, to) {
       });
       steps.push(keyStep(lang, block, "table", table));
     }
-    return spots.length ? [{ part, lang, block, spots, steps: steps.filter((s) => !same2(s.old, s.new)) }] : [];
+    return spots.length ? [{ part, lang, block, spots, steps: steps.filter((s) => !same3(s.old, s.new)) }] : [];
   })));
 }
 function asked3(root, body) {
@@ -32661,7 +33998,7 @@ function asked3(root, body) {
   const all = langsOf(root), wanted = Array.isArray(body.langs) && body.langs.length ? body.langs : all;
   return { find, to, langs: all.filter((l) => wanted.includes(l)), batch: "b" + Date.now().toString(36), what: `\u5168\u90E8\u66FF\u6362\uFF1A${find} \u2192 ${to}` };
 }
-var hitsOf = ({ part, lang, block, spots }) => spots.map(({ cell, old, now }) => ({ ...whereOf(part), page: partName(part), lang, id: block.id, cell, old: plain2(old), new: plain2(now), value: now }));
+var hitsOf = ({ part, lang, block, spots }) => spots.map(({ cell, old, now }) => ({ ...whereOf(part), page: partName(part), lang, id: block.id, cell, old: plain3(old), new: plain3(now), value: now }));
 function findAll2(root, body, shown) {
   if (!isRaw8(body))
     throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
@@ -32703,9 +34040,9 @@ function replaceAll2(root, body, shown) {
 }
 
 // src/forge/asks.ts
-var AI = join21("review", "ai");
-var COMMENTS = join21("review", "comments.json");
-var REPLIES = join21("review", "replies.json");
+var AI = join24("review", "ai");
+var COMMENTS = join24("review", "comments.json");
+var REPLIES = join24("review", "replies.json");
 var ALIVE_MS = 6000;
 var BUSY_MS = 30 * 60000;
 var BEAT_MS = 1500;
@@ -32722,15 +34059,15 @@ var HAND = object2({ id: text3, msgs: list4(SAID), to: maybe(text3), again: mayb
 var now = () => new Date().toISOString();
 var seq2 = 0;
 var newId = (kind) => kind + Date.now().toString(36) + (seq2++ % 36).toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
-var pathOf = (root, folder, id) => join21(root, AI, folder, `${id}.json`);
+var pathOf = (root, folder, id) => join24(root, AI, folder, `${id}.json`);
 function draft(root, folder, id, data) {
-  mkdirSync9(join21(root, AI, folder), { recursive: true });
-  const ignore = join21(root, AI, ".gitignore");
-  if (!existsSync20(ignore))
-    writeFileSync17(ignore, `*
+  mkdirSync12(join24(root, AI, folder), { recursive: true });
+  const ignore = join24(root, AI, ".gitignore");
+  if (!existsSync21(ignore))
+    writeFileSync19(ignore, `*
 `);
-  const tmp = join21(root, AI, folder, `.${id}.${process.pid}.${seq2++}.tmp`);
-  writeFileSync17(tmp, JSON.stringify(data, null, 1) + `
+  const tmp = join24(root, AI, folder, `.${id}.${process.pid}.${seq2++}.tmp`);
+  writeFileSync19(tmp, JSON.stringify(data, null, 1) + `
 `);
   return tmp;
 }
@@ -32744,20 +34081,20 @@ function putNew(root, folder, id, data) {
       throw e;
     return false;
   } finally {
-    rmSync7(tmp, { force: true });
+    rmSync8(tmp, { force: true });
   }
 }
 function put2(root, folder, id, data) {
-  renameSync10(draft(root, folder, id, data), pathOf(root, folder, id));
+  renameSync11(draft(root, folder, id, data), pathOf(root, folder, id));
 }
 function idsIn2(root, folder) {
-  const dir = join21(root, AI, folder);
-  return existsSync20(dir) ? readdirSync11(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort() : [];
+  const dir = join24(root, AI, folder);
+  return existsSync21(dir) ? readdirSync13(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort() : [];
 }
 function shaped(path, shape, name) {
   let said;
   try {
-    said = readFileSync27(path, "utf8");
+    said = readFileSync28(path, "utf8");
   } catch (e) {
     if (e instanceof Error && "code" in e && e.code === "ENOENT")
       return null;
@@ -32769,7 +34106,7 @@ function shaped(path, shape, name) {
   return data;
 }
 function get3(root, folder, id, shape) {
-  return shaped(pathOf(root, folder, id), shape, join21(AI, folder, `${id}.json`));
+  return shaped(pathOf(root, folder, id), shape, join24(AI, folder, `${id}.json`));
 }
 var askOf = (root, id) => get3(root, "asks", id, ASK);
 var takeOf = (root, id) => get3(root, "taken", id, TAKE);
@@ -32778,7 +34115,7 @@ var inOrder = (a, b) => a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : a.id < b.id ? -1 : 
 function turnOf(root, ask) {
   return { ask, take: takeOf(root, ask.id), done: doneOf(root, ask.id) };
 }
-function turns(root) {
+function turns2(root) {
   return idsIn2(root, "asks").map((id) => askOf(root, id)).sort(inOrder).map((ask) => turnOf(root, ask)).filter((t) => t.take?.by !== null);
 }
 var stateOf2 = ({ take, done }) => done ? done.failed ? "failed" : "done" : take ? "taken" : "waiting";
@@ -32789,7 +34126,7 @@ function beat(root, me) {
   put2(root, "waiting", me.id, { ...me, beat: now() });
 }
 function leave(root, id) {
-  rmSync7(pathOf(root, "waiting", id), { force: true });
+  rmSync8(pathOf(root, "waiting", id), { force: true });
 }
 function sweep(root) {
   const here = new Set(live(root).map((w) => w.id));
@@ -32798,10 +34135,10 @@ function sweep(root) {
       leave(root, id);
 }
 function threadsIn(root) {
-  const path = join21(root, COMMENTS);
-  if (!existsSync20(path))
+  const path = join24(root, COMMENTS);
+  if (!existsSync21(path))
     return [];
-  const state = parseRaw(readFileSync27(path, "utf8"), COMMENTS);
+  const state = parseRaw(readFileSync28(path, "utf8"), COMMENTS);
   const some = (v) => Array.isArray(v) ? v.filter(raw.fits) : [];
   return [
     ...some(state.all).map((thread) => ({ page: null, thread })),
@@ -32821,13 +34158,13 @@ function hand(root, body) {
     throw new BadRequest(`\u8FD9\u6761\u6279\u6CE8${broken.at}${broken.says}`);
   const thread = found.thread;
   const said = (list) => list.map((m) => [m.by, m.ts, m.text]);
-  if (!msgs.length || !isDeepStrictEqual6(said(thread.msgs), said(msgs)))
+  if (!msgs.length || !isDeepStrictEqual8(said(thread.msgs), said(msgs)))
     throw new Conflict("\u8FD9\u6761\u6279\u6CE8\u521A\u88AB\u6539\u8FC7\uFF0C\u548C\u4F60\u770B\u5230\u7684\u4E0D\u4E00\u6837\u3002\u770B\u8FC7\u65B0\u7684\u518D\u4EA4\u7ED9 AI");
   const waiter = to === undefined ? undefined : live(root).find((w) => w.id === to);
   if (to !== undefined && !waiter)
     throw new Conflict("\u4F60\u9009\u7684\u90A3\u4E2A AI \u4E0D\u5728\u7B49\u4E86\uFF0C\u6362\u4E00\u4E2A\uFF0C\u6216\u8005\u4E0D\u6307\u5B9A");
-  const last = turns(root).findLast((t) => t.ask.thread.id === id);
-  const again = last && isDeepStrictEqual6(said(last.ask.thread.msgs), said(msgs));
+  const last = turns2(root).findLast((t) => t.ask.thread.id === id);
+  const again = last && isDeepStrictEqual8(said(last.ask.thread.msgs), said(msgs));
   if (again && !repeat && (last.take || to === undefined || last.ask.to?.id === to))
     return viewOf(root, last);
   const dropped = last && !last.take && putNew(root, "taken", last.ask.id, { ask: last.ask.id, by: null, ts: now() });
@@ -32856,13 +34193,13 @@ function take2(root, ask, by, before) {
   return putNew(root, "taken", ask, { ask, by, ts: now(), ...before ? { before } : {} });
 }
 function find3(root, id) {
-  const all = turns(root), exact = all.find((t) => t.ask.id === id);
+  const all = turns2(root), exact = all.find((t) => t.ask.id === id);
   if (exact)
     return exact;
   return all.findLast((t) => t.ask.thread.id === id && !t.done) ?? (threadsIn(root).some((t) => t.thread.id === id) ? "thread" : null);
 }
 function around(root, { ask, take }) {
-  const others = turns(root).filter((t) => t.ask.id !== ask.id && t.take);
+  const others = turns2(root).filter((t) => t.ask.id !== ask.id && t.take);
   return {
     finished: others.flatMap((t) => t.done?.patch && t.done.ts > take.ts ? [{ ts: t.done.ts, patch: t.done.patch }] : []),
     busy: new Set(others.flatMap((t) => !t.done && Date.now() - Date.parse(t.take.ts) < BUSY_MS && t.ask.page !== null && t.ask.page !== ask.page ? [t.ask.page] : []))
@@ -32876,7 +34213,7 @@ function finish2(root, { ask, take }, said) {
 var listIn = (all, thread) => Array.isArray(all[thread]) ? all[thread] : [];
 function repliesNow(root) {
   const out = { ...reviewFile(root, "replies.json") };
-  for (const { ask, done } of turns(root)) {
+  for (const { ask, done } of turns2(root)) {
     if (!done)
       continue;
     const had = listIn(out, ask.thread.id), entry = { by: done.by, ts: done.ts, text: done.text };
@@ -32889,32 +34226,32 @@ function writeReplies(root, more) {
   const all = repliesNow(root);
   if (more)
     all[more.thread] = [...listIn(all, more.thread), { by: more.by, ts: now(), text: more.text }];
-  const tmp = join21(root, `${REPLIES}.${process.pid}.tmp`);
-  mkdirSync9(join21(root, "review"), { recursive: true });
-  writeFileSync17(tmp, dump(all, { indent: 2 }) + `
+  const tmp = join24(root, `${REPLIES}.${process.pid}.tmp`);
+  mkdirSync12(join24(root, "review"), { recursive: true });
+  writeFileSync19(tmp, dump(all, { indent: 2 }) + `
 `);
-  renameSync10(tmp, join21(root, REPLIES));
+  renameSync11(tmp, join24(root, REPLIES));
 }
-function wordsOf(block) {
+function wordsOf2(block) {
   return walk3([block]).map((b) => {
     const key = textKeyOf(b);
-    return key === null ? cellsOf(b.table).map((row) => row.map(plain2).join(" | ")).join(`
-`) : plain2(b[key]);
+    return key === null ? cellsOf(b.table).map((row) => row.map(plain3).join(" | ")).join(`
+`) : plain3(b[key]);
   }).filter(Boolean).join(`
 `);
 }
 var sizeOf3 = (v) => Array.isArray(v) ? v.slice(2) : [];
-var wholeWords = (v) => raw.fits(v) ? wordsOf(v) : "";
+var wholeWords = (v) => raw.fits(v) ? wordsOf2(v) : "";
 var samePlace = (a, b) => a.page === b.page && a.layout === b.layout && a.block === b.block && a.step.lang === b.step.lang;
 function didTo(t, all) {
   const { key, old, new: now, lang } = t.step;
   const one = (kind, what, more = {}) => ({ page: t.page ?? null, layout: t.layout ?? null, lang, block: t.block, cell: null, kind, what, keys: key === undefined ? [] : [key], old: "", new: "", ...more });
   if (t.block === PAGE) {
     if (key === "layout")
-      return [one("layout", "\u6362\u7248\u5F0F", { old: plain2(old), new: plain2(now) })];
+      return [one("layout", "\u6362\u7248\u5F0F", { old: plain3(old), new: plain3(now) })];
     if (t.page === undefined || !raw.fits(old) || !raw.fits(now))
-      return [one("setting", t.page === undefined ? "\u6539\u5168\u7A3F\u8BBE\u7F6E" : "\u6539\u9875\u9762\u8BBE\u7F6E", { old: plain2(old), new: plain2(now) })];
-    return [...new Set([...Object.keys(old), ...Object.keys(now)])].map((k) => one(k === "notes" ? "notes" : "setting", k === "notes" ? "\u6539\u8BB2\u7A3F" : "\u6539\u9875\u9762\u8BBE\u7F6E", { lang: key, keys: [k], old: plain2(old[k]), new: plain2(now[k]) }));
+      return [one("setting", t.page === undefined ? "\u6539\u5168\u7A3F\u8BBE\u7F6E" : "\u6539\u9875\u9762\u8BBE\u7F6E", { old: plain3(old), new: plain3(now) })];
+    return [...new Set([...Object.keys(old), ...Object.keys(now)])].map((k) => one(k === "notes" ? "notes" : "setting", k === "notes" ? "\u6539\u8BB2\u7A3F" : "\u6539\u9875\u9762\u8BBE\u7F6E", { lang: key, keys: [k], old: plain3(old[k]), new: plain3(now[k]) }));
   }
   if (key === undefined) {
     if (!all.some((x) => x !== t && x.step.key === undefined && samePlace(x, t)))
@@ -32925,19 +34262,19 @@ function didTo(t, all) {
     const [a, b] = [cellsOf(old), cellsOf(now)];
     if (a.length !== b.length || a.some((row, r) => row.length !== b[r].length))
       return [one("text", "\u6539\u8868\u683C", { old: wholeWords({ table: old ?? [] }), new: wholeWords({ table: now ?? [] }) })];
-    return a.flatMap((row, r) => row.flatMap((cell, c) => isDeepStrictEqual6(cell, b[r][c]) ? [] : [one("text", "\u6539\u5B57", { cell: [r, c], old: plain2(cell), new: plain2(b[r][c]) })]));
+    return a.flatMap((row, r) => row.flatMap((cell, c) => isDeepStrictEqual8(cell, b[r][c]) ? [] : [one("text", "\u6539\u5B57", { cell: [r, c], old: plain3(cell), new: plain3(b[r][c]) })]));
   }
   if (key === "bbox")
-    return [isDeepStrictEqual6(sizeOf3(old), sizeOf3(now)) ? one("move", "\u632A\u4F4D\u7F6E") : one("size", "\u6539\u5927\u5C0F")];
-  if (["tbox", "text", ...SHAPES3].includes(key) && plain2(old) !== plain2(now))
-    return [one("text", "\u6539\u5B57", { old: plain2(old), new: plain2(now) })];
+    return [isDeepStrictEqual8(sizeOf3(old), sizeOf3(now)) ? one("move", "\u632A\u4F4D\u7F6E") : one("size", "\u6539\u5927\u5C0F")];
+  if (["tbox", "text", ...SHAPES3].includes(key) && plain3(old) !== plain3(now))
+    return [one("text", "\u6539\u5B57", { old: plain3(old), new: plain3(now) })];
   return [one("style", "\u6539\u6837\u5F0F")];
 }
 function pagesDid({ before, after }) {
   const [was, now] = [before.map(pageName), after.map(pageName)];
   const one = (page, kind, what) => ({ page, layout: null, lang: "", block: PAGE, cell: null, kind, what, keys: [], old: "", new: "" });
   const made = now.filter((n) => !was.includes(n)), gone = was.filter((n) => !now.includes(n));
-  const turned = !isDeepStrictEqual6(was.filter((n) => !gone.includes(n)), now.filter((n) => !made.includes(n)));
+  const turned = !isDeepStrictEqual8(was.filter((n) => !gone.includes(n)), now.filter((n) => !made.includes(n)));
   return [...made.map((n) => one(n, "page-add", "\u52A0\u4E86\u4E00\u9875")), ...gone.map((n) => one(n, "page-del", "\u5220\u4E86\u4E00\u9875")), ...turned ? [one(null, "page-order", "\u8C03\u4E86\u9875\u7684\u987A\u5E8F")] : []];
 }
 function didIn(patch) {
@@ -32984,10 +34321,10 @@ function viewOf(root, turn, undone = undoneNow(root)) {
 }
 function overview(root) {
   const undone = undoneNow(root);
-  return { waiting: live(root).map(({ beat: _, ...w }) => w), asks: turns(root).map((t) => viewOf(root, t, undone)) };
+  return { waiting: live(root).map(({ beat: _, ...w }) => w), asks: turns2(root).map((t) => viewOf(root, t, undone)) };
 }
 function askedOf(root, id) {
-  const turn = turns(root).find((t) => t.ask.id === id), patch = turn?.done?.patch;
+  const turn = turns2(root).find((t) => t.ask.id === id), patch = turn?.done?.patch;
   if (!turn?.done || !patch)
     throw new Conflict("\u6CA1\u6709\u8BB0\u4E0B\u8FD9\u4E00\u53E5\u6539\u4E86\u4EC0\u4E48\uFF0C\u64A4\u4E0D\u4E86\u3002\u8981\u6539\u56DE\u53BB\u5C31\u518D\u5199\u4E00\u53E5\u7ED9 AI");
   return { id, by: turn.done.by, said: turn.ask.thread.msgs.at(-1).text, page: turn.ask.page, patch };
@@ -33005,16 +34342,88 @@ function noteLayout(root, ids, found, error) {
 }
 function rev2(root) {
   const asks = idsIn2(root, "asks");
-  const files = [REPLIES, join21("review", "done.json"), ...asks.length ? [HISTORY] : []];
-  const seen = [[...stamps(files.map((f) => join21(root, f)))], asks, idsIn2(root, "taken"), idsIn2(root, "done"), idsIn2(root, "checked"), live(root).map((w) => w.id)];
+  const files = [REPLIES, join24("review", "done.json"), ...asks.length ? [HISTORY] : []];
+  const seen = [[...stamps(files.map((f) => join24(root, f)))], asks, idsIn2(root, "taken"), idsIn2(root, "done"), idsIn2(root, "checked"), live(root).map((w) => w.id)];
   return seen.some((part) => part.length) ? sha12(JSON.stringify(seen)) : "";
 }
 
+// src/forge/bring.ts
+import { existsSync as existsSync22, mkdirSync as mkdirSync13, readFileSync as readFileSync29, writeFileSync as writeFileSync20 } from "fs";
+import { basename as basename11, dirname as dirname8, extname as extname2, join as join25, posix as posix3 } from "path";
+var MIME4 = mime_default;
+var NEARBY = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+var PATIENCE = 1e4;
+var ASKED = object2({ from: text3, blocks: PIECES, styles: maybe(raw) });
+function lend(root, file) {
+  if (!inAssets(file))
+    throw new BadRequest("file \u53EA\u80FD\u5199 assets/ \u91CC\u7684\u6587\u4EF6");
+  const shelf = onDisk(root), files = filesUsed(shelf, HTML.test(file) ? { html: file } : { image: file }).filter(inAssets);
+  for (const path of files) {
+    if (!shelf.has(path))
+      throw new Conflict(`\u90A3\u4EFD\u7A3F\u5B50\u91CC\u4E5F\u627E\u4E0D\u5230 ${path}`);
+    if (shelf.strays(path))
+      throw new Conflict(`${path} \u662F\u4E2A\u94FE\u63A5\uFF0C\u6307\u5230\u90A3\u4EFD\u7A3F\u5B50\u5916\u9762\uFF0C\u5E26\u4E0D\u8FC7\u6765`);
+  }
+  return { files: Object.fromEntries(files.map((path) => [path, Buffer.from(shelf.read(path)).toString("base64")])) };
+}
+async function borrow(from, file) {
+  const got = await fetch(`${from}/api/lend?file=${encodeURIComponent(file)}`, { redirect: "error", signal: AbortSignal.timeout(PATIENCE) }).catch(() => null);
+  if (!got)
+    throw new Conflict(`\u6CA1\u7C98\u8D34\uFF1A\u62FF\u4E0D\u5230 ${file}\uFF0C\u90A3\u4EFD\u7A3F\u5B50\u7684\u672C\u5730\u670D\u52A1\u6CA1\u5F00\u7740\u3002\u5F00\u7740\u5B83\u518D\u7C98\u4E00\u6B21`);
+  const body = await got.json().catch(() => null), files = isRaw3(body) && isRaw3(body.files) ? Object.entries(body.files) : [];
+  if (!got.ok || !files.some(([path]) => path === file))
+    throw new Conflict(`\u6CA1\u7C98\u8D34\uFF1A${isRaw3(body) && typeof body.error === "string" ? body.error : `\u90A3\u8FB9\u6CA1\u7ED9 ${file}`}`);
+  return new Map(files.map(([path, data]) => {
+    if (!inAssets(path) || typeof data !== "string")
+      throw new Conflict(`\u6CA1\u7C98\u8D34\uFF1A\u90A3\u8FB9\u7ED9\u7684 ${path} \u4E0D\u5728 assets/ \u91CC`);
+    return [path, Buffer.from(data, "base64")];
+  }));
+}
+function shelved(root, page, files) {
+  const stem = basename11(page, extname2(page));
+  for (let n = 1;; n++) {
+    const to = (path) => n === 1 ? path : posix3.join("assets", `${stem}-${n}`, path.slice("assets/".length));
+    const placed = [...files].map(([path, bytes]) => ({ path: to(path), full: join25(root, to(path)), bytes }));
+    if (placed.some(({ full, bytes }) => existsSync22(full) && !readFileSync29(full).equals(bytes)))
+      continue;
+    const fresh = placed.filter(({ full }) => !existsSync22(full));
+    for (const { full, bytes } of fresh) {
+      mkdirSync13(dirname8(full), { recursive: true });
+      writeFileSync20(full, bytes);
+    }
+    return { at: to(page), wrote: fresh.map(({ path }) => path) };
+  }
+}
+function pictured(root, file, bytes) {
+  const had = existsSync22(join25(root, file)), at = storedImage(root, file, basename11(file), MIME4[extname2(file).toLowerCase()] ?? "", bytes);
+  return { at, wrote: had && at === file ? [] : [at] };
+}
+var moved3 = (node, to) => Array.isArray(node) ? node.map((x) => moved3(x, to)) : isRaw3(node) ? Object.fromEntries(Object.entries(node).map(([key, v]) => [key, FILE_KEYS.has(key) && typeof v === "string" ? to.get(v) ?? v : moved3(v, to)])) : node;
+async function bring(root, body) {
+  const fault = ASKED.fault(body);
+  if (fault)
+    throw new BadRequest(`${fault.at}${fault.says}`);
+  const { from, blocks, styles = {} } = body;
+  if (!NEARBY.test(from))
+    throw new Conflict("\u6CA1\u7C98\u8D34\uFF1A\u53EA\u80FD\u4ECE\u8FD9\u53F0\u7535\u8111\u4E0A\u5F00\u7740\u7684\u7A3F\u5B50\u7C98\u8FC7\u6765");
+  const own = deckRaw(root).styles;
+  const looks = new Map([...Object.entries(styles).filter((x) => typeof x[1] === "string"), ...Object.keys(isRaw3(own) ? own : {}).map((name) => [name, `@${name}`])]);
+  const dressed = expandTree(blocks, looks, () => "\u6CA1\u7C98\u8D34"), wanted = [...new Set(named3(dressed).map(([, path]) => path))];
+  const outside = wanted.find((path) => !inAssets(path));
+  if (outside !== undefined)
+    throw new Conflict(`\u6CA1\u7C98\u8D34\uFF1A${outside} \u4E0D\u5728\u90A3\u4EFD\u7A3F\u5B50\u7684 assets/ \u91CC\uFF0C\u5E26\u4E0D\u8FC7\u6765`);
+  const loads = [];
+  for (const file of wanted)
+    loads.push([file, await borrow(from, file)]);
+  const landed = loads.map(([file, files]) => [file, HTML.test(file) ? shelved(root, file, files) : pictured(root, file, files.get(file))]);
+  return { blocks: moved3(dressed, new Map(landed.map(([file, { at }]) => [file, at]))), files: [...new Set(landed.flatMap(([, { wrote }]) => wrote))] };
+}
+
 // src/forge/note-diff.ts
-import { readFileSync as readFileSync28 } from "fs";
-import { basename as basename11, join as join22 } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual7 } from "util";
-var notesOf2 = (page) => Object.values(page).map((side) => isRaw3(side) ? side.notes ?? [] : []);
+import { readFileSync as readFileSync30 } from "fs";
+import { basename as basename12, join as join26 } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual9 } from "util";
+var notesOf3 = (page) => Object.values(page).map((side) => isRaw3(side) ? side.notes ?? [] : []);
 var drawnOf = (page) => Object.entries(page).map(([key, side]) => [key, isRaw3(side) ? { ...side, notes: [] } : side]);
 function pageIn(bytes) {
   try {
@@ -33025,24 +34434,24 @@ function pageIn(bytes) {
   }
 }
 function noteDiff(root, id, pages) {
-  const named = (files) => new Map(files.map((file) => [pageName(basename11(file)), file]));
+  const named = (files) => new Map(files.map((file) => [pageName(basename12(file)), file]));
   const then = named(gitBytes(root, ["ls-tree", "-r", "-z", "--name-only", id, "pages/"]).toString().split("\x00").filter(Boolean)), now = named(pagesNow(root)), out = {};
   for (const name of pages) {
     const [old, live] = [then.get(name), now.get(name)];
     if (!old || !live)
       continue;
-    const [before, after] = [pageIn(gitBytes(root, ["show", `${id}:${old}`])), pageIn(readFileSync28(join22(root, live)))];
-    if (!before || !after || isDeepStrictEqual7(notesOf2(before), notesOf2(after)))
+    const [before, after] = [pageIn(gitBytes(root, ["show", `${id}:${old}`])), pageIn(readFileSync30(join26(root, live)))];
+    if (!before || !after || isDeepStrictEqual9(notesOf3(before), notesOf3(after)))
       continue;
-    out[name] = isDeepStrictEqual7(drawnOf(before), drawnOf(after)) ? "only" : "also";
+    out[name] = isDeepStrictEqual9(drawnOf(before), drawnOf(after)) ? "only" : "also";
   }
   return out;
 }
 
 // src/forge/past.ts
-import { copyFileSync as copyFileSync2, existsSync as existsSync21, mkdirSync as mkdirSync10, mkdtempSync as mkdtempSync3, rmSync as rmSync8 } from "fs";
-import { tmpdir as tmpdir4 } from "os";
-import { dirname as dirname6, join as join23 } from "path";
+import { copyFileSync as copyFileSync3, existsSync as existsSync23, mkdirSync as mkdirSync14, mkdtempSync as mkdtempSync3, rmSync as rmSync9 } from "fs";
+import { tmpdir as tmpdir5 } from "os";
+import { dirname as dirname9, join as join27 } from "path";
 var open2 = new Set;
 async function drawable(what, job) {
   try {
@@ -33064,21 +34473,21 @@ class Past {
     if (this.held?.id === id)
       return this.held;
     this.close();
-    const tmp = mkdtempSync3(join23(tmpdir4(), "deck-then-")), dir = join23(tmp, "deck");
+    const tmp = mkdtempSync3(join27(tmpdir5(), "deck-then-")), dir = join27(tmp, "deck");
     try {
-      mkdirSync10(dir);
+      mkdirSync14(dir);
       layOut(this.root, id, dir);
-      const deck = await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => loadDeck(dir));
+      const deck = await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => ({ ...loadDeck(dir), stillsFrom: this.root }));
       for (const { file } of deck.config.fonts) {
-        const [there, here] = [join23(dir, file), join23(this.root, file)];
-        if (existsSync21(there) || !existsSync21(here))
+        const [there, here] = [join27(dir, file), join27(this.root, file)];
+        if (existsSync23(there) || !existsSync23(here))
           continue;
-        mkdirSync10(dirname6(there), { recursive: true });
-        copyFileSync2(here, there);
+        mkdirSync14(dirname9(there), { recursive: true });
+        copyFileSync3(here, there);
       }
       this.held = { id, tmp, deck };
     } catch (e) {
-      rmSync8(tmp, { recursive: true, force: true });
+      rmSync9(tmp, { recursive: true, force: true });
       throw e;
     }
     if (!open2.size)
@@ -33088,7 +34497,7 @@ class Past {
   }
   close() {
     if (this.held)
-      rmSync8(this.held.tmp, { recursive: true, force: true });
+      rmSync9(this.held.tmp, { recursive: true, force: true });
     this.held = null;
   }
   async deck(id) {
@@ -33096,7 +34505,7 @@ class Past {
   }
   async view(id) {
     const held = await this.open(id), versions = held.deck.config.versions;
-    return held.html ??= (await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => assemble2(held.deck, versions.has("internal") ? "internal" : [...versions.keys()][0])))[0];
+    return held.html ??= (await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => assemble2(held.deck, versions.has("internal") ? "internal" : [...versions.keys()][0], undefined, checkWeb)))[0];
   }
   async page(id, name) {
     const { deck } = await this.open(id), page = deck.pages.find((p) => p.name === name);
@@ -33110,20 +34519,20 @@ class Past {
 }
 
 // src/forge/restore.ts
-import { basename as basename12 } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual9 } from "util";
+import { basename as basename13 } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual11 } from "util";
 
 // src/forge/worked.ts
-import { existsSync as existsSync22, readFileSync as readFileSync29 } from "fs";
-import { join as join24 } from "path";
-import { isDeepStrictEqual as isDeepStrictEqual8 } from "util";
+import { existsSync as existsSync24, readFileSync as readFileSync31 } from "fs";
+import { join as join28 } from "path";
+import { isDeepStrictEqual as isDeepStrictEqual10 } from "util";
 var quiet = () => "";
 function snapshot(root) {
-  const history = join24(root, HISTORY), config = join24(root, "deck.json");
+  const history = join28(root, HISTORY), config = join28(root, "deck.json");
   return {
     ...Object.fromEntries(sourceTexts(root)),
-    ...existsSync22(history) ? { [HISTORY]: readFileSync29(history, "utf8") } : {},
-    ...existsSync22(config) ? { "deck.json": readFileSync29(config, "utf8") } : {}
+    ...existsSync24(history) ? { [HISTORY]: readFileSync31(history, "utf8") } : {},
+    ...existsSync24(config) ? { "deck.json": readFileSync31(config, "utf8") } : {}
   };
 }
 var bookFrom = (texts) => bookOf(new Map(Object.entries(texts).filter(([file]) => file.endsWith(".forge"))));
@@ -33192,7 +34601,7 @@ function tried(book, run) {
     return null;
   }
 }
-function without2(effects, before, after) {
+function without3(effects, before, after) {
   const late = [];
   for (const effect of effects) {
     const next = tried(before, (book) => effect.run(book, true));
@@ -33206,12 +34615,12 @@ function without2(effects, before, after) {
   return [before, after];
 }
 function changedIn(was, now) {
-  if (isDeepStrictEqual8(was.raw, now.raw))
+  if (isDeepStrictEqual10(was.raw, now.raw))
     return [];
   const page = was.part.kind === "page" ? pageName(was.file) : undefined, langs = [...new Set([...was.langs, ...now.langs])];
   const touches = touchesOf(page, was.raw, now.raw, langs), key = page ?? "";
   const made = tried(new Map([[key, { ...was, langs }]]), (book) => touch(book, touches, quiet));
-  return made && isDeepStrictEqual8(made.get(key).raw, now.raw) ? touches : wholeKeys(page, was.raw, now.raw);
+  return made && isDeepStrictEqual10(made.get(key).raw, now.raw) ? touches : wholeKeys(page, was.raw, now.raw);
 }
 function turnedPages(was, now, original, moved) {
   const files = (book) => [...book.values()].filter((d) => d.part.kind === "page").map((d) => d.file);
@@ -33226,7 +34635,7 @@ function turnedPages(was, now, original, moved) {
       before.splice(prev ? before.findIndex((f) => pageName(f) === prev) + 1 : 0, 0, was.get(name).file);
     }
   }
-  if (isDeepStrictEqual8(before, after))
+  if (isDeepStrictEqual10(before, after))
     return;
   return { before, after, bodies: Object.fromEntries([...gone.map((name) => [name, was.get(name).text]), ...made.map((name) => [name, now.get(name).text])]) };
 }
@@ -33235,7 +34644,7 @@ function worked(before, now, since, finished, busy) {
   const user = byUser(historyIn(before[HISTORY]), historyIn(now[HISTORY]), Date.parse(since));
   const others = finished.map((f) => ({ ts: Date.parse(f.ts), lists: f.patch.pages !== undefined, config: false, run: (book, forward) => patched(book, forward ? f.patch : inverse(f.patch)) }));
   const effects = [...user, ...others].sort((a, b) => a.ts - b.ts);
-  const [was, is] = without2(effects, first, last);
+  const [was, is] = without3(effects, first, last);
   const shared = [...was.keys()].filter((name) => is.has(name) && !busy.has(name));
   const touches = shared.flatMap((name) => changedIn(was.get(name), is.get(name)));
   const names = new Set(touches.map((t) => t.page));
@@ -33248,7 +34657,7 @@ function worked(before, now, since, finished, busy) {
 }
 
 // src/forge/restore.ts
-var ASKED = object2({ id: text3, page: maybe(text3), by: maybe(text3) });
+var ASKED2 = object2({ id: text3, page: maybe(text3), by: maybe(text3) });
 var WONT = "\u9000\u56DE\u4EE5\u540E\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u6CA1\u9000";
 var pagesOf2 = (texts) => Object.keys(texts).filter(isPage);
 var readable = (texts) => (DECK_FILE in texts) && !duplicates(pagesOf2(texts));
@@ -33275,7 +34684,7 @@ function patchOf(before, after, files) {
   }
   return { touches: [], cuts: [], files };
 }
-function placed3(here, then, file, body) {
+function placed4(here, then, file, body) {
   const list = here.map((f) => ({ file: f })), names = here.map(pageName);
   const before = then.slice(0, then.indexOf(file)).map(pageName).reverse().find((name) => names.includes(name));
   return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
@@ -33314,7 +34723,7 @@ async function wholeBack(root, past, id, was) {
   if (treeOf(root, id) === was)
     throw new Conflict("\u73B0\u5728\u7684\u7A3F\u5B50\u548C\u90A3\u4E00\u4EFD\u4E00\u6837\uFF0C\u4E0D\u7528\u9000");
   const deck = await past.deck(id);
-  await drawable(WONT, () => assemble2(deck, null));
+  await drawable(WONT, () => assemble2(deck, null, undefined, checkWeb));
   const [before, after] = [textsIn(root, was), textsIn(root, id)];
   return () => putBack2(root, before, after, between(root, was, id), DECK_FILE);
 }
@@ -33327,9 +34736,9 @@ async function pageBack(root, past, id, was, page) {
   const { files, left } = filesBack(root, id, was, state, onDisk(deck.root), raw, now), told = left.length ? { left } : {};
   if (now && before[now] === body && !files.length)
     throw new Conflict(left.length ? `\u8FD9\u4E00\u9875\u81EA\u5DF1\u6CA1\u53D8\uFF0C\u53D8\u7684\u662F\u5B83\u7528\u7684\u6587\u4EF6\uFF1A${stayed(left)}\u3002\u8981\u5B83\u4EEC\u4E5F\u56DE\u5230\u90A3\u65F6\uFF0C\u5C31\u9000\u6574\u4EFD` : "\u8FD9\u4E00\u9875\u73B0\u5728\u548C\u90A3\u4E00\u4EFD\u5B58\u6863\u91CC\u7684\u4E00\u6837\uFF0C\u4E0D\u7528\u9000");
-  const list = now ? here.map((f) => ({ file: f })) : placed3(here, then, file, body);
+  const list = now ? here.map((f) => ({ file: f })) : placed4(here, then, file, body);
   await drawable(WONT, () => {
-    const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map((p) => basename12(p.file)));
+    const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map((p) => basename13(p.file)));
     leftOver(root, next.langs, next.pages.map((p) => p.raw));
     const wrong = faultsIn(swapped(state, files).shelf, next).filter((f) => f.page === page);
     if (wrong.length)
@@ -33340,7 +34749,7 @@ async function pageBack(root, past, id, was, page) {
   if (now)
     return () => ({ ...putBack2(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now), new: filesIn(root, id).get(file) }, ...files], now), ...told });
   return () => {
-    still3(isDeepStrictEqual9(pagesNow(root), here));
+    still3(isDeepStrictEqual11(pagesNow(root), here));
     const flaws = turned2(root, before, { ...before, [file]: body }, files);
     still3(swapFiles(root, files) === undefined);
     const { pages, moves } = writePages(root, list), kept = Object.entries(before).filter(([f]) => !isPage(f));
@@ -33349,7 +34758,7 @@ async function pageBack(root, past, id, was, page) {
   };
 }
 async function restore2(root, past, asked, shown) {
-  if (!ASKED.fits(asked))
+  if (!ASKED2.fits(asked))
     throw new BadRequest("\u8981\u5199 id\uFF1A\u54EA\u4E00\u4EFD\u5B58\u6863\uFF1B\u53EA\u9000\u4E00\u9875\u518D\u5199 page\uFF1A\u9875\u7684\u540D\u5B57\uFF1Bby \u5199\u6210\u6587\u5B57");
   const { id, page, by = "" } = asked, was = treeNow(root);
   onTheLine(root, id);
@@ -33364,14 +34773,14 @@ async function restore2(root, past, asked, shown) {
 // src/forge/serve.ts
 var quiet2 = () => {};
 var KEEP_BUILDS = 8;
-var WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/ask", "/api/archive/restore"];
+var WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/bring", "/api/ask", "/api/archive/restore"];
 var ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
 var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
-  const inside = (dir, keep, recursive) => existsSync23(dir) ? readdirSync12(dir, { recursive }).map(String).filter(keep).map((rel) => join25(dir, rel)) : [];
-  const pages = inside(join25(root, "pages"), (f) => f.endsWith(".forge"), false);
-  const assets = inside(join25(root, "assets"), () => true, true).filter((p) => statSync10(p).isFile());
-  return stamps([join25(root, "deck.json"), join25(root, DECK_FILE), ...pages, ...assets]);
+  const inside = (dir, keep, recursive) => existsSync25(dir) ? readdirSync14(dir, { recursive }).map(String).filter(keep).map((rel) => join29(dir, rel)) : [];
+  const pages = inside(join29(root, "pages"), (f) => f.endsWith(".forge"), false);
+  const assets = inside(join29(root, "assets"), () => true, true).filter((p) => statSync11(p).isFile());
+  return stamps([join29(root, "deck.json"), join29(root, DECK_FILE), ...pages, ...assets]);
 }
 function idsIn3(blocks, out = new Set) {
   for (const b of blocks) {
@@ -33437,8 +34846,8 @@ class ForgeService {
     this.root = root;
     this.look = look;
     this.past = new Past(root);
-    this.review = join25(root, "review");
-    this.index = join25(root, "index.html");
+    this.review = join29(root, "review");
+    this.index = join29(root, "index.html");
   }
   serial(job) {
     const run = this.line.then(job);
@@ -33446,10 +34855,10 @@ class ForgeService {
     return run;
   }
   indexMtime() {
-    return String(statSync10(this.index, { bigint: true }).mtimeNs);
+    return String(statSync11(this.index, { bigint: true }).mtimeNs);
   }
   wrote(files) {
-    const paths = files.map((f) => join25(this.root, f));
+    const paths = files.map((f) => join29(this.root, f));
     paths.forEach((p) => this.seen.delete(p));
     for (const [p, v] of stamps(paths))
       this.seen.set(p, v);
@@ -33471,7 +34880,7 @@ class ForgeService {
       const { info, written } = await build(this.root, null, quiet2, ours ? KEPT_AT_PAGE_SAVE : keptAt);
       this.fonts = info.fonts;
       this.error = "";
-      for (const [p, v] of stamps(written.map((f) => join25(this.root, f))))
+      for (const [p, v] of stamps(written.map((f) => join29(this.root, f))))
         before.set(p, v);
       const patched = ours && info.web.every((page) => this.web.includes(page));
       this.web = info.web;
@@ -33489,7 +34898,7 @@ class ForgeService {
   }
   async start() {
     const failed = await this.serial(() => this.rebuildNow());
-    if (failed instanceof NotImported || this.error && !existsSync23(this.index))
+    if (failed instanceof NotImported || this.error && !existsSync25(this.index))
       throw new DeckError(this.error);
     if (this.error)
       console.log(`\u6CE8\u610F\uFF0C\u62FC\u88C5\u5931\u8D25\uFF0C\u5148\u653E\u4E0A\u4E00\u6B21\u62FC\u597D\u7684 index.html\uFF1A${this.error}`);
@@ -33513,8 +34922,8 @@ class ForgeService {
     }
   }
   commentsRev() {
-    const f = join25(this.review, "comments.json");
-    return existsSync23(f) ? sha12(readFileSync30(f)) : "";
+    const f = join29(this.review, "comments.json");
+    return existsSync25(f) ? sha12(readFileSync32(f)) : "";
   }
   reviewRev(others = rev2(this.root)) {
     return this.commentsRev() + (others && `.${others}`);
@@ -33529,10 +34938,10 @@ class ForgeService {
         if (!(e instanceof DeckError))
           throw e;
       }
-      return json(200, { state, rev: this.reviewRev(), done: reviewFile(this.root, "done.json"), replies: repliesNow(this.root), where: found, ai: overview(this.root) });
+      return json2(200, { state, rev: this.reviewRev(), done: reviewFile(this.root, "done.json"), replies: repliesNow(this.root), where: found, ai: overview(this.root) });
     } catch (e) {
       if (e instanceof BrokenFile)
-        return json(409, { error: e.message });
+        return json2(409, { error: e.message });
       throw e;
     }
   }
@@ -33551,17 +34960,17 @@ class ForgeService {
       const body = data;
       const [seen, others] = typeof body.rev === "string" ? body.rev.split(".") : [];
       if ("rev" in body && seen !== this.commentsRev())
-        return json(409, { error: "\u6279\u6CE8\u5728\u522B\u7684\u6807\u7B7E\u91CC\u6539\u8FC7\u4E86" });
+        return json2(409, { error: "\u6279\u6CE8\u5728\u522B\u7684\u6807\u7B7E\u91CC\u6539\u8FC7\u4E86" });
       if (!("state" in body) || typeof body.md !== "string")
         throw new BadRequest("\u8981\u6709 state \u548C md");
-      mkdirSync11(this.review, { recursive: true });
-      write2(join25(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
+      mkdirSync15(this.review, { recursive: true });
+      write2(join29(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
 `);
-      write2(join25(this.review, "review.md"), body.md);
-      return json(200, { rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? "") });
+      write2(join29(this.review, "review.md"), body.md);
+      return json2(200, { rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? "") });
     }).catch((e) => {
       if (e instanceof BadRequest)
-        return json(400, { error: `\u8BF7\u6C42\u91CC\u7684\u5185\u5BB9\u4E0D\u5BF9\uFF1A${e.message}` });
+        return json2(400, { error: `\u8BF7\u6C42\u91CC\u7684\u5185\u5BB9\u4E0D\u5BF9\uFF1A${e.message}` });
       throw e;
     });
   }
@@ -33571,18 +34980,18 @@ class ForgeService {
       body = JSON.parse(await req.text() || "null");
     } catch (e) {
       if (e instanceof SyntaxError)
-        return json(400, { error: `\u8BF7\u6C42\u91CC\u7684\u5185\u5BB9\u4E0D\u5BF9\uFF1A${e.message}` });
+        return json2(400, { error: `\u8BF7\u6C42\u91CC\u7684\u5185\u5BB9\u4E0D\u5BF9\uFF1A${e.message}` });
       throw e;
     }
-    return this.serial(async () => json(200, await job(body))).catch((e) => {
+    return this.serial(async () => json2(200, await job(body))).catch((e) => {
       if (e instanceof Conflict)
-        return json(409, { error: e.message, current: e.current });
+        return json2(409, { error: e.message, current: e.current });
       if (e instanceof BrokenFile)
-        return json(409, { error: e.message });
+        return json2(409, { error: e.message });
       if (e instanceof BadRequest)
-        return json(400, { error: `\u8BF7\u6C42\u91CC\u7684\u5185\u5BB9\u4E0D\u5BF9\uFF1A${e.message}` });
+        return json2(400, { error: `\u8BF7\u6C42\u91CC\u7684\u5185\u5BB9\u4E0D\u5BF9\uFF1A${e.message}` });
       if (e instanceof DeckError)
-        return json(409, { error: e.message });
+        return json2(409, { error: e.message });
       throw e;
     });
   }
@@ -33602,18 +35011,18 @@ class ForgeService {
         if (path === "/api/archive/view")
           return reply(200, await this.past.view(id), "text/html; charset=utf-8");
         if (path === "/api/archive/page")
-          return json(200, await this.past.page(id, page));
+          return json2(200, await this.past.page(id, page));
         if (path === "/api/archive/compare") {
           const found = differs(this.root, id);
-          return json(200, { ...found, notes: noteDiff(this.root, id, found.pages) });
+          return json2(200, { ...found, notes: noteDiff(this.root, id, found.pages) });
         }
         const unavailable = whyUnavailable(this.root);
-        return json(200, { unavailable, timeline: unavailable ? [] : timeline(this.root) });
+        return json2(200, { unavailable, timeline: unavailable ? [] : timeline(this.root) });
       });
     } catch (e) {
       if (!(e instanceof DeckError))
         throw e;
-      return path === "/api/archive/view" ? reply(409, e.message, "text/plain; charset=utf-8") : json(409, { error: e.message });
+      return path === "/api/archive/view" ? reply(409, e.message, "text/plain; charset=utf-8") : json2(409, { error: e.message });
     }
   }
   page(file) {
@@ -33624,13 +35033,13 @@ class ForgeService {
     const url = new URL(req.url), path = url.pathname;
     const local = LOCAL.has(ip);
     if (req.method !== "GET" && foreign(req))
-      return json(403, { error: "\u522B\u7684\u7F51\u7AD9\u4E0D\u80FD\u6539\u8FD9\u4EFD\u7A3F\u5B50\uFF0C\u53EA\u6709\u8FD9\u4E2A\u5BA1\u7A3F\u9875\u80FD\u6539" });
+      return json2(403, { error: "\u522B\u7684\u7F51\u7AD9\u4E0D\u80FD\u6539\u8FD9\u4EFD\u7A3F\u5B50\uFF0C\u53EA\u6709\u8FD9\u4E2A\u5BA1\u7A3F\u9875\u80FD\u6539" });
     if (req.method === "PUT" && path === "/api/review")
       return this.putReview(req);
     if (req.method === "POST" && !local && WRITES.includes(path))
-      return json(403, { error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
+      return json2(403, { error: "\u53EA\u80FD\u5728\u5F00\u7740\u8FD9\u4E2A\u670D\u52A1\u7684\u90A3\u53F0\u7535\u8111\u4E0A\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
     if (req.method === "POST" && WRITES.includes(path) && !LOOPBACK.test(req.headers.get("host") ?? ""))
-      return json(403, { error: "\u8981\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
+      return json2(403, { error: "\u8981\u7528 127.0.0.1 \u6216 localhost \u6253\u5F00\u624D\u80FD\u6539\u3002\u8FD9\u91CC\u80FD\u770B\u3001\u80FD\u63D0\u610F\u89C1" });
     if (req.method === "POST" && path === "/api/edit")
       return this.changeSource(req, (body) => {
         const done = edit(this.root, body, this.shown);
@@ -33639,13 +35048,18 @@ class ForgeService {
     if (req.method === "POST" && path === "/api/preview")
       return this.changeSource(req, (body) => {
         const { given, pages, ...seen } = preview(this.root, body, this.shown);
-        const drawn = seen.failed ? {} : pageHtml(loadDeck(this.root, false, given, pages.map((f) => basename13(f))), seen.file);
+        const drawn = seen.failed ? {} : pageHtml(loadDeck(this.root, false, given, pages.map((f) => basename14(f))), seen.file);
         return { ...drawn, ...seen, raws: Object.fromEntries(given) };
       });
     if (req.method === "POST" && path === "/api/asset")
       return this.changeSource(req, (body) => {
         const { src } = storeAsset(this.root, body);
         return { src, token: this.wrote([src]) };
+      });
+    if (req.method === "POST" && path === "/api/bring")
+      return this.changeSource(req, async (body) => {
+        const { blocks, files } = await bring(this.root, body);
+        return { blocks, files, token: files.length ? this.wrote(files) : null };
       });
     if (req.method === "POST" && path === "/api/ask")
       return this.changeSource(req, (body) => ({ ask: hand(this.root, body), ...overview(this.root) }));
@@ -33665,16 +35079,26 @@ class ForgeService {
     if (req.method !== "GET")
       return reply(404, "not found", "text/plain");
     if (path === "/" || path === "/index.html")
-      return reply(200, Buffer.concat([readFileSync30(this.index), Buffer.from(`<script>window.DECK.servedMtime=${JSON.stringify(this.indexMtime())}</script>
+      return reply(200, Buffer.concat([readFileSync32(this.index), Buffer.from(`<script>window.DECK.servedMtime=${JSON.stringify(this.indexMtime())}</script>
 `)]), "text/html; charset=utf-8");
     if (path === "/api/review")
       return this.reviewState();
     if (path === "/api/edit")
       return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local }));
+    if (path === "/api/webs") {
+      if (!local)
+        return json2(403, { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u770B" });
+      const files = htmlIn(this.root), file = url.searchParams.get("file");
+      if (file === null)
+        return json2(200, { files });
+      return files.includes(file) ? json2(200, { source: webSource(this.root, file) }) : json2(404, { error: `\u627E\u4E0D\u5230 ${file}` });
+    }
+    if (path === "/api/lend")
+      return local && LOOPBACK.test(req.headers.get("host") ?? "") ? this.changeSource(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json2(403, { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u62FF" });
     if (path === "/api/changes")
       return this.changeSource(req, () => ({ ...listing3(this.root), local }));
     if (ARCHIVED.includes(path))
-      return local ? this.archived(url) : json(403, { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u770B" });
+      return local ? this.archived(url) : json2(403, { error: "\u53EA\u5728\u8FD9\u53F0\u7535\u8111\u4E0A\u80FD\u770B" });
     if (path === "/api/page")
       return this.changeSource(req, () => this.page(url.searchParams.get("file") ?? ""));
     if (path === "/api/fonts")
@@ -33683,7 +35107,7 @@ class ForgeService {
       await this.fresh();
       this.lookOver();
       const mtime = this.indexMtime();
-      return json(200, { mtime, tokens: this.builds.get(mtime) ?? null, error: this.error, fonts: sha12(this.fonts), review: this.reviewRev() });
+      return json2(200, { mtime, tokens: this.builds.get(mtime) ?? null, error: this.error, fonts: sha12(this.fonts), review: this.reviewRev() });
     }
     return reply(404, "not found", "text/plain");
   }
@@ -33717,8 +35141,8 @@ async function serve(root, port, lan) {
 }
 
 // src/forge/wait.ts
-import { existsSync as existsSync24 } from "fs";
-import { join as join26, relative as relative4 } from "path";
+import { existsSync as existsSync26 } from "fs";
+import { join as join30, relative as relative4 } from "path";
 var POLL_MS = 300;
 function selfIn(deckArg) {
   const quoted = (arg) => /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
@@ -33735,11 +35159,11 @@ function blockIn2(root, ask, id) {
   const side = (holder, lang) => typeof holder === "object" && holder !== null ? holder[lang] : undefined;
   const { lang } = ask.thread, own = page && within(side(side(page.raw, lang), "blocks"));
   if (own)
-    return { where: `\u5757 ${id}`, words: wordsOf(own) };
+    return { where: `\u5757 ${id}`, words: wordsOf2(own) };
   for (const [name, layer] of [["\u6BCD\u7248", deck.master], ...Object.entries(deck.layouts ?? {}).map(([n, l]) => [`\u7248\u5F0F\u300C${oneLine2(n)}\u300D`, l])]) {
     const block = within(side(layer, lang));
     if (block)
-      return { where: `\u5757 ${id}\uFF0C\u5B83\u5728 ${DECK_FILE} \u7684${name}\u91CC\uFF0C\u6539\u4E86\u4F1A\u52A8\u5230\u6BCF\u4E00\u5F20\u7528\u5B83\u7684\u9875`, words: wordsOf(block) };
+      return { where: `\u5757 ${id}\uFF0C\u5B83\u5728 ${DECK_FILE} \u7684${name}\u91CC\uFF0C\u6539\u4E86\u4F1A\u52A8\u5230\u6BCF\u4E00\u5F20\u7528\u5B83\u7684\u9875`, words: wordsOf2(block) };
   }
   return null;
 }
@@ -33806,7 +35230,7 @@ function gone(pid) {
   }
 }
 async function wait(root, by, self2) {
-  if (!existsSync24(join26(root, DECK_FILE)))
+  if (!existsSync26(join30(root, DECK_FILE)))
     throw new DeckError(`${root} \u91CC\u6CA1\u6709 ${DECK_FILE}\uFF0C\u8FD9\u91CC\u4E0D\u662F forge \u7248\u7684\u7A3F\u5B50\u76EE\u5F55`);
   const me = { id: newId("w"), by, since: new Date().toISOString() }, program = owner2();
   const quit = () => {
@@ -33905,7 +35329,7 @@ function workOf(root, turn) {
 var MIN_BUN = "1.4.5";
 var USAGE = `\u7528\u6CD5\uFF1Abun skeleton/cli.js <\u547D\u4EE4>
   --version                         \u9AA8\u67B6\u7248\u672C
-  new <\u7A3F\u5B50\u76EE\u5F55> [--title \u6807\u9898] [--langs zh,en]
+  new <\u7A3F\u5B50\u76EE\u5F55> [--title \u6807\u9898] [--langs zh,en] [--from \u539F\u7A3F.pptx]
   upgrade <\u7A3F\u5B50\u76EE\u5F55>
   build [--final | --presenter | --version \u7248\u672C]
   serve [--port \u7AEF\u53E3] [--lan]
@@ -33922,8 +35346,8 @@ function args(argv, options) {
   return parseArgs3({ args: argv, allowPositionals: true, options });
 }
 function skillRoot() {
-  const skill = basename14(import.meta.dir) === "skeleton" ? dirname7(import.meta.dir) : join27(import.meta.dir, "..", "..", "skill-forge");
-  if (!existsSync25(join27(skill, "template")))
+  const skill = basename15(import.meta.dir) === "skeleton" ? dirname10(import.meta.dir) : join31(import.meta.dir, "..", "..", "skill-forge");
+  if (!existsSync27(join31(skill, "template")))
     throw new DeckError(`\u65B0\u5EFA\u3001\u5347\u7EA7\u8981\u7528\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js\u3002${skill} \u4E0D\u662F\u6280\u80FD\u76EE\u5F55\uFF08\u6CA1\u6709 template/\uFF09`);
   return skill;
 }
@@ -33933,10 +35357,10 @@ function deckRoot(positionals) {
 \u53EA\u80FD\u7ED9\u4E00\u4E2A\u7A3F\u5B50\u76EE\u5F55`);
   if (positionals.length)
     return realpathSync7(positionals[0]);
-  if (basename14(import.meta.dir) !== "skeleton")
+  if (basename15(import.meta.dir) !== "skeleton")
     return realpathSync7(process.cwd());
-  const deck = dirname7(import.meta.dir);
-  if (existsSync25(join27(deck, "template")))
+  const deck = dirname10(import.meta.dir);
+  if (existsSync27(join31(deck, "template")))
     throw new DeckError("\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js \u53EA\u7BA1\u65B0\u5EFA\u548C\u5347\u7EA7\u3002\u522B\u7684\u547D\u4EE4\u7528\u7A3F\u5B50\u91CC\u7684\uFF1Abun <\u7A3F\u5B50\u76EE\u5F55>/skeleton/cli.js");
   return realpathSync7(deck);
 }
@@ -33944,10 +35368,10 @@ function chosen2(values, fallback) {
   return values.version || (values.presenter ? "presenter" : values.final ? "external" : fallback);
 }
 function version() {
-  for (const dir of [import.meta.dir, dirname7(import.meta.dir)]) {
-    const file = join27(dir, "VERSION");
-    if (existsSync25(file))
-      return readFileSync31(file, "utf8").trim();
+  for (const dir of [import.meta.dir, dirname10(import.meta.dir)]) {
+    const file = join31(dir, "VERSION");
+    if (existsSync27(file))
+      return readFileSync33(file, "utf8").trim();
   }
   return "dev";
 }
@@ -33962,7 +35386,7 @@ async function pptx(argv) {
   const langs = values.lang ? [values.lang] : deck.langs;
   if (values.output !== undefined && langs.length > 1)
     throw new DeckError("-o \u53EA\u80FD\u548C --lang \u4E00\u8D77\u7528\uFF1A\u4E00\u79CD\u8BED\u8A00\u4E00\u4E2A\u6587\u4EF6");
-  for (const m of readyWeb(deck))
+  for (const m of await readyWeb(deck))
     console.log("\u8F6C PPTX \u65F6\u6CE8\u610F\uFF0C" + m);
   const template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
   const asIs = template ? untouched(deck, template) : [];
@@ -33974,7 +35398,7 @@ async function pptx(argv) {
       for (const name of asIs)
         layouts[name].as_is = true;
     }
-    const out = values.output ?? join27(root, exportName(root, deck.config, vid, lang, ".pptx"));
+    const out = values.output ?? join31(root, exportName(root, deck.config, vid, lang, ".pptx"));
     const rendered = renderDocument(validateDocument(markBaselines(doc)), out, root, values["asset-dir"]);
     applyBaselines(out);
     const panels = doc.panels;
