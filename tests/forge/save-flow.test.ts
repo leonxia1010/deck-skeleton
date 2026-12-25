@@ -238,4 +238,132 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       rewrite(dir, "deck.forge", raw => raw.master.zh.push({ id: "badge", image: PICTURE, bbox: [10, 10, 30, 30] }));
       rewrite(dir, "pages/04-sales.forge", raw => raw.zh.blocks.push({ id: "pic", image: PICTURE, bbox: [100, 300, 60, 40] }, { id: "pic2", image: PICTURE, bbox: [200, 300, 60, 40] }, { id: "web", html: WEB, poster: STILL, bbox: [300, 300, 100, 60] }));
     }));
+
+  const count = async (page: string, lang = "zh") => (await tab.on(page, lang)).length;
+  const copied = async (page: string, ...ids: string[]) => {
+    await tab.go(page);
+    await tab.pick(...ids);
+    return await tab.copy();
+  };
+  const HAD = { summary: 17, stores: 4, next: 5 };
+
+  test("别的稿子里复制的块，按完 ⌘V 马上翻页：落在按的时候那一页", () =>
+    Desk.use(async other => {
+      await tab.visit(other.url);
+      const card = await copied("summary", "c1");
+      await withDesk(async desk => {
+        await tab.go("next");
+        const open = desk.shut("/api/bring");
+        await tab.hold(card);
+        await tab.paste();
+        await tab.go("stores");
+        open();
+        await tab.settled();
+        await until("粘上", async () => (await count("next")) === HAD.next + 1);
+        expect([await count("stores"), await tab.unsaved()]).toEqual([HAD.stores, 1]);
+        await tab.save();
+        await tab.saved();
+        expect([desk.blocks("next").length, desk.blocks("stores").length]).toEqual([HAD.next + 1, HAD.stores]);
+      });
+    }));
+
+  test("剪贴板里的图还在存，人已经翻页、撤销、重做：图落在按 ⌘V 的那一页，撤了就不来，重做又回来；这时按的保存等图到了一起存", () =>
+    withDesk(async desk => {
+      await tab.go("next");
+      await tab.holdPicture("a.png", PNG_BASE64);
+      const open = desk.shut("/api/asset");
+      await tab.paste();
+      expect(await tab.unsaved()).toBe(1);
+      await tab.go("stores");
+      await tab.undo();
+      expect(await tab.unsaved()).toBe(0);
+      await tab.go("stores");
+      open();
+      await Bun.sleep(300);
+      expect([await count("next"), await count("stores")]).toEqual([HAD.next, HAD.stores]);
+      const again = desk.shut("/api/asset");
+      await tab.redo();
+      await until("重做回来", async () => (await count("next")) === HAD.next + 1);
+      await tab.holdPicture("b.png", PNG_BASE64);
+      await tab.go("stores");
+      await tab.paste();
+      await tab.go("summary");
+      await tab.save();
+      again();
+      await until("一起存完", async () => desk.blocks("stores").length === HAD.stores + 1);
+      await tab.saved();
+      expect([desk.blocks("next").length, desk.blocks("summary").length]).toEqual([HAD.next + 1, HAD.summary]);
+    }));
+
+  test("图还在存，那一页就删了：说一声，不落到别的页", () =>
+    withDesk(async desk => {
+      await tab.go("next");
+      await tab.holdPicture("a.png", PNG_BASE64);
+      const open = desk.shut("/api/asset");
+      await tab.paste();
+      await tab.ui.command("page-delete");
+      open();
+      await until("说那一页删了", async () => (await tab.ui.toast()).includes("那一页就删了"));
+      expect([await count("summary"), await count("stores"), await tab.unsaved()]).toEqual([HAD.summary, HAD.stores, 1]);
+    }));
+
+  test("粘 5 次、撤 3 次、重做 2 次、再粘 1 次，一口气按完：正好 5 份，谁也不压着谁", () =>
+    withDesk(async desk => {
+      await tab.hold(await copied("summary", "c1"));
+      await tab.go("next");
+      await tab.run(`(() => { const paste = () => document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: window.clip })), { undo, redo } = window.DECK.ed; for (const run of [paste, paste, paste, paste, paste, undo, undo, undo, redo, redo, paste]) run(); })()`);
+      await until("都粘完", async () => (await tab.unsaved()) === 5 && (await count("next")) === HAD.next + 5);
+      await tab.settled();
+      await tab.save();
+      await tab.saved();
+      const places = desk.blocks("next").slice(HAD.next).map(b => `${b.bbox}`);
+      expect([places.length, new Set(places).size]).toEqual([5, 5]);
+    }));
+
+  test("粘一段长字以后马上翻页：框照样按字的高度撑开", () =>
+    withDesk(async desk => {
+      await tab.go("next");
+      await tab.run(`(() => { window.clip = new DataTransfer(); window.clip.setData('text/plain', ${JSON.stringify("一段很长的话。".repeat(60))}); })()`);
+      await tab.paste();
+      await tab.go("stores");
+      await until("粘上", async () => (await count("next")) === HAD.next + 1);
+      await tab.settled();
+      await tab.save();
+      await tab.saved();
+      expect(desk.blocks("next").at(-1)!.bbox[3]).toBeGreaterThan(60);
+    }));
+
+  test("中文里复制，切到英文粘两次：两份错开；只有中文里有的块，在英文里粘回同一页也不压着原件", () =>
+    withDesk(async desk => {
+      const at = (page: string, lang: string, id: string) => desk.blocks(page, lang).find(b => b.id === id)!.bbox;
+      await tab.hold(await copied("summary", "c1"));
+      await tab.go("next");
+      await tab.speak("en");
+      for (const _ of [1, 2]) await tab.paste();
+      await tab.settled();
+      await tab.speak("zh");
+      await tab.hold(await copied("next", "only"));
+      await tab.speak("en");
+      await tab.paste();
+      await until("粘上", async () => (await tab.unsaved()) === 3);
+      await tab.settled();
+      await tab.save();
+      await tab.saved();
+      for (const lang of ["zh", "en"]) {
+        const [first, second, third] = desk.blocks("next", lang).slice(-3).map(b => b.bbox);
+        expect(second).not.toEqual(first);
+        expect(third).not.toEqual(at("next", "zh", "only"));
+      }
+      await tab.speak("zh");
+    }, dir => rewrite(dir, "pages/05-next.forge", raw => raw.zh.blocks.push({ id: "only", rect: "", fill: "#accent1", bbox: [400, 300, 80, 40] }))));
+
+  test("看着对外版粘一个只给对内看的块：说粘上了、这个版本不显示、按 V 去哪看", () =>
+    withDesk(async () => {
+      const before = await tab.on("sales");
+      await tab.hold(await copied("sales", "check"));
+      await tab.run(`window.DECK.setVersion('external')`);
+      await tab.paste();
+      await until("说看不到", async () => (await tab.ui.toast()).includes("粘上了，现在看的这个版本不显示，按 V 切到"));
+      expect((await tab.on("sales")).length).toBe(before.length + 1);
+    }));
 });

@@ -11,7 +11,7 @@ import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
 import * as host from './host.ts';
 
 export var applied = {}, served = false, local = false, sending = false, revs = {}, raws = {};
-export var pend = {}, past = [], future = [], ops = [], work = {}, aim = null, renumbered = false, arriving = null;
+export var pend = {}, past = [], future = [], ops = [], work = {}, aim = null, renumbered = false, arriving = [];
 export var disk = [], taken = [], stash = {}, laid = '', landing = null;
 
 export function open(body) {
@@ -28,7 +28,6 @@ function laidAs(p) { return [p.file, p.hidden, p.for]; }
 export function hold(on) { sending = on; if (!on) resume(false); }
 export function landOn(files) { landing = files; }
 export function aimAt(layer) { aim = layer; }
-export function onArrival(op, then) { arriving = { op: op, then: then }; }
 export function keepStored(src) { if (stored.indexOf(src) < 0) stored.push(src); }
 export function track(r) { ground(r); return pend[r.key] = r; }
 export function record(x) { past.push(x); future = []; }
@@ -97,6 +96,7 @@ export function flush() {
   var list = queued;
   queued = [];
   list.forEach(function (run) { run(); });
+  settleComing();
 }
 function dirtyOf(r) { return !same(r.value, r.src); }
 export function dirty() { return Object.keys(pend).map(function (k) { return pend[k]; }).filter(dirtyOf); }
@@ -208,7 +208,7 @@ function refile(moves) {
     r.key = keys[was] = refKey(r) + was.slice(was.lastIndexOf('|'));
   });
   rekey(pend, function (k) { return keys[k]; });
-  steps.forEach(function (x) { if (x.key) x.key = keys[x.key] || x.key; });
+  steps.forEach(function (x) { if (x.key) x.key = keys[x.key] || x.key; if (x.coming) x.at.file = to(x.at.file); });
   moveSels(to);
   movePicks(to);
   host.deck.langs.forEach(function (lang) {
@@ -253,11 +253,12 @@ function wherever(o) {
   return name == null ? addr(o) : { file: o.file, layout: name };
 }
 function emit() {
-  var d = dirty(), pages = {};
-  if (!d.length && !ops.length) stuck = false;
+  var d = dirty(), pages = {}, yet = coming(), left = d.length + ops.length + yet.length;
+  if (!left) stuck = false;
+  yet.forEach(function (x) { pages[whereKey(x.at)] = 1; });
   d.forEach(function (r) { pages[whereKey(r)] = 1; });
   ops.forEach(function (o) { (o.moved || [wherever(o)]).forEach(function (w) { pages[whereKey(o.moved ? { file: w } : w)] = 1; }); });
-  document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: d.length + ops.length, failed: stuck ? d.length + ops.length : clashes().length, saving: sending, pages: pages } }));
+  document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: left, failed: stuck ? left : clashes().length, saving: sending || next.indexOf(save) >= 0, pages: pages } }));
 }
 
 function travel(from, to, which) {
@@ -266,6 +267,12 @@ function travel(from, to, which) {
   while (x && !x.ops && !pend[x.key] && !x.r) x = from.pop();
   if (!x) return false;
   to.push(x);
+  if (x.coming) {
+    showAt(x.at, x.lang);
+    emit();
+    settleComing();
+    return true;
+  }
   if (x.ops && x.ops.some(isWhole)) {
     if (inMaster()) go({ at: 'edit' });
     var undoing = which === 'before', back = x.ops.filter(function (y) { return undoing ? y.op === 'page-del' : makesPage(y); }).map(function (y) { return y.file; });
@@ -310,8 +317,10 @@ function resume(again) {
   held = {};
   if (!again) next = next.filter(function (run) { return run !== save; });
   files.forEach(preview);
-  while (next.length && !sending) next.shift()();
+  settleComing();
+  carryOn();
 }
+function carryOn() { while (next.length && !sending && !coming().length) next.shift()(); }
 function clashOf(r) { return r.clash || refused.get(r); }
 function textAt(raw, r) { return raw && (isNotes(r) ? notesIn(raw, r.lang) : textIn(blockIn(raw, r), r)); }
 function inFile(r) { return textAt(raws[r.file], r); }
@@ -330,6 +339,7 @@ export function save() {
   if (sending) { onceSaved(save); return; }
   commit();
   if (naming) naming(true);
+  if (coming().length) { onceSaved(save); emit(); return; }
   clearWarning();
   stuck = false;
   var list = dirty().filter(function (r) { return !r.clash && !heldBack(r); }), staged = ops.filter(function (o) { return !refused.has(o) && !heldBack(o); });
@@ -389,7 +399,7 @@ export function save() {
   }, Promise.resolve()); }).then(function () {
     savedOnce = savedOnce || wrote > 0;
     Object.keys(pend).forEach(function (k) { if (!dirtyOf(pend[k])) delete pend[k]; });
-    past = past.filter(function (x) { if (!x.ops) return pend[x.key]; x.ops = x.ops.filter(function (o) { return ops.indexOf(o) >= 0; }); return x.ops.length; });
+    past = past.filter(function (x) { if (!x.ops) return pend[x.key]; if (x.coming) return true; x.ops = x.ops.filter(function (o) { return ops.indexOf(o) >= 0; }); return x.ops.length; });
     future = future.filter(function (x) { return going.indexOf(x) < 0 || !x.ops && pend[x.key]; });
     going = [];
     stuck = !!failed && !renumbered;
@@ -432,7 +442,8 @@ export function discard() {
   stuck = false;
   refused.clear();
   aim = null;
-  arriving = null;
+  arriving = [];
+  next = [];
   landing = null;
   layPages();
   return Promise.all(Object.keys(files).filter(known).map(reload)).then(emit);
@@ -520,10 +531,44 @@ function paintPage(page, at) {
   arrive();
 }
 function arrive() {
-  var op = arriving && arriving.op, nodes = op ? madeBy(op).map(function (id) { return nodeAt(Object.assign({}, op, { id: id })); }).filter(Boolean) : [], then = arriving && arriving.then;
-  if (!nodes.length) return;
-  arriving = null;
-  if (host.current().el.contains(nodes[0])) then(nodes);
+  var here = [];
+  arriving = arriving.filter(function (x) {
+    var nodes = madeBy(x.op).map(function (id) { return nodeAt(Object.assign({}, x.op, { id: id })); }).filter(Boolean);
+    if (nodes.length) here.push(function () { x.then(nodes, host.current().el.contains(nodes[0])); });
+    return !nodes.length && ops.indexOf(x.op) >= 0;
+  });
+  here.forEach(function (run) { run(); });
+}
+function coming() { return past.filter(function (x) { return x.coming; }); }
+export function reserve(then) {
+  commit();
+  var page = host.current(), x = { ops: [], took: [], at: addr(whereOf(page.el)), lang: page.lang, then: then, coming: true };
+  record(x);
+  emit();
+  return function (make) {
+    if (make) x.make = make; else [past, future].forEach(function (list) { if (list.indexOf(x) >= 0) list.splice(list.indexOf(x), 1); });
+    settleComing();
+    emit();
+  };
+}
+function settleComing() {
+  if (waiting || sending || cur || pressing) return;
+  var x = coming()[0], page = x && slide(x.at, x.lang);
+  if (!x) { carryOn(); return; }
+  if (!x.make) return;
+  if (!page) {
+    past.splice(past.indexOf(x), 1);
+    say(t(x.at.layout == null ? '粘贴、插入的东西还没到，那一页就删了，没放上去' : '粘贴、插入的东西还没到，那个版式就没了，没放上去', 'The page was removed before the content arrived, so it was not added'));
+    emit();
+    settleComing();
+    return;
+  }
+  var op = Object.assign(addr(x.at), { lang: x.lang }, x.make(page, x.lang));
+  x.ops = [op];
+  delete x.coming;
+  seat(op);
+  arriving.push({ op: op, then: x.then });
+  stageOps(x);
 }
 function madeBy(o) { return o.ids ? o.ids.slice(0, Object.values(o.value.blocks)[0].length) : o.id ? [o.id] : []; }
 export function reload(file) {
@@ -580,11 +625,11 @@ function forget(r) {
 var based = new WeakMap();
 export var stored = [], asked = {}, paints = 0, paintedAt = {}, queued = [], waiting = 0;
 var calm = [];
-function answered() { if (!--waiting) Promise.resolve().then(function () { while (calm.length && !waiting) calm.shift()(); }); }
+function answered() { if (!--waiting) Promise.resolve().then(function () { while (calm.length && !waiting) calm.shift()(); settleComing(); }); }
 export function whenDrawn(run) { if (waiting) calm.push(run); else run(); }
 export function busy() { return !!cur || sending; }
 export function typing() { return noteTyped() || cur && cur.el.innerHTML !== cur.orig && !(pend[cur.key] && dirtyOf(pend[cur.key])) ? 1 : 0; }
-export function unsaved() { return dirty().length + ops.length + typing(); }
+export function unsaved() { return dirty().length + ops.length + coming().length + typing(); }
 export function isNewPage(name) { return ops.some(function (o) { return makesPage(o) && nameIn(o.file) === name; }); }
 export function rawOf(n) { return blockOf(refOf(n)); }
 
@@ -677,7 +722,6 @@ export function preview(file) {
       }
       if (isRename(bad)) relink(bad, bad.layout);
       aim = null;
-      if (arriving && arriving.op === bad) arriving = null;
       ops = ops.filter(function (o) { return o !== bad; });
       past.concat(future).forEach(function (x) { if (x.ops) x.ops = x.ops.filter(function (o) { return o !== bad; }); });
       past = past.filter(function (x) { return !x.ops || x.ops.length; });

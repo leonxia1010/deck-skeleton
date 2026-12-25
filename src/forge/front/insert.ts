@@ -1,7 +1,6 @@
-import { addr, whereOf } from "./address.js";
 import { frame, pickFile, round, SCALE, select, storeImage } from "./canvas.js";
 import { menuItem } from "./commands.ts";
-import { act, onArrival } from "./doc.js";
+import { reserve } from "./doc.js";
 import { get } from "./dom.js";
 import * as host from "./host.ts";
 import { openMenu, type Spot } from "./menu.ts";
@@ -10,17 +9,16 @@ import { typeIn } from "./text.js";
 
 type Point = readonly [x: number, y: number];
 type Piece = { readonly kind: "tbox" | "circle" | "line" | "table" } | { readonly kind: "rect"; readonly corner_radius?: number } | { readonly kind: "image"; readonly src: string; readonly bbox?: readonly number[] } | { readonly kind: "html"; readonly html: string };
+export const pageSize = (): Point => [host.deck.size[0] / SCALE, host.deck.size[1] / SCALE];
 const PICTURE: Point = [300, 200];
 export const STEP = 12;
 
-function add(value: Piece, then?: (node: Element) => void): void {
-  const { el: page, lang } = host.current(), op = { ...addr(whereOf(page)), lang, op: "add", value };
-  onArrival(op, ([node]: [Element]) => {
-    select([node]);
-    then?.(node);
-  });
-  act([op]);
-}
+const onPage = (then?: (node: Element) => void) => reserve(([node]: [Element], here: boolean) => {
+  if (!here) return;
+  select([node]);
+  then?.(node);
+});
+const add = (value: Piece, then?: (node: Element) => void): void => onPage(then)(() => ({ op: "add", value }));
 export const addText = (): void => add({ kind: "tbox" }, typeIn);
 export const addShape = (kind: "rect" | "circle" | "line"): void => add({ kind });
 export const addRounded = (): void => add({ kind: "rect", corner_radius: 16 });
@@ -28,14 +26,15 @@ export const addTable = (): void => add({ kind: "table" });
 
 export const askPicture = (): void => pickFile((file: File) => addPicture(file));
 export function addPicture(file: File, centre?: Point): void {
-  storeImage(file, "", (src: string, width: number, height: number) => add({ kind: "image", src, ...(width && height ? { bbox: pictureBox(width, height, centre) } : {}) }));
+  const land = onPage();
+  storeImage(file, "", (src: string, width: number, height: number) => land((page: Element) => ({ op: "add", value: { kind: "image", src, ...(width && height ? { bbox: pictureBox(page, width, height, centre) } : {}) } })), () => land(null));
 }
-function pictureBox(width: number, height: number, centre?: Point): number[] {
+function pictureBox(page: Element, width: number, height: number, centre?: Point): number[] {
   const scale = Math.min(PICTURE[0] / width, PICTURE[1] / height);
-  return boxFor([width * scale, height * scale], centre);
+  return boxFor(page, [width * scale, height * scale], centre);
 }
-export function boxFor(box: Point, centre?: Point): number[] {
-  const { el: page } = host.current(), size: Point = [page.offsetWidth / SCALE, page.offsetHeight / SCALE];
+export function boxFor(page: Element, box: Point, centre?: Point): number[] {
+  const size = pageSize();
   const start = box.map((side, axis) => Math.max(0, Math.min(size[axis]! - side, (centre?.[axis] ?? size[axis]! / 2) - side / 2))), taken = centre ? [] : cornersOn(page);
   while (taken.some(([x, y]) => Math.abs(x - start[0]!) < 1 && Math.abs(y - start[1]!) < 1)) start.forEach((at, axis) => (start[axis] = at + STEP));
   return round([...start, ...box]);
