@@ -787,44 +787,45 @@ export function preview(file, again) {
   if (!known(file)) return Promise.resolve();
   var sent = shownOn(file), mine = sent ? sent.ops.filter(function (o) { return o.file === file; }) : [], named = sent ? sent.ops.map(function (o) { return o.value; }) : [], n = asked[file] = (asked[file] || 0) + 1, at = ++paints;
   var ask = sent ? post('api/preview', { file: file, ops: sent.ops, texts: sent.texts }) : get('api/page?file=' + encodeURIComponent(file));
+  function turnedDown(res) {
+    var bad = sent.ops[res.body.failed.at], deck = res.body.raws[DECK_FILE], names = deck && isObj(deck.layouts) ? Object.keys(deck.layouts) : [];
+    if (ops.indexOf(bad) < 0 || bad.value !== named[res.body.failed.at]) return preview(file);
+    if (makes(bad) && names.indexOf(bad.value) >= 0) {
+      relink(bad, freeName(bad.op, bad.layout, names.concat(ops.map(function (o) { return makes(o) || isRename(o) ? o.value : null; }))));
+      renumbered = true;
+      return preview(file);
+    }
+    if (isNotes(bad)) {
+      refused.set(bad, res.body.failed.error);
+      say(res.body.failed.error);
+      emit();
+      return;
+    }
+    if (!again && bad.op === 'paste') return freshIds(bad).then(function (fresh) { return preview(file, !fresh); });
+    if (isRename(bad)) relink(bad, bad.layout);
+    aim = null;
+    ops = ops.filter(function (o) { return o !== bad; });
+    past.concat(future).forEach(function (x) { if (x.ops) x.ops = x.ops.filter(function (o) { return o !== bad; }); });
+    past = past.filter(function (x) { return !x.ops || x.ops.length; });
+    future = future.filter(function (x) { return !x.ops || x.ops.length; });
+    say(res.body.failed.error);
+    layPages();
+    emit();
+    if (bad.file !== file) preview(bad.file);
+    return preview(file);
+  }
   waiting++;
   return ask.then(function (res) {
     answered();
     if (asked[file] !== n) return;
     if (sending) { held[file] = 1; return; }
-    if (res.code !== 200) return follow().then(function () {
-      var now = disk.filter(function (f) { return f !== file && nameIn(f) === nameIn(file); })[0];
-      if (now) return preview(now);
+    if (res.code !== 200 || res.body.failed) return follow().then(function (moved) {
+      var now = disk.filter(function (f) { return nameIn(f) === nameIn(file); })[0] || file;
+      if (now !== file || moved && res.code === 200) return preview(now);
+      if (res.code === 200) return turnedDown(res);
       host.toast(res.body.error || t('预览没出来', 'Preview failed'), 5000);
     });
     if (!sent) { apply(res.body, at); return; }
-    if (res.body.failed) {
-      var bad = sent.ops[res.body.failed.at], deck = res.body.raws[DECK_FILE], names = deck && isObj(deck.layouts) ? Object.keys(deck.layouts) : [];
-      if (ops.indexOf(bad) < 0 || bad.value !== named[res.body.failed.at]) return preview(file);
-      if (makes(bad) && names.indexOf(bad.value) >= 0) {
-        relink(bad, freeName(bad.op, bad.layout, names.concat(ops.map(function (o) { return makes(o) || isRename(o) ? o.value : null; }))));
-        renumbered = true;
-        return preview(file);
-      }
-      if (isNotes(bad)) {
-        refused.set(bad, res.body.failed.error);
-        say(res.body.failed.error);
-        emit();
-        return;
-      }
-      if (!again && bad.op === 'paste') return freshIds(bad).then(function (fresh) { return preview(file, !fresh); });
-      if (isRename(bad)) relink(bad, bad.layout);
-      aim = null;
-      ops = ops.filter(function (o) { return o !== bad; });
-      past.concat(future).forEach(function (x) { if (x.ops) x.ops = x.ops.filter(function (o) { return o !== bad; }); });
-      past = past.filter(function (x) { return !x.ops || x.ops.length; });
-      future = future.filter(function (x) { return !x.ops || x.ops.length; });
-      say(res.body.failed.error);
-      layPages();
-      emit();
-      if (bad.file !== file) preview(bad.file);
-      return preview(file);
-    }
     res.body.added.forEach(function (x) { var o = sent.ops[x.at]; if (x.ids) o.ids = o.ids || x.ids; else o.id = o.id || x.id; });
     work[file] = mine.length || ops.some(isRename) ? res.body.raw : null;
     if (file === DECK_FILE) once(Object.keys(raws).concat(pagesNow().map(function (p) { return p.file; }))).forEach(function (f) {
