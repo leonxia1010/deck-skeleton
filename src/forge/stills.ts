@@ -29,7 +29,7 @@ const SETTLE = `(async () => {
 const lostBefore = new Map<string, Lost>();
 const turns = new Map<string, Promise<unknown>>();
 
-const folderOf = (root: string) => join(tmpdir(), "deck-forge-stills", createHash("sha1").update(root).digest("hex"));
+export const folderOf = (root: string) => join(tmpdir(), "deck-forge-stills", createHash("sha1").update(root).digest("hex"));
 const nameOf = (sha: string, [width, height]: Size) => `${sha}-${width}x${height}.png`;
 const inside = (folder: string) => (existsSync(folder) ? readdirSync(folder) : []);
 
