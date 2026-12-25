@@ -416,6 +416,42 @@ describe("new --from 把一份 PPTX 变成稿子", () => {
     expect(page!.zh.blocks[0]).toMatchObject({ id: "b10", local_coord: true, bbox: [100, 100, 200, 80], group: [{ id: "b11", bbox: [0, 0, 100, 80] }, { id: "b12", bbox: [120, 0, 80, 80], for: ["internal"] }] });
   });
 
+  test("用图片填充的形状、裁成别的形状的图：图还在，字还在；铺成砖的图点名", () => {
+    const look = (at: readonly number[], geometry: string, inside: string) => `${xfrm(at)}${geometry}<a:blipFill><a:blip r:embed="rId9"/>${inside}</a:blipFill>`;
+    const preset = (name: string) => `<a:prstGeom prst="${name}"><a:avLst/></a:prstGeom>`;
+    const cut = picture(5, "六边形的图", [300, 10, 80, 60], "rId9").replace('prst="rect"', 'prst="hexagon"');
+    const back = made([{
+      shapes: [
+        sp(2, "照片框", look([10, 10, 100, 50], preset("rect"), '<a:stretch><a:fillRect l="-50000" r="-50000"/></a:stretch>')),
+        sp(3, "带字的", look([120, 10, 100, 50], preset("ellipse"), "<a:stretch><a:fillRect/></a:stretch>"), words("看图")),
+        sp(4, "砖", look([10, 80, 100, 50], preset("rect"), "<a:tile/>")),
+        cut,
+      ].join(""),
+      rels: rel("rId9", "image", "../media/dot.png"),
+    }]);
+    const image = expect.stringMatching(/^assets\/pages\//);
+    expect(back.pages[0]!.zh.blocks).toEqual([
+      { id: "b2", image, bbox: [-40, 10, 200, 50], clip: { rect: "", bbox: [10, 10, 100, 50] } },
+      { id: "b3", image, bbox: [120, 10, 100, 50], clip: { ellipse: "", bbox: [120, 10, 100, 50] } },
+      { id: "b3_2", ellipse: "看图", bbox: [120, 10, 100, 50], st: "18pt, #tx1" },
+      { id: "b4", rect: "", bbox: [10, 80, 100, 50] },
+      { id: "b5", image, bbox: [300, 10, 80, 60], clip: { path: expect.stringMatching(/^M/), bbox: [300, 10, 80, 60] } },
+    ]);
+    expect(back.out).toContain("「砖」用图片填充，填充没搬");
+    expect(back.out).not.toContain("「照片框」");
+    expect(findAll(shapes(exportDeck(back.dir).slides[0]!)[4]!, "p:spPr/a:custGeom")).toHaveLength(1);
+  });
+
+  test("新式图表、视频、点了会跳转的形状、两个形状用了同一个编号", () => {
+    const choice = `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:cx1="http://schemas.microsoft.com/office/drawing/2015/9/8/chartex"><mc:Choice Requires="cx1">${frame(5, "瀑布", [100, 100, 200, 80], "http://schemas.microsoft.com/office/drawing/2014/chartex")}</mc:Choice><mc:Fallback>${box(5, "瀑布", [100, 100, 200, 80], "EEEEEE", words("这个版本不支持"))}</mc:Fallback></mc:AlternateContent>`;
+    const film = picture(6, "短片", [10, 200, 80, 60], "rId9").replace("<p:nvPr/>", '<p:nvPr><a:videoFile r:link="rId8"/></p:nvPr>').replace('name="短片"/>', 'name="短片"><a:hlinkClick r:id="" action="ppaction://media"/></p:cNvPr>');
+    const button = box(7, "按钮", [10, 10, 50, 20]).replace('name="按钮"/>', 'name="按钮"><a:hlinkClick r:id="rId8"/></p:cNvPr>');
+    const back = made([{ shapes: choice + film + button + box(7, "又一个", [70, 10, 50, 20]), rels: rel("rId9", "image", "../media/dot.png") + rel("rId8", "hyperlink", "https://example.com/", true) }]);
+    expect(back.pages[0]!.zh.blocks.map((b: Raw) => [b.id, b.bbox, b.for])).toEqual([["b5", [100, 100, 200, 80], ["internal"]], ["b6", [10, 200, 80, 60], undefined], ["b7", [10, 10, 50, 20], undefined], ["b7_2", [70, 10, 50, 20], undefined]]);
+    for (const said of ["没搬：第 1 页的「瀑布」，新式图表（瀑布图、漏斗图这一类）", "「短片」是视频，只搬了封面图", "「按钮」点了会跳转，跳转没搬"]) expect(back.out).toContain(said);
+    expect(back.out).not.toContain("「短片」点了会跳转");
+  });
+
   test("原稿不存在、打不开、一页都没有、写了两种语言、目录里有东西：说清楚，不留半份稿子", () => {
     const dir = tempDir("forge-from-");
     const run = (...args: string[]) => spawn([process.execPath, FORGE_CLI, "new", join(dir, "稿子"), ...args], dir);

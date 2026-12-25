@@ -268,9 +268,15 @@ function shape(element: Element, scope: Scope, reader: Reader): Block[] {
   const where = label(element, scope);
   const look: JsonObject = { ...fillOf(properties, style, scope, reader, where), ...lineOf(properties, style, reader), ...effectOf(properties, style, reader, where) };
   const geometry = geometryOf(properties);
-  const [, , w, h] = at.box;
   if (geometry.kind === "preset" && LINES.has(geometry.name)) return lineBlock(at, look);
   const text = textOf(element, style, scope, reader, where);
+  const behind = reader.page ? photoBehind(properties && find(properties, "a:blipFill"), geometry, at, scope, reader, where) : [];
+  if (behind.length && text.content === "" && !Object.keys(look).length) return behind;
+  return [...behind, ...outlined(element, geometry, at, look, text, reader, where)];
+}
+
+function outlined(element: Element, geometry: Geometry, at: Placed, look: JsonObject, text: Text, reader: Reader, where: string): Block[] {
+  const [, , w, h] = at.box;
   const base: JsonObject = { bbox: [...at.box], ...turn(at), ...look, ...text.props };
   if (geometry.kind === "preset" && !Object.keys(geometry.adjust).length && geometry.name !== "roundRect") {
     if (geometry.name === "rect") return [{ [reader.page && isTextBox(element) ? "tbox" : "rect"]: text.content, ...base }];
@@ -278,12 +284,16 @@ function shape(element: Element, scope: Scope, reader: Reader): Block[] {
     if (PRESETS.has(geometry.name)) return [{ preset: geometry.name, text: text.content, ...base }];
   }
   if (geometry.kind === "preset" && geometry.name === "roundRect") return [{ rect: text.content, corner_radius: round(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), ...base }];
-  const outline = geometry.kind === "preset" ? presetDrawing(geometry.name, w, h, geometry.adjust) : drawing(geometry.definition, w, h);
+  const outline = outlineOf(geometry, w, h);
   if (!outline) {
     reader.warnings.push(`${where}是 PowerPoint 的「${geometry.kind === "preset" ? geometry.name : ""}」形状，搬成了矩形`);
     return [{ rect: text.content, ...base }];
   }
   return paths(outline, base, text.content);
+}
+
+function outlineOf(geometry: Geometry, w: number, h: number): Drawing | null {
+  return geometry.kind === "preset" ? presetDrawing(geometry.name, w, h, geometry.adjust) : drawing(geometry.definition, w, h);
 }
 
 function isTextBox(element: Element): boolean {
@@ -371,27 +381,46 @@ function picture(element: Element, scope: Scope, reader: Reader): Block[] {
   const fill = find(element, "p:blipFill");
   const blip = fill && find(fill, "a:blip");
   if (!at || !blip) return [];
-  const where = label(element, scope);
+  const block = photo(fill, blip, geometryOf(properties), at, scope, reader);
+  const border = lineOf(properties, find(element, "p:style"), reader);
+  return border.stroke === undefined ? [block] : [block, { rect: "", bbox: [...at.box], ...turn(at), ...border }];
+}
+
+function photo(fill: Element, blip: Element, geometry: Geometry, at: Placed, scope: Scope, reader: Reader): Block {
   const key = imageOf(blip, scope, reader);
-  const crop = fill && find(fill, "a:srcRect");
-  const [l, t, r, b] = ["l", "t", "r", "b"].map(side => number(crop, side) / 100000) as [number, number, number, number];
-  const [x, y, w, h] = at.box;
+  const stretch = reader.page ? find(fill, "a:stretch") : undefined;
+  const sides = (node: Element | undefined) => ["l", "t", "r", "b"].map(side => number(node, side) / 100000) as [number, number, number, number];
+  const [l, t, r, b] = sides(find(fill, "a:srcRect"));
+  const [left, top, right, bottom] = sides(stretch && find(stretch, "a:fillRect"));
+  const [x, y, w, h] = [at.box[0] + left * at.box[2], at.box[1] + top * at.box[3], at.box[2] * (1 - left - right), at.box[3] * (1 - top - bottom)];
   const [fullW, fullH] = [w / (1 - l - r || 1), h / (1 - t - b || 1)];
   const block: Draft = { image: key, bbox: [x - l * fullW, y - t * fullH, fullW, fullH], ...turn(at) };
-  const geometry = geometryOf(properties);
-  const clip: JsonObject | null =
-    geometry.kind === "preset" && geometry.name === "ellipse"
-      ? { ellipse: "", bbox: [...at.box] }
-      : geometry.kind === "preset" && geometry.name === "roundRect"
-        ? { rect: "", corner_radius: round(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), bbox: [...at.box] }
-        : l || t || r || b
-          ? { rect: "", bbox: [...at.box] }
-          : null;
+  const clip = clipOf(geometry, at.box, [l, t, r, b, left, top, right, bottom].some(Boolean), reader);
   if (clip) block.clip = clip;
   const transparency = find(blip, "a:alphaModFix");
   if (transparency) block.opacity = round(number(transparency, "amt", 100000) / 100000);
-  const border = lineOf(properties, find(element, "p:style"), reader);
-  return border.stroke === undefined ? [block] : [block, { rect: "", bbox: [...at.box], ...turn(at), ...border }];
+  return block;
+}
+
+function clipOf(geometry: Geometry, box: Box, cropped: boolean, reader: Reader): JsonObject | null {
+  const [, , w, h] = box;
+  if (geometry.kind === "preset" && geometry.name === "ellipse") return { ellipse: "", bbox: [...box] };
+  if (geometry.kind === "preset" && geometry.name === "roundRect") return { rect: "", corner_radius: round(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), bbox: [...box] };
+  const outline = reader.page && !(geometry.kind === "preset" && geometry.name === "rect") ? outlineOf(geometry, w, h)?.layers.find(layer => layer.fill !== null) : undefined;
+  if (outline) return { path: outline.d, bbox: [...box] };
+  return cropped ? { rect: "", bbox: [...box] } : null;
+}
+
+function photoBehind(fill: Element | undefined, geometry: Geometry, at: Placed, scope: Scope, reader: Reader, where: string): Block[] {
+  const blip = fill && find(fill, "a:blip");
+  if (!blip) return [];
+  try {
+    if (!find(fill, "a:tile")) return [photo(fill, blip, geometry, at, scope, reader)];
+  } catch (error) {
+    if (!(error instanceof Unreadable)) throw error;
+  }
+  warnOnce(reader, `${where}用图片填充，填充没搬`);
+  return [];
 }
 
 function imageOf(blip: Element, scope: Scope, reader: Reader): string {
@@ -504,7 +533,7 @@ function fillOf(properties: Element | undefined, style: Element | undefined, sco
   const fill = readFill(entry, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
   const resolved = fill.kind === "group" ? (scope.groupFill ?? { kind: "none" }) : fill;
   if (resolved.kind === "paint") return { fill: resolved.paint };
-  if (resolved.kind === "image") reader.warnings.push(`${where}用图片填充，填充没搬`);
+  if (resolved.kind === "image" && !(reader.page && own?.localName === "blipFill")) reader.warnings.push(`${where}用图片填充，填充没搬`);
   if (resolved.kind === "unsupported") reader.warnings.push(`${where}用${resolved.what}，填充没搬`);
   return {};
 }
