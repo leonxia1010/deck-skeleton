@@ -24,6 +24,7 @@ const STRAYS = "是个链接，指到稿子目录外面。把文件本身放进 
 
 export const folded = (path: string) => posix.normalize(path).normalize().toLowerCase();
 export const inAssets = (path: string) => posix.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
+export const isPicture = (path: string) => (MIME[extname(path).toLowerCase()] ?? "").startsWith("image/");
 export const textOf = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
 function isLink(path: string): boolean {
@@ -99,7 +100,7 @@ function fileNamed(ref: string): string {
 
 const isGap = ([type]: CSSToken) => type === TokenType.Whitespace || type === TokenType.Comment;
 
-function packNow(shelf: Shelf, page: string): Packed {
+export function packNow(shelf: Shelf, page: string): Packed {
   const files = new Set([page]), remote = new Set<string>(), wrong = new Set<string>();
   const inline = (given: string, trail: readonly string[], framed = false): string => {
     const ref = given.trim(), from = trail.at(-1)!;

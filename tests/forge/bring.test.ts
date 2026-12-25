@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { cleanUp } from "../harness.ts";
+import { cleanUp, tempDir } from "../harness.ts";
 import { type Block, DECK, Service, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
@@ -14,6 +14,8 @@ const put = (dir: string, path: string, words: string) => {
 };
 const read = (deck: Service, path: string) => readFileSync(join(deck.dir, path), "utf8");
 const assets = (deck: Service) => readdirSync(join(deck.dir, "assets"), { recursive: true }).map(String).filter(f => /\./.test(f)).sort();
+const everything = (deck: Service) => readdirSync(join(deck.dir, "assets"), { recursive: true, withFileTypes: true })
+  .map(entry => join(entry.parentPath, entry.name).slice(deck.dir.length + 1) + (entry.isFile() ? ` ${readFileSync(join(entry.parentPath, entry.name), "utf8")}` : "/")).sort();
 const ask = (from: string, block: Block, styles = {}) => ({ from, blocks: { zh: [block] }, styles });
 
 function stocked(dir: string): void {
@@ -105,6 +107,77 @@ describe("从另一份稿子带文件过来", () => {
       }, undefined, "192.168.1.9");
       for (const file of ["deck.json", "assets/../deck.json", DECK, ""]) expect((await from.call("GET", `/api/lend?file=${encodeURIComponent(file)}`)).status).toBe(400);
     }));
+
+  test("这边的 assets/ 里有链接指到稿子外面：不顺着它往外写，说清是哪一处，这边一个文件也不多", () => {
+    const outside = tempDir("forge-outside-");
+    return pair(async (to, from) => {
+      put(from.dir, "assets/shared/pic.svg", picture(91));
+      put(from.dir, "assets/shared/in/pic.svg", picture(92));
+      put(from.dir, "assets/gone.svg", picture(93));
+      put(from.dir, "assets/far.html", '<!doctype html><script src="shared/run.js"></script>');
+      put(from.dir, "assets/shared/run.js", "1");
+      symlinkSync(join(outside, "new.svg"), join(to.dir, "assets/gone.svg"));
+      const before = everything(to);
+      for (const [block, at] of [[{ image: "assets/shared/pic.svg" }, "assets/shared/pic.svg"], [{ image: "assets/shared/in/pic.svg" }, "assets/shared/in/pic.svg"], [{ image: "assets/gone.svg" }, "assets/gone.svg"], [{ html: "assets/far.html" }, "assets/shared/run.js"]] as const) {
+        const got = await to.post("/api/bring", ask(from.base, { group: [{ image: "assets/a/pic.svg", bbox: BOX }, { ...block, bbox: BOX }] }));
+        expect([got.status, got.body.error]).toEqual([409, expect.stringContaining(`${at} 存不进这份稿子，那里有个链接指到稿子外面`)]);
+      }
+      expect([readdirSync(outside), everything(to)]).toEqual([[], before]);
+    }, dir => symlinkSync(outside, join(dir, "assets/shared")));
+  });
+
+  test("一组里有一样带不过来，整组都不存；拿来的东西有一样不对，也一样都不存，说的话里没有这台电脑上的路径", () =>
+    pair(async (to, from) => {
+      put(from.dir, "assets/a/words.txt", "字");
+      const before = everything(to), page = "assets/web/live.html", image = { image: "assets/a/pic.svg", bbox: BOX }, web = { html: page, bbox: BOX };
+      const refuse = async (at: string, block: Block, why: string) => {
+        const got = await to.post("/api/bring", ask(at, block));
+        expect([why, got.status, got.body.error, everything(to)]).toEqual([why, 409, expect.stringContaining(why), before]);
+        expect(got.body.error).not.toContain(dirname(to.dir));
+      };
+      await refuse(from.base, { group: [image, web, { image: "assets/a/words.txt", bbox: BOX }] }, "assets/a/words.txt 不是图片，也不是网页");
+      await refuse(from.base, { group: [image, web, { image: "assets/a/none.svg", bbox: BOX }] }, "找不到 assets/a/none.svg");
+      const files = { [page]: '<!doctype html><script src="run.js"></script>', "assets/web/run.js": "1" }, long = `assets/web/${"长".repeat(300)}.js`;
+      for (const [given, why] of [
+        [{ ...files, "assets/extra/anything.exe": "1" }, "没要的文件 assets/extra/anything.exe"],
+        [{ ...files, "assets/dir/": "" }, "assets/dir/ 不是 assets/ 里的文件"],
+        [{ ...files, "assets/web/a\0b.js": "" }, "看不见的字符"],
+        [{ ...files, "../out.js": "" }, "../out.js 不是 assets/ 里的文件"],
+        [{ [page]: files[page]! }, "引的 run.js 找不到"],
+        [{ [page]: `<!doctype html><script src="${long.slice("assets/web/".length)}"></script>`, [long]: "1" }, "存不进这份稿子的 assets/"],
+      ] as [Record<string, string>, string][]) {
+        const lent = Object.fromEntries(Object.entries(given).map(([path, words]) => [path, Buffer.from(words).toString("base64")]));
+        await fake(url => url.searchParams.get("file") === page ? Response.json({ files: lent }) : Response.json({ files: { "assets/a/pic.svg": Buffer.from(picture(7)).toString("base64") } }), at => refuse(at, { group: [image, web] }, why));
+      }
+      const flood = () => new Response(new ReadableStream({ pull: stream => stream.enqueue(new Uint8Array(1 << 20).fill(65)) }));
+      await fake(flood, at => refuse(at, image, "超过 100 MB"));
+    }));
+
+  test("那份稿子里拼得出来的图都带得过来，粘得上，拼得出来", () =>
+    pair(async (to, from) => {
+      for (const name of ["shot.bmp", "photo.avif"]) {
+        put(from.dir, `assets/a/${name}`, "BM");
+        const block = { image: `assets/a/${name}`, bbox: BOX }, got = await to.post("/api/bring", ask(from.base, block));
+        expect([got.status, got.body.blocks, got.body.files]).toEqual([200, { zh: [block] }, [`assets/a/${name}`]]);
+        const pasted = await to.change(SUMMARY, "paste", { value: { blocks: got.body.blocks } });
+        expect([pasted.status, pasted.body.error, (await to.call("GET", "/api/mtime")).body.error]).toEqual([200, undefined, ""]);
+      }
+    }));
+
+  test("这边那个名字上已经是一张不一样的图，或者是个文件夹：换个名字放，原来的不动", () =>
+    pair(
+      async (to, from) => {
+        put(from.dir, "assets/b/pic.svg", picture(95));
+        const got = await to.post("/api/bring", ask(from.base, { group: [{ image: "assets/a/pic.svg", bbox: BOX }, { image: "assets/b/pic.svg", bbox: BOX }] }));
+        expect(got.body.files).toEqual(["assets/a/pic-2.svg", "assets/b/pic-2.svg"]);
+        expect(got.body.blocks.zh[0].group.map((b: Block) => b.image)).toEqual(got.body.files);
+        expect([read(to, "assets/a/pic-2.svg"), read(to, "assets/b/pic-2.svg"), read(to, "assets/a/pic.svg")]).toEqual([picture(90), picture(95), picture(5)]);
+      },
+      dir => {
+        put(dir, "assets/a/pic.svg", picture(5));
+        mkdirSync(join(dir, "assets/b/pic.svg"), { recursive: true });
+      },
+    ));
 
   test("从同一个服务的另一个本机名字带图：马上就成，不多存一份", () =>
     Service.use(async deck => {
