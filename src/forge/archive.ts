@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ArchiveError, gitBytes, onTheLine, type Touched, whyUnavailable } from "../deck/archive.ts";
+import { strays } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
@@ -34,7 +35,7 @@ const quoted = (path: string) => (/[\x00-\x1f"]/.test(path) ? JSON.stringify(pat
 const hashed = new Map<string, { stamp: string; id: string }>();
 
 function stampOf(at: string): string | null {
-  const st = statSync(at, { bigint: true, throwIfNoEntry: false });
+  const st = existsSync(at) ? statSync(at, { bigint: true }) : null;
   return st?.isFile() ? [st.ino, st.size, st.mtimeNs, st.ctimeNs].join(" ") : null;
 }
 
@@ -235,7 +236,8 @@ export function swappedIn(root: string, files: Files): Map<string, { id: string;
 }
 
 export function swapFiles(root: string, files: Files): string | undefined {
-  const bytes = newBytes(root, files);
+  const bytes = newBytes(root, files), astray = files.find(({ path }) => strays(root, dirname(path)));
+  if (astray) throw new ArchiveError(`${astray.path} 退不回去，那里有个链接指到稿子目录外面。把链接换成真的文件夹，再退一次`);
   const late = movedOn(root, files);
   if (late) return late;
   for (const { path, new: id } of files) if (id === null) rmSync(join(root, path), { force: true });

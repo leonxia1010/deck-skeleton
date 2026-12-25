@@ -6,6 +6,7 @@ import { roundInt, SPACE, strip, truthy } from "../python.ts";
 import { parseArgs } from "./args.ts";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
+import { assetsIn } from "./assets.ts";
 import { main as build, readText, workPage } from "./build.ts";
 import { inspect } from "./check.ts";
 import { byCodePoint, codePoints, WORD_CHARS } from "./chars.ts";
@@ -87,10 +88,9 @@ export function sameStamps(a: Stamp, b: Stamp): boolean {
 }
 
 function sources(root: string): Stamp {
-  const inside = (dir: string, keep: (rel: string) => boolean, recursive: boolean) =>
-    existsSync(dir) ? readdirSync(dir, { recursive }).map(String).filter(keep).map(rel => join(dir, rel)) : [];
-  const pages = inside(join(root, "pages"), f => f.endsWith(".html"), false);
-  const assets = inside(join(root, "assets"), () => true, true).filter(p => statSync(p).isFile());
+  const folder = join(root, "pages");
+  const pages = existsSync(folder) ? readdirSync(folder).filter(f => f.endsWith(".html")).map(f => join(folder, f)) : [];
+  const assets = assetsIn(root).files.map(path => join(root, path));
   return stamps([join(root, "deck.json"), join(root, "tokens.css"), join(root, "theme.css"), join(root, "master.html"), ...pages, ...assets]);
 }
 
