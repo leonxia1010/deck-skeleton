@@ -23,6 +23,7 @@ import { readersMenu } from "./readers.ts";
 import { openShortcuts } from "./shortcuts.ts";
 import { jump, jumping, stopJump, typeDigit } from "./show.ts";
 import { addLine, askLink, bold, breakLine, canMerge, canType, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typeIn, typingCell, typingPara, underline } from "./text.js";
+import { transitionMenu } from "./transitions.ts";
 import { backToEdit, closeOverview, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomStep, zoomTo } from "./ui.ts";
 
 export type Scope = "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
@@ -174,6 +175,7 @@ const COMMANDS = {
   "page-new-dialog": { name: ["添加幻灯片", "Add slide"], icon: "plus", tip: "在这一页后面加一页", scope: "edit", when: onPages, run: () => newPageDlg() },
   "page-hide": { name: ["隐藏页", "Hide slide"], tip: "放映和导出时跳过选中的页，再点一次取消隐藏", scope: "edit", when: onPages, on: () => onPages() && chosen().every(hiddenPage), run: () => hidePages() },
   "page-layout-menu": { name: ["换版式", "Change layout"], tip: "给这一页换版式", scope: "edit", when: onPages, run: ({ at }) => pickLayout(at ?? currentRow()) },
+  "page-transition-menu": { name: ["切换", "Transition"], menu: true, scope: "edit", when: onPages, run: ({ at }) => transitionMenu(at!) },
   "audience-mark": { name: ["给谁看", "Audience"], menu: true, scope: "edit", run: ({ at }) => readersMenu(at!) },
   "layout-new": { name: ["新建版式", "New layout"], icon: "plus", tip: "在这个版式后面新建一个空版式", scope: "edit", when: inMaster, run: () => addLayout() },
   "layout-duplicate": { name: ["复制版式", "Duplicate layout"], tip: "复制这个版式", scope: "edit", when: onLayout, run: () => copyLayout() },

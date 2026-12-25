@@ -53,6 +53,7 @@ const WAY_TO = {
   "page-delete": PAGE,
   "page-layout-menu": PAGE,
   "page-reorder-key": ["page-context-menu", "移动"],
+  "page-transition-menu": "near",
   "audience-mark": "near",
   "page-context-menu": "bar",
   "layout-context-menu": "bar",
@@ -432,6 +433,15 @@ export class Ui {
   }
   focusField(field: Field): Promise<void> {
     return this.run(`${one(`#rv [data-field=${field}]`)}.focus()`);
+  }
+  transition(): Promise<string | null> {
+    return this.faceOf("page-transition-menu");
+  }
+  transitionChoices(): Promise<string[]> {
+    return this.run(`(() => { const b = ${button("page-transition-menu")}; b.click(); const seen = ${MENU}.map(m => (m.classList.contains('fe-ticked') ? '✓ ' : '') + m.querySelector('.fe-ml').textContent); b.click(); return seen; })()`);
+  }
+  setTransition(name: string): Promise<void> {
+    return this.run(`${menuItem("page-transition-menu", name)}.click()`);
   }
   readers(): Promise<string | null> {
     return this.faceOf("audience-mark");

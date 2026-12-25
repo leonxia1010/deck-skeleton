@@ -302,6 +302,51 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       expect(text(deck.dir, "pages/02-summary.forge")).toBe(before);
     }));
 
+  test("切换：面板里给这一页选平滑，当场生效，存盘只多 transition 这一行；撤销逐字节回去；菜单第一项写着整份稿现在是哪种", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir), effect = () => run(`window.DECK.current().el.dataset.transition`);
+      await run(`T.go('sales')`);
+      await ui.openPanel("format");
+      expect([await ui.transition(), await effect(), await ui.transitionChoices()]).toEqual(["跟整份稿（淡入）", "fade", ["✓ 跟整份稿（淡入）", "无", "淡入", "推入", "平滑"]]);
+      await ui.setTransition("平滑");
+      await settled();
+      expect([await ui.transition(), await effect(), await ui.saveState(), files(deck.dir)]).toEqual(["平滑", "morph", "有 1 处没保存", before]);
+      await save();
+      expect(files(deck.dir)).toEqual({ ...before, "pages/04-sales.forge": before["pages/04-sales.forge"]!.replace("{\n", '{\n  "transition": "morph",\n') });
+      expect(await ui.transitionChoices()).toEqual(["跟整份稿（淡入）", "无", "淡入", "推入", "✓ 平滑"]);
+      await ui.openPanel("history");
+      await until("历史列出来", () => ui.historyHas("「跟整份稿」→「平滑」"));
+      await ui.command("history-undo-one", "「跟整份稿」→「平滑」");
+      await until("撤完", async () => (await ui.toast()) === "撤掉了 1 处");
+      expect(files(deck.dir)).toEqual(before);
+      await settled();
+      await ui.openPanel("format");
+      expect([await ui.transition(), await effect()]).toEqual(["跟整份稿（淡入）", "fade"]);
+      await ui.setTransition("无");
+      await settled();
+      expect([await ui.transition(), await effect()]).toEqual(["无", undefined]);
+    }));
+
+  test("切换：左栏选了三页，一次改三页；一下 ⌘Z 三页一起回来，⇧⌘Z 再来，存盘三页都写；各页不一样时面板写各不一样", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir), chosen = ["02-summary", "03-stores", "04-sales"].map(name => `pages/${name}.forge`);
+      await tap(2);
+      await tap(4, { shift: true });
+      await ui.openPanel("format");
+      expect([await ui.sections(), await ui.transition(), await ui.transitionChoices()]).toEqual([["这 3 页", "整份稿"], "各不一样", ["跟整份稿（淡入）", "无", "淡入", "推入", "平滑"]]);
+      await ui.setTransition("平滑");
+      await settled();
+      const effects = () => run(`window.DECK.list().map(s => s.dataset.transition)`);
+      expect([await effects(), await ui.pickedPages(), await ui.saveState()]).toEqual([["fade", "morph", "morph", "morph", "fade"], [2, 3, 4], "有 3 处没保存"]);
+      await undo();
+      expect([await effects(), await ui.saveState()]).toEqual([["fade", "fade", "push", "fade", "fade"], "已保存"]);
+      await redo();
+      await save();
+      const after = files(deck.dir);
+      expect(after).toEqual({ ...before, ...Object.fromEntries(chosen.map(file => [file, after[file]!])) });
+      expect(chosen.map(file => JSON.parse(after[file]!).transition)).toEqual(["morph", "morph", "morph"]);
+    }));
+
   test("缺一种语言的隐藏页，取消隐藏时说清楚，不做", () =>
     withDeck(async () => {
       await tap(4);

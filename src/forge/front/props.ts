@@ -17,6 +17,7 @@ import { type Paint, paintOfFill, paintOfText } from "./paint.ts";
 import { lastBodyRow, parasOf, paraStep, rowStep, type Step, tableRows } from "./pieces.ts";
 import { readersLabel } from "./readers.ts";
 import { colourNow, commit, cur, plainOf, start, textOf, wordsOf } from "./text.js";
+import { transitionLabel } from "./transitions.ts";
 import { inMaster, ui } from "./ui.ts";
 
 type Block = HTMLElement;
@@ -215,6 +216,7 @@ function pageFacts(): HTMLElement {
   hide.title = count > 1 ? "放映和导出时跳过这几页" : "放映和导出时跳过这一页";
   const rows = [
     ...(count > 1 ? [] : [row("名字", said(name ?? "")), row("版式", layout)]),
+    row("切换", field("page-transition-menu", transitionLabel())),
     row("给谁看", readers()),
     row("隐藏", hide),
   ];
