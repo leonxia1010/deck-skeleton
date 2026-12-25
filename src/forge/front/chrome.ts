@@ -90,7 +90,7 @@ export function refresh(): void {
     relabel(parts.chip, versionName(version));
     parts.chip.title = `回到「${versionName(host.versions()[0]!)}」`;
   }
-  relabel(parts.percent, `${Math.round(zoomNow() * 100)}%`);
+  showZoom();
   show(parts.showing, !inMaster());
   show(parts.newPage, !inMaster());
   show(parts.newLayout, inMaster());
@@ -101,6 +101,9 @@ export function refresh(): void {
   placeBox();
 }
 
+export function showZoom(): void {
+  if (parts) relabel(parts.percent, `${Math.round(zoomNow() * 100)}%`);
+}
 export function mountChrome(): void {
   parts = build();
   document.getElementById("fe")!.addEventListener("touchstart", e => e.stopPropagation(), { passive: true });

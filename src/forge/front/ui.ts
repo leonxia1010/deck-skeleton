@@ -1,7 +1,7 @@
 import { addr, DECK_FILE, isLayer, layersIn, sameWhere, whereOf } from "./address.js";
 import { dropSels, followSels, placeBox } from "./canvas.js";
 import { drawAsk } from "./ask.ts";
-import { refresh, room } from "./chrome.ts";
+import { refresh, room, showZoom } from "./chrome.ts";
 import { flip, lookingBack } from "./compare.ts";
 import { followPage, offered, redrawSide, showMode, showSide } from "./comments.ts";
 import { stage, t } from "./dom.js";
@@ -360,6 +360,7 @@ function frameChanged(): void {
 }
 function reframe(): void {
   host.fit();
+  showZoom();
   placeBox();
   followPage();
 }
