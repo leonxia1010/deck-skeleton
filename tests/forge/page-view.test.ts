@@ -313,7 +313,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       expect([await ui.transition(), await effect(), await ui.saveState(), files(deck.dir)]).toEqual(["平滑", "morph", "有 1 处没保存", before]);
       await save();
       expect(files(deck.dir)).toEqual({ ...before, "pages/04-sales.forge": before["pages/04-sales.forge"]!.replace("{\n", '{\n  "transition": "morph",\n') });
-      expect(await ui.transitionChoices()).toEqual(["跟整份稿（淡入）", "无", "淡入", "推入", "✓ 平滑"]);
+      await until("存完重画", async () => (await ui.transitionChoices()).join() === "跟整份稿（淡入）,无,淡入,推入,✓ 平滑");
       await ui.openPanel("history");
       await until("历史列出来", () => ui.historyHas("「跟整份稿」→「平滑」"));
       await ui.command("history-undo-one", "「跟整份稿」→「平滑」");

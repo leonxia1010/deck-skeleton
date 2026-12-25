@@ -49,6 +49,12 @@ const layouts = (dir: string) => {
   const file = join(dir, "deck.forge"), deck = JSON.parse(readFileSync(file, "utf8"));
   writeFileSync(file, JSON.stringify({ ...deck, layouts: { 内页: { zh: [], en: [] } } }));
 };
+const stillWeb = (dir: string) => {
+  const file = join(dir, "pages/02-summary.forge"), page = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(join(dir, "assets/live.html"), "<!doctype html><p>活的</p>");
+  for (const lang of ["zh", "en"]) page[lang].blocks.push({ id: "live", html: "assets/live.html", bbox: [800, 480, 80, 40], poster: "assets/logo.svg" });
+  writeFileSync(file, JSON.stringify(page));
+};
 
 describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
   beforeAll(async () => {
@@ -335,7 +341,7 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       await run(`(() => { const D = window.DECK; D.shell.select([...D.current().el.querySelectorAll('.b[data-id]:not([data-master])')].filter(b => !b.parentElement.closest('.b')).slice(0, 4)); })()`);
       await ui.command("align-menu");
       await look();
-      for (const [page, id] of [["cover", "mark"], ["next", "steps"], ["stores", "stores"], ["stores", "foot"], ["summary", "c1"]] as const) {
+      for (const [page, id] of [["cover", "mark"], ["next", "steps"], ["stores", "stores"], ["stores", "foot"], ["summary", "live"], ["summary", "c1"]] as const) {
         await go(page);
         await ui.pickLayer(id);
         await look();
@@ -374,5 +380,5 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       const keysOnly = table.filter(id => !seen.has(id));
       expect(table.filter(id => !seen.has(id) && !listed.includes(id))).toEqual(MESSAGE_ONLY);
       if (process.env.SHOW_COMMANDS) console.log(`命令表 ${table.length} 个；有按钮 ${table.length - keysOnly.length} 个；只有按键 ${keysOnly.length} 个：${keysOnly.join("、")}`);
-    }, { prep: layouts }));
+    }, { prep: dir => (layouts(dir), stillWeb(dir)) }));
 });
