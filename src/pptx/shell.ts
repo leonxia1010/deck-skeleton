@@ -1,7 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
 import { elements, find, findAll, is, iter, remove, type Tag, walk } from "./oxml.ts";
 import { CONTENT_TYPE, NS, type Package, type PartName, REL, type Rel } from "./package.ts";
-import type { Presentation } from "./presentation.ts";
+import { DEFAULT_TABLE_STYLE, type Presentation } from "./presentation.ts";
 import { retarget } from "./timing.ts";
 
 type Allowed = Readonly<{ children: readonly Tag[]; extensions: readonly string[] }>;
@@ -74,6 +74,21 @@ export function keepShell(presentation: Presentation): string[] {
 export function shellParts({ pkg, part }: Presentation): PartName[] {
   const masters = pkg.related(part, REL.slideMaster);
   return [...masters, ...masters.flatMap(master => pkg.related(master, REL.slideLayout))];
+}
+
+export function dropUnusedStyles(presentation: Presentation): void {
+  const { pkg, part, slides } = presentation;
+  const roots = [...slides.map(slide => slide.root), ...shellParts(presentation).map(source => pkg.xml(source).documentElement!)];
+  const used = new Set(roots.flatMap(root => [...iter(root, ["a:tableStyleId"])].map(node => node.textContent?.trim())));
+  for (const source of pkg.related(part, REL.tableStyles)) {
+    const list = pkg.xml(source).documentElement!;
+    for (const style of findAll(list, "a:tblStyle")) {
+      const id = style.getAttribute("styleId") ?? "";
+      if (used.has(id)) continue;
+      remove(style);
+      if (list.getAttribute("def") === id) list.setAttribute("def", DEFAULT_TABLE_STYLE);
+    }
+  }
 }
 
 export function dropUnused(presentation: Presentation): void {

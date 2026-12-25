@@ -329,4 +329,29 @@ describe("转出的 PPTX 里只有稿子写着的东西，原稿的文档属性�
       valid(join(back.dir, `${version}.pptx`));
     }
   });
+
+  test("没有表格用的表格样式不出去，连名字也没有；有原件在用的那一个留着", () => {
+    const [list, end] = [(def: string) => `${HEAD}<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="${def}">`, "</a:tblStyleLst>"];
+    const style = (id: string, name: string) => `<a:tblStyle styleId="${id}" styleName="${name}"><a:wholeTbl><a:tcTxStyle/><a:tcStyle><a:tcBdr/></a:tcStyle></a:wholeTbl></a:tblStyle>`;
+    const from = (def: string) =>
+      importDeck(withSlides([{ shapes: box(2, "页", [0, 0, 50, 50]) + frame(3, "页上的表", [0, 60, 100, 50], TABLE, styled(STYLES.unused)), layout: 3 }], editTemplate(makeTemplate(), {
+        "ppt/tableStyles.xml": () => `${list(def)}${style(STYLES.used, KEPT)}${style(STYLES.unused, SECRET)}${end}`,
+        "ppt/slideLayouts/slideLayout3.xml": before("</p:spTree>", frame(90, "版式上的表", [0, 60, 100, 50], TABLE, styled(STYLES.used))),
+      })));
+    const stylesIn = (dir: string) => {
+      const { files } = exportDeck(dir, "external");
+      expect(carrying(files, SECRET)).toEqual([]);
+      valid(join(dir, "external.pptx"));
+      const text = strFromU8(files["ppt/tableStyles.xml"]!);
+      return [/ def="([^"]*)"/.exec(text)![1], [...text.matchAll(/styleName="([^"]*)"/g)].map(([, name]) => name)];
+    };
+    const kept = from(STYLES.used), reset = from(STYLES.unused);
+    expect(kept.out).toContain(`版式「${EXTRAS}」的「版式上的表」（表格）`);
+    expect(stylesIn(kept.dir)).toEqual([STYLES.used, [KEPT]]);
+    expect(stylesIn(reset.dir)).toEqual(["{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}", [KEPT]]);
+    const path = join(reset.dir, "deck.forge"), deck: Raw = JSON.parse(readFileSync(path, "utf8"));
+    deck.layouts[EXTRAS].zh = deck.layouts[EXTRAS].zh.filter((block: Raw) => block.keep === undefined);
+    writeFileSync(path, JSON.stringify(deck));
+    expect(stylesIn(reset.dir)).toEqual(["{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}", []]);
+  });
 });
