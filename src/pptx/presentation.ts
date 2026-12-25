@@ -20,6 +20,7 @@ const MAIN_TYPES: readonly string[] = [
 ];
 const SLIDE_SIZE_RANGE = [914400, 51206400] as const;
 const FIRST_SLIDE_ID = 256;
+const UNNAMED_LAYOUT = "没有名字的版式";
 const SHAPE_TAGS: readonly Tag[] = ["p:sp", "p:grpSp", "p:graphicFrame", "p:cxnSp", "p:pic", "p:contentPart"];
 const NOTES_PLACEHOLDER_NAMES: Readonly<Record<string, string>> = {
   sldImg: "Slide Image Placeholder",
@@ -132,7 +133,7 @@ export class Presentation {
       return (list ? findAll(list, "p:sldLayoutId") : []).map(item => {
         const part = this.pkg.rel(master, rId(item)).target as PartName;
         const data = find(this.pkg.xml(part).documentElement!, "p:cSld");
-        return { part, name: data?.getAttribute("name") ?? "" };
+        return { part, name: data?.getAttribute("name") || UNNAMED_LAYOUT };
       });
     });
   }

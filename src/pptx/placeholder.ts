@@ -19,7 +19,7 @@ const ONE_OF: Readonly<Record<string, string>> = {
   ...Object.fromEntries(["buFont", "buFontTx"].map(name => [name, "bullet font"])),
 };
 
-const slotOf = (node: Element) => ONE_OF[node.localName ?? ""] ?? node.localName;
+export const slotOf = (node: Element) => ONE_OF[node.localName ?? ""] ?? node.localName;
 const holderOf = (shape: Element) => {
   const visual = elements(shape)[0] && find(elements(shape)[0]!, "p:nvPr");
   return visual && find(visual, "p:ph");

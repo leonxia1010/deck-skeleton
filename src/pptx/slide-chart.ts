@@ -1,9 +1,10 @@
 import type { Element } from "@xmldom/xmldom";
-import { type Draft, FILL_NAMES, isBlank, label, number, paragraphsIn, placed, type Reader, readFill, runSt, type Scope, strokeOf, Unreadable, warnOnce } from "./layer.ts";
+import { type Draft, isBlank, label, lose, number, paragraphsIn, placed, type Reader, readFill, runSt, type Scope, strokeOf, Unreadable, unreadStroke, warnOnce } from "./layer.ts";
 import { elements, find, findAll, make, sub, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { tidyText } from "./tidy.ts";
+import { CHART, FILL_NAMES, unread, unreadFill } from "./unread.ts";
 
 type Kind = "bar" | "line" | "area" | "pie" | "doughnut";
 type Cached = Readonly<{ count: number; format: string; values: ReadonlyMap<number, string> }>;
@@ -25,20 +26,6 @@ const TITLE_ROOM = 1.8;
 const CLEAR = "#00FFFFFF";
 const DAY_MS = 86400000;
 const EPOCH_1904 = 1462;
-const DROPPED: readonly (readonly [said: string, found: (node: Element) => boolean])[] = [
-  ["网格线", node => node.localName === "majorGridlines"],
-  ["轴标题", node => node.localName === "title" && ["catAx", "valAx", "dateAx"].includes((node.parentNode as Element).localName ?? "")],
-  ["趋势线", node => node.localName === "trendline"],
-  ["误差线", node => node.localName === "errBars"],
-  ["数据表", node => node.localName === "dTable"],
-  ["线上的标记点", node => node.localName === "marker" && node.parentNode!.localName === "ser" && value(node, "c:symbol", "auto") !== "none"],
-  ["平滑的曲线", node => node.localName === "smooth" && node.parentNode!.localName === "ser" && !["0", "false"].includes(node.getAttribute("val") ?? "1")],
-  ["对数刻度", node => node.localName === "logBase"],
-  ["反着的轴", node => node.localName === "orientation" && node.getAttribute("val") === "maxMin"],
-  ["轴上数字的格式", node => node.localName === "numFmt" && node.parentNode!.localName === "valAx" && ["0", "false"].includes(node.getAttribute("sourceLinked") ?? "") && node.getAttribute("formatCode") !== "General"],
-  ["单独改过的标签", node => node.localName === "dLbl"],
-  ["图例里删掉的项", node => node.localName === "legendEntry"],
-];
 
 const value = (parent: Element | undefined, tag: Tag, fallback: string) => (parent && find(parent, tag))?.getAttribute("val") ?? fallback;
 const flag = (parent: Element | undefined, tag: Tag) => {
@@ -68,13 +55,12 @@ export function readChart(frame: Element, scope: Scope, reader: Reader): Block[]
   if (legend) spec.legend = legend;
   const axes = Object.entries({ x: axisOf(find(area, "c:catAx") ?? find(area, "c:dateAx"), look), y: axisOf(find(area, "c:valAx"), look) }).filter(([, axis]) => Object.keys(axis).length);
   if (!ROUND.has(kind) && axes.length) spec.axes = Object.fromEntries(axes);
-  const lost = DROPPED.filter(([, found]) => [...walk(chart)].some(found)).map(([said]) => said);
-  if (lost.length) warnOnce(reader, `${where}这张图表里的${lost.join("、")}没搬`);
+  lose(reader, `${where}这张图表里`, unread([space], CHART));
   const [x, y, w, h] = at.box;
   const title = titleOf(chart, names, scope, look, where);
   const room = title ? title.size * TITLE_ROOM : 0;
   return [
-    ...ground(space, at.box, reader),
+    ...ground(space, at.box, reader, where),
     { chart: spec, bbox: [x, y + room, w, h - room], st: styleOf(undefined, look) },
     ...(title ? [{ tbox: title.content, bbox: [x, y, w, room], alignment: "center", v_alignment: "center", ...title.props }] : []),
   ];
@@ -226,10 +212,11 @@ function titleOf(chart: Element, names: readonly string[], scope: Scope, look: L
   return { content, props, size: Math.max(...paragraphs.flatMap(({ st, runs }) => [st, ...(runs as JsonObject[]).map(run => run.st)]).map(st => parseFloat(String(st)))) * paragraphs.length };
 }
 
-function ground(space: Element, box: readonly number[], reader: Reader): Block[] {
+function ground(space: Element, box: readonly number[], reader: Reader, where: string): Block[] {
   const properties = find(space, "c:spPr");
   const node = properties && elements(properties).find(child => FILL_NAMES.has(child.localName ?? ""));
-  const fill = node && readFill(node, reader, undefined);
-  const look = { ...(fill?.kind === "paint" ? { fill: fill.paint } : {}), ...strokeOf(properties && find(properties, "a:ln"), undefined, reader) };
+  const fill = node && readFill(node, reader, undefined), line = properties && find(properties, "a:ln");
+  lose(reader, where, [...unreadFill(node), ...unreadStroke(line, undefined, reader), ...(fill?.kind === "image" || fill?.kind === "unsupported" ? ["用图片或图案铺的底"] : [])]);
+  const look = { ...(fill?.kind === "paint" ? { fill: fill.paint } : {}), ...strokeOf(line, undefined, reader) };
   return Object.keys(look).length ? [{ rect: "", bbox: [...box], ...look }] : [];
 }

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findAll, FIXTURES, shapes, text } from "../forge.ts";
-import { spawn, tempDir } from "../harness.ts";
+import { REPO, spawn, tempDir } from "../harness.ts";
 import { drawn, exportDeck, FORGE_CLI, importDeck, type Imported, moves, type Raw, roundTrip } from "../roundtrip.ts";
 import { box, frame, picture, rel, sp, withSlides, words, xfrm } from "../slides.ts";
 import { BRAND, editTemplate, NIGHT, PNG_BASE64, twoMasters } from "../template.ts";
@@ -298,7 +299,7 @@ describe("PowerPoint 自己的图表", () => {
     const back = charts([...plots.map(([plot]) => chartPart(plot)), chartPart(`<c:barChart><c:barDir val="col"/><c:grouping val="stacked"/>${ser(0)}</c:barChart>${AXES}`, '<c:autoTitleDeleted val="1"/>')]);
     plots.forEach(([, why], k) => {
       expect(back.out).toContain(`没搬：第 ${k + 1} 页的「图」，${why}`);
-      expect(back.pages[k]!.zh.blocks).toMatchObject([{ id: "b5", rect: `${why}「图」没搬过来`, bbox: [100, 100, 400, 200], for: ["internal"] }, { id: "b6", bbox: [10, 10, 50, 20] }]);
+      expect(back.pages[k]!.zh.blocks).toMatchObject([{ rect: `${why}「图」没搬过来`, bbox: [100, 100, 400, 200], for: ["internal"] }, { bbox: [10, 10, 50, 20] }]);
     });
     expect(back.pages[5]!.zh.blocks[0].chart.type).toBe("bar");
   });
@@ -357,6 +358,175 @@ describe("翻页效果和逐项出现", () => {
   });
 });
 
+const noted = (back: Imported) => back.out.split("\n").filter(line => line.startsWith("  注意，")).map(line => line.slice("  注意，".length));
+const PLAIN = join(REPO, "src", "pptx", "pptx-defaults", "default.pptx");
+const GREEN = '<a:solidFill><a:srgbClr val="00AA00"/></a:solidFill>';
+const RECT = '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>';
+const SHADOW = '<a:outerShdw blurRad="50800" dist="38100" dir="2700000"><a:srgbClr val="000000"/></a:outerShdw>';
+const spot = (k: number) => [10 + (k % 6) * 110, 10 + Math.floor(k / 6) * 60, 100, 50];
+const looks = (look: string) => (id: number, name: string, at: readonly number[]) => sp(id, name, `${xfrm(at)}${RECT}${GREEN}${look}`);
+const says = (paragraph: string, body = "<a:bodyPr/><a:lstStyle/>") => (id: number, name: string, at: readonly number[]) => box(id, name, at, "00AA00", `${body}${paragraph}`);
+const written = (attributes: string, inside = "") => `<a:p><a:r><a:rPr lang="zh-CN"${attributes}>${inside}</a:rPr><a:t>字</a:t></a:r></a:p>`;
+const photo = (blip: string, look = "") => (id: number, name: string, at: readonly number[]) => picture(id, name, at, "rId9").replace('r:embed="rId9"/>', `r:embed="rId9">${blip}</a:blip>`).replace("</p:spPr>", `${look}</p:spPr>`);
+type Case = readonly [name: string, draw: (id: number, name: string, at: readonly number[]) => string, said: string | null];
+const listOut = (cases: readonly Case[]) => {
+  const back = made([{ shapes: cases.map(([name, draw], k) => draw(k + 2, name, spot(k))).join(""), rels: rel("rId9", "image", "../media/dot.png") }], new Uint8Array(readFileSync(PLAIN)), { "ppt/media/dot.png": PNG }, '<Override PartName="/ppt/media/dot.png" ContentType="image/png"/>');
+  expect(noted(back).sort()).toEqual(cases.flatMap(([name, , said]) => (said === null ? [] : [`第 1 页里的「${name}」的${said}没搬`])).sort());
+  return back;
+};
+
+describe("原稿里的东西，要么搬过来，要么在清单里点名", () => {
+  test("字、形状、图片上每一样 forge 画不出来的都点名，说清是哪一块的哪一样；画得出来的不出声", () => {
+    const cases: readonly Case[] = [
+      ["高亮", says(written("", '<a:highlight><a:srgbClr val="FFFF00"/></a:highlight>')), "字的高亮底色"],
+      ["小型大写", says(written(' cap="small"')), "小型大写"],
+      ["空心字", says(written("", '<a:ln w="12700"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln><a:noFill/>')), "字的描边"],
+      ["发光的字", says(written("", '<a:effectLst><a:glow rad="63500"><a:srgbClr val="FF0000"/></a:glow></a:effectLst>')), "字的发光"],
+      ["渐变的字", says(written("", '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>')), "字的渐变色（只留了第一种颜色）"],
+      ["波浪线", says(written(' u="wavy" strike="dblStrike"')), "下划线的样式、双删除线"],
+      ["转过的字", says(words("字"), '<a:bodyPr rot="5400000"/><a:lstStyle/>'), "字单独转过的角度"],
+      ["弯的字", says(words("字"), '<a:bodyPr><a:prstTxWarp prst="textArchUp"><a:avLst/></a:prstTxWarp></a:bodyPr><a:lstStyle/>'), "弯曲的艺术字"],
+      ["制表位", says('<a:p><a:pPr><a:tabLst><a:tab pos="1828800" algn="l"/></a:tabLst></a:pPr><a:r><a:rPr lang="zh-CN"/><a:t>甲\t乙</a:t></a:r></a:p>'), "制表位"],
+      ["没用上的制表位", says('<a:p><a:pPr><a:tabLst><a:tab pos="1828800" algn="l"/></a:tabLst></a:pPr><a:r><a:rPr lang="zh-CN"/><a:t>甲乙</a:t></a:r></a:p>'), null],
+      ["日期", says('<a:p><a:fld id="{B1}" type="datetime1"><a:rPr lang="zh-CN"/><a:t>2026/12/25</a:t></a:fld></a:p>'), "会自己更新的日期（写成了现在存着的那个日期）"],
+      ["立体", looks('<a:scene3d><a:camera prst="isometricTopUp"/><a:lightRig rig="threePt" dir="t"/></a:scene3d><a:sp3d extrusionH="76200"/>'), "立体效果"],
+      ["平的", looks('<a:effectLst/><a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="t"/></a:scene3d>'), null],
+      ["发光", looks(`<a:effectLst><a:glow rad="63500"><a:srgbClr val="FF0000"/></a:glow><a:softEdge rad="12700"/>${SHADOW}</a:effectLst>`), "发光、柔化边缘"],
+      ["斜的阴影", looks(`<a:effectLst>${SHADOW.replace("dist=", 'kx="-1200000" dist=')}</a:effectLst>`), "阴影的缩放和倾斜"],
+      ["双线框", looks('<a:ln w="38100" cmpd="dbl"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:prstDash val="lgDashDot"/></a:ln>'), "双线、粗细线这类边线、虚线的长短样式"],
+      ["灰的图", photo("<a:grayscl/>"), "灰度"],
+      ["双色的图", photo('<a:duotone><a:srgbClr val="000000"/><a:srgbClr val="FFCC00"/></a:duotone>'), "双色调"],
+      ["有影子的图", photo("", `<a:effectLst>${SHADOW}</a:effectLst>`), "阴影"],
+      ["半透明的图", photo('<a:alphaModFix amt="50000"/>'), null],
+    ];
+    const back = listOut(cases);
+    expect(back.out).toContain("每一块都在，有 17 处和原稿不一样，清单里一条一条写了");
+  });
+
+  test("写在线上的字搬成同一个位置的文字框；空心字用描边的颜色，没有描边的看不见；颜色照系统的名字认", () => {
+    const back = listOut([
+      ["线", (id, name) => sp(id, name, `${xfrm([10, 10, 200, 40])}<a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="12700">${GREEN}</a:ln>`, words("写在线上")), null],
+      ["只有字的线", (id, name) => sp(id, name, `${xfrm([10, 60, 200, 40])}<a:prstGeom prst="line"><a:avLst/></a:prstGeom>`, words("没画线")), null],
+      ["空心", (id, name) => box(id, name, [10, 110, 100, 40], "00AA00", written("", '<a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln><a:noFill/>')), "字的描边"],
+      ["透明", (id, name) => box(id, name, [10, 160, 100, 40], "00AA00", written("", "<a:noFill/>")), null],
+      ["海绿", (id, name) => sp(id, name, `${xfrm([10, 210, 100, 40])}${RECT}<a:solidFill><a:prstClr val="medSeaGreen"/></a:solidFill>`), null],
+    ]);
+    const blocks = back.pages[0]!.zh.blocks as Raw[];
+    expect(blocks[0]).toMatchObject({ id: "b2", line: "0,0->200,40", bbox: [10, 10, 200, 40] });
+    expect(blocks[1]).toMatchObject({ id: "b2_2", tbox: "写在线上", bbox: [10, 10, 200, 40] });
+    expect(blocks[2]).toMatchObject({ tbox: "没画线", bbox: [10, 60, 200, 40] });
+    expect(blocks[3]!.st).toContain("#FF0000");
+    expect(blocks[4]!.st).toContain("#00FFFFFF");
+    expect(blocks[5]!.fill).toBe("#3CB371");
+    expect(shapes(exportDeck(back.dir).slides[0]!).map(text).filter(Boolean)).toEqual(["写在线上", "没画线", "字", "字"]);
+  });
+
+  test("没写字却涂了底色的占位符、自己换过主题色的页、按上沿对齐的大小字：都点名；什么都没有的空占位符不出声", () => {
+    const holder = (id: number, name: string, look: string) => sp(id, name, look, "<a:p/>", `<p:ph type="body" idx="${id}"/>`);
+    const back = made([{ shapes: holder(2, "灰底", `${xfrm([10, 10, 100, 50])}${GREEN}`) + holder(3, "空的", "") + says('<a:p><a:pPr fontAlgn="t"/><a:r><a:rPr lang="zh-CN"/><a:t>字</a:t></a:r></a:p>')(4, "对齐", [10, 80, 100, 50]), layout: 2, rels: rel("rId8", "themeOverride", "../theme/theme1.xml") }]);
+    expect(noted(back)).toEqual(["第 1 页：这一页自己换过一套主题色，没搬，颜色照整份稿子的", "第 1 页里的「灰底」是没写字的占位符，它的底色和边线没搬", "第 1 页里的「对齐」的大小字在一行里的上下对齐没搬"]);
+  });
+
+  test("导入认不出的设置，写在哪一层都点名，不会悄悄没掉", () => {
+    const [attribute, element] = [' mystery="1"', "<a:riddle/>"], both = "「mystery」这项设置、「riddle」这项设置";
+    const inject = (from: string, to: string) => (id: number, name: string, at: readonly number[]) => {
+      const before = box(id, name, at, "00AA00", `<a:bodyPr></a:bodyPr><a:lstStyle/><a:p><a:pPr></a:pPr><a:r><a:rPr lang="zh-CN"></a:rPr><a:t>字</a:t></a:r></a:p>`), after = before.replace(from, to);
+      expect(after).not.toBe(before);
+      return after;
+    };
+    listOut([
+      ["样子", inject("<p:spPr>", `<p:spPr${attribute}>${element}`), both],
+      ["填充", inject("<a:solidFill>", `<a:solidFill${attribute}>${element}`), both],
+      ["颜色", inject('<a:srgbClr val="00AA00"/>', `<a:srgbClr val="00AA00"${attribute}>${element}</a:srgbClr>`), both],
+      ["边线", inject("</p:spPr>", `<a:ln${attribute}>${GREEN}${element}</a:ln></p:spPr>`), both],
+      ["文字框", inject("<a:bodyPr>", `<a:bodyPr${attribute}>${element}`), both],
+      ["段落", inject("<a:pPr>", `<a:pPr${attribute}>${element}`), both],
+      ["写法", inject('<a:rPr lang="zh-CN">', `<a:rPr lang="zh-CN"${attribute}>${element}`), both],
+    ]);
+  });
+
+  test("图表：炸开的块、线上的标记点、别的认不出的都点名；普通的图表不出声", () => {
+    const pie = (inside = "") => `<c:pieChart><c:varyColors val="1"/><c:ser><c:idx val="0"/>${inside}${strings("cat", ["甲", "乙"])}${numbers("val", ["3", "1"])}</c:ser></c:pieChart>`;
+    const line = (inside: string, tail = "") => `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/><c:ser><c:idx val="0"/>${inside}${strings("cat", ["甲", "乙"])}${numbers("val", ["3", "1"])}</c:ser>${tail}<c:axId val="1"/><c:axId val="2"/></c:lineChart>${AXES.replace("<c:majorGridlines/>", "").replaceAll('<c:delete val="0"/>', '<c:delete val="0"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/>')}`;
+    const none = '<c:autoTitleDeleted val="1"/>', bare = '<c:marker><c:symbol val="none"/></c:marker>';
+    const cases: readonly (readonly [plot: string, said: string | null])[] = [
+      [pie(), null],
+      [pie('<c:explosion val="25"/>'), "炸开的块"],
+      [pie('<c:dPt><c:idx val="0"/><c:explosion val="25"/></c:dPt>'), "炸开的块"],
+      [line(bare, '<c:marker val="1"/>'), null],
+      [line("", '<c:marker val="1"/>'), "线上的标记点"],
+      [line('<c:marker><c:symbol val="circle"/></c:marker>'), "线上的标记点"],
+      [line(`${bare}<c:riddle/>`), "「riddle」这项设置"],
+    ];
+    const back = charts(cases.map(([plot]) => chartPart(plot, none)));
+    expect(noted(back)).toEqual(cases.flatMap(([, said], k) => (said === null ? [] : [`第 ${k + 1} 页里的「图」这张图表里的${said}没搬`])));
+  });
+
+  test("母版和版式上的也点名，「每一块都搬过来了」只在哪儿都没有差别时才说", () => {
+    const glowing = '<a:effectLst><a:glow rad="63500"><a:srgbClr val="FF0000"/></a:glow></a:effectLst>';
+    const plain = new Uint8Array(readFileSync(PLAIN)), shapesOn = [{ shapes: box(2, "甲", [10, 20, 100, 50]) }];
+    expect(made(shapesOn, plain).out).toContain("搬了 1 页。每一块都搬过来了");
+    const back = made(shapesOn, editTemplate(plain, { "ppt/slideMasters/slideMaster1.xml": xml => xml.replace("</p:spTree>", `${looks(glowing)(90, "角标", [600, 10, 50, 50])}</p:spTree>`) }));
+    expect(back.out).toContain("注意，模板母版里的「角标」的发光没搬");
+    expect(back.out).not.toContain("每一块都搬过来了");
+  });
+});
+
+const MORPH = `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" Requires="p159"><p:transition spd="slow"><p159:morph option="byObject"/></p:transition></mc:Choice><mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>`;
+const round = (id: number, name: string, at: readonly number[]) => box(id, name, at, "0000AA").replace('prst="rect"', 'prst="ellipse"');
+const everyId = (blocks: Raw[]): string[] => blocks.flatMap(b => [b.id, ...everyId(b.group ?? [])]);
+const grouped = (id: number, name: string, inside: string) => `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>${xfrm([300, 300, 100, 80])}</p:grpSpPr>${inside}</p:grpSp>`;
+
+describe("块的编号和平滑切换", () => {
+  test("编号整份稿不重：几页用了同样的形状编号、组里的块、铺底的图也一样", () => {
+    const page = { shapes: box(2, "甲", [0, 0, 50, 40]) + grouped(3, "组", box(2, "里面", [0, 0, 50, 40])), bg: '<p:bg><p:bgPr><a:blipFill><a:blip r:embed="rId9"/><a:stretch/></a:blipFill><a:effectLst/></p:bgPr></p:bg>', rels: rel("rId9", "image", "../media/dot.png") };
+    const ids = made([page, page, page]).pages.flatMap(raw => everyId(raw.zh.blocks));
+    expect(ids).toHaveLength(12);
+    expect(new Set(ids).size).toBe(12);
+  });
+
+  test("平滑切换的页：名字和种类都一样的配成一对，形状编号换过也不会配错；转出的 PPTX 里方块配方块、圆配圆", () => {
+    const back = made([
+      { shapes: box(2, "Box", [10, 10, 60, 60]) + round(3, "Circle", [100, 10, 60, 60]) },
+      { shapes: round(2, "Circle", [300, 10, 60, 60]) + box(3, "Box", [400, 10, 60, 60]), tail: MORPH },
+      { shapes: box(9, "Box", [500, 10, 60, 60]), tail: MORPH },
+    ]);
+    const kinds = (n: number) => Object.fromEntries(back.pages[n]!.zh.blocks.map((b: Raw) => [b.id, b.ellipse === undefined ? "方" : "圆"]));
+    expect(kinds(1)).toEqual(kinds(0));
+    expect(Object.keys(kinds(0))).toHaveLength(2);
+    expect(kinds(0)).toMatchObject(kinds(2));
+    expect(back.out).not.toContain("对不上号");
+    const drawnAs = exportDeck(back.dir).slides.map(root => Object.fromEntries(shapes(root).map(shape => [findAll(shape, "p:nvSpPr/p:cNvPr")[0]!.getAttribute("name"), findAll(shape, "p:spPr/a:prstGeom")[0]!.getAttribute("prst")])));
+    expect(Object.keys(drawnAs[0]!).every(name => name.startsWith("!!"))).toBe(true);
+    expect(drawnAs[1]).toEqual(drawnAs[0]!);
+    expect(drawnAs[0]).toMatchObject(drawnAs[2]!);
+  });
+
+  test("!! 开头的名字不看种类；重名的按先后配；组整个配；名字一样种类不一样的、不是平滑切换的不配", () => {
+    const first = { shapes: box(2, "!!主角", [0, 0, 50, 40]) + box(3, "点", [0, 50, 10, 10]) + box(4, "点", [20, 50, 10, 10]) + box(5, "变", [0, 100, 50, 40]) + grouped(6, "组", box(7, "里面", [0, 0, 50, 40])) };
+    const second = { shapes: grouped(12, "组", box(17, "里面", [0, 0, 50, 40])) + round(13, "!!主角", [200, 0, 50, 40]) + box(14, "点", [200, 50, 10, 10]) + box(15, "点", [220, 50, 10, 10]) + round(16, "变", [200, 100, 50, 40]) };
+    const back = made([first, { ...second, tail: MORPH }, second]);
+    const [a, b, c] = back.pages.map(page => page.zh.blocks as Raw[]);
+    const [lead, one, two, changed, group] = a!.map(block => block.id);
+    expect(b!.map(block => block.id)).toEqual([group, lead, one, two, expect.anything()]);
+    expect(everyId(b!)).toContain(everyId(a!).at(-1)!);
+    expect(b![4]!.id).not.toBe(changed);
+    const before = new Set([...everyId(a!), ...everyId(b!)]);
+    expect(everyId(c!).filter(id => before.has(id))).toEqual([]);
+    expect(back.out.match(/对不上号.*/g)).toEqual(["对不上号，会淡出淡入：上一页的「变」，这一页的「变」。想让哪两块连着动，把它们的 id 写成一样"]);
+  });
+
+  test("平滑切换的页多出来的、少掉的只在一边，不算对不上；中间隔着隐藏页，和放映时的上一页配", () => {
+    const back = made([
+      { shapes: box(2, "留", [0, 0, 50, 40]) },
+      { shapes: box(2, "藏", [0, 0, 50, 40]), attrs: ' show="0"' },
+      { shapes: box(5, "留", [100, 0, 50, 40]) + box(6, "新来的", [200, 0, 50, 40]), tail: MORPH },
+    ]);
+    expect(back.pages[2]!.zh.blocks[0].id).toBe(back.pages[0]!.zh.blocks[0].id);
+    expect(back.out).not.toContain("对不上号");
+  });
+});
+
 describe("new --from 把一份 PPTX 变成稿子", () => {
   test("画布、版式、隐藏页、讲稿、底色、不显示母版、页的顺序都带过来，PPTX 留在稿子里当外壳，没有示范页", () => {
     const back = made([
@@ -365,7 +535,7 @@ describe("new --from 把一份 PPTX 变成稿子", () => {
     ]);
     expect(back.files).toEqual(["01-page.forge", "02-page-2.forge"]);
     expect(back.pages[0]).toEqual({ layout: BRAND, zh: { blocks: [{ id: "b2", rect: "", bbox: [10, 20, 100, 50], fill: "#00AA00" }], notes: [{ text: "先说结论\n再说原因" }] } });
-    expect(back.pages[1]).toEqual({ layout: "Blank", hidden: true, master: false, bg_color: "#accent1", zh: { blocks: [{ id: "b2", rect: "", bbox: [10, 20, 100, 50], fill: "#00AA00" }] } });
+    expect(back.pages[1]).toEqual({ layout: "Blank", hidden: true, master: false, bg_color: "#accent1", zh: { blocks: [{ id: "b2_2", rect: "", bbox: [10, 20, 100, 50], fill: "#00AA00" }] } });
     const deck = JSON.parse(readFileSync(join(back.dir, "deck.forge"), "utf8"));
     expect([deck.width, deck.height, deck.langs, deck.transition, deck.st, deck.styles, deck.guides]).toEqual([720, 405, ["zh"], undefined, undefined, undefined, undefined]);
     expect(deck.master.zh.map((b: Raw) => b.from)).toEqual([30]);
@@ -373,7 +543,8 @@ describe("new --from 把一份 PPTX 变成稿子", () => {
     expect(existsSync(join(back.dir, "index.html"))).toBe(true);
     expect(readdirSync(join(back.dir, "assets")).sort()).toEqual(["master", "tpl"]);
     expect(spawn(["git", "status", "--porcelain"], back.dir).out).toBe("");
-    expect(back.out).toContain("搬了 2 页，其中 1 页是隐藏的。每一块都搬过来了");
+    expect(back.out).toContain("搬了 2 页，其中 1 页是隐藏的。每一块都在，有 2 处和原稿不一样，清单里一条一条写了");
+    expect(back.out).toContain("原件 2 个：版式「Section Header」的「grid」（表格）、版式「Section Header」的「vector」（emf 图片）");
     expect(back.out).toContain("第 1 页：搬了 1 块，有讲稿");
     expect(shapes(exportDeck(back.dir).slides[0]!)).toHaveLength(1);
   });
@@ -483,5 +654,74 @@ describe("new --from 把一份 PPTX 变成稿子", () => {
     expect(run("--from", "好的.pptx", "--langs", "en").code).toBe(0);
     expect(run("--from", "好的.pptx").err).toContain("目录已有内容，不覆盖");
     expect(Object.keys(JSON.parse(readFileSync(join(dir, "稿子", "pages", "01-page.forge"), "utf8")))).toEqual(["layout", "en"]);
+  });
+
+  test("读不了的每一种文件：一行中文说清哪里不对、怎么办，退出码不是 0，不留目录", () => {
+    const dir = tempDir("forge-broken-"), good = withSlides([{ shapes: box(2, "甲", [10, 20, 100, 50]) }, { shapes: box(2, "乙", [10, 20, 100, 50]) }]);
+    const edited = (change: (files: Record<string, Uint8Array>) => void) => {
+      const files = unzipSync(good);
+      change(files);
+      return zipSync(files);
+    };
+    const replaced = (name: string, from: RegExp, to: string) => edited(files => {
+      const before = strFromU8(files[name]!), after = before.replace(from, to);
+      expect(after).not.toBe(before);
+      files[name] = strToU8(after);
+    });
+    const cut = (name: string) => edited(files => { files[name] = files[name]!.slice(0, files[name]!.length / 2); });
+    const without = (pattern: RegExp) => edited(files => { for (const name of Object.keys(files)) if (pattern.test(name)) delete files[name]; });
+    const old = (stream: string) => Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(504), Buffer.from(stream, "utf16le"), Buffer.alloc(512)]);
+    const typed = (type: string) => replaced("[Content_Types].xml", /presentationml\.presentation\.main/, `presentationml.${type}`);
+    const slide = "ppt/slides/slide2.xml", again = "重新拿一份完整的再导入", repair = "另存一份新的 .pptx 再导入";
+    const files: readonly (readonly [bytes: Uint8Array, why: string, todo: string])[] = [
+      [new Uint8Array(), "文件是空的，0 字节", again],
+      [good.slice(0, good.length / 2), "文件不完整", again],
+      [strToU8("不是压缩包"), "它不是 PPTX 文件", "拿错了文件"],
+      [zipSync({ "a.txt": strToU8("hi") }), "它是个压缩包，但里面不是 PPTX", "拿错了文件"],
+      [old("PowerPoint Document"), "它是老格式的 Office 文件（.ppt 这一类）", "另存为 .pptx 再导入"],
+      [old("EncryptedPackage"), "它设了打开密码", "去掉密码"],
+      [typed("slideshow.main"), "它是放映文件（.ppsx）", "另存为 .pptx 再导入"],
+      [typed("template.main"), "它是 PowerPoint 模板（.potx）", "另存为 .pptx 再导入"],
+      [without(/^ppt\/slides\/slide2\.xml$/), "第 2 页的内容不在文件里", repair],
+      [cut(slide), "第 2 页的内容断了或者写坏了", repair],
+      [replaced(slide, /<p:cSld>.*<\/p:cSld>/s, ""), "第 2 页的内容不完整", repair],
+      [replaced("ppt/slides/_rels/slide2.xml.rels", /slideLayout7/, "slideLayout99"), "第 2 页用的版式不在文件里", repair],
+      [replaced("ppt/presentation.xml", /<p:sldSz[^>]*>/, ""), "文件里没写页面多大", repair],
+      [without(/^ppt\/theme\//), "主题（整份稿子的配色和字体）不在文件里", repair],
+      [cut("ppt/slideLayouts/slideLayout3.xml"), "母版和版式的内容断了或者写坏了", repair],
+    ];
+    for (const [bytes, why, todo] of files) {
+      writeFileSync(join(dir, "坏的.pptx"), bytes);
+      const done = spawn([process.execPath, FORGE_CLI, "new", join(dir, "上层", "稿子"), "--from", "坏的.pptx"], dir);
+      expect(done.code).not.toBe(0);
+      expect(done.err.trim().split("\n")).toEqual([expect.stringContaining(`打不开原稿 坏的.pptx：${why}`)]);
+      expect(done.err).toContain(todo);
+      expect(existsSync(join(dir, "上层"))).toBe(false);
+    }
+  });
+
+  test("版式没有名字：给它起一个，页面还用得上，转出的 PPTX 画在原来那个版式上", () => {
+    const nameless = (name: string) => (xml: string) => xml.replace(/<p:cSld name="[^"]*"/, "<p:cSld").replace("<p:spTree>", `<p:spTree><!--${name}-->`);
+    const back = made([{ shapes: box(2, "甲", [10, 20, 100, 50]), layout: 7 }, { shapes: box(2, "乙", [10, 20, 100, 50]), layout: 2 }], editTemplate(twoMasters(), { "ppt/slideLayouts/slideLayout7.xml": nameless("七"), "ppt/slideLayouts/slideLayout2.xml": nameless("二") }));
+    expect(back.pages.map(page => page.layout)).toEqual(["没有名字的版式 2", "没有名字的版式"]);
+    const out = exportDeck(back.dir);
+    const marks = [1, 2].map(n => {
+      const layout = Object.values(out.rels(n)).find(({ target }) => target.includes("slideLayout"))!.target.split("/").at(-1)!;
+      return /<!--(.)-->/.exec(strFromU8(out.files[`ppt/slideLayouts/${layout}`]!))?.[1];
+    });
+    expect(marks).toEqual(["七", "二"]);
+  });
+
+  test("建到一半失败：拿掉自己建的，别的不动；原来就有的空目录留着", () => {
+    const dir = tempDir("forge-half-"), run = (target: string) => spawn([process.execPath, FORGE_CLI, "new", join(dir, target), "--langs", "zh-Hans,en"], dir);
+    mkdirSync(join(dir, "空的"));
+    writeFileSync(join(dir, "旁边.txt"), "别动");
+    for (const target of ["稿子", join("新的上层", "稿子"), "空的"]) {
+      const done = run(target);
+      expect(done.code).toBe(2);
+      expect(done.err).toContain("没有 zh-Hans");
+      expect(readdirSync(dir).sort()).toEqual(["旁边.txt", "空的"].sort());
+      expect(readdirSync(join(dir, "空的"))).toEqual([]);
+    }
   });
 });

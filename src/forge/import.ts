@@ -260,7 +260,7 @@ function slotText(label: string, slot: Slot): string {
   return `${label}里在 [${slot.bbox!.join(", ")}]${slot.size ? `，${slot.size}pt` : ""}`;
 }
 
-export function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line)): void {
+export function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line)): number {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
   const deck = loadDeck(root, true);
   const path = resolve(process.cwd(), given);
@@ -304,7 +304,7 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
     for (const c of changes) if (c.piece || c.dropped || c.gone) say(`  ${c.label}：${c.fresh ? "新加，" : ""}${c.gone ? `换掉来自模板的 ${c.gone} 块，` : ""}${c.piece ? (c.fresh ? (c.added ? `搬 ${c.added} 块` : "没有要搬的块") : c.added || c.gone ? `换上 ${c.added} 块` : "没有要换的块") : c.dropped ? "新模板里没有，这个版式拿掉" : "新模板里没有，不换上新的"}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
     say("  主题色、主题字体、画布照新模板改");
     say("没写任何文件。确认要换，加 --replace 再跑一次");
-    return;
+    return 0;
   }
   for (const piece of all) for (const [key, image] of piece.images) {
     const file = join(root, ...key.split("/"));
@@ -345,6 +345,7 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
   for (const line of [...dropped, ...textDefaults(presentation)]) say(`注意，${line}`);
   if (macros) say(`${given} 里有宏（能自动运行的小程序）。宏没搬进稿子，转出的 PPTX 里也没有`);
+  return all.reduce((sum, { warnings, kept }) => sum + warnings.length + kept.length, dropped.length + (macros ? 1 : 0));
 }
 
 function report(given: string, width: number, height: number, theme: Theme, all: Piece[], changes: Change[], again: boolean, moved: string[], missing: string[], hadLayouts: boolean, say: Say): void {

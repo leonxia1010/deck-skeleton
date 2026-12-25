@@ -11,6 +11,7 @@ import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { SCHEME_COLORS, type SchemeColor, type Theme, type Typefaces } from "./theme.ts";
+import { BODY, type ColorChange, FILL_NAMES, isSolid, PARAGRAPH, RUN, SHEET, STROKE, TEXT, unread, unreadEffects, unreadFill, unreadShape } from "./unread.ts";
 
 export type LayerImage = Readonly<{ type: string; bytes: Uint8Array }>;
 export type Kept = Readonly<{ id: number; name: string; why: string }>;
@@ -38,6 +39,7 @@ export type Fill =
   | Readonly<{ kind: "unsupported"; what: string }>;
 type Geometry = Readonly<{ kind: "preset"; name: string; adjust: Readonly<Record<string, string>> }> | Readonly<{ kind: "custom"; definition: ShapeDef }>;
 type Text = Readonly<{ content: Json; props: JsonObject }>;
+type Insets = readonly [left: number, right: number, top: number, bottom: number];
 export type Draft = { [key: string]: Json };
 export type PageMode = Readonly<{ read: ShapeReader; imageDir: string; minor: Typefaces | undefined }>;
 export type Reader = Readonly<{
@@ -52,6 +54,7 @@ export type Reader = Readonly<{
   kept: Kept[];
   numbers: Slot[];
   warnings: string[];
+  lost: Map<string, Set<string>>;
   page: PageMode | null;
 }>;
 export type Scope = Readonly<{ part: PartName; where: string; frame: Frame; groupFill: Fill | undefined }>;
@@ -59,10 +62,13 @@ export type ShapeReader = (element: Element, scope: Scope, reader: Reader) => Bl
 
 export const ROOT: Frame = { sx: 1 / EMU_PER_PT, sy: 1 / EMU_PER_PT, dx: 0, dy: 0 };
 const SVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
+const FLUSH: Insets = [0, 0, 0, 0];
 const DEFAULT_LINE_EMU = 9525;
 const DEFAULT_SIZE = 18;
 const LINE_FACTOR = 1.2;
 const RESAMPLE_LIMIT = 20;
+const DEFAULT_TAB = "914400";
+const COMPLEX_SCRIPT = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Thai}\p{Script=Devanagari}]/u;
 const STANDARD_SLOT: Readonly<Record<string, string>> = { bg1: "lt1", tx1: "dk1", bg2: "lt2", tx2: "dk2" };
 const WEB_IMAGES: Readonly<Record<string, string>> = {
   "image/png": "png",
@@ -74,11 +80,8 @@ const WEB_IMAGES: Readonly<Record<string, string>> = {
   "image/svg+xml": "svg",
 };
 export const IMAGE_DIR = "assets/master";
-const PRESET_COLORS: Readonly<Record<string, string>> = {
-  black: "000000", white: "FFFFFF", red: "FF0000", green: "008000", lime: "00FF00", blue: "0000FF", yellow: "FFFF00", cyan: "00FFFF", aqua: "00FFFF",
-  magenta: "FF00FF", fuchsia: "FF00FF", gray: "808080", grey: "808080", silver: "C0C0C0", maroon: "800000", navy: "000080", olive: "808000",
-  purple: "800080", teal: "008080", orange: "FFA500", dkGray: "A9A9A9", ltGray: "D3D3D3", dkBlue: "00008B", dkRed: "8B0000", dkGreen: "006400",
-};
+const PRESET_SHADES: Readonly<Record<string, string>> = { dk: "dark", lt: "light", med: "medium" };
+const CLEAR: Tone = { name: null, rgb: [1, 1, 1], alpha: 0 };
 const ALIGN: Readonly<Record<string, string>> = { l: "left", ctr: "center", r: "right", just: "justify", dist: "distributed", justLow: "justify", thaiDist: "distributed" };
 const ANCHOR: Readonly<Record<string, string>> = { t: "top", ctr: "center", b: "bottom", just: "top", dist: "top" };
 const VERTICAL: Readonly<Record<string, string>> = { eaVert: "vert", vert: "cw", vert270: "ccw", wordArtVert: "stacked", mongolianVert: "vert" };
@@ -87,7 +90,7 @@ const DASH: Readonly<Record<string, string>> = {
   lgDashDot: "dashed", lgDashDotDot: "dashed", sysDashDot: "dashed", sysDashDotDot: "dashed",
 };
 const ENDS: Readonly<Record<string, string>> = { triangle: "triangle", arrow: "arrow", stealth: "stealth", diamond: "diamond", oval: "oval" };
-const LINES = new Set(["line", "straightConnector1"]);
+export const LINES = new Set(["line", "straightConnector1"]);
 const PATH_KIND: Readonly<Record<string, string>> = { circle: "c", rect: "r", shape: "s" };
 const FRAMES: Readonly<Record<string, string>> = {
   "http://schemas.openxmlformats.org/drawingml/2006/table": "表格",
@@ -95,8 +98,7 @@ const FRAMES: Readonly<Record<string, string>> = {
   "http://schemas.microsoft.com/office/drawing/2014/chartex": "图表",
   "http://schemas.openxmlformats.org/drawingml/2006/diagram": "SmartArt",
 };
-const EFFECTS: Readonly<Record<string, string>> = { glow: "发光", softEdge: "柔化边缘", reflection: "倒影", innerShdw: "内阴影", prstShdw: "预设阴影", blur: "模糊", fillOverlay: "填充叠加" };
-export const FILL_NAMES = new Set(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"]);
+const REPLACED: Readonly<Record<string, string>> = { am3d: "能转动的 3D 模型（搬的是它的一张图）", p14: "墨迹的笔画（搬的是它的一张图）", aink: "墨迹的笔画（搬的是它的一张图）", a14: "公式（搬的是它的一张图）" };
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 export const number = (element: Element | undefined, name: string, fallback = 0) => {
@@ -118,6 +120,7 @@ export function readPart(presentation: Presentation, part: PartName, where: stri
   const own = background(root, scope, reader);
   const blocks = tree(root, scope, reader);
   animations(root, blocks, scope, reader);
+  lose(reader, where, unread([find(root, "p:cSld")], SHEET));
   return {
     bg: own !== null && "paint" in own ? own.paint : null,
     bgImage: own !== null && "image" in own ? own.image : null,
@@ -125,7 +128,7 @@ export function readPart(presentation: Presentation, part: PartName, where: stri
     images: reader.images,
     kept: reader.kept,
     pageNumber: reader.numbers[0] ?? null,
-    warnings: reader.warnings,
+    warnings: notes(reader),
   };
 }
 
@@ -147,6 +150,7 @@ export function readerOf(presentation: Presentation, master: PartName, theme: Th
     kept: [],
     numbers: [],
     warnings: [],
+    lost: new Map(),
     page,
   };
 }
@@ -173,8 +177,6 @@ function animations(root: Element, blocks: readonly Block[], scope: Scope, reade
 }
 
 function top(element: Element, scope: Scope, reader: Reader): Block[] {
-  const read = READERS[element.localName ?? ""];
-  if (!read) return [];
   const shape = core(element);
   const { name, hidden, placeholder } = nonVisual(shape);
   const id = shapeId(element);
@@ -184,7 +186,7 @@ function top(element: Element, scope: Scope, reader: Reader): Block[] {
   }
   if (hidden) return [];
   try {
-    return read(element, scope, reader).map(block => ({ from: id, ...block }));
+    return readShape(element, scope, reader).map(block => ({ from: id, ...block }));
   } catch (error) {
     if (!(error instanceof Unreadable)) throw error;
     reader.kept.push({ id, name: name || error.message, why: error.message });
@@ -212,7 +214,24 @@ function children(parent: Element, scope: Scope, reader: Reader): Block[] {
 }
 
 export function readShape(element: Element, scope: Scope, reader: Reader): Block[] {
-  return (READERS[element.localName ?? ""] ?? (() => []))(element, scope, reader);
+  const read = READERS[element.localName ?? ""];
+  if (!read) return [];
+  const blocks = read(element, scope, reader), shape = core(element), { hidden, placeholder } = nonVisual(shape);
+  if (!hidden && !placeholder) lose(reader, label(shape, scope), element === shape ? unreadShape(element) : replaced(element));
+  return blocks;
+}
+
+function replaced(element: Element): string[] {
+  const [choice, fallback] = ["Choice", "Fallback"].map(name => elements(element).find(option => option.localName === name));
+  return choice && fallback ? [REPLACED[choice.getAttribute("Requires") ?? ""] ?? "新版 PowerPoint 才有的画法（搬的是它自带的替代画面）"] : [];
+}
+
+export function lose(reader: Reader, where: string, items: readonly string[]): void {
+  if (items.length) reader.lost.set(where, new Set([...(reader.lost.get(where) ?? []), ...items]));
+}
+
+export function notes({ warnings, lost }: Reader): string[] {
+  return [...warnings, ...[...lost].map(([where, items]) => `${where}的${[...items].join("、")}没搬`)];
 }
 
 const READERS: Readonly<Record<string, ShapeReader>> = {
@@ -263,13 +282,16 @@ function shape(element: Element, scope: Scope, reader: Reader): Block[] {
   if (hidden || placeholder) return [];
   const properties = find(element, "p:spPr");
   const at = placed(properties && find(properties, "a:xfrm"), scope.frame);
-  if (!at) return [];
-  const style = find(element, "p:style");
   const where = label(element, scope);
-  const look: JsonObject = { ...fillOf(properties, style, scope, reader, where), ...lineOf(properties, style, reader), ...effectOf(properties, style, reader, where) };
-  const geometry = geometryOf(properties);
-  if (geometry.kind === "preset" && LINES.has(geometry.name)) return lineBlock(at, look);
-  const text = textOf(element, style, scope, reader, where);
+  if (!at) {
+    warnOnce(reader, `${where}没有写位置，没搬`);
+    return [];
+  }
+  const style = find(element, "p:style");
+  const geometry = geometryOf(properties), straight = geometry.kind === "preset" && LINES.has(geometry.name);
+  const look: JsonObject = { ...(straight ? {} : fillOf(properties, style, scope, reader, where)), ...lineOf(properties, style, reader, where), ...effectOf(properties, style, reader, where, !straight) };
+  const text = textOf(element, style, scope, reader, where, insetsOf(geometry, at));
+  if (straight) return [...lineBlock(at, look), ...(text.content === "" ? [] : [{ tbox: text.content, bbox: [...at.box], ...turn(at), ...text.props }])];
   const behind = reader.page ? photoBehind(properties && find(properties, "a:blipFill"), geometry, at, scope, reader, where) : [];
   if (behind.length && text.content === "" && !Object.keys(look).length) return behind;
   return [...behind, ...outlined(element, geometry, at, look, text, reader, where)];
@@ -278,10 +300,10 @@ function shape(element: Element, scope: Scope, reader: Reader): Block[] {
 function outlined(element: Element, geometry: Geometry, at: Placed, look: JsonObject, text: Text, reader: Reader, where: string): Block[] {
   const [, , w, h] = at.box;
   const base: JsonObject = { bbox: [...at.box], ...turn(at), ...look, ...text.props };
-  if (geometry.kind === "preset" && !Object.keys(geometry.adjust).length && geometry.name !== "roundRect") {
+  if (geometry.kind === "preset" && drawnByName(geometry)) {
     if (geometry.name === "rect") return [{ [reader.page && isTextBox(element) ? "tbox" : "rect"]: text.content, ...base }];
     if (geometry.name === "ellipse") return [{ ellipse: text.content, ...base }];
-    if (PRESETS.has(geometry.name)) return [{ preset: geometry.name, text: text.content, ...base }];
+    return [{ preset: geometry.name, text: text.content, ...base }];
   }
   if (geometry.kind === "preset" && geometry.name === "roundRect") return [{ rect: text.content, corner_radius: round(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), ...base }];
   const outline = outlineOf(geometry, w, h);
@@ -289,7 +311,20 @@ function outlined(element: Element, geometry: Geometry, at: Placed, look: JsonOb
     reader.warnings.push(`${where}是 PowerPoint 的「${geometry.kind === "preset" ? geometry.name : ""}」形状，搬成了矩形`);
     return [{ rect: text.content, ...base }];
   }
+  if (look.fill !== undefined && outline.layers.some(layer => !["norm", null].includes(layer.fill))) lose(reader, where, ["侧面的明暗"]);
   return paths(outline, base, text.content);
+}
+
+function drawnByName(geometry: Geometry): boolean {
+  return geometry.kind === "preset" && !Object.keys(geometry.adjust).length && (["rect", "ellipse"].includes(geometry.name) || (PRESETS.has(geometry.name) && geometry.name !== "roundRect"));
+}
+
+function insetsOf(geometry: Geometry, at: Placed): Insets {
+  if (drawnByName(geometry) || (geometry.kind === "preset" && geometry.name === "roundRect")) return FLUSH;
+  const outline = outlineOf(geometry, at.box[2], at.box[3]);
+  if (!outline || outline.wrap === false) return FLUSH;
+  const [l, t, r, b] = outline.insets, mirrored = at.flipH !== at.flipV;
+  return [...(mirrored && at.flipH ? [r, l] : [l, r]), ...(mirrored && at.flipV ? [b, t] : [t, b])] as unknown as Insets;
 }
 
 function outlineOf(geometry: Geometry, w: number, h: number): Drawing | null {
@@ -381,32 +416,35 @@ function picture(element: Element, scope: Scope, reader: Reader): Block[] {
   const fill = find(element, "p:blipFill");
   const blip = fill && find(fill, "a:blip");
   if (!at || !blip) return [];
+  const where = label(element, scope), style = find(element, "p:style");
   const block = photo(fill, blip, geometryOf(properties), at, scope, reader);
-  const border = lineOf(properties, find(element, "p:style"), reader);
+  const border = lineOf(properties, style, reader, where), behind = elements(properties!).find(child => FILL_NAMES.has(child.localName ?? ""));
+  effectOf(properties, style, reader, where, false);
+  if (behind && behind.localName !== "noFill") lose(reader, where, ["图片背后的底色"]);
   return border.stroke === undefined ? [block] : [block, { rect: "", bbox: [...at.box], ...turn(at), ...border }];
 }
 
 function photo(fill: Element, blip: Element, geometry: Geometry, at: Placed, scope: Scope, reader: Reader): Block {
   const key = imageOf(blip, scope, reader);
-  const stretch = reader.page ? find(fill, "a:stretch") : undefined;
+  const stretch = find(fill, "a:stretch");
   const sides = (node: Element | undefined) => ["l", "t", "r", "b"].map(side => number(node, side) / 100000) as [number, number, number, number];
   const [l, t, r, b] = sides(find(fill, "a:srcRect"));
   const [left, top, right, bottom] = sides(stretch && find(stretch, "a:fillRect"));
   const [x, y, w, h] = [at.box[0] + left * at.box[2], at.box[1] + top * at.box[3], at.box[2] * (1 - left - right), at.box[3] * (1 - top - bottom)];
   const [fullW, fullH] = [w / (1 - l - r || 1), h / (1 - t - b || 1)];
   const block: Draft = { image: key, bbox: [x - l * fullW, y - t * fullH, fullW, fullH], ...turn(at) };
-  const clip = clipOf(geometry, at.box, [l, t, r, b, left, top, right, bottom].some(Boolean), reader);
+  const clip = clipOf(geometry, at.box, [l, t, r, b, left, top, right, bottom].some(Boolean));
   if (clip) block.clip = clip;
   const transparency = find(blip, "a:alphaModFix");
   if (transparency) block.opacity = round(number(transparency, "amt", 100000) / 100000);
   return block;
 }
 
-function clipOf(geometry: Geometry, box: Box, cropped: boolean, reader: Reader): JsonObject | null {
+function clipOf(geometry: Geometry, box: Box, cropped: boolean): JsonObject | null {
   const [, , w, h] = box;
   if (geometry.kind === "preset" && geometry.name === "ellipse") return { ellipse: "", bbox: [...box] };
   if (geometry.kind === "preset" && geometry.name === "roundRect") return { rect: "", corner_radius: round(Math.min(w, h) * adjustment(geometry.adjust, "adj", 16667)), bbox: [...box] };
-  const outline = reader.page && !(geometry.kind === "preset" && geometry.name === "rect") ? outlineOf(geometry, w, h)?.layers.find(layer => layer.fill !== null) : undefined;
+  const outline = !(geometry.kind === "preset" && geometry.name === "rect") ? outlineOf(geometry, w, h)?.layers.find(layer => layer.fill !== null) : undefined;
   if (outline) return { path: outline.d, bbox: [...box] };
   return cropped ? { rect: "", bbox: [...box] } : null;
 }
@@ -445,6 +483,7 @@ function group(element: Element, scope: Scope, reader: Reader): Block[] {
   const properties = find(element, "p:grpSpPr");
   const xfrm = properties && find(properties, "a:xfrm");
   const at = placed(xfrm, scope.frame);
+  effectOf(properties, undefined, reader, label(element, scope), false);
   const own = properties && elements(properties).find(child => FILL_NAMES.has(child.localName ?? ""));
   const groupFill = own ? readFill(own, reader, undefined) : scope.groupFill;
   const fill = groupFill?.kind === "group" ? scope.groupFill : groupFill;
@@ -479,6 +518,7 @@ export function background(root: Element, scope: Scope, reader: Reader): Backgro
     ? elements(properties).find(child => FILL_NAMES.has(child.localName ?? ""))
     : reference && styleEntry(reader, number(reference, "idx") >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst", number(reference, "idx") >= 1001 ? number(reference, "idx") - 1000 : number(reference, "idx"));
   if (!fill) return reference ? { paint: "#FFFFFF" } : null;
+  lose(reader, `${scope.where}底色`, [...unreadFill(fill), ...(properties ? unreadEffects(properties, false) : [])]);
   const read = readFill(fill, reader, reference && toneIn(reference, reader, undefined));
   if (read.kind === "paint") return { paint: read.paint };
   if (read.kind === "none") return { paint: "#FFFFFF" };
@@ -530,6 +570,7 @@ function fillOf(properties: Element | undefined, style: Element | undefined, sco
   const index = number(reference, "idx");
   const entry = own ?? (reference && styleEntry(reader, index >= 1001 ? "a:bgFillStyleLst" : "a:fillStyleLst", index >= 1001 ? index - 1000 : index));
   if (!entry) return {};
+  lose(reader, where, unreadFill(entry));
   const fill = readFill(entry, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
   const resolved = fill.kind === "group" ? (scope.groupFill ?? { kind: "none" }) : fill;
   if (resolved.kind === "paint") return { fill: resolved.paint };
@@ -538,8 +579,17 @@ function fillOf(properties: Element | undefined, style: Element | undefined, sco
   return {};
 }
 
-function lineOf(properties: Element | undefined, style: Element | undefined, reader: Reader): JsonObject {
-  return strokeOf(properties && find(properties, "a:ln"), style && find(style, "a:lnRef"), reader);
+function lineOf(properties: Element | undefined, style: Element | undefined, reader: Reader, where: string): JsonObject {
+  const own = properties && find(properties, "a:ln"), reference = style && find(style, "a:lnRef");
+  lose(reader, where, unreadStroke(own, reference, reader));
+  return strokeOf(own, reference, reader);
+}
+
+export function unreadStroke(own: Element | undefined, reference: Element | undefined, reader: Reader, known = STROKE): string[] {
+  const nodes = [own, reference && styleEntry(reader, "a:lnStyleLst", number(reference, "idx"))];
+  const fill = nodes.flatMap(node => (node ? elements(node).filter(child => FILL_NAMES.has(child.localName ?? "")) : []))[0];
+  if (!fill || fill.localName === "noFill") return [];
+  return fill.localName === "pattFill" ? ["用图案画的边线"] : [...unreadFill(fill), ...unread(nodes, known)];
 }
 
 export function strokeOf(own: Element | undefined, reference: Element | undefined, reader: Reader): JsonObject {
@@ -560,26 +610,25 @@ export function strokeOf(own: Element | undefined, reference: Element | undefine
   return out;
 }
 
-function effectOf(properties: Element | undefined, style: Element | undefined, reader: Reader, where: string): JsonObject {
-  const own = properties && find(properties, "a:effectLst");
+function effectOf(properties: Element | undefined, style: Element | undefined, reader: Reader, where: string, shadowed: boolean): JsonObject {
   const reference = style && find(style, "a:effectRef");
   const entry = reference && styleEntry(reader, "a:effectStyleLst", number(reference, "idx"));
-  const list = own ?? (entry && find(entry, "a:effectLst"));
-  if (!list) return {};
-  const others = elements(list).flatMap(effect => (EFFECTS[effect.localName ?? ""] ? [EFFECTS[effect.localName ?? ""]!] : []));
-  if (others.length) reader.warnings.push(`${where}的${others.join("、")}效果没搬`);
+  const pick = (...tags: Tag[]) => (properties && tags.some(tag => find(properties, tag)) ? properties : entry);
+  const holder = pick("a:effectLst", "a:effectDag"), own = holder === properties, list = holder && find(holder, "a:effectLst");
+  lose(reader, where, [...unreadEffects(holder, shadowed), ...(isSolid(pick("a:scene3d", "a:sp3d")) ? ["立体效果"] : [])]);
+  if (!list || !shadowed) return {};
   const shadow = find(list, "a:outerShdw");
   const tone = shadow && toneIn(shadow, reader, own ? undefined : reference && toneIn(reference, reader, undefined));
   if (!shadow || !tone) return {};
   return { shadow: { blur: round(number(shadow, "blurRad") / EMU_PER_PT), dist: round(number(shadow, "dist") / EMU_PER_PT), angle: round(number(shadow, "dir") / 60000), color: colorText(tone) } };
 }
 
-function textOf(element: Element, style: Element | undefined, scope: Scope, reader: Reader, where: string): Text {
+function textOf(element: Element, style: Element | undefined, scope: Scope, reader: Reader, where: string, insets: Insets): Text {
   const body = find(element, "p:txBody");
   if (!body) return { content: "", props: {} };
   const reference = style && find(style, "a:fontRef");
   const fontRef = reference ? { slot: reference.getAttribute("idx") ?? "none", tone: toneIn(reference, reader, undefined) } : null;
-  return bodyText(body, fontRef, scope, reader, where);
+  return bodyText(body, fontRef, scope, reader, where, insets);
 }
 
 export function paragraphsIn(body: Element, fontRef: FontRef, scope: Scope, reader: Reader, where: string): Draft[] {
@@ -593,14 +642,16 @@ export function isBlank(paragraphs: readonly JsonObject[]): boolean {
   return !paragraphs.some(paragraph => (paragraph.runs as JsonObject[]).some(run => run.field !== undefined || String(run.text ?? "").trim()));
 }
 
-function bodyText(body: Element, fontRef: FontRef, scope: Scope, reader: Reader, where: string): Text {
+function bodyText(body: Element, fontRef: FontRef, scope: Scope, reader: Reader, where: string, insets: Insets): Text {
   const properties = find(body, "a:bodyPr");
   const paragraphs = paragraphsIn(body, fontRef, scope, reader, where);
   if (isBlank(paragraphs)) return { content: "", props: {} };
   const inset = reader.page ? sharedIndent(paragraphs, reader, where) : 0;
+  const centered = yes(properties, "anchorCtr") && paragraphs.some(({ alignment }) => alignment !== "center");
+  lose(reader, where, [...unread([properties], BODY), ...(centered ? ["整段字在框里左右居中的排法"] : []), ...(!reader.page && number(properties, "numCol", 1) > 1 ? ["分栏"] : [])]);
   const props: Draft = {
     v_alignment: ANCHOR[properties?.getAttribute("anchor") ?? "t"] ?? "top",
-    margin: [number(properties, "lIns", 91440) + inset, number(properties, "rIns", 91440), number(properties, "tIns", 45720), number(properties, "bIns", 45720)].map(value => round(value / EMU_PER_PT)),
+    margin: [number(properties, "lIns", 91440) + inset, number(properties, "rIns", 91440), number(properties, "tIns", 45720), number(properties, "bIns", 45720)].map((value, side) => round(value / EMU_PER_PT + insets[side]!)),
   };
   if (properties?.getAttribute("wrap") === "none") props.word_wrap = false;
   const vertical = VERTICAL[properties?.getAttribute("vert") ?? ""];
@@ -642,13 +693,28 @@ function paragraphOf(paragraph: Element, voice: Voice, reader: Reader): Draft {
   const chain = (tag: Tag) => nodes.map(node => node && find(node, tag));
   const attribute = (name: string) => nodes.find(node => node?.getAttribute(name))?.getAttribute(name) ?? "";
   const defaults = chain("a:defRPr");
+  const written = elements(paragraph).filter(part => ["r", "fld"].includes(part.localName ?? "") && find(part, "a:t")?.textContent);
+  const words = written.map(part => find(part, "a:t")!.textContent).join("");
+  const tabbed = words.includes("\t") && (chain("a:tabLst").some(list => list && elements(list).length) || !["", DEFAULT_TAB].includes(attribute("defTabSz")));
+  const foreign = COMPLEX_SCRIPT.test(words) && [...written.map(part => find(part, "a:rPr")), ...defaults].some(node => node && !["", "+mn-cs"].includes(find(node, "a:cs")?.getAttribute("typeface") ?? ""));
+  lose(reader, where, [
+    ...unread([paragraph], TEXT),
+    ...(written.length ? unread(nodes, PARAGRAPH) : []),
+    ...written.flatMap(part => unread([find(part, "a:rPr"), ...defaults], RUN)),
+    ...(tabbed ? ["制表位"] : []),
+    ...(foreign ? ["阿拉伯文、泰文这类文字的字体"] : []),
+    ...(written.some(part => part.getAttribute("type")?.startsWith("datetime")) ? ["会自己更新的日期（写成了现在存着的那个日期）"] : []),
+    ...(!reader.page && written.length && bulletNode(nodes) ? ["项目符号"] : []),
+    ...(!reader.page && written.some(part => part.getElementsByTagNameNS(NS.a, "hlinkClick").length) ? ["链接"] : []),
+  ]);
   const runStyle = (own: Element | undefined) => runSt(own, defaults, fontRef, scale, reader);
   const runs: JsonObject[] = elements(paragraph).flatMap((part): JsonObject[] => {
     const own = find(part, "a:rPr");
     const st = runStyle(own);
     const extra: Draft = {};
-    if (number(own, "baseline")) extra.baseline = number(own, "baseline") / 1000;
-    if (number(own, "spc")) extra.char_spacing = number(own, "spc") / 100;
+    const [baseline, spacing] = ["baseline", "spc"].map(name => number([own, ...defaults].find(node => node?.hasAttribute(name)), name));
+    if (baseline) extra.baseline = baseline / 1000;
+    if (spacing) extra.char_spacing = spacing / 100;
     const href = reader.page && linkOf(own, scope, reader, where);
     if (href) extra.href = href;
     const text = () => (st.caps ? (find(part, "a:t")?.textContent ?? "").toUpperCase() : (find(part, "a:t")?.textContent ?? ""));
@@ -711,10 +777,10 @@ export function runSt(own: Element | undefined, defaults: readonly (Element | un
     const value = attribute(name);
     return value !== null && value !== off && value !== "0" && value !== "false";
   };
-  const fillOfNode = (node: Element | undefined) => node && elements(node).find(child => child.localName === "solidFill" || child.localName === "gradFill");
+  const fillOfNode = (node: Element | undefined) => node && elements(node).find(child => ["noFill", "solidFill", "gradFill"].includes(child.localName ?? ""));
   const colorNode = chain.map(fillOfNode).find(Boolean);
   const laterNode = later.map(fillOfNode).find(Boolean);
-  const tone = linkTone(own, reader) ?? (colorNode ? firstTone(colorNode, reader) : (fontRef?.tone ?? (laterNode ? firstTone(laterNode, reader) : null)));
+  const tone = linkTone(own, reader) ?? (colorNode ? (colorNode.localName === "noFill" ? hollow(colorNode, reader) : firstTone(colorNode, reader)) : (fontRef?.tone ?? (laterNode ? firstTone(laterNode, reader) : null)));
   const face = (tag: Tag, kind: "lt" | "ea") => {
     const early = chain.map(node => node && find(node, tag)?.getAttribute("typeface")).find(Boolean);
     const fromRef = fontRef && fontRef.slot !== "none" ? `+${fontRef.slot === "major" ? "mj" : "mn"}-${kind}` : null;
@@ -741,6 +807,11 @@ function themeFont(typeface: string, reader: Reader): string | null {
   if (!match) return typeface;
   const fonts = reader.theme.fonts[match[1] === "mj" ? "major" : "minor"];
   return (match[2] === "ea" ? fonts?.ea : match[2] === "lt" ? fonts?.latin : null) || null;
+}
+
+function hollow(fill: Element, reader: Reader): Tone {
+  const outline = find(fill.parentNode as Element, "a:ln"), drawn = outline && elements(outline).find(child => child.localName === "solidFill" || child.localName === "gradFill");
+  return (drawn && firstTone(drawn, reader)) ?? CLEAR;
 }
 
 function firstTone(fill: Element, reader: Reader): Tone | null {
@@ -816,8 +887,8 @@ const BASES: Readonly<Record<string, (element: Element, reader: Reader, placehol
   srgbClr: element => plain(element.getAttribute("val") ?? "000000"),
   sysClr: element => plain(element.getAttribute("lastClr") ?? (element.getAttribute("val") === "window" ? "FFFFFF" : "000000")),
   prstClr: element => {
-    const value = PRESET_COLORS[element.getAttribute("val") ?? ""];
-    return value ? plain(value) : null;
+    const value = Bun.color((element.getAttribute("val") ?? "").replace(/^(dk|lt|med)(?=[A-Z])/, short => PRESET_SHADES[short]!).toLowerCase(), "HEX");
+    return value ? plain(value.slice(1)) : null;
   },
   scrgbClr: element => ({ name: null, rgb: eachChannel([number(element, "r"), number(element, "g"), number(element, "b")], channel => fromLinear(channel / 100000)), alpha: 1 }),
   hslClr: element => ({ name: null, rgb: fromHsl([number(element, "hue") / 60000 / 360, number(element, "sat") / 100000, number(element, "lum") / 100000]), alpha: 1 }),
@@ -848,7 +919,7 @@ export function toneIn(parent: Element, reader: Reader, placeholder: Tone | null
 
 type Hsl = readonly [h: number, s: number, l: number];
 
-const TRANSFORMS: Readonly<Record<string, (tone: Tone, value: number) => Tone>> = {
+const TRANSFORMS: Readonly<Record<ColorChange, (tone: Tone, value: number) => Tone>> = {
   alpha: (tone, value) => ({ ...tone, alpha: clamp(value) }),
   alphaMod: (tone, value) => ({ ...tone, alpha: clamp(tone.alpha * value) }),
   alphaOff: (tone, value) => ({ ...tone, alpha: clamp(tone.alpha + value) }),
@@ -869,7 +940,7 @@ const TRANSFORMS: Readonly<Record<string, (tone: Tone, value: number) => Tone>> 
 };
 
 function transform(tone: Tone, change: Element, reader: Reader): Tone {
-  const apply = TRANSFORMS[change.localName ?? ""];
+  const apply = TRANSFORMS[change.localName as ColorChange];
   if (!apply) return tone;
   const base = tone.name && change.localName !== "alpha" && change.localName !== "alphaMod" && change.localName !== "alphaOff" ? { ...tone, rgb: resolved(tone, reader) } : tone;
   return apply(base, number(change, "val") / 100000);
