@@ -10,11 +10,12 @@ import { typeIn } from "./text.js";
 
 type Point = readonly [x: number, y: number];
 type Piece = { readonly kind: "tbox" | "circle" | "line" | "table" } | { readonly kind: "rect"; readonly corner_radius?: number } | { readonly kind: "image"; readonly src: string; readonly bbox?: readonly number[] } | { readonly kind: "html"; readonly html: string };
-const PICTURE: Point = [300, 200], STEP = 12;
+const PICTURE: Point = [300, 200];
+export const STEP = 12;
 
 function add(value: Piece, then?: (node: Element) => void): void {
   const { el: page, lang } = host.current(), op = { ...addr(whereOf(page)), lang, op: "add", value };
-  onArrival(op, (node: Element) => {
+  onArrival(op, ([node]: [Element]) => {
     select([node]);
     then?.(node);
   });
@@ -30,7 +31,11 @@ export function addPicture(file: File, centre?: Point): void {
   storeImage(file, "", (src: string, width: number, height: number) => add({ kind: "image", src, ...(width && height ? { bbox: pictureBox(width, height, centre) } : {}) }));
 }
 function pictureBox(width: number, height: number, centre?: Point): number[] {
-  const { el: page } = host.current(), size: Point = [page.offsetWidth / SCALE, page.offsetHeight / SCALE], scale = Math.min(PICTURE[0] / width, PICTURE[1] / height), box: Point = [width * scale, height * scale];
+  const scale = Math.min(PICTURE[0] / width, PICTURE[1] / height);
+  return boxFor([width * scale, height * scale], centre);
+}
+export function boxFor(box: Point, centre?: Point): number[] {
+  const { el: page } = host.current(), size: Point = [page.offsetWidth / SCALE, page.offsetHeight / SCALE];
   const start = box.map((side, axis) => Math.max(0, Math.min(size[axis]! - side, (centre?.[axis] ?? size[axis]! / 2) - side / 2))), taken = centre ? [] : cornersOn(page);
   while (taken.some(([x, y]) => Math.abs(x - start[0]!) < 1 && Math.abs(y - start[1]!) < 1)) start.forEach((at, axis) => (start[axis] = at + STEP));
   return round([...start, ...box]);
@@ -43,6 +48,9 @@ const cornersOn = (page: Element): Point[] =>
 
 async function addWeb(html: string): Promise<void> {
   add({ kind: "html", html });
+  await lendWeb(html);
+}
+export async function lendWeb(html: string): Promise<void> {
   const got = await get(`api/webs?file=${encodeURIComponent(html)}`).catch(() => null);
   if (got?.code === 200) host.lendWeb(html, got.body.source);
 }

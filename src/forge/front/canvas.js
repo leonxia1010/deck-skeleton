@@ -36,7 +36,7 @@ export var SCALE = 2, BIG = 10, MIN = 4, SNAP = 8, SNAP_KEY = 'deck-forge-snap',
 try { snapOn = localStorage.getItem(SNAP_KEY) !== '0'; } catch (e) {}
 export function toggleSnap() { snapOn = !snapOn; try { localStorage.setItem(SNAP_KEY, snapOn ? '1' : '0'); } catch (e) {} }
 var FILLABLE = ['tbox', 'preset', 'path', 'lines'].concat(SHAPES);
-var KEEP_WHY = '这是原件（模板里搬不过来的东西），只能删';
+export var KEEP_WHY = '这是原件（模板里搬不过来的东西），只能删';
 export var sels = [], ghost = {}, pressing = false, cancelDrag = null, justDragged = false, checkAfter = [];
 var locked = null, hovered = null, rowNow = -1;
 var frameEl = el('div'), hoverEl = el('div'), marksEl = el('div'), guidesEl = el('div'), guideX = el('i'), guideY = el('i'), lassoEl = el('div');

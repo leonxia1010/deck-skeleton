@@ -1,5 +1,5 @@
 import { lockedOne, picked } from "./canvas.js";
-import { type Chord, type Command, type CommandId, commands, perform, type Press, type Scope } from "./commands.ts";
+import { type Chord, type Command, type CommandId, commandOf, commands, perform, type Press, type Scope } from "./commands.ts";
 import { isPresenter } from "./host.ts";
 import { modalOpen } from "./modal.ts";
 import { onRail } from "./pages.js";
@@ -8,6 +8,7 @@ import { editing, inMaster, ui, working } from "./ui.ts";
 
 const FIELDS = "input,textarea,select,[contenteditable]";
 const BUTTONS = ["#rv", ".fe-cbox", ".fe-pins", "#fe", "#fe-pop", "#fe-sub", "#fe-modal", "#fe-banner", "#fe-bar", "#fe-over", "#toast"].map(box => `${box} button`).join();
+const NATIVE = { copy: "⌘C", cut: "⌘X", paste: "⌘V" } as const;
 const isTyping = (at: Element | null) => (cur as { readonly el: Element } | null)?.el.contains(at) ?? false;
 
 const NARROW_TO_WIDE: readonly (readonly [Scope, (at: Element | null) => boolean])[] = [
@@ -57,6 +58,7 @@ function onKey(e: KeyboardEvent): void {
   const plain = `${mod ? "⌘" : ""}${key}`, alt = e.altKey ? "⌥" : "";
   const chords = (key === "Escape" ? [key] : e.shiftKey ? [`${alt}⇧${plain}`, alt + plain] : [alt + plain]) as Chord[];
   const found = find(chords, at, { key });
+  if (found && commandOf(found.id).native) return;
   if (found?.usable) {
     stop();
     perform(found.id, { key });
@@ -76,6 +78,12 @@ function onKey(e: KeyboardEvent): void {
   stop(e.altKey || !(key.length === 1 || key === "Enter" || key === "Backspace"));
 }
 
+function onClip(clip: ClipboardEvent): void {
+  const found = find([NATIVE[clip.type as keyof typeof NATIVE]], clip.target instanceof Element ? clip.target : null, {});
+  if (found?.usable) perform(found.id, { clip });
+}
+
 export function mountKeys(): void {
   addEventListener("keydown", onKey, true);
+  for (const kind of ["copy", "cut", "paste"] as const) document.addEventListener(kind, onClip);
 }

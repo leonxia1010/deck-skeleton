@@ -5,7 +5,7 @@ export type Version = { readonly id: string; readonly name: { readonly zh?: stri
 type Spot = { readonly id: string; readonly within: Readers; readonly own: Readers };
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
-const meet = (a: Readers, b: Readers): Readers => (a === null ? b : b === null ? a : a.filter(x => b.includes(x)));
+export const meet = (a: Readers, b: Readers): Readers => (a === null ? b : b === null ? a : a.filter(x => b.includes(x)));
 
 export const readersOf = (v: Json | undefined): Readers => (Array.isArray(v) && v.length ? (v as string[]) : null);
 export const audiences = (versions: readonly Version[]): string[] => [...new Set(versions.map(v => v.audience))];

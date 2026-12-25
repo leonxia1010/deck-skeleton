@@ -8,6 +8,7 @@ import { Conflict } from "../deck/pages.ts";
 import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
 import { differs, timeline } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
+import { bring, lend } from "./bring.ts";
 import { build, pageHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
@@ -24,7 +25,7 @@ type Look = (root: string) => Promise<string[]>;
 
 const quiet = () => {};
 const KEEP_BUILDS = 8;
-const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/ask", "/api/archive/restore"];
+const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/bring", "/api/ask", "/api/archive/restore"];
 const ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
@@ -289,6 +290,10 @@ export class ForgeService {
       const { src } = storeAsset(this.root, body);
       return { src, token: this.wrote([src]) };
     });
+    if (req.method === "POST" && path === "/api/bring") return this.changeSource(req, async body => {
+      const { blocks, files } = await bring(this.root, body);
+      return { blocks, files, token: files.length ? this.wrote(files) : null };
+    });
     if (req.method === "POST" && path === "/api/ask") return this.changeSource(req, body => ({ ask: hand(this.root, body), ...overview(this.root) }));
     if (req.method === "POST" && path === "/api/undo") return this.changeSource(req, body => this.rewound(undone(this.root, this.shown, body)));
     if (req.method === "POST" && path === "/api/redo") return this.changeSource(req, () => this.rewound(redo(this.root, this.shown)));
@@ -308,6 +313,7 @@ export class ForgeService {
       if (file === null) return json(200, { files });
       return files.includes(file) ? json(200, { source: webSource(this.root, file) }) : json(404, { error: `找不到 ${file}` });
     }
+    if (path === "/api/lend") return local && LOOPBACK.test(req.headers.get("host") ?? "") ? this.changeSource(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "只在这台电脑上能拿" });
     if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));
     if (ARCHIVED.includes(path)) return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });
     if (path === "/api/page") return this.changeSource(req, () => this.page(url.searchParams.get("file") ?? ""));

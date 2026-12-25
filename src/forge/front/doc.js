@@ -43,11 +43,17 @@ function textIn(b, r) {
   var cells = Array.isArray(b.table) ? cellsOf(b.table[r.cell[0]]) : null;
   return cells ? cells[r.cell[1]] : undefined;
 }
-function setSource(r, value) {
-  var raw = raws[r.file], b = raw ? findBlock(listOf(raw, r, r.lang), r.id) : null;
+function setSource(r, value) { fill(blockIn(raws[r.file], r), r, value); }
+function fill(b, r, value) {
   if (!b) return;
   if (!r.cell) { b[textKey(b)] = copy(value); return; }
   cellsOf(b.table[r.cell[0]])[r.cell[1]] = copy(value);
+}
+export function listNow(w, lang) { return listOf(work[w.file] || raws[w.file], w, lang); }
+export function shownBlock(r) {
+  var b = copy(blockOf(r));
+  dirty().forEach(function (p) { if (p.lang === r.lang && sameWhere(p, r)) fill(findBlock([b], p.id), p, p.value); });
+  return b;
 }
 
 export function flush() {
@@ -298,8 +304,9 @@ export function save() {
         if (res.body.token) applied[res.body.token] = 1;
         ops = ops.filter(function (x) { return x !== o; });
         if (o.op === 'add' && res.body.change) o.id = res.body.change.block;
-        var src = o.op === 'image' ? o.src : o.op === 'add' ? o.value.src : null;
-        if (stored.indexOf(src) >= 0 && images.indexOf(src) < 0) images.push(src);
+        if (o.op === 'paste' && res.body.change) o.ids = o.ids || once(res.body.change.steps.map(function (s) { return s.new.id; }));
+        var srcs = o.op === 'image' ? [o.src] : o.op === 'add' ? [o.value.src] : o.op === 'paste' ? stored.filter(function (src) { return JSON.stringify(o.value).indexOf(JSON.stringify(src)) >= 0; }) : [];
+        srcs.forEach(function (src) { if (stored.indexOf(src) >= 0 && images.indexOf(src) < 0) images.push(src); });
       });
     });
   }, Promise.resolve()).then(function () { return failed ? null : list.reduce(function (chain, r) {
@@ -449,11 +456,12 @@ function paintPage(page, at) {
   arrive();
 }
 function arrive() {
-  var node = arriving && arriving.op.id && nodeAt(arriving.op), then = arriving && arriving.then;
-  if (!node) return;
+  var op = arriving && arriving.op, nodes = op ? madeBy(op).map(function (id) { return nodeAt(Object.assign({}, op, { id: id })); }).filter(Boolean) : [], then = arriving && arriving.then;
+  if (!nodes.length) return;
   arriving = null;
-  if (host.current().el.contains(node)) then(node);
+  if (host.current().el.contains(nodes[0])) then(nodes);
 }
+function madeBy(o) { return o.ids ? o.ids.slice(0, Object.values(o.value.blocks)[0].length) : o.id ? [o.id] : []; }
 export function reload(file) {
   return get('api/page?file=' + encodeURIComponent(file)).then(function (res) {
     if (res.code !== 200) return;
@@ -499,7 +507,7 @@ function drop(r) {
 
 export var stored = [], asked = {}, paints = 0, paintedAt = {}, queued = [], waiting = 0;
 var calm = [];
-function answered() { if (!--waiting) Promise.resolve().then(function () { calm.splice(0).forEach(function (run) { run(); }); }); }
+function answered() { if (!--waiting) Promise.resolve().then(function () { while (calm.length && !waiting) calm.shift()(); }); }
 export function whenDrawn(run) { if (waiting) calm.push(run); else run(); }
 export function busy() { return !!cur || sending; }
 export function typing() { return noteTyped() || cur && cur.el.innerHTML !== cur.orig && !(pend[cur.key] && dirtyOf(pend[cur.key])) ? 1 : 0; }
@@ -598,7 +606,7 @@ export function preview(file) {
       if (bad.file !== file) preview(bad.file);
       return preview(file);
     }
-    res.body.added.forEach(function (x) { sent.ops[x.at].id = sent.ops[x.at].id || x.id; });
+    res.body.added.forEach(function (x) { var o = sent.ops[x.at]; if (x.ids) o.ids = o.ids || x.ids; else o.id = o.id || x.id; });
     work[file] = mine.length || ops.some(isRename) ? res.body.raw : null;
     if (file === DECK_FILE) once(Object.keys(raws).concat(pagesNow().map(function (p) { return p.file; }))).forEach(function (f) {
       var now = res.body.raws[f];

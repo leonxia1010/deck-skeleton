@@ -93,7 +93,7 @@ export function flawsTurned(before: ReadonlySet<string>, after: ReadonlySet<stri
   return flaws.length ? { flaws } : {};
 }
 
-function cantDraw(deck: Deck): string | null {
+export function cantDraw(deck: Deck): string | null {
   try {
     for (const lang of deck.langs) renderDeckHtml(validateDocument(flatten(deck, lang, null).doc as JsonObject), { baseDir: deck.root, assetUrl: path => path });
     return null;
