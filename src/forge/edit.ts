@@ -20,8 +20,11 @@ import { json, leaf, list, maybe, object, oneOf, raw, rule, type Shaped, text, t
 import { flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts";
 import { stayed } from "./stayed.ts";
 import { STYLES } from "./style.ts";
+import { isTransition, TRANSITION_NAMES, transitionName } from "./transition.ts";
+import { blockFaults, posterFault } from "./uses.ts";
+import { onDisk } from "./webfile.ts";
 
-const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "for", "page-for", "notes"] as const;
+const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "for", "page-for", "notes"] as const;
 const RECORDED = [...OPS, "ai-undo", "restore"] as const;
 type Op = (typeof OPS)[number];
 type Recorded = (typeof RECORDED)[number];
@@ -43,10 +46,10 @@ export const JOINABLE: readonly Recorded[] = ["bbox", "fill", "set", "line", "fo
 const SHEETS: readonly Recorded[] = ["layout-add", "layout-copy", "layout-del"];
 const LISTS: readonly Recorded[] = ["page-add", "page-copy", "page-del", "page-order"];
 const HIDES: readonly Recorded[] = ["page-hide", "page-show"];
-const PAGED: readonly Recorded[] = ["layout", "rename", ...SHEETS, ...LISTS, ...HIDES, "page-for"];
+const PAGED: readonly Recorded[] = ["layout", "transition", "rename", ...SHEETS, ...LISTS, ...HIDES, "page-for"];
 const MARKS: readonly Recorded[] = ["for", "page-for"];
 const COUNTED: readonly Recorded[] = [...HIDES, "page-for"];
-const WHAT: Record<Recorded, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", set: "改样式", image: "换图", add: "加一样", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏", for: "标给谁看", "page-for": "标给谁看", notes: "改讲稿", "ai-undo": "撤销 AI 的改动", restore: "退回" };
+const WHAT: Record<Recorded, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", set: "改样式", image: "换图", add: "加一样", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", transition: "改切换", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏", for: "标给谁看", "page-for": "标给谁看", notes: "改讲稿", "ai-undo": "撤销 AI 的改动", restore: "退回" };
 const CLASH = Symbol("clash");
 export const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
 const KEPT = 16;
@@ -462,6 +465,20 @@ function imageSrc(root: string, edit: Edit, old: Json | undefined): string {
   return typeof edit.data === "string" ? storeData(root, edit.data, edit.name, old) : insideSrc(root, edit.src);
 }
 
+function refuse(faults: readonly string[]): void {
+  if (faults.length) throw new Conflict(faults.join("；"));
+}
+
+function posterSteps(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
+  const poster = edit.value === null ? undefined : imageSrc(root, edit, block.poster ?? block.html);
+  refuse([posterFault(onDisk(root), poster)].filter(why => why !== null));
+  const twins = doc.langs.filter(l => l !== edit.lang).flatMap(l => {
+    const twin = blockIn(doc, l, edit.id);
+    return twin && same(twin.html, block.html) && same(twin.poster, block.poster) ? [[l, twin] as const] : [];
+  });
+  return [[edit.lang, block] as const, ...twins].flatMap(([lang, b]) => (same(b.poster, poster) ? [] : [turnStep(lang, b, "poster", poster)]));
+}
+
 function addSteps(root: string, deck: Raw, doc: Doc, edit: Edit): Step[] {
   const lists = doc.langs.map(lang => ({ lang, list: blocksOf(doc.raw, doc.part, lang) }));
   const missing = lists.find(({ lang, list }) => !list && (lang === edit.lang || doc.part.kind !== "page" || isRaw(doc.raw[lang])));
@@ -469,6 +486,7 @@ function addSteps(root: string, deck: Raw, doc: Doc, edit: Edit): Step[] {
   const v = edit.value as New;
   if (v.src !== undefined) insideSrc(root, v.src);
   const block = newBlock(root, edit.id, v, deck, lists.find(x => x.lang === edit.lang)!.list!);
+  if (block.html !== undefined) refuse(blockFaults(onDisk(root), block));
   return [...lists.filter(x => x.lang === edit.lang), ...lists.filter(x => x.lang !== edit.lang)].flatMap(({ lang, list }) =>
     list ? [{ lang, at: list.length, ...neighbours([...list, block], list.length), new: structuredClone(block) }] : []);
 }
@@ -501,6 +519,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
     case "set":
       return styleSteps(doc, edit, block, deck);
     case "image":
+      if ("html" in block) return posterSteps(root, doc, edit, block);
       if (!("image" in block)) throw new Conflict(`块 ${edit.id} 不是图片`);
       return synced(doc, edit, block, "image", imageSrc(root, edit, block.image));
     case "delete":
@@ -519,6 +538,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
       return rowSteps(doc, edit, edit.op === "row-add");
     case "add":
     case "layout":
+    case "transition":
     case "rename":
     case "layout-add":
     case "layout-copy":
@@ -549,6 +569,14 @@ function layoutSteps(deck: Raw, doc: Doc, edit: Edit): Step[] {
   const old = doc.raw.layout ?? null;
   if (same(old, v)) return [];
   return [turnStep("", doc.raw, "layout", v ?? undefined)];
+}
+
+function transitionSteps(doc: Doc, edit: Edit): Step[] {
+  if (doc.part.kind !== "page") throw new BadRequest(`改切换要写在页面文件上，不是 ${DECK_FILE}`);
+  const v = edit.value;
+  if (v !== null && !isTransition(v)) throw new BadRequest(`value 要写切换的名字：${Object.keys(TRANSITION_NAMES).join("、")}；跟整份稿写 null`);
+  if (same(doc.raw.transition ?? null, v)) return [];
+  return [turnStep("", doc.raw, "transition", v ?? undefined)];
 }
 
 function hideSteps(doc: Doc, e: Edit): Step[] {
@@ -861,6 +889,7 @@ function parseEdit(body: Json): Edit {
 
 function pagePart(op: Recorded, lang: string): { name: string; read: (raw: Raw) => Json | undefined } {
   if (HIDES.includes(op)) return { name: "隐藏", read: raw => raw.hidden };
+  if (op === "transition") return { name: "切换", read: raw => raw.transition };
   if (op === "page-for") return { name: "「给谁看」", read: raw => raw.for };
   if (op === "notes") return { name: "讲稿", read: raw => notesIn(raw, lang) };
   return { name: "版式", read: raw => raw.layout };
@@ -960,6 +989,7 @@ function withId(root: string, e: Edit, doc: Doc, deck: Raw, pages: () => Raw[]):
 
 function stepsFor(root: string, doc: Doc, e: Edit, deck: Raw): Step[] {
   if (e.op === "layout") return layoutSteps(deck, doc, e);
+  if (e.op === "transition") return transitionSteps(doc, e);
   if (HIDES.includes(e.op)) return hideSteps(doc, e);
   if (e.op === "page-for") return markSteps(root, doc, e);
   if (!doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
@@ -988,6 +1018,7 @@ function whatOf(root: string, doc: Doc, e: Edit, steps: readonly Step[]): string
   }
   if (e.op === "add") return addedWhat(e.value as New);
   if (e.op === "set") return STYLES[e.key!]!.what;
+  if (e.op === "image" && steps[0]?.key === "poster") return e.value === null ? "去掉静止图" : "换静止图";
   if (e.op !== "bbox") return undefined;
   const mine = steps.find(s => s.lang === e.lang && s.key === "bbox");
   const size = (v: Json | undefined) => (Array.isArray(v) ? JSON.stringify(v.slice(2)) : "");
@@ -1350,7 +1381,7 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
   const cell = textual && step?.key === "table" ? cellChange(step.old, step.new) : spoken ? { at: "", old: spoken[0], new: spoken[1] } : null;
   const touched = new Set(c.steps.map(s => s.lang));
   if (c.batch) for (const x of applied) if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block) touched.add(x.lang);
-  const named = (v: Json | undefined) => (typeof v === "string" ? v : "无");
+  const named = c.op === "transition" ? transitionName : (v: Json | undefined) => (typeof v === "string" ? v : "无");
   return {
     id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.ask ? `「${clip(c.ask.said)}」` : c.restore ? `到 ${local(c.restore.ts)} 的存档${c.restore.left ? `，${stayed(c.restore.left)}` : ""}` : c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "隐藏这一页" : c.op === "page-show" ? "取消隐藏" : c.op === "page-for" ? "整页" : spoken ? (onlyMarked ? `讲稿「${clip(spoken[1])}」` : "") : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.block}`), ...whereOf(partOf(c)),
     page: whole(c) ? "整份稿子" : partName(partOf(c)), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,

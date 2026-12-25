@@ -46,7 +46,7 @@ function build(): Parts {
   const newPage = commandButton("page-new-dialog", "both"), newLayout = commandButton("layout-new", "both", "添加版式"), showing = split("show-from-current", "menu-show"), comments = split("comment-panel-toggle", "menu-comment"), badge = el("i", "fe-badge");
   comments.firstElementChild!.append(badge);
   const language = commandButton("lang-switch", "both"), audience = commandButton("audience-switch", "both"), percent = commandButton("menu-zoom", "text"), zoom = el("span", "fe-zoom"), adding = el("span", "fe-adding"), help = commandButton("view-shortcuts", "text", "?", "fe-square");
-  adding.append(commandButton("insert-text", "icon"), dropdown("insert-shape-menu"), commandButton("insert-table", "icon"), commandButton("insert-image", "icon"));
+  adding.append(commandButton("insert-text", "icon"), dropdown("insert-shape-menu"), commandButton("insert-table", "icon"), commandButton("insert-image", "icon"), dropdown("insert-web-menu"));
   zoom.append(commandButton("view-zoom-out", "icon"), percent, commandButton("view-zoom-in", "icon"));
 
   const side = part("fe-side");

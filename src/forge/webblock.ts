@@ -9,12 +9,13 @@ import { onDisk, pack } from "./webfile.ts";
 const CARRIED = ["id", "bbox", "left", "top", "width", "height", "rot", "for", "step", "enter", "desc"];
 
 const isWeb = (block: Raw) => block.html !== undefined;
-const stillOf = (block: Raw) => (typeof block.poster === "string" ? block.poster : `${block.html} 的静止图`);
+const fileName = (path: Raw[string] | undefined) => String(path).slice(String(path).lastIndexOf("/") + 1);
+const stillOf = (block: Raw): Raw => (typeof block.poster === "string" ? { image: block.poster } : { image: `${block.html} 的静止图`, desc: `缺静止图：${block.desc || fileName(block.html)}` });
 
 export function asPicture(block: Raw): Raw {
   if (Array.isArray(block.group)) return { ...block, group: (block.group as Raw[]).map(asPicture) };
   if (!isWeb(block)) return block;
-  return { ...Object.fromEntries(CARRIED.flatMap(key => (block[key] === undefined ? [] : [[key, block[key]]]))), image: stillOf(block), _web: block.html! };
+  return { ...Object.fromEntries(CARRIED.flatMap(key => (block[key] === undefined ? [] : [[key, block[key]]]))), ...stillOf(block), _web: block.html! };
 }
 
 export function readyWeb(deck: Deck): string[] {
@@ -26,7 +27,9 @@ export function readyWeb(deck: Deck): string[] {
   return [...remote, ...(bare.length ? [`${bare.join("、")} 没有静止图。不放映时和 PPTX、PDF 里只有一个虚线框。给这一块写 poster`] : [])];
 }
 
+export const webSource = (root: string, html: string) => pack(onDisk(root), html).text + GUEST_SCRIPT;
+
 export function webSources(deck: Deck, drawn: string): Record<string, string> {
   const files = [...webBlocks(deck).map(({ block }) => ["web", block.html as string] as const), ...effectFiles(deck)];
-  return Object.fromEntries(files.filter(([key, path]) => drawn.includes(fileMark(key, path))).map(([key, path]) => [path, pack(onDisk(deck.root), path).text + (key === "web" ? GUEST_SCRIPT : "")]));
+  return Object.fromEntries(files.filter(([key, path]) => drawn.includes(fileMark(key, path))).map(([key, path]) => [path, key === "web" ? webSource(deck.root, path) : pack(onDisk(deck.root), path).text]));
 }

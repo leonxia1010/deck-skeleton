@@ -16,7 +16,8 @@ import { inMaster } from "./ui.ts";
 type Raws = Readonly<Record<string, Raw | null>>;
 type Page = { readonly file: string; for: Readers };
 type Goal = { readonly pages: readonly string[] } | { readonly blocks: readonly HTMLElement[] };
-const EVERYONE = "都能看", MIXED = "各不一样";
+const EVERYONE = "都能看";
+export const MIXED = "各不一样";
 
 export const words = (who: Readers) => readerWords(host.versions(), who);
 function goal(): Goal {

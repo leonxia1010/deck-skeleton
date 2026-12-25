@@ -5,12 +5,12 @@ import { refresh } from "./chrome.ts";
 import { canFlip, flip } from "./compare.ts";
 import { boxOpen } from "./comment-box.ts";
 import { closeThread, commentOnPage, copyComments, leaveBox, newComment, panelField, resolvedShown, showResolvedToo, threadOpen } from "./comments.ts";
-import { canRedo, canUndo, discard, redo, save, undo, unsaved } from "./doc.js";
+import { act, canRedo, canUndo, discard, opFor, rawOf, redo, save, undo, unsaved } from "./doc.js";
 import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
-import { addRounded, addShape, addTable, addText, askPicture, shapeMenu } from "./insert.ts";
+import { addRounded, addShape, addTable, addText, askPicture, shapeMenu, webMenu } from "./insert.ts";
 import { alignMenu, canRound, cornerMenu, listMenu, strokeMenu, styleMenu, styles } from "./looks.ts";
 import { type Choice, closeMenu, menuOpen, type Spot, step as stepMenu } from "./menu.ts";
 import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, moreWordsMenu, nextLanguage, nextVersion, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
@@ -23,6 +23,7 @@ import { readersMenu } from "./readers.ts";
 import { openShortcuts } from "./shortcuts.ts";
 import { jump, jumping, stopJump, typeDigit } from "./show.ts";
 import { addLine, askLink, bold, breakLine, canMerge, canType, cellRow, colour, commit, cur, dropLine, holdsWords, isBold, isItalic, isLink, isSupNow, isUnder, italic, mergeParas, splitPara, start, step, sup, typeIn, typingCell, typingPara, underline } from "./text.js";
+import { transitionMenu } from "./transitions.ts";
 import { backToEdit, closeOverview, editing, enter, flipSide, full, go, inMaster, onPages, play, revealSide, setRail, switchScreen, toggleBar, toggleGuides, toggleNotes, ui, working, zoomStep, zoomTo } from "./ui.ts";
 
 export type Scope = "top" | "typing" | "words" | "rail" | "blocks" | "over" | "master" | "edit" | "show" | "any";
@@ -76,6 +77,10 @@ const worded = () => {
 const oneImage = () => {
   const node = onlyOne();
   return node !== null && kindOf(node) === "image";
+};
+const oneWeb = () => {
+  const node = onlyOne();
+  return node !== null && kindOf(node) === "html" ? rawOf(node) : null;
 };
 const movable = (count: number) => () => picked().length >= count && !picked().some(isKeep);
 
@@ -148,7 +153,8 @@ const COMMANDS = {
   "align-bottom": { name: ["底对齐", "Align bottom"], icon: "alignBottom", scope: "blocks", when: movable(1), run: () => align("b") },
   "distribute-x": { name: ["横向等距", "Distribute horizontally"], icon: "spreadX", scope: "blocks", when: movable(3), run: () => align("dx") },
   "distribute-y": { name: ["纵向等距", "Distribute vertically"], icon: "spreadY", scope: "blocks", when: movable(3), run: () => align("dy") },
-  "image-replace-button": { name: ["换图", "Replace image"], tip: "换图。双击图片，或把图片文件拖上去也行", scope: "blocks", when: oneImage, run: () => pickImage(onlyOne()) },
+  "image-replace-button": { name: ["换图", "Replace image"], tip: "换图。双击图片，或把图片文件拖上去也行", scope: "blocks", when: () => oneImage() || oneWeb() !== null, run: () => pickImage(onlyOne()) },
+  "web-still-remove": { name: ["去掉静止图", "Remove still image"], icon: "bin", scope: "blocks", when: () => oneWeb()?.poster !== undefined, run: () => act([opFor(onlyOne(), "image", { value: null })]) },
   "master-edit-this": { name: ["去母版里改", "Edit on the master"], scope: "blocks", when: () => lockedOne() !== null, run: () => editLocked() },
 
   "view-overview-close": { name: ["关掉总览", "Close overview"], keys: ["Escape", "O"], scope: "over", run: () => closeOverview() },
@@ -167,6 +173,7 @@ const COMMANDS = {
   "insert-line": { name: ["线", "Line"], scope: "edit", run: () => addShape("line") },
   "insert-table": { name: ["表格", "Table"], icon: "table", scope: "edit", run: () => addTable() },
   "insert-image": { name: ["图片", "Image"], icon: "image", scope: "edit", run: () => askPicture() },
+  "insert-web-menu": { name: ["网页块", "Web block"], icon: "window", menu: true, scope: "edit", run: ({ at }) => void webMenu(at!) },
   "find-open": { name: ["查找替换", "Find and replace"], keys: ["⌘F"], exact: true, scope: "edit", inFields: true, run: () => openFind() },
   "find-replace-one": { name: ["换这一处", "Replace"], scope: "edit", when: () => found() > 0, run: () => replaceOne() },
   "find-replace-all": { name: ["全部换掉", "Replace all"], scope: "edit", when: () => found() > 0, run: () => replaceAll() },
@@ -174,6 +181,7 @@ const COMMANDS = {
   "page-new-dialog": { name: ["添加幻灯片", "Add slide"], icon: "plus", tip: "在这一页后面加一页", scope: "edit", when: onPages, run: () => newPageDlg() },
   "page-hide": { name: ["隐藏页", "Hide slide"], tip: "放映和导出时跳过选中的页，再点一次取消隐藏", scope: "edit", when: onPages, on: () => onPages() && chosen().every(hiddenPage), run: () => hidePages() },
   "page-layout-menu": { name: ["换版式", "Change layout"], tip: "给这一页换版式", scope: "edit", when: onPages, run: ({ at }) => pickLayout(at ?? currentRow()) },
+  "page-transition-menu": { name: ["切换", "Transition"], menu: true, scope: "edit", when: onPages, run: ({ at }) => transitionMenu(at!) },
   "audience-mark": { name: ["给谁看", "Audience"], menu: true, scope: "edit", run: ({ at }) => readersMenu(at!) },
   "layout-new": { name: ["新建版式", "New layout"], icon: "plus", tip: "在这个版式后面新建一个空版式", scope: "edit", when: inMaster, run: () => addLayout() },
   "layout-duplicate": { name: ["复制版式", "Duplicate layout"], tip: "复制这个版式", scope: "edit", when: onLayout, run: () => copyLayout() },

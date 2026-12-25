@@ -43,6 +43,7 @@ const WAY_TO = {
   "insert-line": ["insert-shape-menu"],
   "insert-table": "bar",
   "insert-image": "bar",
+  "insert-web-menu": "bar",
   "save": "bar",
   "save-discard": ["menu-save"],
   "history-open": ["menu-more"],
@@ -53,6 +54,7 @@ const WAY_TO = {
   "page-delete": PAGE,
   "page-layout-menu": PAGE,
   "page-reorder-key": ["page-context-menu", "移动"],
+  "page-transition-menu": "near",
   "audience-mark": "near",
   "page-context-menu": "bar",
   "layout-context-menu": "bar",
@@ -77,6 +79,7 @@ const WAY_TO = {
   "stroke-menu": "near",
   "align-menu": "near",
   "image-replace-button": "near",
+  "web-still-remove": "near",
   "table-row-add-typing": "near",
   "table-row-del-typing": "near",
   "show-from-start": ["menu-show"],
@@ -432,6 +435,15 @@ export class Ui {
   }
   focusField(field: Field): Promise<void> {
     return this.run(`${one(`#rv [data-field=${field}]`)}.focus()`);
+  }
+  transition(): Promise<string | null> {
+    return this.faceOf("page-transition-menu");
+  }
+  transitionChoices(): Promise<string[]> {
+    return this.run(`(() => { const b = ${button("page-transition-menu")}; b.click(); const seen = ${MENU}.map(m => (m.classList.contains('fe-ticked') ? '✓ ' : '') + m.querySelector('.fe-ml').textContent); b.click(); return seen; })()`);
+  }
+  setTransition(name: string): Promise<void> {
+    return this.run(`${menuItem("page-transition-menu", name)}.click()`);
   }
   readers(): Promise<string | null> {
     return this.faceOf("audience-mark");

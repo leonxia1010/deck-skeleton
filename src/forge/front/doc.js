@@ -93,12 +93,12 @@ export function indexIn(list, file) { return list.map(function (p) { return p.fi
 export function pagesNow() {
   var list = disk.map(function (f) {
     var raw = raws[f] || {};
-    return { file: f, name: nameIn(f), layout: typeof raw.layout === 'string' ? raw.layout : null, hidden: raw.hidden === true, for: Array.isArray(raw.for) && raw.for.length ? raw.for : null };
+    return { file: f, name: nameIn(f), layout: typeof raw.layout === 'string' ? raw.layout : null, hidden: raw.hidden === true, for: Array.isArray(raw.for) && raw.for.length ? raw.for : null, transition: raw.transition == null ? null : raw.transition };
   });
   ops.forEach(function (o) {
     var k = indexIn(list, o.file);
     if (makesPage(o)) {
-      var from = o.op === 'page-add' ? { layout: o.value, hidden: false, for: null } : list[indexIn(list, o.of)];
+      var from = o.op === 'page-add' ? { layout: o.value, hidden: false, for: null, transition: null } : list[indexIn(list, o.of)];
       if (from) list.splice(indexIn(list, o.after) + 1, 0, Object.assign({}, from, { file: o.file, name: nameIn(o.file) }));
     } else if (o.op === 'page-order') list.sort(function (a, b) { return o.value.indexOf(a.file) - o.value.indexOf(b.file); });
     else if (isRename(o)) list.forEach(function (p) { if (p.layout === o.layout) p.layout = o.value; });
@@ -107,6 +107,7 @@ export function pagesNow() {
     else if (o.op === 'page-hide' || o.op === 'page-show') list[k].hidden = o.op === 'page-hide';
     else if (o.op === 'page-for') list[k].for = o.value;
     else if (o.op === 'layout') list[k].layout = o.value;
+    else if (o.op === 'transition') list[k].transition = o.value;
   });
   return list;
 }

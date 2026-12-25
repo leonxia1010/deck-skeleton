@@ -2,7 +2,7 @@ import { blockWhere, type Deck, isRaw, type Json, layersOf, type Raw } from "./d
 import { effectFaults } from "./effects.ts";
 import { frameOf } from "./frame.ts";
 import { SCALE } from "./web/paint.ts";
-import { folded, inAssets, pack, type Shelf, wrongFile } from "./webfile.ts";
+import { folded, HTML, inAssets, pack, type Shelf, wrongFile } from "./webfile.ts";
 
 export type Fault = { page: string; where: string; why: string };
 type Placed = { page: string; where: string; block: Raw };
@@ -35,9 +35,13 @@ export function sizeOf(block: Raw): [width: number, height: number] | null {
   return frame && frame[2] > 0 && frame[3] > 0 ? [Math.round(frame[2] * SCALE), Math.round(frame[3] * SCALE)] : null;
 }
 
-function blockFaults(shelf: Shelf, block: Raw): string[] {
-  const html = wrongFile(shelf, block.html, "html", "assets/web/demo.html", /\.html?$/i, " HTML 文件");
-  const said = [html, block.poster === undefined ? null : wrongFile(shelf, block.poster, "poster", "assets/web/demo.png", /\.(png|jpe?g|gif|webp|svg)$/i, "图片"), sizeOf(block) ? null : "要写 bbox，宽和高都大于 0"];
+export function posterFault(shelf: Shelf, poster: Json | undefined): string | null {
+  return poster === undefined ? null : wrongFile(shelf, poster, "poster", "assets/web/demo.png", /\.(png|jpe?g|gif|webp|svg)$/i, "图片");
+}
+
+export function blockFaults(shelf: Shelf, block: Raw): string[] {
+  const html = wrongFile(shelf, block.html, "html", "assets/web/demo.html", HTML, " HTML 文件");
+  const said = [html, posterFault(shelf, block.poster), sizeOf(block) ? null : "要写 bbox，宽和高都大于 0"];
   if (!html) {
     const { text, wrong } = pack(shelf, block.html as string);
     said.push(...(/<[a-z!]/i.test(text) ? wrong : [`html 写的 ${block.html} 不是 HTML 文件`]));

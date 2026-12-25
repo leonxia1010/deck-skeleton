@@ -17,6 +17,7 @@ import { type Paint, paintOfFill, paintOfText } from "./paint.ts";
 import { lastBodyRow, parasOf, paraStep, rowStep, type Step, tableRows } from "./pieces.ts";
 import { readersLabel } from "./readers.ts";
 import { colourNow, commit, cur, plainOf, start, textOf, wordsOf } from "./text.js";
+import { transitionLabel } from "./transitions.ts";
 import { inMaster, ui } from "./ui.ts";
 
 type Block = HTMLElement;
@@ -215,6 +216,7 @@ function pageFacts(): HTMLElement {
   hide.title = count > 1 ? "放映和导出时跳过这几页" : "放映和导出时跳过这一页";
   const rows = [
     ...(count > 1 ? [] : [row("名字", said(name ?? "")), row("版式", layout)]),
+    row("切换", field("page-transition-menu", transitionLabel())),
     row("给谁看", readers()),
     row("隐藏", hide),
   ];
@@ -298,6 +300,16 @@ function listing({ name, unit, items, add, step }: Listing): HTMLElement {
   );
   return section(name, [part("div", "fe-items", ...lines)], symbol("plus", `加一${unit}`, () => step("add", add)));
 }
+function running(node: Block): HTMLElement {
+  const { html = "", poster } = (rawOf(node) ?? {}) as { html?: string; poster?: string }, file = said(html.slice(html.lastIndexOf("/") + 1)), still = field("image-replace-button", poster ? "换一张图" : "挑一张图", ...(poster ? [pictureOf(node)] : []));
+  file.title = html;
+  still.title = "放映以外的地方，用这张图代替网页";
+  return section("网页块", [
+    row("网页", file),
+    row("静止图", poster ? part("div", "fe-pick", still, commandButton("web-still-remove", "icon")) : still),
+    ...(poster ? [] : [el("p", "fe-remark", "没配静止图，PPTX 和 PDF 里是一个虚线框")]),
+  ]);
+}
 function oneFacts({ node, kind, words, list, typing }: One): Node[] {
   const paras = words && kind !== "table" ? parasOf(node) : [], look = lookOf(node), written = kind !== "table" && (words || kind === "words");
   return [
@@ -305,6 +317,7 @@ function oneFacts({ node, kind, words, list, typing }: One): Node[] {
     ...(paras.length ? [listing({ name: list ? "列表" : "段落", unit: list ? "条" : "段", items: paras, add: paras.length, step: (step, at, more) => paraStep(node, step, at, more) })] : []),
     ...(kind === "table" ? [section("表格", [numbered(node, "字号", "font_size", look.size, SIZES)]), listing({ name: "行", unit: "行", items: tableRows(node), add: lastBodyRow(node) + 1, step: (step, at, more) => rowStep(node, step, at, more) })] : []),
     ...(kind === "image" ? [section("图片", [row("图片", field("image-replace-button", "换一张图", pictureOf(node))), ...cornering(node, look), fading(node, look)])] : []),
+    ...(kindOf(node) === "html" ? [running(node)] : []),
     ...(isLine(node) ? [section("线", [...edging(node, look), fading(node, look)])] : []),
     ...(fillable([node]).length ? [filling([node], ...cornering(node, look), fading(node, look), ...edging(node, look))] : []),
     geometry(node),
