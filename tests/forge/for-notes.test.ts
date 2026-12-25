@@ -296,7 +296,7 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       expect([await ui.isOn("page-hide-panel"), (await ui.noteTexts())[0]]).toEqual([false, "又打到一半"]);
     }));
 
-  test("讲稿改到一半，外面插了一页让文件改了名：点保存或离开输入框，字都还在，停下来问", () => {
+  test("讲稿改到一半，外面插了一页让文件改了名：点保存或离开输入框再保存，字都存进改了名的那一页", () => {
     const shift = (dir: string) => {
       for (const [from, to] of [["05-next", "06-next"], ["04-sales", "05-sales"], ["03-stores", "04-stores"], ["02-summary", "03-summary"]]) renameSync(join(dir, "pages", `${from}.forge`), join(dir, "pages", `${to}.forge`));
       cpSync(join(dir, "pages", "01-cover.forge"), join(dir, "pages", "02-new.forge"));
@@ -306,9 +306,8 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       await rewriteNote(0, "打到一半");
       shift(dir);
       await save();
-      expect(await until("冲突框", () => ui.clashText())).toContain("打到一半");
-      expect([(await ui.noteTexts())[0], await unsaved()]).toEqual(["打到一半", 1]);
-      await ui.command("clash-theirs");
+      await until("存好", async () => (await unsaved()) === 0);
+      expect([(await ui.noteTexts())[0], read(dir, "03-summary.forge").zh.notes[0].text]).toEqual(["打到一半", "打到一半"]);
     }).then(() => withDeck(async dir => {
       await go("summary");
       await rewriteNote(0, "打到一半");
@@ -316,8 +315,8 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       await leave();
       expect([(await ui.noteTexts())[0], await unsaved()]).toEqual(["打到一半", 1]);
       await save();
-      expect(await until("冲突框", () => ui.clashText())).toContain("打到一半");
-      await ui.command("clash-theirs");
+      await until("存好", async () => (await unsaved()) === 0);
+      expect([(await ui.noteTexts())[0], read(dir, "03-summary.forge").zh.notes[0].text]).toEqual(["打到一半", "打到一半"]);
     }));
   });
 
