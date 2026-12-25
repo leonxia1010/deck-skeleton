@@ -17,7 +17,7 @@ const TRIAL = "粘贴的内容";
 function listsOf<T extends Json>(fits: (v: Json) => v is T) {
   return (v: unknown): v is Lists<T> => isRaw(v as Json) && Object.values(v as Raw).every(list => Array.isArray(list) && list.every(x => x === null || fits(x)));
 }
-const PIECES = leaf(' {"zh": [{…}, …], "en": [{…}, …]}，某种语言没有的那一块写 null', listsOf(isRaw));
+export const PIECES = leaf(' {"zh": [{…}, …], "en": [{…}, …]}，某种语言没有的那一块写 null', listsOf(isRaw));
 const FRAMES = leaf(' {"zh": [[左, 上, 宽, 高], …]}，和 blocks 对得上，单位 pt，宽高不能是负数', listsOf(isFrame as (v: Json) => v is Frame));
 
 export const PASTED = rule(object({ blocks: PIECES, frames: maybe(FRAMES) }), ({ blocks }) => {

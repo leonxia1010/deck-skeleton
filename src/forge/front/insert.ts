@@ -48,6 +48,9 @@ const cornersOn = (page: Element): Point[] =>
 
 async function addWeb(html: string): Promise<void> {
   add({ kind: "html", html });
+  await lendWeb(html);
+}
+export async function lendWeb(html: string): Promise<void> {
   const got = await get(`api/webs?file=${encodeURIComponent(html)}`).catch(() => null);
   if (got?.code === 200) host.lendWeb(html, got.body.source);
 }

@@ -8,9 +8,9 @@ export type Fault = { page: string; where: string; why: string };
 type Placed = { page: string; where: string; block: Raw };
 
 const HOLDS = new Set(["html", "css", "js"]);
-const FILE_KEYS = new Set([...HOLDS, "image", "bg_image", "poster", "file"]);
+export const FILE_KEYS = new Set([...HOLDS, "image", "bg_image", "poster", "file"]);
 
-function named(node: Json | undefined): [key: string, path: string][] {
+export function named(node: Json | undefined): [key: string, path: string][] {
   if (Array.isArray(node)) return node.flatMap(named);
   if (!isRaw(node)) return [];
   return Object.entries(node).flatMap(([key, v]): [string, string][] => (FILE_KEYS.has(key) && typeof v === "string" && v ? [[key, v]] : named(v)));

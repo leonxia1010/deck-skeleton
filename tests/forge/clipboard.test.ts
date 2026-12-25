@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { formatForge } from "../../src/forge/format.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
@@ -81,21 +81,24 @@ function withCard(dir: string): void {
     raw.en.blocks.push(card("Card"));
   });
 }
-async function open(dir: string): Promise<() => void> {
-  const service = new ForgeService(dir);
-  await service.start();
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+async function visit(at: string): Promise<void> {
   await run(`window.oldPage = true`);
-  await chrome.call("Page.navigate", { url: `http://127.0.0.1:${server.port}/` }, session);
+  await chrome.call("Page.navigate", { url: at }, session);
   await until("页面开好", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && document.readyState === 'complete' && ${editing}`).catch(midReload));
   await go("summary");
-  return () => server.stop(true);
+}
+async function open(dir: string): Promise<{ at: string; stop: () => void }> {
+  const service = new ForgeService(dir);
+  await service.start();
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") }), at = `http://127.0.0.1:${server.port}/`;
+  await visit(at);
+  return { at, stop: () => server.stop(true) };
 }
 async function withDeck(body: (dir: string) => Promise<void>, prep: (dir: string) => void = withCard): Promise<void> {
   const dir = tempDir("forge-clipboard-");
   copyDemo(dir);
   prep(dir);
-  const stop = await open(dir);
+  const { stop } = await open(dir);
   try {
     await body(dir);
   } finally {
@@ -366,4 +369,68 @@ describe.skipIf(!hasChrome())("forge 版复制和粘贴（真浏览器）", () =
       await run(`document.activeElement.blur(); getSelection().selectAllChildren(document.querySelector('#rv'))`);
       expect([await run(`getSelection().isCollapsed`), await fire("copy")]).toEqual([false, false]);
     }));
+
+  test("粘到另一份稿子：图和网页跟过去，名字撞了就另存；颜色和同名样式用那边的，那边没有的样式写开；页面小就整组挪回页面里；两份稿子互不影响", async () => {
+    const [here, there] = [tempDir("forge-clipboard-from-"), tempDir("forge-clipboard-to-")];
+    [here, there].forEach(copyDemo);
+    const file = (dir: string, path: string, words: string) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), words);
+    };
+    const picture = (w: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="60"></svg>`;
+    file(here, "assets/pic.svg", picture(90));
+    file(there, "assets/pic.svg", picture(10));
+    file(here, "assets/web/live.html", `<!doctype html><p>活的</p><script src="js/run.js"></script>`);
+    file(here, "assets/web/js/run.js", "document.body.dataset.ran = 1");
+    rewrite(here, "deck.forge", raw => (raw.styles.shout = "40pt, bold, #accent2"));
+    rewrite(there, "deck.forge", raw => Object.assign(raw, { width: 720, height: 405 }));
+    rewrite(here, `pages/${PAGE}`, raw => ["zh", "en"].forEach(lang => raw[lang].blocks.push({ id: "kit", group: [
+      { id: "kit-pic", image: "assets/pic.svg", bbox: [700, 400, 90, 60] },
+      { id: "kit-web", html: "assets/web/live.html", bbox: [800, 400, 100, 60] },
+      { id: "kit-a", tbox: "喊", bbox: [700, 470, 100, 20], st: "@shout, 20pt" },
+      { id: "kit-b", tbox: "说", bbox: [800, 470, 100, 20], st: "@body" },
+    ] })));
+    const from = await open(here), was = source(here);
+    try {
+      await pick("kit");
+      expect(await fire("copy")).toBe(true);
+      const held = await run(`window.clip.getData('application/x-deck-forge')`) as string;
+      const to = await open(there), hold = () => run(`window.clip = new DataTransfer(); window.clip.setData('application/x-deck-forge', ${JSON.stringify(held)})`);
+      try {
+        await go("next");
+        await hold();
+        expect(await fire("paste")).toBe(true);
+        await until("粘进来", async () => (await ui.picked()) !== null);
+        await settled();
+        const first = (await ui.picked())!;
+        await fire("paste");
+        await until("又粘一份", async () => (await ui.picked()) !== first);
+        await settled();
+        expect(await run(`window.DECK.web['assets/web/live.html'].includes('活的')`)).toBe(true);
+        await save();
+        expect(await ui.toast()).toContain("assets/来源.md");
+        const [one, two] = blocks(there, LAST).slice(-2);
+        expect(bare(one!)).toEqual({ group: [
+          { image: "assets/pic-2.svg", bbox: [520, 315, 90, 60] },
+          { html: "assets/web/live.html", bbox: [620, 315, 100, 60] },
+          { tbox: "喊", bbox: [520, 385, 100, 20], st: "40pt, bold, #accent2, 20pt" },
+          { tbox: "说", bbox: [620, 385, 100, 20], st: "@body" },
+        ] });
+        expect(two!.group[0].bbox).toEqual([532, 327, 90, 60]);
+        expect(bare(blocks(there, LAST, "en").at(-1)!)).toEqual(bare(two!));
+        expect([read(there, "assets/pic.svg"), read(there, "assets/pic-2.svg"), read(there, "assets/web/js/run.js")]).toEqual([picture(10), picture(90), "document.body.dataset.ran = 1"]);
+        expect([existsSync(join(there, "assets/pic-3.svg")), source(here)]).toEqual([false, was]);
+        from.stop();
+        await hold();
+        await fire("paste");
+        await until("说清楚", async () => (await ui.toast()).includes("本地服务没开着"));
+        expect(await run(`window.DECK.unsaved()`)).toBe(0);
+      } finally {
+        await run(`window.DECK.ed.discard()`);
+        to.stop();
+      }
+    } finally {
+      from.stop();
+    }
+  });
 });

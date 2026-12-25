@@ -135,7 +135,7 @@ export function parseRaw(text: string, file: string): Raw {
   return data;
 }
 
-function deckRaw(root: string): Raw {
+export function deckRaw(root: string): Raw {
   return parseRaw(readFileSync(join(root, DECK_FILE), "utf8"), DECK_FILE);
 }
 

@@ -305,8 +305,8 @@ export function save() {
         ops = ops.filter(function (x) { return x !== o; });
         if (o.op === 'add' && res.body.change) o.id = res.body.change.block;
         if (o.op === 'paste' && res.body.change) o.ids = o.ids || once(res.body.change.steps.map(function (s) { return s.new.id; }));
-        var src = o.op === 'image' ? o.src : o.op === 'add' ? o.value.src : null;
-        if (stored.indexOf(src) >= 0 && images.indexOf(src) < 0) images.push(src);
+        var srcs = o.op === 'image' ? [o.src] : o.op === 'add' ? [o.value.src] : o.op === 'paste' ? stored.filter(function (src) { return JSON.stringify(o.value).indexOf(JSON.stringify(src)) >= 0; }) : [];
+        srcs.forEach(function (src) { if (stored.indexOf(src) >= 0 && images.indexOf(src) < 0) images.push(src); });
       });
     });
   }, Promise.resolve()).then(function () { return failed ? null : list.reduce(function (chain, r) {

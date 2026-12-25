@@ -2,16 +2,17 @@ import { meet, readersOf } from "../audience.ts";
 import type { Raw } from "../deck.ts";
 import { addr, DECK_FILE, MASTER, nodeAt, refOf, whereKey, whereOf } from "./address.js";
 import { frame, isKeep, KEEP_WHY, lockedOne, picked, remove, round, SCALE, select } from "./canvas.js";
-import { act, listNow, onArrival, preview, shownBlock, whenDrawn } from "./doc.js";
+import { act, applied, deckNow, keepStored, listNow, onArrival, preview, shownBlock, whenDrawn } from "./doc.js";
+import { post } from "./dom.js";
 import * as host from "./host.ts";
-import { addPicture, boxFor, STEP } from "./insert.ts";
+import { addPicture, boxFor, lendWeb, STEP } from "./insert.ts";
 import { say } from "./notice.ts";
 
 type Lists<T> = Record<string, (T | null)[]>;
 type Frame = readonly number[];
 type Point = [x: number, y: number];
 type Ref = { file: string; layout?: string; lang: string; id: string };
-type Copied = { deck: string; from: string; size: readonly [number, number]; file: string; blocks: Lists<Raw>; frames: Lists<Frame> };
+type Copied = { deck: string; from: string; size: readonly [number, number]; file: string; styles: Raw; blocks: Lists<Raw>; frames: Lists<Frame> };
 
 const KIND = "application/x-deck-forge";
 const WORDS: Point = [300, 30];
@@ -40,7 +41,7 @@ function taken(): Copied | null {
   if (nodes.some(isKeep)) return say(KEEP_WHY), null;
   const langs = [lang, ...host.deck.langs.filter(l => l !== lang)].filter(l => listNow(refIn(nodes[0]!, l), l));
   const each = <T>(read: (node: Element) => T): Lists<T> => Object.fromEntries(langs.map(l => [l, nodes.map(node => nodeAt(refIn(node, l))).map(twin => twin && read(twin))]));
-  return { deck: host.deck.id, from: location.origin, size: sizeOf(page), file: whereKey(whereOf(page)), blocks: each(blockAt), frames: each(node => frame(node) && round(frame(node))) };
+  return { deck: host.deck.id, from: location.origin, size: sizeOf(page), file: whereKey(whereOf(page)), styles: (deckNow() as Raw).styles as Raw ?? {}, blocks: each(blockAt), frames: each(node => frame(node) && round(frame(node))) };
 }
 
 function shiftOnto(page: HTMLElement, { deck, from, size, file, blocks, frames }: Copied): Point {
@@ -87,10 +88,20 @@ export function pasteFrom(clip: ClipboardEvent): void {
   const data = clip.clipboardData!, copied = copiedIn(data), files = [...data.files], text = data.getData("text/plain").replace(/\r\n?/g, "\n").trimEnd();
   if (!copied && !files.length && !text) return;
   clip.preventDefault();
-  if (copied) return place(copied);
+  if (copied) return void (copied.from === location.origin && copied.deck === host.deck.id ? place(copied) : bring(copied));
   if (files.length) return addPicture(files.find(file => file.type.startsWith("image/")) ?? files[0]!);
   write(text);
 }
+async function bring(copied: Copied): Promise<void> {
+  const { from, blocks, styles } = copied, got = await post("api/bring", { from, blocks, styles }).catch(() => null);
+  if (got?.code !== 200) return say(got?.body.error ?? "没粘贴：没连上本地服务");
+  if (got.body.token) (applied as Record<string, number>)[got.body.token] = 1;
+  got.body.files.forEach(keepStored);
+  place({ ...copied, blocks: got.body.blocks });
+  for (const html of new Set(websIn(got.body.blocks))) await lendWeb(html);
+}
+const websIn = (node: unknown): string[] =>
+  typeof node !== "object" || node === null ? [] : Object.entries(node).flatMap(([key, v]) => (key === "html" && typeof v === "string" ? [v] : websIn(v)));
 function write(text: string): void {
   whenDrawn(() => {
     const { el: page, lang } = host.current(), box = boxFor(WORDS), block = { tbox: text, bbox: box }, op = { ...addr(whereOf(page)), lang, op: "paste", value: { blocks: { [lang]: [block] } } };
