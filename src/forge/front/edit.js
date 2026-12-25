@@ -35,10 +35,12 @@ export function mount() {
     ed: { waiting: function () { return waiting > 0 || sending; }, start: start, commit: commit, cur: current, save: save, discard: discard, undo: undo, redo: redo, bold: bold, italic: italic, underline: underline, sup: sup, link: askLink, colour: colour },
     shell: { view: function () { return editing() ? 'edit' : 'show'; }, set: function (at) { go({ at: at, from: null }); }, select: select, sel: one }
   });
+  var asking = /^http/.test(location.protocol) && !query.has('show'), watching = function () { host.hush('edit', false); };
+  host.hush('edit', asking);
   get('api/edit').then(function (res) {
-    if (res.code !== 200) { explain(t('改稿打不开，', 'Editing is off. ') + res.body.error); return; }
+    if (res.code !== 200) { watching(); explain(t('改稿打不开，', 'Editing is off. ') + res.body.error); return; }
     open(res.body);
-    if (!local) { bar(t('只有开服务的那台电脑能改，这里能看、能批注', 'Only the computer running the server can edit. Here you can view and comment')); return; }
+    if (!local) { watching(); bar(t('只有开服务的那台电脑能改，这里能看、能批注', 'Only the computer running the server can edit. Here you can view and comment')); return; }
     mountChrome();
     [mountFind, mountPrint, mountFloat, mountProps, mountCompare].forEach(function (mount) { mount(); });
     document.body.classList.add('ed-can');
@@ -53,5 +55,5 @@ export function mount() {
     reopenSide();
     mountComeback();
     greet();
-  }, function () { bar(t('没开本地服务，这里只能看。批注只存在这个浏览器里', 'No local server, so this is view only. Comments stay in this browser')); });
+  }, function () { watching(); bar(t('没开本地服务，这里只能看。批注只存在这个浏览器里', 'No local server, so this is view only. Comments stay in this browser')); });
 }
