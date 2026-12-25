@@ -6,7 +6,8 @@ import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { PNG_BASE64 } from "../template.ts";
-import { rewrite, Service, SUMMARY } from "./service.ts";
+import { LANGS, rewrite, Service, SUMMARY } from "./service.ts";
+import { readPptx } from "../pptx.ts";
 import { midReload, overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts"), EMU = 12700, SCALE = 2;
@@ -194,6 +195,103 @@ test("只退一页：现在没有的 HTML、它引的文件和 poster 跟着回�
   rewrite(dir, SUMMARY, raw => void raw.zh.blocks.push(demo()));
   spawn(["git", "init", "-q"], dir);
 }));
+
+describe("加网页块、配静止图，写进稿子文件", () => {
+  const using = (run: (deck: Service) => Promise<void>, more: Record<string, string | Uint8Array> = {}) => Service.use(run, dir => put(dir, { ...FILES, ...more }));
+  const added = async (deck: Service, value: object = {}) => (await deck.change(SUMMARY, "add", { value: { kind: "html", html: HTML, ...value } })).body.change.block as string;
+  const said = async (deck: Service) => (await deck.call("GET", "/api/changes")).body.changes.map((c: Record<string, string>) => c.what);
+
+  test("加网页块：两种语言里同一块，放在页面正中，拼得出来；撤销一个字节不差", () => using(async deck => {
+    const before = deck.text(SUMMARY), id = await added(deck);
+    for (const lang of LANGS) expect(deck.blocks(SUMMARY, lang).at(-1)).toEqual({ id, html: HTML, bbox: [240, 135, 480, 270] });
+    expect(await said(deck)).toEqual(["加网页块"]);
+    expect((await deck.call("GET", "/api/mtime")).body.error).toBe("");
+    await deck.post("/api/undo");
+    expect(deck.text(SUMMARY)).toBe(before);
+  }));
+
+  test("拼不出来的网页当场不收，说清为什么，文件不动", () => using(async deck => {
+    const before = deck.text(SUMMARY);
+    for (const [value, status, why] of [
+      [{ html: "assets/web/none.html" }, 409, "找不到 html 写的 assets/web/none.html"],
+      [{ html: "deck.json" }, 409, "不在 assets/ 里"],
+      [{ html: "../demo.html" }, 409, "不在 assets/ 里"],
+      [{ html: POSTER }, 409, "不是 HTML 文件"],
+      [{ html: "assets/web/lost.html" }, 409, "assets/web/lost.html 引的 gone.js 找不到"],
+      [{ html: "assets/web/words.html" }, 409, "不是 HTML 文件"],
+      [{ html: HTML, bbox: [0, 0, 0, 100] }, 409, "宽和高都大于 0"],
+      [{}, 400, "的 html 没写"],
+      [{ kind: "rect", html: HTML }, 400, "kind 是 html 时才写"],
+    ] as const) {
+      const done = await deck.change(SUMMARY, "add", { value: { kind: "html", ...value } });
+      expect([value, done.status, done.body.error]).toEqual([value, status, expect.stringContaining(why)]);
+    }
+    expect(deck.text(SUMMARY)).toBe(before);
+  }, { "assets/web/lost.html": `<!doctype html><script src="gone.js"></script>`, "assets/web/words.html": "只有字" }));
+
+  test("配静止图、换一张、去掉：只动 poster，图存在网页旁边；每一步都能撤，逐字节回去", () => using(async deck => {
+    const id = await added(deck), bare = deck.text(SUMMARY), data = `data:image/png;base64,${PNG_BASE64}`;
+    const posters = () => LANGS.map(lang => deck.block(SUMMARY, lang, id)!.poster);
+    expect((await deck.change(SUMMARY, "image", { id, data, name: "still.png" })).status).toBe(200);
+    expect(posters()).toEqual(["assets/web/still.png", "assets/web/still.png"]);
+    expect(deck.block(SUMMARY, "zh", id)).toEqual({ id, html: HTML, bbox: [240, 135, 480, 270], poster: "assets/web/still.png" });
+    const first = deck.text(SUMMARY);
+    expect((await deck.change(SUMMARY, "image", { id, src: POSTER })).status).toBe(200);
+    expect(posters()).toEqual([POSTER, POSTER]);
+    expect((await deck.change(SUMMARY, "image", { id, value: null })).status).toBe(200);
+    expect(deck.text(SUMMARY)).toBe(bare);
+    expect((await deck.change(SUMMARY, "image", { id, value: null })).body.change).toBeNull();
+    expect(await said(deck)).toEqual(["加网页块", "换静止图", "换静止图", "去掉静止图"]);
+    await deck.post("/api/undo");
+    expect(posters()).toEqual([POSTER, POSTER]);
+    await deck.post("/api/undo");
+    expect(deck.text(SUMMARY)).toBe(first);
+    await deck.post("/api/undo");
+    expect(deck.text(SUMMARY)).toBe(bare);
+  }));
+
+  test("两种语言各跑一份网页时，给一种语言配静止图，不动另一种", () => using(async deck => {
+    const id = await added(deck);
+    deck.outside(SUMMARY, raw => void (raw.en.blocks.at(-1).html = "assets/web/en.html"));
+    expect((await deck.change(SUMMARY, "image", { id, src: POSTER })).status).toBe(200);
+    expect(LANGS.map(lang => deck.block(SUMMARY, lang, id)!.poster)).toEqual([POSTER, undefined]);
+  }, { "assets/web/en.html": "<!doctype html><p>English</p>" }));
+
+  test("静止图不在 assets/ 里、不是图、找不到，都不收；普通图片不能去掉图", () => using(async deck => {
+    const id = await added(deck), before = deck.text(SUMMARY);
+    for (const src of ["logo.png", HTML, "assets/web/none.png"]) expect([src, (await deck.change(SUMMARY, "image", { id, src })).status]).toEqual([src, 409]);
+    expect((await deck.change(SUMMARY, "image", { id, src: "../logo.png" })).status).toBe(400);
+    expect(deck.text(SUMMARY)).toBe(before);
+    expect((await deck.change("pages/01-cover.forge", "image", { id: "mark", value: null })).status).toBe(400);
+  }, { "logo.png": PNG }));
+
+  test("能放的网页列得出来：assets/ 里每一层的 .html；只给这台电脑", () => using(async deck => {
+    expect((await deck.call("GET", "/api/webs")).body).toEqual({ files: ["assets/a.htm", HTML, "assets/web/in/two.html"] });
+    expect((await deck.call("GET", `/api/webs?file=${HTML}`)).body.source).toContain(`src="data:image/png;base64,${PNG_BASE64}"`);
+    expect((await deck.call("GET", "/api/webs?file=deck.json")).status).toBe(404);
+  }, { "assets/a.htm": "<p>", "assets/web/in/two.html": "<p>" }).then(() => Service.use(async deck => {
+    expect((await deck.call("GET", "/api/webs")).status).toBe(403);
+  }, () => {}, "10.0.0.8")));
+
+  test("加完转 PPTX：配了静止图的是同一个位置、同样大小的那张图；没配的写着缺静止图，拼和转都过，提醒还在", () => using(async deck => {
+    const id = await added(deck, { bbox: [100, 120, 400, 200] }), out = join(deck.dir, "out.pptx");
+    const drawn = (): any => {
+      const done = cli(deck.dir, ["pptx", deck.dir, "--lang", "zh", "-o", out]);
+      expect([done.code, done.err]).toEqual([0, ""]);
+      return { said: done.out, shape: readPptx(out).slides[1]!.shapes.find(s => s.name === id) };
+    };
+    const bare = drawn();
+    expect(bare.said).toContain(`${HTML} 没有静止图`);
+    expect(bare.shape).toMatchObject({ kind: "sp", text: "缺静止图：demo.html", x: 100, y: 120, w: 400, h: 200 });
+    expect(cli(deck.dir, ["build", deck.dir]).code).toBe(0);
+    expect((await deck.change(SUMMARY, "image", { id, src: POSTER })).status).toBe(200);
+    const still = drawn();
+    expect(still.said).not.toContain("没有静止图");
+    expect(still.shape).toMatchObject({ kind: "pic", x: 100, y: 120, w: 400, h: 200 });
+    const media = unzipSync(readFileSync(out));
+    expect(Object.entries(media).some(([name, bytes]) => name.startsWith("ppt/media/") && Buffer.from(bytes).equals(PNG))).toBe(true);
+  }));
+});
 
 describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
   let chrome: Chrome, session: string;

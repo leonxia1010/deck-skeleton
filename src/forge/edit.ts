@@ -21,6 +21,8 @@ import { flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts"
 import { stayed } from "./stayed.ts";
 import { STYLES } from "./style.ts";
 import { isTransition, TRANSITION_NAMES, transitionName } from "./transition.ts";
+import { blockFaults, posterFault } from "./uses.ts";
+import { onDisk } from "./webfile.ts";
 
 const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "for", "page-for", "notes"] as const;
 const RECORDED = [...OPS, "ai-undo", "restore"] as const;
@@ -463,6 +465,20 @@ function imageSrc(root: string, edit: Edit, old: Json | undefined): string {
   return typeof edit.data === "string" ? storeData(root, edit.data, edit.name, old) : insideSrc(root, edit.src);
 }
 
+function refuse(faults: readonly string[]): void {
+  if (faults.length) throw new Conflict(faults.join("；"));
+}
+
+function posterSteps(root: string, doc: Doc, edit: Edit, block: Raw): Step[] {
+  const poster = edit.value === null ? undefined : imageSrc(root, edit, block.poster ?? block.html);
+  refuse([posterFault(onDisk(root), poster)].filter(why => why !== null));
+  const twins = doc.langs.filter(l => l !== edit.lang).flatMap(l => {
+    const twin = blockIn(doc, l, edit.id);
+    return twin && same(twin.html, block.html) && same(twin.poster, block.poster) ? [[l, twin] as const] : [];
+  });
+  return [[edit.lang, block] as const, ...twins].flatMap(([lang, b]) => (same(b.poster, poster) ? [] : [turnStep(lang, b, "poster", poster)]));
+}
+
 function addSteps(root: string, deck: Raw, doc: Doc, edit: Edit): Step[] {
   const lists = doc.langs.map(lang => ({ lang, list: blocksOf(doc.raw, doc.part, lang) }));
   const missing = lists.find(({ lang, list }) => !list && (lang === edit.lang || doc.part.kind !== "page" || isRaw(doc.raw[lang])));
@@ -470,6 +486,7 @@ function addSteps(root: string, deck: Raw, doc: Doc, edit: Edit): Step[] {
   const v = edit.value as New;
   if (v.src !== undefined) insideSrc(root, v.src);
   const block = newBlock(root, edit.id, v, deck, lists.find(x => x.lang === edit.lang)!.list!);
+  if (block.html !== undefined) refuse(blockFaults(onDisk(root), block));
   return [...lists.filter(x => x.lang === edit.lang), ...lists.filter(x => x.lang !== edit.lang)].flatMap(({ lang, list }) =>
     list ? [{ lang, at: list.length, ...neighbours([...list, block], list.length), new: structuredClone(block) }] : []);
 }
@@ -502,6 +519,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
     case "set":
       return styleSteps(doc, edit, block, deck);
     case "image":
+      if ("html" in block) return posterSteps(root, doc, edit, block);
       if (!("image" in block)) throw new Conflict(`块 ${edit.id} 不是图片`);
       return synced(doc, edit, block, "image", imageSrc(root, edit, block.image));
     case "delete":
@@ -1000,6 +1018,7 @@ function whatOf(root: string, doc: Doc, e: Edit, steps: readonly Step[]): string
   }
   if (e.op === "add") return addedWhat(e.value as New);
   if (e.op === "set") return STYLES[e.key!]!.what;
+  if (e.op === "image" && steps[0]?.key === "poster") return e.value === null ? "去掉静止图" : "换静止图";
   if (e.op !== "bbox") return undefined;
   const mine = steps.find(s => s.lang === e.lang && s.key === "bbox");
   const size = (v: Json | undefined) => (Array.isArray(v) ? JSON.stringify(v.slice(2)) : "");

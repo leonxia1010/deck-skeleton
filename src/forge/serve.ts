@@ -16,6 +16,8 @@ import { NotImported } from "./import.ts";
 import { noteDiff } from "./note-diff.ts";
 import { Past } from "./past.ts";
 import { restore } from "./restore.ts";
+import { webSource } from "./webblock.ts";
+import { htmlIn } from "./webfile.ts";
 
 type Stamp = Map<string, string>;
 type Look = (root: string) => Promise<string[]>;
@@ -300,6 +302,12 @@ export class ForgeService {
     if (path === "/" || path === "/index.html") return reply(200, Buffer.concat([readFileSync(this.index), Buffer.from(`<script>window.DECK.servedMtime=${JSON.stringify(this.indexMtime())}</script>\n`)]), "text/html; charset=utf-8");
     if (path === "/api/review") return this.reviewState();
     if (path === "/api/edit") return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local }));
+    if (path === "/api/webs") {
+      if (!local) return json(403, { error: "只在这台电脑上能看" });
+      const files = htmlIn(this.root), file = url.searchParams.get("file");
+      if (file === null) return json(200, { files });
+      return files.includes(file) ? json(200, { source: webSource(this.root, file) }) : json(404, { error: `找不到 ${file}` });
+    }
     if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));
     if (ARCHIVED.includes(path)) return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });
     if (path === "/api/page") return this.changeSource(req, () => this.page(url.searchParams.get("file") ?? ""));

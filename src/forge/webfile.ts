@@ -1,7 +1,8 @@
 import { type CSSToken, tokenize, TokenType } from "@csstools/css-tokenizer";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { extname, posix, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { extname, join, posix, relative, resolve, sep } from "node:path";
+import { byCodePoint } from "../deck/chars.ts";
 import { unescape } from "../deck/html.ts";
 import mimeTypes from "../deck/mime.json";
 
@@ -13,6 +14,7 @@ const MIME: Readonly<Record<string, string>> = mimeTypes;
 const REMOTE = /^(https?:)?\/\//i;
 const INSIDE = /^(#|(data|blob|about|javascript):)/i;
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
+export const HTML = /\.html?$/i;
 const LINKING = new Set(["link", "image", "use", "feimage"]);
 const FRAMES = new Set(["iframe", "frame", "embed", "object"]);
 const DRAWN_IN_FRAMES = new Set(["text/html", "image/svg+xml"]);
@@ -37,6 +39,12 @@ export function onDisk(root: string): Shelf {
     },
     strays: path => relative(realpathSync(root), realpathSync(at(path))).startsWith(".."),
   };
+}
+
+export function htmlIn(root: string): string[] {
+  const assets = join(root, "assets");
+  if (!existsSync(assets)) return [];
+  return readdirSync(assets, { recursive: true, encoding: "utf8" }).filter(f => HTML.test(f)).map(f => posix.join("assets", ...f.split(sep))).sort(byCodePoint);
 }
 
 export function swappedOn(shelf: Shelf, swaps: Swaps): Shelf {
