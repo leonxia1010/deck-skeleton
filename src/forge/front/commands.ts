@@ -5,12 +5,12 @@ import { refresh } from "./chrome.ts";
 import { canFlip, flip } from "./compare.ts";
 import { boxOpen } from "./comment-box.ts";
 import { closeThread, commentOnPage, copyComments, leaveBox, newComment, panelField, resolvedShown, showResolvedToo, threadOpen } from "./comments.ts";
-import { canRedo, canUndo, discard, redo, save, undo, unsaved } from "./doc.js";
+import { act, canRedo, canUndo, discard, opFor, rawOf, redo, save, undo, unsaved } from "./doc.js";
 import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
-import { addRounded, addShape, addTable, addText, askPicture, shapeMenu } from "./insert.ts";
+import { addRounded, addShape, addTable, addText, askPicture, shapeMenu, webMenu } from "./insert.ts";
 import { alignMenu, canRound, cornerMenu, listMenu, strokeMenu, styleMenu, styles } from "./looks.ts";
 import { type Choice, closeMenu, menuOpen, type Spot, step as stepMenu } from "./menu.ts";
 import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, moreWordsMenu, nextLanguage, nextVersion, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
@@ -77,6 +77,10 @@ const worded = () => {
 const oneImage = () => {
   const node = onlyOne();
   return node !== null && kindOf(node) === "image";
+};
+const oneWeb = () => {
+  const node = onlyOne();
+  return node !== null && kindOf(node) === "html" ? rawOf(node) : null;
 };
 const movable = (count: number) => () => picked().length >= count && !picked().some(isKeep);
 
@@ -149,7 +153,8 @@ const COMMANDS = {
   "align-bottom": { name: ["底对齐", "Align bottom"], icon: "alignBottom", scope: "blocks", when: movable(1), run: () => align("b") },
   "distribute-x": { name: ["横向等距", "Distribute horizontally"], icon: "spreadX", scope: "blocks", when: movable(3), run: () => align("dx") },
   "distribute-y": { name: ["纵向等距", "Distribute vertically"], icon: "spreadY", scope: "blocks", when: movable(3), run: () => align("dy") },
-  "image-replace-button": { name: ["换图", "Replace image"], tip: "换图。双击图片，或把图片文件拖上去也行", scope: "blocks", when: oneImage, run: () => pickImage(onlyOne()) },
+  "image-replace-button": { name: ["换图", "Replace image"], tip: "换图。双击图片，或把图片文件拖上去也行", scope: "blocks", when: () => oneImage() || oneWeb() !== null, run: () => pickImage(onlyOne()) },
+  "web-still-remove": { name: ["去掉静止图", "Remove still image"], icon: "bin", scope: "blocks", when: () => oneWeb()?.poster !== undefined, run: () => act([opFor(onlyOne(), "image", { value: null })]) },
   "master-edit-this": { name: ["去母版里改", "Edit on the master"], scope: "blocks", when: () => lockedOne() !== null, run: () => editLocked() },
 
   "view-overview-close": { name: ["关掉总览", "Close overview"], keys: ["Escape", "O"], scope: "over", run: () => closeOverview() },
@@ -168,6 +173,7 @@ const COMMANDS = {
   "insert-line": { name: ["线", "Line"], scope: "edit", run: () => addShape("line") },
   "insert-table": { name: ["表格", "Table"], icon: "table", scope: "edit", run: () => addTable() },
   "insert-image": { name: ["图片", "Image"], icon: "image", scope: "edit", run: () => askPicture() },
+  "insert-web-menu": { name: ["网页块", "Web block"], icon: "window", menu: true, scope: "edit", run: ({ at }) => void webMenu(at!) },
   "find-open": { name: ["查找替换", "Find and replace"], keys: ["⌘F"], exact: true, scope: "edit", inFields: true, run: () => openFind() },
   "find-replace-one": { name: ["换这一处", "Replace"], scope: "edit", when: () => found() > 0, run: () => replaceOne() },
   "find-replace-all": { name: ["全部换掉", "Replace all"], scope: "edit", when: () => found() > 0, run: () => replaceAll() },

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
@@ -218,6 +218,87 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
       await choose(words);
       await until("说明不收", async () => (await ui.toast()).includes("图片只能是"));
       expect(await run(`window.DECK.unsaved()`)).toBe(0);
+    }));
+
+  test("加网页块：菜单里列着 assets/ 里的网页，点一个就放在页面中间、选中；没配静止图时框里写着缺静止图，面板里说清 PPTX 和 PDF 里会怎样；存完放映就活，撤掉文件和之前一样", () =>
+    withDeck(async dir => {
+      const before = source(dir), page = `window.DECK.current().el`;
+      await go("summary");
+      await ui.command("insert-web-menu");
+      await until("网页列出来", async () => (await ui.menuWords()).length > 0);
+      expect(await ui.menuWords()).toEqual(["broken.html", "web/demo.html"]);
+      await menu("broken.html");
+      await settled();
+      expect([await ui.toast(), await ui.saveState(), await ui.picked()]).toEqual([expect.stringContaining("assets/broken.html 引的 gone.js 找不到"), "已保存", null]);
+      await ui.command("insert-web-menu");
+      await until("网页列出来", async () => (await ui.menuWords()).length > 0);
+      await menu("web/demo.html");
+      await settled();
+      const id = (await ui.picked())!;
+      expect([await drawn(id), await ui.saveState()]).toEqual(["缺静止图：demo.html", "有 1 处没保存"]);
+      await ui.openPanel("format");
+      const inSight = () => run(`document.querySelector('#rv .fe-facts').innerText`);
+      expect([await ui.sections(), await inSight()]).toEqual([["网页块", "位置和大小", "给谁看"], expect.stringMatching(/demo\.html[^]*挑一张图[^]*没配静止图，PPTX 和 PDF 里是一个虚线框/)]);
+      const alive = () => run(`!!${page}.querySelector('.b[data-id="${id}"] .fz-web').shadowRoot?.querySelector('iframe.up')`);
+      await ui.setView("show");
+      await until("没存就放映，也活", alive);
+      await ui.setView("edit");
+      await run(`window.oldPage = true`);
+      await run(`window.DECK.ed.save()`);
+      await until("存完，网页装进来", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.ed && window.DECK.unsaved() === 0 && ${editing}`).catch(midReload));
+      for (const lang of ["zh", "en"]) expect(blocks(dir, lang).at(-1)).toEqual({ id, html: "assets/web/demo.html", bbox: [240, 135, 480, 270] });
+      expect(await run(`${page}.dataset.page`)).toBe("summary");
+      expect(await alive()).toBe(false);
+      await ui.setView("show");
+      await until("放映时活起来", alive);
+      await ui.setView("edit");
+      await ui.command("history-open");
+      await until("历史列出来", () => ui.historyHas("加网页块"));
+      await ui.command("history-undo-one", "加网页块");
+      await until("撤完", async () => (await ui.toast()) === "撤掉了 1 处");
+      expect(source(dir)).toBe(before);
+    }, dir => {
+      mkdirSync(join(dir, "assets", "web"));
+      writeFileSync(join(dir, "assets", "web", "demo.html"), "<!doctype html><p>活的</p>");
+      writeFileSync(join(dir, "assets", "broken.html"), `<!doctype html><script src="gone.js"></script>`);
+    }));
+
+  test("assets/ 里没有网页时，菜单里一行灰字说清楚", () =>
+    withDeck(async () => {
+      await ui.command("insert-web-menu");
+      await until("菜单开了", async () => (await ui.menuWords()).length > 0);
+      expect(await run(`[...document.querySelectorAll('#fe-pop.open .fe-mi')].map(b => [b.textContent, b.disabled])`)).toEqual([["assets 文件夹里还没有网页（.html）", true]]);
+    }));
+
+  test("给网页块配静止图：挑一张、换一张、去掉；图存在网页旁边，位置和大小不变；一下 ⌘Z 撤一样，两种语言一起", () =>
+    withDeck(async dir => {
+      const still = () => run(`!!window.DECK.current().el.querySelector('.b[data-id="live"] img')`), posters = () => ["zh", "en"].map(lang => block(dir, "live", lang).poster);
+      const box = (lang: string) => block(dir, "live", lang).bbox;
+      await go("summary");
+      await pick("live");
+      await ui.openPanel("format");
+      await ui.command("image-replace-button");
+      await choose(join(dir, "wide.svg"));
+      await until("换上图", still);
+      await settled();
+      expect([await ui.saveState(), await ui.picked(), (await ui.facts()).includes("虚线框")]).toEqual(["有 1 处没保存", "live", false]);
+      await save();
+      expect([posters(), box("zh"), box("en")]).toEqual([["assets/web/wide.svg", "assets/web/wide.svg"], [100, 120, 400, 200], [100, 120, 400, 200]]);
+      await ui.command("web-still-remove");
+      await settled();
+      expect([await still(), await drawn("live"), (await ui.facts()).includes("虚线框")]).toEqual([false, "缺静止图：demo.html", true]);
+      await key("z", META);
+      expect(await still()).toBe(true);
+      await key("z", META | SHIFT);
+      await save();
+      expect(posters()).toEqual([undefined, undefined]);
+    }, dir => {
+      mkdirSync(join(dir, "assets", "web"));
+      writeFileSync(join(dir, "assets", "web", "demo.html"), "<!doctype html><p>活的</p>");
+      writeFileSync(join(dir, "wide.svg"), `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="200"><rect width="1200" height="200" fill="red"/></svg>`);
+      const file = join(dir, "pages", PAGE), raw = JSON.parse(readFileSync(file, "utf8"));
+      for (const lang of ["zh", "en"]) raw[lang].blocks.push({ id: "live", html: "assets/web/demo.html", bbox: [100, 120, 400, 200] });
+      writeFileSync(file, JSON.stringify(raw, null, 2) + "\n");
     }));
 
   test("把图片文件拖到空白处加一张，落在松手的地方；拖到已有的图上还是换图", () =>

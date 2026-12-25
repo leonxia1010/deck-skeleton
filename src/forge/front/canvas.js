@@ -543,10 +543,10 @@ export function storeImage(file, near, then) {
 }
 function useImage(n, file) {
   if (!n) return;
-  var r = refOf(n), b = rawOf(n), f = own(n);
-  storeImage(file, b && typeof b.image === 'string' ? b.image : '', function (src, w, h) {
+  var r = refOf(n), b = rawOf(n), f = own(n), web = kindOf(n) === 'html', was = b && (web ? b.poster || b.html : b.image);
+  storeImage(file, typeof was === 'string' ? was : '', function (src, w, h) {
     var list = [];
-    if (b && !b.clip && w && h && f[2] && f[3] && Math.abs(f[2] / f[3] - w / h) > 0.01) {
+    if (b && !web && !b.clip && w && h && f[2] && f[3] && Math.abs(f[2] / f[3] - w / h) > 0.01) {
       var fit = w / h > f[2] / f[3] ? [f[0], f[1] + (f[3] - f[2] * h / w) / 2, f[2], f[2] * h / w] : [f[0] + (f[2] - f[3] * w / h) / 2, f[1], f[3] * w / h, f[3]];
       list.push(opAt(r, 'bbox', { value: round(fit) }));
     }

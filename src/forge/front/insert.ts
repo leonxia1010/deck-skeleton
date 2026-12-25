@@ -2,12 +2,14 @@ import { addr, whereOf } from "./address.js";
 import { frame, pickFile, round, SCALE, select, storeImage } from "./canvas.js";
 import { menuItem } from "./commands.ts";
 import { act, onArrival } from "./doc.js";
+import { get } from "./dom.js";
 import * as host from "./host.ts";
 import { openMenu, type Spot } from "./menu.ts";
+import { say } from "./notice.ts";
 import { typeIn } from "./text.js";
 
 type Point = readonly [x: number, y: number];
-type Piece = { readonly kind: "tbox" | "circle" | "line" | "table" } | { readonly kind: "rect"; readonly corner_radius?: number } | { readonly kind: "image"; readonly src: string; readonly bbox?: readonly number[] };
+type Piece = { readonly kind: "tbox" | "circle" | "line" | "table" } | { readonly kind: "rect"; readonly corner_radius?: number } | { readonly kind: "image"; readonly src: string; readonly bbox?: readonly number[] } | { readonly kind: "html"; readonly html: string };
 const PICTURE: Point = [300, 200], STEP = 12;
 
 function add(value: Piece, then?: (node: Element) => void): void {
@@ -38,6 +40,17 @@ const cornersOn = (page: Element): Point[] =>
     const box: number[] | null = frame(node);
     return box ? [[box[0]!, box[1]!] as const] : [];
   });
+
+async function addWeb(html: string): Promise<void> {
+  add({ kind: "html", html });
+  const got = await get(`api/webs?file=${encodeURIComponent(html)}`).catch(() => null);
+  if (got?.code === 200) host.lendWeb(html, got.body.source);
+}
+export async function webMenu(at: Spot): Promise<void> {
+  const got = await get("api/webs").catch(() => null), files: string[] | undefined = got?.body.files;
+  if (!files) return say("没连上本地服务，列不出网页");
+  openMenu(at, files.length ? files.map(html => ({ label: html.replace("assets/", ""), run: () => void addWeb(html) })) : [{ label: "assets 文件夹里还没有网页（.html）", off: true }]);
+}
 
 export const shapeMenu = (at: Spot): void => openMenu(at, (["insert-rect", "insert-round", "insert-circle", "insert-line"] as const).map(id => menuItem(id, { icon: SHAPE_ICONS[id] })));
 const SHAPE_ICONS = { "insert-rect": "rect", "insert-round": "round", "insert-circle": "oval", "insert-line": "minus" } as const;

@@ -26,6 +26,7 @@ type Handles = {
 type Borrowed = Facts & Partial<Handles> & {
   pages: string[];
   notes?: PageNotes;
+  web?: Record<string, string>;
   servedMtime?: number;
   current: () => Current;
   list: (lang?: string) => HTMLElement[];
@@ -57,6 +58,7 @@ export const deck: Facts = D;
 export const isPresenter = window.name === `deck-pv:${D.id}`;
 
 export const current = () => D.current();
+export const lendWeb = (html: string, source: string) => void ((D.web ??= {})[html] = source);
 export const list = (lang?: string) => D.list(lang);
 export const show = (index: number, lang?: string) => D.show(index, lang);
 export const turn = (by: 1 | -1) => D.go(by);
