@@ -1161,6 +1161,11 @@ export function editState(root: string, shown: Shown): { revs: Record<string, st
   return { revs, raws, pages: pagesNow(root), taken: namesUsed(root, [...history.applied, ...history.undone]), undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
 }
 
+export function seenRaws(shown: Shown, { file, rev, revs = {} }: Done): Record<string, Raw> {
+  const texts = Object.entries({ [file]: rev, ...revs }).map(([f, r]) => [f, shown.text(f, r)] as const);
+  return Object.fromEntries(texts.flatMap(([f, text]) => (text === undefined ? [] : [[f, parseRaw(text, f)] as const])));
+}
+
 export function pageState(root: string, file: string, shown: Shown): { rev: string; raw: Raw } {
   checkFile(root, file);
   const text = readFileSync(join(root, file), "utf8");

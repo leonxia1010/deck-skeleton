@@ -12,7 +12,7 @@ import { gather, lend, unload } from "./bring.ts";
 import { build, pageHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
-import { type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
+import { type Done, edit, editState, seenRaws, findAll, listing, pageState, preview, redo, replaceAll, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
 import { NotImported } from "./import.ts";
 import { noteDiff } from "./note-diff.ts";
 import { Past } from "./past.ts";
@@ -309,7 +309,7 @@ export class ForgeService {
     if (req.method === "POST" && WRITES.includes(path) && !LOOPBACK.test(req.headers.get("host") ?? "")) return json(403, { error: "要用 127.0.0.1 或 localhost 打开才能改。这里能看、能提意见" });
     if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => {
       const done = edit(this.root, body, this.shown);
-      return this.tokened(done, done.change !== null);
+      return { ...this.tokened(done, done.change !== null), raws: seenRaws(this.shown, done) };
     });
     if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
       const { given, pages, ...seen } = preview(this.root, body, this.shown);
