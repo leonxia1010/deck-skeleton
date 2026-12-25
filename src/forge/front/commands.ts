@@ -2,6 +2,7 @@ import { align, BIG, cancelDrag, editLocked, fillable, isKeep, kindOf, lockedOne
 import { marks } from "./buttons.ts";
 import { backToLine, closeAsk, openAsk } from "./ask.ts";
 import { refresh } from "./chrome.ts";
+import { copyTo, duplicate, pasteFrom } from "./clipboard.ts";
 import { canFlip, flip } from "./compare.ts";
 import { boxOpen } from "./comment-box.ts";
 import { closeThread, commentOnPage, copyComments, leaveBox, newComment, panelField, resolvedShown, showResolvedToo, threadOpen } from "./comments.ts";
@@ -31,7 +32,7 @@ type Letter = "A" | "B" | "C" | "D" | "F" | "G" | "H" | "I" | "K" | "L" | "M" | 
 type Digit = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9";
 type Key = Letter | Digit | " " | "/" | "?" | "？" | "Enter" | "Escape" | "Tab" | "Backspace" | "Delete" | "Home" | "End" | "PageUp" | "PageDown" | `Arrow${"Up" | "Down" | "Left" | "Right"}`;
 export type Chord = `${"⌥" | ""}${"⇧" | ""}${"⌘" | ""}${Key}`;
-export type Press = { readonly at?: Spot; readonly key?: string };
+export type Press = { readonly at?: Spot; readonly key?: string; readonly clip?: ClipboardEvent };
 type Words = readonly [zh: string, en: string];
 export type Command = {
   readonly name: Words;
@@ -42,6 +43,7 @@ export type Command = {
   readonly scope: Scope;
   readonly inFields?: true;
   readonly exact?: true;
+  readonly native?: true;
   readonly when?: (press: Press) => boolean;
   readonly grey?: () => boolean;
   readonly on?: () => boolean;
@@ -54,6 +56,7 @@ const push = (key = "", by = 1) => {
   nudge(x * by, y * by);
 };
 const typing = () => cur !== null;
+const nothingMarked = () => getSelection()?.isCollapsed ?? true;
 const onlyOne = () => one() as HTMLElement | null;
 const fieldInPanel = () => panelField() as HTMLElement | null;
 const dragging = () => cancelDrag as (() => void) | null;
@@ -139,6 +142,8 @@ const COMMANDS = {
   "corner-menu": { name: ["圆角", "Corners"], icon: "corner", menu: true, scope: "blocks", when: () => { const block = onlyOne(); return block !== null && canRound(block); }, run: ({ at }) => cornerMenu(at!, onlyOne()!) },
   "stroke-menu": { name: ["边线", "Border"], menu: true, scope: "blocks", when: () => onlyOne() !== null, run: ({ at }) => strokeMenu(at!, onlyOne()!) },
   "block-delete": { name: ["删掉选中的", "Delete"], keys: ["Delete", "Backspace"], scope: "blocks", run: () => remove() },
+  "block-copy": { name: ["复制", "Copy"], keys: ["⌘C"], native: true, scope: "blocks", when: nothingMarked, run: ({ clip }) => void copyTo(clip!) },
+  "block-duplicate": { name: ["再来一份", "Duplicate"], keys: ["⌘D"], scope: "blocks", run: () => duplicate() },
   "move-nudge": { name: ["挪 1 磅", "Nudge"], keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"], scope: "blocks", run: ({ key }) => push(key) },
   "move-nudge-big": { name: ["挪 10 磅", "Nudge more"], keys: ["⇧ArrowUp", "⇧ArrowDown", "⇧ArrowLeft", "⇧ArrowRight"], scope: "blocks", run: ({ key }) => push(key, BIG) },
   "select-clear": { name: ["什么都不选", "Deselect"], keys: ["Escape"], scope: "blocks", run: () => select(null) },
@@ -174,6 +179,7 @@ const COMMANDS = {
   "insert-table": { name: ["表格", "Table"], icon: "table", scope: "edit", run: () => addTable() },
   "insert-image": { name: ["图片", "Image"], icon: "image", scope: "edit", run: () => askPicture() },
   "insert-web-menu": { name: ["网页块", "Web block"], icon: "window", menu: true, scope: "edit", run: ({ at }) => void webMenu(at!) },
+  "block-paste": { name: ["粘贴", "Paste"], keys: ["⌘V"], native: true, scope: "edit", when: working, run: ({ clip }) => pasteFrom(clip!) },
   "find-open": { name: ["查找替换", "Find and replace"], keys: ["⌘F"], exact: true, scope: "edit", inFields: true, run: () => openFind() },
   "find-replace-one": { name: ["换这一处", "Replace"], scope: "edit", when: () => found() > 0, run: () => replaceOne() },
   "find-replace-all": { name: ["全部换掉", "Replace all"], scope: "edit", when: () => found() > 0, run: () => replaceAll() },

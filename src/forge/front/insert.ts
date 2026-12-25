@@ -10,11 +10,12 @@ import { typeIn } from "./text.js";
 
 type Point = readonly [x: number, y: number];
 type Piece = { readonly kind: "tbox" | "circle" | "line" | "table" } | { readonly kind: "rect"; readonly corner_radius?: number } | { readonly kind: "image"; readonly src: string; readonly bbox?: readonly number[] } | { readonly kind: "html"; readonly html: string };
-const PICTURE: Point = [300, 200], STEP = 12;
+const PICTURE: Point = [300, 200];
+export const STEP = 12;
 
 function add(value: Piece, then?: (node: Element) => void): void {
   const { el: page, lang } = host.current(), op = { ...addr(whereOf(page)), lang, op: "add", value };
-  onArrival(op, (node: Element) => {
+  onArrival(op, ([node]: [Element]) => {
     select([node]);
     then?.(node);
   });
