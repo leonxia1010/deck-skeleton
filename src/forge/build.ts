@@ -15,7 +15,7 @@ import type { Part } from "./edit.ts";
 import { effectFiles, effectsOf } from "./effects.ts";
 import { flatten, shown, versionOf } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
-import { dataUri, KEPT_LABEL } from "./web/blocks.ts";
+import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
 import { LIVE_SCRIPT } from "./web/live.ts";
@@ -255,7 +255,7 @@ function report(deck: Deck, name: string, out: string, info: Info, say: (line: s
   for (const l of langs) {
     if (!l.toLowerCase().startsWith("en")) continue;
     info.byLang.get(l)!.forEach((sec, k) => {
-      let body = sec.replace(KEPT_LABEL, " ").replace(/<[^>]+>/g, " ");
+      let body = sec.replace(PLACEHOLDER_LABEL, " ").replace(/<[^>]+>/g, " ");
       for (const keep of deck.config.keepCJK) body = body.replaceAll(keep, "");
       const left = body.match(CJK);
       if (left) say(`注意，英文第 ${k + 1} 页（${shownNames[k]}）还有中文：${left.join(" ")}`);

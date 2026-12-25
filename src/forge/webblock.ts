@@ -7,13 +7,14 @@ import { faultsIn, webBlocks } from "./uses.ts";
 import { readyStills, stillOf } from "./stills.ts";
 import { onDisk, pack } from "./webfile.ts";
 
+const GAP: Raw = { fill: "#F2F2F2", stroke: "#999999", line_width: 0.75, dash: "dashed", st: "Arial, 10pt, #666666", margin: [2, 2, 2, 2], alignment: "center", v_alignment: "center" };
 const CARRIED = ["id", "bbox", "left", "top", "width", "height", "rot", "for", "step", "enter", "desc"];
 
 const isWeb = (block: Raw) => block.html !== undefined;
 const fileName = (path: Raw[string] | undefined) => String(path).slice(String(path).lastIndexOf("/") + 1);
 const shownStill = (deck: Deck, block: Raw, editing: boolean): Raw => {
   const image = typeof block.poster === "string" ? block.poster : stillOf(deck, block, editing);
-  return image === null ? { image: `${block.html} 的静止图`, desc: `缺静止图：${block.desc || fileName(block.html)}` } : { image };
+  return image === null ? { ...GAP, rect: `缺静止图：${block.desc || fileName(block.html)}` } : { image };
 };
 
 export function asPicture(deck: Deck, block: Raw, editing: boolean): Raw {

@@ -180,6 +180,14 @@ describe("写坏了报清楚，拼装和转 PPTX 都停下", () => {
     for (const command of ["build", "pptx"]) expect(said(dir, [command, dir], env)).toContain(`${HTML} 没有静止图`);
     expect(pictures(dir, env)).toEqual([]);
   });
+
+  test("没有浏览器时，两种语言的稿子只提醒一句缺静止图：不说图找不到，也不说英文页还有中文", () => {
+    const dir = deck([{ zh: { blocks: [demo({ poster: undefined, desc: "演示" })] }, en: { blocks: [demo({ poster: undefined, rot: 30 })] } }]), env = noBrowser();
+    put(dir, { "deck.forge": JSON.stringify({ ...DECK, langs: ["zh", "en"], master: { zh: [], en: [] } }) });
+    for (const args of [["build", dir], ["pptx", dir], ["pptx", dir, "--lang", "en"]]) {
+      expect(said(dir, args, env).split("\n").filter(line => line.includes("注意"))).toEqual([expect.stringContaining(`${HTML} 没有静止图`)]);
+    }
+  });
 });
 
 test("只退一页：现在没有的 HTML、它引的文件和 poster 跟着回来", () => Service.use(async deck => {
