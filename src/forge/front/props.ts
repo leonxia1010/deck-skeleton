@@ -308,7 +308,7 @@ function running(node: Block): HTMLElement {
   return section("网页块", [
     row("网页", file),
     row("静止图", poster ? part("div", "fe-pick", still, commandButton("web-still-remove", "icon")) : still),
-    ...(poster || drawn ? [] : [el("p", "fe-remark", "还没有静止图，PPTX 和 PDF 里会是一个虚线框")]),
+    ...(poster || drawn ? [] : [el("p", "fe-remark", "存好后自动截一张。截不成，PPTX 和 PDF 里是一个虚线框")]),
   ]);
 }
 function oneFacts({ node, kind, words, list, typing }: One): Node[] {

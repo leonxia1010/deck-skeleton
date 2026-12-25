@@ -242,7 +242,7 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
       expect([await drawn(id), await ui.saveState()]).toEqual(["缺静止图：demo.html", "有 1 处没保存"]);
       await ui.openPanel("format");
       const inSight = () => run(`document.querySelector('#rv .fe-facts').innerText`);
-      expect([await ui.sections(), await inSight()]).toEqual([["网页块", "位置和大小", "给谁看"], expect.stringMatching(/demo\.html[^]*挑一张图[^]*还没有静止图，PPTX 和 PDF 里会是一个虚线框/)]);
+      expect([await ui.sections(), await inSight()]).toEqual([["网页块", "位置和大小", "给谁看"], expect.stringMatching(/demo\.html[^]*挑一张图[^]*存好后自动截一张。截不成，PPTX 和 PDF 里是一个虚线框/)]);
       const alive = () => run(`!!${page}.querySelector('.b[data-id="${id}"] .fz-web').shadowRoot?.querySelector('iframe.up')`);
       await ui.setView("show");
       await until("没存就放映，也活", alive);
