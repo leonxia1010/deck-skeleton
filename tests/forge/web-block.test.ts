@@ -367,10 +367,14 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
     await chrome.call("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name, windowsVirtualKeyCode: code, ...(text && { text }) }, session);
     await chrome.call("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code }, session);
   }
-  async function serving(dir: string, body: (base: string) => Promise<void>): Promise<void> {
+  async function serving(dir: string, body: (base: string) => Promise<void>, late = 0): Promise<void> {
     const service = new ForgeService(dir);
     await service.start();
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+    const answer = async (req: Request) => {
+      if (late && req.url.endsWith("/api/edit")) await Bun.sleep(late);
+      return service.handle(req, "127.0.0.1");
+    };
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: answer });
     try {
       await body(`http://127.0.0.1:${server.port}`);
     } finally {
@@ -455,6 +459,32 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
     await key("ArrowRight");
     await run(`window.DECK.still()`);
     expect(await run(`log`)).toEqual(["活 p1", "停 p1", "活 p2", "停 p2"]);
+  });
+
+  test.each([["服务马上答", 0], ["服务过 1.5 秒才答", 1500]])("在编辑视图里打开，%s：块里的网页一下都没跑过；同一份稿子用放映打开照样活", async (_, late) =>
+    serving(deck([page(demo())]), async base => {
+      for (let round = 0; round < 4; round++) {
+        await open(`${base}/?nofs&round=${round}#1`);
+        await until("进编辑视图", () => ui.editing());
+        await Bun.sleep(300);
+        expect([await run(alive), await run(`heard`)]).toEqual([[], []]);
+      }
+      await open(`${base}/?show&nofs#1`);
+      await until("放映时活", () => heard("tick"));
+    }, late));
+
+  test("别的电脑打开、服务里没有改稿的接口：只能看，块里的网页照样活", async () => {
+    const service = new ForgeService(deck([page(demo())]));
+    await service.start();
+    for (const [ip, gone] of [["192.168.1.20", false], ["127.0.0.1", true]] as const) {
+      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => (gone && req.url.endsWith("/api/edit") ? new Response("{}", { status: 404 }) : service.handle(req, ip)) });
+      try {
+        await open(`http://127.0.0.1:${server.port}/?nofs#1`);
+        await until("活起来", () => heard("tick"));
+      } finally {
+        server.stop(true);
+      }
+    }
   });
 
   test("编辑视图里是静止图，能选中、拖、标给谁看、删；切到放映才活", async () => {

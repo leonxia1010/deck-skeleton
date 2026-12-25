@@ -173,7 +173,9 @@ function stretch(s, h, dx, dy, lines, keepRatio) {
   if (h.indexOf('s') >= 0) { gy = nearest(y2 + dy, 0, lines.y); b[3] = Math.max(MIN, y2 + dy + (gy ? gy.d : 0) - s[1]); }
   if (h.indexOf('n') >= 0) { gy = nearest(s[1] + dy, 0, lines.y); b[1] = Math.min(s[1] + dy + (gy ? gy.d : 0), y2 - MIN); b[3] = y2 - b[1]; }
   if (keepRatio && h.length === 2 && s[2] && s[3]) {
+    b[2] = Math.max(b[2], MIN * s[2] / s[3]);
     b[3] = b[2] * s[3] / s[2];
+    if (h.indexOf('w') >= 0) b[0] = x2 - b[2];
     if (h.indexOf('n') >= 0) b[1] = y2 - b[3];
     gy = null;
   }

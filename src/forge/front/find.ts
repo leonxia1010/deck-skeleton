@@ -39,6 +39,15 @@ export function openFind(): void {
   what.select();
   void search();
 }
+export type Kept = { readonly what: string; readonly into: string; readonly everywhere: boolean };
+export const keptFind = (): Kept | null => (findOpen() ? { what: what.value, into: into.value, everywhere: everywhere.checked } : null);
+export function reopenFind(kept: Kept): void {
+  what.value = kept.what;
+  into.value = kept.into;
+  everywhere.checked = kept.everywhere;
+  card.classList.add("open");
+  void search();
+}
 export function closeFind(): void {
   asked++;
   card.classList.remove("open");
@@ -121,6 +130,7 @@ export function replaceOne(): void {
   const { hit, nth } = rows[at]!, typed = dirty().find(r => refKey(r) === refKey(hit) && same(r.cell ?? null, hit.cell ?? null));
   if (blankOnly()) return;
   const was = typed ? typed.value : sourceOf(hit), value = swapNth(was, what.value, into.value, nth);
+  visit(at);
   act([opAt(hit, "text", hit.cell ? { value, cell: hit.cell } : { value })]);
   one.focus();
   told(1);
@@ -185,7 +195,9 @@ export function mountFind(): void {
   everywhere.type = "checkbox";
   both.append(everywhere, "所有语言");
   both.hidden = host.deck.langs.length < 2;
-  top.append(box(what, "查找"), commandButton("find-close", "icon"));
+  const close = commandButton("find-close", "icon");
+  close.tabIndex = -1;
+  top.append(box(what, "查找"), close);
   mid.append(box(into, "替换为"));
   card.append(top, mid, both, trouble, list, foot);
   document.getElementById("fe")!.append(card);

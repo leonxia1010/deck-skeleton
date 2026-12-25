@@ -24,20 +24,22 @@ const EDGE = 8;
 const popup: HTMLElement = el("div", "fe-menu"), sub: HTMLElement = el("div", "fe-menu");
 popup.id = "fe-pop";
 sub.id = "fe-sub";
-let anchor: Spot | null = null;
+let anchor: Spot | null = null, from: Element | null = null;
 
 export function menuOpen(): boolean {
   return popup.classList.contains("open");
 }
 export function closeMenu(): void {
-  closeSub();
-  if (anchor instanceof HTMLElement) {
-    anchor.classList.remove("open");
-    if (popup.contains(document.activeElement)) anchor.focus();
+  if (anchor instanceof HTMLElement) anchor.classList.remove("open");
+  if (inMenu(document.activeElement)) {
+    if (from instanceof HTMLElement && from !== document.body) from.focus();
+    else (document.activeElement as HTMLElement).blur();
   }
   anchor = null;
+  closeSub();
   popup.classList.remove("open");
 }
+export const inMenu = (at: Element | null) => popup.contains(at) || sub.contains(at);
 function closeSub(): void {
   sub.classList.remove("open");
   popup.querySelector(".open")?.classList.remove("open");
@@ -53,7 +55,7 @@ export function openMenu(at: Spot, items: readonly Item[]): void {
   popup.style.maxHeight = "";
   if (at instanceof HTMLElement) at.classList.add("open");
   seatPopup(at);
-  if (document.activeElement === at) step(1);
+  if (document.activeElement === at) step("ArrowDown");
   popup.querySelector(".fe-ticked")?.scrollIntoView({ block: "nearest" });
 }
 function seatPopup(at: Spot): void {
@@ -110,7 +112,10 @@ function choice(menu: HTMLElement, item: Choice, at: Spot): HTMLElement {
   }
   if (item.key) tail.append(el("kbd", "", item.key));
   if (item.ticked) tail.append(icon("tick"));
-  if (item.sub) tail.append(icon("next"));
+  if (item.sub) {
+    row.ariaHasPopup = "menu";
+    tail.append(icon("next"));
+  }
   row.append(label, tail);
   if (item.id) row.dataset.cmd = item.id;
   row.type = "button";
@@ -139,9 +144,16 @@ function choice(menu: HTMLElement, item: Choice, at: Spot): HTMLElement {
   return row;
 }
 
-export function step(by: 1 | -1): void {
-  const menu = sub.classList.contains("open") && sub.contains(document.activeElement) ? sub : popup;
-  const rows = [...menu.querySelectorAll<HTMLButtonElement>(".fe-mi:not(:disabled), .fe-swatch")], at = rows.indexOf(document.activeElement as HTMLButtonElement);
+export function step(key: string): void {
+  const now = document.activeElement as HTMLElement, inside = inMenu(now), menu = sub.contains(now) ? sub : popup;
+  if (!inside) from = now;
+  else if (!now.matches(".fe-swatch") && key === "ArrowRight") return now.ariaHasPopup ? now.click() : undefined;
+  else if (!now.matches(".fe-swatch") && key === "ArrowLeft") {
+    if (menu === popup) return;
+    popup.querySelector<HTMLElement>(".fe-mi.open")!.focus();
+    return closeSub();
+  }
+  const by = key === "ArrowUp" || key === "ArrowLeft" ? -1 : 1, rows = [...menu.querySelectorAll<HTMLButtonElement>(".fe-mi:not(:disabled), .fe-swatch")], at = rows.indexOf(now as HTMLButtonElement);
   rows[at < 0 ? (by > 0 ? 0 : rows.length - 1) : (at + by + rows.length) % rows.length]?.focus();
 }
 

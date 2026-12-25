@@ -5,7 +5,8 @@ import type { Json, Raw } from "./deck.ts";
 
 export type Frame = [left: number, top: number, width: number, height: number];
 type Point = [number, number];
-type Map = { at: (p: Point) => Point; sx: number; sy: number };
+type Axis = { readonly from: number; readonly to: number };
+type Map = { at: (p: Point) => Point; sx: number; sy: number; x: Axis; y: Axis };
 
 const SIDES = ["left", "top", "width", "height"] as const;
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -77,7 +78,20 @@ export function frameOf(b: Raw): Frame | null {
 
 function mapBox(f: Frame, m: Map): Frame {
   const [x, y] = m.at([f[0], f[1]]);
-  return [round(x), round(y), round(f[2] * m.sx), round(f[3] * m.sy)];
+  return [round(x), round(y), sized(f[2], m.sx, m.x), sized(f[3], m.sy, m.y)];
+}
+const LEAST = 0.01;
+const sized = (side: number, by: number, { from, to }: Axis) => (from === 0 && side === 0 ? round(to) : side * by > 0 ? Math.max(LEAST, round(side * by)) : 0);
+function stretched(points: readonly Point[], m: Map): Point[] {
+  const flat = (k: 0 | 1, { from }: Axis) => from === 0 && points.every(p => p[k] === points[0]![k]);
+  const x = flat(0, m.x) ? m.x.to : 0, y = flat(1, m.y) ? m.y.to : 0, last = points.length - 1;
+  return points.map((p, k) => {
+    const [mx, my] = m.at(p), along = k / last;
+    return [mx + x * along, my + y * along];
+  });
+}
+function shared(sides: readonly number[], by: number, axis: Axis): number[] {
+  return axis.from === 0 && sides.every(side => side === 0) ? sides.map(() => round(axis.to / sides.length)) : sides.map(side => round(side * by));
 }
 
 function boxKeys(b: Raw, f: Frame): Raw {
@@ -91,7 +105,7 @@ function boxKeys(b: Raw, f: Frame): Raw {
 const pt = ([x, y]: Point) => `${round(x)},${round(y)}`;
 
 function scaled(m: Map): Map {
-  return { at: ([x, y]) => [x * m.sx, y * m.sy], sx: m.sx, sy: m.sy };
+  return { ...m, at: ([x, y]) => [x * m.sx, y * m.sy] };
 }
 
 function reshape(b: Raw, m: Map): Raw {
@@ -99,7 +113,7 @@ function reshape(b: Raw, m: Map): Raw {
   if ("line" in b) {
     const ends = lineEnds(b.line)!;
     const [ox, oy] = box ? [box[0], box[1]] : [0, 0];
-    const moved = ends.map(([x, y]) => m.at([ox + x, oy + y]));
+    const moved = stretched(ends.map(([x, y]): Point => [ox + x, oy + y]), m);
     const nb = box && mapBox(box, m);
     const [nx, ny] = nb ? [nb[0], nb[1]] : [0, 0];
     return { line: moved.map(([x, y]) => pt([x - nx, y - ny])).join("->"), ...(nb ? boxKeys(b, nb) : {}) };
@@ -108,18 +122,14 @@ function reshape(b: Raw, m: Map): Raw {
   const out: Raw = box ? boxKeys(b, mapBox(box, m)) : {};
   if (Array.isArray(b.group)) out.group = (b.group as Json[]).map(c => (isRaw(c) && frameOf(c) ? { ...c, ...reshape(c, scaled(m)) } : c));
   if ("image" in b && isRaw(b.clip) && boxOf(b.clip)) out.clip = { ...b.clip, ...boxKeys(b.clip, mapBox(boxOf(b.clip)!, m)) };
-  if (Array.isArray(b.col_widths) && b.col_widths.every(isNum)) out.col_widths = (b.col_widths as number[]).map(w => round(w * m.sx));
-  if (Array.isArray(b.row_heights) && b.row_heights.every(isNum)) out.row_heights = (b.row_heights as number[]).map(h => round(h * m.sy));
+  if (Array.isArray(b.col_widths) && b.col_widths.every(isNum)) out.col_widths = shared(b.col_widths as number[], m.sx, m.x);
+  if (Array.isArray(b.row_heights) && b.row_heights.every(isNum)) out.row_heights = shared(b.row_heights as number[], m.sy, m.y);
   const points = "lines" in b ? polyline(b.lines) : "path" in b ? pathPoints(b.path) : null;
   if (points) {
-    const origin = box ? null : mapBox(frameOf(b)!, m);
-    const move = ([x, y]: Point): Point => {
-      if (!origin) return [round(x * m.sx), round(y * m.sy)];
-      const [mx, my] = m.at([x, y]);
-      return [round(mx - origin[0]), round(my - origin[1])];
-    };
-    if ("lines" in b) out.lines = points.map(p => pt(move(p))).join(" ");
-    else out.path = segmentsPath(parseSvgPath(b.path as string).map(([c, ps]) => [c, ps.map(([x, y]) => move([x, y]))]));
+    const origin = box ? null : mapBox(frameOf(b)!, m), [ox, oy] = origin ?? [0, 0];
+    const moved = stretched(points, origin ? m : scaled(m)).map(([x, y]): Point => [round(x - ox), round(y - oy)]);
+    if ("lines" in b) out.lines = moved.map(pt).join(" ");
+    else out.path = segmentsPath(parseSvgPath(b.path as string).map(([c, ps]) => [c, ps.map(() => moved.shift()!)]));
     if (origin) Object.assign(out, boxKeys(b, origin));
   }
   return out;
@@ -133,5 +143,5 @@ export function lineTo(b: Raw, [x1, y1, x2, y2]: readonly number[]): Raw {
 
 export function reframe(b: Raw, from: Frame, to: Frame): Raw {
   const sx = from[2] > 0 ? to[2] / from[2] : 1, sy = from[3] > 0 ? to[3] / from[3] : 1;
-  return reshape(b, { at: ([x, y]) => [to[0] + (x - from[0]) * sx, to[1] + (y - from[1]) * sy], sx, sy });
+  return reshape(b, { at: ([x, y]) => [to[0] + (x - from[0]) * sx, to[1] + (y - from[1]) * sy], sx, sy, x: { from: from[2], to: to[2] }, y: { from: from[3], to: to[3] } });
 }

@@ -41,7 +41,7 @@ async function withDeck(body: (dir: string) => Promise<void>, { ip = "127.0.0.1"
   try {
     await body(dir);
   } finally {
-    await run(`window.DECK.ed.discard()`);
+    await run(`(window.DECK.ed.discard(), localStorage.removeItem('deck-version:' + location.pathname))`);
     server.stop(true);
   }
 }

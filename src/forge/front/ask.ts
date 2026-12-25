@@ -3,11 +3,12 @@ import { commandButton } from "./buttons.ts";
 import { select } from "./canvas.js";
 import { write } from "./comments.ts";
 import { drawMarks } from "./comment-pins.ts";
-import { el } from "./dom.js";
+import { el, t } from "./dom.js";
 import { action, type Field, field } from "./fields.ts";
 import { pickWaiter } from "./handoff.ts";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
+import { say } from "./notice.ts";
 import { chosen, nameOf, targetOfAll } from "./place.ts";
 import { enter, setAsking, ui } from "./ui.ts";
 
@@ -37,6 +38,22 @@ export function closeAsk(): void {
   setAsking(false);
   (document.activeElement as HTMLElement | null)?.blur();
 }
+function letGo(): void {
+  const { area } = line ?? {}, text = area?.value ?? "", left = refs, { index, lang } = host.current();
+  if (!area || !text.trim()) return;
+  fill(area, "");
+  say(t("这句没发出去", "Not sent"), [t("接着写", "Keep writing"), () => {
+    host.show(index, lang);
+    refs = left;
+    fill(area, text);
+    setAsking(true);
+    area.focus();
+  }]);
+}
+function fill(area: HTMLTextAreaElement, text: string): void {
+  area.value = text;
+  area.dispatchEvent(new Event("input"));
+}
 export function addRef(node: Element): void {
   const ref = refTo(node);
   if (!refs.some(other => refKey(other) === refKey(ref))) refs = [...refs, ref];
@@ -51,8 +68,7 @@ function build(): void {
   line = field("描述要做的更改", "", () => {}, (text, at) =>
     pickWaiter(at, waiter => {
       const target = targetOfAll(nodes());
-      line!.area.value = "";
-      line!.area.dispatchEvent(new Event("input"));
+      fill(line!.area, "");
       closeAsk();
       write(target, text, "ai", waiter);
     }));
@@ -70,7 +86,7 @@ function chip(name: string, drop?: () => void): HTMLElement {
 }
 export function drawAsk(): void {
   askBar.classList.toggle("open", ui.asking);
-  if (!ui.asking) return;
+  if (!ui.asking) return letGo();
   const there = nodes(), rest = there.length - MOST;
   chips.replaceChildren(
     ...there.slice(0, MOST).map((node, at) => chip(nameOf(node), () => {

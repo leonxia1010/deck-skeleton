@@ -5,7 +5,7 @@ import { openClash } from './clash.ts';
 import { clearWarning, say, warn } from './notice.ts';
 import { addMark, redrawSide } from './comments.js';
 import { land, layerName, layerTitle, movePicks, naming, paint, rows } from './pages.js';
-import { commit, cur, finish, plainOf, rebreak, step } from './text.js';
+import { commit, cur, finish, plainOf, rebreak, step, saveHere } from './text.js';
 import { noteTyped, settleNote } from './page-notes.ts';
 import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
 import * as host from './host.ts';
@@ -268,10 +268,11 @@ function overtaken(o) {
   var rest = ops.slice(ops.indexOf(o) + 1), next = rest.findIndex(function (x) { return isNotes(x) && x.file === o.file && x.lang === o.lang; });
   return isNotes(o) && next >= 0 && !rest.slice(0, next).some(isList);
 }
+var again = false;
 export function save() {
   commit();
   if (naming) naming(true);
-  if (sending) return;
+  if (sending) { again = true; return; }
   clearWarning();
   stuck = false;
   var list = dirty().filter(function (r) { return !r.clash; }), staged = ops.filter(function (o) { return !refused.has(o); });
@@ -279,9 +280,10 @@ export function save() {
   ops = ops.filter(function (o) { return !overtaken(o); });
   staged = staged.filter(function (o) { return ops.indexOf(o) >= 0; });
   sending = true;
+  again = false;
   renumbered = false;
   emit();
-  var wrote = 0, files = {}, failed = null, images = [], last = null;
+  var wrote = 0, counted = {}, files = {}, failed = null, images = [], last = null;
   staged.reduce(function (chain, o) {
     return chain.then(function () {
       if (failed) return;
@@ -299,10 +301,12 @@ export function save() {
         if (isList(o)) { settle(res.body); rekey(files, function (f) { return (res.body.moves || {})[f] || f; }); } else revs[o.file] = res.body.rev;
         Object.assign(revs, res.body.revs || {});
         (res.body.files || []).forEach(function (f) { files[f] = 1; });
-        if (res.body.change && res.body.change.id !== last) wrote++;
+        if (res.body.change) wrote += tally(counted, res.body.change, isList(o) || told(res.body.change, res.body.change.id === last));
         if (res.body.change) last = res.body.change.id;
         if (res.body.token) applied[res.body.token] = 1;
+        written[o.file] = ++paints;
         ops = ops.filter(function (x) { return x !== o; });
+        if (isNotes(o) && raws[o.file]) raws[o.file][o.lang].notes = copy(o.value);
         if (o.op === 'add' && res.body.change) o.id = res.body.change.block;
         if (o.op === 'paste' && res.body.change) o.ids = o.ids || once(res.body.change.steps.map(function (s) { return s.new.id; }));
         var srcs = o.op === 'image' ? [o.src] : o.op === 'add' ? [o.value.src] : o.op === 'paste' ? stored.filter(function (src) { return JSON.stringify(o.value).indexOf(JSON.stringify(src)) >= 0; }) : [];
@@ -312,14 +316,15 @@ export function save() {
   }, Promise.resolve()).then(function () { return failed ? null : list.reduce(function (chain, r) {
     return chain.then(function () {
       if (failed) return;
-      var body = Object.assign(addr(r), { rev: revs[r.file], lang: r.lang, id: r.id, op: 'text', value: r.value, by: who() });
+      var sent = r.value, body = Object.assign(addr(r), { rev: revs[r.file], lang: r.lang, id: r.id, op: 'text', value: sent, by: who() });
       if (r.cell) body.cell = r.cell;
       return post('api/edit', body).then(function (res) {
         if (res.code === 200) {
           revs[r.file] = res.body.rev;
           if (res.body.token) applied[res.body.token] = 1;
-          setSource(r, r.value);
-          r.src = r.value;
+          written[r.file] = ++paints;
+          setSource(r, sent);
+          r.src = sent;
           files[r.file] = 1;
           wrote++;
         } else if (res.code === 409) {
@@ -348,8 +353,11 @@ export function save() {
     if (wrote && (!bad || images.length)) host.toast(t('保存了 ' + wrote + ' 处', 'Saved ' + wrote + (wrote > 1 ? ' changes' : ' change')) + images.map(function (src) { return t('。新图存成了 ' + src + '，记得在 assets/来源.md 补上它的来源', '. The new image is ' + src + '; add its source to assets/来源.md'); }).join(''), images.length ? 6000 : 4000);
     redrawSide();
     if (bad) showClash(bad, wrote);
+    else if (again) saveHere();
   });
 }
+function tally(counted, change, on) { var was = !!counted[change.id]; counted[change.id] = on; return on - was; }
+function told(change, joined) { return change.steps.length ? change.steps.some(function (s) { return !same(s.old, s.new); }) : !joined; }
 function why(res) { return res.code === 409 && res.body.error || t('没存上，改的还在页面上。', 'Not saved, your changes are still on the page. ') + (res.body.error || res.code); }
 function kept(n) { return t('。另外 ' + n + ' 处已经存好了', '. ' + n + ' other changes are saved'); }
 export function discard() {
@@ -463,14 +471,16 @@ function arrive() {
 }
 function madeBy(o) { return o.ids ? o.ids.slice(0, Object.values(o.value.blocks)[0].length) : o.id ? [o.id] : []; }
 export function reload(file) {
+  var at = ++paints;
   return get('api/page?file=' + encodeURIComponent(file)).then(function (res) {
-    if (res.code !== 200) return;
-    apply(res.body);
+    if (res.code !== 200 || (written[file] || 0) > at) return;
+    apply(res.body, at);
     if (shownOn(file)) return preview(file);
   });
 }
 
 export function showClash(r, wrote) {
+  commit();
   showAt(r, r.lang);
   var there = inFile(r), said = isNotes(r) ? t('这一页的讲稿', 'the notes of this slide') : t('同一块字', 'this text'), gone = there === undefined, other = !gone && same(there, (refused.get(r) || r).was), pages = isLayer(r), n = pages ? 0 : numberOf(r);
   function end() { if (clashes().length) showClash(clashes()[0]); }
@@ -505,7 +515,7 @@ function drop(r) {
   reload(r.file).then(emit);
 }
 
-export var stored = [], asked = {}, paints = 0, paintedAt = {}, queued = [], waiting = 0;
+export var stored = [], asked = {}, paints = 0, paintedAt = {}, written = {}, queued = [], waiting = 0;
 var calm = [];
 function answered() { if (!--waiting) Promise.resolve().then(function () { while (calm.length && !waiting) calm.shift()(); }); }
 export function whenDrawn(run) { if (waiting) calm.push(run); else run(); }
