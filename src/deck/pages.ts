@@ -110,7 +110,7 @@ function blankPage(langs: string[]): string {
   return langs.map(l => `<section class="slide" lang="${l}">\n</section>\n`).join("\n");
 }
 
-function renumber(order: string[], files: Map<string, string | null | undefined>, ext: string): Map<string, string> {
+export function renumber(order: string[], files: Map<string, string | null | undefined>, ext: string): Map<string, string> {
   const width = order.length < 100 ? 2 : 3;
   return new Map(order.map((name, k) => {
     const sep = NUMBERED.exec(files.get(name) || "")?.[1] ?? "-";

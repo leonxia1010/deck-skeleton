@@ -284,9 +284,9 @@ function touchesIn(c: Change): readonly Touch[] {
   return patchIn(c)?.touches ?? c.steps.map(step => ({ page, layout: c.layout, block: wholeId(step) ?? c.block, step }));
 }
 
-type Trails = (place: string) => Trail | undefined;
+export type Trails = (place: string) => Trail | undefined;
 
-function trailsIn(changes: readonly Change[]): (after: string) => Trails {
+export function trailsIn(changes: readonly Change[]): (after: string) => Trails {
   const lists = new Map<string, { id: string; list: Json[]; shift: ReturnType<typeof shiftOf> | null }[]>();
   const keep = (id: string, place: string, list: Json | undefined): void => {
     if (!isLines(list)) return;
@@ -331,6 +331,13 @@ export function apply(doc: Doc, id: string, steps: readonly Step[], forward: boo
     if (!parent) throw new Conflict(moved(step.lang));
     parent.splice(slotFor(parent, step), 0, step[to] as Raw);
   }
+}
+
+export function onTop(doc: Doc, id: string, step: Step): Step {
+  const block = id === PAGE ? doc.raw : blockIn(doc, step.lang, wholeId(step) ?? id);
+  const node = step.key === undefined ? undefined : id === PAGE && step.lang ? doc.raw[step.lang] : block;
+  const { old: _, ...rest } = step, old = step.key === undefined ? block : isRaw(node) ? node[step.key] : undefined;
+  return { ...rest, ...(old === undefined ? {} : { old }) };
 }
 
 function keyStep(lang: string, block: Raw, key: string, value: Json): Step {
@@ -934,7 +941,7 @@ function stolen(deck: Raw, lost: readonly string[]): string | undefined {
   return lost.find(name => layoutsIn(deck).includes(name));
 }
 
-function takeOut(changes: readonly Change[], at: number): Today & { rest: Change[] } {
+export function takeOut(changes: readonly Change[], at: number): Today & { rest: Change[] } {
   const c = changes[at]!, later = changes.slice(at + 1);
   const rest = c.op === "rename" ? later.map(x => relabelled(x, name => (name === c.layout ? c.rename!.was : name))) : later;
   return { ...today(c, later.filter(turnsLayout)), rest: [...changes.slice(0, at), ...rest] };
@@ -1381,14 +1388,26 @@ export function undoneAsks(history: History): Set<string> {
   return new Set(history.applied.flatMap(c => (c.ask ? [c.ask.id] : [])));
 }
 
+function editedSince(root: string, history: History, by: string, { before, after, bodies }: NonNullable<Patch["pages"]>): void {
+  const had = before.map(pageName), here = pagesNow(root);
+  for (const name of after.map(pageName).filter(n => !had.includes(n))) {
+    const file = here.find(f => pageName(f) === name), mine = history.applied.filter(c => c.file === file);
+    if (!file || !mine.length || isDeepStrictEqual(pageRaw(root, file), JSON.parse(bodies[name]!))) continue;
+    const what = [...new Set(mine.map(c => c.what ?? WHAT[c.op]))].join("、");
+    throw new Conflict(`${by} 加的 ${name} 这一页上，有 ${mine.length} 处你存的改动（${what}），撤销会连它们一起删掉，没撤。想留着就不撤；不要了，先在改动历史里撤掉这 ${mine.length} 处，再撤这一句`);
+  }
+}
+
 export function undoAsk(root: string, shown: Shown, { id, ts, by, said, page, patch }: Asked, who: string): Done {
   const history = readHistory(root);
   if (undoneAsks(history).has(id)) throw new Conflict("这一句带来的改动已经撤销过了");
-  const file = pagesNow(root).find(f => pageName(f) === page) ?? DECK_FILE;
+  const here = pagesNow(root), file = here.find(f => pageName(f) === page) ?? DECK_FILE;
   const later = history.applied.filter(c => Date.parse(c.ts) >= Math.floor(Date.parse(ts) / 1000) * 1000);
   const { change, lost } = today({ id: changeId(), ts: stamp(), by: who, op: "ai-undo", file, lang: "", block: PAGE, steps: [], what: `撤销 ${by} 的改动`, ask: { id, said, patch: inverse(patch) } }, later.filter(turnsLayout));
   notStolen(root, lost, "撤销");
+  if (patch.pages) editedSince(root, history, by, patch.pages);
   const back = change.ask!.patch, { rev, ...wrote } = land(root, shown, history, turnBack(root, file, back, "撤销", trailsIn(allToday(later).map(x => x.change))("")), back.flaws, "撤销");
+  if (back.pages) Object.assign(back.pages, { before: here, after: wrote.pages });
   change.file = wrote.moves?.[file] ?? file;
   history.applied.push(change);
   history.undone = [];
