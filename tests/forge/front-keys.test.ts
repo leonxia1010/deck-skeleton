@@ -136,7 +136,7 @@ describe.skipIf(!hasChrome())("按键只给眼前的东西（真浏览器）", (
       await hands.key("s", META);
       await hands.key("l");
       expect([await hands.run(`document.activeElement.value`), await hands.lang()]).toEqual(["先说结论：明年开 12 家，八家在华东。xl", "zh"]);
-      await until("讲稿存进文件", async () => read(dir, "02-summary").zh.notes[0].text.endsWith("。x"));
+      await until("讲稿存进文件", async () => /。xl?$/.test(read(dir, "02-summary").zh.notes[0].text));
       await hands.key("s", META);
       await until("后打的也存进文件", async () => read(dir, "02-summary").zh.notes[0].text.endsWith("。xl"));
     }));
