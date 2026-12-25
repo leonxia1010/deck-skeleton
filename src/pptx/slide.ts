@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { background, boxOf, label, type Layer, LINES, nonVisual, readerOf, readShape, ROOT, type Reader, type Scope, type ShapeReader, Unreadable, warnOnce } from "./layer.ts";
+import { background, boxOf, label, type Layer, LINES, lose, nonVisual, notes, readerOf, readShape, ROOT, type Reader, type Scope, type ShapeReader, Unreadable, warnOnce } from "./layer.ts";
 import { core, shapeId, SHAPES } from "./masters.ts";
 import { elements, find, findAll, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
@@ -10,6 +10,7 @@ import { readChart } from "./slide-chart.ts";
 import { moved, type Origin, paired, transitionIn } from "./slide-motion.ts";
 import { readTable } from "./slide-table.ts";
 import type { Theme } from "./theme.ts";
+import { isVisible, PAGE, unread, unreadShape } from "./unread.ts";
 
 const PAGE_IMAGES = "assets/pages";
 export type Slide = Readonly<{ layout: PartName; hidden: boolean; master: boolean; title: string | null; notes: string; transition: string | null }> & Omit<Layer, "bgImage" | "pageNumber">;
@@ -33,8 +34,12 @@ export function readSlide(presentation: Presentation, part: PartName, where: str
   const read: ShapeReader = (element, scope, reader) => {
     const shape = core(element);
     if (!nonVisual(shape).placeholder || !["sp", "pic"].includes(shape.localName ?? "")) return pageShape(element, scope, reader, names);
-    if (nonVisual(shape).hidden || (shape.localName === "sp" && !textIn(shape))) return [];
+    if (nonVisual(shape).hidden) return [];
     const from = heritage(presentation, layout, master, shape);
+    if (shape.localName === "sp" && !textIn(shape)) {
+      if (isVisible(find(from.shape, "p:spPr"))) warnOnce(reader, `${label(shape, scope)}是没写字的占位符，它的底色和边线没搬`);
+      return [];
+    }
     if (from.kind === "title") titles.push(textIn(shape));
     return pageShape(from.shape, scope, { ...reader, textStyles: [from.style, ...reader.textStyles.slice(1)] }, names);
   };
@@ -44,8 +49,10 @@ export function readSlide(presentation: Presentation, part: PartName, where: str
   const ground = [part, ...(colors ? [layout, master] : [])].reduce<ReturnType<typeof background>>((found, from) => found ?? background(pkg.xml(from).documentElement!, { ...scope, part: from }, reader), null);
   if (colors) reader.warnings.push(`${where}把主题色换了用法（多半是深浅对调），这一页的颜色写成了定死的颜色，母版和版式上的东西没跟着换`);
   const say = (message: string) => warnOnce(reader, `${where}：${message}`);
+  if (pkg.rels(part).some(({ type }) => type.endsWith("/themeOverride"))) say("这一页自己换过一套主题色，没搬，颜色照整份稿子的");
   const drawn = elements(find(find(root, "p:cSld")!, "p:spTree")!).filter(element => SHAPES.has(element.localName ?? "")).map(element => ({ id: shapeId(element), name: nonVisual(core(element)).name, shape: core(element), blocks: read(element, scope, reader) }));
-  const blocks = moved(root, drawn, say);
+  lose(reader, where, unread([root], PAGE));
+  const blocks = moved(root, drawn, say), transition = transitionIn(root, say);
   return {
     layout,
     hidden: root.getAttribute("show") === "0",
@@ -54,10 +61,10 @@ export function readSlide(presentation: Presentation, part: PartName, where: str
     bg: ground !== null && "paint" in ground ? ground.paint : null,
     blocks: ground !== null && "image" in ground ? [backdrop(ground.image, presentation, reader, where, names), ...blocks] : blocks,
     notes: notesOf(presentation.notes({ part, root })),
-    transition: transitionIn(root, say),
+    transition,
     images: reader.images,
     kept: reader.kept,
-    warnings: reader.warnings,
+    warnings: notes(reader),
   };
 }
 
@@ -118,9 +125,11 @@ function drawnFrom(element: Element, scope: Scope, reader: Reader): Block[] {
   const frame = core(element);
   const data = frame.localName === "graphicFrame" ? frame.getElementsByTagNameNS(NS.a, "graphicData")[0] : undefined;
   if (data?.getAttribute("uri") === NEW_CHART) throw new Unreadable("新式图表（瀑布图、漏斗图这一类）");
-  const table = data && find(data, "a:tbl");
-  if (table) return readTable(frame, table, scope, reader);
-  return data && find(data, "c:chart") ? readChart(frame, scope, reader) : readShape(element, scope, reader);
+  const table = data && find(data, "a:tbl"), chart = data && find(data, "c:chart");
+  if (!table && !chart) return readShape(element, scope, reader);
+  const blocks = table ? readTable(frame, table, scope, reader) : readChart(frame, scope, reader);
+  lose(reader, label(frame, scope), unreadShape(frame));
+  return blocks;
 }
 
 function unsaid(shape: Element, where: string, reader: Reader): void {

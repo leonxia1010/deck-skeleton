@@ -115,7 +115,7 @@ export function readSource(path: string, given: string, lang: string): Source {
   return { presentation, slides: morphed(slides, names) };
 }
 
-export function importSlides(root: string, { presentation, slides }: Source, print: Say = line => console.log(line)): number {
+export function importSlides(root: string, { presentation, slides }: Source, changedLayers: number, print: Say = line => console.log(line)): number {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
   const deck = JSON.parse(readFileSync(join(root, DECK_FILE), "utf8")) as Raw;
   const lang = (deck.langs as string[])[0]!;
@@ -129,7 +129,7 @@ export function importSlides(root: string, { presentation, slides }: Source, pri
   mkdirSync(join(root, "pages"), { recursive: true });
   const names = pageNames(slides.map(slide => slide.title));
   writePages(root, slides.map((slide, k) => ({ file: `pages/00-${names[k]}.forge`, text: formatForge(pageOf(slide, layouts.get(slide.layout)!, lang)) })));
-  report(slides, say);
+  report(slides, changedLayers, say);
   return slides.length;
 }
 
@@ -157,10 +157,12 @@ function pageNames(titles: readonly (string | null)[]): string[] {
   });
 }
 
-function report(slides: readonly Slide[], say: Say): void {
+function report(slides: readonly Slide[], changedLayers: number, say: Say): void {
   const hidden = slides.filter(slide => slide.hidden).length;
   const missed = slides.reduce((sum, slide) => sum + slide.kept.length, 0);
-  say(`搬了 ${slides.length} 页${hidden ? `，其中 ${hidden} 页是隐藏的` : ""}。${missed ? `有 ${missed} 块没搬过来，页面上原来的位置放了虚线框，只有对内版看得到` : "每一块都搬过来了"}`);
+  const changed = slides.reduce((sum, slide) => sum + slide.warnings.length + (slide.transition === null || carried(slide) ? 0 : 1), changedLayers);
+  const verdict = missed ? `有 ${missed} 块没搬过来，页面上原来的位置放了虚线框，只有对内版看得到` : changed ? `每一块都在，有 ${changed} 处和原稿不一样，清单里一条一条写了` : "每一块都搬过来了";
+  say(`搬了 ${slides.length} 页${hidden ? `，其中 ${hidden} 页是隐藏的` : ""}。${verdict}`);
   slides.forEach((slide, k) => {
     say(`第 ${k + 1} 页${slide.title === null ? "" : `「${slide.title}」`}：搬了 ${slide.blocks.filter(block => block.for === undefined).length} 块${slide.kept.length ? `，没搬 ${slide.kept.length} 块` : ""}${slide.notes ? "，有讲稿" : ""}`);
     for (const { name, why } of slide.kept) say(`  没搬：第 ${k + 1} 页的「${name}」，${why}`);

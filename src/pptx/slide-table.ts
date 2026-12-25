@@ -1,10 +1,11 @@
 import type { Element } from "@xmldom/xmldom";
 import { isDeepStrictEqual } from "node:util";
-import { type Draft, type Fill, FILL_NAMES, type FontRef, isBlank, label, number, paragraphsIn, placed, type Reader, readFill, ROOT, type Scope, sharedIndent, strokeOf, styleEntry, toneIn, Unreadable, warnOnce } from "./layer.ts";
+import { type Draft, type Fill, type FontRef, isBlank, label, lose, number, paragraphsIn, placed, type Reader, readFill, ROOT, type Scope, sharedIndent, strokeOf, styleEntry, toneIn, Unreadable, unreadStroke, warnOnce } from "./layer.ts";
 import { elements, EMU_PER_PT, find, findAll, make, sub, type Tag } from "./oxml.ts";
 import { REL } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { tidyProps, tidyText } from "./tidy.ts";
+import { CELL_LINE, FILL_NAMES, TABLE, unread, unreadFill } from "./unread.ts";
 
 type Side = "left" | "right" | "top" | "bottom";
 type Span = Readonly<{ top: number; bottom: number; left: number; right: number }>;
@@ -31,6 +32,7 @@ export function readTable(frame: Element, table: Element, scope: Scope, reader: 
   const columns = grid ? findAll(grid, "a:gridCol") : [], rows = findAll(table, "a:tr");
   if (!at || !columns.length || !rows.length) throw new Unreadable("空的表格");
   const where = label(frame, scope);
+  lose(reader, where, unread([table], TABLE));
   const regions = regionsOf(table, rows.length, columns.length, reader, where);
   const cells = rows.map((row, r) => findAll(row, "a:tc").map((cell, c): JsonObject => {
     if (on(cell, "hMerge") || on(cell, "vMerge")) return { merged: true };
@@ -90,6 +92,7 @@ function levels(cell: Element, flags: Readonly<Record<string, number>>): Element
 
 function fillOf(properties: Element | undefined, regions: readonly Region[], reader: Reader, where: string): JsonObject {
   const own = properties && elements(properties).find(node => FILL_NAMES.has(node.localName ?? ""));
+  lose(reader, where, unreadFill(own));
   const fill = own ? readFill(own, reader, undefined) : regions.map(({ style }) => styleFill(style, reader)).find(found => found !== undefined);
   if (fill?.kind === "paint") return { fill: fill.paint };
   if (fill?.kind === "image" || fill?.kind === "unsupported") warnOnce(reader, `${where}有格用${fill.kind === "image" ? "图片填充" : fill.what}，填充没搬`);
@@ -108,6 +111,7 @@ function styleFill(style: Element, reader: Reader): Fill | undefined {
 function bordersOf(properties: Element | undefined, span: Span, regions: readonly Region[], reader: Reader, where: string): JsonObject {
   const lines = SIDES.flatMap(([side, tag, inside]) => {
     const own = properties && find(properties, tag);
+    lose(reader, where, unreadStroke(own, undefined, reader, CELL_LINE));
     const line = own && elements(own).some(node => FILL_NAMES.has(node.localName ?? "")) ? lineIn(own, undefined, reader) : regions.map(region => regionLine(region, side, inside, span, reader)).find(found => found !== undefined);
     return line ? [[side, line] as const] : [];
   });

@@ -28,9 +28,12 @@ export function transitionIn(root: Element, say: Say): string | null {
   const node = elements(root).flatMap(child => (child.localName === "AlternateContent" ? elements(child).slice(0, 1).flatMap(choice => findAll(choice, "p:transition")) : child.localName === "transition" ? [child] : []))[0];
   if (!node) return null;
   if (node.hasAttribute("advTm")) say("到时间自动翻页的设置没搬，要点一下才翻");
+  else if (["0", "false"].includes(node.getAttribute("advClick") ?? "")) say("点一下不翻页的设置没搬，点了会翻");
   if (find(node, "p:sndAc")) say("翻页的声音没搬");
   const effect = elements(node).find(child => !["sndAc", "extLst"].includes(child.localName ?? ""));
   if (effect?.localName === "push" && (effect.getAttribute("dir") ?? PUSHED) !== PUSHED) say("翻页是从别的方向推进来的，搬成了从右边推进来");
+  if (effect?.localName === "fade" && ["1", "true"].includes(effect.getAttribute("thruBlk") ?? "")) say("翻页先变黑再出来，搬成了直接淡入淡出");
+  if (effect?.localName === "morph" && !["", "byObject"].includes(effect.getAttribute("option") ?? "")) say("平滑切换原来是按字词动的，搬成了按整块动");
   return effect?.localName ?? null;
 }
 

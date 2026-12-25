@@ -92,8 +92,8 @@ function importDeck(skill: string, deck: string, title: string, lang: string, so
   copySkeleton(skill, deck);
   writeFileSync(join(deck, "deck.json"), JSON.stringify({ title }, null, 2) + "\n");
   writeFileSync(join(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
-  reading(given, "母版和版式", () => importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, ""))));
-  return importSlides(deck, read);
+  const changed = reading(given, "母版和版式", () => importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, ""))));
+  return importSlides(deck, read, changed);
 }
 
 export async function upgrade(skill: string, argv: string[]): Promise<void> {
