@@ -197,3 +197,14 @@ describe("从另一份稿子带文件过来", () => {
       });
     }));
 });
+
+test("请求头里的地址写坏了：说地址不对，不是出错", () =>
+  Service.use(async deck => {
+    for (const host of [`${new URL(deck.base).host}@evil.com`, "a b", "127.0.0.1:99999"]) {
+      for (const at of ["/", "/api/mtime", "/api/webs", "/api/lend?file=assets/logo.svg"]) {
+        const got = await fetch(deck.base + at, { headers: { host } });
+        expect([host, at, got.status, await got.text()]).toEqual([host, at, 400, expect.stringContaining("地址不对")]);
+      }
+      expect((await fetch(`${deck.base}/api/edit`, { method: "POST", body: "{}", headers: { host } })).status).toBe(400);
+    }
+  }));

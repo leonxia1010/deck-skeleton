@@ -277,6 +277,7 @@ export class ForgeService {
   }
 
   async handle(req: Request, ip: string): Promise<Response> {
+    if (!URL.canParse(req.url)) return json(400, { error: "打开的地址不对。用启动时给的那个地址打开，如 http://127.0.0.1:8765/" });
     const url = new URL(req.url), path = url.pathname;
     const local = LOCAL.has(ip), near = local && LOOPBACK.test(req.headers.get("host") ?? "");
     if (req.method !== "GET" && foreign(req)) return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
