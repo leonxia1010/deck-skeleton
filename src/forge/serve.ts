@@ -8,7 +8,7 @@ import { Conflict } from "../deck/pages.ts";
 import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps } from "../deck/serve.ts";
 import { differs, timeline } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
-import { bring, lend } from "./bring.ts";
+import { gather, lend, unload } from "./bring.ts";
 import { build, pageHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
@@ -25,6 +25,7 @@ type Look = (root: string) => Promise<string[]>;
 
 const quiet = () => {};
 const KEEP_BUILDS = 8;
+const PAUSE = 300;
 const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/bring", "/api/ask", "/api/archive/restore"];
 const ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
@@ -87,6 +88,7 @@ export class ForgeService {
   private readonly past: Past;
   private readonly builds = new Map<string, string[] | null>();
   private pending: string[] = [];
+  private paused: Promise<unknown> = Promise.resolve();
   private made = 0;
   private looking = false;
   private readonly started = Date.now().toString(36);
@@ -115,12 +117,22 @@ export class ForgeService {
     for (const [p, v] of stamps(paths)) this.seen.set(p, v);
     const token = `${this.started}-${++this.made}`;
     this.pending.push(token);
-    void this.serial(async () => {
-      const tokens = this.pending;
-      this.pending = [];
-      if (tokens.length) await this.rebuildNow(tokens);
-    });
+    const last = this.made;
+    this.paused = Bun.sleep(PAUSE).then(() => this.serial(() => (last === this.made ? this.catchUp() : undefined))).catch(quiet);
     return token;
+  }
+
+  private async catchUp(): Promise<void> {
+    const tokens = this.pending;
+    this.pending = [];
+    if (tokens.length) await this.rebuildNow(tokens);
+  }
+
+  private async rested(): Promise<void> {
+    for (let last: Promise<unknown> | null = null; last !== this.paused; ) {
+      last = this.paused;
+      await last;
+    }
   }
 
   private async rebuildNow(tokens: string[] | null = null, keptAt = KEPT_AT_BUILD): Promise<unknown> {
@@ -153,6 +165,7 @@ export class ForgeService {
   }
 
   async fresh(): Promise<void> {
+    await this.rested();
     await this.serial(() => (sameStamps(sources(this.root), this.seen) ? undefined : this.rebuildNow()));
   }
 
@@ -219,7 +232,7 @@ export class ForgeService {
     });
   }
 
-  private async changeSource(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
+  private async answer(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
     let body: ForgeJson;
     try {
       body = JSON.parse((await req.text()) || "null");
@@ -227,7 +240,9 @@ export class ForgeService {
       if (e instanceof SyntaxError) return json(400, { error: `请求里的内容不对：${e.message}` });
       throw e;
     }
-    return this.serial(async () => json(200, (await job(body)) as Obj)).catch(e => {
+    try {
+      return json(200, (await job(body)) as Obj);
+    } catch (e) {
       if (e instanceof Conflict) return json(409, { error: e.message, current: e.current });
       if (e instanceof BrokenFile) return json(409, { error: e.message });
       if (e instanceof BadRequest) return json(400, { error: `请求里的内容不对：${e.message}` });
@@ -235,6 +250,17 @@ export class ForgeService {
       const said = plainMessage(e);
       if (said === null) throw e;
       return json(500, { error: said });
+    }
+  }
+
+  private changeSource(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
+    return this.answer(req, body => this.serial(() => job(body)));
+  }
+
+  private onceRebuilt(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
+    return this.changeSource(req, async body => {
+      await this.catchUp();
+      return job(body);
     });
   }
 
@@ -251,6 +277,7 @@ export class ForgeService {
   private async archived(url: URL): Promise<Response> {
     const id = url.searchParams.get("id") ?? "", path = url.pathname, page = url.searchParams.get("name") ?? "";
     try {
+      await this.rested();
       return await this.serial(async () => {
         if (path === "/api/archive/view") return reply(200, await this.past.view(id), "text/html; charset=utf-8");
         if (path === "/api/archive/page") return json(200, await this.past.page(id, page));
@@ -273,8 +300,9 @@ export class ForgeService {
   }
 
   async handle(req: Request, ip: string): Promise<Response> {
+    if (!URL.canParse(req.url)) return json(400, { error: "打开的地址不对。用启动时给的那个地址打开，如 http://127.0.0.1:8765/" });
     const url = new URL(req.url), path = url.pathname;
-    const local = LOCAL.has(ip);
+    const local = LOCAL.has(ip), near = local && LOOPBACK.test(req.headers.get("host") ?? "");
     if (req.method !== "GET" && foreign(req)) return json(403, { error: "别的网站不能改这份稿子，只有这个审稿页能改" });
     if (req.method === "PUT" && path === "/api/review") return this.putReview(req);
     if (req.method === "POST" && !local && WRITES.includes(path)) return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
@@ -292,15 +320,18 @@ export class ForgeService {
       const { src } = storeAsset(this.root, body);
       return { src, token: this.wrote([src]) };
     });
-    if (req.method === "POST" && path === "/api/bring") return this.changeSource(req, async body => {
-      const { blocks, files } = await bring(this.root, body);
-      return { blocks, files, token: files.length ? this.wrote(files) : null };
+    if (req.method === "POST" && path === "/api/bring") return this.answer(req, async body => {
+      const haul = await gather(this.root, body);
+      return this.serial(() => {
+        const { blocks, files } = unload(this.root, haul);
+        return { blocks, files, token: files.length ? this.wrote(files) : null };
+      });
     });
-    if (req.method === "POST" && path === "/api/ask") return this.changeSource(req, body => ({ ask: hand(this.root, body), ...overview(this.root) }));
-    if (req.method === "POST" && path === "/api/undo") return this.changeSource(req, body => this.rewound(undone(this.root, this.shown, body)));
-    if (req.method === "POST" && path === "/api/redo") return this.changeSource(req, () => this.rewound(redo(this.root, this.shown)));
-    if (req.method === "POST" && path === "/api/archive/restore") return this.changeSource(req, async body => this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE));
-    if (req.method === "POST" && path === "/api/replace") return this.changeSource(req, body => {
+    if (req.method === "POST" && path === "/api/ask") return this.onceRebuilt(req, body => ({ ask: hand(this.root, body), ...overview(this.root) }));
+    if (req.method === "POST" && path === "/api/undo") return this.onceRebuilt(req, body => this.rewound(undone(this.root, this.shown, body)));
+    if (req.method === "POST" && path === "/api/redo") return this.onceRebuilt(req, () => this.rewound(redo(this.root, this.shown)));
+    if (req.method === "POST" && path === "/api/archive/restore") return this.onceRebuilt(req, async body => this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE));
+    if (req.method === "POST" && path === "/api/replace") return this.onceRebuilt(req, body => {
       const done = replaceAll(this.root, body, this.shown);
       return this.tokened(done, done.files.length > 0);
     });
@@ -310,15 +341,15 @@ export class ForgeService {
     if (path === "/api/review") return this.reviewState();
     if (path === "/api/edit") return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local }));
     if (path === "/api/webs") {
-      if (!local) return json(403, { error: "只在这台电脑上能看" });
+      if (!near) return json(403, { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" });
       const files = htmlIn(this.root), file = url.searchParams.get("file");
       if (file === null) return json(200, { files });
       return files.includes(file) ? json(200, { source: webSource(this.root, file) }) : json(404, { error: `找不到 ${file}` });
     }
-    if (path === "/api/lend") return local && LOOPBACK.test(req.headers.get("host") ?? "") ? this.changeSource(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "只在这台电脑上能拿" });
+    if (path === "/api/lend") return near ? this.answer(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "只在这台电脑上能拿" });
     if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));
     if (ARCHIVED.includes(path)) return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });
-    if (path === "/api/page") return this.changeSource(req, () => this.page(url.searchParams.get("file") ?? ""));
+    if (path === "/api/page") return this.onceRebuilt(req, () => this.page(url.searchParams.get("file") ?? ""));
     if (path === "/api/fonts") return reply(200, this.fonts, "text/css; charset=utf-8");
     if (path === "/api/mtime") {
       await this.fresh();

@@ -1,7 +1,7 @@
 import { type CSSToken, tokenize, TokenType } from "@csstools/css-tokenizer";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { extname, join, posix, relative, resolve, sep } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, extname, join, posix, relative, resolve, sep } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
 import { unescape } from "../deck/html.ts";
 import mimeTypes from "../deck/mime.json";
@@ -23,8 +23,24 @@ const CANDIDATE = /[\s,]*(\S*[^\s,])(?:,+|((?:\([^)]*\)|[^,(])*))/g;
 const STRAYS = "是个链接，指到稿子目录外面。把文件本身放进 assets/，存档和拷贝稿子才带得上它";
 
 export const folded = (path: string) => posix.normalize(path).normalize().toLowerCase();
-export const inAssets = (path: string) => posix.normalize(path) === path && path.startsWith("assets/");
+export const inAssets = (path: string) => posix.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
+export const isPicture = (path: string) => (MIME[extname(path).toLowerCase()] ?? "").startsWith("image/");
 export const textOf = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function landsAt(path: string): string | null {
+  if (existsSync(path)) return realpathSync(path);
+  if (isLink(path)) return null;
+  const folder = landsAt(dirname(path));
+  return folder === null ? null : join(folder, basename(path));
+}
 
 export function onDisk(root: string): Shelf {
   const at = (path: string) => resolve(root, path);
@@ -37,14 +53,17 @@ export function onDisk(root: string): Shelf {
       const { size, mtimeNs } = statSync(at(path), { bigint: true });
       return `${size} ${mtimeNs}`;
     },
-    strays: path => relative(realpathSync(root), realpathSync(at(path))).startsWith(".."),
+    strays: path => {
+      const real = landsAt(at(path));
+      return real === null || relative(realpathSync(root), real).startsWith("..");
+    },
   };
 }
 
 export function htmlIn(root: string): string[] {
-  const assets = join(root, "assets");
+  const assets = join(root, "assets"), shelf = onDisk(root);
   if (!existsSync(assets)) return [];
-  return readdirSync(assets, { recursive: true, encoding: "utf8" }).filter(f => HTML.test(f)).map(f => posix.join("assets", ...f.split(sep))).sort(byCodePoint);
+  return readdirSync(assets, { recursive: true, encoding: "utf8" }).filter(f => HTML.test(f)).map(f => posix.join("assets", ...f.split(sep))).filter(f => shelf.has(f) && !shelf.strays(f)).sort(byCodePoint);
 }
 
 export function swappedOn(shelf: Shelf, swaps: Swaps): Shelf {
@@ -81,7 +100,7 @@ function fileNamed(ref: string): string {
 
 const isGap = ([type]: CSSToken) => type === TokenType.Whitespace || type === TokenType.Comment;
 
-function packNow(shelf: Shelf, page: string): Packed {
+export function packNow(shelf: Shelf, page: string): Packed {
   const files = new Set([page]), remote = new Set<string>(), wrong = new Set<string>();
   const inline = (given: string, trail: readonly string[], framed = false): string => {
     const ref = given.trim(), from = trail.at(-1)!;

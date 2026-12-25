@@ -180,6 +180,14 @@ describe("写坏了报清楚，拼装和转 PPTX 都停下", () => {
     for (const command of ["build", "pptx"]) expect(said(dir, [command, dir], env)).toContain(`${HTML} 没有静止图`);
     expect(pictures(dir, env)).toEqual([]);
   });
+
+  test("没有浏览器时，两种语言的稿子只提醒一句缺静止图：不说图找不到，也不说英文页还有中文", () => {
+    const dir = deck([{ zh: { blocks: [demo({ poster: undefined, desc: "演示" })] }, en: { blocks: [demo({ poster: undefined, rot: 30 })] } }]), env = noBrowser();
+    put(dir, { "deck.forge": JSON.stringify({ ...DECK, langs: ["zh", "en"], master: { zh: [], en: [] } }) });
+    for (const args of [["build", dir], ["pptx", dir], ["pptx", dir, "--lang", "en"]]) {
+      expect(said(dir, args, env).split("\n").filter(line => line.includes("注意"))).toEqual([expect.stringContaining(`${HTML} 没有静止图`)]);
+    }
+  });
 });
 
 test("只退一页：现在没有的 HTML、它引的文件和 poster 跟着回来", () => Service.use(async deck => {
@@ -278,6 +286,24 @@ describe("加网页块、配静止图，写进稿子文件", () => {
   }, { "assets/a.htm": "<p>", "assets/web/in/two.html": "<p>" }).then(() => Service.use(async deck => {
     expect((await deck.call("GET", "/api/webs")).status).toBe(403);
   }, () => {}, "10.0.0.8")));
+
+  test("列出来的只有这份稿子自己的网页：指到稿子外面的链接、名字像网页的文件夹都不算，外面的内容读不出来；用别的网址打开也不给", () => {
+    const outside = tempDir("forge-outside-");
+    writeFileSync(join(outside, "secret.html"), "<!doctype html>外面的字");
+    return using(async deck => {
+      symlinkSync(join(outside, "secret.html"), join(deck.dir, "assets/web/out.html"));
+      symlinkSync(outside, join(deck.dir, "assets/away"));
+      symlinkSync(join(outside, "none.html"), join(deck.dir, "assets/web/gone.html"));
+      symlinkSync(join(deck.dir, HTML), join(deck.dir, "assets/web/same.html"));
+      mkdirSync(join(deck.dir, "assets/web/folder.html"));
+      expect((await deck.call("GET", "/api/webs")).body).toEqual({ files: [HTML, "assets/web/same.html"] });
+      for (const file of ["assets/web/out.html", "assets/away/secret.html", "assets/web/gone.html", "assets/web/folder.html"]) {
+        expect([file, (await deck.call("GET", `/api/webs?file=${file}`)).status]).toEqual([file, 404]);
+        expect([file, (await deck.change(SUMMARY, "add", { value: { kind: "html", html: file } })).status]).toEqual([file, 409]);
+      }
+      for (const ask of ["", `?file=${HTML}`]) expect((await fetch(`${deck.base}/api/webs${ask}`, { headers: { host: "evil.example" } })).status).toBe(403);
+    });
+  });
 
   test("加完转 PPTX：配了静止图的是同一个位置、同样大小的那张图；没配又截不成的写着缺静止图，拼和转都过，提醒还在", () => using(async deck => {
     const id = await added(deck, { bbox: [100, 120, 400, 200] }), out = join(deck.dir, "out.pptx");

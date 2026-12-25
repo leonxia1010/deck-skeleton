@@ -149,4 +149,34 @@ describe("开着本地服务", () => {
     await server.get("/api/mtime");
     expect([await stillOn(server), deck.browsers.length]).toEqual([true, 2]);
   });
+
+  test("一次保存里网页块改了八回大小：只按最后的大小截一张，存完页面上就是它；不改大小的一次保存不开浏览器", async () => {
+    await using deck = Stills.with(demo());
+    const server = await deck.serve();
+    const save = async (boxes: number[][]) => {
+      let { rev } = (await server.get(`/api/page?file=${PAGE}`)).body, polled: Promise<unknown> | undefined;
+      for (const [k, value] of boxes.entries()) {
+        const done = await server.post("/api/edit", { file: PAGE, rev, lang: "zh", id: "demo", op: "bbox", value });
+        expect(done.status).toBe(200);
+        rev = done.body.rev;
+        if (k === 3) polled = server.get("/api/mtime");
+      }
+      expect(await stillOn(server)).toBe(true);
+      await polled;
+      expect((await server.get("/api/mtime")).body.error).toBe("");
+    };
+    expect(deck.browsers).toHaveLength(1);
+    await save(Array.from({ length: 8 }, (_, k) => [100, 120, 410 + k * 10, 200]));
+    expect([deck.browsers.length, deck.cached]).toEqual([2, [expect.stringMatching(/-960x400\.png$/)]]);
+    await save(Array.from({ length: 8 }, (_, k) => [100 + k * 5, 120, 480, 200]));
+    expect(deck.browsers).toHaveLength(2);
+  });
+
+  test("存完没有人再看，过一会儿也会拼好、截好", async () => {
+    await using deck = Stills.with(demo());
+    const server = await deck.serve();
+    for (const width of [500, 520]) await change(server, "bbox", { value: [100, 120, width, 200] });
+    await until("按最后的大小截好", async () => deck.cached.some(name => name.endsWith("-1040x400.png")));
+    expect(deck.browsers).toHaveLength(2);
+  });
 });

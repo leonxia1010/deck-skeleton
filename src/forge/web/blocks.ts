@@ -61,6 +61,7 @@ function renderBlock(block: Block, ctx: Context, web: Web, path: string): string
 }
 
 function draw(kind: string | null, block: Block, ctx: Context, web: Web): Part | null {
+  if (kind === "rect" && typeof block._web === "string") return webHost(block, stillMissing(block));
   if (kind !== null && SHAPES.has(kind)) return shape(kind, block, ctx, web);
   if (kind === "image") return webHost(block, image(block, ctx, web));
   if (kind === "line") return line(block, ctx, web);
@@ -79,6 +80,11 @@ function draw(kind: string | null, block: Block, ctx: Context, web: Web): Part |
   }
   warn(ctx, `${reason}; a placeholder was drawn instead`);
   return placeholder(bbox, kind ?? "?");
+}
+
+function stillMissing(block: Block): Part | null {
+  const bbox = resolveBbox(block);
+  return bbox === null ? null : placeholder(bbox, str(block.rect!));
 }
 
 function webHost(block: Block, still: Part | null): Part | null {
@@ -109,7 +115,7 @@ function wrap(block: Block, kind: string, part: Part): string {
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;
 }
 
-export const KEPT_LABEL = /<div class="b" data-kind="keep"[^>]*><div class="ph"[^>]*>[^<]*<\/div>/g;
+export const PLACEHOLDER_LABEL = /<div class="ph"[^>]*>[^<]*<\/div>/g;
 
 function keep(block: Block): Part | null {
   const bbox = resolveBbox(block);
