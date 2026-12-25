@@ -26,11 +26,11 @@ export type Layer = Readonly<{
 }>;
 
 type Rgb = readonly [r: number, g: number, b: number];
-type Tone = Readonly<{ name: SchemeColor | null; rgb: Rgb; alpha: number }>;
+export type Tone = Readonly<{ name: SchemeColor | null; rgb: Rgb; alpha: number }>;
 type Frame = Readonly<{ sx: number; sy: number; dx: number; dy: number }>;
 type Box = readonly [x: number, y: number, w: number, h: number];
 type Placed = Readonly<{ box: Box; rot: number; flipH: boolean; flipV: boolean }>;
-type Fill =
+export type Fill =
   | Readonly<{ kind: "paint"; paint: string }>
   | Readonly<{ kind: "none" }>
   | Readonly<{ kind: "group" }>
@@ -38,7 +38,7 @@ type Fill =
   | Readonly<{ kind: "unsupported"; what: string }>;
 type Geometry = Readonly<{ kind: "preset"; name: string; adjust: Readonly<Record<string, string>> }> | Readonly<{ kind: "custom"; definition: ShapeDef }>;
 type Text = Readonly<{ content: Json; props: JsonObject }>;
-type Draft = { [key: string]: Json };
+export type Draft = { [key: string]: Json };
 export type PageMode = Readonly<{ read: ShapeReader; imageDir: string }>;
 export type Reader = Readonly<{
   presentation: Presentation;
@@ -96,10 +96,10 @@ const FRAMES: Readonly<Record<string, string>> = {
   "http://schemas.openxmlformats.org/drawingml/2006/diagram": "SmartArt",
 };
 const EFFECTS: Readonly<Record<string, string>> = { glow: "发光", softEdge: "柔化边缘", reflection: "倒影", innerShdw: "内阴影", prstShdw: "预设阴影", blur: "模糊", fillOverlay: "填充叠加" };
-const FILL_NAMES = new Set(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"]);
+export const FILL_NAMES = new Set(["noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill"]);
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
-const number = (element: Element | undefined, name: string, fallback = 0) => {
+export const number = (element: Element | undefined, name: string, fallback = 0) => {
   const value = element?.getAttribute(name);
   return value ? Number(value) : fallback;
 };
@@ -238,12 +238,12 @@ export function nonVisual(element: Element): Readonly<{ name: string; hidden: bo
   return { name: properties?.getAttribute("name") ?? "", hidden: yes(properties, "hidden"), placeholder: !!(visual && find(visual, "p:ph")) };
 }
 
-function label(element: Element, scope: Scope): string {
+export function label(element: Element, scope: Scope): string {
   const { name } = nonVisual(element);
   return name ? `${scope.where}里的「${name}」` : `${scope.where}里的一个形状`;
 }
 
-function placed(xfrm: Element | undefined, frame: Frame): Placed | null {
+export function placed(xfrm: Element | undefined, frame: Frame): Placed | null {
   if (!xfrm) return null;
   const [offset, extent] = [find(xfrm, "a:off"), find(xfrm, "a:ext")];
   const box: Box = [number(offset, "x") * frame.sx + frame.dx, number(offset, "y") * frame.sy + frame.dy, number(extent, "cx") * frame.sx, number(extent, "cy") * frame.sy];
@@ -470,7 +470,7 @@ export function background(root: Element, scope: Scope, reader: Reader): Backgro
   return null;
 }
 
-function styleEntry(reader: Reader, list: Tag, index: number): Element | undefined {
+export function styleEntry(reader: Reader, list: Tag, index: number): Element | undefined {
   if (index < 1) return undefined;
   const found = reader.format && find(reader.format, list);
   return found && elements(found)[index - 1];
@@ -491,7 +491,7 @@ const FILLS: Readonly<Record<string, (element: Element, reader: Reader, placehol
   grpFill: () => ({ kind: "group" }),
 };
 
-function readFill(element: Element, reader: Reader, placeholder: Tone | null | undefined): Fill {
+export function readFill(element: Element, reader: Reader, placeholder: Tone | null | undefined): Fill {
   return (FILLS[element.localName ?? ""] ?? (() => ({ kind: "none" }) as Fill))(element, reader, placeholder);
 }
 
@@ -510,8 +510,10 @@ function fillOf(properties: Element | undefined, style: Element | undefined, sco
 }
 
 function lineOf(properties: Element | undefined, style: Element | undefined, reader: Reader): JsonObject {
-  const own = properties && find(properties, "a:ln");
-  const reference = style && find(style, "a:lnRef");
+  return strokeOf(properties && find(properties, "a:ln"), style && find(style, "a:lnRef"), reader);
+}
+
+export function strokeOf(own: Element | undefined, reference: Element | undefined, reader: Reader): JsonObject {
   const base = reference && styleEntry(reader, "a:lnStyleLst", number(reference, "idx"));
   const ownFill = own && elements(own).find(child => FILL_NAMES.has(child.localName ?? ""));
   const fill = ownFill ?? (base && elements(base).find(child => FILL_NAMES.has(child.localName ?? "")));
@@ -551,12 +553,21 @@ function textOf(element: Element, style: Element | undefined, scope: Scope, read
   return bodyText(body, fontRef, scope, reader, where);
 }
 
-export function bodyText(body: Element, fontRef: FontRef, scope: Scope, reader: Reader, where: string): Text {
+export function paragraphsIn(body: Element, fontRef: FontRef, scope: Scope, reader: Reader, where: string): Draft[] {
   const properties = find(body, "a:bodyPr");
   const autofit = properties && find(properties, "a:normAutofit");
   const voice: Voice = { list: find(body, "a:lstStyle"), fontRef, scale: number(autofit, "fontScale", 100000) / 100000, tighter: number(autofit, "lnSpcReduction") / 100000, scope, where };
-  const paragraphs = findAll(body, "a:p").map(paragraph => paragraphOf(paragraph, voice, reader));
-  if (!paragraphs.some(paragraph => (paragraph.runs as JsonObject[]).some(run => run.field !== undefined || String(run.text ?? "").trim()))) return { content: "", props: {} };
+  return findAll(body, "a:p").map(paragraph => paragraphOf(paragraph, voice, reader));
+}
+
+export function isBlank(paragraphs: readonly JsonObject[]): boolean {
+  return !paragraphs.some(paragraph => (paragraph.runs as JsonObject[]).some(run => run.field !== undefined || String(run.text ?? "").trim()));
+}
+
+function bodyText(body: Element, fontRef: FontRef, scope: Scope, reader: Reader, where: string): Text {
+  const properties = find(body, "a:bodyPr");
+  const paragraphs = paragraphsIn(body, fontRef, scope, reader, where);
+  if (isBlank(paragraphs)) return { content: "", props: {} };
   const inset = reader.page ? sharedIndent(paragraphs, reader, where) : 0;
   const props: Draft = {
     v_alignment: ANCHOR[properties?.getAttribute("anchor") ?? "t"] ?? "top",
@@ -566,7 +577,7 @@ export function bodyText(body: Element, fontRef: FontRef, scope: Scope, reader: 
   const vertical = VERTICAL[properties?.getAttribute("vert") ?? ""];
   if (vertical) props.text_dir = vertical;
   if (!reader.page) return { content: paragraphs, props };
-  if (autofit) props.autofit = "text";
+  if (properties && find(properties, "a:normAutofit")) props.autofit = "text";
   else if (properties && find(properties, "a:spAutoFit")) props.autofit = "shape";
   if (number(properties, "numCol", 1) > 1) {
     props.columns = number(properties, "numCol");
@@ -579,11 +590,11 @@ export function bodyText(body: Element, fontRef: FontRef, scope: Scope, reader: 
 export type FontRef = Readonly<{ slot: string; tone: Tone | null }> | null;
 type Voice = Readonly<{ list: Element | undefined; fontRef: FontRef; scale: number; tighter: number; scope: Scope; where: string }>;
 
-function warnOnce(reader: Reader, message: string): void {
+export function warnOnce(reader: Reader, message: string): void {
   if (!reader.warnings.includes(message)) reader.warnings.push(message);
 }
 
-function sharedIndent(paragraphs: Draft[], reader: Reader, where: string): number {
+export function sharedIndent(paragraphs: Draft[], reader: Reader, where: string): number {
   const indents = paragraphs.map(({ indent }) => indent as readonly [left: number, first: number] | undefined);
   for (const paragraph of paragraphs) delete paragraph.indent;
   const told = indents.filter((_, index) => (paragraphs[index]!.runs as JsonObject[]).length);
@@ -798,7 +809,7 @@ function scheme(value: string, reader: Reader, placeholder: Tone | null | undefi
   return tone ? { ...tone, name: null } : null;
 }
 
-function toneIn(parent: Element, reader: Reader, placeholder: Tone | null | undefined): Tone | null {
+export function toneIn(parent: Element, reader: Reader, placeholder: Tone | null | undefined): Tone | null {
   const color = elements(parent).find(child => BASES[child.localName ?? ""]);
   if (!color) return null;
   const base = BASES[color.localName ?? ""]!(color, reader, placeholder);

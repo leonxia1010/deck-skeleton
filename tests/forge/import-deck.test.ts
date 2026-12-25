@@ -19,8 +19,7 @@ function same(document: Raw, assets: Record<string, Uint8Array> = {}): Raw[] {
 
 describe("画一遍、导入、再画一遍，两份 PPTX 逐块对得上", () => {
   for (const name of ["macros.forge", "simple.forge"]) test(name, () => {
-    const document: Raw = JSON.parse(readFileSync(join(FIXTURES, name), "utf8"));
-    same({ ...document, panels: document.panels.map((panel: Raw) => ({ ...panel, blocks: panel.blocks.filter((b: Raw) => b.table === undefined) })) });
+    same({ st: "18pt, #tx1", ...JSON.parse(readFileSync(join(FIXTURES, name), "utf8")) });
   });
 
   test("形状、线、图片、组：位置、填充、边线、虚线、箭头、圆角、阴影、透明度、旋转、翻转", () => {
@@ -166,6 +165,62 @@ describe("页面上的占位符是内容：没写的位置和写法照版式、�
     const pic = picture(4, "照片", [0, 0, 1, 1], "rId9").replace(/<p:spPr>.*<\/p:spPr>/, "<p:spPr/>").replace("<p:nvPr/>", '<p:nvPr><p:ph type="pic" idx="1"/></p:nvPr>');
     const [page] = made([{ shapes: pic, layout: 9, rels: rel("rId9", "image", "../media/dot.png") }]).pages;
     expect(page!.zh.blocks).toEqual([{ id: "b4", image: expect.stringMatching(/^assets\/pages\/[0-9a-f]{12}\.png$/), bbox: [141.13, 48.25, 432, 324] }]);
+  });
+});
+
+const TABLE = "http://schemas.openxmlformats.org/drawingml/2006/table";
+const grid = (properties: string, columns: readonly number[], rows: readonly string[][]) =>
+  `<a:tbl><a:tblPr${properties}</a:tblPr><a:tblGrid>${columns.map(w => `<a:gridCol w="${w * 12700}"/>`).join("")}</a:tblGrid>${rows.map(cells => `<a:tr h="${30 * 12700}">${cells.join("")}</a:tr>`).join("")}</a:tbl>`;
+const cell = (text: string, look = "", span = "") => `<a:tc${span}><a:txBody><a:bodyPr/><a:lstStyle/>${text ? words(text) : "<a:p/>"}</a:txBody><a:tcPr${look || "/>"}</a:tc>`.replace(/(<a:tcPr\/>)<\/a:tc>/, "$1</a:tc>");
+const scheme = (name: string) => `<a:solidFill><a:schemeClr val="${name}"/></a:solidFill>`;
+const border = (side: string, name: string, pt: number) => `<a:${side}><a:ln w="${pt * 12700}">${scheme(name)}</a:ln></a:${side}>`;
+const BANDED = `<a:tblStyle styleId="{AAAA0000-0000-0000-0000-000000000001}" styleName="带条纹"><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"/><a:schemeClr val="dk1"/></a:tcTxStyle><a:tcStyle><a:tcBdr>${["left", "right", "top", "bottom", "insideH", "insideV"].map(side => border(side, "lt1", 1)).join("")}</a:tcBdr><a:fill>${scheme("accent2")}</a:fill></a:tcStyle></a:wholeTbl><a:band1H><a:tcStyle><a:tcBdr/><a:fill>${scheme("accent3")}</a:fill></a:tcStyle></a:band1H><a:firstRow><a:tcTxStyle b="on"><a:fontRef idx="minor"/><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr>${border("bottom", "lt1", 3)}</a:tcBdr><a:fill>${scheme("accent1")}</a:fill></a:tcStyle></a:firstRow></a:tblStyle>`;
+
+describe("表格", () => {
+  test("画一遍、导入、再画一遍：合并的格、各边的线、底色、对齐、内边距、行高列宽", () => {
+    const [zh] = same(page([
+      { table: [
+        { tr: ["城市", "新店", { text: "开业", alignment: "right" }], fill: "#accent1", st: "bold, 14pt, #bg1" },
+        { tr: [{ text: "华东", rowspan: 2, v_alignment: "center" }, { runs: [{ text: "上海", st: "bold, #accent2" }, { text: " 4 家" }] }, "3 月"] },
+        { tr: [{ merged: true }, "杭州\n宁波", { text: "", fill: "#EEEEEE" }] },
+        { tr: [{ text: "合计 12 家", colspan: 3, margin: [20, 2, 3, 4], fill: "#40accent3" }, { merged: true }, { merged: true }] },
+      ], bbox: [40, 60, 480, 130], col_widths: [200, 120, 160], row_heights: [40, 30, 30, 30], bw_bottom: 0.75, bw_left: 1.5, stroke: "#tx2" },
+    ]));
+    expect(zh!.blocks[0].table[2].tr[0]).toEqual({ merged: true });
+    expect(zh!.blocks[0].table[3]).toMatchObject({ tr: [{ text: "合计 12 家", colspan: 3 }, { merged: true }, { merged: true }], margin: [20, 2, 3, 4] });
+    expect(zh!.blocks[0]).toMatchObject({ bbox: [40, 60, 480, 130], col_widths: [200, 120, 160], row_heights: [40, 30, 30, 30], stroke: "#tx2" });
+  });
+
+  test("表格样式：标题行、条纹、里外的线按样式来，格自己写的盖过样式；样式没写在文件里就点名", () => {
+    const id = (n: number) => `><a:tableStyleId>{AAAA0000-0000-0000-0000-00000000000${n}}</a:tableStyleId>`;
+    const rows = [[cell("城市"), cell("新店")], [cell("上海"), cell("4")], [cell("杭州", `>${scheme("accent6")}</a:tcPr>`), cell("2")]];
+    const at = [40, 60, 300, 90];
+    const back = made(
+      [{ shapes: frame(7, "门店", at, TABLE, grid(` firstRow="1" bandRow="1"${id(1)}`, [200, 100], rows)) }, { shapes: frame(8, "没样式", at, TABLE, grid(id(2), [200, 100], rows)) }],
+      undefined,
+      { "ppt/tableStyles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{AAAA0000-0000-0000-0000-000000000001}">${BANDED}</a:tblStyleLst>` },
+    );
+    const [banded, plain] = back.pages.map(page => page.zh.blocks[0]);
+    expect(banded).toEqual({
+      id: "b7",
+      table: [
+        { tr: ["城市", "新店"], fill: "#accent1", st: "18pt, bold, #bg1", bw_bottom: 3 },
+        { tr: ["上海", "4"], fill: "#accent3", st: "18pt, #tx1", bw_bottom: 1 },
+        { tr: [{ text: "杭州", fill: "#accent6" }, { text: "2", fill: "#accent2" }], st: "18pt, #tx1", bw_bottom: 1 },
+      ],
+      bbox: [40, 60, 300, 90], col_widths: [200, 100], row_heights: [30, 30, 30], stroke: "#bg1", bw_left: 1, bw_right: 1, bw_top: 1,
+    });
+    expect(plain.table[0]).toEqual(["城市", "新店"]);
+    expect(back.out).toContain("第 2 页里的「没样式」用的表格样式没有写在文件里，样式里的底色、边线和粗体没搬");
+    expect(back.out).not.toContain("第 1 页里的「门店」用的表格样式");
+  });
+
+  test("一格几种线色、虚线、竖排的字：照能写的写，点名改了什么", () => {
+    const side = (tag: string, color: string, pt: number, dash = "") => `<a:${tag} w="${pt * 12700}"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill>${dash}</a:${tag}>`;
+    const look = ` vert="vert270">${side("lnL", "FF0000", 1)}${side("lnB", "0000FF", 3, '<a:prstDash val="dash"/>')}</a:tcPr>`;
+    const back = made([{ shapes: frame(7, "杂", [10, 10, 100, 30], TABLE, grid(">", [100], [[cell("字", look)]])) }]);
+    expect(back.pages[0]!.zh.blocks[0]).toMatchObject({ stroke: "#0000FF", bw_left: 1, bw_bottom: 3 });
+    for (const said of ["有格的几条边线颜色不一样，一格只能有一种，用了最粗那条的", "的格线是虚线，搬成了实线", "有竖排的格，搬成了横排"]) expect(back.out).toContain(said);
   });
 });
 
