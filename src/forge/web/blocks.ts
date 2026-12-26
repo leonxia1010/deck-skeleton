@@ -14,7 +14,7 @@ import { renderChart } from "./chart.ts";
 import { renderTable } from "./table.ts";
 import { type Look, rectCss, textBoxHtml } from "./text.ts";
 
-export type Web = Readonly<{ look: Look; assetUrl: (path: string) => string; ids: { next: number }; prefix: string; mirror: readonly [x: number, y: number] }>;
+export type Web = Readonly<{ look: Look; assetUrl: (path: string) => string; ids: { next: number }; prefix: string; mirror: readonly [x: number, y: number]; spare: Readonly<Record<string, string>> }>;
 export type Part = Readonly<{ rect: BBox | null; inner: string; transform?: string }>;
 
 const MIME: Readonly<Record<string, string>> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml", tif: "image/tiff", tiff: "image/tiff" };
@@ -229,19 +229,20 @@ function image(block: Block, ctx: Context, web: Web): Part | null {
   const source = block.image!;
   const path = typeof source === "string" && source ? resolve(source, ctx) : null;
   const label = truthy(block.desc ?? null) ? str(block.desc!) : str(source).slice(str(source).lastIndexOf("/") + 1);
-  if (path === null) {
+  const drawing = path === null ? web.spare[str(source)] : path.toLowerCase().endsWith(".svg") ? decodeUtf8(readFileSync(path)) : undefined;
+  if (path === null && drawing === undefined) {
     warn(ctx, `image not found: ${repr(source)}${leadsOut(source, ctx)}; a placeholder was drawn instead`);
     return placeholder(bbox, label);
   }
   let src: string;
-  if (path.toLowerCase().endsWith(".svg")) {
+  if (drawing !== undefined) {
     const solid = (key: "stroke" | "fill") => {
       const given = paint(ctx, key);
       return given !== null && !isGradient(given) ? `#${rgbOf(given, ctx.env.scheme)}` : null;
     };
-    const markup = recolor(decodeUtf8(readFileSync(path)).replace(/\r\n?/g, "\n"), solid("stroke"), solid("fill"));
+    const markup = recolor(drawing.replace(/\r\n?/g, "\n"), solid("stroke"), solid("fill"));
     src = `data:image/svg+xml;base64,${Buffer.from(markup).toString("base64")}`;
-  } else src = web.assetUrl(path);
+  } else src = web.assetUrl(path!);
   const clip: JsonObject = isObject(block.clip) ? block.clip : {};
   const frame = resolveBbox(clip) ?? bbox;
   const [width, height] = [frame[2], frame[3]];

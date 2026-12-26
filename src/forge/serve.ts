@@ -18,7 +18,7 @@ import { Drawing, revsOf, type Seen } from "./drawn.ts";
 import { deckRaw, type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
 import { frameOf } from "./frame.ts";
 import { NotImported } from "./import.ts";
-import { COMPONENTS, LOOKS } from "./kit.ts";
+import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
 import { Lent } from "./lent.ts";
 import { noteDiff } from "./note-diff.ts";
@@ -315,7 +315,7 @@ export class ForgeService {
   }
 
   private kit(name: string | null): object {
-    if (name === null) return { components: COMPONENTS.map(({ name, title }) => ({ name, title: title.zh })), looks: LOOKS.map(({ name, title, colors }) => ({ name, title: title.zh, colors })) };
+    if (name === null) return { components: COMPONENTS.map(({ name, title }) => ({ name, title: title.zh })), looks: LOOKS.map(({ name, title, colors }) => ({ name, title: title.zh, colors })), samples: SAMPLES.map(({ name, title }) => ({ name, title })) };
     const component = COMPONENTS.find(c => c.name === name);
     if (!component) throw new DeckError(`没有叫「${name}」的组件，刷新页面再挑`);
     const blocks = piecesFrom(deckRaw(this.root), component);
@@ -335,8 +335,8 @@ export class ForgeService {
       return { ...(done.change === null ? done : this.written(done)), raws: seenRaws(this.shown, done) };
     });
     if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
-      const { given, pages, ...seen } = preview(this.root, body, this.shown);
-      const drawn = seen.failed ? {} : pageHtml(loadDeck(this.root, false, given, pages.map(f => basename(f))), seen.file);
+      const { given, pages, spare, ...seen } = preview(this.root, body, this.shown);
+      const drawn = seen.failed ? {} : pageHtml(loadDeck(this.root, false, given, pages.map(f => basename(f))), seen.file, spare);
       return { ...drawn, ...seen, raws: Object.fromEntries(given) };
     });
     if (req.method === "POST" && path === "/api/asset") return this.changeSource(req, body => {

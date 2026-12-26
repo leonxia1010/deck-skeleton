@@ -15,7 +15,7 @@ import { chartAfter, type ChartEdit, chartIn, chartWhat, malformed, twinOf, whyN
 import { configOf, DECK_FILE, idMaker, type Json, type Raw } from "./deck.ts";
 import { formatForge, patchForge } from "./format.ts";
 import { type Frame, frameOf, isFrame, lineTo, reframe } from "./frame.ts";
-import { LOOKS, SAMPLES } from "./kit.ts";
+import { LOOKS, PHOTO, SAMPLES } from "./kit.ts";
 import { dressedIn } from "./kitfit.ts";
 import { addedWhat, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
 import { idsFor, type Pasted, PASTED, piecesFor, slotsOf, whyNotPaste } from "./paste.ts";
@@ -1357,9 +1357,9 @@ function written(root: string, given: Edit, shown: Shown): Done {
   return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
 }
 
-export type Preview = { file: string; raw: Raw; given: ReadonlyMap<string, Raw>; pages: string[]; added: { at: number; id: string; ids?: string[] }[]; failed: { at: number; error: string } | null };
+export type Preview = { file: string; raw: Raw; given: ReadonlyMap<string, Raw>; pages: string[]; added: { at: number; id: string; ids?: string[] }[]; failed: { at: number; error: string } | null; spare: Record<string, string> };
 
-type Desk = { docOf: (file: Json | undefined) => Doc; docs: ReadonlyMap<string, Doc>; pages: () => string[]; added: Preview["added"]; run: (ops: readonly Json[]) => Preview["failed"]; typeIn: (texts: readonly Json[]) => void };
+type Desk = { docOf: (file: Json | undefined) => Doc; docs: ReadonlyMap<string, Doc>; pages: () => string[]; added: Preview["added"]; spare: Preview["spare"]; run: (ops: readonly Json[]) => Preview["failed"]; typeIn: (texts: readonly Json[]) => void };
 
 function desk(root: string, home: string | undefined, shown: Shown): Desk {
   const docs = new Map<string, Doc>();
@@ -1368,13 +1368,14 @@ function desk(root: string, home: string | undefined, shown: Shown): Desk {
     if (!docs.has(file)) docs.set(file, load(root, { file }, shown));
     return docs.get(file)!;
   };
-  const added: Preview["added"] = [];
+  const added: Preview["added"] = [], spare: Preview["spare"] = {};
   let list = pagesNow(root);
   const turn = (op: Raw): void => {
     const e = parseEdit({ ...op, rev: op.rev ?? "-", pages: list }), deck = docOf(DECK_FILE);
     const next = turned(list, e, deck.raw, () => namesUsed(root, bothWays(readHistory(root))));
     if (next.some(p => p.text !== undefined)) {
       const raw = e.op === "page-copy" ? unmarked(structuredClone(docOf(e.of).raw)) : newPage(deck.raw, e.value as string | null, e.kit);
+      if (SAMPLES.find(s => s.name === e.kit)?.photo) spare[PHOTO.src] = PHOTO.svg;
       docs.set(e.file, { ...deck, file: e.file, part: partOf(e), rev: "-", text: "", raw });
     }
     if (e.op === "page-del" || e.op === "page-order") for (const [file, section] of turnsOf(list, e, next, f => docOf(f).raw)) mark(docOf(file), section);
@@ -1422,7 +1423,7 @@ function desk(root: string, home: string | undefined, shown: Shown): Desk {
       }
     }
   };
-  return { docOf, docs, pages: () => list, added, run, typeIn };
+  return { docOf, docs, pages: () => list, added, spare, run, typeIn };
 }
 
 function typedIn(body: Raw): Json[] {
@@ -1433,11 +1434,11 @@ function typedIn(body: Raw): Json[] {
 
 export function preview(root: string, body: Json, shown: Shown): Preview {
   if (!isRaw(body) || typeof body.file !== "string" || !Array.isArray(body.ops)) throw new BadRequest("要写 file 和 ops");
-  const file = body.file, texts = typedIn(body), { docOf, docs, pages, added, run, typeIn } = desk(root, file, shown);
+  const file = body.file, texts = typedIn(body), { docOf, docs, pages, added, spare, run, typeIn } = desk(root, file, shown);
   const failed = run(body.ops);
   const raw = failed ? (docs.get(file)?.raw ?? {}) : structuredClone(docOf(file).raw);
   if (!failed) typeIn(texts);
-  return { file, raw, given: new Map([...docs].map(([name, doc]) => [name, doc.raw])), pages: pages(), added, failed };
+  return { file, raw, given: new Map([...docs].map(([name, doc]) => [name, doc.raw])), pages: pages(), added, failed, spare };
 }
 
 export function storeAsset(root: string, body: Json): { src: string } {
