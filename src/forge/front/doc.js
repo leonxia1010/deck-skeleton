@@ -411,9 +411,18 @@ function overtaken(o) {
   return isNotes(o) && next >= 0 && rest[next].batch === o.batch && !rest.slice(0, next).some(isList);
 }
 function pictured(o) {
+  if (o.op === 'paste') return repictured(o);
   var last = o.op === 'image' || o.op === 'add' && o.value.kind === 'image' ? kinAfter(o).filter(function (x) { return x.op === 'image' && x.lang === o.lang; }).pop() : null;
   if (!last) return {};
   return o.op === 'image' ? { src: last.src, value: last.value } : last.src ? { value: Object.assign({}, o.value, { src: last.src }) } : {};
+}
+function repictured(o) {
+  var ids = madeBy(o), blocks = Object.assign({}, o.value.blocks), swaps = ops.slice(ops.indexOf(o) + 1).filter(function (x) { return x.op === 'image' && x.src && ids.indexOf(x.id) >= 0 && sameWhere(x, o); });
+  swaps.forEach(function (x) {
+    var k = ids.indexOf(x.id), was = blocks[x.lang][k].image;
+    Object.keys(blocks).forEach(function (lang) { blocks[lang] = blocks[lang].map(function (b, n) { return n === k && b.image === was ? Object.assign({}, b, { image: x.src }) : b; }); });
+  });
+  return swaps.length ? { value: Object.assign({}, o.value, { blocks: blocks }) } : {};
 }
 function kinAfter(o) { return ops.slice(ops.indexOf(o) + 1).filter(function (x) { return x.id != null && x.id === o.id && sameWhere(x, o); }); }
 function handBack() {
