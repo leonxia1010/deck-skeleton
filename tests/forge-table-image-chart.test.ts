@@ -288,6 +288,20 @@ describe("转 PPT 的图表", () => {
     for (const chart of charts) expect(findAll(chart, ".//c:axId").every(node => Number(node.getAttribute("val")) > 0)).toBe(true);
   });
 
+  test("堆叠和横条图：方向、摆法、两条轴的位置、标签不写堆叠图不认的位置", () => {
+    const data = { table: [["k", "A", "B"], ["x", 4, 2], ["y", -2, 6]] };
+    const made = (look: Record<string, unknown>) => {
+      const rendered = render([{ chart: { type: "bar", data, series: [{ value: "A", labels: { position: "outside" } }, "B"], ...look }, chart_engine: "mso", bbox: [0, 0, 300, 200] }]);
+      expect(rendered.warnings).toEqual([]);
+      const chart = chartSpace(rendered, shapes(rendered.slide)[0]!), area = "c:chart/c:plotArea", val = (path: string) => find(chart, path)?.getAttribute("val");
+      return [...["barDir", "grouping", "overlap", "ser/c:dLbls/c:dLblPos"].map(name => val(`${area}/c:barChart/c:${name}`)), val(`${area}/c:catAx/c:axPos`), val(`${area}/c:valAx/c:axPos`), find(chart, `${area}/c:valAx/c:numFmt`)?.getAttribute("formatCode")];
+    };
+    expect(made({})).toEqual(["col", "clustered", undefined, "outEnd", "b", "l", undefined]);
+    expect(made({ stacked: true })).toEqual(["col", "stacked", "100", undefined, "b", "l", undefined]);
+    expect(made({ horizontal: true })).toEqual(["bar", "clustered", undefined, "outEnd", "l", "b", undefined]);
+    expect(made({ horizontal: true, stacked: "percent" })).toEqual(["bar", "percentStacked", "100", undefined, "l", "b", "0%"]);
+  });
+
   test("没有数据的图表跳过", () => {
     const { slide, warnings } = render([{ chart: { type: "bar" }, chart_engine: "mso", bbox: [0, 0, 100, 50] }]);
     expect(shapes(slide)).toHaveLength(0);

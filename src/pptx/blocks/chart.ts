@@ -12,12 +12,22 @@ import type { ShapeTree } from "./index.ts";
 import { drawPlaceholder, finish } from "./shapes.ts";
 
 export type SeriesSpec = Readonly<{ name: string; column: number; spec: JsonObject }>;
+export type Bars = Readonly<{ horizontal: boolean; stacked: "no" | "sum" | "percent" }>;
+export type Marker = Readonly<{ symbol: (typeof SYMBOLS)[number]; size: number; fill: Paint | null; stroke: Paint | null }>;
 
 export const TYPES: Readonly<Record<string, ChartKind>> = { bar: "column", column: "column", line: "line", area: "area", pie: "pie", doughnut: "doughnut" };
 export const ROUND = new Set(["pie", "doughnut"]);
+export const SYMBOLS = ["circle", "square", "diamond", "triangle", "x", "plus", "star", "dash", "dot"] as const;
+export const MARKER_SIZE = 5;
+const MARKER_RANGE = [2, 72] as const;
+export const ACCENTS = 6;
+const GRID = "#D9D9D9";
+const PERCENT = "0%";
+const FULL_OVERLAP = "100";
 const POSITIONED_LABELS = new Set(["bar", "column", "pie"]);
 const LEGEND_POSITIONS: Readonly<Record<string, string>> = { right: "r", left: "l", top: "t", bottom: "b" };
 const LABEL_POSITIONS: Readonly<Record<string, string>> = { outside: "outEnd", inside: "inEnd", center: "ctr" };
+const GROUPINGS: Readonly<Record<Bars["stacked"], string>> = { no: "clustered", sum: "stacked", percent: "percentStacked" };
 const LEGEND_RIGHT = "r";
 const DEFAULT_GAP = 150n;
 const GAP_RANGE = [0n, 500n] as const;
@@ -26,11 +36,13 @@ const POINT_INDEX_RANGE = [0n, 4294967295n] as const;
 const EMU_PER_POINT = 12700;
 const EMU_PER_CENTIPOINT = 127n;
 const LINE_WIDTH = 2.25;
+export const THIN = 0.75;
 const FIRST_AXIS_ID = 100001;
 const PLOT_TAGS: readonly Tag[] = ["c:barChart", "c:lineChart", "c:areaChart", "c:pieChart", "c:doughnutChart"];
 
 const CHART_SEQUENCE: readonly Tag[] = ["c:title", "c:autoTitleDeleted", "c:pivotFmts", "c:view3D", "c:floor", "c:sideWall", "c:backWall", "c:plotArea", "c:legend", "c:plotVisOnly", "c:dispBlanksAs", "c:showDLblsOverMax", "c:extLst"];
 const SERIES_SEQUENCE: readonly Tag[] = ["c:idx", "c:order", "c:tx", "c:spPr", "c:invertIfNegative", "c:pictureOptions", "c:marker", "c:explosion", "c:dPt", "c:dLbls", "c:trendline", "c:errBars", "c:cat", "c:val", "c:xVal", "c:yVal", "c:shape", "c:smooth", "c:bubbleSize", "c:bubble3D", "c:extLst"];
+const MARKER_SEQUENCE: readonly Tag[] = ["c:symbol", "c:size", "c:spPr", "c:extLst"];
 const POINT_SEQUENCE: readonly Tag[] = ["c:idx", "c:invertIfNegative", "c:marker", "c:bubble3D", "c:explosion", "c:spPr", "c:pictureOptions", "c:extLst"];
 const LABELS_SEQUENCE: readonly Tag[] = ["c:dLbl", "c:numFmt", "c:spPr", "c:txPr", "c:dLblPos", "c:showLegendKey", "c:showVal", "c:showCatName", "c:showSerName", "c:showPercent", "c:showBubbleSize", "c:separator", "c:showLeaderLines", "c:leaderLines", "c:extLst"];
 const BAR_SEQUENCE: readonly Tag[] = ["c:barDir", "c:grouping", "c:varyColors", "c:ser", "c:dLbls", "c:gapWidth", "c:overlap", "c:serLines", "c:axId", "c:extLst"];
@@ -92,14 +104,61 @@ export function renderChart(shapes: ShapeTree, block: Block, ctx: Context): void
   getOrAddIn(chart, "c:autoTitleDeleted", CHART_SEQUENCE).setAttribute("val", "1");
   applyFont(defaultRunProperties(find(chartSpace, "c:txPr")!), ctx.style);
   const plot = elements(find(chart, "c:plotArea")!).find(isPlot)!;
+  const bars = barsOf(kind, spec, ctx);
+  if (bars && (bars.horizontal || bars.stacked !== "no")) arrange(plot, bars);
   findAll(plot, "c:ser")
     .slice(0, seriesSpecs.length)
-    .forEach((series, index) => styleSeries(series, seriesSpecs[index]!.spec, kind));
+    .forEach((series, index) => styleSeries(series, seriesSpecs[index]!.spec, kind, bars, markerOf(seriesSpecs[index]!.spec, index, kind, ctx)));
   const gap = spec.bar_gap;
   if ((kind === "bar" || kind === "column") && (typeof gap === "number" || typeof gap === "boolean")) setGapWidth(plot, toInt(gap));
-  if (!ROUND.has(kind)) styleAxes(chart, spec.axes);
+  if (!ROUND.has(kind)) styleAxes(chart, spec.axes, bars);
   styleLegend(chart, spec.legend, ROUND.has(kind) || seriesSpecs.length > 1);
   finish(frame, block, "chart", bbox, ctx);
+}
+
+export function barsOf(kind: string, spec: JsonObject, ctx: Context): Bars | null {
+  const upright = kind === "bar" || kind === "column";
+  const stray = ["horizontal", "stacked"].filter(key => truthy(spec[key] ?? null));
+  if (!upright && stray.length) warn(ctx, `chart ${stray.join(", ")} only works on bar and column; ignored for ${kind}`);
+  if (!upright) return null;
+  const stacked = spec.stacked ?? false;
+  if (typeof stacked !== "boolean" && stacked !== "percent") warn(ctx, `chart stacked must be true or "percent", not ${repr(stacked)}; ignored`);
+  return { horizontal: truthy(spec.horizontal ?? null), stacked: stacked === "percent" ? "percent" : stacked === true ? "sum" : "no" };
+}
+
+export function markerOf(spec: JsonObject, index: number, kind: string, ctx: Context): Marker | null {
+  const given = spec.marker ?? false;
+  if (!truthy(given)) return null;
+  if (kind !== "line") {
+    warn(ctx, "series marker only works on line; ignored");
+    return null;
+  }
+  const look = isObject(given) ? given : {}, { symbol = "circle", size = MARKER_SIZE } = look;
+  const known = SYMBOLS.find(name => name === symbol);
+  if (!known) warn(ctx, `marker symbol ${repr(symbol)} is not one of ${SYMBOLS.join(", ")}; a circle was drawn`);
+  const own = paintOf(spec.fill) ?? parsePaint(`#accent${(index % ACCENTS) + 1}`)!;
+  const [least, most] = MARKER_RANGE, points = typeof size === "number" ? Math.min(most, Math.max(least, Math.round(size))) : MARKER_SIZE;
+  return { symbol: known ?? "circle", size: points, fill: look.fill === "none" ? null : (paintOf(look.fill) ?? own), stroke: look.stroke === "none" ? null : (paintOf(look.stroke) ?? own) };
+}
+
+export function gridOf(axes: Json | undefined): Paint | null {
+  const y = isObject(axes) && isObject(axes.y) ? axes.y : {}, grid = y.grid ?? false;
+  return truthy(grid) ? parsePaint(typeof grid === "string" ? grid : GRID) : null;
+}
+
+function arrange(plot: Element, { horizontal, stacked }: Bars): void {
+  getOrAddIn(plot, "c:barDir", BAR_SEQUENCE).setAttribute("val", horizontal ? "bar" : "col");
+  getOrAddIn(plot, "c:grouping", BAR_SEQUENCE).setAttribute("val", GROUPINGS[stacked]);
+  if (stacked !== "no") getOrAddIn(plot, "c:overlap", BAR_SEQUENCE).setAttribute("val", FULL_OVERLAP);
+}
+
+function drawMarker(series: Element, { symbol, size, fill, stroke }: Marker): void {
+  const marker = getOrAddIn(series, "c:marker", SERIES_SEQUENCE), doc = series.ownerDocument!;
+  getOrAddIn(marker, "c:symbol", MARKER_SEQUENCE).setAttribute("val", symbol);
+  getOrAddIn(marker, "c:size", MARKER_SEQUENCE).setAttribute("val", String(size));
+  const look = getOrAddIn(marker, "c:spPr", MARKER_SEQUENCE);
+  look.appendChild(fillElement(doc, fill));
+  sub(look, "a:ln", { w: emu(THIN) }).appendChild(fillElement(doc, stroke));
 }
 
 function isPlot(node: Element): boolean {
@@ -204,10 +263,11 @@ function defaultRunProperties(properties: Element): Element {
   return getOrAdd(paragraphProperties, "a:defRPr", ["a:extLst"]);
 }
 
-function styleSeries(series: Element, spec: JsonObject, kind: string): void {
+function styleSeries(series: Element, spec: JsonObject, kind: string, bars: Bars | null, marker: Marker | null): void {
   const asLine = kind === "line";
   const fill = paintOf(spec.fill);
   if (fill !== null) setFill(series, SERIES_SEQUENCE, fill, asLine);
+  if (marker) drawMarker(series, marker);
   const points = spec.points;
   for (const point of Array.isArray(points) ? (points as readonly Json[]) : []) {
     const pointFill = isObject(point) ? paintOf(point.fill) : null;
@@ -226,7 +286,8 @@ function styleSeries(series: Element, spec: JsonObject, kind: string): void {
     numberFormat.setAttribute("sourceLinked", "0");
   }
   const position = lookup(LABEL_POSITIONS, Object.hasOwn(labels, "position") ? labels.position! : "");
-  if (position !== undefined && POSITIONED_LABELS.has(kind)) getOrAddIn(dataLabels, "c:dLblPos", LABELS_SEQUENCE).setAttribute("val", position);
+  const outside = position === LABEL_POSITIONS.outside && bars !== null && bars.stacked !== "no";
+  if (position !== undefined && POSITIONED_LABELS.has(kind) && !outside) getOrAddIn(dataLabels, "c:dLblPos", LABELS_SEQUENCE).setAttribute("val", position);
   const font = defaultRunProperties(textProperties(dataLabels, after(LABELS_SEQUENCE, "c:txPr")));
   applyFont(font, parseSt(labels.st));
 }
@@ -258,12 +319,20 @@ function setSolidColor(parent: Element, choices: readonly Tag[], successors: rea
   else changeTo(solid, "a:srgbClr", COLOR_TAGS, []).setAttribute("val", color.rgb);
 }
 
-function styleAxes(chart: Element, axes: Json | undefined): void {
+function styleAxes(chart: Element, axes: Json | undefined, bars: Bars | null): void {
   const given = isObject(axes) ? axes : {};
   const plotArea = find(chart, "c:plotArea")!;
   const valueAxis = find(plotArea, "c:valAx")!;
   const categoryAxis = find(plotArea, "c:catAx") ?? find(plotArea, "c:dateAx") ?? valueAxis;
   removeChildren(valueAxis, ["c:majorGridlines"]);
+  const grid = gridOf(axes);
+  if (grid) sub(sub(getOrAddIn(valueAxis, "c:majorGridlines", VALUE_AXIS_SEQUENCE), "c:spPr"), "a:ln", { w: emu(THIN) }).appendChild(fillElement(chart.ownerDocument!, grid));
+  if (bars?.horizontal) for (const [axis, side] of [[categoryAxis, "l"], [valueAxis, "b"]] as const) getOrAddIn(axis, "c:axPos", axisSequence(axis)).setAttribute("val", side);
+  if (bars?.stacked === "percent") {
+    const format = getOrAddIn(valueAxis, "c:numFmt", VALUE_AXIS_SEQUENCE);
+    format.setAttribute("formatCode", PERCENT);
+    format.setAttribute("sourceLinked", "0");
+  }
   for (const [key, axis] of [["x", categoryAxis], ["y", valueAxis]] as const) {
     const spec = given[key];
     if (!isObject(spec)) continue;

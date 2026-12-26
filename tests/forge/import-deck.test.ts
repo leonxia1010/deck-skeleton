@@ -323,13 +323,14 @@ describe("PowerPoint 自己的图表", () => {
         series: [{ value: "门店", fill: "#FF0000", points: [{ index: 1, fill: "#00FF00" }], labels: { position: "inside", format: "0.0" } }, "门店 2", { value: "系列 3", fill: "#00FFFFFF" }],
         bar_gap: 80,
         legend: { position: "bottom" },
-        axes: { y: { max: 20 } },
+        axes: { y: { grid: "#898989", max: 20 } },
       },
       bbox: [100, 123.76, 400, 176.24],
       st: "11pt, #tx1",
     });
     expect(title).toEqual({ id: "b5_2", tbox: "新店数", bbox: [100, 100, 400, 23.76], alignment: "center", v_alignment: "center", st: "13.2pt, #tx1" });
-    for (const said of ["「图」有两组数据都叫「门店」，后一组改叫「门店 2」", "「图」这张图表里的网格线没搬"]) expect(back.out).toContain(said);
+    expect(back.out).toContain("「图」有两组数据都叫「门店」，后一组改叫「门店 2」");
+    expect(back.out).not.toContain("网格线");
     expect(back.out).toContain("第 1 页：搬了 3 块");
   });
 
@@ -347,8 +348,8 @@ describe("PowerPoint 自己的图表", () => {
   test("forge 画不出的几种：点名是哪种图，放虚线框，旁边的块不受影响", () => {
     const ser = (n: number) => `<c:ser><c:idx val="${n}"/>${strings("cat", ["甲"])}${numbers("val", ["3"])}</c:ser>`;
     const plots: readonly (readonly [plot: string, why: string])[] = [
-      [`<c:barChart><c:barDir val="bar"/>${ser(0)}</c:barChart>`, "横条图"],
-      [`<c:barChart><c:barDir val="col"/><c:grouping val="stacked"/>${ser(0)}${ser(1)}</c:barChart>`, "堆叠的图表"],
+      [`<c:lineChart><c:grouping val="stacked"/>${ser(0)}${ser(1)}</c:lineChart>`, "堆叠的折线图"],
+      [`<c:areaChart><c:grouping val="percentStacked"/>${ser(0)}${ser(1)}</c:areaChart>`, "堆叠的面积图"],
       [`<c:scatterChart>${ser(0)}</c:scatterChart>`, "散点图"],
       [`<c:barChart><c:barDir val="col"/>${ser(0)}</c:barChart><c:lineChart>${ser(1)}</c:lineChart>`, "几种图叠在一起的图表"],
       ['<c:barChart><c:barDir val="col"/></c:barChart>', "没有数据的图表"],
@@ -358,7 +359,55 @@ describe("PowerPoint 自己的图表", () => {
       expect(back.out).toContain(`没搬：第 ${k + 1} 页的「图」，${why}`);
       expect(back.pages[k]!.zh.blocks).toMatchObject([{ rect: `${why}「图」没搬过来`, bbox: [100, 100, 400, 200], for: ["internal"] }, { bbox: [10, 10, 50, 20] }]);
     });
-    expect(back.pages[5]!.zh.blocks[0].chart.type).toBe("bar");
+    expect(back.pages[5]!.zh.blocks[0].chart).toMatchObject({ type: "bar", stacked: true });
+  });
+
+  const QUIET = AXES.replace("<c:majorGridlines/>", "").replaceAll('<c:delete val="0"/>', '<c:delete val="0"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/>');
+  const TITLED = '<c:autoTitleDeleted val="1"/>';
+  const two = [0, 1].map(n => `<c:ser><c:idx val="${n}"/>${strings("tx", [["直营", "加盟"][n]!])}${strings("cat", ["甲", "乙"])}${numbers("val", ["3", "-1"])}</c:ser>`).join("");
+
+  test("横条图、堆叠的、百分百堆叠的柱状图和横条图都搬，转出去再导进来一个字不差", () => {
+    const bars = (way: string, grouping: string, overlap: string, axes = QUIET) => chartPart(`<c:barChart><c:barDir val="${way}"/><c:grouping val="${grouping}"/>${two}${overlap && `<c:overlap val="${overlap}"/>`}</c:barChart>${axes}`, TITLED);
+    const percent = QUIET.replace(/(<c:valAx>.*?<c:delete val="0"\/>)/, '$1<c:numFmt formatCode="0%" sourceLinked="0"/>');
+    const back = charts([bars("bar", "clustered", ""), bars("col", "stacked", "100"), bars("bar", "stacked", "100"), bars("col", "percentStacked", "100", percent), bars("bar", "percentStacked", "100"), bars("col", "stacked", "50"), bars("bar", "stacked", ""), bars("col", "clustered", "-20").replace('<c:grouping val="clustered"/>', "")]);
+    const said = (raw: Raw) => { const { horizontal, stacked } = raw.zh.blocks[0].chart; return [horizontal, stacked]; };
+    expect(back.pages.map(said)).toEqual([[true, undefined], [undefined, true], [true, true], [undefined, "percent"], [true, "percent"], [undefined, true], [true, true], [undefined, undefined]]);
+    expect(noted(back)).toEqual([6, 7, 8].map(n => `第 ${n} 页里的「图」这张图表里的柱子之间的重叠或间隔没搬`));
+    const again = importAgain(back);
+    expect(noted(again)).toEqual([]);
+    expect(again.pages.map(raw => raw.zh.blocks[0].chart)).toEqual(back.pages.map(raw => raw.zh.blocks[0].chart));
+  });
+
+  test("网格线：颜色照原稿，没写的用 PowerPoint 默认的灰；次要的、类别轴上的、虚的、粗的点名", () => {
+    const axes = (value: string, category = "") => QUIET.replace(/(<c:valAx>.*?<c:delete val="0"\/>)/, `$1${value}`).replace('<c:delete val="0"/>', `<c:delete val="0"/>${category}`);
+    const lines = (tag: string, look = "") => `<c:${tag}>${look && `<c:spPr>${look}</c:spPr>`}</c:${tag}>`, thin = `<a:ln w="9525">${scheme("accent2")}</a:ln>`;
+    const cases: readonly (readonly [axes: string, grid: string | undefined, said: string | null])[] = [
+      [axes(""), undefined, null],
+      [axes(lines("majorGridlines")), "#898989", null],
+      [axes(lines("majorGridlines", thin)), "#accent2", null],
+      [axes(lines("majorGridlines", "<a:ln><a:noFill/></a:ln>")), undefined, null],
+      [axes(lines("majorGridlines", thin.replace("9525", "25400"))), "#accent2", "网格线的粗细和虚线"],
+      [axes(lines("majorGridlines", thin.replace("</a:ln>", '<a:prstDash val="dash"/></a:ln>'))), "#accent2", "网格线的粗细和虚线"],
+      [axes(lines("majorGridlines") + lines("minorGridlines")), "#898989", "次要网格线"],
+      [axes("", lines("majorGridlines")), undefined, "类别轴上的网格线"],
+    ];
+    const back = charts(cases.map(([axis]) => chartPart(`<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${two}</c:barChart>${axis}`, TITLED)));
+    expect(back.pages.map(raw => raw.zh.blocks[0].chart.axes?.y?.grid)).toEqual(cases.map(([, color]) => color));
+    expect(noted(back)).toEqual(cases.flatMap(([, , said], k) => (said ? [`第 ${k + 1} 页里的「图」这张图表里的${said}没搬`] : [])));
+    expect(noted(importAgain(back))).toEqual([]);
+  });
+
+  test("手写的图表和表格样式：转成 PPTX、导进来、再转一遍，两份对得上", () => {
+    const data = { table: [["", "直营", "加盟"], ["一季度", 8, -3], ["二季度", 9, 4]] }, at = [40, 40, 400, 240], st = "11pt, #tx1";
+    const [zh] = same(page([
+      { chart: { type: "bar", horizontal: true, stacked: true, data, series: [{ value: "直营", labels: { position: "outside" } }, "加盟"], axes: { y: { grid: true } } }, bbox: at, st },
+      { chart: { type: "column", stacked: "percent", data, axes: { y: { grid: "#40accent1", show: false } } }, bbox: at, st },
+      { chart: { type: "line", data, series: [{ value: "直营", marker: true }, { value: "加盟", fill: "#FF0000", marker: { symbol: "diamond", size: 9, fill: "#bg1", stroke: "none" } }] }, bbox: at, st },
+      { table: [["城市", "新店"], ["上海", "4"]], bbox: [40, 300, 300, 60], col_widths: [200, 100], row_heights: [30, 30], st, table_style: { all: { bw_inside_h: 1, stroke: "#tx2" }, first_row: { fill: "#accent1", st: "bold, #bg1" } } },
+    ]));
+    expect(zh!.blocks[0].chart).toMatchObject({ horizontal: true, stacked: true, axes: { y: { grid: "#D9D9D9" } } });
+    expect(zh!.blocks[1].chart).toMatchObject({ stacked: "percent", axes: { y: { grid: "#40accent1", show: false } } });
+    expect(zh!.blocks[2].chart.series).toEqual([{ value: "直营", marker: true }, { value: "加盟", fill: "#FF0000", marker: { symbol: "diamond", size: 9, fill: "#bg1", stroke: "none" } }]);
   });
 });
 
@@ -502,20 +551,27 @@ describe("原稿里的东西，要么搬过来，要么在清单里点名", () =
     ]);
   });
 
-  test("图表：炸开的块、线上的标记点、别的认不出的都点名；普通的图表不出声", () => {
+  test("图表：炸开的块、画不出的标记点、别的认不出的都点名；普通的图表不出声；标记点照原稿搬", () => {
     const pie = (inside = "") => `<c:pieChart><c:varyColors val="1"/><c:ser><c:idx val="0"/>${inside}${strings("cat", ["甲", "乙"])}${numbers("val", ["3", "1"])}</c:ser></c:pieChart>`;
     const line = (inside: string, tail = "") => `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/><c:ser><c:idx val="0"/>${inside}${strings("cat", ["甲", "乙"])}${numbers("val", ["3", "1"])}</c:ser>${tail}<c:axId val="1"/><c:axId val="2"/></c:lineChart>${AXES.replace("<c:majorGridlines/>", "").replaceAll('<c:delete val="0"/>', '<c:delete val="0"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/>')}`;
     const none = '<c:autoTitleDeleted val="1"/>', bare = '<c:marker><c:symbol val="none"/></c:marker>';
-    const cases: readonly (readonly [plot: string, said: string | null])[] = [
+    const sign = (inside: string) => `<c:marker>${inside}</c:marker>`, dotted = (inside: string) => `<c:dPt><c:idx val="0"/>${sign(inside)}<c:bubble3D val="0"/></c:dPt>`;
+    const cases: readonly (readonly [plot: string, said: string | null, marker?: unknown])[] = [
       [pie(), null],
       [pie('<c:explosion val="25"/>'), "炸开的块"],
       [pie('<c:dPt><c:idx val="0"/><c:explosion val="25"/></c:dPt>'), "炸开的块"],
       [line(bare, '<c:marker val="1"/>'), null],
-      [line("", '<c:marker val="1"/>'), "线上的标记点"],
-      [line('<c:marker><c:symbol val="circle"/></c:marker>'), "线上的标记点"],
+      [line("", '<c:marker val="1"/>'), null, { symbol: "diamond" }],
+      [line(sign('<c:symbol val="circle"/>')), null, true],
+      [line(sign(`<c:symbol val="square"/><c:size val="9"/><c:spPr>${scheme("bg1")}<a:ln w="9525"><a:noFill/></a:ln></c:spPr>`)), null, { symbol: "square", size: 9, fill: "#bg1", stroke: "none" }],
+      [line(sign('<c:symbol val="picture"/>')), "用图片做的标记点（画成了圆点）", true],
+      [line(sign(`<c:symbol val="circle"/><c:spPr><a:ln w="28575">${scheme("accent1")}</a:ln></c:spPr>`)), "标记点边线的粗细和虚线", true],
+      [line(sign('<c:symbol val="circle"/>') + dotted('<c:symbol val="circle"/>')), null, true],
+      [line(sign('<c:symbol val="circle"/>') + dotted('<c:symbol val="star"/>')), "单独改过的标记点", true],
       [line(`${bare}<c:riddle/>`), "「riddle」这项设置"],
     ];
     const back = charts(cases.map(([plot]) => chartPart(plot, none)));
+    expect(back.pages.map(raw => raw.zh.blocks[0].chart.series?.[0].marker)).toEqual(cases.map(([, , marker]) => marker));
     expect(noted(back)).toEqual(cases.flatMap(([, said], k) => (said === null ? [] : [`第 ${k + 1} 页里的「图」这张图表里的${said}没搬`])));
   });
 
