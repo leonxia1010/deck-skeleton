@@ -49,6 +49,7 @@ export function isObject(value: Json | undefined): value is JsonObject {
 }
 
 export type Guide = Readonly<{ orient: "v" | "h"; pos: number }>;
+export type Section = Readonly<{ name: string; panels: number }>;
 export type { Theme };
 
 export type LayoutRef = string | Readonly<{ name: string; nth: number }>;
@@ -86,7 +87,7 @@ export type Document = Readonly<{
   master: Layer | null;
   layouts: Readonly<Record<string, Layer>>;
   panels: readonly Panel[];
-  sections: readonly Json[];
+  sections: readonly Section[];
   extra: JsonObject;
   given: Readonly<{ width: boolean; height: boolean }>;
 }>;
@@ -242,6 +243,11 @@ const guide: Read<Guide> = (value, loc) => {
   return { orient: field(source, "orient", loc, literal(["v", "h"]), undefined), pos: field(source, "pos", loc, float, undefined) };
 };
 
+const section: Read<Section> = (value, loc) => {
+  const source = model(value, loc, "Section");
+  return { name: field(source, "name", loc, text, undefined), panels: field(source, "panels", loc, int, undefined) };
+};
+
 const THEME_FIELDS = ["colors", "fonts"];
 const THEME_RGB = /^#[0-9A-Fa-f]{6}$/;
 
@@ -341,7 +347,7 @@ export function parseDocument(raw: JsonObject): Document {
       master: at("master", optional(layer), null),
       layouts: at("layouts", layers, {}),
       panels: at("panels", listOf(panel), undefined),
-      sections: at("sections", list, []),
+      sections: at("sections", listOf(section), []),
       extra: extras(raw, DOCUMENT_FIELDS),
       given: { width: Object.hasOwn(raw, "width"), height: Object.hasOwn(raw, "height") },
     };

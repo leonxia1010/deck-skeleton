@@ -25,12 +25,13 @@ import { isLines, rowIn, rowOut, shiftOf, spansIn, strayed, tearsSpan, type Trai
 import { json, leaf, list, maybe, object, oneOf, raw, rule, type Shaped, text, textOrNull } from "./shape.ts";
 import { flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts";
 import { stayed } from "./stayed.ts";
+import { movedWhole, remarked, sectionName } from "./sections.ts";
 import { STYLES } from "./style.ts";
 import { isTransition, TRANSITION_NAMES, transitionName } from "./transition.ts";
 import { blockFaults, posterFault } from "./uses.ts";
 import { onDisk } from "./webfile.ts";
 
-const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "paste", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "chart", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "for", "page-for", "notes", "look"] as const;
+const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "paste", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "chart", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "page-section", "for", "page-for", "notes", "look"] as const;
 const RECORDED = [...OPS, "ai-undo", "restore"] as const;
 type Op = (typeof OPS)[number];
 type Recorded = (typeof RECORDED)[number];
@@ -41,7 +42,7 @@ export type Change = Shaped<typeof CHANGE>;
 type Sheet = Shaped<typeof SHEET>;
 export type History = { layoutNames: typeof AT_THE_TIME; applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
-type Edit = Where & { rev: string; lang: string; id: string; ids?: string[]; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; batch?: string; what?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; kit?: string; moved?: string[] };
+type Edit = Where & { rev: string; lang: string; id: string; ids?: string[]; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; batch?: string; what?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; kit?: string; moved?: string[]; under?: string };
 export type Doc = { file: string; part: Part; rev: string; text: string; raw: Raw; langs: string[] };
 type Spot = { list: Raw[]; k: number; in?: string };
 
@@ -53,10 +54,10 @@ export const JOINABLE: readonly Recorded[] = ["bbox", "fill", "set", "line", "fo
 const SHEETS: readonly Recorded[] = ["layout-add", "layout-copy", "layout-del"];
 const LISTS: readonly Recorded[] = ["page-add", "page-copy", "page-del", "page-order"];
 const HIDES: readonly Recorded[] = ["page-hide", "page-show"];
-const PAGED: readonly Recorded[] = ["layout", "transition", "rename", ...SHEETS, ...LISTS, ...HIDES, "page-for", "look"];
+const PAGED: readonly Recorded[] = ["layout", "transition", "rename", ...SHEETS, ...LISTS, ...HIDES, "page-section", "page-for", "look"];
 const MARKS: readonly Recorded[] = ["for", "page-for"];
 const COUNTED: readonly Recorded[] = [...HIDES, "page-for"];
-const WHAT: Record<Recorded, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", set: "改样式", image: "换图", add: "加一样", paste: "粘贴", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", chart: "改图表", layout: "换版式", transition: "改切换", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏", for: "标给谁看", "page-for": "标给谁看", notes: "改讲稿", look: "换风格", "ai-undo": "撤销 AI 的改动", restore: "退回" };
+const WHAT: Record<Recorded, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", set: "改样式", image: "换图", add: "加一样", paste: "粘贴", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", chart: "改图表", layout: "换版式", transition: "改切换", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏", "page-section": "改节", for: "标给谁看", "page-for": "标给谁看", notes: "改讲稿", look: "换风格", "ai-undo": "撤销 AI 的改动", restore: "退回" };
 const ROW_VERB: Partial<Record<Op, string>> = { "row-add": "加", "row-del": "删", "row-move": "挪" };
 const CLASH = Symbol("clash");
 export const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
@@ -660,6 +661,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
     case "page-order":
     case "page-hide":
     case "page-show":
+    case "page-section":
     case "for":
     case "page-for":
     case "notes":
@@ -704,6 +706,14 @@ function hideSteps(doc: Doc, e: Edit): Step[] {
   if (doc.part.kind !== "page") throw new BadRequest(`隐藏要写在页面文件上，不是 ${DECK_FILE}`);
   if ((doc.raw.hidden === true) === on) return [];
   return [turnStep("", doc.raw, "hidden", on ? true : undefined)];
+}
+
+function sectionSteps(doc: Doc, e: Edit): Step[] {
+  if (doc.part.kind !== "page") throw new BadRequest(`改节要写在页面文件上，不是 ${DECK_FILE}`);
+  if (e.value !== null && typeof e.value !== "string") throw new BadRequest("value 要写节的名字；删掉这一节写 null，页都留着");
+  const name = sectionName(e.value);
+  if (e.value !== null && name === null) throw new Conflict("节的名字是空的，写一个名字");
+  return same(doc.raw.section ?? null, name) ? [] : [turnStep("", doc.raw, "section", name ?? undefined)];
 }
 
 function versionsOf(root: string, langs: string[]): Version[] {
@@ -775,24 +785,46 @@ function putPages(root: string, shown: Shown, history: History, list: readonly P
   return wrote;
 }
 
+const turnsOf = (list: readonly string[], e: Edit, after: readonly Placed[], rawOf: (file: string) => Raw) =>
+  remarked(list.map(file => ({ file, section: sectionName(rawOf(file).section) })), after.map(p => p.file), { moved: e.moved, under: e.under });
+
+function mark(doc: Doc, section: string | null): Touch {
+  const step = turnStep("", doc.raw, "section", section ?? undefined);
+  apply(doc, PAGE, [step], true, () => doc.file);
+  return { page: pageName(doc.file), block: PAGE, step };
+}
+
+const unmarked = ({ section: _, ...raw }: Raw): Raw => raw;
+
 function listEdit(root: string, e: Edit, was: ReadonlySet<string>, history: History, shown: Shown): Done {
   const before = pagesSeen(root, e.pages!), langs = langsOf(root), deck = deckRaw(root);
   const list = turned(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
   const source = e.op === "page-del" || e.op === "page-copy" ? load(root, { file: e.of ?? e.file }, shown) : null;
   if (source && source.rev !== e.rev) throw new Conflict(`${source.file} 在外面改过了，没${e.op === "page-del" ? "删" : "复制"}。刷新看到新内容再改`, source.rev);
   const kit = e.op === "page-add" ? e.kit : undefined, photo = photoFor(root, kit), sample = SAMPLES.find(s => s.name === kit)?.title.zh;
-  const body = source?.text ?? (e.op === "page-add" ? formatForge(newPage(deck, e.value as string | null, kit, photo)) : undefined);
+  const body = source && e.op === "page-copy" && "section" in source.raw ? patchForge(source.text, unmarked(source.raw)) : source?.text ?? (e.op === "page-add" ? formatForge(newPage(deck, e.value as string | null, kit, photo)) : undefined);
   const made = list.find(p => p.text !== undefined);
   if (made) made.text = body;
-  leftOver(root, langs, list.map(p => (p === made ? parseRaw(body!, p.file) : pageRaw(root, p.file))));
-  if (e.op === "page-order" && same(list.map(p => p.file), before)) return done(e.file, "", null, history);
-  const wrote = putPages(root, shown, history, list), file = wrote.moves[e.file] ?? e.file;
+  const raws = new Map(before.map(f => [f, pageRaw(root, f)]));
+  leftOver(root, langs, list.map(p => (p === made ? parseRaw(body!, p.file) : raws.get(p.file)!)));
+  const turns = turnsOf(before, e, list, f => raws.get(f)!);
+  if (e.op === "page-order" && !turns.size && same(list.map(p => p.file), before)) return done(e.file, "", null, history);
+  const marks: Touch[] = [], cuts: Cuts = [], seen: [string, string][] = [];
+  for (const [at, section] of turns) {
+    const doc = load(root, { file: at }, shown);
+    marks.push(mark(doc, section));
+    const text = patchForge(doc.text, doc.raw), rev = store(root, doc, shown, text);
+    cuts.push(cutIn(at, doc.text, text));
+    if (e.revs?.[at] === doc.rev) seen.push([at, rev]);
+  }
+  const wrote = putPages(root, shown, history, list), now = (at: string) => wrote.moves[at] ?? at, file = now(e.file);
   const last = history.applied.at(-1), names = e.moved?.map(pageName);
-  const into = last && last.id === e.join && last.op === "page-order" && e.op === last.op && last.by === e.by && same(last.pages!.moved, names) ? last : null;
-  const pages: Pages = { before: into?.pages!.before ?? before, after: wrote.pages, ...(body === undefined ? {} : { body }), ...(e.of === undefined ? {} : { of: pageName(e.of) }), ...(sample === undefined ? {} : { sample }), ...(names ? { moved: names } : {}) };
-  const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, file, lang: "", block: PAGE, steps: [], pages };
+  const into = last && !marks.length && !last.pages?.marks && last.id === e.join && last.op === "page-order" && e.op === last.op && last.by === e.by && same(last.pages!.moved, names) ? last : null;
+  const section = e.op === "page-order" ? movedWhole(before.map(f => ({ file: f, section: sectionName(raws.get(f)!.section) })), e.moved!) : null;
+  const pages: Pages = { before: into?.pages!.before ?? before, after: wrote.pages, ...(body === undefined ? {} : { body }), ...(e.of === undefined ? {} : { of: pageName(e.of) }), ...(sample === undefined ? {} : { sample }), ...(names ? { moved: names } : {}), ...(section === null ? {} : { section }), ...(marks.length ? { marks } : {}) };
+  const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, file, lang: "", block: PAGE, steps: [], ...(cuts.length ? { cuts } : {}), pages };
   remember(root, was, history, change, into, !into || !same(pages.before, pages.after));
-  return { ...done(file, made ? shown.keep(file, body!) : "", change, history), files: made ? [file] : [], ...(photo === undefined ? {} : { made: [photo] }), ...wrote };
+  return { ...done(file, made ? shown.keep(file, body!) : "", change, history), files: [...(made ? [file] : []), ...[...turns.keys()].map(now)], revs: Object.fromEntries(seen.map(([at, rev]) => [now(at), rev])), ...(photo === undefined ? {} : { made: [photo] }), ...wrote };
 }
 
 function newName(v: Json | undefined): string {
@@ -1032,7 +1064,7 @@ function checkPageOp(body: Raw, listed: boolean): void {
   if (body.op === "page-add" && (!isFiles([body.after!]) || !(body.value === null || (typeof body.value === "string" && body.value)))) throw new BadRequest("新建页要写 after：放在哪一页后面；value：版式的名字，不用版式写 null");
   if (body.op === "page-add" && body.kit !== undefined && !SAMPLES.some(s => s.name === body.kit)) throw new BadRequest(`kit 要写样页的名字，不照样页就不写。有 ${SAMPLES.map(s => s.name).join("、")}`);
   if (body.op === "page-copy" && !(isFiles([body.of!]) && (body.after === undefined || isFiles([body.after])))) throw new BadRequest("复制页要写 of：复制哪一页；after：放在哪一页后面");
-  if (body.op === "page-order" && !(isFiles(body.value) && isFiles(body.moved) && (body.moved as Json[]).length)) throw new BadRequest("调顺序要写 value：全部页面文件的新顺序；moved：挪了哪几页");
+  if (body.op === "page-order" && !(isFiles(body.value) && isFiles(body.moved) && (body.moved as Json[]).length && (body.under === undefined || isFiles([body.under])))) throw new BadRequest("调顺序要写 value：全部页面文件的新顺序；moved：挪了哪几页；under：挪到哪一节的最前面，写那一节里的一页，不是就不写");
 }
 
 function parseEdit(body: Json): Edit {
@@ -1083,6 +1115,7 @@ function parseEdit(body: Json): Edit {
 
 function pagePart(op: Recorded, lang: string): { name: string; read: (raw: Raw) => Json | undefined } {
   if (HIDES.includes(op)) return { name: "隐藏", read: raw => raw.hidden };
+  if (op === "page-section") return { name: "节", read: raw => raw.section };
   if (op === "transition") return { name: "切换", read: raw => raw.transition };
   if (op === "page-for") return { name: "「给谁看」", read: raw => raw.for };
   if (op === "notes") return { name: "讲稿", read: raw => notesIn(raw, lang) };
@@ -1235,6 +1268,7 @@ function stepsFor(root: string, doc: Doc, e: Edit, deck: Raw): Step[] {
   if (e.op === "transition") return transitionSteps(doc, e);
   if (e.op === "look") return lookSteps(doc, e);
   if (HIDES.includes(e.op)) return hideSteps(doc, e);
+  if (e.op === "page-section") return sectionSteps(doc, e);
   if (e.op === "page-for") return markSteps(root, doc, e);
   if (!doc.langs.includes(e.lang)) throw new BadRequest(`lang 只能是 ${doc.langs.join("、")}`);
   if (e.op === "add") return addSteps(root, deck, doc, e);
@@ -1261,6 +1295,7 @@ function whatOf(root: string, doc: Doc, e: Edit, steps: readonly Step[]): string
     const [was, now] = notesChanged(steps[0]!);
     return now.length && plain(was) === plain(now) ? readerWords(versionsOf(root, doc.langs), readersOf(now[0]!.for)) : undefined;
   }
+  if (e.op === "page-section") return steps[0]!.old === undefined ? "新建节" : steps[0]!.new === undefined ? "删节" : "节改名";
   if (e.op === "add") return addedWhat(e.value as New);
   if (e.op === "paste") return `粘贴 ${steps.filter(s => s.lang === e.lang).length} 样`;
   if (e.op === "set") return STYLES[e.key!]!.what;
@@ -1339,9 +1374,10 @@ function desk(root: string, home: string | undefined, shown: Shown): Desk {
     const e = parseEdit({ ...op, rev: op.rev ?? "-", pages: list }), deck = docOf(DECK_FILE);
     const next = turned(list, e, deck.raw, () => namesUsed(root, bothWays(readHistory(root))));
     if (next.some(p => p.text !== undefined)) {
-      const raw = e.op === "page-copy" ? structuredClone(docOf(e.of).raw) : newPage(deck.raw, e.value as string | null, e.kit);
+      const raw = e.op === "page-copy" ? unmarked(structuredClone(docOf(e.of).raw)) : newPage(deck.raw, e.value as string | null, e.kit);
       docs.set(e.file, { ...deck, file: e.file, part: partOf(e), rev: "-", text: "", raw });
     }
+    if (e.op === "page-del" || e.op === "page-order") for (const [file, section] of turnsOf(list, e, next, f => docOf(f).raw)) mark(docOf(file), section);
     list = next.map(p => p.file);
   };
   const step = (op: Json, at: number): void => {
@@ -1442,7 +1478,7 @@ export function touch(book: Book, touches: readonly Touch[], why: (t: Touch) => 
 function clashOf(book: Book, verb: string): (t: Touch) => string {
   return t => {
     const at = { file: book.get(t.page ?? "")?.file ?? `${t.page} 这一页`, layout: t.layout };
-    return `${t.block === PAGE ? `${at.file} 的 ${t.step.key}` : label(partOf(at), t.step.lang, t.block)} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`;
+    return `${t.block === PAGE ? `${at.file} 的${t.step.key === "section" ? "节" : ` ${t.step.key}`}` : label(partOf(at), t.step.lang, t.block)} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`;
   };
 }
 
@@ -1553,7 +1589,8 @@ function rewound(root: string, shown: Shown, history: History, c: Change, forwar
   if (c.pages) {
     const { list, files: names, back } = rewindPages(root, readPages(root), { file: c.file, pages: c.pages }, c.op, forward, verb);
     if (back) layoutThere(deckRaw(root), layoutIn(c.pages.body!));
-    const done = to({ home: c.file, list, names });
+    const marks = { touches: c.pages.marks ?? [], cuts: c.cuts ?? [] };
+    const done = to({ ...turnBack(root, c.file, forward ? marks : inverse(marks), verb, undefined, forward), list, names });
     return back ? { ...done, rev: shown.keep(c.file, c.pages.body!) } : done;
   }
   if (patch) return to(turnBack(root, c.file, forward ? patch : inverse(patch), verb, trails, forward));
@@ -1679,7 +1716,7 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
   if (c.batch) for (const x of applied) if (x.batch === c.batch && x.file === c.file && x.layout === c.layout && x.block === c.block) touched.add(x.lang);
   const named = c.op === "transition" ? transitionName : (v: Json | undefined) => (typeof v === "string" ? v : "无");
   return {
-    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.ask ? `「${clip(c.ask.said)}」` : c.restore ? `到 ${local(c.restore.ts)} 的存档${c.restore.left ? `，${stayed(c.restore.left)}` : ""}` : c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "隐藏这一页" : c.op === "page-show" ? "取消隐藏" : c.op === "page-for" ? "整页" : c.op === "look" ? "主题色和文字样式的颜色" : spoken ? (onlyMarked ? `讲稿「${clip(spoken[1])}」` : "") : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.op === "paste" ? c.steps.filter(s => s.lang === c.lang).map(wholeId).join("、") : c.block}`), ...whereOf(partOf(c)),
+    id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.ask ? `「${clip(c.ask.said)}」` : c.restore ? `到 ${local(c.restore.ts)} 的存档${c.restore.left ? `，${stayed(c.restore.left)}` : ""}` : c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "隐藏这一页" : c.op === "page-show" ? "取消隐藏" : c.op === "page-section" && (step?.old === undefined || step.new === undefined) ? (step?.old === undefined ? `从这一页开始「${plain(step?.new)}」` : `「${plain(step.old)}」，页都留着`) : c.op === "page-for" ? "整页" : c.op === "look" ? "主题色和文字样式的颜色" : spoken ? (onlyMarked ? `讲稿「${clip(spoken[1])}」` : "") : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.op === "paste" ? c.steps.filter(s => s.lang === c.lang).map(wholeId).join("、") : c.block}`), ...whereOf(partOf(c)),
     page: whole(c) ? "整份稿子" : partName(partOf(c)), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,
     old: cell ? cell.old : textual ? plain(step?.old) : "", new: cell ? cell.new : textual ? plain(step?.new) : "",
     sync: textual || spoken || (c.op === "chart" && !same((step?.old as Raw).data, (step?.new as Raw).data)) ? langs.filter(l => !touched.has(l)) : [], ask: c.ask?.id ?? null,
@@ -1697,8 +1734,9 @@ function lostIds(root: string, all: readonly Today[], langs: string[]): Set<stri
     if (c.pages) {
       try {
         rewindPages(root, here, { file: c.file, pages: c.pages }, c.op, false, "");
+        if (c.pages.marks) touch(bookOf(sourceTexts(root)), inverse({ touches: c.pages.marks, cuts: [] }).touches, () => "");
       } catch (e) {
-        if (!(e instanceof Conflict)) throw e;
+        if (!(e instanceof Conflict || e instanceof BrokenFile)) throw e;
         out.add(c.id);
       }
       continue;

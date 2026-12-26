@@ -9,6 +9,7 @@ import { closeThread, commentOnPage, copyComments, leaveBox, newComment, panelFi
 import { act, canRedo, canUndo, discard, opFor, rawOf, redo, undo, unsaved } from "./doc.js";
 import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
+import { closeGoto, gotoOpen, openGoto } from "./goto.ts";
 import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
 import { addRounded, addShape, addTable, addText, askPicture, componentMenu, shapeMenu, webMenu } from "./insert.ts";
@@ -19,6 +20,7 @@ import { closeModal, modalOpen, shortcutsOpen } from "./modal.ts";
 import { lastBodyRow, parasOf, paraStep, rowStep } from "./pieces.ts";
 import { MV_NO, say } from "./notice.ts";
 import { addLayout, blankPage, chosen, copyLayout, copyPages, currentRow, deletePages, dropLayout, hiddenPage, hidePages, layoutHere, movePages, newPageDlg, pickAll, pickLayout, rename, rowMenu, rowOf } from "./pages.js";
+import { sectionMenu, startsHere, startSection } from "./sections.ts";
 import { focusFill, leaveField } from "./props.ts";
 import { readersMenu } from "./readers.ts";
 import { openShortcuts } from "./shortcuts.ts";
@@ -103,6 +105,7 @@ const COMMANDS = {
   "move-cancel": { name: ["不挪了", "Cancel move"], keys: ["Escape", "⌥Escape"], scope: "top", inFields: true, when: () => dragging() !== null, run: () => dragging()?.() },
   "menu-close": { name: ["关掉菜单", "Close menu"], keys: ["Escape"], scope: "menu", run: () => closeMenu() },
   "find-close": { name: ["关掉查找", "Close find"], icon: "close", keys: ["Escape"], scope: "top", inFields: true, when: () => findOpen() && working() && !typing(), run: () => closeFind() },
+  "page-find-close": { name: ["关掉找页", "Close"], icon: "close", keys: ["Escape"], scope: "top", inFields: true, when: () => gotoOpen() && working() && !typing(), run: () => closeGoto() },
   "menu-step": { name: ["菜单里上一项、下一项", "Previous, next item"], keys: ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"], scope: "menu", run: ({ key }) => stepMenu(key!) },
   "comment-on-page": { name: ["批注整页", "Comment on slide"], keys: ["Enter"], scope: "top", when: picking, run: () => commentOnPage() },
 
@@ -185,6 +188,8 @@ const COMMANDS = {
   "find-open": { name: ["查找替换", "Find and replace"], keys: ["⌘F"], exact: true, scope: "edit", inFields: true, run: () => openFind() },
   "find-replace-one": { name: ["换这一处", "Replace"], scope: "edit", when: () => found() > 0, run: () => replaceOne() },
   "find-replace-all": { name: ["全部换掉", "Replace all"], scope: "edit", when: () => found() > 0, run: () => replaceAll() },
+  "page-find": { name: ["按标题找页", "Find a slide"], keys: ["⇧⌘F"], scope: "edit", inFields: true, when: onPages, run: () => openGoto() },
+  "section-new": { name: ["从这一页起新开一节", "Start a section here"], scope: "edit", when: () => onPages() && !startsHere(chosen()[0]!), run: () => startSection() },
   "page-first-last": { name: ["第一页、最后一页", "First, last slide"], keys: ["Home", "End"], scope: "any", when: () => ui.view.at !== "over" && mine(), run: ({ key }) => host.show(key === "Home" ? 0 : host.list().length - 1) },
   "page-new-dialog": { name: ["添加幻灯片", "Add slide"], icon: "plus", tip: "在这一页后面加一页", scope: "edit", when: onPages, run: () => newPageDlg() },
   "page-hide": { name: ["隐藏页", "Hide slide"], tip: "放映和导出时跳过选中的页，再点一次取消隐藏", scope: "edit", when: onPages, on: () => onPages() && chosen().every(hiddenPage), run: () => hidePages() },
@@ -224,6 +229,7 @@ const COMMANDS = {
   "menu-export": { name: ["导出", "Export"], icon: "export", scope: "edit", run: ({ at }) => exportMenu(at!) },
   "menu-zoom": { name: ["缩放", "Zoom"], menu: true, scope: "edit", run: ({ at }) => zoomMenu(at!) },
   "page-context-menu": { name: ["更多", "More"], icon: "more", scope: "edit", when: onPages, run: ({ at }) => rowMenu(at!) },
+  "section-context-menu": { name: ["更多", "More"], icon: "more", scope: "edit", when: onPages, run: ({ at }) => sectionMenu(at!) },
   "layout-context-menu": { name: ["更多", "More"], icon: "more", scope: "edit", when: inMaster, run: ({ at }) => rowMenu(at!) },
   "view-guides": { name: ["出血线", "Bleed guides"], keys: ["G"], scope: "any", when: () => ui.view.at !== "over" && mine(), on: () => document.body.classList.contains("guides"), run: () => toggleGuides() },
 

@@ -17,10 +17,10 @@ const SECTIONS: readonly (readonly [string, readonly Row[]])[] = [
   ]],
   ["缩略图", [
     ["加选、去掉", "⌘ 点"], ["选一段", "⇧ 点"], ["全选", ["page-select-all"]], ["新建一页", ["page-new-quick"]], ["复制", ["page-duplicate"]], ["往前、往后挪", ["page-reorder-key"]],
-    ["换顺序", "拖"], ["删掉", ["page-delete"]], ["第一页、最后一页", ["page-first-last"]], ["母版里上一张、下一张", ["master-pick"]],
+    ["换顺序", "拖"], ["收起、展开一节", "点节名"], ["改节名", "双击节名"], ["挪整节", "拖节名"], ["删掉", ["page-delete"]], ["第一页、最后一页", ["page-first-last"]], ["母版里上一张、下一张", ["master-pick"]],
   ]],
   ["整份稿", [
-    ["保存", ["save"]], ["撤销", ["undo"]], ["重做", ["redo"]], ["查找替换", ["find-open"]], ["写批注", ["comment-new"]], ["问 AI", ["ask-open"]], ["批注整页，挑位置时", ["comment-on-page"]], ["适应窗口", ["view-fit"]], ["按原大小看", ["view-zoom-full"]], ["没有 ⌘ 的键盘", "用 Ctrl"],
+    ["保存", ["save"]], ["撤销", ["undo"]], ["重做", ["redo"]], ["查找替换", ["find-open"]], ["按标题找页", ["page-find"]], ["写批注", ["comment-new"]], ["问 AI", ["ask-open"]], ["批注整页，挑位置时", ["comment-on-page"]], ["适应窗口", ["view-fit"]], ["按原大小看", ["view-zoom-full"]], ["没有 ⌘ 的键盘", "用 Ctrl"],
   ]],
   ["看", [
     ["总览，什么都没选时", ["view-overview"]], ["母版视图", ["master-enter"]], ["讲稿", ["notes-toggle"]], ["出血线", ["view-guides"]], ["换语言", ["lang-switch"]], ["换给谁看", ["audience-switch"]], ["快捷键", ["view-shortcuts"]],

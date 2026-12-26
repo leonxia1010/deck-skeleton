@@ -6,12 +6,14 @@ import { DeckError, plainMessage } from "../deck/error.ts";
 import { find, findAll } from "../pptx/oxml.ts";
 import { NS, type PartName, REL } from "../pptx/package.ts";
 import { Presentation } from "../pptx/presentation.ts";
+import { readSections } from "../pptx/sections.ts";
 import { morphed, type Names, readSlide, type Slide, slideParts } from "../pptx/slide.ts";
 import { DECK_FILE, isRaw, type From, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { listed, refKey, themeOf } from "./import.ts";
 import { TRANSITIONS } from "./motion.ts";
 import { writePages } from "./pages.ts";
+import { startsIn } from "./sections.ts";
 
 const NAME_LENGTH = 24;
 const UNNAMED = new RegExp(`[^${WORD_CHARS}]+`, "gu");
@@ -31,6 +33,7 @@ const KINDS: readonly (readonly [mark: string, what: string])[] = [
 type Say = (line: string) => void;
 
 export type Source = Readonly<{ presentation: Presentation; slides: readonly Slide[] }>;
+type Sections = ReturnType<typeof readSections>;
 
 class Damaged extends Error {}
 
@@ -127,16 +130,17 @@ export function importSlides(root: string, { presentation, slides }: Source, cha
     writeFileSync(file, image.bytes);
   }
   mkdirSync(join(root, "pages"), { recursive: true });
-  const names = pageNames(slides.map(slide => slide.title));
-  writePages(root, slides.map((slide, k) => ({ file: `pages/00-${names[k]}.forge`, text: formatForge(pageOf(slide, layouts.get(slide.layout)!, lang)) })));
-  report(slides, changedLayers, say);
+  const names = pageNames(slides.map(slide => slide.title)), sections = readSections(presentation), starts = startsIn(sections);
+  writePages(root, slides.map((slide, k) => ({ file: `pages/00-${names[k]}.forge`, text: formatForge(pageOf(slide, layouts.get(slide.layout)!, lang, starts.get(k))) })));
+  report(slides, changedLayers, say, sections, starts.size);
   return slides.length;
 }
 
 const carried = ({ transition }: Slide) => (TRANSITIONS as readonly (string | null)[]).includes(transition);
 
-function pageOf(slide: Slide, layout: string, lang: string): Raw {
+function pageOf(slide: Slide, layout: string, lang: string, section: string | undefined): Raw {
   return {
+    ...(section === undefined ? {} : { section }),
     layout,
     ...(slide.hidden ? { hidden: true } : {}),
     ...(slide.master ? {} : { master: false }),
@@ -157,12 +161,14 @@ function pageNames(titles: readonly (string | null)[]): string[] {
   });
 }
 
-function report(slides: readonly Slide[], changedLayers: number, say: Say): void {
+function report(slides: readonly Slide[], changedLayers: number, say: Say, sections: Sections, carriedSections: number): void {
   const hidden = slides.filter(slide => slide.hidden).length;
   const missed = slides.reduce((sum, slide) => sum + slide.kept.length, 0);
   const changed = slides.reduce((sum, slide) => sum + slide.warnings.length + (slide.transition === null || carried(slide) ? 0 : 1), changedLayers);
   const verdict = missed ? `有 ${missed} 块没搬过来，页面上原来的位置放了虚线框，只有对内版看得到` : changed ? `每一块都在，有 ${changed} 处和原稿不一样，清单里一条一条写了` : "每一块都搬过来了";
   say(`搬了 ${slides.length} 页${hidden ? `，其中 ${hidden} 页是隐藏的` : ""}。${verdict}`);
+  if (carriedSections) say(`分成 ${carriedSections} 节，节名照原稿`);
+  for (const { name } of sections.filter(s => !s.slides.length)) say(`注意，「${name}」这一节一页都没有，没搬`);
   slides.forEach((slide, k) => {
     say(`第 ${k + 1} 页${slide.title === null ? "" : `「${slide.title}」`}：搬了 ${slide.blocks.filter(block => block.for === undefined).length} 块${slide.kept.length ? `，没搬 ${slide.kept.length} 块` : ""}${slide.notes ? "，有讲稿" : ""}`);
     for (const { name, why } of slide.kept) say(`  没搬：第 ${k + 1} 页的「${name}」，${why}`);

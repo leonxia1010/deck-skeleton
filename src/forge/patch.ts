@@ -16,7 +16,7 @@ export const STEP = rule(
 );
 export const CUT = object({ at: number, old: text, new: text });
 export const CUTS = list(object({ page: maybe(text), cut: CUT }));
-const TOUCH = object({ page: maybe(text), layout: maybe(text), block: text, step: STEP });
+export const TOUCH = object({ page: maybe(text), layout: maybe(text), block: text, step: STEP });
 const TURNED = rule(object({ before: list(text), after: list(text), bodies: raw as Shape<Record<string, string>> }), turned => {
   const [was, now] = [turned.before, turned.after].map(files => new Set(files.map(pageName))) as [Set<string>, Set<string>];
   return object({ bodies: object(Object.fromEntries([...was.symmetricDifference(now)].map(name => [name, source]))) }).fault(turned);

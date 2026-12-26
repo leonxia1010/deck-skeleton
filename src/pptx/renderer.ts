@@ -6,6 +6,7 @@ import { animate, readStep } from "./animation.ts";
 import { renderBlocks } from "./blocks/index.ts";
 import { type Context, child, type RenderEnv, rootContext, warn } from "./context.ts";
 import { writeGuides } from "./guides.ts";
+import { writeSections } from "./sections.ts";
 import { expandBlocks } from "./macros.ts";
 import { morphTransition, nameMorphs, type Scene } from "./morph.ts";
 import { addNext, EMU_PER_PT, emu, find, findAll, iter, make, sub } from "./oxml.ts";
@@ -132,7 +133,7 @@ export function renderDocument(given: Document, output: string, baseDir: string,
     }
   }
   if (document.guides !== null) writeGuides(presentation, document.guides);
-  if (document.sections.length) warnings.push("sections are not supported yet; the deck was written without them");
+  if (document.sections.length) writeSections(presentation, document.sections);
   warnings.push(...checkBounds(env.placed, document.width, document.height));
 
   const titles = document.panels.flatMap(panel => (panel.title ? [panel.title] : []));

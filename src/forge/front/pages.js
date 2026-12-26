@@ -11,6 +11,8 @@ import { closeModal, openModal } from './modal.ts';
 import { readerNames } from '../audience.ts';
 import { say } from './notice.ts';
 import { commit } from './text.js';
+import { remarked, sectionsOf } from '../sections.ts';
+import { drawSections, followSection, moveSection, showingOne, startsHere, wholeSection } from './sections.ts';
 import { count } from './threads.js';
 import { fresh } from './fresh.ts';
 import { inMaster, setRail, showAt, ui } from './ui.ts';
@@ -35,7 +37,14 @@ export function rename(row) {
   if (!row || naming || row._s.getAttribute('data-layer') !== 'layout') return;
   commit();
   if (!ui.rail) setRail(true);
-  var label = row.querySelector('.fe-ln'), was = row._s.getAttribute('data-name'), input = el('input');
+  var label = row.querySelector('.fe-ln'), was = row._s.getAttribute('data-name');
+  typeName(label, was, function (now) {
+    label.textContent = layerName(row._s);
+    if (now !== null) act([{ file: DECK_FILE, layout: was, op: 'rename', value: now }]);
+  });
+}
+export function typeName(label, was, done) {
+  var input = el('input');
   input.value = was;
   var seen = input.value;
   label.textContent = '';
@@ -43,8 +52,7 @@ export function rename(row) {
   naming = function (keep) {
     var now = input.value.trim();
     naming = null;
-    label.textContent = layerName(row._s);
-    if (keep && now !== seen) act([{ file: DECK_FILE, layout: was, op: 'rename', value: now }]);
+    done(keep && now !== seen ? now : null, keep);
   };
   input.onkeydown = function (e) {
     e.stopPropagation();
@@ -164,6 +172,7 @@ export function buildThumbs() {
     left.appendChild(row);
     if (io) io.observe(row); else paint(row);
   });
+  drawSections();
   left.appendChild(dropBar);
   markCur();
   counts();
@@ -175,8 +184,12 @@ export function counts() {
     if (said) said.lastChild.textContent = n || '';
   });
 }
+var shutAway = [];
+export function shutPages(files) { shutAway = files; }
 export function markCur() {
   var i = host.current().index, here = host.current().el.getAttribute('data-file');
+  followSection();
+  picks = picks.filter(function (f) { return f === here || shutAway.indexOf(f) < 0; });
   if (picks.indexOf(here) < 0) picks = [here];
   rows().forEach(function (r, k) {
     r.classList.toggle('cur', k === i);
@@ -190,6 +203,7 @@ export function markCur() {
 
 var dropBar = el('div', 'fe-dropline');
 function filesNow() { return pagesNow().map(function (p) { return p.file; }); }
+function filesSeen() { return filesNow().filter(function (f) { return shutAway.indexOf(f) < 0; }); }
 export function chosen() { var here = host.current().el.getAttribute('data-file'); return filesNow().filter(function (f) { return f === here || picks.indexOf(f) >= 0; }); }
 function pageOf(file) { var list = pagesNow(); return list[indexIn(list, file)]; }
 export function hiddenPage(file) { var p = pageOf(file); return !!p && p.hidden; }
@@ -201,7 +215,7 @@ function thumbDown(e, row) {
   commit();
   select(null);
   left.focus();
-  var file = row._s.getAttribute('data-file'), all = filesNow();
+  var file = row._s.getAttribute('data-file'), all = filesSeen();
   if (e.metaKey || e.ctrlKey) {
     if (picks.indexOf(file) < 0) { picks.push(file); pickFrom = file; goPage(file); }
     else if (picks.length > 1) {
@@ -223,27 +237,40 @@ function thumbDown(e, row) {
 export function pickOnly(file) { picks = [file]; pickFrom = file; goPage(file); markCur(); }
 function dragPages(file) {
   if (picks.indexOf(file) < 0) pickOnly(file);
-  var moving = chosen(), at = -1, done = false;
+  var moving = chosen();
+  return dragDown(spotAt, function (to) { dropPages(moving, to.at, to.under); });
+}
+export function dragDown(aim, drop) {
+  var to = null, done = false;
   document.body.classList.add('sh-paging');
   function stop() { done = true; dropBar.style.display = 'none'; document.body.classList.remove('sh-paging'); setCancel(null); }
   setCancel(stop);
   return {
     move: function (ev) {
       if (done) return;
-      var list = rows(), box = left.getBoundingClientRect(), y = ev.clientY;
+      var box = left.getBoundingClientRect(), y = ev.clientY;
       if (y < box.top + 30) left.scrollTop -= 12; else if (y > box.bottom - 30) left.scrollTop += 12;
-      at = list.length;
-      for (var j = 0; j < list.length; j++) { var r = list[j].getBoundingClientRect(); if (y < r.top + r.height / 2) { at = j; break; } }
-      var edge = at < list.length ? list[at].getBoundingClientRect().top - 10 : list[list.length - 1].getBoundingClientRect().bottom + 7;
-      dropBar.style.cssText = 'display:block;top:' + (edge - box.top + left.scrollTop) + 'px';
+      to = aim(y);
+      dropBar.style.cssText = 'display:block;top:' + (to.edge - box.top + left.scrollTop) + 'px';
     },
     end: function () {
       if (done) return;
       stop();
-      if (at >= 0) dropPages(moving, at);
+      if (to) drop(to);
     }
   };
 }
+export function railItems() { return [].filter.call(left.children, function (n) { return (n._s || n._pages) && !n.hidden; }); }
+function spotAt(y) {
+  var items = railItems(), files = filesNow(), k = showingOne() ? 1 : 0;
+  while (k < items.length && y >= middle(items[k])) k++;
+  var above = items[k - 1], below = items[k], edge = below ? below.getBoundingClientRect().top - 10 : above.getBoundingClientRect().bottom + 7;
+  function after(file) { return { at: files.indexOf(file) + 1, edge: edge }; }
+  if (above && above._pages) return above.classList.contains('shut') ? after(above._pages[above._pages.length - 1]) : { at: files.indexOf(above._pages[0]), under: above._pages[0], edge: edge };
+  if (!below) return after(above._s.getAttribute('data-file'));
+  return { at: files.indexOf(below._s ? below._s.getAttribute('data-file') : below._pages[0]), edge: edge };
+}
+function middle(n) { var r = n.getBoundingClientRect(); return r.top + r.height / 2; }
 export function rowMenu(at, from) {
   var row = from || at.closest('.fe-th'), layer = row._s.getAttribute('data-layer');
   commit();
@@ -272,9 +299,15 @@ export function langName(l) { return /^zh/.test(l) ? '中文' : /^en/.test(l) ? 
 export function layOut(list, steps, msg) {
   var why = dupNames(pagesNow()) || (!list.length ? '至少要留一页，最后一页不能删' : '') || emptyIn(list);
   if (why) { say(why); return false; }
+  var had = sectionNames();
   act(steps);
-  say(msg);
+  say(msg + emptied(had));
   return true;
+}
+function sectionNames() { return sectionsOf(pagesNow()).map(function (s) { return s.name; }).filter(Boolean); }
+function emptied(had) {
+  sectionNames().forEach(function (name) { had.splice(had.indexOf(name), 1); });
+  return had.length ? '。' + had.map(function (name) { return '「' + name + '」'; }).join('') + '没有页了，这一节也就没了' : '';
 }
 export function hidePages(files) {
   files = files || chosen();
@@ -290,24 +323,30 @@ export function deletePages() {
   var files = chosen(), list = pagesNow();
   layOut(list.filter(function (p) { return files.indexOf(p.file) < 0; }), files.map(function (f) { return { file: f, op: 'page-del' }; }), '删掉了第 ' + numbers(files, list) + ' 页，保存以后才真删；⌘Z 能撤销');
 }
-function reorder(files, list) {
-  var order = list.map(function (p) { return p.file; });
-  if (same(order, filesNow())) return;
-  layOut(list, [{ file: files[0], op: 'page-order', moved: files, value: order }], '挪到了第 ' + numbers(files, list) + ' 页，⌘Z 能撤销');
+function reorder(files, list, under, msg) {
+  var order = list.map(function (p) { return p.file; }), moved = !same(order, filesNow());
+  if (!moved && !remarked(pagesNow(), order, { moved: files, under: under }).size) return;
+  layOut(list, [Object.assign({ file: files[0], op: 'page-order', moved: files, value: order }, under ? { under: under } : {})], (msg || (moved ? '挪到了第 ' + numbers(files, list) + ' 页' : '挪到了' + (under ? '后' : '前') + '一节')) + '，⌘Z 能撤销');
 }
 export function movePages(by) {
-  var list = pagesNow(), files = chosen(), at = files.map(function (f) { return indexIn(list, f); });
-  if (by < 0 ? at[0] === 0 : at[at.length - 1] === list.length - 1) { say(by < 0 ? '已经在最前面了' : '已经在最后面了'); return; }
+  var list = pagesNow(), files = chosen(), at = files.map(function (f) { return indexIn(list, f); }), whole = wholeSection(files), first = at[0], last = at[at.length - 1], under;
+  if (whole) { moveSection(whole, by); return; }
+  if (by < 0 ? first === 0 : last === list.length - 1) { say(by < 0 ? '已经在最前面了' : '已经在最后面了'); return; }
+  if (last - first === files.length - 1) {
+    if (by < 0 && startsHere(list[first].file)) { reorder(files, list); return; }
+    if (by > 0 && startsHere(list[last + 1].file)) { reorder(files, list, list[last + 1].file); return; }
+    if (by < 0 && startsHere(list[first - 1].file)) under = list[first - 1].file;
+  }
   (by < 0 ? at : at.slice().reverse()).forEach(function (i) {
     var j = i + by;
     if (j < 0 || j >= list.length || files.indexOf(list[j].file) >= 0) return;
     var x = list[i]; list[i] = list[j]; list[j] = x;
   });
-  reorder(files, list);
+  reorder(files, list, under);
 }
-function dropPages(files, at) {
+export function dropPages(files, at, under, msg) {
   var list = pagesNow(), held = function (p) { return files.indexOf(p.file) >= 0; }, rest = function (part) { return part.filter(function (p) { return !held(p); }); };
-  reorder(files, rest(list.slice(0, at)).concat(list.filter(held), rest(list.slice(at))));
+  reorder(files, rest(list.slice(0, at)).concat(list.filter(held), rest(list.slice(at))), under, msg);
 }
 export function newPage(base, also) {
   var used = taken.concat(pagesNow().map(function (p) { return p.name; }), Object.keys(stash).map(nameIn), also), name = base, k = 1;
@@ -363,5 +402,5 @@ export function newPageDlg() {
 export function layerName(sec) { return sec.getAttribute('data-layer') === 'layout' ? sec.getAttribute('data-name') : '母版'; }
 export function layerTitle(sec) { return sec.getAttribute('data-layer') === 'layout' ? '版式「' + sec.getAttribute('data-name') + '」' : '母版'; }
 
-export function pickAll() { picks = filesNow(); markCur(); }
+export function pickAll() { picks = filesSeen(); markCur(); }
 export function movePicks(to) { picks = picks.map(to); if (pickFrom) pickFrom = to(pickFrom); }

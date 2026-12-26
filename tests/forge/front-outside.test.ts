@@ -311,4 +311,20 @@ describe.skipIf(!hasChrome())("外面改了稿子，只换改过的页（真浏�
       expect([await hands.here(), await hands.unsaved()]).toEqual(["sales", 1]);
       await still();
     }));
+
+  test("外面给一页起了节、改了节的名字、又去掉：缩略图栏的节跟着变，不重新加载", () =>
+    hands.withDeck(async dir => {
+      const heads = (): Promise<string[]> => hands.run(`[...document.querySelectorAll('#fe-ths .fe-section b')].map(b => b.textContent)`);
+      const shows = (want: string[]) => until(`节是 ${want.join("、") || "没有"}`, async () => Bun.deepEquals(await heads(), want));
+      await hands.go("summary");
+      expect(await heads()).toEqual([]);
+      outside(dir, "03-stores", raw => void (raw.section = "门店"));
+      await shows(["门店"]);
+      outside(dir, "03-stores", raw => void (raw.section = "渠道"));
+      await shows(["渠道"]);
+      outside(dir, "03-stores", raw => void delete raw.section);
+      await shows([]);
+      await still();
+      expect(await hands.here()).toBe("summary");
+    }));
 });
