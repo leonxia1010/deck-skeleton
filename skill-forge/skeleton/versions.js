@@ -2,7 +2,7 @@
   'use strict';
   var D = window.DECK, V = D.versions || [], bar = document.getElementById('bar');
   if (!V.length) return;
-  var KEY = 'deck-version:' + location.pathname;
+  var KEY = 'deck-version:' + D.id + location.pathname;
   function zh() { return /^zh/.test(document.documentElement.lang); }
 
   var merged = [], single = V.map(function (v) { return { v: v, all: [v] }; }), cur = null;

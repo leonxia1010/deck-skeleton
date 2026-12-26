@@ -2,7 +2,7 @@
   'use strict';
   var D = window.DECK, NOTES = D.notes || {};
   var bar = document.getElementById('bar');
-  var KEY = 'deck-notes:' + location.pathname;
+  var KEY = 'deck-notes:' + D.id + location.pathname;
   var PV = 'deck-pv:' + D.id;
   var presenter = window.name === PV;
 
