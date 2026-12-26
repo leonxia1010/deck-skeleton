@@ -85,6 +85,12 @@ function undrawn(node) {
   return plain;
 }
 function keyOf(node) { return JSON.stringify([node.nodeName, node.getAttribute('data-id'), node.getAttribute('data-master'), node.getAttribute('data-layout')]); }
+function movedOnly(from, to) { return from.className === to.className && ['width', 'height'].every(function (side) { return from.style[side] === to.style[side]; }); }
+function dressAs(node, model) {
+  [].slice.call(node.attributes).forEach(function (a) { if (!model.hasAttribute(a.name)) node.removeAttribute(a.name); });
+  [].forEach.call(model.attributes, function (a) { if (node.getAttribute(a.name) !== a.value) node.setAttribute(a.name, a.value); });
+  return node;
+}
 export function redraw(page, fresh) {
   var was = new Map(), at = page.firstElementChild, made = [];
   function pass(gone) {
@@ -93,11 +99,13 @@ export function redraw(page, fresh) {
     was.delete(keyOf(node));
     if (gone) node.remove();
   }
+  dressAs(page, fresh);
   [].forEach.call(page.children, function (n) { was.set(keyOf(n), n); });
   [].slice.call(fresh.children).forEach(function (n) {
     var kept = was.get(keyOf(n));
-    if (!kept || !undrawn(kept).isEqualNode(undrawn(n))) { page.insertBefore(n, at); made.push(n); return; }
+    if (!kept || !movedOnly(kept, n) || !dressAs(undrawn(kept), n).isEqualNode(undrawn(n))) { page.insertBefore(n, at); made.push(n); return; }
     while (at !== kept) pass(true);
+    dressAs(kept, n);
     pass(false);
   });
   while (at) pass(true);

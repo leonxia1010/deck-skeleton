@@ -576,8 +576,6 @@ function paintPage(page, at) {
     if (!sec || (paintedAt[from] || 0) > at) return;
     paintedAt[from] = at;
     fresh.classList.toggle('on', sec.classList.contains('on'));
-    [].slice.call(sec.attributes).forEach(function (a) { if (!fresh.hasAttribute(a.name)) sec.removeAttribute(a.name); });
-    [].forEach.call(fresh.attributes, function (a) { if (sec.getAttribute(a.name) !== a.value) sec.setAttribute(a.name, a.value); });
     redraw(sec, fresh);
     painted.push(sec);
     if (sec.hasAttribute('data-page')) names[sec.getAttribute('data-page')] = 1;

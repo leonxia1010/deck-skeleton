@@ -70,15 +70,15 @@ describe.skipIf(!hasChrome())("大稿子：活儿跟着改了什么走，不跟�
     });
   }, 60_000);
 
-  test("挪一块，只重画这一块：别的块和长文字还是原来的节点，排版次数和页上有多少东西无关", async () => {
+  test("挪一块，页上的块都还是原来的节点，只有这一块换了位置；排版次数和页上有多少东西无关", async () => {
     const nudge = async (shape: Shape): Promise<number> => {
       let taken = 0;
       await opened(shape, async () => {
         await tab.pick("k0");
-        await tab.run(`void (window.was = [...window.DECK.current().el.querySelectorAll(':scope > .b[data-id]')])`);
+        await tab.run(`void (window.look = () => [...window.DECK.current().el.querySelectorAll(':scope > .b[data-id]')].map(n => [n, n.dataset.id, n.style.left]), window.was = window.look())`);
         taken = await during(() => tab.key("ArrowRight"));
-        expect(await tab.run(`window.was.filter(n => !n.isConnected).map(n => n.dataset.id)`)).toEqual(["k0"]);
-        expect(await tab.run(`[...window.DECK.current().el.querySelectorAll(':scope > .b[data-id]')].map(n => n.dataset.id).join() === window.was.map(n => n.dataset.id).join()`)).toBe(true);
+        expect(await tab.run(`window.look().filter(([n], k) => n !== window.was[k][0]).map(([, id]) => id)`)).toEqual([]);
+        expect(await tab.run(`window.look().filter(([, , left], k) => left !== window.was[k][2]).map(([, id]) => id)`)).toEqual(["k0"]);
       });
       return taken;
     };
