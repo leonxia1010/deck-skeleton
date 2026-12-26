@@ -58,6 +58,9 @@ bun skeleton/cli.js reply <编号> '怎么改的，一两句'
 # 导入客户的 PPT 模板：母版和版式搬进 deck.forge，打印搬了什么、哪些成了原件。导入过再跑，先列出会换掉什么，加 --replace 才换
 bun skeleton/cli.js import-template assets/tpl/模板.pptx
 
+# 以前导入的稿子，assets/tpl/ 里还是整份原稿：去掉转 PPTX 用不到的。先说能省多少，加 --replace 才去掉
+bun skeleton/cli.js slim-template
+
 # 现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写
 bun skeleton/cli.js kit
 bun skeleton/cli.js kit columns > pages/06-plan.forge

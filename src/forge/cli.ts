@@ -10,7 +10,7 @@ import { type Deck, deckFiles, loadDeck, save } from "./deck.ts";
 import { answerExport, failure } from "./export.ts";
 import { cutOf } from "./flatten.ts";
 import { formatForge } from "./format.ts";
-import { importTemplate, requireImported } from "./import.ts";
+import { importTemplate, requireImported, slimDeck } from "./import.ts";
 import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { dressedIn, piecesFrom } from "./kitfit.ts";
 import { create, upgrade } from "./newdeck.ts";
@@ -31,12 +31,13 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   pdf [--lang 语言] [--version 版本] [-o 输出.pdf] [--keep]
   check [--lang 语言]
   import-template <模板.pptx> [--replace]
+  slim-template [--replace]         去掉稿子里那份模板文件中转 PPTX 用不到的东西：先说能省多少，加 --replace 才去掉
   kit [名字]                        现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写
   fmt
   wait --by 名字                    等网页上交给 AI 的下一句话，来了就打印出来
   reply <编号> '怎么改的' [--by 名字] [--failed]
 --with-notes 给不带讲稿的版本加上讲稿，不写 --version 就是对外版。文件名加 -with-notes，只给自己人
-build、serve、pptx、pdf、check、import-template、kit、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
+build、serve、pptx、pdf、check、import-template、slim-template、kit、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
 const print = (line: string) => console.log(line);
 type Options = NonNullable<ParseArgsConfig["options"]>;
@@ -147,6 +148,9 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
     const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
     if (!positionals.length) throw new UsageError(`${USAGE}\nimport-template 要写模板文件，如 import-template assets/tpl/模板.pptx`);
     importTemplate(deckRoot(positionals.slice(1)), positionals[0]!, values.replace!);
+  } else if (command === "slim-template") {
+    const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
+    slimDeck(deckRoot(positionals), values.replace!);
   } else if (command === "kit") kit(rest);
   else if (command === "fmt") fmt(rest);
   else if (command === "wait") {

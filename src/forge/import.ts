@@ -365,6 +365,26 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   return all.reduce((sum, { warnings, kept }) => sum + warnings.length + kept.length, dropped.length + (macros ? 1 : 0));
 }
 
+export function slimDeck(root: string, replace: boolean, print: Say = line => console.log(line)): void {
+  const deck = loadDeck(root, true), given = deck.config.pptx.template;
+  if (!given) throw new DeckError("这份稿子没有用 PPT 模板，没有要去掉的东西");
+  requireImported(deck);
+  const path = templateOf(root, given);
+  if (!inside(root, path)) throw new DeckError(`模板文件 ${given} 不在稿子目录里，不改它。它不占稿子的地方`);
+  const { dropped } = open(path, given), whole = readFileSync(path), slim = slimTemplate(path);
+  if (slim.length >= whole.length) return print(`${given} 里没有多余的东西，没改文件`);
+  print(`${given} 现在 ${sizeText(whole.length)}。转 PPTX 用得到的只有${NEEDED}，共 ${sizeText(slim.length)}。能省 ${sizeText(whole.length - slim.length)}，转出的 PPTX 不变`);
+  print(`会去掉${LEFT_OUT}。整份原稿请自己留好`);
+  for (const line of dropped) print(`注意，${line}`);
+  if (!replace) return print("没写任何文件。要去掉，加 --replace 再跑一次");
+  if (deck.imported === markOf(whole)) {
+    deck.raw.imported = markOf(slim);
+    save(deck, [DECK_FILE]);
+  }
+  replaceFile(path, slim);
+  print(`改好了：${given}`);
+}
+
 function report(given: string, width: number, height: number, theme: Theme, all: Piece[], changes: Change[], again: boolean, moved: string[], missing: string[], hadLayouts: boolean, say: Say): void {
   say(`${again ? "重新导入了" : "已导入"}模板 ${given}：画布 ${width}×${height}，主题色 ${Object.keys(theme.colors).length} 个和主题字体抄进了 ${DECK_FILE}`);
   const faces = (name: "major" | "minor") => `西文 ${theme.fonts[name]?.latin || "（没写）"}、东亚文字 ${theme.fonts[name]?.ea || "（没写）"}`;
