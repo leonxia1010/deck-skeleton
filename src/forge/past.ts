@@ -8,6 +8,7 @@ import { fontFaces } from "../deck/fonts.ts";
 import { layOut } from "./archive.ts";
 import { assemble, lookOf, pageHtml } from "./build.ts";
 import { type Deck, loadDeck } from "./deck.ts";
+import { cutOf } from "./flatten.ts";
 import { checkWeb } from "./webblock.ts";
 
 type Held = { id: string; tmp: string; deck: Deck; html?: string };
@@ -63,7 +64,7 @@ export class Past {
 
   async view(id: string): Promise<string> {
     const held = await this.open(id), versions = held.deck.config.versions;
-    return (held.html ??= (await drawable("那一份用现在的骨架拼不出来", () => assemble(held.deck, versions.has("internal") ? "internal" : [...versions.keys()][0]!, undefined, checkWeb)))[0]);
+    return (held.html ??= (await drawable("那一份用现在的骨架拼不出来", () => assemble(held.deck, cutOf(held.deck, { vid: versions.has("internal") ? "internal" : [...versions.keys()][0]! }), undefined, checkWeb)))[0]);
   }
 
   async page(id: string, name: string): Promise<{ secs: string[]; look: string; fonts: string }> {

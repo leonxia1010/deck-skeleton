@@ -85,7 +85,7 @@
 forge 版的块多三样：
 
 - **`id`**：块的名字。批注、改动记录、两种语言配对、平滑切换都按它认。一种语言里不能重复；两页上 `id` 相同，意思是同一样东西。自己加的块起一个看得懂的名字，如 `payback-chart`。没写的，`pptx` 和 `fmt` 会补上 `b4k9qz7` 这样的 id，整份稿子里不重。
-- **`for`**：只给哪些人看，如 `["internal"]`。不写就是人人都看。每个版本给谁看，在 `deck.json` 的 `versions` 里定，见下面「deck.json」。默认三版：对外 `external`、对内 `internal`、讲者 `presenter`。
+- **`for`**：只给哪些人看，如 `["internal"]`。不写就是人人都看。每个版本给谁看，在 `deck.json` 的 `versions` 里定，见下面「deck.json」。默认两版：对外 `external`、对内 `internal`。
 - **`st` 里的 `@样式名`**：见下面「字」。
 
 改稿时：
@@ -326,18 +326,19 @@ page.when("k1-fig", () => {
 ## 讲稿
 
 - 每种语言一个 `notes` 列表，一条一个 `{"text": "…"}`。
-- 只给自己人的一条加 `"for": ["internal"]`。这里写的人群名要有版本的 `notes` 用到，不然哪个版本都带不上这一条。
+- 只给自己人的一条加 `"for": ["internal"]`。这里写的人群名要是某个版本的 `notes` 或 `audience`，不然哪份文件都带不上这一条。
 - 讲稿进 PPT 每页的备注。
 
-默认三版里，页面上的块和讲稿这样带：
+默认两版里，页面上的块和讲稿这样带：
 
 | 版本 | 页面上的块 | 讲稿 |
 |---|---|---|
 | 对外 `external` | 不写 `for` 的块，和 `for` 里有 `external` 的块 | 不带 |
 | 对内 `internal` | 不写 `for` 的块，和 `for` 里有 `internal` 的块 | 不写 `for` 的讲稿，和 `for` 里有 `internal` 的讲稿 |
-| 讲者 `presenter` | 和对外版一样 | 和对内版一样 |
 
-讲者版的页面和对外版一样，只多了讲稿。规则见下面「deck.json」的 `versions`。
+要一份页面和对外版一样、带讲稿的文件，导出时加 `--with-notes`：`pptx --with-notes` 把讲稿放进备注，`build --with-notes` 出的网页按 `N` 看讲稿。带的是不写 `for` 的讲稿，和 `for` 里有 `external` 的讲稿；标了 `"for": ["internal"]` 的不带。这个文件只给自己人。PDF 不带讲稿。
+
+规则见下面「deck.json」的 `versions`。
 
 ## 母版和版式
 
@@ -505,8 +506,7 @@ bun skeleton/cli.js new <稿子目录> --from <原稿.pptx>
   "output": "store-plan",
   "versions": {
     "external": {"name": {"zh": "对外", "en": "External"}, "audience": "external", "notes": false},
-    "internal": {"name": {"zh": "对内", "en": "Internal"}, "audience": "internal", "notes": "internal"},
-    "presenter": {"name": {"zh": "讲者", "en": "Presenter"}, "audience": "external", "notes": "internal"}
+    "internal": {"name": {"zh": "对内", "en": "Internal"}, "audience": "internal", "notes": "internal"}
   },
   "pptx": {"template": "assets/tpl/模板.pptx"}
 }
@@ -525,8 +525,9 @@ bun skeleton/cli.js new <稿子目录> --from <原稿.pptx>
 
 - `store-plan.pptx`：中文对外版
 - `store-plan-en.pptx`：英文对外版
-- `store-plan-presenter.pptx`：中文讲者版
-- `store-plan-en-presenter.pptx`：英文讲者版
+- `store-plan-internal.pptx`：中文对内版，加 `--version internal` 时出
+- `store-plan-with-notes.pptx`：中文对外版，带讲稿，加 `--with-notes` 时出
+- `store-plan-en-with-notes.pptx`：英文对外版，带讲稿，加 `--with-notes` 时出
 
 `versions` 每一项的键是版本名，值是：
 
@@ -537,8 +538,9 @@ bun skeleton/cli.js new <稿子目录> --from <原稿.pptx>
 | `notes` | `false`，或一个人群名，如 `"internal"` | `false` 不带讲稿。写人群名时，带不写 `for` 的讲稿，和 `for` 里有这个名字的讲稿。不写是 `false` |
 
 - 版本名和人群名只用字母、数字、`_`、`-`。版本名会进文件名。
-- 不写 `versions`，就是例子里的三版。写了 `versions`，只有写出来的这几版，不和默认的三版合并。
-- `pptx` 命令不加 `--version` 时转 `external`，加 `--presenter` 时转 `presenter`。自己写 `versions` 时留着这两个名字，不然要用 `--version` 指定版本。
+- 不写 `versions`，就是例子里的两版。写了 `versions`，只有写出来的这几版，不和默认的两版合并。
+- `pptx` 命令不加 `--version` 时转 `external`。自己写 `versions` 时留着这个名字，不然要用 `--version` 指定版本。
+- `--with-notes` 能和 `--version` 一起用：版本的 `notes` 是 `false` 时，加上它的 `audience` 能看的讲稿，文件名多 `-with-notes`；本来就带讲稿的版本，加不加都一样。
 
 ## 稿子目录里不放生成脚本
 
@@ -555,5 +557,5 @@ bun skeleton/cli.js pptx
 - `check` 也报写错的 `transition`、`step`、`enter`、`build`，说出哪一页哪一块、可以写什么。
 - `pptx` 每种语言出一个 PPTX，放在稿子目录里。顺手补上缺的 `id`。
 - 打印了「注意」就是有问题，照着改。没有「注意」才算干净。
-- `--lang zh` 只出一种语言，`--presenter` 出带讲稿的讲者版，`--version internal` 出别的版本。
+- `--lang zh` 只出一种语言，`--with-notes` 出带讲稿的对外版，`--version internal` 出别的版本。
 - 打开 `index.html` 和 PPTX 看每一页。

@@ -170,7 +170,7 @@ describe.skipIf(!hasChrome())("查找替换也管讲稿（真浏览器）", () =
         const hits = await search("上海", "沪");
         await hands.clickAt(await hit("第 5 页讲稿"));
         await until("翻到那一页", async () => (await hands.here()) === "next");
-        expect(await hands.ui.toast()).toBe("这个版本不带讲稿，按 V 切到对内、讲者能看到");
+        expect(await hands.ui.toast()).toBe("这个版本不带讲稿，按 V 切到对内能看到");
         await hands.click("#fe-find [data-cmd=find-replace-all]");
         await until("都换掉了", async () => (await hands.ui.findSaid()) === "没找到");
         expect(await hands.ui.toast()).toBe(`换了 ${hits.length} 处撤销`);

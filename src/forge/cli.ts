@@ -9,11 +9,12 @@ import { answerSubsets, subsetInHelper } from "../deck/fonts.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
+import { carriesNotes } from "./audience.ts";
 import { applyBaselines, markBaselines } from "./baseline.ts";
 import { build, stampIds } from "./build.ts";
 import { check } from "./check.ts";
 import { deckFiles, loadDeck, save, type Raw } from "./deck.ts";
-import { flatten, versionOf } from "./flatten.ts";
+import { cutOf, flatten } from "./flatten.ts";
 import { importTemplate, requireImported, templateOf, untouched } from "./import.ts";
 import { create, upgrade } from "./newdeck.ts";
 import { pdf } from "./pdf.ts";
@@ -26,19 +27,25 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   --version                         骨架版本
   new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]
   upgrade <稿子目录>
-  build [--final | --presenter | --version 版本]
+  build [--final | --version 版本] [--with-notes]
   serve [--port 端口] [--lan]
-  pptx [--lang 语言] [--presenter | --version 版本] [-o 输出.pptx] [--asset-dir 目录]...
-  pdf [--lang 语言] [--presenter | --version 版本] [-o 输出.pdf] [--keep]
+  pptx [--lang 语言] [--version 版本] [--with-notes] [-o 输出.pptx] [--asset-dir 目录]...
+  pdf [--lang 语言] [--version 版本] [-o 输出.pdf] [--keep]
   check [--lang 语言]
   import-template <模板.pptx> [--replace]
   fmt
   wait --by 名字                    等网页上交给 AI 的下一句话，来了就打印出来
   reply <编号> '怎么改的' [--by 名字] [--failed]
+--with-notes 给不带讲稿的版本加上讲稿，不写 --version 就是对外版。文件名加 -with-notes，只给自己人
 build、serve、pptx、pdf、check、import-template、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
 type Options = NonNullable<ParseArgsConfig["options"]>;
-const VERSION_OPTIONS = { version: { type: "string" }, presenter: { type: "boolean", default: false } } as const;
+const NOTES_OPTION = { "with-notes": { type: "boolean", default: false } } as const;
+const NO_PRESENTER: Record<string, string> = {
+  build: "没有 --presenter 了，要页面和对外版一样、带讲稿的网页，用 build --with-notes",
+  pptx: "没有 --presenter 了，要页面和对外版一样、讲稿放在备注里的 PPT，用 pptx --with-notes",
+  pdf: "没有 --presenter 了，PDF 里不带讲稿，要对外版的 PDF 直接用 pdf",
+};
 
 function args<O extends Options>(argv: string[], options: O) {
   return parseArgs({ args: argv, allowPositionals: true, options });
@@ -59,10 +66,6 @@ function deckRoot(positionals: string[]): string {
   return realpathSync(deck);
 }
 
-function chosen(values: { version?: string; presenter?: boolean; final?: boolean }, fallback: string | null): string | null {
-  return values.version || (values.presenter ? "presenter" : values.final ? "external" : fallback);
-}
-
 function version(): string {
   for (const dir of [import.meta.dir, dirname(import.meta.dir)]) {
     const file = join(dir, "VERSION");
@@ -72,34 +75,33 @@ function version(): string {
 }
 
 async function pptx(argv: string[]): Promise<void> {
-  const { values, positionals } = args(argv, { ...VERSION_OPTIONS, lang: { type: "string" }, output: { type: "string", short: "o" }, "asset-dir": { type: "string", multiple: true, default: [] } });
+  const { values, positionals } = args(argv, { version: { type: "string" }, ...NOTES_OPTION, lang: { type: "string" }, output: { type: "string", short: "o" }, "asset-dir": { type: "string", multiple: true, default: [] } });
   const root = deckRoot(positionals);
   const deck = loadDeck(root);
   requireImported(deck);
   stampIds(deck, line => console.log(line));
-  const vid = chosen(values, "external")!;
-  const view = versionOf(deck, vid);
+  const view = cutOf(deck, { vid: values.version || "external", withNotes: values["with-notes"]! });
   const langs = values.lang ? [values.lang] : deck.langs;
   if (values.output !== undefined && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
   for (const m of await readyWeb(deck)) console.log("转 PPTX 时注意，" + m);
   const template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
   const asIs = template ? untouched(deck, template) : [];
   for (const lang of langs) {
-    const { doc } = flatten(deck, lang, vid);
+    const { doc } = flatten(deck, lang, view);
     if (template) {
       doc.template = template;
       const layouts = doc.layouts as Record<string, Raw>;
       for (const name of asIs) layouts[name]!.as_is = true;
     }
-    const own = exportName(root, deck.config, vid, lang, ".pptx"), out = values.output ?? join(root, own);
+    const own = exportName(root, deck.config, view.file, lang, ".pptx"), out = values.output ?? join(root, own);
     if (values.output === undefined) keepIn(root, [own]);
     const rendered = renderDocument(validateDocument(markBaselines(doc) as JsonObject), out, root, values["asset-dir"] as string[], root);
     applyBaselines(out);
     const panels = doc.panels as JsonObject[];
     console.log(`已转好 ${out}：${panels.length} 页（${lang}）`);
-    console.log(`版本：${versionName(vid, view.name)}`);
+    console.log(`版本：${versionName(view.id, view.name)}`);
     const memos = panels.filter(p => p.memo).length;
-    if (memos) console.log(`讲稿：${memos} 页放进了备注。这个文件带着讲稿，只给自己人`);
+    if (memos) console.log(`讲稿：${memos} 页放进了备注。${carriesNotes(basename(out))}`);
     for (const m of rendered.warnings) console.log("转 PPTX 时注意，" + m);
   }
 }
@@ -112,12 +114,14 @@ function fmt(argv: string[]): void {
 }
 
 async function run(command: string | undefined, rest: string[]): Promise<number> {
+  if (command !== undefined && Object.hasOwn(NO_PRESENTER, command) && rest.includes("--presenter")) throw new UsageError(NO_PRESENTER[command]!);
   if (command === "--version") console.log(version());
   else if (command === "new") await create(skillRoot(), rest);
   else if (command === "upgrade") await upgrade(skillRoot(), rest);
   else if (command === "build") {
-    const { values, positionals } = args(rest, { ...VERSION_OPTIONS, final: { type: "boolean", default: false } });
-    await build(deckRoot(positionals), chosen(values, null));
+    const { values, positionals } = args(rest, { version: { type: "string" }, ...NOTES_OPTION, final: { type: "boolean", default: false } });
+    const withNotes = values["with-notes"]!, vid = values.version || (values.final || withNotes ? "external" : null);
+    await build(deckRoot(positionals), vid === null ? null : { vid, withNotes });
   } else if (command === "serve") {
     const { values, positionals } = args(rest, { port: { type: "string" }, lan: { type: "boolean", default: false } });
     const port = Number(values.port ?? 8765);
@@ -125,8 +129,8 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
     await serve(deckRoot(positionals), port, values.lan!);
   } else if (command === "pptx") await pptx(rest);
   else if (command === "pdf") {
-    const { values, positionals } = args(rest, { ...VERSION_OPTIONS, lang: { type: "string" }, output: { type: "string", short: "o" }, keep: { type: "boolean", default: false } });
-    await pdf(deckRoot(positionals), chosen(values, "external")!, values.lang ?? null, values.output ?? null, values.keep!);
+    const { values, positionals } = args(rest, { version: { type: "string" }, lang: { type: "string" }, output: { type: "string", short: "o" }, keep: { type: "boolean", default: false } });
+    await pdf(deckRoot(positionals), values.version || "external", values.lang ?? null, values.output ?? null, values.keep!);
   } else if (command === "check") {
     const { values, positionals } = args(rest, { lang: { type: "string" } });
     await check(deckRoot(positionals), values.lang ?? null);

@@ -80,7 +80,7 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
     withDeck(async dir => {
       await go("summary");
       await pick("c1-body");
-      expect([await ui.readers(), await ui.readerChoices(), await ui.readerTags()]).toEqual(["都能看", ["✓ 都能看", "只给对内看", "只给对外、讲者看"], []]);
+      expect([await ui.readers(), await ui.readerChoices(), await ui.readerTags()]).toEqual(["都能看", ["✓ 都能看", "只给对内看", "只给对外看"], []]);
       await ui.setReaders("只给对内看");
       await settled();
       expect([await ui.readers(), await ui.picked(), await ui.readerTags(), await ui.toast()]).toEqual(["只给对内看", "c1-body", ["对内"], "已标成只给对内看，⌘Z 能撤销"]);
@@ -101,9 +101,9 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
     withDeck(async dir => {
       await go("summary");
       await pick("c1-body");
-      await ui.setReaders("只给对外、讲者看");
+      await ui.setReaders("只给对外看");
       await settled();
-      expect([await ui.picked(), await seen("c1-body"), await ui.toast()]).toEqual([null, false, "已标成只给对外、讲者看，按 V 切到对外、讲者能看到"]);
+      expect([await ui.picked(), await seen("c1-body"), await ui.toast()]).toEqual([null, false, "已标成只给对外看，按 V 切到对外能看到"]);
       await version("external");
       await pick("c1-body", "c2-body");
       expect(await ui.readers()).toBe("各不一样");
@@ -130,8 +130,8 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       await run(`document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))`);
       await run(`document.querySelectorAll('#fe-rail .fe-th')[2].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, shiftKey: true })), document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))`);
       expect(await ui.pickedPages()).toEqual([2, 3]);
-      await ui.setReaders("只给对外、讲者看");
-      expect([await ui.thumbReaders(), await ui.hiddenPages(), await ui.toast()]).toEqual([[null, "对外、讲者", "对外、讲者", null, null], [2, 3], "整页标成只给对外、讲者看，在这一版里变灰，按 V 切到对外、讲者能看到"]);
+      await ui.setReaders("只给对外看");
+      expect([await ui.thumbReaders(), await ui.hiddenPages(), await ui.toast()]).toEqual([[null, "对外", "对外", null, null], [2, 3], "整页标成只给对外看，在这一版里变灰，按 V 切到对外能看到"]);
       await save();
       expect([SUMMARY, STORES].map(file => read(dir, file).for)).toEqual([["external"], ["external"]]);
     }));
@@ -143,14 +143,14 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
       await ui.setReaders("只给对内看");
       await settled();
       await key("Escape");
-      await ui.setReaders("只给对外、讲者看");
+      await ui.setReaders("只给对外看");
       expect([await ui.toast(), await ui.thumbReaders()]).toEqual([expect.stringContaining("第 2 页"), [null, null, null, null, null]]);
       await key("z", META);
       await ui.pressThumb(1);
       await run(`document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))`);
       await key("a", META);
       await ui.setReaders("只给对内看");
-      expect(await ui.toast()).toBe("这样「对外」「讲者」就一页都不剩了，没做");
+      expect(await ui.toast()).toBe("这样「对外」就一页都不剩了，没做");
       expect(await unsaved()).toBe(0);
       await key("m");
       await run(`window.DECK.shell.select(window.DECK.current().el.querySelector('.b[data-id="foot"]'))`);
@@ -349,6 +349,9 @@ describe.skipIf(!hasChrome())("标给谁看、改讲稿（真浏览器）", () =
   test("放映按 V 轮到哪几版，照现在的稿子算：标了第一处就分开，撤掉又并回去，不用刷新", () => {
     const unmarked = (dir: string) => {
       for (const file of readdirSync(join(dir, "pages"))) write(dir, file, JSON.parse(readFileSync(join(dir, "pages", file), "utf8"), (name, value) => (name === "for" ? undefined : value)));
+      const path = join(dir, "deck.json"), config = JSON.parse(readFileSync(path, "utf8"));
+      config.versions = { internal: { name: "对内", audience: "internal", notes: "internal" }, external: { name: "对外", audience: "external", notes: false }, presenter: { name: "讲者", audience: "external", notes: "internal" } };
+      writeFileSync(path, JSON.stringify(config));
     };
     const turns = async () => {
       await ui.setView("show");

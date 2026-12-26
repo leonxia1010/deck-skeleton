@@ -26,8 +26,8 @@ bun skeleton/cli.js build
 # 拼对外版，发客户用：不带只给自己人的页和块，不带讲稿，不带批注。文件名取 deck.json 的 output，没填就用目录名
 bun skeleton/cli.js build --final
 
-# 拼讲者版：页面和对外版一样，加上讲稿。文件名加 -presenter
-bun skeleton/cli.js build --presenter
+# 拼带讲稿的对外版：页面和对外版一样，按 N 看讲稿，标了只给对内的讲稿不在里面。文件名加 -with-notes。只给自己人
+bun skeleton/cli.js build --with-notes
 
 # 拼别的版本：internal 是对内版，或 deck.json 的 versions 里自己加的。文件名加 -版本名
 bun skeleton/cli.js build --version internal
@@ -41,10 +41,10 @@ bun skeleton/cli.js check
 # 转 PPTX：一种语言一个文件，放在稿子目录。只出一种加 --lang en，换位置加 -o
 bun skeleton/cli.js pptx
 
-# 讲者版 PPTX：讲稿放进每页的备注栏，文件名加 -presenter。只给自己人
-bun skeleton/cli.js pptx --presenter
+# 带讲稿的对外版 PPTX：讲稿放进每页的备注栏，标了只给对内的讲稿不在里面。文件名加 -with-notes。只给自己人
+bun skeleton/cli.js pptx --with-notes
 
-# 转 PDF：参数和 pptx 一样，每页是 PPT 宽屏大小，字能选能搜。PDF 里没有讲稿
+# 转 PDF：参数和 pptx 一样，只是没有 --with-notes。每页是 PPT 宽屏大小，字能选能搜。PDF 里没有讲稿
 bun skeleton/cli.js pdf
 
 # 守着网页：等用户在网页上交给 AI 的下一句话，来了就打印出来并结束。--by 写你是谁
@@ -92,8 +92,8 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 - **存档**：每次拼工作版，源文件（`pages/`、`assets/`、`deck.forge`、`deck.json`）和上一份存档不一样，就自动留一份，写在稿子的 git 里一条单独的记录上（`refs/deck-archive/main`），正常的提交和 `git status` 不受影响。改稿前不用另拷一份备份。用户说「退回刚才的样子」时，让他点左上角稿子名字旁边「⋯」里的「改动历史」：每份存档能「看」、和现在「对比」、「退回」一页或整份，退之前会先把现在的留一份，退错了在同一处点「撤掉」。只退一页时，只有这一页用的图、HTML、CSS、JS 跟着回到那时；别的页也在用的不动，会说出是哪几个。本地服务开着、用户让你退时，也可以自己调：`GET /api/archives` 列出存档，`POST /api/archive/restore` 发 `{"id": "存档编号", "page": "页面名字", "by": "名字"}`，不带 `page` 是退整份。不要用 git 命令去动这条记录。
 - 放映快捷键在页面上按 `?` 看。
 - **讲稿**写在每种语言的 `notes` 里，用户也能在网页的属性面板里逐条改。放映时按 `N` 看这页的讲稿，按 `P` 开讲者视图（第二个窗口：讲稿、下一页、计时，两个窗口一起翻页）。
-- **写了讲稿的稿子，工作版 `index.html` 和讲者版只给自己人**：两个文件里都有讲稿，按 `N` 就能看到。`serve --lan` 开的地址也是工作版。发给客户的只用 `--final` 拼的对外版。
-- **分版本**：默认能出对内、对外、讲者三种。只给自己人看的页、块、讲稿，加 `"for": ["internal"]`。工作版装着全部内容，按 `V` 换着看每种版本，页码跟着变。发出去的文件一种版本一个，别的版本的内容不进它的源码。用户说「这页（这块、这句讲稿）只给自己人看」时，照这个标，不要另拷一份稿子去删。
+- **写了讲稿的稿子，工作版 `index.html`、对内版、加 `--with-notes` 导出的文件都只给自己人**：里面都有讲稿。`serve --lan` 开的地址也是工作版。发给客户的只用 `--final` 拼的对外版。
+- **分版本**：有对内、对外两种。只给自己人看的页、块、讲稿，加 `"for": ["internal"]`。工作版装着全部内容，按 `V` 换着看每种版本，页码跟着变。发出去的文件一种版本一个，别的版本的内容不进它的源码。用户说「这页（这块、这句讲稿）只给自己人看」时，照这个标，不要另拷一份稿子去删。用户说「要一份页面和给客户的一样、带我的讲稿」时，导出对外版加 `--with-notes`，不要另加一种版本。稿子的 `deck.json` 自己写了 `versions` 的，照它写的来。
 - 按 `G` 显示 `deck.forge` 里的参考线。这一版拖不动，要改就改 `deck.forge` 的 `guides`。
 
 ## 守着网页改稿
@@ -134,7 +134,7 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 1. 转之前先跑一次 `check`，把字超出框的改完。
 2. 有客户或公司的 PPT 模板时，先跑 `bun skeleton/cli.js import-template 模板.pptx`。模板的母版和版式搬进 `deck.forge`，每页用哪个版式写在页面的 `layout` 上。
 3. 跑 `bun skeleton/cli.js pptx`，看打印的「注意」。没有「注意」才算转干净。
-4. 讲的人要在 PowerPoint 里看讲稿时，另转一份 `--presenter`。只给自己人。
+4. 讲的人要在 PowerPoint 里看讲稿时，另转一份 `--with-notes`。只给自己人。
 5. 交之前在 PowerPoint 里打开看一眼。
 
 ## 这一版没有的
