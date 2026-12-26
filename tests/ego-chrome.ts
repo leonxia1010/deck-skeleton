@@ -4,7 +4,7 @@ import { createReadStream, createWriteStream, mkdirSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 
 type Call = { id: number; method: string; params: Record<string, any>; sessionId?: string };
-type EgoPage = { targetId: string; goto(url: string): Promise<unknown>; close(): Promise<unknown>; cdp(method: string, params?: object): Promise<any>; events(): Promise<{ method: string; params: unknown }[]> };
+type EgoPage = { targetId: string; goto(url: string): Promise<unknown>; close(): Promise<unknown>; cdp(method: string, params?: object, options?: { timeout: number }): Promise<any>; events(): Promise<{ method: string; params: unknown }[]> };
 type EgoTask = { newPage(): Promise<EgoPage>; pages(): Promise<EgoPage[]>; finish(how: { keep: string[] }): Promise<unknown> };
 declare function createTaskSpace(name: string, options: { profileId: string }): Promise<EgoTask>;
 
@@ -80,12 +80,19 @@ async function inEgo(port: number, name: string, profileId: string): Promise<voi
     return { ...params, deltaX: params.deltaX * scale, deltaY: params.deltaY * scale };
   };
   const shoot = async (page: EgoPage, params: Record<string, any>) => {
-    await page.cdp("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 1_000_000 });
-    try {
-      return await page.cdp("Page.captureScreenshot", params);
-    } finally {
-      await page.cdp("Page.stopScreencast");
+    let stuck: unknown;
+    for (const timeout of [2000, 4000, 8000, 15000]) {
+      await page.cdp("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 1_000_000 });
+      try {
+        return await page.cdp("Page.captureScreenshot", params, { timeout });
+      } catch (e) {
+        if (!/timed out/.test(String((e as Error).message))) throw e;
+        stuck = e;
+      } finally {
+        await page.cdp("Page.stopScreencast");
+      }
     }
+    throw stuck;
   };
   const inPage = (page: EgoPage, method: string, params: Record<string, any>) => (method === "Page.captureScreenshot" ? shoot(page, params) : page.cdp(method, onScreen(page, method, params)));
   const answer = async ({ id, method, params, sessionId }: Call) => {
