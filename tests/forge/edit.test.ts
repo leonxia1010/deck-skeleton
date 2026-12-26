@@ -503,7 +503,7 @@ describe("forge 版全部替换", () => {
       const before = text(deck.dir, SUMMARY);
       const dry = await deck.call("POST", "/api/replace", { find: "要定", to: "得定", langs: ["zh"] });
       expect(dry.status).toBe(200);
-      expect(dry.body.hits.map((h: Record<string, string>) => [h.page, h.lang, h.id, h.old, h.new])).toEqual([["summary", "zh", "sub", "今天要定的三件事", "今天得定的三件事"]]);
+      expect(dry.body.hits.map((h: Record<string, string>) => [h.page, h.lang, h.id, h.old, h.new])).toEqual([["cover", "zh", "", "开场一句话：今天要定明年开几家店、开在哪。", "开场一句话：今天得定明年开几家店、开在哪。"], ["summary", "zh", "sub", "今天要定的三件事", "今天得定的三件事"]]);
       expect(text(deck.dir, SUMMARY)).toBe(before);
       const done = await deck.call("POST", "/api/replace", { find: "上海", to: "沪", langs: null, write: true, by: "Leon" });
       expect(done.status).toBe(200);
