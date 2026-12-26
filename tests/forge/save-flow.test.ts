@@ -479,9 +479,10 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
 
   const swapped = async (on: Tab, first: string, ...rest: string[]) => {
     await on.go("next");
+    const had = await on.ui.picked();
     await on.holdPicture(first, drawing(first), "image/svg+xml");
     await on.paste();
-    await until("图加上了", async () => (await on.unsaved()) === 1 && (await on.ui.picked()) !== null);
+    await until("图加上了", async () => (await on.unsaved()) === 1 && ![null, had].includes(await on.ui.picked()));
     await on.settled();
     const id = (await on.ui.picked())!;
     for (const name of rest) {
@@ -534,7 +535,9 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       await tab.save();
       await tab.saved();
       await other.visit(desk.url);
+      await tab.run(`window.oldPage = true`);
       await swapped(other, "both.svg");
+      await tab.loaded();
       await swapped(tab, "both.svg", "last.svg");
       await tab.save();
       await tab.saved();
