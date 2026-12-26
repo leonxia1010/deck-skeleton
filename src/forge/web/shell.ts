@@ -1,4 +1,4 @@
-import { MORPH_MS } from "../../pptx/morph.ts";
+import { MORPH_MS, morphClasses } from "../../pptx/morph.ts";
 import type { Live } from "./live.ts";
 import { forgeMorph } from "./morph.ts";
 import { num, px } from "./paint.ts";
@@ -55,7 +55,7 @@ function forgeShell(): void {
   });
 }
 
-function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
+function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Readonly<Record<string, string>>): void {
   const D = (globalThis as Host).DECK;
   const stage = document.getElementById("stage")!;
   const MS = 500, calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -145,7 +145,7 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
     const { from, effect, had } = (entry = next);
     const present = (upto: number) => (b: HTMLElement) => seen(b) && !(Number(b.dataset.step) > upto);
     if (effect === "morph") {
-      const moved = morph(from, to, present(had), present(reached), morphMs);
+      const moved = morph(from, to, present(had), present(reached), morphMs, morphClass);
       playing.push(...moved.playing);
       ending = moved.end;
     } else {
@@ -240,7 +240,7 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
   if (now) shown(now);
 }
 
-export const SHELL_SCRIPT = `(${forgeShell.toString()})();\n(${forgeMotion.toString()})(${forgeMorph.toString()}, ${MORPH_MS});`;
+export const SHELL_SCRIPT = `(${forgeShell.toString()})();\n(${forgeMotion.toString()})(${forgeMorph.toString()}, ${MORPH_MS}, ${JSON.stringify(morphClasses())});`;
 
 export const shellCss = ([width, height]: readonly [number, number]) => [
   `#stage,#guides{width:${num(width)}px;height:${num(height)}px}`,
