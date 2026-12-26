@@ -15,16 +15,18 @@ export const STEP = rule(
   },
 );
 export const CUT = object({ at: number, old: text, new: text });
+export const CUTS = list(object({ page: maybe(text), cut: CUT }));
 const TOUCH = object({ page: maybe(text), layout: maybe(text), block: text, step: STEP });
 const TURNED = rule(object({ before: list(text), after: list(text), bodies: raw as Shape<Record<string, string>> }), turned => {
   const [was, now] = [turned.before, turned.after].map(files => new Set(files.map(pageName))) as [Set<string>, Set<string>];
   return object({ bodies: object(Object.fromEntries([...was.symmetricDifference(now)].map(name => [name, source]))) }).fault(turned);
 });
 const FILES = list(object({ path: text, old: textOrNull, new: textOrNull }));
-export const PATCH = object({ touches: list(TOUCH), cuts: list(object({ page: maybe(text), cut: CUT })), pages: maybe(TURNED), files: maybe(FILES), flaws: maybe(list(text)) });
+export const PATCH = object({ touches: list(TOUCH), cuts: CUTS, pages: maybe(TURNED), files: maybe(FILES), flaws: maybe(list(text)) });
 
 export type Step = Shaped<typeof STEP>;
 export type Cut = Shaped<typeof CUT>;
+export type Cuts = Shaped<typeof CUTS>;
 export type Touch = Shaped<typeof TOUCH>;
 export type Turned = Shaped<typeof TURNED>;
 export type Files = Shaped<typeof FILES>;
@@ -43,6 +45,8 @@ export function cutOf(before: string, after: string): Cut {
   return { at, old: before.slice(at, before.length - tail), new: after.slice(at, after.length - tail) };
 }
 
+export const turned = ({ at, old, new: now }: Cut): Cut => ({ at, old: now, new: old });
+
 export function spliced(text: string, cut: Cut): string | null {
   return text.startsWith(cut.old, cut.at) ? text.slice(0, cut.at) + cut.new + text.slice(cut.at + cut.old.length) : null;
 }
@@ -59,7 +63,7 @@ const flipped = (files: Files): Files => files.map(({ path, old, new: now }) => 
 export function inverse({ touches, cuts, pages, files, flaws }: Patch): Patch {
   return {
     touches: touches.map(t => ({ ...t, step: flip(t.step) as Step })).reverse(),
-    cuts: cuts.map(({ cut, ...where }) => ({ ...where, cut: { at: cut.at, old: cut.new, new: cut.old } })),
+    cuts: cuts.map(({ cut, ...where }) => ({ ...where, cut: turned(cut) })),
     ...(pages ? { pages: { before: pages.after, after: pages.before, bodies: pages.bodies } } : {}),
     ...(files ? { files: flipped(files) } : {}),
     ...(flaws ? { flaws } : {}),
