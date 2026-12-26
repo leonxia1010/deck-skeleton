@@ -1,4 +1,4 @@
-import { copy, el, isObj, norm, same, stage, t, without } from './dom.js';
+import { copy, el, isObj, norm, same, t, without } from './dom.js';
 import { DECK_FILE, isLayer, nodeAt, nodeOf, refKey, refOf, SHAPES } from './address.js';
 import { kindOf, one, rowOp, whyNot } from './canvas.js';
 import { marks } from './buttons.ts';
@@ -68,12 +68,54 @@ function unbreak(unit) {
     p.style.whiteSpace = '';
   });
 }
-export function rebreak(root) {
-  if (!window.forgeBreakLines) return;
-  [].forEach.call(root.querySelectorAll('.p'), function (p) { if (lineSource()) lineSource().delete(p); });
-  stage.classList.add('fz-lay');
-  window.forgeBreakLines(root);
-  stage.classList.remove('fz-lay');
+export function rebreak(roots) {
+  roots = [].concat(roots);
+  if (!window.forgeBreakLines || !roots.length) return;
+  roots.forEach(function (root) { [].forEach.call(root.querySelectorAll('.p'), function (p) { if (lineSource()) lineSource().delete(p); }); });
+  laying(roots[0], function () { window.forgeBreakLines.apply(null, roots); });
+}
+function undrawn(node) {
+  var plain = node.cloneNode(true), drawn = node.querySelectorAll('.p');
+  [].forEach.call(plain.querySelectorAll('.p'), function (p, k) {
+    var saved = lineSource() && lineSource().get(drawn[k]);
+    if (saved !== undefined) p.innerHTML = saved;
+    p.style.whiteSpace = 'pre';
+    p.style.whiteSpace = '';
+  });
+  return plain;
+}
+function keyOf(node) { return JSON.stringify([node.nodeName, node.getAttribute('data-id'), node.getAttribute('data-master'), node.getAttribute('data-layout')]); }
+function movedOnly(from, to) { return from.className === to.className && ['width', 'height'].every(function (side) { return from.style[side] === to.style[side]; }); }
+function dressAs(node, model) {
+  [].slice.call(node.attributes).forEach(function (a) { if (!model.hasAttribute(a.name)) node.removeAttribute(a.name); });
+  [].forEach.call(model.attributes, function (a) { if (node.getAttribute(a.name) !== a.value) node.setAttribute(a.name, a.value); });
+  return node;
+}
+export function redraw(page, fresh) {
+  var was = new Map(), at = page.firstElementChild, made = [];
+  function pass(gone) {
+    var node = at;
+    at = node.nextElementSibling;
+    was.delete(keyOf(node));
+    if (gone) node.remove();
+  }
+  dressAs(page, fresh);
+  [].forEach.call(page.children, function (n) { was.set(keyOf(n), n); });
+  [].slice.call(fresh.children).forEach(function (n) {
+    var kept = was.get(keyOf(n));
+    if (!kept || !movedOnly(kept, n) || !dressAs(undrawn(kept), n).isEqualNode(undrawn(n))) { page.insertBefore(n, at); made.push(n); return; }
+    while (at !== kept) pass(true);
+    dressAs(kept, n);
+    pass(false);
+  });
+  while (at) pass(true);
+  rebreak(made);
+}
+export function laying(node, run) {
+  var page = node.closest('.slide');
+  page.classList.add('fz-lay');
+  run();
+  page.classList.remove('fz-lay');
 }
 export function unitAt(target) {
   var b = target.closest('.b[data-id]');

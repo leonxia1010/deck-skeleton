@@ -17,7 +17,7 @@ import { flatten, shown, versionOf } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
-import { LINEBREAK_SCRIPT } from "./web/linebreak.ts";
+import { LINEBREAK } from "./web/linebreak.ts";
 import { LIVE_SCRIPT } from "./web/live.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
 import { fileMark, SCALE } from "./web/paint.ts";
@@ -189,7 +189,7 @@ export async function assemble(deck: Deck, vid: string | null, showing = true, r
     ["{{CONFIG}}", configJson],
     ["{{SCRIPT}}", `${LIVE_SCRIPT}\n${front("deck.js")}`],
     ["{{REVIEW_SCRIPT}}", own ? [...DEV_SCRIPT.map(front), own.js].join("\n") : ""],
-    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT, webPages.length ? WEB : "", /\sdata-(?:css|js)="/.test(pagesHtml) ? EFFECTS_SCRIPT : ""].filter(Boolean).join("\n")],
+    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK, SHELL_SCRIPT, webPages.length ? WEB : "", /\sdata-(?:css|js)="/.test(pagesHtml) ? EFFECTS_SCRIPT : ""].filter(Boolean).join("\n")],
     ["{{PAGES}}", pagesHtml],
   ];
   let out = front("shell.html");

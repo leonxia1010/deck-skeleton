@@ -3,11 +3,12 @@ import type { Raw } from "../deck.ts";
 import { DECK_FILE, MASTER, nodeAt, refOf, slide, whereKey, whereOf } from "./address.js";
 import { frame, isKeep, KEEP_WHY, lockedOne, picked, remove, round, SCALE, select } from "./canvas.js";
 import { applied, deckNow, keepCopied, keepStored, listNow, preview, reserve, shownBlock } from "./doc.js";
-import { post, stage } from "./dom.js";
+import { post } from "./dom.js";
 import * as host from "./host.ts";
 import { addPicture, boxFor, lendWeb, pageSize, STEP } from "./insert.ts";
 import { say } from "./notice.ts";
 import { sayUnseen } from "./readers.ts";
+import { laying } from "./text.js";
 
 type Lists<T> = Record<string, (T | null)[]>;
 type Frame = readonly number[];
@@ -115,9 +116,9 @@ function write(text: string): void {
   const block: Raw = { tbox: text };
   reserve(([node]: [Element], here: boolean) => {
     if (here) select([node]);
-    stage!.classList.add("fz-lay");
-    const height = Math.ceil(node.querySelector(".tb")!.scrollHeight / SCALE), page = node.closest(".slide")!;
-    stage!.classList.remove("fz-lay");
+    const page = node.closest(".slide")!;
+    let height = 0;
+    laying(node, () => (height = Math.ceil(node.querySelector(".tb")!.scrollHeight / SCALE)));
     if (height <= WORDS[1]) return;
     block.bbox = boxFor(page, [WORDS[0], height]);
     preview((whereOf(page) as { file: string }).file);

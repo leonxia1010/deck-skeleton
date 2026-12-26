@@ -18,13 +18,14 @@ export function listOf(raw, w, lang) {
   var list = isObj(holder) ? (isLayer(w) ? holder[lang] : holder.blocks) : null;
   return Array.isArray(list) ? list : null;
 }
+function slides(which) { return [].filter.call(stage.children, function (n) { return n.matches('.slide' + which); }); }
 export function slide(w, lang) {
-  var list = stage.querySelectorAll('.slide[lang="' + lang + '"][data-file]');
+  var list = slides('[lang="' + lang + '"][data-file]');
   for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w)) return list[k];
   return null;
 }
 export function numberOf(w) {
-  var list = stage.querySelectorAll('.slide:not(.old):not([data-layer])[lang="' + host.current().lang + '"]');
+  var list = pageSecs(host.current().lang);
   for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w)) return k + 1;
   return 0;
 }
@@ -51,8 +52,8 @@ export function nodeOf(r) {
   if (!b) return null;
   return r.cell ? b.querySelector('.cell[data-cell="' + r.cell.join(',') + '"]') : b.querySelector(':scope > .tb');
 }
-export function pageSecs(lang) { return [].slice.call(stage.querySelectorAll('.slide:not(.old):not([data-layer])[lang="' + lang + '"]')); }
-export function layersIn(lang) { return stage.querySelectorAll('.slide[data-layer][lang="' + lang + '"]'); }
+export function pageSecs(lang) { return slides(':not(.old):not([data-layer])[lang="' + lang + '"]'); }
+export function layersIn(lang) { return slides('[data-layer][lang="' + lang + '"]'); }
 export function refOf(n) { var sec = n.closest('.slide'), r = addr(whereOf(sec)); r.lang = sec.getAttribute('lang'); r.id = n.getAttribute('data-id'); return r; }
 export function refKey(r) { return JSON.stringify([r.file, r.layout == null ? null : r.layout, r.lang, r.id]); }
 export function nodeAt(r) {
