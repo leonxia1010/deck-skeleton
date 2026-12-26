@@ -35,7 +35,7 @@ bun skeleton/cli.js build --version internal
 # 本地服务：看稿、写批注；在这台电脑上打开时能双击改字，保存才写进 forge 文件。改了 forge 文件不用再拼，开着的页面自己换上改过的那几页
 bun skeleton/cli.js serve
 
-# 查版面：字超出自己的框（报页、块 id、超出多少）、字压着字、字超出画布、字号太小。只报不改，要本机有 Chrome
+# 查版面：字超出自己的框（报页、块 id、超出多少）、字压着字、字超出画布、字号太小，还有样页和组件里没换的占位字。只报不改，要本机有 Chrome
 bun skeleton/cli.js check
 
 # 转 PPTX：一种语言一个文件，放在稿子目录。只出一种加 --lang en，换位置加 -o
@@ -56,7 +56,7 @@ bun skeleton/cli.js reply <编号> '怎么改的，一两句'
 # 导入客户的 PPT 模板：母版和版式搬进 deck.forge，打印搬了什么、哪些成了原件。导入过再跑，先列出会换掉什么，加 --replace 才换
 bun skeleton/cli.js import-template assets/tpl/模板.pptx
 
-# 现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写，已经照这份稿子的大小、语言、文字样式配好
+# 现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写
 bun skeleton/cli.js kit
 bun skeleton/cli.js kit columns > pages/06-plan.forge
 
@@ -88,11 +88,11 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 - 要放动画、能点能拖的图、视频，用网页块：HTML 放 `assets/web/`，页面里写 `"html"`。放映时能动，PPTX 和 PDF 里是一张静止图，不用自己配，程序在后台截。写法见 `references/forge-conventions.md` 的「网页块」。
 - 要让标题、数字、卡片这些普通块在放映时动起来（鼠标放上去、数字滚动、循环动画），在页面上写 `"web"`，挂这一页自己的 CSS 和 JS。块在 PPT 里照样能改，画的是静止的样子。写法见同一份约定的「普通块上的网页效果」。
 - 新稿子自带几页示范页。看懂写法后，写自己的页面前把示范页、`assets/logo.svg` 和 `assets/web/` 换掉，改掉 `deck.forge` 的主题色和母版。
-- 封面、目录、章节页、三栏、对比、图表加结论这些常见的页，和数字卡、时间线、流程、报价表这些常见的东西，先跑 `kit` 看有没有现成的，抄过来改字，不从头画。占位的字全部换掉再交。写法见 `references/forge-conventions.md` 的「样页、组件、风格」。
+- 封面、目录、章节页、三栏、对比、图表加结论这些常见的页，和数字卡、时间线、流程、报价表这些常见的东西，先跑 `kit` 看有没有现成的，抄过来改字，不从头画。怎么抄、哪些占位的要换，见 `references/forge-conventions.md` 的「样页、组件、风格」。
 - `skeleton/` 不手改。骨架有问题，告诉用户去骨架的开发仓库改。
 - 每改一轮就拼一次，拼完打开到改的那一页给用户看：`index.html#页号`。其他语言是 `#页号/en`。开着 `serve` 时不用拼，开着的页面自己换上改过的那几页。
 - 拼装输出里的「注意」和报错要处理完再交。
-- 写完或改完字以后跑 `bun skeleton/cli.js check`。框是固定的，和 PowerPoint 一样：字多了会露到框外面，下面的东西不会让开。报出来的「字超出自己的框」要改完再交：删字、缩字号，或把框改大并挪开下面的块。双语稿两种语言都会查。
+- 写完或改完字以后跑 `bun skeleton/cli.js check`。框是固定的，和 PowerPoint 一样：字多了会露到框外面，下面的东西不会让开。报出来的「字超出自己的框」要改完再交：删字、缩字号，或把框改大并挪开下面的块。报出来的「是占位的字，还没换」也要改完再交。双语稿两种语言都会查。
 - 稿子目录是独立的 git 仓库。试大改动之前先提交，不行就还原。
 - **存档**：每次拼工作版，源文件（`pages/`、`assets/`、`deck.forge`、`deck.json`）和上一份存档不一样，就自动留一份，写在稿子的 git 里一条单独的记录上（`refs/deck-archive/main`），正常的提交和 `git status` 不受影响。改稿前不用另拷一份备份。用户说「退回刚才的样子」时，让他点左上角稿子名字旁边「⋯」里的「改动历史」：每份存档能「看」、和现在「对比」、「退回」一页或整份，退之前会先把现在的留一份，退错了在同一处点「撤掉」。只退一页时，只有这一页用的图、HTML、CSS、JS 跟着回到那时；别的页也在用的不动，会说出是哪几个。本地服务开着、用户让你退时，也可以自己调：`GET /api/archives` 列出存档，`POST /api/archive/restore` 发 `{"id": "存档编号", "page": "页面名字", "by": "名字"}`，不带 `page` 是退整份。不要用 git 命令去动这条记录。
 - 放映快捷键在页面上按 `?` 看。
@@ -136,7 +136,7 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 
 ## 转 PPT
 
-1. 转之前先跑一次 `check`，把字超出框的改完。
+1. 转之前先跑一次 `check`，把字超出框的和没换的占位字改完。
 2. 有客户或公司的 PPT 模板时，先跑 `bun skeleton/cli.js import-template 模板.pptx`。模板的母版和版式搬进 `deck.forge`，每页用哪个版式写在页面的 `layout` 上。
 3. 跑 `bun skeleton/cli.js pptx`，看打印的「注意」。没有「注意」才算转干净。
 4. 讲的人要在 PowerPoint 里看讲稿时，另转一份 `--with-notes`。只给自己人。
