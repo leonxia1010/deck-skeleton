@@ -1,5 +1,5 @@
-import { el, isObj, same } from './dom.js';
-import { DECK_FILE, layersIn, slide, whereKey, whereOf } from './address.js';
+import { el, isObj, same, t } from './dom.js';
+import { DECK_FILE, slide, whereKey, whereOf } from './address.js';
 import { follow, select, setCancel } from './canvas.js';
 import { commandButton } from './buttons.ts';
 import { dirtyState } from './chrome.ts';
@@ -7,7 +7,6 @@ import { act, aimAt, freeName, indexIn, landing, landOn, layoutNames, nameIn, pa
 import { icon } from './icons.ts';
 import { openMenu } from './menu.ts';
 import { layoutMenu, pageMenu } from './menus.ts';
-import { closeModal, openModal } from './modal.ts';
 import { readerNames } from '../audience.ts';
 import { say } from './notice.ts';
 import { commit } from './text.js';
@@ -365,39 +364,14 @@ export function copyPages(files) {
   if (!layOut(list, steps, '复制了 ' + files.length + ' 页，⌘Z 能撤销')) landOn(null);
 }
 export function layoutHere() { var p = pageOf(host.current().el.getAttribute('data-file')); return p ? p.layout : null; }
-export function blankPage(layout) {
+export function pageToAdd(layout, sample) {
   var o = { file: newPage('page', []), op: 'page-add', after: host.current().el.getAttribute('data-file'), value: layout };
+  return sample ? Object.assign(o, { kit: sample }) : o;
+}
+export function addPage(layout, sample) {
+  var o = pageToAdd(layout, sample && sample.name);
   landOn([o.file]);
-  if (!layOut(pagesNow(), [o], '新建了一页空白页，⌘Z 能撤销')) landOn(null);
-}
-function layoutPic(name) {
-  var pic = el('span', 'fe-pic'), sec = [].filter.call(layersIn(host.current().lang), function (s) { return name === null ? s.getAttribute('data-layer') === 'master' : s.getAttribute('data-name') === name; })[0];
-  pic.style.aspectRatio = host.deck.size.join('/');
-  if (sec) pic.appendChild(sec.cloneNode(true));
-  return pic;
-}
-export function newPageDlg() {
-  commit();
-  openModal('new-page', '新建一页', function (grid, foot) {
-    var now = layoutHere(), copyOne = el('span', 'fe-pic fe-copy'), i = el('i'), go = el('button', 'fe-b fe-main', '新建');
-    copyOne.appendChild(i);
-    function add(label, pic, on, run) {
-      var b = el('button', on ? 'on' : '');
-      b.appendChild(pic);
-      b.appendChild(el('span', '', label));
-      b._run = run;
-      b.onclick = function () { [].forEach.call(grid.children, function (o) { o.classList.toggle('on', o === b); }); go.focus(); };
-      grid.appendChild(b);
-    }
-    add('复制这一页', copyOne, false, function () { copyPages([host.current().el.getAttribute('data-file')]); });
-    layoutNames().concat([null]).forEach(function (name) { add(name === null ? '无' : name, layoutPic(name), name === now, function () { blankPage(name); }); });
-    go.onclick = function () { var run = grid.querySelector('.on')._run; closeModal(); left.focus(); run(); };
-    foot.appendChild(commandButton('page-new-dialog-cancel', 'text'));
-    foot.appendChild(go);
-    [].forEach.call(grid.querySelectorAll('.fe-pic > .slide'), function (s) { s.style.setProperty('--k', s.parentNode.clientWidth / host.deck.size[0]); });
-    grid.querySelector('.on').scrollIntoView({ block: 'nearest' });
-    go.focus();
-  });
+  if (!layOut(pagesNow(), [o], '新建了一页' + (sample ? '「' + t(sample.title.zh, sample.title.en) + '」' : '空白页') + '，⌘Z 能撤销')) landOn(null);
 }
 export function layerName(sec) { return sec.getAttribute('data-layer') === 'layout' ? sec.getAttribute('data-name') : '母版'; }
 export function layerTitle(sec) { return sec.getAttribute('data-layer') === 'layout' ? '版式「' + sec.getAttribute('data-name') + '」' : '母版'; }

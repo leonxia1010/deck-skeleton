@@ -22,6 +22,7 @@ export type WebOptions = Readonly<{
   assetUrl?: (path: string) => string;
   marks?: boolean;
   prefix?: string;
+  spare?: Readonly<Record<string, string>>;
 }>;
 export type WebPanel = Readonly<{ html: string; warnings: readonly string[] }>;
 export type WebDeck = Readonly<{ sections: readonly string[]; css: string; script: string; warnings: readonly string[] }>;
@@ -85,7 +86,7 @@ function section(document: Document, index: number, look: Look, options: WebOpti
   const env: RenderEnv = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], deckRoot: options.baseDir, slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: look.scheme };
   const root = child(rootContext(env), dumpDocument(document));
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document)[index]! }, dumpPanel(panel));
-  const web: Web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `${options.prefix ?? "f"}${index + 1}-`, mirror: [1, 1] };
+  const web: Web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `${options.prefix ?? "f"}${index + 1}-`, mirror: [1, 1], spare: options.spare ?? {} };
   const macroWarning = (path: string, message: string) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
   const layout = panel.layout === null ? null : (document.layouts[panel.layout] ?? null);
   const layer = (blocks: readonly Block[], marks: JsonObject, path: string) =>

@@ -879,6 +879,13 @@ export function preview(file, again) {
     paintPage(res.body, at);
   }, function () { answered(); host.toast(t('预览没出来：本地服务停了', 'Preview failed: the local server stopped'), 4000); });
 }
+export function tryOut(o, lang) {
+  if (sending) return new Promise(function (done) { onceSaved(done); }).then(function () { return tryOut(o, lang); });
+  var sent = shownOn(o.file) || { ops: [], texts: [] };
+  return post('api/preview', { file: o.file, ops: sent.ops.concat(o), texts: sent.texts }).then(function (res) {
+    return (res.body.secs || []).map(sectionOf).filter(function (sec) { return sec.getAttribute('lang') === lang; })[0] || null;
+  });
+}
 var PROBE = '字';
 function probed(value) {
   if (Array.isArray(value)) return [probed(value[0])];

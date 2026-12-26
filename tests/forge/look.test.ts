@@ -102,12 +102,14 @@ describe("换风格写进文件", () => {
     }));
 });
 
-describe("页面跟服务要组件和风格", () => {
-  test("列得出 6 个组件、3 套风格；每个组件拿得到两种语言的块和一样大的框；网页里不带底稿的字", () =>
+describe("页面跟服务要组件、风格和样页", () => {
+  test("列得出 6 个组件、3 套风格、8 个样页，样页带中英两个名字；每个组件拿得到两种语言的块和一样大的框；网页里不带底稿的字", () =>
     Service.use(async deck => {
-      const { components, looks } = (await deck.call("GET", "/api/kit")).body;
+      const { components, looks, samples } = (await deck.call("GET", "/api/kit")).body;
       expect(components.map((c: Raw) => c.title)).toEqual(["文字盒", "数字卡", "时间线", "流程", "报价表", "引语"]);
       expect(looks.map((l: Raw) => [l.title, l.colors.accent1])).toEqual([["墨绿", "#2F6B4F"], ["深蓝", "#1F4E79"], ["黑白", "#262626"]]);
+      expect(samples.map((s: Raw) => s.title.zh)).toEqual(["封面", "目录", "章节页", "结论加依据", "两栏对比", "三栏", "图表加结论", "图片加说明"]);
+      expect(samples.find((s: Raw) => s.name === "columns")).toEqual({ name: "columns", title: { zh: "三栏", en: "Three columns" } });
       for (const { name } of components) {
         const { blocks, size } = (await deck.call("GET", `/api/kit?component=${name}`)).body;
         expect([name, blocks.zh.length, blocks.en.length, idsOf(blocks.en)]).toEqual([name, 1, 1, idsOf(blocks.zh)]);

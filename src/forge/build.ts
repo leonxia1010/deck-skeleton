@@ -126,10 +126,10 @@ const plainNotes = (notes: Map<string, Map<string, string>>) => Object.fromEntri
 
 export type PageHtml = { secs: string[]; notes: Record<string, Record<string, string>>; look?: string };
 
-export function drawer(deck: Deck): (file: string) => PageHtml {
+export function drawer(deck: Deck, spare: Readonly<Record<string, string>> = {}): (file: string) => PageHtml {
   const sides = deck.langs.map(lang => {
     const { doc, pages } = flatten(deck, lang, null, true);
-    return { lang, pages, doc: validateDocument(doc as JsonObject), given: { baseDir: deck.root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true } };
+    return { lang, pages, doc: validateDocument(doc as JsonObject), given: { baseDir: deck.root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true, spare } };
   });
   return file => {
     if (file === DECK_FILE) {
@@ -143,7 +143,7 @@ export function drawer(deck: Deck): (file: string) => PageHtml {
   };
 }
 
-export const pageHtml = (deck: Deck, file: string): PageHtml => drawer(deck)(file);
+export const pageHtml = (deck: Deck, file: string, spare: Readonly<Record<string, string>> = {}): PageHtml => drawer(deck, spare)(file);
 
 export function lookOf(deck: Deck): string {
   const { css } = renderDeckHtml(validateDocument(flatten(deck, deck.langs[0]!, null).doc as JsonObject), { baseDir: deck.root, assetUrl: assetUrl(deck.root) });

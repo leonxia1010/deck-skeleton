@@ -273,6 +273,20 @@ describe("照样页新建一页", () => {
       expect([sources(deck.dir), existsSync(join(deck.dir, PHOTO))]).toEqual([before, false]);
     }));
 
+  test("图片样页还没存时，预览里就是存下以后的那张图，颜色跟没存的风格走；别的页少了图照旧说少了", () =>
+    Service.use(async deck => {
+      const pictures = (html: string) => [...html.matchAll(/data-id="photo"[^>]*><div[^>]*><img[^>]* src="data:image\/svg\+xml;base64,([^"]+)"/g)].map(m => atob(m[1]!));
+      const op = { op: "page-add", file: NEW_PAGE, after: SUMMARY, value: null, kit: "picture" };
+      const seen = async (...ops: object[]) => (await deck.post("/api/preview", { file: NEW_PAGE, ops: [...ops, op] })).body.secs.map(pictures);
+      const [first, navy] = [await seen(), await seen({ op: "look", file: DECK, value: "navy" })];
+      expect([first[0].length, first[0][0].includes("#5B6470"), navy[0][0].includes("#566272"), existsSync(join(deck.dir, PHOTO))]).toEqual([1, true, true, false]);
+      expect((await add(deck, "picture")).status).toBe(200);
+      expect((await deck.call("GET", `/api/page?file=${PLACED}`)).body.secs.map(pictures)).toEqual(first);
+      rmSync(join(deck.dir, PHOTO));
+      const { body } = await deck.post("/api/preview", { file: PLACED, ops: [] });
+      expect([body.secs[0].includes('class="ph"'), pictures(body.secs[0])]).toEqual([true, []]);
+    }));
+
   test("没有的样页不收，说有哪些，稿子不动", () =>
     Service.use(async deck => {
       const before = sources(deck.dir);
