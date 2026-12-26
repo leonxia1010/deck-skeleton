@@ -14,15 +14,17 @@ const KINDS = [
       ["", 75, 0, 2, 1080], ["", 1843, 0, 2, 1080], ["标题", 75, 68, 1770, 62], ["", 75, 130, 1770, 74], ["内容", 75, 294, 1770, 701], ["页脚", 75, 1005, 1770, 36],
     ],
     zh: [["H", "隐藏或显示辅助按钮"], ["G", "显示或隐藏出血线"], ["?", "打开或关闭这张说明"]], en: [["H", "Hide or show controls"], ["G", "Show or hide bleed guides"], ["?", "Open or close this list"]],
+    notes: ["--presenter", "稿子-presenter.html"],
   },
   {
     kind: "forge 版", cli: join(REPO, "src", "forge", "cli.ts"), langs: "zh,en",
     lines: [["", 112, 0, 2, 1080], ["", 1808, 0, 2, 1080], ["", 0, 104, 1920, 2], ["", 0, 984, 1920, 2]],
     zh: [["H", "藏起工具条"], ["G", "出血线"], ["?", "快捷键"]], en: [["H", "Hide or show controls"], ["G", "Bleed guides"], ["?", "Shortcuts"]],
+    notes: ["--with-notes", "稿子-with-notes.html"],
   },
 ];
 
-for (const { kind, cli, langs, lines, zh: zhRows, en: enRows } of KINDS) describe.skipIf(!hasChrome())(`${kind}的出血线（真浏览器）`, () => {
+for (const { kind, cli, langs, lines, zh: zhRows, en: enRows, notes } of KINDS) describe.skipIf(!hasChrome())(`${kind}的出血线（真浏览器）`, () => {
   let chrome: Chrome, session: string, deck: string;
   const run = (js: string) => evaluate(chrome, session, js);
   const build = (...args: string[]) => {
@@ -96,8 +98,8 @@ for (const { kind, cli, langs, lines, zh: zhRows, en: enRows } of KINDS) describ
     expect((await help()).slice(at - 1, at + 2)).toEqual(enRows);
   });
 
-  test("对外版和讲者版按 G 没反应，说明里没有 G", async () => {
-    for (const [flag, name] of [["--final", "稿子.html"], ["--presenter", "稿子-presenter.html"]] as const) {
+  test("对外版和带讲稿的那份按 G 没反应，说明里没有 G", async () => {
+    for (const [flag, name] of [["--final", "稿子.html"], notes] as const) {
       build(flag);
       await open(name);
       await key("g");
