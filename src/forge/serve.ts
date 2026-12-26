@@ -434,5 +434,5 @@ export async function serve(root: string, port: number, lan: boolean): Promise<v
   console.log(`审稿地址：http://127.0.0.1:${port}/`);
   if (lan) console.log(`同一个网络里的其他设备：http://${await lanIp()}:${port}/`);
   console.log("意见存在 review/ 里。改了 deck.forge、pages/、assets/、deck.json，开着的页面会自己换上改过的那几页。按 Ctrl+C 停。");
-  process.on("SIGINT", () => process.exit(0));
+  for (const end of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(end, () => process.exit(0));
 }

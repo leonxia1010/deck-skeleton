@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ArchiveError } from "../deck/archive.ts";
@@ -13,7 +13,25 @@ import { checkWeb } from "./webblock.ts";
 
 type Held = { id: string; tmp: string; deck: Deck; html?: string };
 
+const HELD = /^deck-then-(\d+)-/;
 const open = new Set<Past>();
+
+export const closeAll = (): void => open.forEach(past => past.close());
+
+function running(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+function sweep(): void {
+  for (const name of readdirSync(tmpdir())) {
+    const pid = HELD.exec(name)?.[1];
+    if (pid !== undefined && !running(Number(pid))) rmSync(join(tmpdir(), name), { recursive: true, force: true });
+  }
+}
 
 export async function drawable<T>(what: string, job: () => T | Promise<T>): Promise<T> {
   try {
@@ -32,7 +50,8 @@ export class Past {
   private async open(id: string): Promise<Held> {
     if (this.held?.id === id) return this.held;
     this.close();
-    const tmp = mkdtempSync(join(tmpdir(), "deck-then-")), dir = join(tmp, "deck");
+    if (!open.size) sweep();
+    const tmp = mkdtempSync(join(tmpdir(), `deck-then-${process.pid}-`)), dir = join(tmp, "deck");
     try {
       mkdirSync(dir);
       layOut(this.root, id, dir);
@@ -48,7 +67,7 @@ export class Past {
       rmSync(tmp, { recursive: true, force: true });
       throw e;
     }
-    if (!open.size) process.once("exit", () => open.forEach(past => past.close()));
+    if (!open.size) process.once("exit", closeAll);
     open.add(this);
     return this.held;
   }
