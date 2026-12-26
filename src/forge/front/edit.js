@@ -44,8 +44,9 @@ export function mount() {
     open(res.body);
     if (!local) { watching(); bar(t('只有开服务的那台电脑能改，这里能看、能批注', 'Only the computer running the server can edit. Here you can view and comment')); return; }
     mountChrome();
-    [mountFind, mountPrint, mountFloat, mountProps, mountCompare, mountOutside, mountExport].forEach(function (mount) { mount(); });
+    [mountFind, mountPrint, mountFloat, mountProps, mountCompare, mountOutside].forEach(function (mount) { mount(); });
     document.body.classList.add('ed-can');
+    mountExport();
     if (query.has('show')) { drawBar(); return; }
     go({ at: 'edit' });
     if (startAt) {

@@ -61,7 +61,7 @@ export function openExport(kind: Kind): void {
       }
       if (!go.isConnected) return;
       go.disabled = true;
-      await follow(kind, post("api/export", order));
+      await follow(kind, post("api/export", order).finally(() => go.isConnected && closeModal()));
     };
     tick.onchange = draw;
     body.append(line("版本", versionName(version)), line("语言", (kind === "web" ? langs : [lang]).map(languageName).join("、")), ...(offersNotes ? [label, ours] : []), left);
@@ -77,7 +77,6 @@ async function follow(kind: Kind, asked: Promise<{ code: number; body: Told & { 
   running = true;
   try {
     let { code, body } = await asked;
-    closeModal();
     while (code === 200 && body.state === "running") {
       relabel(button(), `${phrase("正在导出", body.kind)}，${body.seconds} 秒`);
       await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN));
@@ -87,7 +86,6 @@ async function follow(kind: Kind, asked: Promise<{ code: number; body: Told & { 
     else if (body.state === "idle") show({ state: "failed", kind, error: "本地服务中途重开过，再导出一次" });
     else if (body.state !== "running") show(body);
   } catch {
-    closeModal();
     show({ state: "failed", kind, error: "本地服务停了。重新开着，再导出一次" });
   } finally {
     running = false;
