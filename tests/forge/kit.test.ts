@@ -11,6 +11,7 @@ afterAll(cleanUp);
 const CLI = join(REPO, "src", "forge", "cli.ts"), PHOTO = "assets/photo-here.svg", CLEAN = "版面查完：没有字超出框、叠住、超出画布的";
 const SAMPLES = ["cover", "agenda", "section", "points", "compare", "columns", "chart", "picture"], COMPONENTS = ["text-box", "number-card", "timeline", "process", "price-table", "quote"], LOOKS = ["green", "navy", "mono"];
 const NAMES = ["title", "subtitle", "body", "label", "figure", "small"];
+const NEW_PAGE = "pages/00-page.forge", PLACED = "pages/03-page.forge";
 
 type Raw = Record<string, any>;
 
@@ -145,6 +146,92 @@ describe("每个样页和组件都能用", () => {
     rewrite(dir, "pages/06-columns.forge", page => (page.zh.blocks[1].tbox = "很长的副标题".repeat(40)));
     expect(run(dir, "check").out).toContain("columns（zh）：块 sub 的字超出自己的框");
   });
+});
+
+describe("照样页新建一页", () => {
+  const add = (deck: Service, kit: string, value: string | null = null) => deck.change(NEW_PAGE, "page-add", { pages: Object.keys(sources(deck.dir)).slice(1), after: SUMMARY, value, kit });
+
+  test("和底稿一样，两种语言都有；撤销后这一页没了，别的文件逐字节回去；重做又回来；记录里说照哪个样页", () =>
+    Service.use(async deck => {
+      const before = sources(deck.dir), done = await add(deck, "columns");
+      expect([done.status, done.body.file]).toEqual([200, PLACED]);
+      expect(deck.text(PLACED)).toBe(printed(deck.dir, "columns"));
+      expect(Object.keys(raw(deck.dir, PLACED))).toEqual(["zh", "en"]);
+      expect(deck.text("review/changes.md")).toContain("- [新建页] 照样页「三栏」新建");
+      const after = sources(deck.dir);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect(sources(deck.dir)).toEqual(before);
+      expect((await deck.post("/api/redo")).status).toBe(200);
+      expect(sources(deck.dir)).toEqual(after);
+    }));
+
+  test("页面文件里没有样页的名字，改字、挪位置和别的页一样", () =>
+    Service.use(async deck => {
+      await add(deck, "columns");
+      expect(Object.keys(raw(deck.dir, PLACED))).toEqual(["zh", "en"]);
+      expect(deck.text(PLACED)).not.toMatch(/columns|三栏|kit/);
+      expect((await deck.change(PLACED, "text", { id: "c1-head", value: "选址" })).status).toBe(200);
+      expect((await deck.change(PLACED, "bbox", { id: "c1-bg", value: [56, 150, 272, 300] })).status).toBe(200);
+      expect([deck.block(PLACED, "zh", "c1-head")!.tbox, deck.block(PLACED, "zh", "c1-bg")!.bbox]).toEqual(["选址", [56, 150, 272, 300]]);
+    }));
+
+  test("改一个主题色：页面文件一个字节不变，网页和 PPTX 都换成新颜色", () =>
+    Service.use(async deck => {
+      await add(deck, "compare");
+      const was = raw(deck.dir, DECK).theme.colors.accent1, now = "#7A1FA2", page = deck.text(PLACED);
+      const shown = () => {
+        expect([run(deck.dir, "build", "--final").code, run(deck.dir, "pptx", "--lang", "zh").code]).toEqual([0, 0]);
+        const parts = pptxParts(join(deck.dir, `${basename(deck.dir)}.pptx`)), slide = Object.values(parts).find(xml => xml.includes("<p:sld ") && xml.includes("一句话说出两边差在哪"))!;
+        const plate = /<p:sp>(?:(?!<\/p:sp>)[\s\S])*name="right-bg"[\s\S]*?<\/p:sp>/.exec(slide)![0];
+        const web = text(deck.dir, `${basename(deck.dir)}.html`), section = web.match(/<section class="slide[\s\S]*?<\/section>/g)!.find(s => s.includes('data-page="page"'))!;
+        return { theme: /<a:accent1>\s*<a:srgbClr val="([0-9A-F]+)"/.exec(parts["ppt/theme/theme1.xml"]!)![1], plate: /<a:schemeClr val="(\w+)"/.exec(plate)![1], web: /--accent1:\s*(#\w+)/.exec(web)![1]!.toUpperCase(), drawn: section.includes("var(--accent1)") };
+      };
+      expect(shown()).toEqual({ theme: was.slice(1), plate: "accent1", web: was, drawn: true });
+      rewrite(deck.dir, DECK, d => (d.theme.colors.accent1 = now));
+      expect(shown()).toEqual({ theme: now.slice(1), plate: "accent1", web: now, drawn: true });
+      expect(deck.text(PLACED)).toBe(page);
+    }));
+
+  test("图片样页：占位的图存进 assets/，算这个网页自己存的，不催它刷新；已经有一张同名的别的图就另起名字，不盖掉", () =>
+    Service.use(async deck => {
+      const done = await add(deck, "picture");
+      expect(done.status).toBe(200);
+      expect((await deck.call("GET", "/api/mtime")).body.tokens).toContain(done.body.token);
+      expect(deck.block(PLACED, "en", "photo")!.image).toBe(PHOTO);
+      writeFileSync(join(deck.dir, PHOTO), "<svg/>");
+      await deck.post("/api/undo");
+      expect((await deck.change("pages/00-page-2.forge", "page-add", { pages: Object.keys(sources(deck.dir)).slice(1), after: SUMMARY, value: null, kit: "picture" })).status).toBe(200);
+      const image = deck.block("pages/03-page-2.forge", "zh", "photo")!.image;
+      expect(image).not.toBe(PHOTO);
+      expect([existsSync(join(deck.dir, image)), readFileSync(join(deck.dir, PHOTO), "utf8")]).toEqual([true, "<svg/>"]);
+    }));
+
+  test("垫着版式的封面用版式的底，字用样式自己的颜色；和版式重名的块换个 id", () =>
+    Service.use(async deck => {
+      expect((await add(deck, "cover", "客户封面")).status).toBe(200);
+      const page = raw(deck.dir, PLACED);
+      expect([page.layout, page.master, page.bg_color]).toEqual(["客户封面", undefined, undefined]);
+      expect(idsOf(page.zh.blocks)).toEqual(["client", "title-2", "sub", "date"]);
+      expect(idsOf(page.en.blocks)).toEqual(idsOf(page.zh.blocks));
+      expect(deck.text(PLACED)).not.toContain("#bg1");
+      expect(run(deck.dir, "build").code).toBe(0);
+    }, dir => rewrite(dir, DECK, d => (d.layouts = Object.fromEntries([["客户封面", Object.fromEntries(["zh", "en"].map(l => [l, [{ id: "title", rect: "", bbox: [0, 0, 960, 20], fill: "#accent2" }]]))]])))));
+
+  test("保存之前先画给人看：预览里有整页，稿子目录不动", () =>
+    Service.use(async deck => {
+      const before = sources(deck.dir), { body } = await deck.post("/api/preview", { file: NEW_PAGE, ops: [{ op: "page-add", file: NEW_PAGE, after: SUMMARY, value: null, kit: "picture" }] });
+      expect([body.failed, body.raw]).toEqual([null, JSON.parse(printed(demo(), "picture"))]);
+      expect(body.secs[0]).toContain("一句话说这张图要让人看见什么");
+      expect([sources(deck.dir), existsSync(join(deck.dir, PHOTO))]).toEqual([before, false]);
+    }));
+
+  test("没有的样页不收，说有哪些，稿子不动", () =>
+    Service.use(async deck => {
+      const before = sources(deck.dir);
+      const wrong = await add(deck, "number-card");
+      expect([wrong.status, wrong.body.error]).toEqual([400, expect.stringContaining("kit 要写样页的名字")]);
+      expect(sources(deck.dir)).toEqual(before);
+    }));
 });
 
 test("组件照打印的样子粘进页面：两种语言各一整组，撤销一次就没了", () =>

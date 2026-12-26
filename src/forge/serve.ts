@@ -272,8 +272,8 @@ export class ForgeService {
     });
   }
 
-  private tokened<T extends { file?: string; files?: string[]; moves?: Record<string, string> }>(done: T, changed: boolean): T & { token: string | null } {
-    return { ...done, token: changed ? this.wrote([...(done.files ?? []), ...(done.file === undefined ? [] : [done.file]), ...Object.entries(done.moves ?? {}).flat()]) : null };
+  private tokened<T extends { file?: string; files?: string[]; made?: string[]; moves?: Record<string, string> }>(done: T, changed: boolean): T & { token: string | null } {
+    return { ...done, token: changed ? this.wrote([...(done.files ?? []), ...(done.made ?? []), ...(done.file === undefined ? [] : [done.file]), ...Object.entries(done.moves ?? {}).flat()]) : null };
   }
 
   private async rewound<T extends Done | Undone>(done: T, keptAt = KEPT_AT_PAGE_SAVE): Promise<object> {

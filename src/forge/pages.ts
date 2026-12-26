@@ -15,7 +15,7 @@ import { list, maybe, object, type Shaped, source, text } from "./shape.ts";
 
 const DIR = "pages/", EXT = ".forge";
 
-export const PAGES = object({ before: list(text), after: list(text), body: maybe(source), of: maybe(text), moved: maybe(list(text)) });
+export const PAGES = object({ before: list(text), after: list(text), body: maybe(source), of: maybe(text), sample: maybe(text), moved: maybe(list(text)) });
 export type Pages = Shaped<typeof PAGES>;
 export type Placed = { file: string; text?: string; like?: string | null };
 export type Written = { pages: string[]; moves: Record<string, string> };
@@ -151,7 +151,7 @@ export function turnedList(here: readonly string[], { before: now, after: want, 
 }
 
 export function pagesLabel(op: string, pages: Pages): string {
-  return op === "page-del" ? "删掉这一页" : op === "page-copy" ? `照 ${pages.of} 复制` : op === "page-order" ? `调了顺序：挪了 ${pages.moved!.join("、")}` : "新建空白页";
+  return op === "page-del" ? "删掉这一页" : op === "page-copy" ? `照 ${pages.of} 复制` : op === "page-order" ? `调了顺序：挪了 ${pages.moved!.join("、")}` : pages.sample === undefined ? "新建空白页" : `照样页「${pages.sample}」新建`;
 }
 
 export function layoutIn(body: string): Json | undefined {

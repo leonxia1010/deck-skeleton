@@ -14,9 +14,10 @@ import { isPage, movedOn, swapFiles } from "./archive.ts";
 import { configOf, DECK_FILE, idMaker, type Json, type Raw } from "./deck.ts";
 import { formatForge, patchForge } from "./format.ts";
 import { type Frame, frameOf, isFrame, lineTo, reframe } from "./frame.ts";
+import { SAMPLES } from "./kit.ts";
 import { addedWhat, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
 import { idsFor, type Pasted, PASTED, piecesFor, slotsOf, whyNotPaste } from "./paste.ts";
-import { layoutIn, leftOver, movedPages, namesUsed, newPage, pagesLabel, pagesNow, pagesSeen, PAGES, readPages, rewindPages, turnedList, writePages, type Pages, type Placed, type Written } from "./pages.ts";
+import { layoutIn, leftOver, movedPages, namesUsed, newPage, pagesLabel, pagesNow, pagesSeen, PAGES, photoFor, readPages, rewindPages, turnedList, writePages, type Pages, type Placed, type Written } from "./pages.ts";
 import { type Cut, CUT, cutOf, type Cuts, CUTS, type Files, inverse, neighbours, PAGE, type Patch, PATCH, spliced, STEP, type Step, type Touch, turned as turnedCut } from "./patch.ts";
 import { isLines, rowIn, rowOut, shiftOf, spansIn, strayed, tearsSpan, type Trail } from "./rows.ts";
 import { json, leaf, list, maybe, object, oneOf, raw, rule, type Shaped, text, textOrNull } from "./shape.ts";
@@ -38,7 +39,7 @@ export type Change = Shaped<typeof CHANGE>;
 type Sheet = Shaped<typeof SHEET>;
 export type History = { layoutNames: typeof AT_THE_TIME; applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
-type Edit = Where & { rev: string; lang: string; id: string; ids?: string[]; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; batch?: string; what?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; moved?: string[] };
+type Edit = Where & { rev: string; lang: string; id: string; ids?: string[]; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; batch?: string; what?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; kit?: string; moved?: string[] };
 export type Doc = { file: string; part: Part; rev: string; text: string; raw: Raw; langs: string[] };
 type Spot = { list: Raw[]; k: number; in?: string };
 
@@ -752,7 +753,8 @@ function listEdit(root: string, e: Edit, was: ReadonlySet<string>, history: Hist
   const list = turned(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
   const source = e.op === "page-del" || e.op === "page-copy" ? load(root, { file: e.of ?? e.file }, shown) : null;
   if (source && source.rev !== e.rev) throw new Conflict(`${source.file} 在外面改过了，没${e.op === "page-del" ? "删" : "复制"}。刷新看到新内容再改`, source.rev);
-  const body = source?.text ?? (e.op === "page-add" ? formatForge(newPage(deck, e.value as string | null)) : undefined);
+  const kit = e.op === "page-add" ? e.kit : undefined, photo = photoFor(root, kit), sample = SAMPLES.find(s => s.name === kit)?.title.zh;
+  const body = source?.text ?? (e.op === "page-add" ? formatForge(newPage(deck, e.value as string | null, kit, photo)) : undefined);
   const made = list.find(p => p.text !== undefined);
   if (made) made.text = body;
   leftOver(root, langs, list.map(p => (p === made ? parseRaw(body!, p.file) : pageRaw(root, p.file))));
@@ -760,10 +762,10 @@ function listEdit(root: string, e: Edit, was: ReadonlySet<string>, history: Hist
   const wrote = putPages(root, shown, history, list), file = wrote.moves[e.file] ?? e.file;
   const last = history.applied.at(-1), names = e.moved?.map(pageName);
   const into = last && last.id === e.join && last.op === "page-order" && e.op === last.op && last.by === e.by && same(last.pages!.moved, names) ? last : null;
-  const pages: Pages = { before: into?.pages!.before ?? before, after: wrote.pages, ...(body === undefined ? {} : { body }), ...(e.of === undefined ? {} : { of: pageName(e.of) }), ...(names ? { moved: names } : {}) };
+  const pages: Pages = { before: into?.pages!.before ?? before, after: wrote.pages, ...(body === undefined ? {} : { body }), ...(e.of === undefined ? {} : { of: pageName(e.of) }), ...(sample === undefined ? {} : { sample }), ...(names ? { moved: names } : {}) };
   const change: Change = { id: into?.id ?? changeId(), ts: stamp(), by: e.by, op: e.op, file, lang: "", block: PAGE, steps: [], pages };
   remember(root, was, history, change, into, !into || !same(pages.before, pages.after));
-  return { ...done(file, made ? shown.keep(file, body!) : "", change, history), files: made ? [file] : [], ...wrote };
+  return { ...done(file, made ? shown.keep(file, body!) : "", change, history), files: made ? [file] : [], ...(photo === undefined ? {} : { made: [photo] }), ...wrote };
 }
 
 function newName(v: Json | undefined): string {
@@ -1001,6 +1003,7 @@ function checkPageOp(body: Raw, listed: boolean): void {
   if (!isFiles([body.file!])) throw new BadRequest("整页的操作，file 要写 pages/某页.forge");
   if (listed && !isFiles(body.pages)) throw new BadRequest("pages 要写现在全部页面文件的列表，按顺序");
   if (body.op === "page-add" && (!isFiles([body.after!]) || !(body.value === null || (typeof body.value === "string" && body.value)))) throw new BadRequest("新建页要写 after：放在哪一页后面；value：版式的名字，不用版式写 null");
+  if (body.op === "page-add" && body.kit !== undefined && !SAMPLES.some(s => s.name === body.kit)) throw new BadRequest(`kit 要写样页的名字，不照样页就不写。有 ${SAMPLES.map(s => s.name).join("、")}`);
   if (body.op === "page-copy" && !(isFiles([body.of!]) && (body.after === undefined || isFiles([body.after])))) throw new BadRequest("复制页要写 of：复制哪一页；after：放在哪一页后面");
   if (body.op === "page-order" && !(isFiles(body.value) && isFiles(body.moved) && (body.moved as Json[]).length)) throw new BadRequest("调顺序要写 value：全部页面文件的新顺序；moved：挪了哪几页");
 }
@@ -1158,7 +1161,7 @@ function changeId(): string {
 
 const stamp = () => new Date().toISOString().slice(0, 19) + "Z";
 
-export type Done = { file: string; rev: string; change: Change | null; undo: Change | null; redo: Change | null; files?: string[]; revs?: Record<string, string>; pages?: string[]; moves?: Record<string, string> };
+export type Done = { file: string; rev: string; change: Change | null; undo: Change | null; redo: Change | null; files?: string[]; made?: string[]; revs?: Record<string, string>; pages?: string[]; moves?: Record<string, string> };
 export type Undone = { files: string[]; undone: number; left: number };
 
 function done(file: string, rev: string, change: Change | null, history: History): Done {
@@ -1300,7 +1303,7 @@ function desk(root: string, home: string | undefined, shown: Shown): Desk {
     const e = parseEdit({ ...op, rev: op.rev ?? "-", pages: list }), deck = docOf(DECK_FILE);
     const next = turned(list, e, deck.raw, () => namesUsed(root, bothWays(readHistory(root))));
     if (next.some(p => p.text !== undefined)) {
-      const raw = e.op === "page-copy" ? structuredClone(docOf(e.of).raw) : newPage(deck.raw, e.value as string | null);
+      const raw = e.op === "page-copy" ? structuredClone(docOf(e.of).raw) : newPage(deck.raw, e.value as string | null, e.kit);
       docs.set(e.file, { ...deck, file: e.file, part: partOf(e), rev: "-", text: "", raw });
     }
     list = next.map(p => p.file);
