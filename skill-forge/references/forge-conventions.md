@@ -338,6 +338,8 @@ page.when("k1-fig", () => {
 
 要一份页面和对外版一样、带讲稿的文件，导出时加 `--with-notes`：`pptx --with-notes` 把讲稿放进备注，`build --with-notes` 出的网页按 `N` 看讲稿。带的是不写 `for` 的讲稿，和 `for` 里有 `external` 的讲稿；标了 `"for": ["internal"]` 的不带。这个文件只给自己人。PDF 不带讲稿。
 
+在改稿页面上导出对外版时，勾「带讲稿」就是加 `--with-notes`。
+
 规则见下面「deck.json」的 `versions`。
 
 ## 样页、组件、风格
@@ -585,4 +587,5 @@ bun skeleton/cli.js pptx
 - `pptx` 每种语言出一个 PPTX，放在稿子目录里。顺手补上缺的 `id`。
 - 打印了「注意」就是有问题，照着改。没有「注意」才算干净。
 - `--lang zh` 只出一种语言，`--with-notes` 出带讲稿的对外版，`--version internal` 出别的版本。
+- 在改稿页面的「导出」里转出来的文件和命令行转的一样，「注意」列在页面右上角。
 - 打开 `index.html` 和 PPTX 看每一页。
