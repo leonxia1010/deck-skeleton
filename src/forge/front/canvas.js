@@ -3,7 +3,7 @@ import { addr, DECK_FILE, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES, wher
 import { marks } from './buttons.ts';
 import { commandOf, menuItem, usable } from './commands.ts';
 import { pageSeen } from './compare.ts';
-import { act, applied, flush, keepStored, local, opAt, opFor, rawOf, sending } from './doc.js';
+import { act, applied, flush, keepStored, local, opAt, opFor, rawOf } from './doc.js';
 import { placeFloat } from './float.ts';
 import { icon } from './icons.ts';
 import { openMenu } from './menu.ts';
@@ -38,7 +38,7 @@ export function toggleSnap() { snapOn = !snapOn; try { localStorage.setItem(SNAP
 var FILLABLE = ['tbox', 'preset', 'path', 'lines'].concat(SHAPES);
 export var KEEP_WHY = '这是原件（模板里搬不过来的东西），只能删';
 export var sels = [], ghost = {}, pressing = false, cancelDrag = null, justDragged = false, checkAfter = [];
-var locked = null, hovered = null, rowNow = -1;
+var locked = null, hovered = null, rowNow = -1, bent = new WeakMap();
 var frameEl = el('div'), hoverEl = el('div'), marksEl = el('div'), guidesEl = el('div'), guideX = el('i'), guideY = el('i'), lassoEl = el('div');
 frameEl.id = 'sh-box';
 hoverEl.id = 'fe-hover';
@@ -74,17 +74,42 @@ function loosePath(n) {
   var x = Math.min.apply(null, xs), y = Math.min.apply(null, ys);
   return [x, y, Math.max.apply(null, xs) - x, Math.max.apply(null, ys) - y];
 }
+function isLoose(n) { return n.style.width === '' && !loosePath(n); }
+function pieces(n) { return [].filter.call(n.children, isBlock); }
+function around(e) { return [Math.min(e[0], e[2]), Math.min(e[1], e[3]), Math.abs(e[2] - e[0]), Math.abs(e[3] - e[1])]; }
+function add(f, by, sign) { return [f[0] + by[0] * sign, f[1] + by[1] * sign].concat(f.slice(2)); }
 function drawn(n) {
   var free = loosePath(n);
   if (free) return free;
+  if (bent.has(n)) return around(bent.get(n));
   if (n.style.width !== '') return [num(n.style.left) / SCALE, num(n.style.top) / SCALE, num(n.style.width) / SCALE, num(n.style.height) / SCALE];
-  return hull([].filter.call(n.children, isBlock).map(drawn));
+  return hull(pieces(n).map(own));
 }
 export function own(n) { var g = ghost[refKey(refOf(n))]; return g ? g.slice() : drawn(n); }
 export function origin(n) {
   var x = 0, y = 0;
-  for (var p = n.parentElement; p && !p.classList.contains('slide'); p = p.parentElement) if (p.classList.contains('b')) { x += num(p.style.left) / SCALE; y += num(p.style.top) / SCALE; }
+  for (var p = n.parentElement; p && !p.classList.contains('slide'); p = p.parentElement) if (isBlock(p) && !isLoose(p)) { x += own(p)[0]; y += own(p)[1]; }
   return [x, y];
+}
+function grown(n, style, none) { var v = n.style[style].split(' '); return [v[0] ? parseFloat(v[0]) : none, v[1] ? parseFloat(v[1]) : none === 1 && v[0] ? parseFloat(v[0]) : none]; }
+function carried(n) { return grown(n, 'translate', 0).map(function (v) { return v / SCALE; }); }
+function lift(n) {
+  var by = [0, 0];
+  for (var p = n.parentElement; p && isBlock(p) && isLoose(p); p = p.parentElement) by = add(by, carried(p), 1);
+  return by;
+}
+function standing(n) {
+  var up = lift(n), k = grown(n, 'scale', 1), f = isLoose(n) ? add(add(own(n), up, -1), carried(n), -1) : drawn(n);
+  return { box: isLoose(n) ? [f[0], f[1], f[2] / k[0], f[3] / k[1]] : f, off: add(origin(n), up, 1) };
+}
+function onto(f, from, to) {
+  var k = [2, 3].map(function (j) { return from[j] ? to[j] / from[j] : 1; });
+  return [to[0] + (f[0] - from[0]) * k[0], to[1] + (f[1] - from[1]) * k[1], f[2] * k[0], f[3] * k[1]];
+}
+function haunt(n, to) {
+  if (!isLoose(n)) { ghost[refKey(refOf(n))] = to.slice(); return; }
+  var from = own(n);
+  pieces(n).map(function (c) { return [c, onto(own(c), from, to)]; }).forEach(function (x) { haunt(x[0], x[1]); });
 }
 export function frame(n) { var f = own(n), o = origin(n); return f && [f[0] + o[0], f[1] + o[1], f[2], f[3]]; }
 function turn(n) { var m = /rotate\(([-\d.]+)deg\)/.exec(n.style.transform || ''); return m ? +m[1] : 0; }
@@ -93,11 +118,23 @@ function slideOf(r) { var s = host.current().el.getBoundingClientRect(), k = zoo
 function put(node, r) { node.style.cssText = 'display:block;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px'; }
 export function screenBox(n) { return onScreen(seen(n)); }
 function onScreen(f) { var s = host.current().el.getBoundingClientRect(), k = zoom() * SCALE; return { left: s.left + f[0] * k, top: s.top + f[1] * k, width: f[2] * k, height: f[3] * k }; }
-function seen(n) { return turn(n) && !ghost[refKey(refOf(n))] ? slideOf(n.getBoundingClientRect()) : frame(n); }
+function seen(n) {
+  var deg = turn(n), f = frame(n);
+  if (!deg) return f;
+  if (!ghost[refKey(refOf(n))]) return slideOf(n.getBoundingClientRect());
+  var a = deg * Math.PI / 180, c = Math.abs(Math.cos(a)), si = Math.abs(Math.sin(a)), w = f[2] * c + f[3] * si, h = f[2] * si + f[3] * c;
+  return [f[0] + (f[2] - w) / 2, f[1] + (f[3] - h) / 2, w, h];
+}
 function lineEnds(n) {
-  var b = rawOf(n), m = b && typeof b.line === 'string' ? /^\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*->\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*$/.exec(b.line) : null;
+  var e = bent.get(n) || writtenEnds(rawOf(n)), o = origin(n);
+  if (!e) return null;
+  var f = around(e), to = own(n), a = onto([e[0], e[1], 0, 0], f, to), z = onto([e[2], e[3], 0, 0], f, to);
+  return [a[0] + o[0], a[1] + o[1], z[0] + o[0], z[1] + o[1]];
+}
+function writtenEnds(b) {
+  var m = b && typeof b.line === 'string' ? /^\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*->\s*([-\d.eE]+)\s*,\s*([-\d.eE]+)\s*$/.exec(b.line) : null;
   if (!m) return null;
-  var box = Array.isArray(b.bbox) ? b.bbox : [0, 0], o = origin(n), x = o[0] + (+box[0] || 0), y = o[1] + (+box[1] || 0);
+  var box = Array.isArray(b.bbox) ? b.bbox : [0, 0], x = +box[0] || 0, y = +box[1] || 0;
   return [x + +m[1], y + +m[2], x + +m[3], y + +m[4]];
 }
 function chain(target) {
@@ -190,31 +227,30 @@ function spin(s, h, dx, dy, deg) {
   var mx = s[0] + s[2] / 2 + cx * c - cy * si, my = s[1] + s[3] / 2 + cx * si + cy * c;
   return { b: [mx - w / 2, my - ht / 2, w, ht], gx: null, gy: null };
 }
-function shift(n, to) {
-  var d = drawn(n), o = origin(n);
-  n.style.translate = (to[0] - o[0] - d[0]) * SCALE + 'px ' + (to[1] - o[1] - d[1]) * SCALE + 'px';
-}
-function reshape(n, s, b) {
-  var o = origin(n), d = drawn(n);
+function shift(n, at, to) { n.style.translate = (to[0] - at.off[0] - at.box[0]) * SCALE + 'px ' + (to[1] - at.off[1] - at.box[1]) * SCALE + 'px'; }
+function reshape(n, at, b) {
+  var d = at.box;
   if (n.style.width !== '' && kindOf(n) !== 'line' && !loosePath(n)) {
-    n.style.left = (b[0] - o[0]) * SCALE + 'px';
-    n.style.top = (b[1] - o[1]) * SCALE + 'px';
+    n.style.translate = '';
+    n.style.left = (b[0] - at.off[0]) * SCALE + 'px';
+    n.style.top = (b[1] - at.off[1]) * SCALE + 'px';
     n.style.width = b[2] * SCALE + 'px';
     n.style.height = b[3] * SCALE + 'px';
     return;
   }
   n.style.transformOrigin = (d[0] * SCALE - num(n.style.left)) + 'px ' + (d[1] * SCALE - num(n.style.top)) + 'px';
-  n.style.translate = (b[0] - o[0] - d[0]) * SCALE + 'px ' + (b[1] - o[1] - d[1]) * SCALE + 'px';
-  n.style.scale = (s[2] ? b[2] / s[2] : 1) + ' ' + (s[3] ? b[3] / s[3] : 1);
+  shift(n, at, b);
+  n.style.scale = (d[2] ? b[2] / d[2] : 1) + ' ' + (d[3] ? b[3] / d[3] : 1);
 }
-function bend(n, e) {
-  var svg = n.querySelector(':scope > svg'), ln = svg && svg.querySelector('line'), f = frame(n);
+function bend(n, at, e) {
+  var svg = n.querySelector(':scope > svg'), ln = svg && svg.querySelector('line');
   if (!ln) return;
-  var pad = -num(svg.style.left) / SCALE;
-  ln.setAttribute('x1', e[0] - f[0] + pad);
-  ln.setAttribute('y1', e[1] - f[1] + pad);
-  ln.setAttribute('x2', e[2] - f[0] + pad);
-  ln.setAttribute('y2', e[3] - f[1] + pad);
+  var x = at.off[0] + (num(n.style.left) + num(svg.style.left)) / SCALE, y = at.off[1] + (num(n.style.top) + num(svg.style.top)) / SCALE;
+  n.style.translate = n.style.scale = '';
+  ln.setAttribute('x1', e[0] - x);
+  ln.setAttribute('y1', e[1] - y);
+  ln.setAttribute('x2', e[2] - x);
+  ln.setAttribute('y2', e[3] - y);
 }
 function restore(keep) {
   keep.forEach(function (x) { if (x[1] === null) x[0].removeAttribute('style'); else x[0].setAttribute('style', x[1]); if (x[2]) x[2].forEach(function (a) { x[3].setAttribute(a[0], a[1]); }); });
@@ -225,7 +261,7 @@ function carry(e, nodes, handle) {
   nodes = nodes.filter(function (n) { return document.body.contains(n); });
   if (!nodes.length) return null;
   if (nodes.some(isKeep)) { say(KEEP_WHY); return null; }
-  var starts = nodes.map(frame), all = hull(nodes.map(seen)) || starts[0];
+  var starts = nodes.map(frame), stands = nodes.map(standing), all = hull(nodes.map(seen)) || starts[0];
   var lines = snapLines(nodes), deg = handle && turn(nodes[0]), first = handle === 'p0' || handle === 'p1' ? lineEnds(nodes[0]) : null;
   var ln = first && nodes[0].querySelector(':scope > svg line');
   var keep = nodes.map(function (n, j) { return [n, n.getAttribute('style'), j || !ln ? null : ['x1', 'y1', 'x2', 'y2'].map(function (a) { return [a, ln.getAttribute(a)]; }), ln]; });
@@ -245,7 +281,7 @@ function carry(e, nodes, handle) {
         ends[j + 1] = ny ? ny.at : y;
         gx = nx && nx.at;
         gy = ny && ny.at;
-        bend(nodes[0], ends);
+        bend(nodes[0], stands[0], ends);
         result = [[Math.min(ends[0], ends[2]), Math.min(ends[1], ends[3]), Math.abs(ends[2] - ends[0]), Math.abs(ends[3] - ends[1])]];
       } else if (!handle) {
         dx = half(dx);
@@ -254,13 +290,13 @@ function carry(e, nodes, handle) {
         if (hx) { dx += hx.d; gx = hx.at; }
         if (hy) { dy += hy.d; gy = hy.at; }
         result = starts.map(function (s) { return [s[0] + dx, s[1] + dy, s[2], s[3]]; });
-        nodes.forEach(function (n, i) { shift(n, result[i]); });
+        nodes.forEach(function (n, i) { shift(n, stands[i], result[i]); });
       } else {
         var r = deg ? spin(starts[0], handle, half(dx), half(dy), deg) : stretch(starts[0], handle, half(dx), half(dy), lines, kindOf(nodes[0]) === 'image');
         result = [r.b];
         gx = r.gx;
         gy = r.gy;
-        reshape(nodes[0], starts[0], r.b);
+        reshape(nodes[0], stands[0], r.b);
       }
       guide(gx, gy);
       placeBox(result, ends);
@@ -274,7 +310,10 @@ function carry(e, nodes, handle) {
       var list = [];
       if (ends) {
         var o = origin(nodes[0]);
-        if (!same(round(ends), round(first))) list.push(opFor(nodes[0], 'line', { value: round([ends[0] - o[0], ends[1] - o[1], ends[2] - o[0], ends[3] - o[1]]) }));
+        if (!same(round(ends), round(first))) {
+          list.push(opFor(nodes[0], 'line', { value: round([ends[0] - o[0], ends[1] - o[1], ends[2] - o[0], ends[3] - o[1]]) }));
+          bent.set(nodes[0], ends.map(function (v, k) { return v - stands[0].off[k % 2]; }));
+        }
       } else nodes.forEach(function (n, j) {
         var f = result[j], o = origin(n);
         if (!same(round(f), round(starts[j]))) list.push(opFor(n, 'bbox', { value: round([f[0] - o[0], f[1] - o[1], f[2], f[3]]) }));
@@ -314,7 +353,7 @@ export function follow(e, begin, onTap) {
     if (!run) { off(); flush(); return; }
     run.move(ev);
   }
-  function up() { off(); if (run) run.end(); else if (onTap) onTap(); flush(); }
+  function up() { off(); if (run) run.end(); else if (onTap) onTap(); setTimeout(flush, 0); }
   function off() { done = true; pressing = false; document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); }
   document.addEventListener('mousemove', move);
   document.addEventListener('mouseup', up);
@@ -325,19 +364,19 @@ function missed(n, e) {
   return e.clientX < r.left || e.clientX > r.left + r.width || e.clientY < r.top || e.clientY > r.top + r.height;
 }
 function hit(e) {
-  if (!missed(e.target.closest && e.target.closest('.b[data-id]'), e)) return e.target;
+  if (e.target.isConnected && !missed(e.target.closest && e.target.closest('.b[data-id]'), e)) return e.target;
   var all = document.elementsFromPoint(e.clientX, e.clientY);
   for (var k = 0; k < all.length; k++) if (!missed(all[k].closest('.b[data-id]'), e)) return all[k];
-  return e.target;
+  return e.target.isConnected ? e.target : stage;
 }
 function onPress(e) {
-  if (!working() || e.button || !local || sending) return;
+  if (!working() || e.button || !local) return;
   if (cur && cur.el.contains(e.target)) return;
-  var target = hit(e), list = chain(target), master = target.closest(MASTER);
   var a = document.activeElement;
   if (a && a !== document.body && a.blur) a.blur();
   commit();
   e.preventDefault();
+  var target = hit(e), list = chain(target), master = target.closest(MASTER);
   if (!list.length) {
     follow(e, function () { return lasso(e); }, function () { if (master) selectLocked(master); else if (!e.shiftKey) select(null); });
     return;
@@ -354,7 +393,7 @@ function handleOn(n, d) {
     if (e.button) return;
     e.preventDefault();
     e.stopPropagation();
-    if (cur) { commit(); select([n]); }
+    if (cur) { var r = refOf(n); commit(); n = nodeAt(r); select(n ? [n] : null); }
     follow(e, function () { return carry(e, [n], d); });
   };
 }
@@ -467,9 +506,10 @@ export function nudge(dx, dy) {
   if (fixed) { say(masterWhy(fixed)); return; }
   if (!p.length) return;
   if (p.some(isKeep)) { say(KEEP_WHY); return; }
+  var stands = p.map(standing);
   act(p.map(function (n) { var f = own(n); return opFor(n, 'bbox', { value: round([f[0] + dx, f[1] + dy, f[2], f[3]]) }); }));
   checkAfter = p.map(refOf);
-  p.forEach(function (n) { shift(n, frame(n)); });
+  p.forEach(function (n, j) { shift(n, stands[j], frame(n)); });
   placeBox();
 }
 function pageEnds(across) {
@@ -577,10 +617,21 @@ export function setCancel(stop) { cancelDrag = stop; }
 export function checkLater(refs) { checkAfter = refs; }
 export function dropSels() { sels = []; locked = null; }
 export function followSels(here, lang) { sels = sels.filter(function (r) { return sameWhere(r, here); }).map(function (r) { return Object.assign(addr(here), { lang: lang, id: r.id }); }); }
-export function moveSels(to) { sels.forEach(function (o) { o.file = to(o.file); }); }
+export function rename(to) {
+  var was = ghost;
+  sels.forEach(to);
+  ghost = {};
+  Object.keys(was).forEach(function (k) { var v = JSON.parse(k), r = { file: v[0], lang: v[2], id: v[3] }; if (v[1] !== null) r.layout = v[1]; to(r); ghost[refKey(r)] = was[k]; });
+}
 export function clearGhost() { ghost = {}; }
 export function dropGhost(file) { Object.keys(ghost).forEach(function (k) { if (JSON.parse(k)[0] === file) delete ghost[k]; }); }
-export function ghostOps(list) { list.forEach(function (o) { if (o.op === 'bbox') ghost[refKey(o)] = o.value.slice(); }); }
+export function ghostOps(list) {
+  list.forEach(function (o) {
+    var n = nodeAt(o);
+    if (o.op === 'bbox' && n) haunt(n, o.value);
+    if (o.op === 'line') ghost[refKey(o)] = around(o.value);
+  });
+}
 
 export function mountCanvas() {
   (local ? [hoverEl] : []).concat(frameEl, marksEl, guidesEl, lassoEl).forEach(function (n) { document.body.appendChild(n); });
@@ -628,7 +679,7 @@ export function mountCanvas() {
     blockMenu({ x: e.clientX, y: e.clientY }, { words: usable('text-edit-enter'), image: p.length === 1 && kindOf(p[0]) === 'image' });
   });
   stage.addEventListener('dblclick', function (e) {
-    if (!working() || !local || sending) return;
+    if (!working() || !local) return;
     if (cur && cur.el.contains(e.target)) return;
     var sec = host.current().el;
     if (!sec.contains(e.target)) return;
