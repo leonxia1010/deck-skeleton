@@ -104,6 +104,15 @@
       w.onclick = function () { closeOv(); show(k); };
       ov.appendChild(w);
     });
+    (D.sections || []).forEach(function (part) {
+      var mine = live[lang].filter(function (s) { return part.pages.indexOf(s.getAttribute('data-page')) >= 0; });
+      if (!mine.length) return;
+      var head = document.createElement('h3'), count = document.createElement('span');
+      head.textContent = part.name;
+      count.textContent = mine.length;
+      head.appendChild(count);
+      ov.insertBefore(head, ov.querySelectorAll('.thumb')[live[lang].indexOf(mine[0])]);
+    });
     ov.classList.add('open');
     sizeOv();
     var cur = ov.querySelector('.cur');

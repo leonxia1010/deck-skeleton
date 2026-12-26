@@ -26228,7 +26228,7 @@ function renderChart(shapes, block, ctx) {
   const bars = barsOf(kind, spec, ctx);
   if (bars && (bars.horizontal || bars.stacked !== "no"))
     arrange(plot, bars);
-  findAll(plot, "c:ser").slice(0, seriesSpecs.length).forEach((series, index) => styleSeries(series, seriesSpecs[index].spec, kind, bars, markerOf(seriesSpecs[index].spec, index, kind, ctx)));
+  findAll(plot, "c:ser").slice(0, seriesSpecs.length).forEach((series, index) => styleSeries(series, seriesSpecs[index].spec, kind, bars, markerOf(seriesSpecs[index].spec, index, kind, ctx), kind === "area" ? blanksIn(columns[index]) : []));
   const gap = spec.bar_gap;
   if ((kind === "bar" || kind === "column") && (typeof gap === "number" || typeof gap === "boolean"))
     setGapWidth(plot, toInt(gap));
@@ -26344,7 +26344,8 @@ function defaultRunProperties(properties) {
   const paragraphProperties = getOrAdd(paragraph, "a:pPr", ["a:r", "a:br", "a:fld", "a:endParaRPr"]);
   return getOrAdd(paragraphProperties, "a:defRPr", ["a:extLst"]);
 }
-function styleSeries(series, spec, kind, bars, marker) {
+var blanksIn = ({ values }) => values.flatMap((value, index) => value === null ? [index] : []);
+function styleSeries(series, spec, kind, bars, marker, unlabelled) {
   const asLine = kind === "line";
   const fill = paintOf(spec.fill);
   if (fill !== null)
@@ -26363,6 +26364,11 @@ function styleSeries(series, spec, kind, bars, marker) {
   if (!labels)
     return;
   const dataLabels = find(series, "c:dLbls") ?? newDataLabels(series);
+  for (const index of unlabelled) {
+    const own = insertBefore(dataLabels, make(series.ownerDocument, "c:dLbl"), after(LABELS_SEQUENCE, "c:dLbl"));
+    sub(own, "c:idx", { val: String(index) });
+    sub(own, "c:delete", { val: "1" });
+  }
   getOrAddIn(dataLabels, "c:showVal", LABELS_SEQUENCE).setAttribute("val", "1");
   if (truthy(labels.format)) {
     const numberFormat = getOrAddIn(dataLabels, "c:numFmt", LABELS_SEQUENCE);
