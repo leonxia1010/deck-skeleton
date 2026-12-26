@@ -109,8 +109,8 @@ function elsewhere(file: string, n: number): (path: string) => string {
   return HTML.test(file) ? path => posix.join("assets", `${stem}-${n}`, path.slice("assets/".length)) : () => posix.join(posix.dirname(file), `${stem}-${n}${extension}`);
 }
 
-function place(root: string, loads: readonly Load[]): { at: Map<string, string>; fresh: Fresh } {
-  const shelf = onDisk(root), at = new Map<string, string>(), fresh = new Map<string, { path: string; bytes: Buffer }>();
+function place(root: string, loads: readonly Load[]): { at: Map<string, string>; fresh: Fresh; used: string[] } {
+  const shelf = onDisk(root), at = new Map<string, string>(), fresh = new Map<string, { path: string; bytes: Buffer }>(), used = new Map<string, string>();
   const held = (path: string): Uint8Array | null => {
     if (shelf.strays(path)) throw refused(`${path} 存不进这份稿子，那里有个链接指到稿子外面。把链接换成真的文件夹，再粘一次`);
     return fresh.get(folded(path))?.bytes ?? (shelf.has(path) ? shelf.read(path) : null);
@@ -123,11 +123,14 @@ function place(root: string, loads: readonly Load[]): { at: Map<string, string>;
     for (let n = 1; !at.has(file); n++) {
       const to = elsewhere(file, n), spots = [...files].map(([path, bytes]) => ({ path: to(path), bytes }));
       if (!spots.every(fits)) continue;
-      for (const spot of spots) if (held(spot.path) === null) fresh.set(folded(spot.path), spot);
+      for (const spot of spots) {
+        if (held(spot.path) === null) fresh.set(folded(spot.path), spot);
+        used.set(folded(spot.path), spot.path);
+      }
       at.set(file, to(file));
     }
   }
-  return { at, fresh: [...fresh.values()] };
+  return { at, fresh: [...fresh.values()], used: [...used.values()] };
 }
 
 function firstNew(folder: string): string {
@@ -158,11 +161,11 @@ function store(root: string, fresh: Fresh): void {
 const moved = (node: Json, to: ReadonlyMap<string, string>): Json =>
   Array.isArray(node) ? node.map(x => moved(x, to)) : isRaw(node) ? Object.fromEntries(Object.entries(node).map(([key, v]) => [key, FILE_KEYS.has(key) && typeof v === "string" ? (to.get(v) ?? v) : moved(v, to)])) : node;
 
-export function unload(root: string, { blocks, loads }: Haul): { blocks: Json; files: string[] } {
+export function unload(root: string, { blocks, loads }: Haul): { blocks: Json; made: string[]; used: string[] } {
   try {
-    const { at, fresh } = place(root, loads);
+    const { at, fresh, used } = place(root, loads);
     store(root, fresh);
-    return { blocks: moved(blocks, at), files: fresh.map(({ path }) => path) };
+    return { blocks: moved(blocks, at), made: fresh.map(({ path }) => path), used };
   } catch (e) {
     if (e instanceof DeckError || !(e instanceof Error && "code" in e)) throw e;
     throw refused("文件存不进这份稿子的 assets/。看看磁盘是不是满了、文件夹能不能写、文件名是不是太长，再粘一次");
