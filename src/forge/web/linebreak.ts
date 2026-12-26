@@ -1,42 +1,48 @@
-type Glyph = { node: Text | Element; index: number; char: string; left: number; right: number; atomic: boolean };
+type Edges = { readonly left: number; readonly right: number };
+type Glyph = { node: Text | Element; index: number; char: string; edges?: Edges; atomic: boolean };
 type Item = Glyph | { hardBreak: true };
-type Host = typeof globalThis & { forgeBreakLines?: (root?: ParentNode) => void; forgeLineSource?: WeakMap<Element, string> };
+type Room = { paragraph: HTMLElement; width: number; indent: number; pace: number };
+type Host = typeof globalThis & { forgeBreakLines?: (...roots: ParentNode[]) => void; forgeLineSource?: WeakMap<Element, string> };
 
-function breakLines(root: ParentNode = document): void {
+function breakLines(...roots: ParentNode[]): void {
   const CJK = /[⺀-鿿豈-﫿＀-￯　-〿가-힯]/;
   const NO_START = /[，。、；：！？）」』”’》〉】〕…%,.;:!?)\]}]/;
   const NO_END = /[（「『“‘《〈【〔(\[{]/;
   const HANG = /[，。、；：！？）」』”’,.]/;
   const SPACE = /[  \t]/;
+  const UNEVEN = /[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]|letter-spacing: ?-/;
+  const STRIDE = 32;
   const EPS = 0.01;
   const host = globalThis as Host;
   const sources = (host.forgeLineSource ??= new WeakMap<Element, string>());
+
+  const range = document.createRange();
 
   function collect(paragraph: Element): Item[] {
     const out: Item[] = [];
     const walk = (node: Node): void => {
       for (const child of Array.from(node.childNodes)) {
         if (child.nodeType === 3) {
-          const text = child as Text;
-          for (let index = 0; index < text.data.length; index++) {
-            const range = document.createRange();
-            range.setStart(text, index);
-            range.setEnd(text, index + 1);
-            const box = range.getBoundingClientRect();
-            out.push({ node: text, index, char: text.data[index]!, left: box.left, right: box.right, atomic: false });
-          }
+          const text = child as Text, { data } = text;
+          for (let index = 0; index < data.length; index++) out.push({ node: text, index, char: data[index]!, atomic: false });
         } else if (child.nodeType === 1) {
           const element = child as Element;
           if (element.tagName === "BR") out.push({ hardBreak: true });
-          else if (element.classList.contains("bu")) {
-            const box = element.getBoundingClientRect();
-            out.push({ node: element, index: 0, char: "", left: box.left, right: box.right, atomic: true });
-          } else walk(element);
+          else if (element.classList.contains("bu")) out.push({ node: element, index: 0, char: "", atomic: true });
+          else walk(element);
         }
       }
     };
     walk(paragraph);
     return out;
+  }
+
+  function edgesOf(glyph: Glyph): Edges {
+    if (glyph.edges) return glyph.edges;
+    if (glyph.atomic) return (glyph.edges = (glyph.node as Element).getBoundingClientRect());
+    range.setStart(glyph.node, glyph.index);
+    range.setEnd(glyph.node, glyph.index + 1);
+    return (glyph.edges = range.getBoundingClientRect());
   }
 
   function canBreakAfter(a: Glyph, b: Glyph | undefined): boolean {
@@ -47,33 +53,47 @@ function breakLines(root: ParentNode = document): void {
     return CJK.test(a.char) || CJK.test(b.char);
   }
 
-  function breakParagraph(paragraph: HTMLElement): void {
+  function roomIn(paragraph: HTMLElement): Room | null {
     const box = paragraph.getBoundingClientRect();
-    if (box.width <= 0 || paragraph.offsetWidth <= 0) return;
-    const scale = box.width / paragraph.offsetWidth;
-    const style = getComputedStyle(paragraph);
-    const width = box.width - (parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) * scale;
-    const indent = parseFloat(style.textIndent) * scale || 0;
-    paragraph.style.whiteSpace = "pre";
+    if (box.width <= 0 || paragraph.offsetWidth <= 0) return null;
+    const scale = box.width / paragraph.offsetWidth, style = getComputedStyle(paragraph);
+    return {
+      paragraph,
+      width: box.width - (parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) * scale,
+      indent: parseFloat(style.textIndent) * scale || 0,
+      pace: style.writingMode !== "horizontal-tb" || UNEVEN.test(sources.get(paragraph)!) ? 1 : STRIDE,
+    };
+  }
+
+  function breaksIn({ paragraph, width, indent, pace }: Room): Glyph[] {
     const breaks: Glyph[] = [];
     let line = 0;
     let segment: Glyph[] = [];
+    const edgeAt = (start: number, index: number): number => {
+      let end = index;
+      while (end > start && SPACE.test(segment[end]!.char)) end--;
+      return edgesOf(segment[HANG.test(segment[end]!.char) && end > start ? end - 1 : end]!).right;
+    };
+    const endOfLine = (start: number): number => {
+      const room = width - (line === 0 ? indent : 0), origin = edgesOf(segment[start]!).left;
+      const fits = (index: number) => !(edgeAt(start, index) - origin > room + EPS);
+      let last = start - 1, over = last + pace;
+      while (over < segment.length && fits(over)) [last, over] = [over, over + pace];
+      over = Math.min(over, segment.length);
+      while (over - last > 1) {
+        const middle = (last + over) >> 1;
+        if (fits(middle)) last = middle;
+        else over = middle;
+      }
+      return over;
+    };
     const flush = (): void => {
       let start = 0;
       while (start < segment.length) {
-        const room = width - (line === 0 ? indent : 0);
-        const origin = segment[start]!.left;
-        let best = -1;
-        let index = start;
-        for (; index < segment.length; index++) {
-          let end = index;
-          while (end > start && SPACE.test(segment[end]!.char)) end--;
-          let edge = segment[end]!.right;
-          if (HANG.test(segment[end]!.char) && end > start) edge = segment[end - 1]!.right;
-          if (edge - origin > room + EPS) break;
-          if (canBreakAfter(segment[index]!, segment[index + 1])) best = index;
-        }
+        const index = endOfLine(start);
         if (index >= segment.length) break;
+        let best = index - 1;
+        while (best >= start && !canBreakAfter(segment[best]!, segment[best + 1])) best--;
         if (best < start) best = Math.max(start, index - 1);
         breaks.push(segment[best]!);
         start = best + 1;
@@ -87,42 +107,62 @@ function breakLines(root: ParentNode = document): void {
       else segment.push(item);
     }
     flush();
-    for (const glyph of breaks.reverse()) {
-      if (glyph.atomic) {
-        glyph.node.parentNode!.insertBefore(document.createElement("br"), glyph.node.nextSibling);
-        continue;
-      }
-      const text = glyph.node as Text;
-      const tail = text.splitText(glyph.index + 1);
-      text.parentNode!.insertBefore(document.createElement("br"), tail);
-      let keep = glyph.index;
-      while (keep >= 0 && SPACE.test(text.data[keep]!)) keep--;
-      text.data = text.data.slice(0, keep + 1);
-    }
+    return breaks;
   }
 
-  const paragraphs = Array.from(root.querySelectorAll<HTMLElement>(".p")).filter(paragraph => !paragraph.classList.contains("nw"));
-  const turned = new Map<HTMLElement, string>();
-  for (const paragraph of paragraphs) {
-    for (let node = paragraph.parentElement; node && !node.classList.contains("slide"); node = node.parentElement) {
-      if (node.style.transform && !turned.has(node)) turned.set(node, node.style.transform);
+  function breakAfter(glyph: Glyph): void {
+    if (glyph.atomic) {
+      glyph.node.parentNode!.insertBefore(document.createElement("br"), glyph.node.nextSibling);
+      return;
     }
+    const text = glyph.node as Text;
+    const tail = text.splitText(Math.min(glyph.index + 1, text.length));
+    text.parentNode!.insertBefore(document.createElement("br"), tail);
+    let keep = glyph.index;
+    while (keep >= 0 && SPACE.test(text.data[keep]!)) keep--;
+    text.data = text.data.slice(0, keep + 1);
   }
-  turned.forEach((_, node) => (node.style.transform = "none"));
-  for (const paragraph of paragraphs) {
+
+  function restore(paragraph: HTMLElement): void {
     const saved = sources.get(paragraph);
     if (saved === undefined) sources.set(paragraph, paragraph.innerHTML);
     else paragraph.innerHTML = saved;
     paragraph.style.whiteSpace = "";
-    breakParagraph(paragraph);
   }
-  turned.forEach((transform, node) => (node.style.transform = transform));
+
+  function breakTogether(together: readonly HTMLElement[]): void {
+    together.forEach(restore);
+    const rooms = together.map(roomIn).filter(room => room !== null);
+    for (const { paragraph } of rooms) paragraph.style.whiteSpace = "pre";
+    for (const breaks of rooms.map(breaksIn)) breaks.reverse().forEach(breakAfter);
+  }
+
+  function inTurns(all: readonly HTMLElement[]): HTMLElement[][] {
+    const turns: HTMLElement[][] = [[]], reached = new Map<Element, number>();
+    for (const paragraph of all) {
+      const holder = paragraph.parentElement!, turn = holder.style.columnCount ? (reached.get(holder) ?? 0) : 0;
+      reached.set(holder, turn + 1);
+      (turns[turn] ??= []).push(paragraph);
+    }
+    return turns;
+  }
+
+  const paragraphs = roots.flatMap(root => Array.from(root.querySelectorAll<HTMLElement>(".p"))).filter(paragraph => !paragraph.classList.contains("nw"));
+  const turned = new Map<HTMLElement, string>();
+  for (const paragraph of paragraphs) {
+    for (let node = paragraph.parentElement; node && !node.classList.contains("slide"); node = node.parentElement) {
+      if (node.style.transform && !turned.has(node)) turned.set(node, node.getAttribute("style")!);
+    }
+  }
+  turned.forEach((_, node) => (node.style.transform = "none"));
+  inTurns(paragraphs).forEach(breakTogether);
+  turned.forEach((style, node) => node.setAttribute("style", style));
 }
 
+export const LINEBREAK = `globalThis.forgeBreakLines = ${breakLines.toString()};`;
 export const LINEBREAK_SCRIPT = `(() => {
-const breakLines = ${breakLines.toString()};
-globalThis.forgeBreakLines = breakLines;
-const run = () => breakLines(document);
+${LINEBREAK}
+const run = () => globalThis.forgeBreakLines(document);
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
 if (document.fonts) document.fonts.ready.then(run);
 })();`;

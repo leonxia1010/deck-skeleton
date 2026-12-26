@@ -18,7 +18,7 @@ type Deck = Live & {
   renumber?: () => void;
   stillOf?: (node: Element) => Element;
 };
-type Host = typeof globalThis & { DECK: Deck; forgeBreakLines: (root?: ParentNode) => void };
+type Host = typeof globalThis & { DECK: Deck; forgeBreakLines: (...roots: ParentNode[]) => void };
 
 function forgeShell(): void {
   const host = globalThis as Host;
@@ -39,18 +39,19 @@ function forgeShell(): void {
       });
     });
   }
-  function lay(): void {
+  function lay(...roots: Element[]): void {
     stage.classList.add("fz-lay");
-    host.forgeBreakLines(stage);
+    host.forgeBreakLines(...roots);
     stage.classList.remove("fz-lay");
     number();
   }
   D.renumber = number;
   document.addEventListener("deck:version", number);
   const parsed = document.readyState === "loading" ? new Promise(done => document.addEventListener("DOMContentLoaded", done)) : Promise.resolve();
-  parsed.then(lay);
+  parsed.then(() => lay(stage));
   Promise.all([parsed, document.fonts.ready]).then(() => {
-    lay();
+    const again = document.fonts.size ? [stage] : Array.from(stage.querySelectorAll('[style*="column-count"]'));
+    if (again.length) lay(...again);
     D.hush("load", false);
   });
 }
@@ -256,7 +257,7 @@ export const shellCss = ([width, height]: readonly [number, number]) => [
   "#stage .fz-mix>*{position:absolute;left:0;top:0;mix-blend-mode:plus-lighter}",
   "#stage .fz-gone{visibility:hidden}",
   "@media print{#stage .fz-wait{visibility:visible}}",
-  "#stage.fz-lay>.slide,#stage.fz-lay [data-for]{display:block!important}",
+  "#stage.fz-lay>.slide,#stage.fz-lay [data-for],#stage>.slide.fz-lay,#stage>.slide.fz-lay [data-for]{display:block!important}",
   "#guides .fz-v{top:0;bottom:0;width:0;border-left:2px solid #e0218a}",
   "#guides .fz-h{left:0;right:0;height:0;border-top:2px solid #e0218a}",
 ].join("\n");
