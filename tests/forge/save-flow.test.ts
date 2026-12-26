@@ -608,4 +608,23 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       expect(kept(desk, "stay.svg", "logo.svg")).toEqual(["stay.svg", "logo.svg"]);
       expect(desk.blocks("next").slice(HAD.next).map(b => b.image)).toEqual(["assets/stay.svg"]);
     }));
+
+  test("服务说改名做不成、页面还在核对有哪些页：这一步不算完；一完就说得出为什么", () =>
+    withDesk(
+      async desk => {
+        await tab.key("m");
+        await tab.ui.pressThumb(1);
+        await tab.ui.command("layout-rename");
+        const list = desk.shut("/api/edit"), asked = desk.shut("/api/preview", "after");
+        await tab.run(`(() => { const name = document.activeElement; name.value = '   '; })()`);
+        await tab.press("Enter");
+        asked();
+        await Bun.sleep(300);
+        expect(await tab.run(`!!window.DECK.ed.waiting()`)).toBe(true);
+        list();
+        await tab.settled();
+        expect(await tab.ui.toast()).toBe("版式的新名字是空的，写一个名字");
+      },
+      dir => rewrite(dir, "deck.forge", raw => (raw.layouts = { 内页: { zh: [], en: [] } })),
+    ));
 });

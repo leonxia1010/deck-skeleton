@@ -73,7 +73,7 @@ function swapped(what) {
 function here(c) { return isLayer(c) || !!numberOf(c); }
 function placeOf(c) {
   var page = isLayer(c) ? c.page : numberOf(c) ? t('第 ' + numberOf(c) + ' 页', 'Slide ' + numberOf(c)) : t('删掉的页', 'Deleted slide');
-  return [page, host.deck.langs.length > 1 && c.lang ? languageName(c.lang) : '', c.label || c.batch || c.op === 'text' ? '' : c.what].filter(Boolean).join(t('，', ', '));
+  return [page, host.deck.langs.length > 1 && c.lang ? languageName(c.lang) : '', c.op === 'notes' && c.batch ? t('讲稿', 'Notes') : c.label || c.batch || c.op === 'text' ? '' : c.what].filter(Boolean).join(t('，', ', '));
 }
 function stateOf(c, j) {
   if (j.done.indexOf(c.id) >= 0) return [t('AI 同步好了', 'Synced by AI')];

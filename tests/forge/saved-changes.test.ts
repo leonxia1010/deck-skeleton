@@ -142,7 +142,7 @@ describe.skipIf(!hasChrome())("forge 版的改动历史、查找替换、撞车�
       await ui.command("find-replace-all");
       await until("页面上换好", async () => (await shown("sub")) === "沪先开，沪再开");
       await settled();
-      expect([await ui.toast(), await ui.saveButton(), files(dir)]).toEqual([`换了 ${hits.length} 处撤销`, "保存 7 处", before]);
+      expect([await ui.toast(), await ui.saveButton(), files(dir)]).toEqual([`换了 ${hits.length} 处撤销`, "保存 9 处", before]);
       await key("z", META);
       await until("一次全回来", async () => (await ui.saveButton()) === "保存 1 处" && (await shown("sub")) === "上海先开，上海再开");
       expect(await until("结果跟着回来", async () => (await ui.findHits()).length === hits.length)).toBe(true);
@@ -153,10 +153,10 @@ describe.skipIf(!hasChrome())("forge 版的改动历史、查找替换、撞车�
       await allSaved();
       expect([tbox(dir, SUMMARY, "sub"), tbox(dir, SUMMARY, "c1-body"), raw(dir, STORES).zh.blocks.find((b: { id: string }) => b.id === "stores").table[1].tr[0]]).toEqual(["沪先开，沪再开", "华东 8 家，华南 4 家。上半年先开沪和深圳。", "沪"]);
       await openHistory();
-      expect(await ui.historyBatch()).toBe("把「上海」换成「沪」，6 处");
+      expect(await ui.historyBatch()).toBe("把「上海」换成「沪」，8 处");
       expect(await ui.historyInBatch()).toBe(0);
       await ui.command("history-batch-group");
-      await until("点开一批", async () => (await ui.historyInBatch()) === 6);
+      await until("点开一批", async () => (await ui.historyInBatch()) === 8);
       await ui.command("history-undo-batch");
       await until("整批撤掉", async () => (await ui.historyBatch()) === null);
       expect(tbox(dir, SUMMARY, "sub")).toBe("上海先开，上海再开");
@@ -228,7 +228,7 @@ describe.skipIf(!hasChrome())("forge 版的改动历史、查找替换、撞车�
       await allSaved();
       expect(tbox(dir, SUMMARY, "c1-body")).toContain("东部 8 家");
       await openHistory();
-      expect(await ui.historyBatch()).toBe("把「华东」换成「东部」，2 处");
+      expect(await ui.historyBatch()).toBe("把「华东」换成「东部」，3 处");
     }));
 
   test("存不上：横条说原因，按钮写几处没存上，改的还在；修好以后「再存一次」就存上", () =>

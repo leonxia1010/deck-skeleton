@@ -1,6 +1,6 @@
 import { copy, get, isObj, norm, once, post, same, sectionOf, stage, t, who, without } from './dom.js';
 import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, MASTER, nodeAt, nodeOf, numberOf, pageSecs, refKey, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
-import { clearGhost, dropGhost, ghostOps, moveSels, placeBox, pressing, warnAfter } from './canvas.js';
+import { clearGhost, dropGhost, ghostOps, placeBox, pressing, rename, warnAfter } from './canvas.js';
 import { openClash } from './clash.ts';
 import { clearWarning, say, warn } from './notice.ts';
 import { addMark, redrawSide } from './comments.js';
@@ -96,6 +96,7 @@ export function shownBlock(r) {
   return b;
 }
 
+function calmly(run) { if (pressing) queued.push(run); else run(); }
 export function flush() {
   if (cur || pressing) return;
   var list = queued;
@@ -217,7 +218,7 @@ function refile(moves) {
   });
   rekey(pend, function (k) { return keys[k]; });
   steps.forEach(function (x) { if (x.key) x.key = keys[x.key] || x.key; if (x.coming) x.at.file = to(x.at.file); });
-  moveSels(to);
+  rename(function (r) { r.file = to(r.file); });
   movePicks(to);
   host.deck.langs.forEach(function (lang) {
     pageSecs(lang).concat(Object.keys(stash).map(function (f) { return stash[f][lang]; }).filter(Boolean)).forEach(function (s) { s.setAttribute('data-file', to(s.getAttribute('data-file'))); });
@@ -281,6 +282,11 @@ function freshIds(o) {
     });
     rekey(pend, function (k) { return keys[k] || k; });
     since.forEach(function (x) { if (x.key) x.key = keys[x.key] || x.key; });
+    rename(function (r) { if (sameWhere(r, o) && to[r.id]) r.id = to[r.id]; });
+    host.deck.langs.forEach(function (lang) {
+      var r = Object.assign(addr(o), { lang: lang }), drawn = o.ids.map(function (id) { return [nodeAt(Object.assign({}, r, { id: id })), findBlock(listNow(o, lang), id), to[id]]; });
+      drawn.forEach(function (x) { if (x[0]) x[0].setAttribute('data-id', x[2]); if (x[1] && work[o.file]) x[1].id = x[2]; });
+    });
     o.ids = made.ids;
     return true;
   });
@@ -402,7 +408,7 @@ function heldBack(e) {
 function isTyped(e) { return !e.op || e.op === 'text' || isNotes(e); }
 function overtaken(o) {
   var rest = ops.slice(ops.indexOf(o) + 1), next = rest.findIndex(function (x) { return isNotes(x) && x.file === o.file && x.lang === o.lang; });
-  return isNotes(o) && next >= 0 && !rest.slice(0, next).some(isList);
+  return isNotes(o) && next >= 0 && rest[next].batch === o.batch && !rest.slice(0, next).some(isList);
 }
 function pictured(o) {
   var last = o.op === 'image' || o.op === 'add' && o.value.kind === 'image' ? kinAfter(o).filter(function (x) { return x.op === 'image' && x.lang === o.lang; }).pop() : null;
@@ -482,7 +488,7 @@ export function save() {
   }, Promise.resolve()); }).then(function () {
     failed = failed || missed;
     savedOnce = savedOnce || wrote > 0;
-    Object.keys(pend).forEach(function (k) { if (!dirtyOf(pend[k])) delete pend[k]; });
+    Object.keys(pend).forEach(function (k) { if (!dirtyOf(pend[k]) && !(cur && cur.key === k)) delete pend[k]; });
     past = past.filter(function (x) { if (!x.ops) return pend[x.key]; if (x.coming) return true; x.ops = x.ops.filter(function (o) { return ops.indexOf(o) >= 0; }); return x.ops.length; });
     future = future.filter(function (x) { return going.indexOf(x) < 0 || !x.ops && pend[x.key]; });
     going = [];
@@ -506,7 +512,7 @@ export function save() {
     var bad = clashes()[0];
     redrawSide();
     if (failed) warn(failed + (wrote ? kept(wrote) : ''), [t('再存一次', 'Save again'), save]);
-    else if (bad) showClash(bad, wrote);
+    else if (bad) calmly(function () { showClash(bad, wrote); });
   });
 }
 function tally(counted, change, on) { var was = !!counted[change.id]; counted[change.id] = on; return on - was; }
@@ -539,6 +545,7 @@ export function discard() {
 function apply(page, at) {
   if (cur || pressing) { queued.push(function () { apply(page, at); }); return; }
   if (!reseat(page.file, page.rev, page.raw, false, at)) return;
+  if (shownOn(page.file)) return preview(page.file);
   work[page.file] = null;
   paintPage(page, at);
 }
@@ -558,7 +565,11 @@ function fitLayers(fresh) {
   return changed;
 }
 function paintPage(page, at) {
-  if (cur || pressing) { queued.push(function () { paintPage(page, at); }); return; }
+  if (cur || pressing) {
+    var turn = asked[page.file];
+    queued.push(function () { if (asked[page.file] === turn && !held[page.file]) paintPage(page, at); });
+    return;
+  }
   var fresh = page.secs.map(sectionOf);
   if (page.notes) host.putNotes(fresh.map(function (n) { return n.getAttribute('data-page'); }).filter(Boolean), page.notes);
   var made = fresh.filter(function (n) { return !n.hasAttribute('data-layer') && known(n.getAttribute('data-file')) && !slide(whereOf(n), n.getAttribute('lang')); });
@@ -658,8 +669,7 @@ export function reload(file) {
   return get('api/page?file=' + encodeURIComponent(file)).then(function (res) {
     if (res.code !== 200) return;
     if (sending) { held[file] = 1; return; }
-    apply(res.body, at);
-    if (shownOn(file)) return preview(file);
+    return apply(res.body, at);
   });
 }
 
@@ -709,6 +719,7 @@ var based = new WeakMap();
 export var stored = [], asked = {}, paints = 0, paintedAt = {}, movedAt = {}, queued = [], waiting = 0;
 var calm = [];
 function answered() { if (!--waiting) Promise.resolve().then(function () { while (calm.length && !waiting) calm.shift()(); settleComing(); }); }
+export function flushSoon() { waiting++; setTimeout(function () { flush(); answered(); }, 0); }
 export function whenDrawn(run) { if (waiting) calm.push(run); else run(); }
 export function busy() { return !!cur || sending; }
 export function typing() { return noteTyped() || cur && cur.el.innerHTML !== cur.orig && !(pend[cur.key] && dirtyOf(pend[cur.key])) ? 1 : 0; }
@@ -811,15 +822,16 @@ export function preview(file, again) {
   }
   waiting++;
   return ask.then(function (res) {
-    answered();
+    var bad = res.code !== 200 || res.body.failed;
+    if (!bad || asked[file] !== n || sending) answered();
     if (asked[file] !== n) return;
     if (sending) { held[file] = 1; return; }
-    if (res.code !== 200 || res.body.failed) return follow().then(function (moved) {
+    if (bad) return follow().then(function (moved) {
       var now = disk.filter(function (f) { return nameIn(f) === nameIn(file); })[0] || file;
       if (now !== file || moved && res.code === 200) return preview(now);
       if (res.code === 200) return turnedDown(res);
       host.toast(res.body.error || t('预览没出来', 'Preview failed'), 5000);
-    });
+    }).finally(answered);
     if (!sent) { apply(res.body, at); return; }
     res.body.added.forEach(function (x) { var o = sent.ops[x.at]; if (x.ids) o.ids = o.ids || x.ids; else o.id = o.id || x.id; });
     work[file] = mine.length || ops.some(isRename) ? res.body.raw : null;
@@ -836,7 +848,9 @@ function probed(value) {
   return isObj(value) ? Object.assign(without(value, ['runs']), { text: PROBE }) : PROBE;
 }
 export function seatWords(node) {
-  var r = refOf(node), sent = shownOn(r.file) || { ops: [], texts: [] }, probe = opAt(r, 'text', { value: probed(sourceOf(r)) });
+  var r = refOf(node);
+  if (sending) return new Promise(function (done) { onceSaved(done); }).then(function () { var n = nodeAt(r); return n && seatWords(n); });
+  var sent = shownOn(r.file) || { ops: [], texts: [] }, probe = opAt(r, 'text', { value: probed(sourceOf(r)) });
   waiting++;
   return post('api/preview', { file: r.file, ops: sent.ops.concat(probe), texts: sent.texts }).then(function (res) {
     answered();
