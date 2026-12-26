@@ -5,7 +5,7 @@ import { type Layout, Presentation } from "./presentation.ts";
 import { ForgeError } from "./schema.ts";
 import { keepShell } from "./shell.ts";
 
-export type Template = Readonly<{ presentation: Presentation; macros: boolean; dropped: readonly string[] }>;
+export type Template = Readonly<{ presentation: Presentation; mainType: string; macros: boolean; dropped: readonly string[] }>;
 
 export const BLANK_LAYOUT_NAMES = ["空白", "Blank"] as const;
 export const BLANK_LAYOUT_INDEX = 6;
@@ -18,8 +18,15 @@ export function openTemplate(path: string): Template {
     throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
   findAll(presentation.slideIdList(), "p:sldId").forEach(remove);
+  const mainType = presentation.pkg.contentType(presentation.part);
   const macros = presentation.pkg.related(presentation.part, REL.vbaProject).length > 0;
-  return { presentation, macros, dropped: keepShell(presentation) };
+  return { presentation, mainType, macros, dropped: keepShell(presentation) };
+}
+
+export function slimTemplate(path: string): Uint8Array {
+  const { presentation: { pkg, part }, mainType } = openTemplate(path);
+  pkg.retype(part, mainType);
+  return pkg.save(rels => rels);
 }
 
 export function findLayout(presentation: Presentation, name: string): Layout | undefined {
