@@ -268,7 +268,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     await open(built(dir));
     const walk = `((v, l) => { const D = window.DECK; D.setVersion(v); D.show(0, l); const out = [0]; for (;;) { const was = D.current().index; T.key('ArrowRight'); if (D.current().index === was) { if (D.stepAt() === out[out.length - 1]) return out; out[out.length - 1] = D.stepAt(); } else out.push(0); } })`;
     const seen: Record<string, number[]> = {};
-    for (const version of ["internal", "external", "presenter"]) for (const lang of ["zh", "en"]) {
+    for (const version of ["internal", "external"]) for (const lang of ["zh", "en"]) {
       seen[`${version} ${lang}`] = await run(`${walk}(${JSON.stringify(version)}, ${JSON.stringify(lang)})`);
       expect([version, lang, seen[`${version} ${lang}`]]).toEqual([version, lang, pptx(version, lang)]);
     }

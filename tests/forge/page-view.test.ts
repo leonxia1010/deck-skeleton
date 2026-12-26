@@ -249,7 +249,7 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await key("Delete");
       expect([await list(), await ui.toast()]).toEqual([FIVE, "至少要留一页，最后一页不能删"]);
       await press("page-hide");
-      expect([await ui.hiddenPages(), await ui.toast()]).toEqual([[], "这样「对内」「对外」「讲者」就一页都不剩了，没做"]);
+      expect([await ui.hiddenPages(), await ui.toast()]).toEqual([[], "这样「对内」「对外」就一页都不剩了，没做"]);
     }));
 
   test("删除页：存了以后文件没了、后面的数字补上；从改动历史里撤掉，那一页回到原处并选中它，文件名和内容一字不差，不用刷新", () =>

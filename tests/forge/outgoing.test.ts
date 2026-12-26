@@ -167,7 +167,7 @@ function valid(path: string): void {
   expect(done.out + done.err).toContain("no errors");
 }
 
-const VERSIONS = ["external", "internal", "presenter"];
+const VERSIONS: [string, ...string[]][] = [["external"], ["internal"], ["external", "--with-notes"]];
 
 describe("转出的 PPTX 里只有稿子写着的东西，原稿的文档属性、缩略图、宏、批注这些都不跟着出去", () => {
   test("造的原稿里每一处都放了记号，记号真的在", () => {
@@ -192,17 +192,17 @@ describe("转出的 PPTX 里只有稿子写着的东西，原稿的文档属性�
       expect(out.split("\n").filter(line => line.includes("带宏的表"))).toEqual([expect.stringContaining("没放进 PPTX")]);
     });
 
-    test.each(VERSIONS)("%s 版", version => {
-      const { files } = exportDeck(dir, version);
+    test.each(VERSIONS)("%s 版 %s", (version, ...flags) => {
+      const { files } = exportDeck(dir, version, ...flags);
       clean(files, JSON.parse(readFileSync(join(dir, "deck.json"), "utf8")).title);
       expect(carrying(files, `${SLIDE} hidden`).filter(name => !/^ppt\/slides\//.test(name))).toEqual([]);
-      expect(carrying(files, `${SLIDE} memo`)).toEqual(version !== "external" ? ["ppt/notesSlides/notesSlide1.xml"] : []);
+      expect(carrying(files, `${SLIDE} memo`)).toEqual(version !== "external" || flags.length ? ["ppt/notesSlides/notesSlide1.xml"] : []);
       expect(carrying(files, KEPT)).toEqual(["ppt/fonts/font1.fntdata"]);
-      valid(join(dir, `${version}.pptx`));
+      valid(join(dir, `${[version, ...flags].join("")}.pptx`));
     });
 
     test("单个网页文件里也没有", () => {
-      for (const args of [[], ["--final"], ["--presenter"]]) {
+      for (const args of [[], ["--final"], ["--with-notes"]]) {
         const done = spawn([process.execPath, FORGE_CLI, "build", ...args, dir], dir);
         expect([done.code, done.err]).toEqual([0, ""]);
       }
@@ -233,9 +233,9 @@ describe("转出的 PPTX 里只有稿子写着的东西，原稿的文档属性�
       expect(out.split("\n").filter(line => line.includes("宏没搬"))).toHaveLength(1);
     });
 
-    test.each(VERSIONS)("%s 版", version => {
-      const output = join(dir, `${version}.pptx`);
-      const done = spawn([process.execPath, FORGE_CLI, "pptx", "--version", version, "--lang", "zh", "-o", output, dir], dir);
+    test.each(VERSIONS)("%s 版 %s", (version, ...flags) => {
+      const output = join(dir, `${[version, ...flags].join("")}.pptx`);
+      const done = spawn([process.execPath, FORGE_CLI, "pptx", "--version", version, ...flags, "--lang", "zh", "-o", output, dir], dir);
       expect([done.code, done.err]).toEqual([0, ""]);
       const files = unzipSync(readFileSync(output));
       const title = /<dc:title>([^<]*)</.exec(strFromU8(files["docProps/core.xml"]!))![1]!;
@@ -320,13 +320,13 @@ describe("转出的 PPTX 里只有稿子写着的东西，原稿的文档属性�
     for (const line of [`模板母版${told(2, 90, 91)}`, `模板版式「Two Content」${told(3, 90, 91, 92)}`, `模板版式「${BRAND}」${told(1, 92)}`, `模板版式「Blank」${told(1, 90)}`, `模板版式「${NIGHT}」${told(1, 90)}`, `模板版式「${NIGHT}」所在的另一个母版${told(1, 90)}`, `第 1 页${told(2, 3, 6)}`]) expect(back.out).toContain(`注意，${line}`);
     const slots = (xml: string) => [...xml.matchAll(/<p:ph /g)].length;
     for (const version of VERSIONS) {
-      const { files } = exportDeck(back.dir, version);
+      const { files } = exportDeck(back.dir, ...version);
       expect(carrying(files, SECRET)).toEqual([]);
       expect(dangling(files)).toEqual([]);
       const master = strFromU8(files["ppt/slideMasters/slideMaster1.xml"]!);
       expect(slots(master)).toBe(slots(strFromU8(unzipSync(source)["ppt/slideMasters/slideMaster1.xml"]!)));
       expect(Object.values(files).filter(body => Buffer.from(body).includes(STYLES.used))).toHaveLength(1);
-      valid(join(back.dir, `${version}.pptx`));
+      valid(join(back.dir, `${version.join("")}.pptx`));
     }
   });
 

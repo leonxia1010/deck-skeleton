@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { PNG_BASE64 } from "../template.ts";
 import { midReload, Ui } from "./ui.ts";
 
@@ -307,7 +307,7 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
     })));
 
     test("带讲稿的成品：同样不管用", () => withEarly(async () => {
-      await open(built(faking(), "--presenter"));
+      await open(built(faking(), "--with-notes"));
       await untouched();
     }));
 
@@ -339,10 +339,25 @@ describe.skipIf(!hasChrome())("网页块和页面效果：该活的时候才活"
         await together();
       });
       else {
-        await open(built(dir, "--presenter"));
+        await open(built(dir, "--with-notes"));
         await together();
       }
     });
+  });
+
+  test("对外版带讲稿的成品：按 N 出这一页的讲稿，只给自己人的那条不在；不带讲稿的成品按 N 没反应", async () => {
+    const dir = tempDir("forge-live-");
+    copyDemo(dir);
+    const said = async (...args: string[]) => {
+      await open(built(dir, ...args));
+      await run(`DECK.show(DECK.pages.indexOf("summary"), "zh")`);
+      await press("n", 78, "n");
+      return run(`(document.getElementById("nt")?.innerText ?? "")`);
+    };
+    const words = await said("--with-notes");
+    expect(words).toContain("先说结论：明年开 12 家，八家在华东。");
+    expect(words).not.toContain("回本月数是估算");
+    expect(await said("--final")).toBe("");
   });
 
   test("网页块里影子 DOM 做的输入框：打字时按方向键不翻页；点影子里的按钮以后照样翻", async () => {

@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assemble } from "../../src/forge/build.ts";
-import { loadDeck } from "../../src/forge/deck.ts";
-import { copyDemo, freePort, REPO, spawn, tempDir, until } from "../harness.ts";
+import { type Deck, loadDeck } from "../../src/forge/deck.ts";
+import { type Cut, cutOf } from "../../src/forge/flatten.ts";
+import { copyDemo, freePort, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { readPptx } from "../pptx.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -31,11 +32,15 @@ function deck(): string {
 }
 
 const run = (dir: string, ...args: string[]) => spawn([process.execPath, CLI, "pptx", dir, ...args], dir);
+function external(dir: string): [Deck, Cut] {
+  const deck = loadDeck(dir);
+  return [deck, cutOf(deck, { vid: "external" })];
+}
 const accent = (path: string) => /<a:accent1>\s*<a:srgbClr val="([0-9A-F]+)"/.exec(strFromU8(unzipSync(readFileSync(path))["ppt/theme/theme1.xml"]!))?.[1];
 
-test("一条命令转成 PPTX：形状名是块的 id，讲者版带讲稿", () => {
+test("一条命令转成 PPTX：形状名是块的 id，--with-notes 带讲稿", () => {
   const dir = deck();
-  const done = run(dir, "--lang", "zh", "--presenter", "-o", join(dir, "out.pptx"));
+  const done = run(dir, "--lang", "zh", "--with-notes", "-o", join(dir, "out.pptx"));
   expect(done.err).toBe("");
   expect(done.code).toBe(0);
   const ids = JSON.parse(readFileSync(join(dir, "pages", "01-plan.forge"), "utf8")).zh.blocks.map((b: { id: string }) => b.id);
@@ -43,6 +48,75 @@ test("一条命令转成 PPTX：形状名是块的 id，讲者版带讲稿", () 
   expect(slide!.shapes.map(s => s.name)).toEqual(ids);
   expect(slide!.shapes[0]!.paras![0]!.runs[0]!.sz).toBe("2200");
   expect(slide!.notes).toBe("先说结论。");
+});
+
+const EVERYONE = "先说结论", OURS = "回本月数是估算";
+const forge = (dir: string, command: string, ...args: string[]) => spawn([process.execPath, CLI, command, dir, ...args], dir);
+const parts = (path: string) => Object.entries(unzipSync(readFileSync(path))).map(([name, data]): [string, string] => [name, strFromU8(data)]);
+
+test("对外版 PPTX 加 --with-notes：另出一个文件，备注里有讲稿，只给自己人的那条不在，每一页和不加时一样；不加时整个文件里没有讲稿", () => {
+  const dir = tempDir("forge-with-notes-");
+  copyDemo(dir);
+  const base = join(dir, dir.split("/").pop()!);
+  expect(forge(dir, "pptx").code).toBe(0);
+  const before = [".pptx", "-en.pptx"].map(end => readFileSync(base + end));
+  const done = forge(dir, "pptx", "--with-notes");
+  expect([done.code, done.err]).toEqual([0, ""]);
+  expect(done.out).toContain("版本：对外\n");
+  expect(done.out).toContain("-with-notes.pptx 里带着讲稿，只给自己人");
+  expect([".pptx", "-en.pptx"].map(end => readFileSync(base + end))).toEqual(before);
+  expect(existsSync(`${base}-en-with-notes.pptx`)).toBe(true);
+
+  const bare = parts(`${base}.pptx`), noted = parts(`${base}-with-notes.pptx`);
+  const slides = (files: [string, string][]) => files.filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/.test(name));
+  expect(slides(bare)).toHaveLength(5);
+  expect(slides(noted)).toEqual(slides(bare));
+  expect(readPptx(`${base}-with-notes.pptx`).slides[1]!.notes).toBe("先说结论：明年开 12 家，八家在华东。");
+  for (const words of [EVERYONE, OURS]) expect(bare.filter(([, text]) => text.includes(words))).toEqual([]);
+  expect(noted.filter(([, text]) => text.includes(OURS))).toEqual([]);
+});
+
+test("对外版网页加 --with-notes：另出一个文件，提醒只给自己人；页面和不加时一样，不加时整个文件里没有讲稿", () => {
+  const dir = tempDir("forge-with-notes-");
+  copyDemo(dir);
+  const base = join(dir, dir.split("/").pop()!), pages = (html: string) => html.match(/<section class="slide[\s\S]*<\/section>/)![0];
+  const plain = forge(dir, "build", "--final"), talk = forge(dir, "build", "--with-notes");
+  expect([plain.code, talk.code]).toEqual([0, 0]);
+  expect(plain.out).not.toContain("带着讲稿");
+  expect(talk.out).toContain("版本：对外，带讲稿");
+  expect(talk.out).toContain("-with-notes.html 里带着讲稿，只给自己人");
+  const bare = readFileSync(`${base}.html`, "utf8"), noted = readFileSync(`${base}-with-notes.html`, "utf8");
+  expect(pages(noted)).toBe(pages(bare));
+  expect([bare.includes(EVERYONE), bare.includes(OURS), noted.includes(EVERYONE), noted.includes(OURS)]).toEqual([false, false, true, false]);
+});
+
+test("--with-notes 也能加在自己写的版本上，带的是那一类人能看的讲稿；对内版本来就带，文件名不变", () => {
+  const dir = deck();
+  writeFileSync(join(dir, "deck.json"), JSON.stringify({ output: "稿子", versions: { internal: { audience: "internal", notes: "internal" }, partner: { audience: "partner", notes: false } } }));
+  writeFileSync(join(dir, "pages", "01-plan.forge"), JSON.stringify({ ...PAGE, zh: { ...PAGE.zh, notes: [{ text: "都能看" }, { text: "给合作方", for: ["partner"] }, { text: "给自己人", for: ["internal"] }] } }));
+  for (const version of ["partner", "internal"]) expect(run(dir, "--lang", "zh", "--version", version, "--with-notes").code).toBe(0);
+  expect(readPptx(join(dir, "稿子-partner-with-notes.pptx")).slides[0]!.notes).toBe("都能看\n给合作方");
+  expect(readPptx(join(dir, "稿子-internal.pptx")).slides[0]!.notes).toBe("都能看\n给自己人");
+});
+
+test("--presenter 去掉了：一句话说改用什么，不出文件；稿子自己写的讲者版用 --version 照样出", () => {
+  const dir = deck();
+  for (const [command, now] of [["build", "build --with-notes"], ["pptx", "pptx --with-notes"], ["pdf", "直接用 pdf"]] as const) {
+    const done = forge(dir, command, "--presenter");
+    expect([done.code, done.out, done.err.trim().split("\n").length]).toEqual([2, "", 1]);
+    expect(done.err).toContain(now);
+  }
+  expect(readdirSync(dir).sort()).toEqual(["deck.forge", "deck.json", "pages"]);
+  writeFileSync(join(dir, "deck.json"), JSON.stringify({ output: "稿子", versions: { external: { audience: "external", notes: false }, presenter: { name: "讲者", audience: "external", notes: "internal" } } }));
+  const own = run(dir, "--lang", "zh", "--version", "presenter");
+  expect([own.code, own.err]).toEqual([0, ""]);
+  expect(readPptx(join(dir, "稿子-presenter.pptx")).slides[0]!.notes).toBe("先说结论。");
+});
+
+test.skipIf(!hasChrome())("对内版转 PDF：说清讲稿不进 PDF，照它给的命令转 PPTX 就有讲稿", () => {
+  const dir = deck(), done = forge(dir, "pdf", "--version", "internal", "--lang", "zh");
+  expect([done.code, done.err]).toEqual([0, ""]);
+  expect(done.out).toContain("要带讲稿的用 pptx --version internal");
 });
 
 test("不加 --lang 每种语言出一个文件，对外版不带讲稿", () => {
@@ -100,7 +174,7 @@ test("字离框边：不写 margin 和 PowerPoint 默认一样（左右 7.2pt、
   expect(cells.map(cell => /mar[LRTB]=/.test(cell))).toEqual([false, true]);
   expect(cells[1]).toContain('marL="12700"');
 
-  const [html] = await assemble(loadDeck(dir), "external");
+  const [html] = await assemble(...external(dir));
   const pad = (id: string) => /padding:([^;"]+)/.exec(html.slice(html.indexOf(`data-id="${id}"`)))![1];
   const powerpoint = "7.2px 14.4px 7.2px 14.4px", given = "6px 4px 8px 2px";
   expect(["tbox", "tbox-set", "rect", "table", "table-set"].map(pad)).toEqual([powerpoint, given, powerpoint, powerpoint, given]);
@@ -127,7 +201,7 @@ test("上标：run 写 baseline，PPTX 里那一段字带 baseline，网页上�
   expect(xml).not.toMatch(/[]/);
   expect(xml.match(/<a:t>[^<]*<\/a:t>/g)!.filter(t => t.includes("mc") || t.includes(">O<"))).toHaveLength(4);
 
-  const [html] = await assemble(loadDeck(dir), "external");
+  const [html] = await assemble(...external(dir));
   const sups = [...html.matchAll(/<sup data-b="(-?\d+)" style="vertical-align:(-?[\d.]+)px[^"]*"><span[^>]*font-size:([\d.]+)px[^>]*>2<\/span><\/sup>/g)].map(m => [m[1], m[2], m[3]]);
   expect(sups.slice(0, 2)).toEqual([["30", "14.4", "32"], ["-25", "-12", "32"]]);
 });

@@ -8,7 +8,7 @@ import { purePath } from "../deck/topptx.ts";
 import { assemble, stampIds } from "./build.ts";
 import { loadDeck } from "./deck.ts";
 import { requireImported } from "./import.ts";
-import { versionOf } from "./flatten.ts";
+import { cutOf } from "./flatten.ts";
 import { SCALE } from "./web/paint.ts";
 
 const POINTS_PER_INCH = 72;
@@ -19,13 +19,13 @@ export async function pdf(root: string, vid: string, lang: string | null, output
   const deck = loadDeck(root);
   requireImported(deck);
   stampIds(deck, line => console.log(line));
-  const view = versionOf(deck, vid);
+  const view = cutOf(deck, { vid });
   if (lang && !deck.langs.includes(lang)) throw new DeckError(`deck.forge 的 langs 里没有 ${lang}`);
   const langs = lang ? [lang] : deck.langs;
   if (output !== null && langs.length > 1) throw new DeckError("-o 只能和 --lang 一起用：一种语言一个文件");
   const scratch = workDir("deck-pdf-");
   try {
-    const [html, info] = await assemble(deck, vid, false);
+    const [html, info] = await assemble(deck, view, false);
     const [width, height] = info.size;
     for (const w of info.warnings) console.log("注意，" + w);
     const page = join(scratch.path, "print.html");
@@ -48,7 +48,7 @@ export async function pdf(root: string, vid: string, lang: string | null, output
         console.log(`已转好 ${out}：${count} 页（${l}）`);
         console.log(`版本：${versionName(vid, view.name)}`);
         if (view.audience !== "external") console.log("注意，这一份带着只给自己人的内容，不要发给客户");
-        if (view.notes !== false) console.log("讲稿不进 PDF。要带讲稿的用 pptx --presenter");
+        if (view.notes !== false) console.log(`讲稿不进 PDF。要带讲稿的用 pptx --version ${vid}`);
       }
     } finally {
       await chrome.close();

@@ -8,6 +8,7 @@ const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== 
 export const meet = (a: Readers, b: Readers): Readers => (a === null ? b : b === null ? a : a.filter(x => b.includes(x)));
 
 export const readersOf = (v: Json | undefined): Readers => (Array.isArray(v) && v.length ? (v as string[]) : null);
+export const carriesNotes = (file: string): string => `${file} 里带着讲稿，只给自己人。发给客户的用不带讲稿的对外版`;
 export const audiences = (versions: readonly Version[]): string[] => [...new Set(versions.map(v => v.audience))];
 export const noteAudiences = (versions: readonly Version[]): string[] => [...new Set(versions.flatMap(v => (v.notes === false ? [] : [v.notes])))];
 export const readerNames = (versions: readonly Version[], who: readonly string[]): string => who.flatMap(a => {

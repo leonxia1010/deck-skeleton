@@ -1,4 +1,4 @@
-import type { Version } from "../deck/config.ts";
+import type { Version, View } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { LANG } from "../deck/topptx.ts";
 import { moving, still, transitionOf } from "./motion.ts";
@@ -6,6 +6,8 @@ import { blockWhere, DECK_FILE, expandSt, expandTree, type Audience, type Block,
 import { asPicture } from "./webblock.ts";
 
 export type Flat = { doc: Raw; pages: Page[] };
+export type Pick = { vid: string; withNotes?: boolean };
+export type Cut = Version & { id: string; file: string };
 
 export const shown = (f: Audience, audience: string) => !f?.length || f.includes(audience);
 
@@ -13,16 +15,16 @@ function keep(blocks: readonly Raw[], audience: string): Raw[] {
   return blocks.filter(b => shown(b.for as Audience, audience)).map(({ for: _, ...b }) => (Array.isArray(b.group) ? { ...b, group: keep(b.group as Raw[], audience) } : b));
 }
 
-export function versionOf(deck: Deck, vid: string): Version {
-  const view = deck.config.versions.get(vid);
-  if (!view) throw new DeckError(`这份稿子没有叫 ${vid} 的版本。有的是：${[...deck.config.versions.keys()].join("、")}`);
-  return view;
+export function cutOf(deck: Deck, { vid, withNotes }: Pick): Cut {
+  const version = deck.config.versions.get(vid);
+  if (!version) throw new DeckError(`这份稿子没有叫 ${vid} 的版本。有的是：${[...deck.config.versions.keys()].join("、")}`);
+  if (!withNotes || version.notes !== false) return { ...version, id: vid, file: vid };
+  return { ...version, notes: version.audience, id: vid, file: vid === "external" ? "with-notes" : `${vid}-with-notes` };
 }
 
-export function flatten(deck: Deck, lang: string, vid: string | null, editing = false): Flat {
+export function flatten(deck: Deck, lang: string, view: View | null, editing = false): Flat {
   const cfg = deck.config;
   if (!deck.langs.includes(lang)) throw new DeckError(`${DECK_FILE} 的 langs 里没有 ${lang}`);
-  const view = vid === null ? null : versionOf(deck, vid);
   const doc: Raw = {
     schema_version: "forge.v1", unit: "pt", width: deck.width, height: deck.height,
     title: cfg.title.get(lang)!, lang: Object.hasOwn(LANG, lang) ? LANG[lang]! : lang,

@@ -6,6 +6,7 @@ import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
 import { assemble, FRONT, stampIds } from "./build.ts";
 import { loadDeck } from "./deck.ts";
+import { cutOf } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import { motionProblems } from "./motion.ts";
 import { type Overflow, overflowScript, overflowText } from "./web/overflow.ts";
@@ -34,7 +35,7 @@ export async function check(root: string, lang: string | null, say: (line: strin
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {
-      const [html, info] = await assemble(deck, vid, false);
+      const [html, info] = await assemble(deck, cutOf(deck, { vid }), false);
       lines.push(...info.warnings);
       const page = join(work.path, `check-${audience}.html`);
       writeFileSync(page, html);
