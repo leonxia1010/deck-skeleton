@@ -34,7 +34,7 @@ export type Info = {
 
 const BUNDLED = basename(import.meta.dir) === "skeleton";
 export const FRONT = BUNDLED ? import.meta.dir : join(import.meta.dir, "..", "..", "skill", "skeleton");
-const FINAL_MARK = /\sdata-(?:page-)?for=/;
+const FINAL_MARK = /\sdata-(?:(?:page-)?for=|off=")/;
 const CJK = /[　-〿一-鿿＀-￯]+/g;
 const DEV_STYLE = ["guides.css", "versions.css"];
 const DEV_SCRIPT = ["guides.js", "versions.js"];
@@ -150,7 +150,8 @@ export function lookOf(deck: Deck): string {
 }
 const coloursIn = (css: string) => css.match(/--\w+:#[0-9a-f]+/gi)!.join(";");
 
-export async function assemble(deck: Deck, view: Cut | null, showing = true, ready: (deck: Deck) => string[] | Promise<string[]> = readyWeb): Promise<[string, Info]> {
+export async function assemble(deck: Deck, cut: Cut | null, showing = true, ready: (deck: Deck) => string[] | Promise<string[]> = readyWeb): Promise<[string, Info]> {
+  const view = cut && { ...cut, parked: false };
   const cfg = deck.config, root = deck.root;
   const final = view !== null;
   const byLang = new Map<string, string[]>(), warnings = await ready(deck);
@@ -179,7 +180,7 @@ export async function assemble(deck: Deck, view: Cut | null, showing = true, rea
   }
   const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
   const pagesHtml = deck.langs.flatMap(l => [...byLang.get(l)!, ...(final ? [] : layerSections(deck, l))]).join("\n");
-  if (final && FINAL_MARK.test(pagesHtml + configJson)) throw new DeckError("这一版拼出来的网页里还留着版本标记（data-for），没出文件");
+  if (final && FINAL_MARK.test(pagesHtml + configJson)) throw new DeckError("这一版拼出来的网页里还留着版本标记（data-for）或页面外面的东西，没出文件");
   const web = webSources(deck, pagesHtml), effects = /\sdata-(?:css|js)="/.test(pagesHtml);
   const own = final ? null : await ownFront();
   const parts: [string, string][] = [
