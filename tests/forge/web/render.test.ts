@@ -4,6 +4,7 @@ import { PRESETS } from "../../../src/pptx/blocks/presets.ts";
 import { validateDocument } from "../../../src/pptx/parser.ts";
 import type { JsonObject } from "../../../src/pptx/schema.ts";
 import { renderDeckHtml, renderPanelHtml } from "../../../src/forge/web/render.ts";
+import { SHELL_SCRIPT } from "../../../src/forge/web/shell.ts";
 import { deck, only, select, style } from "./web.ts";
 
 describe("forge 画成网页：页和块", () => {
@@ -25,6 +26,11 @@ describe("forge 画成网页：页和块", () => {
     const rendered = deck([{ rect: "", bbox: [0, 0, 10, 10], fill: "#accent1" }], { theme: { colors: { accent1: "#123456" } } });
     expect(rendered.css).toContain("--accent1:#123456");
     expect(select(rendered.sections[0]!, "path")[0]!.attrs.fill).toBe("var(--accent1)");
+  });
+
+  test("页面脚本里的平滑切换自带块的种类对照表，不靠别处的函数", () => {
+    expect(SHELL_SCRIPT).toContain('{"image":"picture","html":"picture","line":"line","table":"table","chart":"chart","group":"group"}');
+    expect(SHELL_SCRIPT).not.toContain("morphClasses");
   });
 
   test("单独画一页和整份里那页一样", () => {

@@ -1,15 +1,12 @@
-import { morphClasses } from "../../pptx/morph.ts" with { type: "macro" };
-
 type Block = HTMLElement;
 type Side = { readonly el: Block; readonly key: string | null; readonly look: string };
 type Size = { readonly w: number; readonly h: number };
 type Fit = (from: Size, to: Size) => string;
 type Present = (block: HTMLElement) => boolean;
 
-export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is: Present, ms: number): { playing: Animation[]; end: () => void } {
+export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is: Present, ms: number, CLASS: Readonly<Record<string, string>>): { playing: Animation[]; end: () => void } {
   const playing: Animation[] = [], undo: (() => void)[] = [];
   const sources = new Map<string, number>();
-  const CLASS = morphClasses();
   const PAINTS = ["fill", "stroke", "strokeWidth", "strokeDasharray", "fillOpacity"] as const;
 
   function play(el: Element, first: Keyframe, last: Keyframe): void {
