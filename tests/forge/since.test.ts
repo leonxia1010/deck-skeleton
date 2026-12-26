@@ -61,6 +61,25 @@ describe("从我画的那一份到现在，外面改了什么", () => {
     rewrite(dir, STORES, raw => void raw.zh.blocks.push({ id: "pic", image: "assets/one.svg", bbox: [10, 10, 50, 50] }));
   }));
 
+  test("图和网页块原样再存了一遍：一页都不给；跟着真的换了，照样给", () => Service.use(async deck => {
+    const seen = await opened(deck), again = (file: string) => writeFileSync(join(deck.dir, file), deck.text(file));
+    ["assets/one.svg", "assets/live.html", "assets/live.css"].forEach(again);
+    expect(await since(deck, seen)).toEqual({ drawn: seen, changed: [], web: {} });
+    writeFileSync(join(deck.dir, "assets/one.svg"), drawing("tan"));
+    const told = await since(deck, seen);
+    expect(files(told)).toEqual([STORES]);
+    again("assets/one.svg");
+    expect(files(await since(deck, told.drawn))).toEqual([]);
+    writeFileSync(join(deck.dir, "assets/one.svg"), drawing("red"));
+    expect(files(await since(deck, told.drawn))).toEqual([STORES]);
+  }, dir => {
+    mkdirSync(join(dir, "assets"), { recursive: true });
+    writeFileSync(join(dir, "assets/one.svg"), drawing("red"));
+    writeFileSync(join(dir, "assets/live.html"), `<!doctype html><link rel="stylesheet" href="live.css"><p>原来的</p>`);
+    writeFileSync(join(dir, "assets/live.css"), "p { color: red }");
+    rewrite(dir, STORES, raw => void raw.zh.blocks.push({ id: "pic", image: "assets/one.svg", bbox: [10, 10, 50, 50] }, { id: "live", html: "assets/live.html", poster: "assets/one.svg", bbox: [10, 100, 100, 100] }));
+  }));
+
   test("网页块的源文件换了：给用它的那一页和新的源码", () => Service.use(async deck => {
     const seen = await opened(deck);
     expect((await since(deck, seen)).web).toEqual({});
