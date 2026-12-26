@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "../../pptx/blocks/image.ts";
+import { leadsOut, resolve } from "../../pptx/blocks/image.ts";
 import { ColorError, parsePaint } from "../../pptx/color.ts";
 import { child, type Context, type RenderEnv, rootContext, warn } from "../../pptx/context.ts";
 import { expandBlocks } from "../../pptx/macros.ts";
@@ -73,7 +73,7 @@ function background(value: string | null, ctx: Context): string {
 function picture(source: string, document: Document, ctx: Context, web: Web): string {
   const path = resolve(source, ctx);
   if (path === null) {
-    warn(ctx, `bg_image not found: ${JSON.stringify(source)}`);
+    warn(ctx, `bg_image not found: ${JSON.stringify(source)}${leadsOut(source, ctx)}`);
     return "";
   }
   return `<img alt="" data-bg src="${escapeHtml(web.assetUrl(path))}" style="position:absolute;left:0;top:0;width:${px(document.width)};height:${px(document.height)};max-width:none;pointer-events:none">`;
@@ -82,7 +82,7 @@ function picture(source: string, document: Document, ctx: Context, web: Web): st
 function section(document: Document, index: number, look: Look, options: WebOptions, warnings: string[]): string {
   const panel = document.panels[index];
   if (panel === undefined) throw new ForgeError(`panel ${index + 1} does not exist; the document has ${document.panels.length}`);
-  const env: RenderEnv = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: look.scheme };
+  const env: RenderEnv = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], deckRoot: options.baseDir, slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: look.scheme };
   const root = child(rootContext(env), dumpDocument(document));
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document)[index]! }, dumpPanel(panel));
   const web: Web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `${options.prefix ?? "f"}${index + 1}-`, mirror: [1, 1] };

@@ -36,6 +36,7 @@ export const OOXML_DEFAULT_MARGIN: Margin = [7.2, 7.2, 3.6, 3.6];
 export type RenderEnv = Readonly<{
   baseDir: string;
   assetDirs: readonly string[];
+  deckRoot: string | null;
   slideWidth: number;
   slideHeight: number;
   warnings: string[];

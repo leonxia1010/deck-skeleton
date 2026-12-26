@@ -354,4 +354,24 @@ describe("转出的 PPTX 里只有稿子写着的东西，原稿的文档属性�
     writeFileSync(path, JSON.stringify(deck));
     expect(stylesIn(reset.dir)).toEqual(["{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}", []]);
   });
+
+  test("老版技能用的底版：藏起来的形状和没有表格用的表格样式一样不出去；看得见的、用着的留着", () => {
+    const quiet = (id: number) => box(id, `${SECRET} ${id}`, [10, 10, 50, 20], "00AA00", words(SECRET)).replace('" name="', '" hidden="1" name="');
+    const style = (id: string, name: string) => `<a:tblStyle styleId="${id}" styleName="${name}"><a:wholeTbl><a:tcTxStyle/><a:tcStyle><a:tcBdr/></a:tcStyle></a:wholeTbl></a:tblStyle>`;
+    const layout = (n: number) => `ppt/slideLayouts/slideLayout${n}.xml`;
+    const template = editTemplate(makeTemplate(), {
+      "ppt/slideMasters/slideMaster1.xml": before("</p:spTree>", quiet(90)),
+      [layout(3)]: before("</p:spTree>", frame(90, "版式上的表", [0, 60, 100, 50], TABLE, styled(STYLES.used))),
+      [layout(4)]: before("</p:spTree>", quiet(90) + quiet(91)),
+      [layout(6)]: before("</p:spTree>", quiet(90) + box(91, KEPT, [10, 10, 50, 20], "00AA00", words(KEPT))),
+      "ppt/tableStyles.xml": () => `${HEAD}<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="${STYLES.unused}">${style(STYLES.used, KEPT)}${style(STYLES.unused, SECRET)}</a:tblStyleLst>`,
+    });
+    expect(carrying(unzipSync(template), SECRET).sort()).toEqual([layout(4), layout(6), "ppt/slideMasters/slideMaster1.xml", "ppt/tableStyles.xml"].sort());
+    const { files, warnings } = renderSource(JSON.stringify({ schema_version: "forge.v1", unit: "pt", template: "base.pptx", panels: [{ title: "老稿子", layout: BRAND, blocks: [] }, { title: "空白", blocks: [] }] }), { "base.pptx": template });
+    expect(carrying(files, SECRET)).toEqual([]);
+    expect(carrying(files, KEPT).sort()).toEqual([layout(6), "ppt/tableStyles.xml"].sort());
+    expect(warnings).toEqual([]);
+    expect(Object.keys(files).filter(name => /^ppt\/slideLayouts\/[^/]+\.xml$/.test(name))).toHaveLength(11);
+    expect(dangling(files)).toEqual([]);
+  });
 });

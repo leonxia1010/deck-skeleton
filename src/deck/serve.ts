@@ -6,7 +6,7 @@ import { roundInt, SPACE, strip, truthy } from "../python.ts";
 import { parseArgs } from "./args.ts";
 import * as archive from "./archive.ts";
 import { ArchiveError } from "./archive.ts";
-import { assetsIn } from "./assets.ts";
+import { assetsIn, keepIn, linkedOut } from "./assets.ts";
 import { main as build, readText, workPage } from "./build.ts";
 import { inspect } from "./check.ts";
 import { byCodePoint, codePoints, WORD_CHARS } from "./chars.ts";
@@ -236,7 +236,7 @@ async function rendered(root: string, sha: string): Promise<string> {
     }
     for (const font of cfg.fonts) {
       const there = join(deck, font.file), here = join(root, font.file);
-      if (!existsSync(there) && existsSync(here) && statSync(here).isFile()) {
+      if (!existsSync(there) && existsSync(here) && statSync(here).isFile() && !linkedOut(root, font.file)) {
         mkdirSync(dirname(there), { recursive: true });
         copyFileSync(here, there);
       }
@@ -571,13 +571,17 @@ export class Service {
     }
     if (path === "/api/grid") return this.putGrid(data.name, data.value);
     if (path === "/api/master") return this.putMaster(data.name, data.box);
-    return this.writes.run(() => this.putReview(data)).catch(failed);
+    return this.writes.run(() => this.putReview(data)).catch(e => {
+      if (e instanceof Conflict) throw e;
+      return failed(e);
+    });
   }
 
   private putReview(data: Obj): Response {
     if ("rev" in data && data.rev !== this.reviewRev()) return json(409, { error: "批注在别的标签里改过了" });
     const state = need(data, "state"), md = need(data, "md");
     if (typeof md !== "string") throw new BadRequest("md 要是文字");
+    keepIn(this.root, ["review/comments.json", "review/comments.v1.json", "review/review.md"]);
     mkdirSync(this.review, { recursive: true });
     this.keepOldComments(state);
     writeFileSync(join(this.review, "comments.json"), dump(state, { indent: 2 }) + "\n");
@@ -617,6 +621,7 @@ export class Service {
   private putSetting(key: string, name: string, value: Json): Promise<Response> {
     return this.writes.run(async () => {
       const file = join(this.root, "deck.json");
+      keepIn(this.root, ["deck.json"]);
       const cfg = readRaw(this.root);
       const group: Obj = isObj(cfg[key]) && truthy(cfg[key]) ? cfg[key] : {};
       if (value === null) delete group[name];

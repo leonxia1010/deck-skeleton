@@ -1007,12 +1007,14 @@ describe("Served", () => {
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     writeFileSync(join(outside, "theirs.png"), Buffer.from(png, "base64"));
     symlinkSync(join(outside, "none.png"), deck.path("assets/gone.png"));
-    symlinkSync(outside, deck.path("assets/away"));
+    deck.write("assets/away/theirs.png", Buffer.from(png, "base64"));
     deck.swap("text", UL, `    <img src="assets/away/theirs.png" alt="">\n${UL}`);
-    const s = await deck.serve();
+    const s = await deck.serve(), at = await s.at("text", ZH, { tag: "img" });
+    deck.remove("assets/away");
+    symlinkSync(outside, deck.path("assets/away"));
     const before = deck.page("text");
-    const got = await s.post("/api/save", { by: "", edits: [{ page: "text", lang: ZH, at: await s.at("text", ZH, { tag: "img" }), image: { data: `data:image/png;base64,${png}`, name: "新图.png" } }] });
-    expect(JSON.stringify(got.body)).toContain("assets/away 是个链接");
+    const got = await s.post("/api/save", { by: "", edits: [{ page: "text", lang: ZH, at, image: { data: `data:image/png;base64,${png}`, name: "新图.png" } }] });
+    expect(JSON.stringify(got.body)).toMatch(/assets\/away.*指到稿子目录外面/);
     expect([deck.page("text"), readdirSync(outside)]).toEqual([before, ["theirs.png"]]);
   });
 

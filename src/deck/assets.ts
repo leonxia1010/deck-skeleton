@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, posix, relative, resolve } from "node:path";
+import { Conflict } from "./error.ts";
 
 export const inAssets = (path: string) => posix.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
 
@@ -21,6 +22,18 @@ function landsAt(path: string): string | null {
 export function strays(root: string, path: string): boolean {
   const real = landsAt(resolve(root, path));
   return real === null || relative(realpathSync(root), real).startsWith("..");
+}
+
+export const linkedOut = (root: string, path: string): boolean => !relative(root, resolve(root, path)).startsWith("..") && strays(root, path);
+
+export const linkLine = (root: string, path: string): string => `${relative(root, resolve(root, path))} 是个链接，或者在链接里，指到稿子目录外面`;
+
+export function keepIn(root: string, paths: Iterable<string>): void {
+  for (const path of paths) if (linkedOut(root, path)) throw new Conflict(`没写：${linkLine(root, path)}。把链接换成真的文件或文件夹，再试一次`);
+}
+
+export function readIn(root: string, path: string): void {
+  if (linkedOut(root, path)) throw new Conflict(`没读：${linkLine(root, path)}。把文件本身放进稿子，再试一次`);
 }
 
 export function assetsIn(root: string): { files: string[]; stray: string[] } {

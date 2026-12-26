@@ -179,7 +179,7 @@ class Desk {
 
   do(file: string, op: string, more: Record<string, unknown>): string | null {
     const { revs, pages } = editState(this.dir, this.shown);
-    return edit(this.dir, { file, rev: revs[file], lang: "zh", op, ...(op.startsWith("page-") ? { pages } : {}), ...more } as never, this.shown).change?.id ?? null;
+    return edit(this.dir, { file, rev: revs[(more.of as string) ?? file], lang: "zh", op, ...(op.startsWith("page-") ? { pages } : {}), ...more } as never, this.shown).change?.id ?? null;
   }
 
   tries(run: () => unknown): boolean {
@@ -549,4 +549,153 @@ describe("有合并格的表格加行、删行、挪行", () => {
       list[1].tr[0] = { text: "上海", rowspan: 2 };
       list[2].tr.shift();
     })));
+});
+
+type Hand = (raw: unknown) => string;
+const escaped = (text: string) => text.replace(/[\u0080-\uffff]/g, c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+
+function byHand(v: any, deep: number, roll: (n: number) => number): string {
+  const wide = (n: number) => " ".repeat(roll(n));
+  if (v === null || typeof v !== "object") return roll(3) ? JSON.stringify(v) : escaped(JSON.stringify(v));
+  const list = Array.isArray(v), keys = Object.keys(v), tall = deep < 5 && roll(4) > 0, pad = " ".repeat(3 * deep);
+  if (!list && roll(2)) keys.reverse();
+  const items = keys.map(k => (list ? "" : `${JSON.stringify(k)}${wide(2)}:${wide(3)}`) + byHand(v[k], deep + 1, roll));
+  const [open, close] = list ? "[]" : "{}";
+  return tall && items.length ? `${open}\n${pad}   ${items.join(`${wide(2)},\n${pad}   `)}\n${pad}${close}` : `${open}${wide(2)}${items.join(`,${wide(3)}`)}${wide(2)}${close}`;
+}
+
+const HANDS: Record<string, Hand> = {
+  "缩进两格，每样一行": raw => JSON.stringify(raw, null, 2) + "\n",
+  "缩进四格，结尾没有换行": raw => JSON.stringify(raw, null, 4),
+  "用 Tab 缩进": raw => JSON.stringify(raw, null, "\t") + "\n\n",
+  "全挤在一行": raw => JSON.stringify(raw),
+  "Windows 的换行，中文写成转义": raw => escaped(JSON.stringify(raw, null, 2)).replaceAll("\n", "\r\n"),
+  "有的一行有的几行，键倒着写": raw => "\n" + byHand(raw, 0, dice(7)) + " \n",
+};
+const inHand = (hand: Hand) => (dir: string) => {
+  for (const file of Object.keys(forge(dir))) writeFileSync(join(dir, file), hand(JSON.parse(readFileSync(join(dir, file), "utf8"))));
+};
+const PARAS = [{ text: "甲" }, { text: "乙", st: "bold" }, { runs: ["丙", { text: "丁", st: "bold" }] }];
+
+describe("页面文件不是产品自己的排法：改了再撤，文件逐字节回到原样", () => {
+  type Act = [string, string, Record<string, unknown>];
+  const ACTS: Record<string, Act> = {
+    改字: [SUMMARY, "text", { id: "sub", value: "换一句" }],
+    带格式的字改成一句: [SUMMARY, "text", { id: "paras", value: "换一句" }],
+    改一格: [STORES, "text", { id: "stores", cell: [1, 1], value: "9" }],
+    加一行: [STORES, "row-add", { id: "stores", at: 2, value: ["成都", "3", "", ""] }],
+    删一行: [STORES, "row-del", { id: "stores", at: 2 }],
+    挪一行: [STORES, "row-move", { id: "stores", at: 1, to: 3 }],
+    加一段: [SUMMARY, "para-add", { id: "paras", at: 1, value: { text: "新" } }],
+    删一段: [SUMMARY, "para-del", { id: "paras", at: 1 }],
+    挪一段: [SUMMARY, "para-move", { id: "paras", at: 0, to: 2 }],
+    挪位置: [SUMMARY, "bbox", { id: "sub", value: [1, 2, 300, 40] }],
+    改填充: [SUMMARY, "fill", { id: "paras", value: "#accent2" }],
+    加一样: [SUMMARY, "add", { value: { kind: "tbox", bbox: [10, 10, 200, 40] } }],
+    删一样: [SUMMARY, "delete", { id: "paras" }],
+    删第一样: [STORES, "delete", { id: "stores" }],
+    改切换: [SUMMARY, "transition", { value: "fade" }],
+    隐藏: [SUMMARY, "page-hide", {}],
+    删光讲稿: [SUMMARY, "notes", { value: [] }],
+    改讲稿: [SUMMARY, "notes", { value: [{ text: "只有自己人知道", for: ["internal"] }] }],
+    标一块给谁看: [SUMMARY, "for", { id: "paras", value: ["internal"] }],
+    标一页给谁看: [SUMMARY, "page-for", { value: ["internal"] }],
+    改字号: [SUMMARY, "set", { id: "paras", key: "font_size", value: 30 }],
+    粘贴: [SUMMARY, "paste", { value: { blocks: { zh: [{ id: "p", tbox: PARAS, bbox: [1, 1, 90, 60] }], en: [{ id: "p", tbox: PARAS, bbox: [1, 1, 90, 60] }] } } }],
+    换版式: [SUMMARY, "layout", { value: "旧版" }],
+    删一页: [SUMMARY, "page-del", {}],
+    复制一页: ["pages/09-copy.forge", "page-copy", { of: SUMMARY }],
+    版式改名: [DECK, "rename", { layout: "旧版", value: "甲" }],
+    删版式: [DECK, "layout-del", { layout: "旧版" }],
+    复制版式: [DECK, "layout-copy", { layout: "旧版", value: "新的" }],
+    改版式里的填充: [DECK, "fill", { layout: "旧版", id: "old", value: "#accent2" }],
+  };
+  const prepared = (hand: Hand) => (dir: string) => {
+    sheets(dir);
+    rewrite(dir, SUMMARY, raw => ["zh", "en"].forEach(lang => raw[lang].blocks.splice(1, 0, { id: "paras", tbox: PARAS, bbox: [40, 300, 400, 90], fill: { type: "gradient", angle: 90, stops: [["#accent1", 0], ["#accent2", 1]] } })));
+    inHand(hand)(dir);
+  };
+
+  for (const [style, hand] of Object.entries(HANDS)) {
+    test(`${style}：每种改动撤掉、重做、再撤`, () => {
+      const dir = tempDir("forge-hand-");
+      copyDemo(dir);
+      prepared(hand)(dir);
+      const desk = new Desk(dir), before = forge(dir), wrong: string[] = [];
+      for (const [name, [file, op, more]] of Object.entries(ACTS)) {
+        expect([name, desk.do(file, op, more)]).toEqual([name, expect.any(String)]);
+        const after = forge(dir);
+        expect([name, Bun.deepEquals(after, before)]).toEqual([name, false]);
+        for (const [act, turn, want] of [["撤销", undo, before], ["重做", redo, after], ["再撤", undo, before]] as const) {
+          turn(dir, desk.shown);
+          if (!Bun.deepEquals(forge(dir), want)) wrong.push(`${name}：${act}`);
+          for (const [f, text] of Object.entries(want)) writeFileSync(join(dir, f), text);
+        }
+      }
+      expect(wrong).toEqual([]);
+    });
+
+    test(`${style}：连着拖几下并成一条，一次撤回到拖之前；全部替换也能整批撤回`, () =>
+      Service.use(async deck => {
+        const before = forge(deck.dir);
+        let join: string | undefined;
+        for (const value of ["#accent2", null, "#accent3"]) {
+          join = await did(deck, SUMMARY, "fill", { id: "paras", value, ...(join ? { join } : {}) });
+        }
+        expect((await deck.call("GET", "/api/changes")).body.changes).toHaveLength(1);
+        const filled = forge(deck.dir);
+        await backAndForth(deck, [before, filled]);
+        await undone(deck);
+        const all = await deck.post("/api/replace", { find: "甲", to: "很长的一句", write: true });
+        expect([all.status, all.body.hits.length]).toEqual([200, 2]);
+        const swapped = forge(deck.dir);
+        await undone(deck, { batch: all.body.batch });
+        expect(forge(deck.dir)).toEqual(before);
+        await redone(deck);
+        await redone(deck);
+        expect(forge(deck.dir)).toEqual(swapped);
+      }, prepared(hand)));
+  }
+});
+
+test("文件排法随机、改动随机：一路改下去，一路撤回来、重做、再撤，每一步逐字节对得上", () => {
+  const roll = dice(20261226), pick = <T>(list: readonly T[]) => list[roll(list.length)]!;
+  let steps = 0;
+  for (let round = 0; round < 40; round++) {
+    const dir = tempDir("forge-hand-");
+    copyDemo(dir);
+    rewrite(dir, SUMMARY, raw => raw.zh.blocks.push({ id: "paras", tbox: PARAS, bbox: [40, 300, 400, 90] }));
+    inHand(raw => byHand(raw, 0, roll) + pick(["", "\n", "\r\n\n"]))(dir);
+    const desk = new Desk(dir), seen = [forge(dir)];
+    const list = (file: string, id: string, key: string) => named(JSON.parse(readFileSync(join(dir, file), "utf8")).zh.blocks, id)[key] as unknown[];
+    for (let k = 0; k < 8; k++) {
+      const n = list(STORES, "stores", "table").length, m = list(SUMMARY, "paras", "tbox").length;
+      const [file, op, more] = pick<() => [string, string, Record<string, unknown>]>([
+        () => [STORES, "text", { id: "stores", cell: [roll(n), roll(3)], value: pick(["甲", "\"引号\"", "😀", ""]) }],
+        () => [STORES, "row-add", { id: "stores", at: 1 + roll(n), value: ["新", "1", "", ""] }],
+        () => (n > 3 ? [STORES, "row-del", { id: "stores", at: 1 + roll(n - 1) }] : [STORES, "bbox", { id: "stores", value: [roll(90), 9, 500, 200] }]),
+        () => [STORES, "row-move", { id: "stores", at: roll(n), to: roll(n) }],
+        () => [SUMMARY, "para-add", { id: "paras", at: roll(m + 1), value: { text: pick(["戊", "😁"]) } }],
+        () => (m > 1 ? [SUMMARY, "para-del", { id: "paras", at: roll(m) }] : [SUMMARY, "fill", { id: "paras", value: pick(["#accent1", "#accent2"]) }]),
+        () => [SUMMARY, "para-move", { id: "paras", at: roll(m), to: roll(m) }],
+        () => [SUMMARY, "bbox", { id: "paras", value: [roll(90), roll(90), 300, 60] }],
+        () => [SUMMARY, "add", { value: { kind: "rect", bbox: [roll(90), 10, 60, 40] } }],
+        () => [SUMMARY, "delete", { id: pick(JSON.parse(readFileSync(join(dir, SUMMARY), "utf8")).zh.blocks.filter((b: Block) => b.id !== "paras").map((b: Block) => b.id) as string[]) ?? "paras" }],
+      ])();
+      if (op === "delete" && more.id === "paras") continue;
+      if (desk.do(file, op, more)) seen.push(forge(dir));
+    }
+    const back = () => seen.slice(0, -1).reverse().forEach((was, k) => {
+      undo(dir, desk.shown);
+      expect([round, k, forge(dir)]).toEqual([round, k, was]);
+    });
+    back();
+    for (const [k, now] of seen.slice(1).entries()) {
+      redo(dir, desk.shown);
+      expect([round, k, forge(dir)]).toEqual([round, k, now]);
+    }
+    back();
+    steps += seen.length - 1;
+  }
+  expect(steps).toBeGreaterThan(200);
 });

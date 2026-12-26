@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ArchiveError, gitBytes, onTheLine, type Touched, whyUnavailable } from "../deck/archive.ts";
-import { strays } from "../deck/assets.ts";
+import { linkedOut, strays } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
@@ -56,7 +56,7 @@ export function treeNow(root: string): string {
   const index = join(git(root, ["rev-parse", "--absolute-git-dir"])!, `deck-archive.${process.pid}.index`);
   rmSync(index, { force: true });
   try {
-    const files = idsOf(root, parts(gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...SOURCES], { index })!.toString()));
+    const files = idsOf(root, parts(gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...SOURCES], { index })!.toString()).filter(path => isText(path) || !linkedOut(root, path)));
     fed(root, ["update-index", "-z", "--index-info"], files.map(([path, id]) => `100644 ${id}\t${path}\0`).join(""), index);
     return git(root, ["write-tree"], { index })!;
   } finally {

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { strip } from "../python.ts";
+import { keepIn } from "./assets.ts";
 import { byCodePoint } from "./chars.ts";
 import { DeckError } from "./error.ts";
 import { pageName } from "./names.ts";
@@ -210,6 +211,7 @@ function restorePage(root: string, sha: string, page: string): string[] {
   const dir = join(root, "pages");
   const now = existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith(".html") && pageName(f) === page).sort(byCodePoint).map(f => `pages/${f}`) : [];
   const target = now[0] ?? then[0]!;
+  keepIn(root, [target]);
   if (now.length && readFileSync(join(root, target)).equals(old)) throw new ArchiveError("这一页现在和那一份存档里的一样");
   mkdirSync(dirname(join(root, target)), { recursive: true });
   writeFileSync(join(root, target), old);

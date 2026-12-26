@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { KEPT_AFTER_RESTORE, KEPT_AT_BUILD, KEPT_AT_PAGE_SAVE, whyUnavailable } from "../deck/archive.ts";
-import { assetsIn } from "../deck/assets.ts";
+import { assetsIn, keepIn } from "../deck/assets.ts";
 import { reviewFile, write } from "../deck/edit.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { Conflict } from "../deck/pages.ts";
@@ -13,8 +13,9 @@ import { gather, lend, unload } from "./bring.ts";
 import { build, pageHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
-import { type Done, edit, editState, findAll, listing, pageState, preview, readHistory, redo, replaceAll, seenRaws, Shown, sourceTexts, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
+import { type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
 import { NotImported } from "./import.ts";
+import { Lent } from "./lent.ts";
 import { noteDiff } from "./note-diff.ts";
 import { Past } from "./past.ts";
 import { restore } from "./restore.ts";
@@ -91,13 +92,14 @@ export class ForgeService {
   private paused: Promise<unknown> = Promise.resolve();
   private made = 0;
   private looking = false;
-  private readonly lent = new Map<string, number>();
+  private readonly lent: Lent;
   private readonly started = Date.now().toString(36);
   private readonly review: string;
   private readonly index: string;
 
   constructor(readonly root: string, private readonly look: Look | null = null) {
     this.past = new Past(root);
+    this.lent = new Lent(root);
     this.review = join(root, "review");
     this.index = join(root, "index.html");
   }
@@ -222,6 +224,7 @@ export class ForgeService {
       const [seen, others] = typeof body.rev === "string" ? body.rev.split(".") : [];
       if ("rev" in body && seen !== this.commentsRev()) return json(409, { error: "批注在别的标签里改过了" });
       if (!("state" in body) || typeof body.md !== "string") throw new BadRequest("要有 state 和 md");
+      keepIn(this.root, ["review/comments.json", "review/review.md"]);
       mkdirSync(this.review, { recursive: true });
       write(join(this.review, "comments.json"), dump(body.state!, { indent: 2 }) + "\n");
       write(join(this.review, "review.md"), body.md);
@@ -254,13 +257,7 @@ export class ForgeService {
   }
 
   private takeBack(srcs: readonly string[]): { gone: string[]; token: string | null } {
-    for (const src of srcs) if (this.lent.has(src)) this.lent.set(src, this.lent.get(src)! - 1);
-    const used = [...sourceTexts(this.root).values(), JSON.stringify(readHistory(this.root))].join("\n");
-    const gone = [...new Set(srcs)].filter(src => this.lent.get(src) === 0 && !used.includes(src));
-    for (const src of gone) {
-      rmSync(join(this.root, src), { force: true });
-      this.lent.delete(src);
-    }
+    const gone = this.lent.drop(srcs);
     return { gone, token: gone.length ? this.wrote(gone) : null };
   }
 
@@ -330,14 +327,14 @@ export class ForgeService {
     if (req.method === "POST" && path === "/api/asset") return this.changeSource(req, body => {
       if (isObj(body) && Array.isArray(body.drop)) return this.takeBack(body.drop.filter(src => typeof src === "string"));
       const from = Date.now(), { src } = storeAsset(this.root, body);
-      if (this.lent.has(src) || statSync(join(this.root, src)).birthtimeMs >= from) this.lent.set(src, (this.lent.get(src) ?? 0) + 1);
+      this.lent.hold(statSync(join(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
       return { src, token: this.wrote([src]) };
     });
     if (req.method === "POST" && path === "/api/bring") return this.answer(req, async body => {
       const haul = await gather(this.root, body);
       return this.serial(() => {
-        const { blocks, files } = unload(this.root, haul);
-        return { blocks, files, token: files.length ? this.wrote(files) : null };
+        const { blocks, made, used } = unload(this.root, haul);
+        return { blocks, files: this.lent.hold(made, used), token: made.length ? this.wrote(made) : null };
       });
     });
     if (req.method === "POST" && path === "/api/ask") return this.onceRebuilt(req, body => ({ ask: hand(this.root, body), ...overview(this.root) }));

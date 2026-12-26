@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { readEnter, readStep } from "../../pptx/animation.ts";
 import { PRESETS } from "../../pptx/blocks/presets.ts";
 import { parseSvgPath, type Segment } from "../../pptx/blocks/geometry.ts";
-import { recolor, resolve } from "../../pptx/blocks/image.ts";
+import { leadsOut, recolor, resolve } from "../../pptx/blocks/image.ts";
 import { opacityOf } from "../../pptx/blocks/shapes.ts";
 import { type Gradient, isGradient, type Paint, parseColor, rgbOf } from "../../pptx/color.ts";
 import { type BBox, type Context, child, get, paint, resolveBbox, warn } from "../../pptx/context.ts";
@@ -230,7 +230,7 @@ function image(block: Block, ctx: Context, web: Web): Part | null {
   const path = typeof source === "string" && source ? resolve(source, ctx) : null;
   const label = truthy(block.desc ?? null) ? str(block.desc!) : str(source).slice(str(source).lastIndexOf("/") + 1);
   if (path === null) {
-    warn(ctx, `image not found: ${repr(source)}; a placeholder was drawn instead`);
+    warn(ctx, `image not found: ${repr(source)}${leadsOut(source, ctx)}; a placeholder was drawn instead`);
     return placeholder(bbox, label);
   }
   let src: string;

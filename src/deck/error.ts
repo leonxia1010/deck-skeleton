@@ -1,8 +1,15 @@
 import { tmpdir } from "node:os";
+import type { Json } from "./json.ts";
 
 export class DeckError extends Error {}
 
 export class UsageError extends DeckError {}
+
+export class Conflict extends DeckError {
+  constructor(message: string, readonly current: Json = null) {
+    super(message);
+  }
+}
 
 export class BadRequest extends DeckError {}
 

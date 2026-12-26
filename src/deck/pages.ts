@@ -3,18 +3,15 @@ import { basename, join } from "node:path";
 import { getSystemErrorMessage } from "node:util";
 import { splitWhitespace, truthy } from "../python.ts";
 import * as archive from "./archive.ts";
+import { keepIn } from "./assets.ts";
 import { audiencesIn, langName, PAGE_FOR, parsePage, readPage } from "./build.ts";
 import { versionName, type Config } from "./config.ts";
 import { byCodePoint, DIGIT } from "./chars.ts";
-import { BadRequest, DeckError } from "./error.ts";
+import { BadRequest, Conflict, DeckError } from "./error.ts";
 import { isObj, parse, type Json, type Obj } from "./json.ts";
 import { pageName } from "./names.ts";
 
-export class Conflict extends DeckError {
-  constructor(message: string, readonly current: Json = null) {
-    super(message);
-  }
-}
+export { Conflict };
 
 export type From = { copy: string } | { blank: true };
 export type Want = { name: string; hidden: boolean; for: string[] | null; from: From | null };
@@ -158,6 +155,7 @@ function numbered(items: Item[], ext: string): Map<string, string> {
 }
 
 export function writeList(root: string, items: Item[], ext = ".html", target = numbered(items, ext)): Map<string, string> {
+  keepIn(root, ["pages"]);
   const dir = join(root, "pages");
   const snap = new Map(listed(dir).filter(n => n.endsWith(ext)).map(n => [n, readFileSync(join(dir, n))]));
   const onDisk = items.filter(i => i.kind !== "added");

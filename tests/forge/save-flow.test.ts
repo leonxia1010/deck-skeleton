@@ -570,4 +570,42 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       expect(second!.id).not.toBe(first!.id);
       expect([second!.tbox, second!.bbox[0]]).toEqual([MINE, first!.bbox[0] + 1]);
     }));
+
+  const bringing = (ids: readonly string[], act: (desk: Desk, made: string[]) => Promise<void>) =>
+    Desk.use(async other => {
+      await tab.visit(other.url);
+      const cards: string[] = [];
+      for (const id of ids) cards.push(await copied("next", id));
+      await withDesk(async desk => {
+        await tab.go("next");
+        const made: string[] = [];
+        for (const card of cards) {
+          const before = await tab.on("next"), fresh = async () => (await tab.on("next")).filter(id => !before.includes(id));
+          await tab.hold(card);
+          await tab.paste();
+          await until("粘上", async () => (await fresh()).length === 1);
+          await tab.settled();
+          made.push(...(await fresh()));
+        }
+        await act(desk, made);
+      });
+    }, dir => {
+      mkdirSync(join(dir, "assets/web"), { recursive: true });
+      for (const name of ["theirs.svg", "stay.svg"]) writeFileSync(join(dir, "assets", name), Buffer.from(drawing(name), "base64"));
+      writeFileSync(join(dir, "assets/web/theirs.html"), '<!doctype html><p>一</p><script src="theirs.js"></script>');
+      writeFileSync(join(dir, "assets/web/theirs.js"), "1");
+      rewrite(dir, "pages/05-next.forge", raw => ["zh", "en"].forEach(lang => raw[lang].blocks.push({ id: "pic", image: "assets/theirs.svg", bbox: [100, 300, 90, 60] }, { id: "web", html: "assets/web/theirs.html", bbox: [300, 300, 100, 60] }, { id: "own", image: "assets/stay.svg", bbox: [500, 300, 90, 60] })));
+    });
+
+  test("从别的稿子粘来的图和网页，没保存就撤掉：assets/ 里不留它们，留下的那张和本来就有的在", () =>
+    bringing(["own", "pic", "web"], async desk => {
+      expect(kept(desk, "theirs.svg", "web/theirs.html", "web/theirs.js", "logo.svg", "stay.svg")).toHaveLength(5);
+      await tab.undo();
+      await tab.undo();
+      await tab.save();
+      await tab.saved();
+      await until("用不上的收走", async () => kept(desk, "theirs.svg", "web").length === 0);
+      expect(kept(desk, "stay.svg", "logo.svg")).toEqual(["stay.svg", "logo.svg"]);
+      expect(desk.blocks("next").slice(HAD.next).map(b => b.image)).toEqual(["assets/stay.svg"]);
+    }));
 });

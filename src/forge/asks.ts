@@ -2,6 +2,7 @@ import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync,
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { reviewFile } from "../deck/edit.ts";
+import { keepIn } from "../deck/assets.ts";
 import { BadRequest, BrokenFile } from "../deck/error.ts";
 import { dump, isObj, type Json as Loose } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
@@ -58,6 +59,7 @@ export const newId = (kind: "a" | "w") => kind + Date.now().toString(36) + (seq+
 const pathOf = (root: string, folder: Folder, id: string) => join(root, AI, folder, `${id}.json`);
 
 function draft(root: string, folder: Folder, id: string, data: object): string {
+  keepIn(root, [join(AI, ".gitignore"), join(AI, folder)]);
   mkdirSync(join(root, AI, folder), { recursive: true });
   const ignore = join(root, AI, ".gitignore");
   if (!existsSync(ignore)) writeFileSync(ignore, "*\n");
@@ -134,6 +136,7 @@ export function leave(root: string, id: string): void {
 }
 
 export function sweep(root: string): void {
+  keepIn(root, [join(AI, "waiting")]);
   const here = new Set(live(root).map(w => w.id));
   for (const id of idsIn(root, "waiting")) if (!here.has(id)) leave(root, id);
 }
@@ -232,6 +235,7 @@ export function writeReplies(root: string, more?: { thread: string; by: string; 
   const all = repliesNow(root);
   if (more) all[more.thread] = [...listIn(all, more.thread), { by: more.by, ts: now(), text: more.text }];
   const tmp = join(root, `${REPLIES}.${process.pid}.tmp`);
+  keepIn(root, ["review"]);
   mkdirSync(join(root, "review"), { recursive: true });
   writeFileSync(tmp, dump(all, { indent: 2 }) + "\n");
   renameSync(tmp, join(root, REPLIES));

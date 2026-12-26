@@ -22,6 +22,7 @@ function stocked(dir: string): void {
   put(dir, "assets/a/pic.svg", picture(90));
   put(dir, "assets/web/live.html", '<!doctype html><script src="run.js"></script><img src="../a/pic.svg">');
   put(dir, "assets/web/run.js", "1");
+  put(dir, "assets/b.svg", picture(80));
   put(dir, "secret.svg", picture(1));
   symlinkSync(join(import.meta.dir, "service.ts"), join(dir, "assets/link.svg"));
 }
@@ -42,8 +43,8 @@ describe("从另一份稿子带文件过来", () => {
       const got = await to.post("/api/bring", ask(from.base, block));
       expect([got.status, got.body.blocks, got.body.files.sort()]).toEqual([200, { zh: [block] }, ["assets/a/pic.svg", "assets/web/live.html", "assets/web/run.js"]]);
       expect([read(to, "assets/a/pic.svg"), read(to, "assets/web/run.js")]).toEqual([picture(90), "1"]);
-      const again = await to.post("/api/bring", ask(from.base, block));
-      expect([again.body.files, again.body.token]).toEqual([[], null]);
+      const before = everything(to), again = await to.post("/api/bring", ask(from.base, block));
+      expect([again.body.token, everything(to)]).toEqual([null, before]);
     }));
 
   test("网页引的文件和这边的撞了名字、内容不一样：整套另放一个文件夹，引用照样通，这边的不动；再带一次还是那一套", () =>
@@ -195,6 +196,69 @@ describe("从另一份稿子带文件过来", () => {
         answer();
         expect((await bringing).status).toBe(409);
       });
+    }));
+});
+
+describe("带过来、没保存就不要了的文件，不留在 assets/ 里", () => {
+  const image = { image: "assets/a/pic.svg", bbox: BOX }, web = { html: "assets/web/live.html", bbox: BOX };
+  const bring = async (to: Service, from: Service, block: Block): Promise<string[]> => (await to.post("/api/bring", ask(from.base, block))).body.files;
+  const drop = async (to: Service, ...files: string[]) => (await to.post("/api/asset", { drop: files })).body.gone.sort();
+  const keep = (to: Service, block: Block) => to.change(SUMMARY, "paste", { value: { blocks: { zh: [block] } } });
+
+  test("图：交还就删，连同为它新建的文件夹；这份稿子本来就有的那张不删", () =>
+    pair(async (to, from) => {
+      const before = everything(to), files = await bring(to, from, image);
+      expect(files).toEqual(["assets/a/pic.svg"]);
+      expect([await drop(to, ...files), everything(to)]).toEqual([files, before]);
+      put(to.dir, "assets/a/pic.svg", picture(90));
+      const own = everything(to), had = await bring(to, from, image);
+      expect([had, await drop(to, "assets/a/pic.svg", "assets/logo.svg"), everything(to)]).toEqual([[], [], own]);
+    }));
+
+  test("网页：连同它引的文件一起删；页面先把引的文件交还了，网页还没定去留时都留着", () =>
+    pair(async (to, from) => {
+      const before = everything(to), files = await bring(to, from, web), held = everything(to);
+      expect(files.sort()).toEqual(["assets/a/pic.svg", "assets/web/live.html", "assets/web/run.js"]);
+      expect([await drop(to, "assets/a/pic.svg", "assets/web/run.js"), everything(to)]).toEqual([[], held]);
+      expect([await drop(to, "assets/web/live.html"), everything(to)]).toEqual([files, before]);
+    }));
+
+  test("两个标签页各带了一次：一个不要了，留着；都不要了才删", () =>
+    pair(async (to, from) => {
+      const before = everything(to), first = await bring(to, from, image), second = await bring(to, from, image);
+      expect([first, second]).toEqual([["assets/a/pic.svg"], ["assets/a/pic.svg"]]);
+      expect([await drop(to, ...first), assets(to).includes("a/pic.svg")]).toEqual([[], true]);
+      expect([await drop(to, ...second), everything(to)]).toEqual([first, before]);
+    }));
+
+  test("存进过稿子的：交还也不删，撤销、连记录都清掉以后也不删", () =>
+    pair(async (to, from) => {
+      const files = await bring(to, from, web);
+      expect((await keep(to, web)).status).toBe(200);
+      const held = everything(to);
+      expect([await drop(to, "assets/a/pic.svg", "assets/web/run.js"), everything(to)]).toEqual([[], held]);
+      expect((await to.post("/api/undo", {})).status).toBe(200);
+      expect([await drop(to, ...files), everything(to)]).toEqual([[], held]);
+      put(to.dir, "review/changes.json", JSON.stringify({ applied: [], undone: [] }));
+      const other = await bring(to, from, { image: "assets/b.svg", bbox: BOX });
+      expect([await drop(to, ...files, ...other), assets(to)]).toEqual([["assets/b.svg"], held.filter(f => !f.endsWith("/")).map(f => f.split(" ")[0]!.slice("assets/".length))]);
+    }));
+
+  test("带过来以后被改过的文件是用户的：不删", () =>
+    pair(async (to, from) => {
+      const files = await bring(to, from, image);
+      put(to.dir, "assets/a/pic.svg", picture(123));
+      expect([await drop(to, ...files), read(to, "assets/a/pic.svg")]).toEqual([[], picture(123)]);
+    }));
+
+  test("页面用的图、AI 用转义写法提到的图：不删", () =>
+    pair(async (to, from) => {
+      put(from.dir, "assets/图.svg", picture(77));
+      const files = await bring(to, from, { image: "assets/图.svg", bbox: BOX });
+      const raw = JSON.parse(to.text(SUMMARY));
+      raw.zh.blocks.push({ id: "said", image: "assets/图.svg", bbox: BOX });
+      writeFileSync(join(to.dir, SUMMARY), JSON.stringify(raw).replaceAll("图", "\\u56fe"));
+      expect([await drop(to, ...files), existsSync(join(to.dir, "assets/图.svg"))]).toEqual([[], true]);
     }));
 });
 

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Face, FACES, readThemeFile, type SchemeColor, type Theme, ThemeError, type ThemeFont, type Typefaces } from "../pptx/theme.ts";
 import { parseArgs } from "./args.ts";
+import { keepIn } from "./assets.ts";
 import { DeckError } from "./error.ts";
 
 export const TOKENS_FILE = "tokens.css";
@@ -165,6 +166,7 @@ export function main(root: string, argv: string[]): void {
   if (typeof theme === "string") throw new DeckError(`读不出 ${from} 的主题：${theme}。要一个 PowerPoint 存出来的 .pptx 或 .potx`);
   const values = fromTheme(theme);
   if (!values.length) throw new DeckError(`${from} 的主题里没读到颜色和字体，没改 ${TOKENS_FILE}`);
+  keepIn(root, [TOKENS_FILE]);
   const before = tokensText(root);
   writeFileSync(join(root, TOKENS_FILE), withValues(before ?? NEW_FILE, values));
   console.log(`${before === null ? "新建了" : "已更新"} ${TOKENS_FILE}：${values.length} 个变量来自 ${from}`);

@@ -1,6 +1,7 @@
 import { readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { keepIn } from "../deck/assets.ts";
 import { pageName } from "../deck/names.ts";
 import { checkLeft, commentNames, Conflict, duplicates, listChanged, renumber, writeList } from "../deck/pages.ts";
 import { namesEver } from "./archive.ts";
@@ -64,6 +65,7 @@ function stepAside(root: string, list: readonly Placed[]): { at: (file: string) 
 }
 
 export function writePages(root: string, list: readonly Placed[], files?: readonly string[]): Written {
+  keepIn(root, ["pages"]);
   const named = files && new Map(files.map(f => [pageName(f), short(f)])), aside = stepAside(root, list);
   let target: Map<string, string>;
   try {
