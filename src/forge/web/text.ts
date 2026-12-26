@@ -20,7 +20,7 @@ const ALWAYS_EA = /([×÷]+)/g;
 const ALIGN: Readonly<Record<string, string>> = { left: "left", center: "center", right: "right", justify: "justify", distributed: "justify" };
 const SELF: Readonly<Record<string, string>> = { left: "flex-start", center: "center", right: "flex-end", justify: "flex-start", distributed: "flex-start" };
 const ANCHOR: Readonly<Record<string, string>> = { top: "flex-start", center: "center", middle: "center", bottom: "flex-end" };
-const WRITING: Readonly<Record<string, string>> = { vert: "vertical-rl", cw: "vertical-rl", ccw: "sideways-lr", stacked: "vertical-rl" };
+const WRITING: Readonly<Record<string, string>> = { vert: "vertical-rl", cw: "vertical-rl", ccw: "sideways-lr", stacked: "vertical-lr" };
 const ROMAN: readonly (readonly [number, string])[] = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
 
 function family(name: string): string {
@@ -90,7 +90,7 @@ function numberText(type: string, value: number): string {
 function bulletHtml(bullet: ListSpec, counter: number, style: Style, look: Look): string {
   const marker = bullet.ordered ? numberText(bullet.numberType, counter) : bullet.marker;
   const markerStyle = mergeStyle(style, { ...(bullet.font ? { font: bullet.font } : {}), ...(bullet.color ? { color: bullet.color } : {}), ...(bullet.sizePt ? { sizePt: bullet.sizePt } : {}), underline: false, strike: false });
-  return `<span class="bu" style="display:inline-block;width:${px(bullet.indent)};text-indent:0;${escapeHtml(fontCss(markerStyle, look))}">${escapeHtml(marker)}</span>`;
+  return `<span class="bu" style="display:inline-block;inline-size:${px(bullet.indent)};text-indent:0;${escapeHtml(fontCss(markerStyle, look))}">${escapeHtml(marker)}</span>`;
 }
 
 function sourceParagraphs(content: Json): Json[] {
@@ -164,7 +164,7 @@ function paragraphHtml(spec: ParagraphSpec, defaults: TextDefaults, look: Look, 
   let head = "";
   if (bullet) {
     const level = Number(bullet.level);
-    css.push(`padding-left:${px(bullet.indent * (level + 1))}`, `text-indent:${px(-bullet.indent)}`);
+    css.push(`padding-inline-start:${px(bullet.indent * (level + 1))}`, `text-indent:${px(-bullet.indent)}`);
     head = bulletHtml(bullet, counter, mergeStyle(style, spec.runs.find(run => !run.lineBreak)?.style ?? {}), look);
   }
   const body = runs.join("") || "&#8203;";
