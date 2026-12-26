@@ -55,6 +55,8 @@ body.sh #rv .fe-rainbow input{position:absolute;inset:0;width:100%;height:100%;p
 #rv .fe-seg{display:flex;min-width:0;height:31px;border-radius:9px;background:var(--fe-ctl)}
 #fe .fe-seg :is(.fe-b,.fe-choice){all:unset;box-sizing:border-box;flex:1;display:flex;align-items:center;justify-content:center;min-width:0;height:31px;padding:0 6px;border-radius:9px;cursor:pointer}
 #fe .fe-seg .fe-choice{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:31px;text-align:center}
+#fe .fe-seg .fe-choice:has(>.fe-dot){display:flex;gap:6px}
+#rv .fe-choice>.fe-dot{width:13px;height:13px;border-radius:4px}
 #fe .fe-seg .fe-i{width:17px;height:17px}
 #fe .fe-seg :is(.fe-b,.fe-choice):not(:disabled):hover{background:rgba(0,0,0,.05)}
 #fe .fe-seg :is(.fe-b,.fe-choice).on{background:#fff;box-shadow:inset 0 0 0 1px #dedede}

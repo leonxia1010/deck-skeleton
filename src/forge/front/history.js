@@ -1,7 +1,7 @@
 import { el, get, NAME, norm, post, same, t, who } from './dom.js';
 import { isLayer, numberOf } from './address.js';
 import { redrawSide } from './comments.js';
-import { aimAt, drops, hold, isList, known, landOn, layPages, local, reload, save, sending, served, settle, unsaved } from './doc.js';
+import { aimAt, drops, hold, isList, isLook, known, landOn, layPages, local, reload, save, sending, served, settle, unsaved } from './doc.js';
 import { keptRows, startOver } from './kept.ts';
 import { languageName } from './menus.ts';
 import { say } from './notice.ts';
@@ -42,6 +42,7 @@ function undoneWords(done) {
 function undoOne(c) {
   undoing({ id: c.id }, function (done) {
     settle(done);
+    if (isLook(c)) return;
     if (!isList(c)) showAt(c, c.lang || host.current().lang);
     else if (inMaster()) go({ at: 'edit' });
     if (c.op === 'page-del') landOn([done.file]);
@@ -69,7 +70,7 @@ function swapped(what) {
   if (!m) return what;
   return m[2] ? t('把「' + m[1] + '」换成「' + m[2] + '」', '“' + m[1] + '” → “' + m[2] + '”') : t('把「' + m[1] + '」删掉', 'Removed “' + m[1] + '”');
 }
-function here(c) { return isLayer(c) || !!numberOf(c); }
+function here(c) { return !isLook(c) && (isLayer(c) || !!numberOf(c)); }
 function placeOf(c) {
   var page = isLayer(c) ? c.page : numberOf(c) ? t('第 ' + numberOf(c) + ' 页', 'Slide ' + numberOf(c)) : t('删掉的页', 'Deleted slide');
   return [page, host.deck.langs.length > 1 && c.lang ? languageName(c.lang) : '', c.op === 'notes' && c.batch ? t('讲稿', 'Notes') : c.label || c.batch || c.op === 'text' ? '' : c.what].filter(Boolean).join(t('，', ', '));

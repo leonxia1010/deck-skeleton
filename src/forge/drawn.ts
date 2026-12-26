@@ -7,20 +7,20 @@ import { filesUsed } from "./uses.ts";
 import { onDisk } from "./webfile.ts";
 
 export type Seen = { readonly revs: Readonly<Record<string, string>>; readonly files: Readonly<Record<string, string>>; readonly web: Readonly<Record<string, string>> };
-export type Drawn = Seen & { readonly pages: readonly string[]; readonly look: string; readonly frame: string };
+export type Drawn = Seen & { readonly pages: readonly string[]; readonly frame: string };
 
 export const revsOf = (root: string, files: readonly string[]) => Object.fromEntries(files.map(file => [file, sha1(readFileSync(join(root, file)))]));
 
 export class Drawing {
-  static readonly none = new Drawing({ revs: {}, files: {}, web: {}, pages: [], look: "", frame: "" }, new Map(), {});
+  static readonly none = new Drawing({ revs: {}, files: {}, web: {}, pages: [], frame: "" }, new Map(), {});
 
   private constructor(readonly drawn: Drawn, private readonly uses: ReadonlyMap<string, readonly string[]>, private readonly sources: Readonly<Record<string, string>>) {}
 
-  static of(deck: Deck, { web, look, frame }: Info, revs: Readonly<Record<string, string>>, stampOf: (path: string) => string): Drawing {
+  static of(deck: Deck, { web, frame }: Info, revs: Readonly<Record<string, string>>, stampOf: (path: string) => string): Drawing {
     const shelf = onDisk(deck.root), pages = deck.pages.map(page => `pages/${page.file}`);
     const uses = new Map([[DECK_FILE, filesUsed(shelf, deck.raw)], ...deck.pages.map((page, k) => [pages[k]!, filesUsed(shelf, page.raw)] as const)]);
     const files = Object.fromEntries([...new Set([...uses.values()].flat())].map(path => [path, stampOf(path)]));
-    return new Drawing({ revs, files, web: Object.fromEntries(Object.entries(web).map(([path, source]) => [path, sha1(source)])), pages, look, frame }, uses, web);
+    return new Drawing({ revs, files, web: Object.fromEntries(Object.entries(web).map(([path, source]) => [path, sha1(source)])), pages, frame }, uses, web);
   }
 
   changedSince(seen: Seen, nameOf: (file: string) => string): string[] {

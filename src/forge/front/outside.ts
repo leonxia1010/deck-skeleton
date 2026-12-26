@@ -2,7 +2,7 @@ import type { Drawn, Seen } from "../drawn.ts";
 import { DECK_FILE, numberOf, textKey } from "./address.js";
 import { openClash } from "./clash.ts";
 import { disk, follow, giveUp, insist, local, mine, nameIn, nextPaint, raws, reading, revs, seen, sending, served, swapIn, waiting } from "./doc.js";
-import { el, isObj, norm, post, same, t } from "./dom.js";
+import { isObj, norm, post, same, t } from "./dom.js";
 import { freshen } from "./fresh.ts";
 import * as host from "./host.ts";
 import { midway, resting, restingInField, unfinished } from "./midway.ts";
@@ -22,7 +22,7 @@ const ACTS = { showing: "wait", midway: "wait", both: "ask", clear: "swap" } as 
 const revOf = (file: string) => (revs as Record<string, string>)[file]!;
 const editsOn = (file: string) => mine(file) as Edit[];
 
-let behind = false, asking = false, kept = false, reopening = false, look = "", painted: Pick<Seen, "files" | "web"> | null = null;
+let behind = false, asking = false, kept = false, reopening = false, painted: Pick<Seen, "files" | "web"> | null = null;
 const clashes = new Map<string, Clash>();
 let tale = { changed: new Set<string>(), added: new Set<string>(), gone: 0, moved: false, deck: false };
 
@@ -76,10 +76,7 @@ async function take({ drawn, changed, web }: Answer, at: number, reopen: () => v
   for (const page of torn) clashes.set(page.file, { page, rev: revOf(page.file) });
   const later = torn.length > 0 && states.some(([{ file }, act]) => file === DECK_FILE && act === "swap");
   Object.entries(web).forEach(([path, source]) => host.lendWeb(path, source));
-  if (!later) {
-    wear(drawn.look);
-    painted = { files: drawn.files, web: drawn.web };
-  }
+  if (!later) painted = { files: drawn.files, web: drawn.web };
   const swapped = swapIn(states.filter(([{ file }, act]) => act === "swap" && !(later && file === DECK_FILE)).map(([page]) => page), at) as Page[];
   for (const { file } of swapped) {
     if (file === DECK_FILE) tale.deck = true;
@@ -93,14 +90,6 @@ function listing(was: readonly string[], now: readonly string[]): void {
   now.filter(name => !was.includes(name)).forEach(name => tale.added.add(name));
   tale.gone += was.filter(name => !now.includes(name)).length;
   tale.moved ||= !same(was.filter(name => now.includes(name)), now.filter(name => was.includes(name)));
-}
-function wear(now: string): void {
-  if (now === (look || host.drawn().look)) return;
-  look = now;
-  const style = document.getElementById("live-look") ?? document.head.appendChild(el("style"));
-  style.id = "live-look";
-  style.textContent = `.slide{${now}}`;
-  tale.deck = true;
 }
 
 const numbered = (names: Iterable<string>) => [...names].map(name => host.pages().indexOf(name) + 1).filter(Boolean).sort((a, b) => a - b);

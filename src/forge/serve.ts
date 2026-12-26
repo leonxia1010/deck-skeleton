@@ -15,8 +15,11 @@ import { build, drawer, pageHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
 import { Drawing, revsOf, type Seen } from "./drawn.ts";
-import { type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
+import { deckRaw, type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
+import { frameOf } from "./frame.ts";
 import { NotImported } from "./import.ts";
+import { COMPONENTS, LOOKS } from "./kit.ts";
+import { piecesFrom } from "./kitfit.ts";
 import { Lent } from "./lent.ts";
 import { noteDiff } from "./note-diff.ts";
 import { Past } from "./past.ts";
@@ -311,6 +314,14 @@ export class ForgeService {
     return { drawn: this.drawing.drawn, changed: texts.map(text => ({ ...draw!(text.file), ...text })), web: this.drawing.webSince(seen) };
   }
 
+  private kit(name: string | null): object {
+    if (name === null) return { components: COMPONENTS.map(({ name, title }) => ({ name, title: title.zh })), looks: LOOKS.map(({ name, title, colors }) => ({ name, title: title.zh, colors })) };
+    const component = COMPONENTS.find(c => c.name === name);
+    if (!component) throw new DeckError(`没有叫「${name}」的组件，刷新页面再挑`);
+    const blocks = piecesFrom(deckRaw(this.root), component);
+    return { blocks, size: frameOf(Object.values(blocks)[0]![0]!)!.slice(2) };
+  }
+
   async handle(req: Request, ip: string): Promise<Response> {
     if (!URL.canParse(req.url)) return json(400, { error: WRONG_ADDRESS });
     const url = new URL(req.url), path = url.pathname;
@@ -366,6 +377,7 @@ export class ForgeService {
       if (file === null) return json(200, { files });
       return files.includes(file) ? json(200, { source: webSource(this.root, file) }) : json(404, { error: `找不到 ${file}` });
     }
+    if (path === "/api/kit") return this.answer(req, () => this.kit(url.searchParams.get("component")));
     if (path === "/api/lend") return near ? this.answer(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "只在这台电脑上能拿" });
     if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));
     if (ARCHIVED.includes(path)) return local ? this.archived(url) : json(403, { error: "只在这台电脑上能看" });

@@ -59,5 +59,21 @@ export async function webMenu(at: Spot): Promise<void> {
   openMenu(at, files.length ? files.map(html => ({ label: html.replace("assets/", ""), run: () => void addWeb(html) })) : [{ label: "assets 文件夹里还没有网页（.html）", off: true }]);
 }
 
+type Component = { readonly name: string; readonly title: string };
+async function addComponent({ name, title }: Component): Promise<void> {
+  const land = onPage(), got = await get(`api/kit?component=${name}`).catch(() => null);
+  if (got?.code !== 200) return land(null), say(got?.body.error ?? "没放上去：没连上本地服务");
+  const { blocks, size } = got.body;
+  land((page: Element) => {
+    const frame = boxFor(page, size);
+    return { op: "paste", value: { blocks, frames: Object.fromEntries(Object.keys(blocks).map(lang => [lang, [frame]])) }, what: `加组件「${title}」` };
+  });
+}
+export async function componentMenu(at: Spot): Promise<void> {
+  const got = await get("api/kit").catch(() => null), components: Component[] | undefined = got?.body.components;
+  if (!components) return say("没连上本地服务，列不出组件");
+  openMenu(at, components.map(component => ({ label: component.title, run: () => void addComponent(component) })));
+}
+
 export const shapeMenu = (at: Spot): void => openMenu(at, (["insert-rect", "insert-round", "insert-circle", "insert-line"] as const).map(id => menuItem(id, { icon: SHAPE_ICONS[id] })));
 const SHAPE_ICONS = { "insert-rect": "rect", "insert-round": "round", "insert-circle": "oval", "insert-line": "minus" } as const;

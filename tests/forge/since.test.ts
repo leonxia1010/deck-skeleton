@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DECK, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 
 type Seen = { revs: Record<string, string>; files: Record<string, string>; web: Record<string, string> };
-type Answer = { drawn: Seen & { pages: string[]; look: string; frame: string }; changed: { file: string; rev: string; raw: any; secs: string[]; notes: object }[]; web: Record<string, string> };
+type Answer = { drawn: Seen & { pages: string[]; frame: string }; changed: { file: string; rev: string; raw: any; secs: string[]; notes: object; look?: string }[]; web: Record<string, string> };
 
 const opened = async (deck: Service): Promise<Answer["drawn"]> => JSON.parse((await (await fetch(deck.base)).text()).match(/Object\.assign\(window\.DECK,(\{.*\})\)<\/script>\s*$/)![1]!).drawn;
 const since = async (deck: Service, seen: Seen): Promise<Answer> => (await deck.post("/api/since", seen)).body as Answer;
@@ -45,7 +45,7 @@ describe("从我画的那一份到现在，外面改了什么", () => {
     const told = await since(deck, seen);
     expect(files(told)).toEqual([DECK]);
     expect(told.changed[0]!.secs.length).toBeGreaterThan(2 * seen.pages.length);
-    expect([seen.look.includes("--accent1:#123456"), told.drawn.look.includes("--accent1:#123456"), told.drawn.frame]).toEqual([false, true, seen.frame]);
+    expect([told.changed[0]!.look!.includes("--accent1:#123456"), told.drawn.frame]).toEqual([true, seen.frame]);
   }));
 
   test("图的文件换了、页没改：给用它的那一页；没见过的图不算换了", () => Service.use(async deck => {
@@ -89,7 +89,7 @@ describe("从我画的那一份到现在，外面改了什么", () => {
     const seen = await opened(deck);
     deck.outside(STORES, raw => void Object.assign(named(raw.zh.blocks, "sub"), { tbox: "改了", for: ["internal"] }));
     const { drawn } = await since(deck, seen);
-    expect([drawn.frame, drawn.look]).toEqual([seen.frame, seen.look]);
+    expect(drawn.frame).toEqual(seen.frame);
   }));
 
   test("稿子写坏的时候问：照上一份好的答；改好了再问，给改过的页", () => Service.use(async deck => {

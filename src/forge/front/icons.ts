@@ -37,6 +37,7 @@ const SHAPES = {
   notes: '<path d="M4 5h12M4 9h12M4 13h7"/>',
   screen: '<path d="M3.5 7V5A1.5 1.5 0 0 1 5 3.5h2M13 3.5h2A1.5 1.5 0 0 1 16.5 5v2M16.5 13v2a1.5 1.5 0 0 1-1.5 1.5h-2M7 16.5H5A1.5 1.5 0 0 1 3.5 15v-2"/>',
   keyboard: '<rect x="2.5" y="5" width="15" height="10" rx="2.2"/><path d="M6.5 12.2h7"/>',
+  component: '<path d="M10 2.8 12.5 5.3 10 7.8 7.5 5.3zM10 12.2l2.5 2.5-2.5 2.5-2.5-2.5zM5.3 7.5 7.8 10l-2.5 2.5L2.8 10zM14.7 7.5l2.5 2.5-2.5 2.5-2.5-2.5z"/>',
   image: '<rect x="3.5" y="3.5" width="13" height="13" rx="2.5"/><circle cx="7.8" cy="7.8" r="1.2"/><path d="m4 14.5 3.7-3.3 2.6 2.2 2.9-3 3.3 3"/>',
   table: '<rect x="3.5" y="4" width="13" height="12" rx="2"/><path d="M3.5 8h13M3.5 12h13M8 4v12"/>',
   chart: '<path d="M4 16.5h12.5M6 13.5V10M10 13.5V5M14 13.5V8"/>',

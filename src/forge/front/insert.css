@@ -14,7 +14,11 @@
 #fe-float .fe-style em{font-style:normal;color:#5e5e5e}
 #fe-float .fe-style .fe-i-caret{margin-left:4px}
 #fe .fe-seg .fe-choice:has(>.fe-i){display:flex}
-@media (max-width:1180px){
-  .fe-adding{gap:2px}
-  body.rv-open #fe-dock .fe-zoom .fe-square{display:none}
+@media (max-width:1330px){
+  body.rv-open #fe-dock{gap:5px}
+  body.rv-open .fe-adding{gap:2px}
+  body.rv-open #fe-dock .fe-adding .fe-b.fe-square{width:28px}
+  body.rv-open #fe-dock .fe-adding .fe-b.fe-drop{width:40px}
 }
+@media (max-width:1230px){body.rv-open #fe-dock .fe-zoom .fe-square{display:none}}
+@media (max-width:1180px){.fe-adding{gap:2px}}

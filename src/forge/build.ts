@@ -29,7 +29,7 @@ import { readyWeb, webSources } from "./webblock.ts";
 export type Listing = { id: string; name: Version["name"]; audience: string; notes: string | false; count: number; body: string; same: string };
 export type Info = {
   view: Cut | null; pages: Page[]; notes: Map<string, Map<string, string>>; withNotes: boolean;
-  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number]; web: Record<string, string>; look: string; frame: string;
+  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number]; web: Record<string, string>; frame: string;
 };
 
 const BUNDLED = basename(import.meta.dir) === "skeleton";
@@ -123,7 +123,7 @@ function layerSections(deck: Deck, lang: string, editing = false): string[] {
 
 const plainNotes = (notes: Map<string, Map<string, string>>) => Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
 
-export type PageHtml = { secs: string[]; notes: Record<string, Record<string, string>> };
+export type PageHtml = { secs: string[]; notes: Record<string, Record<string, string>>; look?: string };
 
 export function drawer(deck: Deck): (file: string) => PageHtml {
   const sides = deck.langs.map(lang => {
@@ -132,8 +132,9 @@ export function drawer(deck: Deck): (file: string) => PageHtml {
   });
   return file => {
     if (file === DECK_FILE) {
-      const secs = sides.flatMap(({ lang, pages, doc, given }) => [...renderDeckHtml(doc, given).sections.map((html, k) => withFile(html, pages[k]!)), ...layerSections(deck, lang, true)]);
-      return { secs: secs.map(html => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)) };
+      const webs = sides.map(({ lang, pages, doc, given }) => ({ lang, pages, web: renderDeckHtml(doc, given) }));
+      const secs = webs.flatMap(({ lang, pages, web }) => [...web.sections.map((html, k) => withFile(html, pages[k]!)), ...layerSections(deck, lang, true)]);
+      return { secs: secs.map(html => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)), look: coloursIn(webs[0]!.web.css) };
     }
     const k = deck.pages.findIndex(p => `pages/${p.file}` === file), page = deck.pages[k];
     if (!page) throw new DeckError(`${file} 不在稿子里了，刷新再看`);
@@ -203,7 +204,7 @@ export async function assemble(deck: Deck, view: Cut | null, showing = true, rea
   const names = new Set(pages.map(p => p.name));
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
   const frame = sha1(JSON.stringify([{ ...config, pages: null, notes: null, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
-  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, look: coloursIn(css), frame }];
+  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame }];
 }
 
 function audiencesIn(deck: Deck): Set<string> {
