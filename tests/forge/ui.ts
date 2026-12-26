@@ -437,6 +437,27 @@ export class Ui {
   focusField(field: Field): Promise<void> {
     return this.run(`${one(`#rv [data-field=${field}]`)}.focus()`);
   }
+  chartGrid(): Promise<string[][]> {
+    return this.run(`${all("#rv .fe-chart-row")}.map(r => [...r.querySelectorAll('.fe-chart-corner, input')].map(n => n.value ?? n.textContent))`);
+  }
+  chartColumns(): Promise<[left: number, width: number][][]> {
+    return this.run(`${all("#rv .fe-chart-row")}.map(r => [...r.children].filter(n => !n.matches('.fe-chart-end')).map(n => n.getBoundingClientRect()).map(b => [Math.round(b.left), Math.round(b.width)]))`);
+  }
+  focusChart(field: readonly [row: number, column: number] | "unit"): Promise<void> {
+    return this.run(`${one(`#rv [data-field="chart ${field}"]`)}.focus()`);
+  }
+  chartFocus(): Promise<string | null> {
+    return this.run(`document.activeElement.dataset.field ? document.activeElement.value : null`);
+  }
+  pressChart(title: string): Promise<void> {
+    return this.run(`${one(`#rv .fe-facts [title="${title}"]`)}.click()`);
+  }
+  chartButtons(): Promise<string[]> {
+    return this.run(`${all("#rv .fe-facts :is(.fe-seg .fe-choice, .fe-switch, .fe-sec:has(.fe-chart-grid) .fe-b)")}.map(b => b.title + (b.classList.contains('on') ? ' ✓' : ''))`);
+  }
+  chartRefusal(): Promise<{ says: string; under: string[] } | null> {
+    return this.run(`(() => { const p = ${one("#rv .fe-wrong")}; return p && { says: p.textContent, under: [...p.previousElementSibling.querySelectorAll('input, span')].map(n => n.value ?? n.textContent).filter(Boolean) }; })()`);
+  }
   transition(): Promise<string | null> {
     return this.faceOf("page-transition-menu");
   }
