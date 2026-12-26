@@ -535,9 +535,7 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       await tab.save();
       await tab.saved();
       await other.visit(desk.url);
-      await tab.run(`window.oldPage = true`);
       await swapped(other, "both.svg");
-      await tab.loaded();
       await swapped(tab, "both.svg", "last.svg");
       await tab.save();
       await tab.saved();

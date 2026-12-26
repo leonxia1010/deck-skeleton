@@ -12,11 +12,12 @@ import { readerNames } from '../audience.ts';
 import { say } from './notice.ts';
 import { commit } from './text.js';
 import { count } from './threads.js';
+import { fresh } from './fresh.ts';
 import { inMaster, setRail, showAt, ui } from './ui.ts';
 import * as host from './host.ts';
 
 export var naming = null;
-var picks = [], pickFrom = null;
+var picks = [], pickFrom = null, scrolledTo = null;
 
 export function land() {
   var first = landing && landing[0];
@@ -179,10 +180,12 @@ export function markCur() {
   if (picks.indexOf(here) < 0) picks = [here];
   rows().forEach(function (r, k) {
     r.classList.toggle('cur', k === i);
+    r.classList.toggle('fe-fresh', fresh(r._s, k === i));
     r.classList.toggle('pick', !inMaster() && picks.length > 1 && picks.indexOf(r._s.getAttribute('data-file')) >= 0);
   });
   var c = rows()[i];
-  if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' });
+  if (c && c !== scrolledTo) c.scrollIntoView({ block: 'nearest' });
+  scrolledTo = c;
 }
 
 var dropBar = el('div', 'fe-dropline');

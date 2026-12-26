@@ -7,6 +7,7 @@ import { escape } from "../deck/charts.ts";
 import { outputName, versionName, type Version, type View } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
+import { sha1 } from "../deck/serve.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { keep, treeNow } from "./archive.ts";
@@ -28,7 +29,7 @@ import { readyWeb, webSources } from "./webblock.ts";
 export type Listing = { id: string; name: Version["name"]; audience: string; notes: string | false; count: number; body: string; same: string };
 export type Info = {
   view: Cut | null; pages: Page[]; notes: Map<string, Map<string, string>>; withNotes: boolean;
-  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number]; web: string[];
+  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number]; web: Record<string, string>; look: string; frame: string;
 };
 
 const BUNDLED = basename(import.meta.dir) === "skeleton";
@@ -122,29 +123,31 @@ function layerSections(deck: Deck, lang: string, editing = false): string[] {
 
 const plainNotes = (notes: Map<string, Map<string, string>>) => Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
 
-export function pageHtml(deck: Deck, file: string): { secs: string[]; notes: Record<string, Record<string, string>> } {
-  if (file === DECK_FILE) {
-    const secs = deck.langs.flatMap(lang => {
-      const flat = flatten(deck, lang, null, true);
-      const web = renderDeckHtml(validateDocument(flat.doc as JsonObject), { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
-      return [...web.sections.map((html, k) => withFile(html, flat.pages[k]!)), ...layerSections(deck, lang, true)];
-    });
-    return { secs: secs.map(html => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)) };
-  }
-  const k = deck.pages.findIndex(p => `pages/${p.file}` === file);
-  if (k < 0) throw new DeckError(`${file} 不在稿子里了，刷新再看`);
-  const secs = deck.langs.map(lang => {
-    const flat = flatten(deck, lang, null, true);
-    const { html } = renderPanelHtml(validateDocument(flat.doc as JsonObject), k, { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
-    return inlineAssets(deck.root, withFile(html, deck.pages[k]!));
+export type PageHtml = { secs: string[]; notes: Record<string, Record<string, string>> };
+
+export function drawer(deck: Deck): (file: string) => PageHtml {
+  const sides = deck.langs.map(lang => {
+    const { doc, pages } = flatten(deck, lang, null, true);
+    return { lang, pages, doc: validateDocument(doc as JsonObject), given: { baseDir: deck.root, pages: pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true } };
   });
-  return { secs, notes: plainNotes(notesOf(deck, [deck.pages[k]!], null)) };
+  return file => {
+    if (file === DECK_FILE) {
+      const secs = sides.flatMap(({ lang, pages, doc, given }) => [...renderDeckHtml(doc, given).sections.map((html, k) => withFile(html, pages[k]!)), ...layerSections(deck, lang, true)]);
+      return { secs: secs.map(html => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)) };
+    }
+    const k = deck.pages.findIndex(p => `pages/${p.file}` === file), page = deck.pages[k];
+    if (!page) throw new DeckError(`${file} 不在稿子里了，刷新再看`);
+    return { secs: sides.map(({ doc, given }) => inlineAssets(deck.root, withFile(renderPanelHtml(doc, k, given).html, page))), notes: plainNotes(notesOf(deck, [page], null)) };
+  };
 }
+
+export const pageHtml = (deck: Deck, file: string): PageHtml => drawer(deck)(file);
 
 export function lookOf(deck: Deck): string {
   const { css } = renderDeckHtml(validateDocument(flatten(deck, deck.langs[0]!, null).doc as JsonObject), { baseDir: deck.root, assetUrl: assetUrl(deck.root) });
-  return css.match(/--\w+:#[0-9a-f]+/gi)!.join(";");
+  return coloursIn(css);
 }
+const coloursIn = (css: string) => css.match(/--\w+:#[0-9a-f]+/gi)!.join(";");
 
 export async function assemble(deck: Deck, view: Cut | null, showing = true, ready: (deck: Deck) => string[] | Promise<string[]> = readyWeb): Promise<[string, Info]> {
   const cfg = deck.config, root = deck.root;
@@ -176,7 +179,7 @@ export async function assemble(deck: Deck, view: Cut | null, showing = true, rea
   const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
   const pagesHtml = deck.langs.flatMap(l => [...byLang.get(l)!, ...(final ? [] : layerSections(deck, l))]).join("\n");
   if (final && FINAL_MARK.test(pagesHtml + configJson)) throw new DeckError("这一版拼出来的网页里还留着版本标记（data-for），没出文件");
-  const web = webSources(deck, pagesHtml), webPages = Object.keys(web);
+  const web = webSources(deck, pagesHtml), effects = /\sdata-(?:css|js)="/.test(pagesHtml);
   const own = final ? null : await ownFront();
   const parts: [string, string][] = [
     ["{{LANG}}", deck.langs[0]!],
@@ -189,7 +192,7 @@ export async function assemble(deck: Deck, view: Cut | null, showing = true, rea
     ["{{CONFIG}}", configJson],
     ["{{SCRIPT}}", `${LIVE_SCRIPT}\n${front("deck.js")}`],
     ["{{REVIEW_SCRIPT}}", own ? [...DEV_SCRIPT.map(front), own.js].join("\n") : ""],
-    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK, SHELL_SCRIPT, webPages.length ? WEB : "", /\sdata-(?:css|js)="/.test(pagesHtml) ? EFFECTS_SCRIPT : ""].filter(Boolean).join("\n")],
+    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK, SHELL_SCRIPT, Object.keys(web).length ? WEB : "", effects ? EFFECTS_SCRIPT : ""].filter(Boolean).join("\n")],
     ["{{PAGES}}", pagesHtml],
   ];
   let out = front("shell.html");
@@ -199,7 +202,8 @@ export async function assemble(deck: Deck, view: Cut | null, showing = true, rea
   out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts)).replace(WEB, () => WEB.replace("{{WEB}}", () => JSON.stringify(web).replaceAll("<", "\\u003c")));
   const names = new Set(pages.map(p => p.name));
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
-  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web: webPages }];
+  const frame = sha1(JSON.stringify([{ ...config, pages: null, notes: null, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
+  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, look: coloursIn(css), frame }];
 }
 
 function audiencesIn(deck: Deck): Set<string> {
@@ -283,7 +287,7 @@ function archiving<T>(say: (line: string) => void, job: () => T): T | null {
   }
 }
 
-export async function build(root: string, pick: Pick | null, say: (line: string) => void = line => console.log(line), keptAt = KEPT_AT_BUILD): Promise<{ info: Info; written: string[] }> {
+export async function build(root: string, pick: Pick | null, say: (line: string) => void = line => console.log(line), keptAt = KEPT_AT_BUILD): Promise<{ deck: Deck; info: Info; written: string[] }> {
   const deck = loadDeck(root);
   requireImported(deck);
   const view = pick && cutOf(deck, pick), written = stampIds(deck, say);
@@ -295,5 +299,5 @@ export async function build(root: string, pick: Pick | null, say: (line: string)
   renameSync(tmp, join(root, name));
   report(deck, name, out, info, say);
   if (tree && archiving(say, () => keep(root, tree, keptAt))) say("存档：源文件和上一份不一样，留了一份");
-  return { info, written };
+  return { deck, info, written };
 }

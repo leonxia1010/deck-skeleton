@@ -1,7 +1,7 @@
 import { el, get, NAME, norm, post, same, t, who } from './dom.js';
 import { isLayer, numberOf } from './address.js';
 import { redrawSide } from './comments.js';
-import { aimAt, applied, drops, hold, isList, known, landOn, layPages, local, reload, save, sending, served, settle, unsaved } from './doc.js';
+import { aimAt, drops, hold, isList, known, landOn, layPages, local, reload, save, sending, served, settle, unsaved } from './doc.js';
 import { keptRows, startOver } from './kept.ts';
 import { languageName } from './menus.ts';
 import { say } from './notice.ts';
@@ -26,7 +26,6 @@ function undoing(what, then) {
     hold(false);
     if (res.code !== 200) { say(res.body.error || t('没撤掉', 'Not undone')); return; }
     if (res.body.reload) { startOver(undoneWords(res.body)); return; }
-    if (res.body.token) applied[res.body.token] = 1;
     then(res.body);
     return Promise.all((res.body.files || [res.body.file]).filter(known).map(reload)).then(function () {
       layPages();

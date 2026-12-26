@@ -196,7 +196,8 @@ describe("照样页新建一页", () => {
     Service.use(async deck => {
       const done = await add(deck, "picture");
       expect(done.status).toBe(200);
-      expect((await deck.call("GET", "/api/mtime")).body.tokens).toContain(done.body.token);
+      const { revs } = (await deck.call("GET", "/api/edit")).body;
+      expect((await deck.post("/api/since", { revs, files: {}, web: {} })).body.changed).toEqual([]);
       expect(deck.block(PLACED, "en", "photo")!.image).toBe(PHOTO);
       writeFileSync(join(deck.dir, PHOTO), "<svg/>");
       await deck.post("/api/undo");

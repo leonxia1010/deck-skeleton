@@ -289,7 +289,8 @@ describe.skipIf(!hasChrome())("forge 版的改动历史、查找替换、撞车�
       expect(await here()).toBe("summary");
       const { applied } = raw(dir, "review/changes.json");
       writeFileSync(join(dir, "review", "done.json"), JSON.stringify([applied[1].id]));
-      await fresh(() => outside(dir, SUMMARY, rewrite("sub", "别处又改")));
+      outside(dir, SUMMARY, rewrite("sub", "别处又改"));
+      await until("换上别处改的", async () => (await shown("sub")) === "别处又改");
       await openHistory();
       await until("同步好了、后来又改过", async () => (await ui.historyStates()).join() === ["AI 同步好了", "后来又改过"].join());
       await retype("sales", "title", "没保存");
@@ -307,10 +308,13 @@ describe.skipIf(!hasChrome())("forge 版的改动历史、查找替换、撞车�
       await call("api/review", "PUT", { state: { v: 2, deck: "", all: [], choices: {}, pages: { summary: { marks } } }, md: "# 批注\n", rev });
       const { ask } = await call("api/ask", "POST", { id: "m1", msgs });
       await waiting.exited;
-      await fresh(() => outside(dir, SUMMARY, rewrite("sub", "三件事")));
+      await go("summary");
+      outside(dir, SUMMARY, rewrite("sub", "三件事"));
+      await until("换上 AI 改的", async () => (await shown("sub")) === "三件事");
       const replied = Bun.spawnSync([process.execPath, CLI, "reply", ask.id, "改短了", dir], { cwd: dir });
       expect(replied.exitCode).toBe(0);
-      await fresh(() => call("api/undo", "POST", { ask: ask.id, by: "林可" }));
+      await call("api/undo", "POST", { ask: ask.id, by: "林可" });
+      await until("换上撤回来的", async () => (await shown("sub")) === "今天要定的三件事");
       await openHistory();
       expect([await ui.historyBy(), await ui.historyTexts()]).toEqual([["林可"], ["撤销 帮手 的改动　「副标题写短一点」"]]);
       expect(tbox(dir, SUMMARY, "sub")).toBe("今天要定的三件事");

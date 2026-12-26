@@ -4,7 +4,7 @@ import { marks } from './buttons.ts';
 import { commandOf, menuItem, usable } from './commands.ts';
 import { chartOpens } from './chart.ts';
 import { pageSeen } from './compare.ts';
-import { act, applied, flush, flushSoon, keepStored, local, opAt, opFor, rawOf } from './doc.js';
+import { act, flush, flushSoon, keepStored, local, opAt, opFor, rawOf } from './doc.js';
 import { placeFloat } from './float.ts';
 import { icon } from './icons.ts';
 import { openMenu } from './menu.ts';
@@ -579,7 +579,6 @@ export function storeImage(file, near, then, failed) {
   probe.onload = probe.onerror = function () {
     post('api/asset', { data: reader.result, name: file.name, near: near }).then(function (res) {
       if (res.code !== 200) { gone(); host.toast(res.body.error || t('图没存上', 'The image was not stored'), 5000); return; }
-      if (res.body.token) applied[res.body.token] = 1;
       keepStored(res.body.src);
       then(res.body.src, probe.naturalWidth, probe.naturalHeight);
     }, function () { gone(); host.toast(t('图没存上：本地服务停了', 'Not stored: the local server stopped'), 4000); });

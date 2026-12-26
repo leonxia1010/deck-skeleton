@@ -9,6 +9,7 @@ import { mountFind } from './find.ts';
 import { greet } from './kept.ts';
 import { mountMidway } from './midway.ts';
 import { explain, mountNotice } from './notice.ts';
+import { mountOutside } from './outside.ts';
 import { mountOverview } from './overview.ts';
 import { mountPop } from './pop.js';
 import { mountPrint } from './print.ts';
@@ -42,7 +43,7 @@ export function mount() {
     open(res.body);
     if (!local) { watching(); bar(t('只有开服务的那台电脑能改，这里能看、能批注', 'Only the computer running the server can edit. Here you can view and comment')); return; }
     mountChrome();
-    [mountFind, mountPrint, mountFloat, mountProps, mountCompare].forEach(function (mount) { mount(); });
+    [mountFind, mountPrint, mountFloat, mountProps, mountCompare, mountOutside].forEach(function (mount) { mount(); });
     document.body.classList.add('ed-can');
     if (query.has('show')) { drawBar(); return; }
     go({ at: 'edit' });

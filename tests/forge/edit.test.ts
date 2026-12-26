@@ -507,7 +507,6 @@ describe("forge 版全部替换", () => {
       expect(text(deck.dir, SUMMARY)).toBe(before);
       const done = await deck.call("POST", "/api/replace", { find: "上海", to: "沪", langs: null, write: true, by: "Leon" });
       expect(done.status).toBe(200);
-      expect(done.body.token).toBeString();
       expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toBe("华东 8 家，华南 4 家。上半年先开沪和深圳。");
       expect(cellOf(deck.dir, "zh", 1, 0)).toBe("沪");
       const { body } = await deck.call("GET", "/api/changes");
@@ -540,14 +539,6 @@ describe("forge 版全部替换", () => {
       expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toBe("又改了");
     }));
 });
-
-test("改稿和全部替换回一个记号；那次重拼只有这些改动时，问 mtime 带回这个记号，页面就不整页刷新", () =>
-  withDeck(async deck => {
-    const done = await change(deck, SUMMARY, "zh", "title", "text", { value: "页面上改的标题" });
-    expect(done.body.token).toBeString();
-    const tokens = await until("重拼", () => deck.call("GET", "/api/mtime").then(r => r.body.tokens));
-    expect(tokens).toEqual([done.body.token]);
-  }));
 
 test("单页重画：给页面换掉这一页，带上文件版本和原文；块带段落和 run 的编号，母版块带标记", () =>
   withDeck(async deck => {
