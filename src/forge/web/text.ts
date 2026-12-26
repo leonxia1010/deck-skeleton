@@ -15,7 +15,7 @@ export const LINE_FACTOR = 1.2;
 const SHIFTED = 2 / 3;
 const INVALID_XML = /[\x00-\x08\x0c\x0e-\x1f]/g;
 
-const AMBIGUOUS = /([§¨°±´¶·×÷‐-‧‰-″‵※℃№Ⅰ-Ⅻ←-↙∀-⋿①-⓿─-╿■-◿☀-⛿]+)/g;
+const AMBIGUOUS = /((?:(?<!\u200d)[§¨°±´¶·×÷‐-‧‰-″‵※℃№Ⅰ-Ⅻ←-↙∀-⋿①-⓿─-╿■-◿☀-⛿])+)/g;
 const ALWAYS_EA = /([×÷]+)/g;
 const ALIGN: Readonly<Record<string, string>> = { left: "left", center: "center", right: "right", justify: "justify", distributed: "justify" };
 const SELF: Readonly<Record<string, string>> = { left: "flex-start", center: "center", right: "flex-end", justify: "flex-start", distributed: "flex-start" };
