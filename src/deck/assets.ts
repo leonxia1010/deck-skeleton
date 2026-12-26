@@ -36,6 +36,11 @@ export function readIn(root: string, path: string): void {
   if (linkedOut(root, path)) throw new Conflict(`没读：${linkLine(root, path)}。把文件本身放进稿子，再试一次`);
 }
 
+export function outTo(root: string, path: string): void {
+  const at = resolve(path);
+  if (linkedOut(root, at) || (isLink(at) && strays(root, at))) throw new Conflict(`没写：${path} 是个链接，或者在链接里，指到稿子目录外面。写过去会盖掉那边的文件，用 -o 换个文件名`);
+}
+
 export function assetsIn(root: string): { files: string[]; stray: string[] } {
   const files: string[] = [], stray: string[] = [];
   const visit = (path: string, link: boolean, above: readonly string[]): void => {

@@ -82,9 +82,44 @@ export function reachOf(b: Raw): Frame | null {
   return box && turnedBox(box, isNum(b.rot) ? b.rot : 0);
 }
 
-export function isOff(b: Raw, page: Size): boolean {
-  const box = reachOf(b);
-  return box !== null && offPage(box, page);
+type Place = (p: Point) => Point;
+const asWritten: Place = p => p;
+
+function turned([left, top, width, height]: Frame, b: Raw): Place {
+  const angle = ((isNum(b.rot) ? b.rot : 0) * Math.PI) / 180, [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const [cx, cy] = [left + width / 2, top + height / 2], [h, v] = [b.flip === "h" ? -1 : 1, b.flip === "v" ? -1 : 1];
+  return ([x, y]) => [cx + (x - cx) * h * cos - (y - cy) * v * sin, cy + (x - cx) * h * sin + (y - cy) * v * cos];
+}
+
+function within(b: Raw, place: Place): Place {
+  if (loose(b)) return place;
+  const box = boxOf(b)!, turn = turned(box, b);
+  return ([x, y]) => place(turn([box[0] + x, box[1] + y]));
+}
+
+function drawnAt(b: Raw, place: Place): Frame | null {
+  const frame = frameOf(b);
+  if (!frame) return null;
+  const [l, t, w, h] = frame, turn = turned(frame, b);
+  return hull(([[l, t], [l + w, t], [l, t + h], [l + w, t + h]] as const).map(([x, y]): Frame => [...place(turn([x, y])), 0, 0]));
+}
+
+const kidsOf = (b: Raw): Raw[] => (Array.isArray(b.group) ? (b.group as Json[]).filter(isRaw) : []);
+
+function isOff(b: Raw, page: Size, place: Place): boolean | null {
+  const kids = kidsOf(b);
+  if (kids.length) {
+    const said = kids.map(kid => isOff(kid, page, within(b, place))).filter(off => off !== null);
+    return said.length ? said.every(Boolean) : null;
+  }
+  const box = drawnAt(b, place);
+  return box && offPage(box, page);
+}
+
+export function onPage(b: Raw, page: Size, off: (b: Raw) => Raw[], place: Place = asWritten): Raw[] {
+  if (isOff(b, page, place)) return off(b);
+  const kids = kidsOf(b);
+  return [kids.length ? { ...b, group: kids.flatMap(kid => onPage(kid, page, off, within(b, place))) } : b];
 }
 
 function mapBox(f: Frame, m: Map): Frame {

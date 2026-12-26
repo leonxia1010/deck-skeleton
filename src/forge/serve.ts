@@ -14,7 +14,7 @@ import { gather, lend, unload } from "./bring.ts";
 import { build, drawer, pageHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
-import { Drawing, revsOf, type Seen } from "./drawn.ts";
+import { Contents, Drawing, revsOf, type Seen } from "./drawn.ts";
 import { deckRaw, type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone, whyNotDelete } from "./edit.ts";
 import { Exporter, orderIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
@@ -90,6 +90,7 @@ export class ForgeService {
   private error = "";
   private fonts = "";
   private drawing = Drawing.none;
+  private readonly contents: Contents;
   private line: Promise<unknown> = Promise.resolve();
   private readonly shown = new Shown();
   private readonly past: Past;
@@ -105,6 +106,7 @@ export class ForgeService {
   constructor(readonly root: string, private readonly look: Look | null = null) {
     this.past = new Past(root);
     this.lent = new Lent(root);
+    this.contents = new Contents(root);
     this.review = join(root, "review");
     this.index = join(root, "index.html");
   }
@@ -150,7 +152,7 @@ export class ForgeService {
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
-      this.drawing = Drawing.of(deck, info, { ...revs, ...revsOf(this.root, written) }, path => before.get(join(this.root, path)) ?? "");
+      this.drawing = Drawing.of(deck, info, { ...revs, ...revsOf(this.root, written) }, path => this.contents.of(path, before.get(join(this.root, path))));
     } catch (e) {
       failed = e;
       const said = plainMessage(e);
@@ -432,5 +434,5 @@ export async function serve(root: string, port: number, lan: boolean): Promise<v
   console.log(`审稿地址：http://127.0.0.1:${port}/`);
   if (lan) console.log(`同一个网络里的其他设备：http://${await lanIp()}:${port}/`);
   console.log("意见存在 review/ 里。改了 deck.forge、pages/、assets/、deck.json，开着的页面会自己换上改过的那几页。按 Ctrl+C 停。");
-  process.on("SIGINT", () => process.exit(0));
+  for (const end of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(end, () => process.exit(0));
 }

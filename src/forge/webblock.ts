@@ -27,7 +27,13 @@ export function checkWeb(deck: Deck): string[] {
   const shelf = onDisk(deck.root), wrong = faultsIn(shelf, deck);
   if (wrong.length) throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
   const pages = new Set([...webBlocks(deck).map(({ block }) => block.html as string), ...effectFiles(deck).map(([, path]) => path)]);
-  return [...pages].flatMap(page => pack(shelf, page).remote.map(url => `${page} 引了网上的 ${url}，断网放映时出不来。存进 assets/ 再引`));
+  return [...new Set([...pages].flatMap(page => {
+    const { remote, links } = pack(shelf, page);
+    return [
+      ...remote.map(url => `${page} 引了网上的 ${url}，断网放映时出不来。存进 assets/ 再引`),
+      ...links.map(([from, to]) => `${from} 里有链接指到本机的文件 ${to}，发出去以后点不开。那个文件不会装进网页。改成网址，或者去掉这个链接`),
+    ];
+  }))];
 }
 
 export async function readyWeb(deck: Deck): Promise<string[]> {

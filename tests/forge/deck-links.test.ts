@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { unzipSync } from "fflate";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, copyDemo, REPO, spawn, tempDir } from "../harness.ts";
 import { makeTemplate, PNG_BASE64 } from "../template.ts";
@@ -200,16 +200,95 @@ test("等话的记录放在指到稿子外面的链接里：不等，那边的�
   expect(done.err).toContain("review/ai/waiting 是个链接，或者在链接里，指到稿子目录外面");
 });
 
-test("pages/ 是指到稿子外面的链接：复制一页写不了，那边的文件连名字带时间都不动", () =>
-  Service.use(async deck => {
-    const there = realpathSync(join(deck.dir, "pages")), times = () => readdirSync(there).map(name => [name, statSync(join(there, name)).ctimeMs]);
-    const before = times(), pages = readdirSync(there).sort().map(name => `pages/${name}`), of = SUMMARY;
-    const done = await deck.change("pages/02-SUMMARY.forge", "page-copy", { of, rev: await deck.rev(of), pages });
-    expect([done.status, done.body.error]).toEqual([409, expect.stringContaining("指到稿子目录外面")]);
-    expect(times()).toEqual(before);
-  }, dir => {
-    const there = tempDir("forge-outside-");
-    cpSync(join(dir, "pages"), there, { recursive: true });
-    rmSync(join(dir, "pages"), { recursive: true });
-    symlinkSync(there, join(dir, "pages"));
-  }));
+describe("稿子自己的文件是指到稿子外面的链接：不读，说出是哪个", () => {
+  const COPIED = "THEIRWORDS";
+  const astray = (file: string) => {
+    const away = tempDir("forge-outside-"), dir = demo(), whole = file.endsWith("/") ? file.slice(0, -1) : file;
+    cpSync(join(dir, whole), join(away, "theirs"), { recursive: true });
+    rmSync(join(dir, whole), { recursive: true });
+    symlinkSync(join(away, "theirs"), join(dir, whole));
+    return { dir, away };
+  };
+
+  test.each([[SUMMARY], [DECK], ["deck.json"], ["pages/"]])("%s：拼、发出去的网页、转 PPTX 都停下，不出文件，两边的文件都不动", file => {
+    const { dir, away } = astray(file), before = [filesUnder(dir), filesUnder(away)];
+    for (const args of [["build"], ["build", "--final"], ["pptx", "--lang", "zh"]]) {
+      const done = cli(dir, ...args);
+      expect([args, done.code, done.err]).toEqual([args, 1, expect.stringMatching(new RegExp(`没读：${file}.*是个链接.*指到稿子目录外面`))]);
+    }
+    expect([filesUnder(dir), filesUnder(away)]).toEqual(before);
+  });
+
+  test("指到稿子里面的照样读", () => {
+    const dir = demo(dir => {
+      mkdirSync(join(dir, "kept"));
+      cpSync(join(dir, SUMMARY), join(dir, "kept/two.forge"));
+      rmSync(join(dir, SUMMARY));
+      symlinkSync("../kept/two.forge", join(dir, SUMMARY));
+    });
+    expect(cli(dir, "build").code).toBe(0);
+  });
+
+  test("开着本地服务时换成了链接：页面还是上一次拼好的，说出是哪个文件，外面那份的字不出现，那边连名字带时间都不动", () =>
+    Service.use(async deck => {
+      const away = tempDir("forge-outside-"), there = join(away, "theirs.forge"), raw = JSON.parse(deck.text(SUMMARY));
+      raw.zh.blocks[0].tbox = COPIED;
+      writeFileSync(there, JSON.stringify(raw));
+      const before = [filesUnder(away), statSync(there).ctimeMs], page = await (await fetch(deck.base)).text(), rev = await deck.rev(SUMMARY);
+      rmSync(join(deck.dir, SUMMARY));
+      symlinkSync(there, join(deck.dir, SUMMARY));
+      expect((await deck.call("GET", "/api/mtime")).body.error).toMatch(/没读：pages\/02-summary\.forge 是个链接.*指到稿子目录外面/);
+      const now = await (await fetch(deck.base)).text();
+      expect([now.includes("data-page"), now.includes(COPIED), page.includes(COPIED)]).toEqual([true, false, false]);
+      const got = await deck.call("GET", `/api/page?file=${SUMMARY}`);
+      expect([got.status, got.body.error]).toEqual([409, expect.stringContaining("指到稿子目录外面")]);
+      const pages = readdirSync(join(deck.dir, "pages")).sort().map(name => `pages/${name}`);
+      expect((await deck.post("/api/edit", { file: "pages/02-SUMMARY.forge", lang: "zh", op: "page-copy", of: SUMMARY, rev, pages })).status).toBe(409);
+      expect([filesUnder(away), statSync(there).ctimeMs]).toEqual(before);
+    }));
+});
+
+describe("用 -o 点名的输出文件", () => {
+  const named = (dir: string, out: string, command = "pptx") => cli(dir, command, "--lang", "zh", "-o", out);
+  const refused = expect.stringMatching(/没写：.*链接.*稿子目录外面.*-o 换个文件名/);
+  const inside = (dir: string) => symlinkSync(outside(), join(dir, "assets/away"));
+
+  test("自己就是一个链接，指到稿子外面：不写，那边的文件还是原来的；换个名字就写", () => {
+    const away = outside(), dir = demo(), theirs = join(away, "theirs.png");
+    for (const at of [join(dir, "out.pptx"), join(tempDir("forge-desk-"), "out.pptx")]) {
+      symlinkSync(theirs, at);
+      const done = named(dir, at);
+      expect([at, done.code, done.err]).toEqual([at, 1, refused]);
+    }
+    expect(readFileSync(theirs).equals(THEIRS)).toBe(true);
+    expect(named(dir, join(dir, "other.pptx")).code).toBe(0);
+  });
+
+  test("PDF 也一样：不写，也不把链接换掉", () => {
+    const dir = demo(), at = join(dir, "out.pdf"), away = outside();
+    symlinkSync(join(away, "theirs.png"), at);
+    const done = named(dir, at, "pdf");
+    expect([done.code, done.err]).toEqual([1, refused]);
+    expect([lstatSync(at).isSymbolicLink(), readdirSync(away)]).toEqual([true, ["theirs.png"]]);
+  });
+
+  test("写在稿子里、其实在一个指到外面的文件夹里：不写", () => {
+    const dir = demo(inside), done = named(dir, join(dir, "assets/away/out.pptx"));
+    expect([done.code, done.err, existsSync(join(dir, "assets/away/out.pptx"))]).toEqual([1, refused, false]);
+  });
+
+  test("只写文件名时，看的是跑命令的那个文件夹，不是稿子目录", () => {
+    const dir = demo(), desk = tempDir("forge-desk-"), theirs = join(outside(), "theirs.png");
+    symlinkSync(theirs, join(desk, "out.pptx"));
+    const at = (out: string) => spawn([process.execPath, CLI, "pptx", dir, "--lang", "zh", "-o", out], desk);
+    expect(at("out.pptx")).toMatchObject({ code: 1, err: refused });
+    expect([at("other.pptx").code, existsSync(join(desk, "other.pptx")), readFileSync(theirs).equals(THEIRS)]).toEqual([0, true, true]);
+  });
+
+  test("稿子外面的文件夹随便写，路上经过文件夹的链接也行", () => {
+    const dir = demo(), real = tempDir("forge-desk-"), via = join(tempDir("forge-desk-"), "via");
+    symlinkSync(real, via);
+    expect(named(dir, join(via, "out.pptx")).code).toBe(0);
+    expect(existsSync(join(real, "out.pptx"))).toBe(true);
+  });
+});

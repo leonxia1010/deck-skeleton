@@ -7,12 +7,14 @@ import { DeckError } from "../deck/error.ts";
 import { plainText } from "../pptx/text.ts";
 import { assemble, FRONT, stampIds } from "./build.ts";
 import { blockWhere, type Deck, isRaw, type Json, layersOf, loadDeck, type Raw } from "./deck.ts";
+import { sourceTexts } from "./edit.ts";
 import { type Cut, cutOf, flatten } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import { PHOTO } from "./kit.ts";
 import { blanksIn } from "./kitfit.ts";
 import { motionProblems, textOf } from "./motion.ts";
 import { cellsIn } from "./rows.ts";
+import { type Asked, fontLines, fontsAsked } from "./web/fonts.ts";
 import { type Overflow, overflowScript, overflowText } from "./web/overflow.ts";
 import { SCALE } from "./web/paint.ts";
 
@@ -55,7 +57,7 @@ export async function check(root: string, lang: string | null, say: (line: strin
   const script = readText(join(FRONT, "layout.js"));
   const work = workDir("deck-check-");
   const chrome = Chrome.within(work.path);
-  const changed = drift(deck), kept = keptLine(deck);
+  const changed = drift(deck), kept = keptLine(deck), asked = new Map<string, Asked[]>();
   if (kept) say(kept);
   const lines: string[] = [...(changed ? [changed] : []), ...motionProblems(deck), ...strayLinks(root)];
   try {
@@ -69,6 +71,7 @@ export async function check(root: string, lang: string | null, say: (line: strin
       for (const l of lang ? [lang] : deck.langs) {
         await load(chrome, s, page, l, script);
         await evaluate(chrome, s, "window.DECK.still && window.DECK.still()");
+        asked.set(l, [...(asked.get(l) ?? []), ...(await fontsAsked(chrome, s, l))]);
         const pages: Found[] = await evaluate(chrome, s, `window.__deckLayout(${JSON.stringify(l)})`);
         for (const p of pages) for (const f of p.found) if (f.kind !== "cut" && f.kind !== "layout") lines.push(`第 ${p.n} 页 ${p.page}（${l}）：${f.text}`);
         const over: Overflow[] = await evaluate(chrome, s, overflowScript(l, SCALE));
@@ -76,6 +79,8 @@ export async function check(root: string, lang: string | null, say: (line: strin
         lines.push(...leftOver(deck, cut, l));
       }
     }
+    const sources = [...sourceTexts(root).values()].join("\n");
+    lines.push(...(await fontLines(chrome, s, asked, family => sources.includes(family))));
   } finally {
     await chrome.close();
     work.close(false);

@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { sha1 } from "../deck/serve.ts";
+import { sha1, stamps } from "../deck/serve.ts";
 import type { Info } from "./build.ts";
 import { DECK_FILE, type Deck } from "./deck.ts";
 import { filesUsed } from "./uses.ts";
@@ -11,15 +11,31 @@ export type Drawn = Seen & { readonly pages: readonly string[]; readonly frame: 
 
 export const revsOf = (root: string, files: readonly string[]) => Object.fromEntries(files.map(file => [file, sha1(readFileSync(join(root, file)))]));
 
+export class Contents {
+  private readonly known = new Map<string, { stamp: string; sha: string }>();
+
+  constructor(private readonly root: string) {}
+
+  of(path: string, stamp: string | undefined): string {
+    if (stamp === undefined) return "";
+    const known = this.known.get(path);
+    if (known?.stamp === stamp) return known.sha;
+    const at = join(this.root, path), sha = existsSync(at) ? sha1(readFileSync(at)) : "", now = stamps([at]).get(at);
+    if (now !== stamp) return now ?? "";
+    this.known.set(path, { stamp, sha });
+    return sha;
+  }
+}
+
 export class Drawing {
   static readonly none = new Drawing({ revs: {}, files: {}, web: {}, pages: [], frame: "" }, new Map(), {});
 
   private constructor(readonly drawn: Drawn, private readonly uses: ReadonlyMap<string, readonly string[]>, private readonly sources: Readonly<Record<string, string>>) {}
 
-  static of(deck: Deck, { web, frame }: Info, revs: Readonly<Record<string, string>>, stampOf: (path: string) => string): Drawing {
+  static of(deck: Deck, { web, frame }: Info, revs: Readonly<Record<string, string>>, contentOf: (path: string) => string): Drawing {
     const shelf = onDisk(deck.root), pages = deck.pages.map(page => `pages/${page.file}`);
     const uses = new Map([[DECK_FILE, filesUsed(shelf, deck.raw)], ...deck.pages.map((page, k) => [pages[k]!, filesUsed(shelf, page.raw)] as const)]);
-    const files = Object.fromEntries([...new Set([...uses.values()].flat())].map(path => [path, stampOf(path)]));
+    const files = Object.fromEntries([...new Set([...uses.values()].flat())].map(path => [path, contentOf(path)]));
     return new Drawing({ revs, files, web: Object.fromEntries(Object.entries(web).map(([path, source]) => [path, sha1(source)])), pages, frame }, uses, web);
   }
 

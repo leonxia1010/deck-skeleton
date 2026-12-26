@@ -145,6 +145,28 @@ describe("拼进单文件", () => {
   });
 });
 
+describe("网页块里的链接指到本机的文件", () => {
+  const LINKS = `<a href="report.html">一</a><a href="../files/plan.pdf#p2">二</a><a href="file:///tmp/x.pdf">三</a><svg><a xlink:href="deep/map.html">四</a></svg><map><area href="room.html"></map>`;
+  const FINE = `<a href="https://example.com">网</a><a href="//example.com/a">网</a><a href="#top">上</a><a href="mailto:a@example.com">信</a><a href="tel:123">话</a><a href="data:text/plain,1">数</a><a href="">空</a><a>没写</a>`;
+  const LOCAL = ["report.html", "../files/plan.pdf#p2", "file:///tmp/x.pdf", "deep/map.html", "room.html"];
+  const line = (from: string, to: string) => `注意，${from} 里有链接指到本机的文件 ${to}，发出去以后点不开。那个文件不会装进网页。改成网址，或者去掉这个链接`;
+  const linesIn = (out: string) => out.split("\n").filter(text => text.includes("里有链接指到"));
+
+  test("拼装逐个说出来，照样拼；网址、页内的、邮件、电话不说；套在里面的网页也看", () => {
+    const dir = deck([page(demo())], { ...FILES, [HTML]: `${DEMO}${LINKS}${FINE}<iframe src="in.html"></iframe>`, "assets/web/in.html": `<!doctype html><a href="other.html">里</a>`, "assets/web/report.html": "<p>报告</p>" });
+    const want = [...LOCAL.map(to => line(HTML, to)), line("assets/web/in.html", "other.html")];
+    expect(linesIn(said(dir, ["build", dir]))).toEqual(want);
+    expect(readFileSync(join(dir, "index.html"), "utf8")).not.toContain("报告");
+    put(dir, { [HTML]: `${DEMO}${FINE}` });
+    expect(linesIn(said(dir, ["build", dir]))).toEqual([]);
+  });
+
+  test.skipIf(!hasChrome())("查稿也说", () => {
+    const dir = deck([page(demo())], { ...FILES, [HTML]: `${DEMO}<a href="report.html">一</a>` });
+    expect(linesIn(said(dir, ["check", dir]))).toEqual([line(HTML, "report.html")]);
+  });
+});
+
 describe("写坏了报清楚，拼装和转 PPTX 都停下", () => {
   const at = "pages/01-p1.forge 的 zh 里的块 demo：";
   test.each<[string, Record<string, unknown>, Record<string, string>, string]>([

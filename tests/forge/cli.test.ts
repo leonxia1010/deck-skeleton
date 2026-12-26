@@ -119,6 +119,19 @@ test.skipIf(!hasChrome())("对内版转 PDF：说清讲稿不进 PDF，照它给
   expect(done.out).toContain("要带讲稿的用 pptx --version internal");
 });
 
+test.skipIf(!hasChrome())("转 PDF 的提醒看这一版给谁看，不看人群叫什么名字：给客户的不提醒，只给自己人的提醒", () => {
+  const dir = deck(), OURS = "这一份带着只给自己人的内容，不要发给客户";
+  const warns = (vid: string) => {
+    const done = forge(dir, "pdf", "--version", vid, "--lang", "zh");
+    expect([vid, done.code, done.err]).toEqual([vid, 0, ""]);
+    return done.out.includes(OURS);
+  };
+  writeFileSync(join(dir, "deck.json"), JSON.stringify({ versions: { client: { name: "客户", audience: "client", notes: false }, talk: { name: "讲者", audience: "client", notes: "team" }, team: { name: "团队", audience: "team", notes: "team" } } }));
+  expect([warns("client"), warns("talk"), warns("team")]).toEqual([false, false, true]);
+  writeFileSync(join(dir, "deck.json"), JSON.stringify({ versions: { external: { audience: "external" }, internal: { audience: "internal" } } }));
+  expect([warns("external"), warns("internal")]).toEqual([false, true]);
+});
+
 test("不加 --lang 每种语言出一个文件，对外版不带讲稿", () => {
   const dir = deck();
   expect(run(dir).code).toBe(0);

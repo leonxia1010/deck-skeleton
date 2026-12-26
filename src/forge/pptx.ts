@@ -1,5 +1,5 @@
 import { basename, join } from "node:path";
-import { keepIn } from "../deck/assets.ts";
+import { keepIn, outTo } from "../deck/assets.ts";
 import { exportName, versionName } from "../deck/config.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
@@ -25,6 +25,7 @@ export async function pptx(deck: Deck, view: Cut, langs: readonly string[], say:
     }
     const own = exportName(root, deck.config, view.file, lang, ".pptx"), file = output ?? join(root, own);
     if (output === undefined) keepIn(root, [own]);
+    else outTo(root, file);
     const { warnings } = renderDocument(validateDocument(markBaselines(doc) as JsonObject), file, root, assetDirs, root);
     applyBaselines(file);
     const panels = doc.panels as JsonObject[], memos = panels.filter(p => p.memo).length, ours = memos ? carriesNotes(basename(file)) : null;

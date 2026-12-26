@@ -12,6 +12,7 @@ export const ONLY_OURS = "只给自己人。发给客户的用不带讲稿的对
 export const carriesNotes = (file: string): string => `${file} 里带着讲稿，${ONLY_OURS}`;
 export const audiences = (versions: readonly Version[]): string[] => [...new Set(versions.map(v => v.audience))];
 export const noteAudiences = (versions: readonly Version[]): string[] => [...new Set(versions.flatMap(v => (v.notes === false ? [] : [v.notes])))];
+export const onlyOurs = (versions: readonly Pick<Version, "audience" | "notes">[], audience: string): boolean => audience === "internal" || !versions.some(v => v.audience === audience && v.notes === false);
 export const readerNames = (versions: readonly Version[], who: readonly string[]): string => who.flatMap(a => {
   const names = versions.filter(v => v.audience === a).map(v => v.name.zh || v.id);
   return names.length ? names : [a];

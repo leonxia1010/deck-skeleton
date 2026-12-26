@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
 import { DEFAULT_VERSIONS, readConfig, readRaw, type Config } from "../deck/config.ts";
-import { keepIn } from "../deck/assets.ts";
+import { keepIn, readIn } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { truthy } from "../python.ts";
@@ -38,10 +38,11 @@ export function isRaw(v: Json | undefined): v is Raw {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function readJson(path: string, label: string): Raw {
+function readJson(root: string, label: string): Raw {
   let data: Json;
+  readIn(root, label);
   try {
-    data = JSON.parse(readFileSync(path, "utf8"));
+    data = JSON.parse(readFileSync(join(root, label), "utf8"));
   } catch (e) {
     if (!(e instanceof SyntaxError)) throw e;
     return fail(`${label} 写坏了，不是合法的 JSON（${e.message}）`);
@@ -177,7 +178,7 @@ function notesIn(v: Json | undefined, where: string): Note[] {
 
 function readPage(root: string, file: string, langs: string[], given: Raw | undefined): { page: Page; lists: Raw[][] } {
   const label = `pages/${file}`;
-  const raw = given ?? readJson(join(root, "pages", file), label);
+  const raw = given ?? readJson(root, label);
   const hidden = flag(raw.hidden, false, `${label} 的 hidden`);
   const present: [string, Raw][] = [];
   for (const l of langs) {
@@ -223,15 +224,19 @@ export function pageFiles(root: string): string[] {
   return existsSync(dir) ? readdirSync(dir).filter(n => n.endsWith(".forge")).sort(byCodePoint) : [];
 }
 
-export function configOf(root: string, langs: string[], raw: Raw = readRaw(root) as Raw): Config {
+function ownConfig(root: string): Raw {
+  readIn(root, CONFIG_FILE);
+  return readRaw(root) as Raw;
+}
+
+export function configOf(root: string, langs: string[], raw: Raw = ownConfig(root)): Config {
   if (raw.langs !== undefined && JSON.stringify(raw.langs) !== JSON.stringify(langs)) fail(`deck.json 和 ${DECK_FILE} 的 langs 不一样。forge 版只看 ${DECK_FILE} 的，删掉 deck.json 里的 langs`);
   return readConfig(root, { ...raw, langs, versions: truthy(raw.versions) ? raw.versions! : VERSIONS });
 }
 
 export function loadDeck(root: string, importing = false, given: ReadonlyMap<string, Raw> = new Map(), files: readonly string[] = pageFiles(root)): Deck {
-  const path = join(root, DECK_FILE);
-  if (!existsSync(path)) fail(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
-  const raw = given.get(DECK_FILE) ?? readJson(path, DECK_FILE);
+  if (!existsSync(join(root, DECK_FILE))) fail(`${root} 里没有 ${DECK_FILE}，这里不是 forge 版的稿子目录`);
+  const raw = given.get(DECK_FILE) ?? readJson(root, DECK_FILE);
   if (raw.schema !== SCHEMA) fail(`${DECK_FILE} 的 schema 要写 "${SCHEMA}"`);
   const langs = langsIn(raw.langs);
   const theme = raw.theme ?? null;
