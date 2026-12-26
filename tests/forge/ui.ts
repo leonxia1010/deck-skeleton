@@ -473,8 +473,11 @@ export class Ui {
   chartColumns(): Promise<[left: number, width: number][][]> {
     return this.run(`${all("#rv .fe-chart-row")}.map(r => [...r.children].filter(n => !n.matches('.fe-chart-end')).map(n => n.getBoundingClientRect()).map(b => [Math.round(b.left), Math.round(b.width)]))`);
   }
-  focusChart(field: readonly [row: number, column: number] | "unit"): Promise<void> {
+  focusChart(field: readonly [row: number, column: number] | "unit" | "min" | "max"): Promise<void> {
     return this.run(`${one(`#rv [data-field="chart ${field}"]`)}.focus()`);
+  }
+  chartScale(): Promise<string[]> {
+    return this.run(`${all('#rv :is([data-field="chart min"], [data-field="chart max"])')}.map(n => n.value || n.placeholder)`);
   }
   chartFocus(): Promise<string | null> {
     return this.run(`document.activeElement.dataset.field ? document.activeElement.value : null`);

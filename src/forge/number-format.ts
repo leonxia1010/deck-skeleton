@@ -1,4 +1,4 @@
-type Format = Readonly<{ prefix: string; pattern: string; suffix: string; percent: boolean; start: number; end: number }>;
+type Format = Readonly<{ prefix: string; pattern: string; suffix: string; percent: boolean; end: number }>;
 
 const PIECE = /"([^"]*)"?|\\([^])|([^])/g;
 const NUMBER = /general|[#0,]*0(?:\.[0#]+)?|#(?:,##)?#?(?:\.[0#]+)?/i;
@@ -18,7 +18,7 @@ function read(code: string): Format | null {
   const found = NUMBER.exec(bare);
   if (!found) return null;
   const [pattern] = found, from = found.index, to = from + pattern.length;
-  return { prefix: shown.slice(0, from), pattern, suffix: shown.slice(to), percent: bare.includes("%", to), start: spots[from]!, end: spots[to - 1]! + 1 };
+  return { prefix: shown.slice(0, from), pattern, suffix: shown.slice(to), percent: bare.includes("%", to), end: spots[to - 1]! + 1 };
 }
 
 const plain = (value: number) => String(Number(value.toPrecision(10)));
@@ -36,8 +36,11 @@ export function formatNumber(value: number, code: string): string {
 
 export const unitOf = (code: string): string => read(code)?.suffix ?? "";
 
+export const isPercent = (code: string): boolean => read(code)?.percent ?? false;
+
 export function withUnit(code: string, unit: string): string {
   if (unitOf(code) === unit) return code;
-  const format = read(code), head = !format ? GENERAL : format.percent ? code.slice(0, format.start) + GENERAL : code.slice(0, format.end);
-  return head + (unit ? `"${unit}"` : "");
+  const format = read(code), head = format ? code.slice(0, format.end) : GENERAL, stays = format?.percent && unit.startsWith("%");
+  const words = stays ? unit.slice(1) : unit;
+  return head + (stays ? "%" : "") + (words ? `"${words}"` : "");
 }

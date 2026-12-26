@@ -237,6 +237,83 @@ describe("图表改不成的时候", () => {
 });
 
 describe("写死的刻度", () => {
+  const sized = (y: Block, more: Block = {}): Block => plain({ axes: { y: { stroke: "none", ...y } }, series: ["直营", "加盟"].map(value => ({ value, labels: true })), ...more });
+  const scale = (deck: Service, lang = "zh") => chartOf(deck.dir, "chart", lang).axes.y;
+  const limits = (xml: string | undefined) => ["min", "max"].map(edge => Number(new RegExp(`<c:${edge} val="([^"]+)"`).exec(xml!)?.[1] ?? NaN));
+  const heights = async (deck: Service): Promise<number[]> => {
+    const { body } = await deck.post("/api/preview", { file: SALES, ops: [] });
+    return select(body.secs[0], `.b[data-id="chart"] rect`).map(({ attrs }) => Number(attrs.height)).filter(height => height > 10);
+  };
+
+  test("填一个比写死的最大值还大的数：刻度放开，柱子画得全，网页和 PPTX 一样；撤销一个字节不差", () =>
+    Service.use(async deck => {
+      const before = deck.text(SALES);
+      expect((await edit(deck, { key: "cell", cell: [2, 1], value: 80 })).body.change.what).toBe("「二季度」的「直营」从 23 改成 80，刻度的最大值从 40 改成自动");
+      expect(LANGS.map(lang => scale(deck, lang))).toEqual([{ stroke: "none", min: 0 }, { stroke: "none", min: 0 }]);
+      const [first, second] = await heights(deck);
+      expect(second! / first!).toBeCloseTo(80 / 21, 1);
+      expect(limits(exported(deck.dir).charts[0]!.axis)).toEqual([0, NaN]);
+      await undone(deck, before);
+      await edit(deck, { key: "cell", cell: [2, 1], value: -8 });
+      expect(scale(deck)).toEqual({ stroke: "none", max: 40 });
+      await undone(deck, before);
+      await edit(deck, { key: "cell", cell: [2, 1], value: 40 });
+      expect(scale(deck)).toEqual({ stroke: "none", min: 0, max: 40 });
+    }, dir => put(dir, sized({ min: 0, max: 40 }))));
+
+  test("堆叠的柱子按摞起来的总数算；换成堆叠以后装不下，刻度也放开", () =>
+    Service.use(async deck => {
+      await edit(deck, { key: "cell", cell: [1, 1], value: 25 });
+      expect(scale(deck)).toEqual({ stroke: "none", max: 61 });
+      await edit(deck, { key: "cell", cell: [1, 1], value: 30 });
+      expect(chartOf(deck.dir).axes.y).toEqual({ stroke: "none" });
+      put(deck.dir, sized({ max: 40 }, { type: "line", stacked: true }));
+      expect((await edit(deck, { key: "type", value: "bar" })).body.change.what).toBe("换成柱状图，刻度的最大值从 40 改成自动");
+      put(deck.dir, sized({ max: 1 }, { stacked: "percent" }));
+      await edit(deck, { key: "cell", cell: [1, 1], value: 500 });
+      expect(scale(deck)).toEqual({ stroke: "none", max: 1 });
+    }, dir => put(dir, sized({ max: 61 }, { stacked: true }))));
+
+  test("刻度能改、能清空成自动，两种语言一起；清空后不留空壳", () =>
+    Service.use(async deck => {
+      const before = deck.text(SALES);
+      expect((await edit(deck, { key: "axis", edge: "max", value: 60 })).body.change.what).toBe("刻度的最大值从自动改成 60");
+      expect(LANGS.map(lang => chartOf(deck.dir, "chart", lang).axes)).toEqual([{ y: { max: 60 } }, { y: { max: 60 } }]);
+      expect(limits(exported(deck.dir).charts[0]!.axis)).toEqual([NaN, 60]);
+      expect(await drawnWords(deck)).toEqual(expect.arrayContaining(["60"]));
+      await edit(deck, { key: "axis", edge: "min", value: 20 });
+      expect(limits(exported(deck.dir).charts[0]!.axis)).toEqual([20, 60]);
+      await edit(deck, { key: "axis", edge: "min", value: null });
+      expect((await edit(deck, { key: "axis", edge: "max", value: null })).body.change.what).toBe("刻度的最大值从 60 改成自动");
+      expect([chartOf(deck.dir), deck.text(SALES)]).toEqual([plain(), before]);
+      expect((await edit(deck, { key: "axis", edge: "max", value: null })).body.change).toBe(null);
+    }, dir => put(dir, plain())));
+
+  test("刻度装不下图里的数、写反了、不是数字，都不收", () =>
+    Service.use(async deck => {
+      const before = deck.text(SALES);
+      for (const [edge, value, why] of [
+        ["max", 33, "刻度只到 33，画不全：「二季度」是 34，「三季度」是 36。填大一点，或者清空，让它按数自己定"],
+        ["min", 22, "刻度从 22 开始，画不全：「一季度」是 21。填小一点，或者清空，让它按数自己定"],
+        ["max", 5, "刻度要从小到大写，现在最小值 10 不比最大值 5 小"],
+        ["max", "很多", "「很多」不是数字。这里只填数字，单位写在「单位」里"],
+      ] as const) {
+        const done = await edit(deck, { key: "axis", edge, value });
+        expect([edge, value, done.status, done.body.error]).toEqual([edge, value, 409, why]);
+      }
+      expect((await edit(deck, { key: "axis", edge: "left", value: 1 })).status).toBe(400);
+      expect((await edit(deck, { key: "axis", edge: "max" })).status).toBe(400);
+      expect(deck.text(SALES)).toBe(before);
+    }, dir => put(dir, plain({ axes: { y: { min: 10 } } }))));
+
+  test("手写的刻度本来就截着一根柱子：别的照样能改，刻度能放大一点，不能截得更多", () =>
+    Service.use(async deck => {
+      expect((await edit(deck, { key: "labels", value: false })).status).toBe(200);
+      expect((await edit(deck, { key: "axis", edge: "max", value: 35.5 })).status).toBe(200);
+      expect((await edit(deck, { key: "axis", edge: "max", value: 33 })).status).toBe(409);
+      expect(scale(deck)).toEqual({ stroke: "none", max: 35.5 });
+    }, dir => put(dir, sized({ max: 35 }))));
+
   test("最大值不在格子上时，刻度停在它下面一格，不画到图外面去", () => {
     const ticks = (horizontal: boolean, max: number) => {
       const { sections: [html] } = web([{ chart: { type: "bar", horizontal, axes: { y: { min: 0, max } }, data: { table: [["k", "v"], ["q", 5]] } }, chart_engine: "mso", bbox: [0, 0, 280, 230], st: "10pt" }]);
@@ -244,4 +321,45 @@ describe("写死的刻度", () => {
     };
     expect([ticks(false, 15), ticks(true, 15), ticks(false, 7.5), ticks(false, 16)]).toEqual([14, 14, 7, 16]);
   });
+});
+
+describe("百分数的单位", () => {
+  const SHARE = [["季度", "直营", "加盟"], ["一季度", 0.45, 0.07], ["二季度", 0.5, 0.123]];
+  const share = (more: Block = {}, formats = ["", "0%", "0.0%"]): Block => plain({ data: { table: structuredClone(SHARE), col_formats: formats }, series: ["直营", "加盟"].map(value => ({ value, labels: true })), ...more });
+  const numbers = async (deck: Service) => (await drawnWords(deck)).filter(word => /^\d/.test(word));
+
+  test("给百分数换单位，图上的数不变，只换后面的字：45% 变成 45万元，文件、页面、PPTX 都是 45", () =>
+    Service.use(async deck => {
+      const before = deck.text(SALES), was = await numbers(deck);
+      expect(was).toEqual(expect.arrayContaining(["45%", "50%", "7.0%", "12.3%"]));
+      expect((await edit(deck, { key: "unit", value: "万元" })).body.change.what).toBe("单位改成「万元」，原来的 0.45 记成 45");
+      expect(await numbers(deck)).toEqual(was.map(word => word.replace("%", "万元")));
+      expect(cells(deck.dir)).toEqual([["季度", "直营", "加盟"], ["一季度", 45, 7], ["二季度", 50, 12.3]]);
+      const { formats, values, axis } = exported(deck.dir).charts[0]!;
+      expect([formats, values]).toEqual([['0"万元"', '0.0"万元"'], [[45, 50], [7, 12.3]]]);
+      expect(axis).toContain('<c:max val="60');
+      await edit(deck, { key: "unit", value: "%" });
+      expect(await numbers(deck)).toEqual(was);
+      await deck.post("/api/undo");
+      await undone(deck, before);
+      await edit(deck, { key: "unit", value: "" });
+      expect(await numbers(deck)).toEqual(was.map(word => word.replace("%", "")));
+      await undone(deck, before);
+      await edit(deck, { key: "unit", value: "%以上" });
+      expect([await numbers(deck), cells(deck.dir)]).toEqual([was.map(word => `${word}以上`), SHARE]);
+    }, dir => put(dir, share({ axes: { y: { max: 0.6 } } }))));
+
+  test("百分号只写在标签上的饼图也一样", () =>
+    Service.use(async deck => {
+      await edit(deck, { key: "unit", value: "万元" });
+      expect(await numbers(deck)).toEqual(["45万元", "50万元"]);
+      expect(exported(deck.dir).charts[0]!.values).toEqual([[45, 50]]);
+    }, dir => put(dir, { type: "pie", series: [{ value: "直营", labels: { format: "0%" } }], data: { table: SHARE.map(row => row.slice(0, 2)) } })));
+
+  test("一张图里又有金额又有百分数：单位只加在金额上，百分数还是百分数", () =>
+    Service.use(async deck => {
+      await edit(deck, { key: "unit", value: "万元" });
+      expect(cells(deck.dir)).toEqual(SHARE);
+      expect(exported(deck.dir).charts[0]!.formats).toEqual(['General"万元"', "0.0%"]);
+    }, dir => put(dir, share({}, ["", "", "0.0%"]))));
 });

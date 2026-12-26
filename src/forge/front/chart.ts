@@ -1,5 +1,5 @@
-import { label } from "../../pptx/chart-data.ts";
-import { type ChartEdit, chartIn, type Kind, KINDS, labelled, readChart, unitIn, type View, whyNotChart } from "../chart-edit.ts";
+import { label, ROUND } from "../../pptx/chart-data.ts";
+import { type ChartEdit, chartIn, type Edge, type Kind, KINDS, labelled, readChart, unitIn, type View, whyCut, whyNotChart } from "../chart-edit.ts";
 import { refKey, refOf } from "./address.js";
 import { act, opFor, rawOf, whenDrawn } from "./doc.js";
 import { el } from "./dom.js";
@@ -82,6 +82,18 @@ function grid(node: Block, { kind, header, rows, drawn }: View): HTMLElement {
   );
 }
 
+function scaleOf(node: Block, view: View): HTMLElement[] {
+  if (ROUND.has(view.kind)) return [];
+  const end = (edge: Edge, name: string, before: string) => {
+    const now = view.limits[edge], input = typed(node, `chart ${edge}`, name, now === null ? "" : `${now}`, text => ({ key: "axis", edge, value: numberIn(text) }));
+    input.placeholder = "自动";
+    input.inputMode = "decimal";
+    return part("label", "fe-field", el("em", "", before), input);
+  };
+  const why = [...wrong(node, "chart min"), ...wrong(node, "chart max")], cut = why.length ? null : whyCut(view);
+  return [row("刻度", part("div", "fe-two", end("min", "刻度的最小值", "从"), end("max", "刻度的最大值", "到"))), ...why, ...(cut ? [el("p", "fe-wrong", cut)] : [])];
+}
+
 export function chartFacts(node: Block): HTMLElement[] {
   const view = readChart(chartOf(node));
   if (!view) return [];
@@ -97,7 +109,7 @@ export function chartFacts(node: Block): HTMLElement[] {
     return button;
   });
   return [
-    section("图表", [row("类型", segment(...kinds)), ...wrong(node, "chart type"), row("单位", part("label", "fe-field", measure)), ...wrong(node, "chart unit"), row("标数", marks)]),
+    section("图表", [row("类型", segment(...kinds)), ...wrong(node, "chart type"), row("单位", part("label", "fe-field", measure)), ...wrong(node, "chart unit"), ...scaleOf(node, view), row("标数", marks)]),
     section("数据", [grid(node, view)], symbol("plus", "加一个类别", () => added(node, { key: "category-add" }, fieldAt(view.rows.length + 1, 0)))),
   ];
 }
