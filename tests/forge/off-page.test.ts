@@ -112,7 +112,7 @@ describe("放在页面外面的块出现在哪些文件里", () => {
   });
 
   test.skipIf(!hasChrome())("查稿：整个在外面的不报，伸出去一半的照样报", () => {
-    expect(forge(dir, "check")).toContain("版面查完：没有字超出框、叠住、超出画布的");
+    expect(forge(deck([...BLOCKS, { id: "blank", tbox: "第一条依据", bbox: [1000, 300, 200, 30] }]), "check")).toContain("版面查完：没有字超出框、叠住、超出画布的");
     const half = forge(deck([...BLOCKS, { id: "half", tbox: "伸出去一半的一行字", bbox: [880, 300, 300, 40] }]), "check");
     expect(half).toContain("的字有一部分在画布外面");
     expect(mentions(half)).toEqual([]);
