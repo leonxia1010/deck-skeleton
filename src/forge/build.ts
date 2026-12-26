@@ -37,6 +37,7 @@ const BUNDLED = basename(import.meta.dir) === "skeleton";
 export const FRONT = BUNDLED ? import.meta.dir : join(import.meta.dir, "..", "..", "skill", "skeleton");
 const FINAL_MARK = /\sdata-(?:(?:page-)?for=|off=")/;
 const CJK = /[　-〿一-鿿＀-￯]+/g;
+const AWAY = new HTMLRewriter().on("[data-off]", { element: el => void el.remove() });
 const DEV_STYLE = ["guides.css", "versions.css"];
 const DEV_SCRIPT = ["guides.js", "versions.js"];
 const WEB = "window.DECK.web={{WEB}};";
@@ -265,7 +266,7 @@ function report(deck: Deck, name: string, out: string, info: Info, say: (line: s
   for (const l of langs) {
     if (!l.toLowerCase().startsWith("en")) continue;
     info.byLang.get(l)!.forEach((sec, k) => {
-      let body = sec.replace(PLACEHOLDER_LABEL, " ").replace(/<[^>]+>/g, " ");
+      let body = AWAY.transform(sec).replace(PLACEHOLDER_LABEL, " ").replace(/<[^>]+>/g, " ");
       for (const keep of deck.config.keepCJK) body = body.replaceAll(keep, "");
       const left = body.match(CJK);
       if (left) say(`注意，英文第 ${k + 1} 页（${shownNames[k]}）还有中文：${left.join(" ")}`);

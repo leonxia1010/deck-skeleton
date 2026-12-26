@@ -96,9 +96,66 @@ describe("放在页面外面的块出现在哪些文件里", () => {
     expect(out).not.toContain("超出画布");
   });
 
-  test("组里只有一块在外面，整组还是页面上的，外面那块照样进文件", () => {
-    const half = deck([{ id: "mix", group: [{ id: "in", rect: "", bbox: [900, 0, 40, 40] }, { id: "out", tbox: SECRET, bbox: [1000, 0, 100, 40] }] }]);
-    expect(readFileSync(join(half, /已拼好 (\S+\.html)/.exec(forge(half, "build", "--final"))![1]!), "utf8")).toContain(SECRET);
+  const whole = (path: string) => Object.entries(unzipSync(readFileSync(path))).map(([name, data]) => name + strFromU8(data, true)).join("\n");
+  const sent = (from: string) => readFileSync(join(from, /已拼好 (\S+\.html)/.exec(forge(from, "build", "--final"))![1]!), "utf8");
+  const rect = (id: string, bbox: number[], more: Raw = {}): Raw => ({ id, rect: "", bbox, fill: "#336699", ...more });
+  const word = (bbox: number[], more: Raw = {}): Raw => ({ id: "out", tbox: SECRET, bbox, ...more });
+
+  test("组里只有一块在外面，整组够得着页面：外面那块哪份给人看的文件里都没有，页面上那块还在原处；带讲稿的 PPTX 里两块都在，也不报超出画布", () => {
+    const half = deck([{ id: "mix", group: [rect("in", [900, 0, 40, 40]), word([1000, 0, 100, 40])] }]);
+    expect([sent(half).includes('data-id="in"'), sent(half).includes(SECRET)]).toEqual([true, false]);
+    const outgoing = made(forge(half, "pptx"));
+    expect([whole(outgoing).includes(SECRET), shapesIn(outgoing)]).toEqual([false, { in: [900, 0, 40, 40] }]);
+    const ours = forge(half, "pptx", "--version", "internal");
+    expect(shapesIn(made(ours))).toEqual({ in: [900, 0, 40, 40], out: [1000, 0, 100, 40] });
+    expect(ours).not.toContain("超出画布");
+    expect(readFileSync(join(half, (forge(half, "build"), "index.html")), "utf8")).toContain(SECRET);
+  });
+
+  test("组里的几块都在外面，只是分在页面两边：整组都不进", () => {
+    const apart = deck([rect("seen", [0, 0, 10, 10]), { id: "mix", group: [rect("left", [-200, 0, 100, 40]), word([1000, 0, 100, 40])] }]);
+    expect([sent(apart).includes(SECRET), sent(apart).includes('data-id="mix"')]).toEqual([false, false]);
+    expect(Object.keys(shapesIn(made(forge(apart, "pptx"))))).toEqual(["seen"]);
+  });
+
+  test.each<[string, Raw, number[], boolean]>([
+    ["整组一起缩放的组，块的位置从组的左上角算", {}, [100, 0, 100, 40], false],
+    ["同一块，组往左放就在页面上", { bbox: [700, 100, 300, 200] }, [100, 0, 100, 40], true],
+    ["组转了 180 度，右边那块转到左边，回到页面上", { rot: 180 }, [200, 160, 100, 40], true],
+    ["组转了 180 度，左边那块转到右边外面", { rot: 180 }, [0, 0, 100, 40], false],
+    ["组左右翻过，右边那块翻到左边，回到页面上", { flip: "h" }, [200, 0, 100, 40], true],
+    ["组里再套一个组，位置一层层加", { nested: true }, [60, 0, 100, 40], false],
+  ])("%s", (_, { nested, ...more }, bbox, inside) => {
+    const out = word(bbox), kids = nested ? [{ id: "deep", local_coord: true, bbox: [50, 0, 200, 40], group: [out] }] : [out];
+    const local = deck([{ id: "mix", local_coord: true, bbox: [900, 100, 300, 200], group: [rect("in", [0, 80, 300, 40]), ...kids], ...more }]);
+    expect(sent(local)).toContain('data-id="in"');
+    expect([sent(local).includes(SECRET), whole(made(forge(local, "pptx"))).includes(SECRET)]).toEqual([inside, inside]);
+    expect(whole(made(forge(local, "pptx", "--version", "internal")))).toContain(SECRET);
+  });
+
+  test("平滑切换：组里的一块在后一页挪到外面，剩下那块照样配成一对，从原来的位置滑过去", () => {
+    const pages = deck([{ id: "mix", group: [rect("in", [100, 100, 40, 40]), word([200, 100, 100, 40])] }]);
+    writeFileSync(join(pages, "pages/02-next.forge"), JSON.stringify({ transition: "morph", zh: { blocks: [{ id: "mix", group: [rect("in", [700, 100, 40, 40]), word([1000, 100, 100, 40])] }] } }));
+    const slides = readPptx(made(forge(pages, "pptx"))).slides.map(({ shapes }) => shapes.map(({ name, x }) => [name, x]));
+    expect(slides).toEqual([[["!!in", 100], ["!!out", 200]], [["!!in", 700]]]);
+    const [first, second] = sent(pages).split("<section ").slice(1);
+    expect([first!.includes(SECRET), second!.includes(SECRET), second!.includes('data-id="in"')]).toEqual([true, false, true]);
+  });
+
+  test("停在英文页外面的中文提醒不算「英文页还有中文」：整块的、在组里的都不算；页面上的中文照旧提醒", () => {
+    const from = tempDir("forge-off-en-"), blocks = [
+      { id: "seen", tbox: "Plan", bbox: [56, 52, 600, 40] }, { id: "word", tbox: "别忘了换图", bbox: [1000, 100, 300, 40] },
+      { id: "mix", group: [rect("in", [900, 0, 40, 40]), { id: "note", tbox: "先问小王", bbox: [1000, 0, 100, 40] }] },
+    ];
+    const write = (more: Raw[]) => writeFileSync(join(from, "pages/01-plan.forge"), JSON.stringify({ zh: { blocks: [] }, en: { blocks: [...blocks, ...more] } }));
+    mkdirSync(join(from, "pages"));
+    writeFileSync(join(from, "deck.json"), JSON.stringify({ title: "试稿" }));
+    writeFileSync(join(from, "deck.forge"), JSON.stringify({ schema: "deck.v1", width: 960, height: 540, langs: ["zh", "en"] }));
+    write([]);
+    expect(forge(from, "build")).not.toContain("还有中文");
+    write([{ id: "left", tbox: "还剩中文", bbox: [56, 200, 300, 40] }]);
+    expect(forge(from, "build").match(/还有中文：.*/g)).toEqual(["还有中文：还剩中文"]);
+    expect(readFileSync(join(from, "index.html"), "utf8")).toContain("别忘了换图");
   });
 
   test.skipIf(!hasChrome())("PDF 里没有：同一段字放回页面里就搜得到", () => {
