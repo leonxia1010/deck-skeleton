@@ -35,7 +35,7 @@ bun skeleton/cli.js build --version internal
 # 本地服务：看稿、写批注；在这台电脑上打开时能双击改字，保存才写进 forge 文件。改了 forge 文件不用再拼，开着的页面自己换上改过的那几页
 bun skeleton/cli.js serve
 
-# 查版面：字超出自己的框（报页、块 id、超出多少）、字压着字、字超出画布、字号太小。整个放在页面外面的块不查。只报不改，要本机有 Chrome
+# 查版面：字超出自己的框（报页、块 id、超出多少）、字压着字、字超出画布、字号太小。只报不改，要本机有 Chrome
 bun skeleton/cli.js check
 
 # 转 PPTX：一种语言一个文件，放在稿子目录。只出一种加 --lang en，换位置加 -o
