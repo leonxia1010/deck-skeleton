@@ -306,6 +306,13 @@ const charts = (parts: readonly string[]) => made(
 );
 
 describe("PowerPoint 自己的图表", () => {
+  test("空着的点上删掉的标签本来就不标数，不点名；别的点上删掉的照样点名", () => {
+    const area = (at: number) => `<c:areaChart><c:grouping val="standard"/><c:ser><c:idx val="0"/>${strings("tx", ["门店"])}<c:dLbls><c:dLbl><c:idx val="${at}"/><c:delete val="1"/></c:dLbl><c:showVal val="1"/></c:dLbls>${strings("cat", ["甲", "乙", "丙"])}<c:val><c:numRef><c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="2"><c:v>3</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser></c:areaChart>${AXES}`;
+    const back = charts([chartPart(area(1)), chartPart(area(2))]);
+    expect(back.out.split("\n").filter(line => line.includes("单独改过的标签")).map(line => line.includes("第 2 页"))).toEqual([true]);
+    expect(((back.pages[0]!.zh.blocks as Raw[])[0]!.chart as Raw).series).toEqual([{ value: "门店", labels: true }]);
+  });
+
   test("数字取存下来的那份：空的点、数字格式、重名和没名字的数据、日期类别、标题、图例、标签、轴；没搬的几样点名", () => {
     const bar = `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${[
       `<c:ser><c:idx val="0"/>${strings("tx", ["门店"])}${paint("FF0000")}<c:dPt><c:idx val="1"/>${paint("00FF00")}</c:dPt><c:dLbls><c:numFmt formatCode="0.0" sourceLinked="0"/><c:dLblPos val="inEnd"/><c:showVal val="1"/></c:dLbls>${numbers("cat", ["45292", "45323", "45352"], "yyyy/m")}${numbers("val", ["8.5", "", "12"], "0.0")}</c:ser>`,

@@ -246,8 +246,12 @@ const showsAny = (labels: Element) => !flag(find(labels, "c:delete")) && SHOWN.s
 const LABELS = (line: boolean) => rule("numFmt showVal showCatName showSerName showPercent showBubbleSize separator showLeaderLines leaderLines delete dLbl", {
   children: { spPr: dressed("标签"), txPr: written, dLblPos: valued(line ? "r" : "outEnd inEnd ctr bestFit", "标签的位置"), showLegendKey: set("标签里的图例色块"), extLst: node => ([...walk(node)].some(kid => kid.localName === "showDataLabelsRange" && flag(kid)) ? "标签里取自单元格的字" : null) },
 });
+function onBlank(label: Element, series: Element): boolean {
+  const values = find(series, "c:val"), at = value(label, "c:idx", "");
+  return flag(find(label, "c:delete")) && !!values && ![...walk(values)].some(kid => kid.localName === "pt" && kid.getAttribute("idx") === at);
+}
 const labels = (line: boolean) => (node: Element): string[] => {
-  const [shown, single] = [showsAny(node), findAll(node, "c:dLbl")];
+  const [shown, single] = [showsAny(node), findAll(node, "c:dLbl").filter(label => !onBlank(label, node.parentNode as Element))];
   return [...(single.length && (shown || single.some(showsAny)) ? ["单独改过的标签"] : []), ...(shown ? unread([node], LABELS(line)) : [])];
 };
 
