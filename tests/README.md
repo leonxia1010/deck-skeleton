@@ -69,5 +69,6 @@ test("页面上改一个字", async () => {
 - `upgrade(目录)`：升级一份稿子，回 `{ code, out, err }`。
 - 转 PPT：`pptx --keep` 会在输出里写「中间文件在 …」，那个目录里有每种语言的 `.forge`（JSON）和截的图。转出来的 PPTX 用 `tests/pptx.ts` 的 `readPptx` 读回每页的形状、字、讲稿和参考线，`compare(对照, 转出来)` 逐个形状比，回差了的地方。
 - 真稿子：`topptx.test.ts` 的 `Sample` 和 `Round1` 从 `tests/samples.local.json`（不进仓库）读真稿子和对照 PPTX 在本机的位置。在 worktree 里跑时，这份清单不在 worktree 里，就读主仓库的那份（`scripts/decks.ts` 的 `SAMPLES`）。清单或清单里的文件不在，这两组跳过，并打一行说跳过了哪组、为什么。真稿子先拷到临时目录再跑命令，原件不动。
+- 老稿子：`tests/fixtures/forge/old-deck/` 是 0.22.0 建的一份小稿子，`drawn/` 是 0.22.0 画出来的网页和 PPTX。`old-deck.test.ts` 升级它，再画一遍，和 `drawn/` 比。有意改了画法，跑 `bun tests/forge/old-deck.ts` 重存 `drawn/`，看 `git diff` 里是不是只有想改的。要用别的版本画，后面写那一版的 `cli.js`。
 - 超时：每个测试和钩子默认 120 秒，`tests/setup.ts` 在每个测试文件开头加上，新文件不用自己设。
 - 实在从外面看不到的，写进 `tests/not-black-box.md`，写明由什么兜着。

@@ -1,0 +1,20 @@
+{
+  "transition": "fade",
+  "master": false,
+  "bg_color": "#bg2",
+  "zh": {
+    "title": "图表",
+    "blocks": [
+      {"chart": {"type": "bar", "data": {"table": [["季度", "去年", "今年"], ["一季度", 8.2, 9], ["二季度", 9.1, 11.4], ["三季度", 10, 14]], "col_formats": ["", "0.0", "0.0"]}, "series": [{"value": "去年", "fill": "#66tx2"}, {"value": "今年", "labels": {"position": "outside", "format": "0.0"}, "points": [{"index": 2, "fill": "#accent4"}]}], "legend": {"position": "bottom"}}, "bbox": [40, 40, 270, 190], "st": "10pt, #tx2", "id": "chart1"},
+      {"chart": {"type": "line", "data": {"table": [["季度", "去年", "今年"], ["一季度", 8.2, 9], ["二季度", 9.1, 11.4], ["三季度", 10, 14]], "col_formats": ["", "0.0", "0.0"]}, "series": [{"value": "去年", "marker": true}, "今年"]}, "bbox": [330, 40, 270, 190], "st": "10pt, #tx2", "id": "chart2"},
+      {"chart": {"type": "area", "data": {"table": [["季度", "去年", "今年"], ["一季度", 8.2, 9], ["二季度", 9.1, 11.4], ["三季度", 10, 14]]}}, "bbox": [620, 40, 270, 190], "st": "10pt, #tx2", "id": "chart3"},
+      {"chart": {"type": "bar", "data": {"table": [["季度", "去年", "今年"], ["一季度", 8.2, 9], ["二季度", 9.1, 11.4], ["三季度", 10, 14]], "col_formats": ["", "0.0", "0.0"]}, "horizontal": true, "stacked": true}, "bbox": [40, 280, 270, 190], "st": "10pt, #tx2", "id": "chart4"},
+      {"chart": {"type": "pie", "data": {"table": [["季度", "去年", "今年"], ["一季度", 8.2, 9], ["二季度", 9.1, 11.4], ["三季度", 10, 14]], "col_formats": ["", "0.0", "0.0"]}, "series": [{"value": "今年", "labels": true}]}, "bbox": [330, 280, 270, 190], "st": "10pt, #tx2", "id": "chart5"},
+      {"chart": {"type": "doughnut", "data": {"table": [["季度", "去年", "今年"], ["一季度", 8.2, 9], ["二季度", 9.1, 11.4], ["三季度", 10, 14]], "col_formats": ["", "0.0", "0.0"]}, "legend": {"position": "right"}}, "bbox": [620, 280, 270, 190], "st": "10pt, #tx2", "id": "chart6"}
+    ]
+  },
+  "en": {
+    "title": "Charts",
+    "blocks": []
+  }
+}
