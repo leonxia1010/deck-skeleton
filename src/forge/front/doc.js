@@ -826,15 +826,16 @@ export function preview(file, again) {
   }
   waiting++;
   return ask.then(function (res) {
-    answered();
+    var bad = res.code !== 200 || res.body.failed;
+    if (!bad || asked[file] !== n || sending) answered();
     if (asked[file] !== n) return;
     if (sending) { held[file] = 1; return; }
-    if (res.code !== 200 || res.body.failed) return follow().then(function (moved) {
+    if (bad) return follow().then(function (moved) {
       var now = disk.filter(function (f) { return nameIn(f) === nameIn(file); })[0] || file;
       if (now !== file || moved && res.code === 200) return preview(now);
       if (res.code === 200) return turnedDown(res);
       host.toast(res.body.error || t('预览没出来', 'Preview failed'), 5000);
-    });
+    }).finally(answered);
     if (!sent) { apply(res.body, at); return; }
     res.body.added.forEach(function (x) { var o = sent.ops[x.at]; if (x.ids) o.ids = o.ids || x.ids; else o.id = o.id || x.id; });
     work[file] = mine.length || ops.some(isRename) ? res.body.raw : null;
