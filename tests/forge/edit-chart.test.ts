@@ -363,3 +363,43 @@ describe("百分数的单位", () => {
       expect(exported(deck.dir).charts[0]!.formats).toEqual(['General"万元"', "0.0%"]);
     }, dir => put(dir, share({}, ["", "", "0.0%"]))));
 });
+
+describe("撤销带不回画不出来的图", () => {
+  const COLUMN = { data: { table: [["季度", "直营"], ["一季度", 21], ["二季度", 23]] } };
+  const id = async (done: ReturnType<typeof edit>) => (await done).body.change.id;
+
+  test("单独撤更早的「换类型」，图里已经有负数：不撤，说清为什么；负数改掉以后就能撤", () =>
+    Service.use(async deck => {
+      const type = await id(edit(deck, { key: "type", value: "bar" }));
+      await edit(deck, { key: "cell", cell: [2, 1], value: -3 });
+      const before = deck.text(SALES), refused = await deck.post("/api/undo", { id: type });
+      expect([refused.status, refused.body.error]).toEqual([409, "撤销以后 sales 这一页的图表画不对，没撤销：饼图画不了负数，「二季度」是 -3。改成 0 或正数，或者用别的图"]);
+      expect(deck.text(SALES)).toBe(before);
+      await edit(deck, { key: "cell", cell: [2, 1], value: 3 });
+      expect((await deck.post("/api/undo", { id: type })).status).toBe(200);
+      expect([chartOf(deck.dir).type, cells(deck.dir)[2]]).toEqual(["pie", ["二季度", 3]]);
+    }, dir => put(dir, plain({ type: "pie", ...COLUMN }))));
+
+  test("外面写进一个负数以后按顺序撤销、重做，一样不带回来", () =>
+    Service.use(async deck => {
+      const minus = (value: number) => deck.outside(SALES, raw => LANGS.forEach(lang => (named(raw[lang].blocks, "chart").chart.data.table[2][1] = value)));
+      await edit(deck, { key: "type", value: "bar" });
+      minus(-3);
+      expect((await deck.post("/api/undo")).status).toBe(409);
+      minus(23);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      put(deck.dir, plain({ ...COLUMN }));
+      await edit(deck, { key: "type", value: "doughnut" });
+      await deck.post("/api/undo");
+      minus(-3);
+      expect((await deck.post("/api/redo")).body.error).toBe("重做以后 sales 这一页的图表画不对，没重做：环形图画不了负数，「二季度」是 -3。改成 0 或正数，或者用别的图");
+    }, dir => put(dir, plain({ type: "pie", ...COLUMN }))));
+
+  test("手写的稿子本来就是带负数的饼图：换过类型照样能撤回去，没记过的旧历史也能", () =>
+    Service.use(async deck => {
+      const before = deck.text(SALES);
+      await edit(deck, { key: "type", value: "bar" });
+      rewrite(deck.dir, "review/changes.json", history => history.applied.forEach((change: Block) => delete change.flaws));
+      await undone(deck, before);
+    }, dir => put(dir, plain({ type: "pie", data: { table: [["季度", "直营"], ["一季度", 21], ["二季度", -3]] } }))));
+});

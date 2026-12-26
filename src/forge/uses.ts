@@ -6,7 +6,7 @@ import { SCALE } from "./web/paint.ts";
 import { folded, HTML, pack, type Shelf, wrongFile } from "./webfile.ts";
 
 export type Fault = { page: string; where: string; why: string };
-type Placed = { page: string; where: string; block: Raw };
+type Placed = { page: string; lang: string; where: string; block: Raw };
 
 const HOLDS = new Set(["html", "css", "js"]);
 export const FILE_KEYS = new Set([...HOLDS, "image", "bg_image", "poster", "file"]);
@@ -22,14 +22,17 @@ export function filesUsed(shelf: Shelf, node: Json | undefined): string[] {
   return [...new Map(all.map(path => [folded(path), path] as const).reverse()).values()].reverse();
 }
 
-export function webBlocks(deck: Deck): Placed[] {
-  const within = (page: string, list: readonly Raw[], where: (id: string | null) => string): Placed[] =>
-    list.flatMap(block => [...(block.html === undefined ? [] : [{ page, where: where(typeof block.id === "string" ? block.id : null), block }]), ...(Array.isArray(block.group) ? within(page, block.group as Raw[], where) : [])]);
+function blocksWith(deck: Deck, key: "html" | "chart"): Placed[] {
+  const within = (page: string, lang: string, list: readonly Raw[], where: (id: string | null) => string): Placed[] =>
+    list.flatMap(block => [...(block[key] === undefined ? [] : [{ page, lang, where: where(typeof block.id === "string" ? block.id : null), block }]), ...(Array.isArray(block.group) ? within(page, lang, block.group as Raw[], where) : [])]);
   return [
-    ...layersOf(deck).flatMap(([name, layer]) => [...layer.blocks].flatMap(([lang, list]) => within("", list, blockWhere(name, lang)))),
-    ...deck.pages.flatMap(page => [...page.sides].flatMap(([lang, side]) => within(page.name, side.blocks, blockWhere(`pages/${page.file}`, lang)))),
+    ...layersOf(deck).flatMap(([name, layer]) => [...layer.blocks].flatMap(([lang, list]) => within("", lang, list, blockWhere(name, lang)))),
+    ...deck.pages.flatMap(page => [...page.sides].flatMap(([lang, side]) => within(page.name, lang, side.blocks, blockWhere(`pages/${page.file}`, lang)))),
   ];
 }
+
+export const webBlocks = (deck: Deck): Placed[] => blocksWith(deck, "html");
+export const chartBlocks = (deck: Deck): Placed[] => blocksWith(deck, "chart");
 
 export function sizeOf(block: Raw): [width: number, height: number] | null {
   const frame = frameOf(block);

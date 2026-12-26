@@ -24,7 +24,7 @@ import { layoutIn, leftOver, movedPages, namesUsed, newPage, pagesLabel, pagesNo
 import { type Cut, CUT, cutOf, type Cuts, CUTS, type Files, inverse, neighbours, PAGE, type Patch, PATCH, spliced, STEP, type Step, type Touch, turned as turnedCut } from "./patch.ts";
 import { isLines, rowIn, rowOut, shiftOf, spansIn, strayed, tearsSpan, type Trail } from "./rows.ts";
 import { json, leaf, list, maybe, object, oneOf, raw, rule, type Shaped, text, textOrNull } from "./shape.ts";
-import { flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts";
+import { chartFlaws, flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts";
 import { stayed } from "./stayed.ts";
 import { movedWhole, remarked, sectionName } from "./sections.ts";
 import { STYLES } from "./style.ts";
@@ -1597,7 +1597,8 @@ export function recordRestore(root: string, shown: Shown, by: string, file: stri
 }
 
 function rewound(root: string, shown: Shown, history: History, c: Change, forward: boolean, trails?: Trails): Rewound {
-  const verb = forward ? "重做" : "撤销", patch = patchIn(c), exact = putBack(c.cuts ?? [], forward), to = (turn: Turn) => land(root, shown, history, turn, c.flaws ?? patch?.flaws, verb);
+  const verb = forward ? "重做" : "撤销", patch = patchIn(c), exact = putBack(c.cuts ?? [], forward), then = c.op === "chart" ? c.steps.flatMap(s => chartFlaws(pageKey(c.file), s.lang, c.block, (forward ? s.new : s.old) as Raw)) : [];
+  const to = (turn: Turn) => land(root, shown, history, turn, [...(c.flaws ?? patch?.flaws ?? []), ...then], verb);
   if (c.rename) {
     const [was, now] = forward ? [c.rename.was, c.layout!] : [c.layout!, c.rename.was];
     return to({ home: DECK_FILE, docs: renameIn([load(root, { file: DECK_FILE }, shown), ...pagesOf(root, shown)], was, now, c.rename.from, forward, verb), exact });
