@@ -1006,7 +1006,7 @@ function parseEdit(body: Json): Edit {
   if (body.revs !== undefined && !(isRaw(body.revs) && Object.values(body.revs).every(r => typeof r === "string"))) throw new BadRequest("revs 要写成 {\"文件\": \"版本\"}");
   if (body.by !== undefined && typeof body.by !== "string") throw new BadRequest("by 要写成文字");
   if (body.join !== undefined && typeof body.join !== "string") throw new BadRequest("join 要写上一步改动的编号");
-  for (const k of ["batch", "what"]) if (body[k] !== undefined && !(body.op === "text" && typeof body[k] === "string" && body[k])) throw new BadRequest(`${k} 要写成文字，只在 op 是 text 时写`);
+  for (const k of ["batch", "what"]) if (body[k] !== undefined && !((body.op === "text" || body.op === "notes") && typeof body[k] === "string" && body[k])) throw new BadRequest(`${k} 要写成文字，只在 op 是 text 或 notes 时写`);
   const cell = body.cell;
   if (cell !== undefined && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every(n => typeof n === "number" && Number.isInteger(n) && n >= 0))) throw new BadRequest("cell 要写 [行, 格]，从 0 数，只在 op 是 text 时写");
   if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined) throw new BadRequest("挪的时候要写 to：挪到第几个，从 0 数");
@@ -1746,7 +1746,7 @@ function changesMd(root: string, history: History): string {
       out.push(head(mine[0]!.c), "");
       for (const { c, l } of mine) {
         const wait = lost.has(c.id) ? "这一块后来又改过，以文件里现在的为准，" : l.sync.length ? `待同步：${l.sync.join("、")}，` : "";
-        const did = l.label ? ` ${l.label}` : `${c.op === "notes" ? "" : ` 块 ${l.block}`}「${clip(l.old) || "（空）"}」→「${clip(l.new) || "（空）"}」`;
+        const did = l.label ? ` ${l.label}` : `${c.op !== "notes" ? ` 块 ${l.block}` : c.batch ? " 讲稿" : ""}「${clip(l.old) || "（空）"}」→「${clip(l.new) || "（空）"}」`;
         out.push(`- [${l.what}]${c.lang ? ` ${c.lang}` : ""}${did}（${wait}编号 ${c.id}${c.by ? `，${c.by} 改` : ""}，${local(c.ts)}）`);
       }
       out.push("");
@@ -1808,17 +1808,23 @@ export function textKeyOf(block: Raw): string | null {
   return SHAPES.find(k => k in block) ?? null;
 }
 
-type Hit = Where & { page: string; lang: string; id: string; cell: string; old: string; new: string };
+type Hit = Where & { page: string; lang: string; id: string; cell: string; note: number | null; old: string; new: string };
 type Found = Omit<Hit, "cell"> & { cell: Cell | null; value: Json };
-type Swap = { part: Part; lang: string; block: Raw; spots: { cell: Cell | null; old: Json; now: Json }[]; steps: Step[] };
+type Swap = { op: "text" | "notes"; part: Part; lang: string; id: string; spots: { cell: Cell | null; note: number | null; old: Json; now: Json }[]; steps: Step[] };
+
+function noteSwaps({ raw, part }: Doc, lang: string, find: string, to: string): Swap[] {
+  const was = notesIn(raw, lang), now = was.map(note => swapText(note, find, to) as Raw), left = now.filter(note => plain(note).trim());
+  const spots = was.flatMap((old, note) => (same(old, now[note]) ? [] : [{ cell: null, note, old, now: now[note]! }]));
+  return spots.length ? [{ op: "notes", part, lang, id: PAGE, spots, steps: [turnStep(lang, raw[lang] as Raw, "notes", left.length ? left : undefined)] }] : [];
+}
 
 function swapsIn(doc: Doc, langs: readonly string[], find: string, to: string): Swap[] {
   const parts: Part[] = doc.file === DECK_FILE ? [{ kind: "master" }, ...layoutsIn(doc.raw).map((name): Part => ({ kind: "layout", name }))] : [doc.part];
-  return parts.flatMap(part => langs.flatMap(lang => walk(blocksOf(doc.raw, part, lang)).flatMap(block => {
+  return parts.flatMap(part => langs.flatMap(lang => [...walk(blocksOf(doc.raw, part, lang)).flatMap((block): Swap[] => {
     const spots: Swap["spots"] = [], steps: Step[] = [];
     const swap = (cell: Cell | null, old: Json): Json => {
       const now = swapText(old, find, to)!;
-      if (!same(now, old)) spots.push({ cell, old, now });
+      if (!same(now, old)) spots.push({ cell, note: null, old, now });
       return now;
     };
     const key = textKeyOf(block);
@@ -1830,8 +1836,8 @@ function swapsIn(doc: Doc, langs: readonly string[], find: string, to: string): 
       });
       steps.push(keyStep(lang, block, "table", table));
     }
-    return spots.length ? [{ part, lang, block, spots, steps: steps.filter(s => !same(s.old, s.new)) }] : [];
-  })));
+    return spots.length ? [{ op: "text", part, lang, id: block.id as string, spots, steps: steps.filter(s => !same(s.old, s.new)) }] : [];
+  }), ...(part.kind === "page" ? noteSwaps(doc, lang, find, to) : [])]));
 }
 
 function asked(root: string, body: Raw): { find: string; to: string; langs: string[]; batch: string; what: string } {
@@ -1843,8 +1849,8 @@ function asked(root: string, body: Raw): { find: string; to: string; langs: stri
   return { find, to, langs: all.filter(l => wanted.includes(l)), batch: "b" + Date.now().toString(36), what: `全部替换：${find} → ${to}` };
 }
 
-const hitsOf = ({ part, lang, block, spots }: Swap): Found[] =>
-  spots.map(({ cell, old, now }) => ({ ...whereOf(part), page: partName(part), lang, id: block.id as string, cell, old: plain(old), new: plain(now), value: now }));
+const hitsOf = ({ part, lang, id, spots }: Swap): Found[] =>
+  spots.map(({ cell, note, old, now }) => ({ ...whereOf(part), page: partName(part), lang, id, cell, note, old: plain(old), new: plain(now), value: now }));
 
 export function findAll(root: string, body: Json, shown: Shown): { hits: Found[]; batch: string; what: string } {
   if (!isRaw(body)) throw new BadRequest("要的是一个 JSON 对象");
@@ -1870,7 +1876,7 @@ function swapAll(root: string, { find, to, langs, batch, what, by }: ReturnType<
     const doc = load(root, { file }, shown), swaps = swapsIn(doc, langs, find, to);
     hits.push(...swaps.flatMap(hitsOf).map(({ value: _, cell, ...hit }) => ({ ...hit, cell: cell ? `第 ${cell[0] + 1} 行第 ${cell[1] + 1} 格` : "" })));
     if (!history || !swaps.length) continue;
-    const changes = swaps.map(({ part, lang, block, steps }): Change => ({ id: changeId(), ts: stamp(), by, op: "text", ...whereOf(part), lang, block: block.id as string, steps, batch, what }));
+    const changes = swaps.map(({ op, part, lang, id, steps }): Change => ({ id: changeId(), ts: stamp(), by, op, ...whereOf(part), lang, block: id, steps, batch, what }));
     for (const c of changes) apply({ ...doc, part: partOf(c) }, c.block, c.steps, true, lang => label(partOf(c), lang, c.block));
     store(root, doc, shown);
     made.push(...changes);

@@ -6,7 +6,9 @@ import { type Block, DECK, LANGS, named, rewrite, Service, STORES, SUMMARY } fro
 
 afterAll(cleanUp);
 
-type Hit = { file: string; layout?: string; page: string; lang: string; id: string; cell: [number, number] | null; old: string; new: string; value: unknown };
+type Hit = { file: string; layout?: string; page: string; lang: string; id: string; cell: [number, number] | null; note: number | null; old: string; new: string; value: unknown };
+type Note = { text: string; for?: string[] };
+const pageOf = (deck: Service, file: string): Record<string, any> => JSON.parse(deck.text(file));
 type Found = { hits: Hit[]; batch: string; what: string };
 
 const find = async (deck: Service, body: Record<string, unknown>): Promise<Found> => (await deck.post("/api/find", body)).body as Found;
@@ -14,7 +16,12 @@ const brief = (hits: Hit[]) => hits.map(h => [h.page, h.lang, h.id, h.cell, h.ol
 
 async function save(deck: Service, { hits, batch, what }: Found): Promise<number[]> {
   const out: number[] = [];
-  for (const { file, layout, lang, id, cell, value } of hits) {
+  for (const { file, layout, lang, id, cell, note, value } of hits) {
+    if (note !== null) {
+      const list = (pageOf(deck, file)[lang].notes as Note[]).map((old, k) => (k === note ? (value as Note) : old));
+      out.push((await deck.change(file, "notes", { lang, value: list, batch, what })).status);
+      continue;
+    }
     out.push((await deck.change(file, "text", { lang, id, value, batch, what, ...(layout === undefined ? {} : { layout }), ...(cell ? { cell } : {}) })).status);
   }
   return out;
@@ -29,6 +36,7 @@ describe("查找替换先算成没保存的改动", () => {
         ["summary", "zh", "c1-body", null, "华东 8 家，华南 4 家。上半年先开上海和深圳。", "华东 8 家，华南 4 家。上半年先开沪和深圳。"],
         ["stores", "zh", "title", null, expect.stringContaining("上海"), expect.stringContaining("沪")],
         ["stores", "zh", "stores", [1, 0], "上海", "沪"],
+        ["stores", "zh", "", null, "重点讲上海四家，三月第一家开业。", "重点讲沪四家，三月第一家开业。"],
       ]);
       expect(hits.find(h => h.cell)!.value).toBe("沪");
       expect(what).toBe("全部替换：上海 → 沪");
@@ -63,6 +71,7 @@ describe("查找替换先算成没保存的改动", () => {
         ["page", "zh", "b1", null, "去上海", "去沪"],
         ["stores", "zh", "stores", [1, 0], "上海", "沪"],
         ["stores", "zh", "stores", [2, 0], "上海浦东", "沪浦东"],
+        ["stores", "zh", "", null, "重点讲上海四家，三月第一家开业。", "重点讲沪四家，三月第一家开业。"],
       ]);
       expect(mine[0]!.value).toEqual({ runs: [{ text: "沪", st: "bold" }, { text: "先开" }] });
       expect(deck.text(SUMMARY)).toBe(before);
@@ -139,14 +148,59 @@ describe("一批改字存成一批", () => {
       expect(deck.text(STORES)).toBe(before);
     }));
 
-  test("两种语言一起换的不算待同步；batch 和 what 只在改字时写", () =>
+  test("两种语言一起换的不算待同步；batch 和 what 只在改字、改讲稿时写", () =>
     Service.use(async deck => {
-      const both: Found = { batch: "b-both", what: "全部替换：a → b", hits: LANGS.map((lang): Hit => ({ file: SUMMARY, page: "summary", lang, id: "sub", cell: null, old: "", new: "", value: `${lang} b` })) };
+      const both: Found = { batch: "b-both", what: "全部替换：a → b", hits: LANGS.map((lang): Hit => ({ file: SUMMARY, page: "summary", lang, id: "sub", cell: null, note: null, old: "", new: "", value: `${lang} b` })) };
       await save(deck, both);
       const { changes } = (await deck.call("GET", "/api/changes")).body;
       expect(changes.map((c: Block) => c.sync)).toEqual([[], []]);
       expect((await deck.change(SUMMARY, "fill", { id: "c1", value: "#accent2", batch: "b1" })).status).toBe(400);
       expect((await deck.change(SUMMARY, "text", { id: "sub", value: "x", batch: "" })).status).toBe(400);
       expect((await deck.change(SUMMARY, "text", { id: "sub", value: "x", what: 3 })).status).toBe(400);
+    }));
+});
+
+describe("讲稿也查得到、换得掉", () => {
+  const NEXT = "pages/05-next.forge";
+  const notes = (deck: Service, file: string, lang = "zh"): Note[] => pageOf(deck, file)[lang].notes ?? [];
+  const inNotes = (hits: Hit[]) => hits.filter(h => h.note !== null).map(h => [h.page, h.lang, h.note, h.old, h.new, h.value]);
+
+  test("一条讲稿算一处，说是第几条；给谁看的标记留着；只查要的语言；没保存的讲稿按改后的查", () =>
+    Service.use(async deck => {
+      const { hits } = await find(deck, { find: "上海", to: "沪", langs: ["zh"] });
+      expect(inNotes(hits)).toEqual([
+        ["stores", "zh", 0, "重点讲上海四家，三月第一家开业。", "重点讲沪四家，三月第一家开业。", { text: "重点讲沪四家，三月第一家开业。" }],
+        ["next", "zh", 1, "如果预算定不下，退一步先批上海四家。", "如果预算定不下，退一步先批沪四家。", { text: "如果预算定不下，退一步先批沪四家。", for: ["internal"] }],
+      ]);
+      expect(inNotes((await find(deck, { find: "Shanghai", langs: ["zh"] })).hits)).toEqual([]);
+      expect(inNotes((await find(deck, { find: "Shanghai" })).hits).map(([page, lang]) => [page, lang])).toEqual([["stores", "en"], ["next", "en"]]);
+      const typed = await find(deck, { find: "上海", to: "沪", langs: ["zh"], ops: [{ file: STORES, lang: "zh", op: "notes", value: [{ text: "先说深圳" }, { text: "再说上海" }] }] });
+      expect(inNotes(typed.hits.filter(h => h.file === STORES))).toEqual([["stores", "zh", 1, "再说上海", "再说沪", { text: "再说沪" }]]);
+    }));
+
+  test("直接全部替换：页面上的字和讲稿一批换，改动记录里说是讲稿，整批撤一个字节不差", () =>
+    Service.use(async deck => {
+      const before = [STORES, NEXT].map(f => deck.text(f));
+      const dry = (await deck.post("/api/replace", { find: "上海", to: "沪" })).body.hits as Hit[];
+      expect(dry.filter(h => h.note !== null).map(h => [h.page, h.note])).toEqual([["stores", 0], ["next", 1]]);
+      expect([STORES, NEXT].map(f => deck.text(f))).toEqual(before);
+      const { batch } = (await deck.post("/api/replace", { find: "上海", to: "沪", write: true })).body;
+      expect([notes(deck, STORES), notes(deck, NEXT)[1]]).toEqual([[{ text: "重点讲沪四家，三月第一家开业。" }], { text: "如果预算定不下，退一步先批沪四家。", for: ["internal"] }]);
+      const { changes } = (await deck.call("GET", "/api/changes")).body;
+      expect(changes.filter((c: Block) => c.op === "notes").map((c: Block) => [c.page, c.batch, c.old, c.new, c.sync])).toEqual([
+        ["stores", batch, "重点讲上海四家，三月第一家开业。", "重点讲沪四家，三月第一家开业。", ["en"]],
+        ["next", batch, "如果预算定不下，退一步先批上海四家。", "如果预算定不下，退一步先批沪四家。", ["en"]],
+      ]);
+      expect(deck.text("review/changes.md")).toContain("- [全部替换：上海 → 沪] zh 讲稿「重点讲上海四家，三月第一家开业。」→「重点讲沪四家，三月第一家开业。」（待同步：en，");
+      await deck.post("/api/undo", { batch });
+      expect([STORES, NEXT].map(f => deck.text(f))).toEqual(before);
+    }));
+
+  test("整条都换没了的讲稿删掉这一条；一条都不剩，讲稿这一栏也不留", () =>
+    Service.use(async deck => {
+      await deck.post("/api/replace", { find: "如果预算定不下，退一步先批上海四家。", to: "", write: true });
+      expect(notes(deck, NEXT)).toEqual([{ text: "最后请大家今天就定下预算。" }]);
+      await deck.post("/api/replace", { find: "重点讲上海四家，三月第一家开业。", to: "", write: true });
+      expect("notes" in pageOf(deck, STORES).zh).toBe(false);
     }));
 });

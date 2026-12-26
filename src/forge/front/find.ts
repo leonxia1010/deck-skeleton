@@ -1,14 +1,16 @@
 import { isLayer, numberOf, refKey } from "./address.js";
 import { commandButton, marks, relabel } from "./buttons.ts";
-import { act, dirty, opAt, ops, sourceOf, typedOp, undo } from "./doc.js";
+import { act, dirty, notesNow, opAt, ops, sourceOf, typedOp, undo } from "./doc.js";
 import { el, post, same } from "./dom.js";
 import * as host from "./host.ts";
 import { languageName } from "./menus.ts";
 import { say } from "./notice.ts";
-import { pointAt, type Spot } from "./point.ts";
+import { noteTyped, settleNote } from "./page-notes.ts";
+import { pointAt, pointAtNote, type Spot } from "./point.ts";
 import { commit } from "./text.js";
 
-type Hit = Spot & { readonly page: string; readonly old: string; readonly value: unknown };
+type Hit = Spot & { readonly page: string; readonly note: number | null; readonly old: string; readonly value: unknown };
+type Note = { readonly text: string };
 type Row = { readonly hit: Hit; readonly at: number; readonly nth: number };
 type Answer = { readonly hits: Hit[]; readonly batch: string; readonly what: string };
 type Run = string | { readonly text?: string };
@@ -88,7 +90,7 @@ function rowsOf(hits: readonly Hit[]): Row[] {
   return pagesFirst.flatMap(hit => hit.old.split(needle).slice(0, -1).reduce<Row[]>((seen, before, nth) => [...seen, { hit, nth, at: nth ? seen[nth - 1]!.at + needle.length + before.length : before.length }], []));
 }
 function placeOf(hit: Hit): string {
-  return isLayer(hit) ? hit.page : `第 ${numberOf(hit)} 页`;
+  return isLayer(hit) ? hit.page : `第 ${numberOf(hit)} 页${hit.note === null ? "" : "讲稿"}`;
 }
 function draw(said: string): void {
   const { value: needle } = what;
@@ -96,7 +98,7 @@ function draw(said: string): void {
     ...rows.map(({ hit, at: from }, k) => {
       const row = el("button", "fe-hit"), text = hit.old.replaceAll("\n", " "), { cell } = hit;
       row.append(`${placeOf(hit)}　${text.slice(Math.max(0, from - BEFORE), from)}`, el("mark", "", needle), text.slice(from + needle.length, from + needle.length + AFTER));
-      row.title = [placeOf(hit), host.deck.langs.length > 1 ? languageName(hit.lang) : "", cell ? `第 ${cell[0]! + 1} 行第 ${cell[1]! + 1} 格` : ""].filter(Boolean).join("，");
+      row.title = [placeOf(hit), host.deck.langs.length > 1 ? languageName(hit.lang) : "", cell ? `第 ${cell[0]! + 1} 行第 ${cell[1]! + 1} 格` : "", hit.note === null ? "" : `第 ${hit.note + 1} 条`].filter(Boolean).join("，");
       row.onmousedown = (e: Event) => e.preventDefault();
       row.onclick = () => visit(k);
       return row;
@@ -120,28 +122,52 @@ function visit(k: number): void {
   at = k;
   arrived = true;
   light();
-  pointAt(row.hit, true);
+  if (row.hit.note === null) pointAt(row.hit, true);
+  else pointAtNote(row.hit, row.hit.note);
 }
 function step(by: number): void {
   if (rows.length) visit(arrived ? (at + by + rows.length) % rows.length : at);
 }
 
-export function replaceOne(): void {
-  const { hit, nth } = rows[at]!, typed = dirty().find(r => refKey(r) === refKey(hit) && same(r.cell ?? null, hit.cell ?? null));
+const noteList = ({ file, lang }: Hit): Note[] => notesNow(file, lang);
+const notesOp = ({ file, lang }: Hit, list: readonly Note[], more: object) => ({ file, lang, op: "notes", value: list.filter(note => note.text.trim()), ...more });
+function swapOne({ hit, nth }: Row): object {
+  if (hit.note !== null) return notesOp(hit, noteList(hit).map((note, k) => (k === hit.note ? { ...note, text: swapNth(note.text, what.value, into.value, nth) as string } : note)), {});
+  const typed = dirty().find(r => refKey(r) === refKey(hit) && same(r.cell ?? null, hit.cell ?? null));
+  const value = swapNth(typed ? typed.value : sourceOf(hit), what.value, into.value, nth);
+  return opAt(hit, "text", hit.cell ? { value, cell: hit.cell } : { value });
+}
+function swapEvery(hits: readonly Hit[], more: object): object[] {
+  const inText = hits.filter(hit => hit.note === null), inNotes = hits.filter(hit => hit.note !== null);
+  const pages = inNotes.map(hit => inNotes.filter(({ file, lang }) => file === hit.file && lang === hit.lang)).filter((mine, k) => mine[0] === inNotes[k]);
+  return [
+    ...inText.map(({ value, cell, ...hit }) => opAt(hit, "text", { value, ...more, ...(cell ? { cell } : {}) })),
+    ...pages.map(mine => notesOp(mine[0]!, noteList(mine[0]!).map((note, k) => (mine.find(hit => hit.note === k)?.value as Note | undefined) ?? note), more)),
+  ];
+}
+
+export async function replaceOne(): Promise<void> {
   if (blankOnly()) return;
-  const was = typed ? typed.value : sourceOf(hit), value = swapNth(was, what.value, into.value, nth);
+  if (noteTyped()) {
+    settleNote();
+    await search();
+  }
+  const row = rows[at];
+  if (!row) return;
+  const op = swapOne(row);
   visit(at);
-  act([opAt(hit, "text", hit.cell ? { value, cell: hit.cell } : { value })]);
+  act([op]);
   one.focus();
   told(1);
 }
 export async function replaceAll(): Promise<void> {
   if (blankOnly()) return;
+  settleNote();
   const answer = await ask(into.value);
   if (typeof answer === "string") return say(answer);
   const count = rowsOf(answer.hits).length, { batch } = answer;
   if (!count) return void search();
-  act(answer.hits.map(({ value, cell, ...hit }) => opAt(hit, "text", { value, batch, what: answer.what, ...(cell ? { cell } : {}) })));
+  act(swapEvery(answer.hits, { batch, what: answer.what }));
   (document.activeElement as HTMLElement | null)?.blur();
   told(count);
 }

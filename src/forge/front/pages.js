@@ -217,7 +217,7 @@ function thumbDown(e, row) {
   }
   follow(e, function () { return dragPages(file); }, function () { pickOnly(file); });
 }
-function pickOnly(file) { picks = [file]; pickFrom = file; goPage(file); markCur(); }
+export function pickOnly(file) { picks = [file]; pickFrom = file; goPage(file); markCur(); }
 function dragPages(file) {
   if (picks.indexOf(file) < 0) pickOnly(file);
   var moving = chosen(), at = -1, done = false;

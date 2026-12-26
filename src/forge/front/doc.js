@@ -408,7 +408,7 @@ function heldBack(e) {
 function isTyped(e) { return !e.op || e.op === 'text' || isNotes(e); }
 function overtaken(o) {
   var rest = ops.slice(ops.indexOf(o) + 1), next = rest.findIndex(function (x) { return isNotes(x) && x.file === o.file && x.lang === o.lang; });
-  return isNotes(o) && next >= 0 && !rest.slice(0, next).some(isList);
+  return isNotes(o) && next >= 0 && rest[next].batch === o.batch && !rest.slice(0, next).some(isList);
 }
 function pictured(o) {
   var last = o.op === 'image' || o.op === 'add' && o.value.kind === 'image' ? kinAfter(o).filter(function (x) { return x.op === 'image' && x.lang === o.lang; }).pop() : null;

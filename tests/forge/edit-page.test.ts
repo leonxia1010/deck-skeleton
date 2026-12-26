@@ -360,7 +360,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       await until("查找替换", () => ui.findShown());
       await ui.fillFind("上海", "沪");
       const hits = await until("命中", () => ui.replaceAllLabel());
-      expect(hits).toBe("换掉这 6 处");
+      expect(hits).toBe("换掉这 8 处");
       expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("上海");
       await ui.command("find-replace-all");
       await until("页面上换好", () => run(`T.unit('stores', 'stores', '1,0').textContent === '沪'`));
@@ -370,7 +370,7 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0]).toBe("沪");
       expect(block(deck.dir, "pages/03-stores.forge", "en", "stores").table[1].tr[0]).toBe("Shanghai");
       await ui.openPanel("history");
-      expect(await until("记成一批", () => ui.historyBatch())).toBe("把「上海」换成「沪」，5 处");
+      expect(await until("记成一批", () => ui.historyBatch())).toBe("把「上海」换成「沪」，7 处");
       await ui.command("history-undo-batch");
       await until("整批撤掉", () => Promise.resolve(block(deck.dir, "pages/03-stores.forge", "zh", "stores").table[1].tr[0] === "上海"));
       expect(block(deck.dir, SUMMARY, "zh", "c1-body").tbox).toBe("华东 8 家，华南 4 家。上半年先开上海和深圳。");
