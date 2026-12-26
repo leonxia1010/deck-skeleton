@@ -90,7 +90,7 @@ function numberText(type: string, value: number): string {
 function bulletHtml(bullet: ListSpec, counter: number, style: Style, look: Look): string {
   const marker = bullet.ordered ? numberText(bullet.numberType, counter) : bullet.marker;
   const markerStyle = mergeStyle(style, { ...(bullet.font ? { font: bullet.font } : {}), ...(bullet.color ? { color: bullet.color } : {}), ...(bullet.sizePt ? { sizePt: bullet.sizePt } : {}), underline: false, strike: false });
-  return `<span class="bu" style="display:inline-block;width:${px(bullet.indent)};text-indent:0;${fontCss(markerStyle, look)}">${escapeHtml(marker)}</span>`;
+  return `<span class="bu" style="display:inline-block;width:${px(bullet.indent)};text-indent:0;${escapeHtml(fontCss(markerStyle, look))}">${escapeHtml(marker)}</span>`;
 }
 
 function sourceParagraphs(content: Json): Json[] {

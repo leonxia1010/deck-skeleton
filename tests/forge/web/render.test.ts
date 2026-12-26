@@ -74,6 +74,11 @@ describe("forge 画成网页：文字", () => {
     expect(select(html, ".bu").map(found => found.text)).toEqual(["1.", "2.", "•"]);
   });
 
+  test("项目符号跟着字走：颜色、粗细、字号和那一段的字一样", () => {
+    const [mark] = only([{ tbox: [{ text: "dot", list: "ul" }], bbox: [0, 0, 200, 80], st: "bold, 20pt, #FFFFFF" }], ".bu");
+    expect(style(mark!)).toMatchObject({ color: "#FFFFFF", "font-weight": "700", "font-size": "40px" });
+  });
+
   test("编号照 PowerPoint 数：同一级中间隔了圆点、没编号的段或换了编号样子就从 1 重数，下一级不打断上一级", () => {
     const marks = (items: JsonObject[]) => select(deck([{ tbox: items, bbox: [0, 0, 200, 200] }]).sections[0]!, ".bu").map(found => found.text);
     expect(marks([{ text: "a", list: "ol" }, { text: "b", list: "ol" }, { text: "c", list: "ul" }, { text: "d", list: "ol" }, { text: "e", list: "ol" }])).toEqual(["1.", "2.", "•", "1.", "2."]);
