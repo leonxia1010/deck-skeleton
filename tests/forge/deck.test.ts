@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { loadDeck, saveIds } from "../../src/forge/deck.ts";
-import { flatten } from "../../src/forge/flatten.ts";
+import { cutOf, flatten } from "../../src/forge/flatten.ts";
 import { REPO, tempDir } from "../harness.ts";
 
 type Files = Record<string, unknown>;
@@ -22,7 +22,11 @@ function write(files: Files): string {
 }
 
 const read = (dir: string, name: string) => JSON.parse(readFileSync(join(dir, name), "utf8"));
-const panels = (dir: string, lang = "zh", vid = "external") => flatten(loadDeck(dir), lang, vid).doc.panels as Panel[];
+function flat(dir: string, lang: string, vid: string, withNotes = false) {
+  const deck = loadDeck(dir);
+  return flatten(deck, lang, cutOf(deck, { vid, withNotes }));
+}
+const panels = (dir: string, lang = "zh", vid = "external", withNotes = false) => flat(dir, lang, vid, withNotes).doc.panels as Panel[];
 const ids = (blocks: Panel["blocks"]): string[] => blocks.flatMap(b => [b.id, ...ids((b.group ?? []) as Panel["blocks"])]);
 const problem = (dir: string) => {
   try {
@@ -130,15 +134,26 @@ describe("版本", () => {
     expect(out[0]!.memo).toBe("人人能看的讲稿\n只给自己人");
   });
 
-  test("讲者版：页和块按对外的给，讲稿带上", () => {
-    const out = panels(dir(), "zh", "presenter");
-    expect(out.length).toBe(1);
-    expect(ids(out[0]!.blocks)).toEqual(["all", "g", "out"]);
-    expect(out[0]!.memo).toBe("人人能看的讲稿\n只给自己人");
+  test("对外版带讲稿：页和块一样，加上讲稿，只给自己人的那条不带", () => {
+    const [bare, noted] = [false, true].map(withNotes => panels(dir(), "zh", "external", withNotes));
+    expect(noted!.map(({ memo }) => memo)).toEqual(["人人能看的讲稿"]);
+    expect(noted!.map(({ memo: _, ...page }) => page)).toEqual(bare!);
+  });
+
+  test("对内版本来就带讲稿，再说一次带讲稿，结果一样", () => {
+    const deck = loadDeck(dir());
+    expect(cutOf(deck, { vid: "internal", withNotes: true })).toEqual(cutOf(deck, { vid: "internal" }));
+  });
+
+  test("deck.json 自己写了讲者版的，照它写的来", () => {
+    const own = dir();
+    writeFileSync(join(own, "deck.json"), JSON.stringify({ versions: { external: { audience: "external", notes: false }, presenter: { name: "讲者", audience: "external", notes: "internal" } } }));
+    expect([...loadDeck(own).config.versions.keys()]).toEqual(["external", "presenter"]);
+    expect(panels(own, "zh", "presenter")[0]!.memo).toBe("人人能看的讲稿\n只给自己人");
   });
 
   test("没有的版本报错，列出有哪些", () => {
-    expect(() => panels(dir(), "zh", "client")).toThrow("internal、external、presenter");
+    expect(() => panels(dir(), "zh", "client")).toThrow("有的是：internal、external");
   });
 });
 
@@ -151,7 +166,7 @@ describe("母版", () => {
   });
 
   test("母版的块单独给出，不拼进每页；页上写 master: false 的那页标出来", () => {
-    const { doc } = flatten(loadDeck(write(files())), "zh", "external");
+    const { doc } = flat(write(files()), "zh", "external");
     const [a, b] = doc.panels as Panel[];
     const master = (doc.master as { blocks: Panel["blocks"] }).blocks;
     expect(ids(master)).toEqual(["logo"]);
@@ -161,7 +176,7 @@ describe("母版", () => {
   });
 
   test("母版的块也按版本筛", () => {
-    expect(ids((flatten(loadDeck(write(files())), "zh", "internal").doc.master as { blocks: Panel["blocks"] }).blocks)).toEqual(["logo", "draft"]);
+    expect(ids((flat(write(files()), "zh", "internal").doc.master as { blocks: Panel["blocks"] }).blocks)).toEqual(["logo", "draft"]);
   });
 
   test("版式单独给出，页面写了 layout 的带上版式名；deck.json 写了模板也一样", () => {
@@ -172,7 +187,7 @@ describe("母版", () => {
       "pages/01-a.forge": page([{ id: "t", rect: "" }], [], { layout: "内页" }),
       "deck.json": { title: "试稿", pptx: { template: "base.pptx" } },
     });
-    const { doc } = flatten(loadDeck(dir), "zh", "external");
+    const { doc } = flat(dir, "zh", "external");
     const [a, b] = doc.panels as Panel[];
     expect([a!.layout, b!.layout]).toEqual(["内页", undefined]);
     expect(ids((doc.master as { blocks: Panel["blocks"] }).blocks)).toEqual(["logo"]);
@@ -187,7 +202,7 @@ describe("整份", () => {
       "deck.forge": { ...DECK, theme: { colors: { accent1: "#216E3B" } }, st: "@small", guides: [{ orient: "v", pos: 56 }] },
       "pages/01-a.forge": page([{ id: "t", rect: "" }], [], { bg_color: "#FAFAFA" }),
     });
-    const { doc } = flatten(loadDeck(dir), "en", "external");
+    const { doc } = flat(dir, "en", "external");
     expect(doc).toMatchObject({
       schema_version: "forge.v1", unit: "pt", width: 960, height: 540, title: "试稿", lang: "en-US",
       theme: { colors: { accent1: "#216E3B" } }, st: "9pt, #tx2", guides: [{ orient: "v", pos: 56 }],
@@ -203,7 +218,7 @@ describe("整份", () => {
 describe("隐藏页和缺语言", () => {
   test("隐藏页哪一版都不进 PPT，缺语言也不报错", () => {
     const dir = write({ "pages/01-a.forge": page([{ id: "t", rect: "" }]), "pages/02-b.forge": { hidden: true, zh: { blocks: [] } } });
-    for (const vid of ["external", "internal", "presenter"]) expect(panels(dir, "en", vid).length).toBe(1);
+    for (const vid of ["external", "internal"]) expect(panels(dir, "en", vid).length).toBe(1);
   });
 
   test("没隐藏的页缺一种语言，报错说出哪一页缺哪种", () => {

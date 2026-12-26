@@ -130,7 +130,7 @@ describe("forge 版管页面，写进稿子文件", () => {
 
   test("最后一页不能删；全隐藏了的版本一页不剩，不让隐藏也不让删", () =>
     withDeck(async deck => {
-      const empty = "这样「对内」「对外」「讲者」就一页都不剩了，没做";
+      const empty = "这样「对内」「对外」就一页都不剩了，没做";
       for (const file of [COVER, SUMMARY, STORES, SALES]) await did(deck, { op: "page-hide", file });
       const hide = await change(deck, { op: "page-hide", file: NEXT }), drop = await change(deck, { op: "page-del", file: NEXT });
       expect([hide.status, hide.body.error, drop.status, drop.body.error]).toEqual([409, empty, 409, empty]);

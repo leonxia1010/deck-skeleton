@@ -49,7 +49,7 @@ describe("forge 版拼工作版", () => {
     expect(deck.anchor).toBe("data-id");
     expect(deck.pages).toEqual(["cover", "summary", "stores", "sales", "next"]);
     expect(deck.notes.summary.zh).toBe('<p>先说结论：明年开 12 家，八家在华东。</p><p data-for="internal">回本月数是估算，被问到就说按 2026 年数据算的。</p>');
-    expect(deck.versions.map((v: { id: string; audience: string; notes: string | false }) => [v.id, v.audience, v.notes])).toEqual([["internal", "internal", "internal"], ["external", "external", false], ["presenter", "external", "internal"]]);
+    expect(deck.versions.map((v: { id: string; audience: string; notes: string | false }) => [v.id, v.audience, v.notes])).toEqual([["internal", "internal", "internal"], ["external", "external", false]]);
   });
 
   test("页码写成字段，工作版里能按版本重排", () => {
@@ -80,10 +80,11 @@ describe("forge 版拼发出去的文件", () => {
     expect(html).not.toContain("回本月数是估算");
   });
 
-  test("讲者版带讲稿，按讲稿给谁看筛过，不留标记", () => {
-    const html = built(template(), "--presenter");
+  test("对外版带讲稿：网页里有讲稿，只给自己人的那条不在，不留标记", () => {
+    const html = built(template(), "--with-notes");
     const notes = builtConfig(html).notes;
-    expect(notes.summary.zh).toBe("<p>先说结论：明年开 12 家，八家在华东。</p><p>回本月数是估算，被问到就说按 2026 年数据算的。</p>");
+    expect(notes.summary.zh).toBe("<p>先说结论：明年开 12 家，八家在华东。</p>");
+    expect(html).not.toContain("回本月数是估算");
     expect(html).not.toMatch(/data-(page-)?for=/);
   });
 });

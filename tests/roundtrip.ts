@@ -26,9 +26,9 @@ export function importDeck(pptx: Uint8Array | string, ...args: string[]): Import
   return { ...done, dir, files, pages: files.map(file => JSON.parse(readFileSync(join(dir, "pages", file), "utf8"))) };
 }
 
-export function exportDeck(dir: string, version = "internal"): Rendered {
-  const output = join(dir, `${version}.pptx`);
-  const done = spawn([process.execPath, FORGE_CLI, "pptx", "--version", version, "-o", output, dir], dir);
+export function exportDeck(dir: string, version = "internal", ...flags: string[]): Rendered {
+  const output = join(dir, `${[version, ...flags].join("")}.pptx`);
+  const done = spawn([process.execPath, FORGE_CLI, "pptx", "--version", version, ...flags, "-o", output, dir], dir);
   if (done.code !== 0) throw new Error(`转 PPTX 失败：${done.err || done.out}`);
   return readRendered(output, done);
 }

@@ -157,7 +157,7 @@ describe("写了版式的稿子", () => {
     expect(pages.map(marks)).toEqual([["mlogo", "mpage"], ["mlogo|母版", "mpage|母版", "lband"], ["cover"]]);
   });
 
-  test("对外版、讲者版和转出的 PPTX、PDF 里没有母版视图的页，页数不变", () => {
+  test("对外版和转出的 PPTX、PDF 里没有母版视图的页，页数不变", () => {
     const dir = layered();
     expect(forge(dir, "build", "--final").code).toBe(0);
     const final = readdirSync(dir).find(f => f.endsWith(".html") && f !== "index.html")!;

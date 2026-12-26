@@ -113,7 +113,7 @@ describe("撤销以后整份稿子要站得住，站不住就不撤、说原因�
     await seen(deck);
     const back = await did(deck.post("/api/archive/restore", { id, page: "summary" }));
     for (const file of pages(deck)) if (file !== SUMMARY) await did(deck.change(file, "page-for", { value: ["internal"] }));
-    await refused(deck, back, "这样「对外」「讲者」就一页都不剩了，没做");
+    await refused(deck, back, "这样「对外」就一页都不剩了，没做");
   }));
 
   test("撤掉删块会放回一块哪个版本都看不到的", () => use(async deck => {

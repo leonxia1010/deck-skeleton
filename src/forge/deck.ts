@@ -2,10 +2,11 @@ import { randomInt } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
-import { readConfig, readRaw, type Config } from "../deck/config.ts";
+import { DEFAULT_VERSIONS, readConfig, readRaw, type Config } from "../deck/config.ts";
 import { keepIn } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
+import { truthy } from "../python.ts";
 import { formatForge } from "./format.ts";
 
 export type Json = null | boolean | number | string | Json[] | Raw;
@@ -25,6 +26,7 @@ export type Deck = {
 export const DECK_FILE = "deck.forge";
 export const CONFIG_FILE = "deck.json";
 const SCHEMA = "deck.v1";
+const VERSIONS = { internal: DEFAULT_VERSIONS.internal, external: DEFAULT_VERSIONS.external };
 const ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789", ID_LENGTH = 6;
 
 const fail = (msg: string): never => {
@@ -220,7 +222,7 @@ export function pageFiles(root: string): string[] {
 
 export function configOf(root: string, langs: string[], raw: Raw = readRaw(root) as Raw): Config {
   if (raw.langs !== undefined && JSON.stringify(raw.langs) !== JSON.stringify(langs)) fail(`deck.json 和 ${DECK_FILE} 的 langs 不一样。forge 版只看 ${DECK_FILE} 的，删掉 deck.json 里的 langs`);
-  return readConfig(root, { ...raw, langs });
+  return readConfig(root, { ...raw, langs, versions: truthy(raw.versions) ? raw.versions! : VERSIONS });
 }
 
 export function loadDeck(root: string, importing = false, given: ReadonlyMap<string, Raw> = new Map(), files: readonly string[] = pageFiles(root)): Deck {

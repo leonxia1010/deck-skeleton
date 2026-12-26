@@ -192,7 +192,7 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       expect(await ui.pageWidth()).toBe(fit);
     }));
 
-  test("语言和给谁看：按钮上写着现在的，点开列出全部，三个版本就列三个；按 L、V 一个个换；不在第一个版本时顶上有牌子，点它回去", () =>
+  test("语言和给谁看：按钮上写着现在的，点开列出全部；按 L、V 一个个换；不在第一个版本时顶上有牌子，点它回去", () =>
     withDeck(async () => {
       expect([await ui.faceOf("lang-switch"), await ui.faceOf("audience-switch"), await ui.faceOf("audience-first")]).toEqual(["中文", "对内", null]);
       await ui.command("lang-switch");
@@ -202,10 +202,8 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       expect([await run(`window.DECK.current().lang`), await ui.faceOf("lang-switch")]).toEqual(["en", "EN"]);
       await key("l");
       expect(await ui.faceOf("lang-switch")).toBe("中文");
-      const versions = await run(`window.DECK.versions.map(v => v.name.zh)`);
-      expect(versions.length).toBe(3);
       await ui.command("audience-switch");
-      expect((await ui.menuRows()).map(row => row.label)).toEqual(versions);
+      expect((await ui.menuRows()).map(row => row.label)).toEqual(["对内", "对外"]);
       await ui.command("audience-switch");
       await ui.command("audience", "对外");
       expect([await run(`window.DECK.version()`), await ui.faceOf("audience-switch"), await ui.faceOf("audience-first")]).toEqual(["external", "对外", "对外"]);
@@ -214,7 +212,6 @@ describe.skipIf(!hasChrome())("forge 版的外框（真浏览器）", () => {
       expect([await ui.faceOf("audience-switch"), await ui.faceOf("audience-first")]).toEqual(["对内", null]);
       await key("v");
       expect(await ui.faceOf("audience-switch")).toBe("对外");
-      await key("v");
       await key("v");
       expect(await ui.faceOf("audience-switch")).toBe("对内");
     }));

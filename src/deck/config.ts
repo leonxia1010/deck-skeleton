@@ -18,11 +18,11 @@ export type Config = {
 
 export const GRID_KEYS = ["bleed-x", "title-top", "title-bottom", "title2-bottom", "body-top", "body-bottom", "foot-top", "foot-bottom"];
 export const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
-const DEFAULT_VERSIONS: Obj = {
+export const DEFAULT_VERSIONS = {
   internal: { name: { zh: "对内", en: "Internal" }, audience: "internal", notes: "internal" },
   external: { name: { zh: "对外", en: "External" }, audience: "external", notes: false },
   presenter: { name: { zh: "讲者", en: "Presenter" }, audience: "external", notes: "internal" },
-};
+} satisfies Obj;
 
 const bad = (msg: string): never => {
   throw new DeckError(`deck.json ${msg}`);
