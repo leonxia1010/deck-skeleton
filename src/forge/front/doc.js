@@ -12,13 +12,15 @@ import * as host from './host.ts';
 
 export var applied = {}, served = false, local = false, sending = false, revs = {}, raws = {};
 export var pend = {}, past = [], future = [], ops = [], work = {}, aim = null, renumbered = false, arriving = [];
-export var disk = [], taken = [], lost = {}, stash = {}, laid = '', landing = null;
+export var unseen = {}, reading = 0, disk = [], taken = [], lost = {}, stash = {}, laid = '', landing = null;
 
 export function open(body) {
   served = true;
   local = !!body.local;
   revs = body.revs;
   raws = body.raws;
+  var painted = host.drawn().revs;
+  Object.keys(revs).forEach(function (f) { if (painted[f] !== revs[f]) unseen[f] = painted[f] || ''; });
   disk = body.pages;
   taken = body.taken;
   laid = JSON.stringify(pagesNow().map(laidAs));
@@ -75,6 +77,7 @@ function reseat(file, rev, raw, ours, at) {
   var mine = everyEdit().filter(function (e) { return homeOf(e) === file; }), riding = mine.filter(function (e) { return !stale(e); });
   revs[file] = rev;
   raws[file] = raw;
+  delete unseen[file];
   (ours ? riding : mine.filter(function (e) { return !stale(e); })).forEach(seat);
   return true;
 }
@@ -206,7 +209,7 @@ function rekey(map, to) {
 }
 function refile(moves) {
   var to = function (f) { return Object.prototype.hasOwnProperty.call(moves, f) ? moves[f] : f; }, steps = past.concat(future), keys = {};
-  [revs, raws, work, stash, paintedAt, movedAt, asked, held].forEach(function (map) { rekey(map, to); });
+  [revs, raws, unseen, work, stash, paintedAt, movedAt, asked, held].forEach(function (map) { rekey(map, to); });
   once(steps.reduce(function (all, x) { return all.concat(x.ops || []); }, ops)).forEach(function (o) {
     ['file', 'of', 'after'].forEach(function (k) { if (o[k] != null) o[k] = to(o[k]); });
     if (o.op === 'page-order') { o.value = o.value.map(to); o.moved = o.moved.map(to); }
@@ -224,7 +227,7 @@ function refile(moves) {
     pageSecs(lang).concat(Object.keys(stash).map(function (f) { return stash[f][lang]; }).filter(Boolean)).forEach(function (s) { s.setAttribute('data-file', to(s.getAttribute('data-file'))); });
   });
 }
-function follow() {
+export function follow() {
   return get('api/edit').then(function (res) {
     if (res.code !== 200 || same(res.body.pages, disk)) return false;
     var at = {}, moves = {}, was = disk, home = function (f) { return moves[f] || f; };
@@ -673,9 +676,24 @@ function settleComing() {
   stageOps(x);
 }
 function madeBy(o) { return o.ids ? o.ids.slice(0, Object.values(o.value.blocks)[0].length) : o.id ? [o.id] : []; }
+export function seen() { return Object.assign({}, revs, unseen); }
+export function mine(file) { return ops.concat(dirty()).filter(function (e) { return e.file === file && e.op !== 'page-order'; }); }
+export function giveUp(file) { mine(file).forEach(forget); }
+export function insist(file) { mine(file).filter(function (e) { return e.op === 'page-del'; }).forEach(seat); }
+export function nextPaint() { return ++paints; }
+export function swapIn(pages, at) {
+  var taken = pages.filter(function (p) { return reseat(p.file, p.rev, p.raw, false, at); }), mixed = taken.filter(function (p) { return shownOn(p.file); });
+  var plain = taken.filter(function (p) { return mixed.indexOf(p) < 0; }), whole = plain.filter(function (p) { return p.file === DECK_FILE; });
+  plain.forEach(function (p) { work[p.file] = null; });
+  if (plain.length) paintPage(Object.assign({}, whole[0] || plain[0], { secs: [].concat.apply([], (whole.length ? whole : plain).map(function (p) { return p.secs; })), notes: Object.assign.apply(null, [{}].concat(plain.map(function (p) { return p.notes; }))) }), at);
+  mixed.forEach(function (p) { preview(p.file); });
+  layPages();
+  return taken;
+}
 export function reload(file) {
   var at = ++paints;
-  return get('api/page?file=' + encodeURIComponent(file)).then(function (res) {
+  reading++;
+  return get('api/page?file=' + encodeURIComponent(file)).finally(function () { reading--; }).then(function (res) {
     if (res.code !== 200) return;
     if (sending) { held[file] = 1; return; }
     return apply(res.body, at);

@@ -530,7 +530,8 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
       await ui.command("history-open");
       await until("改动历史列出来", () => run(`document.querySelectorAll('#rv .fe-changes > .fe-change').length > 0`));
       await ui.command("history-undo-one", 0);
-      await until("撤销以后页面带上网页块的源码", () => run(`!window.oldPage && !!window.DECK && !!window.DECK.web`).catch(midReload), 20);
+      await until("撤销以后页面带上网页块的源码", () => run(`!!window.DECK.web?.[${JSON.stringify(HTML)}]`), 20);
+      expect(await run(`window.oldPage`)).toBe(true);
       expect(block()).toMatchObject({ html: HTML });
     });
   });

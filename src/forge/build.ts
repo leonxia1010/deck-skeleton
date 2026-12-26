@@ -145,8 +145,9 @@ export const pageHtml = (deck: Deck, file: string): PageHtml => drawer(deck)(fil
 
 export function lookOf(deck: Deck): string {
   const { css } = renderDeckHtml(validateDocument(flatten(deck, deck.langs[0]!, null).doc as JsonObject), { baseDir: deck.root, assetUrl: assetUrl(deck.root) });
-  return css.match(/--\w+:#[0-9a-f]+/gi)!.join(";");
+  return coloursIn(css);
 }
+const coloursIn = (css: string) => css.match(/--\w+:#[0-9a-f]+/gi)!.join(";");
 
 export async function assemble(deck: Deck, view: Cut | null, showing = true, ready: (deck: Deck) => string[] | Promise<string[]> = readyWeb): Promise<[string, Info]> {
   const cfg = deck.config, root = deck.root;
@@ -178,7 +179,7 @@ export async function assemble(deck: Deck, view: Cut | null, showing = true, rea
   const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
   const pagesHtml = deck.langs.flatMap(l => [...byLang.get(l)!, ...(final ? [] : layerSections(deck, l))]).join("\n");
   if (final && FINAL_MARK.test(pagesHtml + configJson)) throw new DeckError("这一版拼出来的网页里还留着版本标记（data-for），没出文件");
-  const web = webSources(deck, pagesHtml);
+  const web = webSources(deck, pagesHtml), effects = /\sdata-(?:css|js)="/.test(pagesHtml);
   const own = final ? null : await ownFront();
   const parts: [string, string][] = [
     ["{{LANG}}", deck.langs[0]!],
@@ -191,7 +192,7 @@ export async function assemble(deck: Deck, view: Cut | null, showing = true, rea
     ["{{CONFIG}}", configJson],
     ["{{SCRIPT}}", `${LIVE_SCRIPT}\n${front("deck.js")}`],
     ["{{REVIEW_SCRIPT}}", own ? [...DEV_SCRIPT.map(front), own.js].join("\n") : ""],
-    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK, SHELL_SCRIPT, Object.keys(web).length ? WEB : "", !final || /\sdata-(?:css|js)="/.test(pagesHtml) ? EFFECTS_SCRIPT : ""].filter(Boolean).join("\n")],
+    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK, SHELL_SCRIPT, Object.keys(web).length ? WEB : "", effects ? EFFECTS_SCRIPT : ""].filter(Boolean).join("\n")],
     ["{{PAGES}}", pagesHtml],
   ];
   let out = front("shell.html");
@@ -201,8 +202,8 @@ export async function assemble(deck: Deck, view: Cut | null, showing = true, rea
   out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts)).replace(WEB, () => WEB.replace("{{WEB}}", () => JSON.stringify(web).replaceAll("<", "\\u003c")));
   const names = new Set(pages.map(p => p.name));
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
-  const frame = sha1(JSON.stringify([{ ...config, pages: null, notes: null, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own]));
-  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, look: css, frame }];
+  const frame = sha1(JSON.stringify([{ ...config, pages: null, notes: null, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
+  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, look: coloursIn(css), frame }];
 }
 
 function audiencesIn(deck: Deck): Set<string> {

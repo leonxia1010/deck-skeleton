@@ -1,3 +1,4 @@
+import type { Drawn } from "../drawn.ts";
 import type { Quiet } from "../web/live.ts";
 
 export type Current = { readonly index: number; readonly lang: string; readonly el: HTMLElement; readonly name: string | null };
@@ -27,7 +28,8 @@ type Borrowed = Facts & Partial<Handles> & {
   pages: string[];
   notes?: PageNotes;
   web?: Record<string, string>;
-  servedMtime?: number;
+  servedMtime?: string;
+  drawn: Drawn;
   current: () => Current;
   list: (lang?: string) => HTMLElement[];
   show: (index: number, lang?: string) => void;
@@ -77,6 +79,7 @@ export const anchorOf = (node: Element) => D.at?.(node);
 export const hush = (why: Quiet, on: boolean) => D.hush(why, on);
 export const stillOf = (node: Element) => D.stillOf?.(node) ?? node;
 export const servedMtime = () => D.servedMtime;
+export const drawn = () => D.drawn;
 
 export const pages = (): readonly string[] => D.pages;
 export const setPages = (names: string[]) => void (D.pages = names);

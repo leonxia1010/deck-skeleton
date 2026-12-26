@@ -85,6 +85,7 @@ body.sh.fe-sliding #rv{right:calc(var(--fe-side) - var(--fe-wide) + 8px);width:c
 .fe-th.dirty .fe-unsaved{display:block}
 .fe-bx{position:relative;border-radius:7px;box-shadow:0 0 0 1px #dcdcdc}
 .fe-th:hover .fe-bx{box-shadow:0 0 0 1px #bdbdbd}
+.fe-th.fe-fresh .fe-bx::after{content:"";position:absolute;top:-5px;left:-5px;width:10px;height:10px;border:2px solid #fff;border-radius:50%;background:#f08c00;box-sizing:content-box;pointer-events:none}
 .fe-th.pick .fe-bx{box-shadow:0 0 0 2px #fff,0 0 0 4.5px var(--fe-faint)}
 .fe-th.cur .fe-bx{box-shadow:0 0 0 2px #fff,0 0 0 4.5px var(--fe-blue)}
 .fe-th.pick .fe-no>b{color:var(--fe-ink)}

@@ -7,11 +7,12 @@ import { followers, layerTitle } from "./pages.js";
 import { editing, inMaster, ui } from "./ui.ts";
 
 type Way = readonly [label: string, run: () => void];
+type Outside = { readonly text: string; readonly way: Way };
 export const MV_NO = "母版视图里不能用，按 M 回到普通视图";
 
 const banner = el("div");
 banner.id = "fe-banner";
-let warning: { readonly text: string; readonly way: Way | undefined } | null = null, barred: string | null = null, outside: (() => void) | null = null, drawn: readonly [string, unknown] | null = null;
+let warning: { readonly text: string; readonly way: Way | undefined } | null = null, barred: string | null = null, outside: Outside | null = null, drawn: readonly [string, unknown] | null = null;
 
 export function say(text: string, way?: Way): void {
   host.toast(text, way ? 5500 : 4000);
@@ -38,9 +39,9 @@ export function explain(why: string): void {
   drawBanner();
 }
 
-export function tellOutside(update: (() => void) | null): void {
-  if (outside === update) return;
-  outside = update;
+export function tellOutside(news: Outside | null): void {
+  if (outside?.text === news?.text) return;
+  outside = news;
   drawBanner();
 }
 
@@ -51,7 +52,7 @@ export function drawBanner(): void {
   banner.classList.toggle("fe-comparing", comparing);
   banner.classList.toggle("fe-warning", said !== null);
   if (said) return kept(said.text, said.way, drawWarning);
-  if (waiting) return kept(t("外面改过这份稿，等你停手就更新", "The deck changed outside. It updates when you stop"), waiting, drawOutside);
+  if (waiting) return kept(waiting.text, waiting.way, drawOutside);
   drawn = null;
   if (comparing) return banner.replaceChildren(...compareBar());
   if (view.at !== "master") return banner.replaceChildren();
@@ -66,9 +67,9 @@ function kept<T>(text: string, way: T, draw: (text: string, way: T) => void): vo
   drawn = [text, way];
   draw(text, way);
 }
-function drawOutside(text: string, update: () => void): void {
-  const go = el("button", "fe-b fe-main", t("现在更新", "Update now")) as HTMLButtonElement;
-  go.onclick = update;
+function drawOutside(text: string, [label, run]: Way): void {
+  const go = el("button", "fe-b fe-main", label) as HTMLButtonElement;
+  go.onclick = run;
   banner.replaceChildren(el("span", "fe-said", text), go);
 }
 function drawWarning(text: string, way: Way | undefined): void {
