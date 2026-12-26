@@ -53,10 +53,11 @@ export type Context = Readonly<{
   offset: readonly [number, number];
   path: string;
   link: ((url: string) => string) | null;
+  parked: boolean;
 }>;
 
 export function rootContext(env: RenderEnv): Context {
-  return { env, slideNumber: 0, pageNumber: 0, style: {}, props: {}, offset: [0, 0], path: "blocks", link: null };
+  return { env, slideNumber: 0, pageNumber: 0, style: {}, props: {}, offset: [0, 0], path: "blocks", link: null, parked: false };
 }
 
 const MARGIN_SIDES = ["margin_left", "margin_right", "margin_top", "margin_bottom"] as const;
@@ -64,7 +65,7 @@ const BOX_KEYS = ["left", "top", "width", "height"] as const;
 
 export function child(ctx: Context, node: JsonObject, path?: string): Context {
   const own = Object.fromEntries(INHERITED_PROPS.filter(key => Object.hasOwn(node, key)).map(key => [key, node[key]!]));
-  return { ...ctx, style: mergeStyle(ctx.style, parseSt(node.st)), props: { ...ctx.props, ...own }, path: path ?? ctx.path };
+  return { ...ctx, style: mergeStyle(ctx.style, parseSt(node.st)), props: { ...ctx.props, ...own }, path: path ?? ctx.path, parked: ctx.parked || node._off === true };
 }
 
 export function get(ctx: Context, key: InheritedProp): Json {
@@ -111,6 +112,7 @@ export function warn(ctx: Context, message: string): void {
 }
 
 export function record(ctx: Context, bbox: BBox, hasText: boolean, id: string | null): void {
+  if (ctx.parked) return;
   const onSlide = [bbox[0] + ctx.offset[0], bbox[1] + ctx.offset[1], bbox[2], bbox[3]] as const;
   ctx.env.placed.push({ slide: ctx.slideNumber, path: ctx.path, id, bbox: onSlide, hasText });
 }

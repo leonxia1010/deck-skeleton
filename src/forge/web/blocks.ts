@@ -96,6 +96,7 @@ function wrap(block: Block, kind: string, part: Part): string {
   const id = block.id;
   const attributes = [`class="b"`, `data-kind="${typeof block._web === "string" ? "html" : escapeHtml(kind)}"`];
   if (typeof id === "string" && id) attributes.push(`data-id="${escapeHtml(id)}"`);
+  if (block._off === true) attributes.push(`data-off=""`);
   if (block._master === true) attributes.push("data-master");
   if (typeof block._layout === "string") attributes.push(`data-layout="${escapeHtml(block._layout)}"`);
   const step = readStep(block.step), enter = readEnter(block.enter);

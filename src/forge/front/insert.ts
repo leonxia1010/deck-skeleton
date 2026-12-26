@@ -35,7 +35,10 @@ function pictureBox(page: Element, width: number, height: number, centre?: Point
 }
 export function boxFor(page: Element, box: Point, centre?: Point): number[] {
   const size = pageSize();
-  const start = box.map((side, axis) => Math.max(0, Math.min(size[axis]! - side, (centre?.[axis] ?? size[axis]! / 2) - side / 2))), taken = centre ? [] : cornersOn(page);
+  const start = box.map((side, axis) => {
+    const page = size[axis]!, middle = centre?.[axis] ?? page / 2, at = middle - side / 2;
+    return middle > page ? Math.max(page, at) : middle < 0 ? Math.min(-side, at) : Math.max(0, Math.min(page - side, at));
+  }), taken = centre ? [] : cornersOn(page);
   while (taken.some(([x, y]) => Math.abs(x - start[0]!) < 1 && Math.abs(y - start[1]!) < 1)) start.forEach((at, axis) => (start[axis] = at + STEP));
   return round([...start, ...box]);
 }

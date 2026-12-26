@@ -3,12 +3,14 @@ import { DeckError } from "../deck/error.ts";
 import { LANG } from "../deck/topptx.ts";
 import { moving, still, transitionOf } from "./motion.ts";
 import { blockWhere, DECK_FILE, expandSt, expandTree, type Audience, type Block, type Deck, type Layer, type Page, type Raw } from "./deck.ts";
+import { isOff } from "./frame.ts";
 import { sectionsFor } from "./sections.ts";
 import { asPicture } from "./webblock.ts";
 
 export type Flat = { doc: Raw; pages: Page[] };
 export type Pick = { vid: string; withNotes?: boolean };
-export type Cut = Version & { id: string; file: string };
+export type Cut = Version & { id: string; file: string; parked: boolean };
+type Seen = View & { readonly parked?: boolean };
 
 export const shown = (f: Audience, audience: string) => !f?.length || f.includes(audience);
 
@@ -19,11 +21,11 @@ function keep(blocks: readonly Raw[], audience: string): Raw[] {
 export function cutOf(deck: Deck, { vid, withNotes }: Pick): Cut {
   const version = deck.config.versions.get(vid);
   if (!version) throw new DeckError(`这份稿子没有叫 ${vid} 的版本。有的是：${[...deck.config.versions.keys()].join("、")}`);
-  if (!withNotes || version.notes !== false) return { ...version, id: vid, file: vid };
-  return { ...version, notes: version.audience, id: vid, file: vid === "external" ? "with-notes" : `${vid}-with-notes` };
+  if (!withNotes || version.notes !== false) return { ...version, id: vid, file: vid, parked: version.notes !== false };
+  return { ...version, notes: version.audience, id: vid, file: vid === "external" ? "with-notes" : `${vid}-with-notes`, parked: true };
 }
 
-export function flatten(deck: Deck, lang: string, view: View | null, editing = false): Flat {
+export function flatten(deck: Deck, lang: string, view: Seen | null, editing = false): Flat {
   const cfg = deck.config;
   if (!deck.langs.includes(lang)) throw new DeckError(`${DECK_FILE} 的 langs 里没有 ${lang}`);
   const doc: Raw = {
@@ -33,7 +35,9 @@ export function flatten(deck: Deck, lang: string, view: View | null, editing = f
   if (deck.theme) doc.theme = deck.theme;
   if (deck.st !== null) doc.st = expandSt(deck.st, deck.styles, `${DECK_FILE} 的 st`);
   if (deck.guides) doc.guides = deck.guides;
-  const blocks = (list: readonly Block[], file: string) => (expandTree(view ? keep(list, view.audience) : [...list], deck.styles, blockWhere(file, lang)) as Raw[]).map(b => asPicture(deck, b, editing));
+  const size = [deck.width, deck.height] as const;
+  const placed = (list: readonly Raw[]) => list.flatMap(b => (!isOff(b, size) ? [b] : !view || view.parked ? [{ ...b, _off: true }] : []));
+  const blocks = (list: readonly Block[], file: string) => (expandTree(placed(view ? keep(list, view.audience) : list), deck.styles, blockWhere(file, lang)) as Raw[]).map(b => asPicture(deck, b, editing));
   const layer = (l: Layer, where: string, name: string | null): Raw => ({ ...(l.from === name ? {} : { from: l.from }), ...(l.bg === null ? {} : { bg_color: l.bg }), ...(l.bgImage === null ? {} : { bg_image: l.bgImage }), ...(l.master ? {} : { master: false }), blocks: blocks(l.blocks.get(lang)!, where).map(still) });
   doc.master = layer(deck.master, `${DECK_FILE} 的 master`, null);
   if (deck.layouts.size) doc.layouts = Object.fromEntries([...deck.layouts].map(([name, l]) => [name, layer(l, `${DECK_FILE} 的 layouts.${name}`, name)]));
@@ -43,7 +47,7 @@ export function flatten(deck: Deck, lang: string, view: View | null, editing = f
     const side = p.sides.get(lang)!;
     const panel: Raw = {};
     if (side.title !== null) panel.title = side.title;
-    panel.blocks = moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`));
+    panel.blocks = moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`)).map(b => (view && b._off ? still(b) : b));
     if (!p.master) panel.master = false;
     if (view === null) {
       if (p.hidden) panel.hidden = true;

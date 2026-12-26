@@ -61,7 +61,7 @@ export async function check(root: string, lang: string | null, say: (line: strin
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {
-      const cut = cutOf(deck, { vid });
+      const cut = { ...cutOf(deck, { vid }), parked: false };
       const [html, info] = await assemble(deck, cut, false);
       lines.push(...info.warnings);
       const page = join(work.path, `check-${audience}.html`);
