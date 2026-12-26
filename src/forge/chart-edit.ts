@@ -156,7 +156,7 @@ export const whyCut = (view: View): string | null => said(view, faultsOf(view).f
 export function whyNotChart(chart: Raw | null, edit: ChartEdit): string | null {
   const view = readChart(chart);
   if (!view) return BROKEN;
-  const { header, rows, groups } = view, gone = "图表里已经没有这一格了，刷新看到新内容再改";
+  const { header, rows, groups } = view, gone = "图表里已经没有这一格了，等页面换上新内容再改";
   if (edit.key === "cell") {
     const [row, column] = edit.cell;
     if (row > rows.length || column >= header.length) return gone;

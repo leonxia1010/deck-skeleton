@@ -109,7 +109,7 @@ function kit(argv: string[]): void {
   const sample = called(SAMPLES), component = called(COMPONENTS), look = called(LOOKS);
   if (!sample && !component && !look) throw new DeckError(`没有叫「${wanted}」的样页、组件或风格。跑 kit 不写名字，看有哪些`);
   const root = deckRoot(rest), deck = loadDeck(root, true, new Map(), []).raw;
-  const photo = photoFor(root, sample?.name);
+  const photo = photoFor(root, sample?.name)?.src;
   const pieces = component && Object.fromEntries(Object.entries(piecesFrom(deck, component)).map(([lang, blocks]) => [lang, { blocks }]));
   process.stdout.write(formatForge(sample ? newPage(deck, null, sample.name, photo) : pieces ?? dressedIn(deck, look!)));
   if (photo) console.error(`占位的图存成了 ${photo}，等着换成自己的图`);

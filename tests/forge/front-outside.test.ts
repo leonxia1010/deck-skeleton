@@ -3,6 +3,7 @@ import { copyFileSync, readFileSync, renameSync, rmSync, writeFileSync } from "n
 import { join } from "node:path";
 import { cleanUp, hasChrome, until } from "../harness.ts";
 import { block, blockIn, Hands, META, outside, read } from "./hands.ts";
+import { ownRepo } from "./service.ts";
 
 let hands: Hands;
 const POLLS = 3200;
@@ -159,7 +160,7 @@ describe.skipIf(!hasChrome())("外面改了稿子，只换改过的页（真浏�
       await hands.ui.command("both-theirs");
       await comes("stores", "sub", "外面改的一句");
       expect(await hands.unsaved()).toBe(0);
-    }));
+    }, ownRepo));
 
   test("放映时外面改了稿：屏幕上不换，回到编辑里才换", () =>
     hands.withDeck(async dir => {

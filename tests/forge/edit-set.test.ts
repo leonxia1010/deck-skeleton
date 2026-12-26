@@ -156,7 +156,7 @@ describe("改样式", () => {
       const now = deck.text(SUMMARY);
       const done = await deck.post("/api/edit", { file: SUMMARY, rev, lang: "zh", id: "c1", op: "set", key: "opacity", value: 0.9 });
       expect(done.status).toBe(409);
-      expect(done.body.error).toBe(`${SUMMARY} 的 en 里的块 c1 在外面改过了，没写。刷新看到新内容再改`);
+      expect(done.body.error).toBe(`${SUMMARY} 的 en 里的块 c1 在外面改过了，没写。等页面换上新内容再改`);
       expect(deck.text(SUMMARY)).toBe(now);
       expect((await deck.post("/api/edit", { file: SUMMARY, rev, lang: "zh", id: "c2", op: "set", key: "opacity", value: 0.9 })).status).toBe(200);
       expect(deck.block(SUMMARY, "en", "c1")!.opacity).toBe(0.3);

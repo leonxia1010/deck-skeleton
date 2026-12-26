@@ -41,6 +41,8 @@ export function formatForge(raw: Raw): string {
 type Span = { start: number; end: number; items: Span[]; heads: number[]; names: string[] | null };
 type Part = { from: number; text: string } | { from: -1; fresh: (sep: string) => string };
 
+type Like = (v: Json) => string | undefined;
+
 const same = (a: Json, b: Json) => JSON.stringify(a) === JSON.stringify(b);
 
 function scan(text: string): Span {
@@ -85,9 +87,9 @@ function indentAt(text: string, at: number): string {
   return "\n" + text.slice(text.lastIndexOf("\n", at - 1) + 1, at).match(/^[ \t]*/)![0];
 }
 
-function fresh(v: Json, sep: string): string {
+function fresh(v: Json, sep: string, like: Like): string {
   const nl = sep.lastIndexOf("\n");
-  return nl < 0 ? inline(v) : block(v, Math.floor((sep.length - nl - 1) / 2));
+  return like(v) ?? (nl < 0 ? inline(v) : block(v, Math.floor((sep.length - nl - 1) / 2)));
 }
 
 function joined(text: string, n: Span, parts: Part[], roomy: boolean): string {
@@ -101,7 +103,7 @@ function joined(text: string, n: Span, parts: Part[], roomy: boolean): string {
   const sep = k > 1 ? gap(1) : lead.includes("\n") ? "," + lead : ", ";
   return open + lead + parts.map((p, j) => {
     const prev = parts[j - 1];
-    const before = !prev ? "" : prev.from >= 0 && p.from === prev.from + 1 ? gap(p.from) : sep;
+    const before = !prev ? "" : p.from > 0 ? gap(p.from) : sep;
     return before + ("text" in p ? p.text : p.fresh(prev ? before : lead));
   }).join("") + trail + close;
 }
@@ -115,6 +117,7 @@ function pairs(old: Json[], next: Json[]): number[] {
   return next.map((_, j) => (j < p ? j : j >= next.length - s ? old.length - next.length + j : -1));
 }
 
+const KEY = /^"(?:[^"\\]|\\.)*"/;
 const isDigits = (k: string) => /^(0|[1-9]\d*)$/.test(k);
 
 function keysIn(names: readonly string[], next: Raw): string[] {
@@ -127,28 +130,60 @@ function keysIn(names: readonly string[], next: Raw): string[] {
   return out;
 }
 
-function emit(text: string, n: Span, old: Json, next: Json, path: readonly string[] = []): string {
+const reshaped = (a: Json, b: Json) => isRaw(a) && isRaw(b) && !same(Object.keys(a).sort(), Object.keys(b).sort());
+
+function emit(text: string, n: Span, old: Json, next: Json, like: Like, path: readonly string[] = []): string {
   if (same(old, next)) return text.slice(n.start, n.end);
   const names = n.names;
   if (Array.isArray(old) && Array.isArray(next) && text[n.start] === "[") {
-    return joined(text, n, pairs(old, next).map((from, j): Part =>
-      from < 0 ? { from: -1, fresh: sep => fresh(next[j]!, sep) } : { from, text: emit(text, n.items[from]!, old[from]!, next[j]!, path) }), true);
+    const kept = pairs(old, next), whole = old.length < 2 || kept.every(from => from < 0) ? like(next) : undefined;
+    return whole ?? joined(text, n, kept.map((from, j): Part =>
+      from < 0 ? { from: -1, fresh: sep => fresh(next[j]!, sep, like) } : { from, text: (reshaped(old[from]!, next[j]!) ? like(next[j]!) : undefined) ?? emit(text, n.items[from]!, old[from]!, next[j]!, like, path) }), true);
   }
   if (isRaw(old) && isRaw(next) && names && new Set(names).size === names.length) {
     const keys = keysIn(names, next);
     const roomy = path.length < 2 && text.includes("\n");
+    const colon = names.length ? text.slice(n.heads[0], n.items[0]!.start).replace(KEY, "") : ": ", named = (k: string) => like(k) ?? key(k);
     const renamed = (j: number) => keys.length === names.length && !(names[j]! in next);
     return joined(text, n, keys.map((k, j): Part => {
       const from = names.includes(k) ? names.indexOf(k) : renamed(j) ? j : -1;
-      if (from < 0) return { from: -1, fresh: sep => `${key(k)}: ${roomy && sep.includes("\n") ? node(next[k]!, path.length + 1, k, path.at(-1) ?? "", path.at(-2)) : inline(next[k]!)}` };
+      if (from < 0) return { from: -1, fresh: sep => `${named(k)}${colon}${like(next[k]!) ?? (roomy && sep.includes("\n") ? node(next[k]!, path.length + 1, k, path.at(-1) ?? "", path.at(-2)) : inline(next[k]!))}` };
       const head = text.slice(n.heads[from], n.items[from]!.start);
-      return { from, text: (names[from] === k ? head : head.replace(/^"(?:[^"\\]|\\.)*"/, key(k))) + emit(text, n.items[from]!, old[names[from]!]!, next[k]!, [...path, k]) };
+      return { from, text: (names[from] === k ? head : head.replace(KEY, () => named(k))) + emit(text, n.items[from]!, old[names[from]!]!, next[k]!, like, [...path, k]) };
     }), roomy);
   }
-  return fresh(next, indentAt(text, n.start));
+  return fresh(next, indentAt(text, n.start), like);
 }
 
-export function patchForge(text: string, raw: Raw): string {
+export function patchForge(text: string, raw: Raw, like: Like = () => undefined): string {
   const root = scan(text);
-  return text.slice(0, root.start) + emit(text, root, JSON.parse(text), raw) + text.slice(root.end);
+  return text.slice(0, root.start) + emit(text, root, JSON.parse(text), raw, like) + text.slice(root.end);
+}
+
+export function likeIn(texts: readonly string[]): Like {
+  const found = new Map<string, string>();
+  const keep = (text: string, n: Span, v: Json): void => {
+    const own = text.slice(n.start, n.end);
+    if (own !== inline(v)) found.set(JSON.stringify(v), own);
+    if (Array.isArray(v)) n.items.forEach((item, k) => keep(text, item, v[k]!));
+    else if (isRaw(v) && new Set(n.names).size === n.items.length) n.items.forEach((item, k) => {
+      const name = n.names![k]!, said = KEY.exec(text.slice(n.heads[k], item.start))![0];
+      if (said !== key(name)) found.set(key(name), said);
+      keep(text, item, v[name]!);
+    });
+  };
+  for (const text of texts) keep(text, scan(text), JSON.parse(text));
+  return v => found.get(JSON.stringify(v));
+}
+
+export function laidIn(text: string, other: string): string[] {
+  const raw = JSON.parse(text);
+  if (patchForge(other, raw) === text) return [];
+  const like = likeIn([text]), used = new Set<string>();
+  patchForge(other, raw, v => {
+    const own = like(v);
+    if (own !== undefined) used.add(own);
+    return own;
+  });
+  return [...used];
 }

@@ -70,6 +70,7 @@ export class Tab {
 type Gate = { readonly path: string; readonly when: "before" | "after"; readonly open: Promise<void> };
 export class Desk {
   private readonly gates = new Set<Gate>();
+  private readonly came: string[] = [];
   private constructor(readonly dir: string, private readonly service: ForgeService, private readonly server: { port?: number; stop: (now: boolean) => void }) {}
 
   static async use(run: (desk: Desk) => Promise<void>, prepare: (dir: string) => void = () => {}): Promise<void> {
@@ -90,6 +91,7 @@ export class Desk {
     const { pathname } = new URL(req.url), wait = async (when: Gate["when"]) => {
       for (const gate of this.gates) if (gate.path === pathname && gate.when === when) await gate.open;
     };
+    this.came.push(pathname);
     await wait("before");
     const res = await this.service.handle(req, "127.0.0.1");
     await wait("after");
@@ -108,6 +110,7 @@ export class Desk {
       go();
     };
   }
+  times = (path: string): number => this.came.filter(one => one === path).length;
   async post(path: string, body: unknown): Promise<{ status: number; body: Block }> {
     const res = await this.service.handle(new Request(`http://127.0.0.1/api/${path}`, { method: "POST", headers: { host: "127.0.0.1" }, body: js(body) }), "127.0.0.1");
     return { status: res.status, body: (await res.json()) as Block };

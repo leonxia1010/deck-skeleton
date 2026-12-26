@@ -181,7 +181,7 @@ describe("图表改不成的时候", () => {
         [plain(), { key: "cell", cell: [0, 1], value: " " }, "每组数都要有名字"],
         [plain(), { key: "unit", value: '"寸"' }, "单位里不能有英文双引号"],
         [plain(), { key: "unit", value: "元".repeat(300) }, "单位太长了，写短一点"],
-        [plain(), { key: "cell", cell: [9, 1], value: 1 }, "图表里已经没有这一格了，刷新看到新内容再改"],
+        [plain(), { key: "cell", cell: [9, 1], value: 1 }, "图表里已经没有这一格了，等页面换上新内容再改"],
         [plain({ type: "scatter" }), { key: "labels", value: true }, "这张图的写法有地方不对，画不出来。写成一条意见，让 AI 改好"],
       ];
       for (const [chart, change, why] of refused) {

@@ -176,7 +176,7 @@ export function start(unit, x, y) {
   if (r && r.clash) { showClash(r); return; }
   if (!r) {
     var src = sourceOf(m);
-    if (src === undefined) { host.toast(t('这一块在文件里找不到了，刷新再改', 'This block is no longer in the file. Reload and try again'), 4000); return; }
+    if (src === undefined) { host.toast(t('这一块在文件里找不到了，等页面换上新内容再改', 'This block is no longer in the file. The page updates by itself, then try again'), 4000); return; }
     unbreak(unit);
     if (m.cell && !unit.querySelector('[data-r]')) dressCell(unit);
     r = track(Object.assign(m, { src: src, value: src, drawn: src, html: unit.innerHTML, weights: weights(unit), unders: unders(unit), slants: slants(unit) }));

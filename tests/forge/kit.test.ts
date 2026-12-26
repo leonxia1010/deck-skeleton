@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { basename, join } from "node:path";
 import { cleanUp, copyDemo, type Done, hasChrome, REPO, spawn, tempDir } from "../harness.ts";
 import { imported } from "./imported.ts";
-import { DECK, idsOf, rewrite, Service, SUMMARY } from "./service.ts";
+import { DECK, idsOf, ownRepo, rewrite, Service, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
 
@@ -253,6 +253,62 @@ describe("照样页新建一页", () => {
       expect(image).not.toBe(PHOTO);
       expect([existsSync(join(deck.dir, image)), readFileSync(join(deck.dir, PHOTO), "utf8")]).toEqual([true, "<svg/>"]);
     }));
+
+  describe("撤销图片样页，占位的图跟着收走", () => {
+    const pageAdd = async (deck: Service, name: string, kit: string | null = "picture") => {
+      const pages = Object.keys(sources(deck.dir)).slice(1), done = await deck.change(`pages/00-${name}.forge`, "page-add", { pages, after: SUMMARY, value: null, ...(kit === null ? {} : { kit }) });
+      expect([done.status, done.body.error]).toEqual([200, undefined]);
+      return done.body.change.id as string;
+    };
+    const assets = (deck: Service) => readdirSync(join(deck.dir, "assets")).sort();
+    const turn = async (deck: Service, way: "undo" | "redo", body?: object) => {
+      const done = await deck.post(`/api/${way}`, body);
+      expect([done.status, done.body.error]).toEqual([200, undefined]);
+    };
+
+    test("建了再撤，assets/ 和建之前一样；重做又有，存档里、网页上都不缺图", () =>
+      Service.use(async deck => {
+        const before = assets(deck);
+        await pageAdd(deck, "page");
+        expect(assets(deck)).toEqual([...before, basename(PHOTO)].sort());
+        await turn(deck, "undo");
+        expect(assets(deck)).toEqual(before);
+        await turn(deck, "redo");
+        expect([assets(deck), (await deck.call("GET", "/api/mtime")).body.error]).toEqual([[...before, basename(PHOTO)].sort(), ""]);
+        await turn(deck, "undo");
+        expect(assets(deck)).toEqual(before);
+      }, ownRepo));
+
+    test("两页都用着它：单独撤先建的那页，图留给另一页；两页都撤了才收走，按倒着的顺序重做也都有图", () =>
+      Service.use(async deck => {
+        const before = assets(deck), first = await pageAdd(deck, "page");
+        await pageAdd(deck, "page-2");
+        await turn(deck, "undo", { id: first });
+        expect([assets(deck).includes(basename(PHOTO)), run(deck.dir, "build").code]).toEqual([true, 0]);
+        await turn(deck, "undo");
+        expect(assets(deck)).toEqual(before);
+        await turn(deck, "redo");
+        await turn(deck, "redo");
+        expect([assets(deck).includes(basename(PHOTO)), (await deck.call("GET", "/api/mtime")).body.error]).toEqual([true, ""]);
+      }, ownRepo));
+
+    test("图不是这次建的、已经换成自己的、删掉的页还要用它：都不动", () =>
+      Service.use(async deck => {
+        await pageAdd(deck, "page");
+        writeFileSync(join(deck.dir, PHOTO), "<svg/>");
+        await turn(deck, "undo");
+        expect(deck.text(PHOTO)).toBe("<svg/>");
+        rmSync(join(deck.dir, PHOTO));
+        const first = await pageAdd(deck, "page-3");
+        await pageAdd(deck, "page-4");
+        const file = Object.keys(sources(deck.dir)).find(f => f.endsWith("-page-4.forge"))!;
+        await deck.change(file, "page-del", { pages: Object.keys(sources(deck.dir)).slice(1) });
+        await turn(deck, "undo", { id: first });
+        expect(existsSync(join(deck.dir, PHOTO))).toBe(true);
+        await turn(deck, "undo");
+        expect([existsSync(join(deck.dir, PHOTO)), (await deck.call("GET", "/api/mtime")).body.error]).toEqual([true, ""]);
+      }, ownRepo));
+  });
 
   test("垫着版式的封面用版式的底，字用样式自己的颜色；和版式重名的块换个 id", () =>
     Service.use(async deck => {

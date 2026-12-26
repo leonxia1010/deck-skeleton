@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { DeckError } from "../../src/deck/error.ts";
 import { cleanUp, REPO, spawn, until } from "../harness.ts";
-import { type Block, DECK, named, rewrite, Service, STORES, SUMMARY } from "./service.ts";
+import { type Block, DECK, named, ownRepo, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
 
@@ -652,7 +652,7 @@ describe("改了什么、撤销这一处", () => {
         expect(forge(deck)).toEqual(now);
         expect((await deck.post("/api/redo")).status).toBe(200);
         expect(pagesNow(deck)).toEqual(want.map(f => `${f}.forge`));
-      }));
+      }, ownRepo));
   }
 
   test("AI 加了一页，用户在上面存了改动：撤销 AI 要拒绝，说出是哪一页、改了什么；先撤掉自己的再撤就行", () =>

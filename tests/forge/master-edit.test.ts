@@ -79,7 +79,7 @@ describe("forge 版按层改 deck.forge", () => {
     withDeck(async deck => {
       expect((await change(deck, { file: SUMMARY, layout: "内页", lang: "zh", id: "title", op: "text", value: "x" })).status).toBe(400);
       const gone = await change(deck, { file: "deck.forge", layout: "尾页", lang: "zh", id: "band", op: "delete" });
-      expect([gone.status, gone.body.error]).toEqual([409, "deck.forge 的版式「尾页」 的 zh 里的块 band 不在了，刷新再改"]);
+      expect([gone.status, gone.body.error]).toEqual([409, "deck.forge 的版式「尾页」 的 zh 里的块 band 不在了，等页面换上新内容再改"]);
     }));
 
   test("AI 在外面同时改了 deck.forge：改的不是同一块就都留下，是同一块就不写", () =>
@@ -95,7 +95,7 @@ describe("forge 版按层改 deck.forge", () => {
       again.layouts.内页.zh[0].bbox = [5, 60, 20, 420];
       writeFileSync(join(deck.dir, "deck.forge"), JSON.stringify(again, null, 2) + "\n");
       const clash = await deck.call("POST", "/api/edit", { file: "deck.forge", rev: ok.body.rev, layout: "内页", lang: "zh", id: "band", op: "bbox", value: [40, 60, 20, 420] });
-      expect([clash.status, clash.body.error]).toEqual([409, "deck.forge 的版式「内页」 的 zh 里的块 band 在外面改过了，没写。刷新看到新内容再改"]);
+      expect([clash.status, clash.body.error]).toEqual([409, "deck.forge 的版式「内页」 的 zh 里的块 band 在外面改过了，没写。等页面换上新内容再改"]);
       expect(inLayout(deck.dir, "内页", "zh", "band").bbox).toEqual([5, 60, 20, 420]);
     }));
 
@@ -278,7 +278,7 @@ describe("forge 版给版式改名", () => {
       expect(await said("内页", "")).toEqual([409, "版式的新名字是空的，写一个名字"]);
       expect(await said("内页", "   ")).toEqual([409, "版式的新名字是空的，写一个名字"]);
       expect(await said("内页", "封面")).toEqual([409, "已经有叫「封面」的版式了，换一个名字"]);
-      expect(await said("尾页", "结尾")).toEqual([409, "deck.forge 里没有叫「尾页」的版式了，刷新再改。有的是：内页、封面"]);
+      expect(await said("尾页", "结尾")).toEqual([409, "deck.forge 里没有叫「尾页」的版式了，等页面换上新内容再改。有的是：内页、封面"]);
       const same = await rename(deck, "内页", "内页");
       expect([same.status, same.body.change]).toEqual([200, null]);
       expect(files(deck.dir)).toEqual(before);
@@ -533,7 +533,7 @@ describe("forge 版新建、复制、删除版式", () => {
       expect(await refused(deck, () => op(deck, { op: "layout-add", value: "封面" }))).toEqual([409, "已经有叫「封面」的版式了，换一个名字"]);
       expect(await refused(deck, () => op(deck, { op: "layout-copy", layout: "内页", value: "封面" }))).toEqual([409, "已经有叫「封面」的版式了，换一个名字"]);
       for (const todo of [{ op: "layout-copy", value: "x" }, { op: "layout-del" }]) {
-        expect(await refused(deck, () => op(deck, { ...todo, layout: "尾页" }))).toEqual([409, "deck.forge 里没有叫「尾页」的版式了，刷新再改。有的是：内页、封面"]);
+        expect(await refused(deck, () => op(deck, { ...todo, layout: "尾页" }))).toEqual([409, "deck.forge 里没有叫「尾页」的版式了，等页面换上新内容再改。有的是：内页、封面"]);
         expect((await refused(deck, () => op(deck, todo)))[0]).toBe(400);
       }
       expect((await refused(deck, () => op(deck, { op: "layout-add" })))[0]).toBe(400);
@@ -600,7 +600,7 @@ describe("forge 版新建、复制、删除版式", () => {
       const added = await deck.call("POST", "/api/edit", { file: DECK, rev, op: "layout-add", layout: "内页", value: "版式 1" });
       expect(added.status).toBe(200);
       expect(names(deck.dir)).toEqual(["内页", "版式 1", "封面"]);
-      expect(await refused(deck, () => deck.call("POST", "/api/edit", { file: DECK, rev: added.body.rev, op: "layout-del", layout: "封面" }))).toEqual([409, "版式「封面」在外面改过了，没删。刷新看到新内容再改"]);
+      expect(await refused(deck, () => deck.call("POST", "/api/edit", { file: DECK, rev: added.body.rev, op: "layout-del", layout: "封面" }))).toEqual([409, "版式「封面」在外面改过了，没删。等页面换上新内容再改"]);
       expect(inLayout(deck.dir, "封面", "zh", "hero").fill).toBe("#accent2");
       expect((await deck.call("POST", "/api/edit", { file: DECK, rev: added.body.rev, op: "layout-del", layout: "版式 1" })).status).toBe(200);
     }));

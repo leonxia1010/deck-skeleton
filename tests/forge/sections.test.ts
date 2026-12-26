@@ -9,6 +9,7 @@ import { cleanUp, tempDir } from "../harness.ts";
 import { exportDeck, importDeck } from "../roundtrip.ts";
 import { box, withSlides } from "../slides.ts";
 import { editTemplate } from "../template.ts";
+import { ownRepo } from "./service.ts";
 import { layDeck, nameOf, pages, STARTS, text } from "./sections-deck.ts";
 
 afterAll(cleanUp);
@@ -25,6 +26,7 @@ const short = (dir: string) => groups(dir).map(([name, ...list]) => `${name ?? "
 async function withDeck(count: number, starts: Record<number, string>, run: (deck: Deck) => Promise<void>): Promise<void> {
   const dir = tempDir("forge-sections-");
   layDeck(dir, count, starts);
+  ownRepo(dir);
   const service = new ForgeService(dir);
   await service.start();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });

@@ -133,7 +133,7 @@ describe("标给谁看", () => {
       const then = await deck.rev(SUMMARY);
       deck.outside(SUMMARY, raw => (raw.for = ["internal"]));
       const late = await deck.post("/api/edit", { file: SUMMARY, rev: then, op: "page-for", value: null });
-      expect([late.status, late.body.error, pageFor(deck, SUMMARY)]).toEqual([409, `${SUMMARY} 的「给谁看」在外面改过了，没写。刷新看到新内容再改`, ["internal"]]);
+      expect([late.status, late.body.error, pageFor(deck, SUMMARY)]).toEqual([409, `${SUMMARY} 的「给谁看」在外面改过了，没写。等页面换上新内容再改`, ["internal"]]);
     }));
 });
 
@@ -244,7 +244,7 @@ describe("改讲稿", () => {
       const then = await deck.rev(SUMMARY);
       deck.outside(SUMMARY, raw => (raw.zh.notes = [{ text: "AI 写的" }]));
       const late = await deck.post("/api/edit", { file: SUMMARY, rev: then, lang: "zh", op: "notes", value: [{ text: "我又写的" }] });
-      expect([late.status, late.body.error, notes(deck, SUMMARY, "zh")]).toEqual([409, `${SUMMARY} 的讲稿在外面改过了，没写。刷新看到新内容再改`, [{ text: "AI 写的" }]]);
+      expect([late.status, late.body.error, notes(deck, SUMMARY, "zh")]).toEqual([409, `${SUMMARY} 的讲稿在外面改过了，没写。等页面换上新内容再改`, [{ text: "AI 写的" }]]);
     }));
 
   test("讲稿标给没有版本带着看的一类人，不让；文件里本来就有的这种标记，改别的条时原样留着", () =>

@@ -15,11 +15,12 @@ import * as host from './host.ts';
 
 export var served = false, local = false, sending = false, revs = {}, raws = {};
 export var pend = {}, past = [], future = [], ops = [], work = {}, aim = null, renumbered = false, arriving = [];
-export var unseen = {}, reading = 0, disk = [], taken = [], lost = {}, stash = {}, laid = '', landing = null;
+export var unseen = {}, reading = 0, disk = [], taken = [], lost = {}, stash = {}, laid = '', landing = null, mustKeep = '';
 
 export function open(body) {
   served = true;
   local = !!body.local;
+  mustKeep = body.mustKeep || '';
   revs = body.revs;
   raws = body.raws;
   var painted = host.drawn().revs;
@@ -679,11 +680,16 @@ function settleComing() {
     settleComing();
     return;
   }
-  var op = Object.assign(addr(x.at), { lang: x.lang }, x.make(page, x.lang));
-  x.ops = [op];
+  x.ops = [].concat(x.make(page, x.lang)).map(function (o) { return Object.assign(addr(x.at), { lang: x.lang }, o); });
+  if (!x.ops.length) {
+    past.splice(past.indexOf(x), 1);
+    emit();
+    settleComing();
+    return;
+  }
   delete x.coming;
-  seat(op);
-  arriving.push({ op: op, then: x.then });
+  x.ops.forEach(ground);
+  arriving.push({ op: x.ops[0], then: x.then });
   stageOps(x);
 }
 function madeBy(o) { return o.ids ? o.ids.slice(0, Object.values(o.value.blocks)[0].length) : o.id ? [o.id] : []; }
@@ -762,6 +768,7 @@ export function whenDrawn(run) { if (waiting) calm.push(run); else run(); }
 export function busy() { return !!cur || sending; }
 export function typing() { return noteTyped() || cur && cur.el.innerHTML !== cur.orig && !(pend[cur.key] && dirtyOf(pend[cur.key])) ? 1 : 0; }
 export function unsaved() { return dirty().length + ops.length + coming().length + typing(); }
+export function askAgain() { return get('api/edit').then(function (res) { if (res.code === 200) mustKeep = res.body.mustKeep; }, function () {}); }
 export function isNewPage(name) { return ops.some(function (o) { return makesPage(o) && nameIn(o.file) === name; }); }
 export function rawOf(n) { return blockOf(refOf(n)); }
 

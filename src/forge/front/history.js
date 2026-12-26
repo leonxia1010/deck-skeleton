@@ -24,7 +24,7 @@ function undoing(what, then) {
   hold(true);
   post('api/undo', what).then(function (res) {
     hold(false);
-    if (res.code !== 200) { say(res.body.error || t('没撤掉', 'Not undone')); return; }
+    if (res.code !== 200) { say(res.body.error || t('没撤掉', 'Not undone')); redrawSide(); return; }
     if (res.body.reload) { startOver(undoneWords(res.body)); return; }
     then(res.body);
     return Promise.all((res.body.files || [res.body.file]).filter(known).map(reload)).then(function () {
