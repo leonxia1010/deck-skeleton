@@ -29,6 +29,8 @@ export function post(path, body) {
 }
 export function get(path) { return fetch(path).then(function (r) { return r.json().then(function (j) { return { code: r.status, body: j }; }); }); }
 export function once(list) { return list.filter(function (x, k) { return list.indexOf(x) === k; }); }
+export function isBare(target) { return target === document.body || target === document.documentElement; }
+export function onDesk(target) { return isBare(target) || stage.contains(target); }
 export function $(id) { return document.getElementById(id); }
 export function has(c) { return document.body.classList.contains(c); }
 

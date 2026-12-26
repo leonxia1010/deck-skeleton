@@ -4,7 +4,7 @@ import { drawAsk } from "./ask.ts";
 import { refresh, room, showZoom } from "./chrome.ts";
 import { flip, lookingBack } from "./compare.ts";
 import { followPage, offered, redrawSide, showMode, showSide } from "./comments.ts";
-import { stage, t } from "./dom.js";
+import { onDesk, t } from "./dom.js";
 import * as host from "./host.ts";
 import { closeMenu } from "./menu.ts";
 import { closeModal } from "./modal.ts";
@@ -365,31 +365,46 @@ function reframe(): void {
   followPage();
 }
 function onWheel(e: WheelEvent): void {
-  if (!working() || zoom === null) return;
+  if (!working() || !onDesk(e.target) || (zoom === null && !spread())) return;
   e.preventDefault();
   pan = { x: pan.x - e.deltaX, y: pan.y - e.deltaY };
   reframe();
 }
 
+type Reach = readonly [left: number, top: number, right: number, bottom: number];
+function spread(): Reach | null {
+  const page = host.current().el, parked = [...page.querySelectorAll(":scope > .b[data-off]")];
+  if (!parked.length) return null;
+  const home = page.getBoundingClientRect(), k = zoomNow(), [w, h] = host.deck.size as [number, number];
+  const boxes = parked.map(node => node.getBoundingClientRect());
+  return [
+    Math.min(0, ...boxes.map(box => (box.left - home.left) / k)), Math.min(0, ...boxes.map(box => (box.top - home.top) / k)),
+    Math.max(w, ...boxes.map(box => (box.right - home.left) / k)), Math.max(h, ...boxes.map(box => (box.bottom - home.top) / k)),
+  ];
+}
 function viewport(): host.Box | null {
   if (!editing()) return showRoom();
   const { left, top, width, height } = room.getBoundingClientRect(), { side: gap, top: above, bottom } = MARGIN;
   const fit = { x: left + gap, y: top + above, w: Math.max(1, width - 2 * gap), h: Math.max(1, height - above - bottom) };
-  if (zoom === null) return fit;
-  const [w, h] = host.deck.size.map(side => side * zoom!) as [number, number];
-  const within = (at: number, page: number, space: number) => Math.max(-Math.max(0, (page - space) / 2), Math.min(Math.max(0, (page - space) / 2), at));
-  pan = { x: within(pan.x, w, fit.w), y: within(pan.y, h, fit.h) };
+  const size = host.deck.size as [number, number], k = zoom ?? Math.min(fit.w / size[0], fit.h / size[1]);
+  const [w, h] = size.map(side => side * k) as [number, number], [l, t, r, b] = spread() ?? [0, 0, ...size];
+  const within = (at: number, space: number, page: number, from: number, to: number) => {
+    const start = (space - page) / 2;
+    return Math.max(-Math.max(0, start + to * k - space), Math.min(Math.max(0, -start - from * k), at));
+  };
+  pan = { x: within(pan.x, fit.w, w, l, r), y: within(pan.y, fit.h, h, t, b) };
   return { x: fit.x + (fit.w - w) / 2 + pan.x, y: fit.y + (fit.h - h) / 2 + pan.y, w, h };
 }
 export function mountUi(): void {
   host.hang({ viewport });
   document.body.classList.toggle("fe-norail", !rail);
-  stage!.addEventListener("wheel", onWheel, { passive: false });
+  document.addEventListener("wheel", onWheel, { passive: false });
   new ResizeObserver(() => working() && reframe()).observe(room);
   document.addEventListener("fullscreenchange", onScreenChange);
   document.addEventListener("deck:show", () => {
     if (!editing()) return refresh();
     const { el, lang } = host.current();
+    if (pan.x || pan.y) reframe();
     followSels(whereOf(el), lang);
     if (inMaster()) remember();
     if (host.list() !== lastList) buildThumbs();

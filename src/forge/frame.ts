@@ -2,6 +2,7 @@ import { parseSvgPath } from "../pptx/blocks/geometry.ts";
 import { truthy, ValueError } from "../python.ts";
 import { segmentsPath } from "./web/geometry.ts";
 import type { Json, Raw } from "./deck.ts";
+import { type Box, offPage, type Size, turnedBox } from "./offpage.ts";
 
 export type Frame = [left: number, top: number, width: number, height: number];
 type Point = [number, number];
@@ -74,6 +75,16 @@ export function frameOf(b: Raw): Frame | null {
     return points ? hull(points.map(([x, y]): Frame => [x, y, 0, 0])) : null;
   }
   return box;
+}
+
+export function reachOf(b: Raw): Frame | null {
+  const box = loose(b) ? hull((b.group as Json[]).filter(isRaw).map(reachOf).filter((f): f is Frame => f !== null)) : frameOf(b);
+  return box && turnedBox(box, isNum(b.rot) ? b.rot : 0);
+}
+
+export function isOff(b: Raw, page: Size): boolean {
+  const box = reachOf(b);
+  return box !== null && offPage(box, page);
 }
 
 function mapBox(f: Frame, m: Map): Frame {

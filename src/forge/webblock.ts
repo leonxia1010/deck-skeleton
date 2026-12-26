@@ -8,7 +8,7 @@ import { readyStills, stillOf } from "./stills.ts";
 import { onDisk, pack } from "./webfile.ts";
 
 const GAP: Raw = { fill: "#F2F2F2", stroke: "#999999", line_width: 0.75, dash: "dashed", st: "Arial, 10pt, #666666", margin: [2, 2, 2, 2], alignment: "center", v_alignment: "center" };
-const CARRIED = ["id", "bbox", "left", "top", "width", "height", "rot", "for", "step", "enter", "desc"];
+const CARRIED = ["id", "bbox", "left", "top", "width", "height", "rot", "for", "step", "enter", "desc", "_off"];
 
 const isWeb = (block: Raw) => block.html !== undefined;
 const fileName = (path: Raw[string] | undefined) => String(path).slice(String(path).lastIndexOf("/") + 1);

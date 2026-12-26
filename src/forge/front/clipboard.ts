@@ -54,7 +54,8 @@ function shiftOnto(page: Element, view: string, { deck, from, size, file, blocks
   const pieces = piecesIn(view);
   const edge = (axis: number) => {
     const near = Math.min(...pieces.map(({ at }) => at[axis]!)), far = Math.max(...pieces.map(({ at }) => at[axis]! + at[axis + 2]!));
-    return size[axis]! > room[axis]! ? Math.max(0, Math.min(near, room[axis]! - (far - near))) - near : 0;
+    if (near >= size[axis]!) return room[axis]! - size[axis]!;
+    return size[axis]! > room[axis]! && far > 0 ? Math.max(0, Math.min(near, room[axis]! - (far - near))) - near : 0;
   };
   const by: Point = pieces.length ? [edge(0), edge(1)] : [0, 0], home = from === location.origin && deck === host.deck.id && file === whereKey(whereOf(page));
   const pages = langs.flatMap(lang => {
