@@ -19340,9 +19340,11 @@ function byKey(a, b) {
 function rIdNumber(id) {
   return /^rId\d+$/.test(id) ? Number(id.slice(3)) : 0;
 }
+function byId(rels) {
+  return [...rels].sort((a, b) => rIdNumber(a.id) - rIdNumber(b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
 function writeRels(source, rels) {
-  const ordered = rels.map((rel) => [rIdNumber(rel.id), rel.id, rel]).sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
-  const items = ordered.map(([, , rel]) => {
+  const items = rels.map((rel) => {
     const target = rel.external ? rel.target : posix2.relative(posix2.dirname(source), rel.target);
     const mode = rel.external ? ' TargetMode="External"' : "";
     return `<Relationship Id="${escapeXml(rel.id)}" Type="${escapeXml(rel.type)}" Target="${escapeXml(xmlCompatible(target))}"${mode}/>`;
@@ -19496,7 +19498,7 @@ class Package {
       if (!reached.has(source))
         this.relations.delete(source);
   }
-  save() {
+  save(order = byId) {
     this.prune();
     const defaults = new Map([["rels", CONTENT_TYPE.rels], ["xml", CONTENT_TYPE.xml]]);
     const overrides = new Map;
@@ -19516,7 +19518,7 @@ class Package {
     };
     for (const [source, rels] of this.relations) {
       if (rels.length)
-        files[relsName(source).slice(1)] = strToU8(writeRels(source, rels));
+        files[relsName(source).slice(1)] = strToU8(writeRels(source, order(rels)));
     }
     for (const [name, part] of this.parts) {
       const bytes = part.data instanceof Uint8Array ? part.data : strToU8(serializeXml(part.data));
@@ -28039,8 +28041,9 @@ function openTemplate(path) {
     throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
   findAll(presentation.slideIdList(), "p:sldId").forEach(remove);
+  const mainType = presentation.pkg.contentType(presentation.part);
   const macros = presentation.pkg.related(presentation.part, REL.vbaProject).length > 0;
-  return { presentation, macros, dropped: keepShell(presentation) };
+  return { presentation, mainType, macros, dropped: keepShell(presentation) };
 }
 function findLayout(presentation, name) {
   return presentation.layouts().find((layout) => layout.name === name);
