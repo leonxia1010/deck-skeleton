@@ -82,7 +82,8 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 1. 跑完读它打印的清单。「没搬」是没过来的块，写着第几页、叫什么、为什么；页面上原来的位置有一个虚线框，只有对内版看得到。「注意」是搬过来但和原稿不完全一样的地方。
 2. 把「没搬」逐条告诉用户，问要不要在稿子里重做。做好以后删掉那个虚线框。
 3. 跑 `check`，再打开 `index.html` 对着原稿翻一遍。
-4. 之后和别的稿子一样改。能搬什么、不能搬什么见 `references/forge-conventions.md` 的「把现成的 PPTX 变成稿子」。
+4. 稿子里不留整份原稿，`assets/tpl/` 里只有转 PPTX 用得到的母版、版式和它们用的图、字体。用户自己的原稿没有动，提醒他留好。
+5. 之后和别的稿子一样改。能搬什么、不能搬什么见 `references/forge-conventions.md` 的「把现成的 PPTX 变成稿子」。
 
 ## 做稿子的规矩
 
@@ -139,7 +140,7 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 ## 转 PPT
 
 1. 转之前先跑一次 `check`，把字超出框的和没换的占位字改完。
-2. 有客户或公司的 PPT 模板时，先跑 `bun skeleton/cli.js import-template 模板.pptx`。模板的母版和版式搬进 `deck.forge`，每页用哪个版式写在页面的 `layout` 上。
+2. 有客户或公司的 PPT 模板时，先把模板复制一份放进 `assets/tpl/`，再跑 `bun skeleton/cli.js import-template assets/tpl/模板.pptx`。稿子里的这一份只留母版、版式和它们用的图、字体，所以别把用户唯一的一份移进来。模板的母版和版式搬进 `deck.forge`，每页用哪个版式写在页面的 `layout` 上。
 3. 跑 `bun skeleton/cli.js pptx`，看打印的「注意」。没有「注意」才算转干净。
 4. 讲的人要在 PowerPoint 里看讲稿时，另转一份 `--with-notes`。只给自己人。
 5. 交之前在 PowerPoint 里打开看一眼。

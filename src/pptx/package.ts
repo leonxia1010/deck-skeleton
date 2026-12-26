@@ -200,9 +200,12 @@ function rIdNumber(id: string): number {
   return /^rId\d+$/.test(id) ? Number(id.slice(3)) : 0;
 }
 
+function byId(rels: readonly Rel[]): Rel[] {
+  return [...rels].sort((a, b) => rIdNumber(a.id) - rIdNumber(b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 function writeRels(source: PartName, rels: readonly Rel[]): string {
-  const ordered = rels.map(rel => [rIdNumber(rel.id), rel.id, rel] as const).sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
-  const items = ordered.map(([, , rel]) => {
+  const items = rels.map(rel => {
     const target = rel.external ? rel.target : posix.relative(posix.dirname(source), rel.target);
     const mode = rel.external ? ' TargetMode="External"' : "";
     return `<Relationship Id="${escapeXml(rel.id)}" Type="${escapeXml(rel.type)}" Target="${escapeXml(xmlCompatible(target))}"${mode}/>`;
@@ -365,7 +368,7 @@ export class Package {
     for (const source of this.relations.keys()) if (!reached.has(source)) this.relations.delete(source);
   }
 
-  save(): Uint8Array {
+  save(order: (rels: readonly Rel[]) => readonly Rel[] = byId): Uint8Array {
     this.prune();
     const defaults = new Map([["rels", CONTENT_TYPE.rels as string], ["xml", CONTENT_TYPE.xml as string]]);
     const overrides = new Map<PartName, string>();
@@ -382,7 +385,7 @@ export class Package {
       [TYPES_ENTRY]: strToU8(`${DECLARATION}<Types xmlns="${NS.types}">${typeItems.join("")}</Types>`),
     };
     for (const [source, rels] of this.relations) {
-      if (rels.length) files[relsName(source).slice(1)] = strToU8(writeRels(source, rels));
+      if (rels.length) files[relsName(source).slice(1)] = strToU8(writeRels(source, order(rels)));
     }
     for (const [name, part] of this.parts) {
       const bytes = part.data instanceof Uint8Array ? part.data : strToU8(serializeXml(part.data));

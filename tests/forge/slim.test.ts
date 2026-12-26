@@ -1,0 +1,113 @@
+import { describe, expect, test } from "bun:test";
+import { strFromU8, strToU8, unzipSync } from "fflate";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { copyDemo, spawn, tempDir } from "../harness.ts";
+import { FORGE_CLI, importDeck } from "../roundtrip.ts";
+import { box, picture, rel, sp, withSlides, words } from "../slides.ts";
+import { editTemplate, makeTemplate, PNG_BASE64, twoMasters } from "../template.ts";
+
+const PNG = Uint8Array.from(atob(PNG_BASE64), char => char.charCodeAt(0));
+const TPL = "assets/tpl/原稿.pptx";
+const MACRO_MAIN = "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml";
+const NUMBER = sp(70, "页码", "", '<a:p><a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum"><a:rPr/><a:t>‹#›</a:t></a:fld></a:p>', '<p:ph type="sldNum" idx="12"/>');
+
+const noise = (size: number) => new Uint8Array(Buffer.concat(Array.from({ length: Math.ceil(size / 64) }, (_, k) => createHash("sha512").update(`${size} ${k}`).digest())).subarray(0, size));
+const photo = (size: number) => new Uint8Array([...PNG, ...noise(size)]);
+const PHOTOS = { "ppt/media/photo1.png": photo(300_000), "ppt/media/photo2.png": photo(200_000), "ppt/media/twin1.png": photo(900), "ppt/media/twin2.png": photo(900) };
+const FONT = "KEPTFONT", SAID = "ONLYONSLIDE";
+
+const backwards = (text: string) => text.replace(/(<Relationships[^>]*>)([\s\S]*)(<\/Relationships>)/, (_, head, inside, tail) => `${head}${inside.match(/<Relationship [^>]*>/g).reverse().join("")}${tail}`);
+const ending = (tag: string, more: string) => (text: string) => text.replace(tag, () => `${more}${tag}`);
+
+function original(): Uint8Array {
+  const looks = editTemplate(twoMasters(), {
+    "ppt/slideLayouts/slideLayout3.xml": ending("</p:spTree>", picture(71, "一对甲", [400, 10, 20, 20], "rId95") + picture(72, "一对乙", [430, 10, 20, 20], "rId94")),
+    "ppt/slideLayouts/_rels/slideLayout3.xml.rels": ending("</Relationships>", rel("rId94", "image", "../media/twin2.png") + rel("rId95", "image", "../media/twin1.png")),
+    "ppt/_rels/presentation.xml.rels": ending("</Relationships>", rel("rId209", "font", "fonts/font1.fntdata")),
+    "ppt/presentation.xml": ending("<p:defaultTextStyle>", '<p:embeddedFontLst><p:embeddedFont><p:font typeface="Calibri"/><p:regular r:id="rId209"/></p:embeddedFont></p:embeddedFontLst>'),
+  });
+  const whole = withSlides(
+    [
+      { shapes: picture(2, "照片", [10, 10, 200, 100], "rId60") + box(3, "话", [10, 200, 200, 40], "00AA00", words(SAID)), layout: 6, rels: rel("rId60", "image", "../media/photo1.png"), notes: [`${SAID} 讲稿`] },
+      { shapes: picture(2, "照片", [10, 10, 200, 100], "rId60"), layout: 3, rels: rel("rId60", "image", "../media/photo2.png") },
+      { shapes: box(2, "夜", [10, 10, 100, 40]) + NUMBER, layout: 13 },
+      { shapes: box(2, "空白", [10, 10, 100, 40]) },
+    ],
+    looks,
+    { ...PHOTOS, "ppt/fonts/font1.fntdata": new Uint8Array(strToU8(FONT)) },
+    Object.keys(PHOTOS).map(name => `<Override PartName="/${name}" ContentType="image/png"/>`).join("") + '<Override PartName="/ppt/fonts/font1.fntdata" ContentType="application/x-fontdata"/>',
+  );
+  return editTemplate(whole, Object.fromEntries(Object.keys(unzipSync(whole)).filter(name => name.endsWith(".rels")).map(name => [name, backwards])));
+}
+
+const SOURCE = original();
+const cli = (dir: string, ...args: string[]) => spawn([process.execPath, FORGE_CLI, ...args], dir);
+const kept = (dir: string, name = TPL) => readFileSync(join(dir, name));
+const markOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+function valid(path: string): void {
+  if (!Bun.which("officecli")) return;
+  const done = spawn(["officecli", "validate", path], dirname(path));
+  spawn(["officecli", "close", path], dirname(path));
+  expect(done.out + done.err).toContain("no errors");
+}
+
+describe("稿子里那份模板文件只留转 PPTX 用得到的", () => {
+  test("new --from：原稿的页、页上的图、备注、文档属性不在里面，母版、版式、它们的图和字体在；打印从多大变成多大；用户自己的原稿不动", () => {
+    const source = join(tempDir("slim-"), "原稿.pptx");
+    writeFileSync(source, SOURCE);
+    const back = importDeck(source);
+    expect([back.code, back.err]).toEqual([0, ""]);
+    expect(readFileSync(source).equals(SOURCE)).toBe(true);
+    const files = unzipSync(kept(back.dir)), names = Object.keys(files);
+    expect(names.filter(name => /slides\/|notes|docProps|photo/.test(name))).toEqual([]);
+    expect(names.filter(name => /^ppt\/(slideMasters|slideLayouts|theme)\/[^/]+$/.test(name))).toHaveLength(2 + 13 + 2);
+    expect(names.filter(name => /^ppt\/(media|fonts)\//.test(name)).sort()).toEqual(["ppt/fonts/font1.fntdata", "ppt/media/dot.png", "ppt/media/old.emf", "ppt/media/twin1.png", "ppt/media/twin2.png"]);
+    expect(Object.values(files).some(bytes => Buffer.from(bytes).includes(SAID))).toBe(false);
+    expect(kept(back.dir).length).toBeLessThan(60_000);
+    expect(readdirSync(join(back.dir, "assets/pages")).map(name => statSync(join(back.dir, "assets/pages", name)).size).sort()).toEqual([200_000, 300_000].map(size => size + PNG.length));
+    expect(back.out).toMatch(/assets\/tpl\/原稿\.pptx 从 \d+ KB 变成了 \d+ KB。只留了转 PPTX 用得到的母版、版式/);
+    expect(cli(back.dir, "build", back.dir).out).not.toContain("和上次导入时不一样");
+    valid(join(back.dir, TPL));
+  });
+
+  test("带宏的 .pptm：宏不在里面，文件的种类还是 .pptm 该有的", () => {
+    const source = join(tempDir("slim-"), "原稿.pptm");
+    writeFileSync(source, editTemplate(SOURCE, {
+      "[Content_Types].xml": text => text.replace(/application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation\.main\+xml/, MACRO_MAIN).replace("</Types>", '<Override PartName="/ppt/vbaProject.bin" ContentType="application/vnd.ms-office.vbaProject"/></Types>'),
+      "ppt/_rels/presentation.xml.rels": ending("</Relationships>", '<Relationship Id="rId300" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/>'),
+    }, { "ppt/vbaProject.bin": "macro" }));
+    const back = importDeck(source), files = unzipSync(kept(back.dir, "assets/tpl/原稿.pptm"));
+    expect([back.code, back.out.includes("宏没搬进稿子")]).toEqual([0, true]);
+    expect(Object.keys(files)).not.toContain("ppt/vbaProject.bin");
+    expect(strFromU8(files["[Content_Types].xml"]!)).toContain(`PartName="/ppt/presentation.xml" ContentType="${MACRO_MAIN}"`);
+  });
+
+  test("import-template：稿子里的模板文件瘦下来；同一份完整的模板再导入，说和上次一样，不写文件", () => {
+    const dir = tempDir("slim-");
+    copyDemo(dir);
+    const template = editTemplate(SOURCE, { "ppt/presentation.xml": text => text.replace(/(<p:sldSz )cx="\d+" cy="\d+"/, '$1cx="12192000" cy="6858000"') });
+    writeFileSync(join(dir, "模板.pptx"), template);
+    const done = cli(dir, "import-template", "模板.pptx", dir);
+    expect([done.code, done.err]).toEqual([0, ""]);
+    expect(done.out).toMatch(/模板\.pptx 从 \d+ KB 变成了 \d+ KB/);
+    const slim = kept(dir, "模板.pptx");
+    expect(Object.keys(unzipSync(slim)).filter(name => name.startsWith("ppt/slides/"))).toEqual([]);
+    expect(cli(dir, "import-template", "模板.pptx", dir).out).toContain("这次的模板和上次一样");
+    writeFileSync(join(dir, "模板.pptx"), template);
+    expect(cli(dir, "import-template", "模板.pptx", dir).out).toContain("这次的模板和上次一样");
+    expect(kept(dir, "模板.pptx").equals(template)).toBe(true);
+    expect(cli(dir, "import-template", "模板.pptx", dir, "--replace").code).toBe(0);
+    expect(kept(dir, "模板.pptx").equals(slim)).toBe(true);
+  });
+
+  test("模板文件在稿子目录外面：导入不改它", () => {
+    const away = join(tempDir("slim-"), "模板.pptx"), dir = tempDir("slim-"), template = makeTemplate(960, 540);
+    copyDemo(dir);
+    writeFileSync(away, template);
+    expect(cli(dir, "import-template", away, dir).code).toBe(0);
+    expect(readFileSync(away).equals(template)).toBe(true);
+    expect(cli(dir, "build", dir).out).not.toContain("和上次导入时不一样");
+  });
+});
