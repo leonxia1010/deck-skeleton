@@ -136,6 +136,7 @@ export function leave(root: string, id: string): void {
 }
 
 export function sweep(root: string): void {
+  keepIn(root, [join(AI, "waiting")]);
   const here = new Set(live(root).map(w => w.id));
   for (const id of idsIn(root, "waiting")) if (!here.has(id)) leave(root, id);
 }

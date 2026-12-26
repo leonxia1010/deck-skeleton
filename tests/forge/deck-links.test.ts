@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { unzipSync } from "fflate";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, copyDemo, REPO, spawn, tempDir } from "../harness.ts";
 import { makeTemplate, PNG_BASE64 } from "../template.ts";
@@ -189,3 +189,27 @@ describe("review/、pages/、deck.json 换成了指到外面的链接", () => {
     expect(filesUnder(away)).toEqual(before);
   });
 });
+
+test("等话的记录放在指到稿子外面的链接里：不等，那边的文件一个不删", () => {
+  const dir = demo(), there = tempDir("forge-outside-"), old = JSON.stringify({ id: "w1", by: "别人", since: "2020-01-01T00:00:00.000Z", beat: "2020-01-01T00:00:00.000Z" });
+  writeFileSync(join(there, "w1.json"), old);
+  mkdirSync(join(dir, "review/ai"), { recursive: true });
+  symlinkSync(there, join(dir, "review/ai/waiting"));
+  const done = cli(dir, "wait", "--by", "帮手");
+  expect([done.code, filesUnder(there)]).toEqual([1, { [join(there, "w1.json")]: expect.any(String) }]);
+  expect(done.err).toContain("review/ai/waiting 是个链接，或者在链接里，指到稿子目录外面");
+});
+
+test("pages/ 是指到稿子外面的链接：复制一页写不了，那边的文件连名字带时间都不动", () =>
+  Service.use(async deck => {
+    const there = realpathSync(join(deck.dir, "pages")), times = () => readdirSync(there).map(name => [name, statSync(join(there, name)).ctimeMs]);
+    const before = times(), pages = readdirSync(there).sort().map(name => `pages/${name}`), of = SUMMARY;
+    const done = await deck.change("pages/02-SUMMARY.forge", "page-copy", { of, rev: await deck.rev(of), pages });
+    expect([done.status, done.body.error]).toEqual([409, expect.stringContaining("指到稿子目录外面")]);
+    expect(times()).toEqual(before);
+  }, dir => {
+    const there = tempDir("forge-outside-");
+    cpSync(join(dir, "pages"), there, { recursive: true });
+    rmSync(join(dir, "pages"), { recursive: true });
+    symlinkSync(there, join(dir, "pages"));
+  }));
