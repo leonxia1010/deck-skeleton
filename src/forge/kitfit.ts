@@ -1,6 +1,6 @@
 import { isRaw, type Json, type Raw } from "./deck.ts";
 import { type Frame, reframe } from "./frame.ts";
-import { type Component, HEIGHT, type Look, PHOTO, type Sample, type Say, type Text, TEXTS, WIDTH } from "./kit.ts";
+import { type Blank, type Component, COMPONENTS, HEIGHT, type Look, PHOTO, type Sample, SAMPLES, type Text, TEXTS, WIDTH, type Wording } from "./kit.ts";
 
 const LEAST = 8;
 const SIZE = /^\d+(?:\.\d+)?pt$/i;
@@ -11,7 +11,10 @@ const isSize = (token: string) => SIZE.test(token);
 const isColor = (token: string) => token.startsWith("#");
 const stylesIn = (deck: Raw): Raw => (isRaw(deck.styles) ? deck.styles : {});
 const langsIn = (deck: Raw) => deck.langs as string[];
-const sayIn = (lang: string): Say => (zh, en) => (/^zh\b/i.test(lang) ? zh : en);
+const wordingIn = (lang: string): Wording => {
+  const pick: Blank = (zh, en = zh) => (/^zh\b/i.test(lang) ? zh : en);
+  return { say: pick, blank: pick };
+};
 const round = (n: number) => Math.round(n * 100) / 100;
 
 function sizeAt(size: string, by: number): string {
@@ -55,12 +58,27 @@ function fitted(deck: Raw, blocks: Raw[]): Raw[] {
 
 export function pageFrom(deck: Raw, { ground, blocks }: Sample, layout: string | null, photo = PHOTO.src): Raw {
   const own = layout === null ? ground : undefined;
-  const side = (lang: string): Raw => ({ blocks: fitted(deck, blocks({ say: sayIn(lang), ground: own !== undefined, photo })) });
+  const side = (lang: string): Raw => ({ blocks: fitted(deck, blocks({ ...wordingIn(lang), ground: own !== undefined, photo })) });
   return { ...(layout === null ? {} : { layout }), ...own, ...Object.fromEntries(langsIn(deck).map(lang => [lang, side(lang)])) };
 }
 
 export function piecesFrom(deck: Raw, { block }: Component): Record<string, Raw[]> {
-  return Object.fromEntries(langsIn(deck).map(lang => [lang, fitted(deck, [block(sayIn(lang))])]));
+  return Object.fromEntries(langsIn(deck).map(lang => [lang, fitted(deck, [block(wordingIn(lang))])]));
+}
+
+export function blanksIn(lang: string): (left: Json) => boolean {
+  const { say, blank } = wordingIn(lang), left = new Set<string>();
+  const wording: Wording = {
+    say,
+    blank: (zh, en) => {
+      const given = blank(zh, en);
+      left.add(JSON.stringify(given));
+      return given;
+    },
+  };
+  for (const { blocks } of SAMPLES) blocks({ ...wording, ground: true, photo: PHOTO.src });
+  for (const { block } of COMPONENTS) block(wording);
+  return found => left.has(JSON.stringify(found));
 }
 
 export function dressedIn(deck: Raw, { colors, styles }: Look): { theme: { colors: Raw }; styles: Raw } {
