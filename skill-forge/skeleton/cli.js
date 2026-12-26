@@ -13818,7 +13818,7 @@ async function fontFaces(root, text, fonts) {
 }
 
 // src/forge/build.ts
-import { existsSync as existsSync16, readFileSync as readFileSync19, renameSync as renameSync8, writeFileSync as writeFileSync12 } from "fs";
+import { existsSync as existsSync16, readFileSync as readFileSync19, renameSync as renameSync9, writeFileSync as writeFileSync12 } from "fs";
 import { basename as basename8, join as join15, relative as relative3, sep as sep2 } from "path";
 
 // src/deck/archive.ts
@@ -18542,9 +18542,11 @@ function byKey(a, b) {
 function rIdNumber(id) {
   return /^rId\d+$/.test(id) ? Number(id.slice(3)) : 0;
 }
+function byId(rels) {
+  return [...rels].sort((a, b) => rIdNumber(a.id) - rIdNumber(b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
 function writeRels(source, rels) {
-  const ordered = rels.map((rel) => [rIdNumber(rel.id), rel.id, rel]).sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
-  const items = ordered.map(([, , rel]) => {
+  const items = rels.map((rel) => {
     const target = rel.external ? rel.target : posix2.relative(posix2.dirname(source), rel.target);
     const mode = rel.external ? ' TargetMode="External"' : "";
     return `<Relationship Id="${escapeXml(rel.id)}" Type="${escapeXml(rel.type)}" Target="${escapeXml(xmlCompatible(target))}"${mode}/>`;
@@ -18698,7 +18700,7 @@ class Package {
       if (!reached.has(source))
         this.relations.delete(source);
   }
-  save() {
+  save(order = byId) {
     this.prune();
     const defaults = new Map([["rels", CONTENT_TYPE.rels], ["xml", CONTENT_TYPE.xml]]);
     const overrides = new Map;
@@ -18718,7 +18720,7 @@ class Package {
     };
     for (const [source, rels] of this.relations) {
       if (rels.length)
-        files[relsName(source).slice(1)] = strToU8(writeRels(source, rels));
+        files[relsName(source).slice(1)] = strToU8(writeRels(source, order(rels)));
     }
     for (const [name, part] of this.parts) {
       const bytes = part.data instanceof Uint8Array ? part.data : strToU8(serializeXml(part.data));
@@ -26461,8 +26463,14 @@ function openTemplate(path) {
     throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
   findAll(presentation.slideIdList(), "p:sldId").forEach(remove);
+  const mainType = presentation.pkg.contentType(presentation.part);
   const macros = presentation.pkg.related(presentation.part, REL.vbaProject).length > 0;
-  return { presentation, macros, dropped: keepShell(presentation) };
+  return { presentation, mainType, macros, dropped: keepShell(presentation) };
+}
+function slimTemplate(path) {
+  const { presentation: { pkg, part }, mainType } = openTemplate(path);
+  pkg.retype(part, mainType);
+  return pkg.save((rels) => rels);
 }
 function findLayout(presentation, name) {
   return presentation.layouts().find((layout) => layout.name === name);
@@ -27441,7 +27449,7 @@ function flatten(deck, lang, view, editing = false) {
 
 // src/forge/import.ts
 import { createHash as createHash8 } from "crypto";
-import { existsSync as existsSync15, mkdirSync as mkdirSync8, readFileSync as readFileSync16, realpathSync as realpathSync5, statSync as statSync10, writeFileSync as writeFileSync11 } from "fs";
+import { existsSync as existsSync15, mkdirSync as mkdirSync8, readFileSync as readFileSync16, realpathSync as realpathSync5, renameSync as renameSync8, statSync as statSync10, writeFileSync as writeFileSync11 } from "fs";
 import { dirname as dirname6, join as join14, relative as relative2, resolve as resolve5, sep } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual3 } from "util";
 
@@ -28939,6 +28947,8 @@ function fromLinear(channel) {
 }
 
 // src/forge/import.ts
+var NEEDED = "\u6BCD\u7248\u3001\u7248\u5F0F\u548C\u5B83\u4EEC\u7528\u7684\u56FE\u3001\u5B57\u4F53";
+var LEFT_OUT = "\u539F\u7A3F\u7684\u9875\u3001\u53EA\u6709\u9875\u7528\u5230\u7684\u56FE\u3001\u5907\u6CE8\u3001\u4F5C\u8005\u8FD9\u7C7B\u4FE1\u606F";
 var isRaw5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var fromTemplate = (b) => isRaw5(b) && (b.from !== undefined || b.keep !== undefined);
 var round4 = (value) => Math.round(value * 100) / 100;
@@ -28975,8 +28985,14 @@ function themeOf(presentation, langs, master) {
   });
   return { colors: theme.colors, fonts: Object.fromEntries(fonts) };
 }
-function fingerprint(path) {
-  return createHash8("sha256").update(readFileSync16(path)).digest("hex").slice(0, 16);
+var markOf = (bytes) => createHash8("sha256").update(bytes).digest("hex").slice(0, 16);
+var fingerprint = (path) => markOf(readFileSync16(path));
+var inside2 = (root, path) => !relative2(realpathSync5(root), realpathSync5(path)).startsWith("..");
+var sizeText = (bytes) => bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+function replaceFile(path, bytes) {
+  const real = realpathSync5(path);
+  writeFileSync11(`${real}.tmp`, bytes);
+  renameSync8(`${real}.tmp`, real);
 }
 function templateOf(root, template) {
   const path = resolve5(root, template);
@@ -29183,7 +29199,7 @@ var moving2 = (blocks) => blocks ? `\u642C\u4E86 ${blocks} \u5757` : "\u6CA1\u67
 function slotText(label, slot) {
   return `${label}\u91CC\u5728 [${slot.bbox.join(", ")}]${slot.size ? `\uFF0C${slot.size}pt` : ""}`;
 }
-function importTemplate(root, given, replace, print = (line) => console.log(line)) {
+function importTemplate(root, given, replace, print = (line) => console.log(line), ownCopy = false) {
   const say = (line) => print(line.replace(/\s*\n\s*/g, " "));
   const deck = loadDeck(root, true);
   const path = resolve5(process.cwd(), given);
@@ -29191,7 +29207,7 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
   if (!existsSync15(path) || !statSync10(path).isFile())
     throw new DeckError(`\u627E\u4E0D\u5230\u6A21\u677F\u6587\u4EF6\uFF1A${given}`);
   const { presentation, macros, dropped } = open(path, given);
-  const mark = fingerprint(path);
+  const whole = readFileSync16(path), slim = slimTemplate(path), stored = ownCopy ? slim : whole, mark = markOf(stored), spare = whole.length - slim.length;
   const [width, height] = presentation.slideSize().map((size) => round4(size / EMU_PER_PT));
   if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
     throw new DeckError(`\u6A21\u677F\u7684\u753B\u5E03\u662F ${width}\xD7${height}\uFF0C\u7A3F\u5B50\u662F ${deck.width}\xD7${deck.height}\uFF0C\u7A3F\u5B50\u91CC\u5DF2\u7ECF\u6709\u9875\u9762\u3002\u4E0D\u81EA\u52A8\u7F29\u653E\uFF1A\u6362\u4E00\u4EFD\u540C\u6837\u5927\u5C0F\u7684\u6A21\u677F\uFF0C\u6216\u8005\u5148\u628A ${DECK_FILE} \u7684 width\u3001height \u6539\u6210\u6A21\u677F\u7684\uFF0C\u518D\u632A\u9875\u9762\u4E0A\u7684\u5757`);
@@ -29227,7 +29243,7 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
   }
   const again = deck.imported !== null;
   if (again && !replace) {
-    say(`${DECK_FILE} \u5DF2\u7ECF\u5BFC\u5165\u8FC7\u6A21\u677F\u3002\u8FD9\u6B21\u7684\u6A21\u677F${deck.imported === mark ? "\u548C\u4E0A\u6B21\u4E00\u6837" : "\u548C\u4E0A\u6B21\u4E0D\u4E00\u6837"}\u3002\u52A0 --replace \u4F1A\u8FD9\u6837\u6362\uFF1A`);
+    say(`${DECK_FILE} \u5DF2\u7ECF\u5BFC\u5165\u8FC7\u6A21\u677F\u3002\u8FD9\u6B21\u7684\u6A21\u677F${[markOf(slim), markOf(whole)].includes(deck.imported) ? "\u548C\u4E0A\u6B21\u4E00\u6837" : "\u548C\u4E0A\u6B21\u4E0D\u4E00\u6837"}\u3002\u52A0 --replace \u4F1A\u8FD9\u6837\u6362\uFF1A`);
     for (const c of changes)
       if (c.piece || c.dropped || c.gone)
         say(`  ${c.label}\uFF1A${c.fresh ? "\u65B0\u52A0\uFF0C" : ""}${c.gone ? `\u6362\u6389\u6765\u81EA\u6A21\u677F\u7684 ${c.gone} \u5757\uFF0C` : ""}${c.piece ? c.fresh ? c.added ? `\u642C ${c.added} \u5757` : "\u6CA1\u6709\u8981\u642C\u7684\u5757" : c.added || c.gone ? `\u6362\u4E0A ${c.added} \u5757` : "\u6CA1\u6709\u8981\u6362\u7684\u5757" : c.dropped ? "\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u8FD9\u4E2A\u7248\u5F0F\u62FF\u6389" : "\u65B0\u6A21\u677F\u91CC\u6CA1\u6709\uFF0C\u4E0D\u6362\u4E0A\u65B0\u7684"}${c.mine.length ? `\uFF1B\u7559\u4E0B\u81EA\u5DF1\u52A0\u7684 ${c.mine.length} \u5757\uFF08${c.mine.join("\u3001")}\uFF09` : ""}`);
@@ -29243,6 +29259,8 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
       if (!existsSync15(file) || !readFileSync16(file).equals(Buffer.from(image.bytes)))
         writeFileSync11(file, image.bytes);
     }
+  if (!whole.equals(stored))
+    replaceFile(path, stored);
   raw.imported = mark;
   raw.width = width;
   raw.height = height;
@@ -29282,9 +29300,37 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
   report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
   for (const line of [...dropped, ...textDefaults2(presentation)])
     say(`\u6CE8\u610F\uFF0C${line}`);
+  if (spare > 0 && ownCopy)
+    say(`${given} \u4ECE ${sizeText(whole.length)} \u53D8\u6210\u4E86 ${sizeText(slim.length)}\u3002\u53EA\u7559\u4E86\u8F6C PPTX \u7528\u5F97\u5230\u7684${NEEDED}\uFF0C\u6CA1\u7559${LEFT_OUT}\u3002\u6574\u4EFD\u539F\u7A3F\u8BF7\u81EA\u5DF1\u7559\u597D`);
+  else if (spare > 0 && inside2(root, path))
+    say(`${given} \u91CC\u6709 ${sizeText(spare)} \u662F\u8F6C PPTX \u7528\u4E0D\u5230\u7684\uFF1A${LEFT_OUT}\u3002\u6587\u4EF6\u6CA1\u52A8\u3002\u8981\u53BB\u6389\uFF0C\u8DD1 bun skeleton/cli.js slim-template`);
   if (macros)
     say(`${given} \u91CC\u6709\u5B8F\uFF08\u80FD\u81EA\u52A8\u8FD0\u884C\u7684\u5C0F\u7A0B\u5E8F\uFF09\u3002\u5B8F\u6CA1\u642C\u8FDB\u7A3F\u5B50\uFF0C\u8F6C\u51FA\u7684 PPTX \u91CC\u4E5F\u6CA1\u6709`);
   return all.reduce((sum, { warnings, kept }) => sum + warnings.length + kept.length, dropped.length + (macros ? 1 : 0));
+}
+function slimDeck(root, replace, print = (line) => console.log(line)) {
+  const deck = loadDeck(root, true), given = deck.config.pptx.template;
+  if (!given)
+    throw new DeckError("\u8FD9\u4EFD\u7A3F\u5B50\u6CA1\u6709\u7528 PPT \u6A21\u677F\uFF0C\u6CA1\u6709\u8981\u53BB\u6389\u7684\u4E1C\u897F");
+  requireImported(deck);
+  const path = templateOf(root, given);
+  if (!inside2(root, path))
+    throw new DeckError(`\u6A21\u677F\u6587\u4EF6 ${given} \u4E0D\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\uFF0C\u4E0D\u6539\u5B83\u3002\u5B83\u4E0D\u5360\u7A3F\u5B50\u7684\u5730\u65B9`);
+  const { dropped } = open(path, given), whole = readFileSync16(path), slim = slimTemplate(path);
+  if (slim.length >= whole.length)
+    return print(`${given} \u91CC\u6CA1\u6709\u591A\u4F59\u7684\u4E1C\u897F\uFF0C\u6CA1\u6539\u6587\u4EF6`);
+  print(`${given} \u73B0\u5728 ${sizeText(whole.length)}\u3002\u8F6C PPTX \u7528\u5F97\u5230\u7684\u53EA\u6709${NEEDED}\uFF0C\u5171 ${sizeText(slim.length)}\u3002\u80FD\u7701 ${sizeText(whole.length - slim.length)}\uFF0C\u8F6C\u51FA\u7684 PPTX \u4E0D\u53D8`);
+  print(`\u4F1A\u53BB\u6389${LEFT_OUT}\u3002\u6574\u4EFD\u539F\u7A3F\u8BF7\u81EA\u5DF1\u7559\u597D`);
+  for (const line of dropped)
+    print(`\u6CE8\u610F\uFF0C${line}`);
+  if (!replace)
+    return print("\u6CA1\u5199\u4EFB\u4F55\u6587\u4EF6\u3002\u8981\u53BB\u6389\uFF0C\u52A0 --replace \u518D\u8DD1\u4E00\u6B21");
+  if (deck.imported === markOf(whole)) {
+    deck.raw.imported = markOf(slim);
+    save2(deck, [DECK_FILE]);
+  }
+  replaceFile(path, slim);
+  print(`\u6539\u597D\u4E86\uFF1A${given}`);
 }
 function report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say) {
   say(`${again ? "\u91CD\u65B0\u5BFC\u5165\u4E86" : "\u5DF2\u5BFC\u5165"}\u6A21\u677F ${given}\uFF1A\u753B\u5E03 ${width}\xD7${height}\uFF0C\u4E3B\u9898\u8272 ${Object.keys(theme.colors).length} \u4E2A\u548C\u4E3B\u9898\u5B57\u4F53\u6284\u8FDB\u4E86 ${DECK_FILE}`);
@@ -31593,7 +31639,7 @@ function archiving(say, job) {
 async function put2(deck, view, name, say) {
   const [out, info] = await assemble2(deck, view), tmp = join15(deck.root, `.${name}.tmp`);
   writeFileSync12(tmp, out);
-  renameSync8(tmp, join15(deck.root, name));
+  renameSync9(tmp, join15(deck.root, name));
   report2(deck, name, out, info, say);
   return info;
 }
@@ -32213,7 +32259,7 @@ var KINDS3 = { pptx: "PPTX", pdf: "PDF", web: "\u7F51\u9875" };
 var phrase = (before, kind, after = "") => kind === "web" ? [before, KINDS3.web, after].join("") : [before, KINDS3[kind], after].filter(Boolean).join(" ");
 
 // src/forge/pdf.ts
-import { renameSync as renameSync9, writeFileSync as writeFileSync14 } from "fs";
+import { renameSync as renameSync10, writeFileSync as writeFileSync14 } from "fs";
 import { join as join17 } from "path";
 
 // src/deck/topdf.ts
@@ -32271,7 +32317,7 @@ async function pdf(deck, view, langs, say, output, keep = false) {
         }, s, 600);
         const out = output !== undefined ? purePath2(output) : join17(deck.root, exportName(deck.root, deck.config, view.id, l, ".pdf"));
         writeFileSync14(out + ".tmp", Buffer.from(printed.data, "base64"));
-        renameSync9(out + ".tmp", out);
+        renameSync10(out + ".tmp", out);
         say(`\u5DF2\u8F6C\u597D ${out}\uFF1A${count} \u9875\uFF08${l}\uFF09`);
         say(`\u7248\u672C\uFF1A${versionName(view.id, view.name)}`);
         if (ours)
@@ -33262,7 +33308,7 @@ function notesOf2(root) {
 }
 
 // src/forge/pages.ts
-import { readFileSync as readFileSync23, renameSync as renameSync10 } from "fs";
+import { readFileSync as readFileSync23, renameSync as renameSync11 } from "fs";
 import { basename as basename12, join as join22 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual6 } from "util";
 
@@ -33367,7 +33413,7 @@ function each(node, change) {
     return node.map((x) => each(x, change));
   return isRaw2(node) ? change(Object.fromEntries(Object.entries(node).map(([k, v]) => [k, each(v, change)]))) : node;
 }
-function inside2(block, change) {
+function inside3(block, change) {
   const kind = blockType(block), key = kind === "preset" ? "text" : kind;
   return block[key] === undefined ? {} : { [key]: each(block[key], change) };
 }
@@ -33376,11 +33422,11 @@ function own(key, absent) {
   return { read, write: (block, value) => read(block) === value ? {} : { [key]: value } };
 }
 function worded(key) {
-  return { read: (block) => block[key] ?? null, write: (block, value) => ({ [key]: value, ...inside2(block, (node) => without2(node, key)) }) };
+  return { read: (block) => block[key] ?? null, write: (block, value) => ({ [key]: value, ...inside3(block, (node) => without2(node, key)) }) };
 }
 var fontSize = {
   read: (block, styles) => sizeIn(block.st, styles),
-  write: (block, value, styles) => ({ ...sizeIn(block.st, styles) === value ? {} : { st: sized2(block.st, value) }, ...inside2(block, (node) => following(node, value, styles)) })
+  write: (block, value, styles) => ({ ...sizeIn(block.st, styles) === value ? {} : { st: sized2(block.st, value) }, ...inside3(block, (node) => following(node, value, styles)) })
 };
 var stroke = own("stroke", "none");
 var radius = own("corner_radius", 0);
@@ -33705,8 +33751,8 @@ function stepAside(root, list) {
   const folded = (file) => pageName(file).normalize().toLowerCase();
   const made = list.filter((p) => p.text !== undefined), aside = new Map(pagesNow(root).flatMap((f) => made.some((p) => folded(p.file) === folded(f)) ? [[f, `${f.slice(0, -EXT.length)}~${EXT}`]] : []));
   for (const [from, to] of aside)
-    renameSync10(join22(root, from), join22(root, to));
-  return { at: (file) => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync10(join22(root, to), join22(root, from))) };
+    renameSync11(join22(root, from), join22(root, to));
+  return { at: (file) => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync11(join22(root, to), join22(root, from))) };
 }
 function writePages(root, list, files) {
   keepIn(root, ["pages"]);
@@ -34055,7 +34101,7 @@ function importDeck(skill, deck, title, lang, source, given, read) {
   writeFileSync18(join24(deck, "deck.json"), JSON.stringify({ title }, null, 2) + `
 `);
   writeFileSync18(join24(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
-  const changed = reading(given, "\u6BCD\u7248\u548C\u7248\u5F0F", () => importTemplate(deck, shell, false, (line) => console.log(line.replaceAll(`${deck}/`, ""))));
+  const changed = reading(given, "\u6BCD\u7248\u548C\u7248\u5F0F", () => importTemplate(deck, shell, false, (line) => console.log(line.replaceAll(`${deck}/`, "")), true));
   return importSlides(deck, read, changed);
 }
 async function upgrade(skill, argv) {
@@ -34085,12 +34131,12 @@ import { existsSync as existsSync27, mkdirSync as mkdirSync15, readdirSync as re
 import { basename as basename18, join as join33, relative as relative4 } from "path";
 
 // src/forge/asks.ts
-import { existsSync as existsSync22, linkSync, mkdirSync as mkdirSync12, readdirSync as readdirSync13, readFileSync as readFileSync28, renameSync as renameSync12, rmSync as rmSync9, writeFileSync as writeFileSync20 } from "fs";
+import { existsSync as existsSync22, linkSync, mkdirSync as mkdirSync12, readdirSync as readdirSync13, readFileSync as readFileSync28, renameSync as renameSync13, rmSync as rmSync9, writeFileSync as writeFileSync20 } from "fs";
 import { join as join26 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual8 } from "util";
 
 // src/forge/edit.ts
-import { existsSync as existsSync21, mkdirSync as mkdirSync11, readFileSync as readFileSync27, renameSync as renameSync11, rmSync as rmSync8, statSync as statSync13, writeFileSync as writeFileSync19 } from "fs";
+import { existsSync as existsSync21, mkdirSync as mkdirSync11, readFileSync as readFileSync27, renameSync as renameSync12, rmSync as rmSync8, statSync as statSync13, writeFileSync as writeFileSync19 } from "fs";
 import { isAbsolute as isAbsolute4, join as join25 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual7 } from "util";
 
@@ -35792,7 +35838,7 @@ function returned(path, was, now) {
         rmSync8(path);
     } else if (!now?.equals(was)) {
       writeFileSync19(spare, was);
-      renameSync11(spare, path);
+      renameSync12(spare, path);
     }
     return true;
   } catch (e) {
@@ -36702,7 +36748,7 @@ function putNew(root, folder, id, data) {
   }
 }
 function put3(root, folder, id, data) {
-  renameSync12(draft(root, folder, id, data), pathOf(root, folder, id));
+  renameSync13(draft(root, folder, id, data), pathOf(root, folder, id));
 }
 function idsIn2(root, folder) {
   const dir = join26(root, AI, folder);
@@ -36849,7 +36895,7 @@ function writeReplies(root, more) {
   mkdirSync12(join26(root, "review"), { recursive: true });
   writeFileSync20(tmp, dump(all, { indent: 2 }) + `
 `);
-  renameSync12(tmp, join26(root, REPLIES));
+  renameSync13(tmp, join26(root, REPLIES));
 }
 function wordsOf2(block) {
   return walk3([block]).map((b) => {
@@ -38285,12 +38331,13 @@ var USAGE = `\u7528\u6CD5\uFF1Abun skeleton/cli.js <\u547D\u4EE4>
   pdf [--lang \u8BED\u8A00] [--version \u7248\u672C] [-o \u8F93\u51FA.pdf] [--keep]
   check [--lang \u8BED\u8A00]
   import-template <\u6A21\u677F.pptx> [--replace]
+  slim-template [--replace]         \u53BB\u6389\u7A3F\u5B50\u91CC\u90A3\u4EFD\u6A21\u677F\u6587\u4EF6\u4E2D\u8F6C PPTX \u7528\u4E0D\u5230\u7684\u4E1C\u897F\uFF1A\u5148\u8BF4\u80FD\u7701\u591A\u5C11\uFF0C\u52A0 --replace \u624D\u53BB\u6389
   kit [\u540D\u5B57]                        \u73B0\u6210\u7684\u6837\u9875\u3001\u7EC4\u4EF6\u3001\u98CE\u683C\uFF1A\u4E0D\u5199\u540D\u5B57\u5217\u51FA\u5168\u90E8\uFF0C\u5199\u540D\u5B57\u6253\u5370\u90A3\u4E00\u4E2A\u600E\u4E48\u5199
   fmt
   wait --by \u540D\u5B57                    \u7B49\u7F51\u9875\u4E0A\u4EA4\u7ED9 AI \u7684\u4E0B\u4E00\u53E5\u8BDD\uFF0C\u6765\u4E86\u5C31\u6253\u5370\u51FA\u6765
   reply <\u7F16\u53F7> '\u600E\u4E48\u6539\u7684' [--by \u540D\u5B57] [--failed]
 --with-notes \u7ED9\u4E0D\u5E26\u8BB2\u7A3F\u7684\u7248\u672C\u52A0\u4E0A\u8BB2\u7A3F\uFF0C\u4E0D\u5199 --version \u5C31\u662F\u5BF9\u5916\u7248\u3002\u6587\u4EF6\u540D\u52A0 -with-notes\uFF0C\u53EA\u7ED9\u81EA\u5DF1\u4EBA
-build\u3001serve\u3001pptx\u3001pdf\u3001check\u3001import-template\u3001kit\u3001fmt\u3001wait\u3001reply \u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\uFF1B\u4E5F\u53EF\u4EE5\u5728\u547D\u4EE4\u540E\u9762\u5199\u7A3F\u5B50\u76EE\u5F55`;
+build\u3001serve\u3001pptx\u3001pdf\u3001check\u3001import-template\u3001slim-template\u3001kit\u3001fmt\u3001wait\u3001reply \u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\uFF1B\u4E5F\u53EF\u4EE5\u5728\u547D\u4EE4\u540E\u9762\u5199\u7A3F\u5B50\u76EE\u5F55`;
 var print = (line) => console.log(line);
 var NOTES_OPTION = { "with-notes": { type: "boolean", default: false } };
 var NO_PRESENTER = {
@@ -38412,6 +38459,9 @@ async function run2(command, rest) {
       throw new UsageError(`${USAGE}
 import-template \u8981\u5199\u6A21\u677F\u6587\u4EF6\uFF0C\u5982 import-template assets/tpl/\u6A21\u677F.pptx`);
     importTemplate(deckRoot(positionals.slice(1)), positionals[0], values.replace);
+  } else if (command === "slim-template") {
+    const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
+    slimDeck(deckRoot(positionals), values.replace);
   } else if (command === "kit")
     kit(rest);
   else if (command === "fmt")
