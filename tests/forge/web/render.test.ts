@@ -68,6 +68,12 @@ describe("forge 画成网页：文字", () => {
     expect(select(html, ".p span span").map(found => [found.text, style(found)["font-family"]])).toEqual([["×", '"Noto Sans SC"']]);
   });
 
+  test("中文片段里带性别符号的表情是整个的，后面单独的符号照样用东亚字体", () => {
+    const html = deck([{ tbox: "跑步🏃‍♀️♀增长", bbox: [0, 0, 200, 20], st: "lt:Arial, ea:Noto Sans SC" }]).sections[0]!;
+    expect(select(html, ".p span span").map(found => found.text)).toEqual(["♀"]);
+    expect(html).toContain("跑步🏃‍♀️");
+  });
+
   test("渐变字按色相过渡：红到蓝中间是品红", () => {
     const [span] = only([{ tbox: { runs: [{ text: "Hi", color: "#FF0000,#0000FF@0" }] }, bbox: [0, 0, 100, 40] }], ".p > span");
     const background = style(span!).background!;

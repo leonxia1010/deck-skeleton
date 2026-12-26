@@ -1,6 +1,6 @@
 import { DeckError } from "../deck/error.ts";
 import type { Deck, Raw } from "./deck.ts";
-import { GUEST_SCRIPT } from "./web/live.ts";
+import { GUEST_SCRIPT, OPEN_SHADOWS_SCRIPT } from "./web/live.ts";
 import { fileMark } from "./web/paint.ts";
 import { effectFiles } from "./effects.ts";
 import { faultsIn, webBlocks } from "./uses.ts";
@@ -8,6 +8,7 @@ import { readyStills, stillOf } from "./stills.ts";
 import { onDisk, pack } from "./webfile.ts";
 
 const GAP: Raw = { fill: "#F2F2F2", stroke: "#999999", line_width: 0.75, dash: "dashed", st: "Arial, 10pt, #666666", margin: [2, 2, 2, 2], alignment: "center", v_alignment: "center" };
+const BEFORE_ANY_TAG = /^\uFEFF?(?:\s|<!--[\s\S]*?-->|<\?[^>]*>)*(?:<!doctype[^>]*>)?/i;
 const CARRIED = ["id", "bbox", "left", "top", "width", "height", "rot", "for", "step", "enter", "desc", "_off"];
 
 const isWeb = (block: Raw) => block.html !== undefined;
@@ -40,7 +41,10 @@ export async function readyWeb(deck: Deck): Promise<string[]> {
   return [...checkWeb(deck), ...(await readyStills(deck))];
 }
 
-export const webSource = (root: string, html: string) => pack(onDisk(root), html).text + GUEST_SCRIPT;
+const shadowsOpen = (html: string) =>
+  new HTMLRewriter().on("template[shadowrootmode]", { element: el => void el.setAttribute("shadowrootmode", "open") }).transform(html).replace(BEFORE_ANY_TAG, start => start + OPEN_SHADOWS_SCRIPT);
+
+export const webSource = (root: string, html: string) => shadowsOpen(pack(onDisk(root), html).text) + GUEST_SCRIPT;
 
 export function webSources(deck: Deck, drawn: string): Record<string, string> {
   const files = [...webBlocks(deck).map(({ block }) => ["web", block.html as string] as const), ...effectFiles(deck)];

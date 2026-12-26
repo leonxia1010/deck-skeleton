@@ -1,15 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { asUri } from "../../src/deck/chrome.ts";
 import { loadDeck } from "../../src/forge/deck.ts";
 import { sectionsOf } from "../../src/forge/sections.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { cleanUp, hasChrome, tempDir, until } from "../harness.ts";
+import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { Hands, META, type Point, SHIFT } from "./hands.ts";
 import { layDeck, pages, text } from "./sections-deck.ts";
+import { midReload } from "./ui.ts";
 
 let hands: Hands;
 const FOUR = { 0: "开场", 3: "市场", 11: "打法", 21: "预算" };
 const SIX = { 1: "市场", 4: "打法" };
-type Setup = { count?: number; starts?: Record<number, string>; titles?: Record<number, string> };
+type Setup = { count?: number; starts?: Record<number, string>; titles?: Record<number, string>; ip?: string };
 
 const files = (dir: string) => Object.fromEntries(["deck.forge", ...pages(dir)].map(f => [f, text(dir, f)]));
 const onDisk = (dir: string) => sectionsOf(loadDeck(dir).pages).map(s => `${s.name ?? "无"} ${s.pages.map(p => Number(p.name.slice(1))).join(" ")}`);
@@ -48,16 +52,23 @@ async function undoSaved(what: string): Promise<void> {
   await until("撤完", async () => (await said()).startsWith("撤掉了 1 处") && (await hands.run(`!window.DECK.ed.waiting() && !window.DECK.busy()`)));
   await hands.run(`window.DECK.toast('')`);
 }
+async function shown(url: string): Promise<void> {
+  await hands.marked();
+  await hands.chrome.call("Page.navigate", { url }, hands.session);
+  await until("页面开好", () => hands.run(`!window.oldPage && !!window.DECK?.current && document.readyState === 'complete'`).catch(midReload));
+}
+const inOverview = (): Promise<string> => hands.run(`[...document.querySelectorAll('#fe-over > *, #ov.open > *:not(.hint)')].map(n => (n.matches('h3') ? n.firstChild.textContent + '(' + n.querySelector('span').textContent + ')' : n.querySelector('.slide').dataset.page)).join(' ')`);
 const records = async (base: string): Promise<string[]> => ((await (await fetch(`${base}api/changes`)).json()) as { changes: { label: string }[] }).changes.map(c => c.label);
 
-async function withDeck({ count = 6, starts = SIX, titles = {} }: Setup, body: (dir: string, base: string) => Promise<void>): Promise<void> {
+async function withDeck({ count = 6, starts = SIX, titles = {}, ip = "127.0.0.1" }: Setup, body: (dir: string, base: string) => Promise<void>): Promise<void> {
   const dir = tempDir("forge-sections-view-");
   layDeck(dir, count, starts, titles);
   const service = new ForgeService(dir);
   await service.start();
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") }), base = `http://127.0.0.1:${server.port}/`;
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip) }), base = `http://127.0.0.1:${server.port}/`;
   try {
-    await hands.load(base);
+    if (ip === "127.0.0.1") await hands.load(base);
+    else await shown(base);
     await body(dir, base);
   } finally {
     await until("放弃改动", () => hands.run(`(window.DECK.ed.discard(), sessionStorage.removeItem('deck-forge-sections:/'), true)`).catch(() => false));
@@ -203,6 +214,48 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
       expect(await hands.run(`[...document.querySelector('#fe-over').children].map(n => n.matches('.fe-over-section') ? n.firstChild.textContent : '页').join(' ')`)).toBe("页 市场 页 页 页 打法 页 页");
     }));
 
+  test("放映里开总览、别的电脑打开开总览，也按节隔开", async () => {
+    const all = "p01 市场(3) p02 p03 p04 打法(2) p05 p06";
+    await withDeck({}, async () => {
+      await hands.ui.command("view-show");
+      await until("在放映", async () => !(await hands.ui.editing()));
+      await hands.key("o");
+      expect(await inOverview()).toBe(all);
+    });
+    await withDeck({ ip: "192.168.1.9" }, async () => {
+      await hands.key("o");
+      await until("总览开着", async () => (await inOverview()) !== "");
+      expect(await inOverview()).toBe(all);
+    });
+  });
+
+  test("发出去的网页开总览，按节隔开：头一页没进这一版，节还在；一页都没进的节，网页里没有它的名字", async () => {
+    const dir = tempDir("forge-sections-out-");
+    layDeck(dir, 7, { 1: "市场", 4: "底价", 6: "打法" });
+    for (const page of ["02-p02", "05-p05", "06-p06"]) {
+      const file = `pages/${page}.forge`;
+      writeFileSync(join(dir, file), JSON.stringify({ ...JSON.parse(text(dir, file)), for: ["internal"] }));
+    }
+    const build = (...args: string[]) => {
+      const done = spawn([process.execPath, join(REPO, "src", "forge", "cli.ts"), "build", dir, ...args], dir);
+      expect([done.code, done.err]).toEqual([0, ""]);
+      return /已拼好 (\S+)：/.exec(done.out)![1]!;
+    };
+    const out = build("--final");
+    expect(text(dir, out)).not.toContain("底价");
+    await shown(asUri(join(dir, out)));
+    await hands.key("o");
+    expect(await inOverview()).toBe("p01 市场(2) p03 p04 打法(1) p07");
+    const [head, first, second] = await hands.run(`[...document.querySelectorAll('#ov h3, #ov .thumb')].slice(1, 4).map(n => n.getBoundingClientRect()).map(r => [r.left, r.top, r.bottom].map(Math.round))`);
+    expect([head[2] <= first[1], first[1] === second[1], head[0] === first[0]]).toEqual([true, true, true]);
+    await hands.click("#ov .thumb:nth-of-type(3)");
+    expect(await hands.here()).toBe("p04");
+    build();
+    await shown(asUri(join(dir, "index.html")));
+    await hands.key("o");
+    expect(await inOverview()).toBe("p01 市场(3) p02 p03 p04 底价(2) p05 p06 打法(1) p07");
+  });
+
   test("⇧⌘F 打一部分标题，列出对得上的页，选中第二条再存一次也不跳回第一条，回车就过去；页名也能找", () =>
     withDeck({ titles: { 2: "市场规模 Size", 5: "预算规模" } }, async () => {
       const hits = (): Promise<string[]> => hands.run(`[...document.querySelectorAll('#fe-goto.open .fe-hits > *')].map(n => n.textContent.replace(/\\s+/g, ' '))`);
@@ -227,5 +280,17 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
       expect(await hands.run(`document.querySelector('#fe-goto .fe-none:not([hidden])').textContent`)).toBe("没找到");
       await hands.key("Escape");
       expect(await hands.run(`!!document.querySelector('#fe-goto.open')`)).toBe(false);
+    }));
+
+  test("装着会在输入框里接管方向键的密码管理器：⇧⌘F 的向下键照样到结果列表", () =>
+    withDeck({ titles: { 2: "市场规模", 5: "预算规模" } }, async () => {
+      await hands.run(`addEventListener('keydown', e => { const at = document.activeElement; if (/^Arrow/.test(e.key) && at.matches('input') && at.autocomplete !== 'off' && !at.matches('[data-1p-ignore]')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true)`);
+      for (let again = 0; again < 5; again++) {
+        await hands.key("f", META | SHIFT);
+        await write("规模");
+        await hands.key("ArrowDown");
+        expect(await hands.run(`document.querySelector('#fe-goto .fe-hit.on').textContent`)).toContain("预算规模");
+        await hands.key("Escape");
+      }
     }));
 });

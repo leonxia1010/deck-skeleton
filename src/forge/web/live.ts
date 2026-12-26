@@ -109,6 +109,13 @@ function forgeLive(): void {
   }, true);
 }
 
+function forgeOpenShadows(): void {
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (init) {
+    return attach.call(this, { ...init, mode: "open" });
+  };
+}
+
 function forgeGuest(): void {
   const TYPED = "input:not([type=range],[type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=color],[type=file]),textarea,select,[contenteditable]";
   const CONTROL = "input,button,a,summary,video,audio";
@@ -129,4 +136,5 @@ function forgeGuest(): void {
 }
 
 export const LIVE_SCRIPT = `(${forgeLive.toString()})();`;
+export const OPEN_SHADOWS_SCRIPT = `<script>(${forgeOpenShadows.toString()})();</script>`;
 export const GUEST_SCRIPT = `<script>(${forgeGuest.toString()})();</script>`;

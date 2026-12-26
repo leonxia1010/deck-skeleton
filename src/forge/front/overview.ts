@@ -1,5 +1,6 @@
 import { whereKey, whereOf } from "./address.js";
 import { dirtyState } from "./chrome.ts";
+import { served } from "./doc.js";
 import { el } from "./dom.js";
 import * as host from "./host.ts";
 import { pageMarks, paint, rowMenu, rowOf } from "./pages.js";
@@ -44,8 +45,11 @@ function size(): void {
 }
 function tiles(): HTMLElement[] {
   const pages = host.list(), all = pages.map(tile);
-  if (!editing()) return all;
-  const parts = partsNow().map(part => ({ name: part.name, at: pages.findIndex(page => part.pages.some(({ file }) => file === page.dataset.file)), count: part.pages.length })).filter(({ name, at }) => name !== null && at >= 0);
+  const sections = served ? partsNow().map(part => ({ name: part.name, pages: part.pages.map(({ name }) => name) })) : (host.deck.sections ?? []);
+  const parts = sections.map(({ name, pages: names }) => {
+    const mine = pages.filter(page => names.includes(page.dataset.page!));
+    return { name, at: pages.indexOf(mine[0]!), count: mine.length };
+  }).filter(({ name, at }) => name !== null && at >= 0);
   return all.flatMap((node, k) => {
     const part = parts.find(({ at }) => at === k);
     if (!part) return [node];

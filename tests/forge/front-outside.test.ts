@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, hasChrome, until } from "../harness.ts";
+import { Tab } from "./desk.ts";
 import { block, blockIn, Hands, META, outside, read } from "./hands.ts";
 import { ownRepo } from "./service.ts";
 
@@ -161,6 +162,35 @@ describe.skipIf(!hasChrome())("外面改了稿子，只换改过的页（真浏�
       await comes("stores", "sub", "外面改的一句");
       expect(await hands.unsaved()).toBe(0);
     }, ownRepo));
+
+  test("开着两个窗口：另一个先问到外面的改动，这个窗口接着存了自己改的、过一会儿才问，照样换上；一个窗口存的，另一个也换上", () =>
+    hands.withDeck(async (dir, base) => {
+      const other = await Tab.open(hands.chrome), bare = (words: string) => words.replace(/[\u200b\n]/g, "");
+      const otherShows = (words: string) => until(`另一个窗口换成「${words}」`, async () => bare(await other.words("stores", "sub")) === words);
+      try {
+        await other.visit(base);
+        await other.settled();
+        await other.run(`window.oldPage = true`);
+        await hands.run(`(() => { const real = window.fetch; window.fetch = (url, how) => (url === "api/mtime" ? new Promise(() => {}) : real(url, how)); window.askAgain = () => (window.fetch = real); })()`);
+        says(dir, "03-stores", "sub", "外面改的一句");
+        await otherShows("外面改的一句");
+        await hands.go("summary");
+        await nudge("title");
+        await hands.key("s", META);
+        await hands.saved();
+        expect(await wordsOn("stores", "sub")).not.toBe("外面改的一句");
+        await hands.run(`window.askAgain()`);
+        await comes("stores", "sub", "外面改的一句");
+        await other.retype("stores", "sub", "另一个窗口存的");
+        await other.save();
+        await other.saved();
+        await comes("stores", "sub", "另一个窗口存的");
+        await still();
+        expect([block(dir, "03-stores", "sub").tbox, await other.run(`!!window.oldPage`)]).toEqual(["另一个窗口存的", true]);
+      } finally {
+        await other.run(`window.DECK.ed.discard()`);
+      }
+    }));
 
   test("放映时外面改了稿：屏幕上不换，回到编辑里才换", () =>
     hands.withDeck(async dir => {

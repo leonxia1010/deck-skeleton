@@ -12,6 +12,7 @@ type Facts = {
   readonly langs: readonly string[];
   readonly titles: Readonly<Record<string, string>>;
   readonly versions?: readonly Version[];
+  readonly sections?: readonly { readonly name: string; readonly pages: readonly string[] }[];
   readonly anchor?: string;
   readonly compare: string | null;
   readonly compareArchive?: string;
