@@ -1,7 +1,7 @@
 type Edges = { readonly left: number; readonly right: number };
 type Glyph = { node: Text | Element; index: number; char: string; edges?: Edges; atomic: boolean };
 type Item = Glyph | { hardBreak: true };
-type Room = { paragraph: HTMLElement; width: number; indent: number; pace: number };
+type Room = { paragraph: HTMLElement; width: number; indent: number; even: boolean };
 type Host = typeof globalThis & { forgeBreakLines?: (...roots: ParentNode[]) => void; forgeLineSource?: WeakMap<Element, string> };
 
 function breakLines(...roots: ParentNode[]): void {
@@ -11,7 +11,6 @@ function breakLines(...roots: ParentNode[]): void {
   const HANG = /[，。、；：！？）」』”’,.]/;
   const SPACE = /[  \t]/;
   const UNEVEN = /[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]|letter-spacing: ?-/;
-  const STRIDE = 32;
   const EPS = 0.01;
   const host = globalThis as Host;
   const sources = (host.forgeLineSource ??= new WeakMap<Element, string>());
@@ -61,13 +60,13 @@ function breakLines(...roots: ParentNode[]): void {
       paragraph,
       width: box.width - (parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) * scale,
       indent: parseFloat(style.textIndent) * scale || 0,
-      pace: style.writingMode !== "horizontal-tb" || UNEVEN.test(sources.get(paragraph)!) ? 1 : STRIDE,
+      even: style.writingMode === "horizontal-tb" && !UNEVEN.test(sources.get(paragraph)!),
     };
   }
 
-  function breaksIn({ paragraph, width, indent, pace }: Room): Glyph[] {
+  function breaksIn({ paragraph, width, indent, even }: Room): Glyph[] {
     const breaks: Glyph[] = [];
-    let line = 0;
+    let line = 0, reach = even ? 32 : 0;
     let segment: Glyph[] = [];
     const edgeAt = (start: number, index: number): number => {
       let end = index;
@@ -77,14 +76,15 @@ function breakLines(...roots: ParentNode[]): void {
     const endOfLine = (start: number): number => {
       const room = width - (line === 0 ? indent : 0), origin = edgesOf(segment[start]!).left;
       const fits = (index: number) => !(edgeAt(start, index) - origin > room + EPS);
-      let last = start - 1, over = last + pace;
-      while (over < segment.length && fits(over)) [last, over] = [over, over + pace];
-      over = Math.min(over, segment.length);
+      let last = start - 1, over = segment.length, probe = Math.min(start + reach, over - 1), step = 1;
       while (over - last > 1) {
-        const middle = (last + over) >> 1;
-        if (fits(middle)) last = middle;
-        else over = middle;
+        const fit = fits(probe), next = fit ? probe + step : probe - step;
+        if (fit) last = probe;
+        else over = probe;
+        probe = next > last && next < over ? next : (last + over) >> 1;
+        if (even) step *= 2;
       }
+      if (even) reach = over - start;
       return over;
     };
     const flush = (): void => {

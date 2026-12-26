@@ -66,7 +66,7 @@ describe.skipIf(!hasChrome())("大稿子：活儿跟着改了什么走，不跟�
         return { reads, lines: long.querySelectorAll('br').length + 1 };
       })()`);
       expect(lines).toBeGreaterThan(10);
-      expect(reads).toBeLessThan(lines * 24);
+      expect(reads).toBeLessThan(lines * 6);
     });
   }, 60_000);
 
