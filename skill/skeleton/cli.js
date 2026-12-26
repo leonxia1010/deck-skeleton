@@ -13232,8 +13232,6 @@ import { existsSync as existsSync6, readdirSync as readdirSync4, readFileSync as
 import { basename as basename4, join as join6 } from "path";
 
 // src/python.ts
-import { getSystemErrorMessage } from "util";
-
 class ValueError extends Error {
   name = "ValueError";
 }
@@ -13256,26 +13254,6 @@ class KeyError extends Error {
 
 class OSError extends Error {
   name = "OSError";
-}
-var ERRNO = {
-  ENOENT: ["FileNotFoundError", "No such file or directory"],
-  EACCES: ["PermissionError", "Permission denied"],
-  EPERM: ["PermissionError", "Operation not permitted"],
-  EISDIR: ["IsADirectoryError", "Is a directory"],
-  ENOTDIR: ["NotADirectoryError", "Not a directory"],
-  ENAMETOOLONG: ["OSError", "File name too long"]
-};
-function strerror(error) {
-  return error.code !== undefined && Object.hasOwn(ERRNO, error.code) ? ERRNO[error.code][1] : undefined;
-}
-function osError(error, path) {
-  const { code, errno } = error ?? {};
-  if (code === undefined)
-    return error;
-  const [name, text] = Object.hasOwn(ERRNO, code) ? ERRNO[code] : ["OSError", errno === undefined ? code : getSystemErrorMessage(errno)];
-  const translated = new OSError(`${errno === undefined ? "" : `[Errno ${Math.abs(errno)}] `}${text}: ${repr(path)}`);
-  translated.name = name;
-  return translated;
 }
 
 class UnicodeEncodeError extends ValueError {
@@ -20992,7 +20970,7 @@ import { basename as basename7, dirname as dirname4, join as join11, posix as po
 // src/deck/pages.ts
 import { existsSync as existsSync9, readdirSync as readdirSync6, readFileSync as readFileSync7, renameSync as renameSync3, unlinkSync as unlinkSync2, writeFileSync as writeFileSync7 } from "fs";
 import { basename as basename6, join as join10 } from "path";
-import { getSystemErrorMessage as getSystemErrorMessage2 } from "util";
+import { getSystemErrorMessage } from "util";
 var HIDDEN = "<!-- hidden -->";
 var STEPS = ["\u5EFA\u65B0\u9875", "\u6539\u9690\u85CF\u548C\u6574\u9875\u6807\u8BB0", "\u5220\u9875", "\u6539\u6587\u4EF6\u540D\u7684\u6570\u5B57"];
 var WHAT = {
@@ -21114,8 +21092,8 @@ function putBack(dir, snap, ext) {
 function isSystemError2(e) {
   return e instanceof Error && typeof e.errno === "number";
 }
-function strerror2(e) {
-  const said = getSystemErrorMessage2(e.errno);
+function strerror(e) {
+  const said = getSystemErrorMessage(e.errno);
   return said ? said[0].toUpperCase() + said.slice(1) : String(e);
 }
 function numbered2(items, ext) {
@@ -21146,7 +21124,7 @@ function writeList(root, items, ext = ".html", target = numbered2(items, ext)) {
     if (!isSystemError2(e))
       throw e;
     putBack(dir, snap, ext);
-    throw new Conflict(`\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\uFF1A\u300C${step}\u300D\u8FD9\u4E00\u6B65\u6CA1\u505A\u6210\uFF08${strerror2(e)}\uFF09\uFF0C\u5DF2\u7ECF\u5168\u90E8\u9000\u56DE\u4FDD\u5B58\u4E4B\u524D\u7684\u6837\u5B50`);
+    throw new Conflict(`\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\uFF1A\u300C${step}\u300D\u8FD9\u4E00\u6B65\u6CA1\u505A\u6210\uFF08${strerror(e)}\uFF09\uFF0C\u5DF2\u7ECF\u5168\u90E8\u9000\u56DE\u4FDD\u5B58\u4E4B\u524D\u7684\u6837\u5B50`);
   }
   return target;
 }
@@ -23512,6 +23490,29 @@ import { readFileSync as readFileSync10 } from "fs";
 import { getSystemErrorMessage as getSystemErrorMessage3 } from "util";
 import { gunzipSync } from "zlib";
 
+// src/oserror.ts
+import { getSystemErrorMessage as getSystemErrorMessage2 } from "util";
+var ERRNO = {
+  ENOENT: ["FileNotFoundError", "No such file or directory"],
+  EACCES: ["PermissionError", "Permission denied"],
+  EPERM: ["PermissionError", "Operation not permitted"],
+  EISDIR: ["IsADirectoryError", "Is a directory"],
+  ENOTDIR: ["NotADirectoryError", "Not a directory"],
+  ENAMETOOLONG: ["OSError", "File name too long"]
+};
+function strerror2(error) {
+  return error.code !== undefined && Object.hasOwn(ERRNO, error.code) ? ERRNO[error.code][1] : undefined;
+}
+function osError(error, path) {
+  const { code, errno } = error ?? {};
+  if (code === undefined)
+    return error;
+  const [name, text] = Object.hasOwn(ERRNO, code) ? ERRNO[code] : ["OSError", errno === undefined ? code : getSystemErrorMessage2(errno)];
+  const translated = new OSError(`${errno === undefined ? "" : `[Errno ${Math.abs(errno)}] `}${text}: ${repr(path)}`);
+  translated.name = name;
+  return translated;
+}
+
 // src/pptx/schema.ts
 var SCHEMA_VERSION = "forge.v1";
 var SCHEMA_VERSIONS = [SCHEMA_VERSION, "krl.v1.4"];
@@ -23695,6 +23696,10 @@ var guide = (value, loc) => {
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   return { orient: field(source, "orient", loc, literal(["v", "h"]), undefined), pos: field(source, "pos", loc, float, undefined) };
 };
+var section = (value, loc) => {
+  const source = model(value, loc, "Section");
+  return { name: field(source, "name", loc, text2, undefined), panels: field(source, "panels", loc, int, undefined) };
+};
 var THEME_FIELDS = ["colors", "fonts"];
 var THEME_RGB = /^#[0-9A-Fa-f]{6}$/;
 function named2(given, loc, names, read) {
@@ -23786,7 +23791,7 @@ function parseDocument(raw) {
       master: at("master", optional(layer), null),
       layouts: at("layouts", layers, {}),
       panels: at("panels", listOf(panel), undefined),
-      sections: at("sections", list2, []),
+      sections: at("sections", listOf(section), []),
       extra: extras(raw, DOCUMENT_FIELDS),
       given: { width: Object.hasOwn(raw, "width"), height: Object.hasOwn(raw, "height") }
     };
@@ -23816,7 +23821,7 @@ function readForge(path) {
     raw = readFileSync10(path);
   } catch (error) {
     const { errno } = error;
-    throw new ForgeError(`cannot read ${path}: ${strerror(error) ?? (errno === undefined ? reason(error) : getSystemErrorMessage3(errno))}`);
+    throw new ForgeError(`cannot read ${path}: ${strerror2(error) ?? (errno === undefined ? reason(error) : getSystemErrorMessage3(errno))}`);
   }
   if (raw[0] === 31 && raw[1] === 139) {
     try {
@@ -24222,13 +24227,13 @@ var INHERITED_PROPS = [
 ];
 var OOXML_DEFAULT_MARGIN = [7.2, 7.2, 3.6, 3.6];
 function rootContext(env) {
-  return { env, slideNumber: 0, pageNumber: 0, style: {}, props: {}, offset: [0, 0], path: "blocks", link: null };
+  return { env, slideNumber: 0, pageNumber: 0, style: {}, props: {}, offset: [0, 0], path: "blocks", link: null, parked: false };
 }
 var MARGIN_SIDES = ["margin_left", "margin_right", "margin_top", "margin_bottom"];
 var BOX_KEYS2 = ["left", "top", "width", "height"];
 function child(ctx, node, path) {
   const own = Object.fromEntries(INHERITED_PROPS.filter((key) => Object.hasOwn(node, key)).map((key) => [key, node[key]]));
-  return { ...ctx, style: mergeStyle(ctx.style, parseSt(node.st)), props: { ...ctx.props, ...own }, path: path ?? ctx.path };
+  return { ...ctx, style: mergeStyle(ctx.style, parseSt(node.st)), props: { ...ctx.props, ...own }, path: path ?? ctx.path, parked: ctx.parked || node._off === true };
 }
 function get2(ctx, key) {
   return ctx.props[key] ?? null;
@@ -24269,6 +24274,8 @@ function warn(ctx, message) {
   ctx.env.warnings.push(`[slide ${ctx.slideNumber}] ${ctx.path}: ${message}`);
 }
 function record2(ctx, bbox, hasText, id) {
+  if (ctx.parked)
+    return;
   const onSlide = [bbox[0] + ctx.offset[0], bbox[1] + ctx.offset[1], bbox[2], bbox[3]];
   ctx.env.placed.push({ slide: ctx.slideNumber, path: ctx.path, id, bbox: onSlide, hasText });
 }
@@ -25084,7 +25091,7 @@ function areaXml(data) {
 ` + categoryAxis("-2101159928", "-2100718248", true) + valueAxis("-2100718248", "-2101159928", `        <c:scaling>
           <c:orientation val="minMax"/>
         </c:scaling>
-`, `        <c:numFmt formatCode="General" sourceLinked="1"/>
+`, `        <c:numFmt formatCode="${escape3(str(data.series[0]?.numberFormat ?? "General")).replaceAll('"', "&quot;")}" sourceLinked="1"/>
 `, `        <c:crossBetween val="midCat"/>
 `) + `    </c:plotArea>
 ${LEGEND}` + `    <c:plotVisOnly val="1"/>
@@ -25180,6 +25187,50 @@ function addChart(pkg, slide, tree, kind, box, data) {
   external.setAttributeNS(NS.r, "r:id", pkg.relate(chartPart, REL.package, workbookPart));
   const frame = addChartFrame(tree, pkg.relate(slide, REL.chart, chartPart), box);
   return { frame, chartSpace };
+}
+
+// src/pptx/chart-data.ts
+var TYPES2 = { bar: "column", column: "column", line: "line", area: "area", pie: "pie", doughnut: "doughnut" };
+var ROUND2 = new Set(["pie", "doughnut"]);
+var isObject2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function guessEngine(spec) {
+  if (Object.hasOwn(spec, "mark") || Object.hasOwn(spec, "encoding"))
+    return "vega_lite";
+  if (Object.hasOwn(spec, "layout") || Object.hasOwn(spec, "nodes"))
+    return "smartart";
+  return "mso";
+}
+function table(data) {
+  if (!isObject2(data) || !Array.isArray(data.table) || !data.table.length)
+    throw new ValueError("an mso chart needs `data.table` with a header row");
+  const rows = data.table.map((row) => isObject2(row) ? iterate(Object.hasOwn(row, "tr") ? row.tr : []) : iterate(row));
+  const given = data.col_formats;
+  const formats = new Map;
+  if (Array.isArray(given))
+    given.forEach((text, index) => truthy(text) && formats.set(index, text));
+  return [rows[0], rows.slice(1), formats];
+}
+function resolveSeries(given, header) {
+  const names = header.map(label);
+  const items = Array.isArray(given) && given.length ? given : names.slice(1);
+  return items.map((item, position) => {
+    const spec = isObject2(item) ? item : {};
+    const name = label(isObject2(item) ? Object.hasOwn(item, "value") ? item.value : "" : item);
+    const column = names.slice(1).includes(name) ? names.indexOf(name) : position + 1;
+    if (column >= names.length)
+      throw new ValueError(`series ${repr(name)} has no column in data.table`);
+    return { name: name || names[column], column, spec };
+  });
+}
+function labelsOf(spec) {
+  const labels = isObject2(spec.labels) ? spec.labels : {};
+  return truthy(spec.labels) && truthy(labels.show ?? true) ? labels : null;
+}
+function label(value) {
+  return typeof value === "number" && Number.isInteger(value) ? BigInt(value).toString() : str(value);
+}
+function number(value) {
+  return typeof value === "number" ? value : null;
 }
 
 // src/pptx/text.ts
@@ -25877,7 +25928,7 @@ function renderShape(shapes, block, kind, ctx) {
   const element = kind === "tbox" ? addTextbox(shapes.tree, box) : addRectangle(shapes.tree, box);
   stripThemeStyle(element);
   const spPr = find(element, "p:spPr");
-  const radius = number(block, "corner_radius") || 0;
+  const radius = number2(block, "corner_radius") || 0;
   const partial = kind === "rect" && radius > 0 ? roundedCorners(block) : null;
   if (partial !== null) {
     const outline = roundedRectSegments(width, height, radius, partial);
@@ -26021,14 +26072,14 @@ function shadowElement(near, shadow) {
     outer.appendChild(colorElement(near.ownerDocument, color));
   return effects;
 }
-function number(block, key) {
+function number2(block, key) {
   const value = block[key];
   return typeof value === "number" ? value : null;
 }
 function geometry(kind, block, width, height, ctx) {
   const shorter = (height < width ? height : width) || 1;
   if (kind === "rect") {
-    const radius = number(block, "corner_radius");
+    const radius = number2(block, "corner_radius");
     if (radius && radius > 0)
       return ["roundRect", [["adj", cornerAdjustment(radius, width, height)]]];
     return ["rect", []];
@@ -26036,14 +26087,14 @@ function geometry(kind, block, width, height, ctx) {
   if (kind === "circle" || kind === "ellipse")
     return ["ellipse", []];
   if (kind === "trapezoid") {
-    const topRatio = number(block, "top_ratio");
+    const topRatio = number2(block, "top_ratio");
     if (topRatio === null)
       return ["trapezoid", []];
     return ["trapezoid", [["adj", roundInt((1 - topRatio) * width / (2 * shorter) * 1e5)]]];
   }
   if (kind === "chevron" || kind === "home_plate") {
     const preset = kind === "chevron" ? "chevron" : "homePlate";
-    const depth = number(block, "tip_depth");
+    const depth = number2(block, "tip_depth");
     return [preset, depth === null ? [] : [["adj", roundInt(depth * width / shorter * 1e5)]]];
   }
   if (kind === "arrow") {
@@ -26055,8 +26106,8 @@ function geometry(kind, block, width, height, ctx) {
     }
     const length = preset === "rightArrow" || preset === "leftArrow" ? width : height;
     const adjustments = [];
-    const shaft = number(block, "shaft_width");
-    const head = number(block, "head_length");
+    const shaft = number2(block, "shaft_width");
+    const head = number2(block, "head_length");
     if (shaft !== null)
       adjustments.push(["adj1", roundInt(shaft * 1e5)]);
     if (head !== null)
@@ -26065,14 +26116,14 @@ function geometry(kind, block, width, height, ctx) {
   }
   if (kind === "arc" || kind === "pie" || kind === "barc") {
     const angles = [];
-    const start = number(block, "start_angle");
-    const sweep = number(block, "sweep_angle");
+    const start = number2(block, "start_angle");
+    const sweep = number2(block, "sweep_angle");
     if (start !== null || sweep !== null) {
       const from = start ?? 270;
       const end = from + (sweep ?? 90);
       angles.push(["adj1", roundInt(mod(from, 360) * 60000)], ["adj2", roundInt(mod(end, 360) * 60000)]);
     }
-    const thickness = number(block, "thickness");
+    const thickness = number2(block, "thickness");
     if (kind === "barc" && thickness !== null) {
       const raised = 0 > thickness ? 0 : thickness;
       angles.push(["adj3", roundInt((1 < raised ? 1 : raised) * 50000)]);
@@ -26090,8 +26141,6 @@ function geometry(kind, block, width, height, ctx) {
 }
 
 // src/pptx/blocks/chart.ts
-var TYPES2 = { bar: "column", column: "column", line: "line", area: "area", pie: "pie", doughnut: "doughnut" };
-var ROUND2 = new Set(["pie", "doughnut"]);
 var SYMBOLS = ["circle", "square", "diamond", "triangle", "x", "plus", "star", "dash", "dot"];
 var MARKER_SIZE = 5;
 var MARKER_RANGE = [2, 72];
@@ -26162,7 +26211,7 @@ function renderChart(shapes, block, ctx) {
   const categories = rows.map((row) => row.length ? label(row[0]) : "");
   const columns = seriesSpecs.map(({ name, column }) => ({
     name,
-    values: rows.map((row) => column < row.length ? number2(row[column]) : null),
+    values: rows.map((row) => column < row.length ? number(row[column]) : null),
     numberFormat: formats.get(column) ?? "General"
   }));
   const [left, top, width, height] = bbox;
@@ -26234,41 +26283,6 @@ function drawMarker(series, { symbol, size, fill, stroke }) {
 }
 function isPlot(node) {
   return PLOT_TAGS.some((tag) => is(node, tag));
-}
-function guessEngine(spec) {
-  if (Object.hasOwn(spec, "mark") || Object.hasOwn(spec, "encoding"))
-    return "vega_lite";
-  if (Object.hasOwn(spec, "layout") || Object.hasOwn(spec, "nodes"))
-    return "smartart";
-  return "mso";
-}
-function table(data) {
-  if (!isObject(data) || !Array.isArray(data.table) || !data.table.length)
-    throw new ValueError("an mso chart needs `data.table` with a header row");
-  const rows = data.table.map((row) => isObject(row) ? iterate(Object.hasOwn(row, "tr") ? row.tr : []) : iterate(row));
-  const given = data.col_formats;
-  const formats = new Map;
-  if (Array.isArray(given))
-    given.forEach((text, index) => truthy(text) && formats.set(index, text));
-  return [rows[0], rows.slice(1), formats];
-}
-function resolveSeries(given, header) {
-  const names = header.map(label);
-  const items = Array.isArray(given) && given.length ? given : names.slice(1);
-  return items.map((item, position) => {
-    const spec = isObject(item) ? item : {};
-    const name = label(isObject(item) ? Object.hasOwn(item, "value") ? item.value : "" : item);
-    const column = names.slice(1).includes(name) ? names.indexOf(name) : position + 1;
-    if (column >= names.length)
-      throw new ValueError(`series ${repr(name)} has no column in data.table`);
-    return { name: name || names[column], column, spec };
-  });
-}
-function label(value) {
-  return typeof value === "number" && Number.isInteger(value) ? BigInt(value).toString() : str(value);
-}
-function number2(value) {
-  return typeof value === "number" ? value : null;
 }
 function paintOf(value) {
   return typeof value === "string" ? parsePaint(value) : null;
@@ -26343,9 +26357,9 @@ function styleSeries(series, spec, kind, bars, marker) {
       setFill(pointFor(series, index), POINT_SEQUENCE, pointFill, asLine);
     }
   }
-  if (!truthy(spec.labels))
+  const labels = labelsOf(spec);
+  if (!labels)
     return;
-  const labels = isObject(spec.labels) ? spec.labels : {};
   const dataLabels = find(series, "c:dLbls") ?? newDataLabels(series);
   getOrAddIn(dataLabels, "c:showVal", LABELS_SEQUENCE).setAttribute("val", "1");
   if (truthy(labels.format)) {
@@ -27639,6 +27653,22 @@ function slideViewOf(view) {
   return created;
 }
 
+// src/pptx/sections.ts
+import { createHash as createHash3 } from "crypto";
+var SECTIONS_EXT_URI = "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}";
+var guidOf = (seed) => `{${createHash3("sha256").update(seed).digest("hex").slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5").toUpperCase()}}`;
+var slideIds = (presentation) => findAll(presentation.slideIdList(), "p:sldId").map((entry) => entry.getAttribute("id"));
+function writeSections(presentation, sections) {
+  const extensions = find(presentation.root, "p:extLst") ?? sub(presentation.root, "p:extLst");
+  findAll(extensions, "p:ext").filter((extension) => extension.getAttribute("uri") === SECTIONS_EXT_URI).forEach(remove);
+  const list = sub(sub(extensions, "p:ext", { uri: SECTIONS_EXT_URI }), "p14:sectionLst"), ids = slideIds(presentation);
+  sections.forEach(({ name, panels }, index) => {
+    const slides = sub(sub(list, "p14:section", { name, id: guidOf(`${index} ${name}`) }), "p14:sldIdLst");
+    for (const id of ids.splice(0, panels))
+      sub(slides, "p14:sldId", { id });
+  });
+}
+
 // src/pptx/macros.ts
 var TOKEN = /\$([A-Za-z_][A-Za-z0-9_]*)/g;
 var WHOLE_TOKEN = /^\$([A-Za-z_][A-Za-z0-9_]*)$/;
@@ -28442,7 +28472,7 @@ function renderDocument(given, output, baseDir, assetDirs = [], deckRoot = null)
   if (document2.guides !== null)
     writeGuides(presentation, document2.guides);
   if (document2.sections.length)
-    warnings.push("sections are not supported yet; the deck was written without them");
+    writeSections(presentation, document2.sections);
   warnings.push(...checkBounds(env.placed, document2.width, document2.height));
   const titles = document2.panels.flatMap((panel) => panel.title ? [panel.title] : []);
   const extraTitle = document2.extra.title;
