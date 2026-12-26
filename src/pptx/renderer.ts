@@ -11,7 +11,7 @@ import { morphTransition, nameMorphs, type Scene } from "./morph.ts";
 import { addNext, EMU_PER_PT, emu, find, findAll, iter, make, sub } from "./oxml.ts";
 import { REL } from "./package.ts";
 import { loadDocument } from "./parser.ts";
-import { background, drawLayers } from "./masters.ts";
+import { background, drawLayers, dropHidden } from "./masters.ts";
 import { DEFAULT_FILES, DEFAULT_TEMPLATE, type Layout, Presentation, type Slide } from "./presentation.ts";
 import { formatG, OSError, osError, PythonTypeError, repr, str, truthy } from "../python.ts";
 import { checkBounds } from "./qc.ts";
@@ -109,6 +109,7 @@ export function renderDocument(given: Document, output: string, baseDir: string,
   const layered = document.master !== null || Object.keys(document.layouts).length > 0;
   if (layered && document.theme) writeEastAsian(presentation.pkg, presentation.part, document.theme);
   const layoutOf = layered ? drawLayers(presentation, document, root) : templateLayouts(presentation, warnings);
+  dropHidden(presentation);
 
   let pageNumber = document.page_start;
   const scenes: Scene[] = [];
@@ -136,7 +137,7 @@ export function renderDocument(given: Document, output: string, baseDir: string,
   const titles = document.panels.flatMap(panel => (panel.title ? [panel.title] : []));
   const extraTitle = document.extra.title;
   presentation.setTitle(str(extraTitle !== undefined && truthy(extraTitle) ? extraTitle : (titles[0] ?? "")));
-  if (layered) dropUnusedStyles(presentation);
+  dropUnusedStyles(presentation);
   dropUnused(presentation);
   write(output, presentation.save());
   return { output, slideCount: document.panels.length, warnings };

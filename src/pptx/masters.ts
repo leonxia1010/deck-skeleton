@@ -79,7 +79,6 @@ export function drawLayers(presentation: Presentation, document: Document, base:
   const plain = document.panels.some(panel => panel.layout === null || !layouts.has(panel.layout)) || !drawn.some(layout => masterOf(presentation, layout.part) === master);
   const bare = plain ? bareLayout(presentation, master) : undefined;
   keepOnly(presentation, [...drawn, ...(bare && !drawn.some(layout => layout.part === bare.part) ? [bare] : [])]);
-  dropHidden(presentation);
   return (panel, index) => {
     if (panel.layout === null) return bare!;
     const found = layouts.get(panel.layout);
@@ -118,7 +117,7 @@ function keepOnly(presentation: Presentation, layouts: readonly Layout[]): void 
   }
 }
 
-function dropHidden(presentation: Presentation): void {
+export function dropHidden(presentation: Presentation): void {
   for (const part of shellParts(presentation)) {
     const root = presentation.pkg.xml(part).documentElement!, gone = new Set<number>();
     for (const shape of hiddenShapes(root)) {
@@ -129,7 +128,7 @@ function dropHidden(presentation: Presentation): void {
       for (const properties of iter(shape, ["p:cNvPr"])) gone.add(Number(properties.getAttribute("id")));
       remove(shape);
     }
-    retarget(root, new Map(), gone);
+    if (gone.size) retarget(root, new Map(), gone);
   }
 }
 
