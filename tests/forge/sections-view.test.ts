@@ -281,4 +281,16 @@ describe.skipIf(!hasChrome())("缩略图栏里的节（真浏览器）", () => {
       await hands.key("Escape");
       expect(await hands.run(`!!document.querySelector('#fe-goto.open')`)).toBe(false);
     }));
+
+  test("装着会在输入框里接管方向键的密码管理器：⇧⌘F 的向下键照样到结果列表", () =>
+    withDeck({ titles: { 2: "市场规模", 5: "预算规模" } }, async () => {
+      await hands.run(`addEventListener('keydown', e => { const at = document.activeElement; if (/^Arrow/.test(e.key) && at.matches('input') && at.autocomplete !== 'off' && !at.matches('[data-1p-ignore]')) { e.preventDefault(); e.stopImmediatePropagation(); } }, true)`);
+      for (let again = 0; again < 5; again++) {
+        await hands.key("f", META | SHIFT);
+        await write("规模");
+        await hands.key("ArrowDown");
+        expect(await hands.run(`document.querySelector('#fe-goto .fe-hit.on').textContent`)).toContain("预算规模");
+        await hands.key("Escape");
+      }
+    }));
 });
