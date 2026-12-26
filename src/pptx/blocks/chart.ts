@@ -1,22 +1,20 @@
 import type { Element } from "@xmldom/xmldom";
-import { addChart, type ChartKind } from "../chart.ts";
+import { addChart } from "../chart.ts";
+import { guessEngine, label, number, resolveSeries, ROUND, table, TYPES } from "../chart-data.ts";
 import { type Color, fillElement, isGradient, isScheme, type Paint, parsePaint } from "../color.ts";
 import { type Context, resolveBbox, warn } from "../context.ts";
 import { addNext, elements, emu, FILL_TAGS, find, findAll, getOrAdd, insert, insertBefore, is, iter, make, removeChildren, sub, type Tag, xmlValue } from "../oxml.ts";
 import { inRange } from "../presentation.ts";
-import { floatStr, iterate, lookup, repr, str, toInt, truthy, ValueError } from "../../python.ts";
+import { floatStr, lookup, repr, str, toInt, truthy, ValueError } from "../../python.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../schema.ts";
 import { parseSt, type Style } from "../style.ts";
 import type { SeriesColumn } from "../xlsx.ts";
 import type { ShapeTree } from "./index.ts";
 import { drawPlaceholder, finish } from "./shapes.ts";
 
-export type SeriesSpec = Readonly<{ name: string; column: number; spec: JsonObject }>;
 export type Bars = Readonly<{ horizontal: boolean; stacked: "no" | "sum" | "percent" }>;
 export type Marker = Readonly<{ symbol: (typeof SYMBOLS)[number]; size: number; fill: Paint | null; stroke: Paint | null }>;
 
-export const TYPES: Readonly<Record<string, ChartKind>> = { bar: "column", column: "column", line: "line", area: "area", pie: "pie", doughnut: "doughnut" };
-export const ROUND = new Set(["pie", "doughnut"]);
 export const SYMBOLS = ["circle", "square", "diamond", "triangle", "x", "plus", "star", "dash", "dot"] as const;
 export const MARKER_SIZE = 5;
 const MARKER_RANGE = [2, 72] as const;
@@ -163,41 +161,6 @@ function drawMarker(series: Element, { symbol, size, fill, stroke }: Marker): vo
 
 function isPlot(node: Element): boolean {
   return PLOT_TAGS.some(tag => is(node, tag));
-}
-
-export function guessEngine(spec: JsonObject): string {
-  if (Object.hasOwn(spec, "mark") || Object.hasOwn(spec, "encoding")) return "vega_lite";
-  if (Object.hasOwn(spec, "layout") || Object.hasOwn(spec, "nodes")) return "smartart";
-  return "mso";
-}
-
-export function table(data: Json | undefined): readonly [header: Json[], rows: Json[][], formats: Map<number, Json>] {
-  if (!isObject(data) || !Array.isArray(data.table) || !data.table.length) throw new ValueError("an mso chart needs `data.table` with a header row");
-  const rows = (data.table as readonly Json[]).map(row => (isObject(row) ? iterate(Object.hasOwn(row, "tr") ? row.tr! : []) : iterate(row)));
-  const given = data.col_formats;
-  const formats = new Map<number, Json>();
-  if (Array.isArray(given)) (given as readonly Json[]).forEach((text, index) => truthy(text) && formats.set(index, text));
-  return [rows[0]!, rows.slice(1), formats];
-}
-
-export function resolveSeries(given: Json | undefined, header: readonly Json[]): SeriesSpec[] {
-  const names = header.map(label);
-  const items: readonly Json[] = Array.isArray(given) && given.length ? given : names.slice(1);
-  return items.map((item, position) => {
-    const spec = isObject(item) ? item : {};
-    const name = label(isObject(item) ? (Object.hasOwn(item, "value") ? item.value! : "") : item);
-    const column = names.slice(1).includes(name) ? names.indexOf(name) : position + 1;
-    if (column >= names.length) throw new ValueError(`series ${repr(name)} has no column in data.table`);
-    return { name: name || names[column]!, column, spec };
-  });
-}
-
-export function label(value: Json): string {
-  return typeof value === "number" && Number.isInteger(value) ? BigInt(value).toString() : str(value);
-}
-
-export function number(value: Json): number | null {
-  return typeof value === "number" ? value : null;
 }
 
 function paintOf(value: Json | undefined): Paint | null {

@@ -1,4 +1,5 @@
-import { type Bars, barsOf, gridOf, guessEngine, label as cellLabel, type Marker, markerOf, number as cellNumber, resolveSeries, table, THIN, TYPES } from "../../pptx/blocks/chart.ts";
+import { type Bars, barsOf, gridOf, type Marker, markerOf, THIN } from "../../pptx/blocks/chart.ts";
+import { guessEngine, label as cellLabel, number as cellNumber, resolveSeries, table, TYPES } from "../../pptx/chart-data.ts";
 import { isGradient, type Paint, parsePaint } from "../../pptx/color.ts";
 import { type Context, resolveBbox, warn } from "../../pptx/context.ts";
 import { repr, str, truthy, ValueError } from "../../python.ts";
