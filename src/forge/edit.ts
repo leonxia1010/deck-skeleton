@@ -16,7 +16,7 @@ import { formatForge, patchForge } from "./format.ts";
 import { type Frame, frameOf, isFrame, lineTo, reframe } from "./frame.ts";
 import { addedWhat, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
 import { idsFor, type Pasted, PASTED, piecesFor, slotsOf, whyNotPaste } from "./paste.ts";
-import { blankPage, layoutIn, leftOver, movedPages, namesUsed, pagesLabel, pagesNow, pagesSeen, PAGES, readPages, rewindPages, turnedList, writePages, type Pages, type Placed, type Written } from "./pages.ts";
+import { layoutIn, leftOver, movedPages, namesUsed, newPage, pagesLabel, pagesNow, pagesSeen, PAGES, readPages, rewindPages, turnedList, writePages, type Pages, type Placed, type Written } from "./pages.ts";
 import { type Cut, CUT, cutOf, type Cuts, CUTS, type Files, inverse, neighbours, PAGE, type Patch, PATCH, spliced, STEP, type Step, type Touch, turned as turnedCut } from "./patch.ts";
 import { isLines, rowIn, rowOut, shiftOf, spansIn, strayed, tearsSpan, type Trail } from "./rows.ts";
 import { json, leaf, list, maybe, object, oneOf, raw, rule, type Shaped, text, textOrNull } from "./shape.ts";
@@ -752,7 +752,7 @@ function listEdit(root: string, e: Edit, was: ReadonlySet<string>, history: Hist
   const list = turned(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
   const source = e.op === "page-del" || e.op === "page-copy" ? load(root, { file: e.of ?? e.file }, shown) : null;
   if (source && source.rev !== e.rev) throw new Conflict(`${source.file} 在外面改过了，没${e.op === "page-del" ? "删" : "复制"}。刷新看到新内容再改`, source.rev);
-  const body = source?.text ?? (e.op === "page-add" ? formatForge(blankPage(langs, e.value as string | null)) : undefined);
+  const body = source?.text ?? (e.op === "page-add" ? formatForge(newPage(deck, e.value as string | null)) : undefined);
   const made = list.find(p => p.text !== undefined);
   if (made) made.text = body;
   leftOver(root, langs, list.map(p => (p === made ? parseRaw(body!, p.file) : pageRaw(root, p.file))));
@@ -1300,7 +1300,7 @@ function desk(root: string, home: string | undefined, shown: Shown): Desk {
     const e = parseEdit({ ...op, rev: op.rev ?? "-", pages: list }), deck = docOf(DECK_FILE);
     const next = turned(list, e, deck.raw, () => namesUsed(root, bothWays(readHistory(root))));
     if (next.some(p => p.text !== undefined)) {
-      const raw = e.op === "page-copy" ? structuredClone(docOf(e.of).raw) : blankPage(deck.langs, e.value as string | null);
+      const raw = e.op === "page-copy" ? structuredClone(docOf(e.of).raw) : newPage(deck.raw, e.value as string | null);
       docs.set(e.file, { ...deck, file: e.file, part: partOf(e), rev: "-", text: "", raw });
     }
     list = next.map(p => p.file);

@@ -56,6 +56,10 @@ bun skeleton/cli.js reply <编号> '怎么改的，一两句'
 # 导入客户的 PPT 模板：母版和版式搬进 deck.forge，打印搬了什么、哪些成了原件。导入过再跑，先列出会换掉什么，加 --replace 才换
 bun skeleton/cli.js import-template assets/tpl/模板.pptx
 
+# 现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写，已经照这份稿子的大小、语言、文字样式配好
+bun skeleton/cli.js kit
+bun skeleton/cli.js kit columns > pages/06-plan.forge
+
 # 整理 forge 文件的排法，补上缺的块 id
 bun skeleton/cli.js fmt
 
@@ -84,6 +88,7 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 - 要放动画、能点能拖的图、视频，用网页块：HTML 放 `assets/web/`，页面里写 `"html"`。放映时能动，PPTX 和 PDF 里是一张静止图，不用自己配，程序在后台截。写法见 `references/forge-conventions.md` 的「网页块」。
 - 要让标题、数字、卡片这些普通块在放映时动起来（鼠标放上去、数字滚动、循环动画），在页面上写 `"web"`，挂这一页自己的 CSS 和 JS。块在 PPT 里照样能改，画的是静止的样子。写法见同一份约定的「普通块上的网页效果」。
 - 新稿子自带几页示范页。看懂写法后，写自己的页面前把示范页、`assets/logo.svg` 和 `assets/web/` 换掉，改掉 `deck.forge` 的主题色和母版。
+- 封面、目录、章节页、三栏、对比、图表加结论这些常见的页，和数字卡、时间线、流程、报价表这些常见的东西，先跑 `kit` 看有没有现成的，抄过来改字，不从头画。占位的字全部换掉再交。写法见 `references/forge-conventions.md` 的「样页、组件、风格」。
 - `skeleton/` 不手改。骨架有问题，告诉用户去骨架的开发仓库改。
 - 每改一轮就拼一次，拼完打开到改的那一页给用户看：`index.html#页号`。其他语言是 `#页号/en`。开着 `serve` 时不用拼，页面自己刷新。
 - 拼装输出里的「注意」和报错要处理完再交。
@@ -139,4 +144,4 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 
 ## 这一版没有的
 
-导出对话框，拖参考线。用户要这些时如实说是下一阶段的事，现在改 forge 文件。
+导出对话框，拖参考线，在页面上挑样页、放组件、换风格。用户要这些时如实说是下一阶段的事，现在改 forge 文件；样页、组件、风格用 `kit` 打印出来抄。

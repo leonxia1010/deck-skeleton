@@ -15,8 +15,12 @@ import { build, stampIds } from "./build.ts";
 import { check } from "./check.ts";
 import { deckFiles, loadDeck, save, type Raw } from "./deck.ts";
 import { cutOf, flatten } from "./flatten.ts";
+import { formatForge } from "./format.ts";
 import { importTemplate, requireImported, templateOf, untouched } from "./import.ts";
+import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
+import { dressedIn, piecesFrom } from "./kitfit.ts";
 import { create, upgrade } from "./newdeck.ts";
+import { newPage, photoFor } from "./pages.ts";
 import { pdf } from "./pdf.ts";
 import { serve } from "./serve.ts";
 import { reply, selfIn, wait } from "./wait.ts";
@@ -33,11 +37,12 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   pdf [--lang 语言] [--version 版本] [-o 输出.pdf] [--keep]
   check [--lang 语言]
   import-template <模板.pptx> [--replace]
+  kit [名字]                        现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写
   fmt
   wait --by 名字                    等网页上交给 AI 的下一句话，来了就打印出来
   reply <编号> '怎么改的' [--by 名字] [--failed]
 --with-notes 给不带讲稿的版本加上讲稿，不写 --version 就是对外版。文件名加 -with-notes，只给自己人
-build、serve、pptx、pdf、check、import-template、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
+build、serve、pptx、pdf、check、import-template、kit、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
 type Options = NonNullable<ParseArgsConfig["options"]>;
 const NOTES_OPTION = { "with-notes": { type: "boolean", default: false } } as const;
@@ -113,6 +118,26 @@ function fmt(argv: string[]): void {
   if (!changed.length) console.log("都是整理好的，没有改文件");
 }
 
+function kit(argv: string[]): void {
+  const [wanted, ...rest] = args(argv, {}).positionals;
+  if (wanted === undefined) {
+    for (const [what, all] of [["样页：一整页，存成 pages/ 里的一个新文件", SAMPLES], ["组件：一组东西，把它的块抄进页面的 blocks", COMPONENTS], ["风格：一套颜色，抄进 deck.forge 的 theme.colors 和 styles", LOOKS]] as const) {
+      console.log(what);
+      for (const { name, title } of all) console.log(`  ${name.padEnd(14)}${title.zh}`);
+    }
+    console.log("看某一个怎么写：kit 名字，如 kit columns 或 kit 三栏");
+    return;
+  }
+  const called = <T extends { name: string; title: { zh: string } }>(all: readonly T[]) => all.find(x => x.name === wanted || x.title.zh === wanted);
+  const sample = called(SAMPLES), component = called(COMPONENTS), look = called(LOOKS);
+  if (!sample && !component && !look) throw new DeckError(`没有叫「${wanted}」的样页、组件或风格。跑 kit 不写名字，看有哪些`);
+  const root = deckRoot(rest), deck = loadDeck(root, true, new Map(), []).raw;
+  const photo = photoFor(root, sample?.name);
+  const pieces = component && Object.fromEntries(Object.entries(piecesFrom(deck, component)).map(([lang, blocks]) => [lang, { blocks }]));
+  process.stdout.write(formatForge(sample ? newPage(deck, null, sample.name, photo) : pieces ?? dressedIn(deck, look!)));
+  if (photo) console.error(`占位的图存成了 ${photo}，等着换成自己的图`);
+}
+
 async function run(command: string | undefined, rest: string[]): Promise<number> {
   if (command !== undefined && Object.hasOwn(NO_PRESENTER, command) && rest.includes("--presenter")) throw new UsageError(NO_PRESENTER[command]!);
   if (command === "--version") console.log(version());
@@ -138,7 +163,8 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
     const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
     if (!positionals.length) throw new UsageError(`${USAGE}\nimport-template 要写模板文件，如 import-template assets/tpl/模板.pptx`);
     importTemplate(deckRoot(positionals.slice(1)), positionals[0]!, values.replace!);
-  } else if (command === "fmt") fmt(rest);
+  } else if (command === "kit") kit(rest);
+  else if (command === "fmt") fmt(rest);
   else if (command === "wait") {
     const { values, positionals } = args(rest, { by: { type: "string" } });
     const by = values.by?.replace(/\s+/g, " ").trim();

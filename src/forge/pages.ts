@@ -1,11 +1,15 @@
 import { readFileSync, renameSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn } from "../deck/assets.ts";
+import { storedImage } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
 import { checkLeft, commentNames, Conflict, duplicates, listChanged, renumber, writeList } from "../deck/pages.ts";
 import { namesEver } from "./archive.ts";
-import { configOf, pageFiles, type Json, type Raw } from "./deck.ts";
+import { configOf, isRaw, pageFiles, type Json, type Raw } from "./deck.ts";
+import { PHOTO, SAMPLES } from "./kit.ts";
+import { pageFrom } from "./kitfit.ts";
+import { idsWithin } from "./newblock.ts";
 import type { Turned as Turn } from "./patch.ts";
 import { list, maybe, object, type Shaped, source, text } from "./shape.ts";
 
@@ -49,8 +53,22 @@ export function namesUsed(root: string, history: readonly { file: string }[]): s
   return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver(root), ...history.filter(c => c.file.startsWith(DIR)).map(c => pageName(c.file))])];
 }
 
-export function blankPage(langs: readonly string[], layout: string | null): Raw {
-  return { ...(layout === null ? {} : { layout }), ...Object.fromEntries(langs.map(l => [l, { blocks: [] }])) };
+function apart(node: Json, taken: ReadonlySet<string>): Json {
+  if (Array.isArray(node)) return node.map(x => apart(x, taken));
+  if (!isRaw(node)) return node;
+  const free = (id: string, n: number): string => (taken.has(`${id}-${n}`) ? free(id, n + 1) : `${id}-${n}`);
+  return Object.fromEntries(Object.entries(node).map(([key, v]) => [key, key === "id" && taken.has(v as string) ? free(v as string, 2) : apart(v, taken)]));
+}
+
+export function newPage(deck: Raw, layout: string | null, name?: string, photo?: string): Raw {
+  const sample = SAMPLES.find(s => s.name === name);
+  if (!sample) return { ...(layout === null ? {} : { layout }), ...Object.fromEntries((deck.langs as string[]).map(l => [l, { blocks: [] }])) };
+  const under = layout !== null && isRaw(deck.layouts) ? deck.layouts[layout] : null;
+  return apart(pageFrom(deck, sample, layout, photo), new Set(idsWithin([deck.master ?? null, under ?? null]))) as Raw;
+}
+
+export function photoFor(root: string, name: string | undefined): string | undefined {
+  return SAMPLES.find(s => s.name === name)?.photo && storedImage(root, "", basename(PHOTO.src), "image/svg+xml", Buffer.from(PHOTO.svg));
 }
 
 export function leftOver(root: string, langs: string[], pages: readonly Raw[]): void {
