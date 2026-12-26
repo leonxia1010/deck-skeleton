@@ -429,6 +429,28 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
     await until("翻到下一页", async () => (await at()) === "p2");
   });
 
+  test.each([
+    ["脚本建的", `<x-pad></x-pad><script>document.querySelector("x-pad").attachShadow({ mode: "closed" }).innerHTML = INSIDE;</script>`],
+    ["写在 HTML 里的", `<x-pad><template shadowrootmode="closed">INSIDE</template></x-pad>`],
+  ])("封闭的影子 DOM（%s）里的输入框：打字时按方向键不翻页，点过里面的按钮照样翻", async (_, body) => {
+    const inside = `<button onclick="parent.postMessage({ demo: 'hit' }, '*')" style="position:absolute;left:0;top:0;width:120px;height:80px">点</button><input oninput="parent.postMessage({ demo: this.value }, '*')" style="position:absolute;left:0;top:200px;width:200px;height:40px">`;
+    const source = `<!doctype html><meta charset="utf-8"><body><script>document.compatMode === "CSS1Compat" && parent.postMessage({ demo: "live" }, "*");</script>${body.replace("INSIDE", body.includes("<script>") ? JSON.stringify(inside) : inside)}</body>`;
+    await open(built(deck([page(demo()), page()], { ...FILES, [HTML]: source })));
+    await until("活起来", () => heard("live"));
+    await press(100, 220);
+    await until("输入框接到字", async () => {
+      await hitKey("a", 65, "a");
+      return run(`heard.some(h => /^a+$/.test(h))`);
+    });
+    await hitKey("ArrowRight", 39);
+    await Bun.sleep(200);
+    expect(await at()).toBe("p1");
+    await press(60, 40);
+    await until("按钮接到点按", () => heard("hit"));
+    await hitKey("ArrowRight", 39);
+    await until("翻到下一页", async () => (await at()) === "p2");
+  });
+
   test("带 step 的网页块轮到它出来才活", async () => {
     await open(built(deck([page(demo({ step: 1 }))])));
     expect(await run(alive)).toEqual([]);
