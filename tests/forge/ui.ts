@@ -9,7 +9,7 @@ const inside = (node: string, box: string) => `(() => { const a = ${node}.getBou
 const RAIL = all("#fe-rail .fe-th");
 const CURRENT_THUMB = one("#fe-rail .fe-th.cur");
 const MENU = all("#fe-pop.open .fe-mi");
-const DIALOG = all("#fe-modal.open .fe-new-page > button");
+const DIALOG = all("#fe-modal.open .fe-layouts > button"), SAMPLES = all("#fe-modal.open .fe-samples > button");
 const CLASH = all("#fe-modal.open .fe-foot .fe-b");
 const CHANGES = all("#rv .fe-changes > .fe-change");
 const MARKS = `${CHANGES}.filter(r => !r.matches('.fe-batch'))`;
@@ -141,6 +141,7 @@ const FIND = `(id, way) => {
 const button = (id: ButtonId) => `(${FIND})(${js(id)}, ${js(WAY_TO[id])})`;
 const looked = (id: ButtonId, see: string) => `(() => { const b = ${button(id)}, out = (${see})(b), opener = ${one("#fe .fe-b.open")}; if (opener) opener.click(); return out; })()`;
 const menuItem = (menu: ButtonId, label: string) => `(${button(menu)}.click(), ${all("#fe-pop.open :is(.fe-mi, .fe-swatch)")}.find(b => (b.title || b.querySelector('.fe-ml').textContent) === ${js(label)}))`;
+const CHOICE = `b => b.lastChild.textContent + (b.classList.contains('on') ? ' ✓' : '')`;
 const dialogItem = (label: string) => `${DIALOG}.find(b => b.lastChild.textContent === ${js(label)})`;
 const itemButton = (title: string) => (row = 0) => `${all("#rv .fe-item")}[${row}].querySelector('[title^="${title}"]')`;
 const addItem = () => one('#rv .fe-sec h4 [title^="加一"]');
@@ -159,6 +160,7 @@ const ELSEWHERE = {
   "page-layout-change": (layout: string) => menuItem("page-layout-menu", layout),
   "page-new-dialog-layout": (layout: string) => dialogItem(layout),
   "page-new-dialog-copy": () => dialogItem("复制这一页"),
+  "page-new-dialog-sample": (sample: string) => `${SAMPLES}.find(b => b.lastChild.textContent === ${js(sample)})`,
   "page-new-dialog-create": () => one("#fe-modal .fe-main"),
   "page-hide-panel": () => one("#rv [data-cmd=page-hide]"),
   "para-panel-add": addItem,
@@ -390,10 +392,16 @@ export class Ui {
   }
 
   dialogChoices(): Promise<string[]> {
-    return this.run(`${all("#fe-modal.open .fe-new-page > button")}.map(b => b.lastChild.textContent + (b.classList.contains('on') ? ' ✓' : ''))`);
+    return this.run(`${DIALOG}.map(${CHOICE})`);
+  }
+  sampleChoices(): Promise<string[]> {
+    return this.run(`${SAMPLES}.map(${CHOICE})`);
+  }
+  samplesDrawn(): Promise<string[]> {
+    return this.run(`${SAMPLES}.filter(b => b.querySelector('.slide')).map(b => b.lastChild.textContent)`);
   }
   dialogPicturesFit(): Promise<boolean> {
-    return this.run(`${all("#fe-modal .fe-pic")}.every(p => { const r = p.getBoundingClientRect(), g = p.closest('.fe-new-page').getBoundingClientRect(); return r.width > 60 && r.width < g.width / 4 && Math.abs(r.width / r.height - window.DECK.size[0] / window.DECK.size[1]) < 0.05; })`);
+    return this.run(`${all("#fe-modal .fe-pic")}.every(p => { const r = p.getBoundingClientRect(), g = p.closest('.fe-new-page').getBoundingClientRect(); return r.width > 60 && r.width < g.width / 5 && Math.abs(r.width / r.height - window.DECK.size[0] / window.DECK.size[1]) < 0.05; })`);
   }
 
   picked(): Promise<string | null> {

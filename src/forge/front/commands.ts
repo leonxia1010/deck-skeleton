@@ -18,8 +18,9 @@ import { type Choice, closeMenu, type Spot, step as stepMenu } from "./menu.ts";
 import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, moreWordsMenu, nextLanguage, nextVersion, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
 import { closeModal, modalOpen, shortcutsOpen } from "./modal.ts";
 import { lastBodyRow, parasOf, paraStep, rowStep } from "./pieces.ts";
+import { newPageDlg } from "./new-page.ts";
 import { MV_NO, say } from "./notice.ts";
-import { addLayout, blankPage, chosen, copyLayout, copyPages, currentRow, deletePages, dropLayout, hiddenPage, hidePages, layoutHere, movePages, newPageDlg, pickAll, pickLayout, rename, rowMenu, rowOf } from "./pages.js";
+import { addLayout, addPage, chosen, copyLayout, copyPages, currentRow, deletePages, dropLayout, hiddenPage, hidePages, layoutHere, movePages, pickAll, pickLayout, rename, rowMenu, rowOf } from "./pages.js";
 import { sectionMenu, startsHere, startSection } from "./sections.ts";
 import { focusFill, leaveField } from "./props.ts";
 import { readersMenu } from "./readers.ts";
@@ -128,7 +129,7 @@ const COMMANDS = {
   "table-row-add-typing": { name: ["加一行", "Add row"], tip: "在光标所在的这一行下面加一行", scope: "typing", when: () => !!typingCell() || !!wholeTable(), run: () => { const table = wholeTable(); if (table) rowStep(table, "add", lastBodyRow(table) + 1); else cellRow("row-add"); } },
   "table-row-del-typing": { name: ["删一行", "Delete row"], tip: "删掉光标所在的这一行", scope: "typing", when: () => !!typingCell() || !!wholeTable(), run: () => { const table = wholeTable(); if (table) rowStep(table, "del", lastBodyRow(table)); else cellRow("row-del"); } },
 
-  "page-new-quick": { name: ["新建一页", "New slide"], keys: ["Enter"], scope: "rail", run: () => blankPage(layoutHere()) },
+  "page-new-quick": { name: ["新建一页", "New slide"], keys: ["Enter"], scope: "rail", run: () => addPage(layoutHere(), null) },
   "page-delete": { name: ["删除页", "Delete slide"], keys: ["Delete", "Backspace"], scope: "rail", run: () => deletePages() },
   "page-duplicate": { name: ["复制页", "Duplicate slide"], tip: "复制选中的页，放在后面（缩略图栏里 ⌘D）", keys: ["⌘D"], scope: "rail", when: onPages, run: () => copyPages() },
   "page-select-all": { name: ["选中全部页", "Select all slides"], keys: ["⌘A"], scope: "rail", run: () => pickAll() },

@@ -9,6 +9,7 @@ import { lockedButton, pictureOf, swatch } from "./float.ts";
 import { type Held, held, heldKey, lockedBlock, type One, pickedBlocks } from "./held.ts";
 import * as host from "./host.ts";
 import { icon, type IconName } from "./icons.ts";
+import { loadKit } from "./kit-list.ts";
 import { ALIGNS, canRound, DASHES, edgePaint, isLine, listName, type Look, lookOf, setLook, styles, type Trait } from "./looks.ts";
 import { languageName, pickVersion, versionName } from "./menus.ts";
 import { say } from "./notice.ts";
@@ -20,7 +21,7 @@ import { readersLabel } from "./readers.ts";
 import { colourNow, commit, cur, plainOf, start, textOf, wordsOf } from "./text.js";
 import { transitionLabel } from "./transitions.ts";
 import { inMaster, ui } from "./ui.ts";
-import { loadStyleSets, styleSets } from "./worn.ts";
+import { styleSets } from "./worn.ts";
 
 type Block = HTMLElement;
 const sheet: HTMLElement = el("div", "fe-props"), layers: HTMLElement = el("div", "fe-layers"), facts: HTMLElement = el("div", "fe-facts"), unfolded = new Set<string>();
@@ -395,7 +396,7 @@ function showGeometry(box: readonly number[] | null): void {
 }
 
 export function mountProps(): void {
-  void loadStyleSets().then(() => ui.side === "format" && sheet.isConnected && draw());
+  void loadKit().then(() => ui.side === "format" && sheet.isConnected && draw());
   document.addEventListener("deck:dirty", () => ui.side === "format" && sheet.isConnected && draw());
   document.addEventListener("selectionchange", () => cur && ui.side === "format" && sheet.isConnected && showColour());
 }
