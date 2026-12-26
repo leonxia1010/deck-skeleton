@@ -18,6 +18,7 @@ import { effectFiles, effectsOf } from "./effects.ts";
 import { flatten, shown, type Cut } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import type { Made } from "./order.ts";
+import { sectionsOf } from "./sections.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { LINEBREAK } from "./web/linebreak.ts";
@@ -174,6 +175,8 @@ export async function assemble(deck: Deck, cut: Cut | null, showing = true, read
   const config: Record<string, unknown> = {
     id: basename(root), size, langs: deck.langs, titles: Object.fromEntries(cfg.title), pages: pages.map(p => p.name), compare: null, old: [], anchor: "data-id",
   };
+  const sections = sectionsOf(deck.pages).map(s => ({ name: s.name, pages: s.pages.filter(p => pages.includes(p)).map(p => p.name) })).filter(s => s.name !== null && s.pages.length);
+  if (sections.length) config.sections = sections;
   if (withNotes) config.notes = plainNotes(notes);
   if (!final) {
     config.versions = versions.map(({ same: _, ...version }) => version);
@@ -205,7 +208,7 @@ export async function assemble(deck: Deck, cut: Cut | null, showing = true, read
   out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts)).replace(WEB, () => WEB.replace("{{WEB}}", () => JSON.stringify(web).replaceAll("<", "\\u003c")));
   const names = new Set(pages.map(p => p.name));
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
-  const frame = sha1(JSON.stringify([{ ...config, pages: null, notes: null, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
+  const frame = sha1(JSON.stringify([{ ...config, pages: null, notes: null, sections: null, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
   return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame }];
 }
 

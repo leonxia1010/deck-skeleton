@@ -245,6 +245,8 @@ export const SHELL_SCRIPT = `(${forgeShell.toString()})();\n(${forgeMotion.toStr
 export const shellCss = ([width, height]: readonly [number, number]) => [
   `#stage,#guides{width:${num(width)}px;height:${num(height)}px}`,
   `#ov .thumb{height:calc(var(--tw,384px)*${num(height / width)})}`,
+  `#ov h3{flex:0 0 100%;display:flex;gap:8px;margin:6px 0 -6px;color:#ddd;font:500 15px/1.4 -apple-system,"PingFang SC",sans-serif}`,
+  "#ov h3>span{font-weight:400;color:#999}",
   "#stage>.slide{position:absolute;left:0;top:0}",
   "#stage .fz-wait{visibility:hidden}",
   "#stage>.slide.fz-out{display:block}",
