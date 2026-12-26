@@ -311,9 +311,9 @@ describe.skipIf(!hasChrome())("保存还没完就在画布上动手（真浏览�
       await hands.mouse("mousePressed", at);
       draw();
       await Bun.sleep(300);
-      await hands.run(`(window.block = window.DECK.current().el.querySelector('.b[data-id="contact"]'), document.addEventListener('mouseup', () => queueMicrotask(() => (window.early = !window.DECK.ed.waiting() && window.block.isConnected)), { once: true }))`);
+      await hands.run(`(window.stale = () => window.DECK.current().el.querySelector('.b[data-id="contact"]').hasAttribute("data-stale"), window.DECK.current().el.querySelector('.b[data-id="contact"]').setAttribute("data-stale", ""), document.addEventListener('mouseup', () => queueMicrotask(() => (window.early = !window.DECK.ed.waiting() && window.stale())), { once: true }))`);
       await hands.mouse("mouseReleased", at);
       await hands.settled();
-      expect(await hands.run(`[window.early, window.block.isConnected]`)).toEqual([false, false]);
+      expect(await hands.run(`[window.early, window.stale()]`)).toEqual([false, false]);
     }));
 });
