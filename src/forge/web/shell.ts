@@ -73,7 +73,7 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number): void {
   }
   function seen(b: HTMLElement): boolean {
     const audience = document.body.dataset.aud, list = b.dataset.for;
-    return !audience || !list || list.split(/\s+/).includes(audience);
+    return !b.hasAttribute("data-off") && (!audience || !list || list.split(/\s+/).includes(audience));
   }
   function items(slide: HTMLElement): Item[] {
     const out: Item[] = [];

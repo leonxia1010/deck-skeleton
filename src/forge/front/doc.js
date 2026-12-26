@@ -1,6 +1,6 @@
 import { copy, get, isObj, norm, once, post, same, sectionOf, stage, t, who, without } from './dom.js';
 import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, MASTER, nodeAt, nodeOf, numberOf, pageSecs, refKey, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
-import { clearGhost, dropGhost, ghostOps, placeBox, pressing, rename, warnAfter } from './canvas.js';
+import { clearGhost, dropGhost, ghostOps, outOfReach, placeBox, pressing, rename, warnAfter } from './canvas.js';
 import { openClash } from './clash.ts';
 import { clearWarning, say, warn } from './notice.ts';
 import { addMark, redrawSide } from './comments.js';
@@ -9,6 +9,7 @@ import { wear } from './worn.ts';
 import { commit, cur, finish, plainOf, rebreak, redraw, step, saveHere } from './text.js';
 import { noteTyped, settleNote } from './page-notes.ts';
 import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
+import { TOO_FAR } from '../offpage.ts';
 import { remarked, sectionName } from '../sections.ts';
 import * as host from './host.ts';
 
@@ -778,7 +779,8 @@ function touches(r, o) {
 }
 export function act(list, keepGhost) {
   commit();
-  if (!list.length) return;
+  if (!list.length) return true;
+  if (list.some(outOfReach)) { say(TOO_FAR); return false; }
   var x = { ops: [], took: [] }, before = ops;
   list.forEach(function (o) {
     ops = before.concat(x.ops);
@@ -801,6 +803,7 @@ export function act(list, keepGhost) {
   past.push(x);
   future = [];
   stageOps(x);
+  return true;
 }
 function filesOf(x) { var f = {}; x.ops.forEach(function (o) { if (!/^page-(order|hide|show|for|section)$/.test(o.op)) f[o.file] = 1; }); return Object.keys(f).filter(known); }
 function stageOps(x) {

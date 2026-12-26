@@ -19,3 +19,4 @@ export function offPage(box: Box, page: Size): boolean {
 export function tooFar(box: Box, page: Size): boolean {
   return away(box, page).some((gap, axis) => gap > page[axis]! + TOUCH);
 }
+export const TOO_FAR = "离页面太远了：上下左右各一页以内能放东西，往页面这边放一点";

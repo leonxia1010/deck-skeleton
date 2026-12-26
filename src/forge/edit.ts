@@ -14,10 +14,11 @@ import { isPage, movedOn, swapFiles } from "./archive.ts";
 import { chartAfter, type ChartEdit, chartIn, chartWhat, malformed, twinOf, whyNotChart } from "./chart-edit.ts";
 import { configOf, DECK_FILE, idMaker, type Json, type Raw } from "./deck.ts";
 import { formatForge, patchForge } from "./format.ts";
-import { type Frame, frameOf, isFrame, lineTo, reframe } from "./frame.ts";
+import { type Frame, frameOf, isFrame, lineTo, reachOf, reframe } from "./frame.ts";
 import { LOOKS, SAMPLES } from "./kit.ts";
 import { dressedIn } from "./kitfit.ts";
 import { addedWhat, idsWithin, NEW, type New, newBlock } from "./newblock.ts";
+import { TOO_FAR, tooFar } from "./offpage.ts";
 import { idsFor, type Pasted, PASTED, piecesFor, slotsOf, whyNotPaste } from "./paste.ts";
 import { layoutIn, leftOver, movedPages, namesUsed, newPage, pagesLabel, pagesNow, pagesSeen, PAGES, photoFor, readPages, rewindPages, turnedList, writePages, type Pages, type Placed, type Written } from "./pages.ts";
 import { type Cut, CUT, cutOf, type Cuts, CUTS, type Files, inverse, neighbours, PAGE, type Patch, PATCH, spliced, STEP, type Step, type Touch, turned as turnedCut } from "./patch.ts";
@@ -1281,6 +1282,17 @@ function stepsFor(root: string, doc: Doc, e: Edit, deck: Raw): Step[] {
   return stepsOf(root, doc, e, block, deck).filter(s => s.key === undefined || !same(s.old, s.new));
 }
 
+const PLACING: readonly Op[] = ["bbox", "line", "add", "paste"];
+function withinReach(doc: Doc, e: Edit, steps: readonly Step[], deck: Raw): void {
+  if (!PLACING.includes(e.op)) return;
+  const size = [deck.width as number, deck.height as number] as const, placed = e.ids ?? [e.id];
+  const far = (block: Raw) => {
+    const box = reachOf(block);
+    return box !== null && tooFar(box, size) && placed.some(id => find([block], id));
+  };
+  if (new Set(steps.map(s => s.lang)).values().some(lang => blocksOf(doc.raw, doc.part, lang)?.some(far))) throw new Conflict(TOO_FAR);
+}
+
 function notesChanged(s: Step): [Raw[], Raw[]] {
   const [was, now] = [s.old, s.new].map(v => (Array.isArray(v) ? (v as Raw[]) : [])) as [Raw[], Raw[]];
   let top = 0, tail = 0;
@@ -1345,6 +1357,7 @@ function written(root: string, given: Edit, shown: Shown): Done {
   const steps = into ? resumed(into.steps, found) : found;
   const moved = (lang: string) => label(doc.part, lang, e.id);
   apply(doc, e.id, steps, true, moved);
+  withinReach(doc, e, steps, deck);
   if (HIDES.includes(e.op)) allThere(doc);
   if (COUNTED.includes(e.op)) leftOver(root, doc.langs, readPages(root).map(f => (f === doc.file ? doc.raw : pageRaw(root, f))));
   const text = patchForge(doc.text, doc.raw), rev = store(root, doc, shown, text);
@@ -1399,7 +1412,9 @@ function desk(root: string, home: string | undefined, shown: Shown): Desk {
       return;
     }
     const here = { ...doc, part: partOf(e) };
-    apply(here, e.id, stepsFor(root, here, e, deck), true, lang => label(here.part, lang, e.id));
+    const steps = stepsFor(root, here, e, deck);
+    apply(here, e.id, steps, true, lang => label(here.part, lang, e.id));
+    withinReach(here, e, steps, deck);
     if (e.op === "add" || e.op === "paste") added.push({ at, id: e.id, ...(e.ids ? { ids: e.ids } : {}) });
   };
   const run = (ops: readonly Json[]): Preview["failed"] => {

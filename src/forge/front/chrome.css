@@ -10,6 +10,13 @@ body.sh.nt-open{--fe-foot:181px}
 body.sh.fe-norail{--fe-rail:0px}
 body.sh #stage{border-radius:12px;box-shadow:0 0 0 1px rgba(0,0,0,.05),0 10px 40px rgba(0,0,0,.09)}
 body.sh #stage .slide:is(.on,.old){border-radius:12px}
+@media screen{
+  body.sh #stage>.slide:is(.on,.old){overflow:visible;clip-path:shape(evenodd from -400% -400%,hline to 500%,vline to 500%,hline to -400%,close,
+    move to 0 0,hline to 12px,arc to 0 12px of 12px ccw,close,move to 100% 0,vline to 12px,arc to calc(100% - 12px) 0 of 12px ccw,close,
+    move to 100% 100%,hline to calc(100% - 12px),arc to 100% calc(100% - 12px) of 12px ccw,close,move to 0 100%,vline to calc(100% - 12px),arc to 12px 100% of 12px ccw,close)}
+  body:not(.sh) #stage:not(.fz-lay)>.slide:not(.fz-lay)>.b[data-off]{display:none}
+}
+@media print{.b[data-off]{display:none}}
 
 #fe{display:none;position:fixed;inset:0;z-index:20;pointer-events:none;color:var(--fe-ink);-webkit-user-select:none;user-select:none;
   grid-template:49px 48px minmax(0,1fr) var(--fe-foot)/var(--fe-rail) minmax(0,1fr) var(--fe-side);

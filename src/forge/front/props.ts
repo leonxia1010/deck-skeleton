@@ -347,8 +347,8 @@ function geometry(node: Block): HTMLElement {
 function resize(node: Block, side: number, value: number): void {
   const to = own(node);
   to[side] = value - (side < 2 ? origin(node)[side]! : 0);
-  act([opFor(node, "bbox", { value: round(to) })]);
-  checkLater([refOf(node)]);
+  if (act([opFor(node, "bbox", { value: round(to) })])) checkLater([refOf(node)]);
+  else draw();
 }
 type Range = { readonly least?: number; readonly most?: number; readonly unit?: string; readonly step?: number; readonly digits?: number };
 function number(name: string, label: string, now: number | undefined, set: (value: number) => void, { least = -Infinity, most = Infinity, unit = "磅", step = 1, digits = 1 }: Range): HTMLElement {

@@ -1,4 +1,4 @@
-import { el, keep, num, post, same, stage, t } from './dom.js';
+import { el, isBare, keep, num, onDesk, post, same, stage, t } from './dom.js';
 import { addr, DECK_FILE, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES, whereOf } from './address.js';
 import { marks } from './buttons.ts';
 import { commandOf, menuItem, usable } from './commands.ts';
@@ -16,6 +16,7 @@ import { follow as followHeld, markLayer } from './props.ts';
 import { canType, cellRow, commit, cur, start, typeIn, unitAt } from './text.js';
 import { editing, inMaster, revealSide, showAt, ui, working } from './ui.ts';
 import { readerNames } from '../audience.ts';
+import { offPage, tooFar, turnedBox } from '../offpage.ts';
 import * as host from './host.ts';
 
 function masterWhy(target) {
@@ -124,8 +125,12 @@ function seen(n) {
   var deg = turn(n), f = frame(n);
   if (!deg) return f;
   if (!ghost[refKey(refOf(n))]) return slideOf(n.getBoundingClientRect());
-  var a = deg * Math.PI / 180, c = Math.abs(Math.cos(a)), si = Math.abs(Math.sin(a)), w = f[2] * c + f[3] * si, h = f[2] * si + f[3] * c;
-  return [f[0] + (f[2] - w) / 2, f[1] + (f[3] - h) / 2, w, h];
+  return turnedBox(f, deg);
+}
+function sizeOf(page) { return [page.offsetWidth / SCALE, page.offsetHeight / SCALE]; }
+export function outOfReach(o) {
+  var n = /^(bbox|line)$/.test(o.op) && nodeAt(o), page = n && n.parentElement;
+  return !!page && page.classList.contains('slide') && tooFar(turnedBox(o.op === 'line' ? around(o.value) : o.value, turn(n)), sizeOf(page));
 }
 function lineEnds(n) {
   var e = bent.get(n) || writtenEnds(rawOf(n)), o = origin(n);
@@ -309,7 +314,7 @@ function carry(e, nodes, handle) {
       justDragged = true;
       setTimeout(function () { justDragged = false; }, 0);
       if (!result) return;
-      var list = [];
+      var list = [], straight = bent.get(nodes[0]);
       if (ends) {
         var o = origin(nodes[0]);
         if (!same(round(ends), round(first))) {
@@ -322,7 +327,11 @@ function carry(e, nodes, handle) {
       });
       if (!list.length) { restore(keep); placeBox(); return; }
       checkAfter = nodes.map(refOf);
-      act(list);
+      if (!act(list)) {
+        checkAfter = [];
+        if (straight) bent.set(nodes[0], straight); else bent.delete(nodes[0]);
+        restore(keep);
+      }
       placeBox();
     }
   };
@@ -492,11 +501,11 @@ function drawHover() {
   markLayer(n);
 }
 export function warnAfter() {
-  var list = checkAfter.map(nodeAt).filter(Boolean), page = host.current().el, w = page.offsetWidth / SCALE, h = page.offsetHeight / SCALE;
+  var list = checkAfter.map(nodeAt).filter(Boolean), size = sizeOf(host.current().el);
   checkAfter = [];
   list.some(function (n) {
     var f = seen(n);
-    if (f && (f[0] + f[2] <= 0 || f[1] + f[3] <= 0 || f[0] >= w || f[1] >= h)) { say('挪到页面外面了，放映和导出都看不见。⌘Z 撤回'); return true; }
+    if (f && offPage(f, size)) { say('放在页面外面了：只有编辑时看得到，放映和发给客户的文件里没有它'); return true; }
     var tb = n.querySelector(':scope > .tb');
     if (tb && (tb.scrollHeight > tb.clientHeight + 2 || tb.scrollWidth > tb.clientWidth + 2)) { say('框比里面的东西小，里面的东西露到框外面了'); return true; }
     return false;
@@ -509,7 +518,7 @@ export function nudge(dx, dy) {
   if (!p.length) return;
   if (p.some(isKeep)) { say(KEEP_WHY); return; }
   var stands = p.map(standing);
-  act(p.map(function (n) { var f = own(n); return opFor(n, 'bbox', { value: round([f[0] + dx, f[1] + dy, f[2], f[3]]) }); }));
+  if (!act(p.map(function (n) { var f = own(n); return opFor(n, 'bbox', { value: round([f[0] + dx, f[1] + dy, f[2], f[3]]) }); }))) return;
   checkAfter = p.map(refOf);
   p.forEach(function (n, j) { shift(n, stands[j], frame(n)); });
   placeBox();
@@ -646,6 +655,7 @@ export function mountCanvas() {
     addEventListener(kind, function (e) { if (editing() && e.target.closest && e.target.closest('.slide a[href]')) e.preventDefault(); }, true);
   });
   stage.addEventListener('mousedown', onPress);
+  document.addEventListener('mousedown', function (e) { if (isBare(e.target)) onPress(e); });
   document.addEventListener('mousemove', function (e) {
     if (e.buttons || !editing() || !local) return;
     var inside = working() && stage.contains(e.target), under = inside && hit(e), list = inside && !(cur && cur.el.contains(e.target)) ? chain(under) : [], row = rowUnder(e);
@@ -657,11 +667,11 @@ export function mountCanvas() {
   });
   stage.addEventListener('dragstart', function (e) { if (editing()) e.preventDefault(); });
   document.body.appendChild(picker);
-  stage.addEventListener('dragover', function (e) {
-    if (editing() && e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
+  document.addEventListener('dragover', function (e) {
+    if (onDesk(e.target) && editing() && e.dataTransfer && [].indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault();
   });
-  stage.addEventListener('drop', function (e) {
-    if (!editing() || !e.dataTransfer || !e.dataTransfer.files.length) return;
+  document.addEventListener('drop', function (e) {
+    if (!onDesk(e.target) || !editing() || !e.dataTransfer || !e.dataTransfer.files.length) return;
     e.preventDefault();
     var b = e.target.closest && e.target.closest('.b[data-id]');
     if (b && b.closest(MASTER) && kindOf(b) === 'image' && !fillsPage(b)) { say(masterWhy(b)); return; }

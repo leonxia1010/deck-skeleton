@@ -6,6 +6,9 @@ import type { Raw } from "../../src/forge/deck.ts";
 import { offPage, tooFar, turnedBox } from "../../src/forge/offpage.ts";
 import { hasChrome, REPO, spawn, tempDir } from "../harness.ts";
 import { readPptx } from "../pptx.ts";
+import { exportDeck, importDeck } from "../roundtrip.ts";
+import { box, withSlides, words } from "../slides.ts";
+import { Service, SUMMARY } from "./service.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
 const SECRET = "PARKEDWORD", IN_GROUP = "PARKEDMEMBER", IN_LAYOUT = "PARKEDLAYOUT", ON_PAGE = "ONTHEPAGE";
@@ -115,3 +118,45 @@ describe("放在页面外面的块出现在哪些文件里", () => {
     expect(mentions(half)).toEqual([]);
   });
 });
+
+test("搬 PPTX 进来：原稿放在页面外面的形状照原来的位置留着，再远也留；转对外的没有，转对内的还在", () => {
+  const near = [980, 100, 200, 60], far = [-3000, 0, 100, 60];
+  const back = importDeck(withSlides([{ shapes: box(2, "On", [40, 40, 200, 60]) + box(3, "Near", near, "00AA00", words(SECRET)) + box(4, "Far", far) }]));
+  expect(back.pages[0]!.zh.blocks.map((b: Raw) => b.bbox)).toEqual([[40, 40, 200, 60], near, far]);
+  const places = (version: string) => {
+    const out = join(back.dir, `${version}.pptx`);
+    exportDeck(back.dir, version);
+    return readPptx(out).slides[0]!.shapes.map(({ x, y, w, h }) => [x, y, w, h]);
+  };
+  expect([places("external"), places("internal")]).toEqual([[[40, 40, 200, 60]], [[40, 40, 200, 60], near, far]]);
+});
+
+describe("最远放到离页面一整页", () => {
+  const FAR = "离页面太远了：上下左右各一页以内能放东西，往页面这边放一点";
+
+  test("挪、加、改线、粘贴：一整页以内收下，再远就不收，文件不动", () =>
+    Service.use(async deck => {
+      const line = await deck.change(SUMMARY, "add", { value: { kind: "line" } }), id = line.body.change.block;
+      const piece = (left: number) => ({ blocks: { zh: [{ rect: "", bbox: [left, 0, 50, 50] }] } });
+      const tries = (left: number): [string, Record<string, unknown>][] => [["bbox", { id: "c1", value: [left, 100, 300, 100] }], ["line", { id, value: [left, 0, left + 40, 0] }], ["add", { value: { kind: "tbox", bbox: [left, 0, 50, 50] } }], ["paste", { value: piece(left) }]];
+      for (const [op, more] of tries(1920)) expect([op, (await deck.change(SUMMARY, op, more)).status]).toEqual([op, 200]);
+      const before = deck.text(SUMMARY);
+      for (const [op, more] of tries(1921)) {
+        const { status, body } = await deck.change(SUMMARY, op, more), seen = await deck.post("/api/preview", { file: SUMMARY, ops: [{ file: SUMMARY, lang: "zh", op, ...more }] });
+        expect([op, status, body.error, seen.body.failed?.error]).toEqual([op, 409, FAR, FAR]);
+      }
+      expect(deck.text(SUMMARY)).toBe(before);
+    }));
+
+  test("组里的一块挪得再远，只要整组还挨着页面就收", () =>
+    Service.use(async deck => {
+      const inside = deck.blocks(SUMMARY, "zh").find(b => b.group)!;
+      expect((await deck.change(SUMMARY, "bbox", { id: inside.group[0].id, value: [2500, 0, 50, 50] })).status).toBe(200);
+    }, dir => rewriteGroup(dir)));
+});
+
+function rewriteGroup(dir: string): void {
+  const path = join(dir, SUMMARY), raw = JSON.parse(readFileSync(path, "utf8"));
+  raw.zh.blocks.push({ id: "pair", group: [{ id: "pair-a", rect: "", bbox: [10, 10, 50, 50] }, { id: "pair-b", rect: "", bbox: [100, 10, 50, 50] }] });
+  writeFileSync(path, JSON.stringify(raw));
+}
