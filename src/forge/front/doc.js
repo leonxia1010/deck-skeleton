@@ -15,11 +15,12 @@ import * as host from './host.ts';
 
 export var served = false, local = false, sending = false, revs = {}, raws = {};
 export var pend = {}, past = [], future = [], ops = [], work = {}, aim = null, renumbered = false, arriving = [];
-export var unseen = {}, reading = 0, disk = [], taken = [], lost = {}, stash = {}, laid = '', landing = null;
+export var unseen = {}, reading = 0, disk = [], taken = [], lost = {}, stash = {}, laid = '', landing = null, mustKeep = '';
 
 export function open(body) {
   served = true;
   local = !!body.local;
+  mustKeep = body.mustKeep || '';
   revs = body.revs;
   raws = body.raws;
   var painted = host.drawn().revs;
@@ -767,6 +768,7 @@ export function whenDrawn(run) { if (waiting) calm.push(run); else run(); }
 export function busy() { return !!cur || sending; }
 export function typing() { return noteTyped() || cur && cur.el.innerHTML !== cur.orig && !(pend[cur.key] && dirtyOf(pend[cur.key])) ? 1 : 0; }
 export function unsaved() { return dirty().length + ops.length + coming().length + typing(); }
+export function askAgain() { return get('api/edit').then(function (res) { if (res.code === 200) mustKeep = res.body.mustKeep; }, function () {}); }
 export function isNewPage(name) { return ops.some(function (o) { return makesPage(o) && nameIn(o.file) === name; }); }
 export function rawOf(n) { return blockOf(refOf(n)); }
 

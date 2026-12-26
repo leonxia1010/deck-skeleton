@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
+import { whyUnavailable } from "../deck/archive.ts";
 import { keepIn, linkedOut, strays } from "../deck/assets.ts";
 import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
@@ -788,6 +789,11 @@ function putPages(root: string, shown: Shown, history: History, list: readonly P
   return wrote;
 }
 
+export function whyNotDelete(root: string): string {
+  const why = whyUnavailable(root);
+  return why && `没删：${why}。删掉的页要靠存档找回，现在先用隐藏`;
+}
+
 const turnsOf = (list: readonly string[], e: Edit, after: readonly Placed[], rawOf: (file: string) => Raw) =>
   remarked(list.map(file => ({ file, section: sectionName(rawOf(file).section) })), after.map(p => p.file), { moved: e.moved, under: e.under });
 
@@ -800,7 +806,8 @@ function mark(doc: Doc, section: string | null): Touch {
 const unmarked = ({ section: _, ...raw }: Raw): Raw => raw;
 
 function listEdit(root: string, e: Edit, was: ReadonlySet<string>, history: History, shown: Shown): Done {
-  const before = pagesSeen(root, e.pages!), langs = langsOf(root), deck = deckRaw(root);
+  const before = pagesSeen(root, e.pages!), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" ? whyNotDelete(root) : "";
+  if (unkept) throw new Conflict(unkept);
   const list = turned(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
   const source = e.op === "page-del" || e.op === "page-copy" ? load(root, { file: e.of ?? e.file }, shown) : null;
   if (source && source.rev !== e.rev) throw new Conflict(`${source.file} 在外面改过了，没${e.op === "page-del" ? "删" : "复制"}。刷新看到新内容再改`, source.rev);

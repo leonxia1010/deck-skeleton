@@ -15,7 +15,7 @@ import { build, drawer, pageHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
 import { Drawing, revsOf, type Seen } from "./drawn.ts";
-import { deckRaw, type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
+import { deckRaw, type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone, whyNotDelete } from "./edit.ts";
 import { Exporter, orderIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
 import { NotImported, requireImported } from "./import.ts";
@@ -385,7 +385,7 @@ export class ForgeService {
     if (req.method !== "GET") return reply(404, "not found", "text/plain");
     if (path === "/" || path === "/index.html") return reply(200, Buffer.concat([readFileSync(this.index), Buffer.from(`<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>\n`)]), "text/html; charset=utf-8");
     if (path === "/api/review") return this.reviewState();
-    if (path === "/api/edit") return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local }));
+    if (path === "/api/edit") return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local, mustKeep: local ? whyNotDelete(this.root) : "" }));
     if (path === "/api/webs") {
       if (!near) return json(403, { error: "只在这台电脑上、用 127.0.0.1 或 localhost 打开才能看" });
       const files = htmlIn(this.root), file = url.searchParams.get("file");

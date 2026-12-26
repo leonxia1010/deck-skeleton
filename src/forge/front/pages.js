@@ -3,7 +3,7 @@ import { DECK_FILE, slide, whereKey, whereOf } from './address.js';
 import { follow, select, setCancel } from './canvas.js';
 import { commandButton } from './buttons.ts';
 import { dirtyState } from './chrome.ts';
-import { act, aimAt, freeName, indexIn, landing, landOn, layoutNames, nameIn, pagesNow, pagesOn, raws, stash, taken, work } from './doc.js';
+import { act, aimAt, askAgain, freeName, indexIn, landing, landOn, layoutNames, mustKeep, nameIn, pagesNow, pagesOn, raws, stash, taken, work } from './doc.js';
 import { icon } from './icons.ts';
 import { openMenu } from './menu.ts';
 import { layoutMenu, pageMenu } from './menus.ts';
@@ -319,6 +319,10 @@ export function hidePages(files) {
   layOut(list, turning.map(function (f) { return { file: f, op: on ? 'page-hide' : 'page-show' }; }), (on ? '隐藏了' : '取消隐藏了') + '第 ' + numbers(files, list) + ' 页，⌘Z 能撤销');
 }
 export function deletePages() {
+  if (mustKeep) { askAgain().then(function () { if (mustKeep) say(mustKeep); else deleteChosen(); }); return; }
+  deleteChosen();
+}
+function deleteChosen() {
   var files = chosen(), list = pagesNow();
   layOut(list.filter(function (p) { return files.indexOf(p.file) < 0; }), files.map(function (f) { return { file: f, op: 'page-del' }; }), '删掉了第 ' + numbers(files, list) + ' 页，保存以后才真删；⌘Z 能撤销');
 }

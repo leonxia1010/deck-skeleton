@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, copyDemo, REPO, spawn, tempDir } from "../harness.ts";
+import { ownRepo } from "./service.ts";
 
 afterAll(cleanUp);
 
@@ -26,6 +27,7 @@ async function withDeck(run: (deck: Deck) => Promise<void>, prep: (dir: string) 
   const dir = tempDir("forge-pages-");
   copyDemo(dir);
   put(dir, "deck.forge", { ...raw(dir, "deck.forge"), layouts: LAYOUTS });
+  ownRepo(dir);
   prep(dir);
   const service = new ForgeService(dir);
   await service.start();
@@ -139,6 +141,17 @@ describe("forge 版管页面，写进稿子文件", () => {
       expect([last.status, last.body.error]).toEqual([409, "至少要留一页，最后一页不能删"]);
       expect(names(deck.dir)).toEqual(["01-next"]);
     }));
+
+  test("稿子留不了存档：不让删页，说怎么办，文件一个字没动，隐藏照做；跑过 git init 就能删", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir), drop = await change(deck, { op: "page-del", file: STORES });
+      expect([drop.status, drop.body.error]).toEqual([409, "没删：稿子目录还不是 git 仓库，留不了存档。在稿子目录里跑一次 git init 就有了。删掉的页要靠存档找回，现在先用隐藏"]);
+      expect(files(deck.dir)).toEqual(before);
+      await did(deck, { op: "page-hide", file: STORES });
+      ownRepo(deck.dir);
+      await did(deck, { op: "page-del", file: STORES });
+      expect(names(deck.dir)).toEqual(["01-cover", "02-summary", "03-sales", "04-next"]);
+    }, dir => rmSync(join(dir, ".git"), { recursive: true })));
 
   test("隐藏写成 hidden: true，取消隐藏拿掉这一行；撤销逐字节回去", () =>
     withDeck(async deck => {

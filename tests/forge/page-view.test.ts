@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { type ButtonId, editing, midReload, overviewSlides, Ui } from "./ui.ts";
 import { readPptx } from "../pptx.ts";
+import { ownRepo } from "./service.ts";
 
 const HELPERS = `(() => {
   const D = window.DECK;
@@ -49,6 +50,7 @@ async function open(prep: (dir: string) => void): Promise<Deck> {
   const dir = tempDir("forge-page-view-");
   copyDemo(dir);
   layered(dir);
+  ownRepo(dir);
   prep(dir);
   const service = new ForgeService(dir);
   await service.start();
@@ -251,6 +253,17 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await press("page-hide");
       expect([await ui.hiddenPages(), await ui.toast()]).toEqual([[], "这样「对内」「对外」就一页都不剩了，没做"]);
     }));
+
+  test("稿子留不了存档：按删除就说清楚，页还在；跑过 git init 再按就能删，不用刷新", () =>
+    withDeck(async deck => {
+      await tap(3);
+      await key("Delete");
+      await until("说为什么没删", async () => (await ui.toast()) === "没删：稿子目录还不是 git 仓库，留不了存档。在稿子目录里跑一次 git init 就有了。删掉的页要靠存档找回，现在先用隐藏");
+      expect([await list(), await ui.saveState()]).toEqual([FIVE, "已保存"]);
+      ownRepo(deck.dir);
+      await key("Delete");
+      await until("删掉了", async () => !(await list()).includes("stores"));
+    }, dir => rmSync(join(dir, ".git"), { recursive: true })));
 
   test("删除页：存了以后文件没了、后面的数字补上；从改动历史里撤掉，那一页回到原处并选中它，文件名和内容一字不差，不用刷新", () =>
     withDeck(async deck => {
