@@ -10,12 +10,12 @@ import { configOf, isRaw, pageFiles, type Json, type Raw } from "./deck.ts";
 import { PHOTO, SAMPLES } from "./kit.ts";
 import { pageFrom } from "./kitfit.ts";
 import { idsWithin } from "./newblock.ts";
-import type { Turned as Turn } from "./patch.ts";
+import { TOUCH, type Turned as Turn } from "./patch.ts";
 import { list, maybe, object, type Shaped, source, text } from "./shape.ts";
 
 const DIR = "pages/", EXT = ".forge";
 
-export const PAGES = object({ before: list(text), after: list(text), body: maybe(source), of: maybe(text), sample: maybe(text), moved: maybe(list(text)) });
+export const PAGES = object({ before: list(text), after: list(text), body: maybe(source), of: maybe(text), sample: maybe(text), moved: maybe(list(text)), section: maybe(text), marks: maybe(list(TOUCH)) });
 export type Pages = Shaped<typeof PAGES>;
 export type Placed = { file: string; text?: string; like?: string | null };
 export type Written = { pages: string[]; moves: Record<string, string> };
@@ -151,7 +151,7 @@ export function turnedList(here: readonly string[], { before: now, after: want, 
 }
 
 export function pagesLabel(op: string, pages: Pages): string {
-  return op === "page-del" ? "删掉这一页" : op === "page-copy" ? `照 ${pages.of} 复制` : op === "page-order" ? `调了顺序：挪了 ${pages.moved!.join("、")}` : pages.sample === undefined ? "新建空白页" : `照样页「${pages.sample}」新建`;
+  return op === "page-del" ? "删掉这一页" : op === "page-copy" ? `照 ${pages.of} 复制` : op === "page-order" ? `调了顺序：挪了${pages.section === undefined ? ` ${pages.moved!.join("、")}` : `「${pages.section}」这一节`}` : pages.sample === undefined ? "新建空白页" : `照样页「${pages.sample}」新建`;
 }
 
 export function layoutIn(body: string): Json | undefined {

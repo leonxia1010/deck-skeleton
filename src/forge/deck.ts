@@ -8,6 +8,7 @@ import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { truthy } from "../python.ts";
 import { formatForge } from "./format.ts";
+import { sectionName } from "./sections.ts";
 
 export type Json = null | boolean | number | string | Json[] | Raw;
 export type Raw = { [key: string]: Json };
@@ -15,7 +16,7 @@ export type Block = Raw & { id: string };
 export type Audience = string[] | null;
 export type Note = { text: string; for: Audience };
 export type Side = { title: string | null; blocks: Block[]; notes: Note[] };
-export type Page = { file: string; name: string; for: Audience; hidden: boolean; master: boolean; layout: string | null; bg: string | null; sides: Map<string, Side>; raw: Raw };
+export type Page = { file: string; name: string; for: Audience; hidden: boolean; master: boolean; layout: string | null; bg: string | null; section: string | null; sides: Map<string, Side>; raw: Raw };
 export type From = string | { name: string; nth: number };
 export type Layer = { from: From | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Map<string, Block[]> };
 export type Deck = {
@@ -197,8 +198,10 @@ function readPage(root: string, file: string, langs: string[], given: Raw | unde
   if (layout !== undefined && layout !== null && typeof layout !== "string") fail(`${label} 的 layout 要写版式的名字，如 "内页"`);
   const bg = raw.bg_color;
   if (bg !== undefined && bg !== null && typeof bg !== "string") fail(`${label} 的 bg_color 要写颜色，如 "#FFFFFF"`);
+  const section = sectionName(raw.section);
+  if (section === null && (raw.section ?? null) !== null) fail(`${label} 的 section 要写节的名字，如 "市场"；这一页不是一节的头一页就不写`);
   const page: Page = {
-    file, name: pageName(file), for: audience(raw.for, label), hidden, master: flag(raw.master, true, `${label} 的 master`), layout: (layout as string | undefined) ?? null, bg: (bg as string | undefined) ?? null, raw,
+    file, name: pageName(file), for: audience(raw.for, label), hidden, master: flag(raw.master, true, `${label} 的 master`), layout: (layout as string | undefined) ?? null, bg: (bg as string | undefined) ?? null, section, raw,
     sides: new Map(langs.map(l => [l, { title: null, blocks: [], notes: [] }])),
   };
   return { page, lists };
