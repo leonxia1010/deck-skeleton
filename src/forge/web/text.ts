@@ -221,8 +221,7 @@ export function textBoxHtml(rect: Rect, content: Json, block: Block, ctx: Contex
   const columns = block.columns;
   if ((typeof columns === "number" || typeof columns === "boolean") && Number(columns) >= 2) {
     const gap = block.column_gap;
-    const gapCss = typeof gap === "number" ? `;column-gap:${px(gap)}` : "";
-    body = `<div style="column-count:${Math.trunc(Number(columns))}${gapCss}">${body}</div>`;
+    body = `<div style="column-count:${Math.trunc(Number(columns))};column-gap:${px(typeof gap === "number" ? gap : 0)};column-fill:auto;max-block-size:100%;orphans:1;widows:1">${body}</div>`;
   }
   return `<div class="tb" style="${escapeHtml(css.join(";"))}">${body}</div>`;
 }
