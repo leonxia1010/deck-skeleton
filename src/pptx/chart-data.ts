@@ -2,6 +2,7 @@ import { iterate, repr, str, truthy, ValueError } from "../python.ts";
 import type { ChartKind } from "./chart.ts";
 import type { Json, JsonObject } from "./schema.ts";
 
+export type Bar = Readonly<{ from: number; to: number }>;
 export type SeriesSpec = Readonly<{ name: string; column: number; spec: JsonObject }>;
 
 export const TYPES: Readonly<Record<string, ChartKind>> = { bar: "column", column: "column", line: "line", area: "area", pie: "pie", doughnut: "doughnut" };
@@ -34,6 +35,22 @@ export function resolveSeries(given: Json | undefined, header: readonly Json[]):
     if (column >= names.length) throw new ValueError(`series ${repr(name)} has no column in data.table`);
     return { name: name || names[column]!, column, spec };
   });
+}
+
+export function stacksOf(series: readonly Readonly<{ values: readonly (number | null)[] }>[], count: number, share: boolean): (Bar | null)[][] {
+  const columns = Array.from({ length: count }, (_, index) => {
+    const values = series.map(item => item.values[index] ?? null);
+    const whole = share ? values.reduce<number>((sum, value) => sum + Math.abs(value ?? 0), 0) || 1 : 1;
+    let [up, down] = [0, 0];
+    return values.map((value): Bar | null => {
+      if (value === null) return null;
+      const from = value < 0 ? down : up, to = from + value / whole;
+      if (value < 0) down = to;
+      else up = to;
+      return { from, to };
+    });
+  });
+  return series.map((_, at) => columns.map(column => column[at]!));
 }
 
 export function labelsOf(spec: JsonObject): JsonObject | null {

@@ -1,5 +1,5 @@
 import { type Bars, barsOf, gridOf, type Marker, markerOf, THIN } from "../../pptx/blocks/chart.ts";
-import { guessEngine, label as cellLabel, labelsOf, number as cellNumber, resolveSeries, table, TYPES } from "../../pptx/chart-data.ts";
+import { type Bar, guessEngine, label as cellLabel, labelsOf, number as cellNumber, resolveSeries, stacksOf, table, TYPES } from "../../pptx/chart-data.ts";
 import { isGradient, type Paint, parsePaint } from "../../pptx/color.ts";
 import { type Context, resolveBbox, warn } from "../../pptx/context.ts";
 import { repr, str, truthy, ValueError } from "../../python.ts";
@@ -14,7 +14,6 @@ type Series = Readonly<{ name: string; values: readonly (number | null)[]; forma
 type Box = { left: number; top: number; right: number; bottom: number };
 type Text = Readonly<{ x: number; y: number; text: string; style: Style; anchor: "start" | "middle" | "end" }>;
 type Draw = Readonly<{ web: Web; ctx: Context; defs: string[]; out: string[] }>;
-type Bar = Readonly<{ from: number; to: number }>;
 type Axes = Readonly<{ plot: Box; at: (value: number) => number; x: (index: number) => number; slot: number }>;
 type Laid = Readonly<{ spec: JsonObject; bars: Bars | null; stacks: readonly (readonly (Bar | null)[])[] | null; markers: readonly (Marker | null)[] }>;
 
@@ -95,21 +94,7 @@ function scale(values: readonly number[], given: JsonObject, steps: number): rea
   return [min, max > min ? max : min + step, step];
 }
 
-function stacksOf(series: readonly Series[], count: number, share: boolean): (Bar | null)[][] {
-  const columns = Array.from({ length: count }, (_, index) => {
-    const values = series.map(item => item.values[index] ?? null);
-    const whole = share ? values.reduce<number>((sum, value) => sum + Math.abs(value ?? 0), 0) || 1 : 1;
-    let [up, down] = [0, 0];
-    return values.map((value): Bar | null => {
-      if (value === null) return null;
-      const from = value < 0 ? down : up, to = from + value / whole;
-      if (value < 0) down = to;
-      else up = to;
-      return { from, to };
-    });
-  });
-  return series.map((_, at) => columns.map(column => column[at]!));
-}
+const ticksOf = (min: number, max: number, step: number) => Array.from({ length: Math.floor((max - min) / step + 1e-9) + 1 }, (_, index) => min + index * step);
 
 function rangeOf(series: readonly Series[], { bars, stacks }: Laid, given: JsonObject): readonly [values: readonly number[], given: JsonObject] {
   if (!stacks) return [series.flatMap(item => item.values.filter((value): value is number => value !== null)), given];
@@ -264,7 +249,7 @@ function drawAxes(kind: string, series: readonly Series[], categories: readonly 
   const gridPaint = gridOf(axes), gridLine = (x1: number, y1: number, x2: number, y2: number) => gridPaint && lineSvg(x1, y1, x2, y2, fillOf(gridPaint, "tx1", draw, [x1, y1, x2 - x1, y2 - y1]), { ...draw, out: grid });
   if (laid.bars?.horizontal) return drawLying(categories, values.length ? values : [0], limits, format, xSpec, ySpec, xStyle, yStyle, area, outer, draw, gridLine);
   const [min, max, step] = scale(values.length ? values : [0], limits, maxSteps(bottom - top, ySize));
-  const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
+  const ticks = ticksOf(min, max, step);
   const labelWidth = yShown ? Math.max(...ticks.map(value => textWidth(formatNumber(value, format), yStyle))) : 0;
   const plot: Box = {
     left: Math.max(yShown ? Math.max(area.left, outer.left + labelWidth + VALUE_GAP) : area.left, xShown && kind === "area" && categories.length ? area.left + textWidth(categories[0]!, xStyle) / 2 : 0),
@@ -310,7 +295,7 @@ function drawLying(categories: readonly string[], values: readonly number[], lim
   const tickWidth = (ticks: readonly number[]) => Math.max(...ticks.map(value => textWidth(formatNumber(value, format), yStyle)));
   const steps = Math.min(MAX_STEPS, Math.max(1, Math.floor((area.right - left) / (tickWidth(values) + TICK_ROOM * ySize))));
   const [min, max, step] = scale(values, limits, steps);
-  const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
+  const ticks = ticksOf(min, max, step);
   const plot: Box = { left, top: area.top, right: yShown ? Math.min(area.right, outer.right - textWidth(formatNumber(ticks.at(-1)!, format), yStyle) / 2) : area.right, bottom };
   const at = (value: number) => plot.left + ((value - min) / (max - min)) * (plot.right - plot.left);
   const slot = (plot.bottom - plot.top) / Math.max(categories.length, 1);

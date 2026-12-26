@@ -2,11 +2,11 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cleanUp } from "../harness.ts";
 import { chartOf, everyKind, exported, KINDS, plain, put, SALES } from "./charts.ts";
 import { type Block, LANGS, named, rewrite, Service, SUMMARY } from "./service.ts";
-import { select } from "./web/web.ts";
+import { deck as web, select } from "./web/web.ts";
 
 afterAll(cleanUp);
 
-type Edit = { key: string; value?: unknown; at?: number; cell?: number[] };
+type Edit = { key: string; value?: unknown; at?: number; cell?: number[]; edge?: string };
 const edit = (deck: Service, change: Edit, more: Record<string, unknown> = {}) => deck.change(SALES, "chart", { id: "chart", ...change, ...more });
 const cells = (dir: string, id = "chart", lang = "zh") => chartOf(dir, id, lang).data.table.map((row: any) => row.tr ?? row);
 
@@ -234,4 +234,14 @@ describe("图表改不成的时候", () => {
       expect((await deck.post("/api/undo", { id: type })).status).toBe(200);
       expect([chartOf(deck.dir).type, cells(deck.dir)[1][1]]).toEqual(["bar", 50]);
     }, dir => put(dir, plain())));
+});
+
+describe("写死的刻度", () => {
+  test("最大值不在格子上时，刻度停在它下面一格，不画到图外面去", () => {
+    const ticks = (horizontal: boolean, max: number) => {
+      const { sections: [html] } = web([{ chart: { type: "bar", horizontal, axes: { y: { min: 0, max } }, data: { table: [["k", "v"], ["q", 5]] } }, chart_engine: "mso", bbox: [0, 0, 280, 230], st: "10pt" }]);
+      return Math.max(...select(html!, "text").map(({ text }) => Number(text)).filter(Number.isFinite));
+    };
+    expect([ticks(false, 15), ticks(true, 15), ticks(false, 7.5), ticks(false, 16)]).toEqual([14, 14, 7, 16]);
+  });
 });
