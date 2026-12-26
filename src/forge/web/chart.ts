@@ -259,7 +259,7 @@ function drawAxes(kind: string, series: readonly Series[], categories: readonly 
   const [ySize, xSize] = [yStyle.sizePt ?? DEFAULT_SIZE, xStyle.sizePt ?? DEFAULT_SIZE];
   const top = yShown ? Math.max(area.top, outer.top + TOP_ROOM * ySize) : area.top;
   const bottom = xShown ? outer.bottom - CATEGORY_ROOM * xSize : area.bottom;
-  const [values, limits] = rangeOf(series, laid, ySpec);
+  const [values, limits] = rangeOf(kind === "area" ? grounded(series) : series, laid, ySpec);
   const format = laid.bars?.stacked === "percent" ? PERCENT : (series[0]?.format ?? "General");
   const gridPaint = gridOf(axes), gridLine = (x1: number, y1: number, x2: number, y2: number) => gridPaint && lineSvg(x1, y1, x2, y2, fillOf(gridPaint, "tx1", draw, [x1, y1, x2 - x1, y2 - y1]), { ...draw, out: grid });
   if (laid.bars?.horizontal) return drawLying(categories, values.length ? values : [0], limits, format, xSpec, ySpec, xStyle, yStyle, area, outer, draw, gridLine);
@@ -396,16 +396,26 @@ function drawBars(series: readonly Series[], spec: JsonObject, { horizontal, sta
   labels.forEach(label => textSvg(label, draw));
 }
 
+const grounded = (series: readonly Series[]) => series.map(item => ({ ...item, values: item.values.map(value => value ?? 0) }));
+
+function unbroken(values: readonly (number | null)[]): (readonly [index: number, value: number])[][] {
+  const runs: [number, number][][] = [[]];
+  values.forEach((value, index) => (value === null ? runs.push([]) : runs.at(-1)!.push([index, value])));
+  return runs.filter(run => run.length);
+}
+
 function drawPaths(kind: string, series: readonly Series[], markers: readonly (Marker | null)[], style: Style, { plot, at: y, x }: Axes, draw: Draw): void {
   const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top] as const;
   const zero = Math.max(plot.top, Math.min(plot.bottom, y(0)));
   series.forEach((item, seriesIndex) => {
-    const points = item.values.flatMap((value, index) => (value === null ? [] : [[x(index), y(value)] as const]));
+    const runs = unbroken(item.values).map(run => run.map(([index, value]) => [x(index), y(value)] as const)), points = runs.flat();
     if (!points.length) return;
     const color = seriesColor(item, seriesIndex, draw, box);
-    const path = points.map(([px, py], index) => `${index ? "L" : "M"}${num(px)},${num(py)}`).join(" ");
-    if (kind === "area") draw.out.push(`<path d="${path} L${num(points.at(-1)![0])},${num(zero)} L${num(points[0]![0])},${num(zero)} Z" fill="${escapeHtml(color)}"/>`);
-    else draw.out.push(`<path d="${path}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`);
+    const through = (run: readonly (readonly [number, number])[]) => run.map(([px, py], index) => `${index ? "L" : "M"}${num(px)},${num(py)}`).join(" "), path = runs.map(through).join(" ");
+    if (kind === "area") {
+      const edge = item.values.map((value, index) => [x(index), y(value ?? 0)] as const);
+      draw.out.push(`<path d="${through(edge)} L${num(edge.at(-1)![0])},${num(zero)} L${num(edge[0]![0])},${num(zero)} Z" fill="${escapeHtml(color)}"/>`);
+    } else draw.out.push(`<path d="${path}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`);
     for (const [px, py] of points) markerSvg(px, py, markers[seriesIndex] ?? null, draw);
     const label = dataLabel(item.spec, style);
     if (label === null) return;

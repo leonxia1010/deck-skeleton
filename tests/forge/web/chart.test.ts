@@ -42,6 +42,16 @@ describe("forge 画成网页：图表", () => {
     expect(paths.filter(path => path.attrs.d!.endsWith("Z")).length).toBe(2);
   });
 
+  test("空着的点：折线断开，面积图落到 0，和 PPTX 里写的一样", () => {
+    const path = (type: string, values: (number | null)[]) => {
+      const html = deck([{ chart: { type, data: { table: [["k", "v"], ...values.map((v, k) => [`q${k}`, v])] } }, chart_engine: "mso", bbox: [0, 0, 300, 200] }]).sections[0]!;
+      return { d: select(html, "path")[0]!.attrs.d!, low: Number(select(html, 'text[text-anchor="end"]')[0]!.text) };
+    };
+    expect(path("line", [5, 6, null, 7, 8]).d.match(/[ML]/g)).toEqual(["M", "L", "M", "L"]);
+    const { d, low } = path("area", [95, null, 99]), points = [...d.matchAll(/,([\d.]+)/g)].map(m => Number(m[1]));
+    expect([low, points.length, points[1]]).toEqual([0, 5, points[3]!]);
+  });
+
   test("纵轴的范围和间隔和 PowerPoint 自动定的一样：图越矮、字越大，格越少；数挤在一起时不从 0 起", () => {
     const ticks = (values: number[], height: number, font: number) => {
       const html = deck([{ chart: { type: "bar", data: { table: [["k", "v"], ...values.map((v, i) => [`q${i}`, v])] } }, chart_engine: "mso", bbox: [0, 0, 220, height], st: `${font}pt` }]).sections[0]!;
