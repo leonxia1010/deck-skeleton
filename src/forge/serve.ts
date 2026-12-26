@@ -1,18 +1,20 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { KEPT_AFTER_RESTORE, KEPT_AT_BUILD, KEPT_AT_PAGE_SAVE, whyUnavailable } from "../deck/archive.ts";
 import { assetsIn, keepIn } from "../deck/assets.ts";
 import { reviewFile, write } from "../deck/edit.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
+import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps, WRONG_ADDRESS } from "../deck/serve.ts";
 import { differs, timeline } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { gather, lend, unload } from "./bring.ts";
-import { build, pageHtml } from "./build.ts";
+import { build, drawer, pageHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
+import { Drawing, revsOf, type Seen } from "./drawn.ts";
 import { type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
 import { NotImported } from "./import.ts";
 import { Lent } from "./lent.ts";
@@ -84,6 +86,7 @@ export class ForgeService {
   private error = "";
   private fonts = "";
   private web: readonly string[] = [];
+  private drawing = Drawing.none;
   private line: Promise<unknown> = Promise.resolve();
   private readonly shown = new Shown();
   private readonly past: Past;
@@ -143,11 +146,13 @@ export class ForgeService {
     const ours = tokens !== null && sameStamps(before, this.seen);
     let failed: unknown = null;
     try {
-      const { info, written } = await build(this.root, null, quiet, ours ? KEPT_AT_PAGE_SAVE : keptAt);
+      const revs = revsOf(this.root, [...before.keys()].map(p => relative(this.root, p)).filter(f => f.endsWith(".forge")));
+      const { deck, info, written } = await build(this.root, null, quiet, ours ? KEPT_AT_PAGE_SAVE : keptAt);
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
-      this.web = info.web;
+      this.web = Object.keys(info.web);
+      this.drawing = Drawing.of(deck, info, { ...revs, ...revsOf(this.root, written) }, path => before.get(join(this.root, path)) ?? "");
       this.builds.set(this.indexMtime(), ours ? tokens : null);
       [...this.builds.keys()].slice(0, -KEEP_BUILDS).forEach(old => this.builds.delete(old));
     } catch (e) {
@@ -307,6 +312,13 @@ export class ForgeService {
     return { ...pageHtml(loadDeck(this.root), file), file, rev, raw };
   }
 
+  private since(body: ForgeJson): object {
+    const given = (key: string) => (isObj(body as Json) && isObj((body as Obj)[key]) ? ((body as Obj)[key] as Record<string, string>) : {});
+    const seen: Seen = { revs: given("revs"), files: given("files"), web: given("web") }, files = this.drawing.changedSince(seen, pageName);
+    const texts = files.map(file => ({ file, ...pageState(this.root, file, this.shown) })), draw = files.length ? drawer(loadDeck(this.root)) : null;
+    return { drawn: this.drawing.drawn, changed: texts.map(text => ({ ...draw!(text.file), ...text })), web: this.drawing.webSince(seen) };
+  }
+
   async handle(req: Request, ip: string): Promise<Response> {
     if (!URL.canParse(req.url)) return json(400, { error: WRONG_ADDRESS });
     const url = new URL(req.url), path = url.pathname;
@@ -346,8 +358,12 @@ export class ForgeService {
       return this.tokened(done, done.files.length > 0);
     });
     if (req.method === "POST" && path === "/api/find") return this.changeSource(req, body => findAll(this.root, body, this.shown));
+    if (req.method === "POST" && path === "/api/since") {
+      await this.fresh();
+      return this.changeSource(req, body => this.since(body));
+    }
     if (req.method !== "GET") return reply(404, "not found", "text/plain");
-    if (path === "/" || path === "/index.html") return reply(200, Buffer.concat([readFileSync(this.index), Buffer.from(`<script>window.DECK.servedMtime=${JSON.stringify(this.indexMtime())}</script>\n`)]), "text/html; charset=utf-8");
+    if (path === "/" || path === "/index.html") return reply(200, Buffer.concat([readFileSync(this.index), Buffer.from(`<script>Object.assign(window.DECK,${JSON.stringify({ servedMtime: this.indexMtime(), drawn: this.drawing.drawn }).replaceAll("<", "\\u003c")})</script>\n`)]), "text/html; charset=utf-8");
     if (path === "/api/review") return this.reviewState();
     if (path === "/api/edit") return this.changeSource(req, () => ({ ...editState(this.root, this.shown), local }));
     if (path === "/api/webs") {
