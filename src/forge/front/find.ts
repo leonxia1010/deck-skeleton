@@ -2,6 +2,7 @@ import { isLayer, numberOf, refKey } from "./address.js";
 import { commandButton, marks, relabel } from "./buttons.ts";
 import { act, dirty, notesNow, opAt, ops, sourceOf, typedOp, undo } from "./doc.js";
 import { el, post, same } from "./dom.js";
+import { closeGoto } from "./goto.ts";
 import * as host from "./host.ts";
 import { languageName } from "./menus.ts";
 import { say } from "./notice.ts";
@@ -36,6 +37,7 @@ export const found = () => rows.length;
 
 export function openFind(): void {
   commit();
+  closeGoto();
   card.classList.add("open");
   what.focus();
   what.select();

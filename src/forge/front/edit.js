@@ -6,6 +6,7 @@ import { mountCompare } from './compare.ts';
 import { busy, discard, local, open, redo, save, sending, undo, unsaved, waiting } from './doc.js';
 import { mountFloat } from './float.ts';
 import { mountFind } from './find.ts';
+import { mountGoto } from './goto.ts';
 import { greet } from './kept.ts';
 import { mountMidway } from './midway.ts';
 import { explain, mountNotice } from './notice.ts';
@@ -42,7 +43,7 @@ export function mount() {
     open(res.body);
     if (!local) { watching(); bar(t('只有开服务的那台电脑能改，这里能看、能批注', 'Only the computer running the server can edit. Here you can view and comment')); return; }
     mountChrome();
-    [mountFind, mountPrint, mountFloat, mountProps, mountCompare].forEach(function (mount) { mount(); });
+    [mountFind, mountGoto, mountPrint, mountFloat, mountProps, mountCompare].forEach(function (mount) { mount(); });
     document.body.classList.add('ed-can');
     if (query.has('show')) { drawBar(); return; }
     go({ at: 'edit' });

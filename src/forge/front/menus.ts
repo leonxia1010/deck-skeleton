@@ -25,6 +25,7 @@ const exportItems = (): Item[] => [menuItem("print")];
 const viewItems = (): Item[] => [
   tickItem("view-edit"),
   tickItem("view-overview"),
+  menuItem("page-find"),
   "-",
   tickItem("view-rail-toggle"),
   tickItem("notes-toggle"),
@@ -108,6 +109,7 @@ export function pageMenu(at: Spot, pages: string, hidden: boolean): void {
     menuItem("page-layout-menu"),
     { label: "给谁看", sub: pageReaders() },
     "-",
+    menuItem("section-new"),
     { label: "移动", sub: [step("往前一格", "ArrowUp", "⌘↑"), step("往后一格", "ArrowDown", "⌘↓")] },
     "-",
     menuItem("page-delete", { label: `删除${pages}`, danger: true }),

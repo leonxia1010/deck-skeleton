@@ -8,6 +8,7 @@ import { land, layerName, layerTitle, movePicks, naming, newPage, paint, rows } 
 import { commit, cur, finish, plainOf, rebreak, redraw, step, saveHere } from './text.js';
 import { noteTyped, settleNote } from './page-notes.ts';
 import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
+import { remarked, sectionName } from '../sections.ts';
 import * as host from './host.ts';
 
 export var applied = {}, served = false, local = false, sending = false, revs = {}, raws = {};
@@ -24,7 +25,7 @@ export function open(body) {
   laid = JSON.stringify(pagesNow().map(laidAs));
   hadHistory = !!body.undo;
 }
-function laidAs(p) { return [p.file, p.hidden, p.for]; }
+function laidAs(p) { return [p.file, p.hidden, p.for, p.section]; }
 export function hold(on) { sending = on; if (!on) resume(false); }
 export function landOn(files) { landing = files; }
 export function aimAt(layer) { aim = layer; }
@@ -41,7 +42,7 @@ export function sourceOf(r) { return textIn(blockOf(r), r); }
 function homeOf(e) { return e.of || e.file; }
 function spotOf(e) {
   if (isNotes(e)) return JSON.stringify([e.op, e.file, e.lang]);
-  if (/^(page-(del|hide|show|for)|layout|transition)$/.test(e.op)) return JSON.stringify([e.op.replace('show', 'hide'), e.file]);
+  if (/^(page-(del|hide|show|for|section)|layout|transition)$/.test(e.op)) return JSON.stringify([e.op.replace('show', 'hide'), e.file]);
   return e.id == null || /^(add|paste)$/.test(e.op) ? null : JSON.stringify(['block', e.file, e.layout == null ? null : e.layout, e.id]);
 }
 function partIn(raw, e) {
@@ -49,6 +50,7 @@ function partIn(raw, e) {
   if (isNotes(e)) return notesIn(raw, e.lang);
   if (e.op === 'page-del') return raw;
   if (e.op === 'page-for') return raw.for;
+  if (e.op === 'page-section') return raw.section;
   if (e.op === 'layout' || e.op === 'transition') return raw[e.op];
   if (isWhole(e)) return raw.hidden;
   return host.deck.langs.map(function (lang) { return findBlock(listOf(raw, e, lang), e.id); });
@@ -134,7 +136,7 @@ export function layoutNames() {
   return names;
 }
 function isWhole(o) { return /^page-/.test(o.op); }
-export function isList(o) { return isWhole(o) && !/^page-(hide|show|for)$/.test(o.op); }
+export function isList(o) { return isWhole(o) && !/^page-(hide|show|for|section)$/.test(o.op); }
 export function makesPage(o) { return o.op === 'page-add' || o.op === 'page-copy'; }
 export function nameIn(file) { return file.replace(/^pages\//, '').replace(/\.forge$/, '').replace(/^\p{Nd}+[-_]/u, ''); }
 export function indexIn(list, file) { return list.map(function (p) { return p.file; }).indexOf(file); }
@@ -144,17 +146,22 @@ export function pagesNow(until) {
   Object.keys(lost).filter(edited).forEach(function (f) { files.splice(files.indexOf(lost[f]) + 1, 0, f); });
   var list = files.map(function (f) {
     var raw = raws[f] || {};
-    return { file: f, name: nameIn(f), layout: typeof raw.layout === 'string' ? raw.layout : null, hidden: raw.hidden === true, for: Array.isArray(raw.for) && raw.for.length ? raw.for : null, transition: raw.transition == null ? null : raw.transition };
+    return { file: f, name: nameIn(f), layout: typeof raw.layout === 'string' ? raw.layout : null, hidden: raw.hidden === true, for: Array.isArray(raw.for) && raw.for.length ? raw.for : null, transition: raw.transition == null ? null : raw.transition, section: sectionName(raw.section) };
   });
+  function turn(next, how) {
+    remarked(list, next.map(function (p) { return p.file; }), how).forEach(function (section, file) { next[indexIn(next, file)].section = section; });
+    list = next;
+  }
   (until || ops).forEach(function (o) {
     var k = indexIn(list, o.file);
     if (makesPage(o)) {
       var from = o.op === 'page-add' ? { layout: o.value, hidden: false, for: null, transition: null } : list[indexIn(list, o.of)];
-      if (from) list.splice(indexIn(list, o.after) + 1, 0, Object.assign({}, from, { file: o.file, name: nameIn(o.file) }));
-    } else if (o.op === 'page-order') list.sort(function (a, b) { return o.value.indexOf(a.file) - o.value.indexOf(b.file); });
+      if (from) list.splice(indexIn(list, o.after) + 1, 0, Object.assign({}, from, { file: o.file, name: nameIn(o.file), section: null }));
+    } else if (o.op === 'page-order') turn(list.slice().sort(function (a, b) { return o.value.indexOf(a.file) - o.value.indexOf(b.file); }), o);
     else if (isRename(o)) list.forEach(function (p) { if (p.layout === o.layout) p.layout = o.value; });
     else if (k < 0) return;
-    else if (o.op === 'page-del') list.splice(k, 1);
+    else if (o.op === 'page-del') turn(list.filter(function (p, n) { return n !== k; }));
+    else if (o.op === 'page-section') list[k].section = o.value;
     else if (o.op === 'page-hide' || o.op === 'page-show') list[k].hidden = o.op === 'page-hide';
     else if (o.op === 'page-for') list[k].for = o.value;
     else if (o.op === 'layout') list[k].layout = o.value;
@@ -208,7 +215,7 @@ function refile(moves) {
   var to = function (f) { return Object.prototype.hasOwnProperty.call(moves, f) ? moves[f] : f; }, steps = past.concat(future), keys = {};
   [revs, raws, work, stash, paintedAt, movedAt, asked, held].forEach(function (map) { rekey(map, to); });
   once(steps.reduce(function (all, x) { return all.concat(x.ops || []); }, ops)).forEach(function (o) {
-    ['file', 'of', 'after'].forEach(function (k) { if (o[k] != null) o[k] = to(o[k]); });
+    ['file', 'of', 'after', 'under'].forEach(function (k) { if (o[k] != null) o[k] = to(o[k]); });
     if (o.op === 'page-order') { o.value = o.value.map(to); o.moved = o.moved.map(to); }
   });
   once(steps.reduce(function (all, x) { return all.concat(x.took || [], x.later || [], x.r || []); }, Object.keys(pend).map(function (k) { return pend[k]; }))).forEach(function (r) {
@@ -255,6 +262,7 @@ function follow() {
         var ahead = want.slice(0, want.indexOf(f)).filter(function (x) { return o.value.indexOf(x) >= 0; }).pop();
         o.value.splice(o.value.indexOf(ahead) + 1, 0, f);
       });
+      if (there.indexOf(o.under) < 0) delete o.under;
       return o.moved.length > 0;
     });
     var fresh = disk.filter(function (f) { return !raws[f]; });
@@ -461,7 +469,7 @@ export function save() {
   staged.reduce(function (chain, o) {
     return chain.then(function () {
       if (failed || heldBack(o)) return;
-      return sent(o, function () { return Object.assign(without(o, ['file']), { file: o.file, rev: revFor(o), by: who() }, pictured(o), isList(o) ? { pages: disk } : {}, last ? { join: last } : {}, isRename(o) ? { revs: revs } : {}); }).then(function (res) {
+      return sent(o, function () { return Object.assign(without(o, ['file']), { file: o.file, rev: revFor(o), by: who() }, pictured(o), isList(o) ? { pages: disk, revs: revs } : {}, last ? { join: last } : {}, isRename(o) ? { revs: revs } : {}); }).then(function (res) {
         if (!res) return;
         if (!isList(o) || res.code !== 200) drawAgain(homeOf(o));
         if (res.code === 409 && isTyped(o)) { refused.set(o, why(res)); return; }
@@ -774,7 +782,7 @@ export function act(list, keepGhost) {
   future = [];
   stageOps(x);
 }
-function filesOf(x) { var f = {}; x.ops.forEach(function (o) { if (!/^page-(order|hide|show|for)$/.test(o.op)) f[o.file] = 1; }); return Object.keys(f).filter(known); }
+function filesOf(x) { var f = {}; x.ops.forEach(function (o) { if (!/^page-(order|hide|show|for|section)$/.test(o.op)) f[o.file] = 1; }); return Object.keys(f).filter(known); }
 function stageOps(x) {
   x.took.forEach(function (r) { delete pend[r.key]; });
   (x.later || []).forEach(function (r) { pend[r.key] = r; });

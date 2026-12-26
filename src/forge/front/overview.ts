@@ -3,6 +3,7 @@ import { dirtyState } from "./chrome.ts";
 import { el } from "./dom.js";
 import * as host from "./host.ts";
 import { pageMarks, paint, rowMenu, rowOf } from "./pages.js";
+import { partsNow } from "./sections.ts";
 import { count } from "./threads.js";
 import { closeOverview, editing, ui } from "./ui.ts";
 
@@ -10,7 +11,7 @@ const board = el("div");
 board.id = "fe-over";
 let due = 0;
 
-function titleOf(page: HTMLElement): string {
+export function titleOf(page: HTMLElement): string {
   return page.querySelector('.b[data-id="title"]')?.textContent?.trim() || (page.dataset.page ?? "");
 }
 function tile(page: HTMLElement, index: number): HTMLElement {
@@ -41,9 +42,21 @@ function size(): void {
   const width = board.querySelector(".fe-fr")?.clientWidth;
   if (width) board.style.setProperty("--k", `${width / host.deck.size[0]}`);
 }
+function tiles(): HTMLElement[] {
+  const pages = host.list(), all = pages.map(tile);
+  if (!editing()) return all;
+  const parts = partsNow().map(part => ({ name: part.name, at: pages.findIndex(page => part.pages.some(({ file }) => file === page.dataset.file)), count: part.pages.length })).filter(({ name, at }) => name !== null && at >= 0);
+  return all.flatMap((node, k) => {
+    const part = parts.find(({ at }) => at === k);
+    if (!part) return [node];
+    const head = el("h3", "fe-over-section", part.name);
+    head.append(el("span", "", `${part.count}`));
+    return [head, node];
+  });
+}
 export function drawOverview(): void {
   const on = ui.view.at === "over", fresh = !board.childElementCount, { scrollTop } = board;
-  board.replaceChildren(...(on ? host.list().map(tile) : []));
+  board.replaceChildren(...(on ? tiles() : []));
   size();
   if (fresh) board.querySelector(".cur")?.scrollIntoView({ block: "center" });
   else board.scrollTop = scrollTop;

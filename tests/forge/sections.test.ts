@@ -9,16 +9,13 @@ import { cleanUp, tempDir } from "../harness.ts";
 import { exportDeck, importDeck } from "../roundtrip.ts";
 import { box, withSlides } from "../slides.ts";
 import { editTemplate } from "../template.ts";
+import { layDeck, nameOf, pages, STARTS, text } from "./sections-deck.ts";
 
 afterAll(cleanUp);
 
 type Reply = { status: number; body: Record<string, any> };
 type Deck = { dir: string; get: (path: string) => Promise<Reply>; post: (path: string, body?: unknown) => Promise<Reply> };
-const STARTS: Record<number, string> = { 3: "市场", 11: "打法", 21: "预算" };
-const nameOf = (k: number) => `p${String(k + 1).padStart(2, "0")}`;
 
-const text = (dir: string, file: string) => readFileSync(join(dir, file), "utf8");
-const pages = (dir: string) => readdirSync(join(dir, "pages")).sort().map(f => `pages/${f}`);
 const at = (dir: string, name: string) => pages(dir).find(f => f.endsWith(`-${name}.forge`))!;
 const files = (dir: string) => Object.fromEntries(["deck.forge", ...pages(dir)].map(f => [f, text(dir, f)]));
 const names = (dir: string) => pages(dir).map(f => f.replace(/^pages\/\d+-|\.forge$/g, ""));
@@ -27,13 +24,7 @@ const short = (dir: string) => groups(dir).map(([name, ...list]) => `${name ?? "
 
 async function withDeck(count: number, starts: Record<number, string>, run: (deck: Deck) => Promise<void>): Promise<void> {
   const dir = tempDir("forge-sections-");
-  writeFileSync(join(dir, "deck.json"), JSON.stringify({ title: "分节", langs: ["zh"] }) + "\n");
-  writeFileSync(join(dir, "deck.forge"), JSON.stringify({ schema: "deck.v1", width: 960, height: 540, langs: ["zh"], layouts: { 内页: { zh: [] } } }, null, 2) + "\n");
-  mkdirSync(join(dir, "pages"));
-  for (let k = 0; k < count; k++) {
-    const page = { ...(starts[k] === undefined ? {} : { section: starts[k] }), layout: "内页", zh: { blocks: [{ id: "title", tbox: `第 ${k + 1} 页`, bbox: [40, 40, 800, 60] }] } };
-    writeFileSync(join(dir, `pages/${String(k + 1).padStart(2, "0")}-${nameOf(k)}.forge`), k % 2 ? JSON.stringify(page) + "\n" : JSON.stringify(page, null, 4));
-  }
+  layDeck(dir, count, starts);
   const service = new ForgeService(dir);
   await service.start();
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
