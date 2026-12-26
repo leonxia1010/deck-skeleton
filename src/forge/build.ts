@@ -15,7 +15,8 @@ import { carriesNotes } from "./audience.ts";
 import { type Audience, DECK_FILE, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, saveIds } from "./deck.ts";
 import type { Part } from "./edit.ts";
 import { effectFiles, effectsOf } from "./effects.ts";
-import { cutOf, flatten, shown, type Cut, type Pick } from "./flatten.ts";
+import type { Made } from "./export.ts";
+import { flatten, shown, type Cut } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
@@ -231,6 +232,8 @@ function skeletonVersion(root: string): string {
   return existsSync(file) ? readFileSync(file, "utf8").trim() : "dev";
 }
 
+const notesInside = (name: string, { withNotes, notes }: Info) => (withNotes && notes.size ? `${carriesNotes(name)}。网页里按 N 就能看到讲稿` : null);
+
 function report(deck: Deck, name: string, out: string, info: Info, say: (line: string) => void): void {
   const langs = deck.langs, shownNames = info.pages.map(p => p.name);
   say(`已拼好 ${name}：${shownNames.length} 页 × ${langs.length} 种语言，${Math.floor(Buffer.byteLength(out) / 1024)} KB，骨架 ${skeletonVersion(deck.root)}`);
@@ -248,7 +251,8 @@ function report(deck: Deck, name: string, out: string, info: Info, say: (line: s
   }
   if (info.withNotes) {
     say(`讲者备注：${info.notes.size} 页有` + (info.notes.size < shownNames.length ? "，没写的：" + shownNames.filter(n => !info.notes.has(n)).join("  ") : ""));
-    if (info.notes.size) say(`注意，${carriesNotes(name)}。网页里按 N 就能看到讲稿`);
+    const ours = notesInside(name, info);
+    if (ours) say(`注意，${ours}`);
   }
   say("页号：" + info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "（隐藏）" : "")).join("  "));
   for (const w of info.warnings) say("注意，" + w);
@@ -288,17 +292,23 @@ function archiving<T>(say: (line: string) => void, job: () => T): T | null {
   }
 }
 
-export async function build(root: string, pick: Pick | null, say: (line: string) => void = line => console.log(line), keptAt = KEPT_AT_BUILD): Promise<{ deck: Deck; info: Info; written: string[] }> {
+async function put(deck: Deck, view: Cut | null, name: string, say: (line: string) => void): Promise<Info> {
+  const [out, info] = await assemble(deck, view), tmp = join(deck.root, `.${name}.tmp`);
+  writeFileSync(tmp, out);
+  renameSync(tmp, join(deck.root, name));
+  report(deck, name, out, info, say);
+  return info;
+}
+
+export async function web(deck: Deck, view: Cut, say: (line: string) => void): Promise<Made> {
+  const name = outputName(deck.root, deck.config, view.file), info = await put(deck, view, name, say);
+  return { file: join(deck.root, name), ours: notesInside(name, info), warnings: info.warnings };
+}
+
+export async function build(root: string, say: (line: string) => void = line => console.log(line), keptAt = KEPT_AT_BUILD): Promise<{ deck: Deck; info: Info; written: string[] }> {
   const deck = loadDeck(root);
   requireImported(deck);
-  const view = pick && cutOf(deck, pick), written = stampIds(deck, say);
-  const tree = view || whyUnavailable(root) ? null : archiving(say, () => treeNow(root));
-  const name = view ? outputName(root, deck.config, view.file) : "index.html";
-  const [out, info] = await assemble(deck, view);
-  const tmp = join(root, `.${name}.tmp`);
-  writeFileSync(tmp, out);
-  renameSync(tmp, join(root, name));
-  report(deck, name, out, info, say);
+  const written = stampIds(deck, say), tree = whyUnavailable(root) ? null : archiving(say, () => treeNow(root)), info = await put(deck, null, "index.html", say);
   if (tree && archiving(say, () => keep(root, tree, keptAt))) say("存档：源文件和上一份不一样，留了一份");
   return { deck, info, written };
 }

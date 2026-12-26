@@ -143,7 +143,7 @@ export class ForgeService {
     let failed: unknown = null;
     try {
       const revs = revsOf(this.root, [...before.keys()].map(p => relative(this.root, p)).filter(f => f.endsWith(".forge")));
-      const { deck, info, written } = await build(this.root, null, quiet, keptAt);
+      const { deck, info, written } = await build(this.root, quiet, keptAt);
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
