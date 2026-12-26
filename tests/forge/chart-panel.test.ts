@@ -16,7 +16,7 @@ async function open(id = "chart"): Promise<void> {
   await tab.pick(id);
   await tab.ui.openPanel("format");
 }
-async function fill(field: readonly [number, number] | "unit", words: string): Promise<void> {
+async function fill(field: Parameters<Tab["ui"]["focusChart"]>[0], words: string): Promise<void> {
   await tab.ui.focusChart(field);
   if (words) await tab.run(`void document.execCommand('insertText', false, ${JSON.stringify(words)})`);
   else await tab.press("Backspace");
@@ -134,6 +134,40 @@ describe.skipIf(!hasChrome())("在属性面板里改图表（真浏览器）", (
       expect(await tab.ui.chartGrid()).toEqual([["季度", "直营"], ["三季度", "25"]]);
       expect((await tab.ui.chartButtons()).slice(5)).toEqual(["在图上标出每个数", "加一个类别"]);
     }, dir => put(dir, plain())));
+
+  test("刻度写死的图填一个更大的数：柱子画得全，刻度那里变成「自动」；自己定的刻度装不下就当场说，截着的图一直说着", () =>
+    withChart(async desk => {
+      const tall = () => tab.run(`[...window.DECK.current().el.querySelectorAll('.b[data-id="chart"] rect')].map(n => +n.getAttribute('height')).filter(h => h > 10)`) as Promise<number[]>;
+      await open();
+      expect(await tab.ui.chartScale()).toEqual(["0", "40"]);
+      await fill([2, 1], "80");
+      const [first, second] = await tall();
+      expect(second! / first!).toBeCloseTo(80 / 21, 1);
+      expect([await tab.ui.chartScale(), (await tab.ui.chartGrid())[2], await tab.ui.chartRefusal()]).toEqual([["0", "自动"], ["二季度", "80", "34"], null]);
+      await fill("max", "50");
+      expect([(await tab.ui.chartRefusal())!.says, await tab.ui.chartScale()]).toEqual(["刻度只到 50，画不全：「二季度」是 80。填大一点，或者清空，让它按数自己定", ["0", "自动"]]);
+      await fill("max", "100");
+      expect([await tab.ui.chartRefusal(), await tab.ui.chartScale(), (await drawn()).includes("100")]).toEqual([null, ["0", "100"], true]);
+      await fill("min", "");
+      expect(await tab.ui.chartScale()).toEqual(["自动", "100"]);
+      await save();
+      expect(LANGS.map(lang => chartOf(desk.dir, "chart", lang).axes)).toEqual([{ y: { max: 100 } }, { y: { max: 100 } }]);
+      expect(exported(desk.dir).charts[0]!.axis).toContain('<c:max val="100');
+      put(desk.dir, plain({ axes: { y: { max: 35 } } }));
+      await tab.visit(desk.url);
+      await open();
+      expect((await tab.ui.chartRefusal())!.says).toBe("刻度只到 35，画不全：「三季度」是 36。填大一点，或者清空，让它按数自己定");
+      await tab.ui.pressChart("饼图");
+      await tab.settled();
+      expect([await tab.ui.chartScale(), await tab.ui.chartRefusal()]).toEqual([[], null]);
+    }, dir => put(dir, plain({ axes: { y: { min: 0, max: 40 } } }))));
+
+  test("百分数换单位：图上只换后面的字，格子里的数跟图上一样", () =>
+    withChart(async () => {
+      await open();
+      await fill("unit", "万元");
+      expect([await drawn(), await tab.ui.chartGrid()]).toEqual([expect.arrayContaining(["45万元", "50万元"]), [["季度", "直营"], ["一季度", "45"], ["二季度", "50"]]]);
+    }, dir => put(dir, plain({ series: [{ value: "直营", labels: true }], data: { table: [["季度", "直营"], ["一季度", 0.45], ["二季度", 0.5]], col_formats: ["", "0%"] } }))));
 
   test("格子排得齐、放得下数；多到放不下就能横着滚", () =>
     withChart(async () => {

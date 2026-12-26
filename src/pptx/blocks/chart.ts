@@ -106,7 +106,7 @@ export function renderChart(shapes: ShapeTree, block: Block, ctx: Context): void
   if (bars && (bars.horizontal || bars.stacked !== "no")) arrange(plot, bars);
   findAll(plot, "c:ser")
     .slice(0, seriesSpecs.length)
-    .forEach((series, index) => styleSeries(series, seriesSpecs[index]!.spec, kind, bars, markerOf(seriesSpecs[index]!.spec, index, kind, ctx)));
+    .forEach((series, index) => styleSeries(series, seriesSpecs[index]!.spec, kind, bars, markerOf(seriesSpecs[index]!.spec, index, kind, ctx), kind === "area" ? blanksIn(columns[index]!) : []));
   const gap = spec.bar_gap;
   if ((kind === "bar" || kind === "column") && (typeof gap === "number" || typeof gap === "boolean")) setGapWidth(plot, toInt(gap));
   if (!ROUND.has(kind)) styleAxes(chart, spec.axes, bars);
@@ -226,7 +226,9 @@ function defaultRunProperties(properties: Element): Element {
   return getOrAdd(paragraphProperties, "a:defRPr", ["a:extLst"]);
 }
 
-function styleSeries(series: Element, spec: JsonObject, kind: string, bars: Bars | null, marker: Marker | null): void {
+const blanksIn = ({ values }: SeriesColumn): number[] => values.flatMap((value, index) => (value === null ? [index] : []));
+
+function styleSeries(series: Element, spec: JsonObject, kind: string, bars: Bars | null, marker: Marker | null, unlabelled: readonly number[]): void {
   const asLine = kind === "line";
   const fill = paintOf(spec.fill);
   if (fill !== null) setFill(series, SERIES_SEQUENCE, fill, asLine);
@@ -242,6 +244,11 @@ function styleSeries(series: Element, spec: JsonObject, kind: string, bars: Bars
   const labels = labelsOf(spec);
   if (!labels) return;
   const dataLabels = find(series, "c:dLbls") ?? newDataLabels(series);
+  for (const index of unlabelled) {
+    const own = insertBefore(dataLabels, make(series.ownerDocument!, "c:dLbl"), after(LABELS_SEQUENCE, "c:dLbl"));
+    sub(own, "c:idx", { val: String(index) });
+    sub(own, "c:delete", { val: "1" });
+  }
   getOrAddIn(dataLabels, "c:showVal", LABELS_SEQUENCE).setAttribute("val", "1");
   if (truthy(labels.format)) {
     const numberFormat = getOrAddIn(dataLabels, "c:numFmt", LABELS_SEQUENCE);

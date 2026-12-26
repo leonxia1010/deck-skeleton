@@ -321,6 +321,18 @@ describe("转 PPT 的图表", () => {
     expect(find(find(chartSpace(rendered, shapes(rendered.slide)[0]!), ".//c:valAx"), "c:numFmt")?.getAttribute("formatCode")).toBe('General"万元"');
   });
 
+  test("面积图里空着的点照样落到 0，但不标数：按规范把这一个点的标签写成删掉的", () => {
+    const labels = (type: string, value: number | null) => {
+      const chart = { type, series: [{ value: "v", labels: { st: "9pt" } }], data: { table: [["k", "v"], ["a", 1], ["b", value], ["c", 3]] } };
+      const rendered = render([{ chart, chart_engine: "mso", bbox: [0, 0, 300, 200] }]), space = chartSpace(rendered, shapes(rendered.slide)[0]!);
+      const own = children(find(find(space, ".//c:ser"), "c:dLbls")!);
+      return { gone: own.filter(node => node.localName === "dLbl").map(node => children(node).map(kid => [kid.localName, kid.getAttribute("val")])), first: own[0]!.localName, blanks: find(space, "c:chart/c:dispBlanksAs")!.getAttribute("val") };
+    };
+    expect(labels("area", null)).toEqual({ gone: [[["idx", "1"], ["delete", "1"]]], first: "dLbl", blanks: "zero" });
+    expect(labels("area", 0).gone).toEqual([]);
+    for (const type of ["line", "bar"]) expect([type, labels(type, null).gone]).toEqual([type, []]);
+  });
+
   test("标签写 show: false 就不标数", () => {
     const shown = (labels: object) => {
       const rendered = render([{ chart: { type: "bar", series: [{ value: "v", labels }], data: { table: [["k", "v"], ["a", 1]] } }, chart_engine: "mso", bbox: [0, 0, 300, 200] }]);

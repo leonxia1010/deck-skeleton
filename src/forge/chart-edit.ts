@@ -1,7 +1,7 @@
-import { type SeriesSpec, guessEngine, label, labelsOf, resolveSeries, ROUND, table, TYPES } from "../pptx/chart-data.ts";
+import { type SeriesSpec, guessEngine, label, labelsOf, number, resolveSeries, ROUND, stacksOf, table, TYPES } from "../pptx/chart-data.ts";
 import { PythonTypeError, str, truthy, ValueError } from "../python.ts";
 import type { Json, Raw } from "./deck.ts";
-import { unitOf, withUnit } from "./number-format.ts";
+import { isPercent, unitOf, withUnit } from "./number-format.ts";
 import { json, leaf, object, oneOf, type Shape, type Shaped, text } from "./shape.ts";
 
 const isIndex = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
@@ -11,6 +11,7 @@ const EDITS = {
   "cell": object({ cell: leaf(" [行, 列]，从 0 数，第 0 行是表头", (v): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every(isIndex)), value: json }),
   "unit": object({ value: text }),
   "labels": object({ value: oneOf([true, false]) }),
+  "axis": object({ edge: oneOf(["min", "max"]), value: json }),
   "category-add": object({}),
   "category-del": object({ at: place }),
   "series-add": object({}),
@@ -29,6 +30,9 @@ export function malformed(edit: Raw): string | null {
 
 export const KINDS = { bar: "柱状图", line: "折线图", area: "面积图", pie: "饼图", doughnut: "环形图" } as const;
 export type Kind = keyof typeof KINDS;
+export type Edge = "min" | "max";
+const EDGES = ["min", "max"] as const, EDGE_NAMES: Readonly<Record<Edge, string>> = { min: "刻度的最小值", max: "刻度的最大值" };
+type End = { readonly row: number; readonly value: number };
 export type View = {
   readonly kind: Kind;
   readonly header: readonly string[];
@@ -36,6 +40,8 @@ export type View = {
   readonly groups: readonly SeriesSpec[];
   readonly drawn: readonly SeriesSpec[];
   readonly formatOf: (column: number) => string;
+  readonly limits: Readonly<Record<Edge, number | null>>;
+  readonly ends: readonly End[];
 };
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -45,22 +51,42 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 export const chartIn = (block: Raw | null | undefined): Raw | null => (block && isRaw(block.chart) && (truthy(block.chart_engine) ? block.chart_engine : guessEngine(block.chart)) === "mso" ? block.chart : null);
 
+const scaleIn = ({ axes }: Raw): Raw => (isRaw(axes) && isRaw(axes.y) ? axes.y : {});
+const sharesIn = (chart: Raw, kind: string) => kind === "bar" && chart.stacked === "percent";
+const exact = (value: number) => Number(value.toPrecision(12));
+
+function endsOf(chart: Raw, kind: string, rows: readonly (readonly Json[])[], groups: readonly SeriesSpec[]): End[] {
+  if (ROUND.has(kind)) return [];
+  const series = groups.map(({ column }) => ({ values: rows.map(cells => number(cells[column] ?? null)) })), shares = sharesIn(chart, kind);
+  if (!shares && !(kind === "bar" && chart.stacked === true)) return rows.flatMap((_, row) => series.flatMap(({ values }) => (values[row] === null ? [] : [{ row, value: values[row]! }])));
+  const stacks = stacksOf(series, rows.length, shares);
+  return rows.flatMap((_, row) => {
+    const tops = stacks.flatMap(bars => (bars[row] ? [exact(bars[row].to)] : []));
+    return [...new Set(tops.length ? [Math.min(...tops), Math.max(...tops)] : [])].map(value => ({ row, value }));
+  });
+}
+
 export function readChart(chart: Raw | null): View | null {
   if (!chart) return null;
   const given = chart.type === undefined ? "bar" : str(chart.type), kind = given === "column" ? "bar" : given;
   if (!Object.hasOwn(KINDS, kind) || !isRaw(chart.data) || !Array.isArray(chart.data.table) || !chart.data.table.every(isRow)) return null;
   try {
     const [head, rows, formats] = table(chart.data), groups = resolveSeries(chart.series, head);
-    return { kind: kind as Kind, header: head.map(label), rows: rows as Json[][], groups, drawn: kind === "pie" ? groups.slice(0, 1) : groups, formatOf: column => str(formats.get(column) ?? "") };
+    const drawn = kind === "pie" ? groups.slice(0, 1) : groups, { min = null, max = null } = scaleIn(chart);
+    return { kind: kind as Kind, header: head.map(label), rows: rows as Json[][], groups, drawn, formatOf: column => str(formats.get(column) ?? ""), limits: { min: number(min), max: number(max) }, ends: endsOf(chart, kind, rows as Json[][], drawn) };
   } catch (e) {
     if (e instanceof ValueError || e instanceof PythonTypeError) return null;
     throw e;
   }
 }
 
-const formatsIn = ({ drawn, formatOf }: View) => drawn.flatMap(({ column, spec }) => [formatOf(column), labelsOf(spec)?.format].filter(code => typeof code === "string"));
+const codesOf = ({ formatOf }: View, { column, spec }: SeriesSpec) => [formatOf(column), labelsOf(spec)?.format].filter(code => typeof code === "string");
+const formatsIn = (view: View) => view.drawn.flatMap(group => codesOf(view, group));
+const isRatio = (view: View, group: SeriesSpec) => codesOf(view, group).some(isPercent);
+const allRatios = (view: View) => view.drawn.every(group => isRatio(view, group));
 export function unitIn(view: View): string | null {
-  const units = new Set(formatsIn(view).map(unitOf));
+  const codes = allRatios(view) ? formatsIn(view).filter(isPercent) : view.drawn.filter(group => !isRatio(view, group)).flatMap(group => codesOf(view, group));
+  const units = new Set(codes.map(unitOf));
   return units.size > 1 ? null : ([...units][0] ?? "");
 }
 export const labelled = ({ drawn }: View): boolean => drawn.length > 0 && drawn.every(({ spec }) => labelsOf(spec) !== null);
@@ -68,23 +94,37 @@ export const labelled = ({ drawn }: View): boolean => drawn.length > 0 && drawn.
 const LONGEST_FORMAT = 255;
 const nameAt = ({ rows }: View, row: number) => label(rows[row]?.[0] ?? "") || `第 ${row + 1} 个类别`;
 
-type Rule = "categories" | "groups" | "nameless" | "twice" | "corner" | "number" | "negative" | "long";
-type Fault = { readonly rule: Rule; readonly key: string; readonly of: string };
-const SAYS: Readonly<Record<Rule, (of: string, kind: Kind) => string>> = {
+type Rule = "categories" | "groups" | "nameless" | "twice" | "corner" | "number" | "negative" | "long" | "order" | "over" | "under";
+type Fault = { readonly rule: Rule; readonly tag: string; readonly of: string };
+const PASSED: Readonly<Record<Edge, Rule>> = { min: "under", max: "over" };
+const SAYS: Readonly<Record<Rule, (of: string, view: View) => string>> = {
   categories: () => "图里至少要有一个类别。要删整张图，选中它按 Delete",
   groups: () => "图里至少要有一组数。要删整张图，选中它按 Delete",
   nameless: () => "每组数都要有名字",
   twice: of => `已经有一组数叫${of}了，换一个名字`,
   corner: of => `${of}是类别那一列的名字，这组数换一个名字`,
   number: of => `${of}不是数字。这里只填数字，单位写在「单位」里`,
-  negative: (of, kind) => `${KINDS[kind]}画不了负数，${of}。改成 0 或正数，或者用别的图`,
+  negative: (of, { kind }) => `${KINDS[kind]}画不了负数，${of}。改成 0 或正数，或者用别的图`,
   long: () => "单位太长了，写短一点",
+  order: of => `刻度要从小到大写，现在${of}`,
+  over: (of, { limits }) => `刻度只到 ${limits.max}，画不全：${of}。填大一点，或者清空，让它按数自己定`,
+  under: (of, { limits }) => `刻度从 ${limits.min} 开始，画不全：${of}。填小一点，或者清空，让它按数自己定`,
 };
+const NAMED = 3;
+function said(view: View, faults: readonly Fault[]): string | null {
+  const [first] = faults, alike = faults.filter(({ rule }) => rule === first?.rule);
+  return first ? SAYS[first.rule](alike.slice(0, NAMED).map(({ of }) => of).join("，") + (alike.length > NAMED ? `，一共 ${alike.length} 处` : ""), view) : null;
+}
 const BROKEN = "这张图的写法有地方不对，画不出来。写成一条意见，让 AI 改好";
 
 function faultsOf(view: View): Fault[] {
-  const { kind, header, rows, groups, drawn } = view, names = groups.map(({ name }) => name);
-  const fault = (rule: Rule, of = "", key = of): Fault => ({ rule, key, of });
+  const { kind, header, rows, groups, drawn, limits, ends } = view, { min, max } = limits, names = groups.map(({ name }) => name), seen = new Map<string, number>();
+  const fault = (rule: Rule, of = "", key = of): Fault => {
+    const count = (seen.get(`${rule} ${key}`) ?? 0) + 1;
+    seen.set(`${rule} ${key}`, count);
+    return { rule, tag: `${rule} ${count} ${key}`, of };
+  };
+  const passed = (edge: Edge, past: (value: number) => boolean) => ends.filter(({ value }) => past(value)).map(({ row, value }) => fault(PASSED[edge], `「${nameAt(view, row)}」是 ${value}`, `${value}`));
   return [
     ...(rows.length ? [] : [fault("categories")]),
     ...(groups.length ? [] : [fault("groups")]),
@@ -96,8 +136,22 @@ function faultsOf(view: View): Fault[] {
       return ROUND.has(kind) && value < 0 ? [fault("negative", `「${nameAt(view, row)}」是 ${value}`, `${value}`)] : [];
     })),
     ...(formatsIn(view).some(code => code.length > LONGEST_FORMAT) ? [fault("long")] : []),
+    ...(!ROUND.has(kind) && min !== null && max !== null && min >= max ? [fault("order", `最小值 ${min} 不比最大值 ${max} 小`, "")] : []),
+    ...(max === null ? [] : passed("max", value => value > max)),
+    ...(min === null ? [] : passed("min", value => value < min)),
   ];
 }
+
+const freshIn = (view: View, known: ReadonlySet<string>) => faultsOf(view).filter(({ tag }) => !known.has(tag));
+export function faultTags(chart: Raw | null): string[] {
+  const view = readChart(chart);
+  return view ? faultsOf(view).map(({ tag }) => tag) : [];
+}
+export function whyWrong(chart: Raw | null, known: ReadonlySet<string>): string | null {
+  const view = readChart(chart);
+  return view && said(view, freshIn(view, known));
+}
+export const whyCut = (view: View): string | null => said(view, faultsOf(view).filter(({ rule }) => rule === PASSED.min || rule === PASSED.max));
 
 export function whyNotChart(chart: Raw | null, edit: ChartEdit): string | null {
   const view = readChart(chart);
@@ -111,18 +165,11 @@ export function whyNotChart(chart: Raw | null, edit: ChartEdit): string | null {
   if (edit.key === "category-del" && edit.at > rows.length) return gone;
   if (edit.key === "series-del") {
     if (!groups.some(({ column }) => column === edit.at)) return gone;
-    if (groups.length < 2) return SAYS.groups("", view.kind);
+    if (groups.length < 2) return SAYS.groups("", view);
   }
   if (edit.key === "unit" && edit.value.includes('"')) return "单位里不能有英文双引号";
-  const next = readChart(chartAfter(chart!, edit, "zh"))!, before = faultsOf(view).map(({ rule, key }) => `${rule} ${key}`);
-  const fresh = faultsOf(next).filter(({ rule, key }) => {
-    const at = before.indexOf(`${rule} ${key}`);
-    if (at >= 0) before.splice(at, 1);
-    return at < 0;
-  });
-  if (!fresh.length) return null;
-  const { rule } = fresh[0]!;
-  return SAYS[rule](fresh.filter(one => one.rule === rule).map(({ of }) => of).join("，"), next.kind);
+  if (edit.key === "axis" && edit.value !== null && typeof edit.value !== "number") return SAYS.number(`「${str(edit.value)}」`, view);
+  return whyWrong(chartAfter(chart!, edit, "zh"), new Set(faultTags(chart)));
 }
 
 const padded = (cells: readonly Json[], size: number, blank: Json): Json[] => [...cells, ...Array<Json>(Math.max(0, size - cells.length)).fill(blank)];
@@ -182,12 +229,31 @@ function withColumn(chart: Raw, zh: boolean): Raw {
   return onItems(onColumns(wide, "col_formats", codes => [...padded(codes, size, ""), format]), items => [...items, labels ? { value: name, labels } : name]);
 }
 
+function limited(chart: Raw, edge: Edge, value: Json): Raw {
+  const { axes: _, ...bare } = chart, axes = isRaw(chart.axes) ? chart.axes : {}, { y: __, ...others } = axes, { [edge]: ___, ...rest } = scaleIn(chart);
+  const y = value === null ? rest : { ...scaleIn(chart), [edge]: value }, next = Object.keys(y).length ? { ...axes, y } : others;
+  return Object.keys(next).length ? { ...chart, axes: next } : bare;
+}
+
+function roomy(was: Raw, now: Raw): Raw {
+  const fresh = freshIn(readChart(now)!, new Set(faultTags(was)));
+  return EDGES.filter(edge => fresh.some(({ rule }) => rule === PASSED[edge])).reduce((chart, edge) => limited(chart, edge, null), now);
+}
+
+const hundredfold = (value: number) => Number((value * 100).toPrecision(15));
+function asCounts(chart: Raw, columns: ReadonlySet<number>): Raw {
+  const { limits, kind } = readChart(chart)!, counted = onRows(chart, (cells, row) => cells.map((cell, k) => (row && columns.has(k) && typeof cell === "number" ? hundredfold(cell) : cell)));
+  return sharesIn(chart, kind) ? counted : EDGES.reduce((next, edge) => (limits[edge] === null ? next : limited(next, edge, hundredfold(limits[edge]))), counted);
+}
+
 function measured(chart: Raw, unit: string): Raw {
-  const { header, groups, formatOf } = readChart(chart)!, data = chart.data as Raw, turned = (code: string) => withUnit(code, unit).replace(/^General$/, "");
-  const now = groups.map(({ column }) => [column, turned(formatOf(column))] as const).filter(([column, code]) => code !== formatOf(column));
+  const view = readChart(chart)!, { header, groups, formatOf } = view, whole = allRatios(view), counting = whole && !unit.startsWith("%");
+  const turned = (group: SeriesSpec, code: string) => (isRatio(view, group) && !counting && !(whole && isPercent(code)) ? code : withUnit(code, unit));
+  const now = groups.map(group => [group.column, turned(group, formatOf(group.column)).replace(/^General$/, "")] as const).filter(([column, code]) => code !== formatOf(column));
+  const base = counting ? asCounts(chart, new Set(groups.filter(group => isRatio(view, group)).map(({ column }) => column))) : chart, data = base.data as Raw;
   const formats = Array.isArray(data.col_formats) ? data.col_formats : [];
-  const put = now.length ? { ...chart, data: { ...data, col_formats: padded(formats, header.length, "").map((code, k) => now.find(([column]) => column === k)?.[1] ?? code) } } : chart;
-  return onItems(put, items => items.map(item => (isRaw(item) && isRaw(item.labels) && typeof item.labels.format === "string" ? { ...item, labels: { ...item.labels, format: withUnit(item.labels.format, unit) } } : item)));
+  const put = now.length ? { ...base, data: { ...data, col_formats: padded(formats, header.length, "").map((code, k) => now.find(([column]) => column === k)?.[1] ?? code) } } : base;
+  return onItems(put, items => items.map((item, k) => (isRaw(item) && isRaw(item.labels) && typeof item.labels.format === "string" ? { ...item, labels: { ...item.labels, format: turned(groups[k]!, item.labels.format) } } : item)));
 }
 
 function marked(chart: Raw, on: boolean): Raw {
@@ -203,6 +269,10 @@ function marked(chart: Raw, on: boolean): Raw {
 }
 
 export function chartAfter(chart: Raw, edit: ChartEdit, lang: string): Raw {
+  return edit.key === "axis" ? limited(chart, edit.edge, edit.value) : roomy(chart, turned(chart, edit, lang));
+}
+
+function turned(chart: Raw, edit: Exclude<ChartEdit, { key: "axis" }>, lang: string): Raw {
   const zh = lang.startsWith("zh");
   switch (edit.key) {
     case "type":
@@ -227,7 +297,15 @@ export function chartAfter(chart: Raw, edit: ChartEdit, lang: string): Raw {
 }
 
 export function chartWhat(was: Raw, now: Raw, edit: ChartEdit): string {
-  const [old, next] = [readChart(was)!, readChart(now)!], said = (value: Json | undefined) => (value == null ? "空" : str(value));
+  const [old, next] = [readChart(was)!, readChart(now)!], limit = (value: number | null) => (value === null ? "自动" : ` ${value} `);
+  const moved = (edge: Edge) => `${EDGE_NAMES[edge]}从${limit(old.limits[edge])}改成${limit(next.limits[edge])}`.trimEnd();
+  if (edit.key === "axis") return moved(edit.edge);
+  const freed = EDGES.filter(edge => old.limits[edge] !== null && next.limits[edge] === null).map(edge => `，${moved(edge)}`).join("");
+  return whatOf(old, next, edit) + freed;
+}
+
+function whatOf(old: View, next: View, edit: Exclude<ChartEdit, { key: "axis" }>): string {
+  const said = (value: Json | undefined) => (value == null ? "空" : str(value));
   switch (edit.key) {
     case "type":
       return `换成${KINDS[next.kind]}`;
@@ -237,8 +315,10 @@ export function chartWhat(was: Raw, now: Raw, edit: ChartEdit): string {
       if (!column) return `类别「${label(old.rows[row - 1]![0] ?? "")}」改名「${label(next.rows[row - 1]![0]!)}」`;
       return `「${nameAt(next, row - 1)}」的「${next.groups.find(group => group.column === column)?.name ?? next.header[column]}」从 ${said(old.rows[row - 1]![column])} 改成 ${said(next.rows[row - 1]![column])}`;
     }
-    case "unit":
-      return edit.value ? `单位改成「${edit.value}」` : "去掉单位";
+    case "unit": {
+      const [counted] = old.rows.flatMap((cells, row) => cells.flatMap((cell, k) => (cell === next.rows[row]![k] ? [] : [`，原来的 ${said(cell)} 记成 ${said(next.rows[row]![k])}`])));
+      return (edit.value ? `单位改成「${edit.value}」` : "去掉单位") + (counted ?? "");
+    }
     case "labels":
       return edit.value ? "标出数" : "不标数";
     case "category-add":
@@ -263,6 +343,8 @@ export function twinOf(edit: ChartEdit, mine: Raw, other: Raw | null): Twin {
       return when(there !== null && labelled(there) === labelled(here));
     case "unit":
       return "apart";
+    case "axis":
+      return when(there !== null && there.limits[edit.edge] === here.limits[edit.edge]);
     case "cell": {
       const [row, column] = edit.cell;
       return when(row > 0 && column > 0 && aligned && same(there.rows[row - 1]![column] ?? null, here.rows[row - 1]![column] ?? null));
