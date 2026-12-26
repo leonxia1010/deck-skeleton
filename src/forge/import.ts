@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
@@ -11,10 +11,13 @@ import { EMU_PER_PT, find } from "../pptx/oxml.ts";
 import { type PartName, REL } from "../pptx/package.ts";
 import type { Layout, Presentation } from "../pptx/presentation.ts";
 import { ForgeError } from "../pptx/schema.ts";
-import { openTemplate, type Template } from "../pptx/template.ts";
+import { openTemplate, slimTemplate, type Template } from "../pptx/template.ts";
 import { readTheme, SCHEME_COLORS, scriptFace, type Theme, THEME_FONTS, type Typefaces } from "../pptx/theme.ts";
 import { DECK_FILE, type Deck, type From, type Json, layersOf, loadDeck, type Raw, save } from "./deck.ts";
 import { formatForge } from "./format.ts";
+
+const NEEDED = "母版、版式和它们用的图、字体";
+const LEFT_OUT = "原稿的页、只有页用到的图、备注、作者这类信息";
 
 type Say = (line: string) => void;
 type Piece = { name: string | null; from: From | null; alias: string | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Raw[]; kept: Kept[]; warnings: string[]; images: Map<string, LayerImage>; pageNumber: Slot | null };
@@ -58,8 +61,15 @@ export function themeOf(presentation: Presentation, langs: readonly string[], ma
   return { colors: theme.colors, fonts: Object.fromEntries(fonts) };
 }
 
-export function fingerprint(path: string): string {
-  return createHash("sha256").update(readFileSync(path)).digest("hex").slice(0, 16);
+const markOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+const fingerprint = (path: string) => markOf(readFileSync(path));
+const inside = (root: string, path: string) => !relative(realpathSync(root), realpathSync(path)).startsWith("..");
+const sizeText = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+
+function replaceFile(path: string, bytes: Uint8Array): void {
+  const real = realpathSync(path);
+  writeFileSync(`${real}.tmp`, bytes);
+  renameSync(`${real}.tmp`, real);
 }
 
 export function templateOf(root: string, template: string): string {
@@ -263,14 +273,14 @@ function slotText(label: string, slot: Slot): string {
   return `${label}里在 [${slot.bbox!.join(", ")}]${slot.size ? `，${slot.size}pt` : ""}`;
 }
 
-export function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line)): number {
+export function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line), ownCopy = false): number {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
   const deck = loadDeck(root, true);
   const path = resolve(process.cwd(), given);
   readIn(root, path);
   if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`找不到模板文件：${given}`);
   const { presentation, macros, dropped } = open(path, given);
-  const mark = fingerprint(path);
+  const whole = readFileSync(path), slim = slimTemplate(path), stored = ownCopy ? slim : whole, mark = markOf(stored), spare = whole.length - slim.length;
   const [width, height] = presentation.slideSize().map(size => round(size / EMU_PER_PT)) as [number, number];
   if ((width !== deck.width || height !== deck.height) && hasContent(deck)) {
     throw new DeckError(`模板的画布是 ${width}×${height}，稿子是 ${deck.width}×${deck.height}，稿子里已经有页面。不自动缩放：换一份同样大小的模板，或者先把 ${DECK_FILE} 的 width、height 改成模板的，再挪页面上的块`);
@@ -304,7 +314,7 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   }
   const again = deck.imported !== null;
   if (again && !replace) {
-    say(`${DECK_FILE} 已经导入过模板。这次的模板${deck.imported === mark ? "和上次一样" : "和上次不一样"}。加 --replace 会这样换：`);
+    say(`${DECK_FILE} 已经导入过模板。这次的模板${[markOf(slim), markOf(whole)].includes(deck.imported!) ? "和上次一样" : "和上次不一样"}。加 --replace 会这样换：`);
     for (const c of changes) if (c.piece || c.dropped || c.gone) say(`  ${c.label}：${c.fresh ? "新加，" : ""}${c.gone ? `换掉来自模板的 ${c.gone} 块，` : ""}${c.piece ? (c.fresh ? (c.added ? `搬 ${c.added} 块` : "没有要搬的块") : c.added || c.gone ? `换上 ${c.added} 块` : "没有要换的块") : c.dropped ? "新模板里没有，这个版式拿掉" : "新模板里没有，不换上新的"}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
     say("  主题色、主题字体、画布照新模板改");
     say("没写任何文件。确认要换，加 --replace 再跑一次");
@@ -316,6 +326,7 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
     mkdirSync(dirname(file), { recursive: true });
     if (!existsSync(file) || !readFileSync(file).equals(Buffer.from(image.bytes))) writeFileSync(file, image.bytes);
   }
+  if (!whole.equals(stored)) replaceFile(path, stored);
   raw.imported = mark;
   raw.width = width;
   raw.height = height;
@@ -349,8 +360,30 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   save(deck, [DECK_FILE, ...deck.pages.filter(p => moved.includes(p.name)).map(p => `pages/${p.file}`)]);
   report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
   for (const line of [...dropped, ...textDefaults(presentation)]) say(`注意，${line}`);
+  if (spare > 0 && ownCopy) say(`${given} 从 ${sizeText(whole.length)} 变成了 ${sizeText(slim.length)}。只留了转 PPTX 用得到的${NEEDED}，没留${LEFT_OUT}。整份原稿请自己留好`);
+  else if (spare > 0 && inside(root, path)) say(`${given} 里有 ${sizeText(spare)} 是转 PPTX 用不到的：${LEFT_OUT}。文件没动。要去掉，跑 bun skeleton/cli.js slim-template`);
   if (macros) say(`${given} 里有宏（能自动运行的小程序）。宏没搬进稿子，转出的 PPTX 里也没有`);
   return all.reduce((sum, { warnings, kept }) => sum + warnings.length + kept.length, dropped.length + (macros ? 1 : 0));
+}
+
+export function slimDeck(root: string, replace: boolean, print: Say = line => console.log(line)): void {
+  const deck = loadDeck(root, true), given = deck.config.pptx.template;
+  if (!given) throw new DeckError("这份稿子没有用 PPT 模板，没有要去掉的东西");
+  requireImported(deck);
+  const path = templateOf(root, given);
+  if (!inside(root, path)) throw new DeckError(`模板文件 ${given} 不在稿子目录里，不改它。它不占稿子的地方`);
+  const { dropped } = open(path, given), whole = readFileSync(path), slim = slimTemplate(path);
+  if (slim.length >= whole.length) return print(`${given} 里没有多余的东西，没改文件`);
+  print(`${given} 现在 ${sizeText(whole.length)}。转 PPTX 用得到的只有${NEEDED}，共 ${sizeText(slim.length)}。能省 ${sizeText(whole.length - slim.length)}，转出的 PPTX 不变`);
+  print(`会去掉${LEFT_OUT}。整份原稿请自己留好`);
+  for (const line of dropped) print(`注意，${line}`);
+  if (!replace) return print("没写任何文件。要去掉，加 --replace 再跑一次");
+  if (deck.imported === markOf(whole)) {
+    deck.raw.imported = markOf(slim);
+    save(deck, [DECK_FILE]);
+  }
+  replaceFile(path, slim);
+  print(`改好了：${given}`);
 }
 
 function report(given: string, width: number, height: number, theme: Theme, all: Piece[], changes: Change[], again: boolean, moved: string[], missing: string[], hadLayouts: boolean, say: Say): void {

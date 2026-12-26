@@ -92,7 +92,7 @@ function importDeck(skill: string, deck: string, title: string, lang: string, so
   copySkeleton(skill, deck);
   writeFileSync(join(deck, "deck.json"), JSON.stringify({ title }, null, 2) + "\n");
   writeFileSync(join(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
-  const changed = reading(given, "母版和版式", () => importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, ""))));
+  const changed = reading(given, "母版和版式", () => importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, "")), true));
   return importSlides(deck, read, changed);
 }
 
