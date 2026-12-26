@@ -206,6 +206,17 @@ export const TABLE = rule("", {
   },
 });
 
+const STYLE_LINES = "left right top bottom insideH insideV";
+export const TABLE_REGION = rule("", {
+  parts: {
+    tcTxStyle: rule(`@b @i fontRef font extLst ${COLORS.join(" ")}`),
+    tcStyle: rule("fillRef", {
+      children: { fill: node => elements(node).flatMap(unreadFill), cell3D: "立体的格" },
+      parts: { tcBdr: rule(STYLE_LINES, { children: { tl2br: node => (inked(find(node, "a:ln")) || find(node, "a:lnRef") ? "格里的斜线" : null), tr2bl: node => (inked(find(node, "a:ln")) || find(node, "a:lnRef") ? "格里的斜线" : null) } }) },
+    }),
+  },
+});
+
 export const SHEET = rule("@name bg custDataLst extLst", { children: { controls: "ActiveX 控件" }, parts: { spTree: rule(`nvGrpSpPr grpSpPr extLst ${DRAWN_SHAPES}`) } });
 export const PAGE = rule("@show @showMasterSp @showMasterPhAnim clrMapOvr transition timing hf extLst AlternateContent", { parts: { cSld: SHEET } });
 

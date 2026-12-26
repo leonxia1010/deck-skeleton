@@ -34,6 +34,7 @@ export function tableRows(node: Element): unknown[] {
 export const rowStep = (node: Element, step: Step, at: number, more: More = {}): void => rowOp(node, `row-${step}`, at, more);
 export function lastBodyRow(node: Element): number {
   const rows = tableRows(node), [last, before] = [rows.at(-1), rows.at(-2)];
-  const look = (row: unknown) => (isObj(row) ? without(row, ["tr"]) : {});
-  return rows.length - (rows.length > 2 && Object.keys(look(last)).length && !same(look(last), look(before)) ? 2 : 1);
+  const look = (row: unknown) => (isObj(row) ? without(row, ["tr"]) : {}), style = (rawOf(node) ?? {}).table_style;
+  const total = (isObj(style) && isObj((style as Record<string, unknown>).last_row)) || (Object.keys(look(last)).length && !same(look(last), look(before)));
+  return rows.length - (rows.length > 2 && total ? 2 : 1);
 }

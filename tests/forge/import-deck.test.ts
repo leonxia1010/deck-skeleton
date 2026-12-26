@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { findAll, FIXTURES, shapes, text } from "../forge.ts";
+import { find, findAll, FIXTURES, shapes, text } from "../forge.ts";
 import { REPO, spawn, tempDir } from "../harness.ts";
 import { drawn, exportDeck, FORGE_CLI, importDeck, type Imported, moves, type Raw, roundTrip } from "../roundtrip.ts";
+import { only } from "./web/web.ts";
 import { box, frame, picture, rel, sp, withSlides, words, xfrm } from "../slides.ts";
 import { BRAND, editTemplate, NIGHT, PNG_BASE64, twoMasters } from "../template.ts";
 
@@ -74,6 +75,11 @@ function made(...slides: Parameters<typeof withSlides>): Imported {
   expect(back.err).toBe("");
   expect(back.code).toBe(0);
   return back;
+}
+
+function importAgain({ dir }: Imported): Imported {
+  exportDeck(dir);
+  return importDeck(join(dir, "internal.pptx"));
 }
 
 const holder = (id: number, name: string, ph: string, body: string, look = "") => sp(id, name, look, body, `<p:ph ${ph}/>`);
@@ -213,16 +219,67 @@ describe("表格", () => {
     const [banded, plain] = back.pages.map(page => page.zh.blocks[0]);
     expect(banded).toEqual({
       id: "b7",
-      table: [
-        { tr: ["城市", "新店"], fill: "#accent1", st: "18pt, bold, #bg1", bw_bottom: 3 },
-        { tr: ["上海", "4"], fill: "#accent3", st: "18pt, #tx1", bw_bottom: 1 },
-        { tr: [{ text: "杭州", fill: "#accent6" }, { text: "2", fill: "#accent2" }], st: "18pt, #tx1", bw_bottom: 1 },
-      ],
-      bbox: [40, 60, 300, 90], col_widths: [200, 100], row_heights: [30, 30, 30], stroke: "#bg1", bw_left: 1, bw_right: 1, bw_top: 1,
+      table: [["城市", "新店"], ["上海", "4"], [{ text: "杭州", fill: "#accent6" }, "2"]],
+      bbox: [40, 60, 300, 90], col_widths: [200, 100], row_heights: [30, 30, 30], st: "18pt",
+      table_style: {
+        all: { fill: "#accent2", st: "#tx1", stroke: "#bg1", bw_left: 1, bw_right: 1, bw_top: 1, bw_bottom: 1, bw_inside_h: 1, bw_inside_v: 1 },
+        odd_rows: { fill: "#accent3" },
+        first_row: { fill: "#accent1", st: "bold, #bg1", stroke: "#bg1", bw_bottom: 3 },
+      },
     });
+    const tones = findAll(exportDeck(back.dir).slides[0], ".//a:tr").map(row => findAll(row, "a:tc").map(tc => find(tc, "a:tcPr/a:solidFill/a:schemeClr")!.getAttribute("val")));
+    expect(tones).toEqual([["accent1", "accent1"], ["accent3", "accent3"], ["accent6", "accent2"]]);
     expect(plain.table[0]).toEqual(["城市", "新店"]);
     expect(back.out).toContain("第 2 页里的「没样式」用的表格样式没有写在文件里，样式里的底色、边线和粗体没搬");
     expect(back.out).not.toContain("第 1 页里的「门店」用的表格样式");
+  });
+
+  test("PowerPoint 默认的表格样式没写在文件里也搬得过来，六种主题色都认；开关开了哪几个就搬哪几块", () => {
+    const rows = [["城市", "新店"], ["上海", "4"], ["杭州", "2"], ["合计", "6"]].map(row => row.map(text => cell(text)));
+    const plain = (flags: string, id: string) => ({ shapes: frame(7, "表", [40, 60, 300, 120], TABLE, grid(`${flags}><a:tableStyleId>${id}</a:tableStyleId>`, [200, 100], rows)) });
+    const back = made([
+      plain(' firstRow="1" bandRow="1"', "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"),
+      plain(' firstRow="1" lastRow="1" firstCol="1" lastCol="1" bandCol="1"', "{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}"),
+      plain(' firstRow="1" bandRow="1"', "{2D5ABB26-0587-4C30-8999-92F81FD0307C}"),
+    ]);
+    const [first, second, none] = back.pages.map(page => page.zh.blocks[0]);
+    expect(Object.keys(first.table_style)).toEqual(["all", "odd_rows", "first_row"]);
+    expect(first.table_style.first_row).toEqual({ fill: "#accent1", st: "bold, #bg1", stroke: "#bg1", bw_bottom: 3 });
+    expect(Object.keys(second.table_style)).toEqual(["all", "odd_cols", "last_col", "first_col", "last_row", "first_row"]);
+    expect(second.table_style.last_row).toEqual({ fill: "#accent3", st: "bold, #bg1", stroke: "#bg1", bw_top: 3 });
+    expect(none.table_style).toBeUndefined();
+    expect(noted(back)).toEqual(["第 3 页里的「表」用的表格样式没有写在文件里，样式里的底色、边线和粗体没搬"]);
+    expect(noted(importAgain(back))).toEqual([]);
+  });
+
+  test("自己定义的样式：四个角、整张表的底和叠在上面的半透明条纹、去掉的线、格里关掉的粗体；斜线点名", () => {
+    const own = `<a:tblStyle styleId="{AAAA0000-0000-0000-0000-000000000003}" styleName="自己的"><a:tblBg><a:fill><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:fill></a:tblBg><a:wholeTbl><a:tcStyle><a:tcBdr>${border("insideH", "tx2", 1)}${border("tl2br", "tx2", 1)}</a:tcBdr></a:tcStyle></a:wholeTbl><a:band1H><a:tcStyle><a:fill><a:solidFill><a:srgbClr val="FFFFFF"><a:alpha val="20000"/></a:srgbClr></a:solidFill></a:fill></a:tcStyle></a:band1H><a:firstRow><a:tcTxStyle b="on"/><a:tcStyle/></a:firstRow><a:nwCell><a:tcStyle><a:fill>${scheme("accent4")}</a:fill></a:tcStyle></a:nwCell></a:tblStyle>`;
+    const thin = cell("上海").replace("<a:rPr", '<a:rPr b="0"'), light = cell("新店").replace("<a:rPr", '<a:rPr b="0"');
+    const back = made(
+      [{ shapes: frame(7, "表", [40, 60, 300, 60], TABLE, grid(' firstRow="1" firstCol="1" bandRow="1"><a:tableStyleId>{AAAA0000-0000-0000-0000-000000000003}</a:tableStyleId>', [200, 100], [[cell("城市"), light], [thin, cell("4", '><a:lnT w="12700"><a:noFill/></a:lnT></a:tcPr>')]])) }],
+      undefined,
+      { "ppt/tableStyles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="">${own}</a:tblStyleLst>` },
+    );
+    const [block] = back.pages[0]!.zh.blocks;
+    expect(block.table_style).toEqual({ all: { fill: "#000000", stroke: "#tx2", bw_inside_h: 1 }, odd_rows: { fill: "#333333" }, first_col: {}, first_row: { st: "bold" }, top_left: { fill: "#accent4" } });
+    expect(block.table[0][1]).toEqual({ text: "新店", st: "18pt, #tx1, -bold" });
+    expect(block.table[1]).toMatchObject({ st: "18pt, #tx1", tr: ["上海", { text: "4", bw_top: 0 }] });
+    expect(noted(back)).toEqual(["第 1 页里的「表」的样式里格里的斜线没搬"]);
+  });
+
+  test("样式跟着表格走：页面上加一行，条纹接着排，合计行还在最后；网页和 PPTX 一样", () => {
+    const style = { all: { fill: "#accent2", bw_inside_h: 1, stroke: "#FF0000" }, odd_rows: { fill: "#accent3" }, first_row: { fill: "#accent1", st: "bold" }, last_row: { fill: "#accent4", bw_top: 2 } };
+    const tones = (count: number) => {
+      const table = [["头"], ...Array.from({ length: count }, (_, k) => [`行 ${k + 1}`]), ["合计"]], blocks = [{ table, bbox: [0, 0, 100, 30 * table.length], col_widths: [100], row_heights: table.map(() => 30), table_style: style }];
+      const cells = findAll(roundTrip(page(blocks)).before.slides[0], ".//a:tc");
+      const web = only(blocks, "td").map(td => td.attrs.style!);
+      const shown = cells.map(tc => find(tc, "a:tcPr/a:solidFill/a:schemeClr")!.getAttribute("val")!);
+      expect(web.map(css => /background:var\(--(\w+)\)/.exec(css)![1]!)).toEqual(shown);
+      expect(web.map(css => /border-top:([^;]+)/.exec(css)![1]!)).toEqual(["none", ...Array(count).fill("2px solid #FF0000"), "4px solid #FF0000"]);
+      return shown;
+    };
+    expect(tones(2)).toEqual(["accent1", "accent3", "accent2", "accent4"]);
+    expect(tones(3)).toEqual(["accent1", "accent3", "accent2", "accent3", "accent4"]);
   });
 
   test("一格几种线色、虚线、竖排的字：照能写的写，点名改了什么", () => {

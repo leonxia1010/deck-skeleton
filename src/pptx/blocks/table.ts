@@ -1,17 +1,17 @@
 import type { Element } from "@xmldom/xmldom";
-import { type Color, fillElement, type Paint } from "../color.ts";
+import { type Color, fillElement, type Paint, parsePaint } from "../color.ts";
 import { type Context, child, get, margin as marginOf, paint, resolveBbox, textDefaults, warn } from "../context.ts";
 import { clear, emu, find, findAll, is, sub, type Tag, xmlValue } from "../oxml.ts";
 import { addTable, COORDINATE, inRange, POSITIVE_COORDINATE } from "../presentation.ts";
 import { at, item, iterate, len, lookup, toInt, truthy } from "../../python.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../schema.ts";
+import { lineAt, type Region, REGIONS, regionsAt, type Side, type Span } from "../table-style.ts";
 import { configureBody, writeText } from "../text.ts";
 import type { ShapeTree } from "./index.ts";
 import { finish } from "./shapes.ts";
 
-type Side = "left" | "right" | "top" | "bottom";
 type Border = readonly [width: number, stroke: Paint];
-type Borders = Readonly<Record<Side, Border>>;
+export type Borders = Readonly<Record<Side, Border>>;
 type Cell = Readonly<{ tc: Element; content: Json; ctx: Context; borders: Borders; rowSpan: number; columnSpan: number }>;
 type Position = `${number},${number}`;
 
@@ -69,22 +69,19 @@ export function renderTable(shapes: ShapeTree, block: Block, ctx: Context): void
     extent.setAttribute("cy", inRange(total(tableRows, "h"), POSITIVE_COORDINATE));
   });
 
+  checkStyle(block, ctx);
   const grid = tableRows.map(row => findAll(row, "a:tc"));
   const cells = new Map<Position, Cell>();
-  const tableWidths = borderWidths(block);
   rows.forEach(([values, rowNode], rowIndex) => {
-    const rowCtx = child(ctx, rowNode, `${ctx.path}/table/${rowIndex}`);
-    const rowWidths = { ...tableWidths, ...borderWidths(rowNode) };
     for (let columnIndex = 0; columnIndex < columnCount; columnIndex += 1) {
       const value = columnIndex < len(values) ? item(values, columnIndex) : "";
       const node: JsonObject = isObject(value) ? value : {};
       if (truthy(node.merged)) continue;
-      const cellCtx = child(rowCtx, node, `${rowCtx.path}/tr/${columnIndex}`);
-      const stroke = paint(cellCtx, "stroke") ?? DEFAULT_BORDER;
-      const widths: Partial<Record<Side, number>> = { ...rowWidths, ...borderWidths(node) };
-      const borders = Object.fromEntries(SIDES.map(([side]) => [side, [widths[side] ?? 0, stroke] as const])) as Borders;
+      const regions = regionsAt(block.table_style, rowCount, columnCount, rowIndex, columnIndex), own = [block, rowNode, node];
+      const cellCtx = cellContext(ctx, regions, own, `${ctx.path}/table/${rowIndex}/tr/${columnIndex}`);
       const tc = grid[rowIndex]![columnIndex]!;
       const [rowSpan, columnSpan] = merge(grid, node, rowIndex, columnIndex, rowCount, columnCount, cellCtx);
+      const borders = bordersOf(cellCtx, regions, own, { top: rowIndex, bottom: rowIndex + rowSpan - 1, left: columnIndex, right: columnIndex + columnSpan - 1 });
       cells.set(position(rowIndex, columnIndex), { tc, content: content(value), ctx: cellCtx, borders, rowSpan, columnSpan });
     }
   });
@@ -120,13 +117,27 @@ function sizes(block: Block, name: string, count: number, whole: number, ctx: Co
   return Array.from({ length: count }, () => whole / count);
 }
 
-function borderWidths(node: JsonObject): Partial<Record<Side, number>> {
-  return Object.fromEntries(
-    SIDES.flatMap(([side]) => {
-      const value = node[`bw_${side}`];
-      return isNumber(value) ? [[side, Number(value)]] : [];
-    }),
-  );
+export function checkStyle(block: Block, ctx: Context): void {
+  const style = block.table_style;
+  if (style === undefined || style === null) return;
+  if (!isObject(style)) return warn(ctx, "table_style must be an object of regions; ignored");
+  const strange = Object.keys(style).filter(name => !(REGIONS as readonly string[]).includes(name));
+  if (strange.length) warn(ctx, `table_style has no region ${strange.join(", ")}; the regions are ${REGIONS.join(", ")}`);
+}
+
+export function cellContext(ctx: Context, regions: readonly Region[], own: readonly JsonObject[], path: string): Context {
+  return [...regions.map(({ look }) => look), ...own].reduce((inner, node) => child(inner, node, path), ctx);
+}
+
+export function bordersOf(ctx: Context, regions: readonly Region[], own: readonly JsonObject[], span: Span): Borders {
+  const shared = paint(ctx, "stroke") ?? DEFAULT_BORDER, recoloured = own.some(node => typeof node.stroke === "string");
+  const borders = SIDES.map(([side]) => {
+    const written = own.map(node => node[`bw_${side}`]).findLast(isNumber);
+    if (written !== undefined) return [side, [Number(written), shared]] as const;
+    const { width, stroke } = lineAt(regions, side, span) ?? { width: 0, stroke: undefined };
+    return [side, [width, (!recoloured && typeof stroke === "string" ? parsePaint(stroke) : null) ?? shared]] as const;
+  });
+  return Object.fromEntries(borders) as Borders;
 }
 
 function content(value: Json): Json {
