@@ -338,7 +338,6 @@ describe("改了什么、撤销这一处", () => {
     const after = forge(deck);
     const undone = await deck.post("/api/undo", { ask, by: "小周" });
     expect([undone.status, undone.body.error]).toEqual([200, undefined]);
-    expect(undone.body.token).toBeString();
     expect(forge(deck)).toEqual(before);
     expect(await askNow(deck, ask)).toMatchObject({ undone: true, undoable: false });
     expect((await deck.post("/api/undo", { ask })).status).toBe(409);

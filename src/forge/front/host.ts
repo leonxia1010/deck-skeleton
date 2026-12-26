@@ -60,7 +60,6 @@ export const deck: Facts = D;
 export const isPresenter = window.name === `deck-pv:${D.id}`;
 
 export const current = () => D.current();
-export const hasWeb = (html: string): boolean => D.web?.[html] !== undefined;
 export const lendWeb = (html: string, source: string) => void ((D.web ??= {})[html] = source);
 export const list = (lang?: string) => D.list(lang);
 export const show = (index: number, lang?: string) => D.show(index, lang);

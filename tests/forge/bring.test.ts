@@ -43,8 +43,9 @@ describe("从另一份稿子带文件过来", () => {
       const got = await to.post("/api/bring", ask(from.base, block));
       expect([got.status, got.body.blocks, got.body.files.sort()]).toEqual([200, { zh: [block] }, ["assets/a/pic.svg", "assets/web/live.html", "assets/web/run.js"]]);
       expect([read(to, "assets/a/pic.svg"), read(to, "assets/web/run.js")]).toEqual([picture(90), "1"]);
-      const before = everything(to), again = await to.post("/api/bring", ask(from.base, block));
-      expect([again.body.token, everything(to)]).toEqual([null, before]);
+      const before = everything(to);
+      await to.post("/api/bring", ask(from.base, block));
+      expect(everything(to)).toEqual(before);
     }));
 
   test("网页引的文件和这边的撞了名字、内容不一样：整套另放一个文件夹，引用照样通，这边的不动；再带一次还是那一套", () =>

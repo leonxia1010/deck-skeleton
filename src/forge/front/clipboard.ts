@@ -2,7 +2,7 @@ import { meet, readersOf } from "../audience.ts";
 import type { Raw } from "../deck.ts";
 import { DECK_FILE, MASTER, nodeAt, refOf, slide, whereKey, whereOf } from "./address.js";
 import { frame, isKeep, KEEP_WHY, lockedOne, picked, remove, round, SCALE, select } from "./canvas.js";
-import { applied, deckNow, keepCopied, keepStored, listNow, preview, reserve, shownBlock } from "./doc.js";
+import { deckNow, keepCopied, keepStored, listNow, preview, reserve, shownBlock } from "./doc.js";
 import { post } from "./dom.js";
 import * as host from "./host.ts";
 import { addPicture, boxFor, lendWeb, pageSize, STEP } from "./insert.ts";
@@ -105,7 +105,6 @@ export function pasteFrom(clip: ClipboardEvent): void {
 async function bring(copied: Copied): Promise<void> {
   const { from, blocks, styles } = copied, land = landing(), got = await post("api/bring", { from, blocks, styles }).catch(() => null);
   if (got?.code !== 200) return land(null), say(got?.body.error ?? "没粘贴：没连上本地服务");
-  if (got.body.token) (applied as Record<string, number>)[got.body.token] = 1;
   got.body.files.forEach(keepStored);
   land(pasted({ ...copied, blocks: got.body.blocks }));
   for (const html of new Set(websIn(got.body.blocks))) await lendWeb(html);

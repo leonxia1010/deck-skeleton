@@ -1,6 +1,6 @@
 import type { View } from "../asks.ts";
 import { redraw } from "./comments.ts";
-import { applied, hold, known, landOn, layPages, local, reload, save, sending, served, settle, unsaved } from "./doc.js";
+import { hold, known, landOn, layPages, local, reload, save, sending, served, settle, unsaved } from "./doc.js";
 import { get, post, who } from "./dom.js";
 import { openMenu, type Spot } from "./menu.ts";
 import { say } from "./notice.ts";
@@ -85,7 +85,6 @@ async function turnBack(body: object, done: (res: Record<string, any>) => void):
     hold(false);
   }
   if (res.code !== 200) return say(res.body.error ?? "没撤掉");
-  if (res.body.token) (applied as Record<string, 1>)[res.body.token] = 1;
   settle(res.body);
   const files: string[] = res.body.files ?? [res.body.file];
   if (res.body.pages) landOn(files.filter(file => res.body.pages.includes(file)));

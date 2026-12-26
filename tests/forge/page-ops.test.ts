@@ -331,15 +331,14 @@ describe("forge 版管页面，写进稿子文件", () => {
       expect([back.status, back.body.error]).toEqual([409, "deck.forge 里没有叫「正文页」的版式。有的是：封面"]);
     }));
 
-  test("存完页面操作，重拼算这个网页自己改的，不催它刷新", () =>
+  test("存完页面操作，拿改完的版本来问外面改了什么：一页都没有", () =>
     withDeck(async deck => {
-      for (const body of [{ op: "page-del", file: SALES }, { op: "page-add", file: "pages/00-page.forge", after: COVER, value: null }]) {
-        const { token } = await did(deck, body);
-        const { tokens } = (await deck.get("/api/mtime")).body;
-        expect(tokens).toContain(token);
-      }
-      const { token } = (await deck.post("/api/undo")).body;
-      expect((await deck.get("/api/mtime")).body.tokens).toContain(token);
+      const outside = async (pages: string[]) => {
+        const { revs } = (await deck.get("/api/edit")).body, { changed, drawn } = (await deck.post("/api/since", { revs, files: {}, web: {} })).body;
+        expect([changed, drawn.pages]).toEqual([[], pages]);
+      };
+      for (const body of [{ op: "page-del", file: SALES }, { op: "page-add", file: "pages/00-page.forge", after: COVER, value: null }]) await outside((await did(deck, body)).pages);
+      await outside((await deck.post("/api/undo")).body.pages);
     }));
 
   test("外面同时改了那一页的字：隐藏照做，外面的字留着；外面把它藏了，就不再写一遍", () =>

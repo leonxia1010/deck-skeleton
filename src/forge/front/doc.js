@@ -10,7 +10,7 @@ import { noteTyped, settleNote } from './page-notes.ts';
 import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
 import * as host from './host.ts';
 
-export var applied = {}, served = false, local = false, sending = false, revs = {}, raws = {};
+export var served = false, local = false, sending = false, revs = {}, raws = {};
 export var pend = {}, past = [], future = [], ops = [], work = {}, aim = null, renumbered = false, arriving = [];
 export var unseen = {}, reading = 0, disk = [], taken = [], lost = {}, stash = {}, laid = '', landing = null;
 
@@ -433,7 +433,7 @@ function handBack() {
   var inUse = JSON.stringify([raws, everyEdit()]) + copied, idle = stored.filter(function (src) { return inUse.indexOf(src) < 0; });
   if (!idle.length) return;
   stored = stored.filter(function (src) { return idle.indexOf(src) < 0; });
-  post('api/asset', { drop: idle }).then(function (res) { if (res.body.token) applied[res.body.token] = 1; }, function () {});
+  post('api/asset', { drop: idle }).catch(function () {});
 }
 function revFor(e) { return stale(e) ? based.get(e).rev : revs[homeOf(e)]; }
 export function save() {
@@ -458,7 +458,6 @@ export function save() {
   var wrote = 0, counted = {}, files = {}, failed = null, missed = null, culprit = null, images = [], last = null;
   function drawAgain(f) { files[nameIn(f)] = 1; }
   function saved(res) {
-    if (res.body.token) applied[res.body.token] = 1;
     Object.keys(res.body.raws).forEach(function (f) { reseat(f, (res.body.revs || {})[f] || res.body.rev, res.body.raws[f], true, ++paints); });
   }
   staged.reduce(function (chain, o) {

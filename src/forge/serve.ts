@@ -28,7 +28,6 @@ type Stamp = Map<string, string>;
 type Look = (root: string) => Promise<string[]>;
 
 const quiet = () => {};
-const KEEP_BUILDS = 8;
 const PAUSE = 300;
 const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/bring", "/api/ask", "/api/archive/restore"];
 const ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
@@ -85,18 +84,15 @@ export class ForgeService {
   private seen: Stamp = new Map();
   private error = "";
   private fonts = "";
-  private web: readonly string[] = [];
   private drawing = Drawing.none;
   private line: Promise<unknown> = Promise.resolve();
   private readonly shown = new Shown();
   private readonly past: Past;
-  private readonly builds = new Map<string, string[] | null>();
-  private pending: string[] = [];
+  private pending = false;
   private paused: Promise<unknown> = Promise.resolve();
   private made = 0;
   private looking = false;
   private readonly lent: Lent;
-  private readonly started = Date.now().toString(36);
   private readonly review: string;
   private readonly index: string;
 
@@ -117,21 +113,19 @@ export class ForgeService {
     return String(statSync(this.index, { bigint: true }).mtimeNs);
   }
 
-  private wrote(files: readonly string[]): string {
+  private wrote(files: readonly string[]): void {
     const paths = files.map(f => join(this.root, f));
     paths.forEach(p => this.seen.delete(p));
     for (const [p, v] of stamps(paths)) this.seen.set(p, v);
-    const token = `${this.started}-${++this.made}`;
-    this.pending.push(token);
-    const last = this.made;
+    this.pending = true;
+    const last = ++this.made;
     this.paused = Bun.sleep(PAUSE).then(() => this.serial(() => (last === this.made ? this.catchUp() : undefined))).catch(quiet);
-    return token;
   }
 
   private async catchUp(): Promise<void> {
-    const tokens = this.pending;
-    this.pending = [];
-    if (tokens.length) await this.rebuildNow(tokens);
+    if (!this.pending) return;
+    this.pending = false;
+    await this.rebuildNow(sameStamps(sources(this.root), this.seen) ? KEPT_AT_PAGE_SAVE : KEPT_AT_BUILD);
   }
 
   private async rested(): Promise<void> {
@@ -141,20 +135,16 @@ export class ForgeService {
     }
   }
 
-  private async rebuildNow(tokens: string[] | null = null, keptAt = KEPT_AT_BUILD): Promise<unknown> {
+  private async rebuildNow(keptAt = KEPT_AT_BUILD): Promise<unknown> {
     const before = sources(this.root);
-    const ours = tokens !== null && sameStamps(before, this.seen);
     let failed: unknown = null;
     try {
       const revs = revsOf(this.root, [...before.keys()].map(p => relative(this.root, p)).filter(f => f.endsWith(".forge")));
-      const { deck, info, written } = await build(this.root, null, quiet, ours ? KEPT_AT_PAGE_SAVE : keptAt);
+      const { deck, info, written } = await build(this.root, null, quiet, keptAt);
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
-      this.web = Object.keys(info.web);
       this.drawing = Drawing.of(deck, info, { ...revs, ...revsOf(this.root, written) }, path => before.get(join(this.root, path)) ?? "");
-      this.builds.set(this.indexMtime(), ours ? tokens : null);
-      [...this.builds.keys()].slice(0, -KEEP_BUILDS).forEach(old => this.builds.delete(old));
     } catch (e) {
       failed = e;
       const said = plainMessage(e);
@@ -261,9 +251,10 @@ export class ForgeService {
     }
   }
 
-  private takeBack(srcs: readonly string[]): { gone: string[]; token: string | null } {
+  private takeBack(srcs: readonly string[]): { gone: string[] } {
     const gone = this.lent.drop(srcs);
-    return { gone, token: gone.length ? this.wrote(gone) : null };
+    if (gone.length) this.wrote(gone);
+    return { gone };
   }
 
   private changeSource(req: Request, job: (body: ForgeJson) => object | Promise<object>): Promise<Response> {
@@ -277,14 +268,15 @@ export class ForgeService {
     });
   }
 
-  private tokened<T extends { file?: string; files?: string[]; moves?: Record<string, string> }>(done: T, changed: boolean): T & { token: string | null } {
-    return { ...done, token: changed ? this.wrote([...(done.files ?? []), ...(done.file === undefined ? [] : [done.file]), ...Object.entries(done.moves ?? {}).flat()]) : null };
+  private written<T extends { file?: string; files?: string[]; moves?: Record<string, string> }>(done: T): T {
+    this.wrote([...(done.files ?? []), ...(done.file === undefined ? [] : [done.file]), ...Object.entries(done.moves ?? {}).flat()]);
+    return done;
   }
 
   private async rewound<T extends Done | Undone>(done: T, keptAt = KEPT_AT_PAGE_SAVE): Promise<object> {
-    if (!("change" in done) || done.change?.op !== "restore") return this.tokened(done, true);
-    await this.rebuildNow(null, keptAt);
-    return { ...done, token: null, reload: true };
+    if (!("change" in done) || done.change?.op !== "restore") return this.written(done);
+    await this.rebuildNow(keptAt);
+    return { ...done, reload: true };
   }
 
   private async archived(url: URL): Promise<Response> {
@@ -329,7 +321,7 @@ export class ForgeService {
     if (req.method === "POST" && WRITES.includes(path) && !LOOPBACK.test(req.headers.get("host") ?? "")) return json(403, { error: "要用 127.0.0.1 或 localhost 打开才能改。这里能看、能提意见" });
     if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => {
       const done = edit(this.root, body, this.shown);
-      return { ...this.tokened(done, done.change !== null), raws: seenRaws(this.shown, done) };
+      return { ...(done.change === null ? done : this.written(done)), raws: seenRaws(this.shown, done) };
     });
     if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
       const { given, pages, ...seen } = preview(this.root, body, this.shown);
@@ -340,13 +332,15 @@ export class ForgeService {
       if (isObj(body) && Array.isArray(body.drop)) return this.takeBack(body.drop.filter(src => typeof src === "string"));
       const from = Date.now(), { src } = storeAsset(this.root, body);
       this.lent.hold(statSync(join(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
-      return { src, token: this.wrote([src]) };
+      this.wrote([src]);
+      return { src };
     });
     if (req.method === "POST" && path === "/api/bring") return this.answer(req, async body => {
       const haul = await gather(this.root, body);
       return this.serial(() => {
         const { blocks, made, used } = unload(this.root, haul);
-        return { blocks, files: this.lent.hold(made, used), token: made.length ? this.wrote(made) : null };
+        if (made.length) this.wrote(made);
+        return { blocks, files: this.lent.hold(made, used) };
       });
     });
     if (req.method === "POST" && path === "/api/ask") return this.onceRebuilt(req, body => ({ ask: hand(this.root, body), ...overview(this.root) }));
@@ -355,7 +349,7 @@ export class ForgeService {
     if (req.method === "POST" && path === "/api/archive/restore") return this.onceRebuilt(req, async body => this.rewound(await restore(this.root, this.past, body, this.shown), KEPT_AFTER_RESTORE));
     if (req.method === "POST" && path === "/api/replace") return this.onceRebuilt(req, body => {
       const done = replaceAll(this.root, body, this.shown);
-      return this.tokened(done, done.files.length > 0);
+      return done.files.length ? this.written(done) : done;
     });
     if (req.method === "POST" && path === "/api/find") return this.changeSource(req, body => findAll(this.root, body, this.shown));
     if (req.method === "POST" && path === "/api/since") {
@@ -381,7 +375,7 @@ export class ForgeService {
       await this.fresh();
       void this.lookOver();
       const mtime = this.indexMtime();
-      return json(200, { mtime, tokens: this.builds.get(mtime) ?? null, web: this.web, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
+      return json(200, { mtime, error: this.error, fonts: sha1(this.fonts), review: this.reviewRev() });
     }
     return reply(404, "not found", "text/plain");
   }
@@ -409,6 +403,6 @@ export async function serve(root: string, port: number, lan: boolean): Promise<v
   }
   console.log(`审稿地址：http://127.0.0.1:${port}/`);
   if (lan) console.log(`同一个网络里的其他设备：http://${await lanIp()}:${port}/`);
-  console.log("意见存在 review/ 里。改了 deck.forge、pages/、assets/、deck.json，开着的页面会自己重拼、刷新。按 Ctrl+C 停。");
+  console.log("意见存在 review/ 里。改了 deck.forge、pages/、assets/、deck.json，开着的页面会自己换上改过的那几页。按 Ctrl+C 停。");
   process.on("SIGINT", () => process.exit(0));
 }
