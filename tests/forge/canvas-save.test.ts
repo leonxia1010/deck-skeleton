@@ -234,12 +234,9 @@ describe.skipIf(!hasChrome())("保存还没完就在画布上动手（真浏览�
       await hands.settled();
       const id = (await hands.ui.picked())!;
       desk.outside("next", raw => ["zh", "en"].forEach(lang => raw[lang].blocks.push({ id, tbox: "别处先粘的", bbox: [80, 440, 120, 20] })));
-      const theirs = desk.blocks("next").at(-1)!, first = desk.shut("/api/edit", "after");
+      const theirs = desk.blocks("next").at(-1)!, renumber = desk.shut("/api/preview"), previews = desk.times("/api/preview");
       await hands.key("s", META);
-      await Bun.sleep(300);
-      const renumber = desk.shut("/api/preview");
-      first();
-      await Bun.sleep(300);
+      await until("来要新编号", async () => desk.times("/api/preview") > previews);
       const second = desk.shut("/api/edit", "after");
       renumber();
       await until("第二次存进文件", async () => desk.blocks("next").length === 7);
