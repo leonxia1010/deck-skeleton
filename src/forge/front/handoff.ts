@@ -48,7 +48,7 @@ export async function handOver(thread: Thread, to?: string, again?: true): Promi
   if (!thread.msgs.length || handing.has(thread.id)) return false;
   handing.add(thread.id);
   redraw();
-  const failed = (await flush()) ? await given(thread, to, again) : STOPPED;
+  const failed = (await flush()) || (await given(thread, to, again));
   handing.delete(thread.id);
   redraw();
   changed();

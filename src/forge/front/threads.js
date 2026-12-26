@@ -122,8 +122,18 @@ function hear(s) {
   return was !== JSON.stringify([doneIds, replies, ai]);
 }
 export function handed(res) { ai = { waiting: res.waiting, asks: res.asks }; }
+function refusal(r) {
+  return r.text().then(function (text) {
+    var said = text;
+    try { said = JSON.parse(text).error || text; } catch (e) {}
+    throw new Error(said);
+  });
+}
+function unsaved(e) {
+  return e instanceof TypeError ? t('没存上：本地服务停了', 'Not saved: the local server stopped') : t('没存上：', 'Not saved: ') + e.message.replace(/^没写：/, '');
+}
 function sync(force) {
-  return fetch('api/review').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (s) {
+  return fetch('api/review').then(function (r) { return r.ok ? r.json() : refusal(r); }).then(function (s) {
     var mine = canon(state) !== canon(base);
     var news = hear(s), moved = merge(s.state);
     if (news || moved) { if (busyTyping()) drawLater = true; else { redraw(); changed(); } }
@@ -133,7 +143,7 @@ function sync(force) {
     var body = JSON.stringify({ state: state, md: toMd(), rev: s.rev }), sent = JSON.parse(body).state;
     return fetch('api/review', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: body }).then(function (r) {
       if (r.status === 409) return sync(force);
-      if (!r.ok) throw 0;
+      if (!r.ok) return refusal(r);
       base = sent;
       return r.json().then(function (j) { rev = j.rev; }, function () {});
     });
@@ -145,10 +155,10 @@ export function flush(force) {
   dirty = false;
   if (served) {
     return syncing = syncing.then(function () { return sync(force === true); })
-      .then(function () { return true; }, function () { host.toast(t('没存上：本地服务停了', 'Not saved: the local server stopped'), 4000); return false; });
+      .then(function () { return ''; }, function (e) { var why = unsaved(e); host.toast(why, 6000); return why; });
   }
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
-  return Promise.resolve(false);
+  return Promise.resolve('');
 }
 
 var OLD_TAG = { fix: '要改', keep: '保留', ask: '有疑问', risk: '有风险' };

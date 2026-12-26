@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { newDeck, ZH, type Deck } from "./harness.ts";
+import { Chrome, evaluate, openPage } from "../src/deck/chrome.ts";
+import { cleanUp, hasChrome, newDeck, tempDir, until, ZH, type Deck } from "./harness.ts";
 import { makeTemplate } from "./template.ts";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -99,5 +100,46 @@ describe("稿子里的链接指到稿子目录外面", () => {
     const review = await s.put("/api/review", { state: {}, md: "# 批注\n" });
     expect([review.status, review.body]).toEqual([500, expect.stringMatching(leads("review/comments.json"))]);
     expect(readdirSync(notes)).toEqual([]);
+  });
+});
+
+describe.skipIf(!hasChrome())("在网页上写批注，没存上时说的话（真浏览器）", () => {
+  let chrome: Chrome, session: string;
+  const profile = tempDir("deck-links-chrome-");
+  const run = (js: string) => evaluate(chrome, session, js);
+  const toast = (): Promise<string> => run(`(t => t.classList.contains('open') ? t.textContent : '')(document.getElementById('toast'))`);
+
+  beforeAll(async () => {
+    chrome = Chrome.open(profile);
+    session = await openPage(chrome);
+  });
+  afterAll(async () => {
+    await chrome?.close();
+    cleanUp();
+  });
+
+  async function comment(text: string): Promise<void> {
+    await run(`['c', 'Enter'].forEach(key => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })))`);
+    await until("能写批注", () => run(`!!document.querySelector('#rv-card.open textarea')`));
+    await run(`(box => { box.value = ${JSON.stringify(text)}; box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })(document.querySelector('#rv-card.open textarea'))`);
+  }
+
+  test("存批注的地方是指到稿子外面的链接：说出是哪个、怎么办；换回真的文件夹就存上；服务停了照旧说服务停了", async () => {
+    await using deck = newDeck();
+    const s = await deck.serve(), away = outside(deck);
+    await chrome.call("Page.navigate", { url: s.url }, session);
+    await until("页面能写批注", () => run(`document.readyState === 'complete' && !!window.DECK?.newComment`));
+    if (deck.has("review")) deck.remove("review");
+    symlinkSync(away, deck.path("review"));
+    await comment("这一页太满");
+    await until("说一句", async () => (await toast()).includes("没存上"));
+    expect(await toast()).toBe("没存上：review/comments.json 是个链接，或者在链接里，指到稿子目录外面。把链接换成真的文件或文件夹，再试一次");
+    expect(readdirSync(away)).toEqual([]);
+    unlinkSync(deck.path("review"));
+    await comment("换张图");
+    await until("两条都存进文件", async () => deck.has("review/comments.json") && ["这一页太满", "换张图"].every(text => deck.read("review/comments.json").includes(text)));
+    await s.stop();
+    await comment("再写一句");
+    await until("说服务停了", async () => (await toast()) === "没存上：本地服务停了");
   });
 });

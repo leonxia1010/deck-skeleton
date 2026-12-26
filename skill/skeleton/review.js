@@ -93,8 +93,18 @@
   function busyTyping() {
     return !!typed() || isOpen && [].some.call(panel.querySelectorAll('textarea'), function (x) { return x === document.activeElement || x.value.trim(); });
   }
+  function refusal(r) {
+    return r.text().then(function (text) {
+      var said = text;
+      try { said = JSON.parse(text).error || text; } catch (e) {}
+      throw new Error(said);
+    });
+  }
+  function unsaved(e) {
+    return e instanceof TypeError ? t('没存上：本地服务停了', 'Not saved: the local server stopped') : t('没存上：', 'Not saved: ') + e.message.replace(/^没写：/, '');
+  }
   function sync(force) {
-    return fetch('api/review').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (s) {
+    return fetch('api/review').then(function (r) { return r.ok ? r.json() : refusal(r); }).then(function (s) {
       var mine = canon(state) !== canon(base);
       doneIds = s.done || [];
       replies = s.replies || {};
@@ -106,7 +116,7 @@
       var body = JSON.stringify({ state: state, md: toMd(), rev: s.rev }), sent = JSON.parse(body).state;
       return fetch('api/review', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: body }).then(function (r) {
         if (r.status === 409) return sync(force);
-        if (!r.ok) throw 0;
+        if (!r.ok) return refusal(r);
         base = sent;
         return r.json().then(function (j) { rev = j.rev; }, function () {});
       });
@@ -118,7 +128,7 @@
     dirty = false;
     if (served) {
       return syncing = syncing.then(function () { return sync(force === true); })
-        .catch(function () { D.toast(t('没存上：本地服务停了', 'Not saved: the local server stopped'), 4000); });
+        .catch(function (e) { D.toast(unsaved(e), 6000); });
     }
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
     return Promise.resolve();
