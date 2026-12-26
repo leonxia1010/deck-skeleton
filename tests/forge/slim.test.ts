@@ -107,22 +107,25 @@ describe("稿子里那份模板文件只留转 PPTX 用得到的", () => {
     expect(strFromU8(files["[Content_Types].xml"]!)).toContain(`PartName="/ppt/presentation.xml" ContentType="${MACRO_MAIN}"`);
   });
 
-  test("import-template：稿子里的模板文件瘦下来；同一份完整的模板再导入，说和上次一样，不写文件", () => {
+  test("import-template：用户放进稿子的模板文件不动，只说有多少用不到；slim-template --replace 才去掉；同一份完整的模板再导入，说和上次一样", () => {
     const dir = tempDir("slim-");
     copyDemo(dir);
     const template = editTemplate(SOURCE, { "ppt/presentation.xml": text => text.replace(/(<p:sldSz )cx="\d+" cy="\d+"/, '$1cx="12192000" cy="6858000"') });
     writeFileSync(join(dir, "模板.pptx"), template);
     const done = cli(dir, "import-template", "模板.pptx", dir);
     expect([done.code, done.err]).toEqual([0, ""]);
-    expect(done.out).toMatch(/模板\.pptx 从 \d+ KB 变成了 \d+ KB/);
+    expect(done.out).toMatch(/模板\.pptx 里有 \d+ KB 是转 PPTX 用不到的.*文件没动。要去掉，跑 bun skeleton\/cli\.js slim-template/);
+    expect(kept(dir, "模板.pptx").equals(template)).toBe(true);
+    expect(cli(dir, "build", dir).out).not.toContain("和上次导入时不一样");
+    expect(cli(dir, "slim-template", dir, "--replace").code).toBe(0);
     const slim = kept(dir, "模板.pptx");
     expect(Object.keys(unzipSync(slim)).filter(name => name.startsWith("ppt/slides/"))).toEqual([]);
+    expect(cli(dir, "build", dir).out).not.toContain("和上次导入时不一样");
     expect(cli(dir, "import-template", "模板.pptx", dir).out).toContain("这次的模板和上次一样");
     writeFileSync(join(dir, "模板.pptx"), template);
     expect(cli(dir, "import-template", "模板.pptx", dir).out).toContain("这次的模板和上次一样");
-    expect(kept(dir, "模板.pptx").equals(template)).toBe(true);
     expect(cli(dir, "import-template", "模板.pptx", dir, "--replace").code).toBe(0);
-    expect(kept(dir, "模板.pptx").equals(slim)).toBe(true);
+    expect(kept(dir, "模板.pptx").equals(template)).toBe(true);
   });
 
   test("模板文件在稿子目录外面：导入和 slim-template 都不改它", () => {

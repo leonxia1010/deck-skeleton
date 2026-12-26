@@ -58,7 +58,7 @@ bun skeleton/cli.js reply <编号> '怎么改的，一两句'
 # 导入客户的 PPT 模板：母版和版式搬进 deck.forge，打印搬了什么、哪些成了原件。导入过再跑，先列出会换掉什么，加 --replace 才换
 bun skeleton/cli.js import-template assets/tpl/模板.pptx
 
-# 以前导入的稿子，assets/tpl/ 里还是整份原稿：去掉转 PPTX 用不到的。先说能省多少，加 --replace 才去掉
+# 稿子里的模板文件还是整份的（以前导入的稿子，或自己放进来的模板）：去掉转 PPTX 用不到的。先说能省多少，加 --replace 才去掉
 bun skeleton/cli.js slim-template
 
 # 现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写
@@ -143,7 +143,7 @@ bun ${CLAUDE_SKILL_DIR}/skeleton/cli.js upgrade <稿子目录>
 ## 转 PPT
 
 1. 转之前先跑一次 `check`，把字超出框的和没换的占位字改完。
-2. 有客户或公司的 PPT 模板时，先把模板复制一份放进 `assets/tpl/`，再跑 `bun skeleton/cli.js import-template assets/tpl/模板.pptx`。稿子里的这一份只留母版、版式和它们用的图、字体，所以别把用户唯一的一份移进来。模板的母版和版式搬进 `deck.forge`，每页用哪个版式写在页面的 `layout` 上。
+2. 有客户或公司的 PPT 模板时，把模板放进 `assets/tpl/`，再跑 `bun skeleton/cli.js import-template assets/tpl/模板.pptx`。模板的母版和版式搬进 `deck.forge`，每页用哪个版式写在页面的 `layout` 上。这条命令不改模板文件，只说里面有多少是转 PPTX 用不到的。要去掉跑 `bun skeleton/cli.js slim-template --replace`，模板里的示例页会一起去掉、找不回来，所以先问用户稿子外面另有没有一份。
 3. 跑 `bun skeleton/cli.js pptx`，看打印的「注意」。没有「注意」才算转干净。
 4. 讲的人要在 PowerPoint 里看讲稿时，另转一份 `--with-notes`。只给自己人。
 5. 交之前在 PowerPoint 里打开看一眼。
