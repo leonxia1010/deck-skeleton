@@ -5,6 +5,7 @@ import { type Context, resolveBbox, warn } from "../../pptx/context.ts";
 import { repr, str, truthy, ValueError } from "../../python.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../../pptx/schema.ts";
 import { mergeStyle, parseSt, type Style } from "../../pptx/style.ts";
+import { formatNumber } from "../number-format.ts";
 import { type Part, placeholder, type Web } from "./blocks.ts";
 import { colorCss, escapeHtml, gradientStops, num, px } from "./paint.ts";
 import { DEFAULT_SIZE } from "./text.ts";
@@ -65,24 +66,6 @@ function textWidth(text: string, style: Style): number {
 
 function lineHeight(style: Style): number {
   return (style.sizePt ?? DEFAULT_SIZE) * LINE_HEIGHT;
-}
-
-function group(digits: string): string {
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-
-export function formatNumber(value: number, code: string): string {
-  const format = code.split(";")[0]!.replace(/"([^"]*)"/g, "$1").replace(/\\(.)/g, "$1");
-  const match = /^(.*?)([#0,]*0(?:\.[0#]+)?|#(?:,##)?#?(?:\.[0#]+)?)(.*)$/.exec(format);
-  if (!format || format.toLowerCase() === "general" || match === null) return String(Number(value.toPrecision(10)));
-  const [, prefix, pattern, suffix] = match as unknown as [string, string, string, string];
-  const percent = suffix.includes("%");
-  const decimals = pattern.includes(".") ? pattern.split(".")[1]!.length : 0;
-  const scaled = percent ? value * 100 : value;
-  const fixed = Math.abs(scaled).toFixed(decimals);
-  const [whole, fraction] = fixed.split(".") as [string, string | undefined];
-  const body = (pattern.includes(",") ? group(whole) : whole) + (fraction ? `.${fraction}` : "");
-  return `${scaled < 0 && Number(fixed) !== 0 ? "-" : ""}${prefix}${body}${suffix}`;
 }
 
 function niceStep(rough: number): number {
