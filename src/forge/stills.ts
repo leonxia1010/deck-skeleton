@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Chrome, evaluate, load, openPage, workDir } from "../deck/chrome.ts";
 import { DeckError } from "../deck/error.ts";
-import type { Deck, Raw } from "./deck.ts";
+import { DECK_FILE, type Deck, type Raw } from "./deck.ts";
 import { sizeOf, webBlocks } from "./uses.ts";
 import { onDisk, pack } from "./webfile.ts";
 
@@ -26,10 +26,14 @@ const SETTLE = `(async () => {
   await wait(100);
 })()`;
 
+const OWNER = "deck.txt";
+const LOOSE = /^[0-9a-f]{40}-\d+x\d+\.png$/;
+
 const lostBefore = new Map<string, Lost>();
 const turns = new Map<string, Promise<unknown>>();
 
-export const folderOf = (root: string) => join(tmpdir(), "deck-forge-stills", createHash("sha1").update(root).digest("hex"));
+const stillsDir = () => join(tmpdir(), "deck-forge-stills");
+export const folderOf = (root: string) => join(stillsDir(), createHash("sha1").update(root).digest("hex"));
 const nameOf = (sha: string, [width, height]: Size) => `${sha}-${width}x${height}.png`;
 const inside = (folder: string) => (existsSync(folder) ? readdirSync(folder) : []);
 
@@ -92,6 +96,22 @@ async function shootAll(shots: readonly Shot[]): Promise<Lost> {
   return lost;
 }
 
+function ownerGone(folder: string): boolean {
+  const at = join(folder, OWNER), root = existsSync(at) ? readFileSync(at, "utf8") : "", disk = /^\/Volumes\/[^/]+/.exec(root)?.[0];
+  return root !== "" && (disk === undefined || existsSync(disk)) && !existsSync(join(root, DECK_FILE));
+}
+
+let tidied = false;
+function tidy(): void {
+  if (tidied) return;
+  tidied = true;
+  if (!lstatSync(stillsDir(), { throwIfNoEntry: false })?.isDirectory()) return;
+  for (const entry of readdirSync(stillsDir(), { withFileTypes: true })) {
+    const at = join(stillsDir(), entry.name);
+    if (entry.isFile() ? LOOSE.test(entry.name) : entry.isDirectory() && ownerGone(at)) rmSync(at, { recursive: true, force: true });
+  }
+}
+
 async function ready(deck: Deck): Promise<string[]> {
   const folder = folderOf(deck.root), shelf = onDisk(deck.root);
   const shots = webBlocks(deck).map(({ block }) => {
@@ -99,10 +119,12 @@ async function ready(deck: Deck): Promise<string[]> {
     return { page, html, out: join(folder, nameOf(sha, size)), size, bare: block.poster === undefined };
   });
   const kept = new Set(shots.map(({ out }) => out));
-  for (const name of inside(folder)) if (!kept.has(join(folder, name))) rmSync(join(folder, name), { force: true });
+  for (const name of inside(folder)) if (name !== OWNER && !kept.has(join(folder, name))) rmSync(join(folder, name), { force: true });
   if (!kept.size) rmSync(folder, { recursive: true, force: true });
   const missing = [...new Map(shots.filter(({ bare, out }) => bare && !existsSync(out)).map(shot => [shot.out, shot])).values()], before = lostBefore.get(folder) ?? new Map<string, string>();
   const untried = missing.filter(({ out }) => !before.has(out)), now = untried.length ? await shootAll(untried) : new Map<string, string>();
+  if (existsSync(folder) && !existsSync(join(folder, OWNER))) writeFileSync(join(folder, OWNER), deck.root);
+  tidy();
   const lost = new Map(missing.flatMap(({ out }) => (now.has(out) || before.has(out) ? [[out, (now.get(out) ?? before.get(out))!]] : [])));
   if (lost.size) lostBefore.set(folder, lost);
   else lostBefore.delete(folder);

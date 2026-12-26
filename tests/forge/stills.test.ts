@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, commandFor, Deck, REPO, type Server, spawn, tempDir, until } from "../harness.ts";
 import { NEVER } from "../never.ts";
@@ -44,7 +44,7 @@ class Stills extends Deck {
 
   get cached(): string[] {
     const shelf = join(this.tmp, "t", "deck-forge-stills");
-    return existsSync(shelf) ? readdirSync(shelf).flatMap(name => readdirSync(join(shelf, name))) : [];
+    return existsSync(shelf) ? readdirSync(shelf).flatMap(name => readdirSync(join(shelf, name))).filter(name => name.endsWith(".png")) : [];
   }
 
   kinds(): Record<string, string> {
@@ -118,6 +118,69 @@ describe("没配静止图的网页块，自动截一张", () => {
     proc.kill("SIGKILL");
     await proc.exited;
     await allGone(deck);
+  });
+});
+
+describe("静止图存在系统临时目录里，不越积越多", () => {
+  const shelfOf = (deck: Stills) => join(deck.tmp, "t", "deck-forge-stills");
+  const onShelf = (deck: Stills) => readdirSync(shelfOf(deck)).sort();
+  const build = (deck: Stills, dir: string) => expect(spawn([process.execPath, CLI, "build", dir], dir, deck.env)).toMatchObject({ code: 0, err: "" });
+  const beside = (deck: Stills, name: string) => {
+    const dir = join(deck.tmp, name);
+    cpSync(deck.dir, dir, { recursive: true });
+    const had = onShelf(deck);
+    build(deck, dir);
+    return { dir, folder: onShelf(deck).find(entry => !had.includes(entry))! };
+  };
+
+  test("稿子删了、挪走了，下一次拼别的稿子时它那几张图跟着清掉；还在的稿子一张不动，不重截", async () => {
+    await using deck = Stills.with(demo());
+    deck.runOk("build");
+    const [own] = onShelf(deck), kept = beside(deck, "kept"), gone = beside(deck, "gone"), moved = beside(deck, "moved");
+    expect(new Set([own, kept.folder, gone.folder, moved.folder]).size).toBe(4);
+    rmSync(gone.dir, { recursive: true });
+    renameSync(moved.dir, join(deck.tmp, "elsewhere"));
+    const before = deck.browsers.length;
+    deck.runOk("build");
+    expect(onShelf(deck)).toEqual([own!, kept.folder].sort());
+    build(deck, kept.dir);
+    expect(deck.browsers.length).toBe(before);
+  });
+
+  test("没有网页块的稿子拼一次也会清", async () => {
+    await using deck = Stills.with(demo());
+    deck.runOk("build");
+    const gone = beside(deck, "gone");
+    rmSync(gone.dir, { recursive: true });
+    const plain = join(deck.tmp, "plain");
+    cpSync(deck.dir, plain, { recursive: true });
+    writeFileSync(join(plain, PAGE), JSON.stringify({ zh: { blocks: [] } }));
+    build(deck, plain);
+    expect(onShelf(deck)).not.toContain(gone.folder);
+  });
+
+  test("以前的版本散放在那里的图清掉；认不出是谁的文件夹、别的文件、链接和链接那头的东西都不动；移动盘没插着的稿子也不动", async () => {
+    await using deck = Stills.with(demo());
+    const shelf = shelfOf(deck), sha = (letter: string) => letter.repeat(40), there = join(deck.tmp, "there"), png = `${sha("a")}-800x400.png`;
+    for (const dir of [there, join(shelf, sha("b")), join(shelf, sha("d"))]) mkdirSync(dir, { recursive: true });
+    for (const file of [join(shelf, png), join(shelf, "notes.txt"), join(there, png), join(shelf, sha("b"), png), join(shelf, sha("d"), png)]) writeFileSync(file, "x");
+    writeFileSync(join(shelf, sha("d"), "deck.txt"), "/Volumes/没插着的盘/稿子");
+    symlinkSync(there, join(shelf, sha("c")));
+    symlinkSync(join(there, png), join(shelf, `${sha("e")}-800x400.png`));
+    deck.runOk("build");
+    expect(onShelf(deck)).toEqual(expect.arrayContaining(["notes.txt", sha("b"), sha("c"), sha("d"), `${sha("e")}-800x400.png`]));
+    expect(onShelf(deck)).not.toContain(png);
+    expect([readdirSync(there), readdirSync(join(shelf, sha("b")))]).toEqual([[png], [png]]);
+  });
+
+  test("那个文件夹自己是个链接：链接那头什么都不删", async () => {
+    await using deck = Stills.with(demo());
+    const there = join(deck.tmp, "there"), png = `${"a".repeat(40)}-800x400.png`;
+    mkdirSync(there);
+    writeFileSync(join(there, png), "x");
+    symlinkSync(there, shelfOf(deck));
+    deck.runOk("build");
+    expect(readdirSync(there)).toContain(png);
   });
 });
 
