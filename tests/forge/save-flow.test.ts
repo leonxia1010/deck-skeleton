@@ -612,6 +612,21 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       expect(desk.blocks("next").slice(HAD.next).map(b => b.image)).toEqual(["assets/stay.svg"]);
     }));
 
+  test("从别的稿子粘来的图，没保存就拖一张新图换掉它：assets/ 里只留新的那张", () =>
+    bringing(["pic"], async (desk, [id]) => {
+      expect(kept(desk, "theirs.svg")).toEqual(["theirs.svg"]);
+      const before = await tab.unsaved();
+      await tab.holdPicture("mine.svg", drawing("mine.svg"), "image/svg+xml");
+      await tab.dropOn(id!);
+      await until("图换上了", async () => (await tab.unsaved()) > before);
+      await tab.settled();
+      await tab.save();
+      await tab.saved();
+      await until("用不上的收走", async () => kept(desk, "theirs.svg").length === 0);
+      expect(kept(desk, "mine.svg", "logo.svg")).toEqual(["mine.svg", "logo.svg"]);
+      expect(desk.blocks("next").slice(HAD.next).map(b => b.image)).toEqual(["assets/mine.svg"]);
+    }));
+
   test("服务说改名做不成、页面还在核对有哪些页：这一步不算完；一完就说得出为什么", () =>
     withDesk(
       async desk => {
