@@ -16,7 +16,7 @@ function breakLines(...roots: ParentNode[]): void {
   const host = globalThis as Host;
   const sources = (host.forgeLineSource ??= new WeakMap<Element, string>());
 
-  const range = document.createRange();
+  const range = document.createRange(), wholes = new Intl.Segmenter("zh", { granularity: "grapheme" });
 
   function collect(paragraph: Element): Item[] {
     const out: Item[] = [];
@@ -61,6 +61,11 @@ function breakLines(...roots: ParentNode[]): void {
     if (NO_START.test(b.char) || NO_END.test(a.char)) return false;
     if (SPACE.test(a.char)) return !SPACE.test(b.char);
     return CJK.test(a.char) || CJK.test(b.char);
+  }
+
+  function endsOf(glyphs: readonly Glyph[]): Set<number> {
+    const text = glyphs.map(({ atomic, char }) => (atomic ? "\n" : char)).join("");
+    return new Set(Array.from(wholes.segment(text), ({ index, segment }) => index + segment.length - 1));
   }
 
   function columnsOf(paragraph: HTMLElement): HTMLElement | null {
@@ -108,13 +113,19 @@ function breakLines(...roots: ParentNode[]): void {
       return over;
     };
     const flush = (): void => {
+      const ends = endsOf(segment);
       let start = 0;
       while (start < segment.length) {
         const index = endOfLine(start);
         if (index >= segment.length) break;
         let best = index - 1;
-        while (best >= start && !canBreakAfter(segment[best]!, segment[best + 1])) best--;
-        if (best < start) best = Math.max(start, index - 1);
+        while (best >= start && !(ends.has(best) && canBreakAfter(segment[best]!, segment[best + 1]))) best--;
+        if (best < start) {
+          best = Math.max(start, index - 1);
+          while (best > start && !ends.has(best)) best--;
+          while (!ends.has(best)) best++;
+        }
+        if (best === segment.length - 1) break;
         breaks.push(segment[best]!);
         start = best + 1;
         line++;

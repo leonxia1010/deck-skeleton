@@ -56,12 +56,13 @@ describe.skipIf(!hasChrome())("网页上的字在框里折行，和 PPTX 一样�
     await chrome?.close();
     cleanUp();
   });
-  async function shown(...blocks: Raw[]): Promise<Line[][]> {
-    const all: Line[][] = [];
+  async function shown(...given: (Raw | (() => Promise<unknown>))[]): Promise<Line[][]> {
+    const all: Line[][] = [], blocks = given.filter(one => typeof one !== "function"), looks = given.filter(one => typeof one === "function");
     await Desk.use(async desk => {
       await tab.visit(desk.url);
       await tab.settled();
       for (const [k] of blocks.entries()) all.push(await tab.run(LINES(`b${k}`)));
+      for (const look of looks) await look();
     }, dir => {
       largeDeck(dir, { pages: 1, blocks: 1 });
       const list = blocks.map((block, k) => ({ id: `b${k}`, st: `Arial, ${SIZE}pt, #tx1`, ...block }));
@@ -87,6 +88,18 @@ describe.skipIf(!hasChrome())("网页上的字在框里折行，和 PPTX 一样�
     expect(lines!.filter(one => one.top < top || one.bottom > top + height)).toEqual([]);
     expect(lines!.filter(one => one.top < half && one.bottom > half)).toEqual([]);
     expect([lines!.some(one => one.bottom < half), lines!.some(one => one.top > half)]).toEqual([true, true]);
+  }, 30_000);
+
+  test("窄框里折行不切开一个字：表情、国旗、带音符的字母、带浊点的假名都是整个的", async () => {
+    const narrow = [100, 60, 26, 400] as const, family = "👨‍👩‍👧‍👦", signs = ["😀", family, "🇨🇳", "👍🏽", "❤️", "1️⃣", "e\u0301"], marked = "か\u3099";
+    const texts: [string, Box, string][] = [[signs.join(""), narrow, "20pt"], [`go${family.repeat(12)}`, FLAT, "20pt"], [marked.repeat(20), FLAT, "12pt"], [`${marked.repeat(5)}，`, [100, 60, 30, 400], "12pt"]];
+    const breaks = `[...window.DECK.current().el.querySelectorAll('.b:not([data-master]) .p')].map(p => { const lines = ['']; const walk = document.createTreeWalker(p); while (walk.nextNode()) { if (walk.currentNode.nodeName === 'BR') lines.push(''); else if (walk.currentNode.nodeType === 3) lines[lines.length - 1] += walk.currentNode.data; } return lines; })`;
+    let seen: string[][] = [];
+    await shown(...texts.map(([tbox, bbox, size]) => ({ tbox, bbox, st: `Arial, ${size}, #tx1` })), async () => (seen = await tab.run(breaks)));
+    const cut = (text: string) => [...new Intl.Segmenter("zh").segment(text)].map(({ segment }) => segment);
+    texts.forEach(([text], k) => expect(seen[k]!.flatMap(cut)).toEqual(cut(text)));
+    expect(seen[0]).toEqual(signs);
+    for (const lines of seen) expect(lines.length).toBeGreaterThan(1);
   }, 30_000);
 
   test("从右到左的字：在词和词之间折行，都在框里；竖排、带项目符号也一样", async () => {
