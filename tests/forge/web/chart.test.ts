@@ -59,6 +59,85 @@ describe("forge 画成网页：图表", () => {
     expect(Math.round(radius("pie", { position: "top" }) * 2)).toBe(176);
   });
 
+  type Rect = Readonly<{ x: number; y: number; w: number; h: number; fill: string }>;
+  const drawn = (chart: JsonObject) => {
+    const { sections: [html], warnings } = deck([{ chart, chart_engine: "mso", bbox: [0, 0, 300, 200], st: "8pt" }]);
+    const bars = select(html!, "rect").map(({ attrs }): Rect => ({ x: Number(attrs.x), y: Number(attrs.y), w: Number(attrs.width), h: Number(attrs.height), fill: attrs.fill! })).filter(({ w, h }) => Math.max(w, h) > 10);
+    return { html: html!, warnings, bars, of: (accent: number) => bars.filter(({ fill }) => fill === `var(--accent${accent})`), texts: select(html!, "text") };
+  };
+  const mixed = { table: [["k", "A", "B"], ["x", 4, 2], ["y", -2, 6]] };
+
+  test("堆叠的柱子一段接一段：正数往上摞，负数往下摞，轴按摞起来的总数定", () => {
+    const { of, texts } = drawn({ type: "bar", stacked: true, data: mixed }), [ax, ay] = of(1) as [Rect, Rect], [bx, by] = of(2) as [Rect, Rect];
+    expect([bx.x, bx.w]).toEqual([ax.x, ax.w]);
+    expect(bx.y + bx.h).toBeCloseTo(ax.y, 1);
+    expect(by.y + by.h).toBeCloseTo(ay.y, 1);
+    expect(ax.y + ax.h).toBeCloseTo(ay.y, 1);
+    expect(ax.h / bx.h).toBeCloseTo(2, 1);
+    expect(texts.map(({ text }) => text)).toEqual(expect.arrayContaining(["-3", "7"]));
+  });
+
+  test("百分百堆叠：每根一样高，轴写百分数；标签写原来的数，摆在正中，写了 outside 也一样", () => {
+    const { bars, texts } = drawn({ type: "bar", stacked: "percent", data: { table: [["k", "A", "B"], ["x", 3, 1], ["y", 10, 10]] }, series: [{ value: "A", labels: { position: "outside" } }, "B"] });
+    const tall = (x: number) => bars.filter(bar => bar.x === x).reduce((sum, { h }) => sum + h, 0), [first, second] = [...new Set(bars.map(({ x }) => x))] as [number, number];
+    expect(tall(first)).toBeCloseTo(tall(second), 1);
+    expect(texts.map(({ text }) => text)).toEqual(expect.arrayContaining(["0%", "100%", "3", "10"]));
+    const ends = (values: number[][]) => { const shown = drawn({ type: "bar", stacked: "percent", data: { table: [["k", "A", "B"], ...values.map(row => ["x", ...row])] } }).texts.map(({ text }) => text).filter(text => text.endsWith("%")).map(text => parseInt(text)); return [Math.min(...shown), Math.max(...shown)]; };
+    expect([ends([[1, 3]]), ends([[-1, 3]]), ends([[-1, -3]])]).toEqual([[0, 100], [-40, 100], [-100, 0]]);
+    const label = texts.find(({ text }) => text === "3")!, bar = bars.find(({ fill }) => fill === "var(--accent1)")!;
+    expect(Number(label.attrs.y)).toBeCloseTo(bar.y + bar.h / 2, 1);
+  });
+
+  test("横条图：第一个类别在最下面，长短按数走，负数往左；类别写在左边，数写在下面", () => {
+    const { of, texts } = drawn({ type: "bar", horizontal: true, data: mixed }), [ax, ay] = of(1) as [Rect, Rect], [bx] = of(2) as [Rect];
+    expect(ax.y).toBeGreaterThan(ay.y);
+    expect(ax.y).toBeGreaterThan(bx.y);
+    expect(ax.w / bx.w).toBeCloseTo(2, 1);
+    expect(ay.x + ay.w).toBeCloseTo(ax.x, 1);
+    expect(ax.h).toBeCloseTo(bx.h, 1);
+    const spot = (name: string) => texts.find(({ text }) => text === name)!.attrs;
+    expect(Number(spot("x").x)).toBeLessThan(ax.x);
+    expect(Number(spot("0").y)).toBeGreaterThan(ax.y + ax.h);
+  });
+
+  test("图例在旁边时的先后和柱子摆的先后一致，在下面时照数据的顺序", () => {
+    const order = (chart: JsonObject) => drawn({ type: "bar", data: mixed, ...chart }).texts.filter(({ text }) => ["A", "B"].includes(text)).map(({ text }) => text).join("");
+    expect([order({}), order({ stacked: true }), order({ horizontal: true }), order({ horizontal: true, stacked: true })]).toEqual(["AB", "BA", "BA", "AB"]);
+    expect(order({ stacked: true, legend: { position: "bottom" } })).toBe("AB");
+  });
+
+  test("网格线画在柱子下面，横条图里是竖的；不写就没有", () => {
+    const grey = (chart: JsonObject) => select(drawn({ type: "bar", data: mixed, ...chart }).html, 'line[stroke="#D9D9D9"]').map(({ attrs }) => attrs);
+    expect(grey({})).toEqual([]);
+    const flat = grey({ axes: { y: { grid: true } } }), upright = grey({ horizontal: true, axes: { y: { grid: true } } });
+    expect(flat.length).toBeGreaterThan(2);
+    expect(flat.every(({ y1, y2 }) => y1 === y2)).toBe(true);
+    expect(upright.length).toBeGreaterThan(2);
+    expect(upright.every(({ x1, x2 }) => x1 === x2)).toBe(true);
+    const { html } = drawn({ type: "bar", data: mixed, axes: { y: { grid: "#FF0000", show: false } } });
+    expect(html.indexOf('stroke="#FF0000"')).toBeGreaterThan(0);
+    expect(html.indexOf('stroke="#FF0000"')).toBeLessThan(html.lastIndexOf('fill="var(--accent1)"'));
+  });
+
+  test("折线上的标记点：每个点一个，图例里也有一个；九种符号都画得出来", () => {
+    const table = [["k", "A"], ["x", 1], ["y", 2]], legend = { show: true };
+    const [dot] = select(drawn({ type: "line", legend, data: { table }, series: [{ value: "A", marker: true }] }).html, "circle");
+    expect(dot!.attrs).toMatchObject({ r: "2.5", fill: "var(--accent1)", stroke: "var(--accent1)" });
+    const plain = drawn({ type: "line", legend, data: { table } }).html;
+    const marks = (html: string) => ["circle", "path", "rect"].reduce((sum, tag) => sum + select(html, tag).length, 0);
+    for (const symbol of ["circle", "square", "diamond", "triangle", "x", "plus", "star", "dash", "dot"]) {
+      const { html, warnings } = drawn({ type: "line", legend, data: { table }, series: [{ value: "A", marker: { symbol, size: 8, fill: "#FFFFFF" } }] });
+      expect([symbol, marks(html) - marks(plain), warnings]).toEqual([symbol, 3, []]);
+    }
+  });
+
+  test("用错地方的键打印注意，图照样画", () => {
+    expect(drawn({ type: "line", stacked: true, data: mixed }).warnings).toEqual(["[slide 1] blocks/0: chart stacked only works on bar and column; ignored for line"]);
+    expect(drawn({ type: "bar", stacked: "all", data: mixed }).warnings).toEqual([`[slide 1] blocks/0: chart stacked must be true or "percent", not 'all'; ignored`]);
+    expect(drawn({ type: "bar", data: mixed, series: [{ value: "A", marker: true }] }).warnings).toEqual(["[slide 1] blocks/0: series marker only works on line; ignored"]);
+    expect(drawn({ type: "line", data: mixed, series: [{ value: "A", marker: { symbol: "heart" } }] }).warnings[0]).toContain("marker symbol 'heart' is not one of circle, square");
+  });
+
   test("画不了的图表引擎画成占位框并报出来", () => {
     const rendered = deck([{ chart: { mark: "bar" }, bbox: [0, 0, 100, 100] }]);
     expect(select(rendered.sections[0]!, ".ph")[0]!.text).toBe("chart (vega_lite)");

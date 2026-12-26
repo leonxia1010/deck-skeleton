@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { findAll, FIXTURES, shapes, text } from "../forge.ts";
+import { find, findAll, FIXTURES, shapes, text } from "../forge.ts";
 import { REPO, spawn, tempDir } from "../harness.ts";
 import { drawn, exportDeck, FORGE_CLI, importDeck, type Imported, moves, type Raw, roundTrip } from "../roundtrip.ts";
+import { only } from "./web/web.ts";
 import { box, frame, picture, rel, sp, withSlides, words, xfrm } from "../slides.ts";
 import { BRAND, editTemplate, NIGHT, PNG_BASE64, twoMasters } from "../template.ts";
 
@@ -74,6 +75,11 @@ function made(...slides: Parameters<typeof withSlides>): Imported {
   expect(back.err).toBe("");
   expect(back.code).toBe(0);
   return back;
+}
+
+function importAgain({ dir }: Imported): Imported {
+  exportDeck(dir);
+  return importDeck(join(dir, "internal.pptx"));
 }
 
 const holder = (id: number, name: string, ph: string, body: string, look = "") => sp(id, name, look, body, `<p:ph ${ph}/>`);
@@ -213,16 +219,67 @@ describe("表格", () => {
     const [banded, plain] = back.pages.map(page => page.zh.blocks[0]);
     expect(banded).toEqual({
       id: "b7",
-      table: [
-        { tr: ["城市", "新店"], fill: "#accent1", st: "18pt, bold, #bg1", bw_bottom: 3 },
-        { tr: ["上海", "4"], fill: "#accent3", st: "18pt, #tx1", bw_bottom: 1 },
-        { tr: [{ text: "杭州", fill: "#accent6" }, { text: "2", fill: "#accent2" }], st: "18pt, #tx1", bw_bottom: 1 },
-      ],
-      bbox: [40, 60, 300, 90], col_widths: [200, 100], row_heights: [30, 30, 30], stroke: "#bg1", bw_left: 1, bw_right: 1, bw_top: 1,
+      table: [["城市", "新店"], ["上海", "4"], [{ text: "杭州", fill: "#accent6" }, "2"]],
+      bbox: [40, 60, 300, 90], col_widths: [200, 100], row_heights: [30, 30, 30], st: "18pt",
+      table_style: {
+        all: { fill: "#accent2", st: "#tx1", stroke: "#bg1", bw_left: 1, bw_right: 1, bw_top: 1, bw_bottom: 1, bw_inside_h: 1, bw_inside_v: 1 },
+        odd_rows: { fill: "#accent3" },
+        first_row: { fill: "#accent1", st: "bold, #bg1", stroke: "#bg1", bw_bottom: 3 },
+      },
     });
+    const tones = findAll(exportDeck(back.dir).slides[0], ".//a:tr").map(row => findAll(row, "a:tc").map(tc => find(tc, "a:tcPr/a:solidFill/a:schemeClr")!.getAttribute("val")));
+    expect(tones).toEqual([["accent1", "accent1"], ["accent3", "accent3"], ["accent6", "accent2"]]);
     expect(plain.table[0]).toEqual(["城市", "新店"]);
     expect(back.out).toContain("第 2 页里的「没样式」用的表格样式没有写在文件里，样式里的底色、边线和粗体没搬");
     expect(back.out).not.toContain("第 1 页里的「门店」用的表格样式");
+  });
+
+  test("PowerPoint 默认的表格样式没写在文件里也搬得过来，六种主题色都认；开关开了哪几个就搬哪几块", () => {
+    const rows = [["城市", "新店"], ["上海", "4"], ["杭州", "2"], ["合计", "6"]].map(row => row.map(text => cell(text)));
+    const plain = (flags: string, id: string) => ({ shapes: frame(7, "表", [40, 60, 300, 120], TABLE, grid(`${flags}><a:tableStyleId>${id}</a:tableStyleId>`, [200, 100], rows)) });
+    const back = made([
+      plain(' firstRow="1" bandRow="1"', "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"),
+      plain(' firstRow="1" lastRow="1" firstCol="1" lastCol="1" bandCol="1"', "{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}"),
+      plain(' firstRow="1" bandRow="1"', "{2D5ABB26-0587-4C30-8999-92F81FD0307C}"),
+    ]);
+    const [first, second, none] = back.pages.map(page => page.zh.blocks[0]);
+    expect(Object.keys(first.table_style)).toEqual(["all", "odd_rows", "first_row"]);
+    expect(first.table_style.first_row).toEqual({ fill: "#accent1", st: "bold, #bg1", stroke: "#bg1", bw_bottom: 3 });
+    expect(Object.keys(second.table_style)).toEqual(["all", "odd_cols", "last_col", "first_col", "last_row", "first_row"]);
+    expect(second.table_style.last_row).toEqual({ fill: "#accent3", st: "bold, #bg1", stroke: "#bg1", bw_top: 3 });
+    expect(none.table_style).toBeUndefined();
+    expect(noted(back)).toEqual(["第 3 页里的「表」用的表格样式没有写在文件里，样式里的底色、边线和粗体没搬"]);
+    expect(noted(importAgain(back))).toEqual([]);
+  });
+
+  test("自己定义的样式：四个角、整张表的底和叠在上面的半透明条纹、去掉的线、格里关掉的粗体；斜线点名", () => {
+    const own = `<a:tblStyle styleId="{AAAA0000-0000-0000-0000-000000000003}" styleName="自己的"><a:tblBg><a:fill><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:fill></a:tblBg><a:wholeTbl><a:tcStyle><a:tcBdr>${border("insideH", "tx2", 1)}${border("tl2br", "tx2", 1)}</a:tcBdr></a:tcStyle></a:wholeTbl><a:band1H><a:tcStyle><a:fill><a:solidFill><a:srgbClr val="FFFFFF"><a:alpha val="20000"/></a:srgbClr></a:solidFill></a:fill></a:tcStyle></a:band1H><a:firstRow><a:tcTxStyle b="on"/><a:tcStyle/></a:firstRow><a:nwCell><a:tcStyle><a:fill>${scheme("accent4")}</a:fill></a:tcStyle></a:nwCell></a:tblStyle>`;
+    const thin = cell("上海").replace("<a:rPr", '<a:rPr b="0"'), light = cell("新店").replace("<a:rPr", '<a:rPr b="0"');
+    const back = made(
+      [{ shapes: frame(7, "表", [40, 60, 300, 60], TABLE, grid(' firstRow="1" firstCol="1" bandRow="1"><a:tableStyleId>{AAAA0000-0000-0000-0000-000000000003}</a:tableStyleId>', [200, 100], [[cell("城市"), light], [thin, cell("4", '><a:lnT w="12700"><a:noFill/></a:lnT></a:tcPr>')]])) }],
+      undefined,
+      { "ppt/tableStyles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="">${own}</a:tblStyleLst>` },
+    );
+    const [block] = back.pages[0]!.zh.blocks;
+    expect(block.table_style).toEqual({ all: { fill: "#000000", stroke: "#tx2", bw_inside_h: 1 }, odd_rows: { fill: "#333333" }, first_col: {}, first_row: { st: "bold" }, top_left: { fill: "#accent4" } });
+    expect(block.table[0][1]).toEqual({ text: "新店", st: "18pt, #tx1, -bold" });
+    expect(block.table[1]).toMatchObject({ st: "18pt, #tx1", tr: ["上海", { text: "4", bw_top: 0 }] });
+    expect(noted(back)).toEqual(["第 1 页里的「表」的样式里格里的斜线没搬"]);
+  });
+
+  test("样式跟着表格走：页面上加一行，条纹接着排，合计行还在最后；网页和 PPTX 一样", () => {
+    const style = { all: { fill: "#accent2", bw_inside_h: 1, stroke: "#FF0000" }, odd_rows: { fill: "#accent3" }, first_row: { fill: "#accent1", st: "bold" }, last_row: { fill: "#accent4", bw_top: 2 } };
+    const tones = (count: number) => {
+      const table = [["头"], ...Array.from({ length: count }, (_, k) => [`行 ${k + 1}`]), ["合计"]], blocks = [{ table, bbox: [0, 0, 100, 30 * table.length], col_widths: [100], row_heights: table.map(() => 30), table_style: style }];
+      const cells = findAll(roundTrip(page(blocks)).before.slides[0], ".//a:tc");
+      const web = only(blocks, "td").map(td => td.attrs.style!);
+      const shown = cells.map(tc => find(tc, "a:tcPr/a:solidFill/a:schemeClr")!.getAttribute("val")!);
+      expect(web.map(css => /background:var\(--(\w+)\)/.exec(css)![1]!)).toEqual(shown);
+      expect(web.map(css => /border-top:([^;]+)/.exec(css)![1]!)).toEqual(["none", ...Array(count).fill("2px solid #FF0000"), "4px solid #FF0000"]);
+      return shown;
+    };
+    expect(tones(2)).toEqual(["accent1", "accent3", "accent2", "accent4"]);
+    expect(tones(3)).toEqual(["accent1", "accent3", "accent2", "accent3", "accent4"]);
   });
 
   test("一格几种线色、虚线、竖排的字：照能写的写，点名改了什么", () => {
@@ -266,13 +323,14 @@ describe("PowerPoint 自己的图表", () => {
         series: [{ value: "门店", fill: "#FF0000", points: [{ index: 1, fill: "#00FF00" }], labels: { position: "inside", format: "0.0" } }, "门店 2", { value: "系列 3", fill: "#00FFFFFF" }],
         bar_gap: 80,
         legend: { position: "bottom" },
-        axes: { y: { max: 20 } },
+        axes: { y: { grid: "#898989", max: 20 } },
       },
       bbox: [100, 123.76, 400, 176.24],
       st: "11pt, #tx1",
     });
     expect(title).toEqual({ id: "b5_2", tbox: "新店数", bbox: [100, 100, 400, 23.76], alignment: "center", v_alignment: "center", st: "13.2pt, #tx1" });
-    for (const said of ["「图」有两组数据都叫「门店」，后一组改叫「门店 2」", "「图」这张图表里的网格线没搬"]) expect(back.out).toContain(said);
+    expect(back.out).toContain("「图」有两组数据都叫「门店」，后一组改叫「门店 2」");
+    expect(back.out).not.toContain("网格线");
     expect(back.out).toContain("第 1 页：搬了 3 块");
   });
 
@@ -290,8 +348,8 @@ describe("PowerPoint 自己的图表", () => {
   test("forge 画不出的几种：点名是哪种图，放虚线框，旁边的块不受影响", () => {
     const ser = (n: number) => `<c:ser><c:idx val="${n}"/>${strings("cat", ["甲"])}${numbers("val", ["3"])}</c:ser>`;
     const plots: readonly (readonly [plot: string, why: string])[] = [
-      [`<c:barChart><c:barDir val="bar"/>${ser(0)}</c:barChart>`, "横条图"],
-      [`<c:barChart><c:barDir val="col"/><c:grouping val="stacked"/>${ser(0)}${ser(1)}</c:barChart>`, "堆叠的图表"],
+      [`<c:lineChart><c:grouping val="stacked"/>${ser(0)}${ser(1)}</c:lineChart>`, "堆叠的折线图"],
+      [`<c:areaChart><c:grouping val="percentStacked"/>${ser(0)}${ser(1)}</c:areaChart>`, "堆叠的面积图"],
       [`<c:scatterChart>${ser(0)}</c:scatterChart>`, "散点图"],
       [`<c:barChart><c:barDir val="col"/>${ser(0)}</c:barChart><c:lineChart>${ser(1)}</c:lineChart>`, "几种图叠在一起的图表"],
       ['<c:barChart><c:barDir val="col"/></c:barChart>', "没有数据的图表"],
@@ -301,7 +359,55 @@ describe("PowerPoint 自己的图表", () => {
       expect(back.out).toContain(`没搬：第 ${k + 1} 页的「图」，${why}`);
       expect(back.pages[k]!.zh.blocks).toMatchObject([{ rect: `${why}「图」没搬过来`, bbox: [100, 100, 400, 200], for: ["internal"] }, { bbox: [10, 10, 50, 20] }]);
     });
-    expect(back.pages[5]!.zh.blocks[0].chart.type).toBe("bar");
+    expect(back.pages[5]!.zh.blocks[0].chart).toMatchObject({ type: "bar", stacked: true });
+  });
+
+  const QUIET = AXES.replace("<c:majorGridlines/>", "").replaceAll('<c:delete val="0"/>', '<c:delete val="0"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/>');
+  const TITLED = '<c:autoTitleDeleted val="1"/>';
+  const two = [0, 1].map(n => `<c:ser><c:idx val="${n}"/>${strings("tx", [["直营", "加盟"][n]!])}${strings("cat", ["甲", "乙"])}${numbers("val", ["3", "-1"])}</c:ser>`).join("");
+
+  test("横条图、堆叠的、百分百堆叠的柱状图和横条图都搬，转出去再导进来一个字不差", () => {
+    const bars = (way: string, grouping: string, overlap: string, axes = QUIET) => chartPart(`<c:barChart><c:barDir val="${way}"/><c:grouping val="${grouping}"/>${two}${overlap && `<c:overlap val="${overlap}"/>`}</c:barChart>${axes}`, TITLED);
+    const percent = QUIET.replace(/(<c:valAx>.*?<c:delete val="0"\/>)/, '$1<c:numFmt formatCode="0%" sourceLinked="0"/>');
+    const back = charts([bars("bar", "clustered", ""), bars("col", "stacked", "100"), bars("bar", "stacked", "100"), bars("col", "percentStacked", "100", percent), bars("bar", "percentStacked", "100"), bars("col", "stacked", "50"), bars("bar", "stacked", ""), bars("col", "clustered", "-20").replace('<c:grouping val="clustered"/>', "")]);
+    const said = (raw: Raw) => { const { horizontal, stacked } = raw.zh.blocks[0].chart; return [horizontal, stacked]; };
+    expect(back.pages.map(said)).toEqual([[true, undefined], [undefined, true], [true, true], [undefined, "percent"], [true, "percent"], [undefined, true], [true, true], [undefined, undefined]]);
+    expect(noted(back)).toEqual([6, 7, 8].map(n => `第 ${n} 页里的「图」这张图表里的柱子之间的重叠或间隔没搬`));
+    const again = importAgain(back);
+    expect(noted(again)).toEqual([]);
+    expect(again.pages.map(raw => raw.zh.blocks[0].chart)).toEqual(back.pages.map(raw => raw.zh.blocks[0].chart));
+  });
+
+  test("网格线：颜色照原稿，没写的用 PowerPoint 默认的灰；次要的、类别轴上的、虚的、粗的点名", () => {
+    const axes = (value: string, category = "") => QUIET.replace(/(<c:valAx>.*?<c:delete val="0"\/>)/, `$1${value}`).replace('<c:delete val="0"/>', `<c:delete val="0"/>${category}`);
+    const lines = (tag: string, look = "") => `<c:${tag}>${look && `<c:spPr>${look}</c:spPr>`}</c:${tag}>`, thin = `<a:ln w="9525">${scheme("accent2")}</a:ln>`;
+    const cases: readonly (readonly [axes: string, grid: string | undefined, said: string | null])[] = [
+      [axes(""), undefined, null],
+      [axes(lines("majorGridlines")), "#898989", null],
+      [axes(lines("majorGridlines", thin)), "#accent2", null],
+      [axes(lines("majorGridlines", "<a:ln><a:noFill/></a:ln>")), undefined, null],
+      [axes(lines("majorGridlines", thin.replace("9525", "25400"))), "#accent2", "网格线的粗细和虚线"],
+      [axes(lines("majorGridlines", thin.replace("</a:ln>", '<a:prstDash val="dash"/></a:ln>'))), "#accent2", "网格线的粗细和虚线"],
+      [axes(lines("majorGridlines") + lines("minorGridlines")), "#898989", "次要网格线"],
+      [axes("", lines("majorGridlines")), undefined, "类别轴上的网格线"],
+    ];
+    const back = charts(cases.map(([axis]) => chartPart(`<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${two}</c:barChart>${axis}`, TITLED)));
+    expect(back.pages.map(raw => raw.zh.blocks[0].chart.axes?.y?.grid)).toEqual(cases.map(([, color]) => color));
+    expect(noted(back)).toEqual(cases.flatMap(([, , said], k) => (said ? [`第 ${k + 1} 页里的「图」这张图表里的${said}没搬`] : [])));
+    expect(noted(importAgain(back))).toEqual([]);
+  });
+
+  test("手写的图表和表格样式：转成 PPTX、导进来、再转一遍，两份对得上", () => {
+    const data = { table: [["", "直营", "加盟"], ["一季度", 8, -3], ["二季度", 9, 4]] }, at = [40, 40, 400, 240], st = "11pt, #tx1";
+    const [zh] = same(page([
+      { chart: { type: "bar", horizontal: true, stacked: true, data, series: [{ value: "直营", labels: { position: "outside" } }, "加盟"], axes: { y: { grid: true } } }, bbox: at, st },
+      { chart: { type: "column", stacked: "percent", data, axes: { y: { grid: "#40accent1", show: false } } }, bbox: at, st },
+      { chart: { type: "line", data, series: [{ value: "直营", marker: true }, { value: "加盟", fill: "#FF0000", marker: { symbol: "diamond", size: 9, fill: "#bg1", stroke: "none" } }] }, bbox: at, st },
+      { table: [["城市", "新店"], ["上海", "4"]], bbox: [40, 300, 300, 60], col_widths: [200, 100], row_heights: [30, 30], st, table_style: { all: { bw_inside_h: 1, stroke: "#tx2" }, first_row: { fill: "#accent1", st: "bold, #bg1" } } },
+    ]));
+    expect(zh!.blocks[0].chart).toMatchObject({ horizontal: true, stacked: true, axes: { y: { grid: "#D9D9D9" } } });
+    expect(zh!.blocks[1].chart).toMatchObject({ stacked: "percent", axes: { y: { grid: "#40accent1", show: false } } });
+    expect(zh!.blocks[2].chart.series).toEqual([{ value: "直营", marker: true }, { value: "加盟", fill: "#FF0000", marker: { symbol: "diamond", size: 9, fill: "#bg1", stroke: "none" } }]);
   });
 });
 
@@ -445,20 +551,27 @@ describe("原稿里的东西，要么搬过来，要么在清单里点名", () =
     ]);
   });
 
-  test("图表：炸开的块、线上的标记点、别的认不出的都点名；普通的图表不出声", () => {
+  test("图表：炸开的块、画不出的标记点、别的认不出的都点名；普通的图表不出声；标记点照原稿搬", () => {
     const pie = (inside = "") => `<c:pieChart><c:varyColors val="1"/><c:ser><c:idx val="0"/>${inside}${strings("cat", ["甲", "乙"])}${numbers("val", ["3", "1"])}</c:ser></c:pieChart>`;
     const line = (inside: string, tail = "") => `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/><c:ser><c:idx val="0"/>${inside}${strings("cat", ["甲", "乙"])}${numbers("val", ["3", "1"])}</c:ser>${tail}<c:axId val="1"/><c:axId val="2"/></c:lineChart>${AXES.replace("<c:majorGridlines/>", "").replaceAll('<c:delete val="0"/>', '<c:delete val="0"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/>')}`;
     const none = '<c:autoTitleDeleted val="1"/>', bare = '<c:marker><c:symbol val="none"/></c:marker>';
-    const cases: readonly (readonly [plot: string, said: string | null])[] = [
+    const sign = (inside: string) => `<c:marker>${inside}</c:marker>`, dotted = (inside: string) => `<c:dPt><c:idx val="0"/>${sign(inside)}<c:bubble3D val="0"/></c:dPt>`;
+    const cases: readonly (readonly [plot: string, said: string | null, marker?: unknown])[] = [
       [pie(), null],
       [pie('<c:explosion val="25"/>'), "炸开的块"],
       [pie('<c:dPt><c:idx val="0"/><c:explosion val="25"/></c:dPt>'), "炸开的块"],
       [line(bare, '<c:marker val="1"/>'), null],
-      [line("", '<c:marker val="1"/>'), "线上的标记点"],
-      [line('<c:marker><c:symbol val="circle"/></c:marker>'), "线上的标记点"],
+      [line("", '<c:marker val="1"/>'), null, { symbol: "diamond" }],
+      [line(sign('<c:symbol val="circle"/>')), null, true],
+      [line(sign(`<c:symbol val="square"/><c:size val="9"/><c:spPr>${scheme("bg1")}<a:ln w="9525"><a:noFill/></a:ln></c:spPr>`)), null, { symbol: "square", size: 9, fill: "#bg1", stroke: "none" }],
+      [line(sign('<c:symbol val="picture"/>')), "用图片做的标记点（画成了圆点）", true],
+      [line(sign(`<c:symbol val="circle"/><c:spPr><a:ln w="28575">${scheme("accent1")}</a:ln></c:spPr>`)), "标记点边线的粗细和虚线", true],
+      [line(sign('<c:symbol val="circle"/>') + dotted('<c:symbol val="circle"/>')), null, true],
+      [line(sign('<c:symbol val="circle"/>') + dotted('<c:symbol val="star"/>')), "单独改过的标记点", true],
       [line(`${bare}<c:riddle/>`), "「riddle」这项设置"],
     ];
     const back = charts(cases.map(([plot]) => chartPart(plot, none)));
+    expect(back.pages.map(raw => raw.zh.blocks[0].chart.series?.[0].marker)).toEqual(cases.map(([, , marker]) => marker));
     expect(noted(back)).toEqual(cases.flatMap(([, said], k) => (said === null ? [] : [`第 ${k + 1} 页里的「图」这张图表里的${said}没搬`])));
   });
 

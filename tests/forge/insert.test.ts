@@ -196,6 +196,29 @@ describe.skipIf(!hasChrome())("forge 版往页面里加东西、改它的样子�
       expect([table.length, table[0].tr]).toEqual([4, ["城市", "", ""]]);
     }));
 
+  test("带样式的表格：选中整张加一行，加在合计行上面，条纹接着排；在合计行的空格里打字，一边打就是合计的写法", () =>
+    withDeck(async dir => {
+      await pick("styled");
+      await settled();
+      await ui.command("table-row-add-typing");
+      await settled();
+      expect(await run(`[...window.DECK.current().el.querySelectorAll('.b[data-id="styled"] td:first-child')].map(td => getComputedStyle(td).backgroundColor)`)).toEqual(["rgb(1, 1, 1)", "rgb(3, 3, 3)", "rgb(2, 2, 2)", "rgb(4, 4, 4)"]);
+      await twice("styled");
+      const [x, y] = (await run(`(() => { const r = window.DECK.current().el.querySelector('.b[data-id="styled"] [data-cell="3,1"]').closest('td').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`)) as [number, number];
+      for (const clickCount of [1, 2]) for (const kind of ["mousePressed", "mouseReleased"]) await chrome.call("Input.dispatchMouseEvent", { type: kind, x, y, button: "left", clickCount }, session);
+      await until("进到合计行里", () => run(`!!document.querySelector('[data-cell="3,1"] .ed-cur, [data-cell="3,1"].ed-cur')`) as Promise<boolean>);
+      await type("9");
+      expect([await styled("styled", '[data-cell="3,1"] .p', "color"), await styled("styled", '[data-cell="3,1"] .p', "fontWeight")]).toEqual(["rgb(255, 0, 0)", "700"]);
+      await key("Escape");
+      await save();
+      const { table } = block(dir, "styled");
+      expect([table.length, table[0], table[1], table[3]]).toEqual([4, ["城市", "新店"], ["上海", "4"], ["合计", "9"]]);
+    }, dir => {
+      const page = JSON.parse(source(dir)), table_style = { all: { fill: "#020202" }, odd_rows: { fill: "#030303" }, first_row: { fill: "#010101" }, last_row: { fill: "#040404", st: "bold, #FF0000" } };
+      page.zh.blocks.push({ id: "styled", table: [["城市", "新店"], ["上海", "4"], ["合计", ""]], bbox: [60, 300, 300, 90], col_widths: [150, 150], row_heights: [30, 30, 30], st: "14pt", table_style });
+      writeFileSync(join(dir, "pages", PAGE), JSON.stringify(page));
+    }));
+
   test("从电脑里挑一张图：存进 assets，按原比例放在页面中间；撤掉就没有了；不是图片的文件不收", () =>
     withDeck(async dir => {
       const mine = join(tempDir("forge-insert-pick-"), "门店.svg"), before = readdirSync(join(dir, "assets"));

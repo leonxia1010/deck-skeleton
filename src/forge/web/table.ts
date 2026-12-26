@@ -1,15 +1,15 @@
-import { type Context, child, get, margin as marginOf, OOXML_DEFAULT_MARGIN, paint, resolveBbox, textDefaults, warn } from "../../pptx/context.ts";
+import { type Borders, bordersOf, cellContext, checkStyle } from "../../pptx/blocks/table.ts";
+import { type Context, get, margin as marginOf, OOXML_DEFAULT_MARGIN, paint, resolveBbox, textDefaults, warn } from "../../pptx/context.ts";
 import { item, iterate, len, lookup, toInt, truthy } from "../../python.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../../pptx/schema.ts";
+import { regionsAt, type Side } from "../../pptx/table-style.ts";
 import type { Part, Web } from "./blocks.ts";
 import { colorCss, escapeHtml, paintCss, px } from "./paint.ts";
 import { paragraphsHtml } from "./text.ts";
-import { isGradient } from "../../pptx/color.ts";
+import { isGradient, type Paint } from "../../pptx/color.ts";
 
 const SIDES = ["left", "right", "top", "bottom"] as const;
 const ANCHOR: Readonly<Record<string, string>> = { top: "top", center: "middle", middle: "middle", bottom: "bottom" };
-
-type Side = (typeof SIDES)[number];
 
 function isNumber(value: Json | undefined): value is number | boolean {
   return typeof value === "number" || typeof value === "boolean";
@@ -19,15 +19,6 @@ function sizes(block: Block, name: string, count: number, whole: number): number
   const given = block[name] ?? null;
   if (Array.isArray(given) && given.length === count && given.every(isNumber)) return given.map(Number);
   return Array.from({ length: count }, () => whole / count);
-}
-
-function borderWidths(node: JsonObject): Partial<Record<Side, number>> {
-  return Object.fromEntries(
-    SIDES.flatMap(side => {
-      const value = node[`bw_${side}`];
-      return isNumber(value) ? [[side, Number(value)]] : [];
-    }),
-  );
 }
 
 function content(value: Json): Json {
@@ -54,11 +45,9 @@ export function renderTable(block: Block, ctx: Context, web: Web): Part | null {
   }
   const widths = sizes(block, "col_widths", columnCount, bbox[2]);
   const heights = sizes(block, "row_heights", rows.length, bbox[3]);
+  checkStyle(block, ctx);
   const covered = new Set<string>();
-  const tableWidths = borderWidths(block);
   const body = rows.map(([values, rowNode], rowIndex) => {
-    const rowCtx = child(ctx, rowNode, `${ctx.path}/table/${rowIndex}`);
-    const rowWidths = { ...tableWidths, ...borderWidths(rowNode) };
     const cells: string[] = [];
     for (let column = 0; column < columnCount; column += 1) {
       if (covered.has(`${rowIndex},${column}`)) continue;
@@ -68,14 +57,16 @@ export function renderTable(block: Block, ctx: Context, web: Web): Part | null {
         cells.push("<td></td>");
         continue;
       }
-      const cellCtx = child(rowCtx, node, `${rowCtx.path}/tr/${column}`);
+      const regions = regionsAt(block.table_style, rows.length, columnCount, rowIndex, column), own = [block, rowNode, node];
+      const cellCtx = cellContext(ctx, regions, own, `${ctx.path}/table/${rowIndex}/tr/${column}`);
       let [rowSpan, columnSpan] = [span(node, "rowspan"), span(node, "colspan")];
       if (rowIndex + rowSpan > rows.length || column + columnSpan > columnCount) {
         warn(cellCtx, "rowspan/colspan reaches outside the table; the cell was left unmerged");
         [rowSpan, columnSpan] = [1, 1];
       }
       for (let r = 0; r < rowSpan; r += 1) for (let c = 0; c < columnSpan; c += 1) if (r || c) covered.add(`${rowIndex + r},${column + c}`);
-      cells.push(cellHtml(cellCtx, value, { ...rowWidths, ...borderWidths(node) }, rowSpan, columnSpan, web, `${rowIndex},${column}`));
+      const borders = bordersOf(cellCtx, regions, own, { top: rowIndex, bottom: rowIndex + rowSpan - 1, left: column, right: column + columnSpan - 1 });
+      cells.push(cellHtml(cellCtx, value, borders, rowSpan, columnSpan, web, `${rowIndex},${column}`));
     }
     return `<tr style="height:${px(heights[rowIndex]!)}">${cells.join("")}</tr>`;
   });
@@ -84,16 +75,16 @@ export function renderTable(block: Block, ctx: Context, web: Web): Part | null {
   return { rect: bbox, inner: `<table class="t" style="width:${px(total)}"><colgroup>${columns}</colgroup>${body.join("")}</table>` };
 }
 
-function cellHtml(ctx: Context, value: Json, widths: Partial<Record<Side, number>>, rowSpan: number, columnSpan: number, web: Web, at: string): string {
-  const stroke = paint(ctx, "stroke");
-  const strokeCss = stroke === null ? "#000000" : isGradient(stroke) ? colorCss(stroke.stops[0]!) : colorCss(stroke);
+const strokeCss = (stroke: Paint) => colorCss(isGradient(stroke) ? stroke.stops[0]! : stroke);
+
+function cellHtml(ctx: Context, value: Json, borders: Borders, rowSpan: number, columnSpan: number, web: Web, at: string): string {
   const [l, r, t, b] = marginOf(ctx) ?? OOXML_DEFAULT_MARGIN;
   const anchor = get(ctx, "v_alignment");
   const css = SIDES.map(side => {
-    const width = widths[side] ?? 0;
-    return width > 0 ? `border-${side}:${px(width)} solid ${strokeCss}` : `border-${side}:none`;
+    const [width, stroke] = borders[side];
+    return width > 0 ? `border-${side}:${px(width)} solid ${strokeCss(stroke)}` : `border-${side}:none`;
   });
-  const inside = (margin: number, side: Side) => px(Math.max(0, margin - (widths[side] ?? 0) / 2));
+  const inside = (margin: number, side: Side) => px(Math.max(0, margin - borders[side][0] / 2));
   css.push(`padding:${inside(t, "top")} ${inside(r, "right")} ${inside(b, "bottom")} ${inside(l, "left")}`, `vertical-align:${lookup(ANCHOR, truthy(anchor) ? anchor : "top") ?? "top"}`);
   const fill = paint(ctx, "fill");
   if (fill !== null) css.push(`background:${paintCss(fill, ctx.env.scheme)}`);

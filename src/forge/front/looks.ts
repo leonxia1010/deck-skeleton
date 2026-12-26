@@ -1,5 +1,7 @@
-import { refKey, refOf, textKey } from "./address.js";
-import { fills, frame, kindOf } from "./canvas.js";
+import type { Json } from "../deck.ts";
+import { regionsAt } from "../../pptx/table-style.ts";
+import { cellsOf, refKey, refOf, textKey } from "./address.js";
+import { fills, frame, kindOf, rowsOf } from "./canvas.js";
 import type { CommandId } from "./commands.ts";
 import { act, blockOf, deckNow, opAt, opFor, pend, rawOf, whenDrawn } from "./doc.js";
 import { copy, isObj, same, without } from "./dom.js";
@@ -80,8 +82,9 @@ export function lookOf(node: Element): Look {
 }
 
 export function dressCell(cell: HTMLElement): void {
-  const [row, col] = cell.dataset.cell!.split(",").map(Number) as [number, number], table = rawOf(cell.closest(".b")!) as Raw, line = (table.table as unknown[])[row];
-  const own = (Array.isArray(line) ? line : (line as { tr: unknown[] }).tr)[col], worn = [table, line, own].flatMap(part => (isObj(part) ? opened((part as Raw).st) : []));
+  const [row, col] = cell.dataset.cell!.split(",").map(Number) as [number, number], table = rawOf(cell.closest(".b")!) as Raw, lines: unknown[] = rowsOf(table), rows: unknown[][] = lines.map(line => cellsOf(line) ?? []);
+  const styled = regionsAt(table.table_style as Json | undefined, rows.length, Math.max(...rows.map(cells => cells.length)), row, col).map(({ look }) => look);
+  const worn = [...styled, table, lines[row], rows[row]![col]].flatMap(part => (isObj(part) ? opened((part as Raw).st) : []));
   const colour = worn.findLast(token => token.startsWith("#")), wears = (flag: string) => worn.findLast(token => token.replace(/^-/, "") === flag) === flag;
   for (const para of cell.querySelectorAll<HTMLElement>(".p")) {
     if (colour) para.style.color = paintOfFill(colour).css;

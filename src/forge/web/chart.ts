@@ -1,4 +1,4 @@
-import { guessEngine, label as cellLabel, number as cellNumber, resolveSeries, table, TYPES } from "../../pptx/blocks/chart.ts";
+import { type Bars, barsOf, gridOf, guessEngine, label as cellLabel, type Marker, markerOf, number as cellNumber, resolveSeries, table, THIN, TYPES } from "../../pptx/blocks/chart.ts";
 import { isGradient, type Paint, parsePaint } from "../../pptx/color.ts";
 import { type Context, resolveBbox, warn } from "../../pptx/context.ts";
 import { repr, str, truthy, ValueError } from "../../python.ts";
@@ -12,6 +12,9 @@ type Series = Readonly<{ name: string; values: readonly (number | null)[]; forma
 type Box = { left: number; top: number; right: number; bottom: number };
 type Text = Readonly<{ x: number; y: number; text: string; style: Style; anchor: "start" | "middle" | "end" }>;
 type Draw = Readonly<{ web: Web; ctx: Context; defs: string[]; out: string[] }>;
+type Bar = Readonly<{ from: number; to: number }>;
+type Axes = Readonly<{ plot: Box; at: (value: number) => number; x: (index: number) => number; slot: number }>;
+type Laid = Readonly<{ spec: JsonObject; bars: Bars | null; stacks: readonly (readonly (Bar | null)[])[] | null; markers: readonly (Marker | null)[] }>;
 
 const PAD = 6.5;
 const INSET = 10.6;
@@ -25,6 +28,10 @@ const LEGEND_BAND = 11.94;
 const LEGEND_BAND_EM = 1.108;
 const LINE_WIDTH = 2.25;
 const AXIS_WIDTH = 0.75;
+const PERCENT = "0%";
+const TICK_ROOM = 1;
+const THIN_MARK = 0.3;
+const NEARLY_WHOLE = -0.999;
 const LINE_HEIGHT = 1.2;
 const LEGEND_PITCH = 1.7;
 const DEFAULT_GAP = 150;
@@ -104,6 +111,52 @@ function scale(values: readonly number[], given: JsonObject, steps: number): rea
   return [min, max > min ? max : min + step, step];
 }
 
+function stacksOf(series: readonly Series[], count: number, share: boolean): (Bar | null)[][] {
+  const columns = Array.from({ length: count }, (_, index) => {
+    const values = series.map(item => item.values[index] ?? null);
+    const whole = share ? values.reduce<number>((sum, value) => sum + Math.abs(value ?? 0), 0) || 1 : 1;
+    let [up, down] = [0, 0];
+    return values.map((value): Bar | null => {
+      if (value === null) return null;
+      const from = value < 0 ? down : up, to = from + value / whole;
+      if (value < 0) down = to;
+      else up = to;
+      return { from, to };
+    });
+  });
+  return series.map((_, at) => columns.map(column => column[at]!));
+}
+
+function rangeOf(series: readonly Series[], { bars, stacks }: Laid, given: JsonObject): readonly [values: readonly number[], given: JsonObject] {
+  if (!stacks) return [series.flatMap(item => item.values.filter((value): value is number => value !== null)), given];
+  const values = stacks.flat().flatMap(bar => (bar ? [bar.to] : []));
+  if (bars?.stacked !== "percent") return [values, given];
+  const [lowest, highest] = [Math.min(0, ...values), Math.max(0, ...values)];
+  return [values, { ...(lowest === 0 || lowest < NEARLY_WHOLE ? { min: Math.round(lowest) } : {}), max: highest > 0 ? 1 : 0, ...given }];
+}
+
+function markerSvg(x: number, y: number, marker: Marker | null, draw: Draw): void {
+  if (!marker) return;
+  const { symbol, size, fill, stroke } = marker, half = size / 2, box = [x - half, y - half, size, size] as const;
+  const paint = (value: Paint | null) => escapeHtml(value === null ? "none" : fillOf(value, "tx1", draw, box));
+  const [l, r, t, b, thin] = [x - half, x + half, y - half, y + half, size * THIN_MARK].map(num) as [string, string, string, string, string];
+  const [cx, cy] = [num(x), num(y)];
+  const cross = `M${l},${t} L${r},${b} M${r},${t} L${l},${b}`, line = `stroke="${paint(stroke)}" stroke-width="${num(THIN)}"`;
+  const closed = (d: string) => `<path d="${d}" fill="${paint(fill)}" ${line}/>`, open = (d: string) => `<path d="${d}" fill="none" ${line}/>`, bar = (left: number, width: number) => `<rect x="${num(left)}" y="${num(y - (size * THIN_MARK) / 2)}" width="${num(width)}" height="${thin}" fill="${paint(fill)}" ${line}/>`;
+  const shapes: Readonly<Record<Marker["symbol"], () => string>> = {
+    circle: () => `<circle cx="${cx}" cy="${cy}" r="${num(half)}" fill="${paint(fill)}" ${line}/>`,
+    square: () => closed(`M${l},${t} L${r},${t} L${r},${b} L${l},${b} Z`),
+    diamond: () => closed(`M${cx},${t} L${r},${cy} L${cx},${b} L${l},${cy} Z`),
+    triangle: () => closed(`M${cx},${t} L${r},${b} L${l},${b} Z`),
+    x: () => open(cross),
+    plus: () => open(`M${cx},${t} L${cx},${b} M${l},${cy} L${r},${cy}`),
+    star: () => open(`${cross} M${cx},${t} L${cx},${b}`),
+    dash: () => bar(x - half, size),
+    dot: () => bar(x, half),
+  };
+  draw.out.push(shapes[symbol]());
+}
+
 function paintOf(value: Json | undefined): Paint | null {
   return typeof value === "string" ? parsePaint(value) : null;
 }
@@ -158,7 +211,7 @@ function legendEntries(kind: string, series: readonly Series[], categories: read
   return kind === "pie" || kind === "doughnut" ? categories.map((name, index) => [name, index] as const) : series.map((item, index) => [item.name, index] as const);
 }
 
-function drawLegend(entries: readonly (readonly [string, number])[], colorOf: (index: number) => string, position: string, style: Style, area: Box, draw: Draw, asLine: boolean): Box {
+function drawLegend(entries: readonly (readonly [string, number])[], colorOf: (index: number) => string, position: string, style: Style, area: Box, draw: Draw, asLine: boolean, markers: readonly (Marker | null)[]): Box {
   const size = style.sizePt ?? DEFAULT_SIZE;
   const key = asLine ? size * 2 : size * 0.45;
   const gap = size * 0.17;
@@ -166,8 +219,10 @@ function drawLegend(entries: readonly (readonly [string, number])[], colorOf: (i
   const widths = entries.map(([name]) => key + gap + textWidth(name, style));
   const plot = { ...area };
   const drawEntry = (x: number, y: number, name: string, index: number) => {
-    if (asLine) lineSvg(x, y, x + key, y, colorOf(index), draw, LINE_WIDTH);
-    else draw.out.push(`<rect x="${num(x)}" y="${num(y - key / 2)}" width="${num(key)}" height="${num(key)}" fill="${escapeHtml(colorOf(index))}"/>`);
+    if (asLine) {
+      lineSvg(x, y, x + key, y, colorOf(index), draw, LINE_WIDTH);
+      markerSvg(x + key / 2, y, markers[index] ?? null, draw);
+    } else draw.out.push(`<rect x="${num(x)}" y="${num(y - key / 2)}" width="${num(key)}" height="${num(key)}" fill="${escapeHtml(colorOf(index))}"/>`);
     textSvg({ x: x + key + gap, y, text: name, style, anchor: "start" }, draw);
   };
   const width = Math.max(...widths);
@@ -210,7 +265,8 @@ function dataLabel(spec: JsonObject, base: Style): readonly [JsonObject, Style] 
   return [labels, mergeStyle(base, parseSt(labels.st))];
 }
 
-function drawAxes(kind: string, series: readonly Series[], categories: readonly string[], axes: JsonObject, style: Style, area: Box, outer: Box, draw: Draw): readonly [Box, (value: number) => number, (index: number) => number, number] {
+function drawAxes(kind: string, series: readonly Series[], categories: readonly string[], laid: Laid, style: Style, area: Box, outer: Box, draw: Draw, grid: string[]): Axes {
+  const axes = isObject(laid.spec.axes) ? laid.spec.axes : {};
   const xSpec = isObject(axes.x) ? axes.x : {};
   const ySpec = isObject(axes.y) ? axes.y : {};
   const xStyle = mergeStyle(style, parseSt(isObject(xSpec.labels) ? xSpec.labels.st : undefined));
@@ -220,9 +276,11 @@ function drawAxes(kind: string, series: readonly Series[], categories: readonly 
   const [ySize, xSize] = [yStyle.sizePt ?? DEFAULT_SIZE, xStyle.sizePt ?? DEFAULT_SIZE];
   const top = yShown ? Math.max(area.top, outer.top + TOP_ROOM * ySize) : area.top;
   const bottom = xShown ? outer.bottom - CATEGORY_ROOM * xSize : area.bottom;
-  const values = series.flatMap(item => item.values.filter((value): value is number => value !== null));
-  const [min, max, step] = scale(values.length ? values : [0], ySpec, maxSteps(bottom - top, ySize));
-  const format = series[0]?.format ?? "General";
+  const [values, limits] = rangeOf(series, laid, ySpec);
+  const format = laid.bars?.stacked === "percent" ? PERCENT : (series[0]?.format ?? "General");
+  const gridPaint = gridOf(axes), gridLine = (x1: number, y1: number, x2: number, y2: number) => gridPaint && lineSvg(x1, y1, x2, y2, fillOf(gridPaint, "tx1", draw, [x1, y1, x2 - x1, y2 - y1]), { ...draw, out: grid });
+  if (laid.bars?.horizontal) return drawLying(categories, values.length ? values : [0], limits, format, xSpec, ySpec, xStyle, yStyle, area, outer, draw, gridLine);
+  const [min, max, step] = scale(values.length ? values : [0], limits, maxSteps(bottom - top, ySize));
   const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
   const labelWidth = yShown ? Math.max(...ticks.map(value => textWidth(formatNumber(value, format), yStyle))) : 0;
   const plot: Box = {
@@ -237,6 +295,7 @@ function drawAxes(kind: string, series: readonly Series[], categories: readonly 
   const slot = (plot.right - plot.left) / (between ? slots : Math.max(slots - 1, 1));
   const x = (index: number) => plot.left + slot * (between ? index + 0.5 : index);
   const baseline = y(Math.max(min, Math.min(0, max)));
+  for (const value of ticks) gridLine(plot.left, y(value), plot.right, y(value));
   const yColor = axisColor(ySpec);
   if (yShown) {
     if (yColor !== null) {
@@ -257,8 +316,43 @@ function drawAxes(kind: string, series: readonly Series[], categories: readonly 
     }
     categories.forEach((name, index) => textSvg({ x: x(index), y: baseline + (CATEGORY_ROOM - CATEGORY_DROP) * xSize, text: name, style: xStyle, anchor: "middle" }, draw));
   }
-  return [plot, y, x, slot];
+  return { plot, at: y, x, slot };
 }
+
+function drawLying(categories: readonly string[], values: readonly number[], limits: JsonObject, format: string, xSpec: JsonObject, ySpec: JsonObject, xStyle: Style, yStyle: Style, area: Box, outer: Box, draw: Draw, gridLine: (x1: number, y1: number, x2: number, y2: number) => void): Axes {
+  const [xShown, yShown] = [shown(xSpec), shown(ySpec)];
+  const [xSize, ySize] = [xStyle.sizePt ?? DEFAULT_SIZE, yStyle.sizePt ?? DEFAULT_SIZE];
+  const widest = Math.max(0, ...categories.map(name => textWidth(name, xStyle)));
+  const [left, bottom] = [xShown ? Math.max(area.left, outer.left + widest + VALUE_GAP) : area.left, yShown ? outer.bottom - CATEGORY_ROOM * ySize : area.bottom];
+  const tickWidth = (ticks: readonly number[]) => Math.max(...ticks.map(value => textWidth(formatNumber(value, format), yStyle)));
+  const steps = Math.min(MAX_STEPS, Math.max(1, Math.floor((area.right - left) / (tickWidth(values) + TICK_ROOM * ySize))));
+  const [min, max, step] = scale(values, limits, steps);
+  const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
+  const plot: Box = { left, top: area.top, right: yShown ? Math.min(area.right, outer.right - textWidth(formatNumber(ticks.at(-1)!, format), yStyle) / 2) : area.right, bottom };
+  const at = (value: number) => plot.left + ((value - min) / (max - min)) * (plot.right - plot.left);
+  const slot = (plot.bottom - plot.top) / Math.max(categories.length, 1);
+  const x = (index: number) => plot.bottom - slot * (index + 0.5);
+  const baseline = at(Math.max(min, Math.min(0, max)));
+  for (const value of ticks) gridLine(at(value), plot.top, at(value), plot.bottom);
+  if (yShown) {
+    const color = axisColor(ySpec);
+    if (color !== null) {
+      lineSvg(plot.left, plot.bottom, plot.right, plot.bottom, color, draw);
+      for (const value of ticks) lineSvg(at(value), plot.bottom, at(value), plot.bottom + TICK, color, draw);
+    }
+    for (const value of ticks) textSvg({ x: at(value), y: plot.bottom + (CATEGORY_ROOM - CATEGORY_DROP) * ySize, text: formatNumber(value, format), style: yStyle, anchor: "middle" }, draw);
+  }
+  if (xShown) {
+    const color = axisColor(xSpec);
+    if (color !== null) {
+      lineSvg(baseline, plot.top, baseline, plot.bottom, color, draw);
+      for (let index = 0; index <= categories.length; index += 1) lineSvg(baseline - TICK, plot.bottom - slot * index, baseline, plot.bottom - slot * index, color, draw);
+    }
+    categories.forEach((name, index) => textSvg({ x: baseline - VALUE_GAP, y: x(index), text: name, style: xStyle, anchor: "end" }, draw));
+  }
+  return { plot, at, x, slot };
+}
+
 
 function seriesColor(item: Series, index: number, draw: Draw, box: readonly [number, number, number, number]): string {
   return fillOf(paintOf(item.spec.fill), ACCENTS[index % ACCENTS.length]!, draw, box);
@@ -270,44 +364,58 @@ function pointColor(item: Series, index: number, draw: Draw, box: readonly [numb
   return fillOf(isObject(own) ? paintOf(own.fill) : null, ACCENTS[index % ACCENTS.length]!, draw, box);
 }
 
-function drawCartesian(kind: string, series: readonly Series[], categories: readonly string[], spec: JsonObject, style: Style, area: Box, outer: Box, draw: Draw): void {
-  const axes: string[] = [];
-  const [plot, y, x, slot] = drawAxes(kind, series, categories, isObject(spec.axes) ? spec.axes : {}, style, area, outer, { ...draw, out: axes });
-  drawSeries(kind, series, spec, style, plot, y, x, slot, draw);
-  draw.out.push(...axes);
+function drawCartesian(kind: string, series: readonly Series[], categories: readonly string[], laid: Laid, style: Style, area: Box, outer: Box, draw: Draw): void {
+  const [front, back]: [string[], string[]] = [[], []];
+  const axes = drawAxes(kind, series, categories, laid, style, area, outer, { ...draw, out: front }, back);
+  draw.out.push(...back);
+  if (laid.bars) drawBars(series, laid.spec, laid.bars, laid.stacks, style, axes, draw);
+  else drawPaths(kind, series, laid.markers, style, axes, draw);
+  draw.out.push(...front);
 }
 
-function drawSeries(kind: string, series: readonly Series[], spec: JsonObject, style: Style, plot: Box, y: (value: number) => number, x: (index: number) => number, slot: number, draw: Draw): void {
+function drawBars(series: readonly Series[], spec: JsonObject, { horizontal, stacked }: Bars, stacks: Laid["stacks"], style: Style, { plot, at, x, slot }: Axes, draw: Draw): void {
   const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top] as const;
-  const clamp = (at: number) => Math.max(plot.top, Math.min(plot.bottom, at));
-  const zero = clamp(y(0));
-  if (kind === "column" || kind === "bar") {
-    const gap = typeof spec.bar_gap === "number" ? spec.bar_gap : DEFAULT_GAP;
-    const width = slot / (series.length + gap / 100);
-    const labels: Text[] = [];
-    series.forEach((item, seriesIndex) => {
-      const label = dataLabel(item.spec, style);
-      item.values.forEach((value, index) => {
-        if (value === null) return;
-        const left = plot.left + slot * index + (slot - width * series.length) / 2 + width * seriesIndex;
-        const end = clamp(y(value));
-        const top = Math.min(end, zero);
-        const own = Array.isArray(item.spec.points) && (item.spec.points as readonly Json[]).some(point => isObject(point) && point.index === index);
-        const color = own ? pointColor(item, index, draw, box) : seriesColor(item, seriesIndex, draw, box);
-        draw.out.push(`<rect x="${num(left)}" y="${num(top)}" width="${num(width)}" height="${num(Math.abs(zero - end))}" fill="${escapeHtml(color)}"/>`);
-        if (label === null) return;
-        const [options, labelStyle] = label;
-        const position = str(options.position ?? "outside");
-        const text = formatNumber(value, truthy(options.format) ? str(options.format!) : item.format);
-        const half = lineHeight(labelStyle) / 2;
-        const away = end > zero ? -1 : 1;
-        const at = position === "inside" ? end + away * (half + LABEL_OFFSET) : position === "center" ? (end + zero) / 2 : end - away * (half + LABEL_OFFSET);
-        labels.push({ x: left + width / 2, y: at, text, style: labelStyle, anchor: "middle" });
-      });
+  const clamp = (value: number) => (horizontal ? Math.max(plot.left, Math.min(plot.right, value)) : Math.max(plot.top, Math.min(plot.bottom, value)));
+  const gap = typeof spec.bar_gap === "number" ? spec.bar_gap : DEFAULT_GAP;
+  const beside = stacks ? 1 : series.length;
+  const width = slot / (beside + gap / 100);
+  const labels: Text[] = [];
+  series.forEach((item, seriesIndex) => {
+    const label = dataLabel(item.spec, style);
+    item.values.forEach((value, index) => {
+      if (value === null) return;
+      const { from, to } = stacks?.[seriesIndex]![index] ?? { from: 0, to: value };
+      const [start, end] = [clamp(at(from)), clamp(at(to))];
+      const across = (slot - width * beside) / 2 + width * (stacks ? 0 : seriesIndex);
+      const side = horizontal ? x(index) + slot / 2 - across - width : plot.left + slot * index + across;
+      const [first, length] = [Math.min(end, start), Math.abs(start - end)];
+      const own = Array.isArray(item.spec.points) && (item.spec.points as readonly Json[]).some(point => isObject(point) && point.index === index);
+      const color = own ? pointColor(item, index, draw, box) : seriesColor(item, seriesIndex, draw, box);
+      const [left, top, wide, high] = horizontal ? [first, side, length, width] : [side, first, width, length];
+      draw.out.push(`<rect x="${num(left!)}" y="${num(top!)}" width="${num(wide!)}" height="${num(high!)}" fill="${escapeHtml(color)}"/>`);
+      if (label === null) return;
+      const [options, labelStyle] = label;
+      const asked = str(options.position ?? (stacks ? "center" : "outside")), position = stacks && asked === "outside" ? "center" : asked;
+      const text = formatNumber(value, truthy(options.format) ? str(options.format!) : item.format);
+      const middle = side + width / 2, away = end > start ? -1 : 1;
+      if (horizontal) {
+        const ahead = end < start || (end === start && value < 0) ? -1 : 1;
+        const spot = position === "center" ? (end + start) / 2 : end + (position === "inside" ? -ahead : ahead) * LABEL_OFFSET;
+        const anchor = position === "center" ? "middle" : (position === "inside") === (ahead > 0) ? "end" : "start";
+        labels.push({ x: spot, y: middle, text, style: labelStyle, anchor });
+        return;
+      }
+      const half = lineHeight(labelStyle) / 2;
+      const spot = position === "inside" ? end + away * (half + LABEL_OFFSET) : position === "center" ? (end + start) / 2 : end - away * (half + LABEL_OFFSET);
+      labels.push({ x: middle, y: spot, text, style: labelStyle, anchor: "middle" });
     });
-    labels.forEach(label => textSvg(label, draw));
-    return;
-  }
+  });
+  labels.forEach(label => textSvg(label, draw));
+}
+
+function drawPaths(kind: string, series: readonly Series[], markers: readonly (Marker | null)[], style: Style, { plot, at: y, x }: Axes, draw: Draw): void {
+  const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top] as const;
+  const zero = Math.max(plot.top, Math.min(plot.bottom, y(0)));
   series.forEach((item, seriesIndex) => {
     const points = item.values.flatMap((value, index) => (value === null ? [] : [[x(index), y(value)] as const]));
     if (!points.length) return;
@@ -315,6 +423,7 @@ function drawSeries(kind: string, series: readonly Series[], spec: JsonObject, s
     const path = points.map(([px, py], index) => `${index ? "L" : "M"}${num(px)},${num(py)}`).join(" ");
     if (kind === "area") draw.out.push(`<path d="${path} L${num(points.at(-1)![0])},${num(zero)} L${num(points[0]![0])},${num(zero)} Z" fill="${escapeHtml(color)}"/>`);
     else draw.out.push(`<path d="${path}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`);
+    for (const [px, py] of points) markerSvg(px, py, markers[seriesIndex] ?? null, draw);
     const label = dataLabel(item.spec, style);
     if (label === null) return;
     const [options, labelStyle] = label;
@@ -400,6 +509,8 @@ export function renderChart(block: Block, ctx: Context, web: Web): Part | null {
   const draw: Draw = { web, ctx, defs: [], out: [] };
   const style = ctx.style;
   const round = kind === "pie" || kind === "doughnut";
+  const bars = barsOf(kind, spec, ctx);
+  const laid: Laid = { spec, bars, stacks: bars && bars.stacked !== "no" ? stacksOf(series, rows.length, bars.stacked === "percent") : null, markers: series.map((item, index) => markerOf(item.spec, index, kind, ctx)) };
   const legend = isObject(spec.legend) ? spec.legend : {};
   const outer: Box = { left: PAD, top: PAD, right: width - PAD, bottom: height - PAD };
   let area: Box = { left: INSET, top: INSET, right: width - INSET, bottom: height - INSET };
@@ -407,7 +518,9 @@ export function renderChart(block: Block, ctx: Context, web: Web): Part | null {
     const legendStyle = mergeStyle(style, parseSt(legend.st));
     const box = [0, 0, width, height] as const;
     const colorOf = (index: number) => (round ? pointColor(series[0]!, index, draw, box) : seriesColor(series[index]!, index, draw, box));
-    area = drawLegend(legendEntries(kind, series, categories), colorOf, str(legend.position ?? "right"), legendStyle, area, draw, kind === "line");
+    const position = str(legend.position ?? "right"), entries = legendEntries(kind, series, categories);
+    const upward = bars !== null && bars.horizontal !== (bars.stacked !== "no") && position !== "bottom" && position !== "top";
+    area = drawLegend(upward ? entries.toReversed() : entries, colorOf, position, legendStyle, area, draw, kind === "line", laid.markers);
   }
   const labels: Box = {
     left: area.left === INSET ? outer.left : area.left,
@@ -416,7 +529,7 @@ export function renderChart(block: Block, ctx: Context, web: Web): Part | null {
     bottom: outer.bottom - (height - INSET - area.bottom),
   };
   if (round) drawRound(kind, series, style, area, draw);
-  else drawCartesian(kind, series, categories, spec, style, area, labels, draw);
+  else drawCartesian(kind, series, categories, laid, style, area, labels, draw);
   const defs = draw.defs.length ? `<defs>${draw.defs.join("")}</defs>` : "";
   return { rect: bbox, inner: `<svg class="g" style="width:${px(width)};height:${px(height)}" viewBox="0 0 ${num(width)} ${num(height)}">${defs}${draw.out.join("")}</svg>` };
 }

@@ -42,6 +42,35 @@
 - 两格挨着的那条线，两边写的粗细不一样时，按粗的画。
 - `line_spacing`、`space_before`、`space_after` 也能这样写，意思和 `forge-conventions.md` 的「字」一样。
 
+## table_style：标题行、条纹、合计行
+
+一整张表的样子写在块上的 `table_style` 里，按位置分块写。表格加一行、删一行，条纹自己接着排，合计行还是最后一行。
+
+```json
+"table_style": {
+  "all": {"fill": "#bg2", "st": "#tx1", "stroke": "#bg1", "bw_inside_h": 1},
+  "odd_rows": {"fill": "#20accent1"},
+  "last_row": {"st": "bold", "bw_top": 2, "stroke": "#accent1"},
+  "first_row": {"fill": "#accent1", "st": "bold, #bg1"}
+}
+```
+
+| 键 | 管哪些格 |
+|---|---|
+| `all` | 整张表 |
+| `odd_rows`、`even_rows` | 横的条纹：单数行、双数行 |
+| `odd_cols`、`even_cols` | 竖的条纹：单数列、双数列 |
+| `last_col`、`first_col` | 最后一列、第一列 |
+| `last_row`、`first_row` | 合计行、标题行 |
+| `bottom_right`、`bottom_left`、`top_right`、`top_left` | 四个角上的格 |
+
+- 一格同时在几块里，照表里的顺序，写在下面的盖上面的。块、行、格上自己写的键再盖过 `table_style`。
+- 写了 `first_row`，条纹从第二行开始数，标题行不算；`last_row`、`first_col`、`last_col` 也一样不算进条纹。只要它不算、不改样子，写 `{}`。
+- 每一块里能写上面「线、底色和字」那张表里的键。`bw_left`、`bw_right`、`bw_top`、`bw_bottom` 在这里是这一块最外面的四条边；块里面格和格之间的线写 `bw_inside_h`（横的）和 `bw_inside_v`（竖的）。
+- 线的颜色用写了这条线的那一块的 `stroke`。块、行、格上写了 `stroke`，用后写的。
+- 转成 PPTX 后，每格的底色和线都直接写在格上。在 PowerPoint 里加一行，条纹不会自己接着排。
+- 写了别的名字，那一块不管用，打印「注意」。
+
 ## 合并格
 
 - 一格往右占几列，写 `"colspan": 2`。往下占几行，写 `"rowspan": 2`。

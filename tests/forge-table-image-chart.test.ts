@@ -167,6 +167,17 @@ describe("转 PPT 的表格", () => {
     expect(warnings).toEqual(["[slide 1] blocks/0: col_widths must list 2 numbers; an even split was used instead", "[slide 1] blocks/0: row_heights must list 2 numbers; an even split was used instead"]);
   });
 
+  test("表格样式：块、行、格自己写的盖过样式；样式的线照自己的颜色；不认识的块名报出来", () => {
+    const rows = [["头", "头"], [{ text: "改", fill: "#00FF00", bw_bottom: 4 }, "乙"]];
+    const { slide, warnings } = render([{ table: rows, bbox: [0, 0, 200, 60], col_widths: [100, 100], row_heights: [30, 30], table_style: { all: { fill: "#111111", stroke: "#222222", bw_inside_v: 1 }, first_row: { st: "bold, #FFFFFF" }, footer: {} } }]);
+    const tbl = table(shapes(slide)[0]);
+    const tone = (row: number, column: number, path: string) => find(cell(tbl, row, column), `a:tcPr/${path}/a:srgbClr`)?.getAttribute("val");
+    expect([tone(0, 0, "a:solidFill"), tone(1, 0, "a:solidFill"), tone(1, 1, "a:solidFill")]).toEqual(["111111", "00FF00", "111111"]);
+    expect([tone(1, 0, "a:lnR/a:solidFill"), tone(1, 0, "a:lnB/a:solidFill"), tone(1, 1, "a:lnB/a:solidFill")]).toEqual(["222222", "222222", undefined]);
+    expect(find(cell(tbl, 0, 0), "a:txBody/a:p/a:r/a:rPr")!.getAttribute("b")).toBe("1");
+    expect(warnings).toEqual([expect.stringContaining("table_style has no region footer; the regions are all, odd_rows")]);
+  });
+
   test("空格子留着字号", () => {
     const blocks = [{ table: [{ tr: ["", "x"] }], bbox: [0, 0, 200, 20], st: "Arial, 9pt" }];
     const empty = find(cell(table(shapes(render(blocks).slide)[0]), 0, 0), "a:txBody/a:p/a:endParaRPr")!;
@@ -275,6 +286,20 @@ describe("转 PPT 的图表", () => {
     expect(findAll(plot(line), "c:ser").map(lineSeries => find(lineSeries, "c:spPr/a:ln/a:solidFill/a:srgbClr")!.getAttribute("val"))).toEqual(["7AA9D6", "051C2C"]);
 
     for (const chart of charts) expect(findAll(chart, ".//c:axId").every(node => Number(node.getAttribute("val")) > 0)).toBe(true);
+  });
+
+  test("堆叠和横条图：方向、摆法、两条轴的位置、标签不写堆叠图不认的位置", () => {
+    const data = { table: [["k", "A", "B"], ["x", 4, 2], ["y", -2, 6]] };
+    const made = (look: Record<string, unknown>) => {
+      const rendered = render([{ chart: { type: "bar", data, series: [{ value: "A", labels: { position: "outside" } }, "B"], ...look }, chart_engine: "mso", bbox: [0, 0, 300, 200] }]);
+      expect(rendered.warnings).toEqual([]);
+      const chart = chartSpace(rendered, shapes(rendered.slide)[0]!), area = "c:chart/c:plotArea", val = (path: string) => find(chart, path)?.getAttribute("val");
+      return [...["barDir", "grouping", "overlap", "ser/c:dLbls/c:dLblPos"].map(name => val(`${area}/c:barChart/c:${name}`)), val(`${area}/c:catAx/c:axPos`), val(`${area}/c:valAx/c:axPos`), find(chart, `${area}/c:valAx/c:numFmt`)?.getAttribute("formatCode")];
+    };
+    expect(made({})).toEqual(["col", "clustered", undefined, "outEnd", "b", "l", undefined]);
+    expect(made({ stacked: true })).toEqual(["col", "stacked", "100", undefined, "b", "l", undefined]);
+    expect(made({ horizontal: true })).toEqual(["bar", "clustered", undefined, "outEnd", "l", "b", undefined]);
+    expect(made({ horizontal: true, stacked: "percent" })).toEqual(["bar", "percentStacked", "100", undefined, "l", "b", "0%"]);
   });
 
   test("没有数据的图表跳过", () => {

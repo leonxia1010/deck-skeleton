@@ -1,10 +1,11 @@
 import type { Element } from "@xmldom/xmldom";
+import { ACCENTS, MARKER_SIZE, SYMBOLS } from "./blocks/chart.ts";
 import { type Draft, isBlank, label, lose, number, paragraphsIn, placed, type Reader, readFill, runSt, type Scope, strokeOf, Unreadable, unreadStroke, warnOnce } from "./layer.ts";
 import { elements, find, findAll, make, sub, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName } from "./package.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { tidyText } from "./tidy.ts";
-import { CHART, FILL_NAMES, unread, unreadFill } from "./unread.ts";
+import { CHART, FILL_NAMES, isMarked, unread, unreadFill } from "./unread.ts";
 
 type Kind = "bar" | "line" | "area" | "pie" | "doughnut";
 type Cached = Readonly<{ count: number; format: string; values: ReadonlyMap<number, string> }>;
@@ -17,6 +18,9 @@ const FOREIGN: Readonly<Record<string, string>> = {
 };
 const ROUND = new Set<Kind>(["pie", "doughnut"]);
 const LEGEND: Readonly<Record<string, string>> = { l: "left", t: "top", b: "bottom" };
+const STACKED: Readonly<Record<string, true | "percent">> = { stacked: true, percentStacked: "percent" };
+const PILED: Readonly<Partial<Record<Kind, string>>> = { line: "堆叠的折线图", area: "堆叠的面积图" };
+const AUTO_SYMBOLS: readonly (typeof SYMBOLS)[number][] = ["diamond", "square", "triangle", "x", "star", "circle", "plus", "dot", "dash"];
 const LABELS: Readonly<Record<string, string>> = { outEnd: "outside", inEnd: "inside", ctr: "center" };
 const CACHES = new Set(["strCache", "numCache", "strLit", "numLit", "multiLvlStrCache"]);
 const DEFAULT_GAP = 150;
@@ -46,8 +50,9 @@ export function readChart(frame: Element, scope: Scope, reader: Reader): Block[]
   const series = findAll(plot, "c:ser");
   const look: Look = { base: fontOf(space) ?? make(space.ownerDocument!, "a:defRPr"), reader };
   const { data, names } = dataOf(series, flag(space, "c:date1904"), what => warnOnce(reader, `${where}${what}`));
-  const specs = series.map((one, k) => seriesOf(one, names[k]!, plot, kind, look, what => warnOnce(reader, `${where}${what}`)));
-  const spec: Draft = { type: kind, data };
+  const specs = series.map((one, k) => seriesOf(one, k, names[k]!, plot, kind, look, what => warnOnce(reader, `${where}${what}`)));
+  const stacked = kind === "bar" ? STACKED[value(plot, "c:grouping", "")] : undefined;
+  const spec: Draft = { type: kind, ...(kind === "bar" && value(plot, "c:barDir", "col") === "bar" ? { horizontal: true } : {}), ...(stacked ? { stacked } : {}), data };
   if (specs.some(one => Object.keys(one).length > 1)) spec.series = specs.map(one => (Object.keys(one).length > 1 ? one : one.value!));
   const gap = Number(value(plot, "c:gapWidth", String(DEFAULT_GAP)));
   if (kind === "bar" && gap !== DEFAULT_GAP) spec.bar_gap = gap;
@@ -72,10 +77,10 @@ function plotOf(area: Element): Element {
   if (!plot) throw new Unreadable("图表");
   if (plots.length > 1) throw new Unreadable("几种图叠在一起的图表");
   if (!KINDS[plot.localName!]) throw new Unreadable(FOREIGN[plot.localName!] ?? "图表");
-  if (value(plot, "c:barDir", "col") === "bar") throw new Unreadable("横条图");
   const series = findAll(plot, "c:ser").length;
   if (!series) throw new Unreadable("没有数据的图表");
-  if (series > 1 && ["stacked", "percentStacked"].includes(value(plot, "c:grouping", ""))) throw new Unreadable("堆叠的图表");
+  const piled = PILED[KINDS[plot.localName!]!];
+  if (piled && series > 1 && STACKED[value(plot, "c:grouping", "")]) throw new Unreadable(piled);
   return plot;
 }
 
@@ -120,11 +125,12 @@ function categoryText({ count, format, values }: Cached, index: number, since190
   return [...(/y/i.test(code) ? [year] : []), ...(/m/i.test(code) ? [month] : []), ...(/d/i.test(code) ? [day] : [])].map(part => String(part).padStart(2, "0")).join("-");
 }
 
-function seriesOf(series: Element, name: string, plot: Element, kind: Kind, look: Look, warn: (what: string) => void): JsonObject {
+function seriesOf(series: Element, at: number, name: string, plot: Element, kind: Kind, look: Look, warn: (what: string) => void): JsonObject {
   const out: Draft = { value: name };
   const paint = (holder: Element) => paintOf(holder, kind, look.reader, () => warn("有一组数据用图案或图片填充，填充没搬"));
   const fill = paint(series);
   if (fill) out.fill = fill;
+  if (kind === "line" && isMarked(series, plot)) out.marker = markerOf(find(series, "c:marker"), at, fill, look.reader);
   const points = findAll(series, "c:dPt").flatMap(point => {
     const own = paint(point);
     return own ? [{ index: Number(value(point, "c:idx", "0")), fill: own }] : [];
@@ -144,6 +150,32 @@ function seriesOf(series: Element, name: string, plot: Element, kind: Kind, look
   Object.assign(spec, wordsOf(labels, look));
   out.labels = Object.keys(spec).length ? spec : true;
   return out;
+}
+
+function markerOf(marker: Element | undefined, at: number, line: string | null, reader: Reader): Json {
+  const automatic = `#accent${(at % ACCENTS) + 1}`, drawn = line ?? automatic;
+  const given = value(marker, "c:symbol", "auto"), symbol = given === "auto" ? AUTO_SYMBOLS[at % AUTO_SYMBOLS.length]! : (SYMBOLS.find(name => name === given) ?? "circle");
+  const size = Number(value(marker, "c:size", String(MARKER_SIZE)));
+  const properties = marker && find(marker, "c:spPr"), border = properties && find(properties, "a:ln");
+  const paint = (holder: Element | undefined) => {
+    const node = holder && elements(holder).find(child => FILL_NAMES.has(child.localName ?? "")), fill = node && readFill(node, reader, undefined);
+    return fill?.kind === "none" ? "none" : fill?.kind === "paint" ? fill.paint : automatic;
+  };
+  const [fill, stroke] = [paint(properties), paint(border)];
+  const look: JsonObject = { ...(symbol === "circle" ? {} : { symbol }), ...(size === MARKER_SIZE ? {} : { size }), ...(fill === drawn ? {} : { fill }), ...(stroke === drawn ? {} : { stroke }) };
+  return Object.keys(look).length ? look : true;
+}
+
+function gridOf(axis: Element, reader: Reader): string | null {
+  const lines = find(axis, "c:majorGridlines"), properties = lines && find(lines, "c:spPr"), line = properties && find(properties, "a:ln");
+  if (!lines) return null;
+  const node = line && elements(line).find(child => FILL_NAMES.has(child.localName ?? "")), fill = node && readFill(node, reader, undefined);
+  if (fill?.kind === "none") return null;
+  if (fill?.kind === "paint" && node!.localName === "solidFill") return fill.paint;
+  const plain = make(axis.ownerDocument!, "a:solidFill");
+  sub(sub(plain, "a:schemeClr", { val: "tx1" }), "a:tint", { val: 75000 });
+  const usual = readFill(plain, reader, undefined);
+  return usual.kind === "paint" ? usual.paint : null;
 }
 
 function paintOf(holder: Element, kind: Kind, reader: Reader, strange: () => void): string | null {
@@ -172,8 +204,8 @@ function axisOf(axis: Element | undefined, look: Look): JsonObject {
   const { stroke } = strokeOf(line, undefined, look.reader);
   const scaling = find(axis, "c:scaling");
   const limits = axis.localName === "valAx" ? (["min", "max"] as const).flatMap(name => { const edge = numeric(value(scaling, `c:${name}`, "")); return edge === null ? [] : [[name, edge] as const]; }) : [];
-  const words = wordsOf(axis, look);
-  return { ...(hidden ? { show: false } : {}), ...(stroke !== undefined ? { stroke } : line && find(line, "a:noFill") ? { stroke: "none" } : {}), ...(words.st ? { labels: words } : {}), ...Object.fromEntries(limits) };
+  const words = wordsOf(axis, look), grid = axis.localName === "valAx" ? gridOf(axis, look.reader) : null;
+  return { ...(grid ? { grid } : {}), ...(hidden ? { show: false } : {}), ...(stroke !== undefined ? { stroke } : line && find(line, "a:noFill") ? { stroke: "none" } : {}), ...(words.st ? { labels: words } : {}), ...Object.fromEntries(limits) };
 }
 
 function fontOf(holder: Element): Element | undefined {

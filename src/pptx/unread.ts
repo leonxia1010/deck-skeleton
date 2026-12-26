@@ -206,6 +206,17 @@ export const TABLE = rule("", {
   },
 });
 
+const STYLE_LINES = "left right top bottom insideH insideV";
+export const TABLE_REGION = rule("", {
+  parts: {
+    tcTxStyle: rule(`@b @i fontRef font extLst ${COLORS.join(" ")}`),
+    tcStyle: rule("fillRef", {
+      children: { fill: node => elements(node).flatMap(unreadFill), cell3D: "立体的格" },
+      parts: { tcBdr: rule(STYLE_LINES, { children: { tl2br: node => (inked(find(node, "a:ln")) || find(node, "a:lnRef") ? "格里的斜线" : null), tr2bl: node => (inked(find(node, "a:ln")) || find(node, "a:lnRef") ? "格里的斜线" : null) } }) },
+    }),
+  },
+});
+
 export const SHEET = rule("@name bg custDataLst extLst", { children: { controls: "ActiveX 控件" }, parts: { spTree: rule(`nvGrpSpPr grpSpPr extLst ${DRAWN_SHAPES}`) } });
 export const PAGE = rule("@show @showMasterSp @showMasterPhAnim clrMapOvr transition timing hf extLst AlternateContent", { parts: { cSld: SHEET } });
 
@@ -240,11 +251,24 @@ const labels = (line: boolean) => (node: Element): string[] => {
   return [...(single.length && (shown || single.some(showsAny)) ? ["单独改过的标签"] : []), ...(shown ? unread([node], LABELS(line)) : [])];
 };
 
-const marked = (node: Element) => value(node, "c:symbol", "auto") !== "none";
-const POINT = (line: boolean) => rule("idx bubble3D invertIfNegative pictureOptions extLst", { children: { marker: node => (line && marked(node) ? "线上的标记点" : null), explosion: valued("0", "炸开的块"), spPr: series(line) } });
+const MARKER = rule("size extLst", {
+  children: {
+    symbol: node => (node.getAttribute("val") === "picture" ? "用图片做的标记点（画成了圆点）" : null),
+    spPr: node => {
+      const line = find(node, "a:ln"), fill = fillIn(node);
+      return [...unreadFill(fill), ...(["blipFill", "pattFill"].includes(fill?.localName ?? "") ? ["标记点的填充"] : []), ...(inked(line) && (![0, AXIS_EMU].includes(Number(line!.getAttribute("w"))) || ownDash(line)) ? ["标记点边线的粗细和虚线"] : []), ...glowing(node)];
+    },
+  },
+});
+export function isMarked(series: Element, plot: Element): boolean {
+  const own = find(series, "c:marker");
+  return own ? value(own, "c:symbol", "auto") !== "none" : flag(find(plot, "c:marker"));
+}
+const alike = (node: Element, other: Element | undefined) => String(node) === String(other ?? "");
+const POINT = (line: boolean) => rule("idx bubble3D invertIfNegative pictureOptions extLst", { children: { marker: node => (line && !alike(node, find(node.parentNode!.parentNode as Element, "c:marker")) ? "单独改过的标记点" : null), explosion: valued("0", "炸开的块"), spPr: series(line) } });
 const SERIES = (line: boolean) => rule("idx order tx cat val shape extLst", {
   children: {
-    marker: node => (line && marked(node) ? "线上的标记点" : null),
+    marker: node => (line && value(node, "c:symbol", "auto") !== "none" ? unread([node], MARKER) : null),
     smooth: node => (line && flag(node) ? "平滑的曲线" : null),
     explosion: valued("0", "炸开的块"),
     invertIfNegative: node => (flag(node) && [...walk(node.parentNode as Element)].some(kid => kid.localName === "v" && kid.parentNode!.parentNode!.parentNode!.parentNode!.localName === "val" && Number(kid.textContent) < 0) ? "负数反过来的颜色" : null),
@@ -258,22 +282,37 @@ const varied = (plain: boolean) => (node: Element) => {
 };
 const plot = (carried: string, line: boolean, children: Judges<Element> = {}, round = false) =>
   rule(`axId extLst ${carried}`, { children: { varyColors: varied(round), grouping: node => (node.getAttribute("val") === "percentStacked" ? "百分比堆叠" : null), dropLines: "垂直线", hiLowLines: "高低连线", upDownBars: "涨跌柱", serLines: "系列之间的连线", dLbls: labels(line), ...children }, parts: line ? {} : { ser: SERIES(false) } });
+const spaced = (bars: Element) => {
+  const usual = ["stacked", "percentStacked"].includes(value(bars, "c:grouping", "clustered")) ? 100 : 0;
+  return findAll(bars, "c:ser").length > 1 && Number(value(bars, "c:overlap", "0")) !== usual ? "柱子之间的重叠或间隔" : null;
+};
 const PLOTS: Readonly<Record<string, Rule>> = {
-  barChart: plot("barDir gapWidth", false, { overlap: node => (findAll(node.parentNode as Element, "c:ser").length > 1 && Number(node.getAttribute("val")) ? "柱子之间的重叠或间隔" : null) }),
-  lineChart: plot("marker smooth", true, { ser: node => [...unread([node], SERIES(true)), ...(!find(node, "c:marker") && flag(find(node.parentNode as Element, "c:marker")) ? ["线上的标记点"] : [])] }),
+  barChart: plot("barDir gapWidth", false, { grouping: node => (find(node.parentNode as Element, "c:overlap") ? null : spaced(node.parentNode as Element)), overlap: node => spaced(node.parentNode as Element) }),
+  lineChart: plot("marker smooth", true, { ser: node => unread([node], SERIES(true)) }),
   areaChart: plot("", false),
   pieChart: plot("", false, { firstSliceAng: valued("0", "第一块从哪个角度开始", "0") }, true),
   doughnutChart: plot("", false, { firstSliceAng: valued("0", "第一块从哪个角度开始", "0"), holeSize: valued("50", "圆环中间的洞的大小") }, true),
 };
 
-const GRID: Judges<Element> = Object.fromEntries(["majorGridlines", "minorGridlines"].map(name => [name, (node: Element) => { const look = find(node, "c:spPr"), line = look && find(look, "a:ln"); return line && !inked(line) && fillIn(line) ? null : "网格线"; }]));
+const gridded = (node: Element) => { const look = find(node, "c:spPr"), line = look && find(look, "a:ln"); return !(line && !inked(line) && fillIn(line)); };
+const GRID: Judges<Element> = {
+  majorGridlines: node => {
+    if (!gridded(node)) return null;
+    if (node.parentNode!.localName !== "valAx") return "类别轴上的网格线";
+    const look = find(node, "c:spPr"), line = look && find(look, "a:ln"), fill = fillIn(line);
+    const odd = !!line && (![0, AXIS_EMU].includes(Number(line.getAttribute("w"))) || ownDash(line));
+    return [...(odd ? ["网格线的粗细和虚线"] : []), ...(fill && fill.localName !== "solidFill" ? ["网格线的渐变色"] : []), ...(look ? glowing(look) : [])];
+  },
+  minorGridlines: node => (gridded(node) ? "次要网格线" : null),
+};
+const isShare = (area: Element) => { const bars = find(area, "c:barChart"); return !!bars && value(bars, "c:grouping", "") === "percentStacked"; };
 const SCALING = rule("min max extLst", { children: { logBase: "对数刻度", orientation: valued("minMax", "反着的轴", "minMax") } });
 const axisHidden = (axis: Element) => { const look = find(axis, "c:spPr"), line = look && find(look, "a:ln"); return fillIn(line)?.localName === "noFill"; };
 const tick = (plain: string, absent: string) => (node: Element) => (axisHidden(node.parentNode as Element) ? null : valued(plain, "刻度线的样式", absent)(node));
 const AXIS = rule("axId delete crossAx auto lblOffset noMultiLvlLbl baseTimeUnit minorUnit minorTimeUnit extLst", {
   children: {
     ...GRID, title: "轴标题", axPos: valued("b l", "轴放在哪一边"), crosses: valued("autoZero", "轴放在哪一边"), crossesAt: "轴放在哪一边",
-    numFmt: node => (node.parentNode!.localName === "valAx" && ["0", "false"].includes(node.getAttribute("sourceLinked") ?? "") && node.getAttribute("formatCode") !== "General" ? "轴上数字的格式" : null),
+    numFmt: node => (node.parentNode!.localName === "valAx" && !(node.getAttribute("formatCode") === "0%" && isShare(node.parentNode!.parentNode as Element)) && ["0", "false"].includes(node.getAttribute("sourceLinked") ?? "") && node.getAttribute("formatCode") !== "General" ? "轴上数字的格式" : null),
     majorTickMark: tick("out", "cross"), minorTickMark: tick("none", "cross"), tickLblPos: valued("nextTo none", "轴上的字放在哪", "nextTo"), lblAlgn: valued("ctr", "轴上的字怎么对齐", "ctr"),
     tickLblSkip: "隔几个标一次字的设置", tickMarkSkip: "隔几个标一次字的设置", majorUnit: "刻度的间隔", majorTimeUnit: "刻度的间隔", dispUnits: "轴上数字的单位",
     crossBetween: node => (node.getAttribute("val") === (find(node.parentNode!.parentNode as Element, "c:areaChart") ? "midCat" : "between") ? null : "数据离轴的空当"),
