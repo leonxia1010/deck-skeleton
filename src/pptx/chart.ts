@@ -125,7 +125,7 @@ function areaXml(data: ChartData): string {
       "-2100718248",
       "-2101159928",
       '        <c:scaling>\n          <c:orientation val="minMax"/>\n        </c:scaling>\n',
-      '        <c:numFmt formatCode="General" sourceLinked="1"/>\n',
+      `        <c:numFmt formatCode="${escape(str(data.series[0]?.numberFormat ?? "General")).replaceAll('"', "&quot;")}" sourceLinked="1"/>\n`,
       '        <c:crossBetween val="midCat"/>\n',
     ) +
     `    </c:plotArea>\n${LEGEND}` +

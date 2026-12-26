@@ -315,6 +315,20 @@ describe("转 PPT 的图表", () => {
     expect(warnings).toEqual(["[slide 1] blocks/0: chart type 'radar' is not supported yet; a placeholder was drawn instead"]);
   });
 
+  test("面积图的数值轴带着第一组数的格式，单位才写得到轴上", () => {
+    const chart = { type: "area", data: { table: [["k", "v"], ["a", 1]], col_formats: ["", 'General"万元"'] } };
+    const rendered = render([{ chart, chart_engine: "mso", bbox: [0, 0, 300, 200] }]);
+    expect(find(find(chartSpace(rendered, shapes(rendered.slide)[0]!), ".//c:valAx"), "c:numFmt")?.getAttribute("formatCode")).toBe('General"万元"');
+  });
+
+  test("标签写 show: false 就不标数", () => {
+    const shown = (labels: object) => {
+      const rendered = render([{ chart: { type: "bar", series: [{ value: "v", labels }], data: { table: [["k", "v"], ["a", 1]] } }, chart_engine: "mso", bbox: [0, 0, 300, 200] }]);
+      return find(find(chartSpace(rendered, shapes(rendered.slide)[0]!), ".//c:dLbls"), "c:showVal")?.getAttribute("val");
+    };
+    expect([shown({ st: "9pt" }), shown({ st: "9pt", show: false })]).toEqual(["1", undefined]);
+  });
+
   test("图表的字体照规范顺序写拉丁、东亚、复杂文种", () => {
     const chart = { type: "bar", series: [{ value: "v", labels: { st: "lt+ea+cs:微软雅黑, 12pt" } }], data: { table: [{ tr: ["k", "v"] }, { tr: ["a", 1] }] } };
     const rendered = render([{ chart, chart_engine: "mso", bbox: [0, 0, 300, 200] }]);

@@ -18,6 +18,20 @@ describe("forge 画成网页：图表", () => {
     expect(select(html, "text").map(text => text.text)).toEqual(["x", "y", "25%", "75%"]);
   });
 
+  test("数后面的单位写在格式码的引号里：轴和标签都带着它，写成引号里的百分号不乘 100，和 PowerPoint 一样", () => {
+    const shown = (format: string, values: number[]) => {
+      const html = deck([{ chart: { type: "bar", series: [{ value: "A", labels: true }], data: { table: [["k", "A"], ...values.map((v, k) => [`q${k}`, v])], col_formats: ["", format] } }, chart_engine: "mso", bbox: [0, 0, 300, 200], st: "8pt" }]).sections[0]!;
+      return { ticks: select(html, 'text[text-anchor="end"]').map(text => text.text), labels: select(html, 'text[text-anchor="middle"]').map(text => text.text).filter(text => !text.startsWith("q")) };
+    };
+    expect(shown('General"万元"', [8.2, 11])).toEqual({ ticks: ["0万元", "2万元", "4万元", "6万元", "8万元", "10万元", "12万元"], labels: ["8.2万元", "11万元"] });
+    expect(shown('"¥"General', [-8.25]).labels).toEqual(["-¥8.25"]);
+    expect(shown('General"%"', [45]).labels).toEqual(["45%"]);
+    expect(shown('0.0"%"', [45]).labels).toEqual(["45.0%"]);
+    expect(shown("0%", [0.45]).labels).toEqual(["45%"]);
+    expect(shown('#,##0.0" 0;k"', [1234.5]).labels).toEqual(["1,234.5 0;k"]);
+    expect(shown("0.0;[Red]-0.0", [-2]).labels).toEqual(["-2.0"]);
+  });
+
   test("折线图和面积图", () => {
     const html = deck([
       { chart: { type: "line", data }, chart_engine: "mso", bbox: [0, 0, 300, 200] },
@@ -26,6 +40,16 @@ describe("forge 画成网页：图表", () => {
     const paths = select(html, "path");
     expect(paths.filter(path => path.attrs.fill === "none").length).toBe(2);
     expect(paths.filter(path => path.attrs.d!.endsWith("Z")).length).toBe(2);
+  });
+
+  test("空着的点：折线断开，面积图落到 0，和 PPTX 里写的一样", () => {
+    const path = (type: string, values: (number | null)[]) => {
+      const html = deck([{ chart: { type, data: { table: [["k", "v"], ...values.map((v, k) => [`q${k}`, v])] } }, chart_engine: "mso", bbox: [0, 0, 300, 200] }]).sections[0]!;
+      return { d: select(html, "path")[0]!.attrs.d!, low: Number(select(html, 'text[text-anchor="end"]')[0]!.text) };
+    };
+    expect(path("line", [5, 6, null, 7, 8]).d.match(/[ML]/g)).toEqual(["M", "L", "M", "L"]);
+    const { d, low } = path("area", [95, null, 99]), points = [...d.matchAll(/,([\d.]+)/g)].map(m => Number(m[1]));
+    expect([low, points.length, points[1]]).toEqual([0, 5, points[3]!]);
   });
 
   test("纵轴的范围和间隔和 PowerPoint 自动定的一样：图越矮、字越大，格越少；数挤在一起时不从 0 起", () => {
@@ -129,6 +153,11 @@ describe("forge 画成网页：图表", () => {
       const { html, warnings } = drawn({ type: "line", legend, data: { table }, series: [{ value: "A", marker: { symbol, size: 8, fill: "#FFFFFF" } }] });
       expect([symbol, marks(html) - marks(plain), warnings]).toEqual([symbol, 3, []]);
     }
+  });
+
+  test("标签写 show: false 就不标数，别的写法留在原处", () => {
+    const words = (type: string, labels: JsonObject) => drawn({ type, legend: { show: false }, axes: { y: { show: false } }, series: [{ value: "A", labels }], data: { table: [["k", "A"], ["x", 41], ["y", 42]] } }).texts.map(({ text }) => text).filter(text => /^4/.test(text));
+    for (const type of ["bar", "line", "area", "pie", "doughnut"]) expect([type, words(type, { st: "9pt" }), words(type, { st: "9pt", show: false })]).toEqual([type, ["41", "42"], []]);
   });
 
   test("用错地方的键打印注意，图照样画", () => {

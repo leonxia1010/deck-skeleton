@@ -1,6 +1,7 @@
 import { cellsOf, refOf } from "./address.js";
 import { commandButton, marks } from "./buttons.ts";
 import { checkLater, fillable, fillWith, frame, hoverOn, kindOf, MIN, origin, own, round, select, selectLocked } from "./canvas.js";
+import { chartFacts } from "./chart.ts";
 import { type CommandId, perform, usable } from "./commands.ts";
 import { act, opFor, pagesOn, rawOf } from "./doc.js";
 import { el, norm } from "./dom.js";
@@ -108,15 +109,15 @@ export const part = (tag: string, look: string, ...inside: (Node | string)[]) =>
 export function section(name: string, rows: readonly Node[], corner?: Node): HTMLElement {
   return part("section", "fe-sec", part("h4", "", name, ...(corner ? [corner] : [])), ...rows);
 }
-const row = (label: string, ...inside: Node[]) => part("div", "fe-row", el("span", "", label), ...inside);
+export const row = (label: string, ...inside: Node[]) => part("div", "fe-row", el("span", "", label), ...inside);
 const said = (text: string) => el("span", "fe-value", text);
-const segment = (...buttons: HTMLElement[]) => part("div", "fe-seg", ...buttons);
+export const segment = (...buttons: HTMLElement[]) => part("div", "fe-seg", ...buttons);
 const field = (id: CommandId, text: string, ...before: Node[]) => {
   const button = commandButton(id, "text", text, "fe-field");
   button.prepend(...before);
   return button;
 };
-function choice(id: CommandId | null, name: string, on: boolean, run: () => void, face?: IconName): HTMLElement {
+export function choice(id: CommandId | null, name: string, on: boolean, run: () => void, face?: IconName): HTMLElement {
   const button = el("button", `fe-choice${on ? " on" : ""}`, face ? "" : name) as HTMLButtonElement;
   if (face) button.append(icon(face));
   button.type = "button";
@@ -319,6 +320,7 @@ function oneFacts({ node, kind, words, list, typing }: One): Node[] {
     ...(kind === "table" ? [section("表格", [numbered(node, "字号", "font_size", look.size, SIZES)]), listing({ name: "行", unit: "行", items: tableRows(node), add: lastBodyRow(node) + 1, step: (step, at, more) => rowStep(node, step, at, more) })] : []),
     ...(kind === "image" ? [section("图片", [row("图片", field("image-replace-button", "换一张图", pictureOf(node))), ...cornering(node, look), fading(node, look)])] : []),
     ...(kindOf(node) === "html" ? [running(node)] : []),
+    ...(kindOf(node) === "chart" ? chartFacts(node) : []),
     ...(isLine(node) ? [section("线", [...edging(node, look), fading(node, look)])] : []),
     ...(fillable([node]).length ? [filling([node], ...cornering(node, look), fading(node, look), ...edging(node, look))] : []),
     geometry(node),

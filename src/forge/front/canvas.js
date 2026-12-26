@@ -2,6 +2,7 @@ import { el, keep, num, post, same, stage, t } from './dom.js';
 import { addr, DECK_FILE, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES, whereOf } from './address.js';
 import { marks } from './buttons.ts';
 import { commandOf, menuItem, usable } from './commands.ts';
+import { chartOpens } from './chart.ts';
 import { pageSeen } from './compare.ts';
 import { act, applied, flush, flushSoon, keepStored, local, opAt, opFor, rawOf } from './doc.js';
 import { placeFloat } from './float.ts';
@@ -13,7 +14,7 @@ import { say } from './notice.ts';
 import { left } from './pages.js';
 import { follow as followHeld, markLayer } from './props.ts';
 import { canType, cellRow, commit, cur, start, typeIn, unitAt } from './text.js';
-import { editing, inMaster, showAt, ui, working } from './ui.ts';
+import { editing, inMaster, revealSide, showAt, ui, working } from './ui.ts';
 import { readerNames } from '../audience.ts';
 import * as host from './host.ts';
 
@@ -28,7 +29,8 @@ export function whyNot(target) {
   if (!b) return '';
   if (target.closest(MASTER)) return masterWhy(target);
   if (b.closest('[data-kind="keep"]')) return KEEP_WHY;
-  if (b.closest('[data-kind="chart"]')) return t('图表里的字在页面上改不了，写成一条意见让 AI 改', 'Text in a chart can’t be edited here. Leave a comment for the AI');
+  var chart = b.closest('[data-kind="chart"]');
+  if (chart && !chartOpens(chart)) return t('这张图在页面上改不了，写成一条意见让 AI 改', 'This chart can’t be edited here. Leave a comment for the AI');
   return '';
 }
 
@@ -687,6 +689,8 @@ export function mountCanvas() {
     if (why) { host.toast(why, 4000); return; }
     var img = chain(e.target).filter(function (n) { return kindOf(n) === 'image'; }).pop();
     if (img) { select([img]); pickImage(img); return; }
+    var chart = chain(e.target).filter(function (n) { return kindOf(n) === 'chart'; }).pop();
+    if (chart) { select([chart]); revealSide('format'); return; }
     var unit = unitAt(e.target);
     if (unit) { select([unit.closest('.b[data-id]')]); start(unit, e.clientX, e.clientY); return; }
     var blank = chain(hit(e)).pop();

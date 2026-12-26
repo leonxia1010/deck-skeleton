@@ -1,9 +1,11 @@
-import { type Bars, barsOf, gridOf, guessEngine, label as cellLabel, type Marker, markerOf, number as cellNumber, resolveSeries, table, THIN, TYPES } from "../../pptx/blocks/chart.ts";
+import { type Bars, barsOf, gridOf, type Marker, markerOf, THIN } from "../../pptx/blocks/chart.ts";
+import { guessEngine, label as cellLabel, labelsOf, number as cellNumber, resolveSeries, table, TYPES } from "../../pptx/chart-data.ts";
 import { isGradient, type Paint, parsePaint } from "../../pptx/color.ts";
 import { type Context, resolveBbox, warn } from "../../pptx/context.ts";
 import { repr, str, truthy, ValueError } from "../../python.ts";
 import { type Block, isObject, type Json, type JsonObject } from "../../pptx/schema.ts";
 import { mergeStyle, parseSt, type Style } from "../../pptx/style.ts";
+import { formatNumber } from "../number-format.ts";
 import { type Part, placeholder, type Web } from "./blocks.ts";
 import { colorCss, escapeHtml, gradientStops, num, px } from "./paint.ts";
 import { DEFAULT_SIZE } from "./text.ts";
@@ -64,24 +66,6 @@ function textWidth(text: string, style: Style): number {
 
 function lineHeight(style: Style): number {
   return (style.sizePt ?? DEFAULT_SIZE) * LINE_HEIGHT;
-}
-
-function group(digits: string): string {
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-
-export function formatNumber(value: number, code: string): string {
-  const format = code.split(";")[0]!.replace(/"([^"]*)"/g, "$1").replace(/\\(.)/g, "$1");
-  const match = /^(.*?)([#0,]*0(?:\.[0#]+)?|#(?:,##)?#?(?:\.[0#]+)?)(.*)$/.exec(format);
-  if (!format || format.toLowerCase() === "general" || match === null) return String(Number(value.toPrecision(10)));
-  const [, prefix, pattern, suffix] = match as unknown as [string, string, string, string];
-  const percent = suffix.includes("%");
-  const decimals = pattern.includes(".") ? pattern.split(".")[1]!.length : 0;
-  const scaled = percent ? value * 100 : value;
-  const fixed = Math.abs(scaled).toFixed(decimals);
-  const [whole, fraction] = fixed.split(".") as [string, string | undefined];
-  const body = (pattern.includes(",") ? group(whole) : whole) + (fraction ? `.${fraction}` : "");
-  return `${scaled < 0 && Number(fixed) !== 0 ? "-" : ""}${prefix}${body}${suffix}`;
 }
 
 function niceStep(rough: number): number {
@@ -260,9 +244,8 @@ function drawLegend(entries: readonly (readonly [string, number])[], colorOf: (i
 }
 
 function dataLabel(spec: JsonObject, base: Style): readonly [JsonObject, Style] | null {
-  if (!truthy(spec.labels)) return null;
-  const labels = isObject(spec.labels) ? spec.labels : {};
-  return [labels, mergeStyle(base, parseSt(labels.st))];
+  const labels = labelsOf(spec);
+  return labels && [labels, mergeStyle(base, parseSt(labels.st))];
 }
 
 function drawAxes(kind: string, series: readonly Series[], categories: readonly string[], laid: Laid, style: Style, area: Box, outer: Box, draw: Draw, grid: string[]): Axes {
@@ -276,7 +259,7 @@ function drawAxes(kind: string, series: readonly Series[], categories: readonly 
   const [ySize, xSize] = [yStyle.sizePt ?? DEFAULT_SIZE, xStyle.sizePt ?? DEFAULT_SIZE];
   const top = yShown ? Math.max(area.top, outer.top + TOP_ROOM * ySize) : area.top;
   const bottom = xShown ? outer.bottom - CATEGORY_ROOM * xSize : area.bottom;
-  const [values, limits] = rangeOf(series, laid, ySpec);
+  const [values, limits] = rangeOf(kind === "area" ? grounded(series) : series, laid, ySpec);
   const format = laid.bars?.stacked === "percent" ? PERCENT : (series[0]?.format ?? "General");
   const gridPaint = gridOf(axes), gridLine = (x1: number, y1: number, x2: number, y2: number) => gridPaint && lineSvg(x1, y1, x2, y2, fillOf(gridPaint, "tx1", draw, [x1, y1, x2 - x1, y2 - y1]), { ...draw, out: grid });
   if (laid.bars?.horizontal) return drawLying(categories, values.length ? values : [0], limits, format, xSpec, ySpec, xStyle, yStyle, area, outer, draw, gridLine);
@@ -413,16 +396,26 @@ function drawBars(series: readonly Series[], spec: JsonObject, { horizontal, sta
   labels.forEach(label => textSvg(label, draw));
 }
 
+const grounded = (series: readonly Series[]) => series.map(item => ({ ...item, values: item.values.map(value => value ?? 0) }));
+
+function unbroken(values: readonly (number | null)[]): (readonly [index: number, value: number])[][] {
+  const runs: [number, number][][] = [[]];
+  values.forEach((value, index) => (value === null ? runs.push([]) : runs.at(-1)!.push([index, value])));
+  return runs.filter(run => run.length);
+}
+
 function drawPaths(kind: string, series: readonly Series[], markers: readonly (Marker | null)[], style: Style, { plot, at: y, x }: Axes, draw: Draw): void {
   const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top] as const;
   const zero = Math.max(plot.top, Math.min(plot.bottom, y(0)));
   series.forEach((item, seriesIndex) => {
-    const points = item.values.flatMap((value, index) => (value === null ? [] : [[x(index), y(value)] as const]));
+    const runs = unbroken(item.values).map(run => run.map(([index, value]) => [x(index), y(value)] as const)), points = runs.flat();
     if (!points.length) return;
     const color = seriesColor(item, seriesIndex, draw, box);
-    const path = points.map(([px, py], index) => `${index ? "L" : "M"}${num(px)},${num(py)}`).join(" ");
-    if (kind === "area") draw.out.push(`<path d="${path} L${num(points.at(-1)![0])},${num(zero)} L${num(points[0]![0])},${num(zero)} Z" fill="${escapeHtml(color)}"/>`);
-    else draw.out.push(`<path d="${path}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`);
+    const through = (run: readonly (readonly [number, number])[]) => run.map(([px, py], index) => `${index ? "L" : "M"}${num(px)},${num(py)}`).join(" "), path = runs.map(through).join(" ");
+    if (kind === "area") {
+      const edge = item.values.map((value, index) => [x(index), y(value ?? 0)] as const);
+      draw.out.push(`<path d="${through(edge)} L${num(edge.at(-1)![0])},${num(zero)} L${num(edge[0]![0])},${num(zero)} Z" fill="${escapeHtml(color)}"/>`);
+    } else draw.out.push(`<path d="${path}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`);
     for (const [px, py] of points) markerSvg(px, py, markers[seriesIndex] ?? null, draw);
     const label = dataLabel(item.spec, style);
     if (label === null) return;
@@ -451,7 +444,7 @@ function wedge(cx: number, cy: number, outer: number, inner: number, from: numbe
 function drawRound(kind: string, series: readonly Series[], style: Style, plot: Box, draw: Draw): void {
   const fit = Math.min(plot.right - plot.left, plot.bottom - plot.top);
   const rings = kind === "pie" ? series.slice(0, 1) : series;
-  const labelled = rings.some(item => truthy(item.spec.labels));
+  const labelled = rings.some(item => labelsOf(item.spec));
   const radius = Math.max((fit / 2) * (labelled ? LABELLED_SHARE : 1), 1);
   const [cx, cy] = [(plot.left + plot.right) / 2, (plot.top + plot.bottom) / 2];
   const box = [cx - radius, cy - radius, radius * 2, radius * 2] as const;

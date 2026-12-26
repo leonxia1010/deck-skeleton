@@ -1,0 +1,20 @@
+#rv .fe-chart-grid{display:grid;gap:6px;padding:2px 5px 8px 18px;overflow:auto hidden;scrollbar-width:thin}
+#rv .fe-chart-row{display:flex;gap:6px}
+body.sh #rv .fe-chart-row input{all:unset;box-sizing:border-box;width:100%;height:31px;padding:0 9px;border-radius:9px;background:var(--fe-ctl);overflow:hidden;text-overflow:ellipsis;cursor:text;-webkit-user-select:text;user-select:text}
+body.sh #rv .fe-chart-row>:is(input,span){flex:1 0 64px;width:0;min-width:0}
+body.sh #rv .fe-chart-row>:first-child{flex-basis:72px}
+body.sh #rv .fe-chart-row>.fe-chart-end{flex:0 0 25px}
+body.sh #rv .fe-chart-row>input:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+body.sh #rv .fe-chart-row input:hover{background:#eaeaea}
+body.sh #rv .fe-chart-row input:focus{box-shadow:0 0 0 2px var(--fe-blue);background:var(--fe-ctl)}
+#rv .fe-chart-corner{box-sizing:border-box;padding:0 9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:31px;color:#5e5e5e}
+#rv .fe-chart-name{position:relative}
+#fe .fe-chart-row .fe-b{width:25px;height:25px;margin:3px 0;border-radius:7px;color:#5e5e5e}
+#rv .fe-chart-row .fe-i{width:15px;height:15px}
+#fe .fe-chart-row .fe-i-bin{opacity:0}
+#fe .fe-chart-name .fe-b{position:absolute;right:3px;top:0;background:inherit}
+#fe .fe-chart-row:is(:hover,:focus-within)>.fe-chart-end .fe-i-bin,#fe .fe-chart-name:is(:hover,:focus-within) .fe-i-bin{opacity:1}
+body.sh #rv .fe-chart-name:is(:hover,:focus-within):has(.fe-b) input{padding-right:29px}
+#rv .fe-wrong{margin:0;color:var(--fe-red)}
+#rv .fe-sec>.fe-wrong{margin:-2px 0 9px;padding:0 14px 0 18px}
+@media (hover:none){#fe .fe-chart-row .fe-i-bin{opacity:1}}
