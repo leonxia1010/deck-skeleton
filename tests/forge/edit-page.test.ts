@@ -387,12 +387,12 @@ describe.skipIf(!hasChrome())("forge 版页面上改字（真浏览器）", () =
       expect(readFileSync(join(deck.dir, SUMMARY), "utf8")).toBe(before);
     }));
 
-  test("母版、图表、图片双击不进去打字，说为什么", () =>
+  test("双击母版、图表不进去打字：母版说为什么，图表打开右边的属性", () =>
     withPage(async () => {
       await run(`T.dbl('summary', 'foot')`);
       expect(await ui.toast()).toBe("这是母版里的，按 M 到母版视图里改");
       await run(`T.dbl('sales', 'chart')`);
-      expect(await ui.toast()).toBe("图表里的字在页面上改不了，写成一条意见让 AI 改");
+      expect([await ui.tabOn(), await ui.picked()]).toEqual(["属性", "chart"]);
       expect(await run(`!!window.DECK.ed.cur()`)).toBe(false);
     }));
 
