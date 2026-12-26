@@ -10,7 +10,7 @@ function breakLines(...roots: ParentNode[]): void {
   const NO_END = /[（「『“‘《〈【〔(\[{]/;
   const HANG = /[，。、；：！？）」』”’,.]/;
   const SPACE = /[  \t]/;
-  const UNEVEN = /[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]|letter-spacing: ?-/;
+  const LEFTWARD = /[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]/, TIGHT = /letter-spacing: ?-/;
   const EPS = 0.01;
   const host = globalThis as Host;
   const sources = (host.forgeLineSource ??= new WeakMap<Element, string>());
@@ -52,15 +52,23 @@ function breakLines(...roots: ParentNode[]): void {
     return CJK.test(a.char) || CJK.test(b.char);
   }
 
+  function columnsOf(paragraph: HTMLElement): HTMLElement | null {
+    const holder = paragraph.parentElement!;
+    return holder.style.columnCount ? holder : null;
+  }
+
   function roomIn(paragraph: HTMLElement): Room | null {
-    const box = paragraph.getBoundingClientRect();
-    if (box.width <= 0 || paragraph.offsetWidth <= 0) return null;
-    const scale = box.width / paragraph.offsetWidth, style = getComputedStyle(paragraph);
+    const style = getComputedStyle(paragraph), source = sources.get(paragraph)!, across = style.writingMode === "horizontal-tb", leftward = LEFTWARD.test(source);
+    const holder = columnsOf(paragraph);
+    if (holder && (!across || leftward)) return null;
+    const box = holder ? paragraph.getClientRects()[0] : paragraph.getBoundingClientRect(), whole = holder ?? paragraph;
+    if (!box || box.width <= 0 || whole.offsetWidth <= 0) return null;
+    const scale = whole.getBoundingClientRect().width / whole.offsetWidth;
     return {
       paragraph,
       width: box.width - (parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) * scale,
       indent: parseFloat(style.textIndent) * scale || 0,
-      even: style.writingMode === "horizontal-tb" && !UNEVEN.test(sources.get(paragraph)!),
+      even: across && !leftward && !TIGHT.test(source),
     };
   }
 
@@ -130,21 +138,9 @@ function breakLines(...roots: ParentNode[]): void {
     paragraph.style.whiteSpace = "";
   }
 
-  function breakTogether(together: readonly HTMLElement[]): void {
-    together.forEach(restore);
-    const rooms = together.map(roomIn).filter(room => room !== null);
-    for (const { paragraph } of rooms) paragraph.style.whiteSpace = "pre";
-    for (const breaks of rooms.map(breaksIn)) breaks.reverse().forEach(breakAfter);
-  }
-
-  function inTurns(all: readonly HTMLElement[]): HTMLElement[][] {
-    const turns: HTMLElement[][] = [[]], reached = new Map<Element, number>();
-    for (const paragraph of all) {
-      const holder = paragraph.parentElement!, turn = holder.style.columnCount ? (reached.get(holder) ?? 0) : 0;
-      reached.set(holder, turn + 1);
-      (turns[turn] ??= []).push(paragraph);
-    }
-    return turns;
+  function spills(holder: HTMLElement): boolean {
+    const { right, bottom } = holder.getBoundingClientRect(), across = getComputedStyle(holder).writingMode === "horizontal-tb";
+    return Array.from(holder.children).some(paragraph => Array.from(paragraph.getClientRects()).some(({ left, top }) => (across ? left > right - 1 : top > bottom - 1)));
   }
 
   const paragraphs = roots.flatMap(root => Array.from(root.querySelectorAll<HTMLElement>(".p"))).filter(paragraph => !paragraph.classList.contains("nw"));
@@ -155,7 +151,13 @@ function breakLines(...roots: ParentNode[]): void {
     }
   }
   turned.forEach((_, node) => (node.style.transform = "none"));
-  inTurns(paragraphs).forEach(breakTogether);
+  const holders = [...new Set(paragraphs.map(columnsOf))].filter(holder => holder !== null);
+  for (const holder of holders.filter(({ style }) => style.columnFill === "balance")) Object.assign(holder.style, { columnFill: "auto", maxBlockSize: "100%" });
+  paragraphs.forEach(restore);
+  const rooms = paragraphs.map(roomIn).filter(room => room !== null);
+  for (const { paragraph } of rooms) paragraph.style.whiteSpace = "pre";
+  for (const breaks of rooms.map(breaksIn)) breaks.reverse().forEach(breakAfter);
+  for (const holder of holders.filter(spills)) Object.assign(holder.style, { columnFill: "balance", maxBlockSize: "none" });
   turned.forEach((style, node) => node.setAttribute("style", style));
 }
 

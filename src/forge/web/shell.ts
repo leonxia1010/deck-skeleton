@@ -39,19 +39,18 @@ function forgeShell(): void {
       });
     });
   }
-  function lay(...roots: Element[]): void {
+  function lay(): void {
     stage.classList.add("fz-lay");
-    host.forgeBreakLines(...roots);
+    host.forgeBreakLines(stage);
     stage.classList.remove("fz-lay");
     number();
   }
   D.renumber = number;
   document.addEventListener("deck:version", number);
   const parsed = document.readyState === "loading" ? new Promise(done => document.addEventListener("DOMContentLoaded", done)) : Promise.resolve();
-  parsed.then(() => lay(stage));
+  parsed.then(lay);
   Promise.all([parsed, document.fonts.ready]).then(() => {
-    const again = document.fonts.size ? [stage] : Array.from(stage.querySelectorAll('[style*="column-count"]'));
-    if (again.length) lay(...again);
+    if (document.fonts.size) lay();
     D.hush("load", false);
   });
 }
