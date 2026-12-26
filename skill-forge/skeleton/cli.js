@@ -13223,8 +13223,8 @@ var require_dom_parser = __commonJS(function(exports) {
 });
 
 // src/forge/cli.ts
-import { existsSync as existsSync27, readFileSync as readFileSync31, realpathSync as realpathSync7 } from "fs";
-import { basename as basename16, dirname as dirname12, join as join31 } from "path";
+import { existsSync as existsSync28, readFileSync as readFileSync32, realpathSync as realpathSync7 } from "fs";
+import { basename as basename16, dirname as dirname13, join as join32 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 import { isMainThread } from "worker_threads";
 
@@ -13594,6 +13594,14 @@ class DeckError extends Error {
 class UsageError extends DeckError {
 }
 
+class Conflict extends DeckError {
+  current;
+  constructor(message, current = null) {
+    super(message);
+    this.current = current;
+  }
+}
+
 class BadRequest extends DeckError {
 }
 
@@ -13851,12 +13859,66 @@ function exportName(root, cfg, vid, lang, ext) {
   return outputName(root, cfg, "external").slice(0, -5) + (lang === cfg.langs[0] ? "" : "-" + lang) + (vid === "external" ? "" : "-" + vid) + ext;
 }
 
+// src/deck/assets.ts
+import { existsSync as existsSync2, lstatSync, readdirSync, realpathSync, statSync } from "fs";
+import { basename as basename2, dirname, join as join2, posix, relative, resolve } from "path";
+var inAssets = (path) => posix.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
+function isLink(path) {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+function landsAt(path) {
+  if (existsSync2(path))
+    return realpathSync(path);
+  if (isLink(path))
+    return null;
+  const folder = landsAt(dirname(path));
+  return folder === null ? null : join2(folder, basename2(path));
+}
+function strays(root, path) {
+  const real = landsAt(resolve(root, path));
+  return real === null || relative(realpathSync(root), real).startsWith("..");
+}
+var linkedOut = (root, path) => !relative(root, resolve(root, path)).startsWith("..") && strays(root, path);
+var linkLine = (root, path) => `${relative(root, resolve(root, path))} \u662F\u4E2A\u94FE\u63A5\uFF0C\u6216\u8005\u5728\u94FE\u63A5\u91CC\uFF0C\u6307\u5230\u7A3F\u5B50\u76EE\u5F55\u5916\u9762`;
+function keepIn(root, paths) {
+  for (const path of paths)
+    if (linkedOut(root, path))
+      throw new Conflict(`\u6CA1\u5199\uFF1A${linkLine(root, path)}\u3002\u628A\u94FE\u63A5\u6362\u6210\u771F\u7684\u6587\u4EF6\u6216\u6587\u4EF6\u5939\uFF0C\u518D\u8BD5\u4E00\u6B21`);
+}
+function readIn(root, path) {
+  if (linkedOut(root, path))
+    throw new Conflict(`\u6CA1\u8BFB\uFF1A${linkLine(root, path)}\u3002\u628A\u6587\u4EF6\u672C\u8EAB\u653E\u8FDB\u7A3F\u5B50\uFF0C\u518D\u8BD5\u4E00\u6B21`);
+}
+function assetsIn(root) {
+  const files = [], stray = [];
+  const visit = (path, link, above) => {
+    if (link && strays(root, path))
+      return void stray.push(path);
+    const at = join2(root, path), found = statSync(at, { throwIfNoEntry: false });
+    if (found?.isFile())
+      files.push(path);
+    if (!found?.isDirectory())
+      return;
+    const real = realpathSync(at);
+    if (above.includes(real))
+      return;
+    for (const entry of readdirSync(at, { withFileTypes: true }))
+      visit(`${path}/${entry.name}`, entry.isSymbolicLink(), [...above, real]);
+  };
+  visit("assets", isLink(join2(root, "assets")), []);
+  return { files, stray };
+}
+
 // src/deck/fonts.ts
 var import_subset_font = __toESM(require_subset_font(), 1);
 import { createHash, randomUUID } from "crypto";
-import { existsSync as existsSync2, mkdirSync, readdirSync, readFileSync as readFileSync2, renameSync, statSync, unlinkSync, writeFileSync } from "fs";
+import { existsSync as existsSync3, mkdirSync, readdirSync as readdirSync2, readFileSync as readFileSync2, renameSync, statSync as statSync2, unlinkSync, writeFileSync } from "fs";
 import { tmpdir as tmpdir2 } from "os";
-import { isAbsolute, join as join2 } from "path";
+import { isAbsolute, join as join3 } from "path";
 import { parentPort, Worker } from "worker_threads";
 var KEEP = 40;
 var ALL_NAME_IDS = Array.from({ length: 65536 }, (_, k) => k);
@@ -13865,17 +13927,17 @@ function range(from, to) {
   return Array.from({ length: to - from }, (_, k) => from + k);
 }
 function cacheDir() {
-  return join2(tmpdir2(), "deck-skeleton-fonts");
+  return join3(tmpdir2(), "deck-skeleton-fonts");
 }
 function remember(key, data) {
   try {
     const dir = cacheDir();
-    if (!existsSync2(dir))
+    if (!existsSync3(dir))
       mkdirSync(dir);
-    const tmp = join2(dir, `${key}.${randomUUID()}.tmp`);
+    const tmp = join3(dir, `${key}.${randomUUID()}.tmp`);
     writeFileSync(tmp, data, "ascii");
-    renameSync(tmp, join2(dir, key));
-    const byAge = readdirSync(dir).map((f) => join2(dir, f)).map((f) => [f, statSync(f).mtimeMs]).sort((a, b) => a[1] - b[1]);
+    renameSync(tmp, join3(dir, key));
+    const byAge = readdirSync2(dir).map((f) => join3(dir, f)).map((f) => [f, statSync2(f).mtimeMs]).sort((a, b) => a[1] - b[1]);
     for (const [old] of byAge.slice(0, -KEEP))
       unlinkSync(old);
   } catch {}
@@ -13926,12 +13988,12 @@ function answerSubsets() {
   });
 }
 async function subset(file, path, chars) {
-  if (!existsSync2(path) || !statSync(path).isFile())
+  if (!existsSync3(path) || !statSync2(path).isFile())
     throw new DeckError(`deck.json \u7684 fonts \u91CC\u7684\u5B57\u4F53\u6587\u4EF6\u4E0D\u5728\uFF1A${file}\u3002\u653E\u56DE\u53BB\uFF0C\u6216\u6539 deck.json \u91CC\u7684\u8DEF\u5F84`);
-  const st = statSync(path, { bigint: true });
+  const st = statSync2(path, { bigint: true });
   const key = createHash("sha1").update(dump([path, st.mtimeNs, st.size, chars], { ascii: true })).digest("hex");
-  const cached = join2(cacheDir(), key);
-  if (existsSync2(cached) && statSync(cached).isFile())
+  const cached = join3(cacheDir(), key);
+  if (existsSync3(cached) && statSync2(cached).isFile())
     return readFileSync2(cached, "ascii");
   let woff2;
   try {
@@ -13953,7 +14015,8 @@ async function fontFaces(root, text, fonts) {
   const chars = [...seen].sort((a, b) => a - b);
   const out = [];
   for (const f of fonts) {
-    const data = await subset(f.file, isAbsolute(f.file) ? f.file : join2(root, f.file), chars);
+    readIn(root, f.file);
+    const data = await subset(f.file, isAbsolute(f.file) ? f.file : join3(root, f.file), chars);
     out.push(`@font-face{font-family:'${f.family}';src:url(data:font/woff2;base64,${data}) format('woff2');` + `font-weight:${f.weight};font-style:${f.style};font-display:block}`);
   }
   return out.join(`
@@ -14913,7 +14976,7 @@ function unzipSync(data, opts) {
 }
 
 // src/pptx/package.ts
-import { posix } from "path";
+import { posix as posix2 } from "path";
 var NS = {
   a: "http://schemas.openxmlformats.org/drawingml/2006/main",
   p: "http://schemas.openxmlformats.org/presentationml/2006/main",
@@ -15026,23 +15089,23 @@ function escapeXml(text) {
   return text.replace(/[<>&"\t\n\r]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "\t": "&#9;", "\n": "&#10;", "\r": "&#13;" })[ch]);
 }
 function extension(name) {
-  return posix.extname(name).slice(1).toLowerCase();
+  return posix2.extname(name).slice(1).toLowerCase();
 }
 function stem(name) {
   const dot = name.lastIndexOf(".");
   return dot > 0 && /[^.]/.test(name.slice(0, dot)) ? name.slice(0, dot) : name;
 }
 function relsName(source) {
-  const dir = posix.dirname(source);
-  return posix.join(dir, "_rels", `${source === ROOT ? "" : posix.basename(source)}.rels`);
+  const dir = posix2.dirname(source);
+  return posix2.join(dir, "_rels", `${source === ROOT ? "" : posix2.basename(source)}.rels`);
 }
 function sourceOf(rels) {
-  const dir = posix.dirname(posix.dirname(rels));
-  const base = posix.basename(rels).slice(0, -".rels".length);
-  return base ? posix.join(dir, base) : ROOT;
+  const dir = posix2.dirname(posix2.dirname(rels));
+  const base = posix2.basename(rels).slice(0, -".rels".length);
+  return base ? posix2.join(dir, base) : ROOT;
 }
-function resolve(source, target) {
-  return target.startsWith("/") ? posix.normalize(target) : posix.join(posix.dirname(source), target);
+function resolve2(source, target) {
+  return target.startsWith("/") ? posix2.normalize(target) : posix2.join(posix2.dirname(source), target);
 }
 function parseRels(source, text) {
   const root = parseXml(text).documentElement;
@@ -15052,7 +15115,7 @@ function parseRels(source, text) {
     return {
       id: node.getAttribute("Id") ?? "",
       type: node.getAttribute("Type") ?? "",
-      target: external ? target : resolve(source, target),
+      target: external ? target : resolve2(source, target),
       external
     };
   });
@@ -15066,7 +15129,7 @@ function rIdNumber(id) {
 function writeRels(source, rels) {
   const ordered = rels.map((rel) => [rIdNumber(rel.id), rel.id, rel]).sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
   const items = ordered.map(([, , rel]) => {
-    const target = rel.external ? rel.target : posix.relative(posix.dirname(source), rel.target);
+    const target = rel.external ? rel.target : posix2.relative(posix2.dirname(source), rel.target);
     const mode = rel.external ? ' TargetMode="External"' : "";
     return `<Relationship Id="${escapeXml(rel.id)}" Type="${escapeXml(rel.type)}" Target="${escapeXml(xmlCompatible(target))}"${mode}/>`;
   });
@@ -15166,7 +15229,7 @@ class Package {
   }
   nextImagePartname(ext) {
     const taken = [...this.parts.keys()].filter((name) => name.startsWith("/ppt/media/image")).flatMap((name) => {
-      const index = /^[a-zA-Z]+([1-9][0-9]*)?/.exec(stem(posix.basename(name)))?.[1];
+      const index = /^[a-zA-Z]+([1-9][0-9]*)?/.exec(stem(posix2.basename(name)))?.[1];
       return index ? [Number(index)] : [];
     }).sort((a, b) => a - b);
     const free = taken.findIndex((used, index) => index + 1 < used);
@@ -15822,9 +15885,9 @@ function checkBlocks(blocks, where) {
 }
 
 // src/pptx/renderer.ts
-import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync7, realpathSync as realpathSync2, writeFileSync as writeFileSync2 } from "fs";
+import { existsSync as existsSync4, mkdirSync as mkdirSync2, readFileSync as readFileSync7, realpathSync as realpathSync3, writeFileSync as writeFileSync2 } from "fs";
 import { homedir as homedir3 } from "os";
-import { dirname, isAbsolute as isAbsolute2, join as join5 } from "path";
+import { dirname as dirname2, isAbsolute as isAbsolute2, join as join6 } from "path";
 
 // src/pptx/animation.ts
 var ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 };
@@ -16220,11 +16283,11 @@ function record(ctx, bbox, hasText, id) {
 
 // src/pptx/presentation.ts
 import { readFileSync as readFileSync3 } from "fs";
-import { join as join3 } from "path";
-var DEFAULTS = join3(import.meta.dir, "pptx-defaults");
-var DEFAULT_TEMPLATE = join3(DEFAULTS, "default.pptx");
+import { join as join4 } from "path";
+var DEFAULTS = join4(import.meta.dir, "pptx-defaults");
+var DEFAULT_TEMPLATE = join4(DEFAULTS, "default.pptx");
 var DEFAULT_PARTS = ["notesMaster.xml", "notes.xml", "theme.xml"];
-var DEFAULT_FILES = [DEFAULT_TEMPLATE, ...DEFAULT_PARTS.map((name) => join3(DEFAULTS, name))];
+var DEFAULT_FILES = [DEFAULT_TEMPLATE, ...DEFAULT_PARTS.map((name) => join4(DEFAULTS, name))];
 var MAIN_TYPES = [
   CONTENT_TYPE.presentation,
   "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml"
@@ -16243,7 +16306,7 @@ var NOT_XML_CHAR2 = /[^\t\n\r\u{20}-\u{d7ff}\u{e000}-\u{fffd}\u{10000}-\u{10ffff
 var DECLARE = `xmlns:a="${NS.a}" xmlns:p="${NS.p}" xmlns:r="${NS.r}"`;
 var SLIDE_XML = `<p:sld ${DECLARE}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` + `<p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
 function template(name) {
-  const doc = parseXml(readFileSync3(join3(DEFAULTS, name), "utf8"));
+  const doc = parseXml(readFileSync3(join4(DEFAULTS, name), "utf8"));
   dropBlankText(doc.documentElement);
   return doc;
 }
@@ -18037,9 +18100,17 @@ function geometry(kind, block, width, height, ctx) {
 // src/pptx/blocks/chart.ts
 var TYPES = { bar: "column", column: "column", line: "line", area: "area", pie: "pie", doughnut: "doughnut" };
 var ROUND = new Set(["pie", "doughnut"]);
+var SYMBOLS = ["circle", "square", "diamond", "triangle", "x", "plus", "star", "dash", "dot"];
+var MARKER_SIZE = 5;
+var MARKER_RANGE = [2, 72];
+var ACCENTS = 6;
+var GRID = "#D9D9D9";
+var PERCENT = "0%";
+var FULL_OVERLAP = "100";
 var POSITIONED_LABELS = new Set(["bar", "column", "pie"]);
 var LEGEND_POSITIONS = { right: "r", left: "l", top: "t", bottom: "b" };
 var LABEL_POSITIONS = { outside: "outEnd", inside: "inEnd", center: "ctr" };
+var GROUPINGS = { no: "clustered", sum: "stacked", percent: "percentStacked" };
 var LEGEND_RIGHT = "r";
 var DEFAULT_GAP = 150n;
 var GAP_RANGE = [0n, 500n];
@@ -18048,10 +18119,12 @@ var POINT_INDEX_RANGE = [0n, 4294967295n];
 var EMU_PER_POINT = 12700;
 var EMU_PER_CENTIPOINT = 127n;
 var LINE_WIDTH = 2.25;
+var THIN = 0.75;
 var FIRST_AXIS_ID = 100001;
 var PLOT_TAGS = ["c:barChart", "c:lineChart", "c:areaChart", "c:pieChart", "c:doughnutChart"];
 var CHART_SEQUENCE = ["c:title", "c:autoTitleDeleted", "c:pivotFmts", "c:view3D", "c:floor", "c:sideWall", "c:backWall", "c:plotArea", "c:legend", "c:plotVisOnly", "c:dispBlanksAs", "c:showDLblsOverMax", "c:extLst"];
 var SERIES_SEQUENCE = ["c:idx", "c:order", "c:tx", "c:spPr", "c:invertIfNegative", "c:pictureOptions", "c:marker", "c:explosion", "c:dPt", "c:dLbls", "c:trendline", "c:errBars", "c:cat", "c:val", "c:xVal", "c:yVal", "c:shape", "c:smooth", "c:bubbleSize", "c:bubble3D", "c:extLst"];
+var MARKER_SEQUENCE = ["c:symbol", "c:size", "c:spPr", "c:extLst"];
 var POINT_SEQUENCE = ["c:idx", "c:invertIfNegative", "c:marker", "c:bubble3D", "c:explosion", "c:spPr", "c:pictureOptions", "c:extLst"];
 var LABELS_SEQUENCE = ["c:dLbl", "c:numFmt", "c:spPr", "c:txPr", "c:dLblPos", "c:showLegendKey", "c:showVal", "c:showCatName", "c:showSerName", "c:showPercent", "c:showBubbleSize", "c:separator", "c:showLeaderLines", "c:leaderLines", "c:extLst"];
 var BAR_SEQUENCE = ["c:barDir", "c:grouping", "c:varyColors", "c:ser", "c:dLbls", "c:gapWidth", "c:overlap", "c:serLines", "c:axId", "c:extLst"];
@@ -18109,14 +18182,63 @@ function renderChart(shapes, block, ctx) {
   getOrAddIn(chart, "c:autoTitleDeleted", CHART_SEQUENCE).setAttribute("val", "1");
   applyFont(defaultRunProperties(find(chartSpace, "c:txPr")), ctx.style);
   const plot = elements(find(chart, "c:plotArea")).find(isPlot);
-  findAll(plot, "c:ser").slice(0, seriesSpecs.length).forEach((series, index) => styleSeries(series, seriesSpecs[index].spec, kind));
+  const bars = barsOf(kind, spec, ctx);
+  if (bars && (bars.horizontal || bars.stacked !== "no"))
+    arrange(plot, bars);
+  findAll(plot, "c:ser").slice(0, seriesSpecs.length).forEach((series, index) => styleSeries(series, seriesSpecs[index].spec, kind, bars, markerOf(seriesSpecs[index].spec, index, kind, ctx)));
   const gap = spec.bar_gap;
   if ((kind === "bar" || kind === "column") && (typeof gap === "number" || typeof gap === "boolean"))
     setGapWidth(plot, toInt(gap));
   if (!ROUND.has(kind))
-    styleAxes(chart, spec.axes);
+    styleAxes(chart, spec.axes, bars);
   styleLegend(chart, spec.legend, ROUND.has(kind) || seriesSpecs.length > 1);
   finish(frame, block, "chart", bbox, ctx);
+}
+function barsOf(kind, spec, ctx) {
+  const upright = kind === "bar" || kind === "column";
+  const stray = ["horizontal", "stacked"].filter((key) => truthy(spec[key] ?? null));
+  if (!upright && stray.length)
+    warn(ctx, `chart ${stray.join(", ")} only works on bar and column; ignored for ${kind}`);
+  if (!upright)
+    return null;
+  const stacked = spec.stacked ?? false;
+  if (typeof stacked !== "boolean" && stacked !== "percent")
+    warn(ctx, `chart stacked must be true or "percent", not ${repr(stacked)}; ignored`);
+  return { horizontal: truthy(spec.horizontal ?? null), stacked: stacked === "percent" ? "percent" : stacked === true ? "sum" : "no" };
+}
+function markerOf(spec, index, kind, ctx) {
+  const given = spec.marker ?? false;
+  if (!truthy(given))
+    return null;
+  if (kind !== "line") {
+    warn(ctx, "series marker only works on line; ignored");
+    return null;
+  }
+  const look = isObject(given) ? given : {}, { symbol = "circle", size = MARKER_SIZE } = look;
+  const known = SYMBOLS.find((name) => name === symbol);
+  if (!known)
+    warn(ctx, `marker symbol ${repr(symbol)} is not one of ${SYMBOLS.join(", ")}; a circle was drawn`);
+  const own = paintOf(spec.fill) ?? parsePaint(`#accent${index % ACCENTS + 1}`);
+  const [least, most] = MARKER_RANGE, points = typeof size === "number" ? Math.min(most, Math.max(least, Math.round(size))) : MARKER_SIZE;
+  return { symbol: known ?? "circle", size: points, fill: look.fill === "none" ? null : paintOf(look.fill) ?? own, stroke: look.stroke === "none" ? null : paintOf(look.stroke) ?? own };
+}
+function gridOf(axes) {
+  const y = isObject(axes) && isObject(axes.y) ? axes.y : {}, grid = y.grid ?? false;
+  return truthy(grid) ? parsePaint(typeof grid === "string" ? grid : GRID) : null;
+}
+function arrange(plot, { horizontal, stacked }) {
+  getOrAddIn(plot, "c:barDir", BAR_SEQUENCE).setAttribute("val", horizontal ? "bar" : "col");
+  getOrAddIn(plot, "c:grouping", BAR_SEQUENCE).setAttribute("val", GROUPINGS[stacked]);
+  if (stacked !== "no")
+    getOrAddIn(plot, "c:overlap", BAR_SEQUENCE).setAttribute("val", FULL_OVERLAP);
+}
+function drawMarker(series, { symbol, size, fill, stroke }) {
+  const marker = getOrAddIn(series, "c:marker", SERIES_SEQUENCE), doc = series.ownerDocument;
+  getOrAddIn(marker, "c:symbol", MARKER_SEQUENCE).setAttribute("val", symbol);
+  getOrAddIn(marker, "c:size", MARKER_SEQUENCE).setAttribute("val", String(size));
+  const look = getOrAddIn(marker, "c:spPr", MARKER_SEQUENCE);
+  look.appendChild(fillElement(doc, fill));
+  sub(look, "a:ln", { w: emu(THIN) }).appendChild(fillElement(doc, stroke));
 }
 function isPlot(node) {
   return PLOT_TAGS.some((tag) => is(node, tag));
@@ -18214,11 +18336,13 @@ function defaultRunProperties(properties) {
   const paragraphProperties = getOrAdd(paragraph, "a:pPr", ["a:r", "a:br", "a:fld", "a:endParaRPr"]);
   return getOrAdd(paragraphProperties, "a:defRPr", ["a:extLst"]);
 }
-function styleSeries(series, spec, kind) {
+function styleSeries(series, spec, kind, bars, marker) {
   const asLine = kind === "line";
   const fill = paintOf(spec.fill);
   if (fill !== null)
     setFill(series, SERIES_SEQUENCE, fill, asLine);
+  if (marker)
+    drawMarker(series, marker);
   const points = spec.points;
   for (const point of Array.isArray(points) ? points : []) {
     const pointFill = isObject(point) ? paintOf(point.fill) : null;
@@ -18238,7 +18362,8 @@ function styleSeries(series, spec, kind) {
     numberFormat.setAttribute("sourceLinked", "0");
   }
   const position = lookup(LABEL_POSITIONS, Object.hasOwn(labels, "position") ? labels.position : "");
-  if (position !== undefined && POSITIONED_LABELS.has(kind))
+  const outside = position === LABEL_POSITIONS.outside && bars !== null && bars.stacked !== "no";
+  if (position !== undefined && POSITIONED_LABELS.has(kind) && !outside)
     getOrAddIn(dataLabels, "c:dLblPos", LABELS_SEQUENCE).setAttribute("val", position);
   const font = defaultRunProperties(textProperties(dataLabels, after(LABELS_SEQUENCE, "c:txPr")));
   applyFont(font, parseSt(labels.st));
@@ -18270,12 +18395,23 @@ function setSolidColor(parent2, choices, successors, color) {
   else
     changeTo(solid, "a:srgbClr", COLOR_TAGS, []).setAttribute("val", color.rgb);
 }
-function styleAxes(chart, axes) {
+function styleAxes(chart, axes, bars) {
   const given = isObject(axes) ? axes : {};
   const plotArea = find(chart, "c:plotArea");
   const valueAxis = find(plotArea, "c:valAx");
   const categoryAxis = find(plotArea, "c:catAx") ?? find(plotArea, "c:dateAx") ?? valueAxis;
   removeChildren(valueAxis, ["c:majorGridlines"]);
+  const grid = gridOf(axes);
+  if (grid)
+    sub(sub(getOrAddIn(valueAxis, "c:majorGridlines", VALUE_AXIS_SEQUENCE), "c:spPr"), "a:ln", { w: emu(THIN) }).appendChild(fillElement(chart.ownerDocument, grid));
+  if (bars?.horizontal)
+    for (const [axis, side] of [[categoryAxis, "l"], [valueAxis, "b"]])
+      getOrAddIn(axis, "c:axPos", axisSequence(axis)).setAttribute("val", side);
+  if (bars?.stacked === "percent") {
+    const format = getOrAddIn(valueAxis, "c:numFmt", VALUE_AXIS_SEQUENCE);
+    format.setAttribute("formatCode", PERCENT);
+    format.setAttribute("sourceLinked", "0");
+  }
   for (const [key, axis] of [["x", categoryAxis], ["y", valueAxis]]) {
     const spec = given[key];
     if (!isObject(spec))
@@ -18389,7 +18525,7 @@ function renderGroup(shapes, block, ctx) {
 }
 
 // src/pptx/blocks/image.ts
-import { readFileSync as readFileSync5, statSync as statSync3 } from "fs";
+import { readFileSync as readFileSync5, statSync as statSync4 } from "fs";
 import { homedir as homedir2 } from "os";
 
 // src/pptx/image-file.ts
@@ -18758,10 +18894,10 @@ function scaledSize(info, width, height) {
 }
 
 // src/pptx/raster.ts
-import { readdirSync as readdirSync2, readFileSync as readFileSync4, realpathSync, statSync as statSync2 } from "fs";
+import { readdirSync as readdirSync3, readFileSync as readFileSync4, realpathSync as realpathSync2, statSync as statSync3 } from "fs";
 import { homedir } from "os";
-import { join as join4 } from "path";
-var WASM = join4(import.meta.dir, "raster.wasm");
+import { join as join5 } from "path";
+var WASM = join5(import.meta.dir, "raster.wasm");
 var FONT_FILE = /\.(?:ttf|ttc|otf|otc|TTF|TTC|OTF|OTC)$/;
 var MAX_WIDTH = 2 ** 32 - 1;
 var loaded = null;
@@ -18771,7 +18907,7 @@ function wasm() {
     return loaded;
   const instance = new WebAssembly.Instance(new WebAssembly.Module(readFileSync4(WASM)), {
     env: {
-      font_size: (id) => statSync2(fontFiles[id]).size,
+      font_size: (id) => statSync3(fontFiles[id]).size,
       font_read: (id, pointer) => new Uint8Array(wasm().memory.buffer).set(readFileSync4(fontFiles[id]), pointer)
     }
   });
@@ -18790,14 +18926,14 @@ function output() {
 }
 function entries(dir) {
   try {
-    return readdirSync2(dir, { withFileTypes: true });
+    return readdirSync3(dir, { withFileTypes: true });
   } catch {
     return [];
   }
 }
 function collectFonts(dir, seen, found) {
   for (const entry of entries(dir)) {
-    const path = join4(dir, entry.name);
+    const path = join5(dir, entry.name);
     if (entry.isFile()) {
       if (FONT_FILE.test(entry.name))
         found.push(path);
@@ -18806,14 +18942,14 @@ function collectFonts(dir, seen, found) {
     } else if (entry.isSymbolicLink()) {
       let real;
       try {
-        real = realpathSync(path);
+        real = realpathSync2(path);
       } catch {
         continue;
       }
       if (seen.has(real))
         continue;
       seen.add(real);
-      const kind = statSync2(real, { throwIfNoEntry: false });
+      const kind = statSync3(real, { throwIfNoEntry: false });
       if (kind?.isFile() && FONT_FILE.test(real))
         found.push(real);
       else if (kind?.isDirectory())
@@ -18824,10 +18960,10 @@ function collectFonts(dir, seen, found) {
 function systemFontDirs() {
   if (process.platform === "darwin") {
     const assets = "/System/Library/AssetsV2";
-    const mobile = entries(assets).filter((entry) => entry.name.startsWith("com_apple_MobileAsset_Font")).map((entry) => join4(assets, entry.name));
-    return ["/Library/Fonts", "/System/Library/Fonts", ...mobile, "/Network/Library/Fonts", join4(homedir(), "Library", "Fonts")];
+    const mobile = entries(assets).filter((entry) => entry.name.startsWith("com_apple_MobileAsset_Font")).map((entry) => join5(assets, entry.name));
+    return ["/Library/Fonts", "/System/Library/Fonts", ...mobile, "/Network/Library/Fonts", join5(homedir(), "Library", "Fonts")];
   }
-  return ["/usr/share/fonts", "/usr/local/share/fonts", join4(homedir(), ".fonts"), join4(homedir(), ".local", "share", "fonts")];
+  return ["/usr/share/fonts", "/usr/local/share/fonts", join5(homedir(), ".fonts"), join5(homedir(), ".local", "share", "fonts")];
 }
 function loadFonts() {
   if (fontFiles)
@@ -18877,9 +19013,9 @@ function renderImage(shapes, block, ctx) {
     return;
   }
   const source = block.image;
-  const path = typeof source === "string" && source ? resolve2(source, ctx) : null;
+  const path = typeof source === "string" && source ? resolve3(source, ctx) : null;
   if (path === null) {
-    warn(ctx, `image not found: ${repr(source)}; a placeholder was drawn instead`);
+    warn(ctx, `image not found: ${repr(source)}${leadsOut(source, ctx)}; a placeholder was drawn instead`);
     drawPlaceholder(shapes, block, "image", bbox, label2(block), ctx);
     return;
   }
@@ -18949,17 +19085,23 @@ function expandUser(text) {
 }
 function isFile(path) {
   try {
-    return statSync3(path).isFile();
+    return statSync4(path).isFile();
   } catch (error) {
     if (IGNORED_STAT_ERRORS.has(error.code ?? ""))
       return false;
     throw osError(error, path);
   }
 }
-function resolve2(source, ctx) {
+function candidates(source, ctx) {
   const path = expandUser(source);
-  const candidates = path.startsWith("/") ? [purePath(path)] : [ctx.env.baseDir, ...ctx.env.assetDirs].map((root) => purePath(`${root}/${path}`));
-  return candidates.find(isFile) ?? null;
+  return path.startsWith("/") ? [purePath(path)] : [ctx.env.baseDir, ...ctx.env.assetDirs].map((root) => purePath(`${root}/${path}`));
+}
+var outOfDeck = (path, { deckRoot }) => deckRoot !== null && linkedOut(deckRoot, path);
+function resolve3(source, ctx) {
+  return candidates(source, ctx).find((path) => isFile(path) && !outOfDeck(path, ctx.env)) ?? null;
+}
+function leadsOut(source, ctx) {
+  return typeof source === "string" && source && candidates(source, ctx).some((path) => outOfDeck(path, ctx.env)) ? " (it is a link that leads outside the deck folder)" : "";
 }
 function readBytes(path) {
   try {
@@ -19149,6 +19291,45 @@ function linePoints(value) {
   return [point(text.slice(0, at)), point(text.slice(at + 2))];
 }
 
+// src/pptx/table-style.ts
+var REGIONS = ["all", "odd_rows", "even_rows", "odd_cols", "even_cols", "last_col", "first_col", "last_row", "first_row", "bottom_right", "bottom_left", "top_right", "top_left"];
+var INSIDE = { left: "bw_inside_v", right: "bw_inside_v", top: "bw_inside_h", bottom: "bw_inside_h" };
+var isLook = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function regionsAt(style, rows, columns, row, column) {
+  if (!isLook(style))
+    return [];
+  const taken = (name) => isLook(style[name]) ? 1 : 0;
+  const [lastRow, lastColumn] = [rows - 1, columns - 1];
+  const across = { top: row, bottom: row, left: 0, right: lastColumn }, down = { top: 0, bottom: lastRow, left: column, right: column }, corner = { top: row, bottom: row, left: column, right: column };
+  const band = (at, from, to) => at < from || at > to ? null : (at - from) % 2 ? "even" : "odd";
+  const [rowBand, columnBand] = [band(row, taken("first_row"), lastRow - taken("last_row")), band(column, taken("first_col"), lastColumn - taken("last_col"))];
+  const places = {
+    all: [true, { top: 0, bottom: lastRow, left: 0, right: lastColumn }],
+    odd_rows: [rowBand === "odd", across],
+    even_rows: [rowBand === "even", across],
+    odd_cols: [columnBand === "odd", down],
+    even_cols: [columnBand === "even", down],
+    last_col: [column === lastColumn, down],
+    first_col: [column === 0, down],
+    last_row: [row === lastRow, across],
+    first_row: [row === 0, across],
+    bottom_right: [row === lastRow && column === lastColumn, corner],
+    bottom_left: [row === lastRow && column === 0, corner],
+    top_right: [row === 0 && column === lastColumn, corner],
+    top_left: [row === 0 && column === 0, corner]
+  };
+  return REGIONS.flatMap((name) => {
+    const look = style[name], [here, area] = places[name];
+    return here && isLook(look) ? [{ look, area }] : [];
+  });
+}
+function lineAt(regions, side, cell) {
+  return regions.flatMap(({ look, area }) => {
+    const width = look[area[side] === cell[side] ? `bw_${side}` : INSIDE[side]];
+    return typeof width === "number" ? [{ width, stroke: look.stroke }] : [];
+  }).at(-1);
+}
+
 // src/pptx/blocks/table.ts
 var SIDES2 = [
   ["left", "a:lnL"],
@@ -19201,23 +19382,20 @@ function renderTable(shapes, block, ctx) {
     tableRows[index].setAttribute("h", inRange(BigInt(emu(size)), COORDINATE));
     extent.setAttribute("cy", inRange(total(tableRows, "h"), POSITIVE_COORDINATE));
   });
+  checkStyle(block, ctx);
   const grid = tableRows.map((row) => findAll(row, "a:tc"));
   const cells = new Map;
-  const tableWidths = borderWidths(block);
   rows.forEach(([values, rowNode], rowIndex) => {
-    const rowCtx = child(ctx, rowNode, `${ctx.path}/table/${rowIndex}`);
-    const rowWidths = { ...tableWidths, ...borderWidths(rowNode) };
     for (let columnIndex = 0;columnIndex < columnCount; columnIndex += 1) {
       const value = columnIndex < len(values) ? item(values, columnIndex) : "";
       const node = isObject(value) ? value : {};
       if (truthy(node.merged))
         continue;
-      const cellCtx = child(rowCtx, node, `${rowCtx.path}/tr/${columnIndex}`);
-      const stroke = paint(cellCtx, "stroke") ?? DEFAULT_BORDER;
-      const widths = { ...rowWidths, ...borderWidths(node) };
-      const borders = Object.fromEntries(SIDES2.map(([side]) => [side, [widths[side] ?? 0, stroke]]));
+      const regions = regionsAt(block.table_style, rowCount, columnCount, rowIndex, columnIndex), own = [block, rowNode, node];
+      const cellCtx = cellContext(ctx, regions, own, `${ctx.path}/table/${rowIndex}/tr/${columnIndex}`);
       const tc = grid[rowIndex][columnIndex];
       const [rowSpan, columnSpan] = merge(grid, node, rowIndex, columnIndex, rowCount, columnCount, cellCtx);
+      const borders = bordersOf(cellCtx, regions, own, { top: rowIndex, bottom: rowIndex + rowSpan - 1, left: columnIndex, right: columnIndex + columnSpan - 1 });
       cells.set(position(rowIndex, columnIndex), { tc, content: content(value), ctx: cellCtx, borders, rowSpan, columnSpan });
     }
   });
@@ -19251,11 +19429,29 @@ function sizes(block, name, count, whole, ctx) {
     warn(ctx, `${name} must list ${count} numbers; an even split was used instead`);
   return Array.from({ length: count }, () => whole / count);
 }
-function borderWidths(node) {
-  return Object.fromEntries(SIDES2.flatMap(([side]) => {
-    const value = node[`bw_${side}`];
-    return isNumber(value) ? [[side, Number(value)]] : [];
-  }));
+function checkStyle(block, ctx) {
+  const style = block.table_style;
+  if (style === undefined || style === null)
+    return;
+  if (!isObject(style))
+    return warn(ctx, "table_style must be an object of regions; ignored");
+  const strange = Object.keys(style).filter((name) => !REGIONS.includes(name));
+  if (strange.length)
+    warn(ctx, `table_style has no region ${strange.join(", ")}; the regions are ${REGIONS.join(", ")}`);
+}
+function cellContext(ctx, regions, own, path) {
+  return [...regions.map(({ look }) => look), ...own].reduce((inner, node) => child(inner, node, path), ctx);
+}
+function bordersOf(ctx, regions, own, span) {
+  const shared = paint(ctx, "stroke") ?? DEFAULT_BORDER, recoloured = own.some((node) => typeof node.stroke === "string");
+  const borders = SIDES2.map(([side]) => {
+    const written = own.map((node) => node[`bw_${side}`]).findLast(isNumber);
+    if (written !== undefined)
+      return [side, [Number(written), shared]];
+    const { width, stroke } = lineAt(regions, side, span) ?? { width: 0, stroke: undefined };
+    return [side, [width, (!recoloured && typeof stroke === "string" ? parsePaint(stroke) : null) ?? shared]];
+  });
+  return Object.fromEntries(borders);
 }
 function content(value) {
   if (!isObject(value))
@@ -19900,7 +20096,6 @@ function drawLayers(presentation, document2, base) {
   const plain = document2.panels.some((panel) => panel.layout === null || !layouts.has(panel.layout)) || !drawn.some((layout) => masterOf(presentation, layout.part) === master);
   const bare = plain ? bareLayout(presentation, master) : undefined;
   keepOnly(presentation, [...drawn, ...bare && !drawn.some((layout) => layout.part === bare.part) ? [bare] : []]);
-  dropHidden(presentation);
   return (panel, index) => {
     if (panel.layout === null)
       return bare;
@@ -19952,7 +20147,8 @@ function dropHidden(presentation) {
         gone.add(Number(properties.getAttribute("id")));
       remove(shape);
     }
-    retarget(root, new Map, gone);
+    if (gone.size)
+      retarget(root, new Map, gone);
   }
 }
 function hollow(placeholder) {
@@ -20084,9 +20280,9 @@ function background(presentation, part, root, { bg_color: bgColor, bg_image: bgI
   insert(properties, 0, fillElement(root.ownerDocument, paint));
 }
 function picture(presentation, part, root, source, ctx) {
-  const path = resolve2(source, ctx);
+  const path = resolve3(source, ctx);
   if (path === null) {
-    warn(ctx, `bg_image not found: ${JSON.stringify(source)}`);
+    warn(ctx, `bg_image not found: ${JSON.stringify(source)}${leadsOut(source, ctx)}`);
     return false;
   }
   let bytes;
@@ -20178,8 +20374,8 @@ var WRITE_PROBLEMS = {
   EEXIST: "\u4E0A\u7EA7\u8DEF\u5F84\u91CC\u6709\u4E00\u6BB5\u662F\u6587\u4EF6",
   ENOSPC: "\u78C1\u76D8\u6EE1\u4E86"
 };
-function renderDocument(given, output, baseDir, assetDirs = []) {
-  const missing = [WASM, ...DEFAULT_FILES].find((path) => !existsSync3(path));
+function renderDocument(given, output, baseDir, assetDirs = [], deckRoot = null) {
+  const missing = [WASM, ...DEFAULT_FILES].find((path) => !existsSync4(path));
   if (missing)
     throw new ForgeError(`${missing} \u4E0D\u5728\uFF0C\u91CD\u88C5\u6280\u80FD`);
   const warnings = [];
@@ -20202,12 +20398,13 @@ function renderDocument(given, output, baseDir, assetDirs = []) {
     presentation.setSlideSize(emu(document2.width), emu(document2.height));
     prepareTemplate(presentation);
   }
-  const env = { baseDir, assetDirs, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: scheme(presentation, document2.theme) };
+  const env = { baseDir, assetDirs, deckRoot, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: scheme(presentation, document2.theme) };
   const root = child(rootContext(env), dumpDocument(document2));
   const layered = document2.master !== null || Object.keys(document2.layouts).length > 0;
   if (layered && document2.theme)
     writeEastAsian(presentation.pkg, presentation.part, document2.theme);
   const layoutOf = layered ? drawLayers(presentation, document2, root) : templateLayouts(presentation, warnings);
+  dropHidden(presentation);
   let pageNumber = document2.page_start;
   const scenes = [];
   document2.panels.forEach((panel, index) => {
@@ -20238,8 +20435,7 @@ function renderDocument(given, output, baseDir, assetDirs = []) {
   const titles = document2.panels.flatMap((panel) => panel.title ? [panel.title] : []);
   const extraTitle = document2.extra.title;
   presentation.setTitle(str(extraTitle !== undefined && truthy(extraTitle) ? extraTitle : titles[0] ?? ""));
-  if (layered)
-    dropUnusedStyles(presentation);
+  dropUnusedStyles(presentation);
   dropUnused(presentation);
   write(output, presentation.save());
   return { output, slideCount: document2.panels.length, warnings };
@@ -20269,7 +20465,7 @@ function scheme(presentation, theme) {
 }
 function write(output, bytes) {
   try {
-    mkdirSync2(dirname(output), { recursive: true });
+    mkdirSync2(dirname2(output), { recursive: true });
     writeFileSync2(output, bytes);
   } catch (error) {
     const { code } = error;
@@ -20280,7 +20476,7 @@ function write(output, bytes) {
 }
 function templatePath(value, baseDir) {
   const path = value.replace(/^~(?=\/|$)/, homedir3());
-  return isAbsolute2(path) ? path : join5(baseDir, path);
+  return isAbsolute2(path) ? path : join6(baseDir, path);
 }
 function prepareTemplate(presentation) {
   find(presentation.root, "p:sldSz").removeAttribute("type");
@@ -20374,16 +20570,16 @@ import { existsSync as existsSync13, readFileSync as readFileSync17, renameSync 
 import { basename as basename6, join as join13, relative as relative3, sep as sep2 } from "path";
 
 // src/deck/archive.ts
-import { existsSync as existsSync4, mkdirSync as mkdirSync3, readdirSync as readdirSync3, readFileSync as readFileSync9, realpathSync as realpathSync3, rmSync, writeFileSync as writeFileSync4 } from "fs";
+import { existsSync as existsSync5, mkdirSync as mkdirSync3, readdirSync as readdirSync4, readFileSync as readFileSync9, realpathSync as realpathSync4, rmSync, writeFileSync as writeFileSync4 } from "fs";
 
 // src/deck/names.ts
-import { basename as basename2 } from "path";
+import { basename as basename3 } from "path";
 function stem2(fileName) {
   const k = fileName.lastIndexOf(".");
   return k > 0 && k < fileName.length - 1 ? fileName.slice(0, k) : fileName;
 }
 function pageName(fileName) {
-  return stem2(basename2(fileName)).replace(new RegExp(`^${DIGIT2}+[-_]`, "u"), "");
+  return stem2(basename3(fileName)).replace(new RegExp(`^${DIGIT2}+[-_]`, "u"), "");
 }
 
 // src/deck/archive.ts
@@ -20428,7 +20624,7 @@ function ownGitDir(root) {
     throw new ArchiveError("\u7A3F\u5B50\u76EE\u5F55\u8FD8\u4E0D\u662F git \u4ED3\u5E93\uFF0C\u7559\u4E0D\u4E86\u5B58\u6863\u3002\u5728\u7A3F\u5B50\u76EE\u5F55\u91CC\u8DD1\u4E00\u6B21 git init \u5C31\u6709\u4E86");
   const [top, gitDir] = found.split(`
 `);
-  if (realpathSync3(top) !== realpathSync3(root))
+  if (realpathSync4(top) !== realpathSync4(root))
     throw new ArchiveError("\u7A3F\u5B50\u76EE\u5F55\u5D4C\u5728\u522B\u7684 git \u4ED3\u5E93\u91CC\uFF0C\u6CA1\u6709\u81EA\u5DF1\u7684\u4ED3\u5E93\uFF0C\u7559\u4E0D\u4E86\u5B58\u6863");
   return gitDir;
 }
@@ -20453,8 +20649,8 @@ function onTheLine(root, sha) {
 }
 
 // src/deck/build.ts
-import { existsSync as existsSync5, readdirSync as readdirSync4, readFileSync as readFileSync10, renameSync as renameSync2, statSync as statSync4, writeFileSync as writeFileSync5 } from "fs";
-import { basename as basename3, join as join6 } from "path";
+import { existsSync as existsSync6, readdirSync as readdirSync5, readFileSync as readFileSync10, renameSync as renameSync2, statSync as statSync5, writeFileSync as writeFileSync5 } from "fs";
+import { basename as basename4, join as join7 } from "path";
 // src/deck/entities.json
 var entities_default = {
   AElig: "\xC6",
@@ -23849,7 +24045,7 @@ function readText(path) {
 `);
 }
 function isFile2(path) {
-  return existsSync5(path) && statSync4(path).isFile();
+  return existsSync6(path) && statSync5(path).isFile();
 }
 function git2(root, args) {
   const r = Bun.spawnSync(["git", "-C", root, ...args], { stdout: "pipe", stderr: "pipe" });
@@ -23877,20 +24073,23 @@ function guessType(name) {
     [base, ext] = splitext(base);
   return MIME[ext.toLowerCase()] ?? null;
 }
+var notOurs = (root, rel) => new DeckError(`${linkLine(root, rel)}\uFF0C\u6CA1\u88C5\u8FDB\u8FD9\u4EFD\u7A3F\u5B50\u3002\u628A\u6587\u4EF6\u672C\u8EAB\u653E\u8FDB assets/ \u518D\u8BD5\u4E00\u6B21`);
 function inlineAssets(root, text, ref = null) {
   const seen = new Set;
   const out = text.replace(new RegExp(`((?:src="|href="|url\\(['"]?))(assets/[^"')${SPACE}]+)`, "g"), (_, prefix, rel) => {
-    const path = join6(root, rel);
+    const path = join7(root, rel);
     if (prefix === 'src="' && seen.has(rel))
       return `data-dup="${rel}" src="`;
     let data;
+    if (linkedOut(root, rel))
+      throw notOurs(root, rel);
     if (isFile2(path))
       data = readFileSync10(path);
     else if (ref)
       data = git2(root, ["show", `${ref}:${rel}`]);
     else
       throw new DeckError(`\u627E\u4E0D\u5230\u6587\u4EF6 ${rel}`);
-    const uri = `data:${guessType(basename3(path)) ?? "application/octet-stream"};base64,${data.toString("base64")}`;
+    const uri = `data:${guessType(basename4(path)) ?? "application/octet-stream"};base64,${data.toString("base64")}`;
     if (prefix === 'src="') {
       seen.add(rel);
       return `data-k="${rel}" src="${uri}`;
@@ -23912,49 +24111,6 @@ import { createHash as createHash3 } from "crypto";
 import { existsSync as existsSync9, mkdirSync as mkdirSync4, readdirSync as readdirSync7, readFileSync as readFileSync13, renameSync as renameSync3, rmSync as rmSync2, statSync as statSync7, writeFileSync as writeFileSync7 } from "fs";
 import { basename as basename5, dirname as dirname3, join as join9 } from "path";
 import { isDeepStrictEqual } from "util";
-
-// src/deck/assets.ts
-import { existsSync as existsSync6, lstatSync, readdirSync as readdirSync5, realpathSync as realpathSync4, statSync as statSync5 } from "fs";
-import { basename as basename4, dirname as dirname2, join as join7, posix as posix2, relative, resolve as resolve3 } from "path";
-var inAssets = (path) => posix2.normalize(path) === path && path.startsWith("assets/") && !path.endsWith("/");
-function isLink(path) {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-function landsAt(path) {
-  if (existsSync6(path))
-    return realpathSync4(path);
-  if (isLink(path))
-    return null;
-  const folder = landsAt(dirname2(path));
-  return folder === null ? null : join7(folder, basename4(path));
-}
-function strays(root, path) {
-  const real = landsAt(resolve3(root, path));
-  return real === null || relative(realpathSync4(root), real).startsWith("..");
-}
-function assetsIn(root) {
-  const files = [], stray = [];
-  const visit = (path, link, above) => {
-    if (link && strays(root, path))
-      return void stray.push(path);
-    const at = join7(root, path), found = statSync5(at, { throwIfNoEntry: false });
-    if (found?.isFile())
-      files.push(path);
-    if (!found?.isDirectory())
-      return;
-    const real = realpathSync4(at);
-    if (above.includes(real))
-      return;
-    for (const entry of readdirSync5(at, { withFileTypes: true }))
-      visit(`${path}/${entry.name}`, entry.isSymbolicLink(), [...above, real]);
-  };
-  visit("assets", isLink(join7(root, "assets")), []);
-  return { files, stray };
-}
 
 // src/forge/deck.ts
 import { randomInt } from "crypto";
@@ -24485,6 +24641,7 @@ function deckFiles(deck) {
   return [DECK_FILE, ...deck.pages.map((p) => `pages/${p.file}`)];
 }
 function save(deck, files) {
+  keepIn(deck.root, files);
   return files.filter((file) => {
     const path = join8(deck.root, file);
     const text = formatForge(file === DECK_FILE ? deck.raw : deck.pages.find((p) => `pages/${p.file}` === file).raw);
@@ -24885,7 +25042,7 @@ import { existsSync as existsSync8, readFileSync as readFileSync12, statSync as 
 import { extname, posix as posix3, resolve as resolve4 } from "path";
 var MIME2 = mime_default;
 var REMOTE = /^(https?:)?\/\//i;
-var INSIDE = /^(#|(data|blob|about|javascript):)/i;
+var INSIDE2 = /^(#|(data|blob|about|javascript):)/i;
 var SCHEME2 = /^[a-z][a-z\d+.-]*:/i;
 var HTML = /\.html?$/i;
 var LINKING = new Set(["link", "image", "use", "feimage"]);
@@ -24960,7 +25117,7 @@ function packNow(shelf, page) {
     };
     if (REMOTE.test(ref))
       remote.add(ref);
-    if (!ref || REMOTE.test(ref) || INSIDE.test(ref))
+    if (!ref || REMOTE.test(ref) || INSIDE2.test(ref))
       return given;
     if (SCHEME2.test(ref))
       return stop("\u88C5\u4E0D\u8FDB\u7F51\u9875\uFF0C\u6362\u53F0\u7535\u8111\u5C31\u6253\u4E0D\u5F00\u3002\u628A\u90A3\u4E2A\u6587\u4EF6\u653E\u8FDB assets/\uFF0C\u5199\u76F8\u5BF9\u8DEF\u5F84");
@@ -25964,7 +26121,7 @@ function treeNow(root) {
   const index = join9(git3(root, ["rev-parse", "--absolute-git-dir"]), `deck-archive.${process.pid}.index`);
   rmSync2(index, { force: true });
   try {
-    const files = idsOf(root, parts(gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...SOURCES], { index }).toString()));
+    const files = idsOf(root, parts(gitBytes(root, ["ls-files", "-z", "-o", "--exclude-standard", "--", ...SOURCES], { index }).toString()).filter((path) => isText(path) || !linkedOut(root, path)));
     fed(root, ["update-index", "-z", "--index-info"], files.map(([path, id]) => `100644 ${id}	${path}\x00`).join(""), index);
     return git3(root, ["write-tree"], { index });
   } finally {
@@ -26850,7 +27007,7 @@ var NUMBER = /^(arabic|alphaLc|alphaUc|romanLc|romanUc)(Period|ParenR|ParenBoth|
 var BASES = { arabic: "1", alphaLc: "a", alphaUc: "A", romanLc: "i", romanUc: "I" };
 var SUFFIXES2 = { ParenR: "{})", ParenBoth: "({})", Plain: "{}" };
 var SYMBOL_FONTS = /^(wingdings|symbol)$/i;
-var SYMBOLS = { "\xA7": "\u25AA", v: "\u2756", "\xD8": "\u27A2", "\xFC": "\u2713", l: "\u25CF", n: "\u25A0", u: "\u25C6", q: "\u2751", p: "\u25A1", "\xB7": "\u2022" };
+var SYMBOLS2 = { "\xA7": "\u25AA", v: "\u2756", "\xD8": "\u27A2", "\xFC": "\u2713", l: "\u25CF", n: "\u25A0", u: "\u25C6", q: "\u2751", p: "\u25A1", "\xB7": "\u2022" };
 function indentOf(attribute) {
   return { left: Number(attribute("marL") || 0) / EMU_PER_PT, first: Number(attribute("indent") || 0) / EMU_PER_PT };
 }
@@ -26895,7 +27052,7 @@ function marked2(bullet, chain, level, look, warn) {
   const face = nearest(chain, ["buFont", "buFontTx"])?.getAttribute("typeface") ?? "";
   const given = bullet.getAttribute("char") || "\u2022";
   const char = /[\uF000-\uF0FF]/.test(given) ? String.fromCharCode(given.charCodeAt(0) & 255) : given;
-  const known = SYMBOL_FONTS.test(face) ? SYMBOLS[char] : undefined;
+  const known = SYMBOL_FONTS.test(face) ? SYMBOLS2[char] : undefined;
   const text = known ?? char, font = known || !face || face.startsWith("+") || text === "\u2022" && face === "Arial" ? "" : face;
   const st = [...look, ...font ? [font] : []].join(", ");
   if (look.length || /[,@]/.test(text))
@@ -27213,6 +27370,16 @@ var TABLE = rule("", {
     })
   }
 });
+var STYLE_LINES = "left right top bottom insideH insideV";
+var TABLE_REGION = rule("", {
+  parts: {
+    tcTxStyle: rule(`@b @i fontRef font extLst ${COLORS.join(" ")}`),
+    tcStyle: rule("fillRef", {
+      children: { fill: (node) => elements(node).flatMap(unreadFill), cell3D: "\u7ACB\u4F53\u7684\u683C" },
+      parts: { tcBdr: rule(STYLE_LINES, { children: { tl2br: (node) => inked(find(node, "a:ln")) || find(node, "a:lnRef") ? "\u683C\u91CC\u7684\u659C\u7EBF" : null, tr2bl: (node) => inked(find(node, "a:ln")) || find(node, "a:lnRef") ? "\u683C\u91CC\u7684\u659C\u7EBF" : null } }) }
+    })
+  }
+});
 var SHEET = rule("@name bg custDataLst extLst", { children: { controls: "ActiveX \u63A7\u4EF6" }, parts: { spTree: rule(`nvGrpSpPr grpSpPr extLst ${DRAWN_SHAPES}`) } });
 var PAGE = rule("@show @showMasterSp @showMasterPhAnim clrMapOvr transition timing hf extLst AlternateContent", { parts: { cSld: SHEET } });
 var value = (parent2, tag, fallback) => (parent2 && find(parent2, tag))?.getAttribute("val") ?? fallback;
@@ -27242,11 +27409,24 @@ var labels = (line) => (node) => {
   const [shown, single] = [showsAny(node), findAll(node, "c:dLbl")];
   return [...single.length && (shown || single.some(showsAny)) ? ["\u5355\u72EC\u6539\u8FC7\u7684\u6807\u7B7E"] : [], ...shown ? unread([node], LABELS(line)) : []];
 };
-var marked3 = (node) => value(node, "c:symbol", "auto") !== "none";
-var POINT = (line) => rule("idx bubble3D invertIfNegative pictureOptions extLst", { children: { marker: (node) => line && marked3(node) ? "\u7EBF\u4E0A\u7684\u6807\u8BB0\u70B9" : null, explosion: valued("0", "\u70B8\u5F00\u7684\u5757"), spPr: series(line) } });
+var MARKER = rule("size extLst", {
+  children: {
+    symbol: (node) => node.getAttribute("val") === "picture" ? "\u7528\u56FE\u7247\u505A\u7684\u6807\u8BB0\u70B9\uFF08\u753B\u6210\u4E86\u5706\u70B9\uFF09" : null,
+    spPr: (node) => {
+      const line = find(node, "a:ln"), fill = fillIn(node);
+      return [...unreadFill(fill), ...["blipFill", "pattFill"].includes(fill?.localName ?? "") ? ["\u6807\u8BB0\u70B9\u7684\u586B\u5145"] : [], ...inked(line) && (![0, AXIS_EMU].includes(Number(line.getAttribute("w"))) || ownDash(line)) ? ["\u6807\u8BB0\u70B9\u8FB9\u7EBF\u7684\u7C97\u7EC6\u548C\u865A\u7EBF"] : [], ...glowing(node)];
+    }
+  }
+});
+function isMarked(series, plot) {
+  const own = find(series, "c:marker");
+  return own ? value(own, "c:symbol", "auto") !== "none" : flag2(find(plot, "c:marker"));
+}
+var alike = (node, other) => String(node) === String(other ?? "");
+var POINT = (line) => rule("idx bubble3D invertIfNegative pictureOptions extLst", { children: { marker: (node) => line && !alike(node, find(node.parentNode.parentNode, "c:marker")) ? "\u5355\u72EC\u6539\u8FC7\u7684\u6807\u8BB0\u70B9" : null, explosion: valued("0", "\u70B8\u5F00\u7684\u5757"), spPr: series(line) } });
 var SERIES = (line) => rule("idx order tx cat val shape extLst", {
   children: {
-    marker: (node) => line && marked3(node) ? "\u7EBF\u4E0A\u7684\u6807\u8BB0\u70B9" : null,
+    marker: (node) => line && value(node, "c:symbol", "auto") !== "none" ? unread([node], MARKER) : null,
     smooth: (node) => line && flag2(node) ? "\u5E73\u6ED1\u7684\u66F2\u7EBF" : null,
     explosion: valued("0", "\u70B8\u5F00\u7684\u5757"),
     invertIfNegative: (node) => flag2(node) && [...walk(node.parentNode)].some((kid) => kid.localName === "v" && kid.parentNode.parentNode.parentNode.parentNode.localName === "val" && Number(kid.textContent) < 0) ? "\u8D1F\u6570\u53CD\u8FC7\u6765\u7684\u989C\u8272" : null,
@@ -27263,17 +27443,37 @@ var varied = (plain) => (node) => {
   return flag2(node) === plain || !plain && all.length > 1 || !bare ? null : plain ? "\u6BCF\u4E00\u5757\u90FD\u7528\u540C\u4E00\u79CD\u989C\u8272" : "\u6BCF\u6839\u67F1\u5B50\u4E00\u79CD\u989C\u8272";
 };
 var plot = (carried, line, children = {}, round = false) => rule(`axId extLst ${carried}`, { children: { varyColors: varied(round), grouping: (node) => node.getAttribute("val") === "percentStacked" ? "\u767E\u5206\u6BD4\u5806\u53E0" : null, dropLines: "\u5782\u76F4\u7EBF", hiLowLines: "\u9AD8\u4F4E\u8FDE\u7EBF", upDownBars: "\u6DA8\u8DCC\u67F1", serLines: "\u7CFB\u5217\u4E4B\u95F4\u7684\u8FDE\u7EBF", dLbls: labels(line), ...children }, parts: line ? {} : { ser: SERIES(false) } });
+var spaced = (bars) => {
+  const usual = ["stacked", "percentStacked"].includes(value(bars, "c:grouping", "clustered")) ? 100 : 0;
+  return findAll(bars, "c:ser").length > 1 && Number(value(bars, "c:overlap", "0")) !== usual ? "\u67F1\u5B50\u4E4B\u95F4\u7684\u91CD\u53E0\u6216\u95F4\u9694" : null;
+};
 var PLOTS = {
-  barChart: plot("barDir gapWidth", false, { overlap: (node) => findAll(node.parentNode, "c:ser").length > 1 && Number(node.getAttribute("val")) ? "\u67F1\u5B50\u4E4B\u95F4\u7684\u91CD\u53E0\u6216\u95F4\u9694" : null }),
-  lineChart: plot("marker smooth", true, { ser: (node) => [...unread([node], SERIES(true)), ...!find(node, "c:marker") && flag2(find(node.parentNode, "c:marker")) ? ["\u7EBF\u4E0A\u7684\u6807\u8BB0\u70B9"] : []] }),
+  barChart: plot("barDir gapWidth", false, { grouping: (node) => find(node.parentNode, "c:overlap") ? null : spaced(node.parentNode), overlap: (node) => spaced(node.parentNode) }),
+  lineChart: plot("marker smooth", true, { ser: (node) => unread([node], SERIES(true)) }),
   areaChart: plot("", false),
   pieChart: plot("", false, { firstSliceAng: valued("0", "\u7B2C\u4E00\u5757\u4ECE\u54EA\u4E2A\u89D2\u5EA6\u5F00\u59CB", "0") }, true),
   doughnutChart: plot("", false, { firstSliceAng: valued("0", "\u7B2C\u4E00\u5757\u4ECE\u54EA\u4E2A\u89D2\u5EA6\u5F00\u59CB", "0"), holeSize: valued("50", "\u5706\u73AF\u4E2D\u95F4\u7684\u6D1E\u7684\u5927\u5C0F") }, true)
 };
-var GRID = Object.fromEntries(["majorGridlines", "minorGridlines"].map((name) => [name, (node) => {
+var gridded = (node) => {
   const look = find(node, "c:spPr"), line = look && find(look, "a:ln");
-  return line && !inked(line) && fillIn(line) ? null : "\u7F51\u683C\u7EBF";
-}]));
+  return !(line && !inked(line) && fillIn(line));
+};
+var GRID2 = {
+  majorGridlines: (node) => {
+    if (!gridded(node))
+      return null;
+    if (node.parentNode.localName !== "valAx")
+      return "\u7C7B\u522B\u8F74\u4E0A\u7684\u7F51\u683C\u7EBF";
+    const look = find(node, "c:spPr"), line = look && find(look, "a:ln"), fill = fillIn(line);
+    const odd = !!line && (![0, AXIS_EMU].includes(Number(line.getAttribute("w"))) || ownDash(line));
+    return [...odd ? ["\u7F51\u683C\u7EBF\u7684\u7C97\u7EC6\u548C\u865A\u7EBF"] : [], ...fill && fill.localName !== "solidFill" ? ["\u7F51\u683C\u7EBF\u7684\u6E10\u53D8\u8272"] : [], ...look ? glowing(look) : []];
+  },
+  minorGridlines: (node) => gridded(node) ? "\u6B21\u8981\u7F51\u683C\u7EBF" : null
+};
+var isShare = (area) => {
+  const bars = find(area, "c:barChart");
+  return !!bars && value(bars, "c:grouping", "") === "percentStacked";
+};
 var SCALING = rule("min max extLst", { children: { logBase: "\u5BF9\u6570\u523B\u5EA6", orientation: valued("minMax", "\u53CD\u7740\u7684\u8F74", "minMax") } });
 var axisHidden = (axis) => {
   const look = find(axis, "c:spPr"), line = look && find(look, "a:ln");
@@ -27282,12 +27482,12 @@ var axisHidden = (axis) => {
 var tick = (plain, absent) => (node) => axisHidden(node.parentNode) ? null : valued(plain, "\u523B\u5EA6\u7EBF\u7684\u6837\u5F0F", absent)(node);
 var AXIS = rule("axId delete crossAx auto lblOffset noMultiLvlLbl baseTimeUnit minorUnit minorTimeUnit extLst", {
   children: {
-    ...GRID,
+    ...GRID2,
     title: "\u8F74\u6807\u9898",
     axPos: valued("b l", "\u8F74\u653E\u5728\u54EA\u4E00\u8FB9"),
     crosses: valued("autoZero", "\u8F74\u653E\u5728\u54EA\u4E00\u8FB9"),
     crossesAt: "\u8F74\u653E\u5728\u54EA\u4E00\u8FB9",
-    numFmt: (node) => node.parentNode.localName === "valAx" && ["0", "false"].includes(node.getAttribute("sourceLinked") ?? "") && node.getAttribute("formatCode") !== "General" ? "\u8F74\u4E0A\u6570\u5B57\u7684\u683C\u5F0F" : null,
+    numFmt: (node) => node.parentNode.localName === "valAx" && !(node.getAttribute("formatCode") === "0%" && isShare(node.parentNode.parentNode)) && ["0", "false"].includes(node.getAttribute("sourceLinked") ?? "") && node.getAttribute("formatCode") !== "General" ? "\u8F74\u4E0A\u6570\u5B57\u7684\u683C\u5F0F" : null,
     majorTickMark: tick("out", "cross"),
     minorTickMark: tick("none", "cross"),
     tickLblPos: valued("nextTo none", "\u8F74\u4E0A\u7684\u5B57\u653E\u5728\u54EA", "nextTo"),
@@ -27306,7 +27506,7 @@ var AXIS = rule("axId delete crossAx auto lblOffset noMultiLvlLbl baseTimeUnit m
   },
   parts: { scaling: SCALING }
 });
-var GONE_AXIS = rule([...AXIS.carried, ...Object.keys(AXIS.children).filter((name) => !(name in GRID) && name !== "title")].join(" "), { children: { ...GRID, title: "\u8F74\u6807\u9898" }, parts: { scaling: SCALING } });
+var GONE_AXIS = rule([...AXIS.carried, ...Object.keys(AXIS.children).filter((name) => !(name in GRID2) && name !== "title")].join(" "), { children: { ...GRID2, title: "\u8F74\u6807\u9898" }, parts: { scaling: SCALING } });
 var axis = (node) => unread([node], flag2(find(node, "c:delete")) ? GONE_AXIS : AXIS);
 var BLANKS = { areaChart: "zero" };
 function gaps(node) {
@@ -28333,6 +28533,7 @@ function fingerprint(path) {
 }
 function templateOf(root, template) {
   const path = resolve5(root, template);
+  readIn(root, path);
   if (!existsSync12(path) || !statSync9(path).isFile())
     throw new DeckError(`deck.json \u7684 pptx.template \u6307\u7684\u6587\u4EF6\u4E0D\u5B58\u5728\uFF1A${template}`);
   return realpathSync5(path);
@@ -28350,6 +28551,8 @@ function drift(deck) {
   if (!template || deck.imported === null)
     return null;
   const path = resolve5(deck.root, template);
+  if (linkedOut(deck.root, path))
+    return `\u6A21\u677F\u6587\u4EF6 ${linkLine(deck.root, path)}\u3002\u7F51\u9875\u7167\u6837\u62FC\uFF0C\u8F6C PPTX \u8981\u628A\u6587\u4EF6\u672C\u8EAB\u653E\u8FDB\u7A3F\u5B50`;
   if (!existsSync12(path))
     return `\u6A21\u677F\u6587\u4EF6 ${template} \u4E0D\u5728\u4E86\u3002\u7F51\u9875\u7167\u6837\u62FC\uFF0C\u8F6C PPTX \u8981\u7528\u5B83`;
   if (fingerprint(path) !== deck.imported)
@@ -28537,6 +28740,7 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
   const say = (line) => print(line.replace(/\s*\n\s*/g, " "));
   const deck = loadDeck(root, true);
   const path = resolve5(process.cwd(), given);
+  readIn(root, path);
   if (!existsSync12(path) || !statSync9(path).isFile())
     throw new DeckError(`\u627E\u4E0D\u5230\u6A21\u677F\u6587\u4EF6\uFF1A${given}`);
   const { presentation, macros, dropped } = open(path, given);
@@ -28584,6 +28788,7 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
     say("\u6CA1\u5199\u4EFB\u4F55\u6587\u4EF6\u3002\u786E\u8BA4\u8981\u6362\uFF0C\u52A0 --replace \u518D\u8DD1\u4E00\u6B21");
     return 0;
   }
+  keepIn(root, [...all.flatMap((piece) => [...piece.images.keys()]), "deck.json", DECK_FILE, ...[...pages.keys()].map((file) => `pages/${file}`)]);
   for (const piece of all)
     for (const [key, image] of piece.images) {
       const file = join12(root, ...key.split("/"));
@@ -28888,8 +29093,7 @@ function textBoxHtml(rect, content, block, ctx, look, turn = "") {
   const columns = block.columns;
   if ((typeof columns === "number" || typeof columns === "boolean") && Number(columns) >= 2) {
     const gap = block.column_gap;
-    const gapCss = typeof gap === "number" ? `;column-gap:${px(gap)}` : "";
-    body = `<div style="column-count:${Math.trunc(Number(columns))}${gapCss}">${body}</div>`;
+    body = `<div style="column-count:${Math.trunc(Number(columns))};column-gap:${px(typeof gap === "number" ? gap : 0)};column-fill:auto;max-block-size:100%;orphans:1;widows:1">${body}</div>`;
   }
   return `<div class="tb" style="${escapeHtml(css.join(";"))}">${body}</div>`;
 }
@@ -28910,6 +29114,10 @@ var LEGEND_BAND = 11.94;
 var LEGEND_BAND_EM = 1.108;
 var LINE_WIDTH2 = 2.25;
 var AXIS_WIDTH = 0.75;
+var PERCENT2 = "0%";
+var TICK_ROOM = 1;
+var THIN_MARK = 0.3;
+var NEARLY_WHOLE = -0.999;
 var LINE_HEIGHT = 1.2;
 var LEGEND_PITCH = 1.7;
 var DEFAULT_GAP2 = 150;
@@ -28926,7 +29134,7 @@ var HEADROOM = 0.05;
 var TOP_ROOM = 0.42;
 var CATEGORY_DROP = 0.56;
 var CATEGORY_ROOM = 1.76;
-var ACCENTS = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"];
+var ACCENTS2 = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"];
 var WIDTHS = Object.fromEntries([..." !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"].map((char, index) => [
   char,
   [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584][index] / 1000
@@ -28981,6 +29189,55 @@ function scale(values, given, steps) {
   const max = fixedMax ?? Math.ceil(top / step - 0.000000001) * step;
   return [min, max > min ? max : min + step, step];
 }
+function stacksOf(series, count, share) {
+  const columns = Array.from({ length: count }, (_, index) => {
+    const values = series.map((item) => item.values[index] ?? null);
+    const whole = share ? values.reduce((sum, value) => sum + Math.abs(value ?? 0), 0) || 1 : 1;
+    let [up, down] = [0, 0];
+    return values.map((value) => {
+      if (value === null)
+        return null;
+      const from = value < 0 ? down : up, to = from + value / whole;
+      if (value < 0)
+        down = to;
+      else
+        up = to;
+      return { from, to };
+    });
+  });
+  return series.map((_, at) => columns.map((column) => column[at]));
+}
+function rangeOf(series, { bars, stacks }, given) {
+  if (!stacks)
+    return [series.flatMap((item) => item.values.filter((value) => value !== null)), given];
+  const values = stacks.flat().flatMap((bar) => bar ? [bar.to] : []);
+  if (bars?.stacked !== "percent")
+    return [values, given];
+  const [lowest, highest] = [Math.min(0, ...values), Math.max(0, ...values)];
+  return [values, { ...lowest === 0 || lowest < NEARLY_WHOLE ? { min: Math.round(lowest) } : {}, max: highest > 0 ? 1 : 0, ...given }];
+}
+function markerSvg(x, y, marker, draw) {
+  if (!marker)
+    return;
+  const { symbol, size, fill, stroke } = marker, half = size / 2, box = [x - half, y - half, size, size];
+  const paint = (value) => escapeHtml(value === null ? "none" : fillOf2(value, "tx1", draw, box));
+  const [l, r, t, b, thin] = [x - half, x + half, y - half, y + half, size * THIN_MARK].map(num);
+  const [cx, cy] = [num(x), num(y)];
+  const cross = `M${l},${t} L${r},${b} M${r},${t} L${l},${b}`, line = `stroke="${paint(stroke)}" stroke-width="${num(THIN)}"`;
+  const closed = (d) => `<path d="${d}" fill="${paint(fill)}" ${line}/>`, open = (d) => `<path d="${d}" fill="none" ${line}/>`, bar = (left, width) => `<rect x="${num(left)}" y="${num(y - size * THIN_MARK / 2)}" width="${num(width)}" height="${thin}" fill="${paint(fill)}" ${line}/>`;
+  const shapes = {
+    circle: () => `<circle cx="${cx}" cy="${cy}" r="${num(half)}" fill="${paint(fill)}" ${line}/>`,
+    square: () => closed(`M${l},${t} L${r},${t} L${r},${b} L${l},${b} Z`),
+    diamond: () => closed(`M${cx},${t} L${r},${cy} L${cx},${b} L${l},${cy} Z`),
+    triangle: () => closed(`M${cx},${t} L${r},${b} L${l},${b} Z`),
+    x: () => open(cross),
+    plus: () => open(`M${cx},${t} L${cx},${b} M${l},${cy} L${r},${cy}`),
+    star: () => open(`${cross} M${cx},${t} L${cx},${b}`),
+    dash: () => bar(x - half, size),
+    dot: () => bar(x, half)
+  };
+  draw.out.push(shapes[symbol]());
+}
 function paintOf2(value) {
   return typeof value === "string" ? parsePaint(value) : null;
 }
@@ -29033,7 +29290,7 @@ function shown2(spec) {
 function legendEntries(kind, series, categories) {
   return kind === "pie" || kind === "doughnut" ? categories.map((name, index) => [name, index]) : series.map((item, index) => [item.name, index]);
 }
-function drawLegend(entries, colorOf, position, style, area, draw, asLine) {
+function drawLegend(entries, colorOf, position, style, area, draw, asLine, markers) {
   const size = style.sizePt ?? DEFAULT_SIZE2;
   const key = asLine ? size * 2 : size * 0.45;
   const gap = size * 0.17;
@@ -29041,9 +29298,10 @@ function drawLegend(entries, colorOf, position, style, area, draw, asLine) {
   const widths = entries.map(([name]) => key + gap + textWidth(name, style));
   const plot = { ...area };
   const drawEntry = (x, y, name, index) => {
-    if (asLine)
+    if (asLine) {
       lineSvg(x, y, x + key, y, colorOf(index), draw, LINE_WIDTH2);
-    else
+      markerSvg(x + key / 2, y, markers[index] ?? null, draw);
+    } else
       draw.out.push(`<rect x="${num(x)}" y="${num(y - key / 2)}" width="${num(key)}" height="${num(key)}" fill="${escapeHtml(colorOf(index))}"/>`);
     textSvg({ x: x + key + gap, y, text: name, style, anchor: "start" }, draw);
   };
@@ -29090,7 +29348,8 @@ function dataLabel(spec, base) {
   const labels = isObject(spec.labels) ? spec.labels : {};
   return [labels, mergeStyle(base, parseSt(labels.st))];
 }
-function drawAxes(kind, series, categories, axes, style, area, outer, draw) {
+function drawAxes(kind, series, categories, laid, style, area, outer, draw, grid) {
+  const axes = isObject(laid.spec.axes) ? laid.spec.axes : {};
   const xSpec = isObject(axes.x) ? axes.x : {};
   const ySpec = isObject(axes.y) ? axes.y : {};
   const xStyle = mergeStyle(style, parseSt(isObject(xSpec.labels) ? xSpec.labels.st : undefined));
@@ -29100,9 +29359,12 @@ function drawAxes(kind, series, categories, axes, style, area, outer, draw) {
   const [ySize, xSize] = [yStyle.sizePt ?? DEFAULT_SIZE2, xStyle.sizePt ?? DEFAULT_SIZE2];
   const top = yShown ? Math.max(area.top, outer.top + TOP_ROOM * ySize) : area.top;
   const bottom = xShown ? outer.bottom - CATEGORY_ROOM * xSize : area.bottom;
-  const values = series.flatMap((item) => item.values.filter((value) => value !== null));
-  const [min, max, step] = scale(values.length ? values : [0], ySpec, maxSteps(bottom - top, ySize));
-  const format = series[0]?.format ?? "General";
+  const [values, limits] = rangeOf(series, laid, ySpec);
+  const format = laid.bars?.stacked === "percent" ? PERCENT2 : series[0]?.format ?? "General";
+  const gridPaint = gridOf(axes), gridLine = (x1, y1, x2, y2) => gridPaint && lineSvg(x1, y1, x2, y2, fillOf2(gridPaint, "tx1", draw, [x1, y1, x2 - x1, y2 - y1]), { ...draw, out: grid });
+  if (laid.bars?.horizontal)
+    return drawLying(categories, values.length ? values : [0], limits, format, xSpec, ySpec, xStyle, yStyle, area, outer, draw, gridLine);
+  const [min, max, step] = scale(values.length ? values : [0], limits, maxSteps(bottom - top, ySize));
   const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
   const labelWidth = yShown ? Math.max(...ticks.map((value) => textWidth(formatNumber(value, format), yStyle))) : 0;
   const plot = {
@@ -29117,6 +29379,8 @@ function drawAxes(kind, series, categories, axes, style, area, outer, draw) {
   const slot = (plot.right - plot.left) / (between ? slots : Math.max(slots - 1, 1));
   const x = (index) => plot.left + slot * (between ? index + 0.5 : index);
   const baseline = y(Math.max(min, Math.min(0, max)));
+  for (const value of ticks)
+    gridLine(plot.left, y(value), plot.right, y(value));
   const yColor = axisColor(ySpec);
   if (yShown) {
     if (yColor !== null) {
@@ -29139,55 +29403,107 @@ function drawAxes(kind, series, categories, axes, style, area, outer, draw) {
     }
     categories.forEach((name, index) => textSvg({ x: x(index), y: baseline + (CATEGORY_ROOM - CATEGORY_DROP) * xSize, text: name, style: xStyle, anchor: "middle" }, draw));
   }
-  return [plot, y, x, slot];
+  return { plot, at: y, x, slot };
+}
+function drawLying(categories, values, limits, format, xSpec, ySpec, xStyle, yStyle, area, outer, draw, gridLine) {
+  const [xShown, yShown] = [shown2(xSpec), shown2(ySpec)];
+  const [xSize, ySize] = [xStyle.sizePt ?? DEFAULT_SIZE2, yStyle.sizePt ?? DEFAULT_SIZE2];
+  const widest = Math.max(0, ...categories.map((name) => textWidth(name, xStyle)));
+  const [left, bottom] = [xShown ? Math.max(area.left, outer.left + widest + VALUE_GAP) : area.left, yShown ? outer.bottom - CATEGORY_ROOM * ySize : area.bottom];
+  const tickWidth = (ticks) => Math.max(...ticks.map((value) => textWidth(formatNumber(value, format), yStyle)));
+  const steps = Math.min(MAX_STEPS, Math.max(1, Math.floor((area.right - left) / (tickWidth(values) + TICK_ROOM * ySize))));
+  const [min, max, step] = scale(values, limits, steps);
+  const ticks = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
+  const plot = { left, top: area.top, right: yShown ? Math.min(area.right, outer.right - textWidth(formatNumber(ticks.at(-1), format), yStyle) / 2) : area.right, bottom };
+  const at = (value) => plot.left + (value - min) / (max - min) * (plot.right - plot.left);
+  const slot = (plot.bottom - plot.top) / Math.max(categories.length, 1);
+  const x = (index) => plot.bottom - slot * (index + 0.5);
+  const baseline = at(Math.max(min, Math.min(0, max)));
+  for (const value of ticks)
+    gridLine(at(value), plot.top, at(value), plot.bottom);
+  if (yShown) {
+    const color = axisColor(ySpec);
+    if (color !== null) {
+      lineSvg(plot.left, plot.bottom, plot.right, plot.bottom, color, draw);
+      for (const value of ticks)
+        lineSvg(at(value), plot.bottom, at(value), plot.bottom + TICK, color, draw);
+    }
+    for (const value of ticks)
+      textSvg({ x: at(value), y: plot.bottom + (CATEGORY_ROOM - CATEGORY_DROP) * ySize, text: formatNumber(value, format), style: yStyle, anchor: "middle" }, draw);
+  }
+  if (xShown) {
+    const color = axisColor(xSpec);
+    if (color !== null) {
+      lineSvg(baseline, plot.top, baseline, plot.bottom, color, draw);
+      for (let index = 0;index <= categories.length; index += 1)
+        lineSvg(baseline - TICK, plot.bottom - slot * index, baseline, plot.bottom - slot * index, color, draw);
+    }
+    categories.forEach((name, index) => textSvg({ x: baseline - VALUE_GAP, y: x(index), text: name, style: xStyle, anchor: "end" }, draw));
+  }
+  return { plot, at, x, slot };
 }
 function seriesColor(item, index, draw, box) {
-  return fillOf2(paintOf2(item.spec.fill), ACCENTS[index % ACCENTS.length], draw, box);
+  return fillOf2(paintOf2(item.spec.fill), ACCENTS2[index % ACCENTS2.length], draw, box);
 }
 function pointColor(item, index, draw, box) {
   const points = Array.isArray(item.spec.points) ? item.spec.points : [];
   const own = points.find((point) => isObject(point) && point.index === index);
-  return fillOf2(isObject(own) ? paintOf2(own.fill) : null, ACCENTS[index % ACCENTS.length], draw, box);
+  return fillOf2(isObject(own) ? paintOf2(own.fill) : null, ACCENTS2[index % ACCENTS2.length], draw, box);
 }
-function drawCartesian(kind, series, categories, spec, style, area, outer, draw) {
-  const axes = [];
-  const [plot, y, x, slot] = drawAxes(kind, series, categories, isObject(spec.axes) ? spec.axes : {}, style, area, outer, { ...draw, out: axes });
-  drawSeries(kind, series, spec, style, plot, y, x, slot, draw);
-  draw.out.push(...axes);
+function drawCartesian(kind, series, categories, laid, style, area, outer, draw) {
+  const [front, back] = [[], []];
+  const axes = drawAxes(kind, series, categories, laid, style, area, outer, { ...draw, out: front }, back);
+  draw.out.push(...back);
+  if (laid.bars)
+    drawBars(series, laid.spec, laid.bars, laid.stacks, style, axes, draw);
+  else
+    drawPaths(kind, series, laid.markers, style, axes, draw);
+  draw.out.push(...front);
 }
-function drawSeries(kind, series, spec, style, plot, y, x, slot, draw) {
+function drawBars(series, spec, { horizontal, stacked }, stacks, style, { plot, at, x, slot }, draw) {
   const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top];
-  const clamp = (at) => Math.max(plot.top, Math.min(plot.bottom, at));
-  const zero = clamp(y(0));
-  if (kind === "column" || kind === "bar") {
-    const gap = typeof spec.bar_gap === "number" ? spec.bar_gap : DEFAULT_GAP2;
-    const width = slot / (series.length + gap / 100);
-    const labels = [];
-    series.forEach((item, seriesIndex) => {
-      const label = dataLabel(item.spec, style);
-      item.values.forEach((value, index) => {
-        if (value === null)
-          return;
-        const left = plot.left + slot * index + (slot - width * series.length) / 2 + width * seriesIndex;
-        const end = clamp(y(value));
-        const top = Math.min(end, zero);
-        const own = Array.isArray(item.spec.points) && item.spec.points.some((point) => isObject(point) && point.index === index);
-        const color = own ? pointColor(item, index, draw, box) : seriesColor(item, seriesIndex, draw, box);
-        draw.out.push(`<rect x="${num(left)}" y="${num(top)}" width="${num(width)}" height="${num(Math.abs(zero - end))}" fill="${escapeHtml(color)}"/>`);
-        if (label === null)
-          return;
-        const [options, labelStyle] = label;
-        const position = str(options.position ?? "outside");
-        const text = formatNumber(value, truthy(options.format) ? str(options.format) : item.format);
-        const half = lineHeight2(labelStyle) / 2;
-        const away = end > zero ? -1 : 1;
-        const at = position === "inside" ? end + away * (half + LABEL_OFFSET) : position === "center" ? (end + zero) / 2 : end - away * (half + LABEL_OFFSET);
-        labels.push({ x: left + width / 2, y: at, text, style: labelStyle, anchor: "middle" });
-      });
+  const clamp = (value) => horizontal ? Math.max(plot.left, Math.min(plot.right, value)) : Math.max(plot.top, Math.min(plot.bottom, value));
+  const gap = typeof spec.bar_gap === "number" ? spec.bar_gap : DEFAULT_GAP2;
+  const beside = stacks ? 1 : series.length;
+  const width = slot / (beside + gap / 100);
+  const labels = [];
+  series.forEach((item, seriesIndex) => {
+    const label = dataLabel(item.spec, style);
+    item.values.forEach((value, index) => {
+      if (value === null)
+        return;
+      const { from, to } = stacks?.[seriesIndex][index] ?? { from: 0, to: value };
+      const [start, end] = [clamp(at(from)), clamp(at(to))];
+      const across = (slot - width * beside) / 2 + width * (stacks ? 0 : seriesIndex);
+      const side = horizontal ? x(index) + slot / 2 - across - width : plot.left + slot * index + across;
+      const [first, length] = [Math.min(end, start), Math.abs(start - end)];
+      const own = Array.isArray(item.spec.points) && item.spec.points.some((point) => isObject(point) && point.index === index);
+      const color = own ? pointColor(item, index, draw, box) : seriesColor(item, seriesIndex, draw, box);
+      const [left, top, wide, high] = horizontal ? [first, side, length, width] : [side, first, width, length];
+      draw.out.push(`<rect x="${num(left)}" y="${num(top)}" width="${num(wide)}" height="${num(high)}" fill="${escapeHtml(color)}"/>`);
+      if (label === null)
+        return;
+      const [options, labelStyle] = label;
+      const asked = str(options.position ?? (stacks ? "center" : "outside")), position = stacks && asked === "outside" ? "center" : asked;
+      const text = formatNumber(value, truthy(options.format) ? str(options.format) : item.format);
+      const middle = side + width / 2, away = end > start ? -1 : 1;
+      if (horizontal) {
+        const ahead = end < start || end === start && value < 0 ? -1 : 1;
+        const spot = position === "center" ? (end + start) / 2 : end + (position === "inside" ? -ahead : ahead) * LABEL_OFFSET;
+        const anchor = position === "center" ? "middle" : position === "inside" === ahead > 0 ? "end" : "start";
+        labels.push({ x: spot, y: middle, text, style: labelStyle, anchor });
+        return;
+      }
+      const half = lineHeight2(labelStyle) / 2;
+      const spot = position === "inside" ? end + away * (half + LABEL_OFFSET) : position === "center" ? (end + start) / 2 : end - away * (half + LABEL_OFFSET);
+      labels.push({ x: middle, y: spot, text, style: labelStyle, anchor: "middle" });
     });
-    labels.forEach((label) => textSvg(label, draw));
-    return;
-  }
+  });
+  labels.forEach((label) => textSvg(label, draw));
+}
+function drawPaths(kind, series, markers, style, { plot, at: y, x }, draw) {
+  const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top];
+  const zero = Math.max(plot.top, Math.min(plot.bottom, y(0)));
   series.forEach((item, seriesIndex) => {
     const points = item.values.flatMap((value, index) => value === null ? [] : [[x(index), y(value)]]);
     if (!points.length)
@@ -29198,6 +29514,8 @@ function drawSeries(kind, series, spec, style, plot, y, x, slot, draw) {
       draw.out.push(`<path d="${path} L${num(points.at(-1)[0])},${num(zero)} L${num(points[0][0])},${num(zero)} Z" fill="${escapeHtml(color)}"/>`);
     else
       draw.out.push(`<path d="${path}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH2}" stroke-linecap="round" stroke-linejoin="round"/>`);
+    for (const [px, py] of points)
+      markerSvg(px, py, markers[seriesIndex] ?? null, draw);
     const label = dataLabel(item.spec, style);
     if (label === null)
       return;
@@ -29287,6 +29605,8 @@ function renderChart2(block, ctx, web) {
   const draw = { web, ctx, defs: [], out: [] };
   const style = ctx.style;
   const round = kind === "pie" || kind === "doughnut";
+  const bars = barsOf(kind, spec, ctx);
+  const laid = { spec, bars, stacks: bars && bars.stacked !== "no" ? stacksOf(series, rows.length, bars.stacked === "percent") : null, markers: series.map((item, index) => markerOf(item.spec, index, kind, ctx)) };
   const legend = isObject(spec.legend) ? spec.legend : {};
   const outer = { left: PAD, top: PAD, right: width - PAD, bottom: height - PAD };
   let area = { left: INSET, top: INSET, right: width - INSET, bottom: height - INSET };
@@ -29294,7 +29614,9 @@ function renderChart2(block, ctx, web) {
     const legendStyle = mergeStyle(style, parseSt(legend.st));
     const box = [0, 0, width, height];
     const colorOf = (index) => round ? pointColor(series[0], index, draw, box) : seriesColor(series[index], index, draw, box);
-    area = drawLegend(legendEntries(kind, series, categories), colorOf, str(legend.position ?? "right"), legendStyle, area, draw, kind === "line");
+    const position = str(legend.position ?? "right"), entries = legendEntries(kind, series, categories);
+    const upward = bars !== null && bars.horizontal !== (bars.stacked !== "no") && position !== "bottom" && position !== "top";
+    area = drawLegend(upward ? entries.toReversed() : entries, colorOf, position, legendStyle, area, draw, kind === "line", laid.markers);
   }
   const labels = {
     left: area.left === INSET ? outer.left : area.left,
@@ -29305,7 +29627,7 @@ function renderChart2(block, ctx, web) {
   if (round)
     drawRound(kind, series, style, area, draw);
   else
-    drawCartesian(kind, series, categories, spec, style, area, labels, draw);
+    drawCartesian(kind, series, categories, laid, style, area, labels, draw);
   const defs = draw.defs.length ? `<defs>${draw.defs.join("")}</defs>` : "";
   return { rect: bbox, inner: `<svg class="g" style="width:${px(width)};height:${px(height)}" viewBox="0 0 ${num(width)} ${num(height)}">${defs}${draw.out.join("")}</svg>` };
 }
@@ -29321,12 +29643,6 @@ function sizes2(block, name, count, whole) {
   if (Array.isArray(given) && given.length === count && given.every(isNumber3))
     return given.map(Number);
   return Array.from({ length: count }, () => whole / count);
-}
-function borderWidths2(node) {
-  return Object.fromEntries(SIDES4.flatMap((side) => {
-    const value = node[`bw_${side}`];
-    return isNumber3(value) ? [[side, Number(value)]] : [];
-  }));
 }
 function content2(value) {
   if (!isObject(value))
@@ -29352,11 +29668,9 @@ function renderTable2(block, ctx, web) {
   }
   const widths = sizes2(block, "col_widths", columnCount, bbox[2]);
   const heights = sizes2(block, "row_heights", rows.length, bbox[3]);
+  checkStyle(block, ctx);
   const covered = new Set;
-  const tableWidths = borderWidths2(block);
   const body = rows.map(([values, rowNode], rowIndex) => {
-    const rowCtx = child(ctx, rowNode, `${ctx.path}/table/${rowIndex}`);
-    const rowWidths = { ...tableWidths, ...borderWidths2(rowNode) };
     const cells = [];
     for (let column = 0;column < columnCount; column += 1) {
       if (covered.has(`${rowIndex},${column}`))
@@ -29367,7 +29681,8 @@ function renderTable2(block, ctx, web) {
         cells.push("<td></td>");
         continue;
       }
-      const cellCtx = child(rowCtx, node, `${rowCtx.path}/tr/${column}`);
+      const regions = regionsAt(block.table_style, rows.length, columnCount, rowIndex, column), own = [block, rowNode, node];
+      const cellCtx = cellContext(ctx, regions, own, `${ctx.path}/table/${rowIndex}/tr/${column}`);
       let [rowSpan, columnSpan] = [span2(node, "rowspan"), span2(node, "colspan")];
       if (rowIndex + rowSpan > rows.length || column + columnSpan > columnCount) {
         warn(cellCtx, "rowspan/colspan reaches outside the table; the cell was left unmerged");
@@ -29377,7 +29692,8 @@ function renderTable2(block, ctx, web) {
         for (let c = 0;c < columnSpan; c += 1)
           if (r || c)
             covered.add(`${rowIndex + r},${column + c}`);
-      cells.push(cellHtml(cellCtx, value, { ...rowWidths, ...borderWidths2(node) }, rowSpan, columnSpan, web, `${rowIndex},${column}`));
+      const borders = bordersOf(cellCtx, regions, own, { top: rowIndex, bottom: rowIndex + rowSpan - 1, left: column, right: column + columnSpan - 1 });
+      cells.push(cellHtml(cellCtx, value, borders, rowSpan, columnSpan, web, `${rowIndex},${column}`));
     }
     return `<tr style="height:${px(heights[rowIndex])}">${cells.join("")}</tr>`;
   });
@@ -29385,16 +29701,15 @@ function renderTable2(block, ctx, web) {
   const total = widths.reduce((sum, width) => sum + width, 0);
   return { rect: bbox, inner: `<table class="t" style="width:${px(total)}"><colgroup>${columns}</colgroup>${body.join("")}</table>` };
 }
-function cellHtml(ctx, value, widths, rowSpan, columnSpan, web, at) {
-  const stroke = paint(ctx, "stroke");
-  const strokeCss = stroke === null ? "#000000" : isGradient(stroke) ? colorCss(stroke.stops[0]) : colorCss(stroke);
+var strokeCss = (stroke) => colorCss(isGradient(stroke) ? stroke.stops[0] : stroke);
+function cellHtml(ctx, value, borders, rowSpan, columnSpan, web, at) {
   const [l, r, t, b] = margin(ctx) ?? OOXML_DEFAULT_MARGIN;
   const anchor = get(ctx, "v_alignment");
   const css = SIDES4.map((side) => {
-    const width = widths[side] ?? 0;
-    return width > 0 ? `border-${side}:${px(width)} solid ${strokeCss}` : `border-${side}:none`;
+    const [width, stroke] = borders[side];
+    return width > 0 ? `border-${side}:${px(width)} solid ${strokeCss(stroke)}` : `border-${side}:none`;
   });
-  const inside = (margin, side) => px(Math.max(0, margin - (widths[side] ?? 0) / 2));
+  const inside = (margin, side) => px(Math.max(0, margin - borders[side][0] / 2));
   css.push(`padding:${inside(t, "top")} ${inside(r, "right")} ${inside(b, "bottom")} ${inside(l, "left")}`, `vertical-align:${lookup(ANCHOR5, truthy(anchor) ? anchor : "top") ?? "top"}`);
   const fill = paint(ctx, "fill");
   if (fill !== null)
@@ -29409,7 +29724,7 @@ var MIME3 = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "ima
 var DASHES2 = { dashed: [4, 3], dotted: [1, 1] };
 var ENDS3 = new Set(["triangle", "arrow", "stealth", "diamond", "oval"]);
 var DEFAULT_LINE_WIDTH = 0.75;
-var MARKER = 3;
+var MARKER2 = 3;
 var MARKER_FLOOR = 2;
 var TUCK = { triangle: 0.3, stealth: 0.3, arrow: 0.3 };
 var SHAPES2 = new Set(["tbox", "rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie", "preset"]);
@@ -29619,10 +29934,10 @@ function image(block, ctx, web) {
     return null;
   }
   const source = block.image;
-  const path = typeof source === "string" && source ? resolve2(source, ctx) : null;
+  const path = typeof source === "string" && source ? resolve3(source, ctx) : null;
   const label = truthy(block.desc ?? null) ? str(block.desc) : str(source).slice(str(source).lastIndexOf("/") + 1);
   if (path === null) {
-    warn(ctx, `image not found: ${repr(source)}; a placeholder was drawn instead`);
+    warn(ctx, `image not found: ${repr(source)}${leadsOut(source, ctx)}; a placeholder was drawn instead`);
     return placeholder2(bbox, label);
   }
   let src;
@@ -29664,7 +29979,7 @@ function scaledPath(segments) {
   return segmentsPath(scaled);
 }
 function markerSize(width) {
-  return MARKER * Math.max(width, MARKER_FLOOR);
+  return MARKER2 * Math.max(width, MARKER_FLOOR);
 }
 function marker(end, id, color, width, back) {
   const size = markerSize(width);
@@ -29769,42 +30084,47 @@ function group4(block, ctx, web) {
 }
 
 // src/forge/web/linebreak.ts
-function breakLines(root = document) {
+function breakLines(...roots) {
   const CJK = /[\u2E80-\u9FFF\u8C48-\uFAFF\uFF00-\uFFEF\u3000-\u303F\uAC00-\uD7AF]/;
   const NO_START = /[\uFF0C\u3002\u3001\uFF1B\uFF1A\uFF01\uFF1F\uFF09\u300D\u300F\u201D\u2019\u300B\u3009\u3011\u3015\u2026%,.;:!?)\]}]/;
   const NO_END = /[\uFF08\u300C\u300E\u201C\u2018\u300A\u3008\u3010\u3014(\[{]/;
   const HANG = /[\uFF0C\u3002\u3001\uFF1B\uFF1A\uFF01\uFF1F\uFF09\u300D\u300F\u201D\u2019,.]/;
   const SPACE = /[  \t]/;
+  const LEFTWARD = /[\u0590-\u08ff\u200f\u202a-\u202e\u2066-\u2069\ufb1d-\ufdff\ufe70-\ufefc\ud802\ud803\ud83a\ud83b]/, TIGHT = /letter-spacing: ?-/;
   const EPS = 0.01;
   const host = globalThis;
   const sources = host.forgeLineSource ??= new WeakMap;
+  const range = document.createRange();
   function collect(paragraph) {
     const out = [];
     const walk = (node) => {
       for (const child of Array.from(node.childNodes)) {
         if (child.nodeType === 3) {
-          const text = child;
-          for (let index = 0;index < text.data.length; index++) {
-            const range = document.createRange();
-            range.setStart(text, index);
-            range.setEnd(text, index + 1);
-            const box = range.getBoundingClientRect();
-            out.push({ node: text, index, char: text.data[index], left: box.left, right: box.right, atomic: false });
-          }
+          const text = child, { data } = text;
+          for (let index = 0;index < data.length; index++)
+            out.push({ node: text, index, char: data[index], atomic: false });
         } else if (child.nodeType === 1) {
           const element = child;
           if (element.tagName === "BR")
             out.push({ hardBreak: true });
-          else if (element.classList.contains("bu")) {
-            const box = element.getBoundingClientRect();
-            out.push({ node: element, index: 0, char: "", left: box.left, right: box.right, atomic: true });
-          } else
+          else if (element.classList.contains("bu"))
+            out.push({ node: element, index: 0, char: "", atomic: true });
+          else
             walk(element);
         }
       }
     };
     walk(paragraph);
     return out;
+  }
+  function edgesOf(glyph) {
+    if (glyph.edges)
+      return glyph.edges;
+    if (glyph.atomic)
+      return glyph.edges = glyph.node.getBoundingClientRect();
+    range.setStart(glyph.node, glyph.index);
+    range.setEnd(glyph.node, glyph.index + 1);
+    return glyph.edges = range.getBoundingClientRect();
   }
   function canBreakAfter(a, b) {
     if (!b)
@@ -29817,39 +30137,63 @@ function breakLines(root = document) {
       return !SPACE.test(b.char);
     return CJK.test(a.char) || CJK.test(b.char);
   }
-  function breakParagraph(paragraph) {
-    const box = paragraph.getBoundingClientRect();
-    if (box.width <= 0 || paragraph.offsetWidth <= 0)
-      return;
-    const scale = box.width / paragraph.offsetWidth;
-    const style = getComputedStyle(paragraph);
-    const width = box.width - (parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) * scale;
-    const indent = parseFloat(style.textIndent) * scale || 0;
-    paragraph.style.whiteSpace = "pre";
+  function columnsOf(paragraph) {
+    const holder = paragraph.parentElement;
+    return holder.style.columnCount ? holder : null;
+  }
+  function roomIn(paragraph) {
+    const style = getComputedStyle(paragraph), source = sources.get(paragraph), across = style.writingMode === "horizontal-tb", leftward = LEFTWARD.test(source);
+    const holder = columnsOf(paragraph);
+    if (holder && (!across || leftward))
+      return null;
+    const box = holder ? paragraph.getClientRects()[0] : paragraph.getBoundingClientRect(), whole = holder ?? paragraph;
+    if (!box || box.width <= 0 || whole.offsetWidth <= 0)
+      return null;
+    const scale = whole.getBoundingClientRect().width / whole.offsetWidth;
+    return {
+      paragraph,
+      width: box.width - (parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) * scale,
+      indent: parseFloat(style.textIndent) * scale || 0,
+      even: across && !leftward && !TIGHT.test(source)
+    };
+  }
+  function breaksIn({ paragraph, width, indent, even }) {
     const breaks = [];
-    let line = 0;
+    let line = 0, reach = even ? 32 : 0;
     let segment = [];
+    const edgeAt = (start, index) => {
+      let end = index;
+      while (end > start && SPACE.test(segment[end].char))
+        end--;
+      return edgesOf(segment[HANG.test(segment[end].char) && end > start ? end - 1 : end]).right;
+    };
+    const endOfLine = (start) => {
+      const room = width - (line === 0 ? indent : 0), origin = edgesOf(segment[start]).left;
+      const fits = (index) => !(edgeAt(start, index) - origin > room + EPS);
+      let last = start - 1, over = segment.length, probe = Math.min(start + reach, over - 1), step = 1;
+      while (over - last > 1) {
+        const fit = fits(probe), next = fit ? probe + step : probe - step;
+        if (fit)
+          last = probe;
+        else
+          over = probe;
+        probe = next > last && next < over ? next : last + over >> 1;
+        if (even)
+          step *= 2;
+      }
+      if (even)
+        reach = over - start;
+      return over;
+    };
     const flush = () => {
       let start = 0;
       while (start < segment.length) {
-        const room = width - (line === 0 ? indent : 0);
-        const origin = segment[start].left;
-        let best = -1;
-        let index = start;
-        for (;index < segment.length; index++) {
-          let end = index;
-          while (end > start && SPACE.test(segment[end].char))
-            end--;
-          let edge = segment[end].right;
-          if (HANG.test(segment[end].char) && end > start)
-            edge = segment[end - 1].right;
-          if (edge - origin > room + EPS)
-            break;
-          if (canBreakAfter(segment[index], segment[index + 1]))
-            best = index;
-        }
+        const index = endOfLine(start);
         if (index >= segment.length)
           break;
+        let best = index - 1;
+        while (best >= start && !canBreakAfter(segment[best], segment[best + 1]))
+          best--;
         if (best < start)
           best = Math.max(start, index - 1);
         breaks.push(segment[best]);
@@ -29866,44 +30210,59 @@ function breakLines(root = document) {
         segment.push(item);
     }
     flush();
-    for (const glyph of breaks.reverse()) {
-      if (glyph.atomic) {
-        glyph.node.parentNode.insertBefore(document.createElement("br"), glyph.node.nextSibling);
-        continue;
-      }
-      const text = glyph.node;
-      const tail = text.splitText(glyph.index + 1);
-      text.parentNode.insertBefore(document.createElement("br"), tail);
-      let keep = glyph.index;
-      while (keep >= 0 && SPACE.test(text.data[keep]))
-        keep--;
-      text.data = text.data.slice(0, keep + 1);
-    }
+    return breaks;
   }
-  const paragraphs = Array.from(root.querySelectorAll(".p")).filter((paragraph) => !paragraph.classList.contains("nw"));
-  const turned = new Map;
-  for (const paragraph of paragraphs) {
-    for (let node = paragraph.parentElement;node && !node.classList.contains("slide"); node = node.parentElement) {
-      if (node.style.transform && !turned.has(node))
-        turned.set(node, node.style.transform);
+  function breakAfter(glyph) {
+    if (glyph.atomic) {
+      glyph.node.parentNode.insertBefore(document.createElement("br"), glyph.node.nextSibling);
+      return;
     }
+    const text = glyph.node;
+    const tail = text.splitText(Math.min(glyph.index + 1, text.length));
+    text.parentNode.insertBefore(document.createElement("br"), tail);
+    let keep = glyph.index;
+    while (keep >= 0 && SPACE.test(text.data[keep]))
+      keep--;
+    text.data = text.data.slice(0, keep + 1);
   }
-  turned.forEach((_, node) => node.style.transform = "none");
-  for (const paragraph of paragraphs) {
+  function restore(paragraph) {
     const saved = sources.get(paragraph);
     if (saved === undefined)
       sources.set(paragraph, paragraph.innerHTML);
     else
       paragraph.innerHTML = saved;
     paragraph.style.whiteSpace = "";
-    breakParagraph(paragraph);
   }
-  turned.forEach((transform, node) => node.style.transform = transform);
+  function spills(holder) {
+    const { right, bottom } = holder.getBoundingClientRect(), across = getComputedStyle(holder).writingMode === "horizontal-tb";
+    return Array.from(holder.children).some((paragraph) => Array.from(paragraph.getClientRects()).some(({ left, top }) => across ? left > right - 1 : top > bottom - 1));
+  }
+  const paragraphs = roots.flatMap((root) => Array.from(root.querySelectorAll(".p"))).filter((paragraph) => !paragraph.classList.contains("nw"));
+  const turned = new Map;
+  for (const paragraph of paragraphs) {
+    for (let node = paragraph.parentElement;node && !node.classList.contains("slide"); node = node.parentElement) {
+      if (node.style.transform && !turned.has(node))
+        turned.set(node, node.getAttribute("style"));
+    }
+  }
+  turned.forEach((_, node) => node.style.transform = "none");
+  const holders = [...new Set(paragraphs.map(columnsOf))].filter((holder) => holder !== null);
+  for (const holder of holders.filter(({ style }) => style.columnFill === "balance"))
+    Object.assign(holder.style, { columnFill: "auto", maxBlockSize: "100%" });
+  paragraphs.forEach(restore);
+  const rooms = paragraphs.map(roomIn).filter((room) => room !== null);
+  for (const { paragraph } of rooms)
+    paragraph.style.whiteSpace = "pre";
+  for (const breaks of rooms.map(breaksIn))
+    breaks.reverse().forEach(breakAfter);
+  for (const holder of holders.filter(spills))
+    Object.assign(holder.style, { columnFill: "balance", maxBlockSize: "none" });
+  turned.forEach((style, node) => node.setAttribute("style", style));
 }
+var LINEBREAK = `globalThis.forgeBreakLines = ${breakLines.toString()};`;
 var LINEBREAK_SCRIPT = `(() => {
-const breakLines = ${breakLines.toString()};
-globalThis.forgeBreakLines = breakLines;
-const run = () => breakLines(document);
+${LINEBREAK}
+const run = () => globalThis.forgeBreakLines(document);
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
 if (document.fonts) document.fonts.ready.then(run);
 })();`;
@@ -29954,9 +30313,9 @@ function background3(value, ctx) {
   }
 }
 function picture3(source, document2, ctx, web) {
-  const path = resolve2(source, ctx);
+  const path = resolve3(source, ctx);
   if (path === null) {
-    warn(ctx, `bg_image not found: ${JSON.stringify(source)}`);
+    warn(ctx, `bg_image not found: ${JSON.stringify(source)}${leadsOut(source, ctx)}`);
     return "";
   }
   return `<img alt="" data-bg src="${escapeHtml(web.assetUrl(path))}" style="position:absolute;left:0;top:0;width:${px(document2.width)};height:${px(document2.height)};max-width:none;pointer-events:none">`;
@@ -29965,7 +30324,7 @@ function section(document2, index, look, options, warnings) {
   const panel = document2.panels[index];
   if (panel === undefined)
     throw new ForgeError(`panel ${index + 1} does not exist; the document has ${document2.panels.length}`);
-  const env = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: look.scheme };
+  const env = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], deckRoot: options.baseDir, slideWidth: document2.width, slideHeight: document2.height, warnings, placed: [], scheme: look.scheme };
   const root = child(rootContext(env), dumpDocument(document2));
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document2)[index] }, dumpPanel(panel));
   const web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `${options.prefix ?? "f"}${index + 1}-`, mirror: [1, 1] };
@@ -30235,7 +30594,8 @@ function forgeShell() {
   const parsed = document.readyState === "loading" ? new Promise((done) => document.addEventListener("DOMContentLoaded", done)) : Promise.resolve();
   parsed.then(lay);
   Promise.all([parsed, document.fonts.ready]).then(() => {
-    lay();
+    if (document.fonts.size)
+      lay();
     D.hush("load", false);
   });
 }
@@ -30460,7 +30820,7 @@ var shellCss = ([width, height]) => [
   "#stage .fz-mix>*{position:absolute;left:0;top:0;mix-blend-mode:plus-lighter}",
   "#stage .fz-gone{visibility:hidden}",
   "@media print{#stage .fz-wait{visibility:visible}}",
-  "#stage.fz-lay>.slide,#stage.fz-lay [data-for]{display:block!important}",
+  "#stage.fz-lay>.slide,#stage.fz-lay [data-for],#stage>.slide.fz-lay,#stage>.slide.fz-lay [data-for]{display:block!important}",
   "#guides .fz-v{top:0;bottom:0;width:0;border-left:2px solid #e0218a}",
   "#guides .fz-h{left:0;right:0;height:0;border-top:2px solid #e0218a}"
 ].join(`
@@ -30648,7 +31008,7 @@ ${shellCss(size)}`],
 ${front("deck.js")}`],
     ["{{REVIEW_SCRIPT}}", own ? [...DEV_SCRIPT.map(front), own.js].join(`
 `) : ""],
-    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK_SCRIPT, SHELL_SCRIPT, webPages.length ? WEB : "", /\sdata-(?:css|js)="/.test(pagesHtml) ? EFFECTS_SCRIPT : ""].filter(Boolean).join(`
+    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK, SHELL_SCRIPT, webPages.length ? WEB : "", /\sdata-(?:css|js)="/.test(pagesHtml) ? EFFECTS_SCRIPT : ""].filter(Boolean).join(`
 `)],
     ["{{PAGES}}", pagesHtml]
   ];
@@ -30947,6 +31307,9 @@ var FOREIGN = {
 };
 var ROUND3 = new Set(["pie", "doughnut"]);
 var LEGEND3 = { l: "left", t: "top", b: "bottom" };
+var STACKED = { stacked: true, percentStacked: "percent" };
+var PILED = { line: "\u5806\u53E0\u7684\u6298\u7EBF\u56FE", area: "\u5806\u53E0\u7684\u9762\u79EF\u56FE" };
+var AUTO_SYMBOLS = ["diamond", "square", "triangle", "x", "star", "circle", "plus", "dot", "dash"];
 var LABELS2 = { outEnd: "outside", inEnd: "inside", ctr: "center" };
 var CACHES = new Set(["strCache", "numCache", "strLit", "numLit", "multiLvlStrCache"]);
 var DEFAULT_GAP3 = 150;
@@ -30975,8 +31338,9 @@ function readChart(frame, scope, reader) {
   const series = findAll(plot, "c:ser");
   const look = { base: fontOf(space) ?? make(space.ownerDocument, "a:defRPr"), reader };
   const { data, names } = dataOf(series, flag3(space, "c:date1904"), (what) => warnOnce(reader, `${where}${what}`));
-  const specs = series.map((one, k) => seriesOf(one, names[k], plot, kind, look, (what) => warnOnce(reader, `${where}${what}`)));
-  const spec = { type: kind, data };
+  const specs = series.map((one, k) => seriesOf(one, k, names[k], plot, kind, look, (what) => warnOnce(reader, `${where}${what}`)));
+  const stacked = kind === "bar" ? STACKED[value2(plot, "c:grouping", "")] : undefined;
+  const spec = { type: kind, ...kind === "bar" && value2(plot, "c:barDir", "col") === "bar" ? { horizontal: true } : {}, ...stacked ? { stacked } : {}, data };
   if (specs.some((one) => Object.keys(one).length > 1))
     spec.series = specs.map((one) => Object.keys(one).length > 1 ? one : one.value);
   const gap = Number(value2(plot, "c:gapWidth", String(DEFAULT_GAP3)));
@@ -31007,13 +31371,12 @@ function plotOf(area) {
     throw new Unreadable("\u51E0\u79CD\u56FE\u53E0\u5728\u4E00\u8D77\u7684\u56FE\u8868");
   if (!KINDS3[plot.localName])
     throw new Unreadable(FOREIGN[plot.localName] ?? "\u56FE\u8868");
-  if (value2(plot, "c:barDir", "col") === "bar")
-    throw new Unreadable("\u6A2A\u6761\u56FE");
   const series = findAll(plot, "c:ser").length;
   if (!series)
     throw new Unreadable("\u6CA1\u6709\u6570\u636E\u7684\u56FE\u8868");
-  if (series > 1 && ["stacked", "percentStacked"].includes(value2(plot, "c:grouping", "")))
-    throw new Unreadable("\u5806\u53E0\u7684\u56FE\u8868");
+  const piled = PILED[KINDS3[plot.localName]];
+  if (piled && series > 1 && STACKED[value2(plot, "c:grouping", "")])
+    throw new Unreadable(piled);
   return plot;
 }
 function cached(holder) {
@@ -31061,12 +31424,14 @@ function categoryText({ count, format, values }, index, since1904) {
   const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
   return [.../y/i.test(code) ? [year] : [], .../m/i.test(code) ? [month] : [], .../d/i.test(code) ? [day] : []].map((part) => String(part).padStart(2, "0")).join("-");
 }
-function seriesOf(series, name, plot, kind, look, warn) {
+function seriesOf(series, at, name, plot, kind, look, warn) {
   const out = { value: name };
   const paint = (holder) => paintOf3(holder, kind, look.reader, () => warn("\u6709\u4E00\u7EC4\u6570\u636E\u7528\u56FE\u6848\u6216\u56FE\u7247\u586B\u5145\uFF0C\u586B\u5145\u6CA1\u642C"));
   const fill = paint(series);
   if (fill)
     out.fill = fill;
+  if (kind === "line" && isMarked(series, plot))
+    out.marker = markerOf2(find(series, "c:marker"), at, fill, look.reader);
   const points = findAll(series, "c:dPt").flatMap((point) => {
     const own = paint(point);
     return own ? [{ index: Number(value2(point, "c:idx", "0")), fill: own }] : [];
@@ -31093,6 +31458,33 @@ function seriesOf(series, name, plot, kind, look, warn) {
   Object.assign(spec, wordsOf(labels, look));
   out.labels = Object.keys(spec).length ? spec : true;
   return out;
+}
+function markerOf2(marker, at, line, reader) {
+  const automatic = `#accent${at % ACCENTS + 1}`, drawn = line ?? automatic;
+  const given = value2(marker, "c:symbol", "auto"), symbol = given === "auto" ? AUTO_SYMBOLS[at % AUTO_SYMBOLS.length] : SYMBOLS.find((name) => name === given) ?? "circle";
+  const size = Number(value2(marker, "c:size", String(MARKER_SIZE)));
+  const properties = marker && find(marker, "c:spPr"), border = properties && find(properties, "a:ln");
+  const paint = (holder) => {
+    const node = holder && elements(holder).find((child) => FILL_NAMES.has(child.localName ?? "")), fill = node && readFill(node, reader, undefined);
+    return fill?.kind === "none" ? "none" : fill?.kind === "paint" ? fill.paint : automatic;
+  };
+  const [fill, stroke] = [paint(properties), paint(border)];
+  const look = { ...symbol === "circle" ? {} : { symbol }, ...size === MARKER_SIZE ? {} : { size }, ...fill === drawn ? {} : { fill }, ...stroke === drawn ? {} : { stroke } };
+  return Object.keys(look).length ? look : true;
+}
+function gridOf2(axis, reader) {
+  const lines = find(axis, "c:majorGridlines"), properties = lines && find(lines, "c:spPr"), line = properties && find(properties, "a:ln");
+  if (!lines)
+    return null;
+  const node = line && elements(line).find((child) => FILL_NAMES.has(child.localName ?? "")), fill = node && readFill(node, reader, undefined);
+  if (fill?.kind === "none")
+    return null;
+  if (fill?.kind === "paint" && node.localName === "solidFill")
+    return fill.paint;
+  const plain = make(axis.ownerDocument, "a:solidFill");
+  sub(sub(plain, "a:schemeClr", { val: "tx1" }), "a:tint", { val: 75000 });
+  const usual = readFill(plain, reader, undefined);
+  return usual.kind === "paint" ? usual.paint : null;
 }
 function paintOf3(holder, kind, reader, strange) {
   const properties = find(holder, "c:spPr");
@@ -31126,8 +31518,8 @@ function axisOf(axis, look) {
     const edge = numeric(value2(scaling, `c:${name}`, ""));
     return edge === null ? [] : [[name, edge]];
   }) : [];
-  const words = wordsOf(axis, look);
-  return { ...hidden ? { show: false } : {}, ...stroke !== undefined ? { stroke } : line && find(line, "a:noFill") ? { stroke: "none" } : {}, ...words.st ? { labels: words } : {}, ...Object.fromEntries(limits) };
+  const words = wordsOf(axis, look), grid = axis.localName === "valAx" ? gridOf2(axis, look.reader) : null;
+  return { ...grid ? { grid } : {}, ...hidden ? { show: false } : {}, ...stroke !== undefined ? { stroke } : line && find(line, "a:noFill") ? { stroke: "none" } : {}, ...words.st ? { labels: words } : {}, ...Object.fromEntries(limits) };
 }
 function fontOf(holder) {
   const words = find(holder, "c:txPr"), paragraph = words && find(words, "a:p"), properties = paragraph && find(paragraph, "a:pPr");
@@ -31306,12 +31698,32 @@ function plansOf(all, drawn, say) {
 
 // src/pptx/slide-table.ts
 import { isDeepStrictEqual as isDeepStrictEqual4 } from "util";
-var SIDES5 = [
-  ["left", "a:lnL", "a:insideV"],
-  ["right", "a:lnR", "a:insideV"],
-  ["top", "a:lnT", "a:insideH"],
-  ["bottom", "a:lnB", "a:insideH"]
-];
+var SIDES5 = [["left", "a:lnL"], ["right", "a:lnR"], ["top", "a:lnT"], ["bottom", "a:lnB"]];
+var EDGES = [["bw_left", "a:left"], ["bw_right", "a:right"], ["bw_top", "a:top"], ["bw_bottom", "a:bottom"], ["bw_inside_h", "a:insideH"], ["bw_inside_v", "a:insideV"]];
+var FLAGGED = {
+  all: ["a:wholeTbl", []],
+  odd_rows: ["a:band1H", ["bandRow"]],
+  even_rows: ["a:band2H", ["bandRow"]],
+  odd_cols: ["a:band1V", ["bandCol"]],
+  even_cols: ["a:band2V", ["bandCol"]],
+  last_col: ["a:lastCol", ["lastCol"]],
+  first_col: ["a:firstCol", ["firstCol"]],
+  last_row: ["a:lastRow", ["lastRow"]],
+  first_row: ["a:firstRow", ["firstRow"]],
+  bottom_right: ["a:seCell", ["lastRow", "lastCol"]],
+  bottom_left: ["a:swCell", ["lastRow", "firstCol"]],
+  top_right: ["a:neCell", ["firstRow", "lastCol"]],
+  top_left: ["a:nwCell", ["firstRow", "firstCol"]]
+};
+var COUNTED = new Set(["first_row", "last_row", "first_col", "last_col"]);
+var MEDIUM_STYLE_2 = {
+  "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}": "accent1",
+  "{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0}": "accent2",
+  "{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}": "accent3",
+  "{00A15C55-8517-42AA-B614-E9B94910E393}": "accent4",
+  "{7DF18680-E054-41AD-8BC1-D1AEF772440D}": "accent5",
+  "{93296810-A885-4BE3-A3E7-6D5BEEA58F35}": "accent6"
+};
 var ANCHOR6 = { ctr: "center", b: "bottom" };
 var LEVELS2 = 9;
 var SHARED2 = ["fill", "st", "alignment", "line_spacing", "char_spacing", "v_alignment", "margin", "stroke", "bw_left", "bw_right", "bw_top", "bw_bottom"];
@@ -31327,14 +31739,13 @@ function readTable(frame, table, scope, reader) {
     throw new Unreadable("\u7A7A\u7684\u8868\u683C");
   const where = label3(frame, scope);
   lose(reader, where, unread([table], TABLE));
-  const regions = regionsOf(table, rows.length, columns.length, reader, where);
+  const style = styleOf2(table, reader, where);
   const cells = rows.map((row, r) => findAll(row, "a:tc").map((cell, c) => {
     if (on2(cell, "hMerge") || on2(cell, "vMerge"))
       return { merged: true };
     const [across, down] = [number3(cell, "gridSpan", 1), number3(cell, "rowSpan", 1)];
     const span = { top: r, bottom: r + down - 1, left: c, right: c + across - 1 };
-    const inside = regions.filter(({ span: { top, bottom, left, right } }) => r >= top && r <= bottom && c >= left && c <= right);
-    return { ...cellOf(cell, span, inside, scope, reader, where), ...across > 1 ? { colspan: across } : {}, ...down > 1 ? { rowspan: down } : {} };
+    return { ...cellOf(cell, span, regionsAt(style, rows.length, columns.length, r, c), scope, reader, where), ...across > 1 ? { colspan: across } : {}, ...down > 1 ? { rowspan: down } : {} };
   }));
   const lines = cells.map((row) => {
     const { shared, rest } = lift(row);
@@ -31343,7 +31754,7 @@ function readTable(frame, table, scope, reader) {
   const { shared, rest } = lift(lines);
   const widths = columns.map((column) => round5(number3(column, "w") * scope.frame.sx)), heights = rows.map((row) => round5(number3(row, "h") * scope.frame.sy));
   const total = (sizes) => sizes.reduce((sum, size) => sum + size, 0);
-  return [{ table: rest.map((row) => Object.keys(row).length === 1 ? row.tr : row), bbox: [at.box[0], at.box[1], total(widths), total(heights)], col_widths: widths, row_heights: heights, ...shared }];
+  return [{ table: rest.map((row) => Object.keys(row).length === 1 ? row.tr : row), bbox: [at.box[0], at.box[1], total(widths), total(heights)], col_widths: widths, row_heights: heights, ...style ? { table_style: style } : {}, ...shared }];
 }
 function lift(nodes) {
   const real = nodes.filter((node) => !node.merged);
@@ -31356,15 +31767,12 @@ function plainCell(cell) {
 }
 function cellOf(cell, span, regions, scope, reader, where) {
   const properties = find(cell, "a:tcPr");
-  return { ...textOf4(cell, properties, regions, scope, reader, where), ...fillOf3(properties, regions, reader, where), ...bordersOf(properties, span, regions, reader, where) };
+  return { ...textOf4(cell, properties, regions, scope, reader, where), ...fillOf3(properties, regions, reader, where), ...bordersOf2(properties, span, regions, reader, where) };
 }
 function textOf4(cell, properties, regions, scope, reader, where) {
-  const styles = regions.flatMap(({ style }) => find(style, "a:tcTxStyle") ?? []);
-  const reference = styles.map((style) => find(style, "a:fontRef")).find(Boolean);
-  const fontRef = styles.length ? { slot: reference?.getAttribute("idx") ?? "none", tone: styles.map((style) => toneIn(style, reader, undefined)).find(Boolean) ?? null } : null;
-  const flags = Object.fromEntries(["b", "i"].map((name) => [name, styles.map((style) => style.getAttribute(name)).find((value) => value === "on" || value === "off") === "on" ? 1 : 0]));
+  const worn = regions.reduce((style, { look }) => mergeStyle(style, parseSt(look.st)), {});
   const body = find(cell, "a:txBody");
-  const paragraphs = body ? paragraphsIn(body, fontRef, scope, { ...reader, textStyles: [levels(cell, flags), ...reader.textStyles] }, where) : [];
+  const paragraphs = (body ? paragraphsIn(body, null, scope, { ...reader, textStyles: [levels(cell, worn), ...reader.textStyles] }, where) : []).map((paragraph) => undressed(paragraph, worn));
   const inset = sharedIndent(paragraphs, reader, where) / EMU_PER_PT;
   if (properties?.getAttribute("vert") && properties.getAttribute("vert") !== "horz")
     warnOnce(reader, `${where}\u6709\u7AD6\u6392\u7684\u683C\uFF0C\u642C\u6210\u4E86\u6A2A\u6392`);
@@ -31376,89 +31784,157 @@ function textOf4(cell, properties, regions, scope, reader, where) {
   const only = content;
   return { ...typeof content === "string" ? { text: content } : Object.keys(only).length === 1 && only.runs ? { runs: only.runs } : { text: Array.isArray(content) ? content : [content] }, ...props, ...box };
 }
-function levels(cell, flags) {
-  const list = make(cell.ownerDocument, "a:lstStyle");
-  for (let index = 1;index <= LEVELS2; index += 1)
-    sub(sub(list, `a:lvl${index}pPr`), "a:defRPr", flags);
+function levels(cell, { bold, italic, color, font, eaFont }) {
+  const doc = cell.ownerDocument, list = make(doc, "a:lstStyle");
+  for (let index = 1;index <= LEVELS2; index += 1) {
+    const defaults = sub(sub(list, `a:lvl${index}pPr`), "a:defRPr", { b: bold ? 1 : 0, i: italic ? 1 : 0 });
+    if (color && !isGradient(color))
+      defaults.appendChild(fillElement(doc, color));
+    if (font)
+      sub(defaults, "a:latin", { typeface: font });
+    if (eaFont)
+      sub(defaults, "a:ea", { typeface: eaFont });
+  }
   return list;
+}
+function undressed(paragraph, worn) {
+  const plain = (st) => {
+    const own = parseSt(st);
+    const kept = String(st).split(", ").filter((token) => !Object.entries(parseSt(token)).every(([key, value]) => isDeepStrictEqual4(worn[key], value)));
+    return [...kept, ...["bold", "italic"].filter((flag) => worn[flag] && !own[flag]).map((flag) => `-${flag}`)].join(", ");
+  };
+  return { ...paragraph, st: plain(paragraph.st), runs: paragraph.runs.map((run) => ({ ...run, st: plain(run.st) })) };
 }
 function fillOf3(properties, regions, reader, where) {
   const own = properties && elements(properties).find((node) => FILL_NAMES.has(node.localName ?? ""));
   lose(reader, where, unreadFill(own));
-  const fill = own ? readFill(own, reader, undefined) : regions.map(({ style }) => styleFill(style, reader)).find((found) => found !== undefined);
+  const fill = own && readFill(own, reader, undefined);
   if (fill?.kind === "paint")
     return { fill: fill.paint };
   if (fill?.kind === "image" || fill?.kind === "unsupported")
     warnOnce(reader, `${where}\u6709\u683C\u7528${fill.kind === "image" ? "\u56FE\u7247\u586B\u5145" : fill.what}\uFF0C\u586B\u5145\u6CA1\u642C`);
-  return {};
+  return fill?.kind === "none" && (regions.findLast(({ look }) => look.fill !== undefined)?.look.fill ?? "none") !== "none" ? { fill: "none" } : {};
 }
-function styleFill(style, reader) {
-  const look = find(style, "a:tcStyle");
-  const holder = look && find(look, "a:fill"), reference = look && find(look, "a:fillRef");
+function bordersOf2(properties, span, regions, reader, where) {
+  const sides = SIDES5.map(([side, tag]) => {
+    const own = properties && find(properties, tag), styled = lineAt(regions, side, span), width = styled?.width ?? 0;
+    lose(reader, where, unreadStroke(own, undefined, reader, CELL_LINE));
+    const written = !!own && elements(own).some((node) => FILL_NAMES.has(node.localName ?? ""));
+    const line = written ? lineIn(own, undefined, reader) : width ? { width, stroke: styled.stroke, dashed: false } : null;
+    return { key: `bw_${side}`, line, told: written && (!!line || width > 0) };
+  });
+  const told = Object.fromEntries(sides.filter(({ told }) => told).map(({ key, line }) => [key, line?.width ?? 0]));
+  if (!Object.values(told).some(Boolean))
+    return told;
+  const drawn = sides.flatMap(({ line }) => line ?? []), { stroke } = mainLine(drawn);
+  if (drawn.some((line) => line.stroke !== stroke))
+    warnOnce(reader, `${where}\u6709\u683C\u7684\u51E0\u6761\u8FB9\u7EBF\u989C\u8272\u4E0D\u4E00\u6837\uFF0C\u4E00\u683C\u53EA\u80FD\u6709\u4E00\u79CD\uFF0C\u7528\u4E86\u6700\u7C97\u90A3\u6761\u7684`);
+  if (drawn.some((line) => line.dashed))
+    warnOnce(reader, `${where}\u7684\u683C\u7EBF\u662F\u865A\u7EBF\uFF0C\u642C\u6210\u4E86\u5B9E\u7EBF`);
+  return { stroke, ...told };
+}
+var mainLine = (lines) => lines.reduce((best, line) => line.width > best.width ? line : best);
+function lineIn(own, reference, reader) {
+  const { stroke, line_width: width, dash } = strokeOf(own, reference, reader);
+  return stroke === undefined ? null : { stroke, width: Number(width), dashed: dash !== undefined };
+}
+function styleOf2(table, reader, where) {
+  const properties = find(table, "a:tblPr");
+  const id = properties && find(properties, "a:tableStyleId")?.textContent?.trim();
+  if (!id)
+    return null;
+  const style = styleNamed(id, reader);
+  if (!style) {
+    warnOnce(reader, `${where}\u7528\u7684\u8868\u683C\u6837\u5F0F\u6CA1\u6709\u5199\u5728\u6587\u4EF6\u91CC\uFF0C\u6837\u5F0F\u91CC\u7684\u5E95\u8272\u3001\u8FB9\u7EBF\u548C\u7C97\u4F53\u6CA1\u642C`);
+    return null;
+  }
+  const background = find(style, "a:tblBg"), behind = background ? groundOf(background, reader, where) : null;
+  const effect = background && (find(background, "a:effect") ?? styleEntry(reader, "a:effectStyleLst", number3(find(background, "a:effectRef"), "idx")));
+  if (unreadEffects(effect, false).length)
+    lose(reader, where, ["\u8868\u683C\u7684\u9634\u5F71"]);
+  const looks = REGIONS.filter((name) => FLAGGED[name][1].every((flag) => on2(properties, flag))).flatMap((name) => {
+    const part = find(style, FLAGGED[name][0]);
+    const look = part ? regionLook(part, name === "all", behind, reader, where) : name === "all" && behind ? { fill: behind } : {};
+    return COUNTED.has(name) || Object.keys(look).length ? [[name, look]] : [];
+  });
+  return looks.some(([, look]) => Object.keys(look).length) ? Object.fromEntries(looks) : null;
+}
+function styleNamed(id, { presentation: { pkg, part } }) {
+  const [styles] = pkg.related(part, REL.tableStyles);
+  const written = styles && findAll(pkg.xml(styles).documentElement, "a:tblStyle").find((item) => item.getAttribute("styleId") === id);
+  const accent = MEDIUM_STYLE_2[id];
+  return written ?? (accent ? mediumStyle2(accent) : undefined);
+}
+function mediumStyle2(accent) {
+  const solid = (color, tint = "") => `<a:solidFill><a:schemeClr val="${color}">${tint}</a:schemeClr></a:solidFill>`;
+  const line = (side, width) => `<a:${side}><a:ln w="${width}" cmpd="sng">${solid("lt1")}</a:ln></a:${side}>`;
+  const words = (color, bold) => `<a:tcTxStyle${bold}><a:fontRef idx="minor"/><a:schemeClr val="${color}"/></a:tcTxStyle>`;
+  const part = (name, text, borders, fill) => `<a:${name}>${text}<a:tcStyle><a:tcBdr>${borders}</a:tcBdr><a:fill>${fill}</a:fill></a:tcStyle></a:${name}>`;
+  const strong = (name, borders = "") => part(name, words("lt1", ' b="on"'), borders, solid(accent));
+  const band = (name) => part(name, "", "", solid(accent, '<a:tint val="40000"/>'));
+  const edges = ["left", "right", "top", "bottom", "insideH", "insideV"].map((side) => line(side, 12700)).join("");
+  return parseXml(`<a:tblStyle xmlns:a="${NS.a}">${part("wholeTbl", words("dk1", ""), edges, solid(accent, '<a:tint val="20000"/>'))}${band("band1H")}${band("band1V")}${strong("lastCol")}${strong("firstCol")}${strong("lastRow", line("top", 38100))}${strong("firstRow", line("bottom", 38100))}</a:tblStyle>`).documentElement;
+}
+function groundOf(background, reader, where) {
+  const fill = fillIn2(background, reader), paint = fill?.kind === "paint" ? parsePaint(fill.paint) : null;
+  if (fill?.kind === "image" || fill?.kind === "unsupported")
+    warnOnce(reader, `${where}\u7684\u6574\u5F20\u8868\u7684\u5E95\u7528${fill.kind === "image" ? "\u56FE\u7247\u586B\u5145" : fill.what}\uFF0C\u6CA1\u642C`);
+  if (!paint || !isGradient(paint))
+    return fill?.kind === "paint" ? fill.paint : null;
+  warnOnce(reader, `${where}\u7684\u6574\u5F20\u8868\u7684\u5E95\u662F\u6E10\u53D8\u8272\uFF0C\u642C\u6210\u4E86\u5176\u4E2D\u7B2C\u4E00\u79CD\u989C\u8272`);
+  return `#${rgbOf(paint.stops[0], reader.theme.colors)}`;
+}
+function over(paint, ground, { theme }) {
+  const [top, under] = [parsePaint(paint), ground && parsePaint(ground)];
+  if (!top || !under || isGradient(top) || isGradient(under) || top.alpha === 1 || under.alpha < 1)
+    return paint;
+  const [above, below] = [rgbOf(top, theme.colors), rgbOf(under, theme.colors)];
+  const channels = [0, 2, 4].map((at) => Math.round(parseInt(above.slice(at, at + 2), 16) * top.alpha + parseInt(below.slice(at, at + 2), 16) * (1 - top.alpha)));
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+}
+function regionLook(part, whole, ground, reader, where) {
+  lose(reader, where, unread([part], TABLE_REGION).map((what) => `\u6837\u5F0F\u91CC${what}`));
+  const text = find(part, "a:tcTxStyle"), look = find(part, "a:tcStyle"), borders = look && find(look, "a:tcBdr");
+  const st = text ? wordsIn(text, reader) : "";
+  const fill = look && fillIn2(look, reader);
+  if (fill?.kind === "image" || fill?.kind === "unsupported")
+    warnOnce(reader, `${where}\u7684\u8868\u683C\u6837\u5F0F\u7528${fill.kind === "image" ? "\u56FE\u7247\u586B\u5145" : fill.what}\uFF0C\u586B\u5145\u6CA1\u642C`);
+  const lines = EDGES.flatMap(([key, tag]) => {
+    const holder = borders && find(borders, tag);
+    if (!holder)
+      return [];
+    const [line, reference] = [find(holder, "a:ln"), find(holder, "a:lnRef")];
+    lose(reader, where, unreadStroke(line, reference, reader, CELL_LINE));
+    return [[key, lineIn(line, reference, reader)]];
+  });
+  const drawn = lines.flatMap(([, line]) => line ?? []);
+  if (drawn.some((line) => line.stroke !== drawn[0].stroke))
+    warnOnce(reader, `${where}\u7684\u8868\u683C\u6837\u5F0F\u91CC\u6709\u51E0\u6761\u8FB9\u7EBF\u989C\u8272\u4E0D\u4E00\u6837\uFF0C\u4E00\u5757\u53EA\u80FD\u6709\u4E00\u79CD\uFF0C\u7528\u4E86\u6700\u7C97\u90A3\u6761\u7684`);
+  if (drawn.some((line) => line.dashed))
+    warnOnce(reader, `${where}\u7684\u683C\u7EBF\u662F\u865A\u7EBF\uFF0C\u642C\u6210\u4E86\u5B9E\u7EBF`);
+  return {
+    ...fill?.kind === "paint" ? { fill: over(fill.paint, ground, reader) } : ground && (whole || fill?.kind === "none") ? { fill: ground } : fill?.kind === "none" ? { fill: "none" } : {},
+    ...st ? { st } : {},
+    ...drawn.length ? { stroke: mainLine(drawn).stroke } : {},
+    ...Object.fromEntries(lines.map(([key, line]) => [key, line?.width ?? 0]))
+  };
+}
+function wordsIn(text, reader) {
+  const defaults = make(text.ownerDocument, "a:defRPr", Object.fromEntries(["b", "i"].map((name) => [name, text.getAttribute(name) === "on" ? 1 : 0])));
+  for (const face of elements(find(text, "a:font") ?? defaults))
+    defaults.appendChild(face.cloneNode(true));
+  const tone = toneIn(text, reader, undefined);
+  const tokens = runSt(undefined, [undefined, undefined, defaults], { slot: find(text, "a:fontRef")?.getAttribute("idx") ?? "none", tone }, 1, reader).text.split(", ").slice(1);
+  const off = [["b", "bold"], ["i", "italic"]].filter(([name]) => text.getAttribute(name) === "off").map(([, flag]) => `-${flag}`);
+  return [...tokens.filter((token) => tone || !token.startsWith("#")), ...off].join(", ");
+}
+function fillIn2(look, reader) {
+  const holder = find(look, "a:fill"), reference = find(look, "a:fillRef");
   const [own] = holder ? elements(holder) : [];
   if (own)
     return readFill(own, reader, undefined);
   const entry = reference && styleEntry(reader, "a:fillStyleLst", number3(reference, "idx"));
   return entry && readFill(entry, reader, toneIn(reference, reader, undefined));
-}
-function bordersOf(properties, span, regions, reader, where) {
-  const lines = SIDES5.flatMap(([side, tag, inside]) => {
-    const own = properties && find(properties, tag);
-    lose(reader, where, unreadStroke(own, undefined, reader, CELL_LINE));
-    const line = own && elements(own).some((node) => FILL_NAMES.has(node.localName ?? "")) ? lineIn(own, undefined, reader) : regions.map((region) => regionLine(region, side, inside, span, reader)).find((found) => found !== undefined);
-    return line ? [[side, line]] : [];
-  });
-  if (!lines.length)
-    return {};
-  const [, main] = lines.reduce((best, item) => item[1].width > best[1].width ? item : best);
-  if (lines.some(([, line]) => line.stroke !== main.stroke))
-    warnOnce(reader, `${where}\u6709\u683C\u7684\u51E0\u6761\u8FB9\u7EBF\u989C\u8272\u4E0D\u4E00\u6837\uFF0C\u4E00\u683C\u53EA\u80FD\u6709\u4E00\u79CD\uFF0C\u7528\u4E86\u6700\u7C97\u90A3\u6761\u7684`);
-  if (lines.some(([, line]) => line.dashed))
-    warnOnce(reader, `${where}\u7684\u683C\u7EBF\u662F\u865A\u7EBF\uFF0C\u642C\u6210\u4E86\u5B9E\u7EBF`);
-  return { stroke: main.stroke, ...Object.fromEntries(lines.map(([side, { width }]) => [`bw_${side}`, width])) };
-}
-function lineIn(own, reference, reader) {
-  const { stroke, line_width: width, dash } = strokeOf(own, reference, reader);
-  return stroke === undefined ? null : { stroke, width: Number(width), dashed: dash !== undefined };
-}
-function regionLine({ style, span: region }, side, inside, span, reader) {
-  const look = find(style, "a:tcStyle"), borders = look && find(look, "a:tcBdr");
-  const holder = borders && find(borders, span[side] === region[side] ? `a:${side}` : inside);
-  return holder && lineIn(find(holder, "a:ln"), find(holder, "a:lnRef"), reader);
-}
-function regionsOf(table, rows, columns, reader, where) {
-  const properties = find(table, "a:tblPr");
-  const id = properties && find(properties, "a:tableStyleId")?.textContent?.trim();
-  if (!id)
-    return [];
-  const { pkg, part } = reader.presentation;
-  const [styles] = pkg.related(part, REL.tableStyles);
-  const style = styles && findAll(pkg.xml(styles).documentElement, "a:tblStyle").find((item) => item.getAttribute("styleId") === id);
-  if (!style) {
-    warnOnce(reader, `${where}\u7528\u7684\u8868\u683C\u6837\u5F0F\u6CA1\u6709\u5199\u5728\u6587\u4EF6\u91CC\uFF0C\u6837\u5F0F\u91CC\u7684\u5E95\u8272\u3001\u8FB9\u7EBF\u548C\u7C97\u4F53\u6CA1\u642C`);
-    return [];
-  }
-  const all = { top: 0, bottom: rows - 1, left: 0, right: columns - 1 };
-  const [firstRow, lastRow, firstCol, lastCol, bandRow, bandCol] = ["firstRow", "lastRow", "firstCol", "lastCol", "bandRow", "bandCol"].map((name) => on2(properties, name));
-  const row = (index) => ({ ...all, top: index, bottom: index }), column = (index) => ({ ...all, left: index, right: index });
-  const between = (from, to) => Array.from({ length: Math.max(0, to - from) }, (_, k) => [from + k, k % 2 ? 2 : 1]);
-  const spans = [
-    ...firstRow && firstCol ? [["nwCell", { top: 0, bottom: 0, left: 0, right: 0 }]] : [],
-    ...firstRow && lastCol ? [["neCell", { top: 0, bottom: 0, left: columns - 1, right: columns - 1 }]] : [],
-    ...lastRow && firstCol ? [["swCell", { top: rows - 1, bottom: rows - 1, left: 0, right: 0 }]] : [],
-    ...lastRow && lastCol ? [["seCell", { top: rows - 1, bottom: rows - 1, left: columns - 1, right: columns - 1 }]] : [],
-    ...firstRow ? [["firstRow", row(0)]] : [],
-    ...lastRow ? [["lastRow", row(rows - 1)]] : [],
-    ...firstCol ? [["firstCol", column(0)]] : [],
-    ...lastCol ? [["lastCol", column(columns - 1)]] : [],
-    ...bandCol ? between(firstCol ? 1 : 0, lastCol ? columns - 1 : columns).map(([index, turn]) => [`band${turn}V`, column(index)]) : [],
-    ...bandRow ? between(firstRow ? 1 : 0, lastRow ? rows - 1 : rows).map(([index, turn]) => [`band${turn}H`, row(index)]) : [],
-    ["wholeTbl", all]
-  ];
-  return spans.flatMap(([name, span]) => {
-    const part = find(style, `a:${name}`);
-    return part ? [{ style: part, span }] : [];
-  });
 }
 
 // src/pptx/slide.ts
@@ -31615,13 +32091,6 @@ import { isDeepStrictEqual as isDeepStrictEqual5 } from "util";
 import { existsSync as existsSync15, readdirSync as readdirSync10, readFileSync as readFileSync19, renameSync as renameSync6, unlinkSync as unlinkSync2, writeFileSync as writeFileSync13 } from "fs";
 import { basename as basename8, join as join16 } from "path";
 import { getSystemErrorMessage as getSystemErrorMessage2 } from "util";
-class Conflict extends DeckError {
-  current;
-  constructor(message, current = null) {
-    super(message);
-    this.current = current;
-  }
-}
 var STEPS = ["\u5EFA\u65B0\u9875", "\u6539\u9690\u85CF\u548C\u6574\u9875\u6807\u8BB0", "\u5220\u9875", "\u6539\u6587\u4EF6\u540D\u7684\u6570\u5B57"];
 var AUDIENCE_NAMES = new Map([["internal", "\u81EA\u5DF1\u4EBA"], ["external", "\u5BA2\u6237"]]);
 var NUMBERED = new RegExp(`^${DIGIT2}+([-_])`, "u");
@@ -31676,6 +32145,7 @@ function numbered2(items, ext) {
   return renumber(items.map((i) => i.name), new Map(items.map((i) => [i.name, i.kind === "added" ? i.like : i.file])), ext);
 }
 function writeList(root, items, ext = ".html", target = numbered2(items, ext)) {
+  keepIn(root, ["pages"]);
   const dir = join16(root, "pages");
   const snap = new Map(listed3(dir).filter((n) => n.endsWith(ext)).map((n) => [n, readFileSync19(join16(dir, n))]));
   const onDisk = items.filter((i) => i.kind !== "added");
@@ -31848,6 +32318,7 @@ function stepAside(root, list) {
   return { at: (file) => aside.get(file) ?? file, back: () => aside.forEach((to, from) => renameSync7(join17(root, to), join17(root, from))) };
 }
 function writePages(root, list, files) {
+  keepIn(root, ["pages"]);
   const named = files && new Map(files.map((f) => [pageName(f), short(f)])), aside = stepAside(root, list);
   let target;
   try {
@@ -32297,8 +32768,8 @@ async function pdf(root, vid, lang, output, keep) {
 }
 
 // src/forge/serve.ts
-import { existsSync as existsSync25, mkdirSync as mkdirSync15, readdirSync as readdirSync14, readFileSync as readFileSync30, rmSync as rmSync12, statSync as statSync14 } from "fs";
-import { basename as basename15, join as join29 } from "path";
+import { existsSync as existsSync26, mkdirSync as mkdirSync15, readdirSync as readdirSync15, readFileSync as readFileSync31, statSync as statSync15 } from "fs";
+import { basename as basename15, join as join30 } from "path";
 
 // src/deck/edit.ts
 import { existsSync as existsSync17, mkdirSync as mkdirSync9, readFileSync as readFileSync23, renameSync as renameSync9, writeFileSync as writeFileSync17 } from "fs";
@@ -32919,10 +33390,10 @@ function whyNotPaste({ root, deck, page, langs, versions }, pieces) {
     return `\u6CA1\u7C98\u8D34\uFF1A${e.message.replaceAll(file, TRIAL)}`;
   }
   if (!page)
-    return Object.values(pieces).flat().some(marked4) ? "\u6CA1\u7C98\u8D34\uFF1A\u6BCD\u7248\u91CC\u7684\u4E1C\u897F\u4E0D\u5206\u7248\u672C\uFF0C\u6BCF\u4E00\u7248\u90FD\u4E00\u6837\uFF0C\u8FD9\u91CC\u9762\u6709\u53EA\u7ED9\u4E00\u90E8\u5206\u4EBA\u770B\u7684" : null;
+    return Object.values(pieces).flat().some(marked3) ? "\u6CA1\u7C98\u8D34\uFF1A\u6BCD\u7248\u91CC\u7684\u4E1C\u897F\u4E0D\u5206\u7248\u672C\uFF0C\u6BCF\u4E00\u7248\u90FD\u4E00\u6837\uFF0C\u8FD9\u91CC\u9762\u6709\u53EA\u7ED9\u4E00\u90E8\u5206\u4EBA\u770B\u7684" : null;
   return seenByNone({ ...sides, for: page.for ?? null }, langs, audiences(versions)).length ? "\u6CA1\u7C98\u8D34\uFF1A\u91CC\u9762\u6709\u53EA\u7ED9\u4E00\u90E8\u5206\u4EBA\u770B\u7684\uFF0C\u8FD9\u4E00\u9875\u4E0D\u7ED9\u4ED6\u4EEC\u770B\uFF0C\u7C98\u4E0A\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230" : null;
 }
-var marked4 = (block) => Array.isArray(block.for) && block.for.length > 0 || Array.isArray(block.group) && block.group.filter(isRaw3).some(marked4);
+var marked3 = (block) => Array.isArray(block.for) && block.for.length > 0 || Array.isArray(block.group) && block.group.filter(isRaw3).some(marked3);
 
 // src/forge/patch.ts
 import { isDeepStrictEqual as isDeepStrictEqual6 } from "util";
@@ -32936,13 +33407,14 @@ var STEP = rule2(object2({ lang: text3, key: maybe(text3), at: maybe(number4), p
   return part ? { at: `\u7684 ${part} `, says: "\u4E0D\u5BF9\uFF0C\u6CA1\u5199 key \u65F6\u8981\u5199\u6210\u6574\u5757 {\u2026}" } : null;
 });
 var CUT = object2({ at: number4, old: text3, new: text3 });
+var CUTS = list4(object2({ page: maybe(text3), cut: CUT }));
 var TOUCH = object2({ page: maybe(text3), layout: maybe(text3), block: text3, step: STEP });
 var TURNED = rule2(object2({ before: list4(text3), after: list4(text3), bodies: raw }), (turned) => {
   const [was, now] = [turned.before, turned.after].map((files) => new Set(files.map(pageName)));
   return object2({ bodies: object2(Object.fromEntries([...was.symmetricDifference(now)].map((name) => [name, source]))) }).fault(turned);
 });
 var FILES = list4(object2({ path: text3, old: textOrNull, new: textOrNull }));
-var PATCH = object2({ touches: list4(TOUCH), cuts: list4(object2({ page: maybe(text3), cut: CUT })), pages: maybe(TURNED), files: maybe(FILES), flaws: maybe(list4(text3)) });
+var PATCH = object2({ touches: list4(TOUCH), cuts: CUTS, pages: maybe(TURNED), files: maybe(FILES), flaws: maybe(list4(text3)) });
 var isRaw7 = (v) => raw.fits(v);
 function cutOf(before, after) {
   const top = Math.min(before.length, after.length);
@@ -32953,6 +33425,7 @@ function cutOf(before, after) {
     tail++;
   return { at, old: before.slice(at, before.length - tail), new: after.slice(at, after.length - tail) };
 }
+var turned = ({ at, old, new: now }) => ({ at, old: now, new: old });
 function spliced(text, cut) {
   return text.startsWith(cut.old, cut.at) ? text.slice(0, cut.at) + cut.new + text.slice(cut.at + cut.old.length) : null;
 }
@@ -32965,7 +33438,7 @@ var flipped2 = (files) => files.map(({ path, old, new: now }) => ({ path, old: n
 function inverse({ touches, cuts, pages, files, flaws }) {
   return {
     touches: touches.map((t) => ({ ...t, step: flip(t.step) })).reverse(),
-    cuts: cuts.map(({ cut, ...where }) => ({ ...where, cut: { at: cut.at, old: cut.new, new: cut.old } })),
+    cuts: cuts.map(({ cut, ...where }) => ({ ...where, cut: turned(cut) })),
     ...pages ? { pages: { before: pages.after, after: pages.before, bodies: pages.bodies } } : {},
     ...files ? { files: flipped2(files) } : {},
     ...flaws ? { flaws } : {}
@@ -33184,7 +33657,7 @@ var LISTS2 = ["page-add", "page-copy", "page-del", "page-order"];
 var HIDES = ["page-hide", "page-show"];
 var PAGED = ["layout", "transition", "rename", ...SHEETS, ...LISTS2, ...HIDES, "page-for"];
 var MARKS = ["for", "page-for"];
-var COUNTED = [...HIDES, "page-for"];
+var COUNTED2 = [...HIDES, "page-for"];
 var WHAT2 = { text: "\u6539\u5B57", bbox: "\u632A\u4F4D\u7F6E", line: "\u6539\u7EBF", fill: "\u6539\u586B\u5145", set: "\u6539\u6837\u5F0F", image: "\u6362\u56FE", add: "\u52A0\u4E00\u6837", paste: "\u7C98\u8D34", delete: "\u5220\u4E00\u6837", "para-add": "\u52A0\u4E00\u6BB5", "para-del": "\u5220\u4E00\u6BB5", "para-move": "\u632A\u4E00\u6BB5", "row-add": "\u52A0\u4E00\u884C", "row-del": "\u5220\u4E00\u884C", "row-move": "\u632A\u4E00\u884C", layout: "\u6362\u7248\u5F0F", transition: "\u6539\u5207\u6362", rename: "\u7248\u5F0F\u6539\u540D", "layout-add": "\u65B0\u5EFA\u7248\u5F0F", "layout-copy": "\u590D\u5236\u7248\u5F0F", "layout-del": "\u5220\u9664\u7248\u5F0F", "page-add": "\u65B0\u5EFA\u9875", "page-copy": "\u590D\u5236\u9875", "page-del": "\u5220\u9875", "page-order": "\u8C03\u987A\u5E8F", "page-hide": "\u9690\u85CF", "page-show": "\u53D6\u6D88\u9690\u85CF", for: "\u6807\u7ED9\u8C01\u770B", "page-for": "\u6807\u7ED9\u8C01\u770B", notes: "\u6539\u8BB2\u7A3F", "ai-undo": "\u64A4\u9500 AI \u7684\u6539\u52A8", restore: "\u9000\u56DE" };
 var ROW_VERB = { "row-add": "\u52A0", "row-del": "\u5220", "row-move": "\u632A" };
 var CLASH = Symbol("clash");
@@ -33206,6 +33679,7 @@ var CHANGE = rule2(object2({
   lang: text3,
   block: text3,
   steps: list4(STEP),
+  cuts: maybe(CUTS),
   batch: maybe(text3),
   what: maybe(text3),
   rename: maybe(RENAMED),
@@ -33301,8 +33775,8 @@ function load4(root, at, shown) {
   const text = readFileSync26(join23(root, at.file), "utf8");
   return { file: at.file, part: partOf(at), rev: shown.keep(at.file, text), text, raw: parseRaw(text, at.file), langs: langsOf(root) };
 }
-function recut(doc, { at, old, new: now }, forward, alike = same4) {
-  const text = spliced(doc.text, forward ? { at, old, new: now } : { at, old: now, new: old });
+function recut(doc, cut, forward, alike = same4) {
+  const text = spliced(doc.text, forward ? cut : turned(cut));
   if (text === null)
     return null;
   try {
@@ -33313,7 +33787,19 @@ function recut(doc, { at, old, new: now }, forward, alike = same4) {
     return null;
   }
 }
+var pageKey = (file) => file === DECK_FILE ? "" : pageName(file);
+function putBack2(cuts, forward) {
+  const byPage = new Map(cuts.map((c) => [c.page ?? "", c.cut]));
+  return (doc) => {
+    const cut = byPage.get(pageKey(doc.file));
+    return cut ? recut(doc, cut, forward, isDeepStrictEqual7) : null;
+  };
+}
+function cutIn(file, before, after) {
+  return { ...file === DECK_FILE ? {} : { page: pageName(file) }, cut: cutOf(before, after) };
+}
 function store(root, doc, shown, text = patchForge(doc.text, doc.raw)) {
+  keepIn(root, [doc.file]);
   write2(join23(root, doc.file), text);
   return shown.keep(doc.file, text);
 }
@@ -33881,7 +34367,7 @@ function allThere(doc) {
     throw new Conflict(`\u8FD9\u4E00\u9875\u6CA1\u6709${langName(missing)}\uFF0C\u53D6\u6D88\u9690\u85CF\u4EE5\u540E\u6574\u4EFD\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u5148\u8BA9 AI \u8865\u4E0A`);
 }
 var pageRaw = (root, file) => parseRaw(readFileSync26(join23(root, file), "utf8"), file);
-function turned(list, e, deck, used) {
+function turned2(list, e, deck, used) {
   const at = (file) => {
     if (!list.includes(file))
       throw new Conflict(`${file} \u4E0D\u5728\u4E86\uFF0C\u5237\u65B0\u518D\u6539`);
@@ -33916,7 +34402,7 @@ function putPages(root, shown, history, list, files) {
 }
 function listEdit(root, e, was, history, shown) {
   const before = pagesSeen(root, e.pages), langs = langsOf(root), deck = deckRaw(root);
-  const list = turned(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
+  const list = turned2(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
   const source = e.op === "page-del" || e.op === "page-copy" ? load4(root, { file: e.of ?? e.file }, shown) : null;
   if (source && source.rev !== e.rev)
     throw new Conflict(`${source.file} \u5728\u5916\u9762\u6539\u8FC7\u4E86\uFF0C\u6CA1${e.op === "page-del" ? "\u5220" : "\u590D\u5236"}\u3002\u5237\u65B0\u770B\u5230\u65B0\u5185\u5BB9\u518D\u6539`, source.rev);
@@ -34169,10 +34655,11 @@ function renameEdit(root, e, flaws, doc, seen, history, shown) {
   const from = fromFor(doc, was);
   const changed = renameIn([doc, ...pagesOf(root, shown)], was, now, from, true, null);
   const seenDeck = seen === doc ? null : renameIn([{ ...seen, raw: structuredClone(seen.raw) }], was, now, from, true, null)[0];
-  const stored = new Map(changed.map((d) => [d.file, store(root, d, shown)]));
+  const texts = changed.map((d) => patchForge(d.text, d.raw)), cuts = changed.map((d, k) => cutIn(d.file, d.text, texts[k]));
+  const stored = new Map(changed.map((d, k) => [d.file, store(root, d, shown, texts[k])]));
   const rev = seenDeck ? shown.keep(DECK_FILE, patchForge(seenDeck.text, seenDeck.raw)) : stored.get(DECK_FILE);
   const revs = Object.fromEntries([[DECK_FILE, rev], ...changed.slice(1).filter((p) => e.revs?.[p.file] === p.rev).map((p) => [p.file, stored.get(p.file)])]);
-  const change = { id: changeId(), ts: stamp3(), by: e.by, op: "rename", file: DECK_FILE, layout: now, lang: "", block: PAGE2, steps: [], rename: { was, ...from === undefined ? {} : { from } } };
+  const change = { id: changeId(), ts: stamp3(), by: e.by, op: "rename", file: DECK_FILE, layout: now, lang: "", block: PAGE2, steps: [], cuts, rename: { was, ...from === undefined ? {} : { from } } };
   remember2(root, flaws, history, change, null);
   return { ...done(e.file, rev, change, history), files: [...stored.keys()], revs };
 }
@@ -34204,7 +34691,7 @@ function parseEdit(body) {
     throw new BadRequest(`\u65B0\u5EFA\u3001\u590D\u5236\u3001\u5220\u9664\u7248\u5F0F\u8981\u5199 file: ${DECK_FILE}`);
   if ((body.op === "layout-copy" || body.op === "layout-del") && body.layout === undefined)
     throw new BadRequest("\u8981\u5199 layout\uFF1A\u590D\u5236\u6216\u5220\u9664\u54EA\u4E2A\u7248\u5F0F");
-  if (listed || COUNTED.includes(body.op) || body.op === "notes")
+  if (listed || COUNTED2.includes(body.op) || body.op === "notes")
     checkPageOp(body, listed);
   for (const [ops, want] of [[MARKS, READERS2], [["notes"], NOTE_LIST]]) {
     const fault = ops.some((op) => op === body.op) ? want.fault(body.value) : null;
@@ -34220,8 +34707,8 @@ function parseEdit(body) {
   if (body.join !== undefined && typeof body.join !== "string")
     throw new BadRequest("join \u8981\u5199\u4E0A\u4E00\u6B65\u6539\u52A8\u7684\u7F16\u53F7");
   for (const k of ["batch", "what"])
-    if (body[k] !== undefined && !(body.op === "text" && typeof body[k] === "string" && body[k]))
-      throw new BadRequest(`${k} \u8981\u5199\u6210\u6587\u5B57\uFF0C\u53EA\u5728 op \u662F text \u65F6\u5199`);
+    if (body[k] !== undefined && !((body.op === "text" || body.op === "notes") && typeof body[k] === "string" && body[k]))
+      throw new BadRequest(`${k} \u8981\u5199\u6210\u6587\u5B57\uFF0C\u53EA\u5728 op \u662F text \u6216 notes \u65F6\u5199`);
   const cell = body.cell;
   if (cell !== undefined && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0)))
     throw new BadRequest("cell \u8981\u5199 [\u884C, \u683C]\uFF0C\u4ECE 0 \u6570\uFF0C\u53EA\u5728 op \u662F text \u65F6\u5199");
@@ -34322,6 +34809,7 @@ function remember2(root, was, history, change, into, wanted = true) {
   writeHistory(root, history);
 }
 function writeHistory(root, history) {
+  keepIn(root, [HISTORY, NOTES2]);
   mkdirSync11(join23(root, "review"), { recursive: true });
   write2(join23(root, HISTORY), JSON.stringify(history, null, 2) + `
 `);
@@ -34346,6 +34834,7 @@ function returned(path, was, now) {
   }
 }
 function allOrNothing2(root, shown, files, job) {
+  keepIn(root, [HISTORY, NOTES2]);
   const review = join23(root, "review"), probe = join23(existsSync20(review) ? review : root, ".changes.json.tmp");
   const paths = () => new Set([...forgeFiles(root), HISTORY, NOTES2, ...files.map((f) => f.path)]);
   const bytesOf = (path) => statSync12(join23(root, path), { throwIfNoEntry: false })?.isFile() ? readFileSync26(join23(root, path)) : null;
@@ -34496,14 +34985,15 @@ function written2(root, given, shown) {
   apply(doc, e.id, steps, true, moved);
   if (HIDES.includes(e.op))
     allThere(doc);
-  if (COUNTED.includes(e.op))
+  if (COUNTED2.includes(e.op))
     leftOver(root, doc.langs, readPages(root).map((f) => f === doc.file ? doc.raw : pageRaw(root, f)));
-  const rev = store(root, doc, shown);
+  const text = patchForge(doc.text, doc.raw), rev = store(root, doc, shown, text);
+  const joined = into?.cuts?.[0], start = !into ? doc.text : joined ? spliced(doc.text, turned(joined.cut)) : null;
   if (seen !== doc)
     apply(seen, e.id, steps, true, moved);
   const all = into ? joinSteps(into.steps, steps) : steps;
   const what = e.what ?? whatOf(root, doc, e, all);
-  const change = { id: into?.id ?? changeId(), ts: stamp3(), by: e.by, op: e.op, ...whereOf(doc.part), lang: e.lang, block: e.id, steps: all, ...e.batch === undefined ? {} : { batch: e.batch }, ...what ? { what } : {} };
+  const change = { id: into?.id ?? changeId(), ts: stamp3(), by: e.by, op: e.op, ...whereOf(doc.part), lang: e.lang, block: e.id, steps: all, ...start === null ? {} : { cuts: [cutIn(doc.file, start, text)] }, ...e.batch === undefined ? {} : { batch: e.batch }, ...what ? { what } : {} };
   remember2(root, was, history, change, into, all.length > 0);
   return done(e.file, seen === doc ? rev : shown.keep(e.file, patchForge(seen.text, seen.raw)), change, history);
 }
@@ -34520,7 +35010,7 @@ function desk(root, home, shown) {
   let list = pagesNow(root);
   const turn = (op) => {
     const e = parseEdit({ ...op, rev: op.rev ?? "-", pages: list }), deck = docOf(DECK_FILE);
-    const next = turned(list, e, deck.raw, () => namesUsed(root, bothWays(readHistory(root))));
+    const next = turned2(list, e, deck.raw, () => namesUsed(root, bothWays(readHistory(root))));
     if (next.some((p) => p.text !== undefined)) {
       const raw = e.op === "page-copy" ? structuredClone(docOf(e.of).raw) : blankPage(deck.langs, e.value);
       docs.set(e.file, { ...deck, file: e.file, part: partOf(e), rev: "-", text: "", raw });
@@ -34612,7 +35102,7 @@ function rewind(root, doc, c, forward, verb, trails) {
 }
 function bookOf(texts) {
   const deck = parseRaw(texts.get(DECK_FILE), DECK_FILE), langs = Array.isArray(deck.langs) ? deck.langs.filter((l) => typeof l === "string") : [];
-  return new Map([...texts].map(([file, text]) => [file === DECK_FILE ? "" : pageName(file), { file, part: partOf({ file }), rev: "", text, raw: file === DECK_FILE ? deck : parseRaw(text, file), langs }]));
+  return new Map([...texts].map(([file, text]) => [pageKey(file), { file, part: partOf({ file }), rev: "", text, raw: file === DECK_FILE ? deck : parseRaw(text, file), langs }]));
 }
 function sourceTexts(root) {
   return new Map(forgeFiles(root).map((file) => [file, readFileSync26(join23(root, file), "utf8")]));
@@ -34658,17 +35148,12 @@ function turnBack(root, home, patch, verb, trails, redoing = false) {
     return { home, files };
   const book = bookOf(sourceTexts(root)), why = clashOf(book, verb), turn = patch.pages && turnedList(readPages(root), patch.pages, (name) => book.get(name).raw, verb);
   touch(book, patch.touches, why, trails, redoing);
-  const cuts = new Map(patch.cuts.map((c) => [c.page ?? "", c.cut]));
   const docs = [...new Set([...patch.touches, ...patch.cuts].map((t) => t.page ?? ""))].map((name) => {
     if (!book.has(name))
       throw new Conflict(`${name} \u8FD9\u4E00\u9875\u5DF2\u7ECF\u4E0D\u5728\u4E86\uFF0C${verb}\u4E0D\u4E86`);
     return book.get(name);
   });
-  const exact = (doc) => {
-    const text = cuts.get(doc.file === DECK_FILE ? "" : pageName(doc.file));
-    return text ? recut(doc, text, true, isDeepStrictEqual7) : null;
-  };
-  return { home, docs, exact, files, ...turn ? { list: turn.list, names: turn.files } : {} };
+  return { home, docs, exact: putBack2(patch.cuts, true), files, ...turn ? { list: turn.list, names: turn.files } : {} };
 }
 function undoneAsks(history) {
   return new Set(history.applied.flatMap((c) => c.ask ? [c.ask.id] : []));
@@ -34728,10 +35213,10 @@ function recordRestore(root, shown, by, file, restore, moves) {
   return done(file, "", change, history);
 }
 function rewound(root, shown, history, c, forward, trails) {
-  const verb = forward ? "\u91CD\u505A" : "\u64A4\u9500", patch = patchIn(c), to = (turn) => land(root, shown, history, turn, c.flaws ?? patch?.flaws, verb);
+  const verb = forward ? "\u91CD\u505A" : "\u64A4\u9500", patch = patchIn(c), exact = putBack2(c.cuts ?? [], forward), to = (turn) => land(root, shown, history, turn, c.flaws ?? patch?.flaws, verb);
   if (c.rename) {
     const [was, now] = forward ? [c.rename.was, c.layout] : [c.layout, c.rename.was];
-    return to({ home: DECK_FILE, docs: renameIn([load4(root, { file: DECK_FILE }, shown), ...pagesOf(root, shown)], was, now, c.rename.from, forward, verb) });
+    return to({ home: DECK_FILE, docs: renameIn([load4(root, { file: DECK_FILE }, shown), ...pagesOf(root, shown)], was, now, c.rename.from, forward, verb), exact });
   }
   if (c.pages) {
     const { list, files: names, back } = rewindPages(root, readPages(root), { file: c.file, pages: c.pages }, c.op, forward, verb);
@@ -34748,7 +35233,7 @@ function rewound(root, shown, history, c, forward, trails) {
     return to({ home: c.file, docs: [doc], exact: (d) => recut(d, c.sheet.cut, forward) });
   }
   rewind(root, doc, c, forward, verb, trails);
-  return to({ home: c.file, docs: [doc] });
+  return to({ home: c.file, docs: [doc], exact });
 }
 function replay(root, shown, forward) {
   const history = readHistory(root);
@@ -34789,7 +35274,7 @@ function undoBatch2(root, shown, batch) {
   const group = now.flatMap(({ change, lost }) => change.batch === batch ? [{ c: change, lost }] : []).reverse();
   if (!group.length)
     throw new Conflict("\u8FD9\u4E00\u6279\u6539\u52A8\u5DF2\u7ECF\u4E0D\u5728\u8BB0\u5F55\u91CC\u4E86\uFF0C\u5237\u65B0\u9875\u9762\u518D\u770B");
-  const docs = [], undone = [];
+  const docs = [], undone = [], texts = new Map;
   for (const file of new Set(group.map((x) => x.c.file))) {
     const doc = load4(root, { file }, shown);
     for (const { c } of group.filter((x) => x.c.file === file && stolen(deck, x.lost) === undefined)) {
@@ -34802,13 +35287,15 @@ function undoBatch2(root, shown, batch) {
         continue;
       }
       doc.raw = tried.raw;
+      const sofar = { ...doc, text: texts.get(doc) ?? doc.text };
+      texts.set(doc, putBack2(c.cuts ?? [], false)(sofar) ?? patchForge(sofar.text, sofar.raw));
       undone.push(c);
       if (!docs.includes(doc))
         docs.push(doc);
     }
   }
   return allOrNothing2(root, shown, [], () => {
-    const { files } = land(root, shown, history, { home: "", docs }, undone.flatMap((c) => c.flaws ?? []), "\u64A4\u9500");
+    const { files } = land(root, shown, history, { home: "", docs, exact: (d) => texts.get(d) ?? null }, undone.flatMap((c) => c.flaws ?? []), "\u64A4\u9500");
     const ids = new Set(undone.map((c) => c.id));
     history.applied = history.applied.filter((c) => !ids.has(c.id));
     history.undone.push(...undone);
@@ -35008,7 +35495,7 @@ function changesMd(root, history) {
       out.push(head(mine[0].c), "");
       for (const { c, l } of mine) {
         const wait = lost.has(c.id) ? "\u8FD9\u4E00\u5757\u540E\u6765\u53C8\u6539\u8FC7\uFF0C\u4EE5\u6587\u4EF6\u91CC\u73B0\u5728\u7684\u4E3A\u51C6\uFF0C" : l.sync.length ? `\u5F85\u540C\u6B65\uFF1A${l.sync.join("\u3001")}\uFF0C` : "";
-        const did = l.label ? ` ${l.label}` : `${c.op === "notes" ? "" : ` \u5757 ${l.block}`}\u300C${clip(l.old) || "\uFF08\u7A7A\uFF09"}\u300D\u2192\u300C${clip(l.new) || "\uFF08\u7A7A\uFF09"}\u300D`;
+        const did = l.label ? ` ${l.label}` : `${c.op !== "notes" ? ` \u5757 ${l.block}` : c.batch ? " \u8BB2\u7A3F" : ""}\u300C${clip(l.old) || "\uFF08\u7A7A\uFF09"}\u300D\u2192\u300C${clip(l.new) || "\uFF08\u7A7A\uFF09"}\u300D`;
         out.push(`- [${l.what}]${c.lang ? ` ${c.lang}` : ""}${did}\uFF08${wait}\u7F16\u53F7 ${c.id}${c.by ? `\uFF0C${c.by} \u6539` : ""}\uFF0C${local2(c.ts)}\uFF09`);
       }
       out.push("");
@@ -35029,7 +35516,7 @@ function changesMd(root, history) {
 }
 function listing3(root) {
   const history = readHistory(root), langs = langsOf(root);
-  if (history.applied.length || history.undone.length)
+  if ((history.applied.length || history.undone.length) && !linkedOut(root, NOTES2))
     write2(join23(root, NOTES2), changesMd(root, history));
   const all = allToday(history.applied), applied = all.map((x) => x.change);
   return { changes: applied.map((c) => listed4(c, langs, applied)), done: finished(root), gone: [...lostIds(root, all, langs)] };
@@ -35079,14 +35566,19 @@ function textKeyOf(block) {
     return "text" in block ? "text" : null;
   return SHAPES3.find((k) => (k in block)) ?? null;
 }
+function noteSwaps({ raw, part }, lang, find, to) {
+  const was = notesIn2(raw, lang), now = was.map((note) => swapText(note, find, to)), left = now.filter((note) => plain3(note).trim());
+  const spots = was.flatMap((old, note) => same4(old, now[note]) ? [] : [{ cell: null, note, old, now: now[note] }]);
+  return spots.length ? [{ op: "notes", part, lang, id: PAGE2, spots, steps: [turnStep(lang, raw[lang], "notes", left.length ? left : undefined)] }] : [];
+}
 function swapsIn(doc, langs, find, to) {
   const parts = doc.file === DECK_FILE ? [{ kind: "master" }, ...layoutsIn(doc.raw).map((name) => ({ kind: "layout", name }))] : [doc.part];
-  return parts.flatMap((part) => langs.flatMap((lang) => walk3(blocksOf(doc.raw, part, lang)).flatMap((block) => {
+  return parts.flatMap((part) => langs.flatMap((lang) => [...walk3(blocksOf(doc.raw, part, lang)).flatMap((block) => {
     const spots = [], steps = [];
     const swap = (cell, old) => {
       const now = swapText(old, find, to);
       if (!same4(now, old))
-        spots.push({ cell, old, now });
+        spots.push({ cell, note: null, old, now });
       return now;
     };
     const key = textKeyOf(block);
@@ -35099,8 +35591,8 @@ function swapsIn(doc, langs, find, to) {
       });
       steps.push(keyStep(lang, block, "table", table));
     }
-    return spots.length ? [{ part, lang, block, spots, steps: steps.filter((s) => !same4(s.old, s.new)) }] : [];
-  })));
+    return spots.length ? [{ op: "text", part, lang, id: block.id, spots, steps: steps.filter((s) => !same4(s.old, s.new)) }] : [];
+  }), ...part.kind === "page" ? noteSwaps(doc, lang, find, to) : []]));
 }
 function asked3(root, body) {
   const { find, to = "" } = body;
@@ -35113,7 +35605,7 @@ function asked3(root, body) {
   const all = langsOf(root), wanted = Array.isArray(body.langs) && body.langs.length ? body.langs : all;
   return { find, to, langs: all.filter((l) => wanted.includes(l)), batch: "b" + Date.now().toString(36), what: `\u5168\u90E8\u66FF\u6362\uFF1A${find} \u2192 ${to}` };
 }
-var hitsOf = ({ part, lang, block, spots }) => spots.map(({ cell, old, now }) => ({ ...whereOf(part), page: partName(part), lang, id: block.id, cell, old: plain3(old), new: plain3(now), value: now }));
+var hitsOf = ({ part, lang, id, spots }) => spots.map(({ cell, note, old, now }) => ({ ...whereOf(part), page: partName(part), lang, id, cell, note, old: plain3(old), new: plain3(now), value: now }));
 function findAll2(root, body, shown) {
   if (!isRaw9(body))
     throw new BadRequest("\u8981\u7684\u662F\u4E00\u4E2A JSON \u5BF9\u8C61");
@@ -35142,10 +35634,15 @@ function swapAll(root, { find, to, langs, batch, what, by }, history, shown) {
     hits.push(...swaps.flatMap(hitsOf).map(({ value: _, cell, ...hit }) => ({ ...hit, cell: cell ? `\u7B2C ${cell[0] + 1} \u884C\u7B2C ${cell[1] + 1} \u683C` : "" })));
     if (!history || !swaps.length)
       continue;
-    const changes = swaps.map(({ part, lang, block, steps }) => ({ id: changeId(), ts: stamp3(), by, op: "text", ...whereOf(part), lang, block: block.id, steps, batch, what }));
-    for (const c of changes)
+    const changes = swaps.map(({ op, part, lang, id, steps }) => ({ id: changeId(), ts: stamp3(), by, op, ...whereOf(part), lang, block: id, steps, batch, what }));
+    let text = doc.text;
+    for (const c of changes) {
+      const was = text;
       apply({ ...doc, part: partOf(c) }, c.block, c.steps, true, (lang) => label4(partOf(c), lang, c.block));
-    store(root, doc, shown);
+      text = patchForge(was, doc.raw);
+      c.cuts = [cutIn(file, was, text)];
+    }
+    store(root, doc, shown, text);
     made.push(...changes);
     files.push(file);
   }
@@ -35179,6 +35676,7 @@ var seq2 = 0;
 var newId = (kind) => kind + Date.now().toString(36) + (seq2++ % 36).toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, "0");
 var pathOf = (root, folder, id) => join24(root, AI, folder, `${id}.json`);
 function draft(root, folder, id, data) {
+  keepIn(root, [join24(AI, ".gitignore"), join24(AI, folder)]);
   mkdirSync12(join24(root, AI, folder), { recursive: true });
   const ignore = join24(root, AI, ".gitignore");
   if (!existsSync21(ignore))
@@ -35247,6 +35745,7 @@ function leave(root, id) {
   rmSync9(pathOf(root, "waiting", id), { force: true });
 }
 function sweep(root) {
+  keepIn(root, [join24(AI, "waiting")]);
   const here = new Set(live(root).map((w) => w.id));
   for (const id of idsIn2(root, "waiting"))
     if (!here.has(id))
@@ -35345,6 +35844,7 @@ function writeReplies(root, more) {
   if (more)
     all[more.thread] = [...listIn(all, more.thread), { by: more.by, ts: now(), text: more.text }];
   const tmp = join24(root, `${REPLIES}.${process.pid}.tmp`);
+  keepIn(root, ["review"]);
   mkdirSync12(join24(root, "review"), { recursive: true });
   writeFileSync20(tmp, dump(all, { indent: 2 }) + `
 `);
@@ -35578,7 +36078,7 @@ function elsewhere(file, n) {
   return HTML.test(file) ? (path) => posix5.join("assets", `${stem}-${n}`, path.slice("assets/".length)) : () => posix5.join(posix5.dirname(file), `${stem}-${n}${extension}`);
 }
 function place2(root, loads) {
-  const shelf = onDisk(root), at = new Map, fresh = new Map;
+  const shelf = onDisk(root), at = new Map, fresh = new Map, used = new Map;
   const held = (path) => {
     if (shelf.strays(path))
       throw refused(`${path} \u5B58\u4E0D\u8FDB\u8FD9\u4EFD\u7A3F\u5B50\uFF0C\u90A3\u91CC\u6709\u4E2A\u94FE\u63A5\u6307\u5230\u7A3F\u5B50\u5916\u9762\u3002\u628A\u94FE\u63A5\u6362\u6210\u771F\u7684\u6587\u4EF6\u5939\uFF0C\u518D\u7C98\u4E00\u6B21`);
@@ -35593,13 +36093,15 @@ function place2(root, loads) {
       const to = elsewhere(file, n), spots = [...files].map(([path, bytes]) => ({ path: to(path), bytes }));
       if (!spots.every(fits))
         continue;
-      for (const spot of spots)
+      for (const spot of spots) {
         if (held(spot.path) === null)
           fresh.set(folded(spot.path), spot);
+        used.set(folded(spot.path), spot.path);
+      }
       at.set(file, to(file));
     }
   }
-  return { at, fresh: [...fresh.values()] };
+  return { at, fresh: [...fresh.values()], used: [...used.values()] };
 }
 function firstNew(folder) {
   return existsSync22(dirname10(folder)) ? folder : firstNew(dirname10(folder));
@@ -35629,9 +36131,9 @@ function store2(root, fresh) {
 var moved3 = (node, to) => Array.isArray(node) ? node.map((x) => moved3(x, to)) : isRaw3(node) ? Object.fromEntries(Object.entries(node).map(([key, v]) => [key, FILE_KEYS.has(key) && typeof v === "string" ? to.get(v) ?? v : moved3(v, to)])) : node;
 function unload(root, { blocks, loads }) {
   try {
-    const { at, fresh } = place2(root, loads);
+    const { at, fresh, used } = place2(root, loads);
     store2(root, fresh);
-    return { blocks: moved3(blocks, at), files: fresh.map(({ path }) => path) };
+    return { blocks: moved3(blocks, at), made: fresh.map(({ path }) => path), used };
   } catch (e) {
     if (e instanceof DeckError || !(e instanceof Error && ("code" in e)))
       throw e;
@@ -35639,9 +36141,88 @@ function unload(root, { blocks, loads }) {
   }
 }
 
+// src/forge/lent.ts
+import { existsSync as existsSync23, readdirSync as readdirSync14, readFileSync as readFileSync28, rmdirSync as rmdirSync2, rmSync as rmSync11, statSync as statSync14 } from "fs";
+import { dirname as dirname11, join as join26 } from "path";
+var REFERS = /\.(html?|css|js)$/i;
+
+class Lent {
+  root;
+  files = new Map;
+  began = Date.now();
+  constructor(root) {
+    this.root = root;
+  }
+  hold(made, wanted = made) {
+    this.settle();
+    const { stamp } = onDisk(this.root);
+    for (const path of made)
+      this.files.set(folded(path), { path, pages: this.files.get(folded(path))?.pages ?? 0, stamp: stamp(path) });
+    const held = wanted.flatMap((path) => this.files.get(folded(path)) ?? []);
+    for (const file of held)
+      file.pages += 1;
+    return held.map(({ path }) => path);
+  }
+  drop(paths) {
+    for (const path of paths) {
+      const file = this.files.get(folded(path));
+      if (file && file.pages > 0)
+        file.pages -= 1;
+    }
+    if (!this.settle())
+      return [];
+    const shelf = onDisk(this.root), needed = this.reached((path) => (this.files.get(folded(path))?.pages ?? 0) > 0), gone = [];
+    for (const [key, { path, pages, stamp }] of this.files) {
+      if (pages > 0 || needed.has(key))
+        continue;
+      this.files.delete(key);
+      if (shelf.stamp(path) !== stamp || shelf.strays(path))
+        continue;
+      rmSync11(join26(this.root, path));
+      this.sweep(dirname11(path));
+      gone.push(path);
+    }
+    return gone;
+  }
+  settle() {
+    if (!this.files.size)
+      return true;
+    const texts = this.texts();
+    if (!texts)
+      return false;
+    const said = JSON.stringify(texts).normalize().toLowerCase(), named = (path) => said.includes(JSON.stringify(folded(path)).slice(1, -1));
+    const kept = this.reached(named);
+    for (const [key, { path }] of this.files)
+      if (named(path) || kept.has(key))
+        this.files.delete(key);
+    return true;
+  }
+  texts() {
+    const config = join26(this.root, CONFIG_FILE);
+    try {
+      return [...[...sourceTexts(this.root)].map(([file, text]) => parseRaw(text, file)), readHistory(this.root), ...existsSync23(config) ? [parseRaw(readFileSync28(config, "utf8"), CONFIG_FILE)] : []];
+    } catch (e) {
+      if (!(e instanceof BrokenFile))
+        throw e;
+      return null;
+    }
+  }
+  reached(from) {
+    const shelf = onDisk(this.root);
+    return new Set(assetsIn(this.root).files.filter((path) => REFERS.test(path) && from(path)).flatMap((path) => pack(shelf, path).files.map(folded)));
+  }
+  sweep(folder) {
+    const at = join26(this.root, folder);
+    if (folder === "assets" || readdirSync14(at).length || statSync14(at).birthtimeMs < this.began)
+      return;
+    rmdirSync2(at);
+    this.sweep(dirname11(folder));
+  }
+}
+
 // src/forge/note-diff.ts
-import { readFileSync as readFileSync28 } from "fs";
-import { basename as basename13, join as join26 } from "path";
+import { readFileSync as readFileSync29 } from "fs";
+import { basename as basename13, join as join27 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual9 } from "util";
 var notesOf3 = (page) => Object.values(page).map((side) => isRaw3(side) ? side.notes ?? [] : []);
 var drawnOf = (page) => Object.entries(page).map(([key, side]) => [key, isRaw3(side) ? { ...side, notes: [] } : side]);
@@ -35660,7 +36241,7 @@ function noteDiff(root, id, pages) {
     const [old, live] = [then.get(name), now.get(name)];
     if (!old || !live)
       continue;
-    const [before, after] = [pageIn(gitBytes(root, ["show", `${id}:${old}`])), pageIn(readFileSync28(join26(root, live)))];
+    const [before, after] = [pageIn(gitBytes(root, ["show", `${id}:${old}`])), pageIn(readFileSync29(join27(root, live)))];
     if (!before || !after || isDeepStrictEqual9(notesOf3(before), notesOf3(after)))
       continue;
     out[name] = isDeepStrictEqual9(drawnOf(before), drawnOf(after)) ? "only" : "also";
@@ -35669,9 +36250,9 @@ function noteDiff(root, id, pages) {
 }
 
 // src/forge/past.ts
-import { copyFileSync as copyFileSync3, existsSync as existsSync23, mkdirSync as mkdirSync14, mkdtempSync as mkdtempSync3, rmSync as rmSync11 } from "fs";
+import { copyFileSync as copyFileSync3, existsSync as existsSync24, mkdirSync as mkdirSync14, mkdtempSync as mkdtempSync3, rmSync as rmSync12 } from "fs";
 import { tmpdir as tmpdir5 } from "os";
-import { dirname as dirname11, join as join27 } from "path";
+import { dirname as dirname12, join as join28 } from "path";
 var open3 = new Set;
 async function drawable(what, job) {
   try {
@@ -35693,21 +36274,21 @@ class Past {
     if (this.held?.id === id)
       return this.held;
     this.close();
-    const tmp = mkdtempSync3(join27(tmpdir5(), "deck-then-")), dir = join27(tmp, "deck");
+    const tmp = mkdtempSync3(join28(tmpdir5(), "deck-then-")), dir = join28(tmp, "deck");
     try {
       mkdirSync14(dir);
       layOut(this.root, id, dir);
       const deck = await drawable("\u90A3\u4E00\u4EFD\u7528\u73B0\u5728\u7684\u9AA8\u67B6\u62FC\u4E0D\u51FA\u6765", () => ({ ...loadDeck(dir), stillsFrom: this.root }));
       for (const { file } of deck.config.fonts) {
-        const [there, here] = [join27(dir, file), join27(this.root, file)];
-        if (existsSync23(there) || !existsSync23(here))
+        const [there, here] = [join28(dir, file), join28(this.root, file)];
+        if (existsSync24(there) || !existsSync24(here) || linkedOut(this.root, file))
           continue;
-        mkdirSync14(dirname11(there), { recursive: true });
+        mkdirSync14(dirname12(there), { recursive: true });
         copyFileSync3(here, there);
       }
       this.held = { id, tmp, deck };
     } catch (e) {
-      rmSync11(tmp, { recursive: true, force: true });
+      rmSync12(tmp, { recursive: true, force: true });
       throw e;
     }
     if (!open3.size)
@@ -35717,7 +36298,7 @@ class Past {
   }
   close() {
     if (this.held)
-      rmSync11(this.held.tmp, { recursive: true, force: true });
+      rmSync12(this.held.tmp, { recursive: true, force: true });
     this.held = null;
   }
   async deck(id) {
@@ -35743,16 +36324,16 @@ import { basename as basename14 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual11 } from "util";
 
 // src/forge/worked.ts
-import { existsSync as existsSync24, readFileSync as readFileSync29 } from "fs";
-import { join as join28 } from "path";
+import { existsSync as existsSync25, readFileSync as readFileSync30 } from "fs";
+import { join as join29 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual10 } from "util";
 var quiet = () => "";
 function snapshot(root) {
-  const history = join28(root, HISTORY), config = join28(root, "deck.json");
+  const history = join29(root, HISTORY), config = join29(root, "deck.json");
   return {
     ...Object.fromEntries(sourceTexts(root)),
-    ...existsSync24(history) ? { [HISTORY]: readFileSync29(history, "utf8") } : {},
-    ...existsSync24(config) ? { "deck.json": readFileSync29(config, "utf8") } : {}
+    ...existsSync25(history) ? { [HISTORY]: readFileSync30(history, "utf8") } : {},
+    ...existsSync25(config) ? { "deck.json": readFileSync30(config, "utf8") } : {}
   };
 }
 var bookFrom = (texts) => bookOf(new Map(Object.entries(texts).filter(([file]) => file.endsWith(".forge"))));
@@ -35964,12 +36545,12 @@ function filesBack(root, id, was, here, then, raw, now) {
   }
   return { files, left };
 }
-function turned2(root, before, after, files) {
+function turned3(root, before, after, files) {
   const was = stateOf(root, before);
   return flawsTurned(flawsOf(was), flawsOf({ ...stateOf(root, after), shelf: swapped(was, files).shelf }));
 }
-function putBack2(root, before, after, files, file) {
-  const patch = { ...patchOf(before, after, files), ...turned2(root, before, after, files) };
+function putBack3(root, before, after, files, file) {
+  const patch = { ...patchOf(before, after, files), ...turned3(root, before, after, files) };
   still3(swapFiles(root, files) === undefined);
   return { file, moves: movedPages(pagesOf2(before), pagesOf2(after)), patch };
 }
@@ -35980,7 +36561,7 @@ async function wholeBack(root, past, id, was) {
   await drawable(WONT, () => assemble2(deck, null, undefined, checkWeb));
   const [before, after] = [textsIn(root, was), textsIn(root, id)];
   const files = between(root, was, id);
-  return { files, land: () => putBack2(root, before, after, files, DECK_FILE) };
+  return { files, land: () => putBack3(root, before, after, files, DECK_FILE) };
 }
 async function pageBack(root, past, id, was, page) {
   const deck = await past.deck(id), then = deck.pages.map((p) => `pages/${p.file}`), file = then.find((f) => pageName(f) === page);
@@ -36002,10 +36583,10 @@ async function pageBack(root, past, id, was, page) {
     return assemble2(next, null, undefined, () => []);
   });
   if (now)
-    return { files, land: () => ({ ...putBack2(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now), new: filesIn(root, id).get(file) }, ...files], now), ...told }) };
+    return { files, land: () => ({ ...putBack3(root, before, { ...before, [now]: body }, [{ path: now, old: filesIn(root, was).get(now), new: filesIn(root, id).get(file) }, ...files], now), ...told }) };
   return { files, land: () => {
     still3(isDeepStrictEqual11(pagesNow(root), here));
-    const flaws = turned2(root, before, { ...before, [file]: body }, files);
+    const flaws = turned3(root, before, { ...before, [file]: body }, files);
     still3(swapFiles(root, files) === undefined);
     const { pages, moves } = writePages(root, list), kept = Object.entries(before).filter(([f]) => !isPage(f));
     const after = Object.fromEntries([...kept, ...list.map((p, k) => [pages[k], p.text ?? before[p.file]])]);
@@ -36035,10 +36616,10 @@ var WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find"
 var ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
 var LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root) {
-  const folder = join29(root, "pages");
-  const pages = existsSync25(folder) ? readdirSync14(folder).filter((f) => f.endsWith(".forge")).map((f) => join29(folder, f)) : [];
-  const assets = assetsIn(root).files.map((path) => join29(root, path));
-  return stamps([join29(root, "deck.json"), join29(root, DECK_FILE), ...pages, ...assets]);
+  const folder = join30(root, "pages");
+  const pages = existsSync26(folder) ? readdirSync15(folder).filter((f) => f.endsWith(".forge")).map((f) => join30(folder, f)) : [];
+  const assets = assetsIn(root).files.map((path) => join30(root, path));
+  return stamps([join30(root, "deck.json"), join30(root, DECK_FILE), ...pages, ...assets]);
 }
 function idsIn3(blocks, out = new Set) {
   for (const b of blocks) {
@@ -36098,7 +36679,7 @@ class ForgeService {
   paused = Promise.resolve();
   made = 0;
   looking = false;
-  lent = new Map;
+  lent;
   started = Date.now().toString(36);
   review;
   index;
@@ -36106,8 +36687,9 @@ class ForgeService {
     this.root = root;
     this.look = look;
     this.past = new Past(root);
-    this.review = join29(root, "review");
-    this.index = join29(root, "index.html");
+    this.lent = new Lent(root);
+    this.review = join30(root, "review");
+    this.index = join30(root, "index.html");
   }
   serial(job) {
     const run = this.line.then(job);
@@ -36115,10 +36697,10 @@ class ForgeService {
     return run;
   }
   indexMtime() {
-    return String(statSync14(this.index, { bigint: true }).mtimeNs);
+    return String(statSync15(this.index, { bigint: true }).mtimeNs);
   }
   wrote(files) {
-    const paths = files.map((f) => join29(this.root, f));
+    const paths = files.map((f) => join30(this.root, f));
     paths.forEach((p) => this.seen.delete(p));
     for (const [p, v] of stamps(paths))
       this.seen.set(p, v);
@@ -36148,7 +36730,7 @@ class ForgeService {
       const { info, written } = await build(this.root, null, quiet2, ours ? KEPT_AT_PAGE_SAVE : keptAt);
       this.fonts = info.fonts;
       this.error = "";
-      for (const [p, v] of stamps(written.map((f) => join29(this.root, f))))
+      for (const [p, v] of stamps(written.map((f) => join30(this.root, f))))
         before.set(p, v);
       this.web = info.web;
       this.builds.set(this.indexMtime(), ours ? tokens : null);
@@ -36165,7 +36747,7 @@ class ForgeService {
   }
   async start() {
     const failed = await this.serial(() => this.rebuildNow());
-    if (failed instanceof NotImported || this.error && !existsSync25(this.index))
+    if (failed instanceof NotImported || this.error && !existsSync26(this.index))
       throw new DeckError(this.error);
     if (this.error)
       console.log(`\u6CE8\u610F\uFF0C\u62FC\u88C5\u5931\u8D25\uFF0C\u5148\u653E\u4E0A\u4E00\u6B21\u62FC\u597D\u7684 index.html\uFF1A${this.error}`);
@@ -36190,8 +36772,8 @@ class ForgeService {
     }
   }
   commentsRev() {
-    const f = join29(this.review, "comments.json");
-    return existsSync25(f) ? sha12(readFileSync30(f)) : "";
+    const f = join30(this.review, "comments.json");
+    return existsSync26(f) ? sha12(readFileSync31(f)) : "";
   }
   reviewRev(others = rev2(this.root)) {
     return this.commentsRev() + (others && `.${others}`);
@@ -36231,10 +36813,11 @@ class ForgeService {
         return json2(409, { error: "\u6279\u6CE8\u5728\u522B\u7684\u6807\u7B7E\u91CC\u6539\u8FC7\u4E86" });
       if (!("state" in body) || typeof body.md !== "string")
         throw new BadRequest("\u8981\u6709 state \u548C md");
+      keepIn(this.root, ["review/comments.json", "review/review.md"]);
       mkdirSync15(this.review, { recursive: true });
-      write2(join29(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
+      write2(join30(this.review, "comments.json"), dump(body.state, { indent: 2 }) + `
 `);
-      write2(join29(this.review, "review.md"), body.md);
+      write2(join30(this.review, "review.md"), body.md);
       return json2(200, { rev: seen === undefined ? this.reviewRev() : this.reviewRev(others ?? "") });
     }).catch((e) => {
       if (e instanceof BadRequest)
@@ -36269,16 +36852,7 @@ class ForgeService {
     }
   }
   takeBack(srcs) {
-    for (const src of srcs)
-      if (this.lent.has(src))
-        this.lent.set(src, this.lent.get(src) - 1);
-    const used = [...sourceTexts(this.root).values(), JSON.stringify(readHistory(this.root))].join(`
-`);
-    const gone = [...new Set(srcs)].filter((src) => this.lent.get(src) === 0 && !used.includes(src));
-    for (const src of gone) {
-      rmSync12(join29(this.root, src), { force: true });
-      this.lent.delete(src);
-    }
+    const gone = this.lent.drop(srcs);
     return { gone, token: gone.length ? this.wrote(gone) : null };
   }
   changeSource(req, job) {
@@ -36354,16 +36928,15 @@ class ForgeService {
         if (isObj(body) && Array.isArray(body.drop))
           return this.takeBack(body.drop.filter((src) => typeof src === "string"));
         const from = Date.now(), { src } = storeAsset(this.root, body);
-        if (this.lent.has(src) || statSync14(join29(this.root, src)).birthtimeMs >= from)
-          this.lent.set(src, (this.lent.get(src) ?? 0) + 1);
+        this.lent.hold(statSync15(join30(this.root, src)).birthtimeMs >= from ? [src] : [], [src]);
         return { src, token: this.wrote([src]) };
       });
     if (req.method === "POST" && path === "/api/bring")
       return this.answer(req, async (body) => {
         const haul = await gather(this.root, body);
         return this.serial(() => {
-          const { blocks, files } = unload(this.root, haul);
-          return { blocks, files, token: files.length ? this.wrote(files) : null };
+          const { blocks, made, used } = unload(this.root, haul);
+          return { blocks, files: this.lent.hold(made, used), token: made.length ? this.wrote(made) : null };
         });
       });
     if (req.method === "POST" && path === "/api/ask")
@@ -36384,7 +36957,7 @@ class ForgeService {
     if (req.method !== "GET")
       return reply(404, "not found", "text/plain");
     if (path === "/" || path === "/index.html")
-      return reply(200, Buffer.concat([readFileSync30(this.index), Buffer.from(`<script>window.DECK.servedMtime=${JSON.stringify(this.indexMtime())}</script>
+      return reply(200, Buffer.concat([readFileSync31(this.index), Buffer.from(`<script>window.DECK.servedMtime=${JSON.stringify(this.indexMtime())}</script>
 `)]), "text/html; charset=utf-8");
     if (path === "/api/review")
       return this.reviewState();
@@ -36446,8 +37019,8 @@ async function serve(root, port, lan) {
 }
 
 // src/forge/wait.ts
-import { existsSync as existsSync26 } from "fs";
-import { join as join30, relative as relative4 } from "path";
+import { existsSync as existsSync27 } from "fs";
+import { join as join31, relative as relative4 } from "path";
 var POLL_MS = 300;
 function selfIn(deckArg) {
   const quoted = (arg) => /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
@@ -36535,7 +37108,7 @@ function gone(pid) {
   }
 }
 async function wait(root, by, self2) {
-  if (!existsSync26(join30(root, DECK_FILE)))
+  if (!existsSync27(join31(root, DECK_FILE)))
     throw new DeckError(`${root} \u91CC\u6CA1\u6709 ${DECK_FILE}\uFF0C\u8FD9\u91CC\u4E0D\u662F forge \u7248\u7684\u7A3F\u5B50\u76EE\u5F55`);
   const me = { id: newId("w"), by, since: new Date().toISOString() }, program = owner2();
   const quit = () => {
@@ -36651,8 +37224,8 @@ function args(argv, options) {
   return parseArgs3({ args: argv, allowPositionals: true, options });
 }
 function skillRoot() {
-  const skill = basename16(import.meta.dir) === "skeleton" ? dirname12(import.meta.dir) : join31(import.meta.dir, "..", "..", "skill-forge");
-  if (!existsSync27(join31(skill, "template")))
+  const skill = basename16(import.meta.dir) === "skeleton" ? dirname13(import.meta.dir) : join32(import.meta.dir, "..", "..", "skill-forge");
+  if (!existsSync28(join32(skill, "template")))
     throw new DeckError(`\u65B0\u5EFA\u3001\u5347\u7EA7\u8981\u7528\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js\u3002${skill} \u4E0D\u662F\u6280\u80FD\u76EE\u5F55\uFF08\u6CA1\u6709 template/\uFF09`);
   return skill;
 }
@@ -36664,8 +37237,8 @@ function deckRoot(positionals) {
     return realpathSync7(positionals[0]);
   if (basename16(import.meta.dir) !== "skeleton")
     return realpathSync7(process.cwd());
-  const deck = dirname12(import.meta.dir);
-  if (existsSync27(join31(deck, "template")))
+  const deck = dirname13(import.meta.dir);
+  if (existsSync28(join32(deck, "template")))
     throw new DeckError("\u6280\u80FD\u76EE\u5F55\u91CC\u7684 cli.js \u53EA\u7BA1\u65B0\u5EFA\u548C\u5347\u7EA7\u3002\u522B\u7684\u547D\u4EE4\u7528\u7A3F\u5B50\u91CC\u7684\uFF1Abun <\u7A3F\u5B50\u76EE\u5F55>/skeleton/cli.js");
   return realpathSync7(deck);
 }
@@ -36673,10 +37246,10 @@ function chosen2(values, fallback) {
   return values.version || (values.presenter ? "presenter" : values.final ? "external" : fallback);
 }
 function version() {
-  for (const dir of [import.meta.dir, dirname12(import.meta.dir)]) {
-    const file = join31(dir, "VERSION");
-    if (existsSync27(file))
-      return readFileSync31(file, "utf8").trim();
+  for (const dir of [import.meta.dir, dirname13(import.meta.dir)]) {
+    const file = join32(dir, "VERSION");
+    if (existsSync28(file))
+      return readFileSync32(file, "utf8").trim();
   }
   return "dev";
 }
@@ -36703,8 +37276,10 @@ async function pptx(argv) {
       for (const name of asIs)
         layouts[name].as_is = true;
     }
-    const out = values.output ?? join31(root, exportName(root, deck.config, vid, lang, ".pptx"));
-    const rendered = renderDocument(validateDocument(markBaselines(doc)), out, root, values["asset-dir"]);
+    const own = exportName(root, deck.config, vid, lang, ".pptx"), out = values.output ?? join32(root, own);
+    if (values.output === undefined)
+      keepIn(root, [own]);
+    const rendered = renderDocument(validateDocument(markBaselines(doc)), out, root, values["asset-dir"], root);
     applyBaselines(out);
     const panels = doc.panels;
     console.log(`\u5DF2\u8F6C\u597D ${out}\uFF1A${panels.length} \u9875\uFF08${lang}\uFF09`);
