@@ -79,11 +79,20 @@ async function inEgo(port: number, name: string, profileId: string): Promise<voi
     const scale = screen.shown / screen.real;
     return { ...params, deltaX: params.deltaX * scale, deltaY: params.deltaY * scale };
   };
+  const shoot = async (page: EgoPage, params: Record<string, any>) => {
+    await page.cdp("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 1_000_000 });
+    try {
+      return await page.cdp("Page.captureScreenshot", params);
+    } finally {
+      await page.cdp("Page.stopScreencast");
+    }
+  };
+  const inPage = (page: EgoPage, method: string, params: Record<string, any>) => (method === "Page.captureScreenshot" ? shoot(page, params) : page.cdp(method, onScreen(page, method, params)));
   const answer = async ({ id, method, params, sessionId }: Call) => {
     try {
       const page = sessionId ? sessions.get(sessionId) : undefined;
       if (sessionId && !page) throw new Error(`没有这个会话：${sessionId}`);
-      const result = page ? await page.cdp(method, onScreen(page, method, params)) : await (forBrowser[method] ?? (() => Promise.reject(new Error(`转接程序不认识 ${method}`))))(params);
+      const result = page ? await inPage(page, method, params) : await (forBrowser[method] ?? (() => Promise.reject(new Error(`转接程序不认识 ${method}`))))(params);
       await relay();
       send({ id, result });
     } catch (e) {
