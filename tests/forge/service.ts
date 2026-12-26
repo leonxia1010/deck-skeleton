@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { plainMessage } from "../../src/deck/error.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
-import { copyDemo, tempDir } from "../harness.ts";
+import { copyDemo, spawn, tempDir } from "../harness.ts";
 
 export const SUMMARY = "pages/02-summary.forge";
 export const STORES = "pages/03-stores.forge";
@@ -68,6 +68,8 @@ export class Service {
     rewrite(this.dir, file, touch);
   }
 }
+
+export const ownRepo = (dir: string): void => void spawn(["git", "init", "-q"], dir);
 
 export function rewrite(dir: string, file: string, touch: (raw: Record<string, any>) => void): void {
   const path = join(dir, file), raw = JSON.parse(readFileSync(path, "utf8"));

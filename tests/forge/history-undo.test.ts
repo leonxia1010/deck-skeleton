@@ -1,11 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pageName } from "../../src/deck/names.ts";
 import { Conflict } from "../../src/deck/pages.ts";
 import { edit, editState, listing, redo, Shown, undo } from "../../src/forge/edit.ts";
 import { cleanUp, copyDemo, spawn, tempDir } from "../harness.ts";
 import { patchForge } from "../../src/forge/format.ts";
-import { type Block, DECK, named, Service, STORES, SUMMARY } from "./service.ts";
+import { type Block, DECK, named, ownRepo, Service, STORES, SUMMARY } from "./service.ts";
 
 afterAll(cleanUp);
 
@@ -266,7 +267,10 @@ for (const [name, { file, block, ops, width, put, one }] of Object.entries(LISTS
 }
 
 const box = (id: string) => ({ id, rect: "", bbox: [0, 0, 960, 8], fill: "#accent1" });
-const sheets = (dir: string) => rewrite(dir, DECK, raw => (raw.layouts = { 旧版: { zh: [box("old")], en: [box("old")] }, 新版: { zh: [box("new")], en: [box("new")] }, 封底: { zh: [box("end")], en: [box("end")] } }));
+const sheets = (dir: string) => {
+  ownRepo(dir);
+  rewrite(dir, DECK, raw => (raw.layouts = { 旧版: { zh: [box("old")], en: [box("old")] }, 新版: { zh: [box("new")], en: [box("new")] }, 封底: { zh: [box("end")], en: [box("end")] } }));
+};
 
 describe("版式的改动记录跟着当初那个版式，不跟着名字", () => {
   const act = (deck: Service, op: string, layout: string, more: Record<string, unknown> = {}) => did(deck, DECK, op, { layout, ...more });
@@ -374,6 +378,49 @@ describe("版式的改动记录跟着当初那个版式，不跟着名字", () =
       expect(deck.text(DECK)).toBe(before);
       for (let k = 0; k < 4; k++) await undone(deck);
       expect(deck.text(DECK)).toBe(before);
+    }, sheets));
+});
+
+describe("隔着后来的改动单独撤一条，再重做：先后回到撤之前", () => {
+  const cases: Record<string, (deck: Service) => Promise<string>> = {
+    "新建页，后来又在同一处新建一页": async deck => {
+      const add = async (name: string) => {
+        const { revs, pages } = (await deck.call("GET", "/api/edit")).body, done = await deck.post("/api/edit", { op: "page-add", file: `pages/00-${name}.forge`, after: SUMMARY, value: null, pages, revs });
+        expect([done.status, done.body.error]).toEqual([200, undefined]);
+        return done.body.change.id as string;
+      };
+      const first = await add("page");
+      await add("page-2");
+      return first;
+    },
+    "调顺序，后来又新建一页": async deck => {
+      const { pages } = (await deck.call("GET", "/api/edit")).body, first = await did(deck, STORES, "page-order", { value: [STORES, ...pages.filter((f: string) => f !== STORES)], moved: [STORES], pages });
+      const now = (await deck.call("GET", "/api/edit")).body.pages;
+      await did(deck, "pages/00-page.forge", "page-add", { after: now[0], value: null, pages: now });
+      return first;
+    },
+    "复制版式，后来又照它复制一个": async deck => {
+      const first = await did(deck, DECK, "layout-copy", { layout: "旧版", value: "甲" });
+      await did(deck, DECK, "layout-copy", { layout: "甲", value: "乙" });
+      return first;
+    },
+    "加一块，后来又加一块，再删掉原来压在下面的那一块": async deck => {
+      const first = await did(deck, SUMMARY, "add", { value: { kind: "rect", bbox: [10, 10, 60, 40] } });
+      await did(deck, SUMMARY, "add", { value: { kind: "circle", bbox: [20, 20, 60, 40] } });
+      await did(deck, SUMMARY, "delete", { id: "c3-body" });
+      return first;
+    },
+  };
+  test.each(Object.keys(cases))("%s", name =>
+    Service.use(async deck => {
+      const first = await cases[name]!(deck), before = forge(deck.dir);
+      await undone(deck, { id: first });
+      const without = forge(deck.dir);
+      expect(without).not.toEqual(before);
+      await redone(deck);
+      expect(forge(deck.dir)).toEqual(before);
+      await undone(deck);
+      expect(forge(deck.dir)).toEqual(without);
     }, sheets));
 });
 
@@ -610,6 +657,11 @@ describe("页面文件不是产品自己的排法：改了再撤，文件逐字�
     复制版式: [DECK, "layout-copy", { layout: "旧版", value: "新的" }],
     改版式里的填充: [DECK, "fill", { layout: "旧版", id: "old", value: "#accent2" }],
   };
+  const AFTER: Act[] = [
+    [SUMMARY, "text", { id: "title", value: "前面这一块后来又改过" }],
+    [STORES, "text", { id: "title", value: "这一页前面也改过" }],
+    [DECK, "text", { id: "foot", value: "母版也改过" }],
+  ];
   const prepared = (hand: Hand) => (dir: string) => {
     sheets(dir);
     rewrite(dir, SUMMARY, raw => ["zh", "en"].forEach(lang => raw[lang].blocks.splice(1, 0, { id: "paras", tbox: PARAS, bbox: [40, 300, 400, 90], fill: { type: "gradient", angle: 90, stops: [["#accent1", 0], ["#accent2", 1]] } })));
@@ -634,6 +686,58 @@ describe("页面文件不是产品自己的排法：改了再撤，文件逐字�
       }
       expect(wrong).toEqual([]);
     });
+
+    test(`${style}：前面又改过再单独撤，和只做后面那一处一字不差；重做回到撤之前`, () => {
+      const from = tempDir("forge-apart-"), wrong: string[] = [];
+      copyDemo(from);
+      prepared(hand)(from);
+      const before = forge(from);
+      const on = () => {
+        const dir = tempDir("forge-apart-");
+        cpSync(from, dir, { recursive: true });
+        return new Desk(dir);
+      };
+      for (const [name, [file, op, more]] of Object.entries(ACTS)) {
+        const alone = on(), both = on(), first = both.do(file, op, more)!;
+        for (const desk of [alone, both]) for (const [at, act, how] of AFTER.filter(([at]) => op !== "page-del" || at !== file)) {
+          const now = Object.keys(forge(desk.dir)).find(f => pageName(f) === pageName(at))!;
+          expect([name, act, desk.do(now, act, how)]).toEqual([name, act, expect.any(String)]);
+        }
+        const then = forge(both.dir);
+        undo(both.dir, both.shown, { id: first });
+        if (!Bun.deepEquals(forge(both.dir), forge(alone.dir))) wrong.push(`${name}：撤销`);
+        redo(both.dir, both.shown);
+        if (!Bun.deepEquals(forge(both.dir), then)) wrong.push(`${name}：重做`);
+      }
+      expect([wrong, forge(from)]).toEqual([[], before]);
+    });
+
+    test(`${style}：以前的版本存下的历史没记原来的排法，照样读；按顺序撤、重做逐字节对得上，单独撤前面一条内容对得上`, () => {
+      const from = tempDir("forge-older-"), wrong: string[] = [], meant = (dir: string) => Object.fromEntries(Object.entries(forge(dir)).map(([f, text]) => [f, JSON.parse(text)]));
+      copyDemo(from);
+      prepared(hand)(from);
+      const before = forge(from);
+      for (const [name, [file, op, more]] of Object.entries(ACTS)) {
+        const [dir, alone] = [tempDir("forge-older-"), tempDir("forge-older-")];
+        for (const to of [dir, alone]) cpSync(from, to, { recursive: true });
+        const first = new Desk(dir).do(file, op, more)!, after = forge(dir), history = join(dir, "review", "changes.json");
+        const forget = () => writeFileSync(history, JSON.stringify(JSON.parse(readFileSync(history, "utf8"), (key, value) => (key === "laid" ? undefined : value))));
+        forget();
+        undo(dir, new Shown());
+        if (!Bun.deepEquals(forge(dir), before)) wrong.push(`${name}：撤销`);
+        forget();
+        redo(dir, new Shown());
+        if (!Bun.deepEquals(forge(dir), after)) wrong.push(`${name}：重做`);
+        for (const at of [dir, alone]) {
+          const now = Object.keys(forge(at)).find(f => pageName(f) === "cover")!;
+          expect(new Desk(at).do(file === DECK ? DECK : now, "text", { id: file === DECK ? "foot" : "title", value: "后来改的" })).toEqual(expect.any(String));
+        }
+        forget();
+        undo(dir, new Shown(), { id: first });
+        if (!Bun.deepEquals(meant(dir), meant(alone))) wrong.push(`${name}：单独撤`);
+      }
+      expect(wrong).toEqual([]);
+    }, 60000);
 
     test(`${style}：连着拖几下并成一条，一次撤回到拖之前；全部替换也能整批撤回`, () =>
       Service.use(async deck => {

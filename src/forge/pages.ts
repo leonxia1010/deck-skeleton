@@ -1,7 +1,7 @@
-import { readFileSync, renameSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { keepIn } from "../deck/assets.ts";
+import { keepIn, strays } from "../deck/assets.ts";
 import { storedImage } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
 import { checkLeft, commentNames, Conflict, duplicates, listChanged, renumber, writeList } from "../deck/pages.ts";
@@ -15,7 +15,7 @@ import { list, maybe, object, type Shaped, source, text } from "./shape.ts";
 
 const DIR = "pages/", EXT = ".forge";
 
-export const PAGES = object({ before: list(text), after: list(text), body: maybe(source), of: maybe(text), sample: maybe(text), moved: maybe(list(text)), section: maybe(text), marks: maybe(list(TOUCH)) });
+export const PAGES = object({ before: list(text), after: list(text), body: maybe(source), of: maybe(text), sample: maybe(text), photo: maybe(text), moved: maybe(list(text)), section: maybe(text), marks: maybe(list(TOUCH)) });
 export type Pages = Shaped<typeof PAGES>;
 export type Placed = { file: string; text?: string; like?: string | null };
 export type Written = { pages: string[]; moves: Record<string, string> };
@@ -67,8 +67,21 @@ export function newPage(deck: Raw, layout: string | null, name?: string, photo?:
   return apart(pageFrom(deck, sample, layout, photo), new Set(idsWithin([deck.master ?? null, under ?? null]))) as Raw;
 }
 
-export function photoFor(root: string, name: string | undefined): string | undefined {
-  return SAMPLES.find(s => s.name === name)?.photo && storedImage(root, "", basename(PHOTO.src), "image/svg+xml", Buffer.from(PHOTO.svg));
+export function photoFor(root: string, name: string | undefined): { src: string; made: boolean } | undefined {
+  if (!SAMPLES.find(s => s.name === name)?.photo) return undefined;
+  const folder = join(root, "assets"), had = existsSync(folder) ? readdirSync(folder) : [], src = storedImage(root, "", basename(PHOTO.src), "image/svg+xml", Buffer.from(PHOTO.svg));
+  return { src, made: !had.includes(basename(src)) };
+}
+
+export function photoBack(root: string, src: string): void {
+  if (!existsSync(join(root, src))) storedImage(root, src, basename(src), "image/svg+xml", Buffer.from(PHOTO.svg));
+}
+
+export function photoGone(root: string, src: string): boolean {
+  const at = join(root, src);
+  if (strays(root, src) || !existsSync(at) || readFileSync(at, "utf8") !== PHOTO.svg) return false;
+  rmSync(at);
+  return true;
 }
 
 export function leftOver(root: string, langs: string[], pages: readonly Raw[]): void {

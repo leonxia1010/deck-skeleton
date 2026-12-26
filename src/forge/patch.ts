@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { pageName } from "../deck/names.ts";
 import type { Json, Raw } from "./deck.ts";
+import { laidIn } from "./format.ts";
 import { json, list, maybe, number, object, raw, rule, type Shape, type Shaped, source, text, textOrNull } from "./shape.ts";
 
 export const PAGE = "";
@@ -14,7 +15,7 @@ export const STEP = rule(
     return part ? { at: `的 ${part} `, says: "不对，没写 key 时要写成整块 {…}" } : null;
   },
 );
-export const CUT = object({ at: number, old: text, new: text });
+export const CUT = object({ at: number, old: text, new: text, laid: maybe(object({ old: list(text), new: list(text) })) });
 export const CUTS = list(object({ page: maybe(text), cut: CUT }));
 export const TOUCH = object({ page: maybe(text), layout: maybe(text), block: text, step: STEP });
 const TURNED = rule(object({ before: list(text), after: list(text), bodies: raw as Shape<Record<string, string>> }), turned => {
@@ -42,10 +43,11 @@ export function cutOf(before: string, after: string): Cut {
   let at = 0, tail = 0;
   while (at < top && before[at] === after[at]) at++;
   while (tail < top - at && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
-  return { at, old: before.slice(at, before.length - tail), new: after.slice(at, after.length - tail) };
+  const laid = { old: laidIn(before, after), new: laidIn(after, before) };
+  return { at, old: before.slice(at, before.length - tail), new: after.slice(at, after.length - tail), ...(laid.old.length || laid.new.length ? { laid } : {}) };
 }
 
-export const turned = ({ at, old, new: now }: Cut): Cut => ({ at, old: now, new: old });
+export const turned = ({ at, old, new: now, laid }: Cut): Cut => ({ at, old: now, new: old, ...(laid ? { laid: { old: laid.new, new: laid.old } } : {}) });
 
 export function spliced(text: string, cut: Cut): string | null {
   return text.startsWith(cut.old, cut.at) ? text.slice(0, cut.at) + cut.new + text.slice(cut.at + cut.old.length) : null;
