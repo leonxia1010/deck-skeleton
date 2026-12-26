@@ -108,6 +108,7 @@ export function alike(version: Version): readonly Version[] {
 }
 export const versionsHere = (): readonly Version[] => (document.body.classList.contains("sh") ? versions() : versions().filter(version => alike(version)[0] === version));
 export const version = (): Version | null => versions().find(v => v.id === D.version?.()) ?? null;
+export const versionShown = (): Version => D.versions!.find(v => v.id === D.version!())!;
 export const setVersion = (id: string) => D.setVersion?.(id);
 
 export function whenReady(run: () => void): void {

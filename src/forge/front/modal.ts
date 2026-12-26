@@ -2,7 +2,7 @@ import { commandButton } from "./buttons.ts";
 import { el } from "./dom.js";
 import { icon } from "./icons.ts";
 
-type Kind = "new-page" | "shortcuts" | "clash";
+type Kind = "new-page" | "shortcuts" | "clash" | "export";
 const veil = el("div");
 veil.id = "fe-modal";
 let shown: Kind | null = null;

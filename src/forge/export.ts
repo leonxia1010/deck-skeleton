@@ -6,13 +6,10 @@ import { ForgeError } from "../pptx/schema.ts";
 import { web } from "./build.ts";
 import type { Deck, Json } from "./deck.ts";
 import { cutOf } from "./flatten.ts";
+import { type Kind, KINDS, type Made, type Order, phrase, type Told } from "./order.ts";
 import { pdf } from "./pdf.ts";
 import { pptx } from "./pptx.ts";
 
-export const KINDS = { pptx: "PPTX", pdf: "PDF", web: "网页" } as const;
-export type Kind = keyof typeof KINDS;
-export type Order = { readonly kind: Kind; readonly version: string; readonly lang: string; readonly withNotes: boolean };
-export type Made = { readonly file: string; readonly ours: string | null; readonly warnings: readonly string[] };
 type Ended = { readonly state: "done"; readonly made: Made } | { readonly state: "failed"; readonly error: string };
 type Job = { readonly kind: Kind; readonly since: number; readonly end: Ended | null };
 type Task = { readonly deck: Deck; readonly order: Order };
@@ -59,15 +56,15 @@ function aside(task: Task): Promise<Ended> {
 export class Exporter {
   private job: Job | null = null;
 
-  start(deck: Deck, order: Order): object {
-    if (this.job?.end === null) throw new DeckError(`正在导出 ${KINDS[this.job.kind]}，好了再导出下一份`);
+  start(deck: Deck, order: Order): Told {
+    if (this.job?.end === null) throw new DeckError(`${phrase("正在导出", this.job.kind)}，好了再导出下一份`);
     const job: Job = { kind: order.kind, since: Date.now(), end: null };
     this.job = job;
     void aside({ deck, order }).then(end => (this.job = { ...job, end }));
     return this.now();
   }
 
-  now(): object {
+  now(): Told {
     if (!this.job) return { state: "idle" };
     const { kind, since, end } = this.job;
     if (end === null) return { state: "running", kind, seconds: Math.floor((Date.now() - since) / 1000) };

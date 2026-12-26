@@ -7,9 +7,9 @@ import type { JsonObject } from "../pptx/schema.ts";
 import { carriesNotes } from "./audience.ts";
 import { applyBaselines, markBaselines } from "./baseline.ts";
 import type { Deck, Raw } from "./deck.ts";
-import type { Made } from "./export.ts";
 import { type Cut, flatten } from "./flatten.ts";
 import { templateOf, untouched } from "./import.ts";
+import type { Made } from "./order.ts";
 import { readyWeb } from "./webblock.ts";
 
 export async function pptx(deck: Deck, view: Cut, langs: readonly string[], say: (line: string) => void, output?: string, assetDirs: readonly string[] = []): Promise<Made[]> {

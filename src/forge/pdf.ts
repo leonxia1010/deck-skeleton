@@ -7,8 +7,8 @@ import { lay } from "../deck/topdf.ts";
 import { purePath } from "../deck/topptx.ts";
 import { assemble } from "./build.ts";
 import { type Deck, DECK_FILE } from "./deck.ts";
-import type { Made } from "./export.ts";
 import type { Cut } from "./flatten.ts";
+import type { Made } from "./order.ts";
 import { SCALE } from "./web/paint.ts";
 
 const POINTS_PER_INCH = 72;

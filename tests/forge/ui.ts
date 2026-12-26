@@ -100,6 +100,9 @@ const WAY_TO = {
   "notes-toggle": VIEW,
   "view-guides": VIEW,
   "snap-toggle": VIEW,
+  "export-pptx": ["menu-export"],
+  "export-pdf": ["menu-export"],
+  "export-web": ["menu-export"],
   "print": ["menu-export"],
   "lang-switch": "bar",
   "audience-switch": "bar",
@@ -174,6 +177,9 @@ const ELSEWHERE = {
   "both-theirs": () => named(CLASH, "用外面的，我改的不要"),
   "both-keep": () => named(CLASH, "都留着，撞上的保存时再问"),
   "both-still-delete": () => named(CLASH, "还是删掉这一页"),
+  "export-go": () => one("#fe-modal.open .fe-foot .fe-main"),
+  "export-notes": () => one("#fe-modal.open .fe-export .fe-check input"),
+  "export-reveal": () => named(all("#fe-exported button"), "在访达里显示"),
   "outside-jump": () => one("#toast.open .fe-way"),
   "find-close": () => one("#fe-find [data-cmd=find-close]"),
   "find-replace-one": () => one("#fe-find [data-cmd=find-replace-one]"),
@@ -270,6 +276,13 @@ export class Ui {
   }
   saveButton(): Promise<string | null> {
     return this.run(`(() => { const s = ${one("#fe-top [data-cmd=save]")}; return s.closest('[hidden]') ? null : s.textContent; })()`);
+  }
+
+  exportDialog(): Promise<{ title: string; facts: string[]; notes: boolean; said: string[]; go: string } | null> {
+    return this.run(`(() => { const box = ${one("#fe-modal.open .fe-box:has(.fe-export)")}, shown = css => [...box.querySelectorAll(css)].filter(n => !n.hidden).map(n => n.textContent); return box && { title: box.querySelector('h3').textContent, facts: shown('.fe-fact'), notes: shown('.fe-check').length > 0, said: shown('.fe-export > :is(.fe-ours, .fe-left)'), go: box.querySelector('.fe-main').textContent }; })()`);
+  }
+  exportEnd(): Promise<string[]> {
+    return this.run(`${all("#fe-exported > *")}.map(n => n.textContent)`);
   }
 
   buttonsSeen(): Promise<string[]> {

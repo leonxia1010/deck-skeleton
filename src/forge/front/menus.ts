@@ -21,7 +21,7 @@ export function pickColour(at: Spot): void {
 export const moreWordsMenu = (at: Spot) => openMenu(at, [tickItem("text-superscript", { icon: "superscript" })]);
 
 const editItems = (): Item[] => (["undo", "redo", "find-open"] as const).map(id => menuItem(id));
-const exportItems = (): Item[] => [menuItem("print")];
+const exportItems = (): Item[] => [...(["export-pptx", "export-pdf", "export-web"] as const).map(id => menuItem(id)), "-", menuItem("print")];
 const viewItems = (): Item[] => [
   tickItem("view-edit"),
   tickItem("view-overview"),
