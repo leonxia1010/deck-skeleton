@@ -5,6 +5,7 @@ import { openClash } from './clash.ts';
 import { clearWarning, say, warn } from './notice.ts';
 import { addMark, redrawSide } from './comments.js';
 import { land, layerName, layerTitle, movePicks, naming, newPage, paint, rows } from './pages.js';
+import { wear } from './worn.ts';
 import { commit, cur, finish, plainOf, rebreak, redraw, step, saveHere } from './text.js';
 import { noteTyped, settleNote } from './page-notes.ts';
 import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
@@ -120,6 +121,7 @@ export function put(r, state) {
   }
   emit();
 }
+export function isLook(o) { return o.op === 'look'; }
 function isRename(o) { return o.op === 'rename'; }
 function makes(o) { return o.op === 'layout-add' || o.op === 'layout-copy'; }
 export function drops(o) { return o.op === 'layout-del'; }
@@ -364,7 +366,7 @@ function travel(from, to, which) {
         if (!inMaster()) go({ at: 'master', layer: { file: DECK_FILE } });
         aim = { layout: makes(o) ? o.value : o.layout };
       }
-    } else showAt(isRename(o) && back ? { file: o.file, layout: o.value } : o, o.lang || host.current().lang);
+    } else if (!isLook(o)) showAt(isRename(o) && back ? { file: o.file, layout: o.value } : o, o.lang || host.current().lang);
     if (back) unstageOps(x); else stageOps(x);
     return true;
   }
@@ -585,6 +587,7 @@ function paintPage(page, at) {
   made.forEach(function (n) { var file = n.getAttribute('data-file'); (stash[file] = stash[file] || {})[n.getAttribute('lang')] = n.cloneNode(false); });
   if (made.length) layPages();
   var painted = [], names = {}, layers = {}, stale = (paintedAt[DECK_FILE] || 0) > at, was = host.current(), here = whereOf(was.el), refit = !stale && fitLayers(fresh);
+  if (page.look && !stale) wear(page.look);
   if (refit && naming) naming(true);
   dropGhost(page.file);
   fresh.forEach(function (fresh) {

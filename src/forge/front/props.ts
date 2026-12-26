@@ -20,6 +20,7 @@ import { readersLabel } from "./readers.ts";
 import { colourNow, commit, cur, plainOf, start, textOf, wordsOf } from "./text.js";
 import { transitionLabel } from "./transitions.ts";
 import { inMaster, ui } from "./ui.ts";
+import { loadStyleSets, styleSets } from "./worn.ts";
 
 type Block = HTMLElement;
 const sheet: HTMLElement = el("div", "fe-props"), layers: HTMLElement = el("div", "fe-layers"), facts: HTMLElement = el("div", "fe-facts"), unfolded = new Set<string>();
@@ -223,11 +224,16 @@ function pageFacts(): HTMLElement {
   ];
   return section(count > 1 ? `这 ${count} 页` : "这一页", rows, el("em", "", `第 ${index + 1} 页，共 ${host.list().length} 页`));
 }
+function styleSet(button: HTMLElement, colour: string): HTMLElement {
+  button.prepend(swatch(colour));
+  return button;
+}
 function deckFacts(): HTMLElement {
-  const { index, lang } = host.current(), { langs } = host.deck, versions = host.versions(), now = host.version();
+  const { index, lang } = host.current(), { langs } = host.deck, versions = host.versions(), now = host.version(), sets = styleSets();
   return section("整份稿", [
     ...(langs.length > 1 ? [row("语言", segment(...langs.map(other => choice("lang-switch", languageName(other), other === lang, () => host.show(index, other)))))] : []),
     ...(versions.length > 1 ? [row("看哪一版", segment(...versions.map(version => choice("audience-switch", versionName(version), version.id === now?.id, () => pickVersion(version.id)))))] : []),
+    ...(sets.length ? [row("风格", segment(...sets.map(({ title, colors, on, put }) => styleSet(choice(null, title, on, put), colors.accent1!))))] : []),
   ]);
 }
 
@@ -389,6 +395,7 @@ function showGeometry(box: readonly number[] | null): void {
 }
 
 export function mountProps(): void {
+  void loadStyleSets().then(() => ui.side === "format" && sheet.isConnected && draw());
   document.addEventListener("deck:dirty", () => ui.side === "format" && sheet.isConnected && draw());
   document.addEventListener("selectionchange", () => cur && ui.side === "format" && sheet.isConnected && showColour());
 }

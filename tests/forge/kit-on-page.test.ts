@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { cleanUp, hasChrome, REPO, spawn, until } from "../harness.ts";
 import { block, Hands, META, type Point, read, SHIFT } from "./hands.ts";
 import { imported } from "./imported.ts";
-import { DECK } from "./service.ts";
+import { DECK, rewrite } from "./service.ts";
 
 const COMPONENTS = ["文字盒", "数字卡", "时间线", "流程", "报价表", "引语"], PAGE = "02-summary";
 const CLEAN = "版面查完：没有字超出框、叠住、超出画布的";
@@ -37,8 +37,10 @@ async function undoSaved(what: string): Promise<void> {
   await until("历史列出来", () => hands.ui.historyHas(what));
   await hands.ui.command("history-undo-one", what);
 }
+const accents = (): Promise<string[]> => hands.run(`[...new Set([...document.querySelectorAll('.slide:not(.old)')].map(n => getComputedStyle(n).getPropertyValue('--accent1').trim().toUpperCase()))]`);
+const inkOf = (id: string): Promise<string> => hands.run(`getComputedStyle(window.DECK.current().el.querySelector('.b[data-id="${id}"] [data-r]')).color`);
 
-describe.skipIf(!hasChrome())("在页面上放组件（真浏览器）", () => {
+describe.skipIf(!hasChrome())("在页面上放组件、换风格（真浏览器）", () => {
   beforeAll(async () => {
     hands = await Hands.open();
   });
@@ -125,6 +127,36 @@ describe.skipIf(!hasChrome())("在页面上放组件（真浏览器）", () => {
     });
   });
 
+  test("换风格：点了马上换颜色，还在这一页，没存时文件不动；⌘Z 换回来；存下只有 deck.forge 变，不刷新；在历史里撤掉一个字节不差", () =>
+    hands.withDeck(async dir => {
+      const before = sources(dir);
+      await hands.go("summary");
+      await until("风格列出来", async () => (await hands.ui.styleSets()).length > 0);
+      expect(await hands.ui.styleSets()).toEqual(["墨绿 ✓", "深蓝", "黑白"]);
+      const ink = await inkOf("c1-fig");
+      await hands.ui.putStyleSet("深蓝");
+      await until("换成深蓝", async () => (await accents()).join() === "#1F4E79");
+      await hands.settled();
+      expect([await hands.ui.styleSets(), await hands.unsaved(), await hands.here(), await hands.ui.inMaster()]).toEqual([["墨绿", "深蓝 ✓", "黑白"], 1, "summary", false]);
+      expect(sources(dir)).toEqual(before);
+      await hands.key("z", META);
+      await until("换回墨绿", async () => (await accents()).join() === "#2F6B4F");
+      await hands.settled();
+      expect([await hands.ui.styleSets(), await hands.unsaved(), await hands.here(), await hands.ui.inMaster()]).toEqual([["墨绿 ✓", "深蓝", "黑白"], 0, "summary", false]);
+      await hands.ui.putStyleSet("黑白");
+      await until("数字用了红色", async () => (await inkOf("c1-fig")) === "rgb(200, 55, 45)");
+      await hands.settled();
+      await save();
+      const after = sources(dir);
+      expect(Object.keys(after).filter(file => after[file] !== before[file])).toEqual([DECK]);
+      expect(await hands.run(`window.oldPage`)).toBe(true);
+      expect(await accents()).toEqual(["#262626"]);
+      await undoSaved("换成「黑白」风格");
+      await until("文件回到原样", async () => Bun.deepEquals(sources(dir), before));
+      await until("页面也换回来", async () => (await accents()).join() === "#2F6B4F" && (await inkOf("c1-fig")) === ink);
+      expect([await hands.here(), await hands.ui.inMaster(), await hands.ui.styleSets()]).toEqual(["summary", false, ["墨绿 ✓", "深蓝", "黑白"]]);
+    }));
+
   test("右边开着属性面板，窗口窄到 1106，下面的工具条也不会压到面板底下", () =>
     hands.withDeck(async () => {
       try {
@@ -137,4 +169,17 @@ describe.skipIf(!hasChrome())("在页面上放组件（真浏览器）", () => {
         await hands.size(1280, 900);
       }
     }));
+
+  test("手动改过一个主题色，三套都不标；放弃没存的改动，颜色回到文件里的", () =>
+    hands.withDeck(async () => {
+      await until("风格列出来", async () => (await hands.ui.styleSets()).length > 0);
+      expect([await hands.ui.styleSets(), await accents()]).toEqual([["墨绿", "深蓝", "黑白"], ["#7A1FA2"]]);
+      await hands.ui.putStyleSet("墨绿");
+      await until("换成墨绿", async () => (await accents()).join() === "#2F6B4F");
+      await hands.settled();
+      expect(await hands.ui.styleSets()).toEqual(["墨绿 ✓", "深蓝", "黑白"]);
+      await hands.run(`window.DECK.ed.discard()`);
+      await until("颜色回来", async () => (await accents()).join() === "#7A1FA2");
+      expect(await hands.ui.styleSets()).toEqual(["墨绿", "深蓝", "黑白"]);
+    }, dir => rewrite(dir, DECK, d => (d.theme.colors.accent1 = "#7A1FA2"))));
 });
