@@ -8,6 +8,7 @@ export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is:
   const playing: Animation[] = [], undo: (() => void)[] = [];
   const sources = new Map<string, number>();
   const PAINTS = ["fill", "stroke", "strokeWidth", "strokeDasharray", "fillOpacity"] as const;
+  const ENDS = ["marker-start", "marker-end"] as const;
 
   function play(el: Element, first: Keyframe, last: Keyframe): void {
     playing.push(el.animate([first, last], { duration: ms, easing: "cubic-bezier(.45,0,.25,1)" }));
@@ -77,7 +78,16 @@ export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is:
   const path = (node: Element) => (node.tagName === "line" ? `M${node.getAttribute("x1")},${node.getAttribute("y1")} L${node.getAttribute("x2")},${node.getAttribute("y2")}` : node.getAttribute("d") ?? "");
   function kindOf(node: Element): string {
     const style = getComputedStyle(node), paint = (value: string) => (value === "none" ? "none" : value.startsWith("url") ? "url" : "colour");
-    return [path(node).replace(/e-?\d/g, "").replace(/[^a-z]/gi, ""), paint(style.fill), paint(style.stroke), ...["marker-start", "marker-end"].map(name => node.hasAttribute(name))].join(" ");
+    return [path(node).replace(/e-?\d/g, "").replace(/[^a-z]/gi, ""), paint(style.fill), paint(style.stroke), ...ENDS.map(name => node.hasAttribute(name))].join(" ");
+  }
+  const paints = (el: Element) => Object.fromEntries(PAINTS.map(name => [name, getComputedStyle(el)[name]]));
+  const headOf = (svg: Element, line: Element, end: string) => svg.querySelector<SVGMarkerElement>(`marker[id="${/#([^)]+)/.exec(line.getAttribute(end) ?? "")?.[1]}"]`);
+  function reshapeHead(was: SVGMarkerElement | null, now: SVGMarkerElement | null): void {
+    const [old, shape] = [was, now].map(head => head?.firstElementChild);
+    if (!was || !now || !old || !shape || old.tagName !== shape.tagName || path(old) !== path(shape)) return;
+    const at = (head: SVGMarkerElement, scale: number) => `translate(${now.getAttribute("refX")}px,${now.getAttribute("refY")}px) scale(${scale}) translate(${-number(head.getAttribute("refX")!)}px,${-number(head.getAttribute("refY")!)}px)`;
+    const wide = (head: SVGMarkerElement) => number(head.getAttribute("markerWidth")!);
+    play(shape, { ...paints(old), transform: at(was, ratio(wide(was), wide(now))) }, { ...paints(shape), transform: at(now, 1) });
   }
   function reshape(a: SVGElement, b: SVGElement): boolean {
     const [olds, news] = [a, b].map(svg => [...svg.children].filter(node => node.tagName !== "defs")) as [Element[], Element[]];
@@ -86,7 +96,6 @@ export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is:
     const [ax, ay] = corner(a), [bx, by] = corner(b);
     play(b, { translate: `${ax - bx}px ${ay - by}px`, filter: getComputedStyle(a).filter }, { translate: "0px 0px", filter: getComputedStyle(b).filter });
     news.forEach((node, k) => {
-      const paints = (el: Element) => Object.fromEntries(PAINTS.map(name => [name, getComputedStyle(el)[name]]));
       const first = { d: `path("${path(olds[k]!)}")`, ...paints(olds[k]!) }, last = { d: `path("${path(node)}")`, ...paints(node) };
       let drawn = node;
       if (node.tagName === "line") {
@@ -98,6 +107,7 @@ export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is:
         undo.push(() => drawn.remove());
       }
       play(drawn, first, last);
+      for (const end of ENDS) reshapeHead(headOf(a, olds[k]!, end), headOf(b, node, end));
     });
     return true;
   }

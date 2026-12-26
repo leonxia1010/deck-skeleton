@@ -261,6 +261,30 @@ describe.skipIf(!hasChrome())("网页放映：平滑切换（真浏览器）", (
     expect([await places("card"), await run(`T.seen('card')`)]).toEqual([[[100, 100, 50, 50]], 0]);
   });
 
+  test("带箭头的线变色、变粗：箭头和线身一起从旧样子变到新样子", async () => {
+    const row = (y: number, colour: string, width: number) => ["triangle", "stealth", "arrow", "diamond", "oval"].map((end, k): Raw => ({ id: end, line: `100,${y + 60 * k}->300,${y + 60 * k}`, stroke: colour, line_width: width, line_ends: [end, end] }));
+    await open(deck({ "01-a": page(row(40, "#FF0000", 2)), "02-b": page(row(140, "#0000FF", 6), MORPH) }));
+    await run(`T.key('ArrowRight')`);
+    const looks = `[...document.querySelectorAll('.slide.on .b:not(.fz-ghost)')].map(b => {
+      const paint = n => { const s = getComputedStyle(n); return (s.stroke === 'none' ? s.fill : s.stroke).replace(/\\.\\d+/g, ''); }, svg = b.querySelector('svg.g'), body = [...svg.querySelectorAll(':scope > path')].pop();
+      const wide = n => { const m = n.closest('marker'), scale = new DOMMatrix(getComputedStyle(n).transform).a; return Math.round(m.markerWidth.baseVal.value * scale / parseFloat(getComputedStyle(body).strokeWidth) * 10); };
+      return { id: b.dataset.id, body: paint(body), heads: [...svg.querySelectorAll('marker > *')].map(n => paint(n)), wide: [...svg.querySelectorAll('marker > *')].map(wide) };
+    })`;
+    for (const [at, colour] of [[0, "rgb(255, 0, 0)"], [500, null], [999.99, "rgb(0, 0, 255)"]] as const) {
+      await run(`T.at(${at})`);
+      const seen = (await run(looks)) as { id: string; body: string; heads: string[]; wide: number[] }[];
+      expect(seen.length).toBe(5);
+      for (const { body, heads, wide } of seen) {
+        expect(heads).toEqual([body, body]);
+        if (colour) expect(body).toBe(colour);
+        else expect(["rgb(255, 0, 0)", "rgb(0, 0, 255)"]).not.toContain(body);
+        expect(wide).toEqual(Array(2).fill(seen[0]!.wide[0]));
+      }
+    }
+    await run(`T.end()`);
+    await until("放完", () => run(`T.left() === 0`));
+  });
+
   test("系统设了减少动效就直接换；跳着翻页不滑；放到一半开总览，看到的是放完的样子", async () => {
     await open(deck({ ...PAIR, "03-c": page([box("card", [0, 0, 50, 50])], MORPH) }));
     await motion("reduce");
