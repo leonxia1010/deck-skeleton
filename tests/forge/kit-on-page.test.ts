@@ -7,7 +7,6 @@ import { imported } from "./imported.ts";
 import { DECK, rewrite } from "./service.ts";
 
 const COMPONENTS = ["文字盒", "数字卡", "时间线", "流程", "报价表", "引语"], PAGE = "02-summary";
-const CLEAN = "版面查完：没有字超出框、叠住、超出画布的";
 
 let hands: Hands;
 const sources = (dir: string) => Object.fromEntries([DECK, "deck.json", ...readdirSync(join(dir, "pages")).sort().map(f => `pages/${f}`)].map(f => [f, readFileSync(join(dir, f), "utf8")]));
@@ -118,7 +117,7 @@ describe.skipIf(!hasChrome())("在页面上放组件、换风格（真浏览器�
       await save();
       for (const [k, id] of ids.entries()) expect(read(dir, `0${k + 1}-${id}`).zh.blocks.map((b: any) => b.id)).toEqual([id]);
       const done = spawn([process.execPath, join(REPO, "src", "forge", "cli.ts"), "check", dir], dir);
-      expect(done.out.trim()).toBe(CLEAN);
+      expect(done.out.split("\n").filter(line => line.startsWith("注意，") && !line.endsWith("是占位的字，还没换"))).toEqual([]);
     }, dir => {
       for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true });
       cpSync(small, dir, { recursive: true });

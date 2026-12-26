@@ -10,7 +10,7 @@ const COVERED = { merged: true };
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 const same = (a: Json | undefined, b: Json | undefined) => JSON.stringify(a) === JSON.stringify(b);
-const cellsIn = (row: Json | undefined): List => (Array.isArray(row) ? row : isRaw(row) && Array.isArray(row.tr) ? row.tr : []);
+export const cellsIn = (row: Json | undefined): List => (Array.isArray(row) ? row : isRaw(row) && Array.isArray(row.tr) ? row.tr : []);
 const isEmpty = (v: Json) => (isRaw(v) ? (v.runs ?? v.text ?? "") : v) === "";
 
 export const isLines = (v: Json | undefined): v is Json[] => Array.isArray(v) && !(v.length > 0 && v.every(x => typeof x === "number"));

@@ -1,0 +1,4108 @@
+ppt/charts/chart1.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<c:date1904 val="0"/>
+<c:chart>
+<c:autoTitleDeleted val="1"/>
+<c:plotArea>
+<c:barChart>
+<c:barDir val="col"/>
+<c:grouping val="clustered"/>
+<c:varyColors val="0"/>
+<c:ser>
+<c:idx val="0"/>
+<c:order val="0"/>
+<c:tx>
+<c:strRef>
+<c:f>Sheet1!$B$1</c:f>
+<c:strCache>
+<c:ptCount val="1"/>
+<c:pt idx="0">
+<c:v>去年</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:tx>
+<c:spPr>
+<a:solidFill>
+<a:schemeClr val="tx2">
+<a:alpha val="40000"/>
+</a:schemeClr>
+</a:solidFill>
+</c:spPr>
+<c:invertIfNegative val="0"/>
+<c:cat>
+<c:strRef>
+<c:f>Sheet1!$A$2:$A$4</c:f>
+<c:strCache>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>一季度</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>二季度</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>三季度</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:cat>
+<c:val>
+<c:numRef>
+<c:f>Sheet1!$B$2:$B$4</c:f>
+<c:numCache>
+<c:formatCode>0.0</c:formatCode>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>8.2</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>9.1</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>10.0</c:v>
+</c:pt>
+</c:numCache>
+</c:numRef>
+</c:val>
+</c:ser>
+<c:ser>
+<c:idx val="1"/>
+<c:order val="1"/>
+<c:tx>
+<c:strRef>
+<c:f>Sheet1!$C$1</c:f>
+<c:strCache>
+<c:ptCount val="1"/>
+<c:pt idx="0">
+<c:v>今年</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:tx>
+<c:invertIfNegative val="0"/>
+<c:dPt>
+<c:idx val="2"/>
+<c:spPr>
+<a:solidFill>
+<a:schemeClr val="accent4"/>
+</a:solidFill>
+</c:spPr>
+</c:dPt>
+<c:dLbls>
+<c:numFmt formatCode="0.0" sourceLinked="0"/>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr/>
+</a:pPr>
+</a:p>
+</c:txPr>
+<c:dLblPos val="outEnd"/>
+<c:showLegendKey val="0"/>
+<c:showVal val="1"/>
+<c:showCatName val="0"/>
+<c:showSerName val="0"/>
+<c:showPercent val="0"/>
+<c:showBubbleSize val="0"/>
+<c:showLeaderLines val="1"/>
+</c:dLbls>
+<c:cat>
+<c:strRef>
+<c:f>Sheet1!$A$2:$A$4</c:f>
+<c:strCache>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>一季度</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>二季度</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>三季度</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:cat>
+<c:val>
+<c:numRef>
+<c:f>Sheet1!$C$2:$C$4</c:f>
+<c:numCache>
+<c:formatCode>0.0</c:formatCode>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>9.0</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>11.4</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>14.0</c:v>
+</c:pt>
+</c:numCache>
+</c:numRef>
+</c:val>
+</c:ser>
+<c:axId val="100001"/>
+<c:axId val="100002"/>
+</c:barChart>
+<c:catAx>
+<c:axId val="100001"/>
+<c:scaling>
+<c:orientation val="minMax"/>
+</c:scaling>
+<c:delete val="0"/>
+<c:axPos val="b"/>
+<c:majorTickMark val="out"/>
+<c:minorTickMark val="none"/>
+<c:tickLblPos val="nextTo"/>
+<c:crossAx val="100002"/>
+<c:crosses val="autoZero"/>
+<c:auto val="1"/>
+<c:lblAlgn val="ctr"/>
+<c:lblOffset val="100"/>
+<c:noMultiLvlLbl val="0"/>
+</c:catAx>
+<c:valAx>
+<c:axId val="100002"/>
+<c:scaling/>
+<c:delete val="0"/>
+<c:axPos val="l"/>
+<c:majorTickMark val="out"/>
+<c:minorTickMark val="none"/>
+<c:tickLblPos val="nextTo"/>
+<c:crossAx val="100001"/>
+<c:crosses val="autoZero"/>
+</c:valAx>
+</c:plotArea>
+<c:legend>
+<c:legendPos val="b"/>
+<c:overlay val="0"/>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr/>
+</a:pPr>
+</a:p>
+</c:txPr>
+</c:legend>
+<c:dispBlanksAs val="gap"/>
+</c:chart>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr sz="1000">
+<a:solidFill>
+<a:schemeClr val="tx2"/>
+</a:solidFill>
+</a:defRPr>
+</a:pPr>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</c:txPr>
+<c:externalData r:id="rId1">
+<c:autoUpdate val="0"/>
+</c:externalData>
+</c:chartSpace>
+
+ppt/charts/chart2.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<c:date1904 val="0"/>
+<c:chart>
+<c:autoTitleDeleted val="1"/>
+<c:plotArea>
+<c:lineChart>
+<c:grouping val="standard"/>
+<c:varyColors val="0"/>
+<c:ser>
+<c:idx val="0"/>
+<c:order val="0"/>
+<c:tx>
+<c:strRef>
+<c:f>Sheet1!$B$1</c:f>
+<c:strCache>
+<c:ptCount val="1"/>
+<c:pt idx="0">
+<c:v>去年</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:tx>
+<c:marker>
+<c:symbol val="circle"/>
+<c:size val="5"/>
+<c:spPr>
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+<a:ln w="9525">
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:ln>
+</c:spPr>
+</c:marker>
+<c:cat>
+<c:strRef>
+<c:f>Sheet1!$A$2:$A$4</c:f>
+<c:strCache>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>一季度</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>二季度</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>三季度</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:cat>
+<c:val>
+<c:numRef>
+<c:f>Sheet1!$B$2:$B$4</c:f>
+<c:numCache>
+<c:formatCode>0.0</c:formatCode>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>8.2</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>9.1</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>10.0</c:v>
+</c:pt>
+</c:numCache>
+</c:numRef>
+</c:val>
+<c:smooth val="0"/>
+</c:ser>
+<c:ser>
+<c:idx val="1"/>
+<c:order val="1"/>
+<c:tx>
+<c:strRef>
+<c:f>Sheet1!$C$1</c:f>
+<c:strCache>
+<c:ptCount val="1"/>
+<c:pt idx="0">
+<c:v>今年</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:tx>
+<c:marker>
+<c:symbol val="none"/>
+</c:marker>
+<c:cat>
+<c:strRef>
+<c:f>Sheet1!$A$2:$A$4</c:f>
+<c:strCache>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>一季度</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>二季度</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>三季度</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:cat>
+<c:val>
+<c:numRef>
+<c:f>Sheet1!$C$2:$C$4</c:f>
+<c:numCache>
+<c:formatCode>0.0</c:formatCode>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>9.0</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>11.4</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>14.0</c:v>
+</c:pt>
+</c:numCache>
+</c:numRef>
+</c:val>
+<c:smooth val="0"/>
+</c:ser>
+<c:marker val="1"/>
+<c:smooth val="0"/>
+<c:axId val="100001"/>
+<c:axId val="100002"/>
+</c:lineChart>
+<c:catAx>
+<c:axId val="100001"/>
+<c:scaling>
+<c:orientation val="minMax"/>
+</c:scaling>
+<c:delete val="0"/>
+<c:axPos val="b"/>
+<c:majorTickMark val="out"/>
+<c:minorTickMark val="none"/>
+<c:tickLblPos val="nextTo"/>
+<c:crossAx val="100002"/>
+<c:crosses val="autoZero"/>
+<c:auto val="1"/>
+<c:lblAlgn val="ctr"/>
+<c:lblOffset val="100"/>
+<c:noMultiLvlLbl val="0"/>
+</c:catAx>
+<c:valAx>
+<c:axId val="100002"/>
+<c:scaling/>
+<c:delete val="0"/>
+<c:axPos val="l"/>
+<c:majorTickMark val="out"/>
+<c:minorTickMark val="none"/>
+<c:tickLblPos val="nextTo"/>
+<c:crossAx val="100001"/>
+<c:crosses val="autoZero"/>
+</c:valAx>
+</c:plotArea>
+<c:legend>
+<c:legendPos val="r"/>
+<c:layout/>
+<c:overlay val="0"/>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr/>
+</a:pPr>
+</a:p>
+</c:txPr>
+</c:legend>
+<c:plotVisOnly val="1"/>
+<c:dispBlanksAs val="gap"/>
+<c:showDLblsOverMax val="0"/>
+</c:chart>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr sz="1000">
+<a:solidFill>
+<a:schemeClr val="tx2"/>
+</a:solidFill>
+</a:defRPr>
+</a:pPr>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</c:txPr>
+<c:externalData r:id="rId1">
+<c:autoUpdate val="0"/>
+</c:externalData>
+</c:chartSpace>
+
+ppt/charts/chart3.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<c:date1904 val="0"/>
+<c:roundedCorners val="0"/>
+<c:chart>
+<c:autoTitleDeleted val="1"/>
+<c:plotArea>
+<c:layout/>
+<c:areaChart>
+<c:grouping val="standard"/>
+<c:varyColors val="0"/>
+<c:ser>
+<c:idx val="0"/>
+<c:order val="0"/>
+<c:tx>
+<c:strRef>
+<c:f>Sheet1!$B$1</c:f>
+<c:strCache>
+<c:ptCount val="1"/>
+<c:pt idx="0">
+<c:v>去年</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:tx>
+<c:cat>
+<c:strRef>
+<c:f>Sheet1!$A$2:$A$4</c:f>
+<c:strCache>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>一季度</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>二季度</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>三季度</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:cat>
+<c:val>
+<c:numRef>
+<c:f>Sheet1!$B$2:$B$4</c:f>
+<c:numCache>
+<c:formatCode>General</c:formatCode>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>8.2</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>9.1</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>10.0</c:v>
+</c:pt>
+</c:numCache>
+</c:numRef>
+</c:val>
+</c:ser>
+<c:ser>
+<c:idx val="1"/>
+<c:order val="1"/>
+<c:tx>
+<c:strRef>
+<c:f>Sheet1!$C$1</c:f>
+<c:strCache>
+<c:ptCount val="1"/>
+<c:pt idx="0">
+<c:v>今年</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:tx>
+<c:cat>
+<c:strRef>
+<c:f>Sheet1!$A$2:$A$4</c:f>
+<c:strCache>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>一季度</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>二季度</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>三季度</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:cat>
+<c:val>
+<c:numRef>
+<c:f>Sheet1!$C$2:$C$4</c:f>
+<c:numCache>
+<c:formatCode>General</c:formatCode>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>9.0</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>11.4</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>14.0</c:v>
+</c:pt>
+</c:numCache>
+</c:numRef>
+</c:val>
+</c:ser>
+<c:dLbls>
+<c:showLegendKey val="0"/>
+<c:showVal val="0"/>
+<c:showCatName val="0"/>
+<c:showSerName val="0"/>
+<c:showPercent val="0"/>
+<c:showBubbleSize val="0"/>
+</c:dLbls>
+<c:axId val="100001"/>
+<c:axId val="100002"/>
+</c:areaChart>
+<c:catAx>
+<c:axId val="100001"/>
+<c:scaling>
+<c:orientation val="minMax"/>
+</c:scaling>
+<c:delete val="0"/>
+<c:axPos val="b"/>
+<c:numFmt formatCode="General" sourceLinked="1"/>
+<c:majorTickMark val="out"/>
+<c:minorTickMark val="none"/>
+<c:tickLblPos val="nextTo"/>
+<c:crossAx val="100002"/>
+<c:crosses val="autoZero"/>
+<c:auto val="1"/>
+<c:lblAlgn val="ctr"/>
+<c:lblOffset val="100"/>
+<c:noMultiLvlLbl val="0"/>
+</c:catAx>
+<c:valAx>
+<c:axId val="100002"/>
+<c:scaling>
+<c:orientation val="minMax"/>
+</c:scaling>
+<c:delete val="0"/>
+<c:axPos val="l"/>
+<c:numFmt formatCode="General" sourceLinked="1"/>
+<c:majorTickMark val="out"/>
+<c:minorTickMark val="none"/>
+<c:tickLblPos val="nextTo"/>
+<c:crossAx val="100001"/>
+<c:crosses val="autoZero"/>
+<c:crossBetween val="midCat"/>
+</c:valAx>
+</c:plotArea>
+<c:legend>
+<c:legendPos val="r"/>
+<c:layout/>
+<c:overlay val="0"/>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr/>
+</a:pPr>
+</a:p>
+</c:txPr>
+</c:legend>
+<c:plotVisOnly val="1"/>
+<c:dispBlanksAs val="zero"/>
+<c:showDLblsOverMax val="0"/>
+</c:chart>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr sz="1000">
+<a:solidFill>
+<a:schemeClr val="tx2"/>
+</a:solidFill>
+</a:defRPr>
+</a:pPr>
+<a:endParaRPr/>
+</a:p>
+</c:txPr>
+<c:externalData r:id="rId1">
+<c:autoUpdate val="0"/>
+</c:externalData>
+</c:chartSpace>
+
+ppt/charts/chart4.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<c:date1904 val="0"/>
+<c:chart>
+<c:autoTitleDeleted val="1"/>
+<c:plotArea>
+<c:barChart>
+<c:barDir val="bar"/>
+<c:grouping val="stacked"/>
+<c:varyColors val="0"/>
+<c:ser>
+<c:idx val="0"/>
+<c:order val="0"/>
+<c:tx>
+<c:strRef>
+<c:f>Sheet1!$B$1</c:f>
+<c:strCache>
+<c:ptCount val="1"/>
+<c:pt idx="0">
+<c:v>去年</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:tx>
+<c:invertIfNegative val="0"/>
+<c:cat>
+<c:strRef>
+<c:f>Sheet1!$A$2:$A$4</c:f>
+<c:strCache>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>一季度</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>二季度</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>三季度</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:cat>
+<c:val>
+<c:numRef>
+<c:f>Sheet1!$B$2:$B$4</c:f>
+<c:numCache>
+<c:formatCode>0.0</c:formatCode>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>8.2</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>9.1</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>10.0</c:v>
+</c:pt>
+</c:numCache>
+</c:numRef>
+</c:val>
+</c:ser>
+<c:ser>
+<c:idx val="1"/>
+<c:order val="1"/>
+<c:tx>
+<c:strRef>
+<c:f>Sheet1!$C$1</c:f>
+<c:strCache>
+<c:ptCount val="1"/>
+<c:pt idx="0">
+<c:v>今年</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:tx>
+<c:invertIfNegative val="0"/>
+<c:cat>
+<c:strRef>
+<c:f>Sheet1!$A$2:$A$4</c:f>
+<c:strCache>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>一季度</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>二季度</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>三季度</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:cat>
+<c:val>
+<c:numRef>
+<c:f>Sheet1!$C$2:$C$4</c:f>
+<c:numCache>
+<c:formatCode>0.0</c:formatCode>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>9.0</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>11.4</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>14.0</c:v>
+</c:pt>
+</c:numCache>
+</c:numRef>
+</c:val>
+</c:ser>
+<c:overlap val="100"/>
+<c:axId val="100001"/>
+<c:axId val="100002"/>
+</c:barChart>
+<c:catAx>
+<c:axId val="100001"/>
+<c:scaling>
+<c:orientation val="minMax"/>
+</c:scaling>
+<c:delete val="0"/>
+<c:axPos val="l"/>
+<c:majorTickMark val="out"/>
+<c:minorTickMark val="none"/>
+<c:tickLblPos val="nextTo"/>
+<c:crossAx val="100002"/>
+<c:crosses val="autoZero"/>
+<c:auto val="1"/>
+<c:lblAlgn val="ctr"/>
+<c:lblOffset val="100"/>
+<c:noMultiLvlLbl val="0"/>
+</c:catAx>
+<c:valAx>
+<c:axId val="100002"/>
+<c:scaling/>
+<c:delete val="0"/>
+<c:axPos val="b"/>
+<c:majorTickMark val="out"/>
+<c:minorTickMark val="none"/>
+<c:tickLblPos val="nextTo"/>
+<c:crossAx val="100001"/>
+<c:crosses val="autoZero"/>
+</c:valAx>
+</c:plotArea>
+<c:legend>
+<c:overlay val="0"/>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr/>
+</a:pPr>
+</a:p>
+</c:txPr>
+</c:legend>
+<c:dispBlanksAs val="gap"/>
+</c:chart>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr sz="1000">
+<a:solidFill>
+<a:schemeClr val="tx2"/>
+</a:solidFill>
+</a:defRPr>
+</a:pPr>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</c:txPr>
+<c:externalData r:id="rId1">
+<c:autoUpdate val="0"/>
+</c:externalData>
+</c:chartSpace>
+
+ppt/charts/chart5.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<c:chart>
+<c:autoTitleDeleted val="1"/>
+<c:plotArea>
+<c:pieChart>
+<c:varyColors val="1"/>
+<c:ser>
+<c:idx val="0"/>
+<c:order val="0"/>
+<c:tx>
+<c:strRef>
+<c:f>Sheet1!$B$1</c:f>
+<c:strCache>
+<c:ptCount val="1"/>
+<c:pt idx="0">
+<c:v>今年</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:tx>
+<c:dLbls>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr/>
+</a:pPr>
+</a:p>
+</c:txPr>
+<c:showLegendKey val="0"/>
+<c:showVal val="1"/>
+<c:showCatName val="0"/>
+<c:showSerName val="0"/>
+<c:showPercent val="0"/>
+<c:showBubbleSize val="0"/>
+<c:showLeaderLines val="1"/>
+</c:dLbls>
+<c:cat>
+<c:strRef>
+<c:f>Sheet1!$A$2:$A$4</c:f>
+<c:strCache>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>一季度</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>二季度</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>三季度</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:cat>
+<c:val>
+<c:numRef>
+<c:f>Sheet1!$B$2:$B$4</c:f>
+<c:numCache>
+<c:formatCode>0.0</c:formatCode>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>9.0</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>11.4</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>14.0</c:v>
+</c:pt>
+</c:numCache>
+</c:numRef>
+</c:val>
+</c:ser>
+</c:pieChart>
+</c:plotArea>
+<c:legend>
+<c:overlay val="0"/>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr/>
+</a:pPr>
+</a:p>
+</c:txPr>
+</c:legend>
+<c:dispBlanksAs val="gap"/>
+</c:chart>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr sz="1000">
+<a:solidFill>
+<a:schemeClr val="tx2"/>
+</a:solidFill>
+</a:defRPr>
+</a:pPr>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</c:txPr>
+<c:externalData r:id="rId1">
+<c:autoUpdate val="0"/>
+</c:externalData>
+</c:chartSpace>
+
+ppt/charts/chart6.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<c:date1904 val="0"/>
+<c:roundedCorners val="0"/>
+<c:chart>
+<c:autoTitleDeleted val="1"/>
+<c:plotArea>
+<c:layout/>
+<c:doughnutChart>
+<c:varyColors val="1"/>
+<c:ser>
+<c:idx val="0"/>
+<c:order val="0"/>
+<c:tx>
+<c:strRef>
+<c:f>Sheet1!$B$1</c:f>
+<c:strCache>
+<c:ptCount val="1"/>
+<c:pt idx="0">
+<c:v>去年</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:tx>
+<c:cat>
+<c:strRef>
+<c:f>Sheet1!$A$2:$A$4</c:f>
+<c:strCache>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>一季度</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>二季度</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>三季度</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:cat>
+<c:val>
+<c:numRef>
+<c:f>Sheet1!$B$2:$B$4</c:f>
+<c:numCache>
+<c:formatCode>0.0</c:formatCode>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>8.2</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>9.1</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>10.0</c:v>
+</c:pt>
+</c:numCache>
+</c:numRef>
+</c:val>
+</c:ser>
+<c:ser>
+<c:idx val="1"/>
+<c:order val="1"/>
+<c:tx>
+<c:strRef>
+<c:f>Sheet1!$C$1</c:f>
+<c:strCache>
+<c:ptCount val="1"/>
+<c:pt idx="0">
+<c:v>今年</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:tx>
+<c:cat>
+<c:strRef>
+<c:f>Sheet1!$A$2:$A$4</c:f>
+<c:strCache>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>一季度</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>二季度</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>三季度</c:v>
+</c:pt>
+</c:strCache>
+</c:strRef>
+</c:cat>
+<c:val>
+<c:numRef>
+<c:f>Sheet1!$C$2:$C$4</c:f>
+<c:numCache>
+<c:formatCode>0.0</c:formatCode>
+<c:ptCount val="3"/>
+<c:pt idx="0">
+<c:v>9.0</c:v>
+</c:pt>
+<c:pt idx="1">
+<c:v>11.4</c:v>
+</c:pt>
+<c:pt idx="2">
+<c:v>14.0</c:v>
+</c:pt>
+</c:numCache>
+</c:numRef>
+</c:val>
+</c:ser>
+<c:dLbls>
+<c:showLegendKey val="0"/>
+<c:showVal val="0"/>
+<c:showCatName val="0"/>
+<c:showSerName val="0"/>
+<c:showPercent val="0"/>
+<c:showBubbleSize val="0"/>
+<c:showLeaderLines val="1"/>
+</c:dLbls>
+<c:firstSliceAng val="0"/>
+<c:holeSize val="50"/>
+</c:doughnutChart>
+</c:plotArea>
+<c:legend>
+<c:legendPos/>
+<c:layout/>
+<c:overlay val="0"/>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr/>
+</a:pPr>
+</a:p>
+</c:txPr>
+</c:legend>
+<c:plotVisOnly val="1"/>
+<c:dispBlanksAs val="gap"/>
+<c:showDLblsOverMax val="0"/>
+</c:chart>
+<c:txPr>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:pPr>
+<a:defRPr sz="1000">
+<a:solidFill>
+<a:schemeClr val="tx2"/>
+</a:solidFill>
+</a:defRPr>
+</a:pPr>
+<a:endParaRPr/>
+</a:p>
+</c:txPr>
+<c:externalData r:id="rId1">
+<c:autoUpdate val="0"/>
+</c:externalData>
+</c:chartSpace>
+
+ppt/notesSlides/notesSlide1.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<p:cSld>
+<p:spTree>
+<p:nvGrpSpPr>
+<p:cNvPr id="1" name=""/>
+<p:cNvGrpSpPr/>
+<p:nvPr/>
+</p:nvGrpSpPr>
+<p:grpSpPr>
+<a:xfrm>
+<a:off x="0" y="0"/>
+<a:ext cx="0" cy="0"/>
+<a:chOff x="0" y="0"/>
+<a:chExt cx="0" cy="0"/>
+</a:xfrm>
+</p:grpSpPr>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="2" name="Slide Image Placeholder 1"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="sldImg" idx="2"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr/>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="3" name="Notes Placeholder 2"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="body" idx="3" sz="quarter"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr/>
+<p:txBody>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:r>
+<a:rPr lang="zh-CN" altLang="en-US"/>
+<a:t>客户问起再讲。</a:t>
+</a:r>
+</a:p>
+<a:p>
+<a:r>
+<a:rPr lang="zh-CN" altLang="en-US"/>
+<a:t>成本只对内讲。</a:t>
+</a:r>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="4" name="Slide Number Placeholder 3"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="sldNum" idx="5" sz="quarter"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr/>
+</p:sp>
+</p:spTree>
+</p:cSld>
+<p:clrMapOvr>
+<a:masterClrMapping/>
+</p:clrMapOvr>
+</p:notes>
+
+ppt/slideLayouts/slideLayout12.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+<p:cSld name="内页">
+<p:bg>
+<p:bgPr>
+<a:solidFill>
+<a:srgbClr val="F7F7F7"/>
+</a:solidFill>
+<a:effectLst/>
+</p:bgPr>
+</p:bg>
+<p:spTree>
+<p:nvGrpSpPr>
+<p:cNvPr id="1" name=""/>
+<p:cNvGrpSpPr/>
+<p:nvPr/>
+</p:nvGrpSpPr>
+<p:grpSpPr>
+<a:xfrm>
+<a:off x="0" y="0"/>
+<a:ext cx="0" cy="0"/>
+<a:chOff x="0" y="0"/>
+<a:chExt cx="0" cy="0"/>
+</a:xfrm>
+</p:grpSpPr>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="2" name="Date Placeholder 1"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="dt" sz="half" idx="10"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr/>
+<p:txBody>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:fld id="" type="datetimeFigureOut">
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>1/27/13</a:t>
+</a:fld>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="3" name="Footer Placeholder 2"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="ftr" sz="quarter" idx="11"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr/>
+<p:txBody>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="4" name="Slide Number Placeholder 3"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="sldNum" sz="quarter" idx="12"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr/>
+<p:txBody>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:fld id="" type="slidenum">
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>‹#›</a:t>
+</a:fld>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="5" name="bar"/>
+<p:cNvSpPr/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="0" y="0"/>
+<a:ext cx="12192000" cy="152400"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+<a:solidFill>
+<a:schemeClr val="accent2"/>
+</a:solidFill>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="t"/>
+<a:lstStyle/>
+<a:p>
+<a:endParaRPr/>
+</a:p>
+</p:txBody>
+</p:sp>
+</p:spTree>
+<p:extLst>
+<p:ext uri="{BB962C8B-B14F-4D97-AF65-F5344CB8AC3E}">
+<p14:creationId xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" val="1212999818"/>
+</p:ext>
+</p:extLst>
+</p:cSld>
+<p:clrMapOvr>
+<a:masterClrMapping/>
+</p:clrMapOvr>
+</p:sldLayout>
+
+ppt/slideLayouts/slideLayout7.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="blank" preserve="1">
+<p:cSld name="Blank">
+<p:spTree>
+<p:nvGrpSpPr>
+<p:cNvPr id="1" name=""/>
+<p:cNvGrpSpPr/>
+<p:nvPr/>
+</p:nvGrpSpPr>
+<p:grpSpPr>
+<a:xfrm>
+<a:off x="0" y="0"/>
+<a:ext cx="0" cy="0"/>
+<a:chOff x="0" y="0"/>
+<a:chExt cx="0" cy="0"/>
+</a:xfrm>
+</p:grpSpPr>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="2" name="Date Placeholder 1"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="dt" sz="half" idx="10"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr/>
+<p:txBody>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:fld id="" type="datetimeFigureOut">
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>1/27/13</a:t>
+</a:fld>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="3" name="Footer Placeholder 2"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="ftr" sz="quarter" idx="11"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr/>
+<p:txBody>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="4" name="Slide Number Placeholder 3"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="sldNum" sz="quarter" idx="12"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr/>
+<p:txBody>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:p>
+<a:fld id="" type="slidenum">
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>‹#›</a:t>
+</a:fld>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+</p:spTree>
+<p:extLst>
+<p:ext uri="{BB962C8B-B14F-4D97-AF65-F5344CB8AC3E}">
+<p14:creationId xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" val="1212999818"/>
+</p:ext>
+</p:extLst>
+</p:cSld>
+<p:clrMapOvr>
+<a:masterClrMapping/>
+</p:clrMapOvr>
+</p:sldLayout>
+
+ppt/slideMasters/slideMaster1.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+<p:cSld>
+<p:bg>
+<p:bgRef idx="1001">
+<a:schemeClr val="bg1"/>
+</p:bgRef>
+</p:bg>
+<p:spTree>
+<p:nvGrpSpPr>
+<p:cNvPr id="1" name=""/>
+<p:cNvGrpSpPr/>
+<p:nvPr/>
+</p:nvGrpSpPr>
+<p:grpSpPr>
+<a:xfrm>
+<a:off x="0" y="0"/>
+<a:ext cx="0" cy="0"/>
+<a:chOff x="0" y="0"/>
+<a:chExt cx="0" cy="0"/>
+</a:xfrm>
+</p:grpSpPr>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="2" name="Title Placeholder 1"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="title"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="457200" y="274638"/>
+<a:ext cx="8229600" cy="1143000"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+</p:spPr>
+<p:txBody>
+<a:bodyPr vert="horz" lIns="91440" tIns="45720" rIns="91440" bIns="45720" rtlCol="0" anchor="ctr">
+<a:normAutofit/>
+</a:bodyPr>
+<a:lstStyle/>
+<a:p>
+<a:r>
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>Click to edit Master title style</a:t>
+</a:r>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="3" name="Text Placeholder 2"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="body" idx="1"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="457200" y="1600200"/>
+<a:ext cx="8229600" cy="4525963"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+</p:spPr>
+<p:txBody>
+<a:bodyPr vert="horz" lIns="91440" tIns="45720" rIns="91440" bIns="45720" rtlCol="0">
+<a:normAutofit/>
+</a:bodyPr>
+<a:lstStyle/>
+<a:p>
+<a:pPr lvl="0"/>
+<a:r>
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>Click to edit Master text styles</a:t>
+</a:r>
+</a:p>
+<a:p>
+<a:pPr lvl="1"/>
+<a:r>
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>Second level</a:t>
+</a:r>
+</a:p>
+<a:p>
+<a:pPr lvl="2"/>
+<a:r>
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>Third level</a:t>
+</a:r>
+</a:p>
+<a:p>
+<a:pPr lvl="3"/>
+<a:r>
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>Fourth level</a:t>
+</a:r>
+</a:p>
+<a:p>
+<a:pPr lvl="4"/>
+<a:r>
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>Fifth level</a:t>
+</a:r>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="4" name="Date Placeholder 3"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="dt" sz="half" idx="2"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="457200" y="6356350"/>
+<a:ext cx="2133600" cy="365125"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+</p:spPr>
+<p:txBody>
+<a:bodyPr vert="horz" lIns="91440" tIns="45720" rIns="91440" bIns="45720" rtlCol="0" anchor="ctr"/>
+<a:lstStyle>
+<a:lvl1pPr algn="l">
+<a:defRPr sz="1200">
+<a:solidFill>
+<a:schemeClr val="tx1">
+<a:tint val="75000"/>
+</a:schemeClr>
+</a:solidFill>
+</a:defRPr>
+</a:lvl1pPr>
+</a:lstStyle>
+<a:p>
+<a:fld id="" type="datetimeFigureOut">
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>1/27/13</a:t>
+</a:fld>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="5" name="Footer Placeholder 4"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="ftr" sz="quarter" idx="3"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="3124200" y="6356350"/>
+<a:ext cx="2895600" cy="365125"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+</p:spPr>
+<p:txBody>
+<a:bodyPr vert="horz" lIns="91440" tIns="45720" rIns="91440" bIns="45720" rtlCol="0" anchor="ctr"/>
+<a:lstStyle>
+<a:lvl1pPr algn="ctr">
+<a:defRPr sz="1200">
+<a:solidFill>
+<a:schemeClr val="tx1">
+<a:tint val="75000"/>
+</a:schemeClr>
+</a:solidFill>
+</a:defRPr>
+</a:lvl1pPr>
+</a:lstStyle>
+<a:p>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="6" name="Slide Number Placeholder 5"/>
+<p:cNvSpPr>
+<a:spLocks noGrp="1"/>
+</p:cNvSpPr>
+<p:nvPr>
+<p:ph type="sldNum" sz="quarter" idx="4"/>
+</p:nvPr>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="6553200" y="6356350"/>
+<a:ext cx="2133600" cy="365125"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+</p:spPr>
+<p:txBody>
+<a:bodyPr vert="horz" lIns="91440" tIns="45720" rIns="91440" bIns="45720" rtlCol="0" anchor="ctr"/>
+<a:lstStyle>
+<a:lvl1pPr algn="r">
+<a:defRPr sz="1200">
+<a:solidFill>
+<a:schemeClr val="tx1">
+<a:tint val="75000"/>
+</a:schemeClr>
+</a:solidFill>
+</a:defRPr>
+</a:lvl1pPr>
+</a:lstStyle>
+<a:p>
+<a:fld id="" type="slidenum">
+<a:rPr lang="en-US" smtClean="0"/>
+<a:t>‹#›</a:t>
+</a:fld>
+<a:endParaRPr lang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:pic>
+<p:nvPicPr>
+<p:cNvPr id="7" name="logo"/>
+<p:cNvPicPr>
+<a:picLocks noChangeAspect="1"/>
+</p:cNvPicPr>
+<p:nvPr/>
+</p:nvPicPr>
+<p:blipFill>
+<a:blip r:embed="rId13"/>
+<a:stretch>
+<a:fillRect/>
+</a:stretch>
+</p:blipFill>
+<p:spPr>
+<a:xfrm>
+<a:off x="11176000" y="254000"/>
+<a:ext cx="304800" cy="304800"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+</p:spPr>
+</p:pic>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="8" name="foot"/>
+<p:cNvSpPr txBox="1"/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="711200" y="6400800"/>
+<a:ext cx="5080000" cy="228600"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+<a:noFill/>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="t"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="900">
+<a:solidFill>
+<a:schemeClr val="tx2"/>
+</a:solidFill>
+</a:rPr>
+<a:t>云杉咖啡  2027 年开店计划</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="900">
+<a:solidFill>
+<a:schemeClr val="tx2"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="9" name="page"/>
+<p:cNvSpPr txBox="1"/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="10718800" y="6400800"/>
+<a:ext cx="762000" cy="228600"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+<a:noFill/>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="t"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="r" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:fld id="" type="slidenum">
+<a:rPr lang="en-US" b="0" i="0" u="none" strike="noStrike" spc="0" sz="900">
+<a:solidFill>
+<a:schemeClr val="tx2"/>
+</a:solidFill>
+</a:rPr>
+<a:t>‹#›</a:t>
+</a:fld>
+<a:endParaRPr lang="en-US" b="0" i="0" u="none" strike="noStrike" spc="0" sz="900">
+<a:solidFill>
+<a:schemeClr val="tx2"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+</p:spTree>
+<p:extLst>
+<p:ext uri="{BB962C8B-B14F-4D97-AF65-F5344CB8AC3E}">
+<p14:creationId xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" val="2209977519"/>
+</p:ext>
+</p:extLst>
+</p:cSld>
+<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+<p:sldLayoutIdLst>
+<p:sldLayoutId id="2147483660" r:id="rId14"/>
+<p:sldLayoutId id="2147483655" r:id="rId7"/>
+</p:sldLayoutIdLst>
+<p:txStyles>
+<p:titleStyle>
+<a:lvl1pPr algn="ctr" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="0"/>
+</a:spcBef>
+<a:buNone/>
+<a:defRPr sz="4400" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mj-lt"/>
+<a:ea typeface="+mj-ea"/>
+<a:cs typeface="+mj-cs"/>
+</a:defRPr>
+</a:lvl1pPr>
+</p:titleStyle>
+<p:bodyStyle>
+<a:lvl1pPr marL="342900" indent="-342900" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="•"/>
+<a:defRPr sz="3200" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl1pPr>
+<a:lvl2pPr marL="742950" indent="-285750" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="–"/>
+<a:defRPr sz="2800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl2pPr>
+<a:lvl3pPr marL="1143000" indent="-228600" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="•"/>
+<a:defRPr sz="2400" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl3pPr>
+<a:lvl4pPr marL="1600200" indent="-228600" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="–"/>
+<a:defRPr sz="2000" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl4pPr>
+<a:lvl5pPr marL="2057400" indent="-228600" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="»"/>
+<a:defRPr sz="2000" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl5pPr>
+<a:lvl6pPr marL="2514600" indent="-228600" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="•"/>
+<a:defRPr sz="2000" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl6pPr>
+<a:lvl7pPr marL="2971800" indent="-228600" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="•"/>
+<a:defRPr sz="2000" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl7pPr>
+<a:lvl8pPr marL="3429000" indent="-228600" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="•"/>
+<a:defRPr sz="2000" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl8pPr>
+<a:lvl9pPr marL="3886200" indent="-228600" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:spcBef>
+<a:spcPct val="20000"/>
+</a:spcBef>
+<a:buFont typeface="Arial"/>
+<a:buChar char="•"/>
+<a:defRPr sz="2000" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl9pPr>
+</p:bodyStyle>
+<p:otherStyle>
+<a:defPPr>
+<a:defRPr lang="en-US"/>
+</a:defPPr>
+<a:lvl1pPr marL="0" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:defRPr sz="1800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl1pPr>
+<a:lvl2pPr marL="457200" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:defRPr sz="1800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl2pPr>
+<a:lvl3pPr marL="914400" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:defRPr sz="1800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl3pPr>
+<a:lvl4pPr marL="1371600" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:defRPr sz="1800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl4pPr>
+<a:lvl5pPr marL="1828800" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:defRPr sz="1800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl5pPr>
+<a:lvl6pPr marL="2286000" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:defRPr sz="1800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl6pPr>
+<a:lvl7pPr marL="2743200" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:defRPr sz="1800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl7pPr>
+<a:lvl8pPr marL="3200400" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:defRPr sz="1800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl8pPr>
+<a:lvl9pPr marL="3657600" algn="l" defTabSz="457200" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1">
+<a:defRPr sz="1800" kern="1200">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+<a:latin typeface="+mn-lt"/>
+<a:ea typeface="+mn-ea"/>
+<a:cs typeface="+mn-cs"/>
+</a:defRPr>
+</a:lvl9pPr>
+</p:otherStyle>
+</p:txStyles>
+</p:sldMaster>
+
+ppt/slides/slide1.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<p:cSld>
+<p:spTree>
+<p:nvGrpSpPr>
+<p:cNvPr id="1" name=""/>
+<p:cNvGrpSpPr/>
+<p:nvPr/>
+</p:nvGrpSpPr>
+<p:grpSpPr/>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="2" name="title"/>
+<p:cNvSpPr txBox="1"/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="711200" y="660400"/>
+<a:ext cx="10160000" cy="457200"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+<a:noFill/>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="t"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="2400" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>上半年先开 7 家</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="2400" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="3" name="runs"/>
+<p:cNvSpPr txBox="1"/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="711200" y="1397000"/>
+<a:ext cx="6350000" cy="762000"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+<a:noFill/>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="t"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="3000" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>四家</a:t>
+</a:r>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t> 在上海，</a:t>
+</a:r>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>CO</a:t>
+</a:r>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US" baseline="-25000">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>2</a:t>
+</a:r>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="1" u="sng" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t> 少一成</a:t>
+</a:r>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="hlink"/>
+</a:solidFill>
+<a:hlinkClick r:id="rId2">
+<a:extLst>
+<a:ext uri="{A12FA001-AC4F-418D-AE19-62706E023703}">
+<ahyp:hlinkClr val="tx" xmlns:ahyp="http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor"/>
+</a:ext>
+</a:extLst>
+</a:hlinkClick>
+</a:rPr>
+<a:t> 看出处</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="hlink"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="4" name="wrap"/>
+<p:cNvSpPr txBox="1"/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="711200" y="2413000"/>
+<a:ext cx="3302000" cy="1524000"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+<a:noFill/>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="t" spcFirstLastPara="1"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:lnSpc>
+<a:spcPct val="130000"/>
+</a:lnSpc>
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="800"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>第一段很短</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:lnSpc>
+<a:spcPct val="130000"/>
+</a:lnSpc>
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="800"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>第二段要折行，里面有 English words、数字 2027 和标点，一行放不下就换到下一行接着写。</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="5" name="fixed"/>
+<p:cNvSpPr txBox="1"/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="4318000" y="2413000"/>
+<a:ext cx="2540000" cy="762000"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+<a:noFill/>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr lIns="0" rIns="0" tIns="0" bIns="0" wrap="square" anchor="t"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="r" rtl="0">
+<a:lnSpc>
+<a:spcPts val="2000"/>
+</a:lnSpc>
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>固定行距，靠右</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="6" name="card-bg"/>
+<p:cNvSpPr/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="7620000" y="1524000"/>
+<a:ext cx="3810000" cy="2032000"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="t"/>
+<a:lstStyle/>
+<a:p>
+<a:endParaRPr lang="zh-CN" altLang="en-US"/>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:pic>
+<p:nvPicPr>
+<p:cNvPr id="7" name="card-logo"/>
+<p:cNvPicPr>
+<a:picLocks noChangeAspect="1"/>
+</p:cNvPicPr>
+<p:nvPr/>
+</p:nvPicPr>
+<p:blipFill>
+<a:blip r:embed="rId3"/>
+<a:stretch>
+<a:fillRect/>
+</a:stretch>
+</p:blipFill>
+<p:spPr>
+<a:xfrm>
+<a:off x="7874000" y="1778000"/>
+<a:ext cx="609600" cy="609600"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+</p:spPr>
+</p:pic>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="8" name="card-text"/>
+<p:cNvSpPr txBox="1"/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="7874000" y="2667000"/>
+<a:ext cx="3302000" cy="508000"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+<a:noFill/>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="t"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1600" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="bg1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>组里的字</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1600" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="bg1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+</p:spTree>
+</p:cSld>
+<p:clrMapOvr>
+<a:masterClrMapping/>
+</p:clrMapOvr>
+<p:transition spd="fast">
+<p:fade/>
+</p:transition>
+</p:sld>
+
+ppt/slides/slide2.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<p:cSld>
+<p:spTree>
+<p:nvGrpSpPr>
+<p:cNvPr id="1" name=""/>
+<p:cNvGrpSpPr/>
+<p:nvPr/>
+</p:nvGrpSpPr>
+<p:grpSpPr/>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="2" name="circle"/>
+<p:cNvSpPr/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="711200" y="762000"/>
+<a:ext cx="1016000" cy="1016000"/>
+</a:xfrm>
+<a:prstGeom prst="ellipse">
+<a:avLst/>
+</a:prstGeom>
+<a:solidFill>
+<a:schemeClr val="bg2"/>
+</a:solidFill>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="ctr" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>圆</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="3" name="chevron"/>
+<p:cNvSpPr/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="2032000" y="762000"/>
+<a:ext cx="1778000" cy="762000"/>
+</a:xfrm>
+<a:prstGeom prst="chevron">
+<a:avLst>
+<a:gd name="adj" fmla="val 46667"/>
+</a:avLst>
+</a:prstGeom>
+<a:solidFill>
+<a:schemeClr val="bg2"/>
+</a:solidFill>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="ctr" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>步骤</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="4" name="plate"/>
+<p:cNvSpPr/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="4064000" y="762000"/>
+<a:ext cx="1778000" cy="762000"/>
+</a:xfrm>
+<a:prstGeom prst="homePlate">
+<a:avLst/>
+</a:prstGeom>
+<a:solidFill>
+<a:schemeClr val="bg2"/>
+</a:solidFill>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="ctr" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>开始</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="5" name="round"/>
+<p:cNvSpPr/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="6096000" y="762000"/>
+<a:ext cx="1778000" cy="762000"/>
+</a:xfrm>
+<a:prstGeom prst="roundRect">
+<a:avLst>
+<a:gd name="adj" fmla="val 20000"/>
+</a:avLst>
+</a:prstGeom>
+<a:solidFill>
+<a:schemeClr val="bg2"/>
+</a:solidFill>
+<a:ln w="19050">
+<a:solidFill>
+<a:schemeClr val="accent2"/>
+</a:solidFill>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="ctr" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>圆角</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="6" name="turned"/>
+<p:cNvSpPr/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm rot="480000">
+<a:off x="8382000" y="762000"/>
+<a:ext cx="1778000" cy="762000"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+<a:solidFill>
+<a:schemeClr val="bg2">
+<a:alpha val="60000"/>
+</a:schemeClr>
+</a:solidFill>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="ctr" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>转过</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="7" name="star"/>
+<p:cNvSpPr/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="711200" y="2159000"/>
+<a:ext cx="1143000" cy="1143000"/>
+</a:xfrm>
+<a:prstGeom prst="star5">
+<a:avLst/>
+</a:prstGeom>
+<a:solidFill>
+<a:schemeClr val="accent2"/>
+</a:solidFill>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="t"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1100" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>星</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1100" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+<p:cxnSp>
+<p:nvCxnSpPr>
+<p:cNvPr id="8" name="line"/>
+<p:cNvCxnSpPr/>
+<p:nvPr/>
+</p:nvCxnSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="2286000" y="2413000"/>
+<a:ext cx="2540000" cy="508000"/>
+</a:xfrm>
+<a:prstGeom prst="line">
+<a:avLst/>
+</a:prstGeom>
+<a:ln w="25400">
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:ln>
+</p:spPr>
+</p:cxnSp>
+<p:graphicFrame>
+<p:nvGraphicFramePr>
+<p:cNvPr id="9" name="stores"/>
+<p:cNvGraphicFramePr>
+<a:graphicFrameLocks noGrp="1"/>
+</p:cNvGraphicFramePr>
+<p:nvPr/>
+</p:nvGraphicFramePr>
+<p:xfrm>
+<a:off x="711200" y="3810000"/>
+<a:ext cx="6604000" cy="1828800"/>
+</p:xfrm>
+<a:graphic>
+<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
+<a:tbl>
+<a:tblPr/>
+<a:tblGrid>
+<a:gridCol w="2540000"/>
+<a:gridCol w="1524000"/>
+<a:gridCol w="2540000"/>
+</a:tblGrid>
+<a:tr h="457200">
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>城市</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="0" cmpd="sng">
+<a:noFill/>
+</a:lnT>
+<a:lnB w="0" cmpd="sng">
+<a:noFill/>
+</a:lnB>
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:tcPr>
+</a:tc>
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>新店</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="0" cmpd="sng">
+<a:noFill/>
+</a:lnT>
+<a:lnB w="0" cmpd="sng">
+<a:noFill/>
+</a:lnB>
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:tcPr>
+</a:tc>
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>开业</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="0" cmpd="sng">
+<a:noFill/>
+</a:lnT>
+<a:lnB w="0" cmpd="sng">
+<a:noFill/>
+</a:lnB>
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:tcPr>
+</a:tc>
+</a:tr>
+<a:tr h="457200">
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>上海</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="0" cmpd="sng">
+<a:noFill/>
+</a:lnT>
+<a:lnB w="0" cmpd="sng">
+<a:noFill/>
+</a:lnB>
+<a:solidFill>
+<a:schemeClr val="accent1">
+<a:alpha val="12549"/>
+</a:schemeClr>
+</a:solidFill>
+</a:tcPr>
+</a:tc>
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>4</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="0" cmpd="sng">
+<a:noFill/>
+</a:lnT>
+<a:lnB w="0" cmpd="sng">
+<a:noFill/>
+</a:lnB>
+<a:solidFill>
+<a:schemeClr val="accent1">
+<a:alpha val="12549"/>
+</a:schemeClr>
+</a:solidFill>
+</a:tcPr>
+</a:tc>
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="r" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>3 月起</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="0" cmpd="sng">
+<a:noFill/>
+</a:lnT>
+<a:lnB w="0" cmpd="sng">
+<a:noFill/>
+</a:lnB>
+<a:solidFill>
+<a:schemeClr val="accent1">
+<a:alpha val="12549"/>
+</a:schemeClr>
+</a:solidFill>
+</a:tcPr>
+</a:tc>
+</a:tr>
+<a:tr h="457200">
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>杭州</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="0" cmpd="sng">
+<a:noFill/>
+</a:lnT>
+<a:lnB w="25400" cmpd="sng">
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:lnB>
+</a:tcPr>
+</a:tc>
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>3</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="0" cmpd="sng">
+<a:noFill/>
+</a:lnT>
+<a:lnB w="25400" cmpd="sng">
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:lnB>
+</a:tcPr>
+</a:tc>
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="0" cmpd="sng">
+<a:noFill/>
+</a:lnT>
+<a:lnB w="25400" cmpd="sng">
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:lnB>
+</a:tcPr>
+</a:tc>
+</a:tr>
+<a:tr h="457200">
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>合计</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="25400" cmpd="sng">
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:lnT>
+<a:lnB w="0" cmpd="sng">
+<a:noFill/>
+</a:lnB>
+</a:tcPr>
+</a:tc>
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>7</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="25400" cmpd="sng">
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:lnT>
+<a:lnB w="0" cmpd="sng">
+<a:noFill/>
+</a:lnB>
+</a:tcPr>
+</a:tc>
+<a:tc>
+<a:txBody>
+<a:bodyPr wrap="square" anchor="ctr"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:endParaRPr lang="zh-CN" b="1" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="tx1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</a:txBody>
+<a:tcPr anchor="ctr">
+<a:lnL w="0" cmpd="sng">
+<a:noFill/>
+</a:lnL>
+<a:lnR w="0" cmpd="sng">
+<a:noFill/>
+</a:lnR>
+<a:lnT w="25400" cmpd="sng">
+<a:solidFill>
+<a:schemeClr val="accent1"/>
+</a:solidFill>
+</a:lnT>
+<a:lnB w="0" cmpd="sng">
+<a:noFill/>
+</a:lnB>
+</a:tcPr>
+</a:tc>
+</a:tr>
+</a:tbl>
+</a:graphicData>
+</a:graphic>
+</p:graphicFrame>
+<p:sp>
+<p:nvSpPr>
+<p:cNvPr id="10" name="inside"/>
+<p:cNvSpPr/>
+<p:nvPr/>
+</p:nvSpPr>
+<p:spPr>
+<a:xfrm>
+<a:off x="7874000" y="3810000"/>
+<a:ext cx="2540000" cy="762000"/>
+</a:xfrm>
+<a:prstGeom prst="rect">
+<a:avLst/>
+</a:prstGeom>
+<a:solidFill>
+<a:schemeClr val="accent4"/>
+</a:solidFill>
+<a:ln>
+<a:noFill/>
+</a:ln>
+</p:spPr>
+<p:txBody>
+<a:bodyPr wrap="square" anchor="t"/>
+<a:lstStyle/>
+<a:p>
+<a:pPr algn="l" rtl="0">
+<a:spcBef>
+<a:spcPts val="0"/>
+</a:spcBef>
+<a:spcAft>
+<a:spcPts val="0"/>
+</a:spcAft>
+</a:pPr>
+<a:r>
+<a:rPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="bg1"/>
+</a:solidFill>
+</a:rPr>
+<a:t>只对内看</a:t>
+</a:r>
+<a:endParaRPr lang="zh-CN" b="0" i="0" u="none" strike="noStrike" spc="0" sz="1200" altLang="en-US">
+<a:solidFill>
+<a:schemeClr val="bg1"/>
+</a:solidFill>
+</a:endParaRPr>
+</a:p>
+</p:txBody>
+</p:sp>
+</p:spTree>
+</p:cSld>
+<p:clrMapOvr>
+<a:masterClrMapping/>
+</p:clrMapOvr>
+<p:transition spd="fast">
+<p:fade/>
+</p:transition>
+</p:sld>
+
+ppt/slides/slide3.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" showMasterSp="0">
+<p:cSld>
+<p:bg>
+<p:bgPr>
+<a:solidFill>
+<a:schemeClr val="bg2"/>
+</a:solidFill>
+<a:effectLst/>
+</p:bgPr>
+</p:bg>
+<p:spTree>
+<p:nvGrpSpPr>
+<p:cNvPr id="1" name=""/>
+<p:cNvGrpSpPr/>
+<p:nvPr/>
+</p:nvGrpSpPr>
+<p:grpSpPr/>
+<p:graphicFrame>
+<p:nvGraphicFramePr>
+<p:cNvPr id="2" name="chart1"/>
+<p:cNvGraphicFramePr>
+<a:graphicFrameLocks noGrp="1"/>
+</p:cNvGraphicFramePr>
+<p:nvPr/>
+</p:nvGraphicFramePr>
+<p:xfrm>
+<a:off x="508000" y="508000"/>
+<a:ext cx="3429000" cy="2413000"/>
+</p:xfrm>
+<a:graphic>
+<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId2"/>
+</a:graphicData>
+</a:graphic>
+</p:graphicFrame>
+<p:graphicFrame>
+<p:nvGraphicFramePr>
+<p:cNvPr id="3" name="chart2"/>
+<p:cNvGraphicFramePr>
+<a:graphicFrameLocks noGrp="1"/>
+</p:cNvGraphicFramePr>
+<p:nvPr/>
+</p:nvGraphicFramePr>
+<p:xfrm>
+<a:off x="4191000" y="508000"/>
+<a:ext cx="3429000" cy="2413000"/>
+</p:xfrm>
+<a:graphic>
+<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId3"/>
+</a:graphicData>
+</a:graphic>
+</p:graphicFrame>
+<p:graphicFrame>
+<p:nvGraphicFramePr>
+<p:cNvPr id="4" name="chart3"/>
+<p:cNvGraphicFramePr>
+<a:graphicFrameLocks noGrp="1"/>
+</p:cNvGraphicFramePr>
+<p:nvPr/>
+</p:nvGraphicFramePr>
+<p:xfrm>
+<a:off x="7874000" y="508000"/>
+<a:ext cx="3429000" cy="2413000"/>
+</p:xfrm>
+<a:graphic>
+<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId4"/>
+</a:graphicData>
+</a:graphic>
+</p:graphicFrame>
+<p:graphicFrame>
+<p:nvGraphicFramePr>
+<p:cNvPr id="5" name="chart4"/>
+<p:cNvGraphicFramePr>
+<a:graphicFrameLocks noGrp="1"/>
+</p:cNvGraphicFramePr>
+<p:nvPr/>
+</p:nvGraphicFramePr>
+<p:xfrm>
+<a:off x="508000" y="3556000"/>
+<a:ext cx="3429000" cy="2413000"/>
+</p:xfrm>
+<a:graphic>
+<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId5"/>
+</a:graphicData>
+</a:graphic>
+</p:graphicFrame>
+<p:graphicFrame>
+<p:nvGraphicFramePr>
+<p:cNvPr id="6" name="chart5"/>
+<p:cNvGraphicFramePr>
+<a:graphicFrameLocks noGrp="1"/>
+</p:cNvGraphicFramePr>
+<p:nvPr/>
+</p:nvGraphicFramePr>
+<p:xfrm>
+<a:off x="4191000" y="3556000"/>
+<a:ext cx="3429000" cy="2413000"/>
+</p:xfrm>
+<a:graphic>
+<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId6"/>
+</a:graphicData>
+</a:graphic>
+</p:graphicFrame>
+<p:graphicFrame>
+<p:nvGraphicFramePr>
+<p:cNvPr id="7" name="chart6"/>
+<p:cNvGraphicFramePr>
+<a:graphicFrameLocks noGrp="1"/>
+</p:cNvGraphicFramePr>
+<p:nvPr/>
+</p:nvGraphicFramePr>
+<p:xfrm>
+<a:off x="7874000" y="3556000"/>
+<a:ext cx="3429000" cy="2413000"/>
+</p:xfrm>
+<a:graphic>
+<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId7"/>
+</a:graphicData>
+</a:graphic>
+</p:graphicFrame>
+</p:spTree>
+</p:cSld>
+<p:clrMapOvr>
+<a:masterClrMapping/>
+</p:clrMapOvr>
+<p:transition spd="fast">
+<p:fade/>
+</p:transition>
+</p:sld>
+
+ppt/theme/theme1.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office Theme">
+<a:themeElements>
+<a:clrScheme name="Office">
+<a:dk1>
+<a:srgbClr val="1F2328"/>
+</a:dk1>
+<a:lt1>
+<a:srgbClr val="FFFFFF"/>
+</a:lt1>
+<a:dk2>
+<a:srgbClr val="5B6470"/>
+</a:dk2>
+<a:lt2>
+<a:srgbClr val="F2F4F1"/>
+</a:lt2>
+<a:accent1>
+<a:srgbClr val="2F6B4F"/>
+</a:accent1>
+<a:accent2>
+<a:srgbClr val="C9A227"/>
+</a:accent2>
+<a:accent3>
+<a:srgbClr val="4E7CA8"/>
+</a:accent3>
+<a:accent4>
+<a:srgbClr val="B5523B"/>
+</a:accent4>
+<a:accent5>
+<a:srgbClr val="7A8F3A"/>
+</a:accent5>
+<a:accent6>
+<a:srgbClr val="6B5B95"/>
+</a:accent6>
+<a:hlink>
+<a:srgbClr val="2F6B4F"/>
+</a:hlink>
+<a:folHlink>
+<a:srgbClr val="6B5B95"/>
+</a:folHlink>
+</a:clrScheme>
+<a:fontScheme name="Office">
+<a:majorFont>
+<a:latin typeface="Arial"/>
+<a:ea typeface="Noto Sans SC"/>
+<a:cs typeface=""/>
+<a:font script="Jpan" typeface="Noto Sans SC"/>
+<a:font script="Hang" typeface="Noto Sans SC"/>
+<a:font script="Hans" typeface="Noto Sans SC"/>
+<a:font script="Hant" typeface="Noto Sans SC"/>
+<a:font script="Arab" typeface="Times New Roman"/>
+<a:font script="Hebr" typeface="Times New Roman"/>
+<a:font script="Thai" typeface="Angsana New"/>
+<a:font script="Ethi" typeface="Nyala"/>
+<a:font script="Beng" typeface="Vrinda"/>
+<a:font script="Gujr" typeface="Shruti"/>
+<a:font script="Khmr" typeface="MoolBoran"/>
+<a:font script="Knda" typeface="Tunga"/>
+<a:font script="Guru" typeface="Raavi"/>
+<a:font script="Cans" typeface="Euphemia"/>
+<a:font script="Cher" typeface="Plantagenet Cherokee"/>
+<a:font script="Yiii" typeface="Microsoft Yi Baiti"/>
+<a:font script="Tibt" typeface="Microsoft Himalaya"/>
+<a:font script="Thaa" typeface="MV Boli"/>
+<a:font script="Deva" typeface="Mangal"/>
+<a:font script="Telu" typeface="Gautami"/>
+<a:font script="Taml" typeface="Latha"/>
+<a:font script="Syrc" typeface="Estrangelo Edessa"/>
+<a:font script="Orya" typeface="Kalinga"/>
+<a:font script="Mlym" typeface="Kartika"/>
+<a:font script="Laoo" typeface="DokChampa"/>
+<a:font script="Sinh" typeface="Iskoola Pota"/>
+<a:font script="Mong" typeface="Mongolian Baiti"/>
+<a:font script="Viet" typeface="Times New Roman"/>
+<a:font script="Uigh" typeface="Microsoft Uighur"/>
+<a:font script="Geor" typeface="Sylfaen"/>
+</a:majorFont>
+<a:minorFont>
+<a:latin typeface="Arial"/>
+<a:ea typeface="Noto Sans SC"/>
+<a:cs typeface=""/>
+<a:font script="Jpan" typeface="Noto Sans SC"/>
+<a:font script="Hang" typeface="Noto Sans SC"/>
+<a:font script="Hans" typeface="Noto Sans SC"/>
+<a:font script="Hant" typeface="Noto Sans SC"/>
+<a:font script="Arab" typeface="Arial"/>
+<a:font script="Hebr" typeface="Arial"/>
+<a:font script="Thai" typeface="Cordia New"/>
+<a:font script="Ethi" typeface="Nyala"/>
+<a:font script="Beng" typeface="Vrinda"/>
+<a:font script="Gujr" typeface="Shruti"/>
+<a:font script="Khmr" typeface="DaunPenh"/>
+<a:font script="Knda" typeface="Tunga"/>
+<a:font script="Guru" typeface="Raavi"/>
+<a:font script="Cans" typeface="Euphemia"/>
+<a:font script="Cher" typeface="Plantagenet Cherokee"/>
+<a:font script="Yiii" typeface="Microsoft Yi Baiti"/>
+<a:font script="Tibt" typeface="Microsoft Himalaya"/>
+<a:font script="Thaa" typeface="MV Boli"/>
+<a:font script="Deva" typeface="Mangal"/>
+<a:font script="Telu" typeface="Gautami"/>
+<a:font script="Taml" typeface="Latha"/>
+<a:font script="Syrc" typeface="Estrangelo Edessa"/>
+<a:font script="Orya" typeface="Kalinga"/>
+<a:font script="Mlym" typeface="Kartika"/>
+<a:font script="Laoo" typeface="DokChampa"/>
+<a:font script="Sinh" typeface="Iskoola Pota"/>
+<a:font script="Mong" typeface="Mongolian Baiti"/>
+<a:font script="Viet" typeface="Arial"/>
+<a:font script="Uigh" typeface="Microsoft Uighur"/>
+<a:font script="Geor" typeface="Sylfaen"/>
+</a:minorFont>
+</a:fontScheme>
+<a:fmtScheme name="Office">
+<a:fillStyleLst>
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:gradFill rotWithShape="1">
+<a:gsLst>
+<a:gs pos="0">
+<a:schemeClr val="phClr">
+<a:tint val="50000"/>
+<a:satMod val="300000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="35000">
+<a:schemeClr val="phClr">
+<a:tint val="37000"/>
+<a:satMod val="300000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="100000">
+<a:schemeClr val="phClr">
+<a:tint val="15000"/>
+<a:satMod val="350000"/>
+</a:schemeClr>
+</a:gs>
+</a:gsLst>
+<a:lin ang="16200000" scaled="1"/>
+</a:gradFill>
+<a:gradFill rotWithShape="1">
+<a:gsLst>
+<a:gs pos="0">
+<a:schemeClr val="phClr">
+<a:tint val="100000"/>
+<a:shade val="100000"/>
+<a:satMod val="130000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="100000">
+<a:schemeClr val="phClr">
+<a:tint val="50000"/>
+<a:shade val="100000"/>
+<a:satMod val="350000"/>
+</a:schemeClr>
+</a:gs>
+</a:gsLst>
+<a:lin ang="16200000" scaled="0"/>
+</a:gradFill>
+</a:fillStyleLst>
+<a:lnStyleLst>
+<a:ln w="9525" cap="flat" cmpd="sng" algn="ctr">
+<a:solidFill>
+<a:schemeClr val="phClr">
+<a:shade val="95000"/>
+<a:satMod val="105000"/>
+</a:schemeClr>
+</a:solidFill>
+<a:prstDash val="solid"/>
+</a:ln>
+<a:ln w="25400" cap="flat" cmpd="sng" algn="ctr">
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:prstDash val="solid"/>
+</a:ln>
+<a:ln w="38100" cap="flat" cmpd="sng" algn="ctr">
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:prstDash val="solid"/>
+</a:ln>
+</a:lnStyleLst>
+<a:effectStyleLst>
+<a:effectStyle>
+<a:effectLst>
+<a:outerShdw blurRad="40000" dist="20000" dir="5400000" rotWithShape="0">
+<a:srgbClr val="000000">
+<a:alpha val="38000"/>
+</a:srgbClr>
+</a:outerShdw>
+</a:effectLst>
+</a:effectStyle>
+<a:effectStyle>
+<a:effectLst>
+<a:outerShdw blurRad="40000" dist="23000" dir="5400000" rotWithShape="0">
+<a:srgbClr val="000000">
+<a:alpha val="35000"/>
+</a:srgbClr>
+</a:outerShdw>
+</a:effectLst>
+</a:effectStyle>
+<a:effectStyle>
+<a:effectLst>
+<a:outerShdw blurRad="40000" dist="23000" dir="5400000" rotWithShape="0">
+<a:srgbClr val="000000">
+<a:alpha val="35000"/>
+</a:srgbClr>
+</a:outerShdw>
+</a:effectLst>
+<a:scene3d>
+<a:camera prst="orthographicFront">
+<a:rot lat="0" lon="0" rev="0"/>
+</a:camera>
+<a:lightRig rig="threePt" dir="t">
+<a:rot lat="0" lon="0" rev="1200000"/>
+</a:lightRig>
+</a:scene3d>
+<a:sp3d>
+<a:bevelT w="63500" h="25400"/>
+</a:sp3d>
+</a:effectStyle>
+</a:effectStyleLst>
+<a:bgFillStyleLst>
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:gradFill rotWithShape="1">
+<a:gsLst>
+<a:gs pos="0">
+<a:schemeClr val="phClr">
+<a:tint val="40000"/>
+<a:satMod val="350000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="40000">
+<a:schemeClr val="phClr">
+<a:tint val="45000"/>
+<a:shade val="99000"/>
+<a:satMod val="350000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="100000">
+<a:schemeClr val="phClr">
+<a:shade val="20000"/>
+<a:satMod val="255000"/>
+</a:schemeClr>
+</a:gs>
+</a:gsLst>
+<a:path path="circle">
+<a:fillToRect l="50000" t="-80000" r="50000" b="180000"/>
+</a:path>
+</a:gradFill>
+<a:gradFill rotWithShape="1">
+<a:gsLst>
+<a:gs pos="0">
+<a:schemeClr val="phClr">
+<a:tint val="80000"/>
+<a:satMod val="300000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="100000">
+<a:schemeClr val="phClr">
+<a:shade val="30000"/>
+<a:satMod val="200000"/>
+</a:schemeClr>
+</a:gs>
+</a:gsLst>
+<a:path path="circle">
+<a:fillToRect l="50000" t="50000" r="50000" b="50000"/>
+</a:path>
+</a:gradFill>
+</a:bgFillStyleLst>
+</a:fmtScheme>
+</a:themeElements>
+<a:objectDefaults>
+<a:spDef>
+<a:spPr/>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:style>
+<a:lnRef idx="1">
+<a:schemeClr val="accent1"/>
+</a:lnRef>
+<a:fillRef idx="3">
+<a:schemeClr val="accent1"/>
+</a:fillRef>
+<a:effectRef idx="2">
+<a:schemeClr val="accent1"/>
+</a:effectRef>
+<a:fontRef idx="minor">
+<a:schemeClr val="lt1"/>
+</a:fontRef>
+</a:style>
+</a:spDef>
+<a:lnDef>
+<a:spPr/>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:style>
+<a:lnRef idx="2">
+<a:schemeClr val="accent1"/>
+</a:lnRef>
+<a:fillRef idx="0">
+<a:schemeClr val="accent1"/>
+</a:fillRef>
+<a:effectRef idx="1">
+<a:schemeClr val="accent1"/>
+</a:effectRef>
+<a:fontRef idx="minor">
+<a:schemeClr val="tx1"/>
+</a:fontRef>
+</a:style>
+</a:lnDef>
+</a:objectDefaults>
+<a:extraClrSchemeLst/>
+</a:theme>
+
+ppt/theme/theme2.xml
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office Theme">
+<a:themeElements>
+<a:clrScheme name="Office">
+<a:dk1>
+<a:sysClr val="windowText" lastClr="000000"/>
+</a:dk1>
+<a:lt1>
+<a:sysClr val="window" lastClr="FFFFFF"/>
+</a:lt1>
+<a:dk2>
+<a:srgbClr val="1F497D"/>
+</a:dk2>
+<a:lt2>
+<a:srgbClr val="EEECE1"/>
+</a:lt2>
+<a:accent1>
+<a:srgbClr val="4F81BD"/>
+</a:accent1>
+<a:accent2>
+<a:srgbClr val="C0504D"/>
+</a:accent2>
+<a:accent3>
+<a:srgbClr val="9BBB59"/>
+</a:accent3>
+<a:accent4>
+<a:srgbClr val="8064A2"/>
+</a:accent4>
+<a:accent5>
+<a:srgbClr val="4BACC6"/>
+</a:accent5>
+<a:accent6>
+<a:srgbClr val="F79646"/>
+</a:accent6>
+<a:hlink>
+<a:srgbClr val="0000FF"/>
+</a:hlink>
+<a:folHlink>
+<a:srgbClr val="800080"/>
+</a:folHlink>
+</a:clrScheme>
+<a:fontScheme name="Office">
+<a:majorFont>
+<a:latin typeface="Calibri"/>
+<a:ea typeface=""/>
+<a:cs typeface=""/>
+<a:font script="Jpan" typeface="ＭＳ Ｐゴシック"/>
+<a:font script="Hang" typeface="맑은 고딕"/>
+<a:font script="Hans" typeface="宋体"/>
+<a:font script="Hant" typeface="新細明體"/>
+<a:font script="Arab" typeface="Times New Roman"/>
+<a:font script="Hebr" typeface="Times New Roman"/>
+<a:font script="Thai" typeface="Angsana New"/>
+<a:font script="Ethi" typeface="Nyala"/>
+<a:font script="Beng" typeface="Vrinda"/>
+<a:font script="Gujr" typeface="Shruti"/>
+<a:font script="Khmr" typeface="MoolBoran"/>
+<a:font script="Knda" typeface="Tunga"/>
+<a:font script="Guru" typeface="Raavi"/>
+<a:font script="Cans" typeface="Euphemia"/>
+<a:font script="Cher" typeface="Plantagenet Cherokee"/>
+<a:font script="Yiii" typeface="Microsoft Yi Baiti"/>
+<a:font script="Tibt" typeface="Microsoft Himalaya"/>
+<a:font script="Thaa" typeface="MV Boli"/>
+<a:font script="Deva" typeface="Mangal"/>
+<a:font script="Telu" typeface="Gautami"/>
+<a:font script="Taml" typeface="Latha"/>
+<a:font script="Syrc" typeface="Estrangelo Edessa"/>
+<a:font script="Orya" typeface="Kalinga"/>
+<a:font script="Mlym" typeface="Kartika"/>
+<a:font script="Laoo" typeface="DokChampa"/>
+<a:font script="Sinh" typeface="Iskoola Pota"/>
+<a:font script="Mong" typeface="Mongolian Baiti"/>
+<a:font script="Viet" typeface="Times New Roman"/>
+<a:font script="Uigh" typeface="Microsoft Uighur"/>
+<a:font script="Geor" typeface="Sylfaen"/>
+</a:majorFont>
+<a:minorFont>
+<a:latin typeface="Calibri"/>
+<a:ea typeface=""/>
+<a:cs typeface=""/>
+<a:font script="Jpan" typeface="ＭＳ Ｐゴシック"/>
+<a:font script="Hang" typeface="맑은 고딕"/>
+<a:font script="Hans" typeface="宋体"/>
+<a:font script="Hant" typeface="新細明體"/>
+<a:font script="Arab" typeface="Arial"/>
+<a:font script="Hebr" typeface="Arial"/>
+<a:font script="Thai" typeface="Cordia New"/>
+<a:font script="Ethi" typeface="Nyala"/>
+<a:font script="Beng" typeface="Vrinda"/>
+<a:font script="Gujr" typeface="Shruti"/>
+<a:font script="Khmr" typeface="DaunPenh"/>
+<a:font script="Knda" typeface="Tunga"/>
+<a:font script="Guru" typeface="Raavi"/>
+<a:font script="Cans" typeface="Euphemia"/>
+<a:font script="Cher" typeface="Plantagenet Cherokee"/>
+<a:font script="Yiii" typeface="Microsoft Yi Baiti"/>
+<a:font script="Tibt" typeface="Microsoft Himalaya"/>
+<a:font script="Thaa" typeface="MV Boli"/>
+<a:font script="Deva" typeface="Mangal"/>
+<a:font script="Telu" typeface="Gautami"/>
+<a:font script="Taml" typeface="Latha"/>
+<a:font script="Syrc" typeface="Estrangelo Edessa"/>
+<a:font script="Orya" typeface="Kalinga"/>
+<a:font script="Mlym" typeface="Kartika"/>
+<a:font script="Laoo" typeface="DokChampa"/>
+<a:font script="Sinh" typeface="Iskoola Pota"/>
+<a:font script="Mong" typeface="Mongolian Baiti"/>
+<a:font script="Viet" typeface="Arial"/>
+<a:font script="Uigh" typeface="Microsoft Uighur"/>
+<a:font script="Geor" typeface="Sylfaen"/>
+</a:minorFont>
+</a:fontScheme>
+<a:fmtScheme name="Office">
+<a:fillStyleLst>
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:gradFill rotWithShape="1">
+<a:gsLst>
+<a:gs pos="0">
+<a:schemeClr val="phClr">
+<a:tint val="50000"/>
+<a:satMod val="300000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="35000">
+<a:schemeClr val="phClr">
+<a:tint val="37000"/>
+<a:satMod val="300000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="100000">
+<a:schemeClr val="phClr">
+<a:tint val="15000"/>
+<a:satMod val="350000"/>
+</a:schemeClr>
+</a:gs>
+</a:gsLst>
+<a:lin ang="16200000" scaled="1"/>
+</a:gradFill>
+<a:gradFill rotWithShape="1">
+<a:gsLst>
+<a:gs pos="0">
+<a:schemeClr val="phClr">
+<a:tint val="100000"/>
+<a:shade val="100000"/>
+<a:satMod val="130000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="100000">
+<a:schemeClr val="phClr">
+<a:tint val="50000"/>
+<a:shade val="100000"/>
+<a:satMod val="350000"/>
+</a:schemeClr>
+</a:gs>
+</a:gsLst>
+<a:lin ang="16200000" scaled="0"/>
+</a:gradFill>
+</a:fillStyleLst>
+<a:lnStyleLst>
+<a:ln w="9525" cap="flat" cmpd="sng" algn="ctr">
+<a:solidFill>
+<a:schemeClr val="phClr">
+<a:shade val="95000"/>
+<a:satMod val="105000"/>
+</a:schemeClr>
+</a:solidFill>
+<a:prstDash val="solid"/>
+</a:ln>
+<a:ln w="25400" cap="flat" cmpd="sng" algn="ctr">
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:prstDash val="solid"/>
+</a:ln>
+<a:ln w="38100" cap="flat" cmpd="sng" algn="ctr">
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:prstDash val="solid"/>
+</a:ln>
+</a:lnStyleLst>
+<a:effectStyleLst>
+<a:effectStyle>
+<a:effectLst>
+<a:outerShdw blurRad="40000" dist="20000" dir="5400000" rotWithShape="0">
+<a:srgbClr val="000000">
+<a:alpha val="38000"/>
+</a:srgbClr>
+</a:outerShdw>
+</a:effectLst>
+</a:effectStyle>
+<a:effectStyle>
+<a:effectLst>
+<a:outerShdw blurRad="40000" dist="23000" dir="5400000" rotWithShape="0">
+<a:srgbClr val="000000">
+<a:alpha val="35000"/>
+</a:srgbClr>
+</a:outerShdw>
+</a:effectLst>
+</a:effectStyle>
+<a:effectStyle>
+<a:effectLst>
+<a:outerShdw blurRad="40000" dist="23000" dir="5400000" rotWithShape="0">
+<a:srgbClr val="000000">
+<a:alpha val="35000"/>
+</a:srgbClr>
+</a:outerShdw>
+</a:effectLst>
+<a:scene3d>
+<a:camera prst="orthographicFront">
+<a:rot lat="0" lon="0" rev="0"/>
+</a:camera>
+<a:lightRig rig="threePt" dir="t">
+<a:rot lat="0" lon="0" rev="1200000"/>
+</a:lightRig>
+</a:scene3d>
+<a:sp3d>
+<a:bevelT w="63500" h="25400"/>
+</a:sp3d>
+</a:effectStyle>
+</a:effectStyleLst>
+<a:bgFillStyleLst>
+<a:solidFill>
+<a:schemeClr val="phClr"/>
+</a:solidFill>
+<a:gradFill rotWithShape="1">
+<a:gsLst>
+<a:gs pos="0">
+<a:schemeClr val="phClr">
+<a:tint val="40000"/>
+<a:satMod val="350000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="40000">
+<a:schemeClr val="phClr">
+<a:tint val="45000"/>
+<a:shade val="99000"/>
+<a:satMod val="350000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="100000">
+<a:schemeClr val="phClr">
+<a:shade val="20000"/>
+<a:satMod val="255000"/>
+</a:schemeClr>
+</a:gs>
+</a:gsLst>
+<a:path path="circle">
+<a:fillToRect l="50000" t="-80000" r="50000" b="180000"/>
+</a:path>
+</a:gradFill>
+<a:gradFill rotWithShape="1">
+<a:gsLst>
+<a:gs pos="0">
+<a:schemeClr val="phClr">
+<a:tint val="80000"/>
+<a:satMod val="300000"/>
+</a:schemeClr>
+</a:gs>
+<a:gs pos="100000">
+<a:schemeClr val="phClr">
+<a:shade val="30000"/>
+<a:satMod val="200000"/>
+</a:schemeClr>
+</a:gs>
+</a:gsLst>
+<a:path path="circle">
+<a:fillToRect l="50000" t="50000" r="50000" b="50000"/>
+</a:path>
+</a:gradFill>
+</a:bgFillStyleLst>
+</a:fmtScheme>
+</a:themeElements>
+<a:objectDefaults>
+<a:spDef>
+<a:spPr/>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:style>
+<a:lnRef idx="1">
+<a:schemeClr val="accent1"/>
+</a:lnRef>
+<a:fillRef idx="3">
+<a:schemeClr val="accent1"/>
+</a:fillRef>
+<a:effectRef idx="2">
+<a:schemeClr val="accent1"/>
+</a:effectRef>
+<a:fontRef idx="minor">
+<a:schemeClr val="lt1"/>
+</a:fontRef>
+</a:style>
+</a:spDef>
+<a:lnDef>
+<a:spPr/>
+<a:bodyPr/>
+<a:lstStyle/>
+<a:style>
+<a:lnRef idx="2">
+<a:schemeClr val="accent1"/>
+</a:lnRef>
+<a:fillRef idx="0">
+<a:schemeClr val="accent1"/>
+</a:fillRef>
+<a:effectRef idx="1">
+<a:schemeClr val="accent1"/>
+</a:effectRef>
+<a:fontRef idx="minor">
+<a:schemeClr val="tx1"/>
+</a:fontRef>
+</a:style>
+</a:lnDef>
+</a:objectDefaults>
+<a:extraClrSchemeLst/>
+</a:theme>

@@ -1,0 +1,60 @@
+{
+  "schema": "deck.v1",
+  "width": 960,
+  "height": 540,
+  "langs": ["zh", "en"],
+  "transition": "fade",
+  "theme": {
+    "colors": {
+      "tx1": "#1F2328",
+      "bg1": "#FFFFFF",
+      "tx2": "#5B6470",
+      "bg2": "#F2F4F1",
+      "accent1": "#2F6B4F",
+      "accent2": "#C9A227",
+      "accent3": "#4E7CA8",
+      "accent4": "#B5523B",
+      "accent5": "#7A8F3A",
+      "accent6": "#6B5B95",
+      "hlink": "#2F6B4F",
+      "folHlink": "#6B5B95"
+    },
+    "fonts": {
+      "major": {"latin": "Arial", "ea": "Noto Sans SC"},
+      "minor": {"latin": "Arial", "ea": "Noto Sans SC"}
+    }
+  },
+  "st": "12pt, #tx1",
+  "styles": {
+    "title": "24pt, bold, #tx1",
+    "subtitle": "14pt, #tx2",
+    "body": "12pt, #tx1",
+    "label": "11pt, bold, #accent1",
+    "figure": "30pt, bold, #accent1",
+    "small": "9pt, #tx2"
+  },
+  "guides": [{"orient": "v", "pos": 56}, {"orient": "v", "pos": 904}, {"orient": "h", "pos": 52}, {"orient": "h", "pos": 492}],
+  "master": {
+    "zh": [
+      {"id": "logo", "image": "assets/logo.svg", "bbox": [880, 20, 24, 24]},
+      {"id": "foot", "tbox": "云杉咖啡  2027 年开店计划", "bbox": [56, 504, 400, 18], "st": "@small"},
+      {"id": "page", "tbox": {"runs": [{"field": "page"}]}, "bbox": [844, 504, 60, 18], "st": "@small", "alignment": "right"}
+    ],
+    "en": [
+      {"id": "logo", "image": "assets/logo.svg", "bbox": [880, 20, 24, 24]},
+      {"id": "foot", "tbox": "Spruce Coffee  2027 store plan", "bbox": [56, 504, 400, 18], "st": "@small"},
+      {"id": "page", "tbox": {"runs": [{"field": "page"}]}, "bbox": [844, 504, 60, 18], "st": "@small", "alignment": "right"}
+    ]
+  },
+  "layouts": {
+    "内页": {
+      "bg_color": "#F7F7F7",
+      "zh": [
+        {"id": "bar", "rect": "", "bbox": [0, 0, 960, 12], "fill": "#accent2"}
+      ],
+      "en": [
+        {"id": "bar", "rect": "", "bbox": [0, 0, 960, 12], "fill": "#accent2"}
+      ]
+    }
+  }
+}

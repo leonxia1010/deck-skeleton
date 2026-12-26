@@ -33,6 +33,17 @@ function filled(dir: string, names: readonly string[] = [...SAMPLES, ...COMPONEN
   return dir;
 }
 
+function swapped(node: any, key = ""): any {
+  if (Array.isArray(node)) return node.map(x => swapped(x, key));
+  if (node !== null && typeof node === "object") return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, swapped(v, k)]));
+  if (key === "image") return "assets/logo.svg";
+  if (key === "table" && typeof node === "number") return node + 1;
+  return ["tbox", "text", "chevron", "home_plate", "table", "tr"].includes(key) ? "好" : node;
+}
+const checked = (dir: string): string[] => run(dir, "check").out.trim().split("\n");
+const leftover = (line: string) => /是占位的字|是占位的图|是样页里的例子/.test(line);
+const faults = (dir: string) => checked(dir).filter(line => line.startsWith("注意，") && !leftover(line));
+
 function demo(touch: (deck: Raw) => void = () => {}): string {
   const dir = tempDir("forge-kit-");
   copyDemo(dir);
@@ -131,9 +142,56 @@ describe("每个样页和组件都能用", () => {
   });
 
   test.skipIf(!hasChrome())("两种语言都没有字超出框；把一处字写长就查得出", () => {
-    expect(run(dir, "check").out.trim()).toBe(CLEAN);
+    const said = checked(dir);
+    expect(said.filter(line => line.startsWith("注意，") && !leftover(line))).toEqual([]);
+    for (const [k, name] of [...SAMPLES, ...COMPONENTS].entries()) for (const lang of ["zh", "en"]) expect(said.some(line => line.startsWith(`注意，第 ${k + 1} 页 ${name}（${lang}）：`))).toBe(true);
     rewrite(dir, "pages/06-columns.forge", page => (page.zh.blocks[1].tbox = "很长的副标题".repeat(40)));
     expect(run(dir, "check").out).toContain("columns（zh）：块 sub 的字超出自己的框");
+  });
+});
+
+describe.skipIf(!hasChrome())("check 点名没换的占位字", () => {
+  const written = (touch: (dir: string) => void = () => {}): string => {
+    const dir = filled(demo());
+    for (const file of readdirSync(join(dir, "pages"))) rewrite(dir, `pages/${file}`, page => Object.assign(page, { zh: swapped(page.zh), en: swapped(page.en) }));
+    touch(dir);
+    return dir;
+  };
+  const put = (dir: string, name: string, lang: string, id: string, own: Raw) => {
+    const file = readdirSync(join(dir, "pages")).find(f => f.endsWith(`-${name}.forge`))!;
+    rewrite(dir, `pages/${file}`, page => eachBlock({ [lang]: page[lang] }, b => b.id === id && Object.assign(b, own)));
+  };
+
+  test("全换掉就不报；留一处就说是哪一页哪一块，两种语言、列表里的一条、表里的一格、图表的数字、占位的图、版式里的字都算", () => {
+    expect(checked(written())).toEqual([CLEAN]);
+    const left = written(dir => {
+      put(dir, "columns", "zh", "c2-head", { tbox: "第二件事" });
+      put(dir, "points", "en", "title", { tbox: { runs: [{ text: "State the point ", st: "bold" }, { text: "of this page in one sentence" }] } });
+      put(dir, "compare", "zh", "left-body", { tbox: [{ text: "门店太远" }, { text: "第二个问题" }] });
+      put(dir, "price-table", "en", "price-table", { table: [["Item"], [{ text: "Rent" }], [{ text: "Third service" }]], col_widths: [368], row_heights: [44, 44, 44] });
+      put(dir, "chart", "zh", "chart", { chart: { type: "bar", data: { table: [["月份", "直营", "加盟"], ["1 月", 8, 9], ["2 月", 9, 11], ["3 月", 10, 14], ["4 月", 11, 16]] } } });
+      put(dir, "picture", "en", "photo", { image: PHOTO });
+      rewrite(dir, DECK, d => (d.layouts = { 内页: { zh: [{ id: "note", tbox: "小标题", bbox: [56, 500, 200, 20], st: "@small" }], en: [] } }));
+    });
+    expect(checked(left).sort()).toEqual([
+      "注意，deck.forge 的 layouts.内页 的 zh 里：块 note 的「小标题」是占位的字，还没换",
+      "注意，第 13 页 price-table（en）：块 price-table 的「Third service」是占位的字，还没换",
+      "注意，第 4 页 points（en）：块 title 的「State the point of this page in one sentence」是占位的字，还没换",
+      "注意，第 5 页 compare（zh）：块 left-body 的「第二个问题」是占位的字，还没换",
+      "注意，第 6 页 columns（zh）：块 c2-head 的「第二件事」是占位的字，还没换",
+      "注意，第 7 页 chart（zh）：块 chart 的数字是样页里的例子，还没换",
+      "注意，第 8 页 picture（en）：块 photo 是占位的图，还没换",
+      "版面查完：7 处要看",
+    ].sort());
+  });
+
+  test("自己写的字里带着占位的词不报；数字、年份、目录、月份、表头这些本来就能留用的字也不报", () => {
+    const own = ["第一件事先选址，第二件事再装修", "2026", "12", "+32%"], kept = ["目录", "1", "现在", "以后", "3 月", "推广", "合计"];
+    const dir = written(d => {
+      const list = [...own, ...kept].map((tbox, k) => ({ id: `own${k}`, tbox, bbox: [56, 20 + k * 40, 400, 30], st: "@body" }));
+      rewrite(d, "pages/06-columns.forge", page => (page.zh = { blocks: list }));
+    });
+    expect(checked(dir)).toEqual([CLEAN]);
   });
 });
 
@@ -238,7 +296,7 @@ describe("别的页面大小、没有文字样式的稿子", () => {
     const dir = imported(width, height, lang), deck = raw(dir, DECK);
     expect([deck.width, deck.height, NAMES.filter(name => name in (deck.styles ?? {}))]).toEqual([width, height, []]);
     filled(dir);
-    expect(run(dir, "check").out.trim()).toBe(CLEAN);
+    expect(faults(dir)).toEqual([]);
     const made = run(dir, "pptx");
     expect([made.code, made.err, made.out.includes("注意")]).toEqual([0, "", false]);
   });

@@ -1,0 +1,28 @@
+{
+  "zh": {
+    "title": "字",
+    "blocks": [
+      {"id": "title", "tbox": "上半年先开 7 家", "bbox": [56, 52, 800, 36], "st": "@title"},
+      {"id": "runs", "tbox": {"runs": [{"text": "四家", "st": "@figure"}, {"text": " 在上海，"}, {"text": "CO"}, {"text": "2", "baseline": -25}, {"text": " 少一成", "st": "italic, underline"}, {"text": " 看出处", "href": "https://example.com", "st": "#hlink"}]}, "bbox": [56, 110, 500, 60], "st": "@body"},
+      {"id": "wrap", "tbox": "第一段很短\n第二段要折行，里面有 English words、数字 2027 和标点，一行放不下就换到下一行接着写。", "bbox": [56, 190, 260, 120], "st": "@body", "line_spacing": 1.3, "space_after": 8},
+      {"id": "fixed", "tbox": "固定行距，靠右", "bbox": [340, 190, 200, 60], "st": "@body", "line_spacing": "20pt", "alignment": "right", "margin": [0, 0, 0, 0]},
+      {"id": "card", "group": [
+        {"id": "card-bg", "rect": "", "bbox": [600, 120, 300, 160], "fill": "#accent1"},
+        {"id": "card-logo", "image": "assets/logo.svg", "bbox": [620, 140, 48, 48], "fill": "#bg1"},
+        {"id": "card-text", "tbox": "组里的字", "bbox": [620, 210, 260, 40], "st": "@body, 16pt, #bg1"}
+      ]}
+    ],
+    "notes": [
+      {"text": "客户问起再讲。"},
+      {"text": "成本只对内讲。", "for": ["internal"]}
+    ]
+  },
+  "en": {
+    "title": "Words",
+    "blocks": [
+      {"id": "title", "tbox": "Seven stores in the first half", "bbox": [56, 52, 800, 36], "st": "@title"},
+      {"id": "wrap", "tbox": "A longer line of English words that has to wrap inside a narrow box.", "bbox": [56, 190, 260, 120], "st": "@body", "line_spacing": 1.3}
+    ],
+    "notes": []
+  }
+}

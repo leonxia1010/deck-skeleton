@@ -35,12 +35,13 @@ export function moving(deck: Deck, page: Page, lang: string, blocks: readonly Ra
   });
 }
 
-function hasText(block: Raw): boolean {
+export function textOf(block: Raw): string | null {
   const kind = blockType(block);
-  if (kind === "tbox") return true;
-  if (kind === null || !TEXT_SHAPES.has(kind)) return false;
-  return plainText((kind === "preset" ? block.text : block[kind]) ?? null) !== "";
+  if (kind !== "tbox" && (kind === null || !TEXT_SHAPES.has(kind))) return null;
+  return plainText((kind === "preset" ? block.text : block[kind]) ?? null);
 }
+
+const hasText = (block: Raw) => blockType(block) === "tbox" || !!textOf(block);
 
 function blockProblems(block: Raw, where: string): string[] {
   const out: string[] = [];
