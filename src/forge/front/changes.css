@@ -30,7 +30,7 @@ body.sh #rv .fe-who input{background:var(--fe-ctl)}
 
 #fe #fe-find{grid-area:room;justify-self:end;align-self:start;z-index:1;display:none;box-sizing:border-box;width:330px;margin:10px 10px 0 0;padding:14px;border-radius:14px;background:#fff;box-shadow:var(--fe-lift);font:var(--fe-font);color:var(--fe-ink)}
 #fe #fe-find.open{display:block}
-body:has(#fe-banner.fe-comparing) #fe #fe-find{margin-top:58px}
+#fe-banner.fe-comparing~#fe #fe-find{margin-top:58px}
 .fe-line{display:flex;align-items:center;gap:4px;margin-bottom:7px}
 #fe-find input[type=text]{flex:1;min-width:0;height:31px;box-sizing:border-box;padding:0 12px;border:0;border-radius:9px;outline:none;background:var(--fe-ctl);color:inherit;font:inherit;-webkit-user-select:text;user-select:text}
 #fe-find input[type=text]:focus{box-shadow:0 0 0 2px var(--fe-blue)}
@@ -63,8 +63,8 @@ body:has(#fe-banner.fe-comparing) #fe #fe-find{margin-top:58px}
 #fe-modal .fe-clash .fe-foot{margin-top:0}
 #fe-modal .fe-clash .fe-b{height:30px}
 #fe-banner.fe-warning{white-space:normal}
-@media (min-width:1181px){body:has(#fe-find.open) #fe-banner:not(.fe-comparing){left:calc(var(--fe-rail) + (100% - var(--fe-rail) - var(--fe-side) - 340px)/2);max-width:calc(100% - var(--fe-rail) - var(--fe-side) - 364px)}}
-@media (max-width:1180px){body:has(#fe-find.open) #fe-banner:not(.fe-comparing){top:auto;bottom:122px}}
+@media (min-width:1181px){#fe-banner:not(.fe-comparing):has(~#fe #fe-find.open){left:calc(var(--fe-rail) + (100% - var(--fe-rail) - var(--fe-side) - 340px)/2);max-width:calc(100% - var(--fe-rail) - var(--fe-side) - 364px)}}
+@media (max-width:1180px){#fe-banner:not(.fe-comparing):has(~#fe #fe-find.open){top:auto;bottom:122px}}
 #fe-banner.fe-warning .fe-b{white-space:nowrap}
 
 .fe-flash{position:fixed;z-index:17;border-radius:3px;background:rgba(64,123,217,.3);pointer-events:none;animation:fe-flash 1s forwards}
