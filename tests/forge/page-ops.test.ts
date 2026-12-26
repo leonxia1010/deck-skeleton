@@ -206,7 +206,7 @@ describe("forge 版管页面，写进稿子文件", () => {
       await did(deck, { op: "transition", file: SALES, value: "morph" });
       put(deck.dir, SALES, { ...raw(deck.dir, SALES), transition: "push" });
       const late = await deck.post("/api/edit", { op: "transition", file: SALES, value: "fade", rev: revs[SALES] });
-      expect([late.status, late.body.error]).toEqual([409, `${SALES} 的切换在外面改过了，没写。刷新看到新内容再改`]);
+      expect([late.status, late.body.error]).toEqual([409, `${SALES} 的切换在外面改过了，没写。等页面换上新内容再改`]);
       expect((await undoLast(deck, "transition")).status).toBe(409);
       expect(raw(deck.dir, SALES).transition).toBe("push");
     }));
@@ -262,7 +262,7 @@ describe("forge 版管页面，写进稿子文件", () => {
       renameSync(join(deck.dir, STORES), join(deck.dir, "pages/03-shops.forge"));
       const now = files(deck.dir);
       const done = await change(deck, { op: "page-add", file: "pages/00-page.forge", after: COVER, value: null, pages: known });
-      expect([done.status, done.body.error]).toEqual([409, "稿子的页在这期间变了（多了 shops、extra，少了 stores），页面操作没存。刷新看到新内容再改"]);
+      expect([done.status, done.body.error]).toEqual([409, "稿子的页在这期间变了（多了 shops、extra，少了 stores），页面操作没存。等页面换上新内容再改"]);
       expect(files(deck.dir)).toEqual(now);
       renameSync(join(deck.dir, "pages/09-extra.forge"), join(deck.dir, "pages/00-extra.forge"));
       const swapped = await change(deck, { op: "page-del", file: SALES, pages: names(deck.dir).slice(1).map(n => `pages/${n}.forge`).concat("pages/00-extra.forge") });
@@ -276,8 +276,8 @@ describe("forge 版管页面，写进稿子文件", () => {
       const now = files(deck.dir);
       const drop = await deck.post("/api/edit", { op: "page-del", file: SALES, rev: revs[SALES], pages: pages(deck.dir) });
       const twin = await deck.post("/api/edit", { op: "page-copy", file: "pages/00-sales-2.forge", of: SALES, rev: revs[SALES], pages: pages(deck.dir) });
-      expect([drop.status, drop.body.error]).toEqual([409, `${SALES} 在外面改过了，没删。刷新看到新内容再改`]);
-      expect([twin.status, twin.body.error]).toEqual([409, `${SALES} 在外面改过了，没复制。刷新看到新内容再改`]);
+      expect([drop.status, drop.body.error]).toEqual([409, `${SALES} 在外面改过了，没删。等页面换上新内容再改`]);
+      expect([twin.status, twin.body.error]).toEqual([409, `${SALES} 在外面改过了，没复制。等页面换上新内容再改`]);
       expect(files(deck.dir)).toEqual(now);
     }));
 
@@ -314,7 +314,7 @@ describe("forge 版管页面，写进稿子文件", () => {
       expect((await deck.get("/api/edit")).body.taken).toEqual(expect.arrayContaining(["cover", "stores", "old"]));
       for (const name of ["stores", "old", "cover"]) {
         const done = await change(deck, { op: "page-add", file: `pages/00-${name}.forge`, after: COVER, value: null });
-        expect([done.status, done.body.error]).toEqual([409, `新页的名字 ${name} 已经用过了，刷新再改`]);
+        expect([done.status, done.body.error]).toEqual([409, `新页的名字 ${name} 已经用过了，换一个名字`]);
       }
     }, dir => {
       copyDemo(dir);
@@ -361,7 +361,7 @@ describe("forge 版管页面，写进稿子文件", () => {
       expect((await deck.post("/api/edit", { op: "page-hide", file: SALES, rev: revs[SALES] })).status).toBe(200);
       expect([raw(deck.dir, SALES).hidden, raw(deck.dir, SALES).zh.blocks[0].id]).toEqual([true, "headline"]);
       const late = await deck.post("/api/edit", { op: "page-hide", file: SALES, rev: revs[SALES] });
-      expect([late.status, late.body.error]).toEqual([409, `${SALES} 的隐藏在外面改过了，没写。刷新看到新内容再改`]);
+      expect([late.status, late.body.error]).toEqual([409, `${SALES} 的隐藏在外面改过了，没写。等页面换上新内容再改`]);
     }));
 
   test("写法不对的请求是 400，稿子不动", () =>

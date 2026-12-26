@@ -138,7 +138,7 @@ export function drawer(deck: Deck, spare: Readonly<Record<string, string>> = {})
       return { secs: secs.map(html => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)), look: coloursIn(webs[0]!.web.css) };
     }
     const k = deck.pages.findIndex(p => `pages/${p.file}` === file), page = deck.pages[k];
-    if (!page) throw new DeckError(`${file} 不在稿子里了，刷新再看`);
+    if (!page) throw new DeckError(`${file} 不在稿子里了`);
     return { secs: sides.map(({ doc, given }) => inlineAssets(deck.root, withFile(renderPanelHtml(doc, k, given).html, page))), notes: plainNotes(notesOf(deck, [page], null)) };
   };
 }

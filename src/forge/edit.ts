@@ -166,7 +166,7 @@ function forgeFiles(root: string): string[] {
 
 function checkFile(root: string, file: string): void {
   if (!isSource(file)) throw new BadRequest(`file 要写 ${DECK_FILE} 或 pages/某页.forge`);
-  if (!existsSync(join(root, file))) throw new Conflict(`${file} 不在了，刷新再改`);
+  if (!existsSync(join(root, file))) throw new Conflict(`${file} 不在了，等页面换上新内容再改`);
 }
 
 function load(root: string, at: Where, shown: Shown): Doc {
@@ -762,7 +762,7 @@ const pageRaw = (root: string, file: string) => parseRaw(readFileSync(join(root,
 
 function turned(list: readonly string[], e: Edit, deck: Raw, used: () => readonly string[]): Placed[] {
   const at = (file: string) => {
-    if (!list.includes(file)) throw new Conflict(`${file} 不在了，刷新再改`);
+    if (!list.includes(file)) throw new Conflict(`${file} 不在了，等页面换上新内容再改`);
     return list.indexOf(file);
   };
   const files = list.map((file): Placed => ({ file }));
@@ -773,7 +773,7 @@ function turned(list: readonly string[], e: Edit, deck: Raw, used: () => readonl
     return want.map(file => ({ file }));
   }
   const name = pageName(e.file);
-  if (list.some(f => pageName(f) === name) || used().includes(name)) throw new Conflict(`新页的名字 ${name} 已经用过了，刷新再改`);
+  if (list.some(f => pageName(f) === name) || used().includes(name)) throw new Conflict(`新页的名字 ${name} 已经用过了，换一个名字`);
   if (e.op === "page-add") layoutThere(deck, e.value);
   else at(e.of!);
   return files.toSpliced(at(e.after ?? e.of!) + 1, 0, { file: e.file, text: "", like: e.of ?? null });
@@ -810,7 +810,7 @@ function listEdit(root: string, e: Edit, was: ReadonlySet<string>, history: Hist
   if (unkept) throw new Conflict(unkept);
   const list = turned(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
   const source = e.op === "page-del" || e.op === "page-copy" ? load(root, { file: e.of ?? e.file }, shown) : null;
-  if (source && source.rev !== e.rev) throw new Conflict(`${source.file} 在外面改过了，没${e.op === "page-del" ? "删" : "复制"}。刷新看到新内容再改`, source.rev);
+  if (source && source.rev !== e.rev) throw new Conflict(`${source.file} 在外面改过了，没${e.op === "page-del" ? "删" : "复制"}。等页面换上新内容再改`, source.rev);
   const kit = e.op === "page-add" ? e.kit : undefined, photo = photoFor(root, kit), sample = SAMPLES.find(s => s.name === kit)?.title.zh;
   const body = source && e.op === "page-copy" && "section" in source.raw ? patchForge(source.text, unmarked(source.raw)) : source?.text ?? (e.op === "page-add" ? formatForge(newPage(deck, e.value as string | null, kit, photo?.src)) : undefined);
   const made = list.find(p => p.text !== undefined);
@@ -858,7 +858,7 @@ function layoutMap(deck: Doc): Raw {
 
 function layoutHere(deck: Doc, name: string, verb: string | null): Raw {
   const names = layoutsIn(deck.raw);
-  if (!names.includes(name)) throw new Conflict(`${DECK_FILE} 里没有叫「${name}」的版式了，${verb ? `${verb}不了` : "刷新再改"}。有的是：${names.join("、") || "（空）"}`);
+  if (!names.includes(name)) throw new Conflict(`${DECK_FILE} 里没有叫「${name}」的版式了，${verb ? `${verb}不了` : "等页面换上新内容再改"}。有的是：${names.join("、") || "（空）"}`);
   return layoutMap(deck)[name] as Raw;
 }
 
@@ -934,7 +934,7 @@ function sheetFor(deck: Doc, pages: readonly Doc[], e: Edit): { name: string; sh
 }
 
 function sheetEdit(root: string, e: Edit, was: ReadonlySet<string>, doc: Doc, seen: Doc, history: History, shown: Shown): Done {
-  if (e.op === "layout-del" && seen !== doc && !same(layoutMap(seen)[e.layout!], layoutHere(doc, e.layout!, null))) throw new Conflict(`版式「${e.layout}」在外面改过了，没删。刷新看到新内容再改`, doc.rev);
+  if (e.op === "layout-del" && seen !== doc && !same(layoutMap(seen)[e.layout!], layoutHere(doc, e.layout!, null))) throw new Conflict(`版式「${e.layout}」在外面改过了，没删。等页面换上新内容再改`, doc.rev);
   const { name, sheet } = sheetFor(doc, pagesOf(root, shown), e), present = e.op !== "layout-del";
   shiftSheet(doc, name, sheet, present);
   if (seen !== doc) shiftSheet(seen, name, sheet, present);
@@ -1136,16 +1136,16 @@ function pagePart(op: Recorded, lang: string): { name: string; read: (raw: Raw) 
 function seenDoc(doc: Doc, edit: Edit, shown: Shown): Doc {
   if (edit.rev === doc.rev) return doc;
   const then = shown.text(doc.file, edit.rev);
-  if (then === undefined) throw new Conflict(`${doc.file} 在外面改过了，页面上的还是旧的。刷新看到新内容再改`, doc.rev);
+  if (then === undefined) throw new Conflict(`${doc.file} 在外面改过了，页面上的还是旧的。等页面换上新内容再改`, doc.rev);
   const seen: Doc = { ...doc, rev: edit.rev, text: then, raw: parseRaw(then, doc.file) };
   if (edit.id === PAGE) {
     const part = pagePart(edit.op, edit.lang);
-    if (!same(part.read(seen.raw), part.read(doc.raw))) throw new Conflict(`${doc.file} 的${part.name}在外面改过了，没写。刷新看到新内容再改`, doc.rev);
+    if (!same(part.read(seen.raw), part.read(doc.raw))) throw new Conflict(`${doc.file} 的${part.name}在外面改过了，没写。等页面换上新内容再改`, doc.rev);
     return seen;
   }
   for (const id of edit.ids ?? [edit.id]) {
     const moved = doc.langs.filter(l => !same(blockIn(seen, l, id), blockIn(doc, l, id)));
-    if (moved.length) throw new Conflict(`${label(doc.part, moved.join("、"), id)} 在外面改过了，没写。刷新看到新内容再改`, doc.rev);
+    if (moved.length) throw new Conflict(`${label(doc.part, moved.join("、"), id)} 在外面改过了，没写。等页面换上新内容再改`, doc.rev);
   }
   return seen;
 }
@@ -1285,7 +1285,7 @@ function stepsFor(root: string, doc: Doc, e: Edit, deck: Raw): Step[] {
   if (e.op === "paste") return pasteSteps(root, deck, doc, e);
   if (e.op === "notes") return noteSteps(root, doc, e);
   const block = blockIn(doc, e.lang, e.id);
-  if (!block) throw new Conflict(`${label(doc.part, e.lang, e.id)} 不在了，刷新再改`, doc.rev);
+  if (!block) throw new Conflict(`${label(doc.part, e.lang, e.id)} 不在了，等页面换上新内容再改`, doc.rev);
   if (block.keep !== undefined && e.op !== "delete") throw new Conflict("这是原件（模板里搬不过来的东西），只能删，不能挪、不能改");
   if (e.op === "for") return markSteps(root, doc, e);
   return stepsOf(root, doc, e, block, deck).filter(s => s.key === undefined || !same(s.old, s.new));
@@ -1687,7 +1687,7 @@ function notStolen(root: string, lost: readonly string[], verb: string): void {
 function undoOne(root: string, shown: Shown, id: string): Done {
   const history = readHistory(root);
   const at = history.applied.findIndex(x => x.id === id);
-  if (at < 0) throw new Conflict("这条改动已经不在记录里了，刷新页面再看");
+  if (at < 0) throw new Conflict("这条改动已经不在记录里了，可能在别处撤掉了");
   const trails = trailsIn(allToday(history.applied).map(x => x.change))(id), { change: c, lost, rest } = takeOut(history.applied, at);
   notStolen(root, lost, "撤销");
   return allOrNothing(root, shown, filesOf(c), () => {
@@ -1702,7 +1702,7 @@ function undoOne(root: string, shown: Shown, id: string): Done {
 function undoBatch(root: string, shown: Shown, batch: string): Undone {
   const history = readHistory(root), now = allToday(history.applied), trails = trailsIn(now.map(x => x.change)), deck = deckRaw(root);
   const group = now.flatMap(({ change, lost }) => (change.batch === batch ? [{ c: change, lost }] : [])).reverse();
-  if (!group.length) throw new Conflict("这一批改动已经不在记录里了，刷新页面再看");
+  if (!group.length) throw new Conflict("这一批改动已经不在记录里了，可能在别处撤掉了");
   const docs: Doc[] = [], undone: Change[] = [], texts = new Map<Doc, string>();
   for (const file of new Set(group.map(x => x.c.file))) {
     const doc = load(root, { file }, shown);

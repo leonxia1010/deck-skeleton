@@ -45,7 +45,7 @@ export function movedPages(before: readonly string[], after: readonly string[]):
 
 export function pagesSeen(root: string, seen: string[]): string[] {
   const now = readPages(root), changed = listChanged(seen, now);
-  if (changed) throw new Conflict(`稿子的页在这期间变了（${changed}），页面操作没存。刷新看到新内容再改`);
+  if (changed) throw new Conflict(`稿子的页在这期间变了（${changed}），页面操作没存。等页面换上新内容再改`);
   return now;
 }
 

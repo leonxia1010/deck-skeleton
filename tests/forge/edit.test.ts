@@ -321,7 +321,7 @@ describe("外面同时改了同一个文件", () => {
       const now = text(deck.dir, SUMMARY);
       const done = await deck.call("POST", "/api/edit", { file: SUMMARY, rev: seen, lang: "zh", id: "c1-body", op: "text", value: "页面上改的" });
       expect(done.status).toBe(409);
-      expect(done.body.error).toBe(`${SUMMARY} 的 zh 里的块 c1-body 在外面改过了，没写。刷新看到新内容再改`);
+      expect(done.body.error).toBe(`${SUMMARY} 的 zh 里的块 c1-body 在外面改过了，没写。等页面换上新内容再改`);
       expect(done.body.current).not.toBe(seen);
       expect(text(deck.dir, SUMMARY)).toBe(now);
     }));
@@ -355,7 +355,7 @@ describe("外面同时改了同一个文件", () => {
     withDeck(async deck => {
       const done = await deck.call("POST", "/api/edit", { file: SUMMARY, rev: "000000000000", lang: "zh", id: "c1-body", op: "text", value: "x" });
       expect(done.status).toBe(409);
-      expect(done.body.error).toContain("刷新");
+      expect(done.body.error).toBe(`${SUMMARY} 在外面改过了，页面上的还是旧的。等页面换上新内容再改`);
     }));
 });
 

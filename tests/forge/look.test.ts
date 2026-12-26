@@ -115,7 +115,7 @@ describe("页面跟服务要组件、风格和样页", () => {
         expect([name, blocks.zh.length, blocks.en.length, idsOf(blocks.en)]).toEqual([name, 1, 1, idsOf(blocks.zh)]);
         expect([size[0] > 0 && size[0] <= 960, size[1] > 0 && size[1] <= 540]).toEqual([true, true]);
       }
-      expect((await deck.call("GET", "/api/kit?component=nope")).body.error).toBe("没有叫「nope」的组件，刷新页面再挑");
+      expect((await deck.call("GET", "/api/kit?component=nope")).body.error).toBe("没有叫「nope」的组件，重新打开组件列表再挑");
       const html = await (await fetch(`${deck.base}/`)).text();
       expect(["写它从哪里来", "把客户或专家说过的一句原话", "#1F4E79"].filter(words => html.includes(words))).toEqual([]);
       expect(existsSync(join(deck.dir, "assets", "photo-here.svg"))).toBe(false);

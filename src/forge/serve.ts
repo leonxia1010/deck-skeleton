@@ -329,7 +329,7 @@ export class ForgeService {
   private kit(name: string | null): object {
     if (name === null) return { components: COMPONENTS.map(({ name, title }) => ({ name, title: title.zh })), looks: LOOKS.map(({ name, title, colors }) => ({ name, title: title.zh, colors })), samples: SAMPLES.map(({ name, title }) => ({ name, title })) };
     const component = COMPONENTS.find(c => c.name === name);
-    if (!component) throw new DeckError(`没有叫「${name}」的组件，刷新页面再挑`);
+    if (!component) throw new DeckError(`没有叫「${name}」的组件，重新打开组件列表再挑`);
     const blocks = piecesFrom(deckRaw(this.root), component);
     return { blocks, size: frameOf(Object.values(blocks)[0]![0]!)!.slice(2) };
   }
