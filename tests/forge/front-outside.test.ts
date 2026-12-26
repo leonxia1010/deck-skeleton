@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, hasChrome, until } from "../harness.ts";
 import { block, blockIn, Hands, META, outside, read } from "./hands.ts";
@@ -263,5 +263,52 @@ describe.skipIf(!hasChrome())("外面改了稿子，只换改过的页（真浏�
       await hide(false);
       await told("外面改了第 3、5 页");
       expect(await fresh()).toEqual(["next"]);
+    }));
+
+  const shares = (dir: string, touch: (raw: any) => void) => {
+    const at = join(dir, "deck.forge"), raw = JSON.parse(readFileSync(at, "utf8"));
+    touch(raw);
+    writeFileSync(at, JSON.stringify(raw, null, 2) + "\n");
+  };
+  const foot = (page: string): Promise<string> => hands.run(`window.DECK.list().find(s => s.dataset.page === '${page}').querySelector('.b[data-id="foot"]').textContent`);
+  test("第 2 页有没保存的，外面改了母版：每一页的页脚都换，我挪的还在", () =>
+    hands.withDeck(async dir => {
+      await hands.go("summary");
+      await nudge("c2-body");
+      const at = await hands.at("c2-body");
+      shares(dir, raw => void (blockIn(raw.master.zh, "foot").tbox = "外面改的页脚"));
+      await until("页脚换了", async () => (await foot("summary")).includes("外面改的页脚") && (await foot("next")).includes("外面改的页脚"));
+      await hands.settled();
+      expect([await hands.at("c2-body"), await hands.unsaved(), await banner()]).toEqual([at, 1, null]);
+      await still();
+    }));
+
+  test("母版我改了没保存，外面也改了母版：说两边都改了，选都留着两样都在", () =>
+    hands.withDeck(async dir => {
+      await hands.ui.command("master-enter");
+      await until("进母版", () => hands.run(`!!window.DECK.current().el.dataset.layer`));
+      await hands.run(`window.DECK.show(0)`);
+      const was = blockIn(JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8")).master.zh, "foot").bbox;
+      await nudge("foot");
+      shares(dir, raw => void (raw.master.zh.push({ id: "theirs", tbox: "外面加的", bbox: [10, 10, 80, 20] })));
+      await until("说两边都改了", async () => (await banner()) === "母版和版式你改了还没保存，外面也改了");
+      await hands.ui.command("both-choose");
+      await hands.ui.command("both-keep");
+      await until("外面加的来了", () => hands.run(`!!document.querySelector('#stage [data-layer="master"] .b[data-id="theirs"]')`));
+      await hands.settled();
+      await hands.key("s", META);
+      await hands.saved();
+      const now = JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8"));
+      expect([blockIn(now.master.zh, "foot").bbox[0] > was[0], blockIn(now.master.zh, "theirs").tbox]).toEqual([true, "外面加的"]);
+    }));
+
+  test("我改了一页还没保存，外面把那一页删了：我改的那一页还在屏幕上", () =>
+    hands.withDeck(async dir => {
+      await hands.go("sales");
+      await nudge("title");
+      rmSync(join(dir, "pages", "04-sales.forge"));
+      await told("外面删了 1 页");
+      expect([await hands.here(), await hands.unsaved()]).toEqual(["sales", 1]);
+      await still();
     }));
 });

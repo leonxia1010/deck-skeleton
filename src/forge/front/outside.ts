@@ -48,10 +48,8 @@ async function ask(reopen: () => void, hurried: boolean): Promise<void> {
   const at = nextPaint();
   asking = true;
   try {
-    const { files, web } = painted ?? host.drawn(), { code, body } = await post("api/since", { revs: seen(), files, web } satisfies Seen);
-    if (code === 200) await take(body as Answer, at, reopen, hurried);
-  } catch (e) {
-    if (!(e instanceof TypeError)) throw e;
+    const { files, web } = painted ?? host.drawn(), got = await post("api/since", { revs: seen(), files, web } satisfies Seen).catch(() => null);
+    if (got?.code === 200) await take(got.body as Answer, at, reopen, hurried);
   } finally {
     asking = false;
   }
@@ -61,7 +59,10 @@ async function take({ drawn, changed, web }: Answer, at: number, reopen: () => v
   const apart = drawn.frame !== host.drawn().frame, listed = !same(drawn.pages, disk), waits = () => ACTS[stateNow(hurried)] === "wait" || !!sending || !!reading;
   kept = (changed.length > 0 || listed || apart) && waits();
   if (kept) return;
-  if (apart && !unfinished()) return reopen();
+  if (apart && !unfinished()) {
+    freshen(changed.filter(({ file }) => file !== DECK_FILE).map(({ file }) => nameIn(file)));
+    return reopen();
+  }
   reopening = apart;
   if (listed) {
     const was = disk.map(nameIn);
