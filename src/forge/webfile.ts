@@ -9,17 +9,20 @@ import mimeTypes from "../deck/mime.json";
 
 export type Shelf = { root: string; has: (path: string) => boolean; read: (path: string) => Uint8Array; stamp: (path: string) => string; strays: (path: string) => boolean };
 export type Swaps = ReadonlyMap<string, { id: string; bytes: Uint8Array } | null>;
-export type Packed = { text: string; files: string[]; wrong: string[]; remote: string[]; sha: string };
+export type Packed = { text: string; files: string[]; wrong: string[]; remote: string[]; links: [page: string, to: string][]; sha: string };
 
 const MIME: Readonly<Record<string, string>> = mimeTypes;
 const REMOTE = /^(https?:)?\/\//i;
 const INSIDE = /^(#|(data|blob|about|javascript):)/i;
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 export const HTML = /\.html?$/i;
+const LOCAL = /^(?:file|[a-z]):/i;
+const CLICKED = new Set(["a", "area"]);
 const LINKING = new Set(["link", "image", "use", "feimage"]);
 const FRAMES = new Set(["iframe", "frame", "embed", "object"]);
 const DRAWN_IN_FRAMES = new Set(["text/html", "image/svg+xml"]);
 const LOADS = new Set(["url", "src", "image-set", "-webkit-image-set"]);
+const HREF = /^(xlink:)?href$/;
 const CANDIDATE = /[\s,]*(\S*[^\s,])(?:,+|((?:\([^)]*\)|[^,(])*))/g;
 const STRAYS = "是个链接，指到稿子目录外面。把文件本身放进 assets/，存档和拷贝稿子才带得上它";
 
@@ -81,7 +84,7 @@ function fileNamed(ref: string): string {
 const isGap = ([type]: CSSToken) => type === TokenType.Whitespace || type === TokenType.Comment;
 
 export function packNow(shelf: Shelf, page: string): Packed {
-  const files = new Set([page]), remote = new Set<string>(), wrong = new Set<string>();
+  const files = new Set([page]), remote = new Set<string>(), wrong = new Set<string>(), links = new Map<string, [page: string, to: string]>();
   const inline = (given: string, trail: readonly string[], framed = false): string => {
     const ref = given.trim(), from = trail.at(-1)!;
     const stop = (why: string) => {
@@ -117,13 +120,18 @@ export function packNow(shelf: Shelf, page: string): Packed {
       return type === TokenType.URL ? `url(${now})` : `${said[0]}${now}${said[0]}`;
     }).join("");
   };
+  const link = (given: string, from: string) => {
+    const to = given.trim();
+    if (to && !REMOTE.test(to) && !INSIDE.test(to) && (LOCAL.test(to) || !SCHEME.test(to))) links.set(`${from} ${to}`, [from, to]);
+  };
   const markup = (source: string, trail: readonly string[]): string => {
     let style = "";
     const inlined = (tag: string, name: string, value: string): string => {
       if (name === "srcdoc") return markup(value, trail);
       if (name === "style") return css(value, trail);
       if (name === "srcset" || name === "imagesrcset") return [...value.matchAll(CANDIDATE)].map(([, ref, size]) => `${inline(ref!, trail)} ${size?.trim() ?? ""}`.trim()).join(", ");
-      const loads = name === "src" || name === "poster" || (name === "data" && tag === "object") || (/^(xlink:)?href$/.test(name) && LINKING.has(tag));
+      if (HREF.test(name) && CLICKED.has(tag)) link(value, trail.at(-1)!);
+      const loads = name === "src" || name === "poster" || (name === "data" && tag === "object") || (HREF.test(name) && LINKING.has(tag));
       return loads ? inline(value, trail, FRAMES.has(tag)) : value;
     };
     return new HTMLRewriter()
@@ -147,7 +155,7 @@ export function packNow(shelf: Shelf, page: string): Packed {
   };
   const source = shelf.has(page) ? textOf(shelf.read(page)) : "", text = /\.css$/i.test(page) ? css(source, [page]) : /\.js$/i.test(page) ? source : markup(source, [page]);
   if (!shelf.has(page)) wrong.add(`找不到 ${page}`);
-  return { text, files: [...files], wrong: [...wrong], remote: [...remote], sha: createHash("sha1").update(text).digest("hex") };
+  return { text, files: [...files], wrong: [...wrong], remote: [...remote], links: [...links.values()], sha: createHash("sha1").update(text).digest("hex") };
 }
 
 const kept = new Map<string, { stamp: string; packed: Packed }>();

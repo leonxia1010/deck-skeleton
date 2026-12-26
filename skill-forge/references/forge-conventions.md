@@ -164,7 +164,7 @@ forge 版的块多三样：
 - 脚本里不用 `fetch` 读本地文件，不用 `import` 引别的文件，不用 `localStorage`，这三样放映时都不能用。数据直接写进脚本。
 - 动画照顾「减少动态效果」：在 `@media (prefers-reduced-motion: reduce)` 里关掉动画，直接是放完的样子。自动截图截的就是这个样子。用脚本画的动画（`requestAnimationFrame`、`canvas`）要自己判断 `matchMedia("(prefers-reduced-motion: reduce)")`。
 - 有视频就写 `poster`，自动截图截不准放到哪一格。自动播放的视频要加 `muted`。
-- 往外跳的链接加 `target="_blank"`。
+- 往外跳的链接加 `target="_blank"`。`<a href>` 只写网址、邮件地址或页内的 `#…`。指到本机文件的，那个文件不装进网页，发出去点不开；`build` 和 `check` 会提醒。
 - 点过块里的按钮以后，方向键、空格照样翻页。在输入框里打字时不翻。脚本自己要用某个键，就在 `keydown` 里 `preventDefault()`。换版本的 V 键不会从块里传出去，要先点一下块外面。
 - 它和页面隔开：读不到、也改不了稿子，不能替人翻页到指定的页，不能换版本，也听不到讲者窗口的消息。它用 `postMessage` 发给页面的信，页面和页的 JS 都收不到。
 - 触屏上，手指在块上滑不会翻页，这一下归块用。块占满整页时，手机上用底下的按钮翻。
