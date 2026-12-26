@@ -16,8 +16,9 @@ import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
 import { Drawing, revsOf, type Seen } from "./drawn.ts";
 import { deckRaw, type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone } from "./edit.ts";
+import { Exporter, orderIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
-import { NotImported } from "./import.ts";
+import { NotImported, requireImported } from "./import.ts";
 import { COMPONENTS, LOOKS } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
 import { Lent } from "./lent.ts";
@@ -33,6 +34,7 @@ type Look = (root: string) => Promise<string[]>;
 const quiet = () => {};
 const PAUSE = 300;
 const WRITES = ["/api/edit", "/api/undo", "/api/redo", "/api/replace", "/api/find", "/api/preview", "/api/asset", "/api/bring", "/api/ask", "/api/archive/restore"];
+const EXPORTS = ["/api/export", "/api/export/reveal"];
 const ARCHIVED = ["/api/archives", "/api/archive/view", "/api/archive/page", "/api/archive/compare"];
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
@@ -96,6 +98,7 @@ export class ForgeService {
   private made = 0;
   private looking = false;
   private readonly lent: Lent;
+  private readonly exporter = new Exporter();
   private readonly review: string;
   private readonly index: string;
 
@@ -314,6 +317,15 @@ export class ForgeService {
     return { drawn: this.drawing.drawn, changed: texts.map(text => ({ ...draw!(text.file), ...text })), web: this.drawing.webSince(seen) };
   }
 
+  private async export(body: ForgeJson): Promise<object> {
+    await this.fresh();
+    return this.serial(() => {
+      const deck = loadDeck(this.root);
+      requireImported(deck);
+      return this.exporter.start(deck, orderIn(deck, body));
+    });
+  }
+
   private kit(name: string | null): object {
     if (name === null) return { components: COMPONENTS.map(({ name, title }) => ({ name, title: title.zh })), looks: LOOKS.map(({ name, title, colors }) => ({ name, title: title.zh, colors })) };
     const component = COMPONENTS.find(c => c.name === name);
@@ -330,6 +342,9 @@ export class ForgeService {
     if (req.method === "PUT" && path === "/api/review") return this.putReview(req);
     if (req.method === "POST" && !local && WRITES.includes(path)) return json(403, { error: "只能在开着这个服务的那台电脑上改。这里能看、能提意见" });
     if (req.method === "POST" && WRITES.includes(path) && !LOOPBACK.test(req.headers.get("host") ?? "")) return json(403, { error: "要用 127.0.0.1 或 localhost 打开才能改。这里能看、能提意见" });
+    if (EXPORTS.includes(path) && !near) return json(403, { error: "只能在开着这个服务的那台电脑上、用 127.0.0.1 或 localhost 打开时导出" });
+    if (req.method === "POST" && path === "/api/export") return this.answer(req, body => this.export(body));
+    if (req.method === "POST" && path === "/api/export/reveal") return this.answer(req, () => this.exporter.reveal());
     if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => {
       const done = edit(this.root, body, this.shown);
       return { ...(done.change === null ? done : this.written(done)), raws: seenRaws(this.shown, done) };
@@ -377,6 +392,7 @@ export class ForgeService {
       if (file === null) return json(200, { files });
       return files.includes(file) ? json(200, { source: webSource(this.root, file) }) : json(404, { error: `找不到 ${file}` });
     }
+    if (path === "/api/export") return json(200, this.exporter.now() as Obj);
     if (path === "/api/kit") return this.answer(req, () => this.kit(url.searchParams.get("component")));
     if (path === "/api/lend") return near ? this.answer(req, () => lend(this.root, url.searchParams.get("file") ?? "")) : json(403, { error: "只在这台电脑上能拿" });
     if (path === "/api/changes") return this.changeSource(req, () => ({ ...listing(this.root), local }));

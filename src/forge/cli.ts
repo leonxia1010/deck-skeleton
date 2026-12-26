@@ -1,13 +1,13 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { isMainThread } from "node:worker_threads";
-import { DeckError, plainMessage, UsageError } from "../deck/error.ts";
+import { isMainThread, workerData } from "node:worker_threads";
+import { DeckError, UsageError } from "../deck/error.ts";
 import { answerSubsets, subsetInHelper } from "../deck/fonts.ts";
-import { ForgeError } from "../pptx/schema.ts";
 import { build, stampIds, web } from "./build.ts";
 import { check } from "./check.ts";
 import { type Deck, deckFiles, loadDeck, save } from "./deck.ts";
+import { answerExport, failure } from "./export.ts";
 import { cutOf } from "./flatten.ts";
 import { formatForge } from "./format.ts";
 import { importTemplate, requireImported } from "./import.ts";
@@ -176,14 +176,14 @@ export async function main(argv: string[]): Promise<number> {
       console.error(`${USAGE}\n${e.message}`);
       return 2;
     }
-    const msg = e instanceof ForgeError ? `转 PPTX 出错：${e.message}` : plainMessage(e);
+    const msg = failure(e);
     if (msg === null) throw e;
     console.error(msg);
     return e instanceof UsageError ? 2 : 1;
   }
 }
 
-if (!isMainThread) answerSubsets();
+if (!isMainThread) await (workerData ? answerExport() : answerSubsets());
 else if (import.meta.main) {
   subsetInHelper(import.meta.path);
   if (!Bun.semver.satisfies(Bun.version, `>=${MIN_BUN}`)) {
