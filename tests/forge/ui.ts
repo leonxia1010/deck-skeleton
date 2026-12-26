@@ -44,6 +44,7 @@ const WAY_TO = {
   "insert-table": "bar",
   "insert-image": "bar",
   "insert-web-menu": "bar",
+  "insert-component-menu": "bar",
   "save": "bar",
   "save-discard": ["menu-save"],
   "history-open": ["menu-more"],
@@ -457,6 +458,15 @@ export class Ui {
   }
   chartRefusal(): Promise<{ says: string; under: string[] } | null> {
     return this.run(`(() => { const p = ${one("#rv .fe-wrong")}; return p && { says: p.textContent, under: [...p.previousElementSibling.querySelectorAll('input, span')].map(n => n.value ?? n.textContent).filter(Boolean) }; })()`);
+  }
+  dockSpare(): Promise<number> {
+    return this.run(`(${OPEN_FORMAT}, Math.floor(${one("#fe-foot")}.getBoundingClientRect().width - ${one("#fe-dock")}.getBoundingClientRect().width))`);
+  }
+  styleSets(): Promise<string[]> {
+    return this.run(`(${OPEN_FORMAT}, ${all("#rv .fe-choice:has(>.fe-dot)")}.map(b => b.textContent + (b.classList.contains('on') ? ' ✓' : '')))`);
+  }
+  putStyleSet(name: string): Promise<void> {
+    return this.run(`${all("#rv .fe-choice:has(>.fe-dot)")}.find(b => b.textContent === ${js(name)}).click()`);
   }
   transition(): Promise<string | null> {
     return this.faceOf("page-transition-menu");

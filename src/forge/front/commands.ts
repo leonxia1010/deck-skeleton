@@ -11,7 +11,7 @@ import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import * as host from "./host.ts";
 import type { IconName } from "./icons.ts";
-import { addRounded, addShape, addTable, addText, askPicture, shapeMenu, webMenu } from "./insert.ts";
+import { addRounded, addShape, addTable, addText, askPicture, componentMenu, shapeMenu, webMenu } from "./insert.ts";
 import { alignMenu, canRound, cornerMenu, listMenu, strokeMenu, styleMenu, styles } from "./looks.ts";
 import { type Choice, closeMenu, type Spot, step as stepMenu } from "./menu.ts";
 import { audienceMenu, commentMenu, exportMenu, languageMenu, moreMenu, moreWordsMenu, nextLanguage, nextVersion, pickColour, pickVersion, saveMenu, showMenu, viewMenu, zoomMenu } from "./menus.ts";
@@ -180,6 +180,7 @@ const COMMANDS = {
   "insert-table": { name: ["表格", "Table"], icon: "table", scope: "edit", run: () => addTable() },
   "insert-image": { name: ["图片", "Image"], icon: "image", scope: "edit", run: () => askPicture() },
   "insert-web-menu": { name: ["网页块", "Web block"], icon: "window", menu: true, scope: "edit", run: ({ at }) => void webMenu(at!) },
+  "insert-component-menu": { name: ["组件", "Component"], icon: "component", menu: true, scope: "edit", run: ({ at }) => void componentMenu(at!) },
   "block-paste": { name: ["粘贴", "Paste"], keys: ["⌘V"], native: true, scope: "edit", when: working, run: ({ clip }) => pasteFrom(clip!) },
   "find-open": { name: ["查找替换", "Find and replace"], keys: ["⌘F"], exact: true, scope: "edit", inFields: true, run: () => openFind() },
   "find-replace-one": { name: ["换这一处", "Replace"], scope: "edit", when: () => found() > 0, run: () => replaceOne() },
