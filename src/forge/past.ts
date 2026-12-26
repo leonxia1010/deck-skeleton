@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ArchiveError } from "../deck/archive.ts";
+import { linkedOut } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
 import { layOut } from "./archive.ts";
@@ -37,7 +38,7 @@ export class Past {
       const deck = await drawable("那一份用现在的骨架拼不出来", () => ({ ...loadDeck(dir), stillsFrom: this.root }));
       for (const { file } of deck.config.fonts) {
         const [there, here] = [join(dir, file), join(this.root, file)];
-        if (existsSync(there) || !existsSync(here)) continue;
+        if (existsSync(there) || !existsSync(here) || linkedOut(this.root, file)) continue;
         mkdirSync(dirname(there), { recursive: true });
         copyFileSync(here, there);
       }

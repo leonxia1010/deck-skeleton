@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { imageBytes, resolve } from "./blocks/image.ts";
+import { imageBytes, leadsOut, resolve } from "./blocks/image.ts";
 import { renderBlocks } from "./blocks/index.ts";
 import { ColorError, fillElement, parsePaint } from "./color.ts";
 import { type Context, child, warn } from "./context.ts";
@@ -264,7 +264,7 @@ export function background(presentation: Presentation, part: PartName, root: Ele
 function picture(presentation: Presentation, part: PartName, root: Element, source: string, ctx: Context): boolean {
   const path = resolve(source, ctx);
   if (path === null) {
-    warn(ctx, `bg_image not found: ${JSON.stringify(source)}`);
+    warn(ctx, `bg_image not found: ${JSON.stringify(source)}${leadsOut(source, ctx)}`);
     return false;
   }
   let bytes: Uint8Array;

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, posix } from "node:path";
 import { lstrip, rstrip, SPACE, splitWhitespace, strip, truthy } from "../python.ts";
-import { inAssets, strays } from "./assets.ts";
+import { inAssets, keepIn, linkedOut, strays } from "./assets.ts";
 import { FOR_ATTR, lintPage, pageFiles, readText, splitext, themeColors } from "./build.ts";
 import type { Config } from "./config.ts";
 import { byCodePoint, DIGIT, ENDS, S, STARTS, WORD_CHARS } from "./chars.ts";
@@ -365,9 +365,14 @@ function save(root: string, changes: Obj[], cfg: Config): void {
   write(join(review, "changes.md"), changesMd(root, changes, cfg));
 }
 
+function opened(root: string): Obj[] {
+  keepIn(root, ["review/changes.json", "review/changes.md"]);
+  return load(root);
+}
+
 export function listing(root: string, cfg: Config): { changes: Obj[]; done: Json[]; gone: string[] } {
   const changes = load(root);
-  if (changes.length) save(root, changes, cfg);
+  if (changes.length && !linkedOut(root, "review/changes.md")) save(root, changes, cfg);
   return { changes, done: done(root), gone: [...gone(root, changes, cfg)].sort(byCodePoint) };
 }
 
@@ -948,7 +953,7 @@ export function saveMany(root: string, cfg: Config, edits: Obj[], by: string): {
   const files: string[] = [], saved: number[] = [], failed: Obj[] = [], moved: Moved[] = [];
   const stamp = Date.now().toString(16);
   edits.forEach((e, i) => byPage.set(e.page as string, [...(byPage.get(e.page as string) ?? []), [i, e]]));
-  const changes = load(root), finished = new Set(done(root));
+  const changes = opened(root), finished = new Set(done(root));
   const miss = (i: number, x: Conflict) => failed.push({ i: BigInt(i), error: x.message, current: x.current });
   const syncedOf = (e: Obj) => (Array.isArray(e.synced) ? e.synced : []);
   const html = (e: Obj) => textIn(e.html);
@@ -957,6 +962,7 @@ export function saveMany(root: string, cfg: Config, edits: Obj[], by: string): {
     let path: string;
     try {
       path = pageFile(root, page);
+      keepIn(root, [path]);
     } catch (x) {
       if (!(x instanceof Conflict)) throw x;
       items.forEach(([i]) => miss(i, x));
@@ -1033,6 +1039,7 @@ export function saveMany(root: string, cfg: Config, edits: Obj[], by: string): {
 
 function undoOne(root: string, cfg: Config, c: Obj, back: string | null = null): void {
   const path = pageFile(root, c.page as string);
+  keepIn(root, [path]);
   const src = readText(path);
   const [a, b] = sectionSpan(src, c.lang, langsOf(cfg), basename(path));
   const pos = where(src, a, b, c);
@@ -1059,7 +1066,7 @@ function undoTied(root: string, cfg: Config, changes: Obj[], c: Obj): Obj[] {
 }
 
 export function undo(root: string, cfg: Config, id: Json, step: boolean): [string, Obj | null] {
-  const changes = load(root);
+  const changes = opened(root);
   const c = changes.find(x => x.id === id);
   if (!c) throw new Conflict("这条改动已经不在记录里了，刷新页面再看");
   if (isPageKind(c.kind)) {
@@ -1079,7 +1086,7 @@ export function undo(root: string, cfg: Config, id: Json, step: boolean): [strin
 }
 
 export function savePages(root: string, cfg: Config, ops: PageOps, by: string): { files: string[]; made: Set<string>; changed: boolean } {
-  const changes = load(root), doneIds = new Set(done(root));
+  const changes = opened(root), doneIds = new Set(done(root));
   const [events, files, made] = savePageList(root, cfg, ops, changes);
   const same = (a: Json | undefined, b: Json | undefined) => dump(a ?? null) === dump(b ?? null);
   for (const ev of events) {
@@ -1104,7 +1111,7 @@ export function savePages(root: string, cfg: Config, ops: PageOps, by: string): 
 
 export function settleNewPages(root: string, cfg: Config, made: ReadonlySet<string>): void {
   if (!made.size) return;
-  const changes = load(root);
+  const changes = opened(root);
   for (const c of [...changes]) {
     if (!made.has(c.page as string)) continue;
     if (c.kind === "copy" || c.kind === "new") c.new = readFileSync(pageFile(root, c.page as string), "utf8");
@@ -1114,7 +1121,7 @@ export function settleNewPages(root: string, cfg: Config, made: ReadonlySet<stri
 }
 
 export function undoBatch(root: string, cfg: Config, batch: Json): [Obj[], Obj[]] {
-  const changes = load(root);
+  const changes = opened(root);
   const tied = changes.find(x => x.batch === batch && (x.kind === "mark" || x.kind === "split"));
   if (tied) {
     const undone = undoTied(root, cfg, changes, tied);
@@ -1164,7 +1171,8 @@ export function replaceAll(
   const langs = all.filter(l => (wanted?.length ? wanted : all).includes(l));
   const batch = "b" + Date.now().toString(16);
   const hits: Obj[] = [], skipped: Obj[] = [], entries: Obj[] = [];
-  const changes = load(root), finished = new Set(done(root));
+  const changes = dry ? load(root) : opened(root), finished = new Set(done(root));
+  if (!dry) keepIn(root, filesNow(root).map(name => `pages/${name}`));
   for (const [fileName, src] of pageFiles(root)) {
     const page = pageName(fileName), path = join(root, "pages", fileName);
     const ctx: Ctx = { root, cfg, page, file: fileName, by, changes, done: finished };

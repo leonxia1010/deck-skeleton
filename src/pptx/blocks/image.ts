@@ -1,8 +1,9 @@
 import type { Element } from "@xmldom/xmldom";
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { linkedOut } from "../../deck/assets.ts";
 import { type Paint, isGradient, rgbOf } from "../color.ts";
-import { type BBox, type Context, paint, resolveBbox, warn } from "../context.ts";
+import { type BBox, type Context, type RenderEnv, paint, resolveBbox, warn } from "../context.ts";
 import { identify } from "../image-file.ts";
 import { addImagePart, scaledSize } from "../media.ts";
 import { emu, find, insertBefore, make, sub, xmlCompatible } from "../oxml.ts";
@@ -33,7 +34,7 @@ export function renderImage(shapes: ShapeTree, block: Block, ctx: Context): void
   const source = block.image!;
   const path = typeof source === "string" && source ? resolve(source, ctx) : null;
   if (path === null) {
-    warn(ctx, `image not found: ${repr(source)}; a placeholder was drawn instead`);
+    warn(ctx, `image not found: ${repr(source)}${leadsOut(source, ctx)}; a placeholder was drawn instead`);
     drawPlaceholder(shapes, block, "image", bbox, label(block), ctx);
     return;
   }
@@ -116,10 +117,19 @@ function isFile(path: string): boolean {
   }
 }
 
-export function resolve(source: string, ctx: Context): string | null {
+function candidates(source: string, ctx: Context): string[] {
   const path = expandUser(source);
-  const candidates = path.startsWith("/") ? [purePath(path)] : [ctx.env.baseDir, ...ctx.env.assetDirs].map(root => purePath(`${root}/${path}`));
-  return candidates.find(isFile) ?? null;
+  return path.startsWith("/") ? [purePath(path)] : [ctx.env.baseDir, ...ctx.env.assetDirs].map(root => purePath(`${root}/${path}`));
+}
+
+const outOfDeck = (path: string, { deckRoot }: RenderEnv) => deckRoot !== null && linkedOut(deckRoot, path);
+
+export function resolve(source: string, ctx: Context): string | null {
+  return candidates(source, ctx).find(path => isFile(path) && !outOfDeck(path, ctx.env)) ?? null;
+}
+
+export function leadsOut(source: Block["image"], ctx: Context): string {
+  return typeof source === "string" && source && candidates(source, ctx).some(path => outOfDeck(path, ctx.env)) ? " (it is a link that leads outside the deck folder)" : "";
 }
 
 function readBytes(path: string): Uint8Array {

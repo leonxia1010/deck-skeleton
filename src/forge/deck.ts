@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { byCodePoint } from "../deck/chars.ts";
 import { readConfig, readRaw, type Config } from "../deck/config.ts";
+import { keepIn } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { formatForge } from "./format.ts";
@@ -322,6 +323,7 @@ export function deckFiles(deck: Deck): string[] {
 }
 
 export function save(deck: Deck, files: readonly string[]): string[] {
+  keepIn(deck.root, files);
   return files.filter(file => {
     const path = join(deck.root, file);
     const text = formatForge(file === DECK_FILE ? deck.raw : deck.pages.find(p => `pages/${p.file}` === file)!.raw);

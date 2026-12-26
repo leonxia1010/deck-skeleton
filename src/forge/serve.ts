@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } fr
 import { basename, join } from "node:path";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
 import { KEPT_AFTER_RESTORE, KEPT_AT_BUILD, KEPT_AT_PAGE_SAVE, whyUnavailable } from "../deck/archive.ts";
-import { assetsIn } from "../deck/assets.ts";
+import { assetsIn, keepIn } from "../deck/assets.ts";
 import { reviewFile, write } from "../deck/edit.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { Conflict } from "../deck/pages.ts";
@@ -222,6 +222,7 @@ export class ForgeService {
       const [seen, others] = typeof body.rev === "string" ? body.rev.split(".") : [];
       if ("rev" in body && seen !== this.commentsRev()) return json(409, { error: "批注在别的标签里改过了" });
       if (!("state" in body) || typeof body.md !== "string") throw new BadRequest("要有 state 和 md");
+      keepIn(this.root, ["review/comments.json", "review/review.md"]);
       mkdirSync(this.review, { recursive: true });
       write(join(this.review, "comments.json"), dump(body.state!, { indent: 2 }) + "\n");
       write(join(this.review, "review.md"), body.md);

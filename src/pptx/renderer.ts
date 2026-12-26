@@ -81,7 +81,7 @@ function keepMerged(path: string, raw: JsonObject): string[] {
   }
 }
 
-export function renderDocument(given: Document, output: string, baseDir: string, assetDirs: readonly string[] = []): RenderResult {
+export function renderDocument(given: Document, output: string, baseDir: string, assetDirs: readonly string[] = [], deckRoot: string | null = null): RenderResult {
   const missing = [WASM, ...DEFAULT_FILES].find(path => !existsSync(path));
   if (missing) throw new ForgeError(`${missing} 不在，重装技能`);
   const warnings: string[] = [];
@@ -104,7 +104,7 @@ export function renderDocument(given: Document, output: string, baseDir: string,
     presentation.setSlideSize(emu(document.width), emu(document.height));
     prepareTemplate(presentation);
   }
-  const env: RenderEnv = { baseDir, assetDirs, slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: scheme(presentation, document.theme) };
+  const env: RenderEnv = { baseDir, assetDirs, deckRoot, slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: scheme(presentation, document.theme) };
   const root = child(rootContext(env), dumpDocument(document));
   const layered = document.master !== null || Object.keys(document.layouts).length > 0;
   if (layered && document.theme) writeEastAsian(presentation.pkg, presentation.part, document.theme);

@@ -5,6 +5,7 @@ import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
 import { parseArgs } from "./args.ts";
+import { keepIn, readIn } from "./assets.ts";
 import { assemble, readText } from "./build.ts";
 import { S } from "./chars.ts";
 import { asUri, Chrome, evaluate, load, openPage, workDir } from "./chrome.ts";
@@ -400,6 +401,7 @@ function forgeDoc(root: string, cfg: Config, lang: string, data: Measured, work:
   };
   if (template) {
     const path = resolve(root, template);
+    readIn(root, path);
     if (!isFile(path)) throw new DeckError(`deck.json 的 pptx.template 指的文件不存在：${template}`);
     doc.template = realpathSync(path);
   }
@@ -425,9 +427,9 @@ function forgeDoc(root: string, cfg: Config, lang: string, data: Measured, work:
   return doc;
 }
 
-function render(doc: Obj, out: string, work: string): readonly string[] {
+function render(root: string, doc: Obj, out: string, work: string): readonly string[] {
   try {
-    return renderDocument(validateDocument(doc as JsonObject), out, realpathSync(work)).warnings;
+    return renderDocument(validateDocument(doc as JsonObject), out, realpathSync(work), [], root).warnings;
   } catch (e) {
     if (!(e instanceof ForgeError)) throw e;
     throw new DeckError(`转 PPTX 出错：${e.message}`);
@@ -472,8 +474,9 @@ export async function main(root: string, argv: string[]): Promise<void> {
       const notes: string[] = [];
       const doc = forgeDoc(root, cfg, l, data, work, m => notes.push(m), withNotes, declared === null ? null : palette(data.tokens));
       if (keep) writeFileSync(join(work, `${l}.forge`), JSON.stringify(doc, null, 1));
-      const out = outArg !== undefined ? purePath(outArg) : join(root, exportName(root, cfg, vid, l, ".pptx"));
-      const warnings = render(doc, out, work);
+      const own = exportName(root, cfg, vid, l, ".pptx"), out = outArg !== undefined ? purePath(outArg) : join(root, own);
+      if (outArg === undefined) keepIn(root, [own]);
+      const warnings = render(root, doc, out, work);
       const panels = doc.panels as Obj[];
       console.log(`已转好 ${out}：${panels.length} 页（${l}）`);
       console.log(`版本：${versionName(vid, view.name)}`);

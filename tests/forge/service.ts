@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { plainMessage } from "../../src/deck/error.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { copyDemo, tempDir } from "../harness.ts";
 
@@ -25,7 +26,7 @@ export class Service {
     prepare(dir);
     const service = new ForgeService(dir, look);
     await service.start();
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip) });
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, ip), error: e => new Response(plainMessage(e) ?? String(e), { status: 500 }) });
     try {
       await run(new Service(dir, server));
     } finally {

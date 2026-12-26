@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileS
 import { basename, join } from "node:path";
 import { SPACE, splitWhitespace, strip } from "../python.ts";
 import { ArchiveError, comparing, KEPT_AT_BUILD, keepIfAvailable } from "./archive.ts";
+import { linkedOut, linkLine } from "./assets.ts";
 import { byCodePoint, codePoints, ENDS, S, STARTS, WORD_CHARS } from "./chars.ts";
 import { parseArgs } from "./args.ts";
 import { escape, render } from "./charts.ts";
@@ -370,12 +371,19 @@ function guessType(name: string): string | null {
   return MIME[ext.toLowerCase()] ?? null;
 }
 
+const notOurs = (root: string, rel: string) => new DeckError(`${linkLine(root, rel)}，没装进这份稿子。把文件本身放进 assets/ 再试一次`);
+
+function refuseLinks(root: string, text: string): void {
+  for (const [rel] of text.matchAll(new RegExp(`(?<=["'(=,${SPACE}])assets/[^"')>${SPACE}]+`, "g"))) if (linkedOut(root, rel)) throw notOurs(root, rel);
+}
+
 export function inlineAssets(root: string, text: string, ref: string | null = null): string {
   const seen = new Set<string>();
   const out = text.replace(new RegExp(`((?:src="|href="|url\\(['"]?))(assets/[^"')${SPACE}]+)`, "g"), (_, prefix: string, rel: string) => {
     const path = join(root, rel);
     if (prefix === 'src="' && seen.has(rel)) return `data-dup="${rel}" src="`;
     let data: Buffer;
+    if (linkedOut(root, rel)) throw notOurs(root, rel);
     if (isFile(path)) data = readFileSync(path);
     else if (ref) data = git(root, ["show", `${ref}:${rel}`]);
     else throw new DeckError(`找不到文件 ${rel}`);
@@ -464,6 +472,7 @@ export async function assemble(root: string, cfg: Config, how: { vid?: string | 
   const fonts = cfg.fonts.length ? await fontFaces(root, out, cfg.fonts) : "";
   out = out.replaceAll("{{FONTS}}", () => fonts);
   if (inline) out = inlineAssets(root, out, ref);
+  else refuseLinks(root, out);
   return [out, {
     shown, hidden, notes, withNotes, fonts, byLang, ref, oldNames, warns, vid, view, versions: listing, used,
     leftOut: allPages.filter(p => !shown.includes(p.name) && !p.hidden).map(p => p.name),

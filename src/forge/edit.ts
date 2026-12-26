@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.ts";
-import { strays } from "../deck/assets.ts";
+import { keepIn, linkedOut, strays } from "../deck/assets.ts";
 import { reviewFile, storedImage, strictBase64, write } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
 import { langName } from "../deck/build.ts";
@@ -181,6 +181,7 @@ function recut(doc: Doc, { at, old, new: now }: Cut, forward: boolean, alike: (a
 }
 
 function store(root: string, doc: Doc, shown: Shown, text = patchForge(doc.text, doc.raw)): string {
+  keepIn(root, [doc.file]);
   write(join(root, doc.file), text);
   return shown.keep(doc.file, text);
 }
@@ -1093,6 +1094,7 @@ function remember(root: string, was: ReadonlySet<string>, history: History, chan
 }
 
 function writeHistory(root: string, history: History): void {
+  keepIn(root, [HISTORY, NOTES]);
   mkdirSync(join(root, "review"), { recursive: true });
   write(join(root, HISTORY), JSON.stringify(history, null, 2) + "\n");
   write(join(root, NOTES), changesMd(root, history));
@@ -1116,6 +1118,7 @@ function returned(path: string, was: Buffer | null, now: Buffer | null): boolean
 }
 
 export function allOrNothing<T>(root: string, shown: Shown, files: Files, job: () => T): T {
+  keepIn(root, [HISTORY, NOTES]);
   const review = join(root, "review"), probe = join(existsSync(review) ? review : root, ".changes.json.tmp");
   const paths = () => new Set([...forgeFiles(root), HISTORY, NOTES, ...files.map(f => f.path)]);
   const bytesOf = (path: string) => (statSync(join(root, path), { throwIfNoEntry: false })?.isFile() ? readFileSync(join(root, path)) : null);
@@ -1763,7 +1766,7 @@ function changesMd(root: string, history: History): string {
 
 export function listing(root: string): { changes: Listed[]; done: string[]; gone: string[] } {
   const history = readHistory(root), langs = langsOf(root);
-  if (history.applied.length || history.undone.length) write(join(root, NOTES), changesMd(root, history));
+  if ((history.applied.length || history.undone.length) && !linkedOut(root, NOTES)) write(join(root, NOTES), changesMd(root, history));
   const all = allToday(history.applied), applied = all.map(x => x.change);
   return { changes: applied.map(c => listed(c, langs, applied)), done: finished(root), gone: [...lostIds(root, all, langs)] };
 }

@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { isMainThread } from "node:worker_threads";
 import { exportName, versionName } from "../deck/config.ts";
+import { keepIn } from "../deck/assets.ts";
 import { DeckError, plainMessage, UsageError } from "../deck/error.ts";
 import { answerSubsets, subsetInHelper } from "../deck/fonts.ts";
 import { validateDocument } from "../pptx/parser.ts";
@@ -90,8 +91,9 @@ async function pptx(argv: string[]): Promise<void> {
       const layouts = doc.layouts as Record<string, Raw>;
       for (const name of asIs) layouts[name]!.as_is = true;
     }
-    const out = values.output ?? join(root, exportName(root, deck.config, vid, lang, ".pptx"));
-    const rendered = renderDocument(validateDocument(markBaselines(doc) as JsonObject), out, root, values["asset-dir"] as string[]);
+    const own = exportName(root, deck.config, vid, lang, ".pptx"), out = values.output ?? join(root, own);
+    if (values.output === undefined) keepIn(root, [own]);
+    const rendered = renderDocument(validateDocument(markBaselines(doc) as JsonObject), out, root, values["asset-dir"] as string[], root);
     applyBaselines(out);
     const panels = doc.panels as JsonObject[];
     console.log(`已转好 ${out}：${panels.length} 页（${lang}）`);

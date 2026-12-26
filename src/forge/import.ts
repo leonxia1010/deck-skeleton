@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
 import { type Kept, type Layer as Read, type LayerImage, readPart, type Slot } from "../pptx/layer.ts";
 import { firstMaster, nonVisual, topShapes } from "../pptx/masters.ts";
@@ -63,6 +64,7 @@ export function fingerprint(path: string): string {
 
 export function templateOf(root: string, template: string): string {
   const path = resolve(root, template);
+  readIn(root, path);
   if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`deck.json 的 pptx.template 指的文件不存在：${template}`);
   return realpathSync(path);
 }
@@ -78,6 +80,7 @@ export function drift(deck: Deck): string | null {
   const template = deck.config.pptx.template;
   if (!template || deck.imported === null) return null;
   const path = resolve(deck.root, template);
+  if (linkedOut(deck.root, path)) return `模板文件 ${linkLine(deck.root, path)}。网页照样拼，转 PPTX 要把文件本身放进稿子`;
   if (!existsSync(path)) return `模板文件 ${template} 不在了。网页照样拼，转 PPTX 要用它`;
   if (fingerprint(path) !== deck.imported) return `模板文件 ${template} 和上次导入时不一样。稿子没变；要用新模板，跑 bun skeleton/cli.js import-template ${template} --replace`;
   return null;
@@ -264,6 +267,7 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
   const deck = loadDeck(root, true);
   const path = resolve(process.cwd(), given);
+  readIn(root, path);
   if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`找不到模板文件：${given}`);
   const { presentation, macros, dropped } = open(path, given);
   const mark = fingerprint(path);
@@ -306,6 +310,7 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
     say("没写任何文件。确认要换，加 --replace 再跑一次");
     return 0;
   }
+  keepIn(root, [...all.flatMap(piece => [...piece.images.keys()]), "deck.json", DECK_FILE, ...[...pages.keys()].map(file => `pages/${file}`)]);
   for (const piece of all) for (const [key, image] of piece.images) {
     const file = join(root, ...key.split("/"));
     mkdirSync(dirname(file), { recursive: true });
