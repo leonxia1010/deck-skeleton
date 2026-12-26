@@ -11,6 +11,7 @@ import { sha1 } from "../deck/serve.ts";
 import { blockType } from "../pptx/schema.ts";
 import { audiences, noteAudiences, readerNames, readersOf, readerWords, type Version, whyNotFor } from "./audience.ts";
 import { isPage, movedOn, swapFiles } from "./archive.ts";
+import { chartAfter, type ChartEdit, chartIn, chartWhat, malformed, twinOf, whyNotChart } from "./chart-edit.ts";
 import { configOf, DECK_FILE, idMaker, type Json, type Raw } from "./deck.ts";
 import { formatForge, patchForge } from "./format.ts";
 import { type Frame, frameOf, isFrame, lineTo, reframe } from "./frame.ts";
@@ -27,7 +28,7 @@ import { isTransition, TRANSITION_NAMES, transitionName } from "./transition.ts"
 import { blockFaults, posterFault } from "./uses.ts";
 import { onDisk } from "./webfile.ts";
 
-const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "paste", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "for", "page-for", "notes"] as const;
+const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "paste", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "chart", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "for", "page-for", "notes"] as const;
 const RECORDED = [...OPS, "ai-undo", "restore"] as const;
 type Op = (typeof OPS)[number];
 type Recorded = (typeof RECORDED)[number];
@@ -53,7 +54,7 @@ const HIDES: readonly Recorded[] = ["page-hide", "page-show"];
 const PAGED: readonly Recorded[] = ["layout", "transition", "rename", ...SHEETS, ...LISTS, ...HIDES, "page-for"];
 const MARKS: readonly Recorded[] = ["for", "page-for"];
 const COUNTED: readonly Recorded[] = [...HIDES, "page-for"];
-const WHAT: Record<Recorded, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", set: "改样式", image: "换图", add: "加一样", paste: "粘贴", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", layout: "换版式", transition: "改切换", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏", for: "标给谁看", "page-for": "标给谁看", notes: "改讲稿", "ai-undo": "撤销 AI 的改动", restore: "退回" };
+const WHAT: Record<Recorded, string> = { text: "改字", bbox: "挪位置", line: "改线", fill: "改填充", set: "改样式", image: "换图", add: "加一样", paste: "粘贴", delete: "删一样", "para-add": "加一段", "para-del": "删一段", "para-move": "挪一段", "row-add": "加一行", "row-del": "删一行", "row-move": "挪一行", chart: "改图表", layout: "换版式", transition: "改切换", rename: "版式改名", "layout-add": "新建版式", "layout-copy": "复制版式", "layout-del": "删除版式", "page-add": "新建页", "page-copy": "复制页", "page-del": "删页", "page-order": "调顺序", "page-hide": "隐藏", "page-show": "取消隐藏", for: "标给谁看", "page-for": "标给谁看", notes: "改讲稿", "ai-undo": "撤销 AI 的改动", restore: "退回" };
 const ROW_VERB: Partial<Record<Op, string>> = { "row-add": "加", "row-del": "删", "row-move": "挪" };
 const CLASH = Symbol("clash");
 export const SHAPES = ["rect", "circle", "ellipse", "trapezoid", "chevron", "home_plate", "arrow", "arc", "barc", "pie"];
@@ -507,6 +508,20 @@ function rowSteps(doc: Doc, edit: Edit, adding: boolean): Step[] {
   return tables.flatMap(t => tableSteps(edit, t.lang, t.block, at, adding));
 }
 
+function chartSteps(doc: Doc, edit: Edit, block: Raw): Step[] {
+  const change = edit as unknown as ChartEdit, mine = chartIn(block);
+  if (!("chart" in block)) throw new Conflict(`块 ${edit.id} 不是图表`);
+  refuse([whyNotChart(mine, change)].filter(why => why !== null));
+  const twins = doc.langs.filter(l => l !== edit.lang).flatMap(l => {
+    const twin = blockIn(doc, l, edit.id), other = chartIn(twin), how = twin ? twinOf(change, mine!, other) : "apart";
+    if (how === "torn") throw new Conflict(`块 ${edit.id} 的图表在 ${edit.lang} 和 ${l} 里，类别或几组数不一样多，没改。先让 AI 把两边改成一样多`);
+    if (how === "apart") return [];
+    refuse([whyNotChart(other, change)].flatMap(why => (why === null ? [] : [`${l}：${why}`])));
+    return [[l, twin!, other!] as const];
+  });
+  return [[edit.lang, block, mine!] as const, ...twins].map(([lang, b, chart]) => keyStep(lang, b, "chart", chartAfter(chart, change, lang)));
+}
+
 function isCell(v: Json | undefined): boolean {
   return typeof v === "string" || (isRaw(v) && (Array.isArray(v.runs) || typeof v.text === "string"));
 }
@@ -627,6 +642,8 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
     case "row-del":
     case "row-move":
       return rowSteps(doc, edit, edit.op === "row-add");
+    case "chart":
+      return chartSteps(doc, edit, block);
     case "add":
     case "paste":
     case "layout":
@@ -1024,13 +1041,17 @@ function parseEdit(body: Json): Edit {
   if (body.join !== undefined && typeof body.join !== "string") throw new BadRequest("join 要写上一步改动的编号");
   for (const k of ["batch", "what"]) if (body[k] !== undefined && !((body.op === "text" || body.op === "notes") && typeof body[k] === "string" && body[k])) throw new BadRequest(`${k} 要写成文字，只在 op 是 text 或 notes 时写`);
   const cell = body.cell;
-  if (cell !== undefined && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every(n => typeof n === "number" && Number.isInteger(n) && n >= 0))) throw new BadRequest("cell 要写 [行, 格]，从 0 数，只在 op 是 text 时写");
+  if (cell !== undefined && body.op !== "chart" && !(body.op === "text" && Array.isArray(cell) && cell.length === 2 && cell.every(n => typeof n === "number" && Number.isInteger(n) && n >= 0))) throw new BadRequest("cell 要写 [行, 格]，从 0 数，只在 op 是 text 时写");
   if ((body.op === "para-move" || body.op === "row-move") && body.to === undefined) throw new BadRequest("挪的时候要写 to：挪到第几个，从 0 数");
   if (body.op === "set") {
     const field = typeof body.key === "string" && Object.hasOwn(STYLES, body.key) ? STYLES[body.key]! : null;
     if (!field) throw new BadRequest(`key 只能是 ${Object.keys(STYLES).join("、")}`);
     const fault = field.value.fault(body.value);
     if (fault) throw new BadRequest(`value ${fault.says}`);
+  }
+  if (body.op === "chart") {
+    const fault = malformed(body);
+    if (fault) throw new BadRequest(fault);
   }
   if (body.op === "add") {
     const fault = NEW.fault(body.value);
@@ -1227,6 +1248,7 @@ function whatOf(root: string, doc: Doc, e: Edit, steps: readonly Step[]): string
   if (e.op === "add") return addedWhat(e.value as New);
   if (e.op === "paste") return `粘贴 ${steps.filter(s => s.lang === e.lang).length} 样`;
   if (e.op === "set") return STYLES[e.key!]!.what;
+  if (e.op === "chart") return chartWhat(steps[0]!.old as Raw, steps[0]!.new as Raw, e as unknown as ChartEdit);
   if (e.op === "image" && steps[0]?.key === "poster") return e.value === null ? "去掉静止图" : "换静止图";
   if (e.op !== "bbox") return undefined;
   const mine = steps.find(s => s.lang === e.lang && s.key === "bbox");
@@ -1643,7 +1665,7 @@ function listed(c: Change, langs: readonly string[], applied: readonly Change[])
     id: c.id, ts: c.ts, by: c.by, op: c.op, what: c.what ?? WHAT[c.op], label: oneLine(c.ask ? `「${clip(c.ask.said)}」` : c.restore ? `到 ${local(c.restore.ts)} 的存档${c.restore.left ? `，${stayed(c.restore.left)}` : ""}` : c.rename ? `「${c.rename.was}」→「${c.layout}」` : c.sheet ? `${c.sheet.of === undefined ? "" : `「${c.sheet.of}」→`}「${c.layout}」` : c.pages ? pagesLabel(c.op, c.pages) : c.op === "page-hide" ? "隐藏这一页" : c.op === "page-show" ? "取消隐藏" : c.op === "page-for" ? "整页" : spoken ? (onlyMarked ? `讲稿「${clip(spoken[1])}」` : "") : c.block === PAGE ? `「${named(step?.old)}」→「${named(step?.new)}」` : textual ? "" : `块 ${c.op === "paste" ? c.steps.filter(s => s.lang === c.lang).map(wholeId).join("、") : c.block}`), ...whereOf(partOf(c)),
     page: whole(c) ? "整份稿子" : partName(partOf(c)), lang: c.lang, block: cell?.at ? `${c.block} ${cell.at}` : c.block, batch: c.batch ?? null,
     old: cell ? cell.old : textual ? plain(step?.old) : "", new: cell ? cell.new : textual ? plain(step?.new) : "",
-    sync: textual || spoken ? langs.filter(l => !touched.has(l)) : [], ask: c.ask?.id ?? null,
+    sync: textual || spoken || (c.op === "chart" && !same((step?.old as Raw).data, (step?.new as Raw).data)) ? langs.filter(l => !touched.has(l)) : [], ask: c.ask?.id ?? null,
   };
 }
 
