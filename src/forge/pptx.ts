@@ -1,0 +1,37 @@
+import { basename, join } from "node:path";
+import { keepIn } from "../deck/assets.ts";
+import { exportName, versionName } from "../deck/config.ts";
+import { validateDocument } from "../pptx/parser.ts";
+import { renderDocument } from "../pptx/renderer.ts";
+import type { JsonObject } from "../pptx/schema.ts";
+import { carriesNotes } from "./audience.ts";
+import { applyBaselines, markBaselines } from "./baseline.ts";
+import type { Deck, Raw } from "./deck.ts";
+import { type Cut, flatten } from "./flatten.ts";
+import { templateOf, untouched } from "./import.ts";
+import type { Made } from "./order.ts";
+import { readyWeb } from "./webblock.ts";
+
+export async function pptx(deck: Deck, view: Cut, langs: readonly string[], say: (line: string) => void, output?: string, assetDirs: readonly string[] = []): Promise<Made[]> {
+  const { root } = deck, web = await readyWeb(deck), template = deck.config.pptx.template && templateOf(root, deck.config.pptx.template);
+  for (const m of web) say("转 PPTX 时注意，" + m);
+  const asIs = template ? untouched(deck, template) : [];
+  return langs.map(lang => {
+    const { doc } = flatten(deck, lang, view);
+    if (template) {
+      doc.template = template;
+      const layouts = doc.layouts as Record<string, Raw>;
+      for (const name of asIs) layouts[name]!.as_is = true;
+    }
+    const own = exportName(root, deck.config, view.file, lang, ".pptx"), file = output ?? join(root, own);
+    if (output === undefined) keepIn(root, [own]);
+    const { warnings } = renderDocument(validateDocument(markBaselines(doc) as JsonObject), file, root, assetDirs, root);
+    applyBaselines(file);
+    const panels = doc.panels as JsonObject[], memos = panels.filter(p => p.memo).length, ours = memos ? carriesNotes(basename(file)) : null;
+    say(`已转好 ${file}：${panels.length} 页（${lang}）`);
+    say(`版本：${versionName(view.id, view.name)}`);
+    if (ours) say(`讲稿：${memos} 页放进了备注。${ours}`);
+    for (const m of warnings) say("转 PPTX 时注意，" + m);
+    return { file, ours, warnings: [...web, ...warnings] };
+  });
+}

@@ -7,6 +7,7 @@ import { canFlip, flip } from "./compare.ts";
 import { boxOpen } from "./comment-box.ts";
 import { closeThread, commentOnPage, copyComments, leaveBox, newComment, panelField, resolvedShown, showResolvedToo, threadOpen } from "./comments.ts";
 import { act, canRedo, canUndo, discard, opFor, rawOf, redo, undo, unsaved } from "./doc.js";
+import { exporting, openExport } from "./export.ts";
 import { held } from "./held.ts";
 import { closeFind, findOpen, found, openFind, replaceAll, replaceOne } from "./find.ts";
 import { closeGoto, gotoOpen, openGoto } from "./goto.ts";
@@ -219,6 +220,9 @@ const COMMANDS = {
   "view-zoom-in": { name: ["放大", "Zoom in"], icon: "plus", scope: "edit", run: () => zoomStep(1) },
   "view-fit": { name: ["适应窗口", "Fit"], keys: ["⌘0"], scope: "edit", inFields: true, on: () => ui.zoom === null, run: () => zoomTo(null) },
   "view-zoom-full": { name: ["100%", "100%"], keys: ["⇧0"], scope: "edit", on: () => ui.zoom === 1, run: () => zoomTo(1) },
+  "export-pptx": { name: ["导出 PPTX", "Export PPTX"], scope: "edit", when: onPages, grey: exporting, run: () => openExport("pptx") },
+  "export-pdf": { name: ["导出 PDF", "Export PDF"], scope: "edit", when: onPages, grey: exporting, run: () => openExport("pdf") },
+  "export-web": { name: ["导出网页", "Export web page"], scope: "edit", when: onPages, grey: exporting, run: () => openExport("web") },
   "print": { name: ["打印，或存成 PDF", "Print or save as PDF"], scope: "edit", when: onPages, run: () => window.print() },
 
   "menu-more": { name: ["更多", "More"], icon: "more", scope: "edit", run: ({ at }) => moreMenu(at!) },

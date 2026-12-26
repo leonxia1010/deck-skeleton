@@ -79,7 +79,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
 async function started(skill: string, deck: string, what: string): Promise<void> {
   writeFileSync(join(deck, ".gitignore"), ".DS_Store\n");
   run(["git", "init", "-q"], deck);
-  await build(deck, null);
+  await build(deck);
   run(["git", "add", "-A"], deck);
   run(["git", "commit", "-q", "-m", `建稿：骨架 ${versionOf(skill)}，${what}`], deck);
 }
@@ -108,6 +108,6 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
   const old = readFileSync(join(skel, "VERSION"), "utf8").trim();
   rmSync(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
-  await build(deck, null);
+  await build(deck);
   console.log(`骨架 ${old} → ${versionOf(skill)}，index.html 已重拼。打开看一眼，没问题再提交。`);
 }

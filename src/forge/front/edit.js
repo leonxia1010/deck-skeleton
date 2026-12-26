@@ -9,6 +9,7 @@ import { mountFind } from './find.ts';
 import { mountGoto } from './goto.ts';
 import { greet } from './kept.ts';
 import { mountMidway } from './midway.ts';
+import { mountExport } from './export.ts';
 import { explain, mountNotice } from './notice.ts';
 import { mountOutside } from './outside.ts';
 import { mountOverview } from './overview.ts';
@@ -46,6 +47,7 @@ export function mount() {
     mountChrome();
     [mountFind, mountGoto, mountPrint, mountFloat, mountProps, mountCompare, mountOutside].forEach(function (mount) { mount(); });
     document.body.classList.add('ed-can');
+    mountExport();
     if (query.has('show')) { drawBar(); return; }
     go({ at: 'edit' });
     if (startAt) {
