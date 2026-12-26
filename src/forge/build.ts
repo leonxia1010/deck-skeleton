@@ -122,14 +122,18 @@ function layerSections(deck: Deck, lang: string, editing = false): string[] {
 
 const plainNotes = (notes: Map<string, Map<string, string>>) => Object.fromEntries([...notes].map(([name, n]) => [name, Object.fromEntries(n)]));
 
-export function pageHtml(deck: Deck, file: string): { secs: string[]; notes: Record<string, Record<string, string>> } {
+const coloursIn = (css: string) => css.match(/--\w+:#[0-9a-f]+/gi)!.join(";");
+
+export function pageHtml(deck: Deck, file: string): { secs: string[]; notes: Record<string, Record<string, string>>; look?: string } {
   if (file === DECK_FILE) {
+    let look = "";
     const secs = deck.langs.flatMap(lang => {
       const flat = flatten(deck, lang, null, true);
       const web = renderDeckHtml(validateDocument(flat.doc as JsonObject), { baseDir: deck.root, pages: flat.pages.map(p => p.name), lang, assetUrl: assetUrl(deck.root), marks: true });
+      look = coloursIn(web.css);
       return [...web.sections.map((html, k) => withFile(html, flat.pages[k]!)), ...layerSections(deck, lang, true)];
     });
-    return { secs: secs.map(html => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)) };
+    return { secs: secs.map(html => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)), look };
   }
   const k = deck.pages.findIndex(p => `pages/${p.file}` === file);
   if (k < 0) throw new DeckError(`${file} 不在稿子里了，刷新再看`);
@@ -143,7 +147,7 @@ export function pageHtml(deck: Deck, file: string): { secs: string[]; notes: Rec
 
 export function lookOf(deck: Deck): string {
   const { css } = renderDeckHtml(validateDocument(flatten(deck, deck.langs[0]!, null).doc as JsonObject), { baseDir: deck.root, assetUrl: assetUrl(deck.root) });
-  return css.match(/--\w+:#[0-9a-f]+/gi)!.join(";");
+  return coloursIn(css);
 }
 
 export async function assemble(deck: Deck, view: Cut | null, showing = true, ready: (deck: Deck) => string[] | Promise<string[]> = readyWeb): Promise<[string, Info]> {
