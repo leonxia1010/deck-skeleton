@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { addChart } from "../chart.ts";
-import { guessEngine, label, number, resolveSeries, ROUND, table, TYPES } from "../chart-data.ts";
+import { guessEngine, label, labelsOf, number, resolveSeries, ROUND, table, TYPES } from "../chart-data.ts";
 import { type Color, fillElement, isGradient, isScheme, type Paint, parsePaint } from "../color.ts";
 import { type Context, resolveBbox, warn } from "../context.ts";
 import { addNext, elements, emu, FILL_TAGS, find, findAll, getOrAdd, insert, insertBefore, is, iter, make, removeChildren, sub, type Tag, xmlValue } from "../oxml.ts";
@@ -239,8 +239,8 @@ function styleSeries(series: Element, spec: JsonObject, kind: string, bars: Bars
       setFill(pointFor(series, index), POINT_SEQUENCE, pointFill, asLine);
     }
   }
-  if (!truthy(spec.labels)) return;
-  const labels = isObject(spec.labels) ? spec.labels : {};
+  const labels = labelsOf(spec);
+  if (!labels) return;
   const dataLabels = find(series, "c:dLbls") ?? newDataLabels(series);
   getOrAddIn(dataLabels, "c:showVal", LABELS_SEQUENCE).setAttribute("val", "1");
   if (truthy(labels.format)) {

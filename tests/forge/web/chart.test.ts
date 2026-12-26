@@ -145,6 +145,11 @@ describe("forge 画成网页：图表", () => {
     }
   });
 
+  test("标签写 show: false 就不标数，别的写法留在原处", () => {
+    const words = (type: string, labels: JsonObject) => drawn({ type, legend: { show: false }, axes: { y: { show: false } }, series: [{ value: "A", labels }], data: { table: [["k", "A"], ["x", 41], ["y", 42]] } }).texts.map(({ text }) => text).filter(text => /^4/.test(text));
+    for (const type of ["bar", "line", "area", "pie", "doughnut"]) expect([type, words(type, { st: "9pt" }), words(type, { st: "9pt", show: false })]).toEqual([type, ["41", "42"], []]);
+  });
+
   test("用错地方的键打印注意，图照样画", () => {
     expect(drawn({ type: "line", stacked: true, data: mixed }).warnings).toEqual(["[slide 1] blocks/0: chart stacked only works on bar and column; ignored for line"]);
     expect(drawn({ type: "bar", stacked: "all", data: mixed }).warnings).toEqual([`[slide 1] blocks/0: chart stacked must be true or "percent", not 'all'; ignored`]);

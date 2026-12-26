@@ -36,6 +36,11 @@ export function resolveSeries(given: Json | undefined, header: readonly Json[]):
   });
 }
 
+export function labelsOf(spec: JsonObject): JsonObject | null {
+  const labels = isObject(spec.labels) ? spec.labels : {};
+  return truthy(spec.labels) && truthy(labels.show ?? true) ? labels : null;
+}
+
 export function label(value: Json): string {
   return typeof value === "number" && Number.isInteger(value) ? BigInt(value).toString() : str(value);
 }

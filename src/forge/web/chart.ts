@@ -1,5 +1,5 @@
 import { type Bars, barsOf, gridOf, type Marker, markerOf, THIN } from "../../pptx/blocks/chart.ts";
-import { guessEngine, label as cellLabel, number as cellNumber, resolveSeries, table, TYPES } from "../../pptx/chart-data.ts";
+import { guessEngine, label as cellLabel, labelsOf, number as cellNumber, resolveSeries, table, TYPES } from "../../pptx/chart-data.ts";
 import { isGradient, type Paint, parsePaint } from "../../pptx/color.ts";
 import { type Context, resolveBbox, warn } from "../../pptx/context.ts";
 import { repr, str, truthy, ValueError } from "../../python.ts";
@@ -244,9 +244,8 @@ function drawLegend(entries: readonly (readonly [string, number])[], colorOf: (i
 }
 
 function dataLabel(spec: JsonObject, base: Style): readonly [JsonObject, Style] | null {
-  if (!truthy(spec.labels)) return null;
-  const labels = isObject(spec.labels) ? spec.labels : {};
-  return [labels, mergeStyle(base, parseSt(labels.st))];
+  const labels = labelsOf(spec);
+  return labels && [labels, mergeStyle(base, parseSt(labels.st))];
 }
 
 function drawAxes(kind: string, series: readonly Series[], categories: readonly string[], laid: Laid, style: Style, area: Box, outer: Box, draw: Draw, grid: string[]): Axes {
@@ -435,7 +434,7 @@ function wedge(cx: number, cy: number, outer: number, inner: number, from: numbe
 function drawRound(kind: string, series: readonly Series[], style: Style, plot: Box, draw: Draw): void {
   const fit = Math.min(plot.right - plot.left, plot.bottom - plot.top);
   const rings = kind === "pie" ? series.slice(0, 1) : series;
-  const labelled = rings.some(item => truthy(item.spec.labels));
+  const labelled = rings.some(item => labelsOf(item.spec));
   const radius = Math.max((fit / 2) * (labelled ? LABELLED_SHARE : 1), 1);
   const [cx, cy] = [(plot.left + plot.right) / 2, (plot.top + plot.bottom) / 2];
   const box = [cx - radius, cy - radius, radius * 2, radius * 2] as const;
