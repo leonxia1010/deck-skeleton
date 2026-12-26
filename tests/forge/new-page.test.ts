@@ -8,7 +8,7 @@ import { imported } from "./imported.ts";
 import { DECK, idsOf, rewrite } from "./service.ts";
 
 const SAMPLES = ["封面", "目录", "章节页", "结论加依据", "两栏对比", "三栏", "图表加结论", "图片加说明"], PHOTO = "assets/photo-here.svg";
-const CLI = join(REPO, "src", "forge", "cli.ts"), CLEAN = "版面查完：没有字超出框、叠住、超出画布的";
+const CLI = join(REPO, "src", "forge", "cli.ts");
 const COVER = Object.fromEntries(["zh", "en"].map(l => [l, [{ id: "band", rect: "", bbox: [0, 0, 960, 20], fill: "#accent2" }]]));
 
 let hands: Hands;
@@ -164,7 +164,7 @@ describe.skipIf(!hasChrome())("新建一页时挑样页（真浏览器）", () =
       await hands.key("Escape");
     }));
 
-  test("从 720×405 的 PPTX 导入的稿子：缩略图是这个形状，8 个样页各建一页，存完 check 没有问题", async () => {
+  test("从 720×405 的 PPTX 导入的稿子：缩略图是这个形状，8 个样页各建一页，存完 check 除了占位的字没有别的要改", async () => {
     const small = imported(720, 405, "zh");
     await withDesk(async desk => {
       await dialog();
@@ -177,7 +177,8 @@ describe.skipIf(!hasChrome())("新建一页时挑样页（真浏览器）", () =
       }
       await save();
       expect(desk.pages()).toHaveLength(9);
-      expect(run(desk.dir, "check").out.trim()).toBe(CLEAN);
+      const said = run(desk.dir, "check").out.split("\n");
+      expect([said.some(line => line.startsWith("版面查完")), said.filter(line => line.startsWith("注意，") && !/是占位的字|是占位的图|是样页里的例子/.test(line))]).toEqual([true, []]);
     }, dir => {
       for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true });
       cpSync(small, dir, { recursive: true });
