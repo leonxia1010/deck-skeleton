@@ -679,11 +679,16 @@ function settleComing() {
     settleComing();
     return;
   }
-  var op = Object.assign(addr(x.at), { lang: x.lang }, x.make(page, x.lang));
-  x.ops = [op];
+  x.ops = [].concat(x.make(page, x.lang)).map(function (o) { return Object.assign(addr(x.at), { lang: x.lang }, o); });
+  if (!x.ops.length) {
+    past.splice(past.indexOf(x), 1);
+    emit();
+    settleComing();
+    return;
+  }
   delete x.coming;
-  seat(op);
-  arriving.push({ op: op, then: x.then });
+  x.ops.forEach(ground);
+  arriving.push({ op: x.ops[0], then: x.then });
   stageOps(x);
 }
 function madeBy(o) { return o.ids ? o.ids.slice(0, Object.values(o.value.blocks)[0].length) : o.id ? [o.id] : []; }

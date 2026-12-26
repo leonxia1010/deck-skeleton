@@ -4,7 +4,7 @@ import { marks } from './buttons.ts';
 import { commandOf, menuItem, usable } from './commands.ts';
 import { chartOpens } from './chart.ts';
 import { pageSeen } from './compare.ts';
-import { act, flush, flushSoon, keepStored, local, opAt, opFor, rawOf } from './doc.js';
+import { act, flush, flushSoon, keepStored, local, opAt, opFor, rawOf, reserve } from './doc.js';
 import { placeFloat } from './float.ts';
 import { icon } from './icons.ts';
 import { openMenu } from './menu.ts';
@@ -596,17 +596,17 @@ export function storeImage(file, near, then, failed) {
 }
 function useImage(n, file) {
   if (!n) return;
-  var r = refOf(n), b = rawOf(n), f = own(n), web = kindOf(n) === 'html', was = b && (web ? b.poster || b.html : b.image);
-  storeImage(file, typeof was === 'string' ? was : '', function (src, w, h) {
-    var list = [];
+  var id = refOf(n).id, old = rawOf(n), was = old && (kindOf(n) === 'html' ? old.poster || old.html : old.image);
+  var land = reserve(function (nodes, here) { if (here) select([nodes[0]]); });
+  storeImage(file, typeof was === 'string' ? was : '', function (src, w, h) { land(function (page, lang) {
+    var r = Object.assign(addr(whereOf(page)), { lang: lang, id: id }), n = nodeAt(r), b = n && rawOf(n), f = n && own(n), web = n && kindOf(n) === 'html', list = [];
+    if (!n) { say('新图还没到，要换的那张就删掉了，没换'); return list; }
     if (b && !web && !b.clip && w && h && f[2] && f[3] && Math.abs(f[2] / f[3] - w / h) > 0.01) {
       var fit = w / h > f[2] / f[3] ? [f[0], f[1] + (f[3] - f[2] * h / w) / 2, f[2], f[2] * h / w] : [f[0] + (f[2] - f[3] * w / h) / 2, f[1], f[3] * w / h, f[3]];
       list.push(opAt(r, 'bbox', { value: round(fit) }));
     }
-    act([opAt(r, 'image', { src: src })].concat(list));
-    sels = [r];
-    placeBox();
-  });
+    return [opAt(r, 'image', { src: src })].concat(list);
+  }); }, function () { land(null); });
 }
 picker.onchange = function () { picking(picker.files[0]); picker.value = ''; };
 export function pickFile(then) { picking = then; picker.click(); }

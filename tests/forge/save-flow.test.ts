@@ -5,7 +5,7 @@ import { Chrome } from "../../src/deck/chrome.ts";
 import { cleanUp, hasChrome, REPO, tempDir, until } from "../harness.ts";
 import { PNG_BASE64 } from "../template.ts";
 import { Desk, META, Tab } from "./desk.ts";
-import { rewrite } from "./service.ts";
+import { ownRepo, rewrite } from "./service.ts";
 
 const ADDED = { zh: { blocks: [] }, en: { blocks: [] } };
 const PICTURE = "assets/pic.png", WEB = "assets/web/demo.html", STILL = "assets/web/demo.png";
@@ -323,7 +323,44 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       open();
       await until("说那一页删了", async () => (await tab.ui.toast()).includes("那一页就删了"));
       expect([await count("summary"), await count("stores"), await tab.unsaved()]).toEqual([HAD.summary, HAD.stores, 1]);
-    }));
+    }, ownRepo));
+
+  const pictured = (dir: string) => {
+    withFiles(dir);
+    rewrite(dir, "pages/05-next.forge", raw => ["zh", "en"].forEach(lang => raw[lang].blocks.push({ id: "pic", image: PICTURE, bbox: [600, 300, 100, 100] })));
+  };
+  const picture = (desk: Desk) => desk.blocks("next").find(b => b.id === "pic");
+
+  test("拖一张图换掉页上的图，还在上传，别处改了页面大小、稿子名这类要重开页面的：等图到了再重开，换的图还在，存得进去", () =>
+    withDesk(async desk => {
+      await tab.go("next");
+      await tab.run(`window.stayed = true`);
+      await tab.holdPicture("新图.png", PNG_BASE64);
+      const open = desk.shut("/api/asset");
+      await tab.dropOn("pic");
+      rewrite(desk.dir, "deck.json", config => void (config.title = "别处改的名字"));
+      await Bun.sleep(4000);
+      expect(await tab.run(`window.stayed === true`)).toBe(true);
+      open();
+      await until("换上了", async () => (await tab.unsaved()) === 1 && (await tab.run(`window.DECK.ed.waiting()`)) === false);
+      await tab.save();
+      await until("存进去了", async () => picture(desk)?.image === "assets/新图.png");
+    }, pictured));
+
+  test("拖一张图换掉页上的图，还在上传，别处挪了这张图：按挪过的位置换", () =>
+    withDesk(async desk => {
+      await tab.go("next");
+      await tab.holdPicture("新图.svg", Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`).toString("base64"), "image/svg+xml");
+      const open = desk.shut("/api/asset");
+      await tab.dropOn("pic");
+      desk.outside("next", raw => ["zh", "en"].forEach(lang => (raw[lang].blocks.find((b: Record<string, unknown>) => b.id === "pic").bbox = [40, 60, 200, 100])));
+      await until("页上跟着挪了", async () => Bun.deepEquals(await tab.frame("next", "pic"), [40, 60, 200, 100]));
+      open();
+      await until("换上了", async () => (await tab.unsaved()) > 0 && (await tab.run(`window.DECK.ed.waiting()`)) === false);
+      await tab.save();
+      await tab.saved();
+      expect(picture(desk)).toMatchObject({ image: "assets/新图.svg", bbox: [90, 60, 100, 100] });
+    }, pictured));
 
   test("粘 5 次、撤 3 次、重做 2 次、再粘 1 次，一口气按完：正好 5 份，谁也不压着谁", () =>
     withDesk(async desk => {
@@ -394,7 +431,7 @@ describe.skipIf(!hasChrome())("forge 版的粘贴、保存和撤销（真浏览�
       } finally {
         await other.run(`window.DECK.ed.discard()`);
       }
-    });
+    }, ownRepo);
   const NAMES = ["cover", "summary", "stores", "sales", "next"];
   const names = (desk: Desk) => desk.pages().map(file => file.replace(/^\d+-|\.forge$/g, ""));
   const shownNames = () => tab.run(`window.DECK.list('zh').map(s => s.dataset.page)`);
