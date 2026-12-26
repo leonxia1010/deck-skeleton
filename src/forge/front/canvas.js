@@ -3,7 +3,7 @@ import { addr, DECK_FILE, MASTER, nodeAt, refKey, refOf, sameWhere, SHAPES, wher
 import { marks } from './buttons.ts';
 import { commandOf, menuItem, usable } from './commands.ts';
 import { pageSeen } from './compare.ts';
-import { act, applied, flush, keepStored, local, opAt, opFor, rawOf } from './doc.js';
+import { act, applied, flush, flushSoon, keepStored, local, opAt, opFor, rawOf } from './doc.js';
 import { placeFloat } from './float.ts';
 import { icon } from './icons.ts';
 import { openMenu } from './menu.ts';
@@ -353,7 +353,7 @@ export function follow(e, begin, onTap) {
     if (!run) { off(); flush(); return; }
     run.move(ev);
   }
-  function up() { off(); if (run) run.end(); else if (onTap) onTap(); setTimeout(flush, 0); }
+  function up() { off(); if (run) run.end(); else if (onTap) onTap(); flushSoon(); }
   function off() { done = true; pressing = false; document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); }
   document.addEventListener('mousemove', move);
   document.addEventListener('mouseup', up);

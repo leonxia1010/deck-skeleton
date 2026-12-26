@@ -301,4 +301,19 @@ describe.skipIf(!hasChrome())("保存还没完就在画布上动手（真浏览�
     expect(held.settled).toEqual(calm.settled);
     expect(held.shown.flat().filter((v, k) => Math.abs(v - held.settled.flat()[k]!) > 0.5)).toEqual([]);
   });
+
+  test("按住的时候画面有新的要画：松手以后画好才算完", () =>
+    withDesk(async desk => {
+      const draw = desk.shut("/api/preview", "after");
+      await hands.pick("contact");
+      await hands.key("ArrowRight");
+      const at = await hands.at("steps");
+      await hands.mouse("mousePressed", at);
+      draw();
+      await Bun.sleep(300);
+      await hands.run(`(window.block = window.DECK.current().el.querySelector('.b[data-id="contact"]'), document.addEventListener('mouseup', () => queueMicrotask(() => (window.early = !window.DECK.ed.waiting() && window.block.isConnected)), { once: true }))`);
+      await hands.mouse("mouseReleased", at);
+      await hands.settled();
+      expect(await hands.run(`[window.early, window.block.isConnected]`)).toEqual([false, false]);
+    }));
 });

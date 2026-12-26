@@ -724,6 +724,7 @@ var based = new WeakMap();
 export var stored = [], asked = {}, paints = 0, paintedAt = {}, movedAt = {}, queued = [], waiting = 0;
 var calm = [];
 function answered() { if (!--waiting) Promise.resolve().then(function () { while (calm.length && !waiting) calm.shift()(); settleComing(); }); }
+export function flushSoon() { waiting++; setTimeout(function () { flush(); answered(); }, 0); }
 export function whenDrawn(run) { if (waiting) calm.push(run); else run(); }
 export function busy() { return !!cur || sending; }
 export function typing() { return noteTyped() || cur && cur.el.innerHTML !== cur.orig && !(pend[cur.key] && dirtyOf(pend[cur.key])) ? 1 : 0; }
