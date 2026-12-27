@@ -9,7 +9,7 @@ import { apply, type Book, bookOf, type Change, type Doc, docFor, type History, 
 import { patchForge } from "./format.ts";
 import { numberedPages } from "./pages.ts";
 import { cutOf, inverse, PAGE, type Patch, type Touch, touchesOf, wholeKeys } from "./patch.ts";
-import { type Bodies, isShared, keyOf, pageOf, recordFiles, usesIn, variantFile, variantIn } from "./variants.ts";
+import { type Bodies, isShared, keyInHistory, keyOf, pageOf, recordFiles, usesIn, variantFile, variantIn } from "./variants.ts";
 
 export type Texts = Record<string, string>;
 export type Finished = { ts: string; patch: Patch };
@@ -101,7 +101,7 @@ function replay(book: Book, c: Change, forward: boolean, trails?: Trails): void 
 }
 
 function docOf(book: Book, c: Change): Doc {
-  const doc = docFor(book, { ...(c.file === DECK_FILE ? {} : { page: pageName(c.file) }), block: c.block, step: c.steps[0] ?? { lang: c.lang } });
+  const doc = docFor(book, { ...(c.file === DECK_FILE ? {} : { page: keyInHistory(c.file) }), block: c.block, step: c.steps[0] ?? { lang: c.lang } });
   if (!doc) throw new Conflict("");
   return { ...doc, part: partOf({ ...c, file: doc.file }) };
 }

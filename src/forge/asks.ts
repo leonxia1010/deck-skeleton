@@ -293,8 +293,9 @@ export function didIn(patch: Patch): Did[] {
     else out.push(did);
   }
   return out.map(did => {
-    const at = did.page === null ? null : placeOfKey(did.page);
-    return at ? { ...did, page: at.page, variant: at.n } : did;
+    if (did.page === null) return did;
+    const { page, n } = placeOfKey(did.page);
+    return n === 1 ? did : { ...did, page, variant: n };
   });
 }
 

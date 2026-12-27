@@ -21,11 +21,16 @@ export const isShared = (key: string | undefined): boolean => SHARED.some(k => k
 export const isRecord = (file: string): boolean => RECORD.test(file);
 export const recordOf = (page: string): string => `${DIR}${page}~.json`;
 export const variantFile = (page: string, n: number): string => `${DIR}${LEADS.test(page) ? "0-" : ""}${page}~${n}.forge`;
-export const keyOf = (page: string, n: number): string => (n === 1 ? page : `${page}~${n}`);
+export const keyOf = (page: string, n: number): string => (n === 1 ? page : `${page}/${n}`);
 
-export function placeOfKey(key: string): { page: string; n: number } | null {
-  const found = /^(.+)~([1-9][0-9]*)$/.exec(key);
-  return found && { page: found[1]!, n: Number(found[2]) };
+export function placeOfKey(key: string): { page: string; n: number } {
+  const [page, n = 1] = key.split("/");
+  return { page: page!, n: Number(n) };
+}
+
+export function calledBy(key: string): string {
+  const { page, n } = placeOfKey(key);
+  return n === 1 ? `${page} 这一页` : `${page} 的方案 ${n}`;
 }
 
 export function variantIn(file: string): { page: string; n: number } | null {
@@ -54,6 +59,8 @@ export function keyAt(file: string, uses: Uses): string {
   const { page, n } = placeAt(file, uses);
   return keyOf(page, n);
 }
+
+export const keyInHistory = (file: string): string => keyAt(file, () => 1);
 
 function useIn(text: string, file: string): number {
   let use: unknown;
