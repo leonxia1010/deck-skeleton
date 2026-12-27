@@ -8,7 +8,7 @@ import { between, filesIn, isAside, isPage, isText, keep, keptOn, swapFiles, tex
 import { assemble } from "./build.ts";
 import { CONFIG_FILE, DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
 import { type Done, parseRaw, readHistory, recordRestore, allOrNothing, type Shown } from "./edit.ts";
-import { leftOver, movedPages, pagesNow, type Placed, readPages, writePages } from "./pages.ts";
+import { leftOver, movedPages, pagesNow, type Placed, placed, readPages, writePages } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
 import { cutOf, type Files, type Patch } from "./patch.ts";
 import { object, maybe, text } from "./shape.ts";
@@ -57,12 +57,6 @@ function patchOf(root: string, before: Texts, after: Texts, files: Files): Patch
     if (!(e instanceof BrokenFile)) throw e;
   }
   return { touches: [], cuts: [], files };
-}
-
-function placed(here: readonly string[], then: readonly string[], file: string, body: string): Placed[] {
-  const list = here.map((f): Placed => ({ file: f })), names = here.map(pageName);
-  const before = then.slice(0, then.indexOf(file)).map(pageName).reverse().find(name => names.includes(name));
-  return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
 }
 
 function filesBack(root: string, id: string, was: string, here: State, then: Shelf, raws: readonly Raw[], own: readonly string[]): { files: Files; left: string[] } {

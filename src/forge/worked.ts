@@ -10,7 +10,7 @@ import { isPage, isText, swappedIn, textsIn } from "./archive.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
 import { apply, type Book, bookOf, type Change, type Doc, docFor, type History, historyIn, HISTORY, JOINABLE, onTop, pageIn, parseRaw, partOf, patchIn, renameIn, reseat, rewindSheet, sourceTexts, takeOut, touch, type Trails, trailsIn, variantOf, vary } from "./edit.ts";
 import { patchForge } from "./format.ts";
-import { numberedPages } from "./pages.ts";
+import { numberedPages, placed } from "./pages.ts";
 import { cutOf, type Files, inverse, PAGE, type Patch, staysOn, type Touch, touchesOf, type Varied, wholeKeys } from "./patch.ts";
 import { asideOf, type Bodies, isRecord, isShared, keyAt, keyInHistory, keyOf, pageOf, recordFiles, type Uses, usesIn, variantFile, variantIn } from "./variants.ts";
 
@@ -97,7 +97,7 @@ function keysOf(texts: Texts, paths: readonly string[]): string[] {
   return paths.flatMap(path => (path === DECK_FILE ? [""] : isPage(path) || variantIn(path) ? [keyAt(path, usesIn(texts))] : []));
 }
 
-function laid(book: Book, then: Texts, keys: ReadonlySet<string>, order: readonly string[] = pagesOn(book).map(doc => doc.file)): void {
+function laid(book: Book, then: Texts, keys: ReadonlySet<string>, order: readonly string[]): void {
   const given = bookFrom(then), homes = new Map(pagesOn(book).map(doc => [pageName(doc.file), doc.file]));
   const pages = new Set([...keys].flatMap(key => [given.get(key), book.get(key)]).flatMap(doc => (doc?.key ? [pageOf(doc.file)] : [])));
   for (const key of keys) {
@@ -120,7 +120,11 @@ function restoring(root: string, ts: number, restore: Restored, today: Patch, tr
   const { page, patch } = restore, lists = page === undefined || patch.pages !== undefined, touched = new Set(patch.touches.map(t => t.page ?? ""));
   let kept: Texts | undefined;
   const then = () => (kept ??= textsIn(root, restore.id)), brought = (path: string) => (page === undefined ? isText(path) : pageAt(path) === page);
-  const put = (book: Book, keys: ReadonlySet<string>) => laid(book, then(), keys, page === undefined || !pageIn(book, page) ? patch.pages?.after ?? orderIn(then()) : undefined);
+  const orderOn = (book: Book) => {
+    const here = pagesOn(book).map(doc => doc.file), list = orderIn(then());
+    return page === undefined ? list : pageIn(book, page) ? here : placed(here, list, list.find(file => pageName(file) === page)!, "").map(p => p.file);
+  };
+  const put = (book: Book, keys: ReadonlySet<string>) => laid(book, then(), keys, orderOn(book));
   const beside: Effect = { ts, lists, run: (deck, forward) => {
     if (!forward) throw new Conflict("");
     const { book, texts } = deck, files = Object.keys(then()).filter(brought), keys = new Set(keysOf(then(), files));
@@ -143,7 +147,7 @@ function unrestored(root: string, deck: Deck, { id, patch }: Restored, forward: 
   const moved = new Set(paths.filter(isPage).map(pageName)), was = laidOver(root, Object.fromEntries(Object.entries(now).filter(([path]) => !isPage(path) || !moved.has(pageName(path)))), swapsOf(patch, true));
   const then = forward ? was : now;
   patched(book, forward ? inverse(patch) : patch, undefined, usesIn(then));
-  laid(book, then, new Set([was, now].flatMap(texts => keysOf(texts, paths))), files.some(listed) ? orderIn(then) : undefined);
+  laid(book, then, new Set([was, now].flatMap(texts => keysOf(texts, paths))), files.some(listed) ? orderIn(then) : pagesOn(book).map(doc => doc.file));
   deck.texts = laidOver(root, deck.texts, files);
 }
 

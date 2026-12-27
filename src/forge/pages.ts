@@ -35,6 +35,12 @@ export function readPages(root: string): string[] {
   return now;
 }
 
+export function placed(here: readonly string[], then: readonly string[], file: string, body: string): Placed[] {
+  const list = here.map((f): Placed => ({ file: f })), names = here.map(pageName);
+  const before = then.slice(0, then.indexOf(file)).map(pageName).reverse().find(name => names.includes(name));
+  return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
+}
+
 export function numberedPages(files: readonly string[]): string[] {
   return [...renumber(files.map(pageName), new Map(files.map(f => [pageName(f), short(f)])), EXT).values()].map(f => DIR + f);
 }
