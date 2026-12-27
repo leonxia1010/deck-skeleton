@@ -3,8 +3,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, hasChrome, until } from "../harness.ts";
 import { block, Hands, META, outside, read } from "./hands.ts";
+import { ownRepo } from "./service.ts";
 
-let hands: Hands;
+let hands: Hands, hereUrl = "";
 const PAGE = "03-stores", SECOND = "stores~2", FIRST = "stores~1";
 const at = (dir: string, page: string) => join(dir, "pages", `${page}.forge`);
 const file = (dir: string, page: string) => readFileSync(at(dir, page), "utf8");
@@ -73,5 +74,142 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
       await told("撤掉了");
       expect([words(dir, PAGE), words(dir, FIRST)]).toEqual(["第二版的标题", old]);
       expect((await hands.run(`fetch('api/changes').then(r => r.json()).then(j => j.changes.map(c => c.op))`))).toEqual(["variant-add", "text", "variant-use"]);
+    }), 60_000);
+
+  test("并排看：每个方案都画出来，点图进去看，用这个、删掉都在图下面；点缩略图上的记号也能打开", () =>
+    hands.withDeck(async dir => {
+      const old = words(dir, PAGE), before = file(dir, PAGE);
+      await hands.go("cover");
+      await until("记号", async () => (await marks()).join() === "1/3");
+      await click("#fe-ths .fe-takes");
+      await board([["方案 1", old, "正在用"], ["方案 2", "第二版", "用这个,删掉"], ["方案 3", "第三版", "用这个,删掉"]]);
+      await onTile(3, ".fe-b", "用这个");
+      await board([["方案 1", old, "用这个,删掉"], ["方案 2", "第二版", "用这个,删掉"], ["方案 3", "第三版", "正在用"]]);
+      expect([words(dir, PAGE), await marks()]).toEqual(["第三版", ["3/3"]]);
+      await onTile(1, ".fe-b", "删掉");
+      await board([["方案 2", "第二版", "用这个,删掉"], ["方案 3", "第三版", "正在用"]]);
+      await told("删掉了第 3 页的方案 1");
+      expect(existsSync(at(dir, FIRST))).toBe(false);
+      await click("#toast .fe-way", "撤销");
+      await board([["方案 1", old, "用这个,删掉"], ["方案 2", "第二版", "用这个,删掉"], ["方案 3", "第三版", "正在用"]]);
+      expect(file(dir, FIRST)).toBe(before);
+      await click("#fe-over .fe-add-take");
+      await board([["方案 1", old, "用这个,删掉"], ["方案 2", "第二版", "用这个,删掉"], ["方案 3", "第三版", "正在用"], ["方案 4", "第三版", "用这个,删掉"]]);
+      await onTile(2, ".fe-fr");
+      await sees("方案 2", "title", "第二版");
+      expect([await hands.here(), await hands.ui.overviewShown()]).toEqual(["stores", false]);
+    }, dir => {
+      beside(titled("第二版"))(dir);
+      beside(titled("第三版"), "stores~3")(dir);
+    }), 60_000);
+
+  test("总览、放映、翻到别的页，都是正在用的那个；在方案上没保存的改动留着，撤销会跳回那个方案", () =>
+    hands.withDeck(async dir => {
+      const old = words(dir, PAGE);
+      await hands.go("stores");
+      await until("有方案", async () => (await sides()).length === 2);
+      await click("#fe-banner .fe-sides .fe-b", "方案 2");
+      await sees("方案 2", "title", "第二版");
+      await hands.pick("sub");
+      await hands.key("ArrowRight");
+      await until("挪了一下", async () => (await hands.unsaved()) === 1);
+      await hands.settled();
+      expect(await hands.ui.unsavedPages()).toEqual([3]);
+      await hands.run(`window.DECK.shell.set("over")`);
+      await until("总览", async () => (await texts("#fe-over .fe-tile")).length > 4);
+      expect(await hands.run(`[...document.querySelectorAll('#fe-over .slide')].find(s => s.dataset.page === 'stores').querySelector('.b[data-id="title"]').textContent.replace(/[\\u200b\\n]/g, "")`)).toBe(old);
+      await hands.run(`window.DECK.shell.set("edit")`);
+      await hands.go("next");
+      await hands.go("stores");
+      expect([await looking(), await hands.words("title"), await hands.unsaved()]).toEqual(["方案 1", old, 1]);
+      await hands.go("next");
+      await hands.key("z", META);
+      await sees("方案 2", "title", "第二版");
+      expect([await hands.here(), await hands.unsaved()]).toEqual(["stores", 0]);
+      await hands.run(`window.DECK.shell.set("show")`);
+      await until("放映", async () => !(await hands.ui.editing()));
+      expect([await hands.here(), await hands.words("title")]).toEqual(["stores", old]);
+    }, beside(titled("第二版"))), 60_000);
+
+  test("方案上能拖、加、删、改属性，都写进那个方案的文件；没保存时先问，不直接换", () =>
+    hands.withDeck(async dir => {
+      const page = file(dir, PAGE), was = block(dir, SECOND, "sub").bbox;
+      await hands.go("stores");
+      await click("#fe-banner .fe-sides .fe-b", "方案 2");
+      await sees("方案 2", "title", "第二版");
+      await hands.pick("sub");
+      await hands.key("ArrowRight");
+      await hands.settled();
+      await hands.key("Escape");
+      await hands.pick("title");
+      await hands.key("Backspace");
+      await until("两处没保存", async () => (await hands.unsaved()) === 2);
+      await hands.settled();
+      await click("#fe-banner .fe-b", "用这个");
+      await told("先保存或放弃没保存的改动");
+      expect(file(dir, PAGE)).toBe(page);
+      await click("#toast .fe-way", "保存");
+      await hands.saved();
+      expect([block(dir, SECOND, "sub").bbox[0] > was[0], block(dir, SECOND, "title"), file(dir, PAGE)]).toEqual([true, null, page]);
+      expect(await looking()).toBe("方案 2");
+    }, beside(titled("第二版"))), 60_000);
+
+  test("AI 在外面加方案、改方案、换方案、删方案：开着的网页都跟上，没有重新加载", () =>
+    hands.withDeck(async dir => {
+      const old = words(dir, PAGE);
+      await hands.go("stores");
+      beside(titled("AI 写的"))(dir);
+      await until("记号出来", async () => (await marks()).join() === "1/2");
+      await told("外面写了第 3 页的方案");
+      await click("#fe-banner .fe-sides .fe-b", "方案 2");
+      await sees("方案 2", "title", "AI 写的");
+      outside(dir, SECOND, titled("AI 又改了"));
+      await sees("方案 2", "title", "AI 又改了");
+      const post = (body: object) => fetch(`${hereUrl}api/edit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      hereUrl = await hands.run("location.origin + '/'");
+      expect((await post({ file: "pages/03-stores.forge", op: "variant-use", n: 2, by: "AI" })).status).toBe(200);
+      await until("换了", async () => (await marks()).join() === "2/2");
+      await sees("方案 2", "title", "AI 又改了");
+      await click("#fe-banner .fe-sides .fe-b", "方案 1");
+      await sees("方案 1", "title", old);
+      expect((await post({ file: "pages/03-stores.forge", op: "variant-del", n: 1, by: "AI" })).status).toBe(200);
+      await until("没有别的方案了", async () => (await marks()).length === 0);
+      expect([await hands.words("title"), await sides(), await hands.reloaded()]).toEqual(["AI 又改了", [], false]);
+    }), 60_000);
+
+  test("删页、撤销，复制页：方案跟着；页在方案上看着的时候删也一样", () =>
+    hands.withDeck(async dir => {
+      const { length } = await hands.run(`window.DECK.pages`);
+      await hands.go("stores");
+      await click("#fe-banner .fe-sides .fe-b", "方案 2");
+      await sees("方案 2", "title", "第二版");
+      await hands.ui.command("page-delete");
+      await until("页少了一张", async () => (await hands.run(`window.DECK.pages.length`)) === length - 1);
+      await hands.key("s", META);
+      await hands.saved();
+      expect([existsSync(at(dir, SECOND)), await marks()]).toEqual([false, []]);
+      await hands.run(`fetch('api/changes').then(r => r.json()).then(j => fetch('api/undo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: j.changes.at(-1).id }) }))`);
+      await until("页回来了，方案也回来了", async () => (await marks()).join() === "1/2");
+      expect(words(dir, SECOND)).toBe("第二版");
+      await hands.go("stores");
+      await hands.ui.command("page-duplicate");
+      await until("复制了一页", async () => (await hands.run(`window.DECK.pages.length`)) === length + 1);
+      await hands.key("s", META);
+      await hands.saved();
+      await until("复制的页也有方案", async () => (await marks()).join() === "1/2,1/2");
+      expect(words(dir, "stores-2~2")).toBe("第二版");
+    }, dir => {
+      ownRepo(dir);
+      beside(titled("第二版"))(dir);
+    }), 60_000);
+
+  test("画不出来的方案说清为什么，留在原来那个", () =>
+    hands.withDeck(async dir => {
+      await hands.go("stores");
+      writeFileSync(at(dir, SECOND), JSON.stringify({ ...read(dir, PAGE), layout: "没有的版式" }));
+      await until("记号出来", async () => (await marks()).join() === "1/2");
+      await click("#fe-banner .fe-sides .fe-b", "方案 2");
+      await told("方案 2 画不出来");
+      expect([await looking(), await hands.words("title")]).toEqual(["方案 1", words(dir, PAGE)]);
     }), 60_000);
 });
