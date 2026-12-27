@@ -94,6 +94,11 @@ function foreign(req: Request): boolean {
   return origin !== null && origin !== new URL(req.url).origin;
 }
 
+function sealed(page: Response): Response {
+  page.headers.set("Content-Security-Policy", "sandbox allow-scripts allow-popups");
+  return page;
+}
+
 export class ForgeService {
   private seen: Stamp = new Map();
   private error = "";
@@ -305,7 +310,7 @@ export class ForgeService {
     try {
       await this.rested();
       return await this.serial(async () => {
-        if (path === "/api/archive/view") return reply(200, await this.past.view(id), "text/html; charset=utf-8");
+        if (path === "/api/archive/view") return sealed(reply(200, await this.past.view(id), "text/html; charset=utf-8"));
         if (path === "/api/archive/page") return json(200, await this.past.page(id, page));
         if (path === "/api/archive/compare") {
           const found = differs(this.root, id);
