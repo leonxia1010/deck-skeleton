@@ -265,6 +265,37 @@ describe.skipIf(!hasChrome())("forge 版在网页上管页面（真浏览器）"
       await until("删掉了", async () => !(await list()).includes("stores"));
     }, dir => rmSync(join(dir, ".git"), { recursive: true })));
 
+  test("稿子留不了存档：还没保存的新页和复制出来的页按删除就没了，⌘Z 能找回，存下去只剩别的改动；存过的新页照样不让删", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir), refused = "没删：稿子目录还不是 git 仓库，留不了存档。在稿子目录里跑一次 git init 就有了。删掉的页要靠存档找回，现在先用隐藏";
+      await tap(3);
+      await key("Enter");
+      await tap(3);
+      await key("d", { meta: true });
+      await run(`T.go('stores-2')`);
+      await run(`T.type('title', '副本门店')`);
+      expect(await list()).toEqual(["cover", "summary", "stores", "stores-2", "page", "sales", "next"]);
+      await tap(4);
+      await tap(5, { shift: true });
+      await key("Delete");
+      expect([await list(), await ui.tip()]).toEqual([FIVE, "删掉了第 4、5 页，保存以后才真删；⌘Z 能撤销"]);
+      await undo();
+      expect(await list()).toEqual(["cover", "summary", "stores", "stores-2", "page", "sales", "next"]);
+      await redo();
+      await run(`T.go('sales')`);
+      await run(`T.type('title', '改过的销售')`);
+      await save();
+      expect([await list(), await ui.warning(), names(deck.dir)]).toEqual([FIVE, null, Object.keys(before).slice(1).map(f => f.slice("pages/".length, -".forge".length))]);
+      expect(raw(deck.dir, "pages/04-sales.forge").zh.blocks[0].tbox).toBe("改过的销售");
+      await tap(3);
+      await key("Enter");
+      await save();
+      await tap(4);
+      await key("Delete");
+      await until("说为什么没删", async () => (await ui.toast()) === refused);
+      expect([(await list()).length, names(deck.dir).length]).toEqual([6, 6]);
+    }, dir => rmSync(join(dir, ".git"), { recursive: true })));
+
   test("删除页：存了以后文件没了、后面的数字补上；从改动历史里撤掉，那一页回到原处并选中它，文件名和内容一字不差，不用刷新", () =>
     withDeck(async deck => {
       const before = files(deck.dir);
