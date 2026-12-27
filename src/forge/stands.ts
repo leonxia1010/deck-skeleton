@@ -9,7 +9,7 @@ import { validateDocument } from "../pptx/parser.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
 import { isPage, isText, swappedIn } from "./archive.ts";
 import { seenByNone } from "./audience.ts";
-import { chartIn, faultTags, whyWrong } from "./chart-edit.ts";
+import { chartIn, faultTags, whyUndrawn, whyWrong } from "./chart-edit.ts";
 import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, pageFiles, type Raw } from "./deck.ts";
 import { flatten } from "./flatten.ts";
 import type { Files } from "./patch.ts";
@@ -69,6 +69,8 @@ function load(state: State): Pick<Look, "deck" | "why"> {
 }
 
 const chartFlaws = (page: string, lang: string, id: string, chart: Raw | null): string[] => faultTags(chart).map(tag => JSON.stringify(["chart", page, lang, id, tag] satisfies Flaw));
+
+export const chartProblems = (deck: Deck, langs: readonly string[] = deck.langs): string[] => chartBlocks(deck).flatMap(({ lang, where, block }) => (langs.includes(lang) ? whyUndrawn(chartIn(block)).map(why => `${where}：${why}`) : []));
 
 function chartsHeld(node: Json | undefined): string[] {
   if (Array.isArray(node)) return node.flatMap(chartsHeld);
