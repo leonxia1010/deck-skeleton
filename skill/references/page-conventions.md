@@ -470,7 +470,7 @@ bun skeleton/cli.js pptx --version internal      # 转某一种版本，不加�
 | `pageNumber` | `true` 时页脚带右侧印页码 |
 | `favicon` | 浏览器标签图标，指向 `assets/` 里的图 |
 | `fonts` | 要内嵌的字体，见上 |
-| `output` | 交付版的文件名，带 `.html`；留空用目录名 |
+| `output` | 交付版的文件名，带 `.html`，不带文件夹；留空用目录名 |
 | `compare` | 稿子 git 里的一个标签或提交。填了以后工作版带上那一版的页面，放映时按 Tab 对比。旧版页面用现在的 `theme.css` 显示 |
 | `master` | 母版里各样东西的位置和大小，如 `{"logo":{"x":1753,"y":1007,"w":32}}`。在母版视图里拖的时候自动写入 |
 | `grid` | 出血线的位置，单位是像素，如 `{"bleed-x":90,"body-top":320}`。在浏览器里拖出血线时自动写入，也可以手改。能用的键：`bleed-x`、`title-top`、`title-bottom`、`title2-bottom`、`body-top`、`body-bottom`、`foot-top`、`foot-bottom` |

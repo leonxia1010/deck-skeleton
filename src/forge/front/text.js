@@ -11,6 +11,7 @@ import { act, flush, opAt, pend, preview, put, record, save, seatWords, showClas
 import { keepNote, settleNote } from './page-notes.ts';
 import { near, warnEl } from './pop.js';
 import * as host from './host.ts';
+import { LINK } from '../web/link.ts';
 
 var TYPED = ['tbox', 'preset'].concat(SHAPES);
 var SHIFT = 30, SMALL = 2 / 3;
@@ -332,7 +333,7 @@ function runOf(p, list, weights, unders, slants) {
     if (p.colour) tokens.push('#' + p.colour);
   }
   if (tokens.length) run.st = tokens.join(', '); else delete run.st;
-  if (p.href) run.href = p.href; else delete run.href;
+  if (p.href) run.href = p.href; else if (LINK.test(run.href)) delete run.href;
   if (p.sup) run.baseline = p.sup; else delete run.baseline;
   run.text = p.text;
   return run;
@@ -684,8 +685,8 @@ linkInput.onkeydown = function (e) {
   restoreSel();
   if (e.key === 'Enter') {
     if (!url || url === 'https://') undoable(function () { document.execCommand('unlink'); });
-    else if (/^(https?:\/\/|mailto:|#)/.test(url)) undoable(function () { document.execCommand('createLink', false, url); });
-    else host.toast(t('链接要以 https://、http://、mailto: 或 # 开头', 'A link must start with https://, http://, mailto: or #'), 3000);
+    else if (LINK.test(url)) undoable(function () { document.execCommand('createLink', false, url); });
+    else host.toast(t('链接要以 https://、http://、mailto:、tel: 或 # 开头', 'A link must start with https://, http://, mailto:, tel: or #'), 3000);
   }
   if (linkWhole) closeWhole();
 };

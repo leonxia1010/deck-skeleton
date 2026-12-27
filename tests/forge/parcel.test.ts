@@ -306,9 +306,9 @@ describe("稿子里的值也查：打包的人先听到，收到这种文件的�
     expect(refused(forgedFrom(files()))).toBe(STRANGE(where));
   });
 
-  test("示范稿、网址、邮件地址、页内链接、样式名叫 image、没画出来的语言，都不拦", () => {
+  test("示范稿、网址、邮件地址、电话、页内链接、样式名叫 image、没画出来的语言，都不拦", () => {
     const files = changed("deck.forge", raw => void Object.assign(raw.styles, { image: "9pt", file: "8pt" }));
-    for (const [file, href] of [[COVER, "https://example.com"], [STORES, "mailto:a@example.com"], ["pages/04-sales.forge", "#next"], ["pages/05-next.forge", "HTTP://example.com"]] as const) changed(file, linked(href), files);
+    for (const [file, href] of [[COVER, "https://example.com"], [STORES, "mailto:a@example.com"], ["pages/04-sales.forge", "#next"], ["pages/05-next.forge", "HTTP://example.com"], ["pages/02-summary.forge", "tel:+862155550000"]] as const) changed(file, linked(href), files);
     changed(STORES, raw => void (raw.fr = { blocks: [{ tbox: "没有 id" }] }), files);
     changed("deck.json", raw => void Object.assign(raw, { output: "开店计划.html", pptx: { template: "assets/tpl/x.pptx" }, fonts: [{ file: "assets/x.ttf", family: "X" }], favicon: "assets/logo.svg" }), files);
     expect(readParcel(forgedFrom(files)).manifest).toEqual(manifestOf(files));
