@@ -169,7 +169,8 @@ function replay(book: Book, c: Change, forward: boolean, trails?: Trails): void 
       if ((c.op !== "page-del") === forward) addPage(book, c.file, c.pages.body, c.pages.variants);
       else for (const doc of [...book.values()]) if (doc.key && pageOf(doc.file) === name) book.delete(doc.key);
     }
-    return arranged(book, forward ? c.pages.after : c.pages.before);
+    const want = forward ? c.pages.after : c.pages.before, moved = c.pages.moved ?? [pageName(c.file)], here = pagesOn(book).map(doc => doc.file).filter(file => !moved.includes(pageName(file)));
+    return arranged(book, want.filter(file => moved.includes(pageName(file))).reduce((list, file) => placed(list, want, file, "").map(p => p.file), here));
   }
   if (c.variants) return turnVariant(book, c, forward);
   apply(docOf(book, c), c.block, structuredClone(c.steps), forward, quiet, trails);
