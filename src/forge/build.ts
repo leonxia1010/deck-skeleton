@@ -46,6 +46,7 @@ const DEV_STYLE = ["guides.css", "versions.css"];
 const DEV_SCRIPT = ["guides.js", "versions.js"];
 const WEB = "window.DECK.web={{WEB}};";
 const ODD_NAME = /["'()&<>\s]/;
+const OPENS = /"|\{(?=\{)/g;
 
 export function front(name: string): string {
   return readText(join(FRONT, name)).replace(/\n+$/, "");
@@ -224,7 +225,7 @@ export async function assemble(deck: Deck, cut: Cut | null, showing = true, read
   const own = final ? null : await ownFront();
   const parts: [string, string][] = [
     ["{{LANG}}", deck.langs[0]!],
-    ["{{FAVICON}}", cfg.favicon ? `<link rel="icon" href="${cfg.favicon}">\n` : ""],
+    ["{{FAVICON}}", cfg.favicon ? `<link rel="icon" href="${cfg.favicon.replace(OPENS, c => `&#${c.charCodeAt(0)};`)}">\n` : ""],
     ["{{TITLE}}", escape(cfg.title.get(deck.langs[0]!)!)],
     ["{{STYLE}}", front("deck.css")],
     ["{{REVIEW_STYLE}}", own ? [...DEV_STYLE.map(front), own.css].join("\n") + audienceCss(cfg.versions) : ""],
