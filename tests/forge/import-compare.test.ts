@@ -96,17 +96,27 @@ describe("没有能用的 LibreOffice", () => {
     expect(said).toMatch(/正在和原模板对照 120 个版式，大约要 [2-9] 分钟…/);
   });
 
-  test("对照到一半按 Ctrl+C：出图的程序停掉，不留临时文件，稿子已经导入好了", async () => {
+  test.each<[string, NodeJS.Signals]>([["按 Ctrl+C", "SIGINT"], ["关掉终端窗口", "SIGHUP"]])("对照到一半%s：出图的程序停掉，不留临时文件，稿子已经导入好了", async (_, end) => {
     const dir = deck(), tmp = tempDir("forge-compare-tmp-"), stuck = join(dir, "stuck.sh"), note = join(dir, "pid");
     writeFileSync(stuck, `#!/bin/sh\nsleep 300 &\necho $! > '${note}'\nwait\n`, { mode: 0o755 });
     const proc = Bun.spawn([process.execPath, FORGE_CLI, "import-template", "base.pptx"], { cwd: dir, env: { ...process.env, SOFFICE: stuck, TMPDIR: tmp }, stdout: "ignore", stderr: "ignore" });
     const pid = await until("出图的程序启动", async () => existsSync(note) && readFileSync(note, "utf8").trim(), 60);
-    proc.kill("SIGINT");
+    proc.kill(end);
     expect(await proc.exited).toBe(130);
     expect(running(String(pid))).toBe(false);
     expect(readdirSync(tmp).filter(name => name.startsWith("deck-compare-"))).toEqual([]);
     expect(JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8")).imported).toMatch(/^[0-9a-f]{16}$/);
   });
+});
+
+test("图都画完了、正在一个个比的时候按 Ctrl+C：也停下来，不留临时文件", async () => {
+  const dir = deck(manyLayouts(60)), tmp = tempDir("forge-compare-tmp-");
+  const proc = Bun.spawn([process.execPath, FORGE_CLI, "import-template", "base.pptx"], { cwd: dir, env: { ...process.env, SOFFICE: drawsFirst(dir, 60), TMPDIR: tmp }, stdout: "ignore", stderr: "ignore" });
+  await until("图都画完", async () => existsSync(join(dir, "drawn")), 60);
+  await Bun.sleep(500);
+  proc.kill("SIGINT");
+  expect(await proc.exited).toBe(130);
+  expect(readdirSync(tmp).filter(name => name.startsWith("deck-compare-"))).toEqual([]);
 });
 
 describe.skipIf(!!SKIP.真的对照)("用本机的 LibreOffice 对照", () => {

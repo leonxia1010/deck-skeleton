@@ -206,18 +206,21 @@ export async function compareTemplate(template: string, root: string, office: st
   });
   const { doc } = flatten({ ...deck, master: imported(deck.master), layouts: new Map(layouts.map(({ name, layer }) => [name, layer])) }, lang, null);
   const size = [WIDTH, Math.round((WIDTH * deck.height) / deck.width)] as const, scale = (size[0] * size[1]) / LINE_PIXELS;
-  const work = workDir("deck-compare-");
+  const work = workDir("deck-compare-"), closed = () => process.emit("SIGTERM");
+  process.once("SIGHUP", closed);
   try {
-    const files = layouts.flatMap(({ name, nth }, k) => {
+    const files: string[] = [], all: Compared[] = [];
+    for (const [k, { name, nth }] of layouts.entries()) {
+      await Bun.sleep(0);
       const [before, after] = [`${k}-original.pptx`, `${k}-imported.pptx`] as const;
       writeFileSync(join(work.path, before), original(template, nth));
       const page = { ...doc, template, layouts: { [name]: (doc.layouts as Raw)[name]! }, panels: [{ blocks: [], layout: name }] };
       renderDocument(validateDocument(markBaselines(page) as JsonObject), join(work.path, after), root, [], root);
       applyBaselines(join(work.path, after));
-      return [before, after];
-    });
+      files.push(before, after);
+    }
     const failed = await draw(office, work.path, files, size, seconds ?? START_SECONDS + FILE_SECONDS * files.length);
-    return layouts.map(({ name }, k) => {
+    const scored = (name: string, k: number): Compared => {
       const [before, after] = ["original", "imported"].map(side => drawn(join(work.path, `${k}-${side}.png`), size)) as [Picture | null, Picture | null];
       if (!before || !after) return { name, why: failed ?? "跑完了，没写出图" };
       const found = difference(before, after), { thick, patch, area } = found;
@@ -227,8 +230,14 @@ export async function compareTemplate(template: string, root: string, office: st
       writeFileSync(join(folder, ".gitignore"), "*\n");
       writeFileSync(join(root, image), writePng(panels(before, after, found)));
       return { name, thick, patch, area, image };
-    });
+    };
+    for (const [k, { name }] of layouts.entries()) {
+      await Bun.sleep(0);
+      all.push(scored(name, k));
+    }
+    return all;
   } finally {
+    process.off("SIGHUP", closed);
     work.close(false);
   }
 }
