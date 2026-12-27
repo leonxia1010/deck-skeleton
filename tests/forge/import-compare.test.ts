@@ -1,0 +1,104 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pixels } from "../png.ts";
+import { office, skipping, spawn, tempDir } from "../harness.ts";
+import { FORGE_CLI, importDeck } from "../roundtrip.ts";
+import { editTemplate, emu, makeTemplate } from "../template.ts";
+
+const OFFICE = office();
+const SKIP = skipping("import-compare.test.ts", { 真的对照: OFFICE ? "" : "这台电脑上没有 LibreOffice" });
+const IMAGES = join("review", "template");
+
+function deck(template = makeTemplate()): string {
+  const dir = tempDir("forge-compare-");
+  mkdirSync(join(dir, "pages"));
+  writeFileSync(join(dir, "deck.json"), JSON.stringify({ title: "试稿" }));
+  writeFileSync(join(dir, "deck.forge"), JSON.stringify({ schema: "deck.v1", width: 720, height: 405, langs: ["zh"], master: { zh: [{ id: "mine", rect: "", bbox: [300, 200, 200, 100], fill: "#FF0000" }] } }));
+  writeFileSync(join(dir, "base.pptx"), template);
+  return dir;
+}
+
+function imported(dir: string, soffice: string, tmp = tempDir("forge-compare-tmp-")) {
+  const done = spawn([process.execPath, FORGE_CLI, "import-template", "base.pptx"], dir, { ...process.env, SOFFICE: soffice, TMPDIR: tmp });
+  return { ...done, lines: done.out.trimEnd().split("\n"), left: readdirSync(tmp).filter(name => name.startsWith("deck-compare-")) };
+}
+
+const hatched = (id: number, [x, y, w, h]: readonly number[]) =>
+  `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="hatched"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${emu(x!)}" y="${emu(y!)}"/><a:ext cx="${emu(w!)}" cy="${emu(h!)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+  `<a:pattFill prst="dkVert"><a:fgClr><a:srgbClr val="000000"/></a:fgClr><a:bgClr><a:srgbClr val="333333"/></a:bgClr></a:pattFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>`;
+const alone = (shape: string) => (xml: string) => xml.replace("<p:sldLayout ", '<p:sldLayout showMasterSp="0" ').replace("</p:spTree>", `${shape}</p:spTree>`);
+const lossy = () => editTemplate(makeTemplate(), {
+  "ppt/slideLayouts/slideLayout1.xml": alone(hatched(70, [100, 100, 60, 40])),
+  "ppt/slideLayouts/slideLayout4.xml": alone(hatched(71, [100, 100, 400, 200])),
+});
+
+describe("没有能用的 LibreOffice", () => {
+  test("SOFFICE 指的程序不存在：清单最后说没对照过，导入照样成功", () => {
+    const { code, err, lines } = imported(deck(), "/没有这个程序");
+    expect([code, err]).toEqual([0, ""]);
+    expect(lines.at(-1)).toBe("没和原模板对照过：这台电脑上没有 LibreOffice。装了以后再导入一次就会对照");
+    expect(lines.join("\n")).not.toContain("正在和原模板对照");
+  });
+
+  test("程序跑完说成功、一张图都没写：清单最后说 LibreOffice 没出图，导入照样成功，不留临时文件", () => {
+    const { code, err, lines, left } = imported(deck(), "/usr/bin/true");
+    expect([code, err]).toEqual([0, ""]);
+    expect(lines.at(-1)).toMatch(/^没和原模板对照过：LibreOffice 没出图（.+）$/);
+    expect(left).toEqual([]);
+  });
+
+  test("程序启动不了：清单最后也说 LibreOffice 没出图", () => {
+    const dir = deck();
+    writeFileSync(join(dir, "broken"), "这不是程序", { mode: 0o755 });
+    const { code, lines } = imported(dir, join(dir, "broken"));
+    expect(code).toBe(0);
+    expect(lines.at(-1)).toMatch(/^没和原模板对照过：LibreOffice 没出图（.+）$/);
+  });
+});
+
+describe.skipIf(!!SKIP.真的对照)("用本机的 LibreOffice 对照", () => {
+  test("读对的模板：清单最后一行是都对得上，稿子里自己加的块不算差别，不留图也不留临时文件", () => {
+    const dir = deck(), { code, err, lines, left } = imported(dir, OFFICE!);
+    expect([code, err]).toEqual([0, ""]);
+    expect(lines.slice(-2)).toEqual(["正在和原模板对照，约十几秒…", "和原模板对照过：11 个版式，都对得上"]);
+    expect(existsSync(join(dir, IMAGES)) ? readdirSync(join(dir, IMAGES)).filter(name => name.endsWith(".png")) : []).toEqual([]);
+    expect(left).toEqual([]);
+  });
+
+  test("两个版式唯一的一块没搬全，画出来只剩底色：都点名，差得多的在前，各有一张图；再导入一份读得对的，旧图拿掉", () => {
+    const dir = deck(lossy()), { code, lines } = imported(dir, OFFICE!);
+    expect(code).toBe(0);
+    expect(lines.slice(-3)).toEqual([
+      "和原模板对照过：11 个版式，2 个画出来不一样，差得多的排前面：",
+      "　版式「Two Content」：看 review/template/04-Two-Content.png",
+      "　版式「Title Slide」：看 review/template/01-Title-Slide.png",
+    ]);
+    for (const line of lines.slice(-2)) expect(pixels(new Uint8Array(readFileSync(join(dir, line.split("看 ")[1]!)))).length).toBeGreaterThan(1920 * 1080 * 3);
+    writeFileSync(join(dir, "base.pptx"), makeTemplate());
+    const again = spawn([process.execPath, FORGE_CLI, "import-template", "base.pptx", "--replace"], dir, { ...process.env, SOFFICE: OFFICE! });
+    expect(again.out).toContain("和原模板对照过：11 个版式，都对得上");
+    expect(readdirSync(join(dir, IMAGES)).filter(name => name.endsWith(".png"))).toEqual([]);
+  });
+
+  test("new --from 也对照；图留在稿子里，不进建稿的那次提交", () => {
+    const work = tempDir("forge-compare-"), source = join(work, "in.forge"), before = join(work, "原稿.pptx");
+    writeFileSync(join(work, "base.pptx"), lossy());
+    writeFileSync(source, JSON.stringify({ schema_version: "forge.v1", unit: "pt", width: 720, height: 405, template: "base.pptx", panels: [{ blocks: [{ rect: "", bbox: [10, 10, 50, 50] }] }] }));
+    expect(spawn([process.execPath, join(import.meta.dir, "..", "..", "src", "cli.ts"), "forge", source, "-o", before], work).code).toBe(0);
+    const kept = process.env.SOFFICE;
+    process.env.SOFFICE = OFFICE!;
+    const back = (() => {
+      try {
+        return importDeck(before);
+      } finally {
+        process.env.SOFFICE = kept;
+      }
+    })();
+    expect(back.code).toBe(0);
+    expect(back.out).toContain("个画出来不一样，差得多的排前面：\n　版式「Two Content」：看 review/template/");
+    expect(readdirSync(join(back.dir, IMAGES)).filter(name => name.endsWith(".png"))).toHaveLength(2);
+    expect(spawn(["git", "ls-files", "review"], back.dir).out).toBe("");
+    expect(spawn(["git", "status", "--porcelain"], back.dir).out).toBe("");
+  });
+});
