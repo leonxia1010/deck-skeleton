@@ -15,7 +15,7 @@ import { object, maybe, text } from "./shape.ts";
 import { stayed } from "./stayed.ts";
 import { flawsOf, flawsTurned, type State, stateOf, swapped } from "./stands.ts";
 import { faultsIn, filesUsed } from "./uses.ts";
-import { asideOf, keyAt, usesIn, variantFile, variantIn } from "./variants.ts";
+import { asideOf, inUse, keyAt, usesIn, variantFile, variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
 import { folded, onDisk, type Shelf } from "./webfile.ts";
 import { type Texts, worked } from "./worked.ts";
@@ -49,10 +49,10 @@ function sameUse(before: Texts, after: Texts): boolean {
 
 const pagesOnly = (texts: Texts): Texts => Object.fromEntries(Object.entries(texts).filter(([file]) => !variantIn(file)));
 
-function patchOf(before: Texts, after: Texts, files: Files): Patch {
+function patchOf(root: string, before: Texts, after: Texts, files: Files): Patch {
   const rest = files.filter(f => f.path !== DECK_FILE && !isPage(f.path));
   try {
-    if (readable(before) && readable(after) && sameUse(before, after)) return { ...worked(pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set()).patch, cuts: cutsIn(before, after), ...(rest.length ? { files: rest } : {}) };
+    if (readable(before) && readable(after) && sameUse(before, after)) return { ...worked(root, pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set()).patch, cuts: cutsIn(before, after), ...(rest.length ? { files: rest } : {}) };
   } catch (e) {
     if (!(e instanceof BrokenFile)) throw e;
   }
@@ -88,7 +88,7 @@ function turned(root: string, before: Texts, after: Texts, files: Files): { flaw
 }
 
 function putBack(root: string, before: Texts, after: Texts, files: Files, file: string): Landed {
-  const patch = { ...patchOf(before, after, files), ...turned(root, before, after, files) };
+  const patch = { ...patchOf(root, before, after, files), ...turned(root, before, after, files) };
   still(swapFiles(root, files) === undefined);
   return { file, moves: movedPages(pagesOf(before), pagesOf(after)), patch };
 }
@@ -100,15 +100,6 @@ async function wholeBack(root: string, past: Past, id: string, was: string): Pro
   const [before, after] = [textsIn(root, was), textsIn(root, id)];
   const files = between(root, was, id);
   return { files, land: () => putBack(root, before, after, files, DECK_FILE) };
-}
-
-function inUse(texts: Texts, page: string): number[] {
-  try {
-    return [usesIn(texts)(page)];
-  } catch (e) {
-    if (!(e instanceof BrokenFile)) throw e;
-    return [];
-  }
 }
 
 async function pageBack(root: string, past: Past, id: string, was: string, page: string): Promise<Ready> {
@@ -141,7 +132,7 @@ async function pageBack(root: string, past: Past, id: string, was: string, page:
     still(swapFiles(root, files) === undefined);
     const { pages, moves } = writePages(root, list), kept = Object.entries(beside).filter(([f]) => !isPage(f));
     const after = Object.fromEntries([...kept, ...list.map((p, k) => [pages[k]!, p.text ?? before[p.file]!])]);
-    return { file: moves[file] ?? file, moves, patch: { ...patchOf(before, after, files), ...flaws }, ...told };
+    return { file: moves[file] ?? file, moves, patch: { ...patchOf(root, before, after, files), ...flaws }, ...told };
   } };
 }
 

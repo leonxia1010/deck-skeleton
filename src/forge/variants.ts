@@ -77,6 +77,15 @@ export function usesIn(texts: Readonly<Record<string, string>>): Uses {
   };
 }
 
+export function inUse(texts: Readonly<Record<string, string>>, page: string): number[] {
+  try {
+    return [usesIn(texts)(page)];
+  } catch (e) {
+    if (!(e instanceof BrokenFile)) throw e;
+    return [];
+  }
+}
+
 export function usesNow(root: string): Uses {
   const known = new Map<string, number>();
   return page => {
