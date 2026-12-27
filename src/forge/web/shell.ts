@@ -2,6 +2,7 @@ import { MORPH_MS, morphClasses } from "../../pptx/morph.ts";
 import type { Live } from "./live.ts";
 import { forgeMorph } from "./morph.ts";
 import { num, px } from "./paint.ts";
+import { forgeTips } from "./tips.ts";
 
 type Deck = Live & {
   langs: string[];
@@ -240,7 +241,7 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Read
   if (now) shown(now);
 }
 
-export const SHELL_SCRIPT = `(${forgeShell.toString()})();\n(${forgeMotion.toString()})(${forgeMorph.toString()}, ${MORPH_MS}, ${JSON.stringify(morphClasses())});`;
+export const SHELL_SCRIPT = `(${forgeShell.toString()})();\n(${forgeMotion.toString()})(${forgeMorph.toString()}, ${MORPH_MS}, ${JSON.stringify(morphClasses())});\n(${forgeTips.toString()})();`;
 
 export const shellCss = ([width, height]: readonly [number, number]) => [
   `#stage,#guides{width:${num(width)}px;height:${num(height)}px}`,
@@ -258,6 +259,7 @@ export const shellCss = ([width, height]: readonly [number, number]) => [
   "#stage .fz-mix>*{position:absolute;left:0;top:0;mix-blend-mode:plus-lighter}",
   "#stage .fz-gone{visibility:hidden}",
   "@media print{#stage .fz-wait{visibility:visible}}",
+  `#fe-tip{position:fixed;z-index:80;max-width:280px;padding:4px 8px;border-radius:6px;background:rgba(25,25,25,.92);color:#fff;font:12px/16px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.18)}`,
   "#stage.fz-lay>.slide,#stage.fz-lay [data-for],#stage>.slide.fz-lay,#stage>.slide.fz-lay [data-for]{display:block!important}",
   "#guides .fz-v{top:0;bottom:0;width:0;border-left:2px solid #e0218a}",
   "#guides .fz-h{left:0;right:0;height:0;border-top:2px solid #e0218a}",
