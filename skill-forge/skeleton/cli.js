@@ -35866,7 +35866,8 @@ function findAll2(root, body, shown) {
   if (failed)
     throw new Conflict(failed.error);
   typeIn(texts);
-  return { hits: [DECK_FILE, ...pages()].flatMap((file) => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)), batch, what };
+  const aside = body.variants === true ? variantFiles(root).filter((file) => rawIn2(root, file) !== null) : [];
+  return { hits: [DECK_FILE, ...pages(), ...aside].flatMap((file) => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)), batch, what };
 }
 function replaceAll2(root, body, shown) {
   if (!isRaw9(body))
