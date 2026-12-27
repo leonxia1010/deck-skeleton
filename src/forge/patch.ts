@@ -22,14 +22,17 @@ const TURNED = rule(object({ before: list(text), after: list(text), bodies: raw 
   const [was, now] = [turned.before, turned.after].map(files => new Set(files.map(pageName))) as [Set<string>, Set<string>];
   return object({ bodies: object(Object.fromEntries([...was.symmetricDifference(now)].map(name => [name, source]))) }).fault(turned);
 });
+const BODIES = rule(raw as Shape<Record<string, string>>, bodies => object(Object.fromEntries(Object.keys(bodies).map(n => [n, source]))).fault(bodies));
+const VARIED = object({ page: text, from: number, to: number, old: BODIES, new: BODIES });
 const FILES = list(object({ path: text, old: textOrNull, new: textOrNull }));
-export const PATCH = object({ touches: list(TOUCH), cuts: CUTS, pages: maybe(TURNED), files: maybe(FILES), flaws: maybe(list(text)) });
+export const PATCH = object({ touches: list(TOUCH), cuts: CUTS, pages: maybe(TURNED), variants: maybe(list(VARIED)), files: maybe(FILES), flaws: maybe(list(text)) });
 
 export type Step = Shaped<typeof STEP>;
 export type Cut = Shaped<typeof CUT>;
 export type Cuts = Shaped<typeof CUTS>;
 export type Touch = Shaped<typeof TOUCH>;
 export type Turned = Shaped<typeof TURNED>;
+export type Varied = Shaped<typeof VARIED>;
 export type Files = Shaped<typeof FILES>;
 export type Patch = Shaped<typeof PATCH>;
 export type Spot = { page?: string; layout?: string };
@@ -62,11 +65,17 @@ const flip = <T extends { old?: Json; new?: Json }>({ old, new: now, ...rest }: 
 
 const flipped = (files: Files): Files => files.map(({ path, old, new: now }) => ({ path, old: now, new: old }));
 
-export function inverse({ touches, cuts, pages, files, flaws }: Patch): Patch {
+export function staysOn(pages: Turned | undefined, page: string): boolean {
+  const on = (files: readonly string[]) => files.some(file => pageName(file) === page);
+  return !pages || on(pages.before) === on(pages.after);
+}
+
+export function inverse({ touches, cuts, pages, variants, files, flaws }: Patch): Patch {
   return {
     touches: touches.map(t => ({ ...t, step: flip(t.step) as Step })).reverse(),
     cuts: cuts.map(({ cut, ...where }) => ({ ...where, cut: turned(cut) })),
     ...(pages ? { pages: { before: pages.after, after: pages.before, bodies: pages.bodies } } : {}),
+    ...(variants ? { variants: variants.map(({ page, from, to, old, new: now }) => ({ page, from: to, to: from, old: now, new: old })) } : {}),
     ...(files ? { files: flipped(files) } : {}),
     ...(flaws ? { flaws } : {}),
   };
