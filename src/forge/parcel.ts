@@ -4,12 +4,14 @@ import { posix } from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
 import { inAssets } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
+import { FILE_NAME } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isPageFile, isRaw, type Json, type Raw } from "./deck.ts";
 import { json, leaf, list, object, oneOf, rule, text } from "./shape.ts";
 import { type Fault, named } from "./uses.ts";
 import { isRecord, pageOf, variantIn } from "./variants.ts";
+import { LINK } from "./web/link.ts";
 import { folded, textOf } from "./webfile.ts";
 import type { Texts } from "./worked.ts";
 
@@ -27,7 +29,7 @@ const MOST_FILES = 20_000, MOST_BYTES = 2 ** 30, MOST_LEVELS = 200, MOST_SHOWN =
 const SHA = /^[0-9a-f]{40}$/, STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/, SKELETON = /^(v\d+\.\d+\.\d+|dev)$/;
 const END = Buffer.from("PK\x05\x06"), LISTED = 0x02014b50, DEFLATED = 8;
 
-const PICTURES = new Set(["image", "bg_image", "poster"]), LINK = /^(https?:\/\/|mailto:|#)/i, OUTSIDE = /^([/~]|\.\.(\/|$))/, FILE_NAME = /^(?!\.{1,2}$)[^/\\\p{Cc}]+$/u;
+const PICTURES = new Set(["image", "bg_image", "poster"]), OUTSIDE = /^([/~]|\.\.(\/|$))/;
 
 const isId = (v: unknown): v is string => typeof v === "string" && SHA.test(v);
 const id = leaf("编号", isId), like = (form: RegExp) => leaf("一串字", (v): v is string => typeof v === "string" && form.test(v));

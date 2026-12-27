@@ -336,7 +336,7 @@ page.when("k1-fig", () => {
 |---|---|---|
 | `text` | 字 | 这一小段的字 |
 | `st` | 字的写法，能用 `@样式名` | 只管这一小段 |
-| `href` | 网址，如 `"https://example.com"`、`"mailto:a@example.com"` | 点了打开链接。字色照 `st` 来，要链接色就写 `#hlink` |
+| `href` | `http://`、`https://`、`mailto:`、`tel:` 或 `#` 开头，如 `"https://example.com"`、`"mailto:a@example.com"` | 点了打开链接。字色照 `st` 来，要链接色就写 `#hlink`。写成别的，网页上画成普通的字，点不了 |
 | `field` | `"page"` | 页码，见下面「页码」 |
 | `baseline` | 数，字号的百分之几；上标写 `30`，下标写 `-25` | 字往上（负数往下）挪这么多，字缩到三分之二大。和 PowerPoint 的上标、下标一样，如 `{"text": "2", "baseline": 30}` |
 
@@ -647,7 +647,7 @@ bun skeleton/cli.js new <稿子目录> --from <原稿.pptx>
 | 键 | 写法 | 效果 |
 |---|---|---|
 | `title` | 一串字，或按语言写 `{"zh": "…", "en": "…"}` | 稿子的标题，写进 PPTX 的文件属性。不写用稿子目录的名字 |
-| `output` | 文件名的开头，如 `"store-plan"`。后面带不带 `.html` 都行 | 转出来的文件叫什么。不写用稿子目录的名字 |
+| `output` | 文件名的开头，如 `"store-plan"`，不带文件夹。后面带不带 `.html` 都行 | 转出来的文件叫什么。不写用稿子目录的名字 |
 | `versions` | 见下面 | 有哪几个版本，每版给谁看 |
 | `pptx.template` | 客户模板的路径，从稿子目录算。`import-template` 会写上 | 转 PPTX 时拿它当外壳。见上面「客户的 PPT 模板」 |
 

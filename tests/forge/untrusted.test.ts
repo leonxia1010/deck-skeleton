@@ -85,7 +85,7 @@ describe("不是网址的链接画成普通的字", () => {
 
 describe("deck.json 的 favicon 写什么都出不了那个属性", () => {
   const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`;
-  const icons = (html: string) => select(html, `link[rel="icon"]`).map(found => found.attrs.href);
+  const icons = (html: string) => select(html, `link[rel="icon"]`).map(found => found.attrs.href!.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code))));
   const marks = (html: string) => select(html, "script,img,meta,iframe").length;
   const plain = marks(built(demo(settings({ favicon: "https://example.com/a.ico" })), "--final"));
 
@@ -153,8 +153,26 @@ describe.skipIf(!hasChrome())("在浏览器里", () => {
     await tab.go("next");
     const typed = (id: string, words: string) => tab.run(`(() => { const u = window.DECK.current().el.querySelector('.b[data-id="${id}"] > .tb'); window.DECK.ed.start(u); getSelection().collapse(u.querySelector('[data-r="0:0"]').firstChild, 0); document.execCommand('insertText', false, '${words}'); window.DECK.ed.commit(); })()`);
     await typed("contact", "新");
+    await tab.run(`(() => { const u = window.DECK.current().el.querySelector('.b[data-id="contact-head"] > .tb'); window.DECK.ed.start(u); getSelection().selectAllChildren(u); document.execCommand('unlink'); window.DECK.ed.commit(); })()`);
     await tab.save();
     await tab.saved();
-    expect(named(desk.raw("next").zh.blocks, "contact").tbox).toEqual({ runs: [{ text: "新电话：" }, { text: "点我", href: "file:///plan.docx" }] });
-  }, linked("file:///plan.docx")));
+    const { blocks } = desk.raw("next").zh;
+    expect(named(blocks, "contact").tbox).toEqual({ runs: [{ text: "新电话：" }, { text: "点我", href: "file:///plan.docx" }] });
+    expect(JSON.stringify(named(blocks, "contact-head").tbox)).not.toContain("href");
+  }, dir => {
+    linked("file:///plan.docx")(dir);
+    rewrite(dir, NEXT, raw => void (named(raw.zh.blocks, "contact-head").tbox = { runs: [{ text: "有问题找" }, { text: "拓展部", href: "https://example.com" }] }));
+  }));
+
+  test("在页面上加电话链接，写进文件，画出来能点", () => Desk.use(async desk => {
+    await tab.visit(desk.url);
+    await tab.go("next");
+    await tab.run(`(() => { const u = window.DECK.current().el.querySelector('.b[data-id="contact-head"] > .tb'); window.DECK.ed.start(u); getSelection().selectAllChildren(u); })()`);
+    await tab.ui.command("text-link-add");
+    await tab.run(`(() => { const box = document.activeElement; box.value = "tel:+862155550000"; box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); window.DECK.ed.commit(); })()`);
+    await tab.save();
+    await tab.saved();
+    expect(JSON.stringify(named(desk.raw("next").zh.blocks, "contact-head").tbox)).toContain('"href":"tel:+862155550000"');
+    expect(await tab.run(`window.DECK.current().el.querySelector('.b[data-id="contact-head"] a').getAttribute("href")`)).toBe("tel:+862155550000");
+  }));
 });
