@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cleanUp, hasChrome, until } from "../harness.ts";
+import { join } from "node:path";
+import { asUri } from "../../src/deck/chrome.ts";
+import { cleanUp, copyDemo, hasChrome, spawn, tempDir, until } from "../harness.ts";
+import { FORGE_CLI } from "../roundtrip.ts";
 import { Hands, type Point, SHIFT } from "./hands.ts";
+import { midReload } from "./ui.ts";
 
 type Spot = { at: Point; says: string };
 type Tip = { text: string; box: [left: number, top: number, right: number, bottom: number] } | null;
@@ -107,4 +111,53 @@ describe.skipIf(!hasChrome())("按钮的悬停说明（真浏览器）", () => {
       await hands.run(`document.activeElement.blur()`);
       await gone();
     }));
+});
+
+describe.skipIf(!hasChrome())("发出去的网页：放映工具条的悬停说明（真浏览器）", () => {
+  beforeAll(async () => {
+    hands = await Hands.open();
+    const dir = tempDir("forge-tips-");
+    copyDemo(dir);
+    const done = spawn([process.execPath, FORGE_CLI, "build", dir, "--with-notes"], dir);
+    expect([done.code, done.err]).toEqual([0, ""]);
+    await hands.chrome.call("Page.navigate", { url: asUri(join(dir, /已拼好 (\S+)：/.exec(done.out)![1]!)) }, hands.session);
+    await until("页面拼好", () => hands.run(`document.readyState === 'complete' && !!window.DECK?.stepAt`).catch(midReload));
+  });
+  afterAll(async () => {
+    await hands?.close();
+    cleanUp();
+  });
+
+  test("停在每个按钮上，页面自己出那个按钮的一句，和改稿页面一样，不出窗口；挪开就收起", async () => {
+    const all = await spots("#bar [title]");
+    expect(all.map(s => s.says)).toEqual(["总览（Esc）", "切换语言（L）", "全屏（F）", "讲稿（N）", "快捷键（?）"]);
+    for (const { at, says: text } of all) {
+      await hover(AWAY);
+      await gone();
+      await hover(at);
+      await says(text);
+      const { box: [left, top, right, bottom] } = (await tip())!;
+      expect([left >= 0, top >= 0, right <= 1280, bottom <= 900, bottom < at[1]]).toEqual([true, true, true, true, true]);
+      expect(await hands.run(`document.querySelectorAll('#bar [title="${text}"]').length`)).toBe(0);
+    }
+    await hover(AWAY);
+    await gone();
+    expect((await spots("#bar [title]")).map(s => s.says)).toEqual(all.map(s => s.says));
+  });
+
+  test("鼠标停在工具条上用键盘翻页，说明收起，不留在画面上；挪开再回来又出", async () => {
+    const full = await spot("#fs");
+    await hover(full.at);
+    await says(full.says);
+    await hands.key("ArrowRight");
+    await gone();
+    await hover([full.at[0] + 2, full.at[1] + 1]);
+    await Bun.sleep(700);
+    expect(await tip()).toBeNull();
+    await hover(AWAY);
+    await hover(full.at);
+    await says(full.says);
+    await hover(AWAY);
+    await gone();
+  });
 });
