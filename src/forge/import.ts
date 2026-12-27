@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
-import { DeckError } from "../deck/error.ts";
+import { DeckError, plainMessage } from "../deck/error.ts";
 import { type Kept, type Layer as Read, type LayerImage, readPart, type Slot } from "../pptx/layer.ts";
 import { firstMaster, nonVisual, topShapes } from "../pptx/masters.ts";
 import { EMU_PER_PT, find } from "../pptx/oxml.ts";
@@ -13,6 +13,7 @@ import type { Layout, Presentation } from "../pptx/presentation.ts";
 import { ForgeError } from "../pptx/schema.ts";
 import { openTemplate, slimTemplate, type Template } from "../pptx/template.ts";
 import { readTheme, SCHEME_COLORS, scriptFace, type Theme, THEME_FONTS, type Typefaces } from "../pptx/theme.ts";
+import { type Compared, compareTemplate, findOffice } from "./compare.ts";
 import { DECK_FILE, type Deck, type From, type Json, layersOf, loadDeck, type Page, type Raw, save } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { pageOf, variantFiles, variantIn } from "./variants.ts";
@@ -25,7 +26,7 @@ type Piece = { name: string | null; from: From | null; alias: string | null; bg:
 type Change = { label: string; gone: number; added: number; mine: string[]; piece: Piece | undefined; dropped: boolean; fresh: boolean };
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
-const fromTemplate = (b: Json) => isRaw(b) && (b.from !== undefined || b.keep !== undefined);
+export const fromTemplate = (b: Json) => isRaw(b) && (b.from !== undefined || b.keep !== undefined);
 const round = (value: number) => Math.round(value * 100) / 100;
 const refOf = (name: string, nth: number): From => (nth === 1 ? name : { name, nth });
 export const refKey = (from: From) => JSON.stringify(typeof from === "string" ? [from, 1] : [from.name, from.nth]);
@@ -287,7 +288,7 @@ function slotText(label: string, slot: Slot): string {
   return `${label}里在 [${slot.bbox!.join(", ")}]${slot.size ? `，${slot.size}pt` : ""}`;
 }
 
-export function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line), ownCopy = false): number {
+export async function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line), ownCopy = false): Promise<number> {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
   const own = loadDeck(root, true), deck: Deck = { ...own, pages: [...own.pages, ...pagesBeside(root)] };
   const path = resolve(process.cwd(), given);
@@ -377,7 +378,28 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   if (spare > 0 && ownCopy) say(`${given} 从 ${sizeText(whole.length)} 变成了 ${sizeText(slim.length)}。只留了转 PPTX 用得到的${NEEDED}，没留${LEFT_OUT}。整份原稿请自己留好`);
   else if (spare > 0 && inside(root, path)) say(`${given} 里有 ${sizeText(spare)} 是转 PPTX 用不到的：${LEFT_OUT}。文件没动。要去掉，跑 bun skeleton/cli.js slim-template`);
   if (macros) say(`${given} 里有宏（能自动运行的小程序）。宏没搬进稿子，转出的 PPTX 里也没有`);
+  if (layouts.length) await compare(path, root, say);
   return all.reduce((sum, { warnings, kept }) => sum + warnings.length + kept.length, dropped.length + (macros ? 1 : 0));
+}
+
+async function compare(template: string, root: string, say: Say): Promise<void> {
+  const office = findOffice();
+  if (!office) return say("没和原模板对照过：这台电脑上没有 LibreOffice。装了以后再导入一次就会对照");
+  say("正在和原模板对照，约十几秒…");
+  try {
+    compared(await compareTemplate(template, root, office), say);
+  } catch (error) {
+    say(`没和原模板对照过：${plainMessage(error) ?? `对照时出错了（${error instanceof Error ? error.message : String(error)}）`}`);
+  }
+}
+
+function compared(all: readonly Compared[], say: Say): void {
+  const missing = all.flatMap(found => ("why" in found ? [found] : [])), drawn = all.flatMap(found => ("why" in found ? [] : [found]));
+  if (!drawn.length) return say(`没和原模板对照过：LibreOffice 没出图（${missing[0]!.why}）`);
+  const named = drawn.filter(found => found.image !== null).sort((a, b) => b.thick - a.thick || b.patch - a.patch);
+  say(`和原模板对照过：${drawn.length} 个版式，${named.length ? `${named.length} 个画出来不一样，差得多的排前面：` : "都对得上"}`);
+  for (const { name, image } of named) say(`　版式「${name}」：看 ${image}`);
+  for (const { name, why } of missing) say(`　版式「${name}」没对照过：LibreOffice 没出图（${why}）`);
 }
 
 export function slimDeck(root: string, replace: boolean, print: Say = line => console.log(line)): void {

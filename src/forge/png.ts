@@ -4,6 +4,7 @@ export type Picture = Readonly<{ width: number; height: number; rgb: Uint8Array 
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+const TRUECOLOR = 2;
 const PALETTE = 3;
 
 function paeth(left: number, up: number, corner: number): number {
@@ -35,7 +36,9 @@ export function readPng(bytes: Uint8Array): Picture {
   if (depth !== 8 || interlaced || !step) throw new Error(`读不了这种 PNG：位深 ${depth}，颜色类型 ${kind}，隔行 ${interlaced}`);
   const raw = unzlibSync(Buffer.concat(packed));
   if (raw.length !== (width * step + 1) * height) throw new Error("PNG 不完整");
-  const values = unfiltered(raw, width * step, height, step), rgb = new Uint8Array(width * height * 3);
+  const values = unfiltered(raw, width * step, height, step);
+  if (kind === TRUECOLOR) return { width, height, rgb: values };
+  const rgb = new Uint8Array(width * height * 3);
   for (let i = 0; i < width * height; i++) for (let c = 0; c < 3; c++) rgb[i * 3 + c] = kind === PALETTE ? palette[values[i]! * 3 + c]! : values[i * step + (step < 3 ? 0 : c)]!;
   return { width, height, rgb };
 }

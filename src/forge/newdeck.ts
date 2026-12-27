@@ -8,7 +8,7 @@ import { build } from "./build.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { importTemplate } from "./import.ts";
-import { importSlides, reading, readSource, type Source } from "./importdeck.ts";
+import { importSlides, readSource, type Source, unreadable } from "./importdeck.ts";
 
 const NEW_USAGE = "用法：bun <技能目录>/skeleton/cli.js new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]";
 const SHELL_DIR = "assets/tpl";
@@ -61,7 +61,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
     const lang = langs?.[0] ?? "zh", given = values.from, source = resolve(given);
     if (!existsSync(source) || !statSync(source).isFile()) throw new DeckError(`找不到原稿：${given}`);
     const read = readSource(source, given, lang);
-    await allOrNothing(deck, () => started(skill, deck, `从 PPTX 导入 ${importDeck(skill, deck, title, lang, source, given, read)} 页`));
+    await allOrNothing(deck, async () => started(skill, deck, `从 PPTX 导入 ${await importDeck(skill, deck, title, lang, source, given, read)} 页`));
     console.log(`稿子建好了：${deck}\n打开 ${join(deck, "index.html")} 对着原稿看一遍。改页面前先读技能里的 references/forge-conventions.md。`);
     return;
   }
@@ -84,7 +84,7 @@ async function started(skill: string, deck: string, what: string): Promise<void>
   run(["git", "commit", "-q", "-m", `建稿：骨架 ${versionOf(skill)}，${what}`], deck);
 }
 
-function importDeck(skill: string, deck: string, title: string, lang: string, source: string, given: string, read: Source): number {
+async function importDeck(skill: string, deck: string, title: string, lang: string, source: string, given: string, read: Source): Promise<number> {
   const [width, height] = read.presentation.slideSize().map(size => size / EMU_PER_PT) as [number, number];
   const shell = join(deck, SHELL_DIR, basename(source));
   mkdirSync(join(deck, SHELL_DIR), { recursive: true });
@@ -92,7 +92,9 @@ function importDeck(skill: string, deck: string, title: string, lang: string, so
   copySkeleton(skill, deck);
   writeFileSync(join(deck, "deck.json"), JSON.stringify({ title }, null, 2) + "\n");
   writeFileSync(join(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
-  const changed = reading(given, "母版和版式", () => importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, "")), true));
+  const changed = await importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, "")), true).catch(cause => {
+    throw unreadable(given, "母版和版式", cause);
+  });
   return importSlides(deck, read, changed);
 }
 
