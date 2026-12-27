@@ -1,6 +1,6 @@
 import type { Element } from "@xmldom/xmldom";
 import { colorElement, fillElement, parseColor } from "../color.ts";
-import { type BBox, type Context, child, get, margin, paint, record, resolveBbox, textDefaults, warn } from "../context.ts";
+import { type BBox, type Context, child, get, margin, OOXML_DEFAULT_MARGIN, paint, record, resolveBbox, textDefaults, warn } from "../context.ts";
 import { elements, emu, FILL_TAGS, find, insert, make, removeChildren, sub, type Tag } from "../oxml.ts";
 import { addRectangle, addTextbox, setShapeName } from "../presentation.ts";
 import { lookup, mod, repr, roundInt, str, strip, toFloat, truthy } from "../../python.ts";
@@ -120,7 +120,7 @@ export function applyTransform(properties: Element, block: Block): void {
 
 export function applyText(txBody: Element, content: Json, block: Block, ctx: Context): void {
   configureBody(txBody, {
-    margin: margin(ctx),
+    margin: margin(ctx) ?? (block.text_dir ? OOXML_DEFAULT_MARGIN : null),
     vAlignment: get(ctx, "v_alignment"),
     wordWrap: get(ctx, "word_wrap"),
     autofit: get(ctx, "autofit"),
