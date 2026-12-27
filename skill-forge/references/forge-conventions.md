@@ -533,7 +533,7 @@ bun skeleton/cli.js import-template assets/tpl/模板.pptx
 bun skeleton/cli.js new <稿子目录> --from <原稿.pptx>
 ```
 
-目录必须不存在或是空的。画布大小照原稿。原稿同时当模板导入一遍，规矩和上一节一样，只是和原模板对照时，只比有页在用的版式。要把每个版式都比一遍，趁刚建好、还没改过版式，跑 `bun skeleton/cli.js import-template assets/tpl/原稿.pptx --replace`。对照的时候页面还没搬，这时按 Ctrl+C 停掉，要删掉这个目录重新建。只有母版、版式和它们用的图、字体留在 `assets/tpl/`，整份原稿不进稿子。然后一页 PPT 写成一个 `pages/NN-名字.forge`，名字取这页的标题，没有标题就叫 `page`、`page-2`。搬来的都是普通块，和自己写的一样改。原稿里放在幻灯片外面的东西照原来的位置搬，成了页面外面的块（见「放在页面外面」），放映和对外的文件里没有。图片存进 `assets/pages/`。稿子只有一种语言，默认 `zh`，要别的写 `--langs en`。
+目录必须不存在或是空的。画布大小照原稿。原稿同时当模板导入一遍，规矩和上一节一样，只是和原模板对照时，只比有页在用的版式，而且排在最后：打印「稿子建好了」以后才开始，这时按 Ctrl+C 停掉，稿子是完整的。要把每个版式都比一遍，趁刚建好、还没改过版式，跑 `bun skeleton/cli.js import-template assets/tpl/原稿.pptx --replace`。只有母版、版式和它们用的图、字体留在 `assets/tpl/`，整份原稿不进稿子。然后一页 PPT 写成一个 `pages/NN-名字.forge`，名字取这页的标题，没有标题就叫 `page`、`page-2`。搬来的都是普通块，和自己写的一样改。原稿里放在幻灯片外面的东西照原来的位置搬，成了页面外面的块（见「放在页面外面」），放映和对外的文件里没有。图片存进 `assets/pages/`。稿子只有一种语言，默认 `zh`，要别的写 `--langs en`。
 
 搬过来的：
 

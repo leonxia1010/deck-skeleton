@@ -33,6 +33,14 @@ const lossy = () => editTemplate(makeTemplate(), {
   "ppt/slideLayouts/slideLayout4.xml": alone(hatched(71, [100, 100, 400, 200])),
 });
 
+function original(layouts: readonly string[]): string {
+  const work = tempDir("forge-compare-"), source = join(work, "in.forge"), before = join(work, "原稿.pptx");
+  writeFileSync(join(work, "base.pptx"), lossy());
+  writeFileSync(source, JSON.stringify({ schema_version: "forge.v1", unit: "pt", width: 720, height: 405, template: "base.pptx", panels: layouts.map(layout => ({ layout, blocks: [{ rect: "", bbox: [10, 10, 50, 50] }] })) }));
+  expect(spawn([process.execPath, join(REPO, "src", "cli.ts"), "forge", source, "-o", before], work).code).toBe(0);
+  return before;
+}
+
 function drawsFirst(dir: string, layouts: number): string {
   const fake = join(dir, "fake.ts");
   writeFileSync(fake, `#!/usr/bin/env bun
@@ -93,7 +101,7 @@ describe("没有能用的 LibreOffice", () => {
     for await (const part of proc.stdout.pipeThrough(new TextDecoderStream())) if ((said += part).includes("正在和原模板对照")) break;
     proc.kill("SIGTERM");
     await proc.exited;
-    expect(said).toMatch(/正在和原模板对照 120 个版式，大约要 [2-9] 分钟…/);
+    expect(said).toMatch(/正在和原模板对照 120 个版式，大约要 [2-9] 分钟…不想等就按 Ctrl\+C 停掉，稿子不受影响\n/);
   });
 
   test.each<[string, NodeJS.Signals]>([["按 Ctrl+C", "SIGINT"], ["关掉终端窗口", "SIGHUP"]])("对照到一半%s：出图的程序停掉，不留临时文件，稿子已经导入好了", async (_, end) => {
@@ -107,6 +115,22 @@ describe("没有能用的 LibreOffice", () => {
     expect(readdirSync(tmp).filter(name => name.startsWith("deck-compare-"))).toEqual([]);
     expect(JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8")).imported).toMatch(/^[0-9a-f]{16}$/);
   });
+});
+
+test("new --from 对照到一半按 Ctrl+C：这时稿子已经建好、提交过，出图的程序停掉，不留临时文件", async () => {
+  const work = tempDir("forge-compare-"), dir = join(work, "稿子"), tmp = tempDir("forge-compare-tmp-"), stuck = join(work, "stuck.sh"), note = join(work, "pid");
+  writeFileSync(stuck, `#!/bin/sh\nsleep 300 &\necho $! > '${note}'\nwait\n`, { mode: 0o755 });
+  const proc = Bun.spawn([process.execPath, FORGE_CLI, "new", dir, "--from", original(["Two Content", "Blank"])], { cwd: work, env: { ...process.env, SOFFICE: stuck, TMPDIR: tmp }, stdout: "pipe", stderr: "ignore" });
+  const pid = await until("出图的程序启动", async () => existsSync(note) && readFileSync(note, "utf8").trim(), 60);
+  proc.kill("SIGINT");
+  expect(await proc.exited).toBe(130);
+  expect(running(String(pid))).toBe(false);
+  expect(readdirSync(tmp).filter(name => name.startsWith("deck-compare-"))).toEqual([]);
+  expect(await new Response(proc.stdout).text()).toMatch(/\n稿子建好了：.+\n打开 .+\n正在和原模板对照页面用到的 2 个版式，大约要 \d+ 秒…\n$/);
+  expect(existsSync(join(dir, "index.html"))).toBe(true);
+  expect(readdirSync(join(dir, "pages"))).toHaveLength(2);
+  expect(spawn(["git", "log", "--format=%s"], dir).out).toMatch(/^建稿：.+从 PPTX 导入 2 页\n$/);
+  expect(spawn(["git", "status", "--porcelain"], dir).out).toBe("");
 });
 
 test("图都画完了、正在一个个比的时候按 Ctrl+C：也停下来，不留临时文件", async () => {
@@ -144,13 +168,9 @@ describe.skipIf(!!SKIP.真的对照)("用本机的 LibreOffice 对照", () => {
     expect(readdirSync(join(dir, IMAGES)).filter(name => name.endsWith(".png"))).toEqual([]);
   });
 
-  test("new --from 只对照有页在用的版式：读错的有页在用就点名，没有页在用就不比；图留在稿子里，不进建稿的那次提交", () => {
+  test("new --from 只对照有页在用的版式，排在稿子建好以后：读错的有页在用就点名，没有页在用就不比；图留在稿子里，不进建稿的那次提交", () => {
     const started = (layouts: readonly string[]) => {
-      const work = tempDir("forge-compare-"), source = join(work, "in.forge"), before = join(work, "原稿.pptx");
-      writeFileSync(join(work, "base.pptx"), lossy());
-      writeFileSync(source, JSON.stringify({ schema_version: "forge.v1", unit: "pt", width: 720, height: 405, template: "base.pptx", panels: layouts.map(layout => ({ layout, blocks: [{ rect: "", bbox: [10, 10, 50, 50] }] })) }));
-      expect(spawn([process.execPath, join(import.meta.dir, "..", "..", "src", "cli.ts"), "forge", source, "-o", before], work).code).toBe(0);
-      const kept = process.env.SOFFICE;
+      const before = original(layouts), kept = process.env.SOFFICE;
       process.env.SOFFICE = OFFICE!;
       try {
         return importDeck(before);
@@ -160,13 +180,13 @@ describe.skipIf(!!SKIP.真的对照)("用本机的 LibreOffice 对照", () => {
     };
     const back = started(["Two Content", "Blank", "Blank"]);
     expect(back.code).toBe(0);
-    expect(back.out).toMatch(/正在和原模板对照页面用到的 2 个版式，大约要 \d+ 秒…\n和原模板对照过：2 个版式，1 个画出来不一样，差得多的排前面：\n　版式「Two Content」：看 review\/template\/.+\.png\n/);
+    expect(back.out).toMatch(/\n稿子建好了：.+\n打开 .+\n正在和原模板对照页面用到的 2 个版式，大约要 \d+ 秒…\n和原模板对照过：2 个版式，1 个画出来不一样，差得多的排前面：\n　版式「Two Content」：看 review\/template\/.+\.png\n$/);
     expect(back.out).not.toContain("版式「Title Slide」：看");
     expect(readdirSync(join(back.dir, IMAGES)).filter(name => name.endsWith(".png"))).toHaveLength(1);
     expect(spawn(["git", "ls-files", "review"], back.dir).out).toBe("");
     expect(spawn(["git", "status", "--porcelain"], back.dir).out).toBe("");
     const right = started(["Blank"]);
     expect(right.code).toBe(0);
-    expect(right.out).toContain("和原模板对照过：1 个版式，都对得上\n");
+    expect(right.out.endsWith("和原模板对照过：1 个版式，都对得上\n")).toBe(true);
   });
 });

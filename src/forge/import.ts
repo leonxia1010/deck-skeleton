@@ -23,11 +23,14 @@ const LEFT_OUT = "原稿的页、只有页用到的图、备注、作者这类�
 
 type Say = (line: string) => void;
 type Piece = { name: string | null; from: From | null; alias: string | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Raw[]; kept: Kept[]; warnings: string[]; images: Map<string, LayerImage>; pageNumber: Slot | null };
+export type Imported = { notes: number; compare(onPages?: ReadonlySet<string> | null): Promise<void> };
 type Change = { label: string; gone: number; added: number; mine: string[]; piece: Piece | undefined; dropped: boolean; fresh: boolean };
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 export const fromTemplate = (b: Json) => isRaw(b) && (b.from !== undefined || b.keep !== undefined);
 const ONE_BY_ONE = 10;
+const LONG_WAIT = 90;
+const STOPPABLE = "不想等就按 Ctrl+C 停掉，稿子不受影响";
 const round = (value: number) => Math.round(value * 100) / 100;
 const refOf = (name: string, nth: number): From => (nth === 1 ? name : { name, nth });
 export const refKey = (from: From) => JSON.stringify(typeof from === "string" ? [from, 1] : [from.name, from.nth]);
@@ -289,7 +292,7 @@ function slotText(label: string, slot: Slot): string {
   return `${label}里在 [${slot.bbox!.join(", ")}]${slot.size ? `，${slot.size}pt` : ""}`;
 }
 
-export async function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line), ownCopy = false, onPages: ReadonlySet<string> | null = null): Promise<number> {
+export function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line), ownCopy = false): Imported {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
   const own = loadDeck(root, true), deck: Deck = { ...own, pages: [...own.pages, ...pagesBeside(root)] };
   const path = resolve(process.cwd(), given);
@@ -334,7 +337,7 @@ export async function importTemplate(root: string, given: string, replace: boole
     for (const c of changes) if (c.piece || c.dropped || c.gone) say(`  ${c.label}：${c.fresh ? "新加，" : ""}${c.gone ? `换掉来自模板的 ${c.gone} 块，` : ""}${c.piece ? (c.fresh ? (c.added ? `搬 ${c.added} 块` : "没有要搬的块") : c.added || c.gone ? `换上 ${c.added} 块` : "没有要换的块") : c.dropped ? "新模板里没有，这个版式拿掉" : "新模板里没有，不换上新的"}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
     say("  主题色、主题字体、画布照新模板改");
     say("没写任何文件。确认要换，加 --replace 再跑一次");
-    return 0;
+    return { notes: 0, compare: async () => {} };
   }
   keepIn(root, [...all.flatMap(piece => [...piece.images.keys()]), "deck.json", DECK_FILE, ...[...pages.keys()].map(file => `pages/${file}`)]);
   for (const piece of all) for (const [key, image] of piece.images) {
@@ -379,15 +382,20 @@ export async function importTemplate(root: string, given: string, replace: boole
   if (spare > 0 && ownCopy) say(`${given} 从 ${sizeText(whole.length)} 变成了 ${sizeText(slim.length)}。只留了转 PPTX 用得到的${NEEDED}，没留${LEFT_OUT}。整份原稿请自己留好`);
   else if (spare > 0 && inside(root, path)) say(`${given} 里有 ${sizeText(spare)} 是转 PPTX 用不到的：${LEFT_OUT}。文件没动。要去掉，跑 bun skeleton/cli.js slim-template`);
   if (macros) say(`${given} 里有宏（能自动运行的小程序）。宏没搬进稿子，转出的 PPTX 里也没有`);
-  const shown = layouts.filter(({ from }) => !onPages || onPages.has(refKey(from!))).map(({ name }) => name!);
-  if (shown.length) await compare(path, root, new Set(shown), presentation.pkg.related(presentation.part, REL.slideMaster).length, onPages ? "页面用到的" : "", say);
-  return all.reduce((sum, { warnings, kept }) => sum + warnings.length + kept.length, dropped.length + (macros ? 1 : 0));
+  const masters = presentation.pkg.related(presentation.part, REL.slideMaster).length;
+  return {
+    notes: all.reduce((sum, { warnings, kept }) => sum + warnings.length + kept.length, dropped.length + (macros ? 1 : 0)),
+    compare: (onPages = null) => compare(path, root, layouts, masters, onPages, say),
+  };
 }
 
-async function compare(template: string, root: string, names: ReadonlySet<string>, masters: number, which: string, say: Say): Promise<void> {
+async function compare(template: string, root: string, layouts: readonly Piece[], masters: number, onPages: ReadonlySet<string> | null, say: Say): Promise<void> {
+  const names = new Set(layouts.filter(({ from }) => !onPages || onPages.has(refKey(from!))).map(({ name }) => name!));
+  if (!names.size) return;
   const office = findOffice();
   if (!office) return say("没和原模板对照过：这台电脑上没有 LibreOffice。装了以后再导入一次就会对照");
-  say(`正在和原模板对照${which} ${names.size} 个版式，大约要 ${spoken(secondsFor(names.size, masters))}…`);
+  const wait = secondsFor(names.size, masters);
+  say(`正在和原模板对照${onPages ? "页面用到的" : ""} ${names.size} 个版式，大约要 ${spoken(wait)}…${wait > LONG_WAIT ? STOPPABLE : ""}`);
   try {
     compared(await compareTemplate(template, root, office, names), say);
   } catch (error) {
@@ -395,7 +403,7 @@ async function compare(template: string, root: string, names: ReadonlySet<string
   }
 }
 
-const spoken = (seconds: number) => (seconds > 90 ? `${Math.ceil(seconds / 60)} 分钟` : `${Math.ceil(seconds / 10) * 10} 秒`);
+const spoken = (seconds: number) => (seconds > LONG_WAIT ? `${Math.ceil(seconds / 60)} 分钟` : `${Math.ceil(seconds / 10) * 10} 秒`);
 
 function compared(all: readonly Compared[], say: Say): void {
   const missing = all.flatMap(found => ("why" in found ? [found] : [])), drawn = all.flatMap(found => ("why" in found ? [] : [found]));

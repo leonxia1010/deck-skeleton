@@ -153,7 +153,7 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
   } else if (command === "import-template") {
     const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
     if (!positionals.length) throw new UsageError(`${USAGE}\nimport-template 要写模板文件，如 import-template assets/tpl/模板.pptx`);
-    await importTemplate(deckRoot(positionals.slice(1)), positionals[0]!, values.replace!);
+    await importTemplate(deckRoot(positionals.slice(1)), positionals[0]!, values.replace!).compare();
   } else if (command === "slim-template") {
     const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
     slimDeck(deckRoot(positionals), values.replace!);

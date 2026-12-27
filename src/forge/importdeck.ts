@@ -37,18 +37,14 @@ type Sections = ReturnType<typeof readSections>;
 
 class Damaged extends Error {}
 
-function reading<T>(given: string, what: string, read: () => T): T {
+export function reading<T>(given: string, what: string, read: () => T): T {
   try {
     return read();
   } catch (cause) {
-    throw unreadable(given, what, cause);
+    if (plainMessage(cause) !== null) throw cause;
+    const why = cause instanceof Damaged ? cause.message : `${what}的内容断了或者写坏了`;
+    throw new DeckError(`打不开原稿 ${given}：${why}。${REPAIR}`, { cause });
   }
-}
-
-export function unreadable(given: string, what: string, cause: unknown): unknown {
-  if (plainMessage(cause) !== null) return cause;
-  const why = cause instanceof Damaged ? cause.message : `${what}的内容断了或者写坏了`;
-  return new DeckError(`打不开原稿 ${given}：${why}。${REPAIR}`, { cause });
 }
 
 const starts = (bytes: Uint8Array, head: readonly number[]) => head.every((byte, k) => bytes[k] === byte);
