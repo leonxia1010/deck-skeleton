@@ -12,7 +12,7 @@ import { pageFrom } from "./kitfit.ts";
 import { idsWithin } from "./newblock.ts";
 import { TOUCH, type Turned as Turn } from "./patch.ts";
 import { list, maybe, number, object, raw, type Shape, type Shaped, source, text } from "./shape.ts";
-import { type Bodies, pageOf } from "./variants.ts";
+import { type Bodies, pageOf, variantFiles } from "./variants.ts";
 
 const DIR = "pages/", EXT = ".forge";
 
@@ -51,7 +51,7 @@ export function pagesSeen(root: string, seen: string[]): string[] {
 }
 
 export function namesUsed(root: string, history: readonly { file: string }[]): string[] {
-  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver(root), ...history.filter(c => c.file.startsWith(DIR)).map(c => pageOf(c.file))])];
+  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver(root), ...variantFiles(root).map(pageOf), ...history.filter(c => c.file.startsWith(DIR)).map(c => pageOf(c.file))])];
 }
 
 function apart(node: Json, taken: ReadonlySet<string>): Json {

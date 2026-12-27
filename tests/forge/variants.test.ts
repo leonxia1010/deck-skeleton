@@ -388,3 +388,22 @@ describe("查找带不带没在用的方案", () => {
     expect([await found({}), await found({ variants: true })]).toEqual([[], [[SECOND, "换过里有的字"]]]);
   }));
 });
+
+describe("页没了、方案文件还留着", () => {
+  test("那个名字算用过了：新加的页不能叫它，留下的方案不会变成新页的方案", () => Service.use(async deck => {
+    writeFileSync(join(deck.dir, "pages/gone~2.forge"), deck.text(STORES));
+    const before = (await deck.call("GET", "/api/edit")).body;
+    expect(before.taken).toContain("gone");
+    expect(await refused(deck.post("/api/edit", { op: "page-add", file: "pages/gone.forge", after: SUMMARY, value: null, pages: before.pages }))).toBe("新页的名字 gone 已经用过了，换一个名字");
+    expect((await deck.call("GET", "/api/edit")).body.variants).toEqual({});
+  }));
+
+  test("build 点名这个没有页的方案文件；页还在的方案不点名", () => {
+    const dir = tempDir("forge-variants-");
+    copyDemo(dir);
+    writeFileSync(join(dir, "pages/gone~2.forge"), readFileSync(join(dir, STORES), "utf8"));
+    writeFileSync(join(dir, SECOND), readFileSync(join(dir, STORES), "utf8"));
+    const said = forge(dir, "build").out.split("\n").filter(line => line.includes("这一页的方案"));
+    expect(said).toEqual(["注意，pages/gone~2.forge 是「gone」这一页的方案，这一页已经不在了。不要了就删掉这个文件"]);
+  }, 60_000);
+});
