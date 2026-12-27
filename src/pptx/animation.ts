@@ -16,7 +16,7 @@ export type Effect = Readonly<{ target: Target; enter: Enter }>;
 export type Build = Readonly<{ spid: string; kind: "whole" | "paragraph" | "graphic"; bg: boolean }>;
 
 const DIRECTED: ReadonlySet<EnterKind> = new Set(["fly", "wipe"]);
-const WIPE_FILTER: Readonly<Record<Side, string>> = { top: "wipe(down)", bottom: "wipe(up)", left: "wipe(right)", right: "wipe(left)" };
+const WIPE_FILTER: Readonly<Record<Side, string>> = { top: "wipe(up)", bottom: "wipe(down)", left: "wipe(left)", right: "wipe(right)" };
 const FLY_FROM: Readonly<Record<Side, readonly [x: string, y: string]>> = {
   top: ["#ppt_x", "0-#ppt_h/2"],
   bottom: ["#ppt_x", "1+#ppt_h/2"],

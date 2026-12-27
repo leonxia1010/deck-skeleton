@@ -69,6 +69,12 @@ describe("转成 PPTX：PowerPoint 原生的转场和动画", () => {
     expect(slides(bare, "zh").map(x => x.includes("<p:transition"))).toEqual([false, true, false]);
   });
 
+  test("擦出来的方向照 PowerPoint 自己的写法：从哪边来，方向的编号和擦除的滤镜写的都是哪边", () => {
+    const blocks = ["wipe", "wipe-top", "wipe-right", "wipe-bottom", "wipe-left"].map((enter, k) => ({ id: `w${k}`, rect: "", bbox: [56 + k * 60, 120, 40, 40], fill: "#accent1", step: k + 1, enter }));
+    const [xml] = slides(deck({ "00-wipes.forge": { zh: { blocks }, en: { blocks } } }), "zh");
+    expect(clicks(xml!).map(click => [/presetSubtype="(\d+)"/.exec(click)![1], /filter="([^"]+)"/.exec(click)![1]])).toEqual([["4", "wipe(down)"], ["1", "wipe(up)"], ["2", "wipe(right)"], ["4", "wipe(down)"], ["8", "wipe(left)"]]);
+  });
+
   test("按一下出一样：同一步的一起出，文字块一段一下，空段跳过，有底色的形状底色跟第一段一起出，group 里的块跟着 group 一起出；母版和 group 里自己写的 step 不算", () => {
     const [moving, push] = slides(deck(), "zh");
     const id = (name: string) => spid(moving!, name);
