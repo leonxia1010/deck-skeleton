@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import { inflateRawSync } from "node:zlib";
+import { crc32, inflateRawSync } from "node:zlib";
 import { inAssets } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { DeckError } from "../deck/error.ts";
@@ -20,7 +20,7 @@ export type Header = {
 export type Manifest = { header: Header; tree: Record<string, string>; comments: Json | null };
 export type Parcel = { id: string; manifest: Manifest; bytes: ReadonlyMap<string, Uint8Array> };
 type Part = { place: string; node: Json; lists: Json[] };
-type Entry = { name: string; method: number; packed: number; size: number; at: number };
+type Entry = { name: string; method: number; sum: number; packed: number; size: number; at: number };
 
 const LISTING = "parcel.json", FILES = "files/", ZIPPED = "PK";
 const MOST_FILES = 20_000, MOST_BYTES = 2 ** 30, MOST_LEVELS = 200, MOST_SHOWN = 80, LONGEST_PATH = 1000;
@@ -145,17 +145,17 @@ function entriesOf(zip: Buffer): Entry[] {
   for (let k = 0, at = zip.readUInt32LE(end + 16); k < count; k++) {
     if (zip.readUInt32LE(at) !== LISTED) throw broken();
     const [name, extra, note] = [28, 30, 32].map(field => zip.readUInt16LE(at + field)) as [number, number, number];
-    out.push({ name: zip.toString("utf8", at + 46, at + 46 + name), method: zip.readUInt16LE(at + 10), packed: zip.readUInt32LE(at + 20), size: zip.readUInt32LE(at + 24), at: zip.readUInt32LE(at + 42) });
+    out.push({ name: zip.toString("utf8", at + 46, at + 46 + name), method: zip.readUInt16LE(at + 10), sum: zip.readUInt32LE(at + 16), packed: zip.readUInt32LE(at + 20), size: zip.readUInt32LE(at + 24), at: zip.readUInt32LE(at + 42) });
     at += 46 + name + extra + note;
   }
   return out;
 }
 
-function unpacked(zip: Buffer, { method, packed, size, at }: Entry): Uint8Array {
+function unpacked(zip: Buffer, { method, sum, packed, size, at }: Entry): Uint8Array {
   const from = at + 30 + zip.readUInt16LE(at + 26) + zip.readUInt16LE(at + 28), body = zip.subarray(from, from + packed);
   if (method !== DEFLATED) throw broken();
   const bytes = inflateRawSync(body, { maxOutputLength: Math.max(size, 1) });
-  if (bytes.length !== size) throw broken();
+  if (bytes.length !== size || crc32(bytes) !== sum) throw broken();
   return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
 }
 
