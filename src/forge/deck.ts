@@ -6,6 +6,7 @@ import { DEFAULT_VERSIONS, readConfig, readRaw, type Config } from "../deck/conf
 import { keepIn, readIn } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
+import { type ColorMap, SCHEME_COLORS, type SchemeColor } from "../pptx/theme.ts";
 import { truthy } from "../python.ts";
 import { formatForge } from "./format.ts";
 import { sectionName } from "./sections.ts";
@@ -19,7 +20,7 @@ export type Note = { text: string; for: Audience };
 export type Side = { title: string | null; blocks: Block[]; notes: Note[] };
 export type Page = { file: string; name: string; for: Audience; hidden: boolean; master: boolean; layout: string | null; bg: string | null; section: string | null; sides: Map<string, Side>; raw: Raw };
 export type From = string | { name: string; nth: number };
-export type Layer = { from: From | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Map<string, Block[]> };
+export type Layer = { from: From | null; colorMap: ColorMap | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Map<string, Block[]> };
 export type Deck = {
   root: string; stillsFrom: string; config: Config; width: number; height: number; langs: string[]; theme: Raw | null; st: string | null;
   styles: Map<string, string>; guides: Json[] | null; master: Layer; layouts: Map<string, Layer>; imported: string | null; pages: Page[]; raw: Raw; stamped: string[];
@@ -294,7 +295,15 @@ function layerOf(raw: Raw | null, where: string, langs: string[], layout: string
   const image = raw?.bg_image ?? null;
   if (image !== null && typeof image !== "string") fail(`${where} 的 bg_image 要写图片文件的路径，如 "assets/master/底图.png"`);
   if (layout === null && raw?.master !== undefined) fail(`${where} 里不能写 master`);
-  return { from: layout === null || raw?.from === undefined ? layout : fromOf(raw.from, where), bg: bg as string | null, bgImage: image as string | null, master: flag(raw?.master, true, `${where} 的 master`), blocks };
+  if (layout === null && raw?.color_map !== undefined) fail(`${where} 里不能写 color_map，它写在版式里`);
+  return { from: layout === null || raw?.from === undefined ? layout : fromOf(raw.from, where), colorMap: colorMapIn(raw?.color_map, where), bg: bg as string | null, bgImage: image as string | null, master: flag(raw?.master, true, `${where} 的 master`), blocks };
+}
+
+function colorMapIn(v: Json | undefined, where: string): ColorMap | null {
+  if (v === undefined || v === null) return null;
+  const known = (name: Json) => SCHEME_COLORS.includes(name as SchemeColor);
+  if (!isRaw(v) || !Object.entries(v).every(pair => pair.every(known))) return fail(`${where} 的 color_map 要写哪个主题色显示成哪个，如 {"bg1": "tx1", "tx1": "bg1"}。能写的名字：${SCHEME_COLORS.join("、")}`);
+  return v as ColorMap;
 }
 
 function fromOf(v: Json, where: string): From | null {

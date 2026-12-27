@@ -10,7 +10,7 @@ import { tidyProps, tidyText } from "./tidy.ts";
 import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
-import { SCHEME_COLORS, type SchemeColor, type Theme, type Typefaces } from "./theme.ts";
+import { colorsIn, SCHEME_COLORS, type SchemeColor, slotOf, swapIn, type Theme, type Typefaces } from "./theme.ts";
 import { BODY, type ColorChange, FILL_NAMES, isSolid, PARAGRAPH, RUN, SHEET, STROKE, TEXT, unread, unreadEffects, unreadFill, unreadShape } from "./unread.ts";
 
 export type LayerImage = Readonly<{ type: string; bytes: Uint8Array }>;
@@ -48,6 +48,7 @@ export type Reader = Readonly<{
   format: Element | undefined;
   slots: Element | undefined;
   clrMap: Element | undefined;
+  unnamed: readonly SchemeColor[];
   local: boolean;
   textStyles: readonly (Element | undefined)[];
   images: Map<string, LayerImage>;
@@ -69,7 +70,6 @@ const LINE_FACTOR = 1.2;
 const RESAMPLE_LIMIT = 20;
 const DEFAULT_TAB = "914400";
 const COMPLEX_SCRIPT = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Thai}\p{Script=Devanagari}]/u;
-const STANDARD_SLOT: Readonly<Record<string, string>> = { bg1: "lt1", tx1: "dk1", bg2: "lt2", tx2: "dk2" };
 const WEB_IMAGES: Readonly<Record<string, string>> = {
   "image/png": "png",
   "image/jpeg": "jpg",
@@ -111,11 +111,11 @@ const level = (index: number) => `a:lvl${index + 1}pPr` as Tag;
 
 export class Unreadable extends Error {}
 
-export function readPart(presentation: Presentation, part: PartName, where: string, theme: Theme): Layer {
+export function readPart(presentation: Presentation, part: PartName, where: string, theme: Theme, on: PartName = part): Layer {
   const pkg = presentation.pkg;
   const root = pkg.xml(part).documentElement!;
   const master = root.localName === "sldMaster" ? part : pkg.related(part, REL.slideMaster)[0]!;
-  const reader = readerOf(presentation, master, theme, null);
+  const reader = seenOn(readerOf(presentation, master, theme, null), pkg.xml(on).documentElement!);
   const scope: Scope = { part, where, frame: ROOT, groupFill: undefined };
   const own = background(root, scope, reader);
   const blocks = tree(root, scope, reader);
@@ -144,6 +144,7 @@ export function readerOf(presentation: Presentation, master: PartName, theme: Th
     format: themeElements && find(themeElements, "a:fmtScheme"),
     slots: themeElements && find(themeElements, "a:clrScheme"),
     clrMap: find(masterRoot, "p:clrMap"),
+    unnamed: [],
     local: master !== firstMaster(presentation),
     textStyles: [styles && find(styles, "p:otherStyle"), find(presentation.root, "p:defaultTextStyle")],
     images: new Map(),
@@ -153,6 +154,11 @@ export function readerOf(presentation: Presentation, master: PartName, theme: Th
     lost: new Map(),
     page,
   };
+}
+
+export function seenOn(reader: Reader, root: Element): Reader {
+  const swap = swapIn(root, reader.clrMap);
+  return swap ? { ...reader, clrMap: swap.slots, unnamed: swap.lost, theme: { ...reader.theme, colors: colorsIn(reader.slots, swap.slots) } } : reader;
 }
 
 function tree(root: Element, scope: Scope, reader: Reader): Block[] {
@@ -909,9 +915,9 @@ function scheme(value: string, reader: Reader, placeholder: Tone | null | undefi
   if (value === "phClr") return placeholder ?? null;
   const named = (SCHEME_COLORS as readonly string[]).includes(value)
     ? (value as SchemeColor)
-    : (["bg1", "tx1", "bg2", "tx2"] as const).find(name => (reader.clrMap?.getAttribute(name) || STANDARD_SLOT[name]) === value);
-  if (named && !reader.local) return { name: named, rgb: rgbOf(reader.theme.colors[named] ?? "000000"), alpha: 1 };
-  const slot = reader.slots && find(reader.slots, `a:${named ? reader.clrMap?.getAttribute(named) || STANDARD_SLOT[named] || named : value}` as Tag);
+    : (["bg1", "tx1", "bg2", "tx2"] as const).find(name => slotOf(reader.clrMap, name) === value);
+  if (named && !reader.local && !reader.unnamed.includes(named)) return { name: named, rgb: rgbOf(reader.theme.colors[named] ?? "000000"), alpha: 1 };
+  const slot = reader.slots && find(reader.slots, `a:${named ? slotOf(reader.clrMap, named) : value}` as Tag);
   const tone = slot && toneIn(slot, reader, undefined);
   return tone ? { ...tone, name: null } : null;
 }

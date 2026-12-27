@@ -118,12 +118,13 @@ function withLayer(html: string, part: Exclude<Part, { kind: "page" }>): string 
 
 function layerSections(deck: Deck, lang: string, editing = false): string[] {
   const doc = flatten(deck, lang, null, editing).doc;
-  const master = doc.master as Raw, layouts = Object.entries((doc.layouts ?? {}) as Record<string, Raw>);
+  const layouts = Object.entries((doc.layouts ?? {}) as Record<string, Raw>);
   const parts: [Exclude<Part, { kind: "page" }>, Raw][] = [
-    [{ kind: "master" }, { blocks: master.blocks!, master: false }],
-    ...layouts.map(([name, l]): [Exclude<Part, { kind: "page" }>, Raw] => [{ kind: "layout", name }, { blocks: l.blocks!, ...(l.master === false ? { master: false } : {}), ...(l.bg_color === undefined ? {} : { bg_color: l.bg_color }), ...(l.bg_image === undefined ? {} : { bg_image: l.bg_image }) }]),
+    [{ kind: "master" }, { blocks: (doc.master as Raw).blocks!, master: false }],
+    ...layouts.map(([name, { blocks }]): [Exclude<Part, { kind: "page" }>, Raw] => [{ kind: "layout", name }, { layout: name, blocks: blocks! }]),
   ];
-  const web = renderDeckHtml(validateDocument({ ...doc, panels: parts.map(([, panel]) => panel) } as JsonObject), { baseDir: deck.root, lang, assetUrl: assetUrl(deck.root), marks: true, prefix: "m" });
+  const bare = Object.fromEntries(layouts.map(([name, layout]) => [name, { ...layout, blocks: [] }]));
+  const web = renderDeckHtml(validateDocument({ ...doc, layouts: bare, panels: parts.map(([, panel]) => panel) } as JsonObject), { baseDir: deck.root, lang, assetUrl: assetUrl(deck.root), marks: true, prefix: "m" });
   return web.sections.map((html, k) => withLayer(html, parts[k]![0]));
 }
 

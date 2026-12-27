@@ -1,21 +1,23 @@
 import type { Element } from "@xmldom/xmldom";
+import { isDeepStrictEqual } from "node:util";
 import { imageBytes, leadsOut, resolve } from "./blocks/image.ts";
 import { renderBlocks } from "./blocks/index.ts";
 import { ColorError, fillElement, parsePaint } from "./color.ts";
 import { type Context, child, warn } from "./context.ts";
 import { addImagePart } from "./media.ts";
 import { expandBlocks } from "./macros.ts";
-import { elements, find, findAll, FILL_TAGS, getOrAdd, insert, iter, make, remove, removeChildren, setText, sub, walk } from "./oxml.ts";
+import { elements, find, findAll, FILL_TAGS, getOrAdd, insert, iter, make, remove, removeChildren, setText, sub, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL, serializeXml } from "./package.ts";
 import type { Layout, Presentation } from "./presentation.ts";
 import { OSError, ValueError } from "../python.ts";
 import type { Block, Document, Layer, LayoutRef, Panel } from "./schema.ts";
 import { shellParts } from "./shell.ts";
 import { blankLayout } from "./template.ts";
+import { type ColorMap, SCHEME_COLORS, seenThrough, slotOf, type Swap, swapIn } from "./theme.ts";
 import { retarget } from "./timing.ts";
 
 export const SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-const BARE: Layer = { from: null, bg_color: null, bg_image: null, master: true, as_is: false, blocks: [] };
+const BARE: Layer = { from: null, color_map: null, bg_color: null, bg_image: null, master: true, as_is: false, blocks: [] };
 const PAGE_MARK = "‹#›";
 
 export function core(shape: Element): Element {
@@ -65,7 +67,7 @@ export function drawLayers(presentation: Presentation, document: Document, base:
   const claimed = new Set<PartName>();
   const layouts = new Map(
     found.map(([name, layer, shell]) => {
-      const layout = !shell ? addLayout(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, masterOf(presentation, shell.part), shell, name) : shell;
+      const layout = !shell ? blankCopy(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, masterOf(presentation, shell.part), shell, name) : shell;
       claimed.add(layout.part);
       return [name, { part: layout.part, name }] as const;
     }),
@@ -73,7 +75,7 @@ export function drawLayers(presentation: Presentation, document: Document, base:
   for (const [name, layer] of found) {
     const { part } = layouts.get(name)!;
     find(presentation.pkg.xml(part).documentElement!, "p:cSld")!.setAttribute("name", name);
-    if (!layer.as_is) paint(presentation, part, layer, child(base, {}, `layouts/${name}`), false);
+    if (!layer.as_is) paint(presentation, part, layer, child(on(base, layer), {}, `layouts/${name}`), false);
   }
   const drawn = [...layouts.values()];
   const plain = document.panels.some(panel => panel.layout === null || !layouts.has(panel.layout)) || !drawn.some(layout => masterOf(presentation, layout.part) === master);
@@ -176,8 +178,37 @@ function paint(presentation: Presentation, part: PartName, layer: Layer, ctx: Co
   }
   layerBackground(presentation, part, root, layer, ctx, master);
   if (master) return;
+  if (layer.color_map) writeMap(presentation, part, layer.color_map);
   if (layer.master) root.removeAttribute("showMasterSp");
   else root.setAttribute("showMasterSp", "0");
+}
+
+export function on(ctx: Context, layout: Layer | undefined): Context {
+  return layout?.color_map ? { ...ctx, env: { ...ctx.env, scheme: seenThrough(ctx.env.scheme, layout.color_map) } } : ctx;
+}
+
+const mapOf = (presentation: Presentation, layout: PartName) => find(presentation.pkg.xml(masterOf(presentation, layout)).documentElement!, "p:clrMap");
+
+export function swapOn(presentation: Presentation, layout: PartName): Swap | null {
+  return swapIn(presentation.pkg.xml(layout).documentElement!, mapOf(presentation, layout));
+}
+
+function writeMap(presentation: Presentation, layout: PartName, map: ColorMap): void {
+  if (isDeepStrictEqual(swapOn(presentation, layout)?.map ?? {}, map)) return;
+  const usual = mapOf(presentation, layout);
+  mapColors(presentation, layout, "a:overrideClrMapping", Object.fromEntries(SCHEME_COLORS.map(name => [name, slotOf(usual, map[name] ?? name)])));
+}
+
+function mapColors(presentation: Presentation, layout: PartName, tag: Tag, slots: Readonly<Record<string, string>> = {}): void {
+  const override = getOrAdd(presentation.pkg.xml(layout).documentElement!, "p:clrMapOvr", ["p:transition", "p:timing", "p:hf", "p:extLst"]);
+  elements(override).forEach(remove);
+  sub(override, tag, slots);
+}
+
+function blankCopy(presentation: Presentation, master: PartName, blank: Layout, name: string): Layout {
+  const swaps = swapOn(presentation, blank.part) !== null, layout = addLayout(presentation, master, blank, name);
+  if (swaps) mapColors(presentation, layout.part, "a:masterClrMapping");
+  return layout;
 }
 
 function bareLayout(presentation: Presentation, master: PartName): Layout {
@@ -185,6 +216,7 @@ function bareLayout(presentation: Presentation, master: PartName): Layout {
   const root = presentation.pkg.xml(blank.part).documentElement!;
   const clean =
     masterOf(presentation, blank.part) === master &&
+    !swapOn(presentation, blank.part) &&
     root.getAttribute("showMasterSp") !== "0" &&
     !find(find(root, "p:cSld")!, "p:bg") &&
     topShapes(root).every(shape => nonVisual(shape).hidden);
@@ -192,7 +224,7 @@ function bareLayout(presentation: Presentation, master: PartName): Layout {
   const names = new Set(presentation.layouts().map(layout => layout.name));
   let number = 2;
   while (names.has(`${blank.name} ${number}`)) number += 1;
-  const layout = addLayout(presentation, master, blank, `${blank.name} ${number}`);
+  const layout = blankCopy(presentation, master, blank, `${blank.name} ${number}`);
   const fresh = presentation.pkg.xml(layout.part).documentElement!;
   topShapes(fresh).forEach(remove);
   findAll(find(fresh, "p:cSld")!, "p:bg").forEach(remove);
