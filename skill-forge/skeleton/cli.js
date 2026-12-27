@@ -13823,8 +13823,8 @@ async function fontFaces(root, text, fonts) {
 }
 
 // src/forge/build.ts
-import { existsSync as existsSync17, readFileSync as readFileSync21, renameSync as renameSync9, writeFileSync as writeFileSync13 } from "fs";
-import { basename as basename9, join as join16, relative as relative3, sep as sep2 } from "path";
+import { existsSync as existsSync18, readFileSync as readFileSync22, renameSync as renameSync9, writeFileSync as writeFileSync13 } from "fs";
+import { basename as basename10, join as join16, relative as relative3, sep as sep2 } from "path";
 
 // src/deck/archive.ts
 import { existsSync as existsSync3, mkdirSync as mkdirSync2, readdirSync as readdirSync3, readFileSync as readFileSync2, realpathSync as realpathSync2, rmSync, writeFileSync as writeFileSync2 } from "fs";
@@ -22750,7 +22750,7 @@ var ONLY_OURS = "\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u3002\u53D1\u7ED9\u5BA2\u6237\u7
 var carriesNotes = (file) => `${file} \u91CC\u5E26\u7740\u8BB2\u7A3F\uFF0C${ONLY_OURS}`;
 var audiences = (versions) => [...new Set(versions.map((v) => v.audience))];
 var noteAudiences = (versions) => [...new Set(versions.flatMap((v) => v.notes === false ? [] : [v.notes]))];
-var onlyOurs = (versions, audience) => audience === "internal" || !versions.some((v) => v.audience === audience && v.notes === false);
+var onlyOurs = (versions, audience) => audience === "internal" || (versions.get("external")?.audience ?? audience) !== audience || ![...versions.values()].some((v) => v.audience === audience && v.notes === false);
 var readerNames = (versions, who) => who.flatMap((a) => {
   const names = versions.filter((v) => v.audience === a).map((v) => v.name.zh || v.id);
   return names.length ? names : [a];
@@ -24674,7 +24674,7 @@ function applyTransform(properties, block) {
 }
 function applyText(txBody, content, block, ctx) {
   configureBody(txBody, {
-    margin: margin(ctx),
+    margin: margin(ctx) ?? (block.text_dir ? OOXML_DEFAULT_MARGIN : null),
     vAlignment: get(ctx, "v_alignment"),
     wordWrap: get(ctx, "word_wrap"),
     autofit: get(ctx, "autofit"),
@@ -29668,8 +29668,9 @@ function report(given, width, height, theme, all, changes, again, moved, missing
     say(`\u6CE8\u610F\uFF0C${w}`);
 }
 
-// src/forge/web/blocks.ts
-import { readFileSync as readFileSync19 } from "fs";
+// src/forge/stands.ts
+import { existsSync as existsSync17, readFileSync as readFileSync21 } from "fs";
+import { basename as basename9, resolve as resolve6 } from "path";
 
 // src/forge/number-format.ts
 var PIECE = /"([^"]*)"?|\\([^])|([^])/g;
@@ -29716,6 +29717,394 @@ function withUnit(code, unit) {
   return head + (stays ? "%" : "") + (words ? `"${words}"` : "");
 }
 
+// src/forge/shape.ts
+var isObject3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var wrong = (v, want) => ({ at: "", says: `${v === undefined ? "\u6CA1\u5199" : "\u4E0D\u5BF9"}\uFF0C\u8981\u5199\u6210${want}` });
+function shape2(fault) {
+  return { fault, fits: (v) => fault(v) === null };
+}
+function leaf(want, is) {
+  return shape2((v) => is(v) ? null : wrong(v, want));
+}
+var text3 = leaf("\u4E00\u4E32\u5B57", (v) => typeof v === "string");
+var textOrNull = leaf("\u4E00\u4E32\u5B57\u6216 null", (v) => typeof v === "string" || v === null);
+var number4 = leaf("\u4E00\u4E2A\u6570", (v) => typeof v === "number");
+var raw = leaf(" {\u2026}", (v) => isObject3(v));
+var source = leaf("\u8FD9\u4E00\u9875\u7684\u6E90\u6587\u4EF6\uFF1A\u4E00\u6574\u6BB5\u5408\u6CD5\u7684 JSON {\u2026}", (v) => {
+  try {
+    return typeof v === "string" && isObject3(JSON.parse(v));
+  } catch (e) {
+    if (!(e instanceof SyntaxError))
+      throw e;
+    return false;
+  }
+});
+var json2 = leaf("\u4E00\u4E2A\u503C", (v) => v !== undefined);
+function oneOf(values) {
+  return leaf(` ${values.join("\u3001")}`, (v) => values.some((x) => x === v));
+}
+function maybe(inner) {
+  return shape2((v) => v === undefined ? null : inner.fault(v));
+}
+function object2(fields) {
+  return shape2((v) => {
+    if (!isObject3(v))
+      return wrong(v, " {\u2026}");
+    for (const [key, inner] of Object.entries(fields)) {
+      const fault = inner.fault(v[key]);
+      if (fault)
+        return { at: `\u7684 ${key} ${fault.at}`, says: fault.says };
+    }
+    return null;
+  });
+}
+function list4(inner) {
+  return shape2((v) => {
+    if (!Array.isArray(v))
+      return wrong(v, "\u5217\u8868 [\u2026]");
+    for (const [k, item] of v.entries()) {
+      const fault = inner.fault(item);
+      if (fault)
+        return { at: `\u7B2C ${k + 1} \u9879${fault.at}`, says: fault.says };
+    }
+    return null;
+  });
+}
+function rule2(inner, broken) {
+  return shape2((v) => inner.fits(v) ? broken(v) : inner.fault(v));
+}
+
+// src/forge/chart-edit.ts
+var isIndex = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0;
+var place2 = leaf("\u4ECE 1 \u6570\u7684\u6574\u6570\uFF0C\u8868\u5934\u548C\u7C7B\u522B\u540D\u90A3\u4E00\u5217\u662F\u7B2C 0", (v) => isIndex(v) && v > 0);
+var EDITS = {
+  type: object2({ value: oneOf(Object.keys(TYPES)) }),
+  cell: object2({ cell: leaf(" [\u884C, \u5217]\uFF0C\u4ECE 0 \u6570\uFF0C\u7B2C 0 \u884C\u662F\u8868\u5934", (v) => Array.isArray(v) && v.length === 2 && v.every(isIndex)), value: json2 }),
+  unit: object2({ value: text3 }),
+  labels: object2({ value: oneOf([true, false]) }),
+  axis: object2({ edge: oneOf(["min", "max"]), value: json2 }),
+  "category-add": object2({}),
+  "category-del": object2({ at: place2 }),
+  "series-add": object2({}),
+  "series-del": object2({ at: place2 })
+};
+var KEYS = Object.keys(EDITS);
+function malformed(edit) {
+  const key = KEYS.find((k) => k === edit.key);
+  if (!key)
+    return `\u6539\u56FE\u8868\u7684 key \u53EA\u80FD\u662F ${KEYS.join("\u3001")}`;
+  const fault = EDITS[key].fault(edit);
+  return fault && `\u6539\u56FE\u8868${fault.at}${fault.says}`;
+}
+var KINDS3 = { bar: "\u67F1\u72B6\u56FE", line: "\u6298\u7EBF\u56FE", area: "\u9762\u79EF\u56FE", pie: "\u997C\u56FE", doughnut: "\u73AF\u5F62\u56FE" };
+var EDGES = ["min", "max"];
+var EDGE_NAMES = { min: "\u523B\u5EA6\u7684\u6700\u5C0F\u503C", max: "\u523B\u5EA6\u7684\u6700\u5927\u503C" };
+var isRaw6 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var cellsIn = (row) => Array.isArray(row) ? row : row.tr;
+var isRow = (row) => Array.isArray(row) || isRaw6(row) && Array.isArray(row.tr);
+var same3 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+var chartIn = (block) => block && isRaw6(block.chart) && (truthy(block.chart_engine) ? block.chart_engine : guessEngine(block.chart)) === "mso" ? block.chart : null;
+var scaleIn = ({ axes }) => isRaw6(axes) && isRaw6(axes.y) ? axes.y : {};
+var sharesIn = (chart, kind) => kind === "bar" && chart.stacked === "percent";
+var exact = (value) => Number(value.toPrecision(12));
+function endsOf(chart, kind, rows, groups) {
+  if (ROUND2.has(kind))
+    return [];
+  const series = groups.map(({ column }) => ({ values: rows.map((cells) => number(cells[column] ?? null)) })), shares = sharesIn(chart, kind);
+  if (!shares && !(kind === "bar" && chart.stacked === true))
+    return rows.flatMap((_, row) => series.flatMap(({ values }) => values[row] === null ? [] : [{ row, value: values[row] }]));
+  const stacks = stacksOf(series, rows.length, shares);
+  return rows.flatMap((_, row) => {
+    const tops = stacks.flatMap((bars) => bars[row] ? [exact(bars[row].to)] : []);
+    return [...new Set(tops.length ? [Math.min(...tops), Math.max(...tops)] : [])].map((value) => ({ row, value }));
+  });
+}
+function readChart(chart) {
+  if (!chart)
+    return null;
+  const given = chart.type === undefined ? "bar" : str(chart.type), kind = given === "column" ? "bar" : given;
+  if (!Object.hasOwn(KINDS3, kind) || !isRaw6(chart.data) || !Array.isArray(chart.data.table) || !chart.data.table.every(isRow))
+    return null;
+  try {
+    const [head, rows, formats] = table(chart.data), groups = resolveSeries(chart.series, head);
+    const drawn = kind === "pie" ? groups.slice(0, 1) : groups, { min = null, max = null } = scaleIn(chart);
+    return { kind, header: head.map(label), rows, groups, drawn, formatOf: (column) => str(formats.get(column) ?? ""), limits: { min: number(min), max: number(max) }, ends: endsOf(chart, kind, rows, drawn) };
+  } catch (e) {
+    if (e instanceof ValueError || e instanceof PythonTypeError)
+      return null;
+    throw e;
+  }
+}
+var codesOf = ({ formatOf }, { column, spec }) => [formatOf(column), labelsOf(spec)?.format].filter((code) => typeof code === "string");
+var formatsIn = (view) => view.drawn.flatMap((group) => codesOf(view, group));
+var isRatio = (view, group) => codesOf(view, group).some(isPercent);
+var allRatios = (view) => view.drawn.every((group) => isRatio(view, group));
+var labelled = ({ drawn }) => drawn.length > 0 && drawn.every(({ spec }) => labelsOf(spec) !== null);
+var LONGEST_FORMAT = 255;
+var nameAt = ({ rows }, row) => label(rows[row]?.[0] ?? "") || `\u7B2C ${row + 1} \u4E2A\u7C7B\u522B`;
+var PASSED = { min: "under", max: "over" };
+var SAYS = {
+  categories: () => "\u56FE\u91CC\u81F3\u5C11\u8981\u6709\u4E00\u4E2A\u7C7B\u522B\u3002\u8981\u5220\u6574\u5F20\u56FE\uFF0C\u9009\u4E2D\u5B83\u6309 Delete",
+  groups: () => "\u56FE\u91CC\u81F3\u5C11\u8981\u6709\u4E00\u7EC4\u6570\u3002\u8981\u5220\u6574\u5F20\u56FE\uFF0C\u9009\u4E2D\u5B83\u6309 Delete",
+  nameless: () => "\u6BCF\u7EC4\u6570\u90FD\u8981\u6709\u540D\u5B57",
+  twice: (of) => `\u5DF2\u7ECF\u6709\u4E00\u7EC4\u6570\u53EB${of}\u4E86\uFF0C\u6362\u4E00\u4E2A\u540D\u5B57`,
+  corner: (of) => `${of}\u662F\u7C7B\u522B\u90A3\u4E00\u5217\u7684\u540D\u5B57\uFF0C\u8FD9\u7EC4\u6570\u6362\u4E00\u4E2A\u540D\u5B57`,
+  number: (of) => `${of}\u4E0D\u662F\u6570\u5B57\u3002\u8FD9\u91CC\u53EA\u586B\u6570\u5B57\uFF0C\u5355\u4F4D\u5199\u5728\u300C\u5355\u4F4D\u300D\u91CC`,
+  negative: (of, { kind }) => `${KINDS3[kind]}\u753B\u4E0D\u4E86\u8D1F\u6570\uFF0C${of}\u3002\u6539\u6210 0 \u6216\u6B63\u6570\uFF0C\u6216\u8005\u7528\u522B\u7684\u56FE`,
+  long: () => "\u5355\u4F4D\u592A\u957F\u4E86\uFF0C\u5199\u77ED\u4E00\u70B9",
+  order: (of) => `\u523B\u5EA6\u8981\u4ECE\u5C0F\u5230\u5927\u5199\uFF0C\u73B0\u5728${of}`,
+  over: (of, { limits }) => `\u523B\u5EA6\u53EA\u5230 ${limits.max}\uFF0C\u753B\u4E0D\u5168\uFF1A${of}\u3002\u586B\u5927\u4E00\u70B9\uFF0C\u6216\u8005\u6E05\u7A7A\uFF0C\u8BA9\u5B83\u6309\u6570\u81EA\u5DF1\u5B9A`,
+  under: (of, { limits }) => `\u523B\u5EA6\u4ECE ${limits.min} \u5F00\u59CB\uFF0C\u753B\u4E0D\u5168\uFF1A${of}\u3002\u586B\u5C0F\u4E00\u70B9\uFF0C\u6216\u8005\u6E05\u7A7A\uFF0C\u8BA9\u5B83\u6309\u6570\u81EA\u5DF1\u5B9A`
+};
+var NAMED2 = 3;
+function said(view, faults) {
+  const [first] = faults, alike = faults.filter(({ rule }) => rule === first?.rule);
+  return first ? SAYS[first.rule](alike.slice(0, NAMED2).map(({ of }) => of).join("\uFF0C") + (alike.length > NAMED2 ? `\uFF0C\u4E00\u5171 ${alike.length} \u5904` : ""), view) : null;
+}
+var BROKEN = "\u8FD9\u5F20\u56FE\u7684\u5199\u6CD5\u6709\u5730\u65B9\u4E0D\u5BF9\uFF0C\u753B\u4E0D\u51FA\u6765\u3002\u5199\u6210\u4E00\u6761\u610F\u89C1\uFF0C\u8BA9 AI \u6539\u597D";
+function faultsOf2(view) {
+  const { kind, header, rows, groups, drawn, limits, ends } = view, { min, max } = limits, names = groups.map(({ name }) => name), seen = new Map;
+  const fault = (rule, of = "", key = of) => {
+    const count = (seen.get(`${rule} ${key}`) ?? 0) + 1;
+    seen.set(`${rule} ${key}`, count);
+    return { rule, tag: `${rule} ${count} ${key}`, of };
+  };
+  const passed = (edge, past) => ends.filter(({ value }) => past(value)).map(({ row, value }) => fault(PASSED[edge], `\u300C${nameAt(view, row)}\u300D\u662F ${value}`, `${value}`));
+  return [
+    ...rows.length ? [] : [fault("categories")],
+    ...groups.length ? [] : [fault("groups")],
+    ...names.flatMap((name, k) => !name.trim() ? [fault("nameless")] : names.indexOf(name) < k ? [fault("twice", `\u300C${name}\u300D`)] : name === header[0] ? [fault("corner", `\u300C${name}\u300D`)] : []),
+    ...drawn.flatMap(({ column }) => rows.flatMap((cells, row) => {
+      const value = cells[column] ?? null;
+      if (value === null)
+        return [];
+      if (typeof value !== "number")
+        return [fault("number", `\u300C${str(value)}\u300D`)];
+      return ROUND2.has(kind) && value < 0 ? [fault("negative", `\u300C${nameAt(view, row)}\u300D\u662F ${value}`, `${value}`)] : [];
+    })),
+    ...formatsIn(view).some((code) => code.length > LONGEST_FORMAT) ? [fault("long")] : [],
+    ...!ROUND2.has(kind) && min !== null && max !== null && min >= max ? [fault("order", `\u6700\u5C0F\u503C ${min} \u4E0D\u6BD4\u6700\u5927\u503C ${max} \u5C0F`, "")] : [],
+    ...max === null ? [] : passed("max", (value) => value > max),
+    ...min === null ? [] : passed("min", (value) => value < min)
+  ];
+}
+var freshIn = (view, known) => faultsOf2(view).filter(({ tag }) => !known.has(tag));
+function faultTags(chart) {
+  const view = readChart(chart);
+  return view ? faultsOf2(view).map(({ tag }) => tag) : [];
+}
+function whyWrong(chart, known) {
+  const view = readChart(chart);
+  return view && said(view, freshIn(view, known));
+}
+var UNDRAWN = [PASSED.max, PASSED.min, "negative"];
+function whyUndrawn(chart) {
+  const view = readChart(chart);
+  return view ? UNDRAWN.flatMap((rule) => said(view, faultsOf2(view).filter((fault) => fault.rule === rule)) ?? []) : [];
+}
+function whyNotChart(chart, edit) {
+  const view = readChart(chart);
+  if (!view)
+    return BROKEN;
+  const { header, rows, groups } = view, gone = "\u56FE\u8868\u91CC\u5DF2\u7ECF\u6CA1\u6709\u8FD9\u4E00\u683C\u4E86\uFF0C\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539";
+  if (edit.key === "cell") {
+    const [row, column] = edit.cell;
+    if (row > rows.length || column >= header.length)
+      return gone;
+    if ((row === 0 || column === 0) && typeof edit.value !== "string")
+      return "\u540D\u5B57\u8981\u5199\u6210\u4E00\u4E32\u5B57";
+  }
+  if (edit.key === "category-del" && edit.at > rows.length)
+    return gone;
+  if (edit.key === "series-del") {
+    if (!groups.some(({ column }) => column === edit.at))
+      return gone;
+    if (groups.length < 2)
+      return SAYS.groups("", view);
+  }
+  if (edit.key === "unit" && edit.value.includes('"'))
+    return "\u5355\u4F4D\u91CC\u4E0D\u80FD\u6709\u82F1\u6587\u53CC\u5F15\u53F7";
+  if (edit.key === "axis" && edit.value !== null && typeof edit.value !== "number")
+    return SAYS.number(`\u300C${str(edit.value)}\u300D`, view);
+  return whyWrong(chartAfter(chart, edit, "zh"), new Set(faultTags(chart)));
+}
+var padded = (cells, size, blank) => [...cells, ...Array(Math.max(0, size - cells.length)).fill(blank)];
+var nameOf2 = (item) => label(isRaw6(item) ? item.value ?? "" : item);
+var listed5 = ({ series }) => Array.isArray(series) && series.length ? series : null;
+var onItems = (chart, change) => {
+  const items = listed5(chart);
+  return items ? { ...chart, series: change(items) } : chart;
+};
+var onRows = (chart, change) => {
+  const data = chart.data;
+  return { ...chart, data: { ...data, table: data.table.map((row, k) => Array.isArray(row) ? change(row, k) : { ...row, tr: change(cellsIn(row), k) }) } };
+};
+var onColumns = (chart, key, change) => {
+  const data = chart.data;
+  return Array.isArray(data[key]) ? { ...chart, data: { ...data, [key]: change(data[key]) } } : chart;
+};
+function byName(chart) {
+  const { header, groups } = readChart(chart);
+  const lost = new Map(groups.filter(({ name, column }) => header[column] !== name).map(({ name, column }) => [column, name]));
+  const heads = lost.size ? onRows(chart, (cells, row) => row ? cells : cells.map((cell, k) => lost.get(k) ?? cell)) : chart;
+  return onItems(heads, (items) => items.map((item, k) => nameOf2(item) === groups[k].name ? item : isRaw6(item) ? { ...item, value: groups[k].name } : groups[k].name));
+}
+function freeName(taken, name) {
+  for (let n = taken.length + 1;; n++)
+    if (!taken.includes(name(n)))
+      return name(n);
+}
+function renamed(chart, column, name) {
+  const next = byName(chart), was = readChart(next).header[column];
+  const put = onRows(next, (cells, row) => row ? cells : cells.with(column, name));
+  return column ? onItems(put, (items) => items.map((item) => nameOf2(item) !== was ? item : isRaw6(item) ? { ...item, value: name } : name)) : put;
+}
+function withoutRow(chart, row) {
+  const data = chart.data, gone = row - 1;
+  const moved = (point) => !isRaw6(point) || typeof point.index !== "number" || point.index < gone ? [point] : point.index === gone ? [] : [{ ...point, index: point.index - 1 }];
+  return onItems({ ...chart, data: { ...data, table: data.table.toSpliced(row, 1) } }, (items) => items.map((item) => isRaw6(item) && Array.isArray(item.points) ? { ...item, points: item.points.flatMap(moved) } : item));
+}
+function withRow(chart, zh) {
+  const { header, rows } = readChart(chart), data = chart.data, all = data.table, last = all.at(-1);
+  const cells = [freeName(rows.map((row) => label(row[0] ?? "")), (n) => zh ? `\u7C7B\u522B ${n}` : `Category ${n}`), ...Array(header.length - 1).fill(null)];
+  return { ...chart, data: { ...data, table: [...all, Array.isArray(last) ? cells : { tr: cells }] } };
+}
+function withoutColumn(chart, column) {
+  const next = byName(chart), was = readChart(next).header[column], drop = (cells) => cells.filter((_, k) => k !== column);
+  return onItems(onColumns(onColumns(onRows(next, drop), "col_formats", drop), "col_types", drop), (items) => items.filter((item) => nameOf2(item) !== was));
+}
+function withColumn(chart, zh) {
+  const next = byName(chart), view = readChart(next), { header, drawn, formatOf } = view, size = header.length;
+  const name = freeName(header, (n) => zh ? `\u7B2C ${n - 1} \u7EC4` : `Series ${n - 1}`), format = drawn[0] ? formatOf(drawn[0].column) : "", labels = labelled(view) ? drawn.at(-1).spec.labels : null;
+  const wide = onColumns(onRows(next, (cells, row) => [...padded(cells, size, null), row ? null : name]), "col_types", (types) => [...padded(types, size, "number"), "number"]);
+  return onItems(onColumns(wide, "col_formats", (codes) => [...padded(codes, size, ""), format]), (items) => [...items, labels ? { value: name, labels } : name]);
+}
+function limited(chart, edge, value) {
+  const { axes: _, ...bare } = chart, axes = isRaw6(chart.axes) ? chart.axes : {}, { y: __, ...others } = axes, { [edge]: ___, ...rest } = scaleIn(chart);
+  const y = value === null ? rest : { ...scaleIn(chart), [edge]: value }, next = Object.keys(y).length ? { ...axes, y } : others;
+  return Object.keys(next).length ? { ...chart, axes: next } : bare;
+}
+function roomy(was, now) {
+  const fresh = freshIn(readChart(now), new Set(faultTags(was)));
+  return EDGES.filter((edge) => fresh.some(({ rule }) => rule === PASSED[edge])).reduce((chart, edge) => limited(chart, edge, null), now);
+}
+var hundredfold = (value) => Number((value * 100).toPrecision(15));
+function asCounts(chart, columns) {
+  const { limits, kind } = readChart(chart), counted = onRows(chart, (cells, row) => cells.map((cell, k) => row && columns.has(k) && typeof cell === "number" ? hundredfold(cell) : cell));
+  return sharesIn(chart, kind) ? counted : EDGES.reduce((next, edge) => limits[edge] === null ? next : limited(next, edge, hundredfold(limits[edge])), counted);
+}
+function measured(chart, unit) {
+  const view = readChart(chart), { header, groups, formatOf } = view, whole = allRatios(view), counting = whole && !unit.startsWith("%");
+  const turned = (group, code) => isRatio(view, group) && !counting && !(whole && isPercent(code)) ? code : withUnit(code, unit);
+  const now = groups.map((group) => [group.column, turned(group, formatOf(group.column)).replace(/^General$/, "")]).filter(([column, code]) => code !== formatOf(column));
+  const base = counting ? asCounts(chart, new Set(groups.filter((group) => isRatio(view, group)).map(({ column }) => column))) : chart, data = base.data;
+  const formats = Array.isArray(data.col_formats) ? data.col_formats : [];
+  const put = now.length ? { ...base, data: { ...data, col_formats: padded(formats, header.length, "").map((code, k) => now.find(([column]) => column === k)?.[1] ?? code) } } : base;
+  return onItems(put, (items) => items.map((item, k) => isRaw6(item) && isRaw6(item.labels) && typeof item.labels.format === "string" ? { ...item, labels: { ...item.labels, format: turned(groups[k], item.labels.format) } } : item));
+}
+function marked2(chart, on) {
+  const turned = (item) => {
+    const spec = isRaw6(item) ? item : { value: item }, { labels, ...rest } = spec;
+    if (labelsOf(spec) !== null === on)
+      return item;
+    if (!isRaw6(labels))
+      return on ? { ...rest, labels: true } : rest;
+    const { show: _, ...look } = labels;
+    return { ...rest, labels: !on ? { ...labels, show: false } : Object.keys(look).length ? look : true };
+  };
+  const items = listed5(chart) ?? readChart(chart).groups.map(({ name }) => name), next = items.map(turned);
+  return same3(items, next) ? chart : { ...chart, series: next };
+}
+function chartAfter(chart, edit, lang) {
+  return edit.key === "axis" ? limited(chart, edit.edge, edit.value) : roomy(chart, turned2(chart, edit, lang));
+}
+function turned2(chart, edit, lang) {
+  const zh = lang.startsWith("zh");
+  switch (edit.key) {
+    case "type":
+      return "type" in chart ? { ...chart, type: edit.value } : { type: edit.value, ...chart };
+    case "cell": {
+      const [row, column] = edit.cell;
+      return row ? onRows(chart, (cells, k) => k === row ? padded(cells, column + 1, null).with(column, edit.value) : cells) : renamed(chart, column, str(edit.value));
+    }
+    case "unit":
+      return measured(chart, edit.value);
+    case "labels":
+      return marked2(chart, edit.value);
+    case "category-add":
+      return withRow(chart, zh);
+    case "category-del":
+      return withoutRow(chart, edit.at);
+    case "series-add":
+      return withColumn(chart, zh);
+    case "series-del":
+      return withoutColumn(chart, edit.at);
+  }
+}
+function chartWhat(was, now, edit) {
+  const [old, next] = [readChart(was), readChart(now)], limit = (value) => value === null ? "\u81EA\u52A8" : ` ${value} `;
+  const moved = (edge) => `${EDGE_NAMES[edge]}\u4ECE${limit(old.limits[edge])}\u6539\u6210${limit(next.limits[edge])}`.trimEnd();
+  if (edit.key === "axis")
+    return moved(edit.edge);
+  const freed = EDGES.filter((edge) => old.limits[edge] !== null && next.limits[edge] === null).map((edge) => `\uFF0C${moved(edge)}`).join("");
+  return whatOf(old, next, edit) + freed;
+}
+function whatOf(old, next, edit) {
+  const said = (value) => value == null ? "\u7A7A" : str(value);
+  switch (edit.key) {
+    case "type":
+      return `\u6362\u6210${KINDS3[next.kind]}`;
+    case "cell": {
+      const [row, column] = edit.cell;
+      if (!row)
+        return `\u300C${old.header[column]}\u300D\u8FD9\u7EC4\u6570\u6539\u540D\u300C${next.header[column]}\u300D`;
+      if (!column)
+        return `\u7C7B\u522B\u300C${label(old.rows[row - 1][0] ?? "")}\u300D\u6539\u540D\u300C${label(next.rows[row - 1][0])}\u300D`;
+      return `\u300C${nameAt(next, row - 1)}\u300D\u7684\u300C${next.groups.find((group) => group.column === column)?.name ?? next.header[column]}\u300D\u4ECE ${said(old.rows[row - 1][column])} \u6539\u6210 ${said(next.rows[row - 1][column])}`;
+    }
+    case "unit": {
+      const [counted] = old.rows.flatMap((cells, row) => cells.flatMap((cell, k) => cell === next.rows[row][k] ? [] : [`\uFF0C\u539F\u6765\u7684 ${said(cell)} \u8BB0\u6210 ${said(next.rows[row][k])}`]));
+      return (edit.value ? `\u5355\u4F4D\u6539\u6210\u300C${edit.value}\u300D` : "\u53BB\u6389\u5355\u4F4D") + (counted ?? "");
+    }
+    case "labels":
+      return edit.value ? "\u6807\u51FA\u6570" : "\u4E0D\u6807\u6570";
+    case "category-add":
+      return `\u52A0\u7C7B\u522B\u300C${nameAt(next, next.rows.length - 1)}\u300D`;
+    case "category-del":
+      return `\u5220\u6389\u7C7B\u522B\u300C${nameAt(old, edit.at - 1)}\u300D`;
+    case "series-add":
+      return `\u52A0\u4E00\u7EC4\u6570\u300C${next.header.at(-1)}\u300D`;
+    case "series-del":
+      return `\u5220\u6389\u300C${old.groups.find(({ column }) => column === edit.at).name}\u300D\u8FD9\u7EC4\u6570`;
+  }
+}
+function twinOf(edit, mine, other) {
+  const [here, there] = [readChart(mine), readChart(other)], when = (on) => on ? "follows" : "apart";
+  const aligned = there !== null && here.header.length === there.header.length && here.rows.length === there.rows.length;
+  switch (edit.key) {
+    case "type":
+      return when(there?.kind === here.kind);
+    case "labels":
+      return when(there !== null && labelled(there) === labelled(here));
+    case "unit":
+      return "apart";
+    case "axis":
+      return when(there !== null && there.limits[edit.edge] === here.limits[edit.edge]);
+    case "cell": {
+      const [row, column] = edit.cell;
+      return when(row > 0 && column > 0 && aligned && same3(there.rows[row - 1][column] ?? null, here.rows[row - 1][column] ?? null));
+    }
+    default:
+      return aligned ? "follows" : "torn";
+  }
+}
+
+// src/forge/web/render.ts
+import { readFileSync as readFileSync20 } from "fs";
+
+// src/forge/web/blocks.ts
+import { readFileSync as readFileSync19 } from "fs";
+
 // src/forge/web/text.ts
 var DEFAULT_SIZE2 = 18;
 var LINE_FACTOR2 = 1.2;
@@ -29727,6 +30116,7 @@ var ALIGN3 = { left: "left", center: "center", right: "right", justify: "justify
 var SELF = { left: "flex-start", center: "center", right: "flex-end", justify: "flex-start", distributed: "flex-start" };
 var ANCHOR4 = { top: "flex-start", center: "center", middle: "center", bottom: "flex-end" };
 var WRITING = { vert: "vertical-rl", cw: "vertical-rl", ccw: "sideways-lr", stacked: "vertical-lr" };
+var TURNED = { cw: "sideways", stacked: "upright" };
 var ROMAN = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
 function family(name) {
   return `"${name.replaceAll('"', "")}"`;
@@ -29923,8 +30313,9 @@ function textBoxHtml(rect, content, block, ctx, look, turn = "") {
   const writing = lookup(WRITING, block.text_dir ?? null);
   if (writing)
     css.push(`writing-mode:${writing}`);
-  if (block.text_dir === "stacked")
-    css.push("text-orientation:upright");
+  const turned = lookup(TURNED, block.text_dir ?? null);
+  if (turned)
+    css.push(`text-orientation:${turned}`);
   if (turn)
     css.push(`transform:${turn}`);
   let body = paragraphsHtml(content, textDefaults(ctx), look, wrap);
@@ -29961,6 +30352,7 @@ var LEGEND_PITCH = 1.7;
 var DEFAULT_GAP2 = 150;
 var LABEL_OFFSET = 3;
 var LINE_LABEL_GAP = 8.5;
+var EDGE_SLACK = 0.000001;
 var HOLE = 0.5;
 var LABELLED_SHARE = 0.859;
 var MAX_STEPS = 10;
@@ -30309,28 +30701,39 @@ function unbroken(values) {
   values.forEach((value, index) => value === null ? runs.push([]) : runs.at(-1).push([index, value]));
   return runs.filter((run) => run.length);
 }
-function drawPaths(kind, series, markers, style, { plot, at: y, x }, draw) {
+var crossing = (points, edge) => points.flatMap(([x, y], index) => {
+  const [px, py] = points[index - 1] ?? [x, y];
+  return (py - edge) * (y - edge) < 0 ? [[px + (edge - py) / (y - py) * (x - px), edge], [x, y]] : [[x, y]];
+});
+function drawPaths(kind, series, markers, style, { plot, at, x }, draw) {
   const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top];
-  const zero = Math.max(plot.top, Math.min(plot.bottom, y(0)));
+  const clamp = (py) => Math.max(plot.top, Math.min(plot.bottom, py)), inside = (py) => clamp(py) === py;
+  const y = (value) => [plot.top, plot.bottom].find((edge) => Math.abs(at(value) - edge) < EDGE_SLACK) ?? at(value);
+  const crossed = (points) => crossing(crossing(points, plot.top), plot.bottom);
+  const within = (points) => unbroken(points.map(([, py]) => inside(py) ? py : null)).map((run) => run.map(([index, py]) => [points[index][0], py]));
+  const through = (points) => points.map(([px, py], index) => `${index ? "L" : "M"}${num(px)},${num(py)}`).join(" ");
   series.forEach((item, seriesIndex) => {
-    const runs = unbroken(item.values).map((run) => run.map(([index, value]) => [x(index), y(value)])), points = runs.flat();
-    if (!points.length)
+    const runs = unbroken(item.values).map((run) => run.map(([index, value]) => [x(index), y(value)]));
+    if (!runs.length)
       return;
     const color = seriesColor(item, seriesIndex, draw, box);
-    const through = (run) => run.map(([px, py], index) => `${index ? "L" : "M"}${num(px)},${num(py)}`).join(" "), path = runs.map(through).join(" ");
     if (kind === "area") {
-      const edge = item.values.map((value, index) => [x(index), y(value ?? 0)]);
-      draw.out.push(`<path d="${through(edge)} L${num(edge.at(-1)[0])},${num(zero)} L${num(edge[0][0])},${num(zero)} Z" fill="${escapeHtml(color)}"/>`);
-    } else
-      draw.out.push(`<path d="${path}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH2}" stroke-linecap="round" stroke-linejoin="round"/>`);
-    for (const [px, py] of points)
-      markerSvg(px, py, markers[seriesIndex] ?? null, draw);
+      const edge = crossed(item.values.map((value, index) => [x(index), y(value ?? 0)])).map(([px, py]) => [px, clamp(py)]);
+      draw.out.push(`<path d="${through(edge)} L${num(edge.at(-1)[0])},${num(clamp(y(0)))} L${num(edge[0][0])},${num(clamp(y(0)))} Z" fill="${escapeHtml(color)}"/>`);
+    } else {
+      const path = runs.flatMap((run) => within(crossed(run))).map(through).join(" ");
+      if (path)
+        draw.out.push(`<path d="${path}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH2}" stroke-linecap="round" stroke-linejoin="round"/>`);
+    }
+    for (const [px, py] of runs.flat())
+      if (inside(py))
+        markerSvg(px, py, markers[seriesIndex] ?? null, draw);
     const label = dataLabel(item.spec, style);
     if (label === null)
       return;
     const [options, labelStyle] = label;
     item.values.forEach((value, index) => {
-      if (value === null)
+      if (value === null || !inside(y(value)))
         return;
       const text = formatNumber(value, truthy(options.format) ? str(options.format) : item.format);
       if (kind === "line")
@@ -30570,7 +30973,7 @@ function draw(kind, block, ctx, web) {
   if (kind === "rect" && typeof block._web === "string")
     return webHost(block, stillMissing(block));
   if (kind !== null && SHAPES2.has(kind))
-    return shape2(kind, block, ctx, web);
+    return shape3(kind, block, ctx, web);
   if (kind === "image")
     return webHost(block, image(block, ctx, web));
   if (kind === "line")
@@ -30707,7 +31110,7 @@ function svg(width, height, defs, body, extra = "") {
   const defsText = defs.length ? `<defs>${defs.join("")}</defs>` : "";
   return `<svg class="g" style="${extra}width:${px(width)};height:${px(height)}" viewBox="0 0 ${num(Math.max(width, 0.001))} ${num(Math.max(height, 0.001))}" preserveAspectRatio="none">${defsText}${body}</svg>`;
 }
-function shape2(kind, block, ctx, web) {
+function shape3(kind, block, ctx, web) {
   const bbox = resolveBbox(block);
   if (bbox === null) {
     warn(ctx, `${kind} has no usable bbox; skipped`);
@@ -31103,7 +31506,6 @@ if (document.fonts) document.fonts.ready.then(run);
 })();`;
 
 // src/forge/web/render.ts
-import { readFileSync as readFileSync20 } from "fs";
 var DEFAULT_EAST_ASIAN = "Microsoft YaHei";
 function deckLook(document2) {
   const presentation = Presentation.open(readFileSync20(DEFAULT_TEMPLATE), DEFAULT_TEMPLATE);
@@ -31198,6 +31600,128 @@ function renderPanelHtml(document2, index, options) {
   return { html: section2(document2, index, deckLook(document2), options, warnings), warnings };
 }
 
+// src/forge/stands.ts
+function rawOf(text) {
+  try {
+    const raw = JSON.parse(text);
+    return isRaw2(raw) ? raw : null;
+  } catch (e) {
+    if (!(e instanceof SyntaxError))
+      throw e;
+    return null;
+  }
+}
+var rawsIn = (texts) => new Map([...texts].flatMap(([file, text]) => {
+  const raw = rawOf(text);
+  return raw ? [[file, raw]] : [];
+}));
+function stateOf(root, texts) {
+  return { root, raws: rawsIn(Object.entries(texts)), pages: Object.keys(texts).filter(isPage), shelf: onDisk(root) };
+}
+function stateNow(root) {
+  const files = [DECK_FILE, CONFIG_FILE, ...pageFiles2(root).map((f) => `pages/${f}`)].filter((f) => existsSync17(resolve6(root, f)));
+  return stateOf(root, Object.fromEntries(files.map((f) => [f, readFileSync21(resolve6(root, f), "utf8")])));
+}
+function swapped(state, files) {
+  const made = swappedIn(state.root, files), gone = files.filter((f) => f.new === null);
+  const texts = [...made].flatMap(([path, { bytes }]) => isText(path) ? [[path, Buffer.from(bytes).toString()]] : []);
+  const swaps = new Map([...gone.map((f) => [folded(f.path), null]), ...[...made].map(([path, file]) => [folded(path), file])]);
+  const raws = new Map(state.raws);
+  for (const { path } of files)
+    raws.delete(path);
+  const pages = new Set(state.pages);
+  for (const { path } of gone)
+    pages.delete(path);
+  for (const [path] of texts)
+    if (isPage(path))
+      pages.add(path);
+  return { ...state, raws: new Map([...raws, ...rawsIn(texts)]), pages: [...pages].sort(byCodePoint), shelf: swappedOn(state.shelf, swaps) };
+}
+function load3(state) {
+  const lost = [DECK_FILE, CONFIG_FILE].find((f) => !state.shelf.has(f)), bad = [DECK_FILE, CONFIG_FILE, ...state.pages].find((f) => !state.raws.has(f));
+  if (lost ?? bad)
+    return { deck: null, why: lost ? `${lost} \u6CA1\u4E86` : `${bad} \u5199\u574F\u4E86\uFF0C\u4E0D\u662F\u5408\u6CD5\u7684 JSON` };
+  try {
+    return { deck: loadDeck(state.root, false, new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])), state.pages.map((f) => basename9(f))), why: "" };
+  } catch (e) {
+    if (!(e instanceof DeckError))
+      throw e;
+    return { deck: null, why: e.message };
+  }
+}
+var chartFlaws = (page, lang, id, chart) => faultTags(chart).map((tag) => JSON.stringify(["chart", page, lang, id, tag]));
+var chartProblems = (deck, langs = deck.langs) => chartBlocks(deck).flatMap(({ lang, where, block }) => langs.includes(lang) ? whyUndrawn(chartIn(block)).map((why) => `${where}\uFF1A${why}`) : []);
+function chartsHeld(node) {
+  if (Array.isArray(node))
+    return node.flatMap(chartsHeld);
+  return isRaw2(node) ? [...faultTags(chartIn(node)).map((tag) => JSON.stringify([String(node.id), tag])), ...Object.values(node).flatMap(chartsHeld)] : [];
+}
+var shownIn = (deck) => deck.pages.map((p) => [p.hidden, p.for]);
+function emptyIn(config, deck) {
+  return [...config.versions].flatMap(([id, v]) => shownIn(deck).some(([hidden, who]) => !hidden && (!who?.length || who.includes(v.audience))) ? [] : [id]);
+}
+function look(state) {
+  const { deck, why } = load3(state), found = [], faults = deck ? faultsIn(state.shelf, deck) : [];
+  for (const file of [DECK_FILE, ...state.pages])
+    for (const path of filesUsed(state.shelf, state.raws.get(file)))
+      if (!state.shelf.has(path))
+        found.push(["missing", file === DECK_FILE ? "" : pageName(file), path]);
+  if (deck) {
+    for (const { file } of deck.config.fonts)
+      if (!state.shelf.has(file))
+        found.push(["missing", "", file]);
+    for (const { page } of faults)
+      found.push(["broken", page]);
+    for (const id of emptyIn(deck.config, deck))
+      found.push(["empty", id]);
+    const audiences = [...deck.config.versions.values()].map((v) => v.audience);
+    for (const page of deck.pages)
+      for (const [lang, id] of seenByNone(page.raw, deck.langs, audiences))
+        found.push(["unseen", page.name, lang, id]);
+  }
+  const charts = deck ? chartBlocks(deck).flatMap(({ page, lang, block }) => chartFlaws(page, lang, String(block.id), chartIn(block))) : [];
+  return { flaws: new Set([...found.map((f) => JSON.stringify(f)), ...charts]), deck, why, faults };
+}
+var flawsOf = (state) => look(state).flaws;
+function flawsTurned(before, after) {
+  const flaws = [...before.symmetricDifference(after)];
+  return flaws.length ? { flaws } : {};
+}
+function cantDraw(deck) {
+  try {
+    for (const lang of deck.langs)
+      renderDeckHtml(validateDocument(flatten(deck, lang, null).doc), { baseDir: deck.root, assetUrl: (path) => path });
+    return null;
+  } catch (e) {
+    if (!(e instanceof DeckError || e instanceof ForgeError))
+      throw e;
+    return e.message;
+  }
+}
+function mustStand(now, next, known, verb, held = []) {
+  const [was, is] = [look(now), look(next)], charts = new Set(chartsHeld(held));
+  const fresh = [...is.flaws].filter((f) => !was.flaws.has(f) && !known.includes(f)).map((f) => JSON.parse(f)).filter(([kind, , , id, tag]) => kind !== "chart" || !charts.has(JSON.stringify([id, tag])));
+  const readable = next.raws.has(DECK_FILE) && next.raws.has(CONFIG_FILE), torn = is.deck ? cantDraw(is.deck) : is.why;
+  if (torn !== null && !(readable && (was.deck === null || cantDraw(was.deck) !== null)))
+    throw new Conflict(`${verb}\u4EE5\u540E\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u6CA1${verb}\uFF1A${torn}`);
+  if (is.deck && fresh.some(([kind]) => kind === "empty"))
+    checkLeft(is.deck.config, shownIn(is.deck));
+  if (fresh.some(([kind]) => kind === "unseen"))
+    throw new Conflict(`${verb}\u4EE5\u540E\u6709\u7684\u5185\u5BB9\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230\uFF0C\u6CA1${verb}\u3002\u5148\u628A\u91CC\u9762\u6216\u5916\u9762\u6807\u7684\u90A3\u4E00\u5904\u6539\u6389`);
+  const [, page, path] = fresh.find(([kind]) => kind === "missing") ?? [];
+  if (path !== undefined)
+    throw new Conflict(`${verb}\u4EE5\u540E${page ? ` ${page} \u8FD9\u4E00\u9875\u91CC` : "\u6574\u4EFD\u7A3F\u5B50"}\u7528\u7684 ${path} \u5C31\u6CA1\u4E86\uFF0C\u6CA1${verb}\u3002\u5148\u628A\u7528\u5B83\u7684\u5730\u65B9\u6362\u6389\uFF0C\u6216\u8005\u628A\u8FD9\u4E2A\u6587\u4EF6\u653E\u56DE\u6765`);
+  const broken = is.faults.find((f) => fresh.some(([kind, name]) => kind === "broken" && name === f.page));
+  if (broken)
+    throw new Conflict(`${verb}\u4EE5\u540E\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u6CA1${verb}\uFF1A${broken.where}\uFF1A${broken.why}`);
+  const [, on, lang, id] = fresh.find(([kind]) => kind === "chart") ?? [];
+  if (id === undefined)
+    return;
+  const at = JSON.stringify([on, lang, id]), wrong = new Set(fresh.flatMap(([kind, page, l, block, tag]) => kind === "chart" && JSON.stringify([page, l, block]) === at ? [tag] : []));
+  const chart = chartIn(chartBlocks(is.deck).find(({ page, lang: l, block }) => JSON.stringify([page, l, String(block.id)]) === at).block), old = new Set(faultTags(chart).filter((tag) => !wrong.has(tag)));
+  throw new Conflict(`${verb}\u4EE5\u540E${on ? ` ${on} \u8FD9\u4E00\u9875` : "\u6BCD\u7248\u91CC"}\u7684\u56FE\u8868\u753B\u4E0D\u5BF9\uFF0C\u6CA1${verb}\uFF1A${whyWrong(chart, old)}`);
+}
+
 // src/forge/web/morph.ts
 function forgeMorph(from, to, was, is, ms, CLASS) {
   const playing = [], undo = [];
@@ -31282,13 +31806,25 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
   }
   const paints = (el) => Object.fromEntries(PAINTS.map((name) => [name, getComputedStyle(el)[name]]));
   const headOf = (svg, line, end) => svg.querySelector(`marker[id="${/#([^)]+)/.exec(line.getAttribute(end) ?? "")?.[1]}"]`);
-  function reshapeHead(was, now) {
+  const inked = (el, ink) => Object.fromEntries(Object.entries(paints(el)).map(([name, value]) => [name, (name === "fill" || name === "stroke") && value !== "none" ? ink : value]));
+  function reshapeHead(was, now, inks) {
     const [old, shape] = [was, now].map((head) => head?.firstElementChild);
-    if (!was || !now || !old || !shape || old.tagName !== shape.tagName || path(old) !== path(shape))
+    if (!was || !now || !old || !shape)
       return;
     const at = (head, scale) => `translate(${now.getAttribute("refX")}px,${now.getAttribute("refY")}px) scale(${scale}) translate(${-number(head.getAttribute("refX"))}px,${-number(head.getAttribute("refY"))}px)`;
-    const wide = (head) => number(head.getAttribute("markerWidth"));
-    play(shape, { ...paints(old), transform: at(was, ratio(wide(was), wide(now))) }, { ...paints(shape), transform: at(now, 1) });
+    const wide = (head) => number(head.getAttribute("markerWidth")), grown = ratio(wide(was), wide(now));
+    if (old.tagName === shape.tagName && path(old) === path(shape)) {
+      play(shape, { ...paints(old), transform: at(was, grown) }, { ...paints(shape), transform: at(now, 1) });
+      return;
+    }
+    const box = document.createElementNS("http://www.w3.org/2000/svg", "g"), gone = copy(old), fresh = copy(shape);
+    box.classList.add("fz-mix");
+    box.append(gone, fresh);
+    shape.after(box);
+    undo.push(() => box.remove());
+    play(gone, { ...paints(old), opacity: 1, transform: at(was, grown) }, { ...inked(old, inks[1]), opacity: 0, transform: at(was, 1) });
+    play(fresh, { ...inked(shape, inks[0]), opacity: 0, transform: at(now, grown) }, { ...paints(shape), opacity: 1, transform: at(now, 1) });
+    hide(shape);
   }
   function reshape(a, b) {
     const [olds, news] = [a, b].map((svg) => [...svg.children].filter((node) => node.tagName !== "defs"));
@@ -31299,7 +31835,8 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
     const [ax, ay] = corner(a), [bx, by] = corner(b);
     play(b, { translate: `${ax - bx}px ${ay - by}px`, filter: getComputedStyle(a).filter }, { translate: "0px 0px", filter: getComputedStyle(b).filter });
     news.forEach((node, k) => {
-      const first = { d: `path("${path(olds[k])}")`, ...paints(olds[k]) }, last = { d: `path("${path(node)}")`, ...paints(node) };
+      const before = paints(olds[k]), after = paints(node);
+      const first = { d: `path("${path(olds[k])}")`, ...before }, last = { d: `path("${path(node)}")`, ...after };
       let drawn = node;
       if (node.tagName === "line") {
         drawn = document.createElementNS("http://www.w3.org/2000/svg", "path");
@@ -31313,7 +31850,7 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
       }
       play(drawn, first, last);
       for (const end of ENDS)
-        reshapeHead(headOf(a, olds[k], end), headOf(b, node, end));
+        reshapeHead(headOf(a, olds[k], end), headOf(b, node, end), [before.stroke, after.stroke]);
     });
     return true;
   }
@@ -31397,6 +31934,71 @@ function forgeMorph(from, to, was, is, ms, CLASS) {
     if (!kept.has(now))
       play(now.el, { opacity: 0 }, { opacity: 1 });
   return { playing, end: () => undo.reverse().forEach((step) => step()) };
+}
+
+// src/forge/web/tips.ts
+function forgeTips() {
+  const WAIT = 350, WARM = 400, GAP = 8, EDGE = 6;
+  const tip = document.createElement("div");
+  let owner = null, spent = null, timer = 0, closed = -Infinity;
+  function place(target) {
+    const at = target.getBoundingClientRect(), { width, height } = tip.getBoundingClientRect();
+    const below = at.bottom + GAP, top = below + height + EDGE <= innerHeight ? below : at.top - GAP - height;
+    const left = Math.min(Math.max(at.left + at.width / 2 - width / 2, EDGE), innerWidth - width - EDGE);
+    tip.style.left = `${left}px`;
+    tip.style.top = `${Math.max(top, EDGE)}px`;
+  }
+  function show() {
+    if (!owner?.isConnected)
+      return drop();
+    tip.textContent = owner.dataset.tip;
+    tip.hidden = false;
+    place(owner);
+  }
+  function drop() {
+    clearTimeout(timer);
+    if (owner) {
+      if (!owner.title)
+        owner.title = owner.dataset.tip;
+      delete owner.dataset.tip;
+      owner = null;
+    }
+    if (!tip.hidden)
+      closed = performance.now();
+    tip.hidden = true;
+  }
+  function aim(target) {
+    if (target !== spent)
+      spent = null;
+    if (target === owner)
+      return;
+    drop();
+    if (!target || target === spent || !target.title)
+      return;
+    owner = target;
+    target.dataset.tip = target.title;
+    if (!target.hasAttribute("aria-label"))
+      target.setAttribute("aria-label", target.title);
+    target.removeAttribute("title");
+    timer = window.setTimeout(show, performance.now() - closed < WARM ? 0 : WAIT);
+  }
+  const described = (target) => target instanceof Element ? target.closest("[title], [data-tip]") : null;
+  function press() {
+    spent = owner;
+    drop();
+  }
+  tip.id = "fe-tip";
+  tip.setAttribute("role", "tooltip");
+  tip.hidden = true;
+  document.body.append(tip);
+  document.addEventListener("pointerover", (e) => e.pointerType !== "touch" && aim(described(e.target)));
+  document.addEventListener("pointerdown", press, true);
+  document.addEventListener("keydown", press, true);
+  document.addEventListener("wheel", drop, { capture: true, passive: true });
+  document.addEventListener("focusin", (e) => e.target.matches(":focus-visible") && aim(described(e.target)));
+  document.addEventListener("focusout", drop);
+  document.documentElement.addEventListener("pointerleave", drop);
+  addEventListener("blur", drop);
 }
 
 // src/forge/web/shell.ts
@@ -31644,7 +32246,8 @@ function forgeMotion(morph, morphMs, morphClass) {
     shown(now);
 }
 var SHELL_SCRIPT = `(${forgeShell.toString()})();
-(${forgeMotion.toString()})(${forgeMorph.toString()}, ${MORPH_MS}, ${JSON.stringify(morphClasses())});`;
+(${forgeMotion.toString()})(${forgeMorph.toString()}, ${MORPH_MS}, ${JSON.stringify(morphClasses())});
+(${forgeTips.toString()})();`;
 var shellCss = ([width, height]) => [
   `#stage,#guides{width:${num(width)}px;height:${num(height)}px}`,
   `#ov .thumb{height:calc(var(--tw,384px)*${num(height / width)})}`,
@@ -31661,6 +32264,7 @@ var shellCss = ([width, height]) => [
   "#stage .fz-mix>*{position:absolute;left:0;top:0;mix-blend-mode:plus-lighter}",
   "#stage .fz-gone{visibility:hidden}",
   "@media print{#stage .fz-wait{visibility:visible}}",
+  `#fe-tip{position:fixed;z-index:80;max-width:280px;padding:4px 8px;border-radius:6px;background:rgba(25,25,25,.92);color:#fff;font:12px/16px -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.18)}`,
   "#stage.fz-lay>.slide,#stage.fz-lay [data-for],#stage>.slide.fz-lay,#stage>.slide.fz-lay [data-for]{display:block!important}",
   "#guides .fz-v{top:0;bottom:0;width:0;border-left:2px solid #e0218a}",
   "#guides .fz-h{left:0;right:0;height:0;border-top:2px solid #e0218a}"
@@ -31678,7 +32282,7 @@ function guideLines(guides) {
 }
 
 // src/forge/build.ts
-var BUNDLED = basename9(import.meta.dir) === "skeleton";
+var BUNDLED = basename10(import.meta.dir) === "skeleton";
 var FRONT = BUNDLED ? import.meta.dir : join16(import.meta.dir, "..", "..", "skill", "skeleton");
 var FINAL_MARK = /\sdata-(?:(?:page-)?for=|off=")/;
 var CJK2 = /[\u3000-\u303F\u4E00-\u9FFF\uFF00-\uFFEF]+/g;
@@ -31791,7 +32395,7 @@ function seated(root, file, given, pages) {
     throw new DeckError(`${file} \u662F ${page} \u7684\u65B9\u6848 ${n}\uFF0C\u53EF\u662F\u7A3F\u5B50\u91CC\u6CA1\u6709 ${page} \u8FD9\u4E00\u9875\u4E86`);
   const read = (path) => {
     const held = given.get(path);
-    return held ? structuredClone(held) : loadDeck(root, true, new Map, [basename9(path)]).pages[0].raw;
+    return held ? structuredClone(held) : loadDeck(root, true, new Map, [basename10(path)]).pages[0].raw;
   };
   const raw = read(file);
   align(read(home), raw);
@@ -31806,7 +32410,7 @@ function fileHtml(root, file, given = new Map, pages = pageFiles2(root), spare =
 function stampBeside(root) {
   return variantFiles(root).flatMap((file) => {
     try {
-      return saveIds(loadDeck(root, true, new Map, [basename9(file)]));
+      return saveIds(loadDeck(root, true, new Map, [basename10(file)]));
     } catch (e) {
       if (!(e instanceof DeckError))
         throw e;
@@ -31841,7 +32445,7 @@ async function assemble2(deck, cut, showing = true, ready = readyWeb) {
   const withNotes = showing && (view === null || view.notes !== false);
   const notes = notesOf(deck, pages, view);
   const config = {
-    id: basename9(root),
+    id: basename10(root),
     size,
     langs: deck.langs,
     titles: Object.fromEntries(cfg.title),
@@ -31922,7 +32526,7 @@ function audiencesIn2(deck) {
 }
 function skeletonVersion(root) {
   const file = join16(root, "skeleton", "VERSION");
-  return existsSync17(file) ? readFileSync21(file, "utf8").trim() : "dev";
+  return existsSync18(file) ? readFileSync22(file, "utf8").trim() : "dev";
 }
 var notesInside = (name, { withNotes, notes }) => withNotes && notes.size ? `${carriesNotes(name)}\u3002\u7F51\u9875\u91CC\u6309 N \u5C31\u80FD\u770B\u5230\u8BB2\u7A3F` : null;
 function report2(deck, name, out, info, say) {
@@ -31947,7 +32551,7 @@ function report2(deck, name, out, info, say) {
       say(`\u6CE8\u610F\uFF0C${ours}`);
   }
   say("\u9875\u53F7\uFF1A" + info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "\uFF08\u9690\u85CF\uFF09" : "")).join("  "));
-  for (const w of info.warnings)
+  for (const w of [...info.warnings, ...chartProblems(deck)])
     say("\u6CE8\u610F\uFF0C" + w);
   const here = new Set(deck.pages.map((p) => p.name));
   for (const file of variantFiles(deck.root)) {
@@ -32026,383 +32630,6 @@ import { join as join20, resolve as resolve7 } from "path";
 import { existsSync as existsSync20, mkdirSync as mkdirSync9, readFileSync as readFileSync24, renameSync as renameSync11, rmSync as rmSync8, statSync as statSync11, writeFileSync as writeFileSync14 } from "fs";
 import { isAbsolute as isAbsolute4, join as join19 } from "path";
 import { isDeepStrictEqual as isDeepStrictEqual7 } from "util";
-
-// src/forge/shape.ts
-var isObject3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var wrong = (v, want) => ({ at: "", says: `${v === undefined ? "\u6CA1\u5199" : "\u4E0D\u5BF9"}\uFF0C\u8981\u5199\u6210${want}` });
-function shape3(fault) {
-  return { fault, fits: (v) => fault(v) === null };
-}
-function leaf(want, is) {
-  return shape3((v) => is(v) ? null : wrong(v, want));
-}
-var text3 = leaf("\u4E00\u4E32\u5B57", (v) => typeof v === "string");
-var textOrNull = leaf("\u4E00\u4E32\u5B57\u6216 null", (v) => typeof v === "string" || v === null);
-var number4 = leaf("\u4E00\u4E2A\u6570", (v) => typeof v === "number");
-var raw = leaf(" {\u2026}", (v) => isObject3(v));
-var source = leaf("\u8FD9\u4E00\u9875\u7684\u6E90\u6587\u4EF6\uFF1A\u4E00\u6574\u6BB5\u5408\u6CD5\u7684 JSON {\u2026}", (v) => {
-  try {
-    return typeof v === "string" && isObject3(JSON.parse(v));
-  } catch (e) {
-    if (!(e instanceof SyntaxError))
-      throw e;
-    return false;
-  }
-});
-var json2 = leaf("\u4E00\u4E2A\u503C", (v) => v !== undefined);
-function oneOf(values) {
-  return leaf(` ${values.join("\u3001")}`, (v) => values.some((x) => x === v));
-}
-function maybe(inner) {
-  return shape3((v) => v === undefined ? null : inner.fault(v));
-}
-function object2(fields) {
-  return shape3((v) => {
-    if (!isObject3(v))
-      return wrong(v, " {\u2026}");
-    for (const [key, inner] of Object.entries(fields)) {
-      const fault = inner.fault(v[key]);
-      if (fault)
-        return { at: `\u7684 ${key} ${fault.at}`, says: fault.says };
-    }
-    return null;
-  });
-}
-function list4(inner) {
-  return shape3((v) => {
-    if (!Array.isArray(v))
-      return wrong(v, "\u5217\u8868 [\u2026]");
-    for (const [k, item] of v.entries()) {
-      const fault = inner.fault(item);
-      if (fault)
-        return { at: `\u7B2C ${k + 1} \u9879${fault.at}`, says: fault.says };
-    }
-    return null;
-  });
-}
-function rule2(inner, broken) {
-  return shape3((v) => inner.fits(v) ? broken(v) : inner.fault(v));
-}
-
-// src/forge/chart-edit.ts
-var isIndex = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0;
-var place2 = leaf("\u4ECE 1 \u6570\u7684\u6574\u6570\uFF0C\u8868\u5934\u548C\u7C7B\u522B\u540D\u90A3\u4E00\u5217\u662F\u7B2C 0", (v) => isIndex(v) && v > 0);
-var EDITS = {
-  type: object2({ value: oneOf(Object.keys(TYPES)) }),
-  cell: object2({ cell: leaf(" [\u884C, \u5217]\uFF0C\u4ECE 0 \u6570\uFF0C\u7B2C 0 \u884C\u662F\u8868\u5934", (v) => Array.isArray(v) && v.length === 2 && v.every(isIndex)), value: json2 }),
-  unit: object2({ value: text3 }),
-  labels: object2({ value: oneOf([true, false]) }),
-  axis: object2({ edge: oneOf(["min", "max"]), value: json2 }),
-  "category-add": object2({}),
-  "category-del": object2({ at: place2 }),
-  "series-add": object2({}),
-  "series-del": object2({ at: place2 })
-};
-var KEYS = Object.keys(EDITS);
-function malformed(edit) {
-  const key = KEYS.find((k) => k === edit.key);
-  if (!key)
-    return `\u6539\u56FE\u8868\u7684 key \u53EA\u80FD\u662F ${KEYS.join("\u3001")}`;
-  const fault = EDITS[key].fault(edit);
-  return fault && `\u6539\u56FE\u8868${fault.at}${fault.says}`;
-}
-var KINDS3 = { bar: "\u67F1\u72B6\u56FE", line: "\u6298\u7EBF\u56FE", area: "\u9762\u79EF\u56FE", pie: "\u997C\u56FE", doughnut: "\u73AF\u5F62\u56FE" };
-var EDGES = ["min", "max"];
-var EDGE_NAMES = { min: "\u523B\u5EA6\u7684\u6700\u5C0F\u503C", max: "\u523B\u5EA6\u7684\u6700\u5927\u503C" };
-var isRaw6 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var cellsIn = (row) => Array.isArray(row) ? row : row.tr;
-var isRow = (row) => Array.isArray(row) || isRaw6(row) && Array.isArray(row.tr);
-var same3 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var chartIn = (block) => block && isRaw6(block.chart) && (truthy(block.chart_engine) ? block.chart_engine : guessEngine(block.chart)) === "mso" ? block.chart : null;
-var scaleIn = ({ axes }) => isRaw6(axes) && isRaw6(axes.y) ? axes.y : {};
-var sharesIn = (chart, kind) => kind === "bar" && chart.stacked === "percent";
-var exact = (value) => Number(value.toPrecision(12));
-function endsOf(chart, kind, rows, groups) {
-  if (ROUND2.has(kind))
-    return [];
-  const series = groups.map(({ column }) => ({ values: rows.map((cells) => number(cells[column] ?? null)) })), shares = sharesIn(chart, kind);
-  if (!shares && !(kind === "bar" && chart.stacked === true))
-    return rows.flatMap((_, row) => series.flatMap(({ values }) => values[row] === null ? [] : [{ row, value: values[row] }]));
-  const stacks = stacksOf(series, rows.length, shares);
-  return rows.flatMap((_, row) => {
-    const tops = stacks.flatMap((bars) => bars[row] ? [exact(bars[row].to)] : []);
-    return [...new Set(tops.length ? [Math.min(...tops), Math.max(...tops)] : [])].map((value) => ({ row, value }));
-  });
-}
-function readChart(chart) {
-  if (!chart)
-    return null;
-  const given = chart.type === undefined ? "bar" : str(chart.type), kind = given === "column" ? "bar" : given;
-  if (!Object.hasOwn(KINDS3, kind) || !isRaw6(chart.data) || !Array.isArray(chart.data.table) || !chart.data.table.every(isRow))
-    return null;
-  try {
-    const [head, rows, formats] = table(chart.data), groups = resolveSeries(chart.series, head);
-    const drawn = kind === "pie" ? groups.slice(0, 1) : groups, { min = null, max = null } = scaleIn(chart);
-    return { kind, header: head.map(label), rows, groups, drawn, formatOf: (column) => str(formats.get(column) ?? ""), limits: { min: number(min), max: number(max) }, ends: endsOf(chart, kind, rows, drawn) };
-  } catch (e) {
-    if (e instanceof ValueError || e instanceof PythonTypeError)
-      return null;
-    throw e;
-  }
-}
-var codesOf = ({ formatOf }, { column, spec }) => [formatOf(column), labelsOf(spec)?.format].filter((code) => typeof code === "string");
-var formatsIn = (view) => view.drawn.flatMap((group) => codesOf(view, group));
-var isRatio = (view, group) => codesOf(view, group).some(isPercent);
-var allRatios = (view) => view.drawn.every((group) => isRatio(view, group));
-var labelled = ({ drawn }) => drawn.length > 0 && drawn.every(({ spec }) => labelsOf(spec) !== null);
-var LONGEST_FORMAT = 255;
-var nameAt = ({ rows }, row) => label(rows[row]?.[0] ?? "") || `\u7B2C ${row + 1} \u4E2A\u7C7B\u522B`;
-var PASSED = { min: "under", max: "over" };
-var SAYS = {
-  categories: () => "\u56FE\u91CC\u81F3\u5C11\u8981\u6709\u4E00\u4E2A\u7C7B\u522B\u3002\u8981\u5220\u6574\u5F20\u56FE\uFF0C\u9009\u4E2D\u5B83\u6309 Delete",
-  groups: () => "\u56FE\u91CC\u81F3\u5C11\u8981\u6709\u4E00\u7EC4\u6570\u3002\u8981\u5220\u6574\u5F20\u56FE\uFF0C\u9009\u4E2D\u5B83\u6309 Delete",
-  nameless: () => "\u6BCF\u7EC4\u6570\u90FD\u8981\u6709\u540D\u5B57",
-  twice: (of) => `\u5DF2\u7ECF\u6709\u4E00\u7EC4\u6570\u53EB${of}\u4E86\uFF0C\u6362\u4E00\u4E2A\u540D\u5B57`,
-  corner: (of) => `${of}\u662F\u7C7B\u522B\u90A3\u4E00\u5217\u7684\u540D\u5B57\uFF0C\u8FD9\u7EC4\u6570\u6362\u4E00\u4E2A\u540D\u5B57`,
-  number: (of) => `${of}\u4E0D\u662F\u6570\u5B57\u3002\u8FD9\u91CC\u53EA\u586B\u6570\u5B57\uFF0C\u5355\u4F4D\u5199\u5728\u300C\u5355\u4F4D\u300D\u91CC`,
-  negative: (of, { kind }) => `${KINDS3[kind]}\u753B\u4E0D\u4E86\u8D1F\u6570\uFF0C${of}\u3002\u6539\u6210 0 \u6216\u6B63\u6570\uFF0C\u6216\u8005\u7528\u522B\u7684\u56FE`,
-  long: () => "\u5355\u4F4D\u592A\u957F\u4E86\uFF0C\u5199\u77ED\u4E00\u70B9",
-  order: (of) => `\u523B\u5EA6\u8981\u4ECE\u5C0F\u5230\u5927\u5199\uFF0C\u73B0\u5728${of}`,
-  over: (of, { limits }) => `\u523B\u5EA6\u53EA\u5230 ${limits.max}\uFF0C\u753B\u4E0D\u5168\uFF1A${of}\u3002\u586B\u5927\u4E00\u70B9\uFF0C\u6216\u8005\u6E05\u7A7A\uFF0C\u8BA9\u5B83\u6309\u6570\u81EA\u5DF1\u5B9A`,
-  under: (of, { limits }) => `\u523B\u5EA6\u4ECE ${limits.min} \u5F00\u59CB\uFF0C\u753B\u4E0D\u5168\uFF1A${of}\u3002\u586B\u5C0F\u4E00\u70B9\uFF0C\u6216\u8005\u6E05\u7A7A\uFF0C\u8BA9\u5B83\u6309\u6570\u81EA\u5DF1\u5B9A`
-};
-var NAMED2 = 3;
-function said(view, faults) {
-  const [first] = faults, alike = faults.filter(({ rule }) => rule === first?.rule);
-  return first ? SAYS[first.rule](alike.slice(0, NAMED2).map(({ of }) => of).join("\uFF0C") + (alike.length > NAMED2 ? `\uFF0C\u4E00\u5171 ${alike.length} \u5904` : ""), view) : null;
-}
-var BROKEN = "\u8FD9\u5F20\u56FE\u7684\u5199\u6CD5\u6709\u5730\u65B9\u4E0D\u5BF9\uFF0C\u753B\u4E0D\u51FA\u6765\u3002\u5199\u6210\u4E00\u6761\u610F\u89C1\uFF0C\u8BA9 AI \u6539\u597D";
-function faultsOf2(view) {
-  const { kind, header, rows, groups, drawn, limits, ends } = view, { min, max } = limits, names = groups.map(({ name }) => name), seen = new Map;
-  const fault = (rule, of = "", key = of) => {
-    const count = (seen.get(`${rule} ${key}`) ?? 0) + 1;
-    seen.set(`${rule} ${key}`, count);
-    return { rule, tag: `${rule} ${count} ${key}`, of };
-  };
-  const passed = (edge, past) => ends.filter(({ value }) => past(value)).map(({ row, value }) => fault(PASSED[edge], `\u300C${nameAt(view, row)}\u300D\u662F ${value}`, `${value}`));
-  return [
-    ...rows.length ? [] : [fault("categories")],
-    ...groups.length ? [] : [fault("groups")],
-    ...names.flatMap((name, k) => !name.trim() ? [fault("nameless")] : names.indexOf(name) < k ? [fault("twice", `\u300C${name}\u300D`)] : name === header[0] ? [fault("corner", `\u300C${name}\u300D`)] : []),
-    ...drawn.flatMap(({ column }) => rows.flatMap((cells, row) => {
-      const value = cells[column] ?? null;
-      if (value === null)
-        return [];
-      if (typeof value !== "number")
-        return [fault("number", `\u300C${str(value)}\u300D`)];
-      return ROUND2.has(kind) && value < 0 ? [fault("negative", `\u300C${nameAt(view, row)}\u300D\u662F ${value}`, `${value}`)] : [];
-    })),
-    ...formatsIn(view).some((code) => code.length > LONGEST_FORMAT) ? [fault("long")] : [],
-    ...!ROUND2.has(kind) && min !== null && max !== null && min >= max ? [fault("order", `\u6700\u5C0F\u503C ${min} \u4E0D\u6BD4\u6700\u5927\u503C ${max} \u5C0F`, "")] : [],
-    ...max === null ? [] : passed("max", (value) => value > max),
-    ...min === null ? [] : passed("min", (value) => value < min)
-  ];
-}
-var freshIn = (view, known) => faultsOf2(view).filter(({ tag }) => !known.has(tag));
-function faultTags(chart) {
-  const view = readChart(chart);
-  return view ? faultsOf2(view).map(({ tag }) => tag) : [];
-}
-function whyWrong(chart, known) {
-  const view = readChart(chart);
-  return view && said(view, freshIn(view, known));
-}
-function whyNotChart(chart, edit) {
-  const view = readChart(chart);
-  if (!view)
-    return BROKEN;
-  const { header, rows, groups } = view, gone = "\u56FE\u8868\u91CC\u5DF2\u7ECF\u6CA1\u6709\u8FD9\u4E00\u683C\u4E86\uFF0C\u7B49\u9875\u9762\u6362\u4E0A\u65B0\u5185\u5BB9\u518D\u6539";
-  if (edit.key === "cell") {
-    const [row, column] = edit.cell;
-    if (row > rows.length || column >= header.length)
-      return gone;
-    if ((row === 0 || column === 0) && typeof edit.value !== "string")
-      return "\u540D\u5B57\u8981\u5199\u6210\u4E00\u4E32\u5B57";
-  }
-  if (edit.key === "category-del" && edit.at > rows.length)
-    return gone;
-  if (edit.key === "series-del") {
-    if (!groups.some(({ column }) => column === edit.at))
-      return gone;
-    if (groups.length < 2)
-      return SAYS.groups("", view);
-  }
-  if (edit.key === "unit" && edit.value.includes('"'))
-    return "\u5355\u4F4D\u91CC\u4E0D\u80FD\u6709\u82F1\u6587\u53CC\u5F15\u53F7";
-  if (edit.key === "axis" && edit.value !== null && typeof edit.value !== "number")
-    return SAYS.number(`\u300C${str(edit.value)}\u300D`, view);
-  return whyWrong(chartAfter(chart, edit, "zh"), new Set(faultTags(chart)));
-}
-var padded = (cells, size, blank) => [...cells, ...Array(Math.max(0, size - cells.length)).fill(blank)];
-var nameOf2 = (item) => label(isRaw6(item) ? item.value ?? "" : item);
-var listed5 = ({ series }) => Array.isArray(series) && series.length ? series : null;
-var onItems = (chart, change) => {
-  const items = listed5(chart);
-  return items ? { ...chart, series: change(items) } : chart;
-};
-var onRows = (chart, change) => {
-  const data = chart.data;
-  return { ...chart, data: { ...data, table: data.table.map((row, k) => Array.isArray(row) ? change(row, k) : { ...row, tr: change(cellsIn(row), k) }) } };
-};
-var onColumns = (chart, key, change) => {
-  const data = chart.data;
-  return Array.isArray(data[key]) ? { ...chart, data: { ...data, [key]: change(data[key]) } } : chart;
-};
-function byName(chart) {
-  const { header, groups } = readChart(chart);
-  const lost = new Map(groups.filter(({ name, column }) => header[column] !== name).map(({ name, column }) => [column, name]));
-  const heads = lost.size ? onRows(chart, (cells, row) => row ? cells : cells.map((cell, k) => lost.get(k) ?? cell)) : chart;
-  return onItems(heads, (items) => items.map((item, k) => nameOf2(item) === groups[k].name ? item : isRaw6(item) ? { ...item, value: groups[k].name } : groups[k].name));
-}
-function freeName(taken, name) {
-  for (let n = taken.length + 1;; n++)
-    if (!taken.includes(name(n)))
-      return name(n);
-}
-function renamed(chart, column, name) {
-  const next = byName(chart), was = readChart(next).header[column];
-  const put = onRows(next, (cells, row) => row ? cells : cells.with(column, name));
-  return column ? onItems(put, (items) => items.map((item) => nameOf2(item) !== was ? item : isRaw6(item) ? { ...item, value: name } : name)) : put;
-}
-function withoutRow(chart, row) {
-  const data = chart.data, gone = row - 1;
-  const moved = (point) => !isRaw6(point) || typeof point.index !== "number" || point.index < gone ? [point] : point.index === gone ? [] : [{ ...point, index: point.index - 1 }];
-  return onItems({ ...chart, data: { ...data, table: data.table.toSpliced(row, 1) } }, (items) => items.map((item) => isRaw6(item) && Array.isArray(item.points) ? { ...item, points: item.points.flatMap(moved) } : item));
-}
-function withRow(chart, zh) {
-  const { header, rows } = readChart(chart), data = chart.data, all = data.table, last = all.at(-1);
-  const cells = [freeName(rows.map((row) => label(row[0] ?? "")), (n) => zh ? `\u7C7B\u522B ${n}` : `Category ${n}`), ...Array(header.length - 1).fill(null)];
-  return { ...chart, data: { ...data, table: [...all, Array.isArray(last) ? cells : { tr: cells }] } };
-}
-function withoutColumn(chart, column) {
-  const next = byName(chart), was = readChart(next).header[column], drop = (cells) => cells.filter((_, k) => k !== column);
-  return onItems(onColumns(onColumns(onRows(next, drop), "col_formats", drop), "col_types", drop), (items) => items.filter((item) => nameOf2(item) !== was));
-}
-function withColumn(chart, zh) {
-  const next = byName(chart), view = readChart(next), { header, drawn, formatOf } = view, size = header.length;
-  const name = freeName(header, (n) => zh ? `\u7B2C ${n - 1} \u7EC4` : `Series ${n - 1}`), format = drawn[0] ? formatOf(drawn[0].column) : "", labels = labelled(view) ? drawn.at(-1).spec.labels : null;
-  const wide = onColumns(onRows(next, (cells, row) => [...padded(cells, size, null), row ? null : name]), "col_types", (types) => [...padded(types, size, "number"), "number"]);
-  return onItems(onColumns(wide, "col_formats", (codes) => [...padded(codes, size, ""), format]), (items) => [...items, labels ? { value: name, labels } : name]);
-}
-function limited(chart, edge, value) {
-  const { axes: _, ...bare } = chart, axes = isRaw6(chart.axes) ? chart.axes : {}, { y: __, ...others } = axes, { [edge]: ___, ...rest } = scaleIn(chart);
-  const y = value === null ? rest : { ...scaleIn(chart), [edge]: value }, next = Object.keys(y).length ? { ...axes, y } : others;
-  return Object.keys(next).length ? { ...chart, axes: next } : bare;
-}
-function roomy(was, now) {
-  const fresh = freshIn(readChart(now), new Set(faultTags(was)));
-  return EDGES.filter((edge) => fresh.some(({ rule }) => rule === PASSED[edge])).reduce((chart, edge) => limited(chart, edge, null), now);
-}
-var hundredfold = (value) => Number((value * 100).toPrecision(15));
-function asCounts(chart, columns) {
-  const { limits, kind } = readChart(chart), counted = onRows(chart, (cells, row) => cells.map((cell, k) => row && columns.has(k) && typeof cell === "number" ? hundredfold(cell) : cell));
-  return sharesIn(chart, kind) ? counted : EDGES.reduce((next, edge) => limits[edge] === null ? next : limited(next, edge, hundredfold(limits[edge])), counted);
-}
-function measured(chart, unit) {
-  const view = readChart(chart), { header, groups, formatOf } = view, whole = allRatios(view), counting = whole && !unit.startsWith("%");
-  const turned = (group, code) => isRatio(view, group) && !counting && !(whole && isPercent(code)) ? code : withUnit(code, unit);
-  const now = groups.map((group) => [group.column, turned(group, formatOf(group.column)).replace(/^General$/, "")]).filter(([column, code]) => code !== formatOf(column));
-  const base = counting ? asCounts(chart, new Set(groups.filter((group) => isRatio(view, group)).map(({ column }) => column))) : chart, data = base.data;
-  const formats = Array.isArray(data.col_formats) ? data.col_formats : [];
-  const put = now.length ? { ...base, data: { ...data, col_formats: padded(formats, header.length, "").map((code, k) => now.find(([column]) => column === k)?.[1] ?? code) } } : base;
-  return onItems(put, (items) => items.map((item, k) => isRaw6(item) && isRaw6(item.labels) && typeof item.labels.format === "string" ? { ...item, labels: { ...item.labels, format: turned(groups[k], item.labels.format) } } : item));
-}
-function marked2(chart, on) {
-  const turned = (item) => {
-    const spec = isRaw6(item) ? item : { value: item }, { labels, ...rest } = spec;
-    if (labelsOf(spec) !== null === on)
-      return item;
-    if (!isRaw6(labels))
-      return on ? { ...rest, labels: true } : rest;
-    const { show: _, ...look } = labels;
-    return { ...rest, labels: !on ? { ...labels, show: false } : Object.keys(look).length ? look : true };
-  };
-  const items = listed5(chart) ?? readChart(chart).groups.map(({ name }) => name), next = items.map(turned);
-  return same3(items, next) ? chart : { ...chart, series: next };
-}
-function chartAfter(chart, edit, lang) {
-  return edit.key === "axis" ? limited(chart, edit.edge, edit.value) : roomy(chart, turned2(chart, edit, lang));
-}
-function turned2(chart, edit, lang) {
-  const zh = lang.startsWith("zh");
-  switch (edit.key) {
-    case "type":
-      return "type" in chart ? { ...chart, type: edit.value } : { type: edit.value, ...chart };
-    case "cell": {
-      const [row, column] = edit.cell;
-      return row ? onRows(chart, (cells, k) => k === row ? padded(cells, column + 1, null).with(column, edit.value) : cells) : renamed(chart, column, str(edit.value));
-    }
-    case "unit":
-      return measured(chart, edit.value);
-    case "labels":
-      return marked2(chart, edit.value);
-    case "category-add":
-      return withRow(chart, zh);
-    case "category-del":
-      return withoutRow(chart, edit.at);
-    case "series-add":
-      return withColumn(chart, zh);
-    case "series-del":
-      return withoutColumn(chart, edit.at);
-  }
-}
-function chartWhat(was, now, edit) {
-  const [old, next] = [readChart(was), readChart(now)], limit = (value) => value === null ? "\u81EA\u52A8" : ` ${value} `;
-  const moved = (edge) => `${EDGE_NAMES[edge]}\u4ECE${limit(old.limits[edge])}\u6539\u6210${limit(next.limits[edge])}`.trimEnd();
-  if (edit.key === "axis")
-    return moved(edit.edge);
-  const freed = EDGES.filter((edge) => old.limits[edge] !== null && next.limits[edge] === null).map((edge) => `\uFF0C${moved(edge)}`).join("");
-  return whatOf(old, next, edit) + freed;
-}
-function whatOf(old, next, edit) {
-  const said = (value) => value == null ? "\u7A7A" : str(value);
-  switch (edit.key) {
-    case "type":
-      return `\u6362\u6210${KINDS3[next.kind]}`;
-    case "cell": {
-      const [row, column] = edit.cell;
-      if (!row)
-        return `\u300C${old.header[column]}\u300D\u8FD9\u7EC4\u6570\u6539\u540D\u300C${next.header[column]}\u300D`;
-      if (!column)
-        return `\u7C7B\u522B\u300C${label(old.rows[row - 1][0] ?? "")}\u300D\u6539\u540D\u300C${label(next.rows[row - 1][0])}\u300D`;
-      return `\u300C${nameAt(next, row - 1)}\u300D\u7684\u300C${next.groups.find((group) => group.column === column)?.name ?? next.header[column]}\u300D\u4ECE ${said(old.rows[row - 1][column])} \u6539\u6210 ${said(next.rows[row - 1][column])}`;
-    }
-    case "unit": {
-      const [counted] = old.rows.flatMap((cells, row) => cells.flatMap((cell, k) => cell === next.rows[row][k] ? [] : [`\uFF0C\u539F\u6765\u7684 ${said(cell)} \u8BB0\u6210 ${said(next.rows[row][k])}`]));
-      return (edit.value ? `\u5355\u4F4D\u6539\u6210\u300C${edit.value}\u300D` : "\u53BB\u6389\u5355\u4F4D") + (counted ?? "");
-    }
-    case "labels":
-      return edit.value ? "\u6807\u51FA\u6570" : "\u4E0D\u6807\u6570";
-    case "category-add":
-      return `\u52A0\u7C7B\u522B\u300C${nameAt(next, next.rows.length - 1)}\u300D`;
-    case "category-del":
-      return `\u5220\u6389\u7C7B\u522B\u300C${nameAt(old, edit.at - 1)}\u300D`;
-    case "series-add":
-      return `\u52A0\u4E00\u7EC4\u6570\u300C${next.header.at(-1)}\u300D`;
-    case "series-del":
-      return `\u5220\u6389\u300C${old.groups.find(({ column }) => column === edit.at).name}\u300D\u8FD9\u7EC4\u6570`;
-  }
-}
-function twinOf(edit, mine, other) {
-  const [here, there] = [readChart(mine), readChart(other)], when = (on) => on ? "follows" : "apart";
-  const aligned = there !== null && here.header.length === there.header.length && here.rows.length === there.rows.length;
-  switch (edit.key) {
-    case "type":
-      return when(there?.kind === here.kind);
-    case "labels":
-      return when(there !== null && labelled(there) === labelled(here));
-    case "unit":
-      return "apart";
-    case "axis":
-      return when(there !== null && there.limits[edit.edge] === here.limits[edit.edge]);
-    case "cell": {
-      const [row, column] = edit.cell;
-      return when(row > 0 && column > 0 && aligned && same3(there.rows[row - 1][column] ?? null, here.rows[row - 1][column] ?? null));
-    }
-    default:
-      return aligned ? "follows" : "torn";
-  }
-}
 
 // src/forge/kit.ts
 var [WIDTH, HEIGHT] = [960, 540];
@@ -32939,126 +33166,6 @@ function idsWithin(node) {
 
 // src/forge/paste.ts
 import { isAbsolute as isAbsolute3 } from "path";
-
-// src/forge/stands.ts
-import { existsSync as existsSync18, readFileSync as readFileSync22 } from "fs";
-import { basename as basename10, resolve as resolve6 } from "path";
-function rawOf(text) {
-  try {
-    const raw = JSON.parse(text);
-    return isRaw2(raw) ? raw : null;
-  } catch (e) {
-    if (!(e instanceof SyntaxError))
-      throw e;
-    return null;
-  }
-}
-var rawsIn = (texts) => new Map([...texts].flatMap(([file, text]) => {
-  const raw = rawOf(text);
-  return raw ? [[file, raw]] : [];
-}));
-function stateOf(root, texts) {
-  return { root, raws: rawsIn(Object.entries(texts)), pages: Object.keys(texts).filter(isPage), shelf: onDisk(root) };
-}
-function stateNow(root) {
-  const files = [DECK_FILE, CONFIG_FILE, ...pageFiles2(root).map((f) => `pages/${f}`)].filter((f) => existsSync18(resolve6(root, f)));
-  return stateOf(root, Object.fromEntries(files.map((f) => [f, readFileSync22(resolve6(root, f), "utf8")])));
-}
-function swapped(state, files) {
-  const made = swappedIn(state.root, files), gone = files.filter((f) => f.new === null);
-  const texts = [...made].flatMap(([path, { bytes }]) => isText(path) ? [[path, Buffer.from(bytes).toString()]] : []);
-  const swaps = new Map([...gone.map((f) => [folded(f.path), null]), ...[...made].map(([path, file]) => [folded(path), file])]);
-  const raws = new Map(state.raws);
-  for (const { path } of files)
-    raws.delete(path);
-  const pages = new Set(state.pages);
-  for (const { path } of gone)
-    pages.delete(path);
-  for (const [path] of texts)
-    if (isPage(path))
-      pages.add(path);
-  return { ...state, raws: new Map([...raws, ...rawsIn(texts)]), pages: [...pages].sort(byCodePoint), shelf: swappedOn(state.shelf, swaps) };
-}
-function load3(state) {
-  const lost = [DECK_FILE, CONFIG_FILE].find((f) => !state.shelf.has(f)), bad = [DECK_FILE, CONFIG_FILE, ...state.pages].find((f) => !state.raws.has(f));
-  if (lost ?? bad)
-    return { deck: null, why: lost ? `${lost} \u6CA1\u4E86` : `${bad} \u5199\u574F\u4E86\uFF0C\u4E0D\u662F\u5408\u6CD5\u7684 JSON` };
-  try {
-    return { deck: loadDeck(state.root, false, new Map([...state.raws].map(([file, raw]) => [file, structuredClone(raw)])), state.pages.map((f) => basename10(f))), why: "" };
-  } catch (e) {
-    if (!(e instanceof DeckError))
-      throw e;
-    return { deck: null, why: e.message };
-  }
-}
-var chartFlaws = (page, lang, id, chart) => faultTags(chart).map((tag) => JSON.stringify(["chart", page, lang, id, tag]));
-var shownIn = (deck) => deck.pages.map((p) => [p.hidden, p.for]);
-function emptyIn(config, deck) {
-  return [...config.versions].flatMap(([id, v]) => shownIn(deck).some(([hidden, who]) => !hidden && (!who?.length || who.includes(v.audience))) ? [] : [id]);
-}
-function look(state) {
-  const { deck, why } = load3(state), found = [], faults = deck ? faultsIn(state.shelf, deck) : [];
-  for (const file of [DECK_FILE, ...state.pages])
-    for (const path of filesUsed(state.shelf, state.raws.get(file)))
-      if (!state.shelf.has(path))
-        found.push(["missing", file === DECK_FILE ? "" : pageName(file), path]);
-  if (deck) {
-    for (const { file } of deck.config.fonts)
-      if (!state.shelf.has(file))
-        found.push(["missing", "", file]);
-    for (const { page } of faults)
-      found.push(["broken", page]);
-    for (const id of emptyIn(deck.config, deck))
-      found.push(["empty", id]);
-    const audiences = [...deck.config.versions.values()].map((v) => v.audience);
-    for (const page of deck.pages)
-      for (const [lang, id] of seenByNone(page.raw, deck.langs, audiences))
-        found.push(["unseen", page.name, lang, id]);
-  }
-  const charts = deck ? chartBlocks(deck).flatMap(({ page, lang, block }) => chartFlaws(page, lang, String(block.id), chartIn(block))) : [];
-  return { flaws: new Set([...found.map((f) => JSON.stringify(f)), ...charts]), deck, why, faults };
-}
-var flawsOf = (state) => look(state).flaws;
-function flawsTurned(before, after) {
-  const flaws = [...before.symmetricDifference(after)];
-  return flaws.length ? { flaws } : {};
-}
-function cantDraw(deck) {
-  try {
-    for (const lang of deck.langs)
-      renderDeckHtml(validateDocument(flatten(deck, lang, null).doc), { baseDir: deck.root, assetUrl: (path) => path });
-    return null;
-  } catch (e) {
-    if (!(e instanceof DeckError || e instanceof ForgeError))
-      throw e;
-    return e.message;
-  }
-}
-function mustStand(now, next, known, verb) {
-  const [was, is] = [look(now), look(next)];
-  const fresh = [...is.flaws].filter((f) => !was.flaws.has(f) && !known.includes(f)).map((f) => JSON.parse(f));
-  const readable = next.raws.has(DECK_FILE) && next.raws.has(CONFIG_FILE), torn = is.deck ? cantDraw(is.deck) : is.why;
-  if (torn !== null && !(readable && (was.deck === null || cantDraw(was.deck) !== null)))
-    throw new Conflict(`${verb}\u4EE5\u540E\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u6CA1${verb}\uFF1A${torn}`);
-  if (is.deck && fresh.some(([kind]) => kind === "empty"))
-    checkLeft(is.deck.config, shownIn(is.deck));
-  if (fresh.some(([kind]) => kind === "unseen"))
-    throw new Conflict(`${verb}\u4EE5\u540E\u6709\u7684\u5185\u5BB9\u54EA\u4E2A\u7248\u672C\u90FD\u770B\u4E0D\u5230\uFF0C\u6CA1${verb}\u3002\u5148\u628A\u91CC\u9762\u6216\u5916\u9762\u6807\u7684\u90A3\u4E00\u5904\u6539\u6389`);
-  const [, page, path] = fresh.find(([kind]) => kind === "missing") ?? [];
-  if (path !== undefined)
-    throw new Conflict(`${verb}\u4EE5\u540E${page ? ` ${page} \u8FD9\u4E00\u9875\u91CC` : "\u6574\u4EFD\u7A3F\u5B50"}\u7528\u7684 ${path} \u5C31\u6CA1\u4E86\uFF0C\u6CA1${verb}\u3002\u5148\u628A\u7528\u5B83\u7684\u5730\u65B9\u6362\u6389\uFF0C\u6216\u8005\u628A\u8FD9\u4E2A\u6587\u4EF6\u653E\u56DE\u6765`);
-  const broken = is.faults.find((f) => fresh.some(([kind, name]) => kind === "broken" && name === f.page));
-  if (broken)
-    throw new Conflict(`${verb}\u4EE5\u540E\u7A3F\u5B50\u62FC\u4E0D\u51FA\u6765\uFF0C\u6CA1${verb}\uFF1A${broken.where}\uFF1A${broken.why}`);
-  const [, on, lang, id] = fresh.find(([kind]) => kind === "chart") ?? [];
-  if (id === undefined)
-    return;
-  const at = JSON.stringify([on, lang, id]), wrong = new Set(fresh.flatMap(([kind, page, l, block, tag]) => kind === "chart" && JSON.stringify([page, l, block]) === at ? [tag] : []));
-  const chart = chartIn(chartBlocks(is.deck).find(({ page, lang: l, block }) => JSON.stringify([page, l, String(block.id)]) === at).block), old = new Set(faultTags(chart).filter((tag) => !wrong.has(tag)));
-  throw new Conflict(`${verb}\u4EE5\u540E${on ? ` ${on} \u8FD9\u4E00\u9875` : "\u6BCD\u7248\u91CC"}\u7684\u56FE\u8868\u753B\u4E0D\u5BF9\uFF0C\u6CA1${verb}\uFF1A${whyWrong(chart, old)}`);
-}
-
-// src/forge/paste.ts
 var TRIAL = "\u7C98\u8D34\u7684\u5185\u5BB9";
 function listsOf(fits) {
   return (v) => isRaw2(v) && Object.values(v).every((list) => Array.isArray(list) && list.every((x) => x === null || fits(x)));
@@ -33153,14 +33260,14 @@ var STEP = rule2(object2({ lang: text3, key: maybe(text3), at: maybe(number4), p
 var CUT = object2({ at: number4, old: text3, new: text3, laid: maybe(object2({ old: list4(text3), new: list4(text3) })) });
 var CUTS = list4(object2({ page: maybe(text3), cut: CUT }));
 var TOUCH2 = object2({ page: maybe(text3), layout: maybe(text3), block: text3, step: STEP });
-var TURNED = rule2(object2({ before: list4(text3), after: list4(text3), bodies: raw }), (turned) => {
+var TURNED2 = rule2(object2({ before: list4(text3), after: list4(text3), bodies: raw }), (turned) => {
   const [was, now] = [turned.before, turned.after].map((files) => new Set(files.map(pageName)));
   return object2({ bodies: object2(Object.fromEntries([...was.symmetricDifference(now)].map((name) => [name, source]))) }).fault(turned);
 });
 var BODIES = rule2(raw, (bodies) => object2(Object.fromEntries(Object.keys(bodies).map((n) => [n, source]))).fault(bodies));
 var VARIED = object2({ page: text3, from: number4, to: number4, old: BODIES, new: BODIES });
 var FILES = list4(object2({ path: text3, old: textOrNull, new: textOrNull }));
-var PATCH = object2({ touches: list4(TOUCH2), cuts: CUTS, pages: maybe(TURNED), variants: maybe(list4(VARIED)), files: maybe(FILES), flaws: maybe(list4(text3)) });
+var PATCH = object2({ touches: list4(TOUCH2), cuts: CUTS, pages: maybe(TURNED2), variants: maybe(list4(VARIED)), files: maybe(FILES), flaws: maybe(list4(text3)) });
 var isRaw7 = (v) => raw.fits(v);
 function cutOf2(before, after) {
   const top = Math.min(before.length, after.length);
@@ -33862,6 +33969,14 @@ function touchesIn(c) {
   const page = c.file === DECK_FILE ? undefined : keyInHistory(c.file);
   return patchIn(c)?.touches ?? c.steps.map((step) => ({ page, layout: c.layout, block: wholeId(step) ?? c.block, step }));
 }
+function heldBy(c, forward) {
+  const side = forward ? "new" : "old", bodies = [c.pages?.body, ...Object.values(patchIn(c)?.pages?.bodies ?? {})];
+  return [
+    ...touchesIn(c).map(({ block, step: { key, [side]: value = null } }) => key === undefined ? value : { id: block, [key]: value }),
+    ...bodies.flatMap((text) => text === undefined ? [] : [parsed(text)]),
+    c.sheet?.body ?? null
+  ];
+}
 function trailsIn(changes) {
   const lists = new Map;
   const keep = (id, place, list) => {
@@ -34414,7 +34529,7 @@ function mark(doc, section) {
 }
 var unmarked = ({ section: _, ...raw }) => raw;
 function listEdit(root, e, was, history, shown) {
-  const before = pagesSeen(root, e.pages), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" ? whyNotDelete(root) : "";
+  const before = pagesSeen(root, e.pages), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" && !history.applied.some((c) => c.id === e.added && (c.op === "page-add" || c.op === "page-copy") && pageName(c.file) === pageName(e.file)) ? whyNotDelete(root) : "";
   if (unkept)
     throw new Conflict(unkept);
   const list = turned4(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
@@ -34729,6 +34844,8 @@ function checkPageOp(body, listed) {
     throw new BadRequest(`kit \u8981\u5199\u6837\u9875\u7684\u540D\u5B57\uFF0C\u4E0D\u7167\u6837\u9875\u5C31\u4E0D\u5199\u3002\u6709 ${SAMPLES.map((s) => s.name).join("\u3001")}`);
   if (body.op === "page-copy" && !(isFiles([body.of]) && (body.after === undefined || isFiles([body.after]))))
     throw new BadRequest("\u590D\u5236\u9875\u8981\u5199 of\uFF1A\u590D\u5236\u54EA\u4E00\u9875\uFF1Bafter\uFF1A\u653E\u5728\u54EA\u4E00\u9875\u540E\u9762");
+  if (body.added !== undefined && !(body.op === "page-del" && typeof body.added === "string" && body.added))
+    throw new BadRequest("added \u53EA\u5728\u5220\u9875\u65F6\u5199\uFF0C\u5199\u52A0\u8FD9\u4E00\u9875\u7684\u90A3\u6761\u6539\u52A8\u7684\u7F16\u53F7");
   if (body.op === "page-order" && !(isFiles(body.value) && isFiles(body.moved) && body.moved.length && (body.under === undefined || isFiles([body.under]))))
     throw new BadRequest("\u8C03\u987A\u5E8F\u8981\u5199 value\uFF1A\u5168\u90E8\u9875\u9762\u6587\u4EF6\u7684\u65B0\u987A\u5E8F\uFF1Bmoved\uFF1A\u632A\u4E86\u54EA\u51E0\u9875\uFF1Bunder\uFF1A\u632A\u5230\u54EA\u4E00\u8282\u7684\u6700\u524D\u9762\uFF0C\u5199\u90A3\u4E00\u8282\u91CC\u7684\u4E00\u9875\uFF0C\u4E0D\u662F\u5C31\u4E0D\u5199");
 }
@@ -35367,7 +35484,7 @@ function clashOf(book, verb) {
     return `${t.block === PAGE2 ? `${at.file} \u7684${t.step.key === "section" ? "\u8282" : ` ${t.step.key}`}` : label4(partOf(at), t.step.lang, t.block)} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`;
   };
 }
-function land(root, shown, history, { home, docs = [], beside = { made: new Set, gone: [], uses: [] }, exact = (d) => patchForge(d.text, d.raw), list, names, files = [] }, known, verb) {
+function land(root, shown, history, { home, docs = [], beside = { made: new Set, gone: [], uses: [] }, exact = (d) => patchForge(d.text, d.raw), list, names, files = [] }, known, verb, held = []) {
   const again = (path) => new Conflict(`${path} \u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u4E86\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u628A\u5B83\u6539\u56DE\u53BB\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
   const late = movedOn(root, files);
   if (late)
@@ -35375,7 +35492,7 @@ function land(root, shown, history, { home, docs = [], beside = { made: new Set,
   const now = stateNow(root), made = (list ?? []).filter((p) => p.text !== undefined), next = swapped(now, files);
   docs = [...docs, ...aligned(root, docs, shown).filter((d) => !files.some((f) => f.path === d.file) && !beside.gone.includes(d.file))];
   const raws = new Map([...next.raws, ...docs.map((d) => [d.file, d.raw]), ...made.map((p) => [p.file, parseRaw(p.text, p.file)])]);
-  mustStand(now, { ...next, raws, pages: list?.map((p) => p.file) ?? next.pages }, known ?? [], verb);
+  mustStand(now, { ...next, raws, pages: list?.map((p) => p.file) ?? next.pages }, known ?? [], verb, held);
   const later = swapFiles(root, files);
   if (later)
     throw again(later);
@@ -35498,7 +35615,7 @@ function askStands(root, asked) {
   }
 }
 function askTurnedBack(root, shown, asked, who) {
-  const { history, here, file, change, back, turn } = askTurn(root, asked, who), { rev, cuts, ...wrote } = land(root, shown, history, turn, back.flaws, "\u64A4\u9500");
+  const { history, here, file, change, back, turn } = askTurn(root, asked, who), { rev, cuts, ...wrote } = land(root, shown, history, turn, back.flaws, "\u64A4\u9500", heldBy(change, true));
   back.touches = turn.touches ?? back.touches;
   settle(change, true, here, { cuts, pages: wrote.pages });
   change.file = wrote.moves?.[file] ?? file;
@@ -35544,8 +35661,8 @@ function sameBodies(root, c, verb) {
 }
 var filesOf = (c) => [...patchIn(c)?.files ?? [], ...c.pages?.photo === undefined ? [] : [{ path: c.pages.photo, old: null, new: null }]];
 function turnedOver(root, shown, history, c, forward, trails) {
-  const verb = forward ? "\u91CD\u505A" : "\u64A4\u9500", patch = patchIn(c), exact = putBack2(c.cuts ?? [], forward), seat = { ...c, file: seatsNow(root).of(c) }, then = c.op === "chart" ? c.steps.flatMap((s) => chartFlaws(c.file === DECK_FILE ? "" : keyInHistory(seat.file), s.lang, c.block, forward ? s.new : s.old)) : [];
-  const to = (turn) => land(root, shown, history, turn, [...c.flaws ?? patch?.flaws ?? [], ...then], verb);
+  const verb = forward ? "\u91CD\u505A" : "\u64A4\u9500", patch = patchIn(c), exact = putBack2(c.cuts ?? [], forward), seat = { ...c, file: seatsNow(root).of(c) }, held = heldBy(c, forward);
+  const to = (turn) => land(root, shown, history, turn, c.flaws ?? patch?.flaws, verb, held);
   if (c.rename) {
     const [was, now] = forward ? [c.rename.was, c.layout] : [c.layout, c.rename.was];
     return to({ home: DECK_FILE, docs: renameIn([load4(root, { file: DECK_FILE }, shown), ...pagesOf(root, shown)], was, now, c.rename.from, forward, verb), exact });
@@ -35601,11 +35718,28 @@ function notStolen(root, lost, verb) {
   if (name !== undefined)
     throw new Conflict(`\u7248\u5F0F\u300C${name}\u300D\u5728\u8FD9\u4E4B\u540E\u53C8\u6539\u8FC7\u540D\u6216\u5220\u8FC7\uFF0C${verb}\u4E0D\u4E86\u3002\u5148\u64A4\u9500\u540E\u9762\u90A3\u51E0\u6761\uFF0C\u6216\u8005\u4E0D${verb}\u8FD9\u4E00\u6761`);
 }
+var cutsIn = (c) => c.sheet ? [{ cut: c.sheet.cut }] : (patchIn(c) ?? c).cuts ?? [];
+function recallLaid(root, history, turning) {
+  const book = bookNow(root), pages = new Set(turning.flatMap(cutsIn).map(({ page = "" }) => page));
+  for (const at of pages) {
+    let after = book.get(at)?.text ?? "";
+    for (const { cut } of history.applied.toReversed().flatMap(cutsIn).filter(({ page = "" }) => page === at)) {
+      const before = spliced(after, turned3(cut));
+      if (before === null || !parsed(before))
+        break;
+      if (!cut.laid)
+        Object.assign(cut, cutOf2(before, after));
+      after = before;
+    }
+  }
+}
 function undoOne(root, shown, id) {
   const history = readHistory(root);
   const at = history.applied.findIndex((x) => x.id === id);
   if (at < 0)
     throw new Conflict("\u8FD9\u6761\u6539\u52A8\u5DF2\u7ECF\u4E0D\u5728\u8BB0\u5F55\u91CC\u4E86\uFF0C\u53EF\u80FD\u5728\u522B\u5904\u64A4\u6389\u4E86");
+  if (at < history.applied.length - 1)
+    recallLaid(root, history, [history.applied[at]]);
   const trails = trailsIn(allToday(history.applied).map((x) => x.change))(id), { change: c, lost, rest } = takeOut(history.applied, at);
   notStolen(root, lost, "\u64A4\u9500");
   return allOrNothing(root, shown, filesOf(c), () => {
@@ -35617,7 +35751,9 @@ function undoOne(root, shown, id) {
   });
 }
 function undoBatch2(root, shown, batch) {
-  const history = readHistory(root), now = allToday(history.applied), trails = trailsIn(now.map((x) => x.change)), deck = deckRaw(root);
+  const history = readHistory(root);
+  recallLaid(root, history, history.applied.filter((c) => c.batch === batch));
+  const now = allToday(history.applied), trails = trailsIn(now.map((x) => x.change)), deck = deckRaw(root);
   const group = now.flatMap(({ change, lost }) => change.batch === batch ? [{ c: change, lost }] : []).reverse();
   if (!group.length)
     throw new Conflict("\u8FD9\u4E00\u6279\u6539\u52A8\u5DF2\u7ECF\u4E0D\u5728\u8BB0\u5F55\u91CC\u4E86\uFF0C\u53EF\u80FD\u5728\u522B\u5904\u64A4\u6389\u4E86");
@@ -36201,7 +36337,7 @@ async function check(root, lang, say = (line) => console.log(line)) {
   const changed = drift(deck), kept = keptLine(deck), asked = new Map;
   if (kept)
     say(kept);
-  const lines = [...changed ? [changed] : [], ...motionProblems(deck), ...strayLinks(root)];
+  const lines = [...changed ? [changed] : [], ...motionProblems(deck), ...chartProblems(deck, lang ? [lang] : deck.langs), ...strayLinks(root)];
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {
@@ -36275,7 +36411,7 @@ var POINTS_PER_INCH = 72;
 var CSS_PX_PER_INCH = 96;
 var fitted2 = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
 async function pdf(deck, view, langs, say, output, keep = false) {
-  const odd = langs.find((l) => !deck.langs.includes(l)), ours = onlyOurs([...deck.config.versions.values()], view.audience) ? "\u8FD9\u4E00\u4EFD\u5E26\u7740\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u7684\u5185\u5BB9\uFF0C\u4E0D\u8981\u53D1\u7ED9\u5BA2\u6237" : null, made = [];
+  const odd = langs.find((l) => !deck.langs.includes(l)), ours = onlyOurs(deck.config.versions, view.audience) ? "\u8FD9\u4E00\u4EFD\u5E26\u7740\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u7684\u5185\u5BB9\uFF0C\u4E0D\u8981\u53D1\u7ED9\u5BA2\u6237" : null, made = [];
   if (odd)
     throw new DeckError(`${DECK_FILE} \u7684 langs \u91CC\u6CA1\u6709 ${odd}`);
   if (output !== undefined)
@@ -38595,7 +38731,7 @@ function still3(unmoved) {
   if (!unmoved)
     throw new Conflict("\u7A3F\u5B50\u5728\u8FD9\u671F\u95F4\u6539\u8FC7\u4E86\uFF0C\u6CA1\u9000\u3002\u518D\u70B9\u4E00\u6B21\uFF0C\u5C31\u4ECE\u73B0\u5728\u7684\u6837\u5B50\u9000");
 }
-function cutsIn(before, after) {
+function cutsIn2(before, after) {
   const named = (texts) => new Map(Object.entries(texts).filter(([file]) => file === DECK_FILE || isPage(file)).map(([file, body]) => [file === DECK_FILE ? "" : keyAt(file, usesIn(texts)), body]));
   const was = named(before);
   return [...named(after)].flatMap(([page, body]) => {
@@ -38612,7 +38748,7 @@ function patchOf(before, after, files) {
   const rest = files.filter((f) => f.path !== DECK_FILE && !isPage(f.path));
   try {
     if (readable2(before) && readable2(after) && sameUse(before, after))
-      return { ...worked(pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set).patch, cuts: cutsIn(before, after), ...rest.length ? { files: rest } : {} };
+      return { ...worked(pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set).patch, cuts: cutsIn2(before, after), ...rest.length ? { files: rest } : {} };
   } catch (e) {
     if (!(e instanceof BrokenFile))
       throw e;
