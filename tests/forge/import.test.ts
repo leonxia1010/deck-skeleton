@@ -536,7 +536,7 @@ const checked = (dir: string) => {
   return files;
 };
 const manage = (dir: string, ...ops: Raw[]) => {
-  const shown = new Shown();
+  const shown = new Shown(dir);
   for (const op of ops) expect(edit(dir, { file: "deck.forge", rev: editState(dir, shown).revs["deck.forge"]!, ...op } as Parameters<typeof edit>[1], shown).change).toBeTruthy();
 };
 
@@ -544,7 +544,7 @@ const only = (dir: string, ...kept: string[]) => manage(dir, ...Object.keys(read
 
 describe("在网页上给导入的版式改名", () => {
   const renamed = (dir: string, layout: string, value: string) => {
-    const shown = new Shown();
+    const shown = new Shown(dir);
     expect(edit(dir, { file: "deck.forge", rev: editState(dir, shown).revs["deck.forge"]!, layout, op: "rename", value }, shown).change?.op).toBe("rename");
   };
 
@@ -648,7 +648,7 @@ describe("PPTX 里的版式和 deck.forge 里的一样", () => {
     const whole = kept(layoutXml(files, EXTRAS));
     expect(whole).toEqual([1, 1, expect.any(Number)]);
     expect(kept(layoutXml(files, `${EXTRAS} 副本`))).toEqual(whole);
-    const shown = new Shown();
+    const shown = new Shown(dir);
     const grid = readJson(dir, "deck.forge").layouts[EXTRAS].zh.find((b: Raw) => b.name === "grid").id;
     edit(dir, { file: "deck.forge", rev: editState(dir, shown).revs["deck.forge"]!, layout: EXTRAS, lang: "zh", id: grid, op: "delete" }, shown);
     const thinner = checked(dir);

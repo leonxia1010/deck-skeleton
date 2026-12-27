@@ -176,6 +176,23 @@ describe("改方案里的东西", () => {
   }), 60_000);
 });
 
+describe("网页上的还是旧的，外面已经换了方案", () => {
+  test("照旧的改页面文件，不写进换上来的那个方案，说清页面是旧的；照着改那个方案自己的文件，写得进去", () => Service.use(async deck => {
+    for (const same of [true, false]) {
+      const { change } = await act(deck, "variant-add"), { n } = change.variants, beside = `pages/stores~${n}.forge`;
+      if (!same) deck.outside(beside, raw => raw.zh.blocks.push({ id: "extra", tbox: "多出来的一块", bbox: [100, 600, 300, 60] }));
+      const rev = await deck.rev(STORES), body = { rev, lang: "zh", op: "text", ...words("title", "在方案一上改的") };
+      expect(forge(deck.dir, "variant", "use", "stores", `${n}`).code).toBe(0);
+      const before = inside(deck.dir);
+      expect(await refused(deck.post("/api/edit", { file: STORES, ...body }))).toContain("页面上的还是旧的");
+      expect(inside(deck.dir)).toEqual(before);
+      await ok(deck.post("/api/edit", { file: FIRST, ...body }));
+      expect([titleOf(deck, STORES), titleOf(deck, FIRST)]).toEqual([JSON.parse(before["03-stores.forge"]!).zh.blocks[0].tbox, "在方案一上改的"]);
+      await act(deck, "variant-use", 1);
+    }
+  }), 60_000);
+});
+
 describe("整页的设置几个方案共用", () => {
   test("隐藏、节、切换、给谁看写进每个方案；撤销以后每个文件都和之前一样", () => Service.use(async deck => {
     await act(deck, "variant-add");

@@ -175,8 +175,10 @@ function dice(seed: number): (n: number) => number {
 }
 
 class Desk {
-  readonly shown = new Shown();
-  constructor(readonly dir: string) {}
+  readonly shown: Shown;
+  constructor(readonly dir: string) {
+    this.shown = new Shown(dir);
+  }
 
   do(file: string, op: string, more: Record<string, unknown>): string | null {
     const { revs, pages } = editState(this.dir, this.shown);
@@ -723,17 +725,17 @@ describe("页面文件不是产品自己的排法：改了再撤，文件逐字�
         const first = new Desk(dir).do(file, op, more)!, after = forge(dir), history = join(dir, "review", "changes.json");
         const forget = () => writeFileSync(history, JSON.stringify(JSON.parse(readFileSync(history, "utf8"), (key, value) => (key === "laid" ? undefined : value))));
         forget();
-        undo(dir, new Shown());
+        undo(dir, new Shown(dir));
         if (!Bun.deepEquals(forge(dir), before)) wrong.push(`${name}：撤销`);
         forget();
-        redo(dir, new Shown());
+        redo(dir, new Shown(dir));
         if (!Bun.deepEquals(forge(dir), after)) wrong.push(`${name}：重做`);
         for (const at of [dir, alone]) {
           const now = Object.keys(forge(at)).find(f => pageName(f) === "cover")!;
           expect(new Desk(at).do(file === DECK ? DECK : now, "text", { id: file === DECK ? "foot" : "title", value: "后来改的" })).toEqual(expect.any(String));
         }
         forget();
-        undo(dir, new Shown(), { id: first });
+        undo(dir, new Shown(dir), { id: first });
         if (!Bun.deepEquals(meant(dir), meant(alone))) wrong.push(`${name}：单独撤`);
       }
       expect(wrong).toEqual([]);

@@ -3,15 +3,19 @@ import { join } from "node:path";
 import { sha1, stamps } from "../deck/serve.ts";
 import type { Info } from "./build.ts";
 import { DECK_FILE, type Deck, type Raw } from "./deck.ts";
+import { revOf } from "./edit.ts";
 import { filesUsed } from "./uses.ts";
-import type { Group } from "./variants.ts";
+import { type Group, usesNow } from "./variants.ts";
 import { onDisk } from "./webfile.ts";
 
 export type Seen = { readonly revs: Readonly<Record<string, string>>; readonly files: Readonly<Record<string, string>>; readonly web: Readonly<Record<string, string>> };
 export type Drawn = Seen & { readonly pages: readonly string[]; readonly variants: Readonly<Record<string, Group>>; readonly frame: string };
 export type Beside = { readonly groups: Readonly<Record<string, Group>>; readonly raws: ReadonlyMap<string, Raw> };
 
-export const revsOf = (root: string, files: readonly string[]) => Object.fromEntries(files.map(file => [file, sha1(readFileSync(join(root, file)))]));
+export function revsOf(root: string, files: readonly string[]): Record<string, string> {
+  const uses = usesNow(root);
+  return Object.fromEntries(files.map(file => [file, revOf(file, readFileSync(join(root, file), "utf8"), uses)]));
+}
 
 export class Contents {
   private readonly known = new Map<string, { stamp: string; sha: string }>();

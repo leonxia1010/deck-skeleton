@@ -101,7 +101,7 @@ export class ForgeService {
   private drawing = Drawing.none;
   private readonly contents: Contents;
   private line: Promise<unknown> = Promise.resolve();
-  private readonly shown = new Shown();
+  private readonly shown: Shown;
   private readonly past: Past;
   private pending = false;
   private paused: Promise<unknown> = Promise.resolve();
@@ -114,6 +114,7 @@ export class ForgeService {
 
   constructor(readonly root: string, private readonly look: Look | null = null) {
     this.past = new Past(root);
+    this.shown = new Shown(root);
     this.lent = new Lent(root);
     this.contents = new Contents(root);
     this.review = join(root, "review");

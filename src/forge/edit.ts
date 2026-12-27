@@ -117,21 +117,28 @@ function placeOf(part: Part): string {
 const label = (part: Part, lang: string, id: string) => `${placeOf(part)} 的 ${lang} 里的块 ${id}`;
 const whereOf = (part: Part): Where => (part.kind === "page" ? { file: part.file } : part.kind === "master" ? { file: DECK_FILE } : { file: DECK_FILE, layout: part.name });
 
+export function revOf(file: string, text: string, uses: Uses): string {
+  const n = file === DECK_FILE ? 1 : placeAt(file, uses).n;
+  return n === 1 ? sha1(text) : `${sha1(text)}~${n}`;
+}
+
 export class Shown {
   private readonly texts = new Map<string, Map<string, string>>();
 
+  constructor(private readonly root: string) {}
+
   keep(file: string, text: string): string {
-    const rev = sha1(text), name = pageName(file);
-    const kept = this.texts.get(name) ?? new Map<string, string>();
+    const uses = usesNow(this.root), rev = revOf(file, text, uses), key = pageKey(file, uses);
+    const kept = this.texts.get(key) ?? new Map<string, string>();
     kept.delete(rev);
     kept.set(rev, text);
     if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
-    this.texts.set(name, kept);
+    this.texts.set(key, kept);
     return rev;
   }
 
   text(file: string, rev: string): string | undefined {
-    return this.texts.get(pageName(file))?.get(rev);
+    return this.texts.get(pageKey(file, usesNow(this.root)))?.get(rev);
   }
 
   held(): () => void {
