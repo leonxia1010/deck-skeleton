@@ -18,11 +18,15 @@ export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is:
     if (!sources.has(value)) sources.set(value, sources.size);
     return sources.get(value)!;
   }
+  const swapped = [...new Set([from, to].flatMap(page => [...page.style].filter(name => name.startsWith("--"))))];
+  const [leaving, arriving] = [from, to].map(page => new Map(swapped.map(name => [name, getComputedStyle(page).getPropertyValue(name)]))) as [Map<string, string>, Map<string, string>];
+  const coloursAt = (el: Element) => (from.contains(el) ? leaving : arriving);
+  const seen = (el: Element, text: string) => (swapped.length ? text.replace(/var\((--\w+)\)/g, (written, name) => coloursAt(el).get(name) ?? written) : text);
   function look(el: Element): string {
-    const said = (node: Element) => [...node.attributes].map(({ name, value }) => (name === "id" ? "" : `${name}=${name === "src" ? source(value) : value.replace(/url\(#[^)]+\)/g, "url(#)")}`));
+    const said = (node: Element) => [...node.attributes].map(({ name, value }) => (name === "id" ? "" : `${name}=${name === "src" ? source(value) : seen(el, value).replace(/url\(#[^)]+\)/g, "url(#)")}`));
     return [el.textContent, ...[...el.querySelectorAll("*")].map(node => [node.tagName, ...said(node)].join(" "))].join("\n");
   }
-  const css = (el: Element) => el.getAttribute("style") ?? "";
+  const css = (el: Element) => seen(el, el.getAttribute("style") ?? "");
 
   function sides(root: Element, present: Present): Side[] {
     return [...root.children].flatMap((el): Side[] => {
@@ -35,6 +39,7 @@ export function forgeMorph(from: HTMLElement, to: HTMLElement, was: Present, is:
 
   function copy(el: Element): HTMLElement {
     const made = el.cloneNode(true) as HTMLElement;
+    for (const [name, colour] of coloursAt(el)) made.style.setProperty(name, colour);
     for (const node of [made, ...made.querySelectorAll("*")]) {
       for (const name of ["data-id", "data-step", "data-for", "data-field", "data-master", "data-bg"]) node.removeAttribute(name);
       if (node.id) node.id += "z";

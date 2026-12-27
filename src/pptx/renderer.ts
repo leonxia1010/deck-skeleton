@@ -12,7 +12,7 @@ import { morphTransition, nameMorphs, type Scene } from "./morph.ts";
 import { addNext, EMU_PER_PT, emu, find, findAll, iter, make, sub } from "./oxml.ts";
 import { REL } from "./package.ts";
 import { loadDocument } from "./parser.ts";
-import { background, drawLayers, dropHidden } from "./masters.ts";
+import { background, drawLayers, dropHidden, on } from "./masters.ts";
 import { DEFAULT_FILES, DEFAULT_TEMPLATE, type Layout, Presentation, type Slide } from "./presentation.ts";
 import { osError } from "../oserror.ts";
 import { formatG, OSError, PythonTypeError, repr, str, truthy } from "../python.ts";
@@ -119,7 +119,7 @@ export function renderDocument(given: Document, output: string, baseDir: string,
     if (panel.page_start !== null) pageNumber = panel.page_start;
     const slide = presentation.addSlide(layoutOf(panel, index));
     if (layered && !panel.master) slide.root.setAttribute("showMasterSp", "0");
-    const scene = renderPanel(presentation, slide, panel, { ...root, slideNumber: index + 1, pageNumber });
+    const scene = renderPanel(presentation, slide, panel, { ...on(root, document.layouts[panel.layout ?? ""]), slideNumber: index + 1, pageNumber });
     if (!panel.hidden) scenes.push(scene);
     pageNumber += 1;
   });

@@ -1,4 +1,4 @@
-import { FACES, SCHEME_COLORS, type Theme, THEME_FONTS, type Typefaces } from "./theme.ts";
+import { type ColorMap, FACES, SCHEME_COLORS, type Theme, THEME_FONTS, type Typefaces } from "./theme.ts";
 
 export type Json = null | boolean | number | string | readonly Json[] | JsonObject;
 export type JsonObject = { readonly [key: string]: Json };
@@ -53,7 +53,7 @@ export type Section = Readonly<{ name: string; panels: number }>;
 export type { Theme };
 
 export type LayoutRef = string | Readonly<{ name: string; nth: number }>;
-export type Layer = Readonly<{ from: LayoutRef | null; bg_color: string | null; bg_image: string | null; master: boolean; as_is: boolean; blocks: readonly Block[] }>;
+export type Layer = Readonly<{ from: LayoutRef | null; color_map: ColorMap | null; bg_color: string | null; bg_image: string | null; master: boolean; as_is: boolean; blocks: readonly Block[] }>;
 
 export type Panel = Readonly<{
   title: string | null;
@@ -291,14 +291,16 @@ const layoutRef: Read<LayoutRef> = (value, loc) => {
   return { name: field(source, "name", loc, text, undefined), nth: field(source, "nth", loc, int, undefined) };
 };
 
-const LAYER_FIELDS = ["from", "bg_color", "bg_image", "master", "as_is", "blocks"];
+const colorMap: Read<ColorMap> = (value, loc) => named(object(value, loc), loc, SCHEME_COLORS, literal(SCHEME_COLORS));
+
+const LAYER_FIELDS = ["from", "color_map", "bg_color", "bg_image", "master", "as_is", "blocks"];
 
 const layer = (value: Json, loc: string, name: string | null = null): Layer => {
   const source = model(value, loc, "Layer");
   const unknown = Object.keys(source).find(key => !LAYER_FIELDS.includes(key));
   if (unknown !== undefined) throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   const at = <T>(key: string, read: Read<T>, fallback: T) => field(source, key, loc, read, fallback);
-  return { from: at("from", optional(layoutRef), name), bg_color: at("bg_color", optional(text), null), bg_image: at("bg_image", optional(text), null), master: at("master", bool, true), as_is: at("as_is", bool, false), blocks: at("blocks", listOf(object), []) };
+  return { from: at("from", optional(layoutRef), name), color_map: at("color_map", optional(colorMap), null), bg_color: at("bg_color", optional(text), null), bg_image: at("bg_image", optional(text), null), master: at("master", bool, true), as_is: at("as_is", bool, false), blocks: at("blocks", listOf(object), []) };
 };
 
 const layers: Read<Readonly<Record<string, Layer>>> = (value, loc) =>

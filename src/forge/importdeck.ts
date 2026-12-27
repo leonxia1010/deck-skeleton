@@ -118,6 +118,11 @@ export function readSource(path: string, given: string, lang: string): Source {
   return { presentation, slides: morphed(slides, names) };
 }
 
+export function layoutsOnPages({ presentation, slides }: Source): Set<string> {
+  const used = new Set(slides.map(slide => slide.layout));
+  return new Set(listed(presentation).flatMap(([layout, from]) => (used.has(layout.part) ? [refKey(from)] : [])));
+}
+
 export function importSlides(root: string, { presentation, slides }: Source, changedLayers: number, print: Say = line => console.log(line)): number {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
   const deck = JSON.parse(readFileSync(join(root, DECK_FILE), "utf8")) as Raw;
