@@ -105,7 +105,7 @@ function settingFaults({ fonts, favicon, pptx, output }: Raw): [value: string, w
   const files = [...(Array.isArray(fonts) ? fonts : []).map(font => ["字体", isRaw(font) ? font.file : null] as const), ["网页图标", favicon] as const, ["模板", isRaw(pptx) ? pptx.template : null] as const];
   const found = files.flatMap(([what, path]): [string, string][] => {
     if (typeof path !== "string" || !path || inAssets(path)) return [];
-    return [[path, leftBehind(what, path, `放进${what === "模板" && isOutside(path) ? "稿子目录" : " assets/"}，改掉 ${CONFIG_FILE} 里的路径`)]];
+    return [[path, leftBehind(what, path, `放进 assets/，改掉 ${CONFIG_FILE} 里的路径`)]];
   });
   if (typeof output === "string" && output && !FILE_NAME.test(output)) found.push([output, `${CONFIG_FILE} 的 output 写的 ${shown(output)} 不是文件名。写成 "store-plan" 这样，不带文件夹，再打包`]);
   return found;
