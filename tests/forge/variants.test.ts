@@ -261,3 +261,112 @@ describe("动整页的时候方案跟着", () => {
     expect(JSON.parse(deck.text(SECOND)).layout).toBe("旧名");
   }), 60_000);
 });
+
+describe("开着的网页问外面改了什么", () => {
+  test("AI 在外面加方案、改方案：回来的清单里有它，画的是方案里的字，页面自己不算改过", () => Service.use(async deck => {
+    const seen = (await deck.post("/api/since", {})).body.drawn;
+    writeFileSync(join(deck.dir, SECOND), deck.text(STORES));
+    const added = (await deck.post("/api/since", seen)).body;
+    expect(added.changed.map((c: any) => c.file)).toEqual([SECOND]);
+    expect(added.drawn.variants).toEqual({ [STORES]: { use: 1, all: [{ n: 1, file: STORES }, { n: 2, file: SECOND }] } });
+    expect(added.drawn.pages).toEqual(seen.pages);
+    deck.outside(SECOND, raw => say(raw, "外面写的方案"));
+    const told = (await deck.post("/api/since", added.drawn)).body;
+    expect(told.changed.map((c: any) => c.file)).toEqual([SECOND]);
+    expect(told.changed[0].secs[0]).toContain("外面写的方案");
+    expect(told.changed[0].secs[0]).toContain(`data-file="${SECOND}"`);
+    expect(told.changed[0].secs[0]).toContain('data-page="stores"');
+    writeFileSync(join(deck.dir, SECOND), "{ 写坏了");
+    const broken = (await deck.post("/api/since", told.drawn)).body;
+    expect(broken.changed).toEqual([]);
+    expect(broken.drawn.pages).toEqual(seen.pages);
+  }), 60_000);
+
+  test("在外面写的方案没写块的 id，拼装时补上", () => Service.use(async deck => {
+    const raw = JSON.parse(deck.text(STORES));
+    delete raw.zh.blocks[0].id;
+    delete raw.en.blocks[0].id;
+    writeFileSync(join(deck.dir, SECOND), JSON.stringify(raw, null, 2) + "\n");
+    await deck.post("/api/since", {});
+    expect(typeof deck.blocks(SECOND, "zh")[0]!.id).toBe("string");
+  }), 60_000);
+
+  test("还没保存的改动也按方案画", () => Service.use(async deck => {
+    await act(deck, "variant-add");
+    const drawn = await ok(deck.post("/api/preview", { file: SECOND, ops: [{ file: SECOND, rev: await deck.rev(SECOND), lang: "zh", op: "text", ...words("title", "还没保存的") }] }));
+    expect(drawn.secs[0]).toContain("还没保存的");
+    expect(titleOf(deck, SECOND)).not.toBe("还没保存的");
+  }), 60_000);
+});
+
+describe("批注和存档", () => {
+  const CLI_ENV = { ...process.env, CHROME: join(REPO, "tests", "fake-browser.ts") };
+  const note = async (deck: Service, thread: Record<string, unknown>) => {
+    const msgs = [{ by: "", ts: "2026-01-01T09:00:00.000Z", text: "标题改短" }];
+    const { rev } = (await deck.call("GET", "/api/review")).body;
+    const state = { v: 2, deck: "", all: [], choices: {}, pages: { stores: { marks: [{ id: "m1", kind: "el", lang: "zh", quote: "", at: { e: "title", text: "" }, msgs, ...thread }] } } };
+    expect((await deck.call("PUT", "/api/review", { state, md: "# 批注\n", rev })).status).toBe(200);
+    return (await ok(deck.post("/api/ask", { id: "m1", msgs }))).ask.id as string;
+  };
+
+  test("批注按页名记着：换方案、删方案以后都还在", () => Service.use(async deck => {
+    await act(deck, "variant-add");
+    await note(deck, {});
+    const kept = async () => (await deck.call("GET", "/api/review")).body.state.pages.stores.marks.map((m: any) => m.id);
+    await act(deck, "variant-use", 2);
+    expect(await kept()).toEqual(["m1"]);
+    await act(deck, "variant-del", 1);
+    expect(await kept()).toEqual(["m1"]);
+  }), 60_000);
+
+  test("看着方案 2 写的话，交给 AI 时写明改哪个文件；AI 改完，撤销改回去", () => Service.use(async deck => {
+    await act(deck, "variant-add");
+    const before = inside(deck.dir), id = await note(deck, { variant: 2 });
+    const proc = Bun.spawn([process.execPath, CLI, "wait", "--by", "AI", deck.dir], { cwd: deck.dir, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: CLI_ENV });
+    const brief = await new Response(proc.stdout).text();
+    expect(await proc.exited).toBe(0);
+    expect(brief).toContain(`第 3 页 stores 的方案 2（${SECOND}）`);
+    expect(brief).toContain("放映和导出用的是方案 1");
+    deck.outside(SECOND, raw => say(raw, "短标题"));
+    const said = forge(deck.dir, "reply", id, "改短了", deck.dir);
+    expect(said.err).toBe("");
+    expect(said.out).toContain("stores 的方案 2 zh 块 title");
+    const ask = (await deck.call("GET", "/api/review")).body.ai.asks[0];
+    expect(ask.did[0]).toMatchObject({ page: "stores", variant: 2, block: "title", new: "短标题" });
+    await ok(deck.post("/api/undo", { ask: id }));
+    expect(inside(deck.dir)).toEqual(before);
+  }), 60_000);
+
+  test("存档里带着方案；整份退回，方案和正在用哪个都回到那时，撤销退回再回来", () => Service.use(async deck => {
+    await act(deck, "variant-add");
+    deck.outside(SECOND, raw => say(raw, "存过的方案"));
+    await act(deck, "variant-use", 2);
+    await deck.post("/api/since", {});
+    const then = inside(deck.dir), archive = (await deck.call("GET", "/api/archives")).body.timeline[0];
+    await act(deck, "variant-use", 1);
+    await act(deck, "variant-del", 2);
+    const later = inside(deck.dir);
+    const differs = (await deck.call("GET", `/api/archive/compare?id=${archive.id}`)).body;
+    expect(differs.pages).toContain("stores");
+    await ok(deck.post("/api/archive/restore", { id: archive.id }));
+    expect(inside(deck.dir)).toEqual(then);
+    await undo(deck);
+    expect(inside(deck.dir)).toEqual(later);
+  }, ownRepo), 60_000);
+
+  test("只改了没在用的方案，存档的单子上写的是方案，不算哪一页改过", () => Service.use(async deck => {
+    await act(deck, "variant-add");
+    await deck.post("/api/since", {});
+    deck.outside(SECOND, raw => say(raw, "只改方案"));
+    await deck.post("/api/since", {});
+    expect((await deck.call("GET", "/api/archives")).body.timeline[0]).toMatchObject({ pages: [], other: ["没在用的方案"] });
+  }, ownRepo), 60_000);
+});
+
+test("没有方案的稿子拼装以后，不会多出方案文件", () => {
+  const dir = tempDir("forge-variants-");
+  copyDemo(dir);
+  const before = inside(dir);
+  forge(dir, "build");
+  expect(Object.keys(inside(dir))).toEqual(Object.keys(before));
+});

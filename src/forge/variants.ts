@@ -23,6 +23,11 @@ export const recordOf = (page: string): string => `${DIR}${page}~.json`;
 export const variantFile = (page: string, n: number): string => `${DIR}${LEADS.test(page) ? "0-" : ""}${page}~${n}.forge`;
 export const keyOf = (page: string, n: number): string => (n === 1 ? page : `${page}~${n}`);
 
+export function placeOfKey(key: string): { page: string; n: number } | null {
+  const found = /^(.+)~([1-9][0-9]*)$/.exec(key);
+  return found && { page: found[1]!, n: Number(found[2]) };
+}
+
 export function variantIn(file: string): { page: string; n: number } | null {
   const found = NAMED.exec(file);
   return found && { page: found[1]!, n: Number(found[2]) };

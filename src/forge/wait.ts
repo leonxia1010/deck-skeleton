@@ -8,6 +8,7 @@ import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
 import { bookNow, pageIn, walk } from "./edit.ts";
 import { pagesNow } from "./pages.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
+import { type Group, groupsNow, keyOf } from "./variants.ts";
 import { snapshot, worked } from "./worked.ts";
 
 const POLL_MS = 300;
@@ -26,8 +27,8 @@ const quotedName = (by: string) => (/^[\w-]+$/.test(by) ? by : `'${by.replaceAll
 
 type Seen = { where: string; words: string };
 
-function blockIn(root: string, ask: Ask, id: string): Seen | null {
-  const book = bookNow(root), deck = book.get("")!.raw, page = ask.page === null ? undefined : pageIn(book, ask.page);
+function blockIn(root: string, ask: Ask, id: string, group: Group | undefined): Seen | null {
+  const book = bookNow(root), deck = book.get("")!.raw, page = ask.page === null ? undefined : book.get(keyOf(ask.page, seenIn(ask, group)?.n ?? 1)) ?? pageIn(book, ask.page);
   const within = (list: unknown) => walk(Array.isArray(list) ? (list as Raw[]) : []).find(b => b.id === id);
   const side = (holder: unknown, lang: string) => (typeof holder === "object" && holder !== null ? (holder as Raw)[lang] : undefined);
   const { lang } = ask.thread, own = page && within(side(side(page.raw, lang), "blocks"));
@@ -39,16 +40,19 @@ function blockIn(root: string, ask: Ask, id: string): Seen | null {
   return null;
 }
 
+const seenIn = (ask: Ask, group: Group | undefined) => group?.all.find(v => v.n === ask.thread.variant) ?? group?.all.find(v => v.n === group.use);
+
 function placeOf(root: string, ask: Ask): string[] {
   const { thread } = ask, files = pagesNow(root);
-  const names = files.map(pageName), n = ask.page === null ? -1 : names.indexOf(ask.page);
-  const page = ask.page === null ? "整份稿子" : n < 0 ? `页面 ${oneLine(ask.page)}（现在的稿子里没有这一页了）` : `第 ${n + 1} 页 ${ask.page}（${files[n]}）`;
-  const seen = thread.at ? blockIn(root, ask, thread.at.e) : null;
+  const names = files.map(pageName), n = ask.page === null ? -1 : names.indexOf(ask.page), group = groupsNow(root, files)[files[n] ?? ""], seat = seenIn(ask, group);
+  const page = ask.page === null ? "整份稿子" : n < 0 ? `页面 ${oneLine(ask.page)}（现在的稿子里没有这一页了）` : `第 ${n + 1} 页 ${ask.page}${seat ? ` 的方案 ${seat.n}` : ""}（${seat?.file ?? files[n]}）`;
+  const seen = thread.at ? blockIn(root, ask, thread.at.e, group) : null;
   const area = thread.area && `一块区域 ${JSON.stringify(thread.area)}`;
   const spot = thread.at ? seen?.where ?? `块 ${oneLine(thread.at.e)}（现在的稿子里找不到这一块了）` : area ?? (ask.page === null ? null : "整页");
   const words = seen?.words || thread.at?.text;
   return [
     `在哪：${page}${spot ? `，${spot}` : ""}。用户看的是 ${oneLine(thread.lang)}`,
+    ...(group ? [`这一页有 ${group.all.length} 个方案，放映和导出用的是方案 ${group.use}：${group.all.map(v => `方案 ${v.n} 是 ${v.file}`).join("，")}`] : []),
     ...(words ? [`这一块的原文：${indented(words)}`] : []),
     ...(thread.quote ? [`用户选中的字：${indented(thread.quote)}`] : []),
   ];
@@ -143,7 +147,7 @@ function changedLines(done: Done): string[] {
   const did = didIn(done.patch), clip = (s: string) => (oneLine(s).length > 40 ? oneLine(s).slice(0, 40) + "…" : oneLine(s));
   if (!did.length) return ["记下来了：这一句没有改稿子"];
   return ["记下来了，这一句改了：", ...did.map(d =>
-    `  - ${[d.page ?? (d.layout === null ? DECK_FILE : `版式「${d.layout}」`), d.lang, d.block && `块 ${d.block}`, d.what].filter(Boolean).join(" ")}${d.old || d.new ? `：「${clip(d.old)}」→「${clip(d.new)}」` : ""}`)];
+    `  - ${[d.page === null ? null : d.page + (d.variant ? ` 的方案 ${d.variant}` : ""), d.page === null && (d.layout === null ? DECK_FILE : `版式「${d.layout}」`), d.lang, d.block && `块 ${d.block}`, d.what].filter(Boolean).join(" ")}${d.old || d.new ? `：「${clip(d.old)}」→「${clip(d.new)}」` : ""}`)];
 }
 
 export function reply(root: string, id: string, said: string, by: string | undefined, failed: boolean, self: Self): void {
