@@ -191,7 +191,7 @@ describe("forge 画成网页：图表", () => {
       expect(cut("line", { min: 0, max: 20 }, WIDE).pieces).toEqual([]);
     });
 
-    test("画不出来的点不带标记也不标数，和 PowerPoint 一样；画得出来的照旧", () => {
+    test("画不出来的点不带标记也不标数，画得出来的照旧", () => {
       const seen = (type: string) => { const { written } = cut(type, { min: 0, max: 20 }, [5, 33, -12, 7, 20, 9]); return [5, 33, -12, 7, 9].filter(value => written.includes(`${value}`)); };
       expect([seen("line"), seen("area")]).toEqual([[5, 7, 9], [5, 7, 9]]);
       expect(cut("line", { min: 0, max: 20 }, VALUES).marks).toBe(4);
