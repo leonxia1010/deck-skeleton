@@ -6,7 +6,7 @@ import { expandBlocks } from "../../pptx/macros.ts";
 import { DEFAULT_TEMPLATE, Presentation } from "../../pptx/presentation.ts";
 import { prepareTemplate, scheme } from "../../pptx/renderer.ts";
 import { type Block, type Document, dumpDocument, dumpPanel, ForgeError, type JsonObject, type Layer } from "../../pptx/schema.ts";
-import { readTheme, SCHEME_COLORS } from "../../pptx/theme.ts";
+import { readTheme, SCHEME_COLORS, seenThrough } from "../../pptx/theme.ts";
 import { truthy } from "../../python.ts";
 import { TRANSITIONS } from "../motion.ts";
 import { dataUri, renderBlocks, type Web } from "./blocks.ts";
@@ -37,10 +37,11 @@ function deckLook(document: Document): Look {
   return { scheme: colors, latin: minor.latin || "Arial", ea: minor.ea || DEFAULT_EAST_ASIAN };
 }
 
+const variables = ({ scheme }: Look, names: readonly string[]): string[] => SCHEME_COLORS.filter(name => names.includes(name)).map(name => `--${name}:#${scheme[name] ?? "000000"}`);
+
 function css(document: Document, look: Look): string {
-  const variables = SCHEME_COLORS.map(name => `--${name}:#${look.scheme[name] ?? "000000"}`).join(";");
   return [
-    `.slide{position:relative;width:${px(document.width)};height:${px(document.height)};overflow:hidden;background:var(--bg1);font-kerning:none;text-spacing-trim:space-all;-webkit-font-smoothing:antialiased;${variables}}`,
+    `.slide{position:relative;width:${px(document.width)};height:${px(document.height)};overflow:hidden;background:var(--bg1);font-kerning:none;text-spacing-trim:space-all;-webkit-font-smoothing:antialiased;${variables(look, SCHEME_COLORS).join(";")}}`,
     ".slide *{box-sizing:border-box;margin:0;padding:0}",
     ".slide .b{position:absolute}",
     ".slide svg.g{position:absolute;left:0;top:0;overflow:visible}",
@@ -80,15 +81,16 @@ function picture(source: string, document: Document, ctx: Context, web: Web): st
   return `<img alt="" data-bg src="${escapeHtml(web.assetUrl(path))}" style="position:absolute;left:0;top:0;width:${px(document.width)};height:${px(document.height)};max-width:none;pointer-events:none">`;
 }
 
-function section(document: Document, index: number, look: Look, options: WebOptions, warnings: string[]): string {
+function section(document: Document, index: number, usual: Look, options: WebOptions, warnings: string[]): string {
   const panel = document.panels[index];
   if (panel === undefined) throw new ForgeError(`panel ${index + 1} does not exist; the document has ${document.panels.length}`);
+  const layout = panel.layout === null ? null : (document.layouts[panel.layout] ?? null);
+  const look: Look = { ...usual, scheme: seenThrough(usual.scheme, layout?.color_map) };
   const env: RenderEnv = { baseDir: options.baseDir, assetDirs: options.assetDirs ?? [], deckRoot: options.baseDir, slideWidth: document.width, slideHeight: document.height, warnings, placed: [], scheme: look.scheme };
   const root = child(rootContext(env), dumpDocument(document));
   const ctx = child({ ...root, slideNumber: index + 1, pageNumber: pageNumbers(document)[index]! }, dumpPanel(panel));
   const web: Web = { look, assetUrl: options.assetUrl ?? dataUri, ids: { next: 0 }, prefix: `${options.prefix ?? "f"}${index + 1}-`, mirror: [1, 1], spare: options.spare ?? {} };
   const macroWarning = (path: string, message: string) => warnings.push(`[slide ${index + 1}] ${path}: ${message}`);
-  const layout = panel.layout === null ? null : (document.layouts[panel.layout] ?? null);
   const layer = (blocks: readonly Block[], marks: JsonObject, path: string) =>
     renderBlocks(expandBlocks(blocks.map(block => ({ ...block, _master: true, ...(options.marks ? marks : {}) })), macroWarning, path), child(ctx, {}, path), web);
   const under = panel.master ? [document.master && (layout?.master ?? true) ? layer(document.master.blocks, {}, "master") : "", layout ? layer(layout.blocks, { _layout: panel.layout }, `layouts/${panel.layout}`) : ""] : [];
@@ -104,7 +106,7 @@ function section(document: Document, index: number, look: Look, options: WebOpti
   if (panel.hidden) attributes.push("data-hidden");
   const effect = panel.transition?.effect;
   if (typeof effect === "string" && (TRANSITIONS as readonly string[]).includes(effect)) attributes.push(`data-transition="${effect}"`);
-  const style = background(ground?.bg_color ?? null, ctx);
+  const style = [...variables(look, Object.keys(layout?.color_map ?? {})), background(ground?.bg_color ?? null, ctx)].filter(Boolean).join(";");
   return `<section ${attributes.join(" ")}${style ? ` style="${escapeHtml(style)}"` : ""}>${body}</section>`;
 }
 

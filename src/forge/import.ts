@@ -5,15 +5,15 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
-import { type Kept, type Layer as Read, type LayerImage, readPart, type Slot } from "../pptx/layer.ts";
-import { firstMaster, nonVisual, topShapes } from "../pptx/masters.ts";
+import { type Kept, type Layer as Read, type LayerImage, nonVisual as labelOf, readPart, type Slot } from "../pptx/layer.ts";
+import { core, firstMaster, nonVisual, shapeId, swapOn, topShapes } from "../pptx/masters.ts";
 import { EMU_PER_PT, find } from "../pptx/oxml.ts";
 import { type PartName, REL } from "../pptx/package.ts";
 import type { Layout, Presentation } from "../pptx/presentation.ts";
 import { ForgeError } from "../pptx/schema.ts";
 import { openTemplate, slimTemplate, type Template } from "../pptx/template.ts";
-import { readTheme, SCHEME_COLORS, scriptFace, type Theme, THEME_FONTS, type Typefaces } from "../pptx/theme.ts";
-import { DECK_FILE, type Deck, type From, type Json, layersOf, loadDeck, type Page, type Raw, save } from "./deck.ts";
+import { type ColorMap, readTheme, SCHEME_COLORS, scriptFace, type Theme, THEME_FONTS, type Typefaces } from "../pptx/theme.ts";
+import { DECK_FILE, type Deck, type From, type Json, type Layer, layersOf, loadDeck, type Page, type Raw, save } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { pageOf, variantFiles, variantIn } from "./variants.ts";
 
@@ -21,7 +21,7 @@ const NEEDED = "母版、版式和它们用的图、字体";
 const LEFT_OUT = "原稿的页、只有页用到的图、备注、作者这类信息";
 
 type Say = (line: string) => void;
-type Piece = { name: string | null; from: From | null; alias: string | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Raw[]; kept: Kept[]; warnings: string[]; images: Map<string, LayerImage>; pageNumber: Slot | null };
+type Piece = { name: string | null; from: From | null; alias: string | null; colorMap: ColorMap | null; repainted: boolean; bg: string | null; bgImage: string | null; master: boolean; blocks: Raw[]; kept: Kept[]; warnings: string[]; images: Map<string, LayerImage>; pageNumber: Slot | null };
 type Change = { label: string; gone: number; added: number; mine: string[]; piece: Piece | undefined; dropped: boolean; fresh: boolean };
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -127,17 +127,33 @@ export function listed(presentation: Presentation): [Layout, From][] {
 }
 
 function piece(read: Read, name: string | null, master: boolean, from: From | null = null): Piece {
-  return { name, from, alias: null, bg: read.bg, bgImage: read.bgImage, master, blocks: read.blocks as Raw[], kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
+  return { name, from, alias: null, colorMap: null, repainted: false, bg: read.bg, bgImage: read.bgImage, master, blocks: read.blocks as Raw[], kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
 }
 
-function layoutPiece(presentation: Presentation, layout: Layout, from: From, theme: Theme): Piece {
+function fixedNames(presentation: Presentation, master: PartName, usual: Read, swapped: Read): string[] {
+  const names = new Map(topShapes(presentation.pkg.xml(master).documentElement!).map(shape => [shapeId(shape), labelOf(core(shape)).name || "没有名字的形状"]));
+  return [...new Set(usual.blocks.flatMap((block, k) => (isDeepStrictEqual(block, swapped.blocks[k]) ? [] : [names.get(block.from as number)!])))];
+}
+
+function layoutPiece(presentation: Presentation, layout: Layout, from: From, theme: Theme, mapped = true): Piece {
   const where = `模板版式「${layout.name}」${typeof from === "string" ? "" : `（同名的第 ${from.nth} 个）`}`;
   const own = presentation.pkg.related(layout.part, REL.slideMaster)[0]!;
   const showsMaster = presentation.pkg.xml(layout.part).documentElement!.getAttribute("showMasterSp") !== "0";
-  const read = readPart(presentation, layout.part, where, theme);
-  if (own === firstMaster(presentation)) return piece(read, layout.name, showsMaster, from);
-  const parent = readPart(presentation, own, `${where}所在的另一个母版`, theme);
-  const out = piece(read, layout.name, false, from);
+  const swap = mapped ? swapOn(presentation, layout.part) : null, on = mapped ? layout.part : own, first = own === firstMaster(presentation);
+  const read = readPart(presentation, layout.part, where, theme, on);
+  const out = piece(read, layout.name, first && showsMaster, from);
+  if (swap && Object.keys(swap.map).length) out.colorMap = swap.map;
+  if (swap?.lost.length) out.warnings.push(`${where}把主题色 ${swap.lost.map(name => `#${name}`).join("、")} 换成了母版没有的颜色，稿子里写不出来。在这个版式和用它的页上，自己加的块别用${swap.lost.length > 1 ? "这几个颜色" : "这个颜色"}：网页和 PPTX 会不一样`);
+  if (first && !swap) return out;
+  const parent = readPart(presentation, own, first ? "模板母版" : `${where}所在的另一个母版`, theme, on);
+  if (first) {
+    const usual = readPart(presentation, own, "模板母版", theme), fixed = showsMaster ? fixedNames(presentation, own, usual, parent) : [];
+    out.repainted = read.bg === null && read.bgImage === null && parent.bg !== usual.bg;
+    if (out.repainted) out.bg = parent.bg;
+    if (fixed.length) out.warnings.push(`${where}把主题色换了用法（多半是深浅对调）。母版上的${fixed.map(name => `「${name}」`).join("、")}是定死的颜色，在这个版式上不跟着换`);
+    return out;
+  }
+  out.repainted = swap !== null;
   const ground = read.bg !== null || read.bgImage !== null ? read : parent;
   out.bg = ground.bg;
   out.bgImage = ground.bgImage;
@@ -159,12 +175,10 @@ export function untouched(deck: Deck, template: string): string[] {
   const slots = new Map(
     listed(presentation)
       .filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement!).every(shape => nonVisual(shape).hidden))
-      .map(([layout, from]) => [refKey(from), layoutPiece(presentation, layout, from, theme)]),
+      .map(([layout, from]) => [refKey(from), [true, ...(swapOn(presentation, layout.part) ? [false] : [])].map(mapped => layoutPiece(presentation, layout, from, theme, mapped)).filter(p => !p.repainted)]),
   );
-  return [...deck.layouts].flatMap(([name, layer]) => {
-    const p = layer.from && slots.get(refKey(layer.from));
-    return p && isDeepStrictEqual([layer.bg, layer.bgImage, layer.master, ...deck.langs.map(l => bareIds(layer.blocks.get(l)! as Raw[]))], [p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]) ? [name] : [];
-  });
+  const same = (layer: Layer, p: Piece) => isDeepStrictEqual([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map(l => bareIds(layer.blocks.get(l)! as Raw[]))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
+  return [...deck.layouts].flatMap(([name, layer]) => (layer.from && slots.get(refKey(layer.from))?.some(p => same(layer, p)) ? [name] : []));
 }
 
 function pagesBeside(root: string): Page[] {
@@ -211,6 +225,8 @@ function merged(old: Json | undefined, fresh: Piece | undefined, langs: readonly
   const out: Raw = {};
   const from = fresh ? (fresh.from ?? undefined) : before.from;
   if (from !== undefined) out.from = from;
+  const colorMap = fresh ? fresh.colorMap : (before.color_map ?? null);
+  if (colorMap !== null) out.color_map = colorMap;
   const bg = fresh ? fresh.bg : before.bg_color;
   if (typeof bg === "string") out.bg_color = bg;
   const image = fresh ? fresh.bgImage : before.bg_image;
@@ -287,6 +303,12 @@ function slotText(label: string, slot: Slot): string {
   return `${label}里在 [${slot.bbox!.join(", ")}]${slot.size ? `，${slot.size}pt` : ""}`;
 }
 
+function turned(name: string, before: Json | undefined, now: Raw, deck: Deck): string[] {
+  const pages = deck.pages.filter(page => page.layout === name).map(called);
+  if (!isRaw(before) || !pages.length || isDeepStrictEqual(before.color_map ?? null, now.color_map ?? null)) return [];
+  return [`版式「${name}」的主题色换了用法（多半是深浅对调），用它的页跟着变：${pages.join("、")}。写主题色名字的块会变，写死颜色的块不变，逐页看一遍`];
+}
+
 export function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line), ownCopy = false): number {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
   const own = loadDeck(root, true), deck: Deck = { ...own, pages: [...own.pages, ...pagesBeside(root)] };
@@ -327,10 +349,12 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
     else c.dropped = true;
   }
   const again = deck.imported !== null;
+  const turning = again ? Object.entries(nextLayouts).flatMap(([name, layer]) => turned(name, oldLayouts[name], layer as Raw, deck)) : [];
   if (again && !replace) {
     say(`${DECK_FILE} 已经导入过模板。这次的模板${[markOf(slim), markOf(whole)].includes(deck.imported!) ? "和上次一样" : "和上次不一样"}。加 --replace 会这样换：`);
     for (const c of changes) if (c.piece || c.dropped || c.gone) say(`  ${c.label}：${c.fresh ? "新加，" : ""}${c.gone ? `换掉来自模板的 ${c.gone} 块，` : ""}${c.piece ? (c.fresh ? (c.added ? `搬 ${c.added} 块` : "没有要搬的块") : c.added || c.gone ? `换上 ${c.added} 块` : "没有要换的块") : c.dropped ? "新模板里没有，这个版式拿掉" : "新模板里没有，不换上新的"}${c.mine.length ? `；留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : ""}`);
     say("  主题色、主题字体、画布照新模板改");
+    for (const line of turning) say(`  ${line}`);
     say("没写任何文件。确认要换，加 --replace 再跑一次");
     return 0;
   }
@@ -373,7 +397,7 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   if (JSON.stringify(json) !== before) writeFileSync(join(root, "deck.json"), formatForge(json));
   save(deck, [DECK_FILE, ...moved.map(p => `pages/${p.file}`)]);
   report(given, width, height, theme, all, changes, again, moved, missing.map(p => `${called(p)}（${pages.get(p.file)}）`), hadLayouts, say);
-  for (const line of [...dropped, ...textDefaults(presentation)]) say(`注意，${line}`);
+  for (const line of [...turning, ...dropped, ...textDefaults(presentation)]) say(`注意，${line}`);
   if (spare > 0 && ownCopy) say(`${given} 从 ${sizeText(whole.length)} 变成了 ${sizeText(slim.length)}。只留了转 PPTX 用得到的${NEEDED}，没留${LEFT_OUT}。整份原稿请自己留好`);
   else if (spare > 0 && inside(root, path)) say(`${given} 里有 ${sizeText(spare)} 是转 PPTX 用不到的：${LEFT_OUT}。文件没动。要去掉，跑 bun skeleton/cli.js slim-template`);
   if (macros) say(`${given} 里有宏（能自动运行的小程序）。宏没搬进稿子，转出的 PPTX 里也没有`);
@@ -408,7 +432,7 @@ function report(given: string, width: number, height: number, theme: Theme, all:
     const p = c.piece;
     const mine = c.mine.length ? `留下自己加的 ${c.mine.length} 块（${c.mine.join("、")}）` : "";
     if (p) {
-      const parts = [again && c.fresh ? "新加的" : "", p.bg ? `底色 ${p.bg}` : "", p.bgImage ? `底图 ${p.bgImage}` : "", p.name !== null && !p.master ? "不显示母版" : "", p.kept.length && p.kept.length === p.blocks.length ? "" : moving(p.blocks.length - p.kept.length), p.kept.length ? `原件 ${p.kept.length} 个` : ""].filter(Boolean);
+      const parts = [again && c.fresh ? "新加的" : "", p.colorMap ? "主题色换了用法" : "", p.bg ? `底色 ${p.bg}` : "", p.bgImage ? `底图 ${p.bgImage}` : "", p.name !== null && !p.master ? "不显示母版" : "", p.kept.length && p.kept.length === p.blocks.length ? "" : moving(p.blocks.length - p.kept.length), p.kept.length ? `原件 ${p.kept.length} 个` : ""].filter(Boolean);
       say(`${c.label}：${parts.join("，")}${again && c.gone ? `；换掉了上次导入的 ${c.gone} 块` : ""}${mine ? `；${mine}` : ""}`);
       if (p.alias !== null) say(`${typeof p.from === "string" ? `已经有叫「${p.alias}」的版式，模板里的这个` : `模板里不止一个版式叫「${p.alias}」，第 ${p.from!.nth} 个`}导入后改叫「${p.name}」`);
     } else if (c.dropped) say(`${c.label}：新模板里没有，这个版式拿掉了`);

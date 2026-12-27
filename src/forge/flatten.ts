@@ -38,7 +38,7 @@ export function flatten(deck: Deck, lang: string, view: Seen | null, editing = f
   const size = [deck.width, deck.height] as const;
   const placed = (list: readonly Raw[]) => list.flatMap(b => onPage(b, size, off => (!view || view.parked ? [{ ...off, _off: true }] : [])));
   const blocks = (list: readonly Block[], file: string) => (expandTree(placed(view ? keep(list, view.audience) : list), deck.styles, blockWhere(file, lang)) as Raw[]).map(b => asPicture(deck, b, editing));
-  const layer = (l: Layer, where: string, name: string | null): Raw => ({ ...(l.from === name ? {} : { from: l.from }), ...(l.bg === null ? {} : { bg_color: l.bg }), ...(l.bgImage === null ? {} : { bg_image: l.bgImage }), ...(l.master ? {} : { master: false }), blocks: blocks(l.blocks.get(lang)!, where).map(still) });
+  const layer = (l: Layer, where: string, name: string | null): Raw => ({ ...(l.from === name ? {} : { from: l.from }), ...(l.colorMap === null ? {} : { color_map: l.colorMap }), ...(l.bg === null ? {} : { bg_color: l.bg }), ...(l.bgImage === null ? {} : { bg_image: l.bgImage }), ...(l.master ? {} : { master: false }), blocks: blocks(l.blocks.get(lang)!, where).map(still) });
   doc.master = layer(deck.master, `${DECK_FILE} 的 master`, null);
   if (deck.layouts.size) doc.layouts = Object.fromEntries([...deck.layouts].map(([name, l]) => [name, layer(l, `${DECK_FILE} 的 layouts.${name}`, name)]));
   const seen = (p: Page) => !view || (!p.hidden && shown(p.for, view.audience)), pages = deck.pages.filter(seen), sections = view ? sectionsFor(deck.pages, seen, lang) : [];

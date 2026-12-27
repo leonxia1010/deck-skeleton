@@ -9,6 +9,7 @@ export type SchemeColor = (typeof SCHEME_COLORS)[number];
 export type ThemeFont = (typeof THEME_FONTS)[number];
 export type Face = (typeof FACES)[number];
 export type SchemeRgb = Readonly<Partial<Record<SchemeColor, string>>>;
+export type ColorMap = Readonly<Partial<Record<SchemeColor, SchemeColor>>>;
 export type Typefaces = Readonly<Partial<Record<Face, string>>>;
 export type Theme = Readonly<{ colors: SchemeRgb; fonts: Readonly<Partial<Record<ThemeFont, Typefaces>>> }>;
 
@@ -19,6 +20,22 @@ const FACE_TAG: Readonly<Record<Face, Tag>> = { latin: "a:latin", ea: "a:ea" };
 
 export class ThemeError extends Error {
   override name = "ThemeError";
+}
+
+export type Swap = Readonly<{ slots: Element; map: ColorMap; lost: readonly SchemeColor[] }>;
+
+export const slotOf = (map: Element | undefined, name: SchemeColor): string => map?.getAttribute(name) || STANDARD_SLOT[name] || name;
+
+export function swapIn(root: Element, usual: Element | undefined): Swap | null {
+  const override = find(root, "p:clrMapOvr"), slots = override && find(override, "a:overrideClrMapping");
+  const changed = slots ? SCHEME_COLORS.filter(name => slotOf(slots, name) !== slotOf(usual, name)) : [];
+  if (!slots || !changed.length) return null;
+  const shown = changed.map(name => [name, SCHEME_COLORS.find(other => slotOf(usual, other) === slotOf(slots, name))] as const);
+  return { slots, map: Object.fromEntries(shown.filter(([, other]) => other)), lost: shown.flatMap(([name, other]) => (other ? [] : [name])) };
+}
+
+export function seenThrough(colors: SchemeRgb, map: ColorMap | null | undefined): SchemeRgb {
+  return map ? { ...colors, ...Object.fromEntries(Object.entries(map).map(([name, other]) => [name, colors[other]])) } : colors;
 }
 
 type Master = Readonly<{ part: PartName; slot: (name: SchemeColor) => Element | undefined; font: (name: ThemeFont) => Element | undefined }>;
@@ -37,7 +54,7 @@ function masters(pkg: Package, main: PartName): Master[] {
     const fonts = find(elementsOfTheme, "a:fontScheme");
     return {
       part: master,
-      slot: name => colors && find(colors, `a:${map?.getAttribute(name) || STANDARD_SLOT[name] || name}`),
+      slot: name => colors && find(colors, `a:${slotOf(map, name)}`),
       font: name => fonts && find(fonts, FONT_TAG[name]),
     };
   });
@@ -54,14 +71,22 @@ function rgbIn(slot: Element): string | undefined {
   return value && /^[0-9A-Fa-f]{6}$/.test(value) ? value.toUpperCase() : undefined;
 }
 
+function colorsBy(slot: (name: SchemeColor) => Element | undefined): SchemeRgb {
+  return Object.fromEntries(
+    SCHEME_COLORS.flatMap(name => {
+      const element = slot(name), rgb = element && rgbIn(element);
+      return rgb ? [[name, rgb]] : [];
+    }),
+  );
+}
+
+export function colorsIn(scheme: Element | undefined, map: Element): SchemeRgb {
+  return colorsBy(name => scheme && find(scheme, `a:${slotOf(map, name)}`));
+}
+
 export function readTheme(pkg: Package, main: PartName, master?: PartName): Theme {
   const { slot, font } = masterIn(pkg, main, master);
-  const colors: Partial<Record<SchemeColor, string>> = {};
-  for (const name of SCHEME_COLORS) {
-    const element = slot(name);
-    const rgb = element && rgbIn(element);
-    if (rgb) colors[name] = rgb;
-  }
+  const colors = colorsBy(slot);
   const fonts: Partial<Record<ThemeFont, Typefaces>> = {};
   for (const name of THEME_FONTS) {
     const element = font(name);
