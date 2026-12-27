@@ -40,7 +40,6 @@ describe.skipIf(!!SKIP.真的对照)("把版式和原模板对照", () => {
   test("导入后没动过的稿子：每个版式都比过，一个都不点名", async () => {
     const { dir, template } = deck(), found = await compareTemplate(template, dir, OFFICE!);
     expect(found).toHaveLength(11);
-    console.log("没动过的稿子，每个版式的分：", found.map(f => ("why" in f ? f.why : `${f.thick}/${f.patch}`)).join(" "));
     expect(found.filter(f => "why" in f)).toEqual([]);
     expect(named(found)).toEqual([]);
   });
@@ -53,7 +52,6 @@ describe.skipIf(!!SKIP.真的对照)("把版式和原模板对照", () => {
     });
     const [one, ...rest] = named(await compareTemplate(template, dir, OFFICE!));
     expect([one!.name, rest]).toEqual([BRAND, []]);
-    console.log("挪了 5% 的版式：", JSON.stringify(one));
     const image = new Uint8Array(readFileSync(join(dir, one!.image!))), all = pixels(image), width = new DataView(image.buffer).getUint32(16), gap = (width - 3 * 1920) / 2;
     for (const panel of [0, 1]) {
       const from = panel * (1920 + gap), [left, top, right, bottom] = spread(all, width, [from, from + 1920], FRAME) as [number, number, number, number];
