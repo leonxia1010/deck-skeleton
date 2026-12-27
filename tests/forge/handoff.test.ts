@@ -76,6 +76,12 @@ class Person {
     return this.run("take", parcel, ...what, "--by", this.name);
   }
 
+  mustChoose(parcel: string, from: Person, ...what: string[]): void {
+    const mine = this.sources();
+    says(`${this.name}收${from.name}的 ${what.join("、")}，没说用谁的，停下`, this.takes(parcel, ...what), `第 4 页两边都改了，没收。用${from.name}的加 --theirs，留我的加 --mine`, 1);
+    expect(this.sources(), `收 ${what.join("、")} 停下的时候一个文件都没动`).toEqual(mine);
+  }
+
   pages(): Record<string, Block> {
     return Object.fromEntries(readdirSync(join(this.dir, "pages")).sort().map(f => [f, JSON.parse(readFileSync(join(this.dir, "pages", f), "utf8"))]));
   }
@@ -137,25 +143,53 @@ describe("几个人各改一份拷贝，再收成一份", () => {
 
   test("两份拷贝改了同一页，收稿时停下让人选，选哪边就是哪边", async () => {
     const [li, wang] = handsOut("小王") as [Person, Person];
+    wang.writesTitle(SUMMARY, "小王改的三件事");
     wang.writesTitle(SALES, "小王改的销售额");
     li.writesTitle(SALES, "小李改的销售额");
-    const parcel = wang.sendsBack(li, "改了 sales"), mine = li.sources();
+    li.writesTitle(NEXT, "小李自己改的下一步");
+    const parcel = wang.sendsBack(li, "改了 summary、sales"), his = wang.pages(), start = li.pages();
 
-    expect(li.looksAt(parcel, wang)).toEqual(["sales 第 4 页，两边都改了"]);
-    says("没说用谁的，停下", li.takes(parcel, "sales"), "第 4 页两边都改了，没收。用小王的加 --theirs，留我的加 --mine", 1);
-    expect(li.sources(), "停下的时候一个文件都没动").toEqual(mine);
-    li.takes(parcel, "all");
-    expect(li.sources(), "全收也不动两边都改了的页").toEqual(mine);
+    expect(li.looksAt(parcel, wang)).toEqual(["summary 第 2 页，小王改了", "sales 第 4 页，两边都改了"]);
+    li.mustChoose(parcel, wang, "sales");
+    li.mustChoose(parcel, wang, "summary", "sales");
     expect(await li.history()).toEqual([]);
 
+    expect(li.takes(parcel, "all").code, "小李全收").toBe(0);
+    expect(li.pages(), "全收只收小王一个人改的页，两边都改了的不动").toEqual({ ...start, [SUMMARY]: his[SUMMARY]! });
+    const mine = li.sources();
+
     says("用小王的", li.takes(parcel, "sales", "--theirs"), "收了 sales（第 4 页）");
-    expect(li.pages()[SALES]).toEqual(wang.pages()[SALES]!);
+    expect(li.pages(), "第 4 页是小王的，别的页没动").toEqual({ ...start, [SUMMARY]: his[SUMMARY]!, [SALES]: his[SALES]! });
     await li.undoes();
     expect(li.sources(), "撤掉以后回到小李的").toEqual(mine);
 
     expect(li.takes(parcel, "sales", "--mine").code, "留我的").toBe(0);
     expect(li.sources(), "留了小李的").toEqual(mine);
-    expect(await li.history()).toEqual(["小李：收稿　第 4 页留了我的"]);
+    expect(await li.history()).toEqual(["小李：收稿　小王的第 2 页", "小李：收稿　第 4 页留了我的"]);
+  });
+
+  test("两个同事改了同一页，先收的进来，后收的停下让人选，先收的不会被悄悄换掉", async () => {
+    const [li, wang, chen] = handsOut("小王", "小陈") as [Person, Person, Person];
+    wang.writesTitle(SALES, "小王改的销售额");
+    chen.writesTitle(SALES, "小陈改的销售额");
+    li.writesTitle(NEXT, "小李自己改的下一步");
+    const his = wang.sendsBack(li, "改了 sales"), hers = chen.sendsBack(li, "改了 sales"), start = li.pages();
+
+    expect(li.looksAt(his, wang)).toEqual(["sales 第 4 页，小王改了"]);
+    says("小李收小王的第 4 页", li.takes(his, "sales"), "收了 sales（第 4 页）");
+    expect(li.pages(), "第 4 页是小王的，别的页没动").toEqual({ ...start, [SALES]: wang.pages()[SALES]! });
+    const withHis = li.sources();
+
+    expect(li.looksAt(hers, chen), "收了小王的第 4 页，小陈的第 4 页就是两边都改了").toEqual(["sales 第 4 页，两边都改了"]);
+    li.mustChoose(hers, chen, "sales");
+    li.takes(hers, "all");
+    expect(li.sources(), "全收也不动两边都改了的页").toEqual(withHis);
+
+    says("用小陈的", li.takes(hers, "sales", "--theirs"), "收了 sales（第 4 页）");
+    expect(li.pages(), "第 4 页换成小陈的，别的页没动").toEqual({ ...start, [SALES]: chen.pages()[SALES]! });
+    expect(await li.history()).toEqual(["小李：收稿　小王的第 4 页", "小李：收稿　小陈的第 4 页"]);
+    await li.undoes();
+    expect(li.sources(), "撤掉以后第 4 页回到小王的").toEqual(withHis);
   });
 
   test("收进来的每一页都记进改动历史，从最近一条撤起，每撤一条都和收它之前逐字节一样", async () => {
@@ -166,18 +200,24 @@ describe("几个人各改一份拷贝，再收成一份", () => {
     const parcel = wang.sendsBack(li, "改了 summary、next，加了 appendix");
     expect(li.looksAt(parcel, wang)).toEqual(["summary 第 2 页，小王改了", "next 第 5 页，小王改了", "appendix 小王加的「附录」"]);
 
-    const before = ["summary", "next", "appendix"].map(page => {
+    const takesOne = (page: string) => {
       const sources = li.sources();
       expect(li.takes(parcel, page).code, `小李收 ${page}`).toBe(0);
       return sources;
-    });
-    expect(li.pages(), "小王改的和加的都进来了").toEqual(wang.pages());
+    };
+    const beforeSummary = takesOne("summary");
+    li.writesTitle(SALES, "小李收完第 2 页自己改的销售额");
+    const edited = { page: li.pages()[SALES]!, source: li.sources()[join("pages", SALES)]! };
+    const beforeNext = takesOne("next"), beforeAppendix = takesOne("appendix");
+    expect(li.pages(), "小王改的和加的都进来了，小李改的还在").toEqual({ ...wang.pages(), [SALES]: edited.page });
     expect(await li.history()).toEqual(["小李：收稿　小王的第 2 页", "小李：收稿　小王的第 5 页", "小李：收稿　小王加的「附录」"]);
 
-    for (const sources of before.reverse()) {
-      await li.undoes();
-      expect(li.sources()).toEqual(sources);
-    }
+    await li.undoes();
+    expect(li.sources(), "撤掉附录").toEqual(beforeAppendix);
+    await li.undoes();
+    expect(li.sources(), "撤掉第 5 页").toEqual(beforeNext);
+    await li.undoes();
+    expect(li.sources(), "撤掉第 2 页，收它之后小李改的第 4 页还在").toEqual({ ...beforeSummary, [join("pages", SALES)]: edited.source });
     expect(await li.history()).toEqual([]);
   });
 });
