@@ -65,6 +65,7 @@ test("页面上改一个字", async () => {
 - `hasChrome()`：本机有没有 Chrome，直接问 `src/deck/chrome.ts` 的 `findChrome`。
 - 测试用哪个浏览器由 `tests/setup.ts` 定：设了环境变量 `CHROME` 就用它；没设、本机有 `ego-browser` 就走 `tests/ego-chrome.ts` 转到 ego lite；两样都没有就不启动任何浏览器，要浏览器的测试会失败。测试不会自己去找本机的 Chrome。
 - 窗口被盖住或收起来时，ego lite 收到一帧没有变化的画面会跳过不画，截图就一直等不到回应。所以 `tests/ego-chrome.ts` 截图时同时开着录屏：录屏要取每一帧，浏览器就得画出来。这样还是偶尔会等不到（量到过 480 张里 1 张），所以截图 2 秒没回应就重截一次，时限逐次放宽到 4、8、15 秒；只开重截、不开录屏时，60 张里 52 张第一次等不到，重截一次都截到了。同一个页面的指令在 ego lite 里是排队的，卡住的那张没超时之前，别的指令插不进去。`ego-chrome.test.ts` 看着这件事。
+- 测试默认不启动 LibreOffice：`tests/setup.ts` 把没设的 `SOFFICE` 指到一个不存在的程序，导入模板的清单里就写「没和原模板对照过」。要真的对照的测试用 `office()` 找本机那个，照产品自己的找法，再传给被测程序的 `SOFFICE`；找不到就用 `skipping` 跳过并写明。
 - 假浏览器 `tests/fake-browser.ts`：把被测程序的 `CHROME` 指到它，`BROWSERS` 指到一个文件，每开一次往里写一行进程号。截图永远回同一张小图，网页里有 `tests/never.ts` 的那句话就一直加载不完。测浏览器开了几次、停没停，用它，不用真的。
 - `skipping(文件名, { 组名: 跳过的原因 })`：原因不是空的组，在一行里打出来，原样回给你，接着写 `describe.skipIf(!!SKIP.组名)`。要 Chrome、要真稿子的组都这样写，跳过了看得见。
 - `upgrade(目录)`：升级一份稿子，回 `{ code, out, err }`。
