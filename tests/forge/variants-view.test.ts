@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, hasChrome, until } from "../harness.ts";
-import { block, Hands, META, outside, read } from "./hands.ts";
+import { block, blockIn, Hands, META, outside, read } from "./hands.ts";
 import { ownRepo } from "./service.ts";
 
 let hands: Hands, hereUrl = "";
@@ -241,4 +241,27 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
       titled("只有方案里有")(raw);
       raw.zh.blocks.push({ id: "extra", tbox: "多出来的一块", bbox: [100, 600, 300, 60] });
     })(dir)), 60_000);
+
+  test("方案有自己的讲稿：在方案 2 上改的写进方案 2；外面改了母版，看着的方案也跟着换", () =>
+    hands.withDeck(async dir => {
+      const before = file(dir, PAGE);
+      await hands.go("stores");
+      await click("#fe-banner .fe-sides .fe-b", "方案 2");
+      await sees("方案 2", "title", "第二版");
+      await until("讲稿是方案 2 的", async () => (await hands.ui.noteTexts())[0] === "第二版的讲稿");
+      await hands.clickAt(await hands.ui.noteCentre(0));
+      await hands.ui.selectNote();
+      await hands.run(`document.execCommand('insertText', false, '改过的讲稿')`);
+      await hands.key("s", META);
+      await until("存好", async () => read(dir, SECOND).zh.notes[0].text === "改过的讲稿");
+      expect(file(dir, PAGE)).toBe(before);
+      const deck = JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8"));
+      blockIn(deck.master.zh, "foot").tbox = "外面改的页脚";
+      writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck, null, 2) + "\n");
+      await until("页脚换了", async () => (await hands.run(`document.querySelector('#stage .slide.on').textContent`)).includes("外面改的页脚"));
+      expect([await looking(), await hands.words("title")]).toEqual(["方案 2", "第二版"]);
+    }, beside(raw => {
+      titled("第二版")(raw);
+      raw.zh.notes = [{ text: "第二版的讲稿" }];
+    })), 60_000);
 });
