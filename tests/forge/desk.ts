@@ -33,6 +33,7 @@ export class Tab {
   go = (page: string) => this.run(`window.DECK.show(window.DECK.list().findIndex(s => s.dataset.page === ${js(page)}))`);
   speak = (lang: string) => this.run(`window.DECK.show(window.DECK.current().index, ${js(lang)})`);
   pick = (...ids: string[]) => this.run(`window.DECK.shell.select([${ids.map(id => `window.DECK.current().el.querySelector('.b[data-id="${id}"]:not([data-master])')`)}])`);
+  shot = async (): Promise<string> => (await this.chrome.call("Page.captureScreenshot", { format: "png" }, this.session)).data;
   unsaved = () => this.run(`window.DECK.unsaved()`) as Promise<number>;
   undo = () => this.run(`window.DECK.ed.undo()`);
   redo = () => this.run(`window.DECK.ed.redo()`);
