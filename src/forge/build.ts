@@ -209,7 +209,8 @@ export async function assemble(deck: Deck, cut: Cut | null, showing = true, read
   out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts)).replace(WEB, () => WEB.replace("{{WEB}}", () => JSON.stringify(web).replaceAll("<", "\\u003c")));
   const names = new Set(pages.map(p => p.name));
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
-  const frame = sha1(JSON.stringify([{ ...config, pages: null, notes: null, sections: null, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
+  const { pages: _pages, notes: _notes, sections: _sections, ...shared } = config;
+  const frame = sha1(JSON.stringify([{ ...shared, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
   return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame }];
 }
 
