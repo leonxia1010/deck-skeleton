@@ -379,3 +379,12 @@ test("没有方案的稿子拼装以后，不会多出方案文件", () => {
   forge(dir, "build");
   expect(Object.keys(inside(dir))).toEqual(Object.keys(before));
 });
+
+describe("查找带不带没在用的方案", () => {
+  test("写了 variants：没在用的方案里的字也查得到，结果里是那个方案的文件；不写只查正在用的", () => Service.use(async deck => {
+    await act(deck, "variant-add");
+    await ok(deck.change(SECOND, "text", words("title", "只有方案二里有的字")));
+    const found = async (more: object) => ((await ok(deck.post("/api/find", { find: "只有方案二", to: "换过", ...more }))).hits as Record<string, any>[]).map(h => [h.file, h.new]);
+    expect([await found({}), await found({ variants: true })]).toEqual([[], [[SECOND, "换过里有的字"]]]);
+  }));
+});
