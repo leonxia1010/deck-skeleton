@@ -38,6 +38,7 @@ const LEGEND_PITCH = 1.7;
 const DEFAULT_GAP = 150;
 const LABEL_OFFSET = 3;
 const LINE_LABEL_GAP = 8.5;
+const EDGE_SLACK = 1e-6;
 const HOLE = 0.5;
 const LABELLED_SHARE = 0.859;
 const MAX_STEPS = 10;
@@ -389,24 +390,37 @@ function unbroken(values: readonly (number | null)[]): (readonly [index: number,
   return runs.filter(run => run.length);
 }
 
-function drawPaths(kind: string, series: readonly Series[], markers: readonly (Marker | null)[], style: Style, { plot, at: y, x }: Axes, draw: Draw): void {
+type Point = readonly [x: number, y: number];
+
+const crossing = (points: readonly Point[], edge: number): Point[] => points.flatMap(([x, y], index) => {
+  const [px, py] = points[index - 1] ?? [x, y];
+  return (py - edge) * (y - edge) < 0 ? [[px + ((edge - py) / (y - py)) * (x - px), edge], [x, y]] : [[x, y]];
+});
+
+function drawPaths(kind: string, series: readonly Series[], markers: readonly (Marker | null)[], style: Style, { plot, at, x }: Axes, draw: Draw): void {
   const box = [plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top] as const;
-  const zero = Math.max(plot.top, Math.min(plot.bottom, y(0)));
+  const clamp = (py: number) => Math.max(plot.top, Math.min(plot.bottom, py)), inside = (py: number) => clamp(py) === py;
+  const y = (value: number) => [plot.top, plot.bottom].find(edge => Math.abs(at(value) - edge) < EDGE_SLACK) ?? at(value);
+  const crossed = (points: readonly Point[]) => crossing(crossing(points, plot.top), plot.bottom);
+  const within = (points: readonly Point[]) => unbroken(points.map(([, py]) => (inside(py) ? py : null))).map(run => run.map(([index, py]): Point => [points[index]![0], py]));
+  const through = (points: readonly Point[]) => points.map(([px, py], index) => `${index ? "L" : "M"}${num(px)},${num(py)}`).join(" ");
   series.forEach((item, seriesIndex) => {
-    const runs = unbroken(item.values).map(run => run.map(([index, value]) => [x(index), y(value)] as const)), points = runs.flat();
-    if (!points.length) return;
+    const runs = unbroken(item.values).map(run => run.map(([index, value]): Point => [x(index), y(value)]));
+    if (!runs.length) return;
     const color = seriesColor(item, seriesIndex, draw, box);
-    const through = (run: readonly (readonly [number, number])[]) => run.map(([px, py], index) => `${index ? "L" : "M"}${num(px)},${num(py)}`).join(" "), path = runs.map(through).join(" ");
     if (kind === "area") {
-      const edge = item.values.map((value, index) => [x(index), y(value ?? 0)] as const);
-      draw.out.push(`<path d="${through(edge)} L${num(edge.at(-1)![0])},${num(zero)} L${num(edge[0]![0])},${num(zero)} Z" fill="${escapeHtml(color)}"/>`);
-    } else draw.out.push(`<path d="${path}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`);
-    for (const [px, py] of points) markerSvg(px, py, markers[seriesIndex] ?? null, draw);
+      const edge = crossed(item.values.map((value, index): Point => [x(index), y(value ?? 0)])).map(([px, py]): Point => [px, clamp(py)]);
+      draw.out.push(`<path d="${through(edge)} L${num(edge.at(-1)![0])},${num(clamp(y(0)))} L${num(edge[0]![0])},${num(clamp(y(0)))} Z" fill="${escapeHtml(color)}"/>`);
+    } else {
+      const path = runs.flatMap(run => within(crossed(run))).map(through).join(" ");
+      if (path) draw.out.push(`<path d="${path}" fill="none" stroke="${escapeHtml(color)}" stroke-width="${LINE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`);
+    }
+    for (const [px, py] of runs.flat()) if (inside(py)) markerSvg(px, py, markers[seriesIndex] ?? null, draw);
     const label = dataLabel(item.spec, style);
     if (label === null) return;
     const [options, labelStyle] = label;
     item.values.forEach((value, index) => {
-      if (value === null) return;
+      if (value === null || !inside(y(value))) return;
       const text = formatNumber(value, truthy(options.format) ? str(options.format!) : item.format);
       if (kind === "line") textSvg({ x: x(index) + LINE_LABEL_GAP, y: y(value), text, style: labelStyle, anchor: "start" }, draw);
       else textSvg({ x: x(index), y: y(value) - lineHeight(labelStyle) / 2 - LABEL_OFFSET, text, style: labelStyle, anchor: "middle" }, draw);
