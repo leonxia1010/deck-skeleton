@@ -12,6 +12,7 @@ import { mountMenu, openMenu } from "./menu.ts";
 import { find, closed, each, fresh, look, lost, msgs, resolve, save, served, upgrade, legacyLost, marksOf } from "./threads.js";
 import { type Thread, type To, whatOf } from "./place.ts";
 import { editing, inMaster, openSide } from "./ui.ts";
+import { takeShown } from "./variants.ts";
 
 type Row = { readonly thread: Thread; readonly page: string };
 type Shown = { readonly by: string; readonly ts: string; readonly text: string; readonly mine: boolean };
@@ -102,7 +103,7 @@ function statusOf(turn: Turn): HTMLElement {
 
 const plain = (text: string) => text.replace(/\s+/g, " ").trim();
 function didLine(did: Did, more: boolean): HTMLElement {
-  const row = el("div", "fe-did"), where = [did.page ? pageName(did.page) : did.layout ? `版式「${did.layout}」` : "", did.lang && host.deck.langs.length > 1 ? did.lang : ""].filter(Boolean).join(" ");
+  const row = el("div", "fe-did"), where = [did.page ? pageName(did.page) + (did.variant ? ` 的方案 ${did.variant}` : "") : did.layout ? `版式「${did.layout}」` : "", did.lang && host.deck.langs.length > 1 ? did.lang : ""].filter(Boolean).join(" ");
   if (more || !(did.old || did.new)) row.append(el("span", "", [did.what, where].filter(Boolean).join("，")));
   if (did.old) row.append(el("del", "", plain(did.old)));
   if (did.new) row.append(el("ins", "", plain(did.new)));
@@ -200,7 +201,7 @@ function handAgain(thread: Thread, turn: Turn | null): HTMLElement[] {
   return [acts];
 }
 function isLost(thread: Thread, page: string): boolean {
-  if (closed(thread)) return false;
+  if (closed(thread) || (thread.variant && takeShown(page, thread.variant) === false)) return false;
   const { name, lang, el } = host.current();
   return !!page && host.pages().indexOf(page) < 0 || lost(thread) || !!legacyLost[thread.id as keyof typeof legacyLost] || (thread.kind === "el" && page === name && thread.lang === lang && !find(thread, el));
 }
@@ -211,7 +212,7 @@ function card({ thread, page }: Row): HTMLElement {
   main.type = "button";
   top.append(el("b", "", first?.by || t("没署名", "No name")), el("span", "", ago(first?.ts ?? "")));
   if (fresh(thread)) top.append(el("span", "fe-news", t("有新回复", "New reply")));
-  top.append(el("em", "", pageName(page)));
+  top.append(el("em", "", pageName(page) + (thread.variant && takeShown(page, thread.variant) !== undefined ? `，方案 ${thread.variant}` : "")));
   main.append(top, el("span", "fe-cc-what", whatOf(thread) + (page && host.deck.langs.length > 1 && thread.lang !== host.current().lang ? ` [${thread.lang}]` : "")), el("span", "fe-cc-text", first?.text ?? ""));
   main.onclick = () => (open ? closeThread() : openThread(thread.id));
   row.append(main);

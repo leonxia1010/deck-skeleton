@@ -1,5 +1,5 @@
 import { el, isObj, same, t } from './dom.js';
-import { DECK_FILE, slide, whereKey, whereOf } from './address.js';
+import { DECK_FILE, homeKey, inUse, pageFile, pageFileOf, slide, whereOf } from './address.js';
 import { follow, select, setCancel } from './canvas.js';
 import { commandButton } from './buttons.ts';
 import { dirtyState } from './chrome.ts';
@@ -14,7 +14,8 @@ import { remarked, sectionsOf } from '../sections.ts';
 import { drawSections, followSection, moveSection, showingOne, startsHere, wholeSection } from './sections.ts';
 import { count } from './threads.js';
 import { fresh } from './fresh.ts';
-import { inMaster, setRail, showAt, ui } from './ui.ts';
+import { editing, inMaster, setRail, showAt, ui } from './ui.ts';
+import { groupAt, openTakes } from './variants.ts';
 import * as host from './host.ts';
 
 export var naming = null;
@@ -108,7 +109,7 @@ var io = window.IntersectionObserver ? new IntersectionObserver(function (items)
 }, { root: left, rootMargin: '400px' }) : null;
 export function rows() { return [].filter.call(left.children, function (r) { return r._s; }); }
 export function paint(row) {
-  var box = row.querySelector('.fe-fr'), c = row._s.cloneNode(true);
+  var box = row.querySelector('.fe-fr'), c = (row._take ? row._s : inUse(row._s)).cloneNode(true);
   c.classList.remove('on');
   [].forEach.call(c.querySelectorAll('[contenteditable],.ed-cur'), function (n) { n.removeAttribute('contenteditable'); n.classList.remove('ed-cur'); });
   box.innerHTML = '';
@@ -129,6 +130,15 @@ export function pageMarks(s) {
     said.appendChild(el('span'));
     marks.appendChild(said);
   }
+  var group = !s.getAttribute('data-layer') && editing() && groupAt(s.getAttribute('data-file'));
+  if (group) {
+    var some = el('button', 'fe-takes', (group.all.findIndex(function (v) { return v.n === group.use; }) + 1) + '/' + group.all.length);
+    some.type = 'button';
+    some.title = '这一页有 ' + group.all.length + ' 个方案，正在用方案 ' + group.use + '。点开并排看';
+    some.onmousedown = function (e) { e.preventDefault(); e.stopPropagation(); };
+    some.onclick = function (e) { e.stopPropagation(); openTakes(pageFileOf(s)); };
+    marks.appendChild(some);
+  }
   marks.appendChild(el('i', 'fe-unsaved'));
   return marks;
 }
@@ -140,7 +150,7 @@ export function buildThumbs() {
   left.style.setProperty('--k', 150 / host.deck.size[0]);
   list.forEach(function (s, k) {
     var layer = s.getAttribute('data-layer');
-    var row = el('div', 'fe-th' + (dirtyState().pages[whereKey(whereOf(s))] ? ' dirty' : '') + (!host.inVersion(s) ? ' off' : ''));
+    var row = el('div', 'fe-th' + (dirtyState().pages[homeKey(whereOf(s))] ? ' dirty' : '') + (!host.inVersion(s) ? ' off' : ''));
     var no = el('span', 'fe-no'), marks = pageMarks(s), box = el('div', 'fe-bx'), pic = el('div', 'fe-fr');
     if (!layer) no.appendChild(el('b', '', k + 1));
     no.appendChild(marks);
@@ -186,14 +196,14 @@ export function counts() {
 var shutAway = [];
 export function shutPages(files) { shutAway = files; }
 export function markCur() {
-  var i = host.current().index, here = host.current().el.getAttribute('data-file');
+  var i = host.current().index, here = pageFileOf(host.current().el);
   followSection();
   picks = picks.filter(function (f) { return f === here || shutAway.indexOf(f) < 0; });
   if (picks.indexOf(here) < 0) picks = [here];
   rows().forEach(function (r, k) {
     r.classList.toggle('cur', k === i);
     r.classList.toggle('fe-fresh', fresh(r._s, k === i));
-    r.classList.toggle('pick', !inMaster() && picks.length > 1 && picks.indexOf(r._s.getAttribute('data-file')) >= 0);
+    r.classList.toggle('pick', !inMaster() && picks.length > 1 && picks.indexOf(pageFileOf(r._s)) >= 0);
   });
   var c = rows()[i];
   if (c && c !== scrolledTo) c.scrollIntoView({ block: 'nearest' });
@@ -203,18 +213,18 @@ export function markCur() {
 var dropBar = el('div', 'fe-dropline');
 function filesNow() { return pagesNow().map(function (p) { return p.file; }); }
 function filesSeen() { return filesNow().filter(function (f) { return shutAway.indexOf(f) < 0; }); }
-export function chosen() { var here = host.current().el.getAttribute('data-file'); return filesNow().filter(function (f) { return f === here || picks.indexOf(f) >= 0; }); }
+export function chosen() { var here = pageFileOf(host.current().el); return filesNow().filter(function (f) { return f === here || picks.indexOf(f) >= 0; }); }
 function pageOf(file) { var list = pagesNow(); return list[indexIn(list, file)]; }
 export function hiddenPage(file) { var p = pageOf(file); return !!p && p.hidden; }
 function numbers(files, list) { return files.map(function (f) { return indexIn(list, f) + 1; }).join('、'); }
-function goPage(file) { showAt({ file: file }, host.current().lang); }
+function goPage(file) { if (inMaster() || pageFileOf(host.current().el) !== file) showAt({ file: file }, host.current().lang); }
 function thumbDown(e, row) {
   if (e.button) return;
   e.preventDefault();
   commit();
   select(null);
   left.focus();
-  var file = row._s.getAttribute('data-file'), all = filesSeen();
+  var file = pageFileOf(row._s), all = filesSeen();
   if (e.metaKey || e.ctrlKey) {
     if (picks.indexOf(file) < 0) { picks.push(file); pickFrom = file; goPage(file); }
     else if (picks.length > 1) {
@@ -266,8 +276,8 @@ function spotAt(y) {
   var above = items[k - 1], below = items[k], edge = below ? below.getBoundingClientRect().top - 10 : above.getBoundingClientRect().bottom + 7;
   function after(file) { return { at: files.indexOf(file) + 1, edge: edge }; }
   if (above && above._pages) return above.classList.contains('shut') ? after(above._pages[above._pages.length - 1]) : { at: files.indexOf(above._pages[0]), under: above._pages[0], edge: edge };
-  if (!below) return after(above._s.getAttribute('data-file'));
-  return { at: files.indexOf(below._s ? below._s.getAttribute('data-file') : below._pages[0]), edge: edge };
+  if (!below) return after(pageFileOf(above._s));
+  return { at: files.indexOf(below._s ? pageFileOf(below._s) : below._pages[0]), edge: edge };
 }
 function middle(n) { var r = n.getBoundingClientRect(); return r.top + r.height / 2; }
 export function rowMenu(at, from) {
@@ -280,10 +290,10 @@ export function rowMenu(at, from) {
     layoutMenu(at, layer === 'master');
     return;
   }
-  var file = row._s.getAttribute('data-file');
+  var file = pageFileOf(row._s);
   if (picks.indexOf(file) < 0) pickOnly(file);
   var files = chosen();
-  pageMenu(at, files.length > 1 ? '这 ' + files.length + ' 页' : '这一页', files.every(hiddenPage));
+  pageMenu(at, files.length > 1 ? '这 ' + files.length + ' 页' : '这一页', files.every(hiddenPage), files);
 }
 function dupNames(list) {
   var seen = {}, out = '';
@@ -367,9 +377,12 @@ export function copyPages(files) {
   landOn(steps.map(function (o) { return o.file; }));
   if (!layOut(list, steps, '复制了 ' + files.length + ' 页，⌘Z 能撤销')) landOn(null);
 }
-export function layoutHere() { var p = pageOf(host.current().el.getAttribute('data-file')); return p ? p.layout : null; }
+export function layoutHere() {
+  var file = host.current().el.getAttribute('data-file'), p = pageOf(file), raw = work[file] || raws[file];
+  return p ? p.layout : raw && pageFile(file) !== file && typeof raw.layout === 'string' ? raw.layout : null;
+}
 export function pageToAdd(layout, sample) {
-  var o = { file: newPage('page', []), op: 'page-add', after: host.current().el.getAttribute('data-file'), value: layout };
+  var o = { file: newPage('page', []), op: 'page-add', after: pageFileOf(host.current().el), value: layout };
   return sample ? Object.assign(o, { kit: sample }) : o;
 }
 export function addPage(layout, sample) {

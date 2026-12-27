@@ -17,7 +17,7 @@ export type Target = {
   readonly pin?: Point;
   readonly chart?: true;
 };
-export type Thread = Omit<Target, "quote"> & { readonly id: string; readonly lang: string; readonly quote: string; readonly msgs: Said[]; to?: To; resolved?: boolean };
+export type Thread = Omit<Target, "quote"> & { readonly id: string; readonly lang: string; readonly variant?: number; readonly quote: string; readonly msgs: Said[]; to?: To; resolved?: boolean };
 
 const SPOT = 40;
 const NAMED: Readonly<Record<string, readonly [string, string]>> = { image: ["图片", "Image"], html: ["网页块", "Web block"], chart: ["图表", "Chart"], table: ["表格", "Table"], line: ["线", "Line"], keep: ["原件", "Original"] };

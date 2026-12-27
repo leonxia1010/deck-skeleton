@@ -6,6 +6,7 @@ import { t } from "./dom.js";
 import { pageReaders } from "./readers.ts";
 import { colour } from "./text.js";
 import { editing, onPages } from "./ui.ts";
+import { takesItems } from "./variants.ts";
 
 export const COLOURS = ["tx1", "tx2", "bg1", "bg2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6"];
 
@@ -98,11 +99,12 @@ export function blockMenu(at: Spot, { words, image }: Held): void {
   ]);
 }
 
-export function pageMenu(at: Spot, pages: string, hidden: boolean): void {
+export function pageMenu(at: Spot, pages: string, hidden: boolean, files: readonly string[]): void {
   const step = (label: string, key: string, drawn: string): Choice => menuItem("page-reorder-key", { label, key: drawn, run: () => perform("page-reorder-key", { key }) });
   openMenu(at, [
     menuItem("page-duplicate", { label: `复制${pages}` }),
     menuItem("page-new-quick"),
+    ...takesItems(files),
     "-",
     menuItem("page-hide", { label: `${hidden ? "取消隐藏" : "隐藏"}${pages}` }),
     menuItem("show-from-current"),

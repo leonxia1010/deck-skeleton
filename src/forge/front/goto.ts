@@ -1,4 +1,4 @@
-import { whereOf } from "./address.js";
+import { inUse, pageFileOf } from "./address.js";
 import { commandButton } from "./buttons.ts";
 import { raws, work } from "./doc.js";
 import { el, isObj } from "./dom.js";
@@ -25,14 +25,14 @@ export function openGoto(): void {
   card.classList.add("open");
   what.focus();
   what.select();
-  search(whereOf(host.current().el).file);
+  search(pageFileOf(host.current().el));
 }
 export function closeGoto(): void {
   card.classList.remove("open");
   (document.activeElement as HTMLElement | null)?.blur();
 }
 
-const pageIn = (file: string, lang: string) => host.list(lang).find(page => whereOf(page).file === file);
+const pageIn = (file: string, lang: string): HTMLElement | undefined => host.list(lang).filter(page => pageFileOf(page) === file).map(inUse)[0];
 function titlesOf(file: string): string[] {
   const raw = (work[file as keyof typeof work] ?? raws[file as keyof typeof raws] ?? {}) as Record<string, { title?: unknown } | undefined>, { lang } = host.current();
   return [lang, ...host.deck.langs.filter(other => other !== lang)].flatMap(l => {

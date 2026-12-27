@@ -62,6 +62,7 @@ export const isPresenter = window.name === `deck-pv:${D.id}`;
 
 export const current = () => D.current();
 export const lendWeb = (html: string, source: string) => void ((D.web ??= {})[html] = source);
+export const hasWeb = (html: string) => !!D.web?.[html];
 export const list = (lang?: string) => D.list(lang);
 export const show = (index: number, lang?: string) => D.show(index, lang);
 export const turn = (by: 1 | -1) => D.go(by);

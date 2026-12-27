@@ -5,6 +5,7 @@ import * as host from "./host.ts";
 import { icon } from "./icons.ts";
 import { followers, layerTitle } from "./pages.js";
 import { editing, inMaster, ui } from "./ui.ts";
+import { groupHere, takesBar } from "./variants.ts";
 
 type Way = readonly [label: string, run: () => void];
 type Outside = { readonly text: string; readonly way: Way };
@@ -48,13 +49,15 @@ export function tellOutside(news: Outside | null): void {
 export function drawBanner(): void {
   const { view } = ui, said = editing() ? warning : barred === null ? null : { text: barred, way: undefined };
   const comparing = said === null && canFlip(), waiting = said === null && !comparing && editing() ? outside : null;
-  banner.classList.toggle("open", said !== null || comparing || waiting !== null || inMaster());
+  const takes = said === null && !comparing && waiting === null && view.at === "edit" ? groupHere() : undefined;
+  banner.classList.toggle("open", said !== null || comparing || waiting !== null || takes !== undefined || inMaster());
   banner.classList.toggle("fe-comparing", comparing);
   banner.classList.toggle("fe-warning", said !== null);
   if (said) return kept(said.text, said.way, drawWarning);
   if (waiting) return kept(waiting.text, waiting.way, drawOutside);
   drawn = null;
   if (comparing) return banner.replaceChildren(...compareBar());
+  if (takes) return banner.replaceChildren(...takesBar(takes));
   if (view.at !== "master") return banner.replaceChildren();
   const { el: layer } = host.current(), count = followers(layer);
   banner.replaceChildren(

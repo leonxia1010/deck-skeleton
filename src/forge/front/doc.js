@@ -1,5 +1,5 @@
 import { copy, get, isObj, norm, once, post, same, sectionOf, stage, t, who, without } from './dom.js';
-import { addr, cellsOf, DECK_FILE, findBlock, isLayer, layersIn, listOf, MASTER, nodeAt, nodeOf, numberOf, pageSecs, refKey, refOf, sameWhere, slide, textKey, whereKey, whereOf } from './address.js';
+import { addr, bench, cellsOf, DECK_FILE, findBlock, homeKey, inUse, isLayer, layersIn, listOf, MASTER, nodeAt, nodeOf, numberOf, pageFile, pageFileOf, pageSecs, refKey, refOf, sameWhere, setGroups, slide, textKey, variants, whereOf } from './address.js';
 import { clearGhost, dropGhost, ghostOps, outOfReach, placeBox, pressing, rename, warnAfter } from './canvas.js';
 import { openClash } from './clash.ts';
 import { clearWarning, say, warn } from './notice.ts';
@@ -9,6 +9,7 @@ import { wear } from './worn.ts';
 import { commit, cur, finish, plainOf, rebreak, redraw, step, saveHere } from './text.js';
 import { noteTyped, settleNote } from './page-notes.ts';
 import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
+import { drawnAside, putBack, seatFile, takeAway } from './variants.ts';
 import { TOO_FAR } from '../offpage.ts';
 import { remarked, sectionName } from '../sections.ts';
 import * as host from './host.ts';
@@ -27,6 +28,7 @@ export function open(body) {
   Object.keys(revs).forEach(function (f) { if (painted[f] !== revs[f]) unseen[f] = painted[f] || ''; });
   disk = body.pages;
   taken = body.taken;
+  setGroups(body.variants);
   laid = JSON.stringify(pagesNow().map(laidAs));
   hadHistory = !!body.undo;
 }
@@ -182,28 +184,31 @@ export function notesNow(file, lang) {
   return mine ? mine.value : notesIn(raws[file] || work[file], lang);
 }
 function notesIn(raw, lang) { return raw && isObj(raw[lang]) && raw[lang].notes || []; }
-export function known(file) { return file === DECK_FILE || indexIn(pagesNow(), file) >= 0; }
+export function known(file) { return file === DECK_FILE || indexIn(pagesNow(), pageFile(file)) >= 0; }
 export function pagesOn(name) { return pagesNow().map(function (p, k) { return p.layout === name ? k + 1 : 0; }).filter(Boolean); }
 export function layPages() {
   if (!disk.length) return;
   var list = pagesNow(), there = list.filter(function (p) { return slide({ file: p.file }, host.deck.langs[0]) || stash[p.file]; }), now = JSON.stringify(there.map(laidAs));
   if (now === laid) return;
   laid = now;
+  putBack(list.map(function (p) { return p.file; }));
   var here = host.current().name;
   host.deck.langs.forEach(function (lang) {
     var end = layersIn(lang)[0];
     pageSecs(lang).forEach(function (s) {
       var file = s.getAttribute('data-file');
-      if (indexIn(list, file) >= 0) return;
+      if (indexIn(list, pageFile(file)) >= 0) return;
       (stash[file] = stash[file] || {})[lang] = s;
       s.classList.remove('on');
       s.remove();
     });
     there.forEach(function (p, k) {
-      var s = slide({ file: p.file }, lang) || stash[p.file][lang];
+      var s = pageSecs(lang).filter(function (n) { return pageFileOf(n) === p.file; })[0] || stash[p.file][lang];
       if (pageSecs(lang)[k] !== s) end.parentNode.insertBefore(s, pageSecs(lang)[k] || end);
-      s.toggleAttribute('data-hidden', p.hidden);
-      if (p.for) s.setAttribute('data-page-for', p.for.join(' ')); else s.removeAttribute('data-page-for');
+      [s].concat([].filter.call(bench.children, function (n) { return n.lang === lang && pageFileOf(n) === p.file; })).forEach(function (n) {
+        n.toggleAttribute('data-hidden', p.hidden);
+        if (p.for) n.setAttribute('data-page-for', p.for.join(' ')); else n.removeAttribute('data-page-for');
+      });
     });
   });
   host.setPages(there.map(function (p) { return p.name; }));
@@ -218,10 +223,11 @@ function rekey(map, to) {
   Object.keys(was).forEach(function (k) { map[to(k)] = was[k]; });
   return map;
 }
-function refile(moves) {
+function refile(moves, inside) {
   var to = function (f) { return Object.prototype.hasOwnProperty.call(moves, f) ? moves[f] : f; }, steps = past.concat(future), keys = {};
   [revs, raws, unseen, work, stash, paintedAt, movedAt, asked, held].forEach(function (map) { rekey(map, to); });
   once(steps.reduce(function (all, x) { return all.concat(x.ops || []); }, ops)).forEach(function (o) {
+    if (inside && (isWhole(o) || o.op === 'transition')) return;
     ['file', 'of', 'after', 'under'].forEach(function (k) { if (o[k] != null) o[k] = to(o[k]); });
     if (o.op === 'page-order') { o.value = o.value.map(to); o.moved = o.moved.map(to); }
   });
@@ -233,18 +239,54 @@ function refile(moves) {
   rekey(pend, function (k) { return keys[k]; });
   steps.forEach(function (x) { if (x.key) x.key = keys[x.key] || x.key; if (x.coming) x.at.file = to(x.at.file); });
   rename(function (r) { r.file = to(r.file); });
-  movePicks(to);
+  if (!inside) {
+    movePicks(to);
+    setGroups(Object.fromEntries(Object.keys(variants).map(function (page) { return [to(page), { use: variants[page].use, all: variants[page].all.map(function (v) { return { n: v.n, file: to(v.file) }; }) }]; })));
+  }
+  var drawn = function (f) { return !inside || inside.indexOf(f) < 0 ? to(f) : f; };
   host.deck.langs.forEach(function (lang) {
-    pageSecs(lang).concat(Object.keys(stash).map(function (f) { return stash[f][lang]; }).filter(Boolean)).forEach(function (s) { s.setAttribute('data-file', to(s.getAttribute('data-file'))); });
+    pageSecs(lang).concat(Object.keys(stash).map(function (f) { return stash[f][lang]; }).filter(Boolean)).forEach(function (s) { s.setAttribute('data-file', drawn(s.getAttribute('data-file'))); });
   });
+  [].forEach.call(bench.children, function (s) { s.setAttribute('data-file', drawn(s.getAttribute('data-file'))); });
+}
+export function takeGroups(next) {
+  var was = variants, moves = {}, gone = [], still = [], back = [], known = {};
+  Object.keys(was).forEach(function (page) {
+    var all = was[page].all, now = next[page] || { all: [] }, fileOf = function (n) { return (now.all.filter(function (v) { return v.n === n; })[0] || {}).file; }, whole = fileOf(was[page].use) !== undefined;
+    all.forEach(function (v) {
+      known[page + '~' + v.n] = 1;
+      var to = whole ? fileOf(v.n) : undefined;
+      if (to === undefined) { if (v.file !== page) gone.push(v.file); }
+      else if (to !== v.file) moves[v.file] = to;
+    });
+    if (!whole || now.use === was[page].use) return;
+    var coming = all.filter(function (v) { return v.n === now.use; })[0];
+    if (!coming || !slide({ file: coming.file }, host.deck.langs[0])) still.push(page);
+    if (pageSecs(host.deck.langs[0]).some(function (s) { return s.getAttribute('data-file') === page; })) back.push(page);
+  });
+  var lostEdits = gone.filter(function (f) { return mine(f).length; });
+  gone.forEach(function (f) { giveUp(f); takeAway(f); [raws, revs, unseen, work].forEach(function (map) { delete map[f]; }); });
+  if (Object.keys(moves).length) refile(moves, still);
+  setGroups(next);
+  back.forEach(seatFile);
+  if (gone.length) emit();
+  if (!same(was, next)) document.dispatchEvent(new CustomEvent('deck:takes'));
+  return {
+    made: Object.keys(next).filter(function (page) { return next[page].all.some(function (v) { return v.file !== page && !known[page + '~' + v.n]; }); }),
+    used: Object.keys(next).filter(function (page) { return was[page] && was[page].use !== next[page].use; }),
+    gone: Object.keys(was).filter(function (page) { return next[page] ? next[page].all.length < was[page].all.length : disk.indexOf(page) >= 0; }),
+    lost: lostEdits.length > 0
+  };
 }
 export function follow() {
   return get('api/edit').then(function (res) {
-    if (res.code !== 200 || same(res.body.pages, disk)) return false;
+    if (res.code !== 200) return false;
+    if (same(res.body.pages, disk)) { takeGroups(res.body.variants); return false; }
     var at = {}, moves = {}, was = disk, home = function (f) { return moves[f] || f; };
     res.body.pages.forEach(function (f) { at[nameIn(f)] = f; });
     was.concat(Object.keys(lost)).forEach(function (f) { var to = at[nameIn(f)]; if (to && to !== f) moves[f] = to; });
     refile(moves);
+    takeGroups(res.body.variants);
     was = was.map(home);
     rekey(lost, home);
     disk = res.body.pages;
@@ -308,10 +350,11 @@ function freshIds(o) {
 }
 export function settle(b) {
   if (b.moves) refile(b.moves);
+  if (b.variants) takeGroups(b.variants);
   if (!b.pages) return;
   disk = b.pages;
   if (b.rev) { revs[b.file] = b.rev; raws[b.file] = (b.raws || {})[b.file] || raws[b.file] || copy(work[b.file]) || {}; }
-  Object.keys(raws).forEach(function (f) { if (f !== DECK_FILE && disk.indexOf(f) < 0) { delete raws[f]; delete revs[f]; } });
+  Object.keys(raws).forEach(function (f) { if (f !== DECK_FILE && disk.indexOf(pageFile(f)) < 0) { delete raws[f]; delete revs[f]; } });
 }
 export function freeName(op, source, taken) {
   var base = op === 'layout-add' ? '版式' : source + ' 副本', n = op === 'layout-add' ? 1 : 2, name = op === 'layout-add' ? base + ' ' + n++ : base;
@@ -346,9 +389,9 @@ function wherever(o) {
 function emit() {
   var d = dirty(), pages = {}, yet = coming(), left = d.length + ops.length + yet.length;
   if (!left) stuck = false;
-  yet.forEach(function (x) { pages[whereKey(x.at)] = 1; });
-  d.forEach(function (r) { pages[whereKey(r)] = 1; });
-  ops.forEach(function (o) { (o.moved || [wherever(o)]).forEach(function (w) { pages[whereKey(o.moved ? { file: w } : w)] = 1; }); });
+  yet.forEach(function (x) { pages[homeKey(x.at)] = 1; });
+  d.forEach(function (r) { pages[homeKey(r)] = 1; });
+  ops.forEach(function (o) { (o.moved || [wherever(o)]).forEach(function (w) { pages[homeKey(o.moved ? { file: w } : w)] = 1; }); });
   document.dispatchEvent(new CustomEvent('deck:dirty', { detail: { unsaved: left, failed: stuck ? left : clashes().length, saving: sending || next.indexOf(saveHere) >= 0, pages: pages } }));
 }
 
@@ -522,7 +565,7 @@ export function save() {
     layPages();
     resume(!failed);
     handBack();
-    return Promise.all(disk.concat(DECK_FILE).filter(function (f) { return files[nameIn(f)]; }).map(reload)).then(layPages);
+    return Promise.all(disk.concat(DECK_FILE, asideFiles()).filter(function (f) { return files[nameIn(f)]; }).map(reload)).then(layPages);
   }, function () {
     failed = t('没存上，本地服务停了。改的还在页面上', 'Not saved: the local server stopped. Your changes are still on the page');
     stuck = true;
@@ -538,6 +581,7 @@ export function save() {
     else if (bad) calmly(function () { showClash(bad, wrote); });
   });
 }
+function asideFiles() { return Object.keys(raws).filter(function (f) { return pageFile(f) !== f; }); }
 function tally(counted, change, on) { var was = !!counted[change.id]; counted[change.id] = on; return on - was; }
 function told(change, joined) { return change.steps.length ? change.steps.some(function (s) { return !same(s.old, s.new); }) : !joined; }
 function why(res) { return res.code === 409 && res.body.error || t('没存上，改的还在页面上。', 'Not saved, your changes are still on the page. ') + (res.body.error || res.code); }
@@ -594,8 +638,8 @@ function paintPage(page, at) {
     return;
   }
   var fresh = page.secs.map(sectionOf);
-  if (page.notes) host.putNotes(fresh.map(function (n) { return n.getAttribute('data-page'); }).filter(Boolean), page.notes);
-  var made = fresh.filter(function (n) { return !n.hasAttribute('data-layer') && known(n.getAttribute('data-file')) && !slide(whereOf(n), n.getAttribute('lang')); });
+  if (page.notes && pageFile(page.file) === page.file) host.putNotes(fresh.map(function (n) { return n.getAttribute('data-page'); }).filter(Boolean), page.notes);
+  var made = fresh.filter(function (n) { return !n.hasAttribute('data-layer') && pageFileOf(n) === n.getAttribute('data-file') && known(n.getAttribute('data-file')) && !slide(whereOf(n), n.getAttribute('lang')); });
   made.forEach(function (n) { var file = n.getAttribute('data-file'); (stash[file] = stash[file] || {})[n.getAttribute('lang')] = n.cloneNode(false); });
   if (made.length) layPages();
   var painted = [], names = {}, layers = {}, stale = (paintedAt[DECK_FILE] || 0) > at, was = host.current(), here = whereOf(was.el), refit = !stale && fitLayers(fresh);
@@ -611,7 +655,10 @@ function paintPage(page, at) {
     if (!sec || (paintedAt[from] || 0) > at) return;
     paintedAt[from] = at;
     fresh.classList.toggle('on', sec.classList.contains('on'));
+    var home = sec.parentNode === bench ? bench : null;
+    if (home) stage.appendChild(sec);
     redraw(sec, fresh);
+    if (home) home.appendChild(sec);
     painted.push(sec);
     if (sec.hasAttribute('data-page')) names[sec.getAttribute('data-page')] = 1;
   });
@@ -628,7 +675,7 @@ function paintPage(page, at) {
   });
   host.renumber();
   rows().forEach(function (r) {
-    if (painted.indexOf(r._s) < 0) return;
+    if (painted.indexOf(inUse(r._s)) < 0) return;
     var name = r.querySelector('.fe-ln');
     if (name && !name.firstElementChild) name.textContent = layerName(r._s);
     if (r._done) paint(r);
@@ -638,6 +685,7 @@ function paintPage(page, at) {
   document.dispatchEvent(new CustomEvent('deck:show', { detail: host.current() }));
   placeBox();
   warnAfter();
+  if (page.file === DECK_FILE) drawnAside().forEach(function (f) { preview(f); });
   if (ui.side === 'format') redrawSide();
   if (aim && inMaster() && slide({ file: DECK_FILE, layout: aim.layout }, host.current().lang)) {
     var then = aim.then;
@@ -699,21 +747,22 @@ export function giveUp(file) { mine(file).forEach(forget); }
 export function insist(file) { mine(file).filter(function (e) { return e.op === 'page-del'; }).forEach(seat); }
 export function nextPaint() { return ++paints; }
 export function swapIn(pages, at) {
-  var taken = pages.filter(function (p) { return reseat(p.file, p.rev, p.raw, false, at); }), mixed = taken.filter(function (p) { return shownOn(p.file); });
-  var plain = taken.filter(function (p) { return mixed.indexOf(p) < 0; }), whole = plain.filter(function (p) { return p.file === DECK_FILE; });
+  var news = pages.filter(function (p) { return reseat(p.file, p.rev, p.raw, false, at); }), taken = news.filter(function (p) { return pageFile(p.file) === p.file || slide({ file: p.file }, host.deck.langs[0]); }), mixed = taken.filter(function (p) { return shownOn(p.file); });
+  var plain = taken.filter(function (p) { return mixed.indexOf(p) < 0 && pageFile(p.file) === p.file; }), aside = taken.filter(function (p) { return mixed.indexOf(p) < 0 && pageFile(p.file) !== p.file; }), whole = plain.filter(function (p) { return p.file === DECK_FILE; });
   plain.forEach(function (p) { work[p.file] = null; });
   if (plain.length) paintPage(Object.assign({}, whole[0] || plain[0], { secs: [].concat.apply([], (whole.length ? whole : plain).map(function (p) { return p.secs; })), notes: Object.assign.apply(null, [{}].concat(plain.map(function (p) { return p.notes; }))) }), at);
+  aside.forEach(function (p) { work[p.file] = null; paintPage(p, at); });
   mixed.forEach(function (p) { preview(p.file); });
   layPages();
-  return taken;
+  return news;
 }
 export function reload(file) {
   var at = ++paints;
   reading++;
   return get('api/page?file=' + encodeURIComponent(file)).finally(function () { reading--; }).then(function (res) {
-    if (res.code !== 200) return;
+    if (res.code !== 200) return res.body.error;
     if (sending) { held[file] = 1; return; }
-    return apply(res.body, at);
+    apply(res.body, at);
   });
 }
 

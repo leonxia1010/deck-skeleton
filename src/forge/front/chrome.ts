@@ -1,4 +1,4 @@
-import { whereKey, whereOf } from "./address.js";
+import { homeKey, whereOf } from "./address.js";
 import { askBar } from "./ask.ts";
 import { commandButton, dropdown, marks, relabel } from "./buttons.ts";
 import { placeBox } from "./canvas.js";
@@ -118,7 +118,7 @@ export function mountChrome(): void {
     state = (e as CustomEvent<Dirty>).detail;
     drawSaving(parts!);
     if (!state.unsaved) clearWarning();
-    rows().forEach((row: HTMLElement & { _s: Element }) => row.classList.toggle("dirty", !!state.pages[whereKey(whereOf(row._s))]));
+    rows().forEach((row: HTMLElement & { _s: Element }) => row.classList.toggle("dirty", !!state.pages[homeKey(whereOf(row._s))]));
     setTimeout(refresh, 0);
   });
   stage!.addEventListener("input", () => drawSaving(parts!));

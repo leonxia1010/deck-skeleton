@@ -4,6 +4,7 @@ import { BadRequest, BrokenFile, DeckError, plainMessage } from "../deck/error.t
 import { KEPT_AFTER_RESTORE, KEPT_AT_BUILD, KEPT_AT_PAGE_SAVE, whyUnavailable } from "../deck/archive.ts";
 import { assetsIn, keepIn } from "../deck/assets.ts";
 import { reviewFile, write } from "../deck/edit.ts";
+import { fontFaces } from "../deck/fonts.ts";
 import { dump, isObj, parse, type Json, type Obj } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
@@ -160,7 +161,9 @@ export class ForgeService {
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
-      const beside = besideNow(this.root), whole = Object.fromEntries(Object.entries({ ...revs, ...revsOf(this.root, written) }).filter(([file]) => !variantIn(file) || beside.raws.has(file)));
+      const beside = besideNow(this.root), { fonts } = deck.config;
+      if (beside.raws.size && fonts.length) this.fonts = await fontFaces(this.root, readFileSync(this.index, "utf8") + JSON.stringify([...beside.raws.values()]), fonts);
+      const whole = Object.fromEntries(Object.entries({ ...revs, ...revsOf(this.root, written) }).filter(([file]) => !variantIn(file) || beside.raws.has(file)));
       this.drawing = Drawing.of(deck, info, whole, path => this.contents.of(path, before.get(join(this.root, path))), beside);
     } catch (e) {
       failed = e;

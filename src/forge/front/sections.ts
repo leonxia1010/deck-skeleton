@@ -2,6 +2,7 @@ import { type Section, sectionsOf } from "../sections.ts";
 import { commandButton } from "./buttons.ts";
 import { follow, select } from "./canvas.js";
 import { act, nameIn, pagesNow } from "./doc.js";
+import { pageFileOf } from "./address.js";
 import { el } from "./dom.js";
 import * as host from "./host.ts";
 import { icon } from "./icons.ts";
@@ -70,7 +71,7 @@ export function drawSections(): void {
   if (inMaster()) return;
   const parts = named();
   for (const part of parts) {
-    const first = rows().find((row: { _s: HTMLElement }) => filesOf(part).includes(row._s.dataset.file!));
+    const first = rows().find((row: { _s: HTMLElement }) => filesOf(part).includes(pageFileOf(row._s)));
     if (first) left.insertBefore(draw(part), first);
   }
   if (parts.length) left.prepend(all);
@@ -78,13 +79,13 @@ export function drawSections(): void {
 
 export function followSection(): void {
   if (inMaster()) return shutPages([]);
-  const parts = partsNow(), sections = parts.filter(part => part.name !== null), file = host.current().el.dataset.file!, name = nameIn(file);
+  const parts = partsNow(), sections = parts.filter(part => part.name !== null), file: string = pageFileOf(host.current().el), name = nameIn(file);
   const came = name !== viewNow().at, home = parts.find(part => filesOf(part).includes(file)), kept = found(sections, viewNow().only), only = came && kept !== home ? null : kept;
   const shut = [...new Set(viewNow().shut.flatMap(mark => found(sections, mark) ?? []))].filter(part => !(came && part === home));
   look({ shut: shut.map(marked), only: only && marked(only), at: name });
   const away = parts.filter(part => (only ? part !== only : shut.includes(part))).flatMap(filesOf);
   shutPages(away);
-  for (const row of rows() as (HTMLElement & { _s: HTMLElement })[]) row.hidden = away.includes(row._s.dataset.file!);
+  for (const row of rows() as (HTMLElement & { _s: HTMLElement })[]) row.hidden = away.includes(pageFileOf(row._s));
   for (const head of heads()) {
     const part = partOf(parts, head._pages[0]!), closed = !only && shut.includes(part);
     head.hidden = only !== null && part !== only;
@@ -101,7 +102,7 @@ function flip(file: string): void {
 function showOnly(file: string | null): void {
   const part = file === null ? null : partOf(named(), file);
   look({ only: part && marked(part) });
-  if (part && !filesOf(part).includes(host.current().el.dataset.file!)) host.show(host.list().findIndex(page => page.dataset.file === file));
+  if (part && !filesOf(part).includes(pageFileOf(host.current().el))) host.show(host.list().findIndex(page => pageFileOf(page) === file));
   markCur();
 }
 
@@ -139,7 +140,7 @@ function renameSection(file: string): void {
 export function startSection(): void {
   commit();
   if (!ui.rail) setRail(true);
-  const file = chosen()[0]!, head = headFor("", []), names = named().map(part => part.name), row = rowOf(host.list().find(page => page.dataset.file === file));
+  const file = chosen()[0]!, head = headFor("", []), names = named().map(part => part.name), row = rowOf(host.list().find(page => pageFileOf(page) === file));
   let name = "新的一节";
   for (let n = 2; names.includes(name); n++) name = `新的一节 ${n}`;
   left.insertBefore(head, row);
