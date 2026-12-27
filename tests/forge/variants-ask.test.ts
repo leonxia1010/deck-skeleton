@@ -214,6 +214,10 @@ describe("回话以后用户又动过方案", () => {
   }), LONG);
 });
 
+const swapped = (deck: Service) => {
+  for (const [from, to] of [["02-summary", "tmp"], ["03-stores", "02-stores"], ["tmp", "03-summary"]]) renameSync(join(deck.dir, "pages", `${from}.forge`), join(deck.dir, "pages", `${to}.forge`));
+};
+
 describe("AI 干活时用户也在换方案、动页", () => {
   const copy = (deck: Service) => listOp(deck, { op: "page-copy", file: "pages/next-2.forge", of: NEXT });
   const move = async (deck: Service) => {
@@ -233,6 +237,23 @@ describe("AI 干活时用户也在换方案、动页", () => {
       await undoAsk(deck, ask);
       expect(titleOf(deck, summary)).toBe(old);
       expect({ ...inside(deck), [summary.slice(6)]: "" }).toEqual({ ...mine, [summary.slice(6)]: "" });
+    }, ownRepo), LONG);
+  }
+
+  for (const [what, step, left] of [
+    ["把最后一页挪到最前面", async (deck: Service) => {
+      const pages = await pagesIn(deck), last = pages.at(-1)!;
+      await listOp(deck, { op: "page-order", file: last, value: [last, ...pages.slice(0, -1)], moved: [last] });
+    }, ["next", "cover", "summary", "stores", "sales"]],
+    ["复制最后一页", copy, ["cover", "summary", "stores", "sales", "next", "next-2"]],
+  ] as const) {
+    test(`AI 把两页对调，用户${what}：对调算 AI 的，撤销以后换回来，用户的不动`, () => Service.use(async deck => {
+      const ask = await taken(deck);
+      swapped(deck);
+      await step(deck);
+      expect(reply(deck, ask)).toEqual(["deck.forge 调了页的顺序"]);
+      await undoAsk(deck, ask);
+      expect((await pagesIn(deck)).map(f => f.replace(/^pages\/\d+-|\.forge$/g, ""))).toEqual([...left]);
     }, ownRepo), LONG);
   }
 
@@ -450,9 +471,22 @@ describe("AI 干活时用户从存档退回：退回带来的都算用户的，�
     const then = await kept(deck), first = read(deck);
     await listOp(deck, { op: "page-del", file: NEXT });
     const ask = await taken(deck);
-    for (const [from, to] of [["02-summary", "tmp"], ["03-stores", "02-stores"], ["tmp", "03-summary"]]) renameSync(join(deck.dir, "pages", `${from}.forge`), join(deck.dir, "pages", `${to}.forge`));
+    swapped(deck);
     await back(deck, then, "next");
     await listsAndTakesBack(deck, ask, ["deck.forge 调了页的顺序"], first);
+  }, ownRepo), LONG);
+
+  test("AI 删了一页，用户把别的页调回早先的顺序，再退回那一页：都算用户的，撤销不动", () => Service.use(async deck => {
+    const then = await kept(deck), first = read(deck), swap = async () => {
+      const [one, other, ...rest] = await pagesIn(deck);
+      await listOp(deck, { op: "page-order", file: one, value: [other, one, ...rest], moved: [one] });
+    };
+    await swap();
+    const ask = await taken(deck);
+    remove(deck, STORES);
+    await swap();
+    await back(deck, then, "stores");
+    await listsAndTakesBack(deck, ask, [], first);
   }, ownRepo), LONG);
 
   test("用户撤掉早先换的方案，紧接着退回这一页：两步都算用户的", () => Service.use(async deck => {
