@@ -363,6 +363,15 @@ describe("批注和存档", () => {
   }, ownRepo), 60_000);
 });
 
+test("fmt 把方案的文件也理好", () => {
+  const dir = tempDir("forge-variants-");
+  copyDemo(dir);
+  const neat = readFileSync(join(dir, STORES), "utf8");
+  writeFileSync(join(dir, SECOND), JSON.stringify(JSON.parse(neat)));
+  expect(forge(dir, "fmt").out).toContain(SECOND);
+  expect(readFileSync(join(dir, SECOND), "utf8")).toBe(neat);
+});
+
 test("没有方案的稿子拼装以后，不会多出方案文件", () => {
   const dir = tempDir("forge-variants-");
   copyDemo(dir);

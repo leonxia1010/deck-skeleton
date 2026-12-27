@@ -19,6 +19,7 @@ import { pdf } from "./pdf.ts";
 import { pptx } from "./pptx.ts";
 import { serve } from "./serve.ts";
 import { variant } from "./variant.ts";
+import { variantFiles } from "./variants.ts";
 import { reply, selfIn, wait } from "./wait.ts";
 
 const MIN_BUN = "1.4.5";
@@ -95,7 +96,7 @@ function langsOf(deck: Deck, lang: string | undefined, output: string | undefine
 
 function fmt(argv: string[]): void {
   const deck = loadDeck(deckRoot(args(argv, {}).positionals));
-  const changed = save(deck, deckFiles(deck));
+  const changed = [...save(deck, deckFiles(deck)), ...variantFiles(deck.root).flatMap(file => save(loadDeck(deck.root, true, new Map(), [basename(file)]), [file]))];
   for (const file of changed) console.log(`整理好了：${file}`);
   if (!changed.length) console.log("都是整理好的，没有改文件");
 }

@@ -16,7 +16,6 @@ import { carriesNotes } from "./audience.ts";
 import { type Audience, DECK_FILE, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, pageFiles, saveIds } from "./deck.ts";
 import type { Part } from "./edit.ts";
 import { effectFiles, effectsOf } from "./effects.ts";
-import { formatForge } from "./format.ts";
 import { flatten, shown, type Cut } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import type { Made } from "./order.ts";
@@ -171,14 +170,12 @@ export function fileHtml(root: string, file: string, given: ReadonlyMap<string, 
 }
 
 function stampBeside(root: string): string[] {
-  return variantFiles(root).filter(file => {
+  return variantFiles(root).flatMap(file => {
     try {
-      const deck = loadDeck(root, true, new Map(), [basename(file)]);
-      if (deck.stamped.includes(file)) writeFileSync(join(root, file), formatForge(deck.pages[0]!.raw));
-      return deck.stamped.includes(file);
+      return saveIds(loadDeck(root, true, new Map(), [basename(file)]));
     } catch (e) {
       if (!(e instanceof DeckError)) throw e;
-      return false;
+      return [];
     }
   });
 }
