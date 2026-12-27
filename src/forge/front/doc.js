@@ -10,7 +10,7 @@ import { commit, cur, finish, plainOf, rebreak, redraw, step, saveHere } from '.
 import { noteTyped, settleNote } from './page-notes.ts';
 import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
 import { drawnAside, putBack, seatFile, takeAway } from './variants.ts';
-import { hear, tellLost } from './outside.ts';
+import { hear, listing, tellLost } from './outside.ts';
 import { TOO_FAR } from '../offpage.ts';
 import { remarked, sectionName } from '../sections.ts';
 import * as host from './host.ts';
@@ -290,15 +290,16 @@ export function takeGroups(next) {
 function regroup(body) {
   var takes = takeGroups(body.variants);
   hear(takes);
-  takes.still.forEach(function (f) { revs[f] = body.revs[f]; raws[f] = body.raws[f]; });
-  if (takes.lost) { if (sending) onceSaved(tellLost); else tellLost(); }
+  takes.still.filter(function (f) { return !raws[f]; }).forEach(function (f) { revs[f] = body.revs[f]; raws[f] = body.raws[f]; });
   return takes;
 }
+function mourn(takes) { if (!takes.lost) return; if (sending) onceSaved(tellLost); else tellLost(); }
 export function follow() {
   return get('api/edit').then(function (res) {
     if (res.code !== 200) return null;
     if (same(res.body.pages, disk)) {
       var turned = regroup(res.body);
+      mourn(turned);
       return Promise.all(turned.still.map(reload)).then(function () { return turned.to; });
     }
     var at = {}, moves = {}, was = disk, home = function (f) { return moves[f] || f; };
@@ -336,6 +337,8 @@ export function follow() {
     var fresh = disk.filter(function (f) { return !raws[f]; });
     fresh.forEach(function (f) { revs[f] = res.body.revs[f]; raws[f] = res.body.raws[f]; });
     layPages();
+    listing(was.map(nameIn), disk.map(nameIn));
+    mourn(takes);
     return Promise.all(once(fresh.concat(takes.still)).map(reload)).then(function () { return function (f) { return takes.to ? takes.to(home(f)) : home(f); }; });
   });
 }

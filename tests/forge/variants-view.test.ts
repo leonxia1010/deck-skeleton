@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, hasChrome, until } from "../harness.ts";
 import { block, blockIn, Hands, META, outside, read } from "./hands.ts";
@@ -178,6 +178,7 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
       expect((await post({ file: "pages/03-stores.forge", op: "variant-use", n: 2, by: "AI" })).status).toBe(200);
       await until("换了", async () => (await marks()).join() === "2/2");
       await sees("方案 2", "title", "AI 又改了");
+      await until("只说换了用的方案，不说写了方案", async () => (await hands.ui.toast()) === "外面换了第 3 页用的方案");
       await click("#fe-banner .fe-sides .fe-b", "方案 1");
       await sees("方案 1", "title", old);
       expect((await post({ file: "pages/03-stores.forge", op: "variant-del", n: 1, by: "AI" })).status).toBe(200);
@@ -262,6 +263,18 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
         await told("外面删了第 3 页的方案，你在那上面没保存的改动也没了");
         expect([await hands.unsaved(), await hands.words("title"), await stillTyping(), existsSync(at(dir, SECOND)), file(dir, PAGE)]).toEqual([0, words(dir, PAGE), false, false, before]);
       }, beside(titled("第二版"))), 60_000);
+
+  test("在方案 2 上字还没打完，外面把整页删了，再按保存：说清删了页，没保存的改动没了", () =>
+    hands.withDeck(async dir => {
+      await hands.go("stores");
+      await click("#fe-banner .fe-sides .fe-b", "方案 2");
+      await sees("方案 2", "title", "第二版");
+      await typing("title", "在方案二上打的字");
+      for (const page of [PAGE, SECOND]) rmSync(at(dir, page));
+      await hands.key("s", META);
+      await told("外面删了 1 页，你在那上面没保存的改动也没了");
+      expect([await hands.unsaved(), await hands.run("window.DECK.pages.includes('stores')")]).toEqual([0, false]);
+    }, beside(titled("第二版"))), 60_000);
 
   test("在方案 2 上讲稿还没写完，外面把它删了，再按保存：说清没保存的改动没了，没有剩下的未保存", () =>
     hands.withDeck(async dir => {
@@ -369,7 +382,7 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
         await deletePage();
         outside(dir, SECOND, titled("外面又写了"));
         outside(dir, "05-next", titled("外面也改了这页"));
-        await until("外面改的到了页面上", async () => (await railWords("next", "title")) === "外面也改了这页");
+        await until("外面改的到了页面上", async () => (await hands.run(`window.DECK.list().find(s => s.dataset.page === 'next')?.textContent ?? ''`)).includes("外面也改了这页"));
         await hands.settled();
         await hands.run(`(window.DECK.ed.${back}(), true)`);
         await until("页回来了", async () => (await marks()).join() === "1/2");
