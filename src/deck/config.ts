@@ -19,6 +19,11 @@ export type Config = {
 export const GRID_KEYS = ["bleed-x", "title-top", "title-bottom", "title2-bottom", "body-top", "body-bottom", "foot-top", "foot-bottom"];
 export const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
 export const FILE_NAME = /^(?!\.{1,2}$)[^/\\\p{Cc}]+$/u;
+export const FONT_WORDS = /^[\p{L}\p{N}\s._%+-]*$/u;
+export const FONT_LOOKS = {
+  weight: { usual: "400", like: '"400"、"bold"，可变字体写范围，如 "400 700"' },
+  style: { usual: "normal", like: '"normal"、"italic"、"oblique 10deg"' },
+} as const;
 export const DEFAULT_VERSIONS = {
   internal: { name: { zh: "对内", en: "Internal" }, audience: "internal", notes: "internal" },
   external: { name: { zh: "对外", en: "External" }, audience: "external", notes: false },
@@ -91,7 +96,11 @@ function fontsIn(v: Json | undefined): Font[] {
     const f = group(raw, where);
     const file = text(f.file, `${where}.file`), family = text(f.family, `${where}.family`);
     if (!file || !family) bad(`的 ${where} 要写 file（字体文件）和 family（字体名）`);
-    return { file, family, weight: asText("weight" in f ? f.weight : "400"), style: asText("style" in f ? f.style : "normal") };
+    const look = (key: keyof typeof FONT_LOOKS): string => {
+      const { usual, like } = FONT_LOOKS[key], said = asText(key in f ? f[key] : usual);
+      return FONT_WORDS.test(said) ? said : bad(`的 ${where}.${key} 不对，只用字母、数字和空格，如 ${like}`);
+    };
+    return { file, family, weight: look("weight"), style: look("style") };
   });
 }
 

@@ -4,8 +4,9 @@ import { posix } from "node:path";
 import { crc32, inflateRawSync } from "node:zlib";
 import { inAssets } from "../deck/assets.ts";
 import { byCodePoint } from "../deck/chars.ts";
-import { FILE_NAME } from "../deck/config.ts";
+import { FILE_NAME, FONT_LOOKS, FONT_WORDS } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
+import { asText } from "../deck/json.ts";
 import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isPageFile, isRaw, type Json, type Raw } from "./deck.ts";
 import { json, leaf, list, object, oneOf, rule, text } from "./shape.ts";
@@ -42,7 +43,7 @@ const MANIFEST = object({ header: HEADER, tree: leaf("清单", (v): v is Record<
 const broken = () => new DeckError("这个文件坏了或没下完，让对方再发一次");
 const strange = (what: string) => new DeckError(`这个文件里有不该有的东西（${what}），没打开。让对方用「打包给同事」重新打一份`);
 const huge = () => new DeckError(`这个文件里的东西太多，没打开。最多 ${MOST_FILES} 个文件，拆开最多 1 GB。让对方删掉 assets/ 里用不着的，再打包一次`);
-const shown = (said: string) => said.slice(0, MOST_SHOWN).replace(/\p{Cc}/gu, c => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`) + (said.length > MOST_SHOWN ? "…" : "");
+export const shown = (said: string) => said.slice(0, MOST_SHOWN).replace(/\p{Cc}/gu, c => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`) + (said.length > MOST_SHOWN ? "…" : "");
 
 const sha1 = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) => hash.update(part), createHash("sha1")).digest("hex");
 const tooMuch = (sizes: readonly number[]) => sizes.length > MOST_FILES || sizes.reduce((sum, size) => sum + size, 0) > MOST_BYTES;
@@ -77,7 +78,7 @@ function parsed(words: string): Raw | null {
   }
 }
 
-function linksIn(node: Json): string[] {
+export function linksIn(node: Json): string[] {
   if (Array.isArray(node)) return node.flatMap(linksIn);
   if (!isRaw(node)) return [];
   return Object.entries(node).flatMap(([key, v]) => (key === "href" && typeof v === "string" && v ? [v] : linksIn(v)));
@@ -103,14 +104,19 @@ function partsOf(file: string, raw: Raw, langs: readonly string[], pages: readon
 const isOutside = (path: string) => OUTSIDE.test(posix.normalize(path));
 const leftBehind = (what: string, path: string, fix: string) => `${what} ${shown(path)} ${isOutside(path) ? "在稿子目录外面" : "不在 assets/ 里"}，带不过去。${fix}再打包`;
 
+const fontFaults = (font: Raw): [value: string, why: string][] => Object.entries(FONT_LOOKS).flatMap(([key, { like }]) => {
+  const said = key in font ? asText(font[key]) : "";
+  return FONT_WORDS.test(said) ? [] : [[said, `${CONFIG_FILE} 里字体的 ${key} 写的 ${shown(said)} 不对，只用字母、数字和空格，如 ${like}。改好再打包`]];
+});
+
 function settingFaults({ fonts, favicon, pptx, output }: Raw): [value: string, why: string][] {
-  const files = [...(Array.isArray(fonts) ? fonts : []).map(font => ["字体", isRaw(font) ? font.file : null] as const), ["网页图标", favicon] as const, ["模板", isRaw(pptx) ? pptx.template : null] as const];
+  const listed = Array.isArray(fonts) ? fonts : [], files = [...listed.map(font => ["字体", isRaw(font) ? font.file : null] as const), ["网页图标", favicon] as const, ["模板", isRaw(pptx) ? pptx.template : null] as const];
   const found = files.flatMap(([what, path]): [string, string][] => {
     if (typeof path !== "string" || !path || inAssets(path)) return [];
     return [[path, leftBehind(what, path, `放进 assets/，改掉 ${CONFIG_FILE} 里的路径`)]];
   });
   if (typeof output === "string" && output && !FILE_NAME.test(output)) found.push([output, `${CONFIG_FILE} 的 output 写的 ${shown(output)} 不是文件名。写成 "store-plan" 这样，不带文件夹，再打包`]);
-  return found;
+  return [...found, ...listed.filter(isRaw).flatMap(fontFaults)];
 }
 
 export function unfit(texts: Texts): Fault[] {
