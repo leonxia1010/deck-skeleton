@@ -378,6 +378,22 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
         await sees("方案 2", "title", "外面又写了");
       }, seconds), 60_000);
 
+  test("自己复制一页有方案的页再保存：提示说保存了几处，不说是外面写的方案", () =>
+    hands.withDeck(async dir => {
+      await hands.go("stores");
+      await hands.ui.command("page-duplicate");
+      await until("复制了一页", async () => (await hands.run(`window.DECK.pages.filter(p => p.startsWith('stores')).length`)) === 2);
+      await hands.settled();
+      await hands.run(`(() => { const toast = document.getElementById('toast'); window.said = []; new MutationObserver(() => said.push(toast.textContent)).observe(toast, { childList: true, characterData: true, subtree: true }); })()`);
+      const before = await looks();
+      await hands.key("s", META);
+      await told("保存了 1 处");
+      await until("网页问过外面改了什么", async () => (await looks()) > before);
+      outside(dir, "02-summary", titled("外面改的"));
+      await told("外面改了第 2 页");
+      expect([(await hands.run("window.said")).filter((said: string) => said.includes("方案")), words(dir, "stores-2~2"), await marks()]).toEqual([[], "头一批只开两家", ["1/2", "1/2"]]);
+    }, seconds), 60_000);
+
   test("画不出来的方案说清为什么，留在原来那个", () =>
     hands.withDeck(async dir => {
       await hands.go("stores");
