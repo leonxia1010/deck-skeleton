@@ -213,15 +213,17 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
       expect([await looking(), await hands.words("title")]).toEqual(["方案 1", words(dir, PAGE)]);
     }), 60_000);
 
-  test("查找只查正在用的那个，面板上写着；看着方案 2 写的批注记下是方案 2，别的方案上没有那一块也不说找不到", () =>
+  test("查找面板有「没在用的方案」这一项，默认勾着：方案里的字查得到，写明是方案几；去掉勾只查正在用的。看着方案 2 写的批注记下是方案 2，别的方案上没有那一块也不说找不到", () =>
     hands.withDeck(async dir => {
       await hands.go("stores");
       await click("#fe-banner .fe-sides .fe-b", "方案 2");
       await sees("方案 2", "title", "只有方案里有");
       await hands.key("f", META);
       await hands.run(`(() => { const i = document.querySelector('#fe-find input'); i.value = "只有方案里有"; i.dispatchEvent(new Event('input')); })()`);
-      await until("查完了", async () => (await texts("#fe-find .fe-none:not([hidden])")).length === 2);
-      expect(await texts("#fe-find .fe-none:not([hidden])")).toEqual(["没找到", "有方案的页，只查正在用的那个"]);
+      await until("查到方案里的", async () => (await hands.ui.findHits()).length === 1);
+      expect([await texts("#fe-find label:not([hidden])"), await hands.ui.findHits()]).toEqual([["所有语言", "没在用的方案"], ["第 3 页，方案 2　只有方案里有"]]);
+      await click("#fe-find label", "没在用的方案");
+      await until("去掉勾就查不到", async () => (await hands.ui.findSaid()) === "没找到");
       await hands.key("Escape");
       await hands.run(`(() => { const D = window.DECK, node = D.current().el.querySelector('.b[data-id="extra"]'); D.shell.select([node]); })()`);
       await hands.key("c");
@@ -241,6 +243,37 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
       titled("只有方案里有")(raw);
       raw.zh.blocks.push({ id: "extra", tbox: "多出来的一块", bbox: [100, 600, 300, 60] });
     })(dir)), 60_000);
+
+  test("全部替换连没在用的方案一起换，存好以后字在方案的文件里；点方案里的那一条，页面换成看那个方案", () =>
+    hands.withDeck(async dir => {
+      await hands.go("stores");
+      expect(await looking()).toBe("方案 1");
+      await hands.ui.command("find-open");
+      await until("查找卡打开", () => hands.ui.findShown());
+      await hands.ui.fillFind("头一批", "第一批");
+      await until("两处都查到", async () => (await hands.ui.findHits()).length === 2);
+      expect(await hands.ui.findHits()).toEqual(["第 3 页　头一批先开四家", "第 3 页，方案 2　头一批只开两家"]);
+      await click("#fe-find .fe-hit", "第 3 页，方案 2　头一批只开两家");
+      await sees("方案 2", "title", "头一批只开两家");
+      await hands.click("#fe-find [data-cmd=find-replace-all]");
+      await told("换了 2 处");
+      await hands.key("s", META);
+      await hands.saved();
+      expect([words(dir, PAGE), words(dir, SECOND)]).toEqual(["第一批先开四家", "第一批只开两家"]);
+    }, dir => {
+      beside(titled("头一批只开两家"))(dir);
+      const raw = read(dir, PAGE);
+      titled("头一批先开四家")(raw);
+      writeFileSync(at(dir, PAGE), JSON.stringify(raw, null, 2) + "\n");
+    }), 60_000);
+
+  test("没有方案的稿子，查找面板不出「没在用的方案」这一项", () =>
+    hands.withDeck(async () => {
+      await hands.go("stores");
+      await hands.ui.command("find-open");
+      await until("查找卡打开", () => hands.ui.findShown());
+      expect(await texts("#fe-find label:not([hidden])")).toEqual(["所有语言"]);
+    }), 60_000);
 
   test("方案有自己的讲稿：在方案 2 上改的写进方案 2；外面改了母版，看着的方案也跟着换", () =>
     hands.withDeck(async dir => {

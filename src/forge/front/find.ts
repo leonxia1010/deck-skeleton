@@ -1,4 +1,4 @@
-import { isLayer, numberOf, refKey, variants } from "./address.js";
+import { isLayer, numberOf, pageFile, refKey, variants } from "./address.js";
 import { commandButton, marks, relabel } from "./buttons.ts";
 import { act, dirty, notesNow, opAt, ops, sourceOf, typedOp, undo } from "./doc.js";
 import { el, post, same } from "./dom.js";
@@ -9,6 +9,7 @@ import { say } from "./notice.ts";
 import { noteTyped, settleNote } from "./page-notes.ts";
 import { pointAt, pointAtNote, type Spot } from "./point.ts";
 import { commit } from "./text.js";
+import { lookAt, nameAt } from "./variants.ts";
 
 type Hit = Spot & { readonly page: string; readonly note: number | null; readonly old: string; readonly value: unknown };
 type Note = { readonly text: string };
@@ -20,8 +21,8 @@ type Para = Run | { readonly runs: readonly Run[] };
 const PAUSE = 120, BEFORE = 10, AFTER = 18;
 const STOPPED = "没查到，本地服务停了";
 
-const card = el("div"), what = el("input") as HTMLInputElement, into = el("input") as HTMLInputElement, everywhere = el("input") as HTMLInputElement;
-const list = el("div", "fe-hits"), trouble = el("p", "fe-none"), partly = el("p", "fe-none", "有方案的页，只查正在用的那个");
+const card = el("div"), what = el("input") as HTMLInputElement, into = el("input") as HTMLInputElement, everywhere = el("input") as HTMLInputElement, aside = el("input") as HTMLInputElement, takes = el("label");
+const list = el("div", "fe-hits"), trouble = el("p", "fe-none");
 card.id = "fe-find";
 let one: HTMLElement, all: HTMLElement, foot: HTMLElement;
 
@@ -43,12 +44,13 @@ export function openFind(): void {
   what.select();
   void search();
 }
-export type Kept = { readonly what: string; readonly into: string; readonly everywhere: boolean };
-export const keptFind = (): Kept | null => (findOpen() ? { what: what.value, into: into.value, everywhere: everywhere.checked } : null);
+export type Kept = { readonly what: string; readonly into: string; readonly everywhere: boolean; readonly aside: boolean };
+export const keptFind = (): Kept | null => (findOpen() ? { what: what.value, into: into.value, everywhere: everywhere.checked, aside: aside.checked } : null);
 export function reopenFind(kept: Kept): void {
   what.value = kept.what;
   into.value = kept.into;
   everywhere.checked = kept.everywhere;
+  aside.checked = kept.aside;
   card.classList.add("open");
   void search();
 }
@@ -61,7 +63,7 @@ export function closeFind(): void {
 async function ask(to?: string): Promise<Answer | string> {
   const langs = everywhere.checked ? null : [host.current().lang];
   try {
-    const { code, body } = await post("api/find", { find: what.value, to, langs, ops, texts: dirty().map(typedOp) });
+    const { code, body } = await post("api/find", { find: what.value, to, langs, variants: aside.checked && !takes.hidden, ops, texts: dirty().map(typedOp) });
     return code === 200 ? body : body.error;
   } catch {
     return STOPPED;
@@ -92,7 +94,8 @@ function rowsOf(hits: readonly Hit[]): Row[] {
   return pagesFirst.flatMap(hit => hit.old.split(needle).slice(0, -1).reduce<Row[]>((seen, before, nth) => [...seen, { hit, nth, at: nth ? seen[nth - 1]!.at + needle.length + before.length : before.length }], []));
 }
 function placeOf(hit: Hit): string {
-  return isLayer(hit) ? hit.page : `第 ${numberOf(hit)} 页${hit.note === null ? "" : "讲稿"}`;
+  const take = nameAt(hit.file, "，");
+  return isLayer(hit) ? hit.page : `第 ${numberOf(hit)} 页${take}${hit.note === null ? "" : take ? " 讲稿" : "讲稿"}`;
 }
 function draw(said: string): void {
   const { value: needle } = what;
@@ -102,13 +105,13 @@ function draw(said: string): void {
       row.append(`${placeOf(hit)}　${text.slice(Math.max(0, from - BEFORE), from)}`, el("mark", "", needle), text.slice(from + needle.length, from + needle.length + AFTER));
       row.title = [placeOf(hit), host.deck.langs.length > 1 ? languageName(hit.lang) : "", cell ? `第 ${cell[0]! + 1} 行第 ${cell[1]! + 1} 格` : "", hit.note === null ? "" : `第 ${hit.note + 1} 条`].filter(Boolean).join("，");
       row.onmousedown = (e: Event) => e.preventDefault();
-      row.onclick = () => visit(k);
+      row.onclick = () => void visit(k);
       return row;
     }),
   );
   trouble.textContent = said;
   trouble.hidden = !said;
-  partly.hidden = !Object.keys(variants).length;
+  takes.hidden = !Object.keys(variants).length;
   list.hidden = foot.hidden = !rows.length;
   relabel(all, `换掉这 ${rows.length} 处`);
   light();
@@ -119,17 +122,25 @@ function light(): void {
   list.children[at]?.scrollIntoView({ block: "nearest" });
 }
 
-function visit(k: number): void {
+async function reach(hits: readonly Hit[]): Promise<boolean> {
+  for (const file of new Set(hits.map(hit => hit.file).filter(file => pageFile(file) !== file))) {
+    const said = await lookAt(file, false);
+    if (said) return say(said), false;
+  }
+  return true;
+}
+async function visit(k: number): Promise<void> {
   const row = rows[k];
   if (!row) return;
   at = k;
   arrived = true;
   light();
+  if (!(await reach([row.hit])) || rows[at] !== row) return;
   if (row.hit.note === null) pointAt(row.hit, true);
   else pointAtNote(row.hit, row.hit.note);
 }
 function step(by: number): void {
-  if (rows.length) visit(arrived ? (at + by + rows.length) % rows.length : at);
+  if (rows.length) void visit(arrived ? (at + by + rows.length) % rows.length : at);
 }
 
 const noteList = ({ file, lang }: Hit): Note[] => notesNow(file, lang);
@@ -156,9 +167,9 @@ export async function replaceOne(): Promise<void> {
     await search();
   }
   const row = rows[at];
-  if (!row) return;
+  if (!row || !(await reach([row.hit]))) return;
   const op = swapOne(row);
-  visit(at);
+  await visit(at);
   act([op]);
   one.focus();
   told(1);
@@ -170,6 +181,7 @@ export async function replaceAll(): Promise<void> {
   if (typeof answer === "string") return say(answer);
   const count = rowsOf(answer.hits).length, { batch } = answer;
   if (!count) return void search();
+  if (!(await reach(answer.hits))) return;
   act(swapEvery(answer.hits, { batch, what: answer.what }));
   (document.activeElement as HTMLElement | null)?.blur();
   told(count);
@@ -224,14 +236,17 @@ export function mountFind(): void {
   everywhere.type = "checkbox";
   both.append(everywhere, "所有语言");
   both.hidden = host.deck.langs.length < 2;
+  aside.type = "checkbox";
+  aside.checked = true;
+  takes.append(aside, "没在用的方案");
   const close = commandButton("find-close", "icon");
   close.tabIndex = -1;
   top.append(box(what, "查找"), close);
   mid.append(box(into, "替换为"));
-  card.append(top, mid, both, trouble, partly, list, foot);
+  card.append(top, mid, both, takes, trouble, list, foot);
   document.getElementById("fe")!.append(card);
   draw("");
-  what.oninput = everywhere.onchange = startOver;
+  what.oninput = everywhere.onchange = aside.onchange = startOver;
   card.onkeydown = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey) return;
     e.stopPropagation();
