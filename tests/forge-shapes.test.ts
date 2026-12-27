@@ -376,6 +376,13 @@ describe("转 PPT 的形状", () => {
     for (const click of clicks) expect(rendered.rels(1)[rId(click)!]).toEqual({ target: "https://example.com/report", external: true });
   });
 
+  test("竖排的文字框没给边距，也写明左右 7.2pt、上下 3.6pt，不让打开它的软件跟着字转", () => {
+    const blocks = ["vert", "cw", "ccw", "stacked"].map((text_dir, k) => ({ [k % 2 ? "rect" : "tbox"]: "Tall", bbox: [k * 60, 0, 50, 200], text_dir }));
+    const insets = shapes(renderSource(JSON.stringify({ width: 960, height: 540, panels: [{ blocks }] })).slides[0]!).map(shape => attrs(find(shape, "p:txBody/a:bodyPr")!));
+    const given = { lIns: "91440", rIns: "91440", tIns: "45720", bIns: "45720" };
+    expect(insets).toMatchObject(["eaVert", "vert", "vert270", "wordArtVert"].map(vert => ({ vert, ...given })));
+  });
+
   test("哪层都没给边距，就不写，留给 PowerPoint", () => {
     const blocks = [
       { tbox: "plain", bbox: [0, 0, 100, 20] },

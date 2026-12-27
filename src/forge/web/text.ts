@@ -21,6 +21,7 @@ const ALIGN: Readonly<Record<string, string>> = { left: "left", center: "center"
 const SELF: Readonly<Record<string, string>> = { left: "flex-start", center: "center", right: "flex-end", justify: "flex-start", distributed: "flex-start" };
 const ANCHOR: Readonly<Record<string, string>> = { top: "flex-start", center: "center", middle: "center", bottom: "flex-end" };
 const WRITING: Readonly<Record<string, string>> = { vert: "vertical-rl", cw: "vertical-rl", ccw: "sideways-lr", stacked: "vertical-lr" };
+const TURNED: Readonly<Record<string, string>> = { cw: "sideways", stacked: "upright" };
 const ROMAN: readonly (readonly [number, string])[] = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
 
 function family(name: string): string {
@@ -215,7 +216,8 @@ export function textBoxHtml(rect: Rect, content: Json, block: Block, ctx: Contex
   ];
   const writing = lookup(WRITING, block.text_dir ?? null);
   if (writing) css.push(`writing-mode:${writing}`);
-  if (block.text_dir === "stacked") css.push("text-orientation:upright");
+  const turned = lookup(TURNED, block.text_dir ?? null);
+  if (turned) css.push(`text-orientation:${turned}`);
   if (turn) css.push(`transform:${turn}`);
   let body = paragraphsHtml(content, textDefaults(ctx), look, wrap);
   const columns = block.columns;

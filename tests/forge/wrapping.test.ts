@@ -39,6 +39,15 @@ const LINES = (id: string) => `(() => {
   }
   return lines;
 })()`;
+const LEAN = `Promise.all([...window.DECK.current().el.querySelectorAll('.b[data-id]:not([data-master]) .tb')].map(async box => {
+  const image = new Image(), side = 200, pen = Object.assign(document.createElement('canvas'), { width: side, height: side }).getContext('2d');
+  image.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + side + '" height="' + side + '"><foreignObject width="100%" height="100%">' + new XMLSerializer().serializeToString(box) + '</foreignObject></svg>');
+  await image.decode();
+  pen.drawImage(image, 0, 0);
+  const { data } = pen.getImageData(0, 0, side, side), inked = [...Array(side * side).keys()].filter(at => data[at * 4 + 3] > 128);
+  const span = of => Math.max(...inked.map(of)) - Math.min(...inked.map(of)), wide = span(at => at % side), tall = span(at => Math.floor(at / side));
+  return wide > 2 * tall ? '横着' : tall > 2 * wide ? '竖着' : '看不出';
+}))`;
 const words = (lines: readonly Line[]) => lines.map(line => line.words.trim());
 const outside = (lines: readonly Line[], [left, top, width, height]: Box) => lines.filter(one => one.left < left - ROUND || one.top < top - ROUND || one.right > left + width + ROUND || one.bottom > top + height + ROUND);
 
@@ -81,6 +90,14 @@ describe.skipIf(!hasChrome())("网页上的字在框里折行，和 PPTX 一样�
       expect([outside(flat, FLAT), outside(tall, TALL)]).toEqual([[], []]);
       for (const [n, line] of tall.entries()) if (n) expect((line.left - tall[n - 1]!.left) * way).toBeGreaterThan(SIZE * 0.7);
     });
+  }, 30_000);
+
+  test("四种竖排里字怎么转，照 PPTX 标准：vert 只转英文，cw 和 ccw 中英文一起转，stacked 都不转", async () => {
+    const ways = ["vert", "cw", "ccw", "stacked"], texts = ["一", "I"];
+    const boxes = ways.flatMap((text_dir, k) => texts.map((tbox, n) => ({ tbox, text_dir, bbox: [100 + n * 100, 100 + k * 80, 60, 60], margin: [10, 10, 10, 10], st: "Arial, 30pt, #tx1" })));
+    let seen: string[] = [];
+    await shown(...boxes, async () => (seen = await tab.run(LEAN)));
+    expect(Object.fromEntries(ways.map((way, k) => [way, seen.slice(2 * k, 2 * k + 2)]))).toEqual({ vert: ["横着", "横着"], cw: ["竖着", "横着"], ccw: ["竖着", "横着"], stacked: ["横着", "竖着"] });
   }, 30_000);
 
   test.each(["vert", "ccw"])("竖排（%s）又分两栏，字放不下：两栏一起往旁边超，不跑出上下两头", async text_dir => {
