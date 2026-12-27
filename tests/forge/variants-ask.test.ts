@@ -728,6 +728,19 @@ describe("AI 干活时用户从存档退回：用户的归用户，AI 做的归 
     expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
   }, ownRepo), LONG);
 
+  test("AI 删了一块、改了副标题，用户改标题和副标题，退回这一页，再退回改完时留的那一份：回话只说 AI 做的两处，不说用户改的标题", () => Service.use(async deck => {
+    const then = await kept(deck), [sub, source] = [lineOf(deck, "sub"), lineOf(deck, "source")], ask = await taken(deck);
+    deck.outside(STORES, raw => (raw.zh.blocks = raw.zh.blocks.filter((b: { id: string }) => b.id !== "source")));
+    await edits(deck, STORES, "title", "用户改的标题");
+    put(deck, "sub", "AI副标题");
+    await edits(deck, STORES, "sub", "用户改的副标题");
+    const copy = await kept(deck);
+    await back(deck, then, "stores");
+    await back(deck, copy, "stores");
+    expect(reply(deck, ask)).toEqual([`stores zh 块 sub 改字：「${sub}」→「AI副标题」`, `stores zh 块 source 删掉：「${source}」→「」`]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, ownRepo), LONG);
+
   const notes = (deck: Service) => readdirSync(join(deck.dir, "review", "ai"), { recursive: true }).map(String).filter(f => /\/[0-9a-f]{40}\.json$/.test(f)).length;
   const saved = async (deck: Service, words: string) => {
     await edits(deck, COVER, "title", words);
