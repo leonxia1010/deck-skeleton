@@ -15,7 +15,7 @@ import { object, maybe, text } from "./shape.ts";
 import { stayed } from "./stayed.ts";
 import { flawsOf, flawsTurned, type State, stateOf, swapped } from "./stands.ts";
 import { faultsIn, filesUsed } from "./uses.ts";
-import { asideOf, keyAt, usesIn, variantIn } from "./variants.ts";
+import { asideOf, keyAt, usesIn, variantFile, variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
 import { folded, onDisk, type Shelf } from "./webfile.ts";
 import { type Texts, worked } from "./worked.ts";
@@ -102,16 +102,30 @@ async function wholeBack(root: string, past: Past, id: string, was: string): Pro
   return { files, land: () => putBack(root, before, after, files, DECK_FILE) };
 }
 
+function inUse(texts: Texts, page: string): number[] {
+  try {
+    return [usesIn(texts)(page)];
+  } catch (e) {
+    if (!(e instanceof BrokenFile)) throw e;
+    return [];
+  }
+}
+
 async function pageBack(root: string, past: Past, id: string, was: string, page: string): Promise<Ready> {
   const deck = await past.deck(id), then = deck.pages.map(p => `pages/${p.file}`), file = then.find(f => pageName(f) === page);
   if (!file) throw new ArchiveError("那一份存档里没有这一页");
   const before = textsIn(root, was), old = textsIn(root, id), body = old[file]!, here = readPages(root), now = here.find(f => pageName(f) === page);
   const raw = parseRaw(body, file), state = stateOf(root, before);
   const [had, has] = [old, before].map(texts => Object.keys(texts).filter(path => isAside(path) && asideOf(path) === page)) as [string[], string[]];
-  const { files, left } = filesBack(root, id, was, state, onDisk(deck.root), [raw, ...[...stateOf(root, old).raws].flatMap(([path, aside]) => (had.includes(path) ? [aside] : []))], now ? [now, ...has] : has), told = left.length ? { left } : {};
-  for (const path of new Set([...had, ...has])) if (before[path] !== old[path]) files.push({ path, old: filesIn(root, was).get(path) ?? null, new: filesIn(root, id).get(path) ?? null });
+  const [held, saved] = [filesIn(root, was), filesIn(root, id)], numbered = new Set([usesIn(old)(page), ...had.flatMap(path => variantIn(path)?.n ?? [])]);
+  const later = [...(now ? inUse(before, page).map(n => ({ n, from: now })) : []), ...has.flatMap(from => variantIn(from) ?? []).map(({ n }) => ({ n, from: variantFile(page, n) }))].filter(({ n }) => !numbered.has(n)).map(({ n, from }) => ({ path: variantFile(page, n), from }));
+  const { files, left } = filesBack(root, id, was, state, onDisk(deck.root), [raw, ...[...stateOf(root, old).raws].flatMap(([path, aside]) => (had.includes(path) ? [aside] : []))], [...(now ? [now] : []), ...has].filter(path => !later.some(l => l.from === path))), told = left.length ? { left } : {};
+  for (const path of new Set([...had, ...has, ...later.map(l => l.path)])) {
+    const stays = later.find(l => l.path === path), prev = held.get(path) ?? null, next = (stays ? held.get(stays.from) : saved.get(path)) ?? null;
+    if (prev !== next) files.push({ path, old: prev, new: next });
+  }
   if (now && before[now] === body && !files.length) throw new Conflict(left.length ? `这一页自己没变，变的是它用的文件：${stayed(left)}。要它们也回到那时，就退整份` : "这一页现在和那一份存档里的一样，不用退");
-  const beside = { ...Object.fromEntries(Object.entries(before).filter(([path]) => !has.includes(path))), ...Object.fromEntries(had.map(path => [path, old[path]!])) };
+  const beside = { ...Object.fromEntries(Object.entries(before).filter(([path]) => !has.includes(path))), ...Object.fromEntries(had.map(path => [path, old[path]!])), ...Object.fromEntries(later.map(l => [l.path, before[l.from]!])) };
   const list = now ? here.map((f): Placed => ({ file: f })) : placed(here, then, file, body);
   await drawable(WONT, () => {
     const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map(p => basename(p.file)));
@@ -120,7 +134,7 @@ async function pageBack(root: string, past: Past, id: string, was: string, page:
     if (wrong.length) throw new DeckError(wrong.map(({ where, why }) => `${where}：${why}`).join("\n"));
     return assemble(next, null, undefined, () => []);
   });
-  if (now) return { files, land: () => ({ ...putBack(root, before, { ...beside, [now]: body }, [{ path: now, old: filesIn(root, was).get(now)!, new: filesIn(root, id).get(file)! }, ...files], now), ...told }) };
+  if (now) return { files, land: () => ({ ...putBack(root, before, { ...beside, [now]: body }, [{ path: now, old: held.get(now)!, new: saved.get(file)! }, ...files], now), ...told }) };
   return { files, land: () => {
     still(isDeepStrictEqual(pagesNow(root), here));
     const flaws = turned(root, before, { ...before, [file]: body }, files);
