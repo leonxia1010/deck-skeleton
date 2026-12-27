@@ -379,6 +379,8 @@ export const NO_OFFICE = "/没有-LibreOffice";
 
 export const office = () => findOffice(process.env.SOFFICE === NO_OFFICE ? {} : process.env);
 
+export const running = (pid: string) => /^[^Z]/.test(spawn(["ps", "-o", "stat=", "-p", pid], REPO).out.trim());
+
 export function skipping<G extends string>(file: string, why: Record<G, string>): Record<G, string> {
   const off = Object.entries<string>(why).filter(([, w]) => w);
   if (off.length) console.warn(`${file} 跳过：${off.map(([group, w]) => `${group}（${w}）`).join("，")}`);

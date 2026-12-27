@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pixels } from "../png.ts";
-import { office, skipping, spawn, tempDir } from "../harness.ts";
+import { office, REPO, running, skipping, spawn, tempDir, until } from "../harness.ts";
 import { FORGE_CLI, importDeck } from "../roundtrip.ts";
 import { editTemplate, emu, makeTemplate } from "../template.ts";
 
@@ -54,6 +54,31 @@ describe("没有能用的 LibreOffice", () => {
     const { code, lines } = imported(dir, join(dir, "broken"));
     expect(code).toBe(0);
     expect(lines.at(-1)).toMatch(/^没和原模板对照过：LibreOffice 没出图（.+）$/);
+  });
+
+  test("只有一个版式没出图：别的照样对照，清单点名没对照的那个", () => {
+    const dir = deck(), fake = join(dir, "fake.ts");
+    writeFileSync(fake, `#!/usr/bin/env bun
+import { writePng } from "${join(REPO, "src", "forge", "png.ts")}";
+const files = process.argv.filter(arg => arg.endsWith(".pptx")), out = process.argv[process.argv.indexOf("--outdir") + 1];
+for (const file of files.slice(0, -1)) await Bun.write(out + "/" + file.replace(".pptx", ".png"), writePng({ width: 1920, height: 1080, rgb: new Uint8Array(1920 * 1080 * 3) }));
+`, { mode: 0o755 });
+    const { code, lines } = imported(dir, fake);
+    expect(code).toBe(0);
+    expect(lines.at(-2)).toBe("和原模板对照过：10 个版式，都对得上");
+    expect(lines.at(-1)).toMatch(/^　版式「Vertical Title and Text」没对照过：LibreOffice 没出图（.+）$/);
+  });
+
+  test("对照到一半按 Ctrl+C：出图的程序停掉，不留临时文件，稿子已经导入好了", async () => {
+    const dir = deck(), tmp = tempDir("forge-compare-tmp-"), stuck = join(dir, "stuck.sh"), note = join(dir, "pid");
+    writeFileSync(stuck, `#!/bin/sh\nsleep 300 &\necho $! > '${note}'\nwait\n`, { mode: 0o755 });
+    const proc = Bun.spawn([process.execPath, FORGE_CLI, "import-template", "base.pptx"], { cwd: dir, env: { ...process.env, SOFFICE: stuck, TMPDIR: tmp }, stdout: "ignore", stderr: "ignore" });
+    const pid = await until("出图的程序启动", async () => existsSync(note) && readFileSync(note, "utf8").trim(), 60);
+    proc.kill("SIGINT");
+    expect(await proc.exited).toBe(130);
+    expect(running(String(pid))).toBe(false);
+    expect(readdirSync(tmp).filter(name => name.startsWith("deck-compare-"))).toEqual([]);
+    expect(JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8")).imported).toMatch(/^[0-9a-f]{16}$/);
   });
 });
 

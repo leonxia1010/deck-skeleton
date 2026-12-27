@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compareTemplate, draw } from "../../src/forge/compare.ts";
 import { readPng, writePng } from "../../src/forge/png.ts";
-import { office, skipping, spawn, tempDir } from "../harness.ts";
+import { office, running, skipping, spawn, tempDir } from "../harness.ts";
 import { pixels } from "../png.ts";
 import { FORGE_CLI, type Raw } from "../roundtrip.ts";
 import { BRAND, editTemplate, emu, makeTemplate } from "../template.ts";
@@ -106,6 +106,5 @@ test("出图的程序一直不结束：到时间停掉它和它启动的程序�
   const found = await compareTemplate(template, dir, stuck, 2);
   expect(found).toHaveLength(11);
   expect(found.every(f => "why" in f && f.why.includes("2 秒"))).toBe(true);
-  const pid = readFileSync(note, "utf8").trim();
-  expect(spawn(["ps", "-o", "stat=", "-p", pid], dir).out.trim().replace(/^Z.*/, "")).toBe("");
+  expect(running(readFileSync(note, "utf8").trim())).toBe(false);
 });
