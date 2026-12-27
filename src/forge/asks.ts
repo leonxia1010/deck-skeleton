@@ -9,11 +9,11 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { sha1, stamps } from "../deck/serve.ts";
 import type { Json, Raw } from "./deck.ts";
-import { type Asked, askStands, cellsOf, HISTORY, parseRaw, plain, readHistory, SHAPES, textKeyOf, undoneAsks, walk } from "./edit.ts";
+import { type Asked, askStands, cellsOf, HISTORY, historyIn, parseRaw, plain, readHistory, SHAPES, textKeyOf, undoneAsks, walk } from "./edit.ts";
 import { PAGE, type Patch, PATCH, staysOn, type Touch, type Turned, type Varied } from "./patch.ts";
-import { list, maybe, number, object, oneOf, raw, type Shape, type Shaped, text, textOrNull } from "./shape.ts";
+import { json, list, maybe, number, object, oneOf, raw, type Shape, type Shaped, text, textOrNull } from "./shape.ts";
 import { placeOfKey } from "./variants.ts";
-import type { Finished, Texts } from "./worked.ts";
+import type { Finished, Kept, Texts } from "./worked.ts";
 
 const AI = join("review", "ai");
 const COMMENTS = join("review", "comments.json");
@@ -29,6 +29,7 @@ const TO = object({ id: text, by: text });
 const ASK = object({ id: text, ts: text, page: textOrNull, thread: THREAD, to: maybe(TO) });
 const TAKE = object({ ask: text, by: textOrNull, ts: text, before: maybe(raw as Shape<Texts>) });
 const DONE = object({ ask: text, by: text, ts: text, text, failed: maybe(oneOf([true])), patch: maybe(PATCH), own: maybe(list(text)), left: list(text) });
+const KEPT = object({ ts: text, applied: list(json as Shape<Kept["applied"][number]>) });
 const CHECKED = object({ ask: text, found: list(text), error: maybe(text) });
 const WAITER = object({ id: text, by: text, since: text, beat: text });
 const HAND = object({ id: text, msgs: list(SAID), to: maybe(text), again: maybe(oneOf([true])) });
@@ -40,7 +41,7 @@ export type Done = Shaped<typeof DONE>;
 export type Waiter = Shaped<typeof WAITER>;
 export type State = "waiting" | "taken" | "done" | "failed";
 type Turn = { ask: Ask; take: Take | null; done: Done | null };
-type Folder = "asks" | "taken" | "done" | "checked" | "waiting";
+type Folder = "asks" | "taken" | "done" | "checked" | "waiting" | `kept/${string}`;
 
 export type Did = {
   page: string | null; variant?: number; layout: string | null; lang: string; block: string; cell: [number, number] | null;
@@ -212,9 +213,29 @@ export function find(root: string, id: string): Turn | "thread" | null {
   return all.findLast(t => t.ask.thread.id === id && !t.done) ?? (threadsIn(root).some(t => t.thread.id === id) ? "thread" : null);
 }
 
-export function around(root: string, { ask, take }: Turn): { finished: Finished[]; busy: Set<string> } {
+function dropKept(root: string, ask: string): void {
+  const dir = join(AI, "kept", ask);
+  keepIn(root, [dir]);
+  rmSync(join(root, dir), { recursive: true, force: true });
+}
+
+export function noteKept(root: string, snapshot: string, history: string | undefined, ts: string): void {
+  try {
+    for (const { ask, take } of turns(root).filter(t => fresh(t) && t.take!.ts <= ts)) {
+      if (!take!.before) continue;
+      const known = new Map(historyIn(take!.before[HISTORY]).applied.map(c => [c.id, c]));
+      put(root, `kept/${ask.id}`, snapshot, { ts, applied: historyIn(history).applied.map(c => (isDeepStrictEqual(known.get(c.id), c) ? c.id : c)) });
+      if (doneOf(root, ask.id)) dropKept(root, ask.id);
+    }
+  } catch (e) {
+    if (!(e instanceof BrokenFile)) throw e;
+  }
+}
+
+export function around(root: string, { ask, take }: Turn): { finished: Finished[]; busy: Set<string>; kept: Map<string, Kept> } {
   const others = turns(root).filter(t => t.ask.id !== ask.id && t.take);
   return {
+    kept: new Map(idsIn(root, `kept/${ask.id}`).map(id => [id, get(root, `kept/${ask.id}`, id, KEPT)!])),
     finished: others.flatMap(t => (t.done?.patch && t.done.ts > take!.ts ? [{ ts: t.done.ts, patch: t.done.patch, own: t.done.own ?? [] }] : [])),
     busy: new Set(others.flatMap(t => (fresh(t) && t.ask.page !== null && t.ask.page !== ask.page ? [t.ask.page] : []))),
   };
@@ -223,6 +244,7 @@ export function around(root: string, { ask, take }: Turn): { finished: Finished[
 export function finish(root: string, { ask, take }: Turn, said: Omit<Done, "ask" | "ts">): Done {
   putNew(root, "done", ask.id, { ask: ask.id, ts: now(), ...said });
   put(root, "taken", ask.id, { ask: ask.id, by: take!.by, ts: take!.ts });
+  dropKept(root, ask.id);
   return doneOf(root, ask.id)!;
 }
 

@@ -4,10 +4,11 @@ import { ArchiveError, KEPT_BEFORE_RESTORE, onTheLine } from "../deck/archive.ts
 import { BadRequest, BrokenFile, DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict, duplicates } from "../deck/pages.ts";
-import { between, filesIn, isAside, isPage, isText, keep, keptOn, swapFiles, textsIn, treeNow, treeOf } from "./archive.ts";
+import { between, filesIn, isAside, isPage, isText, keptOn, swapFiles, textsIn, treeNow, treeOf } from "./archive.ts";
 import { assemble } from "./build.ts";
 import { CONFIG_FILE, DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
 import { type Done, parseRaw, readHistory, recordRestore, allOrNothing, type Shown } from "./edit.ts";
+import { keepMoment, moment } from "./kept.ts";
 import { leftOver, movedPages, pagesNow, type Placed, placed, readPages, writePages } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
 import { cutOf, type Files, type Patch } from "./patch.ts";
@@ -132,12 +133,12 @@ async function pageBack(root: string, past: Past, id: string, was: string, page:
 
 export async function restore(root: string, past: Past, asked: Json, shown: Shown): Promise<Done> {
   if (!ASKED.fits(asked)) throw new BadRequest("要写 id：哪一份存档；只退一页再写 page：页的名字；by 写成文字");
-  const { id, page, by = "" } = asked, was = treeNow(root);
+  const { id, page, by = "" } = asked, seen = moment(root), was = seen.tree;
   onTheLine(root, id);
   readHistory(root);
   const { files, land } = await (page === undefined ? wholeBack(root, past, id, was) : pageBack(root, past, id, was, page));
   still(treeNow(root) === was);
-  keep(root, was, KEPT_BEFORE_RESTORE);
+  keepMoment(root, seen, KEPT_BEFORE_RESTORE);
   return allOrNothing(root, shown, files, () => {
     const { file, moves, patch, left } = land();
     return recordRestore(root, shown, by, file, { id, ts: keptOn(root, id), ...(page === undefined ? {} : { page }), ...(left ? { left } : {}), patch }, moves);

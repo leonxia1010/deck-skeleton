@@ -70,10 +70,11 @@ export function treeNow(root: string): string {
 export const treeOf = (root: string, id: string) => git(root, ["rev-parse", `${id}^{tree}`])!;
 const newest = (root: string) => git(root, ["rev-parse", "-q", "--verify", LINE], { tolerate: [1] });
 
-export function keep(root: string, tree: string, keptAt: string): string | null {
+export function keep(root: string, tree: string, keptAt: string, first: (id: string) => void): string | null {
   const parent = newest(root);
   if (parent && treeOf(root, parent) === tree) return null;
   const commit = git(root, ["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", keptAt])!;
+  first(commit);
   git(root, ["update-ref", LINE, commit, ...(parent ? [parent] : [])]);
   return commit;
 }
