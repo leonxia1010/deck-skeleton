@@ -1,9 +1,17 @@
 import { strToU8, zipSync } from "fflate";
 import { createHash } from "node:crypto";
+import { posix } from "node:path";
 import { inflateRawSync } from "node:zlib";
+import { inAssets } from "../deck/assets.ts";
+import { byCodePoint } from "../deck/chars.ts";
 import { DeckError } from "../deck/error.ts";
-import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
+import { pageName } from "../deck/names.ts";
+import { CONFIG_FILE, DECK_FILE, isPageFile, isRaw, type Json, type Raw } from "./deck.ts";
 import { json, leaf, list, object, oneOf, rule, text } from "./shape.ts";
+import { type Fault, named } from "./uses.ts";
+import { isRecord, pageOf, variantIn } from "./variants.ts";
+import { folded, textOf } from "./webfile.ts";
+import type { Texts } from "./worked.ts";
 
 export type Header = {
   v: 1; kind: "deck" | "changes" | "comments"; ts: string; by: string; title: string; skeleton: string;
@@ -11,12 +19,15 @@ export type Header = {
 };
 export type Manifest = { header: Header; tree: Record<string, string>; comments: Json | null };
 export type Parcel = { id: string; manifest: Manifest; bytes: ReadonlyMap<string, Uint8Array> };
+type Part = { place: string; node: Json; lists: Json[] };
 type Entry = { name: string; method: number; packed: number; size: number; at: number };
 
 const LISTING = "parcel.json", FILES = "files/", ZIPPED = "PK";
-const MOST_FILES = 20_000, MOST_BYTES = 2 ** 30, MOST_LEVELS = 200, MOST_SHOWN = 80;
+const MOST_FILES = 20_000, MOST_BYTES = 2 ** 30, MOST_LEVELS = 200, MOST_SHOWN = 80, LONGEST_PATH = 1000;
 const SHA = /^[0-9a-f]{40}$/, STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/, SKELETON = /^(v\d+\.\d+\.\d+|dev)$/;
-const END = Buffer.from("PK\x05\x06"), LISTED = 0x02014b50, STORED = 0, DEFLATED = 8;
+const END = Buffer.from("PK\x05\x06"), LISTED = 0x02014b50, DEFLATED = 8;
+
+const PICTURES = new Set(["image", "bg_image", "poster"]), LINK = /^(https?:\/\/|mailto:|#)/i, OUTSIDE = /^([/~]|\.\.(\/|$))/, FILE_NAME = /^(?!\.{1,2}$)[^/\\\p{Cc}]+$/u;
 
 const isId = (v: unknown): v is string => typeof v === "string" && SHA.test(v);
 const id = leaf("编号", isId), like = (form: RegExp) => leaf("一串字", (v): v is string => typeof v === "string" && form.test(v));
@@ -35,6 +46,21 @@ const sha1 = (...parts: (string | Uint8Array)[]) => parts.reduce((hash, part) =>
 const tooMuch = (sizes: readonly number[]) => sizes.length > MOST_FILES || sizes.reduce((sum, size) => sum + size, 0) > MOST_BYTES;
 const sizesIn = (tree: Manifest["tree"], bytes: Parcel["bytes"]) => Object.values(tree).map(blob => bytes.get(blob)?.length ?? 0);
 
+const isPage = (path: string) => path.startsWith("pages/");
+const isSource = (path: string) => path === DECK_FILE || path === CONFIG_FILE || path.startsWith("assets/") || /^pages\/[^/]+\.forge$/.test(path) || (isPage(path) && isRecord(path));
+
+export function sourcePath(path: string): boolean {
+  if (!isSource(path) || path.length > LONGEST_PATH || !path.isWellFormed() || path.normalize() !== path || /[\\\p{Cc}]/u.test(path)) return false;
+  return path.split("/").every(name => !["", ".", "..", ".git"].includes(name.toLowerCase()));
+}
+
+function astray(paths: readonly string[]): string | undefined {
+  const odd = paths.find(path => !sourcePath(path));
+  if (odd !== undefined) return odd;
+  const keyed = paths.map(path => ({ path, key: folded(path).replaceAll("/", "\0") })).sort((a, b) => byCodePoint(a.key, b.key));
+  return keyed.find(({ key }, k) => k > 0 && (key === keyed[k - 1]!.key || key.startsWith(`${keyed[k - 1]!.key}\0`)))?.path;
+}
+
 function tooDeep(node: Json): boolean {
   let level = [node];
   for (let k = 0; k < MOST_LEVELS && level.length; k++) level = level.flatMap(v => (typeof v === "object" && v !== null ? Object.values(v) : []));
@@ -49,6 +75,59 @@ function parsed(words: string): Raw | null {
     if (!(e instanceof SyntaxError)) throw e;
     return null;
   }
+}
+
+function linksIn(node: Json): string[] {
+  if (Array.isArray(node)) return node.flatMap(linksIn);
+  if (!isRaw(node)) return [];
+  return Object.entries(node).flatMap(([key, v]) => (key === "href" && typeof v === "string" && v ? [v] : linksIn(v)));
+}
+
+const blocksIn = (list: Json | undefined): Raw[] => (Array.isArray(list) ? list.filter(isRaw).flatMap(block => [block, ...blocksIn(block.group)]) : []);
+
+function unnamed(list: Json): boolean {
+  const ids = blocksIn(list).map(block => block.id);
+  return !ids.every(name => typeof name === "string" && name) || new Set(ids).size < ids.length;
+}
+
+function partsOf(file: string, raw: Raw, langs: readonly string[], pages: readonly string[]): Part[] {
+  if (file === DECK_FILE) {
+    const { master = null, layouts = null, styles: _, ...rest } = raw, listsOf = (layer: Json) => (isRaw(layer) ? langs.map(lang => layer[lang] ?? null) : []);
+    const layers = [["母版", master] as const, ...Object.entries(isRaw(layouts) ? layouts : {}).map(([name, layer]) => [`版式「${name}」`, layer] as const)];
+    return [...layers.map(([place, node]) => ({ place, node, lists: listsOf(node) })), { place: `${DECK_FILE} `, node: rest, lists: [] }];
+  }
+  const at = pages.indexOf(pageOf(file)) + 1, variant = variantIn(file), place = at ? `第 ${at} 页${variant ? `的方案 ${variant.n} ` : ""}` : `${file} `;
+  return [{ place, node: raw, lists: langs.map(lang => (isRaw(raw[lang]) ? raw[lang].blocks ?? null : null)) }];
+}
+
+const isOutside = (path: string) => OUTSIDE.test(posix.normalize(path));
+const leftBehind = (what: string, path: string, fix: string) => `${what} ${shown(path)} ${isOutside(path) ? "在稿子目录外面" : "不在 assets/ 里"}，带不过去。${fix}再打包`;
+
+function settingFaults({ fonts, favicon, pptx, output }: Raw): [value: string, why: string][] {
+  const files = [...(Array.isArray(fonts) ? fonts : []).map(font => ["字体", isRaw(font) ? font.file : null] as const), ["网页图标", favicon] as const, ["模板", isRaw(pptx) ? pptx.template : null] as const];
+  const found = files.flatMap(([what, path]): [string, string][] => {
+    if (typeof path !== "string" || !path || inAssets(path)) return [];
+    return [[path, leftBehind(what, path, `放进${what === "模板" && isOutside(path) ? "稿子目录" : " assets/"}，改掉 ${CONFIG_FILE} 里的路径`)]];
+  });
+  if (typeof output === "string" && output && !FILE_NAME.test(output)) found.push([output, `${CONFIG_FILE} 的 output 写的 ${shown(output)} 不是文件名。写成 "store-plan" 这样，不带文件夹，再打包`]);
+  return found;
+}
+
+export function unfit(texts: Texts): Fault[] {
+  const pages = Object.keys(texts).filter(file => isPage(file) && isPageFile(file)).sort(byCodePoint).map(pageName);
+  const told = parsed(texts[DECK_FILE] ?? "")?.langs, langs = Array.isArray(told) ? told.filter(lang => typeof lang === "string") : [];
+  const found = Object.entries(texts).flatMap(([file, words]) => {
+    const raw = parsed(words), page = isPage(file) ? pageOf(file) : "", fault = (where: string, why: string): Fault => ({ page, where: `${file} ${where}`, why });
+    if (!raw) return [fault("不是一段好的 JSON", `${file} 写坏了，不是一整段 {…} 的 JSON。改好再打包`)];
+    if (file === CONFIG_FILE) return settingFaults(raw).map(([value, why]) => fault(`里的 ${shown(value)}`, why));
+    if (isRecord(file)) return [];
+    return partsOf(file, raw, langs, pages).flatMap(({ place, node, lists }) => [
+      ...named(node).filter(([, path]) => !inAssets(path)).map(([key, path]) => fault(`里的 ${shown(path)}`, leftBehind(`${place}的${PICTURES.has(key) ? "图" : "文件"}`, path, "放进 assets/ "))),
+      ...linksIn(node).filter(link => !LINK.test(link)).map(link => fault(`里的 ${shown(link)}`, `${place}有个链接不是网址（${shown(link)}）。改成网址或去掉再打包`)),
+      ...(lists.some(unnamed) ? [fault("里没有 id 的块", `${place}有个块没有 id，或者和别的块重了。在 ${file} 里给它写一个，再打包`)] : []),
+    ]);
+  });
+  return [...new Map(found.map(fault => [fault.why, fault])).values()];
 }
 
 function orBroken<T>(job: () => T): T {
@@ -74,8 +153,8 @@ function entriesOf(zip: Buffer): Entry[] {
 
 function unpacked(zip: Buffer, { method, packed, size, at }: Entry): Uint8Array {
   const from = at + 30 + zip.readUInt16LE(at + 26) + zip.readUInt16LE(at + 28), body = zip.subarray(from, from + packed);
-  if (method !== STORED && method !== DEFLATED) throw broken();
-  const bytes = method === STORED ? body : inflateRawSync(body, { maxOutputLength: Math.max(size, 1) });
+  if (method !== DEFLATED) throw broken();
+  const bytes = inflateRawSync(body, { maxOutputLength: Math.max(size, 1) });
   if (bytes.length !== size) throw broken();
   return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
 }
@@ -83,10 +162,10 @@ function unpacked(zip: Buffer, { method, packed, size, at }: Entry): Uint8Array 
 function unzipped(zip: Buffer): { listing: Uint8Array; bytes: Map<string, Uint8Array> } {
   const entries = entriesOf(zip), odd = entries.find(({ name }) => name !== LISTING && !(name.startsWith(FILES) && SHA.test(name.slice(FILES.length))));
   if (odd) throw strange(shown(odd.name));
-  if (tooMuch(entries.map(e => e.size))) throw huge();
-  const listing = entries.find(e => e.name === LISTING);
+  const listing = entries.find(e => e.name === LISTING), contents = entries.filter(e => e.name !== LISTING);
+  if (tooMuch(contents.map(e => e.size)) || tooMuch([listing?.size ?? 0])) throw huge();
   if (!listing) throw broken();
-  const bytes = new Map(entries.filter(e => e !== listing).map(e => [e.name.slice(FILES.length), unpacked(zip, e)]));
+  const bytes = new Map(contents.map(e => [e.name.slice(FILES.length), unpacked(zip, e)]));
   for (const [blob, content] of bytes) if (sha1(`blob ${content.length}\0`, content) !== blob) throw broken();
   return { listing: unpacked(zip, listing), bytes };
 }
@@ -102,9 +181,14 @@ function checked({ header: { kind }, tree }: Manifest, bytes: Parcel["bytes"], z
   const files = Object.keys(tree), blobs = new Set(Object.values(tree)), extra = [...bytes.keys()].find(blob => !blobs.has(blob));
   if (zipped !== (kind !== "comments") || (!zipped && files.length)) throw broken();
   if (!zipped) return;
+  const odd = astray(files);
+  if (odd !== undefined) throw strange(shown(odd));
   if (extra) throw strange(FILES + extra);
   if (![DECK_FILE, CONFIG_FILE].every(file => Object.hasOwn(tree, file)) || (kind === "deck" && ![...blobs].every(blob => bytes.has(blob)))) throw broken();
   if (tooMuch(sizesIn(tree, bytes))) throw huge();
+  const texts = Object.entries(tree).flatMap(([file, blob]) => (file.startsWith("assets/") || !bytes.has(blob) ? [] : [[file, textOf(bytes.get(blob)!)]]));
+  const [fault] = unfit(Object.fromEntries(texts));
+  if (fault) throw strange(fault.where);
 }
 
 export function readParcel(file: Uint8Array): Parcel {
@@ -119,6 +203,8 @@ export function readParcel(file: Uint8Array): Parcel {
 export function writeParcel(manifest: Manifest, bytes: ReadonlyMap<string, Uint8Array>): Uint8Array {
   const listing = strToU8(JSON.stringify(manifest));
   if (manifest.header.kind === "comments") return listing;
+  const odd = astray(Object.keys(manifest.tree));
+  if (odd !== undefined) throw new DeckError(`${shown(odd)} 这个文件名带不过去：里面有反斜杠或看不见的字符，太长，或者和另一个文件只差大小写。改个名字再打包`);
   if (tooMuch(sizesIn(manifest.tree, bytes))) throw new DeckError(`这份稿子太大，没打包。最多 ${MOST_FILES} 个文件，加起来最多 1 GB。删掉 assets/ 里用不着的，再打包`);
   return zipSync({ [LISTING]: listing, ...Object.fromEntries([...bytes].map(([blob, content]) => [FILES + blob, content])) });
 }

@@ -226,6 +226,13 @@ describe("太大的文件", () => {
     expect(refused(zipSync(names as never))).toBe(HUGE);
   });
 
+  test("正好两万个文件：打得进去，也读得出来", () => {
+    const files = demo();
+    for (let k = files.size; k < 20_000; k++) files.set(`assets/${k}.txt`, strToU8(String(k)));
+    expect(Object.keys(readParcel(parcelOf(files)).manifest.tree).length).toBe(20_000);
+    expect(refusal(() => parcelOf(files.set("assets/more.txt", strToU8("x"))))).toStartWith("这份稿子太大，没打包。");
+  });
+
   test("同一份内容列在一千多个路径下，写到磁盘上会超过 1 GB", () => {
     const files = demo(), big = new Uint8Array(1 << 20);
     for (let k = 0; k < 1025; k++) files.set(`assets/${k}.bin`, big);
