@@ -446,6 +446,15 @@ describe("AI 干活时用户从存档退回：退回带来的都算用户的，�
     }, ownRepo), LONG);
   }
 
+  test("AI 把两页对调，用户把早先删掉的一页退回来：对调算 AI 的，撤销以后换回来，退回的页还在", () => Service.use(async deck => {
+    const then = await kept(deck), first = read(deck);
+    await listOp(deck, { op: "page-del", file: NEXT });
+    const ask = await taken(deck);
+    for (const [from, to] of [["02-summary", "tmp"], ["03-stores", "02-stores"], ["tmp", "03-summary"]]) renameSync(join(deck.dir, "pages", `${from}.forge`), join(deck.dir, "pages", `${to}.forge`));
+    await back(deck, then, "next");
+    await listsAndTakesBack(deck, ask, ["deck.forge 调了页的顺序"], first);
+  }, ownRepo), LONG);
+
   test("用户撤掉早先换的方案，紧接着退回这一页：两步都算用户的", () => Service.use(async deck => {
     await two(deck);
     const then = await kept(deck);
