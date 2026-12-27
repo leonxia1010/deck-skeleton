@@ -125,6 +125,8 @@ function replay(book: Book, c: Change, forward: boolean, trails?: Trails, uses?:
   }
   if (c.sheet) return rewindSheet(deck, pages, c, forward, "");
   if (c.pages) {
+    const marks: Patch = { touches: c.pages.marks ?? [], cuts: [] };
+    touch(book, (forward ? marks : inverse(marks)).touches, quiet, trails);
     if (c.pages.body !== undefined) {
       const name = pageName(c.file);
       if ((c.op !== "page-del") === forward) addPage(book, c.file, c.pages.body, c.pages.variants);
