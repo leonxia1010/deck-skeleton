@@ -4,10 +4,10 @@ import { ArchiveError, KEPT_BEFORE_RESTORE, onTheLine } from "../deck/archive.ts
 import { BadRequest, BrokenFile, DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict, duplicates } from "../deck/pages.ts";
-import { between, filesIn, isPage, isText, keep, keptOn, swapFiles, textsIn, treeNow, treeOf } from "./archive.ts";
+import { between, filesIn, isAside, isPage, isText, keep, keptOn, swapFiles, textsIn, treeNow, treeOf } from "./archive.ts";
 import { assemble } from "./build.ts";
 import { CONFIG_FILE, DECK_FILE, loadDeck, type Json, type Raw } from "./deck.ts";
-import { type Done, parseRaw, readHistory, recordRestore, allOrNothing, type Shown } from "./edit.ts";
+import { alignAll, type Done, parseRaw, readHistory, recordRestore, allOrNothing, type Shown } from "./edit.ts";
 import { leftOver, movedPages, pagesNow, type Placed, readPages, writePages } from "./pages.ts";
 import { drawable, type Past } from "./past.ts";
 import { cutOf, type Files, type Patch } from "./patch.ts";
@@ -15,6 +15,7 @@ import { object, maybe, text } from "./shape.ts";
 import { stayed } from "./stayed.ts";
 import { flawsOf, flawsTurned, type State, stateOf, swapped } from "./stands.ts";
 import { faultsIn, filesUsed } from "./uses.ts";
+import { asideOf, keyAt, usesIn, variantIn } from "./variants.ts";
 import { checkWeb } from "./webblock.ts";
 import { folded, onDisk, type Shelf } from "./webfile.ts";
 import { type Texts, worked } from "./worked.ts";
@@ -33,7 +34,7 @@ function still(unmoved: boolean): void {
 }
 
 function cutsIn(before: Texts, after: Texts): Patch["cuts"] {
-  const named = (texts: Texts) => new Map(Object.entries(texts).filter(([file]) => file !== CONFIG_FILE).map(([file, body]) => [file === DECK_FILE ? "" : pageName(file), body]));
+  const named = (texts: Texts) => new Map(Object.entries(texts).filter(([file]) => file === DECK_FILE || isPage(file)).map(([file, body]) => [file === DECK_FILE ? "" : keyAt(file, usesIn(texts)), body]));
   const was = named(before);
   return [...named(after)].flatMap(([page, body]) => {
     const old = was.get(page);
@@ -41,10 +42,17 @@ function cutsIn(before: Texts, after: Texts): Patch["cuts"] {
   });
 }
 
+function sameUse(before: Texts, after: Texts): boolean {
+  const [was, now] = [usesIn(before), usesIn(after)], had = pagesOf(before).map(pageName);
+  return pagesOf(after).map(pageName).every(name => !had.includes(name) || was(name) === now(name));
+}
+
+const pagesOnly = (texts: Texts): Texts => Object.fromEntries(Object.entries(texts).filter(([file]) => !variantIn(file)));
+
 function patchOf(before: Texts, after: Texts, files: Files): Patch {
   const rest = files.filter(f => f.path !== DECK_FILE && !isPage(f.path));
   try {
-    if (readable(before) && readable(after)) return { ...worked(before, after, new Date().toISOString(), [], new Set()).patch, cuts: cutsIn(before, after), ...(rest.length ? { files: rest } : {}) };
+    if (readable(before) && readable(after) && sameUse(before, after)) return { ...worked(pagesOnly(before), pagesOnly(after), new Date().toISOString(), [], new Set()).patch, cuts: cutsIn(before, after), ...(rest.length ? { files: rest } : {}) };
   } catch (e) {
     if (!(e instanceof BrokenFile)) throw e;
   }
@@ -57,9 +65,9 @@ function placed(here: readonly string[], then: readonly string[], file: string, 
   return list.toSpliced(before === undefined ? 0 : names.indexOf(before) + 1, 0, { file, text: body, like: file });
 }
 
-function filesBack(root: string, id: string, was: string, here: State, then: Shelf, raw: Raw, now: string | undefined): { files: Files; left: string[] } {
+function filesBack(root: string, id: string, was: string, here: State, then: Shelf, raws: readonly Raw[], now: string | undefined): { files: Files; left: string[] } {
   const [old, held] = [filesIn(root, id), filesIn(root, was)], twins = new Map([...held.keys()].map(path => [folded(path), path]));
-  const used = new Set(filesUsed(then, raw).map(folded)), elsewhere = new Set([...here.raws].filter(([file]) => file !== now).flatMap(([, page]) => filesUsed(here.shelf, page)).map(folded));
+  const used = new Set(raws.flatMap(raw => filesUsed(then, raw)).map(folded)), elsewhere = new Set([...here.raws].filter(([file]) => file !== now).flatMap(([, page]) => filesUsed(here.shelf, page)).map(folded));
   const files: Files = [], left: string[] = [];
   for (const [path, blob] of old) {
     if (!used.has(folded(path)) || isText(path)) continue;
@@ -99,8 +107,10 @@ async function pageBack(root: string, past: Past, id: string, was: string, page:
   if (!file) throw new ArchiveError("那一份存档里没有这一页");
   const before = textsIn(root, was), body = textsIn(root, id)[file]!, here = readPages(root), now = here.find(f => pageName(f) === page);
   const raw = parseRaw(body, file), state = stateOf(root, before);
-  const { files, left } = filesBack(root, id, was, state, onDisk(deck.root), raw, now), told = left.length ? { left } : {};
+  const old = textsIn(root, id), beside = now ? [] : Object.keys(old).filter(path => isAside(path) && asideOf(path) === page);
+  const { files, left } = filesBack(root, id, was, state, onDisk(deck.root), [raw, ...beside.filter(variantIn).map(path => parseRaw(old[path]!, path))], now), told = left.length ? { left } : {};
   if (now && before[now] === body && !files.length) throw new Conflict(left.length ? `这一页自己没变，变的是它用的文件：${stayed(left)}。要它们也回到那时，就退整份` : "这一页现在和那一份存档里的一样，不用退");
+  for (const path of beside) if (before[path] !== old[path]) files.push({ path, old: filesIn(root, was).get(path) ?? null, new: filesIn(root, id).get(path)! });
   const list = now ? here.map((f): Placed => ({ file: f })) : placed(here, then, file, body);
   await drawable(WONT, () => {
     const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map(p => basename(p.file)));
@@ -130,6 +140,7 @@ export async function restore(root: string, past: Past, asked: Json, shown: Show
   keep(root, was, KEPT_BEFORE_RESTORE);
   return allOrNothing(root, shown, files, () => {
     const { file, moves, patch, left } = land();
+    if (page !== undefined) alignAll(root, shown);
     return recordRestore(root, shown, by, file, { id, ts: keptOn(root, id), ...(page === undefined ? {} : { page }), ...(left ? { left } : {}), patch }, moves);
   });
 }

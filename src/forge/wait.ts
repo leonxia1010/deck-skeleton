@@ -1,10 +1,12 @@
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { BrokenFile, DeckError } from "../deck/error.ts";
+import { pageName } from "../deck/names.ts";
 import { around, type Ask, beat, BEAT_MS, didIn, type Done, find, finish, leave, newId, nextFor, repliesNow, sweep, take, wordsOf, writeReplies } from "./asks.ts";
 import { stampIds } from "./build.ts";
 import { DECK_FILE, loadDeck, type Raw } from "./deck.ts";
-import { bookOf, sourceTexts, walk } from "./edit.ts";
+import { bookNow, pageIn, walk } from "./edit.ts";
+import { pagesNow } from "./pages.ts";
 import { flawsOf, flawsTurned, stateOf } from "./stands.ts";
 import { snapshot, worked } from "./worked.ts";
 
@@ -25,7 +27,7 @@ const quotedName = (by: string) => (/^[\w-]+$/.test(by) ? by : `'${by.replaceAll
 type Seen = { where: string; words: string };
 
 function blockIn(root: string, ask: Ask, id: string): Seen | null {
-  const book = bookOf(sourceTexts(root)), deck = book.get("")!.raw, page = book.get(ask.page ?? "");
+  const book = bookNow(root), deck = book.get("")!.raw, page = ask.page === null ? undefined : pageIn(book, ask.page);
   const within = (list: unknown) => walk(Array.isArray(list) ? (list as Raw[]) : []).find(b => b.id === id);
   const side = (holder: unknown, lang: string) => (typeof holder === "object" && holder !== null ? (holder as Raw)[lang] : undefined);
   const { lang } = ask.thread, own = page && within(side(side(page.raw, lang), "blocks"));
@@ -38,8 +40,8 @@ function blockIn(root: string, ask: Ask, id: string): Seen | null {
 }
 
 function placeOf(root: string, ask: Ask): string[] {
-  const { thread } = ask, files = [...sourceTexts(root).keys()].slice(1);
-  const names = [...bookOf(sourceTexts(root)).keys()].slice(1), n = ask.page === null ? -1 : names.indexOf(ask.page);
+  const { thread } = ask, files = pagesNow(root);
+  const names = files.map(pageName), n = ask.page === null ? -1 : names.indexOf(ask.page);
   const page = ask.page === null ? "整份稿子" : n < 0 ? `页面 ${oneLine(ask.page)}（现在的稿子里没有这一页了）` : `第 ${n + 1} 页 ${ask.page}（${files[n]}）`;
   const seen = thread.at ? blockIn(root, ask, thread.at.e) : null;
   const area = thread.area && `一块区域 ${JSON.stringify(thread.area)}`;
@@ -67,7 +69,7 @@ function talkOf(root: string, ask: Ask): string[] {
 }
 
 export function briefOf(root: string, ask: Ask, by: string, self: Self): string {
-  const langs = bookOf(sourceTexts(root)).get("")!.langs;
+  const { langs } = bookNow(root).get("")!;
   return [
     `新的一句话，编号 ${ask.id}`,
     ...placeOf(root, ask),

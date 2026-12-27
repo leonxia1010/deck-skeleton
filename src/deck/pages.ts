@@ -131,9 +131,9 @@ function renameFiles(dir: string, moves: [string, string][]): void {
   for (const [tmp, now] of parked) renameSync(tmp, join(dir, now));
 }
 
-function putBack(dir: string, snap: Map<string, Buffer>, ext: string): void {
+function putBack(dir: string, snap: Map<string, Buffer>, mine: (name: string) => boolean): void {
   for (const name of listed(dir)) {
-    if ((name.endsWith(ext) || LEFT_OVER.test(name)) && !snap.has(name)) unlinkSync(join(dir, name));
+    if ((mine(name) || LEFT_OVER.test(name)) && !snap.has(name)) unlinkSync(join(dir, name));
   }
   for (const [name, data] of snap) {
     const path = join(dir, name);
@@ -154,10 +154,10 @@ function numbered(items: Item[], ext: string): Map<string, string> {
   return renumber(items.map(i => i.name), new Map(items.map(i => [i.name, i.kind === "added" ? i.like : i.file])), ext);
 }
 
-export function writeList(root: string, items: Item[], ext = ".html", target = numbered(items, ext)): Map<string, string> {
+export function writeList(root: string, items: Item[], ext = ".html", target = numbered(items, ext), mine = (name: string) => name.endsWith(ext)): Map<string, string> {
   keepIn(root, ["pages"]);
   const dir = join(root, "pages");
-  const snap = new Map(listed(dir).filter(n => n.endsWith(ext)).map(n => [n, readFileSync(join(dir, n))]));
+  const snap = new Map(listed(dir).filter(mine).map(n => [n, readFileSync(join(dir, n))]));
   const onDisk = items.filter(i => i.kind !== "added");
   const keep = new Set(onDisk.map(i => i.file));
   let step: string = STEPS[0];
@@ -171,7 +171,7 @@ export function writeList(root: string, items: Item[], ext = ".html", target = n
     renameFiles(dir, onDisk.flatMap((i): [string, string][] => (i.file !== target.get(i.name) ? [[i.file, target.get(i.name)!]] : [])));
   } catch (e) {
     if (!isSystemError(e)) throw e;
-    putBack(dir, snap, ext);
+    putBack(dir, snap, mine);
     throw new Conflict(`页面操作没存：「${step}」这一步没做成（${strerror(e)}），已经全部退回保存之前的样子`);
   }
   return target;

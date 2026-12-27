@@ -9,6 +9,7 @@ import { pageName } from "../deck/names.ts";
 import { CONFIG_FILE, DECK_FILE, isRaw, type Json, type Raw } from "./deck.ts";
 import type { Files } from "./patch.ts";
 import { filesUsed } from "./uses.ts";
+import { isRecord, variantIn } from "./variants.ts";
 import { folded, onDisk } from "./webfile.ts";
 
 const LINE = "refs/deck-archive/main";
@@ -21,8 +22,10 @@ type Move = { was: string; path: string; old: string | null; new: string | null 
 
 const git = (root: string, args: string[], how: Parameters<typeof gitBytes>[2] = {}) => gitBytes(root, args, how)?.toString().trim() ?? null;
 const parts = (bytes: string) => bytes.split("\0").filter(Boolean);
-export const isText = (path: string) => path === DECK_FILE || path === CONFIG_FILE || isPage(path);
-export const isPage = (path: string) => /^pages\/[^/]+\.forge$/.test(path);
+export const isText = (path: string) => path === DECK_FILE || path === CONFIG_FILE || isPage(path) || isAside(path);
+const isForge = (path: string) => /^pages\/[^/]+\.forge$/.test(path);
+export const isPage = (path: string) => isForge(path) && variantIn(path) === null;
+export const isAside = (path: string) => (isForge(path) && !isPage(path)) || (path.startsWith("pages/") && isRecord(path));
 
 function fed(root: string, args: string[], stdin: string, index?: string): Buffer {
   const r = Bun.spawnSync(["git", "-C", root, ...args], { stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe", env: { ...process.env, ...(index ? { GIT_INDEX_FILE: index } : {}) } });
@@ -144,7 +147,8 @@ function touched(root: string, steps: readonly Step[]): Touched[] {
     const turned = moves.some(m => isPage(m.path) && (m.was !== m.path || !m.old || !m.new));
     for (const m of moves) {
       if (m.old === m.new && isPage(m.path) && pageName(m.was) === pageName(m.path)) continue;
-      if (isPage(m.path)) [m.was, m.path].forEach(path => pages.add(pageName(path)));
+      if (isPage(m.path)) [m.was, m.path].filter(isPage).forEach(path => pages.add(pageName(path)));
+      else if (isAside(m.path)) other.add("没在用的方案");
       else if (m.path === DECK_FILE) known.get(key(m))!.forEach(part => other.add(part));
       else other.add(m.path.startsWith("assets/") ? "图" : m.path === "deck.json" ? "设置" : m.path);
     }

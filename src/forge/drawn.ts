@@ -2,12 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha1, stamps } from "../deck/serve.ts";
 import type { Info } from "./build.ts";
-import { DECK_FILE, type Deck } from "./deck.ts";
+import { DECK_FILE, type Deck, type Raw } from "./deck.ts";
 import { filesUsed } from "./uses.ts";
+import type { Group } from "./variants.ts";
 import { onDisk } from "./webfile.ts";
 
 export type Seen = { readonly revs: Readonly<Record<string, string>>; readonly files: Readonly<Record<string, string>>; readonly web: Readonly<Record<string, string>> };
-export type Drawn = Seen & { readonly pages: readonly string[]; readonly frame: string };
+export type Drawn = Seen & { readonly pages: readonly string[]; readonly variants: Readonly<Record<string, Group>>; readonly frame: string };
+export type Beside = { readonly groups: Readonly<Record<string, Group>>; readonly raws: ReadonlyMap<string, Raw> };
 
 export const revsOf = (root: string, files: readonly string[]) => Object.fromEntries(files.map(file => [file, sha1(readFileSync(join(root, file)))]));
 
@@ -28,15 +30,15 @@ export class Contents {
 }
 
 export class Drawing {
-  static readonly none = new Drawing({ revs: {}, files: {}, web: {}, pages: [], frame: "" }, new Map(), {});
+  static readonly none = new Drawing({ revs: {}, files: {}, web: {}, pages: [], variants: {}, frame: "" }, new Map(), {});
 
   private constructor(readonly drawn: Drawn, private readonly uses: ReadonlyMap<string, readonly string[]>, private readonly sources: Readonly<Record<string, string>>) {}
 
-  static of(deck: Deck, { web, frame }: Info, revs: Readonly<Record<string, string>>, contentOf: (path: string) => string): Drawing {
+  static of(deck: Deck, { web, frame }: Info, revs: Readonly<Record<string, string>>, contentOf: (path: string) => string, { groups, raws }: Beside): Drawing {
     const shelf = onDisk(deck.root), pages = deck.pages.map(page => `pages/${page.file}`);
-    const uses = new Map([[DECK_FILE, filesUsed(shelf, deck.raw)], ...deck.pages.map((page, k) => [pages[k]!, filesUsed(shelf, page.raw)] as const)]);
+    const uses = new Map([[DECK_FILE, filesUsed(shelf, deck.raw)], ...deck.pages.map((page, k) => [pages[k]!, filesUsed(shelf, page.raw)] as const), ...[...raws].map(([file, raw]) => [file, filesUsed(shelf, raw)] as const)]);
     const files = Object.fromEntries([...new Set([...uses.values()].flat())].map(path => [path, contentOf(path)]));
-    return new Drawing({ revs, files, web: Object.fromEntries(Object.entries(web).map(([path, source]) => [path, sha1(source)])), pages, frame }, uses, web);
+    return new Drawing({ revs, files, web: Object.fromEntries(Object.entries(web).map(([path, source]) => [path, sha1(source)])), pages, variants: groups, frame }, uses, web);
   }
 
   changedSince(seen: Seen, nameOf: (file: string) => string): string[] {

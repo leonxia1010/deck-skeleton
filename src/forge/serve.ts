@@ -11,11 +11,11 @@ import { json, lanIp, LOCAL, reply, sameStamps, sha1, stamps, WRONG_ADDRESS } fr
 import { differs, timeline } from "./archive.ts";
 import { askedOf, hand, noteLayout, overview, repliesNow, rev, unchecked } from "./asks.ts";
 import { gather, lend, unload } from "./bring.ts";
-import { build, drawer, pageHtml } from "./build.ts";
+import { build, drawer, fileHtml } from "./build.ts";
 import { check } from "./check.ts";
 import { DECK_FILE, loadDeck, type Deck, type Json as ForgeJson, type Raw } from "./deck.ts";
-import { Contents, Drawing, revsOf, type Seen } from "./drawn.ts";
-import { deckRaw, type Done, edit, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone, whyNotDelete } from "./edit.ts";
+import { type Beside, Contents, Drawing, revsOf, type Seen } from "./drawn.ts";
+import { deckRaw, type Done, edit, bookNow, editState, findAll, listing, pageState, preview, redo, replaceAll, seenRaws, Shown, storeAsset, undo, undoAsk, type Undone, whyNotDelete } from "./edit.ts";
 import { Exporter, orderIn } from "./export.ts";
 import { frameOf } from "./frame.ts";
 import { NotImported, requireImported } from "./import.ts";
@@ -23,8 +23,10 @@ import { COMPONENTS, LOOKS, SAMPLES } from "./kit.ts";
 import { piecesFrom } from "./kitfit.ts";
 import { Lent } from "./lent.ts";
 import { noteDiff } from "./note-diff.ts";
+import { pagesNow } from "./pages.ts";
 import { Past } from "./past.ts";
 import { restore } from "./restore.ts";
+import { groupsNow, recordFiles, variantFiles, variantIn } from "./variants.ts";
 import { webSource } from "./webblock.ts";
 import { htmlIn } from "./webfile.ts";
 
@@ -41,8 +43,14 @@ const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 function sources(root: string): Stamp {
   const folder = join(root, "pages");
   const pages = existsSync(folder) ? readdirSync(folder).filter(f => f.endsWith(".forge")).map(f => join(folder, f)) : [];
+  pages.push(...recordFiles(root).map(f => join(root, f)));
   const assets = assetsIn(root).files.map(path => join(root, path));
   return stamps([join(root, "deck.json"), join(root, DECK_FILE), ...pages, ...assets]);
+}
+
+function besideNow(root: string): Beside {
+  const groups = groupsNow(root, pagesNow(root)), files = variantFiles(root);
+  return { groups, raws: new Map(files.length ? [...bookNow(root).values()].flatMap(({ file, raw }) => (files.includes(file) ? [[file, raw] as const] : [])) : []) };
 }
 
 function idsIn(blocks: readonly Raw[], out = new Set<string>()): Set<string> {
@@ -147,12 +155,13 @@ export class ForgeService {
     const before = sources(this.root);
     let failed: unknown = null;
     try {
-      const revs = revsOf(this.root, [...before.keys()].map(p => relative(this.root, p)).filter(f => f.endsWith(".forge")));
+      const files = [...before.keys()].map(p => relative(this.root, p)).filter(f => f.endsWith(".forge")), revs = revsOf(this.root, files);
       const { deck, info, written } = await build(this.root, quiet, keptAt);
       this.fonts = info.fonts;
       this.error = "";
       for (const [p, v] of stamps(written.map(f => join(this.root, f)))) before.set(p, v);
-      this.drawing = Drawing.of(deck, info, { ...revs, ...revsOf(this.root, written) }, path => this.contents.of(path, before.get(join(this.root, path))));
+      const beside = besideNow(this.root), whole = Object.fromEntries(Object.entries({ ...revs, ...revsOf(this.root, written) }).filter(([file]) => !variantIn(file) || beside.raws.has(file)));
+      this.drawing = Drawing.of(deck, info, whole, path => this.contents.of(path, before.get(join(this.root, path))), beside);
     } catch (e) {
       failed = e;
       const said = plainMessage(e);
@@ -278,7 +287,7 @@ export class ForgeService {
 
   private written<T extends { file?: string; files?: string[]; made?: string[]; moves?: Record<string, string> }>(done: T): T {
     this.wrote([...(done.files ?? []), ...(done.made ?? []), ...(done.file === undefined ? [] : [done.file]), ...Object.entries(done.moves ?? {}).flat()]);
-    return done;
+    return Object.assign(done, { variants: groupsNow(this.root, pagesNow(this.root)) });
   }
 
   private async rewound<T extends Done | Undone>(done: T, keptAt = KEPT_AT_PAGE_SAVE): Promise<object> {
@@ -309,14 +318,23 @@ export class ForgeService {
 
   private page(file: string): object {
     const { rev, raw } = pageState(this.root, file, this.shown);
-    return { ...pageHtml(loadDeck(this.root), file), file, rev, raw };
+    return { ...fileHtml(this.root, file), file, rev, raw };
   }
 
   private since(body: ForgeJson): object {
     const given = (key: string) => (isObj(body as Json) && isObj((body as Obj)[key]) ? ((body as Obj)[key] as Record<string, string>) : {});
     const seen: Seen = { revs: given("revs"), files: given("files"), web: given("web") }, files = this.drawing.changedSince(seen, pageName);
     const texts = files.map(file => ({ file, ...pageState(this.root, file, this.shown) })), draw = files.length ? drawer(loadDeck(this.root)) : null;
-    return { drawn: this.drawing.drawn, changed: texts.map(text => ({ ...draw!(text.file), ...text })), web: this.drawing.webSince(seen) };
+    const drawn = ({ file }: { file: string }) => {
+      if (!variantIn(file)) return [draw!(file)];
+      try {
+        return [fileHtml(this.root, file)];
+      } catch (e) {
+        if (!(e instanceof DeckError)) throw e;
+        return [];
+      }
+    };
+    return { drawn: this.drawing.drawn, changed: texts.flatMap(text => drawn(text).map(html => ({ ...html, ...text }))), web: this.drawing.webSince(seen) };
   }
 
   private async export(body: ForgeJson): Promise<object> {
@@ -353,7 +371,7 @@ export class ForgeService {
     });
     if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
       const { given, pages, spare, ...seen } = preview(this.root, body, this.shown);
-      const drawn = seen.failed ? {} : pageHtml(loadDeck(this.root, false, given, pages.map(f => basename(f))), seen.file, spare);
+      const drawn = seen.failed ? {} : fileHtml(this.root, seen.file, given, pages.map(f => basename(f)), spare);
       return { ...drawn, ...seen, raws: Object.fromEntries(given) };
     });
     if (req.method === "POST" && path === "/api/asset") return this.changeSource(req, body => {
