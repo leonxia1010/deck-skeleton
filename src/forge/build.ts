@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { ArchiveError, KEPT_AT_BUILD, whyUnavailable } from "../deck/archive.ts";
+import { inAssets } from "../deck/assets.ts";
 import { audienceCss, inlineAssets, readText } from "../deck/build.ts";
 import { byCodePoint } from "../deck/chars.ts";
 import { escape } from "../deck/charts.ts";
@@ -28,7 +29,7 @@ import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { LINEBREAK } from "./web/linebreak.ts";
 import { LIVE_SCRIPT } from "./web/live.ts";
 import { renderDeckHtml, renderPanelHtml } from "./web/render.ts";
-import { fileMark, SCALE } from "./web/paint.ts";
+import { escapeHtml, fileMark, SCALE } from "./web/paint.ts";
 import { guideLines, shellCss, SHELL_SCRIPT } from "./web/shell.ts";
 import { readyWeb, webSources } from "./webblock.ts";
 
@@ -45,9 +46,8 @@ const CJK = /[　-〿一-鿿＀-￯]+/g;
 const AWAY = new HTMLRewriter().on("[data-off]", { element: el => void el.remove() });
 const DEV_STYLE = ["guides.css", "versions.css"];
 const DEV_SCRIPT = ["guides.js", "versions.js"];
-const WEB = "window.DECK.web={{WEB}};";
+const DRAWN_FILES = /(src=")(assets\/[^"]+)/g, WHOLE = /^()(assets\/.+)$/gs;
 const ODD_NAME = /["'()&<>\s]/;
-const OPENS = /"|\{(?=\{)/g;
 
 export function front(name: string): string {
   return readText(join(FRONT, name)).replace(/\n+$/, "");
@@ -104,6 +104,11 @@ function assetUrl(root: string): (path: string) => string {
   return path => (path.startsWith(assets) && !ODD_NAME.test(relative(root, path)) ? relative(root, path).split(sep).join("/") : dataUri(path));
 }
 
+const withFiles = (root: string, html: string): string => inlineAssets(root, html, null, DRAWN_FILES);
+const iconTag = (root: string, icon: string): string => (icon ? `<link rel="icon" href="${escapeHtml(inAssets(icon) ? inlineAssets(root, icon, null, WHOLE) : icon)}">\n` : "");
+const inScript = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
+const filled = (shell: string, parts: Readonly<Record<string, string>>): string => shell.replace(/\{\{(\w+)\}\}/g, (_, key: string) => parts[key]!);
+
 function withFile(html: string, page: Page): string {
   return withEffects(html, page).replace(/^<section /, () => `<section data-file="${escape(`pages/${page.file}`)}" `);
 }
@@ -142,11 +147,11 @@ export function drawer(deck: Deck, spare: Readonly<Record<string, string>> = {})
     if (file === DECK_FILE) {
       const webs = sides.map(({ lang, pages, doc, given }) => ({ lang, pages, web: renderDeckHtml(doc, given) }));
       const secs = webs.flatMap(({ lang, pages, web }) => [...web.sections.map((html, k) => withFile(html, pages[k]!)), ...layerSections(deck, lang, true)]);
-      return { secs: secs.map(html => inlineAssets(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)), look: coloursIn(webs[0]!.web.css) };
+      return { secs: secs.map(html => withFiles(deck.root, html)), notes: plainNotes(notesOf(deck, deck.pages, null)), look: coloursIn(webs[0]!.web.css) };
     }
     const k = deck.pages.findIndex(p => `pages/${p.file}` === file), page = deck.pages[k];
     if (!page) throw new DeckError(`${file} 不在稿子里了`);
-    return { secs: sides.map(({ doc, given }) => inlineAssets(deck.root, withFile(renderPanelHtml(doc, k, given).html, page))), notes: plainNotes(notesOf(deck, [page], null)) };
+    return { secs: sides.map(({ doc, given }) => withFiles(deck.root, withFile(renderPanelHtml(doc, k, given).html, page))), notes: plainNotes(notesOf(deck, [page], null)) };
   };
 }
 
@@ -219,30 +224,29 @@ export async function assemble(deck: Deck, cut: Cut | null, showing = true, read
     config.versions = versions.map(({ same: _, ...version }) => version);
     config.guides = guideLines(deck.guides);
   }
-  const configJson = JSON.stringify(config).replaceAll("</", "<\\/");
+  const configJson = inScript(config);
   const pagesHtml = deck.langs.flatMap(l => [...byLang.get(l)!, ...(final ? [] : layerSections(deck, l))]).join("\n");
   if (final && FINAL_MARK.test(pagesHtml + configJson)) throw new DeckError("这一版拼出来的网页里还留着版本标记（data-for）或页面外面的东西，没出文件");
   const web = webSources(deck, pagesHtml), effects = /\sdata-(?:css|js)="/.test(pagesHtml);
   const own = final ? null : await ownFront();
-  const parts: [string, string][] = [
-    ["{{LANG}}", deck.langs[0]!],
-    ["{{FAVICON}}", cfg.favicon ? `<link rel="icon" href="${cfg.favicon.replace(OPENS, c => `&#${c.charCodeAt(0)};`)}">\n` : ""],
-    ["{{TITLE}}", escape(cfg.title.get(deck.langs[0]!)!)],
-    ["{{STYLE}}", front("deck.css")],
-    ["{{REVIEW_STYLE}}", own ? [...DEV_STYLE.map(front), own.css].join("\n") + audienceCss(cfg.versions) : ""],
-    ["{{NOTES_STYLE}}", withNotes ? front("notes.css") : ""],
-    ["{{THEME}}", `${css}\n${shellCss(size)}`],
-    ["{{CONFIG}}", configJson],
-    ["{{SCRIPT}}", `${LIVE_SCRIPT}\n${front("deck.js")}`],
-    ["{{REVIEW_SCRIPT}}", own ? [...DEV_SCRIPT.map(front), own.js].join("\n") : ""],
-    ["{{NOTES_SCRIPT}}", [withNotes ? front("notes.js") : "", LINEBREAK, SHELL_SCRIPT, Object.keys(web).length ? WEB : "", effects ? EFFECTS_SCRIPT : ""].filter(Boolean).join("\n")],
-    ["{{PAGES}}", pagesHtml],
-  ];
-  let out = front("shell.html");
-  for (const [key, value] of parts) out = out.replaceAll(key, () => value);
+  const page = (fonts: string, webs: string) => filled(front("shell.html"), {
+    LANG: deck.langs[0]!,
+    FAVICON: iconTag(root, cfg.favicon),
+    TITLE: escape(cfg.title.get(deck.langs[0]!)!),
+    FONTS: fonts,
+    STYLE: front("deck.css"),
+    REVIEW_STYLE: own ? [...DEV_STYLE.map(front), own.css].join("\n") + audienceCss(cfg.versions) : "",
+    NOTES_STYLE: withNotes ? front("notes.css") : "",
+    THEME: `${css}\n${shellCss(size)}`,
+    CONFIG: configJson,
+    SCRIPT: `${LIVE_SCRIPT}\n${front("deck.js")}`,
+    REVIEW_SCRIPT: own ? [...DEV_SCRIPT.map(front), own.js].join("\n") : "",
+    NOTES_SCRIPT: [withNotes ? front("notes.js") : "", LINEBREAK, SHELL_SCRIPT, webs, effects ? EFFECTS_SCRIPT : ""].filter(Boolean).join("\n"),
+    PAGES: pagesHtml,
+  });
   const drawnByEffects = effectFiles(deck).map(([, path]) => web[path] ?? "").join("");
-  const fonts = cfg.fonts.length ? await fontFaces(root, out + drawnByEffects, cfg.fonts) : "";
-  out = inlineAssets(root, out.replaceAll("{{FONTS}}", () => fonts)).replace(WEB, () => WEB.replace("{{WEB}}", () => JSON.stringify(web).replaceAll("<", "\\u003c")));
+  const fonts = cfg.fonts.length ? await fontFaces(root, page("", "") + drawnByEffects, cfg.fonts) : "";
+  const out = withFiles(root, page(fonts, Object.keys(web).length ? `window.DECK.web=${inScript(web)};` : ""));
   const names = new Set(pages.map(p => p.name));
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
   const { pages: _pages, notes: _notes, sections: _sections, ...shared } = config;
