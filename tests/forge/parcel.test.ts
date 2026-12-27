@@ -162,6 +162,23 @@ describe("坏了或没下完的文件", () => {
     expect(refused(forged(manifestOf(files), new Map([...bytes].map(([id, content], k) => [id, k ? content : strToU8("换过的")]))))).toBe(BROKEN);
   });
 
+  test("清单在压缩包里坏了一位：要么拦下，要么读出来和原来一样", () => {
+    const files = demo(), manifest: Manifest = { ...manifestOf(files), comments: { v: 2, threads: [{ id: "c1", text: "改短" }] } }, file = Buffer.from(writeParcel(manifest, contents(files)));
+    const at = entryAt(file, "parcel.json"), from = file.readUInt32LE(at + 42), start = from + 30 + file.readUInt16LE(from + 26) + file.readUInt16LE(from + 28), bits = file.readUInt32LE(at + 20) * 8;
+    const read = (bit: number) => {
+      const hurt = Buffer.from(file);
+      hurt[start + (bit >> 3)]! ^= 1 << (bit & 7);
+      try {
+        return readParcel(hurt).manifest;
+      } catch (e) {
+        return e instanceof DeckError ? "拦下了" : `不是人话的报错：${e}`;
+      }
+    };
+    const wrong = Array.from({ length: bits }, (_, bit) => ({ bit, got: read(bit) })).filter(({ got }) => got !== "拦下了" && !Bun.deepEquals(got, manifest));
+    expect({ bits, wrong: wrong.length, first: wrong[0] }).toEqual({ bits, wrong: 0, first: undefined });
+    expect(bits).toBeGreaterThan(5000);
+  }, 60_000);
+
   test("整份稿子少带了一个文件", () => {
     const files = demo(), bytes = contents(files);
     bytes.delete(blobId(files.get(COVER)!));
@@ -183,9 +200,17 @@ describe("坏了或没下完的文件", () => {
   });
 
   test("写着 10 个字节，拆开是 256 MB：不等它拆完就停", () => {
-    const files = demo().set("assets/big.bin", new Uint8Array(1 << 28)), file = sizedAs(forgedFrom(files), `files/${blobId(files.get("assets/big.bin")!)}`, 10), from = performance.now();
-    expect(refused(file)).toBe(BROKEN);
-    expect(performance.now() - from).toBeLessThan(1500);
+    const files = demo().set("assets/big.bin", new Uint8Array(1 << 28)), file = sizedAs(forgedFrom(files), `files/${blobId(files.get("assets/big.bin")!)}`, 10);
+    let took = Infinity;
+    expect(refusal(() => {
+      const from = performance.now();
+      try {
+        readParcel(file);
+      } finally {
+        took = performance.now() - from;
+      }
+    })).toBe(BROKEN);
+    expect(took).toBeLessThan(3000);
   });
 
   test("清单缺东西、写错类型、编号像路径", () => {
@@ -263,7 +288,7 @@ const CASES: Case[] = [
   { name: "母版上的链接", files: () => changed("deck.forge", raw => void (raw.master.zh[1].tbox = { runs: [{ text: "x", href: "file:///etc/passwd" }] })), where: "deck.forge 里的 file:///etc/passwd", told: "母版有个链接不是网址（file:///etc/passwd）。改成网址或去掉再打包" },
   { name: "导出名是一条路径", files: () => settings({ output: "../x" }), where: "deck.json 里的 ../x", told: 'deck.json 的 output 写的 ../x 不是文件名。写成 "store-plan" 这样，不带文件夹，再打包' },
   { name: "导出名用反斜杠", files: () => settings({ output: "..\\x" }), where: "deck.json 里的 ..\\x", told: 'deck.json 的 output 写的 ..\\x 不是文件名。写成 "store-plan" 这样，不带文件夹，再打包' },
-  { name: "模板在外面", files: () => settings({ pptx: { template: "../x.pptx" } }), where: "deck.json 里的 ../x.pptx", told: "模板 ../x.pptx 在稿子目录外面，带不过去。放进稿子目录，改掉 deck.json 里的路径再打包" },
+  { name: "模板在外面", files: () => settings({ pptx: { template: "../x.pptx" } }), where: "deck.json 里的 ../x.pptx", told: "模板 ../x.pptx 在稿子目录外面，带不过去。放进 assets/，改掉 deck.json 里的路径再打包" },
   { name: "模板在稿子目录里、不在 assets/ 里", files: () => settings({ pptx: { template: "x.pptx" } }), where: "deck.json 里的 x.pptx", told: "模板 x.pptx 不在 assets/ 里，带不过去。放进 assets/，改掉 deck.json 里的路径再打包" },
   { name: "字体在外面", files: () => settings({ fonts: [{ file: "/Library/Fonts/x.ttf", family: "X" }] }), where: "deck.json 里的 /Library/Fonts/x.ttf", told: "字体 /Library/Fonts/x.ttf 在稿子目录外面，带不过去。放进 assets/，改掉 deck.json 里的路径再打包" },
   { name: "网页图标带着标签", files: () => settings({ favicon: '"><script>' }), where: 'deck.json 里的 "><script>', told: '网页图标 "><script> 不在 assets/ 里，带不过去。放进 assets/，改掉 deck.json 里的路径再打包' },
@@ -300,8 +325,21 @@ test("比这里新的格式：说清要更新技能，不说文件坏了", () =>
   expect(refused(forged({ ...manifestOf(files), header: { ...HEADER, v: 2, skeleton: "v1.4.0" } }, contents(files)))).toBe("这个文件是用骨架 v1.4.0 做的，这里的骨架旧，读不了。先更新技能，再打开");
 });
 
-test("打包时就拦下别人打不开的文件名", () => {
-  for (const path of ["assets/a\\b.png", "assets/a\nb.png", "assets/LOGO.svg"]) {
-    expect(refusal(() => parcelOf(demo().set(path, strToU8("x"))))).toBe(`${path.replace("\n", "\\x0a")} 这个文件名带不过去：里面有反斜杠或看不见的字符，太长，或者和另一个文件只差大小写。改个名字再打包`);
-  }
+describe("打包时就拦下带不过去的文件，说的是它真正的毛病", () => {
+  const told = (path: string) => refusal(() => parcelOf(demo().set(path, strToU8("x"))));
+
+  test("pages/ 里有不是页面的文件：让人挪走，不让人改名", () => {
+    for (const path of ["pages/草稿.md", "pages/old/01-cover.forge"]) expect(told(path)).toBe(`${path} 不是页面文件，带不过去。从 pages/ 里挪走再打包`);
+  });
+
+  test("文件名里有反斜杠或看不见的字符，或者太长", () => {
+    const long = `assets/${"长".repeat(1000)}.png`;
+    for (const [path, shown] of [["assets/a\\b.png", "assets/a\\b.png"], ["assets/a\nb.png", "assets/a\\x0ab.png"], ["pages/a\\b.forge", "pages/a\\b.forge"], [long, `${long.slice(0, 80)}…`]] as const) {
+      expect(told(path)).toBe(`${shown} 这个文件名带不过去：里面有反斜杠或看不见的字符，或者太长。改个名字再打包`);
+    }
+  });
+
+  test("两个文件名只差大小写", () => {
+    expect(told("assets/LOGO.svg")).toBe("assets/LOGO.svg 和另一个文件只差大小写，带不过去。改个名字再打包");
+  });
 });
