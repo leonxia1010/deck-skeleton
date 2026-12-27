@@ -21080,9 +21080,9 @@ function renameFiles(dir, moves) {
   for (const [tmp, now] of parked)
     renameSync3(tmp, join10(dir, now));
 }
-function putBack(dir, snap, ext) {
+function putBack(dir, snap, mine) {
   for (const name of listed(dir)) {
-    if ((name.endsWith(ext) || LEFT_OVER.test(name)) && !snap.has(name))
+    if ((mine(name) || LEFT_OVER.test(name)) && !snap.has(name))
       unlinkSync2(join10(dir, name));
   }
   for (const [name, data] of snap) {
@@ -21101,10 +21101,10 @@ function strerror(e) {
 function numbered2(items, ext) {
   return renumber(items.map((i) => i.name), new Map(items.map((i) => [i.name, i.kind === "added" ? i.like : i.file])), ext);
 }
-function writeList(root, items, ext = ".html", target = numbered2(items, ext)) {
+function writeList(root, items, ext = ".html", target = numbered2(items, ext), mine = (name) => name.endsWith(ext)) {
   keepIn(root, ["pages"]);
   const dir = join10(root, "pages");
-  const snap = new Map(listed(dir).filter((n) => n.endsWith(ext)).map((n) => [n, readFileSync7(join10(dir, n))]));
+  const snap = new Map(listed(dir).filter(mine).map((n) => [n, readFileSync7(join10(dir, n))]));
   const onDisk = items.filter((i) => i.kind !== "added");
   const keep = new Set(onDisk.map((i) => i.file));
   let step = STEPS[0];
@@ -21125,7 +21125,7 @@ function writeList(root, items, ext = ".html", target = numbered2(items, ext)) {
   } catch (e) {
     if (!isSystemError2(e))
       throw e;
-    putBack(dir, snap, ext);
+    putBack(dir, snap, mine);
     throw new Conflict(`\u9875\u9762\u64CD\u4F5C\u6CA1\u5B58\uFF1A\u300C${step}\u300D\u8FD9\u4E00\u6B65\u6CA1\u505A\u6210\uFF08${strerror(e)}\uFF09\uFF0C\u5DF2\u7ECF\u5168\u90E8\u9000\u56DE\u4FDD\u5B58\u4E4B\u524D\u7684\u6837\u5B50`);
   }
   return target;
