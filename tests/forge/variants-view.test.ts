@@ -212,4 +212,33 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
       await told("方案 2 画不出来");
       expect([await looking(), await hands.words("title")]).toEqual(["方案 1", words(dir, PAGE)]);
     }), 60_000);
+
+  test("查找只查正在用的那个，面板上写着；看着方案 2 写的批注记下是方案 2，别的方案上没有那一块也不说找不到", () =>
+    hands.withDeck(async dir => {
+      await hands.go("stores");
+      await click("#fe-banner .fe-sides .fe-b", "方案 2");
+      await sees("方案 2", "title", "只有方案里有");
+      await hands.key("f", META);
+      await hands.run(`(() => { const i = document.querySelector('#fe-find input'); i.value = "只有方案里有"; i.dispatchEvent(new Event('input')); })()`);
+      await until("查完了", async () => (await texts("#fe-find .fe-none:not([hidden])")).length === 2);
+      expect(await texts("#fe-find .fe-none:not([hidden])")).toEqual(["没找到", "有方案的页，只查正在用的那个"]);
+      await hands.key("Escape");
+      await hands.run(`(() => { const D = window.DECK, node = D.current().el.querySelector('.b[data-id="extra"]'); D.shell.select([node]); })()`);
+      await hands.key("c");
+      await until("写批注的框", () => hands.run(`!!document.querySelector('.fe-cbox.open textarea, .fe-cbox textarea')`));
+      await hands.run(`(() => { const area = document.querySelector('.fe-cbox textarea'); area.focus(); document.execCommand('insertText', false, '这块不要'); })()`);
+      await hands.key("Enter");
+      const saved = () => (existsSync(join(dir, "review/comments.json")) ? JSON.parse(readFileSync(join(dir, "review/comments.json"), "utf8")).pages?.stores?.marks?.[0] : undefined);
+      await until("批注存下来", async () => !!saved());
+      expect([saved().variant, saved().at.e]).toEqual([2, "extra"]);
+      await click("#fe-banner .fe-sides .fe-b", "方案 1");
+      await sees("方案 1", "title", words(dir, PAGE));
+      await hands.ui.openPanel("comments");
+      await hands.settled();
+      expect(await texts("#rv .fe-cc .fe-bad")).toEqual([]);
+      expect(await hands.run(`document.querySelector('#rv .fe-cc-top em').textContent`)).toBe("第 3 页，方案 2");
+    }, dir => beside(raw => {
+      titled("只有方案里有")(raw);
+      raw.zh.blocks.push({ id: "extra", tbox: "多出来的一块", bbox: [100, 600, 300, 60] });
+    })(dir)), 60_000);
 });
