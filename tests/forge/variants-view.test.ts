@@ -255,6 +255,7 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
       await hands.key("s", META);
       await until("存好", async () => read(dir, SECOND).zh.notes[0].text === "改过的讲稿");
       expect(file(dir, PAGE)).toBe(before);
+      await hands.key("Escape");
       const deck = JSON.parse(readFileSync(join(dir, "deck.forge"), "utf8"));
       blockIn(deck.master.zh, "foot").tbox = "外面改的页脚";
       writeFileSync(join(dir, "deck.forge"), JSON.stringify(deck, null, 2) + "\n");
