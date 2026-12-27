@@ -18,6 +18,7 @@ export type Config = {
 
 export const GRID_KEYS = ["bleed-x", "title-top", "title-bottom", "title2-bottom", "body-top", "body-bottom", "foot-top", "foot-bottom"];
 export const NAME = new RegExp(`^[${WORD_CHARS}-]+$`, "u");
+export const FILE_NAME = /^(?!\.{1,2}$)[^/\\\p{Cc}]+$/u;
 export const DEFAULT_VERSIONS = {
   internal: { name: { zh: "对内", en: "Internal" }, audience: "internal", notes: "internal" },
   external: { name: { zh: "对外", en: "External" }, audience: "external", notes: false },
@@ -155,6 +156,7 @@ export function versionName(id: string, name: Obj): string {
 }
 
 export function outputName(root: string, cfg: Config, vid: string): string {
+  if (cfg.output && !FILE_NAME.test(cfg.output)) bad('的 output 要写成文件名，不带文件夹，如 "store-plan"。改好再导出');
   const base = cfg.output || basename(root) + ".html";
   const stem = base.endsWith(".html") ? base.slice(0, -5) : base;
   return stem + (vid === "external" ? "" : "-" + vid) + ".html";
