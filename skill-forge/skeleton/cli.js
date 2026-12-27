@@ -22895,7 +22895,7 @@ var ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 };
 var SIDES2 = { top: 1, right: 2, bottom: 4, left: 8 };
 var EFFECT_MS = 500;
 var DIRECTED = new Set(["fly", "wipe"]);
-var WIPE_FILTER = { top: "wipe(down)", bottom: "wipe(up)", left: "wipe(right)", right: "wipe(left)" };
+var WIPE_FILTER = { top: "wipe(up)", bottom: "wipe(down)", left: "wipe(left)", right: "wipe(right)" };
 var FLY_FROM = {
   top: ["#ppt_x", "0-#ppt_h/2"],
   bottom: ["#ppt_x", "1+#ppt_h/2"],
