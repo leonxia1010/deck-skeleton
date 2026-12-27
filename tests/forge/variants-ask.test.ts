@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanUp, REPO, spawn } from "../harness.ts";
 import { DECK, ownRepo, Service, STORES, SUMMARY } from "./service.ts";
@@ -673,5 +673,69 @@ describe("AI 干活时用户从存档退回：用户的归用户，AI 做的归 
     await back(deck, then);
     await back(deck, await beforeBack(deck));
     await listsAndTakesBack(deck, ask, ["idea 加了一页"], first);
+  }, ownRepo), LONG);
+
+  test("存档里有 AI 改的标题，AI 后来改副标题，用户改标题再退回这一页：回话里标题原来的字是交给它之前的，不是用户改的", () => Service.use(async deck => {
+    const [title, sub] = [lineOf(deck, "title"), lineOf(deck, "sub")], ask = await taken(deck);
+    put(deck, "title", "AI店");
+    const then = await kept(deck);
+    put(deck, "sub", "AI副标题");
+    await edits(deck, STORES, "title", "用户改的标题");
+    await back(deck, then, "stores");
+    expect(reply(deck, ask)).toEqual([`stores zh 块 title 改字：「${title}」→「AI店」`, `stores zh 块 sub 改字：「${sub}」→「AI副标题」`]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, ownRepo), LONG);
+
+  test("AI 改了标题，用户照这一页加方案、再复制一页：抄过去的 AI 的字也算 AI 的，撤销以后三处都回到原来的字，方案和页还在", () => Service.use(async deck => {
+    const first = read(deck), title = lineOf(deck, "title"), ask = await taken(deck);
+    put(deck, "title", "AI店");
+    await act(deck, "variant-add");
+    await listOp(deck, { op: "page-copy", file: "pages/stores-2.forge", of: STORES });
+    expect([titleOf(deck, SECOND), titleOf(deck, "pages/04-stores-2.forge"), titleOf(deck, "pages/stores-2~2.forge")]).toEqual(["AI店", "AI店", "AI店"]);
+    const page = first["03-stores.forge"];
+    await listsAndTakesBack(deck, ask, ["stores", "stores-2", "stores 的方案 2", "stores-2 的方案 2"].map(where => `${where} zh 块 title 改字：「${title}」→「AI店」`),
+      { ...Object.fromEntries(Object.entries(first).map(([f, raw]) => [f.replace("04-", "05-").replace("05-next", "06-next"), raw])), "04-stores-2.forge": page, "stores~2.forge": page, "stores-2~2.forge": page });
+  }, ownRepo), LONG);
+
+  test("AI 改了标题，用户也改了标题再加方案：方案里的字是用户的，回话只说 AI 改的那一处", () => Service.use(async deck => {
+    const title = lineOf(deck, "title"), ask = await taken(deck);
+    put(deck, "title", "AI店");
+    await edits(deck, STORES, "title", "用户改的标题");
+    await act(deck, "variant-add");
+    expect(reply(deck, ask)).toEqual([`stores zh 块 title 改字：「${title}」→「AI店」`]);
+  }, ownRepo), LONG);
+
+  const notes = (deck: Service) => readdirSync(join(deck.dir, "review", "ai"), { recursive: true }).map(String).filter(f => /\/[0-9a-f]{40}\.json$/.test(f)).length;
+  const saved = async (deck: Service, words: string) => {
+    await edits(deck, COVER, "title", words);
+    await kept(deck);
+  };
+
+  test("AI 干活时每存一份存档就在 review/ai 里记一笔，回完话全删掉；过了半小时还没回的不再记", () => Service.use(async deck => {
+    await saved(deck, "交给 AI 之前");
+    const ask = await taken(deck), other = await taken(deck, "summary", "另一个");
+    await saved(deck, "第一次");
+    await saved(deck, "第二次");
+    expect(notes(deck)).toBe(4);
+    reply(deck, ask);
+    expect(notes(deck)).toBe(2);
+    const path = join(deck.dir, "review", "ai", "taken", `${other}.json`);
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), ts: new Date(Date.now() - 31 * 60_000).toISOString() }));
+    await saved(deck, "第三次");
+    expect(notes(deck)).toBe(2);
+    reply(deck, other);
+    expect(notes(deck)).toBe(0);
+  }, ownRepo), LONG);
+
+  test("记的那几笔没了（旧版服务留的存档就没有）：照样回得了话，退回来的算用户的", () => Service.use(async deck => {
+    const ask = await taken(deck);
+    say(deck, STORES, "AI店");
+    await saved(deck, "第一次");
+    const then = await kept(deck);
+    await saved(deck, "第二次");
+    rmSync(join(deck.dir, "review", "ai", "kept"), { recursive: true });
+    await back(deck, then);
+    rmSync(join(deck.dir, "review", "ai", "kept"), { recursive: true, force: true });
+    expect(reply(deck, ask)).toEqual([]);
   }, ownRepo), LONG);
 });
