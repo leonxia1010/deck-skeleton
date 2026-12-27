@@ -160,6 +160,44 @@ describe("forge 画成网页：图表", () => {
     for (const type of ["bar", "line", "area", "pie", "doughnut"]) expect([type, words(type, { st: "9pt" }), words(type, { st: "9pt", show: false })]).toEqual([type, ["41", "42"], []]);
   });
 
+  describe("写死的刻度装不下折线和面积里的数", () => {
+    const VALUES = [5, 30, -12, 8, 20, 9], WIDE = [40, 50, 60];
+    const cut = (type: string, y: { min: number; max: number }, values: (number | null)[]) => {
+      const { html, texts } = drawn({ type, axes: { y }, series: [{ value: "A", labels: true, ...(type === "line" ? { marker: true } : {}) }], data: { table: [["k", "A"], ...values.map((value, k) => [`q${k}`, value])] } });
+      const ticks = select(html, 'text[text-anchor="end"]').map(({ attrs }) => Number(attrs.y)), [bottom, top] = [Math.max(...ticks), Math.min(...ticks)] as const;
+      const spot = (value: number) => bottom - ((value - y.min) / (y.max - y.min)) * (bottom - top), at = (k: number) => Number(texts.find(({ text }) => text === `q${k}`)!.attrs.x);
+      const pieces = select(html, "path").flatMap(({ attrs }) => attrs.d!.split("M").slice(1)).map(piece => [...piece.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])] as const));
+      return { pieces, spot, at, bottom, top, written: texts.map(({ text }) => text), marks: select(html, "circle").length };
+    };
+    const near = (pieces: readonly (readonly (readonly [number, number])[])[]) => pieces.map(piece => piece.map(([x, y]) => [Math.round(x), Math.round(y)]));
+
+    test("折线在刻度的边上断开，断的地方和线穿过那条边的地方一样；正好等于最大值的点照画", () => {
+      const { pieces, spot, at, bottom, top } = cut("line", { min: 0, max: 20 }, VALUES), step = at(1) - at(0);
+      const cross = (k: number, edge: number) => at(k) + ((edge - VALUES[k]!) / (VALUES[k + 1]! - VALUES[k]!)) * step;
+      expect(near(pieces)).toEqual(near([
+        [[at(0), spot(5)], [cross(0, 20), top]],
+        [[cross(1, 20), top], [cross(1, 0), bottom]],
+        [[cross(2, 0), bottom], [at(3), spot(8)], [at(4), top], [at(5), spot(9)]],
+      ]));
+    });
+
+    test("面积图削平在刻度的边上，不画到图外面去；整组数都超出的，填满整张图", () => {
+      const { pieces, at, bottom, top } = cut("area", { min: 0, max: 20 }, VALUES), step = at(1) - at(0), ys = pieces.flat().map(([, y]) => y);
+      expect([Math.min(...ys), Math.max(...ys)].map(Math.round)).toEqual([top, bottom].map(Math.round));
+      const flat = pieces.flat().filter(([x, y]) => Math.round(y) === Math.round(top) && x < at(2)).map(([x]) => Math.round(x));
+      expect([Math.min(...flat), Math.max(...flat)]).toEqual([at(0) + step * (15 / 25), at(1) + step * (10 / 42)].map(Math.round));
+      const over = cut("area", { min: 0, max: 20 }, WIDE), all = over.pieces.flat().map(([, y]) => y);
+      expect([Math.min(...all), Math.max(...all)].map(Math.round)).toEqual([over.top, over.bottom].map(Math.round));
+      expect(cut("line", { min: 0, max: 20 }, WIDE).pieces).toEqual([]);
+    });
+
+    test("画不出来的点不带标记也不标数，和 PowerPoint 一样；画得出来的照旧", () => {
+      const seen = (type: string) => { const { written } = cut(type, { min: 0, max: 20 }, [5, 33, -12, 7, 20, 9]); return [5, 33, -12, 7, 9].filter(value => written.includes(`${value}`)); };
+      expect([seen("line"), seen("area")]).toEqual([[5, 7, 9], [5, 7, 9]]);
+      expect(cut("line", { min: 0, max: 20 }, VALUES).marks).toBe(4);
+    });
+  });
+
   test("用错地方的键打印注意，图照样画", () => {
     expect(drawn({ type: "line", stacked: true, data: mixed }).warnings).toEqual(["[slide 1] blocks/0: chart stacked only works on bar and column; ignored for line"]);
     expect(drawn({ type: "bar", stacked: "all", data: mixed }).warnings).toEqual([`[slide 1] blocks/0: chart stacked must be true or "percent", not 'all'; ignored`]);
