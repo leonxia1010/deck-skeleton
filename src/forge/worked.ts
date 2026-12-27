@@ -18,7 +18,7 @@ export type Texts = Record<string, string>;
 export type Finished = { ts: string; patch: Patch; own?: readonly string[] };
 export type Kept = { ts: string; applied: (string | Change)[] };
 type Deck = { book: Book; texts: Texts };
-type Snapshot = { texts: Texts; theirs: Touch[] };
+type Snapshot = { texts: Texts; theirs: Touch[]; covered?: { places: Touch[]; under: Book; made: Book } };
 type Effect = { ts: number; lists: boolean; run: (deck: Deck, forward: boolean, alone: Book) => boolean | void; force?: (deck: Deck) => void; firm?: true };
 type Restored = NonNullable<Change["restore"]>;
 
@@ -161,8 +161,17 @@ function restoring(ts: number, restore: Restored, today: Patch, trails: Trails, 
   } };
   return [beside, ...[...touched].map((key): Effect => {
     let over: Touch[] = [];
+    const uncover = (book: Book, side: "under" | "made") => {
+      const { covered } = snapshotOf(restore.id), [here, there] = [book.get(key), covered?.[side].get(key)];
+      const places = covered?.places.filter(t => (t.page ?? "") === key && patch.touches.some(other => meets(other, t))) ?? [];
+      if (here && there && places.length) touch(book, changedIn(here, there).filter(t => places.some(other => meets(other, t))), quiet);
+      return places.length > 0;
+    };
     return { ts, lists, firm: true, force: ({ book }) => put(book, new Set([key])), run: ({ book }, forward, alone) => {
-      if (!forward) return void touch(book, inverse({ touches: today.touches.filter((_, k) => over.includes(patch.touches[k]!)), cuts: [] }).touches, quiet, trails);
+      if (!forward) {
+        touch(book, inverse({ touches: today.touches.filter((_, k) => over.includes(patch.touches[k]!)), cuts: [] }).touches, quiet, trails);
+        return void uncover(book, "made");
+      }
       const here = book.get(key), { theirs } = snapshotOf(restore.id);
       let tries = copied(new Map(here ? [[key, here]] : []));
       over = patch.touches.filter(t => {
@@ -172,7 +181,7 @@ function restoring(ts: number, restore: Restored, today: Patch, trails: Trails, 
         return !next;
       });
       put(book, new Set([key]), alone, over);
-      return over.length > 0;
+      return uncover(book, "under") || over.length > 0;
     } };
   })];
 }
@@ -354,8 +363,12 @@ export function worked(root: string, before: Texts, now: Texts, since: string, f
     return made;
   };
   const unworked = (texts: Texts, { ts, applied }: Kept): Snapshot => {
-    const real = bookFrom(texts), { alone } = without(upTo(applied.map(c => (typeof c === "string" ? start.get(c)! : c)), Date.parse(ts)), { book: first, texts: before }, { book: real, texts });
-    return { texts: textsOf(alone), theirs: [...alone.book].flatMap(([key, doc]) => (real.has(key) ? changedIn(doc, real.get(key)!) : [])) };
+    const real = bookFrom(texts), { before: under, after: made, alone } = without(upTo(applied.map(c => (typeof c === "string" ? start.get(c)! : c)), Date.parse(ts)), { book: first, texts: before }, { book: real, texts });
+    const places = [...under.book].flatMap(([key, doc]) => {
+      const [after, own] = [made.book.get(key), alone.book.get(key)], wrote = after && own ? changedIn(doc, own) : [];
+      return wrote.length ? changedIn(doc, after!).filter(t => wrote.some(other => meets(other, t))) : [];
+    });
+    return { covered: { places, under: under.book, made: made.book }, texts: textsOf(alone), theirs: [...alone.book].flatMap(([key, doc]) => (real.has(key) ? changedIn(doc, real.get(key)!) : [])) };
   };
   const effects = upTo(history.applied);
   const { before: { book: was, texts: old }, after: { book: is, texts: made } } = without(effects, { book: first, texts: before }, { book: last, texts: now });
