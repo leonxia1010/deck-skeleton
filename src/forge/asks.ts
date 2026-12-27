@@ -11,7 +11,8 @@ import { sha1, stamps } from "../deck/serve.ts";
 import type { Json, Raw } from "./deck.ts";
 import { type Asked, askStands, cellsOf, HISTORY, parseRaw, plain, readHistory, SHAPES, textKeyOf, undoneAsks, walk } from "./edit.ts";
 import { PAGE, type Patch, PATCH, type Touch, type Turned } from "./patch.ts";
-import { list, maybe, object, oneOf, raw, type Shape, type Shaped, text, textOrNull } from "./shape.ts";
+import { list, maybe, number, object, oneOf, raw, type Shape, type Shaped, text, textOrNull } from "./shape.ts";
+import { placeOfKey } from "./variants.ts";
 import type { Finished, Texts } from "./worked.ts";
 
 const AI = join("review", "ai");
@@ -23,7 +24,7 @@ export const BEAT_MS = 1500;
 
 const SAID = object({ by: text, ts: text, text });
 const PLACE = object({ e: text, text: maybe(text) });
-const THREAD = object({ id: text, kind: text, lang: text, quote: maybe(text), at: maybe(PLACE), area: maybe(raw), msgs: list(SAID) });
+const THREAD = object({ id: text, kind: text, lang: text, quote: maybe(text), at: maybe(PLACE), area: maybe(raw), variant: maybe(number), msgs: list(SAID) });
 const TO = object({ id: text, by: text });
 const ASK = object({ id: text, ts: text, page: textOrNull, thread: THREAD, to: maybe(TO) });
 const TAKE = object({ ask: text, by: textOrNull, ts: text, before: maybe(raw as Shape<Texts>) });
@@ -42,7 +43,7 @@ type Turn = { ask: Ask; take: Take | null; done: Done | null };
 type Folder = "asks" | "taken" | "done" | "checked" | "waiting";
 
 export type Did = {
-  page: string | null; layout: string | null; lang: string; block: string; cell: [number, number] | null;
+  page: string | null; variant?: number; layout: string | null; lang: string; block: string; cell: [number, number] | null;
   kind: "text" | "move" | "size" | "style" | "order" | "add" | "delete" | "notes" | "layout" | "setting" | "page-add" | "page-del" | "page-order";
   what: string; keys: string[]; old: string; new: string;
 };
@@ -291,7 +292,10 @@ export function didIn(patch: Patch): Did[] {
     if (styled) styled.keys.push(...did.keys);
     else out.push(did);
   }
-  return out;
+  return out.map(did => {
+    const at = did.page === null ? null : placeOfKey(did.page);
+    return at ? { ...did, page: at.page, variant: at.n } : did;
+  });
 }
 
 function undoneNow(root: string): Set<string> {

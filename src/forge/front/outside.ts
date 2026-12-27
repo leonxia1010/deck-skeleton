@@ -1,7 +1,7 @@
 import type { Drawn, Seen } from "../drawn.ts";
-import { DECK_FILE, numberOf, textKey } from "./address.js";
+import { DECK_FILE, numberOf, pageFile, textKey } from "./address.js";
 import { openClash } from "./clash.ts";
-import { disk, follow, giveUp, insist, local, mine, nameIn, nextPaint, raws, reading, revs, seen, sending, served, swapIn, waiting } from "./doc.js";
+import { disk, follow, giveUp, insist, local, mine, nameIn, nextPaint, raws, reading, revs, seen, sending, served, swapIn, takeGroups, waiting } from "./doc.js";
 import { isObj, norm, post, same, t } from "./dom.js";
 import { freshen } from "./fresh.ts";
 import * as host from "./host.ts";
@@ -10,6 +10,7 @@ import { say, tellOutside } from "./notice.ts";
 import { markCur } from "./pages.js";
 import { plainOf } from "./text.js";
 import { editing, inMaster, query, showAt } from "./ui.ts";
+import { nameAt } from "./variants.ts";
 
 type Raw = Record<string, unknown>;
 type Page = { readonly file: string; readonly rev: string; readonly raw: Raw; readonly secs: readonly string[]; readonly notes: host.PageNotes };
@@ -24,7 +25,7 @@ const editsOn = (file: string) => mine(file) as Edit[];
 
 let behind = false, asking = false, kept = false, reopening = false, painted: Pick<Seen, "files" | "web"> | null = null;
 const clashes = new Map<string, Clash>();
-let tale = { changed: new Set<string>(), added: new Set<string>(), gone: 0, moved: false, deck: false };
+let tale = { changed: new Set<string>(), added: new Set<string>(), gone: 0, moved: false, deck: false, takes: new Set<string>(), used: new Set<string>(), fewer: new Set<string>(), lost: false };
 
 export const swapsIn = (): boolean => served && local && !query.has("show");
 
@@ -70,6 +71,11 @@ async function take({ drawn, changed, web }: Answer, at: number, reopen: () => v
     listing(was, disk.map(nameIn));
     if ((kept = waits())) return;
   }
+  const takes = takeGroups(drawn.variants) as { made: string[]; used: string[]; gone: string[]; lost: boolean };
+  takes.made.forEach(page => tale.takes.add(nameIn(page)));
+  takes.used.forEach(page => tale.used.add(nameIn(page)));
+  takes.gone.forEach(page => tale.fewer.add(nameIn(page)));
+  tale.lost ||= takes.lost;
   const states = changed.map(page => [page, ACTS[stateOf(page, "clear")]] as const), torn = states.filter(([, act]) => act === "ask").map(([page]) => page);
   for (const entry of clashes) if (settled(entry) && revOf(entry[0]) !== entry[1].rev) tale.changed.add(nameIn(entry[0]));
   clashes.clear();
@@ -79,10 +85,13 @@ async function take({ drawn, changed, web }: Answer, at: number, reopen: () => v
   if (!later) painted = { files: drawn.files, web: drawn.web };
   const swapped = swapIn(states.filter(([{ file }, act]) => act === "swap" && !(later && file === DECK_FILE)).map(([page]) => page), at) as Page[];
   for (const { file } of swapped) {
+    const page = pageFile(file);
     if (file === DECK_FILE) tale.deck = true;
+    else if (page !== file) tale.takes.add(nameIn(page));
+    else if (tale.used.has(nameIn(page))) continue;
     else if (!tale.added.has(nameIn(file))) tale.changed.add(nameIn(file));
   }
-  freshen([...tale.changed, ...tale.added]);
+  freshen([...tale.changed, ...tale.added, ...tale.takes, ...tale.used]);
   behind = false;
   tellTale();
 }
@@ -98,18 +107,21 @@ function pagesSaid(numbers: readonly number[]): readonly [zh: string, en: string
 }
 function tellTale(): void {
   if (!editing() || document.hidden) return;
-  const { changed, added, gone, moved, deck } = tale, [touched, made] = [numbered(changed), numbered(added)];
-  tale = { changed: new Set(), added: new Set(), gone: 0, moved: false, deck: false };
+  const { changed, added, gone, moved, deck, lost } = tale, [touched, made, takes, used, fewer] = [changed, added, tale.takes, tale.used, tale.fewer].map(numbered) as [number[], number[], number[], number[], number[]];
+  tale = { changed: new Set(), added: new Set(), gone: 0, moved: false, deck: false, takes: new Set(), used: new Set(), fewer: new Set(), lost: false };
   const did = [
     ...(touched.length ? [t(`改了${pagesSaid(touched)[0]}`, `changed ${pagesSaid(touched)[1]}`)] : []),
     ...(made.length ? [t(`加了${pagesSaid(made)[0]}`, `added ${pagesSaid(made)[1]}`)] : []),
+    ...(used.length ? [t(`换了${pagesSaid(used)[0]}用的方案`, `switched the variant of ${pagesSaid(used)[1]}`)] : []),
+    ...(takes.length ? [t(`写了${pagesSaid(takes)[0]}的方案`, `wrote variants of ${pagesSaid(takes)[1]}`)] : []),
+    ...(fewer.length ? [t(`删了${pagesSaid(fewer)[0]}的方案${lost ? "，你在那上面没保存的改动也没了" : ""}`, `removed variants of ${pagesSaid(fewer)[1]}`)] : []),
     ...(gone ? [t(`删了 ${gone} 页`, `removed ${gone} slide${gone > 1 ? "s" : ""}`)] : []),
     ...(moved ? [t("调了页的顺序", "reordered the slides")] : []),
     ...(deck ? [t("改了整份稿共用的样式", "changed the shared design")] : []),
   ];
   if (!did.length) return;
   markCur();
-  const names = host.pages(), here = host.current().index + 1, to = [...touched, ...made].find(number => inMaster() || number !== here);
+  const names = host.pages(), here = host.current().index + 1, to = [...touched, ...made, ...used, ...takes].find(number => inMaster() || number !== here);
   const jump = () => {
     const section = host.list().find(node => node.dataset.page === names[to! - 1]);
     if (section) showAt({ file: section.dataset.file! }, host.current().lang);
@@ -128,7 +140,7 @@ function tell(reopen: () => void): void {
 }
 function whereIs(file: string): string {
   const number = numberOf({ file });
-  return file === DECK_FILE ? t("母版和版式", "Master and layouts") : number ? t(`第 ${number} 页`, `Slide ${number}`) : t("你删掉的那一页", "The slide you deleted");
+  return file === DECK_FILE ? t("母版和版式", "Master and layouts") : number ? t(`第 ${number} 页${nameAt(file, "的")}`, `Slide ${number}`) : t("你删掉的那一页", "The slide you deleted");
 }
 
 function choose(reopen: () => void): void {

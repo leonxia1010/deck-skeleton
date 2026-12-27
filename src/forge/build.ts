@@ -7,18 +7,20 @@ import { escape } from "../deck/charts.ts";
 import { outputName, versionName, type Version, type View } from "../deck/config.ts";
 import { DeckError } from "../deck/error.ts";
 import { fontFaces } from "../deck/fonts.ts";
+import { pageName } from "../deck/names.ts";
 import { sha1 } from "../deck/serve.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { keep, treeNow } from "./archive.ts";
 import { carriesNotes } from "./audience.ts";
-import { type Audience, DECK_FILE, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, saveIds } from "./deck.ts";
+import { type Audience, DECK_FILE, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, pageFiles, saveIds } from "./deck.ts";
 import type { Part } from "./edit.ts";
 import { effectFiles, effectsOf } from "./effects.ts";
 import { flatten, shown, type Cut } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import type { Made } from "./order.ts";
 import { sectionsOf } from "./sections.ts";
+import { align, variantFiles, variantIn } from "./variants.ts";
 import { dataUri, PLACEHOLDER_LABEL } from "./web/blocks.ts";
 import { EFFECTS_SCRIPT } from "./web/effects.ts";
 import { LINEBREAK } from "./web/linebreak.ts";
@@ -146,6 +148,37 @@ export function drawer(deck: Deck, spare: Readonly<Record<string, string>> = {})
 }
 
 export const pageHtml = (deck: Deck, file: string, spare: Readonly<Record<string, string>> = {}): PageHtml => drawer(deck, spare)(file);
+
+type Seated = { home: string; deck: Deck; raw: Raw };
+
+function seated(root: string, file: string, given: ReadonlyMap<string, Raw>, pages: readonly string[]): Seated {
+  const { page, n } = variantIn(file)!, name = pages.find(f => pageName(f) === page), home = `pages/${name}`;
+  if (!name) throw new DeckError(`${file} 是 ${page} 的方案 ${n}，可是稿子里没有 ${page} 这一页了`);
+  const read = (path: string): Raw => {
+    const held = given.get(path);
+    return held ? structuredClone(held) : loadDeck(root, true, new Map(), [basename(path)]).pages[0]!.raw;
+  };
+  const raw = read(file);
+  align(read(home), raw);
+  return { home, raw, deck: loadDeck(root, false, new Map([...given, [home, raw]]), pages) };
+}
+
+export function fileHtml(root: string, file: string, given: ReadonlyMap<string, Raw> = new Map(), pages: readonly string[] = pageFiles(root), spare: Readonly<Record<string, string>> = {}): PageHtml {
+  if (!variantIn(file)) return pageHtml(loadDeck(root, false, given, pages), file, spare);
+  const { home, deck } = seated(root, file, given, pages), html = pageHtml(deck, home, spare), at = (path: string) => `data-file="${escape(path)}"`;
+  return { ...html, secs: html.secs.map(sec => sec.replace(at(home), () => at(file))) };
+}
+
+function stampBeside(root: string): string[] {
+  return variantFiles(root).flatMap(file => {
+    try {
+      return saveIds(loadDeck(root, true, new Map(), [basename(file)]));
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      return [];
+    }
+  });
+}
 
 export function lookOf(deck: Deck): string {
   const { css } = renderDeckHtml(validateDocument(flatten(deck, deck.langs[0]!, null).doc as JsonObject), { baseDir: deck.root, assetUrl: assetUrl(deck.root) });
@@ -283,7 +316,7 @@ function report(deck: Deck, name: string, out: string, info: Info, say: (line: s
 }
 
 export function stampIds(deck: Deck, say: (line: string) => void): string[] {
-  const files = saveIds(deck);
+  const files = [...saveIds(deck), ...stampBeside(deck.root)];
   for (const file of files) say(`补上了块的 id：${file}`);
   return files;
 }

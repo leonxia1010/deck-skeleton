@@ -13,6 +13,7 @@ import { chosen, type Said, type Target, targetOf, targetOfAll, type Thread, typ
 import { drawSide, panel, seatPanel } from "./side.ts";
 import { addThread, byId, changed, closed, drop, each, flush, forAi, fresh, load, look, me, newId, refreshWhere, reply, save, served, toMd } from "./threads.js";
 import { closeSide, editing, enter, inMaster, openSide, reopenSide, revealSide, ui } from "./ui.ts";
+import { seenTake } from "./variants.ts";
 
 type Desk = { tab: To | null; page: boolean; resolved: boolean; open: string | null; sendAi: boolean; replies: Record<string, string>; whole: string };
 type Hit = { readonly th: Thread; readonly page: string };
@@ -157,7 +158,7 @@ export function commentOnPage(): void {
 const saying = (text: string): Said => ({ by: me(), ts: new Date().toISOString(), text });
 export function write(target: Target, text: string, to: To, waiter?: string): Thread {
   const { name, lang } = host.current(), { quote = "", ...rest } = target;
-  const thread: Thread = { id: newId(), lang, quote, msgs: [saying(text)], ...rest, to };
+  const thread: Thread = { id: newId(), lang, quote, msgs: [saying(text)], ...rest, ...seenTake(), to };
   addThread(thread, name);
   desk.tab = to;
   if (ui.side === "comments" && to === "people") desk.open = thread.id;

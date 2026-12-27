@@ -67,24 +67,25 @@ async function given({ id, msgs }: Thread, to?: string, again?: true): Promise<s
   }
 }
 
-function unsavedInTheWay(): boolean {
+export function unsavedInTheWay(): boolean {
   commit();
   if (sending || !unsaved()) return sending;
   say("先保存或放弃没保存的改动，再用这个", ["保存", save]);
   return true;
 }
-async function turnBack(body: object, done: (res: Record<string, any>) => void): Promise<void> {
+const turnBack = (body: object, done: (res: Record<string, any>) => void) => sendNow("api/undo", body, "没撤掉", done);
+export async function sendNow(path: string, body: object, failed: string, done: (res: Record<string, any>) => void): Promise<void> {
   if (unsavedInTheWay()) return;
   hold(true);
   let res: Reply;
   try {
-    res = (await post("api/undo", body)) as Reply;
+    res = (await post(path, body)) as Reply;
   } catch {
     return say(STOPPED);
   } finally {
     hold(false);
   }
-  if (res.code !== 200) return say(res.body.error ?? "没撤掉");
+  if (res.code !== 200) return say(res.body.error ?? failed);
   settle(res.body);
   const files: string[] = res.body.files ?? [res.body.file];
   if (res.body.pages) landOn(files.filter(file => res.body.pages.includes(file)));

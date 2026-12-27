@@ -18,6 +18,7 @@ import { mountPrint } from './print.ts';
 import { mountProps } from './props.ts';
 import { drawBar, mountShow } from './show.ts';
 import { askLink, bold, colour, commit, current, italic, start, sup, underline } from './text.js';
+import { mountTakes } from './variants.ts';
 import { editing, go, mountUi, query, rememberedLayer, reopenSide } from './ui.ts';
 import * as host from './host.ts';
 
@@ -45,7 +46,7 @@ export function mount() {
     open(res.body);
     if (!local) { watching(); bar(t('只有开服务的那台电脑能改，这里能看、能批注', 'Only the computer running the server can edit. Here you can view and comment')); return; }
     mountChrome();
-    [mountFind, mountGoto, mountPrint, mountFloat, mountProps, mountCompare, mountOutside].forEach(function (mount) { mount(); });
+    [mountFind, mountGoto, mountPrint, mountFloat, mountProps, mountCompare, mountOutside, mountTakes].forEach(function (mount) { mount(); });
     document.body.classList.add('ed-can');
     mountExport();
     if (query.has('show')) { drawBar(); return; }

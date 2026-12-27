@@ -6,16 +6,17 @@ import { storedImage } from "../deck/edit.ts";
 import { pageName } from "../deck/names.ts";
 import { checkLeft, commentNames, Conflict, duplicates, listChanged, renumber, writeList } from "../deck/pages.ts";
 import { namesEver } from "./archive.ts";
-import { configOf, isRaw, pageFiles, type Json, type Raw } from "./deck.ts";
+import { configOf, isPageFile, isRaw, pageFiles, type Json, type Raw } from "./deck.ts";
 import { PHOTO, SAMPLES } from "./kit.ts";
 import { pageFrom } from "./kitfit.ts";
 import { idsWithin } from "./newblock.ts";
 import { TOUCH, type Turned as Turn } from "./patch.ts";
-import { list, maybe, object, type Shaped, source, text } from "./shape.ts";
+import { list, maybe, number, object, raw, type Shape, type Shaped, source, text } from "./shape.ts";
+import { type Bodies, pageOf } from "./variants.ts";
 
 const DIR = "pages/", EXT = ".forge";
 
-export const PAGES = object({ before: list(text), after: list(text), body: maybe(source), of: maybe(text), sample: maybe(text), photo: maybe(text), moved: maybe(list(text)), section: maybe(text), marks: maybe(list(TOUCH)) });
+export const PAGES = object({ before: list(text), after: list(text), body: maybe(source), of: maybe(text), sample: maybe(text), photo: maybe(text), moved: maybe(list(text)), section: maybe(text), marks: maybe(list(TOUCH)), variants: maybe(object({ use: number, bodies: raw as Shape<Bodies["bodies"]> })) });
 export type Pages = Shaped<typeof PAGES>;
 export type Placed = { file: string; text?: string; like?: string | null };
 export type Written = { pages: string[]; moves: Record<string, string> };
@@ -50,7 +51,7 @@ export function pagesSeen(root: string, seen: string[]): string[] {
 }
 
 export function namesUsed(root: string, history: readonly { file: string }[]): string[] {
-  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver(root), ...history.filter(c => c.file.startsWith(DIR)).map(c => pageName(c.file))])];
+  return [...new Set([...pagesNow(root).map(pageName), ...commentNames(root), ...namesEver(root), ...history.filter(c => c.file.startsWith(DIR)).map(c => pageOf(c.file))])];
 }
 
 function apart(node: Json, taken: ReadonlySet<string>): Json {
@@ -103,7 +104,7 @@ export function writePages(root: string, list: readonly Placed[], files?: readon
     target = writeList(root, list.map(p => {
       const name = pageName(p.file);
       return p.text === undefined ? { kind: "kept", name, file: short(aside.at(p.file)) } : { kind: "added", name, text: p.text, like: p.like ? short(p.like) : null };
-    }), EXT, named);
+    }), EXT, named, isPageFile);
   } catch (e) {
     aside.back();
     throw e;

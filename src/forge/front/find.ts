@@ -1,4 +1,4 @@
-import { isLayer, numberOf, refKey } from "./address.js";
+import { isLayer, numberOf, refKey, variants } from "./address.js";
 import { commandButton, marks, relabel } from "./buttons.ts";
 import { act, dirty, notesNow, opAt, ops, sourceOf, typedOp, undo } from "./doc.js";
 import { el, post, same } from "./dom.js";
@@ -21,7 +21,7 @@ const PAUSE = 120, BEFORE = 10, AFTER = 18;
 const STOPPED = "没查到，本地服务停了";
 
 const card = el("div"), what = el("input") as HTMLInputElement, into = el("input") as HTMLInputElement, everywhere = el("input") as HTMLInputElement;
-const list = el("div", "fe-hits"), trouble = el("p", "fe-none");
+const list = el("div", "fe-hits"), trouble = el("p", "fe-none"), partly = el("p", "fe-none", "有方案的页，只查正在用的那个");
 card.id = "fe-find";
 let one: HTMLElement, all: HTMLElement, foot: HTMLElement;
 
@@ -108,6 +108,7 @@ function draw(said: string): void {
   );
   trouble.textContent = said;
   trouble.hidden = !said;
+  partly.hidden = !Object.keys(variants).length;
   list.hidden = foot.hidden = !rows.length;
   relabel(all, `换掉这 ${rows.length} 处`);
   light();
@@ -227,7 +228,7 @@ export function mountFind(): void {
   close.tabIndex = -1;
   top.append(box(what, "查找"), close);
   mid.append(box(into, "替换为"));
-  card.append(top, mid, both, trouble, list, foot);
+  card.append(top, mid, both, trouble, partly, list, foot);
   document.getElementById("fe")!.append(card);
   draw("");
   what.oninput = everywhere.onchange = startOver;

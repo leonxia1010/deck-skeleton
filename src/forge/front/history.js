@@ -1,5 +1,6 @@
 import { el, get, NAME, norm, post, same, t, who } from './dom.js';
 import { isLayer, numberOf } from './address.js';
+import { nameAt } from './variants.ts';
 import { redrawSide } from './comments.js';
 import { aimAt, drops, hold, isList, isLook, known, landOn, layPages, local, reload, save, sending, served, settle, unsaved } from './doc.js';
 import { keptRows, startOver } from './kept.ts';
@@ -72,7 +73,7 @@ function swapped(what) {
 }
 function here(c) { return !isLook(c) && (isLayer(c) || !!numberOf(c)); }
 function placeOf(c) {
-  var page = isLayer(c) ? c.page : numberOf(c) ? t('第 ' + numberOf(c) + ' 页', 'Slide ' + numberOf(c)) : t('删掉的页', 'Deleted slide');
+  var page = isLayer(c) ? c.page : numberOf(c) ? t('第 ' + numberOf(c) + ' 页' + nameAt(c.file, '的'), 'Slide ' + numberOf(c)) : t('删掉的页', 'Deleted slide');
   return [page, host.deck.langs.length > 1 && c.lang ? languageName(c.lang) : '', c.op === 'notes' && c.batch ? t('讲稿', 'Notes') : c.label || c.batch || c.op === 'text' ? '' : c.what].filter(Boolean).join(t('，', ', '));
 }
 function stateOf(c, j) {

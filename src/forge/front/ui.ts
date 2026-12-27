@@ -15,6 +15,7 @@ import { buildThumbs, lastList, layoutHere, markCur } from "./pages.js";
 import { hintTouch, showRoom } from "./show.ts";
 import { seatPanel } from "./side.ts";
 import { commit } from "./text.js";
+import { bring, putBack } from "./variants.ts";
 
 export type Where = { readonly file: string; readonly layout?: string };
 export type Panel = "comments" | "format" | "history";
@@ -85,6 +86,7 @@ export function go(goal: Goal): void {
   if (goal.at === ui.view.at && goal.at !== "over") return;
   commit();
   setAsking(false);
+  if (goal.at !== "edit") putBack();
   if (goal.at === "over") {
     if (!inMaster()) setOver(true);
     return;
@@ -208,6 +210,7 @@ export function remembered<T>(key: string): T | null {
 }
 
 function turnTo(page: Where, lang: string): void {
+  if (!isLayer(page)) bring(page.file);
   const at = host.list(lang).findIndex(section => sameWhere(whereOf(section), page)), now = host.current();
   if (at >= 0 && (at !== now.index || lang !== now.lang)) host.show(at, lang);
 }

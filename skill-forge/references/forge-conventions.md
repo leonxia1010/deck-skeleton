@@ -13,6 +13,7 @@
   deck.json          标题、版本、导出名、客户模板
   deck.forge         全稿共用：尺寸、语言、主题色和字体、样式名、参考线、母版、版式
   pages/03-plan.forge  一页一个文件
+  pages/plan~2.forge   plan 这一页没在用的方案 2，见「一页几个方案」
   assets/            图片、网页块用的 HTML、页面效果用的 CSS 和 JS（assets/web/）
 ```
 
@@ -66,6 +67,30 @@
 - 至少留一页。每个版本也至少要有一页能放，不然隐藏和删除都不做。
 - 稿子留不了存档时（目录还不是 git 仓库，或嵌在别的仓库里），网页上不让删页，因为删了没有存档可退。先用隐藏，或者在稿子目录里跑一次 `git init`。
 - 两页的名字一样时（只有开头的数字不同），网页上什么页面操作都不做，先改掉一个名字。
+
+### 一页几个方案
+
+一页可以有几个方案，放映和导出只用其中一个。「版本」说的是给谁看，和这里的「方案」是两回事。
+
+- 正在用的那个在页面文件里，如 `pages/03-stores.forge`。没在用的每个一个文件，和页面文件放在一起：`pages/stores~2.forge` 是 `stores` 这一页的方案 2。写法和页面文件一样，两种语言都在里面。名字前面没有数字。
+- 加、看、换、删都用命令，页写页名或第几页：
+
+  ```sh
+  bun skeleton/cli.js variant add stores            # 照正在用的加一个，打印新文件的路径
+  bun skeleton/cli.js variant add stores --from 1   # 照方案 1 加
+  bun skeleton/cli.js variant stores                # 有几个，正在用哪个，各在哪个文件
+  bun skeleton/cli.js variant use stores 2          # 换成用方案 2
+  bun skeleton/cli.js variant delete stores 1       # 删掉方案 1，正在用的删不了
+  ```
+
+- 原来那一页是方案 1。号不会变，删掉的号不再用。
+- 换方案就是两个文件的内容对调：用了方案 2 以后，它的内容在 `pages/03-stores.forge` 里，原来那一份在 `pages/stores~1.forge` 里。所以动手前先跑一次 `variant stores`，看要改的方案现在在哪个文件。
+- `pages/stores~.json` 记着正在用的是方案几，由命令和网页写，不手改。没有这个文件，用的就是方案 1。
+- `for`、`hidden`、`section`、`transition` 是整页的事，每个方案都一样，以页面文件里写的为准：网页上改了，每个方案的文件一起改。
+- 没在用的方案不算页：不进放映、总览、页码、PPTX、PDF 和发出去的网页，查找替换和 `check` 也不看它。换成它以后再跑 `check`。
+- 复制页、删页、撤销删页，方案都跟着。批注按页名存，换了方案还在。
+
+网页上，有方案的页在缩略图旁边写着「2/3」，点开是并排看。页的「⋯」菜单里有「加一个方案」。
 
 ### 分节
 

@@ -9,7 +9,7 @@ import { BUTTON_IDS, editing, midReload, Ui } from "./ui.ts";
 const KEYS: Record<string, [string, number]> = { Escape: ["Escape", 27], Enter: ["Enter", 13], "0": ["Digit0", 48], ")": ["Digit0", 48], "?": ["Slash", 191], Tab: ["Tab", 9], ArrowDown: ["ArrowDown", 40], ArrowRight: ["ArrowRight", 39] };
 const SHIFT = 8, META = 4;
 const MESSAGE_ONLY = ["state-master-unavailable"];
-const PAGE_MENU = ["复制这一页 ⌘D", "新建一页 ↩", "-", "隐藏这一页", "从这一页放映 ⌘↩", "换版式", "给谁看", "-", "从这一页起新开一节", "移动", "-", "删除这一页 ⌫"];
+const PAGE_MENU = ["复制这一页 ⌘D", "新建一页 ↩", "加一个方案", "-", "隐藏这一页", "从这一页放映 ⌘↩", "换版式", "给谁看", "-", "从这一页起新开一节", "移动", "-", "删除这一页 ⌫"];
 
 let chrome: Chrome, session: string;
 const run = (js: string) => evaluate(chrome, session, js);

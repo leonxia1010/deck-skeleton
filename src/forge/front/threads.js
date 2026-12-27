@@ -195,7 +195,8 @@ function two(n) { return (n < 10 ? '0' : '') + n; }
 function stamp(ts) { var d = new Date(ts); return isNaN(d) ? '' : two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()); }
 function partial(th) { return th.kind === 'el' && !!th.quote && !!th.at && squash(th.quote.replace(/…$/, '')) !== squash(th.at.text) && th.quote !== snippet2(th.at.text); }
 function snippet2(text) { var x = squash(text); return x.length > 40 ? x.slice(0, 40) + '…' : x; }
-function spotMd(th) {
+function spotMd(th) { return (th.variant ? '方案 ' + th.variant + '，' : '') + placeMd(th); }
+function placeMd(th) {
   if (th.kind === 'area') return '一块区域（左 ' + th.area.x + '，上 ' + th.area.y + '，宽 ' + th.area.w + '，高 ' + th.area.h + '，页面 ' + th.area.W + '×' + th.area.H + (th.blocks ? '，里面是块 ' + th.blocks.join('、') : '') + '）';
   if (th.kind !== 'el') return '整页';
   return th.at ? (th.chart ? '图表 ' : '') + (host.deck.anchor ? '块 ' + th.at.e : '<' + th.at.tag + '>') + (th.at.text.trim() ? '「' + short(th.at.text) + '」' : '') + (lost(th) ? '（现在的稿子里找不到这个位置了）' : '') : th.selector || '整页';

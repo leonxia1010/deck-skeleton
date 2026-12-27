@@ -1,4 +1,4 @@
-import { layersIn } from "./address.js";
+import { layersIn, pageFileOf } from "./address.js";
 import { commandButton } from "./buttons.ts";
 import { layoutNames, tryOut } from "./doc.js";
 import { el, t } from "./dom.js";
@@ -63,7 +63,7 @@ export function newPageDlg(): void {
     go.onclick = () => {
       closeModal();
       left.focus();
-      if (now.copy) copyPages([host.current().el.getAttribute("data-file")]);
+      if (now.copy) copyPages([pageFileOf(host.current().el)]);
       else addPage(now.layout, now.sample);
     };
     foot.append(commandButton("page-new-dialog-cancel", "text"), go);

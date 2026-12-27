@@ -18,6 +18,8 @@ import { newPage, photoFor } from "./pages.ts";
 import { pdf } from "./pdf.ts";
 import { pptx } from "./pptx.ts";
 import { serve } from "./serve.ts";
+import { variant } from "./variant.ts";
+import { variantFiles } from "./variants.ts";
 import { reply, selfIn, wait } from "./wait.ts";
 
 const MIN_BUN = "1.4.5";
@@ -33,11 +35,15 @@ const USAGE = `用法：bun skeleton/cli.js <命令>
   import-template <模板.pptx> [--replace]
   slim-template [--replace]         去掉稿子里那份模板文件中转 PPTX 用不到的东西：先说能省多少，加 --replace 才去掉
   kit [名字]                        现成的样页、组件、风格：不写名字列出全部，写名字打印那一个怎么写
+  variant <页>                      看这一页有几个方案，正在用哪个；页写页名或第几页
+  variant add <页> [--from 方案几]   照正在用的（或写明的那一个）加一个方案，打印新文件的路径
+  variant use <页> <方案几>          换成用这个方案
+  variant delete <页> <方案几>       删掉一个没在用的方案
   fmt
   wait --by 名字                    等网页上交给 AI 的下一句话，来了就打印出来
   reply <编号> '怎么改的' [--by 名字] [--failed]
 --with-notes 给不带讲稿的版本加上讲稿，不写 --version 就是对外版。文件名加 -with-notes，只给自己人
-build、serve、pptx、pdf、check、import-template、slim-template、kit、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
+build、serve、pptx、pdf、check、import-template、slim-template、kit、variant、fmt、wait、reply 在稿子目录里跑；也可以在命令后面写稿子目录`;
 
 const print = (line: string) => console.log(line);
 type Options = NonNullable<ParseArgsConfig["options"]>;
@@ -90,7 +96,7 @@ function langsOf(deck: Deck, lang: string | undefined, output: string | undefine
 
 function fmt(argv: string[]): void {
   const deck = loadDeck(deckRoot(args(argv, {}).positionals));
-  const changed = save(deck, deckFiles(deck));
+  const changed = [...save(deck, deckFiles(deck)), ...variantFiles(deck.root).flatMap(file => save(loadDeck(deck.root, true, new Map(), [basename(file)]), [file]))];
   for (const file of changed) console.log(`整理好了：${file}`);
   if (!changed.length) console.log("都是整理好的，没有改文件");
 }
@@ -152,6 +158,12 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
     const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
     slimDeck(deckRoot(positionals), values.replace!);
   } else if (command === "kit") kit(rest);
+  else if (command === "variant") {
+    const { values, positionals } = args(rest, { from: { type: "string" }, by: { type: "string" } });
+    const [verb, ...given] = ["add", "use", "delete"].includes(positionals[0] ?? "") ? positionals : ["list", ...positionals], takes = verb === "use" || verb === "delete" ? 2 : 1;
+    if (given.length < takes) throw new UsageError(`${USAGE}\nvariant ${verb === "list" ? "" : `${verb} `}要写${takes === 2 ? "哪一页和方案几，如 variant " + verb + " 3 2" : "哪一页，如 variant 3 或 variant add 3"}`);
+    variant(deckRoot(given.slice(takes)), verb as "list" | "add" | "use" | "delete", given[0]!, verb === "add" ? values.from : given[1], values.by ?? "", print);
+  }
   else if (command === "fmt") fmt(rest);
   else if (command === "wait") {
     const { values, positionals } = args(rest, { by: { type: "string" } });

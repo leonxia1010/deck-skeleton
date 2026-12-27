@@ -4,6 +4,15 @@ import * as host from './host.ts';
 export var MASTER = '[data-master]', DECK_FILE = 'deck.forge';
 export var SHAPES = ['rect', 'circle', 'ellipse', 'trapezoid', 'chevron', 'home_plate', 'arrow', 'arc', 'barc', 'pie'];
 
+export var variants = {}, bench = document.createElement('div');
+export function setGroups(next) { variants = next; }
+export function pageFile(file) {
+  return Object.keys(variants).filter(function (page) { return variants[page].all.some(function (v) { return v.file === file; }); })[0] || file;
+}
+export function pageFileOf(sec) { return pageFile(sec.getAttribute('data-file')); }
+export function homeKey(w) { return whereKey(isLayer(w) ? w : { file: pageFile(w.file) }); }
+export function inUse(sec) { return slide({ file: pageFileOf(sec) }, sec.getAttribute('lang')) || sec; }
+
 export function whereOf(sec) {
   var w = { file: sec.getAttribute('data-file') };
   if (sec.getAttribute('data-layer') === 'layout') w.layout = sec.getAttribute('data-name');
@@ -18,15 +27,15 @@ export function listOf(raw, w, lang) {
   var list = isObj(holder) ? (isLayer(w) ? holder[lang] : holder.blocks) : null;
   return Array.isArray(list) ? list : null;
 }
-function slides(which) { return [].filter.call(stage.children, function (n) { return n.matches('.slide' + which); }); }
+function slides(which, from) { return [].filter.call((from || stage).children, function (n) { return n.matches('.slide' + which); }); }
 export function slide(w, lang) {
-  var list = slides('[lang="' + lang + '"][data-file]');
+  var mine = '[lang="' + lang + '"][data-file]', list = slides(mine).concat(slides(mine, bench));
   for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w)) return list[k];
   return null;
 }
 export function numberOf(w) {
-  var list = pageSecs(host.current().lang);
-  for (var k = 0; k < list.length; k++) if (sameWhere(whereOf(list[k]), w)) return k + 1;
+  var list = pageSecs(host.current().lang), file = pageFile(w.file);
+  for (var k = 0; k < list.length; k++) if (w.layout == null && pageFileOf(list[k]) === file) return k + 1;
   return 0;
 }
 export function findBlock(list, id) {

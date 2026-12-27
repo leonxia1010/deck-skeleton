@@ -9,6 +9,7 @@ import { pageName } from "../deck/names.ts";
 import { truthy } from "../python.ts";
 import { formatForge } from "./format.ts";
 import { sectionName } from "./sections.ts";
+import { variantFiles, variantIn } from "./variants.ts";
 
 export type Json = null | boolean | number | string | Json[] | Raw;
 export type Raw = { [key: string]: Json };
@@ -93,7 +94,7 @@ export function idMaker(root: string, staged: () => Iterable<Json>): () => strin
   return () => {
     texts ??= [
       ...[...staged()].map(raw => JSON.stringify(raw)),
-      ...[DECK_FILE, "review/changes.json", "review/comments.json", ...pageFiles(root).map(f => `pages/${f}`)].map(f => join(root, f)).filter(existsSync).map(f => readFileSync(f, "utf8")),
+      ...[DECK_FILE, "review/changes.json", "review/comments.json", ...pageFiles(root).map(f => `pages/${f}`), ...variantFiles(root)].map(f => join(root, f)).filter(existsSync).map(f => readFileSync(f, "utf8")),
     ];
     let id: string;
     do id = "b" + Array.from({ length: ID_LENGTH }, () => ID_CHARS[randomInt(ID_CHARS.length)]).join("");
@@ -219,9 +220,11 @@ function fillSides(page: Page): void {
   }
 }
 
+export const isPageFile = (name: string): boolean => name.endsWith(".forge") && variantIn(name) === null;
+
 export function pageFiles(root: string): string[] {
   const dir = join(root, "pages");
-  return existsSync(dir) ? readdirSync(dir).filter(n => n.endsWith(".forge")).sort(byCodePoint) : [];
+  return existsSync(dir) ? readdirSync(dir).filter(isPageFile).sort(byCodePoint) : [];
 }
 
 function ownConfig(root: string): Raw {
