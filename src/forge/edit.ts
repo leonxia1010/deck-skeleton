@@ -1331,10 +1331,6 @@ export function seenRaws(shown: Shown, { file, rev, revs = {} }: Done): Record<s
   return Object.fromEntries(texts.flatMap(([f, text]) => (text === undefined ? [] : [[f, parseRaw(text, f)] as const])));
 }
 
-export function alignAll(root: string, shown: Shown): void {
-  for (const doc of aligned(root, pagesNow(root).map(file => load(root, { file }, shown)), shown)) store(root, doc, shown);
-}
-
 export function pageState(root: string, file: string, shown: Shown): { rev: string; raw: Raw } {
   checkFile(root, file);
   const text = readFileSync(join(root, file), "utf8");
@@ -1697,7 +1693,7 @@ function land(root: string, shown: Shown, history: History, { home, docs = [], e
   const late = movedOn(root, files);
   if (late) throw again(late);
   const now = stateNow(root), made = (list ?? []).filter(p => p.text !== undefined), next = swapped(now, files);
-  docs = [...docs, ...aligned(root, docs, shown)];
+  docs = [...docs, ...aligned(root, docs, shown).filter(d => !files.some(f => f.path === d.file))];
   const raws = new Map([...next.raws, ...docs.map(d => [d.file, d.raw] as const), ...made.map(p => [p.file, parseRaw(p.text!, p.file)] as const)]);
   mustStand(now, { ...next, raws, pages: list?.map(p => p.file) ?? next.pages }, known ?? [], verb);
   const later = swapFiles(root, files);
