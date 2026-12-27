@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pageName } from "../../src/deck/names.ts";
 import { Conflict } from "../../src/deck/pages.ts";
@@ -714,6 +714,29 @@ describe("页面文件不是产品自己的排法：改了再撤，文件逐字�
       expect([wrong, forge(from)]).toEqual([[], before]);
     });
 
+    test(`${style}：以前的版本存下的历史，前面又改过再单独撤，和只做后面那一处一字不差；剩下的接着撤，回到原样`, () => {
+      const from = tempDir("forge-older-"), dirs = [tempDir("forge-older-"), tempDir("forge-older-")], wrong: string[] = [];
+      copyDemo(from);
+      prepared(hand)(from);
+      const before = forge(from);
+      for (const [name, [file, op, more]] of Object.entries(ACTS)) {
+        const [alone, both] = dirs.map(dir => {
+          for (const part of ["pages", "review"]) rmSync(join(dir, part), { recursive: true, force: true });
+          cpSync(from, dir, { recursive: true });
+          return new Desk(dir);
+        }) as [Desk, Desk];
+        const first = both.do(file, op, more)!, later = AFTER.filter(([at]) => op !== "page-del" || at !== file);
+        for (const desk of [alone, both]) for (const [at, act, how] of later) desk.do(Object.keys(forge(desk.dir)).find(f => pageName(f) === pageName(at))!, act, how);
+        const history = join(both.dir, "review", "changes.json");
+        writeFileSync(history, JSON.stringify(JSON.parse(readFileSync(history, "utf8"), (key, value) => (key === "laid" ? undefined : value))));
+        undo(both.dir, both.shown, { id: first });
+        if (!Bun.deepEquals(forge(both.dir), forge(alone.dir))) wrong.push(`${name}：单独撤`);
+        for (const _ of later) undo(both.dir, both.shown);
+        if (!Bun.deepEquals(forge(both.dir), before)) wrong.push(`${name}：撤完`);
+      }
+      expect(wrong).toEqual([]);
+    }, 60000);
+
     test(`${style}：以前的版本存下的历史没记原来的排法，照样读；按顺序撤、重做逐字节对得上，单独撤前面一条内容对得上`, () => {
       const from = tempDir("forge-older-"), wrong: string[] = [], meant = (dir: string) => Object.fromEntries(Object.entries(forge(dir)).map(([f, text]) => [f, JSON.parse(text)]));
       copyDemo(from);
@@ -740,6 +763,23 @@ describe("页面文件不是产品自己的排法：改了再撤，文件逐字�
       }
       expect(wrong).toEqual([]);
     }, 60000);
+
+    test(`${style}：以前的版本存下的整批替换，前面又改过再整批撤，和只做后面那一处一字不差`, () =>
+      Service.use(async deck => {
+        const { dir } = deck, change = () => did(deck, SUMMARY, "text", { id: "title", value: "前面这一块后来又改过" });
+        const before = forge(dir);
+        await change();
+        const alone = forge(dir);
+        await undone(deck);
+        expect(forge(dir)).toEqual(before);
+        const all = await deck.post("/api/replace", { find: "甲", to: "很长的一句", write: true });
+        expect([all.status, all.body.hits.length]).toEqual([200, 2]);
+        await change();
+        const history = join(dir, "review", "changes.json");
+        writeFileSync(history, JSON.stringify(JSON.parse(readFileSync(history, "utf8"), (key, value) => (key === "laid" ? undefined : value))));
+        await undone(deck, { batch: all.body.batch });
+        expect(forge(dir)).toEqual(alone);
+      }, prepared(hand)));
 
     test(`${style}：连着拖几下并成一条，一次撤回到拖之前；全部替换也能整批撤回`, () =>
       Service.use(async deck => {
