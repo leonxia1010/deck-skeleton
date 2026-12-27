@@ -5,7 +5,7 @@ import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { edit, editState, Shown } from "../../src/forge/edit.ts";
 import { cleanUp, hasChrome, spawn, tempDir, until } from "../harness.ts";
 import { exportDeck, FORGE_CLI, importDeck, type Raw } from "../roundtrip.ts";
-import { NIGHT } from "../template.ts";
+import { editTemplate, NIGHT } from "../template.ts";
 import { editing, midReload, overviewSlides, Ui } from "./ui.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { BARE, block, colour, type Colours, DARK, filesIn, ground, LABELS, LIGHT, layoutOf, lum, MAP, MASTER_GROUND, only, overrideIn, pptxSeen, SAME, sectionsIn, SEEN, SLIDES, source, SWAP, template, USUAL, webSeen } from "./swapped.ts";
@@ -50,6 +50,16 @@ const copyOf = (dir: string) => {
 const add = (dir: string, raw: Raw) => {
   const n = String(pagesIn(dir).length + 1).padStart(2, "0");
   writeFileSync(join(dir, `pages/${n}-more${n}.forge`), JSON.stringify(raw));
+};
+const served = async (dir: string, body: (url: string) => Promise<void>) => {
+  const service = new ForgeService(dir);
+  await service.start();
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
+  try {
+    await body(`http://127.0.0.1:${server.port}/`);
+  } finally {
+    server.stop(true);
+  }
 };
 const INK = { id: "mine", rect: "", bbox: [420, 200, 30, 40], fill: "#tx1" };
 
@@ -105,6 +115,14 @@ describe("版式把主题色换了用法", () => {
     expect(all(web(done.dir), [white])).toEqual([white]);
     expect(all(written(done.dir), [white])).toEqual([white]);
   });
+});
+
+test("第二个母版下换了用法的版式只有占位符：底色和母版的条在网页和 PPTX 上都是原稿的颜色", () => {
+  const bytes = editTemplate(source({}, SLIDES.slice(6)), { "ppt/slideLayouts/slideLayout13.xml": xml => xml.replace(/<p:sp><p:nvSpPr><p:cNvPr id="4[123]".*?<\/p:sp>/gs, "") });
+  const { dir } = importDeck(bytes), like = [SEEN[6]!];
+  expect(all([pptxSeen(filesIn(bytes), 1)], like)).toEqual(like);
+  expect(all(web(dir), like)).toEqual(like);
+  expect(all(written(dir), like)).toEqual(like);
 });
 
 describe("母版上写成定死颜色的东西不跟着换", () => {
@@ -208,6 +226,26 @@ describe("版式的增减", () => {
     expect(all(written(dir).slice(-3), like)).toEqual(like);
   });
 
+  test("复制、改名、删掉以后撤销和重做，color_map 都还在", () => {
+    const dir = copyOf(made.dir), copy = "深色 副本", maps = () => [BARE, "图片页", copy].map(name => layouts(dir)[name]?.color_map ?? null);
+    return served(dir, async url => {
+      const post = async (path: string, body: Raw = {}) => expect((await fetch(`${url}api/${path}`, { method: "POST", body: JSON.stringify(body) })).status).toBe(200);
+      const change = async (step: Raw) => post("edit", { file: "deck.forge", rev: ((await (await fetch(`${url}api/edit`)).json()) as Raw).revs["deck.forge"], ...step });
+      await change({ op: "layout-copy", layout: DARK, value: copy });
+      await change({ op: "rename", layout: BARE, value: "图片页" });
+      await change({ op: "layout-del", layout: copy });
+      expect(maps()).toEqual([null, MAP, null]);
+      await post("undo");
+      expect(maps()).toEqual([null, MAP, MAP]);
+      await post("undo");
+      await post("undo");
+      expect(maps()).toEqual([MAP, null, null]);
+      await post("redo");
+      await post("redo");
+      expect(maps()).toEqual([null, MAP, MAP]);
+    });
+  });
+
   test("模板自带的空白版式换了用法：没选版式的页、自己建的版式都不换", () => {
     const dir = importDeck(source({ blank: SWAP })).dir;
     act(dir, { op: "layout-add", value: "我建的" });
@@ -266,17 +304,11 @@ describe.skipIf(!hasChrome())("版式把主题色换了用法（真浏览器）"
     expect([done.code, done.err]).toEqual([0, ""]);
     return visit(asUri(join(dir, /已拼好 (\S+)：/.exec(done.out)![1]!)), "!!window.DECK.stepAt");
   };
-  const edited = async (dir: string, body: () => Promise<void>) => {
-    const service = new ForgeService(dir);
-    await service.start();
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req => service.handle(req, "127.0.0.1") });
-    try {
-      await visit(`http://127.0.0.1:${server.port}/`, `!!window.DECK.ed && ${editing}`);
+  const edited = (dir: string, body: () => Promise<void>) =>
+    served(dir, async url => {
+      await visit(url, `!!window.DECK.ed && ${editing}`);
       await body();
-    } finally {
-      server.stop(true);
-    }
-  };
+    });
 
   beforeAll(async () => {
     chrome = Chrome.open(tempDir("forge-colours-chrome-"));

@@ -21,7 +21,7 @@ const NEEDED = "母版、版式和它们用的图、字体";
 const LEFT_OUT = "原稿的页、只有页用到的图、备注、作者这类信息";
 
 type Say = (line: string) => void;
-type Piece = { name: string | null; from: From | null; alias: string | null; colorMap: ColorMap | null; lit: boolean; bg: string | null; bgImage: string | null; master: boolean; blocks: Raw[]; kept: Kept[]; warnings: string[]; images: Map<string, LayerImage>; pageNumber: Slot | null };
+type Piece = { name: string | null; from: From | null; alias: string | null; colorMap: ColorMap | null; repainted: boolean; bg: string | null; bgImage: string | null; master: boolean; blocks: Raw[]; kept: Kept[]; warnings: string[]; images: Map<string, LayerImage>; pageNumber: Slot | null };
 type Change = { label: string; gone: number; added: number; mine: string[]; piece: Piece | undefined; dropped: boolean; fresh: boolean };
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -127,7 +127,7 @@ export function listed(presentation: Presentation): [Layout, From][] {
 }
 
 function piece(read: Read, name: string | null, master: boolean, from: From | null = null): Piece {
-  return { name, from, alias: null, colorMap: null, lit: false, bg: read.bg, bgImage: read.bgImage, master, blocks: read.blocks as Raw[], kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
+  return { name, from, alias: null, colorMap: null, repainted: false, bg: read.bg, bgImage: read.bgImage, master, blocks: read.blocks as Raw[], kept: [...read.kept], warnings: [...read.warnings], images: new Map(read.images), pageNumber: read.pageNumber };
 }
 
 function fixedNames(presentation: Presentation, master: PartName, usual: Read, swapped: Read): string[] {
@@ -148,11 +148,12 @@ function layoutPiece(presentation: Presentation, layout: Layout, from: From, the
   const parent = readPart(presentation, own, first ? "模板母版" : `${where}所在的另一个母版`, theme, on);
   if (first) {
     const usual = readPart(presentation, own, "模板母版", theme), fixed = showsMaster ? fixedNames(presentation, own, usual, parent) : [];
-    out.lit = read.bg === null && read.bgImage === null && parent.bg !== usual.bg;
-    if (out.lit) out.bg = parent.bg;
+    out.repainted = read.bg === null && read.bgImage === null && parent.bg !== usual.bg;
+    if (out.repainted) out.bg = parent.bg;
     if (fixed.length) out.warnings.push(`${where}把主题色换了用法（多半是深浅对调）。母版上的${fixed.map(name => `「${name}」`).join("、")}是定死的颜色，在这个版式上不跟着换`);
     return out;
   }
+  out.repainted = swap !== null;
   const ground = read.bg !== null || read.bgImage !== null ? read : parent;
   out.bg = ground.bg;
   out.bgImage = ground.bgImage;
@@ -174,7 +175,7 @@ export function untouched(deck: Deck, template: string): string[] {
   const slots = new Map(
     listed(presentation)
       .filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement!).every(shape => nonVisual(shape).hidden))
-      .map(([layout, from]) => [refKey(from), [true, ...(swapOn(presentation, layout.part) ? [false] : [])].map(mapped => layoutPiece(presentation, layout, from, theme, mapped)).filter(p => !p.lit)]),
+      .map(([layout, from]) => [refKey(from), [true, ...(swapOn(presentation, layout.part) ? [false] : [])].map(mapped => layoutPiece(presentation, layout, from, theme, mapped)).filter(p => !p.repainted)]),
   );
   const same = (layer: Layer, p: Piece) => isDeepStrictEqual([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map(l => bareIds(layer.blocks.get(l)! as Raw[]))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
   return [...deck.layouts].flatMap(([name, layer]) => (layer.from && slots.get(refKey(layer.from))?.some(p => same(layer, p)) ? [name] : []));
