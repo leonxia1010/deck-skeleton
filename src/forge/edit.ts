@@ -45,7 +45,7 @@ export type Change = Shaped<typeof CHANGE>;
 type Sheet = Shaped<typeof SHEET>;
 export type History = { layoutNames: typeof AT_THE_TIME; applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
-type Edit = Where & { rev: string; lang: string; id: string; ids?: string[]; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; batch?: string; what?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; kit?: string; moved?: string[]; under?: string; n?: number };
+type Edit = Where & { rev: string; lang: string; id: string; ids?: string[]; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; batch?: string; what?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; kit?: string; moved?: string[]; under?: string; n?: number; added?: string };
 export type Doc = { file: string; key: string; part: Part; rev: string; text: string; raw: Raw; langs: string[] };
 type Spot = { list: Raw[]; k: number; in?: string };
 
@@ -867,7 +867,7 @@ function mark(doc: Doc, section: string | null): Touch {
 const unmarked = ({ section: _, ...raw }: Raw): Raw => raw;
 
 function listEdit(root: string, e: Edit, was: ReadonlySet<string>, history: History, shown: Shown): Done {
-  const before = pagesSeen(root, e.pages!), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" ? whyNotDelete(root) : "";
+  const before = pagesSeen(root, e.pages!), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" && !history.applied.some(c => c.id === e.added && (c.op === "page-add" || c.op === "page-copy") && pageName(c.file) === pageName(e.file)) ? whyNotDelete(root) : "";
   if (unkept) throw new Conflict(unkept);
   const list = turned(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
   const source = e.op === "page-del" || e.op === "page-copy" ? load(root, { file: e.of ?? e.file }, shown) : null;
@@ -1153,6 +1153,7 @@ function checkPageOp(body: Raw, listed: boolean): void {
   if (body.op === "page-add" && (!isFiles([body.after!]) || !(body.value === null || (typeof body.value === "string" && body.value)))) throw new BadRequest("新建页要写 after：放在哪一页后面；value：版式的名字，不用版式写 null");
   if (body.op === "page-add" && body.kit !== undefined && !SAMPLES.some(s => s.name === body.kit)) throw new BadRequest(`kit 要写样页的名字，不照样页就不写。有 ${SAMPLES.map(s => s.name).join("、")}`);
   if (body.op === "page-copy" && !(isFiles([body.of!]) && (body.after === undefined || isFiles([body.after])))) throw new BadRequest("复制页要写 of：复制哪一页；after：放在哪一页后面");
+  if (body.added !== undefined && !(body.op === "page-del" && typeof body.added === "string" && body.added)) throw new BadRequest("added 只在删页时写，写加这一页的那条改动的编号");
   if (body.op === "page-order" && !(isFiles(body.value) && isFiles(body.moved) && (body.moved as Json[]).length && (body.under === undefined || isFiles([body.under])))) throw new BadRequest("调顺序要写 value：全部页面文件的新顺序；moved：挪了哪几页；under：挪到哪一节的最前面，写那一节里的一页，不是就不写");
 }
 
