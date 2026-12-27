@@ -1947,10 +1947,26 @@ function notStolen(root: string, lost: readonly string[], verb: string): void {
   if (name !== undefined) throw new Conflict(`版式「${name}」在这之后又改过名或删过，${verb}不了。先撤销后面那几条，或者不${verb}这一条`);
 }
 
+const cutsIn = (c: Change): Cuts => (c.sheet ? [{ cut: c.sheet.cut }] : (patchIn(c) ?? c).cuts ?? []);
+
+function recallLaid(root: string, history: History, turning: readonly Change[]): void {
+  const book = bookNow(root), pages = new Set(turning.flatMap(cutsIn).map(({ page = "" }) => page));
+  for (const at of pages) {
+    let after = book.get(at)?.text ?? "";
+    for (const { cut } of history.applied.toReversed().flatMap(cutsIn).filter(({ page = "" }) => page === at)) {
+      const before = spliced(after, turnedCut(cut));
+      if (before === null || !parsed(before)) break;
+      if (!cut.laid) Object.assign(cut, cutOf(before, after));
+      after = before;
+    }
+  }
+}
+
 function undoOne(root: string, shown: Shown, id: string): Done {
   const history = readHistory(root);
   const at = history.applied.findIndex(x => x.id === id);
   if (at < 0) throw new Conflict("这条改动已经不在记录里了，可能在别处撤掉了");
+  if (at < history.applied.length - 1) recallLaid(root, history, [history.applied[at]!]);
   const trails = trailsIn(allToday(history.applied).map(x => x.change))(id), { change: c, lost, rest } = takeOut(history.applied, at);
   notStolen(root, lost, "撤销");
   return allOrNothing(root, shown, filesOf(c), () => {
@@ -1963,7 +1979,9 @@ function undoOne(root: string, shown: Shown, id: string): Done {
 }
 
 function undoBatch(root: string, shown: Shown, batch: string): Undone {
-  const history = readHistory(root), now = allToday(history.applied), trails = trailsIn(now.map(x => x.change)), deck = deckRaw(root);
+  const history = readHistory(root);
+  recallLaid(root, history, history.applied.filter(c => c.batch === batch));
+  const now = allToday(history.applied), trails = trailsIn(now.map(x => x.change)), deck = deckRaw(root);
   const group = now.flatMap(({ change, lost }) => (change.batch === batch ? [{ c: change, lost }] : [])).reverse();
   if (!group.length) throw new Conflict("这一批改动已经不在记录里了，可能在别处撤掉了");
   const docs: Doc[] = [], undone: Change[] = [], gone: Undone["gone"] = [], texts = new Map<Doc, string>(), seats = seatsNow(root);
