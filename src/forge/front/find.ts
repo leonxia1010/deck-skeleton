@@ -1,6 +1,6 @@
 import { isLayer, numberOf, pageFile, refKey, variants } from "./address.js";
 import { commandButton, marks, relabel } from "./buttons.ts";
-import { act, dirty, notesNow, opAt, ops, sourceOf, typedOp, undo } from "./doc.js";
+import { act, dirty, known, notesNow, opAt, ops, sourceOf, typedOp, undo } from "./doc.js";
 import { el, post, same } from "./dom.js";
 import { closeGoto } from "./goto.ts";
 import * as host from "./host.ts";
@@ -123,7 +123,9 @@ function light(): void {
 }
 
 async function reach(hits: readonly Hit[]): Promise<boolean> {
-  for (const file of new Set(hits.map(hit => hit.file).filter(file => pageFile(file) !== file))) {
+  for (const file of new Set(hits.map(hit => hit.file))) {
+    if (!known(file)) return say("那里刚删掉，重新查了一遍"), void search(), false;
+    if (pageFile(file) === file) continue;
     const said = await lookAt(file, false);
     if (said) return say(said), false;
   }

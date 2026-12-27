@@ -310,6 +310,54 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
       beside(titled("第二版"))(dir);
     }), 60_000);
 
+  const seconds = (dir: string) => {
+    ownRepo(dir);
+    beside(titled("头一批只开两家"))(dir);
+    outside(dir, "02-summary", titled("头一批的总结"));
+  };
+  const watchErrors = () => hands.run(`(() => { window.errors = []; addEventListener('error', e => errors.push(e.message)); addEventListener('unhandledrejection', e => errors.push(String(e.reason))); })()`);
+  const deletePage = async () => {
+    const { length } = await hands.run(`window.DECK.pages`);
+    await hands.ui.command("page-delete");
+    await until("页少了一张", async () => (await hands.run(`window.DECK.pages.length`)) === length - 1);
+    await hands.settled();
+  };
+
+  test("有方案的页删了还没保存：查找不列它的方案，全部替换照样换掉别的页，说清换了几处，存得上", () =>
+    hands.withDeck(async dir => {
+      await watchErrors();
+      await hands.go("stores");
+      await deletePage();
+      await hands.ui.command("find-open");
+      await until("查找卡打开", () => hands.ui.findShown());
+      await hands.ui.fillFind("头一批", "第一批");
+      await until("查到", async () => (await hands.ui.findHits()).length > 0);
+      expect(await hands.ui.findHits()).toEqual(["第 2 页　头一批的总结"]);
+      await hands.click("#fe-find [data-cmd=find-replace-all]");
+      await told("换了 1 处");
+      await hands.key("Escape");
+      await hands.key("s", META);
+      await hands.saved();
+      expect([words(dir, "02-summary"), existsSync(at(dir, PAGE)), existsSync(at(dir, SECOND)), await hands.run("window.errors")]).toEqual(["第一批的总结", false, false, []]);
+    }, seconds), 60_000);
+
+  test("查到的方案，页刚删掉就点它：说清那里删掉了，重新查一遍，页面不出错", () =>
+    hands.withDeck(async () => {
+      await watchErrors();
+      await hands.go("stores");
+      await deletePage();
+      await hands.run("window.DECK.ed.undo()");
+      await until("页回来了", async () => (await marks()).join() === "1/2");
+      await hands.ui.command("find-open");
+      await until("查找卡打开", () => hands.ui.findShown());
+      await hands.ui.fillFind("头一批", "第一批");
+      await until("两处都查到", async () => (await hands.ui.findHits()).length === 2);
+      await hands.run(`(() => { const hit = [...document.querySelectorAll('#fe-find .fe-hit')].find(n => n.textContent.includes('方案 2')); window.DECK.ed.redo(); hit.click(); })()`);
+      await told("那里刚删掉，重新查了一遍");
+      await until("只剩别的页的", async () => (await hands.ui.findHits()).join() === "第 2 页　头一批的总结");
+      expect(await hands.run("window.errors")).toEqual([]);
+    }, seconds), 60_000);
+
   test("画不出来的方案说清为什么，留在原来那个", () =>
     hands.withDeck(async dir => {
       await hands.go("stores");

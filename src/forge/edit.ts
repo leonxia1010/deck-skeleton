@@ -2230,7 +2230,7 @@ export function findAll(root: string, body: Json, shown: Shown): { hits: Found[]
   const { docOf, pages, run, typeIn } = desk(root, undefined, shown), failed = run(ops);
   if (failed) throw new Conflict(failed.error);
   typeIn(texts);
-  const aside = body.variants === true ? variantFiles(root).filter(file => rawIn(root, file) !== null) : [];
+  const here = new Set(pages().map(pageName)), aside = body.variants === true ? variantFiles(root).filter(file => here.has(variantIn(file)!.page) && rawIn(root, file) !== null) : [];
   return { hits: [DECK_FILE, ...pages(), ...aside].flatMap(file => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)), batch, what };
 }
 

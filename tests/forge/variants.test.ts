@@ -404,4 +404,12 @@ describe("查找带不带没在用的方案", () => {
     const found = async (more: object) => ((await ok(deck.post("/api/find", { find: "只有方案二", to: "换过", ...more }))).hits as Record<string, any>[]).map(h => [h.file, h.new]);
     expect([await found({}), await found({ variants: true })]).toEqual([[], [[SECOND, "换过里有的字"]]]);
   }));
+
+  test("还没保存就删掉的页，它没在用的方案也不再查；别的页的方案照查", () => Service.use(async deck => {
+    for (const page of [STORES, SUMMARY]) await act(deck, "variant-add", undefined, page);
+    for (const file of [SECOND, "pages/summary~2.forge"]) await ok(deck.change(file, "text", words("title", "两页的方案二都有的字")));
+    const found = async (ops: object[]) => ((await ok(deck.post("/api/find", { find: "两页的方案二", variants: true, ops }))).hits as Record<string, any>[]).map(h => h.file);
+    expect(await found([])).toEqual([SECOND, "pages/summary~2.forge"]);
+    expect(await found([{ op: "page-del", file: STORES }])).toEqual(["pages/summary~2.forge"]);
+  }), 60_000);
 });
