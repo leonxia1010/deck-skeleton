@@ -11,7 +11,7 @@ const work = mkdtempSync(join(tmpdir(), "forge-values-")), dir = join(work, "dec
 const counted = (list: readonly string[]) => [...Map.groupBy(list, item => item)].map(([item, { length }]) => `  ${String(length).padStart(6)}  ${item}`).sort().reverse();
 try {
   everything(dir);
-  const all = valuesOf(readAll(dir)), only = flag("only", ""), values = (process.argv.includes("--each") ? oneOfEach(all) : all).filter(({ kind }) => kind.includes(only)), payloads = PAYLOADS.filter(({ name }) => !process.argv.includes("--fast") || FAST.has(name));
+  const all = valuesOf(readAll(dir)), only = flag("only", ""), values = (process.argv.includes("--each") ? oneOfEach(all) : all).filter(({ file, kind }) => `${file} ${kind}`.includes(only)), payloads = PAYLOADS.filter(({ name }) => !process.argv.includes("--fast") || FAST.has(name));
   const bench = await Bench.open(chrome, Number(flag("port", "0"))), from = performance.now(), { tried, refused, bad, odd } = await sweep(bench, dir, values, payloads, line => console.error(`${line}  ${Math.round((performance.now() - from) / 1000)} s`));
   bench.close();
   console.log(`${values.length} 个值，${payloads.length} 种写法，画了 ${tried} 次，${refused} 次说清原因停下，${bad.length} 次页面里多出或少了东西，${odd.length} 次报的不是一句人话。${Math.round((performance.now() - from) / 1000)} 秒`);

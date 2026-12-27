@@ -163,6 +163,7 @@ async function drawnAs(dir: string, given: ReadonlyMap<string, Raw>, file: strin
   return { html, css: "" };
 }
 
+const AT_A_TIME = 10;
 const LONG = /[A-Za-z0-9+/]{2000,}=*/g, own = await ownFront();
 export const slim = (text: string) => text.replace(own.js, "0").replace(own.css, "").replace(LONG, "AAAA");
 export const swapped = (text: string): string[] => (text.split(STARTS).slice(1).every(rest => SPLIT.some(kept => (STARTS + rest).startsWith(marked(kept)))) ? [] : ["值里的一段被换掉了"]);
@@ -245,7 +246,11 @@ export class Bench {
     return said as T[];
   }
   know = (key: string, page: Page) => this.ask("know", [[key, page]]);
-  judge = (asked: readonly [key: string, page: Page][]) => this.ask<string[]>("judge", asked);
+  async judge(asked: readonly [key: string, page: Page][]): Promise<string[][]> {
+    const said: string[][] = [];
+    for (let k = 0; k < asked.length; k += AT_A_TIME) said.push(...await this.ask<string[]>("judge", asked.slice(k, k + AT_A_TIME)));
+    return said;
+  }
 }
 
 export async function sweep(bench: Bench, dir: string, values: readonly Value[], payloads: readonly Payload[], say: (line: string) => void = () => {}, wanted: readonly Drawn[] = ["working", "final", "sent"]): Promise<Tally> {
