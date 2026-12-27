@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { cleanUp, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { pixels } from "../png.ts";
 import { PNG_BASE64 } from "../template.ts";
 import { type Block, LANGS, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 import { midReload, overviewSlides } from "./ui.ts";
@@ -150,6 +151,7 @@ describe.skipIf(!hasChrome())("网页放映：平滑切换（真浏览器）", (
   beforeAll(async () => {
     chrome = Chrome.open(tempDir("forge-morph-chrome-"));
     session = await openPage(chrome);
+    await chrome.call("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false }, session);
     await motion("no-preference");
   });
   afterAll(async () => {
@@ -283,6 +285,31 @@ describe.skipIf(!hasChrome())("网页放映：平滑切换（真浏览器）", (
     }
     await run(`T.end()`);
     await until("放完", () => run(`T.left() === 0`));
+  });
+
+  test("箭头换了样式：一开始还是旧的头，放的过程中旧头淡出新头淡入，放完是新的头", async () => {
+    const ENDS = ["triangle", "stealth", "arrow", "diamond", "oval"], row = (turn: number, colour: string, width: number) => ENDS.map((_, k): Raw => ({ id: `l${k}`, line: `100,${60 + 60 * k}->300,${60 + 60 * k}`, stroke: colour, line_width: width, line_ends: [ENDS[(k + turn) % 5], ENDS[(k + turn + 1) % 5]] }));
+    await open(deck({ "01-a": page(row(0, "#000000", 6)), "02-b": page(row(1, "#0000FF", 9), MORPH) }));
+    const picture = async (): Promise<number[]> => {
+      const { data } = await chrome.call("Page.captureScreenshot", { format: "png" }, session);
+      const png = Buffer.from(data, "base64"), wide = png.readUInt32BE(16), side = wide / 320, blocks = Array<number>(320 * 160).fill(0);
+      pixels(png).slice(0, wide * side * 160).forEach(([red], k) => (blocks[Math.floor(Math.floor(k / wide) / side) * 320 + Math.floor((k % wide) / side)]! += red! / side ** 2));
+      return blocks;
+    };
+    const apart = (a: number[], b: number[]) => a.filter((value, k) => Math.abs(value - b[k]!) > 40).length;
+    const before = await picture();
+    await run(`(T.key('ArrowRight'), T.at(0))`);
+    const start = await picture();
+    await run(`T.at(500)`);
+    const middle = await picture();
+    await run(`T.at(999.99)`);
+    const finish = await picture();
+    await run(`T.end()`);
+    await until("放完", () => run(`T.left() === 0`));
+    const after = await picture();
+    expect(apart(before, after)).toBeGreaterThan(20);
+    expect([apart(before, start), apart(finish, after)]).toEqual([0, 0]);
+    expect([apart(before, middle) > 5, apart(middle, after) > 5]).toEqual([true, true]);
   });
 
   test("系统设了减少动效就直接换；跳着翻页不滑；放到一半开总览，看到的是放完的样子", async () => {
