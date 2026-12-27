@@ -290,7 +290,7 @@ function without(effects: readonly Effect[], first: Deck, last: Deck): { before:
   return stuck.length ? without(effects.map(effect => (stuck.includes(effect) ? pressed(effect) : effect)), first, last) : { before, after, alone };
 }
 
-function pressed({ force, ...effect }: Effect): Effect {
+function pressed({ force, firm: _, ...effect }: Effect): Effect {
   return { ...effect, run: (deck, forward) => {
     if (!forward) throw new Conflict("");
     force!(deck);
