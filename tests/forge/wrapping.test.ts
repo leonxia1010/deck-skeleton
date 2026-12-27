@@ -39,18 +39,15 @@ const LINES = (id: string) => `(() => {
   }
   return lines;
 })()`;
-const INK = (png: string, ids: readonly string[]) => `(async () => {
-  const image = new Image(), pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-  image.src = 'data:image/png;base64,${png}';
+const LEAN = `Promise.all([...window.DECK.current().el.querySelectorAll('.b[data-id]:not([data-master]) .tb')].map(async box => {
+  const image = new Image(), side = 200, pen = Object.assign(document.createElement('canvas'), { width: side, height: side }).getContext('2d');
+  image.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + side + '" height="' + side + '"><foreignObject width="100%" height="100%">' + new XMLSerializer().serializeToString(box) + '</foreignObject></svg>');
   await image.decode();
-  Object.assign(pen.canvas, { width: image.width, height: image.height });
   pen.drawImage(image, 0, 0);
-  return ${JSON.stringify(ids)}.map(id => {
-    const { left, top, width, height } = window.DECK.current().el.querySelector('.b[data-id="' + id + '"]').getBoundingClientRect(), wide = Math.floor(width), { data } = pen.getImageData(Math.ceil(left), Math.ceil(top), wide, Math.floor(height)), dark = [];
-    for (let at = 0; at < data.length; at += 4) if ([0, 1, 2].some(c => Math.abs(data[at + c] - data[c]) > 60)) dark.push([(at / 4) % wide, Math.floor(at / 4 / wide)]);
-    return [0, 1].map(axis => { const all = dark.map(one => one[axis]); return Math.max(...all) - Math.min(...all) + 1; });
-  });
-})()`;
+  const { data } = pen.getImageData(0, 0, side, side), inked = [...Array(side * side).keys()].filter(at => data[at * 4 + 3] > 128);
+  const span = of => Math.max(...inked.map(of)) - Math.min(...inked.map(of)), wide = span(at => at % side), tall = span(at => Math.floor(at / side));
+  return wide > 2 * tall ? '横着' : tall > 2 * wide ? '竖着' : '看不出';
+}))`;
 const words = (lines: readonly Line[]) => lines.map(line => line.words.trim());
 const outside = (lines: readonly Line[], [left, top, width, height]: Box) => lines.filter(one => one.left < left - ROUND || one.top < top - ROUND || one.right > left + width + ROUND || one.bottom > top + height + ROUND);
 
@@ -99,7 +96,7 @@ describe.skipIf(!hasChrome())("网页上的字在框里折行，和 PPTX 一样�
     const ways = ["vert", "cw", "ccw", "stacked"], texts = ["一", "I"];
     const boxes = ways.flatMap((text_dir, k) => texts.map((tbox, n) => ({ tbox, text_dir, bbox: [100 + n * 100, 100 + k * 80, 60, 60], margin: [10, 10, 10, 10], st: "Arial, 30pt, #tx1" })));
     let seen: string[] = [];
-    await shown(...boxes, async () => (seen = (await tab.run(INK(await tab.shot(), boxes.map((_, k) => `b${k}`)))).map(([wide, tall]: number[]) => (wide! > tall! ? "横着" : "竖着"))));
+    await shown(...boxes, async () => (seen = await tab.run(LEAN)));
     expect(Object.fromEntries(ways.map((way, k) => [way, seen.slice(2 * k, 2 * k + 2)]))).toEqual({ vert: ["横着", "横着"], cw: ["竖着", "横着"], ccw: ["竖着", "横着"], stacked: ["横着", "竖着"] });
   }, 30_000);
 
