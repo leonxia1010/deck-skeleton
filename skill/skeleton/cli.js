@@ -19689,6 +19689,18 @@ var FACE_TAG = { latin: "a:latin", ea: "a:ea" };
 class ThemeError extends Error {
   name = "ThemeError";
 }
+var slotOf = (map, name) => map?.getAttribute(name) || STANDARD_SLOT[name] || name;
+function swapIn(root, usual) {
+  const override = find(root, "p:clrMapOvr"), slots = override && find(override, "a:overrideClrMapping");
+  const changed = slots ? SCHEME_COLORS.filter((name) => slotOf(slots, name) !== slotOf(usual, name)) : [];
+  if (!slots || !changed.length)
+    return null;
+  const shown = changed.map((name) => [name, SCHEME_COLORS.find((other) => slotOf(usual, other) === slotOf(slots, name))]);
+  return { slots, map: Object.fromEntries(shown.filter(([, other]) => other)), lost: shown.flatMap(([name, other]) => other ? [] : [name]) };
+}
+function seenThrough(colors, map) {
+  return map ? { ...colors, ...Object.fromEntries(Object.entries(map).map(([name, other]) => [name, colors[other]])) } : colors;
+}
 function masters(pkg, main) {
   const list = find(pkg.xml(main).documentElement, "p:sldMasterIdLst");
   const ids = list ? findAll(list, "p:sldMasterId") : [];
@@ -19705,7 +19717,7 @@ function masters(pkg, main) {
     const fonts = find(elementsOfTheme, "a:fontScheme");
     return {
       part: master,
-      slot: (name) => colors && find(colors, `a:${map?.getAttribute(name) || STANDARD_SLOT[name] || name}`),
+      slot: (name) => colors && find(colors, `a:${slotOf(map, name)}`),
       font: (name) => fonts && find(fonts, FONT_TAG[name])
     };
   });
@@ -19719,15 +19731,15 @@ function rgbIn(slot) {
   const value = color?.localName === "srgbClr" ? color.getAttribute("val") : color?.localName === "sysClr" ? color.getAttribute("lastClr") : null;
   return value && /^[0-9A-Fa-f]{6}$/.test(value) ? value.toUpperCase() : undefined;
 }
+function colorsBy(slot) {
+  return Object.fromEntries(SCHEME_COLORS.flatMap((name) => {
+    const element = slot(name), rgb = element && rgbIn(element);
+    return rgb ? [[name, rgb]] : [];
+  }));
+}
 function readTheme(pkg, main, master) {
   const { slot, font } = masterIn2(pkg, main, master);
-  const colors = {};
-  for (const name of SCHEME_COLORS) {
-    const element = slot(name);
-    const rgb = element && rgbIn(element);
-    if (rgb)
-      colors[name] = rgb;
-  }
+  const colors = colorsBy(slot);
   const fonts = {};
   for (const name of THEME_FONTS) {
     const element = font(name);
@@ -23743,14 +23755,15 @@ var layoutRef = (value, loc) => {
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   return { name: field(source, "name", loc, text2, undefined), nth: field(source, "nth", loc, int, undefined) };
 };
-var LAYER_FIELDS = ["from", "bg_color", "bg_image", "master", "as_is", "blocks"];
+var colorMap = (value, loc) => named2(object(value, loc), loc, SCHEME_COLORS, literal(SCHEME_COLORS));
+var LAYER_FIELDS = ["from", "color_map", "bg_color", "bg_image", "master", "as_is", "blocks"];
 var layer = (value, loc, name = null) => {
   const source = model(value, loc, "Layer");
   const unknown = Object.keys(source).find((key) => !LAYER_FIELDS.includes(key));
   if (unknown !== undefined)
     throw new Invalid(`${loc}/${unknown}`, "Extra inputs are not permitted");
   const at = (key, read, fallback) => field(source, key, loc, read, fallback);
-  return { from: at("from", optional(layoutRef), name), bg_color: at("bg_color", optional(text2), null), bg_image: at("bg_image", optional(text2), null), master: at("master", bool, true), as_is: at("as_is", bool, false), blocks: at("blocks", listOf(object), []) };
+  return { from: at("from", optional(layoutRef), name), color_map: at("color_map", optional(colorMap), null), bg_color: at("bg_color", optional(text2), null), bg_image: at("bg_image", optional(text2), null), master: at("master", bool, true), as_is: at("as_is", bool, false), blocks: at("blocks", listOf(object), []) };
 };
 var layers = (value, loc) => Object.fromEntries(Object.entries(object(value, loc)).map(([name, entry]) => [name, layer(entry, `${loc}/${name}`, name)]));
 var PANEL_FIELDS = ["title", "layout", "master", "bg_color", "bg_image", "st", "hidden", "memo", "page_number", "page_start", "transition", "blocks"];
@@ -27827,6 +27840,9 @@ function nameMorphs(scenes) {
   });
 }
 
+// src/pptx/masters.ts
+import { isDeepStrictEqual } from "util";
+
 // src/pptx/timing.ts
 var EFFECTS = new Set(["clickEffect", "withEffect", "afterEffect"]);
 function timingTargets(root) {
@@ -28069,7 +28085,7 @@ function blankLayout(presentation) {
 
 // src/pptx/masters.ts
 var SHAPES = new Set(["sp", "grpSp", "graphicFrame", "cxnSp", "pic", "contentPart", "AlternateContent"]);
-var BARE = { from: null, bg_color: null, bg_image: null, master: true, as_is: false, blocks: [] };
+var BARE = { from: null, color_map: null, bg_color: null, bg_image: null, master: true, as_is: false, blocks: [] };
 var PAGE_MARK = "\u2039#\u203A";
 function core(shape) {
   if (shape.localName !== "AlternateContent")
@@ -28113,7 +28129,7 @@ function drawLayers(presentation, document2, base) {
   const found = Object.entries(document2.layouts).map(([name, layer]) => [name, layer, layer.from === null ? undefined : shellLayout(presentation, layer.from)]);
   const claimed = new Set;
   const layouts = new Map(found.map(([name, layer, shell]) => {
-    const layout = !shell ? addLayout(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, masterOf(presentation, shell.part), shell, name) : shell;
+    const layout = !shell ? blankCopy(presentation, master, blankLayout(presentation), name) : claimed.has(shell.part) ? addLayout(presentation, masterOf(presentation, shell.part), shell, name) : shell;
     claimed.add(layout.part);
     return [name, { part: layout.part, name }];
   }));
@@ -28121,7 +28137,7 @@ function drawLayers(presentation, document2, base) {
     const { part } = layouts.get(name);
     find(presentation.pkg.xml(part).documentElement, "p:cSld").setAttribute("name", name);
     if (!layer.as_is)
-      paint2(presentation, part, layer, child(base, {}, `layouts/${name}`), false);
+      paint2(presentation, part, layer, child(on(base, layer), {}, `layouts/${name}`), false);
   }
   const drawn = [...layouts.values()];
   const plain = document2.panels.some((panel) => panel.layout === null || !layouts.has(panel.layout)) || !drawn.some((layout) => masterOf(presentation, layout.part) === master);
@@ -28227,22 +28243,48 @@ function paint2(presentation, part, layer, ctx, master) {
   layerBackground(presentation, part, root, layer, ctx, master);
   if (master)
     return;
+  if (layer.color_map)
+    writeMap(presentation, part, layer.color_map);
   if (layer.master)
     root.removeAttribute("showMasterSp");
   else
     root.setAttribute("showMasterSp", "0");
 }
+function on(ctx, layout) {
+  return layout?.color_map ? { ...ctx, env: { ...ctx.env, scheme: seenThrough(ctx.env.scheme, layout.color_map) } } : ctx;
+}
+var mapOf = (presentation, layout) => find(presentation.pkg.xml(masterOf(presentation, layout)).documentElement, "p:clrMap");
+function swapOn(presentation, layout) {
+  return swapIn(presentation.pkg.xml(layout).documentElement, mapOf(presentation, layout));
+}
+function writeMap(presentation, layout, map) {
+  if (isDeepStrictEqual(swapOn(presentation, layout)?.map ?? {}, map))
+    return;
+  const usual = mapOf(presentation, layout);
+  mapColors(presentation, layout, "a:overrideClrMapping", Object.fromEntries(SCHEME_COLORS.map((name) => [name, slotOf(usual, map[name] ?? name)])));
+}
+function mapColors(presentation, layout, tag, slots = {}) {
+  const override = getOrAdd(presentation.pkg.xml(layout).documentElement, "p:clrMapOvr", ["p:transition", "p:timing", "p:hf", "p:extLst"]);
+  elements(override).forEach(remove);
+  sub(override, tag, slots);
+}
+function blankCopy(presentation, master, blank, name) {
+  const swaps = swapOn(presentation, blank.part) !== null, layout = addLayout(presentation, master, blank, name);
+  if (swaps)
+    mapColors(presentation, layout.part, "a:masterClrMapping");
+  return layout;
+}
 function bareLayout(presentation, master) {
   const blank = blankLayout(presentation);
   const root = presentation.pkg.xml(blank.part).documentElement;
-  const clean = masterOf(presentation, blank.part) === master && root.getAttribute("showMasterSp") !== "0" && !find(find(root, "p:cSld"), "p:bg") && topShapes(root).every((shape) => nonVisual(shape).hidden);
+  const clean = masterOf(presentation, blank.part) === master && !swapOn(presentation, blank.part) && root.getAttribute("showMasterSp") !== "0" && !find(find(root, "p:cSld"), "p:bg") && topShapes(root).every((shape) => nonVisual(shape).hidden);
   if (clean)
     return blank;
   const names = new Set(presentation.layouts().map((layout) => layout.name));
   let number = 2;
   while (names.has(`${blank.name} ${number}`))
     number += 1;
-  const layout = addLayout(presentation, master, blank, `${blank.name} ${number}`);
+  const layout = blankCopy(presentation, master, blank, `${blank.name} ${number}`);
   const fresh = presentation.pkg.xml(layout.part).documentElement;
   topShapes(fresh).forEach(remove);
   findAll(find(fresh, "p:cSld"), "p:bg").forEach(remove);
@@ -28464,7 +28506,7 @@ function renderDocument(given, output, baseDir, assetDirs = [], deckRoot = null)
     const slide = presentation.addSlide(layoutOf(panel, index));
     if (layered && !panel.master)
       slide.root.setAttribute("showMasterSp", "0");
-    const scene = renderPanel(presentation, slide, panel, { ...root, slideNumber: index + 1, pageNumber });
+    const scene = renderPanel(presentation, slide, panel, { ...on(root, document2.layouts[panel.layout ?? ""]), slideNumber: index + 1, pageNumber });
     if (!panel.hidden)
       scenes.push(scene);
     pageNumber += 1;
