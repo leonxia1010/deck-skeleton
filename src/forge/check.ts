@@ -12,6 +12,7 @@ import { type Cut, cutOf, flatten } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
 import { PHOTO } from "./kit.ts";
 import { blanksIn } from "./kitfit.ts";
+import { linkProblems } from "./links.ts";
 import { motionProblems, textOf } from "./motion.ts";
 import { cellsIn } from "./rows.ts";
 import { chartProblems } from "./stands.ts";
@@ -60,7 +61,7 @@ export async function check(root: string, lang: string | null, say: (line: strin
   const chrome = Chrome.within(work.path);
   const changed = drift(deck), kept = keptLine(deck), asked = new Map<string, Asked[]>();
   if (kept) say(kept);
-  const lines: string[] = [...(changed ? [changed] : []), ...motionProblems(deck), ...chartProblems(deck, lang ? [lang] : deck.langs), ...strayLinks(root)];
+  const lines: string[] = [...(changed ? [changed] : []), ...motionProblems(deck), ...chartProblems(deck, lang ? [lang] : deck.langs), ...linkProblems(deck, lang ? [lang] : deck.langs), ...strayLinks(root)];
   try {
     const s = await openPage(chrome);
     for (const [audience, vid] of byAudience) {

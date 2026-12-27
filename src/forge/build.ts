@@ -18,6 +18,7 @@ import type { Part } from "./edit.ts";
 import { effectFiles, effectsOf } from "./effects.ts";
 import { flatten, shown, type Cut } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
+import { linkProblems } from "./links.ts";
 import type { Made } from "./order.ts";
 import { sectionsOf } from "./sections.ts";
 import { chartProblems } from "./stands.ts";
@@ -296,7 +297,7 @@ function report(deck: Deck, name: string, out: string, info: Info, say: (line: s
     if (ours) say(`注意，${ours}`);
   }
   say("页号：" + info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "（隐藏）" : "")).join("  "));
-  for (const w of [...info.warnings, ...chartProblems(deck)]) say("注意，" + w);
+  for (const w of [...info.warnings, ...chartProblems(deck), ...linkProblems(deck)]) say("注意，" + w);
   const here = new Set(deck.pages.map(p => p.name));
   for (const file of variantFiles(deck.root)) {
     const { page } = variantIn(file)!;
