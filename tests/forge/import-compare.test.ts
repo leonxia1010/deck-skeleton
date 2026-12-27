@@ -74,6 +74,17 @@ describe("没有能用的 LibreOffice", () => {
     expect(lines.at(-1)).toMatch(/^　版式「Vertical Title and Text」没对照过：LibreOffice 没出图（.+）$/);
   });
 
+  test("十来个以内的版式没出图：一个一行；再多就合成一行，写有几个、为什么", () => {
+    const few = deck(), one = imported(few, drawsFirst(few, 1)).lines;
+    expect(one.at(-11)).toBe("和原模板对照过：1 个版式，都对得上");
+    for (const line of one.slice(-10)) expect(line).toMatch(/^　版式「.+」没对照过：LibreOffice 没出图（.+）$/);
+    const many = deck(manyLayouts(12)), { code, lines } = imported(many, drawsFirst(many, 1));
+    expect(code).toBe(0);
+    expect(lines.at(-2)).toBe("和原模板对照过：1 个版式，都对得上");
+    expect(lines.at(-1)).toMatch(/^　另有 11 个版式没对照过：LibreOffice 没出图（.+）$/);
+    expect(lines.join("\n")).not.toContain("」没对照过");
+  });
+
   test("版式很多的模板：开始对照之前就写明有几个版式、大约要几分钟", async () => {
     const dir = deck(manyLayouts(120)), stuck = join(dir, "stuck.sh");
     writeFileSync(stuck, "#!/bin/sh\nexec sleep 300\n", { mode: 0o755 });

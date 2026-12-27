@@ -27,6 +27,7 @@ type Change = { label: string; gone: number; added: number; mine: string[]; piec
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 export const fromTemplate = (b: Json) => isRaw(b) && (b.from !== undefined || b.keep !== undefined);
+const ONE_BY_ONE = 10;
 const round = (value: number) => Math.round(value * 100) / 100;
 const refOf = (name: string, nth: number): From => (nth === 1 ? name : { name, nth });
 export const refKey = (from: From) => JSON.stringify(typeof from === "string" ? [from, 1] : [from.name, from.nth]);
@@ -402,7 +403,8 @@ function compared(all: readonly Compared[], say: Say): void {
   const named = drawn.filter(found => found.image !== null).sort((a, b) => b.thick - a.thick || b.patch - a.patch);
   say(`和原模板对照过：${drawn.length} 个版式，${named.length ? `${named.length} 个画出来不一样，差得多的排前面：` : "都对得上"}`);
   for (const { name, image } of named) say(`　版式「${name}」：看 ${image}`);
-  for (const { name, why } of missing) say(`　版式「${name}」没对照过：LibreOffice 没出图（${why}）`);
+  if (missing.length > ONE_BY_ONE) say(`　另有 ${missing.length} 个版式没对照过：LibreOffice 没出图（${missing[0]!.why}）`);
+  else for (const { name, why } of missing) say(`　版式「${name}」没对照过：LibreOffice 没出图（${why}）`);
 }
 
 export function slimDeck(root: string, replace: boolean, print: Say = line => console.log(line)): void {
