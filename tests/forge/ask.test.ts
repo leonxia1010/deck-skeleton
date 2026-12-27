@@ -381,6 +381,20 @@ describe("改了什么、撤销这一处", () => {
       expect(deck.text("review/changes.md")).toContain("[撤销 Codex 的改动] 「整页调一下」");
     }));
 
+  test("0.23.0 里 AI 删掉的画不出来的图，升级后照样能点「撤销这处」撤回来", () =>
+    Service.use(async deck => {
+      const before = forge(deck), ask = await taken(deck, "m1", "sales", "图不要了");
+      change(deck, SALES, raw => ["zh", "en"].forEach(l => (raw[l].blocks = raw[l].blocks.filter((b: Block) => b.id !== "chart"))));
+      expect(reply(deck, ask, "删了").code).toBe(0);
+      const after = forge(deck);
+      rewrite(deck.dir, `review/ai/done/${ask}.json`, done => void delete done.patch.flaws);
+      const undone = await deck.post("/api/undo", { ask, by: "小周" });
+      expect([undone.status, undone.body.error]).toEqual([200, undefined]);
+      expect(forge(deck)).toEqual(before);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect(forge(deck)).toEqual(after);
+    }, dir => rewrite(dir, SALES, raw => ["zh", "en"].forEach(l => (named(raw[l].blocks, "chart").chart = { type: "pie", data: { table: [["季度", "直营"], ["一季度", 21], ["二季度", -3]] } })))));
+
   test("AI 改过的字后来又改了：撤不了的那句不给「撤销这处」，改回去就又给", () =>
     Service.use(async deck => {
       const ask = await taken(deck, "m1", "summary", "标题改短");

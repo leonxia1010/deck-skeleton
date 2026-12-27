@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { cleanUp } from "../harness.ts";
 import { chartOf, everyKind, exported, KINDS, plain, put, SALES } from "./charts.ts";
-import { type Block, LANGS, named, rewrite, Service, SUMMARY } from "./service.ts";
+import { type Block, LANGS, named, ownRepo, rewrite, Service, SUMMARY } from "./service.ts";
 import { deck as web, select } from "./web/web.ts";
 
 afterAll(cleanUp);
@@ -402,4 +404,69 @@ describe("撤销带不回画不出来的图", () => {
       rewrite(deck.dir, "review/changes.json", history => history.applied.forEach((change: Block) => delete change.flaws));
       await undone(deck, before);
     }, dir => put(dir, plain({ type: "pie", data: { table: [["季度", "直营"], ["一季度", 21], ["二季度", -3]] } }))));
+
+  const PIE = plain({ type: "pie", data: { table: [["季度", "直营"], ["一季度", 21], ["二季度", -3]] } });
+  const bad = (dir: string) => {
+    ownRepo(dir);
+    put(dir, PIE);
+  };
+  const pages = (deck: Service) => readdirSync(join(deck.dir, "pages")).sort().map(f => `pages/${f}`);
+  const all = (deck: Service) => Object.fromEntries(pages(deck).map(file => [file, JSON.parse(deck.text(file))]));
+  const forget = (deck: Service) => rewrite(deck.dir, "review/changes.json", ({ applied, undone }) => [...applied, ...undone].forEach((change: Block) => {
+    delete change.flaws;
+    delete change.restore?.patch.flaws;
+  }));
+  const says = async (deck: Service, path: string) => {
+    const { status, body } = await deck.post(path);
+    return [status, body.error];
+  };
+
+  test.each<[string, string, (deck: Service) => Record<string, unknown>]>([
+    ["删掉那张图", "delete", () => ({ id: "chart" })],
+    ["删掉它所在的页", "page-del", deck => ({ pages: pages(deck) })],
+  ])("0.23.0 里%s，升级后照样撤得回来，也能再重做", (_, op, more) =>
+    Service.use(async deck => {
+      const before = all(deck);
+      expect((await deck.change(SALES, op, more(deck))).status).toBe(200);
+      const after = all(deck);
+      forget(deck);
+      expect(await says(deck, "/api/undo")).toEqual([200, undefined]);
+      expect(all(deck)).toEqual(before);
+      expect(await says(deck, "/api/redo")).toEqual([200, undefined]);
+      expect(all(deck)).toEqual(after);
+    }, bad));
+
+  test("0.23.0 里复制了那一页又撤掉，升级后照样重做得了", () =>
+    Service.use(async deck => {
+      expect((await deck.change("pages/09-again.forge", "page-copy", { of: SALES, pages: pages(deck), rev: await deck.rev(SALES) })).status).toBe(200);
+      const after = all(deck);
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      forget(deck);
+      expect(await says(deck, "/api/redo")).toEqual([200, undefined]);
+      expect(all(deck)).toEqual(after);
+    }, bad));
+
+  test("0.23.0 里把有那张图的页退回到没有它的存档，升级后照样撤得回来", () =>
+    Service.use(async deck => {
+      await deck.call("GET", "/api/mtime");
+      const { id } = (await deck.call("GET", "/api/archives")).body.timeline[0];
+      put(deck.dir, PIE);
+      await deck.call("GET", "/api/mtime");
+      const before = all(deck);
+      expect((await deck.post("/api/archive/restore", { id, page: "sales" })).status).toBe(200);
+      forget(deck);
+      expect(await says(deck, "/api/undo")).toEqual([200, undefined]);
+      expect(all(deck)).toEqual(before);
+    }, ownRepo));
+
+  test("没记过的旧历史里，撤销会拼出一张以前没有过的坏图：照样不撤", () =>
+    Service.use(async deck => {
+      const type = await id(edit(deck, { key: "type", value: "bar" }));
+      await edit(deck, { key: "cell", cell: [2, 1], value: -3 });
+      await deck.change(SALES, "delete", { id: "chart" });
+      forget(deck);
+      expect(await says(deck, "/api/undo")).toEqual([200, undefined]);
+      const refused = await deck.post("/api/undo", { id: type });
+      expect([refused.status, refused.body.error]).toEqual([409, "撤销以后 sales 这一页的图表画不对，没撤销：饼图画不了负数，「二季度」是 -3。改成 0 或正数，或者用别的图"]);
+    }, dir => put(dir, plain({ type: "pie", ...COLUMN }))));
 });
