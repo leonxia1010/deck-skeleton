@@ -54,9 +54,7 @@ export function sourcePath(path: string): boolean {
   return path.split("/").every(name => !["", ".", "..", ".git"].includes(name.toLowerCase()));
 }
 
-function astray(paths: readonly string[]): string | undefined {
-  const odd = paths.find(path => !sourcePath(path));
-  if (odd !== undefined) return odd;
+function twinIn(paths: readonly string[]): string | undefined {
   const keyed = paths.map(path => ({ path, key: folded(path).replaceAll("/", "\0") })).sort((a, b) => byCodePoint(a.key, b.key));
   return keyed.find(({ key }, k) => k > 0 && (key === keyed[k - 1]!.key || key.startsWith(`${keyed[k - 1]!.key}\0`)))?.path;
 }
@@ -181,7 +179,7 @@ function checked({ header: { kind }, tree }: Manifest, bytes: Parcel["bytes"], z
   const files = Object.keys(tree), blobs = new Set(Object.values(tree)), extra = [...bytes.keys()].find(blob => !blobs.has(blob));
   if (zipped !== (kind !== "comments") || (!zipped && files.length)) throw broken();
   if (!zipped) return;
-  const odd = astray(files);
+  const odd = files.find(path => !sourcePath(path)) ?? twinIn(files);
   if (odd !== undefined) throw strange(shown(odd));
   if (extra) throw strange(FILES + extra);
   if (![DECK_FILE, CONFIG_FILE].every(file => Object.hasOwn(tree, file)) || (kind === "deck" && ![...blobs].every(blob => bytes.has(blob)))) throw broken();
@@ -203,8 +201,10 @@ export function readParcel(file: Uint8Array): Parcel {
 export function writeParcel(manifest: Manifest, bytes: ReadonlyMap<string, Uint8Array>): Uint8Array {
   const listing = strToU8(JSON.stringify(manifest));
   if (manifest.header.kind === "comments") return listing;
-  const odd = astray(Object.keys(manifest.tree));
-  if (odd !== undefined) throw new DeckError(`${shown(odd)} 这个文件名带不过去：里面有反斜杠或看不见的字符，太长，或者和另一个文件只差大小写。改个名字再打包`);
+  const files = Object.keys(manifest.tree), odd = files.find(path => !sourcePath(path)), twin = twinIn(files);
+  if (odd !== undefined && isPage(odd) && !isSource(odd)) throw new DeckError(`${shown(odd)} 不是页面文件，带不过去。从 pages/ 里挪走再打包`);
+  if (odd !== undefined) throw new DeckError(`${shown(odd)} 这个文件名带不过去：里面有反斜杠或看不见的字符，或者太长。改个名字再打包`);
+  if (twin !== undefined) throw new DeckError(`${shown(twin)} 和另一个文件只差大小写，带不过去。改个名字再打包`);
   if (tooMuch(sizesIn(manifest.tree, bytes))) throw new DeckError(`这份稿子太大，没打包。最多 ${MOST_FILES} 个文件，加起来最多 1 GB。删掉 assets/ 里用不着的，再打包`);
   return zipSync({ [LISTING]: listing, ...Object.fromEntries([...bytes].map(([blob, content]) => [FILES + blob, content])) });
 }
