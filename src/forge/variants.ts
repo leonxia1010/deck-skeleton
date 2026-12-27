@@ -28,10 +28,7 @@ export function placeOfKey(key: string): { page: string; n: number } {
   return { page: page!, n: Number(n) };
 }
 
-export function calledBy(key: string): string {
-  const { page, n } = placeOfKey(key);
-  return n === 1 ? `${page} 这一页` : `${page} 的方案 ${n}`;
-}
+export const absent = (page: string, n?: number): string => (n === undefined ? `${page} 这一页已经不在了` : `${page} 的方案 ${n} 已经不在了`);
 
 export function variantIn(file: string): { page: string; n: number } | null {
   const found = NAMED.exec(file);

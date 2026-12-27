@@ -36,9 +36,10 @@ function undoing(what, then) {
   }, function () { hold(false); say(t('没撤掉，本地服务停了', 'Not undone: the local server stopped')); });
 }
 function undoneWords(done) {
-  var n = done.undone == null ? 1 : done.undone, left = done.left || 0;
-  if (!n) return t('后来又改过，没有撤', 'Changed again since, left as is');
-  return t('撤掉了 ' + n + ' 处', 'Undid ' + n) + (left ? t('，' + left + ' 处后来又改过，没有撤', ', left ' + left + ' that changed again since') : '');
+  var n = done.undone == null ? 1 : done.undone, gone = done.gone || [], left = gone.reduce(function (rest, g) { return rest - g.n; }, done.left || 0);
+  return [n ? t('撤掉了 ' + n + ' 处', 'Undid ' + n) : '', !left ? '' : n ? t(left + ' 处后来又改过，没有撤', 'left ' + left + ' that changed again since') : t('后来又改过，没有撤', 'Changed again since, left as is')].concat(gone.map(function (g) {
+    return t(g.page + (g.variant ? ' 的方案 ' + g.variant + ' ' : ' 这一页') + '不在了，那里的 ' + g.n + ' 处没有撤', 'left ' + g.n + ' on ' + g.page + (g.variant ? ' variant ' + g.variant : '') + ', which is gone');
+  })).filter(Boolean).join(t('，', ', '));
 }
 function undoOne(c) {
   undoing({ id: c.id }, function (done) {

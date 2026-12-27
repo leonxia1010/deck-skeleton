@@ -101,3 +101,13 @@ test("老稿子里有一页叫 stores~2、没有任何方案：AI 的回话和�
   const [did] = (await deck.call("GET", "/api/review")).body.ai.asks[0].did;
   expect([did.page, did.variant]).toEqual(["stores~2", undefined]);
 }, onlyAlike), 60_000);
+
+test("AI 改过方案 2，后来这个方案删了：撤销 AI 的改动，说的是哪个方案不在了", () => Service.use(async deck => {
+  await act(deck, "variant-add");
+  const id = await told(deck, "stores", 2);
+  deck.outside(SECOND, raw => say(raw, "短标题"));
+  expect(forge(deck.dir, "reply", id, "改短了", deck.dir).code).toBe(0);
+  await act(deck, "variant-del", 2);
+  const { status, body } = await deck.post("/api/undo", { ask: id });
+  expect([status, body.error]).toEqual([409, "stores 的方案 2 已经不在了，撤销不了"]);
+}), 60_000);
