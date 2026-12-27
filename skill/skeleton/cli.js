@@ -26023,7 +26023,7 @@ function applyTransform(properties, block) {
 }
 function applyText(txBody, content, block, ctx) {
   configureBody(txBody, {
-    margin: margin(ctx),
+    margin: margin(ctx) ?? (block.text_dir ? OOXML_DEFAULT_MARGIN : null),
     vAlignment: get2(ctx, "v_alignment"),
     wordWrap: get2(ctx, "word_wrap"),
     autofit: get2(ctx, "autofit"),
