@@ -10,7 +10,7 @@ import { Conflict } from "../deck/pages.ts";
 import { sha1, stamps } from "../deck/serve.ts";
 import type { Json, Raw } from "./deck.ts";
 import { type Asked, askStands, cellsOf, HISTORY, parseRaw, plain, readHistory, SHAPES, textKeyOf, undoneAsks, walk } from "./edit.ts";
-import { PAGE, type Patch, PATCH, type Touch, type Turned } from "./patch.ts";
+import { PAGE, type Patch, PATCH, staysOn, type Touch, type Turned, type Varied } from "./patch.ts";
 import { list, maybe, number, object, oneOf, raw, type Shape, type Shaped, text, textOrNull } from "./shape.ts";
 import { placeOfKey } from "./variants.ts";
 import type { Finished, Texts } from "./worked.ts";
@@ -28,7 +28,7 @@ const THREAD = object({ id: text, kind: text, lang: text, quote: maybe(text), at
 const TO = object({ id: text, by: text });
 const ASK = object({ id: text, ts: text, page: textOrNull, thread: THREAD, to: maybe(TO) });
 const TAKE = object({ ask: text, by: textOrNull, ts: text, before: maybe(raw as Shape<Texts>) });
-const DONE = object({ ask: text, by: text, ts: text, text, failed: maybe(oneOf([true])), patch: maybe(PATCH), left: list(text) });
+const DONE = object({ ask: text, by: text, ts: text, text, failed: maybe(oneOf([true])), patch: maybe(PATCH), own: maybe(list(text)), left: list(text) });
 const CHECKED = object({ ask: text, found: list(text), error: maybe(text) });
 const WAITER = object({ id: text, by: text, since: text, beat: text });
 const HAND = object({ id: text, msgs: list(SAID), to: maybe(text), again: maybe(oneOf([true])) });
@@ -44,7 +44,7 @@ type Folder = "asks" | "taken" | "done" | "checked" | "waiting";
 
 export type Did = {
   page: string | null; variant?: number; layout: string | null; lang: string; block: string; cell: [number, number] | null;
-  kind: "text" | "move" | "size" | "style" | "order" | "add" | "delete" | "notes" | "layout" | "setting" | "page-add" | "page-del" | "page-order";
+  kind: "text" | "move" | "size" | "style" | "order" | "add" | "delete" | "notes" | "layout" | "setting" | "page-add" | "page-del" | "page-order" | "variant";
   what: string; keys: string[]; old: string; new: string;
 };
 export type View = {
@@ -199,6 +199,13 @@ export function take(root: string, ask: string, by: string, before?: Texts): boo
   return putNew(root, "taken", ask, { ask, by, ts: now(), ...(before ? { before } : {}) });
 }
 
+const fresh = ({ take, done }: Turn) => !done && take !== null && Date.now() - Date.parse(take.ts) < BUSY_MS;
+
+export function workerNow(root: string): string | undefined {
+  const names = new Set(turns(root).filter(fresh).map(t => t.take!.by!));
+  return names.size === 1 ? [...names][0] : undefined;
+}
+
 export function find(root: string, id: string): Turn | "thread" | null {
   const all = turns(root), exact = all.find(t => t.ask.id === id);
   if (exact) return exact;
@@ -208,8 +215,8 @@ export function find(root: string, id: string): Turn | "thread" | null {
 export function around(root: string, { ask, take }: Turn): { finished: Finished[]; busy: Set<string> } {
   const others = turns(root).filter(t => t.ask.id !== ask.id && t.take);
   return {
-    finished: others.flatMap(t => (t.done?.patch && t.done.ts > take!.ts ? [{ ts: t.done.ts, patch: t.done.patch }] : [])),
-    busy: new Set(others.flatMap(t => (!t.done && Date.now() - Date.parse(t.take!.ts) < BUSY_MS && t.ask.page !== null && t.ask.page !== ask.page ? [t.ask.page] : []))),
+    finished: others.flatMap(t => (t.done?.patch && t.done.ts > take!.ts ? [{ ts: t.done.ts, patch: t.done.patch, own: t.done.own ?? [] }] : [])),
+    busy: new Set(others.flatMap(t => (fresh(t) && t.ask.page !== null && t.ask.page !== ask.page ? [t.ask.page] : []))),
   };
 }
 
@@ -285,6 +292,11 @@ function pagesDid({ before, after }: Turned): Did[] {
   return [...made.map(n => one(n, "page-add", "加了一页")), ...gone.map(n => one(n, "page-del", "删了一页")), ...(turned ? [one(null, "page-order", "调了页的顺序")] : [])];
 }
 
+function variantsDid({ page, from, to, old, new: made }: Varied, pages: Turned | undefined): Did[] {
+  const one = (what: string): Did => ({ page, layout: null, lang: "", block: PAGE, cell: null, kind: "variant", what, keys: [], old: "", new: "" });
+  return [...Object.keys(made).map(n => one(`加了方案 ${n}`)), ...(staysOn(pages, page) && from !== to ? [one(`换成用方案 ${to}`)] : []), ...Object.keys(old).map(n => one(`删了方案 ${n}`))];
+}
+
 export function didIn(patch: Patch): Did[] {
   const out: Did[] = [];
   for (const did of [...patch.touches.flatMap(t => didTo(t, patch.touches)), ...(patch.pages ? pagesDid(patch.pages) : [])]) {
@@ -292,11 +304,12 @@ export function didIn(patch: Patch): Did[] {
     if (styled) styled.keys.push(...did.keys);
     else out.push(did);
   }
-  return out.map(did => {
+  const named = out.map(did => {
     if (did.page === null) return did;
     const { page, n } = placeOfKey(did.page);
     return n === 1 ? did : { ...did, page, variant: n };
   });
+  return [...named, ...(patch.variants ?? []).flatMap(v => variantsDid(v, patch.pages))];
 }
 
 function undoneNow(root: string): Set<string> {
@@ -310,7 +323,7 @@ function undoneNow(root: string): Set<string> {
 
 function viewOf(root: string, turn: Turn, undone = undoneNow(root)): View {
   const { ask, take, done } = turn, patch = done?.patch, checked = done && get(root, "checked", ask.id, CHECKED);
-  const some = patch !== undefined && !undone.has(ask.id) && (patch.touches.length > 0 || patch.pages !== undefined), undoable = some && askStands(root, askedIn(turn, patch));
+  const some = patch !== undefined && !undone.has(ask.id) && (patch.touches.length > 0 || patch.pages !== undefined || patch.variants !== undefined), undoable = some && askStands(root, askedIn(turn, patch));
   return {
     id: ask.id, thread: ask.thread.id, page: ask.page, said: ask.thread.msgs.at(-1)!.text, msgs: ask.thread.msgs.length, ts: ask.ts, to: ask.to ?? null,
     state: stateOf(turn), by: done?.by ?? take?.by ?? null, taken: take?.ts ?? null, finished: done?.ts ?? null, reply: done?.text ?? null,

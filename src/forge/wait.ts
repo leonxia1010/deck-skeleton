@@ -182,13 +182,13 @@ function settle(root: string): void {
   }
 }
 
-function workOf(root: string, turn: Parameters<typeof around>[1]): Pick<Done, "patch" | "left"> {
-  const { before, ts } = turn.take!;
+function workOf(root: string, turn: Parameters<typeof around>[1]): Pick<Done, "patch" | "own" | "left"> {
+  const { before, ts, by } = turn.take!;
   if (!before) return { left: [] };
   try {
     const { finished, busy } = around(root, turn);
-    const now = snapshot(root), { patch, left } = worked(before, now, ts, finished, busy);
-    return { patch: { ...patch, ...flawsTurned(flawsOf(stateOf(root, before)), flawsOf(stateOf(root, now))) }, left };
+    const now = snapshot(root), { patch, variants, own, left } = worked(before, now, ts, finished, busy, by!);
+    return { patch: { ...patch, ...(variants.length ? { variants } : {}), ...flawsTurned(flawsOf(stateOf(root, before)), flawsOf(stateOf(root, now))) }, ...(own.length ? { own } : {}), left };
   } catch (e) {
     if (!(e instanceof BrokenFile)) throw e;
     return { left: [] };

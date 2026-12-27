@@ -1,5 +1,6 @@
 import { DeckError } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
+import { workerNow } from "./asks.ts";
 import { edit, Shown } from "./edit.ts";
 import { readPages } from "./pages.ts";
 import { type Group, groupOf } from "./variants.ts";
@@ -29,7 +30,7 @@ export function variant(root: string, verb: Verb, wanted: string, which: string 
     for (const { n, file: held } of before.all) say(`  方案 ${n}  ${held}${n === before.use ? "  正在用" : ""}`);
     return;
   }
-  const n = which === undefined ? undefined : countOf(which, before), { change } = edit(root, { op: OPS[verb], file, by, ...(n === undefined ? {} : { n }) }, new Shown());
+  const n = which === undefined ? undefined : countOf(which, before), { change } = edit(root, { op: OPS[verb], file, by: by || (workerNow(root) ?? ""), ...(n === undefined ? {} : { n }) }, new Shown());
   if (!change) return say(`${page}本来就在用方案 ${n}，没有改`);
   const made = change.variants!, held = groupOf(root, file).all.find(v => v.n === made.n)?.file;
   if (verb === "add") return say(`${page}加了方案 ${made.n}，照方案 ${made.from} 写的，改这个文件：${held}`);
