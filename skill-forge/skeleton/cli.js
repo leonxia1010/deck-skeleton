@@ -38663,6 +38663,15 @@ async function wholeBack(root, past, id, was) {
   const files = between(root, was, id);
   return { files, land: () => putBack3(root, before, after, files, DECK_FILE) };
 }
+function inUse(texts, page) {
+  try {
+    return [usesIn(texts)(page)];
+  } catch (e) {
+    if (!(e instanceof BrokenFile))
+      throw e;
+    return [];
+  }
+}
 async function pageBack(root, past, id, was, page) {
   const deck = await past.deck(id), then = deck.pages.map((p) => `pages/${p.file}`), file = then.find((f) => pageName(f) === page);
   if (!file)
@@ -38670,13 +38679,17 @@ async function pageBack(root, past, id, was, page) {
   const before = textsIn(root, was), old = textsIn(root, id), body = old[file], here = readPages(root), now = here.find((f) => pageName(f) === page);
   const raw = parseRaw(body, file), state = stateOf(root, before);
   const [had, has] = [old, before].map((texts) => Object.keys(texts).filter((path) => isAside(path) && asideOf(path) === page));
-  const { files, left } = filesBack(root, id, was, state, onDisk(deck.root), [raw, ...[...stateOf(root, old).raws].flatMap(([path, aside]) => had.includes(path) ? [aside] : [])], now ? [now, ...has] : has), told = left.length ? { left } : {};
-  for (const path of new Set([...had, ...has]))
-    if (before[path] !== old[path])
-      files.push({ path, old: filesIn(root, was).get(path) ?? null, new: filesIn(root, id).get(path) ?? null });
+  const [held, saved] = [filesIn(root, was), filesIn(root, id)], numbered = new Set([usesIn(old)(page), ...had.flatMap((path) => variantIn(path)?.n ?? [])]);
+  const later = [...now ? inUse(before, page).map((n) => ({ n, from: now })) : [], ...has.flatMap((from) => variantIn(from) ?? []).map(({ n }) => ({ n, from: variantFile(page, n) }))].filter(({ n }) => !numbered.has(n)).map(({ n, from }) => ({ path: variantFile(page, n), from }));
+  const { files, left } = filesBack(root, id, was, state, onDisk(deck.root), [raw, ...[...stateOf(root, old).raws].flatMap(([path, aside]) => had.includes(path) ? [aside] : [])], [...now ? [now] : [], ...has].filter((path) => !later.some((l) => l.from === path))), told = left.length ? { left } : {};
+  for (const path of new Set([...had, ...has, ...later.map((l) => l.path)])) {
+    const stays = later.find((l) => l.path === path), prev = held.get(path) ?? null, next = (stays ? held.get(stays.from) : saved.get(path)) ?? null;
+    if (prev !== next)
+      files.push({ path, old: prev, new: next });
+  }
   if (now && before[now] === body && !files.length)
     throw new Conflict(left.length ? `\u8FD9\u4E00\u9875\u81EA\u5DF1\u6CA1\u53D8\uFF0C\u53D8\u7684\u662F\u5B83\u7528\u7684\u6587\u4EF6\uFF1A${stayed(left)}\u3002\u8981\u5B83\u4EEC\u4E5F\u56DE\u5230\u90A3\u65F6\uFF0C\u5C31\u9000\u6574\u4EFD` : "\u8FD9\u4E00\u9875\u73B0\u5728\u548C\u90A3\u4E00\u4EFD\u5B58\u6863\u91CC\u7684\u4E00\u6837\uFF0C\u4E0D\u7528\u9000");
-  const beside = { ...Object.fromEntries(Object.entries(before).filter(([path]) => !has.includes(path))), ...Object.fromEntries(had.map((path) => [path, old[path]])) };
+  const beside = { ...Object.fromEntries(Object.entries(before).filter(([path]) => !has.includes(path))), ...Object.fromEntries(had.map((path) => [path, old[path]])), ...Object.fromEntries(later.map((l) => [l.path, before[l.from]])) };
   const list = now ? here.map((f) => ({ file: f })) : placed4(here, then, file, body);
   await drawable(WONT, () => {
     const next = loadDeck(root, false, new Map([[now ?? file, raw]]), list.map((p) => basename18(p.file)));
@@ -38688,7 +38701,7 @@ async function pageBack(root, past, id, was, page) {
     return assemble2(next, null, undefined, () => []);
   });
   if (now)
-    return { files, land: () => ({ ...putBack3(root, before, { ...beside, [now]: body }, [{ path: now, old: filesIn(root, was).get(now), new: filesIn(root, id).get(file) }, ...files], now), ...told }) };
+    return { files, land: () => ({ ...putBack3(root, before, { ...beside, [now]: body }, [{ path: now, old: held.get(now), new: saved.get(file) }, ...files], now), ...told }) };
   return { files, land: () => {
     still3(isDeepStrictEqual12(pagesNow(root), here));
     const flaws = turned5(root, before, { ...before, [file]: body }, files);
