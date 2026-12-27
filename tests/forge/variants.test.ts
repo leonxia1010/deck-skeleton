@@ -136,7 +136,7 @@ describe("方案不算页", () => {
     const dir = tempDir("forge-variants-");
     copyDemo(dir);
     renameSync(join(dir, STORES), join(dir, "pages/03-stores~2.forge"));
-    expect(forge(dir, "variant", "3").out).toContain("第 3 页 stores~2只有一个方案");
+    expect(forge(dir, "variant", "3").out).toContain("第 3 页「stores~2」只有一个方案");
     expect(slide(dir, 3)).toContain("上半年先开 7 家");
   }, 60_000);
 });
