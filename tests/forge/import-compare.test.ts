@@ -123,24 +123,29 @@ describe.skipIf(!!SKIP.真的对照)("用本机的 LibreOffice 对照", () => {
     expect(readdirSync(join(dir, IMAGES)).filter(name => name.endsWith(".png"))).toEqual([]);
   });
 
-  test("new --from 也对照；图留在稿子里，不进建稿的那次提交", () => {
-    const work = tempDir("forge-compare-"), source = join(work, "in.forge"), before = join(work, "原稿.pptx");
-    writeFileSync(join(work, "base.pptx"), lossy());
-    writeFileSync(source, JSON.stringify({ schema_version: "forge.v1", unit: "pt", width: 720, height: 405, template: "base.pptx", panels: [{ blocks: [{ rect: "", bbox: [10, 10, 50, 50] }] }] }));
-    expect(spawn([process.execPath, join(import.meta.dir, "..", "..", "src", "cli.ts"), "forge", source, "-o", before], work).code).toBe(0);
-    const kept = process.env.SOFFICE;
-    process.env.SOFFICE = OFFICE!;
-    const back = (() => {
+  test("new --from 只对照有页在用的版式：读错的有页在用就点名，没有页在用就不比；图留在稿子里，不进建稿的那次提交", () => {
+    const started = (layouts: readonly string[]) => {
+      const work = tempDir("forge-compare-"), source = join(work, "in.forge"), before = join(work, "原稿.pptx");
+      writeFileSync(join(work, "base.pptx"), lossy());
+      writeFileSync(source, JSON.stringify({ schema_version: "forge.v1", unit: "pt", width: 720, height: 405, template: "base.pptx", panels: layouts.map(layout => ({ layout, blocks: [{ rect: "", bbox: [10, 10, 50, 50] }] })) }));
+      expect(spawn([process.execPath, join(import.meta.dir, "..", "..", "src", "cli.ts"), "forge", source, "-o", before], work).code).toBe(0);
+      const kept = process.env.SOFFICE;
+      process.env.SOFFICE = OFFICE!;
       try {
         return importDeck(before);
       } finally {
         process.env.SOFFICE = kept;
       }
-    })();
+    };
+    const back = started(["Two Content", "Blank", "Blank"]);
     expect(back.code).toBe(0);
-    expect(back.out).toContain("个画出来不一样，差得多的排前面：\n　版式「Two Content」：看 review/template/");
-    expect(readdirSync(join(back.dir, IMAGES)).filter(name => name.endsWith(".png"))).toHaveLength(2);
+    expect(back.out).toMatch(/正在和原模板对照页面用到的 2 个版式，大约要 \d+ 秒…\n和原模板对照过：2 个版式，1 个画出来不一样，差得多的排前面：\n　版式「Two Content」：看 review\/template\/.+\.png\n/);
+    expect(back.out).not.toContain("版式「Title Slide」：看");
+    expect(readdirSync(join(back.dir, IMAGES)).filter(name => name.endsWith(".png"))).toHaveLength(1);
     expect(spawn(["git", "ls-files", "review"], back.dir).out).toBe("");
     expect(spawn(["git", "status", "--porcelain"], back.dir).out).toBe("");
+    const right = started(["Blank"]);
+    expect(right.code).toBe(0);
+    expect(right.out).toContain("和原模板对照过：1 个版式，都对得上\n");
   });
 });

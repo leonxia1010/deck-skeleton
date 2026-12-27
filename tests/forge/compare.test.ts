@@ -101,7 +101,7 @@ test("写出的 PNG 读回来一样，别的读法读出来也一样", () => {
 test("出图的程序一直不结束：到时间停掉它和它启动的程序，每个版式写明为什么没比", async () => {
   const { dir, template } = deck(), stuck = join(dir, "stuck.sh"), note = join(dir, "pid");
   writeFileSync(stuck, `#!/bin/sh\nsleep 300 &\necho $! > '${note}'\nwait\n`, { mode: 0o755 });
-  const found = await compareTemplate(template, dir, stuck, 2);
+  const found = await compareTemplate(template, dir, stuck, null, 2);
   expect(found).toHaveLength(11);
   expect(found.every(f => "why" in f && f.why.includes("2 秒"))).toBe(true);
   expect(running(readFileSync(note, "utf8").trim())).toBe(false);

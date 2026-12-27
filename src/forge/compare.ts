@@ -196,13 +196,13 @@ function emptied(root: string): string {
   return folder;
 }
 
-export async function compareTemplate(template: string, root: string, office: string, seconds?: number): Promise<Compared[]> {
+export async function compareTemplate(template: string, root: string, office: string, only: ReadonlySet<string> | null = null, seconds?: number): Promise<Compared[]> {
   const folder = emptied(root), deck = loadDeck(root, true, new Map(), []), lang = deck.langs[0]!;
   const places = new Map(listed(openTemplate(template).presentation).map(([, from], nth) => [refKey(from), nth]));
   const imported = (layer: Layer): Layer => ({ ...layer, blocks: new Map([...layer.blocks].map(([l, blocks]) => [l, blocks.filter(fromTemplate)])) });
   const layouts = [...deck.layouts].flatMap(([name, layer]) => {
     const nth = layer.from === null ? undefined : places.get(refKey(layer.from));
-    return nth === undefined ? [] : [{ name, nth, layer: imported(layer) }];
+    return nth === undefined || (only && !only.has(name)) ? [] : [{ name, nth, layer: imported(layer) }];
   });
   const { doc } = flatten({ ...deck, master: imported(deck.master), layouts: new Map(layouts.map(({ name, layer }) => [name, layer])) }, lang, null);
   const size = [WIDTH, Math.round((WIDTH * deck.height) / deck.width)] as const, scale = (size[0] * size[1]) / LINE_PIXELS;

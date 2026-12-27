@@ -8,7 +8,7 @@ import { build } from "./build.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
 import { importTemplate } from "./import.ts";
-import { importSlides, readSource, type Source, unreadable } from "./importdeck.ts";
+import { importSlides, layoutsOnPages, readSource, type Source, unreadable } from "./importdeck.ts";
 
 const NEW_USAGE = "用法：bun <技能目录>/skeleton/cli.js new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]";
 const SHELL_DIR = "assets/tpl";
@@ -92,7 +92,7 @@ async function importDeck(skill: string, deck: string, title: string, lang: stri
   copySkeleton(skill, deck);
   writeFileSync(join(deck, "deck.json"), JSON.stringify({ title }, null, 2) + "\n");
   writeFileSync(join(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
-  const changed = await importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, "")), true).catch(cause => {
+  const changed = await importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, "")), true, layoutsOnPages(read)).catch(cause => {
     throw unreadable(given, "母版和版式", cause);
   });
   return importSlides(deck, read, changed);

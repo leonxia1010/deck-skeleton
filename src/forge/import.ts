@@ -288,7 +288,7 @@ function slotText(label: string, slot: Slot): string {
   return `${label}里在 [${slot.bbox!.join(", ")}]${slot.size ? `，${slot.size}pt` : ""}`;
 }
 
-export async function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line), ownCopy = false): Promise<number> {
+export async function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line), ownCopy = false, onPages: ReadonlySet<string> | null = null): Promise<number> {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
   const own = loadDeck(root, true), deck: Deck = { ...own, pages: [...own.pages, ...pagesBeside(root)] };
   const path = resolve(process.cwd(), given);
@@ -378,16 +378,17 @@ export async function importTemplate(root: string, given: string, replace: boole
   if (spare > 0 && ownCopy) say(`${given} 从 ${sizeText(whole.length)} 变成了 ${sizeText(slim.length)}。只留了转 PPTX 用得到的${NEEDED}，没留${LEFT_OUT}。整份原稿请自己留好`);
   else if (spare > 0 && inside(root, path)) say(`${given} 里有 ${sizeText(spare)} 是转 PPTX 用不到的：${LEFT_OUT}。文件没动。要去掉，跑 bun skeleton/cli.js slim-template`);
   if (macros) say(`${given} 里有宏（能自动运行的小程序）。宏没搬进稿子，转出的 PPTX 里也没有`);
-  if (layouts.length) await compare(path, root, layouts.length, presentation.pkg.related(presentation.part, REL.slideMaster).length, say);
+  const shown = layouts.filter(({ from }) => !onPages || onPages.has(refKey(from!))).map(({ name }) => name!);
+  if (shown.length) await compare(path, root, new Set(shown), presentation.pkg.related(presentation.part, REL.slideMaster).length, onPages ? "页面用到的" : "", say);
   return all.reduce((sum, { warnings, kept }) => sum + warnings.length + kept.length, dropped.length + (macros ? 1 : 0));
 }
 
-async function compare(template: string, root: string, count: number, masters: number, say: Say): Promise<void> {
+async function compare(template: string, root: string, names: ReadonlySet<string>, masters: number, which: string, say: Say): Promise<void> {
   const office = findOffice();
   if (!office) return say("没和原模板对照过：这台电脑上没有 LibreOffice。装了以后再导入一次就会对照");
-  say(`正在和原模板对照 ${count} 个版式，大约要 ${spoken(secondsFor(count, masters))}…`);
+  say(`正在和原模板对照${which} ${names.size} 个版式，大约要 ${spoken(secondsFor(names.size, masters))}…`);
   try {
-    compared(await compareTemplate(template, root, office), say);
+    compared(await compareTemplate(template, root, office, names), say);
   } catch (error) {
     say(`没和原模板对照过：${plainMessage(error) ?? `对照时出错了（${error instanceof Error ? error.message : String(error)}）`}`);
   }
