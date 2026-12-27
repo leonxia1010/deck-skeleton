@@ -277,6 +277,27 @@ describe("AI 干活时用户也在换方案、动页", () => {
     await undoAsk(deck, other);
     expect(inside(deck)).toEqual(before);
   }), LONG);
+
+  for (const [what, step] of [
+    ["把一节的头一页挪进别的节", async (deck: Service) => {
+      const [cover, summary, stores, sales, next] = await pagesIn(deck);
+      await listOp(deck, { op: "page-order", file: stores, value: [cover, summary, sales, next, stores], moved: [stores], under: next });
+    }],
+    ["删了一节的头一页", (deck: Service) => listOp(deck, { op: "page-del", file: STORES })],
+  ] as const) {
+    test(`用户${what}，节名换到下一页：回话不提，撤销 AI 不动节名`, () => Service.use(async deck => {
+      deck.outside(STORES, raw => (raw.section = "甲"));
+      deck.outside(NEXT, raw => (raw.section = "乙"));
+      const old = titleOf(deck, SUMMARY), ask = await taken(deck, "summary");
+      await step(deck);
+      const mine = inside(deck);
+      expect(JSON.parse(mine[Object.keys(mine).find(f => f.endsWith("-sales.forge"))!]!).section).toBe("甲");
+      say(deck, SUMMARY, "AI 改的");
+      expect(reply(deck, ask)).toEqual([`summary zh 块 title 改字：「${old}」→「AI 改的」`]);
+      await undoAsk(deck, ask);
+      expect({ ...inside(deck), "02-summary.forge": "" }).toEqual({ ...mine, "02-summary.forge": "" });
+    }, ownRepo), LONG);
+  }
 });
 
 describe("AI 干活时用户从存档退回：退回带来的都算用户的，回话不提，撤销 AI 不动它们", () => {
