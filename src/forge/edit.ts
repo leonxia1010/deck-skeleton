@@ -2223,7 +2223,8 @@ export function findAll(root: string, body: Json, shown: Shown): { hits: Found[]
   const { docOf, pages, run, typeIn } = desk(root, undefined, shown), failed = run(ops);
   if (failed) throw new Conflict(failed.error);
   typeIn(texts);
-  return { hits: [DECK_FILE, ...pages()].flatMap(file => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)), batch, what };
+  const aside = body.variants === true ? variantFiles(root).filter(file => rawIn(root, file) !== null) : [];
+  return { hits: [DECK_FILE, ...pages(), ...aside].flatMap(file => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)), batch, what };
 }
 
 export function replaceAll(root: string, body: Json, shown: Shown): { hits: Hit[]; batch: string | null; files: string[] } {
