@@ -132,6 +132,17 @@ test.skipIf(!hasChrome())("转 PDF 的提醒看这一版给谁看，不看人群
   expect([warns("external"), warns("internal")]).toEqual([false, true]);
 });
 
+test.skipIf(!hasChrome())("对内的那一版改了名、又关了讲稿：转 PDF 照样提醒不要发给客户，对外版不提醒", () => {
+  const dir = deck();
+  writeFileSync(join(dir, "deck.json"), JSON.stringify({ versions: { external: { name: "对外", audience: "external", notes: false }, team: { name: "团队", audience: "team", notes: false } } }));
+  const warned = ["external", "team"].map(vid => {
+    const done = forge(dir, "pdf", "--version", vid, "--lang", "zh");
+    expect([vid, done.code, done.err]).toEqual([vid, 0, ""]);
+    return done.out.includes("这一份带着只给自己人的内容，不要发给客户");
+  });
+  expect(warned).toEqual([false, true]);
+});
+
 test("不加 --lang 每种语言出一个文件，对外版不带讲稿", () => {
   const dir = deck();
   expect(run(dir).code).toBe(0);

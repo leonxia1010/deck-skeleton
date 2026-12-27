@@ -548,6 +548,7 @@ export function save() {
         if (res.code === 409 && homeOf(o) in lost) { missed = why(res); return; }
         if (res.code !== 200) { failed = why(res); culprit = o; return; }
         if (isList(o)) settle(res.body);
+        if (makesPage(o)) everyEdit().forEach(function (x) { if (x.op === 'page-del' && x.file === o.file) x.added = res.body.change.id; });
         var kept = Object.assign({}, o, pictured(o));
         ops = ops.filter(function (x) { return x !== o; });
         saved(res);

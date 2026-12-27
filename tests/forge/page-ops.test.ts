@@ -153,6 +153,20 @@ describe("forge 版管页面，写进稿子文件", () => {
       expect(names(deck.dir)).toEqual(["01-cover", "02-summary", "03-sales", "04-next"]);
     }, dir => rmSync(join(dir, ".git"), { recursive: true })));
 
+  test("稿子留不了存档：删页时写明是哪一条改动加的这一页，就能删；没写、写成别的页的、不存在的都不让删", () =>
+    withDeck(async deck => {
+      const before = files(deck.dir), add = async (name: string, after: string) => {
+        const { file, change } = await did(deck, { op: "page-add", file: `pages/00-${name}.forge`, after, value: null });
+        return { file, added: change.id as string };
+      };
+      const first = await add("one", COVER), refused = async (more: object) => (await change(deck, { op: "page-del", ...more })).status;
+      const second = await add("two", first.file);
+      expect([await refused({ file: second.file }), await refused({ file: second.file, added: first.added }), await refused({ file: second.file, added: "没有这一条" }), await refused({ file: by(pages(deck.dir), "stores"), added: second.added })]).toEqual([409, 409, 409, 409]);
+      await did(deck, { op: "page-del", ...second });
+      await did(deck, { op: "page-del", ...first });
+      expect(files(deck.dir)).toEqual(before);
+    }, dir => rmSync(join(dir, ".git"), { recursive: true })));
+
   test("隐藏写成 hidden: true，取消隐藏拿掉这一行；撤销逐字节回去", () =>
     withDeck(async deck => {
       const before = text(deck.dir, SALES);

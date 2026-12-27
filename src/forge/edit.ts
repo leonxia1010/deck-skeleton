@@ -45,7 +45,7 @@ export type Change = Shaped<typeof CHANGE>;
 type Sheet = Shaped<typeof SHEET>;
 export type History = { layoutNames: typeof AT_THE_TIME; applied: Change[]; undone: Change[] };
 type Cell = [row: number, column: number];
-type Edit = Where & { rev: string; lang: string; id: string; ids?: string[]; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; batch?: string; what?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; kit?: string; moved?: string[]; under?: string; n?: number };
+type Edit = Where & { rev: string; lang: string; id: string; ids?: string[]; op: Op; key?: string; value?: Json; at?: number; to?: number; cell?: Cell; src?: string; data?: string; name?: string; by: string; join?: string; batch?: string; what?: string; revs?: Record<string, string>; pages?: string[]; after?: string; of?: string; kit?: string; moved?: string[]; under?: string; n?: number; added?: string };
 export type Doc = { file: string; key: string; part: Part; rev: string; text: string; raw: Raw; langs: string[] };
 type Spot = { list: Raw[]; k: number; in?: string };
 
@@ -876,7 +876,7 @@ function mark(doc: Doc, section: string | null): Touch {
 const unmarked = ({ section: _, ...raw }: Raw): Raw => raw;
 
 function listEdit(root: string, e: Edit, was: ReadonlySet<string>, history: History, shown: Shown): Done {
-  const before = pagesSeen(root, e.pages!), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" ? whyNotDelete(root) : "";
+  const before = pagesSeen(root, e.pages!), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" && !history.applied.some(c => c.id === e.added && (c.op === "page-add" || c.op === "page-copy") && pageName(c.file) === pageName(e.file)) ? whyNotDelete(root) : "";
   if (unkept) throw new Conflict(unkept);
   const list = turned(before, e, deck, () => namesUsed(root, [...history.applied, ...history.undone]));
   const source = e.op === "page-del" || e.op === "page-copy" ? load(root, { file: e.of ?? e.file }, shown) : null;
@@ -1162,6 +1162,7 @@ function checkPageOp(body: Raw, listed: boolean): void {
   if (body.op === "page-add" && (!isFiles([body.after!]) || !(body.value === null || (typeof body.value === "string" && body.value)))) throw new BadRequest("新建页要写 after：放在哪一页后面；value：版式的名字，不用版式写 null");
   if (body.op === "page-add" && body.kit !== undefined && !SAMPLES.some(s => s.name === body.kit)) throw new BadRequest(`kit 要写样页的名字，不照样页就不写。有 ${SAMPLES.map(s => s.name).join("、")}`);
   if (body.op === "page-copy" && !(isFiles([body.of!]) && (body.after === undefined || isFiles([body.after])))) throw new BadRequest("复制页要写 of：复制哪一页；after：放在哪一页后面");
+  if (body.added !== undefined && !(body.op === "page-del" && typeof body.added === "string" && body.added)) throw new BadRequest("added 只在删页时写，写加这一页的那条改动的编号");
   if (body.op === "page-order" && !(isFiles(body.value) && isFiles(body.moved) && (body.moved as Json[]).length && (body.under === undefined || isFiles([body.under])))) throw new BadRequest("调顺序要写 value：全部页面文件的新顺序；moved：挪了哪几页；under：挪到哪一节的最前面，写那一节里的一页，不是就不写");
 }
 
@@ -1955,10 +1956,26 @@ function notStolen(root: string, lost: readonly string[], verb: string): void {
   if (name !== undefined) throw new Conflict(`版式「${name}」在这之后又改过名或删过，${verb}不了。先撤销后面那几条，或者不${verb}这一条`);
 }
 
+const cutsIn = (c: Change): Cuts => (c.sheet ? [{ cut: c.sheet.cut }] : (patchIn(c) ?? c).cuts ?? []);
+
+function recallLaid(root: string, history: History, turning: readonly Change[]): void {
+  const book = bookNow(root), pages = new Set(turning.flatMap(cutsIn).map(({ page = "" }) => page));
+  for (const at of pages) {
+    let after = book.get(at)?.text ?? "";
+    for (const { cut } of history.applied.toReversed().flatMap(cutsIn).filter(({ page = "" }) => page === at)) {
+      const before = spliced(after, turnedCut(cut));
+      if (before === null || !parsed(before)) break;
+      if (!cut.laid) Object.assign(cut, cutOf(before, after));
+      after = before;
+    }
+  }
+}
+
 function undoOne(root: string, shown: Shown, id: string): Done {
   const history = readHistory(root);
   const at = history.applied.findIndex(x => x.id === id);
   if (at < 0) throw new Conflict("这条改动已经不在记录里了，可能在别处撤掉了");
+  if (at < history.applied.length - 1) recallLaid(root, history, [history.applied[at]!]);
   const trails = trailsIn(allToday(history.applied).map(x => x.change))(id), { change: c, lost, rest } = takeOut(history.applied, at);
   notStolen(root, lost, "撤销");
   return allOrNothing(root, shown, filesOf(c), () => {
@@ -1971,7 +1988,9 @@ function undoOne(root: string, shown: Shown, id: string): Done {
 }
 
 function undoBatch(root: string, shown: Shown, batch: string): Undone {
-  const history = readHistory(root), now = allToday(history.applied), trails = trailsIn(now.map(x => x.change)), deck = deckRaw(root);
+  const history = readHistory(root);
+  recallLaid(root, history, history.applied.filter(c => c.batch === batch));
+  const now = allToday(history.applied), trails = trailsIn(now.map(x => x.change)), deck = deckRaw(root);
   const group = now.flatMap(({ change, lost }) => (change.batch === batch ? [{ c: change, lost }] : [])).reverse();
   if (!group.length) throw new Conflict("这一批改动已经不在记录里了，可能在别处撤掉了");
   const docs: Doc[] = [], undone: Change[] = [], gone: Undone["gone"] = [], texts = new Map<Doc, string>(), seats = seatsNow(root);

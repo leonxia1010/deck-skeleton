@@ -3,7 +3,7 @@ import { DECK_FILE, homeKey, inUse, pageFile, pageFileOf, slide, whereOf } from 
 import { follow, select, setCancel } from './canvas.js';
 import { commandButton } from './buttons.ts';
 import { dirtyState } from './chrome.ts';
-import { act, aimAt, askAgain, freeName, indexIn, landing, landOn, layoutNames, mustKeep, nameIn, pagesNow, pagesOn, raws, stash, taken, work } from './doc.js';
+import { act, aimAt, askAgain, freeName, indexIn, isNewPage, landing, landOn, layoutNames, mustKeep, nameIn, pagesNow, pagesOn, raws, stash, taken, work } from './doc.js';
 import { icon } from './icons.ts';
 import { openMenu } from './menu.ts';
 import { layoutMenu, pageMenu } from './menus.ts';
@@ -329,7 +329,7 @@ export function hidePages(files) {
   layOut(list, turning.map(function (f) { return { file: f, op: on ? 'page-hide' : 'page-show' }; }), (on ? '隐藏了' : '取消隐藏了') + '第 ' + numbers(files, list) + ' 页，⌘Z 能撤销');
 }
 export function deletePages() {
-  if (mustKeep) { askAgain().then(function () { if (mustKeep) say(mustKeep); else deleteChosen(); }); return; }
+  if (mustKeep && !chosen().every(function (f) { return isNewPage(nameIn(f)); })) { askAgain().then(function () { if (mustKeep) say(mustKeep); else deleteChosen(); }); return; }
   deleteChosen();
 }
 function deleteChosen() {
