@@ -8,7 +8,7 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { isPage, isText, swappedIn, textsIn } from "./archive.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
-import { apply, type Book, bookOf, type Change, type Doc, docFor, type History, historyIn, HISTORY, JOINABLE, onTop, pageIn, parseRaw, partOf, patchIn, renameIn, reseat, rewindSheet, sourceTexts, takeOut, touch, type Trails, trailsIn, variantOf, vary } from "./edit.ts";
+import { apply, type Book, bookOf, type Change, type Doc, docFor, type History, historyIn, HISTORY, JOINABLE, onTop, pageIn, parseRaw, partOf, patchIn, renameIn, reseat, rewindSheet, sourceTexts, takeOut, touch, type Trails, trailsIn, unmarked, variantOf, vary } from "./edit.ts";
 import { patchForge } from "./format.ts";
 import { numberedPages, placed } from "./pages.ts";
 import { cutOf, type Files, inverse, PAGE, type Patch, staysOn, type Touch, touchesOf, type Varied, wholeKeys } from "./patch.ts";
@@ -19,7 +19,8 @@ export type Finished = { ts: string; patch: Patch; own?: readonly string[] };
 export type Kept = { ts: string; applied: (string | Change)[] };
 type Deck = { book: Book; texts: Texts };
 type Snapshot = { texts: Texts; theirs: Touch[] };
-type Effect = { ts: number; lists: boolean; run: (deck: Deck, forward: boolean) => void; force?: (deck: Deck) => void };
+type Seen = () => Book;
+type Effect = { ts: number; lists: boolean; run: (deck: Deck, forward: boolean, seen: Seen) => boolean | void; force?: (deck: Deck) => void };
 type Restored = NonNullable<Change["restore"]>;
 
 const quiet = () => "";
@@ -70,12 +71,15 @@ function addPage(book: Book, file: string, text: string, variants?: Bodies): voi
   for (const [n, body] of Object.entries(variants?.bodies ?? {})) put(book, variantFile(name, Number(n)), keyOf(name, Number(n)), body);
 }
 
-function turnVariant(book: Book, { op, file, variants }: Change, forward: boolean): void {
+const wordsIn = (doc: Doc) => patchForge(doc.text, doc.raw);
+
+function turnVariant(book: Book, { op, file, variants }: Change, forward: boolean, seen?: Seen): void {
   const page = pageName(file), { n, from, body } = variants!;
   if (op !== "variant-use") {
     const making = (op === "variant-add") === forward;
     if (making && book.has(keyOf(page, n))) throw new Conflict("");
-    if (making) put(book, variantFile(page, n), keyOf(page, n), body!);
+    const source = forward && from !== undefined ? seen?.().get(keyOf(page, from)) : undefined;
+    if (making) put(book, variantFile(page, n), keyOf(page, n), source ? wordsIn(source) : body!);
     else if (!book.delete(keyOf(page, n))) throw new Conflict("");
     return;
   }
@@ -123,7 +127,7 @@ function textsOf({ book, texts }: Deck): Texts {
   const read = new Set([...bookFrom(texts).values()].map(doc => doc.file));
   return Object.fromEntries([
     ...Object.entries(texts).filter(([file]) => !read.has(file) && !(isRecord(file) && names.includes(asideOf(file)!))),
-    ...[...book.values()].map(doc => [(onPage(doc) && homes.get(pageName(doc.file))) || doc.file, patchForge(doc.text, doc.raw)]),
+    ...[...book.values()].map(doc => [(onPage(doc) && homes.get(pageName(doc.file))) || doc.file, wordsIn(doc)]),
     ...pages.filter(doc => variantOf(doc) !== 1).map(doc => [recordOf(pageName(doc.file)), JSON.stringify({ use: variantOf(doc) })]),
   ]);
 }
@@ -148,11 +152,21 @@ function restoring(ts: number, restore: Restored, today: Patch, trails: Trails, 
     deck.texts = Object.fromEntries([...Object.entries(texts).filter(([path]) => !swept(path)), ...files.map(path => [path, then()[path]!] as const)]);
   } };
   return [beside, ...[...touched].map((key): Effect => {
-    const own = ({ touches }: Patch): Patch => ({ touches: touches.filter(t => (t.page ?? "") === key && !snapshotOf(restore.id).theirs.some(other => meets(other, t))), cuts: [] });
+    let over: Touch[] = [];
     return { ts, lists, force: ({ book }) => put(book, new Set([key])), run: ({ book }, forward) => {
-      if (!forward) return void touch(book, inverse(own(today)).touches, quiet, trails);
-      if (book.has(key)) touch(book, own(patch).touches, quiet, trails);
+      if (!forward) return void touch(book, inverse({ touches: today.touches.filter((_, k) => over.includes(patch.touches[k]!)), cuts: [] }).touches, quiet, trails);
+      const here = book.get(key), { theirs } = snapshotOf(restore.id);
       put(book, new Set([key]));
+      if (!here) return;
+      let tries = copied(new Map([[key, here]]));
+      over = patch.touches.filter(t => {
+        if ((t.page ?? "") !== key || theirs.some(other => meets(other, t))) return false;
+        const next = tried(copied(tries), made => touch(made, [t], quiet, trails));
+        if (next) tries = next;
+        return !next;
+      });
+      touch(book, changedIn(book.get(key)!, here).filter(t => over.some(other => meets(other, t))), quiet);
+      return over.length > 0;
     } };
   })];
 }
@@ -166,7 +180,14 @@ function unrestored(root: string, deck: Deck, { id, patch }: Restored, forward: 
   deck.texts = laidOver(root, deck.texts, files);
 }
 
-function replay(book: Book, c: Change, forward: boolean, trails?: Trails): void {
+function copiedPage({ body, of, variants }: NonNullable<Change["pages"]>, seen?: Seen): { body: string; variants?: Bodies } {
+  const book = of === undefined ? undefined : seen?.(), source = book && pageIn(book, of!), told = { body: body!, ...(variants ? { variants } : {}) };
+  if (!source) return told;
+  const words = (doc: Doc) => wordsIn({ ...doc, raw: unmarked(doc.raw) }), asides = [...book.values()].filter(doc => variantIn(doc.file)?.page === of);
+  return { body: words(source), ...(asides.length ? { variants: { use: variantOf(source), bodies: Object.fromEntries(asides.map(doc => [String(variantOf(doc)), words(doc)])) } } : {}) };
+}
+
+function replay(book: Book, c: Change, forward: boolean, trails?: Trails, seen?: Seen): void {
   const deck = book.get("")!, pages = [...book.values()].filter(d => d !== deck);
   const patch = patchIn(c);
   if (patch) return patched(book, forward ? patch : inverse(patch), trails);
@@ -181,13 +202,16 @@ function replay(book: Book, c: Change, forward: boolean, trails?: Trails): void 
     touch(book, (forward ? marks : inverse(marks)).touches, quiet, trails);
     if (c.pages.body !== undefined) {
       const name = pageName(c.file);
-      if ((c.op !== "page-del") === forward) addPage(book, c.file, c.pages.body, c.pages.variants);
+      if ((c.op !== "page-del") === forward) {
+        const { body, variants } = copiedPage(c.pages, forward ? seen : undefined);
+        addPage(book, c.file, body, variants);
+      }
       else for (const doc of [...book.values()]) if (doc.key && pageOf(doc.file) === name) book.delete(doc.key);
     }
     const want = forward ? c.pages.after : c.pages.before, moved = c.pages.moved ?? [pageName(c.file)], here = pagesOn(book).map(doc => doc.file).filter(file => !moved.includes(pageName(file)));
     return arranged(book, want.filter(file => moved.includes(pageName(file))).reduce((list, file) => placed(list, want, file, "").map(p => p.file), here));
   }
-  if (c.variants) return turnVariant(book, c, forward);
+  if (c.variants) return turnVariant(book, c, forward, seen);
   apply(docOf(book, c), c.block, structuredClone(c.steps), forward, quiet, trails);
 }
 
@@ -221,7 +245,7 @@ function byUser(root: string, was: History, now: Pick<History, "applied">, since
     if (before.has(key(c)) || theirs.has(c.id)) return [];
     const { change } = takeOut(now.applied, at), ts = Math.max(since, Date.parse(c.ts));
     if (c.restore) return restoring(ts, c.restore, change.restore!.patch, trails(c.id), snapshotOf);
-    return [{ ts, lists: listsPages(c), run: ({ book }, forward) => replay(book, forward ? c : change, forward, trails(c.id)), force: ({ book }) => forced(book, c, true) }];
+    return [{ ts, lists: listsPages(c), run: ({ book }, forward, seen) => replay(book, forward ? c : change, forward, trails(c.id), seen), force: ({ book }) => forced(book, c, true) }];
   })];
 }
 
@@ -240,14 +264,15 @@ const again = ({ book, texts }: Deck): Deck => ({ book: copied(book), texts });
 function without(effects: readonly Effect[], first: Deck, last: Deck): [Deck, Deck] {
   let [before, after] = [first, last];
   const late: Effect[] = [];
+  const seen = () => late.toReversed().reduce((deck, { force }) => tried(again(deck), next => force?.(next)) ?? deck, before).book;
   for (const effect of effects) {
-    const next = tried(again(before), deck => effect.run(deck, true));
-    if (next) before = next;
-    else late.unshift(effect);
+    let rest: boolean | void = true;
+    before = tried(again(before), deck => (rest = effect.run(deck, true, seen))) ?? before;
+    if (rest) late.unshift(effect);
   }
   const stuck: Effect[] = [];
   for (const effect of late) {
-    const next = tried(again(after), deck => effect.run(deck, false));
+    const next = tried(again(after), deck => effect.run(deck, false, seen));
     if (next) after = next;
     else if (effect.force) stuck.push(effect);
   }

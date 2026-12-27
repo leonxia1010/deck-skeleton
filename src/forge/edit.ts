@@ -873,7 +873,7 @@ function mark(doc: Doc, section: string | null): Touch {
   return { page: pageOf(doc.file), block: PAGE, step };
 }
 
-const unmarked = ({ section: _, ...raw }: Raw): Raw => raw;
+export const unmarked = ({ section: _, ...raw }: Raw): Raw => raw;
 
 function listEdit(root: string, e: Edit, was: ReadonlySet<string>, history: History, shown: Shown): Done {
   const before = pagesSeen(root, e.pages!), langs = langsOf(root), deck = deckRaw(root), unkept = e.op === "page-del" && !history.applied.some(c => c.id === e.added && (c.op === "page-add" || c.op === "page-copy") && pageName(c.file) === pageName(e.file)) ? whyNotDelete(root) : "";
