@@ -705,6 +705,29 @@ describe("AI 干活时用户从存档退回：用户的归用户，AI 做的归 
     expect(reply(deck, ask)).toEqual([`stores zh 块 title 改字：「${title}」→「AI店」`]);
   }, ownRepo), LONG);
 
+  test("用户在 AI 改过的标题上改字，留了一份存档，撤掉，再退回那一份：退回来的字算用户的，AI 改的那一处还在回话里，撤销不了", () => Service.use(async deck => {
+    const title = lineOf(deck, "title"), ask = await taken(deck);
+    put(deck, "title", "AI店");
+    await edits(deck, STORES, "title", "用户改的标题");
+    const then = await kept(deck);
+    await ok(deck.post("/api/undo"));
+    await back(deck, then, "stores");
+    expect(lineOf(deck, "title")).toBe("用户改的标题");
+    expect(reply(deck, ask)).toEqual([`stores zh 块 title 改字：「${title}」→「AI店」`]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, ownRepo), LONG);
+
+  test("用户在 AI 改过的标题上改字，留了一份存档，又改封面再整份退回：回话里标题原来的字是交给 AI 之前的", () => Service.use(async deck => {
+    const title = lineOf(deck, "title"), ask = await taken(deck);
+    put(deck, "title", "AI店");
+    await edits(deck, STORES, "title", "用户改的标题");
+    const then = await kept(deck);
+    await edits(deck, COVER, "title", "用户改的封面");
+    await back(deck, then);
+    expect(reply(deck, ask)).toEqual([`stores zh 块 title 改字：「${title}」→「AI店」`]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, ownRepo), LONG);
+
   const notes = (deck: Service) => readdirSync(join(deck.dir, "review", "ai"), { recursive: true }).map(String).filter(f => /\/[0-9a-f]{40}\.json$/.test(f)).length;
   const saved = async (deck: Service, words: string) => {
     await edits(deck, COVER, "title", words);
