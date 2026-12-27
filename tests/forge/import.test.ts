@@ -713,3 +713,58 @@ describe("PPTX 里的版式和 deck.forge 里的一样", () => {
     expect([1, 2].map(n => onLayout(files, n))).toEqual(["Blank", "Blank"]);
   });
 });
+
+describe("导入模板时，没在用的方案和页一样算数", () => {
+  const variant = (dir: string, page: string, raw: Raw) => {
+    expect(forge(dir, "variant", "add", page).code).toBe(0);
+    writeJson(dir, `pages/${page}~2.forge`, raw);
+  };
+
+  test("--replace 留着只有没在用的方案在用的版式，换成那个方案照样拼得出来；谁都不用的拿掉", () => {
+    const dir = imported();
+    variant(dir, "a", { ...own("mine"), layout: "Comparison" });
+    writeFileSync(join(dir, "base.pptx"), editTemplate(makeTemplate(), { "ppt/slideLayouts/slideLayout5.xml": text => text.replace(`name="Comparison"`, `name="新对比"`), "ppt/slideLayouts/slideLayout4.xml": text => text.replace(`name="Two Content"`, `name="新两栏"`) }));
+    const done = forge(dir, "import-template", "base.pptx", "--replace");
+    expect(done.out).toContain("版式「Two Content」：新模板里没有，这个版式拿掉了");
+    expect(done.out).not.toContain("版式「Comparison」：新模板里没有，这个版式拿掉了");
+    const { layouts } = readJson(dir, "deck.forge");
+    expect(["Comparison" in layouts, "Two Content" in layouts]).toEqual([true, false]);
+    expect(forge(dir, "variant", "use", "a", "2")).toMatchObject({ code: 0, err: "" });
+    expect(readJson(dir, "pages/01-a.forge").layout).toBe("Comparison");
+  });
+
+  const beside = () => {
+    const dir = deck();
+    variant(dir, "a", own("m1"));
+    return dir;
+  };
+  const resized = (dir: string) => writeJson(dir, "deck.forge", { ...readJson(dir, "deck.forge"), width: 720, height: 405 });
+
+  test("页是空的，只有没在用的方案里有内容：画布不一样就不导入", () => {
+    const { code, err } = forge(beside(), "import-template", "base.pptx");
+    expect(code).toBe(1);
+    expect(err).toContain("画布是 720×405，稿子是 960×540，稿子里已经有页面");
+  });
+
+  test("deck.json 给页定的版式，没在用的方案也写上", () => {
+    const dir = beside();
+    resized(dir);
+    expect(forge(dir, "import-template", "base.pptx").out).toContain("没在用的方案也写上了 layout（a 的方案 2）");
+    expect(["pages/01-a.forge", "pages/a~2.forge"].map(file => readJson(dir, file).layout)).toEqual(["Blank", "Blank"]);
+  });
+
+  test("搬进来的块，id 不和没在用的方案里的重", () => {
+    const dir = beside();
+    resized(dir);
+    expect(forge(dir, "import-template", "base.pptx").code).toBe(0);
+    expect(readJson(dir, "deck.forge").master.zh.map((b: Raw) => b.id)).toEqual(["m2", "page"]);
+  });
+
+  test("没在用的方案写坏了，不挡着导入", () => {
+    const dir = deck();
+    expect(forge(dir, "variant", "add", "a").code).toBe(0);
+    writeFileSync(join(dir, "pages/a~2.forge"), "{ 写坏了");
+    expect(forge(dir, "import-template", "base.pptx")).toMatchObject({ code: 0, err: "" });
+    expect(readFileSync(join(dir, "pages/a~2.forge"), "utf8")).toBe("{ 写坏了");
+  });
+});

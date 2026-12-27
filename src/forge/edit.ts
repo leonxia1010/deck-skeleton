@@ -31,7 +31,7 @@ import { movedWhole, remarked, sectionName } from "./sections.ts";
 import { STYLES } from "./style.ts";
 import { isTransition, TRANSITION_NAMES, transitionName } from "./transition.ts";
 import { blockFaults, posterFault } from "./uses.ts";
-import { align, bodiesOf, dropBodies, type Group, groupOf, groupsNow, isShared, keyAt, pageOf, placeAt, putBodies, recordFiles, type Uses, usesNow, variantFile, variantFiles, variantIn, writeUse } from "./variants.ts";
+import { absent, align, bodiesOf, dropBodies, type Group, groupOf, groupsNow, isShared, keyAt, keyInHistory, pageOf, placeAt, placeOfKey, putBodies, recordFiles, type Uses, usesNow, variantFile, variantFiles, variantIn, writeUse } from "./variants.ts";
 import { onDisk } from "./webfile.ts";
 
 const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "paste", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "chart", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "page-section", "for", "page-for", "notes", "look", "variant-add", "variant-use", "variant-del"] as const;
@@ -117,11 +117,13 @@ function placeOf(part: Part): string {
 const label = (part: Part, lang: string, id: string) => `${placeOf(part)} 的 ${lang} 里的块 ${id}`;
 const whereOf = (part: Part): Where => (part.kind === "page" ? { file: part.file } : part.kind === "master" ? { file: DECK_FILE } : { file: DECK_FILE, layout: part.name });
 
+const shownAs = (file: string) => (variantIn(file) ? file : pageName(file));
+
 export class Shown {
   private readonly texts = new Map<string, Map<string, string>>();
 
   keep(file: string, text: string): string {
-    const rev = sha1(text), name = pageName(file);
+    const rev = sha1(text), name = shownAs(file);
     const kept = this.texts.get(name) ?? new Map<string, string>();
     kept.delete(rev);
     kept.set(rev, text);
@@ -131,7 +133,7 @@ export class Shown {
   }
 
   text(file: string, rev: string): string | undefined {
-    return this.texts.get(pageName(file))?.get(rev);
+    return this.texts.get(shownAs(file))?.get(rev);
   }
 
   held(): () => void {
@@ -345,7 +347,7 @@ function wholeId(step: Step): string | undefined {
 const placeOn = (page: string | undefined, layout: string | undefined, block: string, lang: string, key: string) => JSON.stringify([page ?? null, layout ?? null, block, lang, key]);
 
 function touchesIn(c: Change): readonly Touch[] {
-  const page = c.file === DECK_FILE ? undefined : pageName(c.file);
+  const page = c.file === DECK_FILE ? undefined : keyInHistory(c.file);
   return patchIn(c)?.touches ?? c.steps.map(step => ({ page, layout: c.layout, block: wholeId(step) ?? c.block, step }));
 }
 
@@ -1230,7 +1232,7 @@ export function readHistory(root: string): History {
 }
 
 function atHome(here: readonly string[], history: History): History {
-  for (const c of [...history.applied, ...history.undone]) c.file = movedPages([c.file], here)[c.file] ?? c.file;
+  for (const c of [...history.applied, ...history.undone]) if (!variantIn(c.file)) c.file = movedPages([c.file], here)[c.file] ?? c.file;
   return history;
 }
 
@@ -1310,7 +1312,7 @@ function changeId(): string {
 const stamp = () => new Date().toISOString().slice(0, 19) + "Z";
 
 export type Done = { file: string; rev: string; change: Change | null; undo: Change | null; redo: Change | null; files?: string[]; made?: string[]; revs?: Record<string, string>; pages?: string[]; moves?: Record<string, string> };
-export type Undone = { files: string[]; undone: number; left: number };
+export type Undone = { files: string[]; undone: number; left: number; gone: { page: string; variant?: number; n: number }[] };
 
 function done(file: string, rev: string, change: Change | null, history: History): Done {
   return { file, rev, change, undo: history.applied.at(-1) ?? null, redo: history.undone.at(-1) ?? null };
@@ -1327,10 +1329,6 @@ export function editState(root: string, shown: Shown): { revs: Record<string, st
 export function seenRaws(shown: Shown, { file, rev, revs = {} }: Done): Record<string, Raw> {
   const texts = Object.entries({ [file]: rev, ...revs }).map(([f, r]) => [f, shown.text(f, r)] as const);
   return Object.fromEntries(texts.flatMap(([f, text]) => (text === undefined ? [] : [[f, parseRaw(text, f)] as const])));
-}
-
-export function alignAll(root: string, shown: Shown): void {
-  for (const doc of aligned(root, pagesNow(root).map(file => load(root, { file }, shown)), shown)) store(root, doc, shown);
 }
 
 export function pageState(root: string, file: string, shown: Shown): { rev: string; raw: Raw } {
@@ -1665,7 +1663,7 @@ export const pageIn = (book: Book, name: string): Doc | undefined => [...book.va
 
 export function docFor(book: Book, { page = "", block, step }: Touch): Doc | undefined {
   const doc = book.get(page);
-  return block === PAGE && !step.lang && isShared(step.key) ? pageIn(book, doc ? pageOf(doc.file) : page.replace(/~\d+$/, "")) ?? doc : doc;
+  return block === PAGE && !step.lang && isShared(step.key) ? pageIn(book, placeOfKey(page).page) ?? doc : doc;
 }
 
 export function sourceTexts(root: string): Map<string, string> {
@@ -1683,7 +1681,9 @@ export function touch(book: Book, touches: readonly Touch[], why: (t: Touch) => 
 
 function clashOf(book: Book, verb: string): (t: Touch) => string {
   return t => {
-    const at = { file: docFor(book, t)?.file ?? `${t.page} 这一页`, layout: t.layout };
+    const doc = docFor(book, t), { page, n } = placeOfKey(t.page ?? "");
+    if (!doc) return `${absent(page, pageIn(book, page) && n)}，${verb}不了`;
+    const at = { file: doc.file, layout: t.layout };
     return `${t.block === PAGE ? `${at.file} 的${t.step.key === "section" ? "节" : ` ${t.step.key}`}` : label(partOf(at), t.step.lang, t.block)} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`;
   };
 }
@@ -1695,7 +1695,7 @@ function land(root: string, shown: Shown, history: History, { home, docs = [], e
   const late = movedOn(root, files);
   if (late) throw again(late);
   const now = stateNow(root), made = (list ?? []).filter(p => p.text !== undefined), next = swapped(now, files);
-  docs = [...docs, ...aligned(root, docs, shown)];
+  docs = [...docs, ...aligned(root, docs, shown).filter(d => !files.some(f => f.path === d.file))];
   const raws = new Map([...next.raws, ...docs.map(d => [d.file, d.raw] as const), ...made.map(p => [p.file, parseRaw(p.text!, p.file)] as const)]);
   mustStand(now, { ...next, raws, pages: list?.map(p => p.file) ?? next.pages }, known ?? [], verb);
   const later = swapFiles(root, files);
@@ -1726,7 +1726,8 @@ function turnBack(root: string, home: string, patch: Patch, verb: string, trails
   const book = bookNow(root), why = clashOf(book, verb), turn = patch.pages && turnedList(readPages(root), patch.pages, name => pageIn(book, name)!.raw, verb);
   const touches = touch(book, patch.touches, why, trails, redoing);
   const docs = new Set([...patch.touches.map(t => docFor(book, t)!), ...patch.cuts.flatMap(({ page = "" }) => {
-    if (!book.has(page) && !pageIn(book, page.replace(/~\d+$/, ""))) throw new Conflict(`${page} 这一页已经不在了，${verb}不了`);
+    const name = placeOfKey(page).page;
+    if (!book.has(page) && !pageIn(book, name)) throw new Conflict(`${absent(name)}，${verb}不了`);
     return book.get(page) ?? [];
   })]);
   return { home, docs: [...docs], exact: putBack(patch.cuts, true), files, touches, ...(turn ? { list: turn.list, names: turn.files } : {}) };
@@ -1824,7 +1825,7 @@ function sameBodies(root: string, c: Change, verb: string): void {
 const filesOf = (c: Change): Files => [...(patchIn(c)?.files ?? []), ...(c.pages?.photo === undefined ? [] : [{ path: c.pages.photo, old: null, new: null }])];
 
 function turnedOver(root: string, shown: Shown, history: History, c: Change, forward: boolean, trails?: Trails): ReturnType<typeof land> {
-  const verb = forward ? "重做" : "撤销", patch = patchIn(c), exact = putBack(c.cuts ?? [], forward), seat = { ...c, file: seatsNow(root).of(c) }, then = c.op === "chart" ? c.steps.flatMap(s => chartFlaws(c.file === DECK_FILE ? "" : pageName(seat.file), s.lang, c.block, (forward ? s.new : s.old) as Raw)) : [];
+  const verb = forward ? "重做" : "撤销", patch = patchIn(c), exact = putBack(c.cuts ?? [], forward), seat = { ...c, file: seatsNow(root).of(c) }, then = c.op === "chart" ? c.steps.flatMap(s => chartFlaws(c.file === DECK_FILE ? "" : keyInHistory(seat.file), s.lang, c.block, (forward ? s.new : s.old) as Raw)) : [];
   const to = (turn: Turn) => land(root, shown, history, turn, [...(c.flaws ?? patch?.flaws ?? []), ...then], verb);
   if (c.rename) {
     const [was, now] = forward ? [c.rename.was, c.layout!] : [c.layout!, c.rename.was];
@@ -1845,6 +1846,7 @@ function turnedOver(root: string, shown: Shown, history: History, c: Change, for
     return to(turn);
   }
   if (c.variants) return { ...turnVariant(root, shown, c, forward, verb, c.flaws ?? []), cuts: [] };
+  if (!existsSync(join(root, seat.file))) throw new Conflict(`${absent(pageOf(seat.file), variantIn(seat.file)?.n)}，${verb}不了`);
   const doc = load(root, seat, shown);
   if (c.sheet) {
     const names = layoutsIn(doc.raw), at = names.indexOf(c.layout!);
@@ -1894,9 +1896,14 @@ function undoBatch(root: string, shown: Shown, batch: string): Undone {
   const history = readHistory(root), now = allToday(history.applied), trails = trailsIn(now.map(x => x.change)), deck = deckRaw(root);
   const group = now.flatMap(({ change, lost }) => (change.batch === batch ? [{ c: change, lost }] : [])).reverse();
   if (!group.length) throw new Conflict("这一批改动已经不在记录里了，可能在别处撤掉了");
-  const docs: Doc[] = [], undone: Change[] = [], texts = new Map<Doc, string>(), seats = seatsNow(root);
+  const docs: Doc[] = [], undone: Change[] = [], gone: Undone["gone"] = [], texts = new Map<Doc, string>(), seats = seatsNow(root);
   for (const file of new Set(group.map(x => x.c.file))) {
-    const doc = load(root, { file: seats.of({ file, op: "text" }) }, shown);
+    const seat = seats.of({ file, op: "text" });
+    if (!existsSync(join(root, seat))) {
+      gone.push({ page: pageOf(seat), ...(variantIn(seat) ? { variant: variantIn(seat)!.n } : {}), n: group.filter(x => x.c.file === file).length });
+      continue;
+    }
+    const doc = load(root, { file: seat }, shown);
     for (const { c } of group.filter(x => x.c.file === file && stolen(deck, x.lost) === undefined)) {
       const tried = { ...doc, part: partOf({ ...c, file: doc.file }), raw: structuredClone(doc.raw) };
       try {
@@ -1920,7 +1927,7 @@ function undoBatch(root: string, shown: Shown, batch: string): Undone {
     history.undone.push(...undone);
     writeHistory(root, history);
     const left = history.applied.filter(x => x.batch === batch).length;
-    return { files, undone: group.length - left, left };
+    return { files, undone: group.length - left, left, gone };
   });
 }
 

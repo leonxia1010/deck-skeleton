@@ -1,7 +1,7 @@
 import type { Element } from "@xmldom/xmldom";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
 import { DeckError } from "../deck/error.ts";
@@ -13,8 +13,9 @@ import type { Layout, Presentation } from "../pptx/presentation.ts";
 import { ForgeError } from "../pptx/schema.ts";
 import { openTemplate, slimTemplate, type Template } from "../pptx/template.ts";
 import { readTheme, SCHEME_COLORS, scriptFace, type Theme, THEME_FONTS, type Typefaces } from "../pptx/theme.ts";
-import { DECK_FILE, type Deck, type From, type Json, layersOf, loadDeck, type Raw, save } from "./deck.ts";
+import { DECK_FILE, type Deck, type From, type Json, layersOf, loadDeck, type Page, type Raw, save } from "./deck.ts";
 import { formatForge } from "./format.ts";
+import { pageOf, variantFiles, variantIn } from "./variants.ts";
 
 const NEEDED = "母版、版式和它们用的图、字体";
 const LEFT_OUT = "原稿的页、只有页用到的图、备注、作者这类信息";
@@ -166,6 +167,17 @@ export function untouched(deck: Deck, template: string): string[] {
   });
 }
 
+function pagesBeside(root: string): Page[] {
+  return variantFiles(root).flatMap(file => {
+    try {
+      return loadDeck(root, true, new Map(), [basename(file)]).pages.map(page => ({ ...page, name: pageOf(file) }));
+    } catch (e) {
+      if (!(e instanceof DeckError)) throw e;
+      return [];
+    }
+  });
+}
+
 function takenIds(deck: Deck): Set<string> {
   const out = new Set<string>();
   const visit = (list: readonly Raw[]) =>
@@ -267,6 +279,8 @@ function hasContent(deck: Deck): boolean {
   return deck.pages.some(p => [...p.sides.values()].some(side => side.blocks.length > 0));
 }
 
+const called = ({ name, file }: Page) => (variantIn(file) ? `${name} 的方案 ${variantIn(file)!.n}` : name);
+
 const moving = (blocks: number) => (blocks ? `搬了 ${blocks} 块` : "没有要搬的块");
 
 function slotText(label: string, slot: Slot): string {
@@ -275,7 +289,7 @@ function slotText(label: string, slot: Slot): string {
 
 export function importTemplate(root: string, given: string, replace: boolean, print: Say = line => console.log(line), ownCopy = false): number {
   const say: Say = line => print(line.replace(/\s*\n\s*/g, " "));
-  const deck = loadDeck(root, true);
+  const own = loadDeck(root, true), deck: Deck = { ...own, pages: [...own.pages, ...pagesBeside(root)] };
   const path = resolve(process.cwd(), given);
   readIn(root, path);
   if (!existsSync(path) || !statSync(path).isFile()) throw new DeckError(`找不到模板文件：${given}`);
@@ -337,14 +351,14 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   raw.master = nextMaster;
   if (Object.keys(nextLayouts).length) raw.layouts = nextLayouts;
   else delete raw.layouts;
-  const moved: string[] = [], missing: string[] = [];
+  const moved: Page[] = [], missing: Page[] = [];
   for (const page of deck.pages) {
     const name = pages.get(page.file);
     if (!name || page.raw.layout !== undefined) continue;
-    if (nextLayouts[name] === undefined) missing.push(`${page.name}（${name}）`);
+    if (nextLayouts[name] === undefined) missing.push(page);
     else {
       page.raw.layout = name;
-      moved.push(page.name);
+      moved.push(page);
     }
   }
   const json = JSON.parse(readFileSync(join(root, "deck.json"), "utf8")) as Raw;
@@ -357,8 +371,8 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   px.template = shell;
   json.pptx = px;
   if (JSON.stringify(json) !== before) writeFileSync(join(root, "deck.json"), formatForge(json));
-  save(deck, [DECK_FILE, ...deck.pages.filter(p => moved.includes(p.name)).map(p => `pages/${p.file}`)]);
-  report(given, width, height, theme, all, changes, again, moved, missing, hadLayouts, say);
+  save(deck, [DECK_FILE, ...moved.map(p => `pages/${p.file}`)]);
+  report(given, width, height, theme, all, changes, again, moved, missing.map(p => `${called(p)}（${pages.get(p.file)}）`), hadLayouts, say);
   for (const line of [...dropped, ...textDefaults(presentation)]) say(`注意，${line}`);
   if (spare > 0 && ownCopy) say(`${given} 从 ${sizeText(whole.length)} 变成了 ${sizeText(slim.length)}。只留了转 PPTX 用得到的${NEEDED}，没留${LEFT_OUT}。整份原稿请自己留好`);
   else if (spare > 0 && inside(root, path)) say(`${given} 里有 ${sizeText(spare)} 是转 PPTX 用不到的：${LEFT_OUT}。文件没动。要去掉，跑 bun skeleton/cli.js slim-template`);
@@ -386,7 +400,7 @@ export function slimDeck(root: string, replace: boolean, print: Say = line => co
   print(`改好了：${given}`);
 }
 
-function report(given: string, width: number, height: number, theme: Theme, all: Piece[], changes: Change[], again: boolean, moved: string[], missing: string[], hadLayouts: boolean, say: Say): void {
+function report(given: string, width: number, height: number, theme: Theme, all: Piece[], changes: Change[], again: boolean, moved: Page[], missing: string[], hadLayouts: boolean, say: Say): void {
   say(`${again ? "重新导入了" : "已导入"}模板 ${given}：画布 ${width}×${height}，主题色 ${Object.keys(theme.colors).length} 个和主题字体抄进了 ${DECK_FILE}`);
   const faces = (name: "major" | "minor") => `西文 ${theme.fonts[name]?.latin || "（没写）"}、东亚文字 ${theme.fonts[name]?.ea || "（没写）"}`;
   say(`主题字体：标题 ${faces("major")}；正文 ${faces("minor")}。要换字体，改 ${DECK_FILE} 的 theme.fonts`);
@@ -406,7 +420,9 @@ function report(given: string, width: number, height: number, theme: Theme, all:
   if (images.size) say(`图片：${images.size} 张存进了 assets/master/`);
   const slots = all.flatMap(p => (p.pageNumber?.bbox ? [slotText(p.name === null ? "母版" : `版式「${p.name}」`, p.pageNumber)] : []));
   if (slots.length) say(`模板的页码占位符没搬：${slots.join("；")}。要页码，在母版或版式里照着加一块 {"tbox": {"runs": [{"field": "page"}]}}`);
-  if (moved.length) say(`页面的版式：${moved.length} 页写上了 layout（${moved.join("、")}）`);
+  const [turned, beside] = [false, true].map(aside => moved.filter(p => (variantIn(p.file) !== null) === aside).map(called)) as [string[], string[]];
+  if (turned.length) say(`页面的版式：${turned.length} 页写上了 layout（${turned.join("、")}）`);
+  if (beside.length) say(`没在用的方案也写上了 layout（${beside.join("、")}）`);
   for (const m of missing) say(`注意，deck.json 给页面 ${m.replace(/（/, " 指的版式「").replace(/）$/, "」")}模板里没有，这页没写 layout`);
   if (hadLayouts) say("deck.json 的 pptx.layout、pptx.layouts 拿掉了：哪页用哪个版式现在写在页面上");
   for (const w of all.flatMap(p => p.warnings)) say(`注意，${w}`);

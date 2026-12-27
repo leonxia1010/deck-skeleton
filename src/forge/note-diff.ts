@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { gitBytes } from "../deck/archive.ts";
 import { pageName } from "../deck/names.ts";
+import { isPage } from "./archive.ts";
 import { isRaw, type Json, type Raw } from "./deck.ts";
 import { pagesNow } from "./pages.ts";
 
@@ -21,7 +22,7 @@ function pageIn(bytes: Buffer): Raw | null {
 
 export function noteDiff(root: string, id: string, pages: readonly string[]): NoteDiff {
   const named = (files: readonly string[]) => new Map(files.map(file => [pageName(basename(file)), file]));
-  const then = named(gitBytes(root, ["ls-tree", "-r", "-z", "--name-only", id, "pages/"])!.toString().split("\0").filter(Boolean)), now = named(pagesNow(root)), out: NoteDiff = {};
+  const then = named(gitBytes(root, ["ls-tree", "-r", "-z", "--name-only", id, "pages/"])!.toString().split("\0").filter(isPage)), now = named(pagesNow(root)), out: NoteDiff = {};
   for (const name of pages) {
     const [old, live] = [then.get(name), now.get(name)];
     if (!old || !live) continue;
