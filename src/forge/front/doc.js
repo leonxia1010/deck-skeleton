@@ -217,6 +217,7 @@ export function layPages() {
   host.renumber();
   redrawSide();
   land();
+  Object.keys(unpainted).filter(known).forEach(function (f) { delete unpainted[f]; preview(f); });
 }
 function rekey(map, to) {
   var was = Object.assign({}, map);
@@ -226,7 +227,7 @@ function rekey(map, to) {
 }
 function refile(moves, inside) {
   var to = function (f) { return Object.prototype.hasOwnProperty.call(moves, f) ? moves[f] : f; }, steps = past.concat(future), keys = {};
-  [revs, raws, unseen, work, stash, paintedAt, movedAt, asked, held].forEach(function (map) { rekey(map, to); });
+  [revs, raws, unseen, work, stash, paintedAt, movedAt, asked, held, unpainted].forEach(function (map) { rekey(map, to); });
   once(steps.reduce(function (all, x) { return all.concat(x.ops || []); }, ops)).forEach(function (o) {
     if (inside && (isWhole(o) || o.op === 'transition')) return;
     ['file', 'of', 'after', 'under'].forEach(function (k) { if (o[k] != null) o[k] = to(o[k]); });
@@ -463,7 +464,7 @@ export function undo() {
 function allUndone() { if (savedOnce || hadHistory) say(t('没保存的都撤完了，存过的在改动历史里撤', 'Unsaved changes are all undone. Undo saved ones in History'), [t('改动历史', 'History'), function () { revealSide('history'); }]); else say(t('没有可以撤销的了', 'Nothing to undo')); }
 export function redo() { settleNote(); if (naming) naming(true); if (!travel(future, past, 'after')) say(t('没有可以重做的了', 'Nothing to redo')); }
 
-var savedOnce = false, hadHistory = false, stuck = false, refused = new Map(), going = [], next = [], held = {};
+var savedOnce = false, hadHistory = false, stuck = false, refused = new Map(), going = [], next = [], held = {}, unpainted = {};
 function onceSaved(run) { if (run !== saveHere || next.indexOf(run) < 0) next.push(run); }
 function resume(again) {
   var files = Object.keys(held);
@@ -906,7 +907,7 @@ function shownOn(file) {
 }
 export function preview(file, again) {
   if (sending) { held[file] = 1; return Promise.resolve(); }
-  if (!known(file)) return Promise.resolve();
+  if (!known(file)) { unpainted[file] = 1; return Promise.resolve(); }
   var sent = shownOn(file), mine = sent ? sent.ops.filter(function (o) { return o.file === file; }) : [], named = sent ? sent.ops.map(function (o) { return o.value; }) : [], n = asked[file] = (asked[file] || 0) + 1, at = ++paints;
   var ask = sent ? post('api/preview', { file: file, ops: sent.ops, texts: sent.texts }) : get('api/page?file=' + encodeURIComponent(file));
   function turnedDown(res) {

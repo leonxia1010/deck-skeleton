@@ -358,6 +358,26 @@ describe.skipIf(!hasChrome())("网页上的方案（真浏览器）", () => {
       expect(await hands.run("window.errors")).toEqual([]);
     }, seconds), 60_000);
 
+  for (const [how, back] of [["撤销删除", "undo"], ["放弃改动", "discard"]] as const)
+    test(`有方案的页删了还没保存，外面改了它的方案 2，再${how}：看方案 2，是外面改过的`, () =>
+      hands.withDeck(async dir => {
+        await hands.go("stores");
+        await click("#fe-banner .fe-sides .fe-b", "方案 2");
+        await sees("方案 2", "title", "头一批只开两家");
+        await click("#fe-banner .fe-sides .fe-b", "方案 1");
+        await sees("方案 1", "title", words(dir, PAGE));
+        await deletePage();
+        outside(dir, SECOND, titled("外面又写了"));
+        outside(dir, "05-next", titled("外面也改了这页"));
+        await until("外面改的到了页面上", async () => (await railWords("next", "title")) === "外面也改了这页");
+        await hands.settled();
+        await hands.run(`(window.DECK.ed.${back}(), true)`);
+        await until("页回来了", async () => (await marks()).join() === "1/2");
+        await hands.go("stores");
+        await click("#fe-banner .fe-sides .fe-b", "方案 2");
+        await sees("方案 2", "title", "外面又写了");
+      }, seconds), 60_000);
+
   test("画不出来的方案说清为什么，留在原来那个", () =>
     hands.withDeck(async dir => {
       await hands.go("stores");
