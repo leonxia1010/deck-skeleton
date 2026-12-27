@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { sha1 } from "../../src/deck/serve.ts";
+import { revOf } from "../../src/forge/edit.ts";
+import { usesNow } from "../../src/forge/variants.ts";
 import { cleanUp, hasChrome, until } from "../harness.ts";
 import { Desk } from "./desk.ts";
 import { Hands } from "./hands.ts";
@@ -89,7 +90,7 @@ describe.skipIf(!hasChrome())("改动历史里点「整批撤掉」（真浏览�
 
   test("方案 2 已经删了：提示里写撤掉了几处，哪里没撤", () => Desk.use(async desk => {
     const post = async (body: Record<string, unknown>) => {
-      const rev = sha1(readFileSync(join(desk.dir, body.file as string), "utf8"));
+      const file = body.file as string, rev = revOf(file, readFileSync(join(desk.dir, file), "utf8"), usesNow(desk.dir));
       expect(await desk.post("edit", { rev, ...body })).toMatchObject({ status: 200 });
     };
     await post({ file: STORES, op: "variant-add" });

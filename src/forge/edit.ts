@@ -117,23 +117,28 @@ function placeOf(part: Part): string {
 const label = (part: Part, lang: string, id: string) => `${placeOf(part)} 的 ${lang} 里的块 ${id}`;
 const whereOf = (part: Part): Where => (part.kind === "page" ? { file: part.file } : part.kind === "master" ? { file: DECK_FILE } : { file: DECK_FILE, layout: part.name });
 
-const shownAs = (file: string) => (variantIn(file) ? file : pageName(file));
+export function revOf(file: string, text: string, uses: Uses): string {
+  const n = file === DECK_FILE ? 1 : placeAt(file, uses).n;
+  return n === 1 ? sha1(text) : `${sha1(text)}~${n}`;
+}
 
 export class Shown {
   private readonly texts = new Map<string, Map<string, string>>();
 
+  constructor(private readonly root: string) {}
+
   keep(file: string, text: string): string {
-    const rev = sha1(text), name = shownAs(file);
-    const kept = this.texts.get(name) ?? new Map<string, string>();
+    const uses = usesNow(this.root), rev = revOf(file, text, uses), key = pageKey(file, uses);
+    const kept = this.texts.get(key) ?? new Map<string, string>();
     kept.delete(rev);
     kept.set(rev, text);
     if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
-    this.texts.set(name, kept);
+    this.texts.set(key, kept);
     return rev;
   }
 
   text(file: string, rev: string): string | undefined {
-    return this.texts.get(shownAs(file))?.get(rev);
+    return this.texts.get(pageKey(file, usesNow(this.root)))?.get(rev);
   }
 
   held(): () => void {
@@ -2296,7 +2301,7 @@ export function findAll(root: string, body: Json, shown: Shown): { hits: Found[]
   const { docOf, pages, run, typeIn } = desk(root, undefined, shown), failed = run(ops);
   if (failed) throw new Conflict(failed.error);
   typeIn(texts);
-  const aside = body.variants === true ? variantFiles(root).filter(file => rawIn(root, file) !== null) : [];
+  const here = new Set(pages().map(pageName)), aside = body.variants === true ? variantFiles(root).filter(file => here.has(variantIn(file)!.page) && rawIn(root, file) !== null) : [];
   return { hits: [DECK_FILE, ...pages(), ...aside].flatMap(file => swapsIn(docOf(file), langs, find, to).flatMap(hitsOf)), batch, what };
 }
 

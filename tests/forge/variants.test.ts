@@ -176,6 +176,23 @@ describe("改方案里的东西", () => {
   }), 60_000);
 });
 
+describe("网页上的还是旧的，外面已经换了方案", () => {
+  test("照旧的改页面文件，不写进换上来的那个方案，说清页面是旧的；照着改那个方案自己的文件，写得进去", () => Service.use(async deck => {
+    for (const same of [true, false]) {
+      const { change } = await act(deck, "variant-add"), { n } = change.variants, beside = `pages/stores~${n}.forge`;
+      if (!same) deck.outside(beside, raw => raw.zh.blocks.push({ id: "extra", tbox: "多出来的一块", bbox: [100, 600, 300, 60] }));
+      const rev = await deck.rev(STORES), body = { rev, lang: "zh", op: "text", ...words("title", "在方案一上改的") };
+      expect(forge(deck.dir, "variant", "use", "stores", `${n}`).code).toBe(0);
+      const before = inside(deck.dir);
+      expect(await refused(deck.post("/api/edit", { file: STORES, ...body }))).toContain("页面上的还是旧的");
+      expect(inside(deck.dir)).toEqual(before);
+      await ok(deck.post("/api/edit", { file: FIRST, ...body }));
+      expect([titleOf(deck, STORES), titleOf(deck, FIRST)]).toEqual([JSON.parse(before["03-stores.forge"]!).zh.blocks[0].tbox, "在方案一上改的"]);
+      await act(deck, "variant-use", 1);
+    }
+  }), 60_000);
+});
+
 describe("整页的设置几个方案共用", () => {
   test("隐藏、节、切换、给谁看写进每个方案；撤销以后每个文件都和之前一样", () => Service.use(async deck => {
     await act(deck, "variant-add");
@@ -387,6 +404,14 @@ describe("查找带不带没在用的方案", () => {
     const found = async (more: object) => ((await ok(deck.post("/api/find", { find: "只有方案二", to: "换过", ...more }))).hits as Record<string, any>[]).map(h => [h.file, h.new]);
     expect([await found({}), await found({ variants: true })]).toEqual([[], [[SECOND, "换过里有的字"]]]);
   }));
+
+  test("还没保存就删掉的页，它没在用的方案也不再查；别的页的方案照查", () => Service.use(async deck => {
+    for (const page of [STORES, SUMMARY]) await act(deck, "variant-add", undefined, page);
+    for (const file of [SECOND, "pages/summary~2.forge"]) await ok(deck.change(file, "text", words("title", "两页的方案二都有的字")));
+    const found = async (ops: object[]) => ((await ok(deck.post("/api/find", { find: "两页的方案二", variants: true, ops }))).hits as Record<string, any>[]).map(h => h.file);
+    expect(await found([])).toEqual([SECOND, "pages/summary~2.forge"]);
+    expect(await found([{ op: "page-del", file: STORES }])).toEqual(["pages/summary~2.forge"]);
+  }), 60_000);
 });
 
 describe("页没了、方案文件还留着", () => {

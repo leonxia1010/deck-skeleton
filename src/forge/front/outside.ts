@@ -1,5 +1,5 @@
 import type { Drawn, Seen } from "../drawn.ts";
-import { DECK_FILE, numberOf, pageFile, textKey } from "./address.js";
+import { DECK_FILE, numberOf, pageFile, textKey, variants } from "./address.js";
 import { openClash } from "./clash.ts";
 import { disk, follow, giveUp, insist, local, mine, nameIn, nextPaint, raws, reading, revs, seen, sending, served, swapIn, takeGroups, waiting } from "./doc.js";
 import { isObj, norm, post, same, t } from "./dom.js";
@@ -16,6 +16,7 @@ type Raw = Record<string, unknown>;
 type Page = { readonly file: string; readonly rev: string; readonly raw: Raw; readonly secs: readonly string[]; readonly notes: host.PageNotes };
 type Answer = { readonly drawn: Drawn; readonly changed: readonly Page[]; readonly web: Readonly<Record<string, string>> };
 type Edit = { readonly op?: string; readonly value?: unknown };
+type Takes = { readonly made: readonly string[]; readonly used: readonly string[]; readonly gone: readonly string[]; readonly lost: boolean };
 type State = "showing" | "midway" | "both" | "clear";
 type Clash = { readonly page: Page; readonly rev: string };
 
@@ -57,8 +58,8 @@ async function ask(reopen: () => void, hurried: boolean): Promise<void> {
 }
 
 async function take({ drawn, changed, web }: Answer, at: number, reopen: () => void, hurried: boolean): Promise<void> {
-  const apart = drawn.frame !== host.drawn().frame, listed = !same(drawn.pages, disk), waits = () => ACTS[stateNow(hurried)] === "wait" || !!sending || !!reading;
-  kept = (changed.length > 0 || listed || apart) && waits();
+  const apart = drawn.frame !== host.drawn().frame, listed = !same(drawn.pages, disk), regrouped = !same(drawn.variants, variants), waits = () => ACTS[stateNow(hurried)] === "wait" || !!sending || !!reading;
+  kept = (changed.length > 0 || listed || regrouped || apart) && waits();
   if (kept) return;
   if (apart && !unfinished()) {
     freshen(changed.filter(({ file }) => file !== DECK_FILE).map(({ file }) => nameIn(file)));
@@ -66,16 +67,13 @@ async function take({ drawn, changed, web }: Answer, at: number, reopen: () => v
   }
   reopening = apart;
   if (listed) {
-    const was = disk.map(nameIn);
     await follow();
-    listing(was, disk.map(nameIn));
     if ((kept = waits())) return;
   }
-  const takes = takeGroups(drawn.variants) as { made: string[]; used: string[]; gone: string[]; lost: boolean };
-  takes.made.forEach(page => tale.takes.add(nameIn(page)));
-  takes.used.forEach(page => tale.used.add(nameIn(page)));
-  takes.gone.forEach(page => tale.fewer.add(nameIn(page)));
-  tale.lost ||= takes.lost;
+  const takes = takeGroups(drawn.variants);
+  hear(takes);
+  for (const { file, rev, raw } of changed) if (takes.still.includes(file) && !(raws as Record<string, Raw>)[file]) Object.assign(revs, { [file]: rev }), Object.assign(raws, { [file]: raw });
+  const written = new Set(changed.filter(({ file, rev }) => rev !== revOf(file)).map(({ file }) => file));
   const states = changed.map(page => [page, ACTS[stateOf(page, "clear")]] as const), torn = states.filter(([, act]) => act === "ask").map(([page]) => page);
   for (const entry of clashes) if (settled(entry) && revOf(entry[0]) !== entry[1].rev) tale.changed.add(nameIn(entry[0]));
   clashes.clear();
@@ -87,7 +85,7 @@ async function take({ drawn, changed, web }: Answer, at: number, reopen: () => v
   for (const { file } of swapped) {
     const page = pageFile(file);
     if (file === DECK_FILE) tale.deck = true;
-    else if (page !== file) tale.takes.add(nameIn(page));
+    else if (page !== file) written.has(file) && tale.takes.add(nameIn(page));
     else if (tale.used.has(nameIn(page))) continue;
     else if (!tale.added.has(nameIn(file))) tale.changed.add(nameIn(file));
   }
@@ -95,7 +93,16 @@ async function take({ drawn, changed, web }: Answer, at: number, reopen: () => v
   behind = false;
   tellTale();
 }
-function listing(was: readonly string[], now: readonly string[]): void {
+export function hear({ made, used, gone, lost }: Takes): void {
+  made.forEach(page => tale.takes.add(nameIn(page)));
+  used.forEach(page => tale.used.add(nameIn(page)));
+  gone.forEach(page => tale.fewer.add(nameIn(page)));
+  tale.lost ||= lost;
+}
+export function tellLost(): void {
+  if (!asking) tellTale();
+}
+export function listing(was: readonly string[], now: readonly string[]): void {
   now.filter(name => !was.includes(name)).forEach(name => tale.added.add(name));
   tale.gone += was.filter(name => !now.includes(name)).length;
   tale.moved ||= !same(was.filter(name => now.includes(name)), now.filter(name => was.includes(name)));
@@ -115,7 +122,7 @@ function tellTale(): void {
     ...(used.length ? [t(`换了${pagesSaid(used)[0]}用的方案`, `switched the variant of ${pagesSaid(used)[1]}`)] : []),
     ...(takes.length ? [t(`写了${pagesSaid(takes)[0]}的方案`, `wrote variants of ${pagesSaid(takes)[1]}`)] : []),
     ...(fewer.length ? [t(`删了${pagesSaid(fewer)[0]}的方案${lost ? "，你在那上面没保存的改动也没了" : ""}`, `removed variants of ${pagesSaid(fewer)[1]}`)] : []),
-    ...(gone ? [t(`删了 ${gone} 页`, `removed ${gone} slide${gone > 1 ? "s" : ""}`)] : []),
+    ...(gone ? [t(`删了 ${gone} 页${lost && !fewer.length ? "，你在那上面没保存的改动也没了" : ""}`, `removed ${gone} slide${gone > 1 ? "s" : ""}`)] : []),
     ...(moved ? [t("调了页的顺序", "reordered the slides")] : []),
     ...(deck ? [t("改了整份稿共用的样式", "changed the shared design")] : []),
   ];

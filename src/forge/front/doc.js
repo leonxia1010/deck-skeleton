@@ -10,6 +10,7 @@ import { commit, cur, finish, plainOf, rebreak, redraw, step, saveHere } from '.
 import { noteTyped, settleNote } from './page-notes.ts';
 import { go, inMaster, layerIndex, revealSide, showAt, ui } from './ui.ts';
 import { drawnAside, putBack, seatFile, takeAway } from './variants.ts';
+import { hear, listing, tellLost } from './outside.ts';
 import { TOO_FAR } from '../offpage.ts';
 import { remarked, sectionName } from '../sections.ts';
 import * as host from './host.ts';
@@ -216,6 +217,7 @@ export function layPages() {
   host.renumber();
   redrawSide();
   land();
+  Object.keys(unpainted).filter(known).forEach(function (f) { delete unpainted[f]; preview(f); });
 }
 function rekey(map, to) {
   var was = Object.assign({}, map);
@@ -225,7 +227,7 @@ function rekey(map, to) {
 }
 function refile(moves, inside) {
   var to = function (f) { return Object.prototype.hasOwnProperty.call(moves, f) ? moves[f] : f; }, steps = past.concat(future), keys = {};
-  [revs, raws, unseen, work, stash, paintedAt, movedAt, asked, held].forEach(function (map) { rekey(map, to); });
+  [revs, raws, unseen, work, stash, paintedAt, movedAt, asked, held, unpainted].forEach(function (map) { rekey(map, to); });
   once(steps.reduce(function (all, x) { return all.concat(x.ops || []); }, ops)).forEach(function (o) {
     if (inside && (isWhole(o) || o.op === 'transition')) return;
     ['file', 'of', 'after', 'under'].forEach(function (k) { if (o[k] != null) o[k] = to(o[k]); });
@@ -249,8 +251,10 @@ function refile(moves, inside) {
   });
   [].forEach.call(bench.children, function (s) { s.setAttribute('data-file', drawn(s.getAttribute('data-file'))); });
 }
+function alone(page) { var n = +(/~(\d+)$/.exec(revs[page]) || [0, 1])[1]; return { use: n, all: [{ n: n, file: page }] }; }
 export function takeGroups(next) {
-  var was = variants, moves = {}, gone = [], still = [], back = [], known = {};
+  var was = Object.assign({}, variants), moves = {}, gone = [], still = [], back = [], known = {};
+  Object.keys(next).filter(function (page) { return !was[page] && revs[page]; }).forEach(function (page) { was[page] = alone(page); });
   Object.keys(was).forEach(function (page) {
     var all = was[page].all, now = next[page] || { all: [] }, fileOf = function (n) { return (now.all.filter(function (v) { return v.n === n; })[0] || {}).file; }, whole = fileOf(was[page].use) !== undefined;
     all.forEach(function (v) {
@@ -262,31 +266,47 @@ export function takeGroups(next) {
     if (!whole || now.use === was[page].use) return;
     var coming = all.filter(function (v) { return v.n === now.use; })[0];
     if (!coming || !slide({ file: coming.file }, host.deck.langs[0])) still.push(page);
-    if (pageSecs(host.deck.langs[0]).some(function (s) { return s.getAttribute('data-file') === page; })) back.push(page);
+    if (!(cur && cur.r.file === page) && pageSecs(host.deck.langs[0]).some(function (s) { return s.getAttribute('data-file') === page; })) back.push(page);
   });
+  if (gone.indexOf(host.current().el.getAttribute('data-file')) >= 0) commit();
   var lostEdits = gone.filter(function (f) { return mine(f).length; });
   gone.forEach(function (f) { giveUp(f); takeAway(f); [raws, revs, unseen, work].forEach(function (map) { delete map[f]; }); });
   if (Object.keys(moves).length) refile(moves, still);
+  still.forEach(function (page) { unseen[page] = ''; });
+  var changed = !same(variants, next);
   setGroups(next);
   back.forEach(seatFile);
   if (gone.length) emit();
-  if (!same(was, next)) document.dispatchEvent(new CustomEvent('deck:takes'));
+  if (changed) document.dispatchEvent(new CustomEvent('deck:takes'));
   return {
     made: Object.keys(next).filter(function (page) { return next[page].all.some(function (v) { return v.file !== page && !known[page + '~' + v.n]; }); }),
     used: Object.keys(next).filter(function (page) { return was[page] && was[page].use !== next[page].use; }),
     gone: Object.keys(was).filter(function (page) { return next[page] ? next[page].all.length < was[page].all.length : disk.indexOf(page) >= 0; }),
-    lost: lostEdits.length > 0
+    lost: lostEdits.length > 0,
+    still: still,
+    to: gone.length || Object.keys(moves).length ? function (f) { return moves[f] || f; } : null
   };
 }
+function regroup(body) {
+  var takes = takeGroups(body.variants);
+  hear(takes);
+  takes.still.filter(function (f) { return !raws[f]; }).forEach(function (f) { revs[f] = body.revs[f]; raws[f] = body.raws[f]; });
+  return takes;
+}
+function mourn(takes) { if (!takes.lost) return; if (sending) onceSaved(tellLost); else tellLost(); }
 export function follow() {
   return get('api/edit').then(function (res) {
-    if (res.code !== 200) return false;
-    if (same(res.body.pages, disk)) { takeGroups(res.body.variants); return false; }
+    if (res.code !== 200) return null;
+    if (same(res.body.pages, disk)) {
+      var turned = regroup(res.body);
+      mourn(turned);
+      return Promise.all(turned.still.map(reload)).then(function () { return turned.to; });
+    }
     var at = {}, moves = {}, was = disk, home = function (f) { return moves[f] || f; };
     res.body.pages.forEach(function (f) { at[nameIn(f)] = f; });
     was.concat(Object.keys(lost)).forEach(function (f) { var to = at[nameIn(f)]; if (to && to !== f) moves[f] = to; });
     refile(moves);
-    takeGroups(res.body.variants);
+    var takes = regroup(res.body);
     was = was.map(home);
     rekey(lost, home);
     disk = res.body.pages;
@@ -317,14 +337,17 @@ export function follow() {
     var fresh = disk.filter(function (f) { return !raws[f]; });
     fresh.forEach(function (f) { revs[f] = res.body.revs[f]; raws[f] = res.body.raws[f]; });
     layPages();
-    return Promise.all(fresh.map(reload)).then(function () { return true; });
+    listing(was.map(nameIn), disk.map(nameIn));
+    mourn(takes);
+    return Promise.all(once(fresh.concat(takes.still)).map(reload)).then(function () { return function (f) { return takes.to ? takes.to(home(f)) : home(f); }; });
   });
 }
 function sent(e, build) {
   return post('api/edit', build()).then(function (res) {
-    return res.code !== 409 ? res : follow().then(function (moved) { return moved || freshIds(e); }).then(function (again) { return !again ? res : e.op && ops.indexOf(e) < 0 ? null : post('api/edit', build()); });
+    return res.code !== 409 ? res : follow().then(function (moved) { return moved || freshIds(e); }).then(function (again) { return forgotten(e) ? null : again ? post('api/edit', build()) : res; });
   });
 }
+function forgotten(e) { return e.op ? ops.indexOf(e) < 0 : pend[e.key] !== e; }
 function freshIds(o) {
   if (o.op !== 'paste' || !o.ids) return Promise.resolve(false);
   return post('api/preview', { file: o.file, ops: ops.slice(0, ops.indexOf(o)).concat(without(o, ['ids'])), texts: [] }).then(function (res) {
@@ -444,7 +467,7 @@ export function undo() {
 function allUndone() { if (savedOnce || hadHistory) say(t('没保存的都撤完了，存过的在改动历史里撤', 'Unsaved changes are all undone. Undo saved ones in History'), [t('改动历史', 'History'), function () { revealSide('history'); }]); else say(t('没有可以撤销的了', 'Nothing to undo')); }
 export function redo() { settleNote(); if (naming) naming(true); if (!travel(future, past, 'after')) say(t('没有可以重做的了', 'Nothing to redo')); }
 
-var savedOnce = false, hadHistory = false, stuck = false, refused = new Map(), going = [], next = [], held = {};
+var savedOnce = false, hadHistory = false, stuck = false, refused = new Map(), going = [], next = [], held = {}, unpainted = {};
 function onceSaved(run) { if (run !== saveHere || next.indexOf(run) < 0) next.push(run); }
 function resume(again) {
   var files = Object.keys(held);
@@ -542,6 +565,7 @@ export function save() {
       if (failed || heldBack(r) || !dirtyOf(r)) return;
       var value = r.value;
       return sent(r, function () { return Object.assign(addr(r), { rev: revFor(r), lang: r.lang, id: r.id, op: 'text', value: value, by: who() }, r.cell ? { cell: r.cell } : {}); }).then(function (res) {
+        if (!res) return;
         drawAgain(r.file);
         if (res.code === 200) {
           saved(res);
@@ -886,7 +910,7 @@ function shownOn(file) {
 }
 export function preview(file, again) {
   if (sending) { held[file] = 1; return Promise.resolve(); }
-  if (!known(file)) return Promise.resolve();
+  if (!known(file)) { unpainted[file] = 1; return Promise.resolve(); }
   var sent = shownOn(file), mine = sent ? sent.ops.filter(function (o) { return o.file === file; }) : [], named = sent ? sent.ops.map(function (o) { return o.value; }) : [], n = asked[file] = (asked[file] || 0) + 1, at = ++paints;
   var ask = sent ? post('api/preview', { file: file, ops: sent.ops, texts: sent.texts }) : get('api/page?file=' + encodeURIComponent(file));
   function turnedDown(res) {
@@ -923,7 +947,7 @@ export function preview(file, again) {
     if (asked[file] !== n) return;
     if (sending) { held[file] = 1; return; }
     if (bad) return follow().then(function (moved) {
-      var now = disk.filter(function (f) { return nameIn(f) === nameIn(file); })[0] || file;
+      var now = moved ? moved(file) : file;
       if (now !== file || moved && res.code === 200) return preview(now);
       if (res.code === 200) return turnedDown(res);
       host.toast(res.body.error || t('预览没出来', 'Preview failed'), 5000);

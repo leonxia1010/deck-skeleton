@@ -101,7 +101,7 @@ export class ForgeService {
   private drawing = Drawing.none;
   private readonly contents: Contents;
   private line: Promise<unknown> = Promise.resolve();
-  private readonly shown = new Shown();
+  private readonly shown: Shown;
   private readonly past: Past;
   private pending = false;
   private paused: Promise<unknown> = Promise.resolve();
@@ -114,6 +114,7 @@ export class ForgeService {
 
   constructor(readonly root: string, private readonly look: Look | null = null) {
     this.past = new Past(root);
+    this.shown = new Shown(root);
     this.lent = new Lent(root);
     this.contents = new Contents(root);
     this.review = join(root, "review");
@@ -370,6 +371,7 @@ export class ForgeService {
     if (req.method === "POST" && path === "/api/export/reveal") return this.answer(req, () => this.exporter.reveal());
     if (req.method === "POST" && path === "/api/edit") return this.changeSource(req, body => {
       const done = edit(this.root, body, this.shown);
+      if (done.change?.op === "page-copy") Object.assign(done.revs!, Object.fromEntries(variantFiles(this.root, pageName(done.file)).map(file => [file, pageState(this.root, file, this.shown).rev])));
       return { ...(done.change === null ? done : this.written(done)), raws: seenRaws(this.shown, done) };
     });
     if (req.method === "POST" && path === "/api/preview") return this.changeSource(req, body => {
