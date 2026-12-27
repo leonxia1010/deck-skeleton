@@ -9,7 +9,7 @@ import { validateDocument } from "../pptx/parser.ts";
 import { ForgeError, type JsonObject } from "../pptx/schema.ts";
 import { isPage, isText, swappedIn } from "./archive.ts";
 import { seenByNone } from "./audience.ts";
-import { chartIn, faultTags, whyWrong } from "./chart-edit.ts";
+import { chartIn, faultTags, whyUndrawn, whyWrong } from "./chart-edit.ts";
 import { CONFIG_FILE, type Deck, DECK_FILE, isRaw, type Json, loadDeck, pageFiles, type Raw } from "./deck.ts";
 import { flatten } from "./flatten.ts";
 import type { Files } from "./patch.ts";
@@ -68,7 +68,14 @@ function load(state: State): Pick<Look, "deck" | "why"> {
   }
 }
 
-export const chartFlaws = (page: string, lang: string, id: string, chart: Raw | null): string[] => faultTags(chart).map(tag => JSON.stringify(["chart", page, lang, id, tag] satisfies Flaw));
+const chartFlaws = (page: string, lang: string, id: string, chart: Raw | null): string[] => faultTags(chart).map(tag => JSON.stringify(["chart", page, lang, id, tag] satisfies Flaw));
+
+export const chartProblems = (deck: Deck, langs: readonly string[] = deck.langs): string[] => chartBlocks(deck).flatMap(({ lang, where, block }) => (langs.includes(lang) ? whyUndrawn(chartIn(block)).map(why => `${where}：${why}`) : []));
+
+function chartsHeld(node: Json | undefined): string[] {
+  if (Array.isArray(node)) return node.flatMap(chartsHeld);
+  return isRaw(node) ? [...faultTags(chartIn(node)).map(tag => JSON.stringify([String(node.id), tag])), ...Object.values(node).flatMap(chartsHeld)] : [];
+}
 
 const shownIn = (deck: Deck) => deck.pages.map((p): [boolean, readonly string[] | null] => [p.hidden, p.for]);
 
@@ -107,9 +114,9 @@ export function cantDraw(deck: Deck): string | null {
   }
 }
 
-export function mustStand(now: State, next: State, known: readonly string[], verb: string): void {
-  const [was, is] = [look(now), look(next)];
-  const fresh = [...is.flaws].filter(f => !was.flaws.has(f) && !known.includes(f)).map(f => JSON.parse(f) as Flaw);
+export function mustStand(now: State, next: State, known: readonly string[], verb: string, held: Json = []): void {
+  const [was, is] = [look(now), look(next)], charts = new Set(chartsHeld(held));
+  const fresh = [...is.flaws].filter(f => !was.flaws.has(f) && !known.includes(f)).map(f => JSON.parse(f) as Flaw).filter(([kind, , , id, tag]) => kind !== "chart" || !charts.has(JSON.stringify([id, tag])));
   const readable = next.raws.has(DECK_FILE) && next.raws.has(CONFIG_FILE), torn = is.deck ? cantDraw(is.deck) : is.why;
   if (torn !== null && !(readable && (was.deck === null || cantDraw(was.deck) !== null))) throw new Conflict(`${verb}以后稿子拼不出来，没${verb}：${torn}`);
   if (is.deck && fresh.some(([kind]) => kind === "empty")) checkLeft(is.deck.config, shownIn(is.deck) as [boolean, readonly string[] | null][]);

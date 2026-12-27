@@ -25,7 +25,7 @@ import { layoutIn, leftOver, movedPages, namesUsed, newPage, pagesLabel, pagesNo
 import { type Cut, CUT, cutOf, type Cuts, CUTS, type Files, inverse, neighbours, PAGE, type Patch, PATCH, spliced, staysOn, STEP, type Step, type Touch, turned as turnedCut, type Varied } from "./patch.ts";
 import { isLines, rowIn, rowOut, shiftOf, spansIn, strayed, tearsSpan, type Trail } from "./rows.ts";
 import { json, leaf, list, maybe, number, object, oneOf, raw, rule, type Shaped, source, text, textOrNull } from "./shape.ts";
-import { chartFlaws, flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts";
+import { flawsOf, flawsTurned, mustStand, stateNow, swapped } from "./stands.ts";
 import { stayed } from "./stayed.ts";
 import { movedWhole, remarked, sectionName } from "./sections.ts";
 import { STYLES } from "./style.ts";
@@ -354,6 +354,15 @@ const placeOn = (page: string | undefined, layout: string | undefined, block: st
 function touchesIn(c: Change): readonly Touch[] {
   const page = c.file === DECK_FILE ? undefined : keyInHistory(c.file);
   return patchIn(c)?.touches ?? c.steps.map(step => ({ page, layout: c.layout, block: wholeId(step) ?? c.block, step }));
+}
+
+function heldBy(c: Change, forward: boolean): Json[] {
+  const side = forward ? "new" : "old", bodies = [c.pages?.body, ...Object.values(patchIn(c)?.pages?.bodies ?? {})];
+  return [
+    ...touchesIn(c).map(({ block, step: { key, [side]: value = null } }) => (key === undefined ? value : { id: block, [key]: value })),
+    ...bodies.flatMap(text => (text === undefined ? [] : [parsed(text)])),
+    c.sheet?.body ?? null,
+  ];
 }
 
 export type Trails = (place: string) => Trail | undefined;
@@ -1725,14 +1734,14 @@ function clashOf(book: Book, verb: string): (t: Touch) => string {
 type Beside = { made: ReadonlySet<string>; gone: string[]; uses: [page: string, n: number][] };
 type Turn = { home: string; docs?: Doc[]; beside?: Beside; exact?: (doc: Doc) => string; list?: readonly Placed[]; names?: readonly string[]; files?: Files; touches?: Touch[] };
 
-function land(root: string, shown: Shown, history: History, { home, docs = [], beside = { made: new Set(), gone: [], uses: [] }, exact = d => patchForge(d.text, d.raw), list, names, files = [] }: Turn, known: readonly string[] | undefined, verb: string): Rewound & { cuts: Cuts } {
+function land(root: string, shown: Shown, history: History, { home, docs = [], beside = { made: new Set(), gone: [], uses: [] }, exact = d => patchForge(d.text, d.raw), list, names, files = [] }: Turn, known: readonly string[] | undefined, verb: string, held: Json = []): Rewound & { cuts: Cuts } {
   const again = (path: string) => new Conflict(`${path} 在这之后又改过了，${verb}不了。先把它改回去，或者不${verb}这一条`);
   const late = movedOn(root, files);
   if (late) throw again(late);
   const now = stateNow(root), made = (list ?? []).filter(p => p.text !== undefined), next = swapped(now, files);
   docs = [...docs, ...aligned(root, docs, shown).filter(d => !files.some(f => f.path === d.file) && !beside.gone.includes(d.file))];
   const raws = new Map([...next.raws, ...docs.map(d => [d.file, d.raw] as const), ...made.map(p => [p.file, parseRaw(p.text!, p.file)] as const)]);
-  mustStand(now, { ...next, raws, pages: list?.map(p => p.file) ?? next.pages }, known ?? [], verb);
+  mustStand(now, { ...next, raws, pages: list?.map(p => p.file) ?? next.pages }, known ?? [], verb, held);
   const later = swapFiles(root, files);
   if (later) throw again(later);
   const texts = docs.map(exact), revs = Object.fromEntries(docs.map((d, k) => [d.file, store(root, d, shown, texts[k])]));
@@ -1846,7 +1855,7 @@ export function askStands(root: string, asked: Asked): boolean {
 }
 
 function askTurnedBack(root: string, shown: Shown, asked: Asked, who: string): Done {
-  const { history, here, file, change, back, turn } = askTurn(root, asked, who), { rev, cuts, ...wrote } = land(root, shown, history, turn, back.flaws, "撤销");
+  const { history, here, file, change, back, turn } = askTurn(root, asked, who), { rev, cuts, ...wrote } = land(root, shown, history, turn, back.flaws, "撤销", heldBy(change, true));
   back.touches = turn.touches ?? back.touches;
   settle(change, true, here, { cuts, pages: wrote.pages });
   change.file = wrote.moves?.[file] ?? file;
@@ -1894,8 +1903,8 @@ function sameBodies(root: string, c: Change, verb: string): void {
 const filesOf = (c: Change): Files => [...(patchIn(c)?.files ?? []), ...(c.pages?.photo === undefined ? [] : [{ path: c.pages.photo, old: null, new: null }])];
 
 function turnedOver(root: string, shown: Shown, history: History, c: Change, forward: boolean, trails?: Trails): ReturnType<typeof land> {
-  const verb = forward ? "重做" : "撤销", patch = patchIn(c), exact = putBack(c.cuts ?? [], forward), seat = { ...c, file: seatsNow(root).of(c) }, then = c.op === "chart" ? c.steps.flatMap(s => chartFlaws(c.file === DECK_FILE ? "" : keyInHistory(seat.file), s.lang, c.block, (forward ? s.new : s.old) as Raw)) : [];
-  const to = (turn: Turn) => land(root, shown, history, turn, [...(c.flaws ?? patch?.flaws ?? []), ...then], verb);
+  const verb = forward ? "重做" : "撤销", patch = patchIn(c), exact = putBack(c.cuts ?? [], forward), seat = { ...c, file: seatsNow(root).of(c) }, held = heldBy(c, forward);
+  const to = (turn: Turn) => land(root, shown, history, turn, c.flaws ?? patch?.flaws, verb, held);
   if (c.rename) {
     const [was, now] = forward ? [c.rename.was, c.layout!] : [c.layout!, c.rename.was];
     return to({ home: DECK_FILE, docs: renameIn([load(root, { file: DECK_FILE }, shown), ...pagesOf(root, shown)], was, now, c.rename.from, forward, verb), exact });

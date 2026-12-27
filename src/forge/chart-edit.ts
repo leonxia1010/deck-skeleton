@@ -151,6 +151,11 @@ export function whyWrong(chart: Raw | null, known: ReadonlySet<string>): string 
   const view = readChart(chart);
   return view && said(view, freshIn(view, known));
 }
+const UNDRAWN: readonly Rule[] = [PASSED.max, PASSED.min, "negative"];
+export function whyUndrawn(chart: Raw | null): string[] {
+  const view = readChart(chart);
+  return view ? UNDRAWN.flatMap(rule => said(view, faultsOf(view).filter(fault => fault.rule === rule)) ?? []) : [];
+}
 export const whyCut = (view: View): string | null => said(view, faultsOf(view).filter(({ rule }) => rule === PASSED.min || rule === PASSED.max));
 
 export function whyNotChart(chart: Raw | null, edit: ChartEdit): string | null {
