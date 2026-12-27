@@ -31,7 +31,7 @@ import { movedWhole, remarked, sectionName } from "./sections.ts";
 import { STYLES } from "./style.ts";
 import { isTransition, TRANSITION_NAMES, transitionName } from "./transition.ts";
 import { blockFaults, posterFault } from "./uses.ts";
-import { align, bodiesOf, dropBodies, type Group, groupOf, groupsNow, isShared, keyAt, pageOf, placeAt, putBodies, recordFiles, type Uses, usesNow, variantFile, variantFiles, variantIn, writeUse } from "./variants.ts";
+import { align, bodiesOf, dropBodies, type Group, groupOf, groupsNow, isShared, keyAt, keyOf, pageOf, placeAt, placeOfKey, putBodies, recordFiles, type Uses, usesNow, variantFile, variantFiles, variantIn, writeUse } from "./variants.ts";
 import { onDisk } from "./webfile.ts";
 
 const OPS = ["text", "bbox", "line", "fill", "set", "image", "add", "paste", "delete", "para-add", "para-del", "para-move", "row-add", "row-del", "row-move", "chart", "layout", "transition", "rename", "layout-add", "layout-copy", "layout-del", "page-add", "page-copy", "page-del", "page-order", "page-hide", "page-show", "page-section", "for", "page-for", "notes", "look", "variant-add", "variant-use", "variant-del"] as const;
@@ -1662,6 +1662,16 @@ function parsed(text: string): Raw | null {
 
 export const bookNow = (root: string): Book => bookOf(sourceTexts(root), usesNow(root));
 export const pageIn = (book: Book, name: string): Doc | undefined => [...book.values()].find(d => d.key && !variantIn(d.file) && pageName(d.file) === name);
+
+export const variantOf = (doc: Doc): number => variantIn(doc.file)?.n ?? (doc.key === keyOf(pageOf(doc.file), 1) ? 1 : placeOfKey(doc.key)!.n);
+
+export function reseat(book: Book, page: string, to: number): void {
+  const old = pageIn(book, page)!, next = book.get(keyOf(page, to))!, moved = (doc: Doc, file: string): Doc => ({ ...doc, file, part: partOf({ file }) });
+  align(old.raw, next.raw);
+  const docs = [...book.values()].map(doc => (doc === old ? moved(next, old.file) : doc === next ? moved(old, variantFile(page, variantOf(old))) : doc));
+  book.clear();
+  for (const doc of docs) book.set(doc.key, doc);
+}
 
 export function docFor(book: Book, { page = "", block, step }: Touch): Doc | undefined {
   const doc = book.get(page);

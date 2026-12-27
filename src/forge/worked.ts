@@ -5,7 +5,7 @@ import { BrokenFile } from "../deck/error.ts";
 import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
-import { apply, type Book, bookOf, type Change, type Doc, docFor, type History, historyIn, HISTORY, JOINABLE, onTop, pageIn, parseRaw, partOf, patchIn, renameIn, rewindSheet, sourceTexts, takeOut, touch, type Trails, trailsIn } from "./edit.ts";
+import { apply, type Book, bookOf, type Change, type Doc, docFor, type History, historyIn, HISTORY, JOINABLE, onTop, pageIn, parseRaw, partOf, patchIn, renameIn, reseat, rewindSheet, sourceTexts, takeOut, touch, type Trails, trailsIn } from "./edit.ts";
 import { patchForge } from "./format.ts";
 import { numberedPages } from "./pages.ts";
 import { cutOf, inverse, PAGE, type Patch, type Touch, touchesOf, wholeKeys } from "./patch.ts";
@@ -73,9 +73,7 @@ function turnVariant(book: Book, { op, file, variants }: Change, forward: boolea
   }
   const [was, now] = forward ? [from!, n] : [n, from!], [old, next] = [book.get(keyOf(page, was)), book.get(keyOf(page, now))];
   if (!old || !next || !onPage(old)) throw new Conflict("");
-  const seat = old.file, moved = (doc: Doc, to: string) => book.set(doc.key, { ...doc, file: to, part: partOf({ file: to }) });
-  moved(old, variantFile(page, was));
-  moved(next, seat);
+  reseat(book, page, now);
 }
 
 function replay(book: Book, c: Change, forward: boolean, trails?: Trails): void {
