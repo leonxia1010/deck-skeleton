@@ -762,7 +762,7 @@ export function reload(file) {
   return get('api/page?file=' + encodeURIComponent(file)).finally(function () { reading--; }).then(function (res) {
     if (res.code !== 200) return res.body.error;
     if (sending) { held[file] = 1; return; }
-    apply(res.body, at);
+    return Promise.resolve(apply(res.body, at)).then(function () {});
   });
 }
 
