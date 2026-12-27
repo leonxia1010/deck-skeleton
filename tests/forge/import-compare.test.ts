@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pixels } from "../png.ts";
 import { office, REPO, running, skipping, spawn, tempDir, until } from "../harness.ts";
 import { FORGE_CLI, importDeck } from "../roundtrip.ts";
-import { editTemplate, emu, makeTemplate } from "../template.ts";
+import { editTemplate, emu, makeTemplate, manyLayouts } from "../template.ts";
 
 const OFFICE = office();
 const SKIP = skipping("import-compare.test.ts", { 真的对照: OFFICE ? "" : "这台电脑上没有 LibreOffice" });
@@ -33,6 +33,17 @@ const lossy = () => editTemplate(makeTemplate(), {
   "ppt/slideLayouts/slideLayout4.xml": alone(hatched(71, [100, 100, 400, 200])),
 });
 
+function drawsFirst(dir: string, layouts: number): string {
+  const fake = join(dir, "fake.ts");
+  writeFileSync(fake, `#!/usr/bin/env bun
+import { writePng } from "${join(REPO, "src", "forge", "png.ts")}";
+const files = process.argv.filter(arg => arg.endsWith(".pptx")), out = process.argv[process.argv.indexOf("--outdir") + 1], black = writePng({ width: 1920, height: 1080, rgb: new Uint8Array(1920 * 1080 * 3) });
+for (const file of files.slice(0, ${layouts * 2})) await Bun.write(out + "/" + file.replace(".pptx", ".png"), black);
+await Bun.write("${join(dir, "drawn")}", "");
+`, { mode: 0o755 });
+  return fake;
+}
+
 describe("没有能用的 LibreOffice", () => {
   test("SOFFICE 指的程序不存在：清单最后说没对照过，导入照样成功", () => {
     const { code, err, lines } = imported(deck(), "/没有这个程序");
@@ -57,16 +68,21 @@ describe("没有能用的 LibreOffice", () => {
   });
 
   test("只有一个版式没出图：别的照样对照，清单点名没对照的那个", () => {
-    const dir = deck(), fake = join(dir, "fake.ts");
-    writeFileSync(fake, `#!/usr/bin/env bun
-import { writePng } from "${join(REPO, "src", "forge", "png.ts")}";
-const files = process.argv.filter(arg => arg.endsWith(".pptx")), out = process.argv[process.argv.indexOf("--outdir") + 1];
-for (const file of files.slice(0, -1)) await Bun.write(out + "/" + file.replace(".pptx", ".png"), writePng({ width: 1920, height: 1080, rgb: new Uint8Array(1920 * 1080 * 3) }));
-`, { mode: 0o755 });
-    const { code, lines } = imported(dir, fake);
+    const dir = deck(), { code, lines } = imported(dir, drawsFirst(dir, 10));
     expect(code).toBe(0);
     expect(lines.at(-2)).toBe("和原模板对照过：10 个版式，都对得上");
     expect(lines.at(-1)).toMatch(/^　版式「Vertical Title and Text」没对照过：LibreOffice 没出图（.+）$/);
+  });
+
+  test("版式很多的模板：开始对照之前就写明有几个版式、大约要几分钟", async () => {
+    const dir = deck(manyLayouts(120)), stuck = join(dir, "stuck.sh");
+    writeFileSync(stuck, "#!/bin/sh\nexec sleep 300\n", { mode: 0o755 });
+    const proc = Bun.spawn([process.execPath, FORGE_CLI, "import-template", "base.pptx"], { cwd: dir, env: { ...process.env, SOFFICE: stuck, TMPDIR: tempDir("forge-compare-tmp-") }, stdout: "pipe", stderr: "ignore" });
+    let said = "";
+    for await (const part of proc.stdout.pipeThrough(new TextDecoderStream())) if ((said += part).includes("正在和原模板对照")) break;
+    proc.kill("SIGTERM");
+    await proc.exited;
+    expect(said).toMatch(/正在和原模板对照 120 个版式，大约要 [2-9] 分钟…/);
   });
 
   test("对照到一半按 Ctrl+C：出图的程序停掉，不留临时文件，稿子已经导入好了", async () => {
@@ -86,7 +102,8 @@ describe.skipIf(!!SKIP.真的对照)("用本机的 LibreOffice 对照", () => {
   test("读对的模板：清单最后一行是都对得上，稿子里自己加的块不算差别，不留图也不留临时文件", () => {
     const dir = deck(), { code, err, lines, left } = imported(dir, OFFICE!);
     expect([code, err]).toEqual([0, ""]);
-    expect(lines.slice(-2)).toEqual(["正在和原模板对照，约十几秒…", "和原模板对照过：11 个版式，都对得上"]);
+    expect(lines.at(-2)).toMatch(/^正在和原模板对照 11 个版式，大约要 \d+ 秒…$/);
+    expect(lines.at(-1)).toBe("和原模板对照过：11 个版式，都对得上");
     expect(existsSync(join(dir, IMAGES)) ? readdirSync(join(dir, IMAGES)).filter(name => name.endsWith(".png")) : []).toEqual([]);
     expect(left).toEqual([]);
   });

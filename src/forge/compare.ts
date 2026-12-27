@@ -32,6 +32,9 @@ const NAME_LENGTH = 40;
 const OFFICE_APP = "/Applications/LibreOffice.app/Contents/MacOS/soffice";
 const START_SECONDS = 60;
 const FILE_SECONDS = 3;
+const USUAL_START = 8;
+const USUAL_LAYOUT = 0.9;
+const USUAL_MASTER = 0.04;
 
 const GAP = 12;
 const GAP_GREY = 96;
@@ -49,6 +52,8 @@ export function findOffice(env: Readonly<Record<string, string | undefined>> = p
   if (env.SOFFICE) return Bun.which(env.SOFFICE);
   return Bun.which("soffice") ?? (existsSync(OFFICE_APP) ? OFFICE_APP : null);
 }
+
+export const secondsFor = (layouts: number, masters: number) => USUAL_START + layouts * (USUAL_LAYOUT + USUAL_MASTER * masters);
 
 function original(template: string, nth: number): Uint8Array {
   const { presentation } = openTemplate(template);

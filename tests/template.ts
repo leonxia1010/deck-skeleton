@@ -109,6 +109,23 @@ export function editTemplate(bytes: Uint8Array, edits: Edits, add: Readonly<Reco
   return zipSync(entries);
 }
 
+export function manyLayouts(count: number): Uint8Array {
+  const base = makeTemplate(), entries = unzipSync(base), text = (name: string) => strFromU8(entries[name]!);
+  const added = Array.from({ length: count - 11 }, (_, k) => k + 12), each = (write: (n: number) => string) => added.map(write).join("");
+  return editTemplate(
+    base,
+    {
+      "ppt/slideMasters/slideMaster1.xml": xml => swap(xml, "</p:sldLayoutIdLst>", `${each(n => `<p:sldLayoutId id="${2147484000 + n}" r:id="rId${n + 100}"/>`)}</p:sldLayoutIdLst>`),
+      "ppt/slideMasters/_rels/slideMaster1.xml.rels": xml => swap(xml, "</Relationships>", `${each(n => `<Relationship Id="rId${n + 100}" Type="${REL}/slideLayout" Target="../slideLayouts/slideLayout${n}.xml"/>`)}</Relationships>`),
+      "[Content_Types].xml": xml => swap(xml, "</Types>", `${each(n => `<Override PartName="/ppt/slideLayouts/slideLayout${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>`)}</Types>`),
+    },
+    Object.fromEntries(added.flatMap(n => [
+      [`ppt/slideLayouts/slideLayout${n}.xml`, swap(text("ppt/slideLayouts/slideLayout7.xml"), 'name="Blank"', `name="Blank ${n}"`)],
+      [`ppt/slideLayouts/_rels/slideLayout${n}.xml.rels`, text("ppt/slideLayouts/_rels/slideLayout7.xml.rels")],
+    ])),
+  );
+}
+
 export const NIGHT = "夜间内页";
 
 export function twoMasters(): Uint8Array {
