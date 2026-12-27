@@ -23,7 +23,7 @@ function countOf(wanted: string, group: Group): number {
 }
 
 export function variant(root: string, verb: Verb, wanted: string, which: string | undefined, by: string, say: (line: string) => void): void {
-  const { file, at } = pageAt(root, wanted), page = `第 ${at + 1} 页 ${pageName(file)}`, before = groupOf(root, file);
+  const { file, at } = pageAt(root, wanted), page = `第 ${at + 1} 页「${pageName(file)}」`, before = groupOf(root, file);
   if (verb === "list") {
     say(before.all.length === 1 ? `${page}只有一个方案` : `${page}有 ${before.all.length} 个方案`);
     for (const { n, file: held } of before.all) say(`  方案 ${n}  ${held}${n === before.use ? "  正在用" : ""}`);

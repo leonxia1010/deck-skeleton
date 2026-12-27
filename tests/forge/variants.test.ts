@@ -215,7 +215,7 @@ describe("动整页的时候方案跟着", () => {
     await two(deck);
     const before = inside(deck.dir), pages = await pagesIn(deck);
     await listOp(deck, { op: "page-order", file: STORES, value: [STORES, ...pages.filter(f => f !== STORES)], moved: [STORES] });
-    expect(forge(deck.dir, "variant", "1").out).toContain("第 1 页 stores有 2 个方案");
+    expect(forge(deck.dir, "variant", "1").out).toContain("第 1 页「stores」有 2 个方案");
     await undo(deck);
     expect(inside(deck.dir)).toEqual(before);
   }, repo), 60_000);
