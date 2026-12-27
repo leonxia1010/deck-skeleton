@@ -351,6 +351,45 @@ describe("AI 干活时用户从存档退回：退回带来的都算用户的，�
     expect(titleOf(deck, SECOND)).toBe("第二版");
   }, ownRepo), LONG);
 
+  async function listsAndTakesBack(deck: Service, ask: string, lines: string[], left: Record<string, unknown>): Promise<void> {
+    expect(reply(deck, ask)).toEqual(lines);
+    expect((await deck.call("GET", "/api/review")).body.ai.asks[0].left).toEqual([]);
+    await undoAsk(deck, ask);
+    expect(read(deck)).toEqual(left);
+  }
+
+  test("AI 改了正在用的方案 2，用户退回到还没有方案的时候：方案 2 上的字算 AI 的，撤销以后字回到原来，退回的页不动", () => Service.use(async deck => {
+    const then = await kept(deck), first = JSON.parse(deck.text(STORES));
+    await two(deck, 2);
+    const second = JSON.parse(deck.text(STORES)), ask = await taken(deck);
+    say(deck, STORES, "AI改的第二版");
+    await back(deck, then, "stores");
+    expect(titleOf(deck, SECOND)).toBe("AI改的第二版");
+    await listsAndTakesBack(deck, ask, ["stores 的方案 2 zh 块 title 改字：「第二版」→「AI改的第二版」"], { ...read(deck), "03-stores.forge": first, "stores~2.forge": second });
+  }, ownRepo), LONG);
+
+  for (const [what, add] of [
+    ["用命令", (deck: Service) => {
+      forge(deck, "variant", "add", "stores", "--by", "AI");
+      forge(deck, "variant", "use", "stores", "2", "--by", "AI");
+    }],
+    ["手写文件", (deck: Service) => {
+      writeFileSync(join(deck.dir, FIRST), deck.text(STORES));
+      writeFileSync(join(deck.dir, RECORD), '{"use":2}\n');
+    }],
+  ] as const) {
+    test(`AI ${what}加了方案 2 还换成用它，用户退回这一页：留下的方案 2 算 AI 加的，撤销以后只剩退回的页`, () => Service.use(async deck => {
+      const then = await kept(deck), first = read(deck);
+      say(deck, STORES, "后来改的");
+      const ask = await taken(deck);
+      add(deck);
+      say(deck, STORES, "AI第二版");
+      await back(deck, then, "stores");
+      expect(titleOf(deck, SECOND)).toBe("AI第二版");
+      await listsAndTakesBack(deck, ask, ["stores 加了方案 2"], first);
+    }, ownRepo), LONG);
+  }
+
   test("整份退回，两页换了方案，还多一页少一页", () => Service.use(async deck => {
     await two(deck, 2);
     await act(deck, "variant-add", undefined, "summary");
