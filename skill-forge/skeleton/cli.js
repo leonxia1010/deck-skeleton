@@ -30060,8 +30060,16 @@ class Pictures {
   waiting = new Map;
   missed = 0;
   why = "";
+  vouched = null;
   constructor(root = null) {
     this.root = root;
+  }
+  standing(root, name, bytes) {
+    const image = held(root, name);
+    if (!image)
+      return null;
+    this.vouched ??= new Set(vectorsIn(JSON.parse(readFileSync21(join16(root, DECK_FILE), "utf8"))).flatMap((v) => isRaw2(v) && typeof v.of === "string" && typeof v.file === "string" ? [`${v.of} ${v.file}`] : []));
+    return this.vouched.has(`${markOf(image.bytes)} ${name}.${metafileKind(bytes)}`) ? withOriginal(image, bytes) : image;
   }
   convert = (type, bytes, name) => {
     const kind = KINDS3[type], mark = basename8(name);
@@ -30075,7 +30083,7 @@ class Pictures {
       return waiting.meanwhile;
     const image = asIs(bytes) ?? (kind === "tiff" ? readTiff(bytes) : bytes.length > LARGEST ? `\u592A\u5927\u7684 ${kind} \u56FE\u7247\uFF08${Math.ceil(bytes.length / 1024 / 1024)} MB\uFF09` : readMetafile(bytes));
     if (typeof image === "object" && "ratio" in image) {
-      const meanwhile = this.root !== null && withOriginal(held(this.root, name), bytes) || `${kind} \u56FE\u7247`;
+      const meanwhile = this.root !== null && this.standing(this.root, name, bytes) || `${kind} \u56FE\u7247`;
       this.waiting.set(mark, { kind, drawing: image, meanwhile });
       return meanwhile;
     }
@@ -30101,10 +30109,10 @@ class Pictures {
         this.why = `LibreOffice \u6CA1\u51FA\u56FE\uFF08${made.why}\uFF09\u3002\u518D\u5BFC\u5165\u4E00\u6B21\u8BD5\u8BD5`;
     }
     for (const [mark, { kind, drawing, meanwhile }] of waiting) {
-      const image = images.get(mark) ?? meanwhile;
-      if (image === meanwhile && typeof image === "string")
+      const fresh = images.get(mark);
+      if (fresh === undefined && typeof meanwhile === "string")
         this.missed++;
-      this.known.set(mark, image === "empty" ? `LibreOffice \u753B\u4E0D\u51FA\u6765\u7684 ${kind} \u56FE\u7247` : typeof image === "string" ? image : withOriginal(image, drawing.bytes));
+      this.known.set(mark, fresh === undefined ? meanwhile : fresh === "empty" ? `LibreOffice \u753B\u4E0D\u51FA\u6765\u7684 ${kind} \u56FE\u7247` : withOriginal(fresh, drawing.bytes));
     }
     return images.size > 0;
   }
@@ -30166,6 +30174,7 @@ function converting(root, converted) {
     return read;
   };
 }
+var vectorsIn = (node) => Array.isArray(node) ? node.flatMap(vectorsIn) : isRaw2(node) ? Object.entries(node).flatMap(([key, v]) => key === ORIGINAL ? [v] : vectorsIn(v)) : [];
 function withOriginal(image, bytes) {
   const kind = metafileKind(bytes);
   return image && kind ? { ...image, original: { kind, bytes } } : image;
@@ -30351,7 +30360,7 @@ var withoutOriginals = (blocks) => blocks.map(({ vector: _, ...b }) => Array.isA
 function untouched(deck, template) {
   const { presentation } = openTemplate(template, converting(deck.root, deck.converted));
   const theme = themeOf(presentation, deck.langs);
-  const slots = new Map(listed4(presentation).filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement).every((shape) => nonVisual(shape).hidden)).map(([layout, from]) => [refKey(from), [true, ...swapOn(presentation, layout.part) ? [false] : []].map((mapped) => layoutPiece(presentation, layout, from, theme, mapped)).filter((p) => !p.repainted).flatMap((p) => [p, { ...p, blocks: withoutOriginals(p.blocks) }])]));
+  const slots = new Map(listed4(presentation).filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement).every((shape) => nonVisual(shape).hidden)).map(([layout, from]) => [refKey(from), [true, ...swapOn(presentation, layout.part) ? [false] : []].map((mapped) => layoutPiece(presentation, layout, from, theme, mapped)).filter((p) => !p.repainted)]));
   const same = (layer, p) => isDeepStrictEqual5([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map((l) => bareIds(layer.blocks.get(l)))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
   return [...deck.layouts].flatMap(([name, layer]) => layer.from && slots.get(refKey(layer.from))?.some((p) => same(layer, p)) ? [name] : []);
 }
