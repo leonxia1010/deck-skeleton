@@ -141,18 +141,22 @@ describe.skipIf(!!SKIP.Export)("Export", () => {
     expect((await s.get("/api/check?version=客户&lang=zh-Hans")).status).toBe(400);
   });
 
-  test("没分内外的稿子只有带讲稿、不带讲稿两项，各出的文件名对", async () => {
+  test("没分内外的稿子只有带讲稿、不带讲稿两项", async () => {
     await using deck = newDeck();
-    const s = await deck.serve();
-    expect(await whoInDialog(deck, s)).toEqual(["带讲稿", "不带讲稿"]);
-    for (const format of ["html", "pptx", "pdf"]) {
+    expect(await whoInDialog(deck, await deck.serve())).toEqual(["带讲稿", "不带讲稿"]);
+  });
+
+  for (const format of ["html", "pptx", "pdf"]) {
+    test(`没分内外的稿子导出 ${format}：带讲稿、不带讲稿各出的文件名对`, async () => {
+      await using deck = newDeck();
+      const s = await deck.serve();
       const talk = await exported(s, "presenter", format), bare = await exported(s, "external", format);
       expect([talk.name, talk.onlyOurs]).toEqual([`稿子-presenter.${format}`, format !== "pdf"]);
       expect([bare.name, bare.onlyOurs]).toEqual([`稿子.${format}`, false]);
-      expect([format, contentOf(talk.file).includes(NOTES)]).toEqual([format, format !== "pdf"]);
+      expect(contentOf(talk.file).includes(NOTES)).toBe(format !== "pdf");
       expect(contentOf(bare.file)).not.toContain(NOTES);
-    }
-  });
+    });
+  }
 
   test("在访达里显示的是刚导出的那个文件", async () => {
     await using deck = newDeck();
