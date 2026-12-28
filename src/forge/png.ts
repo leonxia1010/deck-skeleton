@@ -1,11 +1,13 @@
 import { unzlibSync, zlibSync } from "fflate";
 
 export type Picture = Readonly<{ width: number; height: number; rgb: Uint8Array }>;
+export type Clear = Readonly<{ width: number; height: number; rgba: Uint8Array }>;
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const CHANNELS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 const TRUECOLOR = 2;
 const PALETTE = 3;
+const WITH_ALPHA = 6;
 
 function paeth(left: number, up: number, corner: number): number {
   const guess = left + up - corner, [a, b, c] = [Math.abs(guess - left), Math.abs(guess - up), Math.abs(guess - corner)] as const;
@@ -52,11 +54,12 @@ function chunk(kind: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-export function writePng({ width, height, rgb }: Picture): Uint8Array {
-  const head = new Uint8Array(13), view = new DataView(head.buffer), stride = width * 3, raw = new Uint8Array((stride + 1) * height);
+export function writePng(picture: Picture | Clear): Uint8Array {
+  const { width, height } = picture, [pixels, kind] = "rgba" in picture ? [picture.rgba, WITH_ALPHA] as const : [picture.rgb, TRUECOLOR] as const;
+  const head = new Uint8Array(13), view = new DataView(head.buffer), stride = width * CHANNELS[kind]!, raw = new Uint8Array((stride + 1) * height);
   view.setUint32(0, width);
   view.setUint32(4, height);
-  head.set([8, 2], 8);
-  for (let y = 0; y < height; y++) raw.set(rgb.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
+  head.set([8, kind], 8);
+  for (let y = 0; y < height; y++) raw.set(pixels.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
   return Uint8Array.from(Buffer.concat([Uint8Array.from(SIGNATURE), chunk("IHDR", head), chunk("IDAT", zlibSync(raw)), chunk("IEND", new Uint8Array())]));
 }

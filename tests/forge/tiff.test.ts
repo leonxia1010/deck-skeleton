@@ -299,8 +299,8 @@ describe("模板怎么导入的，转 PPTX 时就怎么读", () => {
 
   test("deck.forge 记下导入时转过哪几种图片；手写坏了会说", () => {
     const { dir, raw } = templated(branded("p.tif", sample()));
-    expect(raw.converted).toEqual(["tiff"]);
-    expect(readDeck(importDeck(album({ "p.tif": sample() })).dir).converted).toEqual(["tiff"]);
+    expect(raw.converted).toContain("tiff");
+    expect(readDeck(importDeck(album({ "p.tif": sample() })).dir).converted).toContain("tiff");
     writeDeck(dir, { ...raw, converted: "tiff" });
     const done = forge(dir, "build");
     expect(done.code).not.toBe(0);
@@ -337,7 +337,7 @@ describe("模板怎么导入的，转 PPTX 时就怎么读", () => {
     writeDeck(dir, raw);
     expect(forge(dir, "import-template", "base.pptx", "--replace").code).toBe(0);
     const now = readDeck(dir);
-    expect(now.converted).toEqual(["tiff"]);
+    expect(now.converted).toContain("tiff");
     expect(now.layouts[BRAND].zh.filter((b: Raw) => b.keep === 71 || b.from === 71)).toMatchObject([{ from: 71, image: `assets/master/${digest(image)}.png`, bbox: box }]);
   });
 

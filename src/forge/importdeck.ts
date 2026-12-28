@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { WORD_CHARS } from "../deck/chars.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
+import type { Convert } from "../pptx/layer.ts";
 import { find, findAll } from "../pptx/oxml.ts";
 import { NS, type PartName, REL } from "../pptx/package.ts";
 import { Presentation } from "../pptx/presentation.ts";
@@ -13,7 +14,6 @@ import { formatForge } from "./format.ts";
 import { listed, refKey, themeOf } from "./import.ts";
 import { TRANSITIONS } from "./motion.ts";
 import { writePages } from "./pages.ts";
-import { converting } from "./pictures.ts";
 import { startsIn } from "./sections.ts";
 
 const NAME_LENGTH = 24;
@@ -42,10 +42,14 @@ export function reading<T>(given: string, what: string, read: () => T): T {
   try {
     return read();
   } catch (cause) {
-    if (plainMessage(cause) !== null) throw cause;
-    const why = cause instanceof Damaged ? cause.message : `${what}的内容断了或者写坏了`;
-    throw new DeckError(`打不开原稿 ${given}：${why}。${REPAIR}`, { cause });
+    throw unread(given, what, cause);
   }
+}
+
+export function unread(given: string, what: string, cause: unknown): unknown {
+  if (plainMessage(cause) !== null) return cause;
+  const why = cause instanceof Damaged ? cause.message : `${what}的内容断了或者写坏了`;
+  return new DeckError(`打不开原稿 ${given}：${why}。${REPAIR}`, { cause });
 }
 
 const starts = (bytes: Uint8Array, head: readonly number[]) => head.every((byte, k) => bytes[k] === byte);
@@ -69,10 +73,10 @@ function stranger(bytes: Uint8Array): string {
   }
 }
 
-function open(path: string, given: string): Presentation {
+export function openSource(path: string, given: string, convert: Convert): Presentation {
   const bytes = readFileSync(path);
   try {
-    return Presentation.open(bytes, path, converting());
+    return Presentation.open(bytes, path, convert);
   } catch (cause) {
     throw new DeckError(`打不开原稿 ${given}：${stranger(bytes)}`, { cause });
   }
@@ -106,8 +110,7 @@ function checkSlide(presentation: Presentation, part: PartName | undefined, wher
   return part;
 }
 
-export function readSource(path: string, given: string, lang: string): Source {
-  const presentation = open(path, given);
+export function readSource(presentation: Presentation, given: string, lang: string): Source {
   reading(given, "母版和版式", () => checkShell(presentation));
   const parts = slideParts(presentation);
   if (!parts.length) throw new DeckError(`原稿 ${given} 里一页都没有。只要它的母版和版式，先新建稿子，再跑 import-template`);

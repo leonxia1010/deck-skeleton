@@ -7,8 +7,9 @@ import { EMU_PER_PT } from "../pptx/oxml.ts";
 import { build } from "./build.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
 import { formatForge } from "./format.ts";
-import { importTemplate } from "./import.ts";
-import { importSlides, layoutsOnPages, reading, readSource, type Source } from "./importdeck.ts";
+import { importTemplate, readLayers } from "./import.ts";
+import { importSlides, layoutsOnPages, openSource, reading, readSource, type Source, unread } from "./importdeck.ts";
+import { Pictures } from "./pictures.ts";
 
 const NEW_USAGE = "用法：bun <技能目录>/skeleton/cli.js new <稿子目录> [--title 标题] [--langs zh,en] [--from 原稿.pptx]";
 const SHELL_DIR = "assets/tpl";
@@ -60,9 +61,12 @@ export async function create(skill: string, argv: string[]): Promise<void> {
     if (langs !== null && langs.length > 1) throw new UsageError(`${NEW_USAGE}\n从 PPTX 导入的稿子只有一种语言，--langs 只写它的那一种，如 --langs en`);
     const lang = langs?.[0] ?? "zh", given = values.from, source = resolve(given);
     if (!existsSync(source) || !statSync(source).isFile()) throw new DeckError(`找不到原稿：${given}`);
-    const read = readSource(source, given, lang);
+    const pictures = new Pictures(), presentation = openSource(source, given, pictures.convert);
+    let read = readSource(presentation, given, lang);
+    reading(given, "母版和版式", () => readLayers(presentation, [lang]));
+    if (await pictures.draw(line => console.log(line))) read = readSource(presentation, given, lang);
     const compare = await allOrNothing(deck, async () => {
-      const made = importDeck(skill, deck, title, lang, source, given, read);
+      const made = await importDeck(skill, deck, title, lang, source, given, read, pictures);
       await started(skill, deck, `从 PPTX 导入 ${made.pages} 页`);
       return made.compare;
     });
@@ -89,7 +93,7 @@ async function started(skill: string, deck: string, what: string): Promise<void>
   run(["git", "commit", "-q", "-m", `建稿：骨架 ${versionOf(skill)}，${what}`], deck);
 }
 
-function importDeck(skill: string, deck: string, title: string, lang: string, source: string, given: string, read: Source): { pages: number; compare: () => Promise<void> } {
+async function importDeck(skill: string, deck: string, title: string, lang: string, source: string, given: string, read: Source, pictures: Pictures): Promise<{ pages: number; compare: () => Promise<void> }> {
   const [width, height] = read.presentation.slideSize().map(size => size / EMU_PER_PT) as [number, number];
   const shell = join(deck, SHELL_DIR, basename(source));
   mkdirSync(join(deck, SHELL_DIR), { recursive: true });
@@ -97,8 +101,12 @@ function importDeck(skill: string, deck: string, title: string, lang: string, so
   copySkeleton(skill, deck);
   writeFileSync(join(deck, "deck.json"), JSON.stringify({ title }, null, 2) + "\n");
   writeFileSync(join(deck, DECK_FILE), formatForge({ schema: "deck.v1", width, height, langs: [lang] }));
-  const template = reading(given, "母版和版式", () => importTemplate(deck, shell, false, line => console.log(line.replaceAll(`${deck}/`, "")), true));
-  return { pages: importSlides(deck, read, template.notes), compare: () => template.compare(layoutsOnPages(read)) };
+  const template = await importTemplate(deck, shell, false, pictures, line => console.log(line.replaceAll(`${deck}/`, "")), true).catch(cause => {
+    throw unread(given, "母版和版式", cause);
+  });
+  const pages = importSlides(deck, read, template.notes);
+  for (const line of pictures.left()) console.log(line);
+  return { pages, compare: () => template.compare(layoutsOnPages(read)) };
 }
 
 export async function upgrade(skill: string, argv: string[]): Promise<void> {

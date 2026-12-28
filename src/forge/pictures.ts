@@ -1,19 +1,121 @@
-import type { Convert, LayerImage } from "../pptx/layer.ts";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { type Convert, type LayerImage, WEB_IMAGES } from "../pptx/layer.ts";
 import { TooLargeError, tiffToPng } from "../pptx/raster.ts";
 import { ValueError } from "../python.ts";
+import { draw, drawn, findOffice, inWorkDir, LONG_WAIT, spoken } from "./compare.ts";
+import { type Drawing, fromPair, PAIR_SIZE, pairOf, readMetafile } from "./metafile.ts";
 
-export const CONVERTED: readonly string[] = ["tiff"];
-const KINDS: Readonly<Record<string, string>> = { "image/tiff": "tiff" };
+export const CONVERTED: readonly string[] = ["tiff", "emf", "wmf"];
+const KINDS: Readonly<Record<string, string>> = { "image/tiff": "tiff", "image/x-emf": "emf", "image/emf": "emf", "image/x-wmf": "wmf", "image/wmf": "wmf" };
+const LARGEST = 32 * 1024 * 1024;
+const QUIET_SECONDS = 90;
+const MOST_FAILURES = 5;
+const USUAL_START = 8;
+const USUAL_FILE = 1.5;
 
-export function converting(converted: readonly string[] = CONVERTED): Convert {
+type Say = (line: string) => void;
+type Waiting = Readonly<{ kind: string; drawing: Drawing; meanwhile: LayerImage | string }>;
+
+export class Pictures {
+  private readonly known = new Map<string, LayerImage | string>();
+  private readonly waiting = new Map<string, Waiting>();
+  private missed = 0;
+  private why = "";
+
+  constructor(private readonly root: string | null = null) {}
+
+  readonly convert: Convert = (type, bytes, name) => {
+    const kind = KINDS[type], mark = basename(name);
+    if (!kind) return null;
+    const known = this.known.get(mark);
+    if (known !== undefined) return known;
+    const waiting = this.waiting.get(mark);
+    if (waiting) return waiting.meanwhile;
+    const image = asIs(bytes) ?? (kind === "tiff" ? readTiff(bytes) : bytes.length > LARGEST ? `太大的 ${kind} 图片（${Math.ceil(bytes.length / 1024 / 1024)} MB）` : readMetafile(bytes));
+    if (typeof image === "object" && "ratio" in image) {
+      const meanwhile = (this.root !== null && held(this.root, name)) || `${kind} 图片`;
+      this.waiting.set(mark, { kind, drawing: image, meanwhile });
+      return meanwhile;
+    }
+    const settled = image === "empty" ? `空的 ${kind} 图片` : image === "strange" ? `读不了的 ${kind} 图片` : image;
+    this.known.set(mark, settled);
+    return settled;
+  };
+
+  async draw(say: Say): Promise<boolean> {
+    const waiting = new Map(this.waiting);
+    this.waiting.clear();
+    if (!waiting.size) return false;
+    const office = findOffice();
+    let images: ReadonlyMap<string, LayerImage | "empty"> = new Map();
+    if (!office) this.why = "这台电脑上没有 LibreOffice。装了以后再导入一次就会搬";
+    else {
+      const wait = USUAL_START + waiting.size * USUAL_FILE;
+      say(`正在把 ${waiting.size} 张 EMF、WMF 图片画成 PNG，大约要 ${spoken(wait)}…${wait > LONG_WAIT ? "不想等就按 Ctrl+C 停掉，这次就不导入" : ""}`);
+      const made = await drawAll(office, waiting);
+      images = made.images;
+      if (made.why) this.why = `LibreOffice 没出图（${made.why}）。再导入一次试试`;
+    }
+    for (const [mark, { kind, meanwhile }] of waiting) {
+      const image = images.get(mark) ?? meanwhile;
+      if (image === meanwhile && typeof image === "string") this.missed++;
+      this.known.set(mark, image === "empty" ? `LibreOffice 画不出来的 ${kind} 图片` : image);
+    }
+    return images.size > 0;
+  }
+
+  left(): string[] {
+    return this.missed ? [`EMF、WMF 图片有 ${this.missed} 张没搬过来：${this.why}`] : [];
+  }
+}
+
+async function drawAll(office: string, waiting: ReadonlyMap<string, Waiting>): Promise<{ images: Map<string, LayerImage | "empty">; why: string | null }> {
+  return inWorkDir("deck-metafile-", async work => {
+    const images = new Map<string, LayerImage | "empty">(), blank: string[] = [];
+    let left = [...waiting.keys()], idle = 0, failures = 0;
+    for (const mark of left) {
+      await Bun.sleep(0);
+      writeFileSync(join(work, `${mark}.pptx`), pairOf(waiting.get(mark)!.drawing));
+    }
+    while (left.length) {
+      const folder = join(work, `run-${failures}`);
+      mkdirSync(folder);
+      const failed = await draw(office, folder, left.map(mark => join(work, `${mark}.pptx`)), PAIR_SIZE, QUIET_SECONDS, () => readdirSync(folder).length), missing: string[] = [];
+      for (const mark of left) {
+        await Bun.sleep(0);
+        const pair = drawn(join(folder, `${mark}.png`), PAIR_SIZE);
+        if (pair) images.set(mark, fromPair(pair, waiting.get(mark)!.drawing.ratio));
+        else missing.push(mark);
+      }
+      idle = missing.length === left.length ? idle + 1 : 0;
+      if (!images.size && (failed === null || left.length === 1) || idle === 2 || (failed !== null && ++failures === MOST_FAILURES)) return { images, why: failed ?? "跑完了，没写出图" };
+      blank.push(...missing.splice(0, failed === null ? missing.length : 1));
+      left = missing;
+    }
+    for (const mark of blank) images.set(mark, "empty");
+    return { images, why: null };
+  });
+}
+
+export function converting(root: string, converted: readonly string[]): Convert {
   const known = new Map<string, LayerImage | string>();
   return (type, bytes, name) => {
     const kind = KINDS[type];
     if (!kind || !converted.includes(kind)) return null;
-    const image = known.get(name) ?? readTiff(bytes);
+    if (kind !== "tiff") return held(root, name);
+    const image = known.get(name) ?? asIs(bytes) ?? readTiff(bytes);
     known.set(name, image);
     return image;
   };
+}
+
+function held(root: string, name: string): LayerImage | null {
+  for (const type of ["image/png", "image/jpeg"]) {
+    const file = join(root, `${name}.${WEB_IMAGES[type]}`);
+    if (existsSync(file)) return { type, bytes: readFileSync(file) };
+  }
+  return null;
 }
 
 function asIs(bytes: Uint8Array): LayerImage | null {
@@ -24,7 +126,7 @@ function asIs(bytes: Uint8Array): LayerImage | null {
 
 function readTiff(bytes: Uint8Array): LayerImage | string {
   try {
-    return asIs(bytes) ?? { type: "image/png", bytes: tiffToPng(bytes) };
+    return { type: "image/png", bytes: tiffToPng(bytes) };
   } catch (error) {
     if (!(error instanceof ValueError)) throw error;
     return error instanceof TooLargeError ? `太大的 tiff 图片（${error.message}）` : "读不了的 tiff 图片";
