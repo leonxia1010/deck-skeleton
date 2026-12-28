@@ -291,6 +291,8 @@ const CASES: Case[] = [
   { name: "模板在外面", files: () => settings({ pptx: { template: "../x.pptx" } }), where: "deck.json 里的 ../x.pptx", told: "模板 ../x.pptx 在稿子目录外面，带不过去。放进 assets/，改掉 deck.json 里的路径再打包" },
   { name: "模板在稿子目录里、不在 assets/ 里", files: () => settings({ pptx: { template: "x.pptx" } }), where: "deck.json 里的 x.pptx", told: "模板 x.pptx 不在 assets/ 里，带不过去。放进 assets/，改掉 deck.json 里的路径再打包" },
   { name: "字体在外面", files: () => settings({ fonts: [{ file: "/Library/Fonts/x.ttf", family: "X" }] }), where: "deck.json 里的 /Library/Fonts/x.ttf", told: "字体 /Library/Fonts/x.ttf 在稿子目录外面，带不过去。放进 assets/，改掉 deck.json 里的路径再打包" },
+  { name: "字体的粗细里藏着标签", files: () => settings({ fonts: [{ file: "assets/x.ttf", family: "X", weight: "400}</style><img src=x>" }] }), where: "deck.json 里的 400}</style><img src=x>", told: 'deck.json 里字体的 weight 写的 400}</style><img src=x> 不对，只用字母、数字和空格，如 "400"、"bold"，可变字体写范围，如 "400 700"。改好再打包' },
+  { name: "字体的正斜里藏着样式", files: () => settings({ fonts: [{ file: "assets/x.ttf", family: "X", style: "italic;src:url(x)" }] }), where: "deck.json 里的 italic;src:url(x)", told: 'deck.json 里字体的 style 写的 italic;src:url(x) 不对，只用字母、数字和空格，如 "normal"、"italic"、"oblique 10deg"。改好再打包' },
   { name: "网页图标带着标签", files: () => settings({ favicon: '"><script>' }), where: 'deck.json 里的 "><script>', told: '网页图标 "><script> 不在 assets/ 里，带不过去。放进 assets/，改掉 deck.json 里的路径再打包' },
   { name: "块没有 id", files: () => changed(STORES, raw => void delete raw.zh.blocks[0].id), where: `${STORES} 里没有 id 的块`, told: `第 3 页有个块没有 id，或者和别的块重了。在 ${STORES} 里给它写一个，再打包` },
   { name: "组里的块没有 id", files: () => changed(STORES, raw => void (raw.zh.blocks[0] = { id: "g", group: [{ tbox: "x" }] })), where: `${STORES} 里没有 id 的块`, told: `第 3 页有个块没有 id，或者和别的块重了。在 ${STORES} 里给它写一个，再打包` },
@@ -311,6 +313,11 @@ describe("稿子里的值也查：打包的人先听到，收到这种文件的�
     for (const [file, href] of [[COVER, "https://example.com"], [STORES, "mailto:a@example.com"], ["pages/04-sales.forge", "#next"], ["pages/05-next.forge", "HTTP://example.com"], ["pages/02-summary.forge", "tel:+862155550000"]] as const) changed(file, linked(href), files);
     changed(STORES, raw => void (raw.fr = { blocks: [{ tbox: "没有 id" }] }), files);
     changed("deck.json", raw => void Object.assign(raw, { output: "开店计划.html", pptx: { template: "assets/tpl/x.pptx" }, fonts: [{ file: "assets/x.ttf", family: "X" }], favicon: "assets/logo.svg" }), files);
+    expect(readParcel(forgedFrom(files)).manifest).toEqual(manifestOf(files));
+  });
+
+  test("字体名里写着标签，标题里写着占位：收下，画的时候它只是字", () => {
+    const files = changed("deck.json", raw => void Object.assign(raw, { title: "{{FONTS}}", fonts: [{ file: "assets/x.ttf", family: `x'}</style><img src=x>`, weight: 700, style: "oblique 10deg" }, { file: "assets/x.ttf", family: "Y", weight: "400 700" }] }));
     expect(readParcel(forgedFrom(files)).manifest).toEqual(manifestOf(files));
   });
 

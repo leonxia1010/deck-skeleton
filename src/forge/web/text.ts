@@ -1,3 +1,4 @@
+import { cssString } from "../../deck/css.ts";
 import type { SchemeRgb } from "../../pptx/theme.ts";
 import { isGradient } from "../../pptx/color.ts";
 import { type Context, get, margin as marginOf, OOXML_DEFAULT_MARGIN, textDefaults } from "../../pptx/context.ts";
@@ -25,14 +26,14 @@ const WRITING: Readonly<Record<string, string>> = { vert: "vertical-rl", cw: "ve
 const TURNED: Readonly<Record<string, string>> = { cw: "sideways", stacked: "upright" };
 const ROMAN: readonly (readonly [number, string])[] = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
 
-function family(name: string): string {
-  return `"${name.replaceAll('"', "")}"`;
+export function family(name: string, quote?: "'"): string {
+  return cssString(name.replace(/^"(.*)"$/s, "$1"), quote);
 }
 
 function faceList(style: Style, look: Look): string {
   const latin = style.font ?? look.latin;
   const ea = style.eaFont ?? look.ea;
-  return [latin, ea].filter(name => name).map(family).join(", ");
+  return [latin, ea].filter(name => name).map(name => family(name)).join(", ");
 }
 
 function fontCss(style: Style, look: Look, underline = false): string {

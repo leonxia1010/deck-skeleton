@@ -8,7 +8,7 @@ import { mergeStyle, parseSt, type Style } from "../../pptx/style.ts";
 import { formatNumber } from "../number-format.ts";
 import { type Part, placeholder, type Web } from "./blocks.ts";
 import { colorCss, escapeHtml, gradientStops, num, px } from "./paint.ts";
-import { DEFAULT_SIZE } from "./text.ts";
+import { DEFAULT_SIZE, family } from "./text.ts";
 
 type Series = Readonly<{ name: string; values: readonly (number | null)[]; format: string; spec: JsonObject }>;
 type Box = { left: number; top: number; right: number; bottom: number };
@@ -147,14 +147,14 @@ function fillOf(paint: Paint | null, fallback: string, draw: Draw, box: readonly
 function textSvg(text: Text, draw: Draw): void {
   const style = text.style;
   const color = style.color && !isGradient(style.color) ? colorCss(style.color) : "var(--tx1)";
-  const family = [style.font ?? draw.web.look.latin, style.eaFont ?? draw.web.look.ea].filter(Boolean).map(name => `'${name}'`).join(", ");
+  const families = [style.font ?? draw.web.look.latin, style.eaFont ?? draw.web.look.ea].filter(Boolean).map(name => family(name, "'")).join(", ");
   const attributes = [
     `x="${num(text.x)}"`,
     `y="${num(text.y)}"`,
     `text-anchor="${text.anchor}"`,
     `dominant-baseline="central"`,
     `font-size="${num(style.sizePt ?? DEFAULT_SIZE)}"`,
-    `font-family="${escapeHtml(family)}"`,
+    `font-family="${escapeHtml(families)}"`,
     `fill="${escapeHtml(color)}"`,
   ];
   if (style.bold) attributes.push(`font-weight="700"`);

@@ -7,6 +7,7 @@ import subsetFont from "subset-font";
 import { readIn } from "./assets.ts";
 import { DeckError } from "./error.ts";
 import type { Font } from "./config.ts";
+import { cssString } from "./css.ts";
 import { dump } from "./json.ts";
 
 const KEEP = 40;
@@ -109,7 +110,7 @@ export async function fontFaces(root: string, text: string, fonts: Font[]): Prom
   for (const f of fonts) {
     readIn(root, f.file);
     const data = await subset(f.file, isAbsolute(f.file) ? f.file : join(root, f.file), chars);
-    out.push(`@font-face{font-family:'${f.family}';src:url(data:font/woff2;base64,${data}) format('woff2');`
+    out.push(`@font-face{font-family:${cssString(f.family, "'")};src:url(data:font/woff2;base64,${data}) format('woff2');`
       + `font-weight:${f.weight};font-style:${f.style};font-display:block}`);
   }
   return out.join("\n") + "\n";

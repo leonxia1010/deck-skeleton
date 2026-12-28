@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Chrome } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
 import { Desk, Tab } from "./desk.ts";
-import { named, ownRepo, rewrite, Service, SUMMARY } from "./service.ts";
+import { named, ownRepo, rewrite, Service, STORES, SUMMARY } from "./service.ts";
 import { midReload } from "./ui.ts";
 import { select } from "./web/web.ts";
 
@@ -108,6 +108,102 @@ describe("deck.json 的 favicon 写什么都出不了那个属性", () => {
   });
 });
 
+const TAG = `x"'}</style></title></script><hit-el data-hit="1"></hit-el><img src=x onerror="window.hit=1"><style>.hit{`, SPELLS = `{{FONTS}} {{CONFIG}} window.DECK.web={{WEB}}; url(assets/../deck.json) Ж`;
+const FACE = `Own ${TAG}\n\\`;
+function hostile(dir: string): void {
+  ownRepo(dir);
+  copyFileSync("/System/Library/Fonts/Supplemental/Arial.ttf", join(dir, "assets/own.ttf"));
+  mkdirSync(join(dir, "assets/web"));
+  writeFileSync(join(dir, "assets/web/own.css"), ".own { color: red }");
+  settings({
+    title: { zh: `<!--<script>{{FONTS}}${TAG}`, en: "x" }, fonts: [{ file: "assets/own.ttf", family: FACE, weight: "100 900" }],
+    versions: { internal: { name: `<!--<script>${TAG}`, audience: "internal", notes: "internal" }, external: { name: "对外", audience: "external", notes: "external" } },
+  })(dir);
+  rewrite(dir, SUMMARY, raw => {
+    Object.assign(raw, { section: TAG, web: { css: "assets/web/own.css" } });
+    named(raw.zh.blocks, "title").tbox = SPELLS;
+    raw.zh.blocks.push({ id: TAG, name: TAG, desc: TAG, tbox: { runs: [{ text: TAG, st: `lt:${FACE}`, href: `https://example.com/${TAG}{{FONTS}}` }] }, bbox: [56, 400, 300, 40] });
+    raw.zh.notes = [{ text: `${TAG}{{FONTS}}` }];
+  });
+}
+
+const ownFace = (more: Raw = {}) => (dir: string) => {
+  copyFileSync("/System/Library/Fonts/Supplemental/Arial.ttf", join(dir, "assets/own.ttf"));
+  settings({ fonts: [{ file: "assets/own.ttf", family: "Own Face", ...more }] })(dir);
+};
+
+describe("值里写着标签、样式和占位，每一条画法画出来都还是字", () => {
+  const styled = (css: string) => `<style>${css}</style>`;
+  const sent = (secs: readonly string[], css: string) => secs.join("") + styled(css);
+  const kept = async (deck: Service) => (await deck.call("GET", "/api/archives")).body.timeline[0].id;
+  const PATHS: readonly (readonly [string, (deck: Service) => Promise<string>])[] = [
+    ["改稿的网页", async deck => (await fetch(deck.base)).text()],
+    ["build --final", async deck => built(deck.dir, "--final", "--version", "internal")],
+    ["给一种版本看的网页", async deck => built(deck.dir, "--final", "--version", "external")],
+    ["存档里的整份", async deck => (await fetch(`${deck.base}/api/archive/view?id=${await kept(deck)}`)).text()],
+    ["存档里的一页", async deck => {
+      const { secs, look, fonts } = (await deck.call("GET", `/api/archive/page?id=${await kept(deck)}&name=summary`)).body;
+      return sent(secs, fonts + look);
+    }],
+    ["外面改完送来的一页", async deck => {
+      const seen = JSON.parse((await (await fetch(deck.base)).text()).match(/Object\.assign\(window\.DECK,(\{.*\})\)<\/script>\s*$/)![1]!).drawn;
+      deck.outside(SUMMARY, raw => void (raw.zh.blocks[0].desc = "改过"));
+      const { changed } = (await deck.post("/api/since", seen)).body;
+      return sent(changed[0].secs, await (await fetch(`${deck.base}/api/fonts`)).text());
+    }],
+    ["页面上改完再画的一页", async deck => {
+      expect((await deck.change(SUMMARY, "text", { id: "sub", value: "改过" })).status).toBe(200);
+      const { secs } = (await deck.call("GET", `/api/page?file=${SUMMARY}`)).body;
+      return sent(secs, "");
+    }],
+  ];
+  test.each(PATHS)("%s", (_, drawn) => Service.use(async deck => {
+    const html = await drawn(deck), slide = `.slide[lang="zh"][data-page="summary"]`;
+    expect(select(html, "hit-el,[data-hit],[onerror]")).toEqual([]);
+    expect(select(html, `${slide} .b[data-id="title"]`).map(found => found.text)).toEqual([SPELLS]);
+    expect(select(html, `${slide} .b a`).map(found => found.attrs.href)).toEqual([`https://example.com/${TAG}{{FONTS}}`]);
+    expect(html).not.toContain(Buffer.from(readFileSync(join(deck.dir, "deck.json"))).toString("base64"));
+  }, hostile));
+});
+
+test("正文里写着一个没有的文件，拼装照样出，字还是那句字", () => {
+  const words = "url(assets/none.png) src=assets/none.png", dir = demo(dir => rewrite(dir, NEXT, raw => void (named(raw.zh.blocks, "contact").tbox = words)));
+  expect(select(built(dir), `.slide[lang="zh"] .b[data-id="contact"]`).map(found => found.text)).toEqual([words]);
+});
+
+describe("字体的几个值", () => {
+  const own = (more: Raw) => demo(ownFace(more));
+  test.each([["weight", '"400"、"bold"，可变字体写范围，如 "400 700"'], ["style", '"normal"、"italic"、"oblique 10deg"']])("%s 里写了别的东西：停下，说哪一项、怎么写", (key, like) => {
+    for (const said of ["400}</style><img src=x onerror=alert(7)><style>x{", "400;src:url(x)", "/*", "'", "\\"]) {
+      const done = cli(own({ [key]: said }), "build");
+      expect([done.code, done.err.trim()]).toEqual([1, `deck.json 的 fonts 第 1 项.${key} 不对，只用字母、数字和空格，如 ${like}`]);
+    }
+  });
+});
+
+describe("画成普通字的链接，build 和 check 都说", () => {
+  const told = (dir: string, command: string) => cli(dir, command).out.split("\n").filter(line => line.includes("点不开"));
+  const line = (file: string, href: string) => `注意，${file} 里的链接 ${href} 在网页上点不开，只画成普通的字。链接要用 http://、https://、mailto:、tel: 或 # 开头`;
+
+  test("一个链接一句，说是哪一页、写的什么、该怎么写；两种语言同一个链接只说一次；能点的不说", () => {
+    const dir = demo(dir => {
+      linked("file:///plan.docx")(dir);
+      rewrite(dir, NEXT, raw => void (named(raw.en.blocks, "contact").tbox = { runs: [{ text: "Call", href: "file:///plan.docx" }, { text: "Mail", href: "mailto:a@example.com" }] }));
+      rewrite(dir, "deck.forge", raw => void raw.master.zh.push({ id: "m-link", tbox: { runs: [{ text: "x", href: "plan\n.docx" }] }, bbox: [0, 0, 40, 20] }));
+    });
+    for (const command of ["build", "check"]) expect([command, told(dir, command)]).toEqual([command, [line("deck.forge", "plan\\x0a.docx"), line(NEXT, "file:///plan.docx")]]);
+  });
+
+  test("一大批这样的链接：列 3 个，再给总数", () => {
+    const dir = demo(dir => rewrite(dir, NEXT, raw => void (named(raw.zh.blocks, "contact").tbox = { runs: Array.from({ length: 200 }, (_, k) => ({ text: "x", href: `file:///${k}.docx` })) })));
+    expect(told(dir, "build")).toEqual([...[0, 1, 2].map(k => line(NEXT, `file:///${k}.docx`)), `注意，这样点不开的链接一共 200 个，上面列了 3 个。在 deck.forge 和 pages/ 里搜 "href" 能找到其余的`]);
+  });
+
+  test("示范稿一句都不说", () => {
+    expect(told(demo(), "build")).toEqual([]);
+  });
+});
+
 describe.skipIf(!hasChrome())("在浏览器里", () => {
   let chrome: Chrome, tab: Tab;
   beforeAll(async () => {
@@ -147,6 +243,33 @@ describe.skipIf(!hasChrome())("在浏览器里", () => {
       server.stop(true);
     }
   });
+
+  test("值里写着标签、样式和占位的稿子：开着改、外面改完换上、讲者窗口里，都没有多出东西，页面照样能用", () => Desk.use(async desk => {
+    const bare = (text: string) => text.replace(/\s/g, "");
+    const look = () => tab.run(`({ hit: window.hit ?? null, more: document.querySelectorAll("hit-el,[data-hit],[onerror]").length, rules: [...document.styleSheets].flatMap(s => [...s.cssRules]).filter(r => r.selectorText === ".hit").length, words: [...document.querySelectorAll('#stage .slide[data-page="summary"][lang="zh"] .b[data-id="title"]')].map(n => n.textContent.replace(/\\s/g, "")), webs: Object.keys(window.DECK.web).length > 0, faces: [...document.fonts].map(f => f.family) })`);
+    const clean = { hit: null, more: 0, rules: 0, words: [bare(SPELLS)], webs: true, faces: expect.arrayContaining([FACE]) };
+    await tab.visit(desk.url);
+    expect(await look()).toMatchObject(clean);
+    desk.outsideWords("summary", "title", `${SPELLS}改过`);
+    await until("换上外面改的字", () => tab.run(`document.querySelector('#stage .slide[data-page="summary"][lang="zh"] .b[data-id="title"]').textContent.endsWith("改过")`));
+    expect(await look()).toMatchObject({ ...clean, words: [bare(`${SPELLS}改过`)] });
+    await tab.run(`window.name = 'deck-pv:' + window.DECK.id`);
+    await tab.run(`window.oldPage = true`);
+    await tab.run(`void (location.href = ${JSON.stringify(`${desk.url}?pv#1`)})`);
+    await until("讲者窗口画好", () => tab.run(`!window.oldPage && document.readyState === "complete" && !!document.querySelector(".pv-next .slide")`).catch(midReload));
+    expect(await tab.run(`({ hit: window.hit ?? null, more: document.querySelectorAll("hit-el,[data-hit],[onerror]").length, next: document.querySelector('.pv-next .slide .b[data-id="title"]').textContent.replace(/\\s/g, "") })`)).toEqual({ hit: null, more: 0, next: bare(`${SPELLS}改过`) });
+    await tab.run(`window.name = ''`);
+  }, hostile));
+
+  test("只在一页里用过的字也在装进网页的字体里，哪页都没用过的字不在", () => Desk.use(async desk => {
+    await tab.visit(desk.url);
+    const drawn = (letter: string) => tab.run(`(async () => { await document.fonts.load('40px "Own Face"', "a"); const pen = document.createElement("canvas").getContext("2d"); return ['"Own Face", Courier', "Courier"].map(font => { pen.font = "40px " + font; return pen.measureText(${JSON.stringify(letter)}).width; }); })()`) as Promise<[number, number]>;
+    const [used, plain] = await drawn("Ж"), [unused, same] = await drawn("Щ");
+    expect([used === plain, unused === same]).toEqual([false, true]);
+  }, dir => {
+    ownFace()(dir);
+    rewrite(dir, STORES, raw => void (named(raw.zh.blocks, "sub").tbox = "Ж"));
+  }));
 
   test("改一块字，里面那个不是网址的链接还留在文件里；真的链接去掉了就是去掉了", () => Desk.use(async desk => {
     await tab.visit(desk.url);
