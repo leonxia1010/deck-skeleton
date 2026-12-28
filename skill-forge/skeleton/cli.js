@@ -22824,8 +22824,14 @@ var ONLY_OURS = "\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u3002\u53D1\u7ED9\u5BA2\u6237\u7
 var carriesNotes = (file) => `${file} \u91CC\u5E26\u7740\u8BB2\u7A3F\uFF0C${ONLY_OURS}`;
 var audiences = (versions) => [...new Set(versions.map((v) => v.audience))];
 var noteAudiences = (versions) => [...new Set(versions.flatMap((v) => v.notes === false ? [] : [v.notes]))];
-var onlyOurs = (versions, audience) => audience === "internal" || (versions.get("external")?.audience ?? audience) !== audience || ![...versions.values()].some((v) => v.audience === audience && v.notes === false);
-var oursInside = (versions, audience) => onlyOurs(versions, audience) ? "\u8FD9\u4E00\u4EFD\u5E26\u7740\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u7684\u5185\u5BB9\uFF0C\u4E0D\u8981\u53D1\u7ED9\u5BA2\u6237" : null;
+var CLIENT = "external";
+var heldToo = (a, b) => ({ marked: [...a.marked, ...b.marked], undrawn: [...a.undrawn, ...b.undrawn], parked: a.parked || b.parked, hidden: a.hidden || b.hidden });
+var everyLayer = (held) => ({ ...held, marked: [...held.marked, ...held.undrawn] });
+var versionList = (versions) => [...versions].map(([id, v]) => ({ id, name: v.name, audience: v.audience, notes: v.notes }));
+function oursInside(versions, { marked, parked, hidden }) {
+  const what = [marked.length ? `\u53EA\u7ED9${readerNames(versionList(versions), [...new Set(marked)].sort())}\u770B\u7684\u5185\u5BB9` : "", parked ? "\u653E\u5728\u9875\u9762\u5916\u9762\u7684\u4E1C\u897F" : "", hidden ? "\u9690\u85CF\u7684\u9875" : ""].filter(Boolean);
+  return what.length ? `\u8FD9\u4E00\u4EFD\u5E26\u7740${what.join("\u3001")}\uFF0C\u4E0D\u8981\u53D1\u7ED9${versions.has(CLIENT) ? "\u5BA2\u6237" : "\u522B\u4EBA"}` : null;
+}
 var readerNames = (versions, who) => who.flatMap((a) => {
   const names = versions.filter((v) => v.audience === a).map((v) => v.name.zh || v.id);
   return names.length ? names : [a];
@@ -27762,9 +27768,10 @@ function webSources(deck, drawn) {
 
 // src/forge/flatten.ts
 var shown = (f, audience) => !f?.length || f.includes(audience);
-function keep3(blocks, audience) {
-  return blocks.filter((b) => shown(b.for, audience)).map(({ for: _, ...b }) => Array.isArray(b.group) ? { ...b, group: keep3(b.group, audience) } : b);
+function seenBy(blocks, audience) {
+  return blocks.filter((b) => shown(b.for, audience)).map((b) => Array.isArray(b.group) ? { ...b, group: seenBy(b.group, audience) } : b);
 }
+var bare = (blocks) => blocks.map(({ for: _, ...b }) => Array.isArray(b.group) ? { ...b, group: bare(b.group) } : b);
 function cutOf(deck, { vid, withNotes }) {
   const version = deck.config.versions.get(vid);
   if (!version)
@@ -27792,9 +27799,34 @@ function flatten(deck, lang, view, editing = false) {
   if (deck.guides)
     doc.guides = deck.guides;
   const size = [deck.width, deck.height];
-  const placed = (list) => list.flatMap((b) => onPage(b, size, (off) => !view || view.parked ? [{ ...off, _off: true }] : []));
-  const blocks = (list, file) => expandTree(placed(view ? keep3(list, view.audience) : list), deck.styles, blockWhere(file, lang)).map((b) => asPicture(deck, b, editing));
-  const layer = (l, where, name) => ({ ...l.from === name ? {} : { from: l.from }, ...l.colorMap === null ? {} : { color_map: l.colorMap }, ...l.bg === null ? {} : { bg_color: l.bg }, ...l.bgImage === null ? {} : { bg_image: l.bgImage }, ...l.master ? {} : { master: false }, blocks: blocks(l.blocks.get(lang), where).map(still2) });
+  const client = cfg.versions.get(CLIENT)?.audience, marked = new Set, onLayer = new Map;
+  let parked = false;
+  const noted = (who, into) => {
+    if (who && (client === undefined || !who.includes(client)))
+      who.forEach((a) => into.add(a));
+    return who;
+  };
+  const holds = (list) => list.some((b) => !Array.isArray(b.group) || holds(b.group));
+  const note = (list, within, into) => list.forEach((b) => {
+    const own = readersOf(b.for), both = meet(within, own), who = both?.length ? both : own, inner = Array.isArray(b.group) ? b.group : null;
+    if (inner && !holds(inner))
+      return;
+    noted(who, into);
+    if (inner)
+      note(inner, who, into);
+  });
+  const placed = (list) => list.flatMap((b) => onPage(b, size, (off) => {
+    if (view && !view.parked)
+      return [];
+    parked = true;
+    return [{ ...off, _off: true }];
+  }));
+  const blocks = (list, file, within, into) => {
+    const left = placed(view ? seenBy(list, view.audience) : list);
+    note(left, within, into);
+    return expandTree(view ? bare(left) : left, deck.styles, blockWhere(file, lang)).map((b) => asPicture(deck, b, editing));
+  };
+  const layer = (l, where, name) => ({ ...l.from === name ? {} : { from: l.from }, ...l.colorMap === null ? {} : { color_map: l.colorMap }, ...l.bg === null ? {} : { bg_color: l.bg }, ...l.bgImage === null ? {} : { bg_image: l.bgImage }, ...l.master ? {} : { master: false }, blocks: blocks(l.blocks.get(lang), where, null, onLayer.set(name, new Set).get(name)).map(still2) });
   doc.master = layer(deck.master, `${DECK_FILE} \u7684 master`, null);
   if (deck.layouts.size)
     doc.layouts = Object.fromEntries([...deck.layouts].map(([name, l]) => [name, layer(l, `${DECK_FILE} \u7684 layouts.${name}`, name)]));
@@ -27806,7 +27838,7 @@ function flatten(deck, lang, view, editing = false) {
     const panel = {};
     if (side.title !== null)
       panel.title = side.title;
-    panel.blocks = moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`)).map((b) => view && b._off ? still2(b) : b);
+    panel.blocks = moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`, noted(readersOf(p.for), marked), marked)).map((b) => view && b._off ? still2(b) : b);
     if (!p.master)
       panel.master = false;
     if (view === null) {
@@ -27829,7 +27861,11 @@ function flatten(deck, lang, view, editing = false) {
       panel.transition = { effect: transition };
     return panel;
   });
-  return { doc, pages };
+  const drawn = (name) => pages.some((p) => p.master && (name === null ? p.layout === null || (deck.layouts.get(p.layout)?.master ?? true) : p.layout === name));
+  const undrawn = new Set;
+  for (const [name, marks] of onLayer)
+    marks.forEach((a) => (drawn(name) ? marked : undrawn).add(a));
+  return { doc, pages, held: { marked: [...marked], undrawn: [...undrawn], parked, hidden: view === null && deck.pages.some((p) => p.hidden) } };
 }
 
 // src/forge/import.ts
@@ -31498,7 +31534,7 @@ function draw2(kind, block, ctx, web) {
   if (kind === "chart")
     return renderChart2(block, ctx, web);
   if (kind === "keep")
-    return keep4(block);
+    return keep3(block);
   const bbox = resolveBbox(block);
   const keys = Object.keys(block).filter((key) => key !== SOURCE_KEY).sort();
   const reason = kind ? `block type ${repr(kind)} is not supported yet` : `no known block type among ${repr(keys)}`;
@@ -31552,7 +31588,7 @@ function wrap(block, kind, part) {
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;
 }
 var PLACEHOLDER_LABEL = /<div class="ph"[^>]*>[^<]*<\/div>/g;
-function keep4(block) {
+function keep3(block) {
   const bbox = resolveBbox(block);
   return bbox === null ? null : placeholder2(bbox, typeof block.name === "string" && block.name ? block.name : `\u539F\u4EF6 ${str(block.keep)}`);
 }
@@ -32945,10 +32981,12 @@ async function assemble2(deck, cut, showing = true, ready = readyWeb) {
   const { config: cfg, root } = deck;
   const final = view !== null;
   const byLang = new Map, warnings = await ready(deck);
+  const held = new Map;
   let css = "", pages = [], size = [0, 0];
   for (const lang of deck.langs) {
     const flat = flatten(deck, lang, view);
     pages = flat.pages;
+    held.set(lang, flat.held);
     if (!pages.length)
       throw new DeckError("\u8FD9\u4E00\u7248\u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B");
     const parsed = validateDocument(flat.doc);
@@ -33017,7 +33055,7 @@ ${front("deck.js")}`],
   const leftOut = deck.pages.filter((p) => !p.hidden && !names.has(p.name)).map((p) => p.name);
   const { pages: _pages, notes: _notes, sections: _sections, ...shared } = config;
   const frame = sha1(JSON.stringify([{ ...shared, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
-  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame }];
+  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame, held }];
 }
 function audiencesIn2(deck) {
   const out = new Set;
@@ -33045,7 +33083,12 @@ function skeletonVersion(root) {
   const file = join17(root, "skeleton", "VERSION");
   return existsSync19(file) ? readFileSync24(file, "utf8").trim() : "dev";
 }
-var oursOf = (deck, name, { withNotes, notes, view }) => withNotes && notes.size ? `${carriesNotes(name)}\u3002\u7F51\u9875\u91CC\u6309 N \u5C31\u80FD\u770B\u5230\u8BB2\u7A3F` : view && oursInside(deck.config.versions, view.audience);
+function oursOf(deck, name, { view, withNotes, notes, held }) {
+  if (withNotes && notes.size)
+    return `${carriesNotes(name)}\u3002\u7F51\u9875\u91CC\u6309 N \u5C31\u80FD\u770B\u5230\u8BB2\u7A3F`;
+  const all = [...held.values()].reduce(heldToo);
+  return oursInside(deck.config.versions, view ? all : everyLayer(all));
+}
 function report2(deck, name, out, info, say) {
   const langs = deck.langs, shownNames = info.pages.map((p) => p.name);
   say(`\u5DF2\u62FC\u597D ${name}\uFF1A${shownNames.length} \u9875 \xD7 ${langs.length} \u79CD\u8BED\u8A00\uFF0C${Math.floor(Buffer.byteLength(out) / 1024)} KB\uFF0C\u9AA8\u67B6 ${skeletonVersion(deck.root)}`);
@@ -34951,7 +34994,7 @@ function sectionSteps(doc, e) {
   return same5(doc.raw.section ?? null, name) ? [] : [turnStep("", doc.raw, "section", name ?? undefined)];
 }
 function versionsOf(root, langs) {
-  return [...configOf(root, langs).versions].map(([id, v]) => ({ id, name: v.name, audience: v.audience, notes: v.notes }));
+  return versionList(configOf(root, langs).versions);
 }
 function forStep(lang, node, who) {
   return same5(readersOf(node.for), who) ? [] : [turnStep(lang, node, "for", who ?? undefined)];
@@ -36927,7 +36970,7 @@ var POINTS_PER_INCH = 72;
 var CSS_PX_PER_INCH = 96;
 var fitted2 = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
 async function pdf(deck, view, langs, say, output, keep = false) {
-  const odd = langs.find((l) => !deck.langs.includes(l)), ours = oursInside(deck.config.versions, view.audience), made = [];
+  const odd = langs.find((l) => !deck.langs.includes(l)), made = [];
   if (odd)
     throw new DeckError(`${DECK_FILE} \u7684 langs \u91CC\u6CA1\u6709 ${odd}`);
   if (output !== undefined)
@@ -36962,6 +37005,7 @@ async function pdf(deck, view, langs, say, output, keep = false) {
         const out = output !== undefined ? purePath2(output) : join22(deck.root, exportName(deck.root, deck.config, view.id, l, ".pdf"));
         writeFileSync18(out + ".tmp", Buffer.from(printed.data, "base64"));
         renameSync12(out + ".tmp", out);
+        const ours = oursInside(deck.config.versions, info.held.get(l));
         say(`\u5DF2\u8F6C\u597D ${out}\uFF1A${count} \u9875\uFF08${l}\uFF09`);
         say(`\u7248\u672C\uFF1A${versionName(view.id, view.name)}`);
         if (ours)
@@ -36989,7 +37033,7 @@ async function pptx(deck, view, langs, say, output, assetDirs = []) {
     say("\u8F6C PPTX \u65F6\u6CE8\u610F\uFF0C" + m);
   const asIs = template ? untouched(deck, template) : [];
   return langs.map((lang) => {
-    const { doc } = flatten(deck, lang, view);
+    const { doc, held } = flatten(deck, lang, view);
     if (template) {
       doc.template = template;
       const layouts = doc.layouts;
@@ -37003,7 +37047,7 @@ async function pptx(deck, view, langs, say, output, assetDirs = []) {
       outTo(root, file);
     const { warnings } = renderDocument(validateDocument(markBaselines(doc)), file, root, assetDirs, root);
     applyBaselines(file);
-    const panels = doc.panels, memos = panels.filter((p) => p.memo).length, ours = memos ? carriesNotes(basename12(file)) : oursInside(deck.config.versions, view.audience);
+    const panels = doc.panels, memos = panels.filter((p) => p.memo).length, ours = memos ? carriesNotes(basename12(file)) : oursInside(deck.config.versions, everyLayer(held));
     say(`\u5DF2\u8F6C\u597D ${file}\uFF1A${panels.length} \u9875\uFF08${lang}\uFF09`);
     say(`\u7248\u672C\uFF1A${versionName(view.id, view.name)}`);
     if (ours)
