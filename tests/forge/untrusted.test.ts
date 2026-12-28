@@ -199,6 +199,15 @@ describe("画成普通字的链接，build 和 check 都说", () => {
     expect(told(dir, "build")).toEqual([...[0, 1, 2].map(k => line(NEXT, `file:///${k}.docx`)), `注意，这样点不开的链接一共 200 个，上面列了 3 个。在 deck.forge 和 pages/ 里搜 "href" 能找到其余的`]);
   });
 
+  test("没在用的方案里的链接也说，说的是方案那个文件", () => {
+    const dir = demo(dir => {
+      const page = JSON.parse(readFileSync(join(dir, NEXT), "utf8"));
+      named(page.zh.blocks, "contact").tbox = { runs: [{ text: "点我", href: "file:///v.docx" }] };
+      writeFileSync(join(dir, "pages/next~2.forge"), JSON.stringify(page));
+    });
+    for (const command of ["build", "check"]) expect([command, told(dir, command)]).toEqual([command, [line("pages/next~2.forge", "file:///v.docx")]]);
+  });
+
   test("示范稿一句都不说", () => {
     expect(told(demo(), "build")).toEqual([]);
   });
