@@ -176,7 +176,7 @@ describe("字体的几个值", () => {
   test.each([["weight", '"400"、"bold"，可变字体写范围，如 "400 700"'], ["style", '"normal"、"italic"、"oblique 10deg"']])("%s 里写了别的东西：停下，说哪一项、怎么写", (key, like) => {
     for (const said of ["400}</style><img src=x onerror=alert(7)><style>x{", "400;src:url(x)", "/*", "'", "\\"]) {
       const done = cli(own({ [key]: said }), "build");
-      expect([done.code, done.err.trim()]).toEqual([1, `deck.json 的 fonts 第 1 项.${key} 不对，只用字母、数字和空格，如 ${like}`]);
+      expect([done.code, done.err.trim()]).toEqual([1, `deck.json 的 fonts 第 1 项.${key} 不对，只用字母、数字、空格和 . _ % + -，如 ${like}`]);
     }
   });
 });

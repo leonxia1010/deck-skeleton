@@ -106,7 +106,7 @@ const leftBehind = (what: string, path: string, fix: string) => `${what} ${shown
 
 const fontFaults = (font: Raw): [value: string, why: string][] => Object.entries(FONT_LOOKS).flatMap(([key, { like }]) => {
   const said = key in font ? asText(font[key]) : "";
-  return FONT_WORDS.test(said) ? [] : [[said, `${CONFIG_FILE} 里字体的 ${key} 写的 ${shown(said)} 不对，只用字母、数字和空格，如 ${like}。改好再打包`]];
+  return FONT_WORDS.test(said) ? [] : [[said, `${CONFIG_FILE} 里字体的 ${key} 写的 ${shown(said)} 不对，只用字母、数字、空格和 . _ % + -，如 ${like}。改好再打包`]];
 });
 
 function settingFaults({ fonts, favicon, pptx, output }: Raw): [value: string, why: string][] {

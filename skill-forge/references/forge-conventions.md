@@ -648,7 +648,7 @@ bun skeleton/cli.js new <稿子目录> --from <原稿.pptx>
 |---|---|---|
 | `title` | 一串字，或按语言写 `{"zh": "…", "en": "…"}` | 稿子的标题，写进 PPTX 的文件属性。不写用稿子目录的名字 |
 | `output` | 文件名的开头，如 `"store-plan"`，不带文件夹。后面带不带 `.html` 都行 | 转出来的文件叫什么。不写用稿子目录的名字 |
-| `fonts` | 一款一条 `{"file": "assets/fonts/Brand.ttf", "family": "Brand Sans", "weight": "400 700", "style": "normal"}`。`file` 和 `family` 一定要写，`family` 写什么名字，稿子里就用什么名字。`weight` 不写是 `"400"`，也能写 `"bold"`，可变字体写范围。`style` 不写是 `"normal"`，也能写 `"italic"`、`"oblique 10deg"`。这两样只用字母、数字和空格，别的字拼装会停下 | 把用到的字截出来装进网页，没装这款字体的电脑也照样显示 |
+| `fonts` | 一款一条 `{"file": "assets/fonts/Brand.ttf", "family": "Brand Sans", "weight": "400 700", "style": "normal"}`。`file` 和 `family` 一定要写，`family` 写什么名字，稿子里就用什么名字。`weight` 不写是 `"400"`，也能写 `"bold"`，可变字体写范围。`style` 不写是 `"normal"`，也能写 `"italic"`、`"oblique 10deg"`。这两样只用字母、数字、空格和 `. _ % + -`，别的字拼装会停下 | 把用到的字截出来装进网页，没装这款字体的电脑也照样显示 |
 | `versions` | 见下面 | 有哪几个版本，每版给谁看 |
 | `pptx.template` | 客户模板的路径，从稿子目录算。`import-template` 会写上 | 转 PPTX 时拿它当外壳。见上面「客户的 PPT 模板」 |
 

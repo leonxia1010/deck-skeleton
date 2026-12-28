@@ -26,6 +26,6 @@ describe.skipIf(!existsSync(ARIAL))("deck.json 的 fonts", () => {
     deck.write("assets/own.ttf", readFileSync(ARIAL));
     deck.setConfig({ fonts: [{ file: "assets/own.ttf", family: "Own", weight: "400}</style><img src=x>" }] });
     const done = deck.run("build");
-    expect([done.code, done.err.trim()]).toEqual([1, 'deck.json 的 fonts 第 1 项.weight 不对，只用字母、数字和空格，如 "400"、"bold"，可变字体写范围，如 "400 700"']);
+    expect([done.code, done.err.trim()]).toEqual([1, 'deck.json 的 fonts 第 1 项.weight 不对，只用字母、数字、空格和 . _ % + -，如 "400"、"bold"，可变字体写范围，如 "400 700"']);
   });
 });
