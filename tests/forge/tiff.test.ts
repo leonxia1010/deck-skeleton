@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync, unzlibSync } from "fflate";
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { svgToPng, tiffToPng } from "../../src/pptx/raster.ts";
 import { spawn, tempDir } from "../harness.ts";
@@ -398,5 +398,23 @@ describe("坏掉的、有意做坏的 TIFF 不会让导入停下", () => {
     expect(() => tiffToPng(new Uint8Array(2 ** 31))).toThrow(expect.objectContaining({ name: "ValueError" }));
     expect(tiffToPng(sample())).toEqual(good);
     expect(svgToPng(svg, 160)).toEqual(before);
+  });
+});
+
+describe("稿子里直接写了 .tif", () => {
+  test("浏览器画不出 TIFF：build 和 check 说是哪一页、哪张图、怎么办；PPTX 照样带着它", () => {
+    const { dir, raw } = templated(makeTemplate());
+    mkdirSync(join(dir, "assets"), { recursive: true });
+    for (const name of ["a.tif", "b.TIFF"]) writeFileSync(join(dir, "assets", name), sample());
+    writeFileSync(join(dir, "pages", "01-a.forge"), JSON.stringify({ zh: { blocks: [{ id: "p", image: "assets/a.tif", bbox: [10, 10, 80, 60] }] } }));
+    delete raw.master.bg_color;
+    writeDeck(dir, { ...raw, master: { ...raw.master, bg_image: "assets/b.TIFF" } });
+    for (const command of ["build", "check"]) {
+      const { out, err } = forge(dir, command), said = out + err;
+      expect(said).toContain("[slide 1] blocks/0: image 'assets/a.tif' is a TIFF, which browsers cannot draw; save it as PNG or JPEG");
+      expect(said).toMatch(/\[slide 1\].*: bg_image "assets\/b\.TIFF" is a TIFF, which browsers cannot draw; save it as PNG or JPEG/);
+    }
+    expect(forge(dir, "pptx", "--lang", "zh", "-o", join(dir, "out.pptx")).out).not.toContain("TIFF");
+    expect(existsSync(join(dir, "out.pptx"))).toBe(true);
   });
 });
