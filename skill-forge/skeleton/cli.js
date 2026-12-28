@@ -22825,6 +22825,7 @@ var carriesNotes = (file) => `${file} \u91CC\u5E26\u7740\u8BB2\u7A3F\uFF0C${ONLY
 var audiences = (versions) => [...new Set(versions.map((v) => v.audience))];
 var noteAudiences = (versions) => [...new Set(versions.flatMap((v) => v.notes === false ? [] : [v.notes]))];
 var onlyOurs = (versions, audience) => audience === "internal" || (versions.get("external")?.audience ?? audience) !== audience || ![...versions.values()].some((v) => v.audience === audience && v.notes === false);
+var oursInside = (versions, audience) => onlyOurs(versions, audience) ? "\u8FD9\u4E00\u4EFD\u5E26\u7740\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u7684\u5185\u5BB9\uFF0C\u4E0D\u8981\u53D1\u7ED9\u5BA2\u6237" : null;
 var readerNames = (versions, who) => who.flatMap((a) => {
   const names = versions.filter((v) => v.audience === a).map((v) => v.name.zh || v.id);
   return names.length ? names : [a];
@@ -33044,7 +33045,7 @@ function skeletonVersion(root) {
   const file = join17(root, "skeleton", "VERSION");
   return existsSync19(file) ? readFileSync24(file, "utf8").trim() : "dev";
 }
-var notesInside = (name, { withNotes, notes }) => withNotes && notes.size ? `${carriesNotes(name)}\u3002\u7F51\u9875\u91CC\u6309 N \u5C31\u80FD\u770B\u5230\u8BB2\u7A3F` : null;
+var oursOf = (deck, name, { withNotes, notes, view }) => withNotes && notes.size ? `${carriesNotes(name)}\u3002\u7F51\u9875\u91CC\u6309 N \u5C31\u80FD\u770B\u5230\u8BB2\u7A3F` : view && oursInside(deck.config.versions, view.audience);
 function report2(deck, name, out, info, say) {
   const langs = deck.langs, shownNames = info.pages.map((p) => p.name);
   say(`\u5DF2\u62FC\u597D ${name}\uFF1A${shownNames.length} \u9875 \xD7 ${langs.length} \u79CD\u8BED\u8A00\uFF0C${Math.floor(Buffer.byteLength(out) / 1024)} KB\uFF0C\u9AA8\u67B6 ${skeletonVersion(deck.root)}`);
@@ -33060,12 +33061,11 @@ function report2(deck, name, out, info, say) {
   for (const a of [...audiencesIn2(deck)].filter((a) => !known.has(a)).sort(byCodePoint)) {
     say(`\u6CE8\u610F\uFF0C\u7A3F\u5B50\u91CC\u6807\u4E86 "for": ["${a}"]\uFF0C\u4F46\u6CA1\u6709\u54EA\u4E2A\u7248\u672C\u662F\u7ED9 ${a} \u770B\u7684\uFF0C\u8FD9\u4E9B\u5185\u5BB9\u54EA\u4E2A\u7248\u672C\u90FD\u4E0D\u51FA\u73B0`);
   }
-  if (info.withNotes) {
+  if (info.withNotes)
     say(`\u8BB2\u8005\u5907\u6CE8\uFF1A${info.notes.size} \u9875\u6709` + (info.notes.size < shownNames.length ? "\uFF0C\u6CA1\u5199\u7684\uFF1A" + shownNames.filter((n) => !info.notes.has(n)).join("  ") : ""));
-    const ours = notesInside(name, info);
-    if (ours)
-      say(`\u6CE8\u610F\uFF0C${ours}`);
-  }
+  const ours = oursOf(deck, name, info);
+  if (ours)
+    say(`\u6CE8\u610F\uFF0C${ours}`);
   say("\u9875\u53F7\uFF1A" + info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "\uFF08\u9690\u85CF\uFF09" : "")).join("  "));
   for (const w of [...info.warnings, ...chartProblems(deck)])
     say("\u6CE8\u610F\uFF0C" + w);
@@ -33127,7 +33127,7 @@ async function put2(deck, view, name, say) {
 }
 async function web(deck, view, say) {
   const name = outputName(deck.root, deck.config, view.file), info = await put2(deck, view, name, say);
-  return { file: join17(deck.root, name), ours: notesInside(name, info), warnings: info.warnings };
+  return { file: join17(deck.root, name), ours: oursOf(deck, name, info), warnings: info.warnings };
 }
 async function build(root, say = (line) => console.log(line), keptAt = KEPT_AT_BUILD) {
   const deck = loadDeck(root);
@@ -36927,7 +36927,7 @@ var POINTS_PER_INCH = 72;
 var CSS_PX_PER_INCH = 96;
 var fitted2 = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
 async function pdf(deck, view, langs, say, output, keep = false) {
-  const odd = langs.find((l) => !deck.langs.includes(l)), ours = onlyOurs(deck.config.versions, view.audience) ? "\u8FD9\u4E00\u4EFD\u5E26\u7740\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u7684\u5185\u5BB9\uFF0C\u4E0D\u8981\u53D1\u7ED9\u5BA2\u6237" : null, made = [];
+  const odd = langs.find((l) => !deck.langs.includes(l)), ours = oursInside(deck.config.versions, view.audience), made = [];
   if (odd)
     throw new DeckError(`${DECK_FILE} \u7684 langs \u91CC\u6CA1\u6709 ${odd}`);
   if (output !== undefined)
@@ -37003,11 +37003,11 @@ async function pptx(deck, view, langs, say, output, assetDirs = []) {
       outTo(root, file);
     const { warnings } = renderDocument(validateDocument(markBaselines(doc)), file, root, assetDirs, root);
     applyBaselines(file);
-    const panels = doc.panels, memos = panels.filter((p) => p.memo).length, ours = memos ? carriesNotes(basename12(file)) : null;
+    const panels = doc.panels, memos = panels.filter((p) => p.memo).length, ours = memos ? carriesNotes(basename12(file)) : oursInside(deck.config.versions, view.audience);
     say(`\u5DF2\u8F6C\u597D ${file}\uFF1A${panels.length} \u9875\uFF08${lang}\uFF09`);
     say(`\u7248\u672C\uFF1A${versionName(view.id, view.name)}`);
     if (ours)
-      say(`\u8BB2\u7A3F\uFF1A${memos} \u9875\u653E\u8FDB\u4E86\u5907\u6CE8\u3002${ours}`);
+      say(memos ? `\u8BB2\u7A3F\uFF1A${memos} \u9875\u653E\u8FDB\u4E86\u5907\u6CE8\u3002${ours}` : `\u6CE8\u610F\uFF0C${ours}`);
     for (const m of warnings)
       say("\u8F6C PPTX \u65F6\u6CE8\u610F\uFF0C" + m);
     return { file, ours, warnings: [...web, ...warnings] };
