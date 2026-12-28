@@ -22928,8 +22928,9 @@ function readMotion(block, warn) {
   const build = block.build;
   if (build !== undefined && build !== "paragraph")
     warn(`build ${repr(build)} is not supported; the block comes in as one piece`);
-  return { step, enter, paragraphs: build === "paragraph" };
+  return { step, enter, paragraphs: readBuild(block) };
 }
+var readBuild = (block) => block.build === "paragraph" && block.group === undefined;
 function animate(slide, blocks, drawn, warn) {
   const timed = new Map;
   const builds = [];
@@ -27401,7 +27402,7 @@ function blockProblems(block, where) {
 function nested(blocks, where, why) {
   return blocks.flatMap((b) => {
     const own = MOTION.some((key) => b[key] !== undefined) ? [`${where(typeof b.id === "string" ? b.id : null)}\uFF1A${why}`] : [];
-    return [...own, ...Array.isArray(b.group) ? nested(b.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF0Cstep\u3001enter\u3001build \u5199\u5728 group \u4E0A") : []];
+    return [...own, ...Array.isArray(b.group) ? nested(b.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF1Astep\u3001enter \u5199\u5728 group \u4E0A\uFF1B\u4E00\u6BB5\u4E00\u4E0B\uFF08build\uFF09\u5728 group \u91CC\u505A\u4E0D\u4E86\uFF0C\u628A\u8FD9\u5757\u62FF\u51FA group \u518D\u5199") : []];
   });
 }
 function motionProblems(deck) {
@@ -27424,7 +27425,7 @@ function motionProblems(deck) {
       for (const block of side.blocks) {
         out.push(...blockProblems(block, where(block.id)));
         if (Array.isArray(block.group))
-          out.push(...nested(block.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF0Cstep\u3001enter\u3001build \u5199\u5728 group \u4E0A"));
+          out.push(...nested(block.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF1Astep\u3001enter \u5199\u5728 group \u4E0A\uFF1B\u4E00\u6BB5\u4E00\u4E0B\uFF08build\uFF09\u5728 group \u91CC\u505A\u4E0D\u4E86\uFF0C\u628A\u8FD9\u5757\u62FF\u51FA group \u518D\u5199"));
       }
     }
     const ids = new Set([...page.sides.values()].flatMap((side) => side.blocks.map((b) => b.id)));
@@ -31570,7 +31571,7 @@ function wrap(block, kind, part) {
     attributes.push(`data-step="${step}"`, `data-enter="${enter?.kind ?? "fade"}"`);
     if (enter?.from)
       attributes.push(`data-from="${enter.from}"`);
-    if (block.build === "paragraph")
+    if (readBuild(block))
       attributes.push(`data-build="paragraph"`);
   }
   const audience = block.for;
@@ -32596,7 +32597,7 @@ function forgeMotion(morph, morphMs, morphClass) {
   const D = globalThis.DECK;
   const stage = document.getElementById("stage");
   const MS = 500, calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const CLIP = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" };
+  const FAR = 1e5;
   let here = null, place = -1, at = 0, frozen = false, backward = false, entered = false, reached = 0;
   let playing = [], ending = null, entry = null;
   const live = () => !frozen && !document.body.classList.contains("sh");
@@ -32652,19 +32653,89 @@ function forgeMotion(morph, morphMs, morphClass) {
   function play(el, frames) {
     playing.push(el.animate(frames, { duration: MS }));
   }
+  const grown = (m) => Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+  function edge(n) {
+    const m = n instanceof SVGGraphicsElement ? n.getScreenCTM() : null, drawn = m ? getComputedStyle(n) : null;
+    if (!m || !drawn || drawn.stroke === "none")
+      return 0;
+    const heads = [drawn.markerStart, drawn.markerEnd].map((url) => document.getElementById(/#([^")]+)/.exec(url)?.[1] ?? ""));
+    const head = Math.max(0, ...heads.map((e) => e instanceof SVGMarkerElement ? e.markerWidth.baseVal.value / 2 : 0));
+    return (parseFloat(drawn.strokeWidth) / 2 + head) * grown(m);
+  }
+  function drawn(nodes) {
+    return nodes.flatMap((n) => {
+      const r = n.getBoundingClientRect(), by = edge(n);
+      return r.width || r.height ? [new DOMRect(r.left - by, r.top - by, r.width + 2 * by, r.height + 2 * by)] : [];
+    });
+  }
+  function hull(parts) {
+    if (!parts.length)
+      return null;
+    const left = Math.min(...parts.map((r) => r.left)), top = Math.min(...parts.map((r) => r.top));
+    return new DOMRect(left, top, Math.max(...parts.map((r) => r.right)) - left, Math.max(...parts.map((r) => r.bottom)) - top);
+  }
+  const span = (nodes) => hull(drawn(nodes));
+  function posed(el) {
+    let turned = new DOMMatrix;
+    for (let n = el;n && n !== here; n = n.parentElement) {
+      const own = getComputedStyle(n).transform;
+      if (own !== "none")
+        turned = new DOMMatrix(own).multiply(turned);
+    }
+    turned.e = turned.f = 0;
+    return turned;
+  }
+  function cast(g, k) {
+    const drop = /drop-shadow\(.*?(-?[\d.e+-]+)px (-?[\d.e+-]+)px ([\d.e+-]+)px\)/.exec(getComputedStyle(g).filter), lit = drop && span([...g.children].filter((n) => n.tagName !== "defs"));
+    if (!drop || !lit)
+      return [];
+    const m = posed(g), by = m.transformPoint({ x: Number(drop[1]) * k, y: Number(drop[2]) * k }), far = 3 * Number(drop[3]) * k * grown(m);
+    return [new DOMRect(lit.left + by.x - far, lit.top + by.y - far, lit.width + 2 * far, lit.height + 2 * far)];
+  }
+  function within(el, k) {
+    const back = posed(el).inverse(), len = (v) => `${Math.round(v * 100) / 100}px`;
+    return (x, y) => {
+      const p = back.transformPoint({ x: x / k, y: y / k });
+      return [len(p.x), len(p.y)];
+    };
+  }
+  function shapes(el) {
+    const inner = [...el.children].filter((n) => n instanceof HTMLElement && n.matches(".b"));
+    return span([el]) || !inner.length ? [el] : inner.flatMap(shapes);
+  }
   function enter(item) {
     const { el, enter: kind, from } = item;
     if (kind === "fade")
-      play(el, [{ opacity: 0 }, { opacity: 1 }]);
+      shapes(el).forEach((one) => play(one, [{ opacity: 0 }, { opacity: 1 }]));
+    if (!here || !["zoom", "fly", "wipe"].includes(kind))
+      return;
+    const s = here.getBoundingClientRect(), k = s.width / here.offsetWidth || 1;
+    for (const one of shapes(el))
+      arrive(one, kind, from, s, k);
+  }
+  function arrive(el, kind, from, s, k) {
+    const own = el.getBoundingClientRect(), cut = [...el.querySelectorAll(".b, .p, table.t, svg.g > :not(defs)")], thrown = [...el.querySelectorAll("svg.g")].flatMap((g) => cast(g, k));
+    const ink = hull([...drawn([el, ...cut]), ...thrown]) ?? own;
     if (kind === "zoom")
       play(el, [{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }]);
-    if (kind === "wipe")
-      play(el, [{ clipPath: CLIP[from] ?? CLIP.bottom }, { clipPath: "inset(0 0 0 0)" }]);
-    if (kind === "fly" && here) {
-      const s = here.getBoundingClientRect(), r = el.getBoundingClientRect(), k = s.width / here.offsetWidth || 1;
-      const offset = { bottom: [0, s.bottom - r.top], top: [0, s.top - r.bottom], left: [s.left - r.right, 0], right: [s.right - r.left, 0] };
+    if (kind === "fly") {
+      const offset = { bottom: [0, s.bottom - ink.top], top: [0, s.top - ink.bottom], left: [s.left - ink.right, 0], right: [s.right - ink.left, 0] };
       const [x, y] = offset[from] ?? offset.bottom;
-      play(el, [{ translate: `${x / k}px ${y / k}px` }, { translate: "0px 0px" }]);
+      play(el, [{ translate: within(el.parentElement, k)(x, y).join(" ") }, { translate: "0px 0px" }]);
+    }
+    if (kind === "wipe") {
+      const midX = own.left + own.width / 2, midY = own.top + own.height / 2;
+      const inside = within(el, k), corner = (x, y) => inside(x - midX, y - midY).map((v) => `calc(50% + ${v})`).join(" ");
+      const shown = (left, top, right, bottom) => `polygon(${[corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)].join(",")})`;
+      const left = ink.left - FAR, top = ink.top - FAR, right = ink.right + FAR, bottom = ink.bottom + FAR;
+      const sweep = {
+        bottom: [shown(left, ink.bottom, right, bottom), shown(left, ink.top, right, bottom)],
+        top: [shown(left, top, right, ink.top), shown(left, top, right, ink.bottom)],
+        left: [shown(left, top, ink.left, bottom), shown(left, top, ink.right, bottom)],
+        right: [shown(ink.right, top, right, bottom), shown(ink.left, top, right, bottom)]
+      };
+      const [start, end] = sweep[from] ?? sweep.bottom;
+      play(el, [{ clipPath: start }, { clipPath: end }]);
     }
   }
   function moved() {
