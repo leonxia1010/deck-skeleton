@@ -1017,6 +1017,32 @@ describe("AI 干活时用户复制、粘贴：撤销以后和没有 AI、在同�
       await act(deck, "variant-use", 1);
       await pastes(deck, clip, ["t1"]);
     }, undefined],
+    ["AI 把最后一块挪到最前面，用户复制它、粘在同一页：粘出来的在最后", async (deck, ai) => {
+      await ai(deck => deck.outside(STORES, raw => raw.zh.blocks.unshift(raw.zh.blocks.pop())));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"], STORES);
+      await ai(deck => deck.outside(STORES, raw => raw.zh.blocks.unshift(raw.zh.blocks.pop())));
+    }, undefined],
+    ["用户粘完把粘出来的字改成自己的：回话不提那一块，照样撤得掉", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+      await change(deck, "t1", "text", { value: "用户自己写的" }, NEXT);
+      await change(deck, "t1", "text", { value: "用户又改了一遍" }, NEXT);
+    }, [retyped]],
+    ["用户粘完又把粘出来的那一块删了：回话不提那一块，照样撤得掉", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+      await change(deck, "t1", "delete", {}, NEXT);
+    }, [retyped]],
+    ["AI 改了表格的一格，用户粘完改粘出来的另一格：AI 那一格还算 AI 的", async (deck, ai) => {
+      await ai(touches("stores", b => (b.table[1][0] = "AI 的格")));
+      await pastes(deck, await copies(deck, ["stores"]), ["t1"], SUMMARY);
+      await change(deck, "t1", "text", { value: "用户的格", cell: [2, 0] }, SUMMARY);
+    }, undefined],
+    ["AI 改了字、挪了位置，用户粘完把粘出来的挪了：字还算 AI 的，位置是用户的", async (deck, ai) => {
+      await ai(touches("sub", b => { b.tbox = "AI 的字"; b.bbox = [90, 90, 500, 30]; }));
+      await pastes(deck, await copies(deck, ["sub"]), ["t1"]);
+      await change(deck, "t1", "bbox", { value: [300, 310, 420, 25] }, NEXT);
+    }, undefined],
     ["用户复制以后调了页的顺序再粘", async (deck, ai) => {
       await ai(retitle("AI店"));
       const clip = await copies(deck, ["title"]), [cover, summary, stores, ...rest] = await pagesIn(deck);

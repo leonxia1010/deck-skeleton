@@ -276,7 +276,7 @@ function byUser(root: string, was: History, now: Pick<History, "applied">, since
     if (before.has(key(c)) || theirs.has(c.id)) return [];
     const { change } = takeOut(now.applied, at), ts = Math.max(since, Date.parse(c.ts));
     if (c.restore) return restoring(ts, c.restore, change.restore!.patch, trails(c.id), snapshotOf);
-    const own = { ...c, steps: recopied(c, then) };
+    const own = { ...c, steps: recopied(c, then, now.applied.slice(at + 1)) };
     return [{ ts, lists: listsPages(c), run: ({ book }, forward, alone) => replay(book, forward ? own : change, forward, trails(c.id), alone), force: ({ book }) => forced(book, own, true) }];
   })];
 }
