@@ -123,7 +123,7 @@ export function converting(root: string, converted: readonly string[]): Convert 
     const had = known.get(name);
     if (had !== undefined) return had;
     const image = held(root, name);
-    const read = kind === "tiff" ? (image ?? asIs(bytes) ?? readTiff(bytes)) : keeps(root, name, bytes) ? withOriginal(image, bytes) : image;
+    const read = kind !== "tiff" && keeps(root, name, bytes) ? withOriginal(image, bytes) : image;
     known.set(name, read);
     return read;
   };
