@@ -60,11 +60,10 @@ describe.skipIf(!hasChrome())("旧版：从改稿页面开讲者视图（真浏�
       return { page: DECK.current().name, on: [...document.querySelectorAll("#stage .slide.on")].map(s => s.dataset.page), next: one(".pv-next .slide")?.dataset.page, note: text(".pv-notes"), at: text(".pv-n") };
     })()`);
     async shows(page: string, next: string, note: string, at: string): Promise<void> {
-      const want = { page, on: [page], next, note, at };
+      const want = { main: page, page, on: [page], next, note, at };
       let got: unknown;
-      await until("讲者窗口换过来", async () => Bun.deepEquals(got = await this.looks().catch(midReload), want)).catch(() => {});
+      await until("两个窗口都换过来", async () => Bun.deepEquals(got = { main: await main(`DECK.current().name`), ...await this.looks().catch(midReload) }, want)).catch(() => {});
       expect(got).toEqual(want);
-      expect(await main(`DECK.current().name`)).toBe(page);
     }
     close = () => chrome.call("Target.closeTarget", { targetId: this.target });
   }
