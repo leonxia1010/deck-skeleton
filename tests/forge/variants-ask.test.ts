@@ -759,6 +759,18 @@ describe("AI 干活时用户从存档退回：用户的归用户，AI 做的归 
     expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
   }, ownRepo), LONG);
 
+  test("AI 改了版式里的字，用户复制这个版式：抄过去的 AI 的字也算 AI 的，撤销以后两处都回到原来的字，新版式还在", () => Service.use(async deck => {
+    const layer = (words: string, id: string) => ({ zh: [{ id, tbox: words, bbox: [40, 40, 300, 40], st: "14pt, #tx1" }], en: [] });
+    deck.outside("deck.forge", raw => (raw.layouts = { 旧版: layer("原来的字", "tip") }));
+    const ask = await taken(deck);
+    deck.outside("deck.forge", raw => (raw.layouts.旧版.zh[0].tbox = "AI 的字"));
+    await ok(deck.change("deck.forge", "layout-copy", { layout: "旧版", value: "新版" }));
+    const id = master(deck).layouts.新版.zh[0].id;
+    expect(reply(deck, ask).toSorted()).toEqual([`版式「新版」 zh 块 ${id} 改字：「原来的字」→「AI 的字」`, "版式「旧版」 zh 块 tip 改字：「原来的字」→「AI 的字」"].toSorted());
+    await ok(deck.post("/api/undo", { ask }));
+    expect(master(deck).layouts).toEqual({ 旧版: layer("原来的字", "tip"), 新版: layer("原来的字", id) });
+  }, ownRepo), LONG);
+
   const notes = (deck: Service) => readdirSync(join(deck.dir, "review", "ai"), { recursive: true }).map(String).filter(f => /\/[0-9a-f]{40}\.json$/.test(f)).length;
   const saved = async (deck: Service, words: string) => {
     await edits(deck, COVER, "title", words);
