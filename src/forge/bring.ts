@@ -7,7 +7,7 @@ import { expandTree, isRaw, type Json, type Raw } from "./deck.ts";
 import { deckRaw } from "./edit.ts";
 import { PIECES } from "./paste.ts";
 import { maybe, object, raw, text } from "./shape.ts";
-import { FILE_KEYS, filesUsed, named } from "./uses.ts";
+import { FILE_KEYS, filesUsed, named, ORIGINAL } from "./uses.ts";
 import { folded, HTML, isPicture, onDisk, packNow, type Shelf } from "./webfile.ts";
 
 type Files = ReadonlyMap<string, Buffer>;
@@ -88,21 +88,36 @@ export async function gather(root: string, body: Json): Promise<Haul> {
   if (!NEARBY.test(from)) throw refused("只能从这台电脑上开着的稿子粘过来");
   const own = deckRaw(root).styles;
   const looks = new Map([...Object.entries(styles).filter((x): x is [string, string] => typeof x[1] === "string"), ...Object.keys(isRaw(own) ? own : {}).map((name): [string, string] => [name, `@${name}`])]);
-  const dressed = expandTree(blocks, looks, () => "没粘贴"), wanted = [...new Set(named(dressed).map(([, path]) => path))];
-  for (const path of wanted) {
+  const dressed = expandTree(blocks, looks, () => "没粘贴"), files = named(dressed), originals = new Set(files.flatMap(([key, path]) => (key === ORIGINAL ? [path] : []))), behind = new Set<string>();
+  for (const [key, path] of files) {
+    if (key === ORIGINAL) {
+      if (!inAssets(path) || !METAFILE.test(path)) behind.add(path);
+      continue;
+    }
     if (!inAssets(path)) throw refused(`${path} 不在那份稿子的 assets/ 里，带不过来`);
-    if (!HTML.test(path) && !isPicture(path) && !METAFILE.test(path)) throw refused(`${path} 不是图片，也不是网页，带不过来`);
+    if (!HTML.test(path) && !isPicture(path)) throw refused(`${path} 不是图片，也不是网页，带不过来`);
   }
   const loads: Load[] = [];
   let size = 0;
-  for (const file of wanted) {
-    const files = await borrow(from, file);
-    for (const bytes of files.values()) size += bytes.length;
+  for (const file of new Set(files.map(([, path]) => path))) {
+    if (behind.has(file)) continue;
+    const given = await borrow(from, file).catch((e: unknown) => {
+      if (!originals.has(file) || !(e instanceof Conflict)) throw e;
+      return null;
+    });
+    if (given === null) {
+      behind.add(file);
+      continue;
+    }
+    for (const bytes of given.values()) size += bytes.length;
     if (size > MOST * MEGABYTE) throw refused(TOO_BIG);
-    loads.push([file, files]);
+    loads.push([file, given]);
   }
-  return { blocks: dressed, loads };
+  return { blocks: behind.size ? leaving(dressed, behind) : dressed, loads };
 }
+
+const leaving = (node: Json, behind: ReadonlySet<string>): Json =>
+  Array.isArray(node) ? node.map(x => leaving(x, behind)) : isRaw(node) ? Object.fromEntries(Object.entries(node).flatMap(([key, v]) => (key === ORIGINAL && isRaw(v) && typeof v.file === "string" && behind.has(v.file) ? [] : [[key, leaving(v, behind)]]))) : node;
 
 function elsewhere(file: string, n: number): (path: string) => string {
   const extension = extname(file), stem = basename(file, extension);

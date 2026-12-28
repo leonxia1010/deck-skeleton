@@ -10,15 +10,16 @@ type Placed = { page: string; lang: string; where: string; block: Raw };
 
 const HOLDS = new Set(["html", "css", "js"]);
 export const FILE_KEYS = new Set([...HOLDS, "image", "bg_image", "poster", "file"]);
+export const ORIGINAL = "vector";
 
 export function named(node: Json | undefined): [key: string, path: string][] {
   if (Array.isArray(node)) return node.flatMap(named);
   if (!isRaw(node)) return [];
-  return Object.entries(node).flatMap(([key, v]): [string, string][] => (FILE_KEYS.has(key) && typeof v === "string" && v ? [[key, v]] : named(v)));
+  return Object.entries(node).flatMap(([key, v]): [string, string][] => (FILE_KEYS.has(key) && typeof v === "string" && v ? [[key, v]] : key === ORIGINAL && isRaw(v) && typeof v.file === "string" && v.file ? [[ORIGINAL, v.file]] : named(v)));
 }
 
 export function filesUsed(shelf: Shelf, node: Json | undefined): string[] {
-  const all = named(node).flatMap(([key, path]) => [path, ...(HOLDS.has(key) && inAssets(path) ? pack(shelf, path).files : [])]);
+  const all = named(node).flatMap(([key, path]) => (key === ORIGINAL && !(inAssets(path) && shelf.has(path)) ? [] : [path, ...(HOLDS.has(key) && inAssets(path) ? pack(shelf, path).files : [])]));
   return [...new Map(all.map(path => [folded(path), path] as const).reverse()).values()].reverse();
 }
 

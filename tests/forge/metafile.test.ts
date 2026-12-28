@@ -509,6 +509,22 @@ describe("原图跟着图走", () => {
       expect(originals(to.dir)).toBe(1);
     }, dir => put(dir, { [FILE]: PNG })), held), 240_000);
 
+  test("原图不见了：这块照样能在这份稿子里粘贴，也能带到另一份稿子，带过去的不再写 vector；图当原图写的也带不过去", () =>
+    Service.use(from => Service.use(async to => {
+      rmSync(join(from.dir, FILE));
+      await from.call("GET", "/api/mtime");
+      const here = await from.change(PAGE, "paste", { value: { blocks: { zh: [logo] } } });
+      expect([here.status, here.body.error]).toEqual([200, undefined]);
+      const { vector: _, ...bare } = logo;
+      const got = await to.post("/api/bring", { from: from.base, blocks: { zh: [logo, { ...logo, id: "odd", vector: { ...vector, file: "notes/标志.emf" } }] } });
+      expect([got.status, got.body.error]).toEqual([200, undefined]);
+      expect(got.body.blocks.zh).toEqual([bare, { ...bare, id: "odd" }]);
+      expect(bytesOf(to.dir, IMAGE)).toEqual(new Uint8Array(old));
+      expect(existsSync(join(to.dir, FILE))).toBe(false);
+      const wrong = await to.post("/api/bring", { from: from.base, blocks: { zh: [{ id: "as-image", image: FILE, bbox: [10, 10, 80, 40] }] } });
+      expect([wrong.status, wrong.body.error]).toEqual([409, `没粘贴：${FILE} 不是图片，也不是网页，带不过来`]);
+    }), held), 240_000);
+
   test("退回存档：块上的 vector 和原图都回来，PPTX 里又是原图", () =>
     Service.use(async deck => {
       const kept = async () => (await deck.call("GET", "/api/archives")).body.timeline;

@@ -520,7 +520,7 @@ bun skeleton/cli.js import-template assets/tpl/模板.pptx
   - 没装 LibreOffice，或者它没出图：照样导入，这些图还是原件或没搬的底图，清单末尾写有几张。装好以后再导入一次就会搬，用 `import-template` 的要加 `--replace`。
   - 原来的 EMF、WMF 也存进稿子，和 PNG 放在一起，名字一样，扩展名是 `.emf` 或 `.wmf`。图片块上写着 `"vector": {"file": "assets/master/3fa2b1c4d5e6.emf", "of": "9a8b7c6d5e4f"}`：`file` 是原图，`of` 是那张 PNG 内容的 SHA-256 的前 12 位。这一项是导入时写的，别手改。
   - 网页、PDF 用 PNG。PPTX 里放原图，位置、裁剪、透明度照块上写的。底图（`bg_image` 和页面的底图）没有 `vector`，PPTX 里也是 PNG。
-  - 转 PPTX 时不再画，用稿子里存着的 PNG 和原图。这两个文件别改名、别删。原图不在了，PPTX 里放 PNG，`pptx` 和 `check` 会说是哪一张。
+  - 转 PPTX 时不再画，用稿子里存着的 PNG 和原图。这两个文件别改名、别删。原图不在了，PPTX 里放 PNG，`pptx` 和 `check` 会说是哪一张。别的照常：这块能复制粘贴；带到别的稿子时，带过去的那块不再写 `vector`。
   - 在网页上换了图，`vector` 跟着去掉。手动把 PNG 换成别的图，或者让 `image` 指到别的文件，`of` 就对不上了，PPTX 里放的是换上的那张；这时 `vector` 已经没用，可以删掉；它指的原图没有别的块在用，也可以删。
   - 以前导入的稿子没有 `vector`，PPTX 里放的是 PNG。母版和版式上的要换成原图，用 `import-template` 加 `--replace` 再导入一次；页面上的要用 `new --from` 另建一份稿子。
   - 空的、LibreOffice 画不出来的、超过 32 MB 的不搬，清单里写是哪一种。LibreOffice 中途停了，会说一句再画剩下的；在同一张图上停两次，才算这张画不出来。
