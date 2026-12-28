@@ -116,27 +116,43 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Read
   function play(el: HTMLElement, frames: Keyframe[]): void {
     playing.push(el.animate(frames, { duration: MS }));
   }
+  const grown = (m: DOMMatrix) => Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
   function edge(n: Element): number {
     const m = n instanceof SVGGraphicsElement ? n.getScreenCTM() : null, drawn = m ? getComputedStyle(n) : null;
-    return m && drawn && drawn.stroke !== "none" ? (parseFloat(drawn.strokeWidth) / 2) * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) : 0;
+    if (!m || !drawn || drawn.stroke === "none") return 0;
+    const heads = [drawn.markerStart, drawn.markerEnd].map(url => document.getElementById(/#([^")]+)/.exec(url)?.[1] ?? ""));
+    const head = Math.max(0, ...heads.map(e => (e instanceof SVGMarkerElement ? e.markerWidth.baseVal.value / 2 : 0)));
+    return (parseFloat(drawn.strokeWidth) / 2 + head) * grown(m);
   }
-  function span(nodes: Element[]): DOMRect | null {
-    const parts = nodes.flatMap(n => {
+  function drawn(nodes: Element[]): DOMRect[] {
+    return nodes.flatMap(n => {
       const r = n.getBoundingClientRect(), by = edge(n);
       return r.width || r.height ? [new DOMRect(r.left - by, r.top - by, r.width + 2 * by, r.height + 2 * by)] : [];
     });
+  }
+  function hull(parts: DOMRect[]): DOMRect | null {
     if (!parts.length) return null;
     const left = Math.min(...parts.map(r => r.left)), top = Math.min(...parts.map(r => r.top));
     return new DOMRect(left, top, Math.max(...parts.map(r => r.right)) - left, Math.max(...parts.map(r => r.bottom)) - top);
   }
-  function within(el: Element | null, k: number): (x: number, y: number) => [string, string] {
+  const span = (nodes: Element[]) => hull(drawn(nodes));
+  function posed(el: Element | null): DOMMatrix {
     let turned = new DOMMatrix();
     for (let n = el; n && n !== here; n = n.parentElement) {
       const own = getComputedStyle(n).transform;
       if (own !== "none") turned = new DOMMatrix(own).multiply(turned);
     }
     turned.e = turned.f = 0;
-    const back = turned.inverse(), len = (v: number) => `${Math.round(v * 100) / 100}px`;
+    return turned;
+  }
+  function cast(g: Element, k: number): DOMRect[] {
+    const drop = /drop-shadow\(.*?(-?[\d.e+-]+)px (-?[\d.e+-]+)px ([\d.e+-]+)px\)/.exec(getComputedStyle(g).filter), lit = drop && span([...g.children].filter(n => n.tagName !== "defs"));
+    if (!drop || !lit) return [];
+    const m = posed(g), by = m.transformPoint({ x: Number(drop[1]) * k, y: Number(drop[2]) * k }), far = 3 * Number(drop[3]) * k * grown(m);
+    return [new DOMRect(lit.left + by.x - far, lit.top + by.y - far, lit.width + 2 * far, lit.height + 2 * far)];
+  }
+  function within(el: Element | null, k: number): (x: number, y: number) => [string, string] {
+    const back = posed(el).inverse(), len = (v: number) => `${Math.round(v * 100) / 100}px`;
     return (x, y) => {
       const p = back.transformPoint({ x: x / k, y: y / k });
       return [len(p.x), len(p.y)];
@@ -148,13 +164,14 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Read
   }
   function enter(item: Item): void {
     const { el, enter: kind, from } = item;
-    if (kind === "fade") play(el, [{ opacity: 0 }, { opacity: 1 }]);
+    if (kind === "fade") shapes(el).forEach(one => play(one, [{ opacity: 0 }, { opacity: 1 }]));
     if (!here || !["zoom", "fly", "wipe"].includes(kind)) return;
     const s = here.getBoundingClientRect(), k = s.width / here.offsetWidth || 1;
     for (const one of shapes(el)) arrive(one, kind, from, s, k);
   }
   function arrive(el: HTMLElement, kind: string, from: string, s: DOMRect, k: number): void {
-    const own = el.getBoundingClientRect(), ink = span([el, ...el.querySelectorAll(".b, .p, svg.g > :not(defs)")]) ?? own;
+    const own = el.getBoundingClientRect(), cut = [...el.querySelectorAll(".b, .p, table.t, svg.g > :not(defs)")], thrown = [...el.querySelectorAll("svg.g")].flatMap(g => cast(g, k));
+    const ink = hull([...drawn([el, ...cut]), ...thrown]) ?? own;
     if (kind === "zoom") play(el, [{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }]);
     if (kind === "fly") {
       const offset: Record<string, [number, number]> = { bottom: [0, s.bottom - ink.top], top: [0, s.top - ink.bottom], left: [s.left - ink.right, 0], right: [s.right - ink.left, 0] };
