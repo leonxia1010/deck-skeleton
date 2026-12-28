@@ -107,6 +107,19 @@ describe.skipIf(!hasChrome())("AI 干活时用户在网页上复制、粘贴（�
       await lift("next", (await tab.on("next")).at(-1)!);
       await put("summary");
     }],
+    ["用户粘完存上，又把那一页退回到粘贴以前", 1, async (tab, desk, ai) => {
+      await ai("stores", "title", rewrite);
+      await call(desk, "POST", "/api/since", {});
+      const id = (await call(desk, "GET", "/api/archives")).timeline[0].id;
+      await tab.go("next");
+      const before = await tab.on("next");
+      await lift("stores", "title");
+      await put("next");
+      await keep();
+      await call(desk, "POST", "/api/archive/restore", { id, page: "next" });
+      await until("粘进来的没了", async () => (await tab.on("next")).length === before.length);
+      await tab.settled();
+    }],
   ];
   for (const [what, lines, scene] of scenes) {
     test(what, async () => {

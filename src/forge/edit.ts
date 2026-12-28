@@ -352,7 +352,7 @@ function wholeId(step: Step): string | undefined {
 
 const placeOn = (page: string | undefined, layout: string | undefined, block: string, lang: string, key: string) => JSON.stringify([page ?? null, layout ?? null, block, lang, key]);
 
-function touchesIn(c: Change): readonly Touch[] {
+export function touchesIn(c: Change): readonly Touch[] {
   const page = c.file === DECK_FILE ? undefined : keyInHistory(c.file);
   return patchIn(c)?.touches ?? c.steps.map(step => ({ page, layout: c.layout, block: wholeId(step) ?? c.block, step }));
 }
@@ -704,34 +704,8 @@ function ownPiece(own: Raw | undefined, { block: shown, frame }: Piece, was: Raw
 
 const atEnd = (lang: string, block: Json | undefined): Step => ({ lang, next: null, new: block! });
 
-function overtyped(pasted: readonly Step[], shown: readonly Step[], later: readonly Change[]): Step[] {
-  const steps = structuredClone([...pasted]), listed = (list: readonly Step[], lang: string) => list.filter(s => s.lang === lang).map(s => s.new as Raw);
-  const clashing = () => {
-    const langs = [...new Set(steps.map(s => s.lang))], trial: Doc = { file: "", key: "", part: { kind: "page", file: "" }, rev: "", text: "", raw: structuredClone(Object.fromEntries(langs.map(lang => [lang, { blocks: listed(steps, lang) }]))), langs };
-    for (const { block, steps: next } of later) for (const step of next) {
-      const id = wholeId(step) ?? block;
-      if (!blockIn(trial, step.lang, id)) continue;
-      try {
-        apply(trial, block, [structuredClone(step)], true, () => "");
-      } catch (e) {
-        if (!(e instanceof Conflict)) throw e;
-        return { id, lang: step.lang, key: step.key };
-      }
-    }
-    return null;
-  };
-  for (let clash = clashing(); clash; clash = clashing()) {
-    const { id, lang, key } = clash, [own, real] = [steps, shown].map(list => find(listed(list, lang), id)).map(spot => spot?.list[spot.k]);
-    if (key === undefined || !own || !real) return [...shown];
-    if (same(own[key], real[key])) return steps;
-    if (real[key] === undefined) delete own[key];
-    else own[key] = structuredClone(real[key]);
-  }
-  return steps;
-}
-
-export function recopied(c: Change, then: (at: number) => Book | undefined, next: readonly Change[]): Step[] {
-  if (!c.copied) return c.steps;
+export function recopied(c: Change, then: (at: number) => Book | undefined): { own: Step[]; shown: Step[] } {
+  if (!c.copied) return { own: c.steps, shown: c.steps };
   const { value: { blocks, frames = {}, of }, ids } = c.copied, langs = Object.keys(blocks);
   const ownIn = (from: Origin): Map<string, Raw> => {
     const doc = then(Math.min(from.at, bornAt(c)))?.get(from.file === DECK_FILE ? "" : keyInHistory(from.file));
@@ -748,11 +722,11 @@ export function recopied(c: Change, then: (at: number) => Book | undefined, next
   const side = <K extends keyof Piece>(key: K) => Object.fromEntries(langs.map(lang => [lang, pieces.map(piece => piece.get(lang)![key])]));
   const value = { blocks: side("block"), frames: side("frame") };
   const shown = c.steps.map(s => atEnd(s.lang, s.new));
-  if (same(value.blocks, blocks)) return shown;
+  if (same(value.blocks, blocks)) return { own: shown, shown };
   const given = new Map([...slotsOf({ blocks }).keys()].map((slot, k) => [slot, ids[k]!])), names = [...slotsOf(value)].map(([slot, id], k) => given.get(slot) ?? `${ids[0]}_${id ?? k}`);
   const brought = langs.filter(lang => !blocks[lang]!.some(Boolean) && value.blocks[lang]!.some(Boolean));
   const made = piecesFor(value, names, [...new Set([...c.steps.map(s => s.lang), ...brought])], c.lang, c.file !== DECK_FILE);
-  return overtyped(Object.entries(made).flatMap(([lang, list]) => list.map(block => atEnd(lang, block))), shown, next.filter(x => !patchIn(x) && x.layout === c.layout && keyInHistory(x.file) === keyInHistory(c.file)));
+  return { own: Object.entries(made).flatMap(([lang, list]) => list.map(block => atEnd(lang, block))), shown };
 }
 
 function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Step[] {
