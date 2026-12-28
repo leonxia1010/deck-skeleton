@@ -32868,7 +32868,7 @@ function forgeMotion(morph, morphMs, morphClass) {
     land();
     at = next;
     paint();
-    if (!animate || at !== was + 1)
+    if (!animate || at !== was + 1 || calm.matches)
       return;
     D.settle();
     items(here).filter((item) => item.step === list[at - 1]).forEach(enter);
@@ -32963,7 +32963,7 @@ function forgeMotion(morph, morphMs, morphClass) {
     paint();
     const back = index === place - 1 && from?.dataset.transition === "morph";
     const effect = index === place + 1 ? el.dataset.transition : back ? "morph" : undefined;
-    if (from && effect && live() && !(effect === "morph" && calm.matches))
+    if (from && effect && live() && !calm.matches)
       turn(el, { from, effect, had });
     if (from)
       clear(from);
