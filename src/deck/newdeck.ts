@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { strip } from "../python.ts";
 import { parseArgs } from "./args.ts";
 import { main as build } from "./build.ts";
+import { readConfig } from "./config.ts";
 import { DeckError } from "./error.ts";
 import { DECK_IGNORES, leavePagesOut, newIgnoreFile } from "./history.ts";
 import { dump, isObj, parse } from "./json.ts";
@@ -100,6 +101,6 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
   rmSync(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
   await build(deck, []);
-  leavePagesOut(deck, DECK_IGNORES);
+  leavePagesOut(deck, DECK_IGNORES, readConfig(deck));
   console.log(`骨架 ${old} → ${versionOf(skill)}，index.html 已重拼。打开看一眼，没问题再提交。`);
 }

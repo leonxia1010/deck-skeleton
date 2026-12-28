@@ -122,7 +122,7 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
   const old = readFileSync(join(skel, "VERSION"), "utf8").trim();
   rmSync(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
-  await build(deck);
-  leavePagesOut(deck, FORGE_IGNORES);
+  const built = await build(deck);
+  leavePagesOut(deck, FORGE_IGNORES, built.deck.config);
   console.log(`骨架 ${old} → ${versionOf(skill)}，index.html 已重拼。打开看一眼，没问题再提交。`);
 }
