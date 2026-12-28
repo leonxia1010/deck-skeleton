@@ -398,7 +398,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     expect(await presenter(2, 0)).toEqual({ page: "still", moving: 0 });
   });
 
-  test("没写 local_coord 的组：擦到一半时露出靠来的那一半，飞入从紧贴页面的外面进来，放大从这一组的正中长出来", async () => {
+  test("没写 local_coord 的组和转出的 PPTX 一样，组里的每一块各做各的：擦到一半时每一块都露出靠来的那一半，飞入时每一块都从紧贴页面的外面进来，放大时每一块从自己的正中长出来", async () => {
     await open(built(entering([
       pair("gw", [60, 60, 100, 60], [260, 60, 100, 60], { step: 1, enter: "wipe-left" }),
       pair("gl", [60, 150, 100, 60], [260, 150, 100, 60], { step: 2, enter: "fly-left" }),
@@ -409,11 +409,16 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     ])));
     await run(ENTERING);
     await run(`E.next(250)`);
-    expect(await run(`[E.shows('gw', 110, 90), E.shows('gw', 310, 90)]`)).toEqual([true, false]);
-    const starts: number[][] = [];
-    for (const id of ["gl", "gt", "gb", "gr"]) starts.push(await run(`(E.done(), E.next(0), E.at('${id}1', '${id}2'))`));
-    expect(starts).toEqual([[-300, 150, 0, 210], [520, -80, 820, 0], [60, 540, 360, 620], [960, 260, 1260, 320]]);
-    expect(await run(`(E.done(), E.next(250), E.at('gz1', 'gz2'))`)).toEqual([595, 75, 745, 105]);
+    expect(await run(`[85, 135, 285, 335].map(x => E.shows('gw', x, 90))`)).toEqual([true, false, true, false]);
+    const starts: number[][][] = [];
+    for (const id of ["gl", "gt", "gb", "gr"]) starts.push(await run(`(E.done(), E.next(0), [E.at('${id}1'), E.at('${id}2')])`));
+    expect(starts).toEqual([
+      [[-100, 150, 0, 210], [-100, 150, 0, 210]],
+      [[520, -60, 620, 0], [720, -60, 820, 0]],
+      [[60, 540, 160, 600], [260, 540, 360, 600]],
+      [[960, 260, 1060, 320], [960, 260, 1060, 320]],
+    ]);
+    expect(await run(`(E.done(), E.next(250), [E.at('gz1'), E.at('gz2')])`)).toEqual([[545, 75, 595, 105], [745, 75, 795, 105]]);
     expect(await run(`(E.done(), E.at('gw1', 'gw2', 'gz1', 'gz2'))`)).toEqual([60, 60, 820, 120]);
   });
 
