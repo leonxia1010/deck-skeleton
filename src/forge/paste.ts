@@ -4,7 +4,7 @@ import { audiences, seenByNone, type Version } from "./audience.ts";
 import { DECK_FILE, isRaw, type Json, loadDeck, type Raw } from "./deck.ts";
 import { type Frame, frameOf, isFrame, reframe } from "./frame.ts";
 import { still } from "./motion.ts";
-import { leaf, maybe, object, rule, type Shaped } from "./shape.ts";
+import { leaf, maybe, number, object, raw, rule, type Shaped, text } from "./shape.ts";
 import { cantDraw } from "./stands.ts";
 import { faultsIn, filesUsed } from "./uses.ts";
 import { onDisk } from "./webfile.ts";
@@ -19,11 +19,15 @@ function listsOf<T extends Json>(fits: (v: Json) => v is T) {
 }
 export const PIECES = leaf(' {"zh": [{…}, …], "en": [{…}, …]}，某种语言没有的那一块写 null', listsOf(isRaw));
 const FRAMES = leaf(' {"zh": [[左, 上, 宽, 高], …]}，和 blocks 对得上，单位 pt，宽高不能是负数', listsOf(isFrame as (v: Json) => v is Frame));
+const ORIGIN = object({ at: number, file: text, n: maybe(number), layout: maybe(text), id: text, was: maybe(raw) });
+export type Origin = Shaped<typeof ORIGIN>;
+const ORIGINS = leaf(' [{"at": 复制的时刻, "file": …, "id": …}, …]，和 blocks 的每一块对得上，不是从这份稿子里复制的写 null', (v): v is (Origin | null)[] => Array.isArray(v) && v.every(x => x === null || ORIGIN.fits(x)));
 
-export const PASTED = rule(object({ blocks: PIECES, frames: maybe(FRAMES) }), ({ blocks }) => {
+export const PASTED = rule(object({ blocks: PIECES, frames: maybe(FRAMES), of: maybe(ORIGINS) }), ({ blocks, of }) => {
   const lists = Object.values(blocks), count = lists[0]?.length ?? 0;
   if (!count) return { at: "的 blocks ", says: "是空的，至少要有一块" };
   if (lists.some(list => list.length !== count)) return { at: "的 blocks ", says: "每种语言的块数要一样，没有的那一块写 null" };
+  if (of && of.length !== count) return { at: "的 of ", says: "要和块数一样多，不是从这份稿子里复制的写 null" };
   return lists[0]!.every((_, k) => lists.some(list => list[k])) ? null : { at: "的 blocks ", says: "有一块哪种语言都没写" };
 });
 export type Pasted = Shaped<typeof PASTED>;
@@ -36,7 +40,7 @@ function slotsIn(block: Raw, at: readonly number[]): [string, string | undefined
   return [[slot(block, at), idIn(block)], ...members.flatMap((b, n) => (isRaw(b) ? slotsIn(b, [...at, n]) : []))];
 }
 
-export function slotsOf({ blocks }: Pasted): Map<string, string | undefined> {
+export function slotsOf({ blocks }: Pick<Pasted, "blocks">): Map<string, string | undefined> {
   const lists = Object.values(blocks), slots = new Map<string, string | undefined>(lists[0]!.map((_, k) => [JSON.stringify([k]), undefined]));
   for (const [at, id] of lists.flatMap(list => list.flatMap((block, k) => (block ? slotsIn(block, [k]) : [])))) slots.set(at, slots.get(at) ?? id);
   return slots;

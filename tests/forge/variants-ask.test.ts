@@ -913,4 +913,453 @@ describe("AI 干活时用户从存档退回：用户的归用户，AI 做的归 
     rmSync(join(deck.dir, "review", "ai", "kept"), { recursive: true, force: true });
     expect(reply(deck, ask)).toEqual([]);
   }, ownRepo), LONG);
+
+  const recordsIn = (deck: Service, ask: string) => join(deck.dir, "review", "ai", "kept", ask);
+  for (const [what, fileOf, text] of [
+    ["记那份存档的文件是没见过的写法", (_, then) => `${then}.json`, JSON.stringify({ ts: "2026-01-01T09:00:00.000Z", applied: [] })],
+    ["记那份存档的文件写坏了", (_, then) => `${then}.json`, "{ 写坏了"],
+    ["记最近一份存档的文件写坏了", () => "latest.json", "{ 写坏了"],
+    ["记用户改动的文件都是没见过的写法", (dir) => readdirSync(join(dir, "changes")).map(f => `changes/${f}`), "{}"],
+  ] as [string, (dir: string, then: string) => string | string[], string][]) for (const early of [true, false]) {
+    test(`${what}，用户${early ? "这以后才" : "先"}退回到那份存档：和没记过一样，回话、撤销都不变`, async () => {
+      const ends: unknown[] = [];
+      for (const spoil of [(path: string) => rmSync(path), (path: string) => writeFileSync(path, text)]) await Service.use(async deck => {
+        const ask = await taken(deck), damage = (then: string) => [fileOf(recordsIn(deck, ask), then)].flat().forEach(file => spoil(join(recordsIn(deck, ask), file)));
+        say(deck, STORES, "AI店");
+        await edits(deck, STORES, "sub", "用户头一次写的");
+        const then = await kept(deck);
+        await edits(deck, STORES, "sub", "用户第二次写的");
+        if (early) damage(then);
+        await back(deck, then, "stores");
+        if (!early) damage(then);
+        const lines = reply(deck, ask), { status, body } = await deck.post("/api/undo", { ask });
+        ends.push({ lines, status, error: body.error, files: read(deck) });
+      }, ownRepo);
+      expect(ends[1]).toEqual(ends[0]);
+    }, LONG);
+  }
+});
+
+describe("AI 干活时用户复制、粘贴：撤销以后和没有 AI、在同样两个时刻复制和粘贴同一块一样", () => {
+  type Clip = { value: Record<string, any>; ids?: string[] };
+  type Work = (deck: Service) => unknown;
+  type Mine = (deck: Service, ai: (work: Work) => Promise<void>) => Promise<unknown>;
+  const DECK_PART = { file: DECK, layout: "旧版" };
+  const read = (deck: Service) => Object.fromEntries(["deck.forge", ...readdirSync(join(deck.dir, "pages")).sort().map(f => `pages/${f}`)].map(f => [f, JSON.parse(deck.text(f))]));
+  const inOf = (list: any[], id: string): any => list.flatMap(b => [b, ...(b.group ?? [])]).find(b => b.id === id) ?? null;
+  const both = (read: (lang: string) => any) => ({ zh: read("zh"), en: read("en") });
+  const copies = async (deck: Service, ids: string[], { typed = {}, from = { file: STORES } as { file: string; layout?: string; n?: number } } = {}): Promise<Clip> => {
+    await Bun.sleep(3);
+    const at = Date.now(), was = ids.map(id => both(lang => inOf(deck.blocks(from.file, lang, from.layout), id))), shown = was.map(w => both(lang => w[lang as "zh"] && { ...w[lang as "zh"], ...(lang === "zh" ? typed : {}) }));
+    await Bun.sleep(3);
+    const blocks = both(lang => shown.map(b => b[lang as "zh"]));
+    return { value: { blocks, frames: both(lang => shown.map(b => b[lang as "zh"]?.bbox?.map((v: number, k: number) => (k < 2 ? v + 10 : v)) ?? null)), of: ids.map((id, k) => ({ at, id, was: was[k], ...from })) } };
+  };
+  const pastes = (deck: Service, { value }: Clip, ids: string[], file = NEXT) => ok(deck.change(file, "paste", { value, ids }));
+  const retitle = (words: string): Work => deck => say(deck, STORES, words);
+  const touches = (id: string, change: (block: Record<string, any>, lang: string) => void, file = STORES): Work => deck => deck.outside(file, raw => ["zh", "en"].forEach(lang => {
+    const block = inOf(raw[lang].blocks, id);
+    if (block) change(block, lang);
+  }));
+  const deckWith = (dir: string) => {
+    ownRepo(dir);
+    const path = join(dir, STORES), raw = JSON.parse(readFileSync(path, "utf8"));
+    for (const lang of ["zh", "en"]) raw[lang].blocks.push({ id: "kit", group: [{ id: "kit-a", tbox: "里面一", bbox: [700, 420, 100, 20], st: "@body" }, { id: "kit-b", tbox: "里面二", bbox: [700, 450, 100, 20], st: "@body" }] });
+    writeFileSync(path, JSON.stringify(raw, null, 2) + "\n");
+    const deck = JSON.parse(readFileSync(join(dir, DECK), "utf8"));
+    deck.layouts = { 旧版: { zh: [{ id: "tip", tbox: "原来的字", bbox: [40, 40, 300, 40], st: "14pt, #tx1" }, { id: "tip2", tbox: "另一句", bbox: [40, 140, 300, 40], st: "14pt, #tx1" }], en: [] } };
+    writeFileSync(join(dir, DECK), JSON.stringify(deck, null, 2) + "\n");
+  };
+  const title = "上半年先开 7 家，上海和深圳打头", retyped = "stores zh 块 title 改字：「" + title + "」→「AI店」", pasted = "next zh 块 t1 改字：「" + title + "」→「AI店」";
+  const change = (deck: Service, id: string, op: string, more: Record<string, unknown>, file = STORES) => ok(deck.change(file, op, { id, ...more }));
+  const keeps = async (deck: Service): Promise<string> => {
+    await deck.post("/api/since", {});
+    return (await deck.call("GET", "/api/archives")).body.timeline[0].id;
+  };
+  const restores = (deck: Service, id: string, page?: string) => ok(deck.post("/api/archive/restore", { id, ...(page ? { page } : {}) }));
+  const alike = (what: string, mine: Mine, lines?: string[], away?: string) => test(what, async () => {
+    const ends: Record<string, unknown>[] = [];
+    for (const there of [false, true]) await Service.use(async deck => {
+      const ask = /方案 2|交给 AI 之前/.test(what) ? "" : await taken(deck);
+      let late = ask;
+      await mine(deck, async work => {
+        late ||= await taken(deck);
+        if (there) work(deck);
+      });
+      const said = reply(deck, late);
+      if (there && lines) expect(said.toSorted()).toEqual(lines.toSorted());
+      if (!there) expect(said).toEqual([]);
+      else if (away) expect(await refused(deck, late)).toContain("在这之后又改过了，撤销不了");
+      else await undoAsk(deck, late);
+      const { [away ?? ""]: _, ...end } = read(deck);
+      ends.push(end);
+    }, deckWith);
+    expect(ends[1]).toEqual(ends[0]);
+  }, LONG);
+
+  for (const [what, mine, lines] of [
+    ["AI 改了标题，用户把它粘到别的页", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+    }, [retyped, pasted]],
+    ["用户复制以后 AI 又改了一遍", async (deck, ai) => {
+      await ai(retitle("AI头一遍"));
+      const clip = await copies(deck, ["title"]);
+      await ai(retitle("AI店"));
+      await pastes(deck, clip, ["t1"]);
+    }, [retyped, pasted.replace("AI店", "AI头一遍")]],
+    ["用户复制以后、粘贴以前又改了这一块的字，AI 挪过它：粘出来的是复制时的字", async (deck, ai) => {
+      await change(deck, "title", "text", { value: "用户头一句" });
+      await ai(touches("title", b => (b.bbox = [...b.bbox.slice(0, 1), 200, ...b.bbox.slice(2)])));
+      const clip = await copies(deck, ["title"]);
+      await change(deck, "title", "text", { value: "用户第二句" });
+      await pastes(deck, clip, ["t1"]);
+    }, undefined],
+    ["用户改了字、复制、撤掉改的字再粘贴，AI 挪过它：粘出来的是撤掉以前的字", async (deck, ai) => {
+      await change(deck, "title", "text", { value: "用户头一句" });
+      await ai(touches("title", b => (b.bbox = [...b.bbox.slice(0, 1), 200, ...b.bbox.slice(2)])));
+      const clip = await copies(deck, ["title"]);
+      await ok(deck.post("/api/undo"));
+      await pastes(deck, clip, ["t1"]);
+    }, undefined],
+    ["用户在页面上换了样式还没存就复制", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"], { typed: { st: "20pt" } }), ["t1"]);
+    }, [retyped, pasted]],
+    ["用户在 AI 的字上重打了一句还没存就复制：粘出来的字是用户的", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"], { typed: { tbox: "用户打的" } }), ["t1"]);
+    }, [retyped]],
+    ["用户把粘出来的那一块再复制、粘到第三页", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+      await pastes(deck, await copies(deck, ["t1"], { from: { file: NEXT } }), ["t2"], SUMMARY);
+    }, [retyped, pasted, pasted.replace("next", "summary").replace("t1", "t2")]],
+    ["用户一次粘两块，AI 只改过一块", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title", "sub"]), ["t1", "t2"]);
+    }, [retyped, pasted]],
+    ["用户复制一组，AI 改过里面一块", async (deck, ai) => {
+      await ai(touches("kit-b", b => (b.tbox = "AI 的字")));
+      await pastes(deck, await copies(deck, ["kit"]), ["k1", "k2", "k3"]);
+    }, undefined],
+    ["用户复制组里的一块，AI 改过它", async (deck, ai) => {
+      await ai(touches("kit-b", b => (b.tbox = "AI 的字")));
+      await pastes(deck, await copies(deck, ["kit-b"]), ["k1"]);
+    }, undefined],
+    ["AI 删掉英文的那一块以后用户才复制", async (deck, ai) => {
+      await ai(deck => deck.outside(STORES, raw => (raw.en.blocks = raw.en.blocks.filter((b: { id: string }) => b.id !== "sub"))));
+      await pastes(deck, await copies(deck, ["sub"]), ["t1"]);
+    }, undefined],
+    ["AI 改了版式里的字，用户从版式复制到页上", async (deck, ai) => {
+      await ai(deck => deck.outside(DECK, raw => (raw.layouts.旧版.zh[0].tbox = "AI 的字")));
+      await pastes(deck, await copies(deck, ["tip"], { from: DECK_PART }), ["t1"]);
+    }, undefined],
+    ["用户正用着方案 2，AI 改了它，用户复制以后换回方案 1 再粘", async (deck, ai) => {
+      await two(deck, 2);
+      await ai(retitle("AI店"));
+      const clip = await copies(deck, ["title"], { from: { file: STORES, n: 2 } });
+      await act(deck, "variant-use", 1);
+      await pastes(deck, clip, ["t1"]);
+    }, undefined],
+    ["AI 把最后一块挪到最前面，用户复制它、粘在同一页：粘出来的在最后", async (deck, ai) => {
+      await ai(deck => deck.outside(STORES, raw => raw.zh.blocks.unshift(raw.zh.blocks.pop())));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"], STORES);
+      await ai(deck => deck.outside(STORES, raw => raw.zh.blocks.unshift(raw.zh.blocks.pop())));
+    }, undefined],
+    ["用户粘完把粘出来的字改成自己的：回话不提那一块，照样撤得掉", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+      await change(deck, "t1", "text", { value: "用户自己写的" }, NEXT);
+      await change(deck, "t1", "text", { value: "用户又改了一遍" }, NEXT);
+    }, [retyped]],
+    ["用户粘完又把粘出来的那一块删了：回话不提那一块，照样撤得掉", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+      await change(deck, "t1", "delete", {}, NEXT);
+    }, [retyped]],
+    ["用户一次粘两块，AI 都改过，用户删掉粘出来的一块：另一块的字还算 AI 的", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await ai(deck => deck.outside(STORES, raw => (raw.zh.blocks[1].tbox = "AI副标题")));
+      await pastes(deck, await copies(deck, ["title", "sub"]), ["t1", "t2"]);
+      await change(deck, "t1", "delete", {}, NEXT);
+    }, [retyped, "stores zh 块 sub 改字：「按城市列出新店数、开业时间和选址类型」→「AI副标题」", "next zh 块 t2 改字：「按城市列出新店数、开业时间和选址类型」→「AI副标题」"]],
+    ["用户粘完把那一页整页复制，再改头一处粘出来的字：复制出来那一页上的字还算 AI 的", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+      await listOp(deck, { op: "page-copy", file: "pages/next-2.forge", of: NEXT });
+      await change(deck, "t1", "text", { value: "用户自己写的" }, NEXT);
+    }, [retyped, pasted.replace("next", "next-2")]],
+    ["AI 改了表格的一格，用户粘完改粘出来的另一格：AI 那一格还算 AI 的", async (deck, ai) => {
+      await ai(touches("stores", b => (b.table[1][0] = "AI 的格")));
+      await pastes(deck, await copies(deck, ["stores"]), ["t1"], SUMMARY);
+      await change(deck, "t1", "text", { value: "用户的格", cell: [2, 0] }, SUMMARY);
+    }, undefined],
+    ["AI 改了字、挪了位置，用户粘完把粘出来的挪了：字还算 AI 的，位置是用户的", async (deck, ai) => {
+      await ai(touches("sub", b => { b.tbox = "AI 的字"; b.bbox = [90, 90, 500, 30]; }));
+      await pastes(deck, await copies(deck, ["sub"]), ["t1"]);
+      await change(deck, "t1", "bbox", { value: [300, 310, 420, 25] }, NEXT);
+    }, undefined],
+    ["用户复制以后调了页的顺序再粘", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      const clip = await copies(deck, ["title"]), [cover, summary, stores, ...rest] = await pagesIn(deck);
+      await listOp(deck, { op: "page-order", file: stores, value: [stores, cover, summary, ...rest], moved: [stores] });
+      await pastes(deck, clip, ["t1"]);
+    }, undefined],
+    ["用户粘完留了存档，又改，再整份退回那一份", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+      const then = await keeps(deck);
+      await change(deck, "steps", "text", { value: "用户后来改的" }, NEXT);
+      await ok(deck.post("/api/archive/restore", { id: then }));
+    }, [retyped, pasted]],
+  ] as [string, Mine, string[] | undefined][]) alike(what, mine, lines);
+
+  for (const [whole, page] of [["退回那一页", "next"], ["整份退回", undefined]] as const) {
+    for (const early of [true, false]) for (const more of [false, true]) {
+      const gone = early && page === undefined, subbed = "stores zh 块 sub 改字：「按城市列出新店数、开业时间和选址类型」→「AI副标题」";
+      alike(`用户粘完，${whole}到${early ? "交给 AI 之前" : "AI 改完、粘贴以前"}留的存档${more ? "，AI 接着又改了副标题" : ""}：粘出来的那一块没了，回话不提它${gone ? "" : "，照样撤得掉"}`, async (deck, ai) => {
+        const before = early ? await keeps(deck) : "";
+        await ai(retitle("AI店"));
+        const then = before || (await keeps(deck));
+        await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+        await restores(deck, then, page);
+        if (more) await ai(deck => deck.outside(STORES, raw => (raw.zh.blocks[1].tbox = "AI副标题")));
+      }, [retyped, ...(more ? [subbed] : [])], gone ? STORES : undefined);
+    }
+
+    alike(`用户粘完，${whole}到粘贴以前，又撤销这次退回：粘出来的 AI 的字还在回话里，撤得掉`, async (deck, ai) => {
+      await ai(retitle("AI店"));
+      const then = await keeps(deck);
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+      await restores(deck, then, page);
+      await ok(deck.post("/api/undo"));
+    }, [retyped, pasted]);
+
+    alike(`用户粘完改了字、留了存档、撤掉改的字，再${whole}到那一份：粘出来的字是用户的，照样撤得掉`, async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+      await change(deck, "t1", "text", { value: "用户自己写的" }, NEXT);
+      const then = await keeps(deck);
+      await ok(deck.post("/api/undo"));
+      await restores(deck, then, page);
+    }, [retyped]);
+
+    alike(`用户粘完留了存档、删掉粘出来的，${whole}到那一份，再改它的字：字是用户的，照样撤得掉`, async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+      const then = await keeps(deck);
+      await change(deck, "t1", "delete", {}, NEXT);
+      await restores(deck, then, page);
+      await change(deck, "t1", "text", { value: "用户自己写的" }, NEXT);
+    }, [retyped]);
+  }
+
+  const adds: Work = deck => deck.outside(STORES, raw => raw.zh.blocks.push({ id: "note", tbox: "AI 加的", bbox: [60, 480, 200, 20], st: "@body" }));
+  const TWIN = "pages/04-stores-2.forge", aiWork: Work = deck => {
+    touches("title", b => (b.tbox = "AI店"))(deck);
+    touches("sub", b => { b.tbox = "AI副标题"; b.bbox = [b.bbox[0] + 30, b.bbox[1] + 30, ...b.bbox.slice(2)]; })(deck);
+    deck.outside(DECK, raw => ["tip", "tip2"].forEach((id, k) => Object.assign(raw.layouts.旧版.zh.find((b: { id: string }) => b.id === id), k ? { tbox: "AI 的二", bbox: [90, 190, 300, 40] } : { tbox: "AI 的一" })));
+  };
+  const copyPage = (deck: Service, of = STORES, file = "pages/stores-2.forge") => listOp(deck, { op: "page-copy", file, of });
+  const COPIES: [string, string, string, [string, string], (deck: Service) => Promise<unknown>, (deck: Service) => Promise<unknown>][] = [
+    ["复制一页", TWIN, "stores-2", ["title", "sub"], copyPage, deck => listOp(deck, { op: "page-del", file: TWIN })],
+    ["照这一页加方案", SECOND, "stores 的方案 2", ["title", "sub"], deck => act(deck, "variant-add"), deck => act(deck, "variant-del", 2)],
+    ["复制版式", DECK, "版式「新版」", ["tip_2", "tip2_2"], deck => ok(deck.change(DECK, "layout-copy", { layout: "旧版", value: "新版" })), deck => ok(deck.change(DECK, "layout-del", { layout: "新版" }))],
+  ];
+  for (const [how, file, where, [first, second], copy, drop] of COPIES) {
+    const at = file === DECK ? { layout: "新版" } : {}, words = file === DECK ? ["原来的字", "AI 的一", "另一句", "AI 的二"] : [title, "AI店", "按城市列出新店数、开业时间和选址类型", "AI副标题"];
+    const said = (id: string, from: number) => `${where} zh 块 ${id} 改字：「${words[from]}」→「${words[from + 1]}」`;
+    const answers = (deck: Service, ask: string) => reply(deck, ask).filter(line => line.startsWith(`${where} zh`));
+    const alone = (what: string, user: (deck: Service) => Promise<unknown>, lines: string[]) => test(`AI 改了两块，用户${how}，${what}`, async () => {
+      const ends: Record<string, unknown>[] = [];
+      for (const there of [false, true]) await Service.use(async deck => {
+        const ask = await taken(deck);
+        if (there) aiWork(deck);
+        await copy(deck);
+        await user(deck);
+        if (there) {
+          expect(answers(deck, ask)).toEqual(lines);
+          await undoAsk(deck, ask);
+        }
+        ends.push(read(deck));
+      }, deckWith);
+      expect(ends[1]).toEqual(ends[0]);
+    }, LONG);
+    const both = [said(first, 0), said(second, 2), `${where} zh 块 ${second} 挪位置`];
+
+    alone("在抄来的那一份里改了一块的字：那一块是用户的，另一块还算 AI 的", deck => change(deck, first, "text", { ...at, value: "用户改的" }, file), both.slice(1));
+    alone("在抄来的那一份里挪了 AI 挪过的一块：位置是用户的，字还算 AI 的", deck => change(deck, second, "bbox", { ...at, value: [300, 310, 420, 25] }, file), both.slice(0, 2));
+    alone("在抄来的那一份里删了一块：回话不提那一块，另一块还算 AI 的", deck => change(deck, first, "delete", at, file), both.slice(1));
+    alone("改了抄来的字又撤销：又算 AI 的", async deck => {
+      await change(deck, first, "text", { ...at, value: "用户改的" }, file);
+      await ok(deck.post("/api/undo"));
+    }, both);
+    alone("又把抄来的那一份整个删了：回话不提它", drop, []);
+    alone("留了存档，改了抄来的字，整份退回那一份，再改一遍：字是用户的，另一块还算 AI 的", async deck => {
+      const then = await keeps(deck);
+      await change(deck, first, "text", { ...at, value: "用户头一遍" }, file);
+      await restores(deck, then);
+      await change(deck, first, "text", { ...at, value: "用户第二遍" }, file);
+    }, both.slice(1));
+  }
+
+  for (const [what, mine, lines] of [
+    ["用户复制一页，又复制复制出来的那一页，再改头一份的字：第二份的字还算 AI 的", async (deck, ai) => {
+      await ai(retitle("AI店"));
+      await copyPage(deck);
+      await copyPage(deck, TWIN, "pages/stores-3.forge");
+      await change(deck, "title", "text", { value: "用户改的" }, TWIN);
+    }, [retyped, retyped.replace("stores", "stores-3")]],
+    ["用户复制版式、删掉，AI 又改了一遍，用户再复制成同一个名字、改字：字是用户的", async (deck, ai) => {
+      const copyLayout = () => ok(deck.change(DECK, "layout-copy", { layout: "旧版", value: "新版" }));
+      await ai(deck => deck.outside(DECK, raw => (raw.layouts.旧版.zh[0].tbox = "AI 头一遍")));
+      await copyLayout();
+      await ok(deck.change(DECK, "layout-del", { layout: "新版" }));
+      await ai(deck => deck.outside(DECK, raw => (raw.layouts.旧版.zh[0].tbox = "AI 的字")));
+      await copyLayout();
+      await change(deck, "tip_2", "text", { value: "用户改的", layout: "新版" }, DECK);
+    }, ["版式「旧版」 zh 块 tip 改字：「原来的字」→「AI 的字」"]],
+    ["用户复制版式，给新版式改了名，再改里面的字：字是用户的", async (deck, ai) => {
+      await ai(deck => deck.outside(DECK, raw => (raw.layouts.旧版.zh[0].tbox = "AI 的字")));
+      await ok(deck.change(DECK, "layout-copy", { layout: "旧版", value: "新版" }));
+      await ok(deck.change(DECK, "rename", { layout: "新版", value: "改过名的" }));
+      await change(deck, "tip_2", "text", { value: "用户改的", layout: "改过名的" }, DECK);
+    }, ["版式「旧版」 zh 块 tip 改字：「原来的字」→「AI 的字」"]],
+    ["AI 换了讲稿，用户复制这一页，改复制出来的讲稿：讲稿是用户的", async (deck, ai) => {
+      await ai(deck => deck.outside(STORES, raw => (raw.zh.notes = [{ text: "AI 的讲稿" }])));
+      await copyPage(deck);
+      await ok(deck.change(TWIN, "notes", { id: "", value: [{ text: "用户的讲稿" }] }));
+    }, undefined],
+    ["AI 在这一页加了一块，用户复制这一页，删掉复制出来的那一块", async (deck, ai) => {
+      await ai(adds);
+      await copyPage(deck);
+      if (deck.block(TWIN, "zh", "note")) await change(deck, "note", "delete", {}, TWIN);
+    }, ["stores zh 块 note 加上：「」→「AI 加的」"]],
+    ["用户正用着方案 2，AI 改了它，用户复制这一页，在复制出来的那一页上换回方案 1，再改方案 2 的字：字是用户的", async (deck, ai) => {
+      await two(deck, 2);
+      await ai(retitle("AI店"));
+      await copyPage(deck);
+      await act(deck, "variant-use", 1, "stores-2");
+      await change(deck, "title", "text", { value: "用户改的" }, "pages/stores-2~2.forge");
+    }, ["stores 的方案 2 zh 块 title 改字：「第二版」→「AI店」"]],
+  ] as [string, Mine, string[] | undefined][]) alike(what, mine, lines);
+
+  test("AI 在这一页加了一块，用户复制这一页，改复制出来的那一块的字：那一块留给用户", () => Service.use(async deck => {
+    const ask = await taken(deck);
+    adds(deck);
+    await copyPage(deck);
+    await change(deck, "note", "text", { value: "用户改的" }, TWIN);
+    expect(reply(deck, ask)).toEqual(["stores zh 块 note 加上：「」→「AI 加的」"]);
+    await undoAsk(deck, ask);
+    expect([deck.block(STORES, "zh", "note"), deck.block(TWIN, "zh", "note")!.tbox]).toEqual([undefined, "用户改的"]);
+  }, deckWith), LONG);
+
+  for (const [what, user, there] of [
+    ["改这个方案的字", deck => change(deck, "title", "text", { value: "用户改的" }, "pages/stores-2~2.forge"), "用户改的"],
+    ["换成用这个方案", deck => act(deck, "variant-use", 2, "stores-2"), "AI 的方案"],
+    ["把这个方案删了", deck => act(deck, "variant-del", 2, "stores-2"), undefined],
+  ] as [string, (deck: Service) => Promise<unknown>, string | undefined][]) {
+    test(`AI 给这一页加了方案，用户复制这一页，在复制出来的那一页上${what}：那个方案留给用户，照样撤得掉`, () => Service.use(async deck => {
+      const ask = await taken(deck);
+      forge(deck, "variant", "add", "stores", "--by", "AI");
+      say(deck, SECOND, "AI 的方案");
+      await copyPage(deck);
+      await user(deck);
+      const copy = () => Object.fromEntries(Object.entries(inside(deck)).filter(([file]) => file.includes("stores-2"))), mine = copy();
+      expect(reply(deck, ask)).toEqual(["stores 加了方案 2"]);
+      await undoAsk(deck, ask);
+      expect(Object.keys(inside(deck))).not.toContain("stores~2.forge");
+      expect(copy()).toEqual(mine);
+      expect(Object.values(mine).filter(text => text.includes(there ?? "AI 的方案")).length).toBe(there ? 1 : 0);
+    }, deckWith), LONG);
+  }
+
+  test("AI 给这一页加了方案还换成用它，用户复制这一页，改复制出来那一页的字：撤销以后两页都换回原来的方案，用户改过的方案还在", () => Service.use(async deck => {
+    const ask = await taken(deck), first = JSON.parse(deck.text(STORES));
+    forge(deck, "variant", "add", "stores", "--by", "AI");
+    forge(deck, "variant", "use", "stores", "2", "--by", "AI");
+    say(deck, STORES, "AI 的方案");
+    await copyPage(deck);
+    await change(deck, "title", "text", { value: "用户改的" }, TWIN);
+    expect(reply(deck, ask)).toEqual(["stores 加了方案 2", "stores 换成用方案 2", "stores-2 换成用方案 2"]);
+    await undoAsk(deck, ask);
+    expect([JSON.parse(deck.text(STORES)), JSON.parse(deck.text(TWIN)), titleOf(deck, "pages/stores-2~2.forge")]).toEqual([first, first, "用户改的"]);
+    expect(Object.keys(inside(deck)).filter(file => file.includes("~"))).toEqual(["stores-2~2.forge"]);
+  }, deckWith), LONG);
+
+  test("AI 加了一块，用户在原处把它删了：照样回得了话，照旧撤不了", () => Service.use(async deck => {
+    const ask = await taken(deck);
+    adds(deck);
+    await change(deck, "note", "delete", {});
+    expect(reply(deck, ask)).toEqual(["stores zh 块 note 加上：「」→「AI 加的」"]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, deckWith), LONG);
+
+  for (const [what, user] of [
+    ["把粘出来的那一块删了", deck => change(deck, "t1", "delete", {}, NEXT)],
+    ["改了粘出来的字", deck => change(deck, "t1", "text", { value: "用户自己写的" }, NEXT)],
+  ] as [string, (deck: Service) => Promise<unknown>][]) for (const first of [true, false]) {
+    test(`两个 AI 同时干活，头一个改了标题，用户粘到别的页，${first ? `头一个回完话，用户${what}` : `用户${what}，头一个才回话`}：后一个的回话里只有它自己改的，${first ? "它" : "两个都"}撤得掉`, () => Service.use(async deck => {
+      const [one, other] = [await taken(deck), await taken(deck, "sales", "另一个 AI")], file = (await pagesIn(deck)).find(f => f.endsWith("-sales.forge"))!, before = read(deck), old = titleOf(deck, file);
+      retitle("AI店")(deck);
+      await pastes(deck, await copies(deck, ["title"]), ["t1"]);
+      const said: string[][] = [];
+      if (first) said.push(reply(deck, one));
+      await Bun.sleep(1000);
+      await user(deck);
+      if (!first) said.push(reply(deck, one));
+      say(deck, file, "另一个 AI 改的");
+      expect(reply(deck, other)).toEqual([`sales zh 块 title 改字：「${old}」→「另一个 AI 改的」`]);
+      expect(said[0]!.toSorted()).toEqual((first ? [retyped, pasted] : [retyped]).toSorted());
+      await undoAsk(deck, other);
+      expect(titleOf(deck, file)).toBe(old);
+      if (first) expect(await refused(deck, one)).toContain("撤销不了");
+      else {
+        await undoAsk(deck, one);
+        expect({ ...read(deck), [NEXT]: null }).toEqual({ ...before, [NEXT]: null });
+      }
+    }, deckWith), LONG);
+  }
+
+  test("用户把 AI 改过的一块剪下来再粘：粘出来的 AI 的字也在回话里；原来那块删掉了，照旧撤不了", () => Service.use(async deck => {
+    const ask = await taken(deck);
+    retitle("AI店")(deck);
+    const clip = await copies(deck, ["title"]);
+    await change(deck, "title", "delete", {});
+    await pastes(deck, clip, ["t1"]);
+    expect(reply(deck, ask).toSorted()).toEqual([retyped, pasted].toSorted());
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, deckWith), LONG);
+
+  test("用户在交给 AI 之前就复制了：粘出来的不算 AI 的", () => Service.use(async deck => {
+    retitle("上一次 AI 写的")(deck);
+    const clip = await copies(deck, ["title"]);
+    retitle("后来手改的")(deck);
+    const ask = await taken(deck);
+    retitle("AI店")(deck);
+    await pastes(deck, clip, ["t1"]);
+    expect(reply(deck, ask)).toEqual(["stores zh 块 title 改字：「后来手改的」→「AI店」"]);
+    await undoAsk(deck, ask);
+    expect(deck.block(NEXT, "zh", "t1")!.tbox).toBe("上一次 AI 写的");
+  }, deckWith), LONG);
+
+  test("用户复制的是 AI 加的一块：粘出来的留给用户", () => Service.use(async deck => {
+    const ask = await taken(deck);
+    adds(deck);
+    await pastes(deck, await copies(deck, ["note"]), ["t1"]);
+    expect(reply(deck, ask)).toEqual(["stores zh 块 note 加上：「」→「AI 加的」"]);
+    await undoAsk(deck, ask);
+    expect([deck.block(STORES, "zh", "note"), deck.block(NEXT, "zh", "t1")!.tbox]).toEqual([undefined, "AI 加的"]);
+  }, deckWith), LONG);
+
+  test("旧版记下的粘贴没写从哪来：照旧算用户的", () => Service.use(async deck => {
+    const ask = await taken(deck);
+    retitle("AI店")(deck);
+    const { value: { of: _, ...value } } = await copies(deck, ["title"]);
+    await pastes(deck, { value }, ["t1"]);
+    expect(reply(deck, ask)).toEqual([retyped]);
+    await undoAsk(deck, ask);
+    expect(deck.block(NEXT, "zh", "t1")!.tbox).toBe("AI店");
+  }, deckWith), LONG);
 });
