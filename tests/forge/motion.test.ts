@@ -520,6 +520,21 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     expect(await at(2, 0, `E.shows('tf', 700, 530)`)).toEqual([false]);
     expect(await run(`(E.done(), [E.shows('tv', 428, 200), E.shows('tv', 452, 200), E.shows('tb', 50, 110), E.shows('tb', 270, 110), E.shows('tf', 700, 190)])`)).toEqual([true, true, true, true, true]);
   });
+  test("边线粗的尖头形状、外框粗的表格：尖出去的那一截、外框露在表格外面的那半截，擦之前不先露出来，放完都在", async () => {
+    await open(built(entering([
+      { id: "cv", chevron: "", tip_depth: 0.25, bbox: [100, 60, 200, 100], fill: "#ffffff", stroke: "#000000", line_width: 30, step: 1, enter: "wipe-right" },
+      { id: "tk", table: [["甲"]], bbox: [100, 300, 200, 60], stroke: "#000000", bw_left: 24, bw_right: 24, bw_top: 24, bw_bottom: 24, step: 2, enter: "wipe-right" },
+    ])));
+    await run(ENTERING);
+    const stop = (step: number, t: number) => run(`(E.done(), window.DECK.setStep(${step}), E.next(${t}), 0)`);
+    const tip = () => blank(316.5, 108, 3, 4), rim = () => blank(304, 320, 6, 20);
+    await stop(0, 0);
+    const early = [await tip()];
+    await stop(1, 0);
+    early.push(await rim());
+    await run(`E.done()`);
+    expect({ early, after: [await tip(), await rim()] }).toEqual({ early: [true, true], after: [false, false] });
+  });
   test("带阴影的块、行比框高的表格、两头有头的线：阴影、超出去的那几行、线头都跟着一趟擦出来，不先露出来，也不等到放完才出现", async () => {
     await open(built(entering([
       box("sh", [100, 60, 200, 100], { shadow: { blur: 16, dist: 20, angle: 90, color: "#ff000000" }, step: 1, enter: "wipe" }),
