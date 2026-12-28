@@ -144,7 +144,7 @@ describe("forge 画成网页：形状、线、图片", () => {
 
   test("箭头线带箭头标记", () => {
     const html = deck([{ line: "0,0->100,0", bbox: [10, 10, 100, 1], stroke: "#FF0000", line_ends: ["none", "triangle"] }]).sections[0]!;
-    expect(select(html, "line")[0]!.attrs["marker-end"]).toMatch(/^url\(#f1-m\d+\)$/);
+    expect(select(html, "marker").map(marker => `url(#${marker.attrs.id})`)).toEqual([select(html, "line")[0]!.attrs["marker-end"]!]);
     expect(select(html, "marker path")[0]!.attrs.fill).toBe("#FF0000");
     expect(select(html, "marker-start")).toEqual([]);
   });

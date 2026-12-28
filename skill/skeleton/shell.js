@@ -1200,7 +1200,7 @@
     items.forEach(function (it) { if (it.isIntersecting && !it.target._done) paint(it.target); });
   }, { root: left, rootMargin: '400px' }) : null;
   function paint(row) {
-    var box = row.lastChild, c = row._s.cloneNode(true);
+    var box = row.lastChild, c = D.apart(row._s.cloneNode(true));
     c.removeAttribute('id');
     c.classList.remove('on');
     [].forEach.call(c.querySelectorAll('[contenteditable],.sh-sel,.ed-cur'), function (n) { n.removeAttribute('contenteditable'); n.classList.remove('sh-sel', 'ed-cur'); });
