@@ -18,9 +18,10 @@ export type Texts = Record<string, string>;
 export type Finished = { ts: string; patch: Patch; own?: readonly string[] };
 export type Kept = { ts: string; applied: Change[] };
 export type Records = { of: (snapshot: string) => Kept | undefined; beside: (moment: number) => (Kept | undefined)[] };
-type Deck = { book: Book; texts: Texts; lent: readonly Touch[] };
-type Snapshot = { real: Texts; texts: Texts; theirs: Touch[]; lent: readonly Touch[]; covered?: { places: Touch[]; under: Book; made: Book } };
-type Effect = { ts: number; lists: boolean; run: (deck: Deck, forward: boolean, alone: Book) => boolean | void; force?: (deck: Deck) => void; firm?: true; over?: (lent: Touch) => boolean; lend?: (was: Deck, now: Deck) => readonly Touch[] };
+type Lent = Touch | Doc;
+type Deck = { book: Book; texts: Texts; lent: readonly Lent[] };
+type Snapshot = { real: Texts; texts: Texts; theirs: Touch[]; lent: readonly Lent[]; covered?: { places: Touch[]; under: Book; made: Book } };
+type Effect = { ts: number; lists: boolean; run: (deck: Deck, forward: boolean, alone: Book) => boolean | void; force?: (deck: Deck) => void; firm?: true; over?: (lent: Lent) => boolean; lend?: (was: Deck, now: Deck) => readonly Lent[] };
 type Restored = NonNullable<Change["restore"]>;
 
 const quiet = () => "";
@@ -143,16 +144,28 @@ function idsOn({ block, step }: Touch): Set<Json | undefined> {
   return new Set([block, ...walk(held).map(b => b.id)]);
 }
 
-function near(lent: Touch, t: Touch): boolean {
+function asideFrom(doc: Doc): Doc {
+  const file = variantFile(pageOf(doc.file), variantOf(doc));
+  return { ...doc, file, part: partOf({ file }) };
+}
+
+const isDoc = (lent: Lent): lent is Doc => "raw" in lent;
+const keyLent = (lent: Lent) => (isDoc(lent) ? lent.key : lent.page ?? "");
+
+function near(lent: Lent, t: Touch): boolean {
+  if (isDoc(lent)) return lent.key === t.page;
   if (t.block === PAGE) return lent.block === PAGE && placeOfKey(lent.page ?? "").page === placeOfKey(t.page ?? "").page;
   return lent.page === t.page && lent.layout === t.layout && lent.step.lang === t.step.lang && !idsOn(lent).isDisjointFrom(idsOn(t));
 }
 
-function asShown(book: Book, lent: readonly Touch[]): void {
-  for (const t of lent) tried(book, next => touch(next, [t], quiet));
+function asShown(book: Book, lent: readonly Lent[]): void {
+  for (const one of lent) {
+    if (isDoc(one)) book.set(one.key, { ...one, raw: structuredClone(one.raw) });
+    else tried(book, next => touch(next, [one], quiet));
+  }
 }
 
-function claimed<T>(lent: readonly Touch[], over: Effect["over"], run: (taken: readonly Touch[]) => T | null): T | null {
+function claimed<T>(lent: readonly Lent[], over: Effect["over"], run: (taken: readonly Lent[]) => T | null): T | null {
   let taken = over ? lent.filter(over) : [], made = taken.length ? run(taken) : null;
   for (const t of made ? taken : []) {
     const fewer = taken.filter(other => other !== t), next = run(fewer);
@@ -174,9 +187,9 @@ function restoring(ts: number, restore: Restored, today: Patch, trails: Trails, 
     return page === undefined ? list : pageIn(book, page) ? here : placed(here, list, list.find(file => pageName(file) === page)!, "").map(p => p.file);
   };
   const put = (deck: Deck, keys: ReadonlySet<string>, alone?: Book, over: readonly Touch[] = []) => {
-    const { book } = deck, here = new Map(book), held = (t: Touch) => keys.has(t.page ?? "");
+    const { book } = deck, here = new Map(book), held = (one: Lent) => keys.has(keyLent(one));
     laid(book, then(), keys, orderOn(book));
-    deck.lent = [...deck.lent.filter(t => !held(t)), ...snapshotOf(restore.id).lent.filter(held)];
+    deck.lent = [...deck.lent.filter(one => !held(one)), ...snapshotOf(restore.id).lent.filter(held)];
     for (const key of keys) {
       const [was, now, own] = [here, book, alone].map(side => side?.get(key)), late = was && own ? changedIn(own, was) : [];
       if (!was || !now || !(late.length || over.length)) continue;
@@ -217,7 +230,7 @@ function restoring(ts: number, restore: Restored, today: Patch, trails: Trails, 
       let tries = copied(new Map(here ? [[key, here]] : []));
       over = patch.touches.filter(t => {
         if (!here || (t.page ?? "") !== key || theirs.some(other => meets(other, t))) return false;
-        const turned = (taken: readonly Touch[]) => tried(copied(tries), made => {
+        const turned = (taken: readonly Lent[]) => tried(copied(tries), made => {
           asShown(made, taken);
           touch(made, [t], quiet, trails);
         });
@@ -294,13 +307,18 @@ const listsPages = (c: Change) => (c.pages ?? patchIn(c)?.pages) !== undefined;
 
 function lending(c: Change, shown: Step[], trails: Trails): Effect["lend"] {
   const { rename, sheet, pages, variants } = c;
-  if (rename) return ({ lent }) => lent.map(t => (t.layout === rename.was ? { ...t, layout: c.layout! } : t));
+  if (rename) return ({ lent }) => lent.map(one => (!isDoc(one) && one.layout === rename.was ? { ...one, layout: c.layout! } : one));
   if (shown === c.steps && (pages?.of ?? sheet?.of ?? variants?.from) === undefined) return undefined;
   return ({ book, lent }, now) => {
     const real = tried(copied(book), made => replay(made, { ...c, steps: shown }, true, trails));
-    const older = lent.filter(t => book.has(t.page ?? "") && !(sheet && t.layout === c.layout));
-    return [...older, ...[...(real ?? [])].flatMap(([key, doc]) => (now.book.has(key) ? changedIn(now.book.get(key)!, doc) : []))];
+    const older = lent.filter(one => isDoc(one) || (book.has(keyLent(one)) && !(sheet && one.layout === c.layout)));
+    return [...older, ...[...(real ?? [])].flatMap(([key, doc]): Lent[] => (now.book.has(key) ? changedIn(now.book.get(key)!, doc) : [asideFrom(doc)]))];
   };
+}
+
+function reaches(c: Change): Effect["over"] {
+  const touched = touchesIn(c), seats = c.variants ? [c.variants.n, c.variants.from ?? c.variants.n].map(n => keyOf(pageOf(c.file), n)) : [];
+  return lent => touched.some(t => near(lent, t)) || (isDoc(lent) ? seats.includes(lent.key) : c.op === "layout-del" && lent.layout === c.layout);
 }
 
 function byUser(root: string, was: History, now: Pick<History, "applied">, since: number, theirs: ReadonlySet<string>, snapshotOf: (id: string) => Snapshot, then: (moment: number) => Book | undefined): Effect[] {
@@ -319,8 +337,8 @@ function byUser(root: string, was: History, now: Pick<History, "applied">, since
     if (before.has(key(c)) || theirs.has(c.id)) return [];
     const { change } = takeOut(now.applied, at), ts = Math.max(since, Date.parse(c.ts));
     if (c.restore) return restoring(ts, c.restore, change.restore!.patch, trails(c.id), snapshotOf);
-    const { own: steps, shown } = recopied(c, then), own = { ...c, steps }, touched = touchesIn(c);
-    return [{ ts, lists: listsPages(c), run: ({ book }, forward, alone) => replay(book, forward ? own : change, forward, trails(c.id), alone), force: ({ book }) => forced(book, own, true), over: lent => touched.some(t => near(lent, t)) || (c.op === "layout-del" && lent.layout === c.layout), lend: lending(own, shown, trails(c.id)) }];
+    const { own: steps, shown } = recopied(c, then), own = { ...c, steps };
+    return [{ ts, lists: listsPages(c), run: ({ book }, forward, alone) => replay(book, forward ? own : change, forward, trails(c.id), alone), force: ({ book }) => forced(book, own, true), over: reaches(c), lend: lending(own, shown, trails(c.id)) }];
   })];
 }
 
@@ -345,7 +363,7 @@ function without(effects: readonly Effect[], first: Deck, last: Deck): { before:
   const late: Effect[] = [];
   for (const effect of effects) {
     let rest: boolean | void = true;
-    const run = (taken: readonly Touch[]) => tried<Deck>({ ...again(before), lent: before.lent.filter(t => !taken.includes(t)) }, deck => {
+    const run = (taken: readonly Lent[]) => tried<Deck>({ ...again(before), lent: before.lent.filter(t => !taken.includes(t)) }, deck => {
       asShown(deck.book, taken);
       rest = effect.run(deck, true, alone.book);
     });

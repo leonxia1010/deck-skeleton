@@ -1255,6 +1255,39 @@ describe("AI 干活时用户复制、粘贴：撤销以后和没有 AI、在同�
     expect([deck.block(STORES, "zh", "note"), deck.block(TWIN, "zh", "note")!.tbox]).toEqual([undefined, "用户改的"]);
   }, deckWith), LONG);
 
+  for (const [what, user, there] of [
+    ["改这个方案的字", deck => change(deck, "title", "text", { value: "用户改的" }, "pages/stores-2~2.forge"), "用户改的"],
+    ["换成用这个方案", deck => act(deck, "variant-use", 2, "stores-2"), "AI 的方案"],
+    ["把这个方案删了", deck => act(deck, "variant-del", 2, "stores-2"), undefined],
+  ] as [string, (deck: Service) => Promise<unknown>, string | undefined][]) {
+    test(`AI 给这一页加了方案，用户复制这一页，在复制出来的那一页上${what}：那个方案留给用户，照样撤得掉`, () => Service.use(async deck => {
+      const ask = await taken(deck);
+      forge(deck, "variant", "add", "stores", "--by", "AI");
+      say(deck, SECOND, "AI 的方案");
+      await copyPage(deck);
+      await user(deck);
+      const copy = () => Object.fromEntries(Object.entries(inside(deck)).filter(([file]) => file.includes("stores-2"))), mine = copy();
+      expect(reply(deck, ask)).toEqual(["stores 加了方案 2"]);
+      await undoAsk(deck, ask);
+      expect(Object.keys(inside(deck))).not.toContain("stores~2.forge");
+      expect(copy()).toEqual(mine);
+      expect(Object.values(mine).filter(text => text.includes(there ?? "AI 的方案")).length).toBe(there ? 1 : 0);
+    }, deckWith), LONG);
+  }
+
+  test("AI 给这一页加了方案还换成用它，用户复制这一页，改复制出来那一页的字：撤销以后两页都换回原来的方案，用户改过的方案还在", () => Service.use(async deck => {
+    const ask = await taken(deck), first = JSON.parse(deck.text(STORES));
+    forge(deck, "variant", "add", "stores", "--by", "AI");
+    forge(deck, "variant", "use", "stores", "2", "--by", "AI");
+    say(deck, STORES, "AI 的方案");
+    await copyPage(deck);
+    await change(deck, "title", "text", { value: "用户改的" }, TWIN);
+    expect(reply(deck, ask)).toEqual(["stores 加了方案 2", "stores 换成用方案 2", "stores-2 换成用方案 2"]);
+    await undoAsk(deck, ask);
+    expect([JSON.parse(deck.text(STORES)), JSON.parse(deck.text(TWIN)), titleOf(deck, "pages/stores-2~2.forge")]).toEqual([first, first, "用户改的"]);
+    expect(Object.keys(inside(deck)).filter(file => file.includes("~"))).toEqual(["stores-2~2.forge"]);
+  }, deckWith), LONG);
+
   test("AI 加了一块，用户在原处把它删了：照样回得了话，照旧撤不了", () => Service.use(async deck => {
     const ask = await taken(deck);
     adds(deck);
