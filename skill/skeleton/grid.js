@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage'), guides = document.getElementById('guides'), root = document.documentElement;
-  if (!guides) return;
+  if (!guides || D.presenter) return;
   var LINES = [['bleed-x', 'x', '左边距'], ['bleed-x', 'xr', '右边距'], ['title-top', 'y', '标题上沿'], ['title-bottom', 'y', '一行标题下沿'],
     ['title2-bottom', 'y', '两行标题下沿'], ['body-top', 'y', '内容区上沿'], ['body-bottom', 'y', '内容区下沿'], ['foot-top', 'y', '页脚上沿'], ['foot-bottom', 'y', '页脚下沿']];
   var handles = [];
