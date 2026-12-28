@@ -376,7 +376,7 @@ export function worked(root: string, before: Texts, now: Texts, since: string, f
     if (moment < Date.parse(since)) return undefined;
     const [last = { ts: since, applied: then.applied }, next] = kept.beside(moment), known = new Set(last.applied.map(c => c.id));
     const fresh = new Map([...applied, ...(next?.applied ?? [])].filter(c => !known.has(c.id) && bornAt(c) >= Date.parse(last.ts)).map(c => [c.id, c]));
-    const made = [...last.applied, ...[...fresh.values()].sort((a, b) => bornAt(a) - bornAt(b))].filter(c => bornAt(c) < moment), key = JSON.stringify(made.map(c => [c.id, c.ts]));
+    const made = [...last.applied, ...[...fresh.values()].sort((a, b) => bornAt(a) - bornAt(b))].filter(c => bornAt(c) < moment), key = JSON.stringify([made.map(c => [c.id, c.ts]), done.filter(e => e.ts <= moment).length]);
     if (!moments.has(key)) moments.set(key, upTo(made, moment).reduce(byItself, { book: first, texts: before }).book);
     return moments.get(key)!;
   };

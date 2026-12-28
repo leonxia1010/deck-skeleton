@@ -249,12 +249,16 @@ export function noteKept(root: string, snapshot: string, history: string | undef
 }
 
 function keptFor(root: string, { ask, take }: Pick<Turn, "ask" | "take">): Records {
-  const folder = `kept/${ask.id}` as const, start = new Map(keyed(take!.before?.[HISTORY])), read = new Map<string, Shaped<typeof KEPT> | null>();
-  const noteOf = (snapshot: string) => {
-    if (!read.has(snapshot)) read.set(snapshot, get(root, folder, snapshot, KEPT));
-    return read.get(snapshot)!;
+  const folder = `kept/${ask.id}` as const, start = new Map(keyed(take!.before?.[HISTORY]));
+  const once = <T>(read: (name: string) => T) => {
+    const known = new Map<string, T>();
+    return (name: string): T => {
+      if (!known.has(name)) known.set(name, read(name));
+      return known.get(name)!;
+    };
   };
-  const of = (snapshot: string): Kept | undefined => {
+  const noteOf = once(snapshot => get(root, folder, snapshot, KEPT)), changeOf = once(key => get(root, `${folder}/changes`, key, json as Shape<Change>));
+  const of = once((snapshot): Kept | undefined => {
     const notes: Shaped<typeof KEPT>[] = [];
     for (let at: string | null = snapshot; at !== null; at = notes.at(-1)!.after) {
       const note = noteOf(at);
@@ -262,9 +266,9 @@ function keptFor(root: string, { ask, take }: Pick<Turn, "ask" | "take">): Recor
       notes.push(note);
     }
     const keys = notes.reduceRight((list, { keep, drop, add }) => list.toSpliced(keep, drop, ...add), [...start.keys()]);
-    const applied = keys.flatMap(key => start.get(key) ?? get(root, `${folder}/changes`, key, json as Shape<Change>) ?? []);
+    const applied = keys.flatMap(key => start.get(key) ?? changeOf(key) ?? []);
     return applied.length === keys.length ? { ts: notes[0]!.ts, applied } : undefined;
-  };
+  });
   const beside = (moment: number): (Kept | undefined)[] => {
     let last = get(root, folder, "latest", LATEST)?.snapshot ?? null, next: string | null = null;
     while (last !== null && Date.parse(noteOf(last)?.ts ?? "") > moment) [next, last] = [last, noteOf(last)!.after];
