@@ -188,7 +188,7 @@
       next.style.height = Math.round(D.size ? w * D.size[1] / D.size[0] : w * 9 / 16) + 'px';
       next.innerHTML = '';
       if (n) {
-        var copy = n.cloneNode(true);
+        var copy = D.apart(n.cloneNode(true));
         copy.removeAttribute('id');
         copy.classList.add('on');
         copy.style.transform = 'scale(' + w / (D.size ? D.size[0] : 1920) + ')';
