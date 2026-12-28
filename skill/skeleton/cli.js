@@ -26555,11 +26555,14 @@ function renderGroup(shapes, block, ctx) {
 }
 
 // src/pptx/blocks/image.ts
+import { createHash as createHash3 } from "crypto";
 import { readFileSync as readFileSync13, statSync as statSync8 } from "fs";
 import { homedir as homedir4 } from "os";
 
 // src/pptx/image-file.ts
 var PNG_MAGIC = [137, 80, 78, 71, 13, 10, 26, 10];
+var EMF_SIGNATURE = [32, 69, 77, 70];
+var PLACEABLE_WMF = [215, 205, 198, 154];
 var CHUNK_ID = /^\w{4}$/;
 var SOF = new Set([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207]);
 var BMP_HEADERS = new Set([40, 52, 56, 64, 108, 124]);
@@ -26839,6 +26842,12 @@ function identify(bytes) {
     throw error;
   }
 }
+function metafileKind(bytes) {
+  if (bytes.length >= 88 && startsWith(bytes, [1, 0, 0, 0]) && startsWith(bytes, EMF_SIGNATURE, 40))
+    return "emf";
+  const start = startsWith(bytes, PLACEABLE_WMF) ? 22 : 0;
+  return bytes.length >= start + 18 && [1, 2].some((type) => startsWith(bytes, [type, 0, 9, 0], start)) ? "wmf" : null;
+}
 function intDpi(value) {
   if (!Number.isFinite(value))
     return DEFAULT_DPI;
@@ -26856,6 +26865,7 @@ class UnidentifiedImageError extends OSError {
 var EXTENSIONS = { BMP: "bmp", GIF: "gif", JPEG: "jpg", MPO: "jpg", PNG: "png", TIFF: "tiff", WMF: "wmf" };
 var CONTENT_TYPES = {
   bmp: "image/bmp",
+  emf: "image/x-emf",
   gif: "image/gif",
   jpg: "image/jpeg",
   png: "image/png",
@@ -26898,18 +26908,24 @@ function knownImages(pkg) {
   byDigest.set(pkg, known);
   return known;
 }
-function addImagePart(pkg, slide, blob) {
+function placed(pkg, slide, blob, extensionOf) {
   const known = knownImages(pkg);
   const digest = sha12(blob);
   let part = known.get(digest);
   if (part === undefined) {
-    const ext = extension2(imageInfo(blob));
+    const ext = extensionOf();
     part = pkg.nextImagePartname(ext);
     pkg.add(part, CONTENT_TYPES[ext], blob);
     known.set(digest, part);
   }
-  const rId = pkg.relate(slide, REL.image, part);
-  return { part, rId, info: imageInfo(pkg.data(part)) };
+  return { part, rId: pkg.relate(slide, REL.image, part) };
+}
+function addImagePart(pkg, slide, blob) {
+  const at = placed(pkg, slide, blob, () => extension2(imageInfo(blob)));
+  return { ...at, info: imageInfo(pkg.data(at.part)) };
+}
+function addMetafilePart(pkg, slide, kind, blob) {
+  return placed(pkg, slide, blob, () => kind).rId;
 }
 function scaledSize(info, width, height) {
   const [horizontal, vertical] = dotsPerInch(info);
@@ -27035,6 +27051,8 @@ var DISTORTION_LIMIT = 1.05;
 var PASS_THROUGH = new Set([".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"]);
 var IGNORED_STAT_ERRORS = new Set(["ENOENT", "ENOTDIR", "EBADF", "ELOOP", "ERR_INVALID_ARG_VALUE", "ERR_INVALID_ARG_TYPE"]);
 var PERCENTAGE = [-21474.83648, 21474.83647];
+var MARK = /^[0-9a-f]{12,64}$/;
+var LOST2 = { missing: "was not found", outside: "is not a path inside the deck folder", unreadable: "could not be read", strange: "is not an EMF or WMF file" };
 var CROP_SIDES = ["l", "t", "r", "b"];
 function renderImage(shapes, block, ctx) {
   const bbox = resolveBbox(block);
@@ -27063,10 +27081,10 @@ function renderImage(shapes, block, ctx) {
   const frame = resolveBbox(clip) ?? bbox;
   const [left, top, width, height] = frame;
   const blob = loaded.blob ?? readBytes(loaded.path);
-  const image = addImagePart(shapes.presentation.pkg, shapes.part, blob);
-  const [cx, cy] = scaledSize(image.info, emu(width), emu(height));
-  const picture = addPicture(shapes.tree, image.rId, [emu(left), emu(top), cx, cy]);
-  checkDistortion([image.info.width, image.info.height], bbox, source, ctx);
+  const { rId, info } = imagePart(shapes, blob, originalOf(block, blob, ctx), source, ctx);
+  const [cx, cy] = scaledSize(info, emu(width), emu(height));
+  const picture = addPicture(shapes.tree, rId, [emu(left), emu(top), cx, cy]);
+  checkDistortion([info.width, info.height], bbox, source, ctx);
   if (truthy(block.desc))
     find(find(picture, "p:nvPicPr"), "p:cNvPr").setAttribute("descr", xmlCompatible(str(block.desc)));
   const blipFill = find(picture, "p:blipFill");
@@ -27079,6 +27097,33 @@ function renderImage(shapes, block, ctx) {
     sub(find(blipFill, "a:blip"), "a:alphaModFix", { amt: roundInt(opacity * 1e5) });
   applyTransform(spPr, block);
   finish(picture, block, "image", frame, ctx);
+}
+function imagePart({ presentation: { pkg }, part }, blob, original, source, ctx) {
+  if (original && "kind" in original)
+    return { info: imageInfo(blob), rId: addMetafilePart(pkg, part, original.kind, original.bytes) };
+  if (original)
+    warn(ctx, `the original of image ${repr(source)} ${LOST2[original.lost]}: ${repr(original.file)}; the image itself was written instead`);
+  return addImagePart(pkg, part, blob);
+}
+function originalOf(block, picture, places) {
+  const { file, of } = isObject(block.vector) ? block.vector : {};
+  if (typeof of !== "string" || !MARK.test(of) || !createHash3("sha256").update(picture).digest("hex").startsWith(of))
+    return null;
+  if (typeof file !== "string" || !file)
+    return { lost: "missing", file: "" };
+  if (/^[/~]/.test(file) || file.split(/[/\\]/).includes("..") || leadsOut(file, places))
+    return { lost: "outside", file };
+  try {
+    const path = resolve5(file, places);
+    if (path === null)
+      return { lost: "missing", file };
+    const bytes = readBytes(path), kind = metafileKind(bytes);
+    return kind ? { kind, bytes } : { lost: "strange", file };
+  } catch (error) {
+    if (!(error instanceof OSError))
+      throw error;
+    return { lost: "unreadable", file };
+  }
 }
 function checkDistortion(pixels, bbox, source, ctx) {
   if (Math.min(...pixels) <= 0 || bbox[2] <= 0 || bbox[3] <= 0)
@@ -27678,9 +27723,9 @@ function slideViewOf(view) {
 }
 
 // src/pptx/sections.ts
-import { createHash as createHash3 } from "crypto";
+import { createHash as createHash4 } from "crypto";
 var SECTIONS_EXT_URI = "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}";
-var guidOf = (seed) => `{${createHash3("sha256").update(seed).digest("hex").slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5").toUpperCase()}}`;
+var guidOf = (seed) => `{${createHash4("sha256").update(seed).digest("hex").slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5").toUpperCase()}}`;
 var slideIds = (presentation) => findAll(presentation.slideIdList(), "p:sldId").map((entry) => entry.getAttribute("id"));
 function writeSections(presentation, sections) {
   const extensions = find(presentation.root, "p:extLst") ?? sub(presentation.root, "p:extLst");
