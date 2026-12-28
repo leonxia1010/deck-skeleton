@@ -517,7 +517,7 @@ bun skeleton/cli.js import-template assets/tpl/模板.pptx
 - EMF、WMF 是画图命令存成的图（公司标志常见），用本机的 LibreOffice 画成长边 2048 像素的 PNG，透明的地方照样透明。开始之前写明有几张、大约要多久。这时按 Ctrl+C 停掉，什么都没写。
   - 里面的字用导入这台电脑上的字体画。缺字体的，字形和字宽会和原稿不一样，导入以后打开看一眼。
   - 里面只装着一张位图的，或者本来就是 PNG、JPEG 只是名字叫 emf 的，不用 LibreOffice 也搬得过来。
-  - 没装 LibreOffice，或者它没出图：照样导入，这些图还是原件或没搬的底图，清单末尾写有几张。装好以后再导入一次就会搬。
+  - 没装 LibreOffice，或者它没出图：照样导入，这些图还是原件或没搬的底图，清单末尾写有几张。装好以后再导入一次就会搬，用 `import-template` 的要加 `--replace`。
   - 转 PPTX 时不再画，用稿子里 `assets/master/` 存着的那张。那张 PNG 别改名、别删。
   - 空的、LibreOffice 画不出来的、超过 32 MB 的不搬，清单里写是哪一种。
 - 搬来的块带 `"from"`，值是模板里那个形状的编号。自己加的块不带。
