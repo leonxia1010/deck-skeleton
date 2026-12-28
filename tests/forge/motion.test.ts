@@ -218,11 +218,12 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     expect([done.code, done.err]).toEqual([0, ""]);
     return asUri(join(dir, /已拼好 (\S+)：/.exec(done.out)![1]!));
   }
-  async function blank(x: number, y: number, w: number, h: number): Promise<boolean> {
+  async function inked(x: number, y: number, w: number, h: number, most = 740): Promise<boolean[]> {
     const [left, top, unit]: number[] = await run(`E.frame()`);
     const { data } = await chrome.call("Page.captureScreenshot", { format: "png", clip: { x: left! + x * unit!, y: top! + y * unit!, width: w * unit!, height: h * unit!, scale: 1 } }, session);
-    return pixels(Buffer.from(data, "base64")).every(([red, green, blue]) => red! + green! + blue! > 740);
+    return pixels(Buffer.from(data, "base64")).map(([red, green, blue]) => red! + green! + blue! <= most);
   }
+  const blank = async (x: number, y: number, w: number, h: number) => !(await inked(x, y, w, h)).includes(true);
   function template(): string {
     const dir = tempDir("forge-motion-web-");
     copyDemo(dir);
@@ -535,6 +536,28 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     await run(`E.done()`);
     expect({ early, after: [await tip(), await rim()] }).toEqual({ early: [true, true], after: [false, false] });
   });
+  test("边线粗的形状，尖角是弧线夹出来的也算：擦之前不先露出来，擦到头不缺，擦的范围也没有多算", async () => {
+    const shapes = [{ preset: "ellipseRibbon", bbox: [380, 220, 200, 100] }, { preset: "heart", bbox: [430, 170, 100, 200] }, { preset: "triangle", bbox: [380, 220, 200, 100] }];
+    const froms = ["wipe", "wipe-top", "wipe-left", "wipe-right"], wrong: string[] = [];
+    for (const shape of shapes) {
+      await open(built(entering(froms.map((enter, k) => ({ id: `c${k}`, ...shape, fill: "#ffffff", stroke: "#000000", line_width: 24, step: k + 1, enter })))));
+      await run(ENTERING);
+      for (const [k, from] of froms.entries()) {
+        await run(`(E.done(), window.DECK.setStep(${k}), E.done(), document.querySelectorAll('.slide.on .b').forEach(b => { b.style.visibility = b.dataset.id === 'c${k}' ? '' : 'hidden'; }), E.next(0), 0)`);
+        const at = async (ms: number) => {
+          await run(`document.getAnimations().forEach(a => { a.currentTime = ${ms}; })`);
+          return inked(280, 70, 400, 400, 380);
+        };
+        const [first, soon, nearly, last] = [await at(0), await at(25), await at(475), await at(499.9)];
+        await run(`E.done()`);
+        const whole = await inked(280, 70, 400, 400, 380), along = /left|right/.test(from) ? 1 : Math.sqrt(whole.length);
+        const deep = (spots: boolean[]) => spots.filter((on, i) => on && (spots[i - along] || spots[i + along])).length;
+        const found = { early: deep(first!), missing: deep(whole.map((on, i) => on && !last![i])), started: soon!.includes(true), unfinished: whole.some((on, i) => on && !nearly![i]) };
+        if (found.early || found.missing || !found.started || !found.unfinished) wrong.push(`${shape.preset} ${from}: ${JSON.stringify(found)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 120_000);
   test("带阴影的块、行比框高的表格、两头有头的线：阴影、超出去的那几行、线头都跟着一趟擦出来，不先露出来，也不等到放完才出现", async () => {
     await open(built(entering([
       box("sh", [100, 60, 200, 100], { shadow: { blur: 16, dist: 20, angle: 90, color: "#ff000000" }, step: 1, enter: "wipe" }),
