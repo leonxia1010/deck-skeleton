@@ -60,7 +60,7 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Read
   const D = (globalThis as Host).DECK;
   const stage = document.getElementById("stage")!;
   const MS = 500, calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const CLIP: Record<string, string> = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" };
+  const FAR = 1e5;
   type Item = { el: HTMLElement; step: number; enter: string; from: string };
   type Entry = { from: HTMLElement; effect: string; had: number };
   let here: HTMLElement | null = null, place = -1, at = 0, frozen = false, backward = false, entered = false, reached = 0;
@@ -116,16 +116,52 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Read
   function play(el: HTMLElement, frames: Keyframe[]): void {
     playing.push(el.animate(frames, { duration: MS }));
   }
+  function span(nodes: Element[]): DOMRect | null {
+    const parts = nodes.map(n => n.getBoundingClientRect()).filter(r => r.width || r.height);
+    if (!parts.length) return null;
+    const left = Math.min(...parts.map(r => r.left)), top = Math.min(...parts.map(r => r.top));
+    return new DOMRect(left, top, Math.max(...parts.map(r => r.right)) - left, Math.max(...parts.map(r => r.bottom)) - top);
+  }
+  function within(el: Element | null, k: number): (x: number, y: number) => [string, string] {
+    let turned = new DOMMatrix();
+    for (let n = el; n && n !== here; n = n.parentElement) {
+      const own = getComputedStyle(n).transform;
+      if (own !== "none") turned = new DOMMatrix(own).multiply(turned);
+    }
+    turned.e = turned.f = 0;
+    const back = turned.inverse(), len = (v: number) => `${Math.round(v * 100) / 100}px`;
+    return (x, y) => {
+      const p = back.transformPoint({ x: x / k, y: y / k });
+      return [len(p.x), len(p.y)];
+    };
+  }
   function enter(item: Item): void {
     const { el, enter: kind, from } = item;
     if (kind === "fade") play(el, [{ opacity: 0 }, { opacity: 1 }]);
-    if (kind === "zoom") play(el, [{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }]);
-    if (kind === "wipe") play(el, [{ clipPath: CLIP[from] ?? CLIP.bottom! }, { clipPath: "inset(0 0 0 0)" }]);
-    if (kind === "fly" && here) {
-      const s = here.getBoundingClientRect(), r = el.getBoundingClientRect(), k = s.width / here.offsetWidth || 1;
+    if (!here || !["zoom", "fly", "wipe"].includes(kind)) return;
+    const s = here.getBoundingClientRect(), k = s.width / here.offsetWidth || 1, own = el.getBoundingClientRect();
+    const r = span([el]) ?? span([...el.querySelectorAll(".b")]) ?? own;
+    const midX = own.left + own.width / 2, midY = own.top + own.height / 2, outside = within(el.parentElement, k);
+    const shift = (x: number, y: number) => outside(x, y).join(" ");
+    if (kind === "zoom") play(el, [{ scale: 0, opacity: 0, translate: shift(r.left + r.width / 2 - midX, r.top + r.height / 2 - midY) }, { scale: 1, opacity: 1, translate: "0px 0px" }]);
+    if (kind === "fly") {
       const offset: Record<string, [number, number]> = { bottom: [0, s.bottom - r.top], top: [0, s.top - r.bottom], left: [s.left - r.right, 0], right: [s.right - r.left, 0] };
       const [x, y] = offset[from] ?? offset.bottom!;
-      play(el, [{ translate: `${x / k}px ${y / k}px` }, { translate: "0px 0px" }]);
+      play(el, [{ translate: shift(x, y) }, { translate: "0px 0px" }]);
+    }
+    if (kind === "wipe") {
+      const inside = within(el, k), corner = (x: number, y: number) => inside(x - midX, y - midY).map(v => `calc(50% + ${v})`).join(" ");
+      const shown = (left: number, top: number, right: number, bottom: number) => `polygon(${[corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)].join(",")})`;
+      const ink = span([el, ...el.querySelectorAll(".b, .p")]) ?? own;
+      const left = ink.left - FAR, top = ink.top - FAR, right = ink.right + FAR, bottom = ink.bottom + FAR;
+      const sweep: Record<string, [string, string]> = {
+        bottom: [shown(left, ink.bottom, right, bottom), shown(left, ink.top, right, bottom)],
+        top: [shown(left, top, right, ink.top), shown(left, top, right, ink.bottom)],
+        left: [shown(left, top, ink.left, bottom), shown(left, top, ink.right, bottom)],
+        right: [shown(ink.right, top, right, bottom), shown(ink.left, top, right, bottom)],
+      };
+      const [start, end] = sweep[from] ?? sweep.bottom!;
+      play(el, [{ clipPath: start }, { clipPath: end }]);
     }
   }
   function moved(): void {
