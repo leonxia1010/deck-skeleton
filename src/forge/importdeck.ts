@@ -3,7 +3,6 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { WORD_CHARS } from "../deck/chars.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
-import { CONVERTED } from "../pptx/layer.ts";
 import { find, findAll } from "../pptx/oxml.ts";
 import { NS, type PartName, REL } from "../pptx/package.ts";
 import { Presentation } from "../pptx/presentation.ts";
@@ -14,6 +13,7 @@ import { formatForge } from "./format.ts";
 import { listed, refKey, themeOf } from "./import.ts";
 import { TRANSITIONS } from "./motion.ts";
 import { writePages } from "./pages.ts";
+import { converting } from "./pictures.ts";
 import { startsIn } from "./sections.ts";
 
 const NAME_LENGTH = 24;
@@ -72,7 +72,7 @@ function stranger(bytes: Uint8Array): string {
 function open(path: string, given: string): Presentation {
   const bytes = readFileSync(path);
   try {
-    return Presentation.open(bytes, path, CONVERTED);
+    return Presentation.open(bytes, path, converting());
   } catch (cause) {
     throw new DeckError(`打不开原稿 ${given}：${stranger(bytes)}`, { cause });
   }

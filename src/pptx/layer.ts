@@ -4,18 +4,17 @@ import { type Drawing, drawing, type PathDef, presetDrawing, type ShapeDef } fro
 import { PRESETS } from "./blocks/presets.ts";
 import { bulletNode, indentOf, listOf } from "./bullet.ts";
 import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
-import { NS, type Package, type PartName, REL } from "./package.ts";
+import { NS, type PartName, REL } from "./package.ts";
 import { core, firstMaster, hiddenShapes, shapeId } from "./masters.ts";
 import { tidyProps, tidyText } from "./tidy.ts";
 import { timingTargets } from "./timing.ts";
 import type { Presentation } from "./presentation.ts";
-import { ValueError } from "../python.ts";
-import { TooLargeError, tiffToPng } from "./raster.ts";
 import type { Block, Json, JsonObject } from "./schema.ts";
 import { colorsIn, SCHEME_COLORS, type SchemeColor, slotOf, swapIn, type Theme, type Typefaces } from "./theme.ts";
 import { BODY, type ColorChange, FILL_NAMES, isSolid, PARAGRAPH, RUN, SHEET, STROKE, TEXT, unread, unreadEffects, unreadFill, unreadShape } from "./unread.ts";
 
 export type LayerImage = Readonly<{ type: string; bytes: Uint8Array }>;
+export type Convert = (type: string, bytes: Uint8Array, name: string) => LayerImage | string | null;
 export type Kept = Readonly<{ id: number; name: string; why: string }>;
 export type Slot = Readonly<{ bbox: readonly number[] | null; size: number | null }>;
 export type Layer = Readonly<{
@@ -72,7 +71,7 @@ const LINE_FACTOR = 1.2;
 const RESAMPLE_LIMIT = 20;
 const DEFAULT_TAB = "914400";
 const COMPLEX_SCRIPT = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Thai}\p{Script=Devanagari}]/u;
-const WEB_IMAGES: Readonly<Record<string, string>> = {
+export const WEB_IMAGES: Readonly<Record<string, string>> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/jpg": "jpg",
@@ -81,9 +80,6 @@ const WEB_IMAGES: Readonly<Record<string, string>> = {
   "image/webp": "webp",
   "image/svg+xml": "svg",
 };
-const TIFF = "image/tiff";
-export const CONVERTED: readonly string[] = ["tiff"];
-const fromTiff = new WeakMap<Package, Map<PartName, LayerImage | string>>();
 export const IMAGE_DIR = "assets/master";
 const PRESET_SHADES: Readonly<Record<string, string>> = { dk: "dark", lt: "light", med: "medium" };
 const CLEAR: Tone = { name: null, rgb: [1, 1, 1], alpha: 0 };
@@ -486,34 +482,18 @@ function imageOf(blip: Element, scope: Scope, reader: Reader): string {
   const rel = pkg.rels(scope.part).find(item => item.id === id);
   if (!rel || rel.external) throw new Unreadable("找不到的图片");
   const target = rel.target as PartName;
-  const image = webImage(reader.presentation, target);
-  const key = `${reader.page?.imageDir ?? IMAGE_DIR}/${createHash("sha256").update(pkg.data(target)).digest("hex").slice(0, 12)}.${WEB_IMAGES[image.type]}`;
+  const name = `${reader.page?.imageDir ?? IMAGE_DIR}/${createHash("sha256").update(pkg.data(target)).digest("hex").slice(0, 12)}`;
+  const image = webImage(reader.presentation, target, name), key = `${name}.${WEB_IMAGES[image.type]}`;
   reader.images.set(key, image);
   return key;
 }
 
-function webImage({ pkg, converted }: Presentation, part: PartName): LayerImage {
-  const type = pkg.contentType(part);
-  if (WEB_IMAGES[type]) return { type, bytes: pkg.data(part) };
-  if (type !== TIFF || !converted.includes("tiff")) throw new Unreadable(`${part.slice(part.lastIndexOf(".") + 1)} 图片`);
-  const known = fromTiff.get(pkg) ?? new Map<PartName, LayerImage | string>();
-  fromTiff.set(pkg, known);
-  const image = known.get(part) ?? readTiff(pkg.data(part));
-  known.set(part, image);
+function webImage({ pkg, convert }: Presentation, part: PartName, name: string): LayerImage {
+  const type = pkg.contentType(part), bytes = pkg.data(part);
+  if (WEB_IMAGES[type]) return { type, bytes };
+  const image = convert(type, bytes, name) ?? `${part.slice(part.lastIndexOf(".") + 1)} 图片`;
   if (typeof image === "string") throw new Unreadable(image);
   return image;
-}
-
-function readTiff(bytes: Uint8Array): LayerImage | string {
-  const starts = (head: readonly number[]) => head.every((byte, k) => bytes[k] === byte);
-  if (starts([0x89, 0x50, 0x4e, 0x47])) return { type: "image/png", bytes };
-  if (starts([0xff, 0xd8, 0xff])) return { type: "image/jpeg", bytes };
-  try {
-    return { type: "image/png", bytes: tiffToPng(bytes) };
-  } catch (error) {
-    if (!(error instanceof ValueError)) throw error;
-    return error instanceof TooLargeError ? `太大的 tiff 图片（${error.message}）` : "读不了的 tiff 图片";
-  }
 }
 
 function group(element: Element, scope: Scope, reader: Reader): Block[] {

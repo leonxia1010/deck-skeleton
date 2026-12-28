@@ -5,7 +5,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
-import { CONVERTED, type Kept, type Layer as Read, type LayerImage, nonVisual as labelOf, readPart, type Slot } from "../pptx/layer.ts";
+import { type Kept, type Layer as Read, type LayerImage, nonVisual as labelOf, readPart, type Slot } from "../pptx/layer.ts";
 import { core, firstMaster, nonVisual, shapeId, swapOn, topShapes } from "../pptx/masters.ts";
 import { EMU_PER_PT, find } from "../pptx/oxml.ts";
 import { type PartName, REL } from "../pptx/package.ts";
@@ -16,6 +16,7 @@ import { type ColorMap, readTheme, SCHEME_COLORS, scriptFace, type Theme, THEME_
 import { type Compared, compareTemplate, findOffice, secondsFor } from "./compare.ts";
 import { DECK_FILE, type Deck, type From, type Json, type Layer, layersOf, loadDeck, type Page, type Raw, save } from "./deck.ts";
 import { formatForge } from "./format.ts";
+import { CONVERTED, converting } from "./pictures.ts";
 import { pageOf, variantFiles, variantIn } from "./variants.ts";
 
 const NEEDED = "母版、版式和它们用的图、字体";
@@ -116,7 +117,7 @@ function layerName(where: string): string {
 
 function open(path: string, given: string): Template {
   try {
-    return openTemplate(path, CONVERTED);
+    return openTemplate(path, converting());
   } catch (error) {
     if (error instanceof ForgeError) throw new DeckError(`打不开模板 ${given}：${error.message}`);
     throw error;
@@ -175,7 +176,7 @@ function bareIds(blocks: Json): Json {
 }
 
 export function untouched(deck: Deck, template: string): string[] {
-  const { presentation } = openTemplate(template, deck.converted);
+  const { presentation } = openTemplate(template, converting(deck.converted));
   const theme = themeOf(presentation, deck.langs);
   const slots = new Map(
     listed(presentation)
