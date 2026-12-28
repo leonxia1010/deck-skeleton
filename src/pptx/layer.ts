@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { type Drawing, drawing, type PathDef, presetDrawing, type ShapeDef } from "../forge/web/preset-geometry.ts";
 import { PRESETS } from "./blocks/presets.ts";
 import { bulletNode, indentOf, listOf } from "./bullet.ts";
+import type { MetafileKind } from "./image-file.ts";
 import { elements, EMU_PER_PT, find, findAll, type Tag, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
 import { core, firstMaster, hiddenShapes, shapeId } from "./masters.ts";
@@ -13,7 +14,7 @@ import type { Block, Json, JsonObject } from "./schema.ts";
 import { colorsIn, SCHEME_COLORS, type SchemeColor, slotOf, swapIn, type Theme, type Typefaces } from "./theme.ts";
 import { BODY, type ColorChange, FILL_NAMES, isSolid, PARAGRAPH, RUN, SHEET, STROKE, TEXT, unread, unreadEffects, unreadFill, unreadShape } from "./unread.ts";
 
-export type LayerImage = Readonly<{ type: string; bytes: Uint8Array }>;
+export type LayerImage = Readonly<{ type: string; bytes: Uint8Array; original?: Readonly<{ kind: MetafileKind; bytes: Uint8Array }> }>;
 export type Convert = (type: string, bytes: Uint8Array, name: string) => LayerImage | string | null;
 export type Kept = Readonly<{ id: number; name: string; why: string }>;
 export type Slot = Readonly<{ bbox: readonly number[] | null; size: number | null }>;
@@ -445,7 +446,7 @@ function photo(fill: Element, blip: Element, geometry: Geometry, at: Placed, sco
   const [left, top, right, bottom] = sides(stretch && find(stretch, "a:fillRect"));
   const [x, y, w, h] = [at.box[0] + left * at.box[2], at.box[1] + top * at.box[3], at.box[2] * (1 - left - right), at.box[3] * (1 - top - bottom)];
   const [fullW, fullH] = [w / (1 - l - r || 1), h / (1 - t - b || 1)];
-  const block: Draft = { image: key, bbox: [x - l * fullW, y - t * fullH, fullW, fullH], ...turn(at) };
+  const block: Draft = { image: key, ...vectorOf(key, reader), bbox: [x - l * fullW, y - t * fullH, fullW, fullH], ...turn(at) };
   const clip = clipOf(geometry, at.box, [l, t, r, b, left, top, right, bottom].some(Boolean));
   if (clip) block.clip = clip;
   const transparency = find(blip, "a:alphaModFix");
@@ -474,6 +475,16 @@ function photoBehind(fill: Element | undefined, geometry: Geometry, at: Placed, 
   return [];
 }
 
+const markOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+
+function vectorOf(key: string, { images }: Reader): JsonObject {
+  const { bytes, original } = images.get(key)!;
+  if (!original) return {};
+  const file = `${key.slice(0, key.lastIndexOf("."))}.${original.kind}`;
+  images.set(file, { type: `image/x-${original.kind}`, bytes: original.bytes });
+  return { vector: { file, of: markOf(bytes) } };
+}
+
 function imageOf(blip: Element, scope: Scope, reader: Reader): string {
   const pkg = reader.presentation.pkg;
   const svg = blip.getElementsByTagNameNS(SVG_NS, "svgBlip")[0];
@@ -482,7 +493,7 @@ function imageOf(blip: Element, scope: Scope, reader: Reader): string {
   const rel = pkg.rels(scope.part).find(item => item.id === id);
   if (!rel || rel.external) throw new Unreadable("找不到的图片");
   const target = rel.target as PartName;
-  const name = `${reader.page?.imageDir ?? IMAGE_DIR}/${createHash("sha256").update(pkg.data(target)).digest("hex").slice(0, 12)}`;
+  const name = `${reader.page?.imageDir ?? IMAGE_DIR}/${markOf(pkg.data(target))}`;
   const image = webImage(reader.presentation, target, name), key = `${name}.${WEB_IMAGES[image.type]}`;
   reader.images.set(key, image);
   return key;

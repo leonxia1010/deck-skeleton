@@ -15,7 +15,7 @@ import { openTemplate } from "../pptx/template.ts";
 import { applyBaselines, markBaselines } from "./baseline.ts";
 import { type Layer, loadDeck, type Raw } from "./deck.ts";
 import { flatten } from "./flatten.ts";
-import { fromTemplate, listed, refKey } from "./import.ts";
+import { fromTemplate, listed, refKey, withoutOriginals } from "./import.ts";
 import { type Picture, readPng, writePng } from "./png.ts";
 
 const LINE_THICK = 400;
@@ -214,7 +214,7 @@ function emptied(root: string): string {
 export async function compareTemplate(template: string, root: string, office: string, only: ReadonlySet<string> | null = null, seconds?: number): Promise<Compared[]> {
   const folder = emptied(root), deck = loadDeck(root, true, new Map(), []), lang = deck.langs[0]!;
   const places = new Map(listed(openTemplate(template).presentation).map(([, from], nth) => [refKey(from), nth]));
-  const imported = (layer: Layer): Layer => ({ ...layer, blocks: new Map([...layer.blocks].map(([l, blocks]) => [l, blocks.filter(fromTemplate)])) });
+  const imported = (layer: Layer): Layer => ({ ...layer, blocks: new Map([...layer.blocks].map(([l, blocks]) => [l, withoutOriginals(blocks.filter(fromTemplate))])) });
   const layouts = [...deck.layouts].flatMap(([name, layer]) => {
     const nth = layer.from === null ? undefined : places.get(refKey(layer.from));
     return nth === undefined || (only && !only.has(name)) ? [] : [{ name, nth, layer: imported(layer) }];

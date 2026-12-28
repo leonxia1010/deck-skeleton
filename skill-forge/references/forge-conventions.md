@@ -127,7 +127,7 @@
 | `line`、`lines`、`path` | 线 | `forge-shapes.md` |
 | `table` | 表格 | `forge-tables.md` |
 | `chart` | 图表 | `forge-charts.md` |
-| `image` | 图片，值是图片文件的路径，如 `"assets/logo.svg"` | |
+| `image` | 图片，值是图片文件的路径，如 `"assets/logo.svg"` | 从 EMF、WMF 搬来的带着 `vector`，见「客户的 PPT 模板」 |
 | `html` | 网页块：一份自己写的 HTML，放映时能动、能点。值是 HTML 文件的路径，如 `"assets/web/demo.html"` | 下面「网页块」 |
 | `group` | 一组块，值是块的列表 | |
 
@@ -518,7 +518,11 @@ bun skeleton/cli.js import-template assets/tpl/模板.pptx
   - 里面的字用导入这台电脑上的字体画。缺字体的，字形和字宽会和原稿不一样，导入以后打开看一眼。
   - 不用 LibreOffice 也搬得过来的只有两种：本来就是 PNG、JPEG 只是名字叫 emf、wmf 的；EMF 里用 EMF+ 记录存着一张铺满整幅、没压缩的带透明位图，别的什么都没画的。其余的都要 LibreOffice 画，包括用别的写法装着一张位图的。
   - 没装 LibreOffice，或者它没出图：照样导入，这些图还是原件或没搬的底图，清单末尾写有几张。装好以后再导入一次就会搬，用 `import-template` 的要加 `--replace`。
-  - 转 PPTX 时不再画，用稿子里 `assets/master/` 存着的那张。那张 PNG 别改名、别删。
+  - 原来的 EMF、WMF 也存进稿子，和 PNG 放在一起，名字一样，扩展名是 `.emf` 或 `.wmf`。图片块上写着 `"vector": {"file": "assets/master/3fa2b1c4d5e6.emf", "of": "9a8b7c6d5e4f"}`：`file` 是原图，`of` 是那张 PNG 内容的 SHA-256 的前 12 位。这一项是导入时写的，别手改。
+  - 网页、PDF 用 PNG。PPTX 里放原图，位置、裁剪、透明度照块上写的。底图（`bg_image` 和页面的底图）没有 `vector`，PPTX 里也是 PNG。
+  - 转 PPTX 时不再画，用稿子里存着的 PNG 和原图。这两个文件别改名、别删。原图不在了，PPTX 里放 PNG，`pptx` 和 `check` 会说是哪一张。别的照常：这块能复制粘贴；带到别的稿子时，带过去的那块不再写 `vector`。
+  - 在网页上换了图，`vector` 跟着去掉。手动把 PNG 换成别的图，或者让 `image` 指到别的文件，`of` 就对不上了，PPTX 里放的是换上的那张；这时 `vector` 已经没用，可以删掉；它指的原图没有别的块在用，也可以删。
+  - 以前导入的稿子没有 `vector`，PPTX 里放的是 PNG。母版和版式上的要换成原图，用 `import-template` 加 `--replace` 再导入一次；页面上的要用 `new --from` 另建一份稿子。
   - 空的、LibreOffice 画不出来的、超过 32 MB 的不搬，清单里写是哪一种。LibreOffice 中途停了，会说一句再画剩下的；在同一张图上停两次，才算这张画不出来。
 - 搬来的块带 `"from"`，值是模板里那个形状的编号。自己加的块不带。
 - 搬不了的形状（表格、图表、SmartArt，还有转不成 PNG 的 EMF、WMF、TIFF 图片）成为原件：`{"keep": 7, "name": "图表 3", "bbox": […]}`。PPTX 里原样保留，网页上画一个带名字的虚线框。原件只能删，不能挪、不能改。只能放在母版和版式里。
@@ -553,7 +557,7 @@ bun skeleton/cli.js new <稿子目录> --from <原稿.pptx>
 
 - 页面：用哪个版式、是不是隐藏页、分在哪一节、讲稿、底色、要不要显示母版上的东西。
 - 字：标题、正文这些占位符也搬。原稿里没写的位置、字号、颜色、对齐、项目符号，照版式、母版的写进块里。空着的占位符不搬。标题还写进这一页的 `title`。
-- 形状、线、图片、组、裁过的图、用图片填充的形状、表格。TIFF、EMF、WMF 图片转成 PNG 存，规矩和上一节一样。写在线上的字搬成同一个位置的文字框。
+- 形状、线、图片、组、裁过的图、用图片填充的形状、表格。TIFF、EMF、WMF 图片转成 PNG 存，EMF、WMF 的原图也留着，规矩和上一节一样。写在线上的字搬成同一个位置的文字框。
 - 表格的样式：标题行、合计行、第一列、最后一列、条纹，搬进块的 `table_style`（见 `forge-tables.md`）。带着哪几块，看原稿里勾了哪几个。
 - 图表：柱状图和横条图（一簇的、堆叠的、百分百堆叠的）、折线图、面积图、饼图、环形图，数字取 PPT 里存着的那份。折线上的标记点、数值轴的主要网格线也搬。图表的标题搬成图表上面的一个文字框。
 - 翻页效果：`fade`、`push`、`morph`。逐项出现：点一下出来一样的，搬成 `step` 和 `enter`；一段一段出来的，搬成 `"build": "paragraph"`。快慢都换成这里的。

@@ -5,7 +5,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
-import { type Convert, type Kept, type Layer as Read, type LayerImage, nonVisual as labelOf, readPart, type Slot } from "../pptx/layer.ts";
+import { type Convert, type Kept, type Layer as Read, type LayerImage, nonVisual as labelOf, readPart, type Slot, WEB_IMAGES } from "../pptx/layer.ts";
 import { core, firstMaster, nonVisual, shapeId, swapOn, topShapes } from "../pptx/masters.ts";
 import { EMU_PER_PT, find } from "../pptx/oxml.ts";
 import { type PartName, REL } from "../pptx/package.ts";
@@ -174,13 +174,15 @@ function bareIds(blocks: Json): Json {
   return Array.isArray(blocks) ? blocks.map(b => (isRaw(b) ? Object.fromEntries(Object.entries(b).filter(([k]) => k !== "id").map(([k, v]) => [k, k === "group" ? bareIds(v) : v])) : b)) : blocks;
 }
 
+export const withoutOriginals = <T extends Raw>(blocks: readonly T[]): T[] => blocks.map(({ vector: _, ...b }) => (Array.isArray(b.group) ? { ...b, group: withoutOriginals(b.group as Raw[]) } : b) as Raw as T);
+
 export function untouched(deck: Deck, template: string): string[] {
   const { presentation } = openTemplate(template, converting(deck.root, deck.converted));
   const theme = themeOf(presentation, deck.langs);
   const slots = new Map(
     listed(presentation)
       .filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement!).every(shape => nonVisual(shape).hidden))
-      .map(([layout, from]) => [refKey(from), [true, ...(swapOn(presentation, layout.part) ? [false] : [])].map(mapped => layoutPiece(presentation, layout, from, theme, mapped)).filter(p => !p.repainted)]),
+      .map(([layout, from]) => [refKey(from), [true, ...(swapOn(presentation, layout.part) ? [false] : [])].map(mapped => layoutPiece(presentation, layout, from, theme, mapped)).filter(p => !p.repainted).flatMap(p => [p, { ...p, blocks: withoutOriginals(p.blocks) }])]),
   );
   const same = (layer: Layer, p: Piece) => isDeepStrictEqual([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map(l => bareIds(layer.blocks.get(l)! as Raw[]))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
   return [...deck.layouts].flatMap(([name, layer]) => (layer.from && slots.get(refKey(layer.from))?.some(p => same(layer, p)) ? [name] : []));
@@ -480,7 +482,7 @@ function report(given: string, width: number, height: number, theme: Theme, all:
   }
   const kept = all.flatMap(p => p.kept.map(k => `${p.name === null ? "母版" : `版式「${p.name}」`}的「${k.name}」（${k.why}）`));
   if (kept.length) say(`原件 ${kept.length} 个：${kept.join("、")}。PPTX 里原样保留，网页上是带名字的虚线框`);
-  const images = new Set(all.flatMap(p => [...p.images.keys()]));
+  const images = new Set(all.flatMap(p => [...p.images].flatMap(([key, { type }]) => (WEB_IMAGES[type] ? [key] : []))));
   if (images.size) say(`图片：${images.size} 张存进了 assets/master/`);
   const slots = all.flatMap(p => (p.pageNumber?.bbox ? [slotText(p.name === null ? "母版" : `版式「${p.name}」`, p.pageNumber)] : []));
   if (slots.length) say(`模板的页码占位符没搬：${slots.join("；")}。要页码，在母版或版式里照着加一块 {"tbox": {"runs": [{"field": "page"}]}}`);
