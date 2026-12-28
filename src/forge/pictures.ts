@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { linkedOut } from "../deck/assets.ts";
 import { plainMessage } from "../deck/error.ts";
+import { metafileKind } from "../pptx/image-file.ts";
 import { type Convert, type LayerImage, WEB_IMAGES } from "../pptx/layer.ts";
 import { TooLargeError, tiffToPng } from "../pptx/raster.ts";
 import { ValueError } from "../python.ts";
@@ -36,11 +38,11 @@ export class Pictures {
     if (waiting) return waiting.meanwhile;
     const image = asIs(bytes) ?? (kind === "tiff" ? readTiff(bytes) : bytes.length > LARGEST ? `太大的 ${kind} 图片（${Math.ceil(bytes.length / 1024 / 1024)} MB）` : readMetafile(bytes));
     if (typeof image === "object" && "ratio" in image) {
-      const meanwhile = (this.root !== null && held(this.root, name)) || `${kind} 图片`;
+      const meanwhile = (this.root !== null && withOriginal(held(this.root, name), bytes)) || `${kind} 图片`;
       this.waiting.set(mark, { kind, drawing: image, meanwhile });
       return meanwhile;
     }
-    const settled = image === "empty" ? `空的 ${kind} 图片` : image === "strange" ? `读不了的 ${kind} 图片` : image;
+    const settled = image === "empty" ? `空的 ${kind} 图片` : image === "strange" ? `读不了的 ${kind} 图片` : typeof image === "string" ? image : withOriginal(image, bytes);
     this.known.set(mark, settled);
     return settled;
   };
@@ -59,10 +61,10 @@ export class Pictures {
       images = made.images;
       if (made.why) this.why = `LibreOffice 没出图（${made.why}）。再导入一次试试`;
     }
-    for (const [mark, { kind, meanwhile }] of waiting) {
+    for (const [mark, { kind, drawing, meanwhile }] of waiting) {
       const image = images.get(mark) ?? meanwhile;
       if (image === meanwhile && typeof image === "string") this.missed++;
-      this.known.set(mark, image === "empty" ? `LibreOffice 画不出来的 ${kind} 图片` : image);
+      this.known.set(mark, image === "empty" ? `LibreOffice 画不出来的 ${kind} 图片` : typeof image === "string" ? image : withOriginal(image, drawing.bytes));
     }
     return images.size > 0;
   }
@@ -104,15 +106,27 @@ async function drawAll(office: string, waiting: ReadonlyMap<string, Waiting>, sa
 }
 
 export function converting(root: string, converted: readonly string[]): Convert {
-  const known = new Map<string, LayerImage | string>();
+  const known = new Map<string, LayerImage | string | null>();
   return (type, bytes, name) => {
     const kind = KINDS[type];
     if (!kind || !converted.includes(kind)) return null;
-    if (kind !== "tiff") return held(root, name);
-    const image = known.get(name) ?? held(root, name) ?? asIs(bytes) ?? readTiff(bytes);
-    known.set(name, image);
-    return image;
+    const had = known.get(name);
+    if (had !== undefined) return had;
+    const image = held(root, name);
+    const read = kind === "tiff" ? (image ?? asIs(bytes) ?? readTiff(bytes)) : keeps(root, name, bytes) ? withOriginal(image, bytes) : image;
+    known.set(name, read);
+    return read;
   };
+}
+
+function withOriginal<T extends LayerImage | null>(image: T, bytes: Uint8Array): T {
+  const kind = metafileKind(bytes);
+  return image && kind ? { ...image, original: { kind, bytes } } : image;
+}
+
+function keeps(root: string, name: string, bytes: Uint8Array): boolean {
+  const file = join(root, `${name}.${metafileKind(bytes)}`);
+  return existsSync(file) && !linkedOut(root, file) && readFileSync(file).equals(bytes);
 }
 
 function held(root: string, name: string): LayerImage | null {

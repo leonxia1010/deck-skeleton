@@ -1,11 +1,12 @@
 import type { Element } from "@xmldom/xmldom";
+import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { linkedOut } from "../../deck/assets.ts";
 import { type Paint, isGradient, rgbOf } from "../color.ts";
 import { type BBox, type Context, type RenderEnv, paint, resolveBbox, warn } from "../context.ts";
-import { identify } from "../image-file.ts";
-import { addImagePart, scaledSize } from "../media.ts";
+import { identify, metafileKind, type MetafileKind } from "../image-file.ts";
+import { addImagePart, addMetafilePart, imageInfo, type ImagePart, scaledSize } from "../media.ts";
 import { emu, find, insertBefore, make, sub, xmlCompatible } from "../oxml.ts";
 import { addPicture } from "../presentation.ts";
 import { osError } from "../../oserror.ts";
@@ -16,6 +17,8 @@ import { cornerAdjustment, customGeometry, parseSvgPath, roundedCorners, rounded
 import type { ShapeTree } from "./index.ts";
 import { applyTransform, drawPlaceholder, finish, opacityOf, setPresetGeometry } from "./shapes.ts";
 
+type Places = Readonly<{ env: Pick<RenderEnv, "baseDir" | "assetDirs" | "deckRoot"> }>;
+type Original = Readonly<{ kind: MetafileKind; bytes: Uint8Array } | { lost: "missing" | "outside" | "unreadable" | "strange"; file: string }>;
 type Source = Readonly<{ path: string; blob: null } | { path: null; blob: Uint8Array }>;
 
 const SVG_PIXELS_PER_POINT = 8 / 3;
@@ -24,6 +27,8 @@ const DISTORTION_LIMIT = 1.05;
 const PASS_THROUGH = new Set([".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"]);
 const IGNORED_STAT_ERRORS = new Set(["ENOENT", "ENOTDIR", "EBADF", "ELOOP", "ERR_INVALID_ARG_VALUE", "ERR_INVALID_ARG_TYPE"]);
 const PERCENTAGE = [-21474.83648, 21474.83647] as const;
+const MARK = /^[0-9a-f]{12,64}$/;
+const LOST = { missing: "was not found", outside: "is not a path inside the deck folder", unreadable: "could not be read", strange: "is not an EMF or WMF file" } as const;
 const CROP_SIDES = ["l", "t", "r", "b"] as const;
 
 export function renderImage(shapes: ShapeTree, block: Block, ctx: Context): void {
@@ -53,10 +58,10 @@ export function renderImage(shapes: ShapeTree, block: Block, ctx: Context): void
   const frame = resolveBbox(clip) ?? bbox;
   const [left, top, width, height] = frame;
   const blob = loaded.blob ?? readBytes(loaded.path);
-  const image = addImagePart(shapes.presentation.pkg, shapes.part, blob);
-  const [cx, cy] = scaledSize(image.info, emu(width), emu(height));
-  const picture = addPicture(shapes.tree, image.rId, [emu(left), emu(top), cx, cy]);
-  checkDistortion([image.info.width, image.info.height], bbox, source as string, ctx);
+  const { rId, info } = imagePart(shapes, blob, originalOf(block, blob, ctx), source as string, ctx);
+  const [cx, cy] = scaledSize(info, emu(width), emu(height));
+  const picture = addPicture(shapes.tree, rId, [emu(left), emu(top), cx, cy]);
+  checkDistortion([info.width, info.height], bbox, source as string, ctx);
   if (truthy(block.desc)) find(find(picture, "p:nvPicPr")!, "p:cNvPr")!.setAttribute("descr", xmlCompatible(str(block.desc!)));
   const blipFill = find(picture, "p:blipFill")!;
   if (frame.some((value, index) => value !== bbox[index])) crop(blipFill, bbox, frame);
@@ -66,6 +71,28 @@ export function renderImage(shapes: ShapeTree, block: Block, ctx: Context): void
   if (opacity < 1) sub(find(blipFill, "a:blip")!, "a:alphaModFix", { amt: roundInt(opacity * 100000) });
   applyTransform(spPr, block);
   finish(picture, block, "image", frame, ctx);
+}
+
+function imagePart({ presentation: { pkg }, part }: ShapeTree, blob: Uint8Array, original: Original | null, source: string, ctx: Context): Pick<ImagePart, "rId" | "info"> {
+  if (original && "kind" in original) return { info: imageInfo(blob), rId: addMetafilePart(pkg, part, original.kind, original.bytes) };
+  if (original) warn(ctx, `the original of image ${repr(source)} ${LOST[original.lost]}: ${repr(original.file)}; the image itself was written instead`);
+  return addImagePart(pkg, part, blob);
+}
+
+export function originalOf(block: JsonObject, picture: Uint8Array, places: Places): Original | null {
+  const { file, of } = isObject(block.vector) ? block.vector : {};
+  if (typeof of !== "string" || !MARK.test(of) || !createHash("sha256").update(picture).digest("hex").startsWith(of)) return null;
+  if (typeof file !== "string" || !file) return { lost: "missing", file: "" };
+  if (/^[/~]/.test(file) || file.split(/[/\\]/).includes("..") || leadsOut(file, places)) return { lost: "outside", file };
+  try {
+    const path = resolve(file, places);
+    if (path === null) return { lost: "missing", file };
+    const bytes = readBytes(path), kind = metafileKind(bytes);
+    return kind ? { kind, bytes } : { lost: "strange", file };
+  } catch (error) {
+    if (!(error instanceof OSError)) throw error;
+    return { lost: "unreadable", file };
+  }
 }
 
 function checkDistortion(pixels: readonly [number, number], bbox: BBox, source: string, ctx: Context): void {
@@ -118,18 +145,18 @@ function isFile(path: string): boolean {
   }
 }
 
-function candidates(source: string, ctx: Context): string[] {
+function candidates(source: string, ctx: Places): string[] {
   const path = expandUser(source);
   return path.startsWith("/") ? [purePath(path)] : [ctx.env.baseDir, ...ctx.env.assetDirs].map(root => purePath(`${root}/${path}`));
 }
 
-const outOfDeck = (path: string, { deckRoot }: RenderEnv) => deckRoot !== null && linkedOut(deckRoot, path);
+const outOfDeck = (path: string, { deckRoot }: Places["env"]) => deckRoot !== null && linkedOut(deckRoot, path);
 
-export function resolve(source: string, ctx: Context): string | null {
+export function resolve(source: string, ctx: Places): string | null {
   return candidates(source, ctx).find(path => isFile(path) && !outOfDeck(path, ctx.env)) ?? null;
 }
 
-export function leadsOut(source: Block["image"], ctx: Context): string {
+export function leadsOut(source: Block["image"], ctx: Places): string {
   return typeof source === "string" && source && candidates(source, ctx).some(path => outOfDeck(path, ctx.env)) ? " (it is a link that leads outside the deck folder)" : "";
 }
 
