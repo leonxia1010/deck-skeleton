@@ -125,8 +125,8 @@ describe.skipIf(!hasChrome())("AI 干活时用户在网页上复制、粘贴（�
     test(what, async () => {
       const ends: unknown[] = [];
       for (const there of [false, true]) await Desk.use(async desk => {
-        await tab.visit(desk.url);
         const ask = await taken(desk);
+        await tab.visit(desk.url);
         await scene(tab, desk, async (page, id, turn) => {
           if (!there) return;
           desk.outside(page, raw => turn(raw.zh.blocks.find((b: { id: string }) => b.id === id)));
