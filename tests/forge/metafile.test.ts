@@ -309,6 +309,15 @@ describe("LibreOffice 出毛病", () => {
     expect(pictures(got)).toEqual([`assets/pages/${digest(files["甲.emf"])}.png`, undefined, `assets/pages/${digest(files["丙.emf"])}.png`]);
   });
 
+  test("后两张一画就崩：两张都说画不出来，前面那张照样搬过来", () => {
+    const work = tempDir("forge-metafile-"), files = three(), bad = [digest(files["乙.emf"]), digest(files["丙.emf"])];
+    const got = importedBy(standIn(work, `for (const file of files) { if (${JSON.stringify(bad)}.some(mark => file.includes(mark))) process.exit(77); await paint(file); }`), album(files));
+    expect([got.code, got.err]).toEqual([0, ""]);
+    for (const name of ["乙.emf", "丙.emf"]) expect(got.out).toContain(`没搬：第 1 页的「${name}」，LibreOffice 画不出来的 emf 图片\n`);
+    expect(got.out).not.toContain("EMF、WMF 图片有");
+    expect(pictures(got)).toEqual([`assets/pages/${digest(files["甲.emf"])}.png`, undefined, undefined]);
+  });
+
   test.each<[string, Media]>([["三张", three()], ["只有一张", { "甲.emf": drawing(200, 100, block(10)) }]])("第一次一启动就退出、再启动就好了（%s）：都搬过来，不说哪一张画不出来；中间说一句还要再画", (_, files) => {
     const work = tempDir("forge-metafile-"), once = `if ((await Bun.file(${JSON.stringify(join(work, "runs"))}).text()).split("\\n").length === 2) process.exit(3);`;
     const got = importedBy(standIn(work, `${once}\nfor (const file of files) await paint(file);`), album(files));

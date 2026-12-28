@@ -11,7 +11,8 @@ export const CONVERTED: readonly string[] = ["tiff", "emf", "wmf"];
 const KINDS: Readonly<Record<string, string>> = { "image/tiff": "tiff", "image/x-emf": "emf", "image/emf": "emf", "image/x-wmf": "wmf", "image/wmf": "wmf" };
 const LARGEST = 32 * 1024 * 1024;
 const QUIET_SECONDS = 90;
-const MOST_FAILURES = 5;
+const MOST_FAILURES = 9;
+const DEAD_AFTER = 2;
 const USUAL_START = 8;
 const USUAL_FILE = 1;
 
@@ -54,7 +55,7 @@ export class Pictures {
     else {
       const wait = USUAL_START + waiting.size * USUAL_FILE;
       say(`正在把 ${waiting.size} 张 EMF、WMF 图片画成 PNG，大约要 ${spoken(wait)}…${wait > LONG_WAIT ? "不想等就按 Ctrl+C 停掉，这次就不导入" : ""}`);
-      const made = await drawAll(office, waiting).catch(error => ({ images, why: plainMessage(error) ?? String(error) }));
+      const made = await drawAll(office, waiting, say).catch(error => ({ images, why: plainMessage(error) ?? String(error) }));
       images = made.images;
       if (made.why) this.why = `LibreOffice 没出图（${made.why}）。再导入一次试试`;
     }
@@ -71,10 +72,10 @@ export class Pictures {
   }
 }
 
-async function drawAll(office: string, waiting: ReadonlyMap<string, Waiting>): Promise<{ images: Map<string, LayerImage | "empty">; why: string | null }> {
+async function drawAll(office: string, waiting: ReadonlyMap<string, Waiting>, say: Say): Promise<{ images: Map<string, LayerImage | "empty">; why: string | null }> {
   return inWorkDir("deck-metafile-", async work => {
-    const images = new Map<string, LayerImage | "empty">(), blank: string[] = [];
-    let left = [...waiting.keys()], idle = 0, failures = 0;
+    const images = new Map<string, LayerImage | "empty">(), stopped = new Set<string>();
+    let left = [...waiting.keys()], failures = 0;
     for (const mark of left) {
       await Bun.sleep(0);
       writeFileSync(join(work, `${mark}.pptx`), pairOf(waiting.get(mark)!.drawing));
@@ -89,12 +90,15 @@ async function drawAll(office: string, waiting: ReadonlyMap<string, Waiting>): P
         if (pair) images.set(mark, fromPair(pair, waiting.get(mark)!.drawing.ratio));
         else missing.push(mark);
       }
-      idle = missing.length === left.length ? idle + 1 : 0;
-      if (!images.size && (failed === null || left.length === 1) || idle === 2 || (failed !== null && ++failures === MOST_FAILURES)) return { images, why: failed ?? "跑完了，没写出图" };
-      blank.push(...missing.splice(0, failed === null ? missing.length : 1));
-      left = missing;
+      if (failed !== null) failures++;
+      if (images.size ? failures === MOST_FAILURES : failed === null || failures === DEAD_AFTER) return { images, why: failed ?? "跑完了，没写出图" };
+      if (failed === null) break;
+      const [at, ...rest] = missing;
+      left = at === undefined || stopped.has(at) ? rest : [...rest, at];
+      if (at !== undefined) stopped.add(at);
+      if (left.length) say(`LibreOffice 没画完（${failed}），剩下的 ${left.length} 张再画一次…`);
     }
-    for (const mark of blank) images.set(mark, "empty");
+    for (const mark of waiting.keys()) if (!images.has(mark)) images.set(mark, "empty");
     return { images, why: null };
   });
 }
