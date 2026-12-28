@@ -211,6 +211,31 @@ test("只有英文那一面有只给对内看的块：中文的 PPTX 不提醒�
   expect([reminded(dir, "pptx", "--lang", "zh", "--version", "internal"), reminded(dir, "pptx", "--lang", "en", "--version", "internal"), reminded(dir, "build", "--version", "internal")]).toEqual([[], [notForClient("对内")], [notForClient("对内")]]);
 });
 
+test("母版、版式里只给对内看的块：这一版的网页只带页面用到的那几层，没有一页用到就不提醒；PPTX 和工作版每一层都带着，照样提醒", () => {
+  const dir = deck(), ours = [{ id: "stamp", tbox: "内部稿", bbox: [700, 20, 200, 30], for: ["internal"] }], said = [notForClient("对内")];
+  const layers = (more: object) => writeFileSync(join(dir, "deck.forge"), JSON.stringify({ ...DECK, ...more }));
+  const page = (top: object) => writeFileSync(join(dir, "pages", "01-plan.forge"), JSON.stringify({ ...top, zh: { ...PAGE.zh, notes: [] }, en: PAGE.en }));
+  const lines = () => [reminded(dir, "build", "--version", "internal"), reminded(dir, "pptx", "--lang", "zh", "--version", "internal"), reminded(dir, "build")];
+  layers({ layouts: { inner: { zh: ours, en: ours } } });
+  page({});
+  expect(lines()).toEqual([[], said, said]);
+  page({ layout: "inner" });
+  expect(lines()).toEqual([said, said, said]);
+  page({ layout: "inner", master: false });
+  expect(lines()).toEqual([[], said, said]);
+  layers({ master: { zh: ours, en: ours }, layouts: { bare: { master: false, zh: [], en: [] } } });
+  page({ layout: "bare" });
+  expect(lines()).toEqual([[], said, said]);
+  page({});
+  expect(lines()).toEqual([said, said, said]);
+});
+
+test("只给对内看的一组里只有给对外看的块：对内版里这一组是空的，不提醒；工作版里组和块都在，提醒", () => {
+  const dir = deck();
+  onPlan(dir, [{ id: "wrap", for: ["internal"], group: [{ id: "inner", rect: "", bbox: [300, 120, 200, 100], for: ["external"] }] }]);
+  expect([reminded(dir, "pptx", "--lang", "zh", "--version", "internal"), reminded(dir, "build", "--version", "internal"), reminded(dir, "build")]).toEqual([[], [], [notForClient("对内")]]);
+});
+
 test("带着讲稿的那一份只说讲稿那一句，里面还有只给对内看的块也不再多说一句", () => {
   const dir = deck(), stem = dir.split("/").pop()!;
   onPlan(dir, [marked(["internal"])], PAGE.zh.notes);
