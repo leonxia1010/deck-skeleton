@@ -664,7 +664,7 @@ describe("new --from 把一份 PPTX 变成稿子", () => {
     expect(readdirSync(join(back.dir, "assets")).sort()).toEqual(["master", "tpl"]);
     expect(spawn(["git", "status", "--porcelain"], back.dir).out).toBe("");
     expect(back.out).toContain("搬了 2 页，其中 1 页是隐藏的。每一块都在，有 3 处和原稿不一样，清单里一条一条写了");
-    expect(back.out).toContain("原件 2 个：版式「Section Header」的「grid」（表格）、版式「Section Header」的「vector」（emf 图片）");
+    expect(back.out).toContain("原件 2 个：版式「Section Header」的「grid」（表格）、版式「Section Header」的「vector」（空的 emf 图片）");
     expect(back.out).toContain("第 1 页：搬了 1 块，有讲稿");
     expect(shapes(exportDeck(back.dir).slides[0]!)).toHaveLength(1);
   });
@@ -686,11 +686,11 @@ describe("new --from 把一份 PPTX 变成稿子", () => {
     expect(back.out).toContain("有 2 块没搬过来");
     expect(back.out).toContain("第 2 页：搬了 2 块，没搬 2 块");
     expect(back.out).toContain("没搬：第 2 页的「组织架构」，SmartArt");
-    expect(back.out).toContain("没搬：第 2 页的「矢量图」，emf 图片");
+    expect(back.out).toContain("没搬：第 2 页的「矢量图」，空的 emf 图片");
     const blocks = back.pages[1]!.zh.blocks as Raw[];
-    expect(blocks.map(b => [b.rect, b.bbox, b.for])).toEqual([["", [10, 20, 100, 50], undefined], ["SmartArt「组织架构」没搬过来", [100, 100, 300, 200], ["internal"]], ["emf 图片「矢量图」没搬过来", [420, 100, 80, 60], ["internal"]], ["", [10, 320, 100, 50], undefined]]);
+    expect(blocks.map(b => [b.rect, b.bbox, b.for])).toEqual([["", [10, 20, 100, 50], undefined], ["SmartArt「组织架构」没搬过来", [100, 100, 300, 200], ["internal"]], ["空的 emf 图片「矢量图」没搬过来", [420, 100, 80, 60], ["internal"]], ["", [10, 320, 100, 50], undefined]]);
     expect(blocks[1]).toMatchObject({ dash: "dashed", stroke: "#999999" });
-    expect(shapes(exportDeck(back.dir, "internal").slides[1]!).map(text)).toEqual(["", "SmartArt「组织架构」没搬过来", "emf 图片「矢量图」没搬过来", ""]);
+    expect(shapes(exportDeck(back.dir, "internal").slides[1]!).map(text)).toEqual(["", "SmartArt「组织架构」没搬过来", "空的 emf 图片「矢量图」没搬过来", ""]);
     expect(shapes(exportDeck(back.dir, "external").slides[1]!).map(text)).toEqual(["", ""]);
     const final = spawn([process.execPath, FORGE_CLI, "build", "--final", back.dir], back.dir);
     expect(final.code).toBe(0);

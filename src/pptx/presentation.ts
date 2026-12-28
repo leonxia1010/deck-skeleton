@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { append, dropBlankText, elements, EMU_PER_PT, find, findAll, getOrAdd, insertBefore, is, iter, remove, sub, type Tag, xmlCompatible } from "./oxml.ts";
 import { CONTENT_TYPE, NS, Package, type PartName, parseXml, REL } from "./package.ts";
+import type { Convert } from "./layer.ts";
 import { formatG, PythonTypeError, ValueError } from "../python.ts";
 import { ForgeError } from "./schema.ts";
 
@@ -89,16 +90,16 @@ export class Presentation {
   private constructor(
     readonly pkg: Package,
     readonly part: PartName,
-    readonly converted: readonly string[],
+    readonly convert: Convert,
   ) {}
 
-  static open(bytes: Uint8Array, path: string, converted: readonly string[] = []): Presentation {
+  static open(bytes: Uint8Array, path: string, convert: Convert = () => null): Presentation {
     const pkg = Package.open(bytes);
     const part = pkg.related("/", REL.officeDocument)[0];
     if (part === undefined) throw new Error(`${path} has no main document part`);
     const type = pkg.contentType(part);
     if (!MAIN_TYPES.includes(type)) throw new ValueError(`file '${path}' is not a PowerPoint file, content type is '${type}'`);
-    return new Presentation(pkg, part, converted);
+    return new Presentation(pkg, part, convert);
   }
 
   get root(): Element {
