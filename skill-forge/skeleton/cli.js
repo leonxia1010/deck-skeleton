@@ -20661,6 +20661,9 @@ function loadDeck(root, importing = false, given = new Map, files = pageFiles2(r
   const imported = raw.imported ?? null;
   if (imported !== null && typeof imported !== "string")
     fail(`${DECK_FILE} \u7684 imported \u662F\u5BFC\u5165\u6A21\u677F\u65F6\u8BB0\u4E0B\u7684\uFF0C\u522B\u624B\u6539`);
+  const converted = raw.converted ?? [];
+  if (!Array.isArray(converted) || !converted.every((kind) => typeof kind === "string"))
+    fail(`${DECK_FILE} \u7684 converted \u662F\u5BFC\u5165\u6A21\u677F\u65F6\u8BB0\u4E0B\u7684\uFF0C\u522B\u624B\u6539`);
   const styles = stylesIn(raw.styles);
   if (!files.length && !importing)
     fail("pages/ \u91CC\u6CA1\u6709 .forge \u9875\u9762");
@@ -20692,6 +20695,7 @@ function loadDeck(root, importing = false, given = new Map, files = pageFiles2(r
     master,
     layouts,
     imported,
+    converted,
     pages,
     raw,
     stamped
@@ -23269,12 +23273,14 @@ function setParagraphs(body, text) {
 class Presentation {
   pkg;
   part;
+  converted;
   slides = [];
-  constructor(pkg, part) {
+  constructor(pkg, part, converted) {
     this.pkg = pkg;
     this.part = part;
+    this.converted = converted;
   }
-  static open(bytes, path) {
+  static open(bytes, path, converted = []) {
     const pkg = Package.open(bytes);
     const part = pkg.related("/", REL.officeDocument)[0];
     if (part === undefined)
@@ -23282,7 +23288,7 @@ class Presentation {
     const type = pkg.contentType(part);
     if (!MAIN_TYPES.includes(type))
       throw new ValueError(`file '${path}' is not a PowerPoint file, content type is '${type}'`);
-    return new Presentation(pkg, part);
+    return new Presentation(pkg, part, converted);
   }
   get root() {
     return this.pkg.xml(this.part).documentElement;
@@ -25647,6 +25653,11 @@ import { join as join12 } from "path";
 var WASM = join12(import.meta.dir, "raster.wasm");
 var FONT_FILE = /\.(?:ttf|ttc|otf|otc|TTF|TTC|OTF|OTC)$/;
 var MAX_WIDTH = 2 ** 32 - 1;
+var TOO_LARGE = 2;
+
+class TooLargeError extends ValueError {
+  name = "TooLargeError";
+}
 var loaded = null;
 var fontFiles = null;
 function wasm() {
@@ -25663,13 +25674,13 @@ function wasm() {
 }
 function put(bytes) {
   const exports = wasm();
-  const pointer = exports.alloc(bytes.length);
+  const pointer = exports.alloc(bytes.length) >>> 0;
   new Uint8Array(exports.memory.buffer, pointer, bytes.length).set(bytes);
   return [pointer, bytes.length];
 }
 function output() {
   const exports = wasm();
-  return new Uint8Array(exports.memory.buffer, exports.output_pointer(), exports.output_len()).slice();
+  return new Uint8Array(exports.memory.buffer, exports.output_pointer() >>> 0, exports.output_len() >>> 0).slice();
 }
 function entries(dir) {
   try {
@@ -25743,6 +25754,21 @@ function webpToPng(bytes) {
   if (status !== 0)
     throw new ValueError(new TextDecoder().decode(result));
   return result;
+}
+function tiffToPng(bytes) {
+  try {
+    const status = wasm().tiff_to_png(...put(bytes));
+    const result = output();
+    if (status === 0)
+      return result;
+    throw new (status === TOO_LARGE ? TooLargeError : ValueError)(new TextDecoder().decode(result));
+  } catch (error) {
+    if (!(error instanceof WebAssembly.RuntimeError))
+      throw error;
+    loaded = null;
+    fontFiles = null;
+    throw new ValueError(error.message);
+  }
 }
 
 // src/pptx/blocks/image.ts
@@ -26783,10 +26809,10 @@ function shapeOf(node) {
 import { readFileSync as readFileSync15 } from "fs";
 var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
 var BLANK_LAYOUT_INDEX = 6;
-function openTemplate(path) {
+function openTemplate(path, converted = []) {
   let presentation;
   try {
-    presentation = Presentation.open(readFileSync15(path), path);
+    presentation = Presentation.open(readFileSync15(path), path, converted);
   } catch (error) {
     throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -28434,6 +28460,9 @@ var WEB_IMAGES = {
   "image/webp": "webp",
   "image/svg+xml": "svg"
 };
+var TIFF = "image/tiff";
+var CONVERTED = ["tiff"];
+var fromTiff = new WeakMap;
 var IMAGE_DIR = "assets/master";
 var PRESET_SHADES = { dk: "dark", lt: "light", med: "medium" };
 var CLEAR = { name: null, rgb: [1, 1, 1], alpha: 0 };
@@ -28849,14 +28878,38 @@ function imageOf(blip, scope, reader) {
   if (!rel || rel.external)
     throw new Unreadable("\u627E\u4E0D\u5230\u7684\u56FE\u7247");
   const target = rel.target;
-  const type = pkg.contentType(target);
-  const extension = WEB_IMAGES[type];
-  if (!extension)
-    throw new Unreadable(`${target.slice(target.lastIndexOf(".") + 1)} \u56FE\u7247`);
-  const bytes = pkg.data(target);
-  const key = `${reader.page?.imageDir ?? IMAGE_DIR}/${createHash7("sha256").update(bytes).digest("hex").slice(0, 12)}.${extension}`;
-  reader.images.set(key, { type, bytes });
+  const image = webImage(reader.presentation, target);
+  const key = `${reader.page?.imageDir ?? IMAGE_DIR}/${createHash7("sha256").update(pkg.data(target)).digest("hex").slice(0, 12)}.${WEB_IMAGES[image.type]}`;
+  reader.images.set(key, image);
   return key;
+}
+function webImage({ pkg, converted }, part) {
+  const type = pkg.contentType(part);
+  if (WEB_IMAGES[type])
+    return { type, bytes: pkg.data(part) };
+  if (type !== TIFF || !converted.includes("tiff"))
+    throw new Unreadable(`${part.slice(part.lastIndexOf(".") + 1)} \u56FE\u7247`);
+  const known = fromTiff.get(pkg) ?? new Map;
+  fromTiff.set(pkg, known);
+  const image = known.get(part) ?? readTiff(pkg.data(part));
+  known.set(part, image);
+  if (typeof image === "string")
+    throw new Unreadable(image);
+  return image;
+}
+function readTiff(bytes) {
+  const starts = (head) => head.every((byte, k) => bytes[k] === byte);
+  if (starts([137, 80, 78, 71]))
+    return { type: "image/png", bytes };
+  if (starts([255, 216, 255]))
+    return { type: "image/jpeg", bytes };
+  try {
+    return { type: "image/png", bytes: tiffToPng(bytes) };
+  } catch (error) {
+    if (!(error instanceof ValueError))
+      throw error;
+    return error instanceof TooLargeError ? `\u592A\u5927\u7684 tiff \u56FE\u7247\uFF08${error.message}\uFF09` : "\u8BFB\u4E0D\u4E86\u7684 tiff \u56FE\u7247";
+  }
 }
 function group2(element, scope, reader) {
   if (nonVisual2(element).hidden)
@@ -29800,7 +29853,7 @@ function layerName(where) {
 }
 function open(path, given) {
   try {
-    return openTemplate(path);
+    return openTemplate(path, CONVERTED);
   } catch (error) {
     if (error instanceof ForgeError)
       throw new DeckError(`\u6253\u4E0D\u5F00\u6A21\u677F ${given}\uFF1A${error.message}`);
@@ -29862,7 +29915,7 @@ function bareIds(blocks) {
   return Array.isArray(blocks) ? blocks.map((b) => isRaw6(b) ? Object.fromEntries(Object.entries(b).filter(([k]) => k !== "id").map(([k, v]) => [k, k === "group" ? bareIds(v) : v])) : b) : blocks;
 }
 function untouched(deck, template) {
-  const { presentation } = openTemplate(template);
+  const { presentation } = openTemplate(template, deck.converted);
   const theme = themeOf(presentation, deck.langs);
   const slots = new Map(listed4(presentation).filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement).every((shape) => nonVisual(shape).hidden)).map(([layout, from]) => [refKey(from), [true, ...swapOn(presentation, layout.part) ? [false] : []].map((mapped) => layoutPiece(presentation, layout, from, theme, mapped)).filter((p) => !p.repainted)]));
   const same = (layer, p) => isDeepStrictEqual5([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map((l) => bareIds(layer.blocks.get(l)))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
@@ -30071,6 +30124,7 @@ function importTemplate(root, given, replace, print = (line) => console.log(line
   if (!whole.equals(stored))
     replaceFile(path, stored);
   raw.imported = mark;
+  raw.converted = [...CONVERTED];
   raw.width = width;
   raw.height = height;
   raw.theme = {
@@ -31687,6 +31741,10 @@ function flipped([l, t, r, b], block) {
     return [l, b, r, t];
   return [l, t, r, b];
 }
+function warnTiff(ctx, path, named) {
+  if (/\.tiff?$/i.test(path))
+    warn(ctx, `${named} is a TIFF, which browsers cannot draw; save it as PNG or JPEG`);
+}
 function image(block, ctx, web) {
   const bbox = resolveBbox(block);
   if (bbox === null) {
@@ -31710,8 +31768,10 @@ function image(block, ctx, web) {
     const markup = recolor(drawing.replace(/\r\n?/g, `
 `), solid("stroke"), solid("fill"));
     src = `data:image/svg+xml;base64,${Buffer.from(markup).toString("base64")}`;
-  } else
+  } else {
+    warnTiff(ctx, path, `image ${repr(source)}`);
     src = web.assetUrl(path);
+  }
   const clip = isObject(block.clip) ? block.clip : {};
   const frame = resolveBbox(clip) ?? bbox;
   const [width, height] = [frame[2], frame[3]];
@@ -32101,6 +32161,7 @@ function picture3(source, document2, ctx, web) {
     warn(ctx, `bg_image not found: ${JSON.stringify(source)}${leadsOut(source, ctx)}`);
     return "";
   }
+  warnTiff(ctx, path, `bg_image ${JSON.stringify(source)}`);
   return `<img alt="" data-bg src="${escapeHtml(web.assetUrl(path))}" style="position:absolute;left:0;top:0;width:${px(document2.width)};height:${px(document2.height)};max-width:none;pointer-events:none">`;
 }
 function section2(document2, index, usual, options, warnings) {
@@ -38084,7 +38145,7 @@ function stranger(bytes) {
 function open2(path, given) {
   const bytes = readFileSync29(path);
   try {
-    return Presentation.open(bytes, path);
+    return Presentation.open(bytes, path, CONVERTED);
   } catch (cause) {
     throw new DeckError(`\u6253\u4E0D\u5F00\u539F\u7A3F ${given}\uFF1A${stranger(bytes)}`, { cause });
   }
