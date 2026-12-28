@@ -142,21 +142,27 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Read
       return [len(p.x), len(p.y)];
     };
   }
+  function shapes(el: HTMLElement): HTMLElement[] {
+    const inner = [...el.children].filter((n): n is HTMLElement => n instanceof HTMLElement && n.matches(".b"));
+    return span([el]) || !inner.length ? [el] : inner.flatMap(shapes);
+  }
   function enter(item: Item): void {
     const { el, enter: kind, from } = item;
     if (kind === "fade") play(el, [{ opacity: 0 }, { opacity: 1 }]);
     if (!here || !["zoom", "fly", "wipe"].includes(kind)) return;
-    const s = here.getBoundingClientRect(), k = s.width / here.offsetWidth || 1, own = el.getBoundingClientRect();
-    const r = span([el]) ?? span([...el.querySelectorAll(".b")]) ?? own, ink = span([el, ...el.querySelectorAll(".b, .p, svg.g > :not(defs)")]) ?? own;
-    const midX = own.left + own.width / 2, midY = own.top + own.height / 2, outside = within(el.parentElement, k);
-    const shift = (x: number, y: number) => outside(x, y).join(" ");
-    if (kind === "zoom") play(el, [{ scale: 0, opacity: 0, translate: shift(r.left + r.width / 2 - midX, r.top + r.height / 2 - midY) }, { scale: 1, opacity: 1, translate: "0px 0px" }]);
+    const s = here.getBoundingClientRect(), k = s.width / here.offsetWidth || 1;
+    for (const one of shapes(el)) arrive(one, kind, from, s, k);
+  }
+  function arrive(el: HTMLElement, kind: string, from: string, s: DOMRect, k: number): void {
+    const own = el.getBoundingClientRect(), ink = span([el, ...el.querySelectorAll(".b, .p, svg.g > :not(defs)")]) ?? own;
+    if (kind === "zoom") play(el, [{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }]);
     if (kind === "fly") {
       const offset: Record<string, [number, number]> = { bottom: [0, s.bottom - ink.top], top: [0, s.top - ink.bottom], left: [s.left - ink.right, 0], right: [s.right - ink.left, 0] };
       const [x, y] = offset[from] ?? offset.bottom!;
-      play(el, [{ translate: shift(x, y) }, { translate: "0px 0px" }]);
+      play(el, [{ translate: within(el.parentElement, k)(x, y).join(" ") }, { translate: "0px 0px" }]);
     }
     if (kind === "wipe") {
+      const midX = own.left + own.width / 2, midY = own.top + own.height / 2;
       const inside = within(el, k), corner = (x: number, y: number) => inside(x - midX, y - midY).map(v => `calc(50% + ${v})`).join(" ");
       const shown = (left: number, top: number, right: number, bottom: number) => `polygon(${[corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)].join(",")})`;
       const left = ink.left - FAR, top = ink.top - FAR, right = ink.right + FAR, bottom = ink.bottom + FAR;
