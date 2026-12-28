@@ -9,10 +9,10 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { sha1, stamps } from "../deck/serve.ts";
 import type { Json, Raw } from "./deck.ts";
-import { type Asked, askStands, cellsOf, HISTORY, historyIn, parseRaw, plain, readHistory, SHAPES, textKeyOf, undoneAsks, walk } from "./edit.ts";
+import { type Asked, askStands, cellsOf, type Change, HISTORY, historyIn, parseRaw, plain, readHistory, SHAPES, textKeyOf, undoneAsks, walk } from "./edit.ts";
 import { PAGE, type Patch, PATCH, staysOn, type Touch, type Turned, type Varied } from "./patch.ts";
 import { json, list, maybe, number, object, oneOf, raw, type Shape, type Shaped, text, textOrNull } from "./shape.ts";
-import { placeOfKey } from "./variants.ts";
+import { keyInHistory, placeOfKey } from "./variants.ts";
 import type { Finished, Kept, Texts } from "./worked.ts";
 
 const AI = join("review", "ai");
@@ -29,7 +29,8 @@ const TO = object({ id: text, by: text });
 const ASK = object({ id: text, ts: text, page: textOrNull, thread: THREAD, to: maybe(TO) });
 const TAKE = object({ ask: text, by: textOrNull, ts: text, before: maybe(raw as Shape<Texts>) });
 const DONE = object({ ask: text, by: text, ts: text, text, failed: maybe(oneOf([true])), patch: maybe(PATCH), own: maybe(list(text)), left: list(text) });
-const KEPT = object({ ts: text, applied: list(json as Shape<Kept["applied"][number]>) });
+const KEPT = object({ ts: text, after: textOrNull, keep: number, drop: number, add: list(text) });
+const LATEST = object({ snapshot: text, changes: list(text) });
 const CHECKED = object({ ask: text, found: list(text), error: maybe(text) });
 const WAITER = object({ id: text, by: text, since: text, beat: text });
 const HAND = object({ id: text, msgs: list(SAID), to: maybe(text), again: maybe(oneOf([true])) });
@@ -219,12 +220,27 @@ function dropKept(root: string, ask: string): void {
   rmSync(join(root, dir), { recursive: true, force: true });
 }
 
+const keyed = (history: string | undefined): [string, Change][] => historyIn(history).applied.map(c => [sha1(JSON.stringify({ ...c, file: keyInHistory(c.file) })), c]);
+
+function turnedList(was: readonly string[], now: readonly string[]): { keep: number; drop: number; add: string[] } {
+  const most = Math.min(was.length, now.length);
+  let keep = 0, tail = 0;
+  while (keep < most && was[keep] === now[keep]) keep++;
+  while (tail < most - keep && was.at(-1 - tail) === now.at(-1 - tail)) tail++;
+  return { keep, drop: was.length - keep - tail, add: now.slice(keep, now.length - tail) };
+}
+
 export function noteKept(root: string, snapshot: string, history: string | undefined, ts: string): void {
   try {
-    for (const { ask, take } of turns(root).filter(t => fresh(t) && t.take!.ts <= ts)) {
-      if (!take!.before) continue;
-      const known = new Map(historyIn(take!.before[HISTORY]).applied.map(c => [c.id, c]));
-      put(root, `kept/${ask.id}`, snapshot, { ts, applied: historyIn(history).applied.map(c => (isDeepStrictEqual(known.get(c.id), c) ? c.id : c)) });
+    const dir = join(root, AI, "kept"), noted = existsSync(dir) ? readdirSync(dir) : [], open = turns(root).filter(t => !t.done && t.take?.before);
+    for (const id of noted) if (!open.some(t => t.ask.id === id)) dropKept(root, id);
+    const changes = keyed(history), now = changes.map(([key]) => key);
+    for (const { ask, take } of open) {
+      if (take!.ts > ts) continue;
+      const folder = `kept/${ask.id}` as const, start = keyed(take!.before![HISTORY]).map(([key]) => key);
+      const last = get(root, folder, "latest", LATEST) ?? { snapshot: null, changes: start }, stored = new Set([...start, ...last.changes]);
+      for (const [key, change] of changes) if (!stored.has(key)) putNew(root, `${folder}/changes`, key, change);
+      if (putNew(root, folder, snapshot, { ts, after: last.snapshot, ...turnedList(last.changes, now) })) put(root, folder, "latest", { snapshot, changes: now });
       if (doneOf(root, ask.id)) dropKept(root, ask.id);
     }
   } catch (e) {
@@ -232,10 +248,25 @@ export function noteKept(root: string, snapshot: string, history: string | undef
   }
 }
 
-export function around(root: string, { ask, take }: Turn): { finished: Finished[]; busy: Set<string>; kept: Map<string, Kept> } {
+function keptFor(root: string, { ask, take }: Pick<Turn, "ask" | "take">): (snapshot: string) => Kept | undefined {
+  const folder = `kept/${ask.id}` as const, start = new Map(keyed(take!.before?.[HISTORY]));
+  return snapshot => {
+    const notes: Shaped<typeof KEPT>[] = [];
+    for (let at: string | null = snapshot; at !== null; at = notes.at(-1)!.after) {
+      const note = get(root, folder, at, KEPT);
+      if (!note) return undefined;
+      notes.push(note);
+    }
+    const keys = notes.reduceRight((list, { keep, drop, add }) => list.toSpliced(keep, drop, ...add), [...start.keys()]);
+    const applied = keys.flatMap(key => start.get(key) ?? get(root, `${folder}/changes`, key, json as Shape<Change>) ?? []);
+    return applied.length === keys.length ? { ts: notes[0]!.ts, applied } : undefined;
+  };
+}
+
+export function around(root: string, { ask, take }: Turn): { finished: Finished[]; busy: Set<string>; kept: (snapshot: string) => Kept | undefined } {
   const others = turns(root).filter(t => t.ask.id !== ask.id && t.take);
   return {
-    kept: new Map(idsIn(root, `kept/${ask.id}`).map(id => [id, get(root, `kept/${ask.id}`, id, KEPT)!])),
+    kept: keptFor(root, { ask, take }),
     finished: others.flatMap(t => (t.done?.patch && t.done.ts > take!.ts ? [{ ts: t.done.ts, patch: t.done.patch, own: t.done.own ?? [] }] : [])),
     busy: new Set(others.flatMap(t => (fresh(t) && t.ask.page !== null && t.ask.page !== ask.page ? [t.ask.page] : []))),
   };

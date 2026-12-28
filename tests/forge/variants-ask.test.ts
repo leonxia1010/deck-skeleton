@@ -860,6 +860,14 @@ describe("AI 干活时用户从存档退回：用户的归用户，AI 做的归 
     await listsAndTakesBack(deck, ask, [`stores zh 块 title 改字：「${title}」→「AI店」`], { ...page, "03-stores.forge": first["03-stores.forge"] });
   }, ownRepo), LONG);
 
+  test("那一句的文件被人从 review/ai 里删了，再也回不了话：下一次存档时，给它记的也清掉", () => Service.use(async deck => {
+    const ask = await taken(deck);
+    await saved(deck, "用户第一次改的封面");
+    for (const folder of ["asks", "taken"]) rmSync(join(deck.dir, "review", "ai", folder, `${ask}.json`));
+    await saved(deck, "用户第二次改的封面");
+    expect(inAi(deck)).toEqual([]);
+  }, ownRepo), LONG);
+
   test("AI 一直没回话，用户存得越多，review/ai 只按存的次数长：后 15 次加的和前 15 次差不多", () => Service.use(async deck => {
     await taken(deck);
     const bytes = () => inAi(deck).reduce((sum, f) => sum + readFileSync(join(deck.dir, "review", "ai", f)).length, 0), sizes = [bytes()];

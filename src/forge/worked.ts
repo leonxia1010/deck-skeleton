@@ -16,7 +16,7 @@ import { asideOf, type Bodies, isRecord, isShared, keyAt, keyInHistory, keyOf, p
 
 export type Texts = Record<string, string>;
 export type Finished = { ts: string; patch: Patch; own?: readonly string[] };
-export type Kept = { ts: string; applied: (string | Change)[] };
+export type Kept = { ts: string; applied: Change[] };
 type Deck = { book: Book; texts: Texts };
 type Snapshot = { texts: Texts; theirs: Touch[]; covered?: { places: Touch[]; under: Book; made: Book } };
 type Effect = { ts: number; lists: boolean; run: (deck: Deck, forward: boolean, alone: Book) => boolean | void; force?: (deck: Deck) => void; firm?: true };
@@ -353,22 +353,22 @@ function variedIn(was: Side, now: Side, busy: ReadonlySet<string>): { variants: 
   return { variants, strays: [...unread, ...loose] };
 }
 
-export function worked(root: string, before: Texts, now: Texts, since: string, finished: readonly Finished[], busy: ReadonlySet<string>, by?: string, kept: ReadonlyMap<string, Kept> = new Map()): { patch: Patch; variants: Varied[]; own: string[]; left: string[] } {
+export function worked(root: string, before: Texts, now: Texts, since: string, finished: readonly Finished[], busy: ReadonlySet<string>, by?: string, kept: (snapshot: string) => Kept | undefined = () => undefined): { patch: Patch; variants: Varied[]; own: string[]; left: string[] } {
   const first = bookFrom(before), last = bookFrom(now), [then, history] = [historyIn(before[HISTORY]), historyIn(now[HISTORY])];
   const earlier = new Set(then.applied.map(c => c.id)), others = finished.flatMap(f => f.own ?? []);
   const ownIn = (applied: readonly Change[]) => applied.filter(c => c.variants && c.by === by && !earlier.has(c.id) && !others.includes(c.id) && !busy.has(pageName(c.file))).map(c => c.id), own = ownIn(history.applied);
   const done = finished.map((f): Effect => ({ ts: Date.parse(f.ts), lists: f.patch.pages !== undefined, run: ({ book }, forward) => patched(book, forward ? f.patch : inverse(f.patch)) }));
-  const snapshots = new Map<string, Snapshot>(), start = new Map(then.applied.map(c => [c.id, c]));
+  const snapshots = new Map<string, Snapshot>();
   const upTo = (applied: Change[], end = Infinity) => [...byUser(root, then, { applied }, Date.parse(since), new Set([...ownIn(applied), ...others]), snapshotOf), ...done.filter(e => e.ts <= end)].sort((a, b) => a.ts - b.ts);
   const snapshotOf = (id: string): Snapshot => {
     const known = snapshots.get(id);
     if (known) return known;
-    const texts = textsIn(root, id), record = kept.get(id), made = record ? unworked(texts, record) : { texts, theirs: [] };
+    const texts = textsIn(root, id), record = kept(id), made = record ? unworked(texts, record) : { texts, theirs: [] };
     snapshots.set(id, made);
     return made;
   };
   const unworked = (texts: Texts, { ts, applied }: Kept): Snapshot => {
-    const real = bookFrom(texts), { before: under, after: made, alone } = without(upTo(applied.map(c => (typeof c === "string" ? start.get(c)! : c)), Date.parse(ts)), { book: first, texts: before }, { book: real, texts });
+    const real = bookFrom(texts), { before: under, after: made, alone } = without(upTo(applied, Date.parse(ts)), { book: first, texts: before }, { book: real, texts });
     const places = [...under.book].flatMap(([key, doc]) => {
       const [after, own] = [made.book.get(key), alone.book.get(key)], wrote = after && own ? changedIn(doc, own) : [];
       return wrote.length ? changedIn(doc, after!).filter(t => wrote.some(other => meets(other, t))) : [];
