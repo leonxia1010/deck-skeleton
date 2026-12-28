@@ -18,7 +18,7 @@ export type Texts = Record<string, string>;
 export type Finished = { ts: string; patch: Patch; own?: readonly string[] };
 export type Kept = { ts: string; applied: Change[] };
 type Deck = { book: Book; texts: Texts };
-type Snapshot = { texts: Texts; theirs: Touch[]; covered?: { places: Touch[]; under: Book; made: Book } };
+type Snapshot = { real: Texts; texts: Texts; theirs: Touch[]; covered?: { places: Touch[]; under: Book; made: Book } };
 type Effect = { ts: number; lists: boolean; run: (deck: Deck, forward: boolean, alone: Book) => boolean | void; force?: (deck: Deck) => void; firm?: true };
 type Restored = NonNullable<Change["restore"]>;
 
@@ -135,6 +135,13 @@ function meets(a: Touch, b: Touch): boolean {
   return a.page === b.page && a.layout === b.layout && a.block === b.block && a.step.lang === b.step.lang && (a.step.key === b.step.key || a.step.key === undefined || b.step.key === undefined);
 }
 
+const takesOut = ({ step }: Touch) => step.key === undefined && step.new === undefined;
+
+function reordered(was: Doc, now: Doc): Touch[] {
+  const blocks = changedIn(was, now).filter(t => t.step.key === undefined);
+  return blocks.filter(t => takesOut(t) && blocks.some(other => !takesOut(other) && meets(other, t)));
+}
+
 function restoring(ts: number, restore: Restored, today: Patch, trails: Trails, snapshotOf: (id: string) => Snapshot): Effect[] {
   const { page, patch } = restore, lists = page === undefined || patch.pages !== undefined, touched = new Set(patch.touches.map(t => t.page ?? ""));
   const then = () => snapshotOf(restore.id).texts, brought = (path: string) => (page === undefined ? isText(path) : pageAt(path) === page);
@@ -174,7 +181,10 @@ function restoring(ts: number, restore: Restored, today: Patch, trails: Trails, 
     let over: Touch[] = [];
     return { ts, lists, firm: true, force: ({ book }) => put(book, new Set([key])), run: ({ book }, forward, alone) => {
       if (!forward) {
-        touch(book, inverse({ touches: today.touches.filter((_, k) => over.includes(patch.touches[k]!)), cuts: [] }).touches, quiet, trails);
+        const back = inverse({ touches: today.touches.filter((_, k) => over.includes(patch.touches[k]!)), cuts: [] }).touches, out = back.filter(takesOut);
+        const [given, here] = [out.length ? bookFrom(snapshotOf(restore.id).real).get(key) : undefined, book.get(key)];
+        if (given && here && reordered(given, here).some(t => out.some(other => other.layout === t.layout && other.step.lang === t.step.lang))) throw new Conflict("");
+        touch(book, back, quiet, trails);
         return void uncover(book, "made", key, changed);
       }
       const here = book.get(key), { theirs } = snapshotOf(restore.id);
@@ -363,11 +373,11 @@ export function worked(root: string, before: Texts, now: Texts, since: string, f
   const snapshotOf = (id: string): Snapshot => {
     const known = snapshots.get(id);
     if (known) return known;
-    const texts = textsIn(root, id), record = kept(id), made = record ? unworked(texts, record) : { texts, theirs: [] };
+    const real = textsIn(root, id), record = kept(id), made = { real, ...(record ? unworked(real, record) : { texts: real, theirs: [] }) };
     snapshots.set(id, made);
     return made;
   };
-  const unworked = (texts: Texts, { ts, applied }: Kept): Snapshot => {
+  const unworked = (texts: Texts, { ts, applied }: Kept): Omit<Snapshot, "real"> => {
     const real = bookFrom(texts), { before: under, after: made, alone } = without(upTo(applied, Date.parse(ts)), { book: first, texts: before }, { book: real, texts });
     const places = [...under.book].flatMap(([key, doc]) => {
       const [after, own] = [made.book.get(key), alone.book.get(key)], wrote = after && own ? changedIn(doc, own) : [];
