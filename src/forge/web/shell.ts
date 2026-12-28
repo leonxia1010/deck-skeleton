@@ -124,10 +124,51 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Read
     const head = Math.max(0, ...heads.map(e => (e instanceof SVGMarkerElement ? e.markerWidth.baseVal.value / 2 : 0)));
     return (parseFloat(drawn.strokeWidth) / 2 + head) * grown(m);
   }
+  function tips(n: Element): DOMRect[] {
+    const m = n instanceof SVGPathElement ? n.getScreenCTM() : null, drawn = m ? getComputedStyle(n) : null;
+    if (!m || !drawn || drawn.stroke === "none" || drawn.strokeLinejoin !== "miter") return [];
+    const half = parseFloat(drawn.strokeWidth) / 2, most = parseFloat(drawn.strokeMiterlimit), out: DOMRect[] = [], d = n.getAttribute("d") ?? "";
+    if (/[a-df-z]/.test(d)) return [];
+    type Side = { from: number[]; to: number[]; straight: boolean };
+    let sides: Side[] = [], start = [0, 0], at = [0, 0];
+    const go = (to: number[], straight: boolean) => {
+      if (to[0] !== at[0] || to[1] !== at[1]) sides.push({ from: at, to, straight });
+      at = to;
+    };
+    const close = (closed: boolean) => {
+      if (closed) go(start, true);
+      sides.forEach((b, k) => {
+        const a = k ? sides[k - 1]! : closed ? sides.at(-1)! : b;
+        if (a === b || !a.straight || !b.straight) return;
+        const unit = (side: Side) => [side.to[0]! - side.from[0]!, side.to[1]! - side.from[1]!].map((d, _, all) => d / Math.hypot(...all));
+        const [u, v] = [unit(a), unit(b)], out2 = [u[0]! - v[0]!, u[1]! - v[1]!], reach = half / Math.sqrt((1 + u[0]! * v[0]! + u[1]! * v[1]!) / 2), far = Math.hypot(...out2);
+        if (!far || !(reach <= half * most)) return;
+        const tip = new DOMPoint(a.to[0]! + (out2[0]! / far) * reach, a.to[1]! + (out2[1]! / far) * reach).matrixTransform(m);
+        out.push(new DOMRect(tip.x, tip.y, 0, 0));
+      });
+      sides = [];
+    };
+    for (const [, command, rest] of d.matchAll(/([MLHVCSQTAZ])([^MLHVCSQTAZ]*)/g)) {
+      const given = (rest!.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) ?? []).map(Number);
+      if (command === "Z") close(true);
+      else if (command === "H") given.forEach(x => go([x, at[1]!], true));
+      else if (command === "V") given.forEach(y => go([at[0]!, y], true));
+      else if (command === "M" || command === "L") {
+        for (let k = 0; k + 1 < given.length; k += 2) {
+          if (command === "M" && !k) {
+            close(false);
+            start = at = [given[0]!, given[1]!];
+          } else go([given[k]!, given[k + 1]!], true);
+        }
+      } else if (given.length > 1) go(given.slice(-2), false);
+    }
+    close(false);
+    return out;
+  }
   function drawn(nodes: Element[]): DOMRect[] {
     return nodes.flatMap(n => {
       const r = n.getBoundingClientRect(), by = edge(n);
-      return r.width || r.height ? [new DOMRect(r.left - by, r.top - by, r.width + 2 * by, r.height + 2 * by)] : [];
+      return r.width || r.height ? [new DOMRect(r.left - by, r.top - by, r.width + 2 * by, r.height + 2 * by), ...tips(n)] : [];
     });
   }
   function hull(parts: DOMRect[]): DOMRect | null {
