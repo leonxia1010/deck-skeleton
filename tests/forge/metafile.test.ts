@@ -22,6 +22,7 @@ const TYPES = '<Default Extension="emf" ContentType="image/x-emf"/><Default Exte
 const MISSING = "这台电脑上没有 LibreOffice。装了以后再导入一次就会搬";
 const CLEAR: Rgba = [0, 0, 0, 0], RED: Rgba = [255, 0, 0, 255], WHITE: Rgba = [255, 255, 255, 255];
 const digest = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+const shown = (colour: ArrayLike<number>): number[] => (colour[3] ? Array.from(colour) : [...CLEAR]);
 
 const MARKS: readonly Mark[] = [{ shape: "rect", box: [20, 20, 100, 80], fill: [255, 0, 0] }, { shape: "ellipse", box: [120, 20, 180, 80], fill: [255, 255, 255] }];
 const block = (red: number): readonly Mark[] => [{ shape: "rect", box: [20, 20, 180, 80], fill: [red, 0, 0] }];
@@ -73,7 +74,7 @@ describe("不用 LibreOffice 就搬得过来的", () => {
     const got = importDeck(album({ "一段.emf": one, "三段.emf": three, "有别的设置.emf": moved }));
     expect([got.code, got.err]).toEqual([0, ""]);
     expect(pictures(got)).toEqual([one, three, moved].map(bytes => `assets/pages/${digest(bytes)}.png`));
-    for (const name of pictures(got)) expect(pixels(bytesOf(got.dir, name!)).map(colour => [...colour])).toEqual(BITMAP.pixels.map(colour => [...colour]));
+    for (const name of pictures(got)) expect(pixels(bytesOf(got.dir, name!)).map(shown)).toEqual(BITMAP.pixels.map(colour => [...colour]));
     expect(got.out).not.toContain("没搬过来");
   });
 
@@ -119,6 +120,21 @@ describe("搬不了的，说清为什么", () => {
     expect(got.out).toContain(LEFT(Object.keys(cases).length));
   });
 
+  test("记录写的长度装不下自己的数据、一条叠着一条的：不照着读，1 MB 的文件读下来不多占几百 MB 内存", () => {
+    const count = 500, inside = new Uint8Array(count * 12 + (1 << 20)), view = new DataView(inside.buffer), dir = tempDir("forge-metafile-"), file = join(dir, "叠着.emf");
+    for (let k = 0; k < count; k++) {
+      view.setUint16(k * 12, 0x4008, true);
+      view.setUint16(k * 12 + 2, 0x8500, true);
+      view.setUint32(k * 12 + 4, 12, true);
+      view.setUint32(k * 12 + 8, inside.length - (k + 1) * 12, true);
+    }
+    writeFileSync(file, emfPlus(BITMAP, { before: [comment(inside)] }));
+    const read = `import { readFileSync } from "node:fs"; import { readMetafile } from ${JSON.stringify(join(REPO, "src", "forge", "metafile.ts"))}; const before = process.resourceUsage().maxRSS, got = readMetafile(new Uint8Array(readFileSync(process.argv.at(-1)))); console.log(JSON.stringify([typeof got === "object" && "ratio" in got, (process.resourceUsage().maxRSS - before) >> 10]));`;
+    const done = spawn([process.execPath, "-e", read, file], dir), [handed, grown] = JSON.parse(done.out || "[]") as [boolean, number];
+    expect([done.code, done.err, handed]).toEqual([0, "", true]);
+    expect(grown).toBeLessThan(100);
+  });
+
   test("坏掉的：截断的、记录写着零长或超出文件的，导入照样成功，好的照搬", () => {
     const whole = emfPlus(BITMAP), first = (value: number) => {
       const out = drawing(200, 100, MARKS);
@@ -149,10 +165,22 @@ describe("白底、黑底各画一张，算出透明度", () => {
     const all = pixels(got.bytes);
     expect(all.length).toBe(2048 * 512);
     expect(new DataView(got.bytes.buffer, got.bytes.byteOffset).getUint32(16)).toBe(2048);
-    expect(new Set(all.slice(0, 2048).map(colour => colour.join()))).toEqual(new Set(colours.map(colour => colour.join())));
+    expect(new Set(all.slice(0, 2048).map(colour => shown(colour).join()))).toEqual(new Set(colours.map(colour => colour.join())));
   });
 
   test("一个看得见的像素都没有：不是图", () => expect(seen([CLEAR])).toBe("empty"));
+
+  test("透明的地方存的是旁边看得见的颜色：把颜色和透明度分开缩小的程序，在浅色笔画旁边画不出深色的边", () => {
+    const got = seen([WHITE, CLEAR, CLEAR, [255, 255, 255, 51], CLEAR, CLEAR]);
+    if (got === "empty") throw new Error("什么都没有");
+    const all = pixels(got.bytes), wide = 2048, step = 3, onWhite: number[] = [];
+    for (let x = 0; x + step <= wide; x += step) {
+      const sum = [0, 0, 0, 0];
+      for (let y = 0; y < step; y++) for (let k = 0; k < step; k++) all[y * wide + x + k]!.forEach((value, c) => (sum[c]! += value / step / step));
+      onWhite.push(Math.round(Math.min(...sum.slice(0, 3).map(value => (value * sum[3]! + 255 * (255 - sum[3]!)) / 255))));
+    }
+    expect(Math.min(...onWhite)).toBe(255);
+  });
 });
 
 const LAYOUT = (n: number) => `ppt/slideLayouts/slideLayout${n}.xml`, RELS = (n: number) => `ppt/slideLayouts/_rels/slideLayout${n}.xml.rels`;
@@ -281,6 +309,15 @@ describe("LibreOffice 出毛病", () => {
     expect(pictures(got)).toEqual([`assets/pages/${digest(files["甲.emf"])}.png`, undefined, `assets/pages/${digest(files["丙.emf"])}.png`]);
   });
 
+  test.each<[string, Media]>([["三张", three()], ["只有一张", { "甲.emf": drawing(200, 100, block(10)) }]])("第一次一启动就退出、再启动就好了（%s）：都搬过来，不说哪一张画不出来；中间说一句还要再画", (_, files) => {
+    const work = tempDir("forge-metafile-"), once = `if ((await Bun.file(${JSON.stringify(join(work, "runs"))}).text()).split("\\n").length === 2) process.exit(3);`;
+    const got = importedBy(standIn(work, `${once}\nfor (const file of files) await paint(file);`), album(files));
+    expect([got.code, got.err]).toEqual([0, ""]);
+    expect(pictures(got)).toEqual(Object.values(files).map(bytes => `assets/pages/${digest(bytes)}.png`));
+    expect(got.out).toContain(`…\nLibreOffice 没画完（程序中途退出，退出码 3），剩下的 ${Object.keys(files).length} 张再画一次…\n`);
+    expect(got.out).not.toMatch(/画不出来|没搬过来/);
+  });
+
   test("有一张没画出来、程序说成功：说那一张 LibreOffice 画不出来", () => {
     const work = tempDir("forge-metafile-"), got = importedBy(standIn(work, "for (const file of files.slice(1)) await paint(file);"), album(three()));
     expect(pictures(got).filter(Boolean)).toHaveLength(2);
@@ -328,7 +365,7 @@ describe("LibreOffice 出毛病", () => {
 describe.skipIf(!!SKIP.真的画)("用本机的 LibreOffice 画", () => {
   const at = (png: Uint8Array, x: number, y: number) => {
     const view = new DataView(png.buffer, png.byteOffset), [width, height] = [view.getUint32(16), view.getUint32(20)];
-    return [...pixels(png)[Math.floor(y * height) * width + Math.floor(x * width)]!];
+    return shown(pixels(png)[Math.floor(y * height) * width + Math.floor(x * width)]!);
   };
   const rightly = (png: Uint8Array) => [at(png, 0.3, 0.5), at(png, 0.75, 0.5), at(png, 0.55, 0.5), at(png, 0.01, 0.02)];
   const DRAWN = [[...RED], [...WHITE], [...CLEAR], [...CLEAR]];
