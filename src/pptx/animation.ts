@@ -159,9 +159,9 @@ function behaviors(list: Element, effect: Effect, node: Timed): void {
   const set = sub(list, "p:set");
   behavior(set, { dur: 1, fill: "hold" }, "style.visibility");
   sub(sub(set, "p:to"), "p:strVal", { val: "visible" });
-  const move = (attribute: string, values: readonly [Json, string]) => {
+  const move = (attribute: string, values: readonly [Json, string], additive: boolean) => {
     const anim = sub(list, "p:anim", { calcmode: "lin", valueType: "num" });
-    behavior(anim, { dur: EFFECT_MS, fill: "hold" }, attribute, true);
+    behavior(anim, { dur: EFFECT_MS, fill: "hold" }, attribute, additive);
     const frames = sub(anim, "p:tavLst");
     values.forEach((value, index) => {
       const val = sub(sub(frames, "p:tav", { tm: index ? 100000 : 0 }), "p:val");
@@ -174,12 +174,12 @@ function behaviors(list: Element, effect: Effect, node: Timed): void {
   if (kind === "wipe") filter(WIPE_FILTER[from!]);
   if (kind === "fly") {
     const [x, y] = FLY_FROM[from!];
-    move("ppt_x", [x, "#ppt_x"]);
-    move("ppt_y", [y, "#ppt_y"]);
+    move("ppt_x", [x, "#ppt_x"], true);
+    move("ppt_y", [y, "#ppt_y"], true);
   }
   if (kind === "zoom") {
-    move("ppt_w", [0, "#ppt_w"]);
-    move("ppt_h", [0, "#ppt_h"]);
+    move("ppt_w", [0, "#ppt_w"], false);
+    move("ppt_h", [0, "#ppt_h"], false);
     filter("fade");
   }
 }
