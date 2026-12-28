@@ -121,4 +121,41 @@ describe.skipIf(!hasChrome())("旧版：从改稿页面开讲者视图（真浏�
       expect(await presenter.run(`wrong`)).toEqual([]);
     });
   });
+
+  test("开着批注栏、出血线、母版时按 P：讲者窗口里没有批注气泡和编辑工具的提示，按 C、G、M 也不冒出来", async () => {
+    await using deck = deckWithNotes();
+    await editing(deck, "text");
+    await showing();
+    await main(`DECK.addMark("el", "", "", DECK.current().el.querySelector("h2"), "这句要改")`);
+    await until("页面上有批注气泡", () => main(`document.querySelectorAll("#rv-pins .rv-pin").length === 1`));
+    await until("批注存好", async () => deck.has("review/comments.json") && deck.read("review/comments.json").includes("这句要改"));
+    await main(`document.activeElement.blur(), document.getElementById("gdb").click(), document.getElementById("mb").click()`);
+    expect(await main(`["rv-open", "guides", "m-mode"].filter(name => document.body.classList.contains(name))`)).toEqual(["rv-open", "guides", "m-mode"]);
+    const extras = (presenter: Presenter) => presenter.run(`[...document.querySelectorAll("#rv.open, #rv-pins .rv-pin, #rv-card.open, .rv-hover, #toast.open, #m-badge")].filter(n => n.getClientRects().length).map(n => n.id || n.className)`);
+    await opened(byKey, async presenter => {
+      await presenter.shows("text", "table", FIRST, "2 / 5");
+      await Bun.sleep(500);
+      expect(await extras(presenter)).toEqual([]);
+      for (const [key, code, number] of [["c", "KeyC", 67], ["g", "KeyG", 71], ["m", "KeyM", 77]] as const) await press(key, code, number, 0, presenter.session);
+      await click(`document.querySelector("#stage .slide.on .ttl")`, presenter.session);
+      await Bun.sleep(300);
+      expect(await extras(presenter)).toEqual([]);
+      await presenter.shows("text", "table", FIRST, "2 / 5");
+    });
+  });
+
+  test("开着讲者窗口时稿子变了：讲者窗口换上新的字和讲稿，计时接着走", async () => {
+    await using deck = deckWithNotes();
+    await editing(deck, "text");
+    await showing();
+    await opened(byKey, async presenter => {
+      await presenter.shows("text", "table", FIRST, "2 / 5");
+      await until("走过 3 秒", () => presenter.run(`document.querySelector(".pv-time").textContent >= "00:03"`));
+      deck.swap("text", FIRST, "改过的讲稿");
+      deck.runOk("build");
+      await until("讲者窗口换上新讲稿", () => presenter.run(`document.querySelector(".pv-notes")?.textContent === "改过的讲稿"`).catch(midReload));
+      await presenter.shows("text", "table", "改过的讲稿", "2 / 5");
+      expect(await presenter.run(`document.querySelector(".pv-time").textContent >= "00:03"`)).toBe(true);
+    });
+  });
 });
