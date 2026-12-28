@@ -3,11 +3,13 @@ import { basename, join } from "node:path";
 import { linkedOut } from "../deck/assets.ts";
 import { plainMessage } from "../deck/error.ts";
 import { metafileKind } from "../pptx/image-file.ts";
-import { type Convert, type LayerImage, WEB_IMAGES } from "../pptx/layer.ts";
+import { type Convert, type LayerImage, markOf, WEB_IMAGES } from "../pptx/layer.ts";
 import { TooLargeError, tiffToPng } from "../pptx/raster.ts";
 import { ValueError } from "../python.ts";
 import { draw, drawn, findOffice, inWorkDir, LONG_WAIT, spoken } from "./compare.ts";
+import { DECK_FILE, isRaw, type Json } from "./deck.ts";
 import { type Drawing, fromPair, PAIR_SIZE, pairOf, readMetafile } from "./metafile.ts";
+import { ORIGINAL } from "./uses.ts";
 
 export const CONVERTED: readonly string[] = ["tiff", "emf", "wmf"];
 const KINDS: Readonly<Record<string, string>> = { "image/tiff": "tiff", "image/x-emf": "emf", "image/emf": "emf", "image/x-wmf": "wmf", "image/wmf": "wmf" };
@@ -26,8 +28,16 @@ export class Pictures {
   private readonly waiting = new Map<string, Waiting>();
   private missed = 0;
   private why = "";
+  private vouched: ReadonlySet<string> | null = null;
 
   constructor(private readonly root: string | null = null) {}
+
+  private standing(root: string, name: string, bytes: Uint8Array): LayerImage | null {
+    const image = held(root, name);
+    if (!image) return null;
+    this.vouched ??= new Set(vectorsIn(JSON.parse(readFileSync(join(root, DECK_FILE), "utf8")) as Json).flatMap(v => (isRaw(v) && typeof v.of === "string" && typeof v.file === "string" ? [`${v.of} ${v.file}`] : [])));
+    return this.vouched.has(`${markOf(image.bytes)} ${name}.${metafileKind(bytes)}`) ? withOriginal(image, bytes) : image;
+  }
 
   readonly convert: Convert = (type, bytes, name) => {
     const kind = KINDS[type], mark = basename(name);
@@ -38,7 +48,7 @@ export class Pictures {
     if (waiting) return waiting.meanwhile;
     const image = asIs(bytes) ?? (kind === "tiff" ? readTiff(bytes) : bytes.length > LARGEST ? `太大的 ${kind} 图片（${Math.ceil(bytes.length / 1024 / 1024)} MB）` : readMetafile(bytes));
     if (typeof image === "object" && "ratio" in image) {
-      const meanwhile = (this.root !== null && withOriginal(held(this.root, name), bytes)) || `${kind} 图片`;
+      const meanwhile = (this.root !== null && this.standing(this.root, name, bytes)) || `${kind} 图片`;
       this.waiting.set(mark, { kind, drawing: image, meanwhile });
       return meanwhile;
     }
@@ -62,9 +72,9 @@ export class Pictures {
       if (made.why) this.why = `LibreOffice 没出图（${made.why}）。再导入一次试试`;
     }
     for (const [mark, { kind, drawing, meanwhile }] of waiting) {
-      const image = images.get(mark) ?? meanwhile;
-      if (image === meanwhile && typeof image === "string") this.missed++;
-      this.known.set(mark, image === "empty" ? `LibreOffice 画不出来的 ${kind} 图片` : typeof image === "string" ? image : withOriginal(image, drawing.bytes));
+      const fresh = images.get(mark);
+      if (fresh === undefined && typeof meanwhile === "string") this.missed++;
+      this.known.set(mark, fresh === undefined ? meanwhile : fresh === "empty" ? `LibreOffice 画不出来的 ${kind} 图片` : withOriginal(fresh, drawing.bytes));
     }
     return images.size > 0;
   }
@@ -118,6 +128,8 @@ export function converting(root: string, converted: readonly string[]): Convert 
     return read;
   };
 }
+
+const vectorsIn = (node: Json): Json[] => (Array.isArray(node) ? node.flatMap(vectorsIn) : isRaw(node) ? Object.entries(node).flatMap(([key, v]) => (key === ORIGINAL ? [v] : vectorsIn(v))) : []);
 
 function withOriginal<T extends LayerImage | null>(image: T, bytes: Uint8Array): T {
   const kind = metafileKind(bytes);

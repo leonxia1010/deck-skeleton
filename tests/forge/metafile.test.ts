@@ -271,10 +271,12 @@ describe("模板怎么导入的，转 PPTX 时就怎么读", () => {
     expect(beside(now, partOf(now, "Title Slide")[0])).toContain(".emf");
   });
 
-  test("搬过来的：底图用户拿掉了，PPTX 里也没有；转 PPTX 不启动 LibreOffice", () => {
+  test("搬过来的：只有占位符的版式没改过，底图还是模板里的 EMF；底图用户拿掉了，PPTX 里也没有；转 PPTX 不启动 LibreOffice", () => {
     const work = tempDir("forge-metafile-"), tool = standIn(work, "for (const file of files) await paint(file);"), { dir, raw } = templated(nights(drawing(200, 100, MARKS)), tool);
     expect(raw.layouts["Title Slide"].bg_image).toBe(`assets/master/${digest(drawing(200, 100, MARKS))}.png`);
-    expect(partOf(exported(dir, tool), "Title Slide")[1]).toMatch(/<p:bg><p:bgPr><a:blipFill/);
+    const kept = exported(dir, tool), [title, xml] = partOf(kept, "Title Slide");
+    expect(xml).toMatch(/<p:bg><p:bgPr><a:blipFill/);
+    expect(beside(kept, title)).toContain(".emf");
     delete raw.layouts["Title Slide"].bg_image;
     raw.layouts["Title Slide"].bg_color = "#FFFFFF";
     writeDeck(dir, raw);
@@ -289,6 +291,50 @@ describe("模板怎么导入的，转 PPTX 时就怎么读", () => {
     expect(again.out).not.toContain("EMF、WMF 图片有");
     expect(raw.layouts["Title Slide"].bg_image).toBe(`assets/master/${digest(drawing(200, 100, MARKS))}.png`);
     expect([readDeck(dir).master, readDeck(dir).layouts]).toEqual([raw.master, raw.layouts]);
+  });
+
+  test("画好的那张 PNG 被手换成了别的图，没有 LibreOffice 时再导入：块上不再写 vector，PPTX 里母版和版式上这张图放的也是换上的那张；有它时再导入，照模板重画，vector 又写上", () => {
+    const work = tempDir("forge-metafile-"), tool = standIn(work, "for (const file of files) await paint(file);"), bytes = drawing(200, 100, MARKS), { dir, raw } = templated(branded("p.emf", bytes), tool);
+    const held = `assets/master/${digest(bytes)}.png`, own = png(77);
+    const marked = (deck: Raw) => [deck.master.zh, ...Object.values<Raw>(deck.layouts).map(layer => layer.zh)].flat().filter((b: Raw) => b.image === held).map((b: Raw) => "vector" in b);
+    expect(marked(raw)).toEqual([true, true]);
+    writeFileSync(join(dir, held), own);
+    const again = forge(dir, NO_OFFICE, "import-template", "base.pptx", "--replace");
+    expect([again.code, again.err]).toEqual([0, ""]);
+    expect(marked(readDeck(dir))).toEqual([false, false]);
+    const { out, files } = written(dir), drawn = [...shownIn(files, MASTER(1)), ...shownIn(files, layoutIn(files, BRAND))];
+    expect(out).not.toContain("original");
+    expect(shownIn(files, MASTER(1)).map(({ media }) => digest(files[media]!))).toEqual([digest(own)]);
+    expect(drawn.filter(({ media }) => digest(files[media]!) === digest(own)).length).toBe(2);
+    expect(drawn.some(({ media }) => media.endsWith(".emf"))).toBe(false);
+    const painted = forge(dir, tool, "import-template", "base.pptx", "--replace");
+    expect([painted.code, painted.err]).toEqual([0, ""]);
+    expect([readDeck(dir).master, readDeck(dir).layouts]).toEqual([raw.master, raw.layouts]);
+    expect(digest(bytesOf(dir, held))).toBe(raw.master.zh.find((b: Raw) => b.image === held).vector.of);
+  });
+
+  test("画好的那张 PNG 没动、稿子里的原图丢了，没有 LibreOffice 时再导入：原图从模板里补回来，块上的 vector 照旧", () => {
+    const work = tempDir("forge-metafile-"), bytes = drawing(200, 100, MARKS), { dir, raw } = templated(branded("p.emf", bytes), standIn(work, "for (const file of files) await paint(file);"));
+    const original = join(dir, "assets", "master", `${digest(bytes)}.emf`);
+    rmSync(original);
+    const again = forge(dir, NO_OFFICE, "import-template", "base.pptx", "--replace");
+    expect([again.code, again.err]).toEqual([0, ""]);
+    expect([readDeck(dir).master, readDeck(dir).layouts]).toEqual([raw.master, raw.layouts]);
+    expect(Buffer.from(bytesOf(dir, `assets/master/${digest(bytes)}.emf`)).equals(Buffer.from(bytes))).toBe(true);
+  });
+
+  test("标志画在第二个母版上、只有占位符的版式：PNG 被手换过，没有 LibreOffice 时再导入，PPTX 里这个版式放的是换上的那张", () => {
+    const work = tempDir("forge-metafile-"), bytes = drawing(200, 100, MARKS), { dir, raw } = templated(nights(bytes), standIn(work, "for (const file of files) await paint(file);"));
+    const name = onNight(raw), held = `assets/master/${digest(bytes)}.png`, own = png(77);
+    const shown = () => {
+      const { files } = written(dir);
+      return shownIn(files, layoutIn(files, name)).map(({ media }) => digest(files[media]!));
+    };
+    expect(shown()).toEqual([]);
+    writeFileSync(join(dir, held), own);
+    const again = forge(dir, NO_OFFICE, "import-template", "base.pptx", "--replace");
+    expect([again.code, again.err]).toEqual([0, ""]);
+    expect(shown()).toEqual([digest(own)]);
   });
 });
 
@@ -309,6 +355,7 @@ const written = (dir: string): { out: string; files: Written } => {
   return { out: done.out, files: unzipSync(readFileSync(join(dir, "out.pptx"))) };
 };
 const xmlOf = (files: Written, name: string) => strFromU8(files[name]!);
+const layoutIn = (files: Written, name: string) => Object.keys(files).find(file => /^ppt\/slideLayouts\/[^/]+\.xml$/.test(file) && xmlOf(files, file).includes(`<p:cSld name="${name}"`))!;
 const relsOf = (part: string) => part.replace(/([^/]+)$/, "_rels/$1.rels");
 const targetsOf = (files: Written, part: string): Record<string, string> => Object.fromEntries([...xmlOf(files, relsOf(part)).matchAll(/<Relationship\b[^>]*>/g)].map(([tag]) => [/ Id="([^"]*)"/.exec(tag)![1]!, posix.join(posix.dirname(part), / Target="([^"]*)"/.exec(tag)![1]!)]));
 const typeOf = (files: Written, part: string) => {
@@ -424,22 +471,24 @@ describe("原来的 EMF、WMF 留着，PPTX 里还是它", () => {
     expect(out.split("\n").filter(line => line.includes("original"))).toEqual(cases.flatMap(([, , , , said], k) => (said ? [`转 PPTX 时注意，[slide 1] blocks/${k}: ${said}`] : [])));
   });
 
-  test("只有占位符、标志画在第二个母版上的版式：照模板原样留着；没有 vector 的稿子一样；原图不在了、PNG 换过了才照块重画，用 PNG", () => {
+  test("只有占位符、标志画在第二个母版上的版式：照模板原样留着；没存原图、块上也没写 vector 的稿子一样；手删了 vector、原图不在了、PNG 换过了，都照块重画，用 PNG", () => {
     const { dir, raw } = templated(nights(emfPlus(BITMAP))), mark = digest(emfPlus(BITMAP)), name = Object.keys(raw.layouts).find(n => n !== NIGHT && raw.layouts[n].zh.some((b: Raw) => b.from === 72))!;
     expect(raw.layouts[name].zh.find((b: Raw) => b.from === 72).vector).toEqual(vectorFor(dir, `assets/master/${mark}.png`, emfPlus(BITMAP), "emf"));
     const layout = () => partOf(exported(dir), name), kept = layout()[1];
     expect(kept).not.toContain("<p:pic>");
+    const seen = () => {
+      const { out, files } = written(dir);
+      return { out, shown: shownIn(files, layoutIn(files, name)).map(({ media }) => digest(files[media]!)) };
+    };
+    const drawn = digest(bytesOf(dir, `assets/master/${mark}.png`));
     rewritten(dir, block => void delete block.vector);
-    expect(layout()[1]).toBe(kept);
+    const bare = seen();
+    expect([bare.shown, bare.out.includes("original")]).toEqual([[drawn], false]);
     rmSync(join(dir, "assets", "master", `${mark}.emf`));
     expect(layout()[1]).toBe(kept);
     writeDeck(dir, raw);
-    const seen = () => {
-      const { out, files } = written(dir), part = Object.keys(files).find(file => /^ppt\/slideLayouts\/[^/]+\.xml$/.test(file) && xmlOf(files, file).includes(`<p:cSld name="${name}"`))!;
-      return { out, shown: shownIn(files, part).map(({ media }) => digest(files[media]!)) };
-    };
     const { out, shown } = seen();
-    expect(shown).toEqual([digest(bytesOf(dir, `assets/master/${mark}.png`))]);
+    expect(shown).toEqual([drawn]);
     writeFileSync(join(dir, "assets", "master", `${mark}.emf`), emfPlus(BITMAP));
     writeFileSync(join(dir, "assets", "master", `${mark}.png`), png(200));
     expect(seen().shown).toEqual([digest(png(200))]);
