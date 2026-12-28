@@ -5,7 +5,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { keepIn, linkedOut, linkLine, readIn } from "../deck/assets.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
-import { type Kept, type Layer as Read, type LayerImage, nonVisual as labelOf, readPart, type Slot } from "../pptx/layer.ts";
+import { CONVERTED, type Kept, type Layer as Read, type LayerImage, nonVisual as labelOf, readPart, type Slot } from "../pptx/layer.ts";
 import { core, firstMaster, nonVisual, shapeId, swapOn, topShapes } from "../pptx/masters.ts";
 import { EMU_PER_PT, find } from "../pptx/oxml.ts";
 import { type PartName, REL } from "../pptx/package.ts";
@@ -116,7 +116,7 @@ function layerName(where: string): string {
 
 function open(path: string, given: string): Template {
   try {
-    return openTemplate(path);
+    return openTemplate(path, CONVERTED);
   } catch (error) {
     if (error instanceof ForgeError) throw new DeckError(`打不开模板 ${given}：${error.message}`);
     throw error;
@@ -175,7 +175,7 @@ function bareIds(blocks: Json): Json {
 }
 
 export function untouched(deck: Deck, template: string): string[] {
-  const { presentation } = openTemplate(template);
+  const { presentation } = openTemplate(template, deck.converted);
   const theme = themeOf(presentation, deck.langs);
   const slots = new Map(
     listed(presentation)
@@ -371,6 +371,7 @@ export function importTemplate(root: string, given: string, replace: boolean, pr
   }
   if (!whole.equals(stored)) replaceFile(path, stored);
   raw.imported = mark;
+  raw.converted = [...CONVERTED];
   raw.width = width;
   raw.height = height;
   raw.theme = {

@@ -3,6 +3,8 @@ use resvg::usvg::{self, fontdb, roxmltree};
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
+mod tif;
+
 extern "C" {
     fn font_size(id: u32) -> usize;
     fn font_read(id: u32, pointer: *mut u8);
@@ -74,8 +76,21 @@ pub unsafe extern "C" fn render(pointer: *mut u8, len: usize, width: u32, linux:
 pub unsafe extern "C" fn webp_to_png(pointer: *mut u8, len: usize) -> u32 {
     let data = Vec::from_raw_parts(pointer, len, len);
     let (status, data) = match decode_webp(data) {
-        Ok((rgba, width, height)) => (0, encode_png(&rgba, width, height)),
+        Ok((rgba, width, height)) => (0, encode_png(&rgba, width, height, None)),
         Err(message) => (1, message.into_bytes()),
+    };
+    OUTPUT.with(|output| *output.borrow_mut() = data);
+    status
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn tiff_to_png(pointer: *mut u8, len: usize) -> u32 {
+    OUTPUT.with(|output| *output.borrow_mut() = Vec::new());
+    let data = Vec::from_raw_parts(pointer, len, len);
+    let (status, data) = match tif::decode(data) {
+        Ok(tif::Picture { rgba, width, height, profile }) => (0, encode_png(&rgba, width, height, profile.as_deref())),
+        Err(tif::Refused::Unreadable(message)) => (1, message.into_bytes()),
+        Err(tif::Refused::TooLarge(width, height)) => (2, format!("{width} × {height}").into_bytes()),
     };
     OUTPUT.with(|output| *output.borrow_mut() = data);
     status
@@ -140,14 +155,13 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
     out.extend_from_slice(&crc.to_be_bytes());
 }
 
-fn encode_png(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
-    let rows = filtered_rows(rgba, width as usize);
-    let mut buffer = vec![0u8; zlib_rs::compress_bound(rows.len()) + 64];
+fn deflate(data: &[u8], step: usize) -> Vec<u8> {
+    let mut buffer = vec![0u8; zlib_rs::compress_bound(data.len()) + 64];
     let config = zlib_rs::DeflateConfig { level: 6, method: zlib_rs::Method::Deflated, window_bits: 15, mem_level: 9, strategy: zlib_rs::Strategy::Filtered };
     let mut stream = zlib_rs::Deflate::new_with_config(config);
-    for row in rows.chunks(width as usize * 4 + 1) {
+    for piece in data.chunks(step) {
         let written = stream.total_out() as usize;
-        stream.compress(row, &mut buffer[written..], zlib_rs::DeflateFlush::NoFlush).expect("deflate");
+        stream.compress(piece, &mut buffer[written..], zlib_rs::DeflateFlush::NoFlush).expect("deflate");
     }
     loop {
         let written = stream.total_out() as usize;
@@ -155,13 +169,21 @@ fn encode_png(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
             break;
         }
     }
-    let compressed = &buffer[..stream.total_out() as usize];
+    buffer.truncate(stream.total_out() as usize);
+    buffer
+}
+
+fn encode_png(rgba: &[u8], width: u32, height: u32, profile: Option<&[u8]>) -> Vec<u8> {
+    let compressed = deflate(&filtered_rows(rgba, width as usize), width as usize * 4 + 1);
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut header = Vec::with_capacity(13);
     header.extend_from_slice(&width.to_be_bytes());
     header.extend_from_slice(&height.to_be_bytes());
     header.extend_from_slice(&[8, 6, 0, 0, 0]);
     chunk(&mut out, b"IHDR", &header);
+    if let Some(profile) = profile {
+        chunk(&mut out, b"iCCP", &[b"ICC profile\0\0", deflate(profile, profile.len()).as_slice()].concat());
+    }
     for piece in compressed.chunks(65536.max(width as usize * 4)) {
         chunk(&mut out, b"IDAT", piece);
     }

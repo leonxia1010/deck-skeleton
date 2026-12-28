@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { WORD_CHARS } from "../deck/chars.ts";
 import { DeckError, plainMessage } from "../deck/error.ts";
+import { CONVERTED } from "../pptx/layer.ts";
 import { find, findAll } from "../pptx/oxml.ts";
 import { NS, type PartName, REL } from "../pptx/package.ts";
 import { Presentation } from "../pptx/presentation.ts";
@@ -71,7 +72,7 @@ function stranger(bytes: Uint8Array): string {
 function open(path: string, given: string): Presentation {
   const bytes = readFileSync(path);
   try {
-    return Presentation.open(bytes, path);
+    return Presentation.open(bytes, path, CONVERTED);
   } catch (cause) {
     throw new DeckError(`打不开原稿 ${given}：${stranger(bytes)}`, { cause });
   }
