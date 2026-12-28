@@ -1,4 +1,3 @@
-import { byCodePoint } from "../deck/chars.ts";
 import type { Json, Raw } from "./deck.ts";
 
 export type Readers = readonly string[] | null;
@@ -20,7 +19,7 @@ export const heldToo = (a: Held, b: Held): Held => ({ marked: [...a.marked, ...b
 export const everyLayer = (held: Held): Held => ({ ...held, marked: [...held.marked, ...held.undrawn] });
 export const versionList = (versions: Kinds): Version[] => [...versions].map(([id, v]) => ({ id, name: v.name as Version["name"], audience: v.audience, notes: v.notes }));
 export function oursInside(versions: Kinds, { marked, parked, hidden }: Held): string | null {
-  const what = [marked.length ? `只给${readerNames(versionList(versions), [...new Set(marked)].sort(byCodePoint))}看的内容` : "", parked ? "放在页面外面的东西" : "", hidden ? "隐藏的页" : ""].filter(Boolean);
+  const what = [marked.length ? `只给${readerNames(versionList(versions), [...new Set(marked)].sort())}看的内容` : "", parked ? "放在页面外面的东西" : "", hidden ? "隐藏的页" : ""].filter(Boolean);
   return what.length ? `这一份带着${what.join("、")}，不要发给${versions.has(CLIENT) ? "客户" : "别人"}` : null;
 }
 export const readerNames = (versions: readonly Version[], who: readonly string[]): string => who.flatMap(a => {
