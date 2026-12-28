@@ -7,7 +7,7 @@ import { builtConfig, cleanUp, CLI, commandFor, REPO, spawn, tempDir } from "./h
 
 afterAll(cleanUp);
 
-const NAME = "季度 汇报", WORK = "index.html", OUT = `${NAME}.html`, MINE = ".DS_Store\n草稿/", OWN = "我的 草稿.html";
+const NAME = "季度 汇报", WORK = "index.html", OUT = `${NAME}.html`, MINE = ".DS_Store\n草稿/", OWN = "我的 草稿.html", OWN_NAMED_ALIKE = `旧的${OUT}`, OWNS = [OWN, OWN_NAMED_ALIKE];
 const QUIET = /压紧|gitignore|记进 git/;
 
 function noise(seed = "noise"): Buffer {
@@ -118,8 +118,8 @@ function withOwnPage(edition: Edition, dir: string, set: Record<string, unknown>
   rewrite(join(dir, "deck.json"), text => JSON.stringify({ ...JSON.parse(text), versions, ...set }, null, 2));
   build(edition, dir);
   run(edition, dir, "build", "--version", "board");
-  writeFileSync(join(dir, OWN), "<p>自己写的</p>\n");
-  commit(dir, "加一页自己写的");
+  for (const page of OWNS) writeFileSync(join(dir, page), "<p>自己写的</p>\n");
+  commit(dir, "加两页自己写的");
 }
 
 function pagesLeft(edition: Edition, dir: string): void {
@@ -178,12 +178,14 @@ describe.each(EDITIONS)("$edition 稿子的 git 历史", edition => {
     ]);
   });
 
-  test("根目录里自己写的网页，升级前在 git 里，升级后还在，不提它，再改它 git 看得见", () => {
+  test("根目录里自己写的网页，名字里带着交付版名字的也算，升级前在 git 里，升级后还在，不提它，再改它 git 看得见", () => {
     const dir = copied(old);
     withOwnPage(edition, dir);
     const said = upgraded(edition, dir);
-    expect(tracked(dir)).toContain(OWN);
-    expect(said).not.toContain(OWN);
+    for (const page of OWNS) {
+      expect(tracked(dir)).toContain(page);
+      expect(said).not.toContain(page);
+    }
     commit(dir, "升级骨架");
     expect(status(dir)).toBe("");
     writeFileSync(join(dir, OWN), "<p>又改了</p>\n");
@@ -197,9 +199,9 @@ describe.each(EDITIONS)("$edition 稿子的 git 历史", edition => {
   ])("工作版、交付版和自己加的版本都不再记进 git，文件还在。交付版的名字$how", ({ name, set, stem }) => {
     const dir = copied(old, name), built = [WORK, `${stem}.html`, `${stem}-board.html`];
     withOwnPage(edition, dir, set);
-    expect(webPages(tracked(dir))).toHaveLength(edition.sources.length + 1 + built.length);
+    expect(webPages(tracked(dir))).toHaveLength(edition.sources.length + OWNS.length + built.length);
     upgraded(edition, dir);
-    expect(webPages(tracked(dir)).filter(page => page !== OWN)).toEqual(edition.sources);
+    expect(webPages(tracked(dir)).filter(page => !OWNS.includes(page))).toEqual(edition.sources);
     for (const page of built) expect(existsSync(join(dir, page))).toBe(true);
   });
 
