@@ -464,6 +464,21 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     expect(seen).toEqual([[false, false], [false, true]]);
     expect(await run(`(E.done(), [${middle(first!)}, ${middle(last!)}])`)).toEqual([true, true]);
   });
+
+  test("粗线和粗边框：边线露在框外面的那半截跟着一趟擦出来，飞入时连边线一起从页面外面进来", async () => {
+    await open(built(entering([
+      { id: "tv", line: "0,0->0,300", bbox: [440, 60, 0, 300], stroke: "#000000", line_width: 40, step: 1, enter: "wipe-left" },
+      box("tb", [60, 60, 200, 100], { stroke: "#000000", line_width: 40, step: 2, enter: "wipe-left" }),
+      box("tf", [600, 200, 200, 100], { stroke: "#000000", line_width: 40, step: 3, enter: "fly" }),
+    ])));
+    await run(ENTERING);
+    const at = (step: number, t: number, probes: string) => run(`(E.done(), window.DECK.setStep(${step}), E.next(${t}), [${probes}])`);
+    const line = `E.shows('tv', 428, 200), E.shows('tv', 452, 200)`;
+    expect([await at(0, 10, line), await at(0, 250, line)]).toEqual([[false, false], [true, false]]);
+    expect([await at(1, 10, `E.shows('tb', 50, 110)`), await at(1, 490, `E.shows('tb', 270, 110)`)]).toEqual([[false], [true]]);
+    expect(await at(2, 0, `E.shows('tf', 700, 530)`)).toEqual([false]);
+    expect(await run(`(E.done(), [E.shows('tv', 428, 200), E.shows('tv', 452, 200), E.shows('tb', 50, 110), E.shows('tb', 270, 110), E.shows('tf', 700, 190)])`)).toEqual([true, true, true, true, true]);
+  });
 });
 
 describe.skipIf(!hasChrome())("check 报写错的 step、enter、build、transition", () => {
