@@ -2,6 +2,7 @@ import type { Json, Raw } from "./deck.ts";
 
 export type Readers = readonly string[] | null;
 export type Version = { readonly id: string; readonly name: { readonly zh?: string }; readonly audience: string; readonly notes: string | false };
+export type Held = { readonly marked: readonly string[]; readonly undrawn: readonly string[]; readonly parked: boolean; readonly hidden: boolean };
 type Spot = { readonly id: string; readonly within: Readers; readonly own: Readers };
 
 const isRaw = (v: Json | undefined): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -12,8 +13,15 @@ export const ONLY_OURS = "只给自己人。发给客户的用不带讲稿的对
 export const carriesNotes = (file: string): string => `${file} 里带着讲稿，${ONLY_OURS}`;
 export const audiences = (versions: readonly Version[]): string[] => [...new Set(versions.map(v => v.audience))];
 export const noteAudiences = (versions: readonly Version[]): string[] => [...new Set(versions.flatMap(v => (v.notes === false ? [] : [v.notes])))];
-export const onlyOurs = (versions: ReadonlyMap<string, Pick<Version, "audience" | "notes">>, audience: string): boolean =>
-  audience === "internal" || (versions.get("external")?.audience ?? audience) !== audience || ![...versions.values()].some(v => v.audience === audience && v.notes === false);
+type Kinds = ReadonlyMap<string, { readonly name: object; readonly audience: string; readonly notes: string | false }>;
+export const CLIENT = "external";
+export const heldToo = (a: Held, b: Held): Held => ({ marked: [...a.marked, ...b.marked], undrawn: [...a.undrawn, ...b.undrawn], parked: a.parked || b.parked, hidden: a.hidden || b.hidden });
+export const everyLayer = (held: Held): Held => ({ ...held, marked: [...held.marked, ...held.undrawn] });
+export const versionList = (versions: Kinds): Version[] => [...versions].map(([id, v]) => ({ id, name: v.name as Version["name"], audience: v.audience, notes: v.notes }));
+export function oursInside(versions: Kinds, { marked, parked, hidden }: Held): string | null {
+  const what = [marked.length ? `只给${readerNames(versionList(versions), [...new Set(marked)].sort())}看的内容` : "", parked ? "放在页面外面的东西" : "", hidden ? "隐藏的页" : ""].filter(Boolean);
+  return what.length ? `这一份带着${what.join("、")}，不要发给${versions.has(CLIENT) ? "客户" : "别人"}` : null;
+}
 export const readerNames = (versions: readonly Version[], who: readonly string[]): string => who.flatMap(a => {
   const names = versions.filter(v => v.audience === a).map(v => v.name.zh || v.id);
   return names.length ? names : [a];

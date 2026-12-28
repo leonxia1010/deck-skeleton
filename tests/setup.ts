@@ -34,4 +34,4 @@ plugin({
   },
 });
 
-afterAll(cleanUp);
+afterAll(cleanUp, TIMEOUT);

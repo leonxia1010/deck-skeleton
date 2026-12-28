@@ -103,7 +103,7 @@ describe.skipIf(!hasChrome())("在改稿页面上导出（真浏览器）", () =
         expect(await tab.ui.isOff("export-pptx")).toBe(true);
         writeFileSync(go, "");
         const file = fileOf(desk, "-internal.pdf");
-        expect(await ended()).toEqual([basename(file), "这一份带着只给自己人的内容，不要发给客户", "在访达里显示"]);
+        expect(await ended()).toEqual([basename(file), "这一份带着只给对内看的内容，不要发给客户", "在访达里显示"]);
         expect(await tab.ui.isOff("export-pptx")).toBe(false);
         await tab.ui.command("export-reveal");
         await until("访达收到了", async () => existsSync(log));

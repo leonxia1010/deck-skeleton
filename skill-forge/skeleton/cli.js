@@ -22824,7 +22824,14 @@ var ONLY_OURS = "\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u3002\u53D1\u7ED9\u5BA2\u6237\u7
 var carriesNotes = (file) => `${file} \u91CC\u5E26\u7740\u8BB2\u7A3F\uFF0C${ONLY_OURS}`;
 var audiences = (versions) => [...new Set(versions.map((v) => v.audience))];
 var noteAudiences = (versions) => [...new Set(versions.flatMap((v) => v.notes === false ? [] : [v.notes]))];
-var onlyOurs = (versions, audience) => audience === "internal" || (versions.get("external")?.audience ?? audience) !== audience || ![...versions.values()].some((v) => v.audience === audience && v.notes === false);
+var CLIENT = "external";
+var heldToo = (a, b) => ({ marked: [...a.marked, ...b.marked], undrawn: [...a.undrawn, ...b.undrawn], parked: a.parked || b.parked, hidden: a.hidden || b.hidden });
+var everyLayer = (held) => ({ ...held, marked: [...held.marked, ...held.undrawn] });
+var versionList = (versions) => [...versions].map(([id, v]) => ({ id, name: v.name, audience: v.audience, notes: v.notes }));
+function oursInside(versions, { marked, parked, hidden }) {
+  const what = [marked.length ? `\u53EA\u7ED9${readerNames(versionList(versions), [...new Set(marked)].sort())}\u770B\u7684\u5185\u5BB9` : "", parked ? "\u653E\u5728\u9875\u9762\u5916\u9762\u7684\u4E1C\u897F" : "", hidden ? "\u9690\u85CF\u7684\u9875" : ""].filter(Boolean);
+  return what.length ? `\u8FD9\u4E00\u4EFD\u5E26\u7740${what.join("\u3001")}\uFF0C\u4E0D\u8981\u53D1\u7ED9${versions.has(CLIENT) ? "\u5BA2\u6237" : "\u522B\u4EBA"}` : null;
+}
 var readerNames = (versions, who) => who.flatMap((a) => {
   const names = versions.filter((v) => v.audience === a).map((v) => v.name.zh || v.id);
   return names.length ? names : [a];
@@ -22895,7 +22902,7 @@ var ENTERS = { appear: 1, fade: 10, fly: 2, wipe: 22, zoom: 53 };
 var SIDES2 = { top: 1, right: 2, bottom: 4, left: 8 };
 var EFFECT_MS = 500;
 var DIRECTED = new Set(["fly", "wipe"]);
-var WIPE_FILTER = { top: "wipe(down)", bottom: "wipe(up)", left: "wipe(right)", right: "wipe(left)" };
+var WIPE_FILTER = { top: "wipe(up)", bottom: "wipe(down)", left: "wipe(left)", right: "wipe(right)" };
 var FLY_FROM = {
   top: ["#ppt_x", "0-#ppt_h/2"],
   bottom: ["#ppt_x", "1+#ppt_h/2"],
@@ -22921,8 +22928,9 @@ function readMotion(block, warn) {
   const build = block.build;
   if (build !== undefined && build !== "paragraph")
     warn(`build ${repr(build)} is not supported; the block comes in as one piece`);
-  return { step, enter, paragraphs: build === "paragraph" };
+  return { step, enter, paragraphs: readBuild(block) };
 }
+var readBuild = (block) => block.build === "paragraph" && block.group === undefined;
 function animate(slide, blocks, drawn, warn) {
   const timed = new Map;
   const builds = [];
@@ -23035,9 +23043,9 @@ function behaviors(list, effect, node) {
   const set = sub(list, "p:set");
   behavior(set, { dur: 1, fill: "hold" }, "style.visibility");
   sub(sub(set, "p:to"), "p:strVal", { val: "visible" });
-  const move = (attribute, values) => {
+  const move = (attribute, values, additive) => {
     const anim = sub(list, "p:anim", { calcmode: "lin", valueType: "num" });
-    behavior(anim, { dur: EFFECT_MS, fill: "hold" }, attribute, true);
+    behavior(anim, { dur: EFFECT_MS, fill: "hold" }, attribute, additive);
     const frames = sub(anim, "p:tavLst");
     values.forEach((value, index) => {
       const val = sub(sub(frames, "p:tav", { tm: index ? 1e5 : 0 }), "p:val");
@@ -23054,12 +23062,12 @@ function behaviors(list, effect, node) {
     filter(WIPE_FILTER[from]);
   if (kind === "fly") {
     const [x, y] = FLY_FROM[from];
-    move("ppt_x", [x, "#ppt_x"]);
-    move("ppt_y", [y, "#ppt_y"]);
+    move("ppt_x", [x, "#ppt_x"], true);
+    move("ppt_y", [y, "#ppt_y"], true);
   }
   if (kind === "zoom") {
-    move("ppt_w", [0, "#ppt_w"]);
-    move("ppt_h", [0, "#ppt_h"]);
+    move("ppt_w", [0, "#ppt_w"], false);
+    move("ppt_h", [0, "#ppt_h"], false);
     filter("fade");
   }
 }
@@ -27394,7 +27402,7 @@ function blockProblems(block, where) {
 function nested(blocks, where, why) {
   return blocks.flatMap((b) => {
     const own = MOTION.some((key) => b[key] !== undefined) ? [`${where(typeof b.id === "string" ? b.id : null)}\uFF1A${why}`] : [];
-    return [...own, ...Array.isArray(b.group) ? nested(b.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF0Cstep\u3001enter\u3001build \u5199\u5728 group \u4E0A") : []];
+    return [...own, ...Array.isArray(b.group) ? nested(b.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF1Astep\u3001enter \u5199\u5728 group \u4E0A\uFF1B\u4E00\u6BB5\u4E00\u4E0B\uFF08build\uFF09\u5728 group \u91CC\u505A\u4E0D\u4E86\uFF0C\u628A\u8FD9\u5757\u62FF\u51FA group \u518D\u5199") : []];
   });
 }
 function motionProblems(deck) {
@@ -27417,7 +27425,7 @@ function motionProblems(deck) {
       for (const block of side.blocks) {
         out.push(...blockProblems(block, where(block.id)));
         if (Array.isArray(block.group))
-          out.push(...nested(block.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF0Cstep\u3001enter\u3001build \u5199\u5728 group \u4E0A"));
+          out.push(...nested(block.group, where, "group \u91CC\u7684\u5757\u4E0D\u80FD\u5355\u72EC\u51FA\u6765\uFF1Astep\u3001enter \u5199\u5728 group \u4E0A\uFF1B\u4E00\u6BB5\u4E00\u4E0B\uFF08build\uFF09\u5728 group \u91CC\u505A\u4E0D\u4E86\uFF0C\u628A\u8FD9\u5757\u62FF\u51FA group \u518D\u5199"));
       }
     }
     const ids = new Set([...page.sides.values()].flatMap((side) => side.blocks.map((b) => b.id)));
@@ -27761,9 +27769,10 @@ function webSources(deck, drawn) {
 
 // src/forge/flatten.ts
 var shown = (f, audience) => !f?.length || f.includes(audience);
-function keep3(blocks, audience) {
-  return blocks.filter((b) => shown(b.for, audience)).map(({ for: _, ...b }) => Array.isArray(b.group) ? { ...b, group: keep3(b.group, audience) } : b);
+function seenBy(blocks, audience) {
+  return blocks.filter((b) => shown(b.for, audience)).map((b) => Array.isArray(b.group) ? { ...b, group: seenBy(b.group, audience) } : b);
 }
+var bare = (blocks) => blocks.map(({ for: _, ...b }) => Array.isArray(b.group) ? { ...b, group: bare(b.group) } : b);
 function cutOf(deck, { vid, withNotes }) {
   const version = deck.config.versions.get(vid);
   if (!version)
@@ -27791,9 +27800,34 @@ function flatten(deck, lang, view, editing = false) {
   if (deck.guides)
     doc.guides = deck.guides;
   const size = [deck.width, deck.height];
-  const placed = (list) => list.flatMap((b) => onPage(b, size, (off) => !view || view.parked ? [{ ...off, _off: true }] : []));
-  const blocks = (list, file) => expandTree(placed(view ? keep3(list, view.audience) : list), deck.styles, blockWhere(file, lang)).map((b) => asPicture(deck, b, editing));
-  const layer = (l, where, name) => ({ ...l.from === name ? {} : { from: l.from }, ...l.colorMap === null ? {} : { color_map: l.colorMap }, ...l.bg === null ? {} : { bg_color: l.bg }, ...l.bgImage === null ? {} : { bg_image: l.bgImage }, ...l.master ? {} : { master: false }, blocks: blocks(l.blocks.get(lang), where).map(still2) });
+  const client = cfg.versions.get(CLIENT)?.audience, marked = new Set, onLayer = new Map;
+  let parked = false;
+  const noted = (who, into) => {
+    if (who && (client === undefined || !who.includes(client)))
+      who.forEach((a) => into.add(a));
+    return who;
+  };
+  const holds = (list) => list.some((b) => !Array.isArray(b.group) || holds(b.group));
+  const note = (list, within, into) => list.forEach((b) => {
+    const own = readersOf(b.for), both = meet(within, own), who = both?.length ? both : own, inner = Array.isArray(b.group) ? b.group : null;
+    if (inner && !holds(inner))
+      return;
+    noted(who, into);
+    if (inner)
+      note(inner, who, into);
+  });
+  const placed = (list) => list.flatMap((b) => onPage(b, size, (off) => {
+    if (view && !view.parked)
+      return [];
+    parked = true;
+    return [{ ...off, _off: true }];
+  }));
+  const blocks = (list, file, within, into) => {
+    const left = placed(view ? seenBy(list, view.audience) : list);
+    note(left, within, into);
+    return expandTree(view ? bare(left) : left, deck.styles, blockWhere(file, lang)).map((b) => asPicture(deck, b, editing));
+  };
+  const layer = (l, where, name) => ({ ...l.from === name ? {} : { from: l.from }, ...l.colorMap === null ? {} : { color_map: l.colorMap }, ...l.bg === null ? {} : { bg_color: l.bg }, ...l.bgImage === null ? {} : { bg_image: l.bgImage }, ...l.master ? {} : { master: false }, blocks: blocks(l.blocks.get(lang), where, null, onLayer.set(name, new Set).get(name)).map(still2) });
   doc.master = layer(deck.master, `${DECK_FILE} \u7684 master`, null);
   if (deck.layouts.size)
     doc.layouts = Object.fromEntries([...deck.layouts].map(([name, l]) => [name, layer(l, `${DECK_FILE} \u7684 layouts.${name}`, name)]));
@@ -27805,7 +27839,7 @@ function flatten(deck, lang, view, editing = false) {
     const panel = {};
     if (side.title !== null)
       panel.title = side.title;
-    panel.blocks = moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`)).map((b) => view && b._off ? still2(b) : b);
+    panel.blocks = moving(deck, p, lang, blocks(side.blocks, `pages/${p.file}`, noted(readersOf(p.for), marked), marked)).map((b) => view && b._off ? still2(b) : b);
     if (!p.master)
       panel.master = false;
     if (view === null) {
@@ -27828,7 +27862,11 @@ function flatten(deck, lang, view, editing = false) {
       panel.transition = { effect: transition };
     return panel;
   });
-  return { doc, pages };
+  const drawn = (name) => pages.some((p) => p.master && (name === null ? p.layout === null || (deck.layouts.get(p.layout)?.master ?? true) : p.layout === name));
+  const undrawn = new Set;
+  for (const [name, marks] of onLayer)
+    marks.forEach((a) => (drawn(name) ? marked : undrawn).add(a));
+  return { doc, pages, held: { marked: [...marked], undrawn: [...undrawn], parked, hidden: view === null && deck.pages.some((p) => p.hidden) } };
 }
 
 // src/forge/import.ts
@@ -31497,7 +31535,7 @@ function draw2(kind, block, ctx, web) {
   if (kind === "chart")
     return renderChart2(block, ctx, web);
   if (kind === "keep")
-    return keep4(block);
+    return keep3(block);
   const bbox = resolveBbox(block);
   const keys = Object.keys(block).filter((key) => key !== SOURCE_KEY).sort();
   const reason = kind ? `block type ${repr(kind)} is not supported yet` : `no known block type among ${repr(keys)}`;
@@ -31533,7 +31571,7 @@ function wrap(block, kind, part) {
     attributes.push(`data-step="${step}"`, `data-enter="${enter?.kind ?? "fade"}"`);
     if (enter?.from)
       attributes.push(`data-from="${enter.from}"`);
-    if (block.build === "paragraph")
+    if (readBuild(block))
       attributes.push(`data-build="paragraph"`);
   }
   const audience = block.for;
@@ -31551,7 +31589,7 @@ function wrap(block, kind, part) {
   return `<div ${attributes.join(" ")} style="${css.join(";")}">${part.inner}</div>`;
 }
 var PLACEHOLDER_LABEL = /<div class="ph"[^>]*>[^<]*<\/div>/g;
-function keep4(block) {
+function keep3(block) {
   const bbox = resolveBbox(block);
   return bbox === null ? null : placeholder2(bbox, typeof block.name === "string" && block.name ? block.name : `\u539F\u4EF6 ${str(block.keep)}`);
 }
@@ -32559,7 +32597,7 @@ function forgeMotion(morph, morphMs, morphClass) {
   const D = globalThis.DECK;
   const stage = document.getElementById("stage");
   const MS = 500, calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const CLIP = { bottom: "inset(100% 0 0 0)", top: "inset(0 0 100% 0)", left: "inset(0 100% 0 0)", right: "inset(0 0 0 100%)" };
+  const FAR = 1e5;
   let here = null, place = -1, at = 0, frozen = false, backward = false, entered = false, reached = 0;
   let playing = [], ending = null, entry = null;
   const live = () => !frozen && !document.body.classList.contains("sh");
@@ -32615,19 +32653,89 @@ function forgeMotion(morph, morphMs, morphClass) {
   function play(el, frames) {
     playing.push(el.animate(frames, { duration: MS }));
   }
+  const grown = (m) => Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+  function edge(n) {
+    const m = n instanceof SVGGraphicsElement ? n.getScreenCTM() : null, drawn = m ? getComputedStyle(n) : null;
+    if (!m || !drawn || drawn.stroke === "none")
+      return 0;
+    const heads = [drawn.markerStart, drawn.markerEnd].map((url) => document.getElementById(/#([^")]+)/.exec(url)?.[1] ?? ""));
+    const head = Math.max(0, ...heads.map((e) => e instanceof SVGMarkerElement ? e.markerWidth.baseVal.value / 2 : 0));
+    return (parseFloat(drawn.strokeWidth) / 2 + head) * grown(m);
+  }
+  function drawn(nodes) {
+    return nodes.flatMap((n) => {
+      const r = n.getBoundingClientRect(), by = edge(n);
+      return r.width || r.height ? [new DOMRect(r.left - by, r.top - by, r.width + 2 * by, r.height + 2 * by)] : [];
+    });
+  }
+  function hull(parts) {
+    if (!parts.length)
+      return null;
+    const left = Math.min(...parts.map((r) => r.left)), top = Math.min(...parts.map((r) => r.top));
+    return new DOMRect(left, top, Math.max(...parts.map((r) => r.right)) - left, Math.max(...parts.map((r) => r.bottom)) - top);
+  }
+  const span = (nodes) => hull(drawn(nodes));
+  function posed(el) {
+    let turned = new DOMMatrix;
+    for (let n = el;n && n !== here; n = n.parentElement) {
+      const own = getComputedStyle(n).transform;
+      if (own !== "none")
+        turned = new DOMMatrix(own).multiply(turned);
+    }
+    turned.e = turned.f = 0;
+    return turned;
+  }
+  function cast(g, k) {
+    const drop = /drop-shadow\(.*?(-?[\d.e+-]+)px (-?[\d.e+-]+)px ([\d.e+-]+)px\)/.exec(getComputedStyle(g).filter), lit = drop && span([...g.children].filter((n) => n.tagName !== "defs"));
+    if (!drop || !lit)
+      return [];
+    const m = posed(g), by = m.transformPoint({ x: Number(drop[1]) * k, y: Number(drop[2]) * k }), far = 3 * Number(drop[3]) * k * grown(m);
+    return [new DOMRect(lit.left + by.x - far, lit.top + by.y - far, lit.width + 2 * far, lit.height + 2 * far)];
+  }
+  function within(el, k) {
+    const back = posed(el).inverse(), len = (v) => `${Math.round(v * 100) / 100}px`;
+    return (x, y) => {
+      const p = back.transformPoint({ x: x / k, y: y / k });
+      return [len(p.x), len(p.y)];
+    };
+  }
+  function shapes(el) {
+    const inner = [...el.children].filter((n) => n instanceof HTMLElement && n.matches(".b"));
+    return span([el]) || !inner.length ? [el] : inner.flatMap(shapes);
+  }
   function enter(item) {
     const { el, enter: kind, from } = item;
     if (kind === "fade")
-      play(el, [{ opacity: 0 }, { opacity: 1 }]);
+      shapes(el).forEach((one) => play(one, [{ opacity: 0 }, { opacity: 1 }]));
+    if (!here || !["zoom", "fly", "wipe"].includes(kind))
+      return;
+    const s = here.getBoundingClientRect(), k = s.width / here.offsetWidth || 1;
+    for (const one of shapes(el))
+      arrive(one, kind, from, s, k);
+  }
+  function arrive(el, kind, from, s, k) {
+    const own = el.getBoundingClientRect(), cut = [...el.querySelectorAll(".b, .p, table.t, svg.g > :not(defs)")], thrown = [...el.querySelectorAll("svg.g")].flatMap((g) => cast(g, k));
+    const ink = hull([...drawn([el, ...cut]), ...thrown]) ?? own;
     if (kind === "zoom")
       play(el, [{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }]);
-    if (kind === "wipe")
-      play(el, [{ clipPath: CLIP[from] ?? CLIP.bottom }, { clipPath: "inset(0 0 0 0)" }]);
-    if (kind === "fly" && here) {
-      const s = here.getBoundingClientRect(), r = el.getBoundingClientRect(), k = s.width / here.offsetWidth || 1;
-      const offset = { bottom: [0, s.bottom - r.top], top: [0, s.top - r.bottom], left: [s.left - r.right, 0], right: [s.right - r.left, 0] };
+    if (kind === "fly") {
+      const offset = { bottom: [0, s.bottom - ink.top], top: [0, s.top - ink.bottom], left: [s.left - ink.right, 0], right: [s.right - ink.left, 0] };
       const [x, y] = offset[from] ?? offset.bottom;
-      play(el, [{ translate: `${x / k}px ${y / k}px` }, { translate: "0px 0px" }]);
+      play(el, [{ translate: within(el.parentElement, k)(x, y).join(" ") }, { translate: "0px 0px" }]);
+    }
+    if (kind === "wipe") {
+      const midX = own.left + own.width / 2, midY = own.top + own.height / 2;
+      const inside = within(el, k), corner = (x, y) => inside(x - midX, y - midY).map((v) => `calc(50% + ${v})`).join(" ");
+      const shown = (left, top, right, bottom) => `polygon(${[corner(left, top), corner(right, top), corner(right, bottom), corner(left, bottom)].join(",")})`;
+      const left = ink.left - FAR, top = ink.top - FAR, right = ink.right + FAR, bottom = ink.bottom + FAR;
+      const sweep = {
+        bottom: [shown(left, ink.bottom, right, bottom), shown(left, ink.top, right, bottom)],
+        top: [shown(left, top, right, ink.top), shown(left, top, right, ink.bottom)],
+        left: [shown(left, top, ink.left, bottom), shown(left, top, ink.right, bottom)],
+        right: [shown(ink.right, top, right, bottom), shown(ink.left, top, right, bottom)]
+      };
+      const [start, end] = sweep[from] ?? sweep.bottom;
+      play(el, [{ clipPath: start }, { clipPath: end }]);
     }
   }
   function moved() {
@@ -32944,10 +33052,12 @@ async function assemble2(deck, cut, showing = true, ready = readyWeb) {
   const { config: cfg, root } = deck;
   const final = view !== null;
   const byLang = new Map, warnings = await ready(deck);
+  const held = new Map;
   let css = "", pages = [], size = [0, 0];
   for (const lang of deck.langs) {
     const flat = flatten(deck, lang, view);
     pages = flat.pages;
+    held.set(lang, flat.held);
     if (!pages.length)
       throw new DeckError("\u8FD9\u4E00\u7248\u91CC\u4E00\u9875\u90FD\u6CA1\u6709\uFF1A\u6240\u6709\u9875\u9762\u90FD\u9690\u85CF\u4E86\uFF0C\u6216\u6807\u6210\u4E86\u53EA\u7ED9\u522B\u7684\u7248\u672C\u770B");
     const parsed = validateDocument(flat.doc);
@@ -33016,7 +33126,7 @@ ${front("deck.js")}`],
   const leftOut = deck.pages.filter((p) => !p.hidden && !names.has(p.name)).map((p) => p.name);
   const { pages: _pages, notes: _notes, sections: _sections, ...shared } = config;
   const frame = sha1(JSON.stringify([{ ...shared, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
-  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame }];
+  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame, held }];
 }
 function audiencesIn2(deck) {
   const out = new Set;
@@ -33044,7 +33154,12 @@ function skeletonVersion(root) {
   const file = join17(root, "skeleton", "VERSION");
   return existsSync19(file) ? readFileSync24(file, "utf8").trim() : "dev";
 }
-var notesInside = (name, { withNotes, notes }) => withNotes && notes.size ? `${carriesNotes(name)}\u3002\u7F51\u9875\u91CC\u6309 N \u5C31\u80FD\u770B\u5230\u8BB2\u7A3F` : null;
+function oursOf(deck, name, { view, withNotes, notes, held }) {
+  if (withNotes && notes.size)
+    return `${carriesNotes(name)}\u3002\u7F51\u9875\u91CC\u6309 N \u5C31\u80FD\u770B\u5230\u8BB2\u7A3F`;
+  const all = [...held.values()].reduce(heldToo);
+  return oursInside(deck.config.versions, view ? all : everyLayer(all));
+}
 function report2(deck, name, out, info, say) {
   const langs = deck.langs, shownNames = info.pages.map((p) => p.name);
   say(`\u5DF2\u62FC\u597D ${name}\uFF1A${shownNames.length} \u9875 \xD7 ${langs.length} \u79CD\u8BED\u8A00\uFF0C${Math.floor(Buffer.byteLength(out) / 1024)} KB\uFF0C\u9AA8\u67B6 ${skeletonVersion(deck.root)}`);
@@ -33060,12 +33175,11 @@ function report2(deck, name, out, info, say) {
   for (const a of [...audiencesIn2(deck)].filter((a) => !known.has(a)).sort(byCodePoint)) {
     say(`\u6CE8\u610F\uFF0C\u7A3F\u5B50\u91CC\u6807\u4E86 "for": ["${a}"]\uFF0C\u4F46\u6CA1\u6709\u54EA\u4E2A\u7248\u672C\u662F\u7ED9 ${a} \u770B\u7684\uFF0C\u8FD9\u4E9B\u5185\u5BB9\u54EA\u4E2A\u7248\u672C\u90FD\u4E0D\u51FA\u73B0`);
   }
-  if (info.withNotes) {
+  if (info.withNotes)
     say(`\u8BB2\u8005\u5907\u6CE8\uFF1A${info.notes.size} \u9875\u6709` + (info.notes.size < shownNames.length ? "\uFF0C\u6CA1\u5199\u7684\uFF1A" + shownNames.filter((n) => !info.notes.has(n)).join("  ") : ""));
-    const ours = notesInside(name, info);
-    if (ours)
-      say(`\u6CE8\u610F\uFF0C${ours}`);
-  }
+  const ours = oursOf(deck, name, info);
+  if (ours)
+    say(`\u6CE8\u610F\uFF0C${ours}`);
   say("\u9875\u53F7\uFF1A" + info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "\uFF08\u9690\u85CF\uFF09" : "")).join("  "));
   for (const w of [...info.warnings, ...chartProblems(deck)])
     say("\u6CE8\u610F\uFF0C" + w);
@@ -33127,7 +33241,7 @@ async function put2(deck, view, name, say) {
 }
 async function web(deck, view, say) {
   const name = outputName(deck.root, deck.config, view.file), info = await put2(deck, view, name, say);
-  return { file: join17(deck.root, name), ours: notesInside(name, info), warnings: info.warnings };
+  return { file: join17(deck.root, name), ours: oursOf(deck, name, info), warnings: info.warnings };
 }
 async function build(root, say = (line) => console.log(line), keptAt = KEPT_AT_BUILD) {
   const deck = loadDeck(root);
@@ -34951,7 +35065,7 @@ function sectionSteps(doc, e) {
   return same5(doc.raw.section ?? null, name) ? [] : [turnStep("", doc.raw, "section", name ?? undefined)];
 }
 function versionsOf(root, langs) {
-  return [...configOf(root, langs).versions].map(([id, v]) => ({ id, name: v.name, audience: v.audience, notes: v.notes }));
+  return versionList(configOf(root, langs).versions);
 }
 function forStep(lang, node, who) {
   return same5(readersOf(node.for), who) ? [] : [turnStep(lang, node, "for", who ?? undefined)];
@@ -36927,7 +37041,7 @@ var POINTS_PER_INCH = 72;
 var CSS_PX_PER_INCH = 96;
 var fitted2 = (width) => `(() => { const css = document.createElement("style"); css.textContent = "html,body,#stage{width:${width}px!important}.slide.pdf{contain:strict}"; document.head.appendChild(css); if (window.DECK.still) window.DECK.still(); })()`;
 async function pdf(deck, view, langs, say, output, keep = false) {
-  const odd = langs.find((l) => !deck.langs.includes(l)), ours = onlyOurs(deck.config.versions, view.audience) ? "\u8FD9\u4E00\u4EFD\u5E26\u7740\u53EA\u7ED9\u81EA\u5DF1\u4EBA\u7684\u5185\u5BB9\uFF0C\u4E0D\u8981\u53D1\u7ED9\u5BA2\u6237" : null, made = [];
+  const odd = langs.find((l) => !deck.langs.includes(l)), made = [];
   if (odd)
     throw new DeckError(`${DECK_FILE} \u7684 langs \u91CC\u6CA1\u6709 ${odd}`);
   if (output !== undefined)
@@ -36962,6 +37076,7 @@ async function pdf(deck, view, langs, say, output, keep = false) {
         const out = output !== undefined ? purePath2(output) : join22(deck.root, exportName(deck.root, deck.config, view.id, l, ".pdf"));
         writeFileSync18(out + ".tmp", Buffer.from(printed.data, "base64"));
         renameSync12(out + ".tmp", out);
+        const ours = oursInside(deck.config.versions, info.held.get(l));
         say(`\u5DF2\u8F6C\u597D ${out}\uFF1A${count} \u9875\uFF08${l}\uFF09`);
         say(`\u7248\u672C\uFF1A${versionName(view.id, view.name)}`);
         if (ours)
@@ -36989,7 +37104,7 @@ async function pptx(deck, view, langs, say, output, assetDirs = []) {
     say("\u8F6C PPTX \u65F6\u6CE8\u610F\uFF0C" + m);
   const asIs = template ? untouched(deck, template) : [];
   return langs.map((lang) => {
-    const { doc } = flatten(deck, lang, view);
+    const { doc, held } = flatten(deck, lang, view);
     if (template) {
       doc.template = template;
       const layouts = doc.layouts;
@@ -37003,11 +37118,11 @@ async function pptx(deck, view, langs, say, output, assetDirs = []) {
       outTo(root, file);
     const { warnings } = renderDocument(validateDocument(markBaselines(doc)), file, root, assetDirs, root);
     applyBaselines(file);
-    const panels = doc.panels, memos = panels.filter((p) => p.memo).length, ours = memos ? carriesNotes(basename12(file)) : null;
+    const panels = doc.panels, memos = panels.filter((p) => p.memo).length, ours = memos ? carriesNotes(basename12(file)) : oursInside(deck.config.versions, everyLayer(held));
     say(`\u5DF2\u8F6C\u597D ${file}\uFF1A${panels.length} \u9875\uFF08${lang}\uFF09`);
     say(`\u7248\u672C\uFF1A${versionName(view.id, view.name)}`);
     if (ours)
-      say(`\u8BB2\u7A3F\uFF1A${memos} \u9875\u653E\u8FDB\u4E86\u5907\u6CE8\u3002${ours}`);
+      say(memos ? `\u8BB2\u7A3F\uFF1A${memos} \u9875\u653E\u8FDB\u4E86\u5907\u6CE8\u3002${ours}` : `\u6CE8\u610F\uFF0C${ours}`);
     for (const m of warnings)
       say("\u8F6C PPTX \u65F6\u6CE8\u610F\uFF0C" + m);
     return { file, ours, warnings: [...web, ...warnings] };

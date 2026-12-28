@@ -16,7 +16,7 @@ export type Effect = Readonly<{ target: Target; enter: Enter }>;
 export type Build = Readonly<{ spid: string; kind: "whole" | "paragraph" | "graphic"; bg: boolean }>;
 
 const DIRECTED: ReadonlySet<EnterKind> = new Set(["fly", "wipe"]);
-const WIPE_FILTER: Readonly<Record<Side, string>> = { top: "wipe(down)", bottom: "wipe(up)", left: "wipe(right)", right: "wipe(left)" };
+const WIPE_FILTER: Readonly<Record<Side, string>> = { top: "wipe(up)", bottom: "wipe(down)", left: "wipe(left)", right: "wipe(right)" };
 const FLY_FROM: Readonly<Record<Side, readonly [x: string, y: string]>> = {
   top: ["#ppt_x", "0-#ppt_h/2"],
   bottom: ["#ppt_x", "1+#ppt_h/2"],
@@ -46,8 +46,10 @@ export function readMotion(block: Block, warn: (message: string) => void): Motio
   }
   const build = block.build;
   if (build !== undefined && build !== "paragraph") warn(`build ${repr(build)} is not supported; the block comes in as one piece`);
-  return { step, enter, paragraphs: build === "paragraph" };
+  return { step, enter, paragraphs: readBuild(block) };
 }
+
+export const readBuild = (block: Block): boolean => block.build === "paragraph" && block.group === undefined;
 
 export function animate(slide: Element, blocks: readonly Block[], drawn: readonly (readonly Element[])[], warn: (index: number, message: string) => void): void {
   const timed = new Map<number, Effect[]>();
@@ -159,9 +161,9 @@ function behaviors(list: Element, effect: Effect, node: Timed): void {
   const set = sub(list, "p:set");
   behavior(set, { dur: 1, fill: "hold" }, "style.visibility");
   sub(sub(set, "p:to"), "p:strVal", { val: "visible" });
-  const move = (attribute: string, values: readonly [Json, string]) => {
+  const move = (attribute: string, values: readonly [Json, string], additive: boolean) => {
     const anim = sub(list, "p:anim", { calcmode: "lin", valueType: "num" });
-    behavior(anim, { dur: EFFECT_MS, fill: "hold" }, attribute, true);
+    behavior(anim, { dur: EFFECT_MS, fill: "hold" }, attribute, additive);
     const frames = sub(anim, "p:tavLst");
     values.forEach((value, index) => {
       const val = sub(sub(frames, "p:tav", { tm: index ? 100000 : 0 }), "p:val");
@@ -174,12 +176,12 @@ function behaviors(list: Element, effect: Effect, node: Timed): void {
   if (kind === "wipe") filter(WIPE_FILTER[from!]);
   if (kind === "fly") {
     const [x, y] = FLY_FROM[from!];
-    move("ppt_x", [x, "#ppt_x"]);
-    move("ppt_y", [y, "#ppt_y"]);
+    move("ppt_x", [x, "#ppt_x"], true);
+    move("ppt_y", [y, "#ppt_y"], true);
   }
   if (kind === "zoom") {
-    move("ppt_w", [0, "#ppt_w"]);
-    move("ppt_h", [0, "#ppt_h"]);
+    move("ppt_w", [0, "#ppt_w"], false);
+    move("ppt_h", [0, "#ppt_h"], false);
     filter("fade");
   }
 }
