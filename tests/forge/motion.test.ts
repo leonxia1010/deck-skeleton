@@ -39,6 +39,13 @@ const MOVING = {
 };
 const plain = (title: string, extra: Record<string, unknown> = {}) => ({ ...extra, zh: { blocks: [{ id: "t", tbox: title, bbox: [56, 40, 800, 40] }] }, en: { blocks: [{ id: "t", tbox: title, bbox: [56, 40, 800, 40] }] } });
 
+const lines = (id: string, bbox: number[]) => ({ id, tbox: [{ text: "一" }, { text: "二" }], bbox });
+const sides = (blocks: unknown[]) => ({ zh: { blocks }, en: { blocks } });
+const GROUPED = {
+  "04-loose.forge": sides([{ id: "g", group: [lines("a", [60, 100, 200, 120]), lines("b", [360, 100, 200, 120])], step: 1, build: "paragraph" }]),
+  "05-tight.forge": sides([{ id: "g", group: [lines("a", [0, 0, 200, 120]), lines("b", [300, 0, 200, 120])], local_coord: true, bbox: [60, 100, 500, 120], step: 1, build: "paragraph" }]),
+};
+
 function deck(pages: Record<string, unknown> = {}): string {
   const dir = tempDir("forge-motion-");
   mkdirSync(join(dir, "pages"));
@@ -122,6 +129,13 @@ describe("转成 PPTX：PowerPoint 原生的转场和动画", () => {
     expect(moving).toContain(`<p:bldP spid="${id("list")}" grpId="0" build="p"/>`);
     expect(moving).not.toContain('name="logo"');
     expect(push).not.toContain("<p:timing");
+  });
+
+  test("build 写在 group 上不起作用：没写 local_coord 的组每块各一个动作、排在同一下，写了的组整组一个动作，都不拆成一段一下", () => {
+    const [, , , loose, tight] = slides(deck(GROUPED), "zh");
+    expect(clicks(loose!).map(targets)).toEqual([[["10", "0", spid(loose!, "a"), null], ["10", "0", spid(loose!, "b"), null]]]);
+    expect(clicks(tight!).map(targets)).toEqual([[["10", "0", spid(tight!, "g"), null]]]);
+    expect(loose! + tight!).not.toContain('build="p"');
   });
 
   test("step、enter、build 不分语言：只写在一种语言里，另一种语言的同一块一起动", () => {
@@ -341,6 +355,15 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     expect(await run(`T.key('ArrowRight')`)).toEqual({ page: "aud", step: 2, hidden: 0 });
   });
 
+  test("build 写在 group 上：网页上每页按几下出完和转出的 PPTX 一样，这两种组都是一下", async () => {
+    const dir = deck(GROUPED);
+    const pptx = slides(dir, "zh").map(xml => clicks(xml).length);
+    await open(built(dir));
+    const web = await run(`(() => { const D = window.DECK; D.show(0, 'zh'); const out = [0]; for (;;) { const was = D.current().index; T.key('ArrowRight'); if (D.current().index === was) { if (D.stepAt() === out[out.length - 1]) return out; out[out.length - 1] = D.stepAt(); } else out.push(0); } })()`);
+    expect(web).toEqual(pptx);
+    expect(web.slice(3)).toEqual([1, 1]);
+  });
+
   test("在后面的页按「从头放」、点总览、打页号、按 Home 跳回前面的页，都从第 0 下起；只有按 ← 往回翻是出完的样子", async () => {
     const service = new ForgeService(deck({ "04-far.forge": plain("后面的页") }));
     await service.start();
@@ -544,6 +567,7 @@ describe.skipIf(!hasChrome())("check 报写错的 step、enter、build、transit
             { id: "lone", tbox: "字", bbox: [0, 0, 10, 10], enter: "fade" },
             { id: "both", tbox: "字", bbox: [0, 0, 10, 10], step: 1 },
             { id: "g", group: [{ id: "kid", rect: "", bbox: [0, 0, 10, 10], step: 2 }], bbox: [0, 0, 10, 10] },
+            { id: "gb", group: [{ id: "word", tbox: "字", bbox: [0, 0, 10, 10] }], step: 1, build: "paragraph" },
           ],
         },
         en: { blocks: [{ id: "both", tbox: "A", bbox: [0, 0, 10, 10], step: 2 }] },
@@ -556,14 +580,15 @@ describe.skipIf(!hasChrome())("check 报写错的 step、enter、build、transit
     expect(lines).toEqual([
       "注意，deck.forge 的 transition 写了 \"spin\"，可以写 fade、push、morph、none",
       "注意，deck.forge 的 master 的 zh 里的块 logo：母版里的块不做逐项出现，删掉 step、enter、build",
-      "注意，pages/01-moving.forge 的 zh 里的块 p1：group 里的块不能单独出来，step、enter、build 写在 group 上",
+      "注意，pages/01-moving.forge 的 zh 里的块 p1：group 里的块不能单独出来：step、enter 写在 group 上；一段一下（build）在 group 里做不了，把这块拿出 group 再写",
       "注意，pages/04-wrong.forge 的 transition 写了 \"dissolve\"，可以写 fade、push、morph、none",
       "注意，pages/04-wrong.forge 的 zh 里的块 zero：step 要写正整数（第几下出来），如 1、2、3，现在是 0",
       "注意，pages/04-wrong.forge 的 zh 里的块 spin：enter 写了 \"spin\"，可以写 appear、fade、fly、fly-top、fly-right、fly-bottom、fly-left、wipe、wipe-top、wipe-right、wipe-bottom、wipe-left、zoom",
       "注意，pages/04-wrong.forge 的 zh 里的块 pic：build 只能写在有字的块上（tbox，或带字的形状），这块是 rect",
       "注意，pages/04-wrong.forge 的 zh 里的块 line：build 写了 \"line\"，只能写 \"paragraph\"（一段一下）",
       "注意，pages/04-wrong.forge 的 zh 里的块 lone：写了 enter 没写 step，这块一开始就在",
-      "注意，pages/04-wrong.forge 的 zh 里的块 kid：group 里的块不能单独出来，step、enter、build 写在 group 上",
+      "注意，pages/04-wrong.forge 的 zh 里的块 kid：group 里的块不能单独出来：step、enter 写在 group 上；一段一下（build）在 group 里做不了，把这块拿出 group 再写",
+      "注意，pages/04-wrong.forge 的 zh 里的块 gb：build 只能写在有字的块上（tbox，或带字的形状），这块是 group",
       "注意，pages/04-wrong.forge 的块 both：几种语言的 step 不一样（zh 是 1，en 是 2），同一块在各种语言里一起出来，写成一样，或者只写在一种语言里",
     ]);
   }, 120_000);
