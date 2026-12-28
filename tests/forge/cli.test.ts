@@ -228,6 +228,11 @@ test("母版、版式里只给对内看的块：这一版的网页只带页面�
   expect(lines()).toEqual([[], said, said]);
   page({});
   expect(lines()).toEqual([said, said, said]);
+  layers({ master: { zh: ours, en: ours }, layouts: { plain: { zh: [], en: [] } } });
+  page({ layout: "plain" });
+  expect(lines()).toEqual([said, said, said]);
+  page({ layout: "plain", master: false });
+  expect(lines()).toEqual([[], said, said]);
 });
 
 test("只给对内看的一组里只有给对外看的块：对内版里这一组是空的，不提醒；工作版里组和块都在，提醒", () => {
