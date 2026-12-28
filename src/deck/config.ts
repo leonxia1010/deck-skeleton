@@ -98,7 +98,7 @@ function fontsIn(v: Json | undefined): Font[] {
     if (!file || !family) bad(`的 ${where} 要写 file（字体文件）和 family（字体名）`);
     const look = (key: keyof typeof FONT_LOOKS): string => {
       const { usual, like } = FONT_LOOKS[key], said = asText(key in f ? f[key] : usual);
-      return FONT_WORDS.test(said) ? said : bad(`的 ${where}.${key} 不对，只用字母、数字和空格，如 ${like}`);
+      return FONT_WORDS.test(said) ? said : bad(`的 ${where}.${key} 不对，只用字母、数字、空格和 . _ % + -，如 ${like}`);
     };
     return { file, family, weight: look("weight"), style: look("style") };
   });

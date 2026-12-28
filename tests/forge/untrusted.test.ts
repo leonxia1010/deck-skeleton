@@ -176,7 +176,7 @@ describe("字体的几个值", () => {
   test.each([["weight", '"400"、"bold"，可变字体写范围，如 "400 700"'], ["style", '"normal"、"italic"、"oblique 10deg"']])("%s 里写了别的东西：停下，说哪一项、怎么写", (key, like) => {
     for (const said of ["400}</style><img src=x onerror=alert(7)><style>x{", "400;src:url(x)", "/*", "'", "\\"]) {
       const done = cli(own({ [key]: said }), "build");
-      expect([done.code, done.err.trim()]).toEqual([1, `deck.json 的 fonts 第 1 项.${key} 不对，只用字母、数字和空格，如 ${like}`]);
+      expect([done.code, done.err.trim()]).toEqual([1, `deck.json 的 fonts 第 1 项.${key} 不对，只用字母、数字、空格和 . _ % + -，如 ${like}`]);
     }
   });
 });
@@ -197,6 +197,15 @@ describe("画成普通字的链接，build 和 check 都说", () => {
   test("一大批这样的链接：列 3 个，再给总数", () => {
     const dir = demo(dir => rewrite(dir, NEXT, raw => void (named(raw.zh.blocks, "contact").tbox = { runs: Array.from({ length: 200 }, (_, k) => ({ text: "x", href: `file:///${k}.docx` })) })));
     expect(told(dir, "build")).toEqual([...[0, 1, 2].map(k => line(NEXT, `file:///${k}.docx`)), `注意，这样点不开的链接一共 200 个，上面列了 3 个。在 deck.forge 和 pages/ 里搜 "href" 能找到其余的`]);
+  });
+
+  test("没在用的方案里的链接也说，说的是方案那个文件", () => {
+    const dir = demo(dir => {
+      const page = JSON.parse(readFileSync(join(dir, NEXT), "utf8"));
+      named(page.zh.blocks, "contact").tbox = { runs: [{ text: "点我", href: "file:///v.docx" }] };
+      writeFileSync(join(dir, "pages/next~2.forge"), JSON.stringify(page));
+    });
+    for (const command of ["build", "check"]) expect([command, told(dir, command)]).toEqual([command, [line("pages/next~2.forge", "file:///v.docx")]]);
   });
 
   test("示范稿一句都不说", () => {
