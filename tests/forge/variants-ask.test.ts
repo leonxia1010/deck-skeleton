@@ -938,6 +938,33 @@ describe("AI 干活时用户从存档退回：用户的归用户，AI 做的归 
       expect(ends[1]).toEqual(ends[0]);
     }, LONG);
   }
+
+  type Noted = { dir: string; first: string; needed: string[] };
+  for (const [what, lostIn] of [
+    ["那份存档要用的一笔用户改动没了", ({ dir, needed }) => needed.map(file => join(dir, "changes", file))],
+    ["更早一份存档的记录没了", ({ dir, first }) => [join(dir, `${first}.json`)]],
+  ] as [string, (noted: Noted) => string[]][]) for (const early of [true, false]) {
+    test(`${what}，用户${early ? "这以后才" : "先"}退回到后一份存档：整份记录当没有，不拿剩下的几笔凑；记录都在时照常只列 AI 改的`, async () => {
+      const said: string[][] = [];
+      let title = "";
+      for (const lost of [false, true]) await Service.use(async deck => {
+        title = titleOf(deck, STORES);
+        const ask = await taken(deck), dir = recordsIn(deck, ask);
+        say(deck, STORES, "AI店");
+        await edits(deck, STORES, "sub", "用户头一次写的");
+        const first = await kept(deck), needed = readdirSync(join(dir, "changes"));
+        await edits(deck, STORES, "sub", "用户第二次写的");
+        const second = await kept(deck);
+        await edits(deck, STORES, "sub", "用户第三次写的");
+        const lose = () => (lost ? lostIn({ dir, first, needed }) : []).forEach(path => rmSync(path));
+        if (early) lose();
+        await back(deck, second, "stores");
+        if (!early) lose();
+        said.push(reply(deck, ask));
+      }, ownRepo);
+      expect(said).toEqual([[`stores zh 块 title 改字：「${title}」→「AI店」`], []]);
+    }, LONG);
+  }
 });
 
 describe("AI 干活时用户复制、粘贴：撤销以后和没有 AI、在同样两个时刻复制和粘贴同一块一样", () => {
