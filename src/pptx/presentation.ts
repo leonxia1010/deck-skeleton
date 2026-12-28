@@ -89,15 +89,16 @@ export class Presentation {
   private constructor(
     readonly pkg: Package,
     readonly part: PartName,
+    readonly converted: readonly string[],
   ) {}
 
-  static open(bytes: Uint8Array, path: string): Presentation {
+  static open(bytes: Uint8Array, path: string, converted: readonly string[] = []): Presentation {
     const pkg = Package.open(bytes);
     const part = pkg.related("/", REL.officeDocument)[0];
     if (part === undefined) throw new Error(`${path} has no main document part`);
     const type = pkg.contentType(part);
     if (!MAIN_TYPES.includes(type)) throw new ValueError(`file '${path}' is not a PowerPoint file, content type is '${type}'`);
-    return new Presentation(pkg, part);
+    return new Presentation(pkg, part, converted);
   }
 
   get root(): Element {

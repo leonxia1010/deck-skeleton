@@ -10,10 +10,10 @@ export type Template = Readonly<{ presentation: Presentation; mainType: string; 
 export const BLANK_LAYOUT_NAMES = ["空白", "Blank"] as const;
 export const BLANK_LAYOUT_INDEX = 6;
 
-export function openTemplate(path: string): Template {
+export function openTemplate(path: string, converted: readonly string[] = []): Template {
   let presentation: Presentation;
   try {
-    presentation = Presentation.open(readFileSync(path), path);
+    presentation = Presentation.open(readFileSync(path), path, converted);
   } catch (error) {
     throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
