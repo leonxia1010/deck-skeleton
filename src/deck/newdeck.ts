@@ -5,6 +5,7 @@ import { strip } from "../python.ts";
 import { parseArgs } from "./args.ts";
 import { main as build } from "./build.ts";
 import { DeckError } from "./error.ts";
+import { DECK_IGNORES, leavePagesOut, newIgnoreFile } from "./history.ts";
 import { dump, isObj, parse } from "./json.ts";
 
 const NEW_HELP = `usage: new [-h] [--title TITLE] [--langs LANGS] deck
@@ -70,7 +71,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
   cfg.title = title || basename(deck);
   cfg.langs = langs;
   writeFileSync(cfgPath, dump(cfg, { indent: 2 }) + "\n");
-  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n");
+  writeFileSync(join(deck, ".gitignore"), newIgnoreFile(DECK_IGNORES));
   run(["git", "init", "-q"], deck);
   await build(deck, []);
   run(["git", "add", "-A"], deck);
@@ -91,5 +92,6 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
   rmSync(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
   await build(deck, []);
+  leavePagesOut(deck, DECK_IGNORES);
   console.log(`骨架 ${old} → ${versionOf(skill)}，index.html 已重拼。打开看一眼，没问题再提交。`);
 }

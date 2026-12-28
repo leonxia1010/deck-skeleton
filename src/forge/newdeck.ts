@@ -2,6 +2,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DeckError, UsageError } from "../deck/error.ts";
+import { FORGE_IGNORES, leavePagesOut, newIgnoreFile } from "../deck/history.ts";
 import { copySkeleton, resolved, run, SKIP, versionOf } from "../deck/newdeck.ts";
 import { EMU_PER_PT } from "../pptx/oxml.ts";
 import { build } from "./build.ts";
@@ -86,7 +87,7 @@ export async function create(skill: string, argv: string[]): Promise<void> {
 }
 
 async function started(skill: string, deck: string, what: string): Promise<void> {
-  writeFileSync(join(deck, ".gitignore"), ".DS_Store\n");
+  writeFileSync(join(deck, ".gitignore"), newIgnoreFile(FORGE_IGNORES));
   run(["git", "init", "-q"], deck);
   await build(deck);
   run(["git", "add", "-A"], deck);
@@ -122,5 +123,6 @@ export async function upgrade(skill: string, argv: string[]): Promise<void> {
   rmSync(skel, { recursive: true, force: true });
   copySkeleton(skill, deck);
   await build(deck);
+  leavePagesOut(deck, FORGE_IGNORES);
   console.log(`骨架 ${old} → ${versionOf(skill)}，index.html 已重拼。打开看一眼，没问题再提交。`);
 }

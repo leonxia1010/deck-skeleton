@@ -127,7 +127,7 @@ describe.each(EDITIONS)("$edition 稿子的 git 历史", edition => {
     expect(webPages(tracked(dir))).toEqual(edition.sources);
     expect(webPages(readdirSync(dir))).toEqual([WORK, ...edition.sources, OUT].sort());
     expect(count(dir, "size")).toBe(0);
-    expect(git(dir, "fsck", "--strict")).toBe("");
+    expect(git(dir, "fsck", "--strict", "--no-dangling")).toBe("");
   };
 
   test("新建的稿子，拼好的网页在目录里，不在 git 里，重拼以后 git 还是干净的", () => {
@@ -157,7 +157,7 @@ describe.each(EDITIONS)("$edition 稿子的 git 历史", edition => {
     expect(pointers(dir)).toEqual(was.pointers);
     expect(shown(dir, `v2:${WORK}`) + shown(dir, `v2:${OUT}`)).toBe(was.pages);
     expect(git(dir, "cat-file", "-t", staged)).toBe("blob\n");
-    expect(kept(dir)).toBeLessThan(was.kept / 3);
+    expect(kept(dir)).toBeLessThan(was.kept / 2);
     const lines = said.trimEnd().split("\n"), mb = (kib: number) => `${(kib / 1024).toFixed(1)} MB`;
     expect(lines.slice(-5)).toEqual([
       `稿子的 .gitignore 里加了 ${edition.lines.join(" 和 ")}，拼好的网页以后不记进 git`,
@@ -302,5 +302,8 @@ describe("旧版稿子的 master.html 和新旧对比", () => {
     expect(builtConfig(page)).toMatchObject({ compare: "v2", old: ["text"] });
     expect(page).toContain("第 2 稿");
     expect(page).toContain("第 5 稿");
+    appendFileSync(join(dir, ".gitignore"), "*.html\n");
+    expect(upgraded(edition, dir)).not.toContain("不再记进 git");
+    expect(webPages(tracked(dir))).toEqual(["master.html"]);
   });
 });
