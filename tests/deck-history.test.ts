@@ -7,12 +7,12 @@ import { builtConfig, cleanUp, CLI, commandFor, REPO, spawn, tempDir } from "./h
 
 afterAll(cleanUp);
 
-const NAME = "季度 汇报", WORK = "index.html", OUT = `${NAME}.html`, MINE = ".DS_Store\n草稿/";
+const NAME = "季度 汇报", WORK = "index.html", OUT = `${NAME}.html`, MINE = ".DS_Store\n草稿/", OWN = "我的 草稿.html";
 const QUIET = /压紧|gitignore|记进 git/;
 
-function noise(): Buffer {
+function noise(seed = "noise"): Buffer {
   const width = 1000, height = 900, raw = Buffer.alloc(height * (1 + width * 3));
-  let link = createHash("sha512").update("noise").digest();
+  let link = createHash("sha512").update(seed).digest();
   for (let at = 0; at < raw.length; at += link.length) {
     link.copy(raw, at);
     link = createHash("sha512").update(link).digest();
@@ -87,8 +87,8 @@ function fresh(edition: Edition): string {
   return dir;
 }
 
-function copied(dir: string): string {
-  const to = join(tempDir("dk-history-"), NAME);
+function copied(dir: string, name = NAME): string {
+  const to = join(tempDir("dk-history-"), name);
   ok(["cp", "-Rp", dir, to], REPO);
   return to;
 }
@@ -110,6 +110,16 @@ function madeTheOldWay(edition: Edition): string {
     git(dir, "tag", `v${k}`);
   }
   return dir;
+}
+
+function withOwnPage(edition: Edition, dir: string, set: Record<string, unknown> = {}): void {
+  const versions = { external: { name: "对外", audience: "external" }, board: { name: "董事会", audience: "external" } };
+  git(dir, "rm", "-q", "--", OUT);
+  rewrite(join(dir, "deck.json"), text => JSON.stringify({ ...JSON.parse(text), versions, ...set }, null, 2));
+  build(edition, dir);
+  run(edition, dir, "build", "--version", "board");
+  writeFileSync(join(dir, OWN), "<p>自己写的</p>\n");
+  commit(dir, "加一页自己写的");
 }
 
 function pagesLeft(edition: Edition, dir: string): void {
@@ -166,6 +176,41 @@ describe.each(EDITIONS)("$edition 稿子的 git 历史", edition => {
       `压紧了：${mb(was.kept)} → ${mb(kept(dir))}，以前的提交和存档都在`,
       expect.stringMatching(/^骨架 v0\.0\.1 → .+，index\.html 已重拼。打开看一眼，没问题再提交。$/),
     ]);
+  });
+
+  test("根目录里自己写的网页，升级前在 git 里，升级后还在，不提它，再改它 git 看得见", () => {
+    const dir = copied(old);
+    withOwnPage(edition, dir);
+    const said = upgraded(edition, dir);
+    expect(tracked(dir)).toContain(OWN);
+    expect(said).not.toContain(OWN);
+    commit(dir, "升级骨架");
+    expect(status(dir)).toBe("");
+    writeFileSync(join(dir, OWN), "<p>又改了</p>\n");
+    expect(status(dir)).toBe(` M ${OWN}\0`);
+  });
+
+  test.each([
+    { how: "跟着目录名", name: NAME, set: {}, stem: NAME },
+    { how: "写在 deck.json 的 output 里", name: NAME, set: { output: "给客户.html" }, stem: "给客户" },
+    { how: "跟着目录名，目录名里的字母和声调是分开存的", name: "Café".normalize("NFD"), set: {}, stem: "Café".normalize("NFD") },
+  ])("交付版的名字$how：工作版、交付版和自己加的版本都不再记进 git，文件还在", ({ name, set, stem }) => {
+    const dir = copied(old, name), built = [WORK, `${stem}.html`, `${stem}-board.html`];
+    withOwnPage(edition, dir, set);
+    expect(webPages(tracked(dir))).toHaveLength(edition.sources.length + 1 + built.length);
+    upgraded(edition, dir);
+    expect(webPages(tracked(dir)).filter(page => page !== OWN)).toEqual(edition.sources);
+    for (const page of built) expect(existsSync(join(dir, page))).toBe(true);
+  });
+
+  test("历史里只多了压不小的图，压紧以后说没变小，大小只写一次", () => {
+    const dir = fresh(edition);
+    for (const k of [1, 2, 3, 4, 5]) writeFileSync(join(dir, "assets", `照片-${k}.png`), noise(`照片 ${k}`));
+    commit(dir, "加照片");
+    expect(count(dir, "size")).toBeGreaterThan(10 * 1024);
+    const closing = upgraded(edition, dir).split("\n").filter(line => line.startsWith("压紧了"));
+    expect(closing).toEqual([`压紧了，历史基本没变小，现在 ${(kept(dir) / 1024).toFixed(1)} MB，以前的提交和存档都在`]);
+    expect(count(dir, "size")).toBe(0);
   });
 
   test.each(["没提交", "提交了"])("升级完%s再升级一次，只重拼，不再说网页和历史，git 里什么都没变", how => {
