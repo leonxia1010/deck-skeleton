@@ -230,9 +230,11 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     return dir;
   }
 
+  const motion = (value: string) => chrome.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] }, session);
   beforeAll(async () => {
     chrome = Chrome.open(tempDir("forge-motion-chrome-"));
     session = await openPage(chrome);
+    await motion("no-preference");
   });
   afterAll(async () => {
     await chrome?.close();
@@ -267,6 +269,30 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     await until("推入放完", () => run(`document.getAnimations().length === 0 && !document.querySelector('.fz-out')`));
     await run(`T.key('ArrowLeft')`);
     expect(await run(turning)).toEqual({ out: null, moving: [] });
+  });
+
+  test("系统设了减少动态效果：按一下直接出来，翻到有转场的页直接换，都不放动画；关掉这个设置照常放", async () => {
+    const press = () => run(`(T.key('ArrowRight'), document.getAnimations().length)`), kinds = ["fade", "fly-left", "wipe", "zoom"];
+    const turned = () => run(`(T.key('ArrowRight'), [window.DECK.current().name, document.getAnimations().length, !!document.querySelector('#stage > .slide.fz-out')])`);
+    await open(built(entering(kinds.map((enter, k) => box(`e${k}`, [100 + k * 120, 200, 80, 80], { step: k + 1, enter })))));
+    await motion("reduce");
+    const calm: number[] = [];
+    for (const _ of kinds) calm.push(await press());
+    const all = await run(`T.now()`);
+    await motion("no-preference");
+    await run(`window.DECK.setStep(0)`);
+    const lively: boolean[] = [];
+    for (const _ of kinds) lively.push((await press()) > 0);
+    expect({ calm, all, lively }).toEqual({ calm: [0, 0, 0, 0], all: { page: "enter", step: 4, hidden: 0 }, lively: [true, true, true, true] });
+    await open(built(template()));
+    await motion("reduce");
+    const fade = await turned();
+    await run(`(T.key('ArrowRight'), T.key('ArrowRight'), T.key('ArrowRight'))`);
+    const push = await turned();
+    await motion("no-preference");
+    await run(`window.DECK.show(0)`);
+    const [page, playing, under] = await turned();
+    expect({ fade, push, again: [page, playing > 0, under] }).toEqual({ fade: ["summary", 0, false], push: ["stores", 0, false], again: ["summary", true, true] });
   });
 
   test("总览和讲者视图里的下一页是出完的样子", async () => {
@@ -305,6 +331,7 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     await chrome.call("Emulation.setEmulatedMedia", { media: "print" }, session);
     expect(await run(`T.now().hidden`)).toBe(0);
     await chrome.call("Emulation.setEmulatedMedia", { media: "screen" }, session);
+    await motion("no-preference");
   });
 
   test("编辑视图里不放动效：所有块都在，按方向键不翻页；切回放映从第 0 步开始", async () => {

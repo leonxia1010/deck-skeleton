@@ -251,7 +251,7 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Read
     land();
     at = next;
     paint();
-    if (!animate || at !== was + 1) return;
+    if (!animate || at !== was + 1 || calm.matches) return;
     D.settle();
     items(here).filter(item => item.step === list[at - 1]).forEach(enter);
   }
@@ -336,7 +336,7 @@ function forgeMotion(morph: typeof forgeMorph, morphMs: number, morphClass: Read
     paint();
     const back = index === place - 1 && from?.dataset.transition === "morph";
     const effect = index === place + 1 ? el.dataset.transition : back ? "morph" : undefined;
-    if (from && effect && live() && !(effect === "morph" && calm.matches)) turn(el, { from, effect, had });
+    if (from && effect && live() && !calm.matches) turn(el, { from, effect, had });
     if (from) clear(from);
     place = index;
     if (!entry || effect !== "morph") D.hush("turn", false);
