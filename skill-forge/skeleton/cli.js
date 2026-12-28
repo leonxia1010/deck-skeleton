@@ -30169,7 +30169,7 @@ function converting(root, converted) {
     if (had !== undefined)
       return had;
     const image = held(root, name);
-    const read = kind === "tiff" ? image ?? asIs(bytes) ?? readTiff(bytes) : keeps2(root, name, bytes) ? withOriginal(image, bytes) : image;
+    const read = kind !== "tiff" && keeps2(root, name, bytes) ? withOriginal(image, bytes) : image;
     known.set(name, read);
     return read;
   };
@@ -30362,7 +30362,15 @@ function untouched(deck, template) {
   const theme = themeOf(presentation, deck.langs);
   const slots = new Map(listed4(presentation).filter(([layout]) => topShapes(presentation.pkg.xml(layout.part).documentElement).every((shape) => nonVisual(shape).hidden)).map(([layout, from]) => [refKey(from), [true, ...swapOn(presentation, layout.part) ? [false] : []].map((mapped) => layoutPiece(presentation, layout, from, theme, mapped)).filter((p) => !p.repainted)]));
   const same = (layer, p) => isDeepStrictEqual5([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map((l) => bareIds(layer.blocks.get(l)))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
-  return [...deck.layouts].flatMap(([name, layer]) => layer.from && slots.get(refKey(layer.from))?.some((p) => same(layer, p)) ? [name] : []);
+  const onDisk = (p) => [...p.images].every(([key, image]) => holds(deck.root, key, image));
+  return [...deck.layouts].flatMap(([name, layer]) => layer.from && slots.get(refKey(layer.from))?.some((p) => same(layer, p) && onDisk(p)) ? [name] : []);
+}
+function holds(root, key, { bytes }) {
+  try {
+    return readFileSync22(join17(root, ...key.split("/"))).equals(Buffer.from(bytes));
+  } catch {
+    return false;
+  }
 }
 function pagesBeside(root) {
   return variantFiles(root).flatMap((file) => {
@@ -30565,10 +30573,11 @@ async function importTemplate(root, given, replace, pictures, print = (line) => 
   keepIn(root, [...all.flatMap((piece) => [...piece.images.keys()]), "deck.json", DECK_FILE, ...[...pages.keys()].map((file) => `pages/${file}`)]);
   for (const piece of all)
     for (const [key, image] of piece.images) {
+      if (holds(root, key, image))
+        continue;
       const file = join17(root, ...key.split("/"));
       mkdirSync10(dirname6(file), { recursive: true });
-      if (!existsSync18(file) || !readFileSync22(file).equals(Buffer.from(image.bytes)))
-        writeFileSync15(file, image.bytes);
+      writeFileSync15(file, image.bytes);
     }
   if (!whole.equals(stored))
     replaceFile(path, stored);
