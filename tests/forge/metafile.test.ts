@@ -198,8 +198,8 @@ function templated(template: Uint8Array, soffice = NO_OFFICE): { dir: string; ou
   return { dir, out: done.out, raw: readDeck(dir) };
 }
 
-function exported(dir: string): Record<string, string> {
-  const done = forge(dir, "/usr/bin/false", "pptx", "--lang", "zh", "-o", join(dir, "out.pptx"));
+function exported(dir: string, soffice = NO_OFFICE): Record<string, string> {
+  const done = forge(dir, soffice, "pptx", "--lang", "zh", "-o", join(dir, "out.pptx"));
   expect([done.code, done.err]).toEqual([0, ""]);
   return Object.fromEntries(Object.entries(unzipSync(readFileSync(join(dir, "out.pptx")))).map(([name, bytes]) => [name, /\.(xml|rels)$/.test(name) ? strFromU8(bytes).replace(/\{[0-9A-F-]{36}\}(?=" type="slidenum")/g, "{}") : digest(bytes)]));
 }
@@ -241,12 +241,14 @@ describe("模板怎么导入的，转 PPTX 时就怎么读", () => {
   });
 
   test("搬过来的：底图用户拿掉了，PPTX 里也没有；转 PPTX 不启动 LibreOffice", () => {
-    const { dir, raw } = templated(nights(emfPlus(BITMAP))), full = exported(dir);
-    expect(beside(full, partOf(full, "Title Slide")[0])).toContain(".emf");
+    const work = tempDir("forge-metafile-"), tool = standIn(work, "for (const file of files) await paint(file);"), { dir, raw } = templated(nights(drawing(200, 100, MARKS)), tool);
+    expect(raw.layouts["Title Slide"].bg_image).toBe(`assets/master/${digest(drawing(200, 100, MARKS))}.png`);
+    expect(partOf(exported(dir, tool), "Title Slide")[1]).toMatch(/<p:bg><p:bgPr><a:blipFill/);
     delete raw.layouts["Title Slide"].bg_image;
     raw.layouts["Title Slide"].bg_color = "#FFFFFF";
     writeDeck(dir, raw);
-    expect(partOf(exported(dir), "Title Slide")[1]).not.toContain("<p:bgPr><a:blipFill");
+    expect(partOf(exported(dir, tool), "Title Slide")[1]).not.toContain("<p:bgPr><a:blipFill");
+    expect(readFileSync(join(work, "runs"), "utf8")).toBe("1\n");
   });
 
   test("用 LibreOffice 搬过一次、后来没有它了，再导入：用稿子里已经画好的那张", () => {
@@ -254,6 +256,7 @@ describe("模板怎么导入的，转 PPTX 时就怎么读", () => {
     const again = forge(dir, NO_OFFICE, "import-template", "base.pptx", "--replace");
     expect([again.code, again.err]).toEqual([0, ""]);
     expect(again.out).not.toContain("EMF、WMF 图片有");
+    expect(raw.layouts["Title Slide"].bg_image).toBe(`assets/master/${digest(drawing(200, 100, MARKS))}.png`);
     expect([readDeck(dir).master, readDeck(dir).layouts]).toEqual([raw.master, raw.layouts]);
   });
 });

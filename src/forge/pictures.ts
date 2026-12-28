@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { plainMessage } from "../deck/error.ts";
 import { type Convert, type LayerImage, WEB_IMAGES } from "../pptx/layer.ts";
 import { TooLargeError, tiffToPng } from "../pptx/raster.ts";
 import { ValueError } from "../python.ts";
@@ -12,7 +13,7 @@ const LARGEST = 32 * 1024 * 1024;
 const QUIET_SECONDS = 90;
 const MOST_FAILURES = 5;
 const USUAL_START = 8;
-const USUAL_FILE = 1.5;
+const USUAL_FILE = 1;
 
 type Say = (line: string) => void;
 type Waiting = Readonly<{ kind: string; drawing: Drawing; meanwhile: LayerImage | string }>;
@@ -53,7 +54,7 @@ export class Pictures {
     else {
       const wait = USUAL_START + waiting.size * USUAL_FILE;
       say(`正在把 ${waiting.size} 张 EMF、WMF 图片画成 PNG，大约要 ${spoken(wait)}…${wait > LONG_WAIT ? "不想等就按 Ctrl+C 停掉，这次就不导入" : ""}`);
-      const made = await drawAll(office, waiting);
+      const made = await drawAll(office, waiting).catch(error => ({ images, why: plainMessage(error) ?? String(error) }));
       images = made.images;
       if (made.why) this.why = `LibreOffice 没出图（${made.why}）。再导入一次试试`;
     }
