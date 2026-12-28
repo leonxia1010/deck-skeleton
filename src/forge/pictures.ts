@@ -105,7 +105,7 @@ export function converting(root: string, converted: readonly string[]): Convert 
     const kind = KINDS[type];
     if (!kind || !converted.includes(kind)) return null;
     if (kind !== "tiff") return held(root, name);
-    const image = known.get(name) ?? asIs(bytes) ?? readTiff(bytes);
+    const image = known.get(name) ?? held(root, name) ?? asIs(bytes) ?? readTiff(bytes);
     known.set(name, image);
     return image;
   };

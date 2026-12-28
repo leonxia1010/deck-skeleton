@@ -1,8 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { strFromU8, unzipSync, unzlibSync } from "fflate";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { loadDeck } from "../../src/forge/deck.ts";
+import { untouched } from "../../src/forge/import.ts";
+import * as raster from "../../src/pptx/raster.ts";
 import { svgToPng, tiffToPng } from "../../src/pptx/raster.ts";
 import { spawn, tempDir } from "../harness.ts";
 import { pixels } from "../png.ts";
@@ -339,6 +342,21 @@ describe("模板怎么导入的，转 PPTX 时就怎么读", () => {
     const now = readDeck(dir);
     expect(now.converted).toContain("tiff");
     expect(now.layouts[BRAND].zh.filter((b: Raw) => b.keep === 71 || b.from === 71)).toMatchObject([{ from: 71, image: `assets/master/${digest(image)}.png`, bbox: box }]);
+  });
+
+  test("转 PPTX 再读模板时，稿子里存着转好的图就不再转一遍；没存着就照旧转，读出来的一样", () => {
+    const image = sample(), { dir, raw } = templated(nights()), deck = loadDeck(dir), template = join(dir, "base.pptx"), file = join(dir, "assets", "master", `${digest(image)}.png`);
+    const converted = spyOn(raster, "tiffToPng");
+    try {
+      const held = untouched(deck, template), times = converted.mock.calls.length;
+      rmSync(file);
+      const again = untouched(deck, template);
+      expect([times, converted.mock.calls.length]).toEqual([0, 1]);
+      expect(held).toContain(Object.keys(raw.layouts).find(name => name !== NIGHT && raw.layouts[name].zh.some((b: Raw) => b.from === 72))!);
+      expect(again).toEqual(held);
+    } finally {
+      converted.mockRestore();
+    }
   });
 
   test("新导入的稿子：底图在网页和 PPTX 里都有；用户拿掉的，PPTX 里也没有", () => {
