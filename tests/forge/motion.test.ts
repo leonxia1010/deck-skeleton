@@ -82,6 +82,19 @@ describe("转成 PPTX：PowerPoint 原生的转场和动画", () => {
     expect(clicks(xml!).map(moves)).toEqual([[], ["fade"], ["ppt_x 从 0-#ppt_w/2，additive", "ppt_y 从 #ppt_y，additive"], ["wipe(left)"], ["ppt_w 从 0", "ppt_h 从 0", "fade"]]);
   });
 
+  test("飞入从哪一边来，起点就在哪一边的页面外面，另一个方向不动；不写方向是从下面", () => {
+    const blocks = ["fly", "fly-top", "fly-right", "fly-bottom", "fly-left"].map((enter, k) => ({ id: `e${k}`, rect: "", bbox: [56 + k * 60, 120, 40, 40], fill: "#accent1", step: k + 1, enter }));
+    const [xml] = slides(deck({ "00-flies.forge": { zh: { blocks }, en: { blocks } } }), "zh");
+    const from = (click: string) => [/presetSubtype="(\d+)"/.exec(click)![1], ...[...click.matchAll(/<p:attrName>(ppt_[xy])<\/p:attrName>[\s\S]*?<p:tav tm="0"><p:val><p:\w+ val="([^"]*)"\/>/g)].map(m => `${m[1]} 从 ${m[2]}`)];
+    expect(clicks(xml!).map(from)).toEqual([
+      ["4", "ppt_x 从 #ppt_x", "ppt_y 从 1+#ppt_h/2"],
+      ["1", "ppt_x 从 #ppt_x", "ppt_y 从 0-#ppt_h/2"],
+      ["2", "ppt_x 从 1+#ppt_w/2", "ppt_y 从 #ppt_y"],
+      ["4", "ppt_x 从 #ppt_x", "ppt_y 从 1+#ppt_h/2"],
+      ["8", "ppt_x 从 0-#ppt_w/2", "ppt_y 从 #ppt_y"],
+    ]);
+  });
+
   test("按一下出一样：同一步的一起出，文字块一段一下，空段跳过，有底色的形状底色跟第一段一起出，group 里的块跟着 group 一起出；母版和 group 里自己写的 step 不算", () => {
     const [moving, push] = slides(deck(), "zh");
     const id = (name: string) => spid(moving!, name);
