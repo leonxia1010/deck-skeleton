@@ -106,6 +106,15 @@ export function shownBlock(r) {
   dirty().forEach(function (p) { if (p.lang === r.lang && sameWhere(p, r)) fill(findBlock([b], p.id), p, p.value); });
   return b;
 }
+export function originOf(r, langs, at) {
+  var made = ops.filter(function (o) { return o.op === 'paste' && sameWhere(o, r) && madeBy(o).indexOf(r.id) >= 0; })[0];
+  if (made) return made.value.of && made.value.of[madeBy(made).indexOf(r.id)] || null;
+  var file = ops.reduceRight(function (f, o) { return o.op === 'page-copy' && o.file === f ? o.of : f; }, r.file), here = Object.assign({}, addr(r), { file: file }), was = {};
+  langs.forEach(function (lang) { was[lang] = copy(findBlock(listOf(raws[file], here, lang), r.id)) || null; });
+  if (!langs.some(function (lang) { return was[lang]; })) return null;
+  var use = variants[file] ? variants[file].use : 1;
+  return Object.assign({ at: at }, here, use === 1 ? {} : { n: use }, { id: r.id, was: was });
+}
 
 function calmly(run) { if (pressing) queued.push(run); else run(); }
 export function flush() {

@@ -101,7 +101,7 @@ async function showThen(name: string): Promise<void> {
   const page = await drawn.get(name)!;
   if (!page) return void drawn.delete(name);
   if (mine !== asked) return;
-  const node = sectionOf(page.secs[host.deck.langs.indexOf(lang)]!) as HTMLElement;
+  const node = host.apart(sectionOf(page.secs[host.deck.langs.indexOf(lang)]!) as HTMLElement);
   for (const mark of ["data-file", "data-page"]) node.removeAttribute(mark);
   node.className = "slide old";
   node.setAttribute("style", `${page.look};${node.getAttribute("style") ?? ""}`);

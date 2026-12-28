@@ -34,6 +34,7 @@ type Borrowed = Facts & Partial<Handles> & {
   current: () => Current;
   list: (lang?: string) => HTMLElement[];
   show: (index: number, lang?: string) => void;
+  apart: <T extends Element>(piece: T) => T;
   go: (by: 1 | -1) => void;
   toast: (text: string, ms?: number) => void;
   fit: () => void;
@@ -61,6 +62,7 @@ export const deck: Facts = D;
 export const isPresenter = window.name === `deck-pv:${D.id}`;
 
 export const current = () => D.current();
+export const apart = <T extends Element>(piece: T): T => D.apart(piece);
 export const lendWeb = (html: string, source: string) => void ((D.web ??= {})[html] = source);
 export const hasWeb = (html: string) => !!D.web?.[html];
 export const list = (lang?: string) => D.list(lang);

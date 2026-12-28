@@ -109,7 +109,7 @@ var io = window.IntersectionObserver ? new IntersectionObserver(function (items)
 }, { root: left, rootMargin: '400px' }) : null;
 export function rows() { return [].filter.call(left.children, function (r) { return r._s; }); }
 export function paint(row) {
-  var box = row.querySelector('.fe-fr'), c = (row._take ? row._s : inUse(row._s)).cloneNode(true);
+  var box = row.querySelector('.fe-fr'), c = host.apart((row._take ? row._s : inUse(row._s)).cloneNode(true));
   c.classList.remove('on');
   [].forEach.call(c.querySelectorAll('[contenteditable],.ed-cur'), function (n) { n.removeAttribute('contenteditable'); n.classList.remove('ed-cur'); });
   box.innerHTML = '';
