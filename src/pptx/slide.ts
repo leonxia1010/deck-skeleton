@@ -1,5 +1,5 @@
 import type { Element } from "@xmldom/xmldom";
-import { background, boxOf, label, type Layer, LINES, lose, nonVisual, notes, readerOf, readShape, ROOT, type Reader, type Scope, type ShapeReader, Unreadable, unseen, warnOnce } from "./layer.ts";
+import { background, boxOf, label, type Layer, LINES, lose, nonVisual, notes, readerOf, readShape, ROOT, type Reader, type Scope, seenOn, type ShapeReader, Unreadable, unseen, warnOnce } from "./layer.ts";
 import { core, shapeId, SHAPES } from "./masters.ts";
 import { elements, find, findAll, walk } from "./oxml.ts";
 import { NS, type PartName, REL } from "./package.ts";
@@ -43,11 +43,11 @@ export function readSlide(presentation: Presentation, part: PartName, where: str
     if (from.kind === "title") titles.push(textIn(shape));
     return pageShape(from.shape, scope, { ...reader, textStyles: [from.style, ...reader.textStyles.slice(1)] }, names);
   };
-  const overriding = find(root, "p:clrMapOvr"), colors = overriding && find(overriding, "a:overrideClrMapping");
-  const reader: Reader = { ...readerOf(presentation, master, themeFor(master), { read, imageDir: PAGE_IMAGES, minor: themeFor().fonts.minor }), ...(colors ? { clrMap: colors, local: true } : {}) };
+  const usual = seenOn(readerOf(presentation, master, themeFor(master), { read, imageDir: PAGE_IMAGES, minor: themeFor().fonts.minor }), pkg.xml(layout).documentElement!);
+  const swapped = seenOn(usual, root), own = swapped !== usual, reader: Reader = own ? { ...swapped, local: true } : usual;
   const scope: Scope = { part, where, frame: ROOT, groupFill: undefined };
-  const ground = [part, ...(colors ? [layout, master] : [])].reduce<ReturnType<typeof background>>((found, from) => found ?? background(pkg.xml(from).documentElement!, { ...scope, part: from }, reader), null);
-  if (colors) reader.warnings.push(`${where}把主题色换了用法（多半是深浅对调），这一页的颜色写成了定死的颜色，母版和版式上的东西没跟着换`);
+  const ground = [part, ...(own ? [layout, master] : [])].reduce<ReturnType<typeof background>>((found, from) => found ?? background(pkg.xml(from).documentElement!, { ...scope, part: from }, reader), null);
+  if (own) reader.warnings.push(`${where}把主题色换了用法（多半是深浅对调），这一页的颜色写成了定死的颜色，母版和版式上的东西没跟着换`);
   const say = (message: string) => warnOnce(reader, `${where}：${message}`);
   if (pkg.rels(part).some(({ type }) => type.endsWith("/themeOverride"))) say("这一页自己换过一套主题色，没搬，颜色照整份稿子的");
   const drawn = elements(find(find(root, "p:cSld")!, "p:spTree")!).filter(element => SHAPES.has(element.localName ?? "")).map(element => ({ id: shapeId(element), name: nonVisual(core(element)).name, shape: core(element), blocks: read(element, scope, reader) }));

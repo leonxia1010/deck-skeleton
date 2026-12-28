@@ -56,7 +56,7 @@ function blockProblems(block: Raw, where: string): string[] {
 function nested(blocks: readonly Raw[], where: (id: string | null) => string, why: string): string[] {
   return blocks.flatMap(b => {
     const own = MOTION.some(key => b[key] !== undefined) ? [`${where(typeof b.id === "string" ? b.id : null)}：${why}`] : [];
-    return [...own, ...(Array.isArray(b.group) ? nested(b.group as Raw[], where, "group 里的块不能单独出来，step、enter、build 写在 group 上") : [])];
+    return [...own, ...(Array.isArray(b.group) ? nested(b.group as Raw[], where, "group 里的块不能单独出来：step、enter 写在 group 上；一段一下（build）在 group 里做不了，把这块拿出 group 再写") : [])];
   });
 }
 
@@ -77,7 +77,7 @@ export function motionProblems(deck: Deck): string[] {
       const where = blockWhere(file, lang);
       for (const block of side.blocks) {
         out.push(...blockProblems(block, where(block.id)));
-        if (Array.isArray(block.group)) out.push(...nested(block.group as Raw[], where, "group 里的块不能单独出来，step、enter、build 写在 group 上"));
+        if (Array.isArray(block.group)) out.push(...nested(block.group as Raw[], where, "group 里的块不能单独出来：step、enter 写在 group 上；一段一下（build）在 group 里做不了，把这块拿出 group 再写"));
       }
     }
     const ids = new Set([...page.sides.values()].flatMap(side => side.blocks.map(b => b.id)));

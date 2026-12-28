@@ -13,7 +13,7 @@ import { sha1 } from "../deck/serve.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { keep, treeNow } from "./archive.ts";
-import { carriesNotes } from "./audience.ts";
+import { carriesNotes, everyLayer, type Held, heldToo, oursInside } from "./audience.ts";
 import { type Audience, DECK_FILE, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, pageFiles, saveIds } from "./deck.ts";
 import type { Part } from "./edit.ts";
 import { effectFiles, effectsOf } from "./effects.ts";
@@ -36,7 +36,7 @@ import { readyWeb, webSources } from "./webblock.ts";
 export type Listing = { id: string; name: Version["name"]; audience: string; notes: string | false; count: number; body: string; same: string };
 export type Info = {
   view: Cut | null; pages: Page[]; notes: Map<string, Map<string, string>>; withNotes: boolean;
-  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number]; web: Record<string, string>; frame: string;
+  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number]; web: Record<string, string>; frame: string; held: Map<string, Held>;
 };
 
 const BUNDLED = basename(import.meta.dir) === "skeleton";
@@ -125,12 +125,13 @@ function withLayer(html: string, part: Exclude<Part, { kind: "page" }>): string 
 
 function layerSections(deck: Deck, lang: string, editing = false): string[] {
   const doc = flatten(deck, lang, null, editing).doc;
-  const master = doc.master as Raw, layouts = Object.entries((doc.layouts ?? {}) as Record<string, Raw>);
+  const layouts = Object.entries((doc.layouts ?? {}) as Record<string, Raw>);
   const parts: [Exclude<Part, { kind: "page" }>, Raw][] = [
-    [{ kind: "master" }, { blocks: master.blocks!, master: false }],
-    ...layouts.map(([name, l]): [Exclude<Part, { kind: "page" }>, Raw] => [{ kind: "layout", name }, { blocks: l.blocks!, ...(l.master === false ? { master: false } : {}), ...(l.bg_color === undefined ? {} : { bg_color: l.bg_color }), ...(l.bg_image === undefined ? {} : { bg_image: l.bg_image }) }]),
+    [{ kind: "master" }, { blocks: (doc.master as Raw).blocks!, master: false }],
+    ...layouts.map(([name, { blocks }]): [Exclude<Part, { kind: "page" }>, Raw] => [{ kind: "layout", name }, { layout: name, blocks: blocks! }]),
   ];
-  const web = renderDeckHtml(validateDocument({ ...doc, panels: parts.map(([, panel]) => panel) } as JsonObject), { baseDir: deck.root, lang, assetUrl: assetUrl(deck.root), marks: true, prefix: "m" });
+  const bare = Object.fromEntries(layouts.map(([name, layout]) => [name, { ...layout, blocks: [] }]));
+  const web = renderDeckHtml(validateDocument({ ...doc, layouts: bare, panels: parts.map(([, panel]) => panel) } as JsonObject), { baseDir: deck.root, lang, assetUrl: assetUrl(deck.root), marks: true, prefix: "m" });
   return web.sections.map((html, k) => withLayer(html, parts[k]![0]));
 }
 
@@ -199,10 +200,12 @@ export async function assemble(deck: Deck, cut: Cut | null, showing = true, read
   const cfg = deck.config, root = deck.root;
   const final = view !== null;
   const byLang = new Map<string, string[]>(), warnings = await ready(deck);
+  const held = new Map<string, Held>();
   let css = "", pages: Page[] = [], size: [number, number] = [0, 0];
   for (const lang of deck.langs) {
     const flat = flatten(deck, lang, view);
     pages = flat.pages;
+    held.set(lang, flat.held);
     if (!pages.length) throw new DeckError("这一版里一页都没有：所有页面都隐藏了，或标成了只给别的版本看");
     const parsed = validateDocument(flat.doc as JsonObject);
     size = [parsed.width * SCALE, parsed.height * SCALE];
@@ -251,7 +254,7 @@ export async function assemble(deck: Deck, cut: Cut | null, showing = true, read
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
   const { pages: _pages, notes: _notes, sections: _sections, ...shared } = config;
   const frame = sha1(JSON.stringify([{ ...shared, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
-  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame }];
+  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame, held }];
 }
 
 function audiencesIn(deck: Deck): Set<string> {
@@ -278,7 +281,11 @@ function skeletonVersion(root: string): string {
   return existsSync(file) ? readFileSync(file, "utf8").trim() : "dev";
 }
 
-const notesInside = (name: string, { withNotes, notes }: Info) => (withNotes && notes.size ? `${carriesNotes(name)}。网页里按 N 就能看到讲稿` : null);
+function oursOf(deck: Deck, name: string, { view, withNotes, notes, held }: Info): string | null {
+  if (withNotes && notes.size) return `${carriesNotes(name)}。网页里按 N 就能看到讲稿`;
+  const all = [...held.values()].reduce(heldToo);
+  return oursInside(deck.config.versions, view ? all : everyLayer(all));
+}
 
 function report(deck: Deck, name: string, out: string, info: Info, say: (line: string) => void): void {
   const langs = deck.langs, shownNames = info.pages.map(p => p.name);
@@ -295,11 +302,9 @@ function report(deck: Deck, name: string, out: string, info: Info, say: (line: s
   for (const a of [...audiencesIn(deck)].filter(a => !known.has(a)).sort(byCodePoint)) {
     say(`注意，稿子里标了 "for": ["${a}"]，但没有哪个版本是给 ${a} 看的，这些内容哪个版本都不出现`);
   }
-  if (info.withNotes) {
-    say(`讲者备注：${info.notes.size} 页有` + (info.notes.size < shownNames.length ? "，没写的：" + shownNames.filter(n => !info.notes.has(n)).join("  ") : ""));
-    const ours = notesInside(name, info);
-    if (ours) say(`注意，${ours}`);
-  }
+  if (info.withNotes) say(`讲者备注：${info.notes.size} 页有` + (info.notes.size < shownNames.length ? "，没写的：" + shownNames.filter(n => !info.notes.has(n)).join("  ") : ""));
+  const ours = oursOf(deck, name, info);
+  if (ours) say(`注意，${ours}`);
   say("页号：" + info.pages.map((p, k) => `${k + 1}=${p.name}` + (p.hidden ? "（隐藏）" : "")).join("  "));
   for (const w of [...info.warnings, ...chartProblems(deck), ...linkProblems(deck)]) say("注意，" + w);
   const here = new Set(deck.pages.map(p => p.name));
@@ -353,7 +358,7 @@ async function put(deck: Deck, view: Cut | null, name: string, say: (line: strin
 
 export async function web(deck: Deck, view: Cut, say: (line: string) => void): Promise<Made> {
   const name = outputName(deck.root, deck.config, view.file), info = await put(deck, view, name, say);
-  return { file: join(deck.root, name), ours: notesInside(name, info), warnings: info.warnings };
+  return { file: join(deck.root, name), ours: oursOf(deck, name, info), warnings: info.warnings };
 }
 
 export async function build(root: string, say: (line: string) => void = line => console.log(line), keptAt = KEPT_AT_BUILD): Promise<{ deck: Deck; info: Info; written: string[] }> {

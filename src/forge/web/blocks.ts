@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { readEnter, readStep } from "../../pptx/animation.ts";
+import { readBuild, readEnter, readStep } from "../../pptx/animation.ts";
 import { PRESETS } from "../../pptx/blocks/presets.ts";
 import { parseSvgPath, type Segment } from "../../pptx/blocks/geometry.ts";
 import { leadsOut, recolor, resolve } from "../../pptx/blocks/image.ts";
@@ -103,7 +103,7 @@ function wrap(block: Block, kind: string, part: Part): string {
   if (step !== null) {
     attributes.push(`data-step="${step}"`, `data-enter="${enter?.kind ?? "fade"}"`);
     if (enter?.from) attributes.push(`data-from="${enter.from}"`);
-    if (block.build === "paragraph") attributes.push(`data-build="paragraph"`);
+    if (readBuild(block)) attributes.push(`data-build="paragraph"`);
   }
   const audience = block.for;
   if (Array.isArray(audience) && audience.length) attributes.push(`data-for="${escapeHtml(audience.join(" "))}"`);
