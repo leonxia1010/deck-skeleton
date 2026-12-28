@@ -1,7 +1,6 @@
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage');
-  var presenter = window.name === 'deck-pv:' + D.id;
   var NAME = 'deck-editor-name';
   var served = false, local = false, mode = false, sending = false;
   var cur = null;
@@ -1122,7 +1121,7 @@
     pages: { now: pagesNow, set: setPages, fresh: fresh, unsaved: unsavedOn, name: newName, noArchive: function () { return noArchive; } },
     audiences: audiences, mark: mark, split: split };
 
-  if (presenter) return;
+  if (D.presenter) return;
 
   document.addEventListener('click', function (e) {
     var body = e.target.closest && e.target.closest('#nt .nt-body');

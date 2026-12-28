@@ -1,7 +1,8 @@
 (function () {
   'use strict';
   var D = window.DECK, stage = document.getElementById('stage');
-  if (window.name === 'deck-pv:' + D.id) return;
+  D.presenter = window.name === 'deck-pv:' + D.id;
+  if (D.presenter) return;
   var Q = new URLSearchParams(location.search), PT_PER_PX = 0.5, startAt = location.hash;
   var view = 'show', cameFromEdit = false, sels = [], picked = [], pickedOn = null, anchor = null, tab = 0, lastList = null, tipTimer, state = { unsaved: 0, failed: 0, pages: {} };
   function $(id) { return document.getElementById(id); }
