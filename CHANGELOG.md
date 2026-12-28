@@ -35,7 +35,7 @@
 
 另外修掉 2 处，不在那张单子上（forge 版），都是逐项出现的动效转成 PPTX 以后和 PowerPoint 自己的写法不一样：
 
-- 「擦出来」（`wipe`、`wipe-left` 这几种）在 PowerPoint 里方向是反的：写的是从左边擦出来，放出来是从右边。网页一直是对的。现在 PPTX 里写的方向和 PowerPoint 自己写的一样。
+- 「擦出来」（`wipe`、`wipe-left` 这几种）在 PowerPoint 里方向是反的：写的是从左边擦出来，放出来是从右边。网页上没转过、没翻过的块，方向一直是对的。现在 PPTX 里写的方向和 PowerPoint 自己写的一样。
 - 「放大」（`zoom`）改宽和高的两个动作多写了一个属性（`additive="base"`）。PowerPoint 只在飞入挪位置时写它，放大不写。现在去掉了。多写的时候 PowerPoint 放出来有没有差别，没验过。
 
 查了没改的 1 条：只有表情符号的一行，LibreOffice 比网页少排一个。查不到 PowerPoint 的做法，网页这边没有要改的。
