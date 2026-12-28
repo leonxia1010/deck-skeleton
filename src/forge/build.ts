@@ -12,7 +12,7 @@ import { sha1 } from "../deck/serve.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { keep, treeNow } from "./archive.ts";
-import { carriesNotes, type Held, heldToo, oursInside } from "./audience.ts";
+import { carriesNotes, everyLayer, type Held, heldToo, oursInside } from "./audience.ts";
 import { type Audience, DECK_FILE, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, pageFiles, saveIds } from "./deck.ts";
 import type { Part } from "./edit.ts";
 import { effectFiles, effectsOf } from "./effects.ts";
@@ -275,7 +275,11 @@ function skeletonVersion(root: string): string {
   return existsSync(file) ? readFileSync(file, "utf8").trim() : "dev";
 }
 
-const oursOf = (deck: Deck, name: string, { withNotes, notes, held }: Info) => (withNotes && notes.size ? `${carriesNotes(name)}。网页里按 N 就能看到讲稿` : oursInside(deck.config.versions, [...held.values()].reduce(heldToo)));
+function oursOf(deck: Deck, name: string, { view, withNotes, notes, held }: Info): string | null {
+  if (withNotes && notes.size) return `${carriesNotes(name)}。网页里按 N 就能看到讲稿`;
+  const all = [...held.values()].reduce(heldToo);
+  return oursInside(deck.config.versions, view ? all : everyLayer(all));
+}
 
 function report(deck: Deck, name: string, out: string, info: Info, say: (line: string) => void): void {
   const langs = deck.langs, shownNames = info.pages.map(p => p.name);
