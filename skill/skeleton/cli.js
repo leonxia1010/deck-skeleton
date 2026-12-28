@@ -24370,14 +24370,14 @@ function setParagraphs(body, text) {
 class Presentation {
   pkg;
   part;
-  converted;
+  convert;
   slides = [];
-  constructor(pkg, part, converted) {
+  constructor(pkg, part, convert) {
     this.pkg = pkg;
     this.part = part;
-    this.converted = converted;
+    this.convert = convert;
   }
-  static open(bytes, path, converted = []) {
+  static open(bytes, path, convert = () => null) {
     const pkg = Package.open(bytes);
     const part = pkg.related("/", REL.officeDocument)[0];
     if (part === undefined)
@@ -24385,7 +24385,7 @@ class Presentation {
     const type = pkg.contentType(part);
     if (!MAIN_TYPES.includes(type))
       throw new ValueError(`file '${path}' is not a PowerPoint file, content type is '${type}'`);
-    return new Presentation(pkg, part, converted);
+    return new Presentation(pkg, part, convert);
   }
   get root() {
     return this.pkg.xml(this.part).documentElement;
@@ -28058,10 +28058,10 @@ function shapeOf(node) {
 import { readFileSync as readFileSync14 } from "fs";
 var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
 var BLANK_LAYOUT_INDEX = 6;
-function openTemplate(path, converted = []) {
+function openTemplate(path, convert) {
   let presentation;
   try {
-    presentation = Presentation.open(readFileSync14(path), path, converted);
+    presentation = Presentation.open(readFileSync14(path), path, convert);
   } catch (error) {
     throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
