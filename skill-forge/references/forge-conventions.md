@@ -515,7 +515,7 @@ bun skeleton/cli.js import-template assets/tpl/模板.pptx
 - 图片存进 `assets/master/`。模板用图片做底的，写成那一层的 `bg_image`。画布大小、主题色、主题字体一起抄进 `deck.forge`。
 - 模板里的 TIFF、EMF、WMF 图片和底图转成 PNG 再存，裁剪和透明照旧，图片上的阴影、发光、倒影、双色调这类效果和别的图片一样不搬。`deck.forge` 的 `converted` 记着导入时会转哪几种图片，现在是 `["tiff", "emf", "wmf"]`，没装 LibreOffice 也写这三样。没有这一项、或者里面没写某一种的，是以前导入的稿子，那一种在里面还是原件或没搬的底图，转 PPTX 时照样保留；要换成图片，再跑一次 `import-template`，加 `--replace`。`converted` 和 `from` 一样别手改。
 - EMF、WMF 是画图命令存成的图（公司标志常见），用本机的 LibreOffice 画成长边 2048 像素的 PNG，透明的地方照样透明。开始之前写明有几张、大约要多久。这时按 Ctrl+C 停掉，什么都没写。
-  - 里面的字用导入这台电脑上的字体画。缺字体的，字形和字宽会和原稿不一样，导入以后打开看一眼。
+  - 里面的字用导入这台电脑上的字体画。缺字体的，字形和字宽会和原稿不一样。导入以后在网页上把这些图看一眼，标志尤其要看：PPTX 里放的是原图，那里看着对，不等于网页和 PDF 用的这张 PNG 也对。
   - 不用 LibreOffice 也搬得过来的只有两种：本来就是 PNG、JPEG 只是名字叫 emf、wmf 的；EMF 里用 EMF+ 记录存着一张铺满整幅、没压缩的带透明位图，别的什么都没画的。其余的都要 LibreOffice 画，包括用别的写法装着一张位图的。
   - 没装 LibreOffice，或者它没出图：照样导入，这些图还是原件或没搬的底图，清单末尾写有几张。装好以后再导入一次就会搬，用 `import-template` 的要加 `--replace`。
   - 原来的 EMF、WMF 也存进稿子，和 PNG 放在一起，名字一样，扩展名是 `.emf` 或 `.wmf`。图片块上写着 `"vector": {"file": "assets/master/3fa2b1c4d5e6.emf", "of": "9a8b7c6d5e4f"}`：`file` 是原图，`of` 是那张 PNG 内容的 SHA-256 的前 12 位。这一项是导入时写的，别手改。
