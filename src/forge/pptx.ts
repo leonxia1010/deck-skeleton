@@ -4,7 +4,7 @@ import { exportName, versionName } from "../deck/config.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import { renderDocument } from "../pptx/renderer.ts";
 import type { JsonObject } from "../pptx/schema.ts";
-import { carriesNotes, oursInside } from "./audience.ts";
+import { carriesNotes, everyLayer, oursInside } from "./audience.ts";
 import { applyBaselines, markBaselines } from "./baseline.ts";
 import type { Deck, Raw } from "./deck.ts";
 import { type Cut, flatten } from "./flatten.ts";
@@ -17,7 +17,7 @@ export async function pptx(deck: Deck, view: Cut, langs: readonly string[], say:
   for (const m of web) say("转 PPTX 时注意，" + m);
   const asIs = template ? untouched(deck, template) : [];
   return langs.map(lang => {
-    const { doc } = flatten(deck, lang, view);
+    const { doc, held } = flatten(deck, lang, view);
     if (template) {
       doc.template = template;
       const layouts = doc.layouts as Record<string, Raw>;
@@ -28,7 +28,7 @@ export async function pptx(deck: Deck, view: Cut, langs: readonly string[], say:
     else outTo(root, file);
     const { warnings } = renderDocument(validateDocument(markBaselines(doc) as JsonObject), file, root, assetDirs, root);
     applyBaselines(file);
-    const panels = doc.panels as JsonObject[], memos = panels.filter(p => p.memo).length, ours = memos ? carriesNotes(basename(file)) : oursInside(deck.config.versions, view.audience);
+    const panels = doc.panels as JsonObject[], memos = panels.filter(p => p.memo).length, ours = memos ? carriesNotes(basename(file)) : oursInside(deck.config.versions, everyLayer(held));
     say(`已转好 ${file}：${panels.length} 页（${lang}）`);
     say(`版本：${versionName(view.id, view.name)}`);
     if (ours) say(memos ? `讲稿：${memos} 页放进了备注。${ours}` : `注意，${ours}`);

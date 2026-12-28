@@ -12,7 +12,7 @@ import { sha1 } from "../deck/serve.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
 import { keep, treeNow } from "./archive.ts";
-import { carriesNotes, oursInside } from "./audience.ts";
+import { carriesNotes, everyLayer, type Held, heldToo, oursInside } from "./audience.ts";
 import { type Audience, DECK_FILE, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, pageFiles, saveIds } from "./deck.ts";
 import type { Part } from "./edit.ts";
 import { effectFiles, effectsOf } from "./effects.ts";
@@ -34,7 +34,7 @@ import { readyWeb, webSources } from "./webblock.ts";
 export type Listing = { id: string; name: Version["name"]; audience: string; notes: string | false; count: number; body: string; same: string };
 export type Info = {
   view: Cut | null; pages: Page[]; notes: Map<string, Map<string, string>>; withNotes: boolean;
-  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number]; web: Record<string, string>; frame: string;
+  byLang: Map<string, string[]>; versions: Listing[]; warnings: string[]; fonts: string; leftOut: string[]; size: [number, number]; web: Record<string, string>; frame: string; held: Map<string, Held>;
 };
 
 const BUNDLED = basename(import.meta.dir) === "skeleton";
@@ -193,10 +193,12 @@ export async function assemble(deck: Deck, cut: Cut | null, showing = true, read
   const cfg = deck.config, root = deck.root;
   const final = view !== null;
   const byLang = new Map<string, string[]>(), warnings = await ready(deck);
+  const held = new Map<string, Held>();
   let css = "", pages: Page[] = [], size: [number, number] = [0, 0];
   for (const lang of deck.langs) {
     const flat = flatten(deck, lang, view);
     pages = flat.pages;
+    held.set(lang, flat.held);
     if (!pages.length) throw new DeckError("这一版里一页都没有：所有页面都隐藏了，或标成了只给别的版本看");
     const parsed = validateDocument(flat.doc as JsonObject);
     size = [parsed.width * SCALE, parsed.height * SCALE];
@@ -246,7 +248,7 @@ export async function assemble(deck: Deck, cut: Cut | null, showing = true, read
   const leftOut = deck.pages.filter(p => !p.hidden && !names.has(p.name)).map(p => p.name);
   const { pages: _pages, notes: _notes, sections: _sections, ...shared } = config;
   const frame = sha1(JSON.stringify([{ ...shared, versions: versions.map(({ id, name, audience, notes }) => ({ id, name, audience, notes })) }, cfg.favicon, own, effects]));
-  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame }];
+  return [out, { view, pages, notes, withNotes, byLang, versions, warnings, fonts, leftOut, size, web, frame, held }];
 }
 
 function audiencesIn(deck: Deck): Set<string> {
@@ -273,7 +275,11 @@ function skeletonVersion(root: string): string {
   return existsSync(file) ? readFileSync(file, "utf8").trim() : "dev";
 }
 
-const oursOf = (deck: Deck, name: string, { withNotes, notes, view }: Info) => (withNotes && notes.size ? `${carriesNotes(name)}。网页里按 N 就能看到讲稿` : view && oursInside(deck.config.versions, view.audience));
+function oursOf(deck: Deck, name: string, { view, withNotes, notes, held }: Info): string | null {
+  if (withNotes && notes.size) return `${carriesNotes(name)}。网页里按 N 就能看到讲稿`;
+  const all = [...held.values()].reduce(heldToo);
+  return oursInside(deck.config.versions, view ? all : everyLayer(all));
+}
 
 function report(deck: Deck, name: string, out: string, info: Info, say: (line: string) => void): void {
   const langs = deck.langs, shownNames = info.pages.map(p => p.name);

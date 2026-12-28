@@ -119,46 +119,163 @@ test.skipIf(!hasChrome())("对内版转 PDF：说清讲稿不进 PDF，照它给
   expect(done.out).toContain("要带讲稿的用 pptx --version internal");
 });
 
-test.skipIf(!hasChrome())("转 PDF 的提醒看这一版给谁看，不看人群叫什么名字：给客户的不提醒，只给自己人的提醒", () => {
-  const dir = deck(), OURS = "这一份带着只给自己人的内容，不要发给客户";
-  const warns = (vid: string) => {
-    const done = forge(dir, "pdf", "--version", vid, "--lang", "zh");
-    expect([vid, done.code, done.err]).toEqual([vid, 0, ""]);
-    return done.out.includes(OURS);
-  };
-  writeFileSync(join(dir, "deck.json"), JSON.stringify({ versions: { client: { name: "客户", audience: "client", notes: false }, talk: { name: "讲者", audience: "client", notes: "team" }, team: { name: "团队", audience: "team", notes: "team" } } }));
-  expect([warns("client"), warns("talk"), warns("team")]).toEqual([false, false, true]);
-  writeFileSync(join(dir, "deck.json"), JSON.stringify({ versions: { external: { audience: "external" }, internal: { audience: "internal" } } }));
-  expect([warns("external"), warns("internal")]).toEqual([false, true]);
+const versions = (dir: string, versions: object) => writeFileSync(join(dir, "deck.json"), JSON.stringify({ versions }));
+const onPlan = (dir: string, extra: readonly object[], notes: readonly object[] = []) =>
+  writeFileSync(join(dir, "pages", "01-plan.forge"), JSON.stringify({ zh: { ...PAGE.zh, notes, blocks: [...PAGE.zh.blocks, ...extra] }, en: { blocks: [...PAGE.en.blocks, ...extra] } }));
+const marked = (who: readonly string[]) => ({ id: "only", rect: "", bbox: [300, 120, 200, 100], for: who });
+const PARKED = { id: "memo", tbox: "别忘了问预算", bbox: [1000, 100, 300, 40] };
+const notForClient = (who: string) => `注意，这一份带着只给${who}看的内容，不要发给客户`;
+function reminded(dir: string, command: string, ...args: string[]): string[] {
+  const done = forge(dir, command, ...args);
+  expect([command, ...args, done.code, done.err]).toEqual([command, ...args, 0, ""]);
+  return done.out.split("\n").filter(line => /不要发给|只给自己人/.test(line));
+}
+
+test("提醒看这一份里有没有不给客户看的内容：对内版里一样对内的都没有就不提醒，有一块只给对内看才提醒，对外版不提醒", () => {
+  const dir = deck();
+  onPlan(dir, []);
+  expect([reminded(dir, "pptx", "--lang", "zh", "--version", "internal"), reminded(dir, "build", "--version", "internal")]).toEqual([[], []]);
+  onPlan(dir, [marked(["internal"])]);
+  expect([reminded(dir, "pptx", "--lang", "zh", "--version", "internal"), reminded(dir, "build", "--version", "internal")]).toEqual([[notForClient("对内")], [notForClient("对内")]]);
+  expect([reminded(dir, "pptx", "--lang", "zh"), reminded(dir, "build", "--final")]).toEqual([[], []]);
 });
 
-test.skipIf(!hasChrome())("对内的那一版改了名、又关了讲稿：转 PDF 照样提醒不要发给客户，对外版不提醒", () => {
+test("给第三类人的版本：里面没有不给客户看的内容就不提醒；有只给他们看的块，说出是给谁的", () => {
   const dir = deck();
-  writeFileSync(join(dir, "deck.json"), JSON.stringify({ versions: { external: { name: "对外", audience: "external", notes: false }, team: { name: "团队", audience: "team", notes: false } } }));
-  const warned = ["external", "team"].map(vid => {
-    const done = forge(dir, "pdf", "--version", vid, "--lang", "zh");
-    expect([vid, done.code, done.err]).toEqual([vid, 0, ""]);
-    return done.out.includes("这一份带着只给自己人的内容，不要发给客户");
-  });
-  expect(warned).toEqual([false, true]);
+  versions(dir, { external: { name: "对外", audience: "external", notes: false }, partner: { name: "合作方", audience: "partner", notes: false } });
+  onPlan(dir, []);
+  expect([reminded(dir, "pptx", "--lang", "zh", "--version", "partner"), reminded(dir, "build", "--version", "partner")]).toEqual([[], []]);
+  onPlan(dir, [marked(["partner"])]);
+  expect([reminded(dir, "pptx", "--lang", "zh", "--version", "partner"), reminded(dir, "build", "--version", "partner")]).toEqual([[notForClient("合作方")], [notForClient("合作方")]]);
 });
 
-test("对内的那一版改了名、又关了讲稿：转 PPTX、拼这一版的网页照样提醒不要发给客户，对外版不提醒", () => {
+test("版本配了带讲稿、稿子里一句讲稿都没写：这一份里没有讲稿，不提醒", () => {
   const dir = deck();
-  writeFileSync(join(dir, "deck.json"), JSON.stringify({ versions: { external: { name: "对外", audience: "external", notes: false }, team: { name: "团队", audience: "team", notes: false } } }));
-  const warned = (...command: [string, ...string[]]) => ["external", "team"].map(vid => {
-    const done = forge(dir, ...command, "--version", vid);
-    expect([vid, done.code, done.err]).toEqual([vid, 0, ""]);
-    return done.out.includes("注意，这一份带着只给自己人的内容，不要发给客户\n");
-  });
-  expect([warned("pptx", "--lang", "zh"), warned("build")]).toEqual([[false, true], [false, true]]);
+  versions(dir, { external: { audience: "external", notes: "external" }, internal: { audience: "internal", notes: "internal" } });
+  onPlan(dir, []);
+  expect([reminded(dir, "pptx", "--lang", "zh"), reminded(dir, "build", "--final"), reminded(dir, "pptx", "--lang", "zh", "--version", "internal")]).toEqual([[], [], []]);
 });
 
-test("带着讲稿的那一份只说讲稿那一句，不再多说一句只给自己人", () => {
+test("稿子里没有叫 external 的版本：带着只给团队看的块的那一版照样提醒，说的是不要发给别人；给客户的那一版不提醒", () => {
+  const dir = deck(), ours = "注意，这一份带着只给团队看的内容，不要发给别人";
+  versions(dir, { client: { name: "客户", audience: "client", notes: false }, team: { name: "团队", audience: "team", notes: false } });
+  onPlan(dir, [marked(["team"])]);
+  expect([reminded(dir, "pptx", "--lang", "zh", "--version", "team"), reminded(dir, "build", "--version", "team")]).toEqual([[ours], [ours]]);
+  expect([reminded(dir, "pptx", "--lang", "zh", "--version", "client"), reminded(dir, "build", "--version", "client")]).toEqual([[], []]);
+});
+
+test("带讲稿的 PPTX 里一句讲稿都没有、但带着放在页面外面的块：提醒；不带讲稿的那一份和拼出的网页里没有这一块，不提醒", () => {
+  const dir = deck(), stem = dir.split("/").pop()!;
+  const inside = (name: string) => Object.values(unzipSync(readFileSync(join(dir, name)))).some(part => strFromU8(part).includes(PARKED.tbox));
+  onPlan(dir, [PARKED]);
+  expect([reminded(dir, "pptx", "--lang", "zh", "--with-notes"), inside(`${stem}-with-notes.pptx`)]).toEqual([["注意，这一份带着放在页面外面的东西，不要发给客户"], true]);
+  expect([reminded(dir, "pptx", "--lang", "zh"), inside(`${stem}.pptx`)]).toEqual([[], false]);
+  expect([reminded(dir, "build", "--with-notes"), readFileSync(join(dir, `${stem}-with-notes.html`), "utf8").includes(PARKED.tbox)]).toEqual([[], false]);
+});
+
+test("工作版 index.html：带着只给对内看的块、放在页面外面的东西、隐藏的页，带了哪几样就说哪几样；一样都没有不提醒", () => {
   const dir = deck();
-  const [pptx, page] = [forge(dir, "pptx", "--version", "internal", "--lang", "zh"), forge(dir, "build", "--version", "internal")];
-  expect([pptx.code, page.code]).toEqual([0, 0]);
-  expect([pptx.out, page.out].map(out => [out.includes("里带着讲稿，只给自己人"), out.includes("这一份带着只给自己人的内容")])).toEqual([[true, false], [true, false]]);
+  onPlan(dir, []);
+  expect(reminded(dir, "build")).toEqual([]);
+  onPlan(dir, [marked(["internal"])]);
+  expect(reminded(dir, "build")).toEqual([notForClient("对内")]);
+  onPlan(dir, [marked(["internal"]), PARKED]);
+  writeFileSync(join(dir, "pages", "02-old.forge"), JSON.stringify({ hidden: true, zh: { blocks: [] }, en: { blocks: [] } }));
+  expect(reminded(dir, "build")).toEqual(["注意，这一份带着只给对内看的内容、放在页面外面的东西、隐藏的页，不要发给客户"]);
+});
+
+test("一块同时给对外和对内看不算；一组块整组只给对内看算；整页只给对内看也算", () => {
+  const dir = deck(), internal = () => reminded(dir, "pptx", "--lang", "zh", "--version", "internal");
+  onPlan(dir, [marked(["external", "internal"])]);
+  expect(internal()).toEqual([]);
+  onPlan(dir, [{ id: "set", for: ["internal"], group: [{ id: "in", rect: "", bbox: [300, 120, 200, 100] }] }]);
+  expect(internal()).toEqual([notForClient("对内")]);
+  onPlan(dir, []);
+  writeFileSync(join(dir, "pages", "02-team.forge"), JSON.stringify({ for: ["internal"], zh: { blocks: [] }, en: { blocks: [] } }));
+  expect([internal(), reminded(dir, "pptx", "--lang", "zh")]).toEqual([[notForClient("对内")], []]);
+});
+
+test("一块只给对内看、又放在页面外面：对内版的网页里没有它，不提醒；对内版的 PPTX 里有它，两样都说", () => {
+  const dir = deck(), stem = dir.split("/").pop()!;
+  onPlan(dir, [{ ...PARKED, for: ["internal"] }]);
+  expect([reminded(dir, "build", "--version", "internal"), readFileSync(join(dir, `${stem}-internal.html`), "utf8").includes(PARKED.tbox)]).toEqual([[], false]);
+  expect(reminded(dir, "pptx", "--lang", "zh", "--version", "internal")).toEqual(["注意，这一份带着只给对内看的内容、放在页面外面的东西，不要发给客户"]);
+});
+
+const onlyEnglish = (dir: string, extra: readonly object[]) =>
+  writeFileSync(join(dir, "pages", "01-plan.forge"), JSON.stringify({ zh: { ...PAGE.zh, notes: [] }, en: { blocks: [...PAGE.en.blocks, ...extra] } }));
+
+test("只有英文那一面有只给对内看的块：中文的 PPTX 不提醒，英文的提醒；装着两种语言的网页提醒", () => {
+  const dir = deck();
+  onlyEnglish(dir, [marked(["internal"])]);
+  expect([reminded(dir, "pptx", "--lang", "zh", "--version", "internal"), reminded(dir, "pptx", "--lang", "en", "--version", "internal"), reminded(dir, "build", "--version", "internal")]).toEqual([[], [notForClient("对内")], [notForClient("对内")]]);
+});
+
+test("母版、版式里只给对内看的块：这一版的网页只带页面用到的那几层，没有一页用到就不提醒；PPTX 和工作版每一层都带着，照样提醒", () => {
+  const dir = deck(), ours = [{ id: "stamp", tbox: "内部稿", bbox: [700, 20, 200, 30], for: ["internal"] }], said = [notForClient("对内")];
+  const layers = (more: object) => writeFileSync(join(dir, "deck.forge"), JSON.stringify({ ...DECK, ...more }));
+  const page = (top: object) => writeFileSync(join(dir, "pages", "01-plan.forge"), JSON.stringify({ ...top, zh: { ...PAGE.zh, notes: [] }, en: PAGE.en }));
+  const lines = () => [reminded(dir, "build", "--version", "internal"), reminded(dir, "pptx", "--lang", "zh", "--version", "internal"), reminded(dir, "build")];
+  layers({ layouts: { inner: { zh: ours, en: ours } } });
+  page({});
+  expect(lines()).toEqual([[], said, said]);
+  page({ layout: "inner" });
+  expect(lines()).toEqual([said, said, said]);
+  page({ layout: "inner", master: false });
+  expect(lines()).toEqual([[], said, said]);
+  layers({ master: { zh: ours, en: ours }, layouts: { bare: { master: false, zh: [], en: [] } } });
+  page({ layout: "bare" });
+  expect(lines()).toEqual([[], said, said]);
+  page({});
+  expect(lines()).toEqual([said, said, said]);
+  layers({ master: { zh: ours, en: ours }, layouts: { plain: { zh: [], en: [] } } });
+  page({ layout: "plain" });
+  expect(lines()).toEqual([said, said, said]);
+  page({ layout: "plain", master: false });
+  expect(lines()).toEqual([[], said, said]);
+});
+
+test("只给对内看的一组里只有给对外看的块：对内版里这一组是空的，不提醒；工作版里组和块都在，提醒", () => {
+  const dir = deck();
+  onPlan(dir, [{ id: "wrap", for: ["internal"], group: [{ id: "inner", rect: "", bbox: [300, 120, 200, 100], for: ["external"] }] }]);
+  expect([reminded(dir, "pptx", "--lang", "zh", "--version", "internal"), reminded(dir, "build", "--version", "internal"), reminded(dir, "build")]).toEqual([[], [], [notForClient("对内")]]);
+});
+
+test("带着讲稿的那一份只说讲稿那一句，里面还有只给对内看的块也不再多说一句", () => {
+  const dir = deck(), stem = dir.split("/").pop()!;
+  onPlan(dir, [marked(["internal"])], PAGE.zh.notes);
+  expect([reminded(dir, "pptx", "--lang", "zh", "--version", "internal"), reminded(dir, "build", "--version", "internal")]).toEqual([
+    [`讲稿：1 页放进了备注。${stem}-internal.pptx 里带着讲稿，只给自己人。发给客户的用不带讲稿的对外版`],
+    [`注意，${stem}-internal.html 里带着讲稿，只给自己人。发给客户的用不带讲稿的对外版。网页里按 N 就能看到讲稿`],
+  ]);
+});
+
+function remindedOnPdf(dir: string, ...args: string[]): [lang: string, said: string[]][] {
+  const done = forge(dir, "pdf", ...args), made: [string, string[]][] = [];
+  expect([...args, done.code, done.err]).toEqual([...args, 0, ""]);
+  for (const line of done.out.split("\n")) {
+    const lang = /^已转好 .+（(\w+)）$/.exec(line)?.[1];
+    if (lang) made.push([lang, []]);
+    else if (/不要发给|只给自己人/.test(line)) made.at(-1)![1].push(line);
+  }
+  return made;
+}
+
+test.skipIf(!hasChrome())("转 PDF：这一版里有不给客户看的块才提醒；哪种语言那一面有，才在哪种语言的 PDF 上提醒", () => {
+  const dir = deck();
+  onPlan(dir, []);
+  expect(remindedOnPdf(dir, "--version", "internal")).toEqual([["zh", []], ["en", []]]);
+  onPlan(dir, [marked(["internal"])]);
+  expect(remindedOnPdf(dir)).toEqual([["zh", []], ["en", []]]);
+  onlyEnglish(dir, [marked(["internal"])]);
+  expect(remindedOnPdf(dir, "--version", "internal")).toEqual([["zh", []], ["en", [notForClient("对内")]]]);
+});
+
+test.skipIf(!hasChrome())("转 PDF：稿子里没有叫 external 的版本，带着只给团队看的块的那一版提醒不要发给别人，给客户的那一版不提醒", () => {
+  const dir = deck();
+  versions(dir, { client: { name: "客户", audience: "client", notes: false }, team: { name: "团队", audience: "team", notes: "team" } });
+  onPlan(dir, [marked(["team"])]);
+  expect(["client", "team"].map(vid => remindedOnPdf(dir, "--lang", "zh", "--version", vid))).toEqual([[["zh", []]], [["zh", ["注意，这一份带着只给团队看的内容，不要发给别人"]]]]);
 });
 
 test("不加 --lang 每种语言出一个文件，对外版不带讲稿", () => {
