@@ -8,7 +8,7 @@ import { pageName } from "../deck/names.ts";
 import { Conflict } from "../deck/pages.ts";
 import { isPage, isText, swappedIn, textsIn } from "./archive.ts";
 import { DECK_FILE, type Raw } from "./deck.ts";
-import { apply, type Book, bookOf, type Change, type Doc, docFor, type History, historyIn, HISTORY, JOINABLE, onTop, pageIn, parseRaw, partOf, patchIn, renameIn, reseat, rewindSheet, sourceTexts, takeOut, touch, type Trails, trailsIn, unmarked, variantOf, vary } from "./edit.ts";
+import { apply, type Book, bookOf, type Change, copiedSheet, type Doc, docFor, type History, historyIn, HISTORY, JOINABLE, onTop, pageIn, parseRaw, partOf, patchIn, renameIn, reseat, rewindSheet, sourceTexts, takeOut, touch, type Trails, trailsIn, unmarked, variantOf, vary } from "./edit.ts";
 import { patchForge } from "./format.ts";
 import { numberedPages, placed } from "./pages.ts";
 import { cutOf, type Files, inverse, PAGE, type Patch, staysOn, type Touch, touchesOf, type Varied, wholeKeys } from "./patch.ts";
@@ -216,7 +216,7 @@ function replay(book: Book, c: Change, forward: boolean, trails?: Trails, alone?
     renameIn([deck, ...pages], was, now, c.rename.from, forward, null);
     return;
   }
-  if (c.sheet) return rewindSheet(deck, pages, c, forward, "");
+  if (c.sheet) return rewindSheet(deck, pages, forward && alone ? { ...c, sheet: { ...c.sheet, body: copiedSheet(book, c.sheet, alone) } } : c, forward, "");
   if (c.pages) {
     const marks: Patch = { touches: c.pages.marks ?? [], cuts: [] };
     touch(book, (forward ? marks : inverse(marks)).touches, quiet, trails);

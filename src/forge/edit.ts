@@ -962,8 +962,15 @@ function idsFree(deck: Doc, name: string, body: Raw, verb: string): void {
   }
 }
 
-function renewed(body: Raw, taken: Set<string>): Raw {
-  const made = new Map<string, string>();
+export function copiedSheet(book: Book, { of, body }: Sheet, alone: Book): Raw {
+  const source = of === undefined ? undefined : layoutMap(alone.get("")!)[of];
+  if (!isRaw(source)) return body;
+  const ids = idsIn(body), taken = new Set([...ids, ...[...book.values()].flatMap(doc => (doc.key ? doc.langs.map(l => ({ [l]: blocksOf(doc.raw, doc.part, l) })) : [doc.raw.master, ...Object.values(layoutMap(doc))])).flatMap(idsIn)]);
+  const { from: _, ...copy } = renewed(source, taken, new Map(ids.map(id => [id.replace(/_\d+$/, ""), id])));
+  return body.from === undefined ? copy : { from: body.from, ...copy };
+}
+
+function renewed(body: Raw, taken: Set<string>, made = new Map<string, string>()): Raw {
   const rename = (id: string): string => {
     if (made.has(id)) return made.get(id)!;
     let n = 2;
