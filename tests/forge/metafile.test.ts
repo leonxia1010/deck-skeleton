@@ -507,6 +507,24 @@ describe("原图跟着图走", () => {
       expect(bytesOf(deck.dir, FILE)).toEqual(new Uint8Array(whole));
       expect(originals(deck.dir)).toBe(1);
     }, dir => (ownRepo(dir), held(dir))));
+
+  test("挪、裁、改透明度，原图还在；换一张图，两种语言的 vector 一起去掉，撤销一起回来；换成同一张不动它", () =>
+    Service.use(async deck => {
+      const both = () => LANGS.map(lang => deck.block(PAGE, lang, "logo")!);
+      await deck.change(PAGE, "bbox", { id: "logo", value: [50, 60, 160, 80] });
+      await deck.change(PAGE, "set", { id: "logo", key: "opacity", value: 0.5 });
+      await deck.change(PAGE, "set", { id: "logo", key: "corner_radius", value: 6 });
+      expect(both().map(b => [b.vector, b.bbox, b.opacity, b.clip?.corner_radius])).toEqual(Array(2).fill([vector, [50, 60, 160, 80], 0.5, 6]));
+      const before = deck.text(PAGE);
+      expect((await deck.change(PAGE, "image", { id: "logo", src: IMAGE })).status).toBe(200);
+      expect(both().map(b => b.vector)).toEqual([vector, vector]);
+      expect((await deck.change(PAGE, "image", { id: "logo", data: `data:image/png;base64,${png(200).toBase64()}`, name: "新标志.png" })).status).toBe(200);
+      expect(both().map(b => [b.image, "vector" in b])).toEqual(Array(2).fill(["assets/pages/新标志.png", false]));
+      expect((await deck.post("/api/undo")).status).toBe(200);
+      expect(deck.text(PAGE)).toBe(before);
+      expect((await deck.post("/api/redo")).status).toBe(200);
+      expect(both().map(b => "vector" in b)).toEqual([false, false]);
+    }, held));
 });
 
 describe("LibreOffice 出毛病", () => {
