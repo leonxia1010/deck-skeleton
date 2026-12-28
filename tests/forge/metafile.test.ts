@@ -467,6 +467,20 @@ describe("原来的 EMF、WMF 留着，PPTX 里还是它", () => {
     const media = (side: string) => readdirSync(work).filter(file => file.endsWith(`-${side}.pptx`)).map(file => unzipSync(readFileSync(join(work, file)))).flatMap(files => shownIn(files, Object.keys(files).find(part => /^ppt\/slideMasters\/[^/]+\.xml$/.test(part))!).map(({ media }) => extname(media)));
     expect([new Set(media("original")), new Set(media("imported"))]).toEqual([new Set([".emf"]), new Set([".png"])]);
   });
+
+  test("check 说哪一块的原图不在了；图换过的、原图在的，不说", () => {
+    const { dir } = templated(makeTemplate()), whole = emfPlus(BITMAP), of = digest(png(10));
+    mkdirSync(join(dir, "assets", "p"), { recursive: true });
+    for (const [name, bytes] of [["旧.png", png(10)], ["新.png", png(200)], ["真.emf", whole], ["假.emf", PNG]] as const) writeFileSync(join(dir, "assets", "p", name), bytes);
+    const at = (id: string, image: string, file: string) => ({ id, image: `assets/p/${image}.png`, vector: { file: `assets/p/${file}.emf`, of }, bbox: [10, 10, 80, 40] });
+    writeFileSync(join(dir, "pages", "01-a.forge"), JSON.stringify({ zh: { blocks: [at("a", "旧", "真"), { id: "g", group: [at("b", "旧", "没有")] }, at("c", "旧", "假"), at("d", "新", "没有")] } }));
+    const done = spawn([process.execPath, FORGE_CLI, "check"], dir, { ...process.env, SOFFICE: NO_OFFICE, CHROME: join(REPO, "tests", "fake-browser.ts"), EVALUATES: "[]" });
+    expect([done.code, done.err]).toEqual([0, ""]);
+    expect(done.out.split("\n").filter(line => line.includes("原图"))).toEqual([
+      "注意，第 1 页 a（zh）：块 b 的原图 assets/p/没有.emf 找不到，转 PPTX 时放的是 PNG",
+      "注意，第 1 页 a（zh）：块 c 的原图 assets/p/假.emf 不是 EMF、WMF 图片，转 PPTX 时放的是 PNG",
+    ]);
+  });
 });
 
 describe("原图跟着图走", () => {
