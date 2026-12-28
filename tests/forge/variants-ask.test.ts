@@ -913,6 +913,31 @@ describe("AI 干活时用户从存档退回：用户的归用户，AI 做的归 
     rmSync(join(deck.dir, "review", "ai", "kept"), { recursive: true, force: true });
     expect(reply(deck, ask)).toEqual([]);
   }, ownRepo), LONG);
+
+  const recordsIn = (deck: Service, ask: string) => join(deck.dir, "review", "ai", "kept", ask);
+  for (const [what, fileOf, text] of [
+    ["记那份存档的文件是没见过的写法", (_, then) => `${then}.json`, JSON.stringify({ ts: "2026-01-01T09:00:00.000Z", applied: [] })],
+    ["记那份存档的文件写坏了", (_, then) => `${then}.json`, "{ 写坏了"],
+    ["记最近一份存档的文件写坏了", () => "latest.json", "{ 写坏了"],
+    ["记用户改动的文件都是没见过的写法", (dir) => readdirSync(join(dir, "changes")).map(f => `changes/${f}`), "{}"],
+  ] as [string, (dir: string, then: string) => string | string[], string][]) for (const early of [true, false]) {
+    test(`${what}，用户${early ? "这以后才" : "先"}退回到那份存档：和没记过一样，回话、撤销都不变`, async () => {
+      const ends: unknown[] = [];
+      for (const spoil of [(path: string) => rmSync(path), (path: string) => writeFileSync(path, text)]) await Service.use(async deck => {
+        const ask = await taken(deck), damage = (then: string) => [fileOf(recordsIn(deck, ask), then)].flat().forEach(file => spoil(join(recordsIn(deck, ask), file)));
+        say(deck, STORES, "AI店");
+        await edits(deck, STORES, "sub", "用户头一次写的");
+        const then = await kept(deck);
+        await edits(deck, STORES, "sub", "用户第二次写的");
+        if (early) damage(then);
+        await back(deck, then, "stores");
+        if (!early) damage(then);
+        const lines = reply(deck, ask), { status, body } = await deck.post("/api/undo", { ask });
+        ends.push({ lines, status, error: body.error, files: read(deck) });
+      }, ownRepo);
+      expect(ends[1]).toEqual(ends[0]);
+    }, LONG);
+  }
 });
 
 describe("AI 干活时用户复制、粘贴：撤销以后和没有 AI、在同样两个时刻复制和粘贴同一块一样", () => {

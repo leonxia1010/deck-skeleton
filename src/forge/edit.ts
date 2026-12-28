@@ -77,7 +77,7 @@ const COPIED = object({ value: PASTED, ids: list(text) });
 const RENAMED = object({ was: text, from: maybe(json) });
 const TURNED_BACK = object({ id: text, said: text, patch: PATCH });
 const RESTORED = object({ id: text, ts: text, page: maybe(text), left: maybe(list(text)), patch: PATCH });
-const CHANGE = rule(
+export const CHANGE = rule(
   object({
     file: leaf(` ${DECK_FILE} 或 pages/某页.forge`, (v): v is string => typeof v === "string" && isSource(v)), layout: maybe(text),
     id: text, ts: text, by: text, op: oneOf(RECORDED), lang: text, block: text, steps: list(STEP), cuts: maybe(CUTS), batch: maybe(text), what: maybe(text), rename: maybe(RENAMED), sheet: maybe(SHEET), pages: maybe(PAGES), variants: maybe(VARIANT), copied: maybe(COPIED), ask: maybe(TURNED_BACK), restore: maybe(RESTORED), flaws: maybe(list(text)),
