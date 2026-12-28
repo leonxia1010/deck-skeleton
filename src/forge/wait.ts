@@ -186,8 +186,8 @@ function workOf(root: string, turn: Parameters<typeof around>[1]): Pick<Done, "p
   const { before, ts, by } = turn.take!;
   if (!before) return { left: [] };
   try {
-    const { finished, busy } = around(root, turn);
-    const now = snapshot(root), { patch, variants, own, left } = worked(before, now, ts, finished, busy, by!);
+    const { finished, busy, kept } = around(root, turn);
+    const now = snapshot(root), { patch, variants, own, left } = worked(root, before, now, ts, finished, busy, by!, kept);
     return { patch: { ...patch, ...(variants.length ? { variants } : {}), ...flawsTurned(flawsOf(stateOf(root, before)), flawsOf(stateOf(root, now))) }, ...(own.length ? { own } : {}), left };
   } catch (e) {
     if (!(e instanceof BrokenFile)) throw e;

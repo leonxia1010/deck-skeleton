@@ -11,13 +11,13 @@ import { pageName } from "../deck/names.ts";
 import { sha1 } from "../deck/serve.ts";
 import { validateDocument } from "../pptx/parser.ts";
 import type { JsonObject } from "../pptx/schema.ts";
-import { keep, treeNow } from "./archive.ts";
 import { carriesNotes, everyLayer, type Held, heldToo, oursInside } from "./audience.ts";
 import { type Audience, DECK_FILE, type Deck, layersOf, type Note, type Page, type Raw, loadDeck, pageFiles, saveIds } from "./deck.ts";
 import type { Part } from "./edit.ts";
 import { effectFiles, effectsOf } from "./effects.ts";
 import { flatten, shown, type Cut } from "./flatten.ts";
 import { drift, keptLine, requireImported } from "./import.ts";
+import { keepMoment, moment } from "./kept.ts";
 import type { Made } from "./order.ts";
 import { sectionsOf } from "./sections.ts";
 import { chartProblems } from "./stands.ts";
@@ -358,7 +358,7 @@ export async function web(deck: Deck, view: Cut, say: (line: string) => void): P
 export async function build(root: string, say: (line: string) => void = line => console.log(line), keptAt = KEPT_AT_BUILD): Promise<{ deck: Deck; info: Info; written: string[] }> {
   const deck = loadDeck(root);
   requireImported(deck);
-  const written = stampIds(deck, say), tree = whyUnavailable(root) ? null : archiving(say, () => treeNow(root)), info = await put(deck, null, "index.html", say);
-  if (tree && archiving(say, () => keep(root, tree, keptAt))) say("存档：源文件和上一份不一样，留了一份");
+  const written = stampIds(deck, say), seen = whyUnavailable(root) ? null : archiving(say, () => moment(root)), info = await put(deck, null, "index.html", say);
+  if (seen && archiving(say, () => keepMoment(root, seen, keptAt))) say("存档：源文件和上一份不一样，留了一份");
   return { deck, info, written };
 }
