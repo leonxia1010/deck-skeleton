@@ -185,7 +185,16 @@ export function untouched(deck: Deck, template: string): string[] {
       .map(([layout, from]) => [refKey(from), [true, ...(swapOn(presentation, layout.part) ? [false] : [])].map(mapped => layoutPiece(presentation, layout, from, theme, mapped)).filter(p => !p.repainted)]),
   );
   const same = (layer: Layer, p: Piece) => isDeepStrictEqual([layer.colorMap, layer.bg, layer.bgImage, layer.master, ...deck.langs.map(l => bareIds(layer.blocks.get(l)! as Raw[]))], [p.colorMap, p.bg, p.bgImage, p.master, ...deck.langs.map(() => bareIds(p.blocks))]);
-  return [...deck.layouts].flatMap(([name, layer]) => (layer.from && slots.get(refKey(layer.from))?.some(p => same(layer, p)) ? [name] : []));
+  const onDisk = (p: Piece) => [...p.images].every(([key, image]) => holds(deck.root, key, image));
+  return [...deck.layouts].flatMap(([name, layer]) => (layer.from && slots.get(refKey(layer.from))?.some(p => same(layer, p) && onDisk(p)) ? [name] : []));
+}
+
+function holds(root: string, key: string, { bytes }: LayerImage): boolean {
+  try {
+    return readFileSync(join(root, ...key.split("/"))).equals(Buffer.from(bytes));
+  } catch {
+    return false;
+  }
 }
 
 function pagesBeside(root: string): Page[] {
@@ -373,9 +382,10 @@ export async function importTemplate(root: string, given: string, replace: boole
   }
   keepIn(root, [...all.flatMap(piece => [...piece.images.keys()]), "deck.json", DECK_FILE, ...[...pages.keys()].map(file => `pages/${file}`)]);
   for (const piece of all) for (const [key, image] of piece.images) {
+    if (holds(root, key, image)) continue;
     const file = join(root, ...key.split("/"));
     mkdirSync(dirname(file), { recursive: true });
-    if (!existsSync(file) || !readFileSync(file).equals(Buffer.from(image.bytes))) writeFileSync(file, image.bytes);
+    writeFileSync(file, image.bytes);
   }
   if (!whole.equals(stored)) replaceFile(path, stored);
   raw.imported = mark;

@@ -344,16 +344,17 @@ describe("模板怎么导入的，转 PPTX 时就怎么读", () => {
     expect(now.layouts[BRAND].zh.filter((b: Raw) => b.keep === 71 || b.from === 71)).toMatchObject([{ from: 71, image: `assets/master/${digest(image)}.png`, bbox: box }]);
   });
 
-  test("转 PPTX 再读模板时，稿子里存着转好的图就不再转一遍；没存着就照旧转，读出来的一样", () => {
+  test("转 PPTX 再读模板时，用稿子里存着的那张转好的图，不再转一遍；这张图删了也不转，用到它的版式不再照模板留着", () => {
     const image = sample(), { dir, raw } = templated(nights()), deck = loadDeck(dir), template = join(dir, "base.pptx"), file = join(dir, "assets", "master", `${digest(image)}.png`);
+    const name = Object.keys(raw.layouts).find(name => name !== NIGHT && raw.layouts[name].zh.some((b: Raw) => b.from === 72))!;
     const converted = spyOn(raster, "tiffToPng");
     try {
-      const held = untouched(deck, template), times = converted.mock.calls.length;
+      const held = untouched(deck, template);
       rmSync(file);
       const again = untouched(deck, template);
-      expect([times, converted.mock.calls.length]).toEqual([0, 1]);
-      expect(held).toContain(Object.keys(raw.layouts).find(name => name !== NIGHT && raw.layouts[name].zh.some((b: Raw) => b.from === 72))!);
-      expect(again).toEqual(held);
+      expect(converted.mock.calls.length).toBe(0);
+      expect(held).toContain(name);
+      expect(again).toEqual(held.filter(kept => kept !== name));
     } finally {
       converted.mockRestore();
     }

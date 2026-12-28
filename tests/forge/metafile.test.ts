@@ -206,16 +206,16 @@ const branded = (name: string, bytes: Uint8Array): Uint8Array => editTemplate(ma
   [RELS(1)]: relate(embed("rId95", name)),
 }, media({ [name]: bytes }));
 
-const nights = (bytes: Uint8Array): Uint8Array => editTemplate(twoMasters(), {
+const nights = (bytes: Uint8Array, file = "p.emf"): Uint8Array => editTemplate(twoMasters(), {
   ...typed,
   [LAYOUT(12)]: text => text.replace(/<p:sp><p:nvSpPr><p:cNvPr id="40".*?<\/p:sp>/s, ""),
   [LAYOUT(6)]: insert(picture(71, "花边", [10, 300, 60, 30], "rId95")),
-  [RELS(6)]: relate(embed("rId95", "p.emf")),
+  [RELS(6)]: relate(embed("rId95", file)),
   [LAYOUT(1)]: ground("rId95"),
-  [RELS(1)]: relate(embed("rId95", "p.emf")),
+  [RELS(1)]: relate(embed("rId95", file)),
   [MASTER(2)]: insert(picture(72, "夜标", [600, 10, 60, 30], "rId95")),
-  [MASTER_RELS(2)]: relate(embed("rId95", "p.emf")),
-}, media({ "p.emf": bytes }));
+  [MASTER_RELS(2)]: relate(embed("rId95", file)),
+}, media({ [file]: bytes }));
 
 function templated(template: Uint8Array, soffice = NO_OFFICE): { dir: string; out: string; raw: Raw } {
   const dir = tempDir("forge-metafile-");
@@ -335,6 +335,27 @@ describe("模板怎么导入的，转 PPTX 时就怎么读", () => {
     const again = forge(dir, NO_OFFICE, "import-template", "base.pptx", "--replace");
     expect([again.code, again.err]).toEqual([0, ""]);
     expect(shown()).toEqual([digest(own)]);
+  });
+
+  test("只有占位符的版式没改过，稿子里它用的那张 PNG 被手换成了同名的另一张：PPTX 里它的底图、它所在的第二个母版上的标志，放的都是换上的那张；没换的时候照模板留着；文件删了，PPTX 里也没有这张图，并说哪个文件找不到；再导入一次，图从模板里补回来", () => {
+    const first = png(11), own = png(77), { dir, raw } = templated(nights(first, "p.png")), name = onNight(raw), held = `assets/master/${digest(first)}.png`;
+    expect(raw.layouts["Title Slide"].bg_image).toBe(held);
+    const shown = () => {
+      const { out, files } = written(dir), title = layoutIn(files, "Title Slide");
+      return {
+        ground: Object.values(targetsOf(files, title)).filter(part => part.startsWith("ppt/media/")).map(part => digest(files[part]!)),
+        mark: shownIn(files, layoutIn(files, name)).map(({ media }) => digest(files[media]!)),
+        missing: out.includes(`layouts/Title Slide: bg_image not found: "${held}"`),
+      };
+    };
+    expect(shown()).toEqual({ ground: [digest(first)], mark: [], missing: false });
+    writeFileSync(join(dir, held), own);
+    expect(shown()).toEqual({ ground: [digest(own)], mark: [digest(own)], missing: false });
+    rmSync(join(dir, held));
+    expect(shown()).toEqual({ ground: [], mark: [], missing: true });
+    const again = forge(dir, NO_OFFICE, "import-template", "base.pptx", "--replace");
+    expect([again.code, again.err]).toEqual([0, ""]);
+    expect(shown()).toEqual({ ground: [digest(first)], mark: [], missing: false });
   });
 });
 
