@@ -389,6 +389,13 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
     await chrome.call("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name, windowsVirtualKeyCode: code, ...(text && { text }) }, session);
     await chrome.call("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code }, session);
   }
+  async function typeAt(x: number, y: number): Promise<void> {
+    await until("输入框接到字", async () => {
+      await press(x, y);
+      await hitKey("a", 65, "a");
+      return run(`heard.some(h => /^a+$/.test(h))`);
+    });
+  }
   async function serving(dir: string, body: (base: string) => Promise<void>, late = 0): Promise<void> {
     const service = new ForgeService(dir);
     await service.start();
@@ -437,11 +444,7 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
     await open(built(deck([page(demo()), page()])));
     await until("活起来", () => heard("tick"));
     await press(200, 440);
-    await press(100, 220);
-    await until("输入框接到字", async () => {
-      await hitKey("a", 65, "a");
-      return run(`heard.some(h => /^a+$/.test(h))`);
-    });
+    await typeAt(100, 220);
     await hitKey("ArrowRight", 39);
     await Bun.sleep(200);
     expect(await at()).toBe("p1");
@@ -459,11 +462,7 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
     const source = `<!doctype html><meta charset="utf-8"><body><script>document.compatMode === "CSS1Compat" && parent.postMessage({ demo: "live" }, "*");</script>${body.replace("INSIDE", body.includes("<script>") ? JSON.stringify(inside) : inside)}</body>`;
     await open(built(deck([page(demo()), page()], { ...FILES, [HTML]: source })));
     await until("活起来", () => heard("live"));
-    await press(100, 220);
-    await until("输入框接到字", async () => {
-      await hitKey("a", 65, "a");
-      return run(`heard.some(h => /^a+$/.test(h))`);
-    });
+    await typeAt(100, 220);
     await hitKey("ArrowRight", 39);
     await Bun.sleep(200);
     expect(await at()).toBe("p1");
@@ -471,6 +470,20 @@ describe.skipIf(!hasChrome())("网页块在浏览器里", () => {
     await until("按钮接到点按", () => heard("hit"));
     await hitKey("ArrowRight", 39);
     await until("翻到下一页", async () => (await at()) === "p2");
+  });
+
+  test("翻走再翻回来，网页块刚重新活过来就点进去打字：输入框接得到字", async () => {
+    const source = `<!doctype html><meta charset="utf-8"><body><script>parent.postMessage({ demo: "live" }, "*");</script><input oninput="parent.postMessage({ demo: this.value }, '*')" style="position:absolute;left:0;top:200px;width:200px;height:40px"></body>`;
+    await open(built(deck([page(demo()), page()], { ...FILES, [HTML]: source })));
+    await until("活起来", () => heard("live"));
+    await key("ArrowRight");
+    await run(`heard.length = 0`);
+    await key("ArrowLeft");
+    await until("又活起来", () => heard("live"));
+    await typeAt(100, 220);
+    await hitKey("ArrowRight", 39);
+    await Bun.sleep(200);
+    expect(await at()).toBe("p1");
   });
 
   test("带 step 的网页块轮到它出来才活", async () => {
