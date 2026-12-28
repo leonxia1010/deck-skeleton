@@ -70,7 +70,7 @@ function* plusSteps(bytes: Uint8Array): Generator<Step> {
   const view = viewOf(bytes);
   for (let at = 0; at + 12 <= bytes.length; ) {
     const size = view.getUint32(at + 4, true), length = view.getUint32(at + 8, true);
-    if (size < 12 || at + 12 + length > bytes.length) return;
+    if (size < 12 + length || at + size > bytes.length) return;
     yield [view.getUint16(at, true), view.getUint16(at + 2, true), bytes.subarray(at + 12, at + 12 + length)];
     at += size;
   }

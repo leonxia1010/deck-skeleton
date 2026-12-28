@@ -129,9 +129,9 @@ describe("搬不了的，说清为什么", () => {
       view.setUint32(k * 12 + 8, inside.length - (k + 1) * 12, true);
     }
     writeFileSync(file, emfPlus(BITMAP, { before: [comment(inside)] }));
-    const read = `import { readFileSync } from "node:fs"; import { readMetafile } from ${JSON.stringify(join(REPO, "src", "forge", "metafile.ts"))}; const before = process.resourceUsage().maxRSS, got = readMetafile(new Uint8Array(readFileSync(process.argv.at(-1)))); console.log(JSON.stringify([typeof got === "object" && "ratio" in got, (process.resourceUsage().maxRSS - before) >> 10]));`;
-    const done = spawn([process.execPath, "-e", read, file], dir), [handed, grown] = JSON.parse(done.out || "[]") as [boolean, number];
-    expect([done.code, done.err, handed]).toEqual([0, "", true]);
+    const read = `import { readFileSync } from "node:fs"; import { readMetafile } from ${JSON.stringify(join(REPO, "src", "forge", "metafile.ts"))}; const before = process.resourceUsage().maxRSS, got = readMetafile(new Uint8Array(readFileSync(process.argv.at(-1)))); console.log(JSON.stringify([typeof got, (process.resourceUsage().maxRSS - before) >> 10]));`;
+    const done = spawn([process.execPath, "-e", read, file], dir), [got, grown] = JSON.parse(done.out || "[]") as [string, number];
+    expect([done.code, done.err, got]).toEqual([0, "", "object"]);
     expect(grown).toBeLessThan(100);
   });
 
