@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { asUri, Chrome, evaluate, openPage } from "../../src/deck/chrome.ts";
 import { ForgeService } from "../../src/forge/serve.ts";
 import { cleanUp, copyDemo, hasChrome, REPO, spawn, tempDir, until } from "../harness.ts";
+import { pixels } from "../png.ts";
 import { midReload, overviewSlides, presenterNextSlide, Ui } from "./ui.ts";
 
 const CLI = join(REPO, "src", "forge", "cli.ts");
@@ -47,6 +48,17 @@ function deck(pages: Record<string, unknown> = {}): string {
   for (const [file, page] of Object.entries(all)) writeFileSync(join(dir, "pages", file), JSON.stringify(page));
   return dir;
 }
+
+function entering(blocks: unknown[]): string {
+  const dir = tempDir("forge-motion-enter-");
+  mkdirSync(join(dir, "pages"));
+  writeFileSync(join(dir, "deck.json"), JSON.stringify({ title: "从哪边出来" }));
+  writeFileSync(join(dir, "deck.forge"), JSON.stringify({ schema: "deck.v1", width: 960, height: 540, langs: ["zh"], master: { zh: [] } }));
+  writeFileSync(join(dir, "pages", "01-enter.forge"), JSON.stringify({ zh: { blocks } }));
+  return dir;
+}
+const box = (id: string, bbox: number[], more: Record<string, unknown> = {}) => ({ id, rect: "", bbox, fill: "#accent1", ...more });
+const pair = (id: string, first: number[], second: number[], more: Record<string, unknown>) => ({ id, group: [box(`${id}1`, first), box(`${id}2`, second)], ...more });
 
 function slides(dir: string, lang: string): string[] {
   const out = join(dir, `${lang}.pptx`);
@@ -162,6 +174,21 @@ const HELPERS = `(() => {
   };
 })()`;
 
+const ENTERING = `(() => {
+  const D = window.DECK, tidy = v => Math.round(v * 10) / 10 + 0;
+  const page = () => { const el = D.current().el, s = el.getBoundingClientRect(); return { el, s, unit: s.width / 960 }; };
+  const placed = nodes => { const { s, unit } = page(), all = nodes.map(n => n.getBoundingClientRect()); return [Math.min(...all.map(r => r.left)) - s.left, Math.min(...all.map(r => r.top)) - s.top, Math.max(...all.map(r => r.right)) - s.left, Math.max(...all.map(r => r.bottom)) - s.top].map(v => tidy(v / unit)); };
+  window.E = {
+    next(t) { T.key('ArrowRight'); document.getAnimations().forEach(a => { a.pause(); a.currentTime = t; }); },
+    done() { document.getAnimations().forEach(a => a.finish()); },
+    at(...ids) { return placed(ids.map(id => page().el.querySelector('[data-id="' + id + '"]'))); },
+    line(id, k) { return placed([page().el.querySelectorAll('[data-id="' + id + '"] .p')[k]]); },
+    shows(id, x, y) { const { s, unit } = page(); return document.elementsFromPoint(s.left + x * unit, s.top + y * unit).some(n => !!n.closest('[data-id="' + id + '"]')); },
+    inside(id, part) { return placed([page().el.querySelector('[data-id="' + id + '"] ' + part)]); },
+    frame() { const { s, unit } = page(); return [s.left, s.top, unit]; },
+  };
+})()`;
+
 describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真浏览器）", () => {
   let chrome: Chrome, session: string;
   const run = (js: string) => evaluate(chrome, session, js);
@@ -176,6 +203,11 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     const done = cli(dir, "build", dir, ...args);
     expect([done.code, done.err]).toEqual([0, ""]);
     return asUri(join(dir, /已拼好 (\S+)：/.exec(done.out)![1]!));
+  }
+  async function blank(x: number, y: number, w: number, h: number): Promise<boolean> {
+    const [left, top, unit]: number[] = await run(`E.frame()`);
+    const { data } = await chrome.call("Page.captureScreenshot", { format: "png", clip: { x: left! + x * unit!, y: top! + y * unit!, width: w * unit!, height: h * unit!, scale: 1 } }, session);
+    return pixels(Buffer.from(data, "base64")).every(([red, green, blue]) => red! + green! + blue! > 740);
   }
   function template(): string {
     const dir = tempDir("forge-motion-web-");
@@ -372,6 +404,124 @@ describe.skipIf(!hasChrome())("网页放映：按一下出一样，转场（真�
     expect(await presenter(2, 0)).toEqual({ page: "still", moving: 0 });
     expect(await presenter(3, 0)).toEqual({ page: "fade", moving: 1 });
     expect(await presenter(2, 0)).toEqual({ page: "still", moving: 0 });
+  });
+
+  test("没写 local_coord 的组和转出的 PPTX 一样，组里的每一块各做各的：擦到一半时每一块都露出靠来的那一半，飞入时每一块都从紧贴页面的外面进来，放大时每一块从自己的正中长出来，淡入时叠在下面的那块透过上面的那块看得见", async () => {
+    await open(built(entering([
+      pair("gw", [60, 60, 100, 60], [260, 60, 100, 60], { step: 1, enter: "wipe-left" }),
+      pair("gl", [60, 150, 100, 60], [260, 150, 100, 60], { step: 2, enter: "fly-left" }),
+      pair("gt", [520, 150, 100, 60], [720, 170, 100, 60], { step: 3, enter: "fly-top" }),
+      pair("gb", [60, 250, 100, 60], [260, 270, 100, 60], { step: 4, enter: "fly" }),
+      pair("gr", [520, 260, 100, 60], [720, 260, 100, 60], { step: 5, enter: "fly-right" }),
+      pair("gz", [520, 60, 100, 60], [720, 60, 100, 60], { step: 6, enter: "zoom" }),
+      { id: "gf", group: [box("gf1", [60, 400, 100, 60], { fill: "#000000" }), box("gf2", [60, 400, 100, 60], { fill: "#ffffff" })], step: 7, enter: "fade" },
+    ])));
+    await run(ENTERING);
+    await run(`E.next(250)`);
+    expect(await run(`[85, 135, 285, 335].map(x => E.shows('gw', x, 90))`)).toEqual([true, false, true, false]);
+    const starts: number[][][] = [];
+    for (const id of ["gl", "gt", "gb", "gr"]) starts.push(await run(`(E.done(), E.next(0), [E.at('${id}1'), E.at('${id}2')])`));
+    expect(starts).toEqual([
+      [[-100, 150, 0, 210], [-100, 150, 0, 210]],
+      [[520, -60, 620, 0], [720, -60, 820, 0]],
+      [[60, 540, 160, 600], [260, 540, 360, 600]],
+      [[960, 260, 1060, 320], [960, 260, 1060, 320]],
+    ]);
+    expect(await run(`(E.done(), E.next(250), [E.at('gz1'), E.at('gz2')])`)).toEqual([[545, 75, 595, 105], [745, 75, 795, 105]]);
+    await run(`(E.done(), E.next(250))`);
+    const faint = await blank(70, 410, 80, 40);
+    await run(`E.done()`);
+    expect([faint, await blank(70, 410, 80, 40)]).toEqual([false, true]);
+    expect(await run(`(E.done(), E.at('gw1', 'gw2', 'gz1', 'gz2'))`)).toEqual([60, 60, 820, 120]);
+  });
+
+  test("横线和竖线擦出来：擦到一半时靠来的那一半已经画出来，另一半还没有", async () => {
+    await open(built(entering([
+      { id: "hl", line: "0,0->300,0", bbox: [60, 360, 300, 0], stroke: "#000000", line_width: 3, step: 1, enter: "wipe-left" },
+      { id: "vl", line: "0,0->0,300", bbox: [440, 60, 0, 300], stroke: "#000000", line_width: 3, step: 2, enter: "wipe-top" },
+    ])));
+    await run(ENTERING);
+    await run(`E.next(250)`);
+    expect(await run(`[E.shows('hl', 135, 360), E.shows('hl', 285, 360)]`)).toEqual([true, false]);
+    await run(`(E.done(), E.next(250))`);
+    expect(await run(`[E.shows('vl', 440, 135), E.shows('vl', 440, 285)]`)).toEqual([true, false]);
+    expect(await run(`(E.done(), [E.shows('hl', 285, 360), E.shows('vl', 440, 285)])`)).toEqual([true, true]);
+  });
+
+  test("转过、翻过的块：擦出来按页面的左右算，不跟着块转；转过的文字块一段一段飞入，从页面的那一边进来；没转的块照旧", async () => {
+    await open(built(entering([
+      box("rw", [560, 400, 200, 60], { rot: 90, step: 1, enter: "wipe-left" }),
+      { id: "fw", group: [box("fw1", [0, 0, 100, 60]), box("fw2", [200, 0, 100, 60])], local_coord: true, bbox: [60, 400, 300, 60], flip: "h", step: 2, enter: "wipe-left" },
+      { id: "rp", tbox: [{ text: "甲" }, { text: "乙" }], bbox: [780, 400, 160, 60], rot: 90, step: 3, build: "paragraph", enter: "fly-left" },
+      box("ow", [60, 60, 200, 60], { step: 5, enter: "wipe-left" }),
+      box("of", [300, 60, 100, 60], { step: 6, enter: "fly-top" }),
+      box("oz", [500, 60, 100, 60], { step: 7, enter: "zoom" }),
+    ])));
+    await run(ENTERING);
+    await run(`E.next(250)`);
+    expect(await run(`[E.shows('rw', 645, 480), E.shows('rw', 675, 380)]`)).toEqual([true, false]);
+    await run(`(E.done(), E.next(250))`);
+    expect(await run(`[E.shows('fw', 110, 430), E.shows('fw', 310, 430)]`)).toEqual([true, false]);
+    const lines: number[][][] = [];
+    for (const k of [0, 1]) lines.push(await run(`(E.done(), E.next(0), [E.line('rp', ${k}), (E.done(), E.line('rp', ${k}))])`));
+    for (const [start, end] of lines) expect([start![2], start![1], start![3]]).toEqual([0, end![1]!, end![3]!]);
+    await run(`E.next(250)`);
+    expect(await run(`[E.shows('ow', 110, 90), E.shows('ow', 210, 90)]`)).toEqual([true, false]);
+    expect(await run(`(E.done(), E.next(0), E.at('of'))`)).toEqual([300, -60, 400, 0]);
+    expect(await run(`(E.done(), E.next(250), E.at('oz'))`)).toEqual([525, 75, 575, 105]);
+  });
+
+  test("字超出框的文字块从下往上擦出来：超出去的字和框里的字是一趟擦出来的，不先露出来，也不等到放完才出现", async () => {
+    await open(built(entering([{ id: "tall", tbox: [{ text: "一" }, { text: "二" }, { text: "三" }, { text: "四" }], bbox: [60, 60, 200, 20], step: 1, enter: "wipe" }])));
+    await run(ENTERING);
+    const [frame, first, last] = await run(`[E.at('tall'), E.line('tall', 0), E.line('tall', 3)]`) as number[][];
+    expect(last![1]!).toBeGreaterThan(frame![3]!);
+    const middle = (line: number[]) => `E.shows('tall', ${(line[0]! + line[2]!) / 2}, ${(line[1]! + line[3]!) / 2})`;
+    const seen: boolean[][] = [];
+    for (const t of [10, 250]) seen.push(await run(`(E.done(), window.DECK.setStep(0), E.next(${t}), [${middle(first!)}, ${middle(last!)}])`));
+    expect(seen).toEqual([[false, false], [false, true]]);
+    expect(await run(`(E.done(), [${middle(first!)}, ${middle(last!)}])`)).toEqual([true, true]);
+  });
+
+  test("粗线和粗边框：边线露在框外面的那半截跟着一趟擦出来，飞入时连边线一起从页面外面进来", async () => {
+    await open(built(entering([
+      { id: "tv", line: "0,0->0,300", bbox: [440, 60, 0, 300], stroke: "#000000", line_width: 40, step: 1, enter: "wipe-left" },
+      box("tb", [60, 60, 200, 100], { stroke: "#000000", line_width: 40, step: 2, enter: "wipe-left" }),
+      box("tf", [600, 200, 200, 100], { stroke: "#000000", line_width: 40, step: 3, enter: "fly" }),
+    ])));
+    await run(ENTERING);
+    const at = (step: number, t: number, probes: string) => run(`(E.done(), window.DECK.setStep(${step}), E.next(${t}), [${probes}])`);
+    const line = `E.shows('tv', 428, 200), E.shows('tv', 452, 200)`;
+    expect([await at(0, 10, line), await at(0, 250, line)]).toEqual([[false, false], [true, false]]);
+    expect([await at(1, 10, `E.shows('tb', 50, 110)`), await at(1, 490, `E.shows('tb', 270, 110)`)]).toEqual([[false], [true]]);
+    expect(await at(2, 0, `E.shows('tf', 700, 530)`)).toEqual([false]);
+    expect(await run(`(E.done(), [E.shows('tv', 428, 200), E.shows('tv', 452, 200), E.shows('tb', 50, 110), E.shows('tb', 270, 110), E.shows('tf', 700, 190)])`)).toEqual([true, true, true, true, true]);
+  });
+  test("带阴影的块、行比框高的表格、两头有头的线：阴影、超出去的那几行、线头都跟着一趟擦出来，不先露出来，也不等到放完才出现", async () => {
+    await open(built(entering([
+      box("sh", [100, 60, 200, 100], { shadow: { blur: 16, dist: 20, angle: 90, color: "#ff000000" }, step: 1, enter: "wipe" }),
+      { id: "le", line: "0,0->200,0", bbox: [500, 100, 200, 0], stroke: "#000000", line_width: 10, line_ends: ["oval", "diamond"], step: 2, enter: "wipe-right" },
+      { id: "tt", table: [["甲"], ["乙"], ["丙"]], bbox: [60, 300, 200, 30], step: 3, enter: "wipe" },
+    ])));
+    await run(ENTERING);
+    const stop = (step: number, t: number) => run(`(E.done(), window.DECK.setStep(${step}), E.next(${t}), 0)`);
+    const [, , , bottom]: number[] = await run(`(E.done(), window.DECK.setStep(3), E.done(), E.inside('tt', 'table'))`);
+    expect(bottom).toBeGreaterThan(340);
+    const seen: Record<string, boolean[]> = { shadow: [], ends: [], table: [] };
+    await stop(0, 10);
+    seen.shadow!.push(await blank(120, 164, 160, 12));
+    await stop(0, 490);
+    seen.shadow!.push(await blank(120, 164, 160, 12));
+    await stop(1, 10);
+    seen.ends!.push(await blank(707, 96, 7, 8));
+    await stop(1, 490);
+    seen.ends!.push(await blank(487, 96, 7, 8));
+    await stop(2, 0);
+    seen.table!.push(...(await run(`[E.shows('tt', 160, ${bottom! - 1}), E.shows('tt', 160, 305)]`)));
+    await stop(2, 490);
+    seen.table!.push(await run(`E.shows('tt', 160, ${bottom! - 1})`));
+    seen.table!.push(await run(`(E.done(), E.shows('tt', 160, 305))`));
+    expect(seen).toEqual({ shadow: [true, false], ends: [true, false], table: [false, false, true, true] });
   });
 });
 
