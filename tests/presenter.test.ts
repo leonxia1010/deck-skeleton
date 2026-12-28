@@ -135,7 +135,7 @@ describe.skipIf(!hasChrome())("旧版：从改稿页面开讲者视图（真浏�
       await presenter.shows("text", "table", FIRST, "2 / 5");
       await Bun.sleep(500);
       expect(await extras(presenter)).toEqual([]);
-      for (const [key, code, number] of [["c", "KeyC", 67], ["g", "KeyG", 71], ["m", "KeyM", 77]] as const) await press(key, code, number, 0, presenter.session);
+      for (const [key, code, number] of [["c", "KeyC", 67], ["g", "KeyG", 71], ["g", "KeyG", 71], ["m", "KeyM", 77]] as const) await press(key, code, number, 0, presenter.session);
       await click(`document.querySelector("#stage .slide.on .ttl")`, presenter.session);
       await Bun.sleep(300);
       expect(await extras(presenter)).toEqual([]);
