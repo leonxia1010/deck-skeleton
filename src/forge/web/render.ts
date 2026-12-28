@@ -9,7 +9,7 @@ import { type Block, type Document, dumpDocument, dumpPanel, ForgeError, type Js
 import { readTheme, SCHEME_COLORS, seenThrough } from "../../pptx/theme.ts";
 import { truthy } from "../../python.ts";
 import { TRANSITIONS } from "../motion.ts";
-import { dataUri, renderBlocks, type Web } from "./blocks.ts";
+import { dataUri, renderBlocks, warnTiff, type Web } from "./blocks.ts";
 import { LINEBREAK_SCRIPT } from "./linebreak.ts";
 import { escapeHtml, paintCss, px, SCALE } from "./paint.ts";
 import type { Look } from "./text.ts";
@@ -78,6 +78,7 @@ function picture(source: string, document: Document, ctx: Context, web: Web): st
     warn(ctx, `bg_image not found: ${JSON.stringify(source)}${leadsOut(source, ctx)}`);
     return "";
   }
+  warnTiff(ctx, path, `bg_image ${JSON.stringify(source)}`);
   return `<img alt="" data-bg src="${escapeHtml(web.assetUrl(path))}" style="position:absolute;left:0;top:0;width:${px(document.width)};height:${px(document.height)};max-width:none;pointer-events:none">`;
 }
 

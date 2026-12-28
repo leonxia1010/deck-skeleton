@@ -16,6 +16,7 @@ import { dressedIn, piecesFrom } from "./kitfit.ts";
 import { create, upgrade } from "./newdeck.ts";
 import { newPage, photoFor } from "./pages.ts";
 import { pdf } from "./pdf.ts";
+import { Pictures } from "./pictures.ts";
 import { pptx } from "./pptx.ts";
 import { serve } from "./serve.ts";
 import { variant } from "./variant.ts";
@@ -153,7 +154,9 @@ async function run(command: string | undefined, rest: string[]): Promise<number>
   } else if (command === "import-template") {
     const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
     if (!positionals.length) throw new UsageError(`${USAGE}\nimport-template 要写模板文件，如 import-template assets/tpl/模板.pptx`);
-    await importTemplate(deckRoot(positionals.slice(1)), positionals[0]!, values.replace!).compare();
+    const root = deckRoot(positionals.slice(1)), pictures = new Pictures(root), done = await importTemplate(root, positionals[0]!, values.replace!, pictures);
+    for (const line of pictures.left()) print(line);
+    await done.compare();
   } else if (command === "slim-template") {
     const { values, positionals } = args(rest, { replace: { type: "boolean", default: false } });
     slimDeck(deckRoot(positionals), values.replace!);

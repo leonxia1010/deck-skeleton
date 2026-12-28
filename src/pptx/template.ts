@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { Convert } from "./layer.ts";
 import { findAll, remove } from "./oxml.ts";
 import { REL } from "./package.ts";
 import { type Layout, Presentation } from "./presentation.ts";
@@ -10,10 +11,10 @@ export type Template = Readonly<{ presentation: Presentation; mainType: string; 
 export const BLANK_LAYOUT_NAMES = ["空白", "Blank"] as const;
 export const BLANK_LAYOUT_INDEX = 6;
 
-export function openTemplate(path: string): Template {
+export function openTemplate(path: string, convert?: Convert): Template {
   let presentation: Presentation;
   try {
-    presentation = Presentation.open(readFileSync(path), path);
+    presentation = Presentation.open(readFileSync(path), path, convert);
   } catch (error) {
     throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }

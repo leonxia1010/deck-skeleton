@@ -23,7 +23,7 @@ export type From = string | { name: string; nth: number };
 export type Layer = { from: From | null; colorMap: ColorMap | null; bg: string | null; bgImage: string | null; master: boolean; blocks: Map<string, Block[]> };
 export type Deck = {
   root: string; stillsFrom: string; config: Config; width: number; height: number; langs: string[]; theme: Raw | null; st: string | null;
-  styles: Map<string, string>; guides: Json[] | null; master: Layer; layouts: Map<string, Layer>; imported: string | null; pages: Page[]; raw: Raw; stamped: string[];
+  styles: Map<string, string>; guides: Json[] | null; master: Layer; layouts: Map<string, Layer>; imported: string | null; converted: string[]; pages: Page[]; raw: Raw; stamped: string[];
 };
 
 export const DECK_FILE = "deck.forge";
@@ -261,6 +261,8 @@ export function loadDeck(root: string, importing = false, given: ReadonlyMap<str
   apartIds(master, layouts, langs);
   const imported = raw.imported ?? null;
   if (imported !== null && typeof imported !== "string") fail(`${DECK_FILE} 的 imported 是导入模板时记下的，别手改`);
+  const converted = raw.converted ?? [];
+  if (!Array.isArray(converted) || !converted.every(kind => typeof kind === "string")) fail(`${DECK_FILE} 的 converted 是导入模板时记下的，别手改`);
   const styles = stylesIn(raw.styles);
   if (!files.length && !importing) fail("pages/ 里没有 .forge 页面");
   const pages = files.map(file => {
@@ -276,7 +278,7 @@ export function loadDeck(root: string, importing = false, given: ReadonlyMap<str
   }
   const deck: Deck = {
     root, stillsFrom: root, config: configOf(root, langs, given.get(CONFIG_FILE)), width: size(raw.width, "width"), height: size(raw.height, "height"), langs,
-    theme: theme as Raw | null, st: st as string | null, styles, guides: guides as Json[] | null, master, layouts, imported: imported as string | null, pages, raw, stamped,
+    theme: theme as Raw | null, st: st as string | null, styles, guides: guides as Json[] | null, master, layouts, imported: imported as string | null, converted: converted as string[], pages, raw, stamped,
   };
   checkStyles(deck);
   return deck;

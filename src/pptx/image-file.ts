@@ -1,12 +1,15 @@
 import { OSError, roundInt } from "../python.ts";
 
 export type ImageFormat = "PNG" | "JPEG" | "MPO" | "GIF" | "BMP" | "TIFF" | "WEBP";
+export type MetafileKind = "emf" | "wmf";
 export type ImageInfo = Readonly<{ format: ImageFormat; width: number; height: number; dpi: readonly [number, number] | null }>;
 
 type Reader = Readonly<{ u8: (at: number) => number; u16: (at: number) => number; u32: (at: number) => number }>;
 type IfdValue = number | readonly number[] | Readonly<{ numerator: number; denominator: number }>;
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const EMF_SIGNATURE = [0x20, 0x45, 0x4d, 0x46];
+const PLACEABLE_WMF = [0xd7, 0xcd, 0xc6, 0x9a];
 const CHUNK_ID = /^\w{4}$/;
 const SOF = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
 const BMP_HEADERS = new Set([40, 52, 56, 64, 108, 124]);
@@ -255,6 +258,12 @@ export function identify(bytes: Uint8Array): ImageInfo | null {
     if (error instanceof Unidentified) return null;
     throw error;
   }
+}
+
+export function metafileKind(bytes: Uint8Array): MetafileKind | null {
+  if (bytes.length >= 88 && startsWith(bytes, [1, 0, 0, 0]) && startsWith(bytes, EMF_SIGNATURE, 40)) return "emf";
+  const start = startsWith(bytes, PLACEABLE_WMF) ? 22 : 0;
+  return bytes.length >= start + 18 && [1, 2].some(type => startsWith(bytes, [type, 0, 9, 0], start)) ? "wmf" : null;
 }
 
 function intDpi(value: number): number {

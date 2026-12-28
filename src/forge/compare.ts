@@ -15,7 +15,7 @@ import { openTemplate } from "../pptx/template.ts";
 import { applyBaselines, markBaselines } from "./baseline.ts";
 import { type Layer, loadDeck, type Raw } from "./deck.ts";
 import { flatten } from "./flatten.ts";
-import { fromTemplate, listed, refKey } from "./import.ts";
+import { fromTemplate, listed, refKey, withoutOriginals } from "./import.ts";
 import { type Picture, readPng, writePng } from "./png.ts";
 
 const LINE_THICK = 400;
@@ -35,6 +35,7 @@ const FILE_SECONDS = 3;
 const USUAL_START = 8;
 const USUAL_LAYOUT = 0.9;
 const USUAL_MASTER = 0.04;
+export const LONG_WAIT = 90;
 
 const GAP = 12;
 const GAP_GREY = 96;
@@ -53,6 +54,7 @@ export function findOffice(env: Readonly<Record<string, string | undefined>> = p
   return Bun.which("soffice") ?? (existsSync(OFFICE_APP) ? OFFICE_APP : null);
 }
 
+export const spoken = (seconds: number) => (seconds > LONG_WAIT ? `${Math.ceil(seconds / 60)} 分钟` : `${Math.ceil(seconds / 10) * 10} 秒`);
 export const secondsFor = (layouts: number, masters: number) => USUAL_START + layouts * (USUAL_LAYOUT + USUAL_MASTER * masters);
 
 function original(template: string, nth: number): Uint8Array {
@@ -67,7 +69,7 @@ function original(template: string, nth: number): Uint8Array {
   return presentation.save();
 }
 
-export async function draw(office: string, work: string, files: readonly string[], [width, height]: Size, seconds: number): Promise<string | null> {
+export async function draw(office: string, work: string, files: readonly string[], [width, height]: Size, seconds: number, made: () => number = () => 0): Promise<string | null> {
   const size = JSON.stringify({ PixelWidth: { type: "long", value: String(width) }, PixelHeight: { type: "long", value: String(height) } });
   const profile = pathToFileURL(join(work, "profile")).href;
   let proc: ChildProcess;
@@ -83,18 +85,20 @@ export async function draw(office: string, work: string, files: readonly string[
   };
   process.prependOnceListener("SIGINT", stop);
   process.prependOnceListener("SIGTERM", stop);
-  let late = false;
-  const timer = setTimeout(() => {
+  let late = false, count = made(), since = performance.now();
+  const timer = setInterval(() => {
+    if (made() !== count) [count, since] = [made(), performance.now()];
+    if (performance.now() - since < seconds * 1000) return;
     late = true;
     stop();
-  }, seconds * 1000);
+  }, 200);
   try {
     return await new Promise(resolve => {
       proc.once("error", error => resolve(unstarted(error)));
       proc.once("exit", code => resolve(late ? `等了 ${seconds} 秒还没画完，停掉了` : code === 0 ? null : `程序中途退出，退出码 ${code}`));
     });
   } finally {
-    clearTimeout(timer);
+    clearInterval(timer);
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
   }
@@ -102,7 +106,7 @@ export async function draw(office: string, work: string, files: readonly string[
 
 const unstarted = (error: unknown) => `启动不了：${(error as NodeJS.ErrnoException).code ?? String(error)}`;
 
-function drawn(path: string, [width, height]: Size): Picture | null {
+export function drawn(path: string, [width, height]: Size): Picture | null {
   if (!existsSync(path)) return null;
   try {
     const picture = readPng(readFileSync(path));
@@ -189,6 +193,17 @@ function panels(before: Picture, after: Picture, { area, steps }: Difference): P
   return { width: full, height, rgb };
 }
 
+export async function inWorkDir<T>(prefix: string, run: (path: string) => Promise<T>): Promise<T> {
+  const work = workDir(prefix), closed = () => process.emit("SIGTERM");
+  process.once("SIGHUP", closed);
+  try {
+    return await run(work.path);
+  } finally {
+    process.off("SIGHUP", closed);
+    work.close(false);
+  }
+}
+
 function emptied(root: string): string {
   keepIn(root, [IMAGES]);
   const folder = join(root, IMAGES);
@@ -199,29 +214,27 @@ function emptied(root: string): string {
 export async function compareTemplate(template: string, root: string, office: string, only: ReadonlySet<string> | null = null, seconds?: number): Promise<Compared[]> {
   const folder = emptied(root), deck = loadDeck(root, true, new Map(), []), lang = deck.langs[0]!;
   const places = new Map(listed(openTemplate(template).presentation).map(([, from], nth) => [refKey(from), nth]));
-  const imported = (layer: Layer): Layer => ({ ...layer, blocks: new Map([...layer.blocks].map(([l, blocks]) => [l, blocks.filter(fromTemplate)])) });
+  const imported = (layer: Layer): Layer => ({ ...layer, blocks: new Map([...layer.blocks].map(([l, blocks]) => [l, withoutOriginals(blocks.filter(fromTemplate))])) });
   const layouts = [...deck.layouts].flatMap(([name, layer]) => {
     const nth = layer.from === null ? undefined : places.get(refKey(layer.from));
     return nth === undefined || (only && !only.has(name)) ? [] : [{ name, nth, layer: imported(layer) }];
   });
   const { doc } = flatten({ ...deck, master: imported(deck.master), layouts: new Map(layouts.map(({ name, layer }) => [name, layer])) }, lang, null);
   const size = [WIDTH, Math.round((WIDTH * deck.height) / deck.width)] as const, scale = (size[0] * size[1]) / LINE_PIXELS;
-  const work = workDir("deck-compare-"), closed = () => process.emit("SIGTERM");
-  process.once("SIGHUP", closed);
-  try {
+  return inWorkDir("deck-compare-", async work => {
     const files: string[] = [], all: Compared[] = [];
     for (const [k, { name, nth }] of layouts.entries()) {
       await Bun.sleep(0);
       const [before, after] = [`${k}-original.pptx`, `${k}-imported.pptx`] as const;
-      writeFileSync(join(work.path, before), original(template, nth));
+      writeFileSync(join(work, before), original(template, nth));
       const page = { ...doc, template, layouts: { [name]: (doc.layouts as Raw)[name]! }, panels: [{ blocks: [], layout: name }] };
-      renderDocument(validateDocument(markBaselines(page) as JsonObject), join(work.path, after), root, [], root);
-      applyBaselines(join(work.path, after));
+      renderDocument(validateDocument(markBaselines(page) as JsonObject), join(work, after), root, [], root);
+      applyBaselines(join(work, after));
       files.push(before, after);
     }
-    const failed = await draw(office, work.path, files, size, seconds ?? START_SECONDS + FILE_SECONDS * files.length);
+    const failed = await draw(office, work, files, size, seconds ?? START_SECONDS + FILE_SECONDS * files.length);
     const scored = (name: string, k: number): Compared => {
-      const [before, after] = ["original", "imported"].map(side => drawn(join(work.path, `${k}-${side}.png`), size)) as [Picture | null, Picture | null];
+      const [before, after] = ["original", "imported"].map(side => drawn(join(work, `${k}-${side}.png`), size)) as [Picture | null, Picture | null];
       if (!before || !after) return { name, why: failed ?? "跑完了，没写出图" };
       const found = difference(before, after), { thick, patch, area } = found;
       if (thick < LINE_THICK * scale && patch < LINE_PATCH * scale) return { name, thick, patch, area, image: null };
@@ -236,8 +249,5 @@ export async function compareTemplate(template: string, root: string, office: st
       all.push(scored(name, k));
     }
     return all;
-  } finally {
-    process.off("SIGHUP", closed);
-    work.close(false);
-  }
+  });
 }

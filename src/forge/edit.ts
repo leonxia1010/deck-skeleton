@@ -443,6 +443,13 @@ function synced(doc: Doc, edit: Edit, block: Raw, key: string, value: Json): Ste
   return [keyStep(edit.lang, block, key, value), ...twins];
 }
 
+function pictureSteps(doc: Doc, edit: Edit, block: Raw, src: string): Step[] {
+  return synced(doc, edit, block, "image", src).flatMap(step => {
+    const turned = blockIn(doc, step.lang, edit.id)!;
+    return [step, ...("vector" in turned && !same(turned.image, src) ? [turnStep(step.lang, turned, "vector", undefined)] : [])];
+  });
+}
+
 function styleSteps(doc: Doc, edit: Edit, block: Raw, deck: Raw): Step[] {
   const { what, on, read, write } = STYLES[edit.key!]!, value = edit.value!, kind = blockType(block);
   if (!on.some(k => k === kind)) throw new Conflict(`块 ${edit.id} 不能${what}`);
@@ -778,7 +785,7 @@ function stepsOf(root: string, doc: Doc, edit: Edit, block: Raw, deck: Raw): Ste
     case "image":
       if ("html" in block) return posterSteps(root, doc, edit, block);
       if (!("image" in block)) throw new Conflict(`块 ${edit.id} 不是图片`);
-      return synced(doc, edit, block, "image", imageSrc(root, edit, block.image));
+      return pictureSteps(doc, edit, block, imageSrc(root, edit, block.image));
     case "delete":
       return [edit.lang, ...doc.langs.filter(l => l !== edit.lang)].flatMap(lang => {
         const spot = find(blocksOf(doc.raw, doc.part, lang), edit.id);
