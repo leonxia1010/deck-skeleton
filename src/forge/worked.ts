@@ -293,10 +293,13 @@ function forced(book: Book, c: Change, forward: boolean): void {
 const listsPages = (c: Change) => (c.pages ?? patchIn(c)?.pages) !== undefined;
 
 function lending(c: Change, shown: Step[], trails: Trails): Effect["lend"] {
-  if (shown === c.steps) return undefined;
+  const { rename, sheet, pages, variants } = c;
+  if (rename) return ({ lent }) => lent.map(t => (t.layout === rename.was ? { ...t, layout: c.layout! } : t));
+  if (shown === c.steps && (pages?.of ?? sheet?.of ?? variants?.from) === undefined) return undefined;
   return ({ book, lent }, now) => {
     const real = tried(copied(book), made => replay(made, { ...c, steps: shown }, true, trails));
-    return [...lent, ...[...(real ?? [])].flatMap(([key, doc]) => (now.book.has(key) ? changedIn(now.book.get(key)!, doc) : []))];
+    const older = lent.filter(t => book.has(t.page ?? "") && !(sheet && t.layout === c.layout));
+    return [...older, ...[...(real ?? [])].flatMap(([key, doc]) => (now.book.has(key) ? changedIn(now.book.get(key)!, doc) : []))];
   };
 }
 
@@ -317,7 +320,7 @@ function byUser(root: string, was: History, now: Pick<History, "applied">, since
     const { change } = takeOut(now.applied, at), ts = Math.max(since, Date.parse(c.ts));
     if (c.restore) return restoring(ts, c.restore, change.restore!.patch, trails(c.id), snapshotOf);
     const { own: steps, shown } = recopied(c, then), own = { ...c, steps }, touched = touchesIn(c);
-    return [{ ts, lists: listsPages(c), run: ({ book }, forward, alone) => replay(book, forward ? own : change, forward, trails(c.id), alone), force: ({ book }) => forced(book, own, true), over: lent => touched.some(t => near(lent, t)), lend: lending(own, shown, trails(c.id)) }];
+    return [{ ts, lists: listsPages(c), run: ({ book }, forward, alone) => replay(book, forward ? own : change, forward, trails(c.id), alone), force: ({ book }) => forced(book, own, true), over: lent => touched.some(t => near(lent, t)) || (c.op === "layout-del" && lent.layout === c.layout), lend: lending(own, shown, trails(c.id)) }];
   })];
 }
 
