@@ -46,8 +46,10 @@ export function readMotion(block: Block, warn: (message: string) => void): Motio
   }
   const build = block.build;
   if (build !== undefined && build !== "paragraph") warn(`build ${repr(build)} is not supported; the block comes in as one piece`);
-  return { step, enter, paragraphs: build === "paragraph" };
+  return { step, enter, paragraphs: readBuild(block) };
 }
+
+export const readBuild = (block: Block): boolean => block.build === "paragraph" && block.group === undefined;
 
 export function animate(slide: Element, blocks: readonly Block[], drawn: readonly (readonly Element[])[], warn: (index: number, message: string) => void): void {
   const timed = new Map<number, Effect[]>();
