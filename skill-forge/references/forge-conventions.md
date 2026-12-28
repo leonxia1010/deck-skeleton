@@ -516,10 +516,10 @@ bun skeleton/cli.js import-template assets/tpl/模板.pptx
 - 模板里的 TIFF、EMF、WMF 图片和底图转成 PNG 再存，裁剪和透明照旧，图片上的阴影、发光、倒影、双色调这类效果和别的图片一样不搬。`deck.forge` 的 `converted` 记着导入时会转哪几种图片，现在是 `["tiff", "emf", "wmf"]`，没装 LibreOffice 也写这三样。没有这一项、或者里面没写某一种的，是以前导入的稿子，那一种在里面还是原件或没搬的底图，转 PPTX 时照样保留；要换成图片，再跑一次 `import-template`，加 `--replace`。`converted` 和 `from` 一样别手改。
 - EMF、WMF 是画图命令存成的图（公司标志常见），用本机的 LibreOffice 画成长边 2048 像素的 PNG，透明的地方照样透明。开始之前写明有几张、大约要多久。这时按 Ctrl+C 停掉，什么都没写。
   - 里面的字用导入这台电脑上的字体画。缺字体的，字形和字宽会和原稿不一样，导入以后打开看一眼。
-  - 里面只装着一张位图的，或者本来就是 PNG、JPEG 只是名字叫 emf 的，不用 LibreOffice 也搬得过来。
+  - 不用 LibreOffice 也搬得过来的只有两种：本来就是 PNG、JPEG 只是名字叫 emf、wmf 的；EMF 里用 EMF+ 记录存着一张铺满整幅、没压缩的带透明位图，别的什么都没画的。其余的都要 LibreOffice 画，包括用别的写法装着一张位图的。
   - 没装 LibreOffice，或者它没出图：照样导入，这些图还是原件或没搬的底图，清单末尾写有几张。装好以后再导入一次就会搬，用 `import-template` 的要加 `--replace`。
   - 转 PPTX 时不再画，用稿子里 `assets/master/` 存着的那张。那张 PNG 别改名、别删。
-  - 空的、LibreOffice 画不出来的、超过 32 MB 的不搬，清单里写是哪一种。
+  - 空的、LibreOffice 画不出来的、超过 32 MB 的不搬，清单里写是哪一种。LibreOffice 中途停了，会说一句再画剩下的；在同一张图上停两次，才算这张画不出来。
 - 搬来的块带 `"from"`，值是模板里那个形状的编号。自己加的块不带。
 - 搬不了的形状（表格、图表、SmartArt，还有转不成 PNG 的 EMF、WMF、TIFF 图片）成为原件：`{"keep": 7, "name": "图表 3", "bbox": […]}`。PPTX 里原样保留，网页上画一个带名字的虚线框。原件只能删，不能挪、不能改。只能放在母版和版式里。
 - 原件里嵌着带宏的工作簿，或者是 Office 加载项：这一块整块不放进 PPTX，不留半截。导入清单里点名。模板文件还是整份的稿子，每次转 PPTX 时再点一次。
