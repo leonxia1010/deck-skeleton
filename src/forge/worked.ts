@@ -152,6 +152,17 @@ function restoring(ts: number, restore: Restored, today: Patch, trails: Trails, 
       touch(book, changedIn(now, was).filter(t => met(over, t) || (met(late, t) && !met(turned, t))), quiet);
     }
   };
+  const uncover = (book: Book, side: "under" | "made", key: string, held: (t: Touch) => boolean = () => true) => {
+    const { covered } = snapshotOf(restore.id), [here, there] = [book.get(key), covered?.[side].get(key)];
+    const places = covered?.places.filter(t => (t.page ?? "") === key && held(t)) ?? [];
+    if (here && there && places.length) touch(book, changedIn(here, there).filter(t => places.some(other => meets(other, t))), quiet);
+    return places.length > 0;
+  };
+  const changed = (t: Touch) => patch.touches.some(other => meets(other, t));
+  const whole: Effect = { ts, lists: false, firm: true, run: ({ book }, forward) => {
+    const keys = keysOf(then(), Object.keys(then()).filter(brought)).filter(key => !touched.has(key));
+    return keys.map(key => uncover(book, forward ? "under" : "made", key)).includes(true);
+  } };
   const beside: Effect = { ts, lists, run: (deck, forward, alone) => {
     if (!forward) throw new Conflict("");
     const { book, texts } = deck, files = Object.keys(then()).filter(brought), keys = new Set(keysOf(then(), files));
@@ -159,18 +170,12 @@ function restoring(ts: number, restore: Restored, today: Patch, trails: Trails, 
     put(book, (page === undefined ? keys.union(new Set(book.keys())) : keys).difference(touched), alone);
     deck.texts = Object.fromEntries([...Object.entries(texts).filter(([path]) => !swept(path)), ...files.map(path => [path, then()[path]!] as const)]);
   } };
-  return [beside, ...[...touched].map((key): Effect => {
+  return [beside, whole, ...[...touched].map((key): Effect => {
     let over: Touch[] = [];
-    const uncover = (book: Book, side: "under" | "made") => {
-      const { covered } = snapshotOf(restore.id), [here, there] = [book.get(key), covered?.[side].get(key)];
-      const places = covered?.places.filter(t => (t.page ?? "") === key && patch.touches.some(other => meets(other, t))) ?? [];
-      if (here && there && places.length) touch(book, changedIn(here, there).filter(t => places.some(other => meets(other, t))), quiet);
-      return places.length > 0;
-    };
     return { ts, lists, firm: true, force: ({ book }) => put(book, new Set([key])), run: ({ book }, forward, alone) => {
       if (!forward) {
         touch(book, inverse({ touches: today.touches.filter((_, k) => over.includes(patch.touches[k]!)), cuts: [] }).touches, quiet, trails);
-        return void uncover(book, "made");
+        return void uncover(book, "made", key, changed);
       }
       const here = book.get(key), { theirs } = snapshotOf(restore.id);
       let tries = copied(new Map(here ? [[key, here]] : []));
@@ -181,7 +186,7 @@ function restoring(ts: number, restore: Restored, today: Patch, trails: Trails, 
         return !next;
       });
       put(book, new Set([key]), alone, over);
-      return uncover(book, "under") || over.length > 0;
+      return uncover(book, "under", key, changed) || over.length > 0;
     } };
   })];
 }
