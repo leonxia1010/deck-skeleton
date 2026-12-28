@@ -10,7 +10,7 @@ import { langName } from "../deck/build.ts";
 import { Conflict } from "../deck/pages.ts";
 import { sha1 } from "../deck/serve.ts";
 import { blockType } from "../pptx/schema.ts";
-import { audiences, noteAudiences, readerNames, readersOf, readerWords, type Version, whyNotFor } from "./audience.ts";
+import { audiences, noteAudiences, readerNames, readersOf, readerWords, type Version, versionList, whyNotFor } from "./audience.ts";
 import { isPage, movedOn, swapFiles } from "./archive.ts";
 import { chartAfter, type ChartEdit, chartIn, chartWhat, malformed, twinOf, whyNotChart } from "./chart-edit.ts";
 import { configOf, DECK_FILE, idMaker, type Json, type Raw } from "./deck.ts";
@@ -782,7 +782,7 @@ function sectionSteps(doc: Doc, e: Edit): Step[] {
 }
 
 function versionsOf(root: string, langs: string[]): Version[] {
-  return [...configOf(root, langs).versions].map(([id, v]) => ({ id, name: v.name as Version["name"], audience: v.audience, notes: v.notes }));
+  return versionList(configOf(root, langs).versions);
 }
 
 function forStep(lang: string, node: Raw, who: Json): Step[] {
