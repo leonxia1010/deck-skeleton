@@ -741,6 +741,24 @@ describe("AI 干活时用户从存档退回：用户的归用户，AI 做的归 
     expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
   }, ownRepo), LONG);
 
+  test("用户先改副标题，AI 盖掉，用户又改，整份退到这一页还在用方案 2 的时候，再整份退回改完时留的那一份：回话里 AI 盖掉的是用户头一次写的那句", () => Service.use(async deck => {
+    await act(deck, "variant-add");
+    await act(deck, "variant-use", 2);
+    const then = await kept(deck);
+    await act(deck, "variant-use", 1);
+    await act(deck, "variant-del", 2);
+    const ask = await taken(deck);
+    await edits(deck, STORES, "sub", "用户头一次写的");
+    put(deck, "sub", "AI副标题");
+    await edits(deck, STORES, "sub", "用户第二次写的");
+    await edits(deck, COVER, "title", "用户改的封面");
+    const copy = await kept(deck);
+    await back(deck, then);
+    await back(deck, copy);
+    expect(reply(deck, ask)).toEqual(["stores zh 块 sub 改字：「用户头一次写的」→「AI副标题」"]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, ownRepo), LONG);
+
   const notes = (deck: Service) => readdirSync(join(deck.dir, "review", "ai"), { recursive: true }).map(String).filter(f => /\/[0-9a-f]{40}\.json$/.test(f)).length;
   const saved = async (deck: Service, words: string) => {
     await edits(deck, COVER, "title", words);
