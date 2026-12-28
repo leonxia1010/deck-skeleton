@@ -30,7 +30,7 @@ describe.skipIf(!hasChrome())("旧版：页面里自己画的 SVG 渐变，这�
     await until("网页开好", () => run(`document.readyState === 'complete' && !!window.DECK && !!window.DECK.current && ${ready}`).catch(() => false), 40);
   }
 
-  test("总览里的小图、编辑视图左边的缩略图，都不是当前页", async () => {
+  test("总览里的小图、编辑视图左边的缩略图、讲者视图里的下一页，都不是当前页", async () => {
     await using deck = newDeck();
     deck.swap("text", FOOT, DRAWN + FOOT);
     expect(deck.run("build").code).toBe(0);
@@ -44,5 +44,10 @@ describe.skipIf(!hasChrome())("旧版：页面里自己画的 SVG 渐变，这�
     await opened(`${server.url}/`, "!!document.querySelector('#sh-left [data-paint]')");
     expect(await run(`window.DECK.current().index`)).toBe(0);
     await shows("#sh-left [data-paint] rect");
+    await run(`window.name = 'deck-pv:' + window.DECK.id`);
+    await opened(`${server.url}/?show#1/${ZH}`, "!!document.querySelector('.pv-next .slide')");
+    expect(await run(`document.querySelector('.pv-next .slide').dataset.page`)).toBe("text");
+    await shows(".pv-next [data-paint] rect");
+    await run(`window.name = ''`);
   }, 120_000);
 });
