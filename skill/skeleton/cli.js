@@ -24370,12 +24370,14 @@ function setParagraphs(body, text) {
 class Presentation {
   pkg;
   part;
+  converted;
   slides = [];
-  constructor(pkg, part) {
+  constructor(pkg, part, converted) {
     this.pkg = pkg;
     this.part = part;
+    this.converted = converted;
   }
-  static open(bytes, path) {
+  static open(bytes, path, converted = []) {
     const pkg = Package.open(bytes);
     const part = pkg.related("/", REL.officeDocument)[0];
     if (part === undefined)
@@ -24383,7 +24385,7 @@ class Presentation {
     const type = pkg.contentType(part);
     if (!MAIN_TYPES.includes(type))
       throw new ValueError(`file '${path}' is not a PowerPoint file, content type is '${type}'`);
-    return new Presentation(pkg, part);
+    return new Presentation(pkg, part, converted);
   }
   get root() {
     return this.pkg.xml(this.part).documentElement;
@@ -26944,13 +26946,13 @@ function wasm() {
 }
 function put(bytes) {
   const exports = wasm();
-  const pointer = exports.alloc(bytes.length);
+  const pointer = exports.alloc(bytes.length) >>> 0;
   new Uint8Array(exports.memory.buffer, pointer, bytes.length).set(bytes);
   return [pointer, bytes.length];
 }
 function output() {
   const exports = wasm();
-  return new Uint8Array(exports.memory.buffer, exports.output_pointer(), exports.output_len()).slice();
+  return new Uint8Array(exports.memory.buffer, exports.output_pointer() >>> 0, exports.output_len() >>> 0).slice();
 }
 function entries(dir) {
   try {
@@ -28056,10 +28058,10 @@ function shapeOf(node) {
 import { readFileSync as readFileSync14 } from "fs";
 var BLANK_LAYOUT_NAMES = ["\u7A7A\u767D", "Blank"];
 var BLANK_LAYOUT_INDEX = 6;
-function openTemplate(path) {
+function openTemplate(path, converted = []) {
   let presentation;
   try {
-    presentation = Presentation.open(readFileSync14(path), path);
+    presentation = Presentation.open(readFileSync14(path), path, converted);
   } catch (error) {
     throw new ForgeError(`cannot open template ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
