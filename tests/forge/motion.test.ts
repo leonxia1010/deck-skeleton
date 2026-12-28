@@ -75,6 +75,13 @@ describe("转成 PPTX：PowerPoint 原生的转场和动画", () => {
     expect(clicks(xml!).map(click => [/presetSubtype="(\d+)"/.exec(click)![1], /filter="([^"]+)"/.exec(click)![1]])).toEqual([["4", "wipe(down)"], ["1", "wipe(up)"], ["2", "wipe(right)"], ["4", "wipe(down)"], ["8", "wipe(left)"]]);
   });
 
+  test("每种出现方式里的动作照 PowerPoint 自己的写法：直接出现什么都不动，淡入和擦出来只有滤镜，飞入挪位置并带 additive，放大改宽高、不带 additive", () => {
+    const blocks = ["appear", "fade", "fly-left", "wipe-left", "zoom"].map((enter, k) => ({ id: `e${k}`, rect: "", bbox: [56 + k * 60, 120, 40, 40], fill: "#accent1", step: k + 1, enter }));
+    const [xml] = slides(deck({ "00-enters.forge": { zh: { blocks }, en: { blocks } } }), "zh");
+    const moves = (click: string) => [...click.matchAll(/<p:anim calcmode="lin" valueType="num"><p:cBhvr( additive="base")?>[\s\S]*?<p:attrName>(\w+)<\/p:attrName>[\s\S]*?<p:tav tm="0"><p:val><p:\w+ val="([^"]*)"\/>|<p:animEffect transition="in" filter="([^"]+)">/g)].map(m => m[4] ?? `${m[2]} 从 ${m[3]}${m[1] ? "，additive" : ""}`);
+    expect(clicks(xml!).map(moves)).toEqual([[], ["fade"], ["ppt_x 从 0-#ppt_w/2，additive", "ppt_y 从 #ppt_y，additive"], ["wipe(left)"], ["ppt_w 从 0", "ppt_h 从 0", "fade"]]);
+  });
+
   test("按一下出一样：同一步的一起出，文字块一段一下，空段跳过，有底色的形状底色跟第一段一起出，group 里的块跟着 group 一起出；母版和 group 里自己写的 step 不算", () => {
     const [moving, push] = slides(deck(), "zh");
     const id = (name: string) => spid(moving!, name);
