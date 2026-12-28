@@ -284,7 +284,10 @@ function docOf(book: Book, c: Change): Doc {
 function forced(book: Book, c: Change, forward: boolean): void {
   if (!c.steps.length) return;
   const doc = docOf(book, c), steps = forward ? c.steps : inverse({ touches: c.steps.map(step => ({ block: c.block, step })), cuts: [] }).touches.map(t => t.step);
-  for (const step of steps) apply(doc, c.block, [onTop(doc, c.block, step)], true, quiet);
+  for (const step of steps) {
+    const next = onTop(doc, c.block, step);
+    if (next.old !== undefined || next.new !== undefined) apply(doc, c.block, [next], true, quiet);
+  }
 }
 
 const listsPages = (c: Change) => (c.pages ?? patchIn(c)?.pages) !== undefined;

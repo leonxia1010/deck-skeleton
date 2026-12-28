@@ -1130,6 +1130,15 @@ describe("AI 干活时用户复制、粘贴：撤销以后和没有 AI、在同�
     }, [retyped]);
   }
 
+  const adds: Work = deck => deck.outside(STORES, raw => raw.zh.blocks.push({ id: "note", tbox: "AI 加的", bbox: [60, 480, 200, 20], st: "@body" }));
+  test("AI 加了一块，用户在原处把它删了：照样回得了话，照旧撤不了", () => Service.use(async deck => {
+    const ask = await taken(deck);
+    adds(deck);
+    await change(deck, "note", "delete", {});
+    expect(reply(deck, ask)).toEqual(["stores zh 块 note 加上：「」→「AI 加的」"]);
+    expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
+  }, deckWith), LONG);
+
   test("用户把 AI 改过的一块剪下来再粘：粘出来的 AI 的字也在回话里；原来那块删掉了，照旧撤不了", () => Service.use(async deck => {
     const ask = await taken(deck);
     retitle("AI店")(deck);
