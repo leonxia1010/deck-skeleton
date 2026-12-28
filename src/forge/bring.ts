@@ -20,6 +20,7 @@ const PATIENCE = 10_000;
 const MEGABYTE = 1024 * 1024;
 const MOST = 100;
 const TOO_BIG = `要带的文件加起来超过 ${MOST} MB。把大的图或视频压小，再复制一次`;
+const METAFILE = /\.[ew]mf$/i;
 const HIDDEN = /\p{Cc}/u;
 const ASKED = object({ from: text, blocks: PIECES, styles: maybe(raw) });
 const refused = (why: string) => new Conflict(`没粘贴：${why}`);
@@ -90,7 +91,7 @@ export async function gather(root: string, body: Json): Promise<Haul> {
   const dressed = expandTree(blocks, looks, () => "没粘贴"), wanted = [...new Set(named(dressed).map(([, path]) => path))];
   for (const path of wanted) {
     if (!inAssets(path)) throw refused(`${path} 不在那份稿子的 assets/ 里，带不过来`);
-    if (!HTML.test(path) && !isPicture(path)) throw refused(`${path} 不是图片，也不是网页，带不过来`);
+    if (!HTML.test(path) && !isPicture(path) && !METAFILE.test(path)) throw refused(`${path} 不是图片，也不是网页，带不过来`);
   }
   const loads: Load[] = [];
   let size = 0;

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { extname, join, posix } from "node:path";
+import { dirname, extname, join, posix } from "node:path";
 import { draw } from "../../src/forge/compare.ts";
 import { fromPair, PAIR_SIZE } from "../../src/forge/metafile.ts";
 import { writePng } from "../../src/forge/png.ts";
@@ -13,6 +13,7 @@ import { exportDeck, FORGE_CLI, importDeck, type Imported, type Raw } from "../r
 import { picture, rel, type SlideXml, sp, withSlides, xfrm } from "../slides.ts";
 import { BRAND, editTemplate, makeTemplate, NIGHT, PNG_BASE64, twoMasters } from "../template.ts";
 import { tiff } from "../tiff.ts";
+import { LANGS, ownRepo, rewrite, Service, SUMMARY } from "./service.ts";
 
 type Rgba = readonly [r: number, g: number, b: number, a: number];
 type Media = Readonly<Record<string, Uint8Array>>;
@@ -466,6 +467,46 @@ describe("原来的 EMF、WMF 留着，PPTX 里还是它", () => {
     const media = (side: string) => readdirSync(work).filter(file => file.endsWith(`-${side}.pptx`)).map(file => unzipSync(readFileSync(join(work, file)))).flatMap(files => shownIn(files, Object.keys(files).find(part => /^ppt\/slideMasters\/[^/]+\.xml$/.test(part))!).map(({ media }) => extname(media)));
     expect([new Set(media("original")), new Set(media("imported"))]).toEqual([new Set([".emf"]), new Set([".png"])]);
   });
+});
+
+describe("原图跟着图走", () => {
+  const IMAGE = "assets/pages/标志.png", FILE = "assets/pages/标志.emf", PAGE = SUMMARY, whole = emfPlus(BITMAP), old = png(10), vector = { file: FILE, of: digest(old) };
+  const logo = { id: "logo", image: IMAGE, vector, bbox: [10, 10, 80, 40] };
+  const put = (dir: string, files: Media) => Object.entries(files).forEach(([name, bytes]) => {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), bytes);
+  });
+  const held = (dir: string) => {
+    put(dir, { [IMAGE]: old, [FILE]: whole });
+    rewrite(dir, PAGE, raw => LANGS.forEach(lang => raw[lang].blocks.push(structuredClone(logo))));
+  };
+  const originals = (dir: string) => Object.values(written(dir).files).filter(bytes => Buffer.from(bytes).equals(Buffer.from(whole))).length;
+
+  test("带到另一份稿子：原图一起带来，file 指着它现在的名字，那份稿子的 PPTX 里是原图；那边有同名的别的文件，另起名字", () =>
+    Service.use(from => Service.use(async to => {
+      const got = await to.post("/api/bring", { from: from.base, blocks: { zh: [logo] } });
+      expect([got.status, got.body.error]).toEqual([200, undefined]);
+      const [block] = got.body.blocks.zh;
+      expect(block).toEqual({ ...logo, vector: { ...vector, file: "assets/pages/标志-2.emf" } });
+      expect(bytesOf(to.dir, block.vector.file)).toEqual(new Uint8Array(whole));
+      expect(originals(to.dir)).toBe(0);
+      const pasted = await to.change(PAGE, "paste", { value: { blocks: { zh: [block] } } });
+      expect([pasted.status, pasted.body.error]).toEqual([200, undefined]);
+      expect(originals(to.dir)).toBe(1);
+    }, dir => put(dir, { [FILE]: PNG })), held), 240_000);
+
+  test("退回存档：块上的 vector 和原图都回来，PPTX 里又是原图", () =>
+    Service.use(async deck => {
+      const kept = async () => (await deck.call("GET", "/api/archives")).body.timeline;
+      const { id } = (await kept()).at(-1);
+      deck.outside(PAGE, raw => LANGS.forEach(lang => raw[lang].blocks.pop()));
+      for (const file of [IMAGE, FILE]) rmSync(join(deck.dir, file));
+      await deck.call("GET", "/api/mtime");
+      expect(await deck.post("/api/archive/restore", { id, page: "summary" })).toMatchObject({ status: 200 });
+      expect(LANGS.map(lang => deck.block(PAGE, lang, "logo"))).toEqual([logo, logo]);
+      expect(bytesOf(deck.dir, FILE)).toEqual(new Uint8Array(whole));
+      expect(originals(deck.dir)).toBe(1);
+    }, dir => (ownRepo(dir), held(dir))));
 });
 
 describe("LibreOffice 出毛病", () => {
