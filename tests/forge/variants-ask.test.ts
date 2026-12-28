@@ -741,6 +741,18 @@ describe("AI 干活时用户从存档退回：用户的归用户，AI 做的归 
     expect(await refused(deck, ask)).toContain("在这之后又改过了，撤销不了");
   }, ownRepo), LONG);
 
+  for (const [what, page] of [["退回这一页", "stores"], ["整份退回", undefined]] as const) {
+    test(`AI 改了标题、删了一块，用户${what}，AI 再把退回来的那一块挪到最前面：回话说调了前后，不说删了，撤销以后那一块回到原处`, () => Service.use(async deck => {
+      const first = read(deck), then = await kept(deck), ask = await taken(deck);
+      put(deck, "title", "AI店");
+      deck.outside(STORES, raw => (raw.zh.blocks = raw.zh.blocks.filter((b: { id: string }) => b.id !== "source")));
+      await back(deck, then, page);
+      expect(read(deck)).toEqual(first);
+      deck.outside(STORES, raw => (raw.zh.blocks = raw.zh.blocks.toSorted((a: { id: string }, b: { id: string }) => Number(b.id === "source") - Number(a.id === "source"))));
+      await listsAndTakesBack(deck, ask, ["stores zh 块 source 调前后"], first);
+    }, ownRepo), LONG);
+  }
+
   test("用户先改副标题，AI 盖掉，用户又改，整份退到这一页还在用方案 2 的时候，再整份退回改完时留的那一份：回话里 AI 盖掉的是用户头一次写的那句", () => Service.use(async deck => {
     await act(deck, "variant-add");
     await act(deck, "variant-use", 2);
